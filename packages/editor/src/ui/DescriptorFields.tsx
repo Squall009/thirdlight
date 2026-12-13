@@ -20,6 +20,7 @@ import { RefPicker } from './catalog/RefPicker';
 import { OpenItemButton } from './catalog/item-opener';
 import { FieldMarksContext } from './field-marks';
 import {
+  assetPickerQuery,
   entityChoices,
   firstReference,
   INDEX_REF_TARGETS,
@@ -64,6 +65,8 @@ export interface FieldContext extends PickerData {
   readonly modelSkinned?: (entityId: string) => boolean | null | undefined;
   /** The object being inspected (its own model's bones are offered for a bone of it). */
   readonly selfId?: string;
+  /** The inspected object's model asset (its parts are offered for a slot). */
+  readonly selfModel?: string;
   /** The project's light layer names by number (a light layer mask's checkboxes are labelled with them). */
   readonly lightLayerNames?: readonly string[];
 }
@@ -310,11 +313,15 @@ export function FieldRow(p: RowProps): JSX.Element | null {
         </Row>
       );
     case 'asset': {
-      // The project's assets of these kinds, paged from the index.
-      const kinds = f.type === 'assetRef' ? (f.kinds as readonly string[]) : [];
+      // The project's assets of these kinds, paged from the index (a part slot: the parts of the object's model only).
+      const q = assetPickerQuery(f, p.ctx.selfModel);
       return (
         <Row f={f} label={p.label} isDefault={isDefault}>
-          <RefPicker aria={aria} kinds={kinds} value={typeof shown === 'string' ? shown : ''} none={optional || f.nullable === true ? 'none' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
+          {q === null ? (
+            <span className="tl-hint">needs a model</span>
+          ) : (
+            <RefPicker aria={aria} kinds={q.kinds} {...(q.partFor !== undefined ? { partFor: q.partFor } : {})} value={typeof shown === 'string' ? shown : ''} none={optional || f.nullable === true ? 'none' : null} onPick={(v) => (v === '' ? clear() : p.onEdit(p.path, v))} />
+          )}
         </Row>
       );
     }

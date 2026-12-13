@@ -10,6 +10,7 @@ import { threadProfiler } from '@thirdlight/shared';
 import { INTERACTION_SPAN, type AdapterFrame } from './adapter-frame';
 import type { AdapterParts } from './adapter-parts';
 import type { SceneAdapterDiagnostics } from './adapter-types';
+import type { ModelsRealization } from './models';
 import { INSTANCE_MATRIX_ATTRIBUTE } from './attribute-instancing';
 import { GPU_COPIES_KEY } from './copies-gpu';
 import { rendererMemory } from './renderer-factory';
@@ -17,8 +18,19 @@ import { vertexPaintDiagnostics } from './vertex-paint-draw';
 
 type RenderObjects = Iterable<{ object?: THREE.Object3D; geometry?: THREE.BufferGeometry; _nodeBuilderState?: unknown }>;
 
+/** The parts that could not be worn listed in the diagnostics (the counters count them all). */
+const PARTS_FAILURES_LISTED = 16;
+
 /** The renderer's render objects (three 0.186 internals, guarded). */
 const renderObjectsOf = (renderer: unknown): RenderObjects | undefined => (renderer as { _objects?: { _renderObjects?: RenderObjects } } | null)?._objects?._renderObjects;
+
+/** The parts block of the diagnostics and of `tl_game_observe` (undefined while no character wears or failed a part). */
+export function partsDiagnostics(realization: Pick<ModelsRealization, 'partsCounters' | 'failures'>): SceneAdapterDiagnostics['parts'] {
+  const parts = realization.partsCounters();
+  if (parts.characters === 0 && parts.failed === 0) return undefined;
+  const failures = [...realization.failures()].filter(([, f]) => f.code.startsWith('part_')).slice(0, PARTS_FAILURES_LISTED).map(([assetId, f]) => ({ assetId, code: f.code, message: f.message }));
+  return { ...parts, failures };
+}
 
 export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneAdapterDiagnostics {
   const disposed = p.state.disposed;
@@ -43,6 +55,8 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   // The `models` counters block — present iff the `models` option was given and the adapter is not disposed.
   const realization = p.models.realization;
   if (realization !== null && !disposed) d.models = realization.counters();
+  const parts = realization !== null && !disposed ? partsDiagnostics(realization) : undefined;
+  if (parts !== undefined) d.parts = parts;
   const liveRenderer = handle !== null && !disposed ? handle.current() : null;
   if (liveRenderer !== null) d.gpu = rendererMemory(liveRenderer);
   const fx = disposed ? null : p.effects.diagnostics();

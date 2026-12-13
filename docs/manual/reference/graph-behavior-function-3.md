@@ -48,10 +48,10 @@ The Script function node catalogue: port types, then each category's nodes with 
 <a id="graph-behavior-function--lighting"></a>
 ## Lighting
 
-- [Lighting tier](graph-behavior-5.md#node-behavior--api-lighting-tier) (`api.lighting.tier`, as in `behavior`): The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
-- [Lighting live](graph-behavior-5.md#node-behavior--api-lighting-live) (`api.lighting.live`, as in `behavior`): The static surfaces' light is computed live on this device.
-- [Lighting settled](graph-behavior-5.md#node-behavior--api-lighting-settled) (`api.lighting.settled`, as in `behavior`): The lighting has caught up (live: nothing left to light again; saved: the saved light read).
-- [Lighting just settled](graph-behavior-5.md#node-behavior--api-lighting-just-settled) (`api.lighting.justSettled`, as in `behavior`): True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
+- [Lighting tier](graph-behavior-6.md#node-behavior--api-lighting-tier) (`api.lighting.tier`, as in `behavior`): The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
+- [Lighting live](graph-behavior-6.md#node-behavior--api-lighting-live) (`api.lighting.live`, as in `behavior`): The static surfaces' light is computed live on this device.
+- [Lighting settled](graph-behavior-6.md#node-behavior--api-lighting-settled) (`api.lighting.settled`, as in `behavior`): The lighting has caught up (live: nothing left to light again; saved: the saved light read).
+- [Lighting just settled](graph-behavior-6.md#node-behavior--api-lighting-just-settled) (`api.lighting.justSettled`, as in `behavior`): True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
 
 <a id="graph-behavior-function--dialogue"></a>
 ## Dialogue

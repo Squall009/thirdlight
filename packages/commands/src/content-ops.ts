@@ -157,6 +157,7 @@ function assetVersionRecord(args: PublishAssetArgs, version: number, revision: n
     ...(args.packedFrom !== undefined ? { packedFrom: deepClone(args.packedFrom) } : {}),
     importRecipe: deepClone(args.importRecipe),
     metrics: deepClone(args.metrics),
+    ...(args.skin !== undefined ? { skin: deepClone(args.skin) } : {}),
     importedAt: args.importedAt,
     publishedRevision: revision,
   } as unknown as CommandAssetRecord['versions'][number];

@@ -47,6 +47,7 @@ import { voxelWorld } from './voxel-world-descriptor';
 import { voxelStructure } from './voxel-structure-descriptor';
 import { waterBody } from './water-body-descriptor';
 import { fogBody } from './fog-body-descriptor';
+import { parts } from './parts-descriptor';
 import { COMPONENT_ICONS, type ComponentDescriptor, type DescriptorRegistry, type FieldDescriptor, HANDLE_KINDS, HANDLE_ROLES, type ObjectFieldDescriptor } from './descriptor-types';
 import { animator, audioSource, behavior, behaviorGroupC, box, cameraPath, cameraRegion, climbVolume, collectible, collider, controller, effectComponent, ENTITY, faceMovement, fogVolume, folder, gravityC, health, hitbox, instances, light, materialParams, materials, model, modelAnimation, mover, netObject, netTransform, patrol, playerSpawn, prefab, probeVolume, socketAttach, surface, switchC, transform, trigger, virtualCamera } from './descriptor-components';
 import { CONTENT, SCENE_ENVIRONMENT } from './descriptor-content';
@@ -90,6 +91,7 @@ const COMPONENTS: readonly ComponentDescriptor[] = [
   gravityC,
   audioSource,
   animator,
+  parts,
   faceMovement,
   modelAnimation,
   behavior,
@@ -139,6 +141,8 @@ const SCRIPT_WRITABLE: Readonly<Record<string, readonly string[]>> = {
   fogVolume: ['color', 'density'],
   // How hard it presses (a creature crouching, a vehicle's engine off); the renderer reads it the frame after.
   interactor: ['strength'],
+  // Which part a slot wears (a chest, boots): the renderer loads it and keeps the old one until it is ready.
+  parts: ['slots'],
 };
 
 function markField(f: FieldDescriptor, read: boolean, write: boolean): FieldDescriptor {

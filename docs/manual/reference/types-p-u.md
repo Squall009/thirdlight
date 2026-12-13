@@ -1,8 +1,22 @@
-# Types (ProbeGridRecord to UiStyle)
+# Types (ProbeGridBox to UiStyle)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-probe-grid-box"></a>
+### ProbeGridBox
+
+Declared in `packages/project-model/src/probe-grids.ts`.
+
+```ts
+/** A tile: its world box and its probes per axis (probes sit on the box's corners and every spacing between). */
+interface ProbeGridBox {
+  min: Vec3;
+  max: Vec3;
+  resolution: Vec3;
+}
+```
 
 <a id="type-probe-grid-record"></a>
 ### ProbeGridRecord
@@ -134,6 +148,8 @@ interface PublishAssetArgs {
   metrics: AssetMetrics;
   /** A project-model timestamp; a prepared fact. */
   importedAt: string;
+  /** Model only: the joint names of each skin of the file (absent: not skinned, or not read). */
+  skin?: ModelSkinJoints[];
   /** Atomic version-local role mapping. */
   animation?: PublishAssetAnimation;
   /**
@@ -590,6 +606,8 @@ interface SetAssetOptionsArgs {
   materials?: Record<string, string> | null;
   /** An animation-only file whose clips play on this model asset's rig (null = its clips are its own). */
   clipsFor?: string | null;
+  /** A part worn on this model asset's rig, bound to its bones by name (null = not a part). */
+  partFor?: string | null;
   /** The asset file's path in the game folder (any kind): a file moved there keeps its asset and every reference to it. */
   sourcePath?: string;
   /** Audio only: how the game holds the file (null = the default for its length). */

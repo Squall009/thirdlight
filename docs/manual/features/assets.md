@@ -406,10 +406,36 @@ converted (`convertedFrom.lods` lists the shares; the file in the game folder
 is unchanged); a re-import of the file and a rebuilt import cache make the
 levels again. A model with authored levels, and nodes that are skinned or
 animated, have morph targets or children, or hold compressed geometry, keep
-what they have; the result's `textureExtraction.lods` says what was made
+what they have (except the skinned meshes of a [character part](#character-parts-part-for):
+their levels keep the vertices and the skin, only the triangles change); the result's `textureExtraction.lods` says what was made
 (triangles per level, the largest error) and what was skipped. A model
 converted from FBX gets no levels. Without the setting a model is stored as
 imported.
+
+## Character parts (Part for)
+
+A model asset can be marked a **part** of another model, its rig: a skinned
+mesh made on that rig's skeleton (a chest, boots, a weapon) that a character
+wears in a slot of its `parts` component
+([Character parts](animation.md#character-parts)). Choose the part's asset in
+the project window and set **part for rig of** to the rig (MCP
+`setAssetOptions {assetId, partFor: rigAssetId | null}`; stored in the asset
+record and the `.tlasset` sidecar, as **clips for rig of** is). It is refused
+naming the asset itself, a rig that is itself a part or an animation file, on
+an animation file, and when the part is skinned to bones the rig lacks
+(`part_bones_missing`, the bones named beside the field). A part worn in a
+slot cannot be unmarked; a part with no skinned mesh is named
+`part_not_skinned` when worn. The slot picker lists a rig's parts (MCP:
+`tl_content_query` index with `partFor`).
+
+Import records each skin's joint names (in skin order, then joint order) with
+the model's version, so the check needs no file read; a file imported before
+that is refused until imported again. A GLB with bones and no mesh (a
+skeleton-only rig several bodies can share) imports as a model: its bones are
+its skin's, or with no skin its nodes in file order, bound at their rest pose.
+**Generate LODs** gives a part's skinned meshes levels too, at its next
+import. A part's bind is checked against the rig's when Play or an export is
+built (`part_bind_mismatch` in Problems and the export's warnings).
 
 ## Distance-field bricks (lighting shape)
 

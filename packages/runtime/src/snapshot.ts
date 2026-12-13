@@ -9,6 +9,7 @@
  * project-model error objects + the total count.
  */
 import { ID_RE, isPlaneLock } from '@thirdlight/project-model';
+import { isPlainObject } from '@thirdlight/shared';
 import { validateModelColliderTable, validateModelRig, type ModelColliderTable, type ModelRig } from '@thirdlight/project-model';
 import { validateModes, type RuntimeModes } from '@thirdlight/project-model';
 import { resolveSceneHierarchy, sceneCamerasAsShots, validateMergedSceneV4, validateSceneV3, validateTagRegistry, validateAnimators, validatePrefabDefinitions, type AnimatorController, type PrefabDefinition, type TagDefinition, type ModelErrorV2, type ModelErrorV3, type SceneV3, type RuntimeUiDocumentRow } from '@thirdlight/project-model';
@@ -25,7 +26,7 @@ import { materialCatalogProblem, type RuntimeMaterialCatalog } from './material-
 import { effectParametersProblem, type RuntimeEffectParameters } from './presentation-requests';
 export { deepFreeze } from '@thirdlight/shared';
 
-const WRAPPER_FIELDS = new Set(['snapshotId', 'projectId', 'revision', 'scene', 'tags', 'scenes', 'animators', 'prefabs', 'modelBounds', 'rigs', 'modelColliders', 'materialCatalog', 'effectParameters', 'materialIds', 'uiDocuments', 'modes', 'saveSchema', 'audioDurations', 'timelines', 'eventCues', 'sceneList', 'environmentPresets', 'dialogue']);
+const WRAPPER_FIELDS = new Set(['snapshotId', 'projectId', 'revision', 'scene', 'tags', 'scenes', 'animators', 'prefabs', 'modelBounds', 'rigs', 'modelColliders', 'materialCatalog', 'effectParameters', 'materialIds', 'partRigs', 'uiDocuments', 'modes', 'saveSchema', 'audioDurations', 'timelines', 'eventCues', 'sceneList', 'environmentPresets', 'dialogue']);
 const SCENE_ID_RE = ID_RE;
 
 /**
@@ -55,6 +56,7 @@ export function validateRuntimeSnapshot(
       materialCatalog?: RuntimeMaterialCatalog;
       effectParameters?: RuntimeEffectParameters;
       materialIds?: readonly string[];
+      partRigs?: Readonly<Record<string, string>>;
       saveSchema?: SaveSchema;
       uiDocuments: readonly RuntimeUiDocumentRow[];
       dialogue?: RuntimeDialogueData;
@@ -298,6 +300,9 @@ export function validateRuntimeSnapshot(
     if (!Array.isArray(rawIds) || !rawIds.every((x) => typeof x === 'string' && ID_RE.test(x))) return { error: { code: 'snapshot_invalid', reason: 'shape', path: '/materialIds', message: 'materialIds must be an array of material ids' } };
     materialIds = Object.freeze([...(rawIds as string[])]);
   }
+  // The optional table of the game's parts and the rig each is made for (what ctx.parts may wear).
+  const partRigs = (snap as { partRigs?: unknown }).partRigs;
+  if (partRigs !== undefined && (!isPlainObject(partRigs) || !Object.entries(partRigs).every(([k, v]) => ID_RE.test(k) && typeof v === 'string' && ID_RE.test(v)))) return { error: { code: 'snapshot_invalid', reason: 'shape', path: '/partRigs', message: 'partRigs maps part asset ids to their rig asset ids' } };
   // The optional project save schema (ctx.saves).
   let saveSchema: SaveSchema | undefined;
   if ((snap as { saveSchema?: unknown }).saveSchema !== undefined) {
@@ -425,7 +430,7 @@ export function validateRuntimeSnapshot(
     if (starts === 0) return bad('at least one scene must be a start scene');
     scenes = snap.scenes as RuntimeSceneRow[];
   }
-  return { scene, sceneVersion, snapshotId, projectId, revision, tags, scenes, animators, prefabs, modelBounds, audioDurations, ...(rigs !== undefined ? { rigs } : {}), ...(modelColliders !== undefined ? { modelColliders } : {}), ...(materialCatalog !== undefined ? { materialCatalog } : {}), ...(effectParameters !== undefined ? { effectParameters: effectParameters as RuntimeEffectParameters } : {}), ...(materialIds !== undefined ? { materialIds } : {}), uiDocuments, ...(saveSchema !== undefined ? { saveSchema } : {}), ...(timelines !== undefined ? { timelines } : {}), ...(eventCues !== undefined ? { eventCues } : {}), ...(sceneList !== undefined ? { sceneList } : {}), ...(modes !== undefined ? { modes } : {}), ...(environmentPresets !== undefined ? { environmentPresets } : {}), ...(dialogue !== undefined ? { dialogue } : {}) };
+  return { scene, sceneVersion, snapshotId, projectId, revision, tags, scenes, animators, prefabs, modelBounds, audioDurations, ...(rigs !== undefined ? { rigs } : {}), ...(modelColliders !== undefined ? { modelColliders } : {}), ...(materialCatalog !== undefined ? { materialCatalog } : {}), ...(effectParameters !== undefined ? { effectParameters: effectParameters as RuntimeEffectParameters } : {}), ...(materialIds !== undefined ? { materialIds } : {}), ...(partRigs !== undefined ? { partRigs: Object.freeze({ ...(partRigs as Record<string, string>) }) } : {}), uiDocuments, ...(saveSchema !== undefined ? { saveSchema } : {}), ...(timelines !== undefined ? { timelines } : {}), ...(eventCues !== undefined ? { eventCues } : {}), ...(sceneList !== undefined ? { sceneList } : {}), ...(modes !== undefined ? { modes } : {}), ...(environmentPresets !== undefined ? { environmentPresets } : {}), ...(dialogue !== undefined ? { dialogue } : {}) };
 }
 
 function clipSceneMessage(errors: readonly (ModelErrorV2 | ModelErrorV3)[]): string {

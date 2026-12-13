@@ -466,6 +466,7 @@ const PARTNERS: Record<string, Obj> = {
   materials: { box: { size: [1, 1, 1] } },
   materialParams: { box: { size: [1, 1, 1] } },
   animator: { model: { asset: { assetId: 'model-a' } } },
+  parts: { model: { asset: { assetId: 'model-a' } } },
   modelAnimation: { model: { asset: { assetId: 'model-a' } } },
   // Painted meshes are a model's, painted paths a spline's.
   vertexPaint: { model: { asset: { assetId: 'model-a' } }, spline: { points: [{ at: [0, 0, 0] }, { at: [10, 0, 0] }] } },
@@ -501,7 +502,7 @@ const COMPONENT_BASES_PLACED: Record<string, J> = {
 /** Every component's variant bases (each fills every field that applies). */
 const COMPONENT_BASES: Record<string, J[]> = {
   transform: [{ position: [1, 2, 3], rotation: [0, 0, 0, 1], scale: [1, 2, 1] }],
-  model: [{ asset: { assetId: 'model-a' }, piece: 'Tree', castShadow: false, receiveShadow: true, lightLayers: 2, localLights: 'pixel', decalLayers: 5, occluder: false, seeThrough: false, affectsLighting: true, stamp: false, stampNoCollide: true, lod: { screenSizes: [0.5], cullSize: 0.01 } }],
+  model: [{ asset: { assetId: 'model-a' }, piece: 'Tree', castShadow: false, receiveShadow: true, lightLayers: 2, localLights: 'pixel', decalLayers: 5, occluder: false, seeThrough: false, affectsLighting: true, stamp: false, stampNoCollide: true, lod: { screenSizes: [0.5], cullSize: 0.01 }, skeleton: 'shared' }],
   box: [{ size: [1, 2, 3], material: { color: '#aabbcc' }, castShadow: true, receiveShadow: false, lightLayers: 3, localLights: 'none', decalLayers: 0, occluder: true, seeThrough: true }],
   materials: [{ '*': 'mat-a', Bark: 'mat-b' }],
   materialParams: [{ 'mat-a': { tint: '#aabbcc', speed: 2, offset: [1, 2] } }],
@@ -609,6 +610,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
   netTransform: [{ delay: 0.2, extrapolate: 0.5, snap: 3, ground: false, speedParam: 'walkSpeed', movingParam: 'walking', predict: true, correctDistance: 1.5, correctTime: 0.3 }, {}],
   audioSource: [{ assetId: 'cue-a', volume: 0.8, range: 12 }, { assetId: 'cue-a', volume: 0.8, range: 12, distanceModel: 'inverse', refDistance: 2, rolloff: 1.5 }],
   animator: [{ controller: 'ctl-a', parameters: { speed: 1, grounded: true }, startTime: 0.25 }, { controller: 'ctl-a', randomStart: true, lookAt: { head: { bone: 'Head', yaw: 60, pitch: 30 }, neck: { bone: 'Neck', yaw: 30, pitch: 20 }, chest: { bone: 'Spine', yaw: 15, pitch: 10 }, target: 'spawn-0001', weight: 0.5, weightParameter: 'speed', turnSpeed: 180 } }, { controller: 'ctl-a', lookAt: { head: { bone: 'Head', yaw: 60, pitch: 30 }, point: [1, 2, 3] } }],
+  parts: [{ slots: { chest: { asset: 'part-a', castShadow: false }, boots: { asset: null } } }, { slots: {} }],
   faceMovement: [{ yawRight: 90, yawLeft: -90, turnSeconds: 0.12 }, { mode: 'velocity', yawOffset: -90, turnSeconds: 0.2 }],
   modelAnimation: [{ assetId: 'model-a', version: 1, roles: { idle: { clipIndex: 0 }, run: { clipIndex: 1 }, airborne: { clipIndex: 2 } } }],
   behavior: [{ behaviorId: 'beh-a', values: { speed: 3 } }],
@@ -946,6 +948,8 @@ function runAllProbes(): void {
   const texture = { ...MODEL_ASSET, assetId: 'tex-albedo', kind: 'texture', displayName: 'Albedo', versions: [{ ...v0, importRecipe: { profile: 'image', recipeVersion: 1, toolchain: { 'asset-pipeline': '0.1.0' } }, metrics: { format: 'png', width: 64, height: 64, decodedBytes: 16384 } }] };
   const mat = { materialId: 'mat-a', name: 'M', shader: 'standard', params: {}, textures: {} };
   probe('assets', contentErrors, contentDoc({ assets: [anims, MODEL_ASSET, texture], materials: [mat] }), '/assets', block('assets'), 'assets:');
+  // A part of the model's rig.
+  probe('assets', contentErrors, contentDoc({ assets: [{ ...MODEL_ASSET, assetId: 'part-0001', displayName: 'Part', partFor: MODEL_ASSET['assetId'] }, MODEL_ASSET] }), '/assets', block('assets'), 'assets:');
   PROPERTY_BASES.forEach((p, i) =>
     probe(`behaviors[${i}]`, contentErrors, contentDoc({ behaviors: [{ behaviorId: 'beh-a', displayName: 'Behavior', declaration: { properties: [p] }, source: null, publishedRevision: 0 }] }), '/behaviors', block('behaviors'), 'behaviors:'),
   );

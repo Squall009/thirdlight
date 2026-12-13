@@ -33,6 +33,8 @@ export interface TalliedFrame {
   readonly passes: readonly TalliedPass[];
   readonly writeBuffers: number;
   readonly writeBufferBytes: number;
+  /** `writeBuffer` calls by their byte size, and the page-thread ms spent inside them ([calls, ms]). */
+  readonly writeSizes: Readonly<Record<string, readonly [number, number]>>;
   readonly writeTextures: number;
   readonly writeTextureBytes: number;
   readonly bindGroupsMade: number;
@@ -61,7 +63,7 @@ export function passTallyScript(): void {
   type Encoder = { resolveQuerySet(q: QuerySet, first: number, count: number, dst: Buffer, offset: number): void; copyBufferToBuffer(a: Buffer, ao: number, b: Buffer, bo: number, n: number): void; finish(): object };
   type Slot = { set: QuerySet; begin: number; end: number; pass: PassRecord };
   type PassRecord = { kind: 'render' | 'compute'; key: string; ms: number | null; draws: number; indirectDraws: number; dispatches: number; instances: number; pipelineSwitches: number; bindGroupSets: number; pipelines: Record<string, number>; current: string; frame: FrameRecord | null };
-  type FrameRecord = { passes: PassRecord[]; writeBuffers: number; writeBufferBytes: number; writeTextures: number; writeTextureBytes: number; bindGroupsMade: number; buffersMade: number; copies: number; submits: number; maps: number; unread: number; closed: boolean };
+  type FrameRecord = { passes: PassRecord[]; writeBuffers: number; writeBufferBytes: number; writeSizes: Record<string, [number, number]>; writeTextures: number; writeTextureBytes: number; bindGroupsMade: number; buffersMade: number; copies: number; submits: number; maps: number; unread: number; closed: boolean };
   const g = globalThis as unknown as Record<string, Proto | undefined>;
   const QUERY_COUNT = 4096;
   const QUERY_RESOLVE = 0x0200;
@@ -81,7 +83,7 @@ export function passTallyScript(): void {
   const done: FrameRecord[] = [];
   let timestamps = false;
   let internal = false;
-  const newFrame = (): FrameRecord => ({ passes: [], writeBuffers: 0, writeBufferBytes: 0, writeTextures: 0, writeTextureBytes: 0, bindGroupsMade: 0, buffersMade: 0, copies: 0, submits: 0, maps: 0, unread: 0, closed: false });
+  const newFrame = (): FrameRecord => ({ passes: [], writeBuffers: 0, writeBufferBytes: 0, writeSizes: {}, writeTextures: 0, writeTextureBytes: 0, bindGroupsMade: 0, buffersMade: 0, copies: 0, submits: 0, maps: 0, unread: 0, closed: false });
   const wrap = (proto: Proto | undefined, name: string, around: (base: Fn) => Fn): void => {
     if (proto === undefined || typeof proto.prototype[name] !== 'function') return;
     proto.prototype[name] = around(proto.prototype[name]!);
@@ -240,11 +242,19 @@ export function passTallyScript(): void {
   wrap(g['GPUQueue'], 'writeBuffer', (base) =>
     function (this: object, ...a: unknown[]): unknown {
       if (frame !== null && !internal) {
-        frame.writeBuffers += 1;
+        const f = frame;
+        f.writeBuffers += 1;
         const data = a[2] as { byteLength?: number; length?: number; BYTES_PER_ELEMENT?: number };
         const elems = a[4] as number | undefined;
         const per = data.BYTES_PER_ELEMENT ?? 1;
-        frame.writeBufferBytes += elems !== undefined ? elems * per : (data.byteLength ?? 0) - Number(a[3] ?? 0) * per;
+        const bytes = elems !== undefined ? elems * per : (data.byteLength ?? 0) - Number(a[3] ?? 0) * per;
+        f.writeBufferBytes += bytes;
+        const t0 = performance.now();
+        const out = base.apply(this, a);
+        const size = (f.writeSizes[String(bytes)] ??= [0, 0]);
+        size[0] += 1;
+        size[1] += performance.now() - t0;
+        return out;
       }
       return base.apply(this, a);
     },
@@ -343,7 +353,7 @@ export interface PassSummary {
  * The drawn frames' passes by key and their calls, medians over the frames (a frame missing a key counts it as 0). An
  * animation frame that drew nothing (the page skipped it under its frame cap) is left out.
  */
-export function summarizePassTally(tallied: readonly TalliedFrame[], topPipelines = 6): { frames: number; skipped: number; gpuMs: number; calls: Record<string, number>; passes: PassSummary[] } {
+export function summarizePassTally(tallied: readonly TalliedFrame[], topPipelines = 6): { frames: number; skipped: number; gpuMs: number; calls: Record<string, number>; writeSizes: { bytes: number; calls: number; ms: number }[]; passes: PassSummary[] } {
   const frames = tallied.filter((f) => f.passes.length > 0);
   const median = (xs: number[]): number => {
     if (xs.length === 0) return 0;
@@ -369,7 +379,13 @@ export function summarizePassTally(tallied: readonly TalliedFrame[], topPipeline
   const calls: Record<string, number> = {};
   for (const k of ['writeBuffers', 'writeBufferBytes', 'writeTextures', 'writeTextureBytes', 'bindGroupsMade', 'buffersMade', 'copies', 'submits', 'maps'] as const) calls[k] = median(frames.map((f) => f[k]));
   calls['passes'] = median(frames.map((f) => f.passes.length));
+  // The write sizes most called, each its calls and page-thread ms a frame (medians).
+  const sizes = new Set(frames.flatMap((f) => Object.keys(f.writeSizes)));
+  const writeSizes = [...sizes]
+    .map((k) => ({ bytes: Number(k), calls: median(frames.map((f) => f.writeSizes[k]?.[0] ?? 0)), ms: median(frames.map((f) => f.writeSizes[k]?.[1] ?? 0)) }))
+    .sort((a, b) => b.calls - a.calls)
+    .slice(0, 8);
   calls['draws'] = median(frames.map((f) => f.passes.reduce((a, p) => a + p.draws, 0)));
   calls['dispatches'] = median(frames.map((f) => f.passes.reduce((a, p) => a + p.dispatches, 0)));
-  return { frames: frames.length, skipped: tallied.length - frames.length, gpuMs: median(frames.map((f) => f.passes.reduce((a, p) => a + (p.ms ?? 0), 0))), calls, passes };
+  return { frames: frames.length, skipped: tallied.length - frames.length, gpuMs: median(frames.map((f) => f.passes.reduce((a, p) => a + (p.ms ?? 0), 0))), calls, writeSizes, passes };
 }

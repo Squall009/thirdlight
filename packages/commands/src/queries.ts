@@ -275,6 +275,8 @@ export function queryAssets(
     if (defaultMaterials !== undefined) summary.materials = { ...defaultMaterials };
     const clipsFor = (a as { clipsFor?: string }).clipsFor;
     if (clipsFor !== undefined) summary.clipsFor = clipsFor;
+    const partFor = (a as { partFor?: string }).partFor;
+    if (partFor !== undefined) summary.partFor = partFor;
     const lod = (a as { lod?: { screenSizes?: number[]; cullSize?: number } }).lod;
     if (lod !== undefined) summary.lod = { ...(lod.screenSizes !== undefined ? { screenSizes: [...lod.screenSizes] } : {}), ...(lod.cullSize !== undefined ? { cullSize: lod.cullSize } : {}) };
     const occluder = (a as { occluder?: 'occ' | 'none' }).occluder;

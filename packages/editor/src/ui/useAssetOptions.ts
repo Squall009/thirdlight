@@ -6,6 +6,7 @@
 import { useCallback, type MutableRefObject } from 'react';
 
 import type { SessionClient } from '../session/client';
+import { partForNote } from '../session/part-options';
 
 export type AudioLoadTypeChoice = 'decode-on-load' | 'decode-while-playing' | 'stream' | null;
 
@@ -31,7 +32,16 @@ export function useAssetOptions(clientRef: MutableRefObject<SessionClient | null
   const setModelOccluder = useCallback((assetId: string, occluder: 'auto' | 'occ' | 'none') => setOptions('Occluder', { assetId, occluder }), [setOptions]);
   /** The model's stamp materials (null: cleared, the next stamp makes them). */
   const setModelStamp = useCallback((args: { assetId: string; voxelStamp: unknown }) => setOptions('Stamp materials', args), [setOptions]);
-  return { setAssetMaterials, setVertexColors, setAudioLoadType, setAudioPreload, setTextureStreaming, setModelLod, setModelOccluder, setModelStamp };
+  /** Mark a model a part of a rig (null: not a part); resolves to the refusal shown beside the field. */
+  const setAssetPartFor = useCallback(
+    async (assetId: string, partFor: string | null): Promise<string | null> => {
+      const c = clientRef.current;
+      if (!c) return null;
+      return partForNote(await c.command('setAssetOptions', { assetId, partFor }, c.projection.revision));
+    },
+    [clientRef],
+  );
+  return { setAssetPartFor, setAssetMaterials, setVertexColors, setAudioLoadType, setAudioPreload, setTextureStreaming, setModelLod, setModelOccluder, setModelStamp };
 }
 
 export type AssetOptionActions = ReturnType<typeof useAssetOptions>;

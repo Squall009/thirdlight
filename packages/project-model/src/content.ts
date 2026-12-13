@@ -351,10 +351,11 @@ function validateContentV3Value(doc: Record<string, unknown>, version: 3 | 4 = 3
   if (version === 4 && !same('assets', 'materials', 'graphs', 'effects', 'environment', 'input', 'animators', 'lighting', 'scenes')) {
     validateMaterialReferences(doc, errors, prev === undefined || !same('assets') || !sameIds(prev['materials'], doc['materials'], 'materialId'), prev !== undefined ? { same, materials: recordsOf(prev['materials']) } : undefined);
   }
-  else if (Array.isArray(doc['assets'])) {
-    // Clips-only assets are v4 data (v3 projects upgrade on open).
+  if (version !== 4 && Array.isArray(doc['assets'])) {
+    // Clips-only assets and parts are v4 data (v3 projects upgrade on open).
     (doc['assets'] as unknown[]).forEach((a, i) => {
       if (isPlainObject(a) && a['clipsFor'] !== undefined) errors.push(unexpectedField(`/assets/${i}/clipsFor`, 'clipsFor', 'clipsFor is v4 data'));
+      if (isPlainObject(a) && a['partFor'] !== undefined) errors.push(unexpectedField(`/assets/${i}/partFor`, 'partFor', 'partFor is v4 data'));
     });
   }
 
@@ -914,6 +915,18 @@ function validateMaterialReferences(doc: Record<string, unknown>, errors: ModelE
     if (rig === a['assetId']) errors.push(withFound({ code: 'reference_missing', path: `/assets/${i}/clipsFor`, message: 'an asset cannot hold clips for its own rig (absent = its clips are its own)', expected: 'another model assetId' }, rig));
     else if (target === undefined || target['kind'] !== 'model') errors.push(withFound({ code: 'asset_reference_missing', path: `/assets/${i}/clipsFor`, message: 'clipsFor must name a model asset of this project', expected: 'a model assetId' }, rig));
     else if (target['clipsFor'] !== undefined) errors.push(withFound({ code: 'reference_missing', path: `/assets/${i}/clipsFor`, message: 'clipsFor must name a model with its own rig, not another clips-only asset', expected: 'a model assetId without clipsFor' }, rig));
+  });
+  // "part for rig of <asset>" names another model of this project that is neither a part nor clips-only; a part is
+  // a mesh, so it is not clips-only itself.
+  assets.forEach((a, i) => {
+    const rig = a['partFor'];
+    if (typeof rig !== 'string') return;
+    const target = byId.get(rig);
+    const path = `/assets/${i}/partFor`;
+    if (rig === a['assetId']) errors.push(withFound({ code: 'reference_missing', path, message: 'an asset cannot be a part of its own rig (absent = not a part)', expected: 'another model assetId' }, rig));
+    else if (target === undefined || target['kind'] !== 'model') errors.push(withFound({ code: 'asset_reference_missing', path, message: 'partFor must name a model asset of this project', expected: 'a model assetId' }, rig));
+    else if (target['partFor'] !== undefined || target['clipsFor'] !== undefined) errors.push(withFound({ code: 'reference_missing', path, message: 'partFor must name a rig: a model that is neither a part nor a clips-only file', expected: 'a model assetId without partFor or clipsFor' }, rig));
+    else if (a['clipsFor'] !== undefined) errors.push(withFound({ code: 'reference_missing', path, message: 'a clips-only file has no mesh to wear: it cannot also be a part', expected: 'no clipsFor beside partFor' }, rig));
   });
   // A model's extracted images name texture assets of this project.
   assets.forEach((a, i) => {

@@ -10,6 +10,7 @@
     "./ktx2-levels": "./src/ktx2-levels.ts",
     "./voxel-set-files": "./src/voxel-set-files.ts",
     "./limits": "./src/limits.ts",
+    "./model-rig": "./src/model-rig.ts",
     "./voxel-world": "./src/voxel-world.ts",
     "./voxel-structure": "./src/voxel-structure.ts",
     "./fog-body": "./src/fog-body.ts",

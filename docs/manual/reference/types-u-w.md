@@ -343,7 +343,9 @@ type V3OwnedComponent =
   /** v4 scenes only: a lake's definition, its liquid voxels written by the backend. */
   | 'waterBody'
   /** v4 scenes only: a box of fog's definition, its gas voxels written by the backend. */
-  | 'fogBody';
+  | 'fogBody'
+  /** v4 scenes only: the parts a model wears, by slot. */
+  | 'parts';
 ```
 
 <a id="type-vec3"></a>

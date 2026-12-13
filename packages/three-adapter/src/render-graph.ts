@@ -220,6 +220,12 @@ export interface SurfaceListener {
   placed(entityId: string): void;
 }
 
+/** The entity a drawn object belongs to (its logical parents up to the entity's node; null: none). */
+export function entityOfObject(object: THREE.Object3D): string | null {
+  for (let o: THREE.Object3D | null = object; o !== null; o = o.parent) if (o instanceof EntityNode) return o.entityId;
+  return null;
+}
+
 /** An entity's node: its world matrix, the logical parent of what it shows (never in the scene). */
 export class EntityNode extends THREE.Object3D {
   readonly entityId: string;

@@ -225,6 +225,8 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   waterBody?: import('./water-body').WaterBodyComponent;
   /** v4 only: a bank of fog as a box (size, gas, density, fade; it stands on the object's position), its gas voxels written by the backend. */
   fogBody?: import('./fog-body').FogBodyComponent;
+  /** v4 only: the parts the object's model wears, by slot (`parts.ts`). */
+  parts?: import('./parts').PartsComponent;
   /** v4 only: vertex paint on the object's model meshes or its generated mesh's paths. */
   vertexPaint?: import('./vertex-paint').VertexPaintComponent;
   /** v4 only: a heightfield terrain (retired: kept as stored, read by nothing; retired-formats.ts). */
@@ -461,6 +463,12 @@ export interface AssetRecordV3 {
    * clips are for its own nodes.
    */
   clipsFor?: string;
+  /**
+   * Model only (v4): a part of the model asset named here — a skinned mesh
+   * authored on that rig's skeleton, worn in an object's `parts` slots and
+   * bound to the rig's bones by name (`parts.ts`). Absent = not a part.
+   */
+  partFor?: string;
   /** The labels a script may load the asset by (ascending, unique; absent = none). */
   labels?: string[];
   /** The name a script may load the asset by (unique in the project; absent = none). */

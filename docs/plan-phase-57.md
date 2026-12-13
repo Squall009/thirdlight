@@ -257,16 +257,135 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
   per-mesh skeletons stay the default path and run unchanged; separate-skeleton skinned models keep working beside
   shared ones in one scene; parts always use the shared one. §7b answers pending.
 - 2026-12-13 (owner): plan APPROVED; all five §7b defaults stand; build it.
+- 57.0: the before bench runs on staging with `scene-shots` (its meter needs a voxel world: the bench project has an empty one) and a new `crowd` placer; no ground, so the frame is the characters, sky and post.
+- 57.0: (b) uses five 264-triangle figures so its triangles equal (a)'s: the difference is meshes, skeletons and mixers, not geometry.
+- 57.1: `setAssetOptions { partFor }` refuses `field_value` ("reimport it") when the part or rig version has no recorded `skin`, instead of reading the file again in a command.
+- 57.1: `MODEL_MAX_SKINS`/`MODEL_MAX_SKIN_JOINTS` moved to project-model's limits (the format owns them); asset-pipeline re-exports them through `@thirdlight/project-model/limits`.
+- 57.1: the skinned figure builder moved from `tools/perf/village-assets.ts` to `tests/support/skinned-figures.ts` (chain names, part ranges, skin order); `VILLAGE_VERSION` 3 so the cached village is made again.
+- 57.1: a slot's `asset` is required and nullable (an empty slot is `null`); `castShadow` is stored only when false; a worn part's `partFor` cannot be cleared (the slot check refuses it).
+- 57.2: `skin` comes from the inspection proposal (asset-pipeline reads it through the new `@thirdlight/project-model/model-rig` value subpath, its own commit); each publish path copies it; an MCP agent passes the proposal's `skin` as it does `metrics`.
+- 57.2: a model import header cached before skins were recorded (no `skin` list) is inspected again once; a model header now always holds the list (empty: no bones).
+- 57.2: a skeleton-only file is any mesh-less file with at least one node (bones alone, or with clips); its bones over 128 are refused by the skin joint cap; an unreadable inverse bind accessor (compressed) leaves the joints recorded and the binds to the page.
+- 57.2: a part's generated levels share the import cache key of the same file's unskinned conversion (`convertedFrom` unchanged); a `partFor` change does not remake levels until the next reimport.
+- 57.3: the option reaches the realization as `modelShared`: a model with `skeleton: 'shared'` or any object carrying `parts` (every slot empty too, so a first part never makes the rig again).
+- 57.3: palette entries are (bone, inverse bind within `PART_BIND_TOLERANCE` = 1e-3 relative); a mesh off palette order draws a geometry copy made once per (geometry, joint map), freed with the geometry.
+- 57.3: C is solved from the part's first joint (each palette entry of its name tried) and checked on every joint; each part mesh gets its own C.
+- 57.3: the loader marks each skinned mesh's skin index and reads a skeleton file's skins (`LoadedGlb.skins`); `fileRoot()` gives a part's parsed hierarchy, so its bones are never cloned.
+- 57.3: a part file's unskinned meshes are not worn; a part with no skinned mesh is refused `part_not_skinned`.
+- 57.3: the role-controller attach moved out of `createModelsRealization` (971 → 939 lines) to make room for the parts call.
+- 57.4: worn parts hang in a `parts` group under the rig instance's root (not beside it): they come and go with the rig, and their mapping goes on after the rig's, whose apply walks the instance.
+- 57.4: the realization's road is `setParts(entityId, slots)` and `partsCounters()` (57.6 drives it); a rig attached before it had slots is shared then.
+- 57.4: a new part that cannot be worn takes the old one off (the slot draws nothing); a slot naming another rig's part fails `part_not_for_rig` at the page.
+- 57.4: the one sphere goes on the body's skinned meshes too, `CHARACTER_SPHERE_MARGIN` = 0.25 of its radius; the shared material copies moved out of `createModelsRealization` (939 → 926).
+- 57.5: `character-lod.ts`; every parts holder gets the one LOD (one level when nothing has more), made again whenever a part comes, goes or changes; the rig's skinned meshes leave its file's LOD groups (a group left drawing nothing goes, the bones it held put back in place).
+- 57.5: switch points use the bind-pose radius of rig and parts (the margin is for the cull sphere only); a part's levels are its file's `_LOD<n>` pieces; a one-level member is drawn by copies (same geometry, material, skeleton) at the coarser levels.
+- 57.6: the written slots live in `RuntimeParts` (`runtime/src/parts.ts`) owned by entity access (`access.parts`), so `RuntimeInstance` gains no member; they reach the renderer as `WrittenVisuals.parts` (a revision and the written map), over the worker frame as `parts`.
+- 57.6: `parts.slots` is script-writable too (`ctx.entity(id).set('parts', { slots: { slot: { asset, castShadow? } | null } })`, queued as any set, null back to authored); `ctx.parts` writes apply at once; the script access pin moved.
+- 57.6: the runtime checks parts against `partRigs` (part → rig) in the snapshot, built by the page from the build's model rows' `partFor`; without the table every part is refused (as swaps without `materialIds`).
+- 57.6: the page's `PartWritesSync` hands a changed object authored-then-written slots; part failures go once to the play's problems (`partProblem`), with `parts` in the adapter diagnostics and `tl_game_observe` (failures, at most 16 listed); 57.9 widens that section.
+- 57.7: prefabs, spawns and pools needed no new path: a copy's document carries the prefab's `parts` (the page realizes spawned copies from it), a linked override is the slot's own path (`components/parts/slots/<slot>/asset`), and a pooled copy is switched off, not removed, so its written slots stay.
+- 57.8: the slot picker asks the index for `partFor: <rig>` (a new `queryIndex` filter over the rig's referrers), from the descriptor's `partOfModel` on the slot's asset field; a new slot starts empty (`asset: null`), never at the first model.
+- 57.8: a slot edit alone is worn in place in the Scene view (`partsOnlyChange`, the rig, its pose and animator kept); any other change makes the object again as before. The model card's Skeleton field is the descriptor's (57.1), no custom panel.
+- 57.8: "Part for" shows the backend's refusal beside the field (`part_bones_missing`: the bones named); no editor-side bone read.
+- 57.9: the observe `parts` block gains `drawnByLevel`, `culled`, `skeletonUpdates`, `draws`, read from each character's one LOD at the level the render graph attached (before the view's frustum culling); `partsDiagnostics` composes the block for the diagnostics and the observation alike.
+- 57.9: the MCP test's page is the build's rows and files realized in Node and answering the relay through the stub editor (no browser): `tl_command` → `tl_play_start` → `tl_game_observe` over the real backend and MCP handler.
+- 57.9: `tl_content_query` index takes `partFor` (the editor picker's filter); the generated reference was regenerated (component.parts, ctx.parts).
+- 57.10: the rig → parts follow is in the captured view (`captureContentViewV3`, beside the loadable include), so Play and the export ship the same parts; `closure-parts.ts` holds the build's bind check, cached by the two files' digests (4,096 pairs kept).
+- 57.10: the bind rule moved to project-model (`part-binds.ts`: `solvePartBind`, `partBindProblem`, `PART_BIND_TOLERANCE`); the page's prepare calls it, so the build and the page apply one rule.
+- 57.11: the bench's parts variant is a skeleton-only rig and five parts that are spans of one chain (no body under them), so its triangles equal (a)'s and (b)'s; the tally's `writeBuffer` by size times the call itself (bone buffers are the 1,408 B writes).
+- 57.12: no new register row: the owner's 2026-12-13 rows already hold the option and the defaults, and 57.11's result is the Q5 default applied.
+- 57.7: fixed the v4 content check refusing `partFor` (and `clipsFor`) whenever the assets were unchanged (an `else` meant for v3 also ran on v4): `createPrefab` in a project with a part was refused.
 
 ## Progress
 
 | Item | State |
 |---|---|
-| 57.0–57.12 | not started (approved 2026-12-13) |
+| 57.0 | done — three r187 latest (nothing to assess), D1400–D1449 reserved, §2 confirmed, before bench (a)/(b) in Results, f0ba84ae7 |
+| 57.1 | done — `partFor`, `skin`, `parts`, `model.skeleton`; `part_bones_missing`; slot rig check; 4 HTTP + 6 unit tests, 6040c04ff |
+| 57.2 | done — `readModelSkins`; proposals and every publish path carry `skin`; skeleton-only GLBs import; part LODs keep the skin; 6 tests, 456396056 |
+| 57.3 | done — `model.skeleton: 'shared'` and parts holders on one `Skeleton` (union palette), part prepare with joint remap and common C; 8 tests, 9ca7b56f6 |
+| 57.4 | done — `character-parts.ts`: worn parts on the rig's skeleton, shared geometry, one sphere, materials, `castShadow`, old part kept while loading, holders; 6 tests, 6b901b722 |
+| 57.5 | done — `character-lod.ts`: one `THREE.LOD` per character (levels = max, level k = min(k, n − 1)), rig `lod` settings on its radius, cull culls all; 4 tests; frames on the renderer unverified (57.11), d81113af7 |
+| 57.6 | done — `ctx.parts` (set, clear, get, slots, setMany; graph nodes), slots in entity access's written fields (digest, save, reset, worker frame), page sync, failures to problems/observe; 3 tests (page+worker), 0ef3e44ed |
+| 57.7 | done — prefab slots as defaults, slot overrides survive prefab edits, spawned/networked/pooled copies wear their slots (no new path); v4 `partFor`/`clipsFor` check fix; 2 tests (runtime+page, HTTP), 00292e38f |
+| 57.8 | done — slot picker of the rig's parts only (`queryIndex partFor`), empty new slot, "Part for" field with the refusal shown, slot edits worn in place in the Scene view, picks on parts select the object; 4 tests (HTTP + Node); look unverified, 3f6f4b27f |
+| 57.9 | done — `tl_docs` component.parts/ctx.parts (reference regenerated), observe `parts` with drawnByLevel, culled, skeletonUpdates, draws; index `partFor` over MCP; 2 tests (MCP + real backend), b9cfc5e6e |
+| 57.10 | done — every part of a shipped rig ships (captured view), parts out of the simulation's rigs, the bind check (`part-binds.ts`, one rule with the page) into export warnings and Play Problems; static serve: 150 wearers, 1 fetch; 3 tests, 7ebf40d64 |
+| 57.11 | done — 150 × 5 parts at low/720p/30 Hz: median 33.3 ms, page 11.6 ms (b: 18.7), poses 1.8 ms, 1,504 draws, 150 skeleton updates, 2,250 bone writes; no seam gap seen; 42120aa81 |
+| 57.12 | done — manual (animation: parts and the shared skeleton option; assets: Part for; prefabs), reference current, design page §6 gains the bone palette, register unchanged (owner rows stand), answer `requests/top-reborn-client-2026-12-13.md`; ee8807d02 |
 
 ## Results
 
-(empty until built)
+### 57.0 — opening (2026-12-13)
+
+- **three.js**: pinned 0.187.0; `npm view three` newest 0.187.0 (2026-10-30): nothing to assess against
+  `three-upgrade-checklist.md`, no update. `df -h /`: 30 G free before and after.
+- **D-block**: D1400–D1449 reserved for `phase-57` in `docs/audit-2026-09-22.md`.
+- **§2 confirmed.** The descriptor `map` (`descriptor-components.ts:889`: `keyFormat`, `maxEntries`, an `obj` value
+  with a `ref` and a `bool`) holds the slot card as is. The render graph takes any `THREE.LOD` in a shown subtree as
+  one switch (`render-graph.ts:760-771`): every level's object is walked with its gate, so a level group holding
+  the rig's meshes and each worn part's level is switched by `pickLodLevel` on the one `sw.lod` (`:558`); a level
+  group is watched (`watch`, `:836`), so a part mesh added into a level later is taken in under that level's gate;
+  a change of level count is a `hide` + `show` of the LOD subtree. One `THREE.LOD` per character fits the one rule.
+- **Before bench** (this host's Iris Xe, the floor GPU, a shared box: a baseline, not a gate). `run.mjs crowd place`
+  (new, `tools/voxel-bench/crowd-cli.ts`: a folder project on staging under the cache folder, an empty voxel world,
+  removed whole after) measured by `run.mjs scene-shots --measure --pass-tally 30` at low, 1280×720 (drawn 853×480,
+  TAAU), the 30 Hz cap, vsync. Generated figures: (a) 150 one-mesh characters (1,320 triangles, 22 joints, idle
+  clip at random starts); (b) 150 × 5 separate skinned objects, each its own animator (five 264-triangle figures on
+  the same chain: the same 396,015 triangles a frame as (a)).
+
+| | (a) 150 × 1 | (b) 150 × 5 |
+|---|---|---|
+| Presented frame median / p90 / worst (ms) | 33.3 / 34.4 / 36.3 | 33.2 / 35.6 / 47.5 |
+| Page thread ms a frame (all) | 4.69 | 18.74 |
+| — animation poses (mixers, skeletons) | 1.91 | 7.31 |
+| — draw submit (scene pass) | 1.42 | 5.72 |
+| — key light shadow map (submit) | 1.12 | 5.31 |
+| Simulation thread ms a frame | 0.22 | 0.80 |
+| GPU frame (measure, ballast) ms; shadows; post | 4.35; 0.76; 1.28 | 9.37; 2.51; 1.89 |
+| Draws a frame (scene + shadow) | 304 (151 + 150) | 1,504 (751 + 750) |
+| Skinned meshes = skeleton updates a frame | 150 | 750 |
+| `writeBuffer` calls / bytes a frame | 451 / 634 kB | 2,251 / 3.17 MB |
+
+  The buffer writes are three a skinned mesh a frame (the bone buffer for the shadow pass and the scene pass, and
+  the previous bones for the motion vectors TAAU needs), ~1.4 kB each (22 bones): five meshes a character are five
+  times the uploads, the submit and the poses. (b) still holds 30 Hz at the median but its page thread takes 56 % of
+  the frame and its tail misses. The pass tally's GPU (4.2–5.7 ms) and the ballast measure differ; both kept.
+
+### 57.11 — the crowd bench (2026-12-13)
+
+- Run as 57.0's: `run.mjs crowd place --variant parts` (new variant: a skeleton-only 22-joint rig with clips idle and
+  walk; five parts, boots, legs, chest, shoulders, head, each a span of the chain, together (a)'s 1,320 triangles; 150
+  objects each with `parts` and an animator, half walking and half idle, random starts), measured by `scene-shots
+  --measure --pass-tally 30` at low, 1280×720 (drawn 853×480, TAAU), 30 Hz cap, vsync, on staging; the project removed
+  after. The pass tally now also counts `writeBuffer` calls by size with the page-thread ms inside them.
+
+| | (a) 150 × 1 | (b) 150 × 5 objects | (c) 150 × 5 parts |
+|---|---|---|---|
+| Presented frame median / p90 / worst (ms) | 33.3 / 34.4 / 36.3 | 33.2 / 35.6 / 47.5 | 33.3 / 35.5 / 57.8 |
+| Page thread ms a frame (all) | 4.69 | 18.74 | 11.61 |
+| — animation poses (mixers, skeletons) | 1.91 | 7.31 | 1.82 |
+| — draw submit (scene pass) | 1.42 | 5.72 | 5.65 |
+| — key light shadow map (submit) | 1.12 | 5.31 | 3.70 |
+| Simulation thread ms a frame | 0.22 | 0.80 | 0.17 |
+| GPU frame (measure, ballast) ms; shadows; post | 4.35; 0.76; 1.28 | 9.37; 2.51; 1.89 | 7.34; 2.99; 1.20 |
+| Draws a frame (scene + shadow) | 304 (151 + 150) | 1,504 (751 + 750) | 1,504 (751 + 750) |
+| Skeleton updates a frame | 150 | 750 | 150 (750 part meshes) |
+| `writeBuffer` calls / bytes a frame | 451 / 634 kB | 2,251 / 3.17 MB | 2,251 / 3.17 MB |
+| — bone buffers (1,408 B) / page ms inside them | — | — | 2,250 / 0.95 |
+
+  Skeleton updates are the page's parts counter (`skeletonUpdates`, distinct skeletons of the drawn characters, read
+  live in the WebGPU Play); the poses span fell to (a)'s, which agrees. The bone buffer is still written per part
+  mesh per pass (scene, shadow, previous bones for TAAU): 750 × 3, as R5 said; one shared skeleton saves the pose
+  work, not the uploads. 30 Hz holds at the median; the tail misses (p90 35.5 ms, one 57.8 ms frame), the page thread
+  is 35 % of the frame, draws and their submit are (b)'s: a crowd-drawing phase is noted for after (roadmap). The GPU
+  measure is noisy on this shared box (pass tally GPU 4.03 ms); both kept.
+- **Picture** (one still, the camera 2.2 m in front of the front row, `crowd camera --near`): the five parts read as
+  five colour bands on each figure; figures bent by their clips (walk and idle at different phases) bend through the
+  seams, and no seam shows a gap, crack or step: the sky never shows through between chest and legs or chest and
+  shoulders, the outline runs on across each band. What it does not show: these parts meet ring to ring on one
+  chain; a chest worn over a body mesh (a garment over skin) is not in this bench. The base colours read paler than
+  set (the head grey, not skin); the frame is soft from the 853×480 upscale.
 
 ## 10. Left out, noted for later
 

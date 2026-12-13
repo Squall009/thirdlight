@@ -1,8 +1,45 @@
-# Script API types (from `InputRebindOptions`)
+# Script API types (from `InputRebindEvent`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-input-rebind-event"></a>
+## `InputRebindEvent`
+
+```ts
+/**
+ * What became of a binding request: a rebind `started` (listening),
+ * `rebound`, `cancelled` (the cancel key), `timeout`, `refused` (it does not
+ * fit the action, or it conflicts under the refuse policy — `conflicts` says
+ * with what), `reset`, or the player `profile` changed.
+ */
+export interface InputRebindEvent {
+  readonly type: 'started' | 'rebound' | 'cancelled' | 'timeout' | 'refused' | 'reset' | 'profile';
+  readonly action?: string;
+  readonly index?: number;
+  readonly part?: InputBindingPart;
+  /** The new binding's label (rebound). */
+  readonly label?: string;
+  readonly reason?: string;
+  readonly conflicts?: readonly InputBindingConflict[];
+  /** The bindings of these actions moved to make room (swap policy). */
+  readonly swapped?: readonly string[];
+  readonly profile?: string;
+}
+```
+
+<a id="script-type-input-rebind-target"></a>
+## `InputRebindTarget`
+
+```ts
+/** A rebind's target: an action, which of its bindings and (composites) which part. */
+export interface InputRebindTarget {
+  readonly action: string;
+  readonly index: number;
+  readonly part?: InputBindingPart;
+}
+```
 
 <a id="script-type-input-rebind-options"></a>
 ## `InputRebindOptions`
@@ -1172,57 +1209,5 @@ export interface BehaviorUiView {
   readonly aspect: number;
   /** Device pixels per CSS px. */
   readonly pixelRatio: number;
-}
-```
-
-<a id="script-type-behavior-ui-event"></a>
-## `BehaviorUiEvent`
-
-```ts
-/** One UI event of this step (from the input frame). */
-export interface BehaviorUiEvent {
-  /** click (a button's event action), submit (an input), focus (the focus moved to `widget`), custom, show, hide, toggle; mode (a mode action: `value` is the mode), restart (the engine's restart), scene (the game shell's move along its scene list: `value` is the entry), reload / load / unload (a scene engine action: `value` is the scene), hold (a shell screen holding play). */
-  readonly kind: 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold';
-  /** The UI document it happened in. */
-  readonly doc: string;
-  /** The widget ('' for none). */
-  readonly widget: string;
-  /** The event name ('' for focus, show, hide). */
-  readonly name: string;
-  /** The value the action carried (or the submitted text). */
-  readonly value?: number | string | boolean | null;
-  /** The list item it came from. */
-  readonly index?: number;
-  /**
-   * A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings,
-   * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
-   */
-  readonly secret?: true;
-}
-```
-
-<a id="script-type-behavior-stats-time"></a>
-## `BehaviorStatsTime`
-
-```ts
-/** A frame time over the stats window: the mean and the slowest frame, in ms. */
-export interface BehaviorStatsTime {
-  readonly avg: number;
-  readonly worst: number;
-}
-```
-
-<a id="script-type-behavior-stats-occlusion"></a>
-## `BehaviorStatsOcclusion`
-
-```ts
-/** Occlusion culling in the last frame: what hidden draws the view left out. */
-export interface BehaviorStatsOcclusion {
-  /** The path it culls on: 'hiz' (a depth pyramid on the GPU, WebGPU) or 'off'. */
-  readonly path: 'off' | 'hiz';
-  /** Draws tested against what is in front of them. */
-  readonly tested: number;
-  /** Draws left out of the view because something in front hides them. */
-  readonly culled: number;
 }
 ```

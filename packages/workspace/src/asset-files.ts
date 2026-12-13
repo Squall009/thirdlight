@@ -129,6 +129,7 @@ export interface RecordLike {
   readonly vertexColors?: string;
   readonly materials?: Readonly<Record<string, string>>;
   readonly clipsFor?: string;
+  readonly partFor?: string;
   readonly streaming?: boolean;
   readonly lod?: { readonly screenSizes?: readonly number[]; readonly cullSize?: number };
   readonly occluder?: string;
@@ -211,6 +212,7 @@ export function importSettingsOf(record: RecordLike): Record<string, unknown> {
   if (record.vertexColors !== undefined) out['vertexColors'] = record.vertexColors;
   if (record.materials !== undefined) out['materials'] = { ...record.materials };
   if (record.clipsFor !== undefined) out['clipsFor'] = record.clipsFor;
+  if (record.partFor !== undefined) out['partFor'] = record.partFor;
   // A model's own LOD switch points and cull size (absent: the engine's defaults).
   if (record.lod !== undefined) out['lod'] = { ...(record.lod.screenSizes !== undefined ? { screenSizes: [...record.lod.screenSizes] } : {}), ...(record.lod.cullSize !== undefined ? { cullSize: record.lod.cullSize } : {}) };
   // What of a model hides what is behind it for occlusion culling (absent: auto).
@@ -641,6 +643,8 @@ export interface ImportHeader {
   readonly sourceByteLength: number;
   readonly importRecipe: unknown;
   readonly metrics: unknown;
+  /** A model's skins' joint names (empty: no bones; absent: a header written before they were recorded). */
+  readonly skin?: readonly unknown[];
 }
 
 export function headerKey(sourceDigest: string, kind: string, toolchain: string): ImportKey {

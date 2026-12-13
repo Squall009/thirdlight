@@ -92,3 +92,5 @@ export { UI_DEPRECATED_ENGINE_ACTIONS } from './ui-documents';
 export { UI_ENGINE_ACTIONS, UI_SAVE_SLOTS } from './ui-documents';
 export { SHELL_SCREENS } from './shell';
 export { SEE_THROUGH_DEFAULTS, SEE_THROUGH_LIMITS, SEE_THROUGH_OCCLUDERS, SEE_THROUGH_SETTING_KEYS, SEE_THROUGH_SUBJECTS, seeThroughSettingsOfProject } from './see-through';
+// The skins a model file may hold, the joints a skin may have, and the joint names a part is refused with.
+export { MODEL_MAX_SKINS, MODEL_MAX_SKIN_JOINTS, PARTS_MAX_SLOTS, SKIN_JOINT_NAME_MAX } from './parts';

@@ -338,6 +338,7 @@ export const NODE_SIDE_ALLOWED = {
         'limits', // the importer checks the model's own limits
         'meshopt', // the one EXT_meshopt_compression decoder (the build reads collision parts with it too)
         'decal-clip-glb', // a baked decal's fade attribute, named where the GLB writer names it
+        'model-rig', // a skin's joint names as three.js's loader names them, read once there
       ],
     },
   },

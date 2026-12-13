@@ -285,6 +285,9 @@ export function startValue(f: FieldDescriptor, parent?: Level, refs?: StartRefs)
     // A required scene reference starts at a scene the caller offers (a scene transition's target).
     case 'sceneRef':
       return f.required === true ? refs?.scene : undefined;
+    // A slot that may be empty starts empty (a part slot: no first model fits every rig).
+    case 'assetRef':
+      return f.required === true && f.nullable === true ? null : undefined;
     default:
       return undefined;
   }
@@ -690,7 +693,7 @@ export function firstReference(f: FieldDescriptor, d: PickerData): string | unde
     case 'entityRef':
       return entityChoices(f, d.entities, d.sceneId)[0]?.id;
     case 'assetRef':
-      return d.firstOf?.(f.kinds as readonly string[]);
+      return f.partOfModel === true ? undefined : d.firstOf?.(f.kinds as readonly string[]);
     case 'sceneRef':
       return d.scenes[0]?.sceneId;
     case 'ref':
@@ -698,6 +701,19 @@ export function firstReference(f: FieldDescriptor, d: PickerData): string | unde
     default:
       return undefined;
   }
+}
+
+/**
+ * What an asset field's picker asks the index for: its kinds, and for a
+ * field that names a part of the object's model (a character's slot) only
+ * the parts of that model (`partFor`). Null: nothing fits (a part slot on an
+ * object with no model).
+ */
+export function assetPickerQuery(f: FieldDescriptor, selfModel: string | undefined): { kinds: readonly string[]; partFor?: string } | null {
+  if (f.type !== 'assetRef') return null;
+  const kinds = f.kinds as readonly string[];
+  if (f.partOfModel !== true) return { kinds };
+  return selfModel === undefined ? null : { kinds, partFor: selfModel };
 }
 
 /** The objects an entity-ref field may name: carrying its component, in the same scene unless it may be anywhere. */

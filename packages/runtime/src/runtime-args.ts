@@ -106,6 +106,8 @@ export interface RuntimeArgs {
   effectParameters?: import('./presentation-requests').RuntimeEffectParameters;
   /** Every project material the game ships (what a material swap may name). */
   materialIds?: readonly string[];
+  /** Every part the game ships, with its rig (what `ctx.parts` may wear). */
+  partRigs?: Readonly<Record<string, string>>;
   /** The project save schema and the stored project settings document. */
   saveSchema?: SaveSchema;
   projectSettings?: Readonly<Record<string, unknown>>;

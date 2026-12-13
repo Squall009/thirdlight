@@ -242,6 +242,11 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
       nodePose: rec('sockets.nodePose', () => ({ position: [1, 2, 3], rotation: [0, 0, 0, 1] })),
     },
     // Graph-material parameters per object.
+    parts: {
+      set: rec('parts.set', true),
+      clear: rec('parts.clear', true),
+      get: rec('parts.get', 'asset-chest'),
+    },
     materials: {
       set: rec('materials.set', true),
       get: rec('materials.get', '#ff0000'),
@@ -549,6 +554,9 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'net.serverTime',
       'net.time.now',
       'net.time.sample',
+      // A crowd's slot writes (a list) and an object's slot map are read and written in code (Wear part, Part worn per slot).
+      'parts.setMany',
+      'parts.slots',
       'physics.stageCharacterMove',
       'random.pick',
       'random.stream().pick',

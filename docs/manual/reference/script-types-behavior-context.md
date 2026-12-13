@@ -149,6 +149,11 @@ export interface BehaviorContext {
    */
   readonly materials?: BehaviorMaterials;
   /**
+   * The parts characters wear (a chest, boots, a weapon on the model's rig): set, clear and read a slot, or dress a
+   * crowd in one call. A new part shows once loaded (load it ahead with ctx.assets); the animation never restarts.
+   */
+  readonly parts?: BehaviorParts;
+  /**
    * The project's save document and numbered slots (save, load, delete, the slot list
    * with title/chapter/location/play time/picture) and the project settings document.
    */
@@ -1016,19 +1021,5 @@ export interface BehaviorAnimatorHandle {
    * @graphLabel name morph target
    */
   morph(name: string): number;
-}
-```
-
-<a id="script-type-animator-event-record"></a>
-## `AnimatorEventRecord`
-
-```ts
-/** A clip event an animator passed. */
-export interface AnimatorEventRecord {
-  readonly entityId: string;
-  readonly name: string;
-  readonly clip: string;
-  /** The step in which the clip passed the event. */
-  readonly stepIndex: number;
 }
 ```

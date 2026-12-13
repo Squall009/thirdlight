@@ -83,6 +83,11 @@ cameras, lights, spawn points, decals. Each object keeps its tags (its
 folders' tags included), so scripts find placed and spawned copies with
 `ctx.tags`. A component that names an object of the prefab (a camera's
 target, a rail's path, a socket's model) names that object of each copy.
+A character's worn parts ([Character parts](../features/animation.md#character-parts))
+are the prefab's slots, the defaults of every copy: changing one slot on a
+copy overrides that slot alone (an edit of another slot in the prefab still
+reaches the copy), and spawned, networked and pooled copies start wearing the
+prefab's slots (a pooled copy keeps what a script dressed it in).
 
 What stays in the scene is what the scene itself keeps: an instance set,
 vertex paint, folders, voxel worlds, structures, water and fog bodies. The exact list

@@ -93,6 +93,8 @@ export const ERROR_CODES = [
   'vertex_paint_stale',
   // An op that would create or change a format the voxel world retired (it can only be removed).
   'retired_format',
+  // A part whose bones its rig lacks (`found`: the first missing bone names).
+  'part_bones_missing',
 ] as const;
 
 export type CommandErrorCode = (typeof ERROR_CODES)[number];

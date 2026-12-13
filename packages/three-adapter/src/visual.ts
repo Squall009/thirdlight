@@ -31,7 +31,7 @@
  * project-model type. Every public call returns a result object and never
  * throws across the module edge.
  */
-import { ASSET_METRIC_CAPS, MAX_SOURCE_BYTES, type ModelLodSettings, type ModelOccluderMode, isDigest } from '@thirdlight/project-model';
+import { ASSET_METRIC_CAPS, MAX_SOURCE_BYTES, type ModelLodSettings, type ModelOccluderMode, type ModelSkinBones, isDigest } from '@thirdlight/project-model';
 import * as THREE from 'three';
 import { adapterError, type AdapterError, type AdapterErrorCode } from './errors';
 import { mergeOwnership, OwnershipLedger, type ResourceOwnership } from './ownership';
@@ -42,6 +42,7 @@ import { applyModelOccluders } from './occluders';
 import { markFileDecals } from './mesh-decals';
 import { disposeObjectTree } from './dispose';
 import { objectResidentBytes, type ObjectResidentBytes } from './resource-bytes';
+import { shareRigSkeleton } from './model-parts';
 
 /**
  * The approved visual descriptor: the immutable, path-free per-version facts a
@@ -174,6 +175,8 @@ export interface LoadedGlb {
   readonly animations: readonly THREE.AnimationClip[];
   /** A fresh instance of `root` (shared geometry/material/texture allowed). */
   createInstance(): THREE.Object3D;
+  /** A file with bones and no skinned mesh: its skins (or bare skeleton) as read from the bytes. */
+  readonly skins?: readonly ModelSkinBones[];
   /** Release everything this load owns beyond the hierarchy (once). */
   dispose(): void;
   /** What `dispose()` releases (counted by the resource ledger). */
@@ -255,6 +258,8 @@ export interface PreparedVisualResource {
   materialNames(piece: string | null): string[];
   /** The file's animation clips (shared, read-only). */
   animationClips(): readonly THREE.AnimationClip[];
+  /** The parsed file's own hierarchy (read-only: a part is prepared from it without copying its bones). */
+  fileRoot(): THREE.Object3D;
   /**
    * The file's skeleton for bone masks — its bones (every node
    * when the file has none: rigid-node clips animate nodes), in hierarchy
@@ -280,6 +285,8 @@ export interface CreateInstanceOptions {
   readonly lod?: ModelLodSettings;
   /** What of it counts as an occluder (absent: auto: its `_OCC` nodes, else its opaque surfaces). */
   readonly occluder?: ModelOccluderMode;
+  /** `shared`: its skinned meshes on one skeleton (model-parts.ts); absent: a skeleton copy per mesh. */
+  readonly skeleton?: 'shared';
 }
 
 /** Preview-only material modes (local to one instance; never authored state). */
@@ -883,6 +890,9 @@ function createResource(descriptor: AssetVersionDescriptor, loaded: LoadedGlb, l
     animationClips() {
       return loaded.animations;
     },
+    fileRoot() {
+      return loaded.root;
+    },
     skeleton() {
       return skeletonOf(loaded.root);
     },
@@ -914,6 +924,7 @@ function createResource(descriptor: AssetVersionDescriptor, loaded: LoadedGlb, l
         };
       }
       stripCollisionNodes(glbRoot);
+      if (options.skeleton === 'shared') shareRigSkeleton(glbRoot, loaded.skins);
       // Its `_OCC` nodes become depth-only stand-ins (or are dropped) while the file's node names are as exported.
       applyModelOccluders(glbRoot, options.occluder);
       applyLodGroups(glbRoot, options.lod);

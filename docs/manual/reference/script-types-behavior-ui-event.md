@@ -1,8 +1,60 @@
-# Script API types (from `BehaviorStatsLighting`)
+# Script API types (from `BehaviorUiEvent`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-ui-event"></a>
+## `BehaviorUiEvent`
+
+```ts
+/** One UI event of this step (from the input frame). */
+export interface BehaviorUiEvent {
+  /** click (a button's event action), submit (an input), focus (the focus moved to `widget`), custom, show, hide, toggle; mode (a mode action: `value` is the mode), restart (the engine's restart), scene (the game shell's move along its scene list: `value` is the entry), reload / load / unload (a scene engine action: `value` is the scene), hold (a shell screen holding play). */
+  readonly kind: 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold';
+  /** The UI document it happened in. */
+  readonly doc: string;
+  /** The widget ('' for none). */
+  readonly widget: string;
+  /** The event name ('' for focus, show, hide). */
+  readonly name: string;
+  /** The value the action carried (or the submitted text). */
+  readonly value?: number | string | boolean | null;
+  /** The list item it came from. */
+  readonly index?: number;
+  /**
+   * A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings,
+   * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
+   */
+  readonly secret?: true;
+}
+```
+
+<a id="script-type-behavior-stats-time"></a>
+## `BehaviorStatsTime`
+
+```ts
+/** A frame time over the stats window: the mean and the slowest frame, in ms. */
+export interface BehaviorStatsTime {
+  readonly avg: number;
+  readonly worst: number;
+}
+```
+
+<a id="script-type-behavior-stats-occlusion"></a>
+## `BehaviorStatsOcclusion`
+
+```ts
+/** Occlusion culling in the last frame: what hidden draws the view left out. */
+export interface BehaviorStatsOcclusion {
+  /** The path it culls on: 'hiz' (a depth pyramid on the GPU, WebGPU) or 'off'. */
+  readonly path: 'off' | 'hiz';
+  /** Draws tested against what is in front of them. */
+  readonly tested: number;
+  /** Draws left out of the view because something in front hides them. */
+  readonly culled: number;
+}
+```
 
 <a id="script-type-behavior-stats-lighting"></a>
 ## `BehaviorStatsLighting`
@@ -975,7 +1027,8 @@ export type EntityWriteCode =
   | 'entity_driven'
   | 'material_parameter'
   | 'material_unknown'
-  | 'write_limit';
+  | 'write_limit'
+  | PartWriteCode;
 ```
 
 <a id="script-type-property-type"></a>
@@ -1168,6 +1221,14 @@ export interface VoxelRefused {
 ```ts
 /** Why a write was refused (the runtime adds its own: see runtime `EntityWriteCode`). */
 export type ScriptWriteCode = 'component_unknown' | 'patch_invalid' | 'field_unknown' | 'field_not_writable' | 'field_not_applicable' | 'field_value';
+```
+
+<a id="script-type-part-write-code"></a>
+## `PartWriteCode`
+
+```ts
+/** Why a slot write was refused. */
+export type PartWriteCode = 'entity_unknown' | 'part_no_rig' | 'part_slot' | 'part_unknown' | 'part_not_for_rig';
 ```
 
 <a id="script-type-vec3"></a>

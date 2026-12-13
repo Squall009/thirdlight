@@ -31,6 +31,8 @@ export class FakeEditor {
     ok: true,
     diagnostics: { fps: 60, errorCount: 0 },
   };
+  /** The game observation the page answers a `tl_game_observe` relay with (null: the relay is left unanswered). */
+  observeReply: ((request: Record<string, unknown>) => Record<string, unknown>) | null = null;
   private pending: Array<{ type: string; resolve: (m: Record<string, unknown>) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }> = [];
 
   constructor(ws: TestWs) {
@@ -136,6 +138,10 @@ export class FakeEditor {
       }
       case 'play.stopped': {
         this.stoppedEvents.push(ev);
+        break;
+      }
+      case 'game.observe.request': {
+        if (this.observeReply !== null) this.ws.send({ type: 'game.observe.ack', relayId: ev.relayId, ok: true, result: this.observeReply(ev) });
         break;
       }
       default:

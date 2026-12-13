@@ -98,6 +98,7 @@ describe('public surface', () => {
       'animation_root_motion',
       'vertex_paint_stale',
       'retired_format',
+      'part_bones_missing',
     ]);
     expect(MAX_REVISION).toBe(2 ** 53 - 1);
   });

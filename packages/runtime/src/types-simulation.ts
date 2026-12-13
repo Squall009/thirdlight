@@ -330,6 +330,8 @@ export interface StepContext {
   readonly voxels?: import('./voxel-api').BehaviorVoxels;
   /** The voxel worlds' fluids (`ctx.water`; the character controllers read it). */
   readonly water?: import('./water-api').BehaviorWater;
+  /** The parts characters wear (`ctx.parts`). */
+  readonly parts?: import('./parts').BehaviorParts;
   /** Graph-material parameters per object (`ctx.materials`). */
   readonly materials?: import('./material-params').BehaviorMaterials;
   /** Project saves (`ctx.saves`). */

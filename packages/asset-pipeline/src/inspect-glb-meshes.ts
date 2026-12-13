@@ -1,5 +1,6 @@
 /**
- * GLB inspection step 9 (meshes and primitives) and the skin/morph-target caps of step 14b.
+ * GLB inspection step 9 (meshes and primitives), the skin/morph-target caps of step 14b
+ * and the skins' joint names the import records.
  *
  * One step per function over the shared `GlbState`; `inspect.ts` runs them in the
  * profile order and stops at the first that reports.
@@ -11,11 +12,13 @@ import { M2_GLTF_MAX_DIAGNOSTICS, MODEL_MAX_MORPH_TARGETS, MODEL_MAX_SKIN_JOINTS
 import type { ImportDiagnostic } from './types';
 import { isPlainObject, asIndex, diag, ptr, type GlbState } from './inspect-glb-state';
 import { checkExtensionObject } from './inspect-glb-container';
+import { readModelSkins } from '@thirdlight/project-model/model-rig';
+import type { ModelSkinJoints } from '@thirdlight/project-model';
 
 export function checkMeshes(glb: GlbState): ImportDiagnostic[] | null {
   const out: ImportDiagnostic[] = [];
   const meshes = glb.json['meshes'];
-  if (glb.animationOnly()) return null;
+  if (glb.animationOnly() || glb.skeletonOnly()) return null;
   if (!Array.isArray(meshes) || meshes.length < 1) {
     return [
       diag('asset_mesh_invalid', ptr('meshes'), 'the M2 profile requires at least one mesh', {
@@ -194,4 +197,20 @@ export function checkRigCaps(glb: GlbState): ImportDiagnostic[] | null {
     });
   });
   return out.length > 0 ? out.slice(0, M2_GLTF_MAX_DIAGNOSTICS) : null;
+}
+
+/**
+ * The joint names of each skin, recorded on the import so a part's bones can
+ * be checked against its rig's without the bytes; a skeleton-only file
+ * without a skin records its nodes in file order (its bones). Empty: the
+ * file has no bones. A joint that names no node refuses the file.
+ */
+export function readSkinJoints(glb: GlbState): ModelSkinJoints[] | ImportDiagnostic[] {
+  const read = readModelSkins(glb.bytes);
+  if (!read.ok) return [diag('asset_node_invalid', ptr('skins'), read.message, { expected: 'every skin joint names a node of the file' })];
+  if (read.fromNodes && read.skins[0]!.joints.length > MODEL_MAX_SKIN_JOINTS) {
+    const found = read.skins[0]!.joints.length;
+    return [diag('asset_limits_exceeded', ptr('nodes'), `a skeleton has at most ${MODEL_MAX_SKIN_JOINTS} bones`, { found, expected: `<= ${MODEL_MAX_SKIN_JOINTS}`, limit: 'skin_joints' })];
+  }
+  return read.skins.map((s) => ({ joints: s.joints }));
 }

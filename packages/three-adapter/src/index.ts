@@ -199,6 +199,21 @@ export {
   type VertexColorMode,
 } from './pieces';
 export type { CreateInstanceOptions } from './visual';
+// One bone palette per character, and parts bound to it.
+export {
+  preparePart,
+  rigSkeletonOf,
+  shareRigSkeleton,
+  wearPart,
+  type PartPrepareResult,
+  type PreparedPart,
+  type RigPalette,
+  type RigSkeleton,
+} from './model-parts';
+export { CHARACTER_PART_KEY, CHARACTER_SPHERE_MARGIN, type CharacterPartsCounters } from './character-parts';
+export { PartWritesSync, partsOnlyChange, type PartWritesLike, type PartWritesTarget } from './part-writes';
+export { partsDiagnostics } from './adapter-diagnostics';
+export { CHARACTER_LOD_NAME } from './character-lod';
 // KTX2 texture assets (the page names where the Basis transcoder is served).
 export { setKtx2DecoderBase } from './ktx2';
 export { createTextureStreamer, isStreamedTexture, SAMPLED_TEXTURES_KEY, StreamedArrayTexture, StreamedDataTexture, StreamedTexture, WORLD_MAPPED_TEXTURES_KEY, wholeKtx2Source, type AnyStreamed, type WorldMappedTextures, type MipPartRef, type StreamSource, type TextureStreamer, type TextureStreamerOptions, type TextureStreamingObservation } from './texture-streaming';

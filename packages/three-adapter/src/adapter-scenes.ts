@@ -13,6 +13,7 @@ import type { LightmapSet } from './lightmaps';
 import type { ModelsRealization } from './models';
 import type { ScenePreparations } from './scene-preparation';
 import { paintOnlyChange } from './vertex-paint-update';
+import { partsOnlyChange } from './part-writes';
 
 type SceneRec = { ids: Set<string>; list: readonly unknown[] };
 type SceneSet = NonNullable<ReturnType<NonNullable<SceneRuntime['sceneSet']>>>;
@@ -141,6 +142,7 @@ export class AdapterScenes {
         const doc = next.get(id);
         if (doc === docs.get(id)) continue;
         if (doc !== undefined && this.host.vertexPaint && paintOnlyChange(docs.get(id), doc)) this.host.entities.repaintInPlace(doc);
+        else if (doc !== undefined && this.host.realization() !== null && partsOnlyChange(docs.get(id), doc)) this.host.entities.rewearInPlace(doc);
         else gone.add(id);
       }
       if (gone.size > 0) {

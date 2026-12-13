@@ -191,6 +191,8 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   fields['materials'] = { value: p.materials.api, enumerable: true };
   // Generic component access (the behavior host names the writing script) and the shell's scene list.
   fields['entities'] = { value: p.entityAccess.control, enumerable: true };
+  // The parts characters wear (ctx.parts: written fields of the entity access).
+  fields['parts'] = { value: p.entityAccess.parts.api, enumerable: true };
   fields['shell'] = { value: p.shell, enumerable: true };
   // Project saves (ctx.saves).
   fields['saves'] = { value: p.saves.api, enumerable: true };

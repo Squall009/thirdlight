@@ -254,7 +254,7 @@ function cullOutsideGroups(root: THREE.Object3D, groups: ReadonlySet<THREE.Objec
 }
 
 /** The levels of one LOD group, then its empty cull level (when its cull size leaves room for one). */
-function addLevels(group: THREE.LOD, levels: readonly THREE.Object3D[], radius: number, sizes: readonly number[], cullSize: number): void {
+export function addLevels(group: THREE.LOD, levels: readonly THREE.Object3D[], radius: number, sizes: readonly number[], cullSize: number): void {
   const cullAt = cullSize > 0 ? lodDistanceForSize(radius, cullSize) : Number.POSITIVE_INFINITY;
   levels.forEach((level, i) => {
     const at = i === 0 ? 0 : lodDistanceForSize(radius, sizes[i - 1]!);

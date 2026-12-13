@@ -14,6 +14,8 @@
  * their own queries). `badges` (every one of them) keeps the materials that
  * have those badges (`materialBadges`: mesh, voxel, kit, liquid, decal,
  * graph; derived from the records, instances resolved), and nothing else.
+ * `partFor` keeps the model assets whose record names that rig as theirs
+ * (the parts a character with that model may wear).
  * Entries come in `kind:id` order, or by `sort` (`name`,
  * `kind` then name, `path`; `descending: true` the other way), paged.
  *
@@ -38,7 +40,7 @@ import type { ProjectSession } from './session';
 import type { V4State } from './store-v4';
 
 
-const ARGS = ['kind', 'kinds', 'id', 'ids', 'label', 'labels', 'badges', 'address', 'loadable', 'referencing', 'text', 'folder', 'recursive', 'folders', 'sort', 'descending', 'refs', 'records', 'limit', 'offset'];
+const ARGS = ['kind', 'kinds', 'id', 'ids', 'label', 'labels', 'badges', 'partFor', 'address', 'loadable', 'referencing', 'text', 'folder', 'recursive', 'folders', 'sort', 'descending', 'refs', 'records', 'limit', 'offset'];
 const ORDERS: readonly IndexOrder[] = ['name', 'kind', 'path'];
 
 /** One subfolder in a `folders: true` reply. */
@@ -166,7 +168,7 @@ function materialsWithBadges(state: V4State, badges: readonly string[]): Set<str
 
 export function serveQueryIndex(s: ProjectSession, state: V4State, projectId: string, a: Record<string, unknown>): QueryResult {
   for (const k of Object.keys(a)) if (!ARGS.includes(k)) return failure(projectId, queryFieldUnexpected(`/args/${pointerSegment(k)}`, k, ARGS.join(', ')));
-  for (const k of ['kind', 'id', 'label', 'address', 'referencing', 'text', 'folder'] as const) if (a[k] !== undefined && typeof a[k] !== 'string') return failure(projectId, fieldTypeError(`/args/${k}`, a[k], 'string'));
+  for (const k of ['kind', 'id', 'label', 'address', 'referencing', 'partFor', 'text', 'folder'] as const) if (a[k] !== undefined && typeof a[k] !== 'string') return failure(projectId, fieldTypeError(`/args/${k}`, a[k], 'string'));
   for (const k of ['loadable', 'refs', 'records', 'recursive', 'folders', 'descending'] as const) if (a[k] !== undefined && typeof a[k] !== 'boolean') return failure(projectId, fieldTypeError(`/args/${k}`, a[k], 'boolean'));
   if (a['sort'] !== undefined && !ORDERS.includes(a['sort'] as IndexOrder)) return failure(projectId, fieldValueType('/args/sort', a['sort'], ORDERS.join(' | '), 'sort orders the entries'));
   if (typeof a['folder'] === 'string' && a['folder'] !== '' && !isValidSourcePath(a['folder'])) return failure(projectId, fieldValueType('/args/folder', a['folder'], 'a folder of the game folder ("" its top)', 'folder is relative, with forward slashes'));
@@ -195,7 +197,10 @@ export function serveQueryIndex(s: ProjectSession, state: V4State, projectId: st
   // The keys to look at: a page of ids with their kinds named is looked up; otherwise the keys in order,
   // made once per change of the index's key set (a page is read from them, not sorted per query).
   let keys: readonly string[];
+  // A part names its rig (`partFor`), so the rig's referrers hold every part of it.
+  const partsOf = typeof a['partFor'] === 'string' ? new Set((state.content.assets as unknown as { assetId: string; partFor?: string }[]).filter((x) => x.partFor === a['partFor']).map((x) => x.assetId)) : null;
   if (typeof a['referencing'] === 'string') keys = [...(index.referrers.get(a['referencing']) ?? [])].sort();
+  else if (partsOf !== null) keys = [...(index.referrers.get(a['partFor'] as string) ?? [])].sort();
   else if (ids !== null && kinds !== null) keys = [...kinds].flatMap((k) => [...ids].map((id) => `${k}:${id}`)).filter((key) => index.entries.has(key)).sort();
   else keys = a['sort'] !== undefined ? orderedBy(index, a['sort'] as IndexOrder) : sortedKeys(index);
   const folder = typeof a['folder'] === 'string' ? a['folder'] : null;
@@ -218,6 +223,7 @@ export function serveQueryIndex(s: ProjectSession, state: V4State, projectId: st
     if (ids !== null && !ids.has(e.id)) continue;
     if (a['label'] !== undefined && !e.labels.includes(a['label'] as string)) continue;
     if (labels !== null && !labels.every((l) => e.labels.includes(l))) continue;
+    if (partsOf !== null && (e.kind !== 'model' || !partsOf.has(e.id))) continue;
     if (badged !== null && (e.kind !== 'material' || !badged.has(e.id))) continue;
     if (folder !== null && !inFolder(e.path, folder, recursive)) continue;
     if (a['address'] !== undefined && e.address !== a['address']) continue;

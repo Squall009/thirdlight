@@ -355,8 +355,8 @@ function referencedModelAssetIds(snapshot: RuntimeSnapshot): Set<string> {
 
 /** The adapter's row of one model (id, version, digest; tint, material map, clips' rig; whether its static objects are stamped). */
 function modelRowOf(r: { assetId: string; version: number; sourceDigest: string }): SceneAdapterModels['assets'][number] {
-  const x = r as { vertexColors?: unknown; materials?: unknown; clipsFor?: unknown; textures?: unknown; lod?: unknown; occluder?: unknown; voxelStamp?: unknown };
-  return { assetId: r.assetId, version: r.version, sourceDigest: r.sourceDigest, ...(isStoredVertexColors(x.vertexColors) ? { vertexColors: x.vertexColors } : {}), ...(x.materials !== undefined ? { materials: x.materials as Record<string, string> } : {}), ...(typeof x.clipsFor === 'string' ? { clipsFor: x.clipsFor } : {}), ...(x.textures !== undefined ? { textures: x.textures as Record<string, string> } : {}), ...(typeof x.lod === 'object' && x.lod !== null ? { lod: x.lod as ModelLodSettings } : {}), ...(x.occluder === 'occ' || x.occluder === 'none' ? { occluder: x.occluder } : {}), ...(modelBricksOf(r as Parameters<typeof modelBricksOf>[0]) !== null ? { bricks: true } : {}), ...(isStampedModelRow({ kind: 'model', voxelStamp: x.voxelStamp }) ? { stamped: true } : {}) };
+  const x = r as { vertexColors?: unknown; materials?: unknown; clipsFor?: unknown; partFor?: unknown; textures?: unknown; lod?: unknown; occluder?: unknown; voxelStamp?: unknown };
+  return { assetId: r.assetId, version: r.version, sourceDigest: r.sourceDigest, ...(isStoredVertexColors(x.vertexColors) ? { vertexColors: x.vertexColors } : {}), ...(x.materials !== undefined ? { materials: x.materials as Record<string, string> } : {}), ...(typeof x.clipsFor === 'string' ? { clipsFor: x.clipsFor } : {}), ...(typeof x.partFor === 'string' ? { partFor: x.partFor } : {}), ...(x.textures !== undefined ? { textures: x.textures as Record<string, string> } : {}), ...(typeof x.lod === 'object' && x.lod !== null ? { lod: x.lod as ModelLodSettings } : {}), ...(x.occluder === 'occ' || x.occluder === 'none' ? { occluder: x.occluder } : {}), ...(modelBricksOf(r as Parameters<typeof modelBricksOf>[0]) !== null ? { bricks: true } : {}), ...(isStampedModelRow({ kind: 'model', voxelStamp: x.voxelStamp }) ? { stamped: true } : {}) };
 }
 
 /**
@@ -698,6 +698,13 @@ function sceneWindOf(looks: ReadonlyMap<string, SceneLookLike | null>, manifest:
 /** The default plane of the first scene the game starts in (null: none, or a build without scene rows). */
 const startPlaneOf = (rows: readonly { start: boolean; plane?: unknown }[] | undefined): unknown => rows?.find((r) => r.start)?.plane ?? null;
 
+/** Every part the build ships with the rig it is made for (its model rows' `partFor`), as the runtime checks `ctx.parts` against. */
+function partRigsOf(...lists: readonly (readonly Readonly<Record<string, unknown>>[])[]): { partRigs?: Record<string, string> } {
+  const out: Record<string, string> = {};
+  for (const rows of lists) for (const r of rows) if (r['kind'] === 'model' && typeof r['assetId'] === 'string' && typeof r['partFor'] === 'string') out[r['assetId']] = r['partFor'];
+  return Object.keys(out).length > 0 ? { partRigs: out } : {};
+}
+
 /** The actions a game without its own input gets: the side-view set (a 1D move) when it starts on a scene's plane, else the 3D set. */
 const defaultInputOf = (startPlane: unknown): InputConfigLike => (startPlane !== null ? DEFAULT_INPUT_CONFIG : DEFAULT_INPUT_CONFIG_3D);
 
@@ -732,6 +739,8 @@ function runtimeSnapshotOf(authored: RuntimeSnapshot, content: RuntimeContent<Ga
     ...(manifest.effects !== undefined && manifest.effects.length > 0 ? { effectParameters: effectParametersOf(manifest.effects as Parameters<typeof effectParametersOf>[0]) } : {}),
     // The materials a swap may name (every material the game ships).
     ...(manifest.materials !== undefined ? { materialIds: manifest.materials.map((m) => m.materialId) } : {}),
+    // The parts a script may put on a character, with the rig each is made for.
+    ...partRigsOf(manifest.assets, facts),
     ...(manifest.saveSchema !== undefined ? { saveSchema: manifest.saveSchema } : {}),
     ...(uiRows !== undefined ? { uiDocuments: uiRows } : {}),
     ...(manifest.dialogue !== undefined ? { dialogue: manifest.dialogue } : {}),
@@ -1311,7 +1320,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           // Occlusion culling on the setting's path unless the page pins one (?occlusion=off|hiz|pyramid, a diagnostic comparison).
           occlusion: occlusionFromUrl(pageSearch()),
           occlusionPyramid: occlusionPyramidFromUrl(pageSearch()),
-          ...(o.onProblem !== undefined ? { occlusionProblem: o.onProblem, textureUnitProblem: o.onProblem, gpuErrorProblem: o.onProblem, impostorProblem: o.onProblem } : {}),
+          ...(o.onProblem !== undefined ? { occlusionProblem: o.onProblem, textureUnitProblem: o.onProblem, gpuErrorProblem: o.onProblem, impostorProblem: o.onProblem, partProblem: o.onProblem } : {}),
           ...(readBuffer !== undefined ? { resolveBuffer: readBuffer } : {}),
           // The project's LOD bias and hysteresis.
           lod: lodTuningOf(settings),

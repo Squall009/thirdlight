@@ -67,6 +67,7 @@ export async function publishFileVia(be: PerfBackend, projectId: string, cmd: Co
     sourceByteLength: proposal['sourceByteLength'],
     importRecipe: proposal['importRecipe'],
     metrics: proposal['metrics'],
+    ...(proposal['skin'] !== undefined ? { skin: proposal['skin'] } : {}),
     importedAt: importedAt(),
   });
   await be.discardStage(projectId, stageId);

@@ -58,6 +58,8 @@ export interface NetOptions {
   readonly rttMs?: number;
   /** More scripts (a prefab's): an id, its declared properties, a step that does nothing by default. */
   readonly behaviors?: readonly { readonly id: string; readonly properties?: Any[] }[];
+  /** The game's parts and the rig each is made for (what `ctx.parts` may wear). */
+  readonly partRigs?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -89,7 +91,7 @@ export function startNet(entities: Any[], offset: number, feed: (ctx: Any, local
     { id: 'client', components: { transform: T([0, 0, 0]), behavior: { behaviorId: 'client', values: {} } } },
     ...entities,
   ];
-  const snapshot = { snapshotId: 'net@r1', projectId: 'net', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-a', revision: 1, entities: all }, ...(opts.animators !== undefined ? { animators: opts.animators } : {}), ...(opts.prefabs !== undefined ? { prefabs: opts.prefabs } : {}) };
+  const snapshot = { snapshotId: 'net@r1', projectId: 'net', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-a', revision: 1, entities: all }, ...(opts.animators !== undefined ? { animators: opts.animators } : {}), ...(opts.prefabs !== undefined ? { prefabs: opts.prefabs } : {}), ...(opts.partRigs !== undefined ? { partRigs: opts.partRigs } : {}) };
   let hiddenNext: boolean | undefined;
   const sample = (stepIndex: number): ActionFrame => (hiddenNext === undefined ? { stepIndex } : ({ stepIndex, input: { hidden: hiddenNext } } as ActionFrame));
   const res = instantiateRuntime({ snapshot, registry, modules: [spec.id, ...extra.map((x) => x.id)], actions: { sample }, settings: SETTINGS, clock: () => clock.t, driver: { kind: 'manual' }, net: new Link(ms), ...(voxels !== undefined ? { voxels } : {}), ...(opts.physics3d !== undefined ? { physics: opts.physics3d } : {}) } as never);

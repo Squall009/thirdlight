@@ -19,6 +19,7 @@ import { ViewFarPlane } from './far-depth';
 import type { LightValueOverride } from './lights-shadows';
 import { resolveVoxelWorld, type FogVolumeOverride, type InteractorOverride, type ResolvedVoxelDraw } from '@thirdlight/project-model';
 import type { MaterialMappingLike } from './material-swaps';
+import type { PartWritesLike } from './part-writes';
 import { setEntityLook } from './node-materials';
 import type { AnyRenderer } from './renderer-factory';
 import type { MaterialRenderChangeLike } from './runtime-materials';
@@ -69,7 +70,7 @@ type FrameRuntime = {
   hiddenEntities?: () => ReadonlySet<string>;
   entityLooks?: () => ReadonlyMap<string, LookLike>;
   lightOverrides?: () => ReadonlyMap<string, LightValueOverride>;
-  writtenVisuals?: () => { readonly fogVolumes: ReadonlyMap<string, FogVolumeOverride>; readonly interactors: ReadonlyMap<string, InteractorOverride> };
+  writtenVisuals?: () => { readonly fogVolumes: ReadonlyMap<string, FogVolumeOverride>; readonly interactors: ReadonlyMap<string, InteractorOverride>; readonly parts?: PartWritesLike };
   readCameraView?: (p: number[], r: number[]) => { fovY: number; near: number; far: number } | null;
   setCameraViewport?: (w: number, h: number) => boolean;
   takeDecalRequests?: () => DecalRequestLike[];
@@ -413,6 +414,8 @@ export class AdapterFrame {
     const written = this.rt.writtenVisuals?.();
     p.entities.fogVolumeOverrides = written?.fogVolumes ?? NO_FOG_OVERRIDES;
     p.entities.interactorOverrides = written?.interactors ?? NO_INTERACTOR_OVERRIDES;
+    // The parts scripts put on characters: a changed slot loads its part (the old one drawn until then).
+    p.models.syncParts(written?.parts, (id) => p.entities.docs.get(id)?.components);
     p.environment.applyBlend();
     P.end(FS.lights);
     P.begin(FS.materials);

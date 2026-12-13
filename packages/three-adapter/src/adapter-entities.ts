@@ -6,7 +6,7 @@
  * Kept apart from the adapter so the component table grows in one place.
  */
 import * as THREE from 'three';
-import type { SplineComponent } from '@thirdlight/project-model';
+import type { PartSlot, SplineComponent } from '@thirdlight/project-model';
 
 import type { AdapterEffects } from './adapter-effects';
 import type { AdapterMaterials } from './adapter-materials';
@@ -216,6 +216,13 @@ export class AdapterEntities {
     if (c.spline !== undefined) this.deps.splines.set(e.id, before?.spline ?? c.spline, at, pathPaintOf(e.components));
     const refs = modelRefsOf([e]);
     this.deps.realization()?.updatePaint(e.id, { meshes: refs.paints.get(e.id), instances: refs.instances.get(e.id) });
+  }
+
+  /** An entity whose worn parts alone changed: the rig stays, the slots are worn again (part-writes.ts). */
+  rewearInPlace(e: EntityDoc): void {
+    this.docs.set(e.id, e);
+    const slots = (e.components as { parts?: { slots?: Readonly<Record<string, PartSlot>> } }).parts?.slots;
+    this.deps.realization()?.setParts(e.id, slots ?? null);
   }
 
   release(id: string): void {

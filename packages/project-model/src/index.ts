@@ -758,9 +758,28 @@ export {
   type SocketAttachComponent,
 } from './sockets';
 export {
+  MODEL_SKELETON_MODES,
+  PART_BONES_LISTED,
+  PART_SLOT_RE,
+  PARTS_FIELDS,
+  canonicalParts,
+  canonicalSkinJoints,
+  missingPartBones,
+  skinJointNames,
+  validateModelSkeleton,
+  validatePartsComponent,
+  validateSkinJoints,
+  type ModelSkeletonMode,
+  type ModelSkinJoints,
+  type PartSlot,
+  type PartsComponent,
+} from './parts';
+export { PART_BIND_TOLERANCE, bindError, partBindMismatchMessage, partBindPaletteOf, partBindProblem, partBonesMissingMessage, solvePartBind, type PartBindFit, type PartBindPalette, type PartBindProblem, type PartSkinBinds } from './part-binds';
+export {
   MODEL_RIG_LIMITS,
   glbHasSkins,
   readModelRig,
+  readModelSkins,
   rigNodeNames,
   sanitizeRigNodeName,
   validateModelRig,
@@ -768,6 +787,7 @@ export {
   type ModelRigChannel,
   type ModelRigClip,
   type ModelRigNode,
+  type ModelSkinBones,
   type RigInterpolation,
   type RigPath,
 } from './model-rig';

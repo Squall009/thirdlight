@@ -1,8 +1,59 @@
-# Script API types (from `BehaviorNet`)
+# Script API types (from `BehaviorAssets`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-assets"></a>
+## `BehaviorAssets`
+
+```ts
+/**
+ * `ctx.assets` — load assets by id, address or label and let them go.
+ * A load answers at once with a handle; the assets arrive while the game
+ * plays (the simulation never waits) and the handle's state says when they
+ * are ready. Release every handle you load: what it holds stays in memory
+ * until then.
+ */
+export interface BehaviorAssets {
+  /**
+   * Start loading the asset or resource with this id or address, or every one with this label.
+   * Returns the handle (0 when the key is not an id, an address or a label). The state is 'loading'
+   * until the assets are ready, a later step.
+   * @graphNode Load assets
+   * @graphLabel key id, address or label
+   */
+  load(key: string): number;
+  /**
+   * Let go of what a handle loaded (a handle still loading is let go once it arrives). False for an unknown or released handle.
+   * @graphNode Release assets
+   */
+  release(handle: number): boolean;
+  /**
+   * A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
+   * @graphPure
+   * @graphNode Assets state
+   */
+  state(handle: number): AssetHandleState | null;
+  /**
+   * True once a handle's assets are loaded.
+   * @graphPure
+   * @graphNode Assets ready
+   */
+  ready(handle: number): boolean;
+  /**
+   * The ids a ready handle loaded (the assets and resources its key named, in id order); empty otherwise.
+   * @graphNode skip a list of ids; read a known id with Assets ready
+   */
+  ids(handle: number): readonly string[];
+  /**
+   * Why a failed handle failed ('' otherwise).
+   * @graphPure
+   * @graphNode Assets error
+   */
+  error(handle: number): string;
+}
+```
 
 <a id="script-type-behavior-net"></a>
 ## `BehaviorNet`
@@ -623,7 +674,8 @@ export interface BehaviorEntityHandle {
    * transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light
    * `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: value } }),
    * `materials` ({ slot: materialId | null } on a model, box or instance set: shown once the material has loaded),
-   * interactor `strength` (how hard it bends foliage; drawn the frame after).
+   * interactor `strength` (how hard it bends foliage; drawn the frame after), parts `slots` ({ slot: { asset } | null }
+   * on a model: the part worn there, shown once loaded; `ctx.parts` writes the same slots at once).
    * Any other field is refused: the result names it (nothing of a refused patch is written).
    * @graphNode Set component
    */
@@ -1269,42 +1321,5 @@ export interface InputGlyph {
   readonly icon: string;
   readonly image?: string;
   readonly parts?: readonly InputGlyphPart[];
-}
-```
-
-<a id="script-type-input-rebind-event"></a>
-## `InputRebindEvent`
-
-```ts
-/**
- * What became of a binding request: a rebind `started` (listening),
- * `rebound`, `cancelled` (the cancel key), `timeout`, `refused` (it does not
- * fit the action, or it conflicts under the refuse policy — `conflicts` says
- * with what), `reset`, or the player `profile` changed.
- */
-export interface InputRebindEvent {
-  readonly type: 'started' | 'rebound' | 'cancelled' | 'timeout' | 'refused' | 'reset' | 'profile';
-  readonly action?: string;
-  readonly index?: number;
-  readonly part?: InputBindingPart;
-  /** The new binding's label (rebound). */
-  readonly label?: string;
-  readonly reason?: string;
-  readonly conflicts?: readonly InputBindingConflict[];
-  /** The bindings of these actions moved to make room (swap policy). */
-  readonly swapped?: readonly string[];
-  readonly profile?: string;
-}
-```
-
-<a id="script-type-input-rebind-target"></a>
-## `InputRebindTarget`
-
-```ts
-/** A rebind's target: an action, which of its bindings and (composites) which part. */
-export interface InputRebindTarget {
-  readonly action: string;
-  readonly index: number;
-  readonly part?: InputBindingPart;
 }
 ```

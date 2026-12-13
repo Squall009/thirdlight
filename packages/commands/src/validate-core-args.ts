@@ -433,14 +433,14 @@ export function validateSetAssetOptionsArgs(args: Record<string, unknown>):
   | { ok: true; args: SetAssetOptionsArgs }
   | { ok: false; error: CommandError } {
   for (const key of Object.keys(args)) {
-    if (key !== 'assetId' && key !== 'vertexColors' && key !== 'materials' && key !== 'clipsFor' && key !== 'sourcePath' && key !== 'loadType' && key !== 'preload' && key !== 'streaming' && key !== 'lod' && key !== 'occluder' && key !== 'voxelStamp') {
-      return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(key)}`, key, 'assetId, vertexColors, materials, clipsFor, sourcePath, loadType, preload, streaming, lod, occluder, voxelStamp') };
+    if (key !== 'assetId' && key !== 'vertexColors' && key !== 'materials' && key !== 'clipsFor' && key !== 'partFor' && key !== 'sourcePath' && key !== 'loadType' && key !== 'preload' && key !== 'streaming' && key !== 'lod' && key !== 'occluder' && key !== 'voxelStamp') {
+      return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(key)}`, key, 'assetId, vertexColors, materials, clipsFor, partFor, sourcePath, loadType, preload, streaming, lod, occluder, voxelStamp') };
     }
   }
   if (args['assetId'] === undefined) return { ok: false, error: fieldMissing('/args/assetId', 'assetId') };
   if (typeof args['assetId'] !== 'string') return { ok: false, error: fieldType('/args/assetId', args['assetId'], 'string (asset ID)') };
-  if (args['vertexColors'] === undefined && args['materials'] === undefined && args['clipsFor'] === undefined && args['sourcePath'] === undefined && args['loadType'] === undefined && args['preload'] === undefined && args['streaming'] === undefined && args['lod'] === undefined && args['occluder'] === undefined && args['voxelStamp'] === undefined) {
-    return { ok: false, error: fieldMissing('/args/vertexColors', 'vertexColors, materials, clipsFor, sourcePath, loadType, preload, streaming, lod, occluder or voxelStamp') };
+  if (args['vertexColors'] === undefined && args['materials'] === undefined && args['clipsFor'] === undefined && args['partFor'] === undefined && args['sourcePath'] === undefined && args['loadType'] === undefined && args['preload'] === undefined && args['streaming'] === undefined && args['lod'] === undefined && args['occluder'] === undefined && args['voxelStamp'] === undefined) {
+    return { ok: false, error: fieldMissing('/args/vertexColors', 'vertexColors, materials, clipsFor, partFor, sourcePath, loadType, preload, streaming, lod, occluder or voxelStamp') };
   }
   // A model's LOD group settings (null: the defaults).
   const lod = args['lod'];
@@ -483,6 +483,11 @@ export function validateSetAssetOptionsArgs(args: Record<string, unknown>):
   if (clipsFor !== undefined && clipsFor !== null && typeof clipsFor !== 'string') {
     return { ok: false, error: fieldType('/args/clipsFor', clipsFor, 'string (the model assetId whose rig the clips are for) or null') };
   }
+  // The rig a part is worn on (null clears it).
+  const partFor = args['partFor'];
+  if (partFor !== undefined && partFor !== null && typeof partFor !== 'string') {
+    return { ok: false, error: fieldType('/args/partFor', partFor, 'string (the model assetId whose rig the part is worn on) or null') };
+  }
   if (args['vertexColors'] !== undefined && args['vertexColors'] !== 'data' && args['vertexColors'] !== 'tint' && args['vertexColors'] !== 'trim') {
     return {
       ok: false,
@@ -500,6 +505,7 @@ export function validateSetAssetOptionsArgs(args: Record<string, unknown>):
       ...(args['vertexColors'] !== undefined ? { vertexColors: args['vertexColors'] } : {}),
       ...(materials !== undefined ? { materials: materials as Record<string, string> | null } : {}),
       ...(clipsFor !== undefined ? { clipsFor: clipsFor as string | null } : {}),
+      ...(partFor !== undefined ? { partFor: partFor as string | null } : {}),
       ...(sourcePath !== undefined ? { sourcePath: sourcePath as string } : {}),
       ...(loadType !== undefined ? { loadType: loadType as SetAssetOptionsArgs['loadType'] } : {}),
       ...(preload !== undefined ? { preload } : {}),

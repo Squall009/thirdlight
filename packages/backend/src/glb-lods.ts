@@ -9,10 +9,12 @@
  * index list per primitive), which is the authored-level naming the engine
  * already reads: the levels form one LOD group, a piece keeps its base name,
  * and the collision fallback still takes LOD0. A model that already has
- * authored levels is left as it is. Nodes that are skinned, animated, carry
- * morph targets or children, draw anything but triangles, or whose geometry
- * is compressed or not plain float positions are left as they are and named
- * in the report.
+ * authored levels is left as it is. Nodes that are animated, carry morph
+ * targets or children, draw anything but triangles, or whose geometry is
+ * compressed or not plain float positions are left as they are and named in
+ * the report. Skinned nodes too, unless `skinned` is asked (a swappable
+ * part's file): then each level keeps the node's skin and the same vertices
+ * with their joints and weights, so it bends with the body as LOD0 does.
  *
  * Pure byte work: the new index lists are appended to the binary chunk;
  * everything else in the file is kept byte for byte.
@@ -131,16 +133,16 @@ function meshLevels(json: Json, bin: Uint8Array, mesh: unknown, simplifier: Mesh
  * `ratios` are the triangle shares of levels 1… (default
  * {@link MESH_LOD_RATIOS_DEFAULT}).
  */
-export function generateGlbLods(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly number[] = MESH_LOD_RATIOS_DEFAULT): { glb: Uint8Array | null; report: GlbLodReport | { error: string } } {
+export function generateGlbLods(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly number[] = MESH_LOD_RATIOS_DEFAULT, options: { skinned?: boolean } = {}): { glb: Uint8Array | null; report: GlbLodReport | { error: string } } {
   // A file this cannot handle gets a reason the importer can show, never an internal error.
   try {
-    return generate(glb, simplifier, ratios);
+    return generate(glb, simplifier, ratios, options.skinned === true);
   } catch (e) {
     return { glb: null, report: { error: `levels of detail could not be made: ${messageOf(e)}` } };
   }
 }
 
-function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly number[]): { glb: Uint8Array | null; report: GlbLodReport | { error: string } } {
+function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly number[], skinned: boolean): { glb: Uint8Array | null; report: GlbLodReport | { error: string } } {
   const parts = readGlb(glb);
   if (typeof parts === 'string') return { glb: null, report: { error: parts } };
   const json = structuredClone(parts.json);
@@ -203,7 +205,7 @@ function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly 
     const name = (named.get(own) ?? 0) > 1 ? `${own}.${i}` : own;
     const skip = (reason: string): void => void report.skipped.push({ node: name, reason });
     if (HELPER_RE.test(name)) continue;
-    if (node['skin'] !== undefined) {
+    if (node['skin'] !== undefined && !skinned) {
       skip('it is skinned');
       continue;
     }
@@ -245,7 +247,7 @@ function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly 
       }
       tris.push(level.reduce<number>((n, x, k) => n + (x === null ? lv.primTris[k]! : x.length / 3), 0));
       const copy: Json = { name: `${name}_LOD${l + 1}`, mesh: m };
-      for (const k of ['matrix', 'translation', 'rotation', 'scale', 'extras']) if (node[k] !== undefined) copy[k] = structuredClone(node[k]);
+      for (const k of ['matrix', 'translation', 'rotation', 'scale', 'skin', 'extras']) if (node[k] !== undefined) copy[k] = structuredClone(node[k]);
       // Instancing goes with every level; a light on the node stays on LOD0 alone (one light, not one per level).
       if (isPlainObject(node['extensions'])) {
         const { KHR_lights_punctual: _light, ...rest } = node['extensions'];

@@ -44,6 +44,7 @@ import type {
   GameMode,
   TimelineAsset,
   StoredVertexColors,
+  ModelSkinJoints,
 } from '@thirdlight/project-model';
 import type { PartialTransformArgs, CreateEntityArgs, UpdateEntityArgs } from './entity-types';
 
@@ -390,6 +391,8 @@ export interface SetAssetOptionsArgs {
   materials?: Record<string, string> | null;
   /** An animation-only file whose clips play on this model asset's rig (null = its clips are its own). */
   clipsFor?: string | null;
+  /** A part worn on this model asset's rig, bound to its bones by name (null = not a part). */
+  partFor?: string | null;
   /** The asset file's path in the game folder (any kind): a file moved there keeps its asset and every reference to it. */
   sourcePath?: string;
   /** Audio only: how the game holds the file (null = the default for its length). */
@@ -500,6 +503,8 @@ export interface PublishAssetArgs {
   metrics: AssetMetrics;
   /** A project-model timestamp; a prepared fact. */
   importedAt: string;
+  /** Model only: the joint names of each skin of the file (absent: not skinned, or not read). */
+  skin?: ModelSkinJoints[];
   /** Atomic version-local role mapping. */
   animation?: PublishAssetAnimation;
   /**

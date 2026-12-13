@@ -21,7 +21,7 @@
  */
 
 import { canonicalJsonText, deepFreezeAll, sha256Hex, sha256HexOfText } from '@thirdlight/shared';
-import type { AssetMetrics, ImportRecipe } from '@thirdlight/project-model';
+import type { AssetMetrics, ImportRecipe, ModelSkinJoints } from '@thirdlight/project-model';
 import type { AudioImportProposal, AudioRecipe } from './inspect-audio';
 import {
   ANIMATION_ROLE_KEYS,
@@ -41,7 +41,7 @@ import type { ImportDiagnostic, ImportInspection, ImportJobPort, ImportLimits, I
 import { isPlainObject, diag, ptr, GlbState, type ResolvedAnimation, type ResolvedJob } from './inspect-glb-state';
 import { checkContainer, checkChunks, checkJson, checkVersionAndExtensions } from './inspect-glb-container';
 import { checkBuffers, checkBufferViews, checkAccessors } from './inspect-glb-buffers';
-import { checkMeshes, checkRigCaps } from './inspect-glb-meshes';
+import { checkMeshes, checkRigCaps, readSkinJoints } from './inspect-glb-meshes';
 import { checkMaterials, checkImages, checkTextures } from './inspect-glb-materials';
 import { checkAnimations, checkAnimationProfile } from './inspect-glb-animation';
 import { checkNodesAndScenes, computeMetrics, checkMetricCaps } from './inspect-glb-scene';
@@ -197,6 +197,8 @@ function resolveAnimation(options: ImportOptions): ResolvedAnimation | null {
 
 class Inspector extends GlbState {
   private startedAt = 0;
+  /** The skins' joint names, read at step 14b. */
+  private skin: ModelSkinJoints[] = [];
 
   private limits(): ImportLimits {
     return {
@@ -279,7 +281,7 @@ class Inspector extends GlbState {
       limits: this.limits(),
     };
     if (status === 'ok' && metrics !== null) {
-      return deepFreezeAll({ ...base, kind: 'model' as const, metrics });
+      return deepFreezeAll({ ...base, kind: 'model' as const, metrics, ...(this.skin.length > 0 ? { skin: this.skin } : {}) });
     }
     return deepFreezeAll(base);
   }
@@ -406,6 +408,9 @@ class Inspector extends GlbState {
     // 14b — skin and morph target caps (≤ 4 influences: only JOINTS_0/WEIGHTS_0 are allowed attributes).
     const rig = checkRigCaps(this);
     if (rig !== null) return this.reject(rig);
+    const skin = readSkinJoints(this);
+    if (skin.length > 0 && 'code' in skin[0]!) return this.reject(skin as ImportDiagnostic[]);
+    this.skin = skin as ModelSkinJoints[];
 
     // 15 — decoded limits.
     g = this.guard();
@@ -417,7 +422,7 @@ class Inspector extends GlbState {
     // 16 — non-empty.
     g = this.guard();
     if (g !== null) return g;
-    if ((metrics.meshes === 0 || metrics.vertices === 0) && !(metrics.meshes === 0 && this.animationOnly())) {
+    if ((metrics.meshes === 0 || metrics.vertices === 0) && !(metrics.meshes === 0 && (this.animationOnly() || this.skeletonOnly()))) {
       return this.reject([
         diag('asset_empty_model', ptr('meshes'), 'a model must carry geometry', {
           found: { meshes: metrics.meshes, vertices: metrics.vertices },
