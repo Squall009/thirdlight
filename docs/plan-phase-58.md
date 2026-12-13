@@ -360,7 +360,7 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 | Item | State |
 |---|---|
 | 58.0 | done — three r187 newest, D1450–D1499, Electron 45.7.0 zips cached and pinned (SHASUMS256.txt), switches and d.ts checked, check-deps reads the pin, faf396653 |
-| 58.1 | done — packages/desktop-shell (serve, switches, policy, shell-config, main), bundle + metafile check, boundary row, boot test 5 through serve.ts (5/5 green, isolated), COMMIT |
+| 58.1 | done — packages/desktop-shell (serve, switches, policy, shell-config, main), bundle + metafile check, boundary row, boot test 5 through serve.ts (5/5 green, isolated), aa3914319 |
 | 58.2 | not started |
 | 58.3 | not started |
 | 58.4 | not started |
