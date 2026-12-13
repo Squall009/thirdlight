@@ -407,7 +407,8 @@ function farBricks(opts: StreamHandlerOptions, raw: unknown): JobResult {
     if (input.liquid !== undefined && 'stored' in input.liquid) {
       const bytes = input.liquid.raw ? input.liquid.stored : opts.decompress(input.liquid.stored);
       // Banked where the node's own ground beside a rectangle stands at or above its surface (read from these bricks).
-      const liquid = farLiquidBankRects(farLiquidRects(decodeFarLiquidChannel(bytes, input.edge)), input.edge, (x, y, z) => farBricksInside(b, [x, y, z]));
+      const channel = decodeFarLiquidChannel(bytes, input.edge);
+      const liquid = farLiquidBankRects(farLiquidRects(channel), channel, (x, y, z) => farBricksInside(b, [x, y, z]));
       transfer.push(liquid.buffer as ArrayBuffer);
       out = { ...out, liquid };
     }

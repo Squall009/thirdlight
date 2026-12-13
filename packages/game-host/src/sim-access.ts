@@ -56,6 +56,8 @@ export interface SimAccess {
   setRelayPage(page: RelayPage | null): void;
   /** A page frame in which the game is paused while an exercise runs (it takes one step's place: UI edges and clicks still apply). */
   relayIdle(): void;
+  /** A pad keyboard opened (true) or closed (false) on the page: the exercise's virtual pad is held out of the frames while it types. */
+  relayHoldPad(on: boolean): void;
   /** Rays against the scene's colliders (the character excluded), as the physics port answers them. */
   raycast(rays: readonly SimRay[]): Promise<({ distance: number } | null)[]>;
   /** The objects whose colliders overlap a shape at a point (the character excluded), as the physics port answers. */
@@ -116,6 +118,7 @@ export function createLocalSimAccess(opts: { runtime: Runtime; relay?: RelayActi
       return opts.relay?.testActive === true;
     },
     relayIdle: () => opts.relay?.idle(),
+    relayHoldPad: (on) => opts.relay?.holdPad(on),
     setRelayPage: (page) => {
       opts.relay?.setUiHit(page === null ? null : (x, y) => hitUiTargets(page.targets(), x, y)?.key ?? null);
       opts.relay?.setEffectSink(page === null ? null : (e) => page.effect(e));

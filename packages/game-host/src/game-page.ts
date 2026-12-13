@@ -773,6 +773,11 @@ function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: {
       return browserInput.sampleMenu();
     },
     markConfirmConsumed: () => browserInput.markConfirmConsumed(),
+    // A pad keyboard holds the pad that types out of the frames: a real pad here, an exercise's virtual pad in its relay.
+    holdPad: (on: boolean) => {
+      browserInput.holdPad(on);
+      r.access.current?.relayHoldPad(on);
+    },
     dispose: () => browserInput.dispose(),
     sampleUi: () => {
       const physical = browserInput.sampleUi();

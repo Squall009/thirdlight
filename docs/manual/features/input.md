@@ -108,6 +108,11 @@ the browser granted it.
   sees action values and the binding information travels in the recorded input.
 - **Hold instead of tap**: a key, pad button or mouse button binding takes a
   `hold` time (seconds) in Project Settings → Input.
+- **Pad keyboard**: a UI text input used from a gamepad opens the engine's on-screen keyboard (see
+  [UI](ui.md)). While it is open the pad that typed is held out of the input frames (its buttons, sticks and
+  triggers read at rest, its presses are not `anyPressed`; other pads are not held), and when it closes a button
+  still down stays released until it is let go. An input exercise's virtual pad is held the same way. The menu edges
+  include the pad's X and Y (`west`, `north`) for it.
 - **One pad**: a gamepad binding may name a pad (`pad`, its slot 0–3) — each
   player of a local co-op game on a pad of their own; absent: the pad used last.
 - **Glyphs**: the engine has a neutral SVG icon set (key caps, face buttons by

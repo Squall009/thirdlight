@@ -260,6 +260,11 @@ export interface UiWidget {
    * diagnostics and saves keep its length only.
    */
   password?: boolean;
+  /**
+   * The engine's on-screen keyboard for a pad: `auto` (absent) opens it when
+   * the field is used from a gamepad; `off` leaves the field to the game.
+   */
+  keyboard?: 'auto' | 'off';
 }
 
 export interface UiDocument {
@@ -630,7 +635,7 @@ const TYPE_KEYS: Record<UiWidgetType, readonly string[]> = {
   bar: ['value', 'min', 'max', 'direction', 'shape', 'fillColor', 'fillStyle', 'startAngle'],
   button: ['text', 'children', 'onClick', 'direction', 'gap', 'align', 'justify'],
   list: ['items', 'itemKey', 'template', 'direction', 'gap', 'align', 'justify', 'columns', 'wrap'],
-  input: ['value', 'placeholder', 'maxLength', 'onSubmit', 'password'],
+  input: ['value', 'placeholder', 'maxLength', 'onSubmit', 'password', 'keyboard'],
 };
 
 function styleRefs(errors: ModelErrorV2[], v: unknown, path: string, refs: DocRefs): void {
@@ -840,6 +845,7 @@ function validateWidget(errors: ModelErrorV2[], v: unknown, path: string, refs: 
       if (v['maxLength'] !== undefined && !(Number.isInteger(v['maxLength']) && isNum(v['maxLength'], 1, 256))) err(errors, 'field_value', `${path}/maxLength`, 'maxLength is an integer 1–256', v['maxLength'], '1..256');
       validateActions(errors, v['onSubmit'], `${path}/onSubmit`, refs);
       if (v['password'] !== undefined && typeof v['password'] !== 'boolean') err(errors, 'field_value', `${path}/password`, 'password is true or false', v['password'], 'true | false');
+      if (v['keyboard'] !== undefined && v['keyboard'] !== 'auto' && v['keyboard'] !== 'off') err(errors, 'field_value', `${path}/keyboard`, 'keyboard is auto or off', v['keyboard'], 'auto | off');
       if (v['password'] === true && v['value'] !== undefined) err(errors, 'field_value', `${path}/value`, 'a password input binds no value: its text reaches the scripts once, on submit', v['value'], 'no value');
       break;
     default:

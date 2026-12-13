@@ -34,6 +34,7 @@ import { clipDeviceId, createPadTracker, padAxes, padButtons } from './browser-p
 import { createPointerChannel } from './browser-pointer';
 import { createRebind, type CaptureInputOptions, type CapturedInput } from './browser-rebind';
 import { createInputStatus } from './browser-status';
+import { createPadHold } from './browser-hold';
 import { createUiChannel, uiKeys, type UiKeys, type UiSample } from './browser-ui';
 import { VIRTUAL_PAD_ID } from '@thirdlight/project-model/input';
 import { PAD_IN_USE_AXIS } from './virtual-pad';
@@ -106,6 +107,12 @@ export interface BrowserInputSource extends ActionSource {
   markConfirmConsumed(): void;
   /** The next menu edge (the `ui` actions' keys, pad D-pad/stick/A/B/Start), one per call in arrival order. */
   sampleUi(): UiSample;
+  /**
+   * A pad keyboard is open (true) or closed (false): the pad the menus read (the one that opened it) is held out of
+   * the frames while it is open (buttons, sticks and triggers at rest, its presses not the frame's), other pads are
+   * not; after it closes, what that pad still holds stays at rest until it is let go. The menus still read the pad.
+   */
+  holdPad(on: boolean): void;
   /** Rebind at runtime (a player's settings); held state is cleared. */
   configure(inputConfig: InputConfigLike): void;
   /** Hand the next key press to `onKey` (Escape gives null); returns a cancel function. */
@@ -215,9 +222,13 @@ export function attachBrowserInput(
 
   // `configure` rebinds at runtime.
   let cfg = bindingConfig(options.inputConfig);
-  let lastPad: { buttons: boolean[]; axes: number[] } | null = null;
-  /** Every standard-mapped pad by its slot this sample (a binding naming its `pad` reads its own: local co-op). */
-  let lastPads: ({ buttons: boolean[]; axes: number[] } | null)[] = [];
+  let lastPad: PadState | null = null;
+  /** Every standard-mapped pad by its slot this sample as the frame sees it (a binding naming its `pad` reads its own: local co-op). */
+  let lastPads: (PadState | null)[] = [];
+  /** The same pads as polled (a held pad's own state). */
+  let polledPads: (PadState | null)[] = [];
+  /** The pad a pad keyboard holds out of the frames. */
+  const padHold = createPadHold();
   /** The first key or pad button that went down since the last sample (`ActionFrame.press`, for `ctx.input.anyPressed`). */
   let firstPress: { device: 'keyboard' | 'gamepad'; code: string } | null = null;
   /** The device used last (keyboard until a pad button or stick moves). */
@@ -426,12 +437,14 @@ export function attachBrowserInput(
         const list = pollGamepads();
         rebind.pollCapture(list);
         active = pads.pickActive(list);
-        const press = pads.notePresses(list, firstPress !== null || rebind.listening());
+        const press = pads.notePresses(list, firstPress !== null || rebind.listening(), padHold.heldSlot());
         if (press !== null) firstPress = press;
-        lastPad = active ? { buttons: padButtons(active), axes: padAxes(active) } : null;
-        lastPads = Array.from(list, (gp) => (gp && gp.connected !== false && gp.mapping === 'standard' ? { buttons: padButtons(gp), axes: padAxes(gp) } : null));
+        polledPads = Array.from(list, (gp) => (gp && gp.connected !== false && gp.mapping === 'standard' ? { buttons: padButtons(gp), axes: padAxes(gp) } : null));
+        lastPads = padHold.apply(polledPads);
+        lastPad = null;
         if (active !== null) {
           activeSlot = Array.prototype.indexOf.call(list, active) as number;
+          lastPad = lastPads[activeSlot] ?? null;
           if (active.buttons.some((b) => b?.pressed === true) || active.axes.some((v) => Math.abs(v ?? 0) > PAD_IN_USE_AXIS)) usePad(clipDeviceId(active.id));
         }
       } catch (error) {
@@ -439,10 +452,11 @@ export function attachBrowserInput(
         active = null;
         lastPad = null;
         lastPads = [];
+        polledPads = [];
       }
     }
     // The menu channel sees the primary button (a fresh press confirms). A disabled/blocked poll reads as released.
-    menu.gamepadButton0(active !== null && active.buttons[MENU_GAMEPAD_CONFIRM_BUTTON]?.pressed === true);
+    menu.gamepadButton0(lastPad !== null && lastPad.buttons[MENU_GAMEPAD_CONFIRM_BUTTON] === true);
     const suppressed = menu.suppress();
 
     // The pointer (once seen) rides in every frame; the cursor follows the last device.
@@ -507,6 +521,13 @@ export function attachBrowserInput(
     },
     sampleUi(): UiSample {
       return ui.sample(gamepadEnabled && !detached ? pollGamepads : null);
+    },
+    holdPad(on: boolean): void {
+      if (on) padHold.hold(ui.padSlot());
+      else {
+        const slot = padHold.heldSlot();
+        padHold.release(slot === null ? null : (polledPads[slot] ?? null));
+      }
     },
     setActiveMaps(maps: readonly string[] | null): void {
       const next = maps === null ? null : new Set(maps);

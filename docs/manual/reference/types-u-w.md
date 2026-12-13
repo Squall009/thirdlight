@@ -172,6 +172,11 @@ interface UiWidget {
    * diagnostics and saves keep its length only.
    */
   password?: boolean;
+  /**
+   * The engine's on-screen keyboard for a pad: `auto` (absent) opens it when
+   * the field is used from a gamepad; `off` leaves the field to the game.
+   */
+  keyboard?: 'auto' | 'off';
 }
 ```
 

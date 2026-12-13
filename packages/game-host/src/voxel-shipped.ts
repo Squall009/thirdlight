@@ -14,7 +14,7 @@
  * voxel workers (the sea job), where the frames are decoded anyway.
  */
 import type { VoxelWorldConnection, VoxelWorldOpenOptions, VoxelWorldPorts } from '@thirdlight/runtime';
-import { chunkGrid, regionFilesColumns, decodeSeaMask, defaultVoxelWorkers, eventTargetWorker, gridChunkExtent, SEA_COMPOSE_JOB, SeaChunkSource, shippedChunkSource, shippedFarSource, shippedSeaMask, shippedVoxelWorldsProblem, STREAM_POOL_SETTINGS, WorkerPool, type ChunkSource, type PoolWorker, type RegionChunkRead, type SeaColumnInput, type ShippedVoxelWorld } from '@thirdlight/voxel';
+import { chunkGrid, farSeaSource, regionFilesColumns, decodeSeaMask, type SeaMask, type SeaSpec, defaultVoxelWorkers, eventTargetWorker, gridChunkExtent, SEA_COMPOSE_JOB, SeaChunkSource, shippedChunkSource, shippedFarSource, shippedSeaMask, shippedVoxelWorldsProblem, STREAM_POOL_SETTINGS, WorkerPool, type ChunkSource, type PoolWorker, type RegionChunkRead, type SeaColumnInput, type ShippedVoxelWorld } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
 import { bufferResolver, type SceneCatalogIo } from './scene-catalog';
 
@@ -50,11 +50,15 @@ export function shippedVoxelPorts(o: ShippedVoxelPortsOptions): VoxelWorldPorts 
       const regions = shippedChunkSource(w, async (f) => new Uint8Array(await read(f.digest)));
       const create = o.createWorker ?? (() => eventTargetWorker(new (globalThis as unknown as { Worker: new (url: string, options: { name: string }) => Parameters<typeof eventTargetWorker>[0] }).Worker(o.workerUrl, { name: `thirdlight-voxels ${world}` })));
       const pool = new WorkerPool({ size: o.workers ?? defaultVoxelWorkers(), create, ...STREAM_POOL_SETTINGS });
-      const source = await seaComposed(w, regions, pool, options, read).catch((e: unknown) => {
+      const sea = await shippedSea(w, options, read).catch((e: unknown) => {
         pool.close();
         throw e;
       });
-      const far = shippedFarSource(w, async (f) => new Uint8Array(await read(f.digest)));
+      const source = seaComposed(w, regions, pool, sea);
+      const shipped = shippedFarSource(w, async (f) => new Uint8Array(await read(f.digest)));
+      // The far water draws the sea past the region files from the same spec and mask the chunks compose it from.
+      const seaDrawn = sea === null ? null : farSeaSource(chunkGrid(w.edge), w.layout, w.footprint, w.files.map((f) => f.name), sea.spec, sea.mask);
+      const far = shipped === null || seaDrawn === null ? shipped : Object.assign(shipped, { sea: () => seaDrawn });
       // Its structure grids stand where the build placed them (the catalog's rows), each read from its own files.
       const placements = (w.grids ?? []).map((g) => ({ gridId: g.id, position: g.position, yawRad: g.yawRad, box: g.box }));
       const openGrid = async (gridId: number): Promise<Awaited<ReturnType<NonNullable<VoxelWorldConnection['openGrid']>>>> => {
@@ -76,12 +80,17 @@ const SEA_JOB_RETRY_MS = 50;
 /** Sea jobs' ids: below zero, so they never meet the streamer's (which count up from 1) in the world's pool. */
 let seaJobId = 0;
 
-/** The world grid's source with the world's sea composed (the source itself: no sea, or no mask shipped). */
-async function seaComposed(w: ShippedVoxelWorld, regions: ChunkSource, pool: WorkerPool, options: VoxelWorldOpenOptions | undefined, read: (digest: string) => Promise<ArrayBuffer>): Promise<ChunkSource> {
+/** The world's sea as its scene sets it and its shipped mask (null: no sea, or no mask shipped). */
+async function shippedSea(w: ShippedVoxelWorld, options: VoxelWorldOpenOptions | undefined, read: (digest: string) => Promise<ArrayBuffer>): Promise<{ readonly spec: SeaSpec; readonly mask: SeaMask } | null> {
   const spec = options?.sea;
   const file = shippedSeaMask(w);
-  if (spec === undefined || file === null) return regions;
-  const sea = { spec, mask: decodeSeaMask(new Uint8Array(await read(file.digest))) };
+  if (spec === undefined || file === null) return null;
+  return { spec, mask: decodeSeaMask(new Uint8Array(await read(file.digest))) };
+}
+
+/** The world grid's source with the world's sea composed (the source itself: no sea). */
+function seaComposed(w: ShippedVoxelWorld, regions: ChunkSource, pool: WorkerPool, sea: { readonly spec: SeaSpec; readonly mask: SeaMask } | null): ChunkSource {
+  if (sea === null) return regions;
   const grid = chunkGrid(w.edge);
   return new SeaChunkSource({
     grid,

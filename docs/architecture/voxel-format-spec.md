@@ -2184,7 +2184,7 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 | Large-plant files (P6; `plants/`) | `plantsFormat` | 1 | refused: a tile's list made again by its next generation; the overrides refused by the plant commands (`plants_unreadable`) and read as none by the writer | none yet |
 | Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 7 (reads 7) | refused, built again | 7 (L11, plan 56 §4; §3.13): the region columns' files in `columns/`, each named with its content key; a format-6 cache has none and is built again once. 6 (V2, plan 52 §3; D1151): the nodes' coarse prop cells carry the mean coverage of the cells under them (the mip kind `far`, §2), nothing listed added; every older cache is refused and built again once. Before it, add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); 4 adds the nodes' liquid channel (`liquid`, `Q<level>/`, W7; a cache without it, format 3 included, is built again); 5 adds the nodes' gas channel (`gas`, `G<level>/`, F2; a format-4 cache reads as format 5 without it and is built again once); rebuilt when its world's revision or its bricks' build differs |
 | Sea mask (W3; `sea.bin` beside the far cache) | `TLSM`, u16 version | 1 | refused, built again | none needed: derived from the voxels, carries the world revision it was built at (§3.10) |
-| Far liquid channel blob (W7; a node's entry in `Q<level>/`) | first byte | 1 (`FAR_LIQUID_CHANNEL_VERSION`) | refused | none needed: derived, built again (§3.10) |
+| Far liquid channel blob (W7; a node's entry in `Q<level>/`) | first byte | 2 (`FAR_LIQUID_CHANNEL_VERSION`; reads 2) | refused | none needed: derived, built again once (`farCacheStale` checks the manifest's `liquid.version`; §3.10) |
 | Far gas channel blob (F2; a node's entry in `G<level>/`) | first byte | 1 (`FAR_GAS_CHANNEL_VERSION`) | refused | none needed: derived, built again (§3.11) |
 | Far column file (L11; `columns/c.<rx>.<rz>.far` in the far cache) | `TLFC`, u8 version | 1 (`FAR_COLUMN_FILE_VERSION`) | refused: the column built again | none needed: derived, keyed by content (§3.13) |
 | Kit piece table | `PIECE_TABLE_FORMAT` (u16, first in its bytes) | 6 | refused | rebuilt from the kits, never stored |
@@ -2278,8 +2278,15 @@ work as described with a separate water level for when dug into the ground beyon
   of its cell columns' tops is a liquid, at the highest such surface (cells + fill ÷ 15) in that liquid, in the node
   holding that top cell (a full top cell on the node's top face reads 255); a coarser level's column takes the highest
   of the 2 × 2 columns under it over both child rows (its height half the child's eighths, rounded). The sea is in it
-  where the far build composes it. A cache without the `liquid` record (format 3, or format 4 written before 49b.3) is
-  stale and built again whole. A change that moves only liquid rebuilds only the channels of the node columns over
+  where the far build composes it. **Version 2** (TOP W4, fix batch 4; reviewer's verdict): after the columns, the
+  edge × edge columns' **depth** bytes in the same order, each the column's liquid surface less its bed (the highest
+  far-body cell under the liquid's top, read on down past it; its top face) in 0.25 m steps
+  (`FAR_LIQUID_DEPTH_STEP_M`): 0–254 (254: 63.5 m or deeper), 255 no bed in reach and every column without liquid; a
+  lowest-level column the mean of its cell columns holding its liquid, a coarser one the mean of the child columns
+  under it holding its liquid, 255 left out of a mean unless all are. The step is the channel's alone
+  (`FAR_CACHE_FORMAT` stays 7): no version-1 blob is read; a cache whose `liquid.version` is not 2 is stale and built
+  again once (the column files' keys hold the version). A cache without the `liquid` record (format 3, or format 4
+  written before 49b.3) is stale and built again whole. A change that moves only liquid rebuilds only the channels of the node columns over
   its chunks (and their ancestors), never the nodes or their bricks. Shipped as the cache is (the
   catalog row's `far.files` lists `Q<level>/` files beside `L` and `B`, and `sea.bin`); the run-time node source reads
   past them. `@thirdlight/voxel` `encodeFarLiquidChannel`, `decodeFarLiquidChannel`; workspace

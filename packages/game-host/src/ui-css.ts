@@ -97,6 +97,14 @@ export const UI_BASE_CSS = `
 .tl-ui-anchored.is-offscreen{display:none}
 .tl-ui-indicator{display:none}
 .tl-ui-anchored.is-clamped .tl-ui-indicator{display:block;transform:rotate(var(--tl-angle,0rad))}
+.tl-ui-osk{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);width:min(92%,40em);display:flex;flex-direction:column;gap:0.3em;padding:0.6em;background:rgba(16,18,24,0.92);border-radius:0.5em;font-size:1.1em}
+.tl-ui-osk__row{display:flex;gap:0.3em}
+.tl-ui-osk__key{flex:1 1 0;min-width:0;padding:0.45em 0;text-align:center;border-radius:0.3em;background:rgba(255,255,255,0.1)}
+.tl-ui-osk__key.is-focused{background:rgba(255,255,255,0.85);color:#101218}
+.tl-ui-osk__key.is-on{outline:2px solid currentColor}
+.tl-ui-osk__hints{display:flex;gap:1em;justify-content:center;font-size:0.8em;opacity:0.85}
+.tl-ui-osk__hint{display:inline-flex;align-items:center;gap:0.3em}
+.tl-ui-osk__hint .tl-ui-glyph{width:1.4em;height:1.4em}
 `;
 
 /** One CSS property to set on an element (through the CSSOM: a page's CSP may refuse style attributes). */

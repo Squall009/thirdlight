@@ -165,11 +165,20 @@ river and the sea refill; a pit dug under the water table seeps full.
 ## Far away
 
 Past the detail ring, lakes, rivers and the sea are drawn from the far
-cache's **liquid channel**: a flat surface in the fluid's colour, lit,
-reflecting the sky and fogged with the distance, to the world's edge. It is
-built with the far cache and rebuilt alone when only liquid changes. The
-sea is drawn as far as the world's region files reach, not to the horizon
-past them.
+cache's **liquid channel**: a flat surface, lit, reflecting the sky and
+fogged with the distance, to the world's edge. Its colour follows the
+water's depth as near water does: the fluid's shallow colour over a shelf
+or a beach, its deep colour over a basin, blended by the fluid's
+absorption (the channel keeps each 2 m column's depth to its bed in
+quarter metres). It is built with the far cache and rebuilt alone when only
+liquid changes; a far cache built before far water had depths is built
+again once when the world opens. The sea goes on past the world's region
+files to the horizon: a flat surface at the sea's level in its fluid's deep
+colour, fogged, meeting the far water at the world's edge without a step,
+and filling the region columns inside the world that hold no region file.
+It is drawn only: past the world's region files nothing swims in it and
+`ctx.water` finds no water there, so a game bounds play with a barrier. A
+world with no sea draws none.
 
 ## Quality tiers
 

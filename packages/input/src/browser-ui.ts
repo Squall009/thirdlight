@@ -16,6 +16,20 @@ export interface UiSample {
   submit: boolean;
   cancel: boolean;
   pause: boolean;
+  /** The pad's left face button (X on an Xbox pad): a second action where a menu has one (the pad keyboard's shift). */
+  west?: boolean;
+  /** The pad's top face button (Y on an Xbox pad): a third action (the pad keyboard's space). */
+  north?: boolean;
+}
+
+/** The UI edges a pad gives, in the order {@link padUiState} lists them. */
+const PAD_UI_EDGES = ['up', 'down', 'left', 'right', 'submit', 'cancel', 'pause', 'west', 'north'] as const;
+/** A stick deflection that is a menu direction. */
+const UI_STICK = 0.6;
+
+/** What a pad holds now as menu controls: D-pad or left stick past {@link UI_STICK}, A, B, Start, X, Y. */
+function padUiState(now: readonly boolean[], ax: readonly number[]): boolean[] {
+  return [now[12] === true || ax[1]! < -UI_STICK, now[13] === true || ax[1]! > UI_STICK, now[14] === true || ax[0]! < -UI_STICK, now[15] === true || ax[0]! > UI_STICK, now[0] === true, now[1] === true, now[9] === true, now[2] === true, now[3] === true];
 }
 
 export type UiKeys = { up: Set<string>; down: Set<string>; left: Set<string>; right: Set<string>; submit: Set<string>; cancel: Set<string>; pause: Set<string> };
@@ -50,13 +64,18 @@ export function createUiChannel(rebind: Rebind, usePad: (id: string) => void) {
     if (uiQueue.length < 16) uiQueue.push(k);
   };
   let prevUiPad: boolean[] = [];
+  /** The poll slot of the pad the menus read last (null: none). */
+  let padSlot: number | null = null;
 
   /** The next menu edge; `poll` is the gamepad poll while pads can be read (null: none). */
   const sample = (poll: (() => ArrayLike<Gamepad | null>) | null): UiSample => {
     if (poll !== null) {
       try {
         const list = poll();
-        const pad = Array.from(list).find((g) => g !== null && g.mapping === 'standard') ?? null;
+        const all = Array.from(list);
+        const at = all.findIndex((g) => g !== null && g.mapping === 'standard');
+        const pad = at < 0 ? null : all[at]!;
+        padSlot = at < 0 ? null : at;
         const now = pad === null ? [] : Array.from(pad.buttons, (b) => b?.pressed === true);
         // The pad counts as the device used last while a menu is open too; a rebind listens.
         if (pad !== null && (now.some((d) => d) || Array.from(pad.axes).some((v) => Math.abs(v ?? 0) > 0.5))) {
@@ -66,7 +85,7 @@ export function createUiChannel(rebind: Rebind, usePad: (id: string) => void) {
           rebind.pollCapture(list);
           // What is held now waits for its release before the menus see it.
           const ax = pad === null ? [0, 0] : [pad.axes[0] ?? 0, pad.axes[1] ?? 0];
-          prevUiPad = [now[12] === true || ax[1]! < -0.6, now[13] === true || ax[1]! > 0.6, now[14] === true || ax[0]! < -0.6, now[15] === true || ax[0]! > 0.6, now[0] === true, now[1] === true, now[9] === true];
+          prevUiPad = padUiState(now, ax);
           return { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
         }
         if (rebind.listeningPad()) {
@@ -75,15 +94,14 @@ export function createUiChannel(rebind: Rebind, usePad: (id: string) => void) {
           prevUiPad = [];
           rebind.padStep(now, () => {
             // The chosen button is still down: the menus wait for its release.
-            prevUiPad = [now[12] === true, now[13] === true, now[14] === true, now[15] === true, now[0] === true, now[1] === true, now[9] === true];
+            prevUiPad = padUiState(now, [0, 0]);
           });
           return { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
         }
         const ax = pad === null ? [0, 0] : [pad.axes[0] ?? 0, pad.axes[1] ?? 0];
-        const dirs = [ax[1]! < -0.6, ax[1]! > 0.6, ax[0]! < -0.6, ax[0]! > 0.6];
-        const cur = [now[12] === true || dirs[0]!, now[13] === true || dirs[1]!, now[14] === true || dirs[2]!, now[15] === true || dirs[3]!, now[0] === true, now[1] === true, now[9] === true];
+        const cur = padUiState(now, ax);
         const edge = (i: number): boolean => cur[i] === true && prevUiPad[i] !== true;
-        (['up', 'down', 'left', 'right', 'submit', 'cancel', 'pause'] as const).forEach((k, i) => {
+        PAD_UI_EDGES.forEach((k, i) => {
           if (edge(i)) pushUi(k);
         });
         prevUiPad = cur;
@@ -97,5 +115,5 @@ export function createUiChannel(rebind: Rebind, usePad: (id: string) => void) {
     return out;
   };
 
-  return { pushUi, sample };
+  return { pushUi, sample, padSlot: (): number | null => padSlot };
 }

@@ -26,7 +26,19 @@ exported games.
   focus changes — they arrive on the next input frame, so replays hold.
 - Keyboard and gamepad move the focus (spatial or explicit `nav`), Enter / pad
   A presses, Backspace / pad B runs the document's cancel action; the mouse
-  hovers and clicks. A focused document can switch the input to its action
+  hovers and clicks.
+- A pad keyboard: a text input used from a gamepad (A on the focused field while a pad was the device used last)
+  opens the engine's on-screen keyboard in the field's document. The D-pad or the left stick moves over the keys, A
+  types the key, B deletes (on an empty field it closes the keyboard and nothing is submitted), X shifts, Y types a
+  space and Start is done (the field's submit, as Enter). Its hints show the buttons as the pad used last draws them.
+  The text goes into the field as typing does (its `maxLength` holds); a password stays masked and keeps its
+  guarantees. While it is open the pad that types is held out of the game's input (its buttons, sticks and triggers
+  read at rest; other pads play on), and after it closes a button still held stays released until let go. The keys
+  are not widgets: no key is in `tl_game_observe`'s elements, moving over them sends no focus event, and the
+  observation says only that the keyboard is open (`ui.keyboard: {doc, widget}`). It is styled by the document's or
+  its theme's styles named `keyboard` (the panel) and `keyboardKey` (each key; `focus` is the key under the cursor)
+  when they exist. `keyboard: "off"` on an input leaves pad typing to the game. In browsers the look is unverified
+  on a real pad. A focused document can switch the input to its action
   map (`actionMap: "ui"`: the character does not move while a menu is open).
 - World-anchored widgets follow an entity or a point, clamped to the screen
   edge with an indicator when off screen.

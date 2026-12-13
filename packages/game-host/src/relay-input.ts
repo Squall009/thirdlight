@@ -27,7 +27,7 @@ import { PlayRecorder } from './play-recording';
 const VIRTUAL_PAD_DEVICE: InputDeviceStatus = Object.freeze({ kind: 'gamepad', id: VIRTUAL_PAD_ID, family: gamepadFamily(VIRTUAL_PAD_ID) });
 
 /** The UI edges a relay frame may carry (the keys and pad buttons that drive menus). */
-export type RelayUiEdgeName = 'up' | 'down' | 'left' | 'right' | 'submit' | 'cancel' | 'pause';
+export type RelayUiEdgeName = 'up' | 'down' | 'left' | 'right' | 'submit' | 'cancel' | 'pause' | 'west' | 'north';
 
 /** One relay test frame (frame version 2 — named actions and the pointer, no fixed move/jump channels). */
 export interface RelayTestFrame {
@@ -35,6 +35,8 @@ export interface RelayTestFrame {
   /** The frame holds for this many steps (absent: 1). */
   steps?: number;
   actions?: ActionFrame['actions'];
+  /** The actions a virtual pad drives (the frame's own `actions` win by name); held out while a pad keyboard is open. */
+  padActions?: ActionFrame['actions'];
   pointer?: ActionFrame['pointer'];
   /** UI edges on the frame's first step. */
   ui?: readonly RelayUiEdgeName[];
@@ -54,6 +56,9 @@ interface Run {
   readonly rest: ActionFrame;
   readonly ui: readonly RelayUiEdgeName[] | undefined;
   readonly pad: boolean;
+  /** The virtual pad's actions on the first step and the rest (absent: none). */
+  readonly padFirst?: ActionFrame['actions'];
+  readonly padRest?: ActionFrame['actions'];
 }
 
 export class RelayActionSource implements ActionSource {
@@ -69,6 +74,10 @@ export class RelayActionSource implements ActionSource {
   private pressKey: string | null = null;
   /** This exercise's frames already said a pad is the device in use. */
   private padSaid = false;
+  /** A pad keyboard on the page is open: the virtual pad types, its actions and presses stay out of the frames. */
+  private padHeld = false;
+  /** The keyboard closed: the pad's steps stay out until one finds it at rest (what closed it must not act). */
+  private padAfter = false;
 
   constructor(browser: ActionSource & { reset?: (reason?: string) => void }) {
     this.browser = browser;
@@ -93,6 +102,17 @@ export class RelayActionSource implements ActionSource {
     this.uiHit = hit;
   }
 
+  /** A pad keyboard opened (true) or closed (false) on the page. */
+  holdPad(on: boolean): void {
+    if (on) {
+      this.padHeld = true;
+      this.padAfter = false;
+    } else if (this.padHeld) {
+      this.padHeld = false;
+      this.padAfter = true;
+    }
+  }
+
   /** Where UI edges and clicks go (the page's UI). */
   setEffectSink(sink: ((e: RelayEffect) => void) | null): void {
     this.effect = sink;
@@ -110,7 +130,8 @@ export class RelayActionSource implements ActionSource {
     for (const f of frames) {
       const steps = f.steps ?? 1;
       const first: ActionFrame = { stepIndex: 0, ...(f.actions !== undefined ? { actions: f.actions } : {}), ...(f.pointer !== undefined ? { pointer: f.pointer } : {}), ...(f.press !== undefined ? { press: f.press } : {}) };
-      runs.push({ start: f.stepOffset, end: f.stepOffset + steps, first, rest: continueFrame(first), ui: f.ui !== undefined && f.ui.length > 0 ? f.ui : undefined, pad: f.pad === true });
+      const padFirst = f.padActions !== undefined && Object.keys(f.padActions).length > 0 ? f.padActions : undefined;
+      runs.push({ start: f.stepOffset, end: f.stepOffset + steps, first, rest: continueFrame(first), ui: f.ui !== undefined && f.ui.length > 0 ? f.ui : undefined, pad: f.pad === true, ...(padFirst !== undefined ? { padFirst, padRest: continueFrame({ stepIndex: 0, actions: padFirst }).actions } : {}) });
       if (f.stepOffset + steps > end) end = f.stepOffset + steps;
     }
     runs.sort((a, b) => a.start - b.start);
@@ -120,6 +141,7 @@ export class RelayActionSource implements ActionSource {
     this.uiHeld = 0;
     this.pressKey = null;
     this.padSaid = false;
+    this.padAfter = false;
     this.onComplete = onComplete;
     return true;
   }
@@ -169,7 +191,12 @@ export class RelayActionSource implements ActionSource {
       const isFirst = offset === run.start;
       const frame = isFirst ? run.first : run.rest;
       if (isFirst && run.ui !== undefined) this.effect?.({ kind: 'ui', edges: run.ui });
-      const out: ActionFrame = { stepIndex: index, ...(frame.actions !== undefined ? { actions: frame.actions } : {}), ...(frame.press !== undefined ? { press: frame.press } : {}) };
+      // The pad is at rest in a step that does not use it: what it held when a keyboard closed is let go.
+      if (this.padAfter && !run.pad) this.padAfter = false;
+      const padOut = this.padHeld || this.padAfter;
+      const padActions = padOut ? undefined : isFirst ? run.padFirst : run.padRest;
+      const actions = padActions !== undefined ? { ...padActions, ...(frame.actions ?? {}) } : frame.actions;
+      const out: ActionFrame = { stepIndex: index, ...(actions !== undefined ? { actions } : {}), ...(frame.press !== undefined && !padOut ? { press: frame.press } : {}) };
       if (frame.pointer !== undefined) out.pointer = this.throughUi(frame.pointer);
       if (run.pad && !this.padSaid) {
         // The page's device (its glyphs) at once; the game's in the first step that runs.
@@ -186,7 +213,8 @@ export class RelayActionSource implements ActionSource {
       this.finish();
       return neutralFrame(index);
     }
-    // A gap: neutral (no action, no new pointer sample).
+    // A gap: neutral (no action, no new pointer sample); the pad is at rest.
+    this.padAfter = false;
     return neutralFrame(index);
   }
 

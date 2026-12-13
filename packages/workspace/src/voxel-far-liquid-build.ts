@@ -46,13 +46,14 @@ export interface FarChannelRebuild {
 
 /**
  * The channel over `chunks` built again (the cache's nodes and bricks untouched) and the manifest moved to the
- * world's revision. A cache without a channel is left alone (it is stale, built again whole).
+ * world's revision. A cache without a channel, or with one of another version, is left alone (it is stale, built again
+ * whole).
  */
 export function rebuildFarLiquid(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = [], sea: FarSea | null = null): FarChannelRebuild | undefined {
   const t0 = performance.now();
   const reader = new FarCacheReader(cacheDir);
   const m = reader.manifest;
-  if (m.liquid === undefined) return undefined;
+  if (m.liquid === undefined || m.liquid.version !== FAR_LIQUID_CHANNEL_VERSION) return undefined;
   const world = new FarWorldSource(worldDir, grids, true, sea);
   const grid = world.grid;
   const e = grid.edge;

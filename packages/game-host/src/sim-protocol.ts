@@ -179,6 +179,8 @@ export type MainToWorker =
   | { readonly t: 'relay'; readonly frames: readonly RelayTestFrame[]; readonly uiTargets?: readonly UiHitTarget[]; readonly restart?: boolean; readonly hold?: boolean }
   /** A page frame in which the game is paused while an exercise runs. */
   | { readonly t: 'relay.idle' }
+  /** A pad keyboard opened (true) or closed (false) on the page: the exercise's virtual pad types, held out of the frames. */
+  | { readonly t: 'relay.hold'; readonly on: boolean }
   | { readonly t: 'query'; readonly id: number; readonly query: SimQuery }
   /** The page's GPU bytes of a voxel world's drawn chunks (`[cx, cy, cz, bytes]` repeated) and of its nodes and seams summed, for the world's budget. */
   | { readonly t: 'voxels.drawn'; readonly world: string; readonly bytes: readonly number[]; readonly coarse: number; readonly kits: number }

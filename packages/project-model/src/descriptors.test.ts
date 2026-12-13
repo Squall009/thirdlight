@@ -885,7 +885,7 @@ const UI_WIDGET_BASES: Record<string, unknown>[] = [
   { id: 'b', type: 'button', text: 'Go', direction: 'row', gap: 2, align: 'center', justify: 'center', onClick: { do: 'event', name: 'go' }, children: [] },
   { type: 'list', items: { bind: 'rows' }, itemKey: 'id', template: { type: 'text', text: '{$item}' }, direction: 'row', gap: 1, align: 'start', justify: 'start', columns: 2, wrap: true },
   { type: 'input', value: 'x', placeholder: 'Name', maxLength: 20, onSubmit: { do: 'event', name: 's' } },
-  { type: 'input', password: true, placeholder: 'Password', maxLength: 64, onSubmit: { do: 'event', name: 'login' } },
+  { type: 'input', password: true, placeholder: 'Password', maxLength: 64, keyboard: 'auto', onSubmit: { do: 'event', name: 'login' } },
 ];
 
 function runUiProbes(): void {

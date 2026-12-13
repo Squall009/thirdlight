@@ -76,6 +76,11 @@ export interface HostInputOwner {
   configure?(config: { actions: readonly { name: string; type: string; map: string; bindings: readonly unknown[] }[] }): void;
   /** The device the player used last (the input prompts name its bindings; absent: keyboard). */
   activeDevice?(): 'keyboard' | 'gamepad';
+  /**
+   * A pad keyboard opened (true) or closed (false): the pad that types is held out of the input frames while it is
+   * open, and what it still holds stays out until let go after it closes.
+   */
+  holdPad?(on: boolean): void;
   /** Only these input action maps feed the frame (null: every map) — a focused UI document's map. */
   setActiveMaps?(maps: readonly string[] | null): void;
   /** The cursor the game wants (free / locked); the owner locks, releases and hides it. */

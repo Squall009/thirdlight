@@ -9,9 +9,16 @@
  * column: the surface's height in eighths of the node's cell (0 … 255 over a
  * 32-cell node) and the liquid's place in the node's own palette (0: no
  * liquid on top). The palette names the liquids' voxel material ids, so a
- * node with one lake costs one entry. Blob: version (u8), palette length n
- * (u8, ≤ 255), n material ids (u16 LE), then the columns row by row (z, then
- * x), each a u16 LE: low byte height, high byte palette index.
+ * node with one lake costs one entry. Each liquid column also keeps how deep
+ * it is: from its surface down to its bed (the first far-body cell under the
+ * liquid), a byte in quarter metres, so far water can blend from the fluid's
+ * shallow colour to its deep one as near water does. Blob: version (u8),
+ * palette length n (u8, ≤ 255), n material ids (u16 LE), then the columns
+ * row by row (z, then x), each a u16 LE: low byte height, high byte palette
+ * index; then the columns' depth bytes in the same order
+ * ({@link FAR_LIQUID_DEPTH_STEP_M}; {@link FAR_LIQUID_DEPTH_NONE}: no bed in
+ * reach, and every column without liquid). A blob of another version is not
+ * read: a cache holding one is stale and built again.
  *
  * **The sea mask** of a world (`voxelWorld.sea`): a bit a 2 m column, set
  * where the sea reaches the column (the open water connected to the world's
@@ -27,15 +34,44 @@
 import { MATERIAL_ID_MAX } from './record';
 
 /** The liquid channel blob's version. */
-export const FAR_LIQUID_CHANNEL_VERSION = 1;
+export const FAR_LIQUID_CHANNEL_VERSION = 2;
 
-/** A node's liquid channel: per column (z-major, `edge` × `edge`) the surface height in eighths of a cell and the liquid's voxel material id (0: no liquid on top). */
+/** A node's liquid channel: per column (z-major, `edge` × `edge`) the surface height in eighths of a cell, the liquid's voxel material id (0: no liquid on top) and its depth. */
 export interface FarLiquidChannel {
   readonly edge: number;
   /** Eighths of the node's cell above its bottom (0 … 255). */
   readonly height: Uint8Array;
   /** Voxel material ids (0: none). */
   readonly material: Uint16Array;
+  /** From the surface down to the bed in {@link FAR_LIQUID_DEPTH_STEP_M} steps (0 … {@link FAR_LIQUID_DEPTH_MAX}; {@link FAR_LIQUID_DEPTH_NONE}: no bed in reach). */
+  readonly depth: Uint8Array;
+}
+
+/** Metres a liquid column's depth byte counts in: fine enough for a beach's shelf, a byte reaches past where any fluid's colour still changes. */
+export const FAR_LIQUID_DEPTH_STEP_M = 0.25;
+
+/** The deepest depth a column holds (63.5 m): a bed this deep or deeper. */
+export const FAR_LIQUID_DEPTH_MAX = 254;
+
+/** A column's depth with no bed in reach (and every column without liquid): drawn as deep as the byte reaches. */
+export const FAR_LIQUID_DEPTH_NONE = 255;
+
+/** A depth in metres as a channel's byte (≥ 0; Infinity: no bed). */
+export function farLiquidDepthByte(metres: number): number {
+  if (!Number.isFinite(metres)) return FAR_LIQUID_DEPTH_NONE;
+  return Math.min(FAR_LIQUID_DEPTH_MAX, Math.max(0, Math.round(metres / FAR_LIQUID_DEPTH_STEP_M)));
+}
+
+/** The mean of depth bytes, those with no bed left out unless every one has none ({@link FAR_LIQUID_DEPTH_NONE} for none given). */
+export function farLiquidDepthMean(depths: Iterable<number>): number {
+  let sum = 0;
+  let n = 0;
+  for (const d of depths) {
+    if (d === FAR_LIQUID_DEPTH_NONE) continue;
+    sum += d;
+    n++;
+  }
+  return n === 0 ? FAR_LIQUID_DEPTH_NONE : Math.round(sum / n);
 }
 
 /** Eighths of a cell a channel's height counts in: 32 rows of a node × 8 fills a byte. */
@@ -47,7 +83,7 @@ export const FAR_CHANNEL_HEIGHT_MAX = 255;
 /** A channel's bytes (throws when it names more than 255 liquids, a height past a byte or an id out of range). */
 export function encodeFarLiquidChannel(c: FarLiquidChannel): Uint8Array {
   const n = c.edge * c.edge;
-  if (c.height.length !== n || c.material.length !== n) throw new RangeError(`a liquid channel of edge ${c.edge} has ${n} columns`);
+  if (c.height.length !== n || c.material.length !== n || c.depth.length !== n) throw new RangeError(`a liquid channel of edge ${c.edge} has ${n} columns`);
   const palette: number[] = [];
   const index = new Map<number, number>();
   for (let i = 0; i < n; i++) {
@@ -58,7 +94,7 @@ export function encodeFarLiquidChannel(c: FarLiquidChannel): Uint8Array {
     index.set(m, palette.length + 1);
     palette.push(m);
   }
-  const out = new Uint8Array(2 + palette.length * 2 + n * 2);
+  const out = new Uint8Array(2 + palette.length * 2 + n * 3);
   const view = new DataView(out.buffer);
   out[0] = FAR_LIQUID_CHANNEL_VERSION;
   out[1] = palette.length;
@@ -68,6 +104,7 @@ export function encodeFarLiquidChannel(c: FarLiquidChannel): Uint8Array {
     const m = c.material[i]!;
     out[at + i * 2] = m === 0 ? 0 : c.height[i]!;
     out[at + i * 2 + 1] = m === 0 ? 0 : index.get(m)!;
+    out[at + n * 2 + i] = m === 0 ? FAR_LIQUID_DEPTH_NONE : c.depth[i]!;
   }
   return out;
 }
@@ -77,11 +114,12 @@ export function decodeFarLiquidChannel(bytes: Uint8Array, edge: number): FarLiqu
   if (bytes.length < 2 || bytes[0] !== FAR_LIQUID_CHANNEL_VERSION) throw new Error(`liquid channel version ${String(bytes[0])}, expected ${FAR_LIQUID_CHANNEL_VERSION}`);
   const k = bytes[1]!;
   const n = edge * edge;
-  if (bytes.length !== 2 + k * 2 + n * 2) throw new Error(`a liquid channel of edge ${edge} with ${k} liquids is ${2 + k * 2 + n * 2} bytes, not ${bytes.length}`);
+  if (bytes.length !== 2 + k * 2 + n * 3) throw new Error(`a liquid channel of edge ${edge} with ${k} liquids is ${2 + k * 2 + n * 3} bytes, not ${bytes.length}`);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const palette = Array.from({ length: k }, (_, i) => view.getUint16(2 + i * 2, true));
   const height = new Uint8Array(n);
   const material = new Uint16Array(n);
+  const depth = new Uint8Array(n).fill(FAR_LIQUID_DEPTH_NONE);
   const at = 2 + k * 2;
   for (let i = 0; i < n; i++) {
     const p = bytes[at + i * 2 + 1]!;
@@ -89,8 +127,9 @@ export function decodeFarLiquidChannel(bytes: Uint8Array, edge: number): FarLiqu
     if (p > k) throw new Error(`column ${i} names liquid ${p} of a palette of ${k}`);
     height[i] = bytes[at + i * 2]!;
     material[i] = palette[p - 1]!;
+    depth[i] = bytes[at + n * 2 + i]!;
   }
-  return { edge, height, material };
+  return { edge, height, material, depth };
 }
 
 /** The sea mask file's version. */

@@ -182,6 +182,7 @@ const WIDGET: ObjectFieldDescriptor = obj('widget', 'Widget', 'One element of a 
   str('placeholder', 'Placeholder', 'Hint shown while empty.', { group: 'Input', when: when('type', 'input'), maxLength: 256 }),
   int('maxLength', 'Max length', 'The most characters typed.', { group: 'Input', when: when('type', 'input'), min: 1, max: 256, default: 256 }),
   bool('password', 'Password', 'Masked as typed; binds no value; the text reaches the scripts once, in the step of its submit, and recordings, observations, diagnostics and saves keep its length only.', { group: 'Input', when: when('type', 'input') }),
+  enm('keyboard', 'Pad keyboard', 'Auto: the engine\'s on-screen keyboard opens when the field is used from a gamepad (moved by the stick or D-pad, styled from the theme). Off: the game handles pad typing itself.', ['auto', 'off'], { group: 'Input', when: when('type', 'input'), default: 'auto' }),
   // Style and state.
   json('style', 'Style', 'Styles of the document or its theme (1–4, later ones win).', { group: 'Style', typedBy: 'uiStyleRef' }),
   json('css', 'Own style', 'Style values of this widget only (over its named styles); the fields of `ui.style`.', { group: 'Style', typedBy: 'uiStyle' }),

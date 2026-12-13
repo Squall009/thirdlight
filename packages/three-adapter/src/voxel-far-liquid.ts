@@ -5,13 +5,16 @@
  * far nodes are (a group of node columns of one level, one draw), drawn
  * right beside the far shade in the frame and sorted against it by depth.
  *
- * - **Look.** The liquid's deep colour, lit by the scene's lights and its
- *   environment at the fluid's roughness (so the sky is reflected), its glow
- *   for a glowing fluid, and the scene's fog; the normal is the surface's
- *   own (up): no waves, ripples or refraction at this distance. Read from the
- *   same fluid block the near fluid shader draws (its record, else the
- *   defaults in its stand-in colour), a vertex at a time, so a record's
- *   change makes the groups again.
+ * - **Look.** The liquid's colour by its depth, as near water's: from its
+ *   shallow colour to its deep one by the share absorbed,
+ *   1 − e^(−absorption × depth), the depth the channel's (surface to bed,
+ *   each rectangle's corners interpolated over it); lit by the scene's
+ *   lights and its environment at the fluid's roughness (so the sky is
+ *   reflected), its glow for a glowing fluid, and the scene's fog; the
+ *   normal is the surface's own (up): no waves, ripples or refraction at
+ *   this distance. Read from the same fluid block the near fluid shader
+ *   draws (its record, else the defaults in its stand-in colour), a vertex
+ *   at a time, so a record's change makes the groups again.
  * - **Bank.** The rectangles come with their bank strips (`@thirdlight/voxel`
  *   `farLiquidBankRects`: a column further where the far ground beside lies
  *   under the surface at the column's middle and stands at or above it at its
@@ -24,28 +27,46 @@
  *   field, so the rings' banks stand out of it and their lake beds lie under
  *   it.
  * - **The sea** is drawn where the far nodes are, from their channel (the
- *   far build composes it): to the world's edge, not past it.
+ *   far build composes it), and past them from the world's sea alone
+ *   (voxel-far-sea.ts `FarSeaView`: its rectangles drawn here, through the
+ *   same geometry and program). A far rectangle of the sea's liquid within
+ *   one height step of the sea's level is drawn at the level exactly, so a
+ *   coarse node's quantized sea meets the plane past it flush.
  */
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { FAR_LIQUID_HEIGHT_STEPS, FAR_LIQUID_RECT_FIELDS, mipNodeKey, VOXEL_SIZE_M, type ChunkGrid, type FarNodeDraw, type FloatingOrigin, type MipNode } from '@thirdlight/voxel';
+import { FAR_LIQUID_DEPTH_STEP_M, FAR_LIQUID_HEIGHT_STEPS, FAR_LIQUID_RECT_FIELDS, farLiquidRectDepths, mipNodeKey, VOXEL_SIZE_M, type ChunkGrid, type FarNodeDraw, type FloatingOrigin, type MipNode } from '@thirdlight/voxel';
 import { cameraRelative } from './camera-relative';
 import type { N } from './effects-tsl';
 import { farClipPosition, type FarCover } from './voxel-far-common';
 import { VOLUME_READ_KEY } from './voxel-light-volume-layout';
 
 const TSL: N = TSLTyped;
-const { Discard, Fn, If, attribute, positionWorld, vec4 } = TSL;
+const { Discard, Fn, If, attribute, exp, float, mix, positionWorld, vec4 } = TSL;
 
 /** Node columns a side one far water draw holds (one level, every height): as the far nodes' groups. */
 export const FAR_LIQUID_GROUP_NODES = 8;
 
-/** How a liquid looks from far: its colour (linear), roughness and glow (linear, black: none). */
+/** How a liquid looks from far: its deep and shallow colours (linear), how fast depth takes it from one to the other (per metre), roughness and glow (linear, black: none). */
 export interface FarLiquidLook {
   readonly colour: THREE.Color;
+  readonly shallow: THREE.Color;
+  readonly absorption: number;
   readonly roughness: number;
   readonly glow: THREE.Color;
+}
+
+/** The sea's liquid and level (metres): the far rectangles of that liquid within a height step of it are drawn at it. */
+export interface FarSeaLevel {
+  readonly material: number;
+  readonly levelM: number;
+}
+
+/** A group's nodes: a far node's rectangles, or a stand-in node the sea's rectangles are laid out from. */
+export interface FarLiquidPart {
+  readonly node: MipNode;
+  readonly rects: Uint16Array;
 }
 
 interface Group {
@@ -53,13 +74,20 @@ interface Group {
   readonly level: number;
   /** The group's corner (world cells). */
   readonly cell: readonly [number, number, number];
-  readonly nodes: Map<string, { readonly node: MipNode; readonly rects: Uint16Array }>;
+  readonly nodes: Map<string, FarLiquidPart>;
   mesh: THREE.Mesh | null;
   dirty: boolean;
+  /** The sea's past the far nodes (not counted as far nodes). */
+  readonly sea?: true;
 }
 
-/** Attributes of a far water vertex beside its position: colour (3), roughness (1), glow (3). */
+/** Key prefix of the sea's groups (never a far node group's: those start with their level). */
+const SEA_GROUP = 'sea:';
+
+/** Attributes of a far water vertex beside its position: deep colour (3), roughness (1); shallow colour (3), absorption (1); depth in metres (1); glow (3). */
 const LOOK_ATTRIBUTE = 'farLiquidLook';
+const SHALLOW_ATTRIBUTE = 'farLiquidShallow';
+const DEPTH_ATTRIBUTE = 'farLiquidDepth';
 const GLOW_ATTRIBUTE = 'farLiquidGlow';
 
 export class FarLiquidView {
@@ -67,9 +95,12 @@ export class FarLiquidView {
   private readonly groups = new Map<string, Group>();
   private readonly groupOf = new Map<string, string>();
   private material: MeshStandardNodeMaterial | null = null;
-  /** Far nodes with water drawn, quads drawn, and the GPU bytes of their buffers. */
+  /** The sea's level the far rectangles meet (null: no sea). */
+  private seaLevel: FarSeaLevel | null = null;
+  /** Far nodes with water drawn, quads drawn (the sea's included), the sea's quads past the far nodes, and the GPU bytes of their buffers. */
   nodes = 0;
   quads = 0;
+  seaQuads = 0;
   bytes = 0;
 
   constructor(
@@ -107,6 +138,27 @@ export class FarLiquidView {
     for (const g of [...this.groups.values()]) this.rebuild(g);
   }
 
+  /**
+   * The sea past the far nodes (voxel-far-sea.ts): its level, which the far rectangles of its liquid meet, and its
+   * parts, each a group of its own (null: no sea; its groups go, and the far rectangles are drawn as stored).
+   */
+  setSea(level: FarSeaLevel | null, parts: ReadonlyArray<FarLiquidPart & { readonly level: number }>): void {
+    for (const g of [...this.groups.values()]) {
+      if (g.sea !== true) continue;
+      if (g.mesh !== null) this.unmesh(g.mesh);
+      this.groups.delete(g.key);
+    }
+    const moved = level?.material !== this.seaLevel?.material || level?.levelM !== this.seaLevel?.levelM;
+    this.seaLevel = level;
+    parts.forEach((p, i) => {
+      const span = this.grid.edge * 2 ** p.level;
+      const key = `${SEA_GROUP}${i}`;
+      this.groups.set(key, { key, level: p.level, cell: [p.node.nx * span, 0, p.node.nz * span], nodes: new Map([[key, p]]), mesh: null, dirty: true, sea: true });
+    });
+    for (const g of [...this.groups.values()]) if (g.dirty || moved) this.rebuild(g);
+    this.count();
+  }
+
   private drop(key: string): void {
     const gk = this.groupOf.get(key);
     if (gk === undefined) return;
@@ -140,7 +192,7 @@ export class FarLiquidView {
       this.count();
       return;
     }
-    const geo = farLiquidGeometry(this.grid, g, [...g.nodes.values()], this.lookOf);
+    const geo = farLiquidGeometry(this.grid, g, [...g.nodes.values()], this.lookOf, this.seaLevel);
     g.mesh = this.mesh(geo, `voxel-far-liquid ${g.key}`, g.cell);
     this.count();
   }
@@ -148,15 +200,19 @@ export class FarLiquidView {
   private count(): void {
     let nodes = 0;
     let quads = 0;
+    let seaQuads = 0;
     let bytes = 0;
     for (const g of this.groups.values()) {
-      nodes += g.nodes.size;
+      if (g.sea !== true) nodes += g.nodes.size;
       if (g.mesh === null) continue;
-      quads += (g.mesh.geometry.index?.count ?? 0) / 6;
+      const n = (g.mesh.geometry.index?.count ?? 0) / 6;
+      quads += n;
+      if (g.sea === true) seaQuads += n;
       bytes += geometryBytes(g.mesh.geometry);
     }
     this.nodes = nodes;
     this.quads = quads;
+    this.seaQuads = seaQuads;
     this.bytes = bytes;
   }
 
@@ -199,12 +255,16 @@ export class FarLiquidView {
     // Lit by the scene's lights and environment, not the light volume (it lights the near field's cells only).
     m.userData[VOLUME_READ_KEY] = false;
     const look = attribute(LOOK_ATTRIBUTE, 'vec4');
+    const shallow = attribute(SHALLOW_ATTRIBUTE, 'vec4');
+    const depth = attribute(DEPTH_ATTRIBUTE, 'float');
     const cover = this.cover;
     m.colorNode = Fn(() => {
       If(cover.levelZero(positionWorld), () => {
         Discard();
       });
-      return vec4(look.xyz, 1);
+      // The near fluid shader's falloff over the vertical depth: what the water absorbed takes the deep colour.
+      const absorbed = float(1).sub(exp(shallow.w.negate().mul(depth)));
+      return vec4(mix(shallow.xyz, look.xyz, absorbed), 1);
     })();
     m.roughnessNode = look.w;
     m.emissiveNode = attribute(GLOW_ATTRIBUTE, 'vec3');
@@ -220,20 +280,25 @@ export class FarLiquidView {
     this.root.clear();
     this.material?.dispose();
     this.material = null;
-    this.nodes = this.quads = this.bytes = 0;
+    this.seaLevel = null;
+    this.nodes = this.quads = this.seaQuads = this.bytes = 0;
   }
 }
 
 /**
  * A group's far water as one geometry: a quad a rectangle of each node's channel (its bank strips among them) at its
- * surface's height, positions in metres from the group's corner, normals up, each vertex its liquid's look.
+ * surface's height, positions in metres from the group's corner, normals up, each vertex its liquid's look and its
+ * corner's depth in metres. A rectangle of the sea's liquid within one height step (an eighth of the group's cell) of
+ * the sea's level is drawn at the level (`sea`; null: none).
  */
-export function farLiquidGeometry(grid: ChunkGrid, g: { readonly level: number; readonly cell: readonly [number, number, number] }, nodes: ReadonlyArray<{ readonly node: MipNode; readonly rects: Uint16Array }>, lookOf: (material: number) => FarLiquidLook): THREE.BufferGeometry {
+export function farLiquidGeometry(grid: ChunkGrid, g: { readonly level: number; readonly cell: readonly [number, number, number] }, nodes: ReadonlyArray<FarLiquidPart>, lookOf: (material: number) => FarLiquidLook, sea: FarSeaLevel | null = null): THREE.BufferGeometry {
   let quads = 0;
   for (const n of nodes) quads += n.rects.length / FAR_LIQUID_RECT_FIELDS;
   const pos = new Float32Array(quads * 12);
   const nrm = new Float32Array(quads * 12);
   const look = new Float32Array(quads * 16);
+  const shallow = new Float32Array(quads * 16);
+  const depth = new Float32Array(quads * 4);
   const glow = new Float32Array(quads * 12);
   const index = new Uint32Array(quads * 6);
   const looks = new Map<number, FarLiquidLook>();
@@ -249,15 +314,20 @@ export function farLiquidGeometry(grid: ChunkGrid, g: { readonly level: number; 
       const az = (z0 + rects[r + 1]! * cell) * m;
       const bx = (x0 + rects[r + 2]! * cell) * m;
       const bz = (z0 + rects[r + 3]! * cell) * m;
-      const y = (y0 + (rects[r + 4]! / FAR_LIQUID_HEIGHT_STEPS) * cell) * m;
       const id = rects[r + 5]!;
+      const stored = (y0 + (rects[r + 4]! / FAR_LIQUID_HEIGHT_STEPS) * cell) * m;
+      const y = sea !== null && id === sea.material && Math.abs(stored - sea.levelM) <= (cell / FAR_LIQUID_HEIGHT_STEPS) * m ? sea.levelM : stored;
       let l = looks.get(id);
       if (l === undefined) looks.set(id, (l = lookOf(id)));
       const corners = [ax, y, az, ax, y, bz, bx, y, bz, bx, y, az];
       pos.set(corners, q * 12);
+      // The rectangle's corner depths in the vertices' order: (x0, z0), (x0, z1), (x1, z1), (x1, z0).
+      const [d00, d10, d01, d11] = farLiquidRectDepths(rects, r);
+      depth.set([d00 * FAR_LIQUID_DEPTH_STEP_M, d01 * FAR_LIQUID_DEPTH_STEP_M, d11 * FAR_LIQUID_DEPTH_STEP_M, d10 * FAR_LIQUID_DEPTH_STEP_M], q * 4);
       for (let v = 0; v < 4; v++) {
         nrm.set([0, 1, 0], q * 12 + v * 3);
         look.set([l.colour.r, l.colour.g, l.colour.b, l.roughness], q * 16 + v * 4);
+        shallow.set([l.shallow.r, l.shallow.g, l.shallow.b, l.absorption], q * 16 + v * 4);
         glow.set([l.glow.r, l.glow.g, l.glow.b], q * 12 + v * 3);
       }
       // Counter-clockwise seen from above.
@@ -269,6 +339,8 @@ export function farLiquidGeometry(grid: ChunkGrid, g: { readonly level: number; 
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
   geo.setAttribute(LOOK_ATTRIBUTE, new THREE.BufferAttribute(look, 4));
+  geo.setAttribute(SHALLOW_ATTRIBUTE, new THREE.BufferAttribute(shallow, 4));
+  geo.setAttribute(DEPTH_ATTRIBUTE, new THREE.BufferAttribute(depth, 1));
   geo.setAttribute(GLOW_ATTRIBUTE, new THREE.BufferAttribute(glow, 3));
   geo.setIndex(new THREE.BufferAttribute(index, 1));
   return geo;

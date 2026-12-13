@@ -62,6 +62,7 @@ import { FarCover, farClipPosition } from './voxel-far-common';
 import { FarFeedback, farFeedbackMismatch, FarRegionOwners, type FarFeedbackRenderer, type FarFeedbackResult } from './voxel-far-feedback';
 import { FarFineShade, type FarFineTexture } from './voxel-far-fine-shade';
 import { FarLiquidView, type FarLiquidLook } from './voxel-far-liquid';
+import { FarSeaView } from './voxel-far-sea';
 import { FarGasView } from './voxel-far-gas';
 import { FarRingHides } from './voxel-far-rings';
 import type { FogSlotLook } from './fog-march';
@@ -138,12 +139,20 @@ export interface VoxelFarViewOptions {
 }
 
 /** One world's far field draws. */
-/** The far nodes' media, each drawn by its own program beside the far shade: water (voxel-far-liquid.ts) and fog (voxel-far-gas.ts). */
+/**
+ * The far nodes' media, each drawn by its own program beside the far shade: water (voxel-far-liquid.ts) and fog
+ * (voxel-far-gas.ts), and the sea past the far nodes (voxel-far-sea.ts), which the water draws.
+ */
 export class FarMediaViews {
+  readonly sea: FarSeaView | null;
+
   constructor(
+    grid: ChunkGrid,
     readonly liquid: FarLiquidView | null,
     readonly gas: FarGasView | null,
-  ) {}
+  ) {
+    this.sea = liquid === null ? null : new FarSeaView(grid, liquid);
+  }
 
   /** Their GPU bytes. */
   get bytes(): number {
@@ -270,7 +279,7 @@ export class VoxelFarView {
     this.root.matrixAutoUpdate = false;
     this.palette = new FarBrickPalette(opts.surface, opts.glows, opts.looks);
     this.cover = new FarCover(opts.grid, opts.origin);
-    this.media = new FarMediaViews(opts.liquidLook === undefined ? null : new FarLiquidView(opts.grid, opts.origin, this.cover, opts.liquidLook), opts.gasLook === undefined ? null : new FarGasView(opts.grid, opts.origin, opts.gasLook));
+    this.media = new FarMediaViews(opts.grid, opts.liquidLook === undefined ? null : new FarLiquidView(opts.grid, opts.origin, this.cover, opts.liquidLook), opts.gasLook === undefined ? null : new FarGasView(opts.grid, opts.origin, opts.gasLook));
     for (const v of [this.media.liquid, this.media.gas]) if (v !== null) this.root.add(v.root);
   }
 
@@ -362,6 +371,8 @@ export class VoxelFarView {
   apply(far: FarDrawWire | undefined, cover: NearCoverWire | undefined): void {
     if (cover !== undefined) this.cover.set(cover);
     if (far === undefined) return;
+    // The sea past the far nodes needs no node: drawn as it comes, not held for fine builds.
+    if (far.sea !== undefined) this.media.sea?.apply(far.sea);
     if (far.fineFade !== undefined) {
       this.fineFade = far.fineFade;
       this.fineShade?.setFade(far.fineFade[0], far.fineFade[1]);

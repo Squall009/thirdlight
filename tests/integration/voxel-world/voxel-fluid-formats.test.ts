@@ -279,7 +279,7 @@ describe('the fluid formats through the commands', () => {
     const height = new Uint8Array(32 * 32).fill(200);
     const material = new Uint16Array(32 * 32);
     material.fill(WATER, 0, 64);
-    writeFarLiquidChannels(far, [{ node, channel: { edge: 32, height, material } }]);
+    writeFarLiquidChannels(far, [{ node, channel: { edge: 32, height, material, depth: new Uint8Array(32 * 32).fill(12) } }]);
     // And a gas channel's node (the far fog's): it ships in `G<level>/` as the liquid's in `Q<level>/`.
     const fog = emptyFarGasChannel(32);
     fog.top.fill(40, 0, 8);

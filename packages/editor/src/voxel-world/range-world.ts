@@ -19,7 +19,7 @@
  */
 import { decompress } from 'fzstd';
 import { hexToBytes } from '@thirdlight/shared';
-import { chunkGrid, regionFilesColumns, type WorldColumns, ComposedChunkSource, decodeSeaMask, defaultVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_MIN_LEVEL, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type PlacedGrid, placedGridProblem, type VoxelStreamer } from '@thirdlight/voxel';
+import { chunkGrid, farSeaSource, regionFilesColumns, type FarSeaSource, type WorldColumns, ComposedChunkSource, decodeSeaMask, defaultVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_MIN_LEVEL, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type PlacedGrid, placedGridProblem, type VoxelStreamer } from '@thirdlight/voxel';
 import { rangeByteSource, type RangeReadStats } from './range-reads';
 
 export interface VoxelWorldManifest {
@@ -188,8 +188,11 @@ async function readSea(url: string, headers: Readonly<Record<string, string>>, i
  * field first reads its index, and again every {@link FAR_CACHE_POLL_MS}
  * while the backend is still building it.
  */
-function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, footprint: VoxelWorldManifest['footprint'], headers: Readonly<Record<string, string>>, sea: RangeSea, stats?: RangeReadStats): FarNodeSource & { readonly opened: () => boolean } {
+function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manifest: Pick<VoxelWorldManifest, 'footprint' | 'layout'>, regionNames: () => Iterable<string>, headers: Readonly<Record<string, string>>, sea: RangeSea, stats?: RangeReadStats): FarNodeSource & { readonly opened: () => boolean } {
+  const footprint = manifest.footprint;
   let inner: FarNodeSource | null = null;
+  // The sea past the far nodes, made again when the sea read changes (the same object while it holds).
+  let seaOf: { readonly state: RangeSea['state']; readonly source: FarSeaSource | null } = { state: null, source: null };
   /** The far field asked for the index (a page drawing no far field never does). */
   let asked = false;
   const ready = (async (): Promise<FarNodeSource> => {
@@ -234,6 +237,10 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, footp
     fineBakeLevel: () => inner?.fineBakeLevel?.() ?? null,
     invalidate: (level, nodes) => inner?.invalidate(level, nodes),
     memoryBytes: () => inner?.memoryBytes() ?? 0,
+    sea: () => {
+      if (seaOf.state !== sea.state) seaOf = { state: sea.state, source: sea.state === null ? null : farSeaSource(grid, manifest.layout, footprint, regionNames(), sea.state.spec, sea.state.mask) };
+      return seaOf.source;
+    },
     opened: () => asked && inner !== null,
   };
 }
@@ -306,7 +313,7 @@ export class RangeWorld {
     const headers = o.headers ?? {};
     const lattice = latticeChunkSource({ base: o.url, worldId: this.worldId, gridId: WORLD_GRID_ID, grid: this.grid, manifest, listed: this.files, props: this.propFiles.get(WORLD_GRID_ID)!, headers, ...(o.stats !== undefined ? { stats: o.stats } : {}) }).source;
     this.source = new SeaChunkSource({ grid: this.grid, inner: lattice, sea: () => this.sea.state, floor: this.columns?.minY ?? null, decompress });
-    this.far = rangeFarSource(o.url, this.grid, this.worldId, manifest.footprint, headers, this.sea, o.stats);
+    this.far = rangeFarSource(o.url, this.grid, this.worldId, manifest, () => this.files.keys(), headers, this.sea, o.stats);
     const options: WorkerOptions = { type: 'module', ...(o.workerName !== undefined ? { name: o.workerName } : {}) };
     this.pool = new WorkerPool({ size: o.workers ?? defaultVoxelWorkers(), create: () => eventTargetWorker(new Worker(o.workerUrl, options)), ...STREAM_POOL_SETTINGS });
   }

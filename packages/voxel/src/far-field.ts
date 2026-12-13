@@ -51,6 +51,7 @@ import { parseRegionFileName, REGION_ENTRY_BYTES, WORLD_GRID_ID, type RegionByte
 import { RegionChunkSource } from './region-source';
 import type { StoredChunk } from './stream-job';
 import { mipNodeKey, type MipNode } from './voxel-mips';
+import type { FarSeaSource } from './far-sea';
 import { SampleRing, type JobOutcome, type WorkerPool } from './worker-pool';
 
 /**
@@ -223,6 +224,11 @@ export interface FarNodeSource {
   /** Forgets what it holds of these nodes' files (they were rewritten). */
   invalidate(level: number, nodes: readonly ChunkCoord[]): void;
   memoryBytes(): number;
+  /**
+   * The world's sea as far water draws it past the far nodes (far-sea.ts; absent or null: no sea, or its mask not read
+   * yet). The same object while it holds; another when the sea or its mask changed.
+   */
+  sea?(): FarSeaSource | null;
 }
 
 export interface RegionFarSourceOptions {
@@ -498,6 +504,11 @@ export class FarField {
    * read (null before), and job ids of the far field's own id space.
    */
   readonly cache: { readonly source: FarNodeSource; index(): FarNodeIndex | null; jobId(): number };
+
+  /** The world's sea as far water draws it past the far nodes ({@link FarNodeSource.sea}; null: none). */
+  sea(): FarSeaSource | null {
+    return this.opts.source.sea?.() ?? null;
+  }
 
   constructor(
     private readonly opts: FarFieldOptions,
