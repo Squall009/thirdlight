@@ -26,7 +26,10 @@ exported games.
   focus changes — they arrive on the next input frame, so replays hold.
 - Keyboard and gamepad move the focus (spatial or explicit `nav`), Enter / pad
   A presses, Backspace / pad B runs the document's cancel action; the mouse
-  hovers and clicks.
+  hovers and clicks. A menu press belongs to the document focused when it went down: one made while no document had
+  the focus (a walk's stick, an A held as a dialogue opens) never acts in the document that opens after it.
+- A text field typing holds the game's keys; when it lets the focus go (Enter, Escape, a script or the pad moving
+  the focus, the field hidden or removed) the keyboard goes back to the game with no click.
 - A pad keyboard: a text input used from a gamepad (A on the focused field while a pad was the device used last)
   opens the engine's on-screen keyboard in the field's document. The D-pad or the left stick moves over the keys, A
   types the key, B deletes (on an empty field it closes the keyboard and nothing is submitted), X shifts, Y types a

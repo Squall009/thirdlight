@@ -18,6 +18,9 @@ export interface HostDomNode {
 /** The structural document surface the host reads. */
 export interface HostDom {
   createElement(tag: string): HostDomNode;
+  /** Where the page's focus is (a real document's; absent in a headless page). */
+  readonly activeElement?: unknown;
+  readonly body?: unknown;
 }
 
 /** One frame's menu edges from the input's `ui` map (navigation, submit, cancel, pause). */

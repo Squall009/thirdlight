@@ -447,7 +447,7 @@ export interface GameHostConfig {
    * setting on. Absent: no console.
    */
   readonly debugConsole?: boolean;
-  /** Give the keyboard back to the game (the console closed). */
+  /** Give the keyboard back to the game (the console closed, a UI text field let the focus go). */
   readonly focusGame?: () => void;
   /**
    * How audio sources are heard — `legacy` (louder as

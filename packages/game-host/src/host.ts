@@ -400,9 +400,13 @@ function cameraObservation(rt: Runtime): { camera?: CameraViewInfo } {
   return c === null ? {} : { camera: c };
 }
 
-/** The pad keyboard's link to the input: whether a pad is the device used last, the typing pad's hold, its glyphs. */
-function padKeyboardInput(input: HostInputOwner): Pick<UiLayerDeps, 'padInUse' | 'holdPad' | 'padGlyph'> {
+/**
+ * The UI's links to the input: whether a pad is the device used last, the pad keyboard's typing pad hold and glyphs,
+ * and the game surface a text field gives the keyboard back to.
+ */
+function padKeyboardInput(input: HostInputOwner, focusGame: (() => void) | undefined): Pick<UiLayerDeps, 'padInUse' | 'holdPad' | 'padGlyph' | 'focusGame'> {
   return {
+    ...(focusGame !== undefined ? { focusGame } : {}),
     padInUse: () => input.activeDevice?.() === 'gamepad',
     holdPad: (on) => input.holdPad?.(on),
     padGlyph: (button) => {
@@ -1114,7 +1118,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...(config.lookupAsset !== undefined ? { lookupPath: (assetId: string) => config.lookupAsset!(assetId).then((r) => r?.path) } : {}),
         readArtifact: config.readArtifact,
         resources: assets.resources,
-        ...padKeyboardInput(config.input),
+        ...padKeyboardInput(config.input, config.focusGame),
         queueEvent: (event) => {
           const r = rt.queueUiEvent?.(event);
           if (r !== undefined && r.ok === false) console.warn('[game-host] UI event refused:', r.error.message);

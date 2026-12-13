@@ -1375,7 +1375,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       projectAudio: () => audioFiles.projectAudio(),
       // How audio sources are heard (the audio_spatial setting; unset: by the side-view distance when the game starts on a scene's plane, else panned).
       audioSpatial: audioSpatialOf(settings, startPlaneOf(manifest.scenes)),
-      ...(o.debugConsole ? { debugConsole: true, focusGame: () => o.canvas.focus() } : {}),
+      ...(o.debugConsole ? { debugConsole: true } : {}), focusGame: () => o.canvas.focus(),
       ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}),
       ...(startVariables !== undefined ? { variables: startVariables } : {}),
       ...(o.start?.options !== undefined ? { start: o.start.options } : {}),

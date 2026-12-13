@@ -31,6 +31,7 @@ import { orderPick, spatialPick, type NavDirection, type NavRect } from './ui-na
 import { parseRichText, uiValueText, type RichToken } from './ui-text';
 import type { UiHitTarget } from './ui-hit';
 import { PadKeyboard } from './ui-osk';
+import { FieldFocus } from './ui-field-focus';
 
 /** The DOM surface the layer uses (real elements have it; optional members degrade in a headless page). */
 interface UiNode extends HostDomNode {
@@ -83,6 +84,8 @@ export interface UiLayerDeps {
   readonly padInUse?: () => boolean;
   /** The pad keyboard opened (true) or closed (false): the input holds the typing pad out of the game's frames. */
   readonly holdPad?: (on: boolean) => void;
+  /** Give the keyboard back to the game surface (a text field let the page's focus go; absent: left where it is). */
+  readonly focusGame?: () => void;
   /** A pad button's glyph (standard mapping) for the pad used last: the pad keyboard's hints. */
   readonly padGlyph?: (button: number) => { readonly label: string; readonly url: string } | null;
   /** The view size in CSS px (default: the window's). */
@@ -438,6 +441,8 @@ class DocView {
           el.blur?.();
         } else if (key === 'Escape') el.blur?.();
       });
+      listen(rec, 'focus', () => this.layer.fields.focused(el, () => !this.leaving && rec.visible && this.alive(rec)));
+      listen(rec, 'blur', (e) => this.layer.fields.blurred(el, (e as { relatedTarget?: unknown } | undefined)?.relatedTarget ?? null));
     }
     if (w.type === 'button' || w.type === 'input' || w.focusable === true) this.wirePointer(rec);
     for (const c of w.children ?? []) rec.kids.push(this.build(c, el, scope, childrenFlow(w)));
@@ -985,9 +990,12 @@ class LayerImpl implements UiLayer {
   readonly cssAssets: CssAssets;
   private readonly out: number[] = [0, 0, 0];
   readonly annotate: boolean;
+  /** The text field holding the page's focus (the keyboard goes back to the game when it lets go). */
+  readonly fields: FieldFocus;
 
   constructor(readonly deps: UiLayerDeps) {
     this.dom = deps.dom;
+    this.fields = new FieldFocus(deps.dom, deps.focusGame);
     this.resources = deps.resources ?? createResourceManager({ schedule: (run) => queueMicrotask(run) });
     layerSerial += 1;
     this.holder = `ui${layerSerial}`;
@@ -1319,6 +1327,7 @@ class LayerImpl implements UiLayer {
     if (this.dirty) this.refreshAll();
     if (this.osk !== null && !this.keyboardLive()) this.closeKeyboard();
     this.osk?.kb.frame();
+    this.fields.frame();
   }
 
   private refreshAll(): void {
@@ -1363,6 +1372,8 @@ class LayerImpl implements UiLayer {
    */
   setFocus(v: DocView, rec: Rec, emit: boolean, sound = false): void {
     if (v.focus === rec) return;
+    // Moved by the keyboard, a pad or a script (not the pointer's hover): a field typing elsewhere lets the focus go.
+    if (sound) this.fields.moved(rec.el);
     if (sound) this.sound(v, rec, 'focus');
     if (v.focus !== null) toggleClass(v.focus.el, 'is-focused', false);
     v.focus = rec;
