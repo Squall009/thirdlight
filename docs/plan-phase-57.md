@@ -279,6 +279,10 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 - 57.4: the one sphere goes on the body's skinned meshes too, `CHARACTER_SPHERE_MARGIN` = 0.25 of its radius; the shared material copies moved out of `createModelsRealization` (939 → 926).
 - 57.5: `character-lod.ts`; every parts holder gets the one LOD (one level when nothing has more), made again whenever a part comes, goes or changes; the rig's skinned meshes leave its file's LOD groups (a group left drawing nothing goes, the bones it held put back in place).
 - 57.5: switch points use the bind-pose radius of rig and parts (the margin is for the cull sphere only); a part's levels are its file's `_LOD<n>` pieces; a one-level member is drawn by copies (same geometry, material, skeleton) at the coarser levels.
+- 57.6: the written slots live in `RuntimeParts` (`runtime/src/parts.ts`) owned by entity access (`access.parts`), so `RuntimeInstance` gains no member; they reach the renderer as `WrittenVisuals.parts` (a revision and the written map), over the worker frame as `parts`.
+- 57.6: `parts.slots` is script-writable too (`ctx.entity(id).set('parts', { slots: { slot: { asset, castShadow? } | null } })`, queued as any set, null back to authored); `ctx.parts` writes apply at once; the script access pin moved.
+- 57.6: the runtime checks parts against `partRigs` (part → rig) in the snapshot, built by the page from the build's model rows' `partFor`; without the table every part is refused (as swaps without `materialIds`).
+- 57.6: the page's `PartWritesSync` hands a changed object authored-then-written slots; part failures go once to the play's problems (`partProblem`), with `parts` in the adapter diagnostics and `tl_game_observe` (failures, at most 16 listed); 57.9 widens that section.
 
 ## Progress
 
@@ -290,7 +294,8 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 | 57.3 | done — `model.skeleton: 'shared'` and parts holders on one `Skeleton` (union palette), part prepare with joint remap and common C; 8 tests, 9ca7b56f6 |
 | 57.4 | done — `character-parts.ts`: worn parts on the rig's skeleton, shared geometry, one sphere, materials, `castShadow`, old part kept while loading, holders; 6 tests, 6b901b722 |
 | 57.5 | done — `character-lod.ts`: one `THREE.LOD` per character (levels = max, level k = min(k, n − 1)), rig `lod` settings on its radius, cull culls all; 4 tests; frames on the renderer unverified (57.11), d81113af7 |
-| 57.6–57.12 | not started (approved 2026-12-13) |
+| 57.6 | done — `ctx.parts` (set, clear, get, slots, setMany; graph nodes), slots in entity access's written fields (digest, save, reset, worker frame), page sync, failures to problems/observe; 3 tests (page+worker), COMMIT |
+| 57.7–57.12 | not started (approved 2026-12-13) |
 
 ## Results
 

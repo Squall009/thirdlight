@@ -33,6 +33,7 @@ import type { BehaviorVoxels } from './voxel-api';
 import type { BehaviorWater } from './water-api';
 import type { BehaviorEntityHandle } from './entity-access';
 import type { BehaviorMaterials } from './material-params';
+import type { BehaviorParts } from './parts';
 import type { BehaviorSaves } from './project-saves';
 import type { BehaviorAssets } from './asset-handles';
 import type { BehaviorNet } from './net';
@@ -294,6 +295,11 @@ export interface BehaviorContext {
    * texture) or write the cells of a data parameter on one object; others wearing the material keep theirs.
    */
   readonly materials?: BehaviorMaterials;
+  /**
+   * The parts characters wear (a chest, boots, a weapon on the model's rig): set, clear and read a slot, or dress a
+   * crowd in one call. A new part shows once loaded (load it ahead with ctx.assets); the animation never restarts.
+   */
+  readonly parts?: BehaviorParts;
   /**
    * The project's save document and numbered slots (save, load, delete, the slot list
    * with title/chapter/location/play time/picture) and the project settings document.
@@ -1044,8 +1050,8 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         if (src.sockets !== undefined) fields['sockets'] = { value: src.sockets, enumerable: true };
         // Debug commands (the handler, when given, runs once per call of this step).
         if (src.debug !== undefined) fields['debug'] = { value: debugOf(src.debug), enumerable: true };
-        // The splines and the voxel worlds.
-        for (const k of ['splines', 'voxels', 'water', 'net'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
+        // The splines, the voxel worlds, the network and the parts characters wear.
+        for (const k of ['splines', 'voxels', 'water', 'net', 'parts'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
         // Graph-material parameters per object.
         if (src.materials !== undefined) fields['materials'] = { value: src.materials, enumerable: true };
         // Project saves.

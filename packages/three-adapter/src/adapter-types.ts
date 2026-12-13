@@ -75,6 +75,8 @@ export interface SceneAdapterOptions {
   impostorProblem?: (code: string, message: string) => void;
   /** A problem for the game's author from a material whose shader samples more textures than the GPU allows (it draws a plain fallback), once a material. */
   textureUnitProblem?: (code: string, message: string) => void;
+  /** A problem for the game's author from a part a character could not wear (bones its rig lacks, binds that do not fit), once a part. */
+  partProblem?: (code: string, message: string) => void;
   /**
    * Something the next frame would draw differently arrived on its own (a
    * model, an instance set, a cookie): a host that draws on demand draws again.
@@ -350,6 +352,8 @@ export interface SceneAdapterDiagnostics {
    *  dispose). Counters only: no paths, tokens, asset IDs or byte lengths.
    */
   models?: SceneAdapterModelsDiagnostics;
+  /** The parts characters wear (counters) and the parts that could not be worn (at most 16); ABSENT while no character wears or failed a part. */
+  parts?: import('./character-parts').CharacterPartsCounters & { readonly failures: readonly { readonly assetId: string; readonly code: string; readonly message: string }[] };
   /** The renderer's live GPU resources (three's `renderer.info`); ABSENT
    *  until a renderer exists. Flat counts while a scene runs — growth means
    *  something is allocated per frame and never freed. */

@@ -50,6 +50,8 @@ function harness(entities: EntityV3[]) {
     inactiveChanged: (off, on) => void changes.push({ off: [...off], on: [...on] }),
     record: (e) => void records.push(e),
     stepIndex: () => step,
+    partRigs: () => null,
+    warnParts: () => undefined,
   };
   const access = new EntityAccess(host);
   const h = (id: string) => access.control.handle('script "s" on "x"', id)!;

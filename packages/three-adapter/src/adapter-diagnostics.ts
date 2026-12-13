@@ -17,6 +17,9 @@ import { vertexPaintDiagnostics } from './vertex-paint-draw';
 
 type RenderObjects = Iterable<{ object?: THREE.Object3D; geometry?: THREE.BufferGeometry; _nodeBuilderState?: unknown }>;
 
+/** The parts that could not be worn listed in the diagnostics (the counters count them all). */
+const PARTS_FAILURES_LISTED = 16;
+
 /** The renderer's render objects (three 0.186 internals, guarded). */
 const renderObjectsOf = (renderer: unknown): RenderObjects | undefined => (renderer as { _objects?: { _renderObjects?: RenderObjects } } | null)?._objects?._renderObjects;
 
@@ -43,6 +46,8 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   // The `models` counters block — present iff the `models` option was given and the adapter is not disposed.
   const realization = p.models.realization;
   if (realization !== null && !disposed) d.models = realization.counters();
+  const parts = realization !== null && !disposed ? realization.partsCounters() : null;
+  if (parts !== null && (parts.characters > 0 || parts.failed > 0)) d.parts = { ...parts, failures: [...realization!.failures()].filter(([, f]) => f.code.startsWith('part_')).slice(0, PARTS_FAILURES_LISTED).map(([assetId, f]) => ({ assetId, code: f.code, message: f.message })) };
   const liveRenderer = handle !== null && !disposed ? handle.current() : null;
   if (liveRenderer !== null) d.gpu = rendererMemory(liveRenderer);
   const fx = disposed ? null : p.effects.diagnostics();

@@ -614,6 +614,8 @@ export function bootstrapPreviewM3(): void {
       ...spawnedObservation(h.host.runtime),
       ...rendererObservation(h),
       ...effectsObservation(h),
+      // The parts characters wear (counters) and the parts that could not be worn.
+      ...partsObservation(h),
       ...(behaviors !== null ? { behaviors } : {}),
       ...(entityId !== undefined ? animatorPoseOf(h.host.runtime, entityId) : {}),
       // Its model's bones as drawn (after the clips and the look-at turn).
@@ -912,6 +914,13 @@ function effectsObservation(h: M3PreviewHandle): { effects?: Record<string, unkn
   const d = h.adapter?.diagnostics();
   const e = d !== undefined && d.ok ? d.diagnostics.effects : undefined;
   return e !== undefined ? { effects: { executor: e.executor, caps: e.caps, playing: e.playing, particles: e.particles, refused: e.refused, lights: e.lights } } : {};
+}
+
+/** The parts characters wear and those that could not be worn (absent while no character wears or failed one). */
+function partsObservation(h: M3PreviewHandle): { parts?: unknown } {
+  const d = h.adapter?.diagnostics();
+  const p = d !== undefined && d.ok ? d.diagnostics.parts : undefined;
+  return p !== undefined ? { parts: structuredClone(p) } : {};
 }
 
 function spawnedObservation(runtime: unknown): { spawned?: { count: number; ids: string[] } } {

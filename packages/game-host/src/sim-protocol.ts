@@ -249,6 +249,8 @@ export interface FrameState {
   readonly fogVolumes?: readonly (readonly [string, import('@thirdlight/runtime').FogVolumeOverride])[];
   /** The interactor values scripts wrote when they changed (the whole list; [] when cleared). */
   readonly interactors?: readonly (readonly [string, import('@thirdlight/runtime').InteractorOverride])[];
+  /** The parts scripts wrote on characters when they changed (the whole list; [] when cleared). */
+  readonly parts?: readonly (readonly [string, Readonly<Record<string, import('@thirdlight/project-model').PartSlot>>])[];
   /** The objects' material swaps when they changed (the whole list). */
   readonly swaps?: { readonly entities: readonly (readonly [string, Readonly<Record<string, string>>])[] };
   /** The look overrides when they changed (the whole list; [] when the last one was cleared). */

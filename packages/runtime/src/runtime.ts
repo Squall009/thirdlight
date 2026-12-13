@@ -352,6 +352,7 @@ export class RuntimeInstance implements Runtime {
     // The start set's graph materials (the values scripts set per object).
     this.materials = new RuntimeMaterials(args.materialCatalog);
     this.materialIds = args.materialIds !== undefined ? new Set(args.materialIds) : null;
+    const partRigs: ReadonlyMap<string, string> | null = args.partRigs !== undefined ? new Map(Object.entries(args.partRigs)) : null;
     this.presentation.setEffectParameters(args.effectParameters);
     // `ctx.entity`: what the generic component access reads and writes in this runtime.
     this.entityAccess = new EntityAccess({
@@ -393,6 +394,8 @@ export class RuntimeInstance implements Runtime {
       },
       record: (entry) => rt.faults.record(entry),
       stepIndex: () => rt.sim.stepIndex,
+      partRigs: () => partRigs,
+      warnParts: (message) => rt.faults.log('thirdlight.runtime:parts', 'warn', message),
     });
     this.materials.addEntities(args.initialEntities);
     // The environment preset blend (before the saves, whose sections read it).

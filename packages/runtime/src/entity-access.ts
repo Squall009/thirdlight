@@ -47,13 +47,17 @@
  *   frame). Its size and edges stay as authored.
  * - `interactor.strength` — how hard the object presses into the interaction
  *   field (foliage bending round it); the renderer reads it the frame after.
+ * - `parts.slots` — which part a slot of a character wears (`{slot: {asset}}`,
+ *   `null`: back to the authored slot), as `ctx.parts` writes them (parts.ts);
+ *   the renderer wears a part once it has loaded.
  *
  * A new run puts every written field back as authored. Pure simulation
  * state: no I/O, no three.js.
  */
-import { MAX_MATERIAL_SLOTS, SCRIPT_OBJECT_COMPONENT, checkScriptPatch, scriptComponentAccess, scriptSnapshot, validateMaterialMapping, type EntityV3, type FogVolumeOverride, type InteractorOverride, type ModelErrorV2, type ScriptWriteCode } from '@thirdlight/project-model';
+import { MAX_MATERIAL_SLOTS, PARTS_MAX_SLOTS, SCRIPT_OBJECT_COMPONENT, checkScriptPatch, scriptComponentAccess, scriptSnapshot, validateMaterialMapping, type EntityV3, type FogVolumeOverride, type InteractorOverride, type ModelErrorV2, type PartSlot, type ScriptWriteCode } from '@thirdlight/project-model';
 import { clipMessage } from './errors';
 import type { MaterialParamValue, RuntimeMaterials } from './material-params';
+import { RuntimeParts, type PartWriteCode, type PartWrites } from './parts';
 import type { DiagnosticErrorEntry, TransformState } from './types';
 
 /**
@@ -75,7 +79,8 @@ export type EntityWriteCode =
   | 'entity_driven'
   | 'material_parameter'
   | 'material_unknown'
-  | 'write_limit';
+  | 'write_limit'
+  | PartWriteCode;
 
 /** What `set` answers: queued (`ok`), or refused with the field and why. */
 export interface EntityWriteResult {
@@ -107,7 +112,8 @@ export interface BehaviorEntityHandle {
    * transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light
    * `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: value } }),
    * `materials` ({ slot: materialId | null } on a model, box or instance set: shown once the material has loaded),
-   * interactor `strength` (how hard it bends foliage; drawn the frame after).
+   * interactor `strength` (how hard it bends foliage; drawn the frame after), parts `slots` ({ slot: { asset } | null }
+   * on a model: the part worn there, shown once loaded; `ctx.parts` writes the same slots at once).
    * Any other field is refused: the result names it (nothing of a refused patch is written).
    * @graphNode Set component
    */
@@ -142,6 +148,8 @@ export interface LightOverride {
 export interface WrittenVisuals {
   readonly fogVolumes: ReadonlyMap<string, FogVolumeOverride>;
   readonly interactors: ReadonlyMap<string, InteractorOverride>;
+  /** The parts scripts put on characters (slot → part, over the authored slots). */
+  readonly parts?: PartWrites;
 }
 
 /** A save document's record of the written fields (components section, `fields`). */
@@ -154,6 +162,7 @@ export type EntityFieldsSave = Readonly<Record<string, {
   readonly voxelPortal?: { readonly open: boolean };
   readonly fogVolume?: FogVolumeOverride;
   readonly interactor?: InteractorOverride;
+  readonly parts?: Readonly<Record<string, PartSlot>>;
 }>>;
 
 /** What the runtime gives the access (read at the moment of use). */
@@ -191,6 +200,10 @@ export interface EntityAccessHost {
   inactiveChanged(off: readonly string[], on: readonly string[]): void;
   record(entry: DiagnosticErrorEntry): void;
   stepIndex(): number;
+  /** Every part the game ships with its rig (null: the host does not say; a part is then refused). */
+  partRigs(): ReadonlyMap<string, string> | null;
+  /** A `ctx.parts` write refused, for the play log. */
+  warnParts(message: string): void;
 }
 
 interface QueuedWrite {
@@ -223,8 +236,10 @@ export class EntityAccess {
   /** The fog volumes' colour and density scripts wrote (over the authored ones). */
   private readonly fogVolumes = new Map<string, FogVolumeOverride>();
   private readonly interactors = new Map<string, InteractorOverride>();
+  /** The parts written on characters (`ctx.parts`, `set('parts')`) and the `ctx.parts` face. */
+  readonly parts: RuntimeParts;
   /** The same maps, as the renderer reads them (kept in place: a frame reads them as they are now). */
-  readonly visuals: WrittenVisuals = { fogVolumes: this.fogVolumes, interactors: this.interactors };
+  readonly visuals: WrittenVisuals;
   /** The handles made (see `control.handle`). */
   private readonly handles = new Map<string, BehaviorEntityHandle>();
   applied = 0;
@@ -234,6 +249,8 @@ export class EntityAccess {
 
   constructor(private readonly host: EntityAccessHost) {
     const access = this;
+    this.parts = new RuntimeParts({ doc: (id) => host.doc(id), partRigs: () => host.partRigs(), warn: (message) => host.warnParts(message) });
+    this.visuals = { fogVolumes: this.fogVolumes, interactors: this.interactors, parts: this.parts };
     this.control = Object.freeze({
       handle(writer: string, ref: unknown): BehaviorEntityHandle | null {
         if (ref === null || ref === undefined || ref === '') return null;
@@ -357,6 +374,10 @@ export class EntityAccess {
         const v = c['interactor'] as Readonly<Record<string, unknown>> | undefined;
         return v === undefined ? null : scriptSnapshot(component, { ...v, ...(this.interactors.get(id) ?? {}) });
       }
+      case 'parts': {
+        const worn = this.parts.worn(id, doc);
+        return worn === null ? null : scriptSnapshot(component, { slots: worn });
+      }
       default: {
         const v = c[component] as Readonly<Record<string, unknown>> | undefined;
         return v === undefined ? null : scriptSnapshot(component, v);
@@ -411,6 +432,9 @@ export class EntityAccess {
     else if (name === 'materialParams') current = {};
     else if (name === 'materials') {
       if (!wearsMaterials(doc)) return this.refuse(writer, name, 'component_missing', `object "${id}" has no model, box or instance set to wear materials`);
+      current = {};
+    } else if (name === 'parts') {
+      if (c['model'] === undefined) return this.refuse(writer, name, 'part_no_rig', `object "${id}" has no model to wear parts on`);
       current = {};
     } else {
       const v = c[name] as Readonly<Record<string, unknown>> | undefined;
@@ -480,6 +504,23 @@ export class EntityAccess {
       return null;
     }
     if (component === 'materials') return this.swapProblem(id, doc, fields[0]![1]);
+    if (component === 'parts') return this.slotsProblem(id, doc, fields[0]![1]);
+    return null;
+  }
+
+  /** Why a `set('parts', { slots })` patch cannot be put on (null: it can). Each slot is `{ asset, castShadow? }`, or null (back to the authored slot). */
+  private slotsProblem(id: string, doc: EntityV3, slots: unknown): { field: string; code: EntityWriteCode; message: string } | null {
+    const entries = Object.entries(slots as Record<string, unknown>);
+    if (entries.length === 0) return { field: 'parts.slots', code: 'patch_invalid', message: 'set("parts", { slots }) names no slot' };
+    if (new Set([...Object.keys(this.parts.worn(id, doc) ?? {}), ...entries.map(([slot]) => slot)]).size > PARTS_MAX_SLOTS) return { field: 'parts.slots', code: 'part_slot', message: `an object wears at most ${PARTS_MAX_SLOTS} slots` };
+    for (const [slot, v] of entries) {
+      const field = `parts.slots.${slot}`;
+      if (v !== null && (typeof v !== 'object' || Array.isArray(v) || !('asset' in v) || Object.keys(v).some((k) => k !== 'asset' && k !== 'castShadow') || ((v as { castShadow?: unknown }).castShadow !== undefined && typeof (v as { castShadow?: unknown }).castShadow !== 'boolean'))) {
+        return { field, code: 'field_value', message: `${field} is { asset: partId | null, castShadow?: boolean } or null` };
+      }
+      const problem = this.parts.problem(id, doc, slot, v === null ? null : (v as { asset: unknown }).asset);
+      if (problem !== null) return { field, code: problem.code, message: problem.message };
+    }
     return null;
   }
 
@@ -542,7 +583,7 @@ export class EntityAccess {
     for (const w of queue) {
       if (this.host.doc(w.id) === undefined) continue; // gone in the step (a destroyed copy)
       for (const [key, value] of w.fields) {
-        const leaves = w.component === 'materialParams' ? Object.entries(value as Record<string, Record<string, unknown>>).flatMap(([m, ps]) => Object.keys(ps).map((p) => `materialParams.${m}.${p}`)) : w.component === 'materials' ? Object.keys(value as Record<string, unknown>).map((slot) => `materials.${slot}`) : [`${w.component}.${key}`];
+        const leaves = w.component === 'materialParams' ? Object.entries(value as Record<string, Record<string, unknown>>).flatMap(([m, ps]) => Object.keys(ps).map((p) => `materialParams.${m}.${p}`)) : w.component === 'materials' ? Object.keys(value as Record<string, unknown>).map((slot) => `materials.${slot}`) : w.component === 'parts' ? Object.keys(value as Record<string, unknown>).map((slot) => `parts.slots.${slot}`) : [`${w.component}.${key}`];
         for (const field of leaves) {
           const slot = `${w.id}\u0000${field}`;
           const before = writers.get(slot) ?? (w.component === 'transform' && this.host.transformIntentWrote(w.id) ? 'an owned transform intent' : undefined);
@@ -610,6 +651,9 @@ export class EntityAccess {
       case 'voxelPortal':
         for (const [key, value] of w.fields) if (key === 'open') this.portals.set(w.id, value === true);
         return false;
+      case 'parts':
+        for (const [slot, v] of Object.entries(w.fields[0]![1] as Record<string, { asset: string | null; castShadow?: boolean } | null>)) this.parts.write(w.id, slot, v === null ? null : { asset: v.asset, ...(v.castShadow === false ? { castShadow: false as const } : {}) });
+        return false;
       case 'fogVolume': {
         const next: Record<string, unknown> = { ...(this.fogVolumes.get(w.id) ?? {}) };
         for (const [key, value] of w.fields) next[key] = value;
@@ -675,6 +719,7 @@ export class EntityAccess {
       this.fogVolumes.delete(id);
       this.interactors.delete(id);
     }
+    this.parts.removed(ids);
     if (this.inactiveSet.size > 0) {
       const next = new Set([...this.inactiveSet].filter((id) => !ids.has(id)));
       this.inactiveSet = next.size === 0 ? NO_SET : next;
@@ -695,6 +740,7 @@ export class EntityAccess {
     this.portals.clear();
     this.fogVolumes.clear();
     this.interactors.clear();
+    this.parts.clear();
     this.clearSwaps();
   }
 
@@ -709,14 +755,14 @@ export class EntityAccess {
 
   /** The written fields as digest text (null while none is written: every other digest is unchanged). */
   digestText(): string | null {
-    if (this.selfInactive.size === 0 && this.lights.size === 0 && this.moverWrites.size === 0 && this.visibleWrites.size === 0 && this.swaps.size === 0 && this.portals.size === 0 && this.fogVolumes.size === 0 && this.interactors.size === 0) return null;
+    if (this.selfInactive.size === 0 && this.lights.size === 0 && this.moverWrites.size === 0 && this.visibleWrites.size === 0 && this.swaps.size === 0 && this.portals.size === 0 && this.fogVolumes.size === 0 && this.interactors.size === 0 && this.parts.size === 0) return null;
     return JSON.stringify(this.saveState());
   }
 
   /** The written fields for a save document (components section, `fields`), sorted by object. */
   saveState(): EntityFieldsSave {
-    const ids = new Set([...this.selfInactive, ...this.lights.keys(), ...this.visibleWrites.keys(), ...this.moverWrites.keys(), ...this.swaps.keys(), ...this.portals.keys(), ...this.fogVolumes.keys(), ...this.interactors.keys()]);
-    const out: Record<string, { active?: false; visible?: boolean; light?: LightOverride; mover?: { speed?: number; active?: boolean }; materials?: Readonly<Record<string, string>>; voxelPortal?: { open: boolean }; fogVolume?: FogVolumeOverride; interactor?: InteractorOverride }> = {};
+    const ids = new Set([...this.selfInactive, ...this.lights.keys(), ...this.visibleWrites.keys(), ...this.moverWrites.keys(), ...this.swaps.keys(), ...this.portals.keys(), ...this.fogVolumes.keys(), ...this.interactors.keys(), ...this.parts.ids()]);
+    const out: Record<string, { active?: false; visible?: boolean; light?: LightOverride; mover?: { speed?: number; active?: boolean }; materials?: Readonly<Record<string, string>>; voxelPortal?: { open: boolean }; fogVolume?: FogVolumeOverride; interactor?: InteractorOverride; parts?: Readonly<Record<string, PartSlot>> }> = {};
     for (const id of [...ids].sort()) {
       const light = this.lights.get(id);
       const mover = this.moverWrites.get(id);
@@ -724,6 +770,7 @@ export class EntityAccess {
       const swap = this.swaps.get(id);
       const fog = this.fogVolumes.get(id);
       const press = this.interactors.get(id);
+      const parts = this.parts.saved(id);
       out[id] = {
         ...(this.selfInactive.has(id) ? { active: false as const } : {}),
         ...(visible !== undefined ? { visible } : {}),
@@ -733,6 +780,7 @@ export class EntityAccess {
         ...(this.portals.has(id) ? { voxelPortal: { open: this.portals.get(id)! } } : {}),
         ...(fog !== undefined ? { fogVolume: { ...fog } } : {}),
         ...(press !== undefined ? { interactor: { ...press } } : {}),
+        ...(parts !== undefined ? { parts } : {}),
       };
     }
     return out;
@@ -745,7 +793,7 @@ export class EntityAccess {
       const doc = this.host.doc(id);
       if (typeof rec !== 'object' || rec === null || Array.isArray(rec)) return `fields of "${id.slice(0, 64)}" is not an object`;
       const r = rec as Record<string, unknown>;
-      for (const k of Object.keys(r)) if (k !== 'active' && k !== 'visible' && k !== 'light' && k !== 'mover' && k !== 'materials' && k !== 'voxelPortal' && k !== 'fogVolume' && k !== 'interactor') return `fields of "${id.slice(0, 64)}": unknown "${k.slice(0, 32)}"`;
+      for (const k of Object.keys(r)) if (k !== 'active' && k !== 'visible' && k !== 'light' && k !== 'mover' && k !== 'materials' && k !== 'voxelPortal' && k !== 'fogVolume' && k !== 'interactor' && k !== 'parts') return `fields of "${id.slice(0, 64)}": unknown "${k.slice(0, 32)}"`;
       if (doc === undefined) return `the save writes fields of "${id.slice(0, 64)}", which is not in this game`;
       const c = doc.components as unknown as Record<string, Record<string, unknown> | undefined>;
       if (r['active'] !== undefined && r['active'] !== false) return `fields of "${id.slice(0, 64)}": active is false or absent`;
@@ -754,6 +802,10 @@ export class EntityAccess {
         if (!wearsMaterials(doc)) return `the save swaps the materials of "${id.slice(0, 64)}", which wears none`;
         const problem = this.swapProblem(id, doc, r['materials']);
         if (problem !== null) return `fields of "${id.slice(0, 64)}": ${problem.message}`;
+      }
+      if (r['parts'] !== undefined) {
+        const problem = this.parts.checkSaved(id, doc, r['parts']);
+        if (problem !== null) return problem;
       }
       if (r['voxelPortal'] !== undefined) {
         const v = r['voxelPortal'] as { open?: unknown } | null;
@@ -790,6 +842,7 @@ export class EntityAccess {
       if (r.voxelPortal !== undefined) this.portals.set(id, r.voxelPortal.open);
       if (r.fogVolume !== undefined) this.fogVolumes.set(id, Object.freeze({ ...r.fogVolume }));
       if (r.interactor !== undefined) this.interactors.set(id, Object.freeze({ ...r.interactor }));
+      for (const [slot, v] of Object.entries(r.parts ?? {})) this.parts.write(id, slot, v);
     }
     this.refreshInactive();
   }

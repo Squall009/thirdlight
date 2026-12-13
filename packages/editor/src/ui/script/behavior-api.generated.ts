@@ -925,6 +925,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Graph-material parameters per object — set a value (number, vector, colour, texture) or write the cells of a data parameter on one object; others wearing the material keep theirs."
     },
     {
+      "name": "parts",
+      "kind": "property",
+      "detail": "BehaviorParts | undefined",
+      "type": "BehaviorParts",
+      "optional": true,
+      "doc": "The parts characters wear (a chest, boots, a weapon on the model's rig): set, clear and read a slot, or dress a crowd in one call. A new part shows once loaded (load it ahead with ctx.assets); the animation never restarts."
+    },
+    {
       "name": "saves",
       "kind": "property",
       "detail": "BehaviorSaves | undefined",
@@ -1970,6 +1978,38 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(endpoint: string, sent: number, server: number, received?: number | undefined): boolean",
       "doc": "One round trip of the game's ping: `sent` the local time the ping carried, `server` the server's time in its answer, `received` the answer's arrival (absent: the newest message event of the endpoint this step). False (said in the play log) "
+    }
+  ],
+  "BehaviorParts": [
+    {
+      "name": "set",
+      "kind": "method",
+      "detail": "(entityId: string, slot: string, assetId: string): boolean",
+      "doc": "Wear a part in a slot of an object (its model is the rig; the part's \"Part for\" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a mo"
+    },
+    {
+      "name": "clear",
+      "kind": "method",
+      "detail": "(entityId: string, slot: string): boolean",
+      "doc": "Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name."
+    },
+    {
+      "name": "get",
+      "kind": "method",
+      "detail": "(entityId: string, slot: string): string | null",
+      "doc": "The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown."
+    },
+    {
+      "name": "slots",
+      "kind": "method",
+      "detail": "(entityId: string): Readonly<Record<string, string | null>>",
+      "doc": "Every slot of an object and the part worn in it (null: empty); empty for an unknown object."
+    },
+    {
+      "name": "setMany",
+      "kind": "method",
+      "detail": "(batch: readonly { readonly entityId: string; readonly slot: string; readonly assetId: string | null; }[]): number",
+      "doc": "Many slot writes at once (a crowd dressed in one step; `assetId` null empties the slot), each checked as `set` and `clear` check it. Returns how many were accepted."
     }
   ],
   "BehaviorPatrol": [

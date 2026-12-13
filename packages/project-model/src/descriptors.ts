@@ -141,6 +141,8 @@ const SCRIPT_WRITABLE: Readonly<Record<string, readonly string[]>> = {
   fogVolume: ['color', 'density'],
   // How hard it presses (a creature crouching, a vehicle's engine off); the renderer reads it the frame after.
   interactor: ['strength'],
+  // Which part a slot wears (a chest, boots): the renderer loads it and keeps the old one until it is ready.
+  parts: ['slots'],
 };
 
 function markField(f: FieldDescriptor, read: boolean, write: boolean): FieldDescriptor {

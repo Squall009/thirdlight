@@ -16,6 +16,7 @@ import { modelRefsOf } from './entity-refs';
 import type { AdapterError } from './errors';
 import type { MaterialLibrary } from './material-library';
 import { createModelsRealization, type ModelsRealization, type ModelsSettledResult } from './models';
+import { PartWritesSync, type PartWritesLike } from './part-writes';
 import type { RenderGraph } from './render-graph';
 
 /** What the realization reaches in the rest of the adapter. */
@@ -46,6 +47,8 @@ export class AdapterModels {
   private configError: AdapterError | null = null;
   /** The animator poses the runtime committed, played on the models. */
   private readonly animatorPlayers = new Map<string, { instance: unknown; player: AnimatorPlayer }>();
+  /** The parts the running game wrote on its characters, worn through the realization. */
+  private readonly partWrites: PartWritesSync;
   /** The previous frame's `performance.now()` for the clamped role-controller delta (null: a fresh anchor). */
   private lastFrameNow: number | null = null;
 
@@ -55,6 +58,7 @@ export class AdapterModels {
    * rendering (degraded, never a throw).
    */
   constructor(private readonly opts: SceneAdapterOptions, host: AdapterModelsHost) {
+    this.partWrites = new PartWritesSync(opts.partProblem ?? null);
     if (opts.models === undefined) return;
     // Structural reads over the (deep-frozen, runtime-validated) snapshot — never re-validated.
     const { models: modelEntities, pieces: modelPieces, lods: modelLods, shared: modelShared, parts: modelParts, animations: modelAnimationEntities, instances: instanceEntities, paints: modelPaint } = modelRefsOf(opts.snapshot.scene.entities);
@@ -94,6 +98,11 @@ export class AdapterModels {
     } else {
       this.configError = result.error;
     }
+  }
+
+  /** The parts the runtime's written slots name, put on (once a frame, before the draw). */
+  syncParts(writes: PartWritesLike | undefined, components: (entityId: string) => unknown): void {
+    if (this.realization !== null) this.partWrites.update(writes, components, this.realization);
   }
 
   /**
