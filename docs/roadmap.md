@@ -185,9 +185,11 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 19. **58 Desktop export** (owner, 2026-12-13; plan `docs/plan-phase-58.md`, APPROVED 2026-12-13): a desktop build of a web export in
     Electron, Windows (portable zip) and Linux (tar.gz, also the Steam Deck as a non-Steam game); no macOS (Mac players
     use the browser). From the export dialog and the admin export route (not MCP); old builds pruned. DONE + merged 2026-12-13 (4ecb7781).
-- **Held by the owner 2026-12-12** (large, maybe not needed): 55 Worlds and content on demand (the same requests'
-  N9; no plan yet: a world fetched on first entry and kept in the browser's storage by version, with load progress),
-  and G33 curved/tapered construction. Cursed Night's requests are set aside for now.
+- **Held by the owner 2026-12-12**: G33 curved/tapered construction. **55 Worlds and content on demand: not
+  needed (owner 2026-12-13)**: a web export already fetches each region file from its server only when the camera
+  first reaches it, so a player downloads what they visit and a published change costs only the changed files; a whole-
+  world download and store would be a large download and wasted on every change. TOP has 3 large maps and small
+  dungeons loaded one at a time (not 52 large ones); a desktop build carries its worlds. Cursed Night's requests are set aside for now.
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
