@@ -179,7 +179,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 16. **Fix batch 3** (owner, 2026-12-12; `docs/briefs/fixes-3.md`): the barrier role for player bounds (W1), servers a
     player types (U4), import fixes and the small asks from TOP Reborn, Temporal, Skyforge and the demo. DONE + merged 2026-12-12 (ed82ff62).
 17. **Fix batch 4** (owner, 2026-12-12; `docs/briefs/fixes-4.md`): the sea to the horizon, far water by depth, a pad
-    keyboard, the coarse-to-fine collision hand-over.
+    keyboard, the coarse-to-fine collision hand-over. DONE + merged 2026-12-13 (89aef4a1).
 18. **57 Swappable character parts** (owner, 2026-12-12; TOP Reborn C1; plan `docs/plan-phase-57.md`, PROPOSED): skinned
     parts from separate files on one rig, swapped by script. Then stop for the owner.
 - **Held by the owner 2026-12-12** (large, maybe not needed): 55 Worlds and content on demand (the same requests'
