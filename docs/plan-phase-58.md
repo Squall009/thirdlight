@@ -347,13 +347,20 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 - 58.0: every §3b switch is in Chromium 156.0.8078.129's source: `enable-unsafe-webgpu`, `ignore-gpu-blocklist` (gpu_switches.cc), `ozone-platform` (ozone_switches.cc), `use-angle` (gl_switches.cc), `enable-features` (base_switches.h), feature `Vulkan` (gpu_finch_features.cc, off by default off Android), `no-sandbox` (sandbox/policy/switches.cc); none dropped. Electron's switch page documents only `no-sandbox` of them and says nothing on a repeated `appendSwitch`, so the one merged `enable-features` stays.
 - 58.0: `electron.d.ts` 45.7.0 (SHA-256 f7116da685b696493dbb24cc00d9dc62fcd36c388b7ce04740f37a05bdf29e6f, in SHASUMS256.txt) holds every call the shell uses (protocol.registerSchemesAsPrivileged/handle, app.setName/setPath/getPath/commandLine.appendSwitch/hasSwitch/requestSingleInstanceLock, Menu.setApplicationMenu(null), will-navigate/will-redirect/will-attach-webview/before-input-event, setWindowOpenHandler, setPermissionRequestHandler with `fullscreen`/`pointerLock`, webRequest.onBeforeRequest, flushStorageData); the privileges list has `corsEnabled`, `stream`, `codeCache`.
 - 58.0: neither zip holds zip64 records, symlinks or directory entries; all entries deflated; the Linux zip carries unix modes (host 3; `electron`, `chrome-sandbox`, `chrome_crashpad_handler`, three `.so` 0755), the Windows zip host 0. Both have under 4,096 entries, so `zip-read.ts`'s bound holds.
+- 58.1: the bundle goes where §3a says (`packages/desktop-shell/dist/shell/main.cjs`, git-ignored with every `dist/`), built by `tools/desktop-shell.mjs` (shared by `build.mjs` and the metafile test); the build fails when the bundle leaves anything but `electron` and `node:*` external.
+- 58.1: the boundary row gives the shell `electron` and `fs`, `fs/promises`, `path`, `stream`, and a `noLeaf` flag: it may not import even `@thirdlight/shared`; the package has no exports map, so nothing can import it.
+- 58.1: check-deps now requires `packages/desktop-shell/src/electron.d.ts` and its header's version to equal the pin.
+- 58.1: a switch the command line sets wins over both the default and `flags.txt` (logged); the two `--tl-` flags are read from `flags.txt` or the command line; another `--tl-` name is ignored with a log line.
+- 58.1: `setPermissionCheckHandler` gets the same two-permission rule as the request handler (Electron's docs: both are needed).
+- 58.1: a missing or bad `app.json` prints one line to stderr and exits 1 even without debug: the build is broken, not the game.
+- 58.1: `serveRequest` checks the host only when given one (the shell gives `game`; the boot check serves on 127.0.0.1); test 5 also asserts `crossOriginIsolated` (the headers take in Chromium).
 
 ## Progress
 
 | Item | State |
 |---|---|
 | 58.0 | done — three r187 newest, D1450–D1499, Electron 45.7.0 zips cached and pinned (SHASUMS256.txt), switches and d.ts checked, check-deps reads the pin, faf396653 |
-| 58.1 | not started |
+| 58.1 | done — packages/desktop-shell (serve, switches, policy, shell-config, main), bundle + metafile check, boundary row, boot test 5 through serve.ts (5/5 green, isolated), COMMIT |
 | 58.2 | not started |
 | 58.3 | not started |
 | 58.4 | not started |

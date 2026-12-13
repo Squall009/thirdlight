@@ -108,6 +108,8 @@ export const UNITS = [
   'shared',
   // The voxel world's storage: coordinates, chunk stores and their codecs.
   'voxel',
+  // The desktop build's Electron main-process program (read as a built file by the packager; nothing imports it).
+  'desktop-shell',
 ];
 
 /**
@@ -127,6 +129,10 @@ export const NODE_SIDE_ALLOWED = {
   // The leaf: generic helpers that run anywhere (exported games, workers, the
   // backend), so it may import nothing at all.
   shared: { packages: [], external: [], node: [] },
+  // The desktop shell runs inside Electron with nothing of the engine: it imports only electron, Node built-ins and
+  // its own files (not even the leaf), so the packager can copy one small bundle. fs and path serve the game's
+  // folder; stream turns a file into a response body.
+  'desktop-shell': { packages: [], external: ['electron'], node: ['fs', 'fs/promises', 'path', 'stream'], noLeaf: true },
   // + voxel — a scene's voxel world component and its defaults (ring, section
   // edge, saved-fields mask, world names) are the voxel format's own
   // constants; voxel is pure and imports only the leaf, so no cycle.
@@ -1067,7 +1073,7 @@ export function checkWorkspace(root) {
             continue;
           }
           if (unit === pkg.name) continue; // self-reference through own public subpath: internal
-          if (unit !== LEAF_UNIT && !fileAllowed.packages.includes(unit)) {
+          if ((unit !== LEAF_UNIT || fileAllowed.noLeaf === true) && !fileAllowed.packages.includes(unit)) {
             addV(
               rel,
               line,

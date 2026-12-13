@@ -441,7 +441,7 @@ export function checkElectronPin(pinText, declText) {
   for (const name of Object.keys(files)) if (!want.includes(name)) v.push(`${ELECTRON_PIN_FILE}: ${name} is not a pinned platform zip`);
   const extra = Object.keys(pin).filter((k) => k !== 'version' && k !== 'files');
   if (extra.length > 0) v.push(`${ELECTRON_PIN_FILE}: unknown field(s) ${extra.join(', ')}`);
-  if (declText !== null) {
+  {
     const m = /Electron (\d+\.\d+\.\d+)/.exec(declText.slice(0, 2000));
     if (m === null) v.push(`${ELECTRON_DECL_FILE}: its header names no Electron version`);
     else if (m[1] !== version) v.push(`${ELECTRON_DECL_FILE}: copied from Electron ${m[1]}, the pin is ${version}`);
@@ -464,8 +464,7 @@ function main() {
   // 4: the engine's recorded toolchain equals the pins.
   violations.push(...checkToolchainPins(readFileSync(join(root, TOOLCHAIN_PINS_FILE), 'utf8')));
   // 5: the Electron pin desktop builds use, and the shell's declarations copied from that release.
-  const declPath = join(root, ELECTRON_DECL_FILE);
-  violations.push(...checkElectronPin(readFileSync(join(root, ELECTRON_PIN_FILE), 'utf8'), existsSync(declPath) ? readFileSync(declPath, 'utf8') : null));
+  violations.push(...checkElectronPin(readFileSync(join(root, ELECTRON_PIN_FILE), 'utf8'), readFileSync(join(root, ELECTRON_DECL_FILE), 'utf8')));
 
   if (violations.length > 0) {
     console.error(`check-deps: FAIL — ${violations.length} violation(s):`);

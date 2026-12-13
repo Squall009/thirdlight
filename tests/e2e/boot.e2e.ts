@@ -24,6 +24,7 @@ import { VOXEL_WORLDS_FOLDER, writeVoxelWorld } from '@thirdlight/workspace';
 import { flatGround, placeWallBeamBanister } from '../../tools/voxel-bench/scenes';
 import { TEST_WORLD_ID } from '../../tools/voxel-bench/test-world-id';
 import { mustCommand } from '../support/commands';
+import { nodeServeFs, serveRequest } from '../../packages/desktop-shell/src/serve';
 import { serveDir } from '../support/serve-dir';
 import { startBackend, type E2EBackend } from './backend';
 // @ts-expect-error — a plain .mjs helper shared with the Playwright config
@@ -159,7 +160,10 @@ test('5. the export runs on its own, served statically with the backend stopped'
   const res = await be.admin(`projects/${be.projectId}/export`);
   expect(res.status, JSON.stringify(res.json).slice(0, 400)).toBe(200);
   await be.halt();
-  const site = await serveDir(join(be.exportRoot, String(res.json.outputDir)));
+  // Served through the desktop shell's handler, so its headers and CSP are what Chromium runs the export under.
+  const gameRoot = join(be.exportRoot, String(res.json.outputDir));
+  const fs = nodeServeFs();
+  const site = await serveDir(gameRoot, { handler: (req) => serveRequest(req, { root: gameRoot, fs }) });
   const errors = watch(page);
   const outside: string[] = [];
   page.on('request', (r) => {
@@ -173,6 +177,7 @@ test('5. the export runs on its own, served statically with the backend stopped'
     const chunks = (): Promise<number> => game.evaluate((_c, w) => (window as unknown as { __tlVoxelPlay?: { stats(): { worlds: Record<string, { chunks: number }> } } }).__tlVoxelPlay?.stats().worlds[w]?.chunks ?? 0, WORLD);
     await expect.poll(chunks, { timeout: START_MS, message: 'the export draws the voxel world' }).toBeGreaterThan(0);
     expect(errors).toEqual([]);
+    expect(await page.evaluate(() => crossOriginIsolated), 'the shell\'s isolation headers take').toBe(true);
     expect(outside, 'every request stays inside the export').toEqual([]);
   } finally {
     await site.close();

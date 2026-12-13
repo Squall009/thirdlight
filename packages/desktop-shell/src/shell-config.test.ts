@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import { join } from 'node:path';
+import { parseShellConfig, SHELL_VERSION, shellUserDataDir } from './shell-config';
+
+const good = { projectId: 'my-game_2', name: 'My Game 2', revision: 14, buildId: 'b-1', debug: false, shellVersion: SHELL_VERSION };
+
+describe('shell-config: a build\'s app.json', () => {
+  it('reads a good file', () => {
+    expect(parseShellConfig(JSON.stringify(good))).toEqual({ ok: true, value: good });
+  });
+
+  it('refuses another shell version, unknown fields and malformed values', () => {
+    const bad = [
+      'nope',
+      '[]',
+      JSON.stringify({ ...good, shellVersion: 2 }),
+      JSON.stringify({ ...good, extra: 1 }),
+      JSON.stringify({ ...good, projectId: '../x' }),
+      JSON.stringify({ ...good, name: 'a/b' }),
+      JSON.stringify({ ...good, name: '' }),
+      JSON.stringify({ ...good, revision: -1 }),
+      JSON.stringify({ ...good, buildId: '' }),
+      JSON.stringify({ ...good, debug: 1 }),
+    ];
+    expect(bad.filter((t) => !parseShellConfig(t).ok)).toHaveLength(bad.length);
+  });
+
+  it('keeps one profile folder per project id under the app data folder', () => {
+    expect(shellUserDataDir('/home/p/.config', 'my-game')).toBe(join('/home/p/.config', 'Thirdlight', 'my-game'));
+  });
+});

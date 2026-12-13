@@ -1,0 +1,164 @@
+/**
+ * The Electron calls the desktop shell makes, and only those.
+ *
+ * Copied by hand from Electron 45.7.0's `electron.d.ts` (the release asset, SHA-256
+ * f7116da685b696493dbb24cc00d9dc62fcd36c388b7ce04740f37a05bdf29e6f, listed in the release's SHASUMS256.txt), because
+ * the `electron` npm package downloads binaries when installed and is not used here. The pinned release is
+ * `packages/backend/src/desktop/electron-pin.json`; tools/check-deps.mjs fails when the version above is not the pin's.
+ * Each member keeps the release's signature, narrowed to the overloads the shell calls.
+ */
+declare module 'electron' {
+  type Event<Params extends object = {}> = {
+    preventDefault: () => void;
+    readonly defaultPrevented: boolean;
+  } & Params;
+
+  interface Privileges {
+    standard?: boolean;
+    secure?: boolean;
+    bypassCSP?: boolean;
+    allowServiceWorkers?: boolean;
+    supportFetchAPI?: boolean;
+    corsEnabled?: boolean;
+    stream?: boolean;
+    codeCache?: boolean;
+  }
+
+  interface CustomScheme {
+    scheme: string;
+    privileges?: Privileges;
+  }
+
+  interface Protocol {
+    handle(scheme: string, handler: (request: Request) => Response | Promise<Response>): void;
+    registerSchemesAsPrivileged(customSchemes: CustomScheme[]): void;
+  }
+
+  class CommandLine {
+    appendSwitch(the_switch: string, value?: string): void;
+    hasSwitch(the_switch: string): boolean;
+  }
+
+  interface App {
+    readonly commandLine: CommandLine;
+    exit(exitCode?: number): void;
+    getAppPath(): string;
+    getPath(name: 'home' | 'appData' | 'userData' | 'sessionData' | 'temp' | 'exe'): string;
+    quit(): void;
+    requestSingleInstanceLock(additionalData?: Record<any, any>): boolean;
+    setName(name: string): void;
+    setPath(name: string, path: string): void;
+    whenReady(): Promise<void>;
+    on(event: 'before-quit', listener: (event: Event) => void): this;
+    on(event: 'second-instance', listener: (event: Event, argv: string[], workingDirectory: string, additionalData: unknown) => void): this;
+    on(event: 'web-contents-created', listener: (event: Event, webContents: WebContents) => void): this;
+    on(event: 'window-all-closed', listener: () => void): this;
+  }
+
+  interface Input {
+    type: string;
+    key: string;
+    code: string;
+    isAutoRepeat: boolean;
+    shift: boolean;
+    control: boolean;
+    alt: boolean;
+    meta: boolean;
+  }
+
+  interface WebContentsWillNavigateEventParams {
+    url: string;
+    isSameDocument: boolean;
+    isMainFrame: boolean;
+  }
+
+  interface WebContentsWillRedirectEventParams {
+    url: string;
+    isSameDocument: boolean;
+    isMainFrame: boolean;
+  }
+
+  interface HandlerDetails {
+    url: string;
+    frameName: string;
+  }
+
+  interface WindowOpenHandlerResponse {
+    action: 'allow' | 'deny';
+  }
+
+  interface WebPreferences {
+    backgroundThrottling?: boolean;
+    contextIsolation?: boolean;
+    nodeIntegration?: boolean;
+    sandbox?: boolean;
+    webSecurity?: boolean;
+  }
+
+  class WebContents {
+    openDevTools(): void;
+    setWindowOpenHandler(handler: (details: HandlerDetails) => WindowOpenHandlerResponse): void;
+    on(event: 'before-input-event', listener: (event: Event, input: Input) => void): this;
+    on(event: 'will-attach-webview', listener: (event: Event, webPreferences: WebPreferences, params: Record<string, string>) => void): this;
+    on(event: 'will-navigate', listener: (details: Event<WebContentsWillNavigateEventParams>) => void): this;
+    on(event: 'will-redirect', listener: (details: Event<WebContentsWillRedirectEventParams>) => void): this;
+  }
+
+  interface BrowserWindowConstructorOptions {
+    backgroundColor?: string;
+    fullscreen?: boolean;
+    show?: boolean;
+    title?: string;
+    webPreferences?: WebPreferences;
+  }
+
+  class BrowserWindow {
+    constructor(options?: BrowserWindowConstructorOptions);
+    webContents: WebContents;
+    focus(): void;
+    isFullScreen(): boolean;
+    isMinimized(): boolean;
+    loadURL(url: string): Promise<void>;
+    restore(): void;
+    setFullScreen(flag: boolean): void;
+    on(event: 'blur', listener: () => void): this;
+    on(event: 'hide', listener: () => void): this;
+  }
+
+  class Menu {
+    static setApplicationMenu(menu: Menu | null): void;
+  }
+
+  interface OnBeforeRequestListenerDetails {
+    id: number;
+    url: string;
+    method: string;
+  }
+
+  interface CallbackResponse {
+    cancel?: boolean;
+    redirectURL?: string;
+  }
+
+  interface WebRequestFilter {
+    urls: string[];
+  }
+
+  class WebRequest {
+    onBeforeRequest(filter: WebRequestFilter, listener: ((details: OnBeforeRequestListenerDetails, callback: (response: CallbackResponse) => void) => void) | null): void;
+  }
+
+  type PermissionName = string;
+
+  class Session {
+    static defaultSession: Session;
+    readonly webRequest: WebRequest;
+    flushStorageData(): void;
+    setPermissionCheckHandler(handler: ((webContents: WebContents | null, permission: PermissionName, requestingOrigin: string) => boolean) | null): void;
+    setPermissionRequestHandler(handler: ((webContents: WebContents, permission: PermissionName, callback: (permissionGranted: boolean) => void) => void) | null): void;
+  }
+
+  const app: App;
+  const protocol: Protocol;
+  const session: typeof Session;
+}

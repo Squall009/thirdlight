@@ -26,6 +26,7 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import { freezeExportEngine } from './export-engine.mjs';
+import { buildDesktopShell, DESKTOP_SHELL_ENTRY, DESKTOP_SHELL_OUT, foreignShellImports } from './desktop-shell.mjs';
 
 const root = process.cwd();
 
@@ -225,6 +226,18 @@ for (const b of BUNDLES) {
 if (existsSync(join(root, 'packages/exporter/src/export-engine.ts'))) {
   const frozen = await freezeExportEngine(root);
   console.log(`build: export engine: ${frozen.packages.length} packages, ${frozen.files} files -> dist/export-engine`);
+}
+
+// The desktop shell (Electron's main process in a desktop build), read as a file by the desktop packager.
+if (existsSync(join(root, DESKTOP_SHELL_ENTRY))) {
+  const r = await buildDesktopShell(root);
+  const foreign = foreignShellImports(r.metafile);
+  if (foreign.length > 0) {
+    console.error(`build: desktop shell imports ${foreign.join(', ')}: only electron and node: built-ins may stay external`);
+    process.exit(1);
+  }
+  console.log(`build: desktop shell: ${DESKTOP_SHELL_ENTRY} -> ${DESKTOP_SHELL_OUT}`);
+  built += 1;
 }
 
 /**
