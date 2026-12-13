@@ -340,12 +340,19 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
   into 58.4, now 58.0–58.6); §7b Q1/Q2 defaults changed.
 
 - 2026-12-13 (owner): plan APPROVED; all five §7b defaults stand; build it.
+- 58.0: three r187 is still the newest release (npm 2026-12-13): nothing to assess.
+- 58.0: Electron 45.7.0 still the newest stable (releases.json: 45.7.0 2026-12-09, Chromium 156.0.8078.129, Node 24.23.0); pin kept.
+- 58.0: pin hashes read from the release's `SHASUMS256.txt` and checked against the downloaded zips (`sha256sum -c`: OK); `electron-pin.json` holds only `version` and `files`.
+- 58.0: check-deps reads the pin (exact version, one SHA-256 per platform zip, nothing else) and, from 58.1, the declaration file's version.
+- 58.0: every §3b switch is in Chromium 156.0.8078.129's source: `enable-unsafe-webgpu`, `ignore-gpu-blocklist` (gpu_switches.cc), `ozone-platform` (ozone_switches.cc), `use-angle` (gl_switches.cc), `enable-features` (base_switches.h), feature `Vulkan` (gpu_finch_features.cc, off by default off Android), `no-sandbox` (sandbox/policy/switches.cc); none dropped. Electron's switch page documents only `no-sandbox` of them and says nothing on a repeated `appendSwitch`, so the one merged `enable-features` stays.
+- 58.0: `electron.d.ts` 45.7.0 (SHA-256 f7116da685b696493dbb24cc00d9dc62fcd36c388b7ce04740f37a05bdf29e6f, in SHASUMS256.txt) holds every call the shell uses (protocol.registerSchemesAsPrivileged/handle, app.setName/setPath/getPath/commandLine.appendSwitch/hasSwitch/requestSingleInstanceLock, Menu.setApplicationMenu(null), will-navigate/will-redirect/will-attach-webview/before-input-event, setWindowOpenHandler, setPermissionRequestHandler with `fullscreen`/`pointerLock`, webRequest.onBeforeRequest, flushStorageData); the privileges list has `corsEnabled`, `stream`, `codeCache`.
+- 58.0: neither zip holds zip64 records, symlinks or directory entries; all entries deflated; the Linux zip carries unix modes (host 3; `electron`, `chrome-sandbox`, `chrome_crashpad_handler`, three `.so` 0755), the Windows zip host 0. Both have under 4,096 entries, so `zip-read.ts`'s bound holds.
 
 ## Progress
 
 | Item | State |
 |---|---|
-| 58.0 | not started |
+| 58.0 | done — three r187 newest, D1450–D1499, Electron 45.7.0 zips cached and pinned (SHASUMS256.txt), switches and d.ts checked, check-deps reads the pin, COMMIT |
 | 58.1 | not started |
 | 58.2 | not started |
 | 58.3 | not started |
@@ -355,7 +362,15 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 
 ## Results
 
-None yet.
+**58.0** (2026-12-13). `df -h /` 12 G free before and after (the cache is 0.28 GB).
+
+| Zip (Electron 45.7.0) | Bytes | Entries | Unpacked | Largest entry | SHA-256 |
+|---|---|---|---|---|---|
+| `electron-v45.7.0-win32-x64.zip` | 158,514,720 | 73 | 374.9 MB | 250.8 MB (`electron.exe`) | `911cf1d9f6f0af55971f53a3e316b5c22706eaba6c54095f976446932c3cfd82` |
+| `electron-v45.7.0-linux-x64.zip` | 124,016,222 | 72 | 287.4 MB | 235.3 MB (`electron`) | `12d485d751fd7b301898d7186704f8826e639d9d246be12edc7f3bb0090e768d` |
+
+Both zips are larger than §3d's estimate (110 MB): a desktop build is about 160 MB (Windows) or 125 MB (Linux, as
+tar.gz about the same) plus the export, and one zip read whole is that much memory while packaging.
 
 ## 10. Left out, noted for later
 

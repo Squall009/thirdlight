@@ -411,6 +411,44 @@ export function checkToolchainPins(text, pins = PINS) {
   return violations;
 }
 
+/** The Electron release desktop builds use (not an npm package: its version and per-platform zip hashes). */
+export const ELECTRON_PIN_FILE = 'packages/backend/src/desktop/electron-pin.json';
+/** The desktop shell's hand-copied Electron declarations, whose header names the release they were copied from. */
+export const ELECTRON_DECL_FILE = 'packages/desktop-shell/src/electron.d.ts';
+export const ELECTRON_PLATFORMS = ['win32-x64', 'linux-x64'];
+
+/**
+ * The Electron pin is well formed (an exact version, one SHA-256 per platform zip and nothing else) and the shell's
+ * declaration file was copied from that same release.
+ */
+export function checkElectronPin(pinText, declText) {
+  let pin;
+  try {
+    pin = JSON.parse(pinText);
+  } catch {
+    return [`${ELECTRON_PIN_FILE}: not JSON`];
+  }
+  const v = [];
+  const version = pin?.version;
+  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) return [`${ELECTRON_PIN_FILE}: version must be an exact x.y.z`];
+  const files = pin.files;
+  if (files === null || typeof files !== 'object' || Array.isArray(files)) return [`${ELECTRON_PIN_FILE}: files must be an object`];
+  const want = ELECTRON_PLATFORMS.map((p) => `electron-v${version}-${p}.zip`);
+  for (const name of want) {
+    if (!(name in files)) v.push(`${ELECTRON_PIN_FILE}: no hash for ${name}`);
+    else if (typeof files[name] !== 'string' || !/^[0-9a-f]{64}$/.test(files[name])) v.push(`${ELECTRON_PIN_FILE}: ${name} is not a SHA-256`);
+  }
+  for (const name of Object.keys(files)) if (!want.includes(name)) v.push(`${ELECTRON_PIN_FILE}: ${name} is not a pinned platform zip`);
+  const extra = Object.keys(pin).filter((k) => k !== 'version' && k !== 'files');
+  if (extra.length > 0) v.push(`${ELECTRON_PIN_FILE}: unknown field(s) ${extra.join(', ')}`);
+  if (declText !== null) {
+    const m = /Electron (\d+\.\d+\.\d+)/.exec(declText.slice(0, 2000));
+    if (m === null) v.push(`${ELECTRON_DECL_FILE}: its header names no Electron version`);
+    else if (m[1] !== version) v.push(`${ELECTRON_DECL_FILE}: copied from Electron ${m[1]}, the pin is ${version}`);
+  }
+  return v;
+}
+
 function main() {
   const root = process.cwd();
 
@@ -425,6 +463,9 @@ function main() {
   violations.push(...checkDeclaredDeps(readWorkspacePkgs(root)));
   // 4: the engine's recorded toolchain equals the pins.
   violations.push(...checkToolchainPins(readFileSync(join(root, TOOLCHAIN_PINS_FILE), 'utf8')));
+  // 5: the Electron pin desktop builds use, and the shell's declarations copied from that release.
+  const declPath = join(root, ELECTRON_DECL_FILE);
+  violations.push(...checkElectronPin(readFileSync(join(root, ELECTRON_PIN_FILE), 'utf8'), existsSync(declPath) ? readFileSync(declPath, 'utf8') : null));
 
   if (violations.length > 0) {
     console.error(`check-deps: FAIL — ${violations.length} violation(s):`);
