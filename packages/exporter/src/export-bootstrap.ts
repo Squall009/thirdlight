@@ -26,12 +26,12 @@
  * project size. A model that fails to prepare is an on-page error and the
  * game plays on without it.
  *
- * Browser-only: DOM + WebGL/WebGPU.
+ * Browser-only: DOM + WebGPU (without it the page says so and starts nothing).
  */
 import { sha256HexAsync } from '@thirdlight/shared';
 import { NET_DEPLOY_FILE, parseNetDeployFile } from '@thirdlight/project-model';
 import { openRuntimeContent, shippedVoxelPorts, type HostDomNode } from '@thirdlight/game-host';
-import { startGamePage, type GamePageManifest } from '@thirdlight/game-host/game-page';
+import { exportWebGpuCheck, startGamePage, type GamePageManifest } from '@thirdlight/game-host/game-page';
 import { SCRIPT_ERROR_PROBLEM, type RuntimeSnapshot, type SimulationModuleSpec } from '@thirdlight/runtime';
 // The simulation module specs this manifest names (generated per export; nothing else is linked).
 import { moduleSpecs } from 'thirdlight:export-modules';
@@ -83,6 +83,12 @@ async function main(): Promise<void> {
     return;
   }
   try {
+    // The game draws only with WebGPU: without it the page says so, with the browser's reason, and starts nothing.
+    const noWebGpu = await exportWebGpuCheck((navigator as unknown as { gpu?: Parameters<typeof exportWebGpuCheck>[0] }).gpu, globalThis.isSecureContext === true);
+    if (noWebGpu !== null) {
+      hud(noWebGpu, true);
+      return;
+    }
     const io = { read: readArtifact, sha256Hex: sha256HexAsync };
     const manifestDoc = JSON.parse(new TextDecoder().decode(await readArtifact('manifest.json'))) as unknown;
     const content = await openRuntimeContent<GamePageManifest>(manifestDoc, io);

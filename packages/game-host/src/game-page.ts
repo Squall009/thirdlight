@@ -135,6 +135,9 @@ import { linkTransport } from './net-link';
 import { socketTransport } from './net-socket';
 
 /** The runtime-content manifest as a game page reads it (the catalog's blocks already folded in by `openRuntimeContent`). */
+// An exported game's start checks WebGPU before it loads anything (the bundle reaches three-adapter only through here).
+export { exportWebGpuCheck } from '@thirdlight/three-adapter';
+
 export interface GamePageManifest {
   manifestVersion: number;
   type: string;

@@ -72,6 +72,10 @@ players get.
 ## Pitfalls
 
 - **Serve over HTTP.** `file://` does not load.
+- **Players need WebGPU.** An exported game draws only with WebGPU: a browser without it, or a page that is not a
+  secure context (https, or `localhost`), shows "This game needs WebGPU: " and the browser's reason, and starts
+  nothing (no WebGL 2 fallback: its voxel worlds would draw without their fine detail). Play and the editor still
+  fall back as [Rendering](../features/rendering.md#renderer-backends) says.
 - **Optional headers**: `Cross-Origin-Opener-Policy: same-origin` and
   `Cross-Origin-Embedder-Policy: require-corp` let the simulation worker
   share memory with the page (one copy less per frame); it works the same

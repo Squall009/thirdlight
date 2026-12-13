@@ -13,7 +13,9 @@ import {
 import {
   createRenderer,
   decideBackend,
+  exportWebGpuCheck,
   MAX_RENDERER_RECOVERIES,
+  NEEDS_WEBGPU,
   WEBGPU_FORCED_PROBE_TIMEOUT_MS,
   WEBGPU_PROBE_TIMEOUT_MS,
   probeWebGpu,
@@ -107,6 +109,25 @@ describe('probeWebGpu', () => {
     const r = await probeWebGpu(gpu(adapterWith(device())), true);
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.adapterName).toBe('google swiftshader (fallback adapter)');
+  });
+});
+
+describe("an exported game's WebGPU check (its start: without WebGPU it says so and starts nothing)", () => {
+  it('without navigator.gpu: the message with the browser reason, and no device is asked for', async () => {
+    const probe = vi.fn(probeWebGpu);
+    expect(await exportWebGpuCheck(undefined, true, probe)).toBe(`${NEEDS_WEBGPU}: this browser has no WebGPU (navigator.gpu is missing).`);
+    expect(await exportWebGpuCheck(undefined, false, probe)).toBe(`${NEEDS_WEBGPU}: the page is not a secure context (https or localhost), so navigator.gpu is missing.`);
+    expect(probe).toHaveBeenCalledTimes(2);
+  });
+  it('a GPU that will not start says why', async () => {
+    expect(await exportWebGpuCheck(gpu(null), true)).toBe(`${NEEDS_WEBGPU}: no WebGPU adapter (requestAdapter returned null).`);
+    const bad = device({ popError: { message: 'validation failed' } });
+    expect(await exportWebGpuCheck(gpu(adapterWith(bad)), true)).toContain('validation failed');
+  });
+  it('a working GPU starts the game; the probe device is let go for the renderer to ask its own', async () => {
+    const d = device();
+    expect(await exportWebGpuCheck(gpu(adapterWith(d)), true)).toBeNull();
+    expect(d.destroyed).toBe(true);
   });
 });
 

@@ -28,7 +28,9 @@ Browser support: WebGPU needs a browser with WebGPU and a secure context —
 https, or `localhost`/`127.0.0.1`. Every other page (plain http on a LAN
 address, a browser without WebGPU) gets the WebGL 2 backend at once, with the
 reason; a browser without WebGL 2 cannot draw (Play reports
-`render_unsupported`).
+`render_unsupported`). An exported game is the exception: it starts only where WebGPU starts, and otherwise shows
+"This game needs WebGPU" with the browser's reason and starts nothing (the Renderer setting and `?renderer=` still
+choose the backend once WebGPU is there).
 
 What was chosen and why is shown in the status bar ("scene view: …", the
 reason as its tooltip), in the Play label above the game, in
