@@ -30,6 +30,7 @@ import { partForNote } from '../../../packages/editor/src/session/part-options';
 import { PrefabProjection } from '../../../packages/editor/src/session/prefab-projection';
 import { RenderGraph, entityOfObject } from '../../../packages/three-adapter/src/render-graph';
 import { mustCommand, sendCommand, type CommandRoute } from '../../support/commands';
+import { publishModel } from '../../support/publish-model';
 import { skinnedFigureGlb } from '../../support/skinned-figures';
 
 const PID = 'demo-0001';
@@ -44,15 +45,6 @@ const ROOT = PARTS.value as ObjectFieldDescriptor;
 const SLOTS = ROOT.fields.find((f) => f.key === 'slots') as MapFieldDescriptor;
 const SLOT_ASSET = (SLOTS.value as ObjectFieldDescriptor).fields.find((f) => f.key === 'asset')!;
 
-async function publish(assetId: string, bytes: Uint8Array, joints: readonly string[]): Promise<void> {
-  const headers = { authorization: `Bearer ${tb.adminToken}` };
-  const made = (await api(`${tb.authUrl}/api/v1/projects/${PID}/content/stages`, { body: {}, token: tb.adminToken, origin: null })).json as { stageId: string };
-  const put = await fetch(`${tb.authUrl}/api/v1/projects/${PID}/content/stages/${made.stageId}/bytes`, { method: 'PUT', headers: { ...headers, 'content-type': 'application/octet-stream', 'x-thirdlight-offset': '0', 'x-thirdlight-total': String(bytes.length) }, body: bytes as Uint8Array<ArrayBuffer> });
-  expect(put.status).toBe(200);
-  const p = ((await api(`${tb.authUrl}/api/v1/projects/${PID}/content/stages/${made.stageId}/inspect`, { body: { kind: 'model' }, token: tb.adminToken, origin: null })).json as { proposal: Record<string, unknown> }).proposal;
-  await mustCommand(route, 'publishAsset', { mode: 'create', assetId, kind: 'model', displayName: assetId, sourceDigest: p['sourceDigest'], sourceByteLength: p['sourceByteLength'], importRecipe: p['importRecipe'], metrics: p['metrics'], importedAt: '2026-12-13T00:00:00Z', ...(joints.length > 0 ? { skin: [{ joints: [...joints] }] } : {}) });
-}
-
 const slotsOf = async (id: string): Promise<unknown> => ((await route.command({ op: 'queryEntities', projectId: PID, args: { sceneId: 'scene-main', limit: 50, offset: 0 } })) as { entities: Array<{ id: string; components: Record<string, unknown> }> }).entities.find((e) => e.id === id)?.components['parts'];
 
 describe('parts in the editor', () => {
@@ -62,14 +54,14 @@ describe('parts in the editor', () => {
     route = { projectId: PID, command: async (body) => (await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body, token: tb.adminToken, origin: null })).json as Record<string, unknown> };
     const names = Array.from({ length: JOINTS }, (_, j) => chain(j));
     const other = Array.from({ length: JOINTS }, (_, j) => `bone${j}`);
-    await publish('body', skinnedFigureGlb({ seed: 1, jointCount: JOINTS }), names);
-    await publish('chest', skinnedFigureGlb({ seed: 2, jointCount: JOINTS, from: 6, to: 9, clip: false, radius: 0.22 }), names);
-    await publish('boots', skinnedFigureGlb({ seed: 3, jointCount: JOINTS, from: 0, to: 2, clip: false }), names);
-    await publish('moves', skinnedFigureGlb({ seed: 4, jointCount: JOINTS }), names);
+    await publishModel(tb, route, 'body', skinnedFigureGlb({ seed: 1, jointCount: JOINTS }), names);
+    await publishModel(tb, route, 'chest', skinnedFigureGlb({ seed: 2, jointCount: JOINTS, from: 6, to: 9, clip: false, radius: 0.22 }), names);
+    await publishModel(tb, route, 'boots', skinnedFigureGlb({ seed: 3, jointCount: JOINTS, from: 0, to: 2, clip: false }), names);
+    await publishModel(tb, route, 'moves', skinnedFigureGlb({ seed: 4, jointCount: JOINTS }), names);
     const gloveNames = names.map((n, j) => (j === JOINTS - 1 ? 'cape_tip' : n));
-    await publish('glove', skinnedFigureGlb({ seed: 5, jointCount: JOINTS, jointName: (j) => gloveNames[j]!, from: 10, to: 12, clip: false }), gloveNames);
-    await publish('body-b', skinnedFigureGlb({ seed: 6, jointCount: JOINTS, jointName: (j) => other[j]! }), other);
-    await publish('chest-b', skinnedFigureGlb({ seed: 7, jointCount: JOINTS, jointName: (j) => other[j]!, from: 6, to: 9, clip: false }), other);
+    await publishModel(tb, route, 'glove', skinnedFigureGlb({ seed: 5, jointCount: JOINTS, jointName: (j) => gloveNames[j]!, from: 10, to: 12, clip: false }), gloveNames);
+    await publishModel(tb, route, 'body-b', skinnedFigureGlb({ seed: 6, jointCount: JOINTS, jointName: (j) => other[j]! }), other);
+    await publishModel(tb, route, 'chest-b', skinnedFigureGlb({ seed: 7, jointCount: JOINTS, jointName: (j) => other[j]!, from: 6, to: 9, clip: false }), other);
     await mustCommand(route, 'setAssetOptions', { assetId: 'chest', partFor: 'body' });
     await mustCommand(route, 'setAssetOptions', { assetId: 'boots', partFor: 'body' });
     await mustCommand(route, 'setAssetOptions', { assetId: 'moves', clipsFor: 'body' });

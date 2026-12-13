@@ -774,6 +774,7 @@ export {
   type PartSlot,
   type PartsComponent,
 } from './parts';
+export { PART_BIND_TOLERANCE, bindError, partBindMismatchMessage, partBindPaletteOf, partBindProblem, partBonesMissingMessage, solvePartBind, type PartBindFit, type PartBindPalette, type PartBindProblem, type PartSkinBinds } from './part-binds';
 export {
   MODEL_RIG_LIMITS,
   glbHasSkins,

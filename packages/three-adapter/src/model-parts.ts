@@ -21,26 +21,18 @@
  *   into palette order, and one common transform C solved so that every
  *   joint's inverse bind is the rig's times C; C goes into the part mesh's
  *   `bindMatrix`, so a part exported with its whole bind moved, turned or
- *   scaled still fits. No single C within {@link PART_BIND_TOLERANCE}:
+ *   scaled still fits (part-binds.ts, the rule the build checks too). No single C within PART_BIND_TOLERANCE:
  *   `part_bind_mismatch`, naming the worst bone. A bone the rig lacks:
  *   `part_bones_missing`. A part's own bones are never cloned; a worn part is
  *   one `SkinnedMesh` per primitive sharing the prepared geometry and material.
  */
-import { PART_BONES_LISTED, type ModelSkinBones } from '@thirdlight/project-model';
+import { PART_BIND_TOLERANCE, bindError, partBindMismatchMessage, partBonesMissingMessage, solvePartBind, type ModelSkinBones } from '@thirdlight/project-model';
 import * as THREE from 'three';
 
 import { lodLevel, pieceBaseName } from './pieces';
 
 /** `mesh.userData[SKIN_INDEX_KEY]`: the file's skin a skinned mesh is bound by (the loader marks it). */
 export const SKIN_INDEX_KEY = '__tlSkin';
-
-/**
- * How far a part's inverse bind may be from the rig's times the common
- * transform: the largest element difference over the larger of 1 and the
- * part matrix's largest element. Float32 binds exported by different tools
- * agree to about 1e-6; a joint placed elsewhere differs by centimetres.
- */
-export const PART_BIND_TOLERANCE = 1e-3;
 
 /** A rig's bone palette: per entry its bone, its inverse bind and its bone's name. */
 export interface RigPalette {
@@ -64,17 +56,6 @@ export function rigSkeletonOf(glbRoot: THREE.Object3D): RigSkeleton | null {
   return rigSkeletons.get(glbRoot) ?? null;
 }
 
-/** The largest element difference of two matrices, over the larger of 1 and `b`'s largest element. */
-function bindError(a: THREE.Matrix4, b: THREE.Matrix4): number {
-  let diff = 0;
-  let size = 1;
-  for (let i = 0; i < 16; i += 1) {
-    diff = Math.max(diff, Math.abs(a.elements[i]! - b.elements[i]!));
-    size = Math.max(size, Math.abs(b.elements[i]!));
-  }
-  return diff / size;
-}
-
 class PaletteBuilder {
   readonly bones: THREE.Object3D[] = [];
   readonly inverses: THREE.Matrix4[] = [];
@@ -84,7 +65,7 @@ class PaletteBuilder {
   /** The entry of `bone` bound by `inverse` (added when no entry binds it so). */
   entry(bone: THREE.Object3D, inverse: THREE.Matrix4): number {
     const list = this.byName.get(bone.name) ?? [];
-    for (const e of list) if (this.bones[e] === bone && bindError(this.inverses[e]!, inverse) <= PART_BIND_TOLERANCE) return e;
+    for (const e of list) if (this.bones[e] === bone && bindError(this.inverses[e]!.elements, inverse.elements) <= PART_BIND_TOLERANCE) return e;
     const at = this.bones.length;
     this.bones.push(bone);
     this.inverses.push(inverse.clone());
@@ -234,10 +215,7 @@ export function preparePart(partRoot: THREE.Object3D, palette: PaletteBinds): Pa
   if (meshes.length === 0) return { ok: false, code: 'part_not_skinned', message: 'the part has no skinned mesh: a part is drawn by the rig\'s bones' };
   const missing: string[] = [];
   for (const mesh of meshes) for (const b of mesh.skeleton.bones) if (!palette.byName.has(b.name) && !missing.includes(b.name)) missing.push(b.name);
-  if (missing.length > 0) {
-    const more = missing.length > PART_BONES_LISTED ? ` and ${missing.length - PART_BONES_LISTED} more` : '';
-    return { ok: false, code: 'part_bones_missing', message: `the rig has no bone ${missing.slice(0, PART_BONES_LISTED).map((n) => `'${n}'`).join(', ')}${more} (${missing.length} missing)`, bone: missing[0]! };
-  }
+  if (missing.length > 0) return { ok: false, code: 'part_bones_missing', message: partBonesMissingMessage(missing), bone: missing[0]! };
   const out: PreparedPartMesh[] = [];
   const bounds = new THREE.Box3();
   const levelOf = (mesh: THREE.Object3D): { level: number; piece: string } => {
@@ -254,7 +232,7 @@ export function preparePart(partRoot: THREE.Object3D, palette: PaletteBinds): Pa
   }
   for (const mesh of meshes) {
     const fit = commonTransform(mesh.skeleton, palette);
-    if (!fit.ok) return { ok: false, code: 'part_bind_mismatch', message: `no one transform of the rig's binds fits the part's: bone '${fit.bone}' is off by ${fit.error.toExponential(2)} (relative; at most ${PART_BIND_TOLERANCE})`, bone: fit.bone };
+    if (!fit.ok) return { ok: false, code: 'part_bind_mismatch', message: partBindMismatchMessage(fit.bone, fit.error), bone: fit.bone };
     const bindMatrix = new THREE.Matrix4().multiplyMatrices(fit.c, mesh.bindMatrix);
     const geometry = remapJoints(mesh.geometry, fit.map);
     if (geometry.boundingBox === null) geometry.computeBoundingBox();
@@ -266,47 +244,10 @@ export function preparePart(partRoot: THREE.Object3D, palette: PaletteBinds): Pa
   return { ok: true, part: { meshes: out, bounds } };
 }
 
-/**
- * The one C with part inverse bind = rig inverse bind × C for every joint of
- * `skeleton`, and each joint's palette entry (the one of its name that fits
- * best); else the joint that fits worst.
- */
+/** The common transform of a skinned mesh's binds on the palette (part-binds.ts), as a three.js matrix. */
 function commonTransform(skeleton: THREE.Skeleton, palette: PaletteBinds): { ok: true; c: THREE.Matrix4; map: number[] } | { ok: false; bone: string; error: number } {
-  const joints = skeleton.bones;
-  const inverses = skeleton.boneInverses;
-  const fitWith = (c: THREE.Matrix4): { map: number[]; worst: number; worstBone: string } => {
-    const map: number[] = [];
-    let worst = 0;
-    let worstBone = '';
-    const m = new THREE.Matrix4();
-    joints.forEach((bone, j) => {
-      let best = -1;
-      let bestErr = Infinity;
-      for (const e of palette.byName.get(bone.name) ?? []) {
-        const err = bindError(m.multiplyMatrices(palette.inverses[e]!, c), inverses[j]!);
-        if (err < bestErr) {
-          bestErr = err;
-          best = e;
-        }
-      }
-      map.push(Math.max(0, best));
-      if (bestErr > worst) {
-        worst = bestErr;
-        worstBone = bone.name;
-      }
-    });
-    return { map, worst, worstBone };
-  };
-  // C from the first joint (each of its entries tried), checked on all.
-  let bestFit: { c: THREE.Matrix4; map: number[]; worst: number; worstBone: string } | null = null;
-  for (const e of palette.byName.get(joints[0]!.name) ?? []) {
-    const c = new THREE.Matrix4().copy(palette.inverses[e]!).invert().multiply(inverses[0]!);
-    const fit = fitWith(c);
-    if (bestFit === null || fit.worst < bestFit.worst) bestFit = { c, ...fit };
-  }
-  if (bestFit === null) return { ok: false, bone: joints[0]!.name, error: Infinity };
-  if (bestFit.worst > PART_BIND_TOLERANCE) return { ok: false, bone: bestFit.worstBone, error: bestFit.worst };
-  return { ok: true, c: bestFit.c, map: bestFit.map };
+  const fit = solvePartBind(skeleton.bones.map((bone, j) => ({ name: bone.name, inverse: skeleton.boneInverses[j]!.elements })), { inverses: palette.inverses.map((m) => m.elements), byName: palette.byName });
+  return fit.ok ? { ok: true, c: new THREE.Matrix4().fromArray(fit.c), map: fit.map } : fit;
 }
 
 /** One primitive of a prepared part as a character wears it: a skinned mesh on the character's skeleton (sharing the geometry; `material` given). */

@@ -673,6 +673,18 @@ export function captureContentViewV3(
       }
     }
   }
+  // Every part of a shipped rig ships with it: a script may dress a character in any of them.
+  const shippedIds = new Set(refs.map((r) => r.assetId));
+  for (const record of normContent.assets) {
+    if (record.kind !== 'model' || record.partFor === undefined || !shippedIds.has(record.partFor) || shippedIds.has(record.assetId)) continue;
+    shippedIds.add(record.assetId);
+    refs.push({ assetId: record.assetId, version: null });
+    for (const id of Object.values(record.textures ?? {})) {
+      if (shippedIds.has(id) || !byId.has(id)) continue;
+      shippedIds.add(id);
+      refs.push({ assetId: id, version: null });
+    }
+  }
   for (const ref of refs) {
     const record = byId.get(ref.assetId);
     if (!record) {

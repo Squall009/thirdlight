@@ -28,6 +28,7 @@ import { boundVoxelKits, type DressingDef, type GameMode, type ShippedVoxelWorld
 import type { EventCue, GameShell, TimelineAsset } from '@thirdlight/project-model';
 import type { AnimatorController, EnvironmentConfig, PrefabDefinition, InputConfig, LightingMap, MaterialDef, UiDocument, UiTheme } from '@thirdlight/project-model';
 import { animatorsForRuntime, effectsForRuntime, type EffectDef, materialFunctionsForRuntime, materialsForRuntime, type GraphDocument, captureContentViewV3, captureManifestV5, restampManifestV5, type CatalogFile, dependencyTables, scanDependencies, M3_ENGINE_PINS, resolveMediaIdentityV3, type GameplaySettings, type ManifestAssetInputV2, type ManifestAssetInputV5, type ManifestBehaviorInput, type MediaBlock, type RuntimeContentManifestV5, type ManifestSceneRow, planeLockOf, type PlaneLock, resolveRequiredModules, materialsInUse, decalSheetsOf, resolveMaterialInstances, hasTextureSlots, hasVoxelSurfaceTextures, withAssembledSlots, withLayerSheetRows, textureSlotSetKey, loadableAssetIds, loadableResourceIds, loadableRows, scriptLibraryContainerText, scriptLibraryDigest, type ScriptLibrary } from '@thirdlight/project-model';
+import { partBindChecks } from './closure-parts';
 import { collidersOfModel } from './closure-model-colliders';
 import { shipModelBricks, staticModelUses } from './model-bricks';
 import { propStampKey } from '@thirdlight/project-model';
@@ -971,15 +972,14 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
 
   stage('scenes');
   if (input.background === true) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  // 5c. The model rigs, only when the project uses sockets or a look-at (a socketAttach component or an
-  //     animator lookAt in a scene or prefab, or a script that names ctx.sockets) — every other project's
-  //     manifest stays byte-identical.
+  // 5c. The model rigs, only when the project uses sockets or a look-at (a socketAttach component or an animator
+  //     lookAt in a scene or prefab, or a script that names ctx.sockets): every other manifest stays byte-identical.
   let rigs: Record<string, ModelRig> | undefined;
   if (usesSockets(input.scenes, prefabDefs, [...behaviorArtifacts, ...libraryArtifacts])) {
     // A located build reads the models now (only a project with sockets needs their rigs).
     if (locate) {
       for (const a of view.assets) {
-        if (a.kind !== 'model' || placeholders.some((p) => p.assetId === a.assetId)) continue;
+        if (a.kind !== 'model' || a.partFor !== undefined || placeholders.some((p) => p.assetId === a.assetId)) continue;
         const read = service.readBlob(projectId, { assetId: a.assetId, version: a.version });
         if (!read.ok) return { ok: false, error: readError(read.error) };
         modelBytes.set(a.assetId, read.bytes);
@@ -1015,6 +1015,7 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
     }
   }
 
+  partBindChecks(view.assets, shippedModelBytes(service, projectId, modelBytes), checks); // 5e. Parts' binds vs their rigs' (warnings).
   stage('rigs');
   // 6. The emitted scene bytes + sceneDigest (the manifest's sceneDigest input).
   let sceneBytes: Uint8Array;
@@ -1279,6 +1280,16 @@ function modelColliderUses(scenes: readonly unknown[] | undefined, prefabs: read
   return out;
 }
 
+/** A shipped model's file: the one this build read already, else read now (null: unreadable). */
+function shippedModelBytes(service: WorkspaceService, projectId: string, held: ReadonlyMap<string, Uint8Array>): (row: { assetId: string; version: number }) => Uint8Array | null {
+  return (row) => {
+    const bytes = held.get(row.assetId);
+    if (bytes !== undefined) return bytes;
+    const read = service.readBlob(projectId, { assetId: row.assetId, version: row.version });
+    return read.ok ? read.bytes : null;
+  };
+}
+
 /**
  * Every model's rig (nodes and node animation channels read from
  * its GLB), with the clips of animation-only files ("clips for" a model)
@@ -1286,12 +1297,13 @@ function modelColliderUses(scenes: readonly unknown[] | undefined, prefabs: read
  * (`MODEL_RIG_LIMITS`): clips past it are left out and the rig is marked
  * truncated. A file that cannot be read gets no rig (a socket on it warns).
  */
-function modelRigs(assets: readonly { assetId: string; kind: string; clipsFor?: string }[], bytes: ReadonlyMap<string, Uint8Array>): Record<string, ModelRig> | undefined {
+function modelRigs(assets: readonly { assetId: string; kind: string; clipsFor?: string; partFor?: string }[], bytes: ReadonlyMap<string, Uint8Array>): Record<string, ModelRig> | undefined {
   const out: Record<string, ModelRig> = {};
   const sorted = [...assets].filter((a) => a.kind === 'model').sort((a, b) => (a.assetId < b.assetId ? -1 : a.assetId > b.assetId ? 1 : 0));
   const used = new Map<string, number>();
   for (const a of sorted) {
-    if (a.clipsFor !== undefined) continue;
+    // Clips play on their rig's; a part is drawn on its rig's bones and poses nothing in the simulation.
+    if (a.clipsFor !== undefined || a.partFor !== undefined) continue;
     const b = bytes.get(a.assetId);
     if (b === undefined) continue;
     const r = readModelRig(b, a.assetId, MODEL_RIG_LIMITS.keyNumbers);

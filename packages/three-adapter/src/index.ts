@@ -201,7 +201,6 @@ export {
 export type { CreateInstanceOptions } from './visual';
 // One bone palette per character, and parts bound to it.
 export {
-  PART_BIND_TOLERANCE,
   preparePart,
   rigSkeletonOf,
   shareRigSkeleton,
