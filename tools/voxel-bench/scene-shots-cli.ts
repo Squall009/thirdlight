@@ -116,8 +116,8 @@ interface Hook {
   adapterDiagnostics?(): Record<string, unknown> | null;
 }
 
-/** What of the adapter's diagnostics a measurement keeps: the draws of plants, cover and models, and the culled table. */
-const DRAW_DIAGNOSTICS = /scatter|cover|stamped|occlusion|instances|plants|impostor/i;
+/** What of the adapter's diagnostics a measurement keeps: the draws of plants, cover, models and worn parts, and the culled table. */
+const DRAW_DIAGNOSTICS = /scatter|cover|stamped|occlusion|instances|plants|impostor|parts/i;
 
 /** The world's draw counts now (null: not drawn yet). */
 async function counts(game: PlayGame): Promise<number[] | null> {
@@ -193,7 +193,7 @@ async function passTally(game: PlayGame): Promise<unknown> {
     if (st === null) return null;
     if ((!st.capturing && st.frames.length >= PASS_TALLY) || Date.now() - t0 > 60_000) {
       const s = summarizePassTally(st.frames);
-      console.log(`pass tally: ${s.frames} frames, GPU ${s.gpuMs} ms (timestamps ${String(st.timestamps)}); calls ${JSON.stringify(s.calls)}`);
+      console.log(`pass tally: ${s.frames} frames, GPU ${s.gpuMs} ms (timestamps ${String(st.timestamps)}); calls ${JSON.stringify(s.calls)}; writes by size ${JSON.stringify(s.writeSizes)}`);
       for (const p of s.passes.slice(0, 25)) console.log(`  ${p.ms} ms ×${p.passes} ${p.kind} ${p.key.slice(0, 140)} draws ${p.draws} (indirect ${p.indirectDraws}) dispatches ${p.dispatches} binds ${p.bindGroupSets}; ${p.pipelines.map(([n, c]) => `${n} ${c}`).join(', ').slice(0, 200)}`);
       return s;
     }

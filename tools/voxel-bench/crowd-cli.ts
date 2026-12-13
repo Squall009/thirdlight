@@ -4,12 +4,17 @@
  * The project is a folder project in the cache folder, made through the admin API and the command API like any
  * project, and taken away whole by `remove` (unregistered, its folder deleted).
  *
- *   place --variant one|five [--count N]   N characters (default 150) in a grid in front of the camera, each
+ *   place --variant one|five|parts [--count N]   N characters (default 150) in a grid in front of the camera, each
  *       playing the figure's idle clip from a random start. `one`: one skinned mesh a character (the figure,
  *       1,320 triangles, 22 joints). `five`: five separate skinned objects a character, each with its own animator
  *       (five 264-triangle figures on the same 22-joint chain, stacked in place: the same triangles a character as
- *       `one`, five meshes, five skeletons, five mixers) — today's only way to show five parts.
- *   remove --variant one|five
+ *       `one`, five meshes, five skeletons, five mixers) — the only way to show five parts without the `parts`
+ *       component. `parts`: one object a character on a skeleton-only rig (the 22-joint chain, clips idle and walk)
+ *       wearing five parts in five slots (boots, legs, chest, shoulders, head: spans of the chain that together are
+ *       `one`'s 1,320 triangles), half the crowd walking and half idle, each from a random start.
+ *   camera --variant V --near   the camera close to the front row's middle character, looking at it (a picture of
+ *       one character); `--far` puts it back where `place` put it.
+ *   remove --variant one|five|parts
  *   --origin URL (default http://127.0.0.1:4180)  --token-file FILE (default ~/thirdlight-staging-p45/owner-token)
  *
  * The world `ground` is empty (no voxels): the frame is the characters, the sky and the post stack.
@@ -24,6 +29,21 @@ import { mulberry32 } from '@thirdlight/shared';
 
 import { benchApi } from './flight-camera';
 import { figureController, figureGlb } from '../perf/village-assets';
+import { FIGURE_CLIP_SECONDS, skinnedFigureGlb } from '../../tests/support/skinned-figures';
+
+/** The parts variant's slots: each a span of the 22-joint chain (joint units) and a colour, so a seam shows. */
+const PART_SLOTS: readonly { slot: string; from: number; to: number; color: [number, number, number] }[] = [
+  { slot: 'boots', from: 0, to: 4, color: [0.25, 0.18, 0.12] },
+  { slot: 'legs', from: 4, to: 9, color: [0.2, 0.3, 0.55] },
+  { slot: 'chest', from: 9, to: 15, color: [0.7, 0.2, 0.15] },
+  { slot: 'shoulders', from: 15, to: 18, color: [0.85, 0.75, 0.3] },
+  { slot: 'head', from: 18, to: 22, color: [0.85, 0.65, 0.5] },
+];
+
+/** A controller playing one clip of an asset, looping. */
+function clipController(assetId: string, clip: string, controllerId: string): Record<string, unknown> {
+  return { controllerId, name: `Figure ${clip}`, parameters: [], states: [{ id: clip, name: clip, motion: { kind: 'clip', clip: { assetId, clip, duration: FIGURE_CLIP_SECONDS } }, speed: 1, loop: true }], transitions: [], entry: clip, events: [] };
+}
 
 const argv = process.argv.slice(2);
 function arg(name: string, fallback: string): string {
@@ -32,7 +52,7 @@ function arg(name: string, fallback: string): string {
 }
 const ACTION = argv[0];
 const VARIANT = arg('variant', 'one');
-if (VARIANT !== 'one' && VARIANT !== 'five') throw new Error(`--variant one|five, not ${VARIANT}`);
+if (VARIANT !== 'one' && VARIANT !== 'five' && VARIANT !== 'parts') throw new Error(`--variant one|five|parts, not ${VARIANT}`);
 const COUNT = Number(arg('count', '150'));
 const ORIGIN = arg('origin', 'http://127.0.0.1:4180');
 const TOKEN = readFileSync(arg('token-file', join(homedir(), 'thirdlight-staging-p45', 'owner-token')), 'utf8').trim();
@@ -75,6 +95,7 @@ async function place(): Promise<void> {
   const made = await b.api('admin/projects', { projectId: PROJECT, name: `Bench crowd (${VARIANT})`, folder: FOLDER });
   if (made.status !== 201 && made.status !== 200) throw new Error(`create: ${made.status} ${JSON.stringify(made.json).slice(0, 300)}`);
   for (const id of STARTER_REMOVED) await b.command('deleteEntity', { entityId: id }).catch(() => undefined);
+  if (VARIANT === 'parts') return placeParts();
   const assets = VARIANT === 'one' ? ['crowd-figure'] : [0, 1, 2, 3, 4].map((i) => `crowd-part-${i}`);
   for (const [i, a] of assets.entries()) await publishModel(a, VARIANT === 'one' ? figureGlb(57) : figureGlb(57 + i, 22, 6, 1));
   for (const a of assets) await b.command('setAnimator', { controller: figureController(a, `${a}-idle`) });
@@ -83,18 +104,60 @@ async function place(): Promise<void> {
   const side = Math.ceil(Math.sqrt(COUNT));
   const entities: Record<string, unknown>[] = [{ id: 'ground', name: 'Ground', components: { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, voxelWorld: { world: 'ground' } } }];
   for (let i = 0; i < COUNT; i += 1) {
-    const x = ((i % side) - (side - 1) / 2) * SPACING_M;
-    const z = 4 + Math.floor(i / side) * SPACING_M;
-    const h = rnd() * Math.PI;
-    const transform = { position: [x, 0, z], rotation: [0, Math.round(Math.sin(h) * 1e6) / 1e6, 0, Math.round(Math.cos(h) * 1e6) / 1e6], scale: [1, 1, 1] };
+    const transform = gridTransform(i, side, rnd() * Math.PI);
     for (const a of assets) entities.push({ id: `c${i}-${a}`, name: `Character ${i + 1}`, components: { transform, model: { asset: { assetId: a } }, animator: { controller: `${a}-idle`, randomStart: true } } });
   }
-  for (let i = 0; i < entities.length; i += 200) await b.command('pasteEntities', { sceneId: 'scene-main', entities: entities.slice(i, i + 200) });
-  // Behind the crowd's last row, above it, looking back down its rows (the camera looks along -z).
+  await finish(entities, side, `${COUNT} characters × ${assets.length} skinned objects`);
+}
+
+async function placeParts(): Promise<void> {
+  const rig = 'crowd-rig';
+  await publishModel(rig, skinnedFigureGlb({ seed: 57, mesh: false, walk: true, generator: 'thirdlight crowd bench rig' }));
+  for (const p of PART_SLOTS) {
+    const id = `crowd-${p.slot}`;
+    await publishModel(id, skinnedFigureGlb({ seed: 57, from: p.from, to: p.to, clip: false, color: p.color, materialName: p.slot, generator: 'thirdlight crowd bench part' }));
+    await b.command('setAssetOptions', { assetId: id, partFor: rig });
+  }
+  for (const clip of ['idle', 'walk']) await b.command('setAnimator', { controller: clipController(rig, clip, `${rig}-${clip}`) });
+  await b.api('commands', { op: 'createVoxelWorld', projectId: PROJECT, requestId: `req-crowd-${Date.now()}`, origin: { kind: 'mcp', clientId: 'voxel-bench-crowd' }, args: { world: 'ground' } });
+  const rnd = mulberry32(57);
+  const side = Math.ceil(Math.sqrt(COUNT));
+  const slots = Object.fromEntries(PART_SLOTS.map((p) => [p.slot, { asset: `crowd-${p.slot}` }]));
+  const entities: Record<string, unknown>[] = [{ id: 'ground', name: 'Ground', components: { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, voxelWorld: { world: 'ground' } } }];
+  for (let i = 0; i < COUNT; i += 1) {
+    const h = rnd() * Math.PI;
+    const clip = rnd() < 0.5 ? 'idle' : 'walk';
+    entities.push({ id: `c${i}`, name: `Character ${i + 1}`, components: { transform: gridTransform(i, side, h), model: { asset: { assetId: rig } }, animator: { controller: `${rig}-${clip}`, randomStart: true }, parts: { slots } } });
+  }
+  await finish(entities, side, `${COUNT} characters on one rig wearing ${PART_SLOTS.length} parts`);
+}
+
+function gridTransform(i: number, side: number, heading: number): Record<string, unknown> {
+  const x = ((i % side) - (side - 1) / 2) * SPACING_M;
+  const z = 4 + Math.floor(i / side) * SPACING_M;
+  return { position: [x, 0, z], rotation: [0, r6(Math.sin(heading)), 0, r6(Math.cos(heading))], scale: [1, 1, 1] };
+}
+
+const r6 = (v: number): number => Math.round(v * 1e6) / 1e6;
+
+/** Behind the crowd's last row, above it, looking back down its rows (the camera looks along -z). */
+function farCamera(side: number): Record<string, unknown> {
   const pitch = -Math.atan2(4, 12);
-  const r6 = (v: number): number => Math.round(v * 1e6) / 1e6;
-  await b.command('setTransform', { entityId: 'cam-main', transform: { position: [0, 5, 4 + side * SPACING_M + 4], rotation: [r6(Math.sin(pitch / 2)), 0, 0, r6(Math.cos(pitch / 2))] } });
-  console.log(`placed ${PROJECT}: ${COUNT} characters × ${assets.length} skinned objects (${entities.length - 1} objects) in ${FOLDER}`);
+  return { position: [0, 5, 4 + side * SPACING_M + 4], rotation: [r6(Math.sin(pitch / 2)), 0, 0, r6(Math.cos(pitch / 2))] };
+}
+
+async function finish(entities: Record<string, unknown>[], side: number, what: string): Promise<void> {
+  for (let i = 0; i < entities.length; i += 200) await b.command('pasteEntities', { sceneId: 'scene-main', entities: entities.slice(i, i + 200) });
+  await b.command('setTransform', { entityId: 'cam-main', transform: farCamera(side) });
+  console.log(`placed ${PROJECT}: ${what} (${entities.length - 1} objects) in ${FOLDER}`);
+}
+
+/** In front of the front row's middle character at chest height, turned to face it (+z). */
+async function camera(): Promise<void> {
+  const side = Math.ceil(Math.sqrt(COUNT));
+  const near = { position: [0, 0.95, 4 - 2.2], rotation: [0, 1, 0, 0] };
+  await b.command('setTransform', { entityId: 'cam-main', transform: argv.includes('--near') ? near : farCamera(side) });
+  console.log(`camera ${argv.includes('--near') ? 'near' : 'far'} in ${PROJECT}`);
 }
 
 async function remove(): Promise<void> {
@@ -104,7 +167,7 @@ async function remove(): Promise<void> {
   console.log(`removed ${PROJECT}: release ${rel.status}, unregister ${unreg.status}, folder deleted`);
 }
 
-void (ACTION === 'place' ? place() : ACTION === 'remove' ? remove() : Promise.reject(new Error('crowd place|remove --variant one|five'))).catch((e: unknown) => {
+void (ACTION === 'place' ? place() : ACTION === 'camera' ? camera() : ACTION === 'remove' ? remove() : Promise.reject(new Error('crowd place|camera|remove --variant one|five|parts'))).catch((e: unknown) => {
   console.error(e);
   process.exitCode = 1;
 });

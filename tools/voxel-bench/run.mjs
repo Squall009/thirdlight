@@ -44,7 +44,7 @@
  *   node tools/voxel-bench/run.mjs fog-march [options]  # a stand-alone fixed-step fog march at reduced resolution on this GPU: ms a frame past the cap by steps, size and share of the view (fog-march-cli.ts)
  *   node tools/voxel-bench/run.mjs scene-shots [options] # a project's own scene (the demo, in place) pictured from a fixed camera set and its frame measured (scene-shots-cli.ts)
  *   node tools/voxel-bench/run.mjs paths [--play]  # the walk graph: build ms a chunk, bytes, the fixed path queries three ways, 100 queued, an edit to its answer; in Play the path-finding span (paths-cli.ts)
- *   node tools/voxel-bench/run.mjs crowd place|remove --variant one|five [--count N]  # a crowd of skinned characters as a bench project on staging, measured by scene-shots (crowd-cli.ts)
+ *   node tools/voxel-bench/run.mjs crowd place|camera|remove --variant one|five|parts [--count N]  # a crowd of skinned characters as a bench project on staging, measured by scene-shots (crowd-cli.ts)
  *
  * Refuses to start outside a memory-capped cgroup (tools/perf/memory-cap.mjs):
  * the test worlds are generated chunk by chunk, but a dense window of a

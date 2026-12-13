@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { summarizePassTally, type TalliedFrame, type TalliedPass } from './gpu-pass-tally';
 
 const pass = (key: string, ms: number, draws: number, pipelines: Record<string, number> = {}): TalliedPass => ({ kind: 'render', key, ms, draws, indirectDraws: 0, dispatches: 0, instances: draws, pipelineSwitches: 1, bindGroupSets: draws, pipelines });
-const frame = (passes: TalliedPass[], writeBuffers = 0): TalliedFrame => ({ passes, writeBuffers, writeBufferBytes: writeBuffers * 64, writeTextures: 0, writeTextureBytes: 0, bindGroupsMade: 0, buffersMade: 0, copies: 0, submits: passes.length, maps: 0 });
+const frame = (passes: TalliedPass[], writeBuffers = 0): TalliedFrame => ({ passes, writeBuffers, writeBufferBytes: writeBuffers * 64, writeSizes: { '64': [writeBuffers, writeBuffers * 0.5] }, writeTextures: 0, writeTextureBytes: 0, bindGroupsMade: 0, buffersMade: 0, copies: 0, submits: passes.length, maps: 0 });
 
 describe('the pass tally\'s summary', () => {
   it('sums a key\'s passes within a frame and takes the median over the frames that drew', () => {
@@ -28,6 +28,7 @@ describe('the pass tally\'s summary', () => {
     expect(scene.pipelines[0]).toEqual(['bark', 110]);
     expect(s.passes[0]!.key).toBe('scene');
     expect(s.calls['writeBuffers']).toBe(5);
+    expect(s.writeSizes).toEqual([{ bytes: 64, calls: 5, ms: 2.5 }]);
     expect(s.calls['draws']).toBe(321);
     expect(s.gpuMs).toBe(15);
   });

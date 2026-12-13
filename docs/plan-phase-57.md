@@ -292,6 +292,7 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 - 57.9: `tl_content_query` index takes `partFor` (the editor picker's filter); the generated reference was regenerated (component.parts, ctx.parts).
 - 57.10: the rig → parts follow is in the captured view (`captureContentViewV3`, beside the loadable include), so Play and the export ship the same parts; `closure-parts.ts` holds the build's bind check, cached by the two files' digests (4,096 pairs kept).
 - 57.10: the bind rule moved to project-model (`part-binds.ts`: `solvePartBind`, `partBindProblem`, `PART_BIND_TOLERANCE`); the page's prepare calls it, so the build and the page apply one rule.
+- 57.11: the bench's parts variant is a skeleton-only rig and five parts that are spans of one chain (no body under them), so its triangles equal (a)'s and (b)'s; the tally's `writeBuffer` by size times the call itself (bone buffers are the 1,408 B writes).
 - 57.7: fixed the v4 content check refusing `partFor` (and `clipsFor`) whenever the assets were unchanged (an `else` meant for v3 also ran on v4): `createPrefab` in a project with a part was refused.
 
 ## Progress
@@ -309,7 +310,8 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 | 57.8 | done — slot picker of the rig's parts only (`queryIndex partFor`), empty new slot, "Part for" field with the refusal shown, slot edits worn in place in the Scene view, picks on parts select the object; 4 tests (HTTP + Node); look unverified, 3f6f4b27f |
 | 57.9 | done — `tl_docs` component.parts/ctx.parts (reference regenerated), observe `parts` with drawnByLevel, culled, skeletonUpdates, draws; index `partFor` over MCP; 2 tests (MCP + real backend), b9cfc5e6e |
 | 57.10 | done — every part of a shipped rig ships (captured view), parts out of the simulation's rigs, the bind check (`part-binds.ts`, one rule with the page) into export warnings and Play Problems; static serve: 150 wearers, 1 fetch; 3 tests, 7ebf40d64 |
-| 57.11–57.12 | not started (approved 2026-12-13) |
+| 57.11 | done — 150 × 5 parts at low/720p/30 Hz: median 33.3 ms, page 11.6 ms (b: 18.7), poses 1.8 ms, 1,504 draws, 150 skeleton updates, 2,250 bone writes; no seam gap seen; COMMIT |
+| 57.12 | not started (approved 2026-12-13) |
 
 ## Results
 
@@ -348,6 +350,41 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
   the previous bones for the motion vectors TAAU needs), ~1.4 kB each (22 bones): five meshes a character are five
   times the uploads, the submit and the poses. (b) still holds 30 Hz at the median but its page thread takes 56 % of
   the frame and its tail misses. The pass tally's GPU (4.2–5.7 ms) and the ballast measure differ; both kept.
+
+### 57.11 — the crowd bench (2026-12-13)
+
+- Run as 57.0's: `run.mjs crowd place --variant parts` (new variant: a skeleton-only 22-joint rig with clips idle and
+  walk; five parts, boots, legs, chest, shoulders, head, each a span of the chain, together (a)'s 1,320 triangles; 150
+  objects each with `parts` and an animator, half walking and half idle, random starts), measured by `scene-shots
+  --measure --pass-tally 30` at low, 1280×720 (drawn 853×480, TAAU), 30 Hz cap, vsync, on staging; the project removed
+  after. The pass tally now also counts `writeBuffer` calls by size with the page-thread ms inside them.
+
+| | (a) 150 × 1 | (b) 150 × 5 objects | (c) 150 × 5 parts |
+|---|---|---|---|
+| Presented frame median / p90 / worst (ms) | 33.3 / 34.4 / 36.3 | 33.2 / 35.6 / 47.5 | 33.3 / 35.5 / 57.8 |
+| Page thread ms a frame (all) | 4.69 | 18.74 | 11.61 |
+| — animation poses (mixers, skeletons) | 1.91 | 7.31 | 1.82 |
+| — draw submit (scene pass) | 1.42 | 5.72 | 5.65 |
+| — key light shadow map (submit) | 1.12 | 5.31 | 3.70 |
+| Simulation thread ms a frame | 0.22 | 0.80 | 0.17 |
+| GPU frame (measure, ballast) ms; shadows; post | 4.35; 0.76; 1.28 | 9.37; 2.51; 1.89 | 7.34; 2.99; 1.20 |
+| Draws a frame (scene + shadow) | 304 (151 + 150) | 1,504 (751 + 750) | 1,504 (751 + 750) |
+| Skeleton updates a frame | 150 | 750 | 150 (750 part meshes) |
+| `writeBuffer` calls / bytes a frame | 451 / 634 kB | 2,251 / 3.17 MB | 2,251 / 3.17 MB |
+| — bone buffers (1,408 B) / page ms inside them | — | — | 2,250 / 0.95 |
+
+  Skeleton updates are the page's parts counter (`skeletonUpdates`, distinct skeletons of the drawn characters, read
+  live in the WebGPU Play); the poses span fell to (a)'s, which agrees. The bone buffer is still written per part
+  mesh per pass (scene, shadow, previous bones for TAAU): 750 × 3, as R5 said; one shared skeleton saves the pose
+  work, not the uploads. 30 Hz holds at the median; the tail misses (p90 35.5 ms, one 57.8 ms frame), the page thread
+  is 35 % of the frame, draws and their submit are (b)'s: a crowd-drawing phase is noted for after (roadmap). The GPU
+  measure is noisy on this shared box (pass tally GPU 4.03 ms); both kept.
+- **Picture** (one still, the camera 2.2 m in front of the front row, `crowd camera --near`): the five parts read as
+  five colour bands on each figure; figures bent by their clips (walk and idle at different phases) bend through the
+  seams, and no seam shows a gap, crack or step: the sky never shows through between chest and legs or chest and
+  shoulders, the outline runs on across each band. What it does not show: these parts meet ring to ring on one
+  chain; a chest worn over a body mesh (a garment over skin) is not in this bench. The base colours read paler than
+  set (the head grey, not skin); the frame is soft from the 853×480 upscale.
 
 ## 10. Left out, noted for later
 

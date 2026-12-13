@@ -100,6 +100,10 @@ export interface SkinnedFigureOptions {
   radius?: number;
   generator?: string;
   materialName?: string;
+  /** The material's base colour (default a warm clay). */
+  color?: readonly [number, number, number];
+  /** A second clip `walk` beside `idle`: the chain swung wider at twice the rate (crowds playing two clips). */
+  walk?: boolean;
 }
 
 /** A skinned figure on a joint chain (see the module comment). */
@@ -222,6 +226,23 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
       channels.push({ sampler: j, target: { node: first + j, path: 'rotation' } });
     }
   }
+  const walkSamplers: Record<string, unknown>[] = [];
+  const walkChannels: Record<string, unknown>[] = [];
+  if (o.clip !== false && o.walk === true) {
+    const keys = Array.from({ length: 9 }, (_, n) => (n * FIGURE_CLIP_SECONDS) / 8);
+    const TIMES = g.accessor(new Float32Array(keys), FLOAT, keys.length, 'SCALAR', { min: [0], max: [FIGURE_CLIP_SECONDS] });
+    for (let j = 0; j < joints; j += 1) {
+      const amp = (0.08 + rnd() * 0.08) * Math.PI;
+      const q = new Float32Array(keys.length * 4);
+      keys.forEach((_, n) => {
+        const ang = amp * Math.sin((n / (keys.length - 1)) * Math.PI * 4 + j * 0.7);
+        q.set([0, 0, Math.sin(ang / 2), Math.cos(ang / 2)], n * 4);
+      });
+      walkSamplers.push({ input: TIMES, output: g.accessor(q, FLOAT, keys.length, 'VEC4'), interpolation: 'LINEAR' });
+      walkChannels.push({ sampler: j, target: { node: first + j, path: 'rotation' } });
+    }
+  }
+  const animations = [...(channels.length > 0 ? [{ name: 'idle', samplers, channels }] : []), ...(walkChannels.length > 0 ? [{ name: 'walk', samplers: walkSamplers, channels: walkChannels }] : [])];
   const bin = g.bin();
   return packGlbBytes(
     {
@@ -230,8 +251,8 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
       scenes: [{ nodes: [...spans.map((_, m) => m), first] }],
       nodes,
       ...(withSkin ? { skins: [{ joints: order.map((j) => first + j), inverseBindMatrices: IBM, skeleton: first }] } : {}),
-      ...(spans.length > 0 ? { meshes, materials: [{ name: o.materialName ?? 'figure', pbrMetallicRoughness: { baseColorFactor: [0.75, 0.45, 0.3, 1], metallicFactor: 0, roughnessFactor: 0.7 } }] } : {}),
-      ...(channels.length > 0 ? { animations: [{ name: 'idle', samplers, channels }] } : {}),
+      ...(spans.length > 0 ? { meshes, materials: [{ name: o.materialName ?? 'figure', pbrMetallicRoughness: { baseColorFactor: [...(o.color ?? [0.75, 0.45, 0.3]), 1], metallicFactor: 0, roughnessFactor: 0.7 } }] } : {}),
+      ...(animations.length > 0 ? { animations } : {}),
       accessors: g.accessors,
       bufferViews: g.views,
       buffers: [{ byteLength: bin.length }],
