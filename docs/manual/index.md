@@ -84,6 +84,7 @@ use and why.
   - [Play-test with the headless runner](guides/playtesting.md)
   - [Measure and budget performance](guides/performance.md)
   - [Export](guides/export.md)
+  - [Desktop export: Windows, Linux, Steam Deck](guides/desktop-export.md)
   - [Limits](guides/limits.md)
 
 ## Features

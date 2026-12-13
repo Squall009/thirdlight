@@ -65,6 +65,12 @@ It refuses when the folder was pinned to a different engine version or
 lockfile (`--force` exports anyway). MCP has no export tool: an export is
 an owner action, done in the editor or with the token.
 
+## A desktop build
+
+To give players a program instead of a folder for a web server, tick
+**Windows** or **Linux and Steam Deck** under **Desktop** in the same
+dialog: [desktop export](../guides/desktop-export.md).
+
 ## Next
 
 You have a project, a Play and an export. Read the

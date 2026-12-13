@@ -374,6 +374,7 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 - 58.5: the dialog also lists the desktop builds already on the server (the exports listing) with sizes and Download, read when it opens and after each export.
 - 58.5: a build downloads as a blob through the bearer-token route, like the export zip (an anchor cannot carry the token); a 160 MB build is held in the tab's memory once while it saves.
 - 58.5: the session test sends the deployment's page origin from a fetch wrapper (the test backend binds a random port); the backend, export, packaging and files are real.
+- 58.6: the guide is `manual/guides/desktop-export.md`, linked from `export.md` (which keeps "MCP has no export tool"), `first-export.md` and the manual's contents; `THIRDLIGHT_DESKTOP_CACHE` in `deployment.md` and `environment.md`; the charter row widened with a register row; the design page unchanged (desktop builds sit on no voxel foundation of its §6); no generated reference page changed.
 
 ## Progress
 
@@ -385,7 +386,7 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 | 58.3 | done — desktop/cache.ts, assemble.ts, prune.ts, texts.ts; fake-zip tests on disk and a local server (11/11), 91b02a29d |
 | 58.4 | done — export route `desktop.platforms`, answer `desktop`/`pruned`, listing `desktop`, streamed download; route tests over HTTP (4/4); real builds Windows 158.4 MB, Linux 124.0 MB, 26a29d736 |
 | 58.5 | done — Desktop boxes (none first, last choice remembered), builds with sizes + Download, pruned, failure with platform/reason, server's builds listed; session tests over HTTP (6/6); look unverified, 8a8adbdf5 |
-| 58.6 | not started |
+| 58.6 | done — manual guide desktop-export.md (Windows, Linux, Deck, flags.txt, saves, sizes, pruning, no macOS, not a lock), links, deployment/environment cache, charter + register rows; builds on target unverified, COMMIT |
 
 ## Results
 
