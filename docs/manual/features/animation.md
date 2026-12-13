@@ -1,7 +1,8 @@
 # Animation
 
 Animator controllers (states, transitions, blend trees, layers and bone
-masks, look-at), and sockets: objects riding on a model's nodes. Step by
+masks, look-at), character parts worn on a rig, and sockets: objects riding
+on a model's nodes. Step by
 step: [the animator guide](../guides/animator.md). Each node of the animator
 graphs: [Animator layer](../reference/graph-animator.md).
 
@@ -93,8 +94,9 @@ goes to its rest pose while the layer plays. `tl_game_observe` reports the
 states as `Run | Upper body: Attack`; scripts read a layer's state with
 `ctx.animator(id)?.state(1)`.
 
-**Animation-only files.** A GLB with bones and clips but no mesh imports as
-a model asset. Choose it in the project window and set **clips for rig of**
+**Animation-only files.** A GLB with bones (and clips, or nothing else) but
+no mesh imports as a model asset: an animation file, or a skeleton-only rig
+that [character parts](#character-parts) are worn on. Choose it in the project window and set **clips for rig of**
 to the model it animates: its clips then appear in the Animator's clip lists
 for that model (as `clip · file`) and play on it, matched by bone names (the
 field reports animated bones the rig does not have; those stay still). MCP:
@@ -107,6 +109,94 @@ again; on open it becomes an animator controller "Idle/run/airborne
 above 0.05 m/s, else idle, 0.2 s crossfades), written as one new revision.
 If a clip length cannot be read from the model file the old component stays
 and keeps playing.
+
+## Character parts
+
+A character can wear **parts** — a chest, boots, gloves, a head, a weapon —
+each a skinned mesh in its own GLB, made on the character's skeleton and
+swapped while the game runs. The character is an object with a `model` (the
+**rig**: any skinned model, or a skeleton-only file) and a **Parts**
+component; its animator moves the rig's bones and every part bound to them,
+in the same frame, with no clips of the parts' own.
+
+**Making a part.** Import the part's GLB as a model, choose it in the
+project window and set **part for rig of** to the rig's model (MCP
+`setAssetOptions {assetId, partFor: rigAssetId | null}`). Every bone the part
+is skinned to must exist in the rig by name; otherwise the change is refused
+with `part_bones_missing`, naming the first bones (up to 8) and how many. The
+check reads the joint names recorded at import, so a file imported before
+they were recorded is refused until it is imported again. A part's own clips
+are ignored; its levels of detail are its `_LOD<n>` nodes or generated ones
+([Generated levels of detail](assets.md#generated-levels-of-detail)).
+
+**The bind rule.** A part's bind pose may differ from the rig's by one
+transform common to all its bones (the whole bind moved, turned or scaled, as
+some exporters write it): the part is fitted to the rig's bind. Where no
+single transform fits every bone, the part is refused at the build and when
+the page prepares it (`part_bind_mismatch`, naming the worst bone): it is
+listed in Problems, named in the play log and not drawn. A part is never
+reparented bone by bone.
+
+**Wearing parts.** "+ Add component" → **Parts** on the rig's object: a slot
+map (slot names are the game's, `chest`, `boots`: a letter then letters,
+digits or `_`; at most 32 slots an object, each a draw a character), and in
+each slot the **Part** (the picker lists only parts of this object's model;
+none: the slot is empty) and **Casts shadows** (on unless turned off: small
+parts save a shadow draw). Any part of the rig fits any slot. A slot change
+is one command and one undo step and is worn in place in the Scene view (the
+pose and animator are kept); a click on a part selects its object. MCP:
+`setComponent {entityId, component: "parts", value: {slots: {chest: {asset:
+"chest-plate"}, boots: {asset: null}}}}`.
+
+**The shared skeleton.** Each skinned mesh of a model draws from its own copy
+of the skeleton, as models always have. The model component's **Skeleton:
+Shared** (`model.skeleton: "shared"`) puts all of the model's skinned meshes
+on one skeleton instead (the poses computed once, not once a mesh); it is off
+by default. A model that wears parts always uses one shared skeleton (the
+parts bind to it), whatever the field says. Models with and without it can
+be placed in the same scene.
+
+**In the game.**
+
+- A part is loaded on first use. While a new part loads the old one stays
+  drawn, then the new one is worn in one frame; the animation never restarts.
+  To have a part ready before it is worn, load it first with
+  `ctx.assets.load(partId)` and read the handle's state.
+- **Scripts** (`ctx.parts`): `set(entityId, slot, assetId)`, `clear(entityId,
+  slot)`, `get(entityId, slot)` (the part set last, loaded or not; null when
+  empty), `slots(entityId)` and `setMany([{entityId, slot, assetId | null}])`
+  to dress a crowd in one step (returns how many were accepted). A refused
+  write (an unknown object, an object without a model, a bad slot name, a
+  model that is not a part of this rig) returns false and writes a warning to
+  the play log. `ctx.entity(id).set('parts', {slots: {chest: {asset} | null}})`
+  writes too (null: back to the authored part). Visual scripts: **Wear part**,
+  **Take off part**, **Part worn**.
+- Worn parts are simulation state: a replay, a save (as material swaps are
+  saved) and the run digest include them, and a restart returns the authored
+  slots. Nothing is sent over the network by itself: a game sets parts from
+  its own messages.
+- **Levels of detail and culling** are the character's, never a part's alone:
+  one level switch over the rig and its worn parts (as many levels as the one
+  with most; level k shows each one's level k, or its last), at the rig
+  model's switch points on the character's size, and one bounding sphere (the
+  bind poses of rig and parts with a quarter of its radius to spare), so the
+  whole character is culled together. A clip that carries the character far
+  from its bind pose (root motion, a long leap) can leave that sphere and be
+  culled while still on screen.
+- Sockets keep working: they ride on the rig's bones whatever is worn.
+- **Export**: every part whose **part for rig of** names a model the game
+  ships is shipped too (so the game may dress anyone in anything; the export
+  grows by the wardrobe), fetched once from the build on first use however
+  many characters wear it.
+- **Cost**: characters wearing the same part share its geometry and
+  material, but parts are not instanced or batched: each worn part is a
+  skinned draw per material per pass (150 characters of five parts are 750
+  draws, and as many again for shadows), and its bone buffer is uploaded per
+  part per pass. Turn shadows off on small slots and use the rig's levels and
+  cull size to keep a crowd's cost down.
+- **Observing**: `tl_game_observe` reports `parts` (characters, parts worn
+  and drawn by level, still loading, culled, skeleton updates and draws a
+  frame, and failures with their codes).
 
 ## Sockets (objects on model nodes)
 
