@@ -8,7 +8,7 @@
  * envelope/scene/catalog/history/export value may reference a proposal id.
  */
 
-import type { AssetMetrics, ImportRecipe } from '@thirdlight/project-model';
+import type { AssetMetrics, ImportRecipe, ModelSkinJoints } from '@thirdlight/project-model';
 
 export type { AssetMetrics, ImportRecipe };
 
@@ -163,6 +163,8 @@ export interface ImportProposal {
   readonly importRecipe: ImportRecipe;
   /** Present exactly when `status === 'ok'`. */
   readonly metrics?: AssetMetrics;
+  /** The joint names of each skin (a skeleton-only file without one: its nodes in file order); absent when the model has no bones. Recorded on the publish as `skin`. */
+  readonly skin?: readonly ModelSkinJoints[];
   /** 1–128 characters, no control characters, never an identity. */
   readonly suggestedDisplayName: string;
   readonly inspection: ImportInspection;

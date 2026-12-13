@@ -778,6 +778,7 @@ export {
   MODEL_RIG_LIMITS,
   glbHasSkins,
   readModelRig,
+  readModelSkins,
   rigNodeNames,
   sanitizeRigNodeName,
   validateModelRig,
@@ -785,6 +786,7 @@ export {
   type ModelRigChannel,
   type ModelRigClip,
   type ModelRigNode,
+  type ModelSkinBones,
   type RigInterpolation,
   type RigPath,
 } from './model-rig';

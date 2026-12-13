@@ -263,14 +263,18 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 - 57.1: `MODEL_MAX_SKINS`/`MODEL_MAX_SKIN_JOINTS` moved to project-model's limits (the format owns them); asset-pipeline re-exports them through `@thirdlight/project-model/limits`.
 - 57.1: the skinned figure builder moved from `tools/perf/village-assets.ts` to `tests/support/skinned-figures.ts` (chain names, part ranges, skin order); `VILLAGE_VERSION` 3 so the cached village is made again.
 - 57.1: a slot's `asset` is required and nullable (an empty slot is `null`); `castShadow` is stored only when false; a worn part's `partFor` cannot be cleared (the slot check refuses it).
+- 57.2: `skin` comes from the inspection proposal (asset-pipeline reads it through the new `@thirdlight/project-model/model-rig` value subpath, its own commit); each publish path copies it; an MCP agent passes the proposal's `skin` as it does `metrics`.
+- 57.2: a model import header cached before skins were recorded (no `skin` list) is inspected again once; a model header now always holds the list (empty: no bones).
+- 57.2: a skeleton-only file is any mesh-less file with at least one node (bones alone, or with clips); its bones over 128 are refused by the skin joint cap; an unreadable inverse bind accessor (compressed) leaves the joints recorded and the binds to the page.
+- 57.2: a part's generated levels share the import cache key of the same file's unskinned conversion (`convertedFrom` unchanged); a `partFor` change does not remake levels until the next reimport.
 
 ## Progress
 
 | Item | State |
 |---|---|
 | 57.0 | done — three r187 latest (nothing to assess), D1400–D1449 reserved, §2 confirmed, before bench (a)/(b) in Results, f0ba84ae7 |
-| 57.1 | done — `partFor`, `skin`, `parts`, `model.skeleton`; `part_bones_missing`; slot rig check; 4 HTTP + 6 unit tests, COMMIT57_1 |
-| 57.2 | not started |
+| 57.1 | done — `partFor`, `skin`, `parts`, `model.skeleton`; `part_bones_missing`; slot rig check; 4 HTTP + 6 unit tests, 6040c04ff |
+| 57.2 | done — `readModelSkins`; proposals and every publish path carry `skin`; skeleton-only GLBs import; part LODs keep the skin; 6 tests, COMMIT57_2 |
 | 57.3–57.12 | not started (approved 2026-12-13) |
 
 ## Results

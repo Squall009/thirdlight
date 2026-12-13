@@ -154,7 +154,7 @@ export function createFolderImport(deps: FolderImportDeps) {
       path: f.path,
       idHint: f.sidecar?.id ?? null,
       labels: f.sidecar?.labels ?? [],
-      item: { kind: 'model', displayName: assetNameOfFile(f.path), importedAt, convertedFrom: m.convertedFrom, sourceDigest: m.sourceDigest, sourceByteLength: m.sourceByteLength, importRecipe: m.importRecipe, metrics: m.metrics, ...(settings.extract ? { extractTextures: true } : {}) } as PreparedImportFile['item'],
+      item: { kind: 'model', displayName: assetNameOfFile(f.path), importedAt, convertedFrom: m.convertedFrom, sourceDigest: m.sourceDigest, sourceByteLength: m.sourceByteLength, importRecipe: m.importRecipe, metrics: m.metrics, ...(m.skin !== undefined ? { skin: m.skin } : {}), ...(settings.extract ? { extractTextures: true } : {}) } as PreparedImportFile['item'],
       texturePaths: p.imagePaths,
     });
     (report.extracted ??= []).push({ path: f.path, images: p.report.images, ...(p.report.lods !== undefined ? { lods: p.report.lods } : {}) });

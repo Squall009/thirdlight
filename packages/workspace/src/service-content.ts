@@ -202,6 +202,8 @@ export interface AssetFileEntry {
   packed?: true;
   /** A model a legacy `modelAnimation` binding names (a re-import needs its role mapping). */
   animated?: true;
+  /** A swappable part of a rig (`partFor`): its generated levels keep its skin. */
+  part?: true;
   /** A model whose "extract textures" setting is on, with the texture each extracted image became. */
   extract?: { textures: Record<string, string> };
 }
@@ -313,7 +315,7 @@ export function contentOps(core: Core) {
           status = found === null ? 'unreadable' : found === facts.digest && res.size === facts.byteLength ? 'ok' : 'changed';
         }
       }
-      const entry: AssetFileEntry = { assetId: r.assetId, kind: r.kind ?? 'model', displayName: r.displayName ?? r.assetId, version: v.version, file, status, digest: facts.digest };
+      const entry: AssetFileEntry = { assetId: r.assetId, kind: r.kind ?? 'model', displayName: r.displayName ?? r.assetId, version: v.version, file, status, digest: facts.digest, ...((r as { partFor?: string }).partFor !== undefined ? { part: true as const } : {}) };
       if (status === 'changed' && found !== null) entry.foundDigest = found;
       if (v.convertedFrom !== undefined) {
         const c = v.convertedFrom;

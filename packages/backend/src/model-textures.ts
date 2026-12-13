@@ -82,6 +82,8 @@ export interface ExtractedModelFacts {
   sourceByteLength: number;
   importRecipe: unknown;
   metrics: unknown;
+  /** The joint names of the model's skins (absent: none). */
+  skin?: unknown[];
   convertedFrom: { format: 'glb'; sourceDigest: string; sourceByteLength: number; sourcePath?: string; converter: { name: string; version: string }; lods?: number[] };
 }
 
@@ -167,10 +169,10 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
     const expires = utcSecond(deps.now() + 3_600_000);
     return { now: () => deps.now(), isCancelled: () => false, proposalId: () => `p-${randomBytes(16).toString('hex')}`, stageId: () => 'extract', expiresAt: () => expires };
   };
-  const inspect = (bytes: Uint8Array, kind: 'model' | 'texture'): { sourceDigest: string; sourceByteLength: number; importRecipe: unknown; metrics: unknown } | { message: string } => {
-    const p = deps.inspector(bytes, job(), { kind }) as unknown as { status: string; sourceDigest: string; sourceByteLength: number; importRecipe?: unknown; metrics?: unknown; diagnostics?: { message?: string }[] };
+  const inspect = (bytes: Uint8Array, kind: 'model' | 'texture'): { sourceDigest: string; sourceByteLength: number; importRecipe: unknown; metrics: unknown; skin?: unknown[] } | { message: string } => {
+    const p = deps.inspector(bytes, job(), { kind }) as unknown as { status: string; sourceDigest: string; sourceByteLength: number; importRecipe?: unknown; metrics?: unknown; skin?: unknown[]; diagnostics?: { message?: string }[] };
     if (p.status !== 'ok') return { message: p.diagnostics?.[0]?.message ?? 'the importer did not accept it' };
-    return { sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics };
+    return { sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, ...(p.skin !== undefined ? { skin: p.skin } : {}) };
   };
 
   /**
@@ -233,6 +235,8 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
       extract?: boolean;
       /** Generate levels of detail at these triangle shares (absent or null: none). */
       lods?: readonly number[] | null;
+      /** A swappable part's file: its skinned meshes get levels too. */
+      skinned?: boolean;
     },
   ): Promise<{ ok: true; plan: ExtractionPlan } | { ok: false; code: string; message: string }> {
     const read = readGlbImages(input.glb);
@@ -251,7 +255,7 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
       // With levels first; a model the importer refuses with them (over its triangle limit) comes in without.
       const tries: { bytes: Uint8Array; lods: readonly number[] | null }[] = [];
       if (lods !== null) {
-        const generated = generateGlbLods(stripped, await loadMeshSimplifier(), lods);
+        const generated = generateGlbLods(stripped, await loadMeshSimplifier(), lods, { skinned: input.skinned === true });
         report.lods = generated.report;
         if (generated.glb !== null) tries.push({ bytes: generated.glb, lods });
       }
@@ -469,7 +473,7 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
     const dirOf = (p: string): string => p.slice(0, Math.max(0, p.lastIndexOf('/')));
     const folder = sourcePath !== undefined ? dirOf(sourcePath) : typeof args['folder'] === 'string' ? args['folder'] : existingFile !== undefined ? dirOf(existingFile) : DEFAULT_ASSET_FOLDER;
     const name = sourcePath !== undefined ? sourcePath.slice(sourcePath.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '') : typeof args['displayName'] === 'string' ? args['displayName'] : (record?.displayName ?? assetId);
-    const planned = await plan(projectId, { glb, original: { sourceDigest: digest, sourceByteLength: length, ...(sourcePath !== undefined ? { sourcePath } : {}) }, folder: folder === '' ? DEFAULT_ASSET_FOLDER : folder, stem: fileStem(name, assetId), extract: on, lods });
+    const planned = await plan(projectId, { glb, original: { sourceDigest: digest, sourceByteLength: length, ...(sourcePath !== undefined ? { sourcePath } : {}) }, folder: folder === '' ? DEFAULT_ASSET_FOLDER : folder, stem: fileStem(name, assetId), extract: on, lods, skinned: (record as { partFor?: string } | undefined)?.partFor !== undefined });
     if (!planned.ok) return planned;
     const p = planned.plan;
     const setting = on ? { extractTextures: true } : {};
@@ -478,7 +482,7 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
     return {
       ok: true,
       plan: p,
-      args: { ...rest, sourceDigest: p.model.sourceDigest, sourceByteLength: p.model.sourceByteLength, importRecipe: p.model.importRecipe, metrics: p.model.metrics, convertedFrom: p.model.convertedFrom, ...setting },
+      args: { ...rest, sourceDigest: p.model.sourceDigest, sourceByteLength: p.model.sourceByteLength, importRecipe: p.model.importRecipe, metrics: p.model.metrics, ...(p.model.skin !== undefined ? { skin: p.model.skin } : {}), convertedFrom: p.model.convertedFrom, ...setting },
     };
   }
 

@@ -149,11 +149,24 @@ export class GlbState {
    * whose clips play on another model's rig (`clipsFor`).
    */
   animationOnly(): boolean {
-    const meshes = this.json['meshes'];
     const animations = this.json['animations'];
+    return this.meshless() && Array.isArray(animations) && animations.length > 0;
+  }
+
+  /**
+   * A skeleton-only file — no meshes but at least one node. It is imported as
+   * a model asset whose bones (its skin's, else its nodes') other bodies and
+   * parts bind to, so several bodies can share one skeleton asset.
+   */
+  skeletonOnly(): boolean {
+    return this.meshless() && this.collection('nodes').length > 0;
+  }
+
+  /** No meshes (the key absent or an empty list), and no node points at one (a file with a broken mesh list is not mesh-less). */
+  private meshless(): boolean {
+    const meshes = this.json['meshes'];
     const nodes = this.json['nodes'];
-    // No node may point at a mesh (a file with a broken mesh list is not animation-only).
-    const meshless = !Array.isArray(nodes) || nodes.every((n) => typeof n !== 'object' || n === null || (n as Record<string, unknown>)['mesh'] === undefined);
-    return (meshes === undefined || (Array.isArray(meshes) && meshes.length === 0)) && meshless && Array.isArray(animations) && animations.length > 0;
+    const noMeshNode = !Array.isArray(nodes) || nodes.every((n) => typeof n !== 'object' || n === null || (n as Record<string, unknown>)['mesh'] === undefined);
+    return (meshes === undefined || (Array.isArray(meshes) && meshes.length === 0)) && noMeshNode;
   }
 }

@@ -121,7 +121,7 @@ export function rebuildFromFiles(core: Core, ctx: ContentContext, missing: reado
       problems.push({ code: 'asset_sidecar_lost', message: `asset "${id}" lost its sidecar and ${file.path} could not be imported again: ${r.error.message ?? r.error.code}` });
       continue;
     }
-    const p = r.proposal as unknown as { sourceDigest: string; sourceByteLength: number; importRecipe: unknown; metrics: unknown };
+    const p = r.proposal as unknown as { sourceDigest: string; sourceByteLength: number; importRecipe: unknown; metrics: unknown; skin?: unknown[] };
     const args = validatePublishAssetArgs({
       mode: 'create',
       assetId: id,
@@ -131,6 +131,7 @@ export function rebuildFromFiles(core: Core, ctx: ContentContext, missing: reado
       sourceByteLength: p.sourceByteLength,
       importRecipe: p.importRecipe,
       metrics: p.metrics,
+      ...(p.skin !== undefined ? { skin: p.skin } : {}),
       sourcePath: file.path,
       importedAt: utcSecond(core.content.now()),
     });

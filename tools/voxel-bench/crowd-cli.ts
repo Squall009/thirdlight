@@ -66,7 +66,7 @@ async function publishModel(assetId: string, bytes: Uint8Array): Promise<void> {
   const inspected = await b.api(`content/stages/${stageId}/inspect`, { kind: 'model' });
   const p = inspected.json['proposal'] as Record<string, unknown> | undefined;
   if (p === undefined) throw new Error(`inspect ${assetId}: ${JSON.stringify(inspected.json).slice(0, 400)}`);
-  await b.command('publishAsset', { mode: 'create', assetId, kind: 'model', displayName: assetId, sourceDigest: p['sourceDigest'], sourceByteLength: p['sourceByteLength'], importRecipe: p['importRecipe'], metrics: p['metrics'], importedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
+  await b.command('publishAsset', { mode: 'create', assetId, kind: 'model', displayName: assetId, sourceDigest: p['sourceDigest'], sourceByteLength: p['sourceByteLength'], importRecipe: p['importRecipe'], metrics: p['metrics'], ...(p['skin'] !== undefined ? { skin: p['skin'] } : {}), importedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
 }
 
 async function place(): Promise<void> {

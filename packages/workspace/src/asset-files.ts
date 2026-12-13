@@ -643,6 +643,8 @@ export interface ImportHeader {
   readonly sourceByteLength: number;
   readonly importRecipe: unknown;
   readonly metrics: unknown;
+  /** A model's skins' joint names (empty: no bones; absent: a header written before they were recorded). */
+  readonly skin?: readonly unknown[];
 }
 
 export function headerKey(sourceDigest: string, kind: string, toolchain: string): ImportKey {

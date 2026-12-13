@@ -123,7 +123,8 @@ function utcSecond(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-export type Facts = { sourceDigest: string; sourceByteLength: number; importRecipe: unknown; metrics: unknown };
+/** What a publish records of inspected bytes; `skin`: the joint names of a model's skins (absent: none). */
+export type Facts = { sourceDigest: string; sourceByteLength: number; importRecipe: unknown; metrics: unknown; skin?: unknown[] };
 
 /** A host-side import's job port (no stage, no cancel): what the importer needs to inspect bytes the backend holds. */
 export function importJobPort(now: () => number, stageId: string, displayName?: string): ImportJobPort {
@@ -151,9 +152,9 @@ export function runCommandNow(service: WorkspaceService, projectId: string, op: 
 
 /** Inspect bytes the backend holds or made (a pack's file, a converter's output): the facts a publish records. */
 export function inspectAssetBytes(inspector: StageInspector, job: ImportJobPort, bytes: Uint8Array, kind: Kind): Facts | { code: string; message: string } {
-  const p = inspector(bytes, job, { kind }) as unknown as { status: string; sourceDigest: string; sourceByteLength: number; importRecipe?: unknown; metrics?: unknown; diagnostics?: { message?: string }[] };
+  const p = inspector(bytes, job, { kind }) as unknown as { status: string; sourceDigest: string; sourceByteLength: number; importRecipe?: unknown; metrics?: unknown; skin?: unknown[]; diagnostics?: { message?: string }[] };
   if (p.status !== 'ok') return { code: 'import_rejected', message: p.diagnostics?.[0]?.message ?? 'the imported data was not accepted' };
-  return { sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics };
+  return { sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, ...(p.skin !== undefined ? { skin: p.skin } : {}) };
 }
 
 export function createAssetFileCheck(deps: AssetFileCheckDeps) {
@@ -178,15 +179,16 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
     const tag = toolchainTag(kind);
     if (digest !== null) {
       const h = service.readImportHeader(projectId, digest, kind, tag);
-      if (h !== null) return { sourceDigest: h.sourceDigest, sourceByteLength: h.sourceByteLength, importRecipe: h.importRecipe, metrics: h.metrics };
+      // A model's header written before skins were recorded has no `skin` list: the file is inspected again.
+      if (h !== null && (kind !== 'model' || Array.isArray(h.skin))) return { sourceDigest: h.sourceDigest, sourceByteLength: h.sourceByteLength, importRecipe: h.importRecipe, metrics: h.metrics, ...(h.skin !== undefined && h.skin.length > 0 ? { skin: [...h.skin] } : {}) };
     }
     const r = service.inspectProjectFile(projectId, file, { kind });
     if (!r.ok) return { code: r.error.code, message: r.error.message ?? r.error.code };
-    const p = r.proposal as unknown as { status: string; sourceDigest: string; sourceByteLength: number; importRecipe?: unknown; metrics?: unknown };
+    const p = r.proposal as unknown as { status: string; sourceDigest: string; sourceByteLength: number; importRecipe?: unknown; metrics?: unknown; skin?: unknown[] };
     if (p.status !== 'ok') return { code: 'import_rejected', message: `${file} was not accepted by the importer` };
-    const header: ImportHeader = { kind, sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics };
+    const header: ImportHeader = { kind, sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, ...(kind === 'model' ? { skin: p.skin ?? [] } : {}) };
     service.writeImportHeader(projectId, header, tag);
-    return { sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics };
+    return { sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, ...(p.skin !== undefined ? { skin: p.skin } : {}) };
   };
 
   /**
@@ -291,7 +293,7 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
     if (stripped === null) return { code: 'conversion_failed', message: `${file}: its images could not be taken out again` };
     const lods = e.converted!.lods;
     if (lods !== undefined) {
-      const made = generateGlbLods(stripped, await loadMeshSimplifier(), lods);
+      const made = generateGlbLods(stripped, await loadMeshSimplifier(), lods, { skinned: e.part === true });
       if (made.glb === null) return { code: 'conversion_failed', message: `${file}: its levels of detail could not be made again${'error' in made.report ? ` (${made.report.error})` : ''}` };
       stripped = made.glb;
     }
@@ -482,7 +484,7 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
 }
 
 function factsArgs(f: Facts): Record<string, unknown> {
-  return { sourceDigest: f.sourceDigest, sourceByteLength: f.sourceByteLength, importRecipe: f.importRecipe, metrics: f.metrics };
+  return { sourceDigest: f.sourceDigest, sourceByteLength: f.sourceByteLength, importRecipe: f.importRecipe, metrics: f.metrics, ...(f.skin !== undefined ? { skin: f.skin } : {}) };
 }
 
 export type AssetFileCheck = ReturnType<typeof createAssetFileCheck>;

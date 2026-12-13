@@ -1,8 +1,8 @@
 /**
  * An animation-only GLB (bones and clips, no mesh) is accepted
- * as a model asset — its clips play on another model's rig. A file with
- * neither meshes nor animations is still refused, and so is a mesh without
- * geometry.
+ * as a model asset — its clips play on another model's rig. Bones alone
+ * are a skeleton asset; a file with no nodes either is still refused, and so
+ * is a mesh without geometry.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -50,10 +50,13 @@ describe('animation-only GLBs', () => {
     expect(inspect({ ...b.json, meshes: [] }, b.bin).status).toBe('ok');
   });
 
-  it('still refuses a file with neither meshes nor animations', () => {
+  it('takes bones without meshes or animations as a skeleton, and still refuses a file with no nodes either', () => {
     const c = clipsOnly(false);
     const p = inspect(c.json, c.bin);
-    expect(p.status).toBe('rejected');
-    expect(p.diagnostics.map((d) => d.code)).toContain('asset_mesh_invalid');
+    expect(p.status, JSON.stringify(p.diagnostics)).toBe('ok');
+    expect(p.skin).toEqual([{ joints: ['root', 'upper'] }]);
+    const empty = inspect({ ...c.json, scenes: [{ nodes: [] }], nodes: [] }, c.bin);
+    expect(empty.status).toBe('rejected');
+    expect(empty.diagnostics.map((d) => d.code)).toContain('asset_mesh_invalid');
   });
 });

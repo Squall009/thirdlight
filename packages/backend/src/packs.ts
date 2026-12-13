@@ -266,14 +266,14 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     const voxelOp = pack.commands.find((c) => isVoxelWorldOp(c.op));
     if (voxelOp !== undefined && voxels === undefined) return { ok: false, status: 400, code: 'pack_invalid', message: `pack "${packId}": ${voxelOp.op} is a voxel world op, which only a new project's template setup runs` };
     // Every file held and inspected before the first command: a file the importer refuses stops the add with nothing run.
-    const inspected: { asset: PackAsset; sourceDigest: string; sourceByteLength: number; importRecipe?: unknown; metrics?: unknown }[] = [];
+    const inspected: { asset: PackAsset; sourceDigest: string; sourceByteLength: number; importRecipe?: unknown; metrics?: unknown; skin?: unknown[] }[] = [];
     for (const a of pack.assets) {
       const bytes = files.get(a.file)!;
       const held = service.holdAssetBytes(projectId, bytes);
       if (!held.ok) return { ok: false, status: 500, code: held.error.code, message: `${a.file}: ${held.error.message ?? held.error.code}` };
       const p = inspectAssetBytes(deps.inspector, importJobPort(deps.now, 'pack', a.displayName), bytes, a.kind);
       if ('code' in p) return { ok: false, status: 400, code: p.code, message: `${a.file}: ${p.message}` };
-      inspected.push({ asset: a, sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics });
+      inspected.push({ asset: a, sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, ...(p.skin !== undefined ? { skin: p.skin } : {}) });
     }
     const added: { op: string; id: string }[] = [];
     let revision = captured.read.revision;
@@ -292,7 +292,7 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     };
     for (const { asset: a, ...p } of inspected) {
       const importedAt = new Date(deps.now()).toISOString().replace(/\.\d{3}Z$/, 'Z');
-      const args = { mode: 'create', assetId: a.assetId, kind: a.kind, displayName: a.displayName, sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, importedAt, folder: pack.folder };
+      const args = { mode: 'create', assetId: a.assetId, kind: a.kind, displayName: a.displayName, sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, ...(p.skin !== undefined ? { skin: p.skin } : {}), importedAt, folder: pack.folder };
       // The publish step every asset goes through: a model's images become texture assets, as an upload's do.
       let failed: PackAddResult | null = null;
       const prepared = deps.textures === undefined ? null : await deps.textures.extractForPublish(projectId, args, (op, a2) => {

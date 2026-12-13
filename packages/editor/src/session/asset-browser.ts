@@ -321,6 +321,8 @@ export interface PublishAssetRequestArgs {
   convertedFrom?: unknown;
   importRecipe: unknown;
   metrics: unknown;
+  /** The joint names of a model's skins, as the inspection read them. */
+  skin?: unknown[];
   importedAt: string;
   /** The atomic animated reimport (model reimport only). */
   animation?: { entityId: string; roles: unknown };
@@ -353,6 +355,7 @@ export function publishArgsFromProposal(
     sourceByteLength?: unknown;
     importRecipe?: unknown;
     metrics?: unknown;
+    skin?: unknown;
     kind?: unknown;
   } | null;
   if (p === null || typeof p !== 'object') {
@@ -384,6 +387,7 @@ export function publishArgsFromProposal(
       ...(proposal.convertedFrom !== undefined ? { convertedFrom: proposal.convertedFrom } : {}),
       importRecipe: p.importRecipe,
       metrics: p.metrics,
+      ...(Array.isArray(p.skin) ? { skin: p.skin } : {}),
       importedAt,
       ...(animation !== undefined ? { animation } : {}),
     },

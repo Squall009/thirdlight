@@ -30,7 +30,7 @@
  * Pure: bytes in, data out; no I/O, no three.js.
  */
 
-import { decomposeMat4, isPlainObject, readGlb } from '@thirdlight/shared';
+import { composeMat4, decomposeMat4, invertMat4, isPlainObject, mat4, mulMat4, readGlb } from '@thirdlight/shared';
 
 export type RigPath = 'translation' | 'rotation' | 'scale';
 export type RigInterpolation = 'LINEAR' | 'STEP' | 'CUBICSPLINE';
@@ -89,7 +89,7 @@ export function sanitizeRigNodeName(name: string): string {
   return name.replace(/\s/g, '_').replace(/[[\].:/]/g, '');
 }
 
-export const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+export const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 /** Bytes per component and the normalized scale three.js applies (`getNormalizedComponentScale`). */
 export const COMPONENT_TYPES: Record<number, { bytes: number; read: (v: DataView, o: number) => number; norm: number }> = {
   5120: { bytes: 1, read: (v, o) => v.getInt8(o), norm: 1 / 127 },
@@ -141,21 +141,17 @@ const PATHS: Record<string, { path: RigPath; size: number }> = {
 };
 
 /**
- * Read a model's rig from its GLB bytes. `assetId` stamps the clips (the
- * runtime looks a pose clip up by asset and name). Never throws.
+ * Every node's name as three.js's GLTFLoader gives it (its createUniqueName,
+ * in its order: scene names, then each scene's nodes depth-first with a
+ * node's camera and light names right after it), by node index; `''` for an
+ * unnamed node. Nodes no scene reaches have no entry.
  */
-export function readModelRig(bytes: Uint8Array, assetId: string, keyBudget: number = MODEL_RIG_LIMITS.keyNumbers): { ok: true; rig: ModelRig; keyNumbers: number } | { ok: false; message: string } {
-  const chunks = readGlb(bytes);
-  if (typeof chunks === 'string') return { ok: false, message: chunks };
-  const json = chunks.json;
-  const bin = chunks.bin === null ? null : new DataView(chunks.bin.buffer, chunks.bin.byteOffset, chunks.bin.byteLength);
+function loaderNodeNames(json: Json): Map<number, string> {
   const nodesDef = Array.isArray(json['nodes']) ? (json['nodes'] as unknown[]) : [];
   const scenes = Array.isArray(json['scenes']) ? (json['scenes'] as unknown[]) : [];
   const cameras = Array.isArray(json['cameras']) ? (json['cameras'] as unknown[]) : [];
   const lightsExt = isPlainObject(json['extensions']) ? (json['extensions'] as Json)['KHR_lights_punctual'] : undefined;
   const lights = isPlainObject(lightsExt) && Array.isArray(lightsExt['lights']) ? (lightsExt['lights'] as unknown[]) : [];
-
-  // Names as three.js's GLTFLoader gives them (its createUniqueName, in its order).
   const used = new Map<string, number>();
   const unique = (original: string): string => {
     const s = sanitizeRigNodeName(original);
@@ -196,6 +192,23 @@ export function readModelRig(bytes: Uint8Array, assetId: string, keyBudget: numb
     if (typeof sc['name'] === 'string' && sc['name'] !== '') unique(sc['name']);
     for (const n of Array.isArray(sc['nodes']) ? (sc['nodes'] as unknown[]) : []) if (typeof n === 'number') reserve(n, 0);
   }
+
+  return nodeName;
+}
+
+/**
+ * Read a model's rig from its GLB bytes. `assetId` stamps the clips (the
+ * runtime looks a pose clip up by asset and name). Never throws.
+ */
+export function readModelRig(bytes: Uint8Array, assetId: string, keyBudget: number = MODEL_RIG_LIMITS.keyNumbers): { ok: true; rig: ModelRig; keyNumbers: number } | { ok: false; message: string } {
+  const chunks = readGlb(bytes);
+  if (typeof chunks === 'string') return { ok: false, message: chunks };
+  const json = chunks.json;
+  const bin = chunks.bin === null ? null : new DataView(chunks.bin.buffer, chunks.bin.byteOffset, chunks.bin.byteLength);
+  const nodesDef = Array.isArray(json['nodes']) ? (json['nodes'] as unknown[]) : [];
+  const scenes = Array.isArray(json['scenes']) ? (json['scenes'] as unknown[]) : [];
+
+  const nodeName = loaderNodeNames(json);
 
   // The default scene's hierarchy, depth-first.
   const sceneIndex = typeof json['scene'] === 'number' ? json['scene'] : 0;
@@ -268,6 +281,88 @@ export function readModelRig(bytes: Uint8Array, assetId: string, keyBudget: numb
     clips.push({ assetId, name: typeof anim['name'] === 'string' && anim['name'] !== '' ? anim['name'] : `animation_${ai}`, duration, channels });
   }
   return { ok: true, rig: { nodes, clips, ...(truncated ? { truncated: true as const } : {}) }, keyNumbers };
+}
+
+/** One skin's bones: joint names in joint order and their inverse bind matrices (16 numbers each, column-major; null: stored in a form this reader does not decode, such as a compressed view). */
+export interface ModelSkinBones {
+  joints: string[];
+  inverseBinds: number[] | null;
+}
+
+/**
+ * The bones of a model's skins, read from its GLB bytes, in skin order then
+ * joint order, named as {@link readModelRig} names nodes (the loader's
+ * names, so a part's joints and a rig's match as the renderer binds them).
+ * A skin without `inverseBindMatrices` has identity binds, as glTF says.
+ *
+ * A file with no mesh and no skin (a bare skeleton) gives one skin of all
+ * its nodes in file order, each bound at its rest pose: its inverse bind is
+ * the inverse of the node's world matrix with every node at rest. A file
+ * with meshes and no skin gives no skins. `fromNodes` says the second case.
+ * Never throws.
+ */
+export function readModelSkins(bytes: Uint8Array): { ok: true; skins: ModelSkinBones[]; fromNodes: boolean } | { ok: false; message: string } {
+  const chunks = readGlb(bytes);
+  if (typeof chunks === 'string') return { ok: false, message: chunks };
+  const json = chunks.json;
+  const bin = chunks.bin === null ? null : new DataView(chunks.bin.buffer, chunks.bin.byteOffset, chunks.bin.byteLength);
+  const nodesDef = Array.isArray(json['nodes']) ? (json['nodes'] as unknown[]) : [];
+  const names = loaderNodeNames(json);
+  const nameOf = (i: number): string => {
+    const known = names.get(i);
+    if (known !== undefined) return known;
+    const def = nodesDef[i];
+    return isPlainObject(def) && typeof def['name'] === 'string' ? sanitizeRigNodeName(def['name']) : '';
+  };
+  const skinsDef = Array.isArray(json['skins']) ? (json['skins'] as unknown[]) : [];
+  if (skinsDef.length > 0) {
+    const skins: ModelSkinBones[] = [];
+    for (let si = 0; si < skinsDef.length; si += 1) {
+      const skin = skinsDef[si];
+      const joints = isPlainObject(skin) && Array.isArray(skin['joints']) ? (skin['joints'] as unknown[]) : null;
+      if (joints === null || joints.length === 0) return { ok: false, message: `skin ${si} lists no joints` };
+      const bad = joints.findIndex((j) => typeof j !== 'number' || !Number.isInteger(j) || j < 0 || j >= nodesDef.length);
+      if (bad >= 0) return { ok: false, message: `skin ${si} joint ${bad} names no node of the file` };
+      let inverseBinds: number[] | null;
+      if ((skin as Json)['inverseBindMatrices'] === undefined) {
+        inverseBinds = joints.flatMap(() => Array.from(mat4()));
+      } else {
+        const ibm = readAccessor(json, bin, (skin as Json)['inverseBindMatrices']);
+        inverseBinds = ibm !== null && ibm.size === 16 && ibm.data.length === joints.length * 16 ? ibm.data : null;
+      }
+      skins.push({ joints: joints.map((j) => nameOf(j as number)), inverseBinds });
+    }
+    return { ok: true, skins, fromNodes: false };
+  }
+  const meshless = nodesDef.every((n) => !isPlainObject(n) || n['mesh'] === undefined);
+  if (!meshless || nodesDef.length === 0) return { ok: true, skins: [], fromNodes: false };
+  // A bare skeleton: every node a bone, bound where it stands at rest.
+  const parentOf = new Map<number, number>();
+  nodesDef.forEach((n, i) => {
+    if (isPlainObject(n) && Array.isArray(n['children'])) for (const c of n['children'] as unknown[]) if (typeof c === 'number' && !parentOf.has(c)) parentOf.set(c, i);
+  });
+  const local = (i: number): number[] => {
+    const def = nodesDef[i];
+    const out = Array.from(mat4());
+    if (!isPlainObject(def)) return out;
+    const nums = (v: unknown, n: number): number[] | null => (Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x)) ? (v as number[]) : null);
+    const m = nums(def['matrix'], 16);
+    if (m !== null) return [...m];
+    return composeMat4(out, nums(def['translation'], 3) ?? [0, 0, 0], nums(def['rotation'], 4) ?? [0, 0, 0, 1], nums(def['scale'], 3) ?? [1, 1, 1]);
+  };
+  const world = new Map<number, number[]>();
+  const worldOf = (i: number, depth: number): number[] => {
+    const known = world.get(i);
+    if (known !== undefined) return known;
+    const parent = parentOf.get(i);
+    const own = local(i);
+    const w = parent === undefined || depth > 256 ? own : mulMat4(Array.from(mat4()), worldOf(parent, depth + 1), own);
+    world.set(i, w);
+    return w;
+  };
+  const inverseBinds: number[] = [];
+  for (let i = 0; i < nodesDef.length; i += 1) inverseBinds.push(...invertMat4(Array.from(mat4()), worldOf(i, 0)));
+  return { ok: true, skins: [{ joints: nodesDef.map((_, i) => nameOf(i)), inverseBinds }], fromNodes: true };
 }
 
 /** The addressable node names of a rig, in order (unnamed nodes left out). */
