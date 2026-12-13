@@ -352,7 +352,7 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 
 | Item | State |
 |---|---|
-| 58.0 | done — three r187 newest, D1450–D1499, Electron 45.7.0 zips cached and pinned (SHASUMS256.txt), switches and d.ts checked, check-deps reads the pin, COMMIT |
+| 58.0 | done — three r187 newest, D1450–D1499, Electron 45.7.0 zips cached and pinned (SHASUMS256.txt), switches and d.ts checked, check-deps reads the pin, faf396653 |
 | 58.1 | not started |
 | 58.2 | not started |
 | 58.3 | not started |
