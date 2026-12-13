@@ -1,6 +1,6 @@
 # Plan — phase 58: desktop export (Windows, Linux, Steam Deck)
 
-**Status: PROPOSED 2026-12-13, waits for the owner's approval.** Written from a read of main `a370fbdb` (57 merged and
+**Status: APPROVED 2026-12-13 by the owner (all §7b defaults stand).** Written from a read of main `a370fbdb` (57 merged and
 deployed). The format, protocol and security questions (§7a) went to the independent reviewer, the owner's delegate
 for them (register 2026-12-07); its verdict (approve with changes, 2026-12-13) is applied below. The owner answers only
 §7b. Lean run rules apply when it is built (owner 2026-12-10): one `tools/gate.sh check` before the merge, no close
@@ -338,6 +338,8 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
   to `backend/src/desktop/`, `zip-read.ts` reused, writer chunk sink (export zip bytes and route untouched);
   `electron-pin.json`; `ozone-platform=x11`, `flags.txt`; `tl_export` cut to §10; items cut to seven (old 58.2 merged
   into 58.4, now 58.0–58.6); §7b Q1/Q2 defaults changed.
+
+- 2026-12-13 (owner): plan APPROVED; all five §7b defaults stand; build it.
 
 ## Progress
 
