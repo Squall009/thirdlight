@@ -127,7 +127,8 @@ the browser granted it.
   `input`: the action, optional `device`, `index`, `part`, `policy`),
   `cancelRebind` or `resetBindings`; `{action:jump}` in a text shows the
   action's glyph for the device in use, in a dialogue line too (one
-  character of its typewriter reveal). A document's text may name only the
+  character of its typewriter reveal); a pad axis reads as its stick ("Right stick", where the controls screen and
+  `ctx.input.glyph` say "Right stick X"). A document's text may name only the
   project's actions (the engine's defaults while it has no input settings):
   `setUiDocument` refuses another by name, and input settings that drop an
   action a text names are refused the same way; `$flow.input.actions` lists every

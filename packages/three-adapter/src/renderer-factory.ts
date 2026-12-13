@@ -192,6 +192,21 @@ export async function probeWebGpu(gpu: GpuLike | undefined, secureContext: boole
   }
 }
 
+/** What an exported game says before the browser's reason when it cannot start WebGPU. */
+export const NEEDS_WEBGPU = 'This game needs WebGPU';
+
+/**
+ * An exported game draws only with WebGPU (its voxel worlds have no WebGL 2 path): null when WebGPU starts here,
+ * else what the page says instead of starting (with the browser's reason). The probe's device is let go: the
+ * renderer asks for its own.
+ */
+export async function exportWebGpuCheck(gpu: GpuLike | undefined, secureContext: boolean, probe: (gpu: GpuLike | undefined, secureContext: boolean) => Promise<WebGpuProbe> = probeWebGpu): Promise<string | null> {
+  const r = await probe(gpu, secureContext);
+  if (!r.ok) return `${NEEDS_WEBGPU}: ${r.reason}.`;
+  r.device.destroy?.();
+  return null;
+}
+
 /** Which backend a preference gets, given the probe (pure; the probe is null for `webgl2`). */
 export function decideBackend(preference: RendererPreference, probe: WebGpuProbe | null): { backend: RendererBackend; reason: string } {
   if (preference === 'webgl2') return { backend: 'webgl2', reason: 'WebGPURenderer on its WebGL 2 backend' };

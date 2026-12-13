@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { RelayActionSource, type RelayUiEdgeName } from '@thirdlight/game-host';
+import { RelayActionSource, RelayUiEdges } from '@thirdlight/game-host';
 import { attachBrowserInput } from '@thirdlight/input';
 import { recordingText, type ActionFrame } from '@thirdlight/runtime';
 
@@ -90,12 +90,11 @@ describe('the pad keyboard: a password typed with pad frames only', () => {
     const win = { ...target, document: target, isSecureContext: true };
     const browser = attachBrowserInput(target as unknown as EventTarget, { window: win as unknown as Window, document: target as unknown as Document, navigator: {} as Navigator, getGamepads: () => [], inputConfig: CONFIG });
     const relay = new RelayActionSource(browser);
-    const edges: RelayUiEdgeName[] = [];
+    const edges = new RelayUiEdges();
     relay.setEffectSink((e) => {
-      if (e.kind === 'ui') edges.push(...e.edges);
+      if (e.kind === 'ui') edges.push(e.edges);
       else if (e.kind === 'virtualPad') browser.useVirtualPad();
     });
-    const NO = { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
     const holds: boolean[] = [];
     // The game page's input over the relay (relayedInput): one relayed edge a frame, the hold to both.
     const input = {
@@ -104,11 +103,7 @@ describe('the pad keyboard: a password typed with pad frames only', () => {
       sampleMenu: () => browser.sampleMenu(),
       markConfirmConsumed: () => browser.markConfirmConsumed(),
       dispose: () => browser.dispose(),
-      sampleUi: () => {
-        const physical = browser.sampleUi();
-        const edge = edges.shift();
-        return edge === undefined ? physical : { ...NO, [edge]: true };
-      },
+      sampleUi: (drop?: boolean) => edges.sample(browser.sampleUi(drop), drop === true),
       holdPad: (on: boolean) => {
         holds.push(on);
         browser.holdPad(on);

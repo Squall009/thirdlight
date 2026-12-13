@@ -84,7 +84,7 @@ import { createPausePanel, type PausePanel } from './pause-panel';
 import { createShellController, type ShellController } from './shell';
 import { createReadAhead } from './scene-read-ahead';
 import { isPlainObject } from '@thirdlight/shared';
-import { gamepadFamily, glyphDataUrl, padButtonGlyph } from './glyphs';
+import { gamepadFamily, glyphDataUrl, padButtonGlyph, promptLabel } from './glyphs';
 import type {
   DialogueObservation,
   GameControlAction,
@@ -400,9 +400,13 @@ function cameraObservation(rt: Runtime): { camera?: CameraViewInfo } {
   return c === null ? {} : { camera: c };
 }
 
-/** The pad keyboard's link to the input: whether a pad is the device used last, the typing pad's hold, its glyphs. */
-function padKeyboardInput(input: HostInputOwner): Pick<UiLayerDeps, 'padInUse' | 'holdPad' | 'padGlyph'> {
+/**
+ * The UI's links to the input: whether a pad is the device used last, the pad keyboard's typing pad hold and glyphs,
+ * and the game surface a text field gives the keyboard back to.
+ */
+function padKeyboardInput(input: HostInputOwner, focusGame: (() => void) | undefined): Pick<UiLayerDeps, 'padInUse' | 'holdPad' | 'padGlyph' | 'focusGame'> {
   return {
+    ...(focusGame !== undefined ? { focusGame } : {}),
     padInUse: () => input.activeDevice?.() === 'gamepad',
     holdPad: (on) => input.holdPad?.(on),
     padGlyph: (button) => {
@@ -876,10 +880,10 @@ export function createGameHost(config: GameHostConfig): GameHost {
       const rest = uiFocus ? uiLayer!.handleEdges(raw) : raw;
       if (rest.pause) setScenePause(!scenePaused);
       else if (pausePanel?.shown === true) pausePanel.handleEdges(rest);
-    } else if (uiFocus) {
-      const edges = config.input.sampleUi?.();
-      if (edges !== undefined) uiLayer!.handleEdges(edges);
-      else if (menu.confirm) uiLayer!.handleEdges({ up: false, down: false, left: false, right: false, submit: true, cancel: false, pause: false });
+    } else {
+      // Read every frame, dropped without a focused document: a press belongs to what had the focus when it went down.
+      const edges = config.input.sampleUi?.(!uiFocus) ?? (menu.confirm ? { up: false, down: false, left: false, right: false, submit: true, cancel: false, pause: false } : undefined);
+      if (uiFocus && edges !== undefined) uiLayer!.handleEdges(edges);
     }
     if (menu.mute) {
       const st = config.audio.status();
@@ -1114,7 +1118,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...(config.lookupAsset !== undefined ? { lookupPath: (assetId: string) => config.lookupAsset!(assetId).then((r) => r?.path) } : {}),
         readArtifact: config.readArtifact,
         resources: assets.resources,
-        ...padKeyboardInput(config.input),
+        ...padKeyboardInput(config.input, config.focusGame),
         queueEvent: (event) => {
           const r = rt.queueUiEvent?.(event);
           if (r !== undefined && r.ok === false) console.warn('[game-host] UI event refused:', r.error.message);
@@ -1166,7 +1170,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
           ? {
               glyph: (action: string) => {
                 const g = bindings?.glyph(action) ?? null;
-                return g === null || bindings === null ? null : { label: g.label, icon: g.icon, url: bindings.glyphImage(g) };
+                return g === null || bindings === null ? null : { label: promptLabel(g), icon: g.icon, url: bindings.glyphImage(g) };
               },
               glyphKey: () => String(bindings?.revision() ?? 0),
             }

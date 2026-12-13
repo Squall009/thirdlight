@@ -236,6 +236,11 @@ export class ProjectedDecals {
     }
   }
 
+  /** The box of table row `row` (undefined: a row not in use). */
+  boxAt(row: number): DecalHitBox | undefined {
+    return this.boxes[row];
+  }
+
   /** Decals whose boxes are held. */
   get count(): number {
     return this.live;
@@ -337,13 +342,8 @@ export class ProjectedDecals {
 
   private test(object: THREE.Object3D, known: Seen): boolean {
     const sphere = known.sphere;
-    if (sphere !== null) {
-      // Its world bounds first: the changes it is brought up to date through are tested against them.
-      _centre.copy(sphere.center).applyMatrix4(object.matrixWorld);
-      const r = sphere.radius * object.matrixWorld.getMaxScaleOnAxis();
-      known.lo = [_centre.x - r, _centre.y - r, _centre.z - r];
-      known.hi = [_centre.x + r, _centre.y + r, _centre.z + r];
-    }
+    // Its world bounds first: the changes it is brought up to date through are tested against them.
+    if (sphere !== null) worldBoundsOf(object, sphere, known.lo, known.hi);
     if ((known.layers & this.layerUnion) === 0) return false;
     if (sphere === null) return true;
     // The decals too large for the coarse grid first, then the grid's (or every decal, for an object too large for it).
@@ -406,11 +406,23 @@ function coarseCells(min: readonly number[], max: readonly number[]): number[] |
 }
 
 /** Whether decal box `b` can mark an object (its bounds `lo`–`hi`, its layers). */
-function meets(b: DecalHitBox, o: { readonly lo: readonly number[]; readonly hi: readonly number[]; readonly layers: number }): boolean {
+export function meets(b: DecalHitBox, o: { readonly lo: readonly number[]; readonly hi: readonly number[]; readonly layers: number }): boolean {
   return (b.layerMask & o.layers) !== 0 && b.min[0]! <= o.hi[0]! && b.max[0]! >= o.lo[0]! && b.min[1]! <= o.hi[1]! && b.max[1]! >= o.lo[1]! && b.min[2]! <= o.hi[2]! && b.max[2]! >= o.lo[2]!;
 }
 
 const _centre = new THREE.Vector3();
+
+/** An object's world bounds (`lo`, `hi`, written) from its own-space sphere: the box round the sphere it reaches. */
+export function worldBoundsOf(object: THREE.Object3D, sphere: THREE.Sphere, lo: number[], hi: number[]): void {
+  _centre.copy(sphere.center).applyMatrix4(object.matrixWorld);
+  const r = sphere.radius * object.matrixWorld.getMaxScaleOnAxis();
+  lo[0] = _centre.x - r;
+  lo[1] = _centre.y - r;
+  lo[2] = _centre.z - r;
+  hi[0] = _centre.x + r;
+  hi[1] = _centre.y + r;
+  hi[2] = _centre.z + r;
+}
 
 /** What an object's last hit test saw (its matrix, bounds and layers, its world bounds) and found. */
 interface Seen {
@@ -425,7 +437,7 @@ interface Seen {
 }
 
 /** An object's bounds in its own space: an instanced draw's over its instances, else its geometry's (null: none). */
-function boundsOf(object: THREE.Object3D): THREE.Sphere | null {
+export function boundsOf(object: THREE.Object3D): THREE.Sphere | null {
   const own = (object as THREE.InstancedMesh).boundingSphere;
   if (own !== null && own !== undefined) return own;
   const g = (object as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
@@ -493,7 +505,7 @@ export function decalVariant(material: THREE.Material, decals: ProjectedDecals, 
  * or a plain one three converts, copying the variant's mark with its values)
  * that is not a mesh decal.
  */
-function receives(material: THREE.Material): boolean {
+export function receivesDecals(material: THREE.Material): boolean {
   return isLit(material) && decalDrawOf(material) === null;
 }
 
@@ -685,7 +697,7 @@ const blends = new WeakMap<object, DecalBlend>();
 /** The decals a build of `material` blends in (null: three's own steps). */
 function decalsFor(material: THREE.NodeMaterial, builder: N): ProjectedDecals | null {
   const d = (material as unknown as Record<string, unknown>)[VARIANT_DECALS] as ProjectedDecals | undefined;
-  if (d === undefined || !receives(material)) return null;
+  if (d === undefined || !receivesDecals(material)) return null;
   const object = builder.object as THREE.Object3D | undefined;
   if (object === undefined || (object as THREE.Points).isPoints === true || (object as THREE.Line).isLine === true || (object as THREE.Sprite).isSprite === true) return null;
   return d;
@@ -782,7 +794,7 @@ export function registerProjectedDecals(renderer: { renderObject: RenderObjectFn
       seen = attachments;
     }
     const d = scene.overrideMaterial === null ? lastDecals : undefined;
-    if (d !== undefined && receives(material) && d.hits(object)) {
+    if (d !== undefined && receivesDecals(material) && d.hits(object)) {
       const v = decalVariant(material, d, renderCallOf(this));
       d.draws += 1;
       base.call(this, object, scene, camera, geometry, v, group, lightsNode, clippingContext, passId);

@@ -49,7 +49,7 @@ export function shippedVoxelPorts(o: ShippedVoxelPortsOptions): VoxelWorldPorts 
       if (w === undefined) throw new Error(`voxel world ${world} is not part of this build`);
       const regions = shippedChunkSource(w, async (f) => new Uint8Array(await read(f.digest)));
       const create = o.createWorker ?? (() => eventTargetWorker(new (globalThis as unknown as { Worker: new (url: string, options: { name: string }) => Parameters<typeof eventTargetWorker>[0] }).Worker(o.workerUrl, { name: `thirdlight-voxels ${world}` })));
-      const pool = new WorkerPool({ size: o.workers ?? defaultVoxelWorkers(), create, ...STREAM_POOL_SETTINGS });
+      const pool = new WorkerPool({ size: o.workers ?? defaultVoxelWorkers(), create, script: o.workerUrl, ...STREAM_POOL_SETTINGS });
       const sea = await shippedSea(w, options, read).catch((e: unknown) => {
         pool.close();
         throw e;

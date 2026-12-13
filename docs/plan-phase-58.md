@@ -261,6 +261,7 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
    serving the boot check. Open: `worker-src blob:`; the CSP in the web export too; SharedArrayBuffer by a feature
    switch. **Ruling: approved with a wider CSP** (blob/data for workers, images, fonts, media, connect; §3b);
    desktop-only; isolation only, no feature switch (the game falls back).
+   Fix batch 5: `'unsafe-eval'` only when the build ships the Basis transcoder, reviewer's call.
 3. **R3 — sandbox and Linux GPU.** Default: sandbox on, `--no-sandbox` only where namespaces are restricted;
    `enable-unsafe-webgpu` + `enable-features=Vulkan` + `ignore-gpu-blocklist`. **Ruling:** sandbox on, `--no-sandbox`
    as fallback on four named checks (§3c); `run.sh` `cd`s to its real folder and `exec`s; no AppArmor note;

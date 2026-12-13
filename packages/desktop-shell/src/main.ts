@@ -61,7 +61,7 @@ function start(cfg: ShellConfig): void {
     const ses = session.defaultSession;
     const root = join(app.getAppPath(), 'game');
     const fs = nodeServeFs();
-    protocol.handle(GAME_SCHEME, (req) => serveRequest(req, { root, fs, host: GAME_HOST }));
+    protocol.handle(GAME_SCHEME, (req) => serveRequest(req, { root, fs, host: GAME_HOST, allowEval: cfg.allowEval }));
     ses.setPermissionRequestHandler((_wc, permission, done) => done(allowPermission(permission)));
     ses.setPermissionCheckHandler((_wc, permission) => allowPermission(permission));
     ses.webRequest.onBeforeRequest({ urls: [...DENIED_URL_PATTERNS] }, (details, done) => done({ cancel: denyRequest(details.url) }));

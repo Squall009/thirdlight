@@ -22,6 +22,8 @@ export {
   createRenderer,
   decideBackend,
   DEFAULT_RENDERER_PREFERENCE,
+  exportWebGpuCheck,
+  NEEDS_WEBGPU,
   isNodeRenderer,
   MAX_RENDERER_RECOVERIES,
   pageSearch,

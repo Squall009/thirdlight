@@ -5,7 +5,7 @@
 import { join } from 'node:path';
 
 /** The `app.json` version this shell reads. */
-export const SHELL_VERSION = 1;
+export const SHELL_VERSION = 2;
 
 export interface ShellConfig {
   /** The project id: the saves folder's name and the export's `localStorage` key. */
@@ -16,10 +16,12 @@ export interface ShellConfig {
   readonly buildId: string;
   /** The export's `debug_console`: F12 opens devtools and the shell logs to stdout. */
   readonly debug: boolean;
+  /** The build ships three's Basis transcoder: the page's policy lets scripts build functions at run time. */
+  readonly allowEval: boolean;
   readonly shellVersion: number;
 }
 
-const FIELDS = ['projectId', 'name', 'revision', 'buildId', 'debug', 'shellVersion'];
+const FIELDS = ['projectId', 'name', 'revision', 'buildId', 'debug', 'allowEval', 'shellVersion'];
 
 /** Parse and check `app.json`. */
 export function parseShellConfig(text: string): { ok: true; value: ShellConfig } | { ok: false; message: string } {
@@ -34,13 +36,14 @@ export function parseShellConfig(text: string): { ok: true; value: ShellConfig }
   if (o['shellVersion'] !== SHELL_VERSION) return { ok: false, message: `app.json is shell version ${String(o['shellVersion'])}; this shell reads ${SHELL_VERSION}` };
   const unknown = Object.keys(o).filter((k) => !FIELDS.includes(k));
   if (unknown.length > 0) return { ok: false, message: `app.json has unknown field(s): ${unknown.join(', ')}` };
-  const { projectId, name, revision, buildId, debug } = o;
+  const { projectId, name, revision, buildId, debug, allowEval } = o;
   if (typeof projectId !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(projectId)) return { ok: false, message: 'app.json: projectId is not a project id' };
   if (typeof name !== 'string' || !/^[A-Za-z0-9 _-]{1,64}$/.test(name)) return { ok: false, message: 'app.json: name must be 1–64 of A–Z, a–z, 0–9, space, _ and -' };
   if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) return { ok: false, message: 'app.json: revision is not a revision' };
   if (typeof buildId !== 'string' || buildId === '') return { ok: false, message: 'app.json: buildId is missing' };
   if (typeof debug !== 'boolean') return { ok: false, message: 'app.json: debug is not true or false' };
-  return { ok: true, value: { projectId, name, revision, buildId, debug, shellVersion: SHELL_VERSION } };
+  if (typeof allowEval !== 'boolean') return { ok: false, message: 'app.json: allowEval is not true or false' };
+  return { ok: true, value: { projectId, name, revision, buildId, debug, allowEval, shellVersion: SHELL_VERSION } };
 }
 
 /**

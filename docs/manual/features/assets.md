@@ -193,7 +193,8 @@ license row in `meta.json`) only when one of its models needs it. Both run in
 Web Workers, so the Play preview allows `worker-src blob:`; the Basis
 transcoder also builds functions at run time, so a Play whose models carry a
 KTX2 texture is served with `'unsafe-eval'` added to its script policy (other
-Plays are not).
+Plays are not); a desktop build's page has it only when the build ships the
+Basis transcoder (its scripts still come from the game's folder only).
 
 ## KTX2 textures
 

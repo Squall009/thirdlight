@@ -12,7 +12,9 @@ import { DECAL_CELL_BUDGET, DECAL_TRANSIENT_BUDGET, DECAL_TRANSIENT_FADE_SECONDS
 import { DECAL_ROW_TEXELS, decalRowsAt, type DecalIndex } from './decal-index';
 import { createDecalProjectors, type DecalRequestLike } from './decal-projectors';
 import { createMaterialLibrary } from './material-library';
-import { ProjectedDecals, projectedDecalsOf } from './projected-decals';
+import { INSTANCE_SET_KEY } from './instancing';
+import { DECAL_LAYERS_KEY, ProjectedDecals, projectedDecalsOf } from './projected-decals';
+import { VOXEL_CHUNK_KEY } from './voxel-chunk-view';
 import { settle, testTexture } from './test-wgsl';
 
 /** A renderer that draws nothing (the view's pages need a GPU: the table and index are what these read). */
@@ -264,5 +266,69 @@ describe('the objects a changed decal can reach', () => {
     expect(decals.hits(a)).toBe(false);
     expect(decals.hits(b)).toBe(false);
     expect(decals.count).toBe(0);
+  });
+});
+
+describe('what each decal marks (diagnostics reach)', () => {
+  it('counts the receivers a decal reaches by kind and names why one marks nothing', async () => {
+    const { h, scene } = await host();
+    const lit = new THREE.MeshStandardMaterial();
+    const add = (x: number, y: number, size: number, mark?: (m: THREE.Mesh) => void): THREE.Mesh => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(size, 0.2, size), lit);
+      m.position.set(x, y, 0);
+      mark?.(m);
+      scene.add(m);
+      return m;
+    };
+    // A voxel floor chunk and an instance-set tile, a box standing on each (TOP's scene); a character with no layers.
+    add(0, -0.1, 8, (m) => (m.userData[VOXEL_CHUNK_KEY] = '0,0,0'));
+    add(20, -0.1, 2, (m) => (m.userData[INSTANCE_SET_KEY] = true));
+    const boxA = add(0, 0.5, 1);
+    const boxB = add(20, 0.5, 1);
+    add(40, 0, 1, (m) => (m.userData[DECAL_LAYERS_KEY] = 0));
+    add(60, 0, 1, (m) => (m.userData[DECAL_LAYERS_KEY] = 1));
+    const objects = new Map<string, THREE.Object3D>([['a', boxA], ['b', boxB]]);
+    const ring = { size: [1.7, 1.7, 1.7], material: 'stain' };
+    h.beforeFrame(
+      renderer,
+      [
+        spawnAt(1, 0, { entityId: 'a', position: [0, -0.5, 0], decal: ring }),
+        spawnAt(2, 0, { entityId: 'b', position: [0, -0.5, 0], decal: ring }),
+        spawnAt(3, 100),
+        spawnAt(4, 40),
+        spawnAt(5, 60, { decal: { size: [1, 1, 1], material: 'stain', layers: 2 } }),
+        spawnAt(6, 0, { position: [0, 0, 0], decal: { size: [1, 1, 1], material: 'stain', opacity: { albedo: 0 } } }),
+      ],
+      (id) => objects.get(id) ?? null,
+    );
+    const o = h.observe();
+    expect(o.drawn).toBe(6);
+    const byId = new Map(o.reach.map((r) => [r.id, r]));
+    expect(byId.get('#1')).toMatchObject({ handle: 1, on: 'a', receivers: { voxel: 1, instances: 0, meshes: 1 }, reason: null });
+    expect(byId.get('#2')).toMatchObject({ handle: 2, on: 'b', receivers: { voxel: 0, instances: 1, meshes: 1 }, reason: null });
+    expect(byId.get('#3')).toMatchObject({ receivers: { voxel: 0, instances: 0, meshes: 0 }, reason: 'no_receiver_in_box' });
+    expect(byId.get('#4')!.reason).toBe('receiver_not_in_layers');
+    expect(byId.get('#5')!.reason).toBe('receiver_not_in_layers');
+    expect(byId.get('#6')).toMatchObject({ receivers: { voxel: 1, meshes: 1 }, reason: 'page_layer_empty' });
+    expect(o.marking).toBe(2);
+    expect(o.markingNothing).toBe(4);
+    // Those marking nothing are listed first.
+    expect(o.reach.slice(0, 4).every((r) => r.reason !== null)).toBe(true);
+    // A hidden receiver is not drawn: it marks nothing then.
+    boxB.parent!.children.filter((c) => c.userData[INSTANCE_SET_KEY] === true).forEach((c) => (c.visible = false));
+    boxB.visible = false;
+    expect(h.observe().reach.find((r) => r.id === '#2')!.reason).toBe('no_receiver_in_box');
+    h.dispose();
+  });
+
+  it('a decal whose image has not arrived is named, not counted as drawn', async () => {
+    const library = createMaterialLibrary({ loadTexture: () => new Promise<never>(() => undefined) });
+    library.setMaterials([{ materialId: 'late', name: 'late', shader: 'decal', params: {}, textures: { map: 'tex' } }]);
+    const scene = new THREE.Scene();
+    const h = createDecalProjectors({ scene, materialOf: (k, id) => library.projectedDecal!(k, id) });
+    h.set('d', new THREE.Object3D(), { size: [1, 1, 1], material: 'late' });
+    h.beforeFrame(renderer);
+    expect(h.observe()).toMatchObject({ decals: 1, drawn: 0, marking: 0, markingNothing: 1, reach: [{ id: 'd', reason: 'image_not_arrived' }] });
+    h.dispose();
   });
 });

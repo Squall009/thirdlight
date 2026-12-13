@@ -113,7 +113,7 @@ import {
   type ManifestContentFileRowLike,
   type ManifestSceneRow,
   type RelayEffect,
-  type RelayUiEdgeName,
+  RelayUiEdges,
   type RemoteSimulation,
   type SimPipelineStats,
   type RuntimeCatalog,
@@ -135,6 +135,9 @@ import { linkTransport } from './net-link';
 import { socketTransport } from './net-socket';
 
 /** The runtime-content manifest as a game page reads it (the catalog's blocks already folded in by `openRuntimeContent`). */
+// An exported game's start checks WebGPU before it loads anything (the bundle reaches three-adapter only through here).
+export { exportWebGpuCheck } from '@thirdlight/three-adapter';
+
 export interface GamePageManifest {
   manifestVersion: number;
   type: string;
@@ -764,14 +767,13 @@ function runtimeSnapshotOf(authored: RuntimeSnapshot, content: RuntimeContent<Ga
  * (or the underlying error) after releasing everything it attached.
  */
 type BrowserInput = ReturnType<typeof attachBrowserInput>;
-const NO_EDGES = { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
 
 /**
  * The input exercise's input: its frames replace the physical input step by
  * step, its UI edges and clicks are applied at the next host frames (the
  * menu channel is read every frame); everything else is the browser's.
  */
-function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: { readonly clicks: string[]; readonly edges: RelayUiEdgeName[]; readonly host: { current: GameHost | null }; readonly access: { current: SimAccess | null }; configured(c: InputConfigLike): void }): GameHostConfig['input'] {
+function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: { readonly clicks: string[]; readonly edges: RelayUiEdges; readonly host: { current: GameHost | null }; readonly access: { current: SimAccess | null }; configured(c: InputConfigLike): void }): GameHostConfig['input'] {
   return {
     sample: (stepIndex: number) => relay.sample(stepIndex),
     record: (frame) => relay.record(frame),
@@ -788,11 +790,7 @@ function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: {
       r.access.current?.relayHoldPad(on);
     },
     dispose: () => browserInput.dispose(),
-    sampleUi: () => {
-      const physical = browserInput.sampleUi();
-      const edge = r.edges.shift();
-      return edge === undefined ? physical : { ...NO_EDGES, [edge]: true };
-    },
+    sampleUi: (drop?: boolean) => r.edges.sample(browserInput.sampleUi(drop), drop === true),
     captureKey: (cb: (code: string | null) => void) => browserInput.captureKey(cb),
     capturePadButton: (cb: (button: number | null) => void) => browserInput.capturePadButton(cb),
     configure: (c: InputConfigLike) => {
@@ -811,11 +809,11 @@ function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: {
 }
 
 /** Where the input exercise's effects go on the page: clicks and UI edges to the next host frames, a virtual pad's use to the input owner. */
-function relayEffectSink(clicks: string[], edges: RelayUiEdgeName[], browserInput: BrowserInput): (e: RelayEffect) => void {
+function relayEffectSink(clicks: string[], edges: RelayUiEdges, browserInput: BrowserInput): (e: RelayEffect) => void {
   return (e) => {
     if (e.kind === 'click') clicks.push(e.key);
     else if (e.kind === 'virtualPad') browserInput.useVirtualPad();
-    else for (const edge of e.edges) if (edges.length < 64) edges.push(edge);
+    else edges.push(e.edges);
   };
 }
 
@@ -1259,7 +1257,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     // The input exercise's relay: frames replace the physical input step by step; its UI edges
     // and clicks are applied at the next host frames (the menu channel is read every frame).
     const relay = o.relay === true ? new RelayActionSource(browserInput) : null;
-    const relayEdges: RelayUiEdgeName[] = [];
+    const relayEdges = new RelayUiEdges();
     const relayClicks: string[] = [];
     const hostRef: { current: GameHost | null } = { current: null };
     const accessRef: { current: SimAccess | null } = { current: null };
@@ -1380,7 +1378,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       projectAudio: () => audioFiles.projectAudio(),
       // How audio sources are heard (the audio_spatial setting; unset: by the side-view distance when the game starts on a scene's plane, else panned).
       audioSpatial: audioSpatialOf(settings, startPlaneOf(manifest.scenes)),
-      ...(o.debugConsole ? { debugConsole: true, focusGame: () => o.canvas.focus() } : {}),
+      ...(o.debugConsole ? { debugConsole: true } : {}), focusGame: () => o.canvas.focus(),
       ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}),
       ...(startVariables !== undefined ? { variables: startVariables } : {}),
       ...(o.start?.options !== undefined ? { start: o.start.options } : {}),

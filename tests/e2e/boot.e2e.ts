@@ -14,10 +14,12 @@
  * "Nothing errors": no console error, no uncaught page error, no request
  * that failed or answered 4xx/5xx, on every page a test opens.
  */
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { BASIS_TRANSCODER_PATH } from '@thirdlight/exporter';
 import { chunkGrid, createWorldStore } from '@thirdlight/voxel';
 import { VOXEL_WORLDS_FOLDER, writeVoxelWorld } from '@thirdlight/workspace';
 
@@ -160,10 +162,12 @@ test('5. the export runs on its own, served statically with the backend stopped'
   const res = await be.admin(`projects/${be.projectId}/export`);
   expect(res.status, JSON.stringify(res.json).slice(0, 400)).toBe(200);
   await be.halt();
-  // Served through the desktop shell's handler, so its headers and CSP are what Chromium runs the export under.
+  // Served through the desktop shell's handler, so its headers and CSP are what Chromium runs the export under (the
+  // policy a desktop build of this export would get: 'unsafe-eval' only when it ships the Basis transcoder).
   const gameRoot = join(be.exportRoot, String(res.json.outputDir));
   const fs = nodeServeFs();
-  const site = await serveDir(gameRoot, { handler: (req) => serveRequest(req, { root: gameRoot, fs }) });
+  const allowEval = existsSync(join(gameRoot, BASIS_TRANSCODER_PATH));
+  const site = await serveDir(gameRoot, { handler: (req) => serveRequest(req, { root: gameRoot, fs, allowEval }) });
   const errors = watch(page);
   const outside: string[] = [];
   page.on('request', (r) => {

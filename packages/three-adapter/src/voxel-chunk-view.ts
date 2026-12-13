@@ -193,6 +193,9 @@ export type VoxelChunkDraw = Pick<JoinedDraw, 'instances' | 'solid' | 'materials
 /** `mesh.userData[VOXEL_CASTER_KEY]`: a chunk's plain shadow caster (drawn only by the shadow cameras, for its relief mesh). */
 export const VOXEL_CASTER_KEY = '__tlVoxelCaster';
 
+/** `mesh.userData[VOXEL_CHUNK_KEY]`: a voxel chunk's surface draw (its chunk's key). */
+export const VOXEL_CHUNK_KEY = 'voxelChunk';
+
 /**
  * The plain casters' material: nothing but depth is read from it (three's
  * shadow pass draws its back faces, as for every front-sided surface), so no
@@ -674,7 +677,7 @@ export class VoxelChunkView {
       mesh.matrixAutoUpdate = false;
       mesh.castShadow = mesh.receiveShadow = this.shadows;
       castStatic(this.statics, mesh);
-      mesh.userData['voxelChunk'] = key;
+      mesh.userData[VOXEL_CHUNK_KEY] = key;
       mesh.userData['voxelLevel'] = level;
       // A room's walls and roof: while a see-through subject stands in a room, it thins or is cut only round that room.
       mesh.userData[SEE_THROUGH_ROOM_DRAW_KEY] = true;

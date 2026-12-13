@@ -76,6 +76,8 @@ export interface VoxelWorldsView {
   /** The winds scripts set, their shares this step (absent or null: none). */
   windBlend?(): WindBlendView | null;
   warn(message: string): void;
+  /** A Problems line for the author (absent: warnings only). */
+  problem?(code: string, message: string): void;
 }
 
 /** A prop marked `affectsLighting`: its components, and the world transform its stamp was made at. */
@@ -393,6 +395,7 @@ export class RuntimeVoxels {
         reachAnswered: (a) => this.reachAnswers.push(a),
         nextQuery: () => ++this.querySeq,
         warn: (m) => this.view.warn(m),
+        problem: (code, m) => this.view.problem?.(code, m),
       }, () => ++this.editSeq, this.materials);
       this.worlds.set(c.world, { host, objects: [e.id] });
       this.watersDirty = true;

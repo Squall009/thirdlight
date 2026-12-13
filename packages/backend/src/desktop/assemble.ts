@@ -13,7 +13,7 @@ import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { createInflateRaw } from 'node:zlib';
-import { digestEmittedClosure, EXPORT_FILES_OUTSIDE_DIGEST, textPatternCounts } from '@thirdlight/exporter';
+import { BASIS_TRANSCODER_PATH, digestEmittedClosure, EXPORT_FILES_OUTSIDE_DIGEST, textPatternCounts } from '@thirdlight/exporter';
 import { zipEntries, zipRaw, type ZipEntry } from '../zip-read';
 import { deflatedPayload, fileZipSink, ZipWriter } from '../zip-write';
 import { writeTarGz, type TarEntry } from './tar-write';
@@ -104,6 +104,8 @@ interface CheckedExport {
   readonly revision: number;
   readonly buildId: string;
   readonly debug: boolean;
+  /** The export ships three's Basis transcoder, which needs `'unsafe-eval'` in the shell's policy. */
+  readonly basis: boolean;
   /** Every file of the folder (relative, sorted) with its size. */
   readonly files: { rel: string; bytes: number }[];
 }
@@ -136,14 +138,14 @@ async function checkExport(dir: string): Promise<CheckedExport> {
   }
   const found = digestEmittedClosure(rows);
   if (found !== outputDigest) throw new BuildRefused('desktop_export_mismatch', `the export's files are not the ones it recorded (digest ${found.slice(0, 12)}…, recorded ${outputDigest.slice(0, 12)}…)`);
-  return { projectId, revision, buildId, debug: manifest.settings?.['debug_console'] === 1, files };
+  return { projectId, revision, buildId, debug: manifest.settings?.['debug_console'] === 1, basis: files.some((f) => f.rel === BASIS_TRANSCODER_PATH), files };
 }
 
 /** The shell's files of a build, beside the program and in `resources/app`, by their path under the top folder. */
 function shellFiles(platform: DesktopPlatform, names: GameNames, ex: CheckedExport, bundle: string): { name: string; text: string; mode: number }[] {
   const version = SHELL_VERSION_RE.exec(bundle);
   if (version === null) throw new BuildRefused('desktop_build_failed', 'the shell bundle does not name the app.json version it reads');
-  const app = { projectId: ex.projectId, name: names.display, revision: ex.revision, buildId: ex.buildId, debug: ex.debug, shellVersion: Number(version[1]) };
+  const app = { projectId: ex.projectId, name: names.display, revision: ex.revision, buildId: ex.buildId, debug: ex.debug, allowEval: ex.basis, shellVersion: Number(version[1]) };
   const pkg = { name: ex.projectId, productName: names.display, version: `1.0.${ex.revision}`, private: true, main: 'main.cjs' };
   const files = [
     { name: 'resources/app/main.cjs', text: bundle, mode: PLAIN },

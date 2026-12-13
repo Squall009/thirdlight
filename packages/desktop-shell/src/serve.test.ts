@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { nodeServeFs, serveRequest, SHELL_CSP, SHELL_HEADERS, type ServeFs } from './serve';
+import { nodeServeFs, serveRequest, shellCsp, shellHeaders, type ServeFs } from './serve';
 
 /** Test roots on disk, never under /tmp (RAM on this host). */
 function testBase(): string {
@@ -35,10 +35,10 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
-const get = (path: string, method = 'GET'): Promise<Response> => serveRequest({ method, url: `tlgame://game${path}` }, { root, fs, host: 'game' });
+const get = (path: string, method = 'GET', allowEval = false): Promise<Response> => serveRequest({ method, url: `tlgame://game${path}` }, { root, fs, host: 'game', allowEval });
 
-function expectShellHeaders(res: Response): void {
-  for (const [k, v] of Object.entries(SHELL_HEADERS)) expect(res.headers.get(k), k).toBe(v);
+function expectShellHeaders(res: Response, allowEval = false): void {
+  for (const [k, v] of Object.entries(shellHeaders(allowEval))) expect(res.headers.get(k), k).toBe(v);
 }
 
 describe('serve: the desktop shell answers one request for the game folder', () => {
@@ -53,9 +53,17 @@ describe('serve: the desktop shell answers one request for the game folder', () 
     expect(res.headers.get('cross-origin-embedder-policy')).toBe('require-corp');
     expect(res.headers.get('cross-origin-resource-policy')).toBe('same-origin');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-    expect(SHELL_CSP).toContain("script-src 'self' 'wasm-unsafe-eval'");
-    expect(SHELL_CSP).toContain('connect-src \'self\' blob: data: wss:');
-    expect(SHELL_CSP).not.toMatch(/ 'unsafe-eval'/);
+    // A build without the Basis transcoder never lets scripts build functions at run time.
+    expect(shellCsp(false)).toContain("script-src 'self' 'wasm-unsafe-eval';");
+    expect(shellCsp(false)).not.toMatch(/ 'unsafe-eval'/);
+    expect(shellCsp(false)).toContain('connect-src \'self\' blob: data: wss:');
+    // The transcoder every KTX2 texture goes through builds functions at run time: a build that ships it allows that,
+    // and nothing else of the policy changes.
+    const evalRes = await get('/js/main.js', 'GET', true);
+    expectShellHeaders(evalRes, true);
+    expect(evalRes.headers.get('content-security-policy')).toContain("script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval';");
+    expect(shellCsp(true).replace(" 'unsafe-eval'", '')).toBe(shellCsp(false));
+    expect((await get('/missing', 'GET', true)).headers.get('content-security-policy')).toBe(shellCsp(true));
     const wasm = await get('/data/a.wasm');
     expect(wasm.headers.get('content-type')).toBe('application/wasm');
     expect((await get('/data/blob.xyz')).headers.get('content-type')).toBe('application/octet-stream');
@@ -99,7 +107,7 @@ describe('serve: the desktop shell answers one request for the game folder', () 
       notFound += 1;
     }
     expect(notFound).toBe(refused.length);
-    const other = await serveRequest({ method: 'GET', url: 'tlgame://elsewhere/index.html' }, { root, fs, host: 'game' });
+    const other = await serveRequest({ method: 'GET', url: 'tlgame://elsewhere/index.html' }, { root, fs, host: 'game', allowEval: false });
     expect(other.status).toBe(404);
     const post = await get('/index.html', 'POST');
     expect(post.status).toBe(405);

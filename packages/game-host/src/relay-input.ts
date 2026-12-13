@@ -22,6 +22,7 @@ import { neutralFrame, type ActionFrame, type ActionSource, type InputDeviceStat
 import { gamepadFamily } from './glyphs';
 import { continueFrame } from './tick-input';
 import { PlayRecorder } from './play-recording';
+import type { UiEdges } from './dom';
 
 /** The device a virtual pad's use makes the last-used one. */
 const VIRTUAL_PAD_DEVICE: InputDeviceStatus = Object.freeze({ kind: 'gamepad', id: VIRTUAL_PAD_ID, family: gamepadFamily(VIRTUAL_PAD_ID) });
@@ -275,5 +276,33 @@ export class RelayActionSource implements ActionSource {
     this.pressKey = null;
     this.browser.reset?.('physical-rearm');
     cb?.(from, to);
+  }
+}
+
+const NO_EDGES: UiEdges = { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
+/** How many relayed UI edges wait for a host frame at most (a runaway exercise cannot grow the page). */
+const RELAY_EDGE_QUEUE = 64;
+
+/**
+ * The relayed UI edges the page hands to its host frames: queued as the relay's steps give them, one per host frame
+ * in arrival order, and dropped while nothing takes menu edges (as the browser's own are), so a walk's stick edges
+ * never wait ahead of a later press, and a press made before a document opened never acts in it.
+ */
+export class RelayUiEdges {
+  private readonly queue: RelayUiEdgeName[] = [];
+
+  /** A relay step's edges. */
+  push(edges: readonly RelayUiEdgeName[]): void {
+    for (const edge of edges) if (this.queue.length < RELAY_EDGE_QUEUE) this.queue.push(edge);
+  }
+
+  /** This host frame's edges: the next relayed one, else the physical input's (`drop`: none, and the queue is emptied). */
+  sample(physical: UiEdges, drop: boolean): UiEdges {
+    if (drop) {
+      this.queue.length = 0;
+      return physical;
+    }
+    const edge = this.queue.shift();
+    return edge === undefined ? physical : { ...NO_EDGES, [edge]: true };
   }
 }
