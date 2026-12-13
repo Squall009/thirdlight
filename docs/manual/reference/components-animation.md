@@ -39,6 +39,22 @@ Plays the model's animations with an animator controller (a state machine).
 | `lookAt.weightParameter` | animatorParameter id (float) |  |  | **Weight parameter.** A float parameter of the controller (0–1) the weight is multiplied by. |
 | `lookAt.turnSpeed` | number | `360` | 1 – 7200, step 10, deg/s | **Turn speed.** How fast the head turns to a new target and back. |
 
+<a id="component-parts"></a>
+## parts — Parts
+
+Parts the model wears (a chest, boots, a weapon): skinned meshes made for its rig, bound to its bones and moved by its animator. Scripts swap them with ctx.parts.
+
+- Category: Animation
+- Added: from "+ Add component", starting as `{"slots":{}}`
+- On prefab objects: yes
+- Needs one of [`model`](components-rendering-1.md#component-model) on the same object: parts are worn by the object's model (the rig)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `slots` | map identifier → object, ≤ 32 entries | `{}` |  | **Slots.** Slot → the part worn there (the slot names are the game's; any part of the rig fits any slot; at most 32). (required; scripts read and write) |
+| `slots{}.asset` | asset id (model) |  |  | **Part.** A model whose Part for is this object's model (none: the slot is empty). (required; may be null) |
+| `slots{}.castShadow` | bool | `true` |  | **Casts shadows.** Off for small parts that need no shadow (it saves a draw a character in the shadow pass). (stored only when not the default) |
+
 <a id="component-faceMovement"></a>
 ## faceMovement — Face movement
 

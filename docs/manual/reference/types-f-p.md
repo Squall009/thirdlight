@@ -1,4 +1,4 @@
-# Types (FogConfig to ProbeGridBox)
+# Types (FogConfig to ProbeBake)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1079,6 +1079,18 @@ Declared in `packages/project-model/src/model-occluders.ts`.
 type ModelOccluderMode = (typeof MODEL_OCCLUDER_MODES)[number];
 ```
 
+<a id="type-model-skin-joints"></a>
+### ModelSkinJoints
+
+Declared in `packages/project-model/src/parts.ts`.
+
+```ts
+/** One skin of a model version: its joints' names in joint order. */
+interface ModelSkinJoints {
+  joints: string[];
+}
+```
+
 <a id="type-model-voxel-stamp"></a>
 ### ModelVoxelStamp
 
@@ -1621,19 +1633,5 @@ interface ProbeBake {
   staticsHash: string;
   /** The texture sky's turn the probes saw (degrees; absent: 0): another turn makes them stale. */
   skyRotation?: number;
-}
-```
-
-<a id="type-probe-grid-box"></a>
-### ProbeGridBox
-
-Declared in `packages/project-model/src/probe-grids.ts`.
-
-```ts
-/** A tile: its world box and its probes per axis (probes sit on the box's corners and every spacing between). */
-interface ProbeGridBox {
-  min: Vec3;
-  max: Vec3;
-  resolution: Vec3;
 }
 ```

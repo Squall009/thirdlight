@@ -59,7 +59,8 @@ export const GAME_OBSERVATION_SECTIONS = [
   'spawned',
   'renderer',
   'effects',
-  // The parts characters wear (characters, parts and meshes worn, loading, failed) and the parts that could not be worn.
+  // The parts characters wear (characters, parts and meshes worn, loading, failed; parts drawn by level, characters
+  // culled, skeleton updates and skinned draws a frame) and the parts that could not be worn.
   'parts',
   'behaviors',
   'animator',

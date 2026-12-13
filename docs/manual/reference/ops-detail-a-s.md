@@ -802,6 +802,8 @@ interface PublishAssetArgs {
   metrics: AssetMetrics;
   /** A project-model timestamp; a prepared fact. */
   importedAt: string;
+  /** Model only: the joint names of each skin of the file (absent: not skinned, or not read). */
+  skin?: ModelSkinJoints[];
   /** Atomic version-local role mapping. */
   animation?: PublishAssetAnimation;
   /**

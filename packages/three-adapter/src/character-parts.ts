@@ -25,7 +25,7 @@
 import type { ModelLodSettings, PartSlot } from '@thirdlight/project-model';
 import * as THREE from 'three';
 
-import { buildCharacterLod, copySkinned, takeRigMeshes, type CharacterLodMember, type RigLodMesh } from './character-lod';
+import { buildCharacterLod, characterDrawn, copySkinned, takeRigMeshes, type CharacterLodMember, type RigLodMesh } from './character-lod';
 import { preparePart, rigSkeletonOf, shareRigSkeleton, wearPartMesh, type PartPrepareResult, type PreparedPart, type RigSkeleton } from './model-parts';
 import type { ModelInstance, PreparedVisualResource } from './visual';
 
@@ -75,6 +75,16 @@ export interface CharacterPartsCounters {
   /** Part holders held now. */
   readonly holders: number;
   readonly failed: number;
+  /**
+   * What the characters draw at the level each is at now (before the view's
+   * frustum culling): worn part meshes by level, characters past their cull
+   * size, skeletons updated a frame (one a character on the shared
+   * palette), and skinned draws a pass (body and parts).
+   */
+  readonly drawnByLevel: readonly number[];
+  readonly culled: number;
+  readonly skeletonUpdates: number;
+  readonly draws: number;
 }
 
 export interface CharacterParts {
@@ -355,7 +365,23 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
       }
       let holders = 0;
       for (const m of held.values()) holders += m.size;
-      return { characters: characters.size, worn, meshes, materials, loading, holders, failed: failed.size };
+      const drawnByLevel: number[] = [];
+      let culled = 0;
+      let draws = 0;
+      const skeletons = new Set<THREE.Skeleton>();
+      for (const c of characters.values()) {
+        if (c.lod === null) continue;
+        const d = characterDrawn(c.lod, CHARACTER_PART_KEY);
+        if (d.level < 0) {
+          culled += 1;
+          continue;
+        }
+        while (drawnByLevel.length <= d.level) drawnByLevel.push(0);
+        drawnByLevel[d.level]! += d.parts;
+        draws += d.draws;
+        for (const k of d.skeletons) skeletons.add(k);
+      }
+      return { characters: characters.size, worn, meshes, materials, loading, holders, failed: failed.size, drawnByLevel, culled, skeletonUpdates: skeletons.size, draws };
     },
     wornIn: (entityId, slot) => characters.get(entityId)?.worn.get(slot)?.meshes ?? [],
     dispose() {

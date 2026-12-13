@@ -1,8 +1,22 @@
-# Script API types (from `TriggerEventRecord`)
+# Script API types (from `AnimatorEventRecord`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-animator-event-record"></a>
+## `AnimatorEventRecord`
+
+```ts
+/** A clip event an animator passed. */
+export interface AnimatorEventRecord {
+  readonly entityId: string;
+  readonly name: string;
+  readonly clip: string;
+  /** The step in which the clip passed the event. */
+  readonly stepIndex: number;
+}
+```
 
 <a id="script-type-trigger-event-record"></a>
 ## `TriggerEventRecord`
@@ -953,6 +967,55 @@ export interface BehaviorMaterials {
 }
 ```
 
+<a id="script-type-behavior-parts"></a>
+## `BehaviorParts`
+
+```ts
+/**
+ * `ctx.parts` — the parts a character wears (a chest, boots, a weapon): skinned meshes made for its model (the
+ * rig), moved by its animator. A change shows once the part has loaded (the old part stays drawn until then, and
+ * the animation never restarts); load a part ahead with `ctx.assets.load(partId)` to have it ready.
+ */
+export interface BehaviorParts {
+  /**
+   * Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when
+   * accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object,
+   * an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an
+   * asset that is not a part of this rig.
+   * @graphNode Wear part
+   * @graphLabel entityId object
+   * @graphAsset assetId model
+   */
+  set(entityId: string, slot: string, assetId: string): boolean;
+  /**
+   * Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an
+   * object without a model or a bad slot name.
+   * @graphNode Take off part
+   * @graphLabel entityId object
+   */
+  clear(entityId: string, slot: string): boolean;
+  /**
+   * The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object
+   * unknown.
+   * @graphPure
+   * @graphNode Part worn
+   * @graphLabel entityId object
+   */
+  get(entityId: string, slot: string): string | null;
+  /**
+   * Every slot of an object and the part worn in it (null: empty); empty for an unknown object.
+   * @graphNode skip a map of slots; read one with Part worn
+   */
+  slots(entityId: string): Readonly<Record<string, string | null>>;
+  /**
+   * Many slot writes at once (a crowd dressed in one step; `assetId` null empties the slot), each checked as `set`
+   * and `clear` check it. Returns how many were accepted.
+   * @graphNode skip a list of writes; use Wear part in a loop
+   */
+  setMany(batch: readonly { readonly entityId: string; readonly slot: string; readonly assetId: string | null }[]): number;
+}
+```
+
 <a id="script-type-behavior-saves"></a>
 ## `BehaviorSaves`
 
@@ -1059,56 +1122,5 @@ export interface BehaviorSaves {
    * @graphNode Set setting
    */
   setSetting(key: string, value: boolean | number | string): boolean;
-}
-```
-
-<a id="script-type-behavior-assets"></a>
-## `BehaviorAssets`
-
-```ts
-/**
- * `ctx.assets` — load assets by id, address or label and let them go.
- * A load answers at once with a handle; the assets arrive while the game
- * plays (the simulation never waits) and the handle's state says when they
- * are ready. Release every handle you load: what it holds stays in memory
- * until then.
- */
-export interface BehaviorAssets {
-  /**
-   * Start loading the asset or resource with this id or address, or every one with this label.
-   * Returns the handle (0 when the key is not an id, an address or a label). The state is 'loading'
-   * until the assets are ready, a later step.
-   * @graphNode Load assets
-   * @graphLabel key id, address or label
-   */
-  load(key: string): number;
-  /**
-   * Let go of what a handle loaded (a handle still loading is let go once it arrives). False for an unknown or released handle.
-   * @graphNode Release assets
-   */
-  release(handle: number): boolean;
-  /**
-   * A handle's state: 'loading', 'ready', 'failed', or null for an unknown or released handle.
-   * @graphPure
-   * @graphNode Assets state
-   */
-  state(handle: number): AssetHandleState | null;
-  /**
-   * True once a handle's assets are loaded.
-   * @graphPure
-   * @graphNode Assets ready
-   */
-  ready(handle: number): boolean;
-  /**
-   * The ids a ready handle loaded (the assets and resources its key named, in id order); empty otherwise.
-   * @graphNode skip a list of ids; read a known id with Assets ready
-   */
-  ids(handle: number): readonly string[];
-  /**
-   * Why a failed handle failed ('' otherwise).
-   * @graphPure
-   * @graphNode Assets error
-   */
-  error(handle: number): string;
 }
 ```

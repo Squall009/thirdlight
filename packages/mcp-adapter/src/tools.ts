@@ -172,6 +172,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         address: { type: 'string', description: 'target="index": the entry with this address' },
         loadable: { type: 'boolean', description: 'target="index": true = only entries with an address or a label (what scripts may load by name); false = only those without' },
         referencing: { type: 'string', description: 'target="index": only the entries that reference this id (what uses it)' },
+        partFor: { type: 'string', description: 'target="index": only the parts made for this rig (model assets whose partFor names it)' },
         text: { type: 'string', description: 'target="index": only the entries whose name, id or file contains this text (any case)' },
         labels: { type: 'array', items: { type: 'string' }, description: 'target="index": only entries with every one of these labels' },
         badges: { type: 'array', items: { type: 'string', enum: ['mesh', 'voxel', 'kit', 'liquid', 'decal', 'graph'] }, description: 'target="index": only the materials with every one of these badges (what a material can be used for: voxel = it has a voxel use, kit = its voxel edges draw a kit, graph = its own shader)' },
@@ -1017,7 +1018,7 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
   // The project index: every asset, resource and scene (file, name, labels, what it references).
   if (target === 'index') {
     const args: Record<string, unknown> = {};
-    for (const k of ['kind', 'id', 'label', 'address', 'referencing', 'text', 'folder', 'sort'] as const) {
+    for (const k of ['kind', 'id', 'label', 'address', 'referencing', 'partFor', 'text', 'folder', 'sort'] as const) {
       if (a[k] === undefined) continue;
       if (typeof a[k] !== 'string') return toolError(`${k} must be a string`);
       args[k] = a[k];

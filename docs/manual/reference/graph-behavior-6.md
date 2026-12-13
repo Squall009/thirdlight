@@ -1,8 +1,71 @@
-# Graph: Visual script (part 6, from Start dialogue (`api.dialogue.start`))
+# Graph: Visual script (part 6, from Lighting)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior--lighting"></a>
+## Lighting
+
+- Lighting tier (`api.lighting.tier`): The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
+- Lighting live (`api.lighting.live`): The static surfaces' light is computed live on this device.
+- Lighting settled (`api.lighting.settled`): The lighting has caught up (live: nothing left to light again; saved: the saved light read).
+- Lighting just settled (`api.lighting.justSettled`): True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
+
+<a id="node-behavior--api-lighting-tier"></a>
+### Lighting tier (`api.lighting.tier`)
+
+The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
+
+Outputs:
+
+- `value` (string)
+
+<a id="node-behavior--api-lighting-live"></a>
+### Lighting live (`api.lighting.live`)
+
+The static surfaces' light is computed live on this device.
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-lighting-settled"></a>
+### Lighting settled (`api.lighting.settled`)
+
+The lighting has caught up (live: nothing left to light again; saved: the saved light read).
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-lighting-just-settled"></a>
+### Lighting just settled (`api.lighting.justSettled`)
+
+True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="graph-behavior--dialogue"></a>
+## Dialogue
+
+- Start dialogue (`api.dialogue.start`): Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
+- Stop dialogue (`api.dialogue.stop`): End the running conversation.
+- Dialogue running (`api.dialogue.isRunning`): A conversation is running (this one, when given).
+- Dialogue state (`api.dialogue.current`): The conversation now (null when none).
+- Advance dialogue (`api.dialogue.advance`): Advance: reveal the rest of the line, or go on after it.
+- Choose option (`api.dialogue.choose`): Pick an option of the choice shown (0 = the first shown).
+- Resume dialogue (`api.dialogue.resume`): Continue after a Signal node that waits.
+- Set dialogue skip (`api.dialogue.setSkip`): Skip lines already seen (until an unseen line or a choice).
+- Set dialogue auto (`api.dialogue.setAuto`): The player's auto-advance (null: the project's setting).
+- Set text speed (`api.dialogue.setTextSpeed`): The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
+- Dialogue events (`api.dialogue.events`): The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
+- Dialogue event (`api.dialogue.event`): The first dialogue event of the previous step of this kind (and signal name), or null.
+- Dialogue variable (`api.dialogue.get`): A dialogue variable (null when unset).
+- Set dialogue variable (`api.dialogue.set`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
+- Line seen (`api.dialogue.seen`): The line (or option) was seen: "dialogueId/nodeId".
 
 <a id="node-behavior--api-dialogue-start"></a>
 ### Start dialogue (`api.dialogue.start`)

@@ -19,7 +19,7 @@
 import { lodCullSizeOf, lodScreenSizesFor, type ModelLodSettings } from '@thirdlight/project-model';
 import * as THREE from 'three';
 
-import { LOD_CULL_LEVEL_KEY, LOD_MODEL_SCALE_KEY } from './lod-switch';
+import { LOD_CULL_LEVEL_KEY, LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY } from './lod-switch';
 import { addLevels } from './pieces';
 import { isDrawable } from './render-graph';
 
@@ -106,4 +106,37 @@ export function buildCharacterLod(members: readonly CharacterLodMember[], radius
   // Its radius is measured in the rig instance's frame, with the file's node scales in.
   group.userData[LOD_MODEL_SCALE_KEY] = 1;
   return group;
+}
+
+/** What a character's one LOD draws now (the level the render graph attached last; level 0 before its first switch). */
+export interface CharacterDrawn {
+  /** The level drawn (-1: past its cull size, nothing drawn). */
+  readonly level: number;
+  /** Its skeletons (each updated once a frame by three). */
+  readonly skeletons: ReadonlySet<THREE.Skeleton>;
+  /** Its skinned meshes drawn, and those that are parts (marked by `partKey`). */
+  readonly meshes: number;
+  readonly parts: number;
+  /** Draw calls a pass (a mesh with several materials is a draw each). */
+  readonly draws: number;
+}
+
+export function characterDrawn(lod: THREE.LOD, partKey: string): CharacterDrawn {
+  const at = lod.userData[LOD_LEVEL_KEY];
+  const level = typeof at === 'number' && at >= 0 ? at : 0;
+  const group = lod.levels[level]?.object;
+  const skeletons = new Set<THREE.Skeleton>();
+  if (group === undefined || group.userData[LOD_CULL_LEVEL_KEY] === true) return { level: -1, skeletons, meshes: 0, parts: 0, draws: 0 };
+  let meshes = 0;
+  let parts = 0;
+  let draws = 0;
+  group.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (m.isSkinnedMesh !== true) return;
+    skeletons.add(m.skeleton);
+    meshes += 1;
+    if (typeof m.userData[partKey] === 'string') parts += 1;
+    draws += Array.isArray(m.material) ? Math.max(1, m.geometry.groups.length) : 1;
+  });
+  return { level, skeletons, meshes, parts, draws };
 }

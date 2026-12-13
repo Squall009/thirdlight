@@ -287,6 +287,11 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 - 57.8: the slot picker asks the index for `partFor: <rig>` (a new `queryIndex` filter over the rig's referrers), from the descriptor's `partOfModel` on the slot's asset field; a new slot starts empty (`asset: null`), never at the first model.
 - 57.8: a slot edit alone is worn in place in the Scene view (`partsOnlyChange`, the rig, its pose and animator kept); any other change makes the object again as before. The model card's Skeleton field is the descriptor's (57.1), no custom panel.
 - 57.8: "Part for" shows the backend's refusal beside the field (`part_bones_missing`: the bones named); no editor-side bone read.
+- 57.9: the observe `parts` block gains `drawnByLevel`, `culled`, `skeletonUpdates`, `draws`, read from each character's one LOD at the level the render graph attached (before the view's frustum culling); `partsDiagnostics` composes the block for the diagnostics and the observation alike.
+- 57.9: the MCP test's page is the build's rows and files realized in Node and answering the relay through the stub editor (no browser): `tl_command` → `tl_play_start` → `tl_game_observe` over the real backend and MCP handler.
+- 57.9: `tl_content_query` index takes `partFor` (the editor picker's filter); the generated reference was regenerated (component.parts, ctx.parts).
+- 57.10: the rig → parts follow is in the captured view (`captureContentViewV3`, beside the loadable include), so Play and the export ship the same parts; `closure-parts.ts` holds the build's bind check, cached by the two files' digests (4,096 pairs kept).
+- 57.10: the bind rule moved to project-model (`part-binds.ts`: `solvePartBind`, `partBindProblem`, `PART_BIND_TOLERANCE`); the page's prepare calls it, so the build and the page apply one rule.
 - 57.7: fixed the v4 content check refusing `partFor` (and `clipsFor`) whenever the assets were unchanged (an `else` meant for v3 also ran on v4): `createPrefab` in a project with a part was refused.
 
 ## Progress
@@ -302,7 +307,9 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 | 57.6 | done — `ctx.parts` (set, clear, get, slots, setMany; graph nodes), slots in entity access's written fields (digest, save, reset, worker frame), page sync, failures to problems/observe; 3 tests (page+worker), 0ef3e44ed |
 | 57.7 | done — prefab slots as defaults, slot overrides survive prefab edits, spawned/networked/pooled copies wear their slots (no new path); v4 `partFor`/`clipsFor` check fix; 2 tests (runtime+page, HTTP), 00292e38f |
 | 57.8 | done — slot picker of the rig's parts only (`queryIndex partFor`), empty new slot, "Part for" field with the refusal shown, slot edits worn in place in the Scene view, picks on parts select the object; 4 tests (HTTP + Node); look unverified, 3f6f4b27f |
-| 57.9–57.12 | not started (approved 2026-12-13) |
+| 57.9 | done — `tl_docs` component.parts/ctx.parts (reference regenerated), observe `parts` with drawnByLevel, culled, skeletonUpdates, draws; index `partFor` over MCP; 2 tests (MCP + real backend), COMMIT9 |
+| 57.10 | done — every part of a shipped rig ships (captured view), parts out of the simulation's rigs, the bind check (`part-binds.ts`, one rule with the page) into export warnings and Play Problems; static serve: 150 wearers, 1 fetch; 3 tests, COMMIT10 |
+| 57.11–57.12 | not started (approved 2026-12-13) |
 
 ## Results
 

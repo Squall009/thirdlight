@@ -212,6 +212,7 @@ export {
 } from './model-parts';
 export { CHARACTER_PART_KEY, CHARACTER_SPHERE_MARGIN, type CharacterPartsCounters } from './character-parts';
 export { PartWritesSync, partsOnlyChange, type PartWritesLike, type PartWritesTarget } from './part-writes';
+export { partsDiagnostics } from './adapter-diagnostics';
 export { CHARACTER_LOD_NAME } from './character-lod';
 // KTX2 texture assets (the page names where the Basis transcoder is served).
 export { setKtx2DecoderBase } from './ktx2';

@@ -141,6 +141,16 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-brush-mask-limits"></a>`BRUSH_MASK_LIMITS` | `{"scaleMin":0.05,"scaleMax":10000,"contrastMax":16,"octavesMax":5,"seedMax":2147483647}` |  |
 | <a id="limit-paint-brush-limits"></a>`PAINT_BRUSH_LIMITS` | `{"radiusMin":0.25,"radiusMax":64,"strengthMax":1}` | The brush's size (in the target's units, e.g. cells) and strength (the blend per dab at the centre, 0–1). |
 
+<a id="limits-project-model--parts"></a>
+## `parts.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-model-max-skin-joints"></a>`MODEL_MAX_SKIN_JOINTS` | `128` |  |
+| <a id="limit-model-max-skins"></a>`MODEL_MAX_SKINS` | `4` | Skins a model file may hold and joints a skin may have: the importer's caps, so every stored joint list fits them. |
+| <a id="limit-parts-max-slots"></a>`PARTS_MAX_SLOTS` | `32` | The most slots one object wears. A slot is a skinned draw per material per pass for every character that wears it: the bound is what a character may cost to draw, not a count of the project's parts (a game has any number). |
+| <a id="limit-skin-joint-name-max"></a>`SKIN_JOINT_NAME_MAX` | `256` | A joint's name as the file names it (three.js's sanitized node name). |
+
 <a id="limits-project-model--png-decode"></a>
 ## `png-decode.ts`
 
@@ -278,25 +288,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-socket-attach-limits"></a>`SOCKET_ATTACH_LIMITS` | `{"nodeName":128,"offset":10000,"scaleMin":0.001,"scaleMax":1000}` | Engine limits: node names as a GLB stores them (at most 128 characters); offsets within 10 km of the node (a socket is on or near its model); a scale 0.001–1000 per axis (a positive scale — the pose stays a rotation and scale, never a mirror or a collapse). |
-
-<a id="limits-project-model--spline"></a>
-## `spline.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-spline-falloff-default"></a>`SPLINE_FALLOFF_DEFAULT` | `4` | Metres past the half width over which a carve, flatten or paint fades out. |
-| <a id="limit-spline-limits"></a>`SPLINE_LIMITS` | `{"minPoints":2,"maxPoints":4096,"coordinate":100000,"widthMax":1000,"rollMax":89,"distanceMax":1000,"profilePoints":64,"pieces":16}` | The bounds of one spline's values (per request: the 64 KiB command bounds a spline's points first). |
-| <a id="limit-spline-mesh-step-default"></a>`SPLINE_MESH_STEP_DEFAULT` | `1` | Metres between the cross-sections of a spline's mesh (its finest level). |
-| <a id="limit-spline-river-depth-default"></a>`SPLINE_RIVER_DEPTH_DEFAULT` | `1` | A river's depth (metres) when its `voxels` section names no bed. |
-| <a id="limit-spline-scatter-margin-default"></a>`SPLINE_SCATTER_MARGIN_DEFAULT` | `1` | Metres past the half width kept clear of scatter. |
-| <a id="limit-spline-surface-offset-default"></a>`SPLINE_SURFACE_OFFSET_DEFAULT` | `0.05` | Metres a surface mesh sits above its points (above ground the spline flattened to them). |
-| <a id="limit-spline-water-flow-default"></a>`SPLINE_WATER_FLOW_DEFAULT` | `1` | A river's flow along the spline (m/s) and how far its foam reaches in from each bank (m). |
-| <a id="limit-spline-water-foam-default"></a>`SPLINE_WATER_FOAM_DEFAULT` | `1.5` |  |
-| <a id="limit-spline-width-default"></a>`SPLINE_WIDTH_DEFAULT` | `4` | A point without a width of its own, and a spline without `width`, is this wide (m): a lane and its verges. |
-
-<a id="limits-project-model--streaming-limits"></a>
-## `streaming-limits.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-streaming-radius-limits"></a>`STREAMING_RADIUS_LIMITS` | `{"min":1,"max":100000}` | A ring's radius (metres). |

@@ -567,6 +567,83 @@ Fields:
 | `y` | y | number | `0` | -1000000000 – 1000000000 |
 | `materialId` | material | string | `""` | ≤ 256 chars |
 
+<a id="graph-behavior--parts"></a>
+## Parts
+
+- Wear part (`api.parts.set`): Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
+- Take off part (`api.parts.clear`): Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
+- Part worn (`api.parts.get`): The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
+
+<a id="node-behavior--api-parts-set"></a>
+### Wear part (`api.parts.set`)
+
+Wear a part in a slot of an object (its model is the rig; the part's "Part for" names that model). True when accepted (`get` reads it back at once); false and a warning in the play log when refused: an unknown object, an object without a model, a slot name that is not an identifier (or past the slots an object may have), or an asset that is not a part of this rig. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+- `slot` (string)
+- `assetId` "asset" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `slot` | slot | string | `""` | ≤ 256 chars |
+| `assetId` | asset | string | `""` | ≤ 256 chars; a model asset |
+
+<a id="node-behavior--api-parts-clear"></a>
+### Take off part (`api.parts.clear`)
+
+Empty a slot (the object wears nothing there). False and a warning in the play log for an unknown object, an object without a model or a bad slot name. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "object" (string)
+- `slot` (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `slot` | slot | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-parts-get"></a>
+### Part worn (`api.parts.get`)
+
+The part worn in a slot now (what was last set, loaded or not), or null when the slot is empty or the object unknown. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "object" (string)
+- `slot` (string)
+
+Outputs:
+
+- `value` (string)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
+| `slot` | slot | string | `""` | ≤ 256 chars |
+
 <a id="graph-behavior--saves"></a>
 ## Saves
 
@@ -1373,66 +1450,3 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `fps` | fps | number | `0` | -1000000000 – 1000000000 |
-
-<a id="graph-behavior--lighting"></a>
-## Lighting
-
-- Lighting tier (`api.lighting.tier`): The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
-- Lighting live (`api.lighting.live`): The static surfaces' light is computed live on this device.
-- Lighting settled (`api.lighting.settled`): The lighting has caught up (live: nothing left to light again; saved: the saved light read).
-- Lighting just settled (`api.lighting.justSettled`): True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
-
-<a id="node-behavior--api-lighting-tier"></a>
-### Lighting tier (`api.lighting.tier`)
-
-The lighting tier: 'low' (saved light only, always on WebGL 2), 'medium' or 'high' (live).
-
-Outputs:
-
-- `value` (string)
-
-<a id="node-behavior--api-lighting-live"></a>
-### Lighting live (`api.lighting.live`)
-
-The static surfaces' light is computed live on this device.
-
-Outputs:
-
-- `value` (boolean)
-
-<a id="node-behavior--api-lighting-settled"></a>
-### Lighting settled (`api.lighting.settled`)
-
-The lighting has caught up (live: nothing left to light again; saved: the saved light read).
-
-Outputs:
-
-- `value` (boolean)
-
-<a id="node-behavior--api-lighting-just-settled"></a>
-### Lighting just settled (`api.lighting.justSettled`)
-
-True in the first step after the lighting settled (the event: a loading screen may lift then); false in every other step.
-
-Outputs:
-
-- `value` (boolean)
-
-<a id="graph-behavior--dialogue"></a>
-## Dialogue
-
-- Start dialogue (`api.dialogue.start`): Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
-- Stop dialogue (`api.dialogue.stop`): End the running conversation.
-- Dialogue running (`api.dialogue.isRunning`): A conversation is running (this one, when given).
-- Dialogue state (`api.dialogue.current`): The conversation now (null when none).
-- Advance dialogue (`api.dialogue.advance`): Advance: reveal the rest of the line, or go on after it.
-- Choose option (`api.dialogue.choose`): Pick an option of the choice shown (0 = the first shown).
-- Resume dialogue (`api.dialogue.resume`): Continue after a Signal node that waits.
-- Set dialogue skip (`api.dialogue.setSkip`): Skip lines already seen (until an unseen line or a choice).
-- Set dialogue auto (`api.dialogue.setAuto`): The player's auto-advance (null: the project's setting).
-- Set text speed (`api.dialogue.setTextSpeed`): The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
-- Dialogue events (`api.dialogue.events`): The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
-- Dialogue event (`api.dialogue.event`): The first dialogue event of the previous step of this kind (and signal name), or null.
-- Dialogue variable (`api.dialogue.get`): A dialogue variable (null when unset).
-- Set dialogue variable (`api.dialogue.set`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
-- Line seen (`api.dialogue.seen`): The line (or option) was seen: "dialogueId/nodeId".
