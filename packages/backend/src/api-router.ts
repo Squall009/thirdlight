@@ -197,7 +197,7 @@ export function makeApiRouter(r: ApiRoutes) {
       await project.addPack(req, res, parts[3]!, parts[5]!);
       return true;
     }
-    // GET /api/v1/projects/:projectId/exports[/:dir/zip] — this project's export directories, one as a stored zip
+    // GET /api/v1/projects/:projectId/exports[/:dir/zip | /desktop/:file] — exports and desktop builds, one export as a stored zip, one build as its file
     if ((parts.length === 5 || parts.length === 7) && parts[2] === 'projects' && parts[4] === 'exports') {
       await project.exports(req, res, parts[3]!, parts);
       return true;

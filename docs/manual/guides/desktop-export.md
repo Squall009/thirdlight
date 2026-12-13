@@ -1,0 +1,148 @@
+# Desktop export
+
+**Goal:** your game as a program players unpack and run on Windows, Linux
+or the Steam Deck, with no browser and no web server. Read
+[Export](export.md) first: a desktop build is that web export, unchanged,
+inside a copy of Electron (a Chromium build that runs one window).
+
+The game does not know it runs on a desktop: it is the same export,
+scanned the same way, and plays as it does in a browser. There is no
+macOS build: Mac players use the web export in their browser.
+
+## Make a build
+
+1. **File → Export game…**. Under **Desktop**, tick **Windows**, **Linux
+   and Steam Deck**, or both. Both are unticked the first time; the dialog
+   remembers your last choice in this browser.
+2. Press **Export now**. The web export is made first, then one build per
+   ticked platform (about a minute each; the first build of a platform
+   also downloads Electron once to the server's cache).
+3. The dialog lists each build with its size and a **Download** button,
+   and names the older builds it deleted. The builds already on the
+   server are listed below with their own **Download** buttons.
+
+If a platform cannot be built, the dialog says which and why (for
+example `desktop_electron_checksum`: the cached Electron did not match its
+pin and was deleted; the next export downloads it again). The web export
+and the builds made before it are kept, and Problems gets a line.
+
+Through the API (the owner's token; MCP has no export tool):
+`POST /api/v1/admin/projects/<id>/export` with
+`{"desktop": {"platforms": ["windows-x64", "linux-x64"]}}` answers the web
+export plus `desktop: [{platform, file, bytes}]` and `pruned: [{file,
+bytes}]`, or 503 `desktop_package_failed` naming the `platform` and the
+`reason`. `GET /api/v1/projects/<id>/exports` lists the builds under
+`desktop`; `GET …/exports/desktop/<file>` downloads one.
+
+## Sizes and what is kept
+
+A build is Electron plus your export: about **160 MB** on Windows (a
+`.zip`) and about **125 MB** on Linux (a `.tar.gz`), plus the game's own
+files. The server keeps only the **newest build per game and platform**:
+making a new one deletes the older one, and the dialog says what was
+deleted and how big it was. An older revision can be built again at any
+time by exporting it again.
+
+The server keeps the Electron downloads in its cache folder
+(`THIRDLIGHT_DESKTOP_CACHE`, default `~/.cache/thirdlight/electron/`;
+about 280 MB for both platforms; [deployment](../../deployment.md)).
+
+## Windows
+
+1. Before extracting, right-click the downloaded zip, choose
+   **Properties**, tick **Unblock** and press OK: Windows then does not
+   warn about each file.
+2. Extract the **whole** zip (**Extract All…**). The program does not run
+   from inside the zip.
+3. Run `<Game>.exe` in the extracted folder. The program is not signed: if
+   SmartScreen says "Windows protected your PC", choose **More info**, then
+   **Run anyway**. Some antivirus tools also flag fresh unsigned builds.
+
+## Linux
+
+1. Unpack: `tar -xzf <file>.tar.gz`, or your file manager's **Extract
+   here**. The folder is the game's name in lower case with `-` for
+   spaces.
+2. Start `run.sh` in that folder (double-click, or `./run.sh`). It keeps
+   Chromium's sandbox on. Where the system restricts user namespaces (for
+   example Ubuntu 24.04 and later through AppArmor), it starts the game
+   without the sandbox and prints why.
+3. For a menu entry, fill in `<game>.desktop.in`: replace each `@DIR@`
+   with the folder's full path and save it as
+   `~/.local/share/applications/<game>.desktop`.
+
+## Steam Deck
+
+The Deck takes the Linux build.
+
+1. In **Desktop Mode**, copy the `.tar.gz` to the Deck and unpack it
+   (Dolphin: right-click, **Extract here**).
+2. In Steam choose **Games → Add a Non-Steam Game to My Library…**, press
+   **Browse…**, pick `run.sh` in the game's folder (set the file type to
+   **All files** to see it) and add it.
+3. In the shortcut's **Properties → Controller**, pick the layout
+   **Gamepad**.
+4. Go back to **Game Mode** and start the game from the library. Press
+   any button once after it starts: a browser sees a pad only after its
+   first input.
+
+Steam's **Exit game** quits the game properly: its saves are written
+first. The on-screen keyboard is Steam's.
+
+## Playing a build
+
+- **Window**: the game starts fullscreen. **F11** or **Alt+Enter**
+  switches between fullscreen and a window. **Esc** belongs to the game.
+  Closing the window (or Alt+F4) quits. Starting the game a second time
+  brings the running one to the front.
+- **Saves** live in a folder per game, the same for every revision of it:
+  `%APPDATA%\Thirdlight\<project id>` on Windows and
+  `~/.config/Thirdlight/<project id>` on Linux and the Deck. Deleting it
+  starts the game afresh. As in a browser, the saves are the game's
+  `thirdlight:<project id>` storage; two games never share one.
+- **Debug**: with **Debug console in export** on (Project Settings →
+  Gameplay → Engine), **F12** opens Chromium's developer tools and the
+  build prints its own lines to the terminal; without it F12 does nothing.
+  This is not a lock: a build's files are a plain folder, and Chromium's
+  `--inspect` and similar switches still work for anyone who runs it.
+- **Network**: nothing loads from the internet. The game's own `wss://`
+  sockets ([networking](../features/online.md)) work; every other web
+  address is refused.
+
+## `flags.txt`
+
+Beside the program on both platforms. One Chromium switch per line
+(`--switch` or `--switch=value`); lines starting with `#` are ignored. A
+line naming a switch the game sets by default replaces that default. The
+file ships with comments only.
+
+Two switches belong to the game itself:
+
+- `--tl-gpu-info` opens Chromium's GPU report (`chrome://gpu`) instead of
+  the game: it says why WebGPU does or does not start.
+- `--tl-no-default-gpu-flags` starts without the GPU switches the game
+  adds on Linux.
+
+On Linux and the Deck the game starts WebGPU on Vulkan with
+`--enable-unsafe-webgpu --ignore-gpu-blocklist --enable-features=Vulkan
+--ozone-platform=x11`. On Windows it adds none (WebGPU runs on D3D12 by
+default). When the game says WebGPU did not start, try one at a time:
+
+1. **Without Vulkan**: the lines `--tl-no-default-gpu-flags`,
+   `--enable-unsafe-webgpu`, `--ignore-gpu-blocklist` and
+   `--ozone-platform=x11`.
+2. **Add** `--use-angle=vulkan`.
+
+## Pitfalls
+
+- **Each build is one revision.** Edit, export again with the boxes
+  ticked, and hand out the new file.
+- **The first build of a platform downloads Electron** (120–160 MB) to
+  the server; later builds use the cached copy, checked against its pin
+  each time.
+- **Not tried on this server**: the window, WebGPU, fullscreen, saves and
+  pads are first seen on a real Windows PC, Linux machine or Deck. Report
+  what you see.
+- **A game's icon**: the program keeps Electron's icon for now.
+
+Related: [export](export.md), [saves](saves.md), [input](input.md).

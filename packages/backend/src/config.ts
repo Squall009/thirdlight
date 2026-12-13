@@ -50,6 +50,13 @@ export interface BackendConfig {
    */
   engineRoot?: string;
   /**
+   * Optional (THIRDLIGHT_DESKTOP_CACHE). The folder desktop builds keep the pinned Electron release zips in
+   * (absent: `$XDG_CACHE_HOME/thirdlight/electron`, else `~/.cache/thirdlight/electron`); never the repo or `/tmp`.
+   */
+  desktopCacheRoot?: string;
+  /** Test-only seam: the Electron pin desktop builds check against (absent: the engine's `electron-pin.json`). */
+  desktopElectronPin?: { version: string; files: Record<string, string> };
+  /**
    * Optional. The Blender executable FBX imports are converted with
    * (THIRDLIGHT_BLENDER; default `blender` on PATH). Without a working
    * Blender an FBX import fails with `converter_unavailable`.
@@ -103,7 +110,7 @@ export function parseBackendConfig(value: unknown):
     'dataRoot', 'backendId', 'processMarker',
     'authoringOrigin', 'previewOrigin', 'authoringBind', 'previewBind',
     'authoringOrigins', 'editorStaticDir', 'previewStaticDir', 'exportRoot',
-    'engineRoot', 'blenderPath', 'trustedNetworks', 'trustedProxies',
+    'engineRoot', 'desktopCacheRoot', 'desktopElectronPin', 'blenderPath', 'trustedNetworks', 'trustedProxies',
     'tokens', 'timeouts', 'headless', 'crossOriginIsolation', 'fileWatch',
   ]);
   for (const k of Object.keys(obj)) {
@@ -158,6 +165,12 @@ export function parseBackendConfig(value: unknown):
   if (engineRoot.e) return { ok: false, error: engineRoot.e };
   const blenderPath = str('blenderPath', false);
   if (blenderPath.e) return { ok: false, error: blenderPath.e };
+  const desktopCacheRoot = str('desktopCacheRoot', false);
+  if (desktopCacheRoot.e) return { ok: false, error: desktopCacheRoot.e };
+  const pin = obj.desktopElectronPin as { version?: unknown; files?: unknown } | undefined;
+  if (pin !== undefined && (typeof pin !== 'object' || pin === null || typeof pin.version !== 'string' || typeof pin.files !== 'object' || pin.files === null || !Object.values(pin.files).every((h) => typeof h === 'string'))) {
+    return { ok: false, error: sessionError('field_value', 'validation', 'desktopElectronPin must be { version: string, files: { <zip name>: <sha256> } }', { path: '/desktopElectronPin' }) };
+  }
   // authoringOrigins: non-empty exact allowlist, no wildcards.
   const ao = obj.authoringOrigins;
   if (!Array.isArray(ao) || ao.length === 0) {
@@ -234,6 +247,8 @@ export function parseBackendConfig(value: unknown):
   if (exportRoot.v !== undefined) config.exportRoot = exportRoot.v;
   if (engineRoot.v !== undefined) config.engineRoot = engineRoot.v;
   if (blenderPath.v !== undefined) config.blenderPath = blenderPath.v;
+  if (desktopCacheRoot.v !== undefined) config.desktopCacheRoot = desktopCacheRoot.v;
+  if (pin !== undefined) config.desktopElectronPin = { version: pin.version as string, files: { ...(pin.files as Record<string, string>) } };
   if (obj.headless !== undefined) {
     const h = obj.headless as { enabled?: unknown; libs?: unknown; idleMs?: unknown } | null;
     if (typeof h !== 'object' || h === null || typeof h.enabled !== 'boolean' || (h.libs !== undefined && typeof h.libs !== 'string') || typeof h.idleMs !== 'number' || !(h.idleMs > 0)) {

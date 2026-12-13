@@ -4,13 +4,16 @@
  * engine, templates and packs, a project's materials, history grouping, pack
  * installs, kit checks, exports and the problems log.
  */
+import { open, type FileHandle } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { parseStrictJsonBytes, sessionError, type SessionError } from '@thirdlight/protocol';
 import { readMarker, type WorkspaceService } from '@thirdlight/workspace';
 
 import type { BackendConfig } from './config';
 import { comparePin, engineIdentity } from './engine';
+import { DESKTOP_BUILD_DIR, listDesktopBuilds, parseDesktopBuildName } from './desktop/prune';
 import { isExportDirOf, listExports, zipDirectory } from './exports';
 import { methodNotAllowed, readBody, sendError, sendJson } from './http';
 import { listPacks, type createPackInstaller } from './packs';
@@ -242,17 +245,18 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
   };
 
   /**
-   * GET /api/v1/projects/:projectId/exports — this project's export directories;
-   * GET /api/v1/projects/:projectId/exports/:dir/zip — one export as a stored zip.
+   * GET /api/v1/projects/:projectId/exports — this project's export directories and desktop builds;
+   * GET /api/v1/projects/:projectId/exports/:dir/zip — one export as a stored zip;
+   * GET /api/v1/projects/:projectId/exports/desktop/:file — one desktop build, streamed from disk.
    */
-  const exportsRoute = (req: IncomingMessage, res: ServerResponse, projectId: string, parts: readonly string[]): void => {
+  const exportsRoute = async (req: IncomingMessage, res: ServerResponse, projectId: string, parts: readonly string[]): Promise<void> => {
     if (!projectCall(req, res, projectId, 'GET')) return;
     if (config.exportRoot === undefined) {
       sendError(res, sessionError('invalid_request', 'unavailable', 'export is not configured on this backend (missing exportRoot)'), 503);
       return;
     }
     if (parts.length === 5) {
-      sendJson(res, 200, { ok: true, projectId, exports: listExports(config.exportRoot, projectId) });
+      sendJson(res, 200, { ok: true, projectId, exports: listExports(config.exportRoot, projectId), desktop: await listDesktopBuilds(config.exportRoot, projectId) });
       return;
     }
     let dir = parts[5]!;
@@ -260,6 +264,10 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
       dir = decodeURIComponent(dir);
     } catch {
       // keep the raw segment; the format check below refuses it
+    }
+    if (dir === DESKTOP_BUILD_DIR) {
+      await sendDesktopBuild(res, config.exportRoot, projectId, parts[6]!);
+      return;
     }
     if (parts[6] !== 'zip' || !isExportDirOf(projectId, dir)) {
       sendError(res, sessionError('invalid_request', 'not_found', 'unknown route'));
@@ -278,6 +286,42 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
     res.setHeader('content-length', String(zip.length));
     res.setHeader('cache-control', 'no-store');
     res.end(zip);
+  };
+
+  /** One desktop build of the project, streamed from its file with its length (never read whole into memory). */
+  const sendDesktopBuild = async (res: ServerResponse, exportRoot: string, projectId: string, segment: string): Promise<void> => {
+    let file = segment;
+    try {
+      file = decodeURIComponent(segment);
+    } catch {
+      // the name check below refuses it
+    }
+    if (parseDesktopBuildName(file)?.projectId !== projectId) {
+      sendError(res, sessionError('invalid_request', 'not_found', 'no such desktop build'), 404);
+      return;
+    }
+    let handle: FileHandle;
+    let size: number;
+    try {
+      handle = await open(join(exportRoot, DESKTOP_BUILD_DIR, file), 'r');
+      size = (await handle.stat()).size;
+    } catch {
+      sendError(res, sessionError('invalid_request', 'not_found', 'no such desktop build'), 404);
+      return;
+    }
+    res.statusCode = 200;
+    res.setHeader('content-type', file.endsWith('.zip') ? 'application/zip' : 'application/gzip');
+    res.setHeader('content-disposition', `attachment; filename="${file.replace('@', '-')}"`);
+    res.setHeader('content-length', String(size));
+    res.setHeader('cache-control', 'no-store');
+    try {
+      await pipeline(handle.createReadStream({ start: 0, end: Math.max(0, size - 1) }), res);
+    } catch {
+      // the client went away, or the file was pruned meanwhile: the answer ends short
+      res.destroy();
+    } finally {
+      await handle.close().catch(() => undefined);
+    }
   };
 
   /** GET /api/v1/projects/:projectId/problems — the bounded problems log (newest last). */

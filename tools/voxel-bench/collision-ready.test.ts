@@ -54,6 +54,7 @@ const Z = 4;
 
 beforeAll(async () => {
   const base = join(REPO, 'dist', 'voxel-bench');
+  mkdirSync(base, { recursive: true });
   dir = mkdtempSync(join(base, 'collision-ready-'));
   workerFile = await bundleWorker('stream-worker-node', join(base, `collision-ready-worker-${process.pid}.mjs`));
   oracle = createWorldStore(grid);

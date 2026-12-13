@@ -70,6 +70,11 @@ const VOXEL_WORKER_BUNDLE_NAME = 'js/voxel-worker.js';
 const SCENE_NAME = 'scene.json';
 const MANIFEST_NAME = 'manifest.json';
 const META_NAME = 'meta.json';
+/**
+ * The files of an export folder its `outputDigest` does not cover: the record itself, and the network deploy file
+ * a server's copy may edit. A reader that checks a folder against its digest hashes every other file.
+ */
+export const EXPORT_FILES_OUTSIDE_DIGEST: readonly string[] = [META_NAME, NET_DEPLOY_FILE];
 
 /** One script of the export: its path, entry, the module ids its graph may name, and what its build gave. */
 interface ExportScript {

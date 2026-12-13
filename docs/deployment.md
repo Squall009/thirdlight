@@ -25,6 +25,15 @@ Importing FBX needs Blender on the server: `THIRDLIGHT_BLENDER` (default
 systemd unit's default `PATH` includes). How assets are stored, imported and
 streamed: [Assets](manual/features/assets.md).
 
+Desktop builds (the export dialog's **Desktop** boxes) download Electron's
+release zips once into `THIRDLIGHT_DESKTOP_CACHE` (default
+`$XDG_CACHE_HOME/thirdlight/electron`, else `~/.cache/thirdlight/electron`;
+about 280 MB, never the repo or `/tmp`), checked against the engine's
+`electron-pin.json`; the builds go to the export root's `desktop/`, the newest
+per game and platform kept. The server needs outbound HTTPS to GitHub's
+releases for the first build of each platform. How players run them:
+[Desktop export](manual/guides/desktop-export.md).
+
 **Baking.** "Bake lighting" runs in the editor page on its WebGPU renderer
 (an agent's `tl_bake_lighting` asks the connected editor, else the headless
 one): the server needs no bake host. What a bake does:

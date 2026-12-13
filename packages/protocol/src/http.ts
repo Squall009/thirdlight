@@ -341,6 +341,43 @@ export function parseAdminNoArgsBody(value: unknown): FieldErrorResult {
   return checkShape(value ?? {}, '', new Map(), []);
 }
 
+// ---- POST /api/v1/admin/projects/:projectId/export -------
+
+/** The platforms a desktop build is made for (Linux x64 is also the Steam Deck's). */
+export const DESKTOP_PLATFORMS = ['windows-x64', 'linux-x64'] as const;
+export type DesktopPlatform = (typeof DESKTOP_PLATFORMS)[number];
+
+/** The export route's body: `{}` for the web export alone, or desktop builds of it for the named platforms. */
+export interface AdminExportRequest {
+  desktop?: { platforms: DesktopPlatform[] };
+}
+
+const ADMIN_EXPORT_FIELDS = new Map([['desktop', '{ platforms: ("windows-x64" | "linux-x64")[] }, optional']]);
+const ADMIN_EXPORT_DESKTOP_FIELDS = new Map([['platforms', '("windows-x64" | "linux-x64")[], 1–2, no repeats']]);
+
+export function parseAdminExportRequest(value: unknown):
+  | { ok: true; request: AdminExportRequest }
+  | { ok: false; error: import('./errors').SessionError } {
+  const shape = checkShape(value ?? {}, '', ADMIN_EXPORT_FIELDS, []);
+  if (!shape.ok) return { ok: false, error: shape.error };
+  const desktop = shape.value.desktop;
+  if (desktop === undefined) return { ok: true, request: {} };
+  const inner = checkShape(desktop, '/desktop', ADMIN_EXPORT_DESKTOP_FIELDS, ['platforms']);
+  if (!inner.ok) return { ok: false, error: inner.error };
+  const platforms = inner.value.platforms;
+  const expected = ADMIN_EXPORT_DESKTOP_FIELDS.get('platforms')!;
+  if (!Array.isArray(platforms) || platforms.length === 0 || platforms.length > DESKTOP_PLATFORMS.length) {
+    return { ok: false, error: sessionError('invalid_request', 'validation', `desktop.platforms must be ${expected}`, { path: '/desktop/platforms', expected }) };
+  }
+  for (let i = 0; i < platforms.length; i += 1) {
+    const p: unknown = platforms[i];
+    if (!(DESKTOP_PLATFORMS as readonly unknown[]).includes(p) || platforms.indexOf(p) !== i) {
+      return { ok: false, error: sessionError('invalid_request', 'validation', `desktop.platforms[${i}] must be one of ${DESKTOP_PLATFORMS.join(', ')}, named once`, { path: `/desktop/platforms/${i}`, found: String(p), expected }) };
+    }
+  }
+  return { ok: true, request: { desktop: { platforms: platforms as DesktopPlatform[] } } };
+}
+
 // ---- POST /api/v1/projects/:projectId/commands ------------
 
 // The query ops are the commands package's one list (`QUERY_OPS`), re-exported here for the wire's clients.

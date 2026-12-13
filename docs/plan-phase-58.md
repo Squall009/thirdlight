@@ -340,22 +340,70 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
   into 58.4, now 58.0–58.6); §7b Q1/Q2 defaults changed.
 
 - 2026-12-13 (owner): plan APPROVED; all five §7b defaults stand; build it.
+- 58.0: three r187 is still the newest release (npm 2026-12-13): nothing to assess.
+- 58.0: Electron 45.7.0 still the newest stable (releases.json: 45.7.0 2026-12-09, Chromium 156.0.8078.129, Node 24.23.0); pin kept.
+- 58.0: pin hashes read from the release's `SHASUMS256.txt` and checked against the downloaded zips (`sha256sum -c`: OK); `electron-pin.json` holds only `version` and `files`.
+- 58.0: check-deps reads the pin (exact version, one SHA-256 per platform zip, nothing else) and, from 58.1, the declaration file's version.
+- 58.0: every §3b switch is in Chromium 156.0.8078.129's source: `enable-unsafe-webgpu`, `ignore-gpu-blocklist` (gpu_switches.cc), `ozone-platform` (ozone_switches.cc), `use-angle` (gl_switches.cc), `enable-features` (base_switches.h), feature `Vulkan` (gpu_finch_features.cc, off by default off Android), `no-sandbox` (sandbox/policy/switches.cc); none dropped. Electron's switch page documents only `no-sandbox` of them and says nothing on a repeated `appendSwitch`, so the one merged `enable-features` stays.
+- 58.0: `electron.d.ts` 45.7.0 (SHA-256 f7116da685b696493dbb24cc00d9dc62fcd36c388b7ce04740f37a05bdf29e6f, in SHASUMS256.txt) holds every call the shell uses (protocol.registerSchemesAsPrivileged/handle, app.setName/setPath/getPath/commandLine.appendSwitch/hasSwitch/requestSingleInstanceLock, Menu.setApplicationMenu(null), will-navigate/will-redirect/will-attach-webview/before-input-event, setWindowOpenHandler, setPermissionRequestHandler with `fullscreen`/`pointerLock`, webRequest.onBeforeRequest, flushStorageData); the privileges list has `corsEnabled`, `stream`, `codeCache`.
+- 58.0: neither zip holds zip64 records, symlinks or directory entries; all entries deflated; the Linux zip carries unix modes (host 3; `electron`, `chrome-sandbox`, `chrome_crashpad_handler`, three `.so` 0755), the Windows zip host 0. Both have under 4,096 entries, so `zip-read.ts`'s bound holds.
+- 58.1: the bundle goes where §3a says (`packages/desktop-shell/dist/shell/main.cjs`, git-ignored with every `dist/`), built by `tools/desktop-shell.mjs` (shared by `build.mjs` and the metafile test); the build fails when the bundle leaves anything but `electron` and `node:*` external.
+- 58.1: the boundary row gives the shell `electron` and `fs`, `fs/promises`, `path`, `stream`, and a `noLeaf` flag: it may not import even `@thirdlight/shared`; the package has no exports map, so nothing can import it.
+- 58.1: check-deps now requires `packages/desktop-shell/src/electron.d.ts` and its header's version to equal the pin.
+- 58.1: a switch the command line sets wins over both the default and `flags.txt` (logged); the two `--tl-` flags are read from `flags.txt` or the command line; another `--tl-` name is ignored with a log line.
+- 58.1: `setPermissionCheckHandler` gets the same two-permission rule as the request handler (Electron's docs: both are needed).
+- 58.1: a missing or bad `app.json` prints one line to stderr and exits 1 even without debug: the build is broken, not the game.
+- 58.1: `serveRequest` checks the host only when given one (the shell gives `game`; the boot check serves on 127.0.0.1); test 5 also asserts `crossOriginIsolated` (the headers take in Chromium).
+- 58.2: the writer is `backend/src/zip-write.ts` (`ZipWriter` over a `ZipSink`, `memoryZipSink`, `fileZipSink`); an entry is a ready payload (`storedPayload`, `deflatedPayload` on the thread pool, or raw bytes from `zipRaw` with their CRC), so writing stays synchronous and the file sink writes queued chunks asynchronously on `flush` (the packager flushes per entry).
+- 58.2: an entry with a mode is written as made on unix (host 3, mode in the high 16 bits); without one it is byte for byte the old export zip (fixture zip: 71,686 bytes, its SHA-256 recorded before the change and asserted after). `zipDirectory` now refuses a 65,536th file instead of writing a wrapped count.
+- 58.2: ustar holds 155 + 1 + 100 = 256 bytes, so "longer" means past what a split can hold (refused by name); entries carry an `mtime` the caller gives (default 0); a body that gives other than its size fails the write.
+- 58.2: the backend's Node edges gain `fs/promises`, `stream`, `stream/promises` (own commit).
+- 58.3: the packager reads the pin from `<engineRoot>/packages/backend/src/desktop/electron-pin.json` when it packages (the backend runs bundled, so the file is read where the engine is installed).
+- 58.3: `app.json`'s `shellVersion` is read from the shell bundle being copied (`var SHELL_VERSION = n;`), refused when absent: no second copy of the number in the packager.
+- 58.3: the export check hashes every file of the folder except the exporter's `EXPORT_FILES_OUTSIDE_DIGEST` (`meta.json`, `network.json`); a changed or extra file refuses `desktop_export_mismatch`.
+- 58.3: the shell scan covers every file the packager adds (main.cjs, package.json, app.json, flags.txt, README.txt, run.sh, .desktop.in); the URL allowlist is the shell's own deny-list patterns `http://*/*`, `https://*/*`.
+- 58.3: the Linux folder and program are the Windows name lower-cased with `-` for spaces (`My Game` → `my-game`).
+- 58.3: a cut download leaves `.part` and answers `desktop_electron_download`; the next build overwrites it. A cached zip that fails its re-hash is deleted and refused; the next build downloads it again. One download per file at a time.
+- 58.3: the tar.gz has no directory entries and mtime 0; game files 0644, a release entry without a unix mode 0644; `flags.txt` ships as comments only (removing Vulkan is `--tl-no-default-gpu-flags` plus the other three defaults, since `enable-features` lines merge).
+- 58.4: `DESKTOP_PLATFORMS` and the body parser `parseAdminExportRequest` live in protocol (the wire's values, one list for the backend and the editor); `desktop.platforms` is 1–2 known names, none repeated, unknown fields refused.
+- 58.4: a packaging failure answers 503 `desktop_package_failed` with `platform` and `reason` (the inner code, e.g. `desktop_electron_checksum`) beside `outputDir`, `revision`, the builds made before it and `pruned`; a Problems line is recorded. The platforms after the failing one are not tried.
+- 58.4: the listing always carries `desktop` (an empty list when none); the download is project scope like the export zip download; a name that is not this project's build is 404.
+- 58.4: `desktopCacheRoot` comes from `THIRDLIGHT_DESKTOP_CACHE`; `desktopElectronPin` is a test-only config seam (like `timeouts`), absent in production.
+- 58.4: the project's name for the build is the registry's (`service.scan()`), else its id.
+- 58.5: the desktop choice is remembered once per browser (`thirdlight.export.desktop`), not per project: the platforms are the owner's machines, not a game's.
+- 58.5: the dialog also lists the desktop builds already on the server (the exports listing) with sizes and Download, read when it opens and after each export.
+- 58.5: a build downloads as a blob through the bearer-token route, like the export zip (an anchor cannot carry the token); a 160 MB build is held in the tab's memory once while it saves.
+- 58.5: the session test sends the deployment's page origin from a fetch wrapper (the test backend binds a random port); the backend, export, packaging and files are real.
+- 58.6: the guide is `manual/guides/desktop-export.md`, linked from `export.md` (which keeps "MCP has no export tool"), `first-export.md` and the manual's contents; `THIRDLIGHT_DESKTOP_CACHE` in `deployment.md` and `environment.md`; the charter row widened with a register row; the design page unchanged (desktop builds sit on no voxel foundation of its §6); no generated reference page changed.
 
 ## Progress
 
 | Item | State |
 |---|---|
-| 58.0 | not started |
-| 58.1 | not started |
-| 58.2 | not started |
-| 58.3 | not started |
-| 58.4 | not started |
-| 58.5 | not started |
-| 58.6 | not started |
+| 58.0 | done — three r187 newest, D1450–D1499, Electron 45.7.0 zips cached and pinned (SHASUMS256.txt), switches and d.ts checked, check-deps reads the pin, faf396653 |
+| 58.1 | done — packages/desktop-shell (serve, switches, policy, shell-config, main), bundle + metafile check, boundary row, boot test 5 through serve.ts (5/5 green, isolated), aa3914319 |
+| 58.2 | done — zip-write.ts (chunk sink, memory/file sinks, raw copy, unix modes; zipDirectory bytes unchanged), zipRaw + externalAttrs, desktop/tar-write.ts via createGzip, 3a2433bfb |
+| 58.3 | done — desktop/cache.ts, assemble.ts, prune.ts, texts.ts; fake-zip tests on disk and a local server (11/11), 91b02a29d |
+| 58.4 | done — export route `desktop.platforms`, answer `desktop`/`pruned`, listing `desktop`, streamed download; route tests over HTTP (4/4); real builds Windows 158.4 MB, Linux 124.0 MB, 26a29d736 |
+| 58.5 | done — Desktop boxes (none first, last choice remembered), builds with sizes + Download, pruned, failure with platform/reason, server's builds listed; session tests over HTTP (6/6); look unverified, 8a8adbdf5 |
+| 58.6 | done — manual guide desktop-export.md (Windows, Linux, Deck, flags.txt, saves, sizes, pruning, no macOS, not a lock), links, deployment/environment cache, charter + register rows; builds on target unverified, 9dbf72fb3 |
 
 ## Results
 
-None yet.
+**58.0** (2026-12-13). `df -h /` 12 G free before and after (the cache is 0.28 GB).
+
+| Zip (Electron 45.7.0) | Bytes | Entries | Unpacked | Largest entry | SHA-256 |
+|---|---|---|---|---|---|
+| `electron-v45.7.0-win32-x64.zip` | 158,514,720 | 73 | 374.9 MB | 250.8 MB (`electron.exe`) | `911cf1d9f6f0af55971f53a3e316b5c22706eaba6c54095f976446932c3cfd82` |
+| `electron-v45.7.0-linux-x64.zip` | 124,016,222 | 72 | 287.4 MB | 235.3 MB (`electron`) | `12d485d751fd7b301898d7186704f8826e639d9d246be12edc7f3bb0090e768d` |
+
+Both zips are larger than §3d's estimate (110 MB): a desktop build is about 160 MB (Windows) or 125 MB (Linux, as
+tar.gz about the same) plus the export, and one zip read whole is that much memory while packaging.
+
+**58.3/58.4** (2026-12-13). One real assembly per platform from the cached 45.7.0 zips and a 6-file stand-in export
+(deleted after): Windows `.zip` 158,438,050 bytes (83 entries, `<Game>.exe` present); Linux `.tar.gz` 123,964,845
+bytes (84 entries, 287.4 MB unpacked; program, `run.sh`, `chrome-sandbox` 0755). A build is about the release zip's size
+plus the export. `df -h /` 17 G free before and after.
 
 ## 10. Left out, noted for later
 

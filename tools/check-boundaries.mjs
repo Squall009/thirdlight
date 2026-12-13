@@ -108,6 +108,8 @@ export const UNITS = [
   'shared',
   // The voxel world's storage: coordinates, chunk stores and their codecs.
   'voxel',
+  // The desktop build's Electron main-process program (read as a built file by the packager; nothing imports it).
+  'desktop-shell',
 ];
 
 /**
@@ -127,6 +129,10 @@ export const NODE_SIDE_ALLOWED = {
   // The leaf: generic helpers that run anywhere (exported games, workers, the
   // backend), so it may import nothing at all.
   shared: { packages: [], external: [], node: [] },
+  // The desktop shell runs inside Electron with nothing of the engine: it imports only electron, Node built-ins and
+  // its own files (not even the leaf), so the packager can copy one small bundle. fs and path serve the game's
+  // folder; stream turns a file into a response body.
+  'desktop-shell': { packages: [], external: ['electron'], node: ['fs', 'fs/promises', 'path', 'stream'], noLeaf: true },
   // + voxel — a scene's voxel world component and its defaults (ring, section
   // edge, saved-fields mask, world names) are the voxel format's own
   // constants; voxel is pure and imports only the leaf, so no cycle.
@@ -284,8 +290,9 @@ export const NODE_SIDE_ALLOWED = {
     // Nothing else in the backend starts processes.
     // worker_threads (the KTX2 encoder off the event loop) and
     // zlib (the PNG decoder's inflate), os (the encoder pool sized by the
-    // host's cores and memory).
-    node: ['http', 'fs', 'path', 'crypto', 'child_process', 'worker_threads', 'zlib', 'os'],
+    // host's cores and memory). stream, stream/promises and fs/promises: desktop builds write archives of
+    // hundreds of megabytes through zlib streams and async file writes, never holding the event loop.
+    node: ['http', 'fs', 'fs/promises', 'path', 'crypto', 'child_process', 'worker_threads', 'zlib', 'os', 'stream', 'stream/promises'],
     typesOnly: { 'project-model': true },
     // Value subpaths (pure code that cannot mutate a project): the backend runs
     // the model's own checks rather than a copy. One reason each:
@@ -1067,7 +1074,7 @@ export function checkWorkspace(root) {
             continue;
           }
           if (unit === pkg.name) continue; // self-reference through own public subpath: internal
-          if (unit !== LEAF_UNIT && !fileAllowed.packages.includes(unit)) {
+          if ((unit !== LEAF_UNIT || fileAllowed.noLeaf === true) && !fileAllowed.packages.includes(unit)) {
             addV(
               rel,
               line,

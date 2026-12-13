@@ -69,6 +69,7 @@ const config = parseBackendConfig({
   previewStaticDir: required('THIRDLIGHT_PREVIEW_DIR'),
   exportRoot: env.THIRDLIGHT_EXPORT_ROOT,
   engineRoot: env.THIRDLIGHT_ENGINE_ROOT,
+  desktopCacheRoot: env.THIRDLIGHT_DESKTOP_CACHE,
   blenderPath: env.THIRDLIGHT_BLENDER,
   trustedNetworks: env.THIRDLIGHT_TRUSTED_NETWORKS,
   trustedProxies: env.THIRDLIGHT_TRUSTED_PROXIES,

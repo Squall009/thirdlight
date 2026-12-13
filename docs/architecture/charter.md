@@ -14,7 +14,7 @@ The long-term ambition includes scene authoring, prefabs, gameplay systems, UI, 
 
 | Decision | Status |
 |---|---|
-| Export targets the web, not exclusively WebGL | Confirmed |
+| Export targets the web, not exclusively WebGL, and desktop (Windows, Linux and the Steam Deck; a desktop build is the web export inside Electron; no macOS) | Confirmed (desktop: owner, 2026-12-13) |
 | Engine = generic capabilities; game rules are project scripts in game repos, never engine code (phase 24; the first proving ground, a 2.5D platformer, was moved out) | Confirmed (owner, 2026-09-27) |
 | 3D games of any genre; 2D/2.5D is a constrained case of the same simulation | Confirmed (owner, phase 23) |
 | Desktop editor; desktop gameplay with keyboard and controller first | Confirmed |

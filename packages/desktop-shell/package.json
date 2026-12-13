@@ -1,0 +1,10 @@
+{
+  "name": "@thirdlight/desktop-shell",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Thirdlight desktop shell: the small Electron main-process program a desktop build runs. It serves the game's plain web export to one window from a fixed origin, with the desktop's headers and policy. Bundled at build time into one file the packager copies; nothing imports it.",
+  "scripts": {
+    "test": "vitest run"
+  }
+}

@@ -1,12 +1,12 @@
 /**
  * Export listing + download for the editor: the export directories the
  * admin export route wrote for a project, and one of them as a stored
- * (uncompressed) zip so the browser can save the standalone game. Plain
- * Node, no zip library: local headers + central directory + CRC-32.
+ * (uncompressed) zip so the browser can save the standalone game, written
+ * by the backend's one zip writer.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { crc32 } from 'node:zlib';
+import { memoryZipSink, storedPayload, ZipWriter } from './zip-write';
 
 const EXPORT_DIR_RE = /^[a-z0-9][a-z0-9_-]{0,63}@r\d+$/;
 
@@ -59,73 +59,9 @@ function walk(dir: string, rel = ''): string[] {
 
 /** A stored zip of every file under `dir` (paths relative to it, forward slashes). */
 export function zipDirectory(dir: string): Uint8Array {
-  const files = walk(dir);
-  const parts: Uint8Array[] = [];
-  const central: Uint8Array[] = [];
-  let offset = 0;
-  const enc = new TextEncoder();
-  // A fixed DOS time (zip has no timezone); the export's identity is its buildId, not mtimes.
-  const dosTime = 0;
-  const dosDate = (1 << 5) | 1; // 1980-01-01
-  for (const rel of files) {
-    const data = readFileSync(join(dir, rel));
-    const name = enc.encode(rel);
-    const crc = crc32(data);
-    const local = new Uint8Array(30 + name.length);
-    const lv = new DataView(local.buffer);
-    lv.setUint32(0, 0x04034b50, true);
-    lv.setUint16(4, 20, true); // version needed
-    lv.setUint16(6, 0x0800, true); // UTF-8 names
-    lv.setUint16(8, 0, true); // stored
-    lv.setUint16(10, dosTime, true);
-    lv.setUint16(12, dosDate, true);
-    lv.setUint32(14, crc, true);
-    lv.setUint32(18, data.length, true);
-    lv.setUint32(22, data.length, true);
-    lv.setUint16(26, name.length, true);
-    lv.setUint16(28, 0, true);
-    local.set(name, 30);
-    parts.push(local, data);
-    const cd = new Uint8Array(46 + name.length);
-    const cv = new DataView(cd.buffer);
-    cv.setUint32(0, 0x02014b50, true);
-    cv.setUint16(4, 20, true);
-    cv.setUint16(6, 20, true);
-    cv.setUint16(8, 0x0800, true);
-    cv.setUint16(10, 0, true);
-    cv.setUint16(12, dosTime, true);
-    cv.setUint16(14, dosDate, true);
-    cv.setUint32(16, crc, true);
-    cv.setUint32(20, data.length, true);
-    cv.setUint32(24, data.length, true);
-    cv.setUint16(28, name.length, true);
-    cv.setUint16(30, 0, true);
-    cv.setUint16(32, 0, true);
-    cv.setUint16(34, 0, true);
-    cv.setUint16(36, 0, true);
-    cv.setUint32(38, 0, true);
-    cv.setUint32(42, offset, true);
-    cd.set(name, 46);
-    central.push(cd);
-    offset += local.length + data.length;
-  }
-  const cdSize = central.reduce((n, c) => n + c.length, 0);
-  const end = new Uint8Array(22);
-  const ev = new DataView(end.buffer);
-  ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(4, 0, true);
-  ev.setUint16(6, 0, true);
-  ev.setUint16(8, files.length, true);
-  ev.setUint16(10, files.length, true);
-  ev.setUint32(12, cdSize, true);
-  ev.setUint32(16, offset, true);
-  ev.setUint16(20, 0, true);
-  const total = offset + cdSize + end.length;
-  const out = new Uint8Array(total);
-  let pos = 0;
-  for (const p of [...parts, ...central, end]) {
-    out.set(p, pos);
-    pos += p.length;
-  }
-  return out;
+  const sink = memoryZipSink();
+  const zip = new ZipWriter(sink);
+  for (const rel of walk(dir)) zip.add(rel, storedPayload(readFileSync(join(dir, rel))));
+  zip.finish();
+  return sink.bytes();
 }

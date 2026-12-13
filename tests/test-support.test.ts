@@ -64,6 +64,24 @@ describe('serveDir', () => {
   });
 });
 
+describe('serveDir with a handler', () => {
+  it('answers with the handler\'s status, headers and body, and lists what it served', async () => {
+    const served: string[] = [];
+    const site = await serveDir(folder(), {
+      served,
+      handler: (req) => Promise.resolve(new URL(req.url).pathname === '/a' ? new Response('A', { status: 200, headers: { 'x-h': req.method } }) : new Response(null, { status: 404 })),
+    });
+    try {
+      const a = await fetch(`${site.url}a`);
+      expect([a.status, a.headers.get('x-h'), await a.text()]).toEqual([200, 'GET', 'A']);
+      expect((await fetch(`${site.url}index.html`)).status).toBe(404);
+      expect(served).toEqual(['a']);
+    } finally {
+      await site.close();
+    }
+  });
+});
+
 describe('the command envelope', () => {
   const route = (answers: Record<string, unknown>[]): CommandRoute & { sent: Record<string, unknown>[] } => {
     const sent: Record<string, unknown>[] = [];

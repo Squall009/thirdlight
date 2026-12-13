@@ -9,13 +9,16 @@ An export is a build of one revision of your project: `index.html`, the
 game code (`js/`, with source maps), the physics engine's WebAssembly,
 `manifest.json`, every scene in `scenes/`, the compiled scripts and the
 asset files in `content/`. It needs no Thirdlight backend, editor or MCP
-server.
+server. To hand players a program for Windows, Linux or the Steam Deck
+instead, see [desktop export](desktop-export.md): the same export inside a
+desktop build.
 
 ## In the editor
 
 1. **File → Export game… → Export now.** The dialog names the export
    (`<project>@r<revision>`) and its file count. **Download zip** gives you
-   the folder as a zip.
+   the folder as a zip. The dialog's **Desktop** boxes add a build per
+   platform ([desktop export](desktop-export.md)).
 2. Unpack it into a folder of its own and serve it over HTTP, for example
    `python3 -m http.server 8080` in that folder, then open
    `http://127.0.0.1:8080/`. Opening `index.html` from disk does not work:
@@ -83,5 +86,5 @@ players get.
 - **Change the game's id and its players lose their saves**: the save
   namespace is the project id.
 
-Related: [play-testing](playtesting.md), [saves](saves.md),
+Related: [desktop export](desktop-export.md), [play-testing](playtesting.md), [saves](saves.md),
 [performance](performance.md).

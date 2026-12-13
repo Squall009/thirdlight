@@ -13,6 +13,9 @@ import {
   collectInstalled,
   checkToolchainPins,
   TOOLCHAIN_PINS_FILE,
+  checkElectronPin,
+  ELECTRON_PIN_FILE,
+  ELECTRON_DECL_FILE,
 } from './check-deps.mjs';
 import { readFileSync } from 'node:fs';
 
@@ -275,5 +278,26 @@ describe("the engine's recorded toolchain", () => {
       `${TOOLCHAIN_PINS_FILE}: TOOLCHAIN_PINS.left-pad is not an approved pin`,
     ]);
     expect(checkToolchainPins('export const OTHER = 1;')).toHaveLength(1);
+  });
+});
+
+describe('the Electron pin', () => {
+  const hash = 'a'.repeat(64);
+  const pin = (o) => JSON.stringify(o);
+  it('accepts the repo pin', () => {
+    expect(checkElectronPin(readFileSync(ELECTRON_PIN_FILE, 'utf8'), readFileSync(ELECTRON_DECL_FILE, 'utf8'))).toEqual([]);
+  });
+  it('refuses a range, a missing or malformed hash and an extra file', () => {
+    const decl = '// Electron 1.2.3';
+    expect(checkElectronPin(pin({ version: '^45.7.0', files: {} }), decl)).toHaveLength(1);
+    const v = checkElectronPin(pin({ version: '1.2.3', files: { 'electron-v1.2.3-win32-x64.zip': 'xyz', 'electron-v1.2.3-darwin-x64.zip': hash } }), decl);
+    expect(v).toHaveLength(3);
+    expect(checkElectronPin('{', decl)).toHaveLength(1);
+  });
+  it('refuses a declaration file copied from another release', () => {
+    const ok = pin({ version: '1.2.3', files: { 'electron-v1.2.3-win32-x64.zip': hash, 'electron-v1.2.3-linux-x64.zip': hash } });
+    expect(checkElectronPin(ok, '// copied from Electron 1.2.3 electron.d.ts')).toEqual([]);
+    expect(checkElectronPin(ok, '// copied from Electron 1.2.4 electron.d.ts')).toHaveLength(1);
+    expect(checkElectronPin(ok, '// no version')).toHaveLength(1);
   });
 });
