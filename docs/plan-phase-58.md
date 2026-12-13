@@ -379,7 +379,7 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 | 58.1 | done — packages/desktop-shell (serve, switches, policy, shell-config, main), bundle + metafile check, boundary row, boot test 5 through serve.ts (5/5 green, isolated), aa3914319 |
 | 58.2 | done — zip-write.ts (chunk sink, memory/file sinks, raw copy, unix modes; zipDirectory bytes unchanged), zipRaw + externalAttrs, desktop/tar-write.ts via createGzip, 3a2433bfb |
 | 58.3 | done — desktop/cache.ts, assemble.ts, prune.ts, texts.ts; fake-zip tests on disk and a local server (11/11), 91b02a29d |
-| 58.4 | done — export route `desktop.platforms`, answer `desktop`/`pruned`, listing `desktop`, streamed download; route tests over HTTP (4/4); real builds Windows 158.4 MB, Linux 124.0 MB, COMMIT |
+| 58.4 | done — export route `desktop.platforms`, answer `desktop`/`pruned`, listing `desktop`, streamed download; route tests over HTTP (4/4); real builds Windows 158.4 MB, Linux 124.0 MB, 26a29d736 |
 | 58.5 | not started |
 | 58.6 | not started |
 
