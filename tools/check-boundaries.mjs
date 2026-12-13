@@ -290,8 +290,9 @@ export const NODE_SIDE_ALLOWED = {
     // Nothing else in the backend starts processes.
     // worker_threads (the KTX2 encoder off the event loop) and
     // zlib (the PNG decoder's inflate), os (the encoder pool sized by the
-    // host's cores and memory).
-    node: ['http', 'fs', 'path', 'crypto', 'child_process', 'worker_threads', 'zlib', 'os'],
+    // host's cores and memory). stream, stream/promises and fs/promises: desktop builds write archives of
+    // hundreds of megabytes through zlib streams and async file writes, never holding the event loop.
+    node: ['http', 'fs', 'fs/promises', 'path', 'crypto', 'child_process', 'worker_threads', 'zlib', 'os', 'stream', 'stream/promises'],
     typesOnly: { 'project-model': true },
     // Value subpaths (pure code that cannot mutate a project): the backend runs
     // the model's own checks rather than a copy. One reason each:
