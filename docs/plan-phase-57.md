@@ -257,16 +257,53 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
   per-mesh skeletons stay the default path and run unchanged; separate-skeleton skinned models keep working beside
   shared ones in one scene; parts always use the shared one. §7b answers pending.
 - 2026-12-13 (owner): plan APPROVED; all five §7b defaults stand; build it.
+- 57.0: the before bench runs on staging with `scene-shots` (its meter needs a voxel world: the bench project has an empty one) and a new `crowd` placer; no ground, so the frame is the characters, sky and post.
+- 57.0: (b) uses five 264-triangle figures so its triangles equal (a)'s: the difference is meshes, skeletons and mixers, not geometry.
 
 ## Progress
 
 | Item | State |
 |---|---|
-| 57.0–57.12 | not started (approved 2026-12-13) |
+| 57.0 | done — three r187 latest (nothing to assess), D1400–D1449 reserved, §2 confirmed, before bench (a)/(b) in Results, COMMIT57_0 |
+| 57.1–57.12 | not started (approved 2026-12-13) |
 
 ## Results
 
-(empty until built)
+### 57.0 — opening (2026-12-13)
+
+- **three.js**: pinned 0.187.0; `npm view three` newest 0.187.0 (2026-10-30): nothing to assess against
+  `three-upgrade-checklist.md`, no update. `df -h /`: 30 G free before and after.
+- **D-block**: D1400–D1449 reserved for `phase-57` in `docs/audit-2026-09-22.md`.
+- **§2 confirmed.** The descriptor `map` (`descriptor-components.ts:889`: `keyFormat`, `maxEntries`, an `obj` value
+  with a `ref` and a `bool`) holds the slot card as is. The render graph takes any `THREE.LOD` in a shown subtree as
+  one switch (`render-graph.ts:760-771`): every level's object is walked with its gate, so a level group holding
+  the rig's meshes and each worn part's level is switched by `pickLodLevel` on the one `sw.lod` (`:558`); a level
+  group is watched (`watch`, `:836`), so a part mesh added into a level later is taken in under that level's gate;
+  a change of level count is a `hide` + `show` of the LOD subtree. One `THREE.LOD` per character fits the one rule.
+- **Before bench** (this host's Iris Xe, the floor GPU, a shared box: a baseline, not a gate). `run.mjs crowd place`
+  (new, `tools/voxel-bench/crowd-cli.ts`: a folder project on staging under the cache folder, an empty voxel world,
+  removed whole after) measured by `run.mjs scene-shots --measure --pass-tally 30` at low, 1280×720 (drawn 853×480,
+  TAAU), the 30 Hz cap, vsync. Generated figures: (a) 150 one-mesh characters (1,320 triangles, 22 joints, idle
+  clip at random starts); (b) 150 × 5 separate skinned objects, each its own animator (five 264-triangle figures on
+  the same chain: the same 396,015 triangles a frame as (a)).
+
+| | (a) 150 × 1 | (b) 150 × 5 |
+|---|---|---|
+| Presented frame median / p90 / worst (ms) | 33.3 / 34.4 / 36.3 | 33.2 / 35.6 / 47.5 |
+| Page thread ms a frame (all) | 4.69 | 18.74 |
+| — animation poses (mixers, skeletons) | 1.91 | 7.31 |
+| — draw submit (scene pass) | 1.42 | 5.72 |
+| — key light shadow map (submit) | 1.12 | 5.31 |
+| Simulation thread ms a frame | 0.22 | 0.80 |
+| GPU frame (measure, ballast) ms; shadows; post | 4.35; 0.76; 1.28 | 9.37; 2.51; 1.89 |
+| Draws a frame (scene + shadow) | 304 (151 + 150) | 1,504 (751 + 750) |
+| Skinned meshes = skeleton updates a frame | 150 | 750 |
+| `writeBuffer` calls / bytes a frame | 451 / 634 kB | 2,251 / 3.17 MB |
+
+  The buffer writes are three a skinned mesh a frame (the bone buffer for the shadow pass and the scene pass, and
+  the previous bones for the motion vectors TAAU needs), ~1.4 kB each (22 bones): five meshes a character are five
+  times the uploads, the submit and the poses. (b) still holds 30 Hz at the median but its page thread takes 56 % of
+  the frame and its tail misses. The pass tally's GPU (4.2–5.7 ms) and the ballast measure differ; both kept.
 
 ## 10. Left out, noted for later
 

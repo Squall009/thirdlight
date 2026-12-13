@@ -44,6 +44,7 @@
  *   node tools/voxel-bench/run.mjs fog-march [options]  # a stand-alone fixed-step fog march at reduced resolution on this GPU: ms a frame past the cap by steps, size and share of the view (fog-march-cli.ts)
  *   node tools/voxel-bench/run.mjs scene-shots [options] # a project's own scene (the demo, in place) pictured from a fixed camera set and its frame measured (scene-shots-cli.ts)
  *   node tools/voxel-bench/run.mjs paths [--play]  # the walk graph: build ms a chunk, bytes, the fixed path queries three ways, 100 queued, an edit to its answer; in Play the path-finding span (paths-cli.ts)
+ *   node tools/voxel-bench/run.mjs crowd place|remove --variant one|five [--count N]  # a crowd of skinned characters as a bench project on staging, measured by scene-shots (crowd-cli.ts)
  *
  * Refuses to start outside a memory-capped cgroup (tools/perf/memory-cap.mjs):
  * the test worlds are generated chunk by chunk, but a dense window of a
@@ -67,7 +68,7 @@ if (why !== null) {
   console.error(`voxel-bench: not started: ${why}. Start it in a capped scope:\n  ${CAPPED_COMMAND.replace('tools/perf/run.mjs', 'tools/voxel-bench/run.mjs')}\nor pass ${NO_MEMORY_CAP_FLAG} on a host where nothing else runs.`);
   process.exit(2);
 }
-const mode = ['decode', 'play-start', 'costs', 'region', 'edits', 'stream', 'stream-page', 'derive', 'join', 'collision', 'mesher', 'cases', 'mips', 'seams', 'relief', 'slice-world', 'far-world', 'slice', 'kits', 'textures', 'headroom', 'coverage', 'export-memory', 'light-shots', 'walk', 'props', 'connectivity', 'cull-page', 'paths', 'town-grids', 'pictures', 'stand-woods', 'bench-forest', 'bench-water', 'bench-world', 'many-sets', 'heightmap-import', 'fog-march', 'scene-shots', 'edit-times', 'layer-costs'].includes(args[0]) ? args[0] : null;
+const mode = ['decode', 'play-start', 'costs', 'region', 'edits', 'stream', 'stream-page', 'derive', 'join', 'collision', 'mesher', 'cases', 'mips', 'seams', 'relief', 'slice-world', 'far-world', 'slice', 'kits', 'textures', 'headroom', 'coverage', 'export-memory', 'light-shots', 'walk', 'props', 'connectivity', 'cull-page', 'paths', 'town-grids', 'pictures', 'stand-woods', 'bench-forest', 'bench-water', 'bench-world', 'many-sets', 'heightmap-import', 'fog-march', 'scene-shots', 'edit-times', 'layer-costs', 'crowd'].includes(args[0]) ? args[0] : null;
 const entry = mode === null ? 'cli' : `${mode}-cli`;
 const rest = (mode === null ? args : args.slice(1)).filter((a) => a !== NO_MEMORY_CAP_FLAG);
 const out = join(REPO, 'dist', 'voxel-bench', `${entry}.mjs`);
