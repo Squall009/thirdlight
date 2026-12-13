@@ -354,6 +354,10 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 - 58.1: `setPermissionCheckHandler` gets the same two-permission rule as the request handler (Electron's docs: both are needed).
 - 58.1: a missing or bad `app.json` prints one line to stderr and exits 1 even without debug: the build is broken, not the game.
 - 58.1: `serveRequest` checks the host only when given one (the shell gives `game`; the boot check serves on 127.0.0.1); test 5 also asserts `crossOriginIsolated` (the headers take in Chromium).
+- 58.2: the writer is `backend/src/zip-write.ts` (`ZipWriter` over a `ZipSink`, `memoryZipSink`, `fileZipSink`); an entry is a ready payload (`storedPayload`, `deflatedPayload` on the thread pool, or raw bytes from `zipRaw` with their CRC), so writing stays synchronous and the file sink writes queued chunks asynchronously on `flush` (the packager flushes per entry).
+- 58.2: an entry with a mode is written as made on unix (host 3, mode in the high 16 bits); without one it is byte for byte the old export zip (fixture zip: 71,686 bytes, its SHA-256 recorded before the change and asserted after). `zipDirectory` now refuses a 65,536th file instead of writing a wrapped count.
+- 58.2: ustar holds 155 + 1 + 100 = 256 bytes, so "longer" means past what a split can hold (refused by name); entries carry an `mtime` the caller gives (default 0); a body that gives other than its size fails the write.
+- 58.2: the backend's Node edges gain `fs/promises`, `stream`, `stream/promises` (own commit).
 
 ## Progress
 
@@ -361,7 +365,7 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 |---|---|
 | 58.0 | done — three r187 newest, D1450–D1499, Electron 45.7.0 zips cached and pinned (SHASUMS256.txt), switches and d.ts checked, check-deps reads the pin, faf396653 |
 | 58.1 | done — packages/desktop-shell (serve, switches, policy, shell-config, main), bundle + metafile check, boundary row, boot test 5 through serve.ts (5/5 green, isolated), aa3914319 |
-| 58.2 | not started |
+| 58.2 | done — zip-write.ts (chunk sink, memory/file sinks, raw copy, unix modes; zipDirectory bytes unchanged), zipRaw + externalAttrs, desktop/tar-write.ts via createGzip, COMMIT |
 | 58.3 | not started |
 | 58.4 | not started |
 | 58.5 | not started |
