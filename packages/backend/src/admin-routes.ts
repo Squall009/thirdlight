@@ -6,11 +6,12 @@ import { loadTemplate, resolveTemplateModules, type TemplateSource } from './tem
 import { loadPackDir, type PackInstaller, type PackVoxelRunner } from './packs';
 import { engineIdentity } from './engine';
 import { installSkill } from './skill-install.mjs';
-import { parseAdminNoArgsBody, parseAdminCreateProjectRequest, parseStrictJsonBytes, sessionError, statusFor, type SessionError } from '@thirdlight/protocol';
+import { parseAdminExportRequest, parseAdminNoArgsBody, parseAdminCreateProjectRequest, parseStrictJsonBytes, sessionError, statusFor, type SessionError } from '@thirdlight/protocol';
 import { DEFAULT_PROJECT_SUBDIR, MARKER_FILE, type CommandError, type WorkspaceService } from '@thirdlight/workspace';
 import { type BackendConfig } from './config';
 import { createBehaviorCompilerPort } from './content';
 import { nodeGzip } from './gzip-port';
+import { desktopExportAnswer } from './desktop/package';
 
 import type { Problem } from './backend';
 import type { createExternalEdits } from './external-edits';
@@ -364,9 +365,9 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
       sendError(res, strict.error);
       return;
     }
-    const noArgs = parseAdminNoArgsBody(strict.value);
-    if (!noArgs.ok) {
-      sendError(res, noArgs.error);
+    const request = parseAdminExportRequest(strict.value);
+    if (!request.ok) {
+      sendError(res, request.error);
       return;
     }
     if (config.exportRoot === undefined) {
@@ -410,7 +411,16 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
     });
     if (result.ok) {
       for (const w of result.warnings ?? []) recordProblem(projectId, 'export', w.code, `Export: ${w.message}`);
-      sendJson(res, 200, result);
+      const platforms = request.request.desktop?.platforms;
+      if (platforms === undefined) {
+        sendJson(res, 200, result);
+        return;
+      }
+      // Desktop builds are made from the folder just published, after the export, in the same request.
+      const name = service.scan().entries.find((e) => e.kind === 'project' && e.projectId === projectId)?.name ?? projectId;
+      const answer = await desktopExportAnswer(config, engineRoot, result, name, platforms);
+      if (answer.problem !== undefined) recordProblem(projectId, 'export', 'desktop_package_failed', answer.problem);
+      sendJson(res, answer.status, answer.body);
       return;
     }
     const e = result.error;

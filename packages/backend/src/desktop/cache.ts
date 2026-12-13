@@ -11,10 +11,9 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import type { DesktopPlatform } from '@thirdlight/protocol';
 
-/** The platforms a desktop build is made for. */
-export const DESKTOP_PLATFORMS = ['windows-x64', 'linux-x64'] as const;
-export type DesktopPlatform = (typeof DESKTOP_PLATFORMS)[number];
+export { DESKTOP_PLATFORMS, type DesktopPlatform } from '@thirdlight/protocol';
 
 /** The pinned release: its version and the SHA-256 of each platform's zip, by the zip's file name. */
 export interface ElectronPin {

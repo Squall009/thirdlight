@@ -365,6 +365,11 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 - 58.3: the Linux folder and program are the Windows name lower-cased with `-` for spaces (`My Game` → `my-game`).
 - 58.3: a cut download leaves `.part` and answers `desktop_electron_download`; the next build overwrites it. A cached zip that fails its re-hash is deleted and refused; the next build downloads it again. One download per file at a time.
 - 58.3: the tar.gz has no directory entries and mtime 0; game files 0644, a release entry without a unix mode 0644; `flags.txt` ships as comments only (removing Vulkan is `--tl-no-default-gpu-flags` plus the other three defaults, since `enable-features` lines merge).
+- 58.4: `DESKTOP_PLATFORMS` and the body parser `parseAdminExportRequest` live in protocol (the wire's values, one list for the backend and the editor); `desktop.platforms` is 1–2 known names, none repeated, unknown fields refused.
+- 58.4: a packaging failure answers 503 `desktop_package_failed` with `platform` and `reason` (the inner code, e.g. `desktop_electron_checksum`) beside `outputDir`, `revision`, the builds made before it and `pruned`; a Problems line is recorded. The platforms after the failing one are not tried.
+- 58.4: the listing always carries `desktop` (an empty list when none); the download is project scope like the export zip download; a name that is not this project's build is 404.
+- 58.4: `desktopCacheRoot` comes from `THIRDLIGHT_DESKTOP_CACHE`; `desktopElectronPin` is a test-only config seam (like `timeouts`), absent in production.
+- 58.4: the project's name for the build is the registry's (`service.scan()`), else its id.
 
 ## Progress
 
@@ -374,7 +379,7 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 | 58.1 | done — packages/desktop-shell (serve, switches, policy, shell-config, main), bundle + metafile check, boundary row, boot test 5 through serve.ts (5/5 green, isolated), aa3914319 |
 | 58.2 | done — zip-write.ts (chunk sink, memory/file sinks, raw copy, unix modes; zipDirectory bytes unchanged), zipRaw + externalAttrs, desktop/tar-write.ts via createGzip, 3a2433bfb |
 | 58.3 | done — desktop/cache.ts, assemble.ts, prune.ts, texts.ts; fake-zip tests on disk and a local server (11/11), 91b02a29d |
-| 58.4 | not started |
+| 58.4 | done — export route `desktop.platforms`, answer `desktop`/`pruned`, listing `desktop`, streamed download; route tests over HTTP (4/4); real builds Windows 158.4 MB, Linux 124.0 MB, COMMIT |
 | 58.5 | not started |
 | 58.6 | not started |
 
@@ -389,6 +394,11 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 
 Both zips are larger than §3d's estimate (110 MB): a desktop build is about 160 MB (Windows) or 125 MB (Linux, as
 tar.gz about the same) plus the export, and one zip read whole is that much memory while packaging.
+
+**58.3/58.4** (2026-12-13). One real assembly per platform from the cached 45.7.0 zips and a 6-file stand-in export
+(deleted after): Windows `.zip` 158,438,050 bytes (83 entries, `<Game>.exe` present); Linux `.tar.gz` 123,964,845
+bytes (84 entries, 287.4 MB unpacked; program, `run.sh`, `chrome-sandbox` 0755). A build is about the release zip's size
+plus the export. `df -h /` 17 G free before and after.
 
 ## 10. Left out, noted for later
 
