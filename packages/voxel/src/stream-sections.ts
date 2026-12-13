@@ -360,13 +360,15 @@ export class SectionDerives {
 
   /**
    * Whether a section of a chunk is stranded (no result and none coming while the world stays as loaded); with `lo` and
-   * `hi` (cells), only a section reaching those heights counts.
+   * `hi` (cells), only a section reaching those heights counts; with `near` (cells: x, z and a reach), only one whose
+   * side lies within the reach of that point.
    */
-  chunkStranded(cx: number, cy: number, cz: number, lo = -Infinity, hi = Infinity): boolean {
+  chunkStranded(cx: number, cy: number, cz: number, lo = -Infinity, hi = Infinity, near?: readonly [number, number, number]): boolean {
     if (!chunkInWorld(this.host.grid, cx, cy, cz)) return false;
     const list = this.byChunk.get(chunkKey(this.host.grid, cx, cy, cz));
     const e = this.sections.edge;
-    return list !== undefined && list.some((s) => s.sy * e <= hi && (s.sy + 1) * e > lo && this.stranded(s));
+    const side = (s: Section): boolean => near === undefined || (s.sx * e - near[2] <= near[0] && (s.sx + 1) * e + near[2] > near[0] && s.sz * e - near[2] <= near[1] && (s.sz + 1) * e + near[2] > near[1]);
+    return list !== undefined && list.some((s) => s.sy * e <= hi && (s.sy + 1) * e > lo && side(s) && this.stranded(s));
   }
 
   /** A chunk's section input stamps by section id (null: it has no sections): what a result derived from it is checked against. */

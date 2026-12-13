@@ -797,10 +797,11 @@ export class VoxelStreamer {
 
   /**
    * Whether a section of a chunk has no result and none is coming while the world stays as loaded (its ground there is
-   * not known); with `lo` and `hi` (cells), only a section reaching those heights counts.
+   * not known); with `lo` and `hi` (cells), only a section reaching those heights counts; with `near` (cells: x, z and
+   * a reach), only one whose side lies within the reach of that point.
    */
-  chunkStranded(cx: number, cy: number, cz: number, lo?: number, hi?: number): boolean {
-    return this.derives?.chunkStranded(cx, cy, cz, lo, hi) ?? false;
+  chunkStranded(cx: number, cy: number, cz: number, lo?: number, hi?: number, near?: readonly [number, number, number]): boolean {
+    return this.derives?.chunkStranded(cx, cy, cz, lo, hi, near) ?? false;
   }
 
   /** Whether a derive section has no result and none is coming while the world stays as loaded (stream-sections.ts). */

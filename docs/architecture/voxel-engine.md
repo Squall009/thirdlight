@@ -1017,8 +1017,9 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   they span at most a coarse cell (2 m), else the highest (a cliff's edge). A column hands its floor over when the
   rows a body there can touch are in: from the floor's lowest corner (and each body's feet) less 4 m
   (`COLUMN_GROUND_DEPTH_CELLS`) to its top plus 4 m of reach, never the rows round a camera high over the ground; a
-  chunk with a stranded section in the heights a body stands or walks in does not count, and a section waits only on
-  chunks the read list holds. In the same step a body the floor held is put on the fine ground: lifted only out of the
+  chunk with a stranded section in the heights a body stands or walks in does not count (for one body's own release,
+  only such a section within 4 m of it to the side, `COLUMN_BODY_SIDE_CELLS`: one at the load ring's edge across its
+  chunk holds nobody), and a section waits only on chunks the read list holds. In the same step a body the floor held is put on the fine ground: lifted only out of the
   solid cells its feet are in (climbed from the feet to the first open place, the surface met from there), never
   onto a roof or ceiling over open space it stands in; set down on the fine top a ray meets within 4 m
   (`FLOOR_LIFT_M`) where it stood on the floor over the fine ground, so it never falls the difference (runtime

@@ -54,6 +54,14 @@ export const COLUMN_BODY_REACH_CELLS = 8;
  */
 export const COLUMN_GROUND_DEPTH_CELLS = 8;
 
+/**
+ * How far to the side of a body a stranded section of its chunk (ground not known: one at the load ring's edge) holds
+ * it (cells: 4 m): what it can step onto before its next test. A stranded section farther off is the world's edge, as
+ * drawn, until the body nears it; counted from the body anywhere in its chunk, one 32-cell chunk at the ring's edge
+ * would hold a body standing well inside the loaded ground for good.
+ */
+export const COLUMN_BODY_SIDE_CELLS = 8;
+
 /** The budget part a chunk's body is counted as. */
 export const COLLISION_PART = 'collision';
 

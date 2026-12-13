@@ -51,6 +51,7 @@
  */
 import { canonicalVoxelWorldRings, COLLIDER_3D_LIMITS, decodeBase64, encodeBase64, resolveVoxelWorld, validateVoxelWorldRings, type ModelErrorV2, type QualityLevelConfig, type ResolvedVoxelWorld, type VoxelWorldComponent, type VoxelWorldRings, type VoxelMaterialInfo, voxelMaterialInfos, type VoxelCoverTable, type WindConfig } from '@thirdlight/project-model';
 import {
+  COLUMN_BODY_SIDE_CELLS,
   heldWetness,
   applyWorldRings,
   runtimeEditCommand,
@@ -649,11 +650,12 @@ export class VoxelWorldHost {
    * `hi`: cells) does not count: the ground there is not known, and a body let go on it may fall through, so its column
    * keeps its coarse floor. A stranded section outside them (deep under the ground, past the load ring's floor) does
    * not matter; asked for no heights (every row round the foci: what has loaded), a stranded section stands as the
-   * world's edge, as it is drawn.
+   * world's edge, as it is drawn. Asked for one body (`near`: its x and z, cells), only a stranded section within
+   * {@link COLUMN_BODY_SIDE_CELLS} of it counts: one farther to the side is ground the body has not reached.
    */
-  private chunkCollides(cx: number, cy: number, cz: number, lo?: number, hi?: number): boolean {
+  private chunkCollides(cx: number, cy: number, cz: number, lo?: number, hi?: number, near?: readonly [number, number]): boolean {
     const s = this.streamer!;
-    const stranded = lo !== undefined && hi !== undefined && s.chunkStranded(cx, cy, cz, lo, hi);
+    const stranded = lo !== undefined && hi !== undefined && s.chunkStranded(cx, cy, cz, lo, hi, near === undefined ? undefined : [near[0], near[1], COLUMN_BODY_SIDE_CELLS]);
     return (this.derived.has(chunkKey(this.conn!.grid, cx, cy, cz)) && s.chunkReady(cx, cy, cz) && !stranded) || s.collision?.source(cx, cy, cz) != null;
   }
 
@@ -859,7 +861,8 @@ export class VoxelWorldHost {
     const cx = Math.floor(x / VOXEL_SIZE_M) >> sh;
     const cz = Math.floor(z / VOXEL_SIZE_M) >> sh;
     const spans = y === undefined ? undefined : columnSpans(sh, this.floors?.band(cx, cz) ?? null, cx, cz, [], y);
-    const world = ring.columnSettled(cx, cz, (x0, y0, z0, lo, hi) => this.chunkCollides(x0, y0, z0, lo, hi), undefined, spans) || this.floors?.holds(x, z, y) === true;
+    const near = [x / VOXEL_SIZE_M, z / VOXEL_SIZE_M] as const;
+    const world = ring.columnSettled(cx, cz, (x0, y0, z0, lo, hi) => this.chunkCollides(x0, y0, z0, lo, hi, near), undefined, spans) || this.floors?.holds(x, z, y) === true;
     return world && this.grids.every((g) => g.collisionReadyAt(x, z, y));
   }
 
