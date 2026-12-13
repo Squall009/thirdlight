@@ -12,10 +12,15 @@ import { realpath, stat } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 
-/** The policy a desktop build's page runs under (blob workers and images for the loaders, data fonts for the UI layer). */
+/**
+ * The policy a desktop build's page runs under (blob workers and images for the loaders, data fonts for the UI layer).
+ * 'unsafe-eval': three's Basis transcoder (Emscripten embind), which every KTX2 texture goes through, builds functions
+ * at run time, and its worker inherits this policy; without it no compressed texture of the game arrives. Scripts
+ * still come from the game's own folder only.
+ */
 export const SHELL_CSP = [
   "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
+  "script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'",
   "worker-src 'self' blob:",
   "connect-src 'self' blob: data: wss:",
   "img-src 'self' data: blob:",

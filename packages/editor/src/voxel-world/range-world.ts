@@ -315,7 +315,7 @@ export class RangeWorld {
     this.source = new SeaChunkSource({ grid: this.grid, inner: lattice, sea: () => this.sea.state, floor: this.columns?.minY ?? null, decompress });
     this.far = rangeFarSource(o.url, this.grid, this.worldId, manifest, () => this.files.keys(), headers, this.sea, o.stats);
     const options: WorkerOptions = { type: 'module', ...(o.workerName !== undefined ? { name: o.workerName } : {}) };
-    this.pool = new WorkerPool({ size: o.workers ?? defaultVoxelWorkers(), create: () => eventTargetWorker(new Worker(o.workerUrl, options)), ...STREAM_POOL_SETTINGS });
+    this.pool = new WorkerPool({ size: o.workers ?? defaultVoxelWorkers(), create: () => eventTargetWorker(new Worker(o.workerUrl, options)), script: o.workerUrl, ...STREAM_POOL_SETTINGS });
   }
 
   static async open(o: RangeWorldOptions): Promise<RangeWorld> {

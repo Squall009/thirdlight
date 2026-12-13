@@ -49,5 +49,6 @@ export function runtimeVoxels(args: RuntimeArgs, rt: RuntimeVoxelsOwner): Runtim
     windBlend: () => rt.environment.windView(),
     activeScene: () => rt.environment.activeScene(),
     warn: (message) => rt.faults.log('thirdlight.runtime:voxels', 'warn', message),
+    problem: (code, message) => rt.faults.problem(code, message),
   });
 }

@@ -389,7 +389,12 @@ export interface VoxelHostEvents {
   nextQuery(): number;
   /** Why a world could not load or a step's work failed. */
   warn(message: string): void;
+  /** A Problems line for the author (once per code): the world draws nothing, and why. */
+  problem?(code: string, message: string): void;
 }
+
+/** The Problems code of a voxel world whose workers never started: it draws no ground. */
+export const VOXEL_WORKERS_FAILED = 'voxel_workers_failed';
 
 /** What a world's host holds and does (diagnostics): its stream, its pool and its far field. */
 export interface VoxelHostStats {
@@ -567,6 +572,12 @@ export class VoxelWorldHost {
       return;
     }
     this.conn = conn;
+    conn.pool.onFailure((reason) => {
+      if (this.disposed) return;
+      const message = `voxel world "${this.name}" draws no ground: ${reason}`;
+      this.events.warn(message);
+      this.events.problem?.(VOXEL_WORKERS_FAILED, message);
+    });
     this.settings = withPropCells(this.settings, conn);
     const s = this.settings;
     const streamer = worldStreamer(conn, s);

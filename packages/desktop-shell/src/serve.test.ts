@@ -53,9 +53,10 @@ describe('serve: the desktop shell answers one request for the game folder', () 
     expect(res.headers.get('cross-origin-embedder-policy')).toBe('require-corp');
     expect(res.headers.get('cross-origin-resource-policy')).toBe('same-origin');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-    expect(SHELL_CSP).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    // The Basis transcoder every KTX2 texture goes through builds functions at run time: without 'unsafe-eval' no
+    // compressed texture of a desktop build arrives (scripts still only from the game's folder).
+    expect(SHELL_CSP).toContain("script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval';");
     expect(SHELL_CSP).toContain('connect-src \'self\' blob: data: wss:');
-    expect(SHELL_CSP).not.toMatch(/ 'unsafe-eval'/);
     const wasm = await get('/data/a.wasm');
     expect(wasm.headers.get('content-type')).toBe('application/wasm');
     expect((await get('/data/blob.xyz')).headers.get('content-type')).toBe('application/octet-stream');

@@ -20,6 +20,14 @@
  *   busy until it does reply, and one silent for `hangMs` is replaced.
  * - **Cancellation.** A queued job is dropped unsent; a sent one is answered
  *   `cancelled` at once and its reply ignored.
+ * - **Workers that never start.** A worker that fails before it has answered
+ *   anything (its script did not load, or threw as it started) is replaced
+ *   like a crashed one, but only {@link WORKER_START_TRIES} times a worker in
+ *   a row: then the pool stops (as if closed: its jobs answered `cancelled`,
+ *   new ones `worker_lost`), names why in `failure` and tells its `onFailure`
+ *   listeners, instead of starting the same script again without end (a page
+ *   that could not fetch the worker's file asked for it thousands of times a
+ *   second and drew nothing, silently).
  *
  * Buffers in a job's transfer list move to the worker when it is sent (not
  * when it is queued), and the reply's buffers move back.
@@ -84,7 +92,12 @@ export interface WorkerPoolOptions {
   readonly perWorker?: number;
   /** Workers background jobs may hold while other jobs wait (default {@link BACKGROUND_WORKER_SHARE} of `size`, at least 1). */
   readonly backgroundWorkers?: number;
+  /** What the workers run (a script's address), named when they never start. */
+  readonly script?: string;
 }
+
+/** Failed starts in a row, per worker of the pool, after which the pool stops (see the module's comment). */
+export const WORKER_START_TRIES = 3;
 
 export interface PoolJob {
   readonly id: number;
@@ -216,6 +229,8 @@ interface Slot {
   /** Jobs sent and not yet replied to (including settled ones still running). */
   readonly sent: Set<number>;
   generation: number;
+  /** It has answered something (a worker that fails before is one that never started). */
+  answered: boolean;
 }
 
 export class WorkerPool {
@@ -227,6 +242,11 @@ export class WorkerPool {
   private readonly live = new Map<number, Pending>();
   private readonly slots: Slot[] = [];
   private closed = false;
+  /** Workers that failed before answering anything since a worker last answered. */
+  private failedStarts = 0;
+  /** Why the pool stopped: its workers never started (null: running). */
+  failure: string | null = null;
+  private readonly failureListeners: ((reason: string) => void)[] = [];
   readonly stats: PoolStats = {
     submitted: 0,
     done: 0,
@@ -245,23 +265,41 @@ export class WorkerPool {
   constructor(opts: WorkerPoolOptions) {
     if (!Number.isInteger(opts.size) || opts.size < 1) throw new RangeError(`pool size ${opts.size}`);
     if (!(opts.timeoutMs > 0) || !Number.isInteger(opts.maxQueued) || opts.maxQueued < 1) throw new RangeError('pool timeout and queue bound must be positive');
-    this.opts = { hangMs: opts.timeoutMs * 4, perWorker: 1, backgroundWorkers: Math.max(1, Math.round(opts.size * BACKGROUND_WORKER_SHARE)), ...opts };
+    this.opts = { hangMs: opts.timeoutMs * 4, perWorker: 1, backgroundWorkers: Math.max(1, Math.round(opts.size * BACKGROUND_WORKER_SHARE)), script: 'the worker script', ...opts };
     for (let i = 0; i < opts.size; i++) this.slots.push(this.start(i, 0));
     openPools.add(this);
   }
 
   private start(index: number, generation: number): Slot {
     const worker = this.opts.create(index);
-    const slot: Slot = { worker, sent: new Set(), generation };
+    const slot: Slot = { worker, sent: new Set(), generation, answered: false };
     worker.listen(
       (data) => {
-        if (this.slots[index] === slot) this.reply(index, data);
+        if (this.slots[index] !== slot) return;
+        slot.answered = true;
+        this.failedStarts = 0;
+        this.reply(index, data);
       },
       () => {
-        if (this.slots[index] === slot) this.replace(index);
+        if (this.slots[index] !== slot) return;
+        if (!slot.answered && ++this.failedStarts >= WORKER_START_TRIES * this.slots.length) this.fail();
+        else this.replace(index);
       },
     );
     return slot;
+  }
+
+  /** Calls `listener` with the reason once the pool stops because its workers never start (at once if it has). */
+  onFailure(listener: (reason: string) => void): void {
+    if (this.failure !== null) listener(this.failure);
+    else this.failureListeners.push(listener);
+  }
+
+  /** Its workers never start: stop, answer every job `worker_lost`, say why. */
+  private fail(): void {
+    this.failure = `its ${this.slots.length} worker(s) never started (${this.failedStarts} failed before answering anything): ${this.opts.script} did not load or failed as it started (is it served, as JavaScript, to the thread that starts it?)`;
+    this.close();
+    for (const l of this.failureListeners.splice(0)) l(this.failure);
   }
 
   /** Workers in the pool. */
@@ -464,8 +502,9 @@ export class WorkerPool {
     this.pump();
   }
 
-  /** Answers every job `cancelled` and ends the workers. */
+  /** Answers every job `cancelled` and ends the workers (once: a pool that stopped by itself is closed again by its owner). */
   close(): void {
+    if (this.closed) return;
     this.closed = true;
     openPools.delete(this);
     for (const p of [...this.live.values()]) {
