@@ -286,7 +286,7 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 | 57.1 | done — `partFor`, `skin`, `parts`, `model.skeleton`; `part_bones_missing`; slot rig check; 4 HTTP + 6 unit tests, 6040c04ff |
 | 57.2 | done — `readModelSkins`; proposals and every publish path carry `skin`; skeleton-only GLBs import; part LODs keep the skin; 6 tests, 456396056 |
 | 57.3 | done — `model.skeleton: 'shared'` and parts holders on one `Skeleton` (union palette), part prepare with joint remap and common C; 8 tests, 9ca7b56f6 |
-| 57.4 | done — `character-parts.ts`: worn parts on the rig's skeleton, shared geometry, one sphere, materials, `castShadow`, old part kept while loading, holders; 6 tests, COMMIT |
+| 57.4 | done — `character-parts.ts`: worn parts on the rig's skeleton, shared geometry, one sphere, materials, `castShadow`, old part kept while loading, holders; 6 tests, 6b901b722 |
 | 57.5–57.12 | not started (approved 2026-12-13) |
 
 ## Results
