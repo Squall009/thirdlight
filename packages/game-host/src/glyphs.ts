@@ -128,11 +128,22 @@ export function padButtonGlyph(button: number, family: GamepadFamily): { label: 
   return label !== undefined && icon !== undefined ? { label, icon } : { label: `Button ${button}`, icon: 'pad-button' };
 }
 
+/** The sticks' names by icon. */
+const STICK_NAMES: Readonly<Record<string, string>> = { 'pad-stick-left': 'Left stick', 'pad-stick-right': 'Right stick' };
+
 /** A pad axis's label and icon (standard mapping: 0/1 the left stick, 2/3 the right stick). */
 export function padAxisGlyph(axis: number): { label: string; icon: GlyphIcon } {
-  if (axis === 0 || axis === 1) return { label: axis === 0 ? 'Left stick X' : 'Left stick Y', icon: 'pad-stick-left' };
-  if (axis === 2 || axis === 3) return { label: axis === 2 ? 'Right stick X' : 'Right stick Y', icon: 'pad-stick-right' };
+  if (axis === 0 || axis === 1) return { label: `${STICK_NAMES['pad-stick-left']} ${axis === 0 ? 'X' : 'Y'}`, icon: 'pad-stick-left' };
+  if (axis === 2 || axis === 3) return { label: `${STICK_NAMES['pad-stick-right']} ${axis === 2 ? 'X' : 'Y'}`, icon: 'pad-stick-right' };
   return { label: `Axis ${axis}`, icon: 'pad-axis' };
+}
+
+/**
+ * A glyph's label in a prompt text (`{action:…}`): a stick's axis is named by its stick ("Right stick"), as a player
+ * reads a prompt; the controls screen and `ctx.input.glyph` keep the axis ("Right stick X").
+ */
+export function promptLabel(g: { readonly label: string; readonly icon: string }): string {
+  return STICK_NAMES[g.icon] ?? g.label;
 }
 
 /** The project's glyph images (`input.glyphs`: glyph key → texture asset id). */
@@ -202,7 +213,8 @@ export function bindingGlyph(b: BindingData, family: GamepadFamily, overrides?: 
       return base(withImage(padAxisGlyph(Number(b['axis'])), overrides, family));
     case 'gamepadStick': {
       const x = Number(b['x']);
-      const g = x === 0 ? { label: 'Left stick', icon: 'pad-stick-left' } : x === 2 ? { label: 'Right stick', icon: 'pad-stick-right' } : { label: `Stick ${x}/${Number(b['y'])}`, icon: 'pad-axis' };
+      const icon = x === 0 ? 'pad-stick-left' : x === 2 ? 'pad-stick-right' : null;
+      const g = icon !== null ? { label: STICK_NAMES[icon]!, icon } : { label: `Stick ${x}/${Number(b['y'])}`, icon: 'pad-axis' };
       return base(withImage(g, overrides, family));
     }
     case 'keys1d': {

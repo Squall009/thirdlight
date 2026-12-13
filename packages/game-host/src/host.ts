@@ -84,7 +84,7 @@ import { createPausePanel, type PausePanel } from './pause-panel';
 import { createShellController, type ShellController } from './shell';
 import { createReadAhead } from './scene-read-ahead';
 import { isPlainObject } from '@thirdlight/shared';
-import { gamepadFamily, glyphDataUrl, padButtonGlyph } from './glyphs';
+import { gamepadFamily, glyphDataUrl, padButtonGlyph, promptLabel } from './glyphs';
 import type {
   DialogueObservation,
   GameControlAction,
@@ -1170,7 +1170,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
           ? {
               glyph: (action: string) => {
                 const g = bindings?.glyph(action) ?? null;
-                return g === null || bindings === null ? null : { label: g.label, icon: g.icon, url: bindings.glyphImage(g) };
+                return g === null || bindings === null ? null : { label: promptLabel(g), icon: g.icon, url: bindings.glyphImage(g) };
               },
               glyphKey: () => String(bindings?.revision() ?? 0),
             }
