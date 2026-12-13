@@ -34,6 +34,7 @@
 import * as THREE from 'three/webgpu';
 import { DECAL_CELL_BUDGET, DECAL_DEFAULTS, DECAL_FADE, DECAL_LAYERS_ALL, DECAL_TRANSIENT_BUDGET, DECAL_TRANSIENT_FADE_SECONDS, decalEdgeFade, decalLayersOf, decalNormalFade } from '@thirdlight/project-model';
 
+import { decalReach, type DecalReach, type DecalReachSummary } from './decal-reach';
 import { DecalGrid, DECAL_ROW_TEXELS, DECAL_TEXTURE_WIDTH, packDecalRow, type DecalRow } from './decal-index';
 import { createDecalViewPages, DECAL_VIEW_PAGE_SIZE, type DecalViewPages } from './decal-view-pages';
 import { decalSourceOf, type DecalSource } from './material-library';
@@ -87,6 +88,11 @@ export interface DecalProjectorsObservation {
   readonly viewPageBytes: number;
   /** Draws in the last frame that blended decals (every pass; the rest kept their own programs). */
   readonly receiverDraws: number;
+  /** Decals that reach a receiver with something to mark, and those that do not (each named in `reach` with why). */
+  readonly marking: number;
+  readonly markingNothing: number;
+  /** Each decal's receivers and, when it marks nothing, why: those marking nothing first, at most `DECAL_REACH_LIST_MAX`. */
+  readonly reach: readonly DecalReach[];
 }
 
 /** `scene.userData[PROJECTED_DECALS_KEY]`: the scene's projected decals (a measurement reads their diagnostics). */
@@ -159,6 +165,25 @@ const rgb = (c: unknown): [number, number, number] => {
   return col?.isColor === true ? [col.r, col.g, col.b] : [1, 1, 1];
 };
 
+/** What a decal's source looks like now (its images arriving or changing change it). */
+const sourceKey = (s: DecalSource | null): string => {
+  if (s === null) return '-';
+  const i = s.images;
+  const img = (x: { texture: THREE.Texture; layer: number | null } | null): string => (x === null ? '0' : `${x.texture.uuid}/${x.layer ?? 'v'}`);
+  return `${img(i.albedo)},${img(i.normal)},${img(i.orm)},${img(i.emissive)},${i.albedoComing ? 1 : 0},${s.place.rect.join(':')},${s.place.mip ?? 'n'},${s.place.size[0]}`;
+};
+
+/** The channels and page sets a row reads, and its layer test (decal programs build only what some decal uses). */
+const usesOf = (r: DecalRow): number => {
+  let u = 0;
+  r.opacity.forEach((v, k) => (u |= v > 0 ? 1 << k : 0));
+  if (r.layerMask !== DECAL_LAYERS_ALL) u |= DECAL_LAYER_TEST_BIT;
+  if (r.layers[0] >= 0) u |= DECAL_PAGE_BITS.albedo;
+  if (r.layers[1] >= 0) u |= DECAL_PAGE_BITS.normal;
+  if (r.layers[2] >= 0) u |= DECAL_PAGE_BITS.orm;
+  return u;
+};
+
 export function createDecalProjectors(o: {
   readonly scene: THREE.Scene;
   /** The library's projected-decal hold (`MaterialLibrary.projectedDecal`). */
@@ -208,13 +233,6 @@ export function createDecalProjectors(o: {
   const m4 = new THREE.Matrix4();
   const inv = new THREE.Matrix4();
   const corner = new THREE.Vector3();
-
-  const sourceKey = (s: DecalSource | null): string => {
-    if (s === null) return '-';
-    const i = s.images;
-    const img = (x: { texture: THREE.Texture; layer: number | null } | null): string => (x === null ? '0' : `${x.texture.uuid}/${x.layer ?? 'v'}`);
-    return `${img(i.albedo)},${img(i.normal)},${img(i.orm)},${img(i.emissive)},${i.albedoComing ? 1 : 0},${s.place.rect.join(':')},${s.place.mip ?? 'n'},${s.place.size[0]}`;
-  };
 
   /** The source a decal draws from now (null: none yet, or its albedo image on its way). */
   const liveSource = (e: Entry): DecalSource | null => {
@@ -283,17 +301,6 @@ export function createDecalProjectors(o: {
       normalScale: [scale, scale],
       sortOrder: Math.round(num(d.sortOrder, DECAL_DEFAULTS.sortOrder)),
     };
-  };
-
-  /** The channels and page sets a row reads, and its layer test (decal programs build only what some decal uses). */
-  const usesOf = (r: DecalRow): number => {
-    let u = 0;
-    r.opacity.forEach((v, k) => (u |= v > 0 ? 1 << k : 0));
-    if (r.layerMask !== DECAL_LAYERS_ALL) u |= DECAL_LAYER_TEST_BIT;
-    if (r.layers[0] >= 0) u |= DECAL_PAGE_BITS.albedo;
-    if (r.layers[1] >= 0) u |= DECAL_PAGE_BITS.normal;
-    if (r.layers[2] >= 0) u |= DECAL_PAGE_BITS.orm;
-    return u;
   };
 
   /** Write `e`'s row (its place known) into the data and the index; false: a whole build is needed. */
@@ -562,6 +569,15 @@ export function createDecalProjectors(o: {
     }
   };
 
+  /** Every decal's receivers and why one marks nothing (decal-reach.ts): read on demand. */
+  const reachOfEntries = (): DecalReachSummary =>
+    decalReach(o.scene, decals?.pages ?? null, [...entries.values()].map((e) => {
+      const s = liveSource(e);
+      const place = s === null ? undefined : places.get(s);
+      const box = e.row >= 0 ? decals?.boxAt(e.row) : undefined;
+      return { id: e.id, handle: e.spawn?.handle ?? null, on: e.spawn?.parentId ?? null, arrived: s !== null && place !== undefined, box, row: s !== null && place !== undefined && place !== null && box !== undefined ? rowOf(e, s, place) : null };
+    }));
+
   const api: DecalProjectors = {
     set(entityId, node, decal) {
       if (decal === null || (decal.mode !== undefined && decal.mode !== 'projected')) {
@@ -657,7 +673,7 @@ export function createDecalProjectors(o: {
       let fading = 0;
       for (const e of spawns) if (e.spawn!.fading !== null) fading += 1;
       const spawned = spawns.size;
-      return { decals: entries.size, drawn, unplaced, cells: grid.cellCount, entries: grid.entries, dropped: grid.dropped, builds, buildMs, updates, updateMs, spawned, fading, dataBytes, viewPageBytes: view?.bytes() ?? 0, receiverDraws };
+      return { decals: entries.size, drawn, unplaced, cells: grid.cellCount, entries: grid.entries, dropped: grid.dropped, builds, buildMs, updates, updateMs, spawned, fading, dataBytes, viewPageBytes: view?.bytes() ?? 0, receiverDraws, ...reachOfEntries() };
     },
     dispose() {
       for (const e of [...entries.values()]) drop(e);
