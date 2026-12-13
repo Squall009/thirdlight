@@ -105,8 +105,11 @@ export interface BrowserInputSource extends ActionSource {
   sampleMenu(): MenuSample;
   /** The host consumed a confirm sample: the held press now needs a release. */
   markConfirmConsumed(): void;
-  /** The next menu edge (the `ui` actions' keys, pad D-pad/stick/A/B/Start), one per call in arrival order. */
-  sampleUi(): UiSample;
+  /**
+   * The next menu edge (the `ui` actions' keys, pad D-pad/stick/A/B/Start), one per call in arrival order. Called
+   * every host frame; `drop` (no menu has focus) discards the queued edges and returns none.
+   */
+  sampleUi(drop?: boolean): UiSample;
   /**
    * A pad keyboard is open (true) or closed (false): the pad the menus read (the one that opened it) is held out of
    * the frames while it is open (buttons, sticks and triggers at rest, its presses not the frame's), other pads are
@@ -519,8 +522,8 @@ export function attachBrowserInput(
     markConfirmConsumed(): void {
       menu.consumeConfirm();
     },
-    sampleUi(): UiSample {
-      return ui.sample(gamepadEnabled && !detached ? pollGamepads : null);
+    sampleUi(drop?: boolean): UiSample {
+      return ui.sample(gamepadEnabled && !detached ? pollGamepads : null, drop === true);
     },
     holdPad(on: boolean): void {
       if (on) padHold.hold(ui.padSlot());

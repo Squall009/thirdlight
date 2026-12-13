@@ -67,8 +67,12 @@ export function createUiChannel(rebind: Rebind, usePad: (id: string) => void) {
   /** The poll slot of the pad the menus read last (null: none). */
   let padSlot: number | null = null;
 
-  /** The next menu edge; `poll` is the gamepad poll while pads can be read (null: none). */
-  const sample = (poll: (() => ArrayLike<Gamepad | null>) | null): UiSample => {
+  /**
+   * The next menu edge; `poll` is the gamepad poll while pads can be read (null: none). Read every host frame so
+   * the pad's held state stays current; with `drop` (no menu has focus) every queued edge is thrown away, so a
+   * press belongs to what had focus when it went down.
+   */
+  const sample = (poll: (() => ArrayLike<Gamepad | null>) | null, drop = false): UiSample => {
     if (poll !== null) {
       try {
         const list = poll();
@@ -110,6 +114,10 @@ export function createUiChannel(rebind: Rebind, usePad: (id: string) => void) {
       }
     }
     const out: UiSample = { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
+    if (drop) {
+      uiQueue.length = 0;
+      return out;
+    }
     const next = uiQueue.shift();
     if (next !== undefined) out[next] = true;
     return out;

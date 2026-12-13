@@ -68,8 +68,11 @@ export interface HostInputOwner {
   sampleMenu(): MenuSample;
   markConfirmConsumed(): void;
   dispose(): void;
-  /** Menu edges, key capture and rebinding (the browser owner has them). */
-  sampleUi?(): UiEdges;
+  /**
+   * Menu edges, key capture and rebinding (the browser owner has them). Read every host frame; `drop` (nothing
+   * takes menu edges this frame) discards what is queued, so a press goes to what had focus when it went down.
+   */
+  sampleUi?(drop?: boolean): UiEdges;
   captureKey?(onKey: (code: string | null) => void): () => void;
   /** The next pad button pressed (the settings screen's pad rebinding). */
   capturePadButton?(onButton: (button: number | null) => void): () => void;

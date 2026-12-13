@@ -876,10 +876,10 @@ export function createGameHost(config: GameHostConfig): GameHost {
       const rest = uiFocus ? uiLayer!.handleEdges(raw) : raw;
       if (rest.pause) setScenePause(!scenePaused);
       else if (pausePanel?.shown === true) pausePanel.handleEdges(rest);
-    } else if (uiFocus) {
-      const edges = config.input.sampleUi?.();
-      if (edges !== undefined) uiLayer!.handleEdges(edges);
-      else if (menu.confirm) uiLayer!.handleEdges({ up: false, down: false, left: false, right: false, submit: true, cancel: false, pause: false });
+    } else {
+      // Read every frame, dropped without a focused document: a press belongs to what had the focus when it went down.
+      const edges = config.input.sampleUi?.(!uiFocus) ?? (menu.confirm ? { up: false, down: false, left: false, right: false, submit: true, cancel: false, pause: false } : undefined);
+      if (uiFocus && edges !== undefined) uiLayer!.handleEdges(edges);
     }
     if (menu.mute) {
       const st = config.audio.status();
