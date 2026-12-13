@@ -1,6 +1,6 @@
 # Plan — phase 57: swappable character parts on one rig
 
-**Status: PROPOSED 2026-12-12, waits for owner approval.** Written from a read of main `07fb56c0` (56 merged; fix
+**Status: APPROVED 2026-12-13 by the owner (§7b defaults stand; the shared skeleton an option, P5).** Written from a read of main `07fb56c0` (56 merged; fix
 batches 3 and 4 run before this phase, roadmap items 16–17) and of the TOP Reborn client's request C1
 (`~/projects/top-reborn-client/docs/engine-gap.md:517-563`, read only). The format and architecture questions (§7a)
 go to the independent reviewer, the owner's delegate for them (register 2026-12-07); the owner answers only §7b.
@@ -256,12 +256,13 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 - 2026-12-13 (owner): the shared skeleton is an option (`model.skeleton: 'shared'`, P5), off by default; today's
   per-mesh skeletons stay the default path and run unchanged; separate-skeleton skinned models keep working beside
   shared ones in one scene; parts always use the shared one. §7b answers pending.
+- 2026-12-13 (owner): plan APPROVED; all five §7b defaults stand; build it.
 
 ## Progress
 
 | Item | State |
 |---|---|
-| 57.0–57.12 | not started (plan proposed) |
+| 57.0–57.12 | not started (approved 2026-12-13) |
 
 ## Results
 
