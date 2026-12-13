@@ -358,6 +358,13 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 - 58.2: an entry with a mode is written as made on unix (host 3, mode in the high 16 bits); without one it is byte for byte the old export zip (fixture zip: 71,686 bytes, its SHA-256 recorded before the change and asserted after). `zipDirectory` now refuses a 65,536th file instead of writing a wrapped count.
 - 58.2: ustar holds 155 + 1 + 100 = 256 bytes, so "longer" means past what a split can hold (refused by name); entries carry an `mtime` the caller gives (default 0); a body that gives other than its size fails the write.
 - 58.2: the backend's Node edges gain `fs/promises`, `stream`, `stream/promises` (own commit).
+- 58.3: the packager reads the pin from `<engineRoot>/packages/backend/src/desktop/electron-pin.json` when it packages (the backend runs bundled, so the file is read where the engine is installed).
+- 58.3: `app.json`'s `shellVersion` is read from the shell bundle being copied (`var SHELL_VERSION = n;`), refused when absent: no second copy of the number in the packager.
+- 58.3: the export check hashes every file of the folder except the exporter's `EXPORT_FILES_OUTSIDE_DIGEST` (`meta.json`, `network.json`); a changed or extra file refuses `desktop_export_mismatch`.
+- 58.3: the shell scan covers every file the packager adds (main.cjs, package.json, app.json, flags.txt, README.txt, run.sh, .desktop.in); the URL allowlist is the shell's own deny-list patterns `http://*/*`, `https://*/*`.
+- 58.3: the Linux folder and program are the Windows name lower-cased with `-` for spaces (`My Game` → `my-game`).
+- 58.3: a cut download leaves `.part` and answers `desktop_electron_download`; the next build overwrites it. A cached zip that fails its re-hash is deleted and refused; the next build downloads it again. One download per file at a time.
+- 58.3: the tar.gz has no directory entries and mtime 0; game files 0644, a release entry without a unix mode 0644; `flags.txt` ships as comments only (removing Vulkan is `--tl-no-default-gpu-flags` plus the other three defaults, since `enable-features` lines merge).
 
 ## Progress
 
@@ -366,7 +373,7 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 | 58.0 | done — three r187 newest, D1450–D1499, Electron 45.7.0 zips cached and pinned (SHASUMS256.txt), switches and d.ts checked, check-deps reads the pin, faf396653 |
 | 58.1 | done — packages/desktop-shell (serve, switches, policy, shell-config, main), bundle + metafile check, boundary row, boot test 5 through serve.ts (5/5 green, isolated), aa3914319 |
 | 58.2 | done — zip-write.ts (chunk sink, memory/file sinks, raw copy, unix modes; zipDirectory bytes unchanged), zipRaw + externalAttrs, desktop/tar-write.ts via createGzip, 3a2433bfb |
-| 58.3 | not started |
+| 58.3 | done — desktop/cache.ts, assemble.ts, prune.ts, texts.ts; fake-zip tests on disk and a local server (11/11), COMMIT |
 | 58.4 | not started |
 | 58.5 | not started |
 | 58.6 | not started |

@@ -5,26 +5,17 @@ import { Readable } from 'node:stream';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { testTempBase } from '../testing';
+import { readTar as readTarChecked } from './fixtures';
 import { tarNameSplit, writeTarGz, type TarEntry } from './tar-write';
 
-/** A small ustar reader for the test: name (prefix + name), mode, type, size and bytes of each entry. */
+/** The fixture reader, each header's checksum and magic asserted. */
 function readTar(tar: Uint8Array): { name: string; mode: number; type: string; data: Uint8Array }[] {
-  const out: { name: string; mode: number; type: string; data: Uint8Array }[] = [];
-  const text = (at: number, len: number): string => Buffer.from(tar.subarray(at, at + len)).toString('utf8').replace(/\0.*$/s, '');
-  let at = 0;
-  while (at + 512 <= tar.length) {
-    if (tar.subarray(at, at + 512).every((b) => b === 0)) break;
-    let sum = 0;
-    for (let i = 0; i < 512; i += 1) sum += i >= 148 && i < 156 ? 32 : tar[at + i]!;
-    expect(parseInt(text(at + 148, 8).trim(), 8)).toBe(sum);
-    expect(text(at + 257, 6)).toBe('ustar');
-    const prefix = text(at + 345, 155);
-    const name = prefix === '' ? text(at, 100) : `${prefix}/${text(at, 100)}`;
-    const size = parseInt(text(at + 124, 12), 8);
-    out.push({ name, mode: parseInt(text(at + 100, 8), 8), type: text(at + 156, 1), data: tar.slice(at + 512, at + 512 + size) });
-    at += 512 + Math.ceil(size / 512) * 512;
+  const all = readTarChecked(tar);
+  for (const e of all) {
+    expect(e.sumOk, e.name).toBe(true);
+    expect(e.magic).toBe('ustar');
   }
-  return out;
+  return all;
 }
 
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');

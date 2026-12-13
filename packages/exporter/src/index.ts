@@ -18,7 +18,9 @@
  */
 
 export { exportProject, type ExportContext, type ExportFs } from './export';
-export { exportProjectM3 } from './export-m3';
+export { exportProjectM3, EXPORT_FILES_OUTSIDE_DIGEST } from './export-m3';
+// An export folder's digest over its files, the one the export records (a desktop build checks the folder against it).
+export { digestEmittedClosure } from '@thirdlight/project-model';
 // Play and the export build without the formats the voxel world retired.
 export { contentWithoutRetired, sceneWithoutRetired } from './closure-retired';
 // The shared closure builder + the export/play runtime composition
