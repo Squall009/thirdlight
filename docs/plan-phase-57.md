@@ -273,6 +273,10 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 - 57.3: the loader marks each skinned mesh's skin index and reads a skeleton file's skins (`LoadedGlb.skins`); `fileRoot()` gives a part's parsed hierarchy, so its bones are never cloned.
 - 57.3: a part file's unskinned meshes are not worn; a part with no skinned mesh is refused `part_not_skinned`.
 - 57.3: the role-controller attach moved out of `createModelsRealization` (971 → 939 lines) to make room for the parts call.
+- 57.4: worn parts hang in a `parts` group under the rig instance's root (not beside it): they come and go with the rig, and their mapping goes on after the rig's, whose apply walks the instance.
+- 57.4: the realization's road is `setParts(entityId, slots)` and `partsCounters()` (57.6 drives it); a rig attached before it had slots is shared then.
+- 57.4: a new part that cannot be worn takes the old one off (the slot draws nothing); a slot naming another rig's part fails `part_not_for_rig` at the page.
+- 57.4: the one sphere goes on the body's skinned meshes too, `CHARACTER_SPHERE_MARGIN` = 0.25 of its radius; the shared material copies moved out of `createModelsRealization` (939 → 926).
 
 ## Progress
 
@@ -282,7 +286,8 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 | 57.1 | done — `partFor`, `skin`, `parts`, `model.skeleton`; `part_bones_missing`; slot rig check; 4 HTTP + 6 unit tests, 6040c04ff |
 | 57.2 | done — `readModelSkins`; proposals and every publish path carry `skin`; skeleton-only GLBs import; part LODs keep the skin; 6 tests, 456396056 |
 | 57.3 | done — `model.skeleton: 'shared'` and parts holders on one `Skeleton` (union palette), part prepare with joint remap and common C; 8 tests, 9ca7b56f6 |
-| 57.4–57.12 | not started (approved 2026-12-13) |
+| 57.4 | done — `character-parts.ts`: worn parts on the rig's skeleton, shared geometry, one sphere, materials, `castShadow`, old part kept while loading, holders; 6 tests, COMMIT |
+| 57.5–57.12 | not started (approved 2026-12-13) |
 
 ## Results
 

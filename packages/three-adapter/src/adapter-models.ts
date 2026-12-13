@@ -57,7 +57,7 @@ export class AdapterModels {
   constructor(private readonly opts: SceneAdapterOptions, host: AdapterModelsHost) {
     if (opts.models === undefined) return;
     // Structural reads over the (deep-frozen, runtime-validated) snapshot — never re-validated.
-    const { models: modelEntities, pieces: modelPieces, lods: modelLods, shared: modelShared, animations: modelAnimationEntities, instances: instanceEntities, paints: modelPaint } = modelRefsOf(opts.snapshot.scene.entities);
+    const { models: modelEntities, pieces: modelPieces, lods: modelLods, shared: modelShared, parts: modelParts, animations: modelAnimationEntities, instances: instanceEntities, paints: modelPaint } = modelRefsOf(opts.snapshot.scene.entities);
     const graph = host.graph;
     const result = createModelsRealization({
       schemaVersion: opts.snapshot.scene.schemaVersion,
@@ -71,6 +71,7 @@ export class AdapterModels {
       modelPieces,
       modelLods,
       modelShared,
+      modelParts,
       materialLibrary: host.materialLibrary,
       resources: host.resources,
       entityMaterials: (entityId: string) => host.entityMaterials(entityId),

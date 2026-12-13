@@ -3,7 +3,7 @@
  * the models, animations and instance sets it loads, and the overrides of
  * its graph materials' parameters (structural reads, no three.js).
  */
-import { canonicalModelLod, instanceDensityOf, type InstancePaint, type ModelLodSettings, type PathPaintGrid, type VertexPaintMesh } from '@thirdlight/project-model';
+import { canonicalModelLod, instanceDensityOf, type InstancePaint, type ModelLodSettings, type PartSlot, type PathPaintGrid, type VertexPaintMesh } from '@thirdlight/project-model';
 
 import type { MaterialOverridesLike } from './material-library';
 import type { InstanceSetRef } from './models';
@@ -31,8 +31,11 @@ export function modelRefsOf(entities: readonly { id: string; components: unknown
   paints: Map<string, readonly VertexPaintMesh[]>;
   /** `model` entities drawn from one skeleton: the model's `skeleton: 'shared'`, or wearing parts. */
   shared: Set<string>;
+  /** The slots of `model` entities wearing parts (`parts.slots`). */
+  parts: Map<string, Readonly<Record<string, PartSlot>>>;
 } {
   const shared = new Set<string>();
+  const parts = new Map<string, Readonly<Record<string, PartSlot>>>();
   const paints = new Map<string, readonly VertexPaintMesh[]>();
   const models = new Map<string, string>();
   const pieces = new Map<string, string>();
@@ -42,7 +45,7 @@ export function modelRefsOf(entities: readonly { id: string; components: unknown
   for (const e of entities) {
     const comps = e.components as {
       model?: { asset?: { assetId?: unknown }; piece?: unknown; lod?: ModelLodSettings; skeleton?: unknown };
-      parts?: unknown;
+      parts?: { slots?: Readonly<Record<string, PartSlot>> };
       modelAnimation?: { assetId?: unknown; version?: unknown };
       instances?: { asset?: { assetId?: unknown; piece?: unknown }; buffer?: unknown; count?: unknown; chunkSize?: unknown; densityStart?: unknown; densityEnd?: unknown; densityMin?: unknown; lodPerCopy?: unknown; paint?: InstancePaint };
       vertexPaint?: { meshes?: unknown };
@@ -53,6 +56,7 @@ export function modelRefsOf(entities: readonly { id: string; components: unknown
       const lod = canonicalModelLod(comps.model.lod);
       if (lod !== undefined) lods.set(e.id, lod);
       if (comps.model.skeleton === 'shared' || comps.parts !== undefined) shared.add(e.id);
+      if (comps.parts?.slots !== undefined) parts.set(e.id, comps.parts.slots);
       const meshes = comps.vertexPaint?.meshes;
       if (Array.isArray(meshes) && meshes.length > 0) paints.set(e.id, meshes as VertexPaintMesh[]);
     }
@@ -65,6 +69,6 @@ export function modelRefsOf(entities: readonly { id: string; components: unknown
       instances.set(e.id, { assetId: inst.asset.assetId, ...(piece !== undefined ? { piece } : {}), buffer: inst.buffer, count: inst.count as number, ...(typeof inst.chunkSize === 'number' ? { chunkSize: inst.chunkSize } : {}), density: instanceDensityOf(inst), ...(inst.lodPerCopy === true ? { lodPerCopy: true } : {}), ...(inst.paint !== undefined ? { paint: inst.paint } : {}) });
     }
   }
-  return { models, pieces, lods, animations, instances, paints, shared };
+  return { models, pieces, lods, animations, instances, paints, shared, parts };
 }
 
