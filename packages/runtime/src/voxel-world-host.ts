@@ -399,7 +399,7 @@ export interface VoxelHostStats {
   readonly overlayBytes: number;
   readonly bodies: number;
   /** The coarse floor's bodies now and since the world opened: added, removed, handed to the fine ground, bodies lifted. */
-  readonly floors?: { readonly count: number; readonly added: number; readonly removed: number; readonly handedOver: number; readonly lifted: number };
+  readonly floors?: { readonly count: number; readonly added: number; readonly removed: number; readonly handedOver: number; readonly lifted: number; readonly lowered: number };
   readonly propChannelBytes: number;
   /** The structure grids' stamps into the world grid (absent: none stamped): the rule, the classes' bytes, stamps waiting, the sampling steps run and their ms (a step: a row of world cells at least, more while the derive slice lasts). */
   readonly gridStamps?: { readonly rule: StructureStampRule; readonly grids: number; readonly classBytes: number; readonly pending: number; readonly samples: number; readonly sampleMs: { readonly p50: number; readonly max: number } };
@@ -426,6 +426,19 @@ const SCRATCH_CELL: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 }
 function chunkBoxOf(grid: ChunkGrid, cx: number, cy: number, cz: number): VoxelBox {
   const m = grid.edge * VOXEL_SIZE_M;
   return Object.freeze({ min: Object.freeze([cx * m, cy * m, cz * m] as const), max: Object.freeze([(cx + 1) * m, (cy + 1) * m, (cz + 1) * m] as const) });
+}
+
+/**
+ * The heights (cells, low and high) a chunk column's collision is asked for: its coarse floor's band (`band`, metres)
+ * and the height of each body (or point ahead of one, `bodies`, cells) standing in it; `y` (metres) a body's own height
+ * besides.
+ */
+function columnSpans(shift: number, band: readonly [number, number] | null, cx: number, cz: number, bodies: readonly { readonly x: number; readonly y: number; readonly z: number }[], y?: number): Array<readonly [number, number]> {
+  const out: Array<readonly [number, number]> = [];
+  if (band !== null) out.push([band[0] / VOXEL_SIZE_M, band[1] / VOXEL_SIZE_M]);
+  for (const b of bodies) if (Math.floor(b.x) >> shift === cx && Math.floor(b.z) >> shift === cz) out.push([b.y, b.y]);
+  if (y !== undefined) out.push([y / VOXEL_SIZE_M, y / VOXEL_SIZE_M]);
+  return out;
 }
 
 /** The settle's structure lookups (apart from SCRATCH_CELL: a lookup may run while a read holds it). */
@@ -630,10 +643,18 @@ export class VoxelWorldHost {
     paths.linkGrids(this.grids);
   }
 
-  /** Whether a chunk's body is its ground: its full result arrived whole, or its collision-only one did. */
-  private chunkCollides(cx: number, cy: number, cz: number): boolean {
+  /**
+   * Whether a chunk's body is its ground: its full result arrived whole, or its collision-only one did. A chunk with a
+   * stranded section (its result waits for a chunk that is not coming) within the heights asked for a body (`lo`,
+   * `hi`: cells) does not count: the ground there is not known, and a body let go on it may fall through, so its column
+   * keeps its coarse floor. A stranded section outside them (deep under the ground, past the load ring's floor) does
+   * not matter; asked for no heights (every row round the foci: what has loaded), a stranded section stands as the
+   * world's edge, as it is drawn.
+   */
+  private chunkCollides(cx: number, cy: number, cz: number, lo?: number, hi?: number): boolean {
     const s = this.streamer!;
-    return (this.derived.has(chunkKey(this.conn!.grid, cx, cy, cz)) && s.chunkReady(cx, cy, cz)) || s.collision?.source(cx, cy, cz) != null;
+    const stranded = lo !== undefined && hi !== undefined && s.chunkStranded(cx, cy, cz, lo, hi);
+    return (this.derived.has(chunkKey(this.conn!.grid, cx, cy, cz)) && s.chunkReady(cx, cy, cz) && !stranded) || s.collision?.source(cx, cy, cz) != null;
   }
 
   /** The collision ring's bounds (cells): never past the load ring, which holds the chunks the bodies are made of. */
@@ -783,7 +804,10 @@ export class VoxelWorldHost {
       if (this.floors !== null) {
         const b = this.collisionBounds();
         const ring = this.ring;
-        this.floors.update(floorColumns(s.grid, collide, b.radius, b.keepRadius), (cx, cz) => ring.columnSettled(cx, cz, (x, y, z) => this.chunkCollides(x, y, z)));
+        const floors = this.floors;
+        // The rows a body can touch: the bodies and the points ahead of them, not the camera.
+        const standing = [...bodies, ...ahead];
+        floors.update(floorColumns(s.grid, collide, b.radius, b.keepRadius), (cx, cz) => ring.columnSettled(cx, cz, (x, y, z, lo, hi) => this.chunkCollides(x, y, z, lo, hi), undefined, columnSpans(s.grid.shift, floors.band(cx, cz), cx, cz, standing)));
       }
     }
     for (let i = 0; i < this.waits.length; ) {
@@ -830,15 +854,20 @@ export class VoxelWorldHost {
     const sh = grid.shift;
     // A chunk counts once every section has its result (or its collision-only result is in): its first `chunk` event
     // may carry only some of them (a section waits while a chunk its apron reaches is still loading), and a body let
-    // go then falls through.
-    const world = ring.columnSettled(Math.floor(x / VOXEL_SIZE_M) >> sh, Math.floor(z / VOXEL_SIZE_M) >> sh, (cx, cy, cz) => this.chunkCollides(cx, cy, cz)) || this.floors?.holds(x, z, y) === true;
+    // go then falls through. At a height, the rows asked are the column's floor band and the body's own (as the floor's
+    // hand-over asks); without one, every row within the ring round every focus.
+    const cx = Math.floor(x / VOXEL_SIZE_M) >> sh;
+    const cz = Math.floor(z / VOXEL_SIZE_M) >> sh;
+    const spans = y === undefined ? undefined : columnSpans(sh, this.floors?.band(cx, cz) ?? null, cx, cz, [], y);
+    const world = ring.columnSettled(cx, cz, (x0, y0, z0, lo, hi) => this.chunkCollides(x0, y0, z0, lo, hi), undefined, spans) || this.floors?.holds(x, z, y) === true;
     return world && this.grids.every((g) => g.collisionReadyAt(x, z, y));
   }
 
   /**
-   * Where a body at (x, y, z) (world metres, its feet) is to be lifted to: the fine ground's height where it replaced
-   * the column's coarse floor this step and holds the body inside it (its feet in a body cell of the world or of a
-   * structure); null otherwise.
+   * Where a body at (x, y, z) (world metres, its feet) is to be put where the fine ground replaced its column's coarse
+   * floor this step: lifted onto the fine ground where that holds the body inside it (its feet in a body cell of the
+   * world or of a structure), or set down on what lies under it where the floor held it over the fine ground; null
+   * otherwise.
    */
   riseAt(x: number, y: number, z: number): number | null {
     // A cell is read as `ctx.voxels.get` reads it: a structure's where its cell is not air, else the world's (not

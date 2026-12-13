@@ -13,11 +13,14 @@
  *   is under that top: a body below it is not given the floor (the host
  *   compares heights, {@link FarGround.floorAt}).
  * - **The surface.** A storage chunk column's floor is a heightfield of the
- *   coarse cells over it: each lattice corner the highest top of the four
- *   coarse cells round it, so the floor lies on or above the coarse ground
- *   and the same corner reads the same from either chunk (no seam). A body
- *   on it drops a little when the fine ground (lower) replaces it, and one
- *   left inside fine ground that lies higher is lifted by its host.
+ *   coarse cells over it: each lattice corner the mean of the tops of the
+ *   four coarse cells round it where they lie within a coarse cell of each
+ *   other (a slope, steps: the floor follows the ground's middle, not its
+ *   high edge, so it stands neither over a step nor in front of it), else
+ *   their highest (a cliff's edge: never a slope down the face). The same
+ *   corner reads the same from either chunk (no seam). Where the fine ground
+ *   replaces it, the host puts a body on it: set down where it is lower,
+ *   lifted where it is higher.
  * - **Every field.** The same stored nodes, with those of the node columns
  *   round them, give the ground's whole surface fields a coarse cell column
  *   ({@link farGroundFields}: surface-fields.ts at the nodes' cell size),
@@ -197,10 +200,21 @@ export class FarGround {
     let min = Infinity;
     let max = -Infinity;
     for (let i = 0; i <= cells; i++) for (let k = 0; k <= cells; k++) {
-      // Corner (i, k) lies between coarse cells i − 1 and i of the column (tops' i and i + 1): the highest that holds ground.
-      let h = -Infinity;
-      for (const v of [tops[i * side + k]!, tops[(i + 1) * side + k]!, tops[i * side + k + 1]!, tops[(i + 1) * side + k + 1]!]) if (!Number.isNaN(v) && v > h) h = v;
-      if (h === -Infinity) return null;
+      // Corner (i, k) lies between coarse cells i − 1 and i of the column (tops' i and i + 1): of those that hold ground,
+      // the mean where they lie within a coarse cell of each other, else the highest.
+      let hi = -Infinity;
+      let lo = Infinity;
+      let sum = 0;
+      let n = 0;
+      for (const v of [tops[i * side + k]!, tops[(i + 1) * side + k]!, tops[i * side + k + 1]!, tops[(i + 1) * side + k + 1]!]) {
+        if (Number.isNaN(v)) continue;
+        if (v > hi) hi = v;
+        if (v < lo) lo = v;
+        sum += v;
+        n++;
+      }
+      if (n === 0) return null;
+      const h = hi - lo <= cellM ? sum / n : hi;
       heights[i * (cells + 1) + k] = h;
       if (h < min) min = h;
       if (h > max) max = h;

@@ -183,6 +183,12 @@ export function motionDistance2(grid: ChunkGrid, focus: Focus, lead: Focus, cx: 
   return ox * ox + oy * oy + oz * oz + (k * k * len2) / 4;
 }
 
+/** The chunk rows whose centre lies within the load height of a height `y` (cells): first and last. */
+export function loadRows(grid: ChunkGrid, ring: StreamRing, y: number): [number, number] {
+  const h = grid.edge / 2;
+  return [Math.ceil((y - ring.loadHeight - h) / grid.edge), Math.floor((y + ring.loadHeight - h) / grid.edge)];
+}
+
 /**
  * Every chunk inside the load bounds of the focus or of the way to the lead
  * point (`leadRadius` either side of the segment from the focus to it, the
@@ -207,7 +213,10 @@ export function readOrder(grid: ChunkGrid, ring: StreamRing, focus: Focus, lead:
   // A grid that holds only some chunks (a structure's: `extent`) reads no chunk outside them.
   const yLo = Math.max(grid.chunkMinY, extent?.min[1] ?? -Infinity);
   const yHi = Math.min(grid.chunkMinY + grid.chunkSpanY - 1, extent?.max[1] ?? Infinity);
-  const rows = (y: number): [number, number] => [Math.max(yLo, Math.ceil((y - ring.loadHeight - h) / e)), Math.min(yHi, Math.floor((y + ring.loadHeight - h) / e))];
+  const rows = (y: number): [number, number] => {
+    const [lo, hi] = loadRows(grid, ring, y);
+    return [Math.max(yLo, lo), Math.min(yHi, hi)];
+  };
   const [fy0, fy1] = rows(focus.y);
   const reach = Math.max(ring.loadRadius, leadRadius);
   const x0 = Math.max(grid.chunkMinXZ, extent?.min[0] ?? -Infinity, Math.floor((Math.min(focus.x, lead.x) - reach) / e));
@@ -277,6 +286,8 @@ export class StreamReadPlan<Held> {
   private motion: FocusMotion;
   private focusChunk = Number.NaN;
   private leadChunk = Number.NaN;
+  /** The rows the read list was built for (round the focus and the lead point). */
+  private rowsKey = '';
   /** The ring as set; {@link current} is it at the focus's speed ({@link speedRing}). */
   private base: StreamRing;
   private current: StreamRing;
@@ -387,9 +398,15 @@ export class StreamReadPlan<Held> {
     const lk = lead === focus ? fk : chunkOf(lead);
     // A lead point outside the world leads nowhere.
     this.lead = lk < 0 ? focus : lead;
-    if (fk === this.focusChunk && lk === this.leadChunk && !this.ringChanged) return false;
+    // The rows read follow the focus's height within its chunk too: a list kept while they changed would leave a row in
+    // the ring unread (and the sections reaching it without their ground).
+    const rows = loadRows(g, this.current, focus.y);
+    const lr = loadRows(g, this.current, this.lead.y);
+    const rk = `${rows[0]},${rows[1]},${lr[0]},${lr[1]}`;
+    if (fk === this.focusChunk && lk === this.leadChunk && rk === this.rowsKey && !this.ringChanged) return false;
     this.focusChunk = fk;
     this.leadChunk = lk;
+    this.rowsKey = rk;
     return true;
   }
 

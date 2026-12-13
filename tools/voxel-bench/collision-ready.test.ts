@@ -65,6 +65,7 @@ beforeAll(async () => {
   // Flat ground with its top at y 0, its far cache made from it or from the same ground 2 m lower; a room in grid 1.
   flat = flatStore(0);
   flatLow = flatStore(-2);
+  flatHigh = flatStore(1.5);
   writeStore(flat, join(dir, 'flat'), 0);
   room = roomStore();
   writeStore(room, join(dir, 'room'), 1);
@@ -233,8 +234,15 @@ function farSource(store: PaletteStore): FarNodeSource {
   };
 }
 
+/** The rings a floor rig's world streams with (metres), and the camera's height over the body (the stream focus). */
+interface FloorRigRings {
+  readonly ring: { readonly loadRadius: number; readonly loadHeight: number };
+  readonly collision: { readonly radius: number; readonly height: number };
+  readonly cameraUp: number;
+}
+
 /** The coarse floor's test rig: the runtime's world host over the world with its chunk reads held, a character on Rapier. */
-async function floorRig(world = 'world', oracle: PaletteStore = defaultOracle()) {
+async function floorRig(world = 'world', oracle: PaletteStore = defaultOracle(), rings: FloorRigRings = { ring: { loadRadius: 48, loadHeight: 32 }, collision: { radius: 16, height: 16 }, cameraUp: 0 }) {
   const r = await createPhysicsPort3D({
     character: { position: { x: 0, y: 0, z: 0 }, radius: 0.3, halfHeight: 0.5, offset: { x: 0, y: 0.8, z: 0 } },
     statics: [],
@@ -257,7 +265,7 @@ async function floorRig(world = 'world', oracle: PaletteStore = defaultOracle())
   });
   let streamer: VoxelStreamer | null = null;
   const host = new VoxelWorldHost(
-    { world: 'w', ring: { loadRadius: 48, loadHeight: 32 }, collision: { radius: 16, height: 16 } } as never,
+    { world: 'w', ring: rings.ring, collision: rings.collision } as never,
     // The far field is not drawn here: the floor reads the far cache all the same.
     { id: 'test', lighting: 'low', voxelFarField: 'off' } as never,
     {
@@ -290,16 +298,34 @@ async function floorRig(world = 'world', oracle: PaletteStore = defaultOracle())
   let fall = 0;
   let pos = { x: 0, y: 0, z: 0 };
   let speed = 0;
-  const trace: Array<{ x: number; y: number; ground: number; grounded: boolean; held: boolean }> = [];
+  const floorPrefix = 'voxel:w:floor:';
+  /** The coarse floor's top (metres) over a point (null: no floor there now). */
+  const floorTop = (x: number, z: number): number | null => {
+    const h = port.raycast?.({ x, y: 400, z }, { x: 0, y: -1, z: 0 }, 800, { accept: (id: string) => id.startsWith(floorPrefix) }) ?? null;
+    return h === null ? null : 400 - h.distance;
+  };
+  /** The fine collision's top (metres) under a point, looked for from `over` metres over `y` (null: none within 10 m). */
+  const fineTop = (x: number, y: number, z: number, over = 2): number | null => {
+    const h = port.raycast?.({ x, y: y + over, z }, { x: 0, y: -1, z: 0 }, over + 10, { accept: (id: string) => id.startsWith('voxel:w:') && !id.startsWith(floorPrefix) }) ?? null;
+    return h === null ? null : y + over - h.distance;
+  };
+  /** Each hand-over of the floor under the body: its height before, where the hand-over put it, the fine top there. */
+  const handOvers: Array<{ x: number; before: number; after: number; fine: number | null }> = [];
+  const trace: Array<{ x: number; y: number; from: number; ground: number; grounded: boolean; held: boolean; handed: number }> = [];
   const tick = (): void => {
     const at: [number, number, number] = [pos.x, pos.y, pos.z];
-    host.step({ stream: at, collide: [at], collideVelocity: [[speed, 0, 0]] });
+    const from = pos.y;
+    const handed0 = host.stats().floors?.handedOver ?? 0;
+    const onFloor = floorTop(pos.x, pos.z) !== null;
+    host.step({ stream: [pos.x, pos.y + rings.cameraUp, pos.z], collide: [at], collideVelocity: [[speed, 0, 0]] });
+    const handed = (host.stats().floors?.handedOver ?? 0) - handed0;
     const rise = host.riseAt(pos.x, pos.y, pos.z);
     if (rise !== null) {
       port.placeCharacter({ x: pos.x, y: rise, z: pos.z });
       pos = { ...pos, y: rise };
       fall = 0;
     }
+    if (onFloor && floorTop(pos.x, pos.z) === null) handOvers.push({ x: pos.x, before: from, after: pos.y, fine: fineTop(pos.x, pos.y, pos.z) });
     const held = !host.collisionReadyAt(pos.x, pos.z, pos.y);
     port.suspendCharacter(held);
     if (!held) {
@@ -309,7 +335,7 @@ async function floorRig(world = 'world', oracle: PaletteStore = defaultOracle())
     const res = port.step();
     pos = { x: res.position.x, y: res.position.y, z: res.position.z };
     if (res.grounded) fall = 0;
-    trace.push({ x: pos.x, y: pos.y, ground: fineGround(pos.x, pos.z), grounded: res.grounded, held });
+    trace.push({ x: pos.x, y: pos.y, from, ground: fineGround(pos.x, pos.z), grounded: res.grounded, held, handed });
   };
   const run = async (what: string, ok: () => boolean, ms = 30_000): Promise<void> => {
     const t0 = performance.now();
@@ -325,19 +351,13 @@ async function floorRig(world = 'world', oracle: PaletteStore = defaultOracle())
     hold = false;
     for (const go of queue.splice(0)) go();
   };
-  const floorPrefix = 'voxel:w:floor:';
-  /** The coarse floor's top (metres) over a point (null: no floor there now). */
-  const floorTop = (x: number, z: number): number | null => {
-    const h = port.raycast?.({ x, y: 400, z }, { x: 0, y: -1, z: 0 }, 800, { accept: (id: string) => id.startsWith(floorPrefix) }) ?? null;
-    return h === null ? null : 400 - h.distance;
-  };
   const place = (p: { x: number; y: number; z: number }): void => {
     pos = p;
     fall = 0;
     port.placeCharacter(p);
     trace.length = 0;
   };
-  return { host, port, trace, tick, run, release, fineGround, floorTop, place, disk, streamer: () => streamer!, setSpeed: (v: number) => (speed = v) };
+  return { host, port, trace, handOvers, tick, run, release, fineGround, floorTop, place, disk, streamer: () => streamer!, setSpeed: (v: number) => (speed = v) };
 }
 
 function defaultOracle(): PaletteStore {
@@ -443,9 +463,84 @@ describe('the coarse floor', () => {
   }, 180_000);
 });
 
+describe('the coarse floor under a tall collision ring', () => {
+  /** A 16 m tall collision ring, the camera (the stream focus) 10 m over the body: rows over the ground's top are asked. */
+  const TALL: FloorRigRings = { ring: { loadRadius: 48, loadHeight: 32 }, collision: { radius: 16, height: 16 }, cameraUp: 10 };
+  /** The most a hand-over may move a body: the coarse floor's error over the fine ground (a 2 m cell). */
+  const COARSE_M = VOXEL_SIZE_M * 2 ** FAR_GROUND_LEVEL;
+
+  it('hands every floor near a body over to the fine ground with the camera 10 m over it, the body put on the fine ground in the same step (real workers, real Rapier)', async () => {
+    const { host, trace, handOvers, run, release, fineGround, place, disk } = await floorRig('world', oracle, TALL);
+    const START = { x: -20.25, z: 2.25 };
+    place({ x: START.x, y: fineGround(START.x, START.z) + 1, z: START.z });
+    await run('the body to rest on the floor', () => trace.length > 30 && trace.slice(-30).every((t) => t.grounded && !t.held));
+    expect(host.stats().floors!.count).toBeGreaterThan(0);
+    release();
+    trace.length = 0;
+    await run('every floor round the body handed over and the body at rest on the fine ground', () => host.stats().floors!.count === 0 && trace.length > 60 && trace.slice(-30).every((t) => t.grounded && !t.held), 60_000);
+    // The floor under the body went once, and the body stood on the fine ground from that step: no fall, no jump.
+    expect(handOvers).toHaveLength(1);
+    const h = handOvers[0]!;
+    expect(h.fine).not.toBeNull();
+    expect(Math.abs(h.after - h.fine!)).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(h.after - h.before)).toBeLessThanOrEqual(COARSE_M);
+    const end = trace.at(-1)!;
+    expect(Math.abs(end.y - end.ground)).toBeLessThanOrEqual(VOXEL_SIZE_M + 0.05);
+    console.log(`tall ring ${JSON.stringify({ floors: host.stats().floors, handOver: Number((h.after - h.before).toFixed(2)), endAboveGround: Number((end.y - end.ground).toFixed(2)) })}`);
+    host.dispose();
+    await disk.close();
+  }, 180_000);
+
+  it('a body at 150 m/s over 8 chunk columns under the tall ring is held up at every step, each hand-over under it putting it on the fine ground within the floor\'s error (real workers, real Rapier)', async () => {
+    const { host, trace, handOvers, run, release, fineGround, floorTop, place, disk, setSpeed } = await floorRig('world', oracle, TALL);
+    // From near the world's −x edge to near its +x edge (it is 128 m square round the origin): 8 chunk columns of 16 m.
+    const START = { x: -62.25, z: 2.25 };
+    const END_X = 61;
+    const STOP_X = -20;
+    place({ x: START.x, y: fineGround(START.x, START.z) + 1, z: START.z });
+    await run('the body to rest on the floor', () => trace.length > 30 && trace.slice(-30).every((t) => t.grounded && !t.held));
+    // Moving: the fine ground streams in round it and the floors hand over as it goes, then at rest where it stops.
+    release();
+    setSpeed(150);
+    trace.length = 0;
+    await run('the body to cross the world', () => trace.length > 0 && trace.at(-1)!.x >= END_X, 120_000);
+    // Back to the hill's top and stop there: near the world's edge the ground under the floor lies past what the ring
+    // round the camera loads, so a floor there rightly stays.
+    setSpeed(-150);
+    await run('the body to come back', () => trace.at(-1)!.x <= STOP_X, 120_000);
+    const crossing = trace.length;
+    const handedMoving = handOvers.length;
+    setSpeed(0);
+    await run('the floor under the body handed over and the body at rest', () => floorTop(trace.at(-1)!.x, START.z) === null && trace.length > crossing + 60 && trace.slice(-30).every((t) => t.grounded && !t.held), 60_000);
+    const columns = new Set(trace.map((t) => Math.floor(t.x / (grid.edge * VOXEL_SIZE_M))));
+    expect(columns.size).toBeGreaterThanOrEqual(8);
+    // Held up at every step: never under the fine ground by more than the floor's error; standing (not flying off a
+    // crest at that speed), never over it by more either.
+    for (const t of trace) {
+      expect(t.y, `at x ${t.x.toFixed(1)}`).toBeGreaterThanOrEqual(t.ground - COARSE_M);
+      if (t.grounded) expect(t.y, `at x ${t.x.toFixed(1)}`).toBeLessThanOrEqual(t.ground + COARSE_M + 0.1);
+    }
+    // Each hand-over under the body put it on the fine ground at once, by no more than the floor's error.
+    expect(handOvers.length).toBeGreaterThan(0);
+    let largest = 0;
+    for (const h of handOvers) {
+      expect(h.fine, `at x ${h.x.toFixed(1)}`).not.toBeNull();
+      expect(Math.abs(h.after - h.fine!), `on the fine ground at x ${h.x.toFixed(1)}`).toBeLessThanOrEqual(0.1);
+      const change = Math.abs(h.after - h.before);
+      expect(change, `at x ${h.x.toFixed(1)}`).toBeLessThanOrEqual(COARSE_M);
+      largest = Math.max(largest, change);
+    }
+    console.log(`150 m/s ${JSON.stringify({ steps: trace.length, crossing, held: trace.filter((t) => t.held).length, columns: columns.size, handOvers: handOvers.length, handedMoving, largestHandOverChange: Number(largest.toFixed(2)), floors: host.stats().floors })}`);
+    host.dispose();
+    await disk.close();
+  }, 240_000);
+});
+
 /** The flat world as written (the fine ground, top at y 0) and the same ground with its top at `-2 m` (a far cache lower than it). */
 let flat: PaletteStore;
 let flatLow: PaletteStore;
+/** The same ground with its top at `1.5 m` (a far cache higher than it). */
+let flatHigh: PaletteStore;
 /** The room's grid as written. */
 let room: PaletteStore;
 const STONE = 9;
@@ -669,6 +764,29 @@ describe('bodies and structure grids at the hand-over and at load', () => {
     for (const t of lifts) expect(Math.abs(t.rise! - 0)).toBeLessThan(0.05);
     expect(Math.abs(rig.trace.at(-1)!.y)).toBeLessThan(0.1);
     console.log(`inside ${JSON.stringify({ rest: Number(rest.toFixed(3)), floors: rig.host.stats().floors, end: Number(rig.trace.at(-1)!.y.toFixed(3)) })}`);
+    await rig.close();
+  }, 180_000);
+
+  it('a body standing on a coarse floor 1.5 m over the fine ground is set down on it at the hand-over, in the same step, never airborne (real workers, real Rapier)', async () => {
+    // The far cache's ground lies 1.5 m over the fine ground: the body rests on the coarse floor over the fine ground.
+    const at = { x: 0.1, y: 1.6, z: 0.1 };
+    const rig = await roomRig({ far: flatHigh, holdWorld: true, holdGrid: false, gridY: null, at });
+    rig.place(at);
+    await rig.run('the body to rest on the coarse floor', rig.resting);
+    const rest = rig.trace.at(-1)!.y;
+    expect(rest).toBeGreaterThan(1.4);
+    rig.release('world');
+    rig.trace.length = 0;
+    await rig.run('the hand-over and a rest', () => (rig.host.stats().floors?.handedOver ?? 0) > 0 && rig.trace.length > 60 && rig.resting());
+    const downs = rig.trace.filter((t) => t.rise !== null);
+    expect(downs).toHaveLength(1);
+    // Onto the fine ground's top (y 0) by the floor's height over it, and standing from that step on: no fall.
+    expect(Math.abs(downs[0]!.rise! - 0)).toBeLessThan(0.05);
+    const from = rig.trace.indexOf(downs[0]!);
+    for (const t of rig.trace.slice(from)) expect(t.grounded && Math.abs(t.y) < 0.1, 'on the fine ground from the hand-over on').toBe(true);
+    for (const t of rig.trace.slice(0, from)) expect(Math.abs(t.y - rest), 'on the floor until the hand-over').toBeLessThan(0.05);
+    expect(rig.host.stats().floors!.lowered).toBe(1);
+    console.log(`set down ${JSON.stringify({ rest: Number(rest.toFixed(3)), change: Number((rest - downs[0]!.rise!).toFixed(3)), floors: rig.host.stats().floors })}`);
     await rig.close();
   }, 180_000);
 

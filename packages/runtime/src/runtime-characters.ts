@@ -164,8 +164,8 @@ export class RuntimeCharacters {
   suspendBodies(): void {
     const curr = this.sim.curr;
     const blocks = this.host.blocks;
-    // A character the fine ground holds inside it, where that ground replaced a voxel world's coarse floor under it
-    // this step, stands on it instead (the coarse floor lay lower than the fine ground there).
+    // Where the fine ground replaced a voxel world's coarse floor under a character this step, the character is put on
+    // it: lifted out where the fine ground holds it inside, set down where the floor held it over the fine ground.
     for (const id of this.controllers.ids) {
       const t = curr.get(id);
       if (t === undefined) continue;

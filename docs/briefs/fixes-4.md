@@ -39,6 +39,13 @@ Internal calls:
   `keyboard`/`keyboardKey`, hints use the generic pad glyphs (not project glyph images); X/Y are new optional menu
   edges `west`/`north` (`UiSample`, `UiEdges`, virtual pad, `RELAY_UI_EDGES`); the virtual pad's actions ride apart as
   `RelayTestFrame.padActions` so the relay can hold them (`relay.hold` message in worker mode: up to a frame late).
+- G41 (builder): red first without the fix (the 16 m ring, camera 10 m up: 4 floors, 0 handed over). Rows asked
+  reach 4 m (`COLUMN_GROUND_DEPTH_CELLS`, = `FLOOR_LIFT_M`) under the band or feet, not a whole chunk: a chunk's
+  under that is the load ring's floor, whose lowest sections are always stranded, so a chunk below never settled.
+  A stranded section counts only in the heights a body stands or walks in (band/feet less 4 m to its top), not
+  over it (a body was held for good under an unknown ceiling); asked for no height (`collisionReadyAt(x, z)`), it
+  stands as the world's edge as before. A column keeps its floor's band after the hand-over (else it asks no rows
+  and takes a floor back every step). Sections wait only on chunks the read list holds (else they waited for good).
 
 ## Design notes
 

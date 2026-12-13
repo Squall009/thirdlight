@@ -1013,9 +1013,16 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   A transition with `waitReady` ends on a ready scene; on a scene already loaded (the start scene) it holds the view
   the same way. All within `SCENE_READY_WAIT_S`. The volume's whole settle is not waited for.
 - **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
-  falling through when fine collision is late. When the fine ground replaces it, a body is lifted only out of the
+  falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
+  they span at most a coarse cell (2 m), else the highest (a cliff's edge). A column hands its floor over when the
+  rows a body there can touch are in: from the floor's lowest corner (and each body's feet) less 4 m
+  (`COLUMN_GROUND_DEPTH_CELLS`) to its top plus 4 m of reach, never the rows round a camera high over the ground; a
+  chunk with a stranded section in the heights a body stands or walks in does not count, and a section waits only on
+  chunks the read list holds. In the same step a body the floor held is put on the fine ground: lifted only out of the
   solid cells its feet are in (climbed from the feet to the first open place, the surface met from there), never
-  onto a roof or ceiling over open space it stands in (runtime `voxel-floor.ts`). A body in a structure grid's chunk
+  onto a roof or ceiling over open space it stands in; set down on the fine top a ray meets within 4 m
+  (`FLOOR_LIFT_M`) where it stood on the floor over the fine ground, so it never falls the difference (runtime
+  `voxel-floor.ts`). A body in a structure grid's chunk
   columns waits for that grid's collision there as well as the world's (`collisionReadyAt`, runtime
   `voxel-grid-host.ts`): a chunk counts once its ground has been whole since it loaded and is built into the grid's
   body.

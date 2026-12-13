@@ -566,8 +566,8 @@ export class VoxelStreamer {
               coming: (cx, cy, cz) => {
                 const c = this.chunks.get(chunkKey(this.grid, cx, cy, cz));
                 if (c !== undefined) return c.phase === 'reading' || c.phase === 'decoding';
-                // A chunk outside the grid's extent is never read: a section waiting on it waits for nothing.
-                return inBox(this.opts.extent, cx, cy, cz) && this.plan.wants(this.focus, cx, cy, cz) && chunkDistance2(this.grid, this.focus, cx, cy, cz) < this.source.horizon;
+                // Only what the read list holds is read (never a chunk outside the grid's extent): a section waiting on anything else waits for nothing.
+                return this.source.willRead(cx, cy, cz, chunkDistance2(this.grid, this.focus, cx, cy, cz));
               },
               lane: (cx, cy, cz) => laneOf(this.plan, this.focus, cx, cz),
               distance2: (cx, cy, cz) => motionDistance2(this.grid, this.focus, this.plan.lead, cx, cy, cz),
@@ -795,6 +795,14 @@ export class VoxelStreamer {
     return this.derives?.chunkReady(cx, cy, cz) ?? this.isResident(cx, cy, cz);
   }
 
+  /**
+   * Whether a section of a chunk has no result and none is coming while the world stays as loaded (its ground there is
+   * not known); with `lo` and `hi` (cells), only a section reaching those heights counts.
+   */
+  chunkStranded(cx: number, cy: number, cz: number, lo?: number, hi?: number): boolean {
+    return this.derives?.chunkStranded(cx, cy, cz, lo, hi) ?? false;
+  }
+
   /** Whether a derive section has no result and none is coming while the world stays as loaded (stream-sections.ts). */
   sectionStranded(sx: number, sy: number, sz: number): boolean {
     return this.derives?.sectionStranded(sx, sy, sz) ?? false;
@@ -944,8 +952,7 @@ export class VoxelStreamer {
         this.counters.speedRings++;
       }
       const wanted = readOrder(g, this.ring, this.focus, this.plan.lead, this.plan.leadRadius, this.opts.extent ?? null);
-      this.source.wanted = wanted;
-      this.source.cursor = 0;
+      this.source.setWanted(wanted);
       for (const w of wanted) {
         const c = this.chunks.get(chunkKey(g, w.cx, w.cy, w.cz));
         if (c !== undefined) c.wantedTick = this.tick;
@@ -1015,8 +1022,7 @@ export class VoxelStreamer {
     this.tick++;
     for (const c of [...this.chunks.values()]) this.drop(c, false);
     this.plan.held.length = 0;
-    this.source.wanted = [];
-    this.source.cursor = 0;
+    this.source.setWanted([]);
     this.derives?.cancelQueued(() => false);
     const [x, y, z] = this.map!.eye;
     this.far?.setEye(x, y, z, null);

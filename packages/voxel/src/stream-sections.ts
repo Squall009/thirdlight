@@ -358,6 +358,17 @@ export class SectionDerives {
     return list !== undefined && list.every((s) => s.derived !== null || this.stranded(s));
   }
 
+  /**
+   * Whether a section of a chunk is stranded (no result and none coming while the world stays as loaded); with `lo` and
+   * `hi` (cells), only a section reaching those heights counts.
+   */
+  chunkStranded(cx: number, cy: number, cz: number, lo = -Infinity, hi = Infinity): boolean {
+    if (!chunkInWorld(this.host.grid, cx, cy, cz)) return false;
+    const list = this.byChunk.get(chunkKey(this.host.grid, cx, cy, cz));
+    const e = this.sections.edge;
+    return list !== undefined && list.some((s) => s.sy * e <= hi && (s.sy + 1) * e > lo && this.stranded(s));
+  }
+
   /** A chunk's section input stamps by section id (null: it has no sections): what a result derived from it is checked against. */
   stampsOf(cx: number, cy: number, cz: number): number[] | null {
     if (!chunkInWorld(this.host.grid, cx, cy, cz)) return null;

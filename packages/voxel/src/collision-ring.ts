@@ -44,6 +44,16 @@ export interface CollisionRingBounds {
  */
 export const COLLISION_RING_HYSTERESIS_CELLS = 16;
 
+/** How far over a body (or a coarse floor's top) its column's collision is asked for (cells: 4 m): a character's height and a jump. */
+export const COLUMN_BODY_REACH_CELLS = 8;
+
+/**
+ * How far under a body (or a coarse floor's lowest corner) its column's collision is asked for (cells: 4 m): the coarse
+ * ground's error under its floor, and what a body put on the fine ground at a hand-over may be set down by. Deeper
+ * ground is asked as a falling body reaches it.
+ */
+export const COLUMN_GROUND_DEPTH_CELLS = 8;
+
 /** The budget part a chunk's body is counted as. */
 export const COLLISION_PART = 'collision';
 
@@ -223,22 +233,48 @@ export class CollisionRing {
   /**
    * Whether a chunk column's collision is in place for something standing
    * in it: the column lies within the add bounds of a focus, and each of its
-   * chunks within those bounds is in the ring and `ready` (its derive
-   * arrived, so its body is the chunk's ground and not a placeholder for
-   * results still on their way). False for a column no focus reaches.
+   * chunks asked for within those bounds is in the ring and `ready` (its
+   * derive arrived, so its body is the chunk's ground and not a placeholder
+   * for results still on their way). False for a column no focus reaches.
    * `counts` leaves chunks out that can hold nothing (a structure grid's
    * chunks past the box its files hold, never streamed): false where it
    * leaves none.
+   *
+   * The chunks asked for are those a body in the column can touch: with
+   * `spans` (cells, each a low and a high height: a coarse floor's band, a
+   * body's height), the rows holding each span's low less
+   * {@link COLUMN_GROUND_DEPTH_CELLS} (the ground under it) to its high plus
+   * {@link COLUMN_BODY_REACH_CELLS}, and `ready` is told the heights a body
+   * stands or walks in (the span's low less the depth to its high: a chunk's
+   * part outside them, deep under the ground or over the body, where only a
+   * ceiling would be unknown, does not hold it back); without, every row
+   * within the ring's height of every focus. A focus high
+   * over the ground (the camera) asks rows nothing stands in, at the load
+   * ring's edge, whose results never come, so its column would never settle.
    */
-  columnSettled(cx: number, cz: number, ready: (cx: number, cy: number, cz: number) => boolean, counts?: (cx: number, cy: number, cz: number) => boolean): boolean {
+  columnSettled(cx: number, cz: number, ready: (cx: number, cy: number, cz: number, lo?: number, hi?: number) => boolean, counts?: (cx: number, cy: number, cz: number) => boolean, spans?: readonly (readonly [number, number])[]): boolean {
     const b = this.bounds;
     const e = this.grid.edge;
     let any = false;
+    const row = (cy: number, lo?: number, hi?: number): boolean => {
+      if (!chunkInWorld(this.grid, cx, cy, cz) || !this.within(cx, cy, cz, b.radius, b.height) || counts?.(cx, cy, cz) === false) return true;
+      if (!this.members.has(chunkKey(this.grid, cx, cy, cz)) || !ready(cx, cy, cz, lo, hi)) return false;
+      any = true;
+      return true;
+    };
+    if (spans !== undefined) {
+      for (const [y0, y1] of spans) {
+        const lo = y0 - COLUMN_GROUND_DEPTH_CELLS;
+        for (let cy = Math.floor(lo / e); cy <= Math.floor((y1 + COLUMN_BODY_REACH_CELLS) / e); cy++) if (!row(cy, lo, y1)) return false;
+      }
+      return any;
+    }
+    const asked = new Set<number>();
     for (const f of this.foci) {
       for (let cy = Math.floor((f.y - b.height) / e); cy <= Math.floor((f.y + b.height) / e); cy++) {
-        if (!chunkInWorld(this.grid, cx, cy, cz) || !this.within(cx, cy, cz, b.radius, b.height) || counts?.(cx, cy, cz) === false) continue;
-        if (!this.members.has(chunkKey(this.grid, cx, cy, cz)) || !ready(cx, cy, cz)) return false;
-        any = true;
+        if (asked.has(cy)) continue;
+        asked.add(cy);
+        if (!row(cy)) return false;
       }
     }
     return any;

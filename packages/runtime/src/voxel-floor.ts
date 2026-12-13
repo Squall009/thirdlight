@@ -9,25 +9,34 @@
  *   collision focus (the bodies, points ahead of them, the camera when it is
  *   not travelling fast) whose fine collision has not settled get a floor;
  *   a floor goes once its column settles (fine bodies in place) or every
- *   focus left its keep radius.
+ *   focus left its keep radius. A column settles on the rows a body there
+ *   can touch: the floor's band ({@link VoxelFloors.band}, kept after the
+ *   floor went so the column asks the same rows) and the bodies' own
+ *   heights, each from {@link FLOOR_LIFT_M} under it to a body's reach over
+ *   it, never the rows round a camera high over the ground. A chunk with a
+ *   section that will get no result while the world stays as loaded
+ *   (stranded) in the heights a body stands or walks in does not count: its
+ *   ground there is not known, so the floor stays.
  * - **Hand-over.** The fine ground replaces a floor where the floor lay,
- *   above or below it. A body standing on a floor higher than the fine
- *   ground drops onto it (the floor lies on or above the coarse ground, so a
- *   short drop is the usual case); one the fine ground holds inside it (the
- *   fine ground lies higher) is lifted onto it by its host in the same step
- *   ({@link VoxelFloors.riseAt}). Inside is read from the fine cells at the
- *   body's feet, never from what lies over it: a body standing in open space
- *   under a roof, a lintel or a cave's ceiling stays where it is.
- * - **Under it.** A floor is the column's top surface, and it lies on or
- *   above the coarse ground: at a cliff's edge a corner takes the higher
- *   ground's top, so the floor can stand metres over the true ground. A
- *   body under the floor's surface at its own place (placed there, a slide
- *   off the floor's edge, a floor added over a falling body, a cave) is not
- *   standing on it: it counts as on collision only where fine collision
- *   lies right under it, and otherwise waits for its fine collision
- *   (suspended), since nothing would stop its fall.
+ *   above or below it, and in the same step a body the floor held is put on
+ *   the fine ground by its host ({@link VoxelFloors.riseAt}): one the fine
+ *   ground holds inside it is lifted onto it; one standing on the floor
+ *   (within {@link FLOOR_UNDER_M} of its surface, not in the air over it)
+ *   where the fine ground lies lower is set down on the fine top a ray down
+ *   meets, at most {@link FLOOR_LIFT_M} under it, so it never falls the
+ *   difference. Inside is read from the fine cells at the body's feet, never
+ *   from what lies over it: a body standing in open space under a roof, a
+ *   lintel or a cave's ceiling stays where it is.
+ * - **Under it.** A floor is the column's top surface: each corner the mean
+ *   of the coarse tops round it where they lie within a coarse cell of each
+ *   other, the highest at a cliff's edge, so there the floor can stand metres
+ *   over the true ground. A body under the floor's surface at its own place
+ *   (placed there, a slide off the floor's edge, a floor added over a falling
+ *   body, a cave) is not standing on it: it counts as on collision only
+ *   where fine collision lies right under it, and otherwise waits for its
+ *   fine collision (suspended), since nothing would stop its fall.
  */
-import { heightfieldPart, VOXEL_SIZE_M, type ChunkGrid, type FarGround } from '@thirdlight/voxel';
+import { COLUMN_GROUND_DEPTH_CELLS, heightfieldPart, VOXEL_SIZE_M, type ChunkGrid, type FarGround } from '@thirdlight/voxel';
 import type { ColliderShape3D, PhysicsPort3D } from './ports';
 
 /**
@@ -36,8 +45,12 @@ import type { ColliderShape3D, PhysicsPort3D } from './ports';
  */
 export const FLOOR_UNDER_M = 0.5;
 
-/** How far over a body the fine ground that replaced its floor is looked for (metres): the coarse ground's error and more. */
-export const FLOOR_LIFT_M = 4;
+/**
+ * How far over (a lift) or under (a set-down) a body the fine ground that replaced its floor is looked for (metres): the
+ * coarse ground's error and more; the depth its column's collision is asked for under the floor, so the ground a body
+ * is set down on is in place at the hand-over.
+ */
+export const FLOOR_LIFT_M = COLUMN_GROUND_DEPTH_CELLS * VOXEL_SIZE_M;
 
 /**
  * How far over a body's feet its cells are first read (metres): a body standing on a cell's top has its origin at
@@ -58,6 +71,9 @@ interface Floor {
   readonly heights: ArrayLike<number>;
   readonly cells: number;
   readonly cellM: number;
+  /** Its lowest and highest corner (metres). */
+  readonly min: number;
+  readonly max: number;
 }
 
 /** A chunk column in the add or keep radius of the collision foci. */
@@ -86,6 +102,11 @@ export function floorColumns(grid: ChunkGrid, foci: readonly { readonly x: numbe
   return { add, keep };
 }
 
+/** Whether a collider id is a voxel world's coarse floor (`voxel:<world>:floor:cx,cz`). */
+function isFloorId(id: string): boolean {
+  return id.startsWith('voxel:') && id.includes(':floor:');
+}
+
 /** A chunk column's key (16 bits an axis: any world's chunk columns). */
 function columnKey(cx: number, cz: number): number {
   return (cx + 0x8000) * 0x10000 + (cz + 0x8000);
@@ -93,10 +114,12 @@ function columnKey(cx: number, cz: number): number {
 
 export class VoxelFloors {
   private readonly floors = new Map<number, Floor>();
-  /** Columns whose floor went this step because their fine collision settled. */
-  private handed = new Set<number>();
-  /** Floors added and removed since the world opened, and those handed to the fine ground. */
-  readonly counters = { added: 0, removed: 0, handedOver: 0, lifted: 0 };
+  /** Floors that went this step because their column's fine collision settled, by column. */
+  private handed = new Map<number, Floor>();
+  /** The floor's band (lowest and highest corner, metres) of columns in the floors' radius, floor or not ({@link band}). */
+  private readonly bands = new Map<number, readonly [number, number]>();
+  /** Floors added and removed since the world opened, those handed to the fine ground, and bodies lifted or set down at a hand-over. */
+  readonly counters = { added: 0, removed: 0, handedOver: 0, lifted: 0, lowered: 0 };
 
   constructor(
     private readonly port: PhysicsPort3D,
@@ -115,7 +138,7 @@ export class VoxelFloors {
    * the add radius without fine collision get one once their coarse ground is known.
    */
   update(columns: FloorColumns, settled: (cx: number, cz: number) => boolean): void {
-    this.handed = new Set();
+    this.handed = new Map();
     const gone: string[] = [];
     for (const [key, f] of this.floors) {
       const fine = settled(f.cx, f.cz);
@@ -124,24 +147,40 @@ export class VoxelFloors {
       this.floors.delete(key);
       this.counters.removed++;
       if (fine) {
-        this.handed.add(key);
+        this.handed.set(key, f);
         this.counters.handedOver++;
       }
     }
     if (gone.length > 0) this.port.removeStaticColliders!(gone);
+    for (const key of this.bands.keys()) if (!columns.keep.has(key) && !columns.add.has(key)) this.bands.delete(key);
     const m = this.grid.edge * VOXEL_SIZE_M;
     for (const [key, c] of columns.add) {
-      if (this.floors.has(key) || settled(c.cx, c.cz)) continue;
+      if (this.floors.has(key)) continue;
+      // A settled column's band is kept from the first time its coarse ground was read: the field is not built again.
+      if (this.bands.has(key) && settled(c.cx, c.cz)) continue;
       const field = this.ground.field(c.cx, c.cz);
       if (field === null) continue;
+      this.bands.set(key, [field.min, field.max]);
+      if (settled(c.cx, c.cz)) continue;
       const part = heightfieldPart({ x: 0, z: 0, cellsX: field.cells, cellsZ: field.cells, heights: field.heights }, field.cellM);
       const id = `${this.prefix}floor:${c.cx},${c.cz}`;
       // The port reads the typed arrays element by element; the runtime's shape lists them as plain lists.
       const shape = { type: 'compound', parts: [part] } as unknown as ColliderShape3D;
       this.port.addStaticColliders!([{ entityId: id, shape, position: { x: c.cx * m, y: 0, z: c.cz * m }, rotation: IDENTITY }]);
-      this.floors.set(key, { cx: c.cx, cz: c.cz, id, heights: field.heights, cells: field.cells, cellM: field.cellM });
+      this.floors.set(key, { cx: c.cx, cz: c.cz, id, heights: field.heights, cells: field.cells, cellM: field.cellM, min: field.min, max: field.max });
       this.counters.added++;
     }
+  }
+
+  /**
+   * The lowest and highest corner (metres) of a chunk column's floor, or of the floor it would have where its fine
+   * collision is in (null: its coarse ground is not known): the heights its collision is asked for, so a column keeps
+   * asking the same rows after its floor went (else it would ask none and take a floor back).
+   */
+  band(cx: number, cz: number): readonly [number, number] | null {
+    const key = columnKey(cx, cz);
+    const f = this.floors.get(key);
+    return f === undefined ? (this.bands.get(key) ?? null) : [f.min, f.max];
   }
 
   /**
@@ -176,31 +215,51 @@ export class VoxelFloors {
   }
 
   /**
-   * Where a body at (x, y, z) (metres, its origin at its feet) is to be lifted to: where its column's floor was handed
-   * over this step and the fine ground holds the body inside it, the fine ground's surface over the solid cells its
-   * feet are in (`solid`: whether the fine cell holding a point is a body, as its world reads it); null otherwise.
+   * Where a body at (x, y, z) (metres, its origin at its feet) is to be put where its column's floor was handed over
+   * this step: lifted onto the fine ground where that holds the body inside it (`solid`: whether the fine cell holding
+   * a point is a body, as its world reads it), or set down on it where the floor held the body over it; null
+   * otherwise (the body stays where it is).
    *
-   * The solid cells are climbed from the feet to the first open place over them and the fine collision is met by a
-   * ray down from there, so the lift never crosses open space: a body standing on a floor under a ceiling (a house's
+   * Lift: the solid cells are climbed from the feet to the first open place over them and the fine collision is met by
+   * a ray down from there, so the lift never crosses open space: a body standing on a floor under a ceiling (a house's
    * storey, a cave) is not moved onto the roof over it. Solid deeper than {@link FLOOR_LIFT_M} is not climbed out of.
-   *
    * Feet in an open cell can still be under the ground drawn: natural ground's soft surface rounds a concave place (a
    * dug wall's foot) over the cells' own, each of its vertices inside its dual cube, so within a cell over them. There
    * the ray starts a cell over the feet (an open place: never through a slab over the body) and lifts onto the surface.
+   *
+   * Set-down: a body whose feet are within {@link FLOOR_UNDER_M} of the floor's surface at its place (standing on it;
+   * one in the air over it falls as it was falling) is put on the first collider a ray down from its feet meets
+   * within {@link FLOOR_LIFT_M} (a structure's floor or a game's platform as well as the fine ground), so the floor's
+   * height over the fine ground is never fallen; with nothing there it is left to fall.
    */
   riseAt(x: number, y: number, z: number, solid: (x: number, y: number, z: number) => boolean): number | null {
-    if (this.handed.size === 0 || !this.handed.has(this.keyAt(x, z))) return null;
+    if (this.handed.size === 0) return null;
+    const f = this.handed.get(this.keyAt(x, z));
+    if (f === undefined) return null;
     let open = y + FEET_PROBE_M;
     if (!solid(x, open, z)) {
       open = y + VOXEL_SIZE_M;
       if (solid(x, open, z)) return null;
-      return this.liftOnto(x, y, z, open);
+      return this.liftOnto(x, y, z, open) ?? this.setDown(f, x, y, z);
     }
     do {
       open += CLIMB_STEP_M;
       if (open > y + FLOOR_LIFT_M) return null;
     } while (solid(x, open, z));
     return this.liftOnto(x, y, z, open);
+  }
+
+  /** The top a body the handed floor `f` held is set down on (null: it did not stand on it, or nothing is under it in reach). */
+  private setDown(f: Floor, x: number, y: number, z: number): number | null {
+    if (Math.abs(y - this.surface(f, x, z)) > FLOOR_UNDER_M) return null;
+    const from = y + FEET_PROBE_M;
+    // Any collider but a coarse floor (this world's or another's): what the body would come to rest on.
+    const hit = this.port.raycast?.({ x, y: from, z }, { x: 0, y: -1, z: 0 }, FEET_PROBE_M + FLOOR_LIFT_M, { accept: (id) => !isFloorId(id) }) ?? null;
+    if (hit === null) return null;
+    const top = from - hit.distance;
+    if (top >= y - 0.01) return null;
+    this.counters.lowered++;
+    return top;
   }
 
   /** The fine collision's top met by a ray down from `open` (an open place over the feet) to the feet; null: none over them. */
@@ -218,7 +277,8 @@ export class VoxelFloors {
   clear(): void {
     if (this.floors.size > 0) this.port.removeStaticColliders!([...this.floors.values()].map((f) => f.id));
     this.floors.clear();
-    this.handed = new Set();
+    this.bands.clear();
+    this.handed = new Map();
   }
 
   private keyAt(x: number, z: number): number {

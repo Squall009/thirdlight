@@ -153,15 +153,34 @@ export class StreamSource {
   reads = 0;
   /** Refresh loads decoding, and the newest refresh's token. */
   readonly refreshes = { live: 0, seq: 0 };
-  /** The chunks to read in order, and how far the reads got. */
-  wanted: WantedChunk[] = [];
+  /** The chunks to read in order ({@link setWanted}), and how far the reads got. */
+  wanted: readonly WantedChunk[] = [];
   cursor = 0;
+  /**
+   * The keys of {@link wanted}: what a section waiting on a chunk not yet read may wait for. The list is rebuilt only
+   * as the focus crosses a chunk, so the ring round the focus's exact place can hold a chunk the list does not; one
+   * counted as coming then would never come, and the sections reaching it would wait for good instead of standing
+   * as the world's edge.
+   */
+  private wantedKeys = new Set<number>();
   /** Squared distance loading stops short of while over budget (Infinity: none). */
   horizon = Infinity;
   /** When chunks unloaded (wall-clock ms), for the churn count. */
   private readonly unloadedAt = new Map<number, number>();
 
   constructor(private readonly host: StreamSourceHost) {}
+
+  /** A new read list, read from its start. */
+  setWanted(list: readonly WantedChunk[]): void {
+    this.wanted = list;
+    this.cursor = 0;
+    this.wantedKeys = new Set(list.map((w) => chunkKey(this.host.grid, w.cx, w.cy, w.cz)));
+  }
+
+  /** Whether a chunk not held yet is on the read list within the horizon (it will be read while the focus stays in its chunk). */
+  willRead(cx: number, cy: number, cz: number, d2: number): boolean {
+    return d2 < this.horizon && this.wantedKeys.has(chunkKey(this.host.grid, cx, cy, cz));
+  }
 
   /** A chunk unloaded now. */
   unloaded(key: number): void {
