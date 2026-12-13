@@ -1,6 +1,6 @@
 # Plan — phase 58: desktop export (Windows, Linux, Steam Deck)
 
-**Status: APPROVED 2026-12-13 by the owner (all §7b defaults stand).** Written from a read of main `a370fbdb` (57 merged and
+**Status: DONE + MERGED + DEPLOYED 2026-12-13 (4ecb7781). APPROVED 2026-12-13 by the owner (all §7b defaults stand).** Written from a read of main `a370fbdb` (57 merged and
 deployed). The format, protocol and security questions (§7a) went to the independent reviewer, the owner's delegate
 for them (register 2026-12-07); its verdict (approve with changes, 2026-12-13) is applied below. The owner answers only
 §7b. Lean run rules apply when it is built (owner 2026-12-10): one `tools/gate.sh check` before the merge, no close
