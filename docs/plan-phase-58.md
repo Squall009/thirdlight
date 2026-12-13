@@ -370,6 +370,10 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 - 58.4: the listing always carries `desktop` (an empty list when none); the download is project scope like the export zip download; a name that is not this project's build is 404.
 - 58.4: `desktopCacheRoot` comes from `THIRDLIGHT_DESKTOP_CACHE`; `desktopElectronPin` is a test-only config seam (like `timeouts`), absent in production.
 - 58.4: the project's name for the build is the registry's (`service.scan()`), else its id.
+- 58.5: the desktop choice is remembered once per browser (`thirdlight.export.desktop`), not per project: the platforms are the owner's machines, not a game's.
+- 58.5: the dialog also lists the desktop builds already on the server (the exports listing) with sizes and Download, read when it opens and after each export.
+- 58.5: a build downloads as a blob through the bearer-token route, like the export zip (an anchor cannot carry the token); a 160 MB build is held in the tab's memory once while it saves.
+- 58.5: the session test sends the deployment's page origin from a fetch wrapper (the test backend binds a random port); the backend, export, packaging and files are real.
 
 ## Progress
 
@@ -380,7 +384,7 @@ Verdict 2026-12-13: approve with changes; each ruling below is applied in §3–
 | 58.2 | done — zip-write.ts (chunk sink, memory/file sinks, raw copy, unix modes; zipDirectory bytes unchanged), zipRaw + externalAttrs, desktop/tar-write.ts via createGzip, 3a2433bfb |
 | 58.3 | done — desktop/cache.ts, assemble.ts, prune.ts, texts.ts; fake-zip tests on disk and a local server (11/11), 91b02a29d |
 | 58.4 | done — export route `desktop.platforms`, answer `desktop`/`pruned`, listing `desktop`, streamed download; route tests over HTTP (4/4); real builds Windows 158.4 MB, Linux 124.0 MB, 26a29d736 |
-| 58.5 | not started |
+| 58.5 | done — Desktop boxes (none first, last choice remembered), builds with sizes + Download, pruned, failure with platform/reason, server's builds listed; session tests over HTTP (6/6); look unverified, COMMIT |
 | 58.6 | not started |
 
 ## Results

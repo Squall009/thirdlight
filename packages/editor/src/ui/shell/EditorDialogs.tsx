@@ -10,6 +10,7 @@ import type { SceneHeaderView } from '../Hierarchy';
 import { MODEL_KINDS, RefPicker } from '../catalog/RefPicker';
 import { DEFAULT_SNAP_SETTINGS, saveSnapSettings, snapSettingError, type SnapSettings } from '../../session/snapping';
 import type { EditorDialogsState } from './useEditorDialogs';
+import { ExportDialogBody } from './ExportDialog';
 
 export interface EditorDialogsProps {
   dialogs: EditorDialogsState;
@@ -26,28 +27,13 @@ export interface EditorDialogsProps {
 
 export function EditorDialogs(props: EditorDialogsProps): JSX.Element {
   const { cfg, sceneHeaders, closedScenes, saveSchema, modes, playing, setSnapSettingsState } = props;
-  const { dialog, setDialog, playFromForm, setPlayFromForm, scatter, setScatter, exportState, snapDraft, setSnapDraft, exportGame, downloadExport, createInstanceSet, playFrom } = props.dialogs;
+  const { dialog, setDialog, playFromForm, setPlayFromForm, scatter, setScatter, exportState, setDesktopPlatform, snapDraft, setSnapDraft, exportGame, downloadExport, downloadDesktopBuild, createInstanceSet, playFrom } = props.dialogs;
   const ui = { revision: props.revision };
   return (
     <>
     {dialog === 'export' && (
       <Dialog title="Export game" onClose={() => setDialog(null)}>
-        <p>Builds the current revision into a standalone web game: a folder of static files that runs from any web server without Thirdlight.</p>
-        {exportState.result === null ? (
-          <button className="tl-btn" disabled={exportState.busy} onClick={() => void exportGame()}>
-            {exportState.busy ? 'Exporting…' : 'Export now'}
-          </button>
-        ) : (
-          <div className="tl-dialog__result">
-            <p>
-              Exported revision {exportState.result.revision}: {exportState.result.files} files in <code>{exportState.result.outputDir}</code> under the server's export root.
-            </p>
-            <button className="tl-btn" onClick={() => void downloadExport(exportState.result!.outputDir)}>
-              Download zip
-            </button>
-          </div>
-        )}
-        {exportState.error ? <p className="tl-connect__message">{exportState.error}</p> : null}
+        <ExportDialogBody state={exportState} exportGame={exportGame} setDesktopPlatform={setDesktopPlatform} downloadExport={downloadExport} downloadDesktopBuild={downloadDesktopBuild} />
       </Dialog>
     )}
     {dialog === 'playFrom' && (

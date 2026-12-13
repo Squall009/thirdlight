@@ -79,7 +79,7 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
   const { gizmos, setGizmos, effectPreview, setEffectPreview, occlusionView, setOcclusionView, sceneLighting, setSceneLighting, workspace, workspaceDispatch, setCenterTab, setBottomTab, showProject, openProjectSettings, showToolWindow, openDecals, createPrefabFromSelection, createStructure, resync } = input;
   const { clipboardRef, copySelection, createEmpty, createEntityAt, createFolder, createLight, del, duplicate, newBox, paste, redo, undo } = input.scene;
   const { addComponentTo, colliderFromModel3D, editComponent } = input.entity;
-  const { setDialog, setExportState, setSnapDraft } = input.dialogs;
+  const { setDialog, openExport, setSnapDraft } = input.dialogs;
   const noSelection = selectedId === null;
   const selComponents = selectedComponents;
   const v4Reason = 'gameplay components need a v4 project (scenes)';
@@ -133,7 +133,7 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
         { label: 'New project…', onSelect: () => { window.location.search = ''; } },
         { label: 'Open project…', onSelect: () => { window.location.search = ''; } },
         'separator',
-        { label: 'Export game…', onSelect: () => { setExportState({ busy: false, result: null, error: null }); setDialog('export'); } },
+        { label: 'Export game…', onSelect: openExport },
         'separator',
         { label: 'Project Settings…', onSelect: () => openProjectSettings() },
         { label: 'Reload from disk', onSelect: () => resync() },
