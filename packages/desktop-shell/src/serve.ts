@@ -14,32 +14,36 @@ import { Readable } from 'node:stream';
 
 /**
  * The policy a desktop build's page runs under (blob workers and images for the loaders, data fonts for the UI layer).
- * 'unsafe-eval': three's Basis transcoder (Emscripten embind), which every KTX2 texture goes through, builds functions
- * at run time, and its worker inherits this policy; without it no compressed texture of the game arrives. Scripts
- * still come from the game's own folder only.
+ * `allowEval` adds 'unsafe-eval': three's Basis transcoder (Emscripten embind), which every KTX2 texture goes through,
+ * builds functions at run time, and its worker inherits this policy. Only a build that ships the transcoder gets it;
+ * scripts still come from the game's own folder only.
  */
-export const SHELL_CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'",
-  "worker-src 'self' blob:",
-  "connect-src 'self' blob: data: wss:",
-  "img-src 'self' data: blob:",
-  "media-src 'self' blob: data:",
-  "font-src 'self' data: blob:",
-  "style-src 'self' 'unsafe-inline'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "frame-src 'none'",
-].join('; ');
+export function shellCsp(allowEval: boolean): string {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'wasm-unsafe-eval'${allowEval ? " 'unsafe-eval'" : ''}`,
+    "worker-src 'self' blob:",
+    "connect-src 'self' blob: data: wss:",
+    "img-src 'self' data: blob:",
+    "media-src 'self' blob: data:",
+    "font-src 'self' data: blob:",
+    "style-src 'self' 'unsafe-inline'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "frame-src 'none'",
+  ].join('; ');
+}
 
 /** Sent on every answer, refusals included, so an error page is held to the same rules as the game. */
-export const SHELL_HEADERS: Readonly<Record<string, string>> = Object.freeze({
-  'cross-origin-opener-policy': 'same-origin',
-  'cross-origin-embedder-policy': 'require-corp',
-  'cross-origin-resource-policy': 'same-origin',
-  'x-content-type-options': 'nosniff',
-  'content-security-policy': SHELL_CSP,
-});
+export function shellHeaders(allowEval: boolean): Readonly<Record<string, string>> {
+  return {
+    'cross-origin-opener-policy': 'same-origin',
+    'cross-origin-embedder-policy': 'require-corp',
+    'cross-origin-resource-policy': 'same-origin',
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': shellCsp(allowEval),
+  };
+}
 
 /** Content types by extension; anything else is `application/octet-stream` (nosniff keeps it from running). */
 export const SHELL_TYPES: Readonly<Record<string, string>> = Object.freeze({
@@ -98,6 +102,8 @@ export interface ServeOptions {
   /** The game's folder. */
   root: string;
   fs: ServeFs;
+  /** The build ships three's Basis transcoder: the policy allows 'unsafe-eval' (see `shellCsp`). */
+  allowEval: boolean;
   /** When set, a request for another host is not found (the desktop origin's host is fixed). */
   host?: string;
 }
@@ -108,8 +114,8 @@ export interface ServeRequest {
   readonly url: string;
 }
 
-function answer(status: number, extra: Record<string, string> = {}, body: ReadableStream<Uint8Array> | null = null): Response {
-  return new Response(body, { status, headers: { ...SHELL_HEADERS, ...extra } });
+function answer(allowEval: boolean, status: number, extra: Record<string, string> = {}, body: ReadableStream<Uint8Array> | null = null): Response {
+  return new Response(body, { status, headers: { ...shellHeaders(allowEval), ...extra } });
 }
 
 /** The content type for a file name. */
@@ -144,16 +150,16 @@ export async function resolveServed(urlPath: string, root: string, fs: ServeFs):
 
 /** Answer one request for the game's folder: GET and HEAD of a file inside it; every answer carries the headers. */
 export async function serveRequest(req: ServeRequest, o: ServeOptions): Promise<Response> {
-  if (req.method !== 'GET' && req.method !== 'HEAD') return answer(405, { allow: 'GET, HEAD' });
+  if (req.method !== 'GET' && req.method !== 'HEAD') return answer(o.allowEval, 405, { allow: 'GET, HEAD' });
   let url: URL;
   try {
     url = new URL(req.url);
   } catch {
-    return answer(404);
+    return answer(o.allowEval, 404);
   }
-  if (o.host !== undefined && url.host !== o.host) return answer(404);
+  if (o.host !== undefined && url.host !== o.host) return answer(o.allowEval, 404);
   const file = await resolveServed(url.pathname, o.root, o.fs);
-  if (file === null) return answer(404);
+  if (file === null) return answer(o.allowEval, 404);
   const headers = { 'content-type': shellContentType(file.path), 'content-length': String(file.size) };
-  return answer(200, headers, req.method === 'HEAD' ? null : o.fs.open(file.path));
+  return answer(o.allowEval, 200, headers, req.method === 'HEAD' ? null : o.fs.open(file.path));
 }

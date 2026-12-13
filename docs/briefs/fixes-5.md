@@ -32,3 +32,5 @@ Internal calls:
   over the pool; a worker that answered and then crashes is replaced every time, as before. The desktop shell's CSP
   takes `'unsafe-eval'` always (Play adds it only for KTX2 plays): the shell cannot import the exporter's decoder list,
   and its scripts still come from the game's folder only.
+- P6 follow-up (reviewer's binding call): the shell's `'unsafe-eval'` is conditional. The packager writes `allowEval`
+  (the export holds `BASIS_TRANSCODER_PATH`) into `app.json` (shell version 2); the handler takes it per request.

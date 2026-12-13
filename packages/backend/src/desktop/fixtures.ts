@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { digestEmittedClosure } from '@thirdlight/exporter';
+import { BASIS_TRANSCODER_PATH, digestEmittedClosure } from '@thirdlight/exporter';
 import { electronZipName, type DesktopPlatform, type ElectronPin } from './cache';
 import { deflatedPayload, memoryZipSink, storedPayload, ZipWriter } from '../zip-write';
 
@@ -52,7 +52,7 @@ export function fakePin(version: string, zips: Partial<Record<DesktopPlatform, U
 }
 
 /** A published export folder `<root>/<projectId>@r<revision>` whose meta.json records its files' digest. */
-export function fakeExport(root: string, projectId: string, revision: number, opts: { debug?: boolean } = {}): { dir: string; files: Record<string, Uint8Array> } {
+export function fakeExport(root: string, projectId: string, revision: number, opts: { debug?: boolean; basis?: boolean } = {}): { dir: string; files: Record<string, Uint8Array> } {
   const dirName = `${projectId}@r${revision}`;
   const dir = join(root, dirName);
   const enc = new TextEncoder();
@@ -62,6 +62,7 @@ export function fakeExport(root: string, projectId: string, revision: number, op
     'manifest.json': enc.encode(JSON.stringify({ projectId, revision, settings: opts.debug === true ? { debug_console: 1 } : {} })),
     'content/sha256/aa': Uint8Array.from({ length: 4_000 }, (_, i) => (i * 31) & 0xff),
   };
+  if (opts.basis === true) files[BASIS_TRANSCODER_PATH] = enc.encode('var BASIS = function () {};\n');
   const rows = Object.entries(files).map(([path, bytes]) => ({ path, digest: sha(bytes), byteLength: bytes.length }));
   files['meta.json'] = enc.encode(JSON.stringify({ projectId, revision, outputDigest: digestEmittedClosure(rows), manifest: { buildId: `build-${revision}` } }));
   files['network.json'] = enc.encode('{"endpoints":{},"playerChosen":[]}\n');

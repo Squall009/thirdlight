@@ -127,7 +127,7 @@ describe('desktop builds', () => {
 
   it('Windows: <Game>/<Game>.exe, Electron files without default_app.asar, resources/app and the export byte for byte', async () => {
     const exportRoot = join(root, 'win');
-    const ex = fakeExport(exportRoot, PID, 4, { debug: true });
+    const ex = fakeExport(exportRoot, PID, 4, { debug: true, basis: true });
     const r = await assembleDesktopBuild(input(exportRoot, ex.dir, 'windows-x64'));
     expect(r.ok, JSON.stringify(r)).toBe(true);
     if (!r.ok) return;
@@ -162,7 +162,7 @@ describe('desktop builds', () => {
     expect(sha(read(`${top}/LICENSE`))).toBe(sha(src.find((f) => f.name === 'LICENSE')!.bytes));
     for (const [rel, bytes] of Object.entries(ex.files)) expect(sha(read(`${top}/resources/app/game/${rel}`)), rel).toBe(sha(bytes));
     expect(sha(read(`${top}/resources/app/main.cjs`))).toBe(sha(readFileSync(SHELL)));
-    expect(JSON.parse(new TextDecoder().decode(read(`${top}/resources/app/app.json`)))).toEqual({ projectId: PID, name: top, revision: 4, buildId: 'build-4', debug: true, shellVersion: 1 });
+    expect(JSON.parse(new TextDecoder().decode(read(`${top}/resources/app/app.json`)))).toEqual({ projectId: PID, name: top, revision: 4, buildId: 'build-4', debug: true, allowEval: true, shellVersion: 2 });
     expect(JSON.parse(new TextDecoder().decode(read(`${top}/resources/app/package.json`))).main).toBe('main.cjs');
     const readme = new TextDecoder().decode(read(`${top}/README.txt`));
     for (const line of ['Unblock', 'Extract the WHOLE zip', 'Run anyway', `%APPDATA%\\Thirdlight\\${PID}`, 'flags.txt']) expect(readme).toContain(line);
@@ -211,7 +211,7 @@ describe('desktop builds', () => {
     for (const check of ['apparmor_restrict_unprivileged_userns', 'unprivileged_userns_clone', 'max_user_namespaces', 'unshare -Ur true']) expect(run).toContain(check);
     const readme = new TextDecoder().decode(byName.get(`${top}/README.txt`)!.data);
     for (const line of ['Add a Non-Steam Game', '"Gamepad"', 'Press any button once', `~/.config/Thirdlight/${PID}`, 'flags.txt is in the', 'run.sh']) expect(readme).toContain(line);
-    expect(JSON.parse(new TextDecoder().decode(byName.get(`${top}/resources/app/app.json`)!.data)).debug).toBe(false);
+    expect(JSON.parse(new TextDecoder().decode(byName.get(`${top}/resources/app/app.json`)!.data))).toMatchObject({ debug: false, allowEval: false });
   });
 
   it('refuses a shell file holding a token or a web address, and leaves no temp file', async () => {

@@ -9,6 +9,12 @@
 
 import { isKtx2, readGlb } from '@thirdlight/shared';
 
+/**
+ * Where an export ships three's Basis transcoder. A desktop build lets scripts build functions at run time only when
+ * this file is in it (the transcoder needs that), so the packager looks for it by this path.
+ */
+export const BASIS_TRANSCODER_PATH = 'decoders/basis/basis_transcoder.js';
+
 /** Export path → path inside the pinned `three` package. */
 const DECODERS: Readonly<Record<'draco' | 'basis', readonly (readonly [string, string])[]>> = {
   draco: [
@@ -16,7 +22,7 @@ const DECODERS: Readonly<Record<'draco' | 'basis', readonly (readonly [string, s
     ['decoders/draco/draco_decoder.wasm', 'examples/jsm/libs/draco/draco_decoder.wasm'],
   ],
   basis: [
-    ['decoders/basis/basis_transcoder.js', 'examples/jsm/libs/basis/basis_transcoder.js'],
+    [BASIS_TRANSCODER_PATH, 'examples/jsm/libs/basis/basis_transcoder.js'],
     ['decoders/basis/basis_transcoder.wasm', 'examples/jsm/libs/basis/basis_transcoder.wasm'],
   ],
 };
