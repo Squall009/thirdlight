@@ -11,7 +11,7 @@ import { createUiLayer } from './ui-layer';
 import { orderPick, spatialPick } from './ui-nav';
 import { parseRichText, uiValueText } from './ui-text';
 import { regionBackground } from './ui-image';
-import { placementProps, rotationOrigin, scaleBox, tweenKeyframes } from './ui-css';
+import { placementProps, rotationOrigin, scaleBox, slicedImageProps, styleDeclarations, tweenKeyframes } from './ui-css';
 
 class El {
   children: El[] = [];
@@ -407,6 +407,14 @@ describe('bound lists keep their items; offset, opacity and rotation; scale mode
     l.frame();
     expect([petal.style['left'], petal.style['filter'], petal.style['rotate']]).toEqual(['calc(50% + 0px)', '', '']);
     expect(rotationOrigin({ type: 'panel', rotation: 5 }, true)).toBe('50% 50%');
+  });
+
+  it('one sliced-image rule draws a style background and an image widget', () => {
+    const slice: [number, number, number, number] = [12, 12, 12, 12];
+    const props = slicedImageProps('url("blob:x")', slice);
+    expect(props).toEqual([['border-style', 'solid'], ['border-width', '12px 12px 12px 12px'], ['border-image', 'url("blob:x") 12 12 12 12 fill / 12px 12px 12px 12px stretch']]);
+    const decl = styleDeclarations({ backgroundImage: 'tex', slice, borderWidth: 3 }, { image: () => 'blob:x', font: (f) => f });
+    expect(decl).toBe(props.map(([k, v]) => `${k}:${v}`).join(';'));
   });
 
   it('scale modes: fit, cover and expand; $flow.view is the view drawn over', () => {

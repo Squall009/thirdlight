@@ -28,6 +28,16 @@ export interface CssAssets {
 const px = (n: number): string => `${Math.round(n * 1000) / 1000}px`;
 const cssUrl = (u: string): string => `url("${u.replace(/["\\\n]/g, '')}")`;
 
+/**
+ * A 9-sliced image drawn across an element (a style's sliced background and an image widget's `slice` both draw
+ * through this): the image's edges kept at their size as the element's border, its middle stretched to fill.
+ */
+export function slicedImageProps(url: string, slice: readonly [number, number, number, number]): CssProp[] {
+  const [t, r, b, l] = slice;
+  const widths = `${px(t)} ${px(r)} ${px(b)} ${px(l)}`;
+  return [['border-style', 'solid'], ['border-width', widths], ['border-image', `${url} ${t} ${r} ${b} ${l} fill / ${widths} stretch`]];
+}
+
 /** One style's declarations (without its states). */
 export function styleDeclarations(s: UiStyleValues, assets: CssAssets): string {
   const d: string[] = [];
@@ -36,10 +46,8 @@ export function styleDeclarations(s: UiStyleValues, assets: CssAssets): string {
   if (s.backgroundImage !== undefined) {
     const url = assets.image(s.backgroundImage);
     if (url !== null) {
-      if (s.slice !== undefined) {
-        const [t, r, b, l] = s.slice;
-        d.push('border-style:solid', `border-width:${px(t)} ${px(r)} ${px(b)} ${px(l)}`, `border-image:${cssUrl(url)} ${t} ${r} ${b} ${l} fill / ${px(t)} ${px(r)} ${px(b)} ${px(l)} stretch`);
-      } else d.push(`background-image:${cssUrl(url)}`, 'background-size:100% 100%', 'background-repeat:no-repeat');
+      if (s.slice !== undefined) d.push(...slicedImageProps(cssUrl(url), s.slice).map(([k, v]) => `${k}:${v}`));
+      else d.push(`background-image:${cssUrl(url)}`, 'background-size:100% 100%', 'background-repeat:no-repeat');
     }
   }
   if (s.opacity !== undefined) d.push(`opacity:${s.opacity}`);

@@ -4,7 +4,7 @@
  * by the one rule both share: the texture scaled so the region fills the box it is drawn in.
  */
 import type { UiImageRect, UiWidget } from '@thirdlight/runtime';
-import type { CssProp } from './ui-css';
+import { slicedImageProps, type CssProp } from './ui-css';
 import { classes, setProp, setProps, type UiNode } from './ui-node';
 
 /** An image's natural size in px (0 while it is not known yet). */
@@ -72,8 +72,7 @@ export function drawImageWidget(el: UiNode, w: UiWidget, draw: ImageDraw, region
     return box;
   }
   if (w.slice !== undefined) {
-    const [t, r, b, l] = w.slice;
-    setProps(el, [['border-style', 'solid'], ['border-width', `${t}px ${r}px ${b}px ${l}px`], ['border-image', `${u} ${t} ${r} ${b} ${l} fill / ${t}px ${r}px ${b}px ${l}px stretch`]]);
+    setProps(el, slicedImageProps(u, w.slice));
   } else if (w.tint !== undefined) {
     const fit = fitSize(w.fit);
     setProps(el, [['background-color', w.tint], ['mask-image', u], ['-webkit-mask-image', u], ['mask-size', fit], ['-webkit-mask-size', fit], ['mask-repeat', 'no-repeat'], ['-webkit-mask-repeat', 'no-repeat'], ['mask-position', 'center'], ['-webkit-mask-position', 'center']]);
