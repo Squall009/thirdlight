@@ -21,8 +21,13 @@ const CONFIG: Parameters<typeof resolveRelayFrames>[1] = {
 
 describe('relay frames with a virtual gamepad', () => {
   it('passes frames without a pad through', () => {
-    const frames = [{ stepOffset: 0, steps: 4, actions: { jump: { v: 1, p: 'pressed' as const } }, ui: ['submit'] }];
+    const frames = [{ stepOffset: 0, steps: 4, actions: { jump: { v: 1, p: 'pressed' as const } }, ui: ['submit'], text: 'pilot' }];
     expect(resolveRelayFrames(frames, CONFIG, 120)).toEqual(frames);
+  });
+
+  it('a pad frame\'s typed text rides on its first step only', () => {
+    const out = resolveRelayFrames([{ stepOffset: 0, steps: 3, gamepad: { buttons: [1] }, text: 'ab' }], CONFIG, 120);
+    expect(out.map((f) => f.text ?? null)).toEqual(['ab', null, null]);
   });
 
   it('expands pad frames per step, keeps explicit actions over the pad, the pad at rest in gaps', () => {

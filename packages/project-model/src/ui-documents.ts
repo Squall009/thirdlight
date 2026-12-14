@@ -92,8 +92,11 @@ export interface UiStyle extends UiStyleValues {
 export interface UiIcon {
   asset: string;
   /** [x, y, width, height] in image pixels (absent: the whole image). */
-  rect?: [number, number, number, number];
+  rect?: UiImageRect;
 }
+
+/** A region of a texture: [x, y, width, height] in image pixels (an icon's or an image widget's `rect`). */
+export type UiImageRect = [number, number, number, number];
 
 export type UiTweenKind = 'fade' | 'slide' | 'scale' | 'stamp';
 export type UiEasing = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'back';
@@ -157,7 +160,12 @@ export type UiAction =
    * or `value`), skip (toggle skipping seen lines), auto (toggle
    * auto-advance), backlog (toggle the backlog view).
    */
-  | { do: 'dialogue'; input: UiDialogueInput; value?: number };
+  | { do: 'dialogue'; input: UiDialogueInput; value?: number }
+  /**
+   * Submit a text input of this document (`input`: its id; one in the same list item first): its `onSubmit` runs with
+   * its text as Enter would (a password's once, secret), without taking the focus from where it is.
+   */
+  | { do: 'submit'; input: string };
 export type UiDialogueInput = 'advance' | 'choose' | 'skip' | 'auto' | 'backlog';
 export const UI_DIALOGUE_INPUTS: readonly UiDialogueInput[] = ['advance', 'choose', 'skip', 'auto', 'backlog'];
 export type UiScalar = number | string | boolean | null;
@@ -200,6 +208,13 @@ export interface UiWidget {
   /** Degrees clockwise about the widget's pivot (its centre in a stack, grid or list); a number or a binding. */
   rotation?: UiBindable<number>;
   focusable?: boolean;
+  /**
+   * The pointer can drag this widget onto a `dropTarget` of its document (`dragstart`, `drop`, `dragcancel` UI events;
+   * needs an `id`; off while disabled; no gamepad drag).
+   */
+  draggable?: boolean;
+  /** A dragged widget can be dropped here (`drop` UI event; needs an `id`; off while disabled). */
+  dropTarget?: boolean;
   /** This widget's sounds (over its styles' and the document's). */
   sounds?: UiSounds;
   nav?: { up?: string; down?: string; left?: string; right?: string; next?: string; prev?: string };
@@ -214,6 +229,15 @@ export interface UiWidget {
   wrap?: boolean;
   columns?: number;
   cellSize?: [number, number];
+  /** Panel, stack, grid, list: children are drawn, hit and observed only inside its box. */
+  clip?: boolean;
+  /**
+   * Stack, list (with `clip`): how far its content is scrolled, px of the document from the start (with `stickToEnd`:
+   * back from the end); a number or a binding; held inside the content by the host.
+   */
+  scroll?: UiBindable<number>;
+  /** Stack, list (with `clip`): `scroll` counts back from the end (0 or absent: the end shows, as a log). */
+  stickToEnd?: boolean;
   // text / button / input
   text?: string;
   /**
@@ -227,6 +251,8 @@ export interface UiWidget {
   image?: UiBindable<string>;
   /** Show a save slot's picture instead of a texture (a slot number or a binding to one; nothing while it has none). */
   saveSlot?: UiBindable<number>;
+  /** Show only this region of the texture (an atlas cell; `fit` uses its aspect): a rect or a binding to one. Not with `slice`, `tint` or `saveSlot`. */
+  rect?: UiBindable<UiImageRect>;
   slice?: [number, number, number, number];
   fit?: 'stretch' | 'contain' | 'cover';
   tint?: UiColor;
@@ -254,6 +280,18 @@ export interface UiWidget {
   placeholder?: string;
   maxLength?: number;
   onSubmit?: UiAction | UiAction[];
+  /**
+   * The text changed (typed, deleted, pasted, the pad keyboard): at most once a host frame with the latest text, and
+   * before the field's submit, cancel or blur. An event carries the text (a password's: its `length` only).
+   */
+  onChange?: UiAction | UiAction[];
+  /** Escape in the field, or the pad keyboard closed without done: an event carries the text (a password's: its `length`). */
+  onCancel?: UiAction | UiAction[];
+  /**
+   * Keys the field passes on as `key` UI events while it types (`KeyboardEvent.code` values of `UI_INPUT_KEY_CODES`,
+   * at most `UI_INPUT_MAX_KEYS`): the page does not act on them (Tab stays in the field).
+   */
+  keys?: string[];
   /**
    * A password: the text is masked as typed, binds no value, and reaches the
    * scripts once, in the step of its submit; recordings, observations,
@@ -340,6 +378,13 @@ export const UI_LIMITS = Object.freeze({
   /** A widget's rotation either way (ten turns: a spin kept in range by its script). */
   degrees: 3600,
 });
+
+/** The most characters a text input holds (`maxLength` at most), and so a submitted, set or typed text. */
+export const UI_INPUT_MAX_CHARS = 256;
+/** The keys an input may pass on to scripts (`keys`): arrows, Tab, page and line ends, F1–F12 (no character keys, Enter or Escape). */
+export const UI_INPUT_KEY_CODES: readonly string[] = Object.freeze(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'PageUp', 'PageDown', 'Home', 'End', ...Array.from({ length: 12 }, (_, i) => `F${i + 1}`)]);
+/** The most keys one input passes on. */
+export const UI_INPUT_MAX_KEYS = 8;
 
 export const UI_WIDGET_TYPES: readonly UiWidgetType[] = ['panel', 'stack', 'grid', 'text', 'image', 'bar', 'button', 'list', 'input'];
 /** The engine actions, in the order the editor offers them (the scene actions before the deprecated flow actions they replace). */
@@ -508,11 +553,19 @@ function validateNamedMap(errors: ModelErrorV2[], v: unknown, path: string, max:
   }
 }
 
+/** Why a texture region (`rect`: an icon's, an image widget's, or a value bound to one) is refused, or null. */
+export function uiImageRectProblem(v: unknown): string | null {
+  const ok = Array.isArray(v) && v.length === 4 && v.every((x) => isNum(x, 0, UI_LIMITS.px)) && (v[2] as number) > 0 && (v[3] as number) > 0;
+  return ok ? null : `rect is [x, y, width, height] in image pixels: 4 numbers 0–${UI_LIMITS.px}, the width and height above 0`;
+}
+
 function validateIcon(errors: ModelErrorV2[], v: unknown, path: string): void {
   if (!isPlainObject(v)) return err(errors, 'field_type', path, 'an icon is { asset, rect? }', v, 'object');
   only(v, ['asset', 'rect'], path, errors, 'icon');
   if (typeof v['asset'] !== 'string' || !ID_RE.test(v['asset'])) err(errors, 'field_value', `${path}/asset`, 'an icon names a texture asset', v['asset'], 'a texture assetId');
-  tuple(errors, v['rect'], `${path}/rect`, 4, 0, 16_384, 'rect');
+  const rect = v['rect'];
+  const problem = rect === undefined ? null : uiImageRectProblem(rect);
+  if (problem !== null) err(errors, 'field_value', `${path}/rect`, problem, rect, '[x, y, width, height]');
 }
 
 function validateTween(errors: ModelErrorV2[], v: unknown, path: string): void {
@@ -528,13 +581,23 @@ function validateTween(errors: ModelErrorV2[], v: unknown, path: string): void {
   num(errors, v['distance'], `${path}/distance`, 0, UI_LIMITS.px, 'distance');
 }
 
+/** An input's `keys`: 1–8 codes of `UI_INPUT_KEY_CODES` (a repeat is harmless). */
+function validateInputKeys(errors: ModelErrorV2[], v: unknown, path: string): void {
+  if (v === undefined) return;
+  const what = `keys is a list of 1–${UI_INPUT_MAX_KEYS} key codes: ${UI_INPUT_KEY_CODES.join(', ')}`;
+  if (!Array.isArray(v) || v.length < 1 || v.length > UI_INPUT_MAX_KEYS) return err(errors, 'field_value', path, what, v, `1..${UI_INPUT_MAX_KEYS} key codes`);
+  v.forEach((k, i) => {
+    if (typeof k !== 'string' || !UI_INPUT_KEY_CODES.includes(k)) err(errors, 'field_value', `${path}/${i}`, what, k, 'a key code');
+  });
+}
+
 function validateActions(errors: ModelErrorV2[], v: unknown, path: string, refs: DocRefs): void {
   if (v === undefined) return;
   const list = Array.isArray(v) ? v : [v];
   if (Array.isArray(v) && (v.length < 1 || v.length > 4)) err(errors, 'field_value', path, 'a list of 1-4 actions', v.length, '1..4');
   list.forEach((a, i) => {
     const p = Array.isArray(v) ? `${path}/${i}` : path;
-    if (!isPlainObject(a)) return err(errors, 'field_type', p, 'an action is { do: event | engine | show | hide | toggle | play | mode, … }', a, 'object');
+    if (!isPlainObject(a)) return err(errors, 'field_type', p, 'an action is { do: event | engine | show | hide | toggle | play | mode | dialogue | submit, … }', a, 'object');
     switch (a['do']) {
       case 'event':
         only(a, ['do', 'name', 'value'], p, errors, 'event action');
@@ -594,6 +657,12 @@ function validateActions(errors: ModelErrorV2[], v: unknown, path: string, refs:
         if (a['input'] === undefined) err(errors, 'field_missing', `${p}/input`, 'a dialogue action names its input', undefined, UI_DIALOGUE_INPUTS.join(' | '));
         if (a['value'] !== undefined && !(Number.isInteger(a['value']) && isNum(a['value'], 0, 255))) err(errors, 'field_value', `${p}/value`, 'a dialogue action value is an option index 0–255', a['value'], '0..255');
         break;
+      case 'submit':
+        // The input is checked once the document's widgets are known (an input with an onSubmit).
+        only(a, ['do', 'input'], p, errors, 'submit action');
+        if (!isName(a['input'])) err(errors, 'field_value', `${p}/input`, 'names a text input of this document', a['input'], 'a widget id');
+        else refs.submits.push({ id: a['input'], path: `${p}/input` });
+        break;
       case 'mode':
         // Switch to a game mode (the project's modes: validateUiReferences).
         only(a, ['do', 'mode'], p, errors, 'mode action');
@@ -601,7 +670,7 @@ function validateActions(errors: ModelErrorV2[], v: unknown, path: string, refs:
         else refs.modes.push({ id: a['mode'], path: `${p}/mode` });
         break;
       default:
-        err(errors, 'field_value', `${p}/do`, 'do is event, engine, show, hide, toggle, play, mode or dialogue', a['do'], 'event | engine | show | hide | toggle | play | mode | dialogue');
+        err(errors, 'field_value', `${p}/do`, 'do is event, engine, show, hide, toggle, play, mode, dialogue or submit', a['do'], 'event | engine | show | hide | toggle | play | mode | dialogue | submit');
     }
   });
 }
@@ -622,20 +691,23 @@ interface DocRefs {
   sounds: { id: string; path: string }[];
   icons: { name: string; path: string }[];
   actions: { name: string; path: string }[];
+  /** Submit actions' inputs, and the ids of the inputs that have an onSubmit. */
+  submits: { id: string; path: string }[];
+  submittable: Set<string>;
   count: number;
 }
 
-const COMMON_KEYS = ['id', 'type', 'anchor', 'pivot', 'offset', 'size', 'stretch', 'margin', 'grow', 'style', 'css', 'visible', 'enabled', 'opacity', 'rotation', 'focusable', 'sounds', 'nav', 'worldAnchor', 'onFocus'];
+const COMMON_KEYS = ['id', 'type', 'anchor', 'pivot', 'offset', 'size', 'stretch', 'margin', 'grow', 'style', 'css', 'visible', 'enabled', 'opacity', 'rotation', 'focusable', 'draggable', 'dropTarget', 'sounds', 'nav', 'worldAnchor', 'onFocus'];
 const TYPE_KEYS: Record<UiWidgetType, readonly string[]> = {
-  panel: ['children'],
-  stack: ['children', 'direction', 'gap', 'align', 'justify', 'wrap'],
-  grid: ['children', 'columns', 'gap', 'cellSize', 'align'],
+  panel: ['children', 'clip'],
+  stack: ['children', 'direction', 'gap', 'align', 'justify', 'wrap', 'clip', 'scroll', 'stickToEnd'],
+  grid: ['children', 'columns', 'gap', 'cellSize', 'align', 'clip'],
   text: ['text', 'wrap', 'content', 'reveal'],
-  image: ['image', 'saveSlot', 'slice', 'fit', 'tint'],
+  image: ['image', 'saveSlot', 'rect', 'slice', 'fit', 'tint'],
   bar: ['value', 'min', 'max', 'direction', 'shape', 'fillColor', 'fillStyle', 'startAngle'],
   button: ['text', 'children', 'onClick', 'direction', 'gap', 'align', 'justify'],
-  list: ['items', 'itemKey', 'template', 'direction', 'gap', 'align', 'justify', 'columns', 'wrap'],
-  input: ['value', 'placeholder', 'maxLength', 'onSubmit', 'password', 'keyboard'],
+  list: ['items', 'itemKey', 'template', 'direction', 'gap', 'align', 'justify', 'columns', 'wrap', 'clip', 'scroll', 'stickToEnd'],
+  input: ['value', 'placeholder', 'maxLength', 'onSubmit', 'onChange', 'onCancel', 'keys', 'password', 'keyboard'],
 };
 
 function styleRefs(errors: ModelErrorV2[], v: unknown, path: string, refs: DocRefs): void {
@@ -726,6 +798,16 @@ function validateWidget(errors: ModelErrorV2[], v: unknown, path: string, refs: 
   bindable(errors, v['opacity'], `${path}/opacity`, (x) => isNum(x, 0, 1), 'opacity is a number 0–1');
   bindable(errors, v['rotation'], `${path}/rotation`, (x) => isNum(x, -UI_LIMITS.degrees, UI_LIMITS.degrees), `rotation is degrees −${UI_LIMITS.degrees}–${UI_LIMITS.degrees}`);
   bool(errors, v['focusable'], `${path}/focusable`, 'focusable');
+  // Drag and drop name their widgets in the events, so each needs an id.
+  for (const k of ['draggable', 'dropTarget'] as const) {
+    bool(errors, v[k], `${path}/${k}`, k);
+    if (v[k] === true && id === undefined) err(errors, 'field_missing', `${path}/id`, `a ${k} widget has an id (its events name it)`, undefined, 'an id');
+  }
+  // Clipping, and a scroll position inside the clipped box.
+  bool(errors, v['clip'], `${path}/clip`, 'clip');
+  bindable(errors, v['scroll'], `${path}/scroll`, (x) => isNum(x, 0, P), `scroll is a number 0–${P} (px)`);
+  bool(errors, v['stickToEnd'], `${path}/stickToEnd`, 'stickToEnd');
+  for (const k of ['scroll', 'stickToEnd'] as const) if (v[k] !== undefined && v['clip'] !== true) err(errors, 'field_value', `${path}/${k}`, `${k} scrolls a clipped box: set clip: true`, v[k], 'clip: true');
   validateSounds(errors, v['sounds'], `${path}/sounds`, refs);
   const nav = v['nav'];
   if (nav !== undefined) {
@@ -810,6 +892,9 @@ function validateWidget(errors: ModelErrorV2[], v: unknown, path: string, refs: 
       oneOf(errors, v['fit'], `${path}/fit`, ['stretch', 'contain', 'cover'], 'fit');
       color(errors, v['tint'], `${path}/tint`, 'tint');
       if (v['tint'] !== undefined && v['slice'] !== undefined) err(errors, 'field_value', `${path}/tint`, 'a 9-sliced image cannot be tinted (tint an unsliced image)', v['tint'], 'no tint with slice');
+      bindable(errors, v['rect'], `${path}/rect`, (x) => uiImageRectProblem(x) === null, uiImageRectProblem(undefined)!);
+      // A region is drawn on its own (one texture's cell), not sliced, tinted or over a save slot's picture.
+      for (const k of ['slice', 'tint', 'saveSlot'] as const) if (v['rect'] !== undefined && v[k] !== undefined) err(errors, 'field_value', `${path}/rect`, `an image with a rect has no ${k}`, v['rect'], `no ${k} with rect`);
       break;
     }
     case 'bar':
@@ -842,8 +927,12 @@ function validateWidget(errors: ModelErrorV2[], v: unknown, path: string, refs: 
     case 'input':
       bindable(errors, v['value'], `${path}/value`, (x) => isText(x, 256), 'value is a text');
       if (v['placeholder'] !== undefined && !isText(v['placeholder'], 256)) err(errors, 'field_value', `${path}/placeholder`, 'a placeholder has at most 256 characters', v['placeholder'], '≤ 256 characters');
-      if (v['maxLength'] !== undefined && !(Number.isInteger(v['maxLength']) && isNum(v['maxLength'], 1, 256))) err(errors, 'field_value', `${path}/maxLength`, 'maxLength is an integer 1–256', v['maxLength'], '1..256');
+      if (v['maxLength'] !== undefined && !(Number.isInteger(v['maxLength']) && isNum(v['maxLength'], 1, UI_INPUT_MAX_CHARS))) err(errors, 'field_value', `${path}/maxLength`, `maxLength is an integer 1–${UI_INPUT_MAX_CHARS}`, v['maxLength'], `1..${UI_INPUT_MAX_CHARS}`);
       validateActions(errors, v['onSubmit'], `${path}/onSubmit`, refs);
+      if (v['onSubmit'] !== undefined && isName(v['id'])) refs.submittable.add(v['id']);
+      validateActions(errors, v['onChange'], `${path}/onChange`, refs);
+      validateActions(errors, v['onCancel'], `${path}/onCancel`, refs);
+      validateInputKeys(errors, v['keys'], `${path}/keys`);
       if (v['password'] !== undefined && typeof v['password'] !== 'boolean') err(errors, 'field_value', `${path}/password`, 'password is true or false', v['password'], 'true | false');
       if (v['keyboard'] !== undefined && v['keyboard'] !== 'auto' && v['keyboard'] !== 'off') err(errors, 'field_value', `${path}/keyboard`, 'keyboard is auto or off', v['keyboard'], 'auto | off');
       if (v['password'] === true && v['value'] !== undefined) err(errors, 'field_value', `${path}/value`, 'a password input binds no value: its text reaches the scripts once, on submit', v['value'], 'no value');
@@ -875,7 +964,7 @@ export interface UiDocumentRefs {
 }
 
 function newRefs(): DocRefs {
-  return { ids: new Map(), widgets: [], tweens: [], styles: [], docs: [], modes: [], images: [], fonts: [], sounds: [], icons: [], actions: [], count: 0 };
+  return { ids: new Map(), widgets: [], tweens: [], styles: [], docs: [], modes: [], images: [], fonts: [], sounds: [], icons: [], actions: [], submits: [], submittable: new Set(), count: 0 };
 }
 
 function validateName(errors: ModelErrorV2[], v: unknown, path: string, what: string): void {
@@ -944,6 +1033,7 @@ export function validateUiDocument(value: unknown, path: string, errors: ModelEr
   else validateWidget(errors, value['root'], `${path}/root`, refs, 1, false);
   // Document-local references: widget ids and tweens.
   for (const w of refs.widgets) if (!refs.ids.has(w.id)) err(errors, 'reference_missing', w.path, `no widget with the id "${w.id}" in this document`, w.id, 'a widget id of this document');
+  for (const s of refs.submits) if (!refs.submittable.has(s.id)) err(errors, 'reference_missing', s.path, `no text input with the id "${s.id}" and an onSubmit in this document`, s.id, 'the id of an input with onSubmit');
   const tweens = isPlainObject(value['tweens']) ? value['tweens'] : {};
   for (const t of refs.tweens) if (!Object.prototype.hasOwnProperty.call(tweens, t.name)) err(errors, 'reference_missing', t.path, `no tween "${t.name}" in this document`, t.name, 'a tween name of this document');
   sizeCheck(errors, value, path, 'UI document');

@@ -55,7 +55,7 @@
  * additive read-only method).
  */
 
-import { AUDIO_MAX_LATE_MS_DEFAULT, clipMessage, createResourceManager, type ResourceManager } from '@thirdlight/runtime';
+import { AUDIO_MAX_LATE_MS_DEFAULT, AUDIO_MIX_BUS_NAMES, clipMessage, createResourceManager, type AudioBusName, type AudioMixBusName, type ResourceManager } from '@thirdlight/runtime';
 import { AUDIO_VOICE_CAP, AUDIO_VOICES_DEFAULT, distanceGain, listenerRelative } from '@thirdlight/runtime';
 
 import { makeMixerGraph, type MixerGraph } from './audio-buses';
@@ -203,8 +203,8 @@ export interface AudioContextLike {
   readonly listener?: AudioListenerLike;
 }
 
-/** The mixer buses (`ui`, the menu sounds; `voice`, dialogue). */
-export type AudioBus = 'master' | 'music' | 'sfx' | 'ui' | 'voice';
+/** The mixer buses (`ui`, the menu sounds; `voice`, dialogue) and the master over them. */
+export type AudioBus = AudioMixBusName;
 
 /**
  * The panning model of every positional sound. Equal-power:
@@ -227,13 +227,13 @@ export interface AudioSpatialLike {
 
 /** One command of the simulation's audio intent log (runtime `AudioCommand`, structurally). */
 export type AudioCommandLike =
-  | { readonly op: 'play'; readonly stepIndex: number; readonly handle: number; readonly assetId: string; readonly bus: 'sfx' | 'music' | 'voice' | 'ui'; readonly volume: number; readonly loop: boolean; readonly pitch: number; readonly fadeIn: number; readonly stinger?: true; readonly entityId?: string; readonly position?: readonly [number, number, number]; readonly spatial?: AudioSpatialLike; readonly maxLateMs?: number }
+  | { readonly op: 'play'; readonly stepIndex: number; readonly handle: number; readonly assetId: string; readonly bus: AudioBusName; readonly volume: number; readonly loop: boolean; readonly pitch: number; readonly fadeIn: number; readonly stinger?: true; readonly entityId?: string; readonly position?: readonly [number, number, number]; readonly spatial?: AudioSpatialLike; readonly maxLateMs?: number }
   | { readonly op: 'stop'; readonly stepIndex: number; readonly handle: number; readonly fade: number }
   | { readonly op: 'fade'; readonly stepIndex: number; readonly handle: number; readonly to: number; readonly seconds: number }
   | { readonly op: 'set'; readonly stepIndex: number; readonly handle: number; readonly volume?: number; readonly pitch?: number; readonly loop?: boolean }
   | { readonly op: 'music'; readonly stepIndex: number; readonly assetId: string | null; readonly fade: number; readonly release?: true }
   | { readonly op: 'duck'; readonly stepIndex: number; readonly level: number; readonly seconds: number; readonly bus?: 'sfx' }
-  | { readonly op: 'bus'; readonly stepIndex: number; readonly bus: 'sfx' | 'music' | 'voice' | 'ui'; readonly volume: number; readonly seconds: number }
+  | { readonly op: 'bus'; readonly stepIndex: number; readonly bus: AudioMixBusName; readonly volume: number; readonly seconds: number }
   | { readonly op: 'reset'; readonly stepIndex: number };
 
 /** One live voice as the Web Audio graph has it (observation; not what is heard). */
@@ -242,7 +242,7 @@ export interface AudioVoiceInfo {
   readonly handle: number;
   readonly key?: string;
   readonly assetId: string;
-  readonly bus: 'sfx' | 'music' | 'voice' | 'ui';
+  readonly bus: AudioBusName;
   /** `pending`: waiting for its bytes or the sound unlock; `stopping`: fading out. */
   readonly state: 'playing' | 'pending' | 'stopping';
   readonly loop: boolean;
@@ -268,8 +268,8 @@ export interface AudioObservation {
   readonly music: { readonly owner: 'script' | 'host'; readonly assetId: string | null; readonly playing: boolean; readonly duck: number };
   /** The SFX duck node's value now (a dialogue voice ducks effects; 1 = not ducked). */
   readonly sfxDuck: number;
-  /** Each bus gain node's value (the player's volume × the scripts' mix). */
-  readonly buses: Readonly<Record<'sfx' | 'music' | 'voice' | 'ui', number>>;
+  /** Each bus gain node's value (the player's volume × the scripts' mix; the master's 0 while muted). */
+  readonly buses: Readonly<Record<AudioMixBusName, number>>;
   readonly listener: { readonly position: readonly [number, number, number]; readonly rotation: readonly [number, number, number, number] } | null;
   readonly panningModel: string;
   /** The owner's newest diagnostics (at most 3, each ≤ 256 chars, log-safe). */
@@ -338,15 +338,15 @@ export interface AudioReport {
     readonly music: { readonly assetId: string | null; readonly playing: boolean; readonly waitingFor?: 'unlock' | 'muted' | 'file' };
     /** Sounding now: one-shots and script sounds (by bus), loops. */
     readonly voices: number;
-    readonly byBus: Readonly<Record<'sfx' | 'ui' | 'voice' | 'music', number>>;
+    readonly byBus: Readonly<Record<AudioBusName, number>>;
     readonly loops: number;
     /** Script sounds waiting to start (their file, or the unlock). */
     readonly pending: number;
     /** The first `AUDIO_REPORT_LISTED` of them. */
-    readonly list: readonly { readonly assetId: string; readonly bus: 'sfx' | 'ui' | 'voice' | 'music'; readonly kind: 'sound' | 'loop' | 'music'; readonly state: 'playing' | 'pending' | 'stopping' }[];
+    readonly list: readonly { readonly assetId: string; readonly bus: AudioBusName; readonly kind: 'sound' | 'loop' | 'music'; readonly state: 'playing' | 'pending' | 'stopping' }[];
   };
   /** Sounds started since the play began, by bus (music: tracks started). */
-  readonly started: Readonly<Record<'sfx' | 'ui' | 'voice' | 'music', number>>;
+  readonly started: Readonly<Record<AudioBusName, number>>;
   /** Sounds that did not play since the play began, by why (only reasons that happened). */
   readonly skipped: Readonly<Partial<Record<AudioSkipReason, number>>>;
   /** Script sounds that started late or were dropped as too late (the newest `AUDIO_REPORT_NOTES`). */
@@ -597,7 +597,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
   /** The last gesture's context factory made none (no Web Audio; a later gesture retries). */
   let noContext = false;
   /** Sounds started by bus, and sounds that did not play by why, since the owner was made (the audio report). */
-  const startedBy: Record<'sfx' | 'ui' | 'voice' | 'music', number> = { sfx: 0, ui: 0, voice: 0, music: 0 };
+  const startedBy: Record<AudioBusName, number> = { sfx: 0, ui: 0, voice: 0, music: 0 };
   const skippedBy: Partial<Record<AudioSkipReason, number>> = {};
 
   /** Bumped by a runId change and by dispose() (rule 5: a cue of an old run is never played into a new one). */
@@ -617,8 +617,8 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
   let duckLevel = 1;
   /** The SFX duck (a dialogue voice ducks effects) — a factor of the SFX bus gain (no extra node: the graph stays as it was). */
   let sfxDuckLevel = 1;
-  /** The scripts' mix per bus (each bus gain = the player's volume × this). */
-  const mix: Record<'sfx' | 'music' | 'voice' | 'ui', number> = { sfx: 1, music: 1, voice: 1, ui: 1 };
+  /** The scripts' mix per bus and of the master (each gain = the player's volume × this). */
+  const mix: Record<AudioMixBusName, number> = { sfx: 1, music: 1, voice: 1, ui: 1, master: 1 };
   const resources: ResourceManager = config.resources ?? createResourceManager({ schedule: (run) => queueMicrotask(run) });
   ownerSerial += 1;
   const holderPrefix = `audio${ownerSerial}/`;
@@ -647,11 +647,13 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
   let track: { assetId: string; source: PlaySource; gain: GainNodeLike } | null = null;
   let trackSerial = 0;
 
-  const busGain = (bus: Exclude<AudioBus, 'master'>): number => volumes[bus] * mix[bus] * (bus === 'sfx' ? sfxDuckLevel : 1);
+  const busGain = (bus: AudioBusName): number => volumes[bus] * mix[bus] * (bus === 'sfx' ? sfxDuckLevel : 1);
+  /** The master gain: silent while muted, else the player's master × the scripts'. */
+  const masterGain = (): number => (muted ? 0 : volumes.master * mix.master);
 
   function ensureBuses(ctx: AudioContextLike): Record<AudioBus, GainNodeLike> {
     if (buses !== null) return buses;
-    mixer = makeMixerGraph(ctx, { master: muted ? 0 : volumes.master, music: busGain('music'), sfx: busGain('sfx'), ui: busGain('ui'), voice: busGain('voice'), duck: duckLevel }, muffle);
+    mixer = makeMixerGraph(ctx, { master: masterGain(), music: busGain('music'), sfx: busGain('sfx'), ui: busGain('ui'), voice: busGain('voice'), duck: duckLevel }, muffle);
     duckNode = mixer.duck;
     buses = mixer.buses;
     return buses;
@@ -681,7 +683,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
   interface HandleVoice {
     readonly handle: number;
     readonly assetId: string;
-    readonly bus: 'sfx' | 'music' | 'voice' | 'ui';
+    readonly bus: AudioBusName;
     readonly stinger: boolean;
     loop: boolean;
     pitch: number;
@@ -861,9 +863,9 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     if (duckNode !== null && context !== null) ramp(duckNode, duckLevel, seconds, context);
   }
 
-  function setMix(bus: 'sfx' | 'music' | 'voice' | 'ui', v: number, seconds: number): void {
+  function setMix(bus: AudioMixBusName, v: number, seconds: number): void {
     mix[bus] = clamp01(v);
-    if (buses !== null && context !== null) ramp(buses[bus], busGain(bus), seconds, context);
+    if (buses !== null && context !== null) ramp(buses[bus], bus === 'master' ? masterGain() : busGain(bus), seconds, context);
   }
 
   function refreshWantedMusic(fade: number): void {
@@ -968,7 +970,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
         for (const v of [...handleVoices.values()]) releaseHandle(v, true);
         setDuck(1, 0);
         setDuck(1, 0, 'sfx');
-        for (const b of ['sfx', 'music', 'voice', 'ui'] as const) setMix(b, 1, 0);
+        for (const b of AUDIO_MIX_BUS_NAMES) setMix(b, 1, 0);
         if (scriptMusic !== undefined) {
           scriptMusic = undefined;
           refreshWantedMusic(wantedFade);
@@ -1344,7 +1346,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       if (disposed) return currentStatus();
       if (muted === next) return currentStatus();
       muted = next;
-      if (buses !== null) buses.master.gain.value = muted ? 0 : volumes.master;
+      if (buses !== null) buses.master.gain.value = masterGain();
       if (muted) {
         // Nothing is decoded or played while muted — current voices stop now.
         loader.pause();
@@ -1436,7 +1438,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       const v = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 1));
       volumes[bus] = v;
       if (buses === null) return;
-      if (bus === 'master') buses.master.gain.value = muted ? 0 : v;
+      if (bus === 'master') buses.master.gain.value = masterGain();
       else buses[bus].gain.value = busGain(bus);
     },
 
@@ -1589,12 +1591,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
         voiceCount: out.length,
         music: { owner: scriptMusic !== undefined ? 'script' : 'host', assetId: wantedMusic, playing: track !== null && track.assetId === wantedMusic, duck: r4(duckNode !== null ? duckNode.gain.value : duckLevel) },
         sfxDuck: r4(sfxDuckLevel),
-        buses: {
-          sfx: r4(b !== null ? b.sfx.gain.value : busGain('sfx')),
-          music: r4(b !== null ? b.music.gain.value : busGain('music')),
-          voice: r4(b !== null ? b.voice.gain.value : busGain('voice')),
-          ui: r4(b !== null ? b.ui.gain.value : busGain('ui')),
-        },
+        buses: Object.fromEntries(AUDIO_MIX_BUS_NAMES.map((n) => [n, r4(b !== null ? b[n].gain.value : n === 'master' ? masterGain() : busGain(n))])) as Record<AudioMixBusName, number>,
         listener: listenerPose === null ? null : { position: [r4(listenerPose.position[0]), r4(listenerPose.position[1]), r4(listenerPose.position[2])], rotation: [r4(listenerPose.rotation[0]), r4(listenerPose.rotation[1]), r4(listenerPose.rotation[2]), r4(listenerPose.rotation[3])] },
         panningModel: AUDIO_PANNING_MODEL,
         // The newest bounded diagnostics (a sound that stays pending says why).

@@ -265,7 +265,7 @@ export function makeDiagnosticsRequest(relayId: string, sections?: readonly stri
  */
 export function makeInputRelayRequest(
   requestId: string,
-  frames: readonly { readonly stepOffset: number; readonly steps?: number; readonly actions?: Readonly<Record<string, unknown>>; readonly pointer?: unknown; readonly gamepad?: unknown; readonly ui?: readonly string[] }[],
+  frames: readonly { readonly stepOffset: number; readonly steps?: number; readonly actions?: Readonly<Record<string, unknown>>; readonly pointer?: unknown; readonly gamepad?: unknown; readonly ui?: readonly string[]; readonly text?: string }[],
   restart = false,
   hold = false,
 ): string {
@@ -276,7 +276,7 @@ export function makeInputRelayRequest(
     ...(restart ? { restart: true } : {}),
     // Hold the game right after the last step (until the next exercise).
     ...(hold ? { hold: true } : {}),
-    // Optional frame fields (run length, actions, pointer, gamepad, UI edges) travel only when present.
+    // Optional frame fields (run length, actions, pointer, gamepad, UI edges, typed text) travel only when present.
     frames: frames.map((f) => ({
       stepOffset: f.stepOffset,
       ...(f.steps !== undefined ? { steps: f.steps } : {}),
@@ -284,6 +284,7 @@ export function makeInputRelayRequest(
       ...(f.pointer !== undefined ? { pointer: f.pointer } : {}),
       ...(f.gamepad !== undefined ? { gamepad: f.gamepad } : {}),
       ...(f.ui !== undefined ? { ui: [...f.ui] } : {}),
+      ...(f.text !== undefined ? { text: f.text } : {}),
     })),
   });
 }

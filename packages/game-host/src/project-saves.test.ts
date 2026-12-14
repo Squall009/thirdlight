@@ -176,6 +176,8 @@ describe('project saves: engine-bound settings fields', () => {
         { key: 'quality', type: 'enum' as const, default: 'high', values: ['low', 'medium', 'high'], engine: 'quality' as const },
         { key: 'scale', type: 'number' as const, default: 1, min: 0.5, max: 1, engine: 'renderScale' as const },
         { key: 'music', type: 'number' as const, default: 0.8, engine: 'music' as const },
+        { key: 'all', type: 'number' as const, default: 0.6, engine: 'master' as const },
+        { key: 'talk', type: 'number' as const, default: 0.9, engine: 'voice' as const },
       ],
     };
     const start = () => {
@@ -183,19 +185,19 @@ describe('project saves: engine-bound settings fields', () => {
       const svc = createProjectSaveService({ schema, backend: memoryProjectSaveBackend(), namespace: 'n', settingsStorage: storage, queue: () => undefined, applyEngine: (b, v) => void applied.push([b, v]) });
       return { svc, applied };
     };
-    // First run, nothing stored: only the volume's default applies (it has nothing under it).
+    // First run, nothing stored: only the volumes' defaults apply (they have nothing under them).
     const a = start();
-    expect(a.applied).toEqual([['music', 0.8]]);
+    expect(a.applied).toEqual([['music', 0.8], ['master', 0.6], ['voice', 0.9]]);
     // The game writes its whole document with the player's new scale: only that one is the player's.
     a.applied.length = 0;
-    a.svc.handle([{ op: 'settings', values: { quality: 'high', scale: 0.75, music: 0.8 } }]);
-    expect(a.applied).toEqual([['renderScale', 0.75], ['music', 0.8]]);
-    expect(JSON.parse(kv.get('n:project-settings')!)).toEqual({ scale: 0.75 });
-    expect(a.svc.settings()).toEqual({ quality: 'high', scale: 0.75, music: 0.8 });
+    a.svc.handle([{ op: 'settings', values: { quality: 'high', scale: 0.75, music: 0.8, all: 0.3, talk: 0.9 } }]);
+    expect(a.applied).toEqual([['renderScale', 0.75], ['music', 0.8], ['master', 0.3], ['voice', 0.9]]);
+    expect(JSON.parse(kv.get('n:project-settings')!)).toEqual({ scale: 0.75, all: 0.3 });
+    expect(a.svc.settings()).toEqual({ quality: 'high', scale: 0.75, music: 0.8, all: 0.3, talk: 0.9 });
     // The next run applies the scale the player set; the quality field's default still leaves the level alone.
     const b = start();
-    expect(b.applied).toEqual([['renderScale', 0.75], ['music', 0.8]]);
-    expect(b.svc.settings()).toEqual({ quality: 'high', scale: 0.75, music: 0.8 });
+    expect(b.applied).toEqual([['renderScale', 0.75], ['music', 0.8], ['master', 0.3], ['voice', 0.9]]);
+    expect(b.svc.settings()).toEqual({ quality: 'high', scale: 0.75, music: 0.8, all: 0.3, talk: 0.9 });
   });
 });
 

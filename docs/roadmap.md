@@ -197,6 +197,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
+- **UI forms and pointer, what fixes-6 left** (reviewer's verdict 16, 2026-12-14): key modifiers on an input's `keys` (Shift+Tab); a `blur` event; wheel scrolling of a clipped box (the game sets `scroll` today); drag groups (which targets take which sources; any drop target of the document takes any drag today); an image `rect` with `slice` (a 9-sliced atlas cell).
 - **A reusable player app** (owner, 2026-12-13; plan-58 §10): one installed Electron player that opens any plain web export (a folder or a zip), so a desktop build need not carry Electron each time; also AppImage, a Windows `.exe` icon and signing.
 - **A crowd-drawing phase** (57.11, owner's default 57 §7b Q5): 150 characters × 5 parts hold 30 Hz at the median at low on the Iris Xe, but the tail misses and the page thread is 11.6 ms: still 1,504 draws and 2,250 bone buffer writes a frame (one a part mesh a pass). Instanced parts (one part drawn across many characters), a shared bone buffer and compute skinning once a frame for all passes (plan-57 §10).
 - **`voxel-layer-biome.test.ts` and `voxel-far-fine.test.ts` sit at their 30 s timeout** (57.1, 57.2): about 25 s alone, they time out among 100 files run together; a cached world or a split would keep them off the edge.

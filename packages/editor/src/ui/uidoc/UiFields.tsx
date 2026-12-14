@@ -329,10 +329,10 @@ export function StyleMapEditor(p: {
 
 // + open (a game shell screen), nextScene (the shell's scene list, deprecated), reloadScene (a scene as authored again), loadScene and unloadScene.
 // + dialogue (advance, choose, skip, auto, backlog — a dialogue document's buttons).
-const DO_KINDS = ['event', 'engine', 'show', 'hide', 'toggle', 'play', 'dialogue'] as const;
+const DO_KINDS = ['event', 'engine', 'show', 'hide', 'toggle', 'play', 'dialogue', 'submit'] as const;
 const DIALOGUE_INPUTS = ['advance', 'choose', 'skip', 'auto', 'backlog'] as const;
 
-function newAction(kind: (typeof DO_KINDS)[number], docs: readonly string[], tweens: readonly string[]): UiAction | null {
+function newAction(kind: (typeof DO_KINDS)[number], docs: readonly string[], tweens: readonly string[], widgets: readonly string[]): UiAction | null {
   switch (kind) {
     case 'event':
       return { do: 'event', name: 'click' };
@@ -346,6 +346,8 @@ function newAction(kind: (typeof DO_KINDS)[number], docs: readonly string[], twe
       return tweens[0] !== undefined ? { do: 'play', tween: tweens[0] } : null;
     case 'dialogue':
       return { do: 'dialogue', input: 'advance' };
+    case 'submit':
+      return widgets[0] !== undefined ? { do: 'submit', input: widgets[0] } : null;
   }
 }
 
@@ -475,6 +477,15 @@ export function ActionsField(p: {
               ))}
             </select>
           )}
+          {a.do === 'submit' && (
+            <select className="tl-input" aria-label={`${p.aria} ${i + 1} input`} value={a.input} onChange={(e) => setAtI(i, { do: 'submit', input: e.target.value })}>
+              {p.widgets.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          )}
           {a.do === 'play' && (
             <>
               <select className="tl-input" aria-label={`${p.aria} ${i + 1} tween`} value={a.tween} onChange={(e) => setAtI(i, { ...a, tween: e.target.value })}>
@@ -513,8 +524,8 @@ export function ActionsField(p: {
             className="tl-btn tl-btn--small"
             aria-label={`add ${p.aria}`}
             onClick={() => {
-              const a = newAction(adding, p.docs, p.tweens);
-              if (a === null) p.onFail(adding === 'play' ? 'add a tween to the document first' : 'no UI document to name');
+              const a = newAction(adding, p.docs, p.tweens, p.widgets);
+              if (a === null) p.onFail(adding === 'play' ? 'add a tween to the document first' : adding === 'submit' ? 'give the text input an id first' : 'no UI document to name');
               else put([...list, a]);
             }}
           >

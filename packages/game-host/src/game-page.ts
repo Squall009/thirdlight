@@ -773,12 +773,17 @@ type BrowserInput = ReturnType<typeof attachBrowserInput>;
  * step, its UI edges and clicks are applied at the next host frames (the
  * menu channel is read every frame); everything else is the browser's.
  */
-function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: { readonly clicks: string[]; readonly edges: RelayUiEdges; readonly host: { current: GameHost | null }; readonly access: { current: SimAccess | null }; configured(c: InputConfigLike): void }): GameHostConfig['input'] {
+function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: { readonly acts: RelayPageAct[]; readonly edges: RelayUiEdges; readonly host: { current: GameHost | null }; readonly access: { current: SimAccess | null }; readonly problem: ((code: string, message: string) => void) | undefined; configured(c: InputConfigLike): void }): GameHostConfig['input'] {
   return {
     sample: (stepIndex: number) => relay.sample(stepIndex),
     record: (frame) => relay.record(frame),
     sampleMenu: () => {
-      for (const key of r.clicks.splice(0)) r.host.current?.clickUi?.(key);
+      for (const act of r.acts.splice(0)) {
+        if ('click' in act) r.host.current?.clickUi?.(act.click);
+        else if ('pointer' in act) r.host.current?.pointerUi?.(act.pointer, act.x, act.y);
+        // Typing with no text input focused types nothing; the play says so (never the text).
+        else if (r.host.current?.typeUi?.(act.text) !== true) r.problem?.('relay_text_unfocused', `an input exercise typed ${act.text.length} characters with no UI text input focused: nothing was typed`);
+      }
       // A frame of a paused game takes one step's place in a running exercise (its menu can be driven and resumed).
       if (r.access.current?.inputTestActive === true && r.host.current?.playState?.() === 'paused') r.access.current.relayIdle();
       return browserInput.sampleMenu();
@@ -808,10 +813,15 @@ function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: {
   };
 }
 
-/** Where the input exercise's effects go on the page: clicks and UI edges to the next host frames, a virtual pad's use to the input owner. */
-function relayEffectSink(clicks: string[], edges: RelayUiEdges, browserInput: BrowserInput): (e: RelayEffect) => void {
+/** A relayed click, typed text or a pointer's press, move or release for the page's UI, applied in order at the next host frame. */
+type RelayPageAct = { readonly click: string } | { readonly text: string } | { readonly pointer: 'down' | 'move' | 'up'; readonly x: number; readonly y: number };
+
+/** Where the input exercise's effects go on the page: clicks, typed text, drags and UI edges to the next host frames, a virtual pad's use to the input owner. */
+function relayEffectSink(acts: RelayPageAct[], edges: RelayUiEdges, browserInput: BrowserInput): (e: RelayEffect) => void {
   return (e) => {
-    if (e.kind === 'click') clicks.push(e.key);
+    if (e.kind === 'click') acts.push({ click: e.key });
+    else if (e.kind === 'pointer') acts.push({ pointer: e.phase, x: e.x, y: e.y });
+    else if (e.kind === 'text') acts.push({ text: e.text });
     else if (e.kind === 'virtualPad') browserInput.useVirtualPad();
     else edges.push(e.edges);
   };
@@ -1258,10 +1268,10 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     // and clicks are applied at the next host frames (the menu channel is read every frame).
     const relay = o.relay === true ? new RelayActionSource(browserInput) : null;
     const relayEdges = new RelayUiEdges();
-    const relayClicks: string[] = [];
+    const relayActs: RelayPageAct[] = [];
     const hostRef: { current: GameHost | null } = { current: null };
     const accessRef: { current: SimAccess | null } = { current: null };
-    const input: GameHostConfig['input'] = relay === null ? browserInput : relayedInput(relay, browserInput, { clicks: relayClicks, edges: relayEdges, host: hostRef, access: accessRef, configured: (c) => (inputConfigNow = c) });
+    const input: GameHostConfig['input'] = relay === null ? browserInput : relayedInput(relay, browserInput, { acts: relayActs, edges: relayEdges, host: hostRef, access: accessRef, problem: o.onProblem, configured: (c) => (inputConfigNow = c) });
     // The project's sound voice count (absent: 8).
     // Each audio file is read by its load type when something needs it (see audio-loading.ts).
     const audioFiles = pageAudio({ catalog: content.catalog, bytes: (assetId, version) => assetReader.bytes(assetId, version), ...(o.assetUrl !== undefined ? { assetUrl: o.assetUrl } : {}) });
@@ -1475,7 +1485,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       // The input exercise's page side: the UI hit targets and where its UI edges and clicks go.
       access.setRelayPage({
         targets: () => host.uiHitTargets?.() ?? [],
-        effect: relayEffectSink(relayClicks, relayEdges, browserInput),
+        effect: relayEffectSink(relayActs, relayEdges, browserInput),
       });
     }
     return {

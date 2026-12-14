@@ -11,7 +11,7 @@ import {
   validateBridgePreviewToEditor,
 } from './bridge';
 import { bridgeVoxelChangeOf } from './bridge-voxels';
-import { BRIDGE_MESSAGE_MAX_BYTES, parseInputRelayRequest } from './delivery';
+import { BRIDGE_MESSAGE_MAX_BYTES, parseInputRelayRequest, relayTypedField } from './delivery';
 import { SCREENSHOT_DATA_URL_MAX } from './http';
 import { makeInputRelayRequest } from './ws-events';
 
@@ -187,6 +187,21 @@ describe('editor → preview validators', () => {
     expect(!long.ok && long.error.code).toBe('input_relay_limits_exceeded');
     expect(parseInputRelayRequest({ mode: 'exclusive-test', frames: [{ stepOffset: 7000, steps: 200 }] }).ok).toBe(true);
     for (const bad of [{ stepOffset: 0, steps: 0 }, { stepOffset: 0, steps: 1.5 }, { stepOffset: 0, gamepad: { buttons: [2] } }, { stepOffset: 0, gamepad: { axes: [0, 0, 0, 0, 0] } }, { stepOffset: 0, gamepad: { trigger: 1 } }, { stepOffset: 0, ui: [] }, { stepOffset: 0, ui: ['jump'] }]) {
+      expect(parseInputRelayRequest({ mode: 'exclusive-test', frames: [bad] }).ok, JSON.stringify(bad)).toBe(false);
+      expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.input.request', playSessionId: play, requestId: req, frames: [bad] }).ok, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('a frame\'s typed text (1-256 characters) travels to the page; the result counts its characters', () => {
+    const frames = [{ stepOffset: 0, text: 'pilot' }, { stepOffset: 4, ui: ['down'], text: 'x'.repeat(256) }];
+    const parsed = parseInputRelayRequest({ mode: 'exclusive-test', frames });
+    expect(parsed.ok && parsed.request.frames).toEqual(frames);
+    expect(relayTypedField(parsed.ok ? parsed.request.frames : [])).toEqual({ typed: 261 });
+    expect(relayTypedField([{}])).toEqual({});
+    expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.input.request', playSessionId: play, requestId: req, frames }).ok).toBe(true);
+    const ws = JSON.parse(makeInputRelayRequest('req-1', frames)) as { frames: unknown[] };
+    expect(ws.frames).toEqual(frames);
+    for (const bad of [{ stepOffset: 0, text: '' }, { stepOffset: 0, text: 'x'.repeat(257) }, { stepOffset: 0, text: 5 }]) {
       expect(parseInputRelayRequest({ mode: 'exclusive-test', frames: [bad] }).ok, JSON.stringify(bad)).toBe(false);
       expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.input.request', playSessionId: play, requestId: req, frames: [bad] }).ok, JSON.stringify(bad)).toBe(false);
     }

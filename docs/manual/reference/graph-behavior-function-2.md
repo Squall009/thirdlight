@@ -150,7 +150,7 @@ The Script function node catalogue: port types, then each category's nodes with 
 - [Duck music](graph-behavior-4.md#node-behavior--api-audio-duck) (`api.audio.duck`, as in `behavior`): Duck the music to `level` (0–1; 0.3) over `seconds` (0.25) until `unduck`. The deepest duck alive wins (a stinger's, dialogue voice's).
 - [Unduck music](graph-behavior-4.md#node-behavior--api-audio-unduck) (`api.audio.unduck`, as in `behavior`): End the script's music duck over `seconds` (0.25).
 - [Music state](graph-behavior-4.md#node-behavior--api-audio-music-state) (`api.audio.musicState`, as in `behavior`): Who picks the music (the scripts or the host), the scripts' track and the duck now.
-- [Set bus volume](graph-behavior-4.md#node-behavior--api-audio-set-bus-volume) (`api.audio.setBusVolume`, as in `behavior`): Mix a bus (sfx, music, voice, ui) to `volume` (0–1) over `seconds` (0), on top of the player's volume setting.
+- [Set bus volume](graph-behavior-4.md#node-behavior--api-audio-set-bus-volume) (`api.audio.setBusVolume`, as in `behavior`): Mix a bus (sfx, music, voice, ui) or the master over them all to `volume` (0–1) over `seconds` (0), on top of the player's volume setting.
 - [Bus volume](graph-behavior-4.md#node-behavior--api-audio-bus-volume) (`api.audio.busVolume`, as in `behavior`): The scripts' mix of a bus now (1 unless set).
 - [Stop all sounds](graph-behavior-4.md#node-behavior--api-audio-stop-all) (`api.audio.stopAll`, as in `behavior`): Stop every sound on `bus` (sfx, music, voice, ui; every bus when absent) over `fadeSeconds` (0), whoever started it; on the music bus (or every bus) the scripts' music track is released too. Returns how many sounds it stopped.
 

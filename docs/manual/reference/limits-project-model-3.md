@@ -75,6 +75,8 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 
 | Constant | Value | What it is |
 |---|---|---|
+| <a id="limit-ui-input-max-chars"></a>`UI_INPUT_MAX_CHARS` | `256` | The most characters a text input holds (`maxLength` at most), and so a submitted, set or typed text. |
+| <a id="limit-ui-input-max-keys"></a>`UI_INPUT_MAX_KEYS` | `8` | The most keys one input passes on. |
 | <a id="limit-ui-limits"></a>`UI_LIMITS` | `{"documentBytes":49152,"widgets":512,"depth":16,"children":128,"styles":64,"tweens":32,"icons":64,"textChars":1024,"nameChars":64,"bindPathChars":128,"listItems":256,"layer":100,"px":16384,"degrees":3600}` |  |
 
 <a id="limits-project-model--validate"></a>

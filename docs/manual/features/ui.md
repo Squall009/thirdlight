@@ -14,7 +14,9 @@ exported games.
 - Widgets: panel (anchors, pivot, offset, size or stretch), stack, grid, list
   (repeats a template for a bound array), text (rich text `[b] [i]
   [color=#…] [size=N] [icon=name]`, `{path}` values), image (texture,
-  9-slice, or a save slot's picture: `saveSlot`), bar (linear or radial), button, text input (`password: true`
+  9-slice, or a save slot's picture: `saveSlot`; `rect: [x, y, w, h]` or a binding to one shows one region of
+  the texture, such as an atlas cell, with `fit` taking the region's aspect: the same rule as an icon's `rect`, not
+  with `slice`, `tint` or `saveSlot`, and a bound value that is no rect draws nothing), bar (linear or radial), button, text input (`password: true`
   masks it and binds no value: the text reaches the scripts once, in the step of its submit event, `secret: true`;
   recordings, observations, diagnostics and saves keep its length only, so send it with `{ secret: true }` and keep
   it out of script state). Styles and themes are
@@ -22,8 +24,42 @@ exported games.
   focus / pressed / disabled variants); tweens fade, slide, scale or "stamp".
 - Scripts: `ctx.ui.set('hud.hp', 3)` publishes values the documents bind to
   (`{ "bind": "hud.hp" }`); `ctx.ui.show/hide` shows documents (layers,
-  modal); `ctx.ui.events()` / `ctx.ui.event('buy')` read clicks, submits and
-  focus changes — they arrive on the next input frame, so replays hold.
+  modal); `ctx.ui.events()` / `ctx.ui.event('buy')` read clicks, submits, an
+  input's changes, cancels and keys, drags and drops, and focus changes — they arrive on the next
+  input frame, so replays hold.
+- Forms: a text input's `onChange` runs when its text changes (typed, deleted, pasted, the pad keyboard): at most
+  once a frame with the latest text, and always before the field's submit, cancel or blur, so the last text is never
+  lost; an event action carries the text (`{kind: 'change', name, value}`). `onCancel` runs on Escape in the field,
+  or when its pad keyboard closes without Done (a blur is no cancel, and Escape in a field does not run the
+  document's cancel). `keys: ["ArrowUp", "Tab"]` (up to 8 of the arrows, Tab, PageUp/PageDown, Home, End, F1–F12)
+  passes those keys on as `{kind: 'key', value: code}` events, at most one a key a frame, and the page does not act
+  on them (Tab stays in the field). A password's change and cancel events carry `length`, never the text. A button
+  submits a form with `{do: "submit", input: "<id>"}` actions (an input of the same document with an `onSubmit`; in
+  a list, the same item's first): each runs that input's submit as Enter would, the focus staying where it is, so a
+  "Log in" button with two actions gives the account's submit and the password's (once, secret), in order.
+- A bound `value` fills its input when the document is built, and afterwards only when the bound value itself
+  changes while the player is not typing in the field: text the player typed stays when they click elsewhere. A
+  script that mirrors the change events into the bound value may see its last mirrored value written once more just
+  after the field lets go (one stale frame; accepted). A script that does not mirror clears or sets the field with
+  `ctx.ui.setText(doc, widget, text, index?)`: shown at once, while the field is typed in too (the caret goes to the
+  end), cut to its `maxLength`, raising no change event; a password takes only `''` (anything else is not set and
+  puts one line in Problems). It is presentation: not in the digest, and a replay sets it again.
+- Clipping and scrolling: `clip: true` on a panel, stack, grid or list draws its children only inside its box, and
+  the pointer and `tl_game_observe` see only that part (a button scrolled out of the box is not clicked and not
+  listed; one half out is listed cut to the box). A clipped stack or list scrolls: `scroll` (px, a number or a
+  binding) from its start, or with `stickToEnd: true` back from its end (0 or absent: the end shows, and stays shown
+  as items arrive, as a chat log). The host holds the value inside the content. Focus moved into it by keys, a pad
+  or a script scrolls it just enough to show the focused child, and it stays there until the bound value changes.
+  There is no wheel scrolling: a game pages with its own keys or buttons and sets the value.
+- Drag and drop: `draggable: true` and `dropTarget: true` (any widget with an `id`, a list template's too; off while
+  `enabled` is false). A pointer press on a draggable widget (or inside one) that moves a few px raises
+  `{kind: 'dragstart', widget, index?}` and a ghost (a copy of the widget that takes no pointer) follows the pointer;
+  the release over a drop target of the same document, found by the same hit list a click uses (a clipped box cuts
+  it), raises `{kind: 'drop', widget, index?, from: {widget, index?}}` (the target, and where it came from), and
+  anywhere else (outside, a disabled target, back on itself) `{kind: 'dragcancel', widget, index?}` naming the
+  dragged one. Nothing is sent while it moves. A press and release without moving stays a click; a drag is never
+  one. There is no gamepad drag: a pad game keeps its own pick and put. An input exercise drives it with pointer
+  frames (a press, moves, a release). The ghost's look in browsers is unverified (no picture taken).
 - Keyboard and gamepad move the focus (spatial or explicit `nav`), Enter / pad
   A presses, Backspace / pad B runs the document's cancel action; the mouse
   hovers and clicks. A menu press belongs to the document focused when it went down: one made while no document had

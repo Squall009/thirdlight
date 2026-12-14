@@ -1,8 +1,38 @@
-# Types (UiStyleValues to WindOctave)
+# Types (UiSounds to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-ui-sounds"></a>
+### UiSounds
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** Sounds a widget plays on the `ui` bus (audio assets): a click (any activation), the pointer coming over it, the focus moving to it. */
+interface UiSounds {
+  click?: string;
+  hover?: string;
+  focus?: string;
+}
+```
+
+<a id="type-ui-style"></a>
+### UiStyle
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+interface UiStyle extends UiStyleValues {
+  /** The sounds of the widgets in this style (under a widget's own). */
+  sounds?: UiSounds;
+  hover?: UiStyleValues;
+  focus?: UiStyleValues;
+  pressed?: UiStyleValues;
+  disabled?: UiStyleValues;
+}
+```
 
 <a id="type-ui-style-values"></a>
 ### UiStyleValues
@@ -112,6 +142,13 @@ interface UiWidget {
   /** Degrees clockwise about the widget's pivot (its centre in a stack, grid or list); a number or a binding. */
   rotation?: UiBindable<number>;
   focusable?: boolean;
+  /**
+   * The pointer can drag this widget onto a `dropTarget` of its document (`dragstart`, `drop`, `dragcancel` UI events;
+   * needs an `id`; off while disabled; no gamepad drag).
+   */
+  draggable?: boolean;
+  /** A dragged widget can be dropped here (`drop` UI event; needs an `id`; off while disabled). */
+  dropTarget?: boolean;
   /** This widget's sounds (over its styles' and the document's). */
   sounds?: UiSounds;
   nav?: { up?: string; down?: string; left?: string; right?: string; next?: string; prev?: string };
@@ -126,6 +163,15 @@ interface UiWidget {
   wrap?: boolean;
   columns?: number;
   cellSize?: [number, number];
+  /** Panel, stack, grid, list: children are drawn, hit and observed only inside its box. */
+  clip?: boolean;
+  /**
+   * Stack, list (with `clip`): how far its content is scrolled, px of the document from the start (with `stickToEnd`:
+   * back from the end); a number or a binding; held inside the content by the host.
+   */
+  scroll?: UiBindable<number>;
+  /** Stack, list (with `clip`): `scroll` counts back from the end (0 or absent: the end shows, as a log). */
+  stickToEnd?: boolean;
   // text / button / input
   text?: string;
   /**
@@ -139,6 +185,8 @@ interface UiWidget {
   image?: UiBindable<string>;
   /** Show a save slot's picture instead of a texture (a slot number or a binding to one; nothing while it has none). */
   saveSlot?: UiBindable<number>;
+  /** Show only this region of the texture (an atlas cell; `fit` uses its aspect): a rect or a binding to one. Not with `slice`, `tint` or `saveSlot`. */
+  rect?: UiBindable<UiImageRect>;
   slice?: [number, number, number, number];
   fit?: 'stretch' | 'contain' | 'cover';
   tint?: UiColor;
@@ -166,6 +214,18 @@ interface UiWidget {
   placeholder?: string;
   maxLength?: number;
   onSubmit?: UiAction | UiAction[];
+  /**
+   * The text changed (typed, deleted, pasted, the pad keyboard): at most once a host frame with the latest text, and
+   * before the field's submit, cancel or blur. An event carries the text (a password's: its `length` only).
+   */
+  onChange?: UiAction | UiAction[];
+  /** Escape in the field, or the pad keyboard closed without done: an event carries the text (a password's: its `length`). */
+  onCancel?: UiAction | UiAction[];
+  /**
+   * Keys the field passes on as `key` UI events while it types (`KeyboardEvent.code` values of `UI_INPUT_KEY_CODES`,
+   * at most `UI_INPUT_MAX_KEYS`): the page does not act on them (Tab stays in the field).
+   */
+  keys?: string[];
   /**
    * A password: the text is masked as typed, binds no value, and reaches the
    * scripts once, in the step of its submit; recordings, observations,

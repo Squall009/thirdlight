@@ -10,7 +10,8 @@ import type { UiDocument, UiEventRecord, UiOutput } from '@thirdlight/runtime';
 import { createUiLayer } from './ui-layer';
 import { orderPick, spatialPick } from './ui-nav';
 import { parseRichText, uiValueText } from './ui-text';
-import { placementProps, rotationOrigin, scaleBox, tweenKeyframes } from './ui-css';
+import { regionBackground } from './ui-image';
+import { placementProps, rotationOrigin, scaleBox, slicedImageProps, styleDeclarations, tweenKeyframes } from './ui-css';
 
 class El {
   children: El[] = [];
@@ -408,6 +409,20 @@ describe('bound lists keep their items; offset, opacity and rotation; scale mode
     expect(rotationOrigin({ type: 'panel', rotation: 5 }, true)).toBe('50% 50%');
   });
 
+  it('one sliced-image rule draws a style background and an image widget', () => {
+    const slice: [number, number, number, number] = [12, 12, 12, 12];
+    const props = slicedImageProps('blob:x', slice);
+    expect(props).toEqual([
+      ['border-style', 'solid'],
+      ['border-width', '12px 12px 12px 12px'],
+      ['--tl-slice-src', '"blob:x"'],
+      ['--tl-slice', '12 12 12 12'],
+      ['border-image', 'var(--tl-slice-canvas, url("blob:x") 12 12 12 12 fill / 12px 12px 12px 12px stretch)'],
+    ]);
+    const decl = styleDeclarations({ backgroundImage: 'tex', slice, borderWidth: 3 }, { image: () => 'blob:x', font: (f) => f });
+    expect(decl).toBe(props.map(([k, v]) => `${k}:${v}`).join(';'));
+  });
+
   it('scale modes: fit, cover and expand; $flow.view is the view drawn over', () => {
     expect(scaleBox('fit', [1920, 1080], 2560, 1080)).toEqual({ s: 1, width: 1920, height: 1080, ox: 320, oy: 0 });
     expect(scaleBox('cover', [1920, 1080], 2560, 1080)).toEqual({ s: 2560 / 1920, width: 1920, height: 1080, ox: 0, oy: (1080 - 1080 * (2560 / 1920)) / 2 });
@@ -626,3 +641,80 @@ describe('the pad keyboard', () => {
     expect(hintSrc().slice(-5)).toEqual(['data:playstation-0', 'data:playstation-1', 'data:playstation-2', 'data:playstation-3', 'data:playstation-9']);
   });
 });
+
+describe('an image region (rect)', () => {
+  it('draws one cell of an atlas (stretched or fitted to its aspect), the same placement as an icon\'s; a bound value that is no rect draws nothing', async () => {
+    // The page's image decoder: every texture here is 256×128.
+    const g = globalThis as { Image?: unknown };
+    const had = g.Image;
+    g.Image = class {
+      naturalWidth = 0;
+      naturalHeight = 0;
+      onload: (() => void) | null = null;
+      set src(_u: string) {
+        queueMicrotask(() => {
+          this.naturalWidth = 256;
+          this.naturalHeight = 128;
+          this.onload?.();
+        });
+      }
+    };
+    try {
+      const ATLAS: UiDocument = {
+        uiDocumentId: 'bag',
+        name: 'Bag',
+        icons: { dot: { asset: 'atlas', rect: [64, 32, 32, 32] } },
+        root: {
+          type: 'panel',
+          children: [
+            { id: 'cell', type: 'image', image: 'atlas', rect: { bind: 'cell' }, size: [64, 64] },
+            { id: 'wide', type: 'image', image: 'atlas', rect: [0, 0, 64, 32], fit: 'contain', size: [64, 64] },
+            { id: 'all', type: 'image', image: 'atlas', size: [64, 64] },
+            { id: 'label', type: 'text', text: '[icon=dot]' },
+          ],
+        },
+      };
+      const container = new El('div');
+      const l = createUiLayer({ dom: fakeDom as never, container: container as never, documents: [ATLAS], assetPaths: { atlas: 'atlas.png' }, readArtifact: async () => new Uint8Array([1, 2, 3]).buffer, queueEvent: () => undefined, engineAction: () => undefined, setActiveMaps: () => undefined, viewport: () => ({ width: 1000, height: 500 }) });
+      l.applyOutput({ set: [['cell', [64, 32, 32, 32]]], commands: [], shown: [{ doc: 'bag', layer: 0, modal: false }] });
+      l.frame();
+      const region = (id: string): El | undefined => widget(container, id).children.find((c) => (c.attrs['class'] ?? '').includes('tl-ui-image__region'));
+      // Nothing of a region is drawn before the image's size is known (no flash of the whole atlas).
+      expect(region('cell')).toBeUndefined();
+      expect(widget(container, 'cell').style['background-image'] || null).toBeNull();
+      for (let i = 0; i < 20; i += 1) await new Promise((r) => setTimeout(r, 0));
+      l.frame();
+      const cell = region('cell')!;
+      // x 64 of 256 with a 32-wide cell: 400% wide, at 64 / (256 − 32) = 28.57…% across.
+      expect(cell.style['background-size']).toBe('800% 400%');
+      expect(cell.style['background-position']).toBe(`${(64 / 224) * 100}% ${(32 / 96) * 100}%`);
+      expect([cell.style['width'], cell.style['height']]).toEqual(['100%', '100%']);
+      expect(widget(container, 'cell').style['background-image'] || null).toBeNull();
+      // The rich-text icon with the same rect: the same placement in its 1em box.
+      const icon = find(container, (e) => e.attrs['data-icon'] === 'dot')[0]!;
+      for (const [k, v] of regionBackground([64, 32, 32, 32], { w: 256, h: 128 })) expect(icon.style[k], k).toBe(v);
+      expect([icon.style['width'], icon.style['height']]).toEqual(['1em', '1em']);
+      // contain: the region's 2:1 aspect inside the widget's box.
+      expect(region('wide')!.style['width']).toBe('min(100cqw, calc(100cqh * 2))');
+      expect(region('wide')!.style['height']).toBe('min(100cqh, calc(100cqw / 2))');
+      expect(widget(container, 'wide').style['container-type']).toBe('size');
+      // Without a rect the widget's own background draws the whole texture.
+      expect(region('all')).toBeUndefined();
+      expect(widget(container, 'all').style['background-size']).toBe('100% 100%');
+      // A bound value that is no rect (a zero width, three numbers, text) draws nothing; a good one draws again.
+      for (const bad of [[0, 0, 0, 32], [1, 2, 3], 'x']) {
+        l.applyOutput({ set: [['cell', bad]], commands: [] });
+        l.frame();
+        expect(region('cell'), JSON.stringify(bad)).toBeUndefined();
+        expect(widget(container, 'cell').style['background-image'] || null).toBeNull();
+      }
+      l.applyOutput({ set: [['cell', [0, 96, 32, 32]]], commands: [] });
+      l.frame();
+      expect(region('cell')!.style['background-position']).toBe('0% 100%');
+      l.dispose();
+    } finally {
+      g.Image = had;
+    }
+  });
+});
+

@@ -5,7 +5,7 @@
  * play's `owner` option). The owner is resolved when the sound starts, so a
  * sound keeps the scene it was started in even if its object moves on.
  */
-import { ownerModeOf, type AudioMixer, type AudioOwner, type AudioOwnerMode } from './audio-mixer';
+import { ownerModeOf, type AudioBusName, type AudioMixBusName, type AudioMixer, type AudioOwner, type AudioOwnerMode } from './audio-mixer';
 import type { AudioMusicOptions, AudioPlayOptions, AudioStingerOptions, BehaviorAudio } from './types';
 
 /** `ctx.audio` for modules (sounds owned by nothing) and `owned(entityId)` for a script on that object. */
@@ -45,9 +45,9 @@ export function createScriptAudio(a: AudioMixer, sceneOf: (entityId: string) => 
       duck: (level: number, seconds?: number): void => a.duck(level, seconds),
       unduck: (seconds?: number): void => a.unduck(seconds),
       musicState: () => a.musicState(),
-      setBusVolume: (bus: 'sfx' | 'music' | 'voice' | 'ui', volume: number, seconds?: number): void => a.setBusVolume(bus, volume, seconds),
-      busVolume: (bus: 'sfx' | 'music' | 'voice' | 'ui'): number => a.busVolume(bus),
-      stopAll: (bus?: 'sfx' | 'music' | 'voice' | 'ui', fadeSeconds?: number): number => a.stopAll(bus, fadeSeconds),
+      setBusVolume: (bus: AudioMixBusName, volume: number, seconds?: number): void => a.setBusVolume(bus, volume, seconds),
+      busVolume: (bus: AudioMixBusName): number => a.busVolume(bus),
+      stopAll: (bus?: AudioBusName, fadeSeconds?: number): number => a.stopAll(bus, fadeSeconds),
     });
   return Object.freeze({ control: build(null), owned: (entityId: string) => build(typeof entityId === 'string' && entityId.length > 0 ? entityId : null) });
 }

@@ -10,7 +10,7 @@
  * discriminators the caller supplies (origin/source checks are the transport's
  * job — they cannot be verified from the message body). Pure: no I/O.
  */
-import { ID_RE, NET_SOURCE_RECORDING_MAX_BYTES, QUALITY_LEVEL_ID_RE } from '@thirdlight/project-model/limits';
+import { ID_RE, NET_SOURCE_RECORDING_MAX_BYTES, QUALITY_LEVEL_ID_RE, UI_INPUT_MAX_CHARS } from '@thirdlight/project-model/limits';
 import { isContentId, isNonce, isPlaySessionId, isRelayId, isRequestId } from './ids';
 import {
   BRIDGE_LOAD_PROGRESS_MAX_BYTES,
@@ -19,6 +19,7 @@ import {
   INPUT_RELAY_MAX_FRAMES,
   parseRelayGamepad,
   parseRelayPointer,
+  parseRelayText,
   parseRelayUiEdges,
   relayFrameEnd,
   validateInputRelayResult,
@@ -206,7 +207,7 @@ export function validateBridgeEditorToPreview(value: unknown): Verdict {
         if (!isPlainObject(f)) return { ok: false, reason: 'every frame must be an object', path: `/frames/${i}` };
         // Frame version 2 — named actions and the pointer (validated by the relay parser upstream).
         // Run length, a virtual gamepad and UI edges.
-        const b2 = rejectUnknown(f, ['stepOffset', 'steps', 'actions', 'pointer', 'gamepad', 'ui']);
+        const b2 = rejectUnknown(f, ['stepOffset', 'steps', 'actions', 'pointer', 'gamepad', 'ui', 'text']);
         if (b2) return { ok: false, reason: b2.reason, path: `/frames/${i}${b2.path ?? ''}` };
         if (!int(f['stepOffset'], 0, 2 ** 53 - 1)) return { ok: false, reason: 'stepOffset must be an integer ≥ 0', path: `/frames/${i}/stepOffset` };
         if ((f['stepOffset'] as number) <= previous) return { ok: false, reason: 'frames must be strictly ascending by stepOffset', path: `/frames/${i}/stepOffset` };
@@ -216,6 +217,7 @@ export function validateBridgeEditorToPreview(value: unknown): Verdict {
         previousEnd = span.end;
         if (f['gamepad'] !== undefined && parseRelayGamepad(f['gamepad']) === null) return { ok: false, reason: 'gamepad must be { buttons?: [0-1 ×≤17], axes?: [-1..1 ×≤4] }', path: `/frames/${i}/gamepad` };
         if (f['ui'] !== undefined && parseRelayUiEdges(f['ui']) === null) return { ok: false, reason: 'ui must be 1-8 of up | down | left | right | submit | cancel | pause', path: `/frames/${i}/ui` };
+        if (f['text'] !== undefined && parseRelayText(f['text']) === null) return { ok: false, reason: `text must be 1-${UI_INPUT_MAX_CHARS} characters`, path: `/frames/${i}/text` };
         if (f['actions'] !== undefined && !isPlainObject(f['actions'])) return { ok: false, reason: 'actions must be an object of action values', path: `/frames/${i}/actions` };
         if (f['pointer'] !== undefined && parseRelayPointer(f['pointer']) === null) return { ok: false, reason: 'pointer must be { x, y, dx?, dy?, wheel?, buttons?, pressed?, released?, over?, locked? }', path: `/frames/${i}/pointer` };
       }

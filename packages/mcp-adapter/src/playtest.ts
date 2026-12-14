@@ -24,7 +24,8 @@
  * Pure: no Node builtins (the MCP adapter's boundary). The caller supplies
  * the backend client and, for a driver, the loaded function.
  */
-import { INPUT_RELAY_MAX_BODY_BYTES, INPUT_RELAY_MAX_FRAMES, INPUT_RELAY_MAX_STEPS, parseRelayGamepad, parseRelayUiEdges } from '@thirdlight/protocol';
+import { INPUT_RELAY_MAX_BODY_BYTES, INPUT_RELAY_MAX_FRAMES, INPUT_RELAY_MAX_STEPS, parseRelayGamepad, parseRelayText, parseRelayUiEdges, uiValuesProblem } from '@thirdlight/protocol';
+import { UI_INPUT_MAX_CHARS } from '@thirdlight/project-model/limits';
 
 import type { BackendClient, BackendResponse } from './backend-client';
 import { isPlainObject } from '@thirdlight/shared';
@@ -40,6 +41,8 @@ export interface PlaytestFrame {
   readonly pointer?: Readonly<Record<string, unknown>>;
   readonly gamepad?: Readonly<Record<string, unknown>>;
   readonly ui?: readonly string[];
+  /** Text typed into the focused UI text input on the frame's first step (the run reports `typed`, never the text). */
+  readonly text?: string;
   /**
    * A wait (it covers no step of the script): the run steps on, neutral, until a network message the game's decoder
    * names `name` arrives (from `endpoint`, any when absent), at most `maxSteps` (default 1,200); the frames after it
@@ -63,6 +66,14 @@ export interface PlaytestObserveSpec {
   readonly atSteps?: readonly number[];
   /** Also read this object's running script values (the observation's `behaviors`). */
   readonly entityId?: string;
+  /** Every observation holds these top-level keys of the UI view model in `ui.values` whatever the whole model's size (as `tl_game_observe`'s `uiValues`). */
+  readonly uiValues?: readonly string[];
+}
+
+/** What one driver observation asks for besides the spec's. */
+export interface PlaytestDriverObserveOptions {
+  /** These top-level keys of the UI view model in `ui.values` (instead of the spec's `observe.uiValues`), whatever the whole model's size. */
+  readonly uiValues?: readonly string[];
 }
 
 /** The game as a driver sees it (one run). */
@@ -72,11 +83,11 @@ export interface PlaytestDriverGame {
   /** The threading mode asked for ('project': the project's own setting). */
   readonly threads: PlaytestThreads;
   /** The observation now. Before the run's first `step`, the run starts with one neutral step and holds after it. */
-  observe(): Promise<Record<string, unknown>>;
+  observe(options?: PlaytestDriverObserveOptions): Promise<Record<string, unknown>>;
   /** Apply these frames from the next step (the first call restarts the game first), hold after them, and return the observation there. */
   step(frames: readonly PlaytestFrame[]): Promise<Record<string, unknown>>;
   /** `n` neutral steps (no action, no pointer, the pad at rest), then the observation. */
-  wait(steps: number): Promise<Record<string, unknown>>;
+  wait(steps: number, options?: PlaytestDriverObserveOptions): Promise<Record<string, unknown>>;
   /** A line for the result's `log` (at most 64 lines of 256 characters). */
   log(message: string): void;
 }
@@ -139,7 +150,9 @@ export interface PlaytestRun {
   /** A driver's result. */
   readonly result?: unknown;
   /** A driver run: how many exercises it made and a digest of the run digests after each (runs that played alike agree). */
-  readonly trace?: { readonly exercises: number; readonly digest: string };
+  readonly trace?: { readonly exercises: number; readonly digest: string; readonly typed?: number };
+  /** Characters the run's frames typed into UI text inputs (absent: none; never the text). */
+  readonly typed?: number;
   readonly log?: string[];
   /** An input script's network waits: the name waited for and the steps it took. */
   readonly waits?: { readonly name: string; readonly steps: number }[];
@@ -229,7 +242,7 @@ const DEFAULT_TIMEOUT_MS = 600_000;
 const MAX_TIMEOUT_MS = 3_600_000;
 /** A relay body stays under the backend's bound with room for the envelope. */
 const CHUNK_BODY_BUDGET = INPUT_RELAY_MAX_BODY_BYTES - 512;
-const FRAME_FIELDS = ['stepOffset', 'steps', 'actions', 'pointer', 'gamepad', 'ui', 'waitNet'];
+const FRAME_FIELDS = ['stepOffset', 'steps', 'actions', 'pointer', 'gamepad', 'ui', 'text', 'waitNet'];
 /** A network wait's default and largest bound (steps), and the neutral steps run between its looks at the messages. */
 const NET_WAIT_DEFAULT_STEPS = 1200;
 const NET_WAIT_CHUNK_STEPS = 12;
@@ -251,6 +264,7 @@ function checkFrame(raw: unknown, where: string): Check<PlaytestFrame> {
   if (raw['pointer'] !== undefined && !isPlainObject(raw['pointer'])) return { ok: false, message: `${where}.pointer must be an object { x, y, ... }` };
   if (raw['gamepad'] !== undefined && parseRelayGamepad(raw['gamepad']) === null) return { ok: false, message: `${where}.gamepad must be { buttons?: up to 17 numbers 0-1, axes?: up to 4 numbers -1..1 }` };
   if (raw['ui'] !== undefined && parseRelayUiEdges(raw['ui']) === null) return { ok: false, message: `${where}.ui must be 1-8 of up, down, left, right, submit, cancel, pause` };
+  if (raw['text'] !== undefined && parseRelayText(raw['text']) === null) return { ok: false, message: `${where}.text must be 1-${UI_INPUT_MAX_CHARS} characters` };
   const w = raw['waitNet'];
   if (w !== undefined) {
     const shape = `${where}.waitNet must be { name (1-64 characters), endpoint?, maxSteps? (1-${PLAYTEST_MAX_SCRIPT_STEPS}) } on a frame of its own (stepOffset only)`;
@@ -405,8 +419,8 @@ export function checkPlaytestSpec(spec: PlaytestSpec): Check<{ threads: Playtest
     frames = f.value.frames;
   }
   const o = spec.observe ?? {};
-  if (!isPlainObject(o)) return { ok: false, message: 'observe must be an object { fields?, atSteps?, entityId? }' };
-  for (const k of Object.keys(o)) if (!['fields', 'atSteps', 'entityId'].includes(k)) return { ok: false, message: `observe.${k} is not an observe field (fields, atSteps, entityId)` };
+  if (!isPlainObject(o)) return { ok: false, message: 'observe must be an object { fields?, atSteps?, entityId?, uiValues? }' };
+  for (const k of Object.keys(o)) if (!['fields', 'atSteps', 'entityId', 'uiValues'].includes(k)) return { ok: false, message: `observe.${k} is not an observe field (fields, atSteps, entityId, uiValues)` };
   const fields = o.fields ?? DEFAULT_FIELDS;
   if (!Array.isArray(fields) || fields.length > MAX_FIELDS || fields.some((p) => typeof p !== 'string' || !/^[A-Za-z0-9_$-]+(\.[A-Za-z0-9_$-]+)*$/.test(p))) {
     return { ok: false, message: `observe.fields must be at most ${MAX_FIELDS} dot paths into the tl_game_observe document (e.g. "player", "ui.values", "run.digest")` };
@@ -417,6 +431,8 @@ export function checkPlaytestSpec(spec: PlaytestSpec): Check<{ threads: Playtest
   }
   if (atSteps.length > 0 && hasDriver) return { ok: false, message: 'observe.atSteps goes with an input script (a driver observes where it wants)' };
   if (o.entityId !== undefined && (typeof o.entityId !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(o.entityId))) return { ok: false, message: 'observe.entityId must be an entity id' };
+  const uiKeys = o.uiValues === undefined ? null : uiValuesProblem(o.uiValues);
+  if (uiKeys !== null) return { ok: false, message: `observe.${uiKeys}` };
   const timeoutMs = spec.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!isInt(timeoutMs) || timeoutMs < 10_000 || timeoutMs > MAX_TIMEOUT_MS) return { ok: false, message: `timeoutMs must be 10000-${MAX_TIMEOUT_MS}` };
   if (spec.variables !== undefined && !isPlainObject(spec.variables)) return { ok: false, message: 'variables must be an object {key: JSON value}' };
@@ -490,8 +506,20 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, a
   const done: PlaytestRun[] = [];
   const entity = spec.observe?.entityId;
 
-  const observe = async (playSessionId: string): Promise<Record<string, unknown>> => {
-    const res = await backend.gameObserve(playSessionId, entity !== undefined ? { entityId: entity } : {});
+  const specUiValues = spec.observe?.uiValues;
+  /** A driver call's options: its own `uiValues`, else the spec's. */
+  const uiValuesOf = (options: PlaytestDriverObserveOptions | undefined): readonly string[] | undefined => {
+    if (options === undefined) return specUiValues;
+    if (!isPlainObject(options)) throw new PlaytestError('playtest_driver_options', 'an observe or wait option is an object {uiValues?}');
+    for (const k of Object.keys(options)) if (k !== 'uiValues') throw new PlaytestError('playtest_driver_options', `${k} is not an observe option (uiValues)`);
+    const keys = options['uiValues'];
+    if (keys === undefined) return specUiValues;
+    const problem = uiValuesProblem(keys);
+    if (problem !== null) throw new PlaytestError('playtest_driver_options', problem);
+    return keys as readonly string[];
+  };
+  const observe = async (playSessionId: string, uiValues: readonly string[] | undefined = specUiValues): Promise<Record<string, unknown>> => {
+    const res = await backend.gameObserve(playSessionId, { ...(entity !== undefined ? { entityId: entity } : {}), ...(uiValues !== undefined ? { uiValues: [...uiValues] } : {}) });
     if (!isPlainObject(res.body) || res.body['ok'] !== true) throw backendError('observe', res);
     return res.body;
   };
@@ -508,8 +536,10 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, a
     return new PlaytestError('playtest_game_failed', `the game failed ${when}: ${String(e['code'] ?? 'failed')}: ${String(e['message'] ?? '')}`.slice(0, 512), { error: e });
   };
 
+  /** Characters the current run's exercises typed (their results' `typed`). */
+  const counts = { typed: 0 };
   /** One exercise with hold; resolves with the observation once the game holds right after its last step. */
-  const exercise = async (playSessionId: string, fs: readonly PlaytestFrame[], restart: boolean): Promise<Record<string, unknown>> => {
+  const exercise = async (playSessionId: string, fs: readonly PlaytestFrame[], restart: boolean, uiValues: readonly string[] | undefined = specUiValues): Promise<Record<string, unknown>> => {
     const span = fs.reduce((n, f) => Math.max(n, f.stepOffset + (f.steps ?? 1)), 0);
     const wait = 15_000 + Math.ceil((span / 30) * 1000);
     if (left() < wait) throw new PlaytestError('playtest_timeout', `the play-test ran out of time (timeoutMs ${timeoutMs})`);
@@ -522,10 +552,11 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, a
       throw backendError('input exercise', res);
     }
     const to = Number(res.body['appliedToStep']);
+    counts.typed += typeof res.body['typed'] === 'number' ? res.body['typed'] : 0;
     // The digest is taken right after the last step, where the game then holds.
     const until = Date.now() + 10_000;
     for (;;) {
-      const o = await observe(playSessionId);
+      const o = await observe(playSessionId, uiValues);
       const r = runOf(o);
       if (r.lastInput !== undefined && r.lastInput.toStep === to && r.lastInput.held === true) return o;
       // A failed run never steps again: say why now instead of waiting for a hold that cannot come.
@@ -601,8 +632,9 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, a
         let last: Record<string, unknown> | null = null;
         let result: unknown;
         const log: string[] = [];
-        let driverTrace: { exercises: number; digest: string } | null = null;
+        let driverTrace: { exercises: number; digest: string; typed?: number } | null = null;
         const waits: { name: string; steps: number }[] = [];
+        counts.typed = 0;
         if (frames !== null) {
           let first = true;
           // A wait counts the messages that arrived after the run began (or after the message the wait before it saw).
@@ -630,12 +662,12 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, a
           let started = false;
           let steps = 0;
           const trace = { exercises: 0, hash: new TextHash() };
-          const stepWith = async (fs: readonly PlaytestFrame[]): Promise<Record<string, unknown>> => {
+          const stepWith = async (fs: readonly PlaytestFrame[], uiValues?: readonly string[]): Promise<Record<string, unknown>> => {
             const f = checkFrames(fs, 'step frames', INPUT_RELAY_MAX_FRAMES, INPUT_RELAY_MAX_STEPS);
             if (!f.ok) throw new PlaytestError('playtest_driver_frames', f.message);
             steps += f.value.end;
             if (steps > PLAYTEST_MAX_SCRIPT_STEPS) throw new PlaytestError('playtest_driver_frames', `a driver run covers at most ${PLAYTEST_MAX_SCRIPT_STEPS} steps`);
-            last = await exercise(playSessionId, f.value.frames, !started);
+            last = await exercise(playSessionId, f.value.frames, !started, uiValues ?? specUiValues);
             started = true;
             const r = runOf(last);
             trace.exercises += 1;
@@ -645,11 +677,14 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, a
           const game: PlaytestDriverGame = {
             run,
             threads: mode,
-            observe: async () => (started ? observe(playSessionId) : stepWith([{ stepOffset: 0 }])),
+            observe: async (options) => {
+              const uiValues = uiValuesOf(options);
+              return started ? observe(playSessionId, uiValues) : stepWith([{ stepOffset: 0 }], uiValues);
+            },
             step: (fs) => stepWith(fs),
-            wait: (n) => {
+            wait: async (n, options) => {
               if (!isInt(n) || n < 1 || n > INPUT_RELAY_MAX_STEPS) throw new PlaytestError('playtest_driver_frames', `wait takes 1-${INPUT_RELAY_MAX_STEPS} steps`);
-              return stepWith([{ stepOffset: 0, steps: n }]);
+              return stepWith([{ stepOffset: 0, steps: n }], uiValuesOf(options));
             },
             log: (m) => {
               if (log.length < MAX_LOG_LINES) log.push(String(m).slice(0, 256));
@@ -675,7 +710,7 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, a
           if (!started) await stepWith([{ stepOffset: 0 }]);
           const r = runOf(last!);
           observations.push({ runStep: r.lastInput!.runStep, digest: r.lastInput!.digest, fields: pick(last!) });
-          driverTrace = { exercises: trace.exercises, digest: trace.hash.hex() };
+          driverTrace = { exercises: trace.exercises, digest: trace.hash.hex(), ...(counts.typed > 0 ? { typed: counts.typed } : {}) };
         }
         const end = runOf(last!);
         const errs = await errorsOf(playSessionId);
@@ -690,6 +725,7 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, a
           digest: end.lastInput!.digest,
           ...(frames === null ? { result: result ?? null, log, ...(driverTrace !== null ? { trace: driverTrace } : {}) } : {}),
           ...(waits.length > 0 ? { waits } : {}),
+          ...(counts.typed > 0 ? { typed: counts.typed } : {}),
           ...(netMessages !== undefined ? { netMessages } : {}),
           ...errs,
         });

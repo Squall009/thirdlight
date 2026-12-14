@@ -70,6 +70,9 @@ One element of a UI document.
 | `columns` | int | `2` | 1 – 32, step 1 | **Columns.** How many columns. (required; applies when `type` is `grid`) |
 | `columns` | int |  | 1 – 32, step 1 | **Columns.** How many columns (a grid list). (applies when `type` is `list`) |
 | `cellSize` | vec2 [w, h] |  | 1 – 16384, step 1, px | **Cell size.** Width and height of every cell (absent: equal columns, rows by content). (applies when `type` is `grid`) |
+| `clip` | bool |  |  | **Clip.** Children are drawn, clicked and observed only inside this box (needed to scroll). (applies when `type` is `panel` or `stack` or `grid` or `list`) |
+| `scroll` | JSON (typed by uiBinding) (number) |  |  | **Scroll.** How far the clipped content is scrolled, px from the start (Stick to end: back from the end) — a number or a view-model path; held inside the content. Focus moved by keys or a pad scrolls the focused child into view until this value changes. (applies when `type` is `stack` or `list`) |
+| `stickToEnd` | bool |  |  | **Stick to end.** Scroll counts back from the end: 0 shows the end, as a log that keeps its newest line in view (needs Clip). (applies when `type` is `stack` or `list`) |
 | `children` | JSON (typed by uiWidget) |  |  | **Children.** The child widgets (edited in the hierarchy). (applies when `type` is `panel` or `stack` or `grid` or `button`) |
 | `text` | string, multiline, ≤ 1024 chars | `"Text"` |  | **Text.** Rich text: [b] [i] [color=#…] [size=N] [icon=name], and {path} for view-model values. (required; applies when `type` is `text`; format multiline) |
 | `text` | string, multiline, ≤ 1024 chars |  |  | **Label.** The button's rich text (same markup as a text widget). (applies when `type` is `button`; format multiline) |
@@ -77,6 +80,7 @@ One element of a UI document.
 | `reveal` | JSON (typed by uiBinding) (number) |  |  | **Reveal.** Show only the first N visible characters (a typewriter; the rest keeps its place) — a number or a view-model path such as dialogue.line.reveal. (applies when `type` is `text`) |
 | `image` | JSON (typed by uiBinding) (texture) |  |  | **Image.** A texture asset (or a view-model path naming one that some document also uses); or a save slot's picture instead (Save slot). (applies when `type` is `image`) |
 | `saveSlot` | JSON (typed by uiBinding) (number) |  |  | **Save slot.** Show a save slot's picture instead of a texture: the slot number, or a view-model path holding one (a load screen's list item); nothing while the slot has no picture. (applies when `type` is `image`) |
+| `rect` | list of number, 4 items |  |  | **Part.** Show only this region of the texture (an atlas cell): x, y, width, height in image pixels, or a view-model path holding one; Fit uses its aspect. Not with 9-slice, Tint or Save slot. (applies when `type` is `image`) |
 | `slice` | list of number, 4 items |  |  | **9-slice.** Insets that do not stretch: top, right, bottom, left in image pixels. (applies when `type` is `image`) |
 | `fit` | enum: `stretch`, `contain`, `cover` | `"stretch"` |  | **Fit.** How the image fills the widget. (applies when `type` is `image`) |
 | `tint` | color |  |  | **Tint.** Colour the image's shape (not with 9-slice). (applies when `type` is `image`) |
@@ -95,6 +99,7 @@ One element of a UI document.
 | `placeholder` | string, ≤ 256 chars |  |  | **Placeholder.** Hint shown while empty. (applies when `type` is `input`) |
 | `maxLength` | int | `256` | 1 – 256, step 1 | **Max length.** The most characters typed. (applies when `type` is `input`) |
 | `password` | bool |  |  | **Password.** Masked as typed; binds no value; the text reaches the scripts once, in the step of its submit, and recordings, observations, diagnostics and saves keep its length only. (applies when `type` is `input`) |
+| `keys` | list of enum: `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Tab`, `PageUp`, `PageDown`, `Home`, `End`, `F1`, `F2`, `F3`, `F4`, `F5`, `F6`, `F7`, `F8`, `F9`, `F10`, `F11`, `F12`, 1–8 items |  |  | **Keys passed on.** Keys the field passes on to scripts as key events while it types (up to 8): arrows, Tab, PageUp/PageDown, Home, End, F1–F12. (applies when `type` is `input`) |
 | `keyboard` | enum: `auto`, `off` | `"auto"` |  | **Pad keyboard.** Auto: the engine's on-screen keyboard opens when the field is used from a gamepad (moved by the stick or D-pad, styled from the theme). Off: the game handles pad typing itself. (applies when `type` is `input`) |
 | `style` | JSON (typed by uiStyleRef) |  |  | **Style.** Styles of the document or its theme (1–4, later ones win). |
 | `css` | JSON (typed by uiStyle) |  |  | **Own style.** Style values of this widget only (over its named styles); the fields of `ui.style`. |
@@ -103,6 +108,8 @@ One element of a UI document.
 | `opacity` | JSON (typed by uiBinding) (number) |  |  | **Opacity.** How opaque the widget and its children are, 0–1, over its style's opacity — a number or a view-model path. |
 | `rotation` | JSON (typed by uiBinding) (number) |  |  | **Rotation.** Degrees clockwise about the pivot (the centre in a stack, grid or list), −3600–3600 — a number or a view-model path. |
 | `focusable` | bool |  |  | **Focusable.** Keyboard/gamepad focus can land here (buttons and inputs are focusable unless off). |
+| `draggable` | bool |  |  | **Draggable.** The pointer can drag it onto a drop target of this document: dragstart, then drop or dragcancel UI events (needs an id; off while disabled; no gamepad drag). |
+| `dropTarget` | bool |  |  | **Drop target.** A dragged widget of this document can be dropped here: a drop UI event naming both (needs an id; off while disabled). |
 | `sounds` | object |  |  | **Sounds.** Sounds played on the UI bus (the player's UI volume) for this widget (over its styles' and the document's). |
 | `sounds.click` | asset id (audio) |  |  | **Click.** When it is used: a click, Enter or pad A — whatever its action (an event, an engine action, a show or a dialogue input). |
 | `sounds.hover` | asset id (audio) |  |  | **Hover.** When the pointer comes over it. |
@@ -115,7 +122,9 @@ One element of a UI document.
 | `nav.next` | uiWidget id |  |  | **Next.** The widget the focus moves to on next. |
 | `nav.prev` | uiWidget id |  |  | **Prev.** The widget the focus moves to on prev. |
 | `onClick` | JSON (typed by uiAction) |  |  | **On click.** What a click (or Enter / pad A) does: raise an event, an engine action, show/hide a document, play a tween, a dialogue input. (applies when `type` is `button`) |
-| `onSubmit` | JSON (typed by uiAction) |  |  | **On submit.** What Enter in the input does (an event carries the text). (applies when `type` is `input`) |
+| `onSubmit` | JSON (typed by uiAction) |  |  | **On submit.** What Enter in the input (or a submit action naming it) does (an event carries the text). (applies when `type` is `input`) |
+| `onChange` | JSON (typed by uiAction) |  |  | **On change.** What a change of the text does, at most once a frame and before a submit, cancel or blur (an event carries the text; a password's its length only). (applies when `type` is `input`) |
+| `onCancel` | JSON (typed by uiAction) |  |  | **On cancel.** What Escape in the input (or closing the pad keyboard without done) does (an event carries the text; a password's its length only). (applies when `type` is `input`) |
 | `onFocus` | JSON (typed by uiAction) |  |  | **On focus.** What getting the focus does. |
 | `worldAnchor` | object |  |  | **World anchor.** Follow an entity or a world point through the game camera each frame (exactly one of them). (rules: A world anchor follows an entity or a point (exactly one).) |
 | `worldAnchor.entity` | JSON (typed by uiBinding) (entity) |  |  | **Entity.** The entity followed (or a view-model path naming one). |

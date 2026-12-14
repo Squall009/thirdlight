@@ -358,13 +358,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "setBusVolume",
       "kind": "method",
-      "detail": "(bus: 'sfx' | 'music' | 'voice' | 'ui', volume: number, seconds?: number | undefined): void",
-      "doc": "Mix a bus (sfx, music, voice, ui) to `volume` (0–1) over `seconds` (0), on top of the player's volume setting."
+      "detail": "(bus: 'sfx' | 'music' | 'voice' | 'ui' | 'master', volume: number, seconds?: number | undefined): void",
+      "doc": "Mix a bus (sfx, music, voice, ui) or the master over them all to `volume` (0–1) over `seconds` (0), on top of the player's volume setting."
     },
     {
       "name": "busVolume",
       "kind": "method",
-      "detail": "(bus: 'sfx' | 'music' | 'voice' | 'ui'): number",
+      "detail": "(bus: 'sfx' | 'music' | 'voice' | 'ui' | 'master'): number",
       "doc": "The scripts' mix of a bus now (1 unless set)."
     },
     {
@@ -2935,6 +2935,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index."
     },
     {
+      "name": "setText",
+      "kind": "method",
+      "detail": "(docId: string, widgetId: string, text: string, index?: number | undefined): boolean",
+      "doc": "Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing"
+    },
+    {
       "name": "view",
       "kind": "method",
       "detail": "(): BehaviorUiView",
@@ -2945,7 +2951,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "events",
       "kind": "method",
       "detail": "(): readonly BehaviorUiEvent[]",
-      "doc": "The UI events of this step (clicks, submits, focus changes, shows and hides), in order."
+      "doc": "The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order."
     },
     {
       "name": "event",
@@ -2957,49 +2963,64 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
   ],
   "BehaviorUiEvent": [
     {
+      "name": "secret",
+      "kind": "property",
+      "detail": "true | undefined",
+      "optional": true,
+      "doc": "A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings, observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`."
+    },
+    {
+      "name": "name",
+      "kind": "property",
+      "detail": "string",
+      "doc": "The event name (a button's or an input's event action; '' for focus, show, hide, key)."
+    },
+    {
       "name": "kind",
       "kind": "property",
-      "detail": "'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold'",
+      "detail": "UiEventKind",
       "doc": "click (a button's event action), submit (an input), focus (the focus moved to `widget`), custom, show, hide, toggle; mode (a mode action: `value` is the mode), restart (the engine's restart), scene (the game shell's move along its scene lis"
     },
     {
       "name": "doc",
       "kind": "property",
       "detail": "string",
-      "doc": "The UI document it happened in."
+      "doc": "The document it happened in (show/hide/toggle: the document shown or hidden)."
     },
     {
       "name": "widget",
       "kind": "property",
       "detail": "string",
-      "doc": "The widget ('' for none)."
-    },
-    {
-      "name": "name",
-      "kind": "property",
-      "detail": "string",
-      "doc": "The event name ('' for focus, show, hide)."
+      "doc": "The widget it happened on ('' for none)."
     },
     {
       "name": "value",
       "kind": "property",
       "detail": "string | number | boolean | null | undefined",
       "optional": true,
-      "doc": "The value the action carried (or the submitted text)."
+      "doc": "Its value (a button action's value, an input's text, a key's code)."
     },
     {
       "name": "index",
       "kind": "property",
       "detail": "number | undefined",
       "optional": true,
-      "doc": "The list item it came from."
+      "doc": "The list item it happened in (the item's index), when it came from a list template."
     },
     {
-      "name": "secret",
+      "name": "length",
       "kind": "property",
-      "detail": "true | undefined",
+      "detail": "number | undefined",
       "optional": true,
-      "doc": "A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings, observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`."
+      "doc": "A password input's change or cancel: the text's length, never the text (there is no `value`)."
+    },
+    {
+      "name": "from",
+      "kind": "property",
+      "detail": "UiDragSource | undefined",
+      "type": "UiDragSource",
+      "optional": true,
+      "doc": "A drop: the widget dragged onto `widget` (of the same document), and its list item."
     }
   ],
   "BehaviorUiView": [
@@ -4543,11 +4564,27 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "number"
     }
   ],
+  "UiDragSource": [
+    {
+      "name": "widget",
+      "kind": "property",
+      "detail": "string",
+      "doc": "The dragged widget's id."
+    },
+    {
+      "name": "index",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "The list item it was dragged from (its index), when it is in a list template."
+    }
+  ],
   "UiEventRecord": [
     {
       "name": "kind",
       "kind": "property",
-      "detail": "UiEventKind"
+      "detail": "UiEventKind",
+      "doc": "click (a button's event action), submit (an input), focus (the focus moved to `widget`), custom, show, hide, toggle; mode (a mode action: `value` is the mode), restart (the engine's restart), scene (the game shell's move along its scene lis"
     },
     {
       "name": "doc",
@@ -4565,14 +4602,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "name",
       "kind": "property",
       "detail": "string",
-      "doc": "The event name (a button's event action, an input's submit action; '' for focus/show/hide)."
+      "doc": "The event name (a button's or an input's event action; '' for focus, show, hide, key)."
     },
     {
       "name": "value",
       "kind": "property",
       "detail": "string | number | boolean | null | undefined",
       "optional": true,
-      "doc": "Its value (a button action's value, the submitted text)."
+      "doc": "Its value (a button action's value, an input's text, a key's code)."
     },
     {
       "name": "index",
@@ -4582,11 +4619,26 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The list item it happened in (the item's index), when it came from a list template."
     },
     {
+      "name": "length",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "A password input's change or cancel: the text's length, never the text (there is no `value`)."
+    },
+    {
       "name": "secret",
       "kind": "property",
       "detail": "number | true | undefined",
       "optional": true,
       "doc": "A password input's submit. As the host queues it: `true`, with the text as `value`. In an input frame (and so in a recording): the text's length, with no value. As a script reads it, in that step only: `true`, with the text (a replay, which"
+    },
+    {
+      "name": "from",
+      "kind": "property",
+      "detail": "UiDragSource | undefined",
+      "type": "UiDragSource",
+      "optional": true,
+      "doc": "A drop: the widget dragged onto `widget` (of the same document), and its list item."
     }
   ],
   "Vec2": [

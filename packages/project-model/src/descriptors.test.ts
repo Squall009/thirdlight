@@ -190,7 +190,7 @@ const ADJUST: Record<string, (o: Obj, v: number) => void> = {
 const SKIP_COUNT = new Set(['startScenes:', 'model:lod.screenSizes']);
 /** Optional fields of an exactly-one-of pair (removing the present one leaves none). */
 // Fields that come in pairs or one of a set, or that another field needs (a parent part needs its copy): removing one alone is refused.
-const ONE_OF_REMOVAL = new Set(['entity:parentId', 'uiWidget:worldAnchor.point', 'uiWidget:image', 'uiWidget:saveSlot']);
+const ONE_OF_REMOVAL = new Set(['entity:parentId', 'uiWidget:worldAnchor.point', 'uiWidget:image', 'uiWidget:saveSlot', 'uiWidget:clip', 'uiWidget:id']);
 
 
 interface Ctx {
@@ -878,15 +878,20 @@ const UI_WIDGET_BASES: Record<string, unknown>[] = [
     worldAnchor: { point: [0, 0, 0], offset: [0, 1, 0], clamp: true, margin: 12 }, children: [{ id: 'ind', type: 'panel' }],
   },
   { type: 'stack', direction: 'row', gap: 4, align: 'center', justify: 'between', wrap: true, children: [] },
+  // Scrolling needs the clip, a drag its id: removing either from these bases is refused (as a one-of).
+  { type: 'stack', clip: true, scroll: 4, stickToEnd: true },
+  { id: 'dd', type: 'panel', draggable: true, dropTarget: true },
   { type: 'grid', columns: 3, gap: 2, cellSize: [10, 10], align: 'start', children: [] },
   { type: 'text', text: 'Hi', wrap: false },
   { type: 'image', image: 'tex-a', slice: [1, 1, 1, 1], fit: 'contain' },
   { type: 'image', image: 'tex-a', tint: '#ff0000' },
   { type: 'image', saveSlot: 2, fit: 'cover' },
+  // A region's x is 1: the count probe repeats the first value, and a width or height of 0 is refused.
+  { type: 'image', image: 'tex-a', rect: [1, 0, 8, 8], fit: 'cover' },
   { type: 'bar', value: 0.5, min: 0, max: { bind: 'm' }, shape: 'radial', direction: 'left', fillColor: '#00ff00', fillStyle: 's1', startAngle: 90 },
   { id: 'b', type: 'button', text: 'Go', direction: 'row', gap: 2, align: 'center', justify: 'center', onClick: { do: 'event', name: 'go' }, children: [] },
   { type: 'list', items: { bind: 'rows' }, itemKey: 'id', template: { type: 'text', text: '{$item}' }, direction: 'row', gap: 1, align: 'start', justify: 'start', columns: 2, wrap: true },
-  { type: 'input', value: 'x', placeholder: 'Name', maxLength: 20, onSubmit: { do: 'event', name: 's' } },
+  { type: 'input', value: 'x', placeholder: 'Name', maxLength: 20, onSubmit: { do: 'event', name: 's' }, onChange: { do: 'event', name: 'c' }, onCancel: { do: 'event', name: 'x' }, keys: ['ArrowUp', 'F2'] },
   { type: 'input', password: true, placeholder: 'Password', maxLength: 64, keyboard: 'auto', onSubmit: { do: 'event', name: 'login' } },
 ];
 
@@ -895,7 +900,7 @@ function runUiProbes(): void {
   const validate: Validate = (v) => errorsOf((e) => validateUiDocument(v, '', e));
   const doc = {
     uiDocumentId: 'hud', name: 'HUD', theme: 'th-a', layer: 1, modal: true, focus: true, actionMap: 'ui', scale: { reference: [1280, 720], mode: 'fit' }, initialFocus: 'b1', onCancel: { do: 'hide', doc: 'hud' }, sounds: UI_SOUNDS,
-    styles: { s1: UI_STYLE }, icons: { i1: { asset: 'tex-a', rect: [0, 0, 8, 8] } }, tweens: { in: { kind: 'slide', duration: 0.2, delay: 0, easing: 'easeOut', from: 1, to: 0, direction: 'left', distance: 40 } },
+    styles: { s1: UI_STYLE }, icons: { i1: { asset: 'tex-a', rect: [1, 0, 8, 8] } }, tweens: { in: { kind: 'slide', duration: 0.2, delay: 0, easing: 'easeOut', from: 1, to: 0, direction: 'left', distance: 40 } },
     root: { type: 'panel', children: [{ id: 'b1', type: 'button' }] },
   };
   probe('uiDocument', validate, doc, '', ui.document, 'uiDocument:');

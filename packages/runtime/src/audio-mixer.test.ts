@@ -207,6 +207,42 @@ describe('audio intent log', () => {
   });
 });
 
+describe('the master mix', () => {
+  /** A run that mixes buses but never names the master (every recording made before the master could be mixed). */
+  const busesOnly = (mix: AudioMixer, step: () => void): void => {
+    mix.play('a', { loop: true, volume: 0.5 });
+    mix.setBusVolume('sfx', 0.5, 0.5);
+    for (let k = 0; k < 3; k += 1) step();
+    mix.setBusVolume('ui', 0.2);
+    mix.setBusVolume('bogus', 0.1);
+    step();
+  };
+
+  it('a run that never mixes the master keeps the audio state, and so the step digests of recordings made before it, byte for byte', () => {
+    const { mix, step } = rig();
+    busesOnly(mix, step);
+    // The state the step digest hashes, as the engine wrote it before the master joined the mix.
+    expect(JSON.stringify(mix.state())).toBe('{"next":1,"voices":[[1,"a","sfx",true,1,0.03333333333333333,0.5,false]],"music":"<flow>","duck":1,"buses":[["sfx",0.9666666666666667],["ui",0.2]]}');
+    expect(mix.take().filter((c) => c.op === 'bus').map((c) => (c as { bus: string }).bus)).toEqual(['sfx', 'ui']);
+  });
+
+  it('setBusVolume(\'master\') ramps the master like a bus, is in the state only once set, and a reset puts it back to 1', () => {
+    const { mix, step } = rig();
+    busesOnly(mix, step);
+    mix.take();
+    mix.setBusVolume('master', 0.4, 1);
+    expect(mix.take()).toEqual([{ op: 'bus', stepIndex: 4, bus: 'master', volume: 0.4, seconds: 1 }]);
+    for (let k = 0; k < HZ / 2; k += 1) step();
+    expect(mix.busVolume('master')).toBeCloseTo(0.7, 12);
+    const buses = (mix.state() as { buses: [string, number][] }).buses;
+    expect(buses.map(([b]) => b)).toEqual(['sfx', 'ui', 'master']);
+    expect(buses[2]![1]).toBeCloseTo(0.7, 12);
+    mix.reset();
+    expect(mix.busVolume('master')).toBe(1);
+    expect(mix.state()).toBeNull();
+  });
+});
+
 describe('the lateness bound', () => {
   it('a play or a stinger carries the caller\'s maxLateMs (whole ms, 0 to the limit); without one the command has none and the host\'s default applies', () => {
     const { mix } = rig();

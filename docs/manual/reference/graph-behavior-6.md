@@ -1,8 +1,45 @@
-# Graph: Visual script (part 6, from Lighting)
+# Graph: Visual script (part 6, from Display)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior--display"></a>
+## Display
+
+- Frame-rate cap (`api.display.frameRateCap`): The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
+- Set frame-rate cap (`api.display.setFrameRateCap`): Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
+
+<a id="node-behavior--api-display-frame-rate-cap"></a>
+### Frame-rate cap (`api.display.frameRateCap`)
+
+The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
+
+Outputs:
+
+- `value` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-display-set-frame-rate-cap"></a>
+### Set frame-rate cap (`api.display.setFrameRateCap`)
+
+Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `fps` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `fps` | fps | number | `0` | -1000000000 – 1000000000 |
 
 <a id="graph-behavior--lighting"></a>
 ## Lighting

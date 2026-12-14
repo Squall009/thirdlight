@@ -505,12 +505,16 @@ export interface GameHost {
   readonly bindings?: InputBindingsController | null;
   /**
    * Where a pointer press goes to the UI instead of
-   * the game (the engine pause panel, then the project UI's buttons, inputs
-   * and modal backdrops), topmost first — the pointer's UI hit test.
+   * the game (the engine pause panel, then the project UI's buttons, inputs,
+   * drag sources, drop targets and modal backdrops), topmost first — the pointer's UI hit test.
    */
   uiHitTargets?(): readonly UiHitTarget[];
   /** Click the UI target with this key (a relayed pointer click); false when it is gone. */
   clickUi?(key: string): boolean;
+  /** An input exercise's typed text into the focused text input of the project UI (false: none focused, nothing typed). */
+  typeUi?(text: string): boolean;
+  /** A relayed pointer's press, move or release that went to the project UI (fractions of the view): drags and drops. */
+  pointerUi?(phase: 'down' | 'move' | 'up', x: number, y: number): void;
   /** The shown UI widgets with their rectangles (tl_game_observe). */
   uiElements?(max?: number): UiElementObservation[];
   /** `@font-face` rules of the UI's project fonts (a screenshot draws the UI outside the page). */

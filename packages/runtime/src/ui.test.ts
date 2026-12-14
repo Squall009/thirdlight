@@ -288,6 +288,59 @@ describe('a password submit as an event', () => {
   });
 });
 
+describe('an input\'s change, cancel and key events', () => {
+  it('a password\'s change or cancel carries its length only, never with a value or as a secret; a key names a listed code', () => {
+    // As queued, framed and read alike: a length and no value.
+    for (const kind of ['change', 'cancel']) {
+      const e = { kind, doc: 'login', widget: 'pass', name: 'pw', length: 7 };
+      expect(validateUiEvent(e, true)).toEqual({ ok: true, event: e });
+      const f = validateActionFrame({ stepIndex: 1, ui: [e] });
+      expect(f.ok && f.frame.ui).toEqual([e]);
+      expect(validateUiEvent({ ...e, value: 'hunter2' }, true).ok).toBe(false);
+      expect(validateUiEvent({ kind, doc: 'login', widget: 'pass', name: 'pw', value: 'hunter2', secret: true }, true).ok).toBe(false);
+      expect(validateUiEvent({ ...e, length: UI_SECRET_MAX_CHARS + 1 }, true).ok).toBe(false);
+      expect(validateUiEvent({ ...e, length: 1.5 }, true).ok).toBe(false);
+      // A plain field's change carries its text.
+      expect(validateUiEvent({ kind, doc: 'login', widget: 'user', name: 'user', value: 'pilot' }, true).ok).toBe(true);
+    }
+    // length belongs to a change or cancel only.
+    expect(validateUiEvent({ kind: 'submit', doc: 'login', widget: 'pass', name: 'pw', length: 3 }, true).ok).toBe(false);
+    expect(validateUiEvent({ kind: 'click', doc: 'login', widget: 'go', name: 'go', length: 3 }, true).ok).toBe(false);
+    expect(validateUiEvent({ kind: 'key', doc: 'chat', widget: 'line', name: '', value: 'ArrowUp', index: 2 }, true).ok).toBe(true);
+    expect(validateUiEvent({ kind: 'key', doc: 'chat', widget: 'line', name: '', value: 'KeyA' }, true).ok).toBe(false);
+    expect(validateUiEvent({ kind: 'key', doc: 'chat', widget: 'line', name: 'up', value: 'ArrowUp' }, true).ok).toBe(false);
+    expect(validateUiEvent({ kind: 'key', doc: 'chat', widget: 'line', name: '' }, true).ok).toBe(false);
+  });
+
+  it('a drop names the dragged widget in from (required on a drop, refused elsewhere); dragstart and dragcancel name the dragged one', () => {
+    const drop = { kind: 'drop', doc: 'bag', widget: 'slot', name: '', index: 9, from: { widget: 'slot', index: 2 } };
+    expect(validateUiEvent(drop, true)).toEqual({ ok: true, event: drop });
+    const f = validateActionFrame({ stepIndex: 1, ui: [drop, { kind: 'dragstart', doc: 'bag', widget: 'slot', name: '', index: 2 }, { kind: 'dragcancel', doc: 'bag', widget: 'slot', name: '' }] });
+    expect(f.ok && f.frame.ui?.map((e) => `${e.kind}:${e.from?.widget ?? ''}${e.from?.index ?? ''}`)).toEqual(['drop:slot2', 'dragstart:', 'dragcancel:']);
+    expect(validateUiEvent({ ...drop, from: { widget: 'hand' } }, true).ok).toBe(true);
+    for (const from of [undefined, null, {}, { widget: 'bad id' }, { widget: 'slot', index: -1 }, { widget: 'slot', index: 1.5 }, { widget: 'slot', doc: 'bag' }]) expect(validateUiEvent({ ...drop, from }, true).ok, JSON.stringify(from)).toBe(false);
+    expect(validateUiEvent({ kind: 'dragstart', doc: 'bag', widget: 'slot', name: '', from: { widget: 'slot' } }, true).ok).toBe(false);
+    expect(validateUiEvent({ kind: 'click', doc: 'bag', widget: 'slot', name: 'go', from: { widget: 'slot' } }, true).ok).toBe(false);
+  });
+
+  it('ctx.ui.setText is a text command for the host, refused for an unknown document, a bad widget, index or text', () => {
+    const ui = new UiState(ROWS);
+    expect(ui.setText('menu', 'line', '/g ')).toBe(true);
+    expect(ui.setText('menu', 'line', '', 4)).toBe(true);
+    expect(ui.setText('menu', 'line', 'x'.repeat(UI_SECRET_MAX_CHARS))).toBe(true);
+    expect(ui.setText('nope', 'line', 'a')).toBe(false);
+    expect(ui.setText('menu', 'a b', 'a')).toBe(false);
+    expect(ui.setText('menu', 'line', 7)).toBe(false);
+    expect(ui.setText('menu', 'line', 'x'.repeat(UI_SECRET_MAX_CHARS + 1))).toBe(false);
+    expect(ui.setText('menu', 'line', 'a', -1)).toBe(false);
+    const out = ui.takeOutput()!;
+    expect(out.commands.map((c) => (c.op === 'text' ? [c.widget, c.text.length, c.index] : c.op))).toEqual([['line', 3, undefined], ['line', 0, 4], ['line', UI_SECRET_MAX_CHARS, undefined]]);
+    // Presentation: no view-model write, nothing for the digest.
+    expect(out.set).toEqual([]);
+    expect(ui.revision).toBe(0);
+  });
+});
+
 describe('ctx.ui in the runtime', () => {
   it('publishes values and shows documents; a queued event rides on the next frame and a show entry applies before scripts', () => {
     const logs: string[][] = [];

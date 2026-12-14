@@ -73,7 +73,36 @@ describe('relay test frames', () => {
     expect(out[0]!.pointer).toEqual({ x: 0.5, y: 0.45, overUi: true });
     expect(out[1]!.pointer).toEqual({ x: 0.5, y: 0.45, overUi: true });
     expect(out[2]!.pointer).toEqual({ x: 0.1, y: 0.1, overUi: true });
-    expect(effects).toEqual([{ kind: 'click', key: 'sim:menu#3' }, { kind: 'click', key: 'sim:menu#backdrop' }]);
+    // The press and the release that went to the UI are handed on too (they drag on the page), the release before its click.
+    const at = (phase: 'down' | 'up', x: number, y: number): RelayEffect => ({ kind: 'pointer', phase, x, y });
+    expect(effects).toEqual([at('down', 0.5, 0.45), at('up', 0.5, 0.45), { kind: 'click', key: 'sim:menu#3' }, at('down', 0.1, 0.1), at('up', 0.1, 0.1), { kind: 'click', key: 'sim:menu#backdrop' }]);
+  });
+
+  it('a held UI press hands on its moves (not a still pointer, nor a press the game took) and its release away from the target makes no click', () => {
+    const targets: UiHitTarget[] = [{ key: 'sim:bag#3', rect: [0.4, 0.4, 0.2, 0.1] }];
+    const src = new RelayActionSource(physical);
+    const effects: RelayEffect[] = [];
+    src.setEffectSink((e) => effects.push(e));
+    src.setUiHit((x, y) => hitUiTargets(targets, x, y)?.key ?? null);
+    src.beginTest(
+      [
+        { stepOffset: 0, pointer: { x: 0.5, y: 0.45, buttons: 1 } },
+        { stepOffset: 1, steps: 2, pointer: { x: 0.7, y: 0.45, buttons: 1 } },
+        { stepOffset: 3, pointer: { x: 0.8, y: 0.5 } },
+        // A press over the game view, moved: the game's, nothing handed on.
+        { stepOffset: 4, pointer: { x: 0.1, y: 0.1, buttons: 1 } },
+        { stepOffset: 5, pointer: { x: 0.2, y: 0.1, buttons: 1 } },
+        { stepOffset: 6, pointer: { x: 0.2, y: 0.1 } },
+      ],
+      0,
+      () => undefined,
+    );
+    run(src, 0, 7);
+    expect(effects).toEqual([
+      { kind: 'pointer', phase: 'down', x: 0.5, y: 0.45 },
+      { kind: 'pointer', phase: 'move', x: 0.7, y: 0.45 },
+      { kind: 'pointer', phase: 'up', x: 0.8, y: 0.5 },
+    ]);
   });
 
   it('a press over the game view stays with the game; releasing it over the UI still reaches the game', () => {

@@ -59,7 +59,7 @@ import {
   type ModeView,
 } from '@thirdlight/runtime';
 import type { ScenePreloader } from './scene-preload';
-import type { NetPort, RuntimeDiagnostics, VoxelWorldPorts } from '@thirdlight/runtime';
+import type { NetPort, RuntimeDiagnostics, SettingsVolumeBinding, VoxelWorldPorts } from '@thirdlight/runtime';
 import { createHostAssets, type HostAssets } from './host-assets';
 import { createHostAudio, type HostAudio, type HostAudioConfig } from './host-audio';
 import type { MenuSample } from '@thirdlight/input';
@@ -423,6 +423,12 @@ function countersAndHealth(rt: Runtime): Pick<GameHostObservation, 'counters' | 
     ...(c.length > 0 ? { counters: Object.fromEntries(c) } : {}),
     ...(hp.length > 0 ? { health: Object.fromEntries(hp.map(([id, x]) => [id, { current: x.current, max: x.max }])) } : {}),
   };
+}
+
+/** Whether the simulation took what the UI queued (a refusal is logged with why). */
+function queued(r: { ok: true } | { ok: false; error: { message: string } } | undefined, what: string): boolean {
+  if (r !== undefined && r.ok === false) console.warn(`[game-host] ${what} refused:`, r.error.message);
+  return r === undefined || r.ok;
 }
 
 export function createGameHost(config: GameHostConfig): GameHost {
@@ -1085,7 +1091,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         captureThumbnail: (w, h, type, q) => adapter?.captureThumbnail?.(w, h, type, q) ?? null,
         pictureWaits: () => adapter?.rendererStarting?.() === true,
         ...(config.setQuality !== undefined ? { setQuality: config.setQuality } : {}),
-        ...(config.audio.setVolume !== undefined ? { setVolume: (bus: 'music' | 'sfx' | 'ui', v: number) => config.audio.setVolume?.(bus, v) } : {}),
+        ...(config.audio.setVolume !== undefined ? { setVolume: (bus: SettingsVolumeBinding, v: number) => config.audio.setVolume?.(bus, v) } : {}),
         setFrameRateCap: (fps) => void res.runtime.setFrameRateCap?.(fps),
         setRenderSettings: (s) => adapter?.setRenderSettings?.(s),
         disposed: () => disposed,
@@ -1119,15 +1125,10 @@ export function createGameHost(config: GameHostConfig): GameHost {
         readArtifact: config.readArtifact,
         resources: assets.resources,
         ...padKeyboardInput(config.input, config.focusGame),
-        queueEvent: (event) => {
-          const r = rt.queueUiEvent?.(event);
-          if (r !== undefined && r.ok === false) console.warn('[game-host] UI event refused:', r.error.message);
-        },
+        queueEvent: (event) => queued(rt.queueUiEvent?.(event), 'UI event'),
+        ...(config.onProblem !== undefined ? { problem: config.onProblem } : {}),
         // The dialogue UI's buttons (advance, choose, skip, auto, backlog) ride on the next input frame.
-        dialogueInput: (input) => {
-          const r = rt.queueDialogueInput?.(input);
-          if (r !== undefined && r.ok === false) console.warn('[game-host] dialogue input refused:', r.error.message);
-        },
+        dialogueInput: (input) => queued(rt.queueDialogueInput?.(input), 'dialogue input'),
         // Widgets' click, hover and focus sounds, on the menu-sound bus (the player's UI volume).
         playSound: (assetId) => void config.audio.playSound?.(assetId, 1, 'ui'),
         engineAction: (a) => {
@@ -1418,8 +1419,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
 
   /** The engine pause panel's targets (keys `pause:<which>`), then the project UI's. */
   const uiHitTargets = (): readonly UiHitTarget[] => {
-    const g = globalThis as { innerWidth?: number; innerHeight?: number };
-    const vp = { width: g.innerWidth ?? 1280, height: g.innerHeight ?? 720 };
+    const vp = { width: (globalThis as { innerWidth?: number }).innerWidth ?? 1280, height: (globalThis as { innerHeight?: number }).innerHeight ?? 720 };
     const panel = pausePanel?.shown === true ? pausePanel.hitTargets(vp).map((t) => ({ key: `pause:${t.key}`, rect: t.rect })) : [];
     const layer = uiLayer?.hitTargets() ?? [];
     return panel.length === 0 ? layer : [...panel, ...layer];
@@ -1445,6 +1445,8 @@ export function createGameHost(config: GameHostConfig): GameHost {
     },
     uiHitTargets,
     clickUi,
+    typeUi: (text: string) => uiLayer?.typeText(text) ?? false,
+    pointerUi: (phase: 'down' | 'move' | 'up', x: number, y: number) => uiLayer?.pointer(phase, x, y),
     playState,
     uiElements: (max?: number) => uiLayer?.elements(max) ?? [],
     uiFontRules: () => uiLayer?.fontRules() ?? Promise.resolve(''),

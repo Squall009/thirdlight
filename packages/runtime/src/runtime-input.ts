@@ -181,7 +181,8 @@ export class RuntimeInput {
    * never had it, reads as many `*`). The frame the recording keeps holds the length alone.
    */
   private withSecret(e: UiEventRecord): UiEventRecord {
-    if (typeof e.secret !== 'number') return e;
+    // Only a submit takes a text from beside the queue (a password's change or cancel carries a length, no secret).
+    if (typeof e.secret !== 'number' || e.kind !== 'submit') return e;
     const text = this.secrets.shift() ?? '*'.repeat(e.secret);
     return Object.freeze({ ...e, value: text, secret: true as const });
   }

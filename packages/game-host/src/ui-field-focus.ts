@@ -36,9 +36,19 @@ export class FieldFocus {
     if (this.nowhere(to)) this.focusGame?.();
   }
 
+  /** The player is typing in `el`: the page's focus is on it (a page without one: the field that took it last and kept it). */
+  editing(el: unknown): boolean {
+    return 'activeElement' in this.page ? this.page.activeElement === el : this.field?.el === el;
+  }
+
   /** The UI focus moved to `el`: a field that is not it lets the page's focus go. */
   moved(el: unknown): void {
     if (this.field !== null && this.field.el !== el) this.release();
+  }
+
+  /** The field holding the page's focus (null: none). */
+  get current(): FieldNode | null {
+    return this.field?.el ?? null;
   }
 
   /** Each frame: a field removed without a blur, or hidden while focused, gives the keys back too. */

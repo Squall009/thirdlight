@@ -164,13 +164,21 @@ export interface BehaviorUi {
    */
   focus(docId: string, widgetId: string, index?: number): boolean;
   /**
+   * Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets it again.
+   * @graphNode Set UI input text
+   * @graphLabel docId document
+   * @graphLabel widgetId widget
+   * @graphLabel index list item
+   */
+  setText(docId: string, widgetId: string, text: string, index?: number): boolean;
+  /**
    * The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
    * @graphPure
    * @graphNode UI view
    */
   view(): BehaviorUiView;
   /**
-   * The UI events of this step (clicks, submits, focus changes, shows and hides), in order.
+   * The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
    * @graphPure
    * @graphNode UI events
    */
@@ -759,23 +767,36 @@ export interface BehaviorMessage {
 ```ts
 /** One UI event carried by an input frame (and read by scripts). */
 export interface UiEventRecord {
+  /**
+   * click (a button's event action), submit (an input), focus (the focus moved to `widget`), custom, show, hide,
+   * toggle; mode (a mode action: `value` is the mode), restart (the engine's restart), scene (the game shell's move
+   * along its scene list: `value` is the entry), reload / load / unload (a scene engine action: `value` is the scene),
+   * hold (a shell screen holding play); change (an input's text changed), cancel (Escape in an input, or its pad
+   * keyboard closed without done), key (a key the input passes on: `value` is its code); dragstart (the pointer
+   * began dragging `widget`), drop (it was let go over the drop target `widget`, `from` the dragged one), dragcancel
+   * (it was let go anywhere else: `widget` is the dragged one).
+   */
   readonly kind: UiEventKind;
   /** The document it happened in (show/hide/toggle: the document shown or hidden). */
   readonly doc: string;
   /** The widget it happened on ('' for none). */
   readonly widget: string;
-  /** The event name (a button's event action, an input's submit action; '' for focus/show/hide). */
+  /** The event name (a button's or an input's event action; '' for focus, show, hide, key). */
   readonly name: string;
-  /** Its value (a button action's value, the submitted text). */
+  /** Its value (a button action's value, an input's text, a key's code). */
   readonly value?: number | string | boolean | null;
   /** The list item it happened in (the item's index), when it came from a list template. */
   readonly index?: number;
+  /** A password input's change or cancel: the text's length, never the text (there is no `value`). */
+  readonly length?: number;
   /**
    * A password input's submit. As the host queues it: `true`, with the text as `value`. In an input frame (and so
    * in a recording): the text's length, with no value. As a script reads it, in that step only: `true`, with the
    * text (a replay, which never had it, reads as many `*`).
    */
   readonly secret?: true | number;
+  /** A drop: the widget dragged onto `widget` (of the same document), and its list item. */
+  readonly from?: UiDragSource;
 }
 ```
 
@@ -1265,61 +1286,5 @@ export interface BehaviorPointer {
    * went to the UI, so a game ignores world clicks while it is true.
    */
   readonly overUi: boolean;
-}
-```
-
-<a id="script-type-input-device-status"></a>
-## `InputDeviceStatus`
-
-```ts
-/** The device the player used last (a key, the mouse, or a gamepad button or stick). */
-export interface InputDeviceStatus {
-  readonly kind: InputDeviceKind;
-  /** The gamepad's id as the browser reports it (clipped to 64 characters); absent for the keyboard and mouse. */
-  readonly id?: string;
-  /** The gamepad family (absent for the keyboard and mouse). */
-  readonly family?: GamepadFamily;
-}
-```
-
-<a id="script-type-input-action-status"></a>
-## `InputActionStatus`
-
-```ts
-/** One project action with the player's current bindings. */
-export interface InputActionStatus {
-  readonly name: string;
-  readonly type: 'button' | 'axis1d' | 'axis2d';
-  /** gameplay, ui or one of the project's own input maps. */
-  readonly map: string;
-  readonly bindings: readonly InputBindingStatus[];
-  /** The player changed this action's bindings (they differ from the project's). */
-  readonly changed?: boolean;
-}
-```
-
-<a id="script-type-input-device-kind"></a>
-## `InputDeviceKind`
-
-```ts
-/** The device the player used last: keyboard and mouse are one device. */
-export type InputDeviceKind = 'keyboardMouse' | 'gamepad';
-```
-
-<a id="script-type-input-glyph"></a>
-## `InputGlyph`
-
-```ts
-/**
- * What to show for a binding: a label a player reads ("Space", "A", "Cross",
- * "Left button"), an icon id of the engine's generic glyph set (`key`,
- * `pad-south`, `mouse-left`, …) and the project's own image when it has one.
- * A composite binding (two or four keys) also lists its parts.
- */
-export interface InputGlyph {
-  readonly label: string;
-  readonly icon: string;
-  readonly image?: string;
-  readonly parts?: readonly InputGlyphPart[];
 }
 ```

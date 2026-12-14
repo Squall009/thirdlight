@@ -22,27 +22,23 @@
  * widgets follow an entity or a point through the renderer's camera.
  */
 import { createResourceManager, type DialogueInputRecord, type ResourceManager } from '@thirdlight/runtime';
-import { UI_LIMITS, applyUiOutputToModel, readUiPath, uiPathSegments, uiViewOf, UI_DEFAULT_VIEW, type UiAction, type UiDocument, type UiEventRecord, type UiOutput, type UiShownDocument, type UiStyle, type UiTheme, type UiTween, type UiView, type UiWidget } from '@thirdlight/runtime';
+import { UI_LIMITS, applyUiOutputToModel, readUiPath, uiImageRectProblem, uiPathSegments, uiViewOf, UI_DEFAULT_VIEW, type UiAction, type UiImageRect, type UiDocument, type UiEventRecord, type UiOutput, type UiShownDocument, type UiStyle, type UiTheme, type UiTween, type UiView, type UiWidget } from '@thirdlight/runtime';
 import type { UiEdges } from './dom';
 import type { HostDom, HostDomNode } from './dom';
-import { GENERIC_FONTS, UI_BASE_CSS, anchorCalc, boundOffsetAxes, boundSizeAxes, childrenFlow, containerProps, fontFamilyOf, placementProps, rotationOrigin, scaleBox, styleRules, tweenKeyframes, type CssAssets, type CssProp } from './ui-css';
+import { GENERIC_FONTS, UI_BASE_CSS, anchorCalc, boundOffsetAxes, boundSizeAxes, childrenFlow, containerProps, fontFamilyOf, placementProps, rotationOrigin, scaleBox, styleHasSlice, styleRules, tweenKeyframes, type CssAssets } from './ui-css';
 import { base64Of } from './overlay-capture';
-import { orderPick, spatialPick, type NavDirection, type NavRect } from './ui-nav';
+import { orderPick, spatialPick, type NavDirection } from './ui-nav';
 import { parseRichText, uiValueText, type RichToken } from './ui-text';
-import type { UiHitTarget } from './ui-hit';
-import { PadKeyboard } from './ui-osk';
+import { hitUiTargets, type UiHitTarget } from './ui-hit';
+import { UiDrag, type DragGhost, type DragSpot } from './ui-drag';
+import { FieldKeyboard, afterInputSubmit, inputSubmitText, refillInput, setInputText, typeIntoInput, wireInputField, type InputFieldState } from './ui-input';
+import { drawIcon, drawImageWidget } from './ui-image';
+import { classes, setProp, setProps, toggleClass, type UiNode } from './ui-node';
 import { FieldFocus } from './ui-field-focus';
+import { SliceCanvases, pageSliceBackend } from './ui-slice-canvas';
+import { applyScroll, boxOf, cutBox, isScroller, nudgeIntoView, pointerRecs, viewRect, walkClipped, type ScrollState } from './ui-clip';
 
 /** The DOM surface the layer uses (real elements have it; optional members degrade in a headless page). */
-interface UiNode extends HostDomNode {
-  style?: { setProperty?(k: string, v: string): void; removeProperty?(k: string): void; cssText?: string; [k: string]: unknown };
-  removeAttribute?(name: string): void;
-  getBoundingClientRect?(): NavRect;
-  focus?(): void;
-  blur?(): void;
-  value?: string;
-  animate?(keyframes: Record<string, string | number>[], options: Record<string, unknown>): { cancel(): void; finished?: Promise<unknown> };
-}
 
 /** Project a world target through the rendered camera: out = [x 0–1 from the left, y 0–1 from the top, 1 in front / 0 behind]. */
 export type UiProjector = (target: { readonly entityId?: string; readonly point?: readonly number[]; readonly offset?: readonly number[] }, out: number[]) => boolean;
@@ -61,8 +57,10 @@ export interface UiLayerDeps {
    * there while it exists (absent: a manager of the layer's own).
    */
   readonly resources?: ResourceManager;
-  /** A UI event for the simulation (the runtime's `queueUiEvent`). */
-  readonly queueEvent: (event: UiEventRecord) => void;
+  /** A UI event for the simulation (the runtime's `queueUiEvent`; false: refused, e.g. too many waiting). */
+  readonly queueEvent: (event: UiEventRecord) => unknown;
+  /** A Problems line of the play (never a password's text). */
+  readonly problem?: (code: string, message: string) => void;
   /** A dialogue input for the simulation (the runtime's `queueDialogueInput`). */
   readonly dialogueInput?: (input: DialogueInputRecord) => void;
   /** An engine action (the host's shell or engine pause: resume, quit to title, save, load, a setting, mute). */
@@ -163,9 +161,24 @@ export interface UiLayer {
   hitTargets(): readonly UiHitTarget[];
   /** A click on the target with this key (a button runs its click, an input takes the focus); false when it is gone. */
   click(key: string): boolean;
+  /** A relayed pointer's press, move or release that went to the UI (fractions of the view): it drags and drops. */
+  pointer(phase: 'down' | 'move' | 'up', x: number, y: number): void;
+  /**
+   * Type `text` into the focused text input (the pad keyboard's field, else the field holding the page's focus, else
+   * the focused document's focused input), as typing writes it; false when no input is focused (nothing typed).
+   */
+  typeText(text: string): boolean;
   /** `@font-face` rules for the project fonts loaded now, their bytes as data URLs (a screenshot draws the UI outside the page). */
   fontRules(): Promise<string>;
   dispose(): void;
+}
+
+/** The field the pad keyboard types into, with its record and document. */
+interface KeyboardField {
+  readonly el: UiNode;
+  readonly w: UiWidget;
+  readonly v: DocView;
+  readonly rec: Rec;
 }
 
 /** A list item's value and index (shared by the item's widgets; kept items take new values in place). */
@@ -203,6 +216,16 @@ interface Rec {
   opacityKey?: string;
   rotationKey?: string;
   imageKey?: string;
+  /** An image widget's box drawing its texture's region (`rect`). */
+  regionEl?: UiNode;
+  /** The element may draw a 9-sliced image (its styles or its own `slice`): drawn at device size each frame. */
+  sliced?: true;
+  /** A text input's bound value it last took and its unsent change. */
+  field?: InputFieldState;
+  /** The record it is built in (absent: the document's root). */
+  parent?: Rec;
+  /** A clipped stack or list's scroll. */
+  scroller?: ScrollState;
   anchorEntity?: string | null;
   indicator?: Rec;
   anchorState?: string;
@@ -211,26 +234,6 @@ interface Rec {
 
 const hasOwn = Object.prototype.hasOwnProperty;
 
-function setProp(el: UiNode, k: string, v: string | null): void {
-  const st = el.style;
-  if (st === undefined) return;
-  if (typeof st.setProperty === 'function') {
-    if (v === null) st.removeProperty?.(k);
-    else st.setProperty(k, v);
-  } else st[k] = v ?? '';
-}
-function setProps(el: UiNode, props: readonly CssProp[]): void {
-  for (const [k, v] of props) setProp(el, k, v);
-}
-function classes(el: UiNode, list: readonly string[]): void {
-  el.setAttribute?.('class', list.filter((c) => c !== '').join(' '));
-}
-function toggleClass(el: UiNode, cls: string, on: boolean): void {
-  const cur = ((el as { getAttribute?(n: string): string | null }).getAttribute?.('class') ?? (el as unknown as { attrs?: Record<string, string> }).attrs?.['class'] ?? '').split(/\s+/).filter((c) => c !== '');
-  const has = cur.includes(cls);
-  if (has === on) return;
-  classes(el, on ? [...cur, cls] : cur.filter((c) => c !== cls));
-}
 function listen(rec: Rec, type: string, fn: (e?: unknown) => void): void {
   (rec.el.addEventListener as ((t: string, h: (e?: unknown) => void) => void) | undefined)?.call(rec.el, type, fn);
   (rec.listeners ??= []).push({ type, fn });
@@ -263,6 +266,10 @@ class DocView {
   focus: Rec | null = null;
   leaving = false;
   scale = { s: 1, ox: 0, oy: 0, key: '' };
+  /** A widget may draw a 9-sliced image (the frame's slice pass walks the document). */
+  private hasSlices = false;
+  /** A clipped stack or list scrolls (the frame's scroll pass walks the document). */
+  private hasScrollers = false;
 
   constructor(
     private readonly layer: LayerImpl,
@@ -384,14 +391,19 @@ class DocView {
 
   // --- building -------------------------------------------------------------
 
-  private build(w: UiWidget, parent: UiNode, scope: Scope, parentFlows: boolean): Rec {
+  private build(w: UiWidget, parent: UiNode, scope: Scope, parentFlows: boolean, up?: Rec): Rec {
     const dom = this.layer.dom;
     const tag = w.type === 'button' ? 'button' : w.type === 'input' ? 'input' : 'div';
     const el = dom.createElement(tag) as UiNode;
-    const rec: Rec = { w, el, scope, kids: [], visible: true, enabled: true };
+    const rec: Rec = { w, el, scope, kids: [], visible: true, enabled: true, ...(up !== undefined ? { parent: up } : {}) };
     const styleNames = w.style === undefined ? [] : Array.isArray(w.style) ? w.style : [w.style];
     const anchored = w.worldAnchor !== undefined;
-    classes(el, ['tl-ui-w', `tl-ui-${w.type}`, anchored ? 'tl-ui-anchored' : '', ...styleNames.map((n) => this.styleClass(n)), this.ownCss.get(w) ?? '', w.type === 'text' && w.wrap === false ? 'is-nowrap' : '']);
+    classes(el, ['tl-ui-w', `tl-ui-${w.type}`, anchored ? 'tl-ui-anchored' : '', ...styleNames.map((n) => this.styleClass(n)), this.ownCss.get(w) ?? '', w.type === 'text' && w.wrap === false ? 'is-nowrap' : '', w.clip === true ? 'tl-ui-clip' : '', w.draggable === true || w.dropTarget === true ? 'tl-ui-drag' : '']);
+    if (isScroller(w)) this.hasScrollers = true;
+    if ((w.type === 'image' && w.slice !== undefined) || styleHasSlice(w.css) || styleNames.some((n) => styleHasSlice(this.styleNamed(n)))) {
+      rec.sliced = true;
+      this.hasSlices = true;
+    }
     if (w.id !== undefined) el.setAttribute?.('data-widget', w.id);
     const treePath = this.pathOf.get(w);
     if (treePath !== undefined) el.setAttribute?.('data-tl-path', treePath);
@@ -428,24 +440,24 @@ class DocView {
       rec.barFill = fill;
     }
     if (w.type === 'input') {
-      // A password is masked as typed and never fills the field from the view model.
-      el.setAttribute?.('type', w.password === true ? 'password' : 'text');
-      if (w.password === true) el.setAttribute?.('autocomplete', 'current-password');
-      if (w.placeholder !== undefined) el.setAttribute?.('placeholder', w.placeholder);
-      el.setAttribute?.('maxlength', String(w.maxLength ?? 256));
-      listen(rec, 'keydown', (e) => {
-        const key = (e as { key?: string } | undefined)?.key;
-        if (key === 'Enter') {
-          (e as { preventDefault?: () => void }).preventDefault?.();
-          this.submitInput(rec);
-          el.blur?.();
-        } else if (key === 'Escape') el.blur?.();
+      rec.field = { dirty: false };
+      wireInputField(el, w, (type, fn) => listen(rec, type, fn), {
+        submit: () => this.submitInput(rec),
+        cancel: () => this.cancelInput(rec),
+        key: (code) => this.fieldKey(rec, code),
+        changed: () => this.fieldChanged(rec),
+        focused: () => this.layer.fields.focused(el, () => !this.leaving && rec.visible && this.alive(rec)),
+        blurred: (to) => {
+          // The change goes out before the blur; a bound value that moved while it was typed in fills it now.
+          this.flushChange(rec);
+          this.layer.fields.blurred(el, to);
+          this.layer.refillSoon();
+        },
       });
-      listen(rec, 'focus', () => this.layer.fields.focused(el, () => !this.leaving && rec.visible && this.alive(rec)));
-      listen(rec, 'blur', (e) => this.layer.fields.blurred(el, (e as { relatedTarget?: unknown } | undefined)?.relatedTarget ?? null));
     }
     if (w.type === 'button' || w.type === 'input' || w.focusable === true) this.wirePointer(rec);
-    for (const c of w.children ?? []) rec.kids.push(this.build(c, el, scope, childrenFlow(w)));
+    if (w.draggable === true) listen(rec, 'pointerdown', (e) => this.layer.drag.pressPage(e));
+    for (const c of w.children ?? []) rec.kids.push(this.build(c, el, scope, childrenFlow(w), rec));
     if (w.type === 'list') {
       rec.items = [];
       rec.itemsHost = el;
@@ -461,13 +473,78 @@ class DocView {
     return rec;
   }
 
-  /** An input's submit (Enter, or the pad keyboard's done): its onSubmit with the field's text. */
+  /** The inputs submitting now (a submit action naming its own input does nothing more). */
+  private readonly submitting = new Set<Rec>();
+
+  /** An input's submit (Enter, the pad keyboard's done, a submit action): its onSubmit with the field's text. */
   submitInput(rec: Rec): void {
+    if (this.submitting.has(rec)) return;
+    this.submitting.add(rec);
+    try {
+      const w = rec.w;
+      this.flushChange(rec);
+      this.layer.sound(this, rec, 'click');
+      this.layer.runActions(this, rec, actionsOf(w.onSubmit), 'submit', inputSubmitText(rec.el, w), w.password === true);
+      afterInputSubmit(rec.el, w);
+    } finally {
+      this.submitting.delete(rec);
+    }
+  }
+
+  /** An input's cancel (Escape, the pad keyboard closed without done): its onCancel with the field's text. */
+  cancelInput(rec: Rec): void {
     const w = rec.w;
-    this.layer.sound(this, rec, 'click');
-    this.layer.runActions(this, rec, actionsOf(w.onSubmit), 'submit', String(rec.el.value ?? '').slice(0, w.maxLength ?? 256), w.password === true);
-    // A password is given once: the field forgets it on submit.
-    if (w.password === true) rec.el.value = '';
+    this.flushChange(rec);
+    this.layer.runActions(this, rec, actionsOf(w.onCancel), 'cancel', inputSubmitText(rec.el, w), w.password === true);
+  }
+
+  /** A script's text for an input (`ctx.ui.setText`): a typed change not yet sent goes out first. */
+  setInputText(rec: Rec, text: string): void {
+    this.flushChange(rec);
+    if (setInputText(rec.el, rec.w, text) || this.refusedPasswordText.has(rec.w.id ?? '')) return;
+    this.refusedPasswordText.add(rec.w.id ?? '');
+    this.layer.deps.problem?.('ui_password_text', `ctx.ui.setText on the password input "${rec.w.id ?? ''}" of "${this.doc.uiDocumentId}": a password takes only '' (clearing it); the text was not set`);
+  }
+
+  /** Inputs whose text changed since their last change event. */
+  private readonly changedFields = new Set<Rec>();
+  /** The keys passed on this frame (`widget|index|code`). */
+  private readonly keysThisFrame = new Set<string>();
+  /** The password inputs a script's text was refused for (one Problems line each). */
+  private readonly refusedPasswordText = new Set<string>();
+
+  fieldChanged(rec: Rec): void {
+    if (rec.field === undefined) return;
+    rec.field.dirty = true;
+    this.changedFields.add(rec);
+  }
+
+  /** Send an input's change event if its text changed since the last (a refused one stays to be sent again). */
+  private flushChange(rec: Rec): void {
+    const f = rec.field;
+    if (f === undefined || !f.dirty || this.leaving || !this.alive(rec)) {
+      this.changedFields.delete(rec);
+      return;
+    }
+    const actions = actionsOf(rec.w.onChange);
+    if (actions.length > 0 && !this.layer.runActions(this, rec, actions, 'change', inputSubmitText(rec.el, rec.w), rec.w.password === true)) return;
+    f.dirty = false;
+    this.changedFields.delete(rec);
+  }
+
+  /** A key an input passes on (`keys`): a key event, at most one for the code a frame (refused: dropped). */
+  private fieldKey(rec: Rec, code: string): void {
+    const index = rec.scope.index;
+    const key = `${rec.w.id ?? ''}|${index ?? ''}|${code}`;
+    if (this.keysThisFrame.has(key)) return;
+    this.keysThisFrame.add(key);
+    this.layer.deps.queueEvent({ kind: 'key', doc: this.doc.uiDocumentId, widget: rec.w.id ?? '', name: '', value: code, ...(index !== undefined ? { index } : {}) });
+  }
+
+  /** Each frame: at most one change event a field, with its latest text; the keys may pass again. */
+  endFrame(): void {
+    for (const rec of [...this.changedFields]) this.flushChange(rec);
+    this.keysThisFrame.clear();
   }
 
   /** The class of a style of the document or its theme (null: it has none of that name). */
@@ -495,7 +572,7 @@ class DocView {
     listen(rec, 'pointerup', () => toggleClass(el, 'is-pressed', false));
     if (rec.w.type === 'button') {
       listen(rec, 'click', () => {
-        if (this.leaving || !rec.enabled || !rec.visible) return;
+        if (this.leaving || !rec.enabled || !rec.visible || this.layer.drag.swallowsClick()) return;
         this.layer.activate(this, rec);
       });
     }
@@ -573,10 +650,7 @@ class DocView {
     if (rec.tokens !== undefined && rec.textEl !== undefined) this.renderText(rec);
     if (w.type === 'image') this.renderImage(rec);
     if (w.type === 'bar') this.renderBar(rec);
-    if (w.type === 'input' && w.password !== true && w.value !== undefined && this.focus !== rec) {
-      const v = uiValueText(this.resolve(w.value, s));
-      if (rec.el.value !== v) rec.el.value = v;
-    }
+    if (w.type === 'input' && rec.field !== undefined) refillInput(rec.el, w, rec.field, this.layer.editing(rec), (v) => this.resolve(v, s));
     if (w.worldAnchor?.entity !== undefined) {
       const e = this.resolve(w.worldAnchor.entity, s);
       rec.anchorEntity = typeof e === 'string' && e !== '' ? e : null;
@@ -676,26 +750,16 @@ class DocView {
     // A texture asset, or a save slot's picture.
     const slot = w.saveSlot !== undefined ? this.resolve(w.saveSlot, rec.scope) : undefined;
     const id = w.saveSlot !== undefined ? `save-slot:${String(slot)}` : this.resolve(w.image, rec.scope);
-    const url = w.saveSlot !== undefined ? (typeof slot === 'number' && Number.isInteger(slot) ? this.layer.saveThumbnailUrl(slot) : null) : typeof id === 'string' ? this.layer.imageUrl(id) : null;
-    const key = `${String(id)}|${url ?? ''}`;
+    let url = w.saveSlot !== undefined ? (typeof slot === 'number' && Number.isInteger(slot) ? this.layer.saveThumbnailUrl(slot) : null) : typeof id === 'string' ? this.layer.imageUrl(id) : null;
+    // A region of the texture: a bound value that is no rect draws nothing, and so does any region until the image's size is known.
+    const rect = w.rect === undefined ? undefined : this.resolve(w.rect, rec.scope);
+    const natural = typeof id === 'string' ? this.layer.imageSize(id) : undefined;
+    if (rect !== undefined && (uiImageRectProblem(rect) !== null || natural === undefined || natural.w <= 0 || natural.h <= 0)) url = null;
+    const key = `${String(id)}|${url ?? ''}|${rect === undefined ? '' : JSON.stringify(rect)}`;
     if (rec.imageKey === key) return;
     rec.imageKey = key;
-    const el = rec.el;
-    if (url === null) {
-      setProp(el, 'background-image', null);
-      setProp(el, 'border-image', null);
-      return;
-    }
-    const u = `url("${url}")`;
-    if (w.slice !== undefined) {
-      const [t, r, b, l] = w.slice;
-      setProps(el, [['border-style', 'solid'], ['border-width', `${t}px ${r}px ${b}px ${l}px`], ['border-image', `${u} ${t} ${r} ${b} ${l} fill / ${t}px ${r}px ${b}px ${l}px stretch`]]);
-    } else if (w.tint !== undefined) {
-      const fit = w.fit === 'contain' ? 'contain' : w.fit === 'cover' ? 'cover' : '100% 100%';
-      setProps(el, [['background-color', w.tint], ['mask-image', u], ['-webkit-mask-image', u], ['mask-size', fit], ['-webkit-mask-size', fit], ['mask-repeat', 'no-repeat'], ['-webkit-mask-repeat', 'no-repeat'], ['mask-position', 'center'], ['-webkit-mask-position', 'center']]);
-    } else {
-      setProps(el, [['background-image', u], ['background-size', w.fit === 'contain' ? 'contain' : w.fit === 'cover' ? 'cover' : '100% 100%'], ['background-repeat', 'no-repeat'], ['background-position', 'center']]);
-    }
+    const region = rect !== undefined && url !== null ? { rect: rect as UiImageRect, natural: natural! } : null;
+    rec.regionEl = drawImageWidget(rec.el, w, { url, region }, rec.regionEl, () => this.layer.dom.createElement('div') as UiNode);
   }
 
   /** A bound size axis (a number of px from the view model; anything else sizes it to the content). */
@@ -825,7 +889,7 @@ class DocView {
         this.rescope(r, list[i], i);
         next.push(r);
       } else {
-        const built = this.build(w.template!, rec.itemsHost!, { item: list[i], index: i }, true);
+        const built = this.build(w.template!, rec.itemsHost!, { item: list[i], index: i }, true, rec);
         built.itemKey = key;
         next.push(built);
       }
@@ -885,6 +949,30 @@ class DocView {
     };
     drop(rec);
     rec.el.remove();
+  }
+
+  /** Draw the shown sliced images at their device size (`dpr`: the page's device pixel ratio). */
+  drawSlices(canvases: SliceCanvases, dpr: number): void {
+    if (!this.hasSlices) return;
+    this.walk((r) => {
+      if (r.sliced === true && r.visible) canvases.apply(r.el, this.scale.s, dpr);
+    });
+  }
+
+  /** Each frame: the clipped stacks and lists scroll to their bound values (unless focus moved a child into view). */
+  scrollFrame(): void {
+    if (!this.hasScrollers) return;
+    this.walk((r) => {
+      if (r.visible && isScroller(r.w)) applyScroll(r, this.resolve(r.w.scroll, r.scope));
+    });
+  }
+
+  /** Focus moved to `rec` by keys, a pad or a script: the scrolling boxes it is in show it. */
+  reveal(rec: Rec): void {
+    if (!this.hasScrollers) return;
+    const chain: Rec[] = [];
+    for (let p = rec.parent; p !== undefined; p = p.parent) chain.push(p);
+    nudgeIntoView(chain, rec.el, this.scale.s);
   }
 
   /** Every widget record in document order. */
@@ -988,7 +1076,6 @@ class LayerImpl implements UiLayer {
   private readonly holder: string;
   private disposed = false;
   readonly cssAssets: CssAssets;
-  private readonly out: number[] = [0, 0, 0];
   readonly annotate: boolean;
   /** The text field holding the page's focus (the keyboard goes back to the game when it lets go). */
   readonly fields: FieldFocus;
@@ -1015,7 +1102,7 @@ class LayerImpl implements UiLayer {
         const sheet = new Sheet();
         sheet.replaceSync(UI_BASE_CSS);
         docLike.adoptedStyleSheets = [...docLike.adoptedStyleSheets, sheet];
-        this.baseSheet = sheet;
+        this.page.baseSheet = sheet;
         adopted = true;
       } catch {
         adopted = false;
@@ -1033,7 +1120,14 @@ class LayerImpl implements UiLayer {
     };
   }
 
-  private baseSheet: unknown = null;
+  /**
+   * What the layer adds to the page beside its elements: the shared base stylesheet, and the sliced images drawn at
+   * device size for every document (null: the page cannot draw them; CSS does).
+   */
+  private readonly page: { baseSheet: unknown; readonly slices: SliceCanvases | null } = (() => {
+    const backend = pageSliceBackend();
+    return { baseSheet: null, slices: backend === null ? null : new SliceCanvases(backend) };
+  })();
 
   nextId(): number {
     this.idSerial += 1;
@@ -1062,6 +1156,12 @@ class LayerImpl implements UiLayer {
       () => undefined,
     );
     return entry.url;
+  }
+
+  /** An image's natural size (undefined: not asked for or not known yet). */
+  imageSize(assetId: string): { readonly w: number; readonly h: number } | undefined {
+    const known = this.images.get(assetId);
+    return known !== undefined && known.w > 0 ? known : undefined;
   }
 
   imageUrl(assetId: string): string | null {
@@ -1148,7 +1248,7 @@ class LayerImpl implements UiLayer {
     this.dirty = true;
   }
 
-  private iconOf(view: DocView, name: string): { asset: string; rect?: readonly number[] } | undefined {
+  private iconOf(view: DocView, name: string): { asset: string; rect?: Readonly<UiImageRect> } | undefined {
     const own = view.doc.icons;
     if (own !== undefined && hasOwn.call(own, name)) return own[name];
     const th = view.theme?.icons;
@@ -1165,13 +1265,7 @@ class LayerImpl implements UiLayer {
     if (icon === undefined) return;
     const url = this.imageUrl(icon.asset);
     if (url === null) return;
-    setProp(span, 'background-image', `url("${url}")`);
-    const img = this.images.get(icon.asset);
-    const rect = icon.rect;
-    if (rect !== undefined && img !== undefined && img.w > 0 && rect[2]! > 0) {
-      const k = 1 / rect[2]!;
-      setProps(span, [['width', '1em'], ['height', `${rect[3]! * k}em`], ['background-size', `${img.w * k}em ${img.h * k}em`], ['background-position', `${-rect[0]! * k}em ${-rect[1]! * k}em`]]);
-    }
+    drawIcon(span, url, icon.rect, this.images.get(icon.asset));
   }
 
   // --- values ---------------------------------------------------------------
@@ -1235,7 +1329,9 @@ class LayerImpl implements UiLayer {
       else {
         if (this.dirty) this.refreshAll();
         const r = v.findById(c.widget, c.index);
-        if (r !== null) this.setFocus(v, r, true, true);
+        if (r === null) continue;
+        if (c.op === 'focus') this.setFocus(v, r, true, true);
+        else if (r.w.type === 'input') v.setInputText(r, c.text);
       }
     }
     this.updateMaps();
@@ -1325,9 +1421,54 @@ class LayerImpl implements UiLayer {
     const vp = this.viewport();
     for (const v of this.views()) v.layout(vp.width, vp.height);
     if (this.dirty) this.refreshAll();
-    if (this.osk !== null && !this.keyboardLive()) this.closeKeyboard();
-    this.osk?.kb.frame();
+    this.osk.frame(this.keyboardLive);
     this.fields.frame();
+    const slices = this.page.slices;
+    if (slices !== null) for (const v of this.views()) v.drawSlices(slices, flow.view.pixelRatio);
+    for (const v of this.views()) if (!v.leaving) v.scrollFrame();
+    this.drag.frame();
+    for (const v of this.views()) v.endFrame();
+  }
+
+  // --- text inputs ------------------------------------------------------------
+
+  /** The player is typing in this input: the page's focus is on it, or the pad keyboard is open over it. */
+  editing(rec: Rec): boolean {
+    return this.fields.editing(rec.el) || this.osk.target?.rec === rec;
+  }
+
+  /** Refresh the bindings at the next frame (a field's typing ended: a bound value that moved meanwhile fills it). */
+  refillSoon(): void {
+    this.dirty = true;
+  }
+
+  typeText(text: string): boolean {
+    if (this.disposed) return false;
+    const target = this.typingTarget();
+    if (target === null) return false;
+    typeIntoInput(target.rec.el, target.rec.w, text);
+    target.v.fieldChanged(target.rec);
+    return true;
+  }
+
+  /** The input typing goes to: the pad keyboard's field, the field holding the page's focus, the focused input. */
+  private typingTarget(): { v: DocView; rec: Rec } | null {
+    const osk = this.osk.target;
+    if (osk !== null && this.keyboardLive(osk)) return { v: osk.v, rec: osk.rec };
+    const usable = (v: DocView, r: Rec): boolean => !v.leaving && r.w.type === 'input' && r.visible && r.enabled && v.alive(r);
+    const el = this.fields.current;
+    if (el !== null) {
+      for (const v of this.views()) {
+        let hit: Rec | null = null;
+        v.walk((r) => {
+          if (hit === null && r.el === el) hit = r;
+        });
+        if (hit !== null && usable(v, hit)) return { v, rec: hit };
+      }
+    }
+    const v = this.focusView();
+    const f = v?.focus ?? null;
+    return v !== null && f !== null && usable(v, f) ? { v, rec: f } : null;
   }
 
   private refreshAll(): void {
@@ -1379,6 +1520,8 @@ class LayerImpl implements UiLayer {
     v.focus = rec;
     toggleClass(rec.el, 'is-focused', true);
     v.root.setAttribute?.('data-focus', rec.w.id ?? '');
+    // Not under the pointer (keys, a pad, a script, the first focus): a scrolled box shows it.
+    if (sound || !emit) v.reveal(rec);
     if (!emit) return;
     if (v.source === 'sim' && rec.w.id !== undefined) {
       this.deps.queueEvent({ kind: 'focus', doc: v.doc.uiDocumentId, widget: rec.w.id, name: '', ...(rec.scope.index !== undefined ? { index: rec.scope.index } : {}) });
@@ -1398,18 +1541,29 @@ class LayerImpl implements UiLayer {
     this.runActions(v, rec, actionsOf(rec.w.onClick), 'click');
   }
 
-  /** `secret`: `text` is a password, sent as a secret submit (only an event action that carries the text itself). */
-  runActions(v: DocView, rec: Rec | null, actions: readonly UiAction[], kind: 'click' | 'submit' | 'custom', text?: string, secret = false): void {
+  /**
+   * `secret`: `text` is a password's: an event action that carries the text itself sends a submit as a secret, a
+   * change or cancel with the text's length only. False when the simulation refused an event.
+   */
+  runActions(v: DocView, rec: Rec | null, actions: readonly UiAction[], kind: 'click' | 'submit' | 'custom' | 'change' | 'cancel', text?: string, secret = false): boolean {
     const doc = v.doc.uiDocumentId;
     const widget = rec?.w.id ?? '';
     const index = rec?.scope.index;
+    let ok = true;
     for (const a of actions) {
       switch (a.do) {
         case 'event': {
           const raw = a.value !== undefined ? v.resolve(a.value, rec?.scope ?? {}) : text;
           const value = raw === undefined || raw === null || typeof raw === 'number' || typeof raw === 'boolean' ? raw : typeof raw === 'string' ? raw.slice(0, 256) : uiValueText(raw).slice(0, 256);
-          const isSecret = secret && a.value === undefined && typeof value === 'string';
-          this.deps.queueEvent({ kind, doc, widget, name: a.name, ...(value !== undefined ? { value: typeof value === 'number' && !Number.isFinite(value) ? null : value } : {}), ...(index !== undefined ? { index } : {}), ...(isSecret ? { secret: true as const } : {}) });
+          const hidden = secret && a.value === undefined && typeof value === 'string';
+          const carried = hidden && kind !== 'submit' ? { length: (value as string).length } : value !== undefined ? { value: typeof value === 'number' && !Number.isFinite(value) ? null : value } : {};
+          if (this.deps.queueEvent({ kind, doc, widget, name: a.name, ...carried, ...(index !== undefined ? { index } : {}), ...(hidden && kind === 'submit' ? { secret: true as const } : {}) }) === false) ok = false;
+          break;
+        }
+        case 'submit': {
+          // The named input of the same list item first, else of the document.
+          const target = (index !== undefined ? v.findById(a.input, index) : null) ?? v.findById(a.input);
+          if (target !== null && target.w.type === 'input') v.submitInput(target);
           break;
         }
         case 'engine':
@@ -1436,57 +1590,39 @@ class LayerImpl implements UiLayer {
           break;
       }
     }
+    return ok;
   }
 
-  /** The pad keyboard open over an input (null: none). */
-  private osk: { readonly v: DocView; readonly rec: Rec; readonly kb: PadKeyboard } | null = null;
+  /** The pad keyboard open over an input. */
+  private readonly osk = new FieldKeyboard<KeyboardField>((on) => {
+    // Closed: a bound value that moved while it typed fills the field.
+    if (!on) this.dirty = true;
+    this.deps.holdPad?.(on);
+  });
 
   private openKeyboard(v: DocView, rec: Rec): void {
-    this.closeKeyboard();
     const cls = (name: string): string[] => {
       const c = v.namedClass(name);
       return c === null ? [] : [c];
     };
-    const kb = new PadKeyboard({
+    this.osk.open({ el: rec.el, w: rec.w, v, rec }, {
       dom: this.dom,
       parent: v.root,
-      field: rec.el,
-      maxLength: rec.w.maxLength ?? 256,
       panelClasses: cls('keyboard'),
       keyClasses: cls('keyboardKey'),
       glyph: (button) => this.deps.padGlyph?.(button) ?? null,
-      submit: () => {
-        v.submitInput(rec);
-        this.closeKeyboard();
-      },
-      close: () => this.closeKeyboard(),
+      submit: () => v.submitInput(rec),
+      cancel: () => v.cancelInput(rec),
+      wrote: () => v.fieldChanged(rec),
     });
-    this.osk = { v, rec, kb };
-    toggleClass(rec.el, 'is-editing', true);
-    kb.frame();
-    this.deps.holdPad?.(true);
-  }
-
-  private closeKeyboard(): void {
-    const o = this.osk;
-    if (o === null) return;
-    this.osk = null;
-    o.kb.dispose();
-    toggleClass(o.rec.el, 'is-editing', false);
-    this.deps.holdPad?.(false);
   }
 
   /** The keyboard's field is still there to type into (its document shown and focused, the field usable). */
-  private keyboardLive(): boolean {
-    const o = this.osk;
-    return o !== null && !o.v.leaving && this.focusView() === o.v && o.rec.visible && o.rec.enabled && o.v.alive(o.rec);
-  }
+  private readonly keyboardLive = (o: KeyboardField): boolean => !o.v.leaving && this.focusView() === o.v && o.rec.visible && o.rec.enabled && o.v.alive(o.rec);
 
   handleEdges(edges: UiEdges): UiEdges {
-    if (this.osk !== null && !this.keyboardLive()) this.closeKeyboard();
-    if (this.osk !== null) {
-      // Every edge is the keyboard's while it is open (Start is its done, not a pause).
-      this.osk.kb.handle(edges);
+    // Every edge is the keyboard's while it is open (Start is its done, not a pause).
+    if (this.osk.handle(edges, this.keyboardLive)) {
       return { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
     }
     const v = this.focusView();
@@ -1553,13 +1689,13 @@ class LayerImpl implements UiLayer {
         const a = r.w.worldAnchor;
         if (a === undefined || !r.visible) return;
         const target = a.point !== undefined ? { point: a.point, ...(a.offset !== undefined ? { offset: a.offset } : {}) } : r.anchorEntity !== null && r.anchorEntity !== undefined ? { entityId: r.anchorEntity, ...(a.offset !== undefined ? { offset: a.offset } : {}) } : null;
-        const ok = target !== null && project(target, this.out);
+        const ok = target !== null && project(target, PROJECTED);
         let state: string;
         if (!ok) state = 'offscreen';
         else {
-          let x = this.out[0]!;
-          let y = this.out[1]!;
-          const front = this.out[2]! > 0;
+          let x = PROJECTED[0]!;
+          let y = PROJECTED[1]!;
+          const front = PROJECTED[2]! > 0;
           const inside = front && x >= 0 && x <= 1 && y >= 0 && y <= 1;
           if (!inside && a.clamp !== true) state = 'offscreen';
           else {
@@ -1611,27 +1747,28 @@ class LayerImpl implements UiLayer {
 
   private targetsCache: readonly UiHitTarget[] | null = null;
 
-  /** An element's rectangle in fractions of the view (null: not laid out). */
-  private rectOf(el: UiNode, vp: { width: number; height: number }): [number, number, number, number] | null {
-    const b = el.getBoundingClientRect?.();
-    if (b === undefined || !(b.width > 0) || !(b.height > 0)) return null;
-    const q = (n: number): number => Math.round(n * 1e4) / 1e4;
-    return [q(b.left / vp.width), q(b.top / vp.height), q(b.width / vp.width), q(b.height / vp.height)];
-  }
+  /** The widgets of a view that take the pointer (visible), in document order, with their clipped boxes. */
+  private readonly pointerRecs = (v: DocView, boxes = false) => pointerRecs(v.top, takesPointer, boxes);
 
-  /** The widgets of a view that take the pointer (buttons and inputs, visible), in document order. */
-  private pointerRecs(v: DocView): { rec: Rec; n: number }[] {
-    const out: { rec: Rec; n: number }[] = [];
-    let n = 0;
-    const go = (r: Rec, shown: boolean): void => {
-      const vis = shown && r.visible;
-      if (vis && (r.w.type === 'button' || r.w.type === 'input')) out.push({ rec: r, n });
-      n += 1;
-      r.kids.forEach((k) => go(k, vis));
-      (r.items ?? []).forEach((k) => go(k, vis));
-    };
-    if (v.top !== null) go(v.top, true);
-    return out;
+  /** Drag and drop by the pointer, found by the hit list (see ui-drag.ts). */
+  readonly drag: UiDrag = new UiDrag({
+    sourceAt: (x, y) => dragSpot(this.views(), this.hitTargets(), x, y, 'draggable'),
+    targetAt: (x, y) => dragSpot(this.views(), this.hitTargets(), x, y, 'dropTarget'),
+    ghost: dragGhost,
+    queue: (e) => this.deps.queueEvent(e),
+    viewport: () => this.viewport(),
+    listenPage: (type, fn) => {
+      const page = this.dom as unknown as { addEventListener?(t: string, f: (e: unknown) => void): void; removeEventListener?(t: string, f: (e: unknown) => void): void };
+      page.addEventListener?.(type, fn);
+      return () => page.removeEventListener?.(type, fn);
+    },
+  });
+
+  pointer(phase: 'down' | 'move' | 'up', x: number, y: number): void {
+    if (this.disposed) return;
+    if (phase === 'down') this.drag.press(x, y);
+    else if (phase === 'move') this.drag.move(x, y);
+    else this.drag.release(x, y);
   }
 
   elements(max = 64): UiElementObservation[] {
@@ -1641,13 +1778,14 @@ class LayerImpl implements UiLayer {
     const out: UiElementObservation[] = [];
     for (const v of this.views()) {
       if (v.leaving) continue;
-      const go = (r: Rec, shown: boolean): void => {
-        const vis = shown && r.visible;
-        if (!vis || out.length >= max) return;
+      // A clipped box cuts what it holds: a widget scrolled out of it is not listed.
+      walkClipped(v.top, (r, clip, outside) => {
+        if (out.length >= max || outside) return;
         const hit = r.w.type === 'button' || r.w.type === 'input';
         if (r.w.id !== undefined || hit) {
-          const rect = this.rectOf(r.el, vp);
-          if (rect !== null) {
+          const box = cutBox(boxOf(r.el), clip);
+          if (box !== null) {
+            const rect = viewRect(box, vp);
             out.push({
               doc: v.doc.uiDocumentId,
               widget: r.w.id ?? '',
@@ -1660,10 +1798,7 @@ class LayerImpl implements UiLayer {
             });
           }
         }
-        r.kids.forEach((k) => go(k, vis));
-        (r.items ?? []).forEach((k) => go(k, vis));
-      };
-      if (v.top !== null) go(v.top, true);
+      });
     }
     return out;
   }
@@ -1679,10 +1814,10 @@ class LayerImpl implements UiLayer {
     for (let i = views.length - 1; i >= 0; i -= 1) {
       const v = views[i]!;
       if (v.leaving) continue;
-      const recs = this.pointerRecs(v);
+      const recs = this.pointerRecs(v, true);
       for (let k = recs.length - 1; k >= 0; k -= 1) {
-        const rect = this.rectOf(recs[k]!.rec.el, vp);
-        if (rect !== null) out.push({ key: `${v.source}:${v.doc.uiDocumentId}#${recs[k]!.n}`, rect });
+        const box = recs[k]!.box;
+        if (box !== null) out.push({ key: `${v.source}:${v.doc.uiDocumentId}#${recs[k]!.n}`, rect: viewRect(box, vp) });
       }
       // A modal document's backdrop takes every press below it.
       if (v.modal) out.push({ key: `${v.source}:${v.doc.uiDocumentId}#backdrop`, rect: [0, 0, 1, 1] });
@@ -1706,7 +1841,8 @@ class LayerImpl implements UiLayer {
     const hit = this.pointerRecs(v).find((r) => r.n === n);
     if (hit === undefined) return false;
     const rec = hit.rec;
-    if (!rec.enabled || !rec.visible) return true;
+    // A drag's end is no click, and a widget that only drags or takes drops has none.
+    if (!rec.enabled || !rec.visible || this.drag.swallowsClick() || (rec.w.type !== 'button' && rec.w.type !== 'input')) return true;
     if (rec.w.type === 'input') {
       if (v.wantsFocus) this.setFocus(v, rec, true);
       rec.el.focus?.();
@@ -1737,21 +1873,23 @@ class LayerImpl implements UiLayer {
       ...(this.hud.length > 0 ? { hud: this.hud.filter((x) => !x.leaving).map((x) => x.doc.uiDocumentId) } : {}),
       focus: v !== null && f !== null ? { doc: v.doc.uiDocumentId, widget: f.w.id ?? '', ...(f.scope.index !== undefined ? { index: f.scope.index } : {}) } : null,
       actionMap: this.activeMap ?? null,
-      ...(this.osk !== null ? { keyboard: { doc: this.osk.v.doc.uiDocumentId, widget: this.osk.rec.w.id ?? '' } } : {}),
+      ...(this.osk.target !== null ? { keyboard: { doc: this.osk.target.v.doc.uiDocumentId, widget: this.osk.target.w.id ?? '' } } : {}),
     };
   }
 
   dispose(): void {
     if (this.disposed) return;
-    this.closeKeyboard();
+    this.osk.close();
+    this.drag.end();
     this.disposed = true;
     for (const v of this.views()) v.dispose();
+    this.page.slices?.dispose();
     this.sim = [];
     this.hud = [];
     this.screen = null;
     this.root.remove();
     const docLike = this.dom as unknown as { adoptedStyleSheets?: unknown[] };
-    if (this.baseSheet !== null && Array.isArray(docLike.adoptedStyleSheets)) docLike.adoptedStyleSheets = docLike.adoptedStyleSheets.filter((x) => x !== this.baseSheet);
+    if (this.page.baseSheet !== null && Array.isArray(docLike.adoptedStyleSheets)) docLike.adoptedStyleSheets = docLike.adoptedStyleSheets.filter((x) => x !== this.page.baseSheet);
     // The images and font faces are let go (freed once no one else holds them).
     this.images.clear();
     this.fonts.clear();
@@ -1759,6 +1897,44 @@ class LayerImpl implements UiLayer {
     if (this.deps.resources === undefined) this.resources.dispose();
     if (this.activeMap !== null && this.activeMap !== undefined) this.deps.setActiveMaps?.(null);
   }
+}
+
+/** Where a world target was projected (read at once after each projection). */
+const PROJECTED: number[] = [0, 0, 0];
+
+/** The widgets that take the pointer: buttons, inputs, and what drags or is dropped on. */
+const takesPointer = (r: Rec): boolean => r.w.type === 'button' || r.w.type === 'input' || r.w.draggable === true || r.w.dropTarget === true;
+
+/** The widget with `flag` at (x, y) (fractions of the view): the topmost hit, or the nearest of its parents with it. */
+function dragSpot(views: readonly DocView[], targets: readonly UiHitTarget[], x: number, y: number, flag: 'draggable' | 'dropTarget'): DragSpot | null {
+  const key = hitUiTargets(targets, x, y)?.key ?? '#';
+  const hash = key.lastIndexOf('#');
+  const v = views.find((d) => !d.leaving && `${d.source}:${d.doc.uiDocumentId}` === key.slice(0, hash));
+  let r: Rec | undefined = v === undefined ? undefined : pointerRecs(v.top, takesPointer, false).find((p) => String(p.n) === key.slice(hash + 1))?.rec;
+  while (r !== undefined && r.w[flag] !== true) r = r.parent;
+  if (v === undefined || r === undefined || r.w.id === undefined) return null;
+  const rec = r;
+  return { view: v, doc: v.doc.uiDocumentId, widget: rec.w.id!, ...(rec.scope.index !== undefined ? { index: rec.scope.index } : {}), rec, usable: () => !v.leaving && rec.visible && rec.enabled && v.alive(rec) };
+}
+
+/** A copy of the dragged widget in its document's box, taking no pointer, held where it was grabbed. */
+function dragGhost(spot: DragSpot, x: number, y: number): DragGhost | null {
+  const v = spot.view as DocView;
+  const el = (spot.rec as Rec).el as UiNode & { cloneNode?(deep: boolean): UiNode };
+  const b = el.getBoundingClientRect?.();
+  const ghost = el.cloneNode?.(true);
+  if (ghost === undefined || b === undefined) return null;
+  ghost.removeAttribute?.('data-widget');
+  toggleClass(ghost, 'tl-ui-ghost', true);
+  const sc = v.scale;
+  // Its own placement goes: it sits over the document where the pointer holds it.
+  setProps(ghost, [['position', 'absolute'], ['pointer-events', 'none'], ['width', `${b.width / sc.s}px`], ['height', `${b.height / sc.s}px`]]);
+  v.content.appendChild(ghost);
+  const at = (n: number): string => `${Math.round(n * 10) / 10}px`;
+  return {
+    move: (px, py) => setProps(ghost, [['left', at((px - (x - b.left) - sc.ox) / sc.s)], ['top', at((py - (y - b.top) - sc.oy) / sc.s)]]),
+    remove: () => ghost.remove(),
+  };
 }
 
 /** Names each layer's holder apart (a Play page and an editor preview may each have one). */

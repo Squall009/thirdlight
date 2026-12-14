@@ -108,7 +108,12 @@ refDistance, maxDistance, rolloff})` returns a handle: `stop(h, fade)`,
 step after a sound ended or its stop fade finished (computed in the
 simulation from the asset's recorded length, so replays and the worker agree).
 Buses: sfx, music, voice, ui (`setBusVolume(bus, v, seconds)` mixes on top of
-the player's volume). Music: `music(id | null, fade)` crossfades and holds
+the player's volume); `setBusVolume('master', v, seconds)` mixes the master
+over them all (the heard master is the player's master × the scripts', 0
+while muted), and `busVolume(bus)` reads a mix back. The audio observation's
+`buses` lists each bus gain and the `master`. The game shell's
+`setSetting` action and a settings field bound to `master` or `voice` set
+the player's volumes of those too. Music: `music(id | null, fade)` crossfades and holds
 the music over any other track until `releaseMusic(fade)`;
 `stinger(id, {duck, fade})` plays once over the music, ducked to 0.3 under it;
 `duck(level, seconds)` / `unduck` — the deepest duck alive wins. A sound with

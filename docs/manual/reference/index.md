@@ -30,14 +30,14 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command op arguments (setAssetOptions to writeKitTestScene)](ops-detail-s-w.md) | 44 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FluidGroup)](types-a-f.md) | 96 sections |
 | [Types (FogConfig to ProbeBake)](types-f-p.md) | 101 sections |
-| [Types (ProbeGridBox to UiStyle)](types-p-u.md) | 88 sections |
-| [Types (UiStyleValues to WindOctave)](types-u-w.md) | 37 sections |
+| [Types (ProbeGridBox to UiScaleMode)](types-p-u.md) | 87 sections |
+| [Types (UiSounds to WindOctave)](types-u-w.md) | 39 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 15 sections |
 | [Script API types (from `AnimatorEventRecord`)](script-types-animator-event-record.md) | 29 sections |
-| [Script API types (from `BehaviorAssets`)](script-types-behavior-assets.md) | 49 sections |
-| [Script API types (from `InputRebindEvent`)](script-types-input-rebind-event.md) | 50 sections |
-| [Script API types (from `BehaviorUiEvent`)](script-types-behavior-ui-event.md) | 88 sections |
+| [Script API types (from `BehaviorAssets`)](script-types-behavior-assets.md) | 45 sections |
+| [Script API types (from `InputDeviceStatus`)](script-types-input-device-status.md) | 52 sections |
+| [Script API types (from `NetMessageDecoder`)](script-types-net-message-decoder.md) | 91 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -46,8 +46,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 2, from Index of (`list.indexOf`))](graph-behavior-2.md) | Maps, Random, Debug, Script, Action, Intents, Settings, Physics |
 | [Graph: Visual script (part 3, from Character state (`api.physics.characterState`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Timers, Signals, Messages, Game |
 | [Graph: Visual script (part 4, from Health)](graph-behavior-4.md) | Health, Patrol, Hitbox, Collectible, Character, Look, Audio, Effects, Decals, Save, Splines, Voxels |
-| [Graph: Visual script (part 5, from Camera)](graph-behavior-5.md) | Camera, Sockets, Materials, Parts, Saves, Assets, UI, Stats, Display |
-| [Graph: Visual script (part 6, from Lighting)](graph-behavior-6.md) | Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 5, from Camera)](graph-behavior-5.md) | Camera, Sockets, Materials, Parts, Saves, Assets, UI, Stats |
+| [Graph: Visual script (part 6, from Display)](graph-behavior-6.md) | Display, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 25 sections |
 | [Graph: Script function (part 3, from UI)](graph-behavior-function-3.md) | UI, Stats, Display, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
@@ -68,8 +68,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 32 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
-| [MCP tools (part 2, from tl_command: Materials, instances, graph materials and material functions)](mcp-tools-2.md) | 19 sections |
-| [MCP tools (part 3, from tl_command: Dialogue)](mcp-tools-3.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload`, `tl_diagnostics`, `tl_docs`, `tl_game_control` |
-| [MCP tools (part 4, from tl_game_observe)](mcp-tools-4.md) | `tl_game_observe`, `tl_input_exercise`, `tl_inspect`, `tl_instance_buffer`, `tl_play_start`, `tl_play_stop`, `tl_playtest`, `tl_screenshot`, `tl_script_publish`, `tl_sessions` |
+| [MCP tools (part 2, from tl_command: Materials, instances, graph materials and material functions)](mcp-tools-2.md) | 17 sections |
+| [MCP tools (part 3, from tl_command: Project UI: documents, widgets, styles, actions)](mcp-tools-3.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload` |
+| [MCP tools (part 4, from tl_diagnostics)](mcp-tools-4.md) | 13 sections |
 
 The topic kinds: `component`, `components`, `content`, `ctx`, `entity`, `graph`, `graphs`, `handles`, `limit`, `limits`, `node`, `op`, `ops`, `scene-environment`, `script-type`, `script`, `tool`, `type`, `ui`.

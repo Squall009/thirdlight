@@ -5,6 +5,7 @@
  */
 
 import type { NetLinkStats } from './net-stats';
+import type { UiEventRecord } from './ui';
 import { type HealthEventRecord } from './types-behavior';
 
 /** A blend a script names for the camera change it makes (absent: the camera's own). */
@@ -35,20 +36,8 @@ export interface BehaviorCameraState {
   readonly letterbox: number;
 }
 
-/** One UI event of this step (from the input frame). */
-export interface BehaviorUiEvent {
-  /** click (a button's event action), submit (an input), focus (the focus moved to `widget`), custom, show, hide, toggle; mode (a mode action: `value` is the mode), restart (the engine's restart), scene (the game shell's move along its scene list: `value` is the entry), reload / load / unload (a scene engine action: `value` is the scene), hold (a shell screen holding play). */
-  readonly kind: 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold';
-  /** The UI document it happened in. */
-  readonly doc: string;
-  /** The widget ('' for none). */
-  readonly widget: string;
-  /** The event name ('' for focus, show, hide). */
-  readonly name: string;
-  /** The value the action carried (or the submitted text). */
-  readonly value?: number | string | boolean | null;
-  /** The list item it came from. */
-  readonly index?: number;
+/** One UI event of this step (from the input frame), as a script reads it. */
+export interface BehaviorUiEvent extends Omit<UiEventRecord, 'secret'> {
   /**
    * A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings,
    * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
@@ -344,13 +333,21 @@ export interface BehaviorUi {
    */
   focus(docId: string, widgetId: string, index?: number): boolean;
   /**
+   * Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets it again.
+   * @graphNode Set UI input text
+   * @graphLabel docId document
+   * @graphLabel widgetId widget
+   * @graphLabel index list item
+   */
+  setText(docId: string, widgetId: string, text: string, index?: number): boolean;
+  /**
    * The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
    * @graphPure
    * @graphNode UI view
    */
   view(): BehaviorUiView;
   /**
-   * The UI events of this step (clicks, submits, focus changes, shows and hides), in order.
+   * The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
    * @graphPure
    * @graphNode UI events
    */

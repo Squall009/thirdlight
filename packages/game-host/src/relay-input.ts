@@ -10,12 +10,15 @@
  * on the frame's first step, where they drive menus like keys) and its
  * pointer goes through the UI hit test: over a UI element the game reads
  * `overUi` and does not see a press that went to the UI, and a left press and
- * release on one element clicks it (handed to the page). Steps no frame
+ * release on one element clicks it (handed to the page), and such a press, its moves and its release drag on the
+ * page (a drag that ends is no click). Steps no frame
  * covers are neutral. A virtual gamepad is resolved into actions and UI edges
  * on the page before the frames get here (it needs the input bindings); its
  * steps also carry the button that went down (`anyPressed`) and its use, which
  * makes a pad the last-used device as a real one does: the game's frame says
  * so once per exercise and the page is told (its glyphs follow the device).
+ * A frame's text is typed into the focused UI text input on the page (never
+ * carried in a frame: only the UI events the typing makes are).
  */
 import { VIRTUAL_PAD_ID } from '@thirdlight/project-model/input';
 import { neutralFrame, type ActionFrame, type ActionSource, type InputDeviceStatus, type InputPress, type PointerSample } from '@thirdlight/runtime';
@@ -45,10 +48,21 @@ export interface RelayTestFrame {
   press?: InputPress;
   /** A virtual pad was in use on this frame: a pad becomes the last-used device. */
   pad?: boolean;
+  /**
+   * Text typed into the focused UI text input on the frame's first step (after its pointer's click), as typing writes it. It
+   * never rides in a frame: a recording holds only the UI events it makes (a password's: its length).
+   */
+  text?: string;
 }
 
 /** What a relay step hands to the page (it owns the UI). */
-export type RelayEffect = { readonly kind: 'ui'; readonly edges: readonly RelayUiEdgeName[] } | { readonly kind: 'click'; readonly key: string } | { readonly kind: 'virtualPad' };
+export type RelayEffect =
+  | { readonly kind: 'ui'; readonly edges: readonly RelayUiEdgeName[] }
+  | { readonly kind: 'click'; readonly key: string }
+  | { readonly kind: 'virtualPad' }
+  | { readonly kind: 'text'; readonly text: string }
+  /** The left button's press that went to the UI, its moves while held and its release (fractions of the view): drags. */
+  | { readonly kind: 'pointer'; readonly phase: 'down' | 'move' | 'up'; readonly x: number; readonly y: number };
 
 interface Run {
   readonly start: number;
@@ -56,6 +70,7 @@ interface Run {
   readonly first: ActionFrame;
   readonly rest: ActionFrame;
   readonly ui: readonly RelayUiEdgeName[] | undefined;
+  readonly text: string | undefined;
   readonly pad: boolean;
   /** The virtual pad's actions on the first step and the rest (absent: none). */
   readonly padFirst?: ActionFrame['actions'];
@@ -73,6 +88,8 @@ export class RelayActionSource implements ActionSource {
   /** Buttons whose press went to the UI (the game does not see them until they are released). */
   private uiHeld = 0;
   private pressKey: string | null = null;
+  /** Where the relayed pointer was last (a held UI press reports its moves). */
+  private lastPointer: { x: number; y: number } | null = null;
   /** This exercise's frames already said a pad is the device in use. */
   private padSaid = false;
   /** A pad keyboard on the page is open: the virtual pad types, its actions and presses stay out of the frames. */
@@ -132,7 +149,7 @@ export class RelayActionSource implements ActionSource {
       const steps = f.steps ?? 1;
       const first: ActionFrame = { stepIndex: 0, ...(f.actions !== undefined ? { actions: f.actions } : {}), ...(f.pointer !== undefined ? { pointer: f.pointer } : {}), ...(f.press !== undefined ? { press: f.press } : {}) };
       const padFirst = f.padActions !== undefined && Object.keys(f.padActions).length > 0 ? f.padActions : undefined;
-      runs.push({ start: f.stepOffset, end: f.stepOffset + steps, first, rest: continueFrame(first), ui: f.ui !== undefined && f.ui.length > 0 ? f.ui : undefined, pad: f.pad === true, ...(padFirst !== undefined ? { padFirst, padRest: continueFrame({ stepIndex: 0, actions: padFirst }).actions } : {}) });
+      runs.push({ start: f.stepOffset, end: f.stepOffset + steps, first, rest: continueFrame(first), ui: f.ui !== undefined && f.ui.length > 0 ? f.ui : undefined, text: f.text !== undefined && f.text !== '' ? f.text : undefined, pad: f.pad === true, ...(padFirst !== undefined ? { padFirst, padRest: continueFrame({ stepIndex: 0, actions: padFirst }).actions } : {}) });
       if (f.stepOffset + steps > end) end = f.stepOffset + steps;
     }
     runs.sort((a, b) => a.start - b.start);
@@ -199,6 +216,8 @@ export class RelayActionSource implements ActionSource {
       const actions = padActions !== undefined ? { ...padActions, ...(frame.actions ?? {}) } : frame.actions;
       const out: ActionFrame = { stepIndex: index, ...(actions !== undefined ? { actions } : {}), ...(frame.press !== undefined && !padOut ? { press: frame.press } : {}) };
       if (frame.pointer !== undefined) out.pointer = this.throughUi(frame.pointer);
+      // Typed after the frame's click (a click on a field then typing in it is one frame).
+      if (isFirst && run.text !== undefined) this.effect?.({ kind: 'text', text: run.text });
       if (run.pad && !this.padSaid) {
         // The page's device (its glyphs) at once; the game's in the first step that runs.
         this.effect?.({ kind: 'virtualPad' });
@@ -233,12 +252,21 @@ export class RelayActionSource implements ActionSource {
     const down = (p.pressed ?? 0) | (buttons & ~prev);
     const up = (p.released ?? 0) | (prev & ~buttons);
     const taken = key !== null ? down : 0;
+    const last = this.lastPointer;
+    this.lastPointer = { x: p.x, y: p.y };
+    // A held UI press's moves (no new press or release this step) drag on the page.
+    if ((this.uiHeld & 1) !== 0 && ((down | up) & 1) === 0 && last !== null && (last.x !== p.x || last.y !== p.y)) this.effect?.({ kind: 'pointer', phase: 'move', x: p.x, y: p.y });
     if (taken !== 0) {
       this.uiHeld |= taken;
-      if ((taken & 1) !== 0) this.pressKey = key;
+      if ((taken & 1) !== 0) {
+        this.pressKey = key;
+        this.effect?.({ kind: 'pointer', phase: 'down', x: p.x, y: p.y });
+      }
     }
     const upUi = up & this.uiHeld;
     if ((upUi & 1) !== 0) {
+      // The release first: a drag it ends is no click.
+      this.effect?.({ kind: 'pointer', phase: 'up', x: p.x, y: p.y });
       if (this.pressKey !== null && key === this.pressKey) this.effect?.({ kind: 'click', key: this.pressKey });
       this.pressKey = null;
     }
@@ -274,6 +302,7 @@ export class RelayActionSource implements ActionSource {
     this.relayButtons = 0;
     this.uiHeld = 0;
     this.pressKey = null;
+    this.lastPointer = null;
     this.browser.reset?.('physical-rearm');
     cb?.(from, to);
   }

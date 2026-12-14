@@ -622,6 +622,9 @@ export {
   UI_GENERIC_FONTS,
   UI_LIMITS,
   UI_SAVE_SLOTS,
+  UI_INPUT_KEY_CODES,
+  UI_INPUT_MAX_CHARS,
+  UI_INPUT_MAX_KEYS,
   UI_SCALE_MODES,
   UI_SOUND_EVENTS,
   UI_TWEEN_KINDS,
@@ -635,6 +638,7 @@ export {
   uiDocumentsForRuntime,
   uiItemKeyProblem,
   uiTextPlaceholders,
+  uiImageRectProblem,
   validateUiDocument,
   validateUiDocuments,
   validateUiReferences,
@@ -642,7 +646,7 @@ export {
   validateUiTheme,
   validateUiThemes,
 } from './ui-documents';
-export type { RuntimeUiDocumentRow, UiAction, UiBindable, UiBinding, UiColor, UiDocument, UiDocumentRefs, UiEasing, UiEngineAction, UiIcon, UiScalar, UiScaleMode, UiSounds, UiStyle, UiStyleValues, UiTheme, UiTween, UiTweenKind, UiWidget, UiWidgetType, UiWorldAnchor } from './ui-documents';
+export type { RuntimeUiDocumentRow, UiAction, UiBindable, UiBinding, UiColor, UiDocument, UiDocumentRefs, UiEasing, UiEngineAction, UiIcon, UiImageRect, UiScalar, UiScaleMode, UiSounds, UiStyle, UiStyleValues, UiTheme, UiTween, UiTweenKind, UiWidget, UiWidgetType, UiWorldAnchor } from './ui-documents';
 export { UI_DESCRIPTORS, type UiDescriptors } from './ui-descriptors';
 // Visual effects (content.effects, the effect component) and the effect graph kind.
 export {
@@ -1156,6 +1160,8 @@ export {
   saveWorldMode,
   SAVE_THUMBNAIL_DEFAULT,
   SETTINGS_ENGINE_BINDINGS,
+  SETTINGS_VOLUME_BINDINGS,
+  isVolumeBinding,
   PROJECT_SAVE_FORMAT,
   PROJECT_SAVE_FORMAT_VERSION,
   canonicalSaveSchema,
@@ -1168,6 +1174,7 @@ export {
   type SaveSection,
   type SaveThumbnail,
   type SettingsEngineBinding,
+  type SettingsVolumeBinding,
   type SettingsField,
   type SettingsFieldValue,
 } from './save-schema';

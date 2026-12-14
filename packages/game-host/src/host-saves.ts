@@ -5,7 +5,7 @@
  * it, the game shell's save seam and the UI's slot pictures. Kept apart from
  * `host.ts` so the host only wires it in.
  */
-import { ambientOcclusionOf, renderScaleOf, type Runtime, type SaveSchema, type SaveStorageInfo, type SettingsFieldValue } from '@thirdlight/runtime';
+import { ambientOcclusionOf, renderScaleOf, type Runtime, type SaveSchema, type SaveStorageInfo, type SettingsFieldValue, type SettingsVolumeBinding } from '@thirdlight/runtime';
 
 import type { ShellDeps } from './shell';
 import { createProjectSaveService, memoryProjectSaveBackend, type DeviceStorage, type ProjectSaveBackend, type ProjectSaveService, type ProjectSlotObservation, type ThumbnailCapture } from './project-saves';
@@ -33,7 +33,7 @@ export interface HostSavesConfig {
   readonly pictureWaits: () => boolean;
   /** Apply a player's quality level (false: the project has no such level). */
   readonly setQuality?: (level: string) => boolean;
-  readonly setVolume?: (bus: 'music' | 'sfx' | 'ui', value: number) => void;
+  readonly setVolume?: (bus: SettingsVolumeBinding, value: number) => void;
   /** Apply a player's frame-rate cap (30, 60, 120 or 'none'). */
   readonly setFrameRateCap?: (fps: string) => void;
   /** Apply a player's render settings (AO kind, render scale, dynamic resolution). */

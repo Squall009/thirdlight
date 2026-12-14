@@ -6,8 +6,8 @@
  * used last draws them.
  *
  * The DOM field holds the text, written as typing writes it (its value, then an `input` event), never into the view
- * model or as a UI event: a password stays masked in its field and reaches the scripts only by the field's submit,
- * which carries its length into a frame. The keys are not widgets: no key is in the UI's elements or observation and
+ * model: a password stays masked in its field and reaches the scripts only by the field's submit (its length in a
+ * frame); its change events carry the length alone. The keys are not widgets: no key is in the UI's elements or observation and
  * moving over them sends no focus event.
  */
 import type { HostDom, HostDomNode, UiEdges } from './dom';
@@ -16,6 +16,17 @@ import type { HostDom, HostDomNode, UiEdges } from './dom';
 interface OskNode extends HostDomNode {
   value?: string;
   dispatchEvent?(event: unknown): boolean;
+}
+
+/**
+ * Write a field's text as typing writes it: its value, then its `input` event. The one path for the pad keyboard and
+ * the text an input exercise types.
+ */
+export function writeFieldText(field: OskNode, value: string): void {
+  field.value = value;
+  const g = globalThis as { InputEvent?: new (t: string, o: object) => unknown; Event?: new (t: string, o: object) => unknown };
+  const Ev = g.InputEvent ?? g.Event;
+  if (Ev !== undefined && typeof field.dispatchEvent === 'function') field.dispatchEvent(new Ev('input', { bubbles: true }));
 }
 
 /** The character rows, plain and shifted (each the same length). */
@@ -59,6 +70,8 @@ export interface PadKeyboardDeps {
   readonly submit: () => void;
   /** Close without submitting. */
   readonly close: () => void;
+  /** The text was written (beside the field's `input` event, which a page without events does not raise). */
+  readonly wrote?: () => void;
 }
 
 const setClass = (el: HostDomNode, list: readonly string[]): void => el.setAttribute?.('class', list.filter((c) => c !== '').join(' '));
@@ -189,13 +202,9 @@ export class PadKeyboard {
     this.write(v + ch);
   }
 
-  /** The field's value as typing sets it, then its `input` event. */
   private write(value: string): void {
-    const field = this.deps.field;
-    field.value = value;
-    const g = globalThis as { InputEvent?: new (t: string, o: object) => unknown; Event?: new (t: string, o: object) => unknown };
-    const Ev = g.InputEvent ?? g.Event;
-    if (Ev !== undefined && typeof field.dispatchEvent === 'function') field.dispatchEvent(new Ev('input', { bubbles: true }));
+    writeFieldText(this.deps.field, value);
+    this.deps.wrote?.();
   }
 
   private draw(): void {

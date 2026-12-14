@@ -6,6 +6,7 @@
  * made), never raw CSS from the project.
  */
 import type { UiScaleMode, UiStyle, UiStyleValues, UiTween, UiWidget } from '@thirdlight/runtime';
+import { SLICE_CANVAS_PROP, SLICE_PROP, SLICE_SRC_PROP } from './ui-slice-canvas';
 
 /** The generic font families (the same stacks as the built-in menus). */
 export const GENERIC_FONTS: Readonly<Record<string, string>> = {
@@ -28,6 +29,32 @@ export interface CssAssets {
 const px = (n: number): string => `${Math.round(n * 1000) / 1000}px`;
 const cssUrl = (u: string): string => `url("${u.replace(/["\\\n]/g, '')}")`;
 
+/**
+ * A 9-sliced image drawn across an element (a style's sliced background and an image widget's `slice` both draw
+ * through this): the image's edges kept at their size as the element's border, its middle stretched to fill. The
+ * image and slice are also written as custom properties: the UI layer draws them into a canvas at the element's
+ * device-pixel size and sets that as `--tl-slice-canvas`, which the border image takes over the CSS 9-slice (it
+ * seams at fractional scales); until then the CSS 9-slice draws.
+ */
+export function slicedImageProps(src: string, slice: readonly [number, number, number, number]): CssProp[] {
+  const [t, r, b, l] = slice;
+  const widths = `${px(t)} ${px(r)} ${px(b)} ${px(l)}`;
+  const clean = src.replace(/["\\\n]/g, '');
+  return [
+    ['border-style', 'solid'],
+    ['border-width', widths],
+    [SLICE_SRC_PROP, `"${clean}"`],
+    [SLICE_PROP, `${t} ${r} ${b} ${l}`],
+    ['border-image', `var(${SLICE_CANVAS_PROP}, url("${clean}") ${t} ${r} ${b} ${l} fill / ${widths} stretch)`],
+  ];
+}
+
+/** A style draws a sliced image, in its base or one of its states. */
+export function styleHasSlice(s: UiStyle | undefined): boolean {
+  if (s === undefined) return false;
+  return [s, s.hover, s.focus, s.pressed, s.disabled].some((v) => v?.backgroundImage !== undefined && v.slice !== undefined);
+}
+
 /** One style's declarations (without its states). */
 export function styleDeclarations(s: UiStyleValues, assets: CssAssets): string {
   const d: string[] = [];
@@ -36,10 +63,8 @@ export function styleDeclarations(s: UiStyleValues, assets: CssAssets): string {
   if (s.backgroundImage !== undefined) {
     const url = assets.image(s.backgroundImage);
     if (url !== null) {
-      if (s.slice !== undefined) {
-        const [t, r, b, l] = s.slice;
-        d.push('border-style:solid', `border-width:${px(t)} ${px(r)} ${px(b)} ${px(l)}`, `border-image:${cssUrl(url)} ${t} ${r} ${b} ${l} fill / ${px(t)} ${px(r)} ${px(b)} ${px(l)} stretch`);
-      } else d.push(`background-image:${cssUrl(url)}`, 'background-size:100% 100%', 'background-repeat:no-repeat');
+      if (s.slice !== undefined) d.push(...slicedImageProps(url, s.slice).map(([k, v]) => `${k}:${v}`));
+      else d.push(`background-image:${cssUrl(url)}`, 'background-size:100% 100%', 'background-repeat:no-repeat');
     }
   }
   if (s.opacity !== undefined) d.push(`opacity:${s.opacity}`);
@@ -85,6 +110,7 @@ export const UI_BASE_CSS = `
 .tl-ui__backdrop{position:absolute;inset:0;pointer-events:auto}
 .tl-ui__root{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:0 0}
 .tl-ui-w{box-sizing:border-box}
+:where(.tl-ui *){${SLICE_SRC_PROP}:initial;${SLICE_PROP}:initial;${SLICE_CANVAS_PROP}:initial}
 .tl-ui-button,.tl-ui-input{pointer-events:auto;font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit}
 .tl-ui-input{cursor:text}
 .tl-ui-button.is-disabled{cursor:default}
@@ -92,6 +118,11 @@ export const UI_BASE_CSS = `
 .tl-ui-text.is-nowrap{white-space:pre}
 .tl-ui-icon{display:inline-block;width:1em;height:1em;vertical-align:-0.15em;background-repeat:no-repeat;background-size:100% 100%}
 .tl-ui-bar{position:relative;overflow:hidden}
+.tl-ui-clip{overflow:hidden}
+.tl-ui-clip>*{flex-shrink:0}
+.tl-ui-drag{pointer-events:auto;touch-action:none}
+.tl-ui-ghost{position:absolute;margin:0;opacity:0.8;z-index:1000}
+.tl-ui-ghost,.tl-ui-ghost *{pointer-events:none !important}
 .tl-ui-bar__fill{position:absolute;left:0;top:0;width:100%;height:100%}
 .tl-ui-anchored{position:absolute}
 .tl-ui-anchored.is-offscreen{display:none}

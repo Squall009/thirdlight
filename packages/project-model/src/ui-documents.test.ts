@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ModelErrorV2 } from './errors';
-import { canonicalUiDocument, uiAssetRefs, uiDocumentsForRuntime, validateUiDocument, validateUiReferences, validateUiTheme, UI_LIMITS, type UiDocument, type UiTheme } from './ui-documents';
+import { canonicalUiDocument, uiAssetRefs, uiImageRectProblem, uiDocumentsForRuntime, validateUiDocument, validateUiReferences, validateUiTheme, UI_LIMITS, type UiDocument, type UiTheme } from './ui-documents';
 
 const doc = (over: Partial<UiDocument> = {}): UiDocument => ({
   uiDocumentId: 'hud',
@@ -57,6 +57,36 @@ describe('UI documents: shape and limits', () => {
     }
   });
 
+  it('an input\'s change, cancel and keys; a submit action names an input with an onSubmit of the document', () => {
+    const form = (over: Record<string, unknown> = {}, action: unknown = { do: 'submit', input: 'user' }): UiDocument =>
+      doc({
+        root: {
+          type: 'stack',
+          children: [
+            { id: 'user', type: 'input', value: { bind: 'login.user' }, onSubmit: { do: 'event', name: 'user' }, onChange: { do: 'event', name: 'typed' }, onCancel: [{ do: 'event', name: 'gone' }, { do: 'hide', doc: 'hud' }], keys: ['ArrowUp', 'Tab', 'F12'], ...over },
+            { id: 'bare', type: 'input' },
+            { id: 'go', type: 'button', text: 'Log in', onClick: action as never },
+          ],
+        },
+      });
+    expect(errs(form())).toEqual([]);
+    expect(canonicalUiDocument(form()).root.children![0]!.keys).toEqual(['ArrowUp', 'Tab', 'F12']);
+    const at = (d: UiDocument): string[] => errs(d).map((e) => `${e.code} ${e.path}`);
+    // Character keys, Enter and Escape are the field's own; at most 8.
+    expect(at(form({ keys: ['KeyA'] }))).toEqual(['field_value /root/children/0/keys/0']);
+    expect(at(form({ keys: ['Enter'] }))).toEqual(['field_value /root/children/0/keys/0']);
+    expect(at(form({ keys: ['Escape'] }))).toEqual(['field_value /root/children/0/keys/0']);
+    expect(at(form({ keys: [] }))).toEqual(['field_value /root/children/0/keys']);
+    expect(at(form({ keys: Array(9).fill('Tab') }))).toEqual(['field_value /root/children/0/keys']);
+    expect(at(form({ onChange: { do: 'nope' } }))).toEqual(['field_value /root/children/0/onChange/do']);
+    // The submit action: an input of this document that has an onSubmit.
+    expect(at(form({}, { do: 'submit', input: 'bare' }))).toEqual(['reference_missing /root/children/2/onClick/input']);
+    expect(at(form({}, { do: 'submit', input: 'go' }))).toEqual(['reference_missing /root/children/2/onClick/input']);
+    expect(at(form({}, { do: 'submit', input: 'nobody' }))).toEqual(['reference_missing /root/children/2/onClick/input']);
+    expect(at(form({}, { do: 'submit' }))).toEqual(['field_value /root/children/2/onClick/input']);
+    expect(at(form({}, { do: 'submit', input: 'user', value: 1 }))).toEqual(['field_unexpected /root/children/2/onClick/value']);
+  });
+
   it('refuses unknown fields, bad values, bad bindings and broken local references', () => {
     const cases: [string, unknown][] = [
       ['unknown field', doc({ root: { type: 'panel', colour: 'red' } as never })],
@@ -89,6 +119,24 @@ describe('UI documents: shape and limits', () => {
 
   it('a size axis and a bar\'s start angle may read the view model', () => {
     expect(errs(doc({ root: { type: 'panel', children: [{ type: 'panel', size: [{ bind: 'hud.w' }, 12] }, { type: 'bar', value: 0.5, shape: 'radial', startAngle: { bind: 'hud.angle' }, size: [null, { bind: '$item.h' }] }] } }))).toEqual([]);
+  });
+
+  it('an image shows a region of its texture (rect, or a binding to one) by the rule an icon\'s rect keeps; not with slice, tint or a save slot', () => {
+    const img = (over: Record<string, unknown>) => doc({ root: { type: 'image', image: 'tex', ...over } as never });
+    expect(errs(img({ rect: [0, 32, 16, 16] }))).toEqual([]);
+    expect(errs(img({ rect: { bind: '$item.cell' }, fit: 'contain' }))).toEqual([]);
+    const path = (e: ModelErrorV2[]): string[] => e.map((x) => x.path);
+    for (const bad of [[0, 0, 0, 16], [0, 0, 16, 0], [0, 0, 16], [-1, 0, 16, 16], [0, 0, UI_LIMITS.px + 1, 16], 'a']) {
+      expect(path(errs(img({ rect: bad }))), JSON.stringify(bad)).toEqual(['/root/rect']);
+      // The same rule for an icon's rect (one check, so a cell a document can name is a cell an image can show).
+      expect(path(errs(doc({ icons: { star: { asset: 'tex-star', rect: bad as never } } }))), JSON.stringify(bad)).toEqual(['/icons/star/rect']);
+      expect(uiImageRectProblem(bad)).not.toBeNull();
+    }
+    expect(uiImageRectProblem([0, 0, 1, 1])).toBeNull();
+    expect(path(errs(img({ rect: [0, 0, 8, 8], slice: [2, 2, 2, 2] })))).toEqual(['/root/rect']);
+    expect(path(errs(img({ rect: [0, 0, 8, 8], tint: '#fff' })))).toEqual(['/root/rect']);
+    expect(path(errs(doc({ root: { type: 'image', saveSlot: 1, rect: [0, 0, 8, 8] } })))).toEqual(['/root/rect']);
+    expect(path(errs(img({ rect: { bind: 'a b' } })))).toEqual(['/root/rect/bind']);
   });
 
   it('keeps the engine limits: widgets, depth and bytes', () => {
@@ -171,6 +219,23 @@ describe('bindable offset, opacity and rotation; list keys; scale modes', () => 
     expect(errs(docWith({ type: 'panel' }, { reference: [1920, 1080], mode: 'expand' }))).toEqual([]);
     expect(errs(docWith({ type: 'list', items: { bind: 'slots' }, itemKey: '$item.id', template: { type: 'text', text: 'x' } }, { reference: [1920, 1080], mode: 'stretch' })).map((e) => e.path).sort()).toEqual(['/root/itemKey', '/scale/mode']);
     expect(errs(docWith({ type: 'text', text: 'x', itemKey: 'id' })).map((e) => e.path)).toEqual(['/root/itemKey']);
+  });
+  it('any widget with an id may be draggable or a drop target', () => {
+    expect(errs(docWith({ type: 'panel', children: [{ id: 'a', type: 'button', text: 'x', draggable: true, dropTarget: true }, { id: 'b', type: 'image', image: 'tex-a', draggable: false }] }))).toEqual([]);
+    expect(errs(docWith({ type: 'panel', children: [{ type: 'panel', draggable: true }, { type: 'text', text: 'x', dropTarget: true }, { id: 'c', type: 'panel', draggable: 1 }] })).map((e) => e.path).sort()).toEqual(['/root/children/0/id', '/root/children/1/id', '/root/children/2/draggable']);
+  });
+  it('a panel, stack, grid or list clips; a clipped stack or list scrolls (a number or a binding) and may stick to its end', () => {
+    const list = { type: 'list', items: { bind: 'log' }, template: { type: 'text', text: 'x' } };
+    expect(errs(docWith({ type: 'panel', clip: true, children: [{ type: 'grid', columns: 2, clip: true }, { type: 'stack', clip: true, scroll: 40 }, { ...list, clip: true, stickToEnd: true, scroll: { bind: 'log.back' } }] }))).toEqual([]);
+    expect(errs(docWith({ type: 'panel', children: [{ type: 'stack', scroll: 4 }, { ...list, stickToEnd: true }, { type: 'grid', columns: 2, clip: true, scroll: 4 }, { type: 'text', text: 'x', clip: true }, { type: 'stack', clip: 1, scroll: -1 }] })).map((e) => e.path).sort()).toEqual([
+      '/root/children/0/scroll',
+      '/root/children/1/stickToEnd',
+      '/root/children/2/scroll',
+      '/root/children/3/clip',
+      '/root/children/4/clip',
+      '/root/children/4/scroll',
+      '/root/children/4/scroll',
+    ]);
   });
 });
 

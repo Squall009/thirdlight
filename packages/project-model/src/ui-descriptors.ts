@@ -14,7 +14,7 @@
  */
 import type { DescriptorScalar, EnumOption, FieldCondition, FieldDescriptor, JsonFieldDescriptor, ObjectFieldDescriptor } from './descriptors';
 import { INPUT_MAPS } from './input';
-import { UI_EASINGS, UI_LIMITS, UI_SCALE_MODES, UI_TWEEN_KINDS, UI_WIDGET_TYPES } from './ui-documents';
+import { UI_EASINGS, UI_INPUT_KEY_CODES, UI_INPUT_MAX_KEYS, UI_LIMITS, UI_SCALE_MODES, UI_TWEEN_KINDS, UI_WIDGET_TYPES } from './ui-documents';
 
 export interface UiDescriptors {
   /** A UI document's own fields (not its widgets). */
@@ -151,6 +151,9 @@ const WIDGET: ObjectFieldDescriptor = obj('widget', 'Widget', 'One element of a 
   int('columns', 'Columns', 'How many columns.', { group: 'Container', when: when('type', 'grid'), required: true, min: 1, max: 32, default: 2 }),
   int('columns', 'Columns', 'How many columns (a grid list).', { group: 'Container', when: when('type', 'list'), min: 1, max: 32 }),
   vec2('cellSize', 'Cell size', 'Width and height of every cell (absent: equal columns, rows by content).', { group: 'Container', when: when('type', 'grid'), min: 1, max: P, step: 1, unit: 'px', labels: ['w', 'h'] }),
+  bool('clip', 'Clip', 'Children are drawn, clicked and observed only inside this box (needed to scroll).', { group: 'Container', when: when('type', 'panel', 'stack', 'grid', 'list') }),
+  binding('scroll', 'Scroll', 'How far the clipped content is scrolled, px from the start (Stick to end: back from the end) — a number or a view-model path; held inside the content. Focus moved by keys or a pad scrolls the focused child into view until this value changes.', 'number', { group: 'Container', when: when('type', 'stack', 'list') }),
+  bool('stickToEnd', 'Stick to end', 'Scroll counts back from the end: 0 shows the end, as a log that keeps its newest line in view (needs Clip).', { group: 'Container', when: when('type', 'stack', 'list') }),
   json('children', 'Children', 'The child widgets (edited in the hierarchy).', { when: when('type', ...CONTAINERS.filter((t) => t !== 'list')), typedBy: 'uiWidget' }),
   // Text.
   str('text', 'Text', 'Rich text: [b] [i] [color=#…] [size=N] [icon=name], and {path} for view-model values.', { group: 'Text', format: 'multiline', maxLength: UI_LIMITS.textChars, when: when('type', 'text'), required: true, default: 'Text' }),
@@ -161,6 +164,7 @@ const WIDGET: ObjectFieldDescriptor = obj('widget', 'Widget', 'One element of a 
   // Image.
   binding('image', 'Image', 'A texture asset (or a view-model path naming one that some document also uses); or a save slot\'s picture instead (Save slot).', 'texture', { group: 'Image', when: when('type', 'image') }),
   binding('saveSlot', 'Save slot', 'Show a save slot\'s picture instead of a texture: the slot number, or a view-model path holding one (a load screen\'s list item); nothing while the slot has no picture.', 'number', { group: 'Image', when: when('type', 'image') }),
+  four('rect', 'Part', 'Show only this region of the texture (an atlas cell): x, y, width, height in image pixels, or a view-model path holding one; Fit uses its aspect. Not with 9-slice, Tint or Save slot.', 0, UI_LIMITS.px, { group: 'Image', when: when('type', 'image') }),
   four('slice', '9-slice', 'Insets that do not stretch: top, right, bottom, left in image pixels.', 0, 4096, { group: 'Image', when: when('type', 'image') }),
   enm('fit', 'Fit', 'How the image fills the widget.', ['stretch', 'contain', 'cover'], { group: 'Image', when: when('type', 'image'), default: 'stretch' }),
   color('tint', 'Tint', 'Colour the image\'s shape (not with 9-slice).', { group: 'Image', when: when('type', 'image') }),
@@ -182,6 +186,7 @@ const WIDGET: ObjectFieldDescriptor = obj('widget', 'Widget', 'One element of a 
   str('placeholder', 'Placeholder', 'Hint shown while empty.', { group: 'Input', when: when('type', 'input'), maxLength: 256 }),
   int('maxLength', 'Max length', 'The most characters typed.', { group: 'Input', when: when('type', 'input'), min: 1, max: 256, default: 256 }),
   bool('password', 'Password', 'Masked as typed; binds no value; the text reaches the scripts once, in the step of its submit, and recordings, observations, diagnostics and saves keep its length only.', { group: 'Input', when: when('type', 'input') }),
+  { type: 'list', key: 'keys', label: 'Keys passed on', tooltip: `Keys the field passes on to scripts as key events while it types (up to ${UI_INPUT_MAX_KEYS}): arrows, Tab, PageUp/PageDown, Home, End, F1–F12.`, group: 'Input', when: when('type', 'input'), item: { type: 'enum', key: '*', label: 'Key', tooltip: 'A KeyboardEvent.code.', options: opts(UI_INPUT_KEY_CODES, {}) }, minItems: 1, maxItems: UI_INPUT_MAX_KEYS } as FieldDescriptor,
   enm('keyboard', 'Pad keyboard', 'Auto: the engine\'s on-screen keyboard opens when the field is used from a gamepad (moved by the stick or D-pad, styled from the theme). Off: the game handles pad typing itself.', ['auto', 'off'], { group: 'Input', when: when('type', 'input'), default: 'auto' }),
   // Style and state.
   json('style', 'Style', 'Styles of the document or its theme (1–4, later ones win).', { group: 'Style', typedBy: 'uiStyleRef' }),
@@ -192,10 +197,14 @@ const WIDGET: ObjectFieldDescriptor = obj('widget', 'Widget', 'One element of a 
   binding('rotation', 'Rotation', `Degrees clockwise about the pivot (the centre in a stack, grid or list), −${UI_LIMITS.degrees}–${UI_LIMITS.degrees} — a number or a view-model path.`, 'number', { group: 'State' }),
   // Focus and events.
   bool('focusable', 'Focusable', 'Keyboard/gamepad focus can land here (buttons and inputs are focusable unless off).', { group: 'Focus' }),
+  bool('draggable', 'Draggable', 'The pointer can drag it onto a drop target of this document: dragstart, then drop or dragcancel UI events (needs an id; off while disabled; no gamepad drag).', { group: 'Focus' }),
+  bool('dropTarget', 'Drop target', 'A dragged widget of this document can be dropped here: a drop UI event naming both (needs an id; off while disabled).', { group: 'Focus' }),
   sounds('for this widget (over its styles\' and the document\'s)'),
   NAV,
   actions('onClick', 'On click', 'What a click (or Enter / pad A) does: raise an event, an engine action, show/hide a document, play a tween, a dialogue input.', { when: when('type', 'button') }),
-  actions('onSubmit', 'On submit', 'What Enter in the input does (an event carries the text).', { when: when('type', 'input') }),
+  actions('onSubmit', 'On submit', 'What Enter in the input (or a submit action naming it) does (an event carries the text).', { when: when('type', 'input') }),
+  actions('onChange', 'On change', 'What a change of the text does, at most once a frame and before a submit, cancel or blur (an event carries the text; a password\'s its length only).', { when: when('type', 'input') }),
+  actions('onCancel', 'On cancel', 'What Escape in the input (or closing the pad keyboard without done) does (an event carries the text; a password\'s its length only).', { when: when('type', 'input') }),
   actions('onFocus', 'On focus', 'What getting the focus does.'),
   WORLD_ANCHOR,
 ]);
@@ -204,7 +213,7 @@ const WIDGET: ObjectFieldDescriptor = obj('widget', 'Widget', 'One element of a 
 
 const ICON = obj('icon', 'Icon', 'A glyph for rich text ([icon=name]): a texture, or a part of it.', [
   texture('asset', 'Texture', 'The texture holding the icon.', { required: true }),
-  four('rect', 'Part', 'x, y, width, height in image pixels (absent: the whole image).', 0, 16_384),
+  four('rect', 'Part', 'x, y, width, height in image pixels (absent: the whole image).', 0, UI_LIMITS.px),
 ]);
 
 const DOCUMENT: ObjectFieldDescriptor = obj('document', 'UI document', 'A HUD, menu or screen drawn over the game view.', [

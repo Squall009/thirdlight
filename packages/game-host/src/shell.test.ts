@@ -196,10 +196,12 @@ describe('the game shell controller', () => {
     const first = harness({}, { setVolume: (b, v) => volumes.push(`${b}=${v}`) });
     first.ctl.engine({ do: 'engine', action: 'setSetting', setting: 'music', step: -1 });
     first.ctl.engine({ do: 'engine', action: 'setSetting', setting: 'sfx', value: 0.25 });
-    expect(volumes).toEqual(['music=0.9', 'sfx=0.25']);
+    first.ctl.engine({ do: 'engine', action: 'setSetting', setting: 'master', value: 0.5 });
+    first.ctl.engine({ do: 'engine', action: 'setSetting', setting: 'voice', step: -2 });
+    expect(volumes).toEqual(['music=0.9', 'sfx=0.25', 'master=0.5', 'voice=0.8']);
     const again = harness({}, { storage: { get: (k) => first.kv.get(k) ?? null, set: () => undefined, remove: () => undefined }, setVolume: (b, v) => volumes.push(`again ${b}=${v}`) });
-    expect((again.ctl.values()['volumes'] as Record<string, number>)['music']).toBe(0.9);
-    expect(volumes.slice(2)).toEqual(['again music=0.9', 'again sfx=0.25', 'again ui=1']);
+    expect(again.ctl.values()['volumes']).toEqual({ master: 0.5, music: 0.9, sfx: 0.25, ui: 1, voice: 0.8 });
+    expect(volumes.slice(4)).toEqual(['again master=0.5', 'again music=0.9', 'again sfx=0.25', 'again ui=1', 'again voice=0.8']);
     const held = harness({});
     held.ctl.start();
     held.state.allowed = false;

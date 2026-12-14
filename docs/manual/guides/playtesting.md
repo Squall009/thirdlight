@@ -42,13 +42,33 @@ There is no editor path: the runner is a command-line and MCP tool.
    worker and on one thread; `--scene` and `--mode` start somewhere else;
    `--variables vars.json` gives scripts `ctx.save` values at the start;
    `--out result.json` keeps the result.
-4. **From an AI tool**: `tl_playtest {frames, observe: {fields, atSteps}, runs, threads}`
+4. **From an AI tool**: `tl_playtest {frames, observe: {fields, atSteps, uiValues}, runs, threads}`
    does the same.
 5. **A bot that decides as it plays**: `--driver bot.mjs`, a module in the
    game folder whose default export `async (game) => result` calls
    `game.step(frames)` (returns the observation after them), `game.wait(n)`,
    `game.observe()` and `game.log(text)`. Drivers run from the command
    line only, and they are game code: keep them in the game's repository.
+6. **A large UI view model**: an observation carries `ui.values` only while
+   the whole view model fits 4 KiB (else only its key names in
+   `ui.valueKeys`). Name the keys you check: `observe: {uiValues: ["inv",
+   "hub"]}` in the spec (`--ui-values inv,hub`) puts them in every
+   observation whatever the model's size, and a driver asks per call with
+   `game.observe({uiValues: [...]})` or `game.wait(n, {uiValues: [...]})`
+   (instead of the spec's). The limits are `tl_game_observe`'s: 1–16
+   top-level keys of 1–64 characters; a key not returned is named in
+   `ui.valuesLeftOut`.
+
+7. **Typing into a form**: a frame's `text` (1–256 characters) is typed at
+   the end of the focused UI text input on the frame's first step, after its
+   click, as typing writes it (the pad keyboard's field, else the field a
+   click focused, else the focused document's focused input): `[{ "stepOffset":
+   0, "text": "pilot" }, { "stepOffset": 10, "ui": ["down"] }, { "stepOffset":
+   20, "text": "hunter2" }]`. The input's change events follow, and a
+   recording holds only those (a password's by length), never the text; the
+   exercise's result and each run report `typed` (the characters typed). With
+   no input focused nothing is typed and the play's Problems says so. A
+   replay never types: it replays the events.
 
 **Step by step by hand.** In a running Play, `tl_input_exercise` with
 `restart: true` starts the run over and applies its frames from the first

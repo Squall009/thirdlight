@@ -1,4 +1,4 @@
-# Types (ProbeGridBox to UiStyle)
+# Types (ProbeGridBox to UiScaleMode)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -735,7 +735,7 @@ Declared in `packages/project-model/src/save-schema.ts`.
 
 ```ts
 /** Engine settings a settings field may drive (the host applies them). */
-const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution"];
+const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution", "master", "voice"];
 ```
 
 <a id="type-settings-engine-binding"></a>
@@ -763,7 +763,7 @@ interface SettingsField {
   /** enum: the choices. */
   values?: string[];
   /**
-   * An engine setting this field drives (music/sfx/ui: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own); frameRateCap: an enum of 30/60/120/none;
+   * An engine setting this field drives (master/music/sfx/ui/voice: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own); frameRateCap: an enum of 30/60/120/none;
    * ambientOcclusion: an enum of off/ssao/gtao; renderScale: a number within 0.5–1; dynamicResolution: a bool).
    */
   engine?: SettingsEngineBinding;
@@ -1380,7 +1380,12 @@ type UiAction =
    * or `value`), skip (toggle skipping seen lines), auto (toggle
    * auto-advance), backlog (toggle the backlog view).
    */
-  | { do: 'dialogue'; input: UiDialogueInput; value?: number };
+  | { do: 'dialogue'; input: UiDialogueInput; value?: number }
+  /**
+   * Submit a text input of this document (`input`: its id; one in the same list item first): its `onSubmit` runs with
+   * its text as Enter would (a password's once, secret), without taking the focus from where it is.
+   */
+  | { do: 'submit'; input: string };
 ```
 
 <a id="type-ui-bindable"></a>
@@ -1515,8 +1520,18 @@ Declared in `packages/project-model/src/ui-documents.ts`.
 interface UiIcon {
   asset: string;
   /** [x, y, width, height] in image pixels (absent: the whole image). */
-  rect?: [number, number, number, number];
+  rect?: UiImageRect;
 }
+```
+
+<a id="type-ui-image-rect"></a>
+### UiImageRect
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** A region of a texture: [x, y, width, height] in image pixels (an icon's or an image widget's `rect`). */
+type UiImageRect = [number, number, number, number];
 ```
 
 <a id="type-ui-scalar"></a>
@@ -1535,34 +1550,4 @@ Declared in `packages/project-model/src/ui-documents.ts`.
 
 ```ts
 type UiScaleMode = 'fit' | 'width' | 'height' | 'cover' | 'expand';
-```
-
-<a id="type-ui-sounds"></a>
-### UiSounds
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-/** Sounds a widget plays on the `ui` bus (audio assets): a click (any activation), the pointer coming over it, the focus moving to it. */
-interface UiSounds {
-  click?: string;
-  hover?: string;
-  focus?: string;
-}
-```
-
-<a id="type-ui-style"></a>
-### UiStyle
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-interface UiStyle extends UiStyleValues {
-  /** The sounds of the widgets in this style (under a widget's own). */
-  sounds?: UiSounds;
-  hover?: UiStyleValues;
-  focus?: UiStyleValues;
-  pressed?: UiStyleValues;
-  disabled?: UiStyleValues;
-}
 ```

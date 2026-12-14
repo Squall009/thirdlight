@@ -1,7 +1,7 @@
 import { type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { makeDiagnosticsRequest, makeInputRelayRequest, makePlayStarted, playSnapshotPath, makeScreenshotRequest, parseAdminNoArgsBody, parseDiagnosticsRequest, parseInputRelayRequest, parsePlayStartRequest, parseScreenshotRequest, parseStrictJsonBytes, SCREENSHOT_DATA_URL_MAX, sessionError, statusFor, WS_OUT_FRAME_MAX, makeGameControlRequest, makeGameObserveRequest, parseGameControlRequest, parseGameObserveRequest, relayAnswerWithinMs, GAME_CONTROL_BODY_MAX_BYTES, GAME_OBSERVE_BODY_MAX_BYTES, type RuntimeSnapshotDoc, type SessionError } from '@thirdlight/protocol';
+import { makeDiagnosticsRequest, makeInputRelayRequest, makePlayStarted, playSnapshotPath, makeScreenshotRequest, parseAdminNoArgsBody, parseDiagnosticsRequest, parseInputRelayRequest, relayTypedField, parsePlayStartRequest, parseScreenshotRequest, parseStrictJsonBytes, SCREENSHOT_DATA_URL_MAX, sessionError, statusFor, WS_OUT_FRAME_MAX, makeGameControlRequest, makeGameObserveRequest, parseGameControlRequest, parseGameObserveRequest, relayAnswerWithinMs, GAME_CONTROL_BODY_MAX_BYTES, GAME_OBSERVE_BODY_MAX_BYTES, type RuntimeSnapshotDoc, type SessionError } from '@thirdlight/protocol';
 import { type CommandError, type QueryResult, type WorkspaceService } from '@thirdlight/workspace';
 import type { MissingPlayFile, NetEndpoint } from '@thirdlight/project-model';
 import { netPlayerEndpointIds } from '@thirdlight/project-model/net-endpoints';
@@ -751,6 +751,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
         buildId: rec.buildId,
         appliedFromStep: outcome.appliedFromStep,
         appliedToStep: outcome.appliedToStep,
+        ...relayTypedField(parsedReq.request.frames),
         inputMode: 'test',
         clearedAt: new Date(nowMs()).toISOString(),
       });
@@ -758,13 +759,8 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
     }
     const code = outcome.code;
     const cls = code === 'input_relay_conflict' ? 'conflict' : 'unavailable';
-    sendError(
-      res,
-      sessionError(code, cls, `input relay ${code === 'input_relay_timeout' ? 'timed out' : 'failed'}`, {
-        ...(outcome.cause !== undefined ? { cause: outcome.cause } : {}),
-      }),
-      statusFor(cls),
-    );
+    const message = `input relay ${code === 'input_relay_timeout' ? 'timed out' : 'failed'}`;
+    sendError(res, sessionError(code, cls, message, outcome.cause !== undefined ? { cause: outcome.cause } : {}), statusFor(cls));
   };
 
   /**

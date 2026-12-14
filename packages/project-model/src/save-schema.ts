@@ -26,7 +26,7 @@
  * - `thumbnail`: the size and format of a slot's optional picture of the view;
  * - `settings`: the fields of the project settings document the game's own
  *   settings screen writes (with defaults); a field may be bound to an engine
- *   setting (music/sfx/ui volume, quality, the frame-rate cap) the host applies.
+ *   setting (master/music/sfx/ui/voice volume, quality, the frame-rate cap) the host applies.
  *
  * Pure: no I/O.
  */
@@ -99,8 +99,12 @@ export const SAVE_SECTIONS = ['grid', 'materials', 'spawned', 'storage', 'enviro
 export type SaveSection = (typeof SAVE_SECTIONS)[number];
 
 /** Engine settings a settings field may drive (the host applies them). */
-export const SETTINGS_ENGINE_BINDINGS = ['music', 'sfx', 'ui', 'quality', 'frameRateCap', 'ambientOcclusion', 'renderScale', 'dynamicResolution'] as const;
+export const SETTINGS_ENGINE_BINDINGS = ['music', 'sfx', 'ui', 'quality', 'frameRateCap', 'ambientOcclusion', 'renderScale', 'dynamicResolution', 'master', 'voice'] as const;
 export type SettingsEngineBinding = (typeof SETTINGS_ENGINE_BINDINGS)[number];
+/** The bindings that are a volume (a number 0–1): the master over every bus, and each bus. */
+export const SETTINGS_VOLUME_BINDINGS = ['master', 'music', 'sfx', 'ui', 'voice'] as const satisfies readonly SettingsEngineBinding[];
+export type SettingsVolumeBinding = (typeof SETTINGS_VOLUME_BINDINGS)[number];
+export const isVolumeBinding = (b: unknown): b is SettingsVolumeBinding => (SETTINGS_VOLUME_BINDINGS as readonly unknown[]).includes(b);
 
 export interface SaveMigration {
   /** The version this migration upgrades from (to `from + 1`). */
@@ -129,7 +133,7 @@ export interface SettingsField {
   /** enum: the choices. */
   values?: string[];
   /**
-   * An engine setting this field drives (music/sfx/ui: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own); frameRateCap: an enum of 30/60/120/none;
+   * An engine setting this field drives (master/music/sfx/ui/voice: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own); frameRateCap: an enum of 30/60/120/none;
    * ambientOcclusion: an enum of off/ssao/gtao; renderScale: a number within 0.5–1; dynamicResolution: a bool).
    */
   engine?: SettingsEngineBinding;
@@ -329,7 +333,7 @@ export function settingsDocumentOf(fields: readonly SettingsField[], stored: unk
 
 /** A field with the implied 0–1 range of a volume binding. */
 export function effectiveField(f: SettingsField): SettingsField {
-  return f.engine === 'music' || f.engine === 'sfx' || f.engine === 'ui' ? { ...f, min: f.min ?? 0, max: f.max ?? 1 } : f;
+  return isVolumeBinding(f.engine) ? { ...f, min: f.min ?? 0, max: f.max ?? 1 } : f;
 }
 
 /**
