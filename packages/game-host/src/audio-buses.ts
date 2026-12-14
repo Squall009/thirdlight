@@ -15,7 +15,7 @@
  * `underwater.muffle` on a log scale. A context without filters (an old
  * browser's, a test's) plays unfiltered.
  */
-import type { AudioContextLike, AudioNodeLike, GainNodeLike } from './audio';
+import type { AudioBus, AudioContextLike, AudioNodeLike, GainNodeLike } from './audio';
 
 /** The cutoff that passes everything (Hz): the top of hearing. */
 export const MUFFLE_OPEN_HZ = 20000;
@@ -52,7 +52,7 @@ export interface BusGains {
 
 /** The mixer graph made in a context: its buses, the music duck, and the listener's muffle (set as the listener moves). */
 export interface MixerGraph {
-  readonly buses: Record<'master' | 'music' | 'sfx' | 'ui' | 'voice', GainNodeLike>;
+  readonly buses: Record<AudioBus, GainNodeLike>;
   readonly duck: GainNodeLike;
   /** The low-passes on the sfx and voice buses (empty: the context makes no filter). */
   readonly filters: readonly BiquadFilterLike[];

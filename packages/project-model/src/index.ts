@@ -1156,6 +1156,8 @@ export {
   saveWorldMode,
   SAVE_THUMBNAIL_DEFAULT,
   SETTINGS_ENGINE_BINDINGS,
+  SETTINGS_VOLUME_BINDINGS,
+  isVolumeBinding,
   PROJECT_SAVE_FORMAT,
   PROJECT_SAVE_FORMAT_VERSION,
   canonicalSaveSchema,
@@ -1168,6 +1170,7 @@ export {
   type SaveSection,
   type SaveThumbnail,
   type SettingsEngineBinding,
+  type SettingsVolumeBinding,
   type SettingsField,
   type SettingsFieldValue,
 } from './save-schema';

@@ -166,6 +166,31 @@ describe('audio owner: script sound handles', () => {
   });
 });
 
+describe('audio owner: the master', () => {
+  it('the master gain is the player\'s master × the scripts\' master, 0 while muted; the observation reports it beside the buses', async () => {
+    const { owner, master, sfx } = await ready();
+    owner.setVolume!('master', 0.5);
+    expect(master.gain.value).toBeCloseTo(0.5, 12);
+    owner.command!({ op: 'bus', stepIndex: 1, bus: 'master', volume: 0.5, seconds: 0 });
+    expect(master.gain.value).toBeCloseTo(0.25, 12);
+    // The buses under it are untouched by the master's mix.
+    expect(sfx.gain.value).toBe(1);
+    owner.setVolume!('master', 0.8);
+    expect(master.gain.value).toBeCloseTo(0.4, 12);
+    expect(Object.keys(owner.observeAudio!()!.buses)).toEqual(['sfx', 'music', 'voice', 'ui', 'master']);
+    expect(owner.observeAudio!()!.buses.master).toBeCloseTo(0.4, 4);
+    owner.setMuted(true);
+    expect(master.gain.value).toBe(0);
+    expect(owner.observeAudio!()!.buses.master).toBe(0);
+    owner.setMuted(false);
+    expect(master.gain.value).toBeCloseTo(0.4, 12);
+    owner.command!({ op: 'reset', stepIndex: 2 });
+    expect(master.gain.value).toBeCloseTo(0.8, 12);
+    owner.setVolume!('voice', 0.3);
+    expect(owner.observeAudio!()!.buses.voice).toBeCloseTo(0.3, 4);
+  });
+});
+
 describe('audio owner: positional sound', () => {
   it('a positional voice goes through an equal-power panner; the listener is the camera; right of it pans right, farther is quieter; it follows its entity', async () => {
     const { f, owner, sfx } = await ready();

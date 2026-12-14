@@ -735,7 +735,7 @@ Declared in `packages/project-model/src/save-schema.ts`.
 
 ```ts
 /** Engine settings a settings field may drive (the host applies them). */
-const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution"];
+const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution", "master", "voice"];
 ```
 
 <a id="type-settings-engine-binding"></a>
@@ -763,7 +763,7 @@ interface SettingsField {
   /** enum: the choices. */
   values?: string[];
   /**
-   * An engine setting this field drives (music/sfx/ui: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own); frameRateCap: an enum of 30/60/120/none;
+   * An engine setting this field drives (master/music/sfx/ui/voice: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own); frameRateCap: an enum of 30/60/120/none;
    * ambientOcclusion: an enum of off/ssao/gtao; renderScale: a number within 0.5–1; dynamicResolution: a bool).
    */
   engine?: SettingsEngineBinding;

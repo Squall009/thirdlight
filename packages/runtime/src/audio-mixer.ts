@@ -38,6 +38,9 @@ export type { AudioFinishedEvent, AudioMusicState, AudioPlayOptions, AudioStinge
 /** The mixer buses a sound plays on (the player's settings screen sets each; scripts mix on top). */
 export type AudioBusName = 'sfx' | 'music' | 'voice' | 'ui';
 export const AUDIO_BUS_NAMES: readonly AudioBusName[] = Object.freeze(['sfx', 'music', 'voice', 'ui']);
+/** What a script may mix: every bus, and the master over them all. */
+export type AudioMixBusName = AudioBusName | 'master';
+export const AUDIO_MIX_BUS_NAMES: readonly AudioMixBusName[] = Object.freeze([...AUDIO_BUS_NAMES, 'master']);
 
 /** The distance models a positional sound (a script's, an audio source's) fades by (the Web Audio PannerNode's). */
 export type AudioDistanceModel = 'linear' | 'inverse' | 'exponential';
@@ -106,8 +109,8 @@ export type AudioCommand =
   | { readonly op: 'music'; readonly stepIndex: number; readonly assetId: string | null; readonly fade: number; readonly release?: true }
   /** The music duck: the track's level (1 = not ducked), reached over `seconds`. `bus: 'sfx'` ducks the SFX bus instead (dialogue voice). */
   | { readonly op: 'duck'; readonly stepIndex: number; readonly level: number; readonly seconds: number; readonly bus?: 'sfx' }
-  /** A script's mix on one bus (on top of the player's volume), reached over `seconds`. */
-  | { readonly op: 'bus'; readonly stepIndex: number; readonly bus: AudioBusName; readonly volume: number; readonly seconds: number }
+  /** A script's mix on one bus or the master (on top of the player's volume), reached over `seconds`. */
+  | { readonly op: 'bus'; readonly stepIndex: number; readonly bus: AudioMixBusName; readonly volume: number; readonly seconds: number }
   /** A new run: every script voice stops, the music goes back to the flow, the duck and the mix to 1. */
   | { readonly op: 'reset'; readonly stepIndex: number };
 
@@ -245,7 +248,8 @@ export class AudioMixer {
   /** The SFX duck (dialogue voice ducks effects too), like the music's. */
   private readonly sfxDucks = new Map<string, { level: number; fade: number }>();
   private sfxDuckLevel = 1;
-  private readonly busMix = new Map<AudioBusName, Ramp>();
+  /** Only the buses a script set (the master too): a mix never set stays out of the state, so earlier digests hold. */
+  private readonly busMix = new Map<AudioMixBusName, Ramp>();
   /** Something scripts did (the digest and observation include the mixer only then). */
   private used = false;
 
@@ -445,17 +449,18 @@ export class AudioMixer {
   }
 
   setBusVolume(bus: unknown, volume: unknown, seconds?: unknown): void {
-    if (bus !== 'sfx' && bus !== 'music' && bus !== 'voice' && bus !== 'ui') return;
+    if (!(AUDIO_MIX_BUS_NAMES as readonly unknown[]).includes(bus)) return;
+    const name = bus as AudioMixBusName;
     this.used = true;
     const to = clamp(num(volume, 1), 0, 1);
     const steps = this.steps(clamp(num(seconds, 0), 0, AUDIO_FADE_MAX_SECONDS));
-    const cur = this.busVolume(bus);
-    this.busMix.set(bus, { from: cur, to, steps, elapsed: 0 });
-    this.push({ op: 'bus', stepIndex: this.stepOf(), bus, volume: to, seconds: steps / this.hz });
+    const cur = this.busVolume(name);
+    this.busMix.set(name, { from: cur, to, steps, elapsed: 0 });
+    this.push({ op: 'bus', stepIndex: this.stepOf(), bus: name, volume: to, seconds: steps / this.hz });
   }
 
   busVolume(bus: unknown): number {
-    const r = this.busMix.get(bus as AudioBusName);
+    const r = this.busMix.get(bus as AudioMixBusName);
     return r === undefined ? 1 : rampValue(r);
   }
 

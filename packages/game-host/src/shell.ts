@@ -17,7 +17,7 @@
  * scene, whether Continue has a save, each slot's state, the last note, the
  * volumes, the quality and the frame-rate cap.
  */
-import { DEFAULT_QUALITY_LEVELS, FRAME_RATE_CAPS, frameRateCapOf, type UiAction } from '@thirdlight/runtime';
+import { DEFAULT_QUALITY_LEVELS, FRAME_RATE_CAPS, SETTINGS_VOLUME_BINDINGS, frameRateCapOf, isVolumeBinding, type SettingsVolumeBinding, type UiAction } from '@thirdlight/runtime';
 
 import type { UiEdges } from './dom';
 import type { HostDom, HostDomNode } from './dom';
@@ -82,7 +82,7 @@ export interface ShellDeps {
   readonly modePauseScreen: () => string | undefined;
   /** The engine's pause panel (Resume only), made on first use (null: no DOM). */
   readonly pausePanel: () => { show(): void; hide(): void; readonly shown: boolean; handleEdges(e: { up: boolean; down: boolean; submit: boolean; cancel: boolean }): void } | null;
-  readonly setVolume?: (bus: 'music' | 'sfx' | 'ui', value: number) => void;
+  readonly setVolume?: (bus: SettingsVolumeBinding, value: number) => void;
   readonly setQuality?: (q: string) => void;
   /** The project's quality level ids, lowest first, the one a game starts at (absent: the engine's low, medium and high, at high), and the one drawn now (the device's until the player chooses). */
   readonly qualityLevels?: { readonly ids: readonly string[]; readonly start: string; readonly now?: () => string };
@@ -131,7 +131,7 @@ export function createShellController(deps: ShellDeps): ShellController {
   let note = '';
   let disposed = false;
   const settingsKey = `${deps.namespace}:shell-settings`;
-  let volumes = { music: 1, sfx: 1, ui: 1 };
+  let volumes: Record<SettingsVolumeBinding, number> = { master: 1, music: 1, sfx: 1, ui: 1, voice: 1 };
   // The levels a quality setting steps through (the project's, else the engine's).
   const qualities: readonly string[] = deps.qualityLevels?.ids ?? DEFAULT_QUALITY_LEVELS.map((l) => l.id);
   /** The level the player chose (null: none, the one drawn shows). */
@@ -143,7 +143,7 @@ export function createShellController(deps: ShellDeps): ShellController {
     const raw = deps.storage?.get(settingsKey) ?? null;
     if (raw !== null && raw.length < 4096) {
       const v = JSON.parse(raw) as { volumes?: Record<string, unknown>; quality?: unknown; frameRateCap?: unknown };
-      for (const k of ['music', 'sfx', 'ui'] as const) {
+      for (const k of SETTINGS_VOLUME_BINDINGS) {
         const x = v.volumes?.[k];
         if (typeof x === 'number' && x >= 0 && x <= 1) {
           volumes[k] = x;
@@ -286,7 +286,7 @@ export function createShellController(deps: ShellDeps): ShellController {
     if (problem === null) note = `Saving to slot ${slot}…`;
     else stored(problem);
   };
-  const setVolume = (k: 'music' | 'sfx' | 'ui', v: number): void => {
+  const setVolume = (k: SettingsVolumeBinding, v: number): void => {
     volumes = { ...volumes, [k]: Math.round(Math.min(1, Math.max(0, v)) * 100) / 100 };
     deps.setVolume?.(k, volumes[k]);
     keepSettings();
@@ -370,7 +370,7 @@ export function createShellController(deps: ShellDeps): ShellController {
         }
         case 'setSetting': {
           const k = a.setting;
-          if (k === 'music' || k === 'sfx' || k === 'ui') setVolume(k, typeof a.value === 'number' ? a.value : volumes[k] + (a.step ?? 1) * 0.1);
+          if (isVolumeBinding(k)) setVolume(k, typeof a.value === 'number' ? a.value : volumes[k] + (a.step ?? 1) * 0.1);
           else if (k === 'quality') {
             const was = qualityNow();
             const n = qualities.length;

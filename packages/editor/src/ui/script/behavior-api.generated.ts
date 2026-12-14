@@ -358,13 +358,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "setBusVolume",
       "kind": "method",
-      "detail": "(bus: 'sfx' | 'music' | 'voice' | 'ui', volume: number, seconds?: number | undefined): void",
-      "doc": "Mix a bus (sfx, music, voice, ui) to `volume` (0–1) over `seconds` (0), on top of the player's volume setting."
+      "detail": "(bus: 'sfx' | 'music' | 'voice' | 'ui' | 'master', volume: number, seconds?: number | undefined): void",
+      "doc": "Mix a bus (sfx, music, voice, ui) or the master over them all to `volume` (0–1) over `seconds` (0), on top of the player's volume setting."
     },
     {
       "name": "busVolume",
       "kind": "method",
-      "detail": "(bus: 'sfx' | 'music' | 'voice' | 'ui'): number",
+      "detail": "(bus: 'sfx' | 'music' | 'voice' | 'ui' | 'master'): number",
       "doc": "The scripts' mix of a bus now (1 unless set)."
     },
     {

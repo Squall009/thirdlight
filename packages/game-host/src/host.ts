@@ -59,7 +59,7 @@ import {
   type ModeView,
 } from '@thirdlight/runtime';
 import type { ScenePreloader } from './scene-preload';
-import type { NetPort, RuntimeDiagnostics, VoxelWorldPorts } from '@thirdlight/runtime';
+import type { NetPort, RuntimeDiagnostics, SettingsVolumeBinding, VoxelWorldPorts } from '@thirdlight/runtime';
 import { createHostAssets, type HostAssets } from './host-assets';
 import { createHostAudio, type HostAudio, type HostAudioConfig } from './host-audio';
 import type { MenuSample } from '@thirdlight/input';
@@ -1085,7 +1085,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         captureThumbnail: (w, h, type, q) => adapter?.captureThumbnail?.(w, h, type, q) ?? null,
         pictureWaits: () => adapter?.rendererStarting?.() === true,
         ...(config.setQuality !== undefined ? { setQuality: config.setQuality } : {}),
-        ...(config.audio.setVolume !== undefined ? { setVolume: (bus: 'music' | 'sfx' | 'ui', v: number) => config.audio.setVolume?.(bus, v) } : {}),
+        ...(config.audio.setVolume !== undefined ? { setVolume: (bus: SettingsVolumeBinding, v: number) => config.audio.setVolume?.(bus, v) } : {}),
         setFrameRateCap: (fps) => void res.runtime.setFrameRateCap?.(fps),
         setRenderSettings: (s) => adapter?.setRenderSettings?.(s),
         disposed: () => disposed,

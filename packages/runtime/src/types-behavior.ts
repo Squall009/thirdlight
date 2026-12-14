@@ -468,19 +468,20 @@ export interface BehaviorAudio {
    * @graphPure
    */
   musicState(): AudioMusicState;
+  // The bus unions are written out, not named: the graph editor lists a choice in the order its declaration writes it.
   /**
-   * Mix a bus (sfx, music, voice, ui) to `volume` (0–1) over `seconds` (0), on top of the player's volume setting.
+   * Mix a bus (sfx, music, voice, ui) or the master over them all to `volume` (0–1) over `seconds` (0), on top of the player's volume setting.
    * @graphNode Set bus volume
    * @graphDefault volume 1
    * @graphDefault seconds 0
    */
-  setBusVolume(bus: 'sfx' | 'music' | 'voice' | 'ui', volume: number, seconds?: number): void;
+  setBusVolume(bus: 'sfx' | 'music' | 'voice' | 'ui' | 'master', volume: number, seconds?: number): void;
   /**
    * The scripts' mix of a bus now (1 unless set).
    * @graphNode Bus volume
    * @graphPure
    */
-  busVolume(bus: 'sfx' | 'music' | 'voice' | 'ui'): number;
+  busVolume(bus: 'sfx' | 'music' | 'voice' | 'ui' | 'master'): number;
   /**
    * Stop every sound on `bus` (sfx, music, voice, ui; every bus when absent) over `fadeSeconds` (0), whoever started it; on the music bus (or every bus) the scripts' music track is released too. Returns how many sounds it stopped.
    * @graphNode Stop all sounds

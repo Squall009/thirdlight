@@ -42,6 +42,10 @@ describe('the project save schema', () => {
     // A volume binding is a 0–1 number; a default must fit its field.
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'v', type: 'bool', default: true, engine: 'sfx' }] })).toEqual(['/saveSchema/settings/0/engine']);
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'v', type: 'number', default: 2, engine: 'sfx' }] })).toEqual(['/saveSchema/settings/0/default']);
+    // The master and the voice volume are volume bindings like the buses (0–1 implied).
+    expect(problems({ version: 1, slots: 1, settings: [{ key: 'm', type: 'number', default: 0.7, engine: 'master' }, { key: 'v', type: 'number', default: 1, engine: 'voice' }] })).toEqual([]);
+    expect(problems({ version: 1, slots: 1, settings: [{ key: 'm', type: 'number', default: 1.5, engine: 'master' }] })).toEqual(['/saveSchema/settings/0/default']);
+    expect(problems({ version: 1, slots: 1, settings: [{ key: 'v', type: 'enum', values: ['a'], default: 'a', engine: 'voice' }] })).toEqual(['/saveSchema/settings/0/engine']);
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'a', type: 'bool', default: true }, { key: 'a', type: 'bool', default: false }] })).toEqual(['/saveSchema/settings/1/key']);
     // The frame-rate cap is an enum of 30, 60, 120 and none (any of them), never a number field.
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'fps', type: 'enum', values: ['30', '60', 'none'], default: 'none', engine: 'frameRateCap' }] })).toEqual([]);
