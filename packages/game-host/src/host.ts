@@ -1419,8 +1419,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
 
   /** The engine pause panel's targets (keys `pause:<which>`), then the project UI's. */
   const uiHitTargets = (): readonly UiHitTarget[] => {
-    const g = globalThis as { innerWidth?: number; innerHeight?: number };
-    const vp = { width: g.innerWidth ?? 1280, height: g.innerHeight ?? 720 };
+    const vp = { width: (globalThis as { innerWidth?: number }).innerWidth ?? 1280, height: (globalThis as { innerHeight?: number }).innerHeight ?? 720 };
     const panel = pausePanel?.shown === true ? pausePanel.hitTargets(vp).map((t) => ({ key: `pause:${t.key}`, rect: t.rect })) : [];
     const layer = uiLayer?.hitTargets() ?? [];
     return panel.length === 0 ? layer : [...panel, ...layer];
@@ -1447,6 +1446,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     uiHitTargets,
     clickUi,
     typeUi: (text: string) => uiLayer?.typeText(text) ?? false,
+    pointerUi: (phase: 'down' | 'move' | 'up', x: number, y: number) => uiLayer?.pointer(phase, x, y),
     playState,
     uiElements: (max?: number) => uiLayer?.elements(max) ?? [],
     uiFontRules: () => uiLayer?.fontRules() ?? Promise.resolve(''),

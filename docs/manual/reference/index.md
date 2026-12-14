@@ -37,7 +37,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API types (from `AnimatorEventRecord`)](script-types-animator-event-record.md) | 29 sections |
 | [Script API types (from `BehaviorAssets`)](script-types-behavior-assets.md) | 45 sections |
 | [Script API types (from `InputDeviceStatus`)](script-types-input-device-status.md) | 52 sections |
-| [Script API types (from `NetMessageDecoder`)](script-types-net-message-decoder.md) | 90 sections |
+| [Script API types (from `NetMessageDecoder`)](script-types-net-message-decoder.md) | 91 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -68,8 +68,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 32 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
-| [MCP tools (part 2, from tl_command: Materials, instances, graph materials and material functions)](mcp-tools-2.md) | 18 sections |
-| [MCP tools (part 3, from tl_command: The game shell)](mcp-tools-3.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload`, `tl_diagnostics`, `tl_docs`, `tl_game_control` |
-| [MCP tools (part 4, from tl_game_observe)](mcp-tools-4.md) | `tl_game_observe`, `tl_input_exercise`, `tl_inspect`, `tl_instance_buffer`, `tl_play_start`, `tl_play_stop`, `tl_playtest`, `tl_screenshot`, `tl_script_publish`, `tl_sessions` |
+| [MCP tools (part 2, from tl_command: Materials, instances, graph materials and material functions)](mcp-tools-2.md) | 17 sections |
+| [MCP tools (part 3, from tl_command: Project UI: documents, widgets, styles, actions)](mcp-tools-3.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload` |
+| [MCP tools (part 4, from tl_diagnostics)](mcp-tools-4.md) | 13 sections |
 
 The topic kinds: `component`, `components`, `content`, `ctx`, `entity`, `graph`, `graphs`, `handles`, `limit`, `limits`, `node`, `op`, `ops`, `scene-environment`, `script-type`, `script`, `tool`, `type`, `ui`.

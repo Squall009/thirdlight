@@ -108,6 +108,8 @@ One element of a UI document.
 | `opacity` | JSON (typed by uiBinding) (number) |  |  | **Opacity.** How opaque the widget and its children are, 0–1, over its style's opacity — a number or a view-model path. |
 | `rotation` | JSON (typed by uiBinding) (number) |  |  | **Rotation.** Degrees clockwise about the pivot (the centre in a stack, grid or list), −3600–3600 — a number or a view-model path. |
 | `focusable` | bool |  |  | **Focusable.** Keyboard/gamepad focus can land here (buttons and inputs are focusable unless off). |
+| `draggable` | bool |  |  | **Draggable.** The pointer can drag it onto a drop target of this document: dragstart, then drop or dragcancel UI events (needs an id; off while disabled; no gamepad drag). |
+| `dropTarget` | bool |  |  | **Drop target.** A dragged widget of this document can be dropped here: a drop UI event naming both (needs an id; off while disabled). |
 | `sounds` | object |  |  | **Sounds.** Sounds played on the UI bus (the player's UI volume) for this widget (over its styles' and the document's). |
 | `sounds.click` | asset id (audio) |  |  | **Click.** When it is used: a click, Enter or pad A — whatever its action (an event, an engine action, a show or a dialogue input). |
 | `sounds.hover` | asset id (audio) |  |  | **Hover.** When the pointer comes over it. |

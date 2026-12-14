@@ -220,6 +220,10 @@ describe('bindable offset, opacity and rotation; list keys; scale modes', () => 
     expect(errs(docWith({ type: 'list', items: { bind: 'slots' }, itemKey: '$item.id', template: { type: 'text', text: 'x' } }, { reference: [1920, 1080], mode: 'stretch' })).map((e) => e.path).sort()).toEqual(['/root/itemKey', '/scale/mode']);
     expect(errs(docWith({ type: 'text', text: 'x', itemKey: 'id' })).map((e) => e.path)).toEqual(['/root/itemKey']);
   });
+  it('any widget with an id may be draggable or a drop target', () => {
+    expect(errs(docWith({ type: 'panel', children: [{ id: 'a', type: 'button', text: 'x', draggable: true, dropTarget: true }, { id: 'b', type: 'image', image: 'tex-a', draggable: false }] }))).toEqual([]);
+    expect(errs(docWith({ type: 'panel', children: [{ type: 'panel', draggable: true }, { type: 'text', text: 'x', dropTarget: true }, { id: 'c', type: 'panel', draggable: 1 }] })).map((e) => e.path).sort()).toEqual(['/root/children/0/id', '/root/children/1/id', '/root/children/2/draggable']);
+  });
   it('a panel, stack, grid or list clips; a clipped stack or list scrolls (a number or a binding) and may stick to its end', () => {
     const list = { type: 'list', items: { bind: 'log' }, template: { type: 'text', text: 'x' } };
     expect(errs(docWith({ type: 'panel', clip: true, children: [{ type: 'grid', columns: 2, clip: true }, { type: 'stack', clip: true, scroll: 40 }, { ...list, clip: true, stickToEnd: true, scroll: { bind: 'log.back' } }] }))).toEqual([]);

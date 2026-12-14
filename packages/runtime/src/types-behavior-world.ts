@@ -347,7 +347,7 @@ export interface BehaviorUi {
    */
   view(): BehaviorUiView;
   /**
-   * The UI events of this step (clicks, submits, an input's changes, cancels and keys, focus changes, shows and hides), in order.
+   * The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
    * @graphPure
    * @graphNode UI events
    */

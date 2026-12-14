@@ -190,7 +190,7 @@ const ADJUST: Record<string, (o: Obj, v: number) => void> = {
 const SKIP_COUNT = new Set(['startScenes:', 'model:lod.screenSizes']);
 /** Optional fields of an exactly-one-of pair (removing the present one leaves none). */
 // Fields that come in pairs or one of a set, or that another field needs (a parent part needs its copy): removing one alone is refused.
-const ONE_OF_REMOVAL = new Set(['entity:parentId', 'uiWidget:worldAnchor.point', 'uiWidget:image', 'uiWidget:saveSlot', 'uiWidget:clip']);
+const ONE_OF_REMOVAL = new Set(['entity:parentId', 'uiWidget:worldAnchor.point', 'uiWidget:image', 'uiWidget:saveSlot', 'uiWidget:clip', 'uiWidget:id']);
 
 
 interface Ctx {
@@ -878,8 +878,9 @@ const UI_WIDGET_BASES: Record<string, unknown>[] = [
     worldAnchor: { point: [0, 0, 0], offset: [0, 1, 0], clamp: true, margin: 12 }, children: [{ id: 'ind', type: 'panel' }],
   },
   { type: 'stack', direction: 'row', gap: 4, align: 'center', justify: 'between', wrap: true, children: [] },
-  // Scrolling needs the clip: removing it from this base is refused (as a one-of).
+  // Scrolling needs the clip, a drag its id: removing either from these bases is refused (as a one-of).
   { type: 'stack', clip: true, scroll: 4, stickToEnd: true },
+  { id: 'dd', type: 'panel', draggable: true, dropTarget: true },
   { type: 'grid', columns: 3, gap: 2, cellSize: [10, 10], align: 'start', children: [] },
   { type: 'text', text: 'Hi', wrap: false },
   { type: 'image', image: 'tex-a', slice: [1, 1, 1, 1], fit: 'contain' },

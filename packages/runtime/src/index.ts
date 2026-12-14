@@ -451,6 +451,7 @@ export {
   validateUiEvent,
   validateUiEvents,
   type UiCommand,
+  type UiDragSource,
   type UiEventKind,
   type UiEventRecord,
   type UiOutput,

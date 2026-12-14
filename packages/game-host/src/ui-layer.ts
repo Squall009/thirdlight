@@ -29,7 +29,8 @@ import { GENERIC_FONTS, UI_BASE_CSS, anchorCalc, boundOffsetAxes, boundSizeAxes,
 import { base64Of } from './overlay-capture';
 import { orderPick, spatialPick, type NavDirection } from './ui-nav';
 import { parseRichText, uiValueText, type RichToken } from './ui-text';
-import type { UiHitTarget } from './ui-hit';
+import { hitUiTargets, type UiHitTarget } from './ui-hit';
+import { UiDrag, type DragGhost, type DragSpot } from './ui-drag';
 import { FieldKeyboard, afterInputSubmit, inputSubmitText, refillInput, setInputText, typeIntoInput, wireInputField, type InputFieldState } from './ui-input';
 import { drawIcon, drawImageWidget } from './ui-image';
 import { classes, setProp, setProps, toggleClass, type UiNode } from './ui-node';
@@ -160,6 +161,8 @@ export interface UiLayer {
   hitTargets(): readonly UiHitTarget[];
   /** A click on the target with this key (a button runs its click, an input takes the focus); false when it is gone. */
   click(key: string): boolean;
+  /** A relayed pointer's press, move or release that went to the UI (fractions of the view): it drags and drops. */
+  pointer(phase: 'down' | 'move' | 'up', x: number, y: number): void;
   /**
    * Type `text` into the focused text input (the pad keyboard's field, else the field holding the page's focus, else
    * the focused document's focused input), as typing writes it; false when no input is focused (nothing typed).
@@ -395,7 +398,7 @@ class DocView {
     const rec: Rec = { w, el, scope, kids: [], visible: true, enabled: true, ...(up !== undefined ? { parent: up } : {}) };
     const styleNames = w.style === undefined ? [] : Array.isArray(w.style) ? w.style : [w.style];
     const anchored = w.worldAnchor !== undefined;
-    classes(el, ['tl-ui-w', `tl-ui-${w.type}`, anchored ? 'tl-ui-anchored' : '', ...styleNames.map((n) => this.styleClass(n)), this.ownCss.get(w) ?? '', w.type === 'text' && w.wrap === false ? 'is-nowrap' : '', w.clip === true ? 'tl-ui-clip' : '']);
+    classes(el, ['tl-ui-w', `tl-ui-${w.type}`, anchored ? 'tl-ui-anchored' : '', ...styleNames.map((n) => this.styleClass(n)), this.ownCss.get(w) ?? '', w.type === 'text' && w.wrap === false ? 'is-nowrap' : '', w.clip === true ? 'tl-ui-clip' : '', w.draggable === true || w.dropTarget === true ? 'tl-ui-drag' : '']);
     if (isScroller(w)) this.hasScrollers = true;
     if ((w.type === 'image' && w.slice !== undefined) || styleHasSlice(w.css) || styleNames.some((n) => styleHasSlice(this.styleNamed(n)))) {
       rec.sliced = true;
@@ -453,6 +456,7 @@ class DocView {
       });
     }
     if (w.type === 'button' || w.type === 'input' || w.focusable === true) this.wirePointer(rec);
+    if (w.draggable === true) listen(rec, 'pointerdown', (e) => this.layer.drag.pressPage(e));
     for (const c of w.children ?? []) rec.kids.push(this.build(c, el, scope, childrenFlow(w), rec));
     if (w.type === 'list') {
       rec.items = [];
@@ -568,7 +572,7 @@ class DocView {
     listen(rec, 'pointerup', () => toggleClass(el, 'is-pressed', false));
     if (rec.w.type === 'button') {
       listen(rec, 'click', () => {
-        if (this.leaving || !rec.enabled || !rec.visible) return;
+        if (this.leaving || !rec.enabled || !rec.visible || this.layer.drag.swallowsClick()) return;
         this.layer.activate(this, rec);
       });
     }
@@ -1072,7 +1076,6 @@ class LayerImpl implements UiLayer {
   private readonly holder: string;
   private disposed = false;
   readonly cssAssets: CssAssets;
-  private readonly out: number[] = [0, 0, 0];
   readonly annotate: boolean;
   /** The text field holding the page's focus (the keyboard goes back to the game when it lets go). */
   readonly fields: FieldFocus;
@@ -1423,6 +1426,7 @@ class LayerImpl implements UiLayer {
     const slices = this.page.slices;
     if (slices !== null) for (const v of this.views()) v.drawSlices(slices, flow.view.pixelRatio);
     for (const v of this.views()) if (!v.leaving) v.scrollFrame();
+    this.drag.frame();
     for (const v of this.views()) v.endFrame();
   }
 
@@ -1685,13 +1689,13 @@ class LayerImpl implements UiLayer {
         const a = r.w.worldAnchor;
         if (a === undefined || !r.visible) return;
         const target = a.point !== undefined ? { point: a.point, ...(a.offset !== undefined ? { offset: a.offset } : {}) } : r.anchorEntity !== null && r.anchorEntity !== undefined ? { entityId: r.anchorEntity, ...(a.offset !== undefined ? { offset: a.offset } : {}) } : null;
-        const ok = target !== null && project(target, this.out);
+        const ok = target !== null && project(target, PROJECTED);
         let state: string;
         if (!ok) state = 'offscreen';
         else {
-          let x = this.out[0]!;
-          let y = this.out[1]!;
-          const front = this.out[2]! > 0;
+          let x = PROJECTED[0]!;
+          let y = PROJECTED[1]!;
+          const front = PROJECTED[2]! > 0;
           const inside = front && x >= 0 && x <= 1 && y >= 0 && y <= 1;
           if (!inside && a.clamp !== true) state = 'offscreen';
           else {
@@ -1743,8 +1747,29 @@ class LayerImpl implements UiLayer {
 
   private targetsCache: readonly UiHitTarget[] | null = null;
 
-  /** The widgets of a view that take the pointer (buttons and inputs, visible), in document order, with their clipped boxes. */
-  private readonly pointerRecs = (v: DocView, boxes = false) => pointerRecs(v.top, (r) => r.w.type === 'button' || r.w.type === 'input', boxes);
+  /** The widgets of a view that take the pointer (visible), in document order, with their clipped boxes. */
+  private readonly pointerRecs = (v: DocView, boxes = false) => pointerRecs(v.top, takesPointer, boxes);
+
+  /** Drag and drop by the pointer, found by the hit list (see ui-drag.ts). */
+  readonly drag: UiDrag = new UiDrag({
+    sourceAt: (x, y) => dragSpot(this.views(), this.hitTargets(), x, y, 'draggable'),
+    targetAt: (x, y) => dragSpot(this.views(), this.hitTargets(), x, y, 'dropTarget'),
+    ghost: dragGhost,
+    queue: (e) => this.deps.queueEvent(e),
+    viewport: () => this.viewport(),
+    listenPage: (type, fn) => {
+      const page = this.dom as unknown as { addEventListener?(t: string, f: (e: unknown) => void): void; removeEventListener?(t: string, f: (e: unknown) => void): void };
+      page.addEventListener?.(type, fn);
+      return () => page.removeEventListener?.(type, fn);
+    },
+  });
+
+  pointer(phase: 'down' | 'move' | 'up', x: number, y: number): void {
+    if (this.disposed) return;
+    if (phase === 'down') this.drag.press(x, y);
+    else if (phase === 'move') this.drag.move(x, y);
+    else this.drag.release(x, y);
+  }
 
   elements(max = 64): UiElementObservation[] {
     if (this.disposed) return [];
@@ -1816,7 +1841,8 @@ class LayerImpl implements UiLayer {
     const hit = this.pointerRecs(v).find((r) => r.n === n);
     if (hit === undefined) return false;
     const rec = hit.rec;
-    if (!rec.enabled || !rec.visible) return true;
+    // A drag's end is no click, and a widget that only drags or takes drops has none.
+    if (!rec.enabled || !rec.visible || this.drag.swallowsClick() || (rec.w.type !== 'button' && rec.w.type !== 'input')) return true;
     if (rec.w.type === 'input') {
       if (v.wantsFocus) this.setFocus(v, rec, true);
       rec.el.focus?.();
@@ -1854,6 +1880,7 @@ class LayerImpl implements UiLayer {
   dispose(): void {
     if (this.disposed) return;
     this.osk.close();
+    this.drag.end();
     this.disposed = true;
     for (const v of this.views()) v.dispose();
     this.page.slices?.dispose();
@@ -1870,6 +1897,44 @@ class LayerImpl implements UiLayer {
     if (this.deps.resources === undefined) this.resources.dispose();
     if (this.activeMap !== null && this.activeMap !== undefined) this.deps.setActiveMaps?.(null);
   }
+}
+
+/** Where a world target was projected (read at once after each projection). */
+const PROJECTED: number[] = [0, 0, 0];
+
+/** The widgets that take the pointer: buttons, inputs, and what drags or is dropped on. */
+const takesPointer = (r: Rec): boolean => r.w.type === 'button' || r.w.type === 'input' || r.w.draggable === true || r.w.dropTarget === true;
+
+/** The widget with `flag` at (x, y) (fractions of the view): the topmost hit, or the nearest of its parents with it. */
+function dragSpot(views: readonly DocView[], targets: readonly UiHitTarget[], x: number, y: number, flag: 'draggable' | 'dropTarget'): DragSpot | null {
+  const key = hitUiTargets(targets, x, y)?.key ?? '#';
+  const hash = key.lastIndexOf('#');
+  const v = views.find((d) => !d.leaving && `${d.source}:${d.doc.uiDocumentId}` === key.slice(0, hash));
+  let r: Rec | undefined = v === undefined ? undefined : pointerRecs(v.top, takesPointer, false).find((p) => String(p.n) === key.slice(hash + 1))?.rec;
+  while (r !== undefined && r.w[flag] !== true) r = r.parent;
+  if (v === undefined || r === undefined || r.w.id === undefined) return null;
+  const rec = r;
+  return { view: v, doc: v.doc.uiDocumentId, widget: rec.w.id!, ...(rec.scope.index !== undefined ? { index: rec.scope.index } : {}), rec, usable: () => !v.leaving && rec.visible && rec.enabled && v.alive(rec) };
+}
+
+/** A copy of the dragged widget in its document's box, taking no pointer, held where it was grabbed. */
+function dragGhost(spot: DragSpot, x: number, y: number): DragGhost | null {
+  const v = spot.view as DocView;
+  const el = (spot.rec as Rec).el as UiNode & { cloneNode?(deep: boolean): UiNode };
+  const b = el.getBoundingClientRect?.();
+  const ghost = el.cloneNode?.(true);
+  if (ghost === undefined || b === undefined) return null;
+  ghost.removeAttribute?.('data-widget');
+  toggleClass(ghost, 'tl-ui-ghost', true);
+  const sc = v.scale;
+  // Its own placement goes: it sits over the document where the pointer holds it.
+  setProps(ghost, [['position', 'absolute'], ['pointer-events', 'none'], ['width', `${b.width / sc.s}px`], ['height', `${b.height / sc.s}px`]]);
+  v.content.appendChild(ghost);
+  const at = (n: number): string => `${Math.round(n * 10) / 10}px`;
+  return {
+    move: (px, py) => setProps(ghost, [['left', at((px - (x - b.left) - sc.ox) / sc.s)], ['top', at((py - (y - b.top) - sc.oy) / sc.s)]]),
+    remove: () => ghost.remove(),
+  };
 }
 
 /** Names each layer's holder apart (a Play page and an editor preview may each have one). */

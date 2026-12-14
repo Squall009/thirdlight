@@ -2951,7 +2951,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "events",
       "kind": "method",
       "detail": "(): readonly BehaviorUiEvent[]",
-      "doc": "The UI events of this step (clicks, submits, an input's changes, cancels and keys, focus changes, shows and hides), in order."
+      "doc": "The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order."
     },
     {
       "name": "event",
@@ -3013,6 +3013,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "number | undefined",
       "optional": true,
       "doc": "A password input's change or cancel: the text's length, never the text (there is no `value`)."
+    },
+    {
+      "name": "from",
+      "kind": "property",
+      "detail": "UiDragSource | undefined",
+      "type": "UiDragSource",
+      "optional": true,
+      "doc": "A drop: the widget dragged onto `widget` (of the same document), and its list item."
     }
   ],
   "BehaviorUiView": [
@@ -4556,6 +4564,21 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "number"
     }
   ],
+  "UiDragSource": [
+    {
+      "name": "widget",
+      "kind": "property",
+      "detail": "string",
+      "doc": "The dragged widget's id."
+    },
+    {
+      "name": "index",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "The list item it was dragged from (its index), when it is in a list template."
+    }
+  ],
   "UiEventRecord": [
     {
       "name": "kind",
@@ -4608,6 +4631,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "number | true | undefined",
       "optional": true,
       "doc": "A password input's submit. As the host queues it: `true`, with the text as `value`. In an input frame (and so in a recording): the text's length, with no value. As a script reads it, in that step only: `true`, with the text (a replay, which"
+    },
+    {
+      "name": "from",
+      "kind": "property",
+      "detail": "UiDragSource | undefined",
+      "type": "UiDragSource",
+      "optional": true,
+      "doc": "A drop: the widget dragged onto `widget` (of the same document), and its list item."
     }
   ],
   "Vec2": [

@@ -11,78 +11,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { RelayActionSource, RelayUiEdges, hitUiTargets, type RelayEffect } from '@thirdlight/game-host';
-import { attachBrowserInput } from '@thirdlight/input';
-import type { ActionFrame } from '@thirdlight/runtime';
-
-import { behaviorModule, startHarness } from '../m22-worker/harness';
-import { LayoutPage, VIEW, widgetEl, type LayoutEl } from './ui-layout-page';
+import { VIEW, startUiPage as start, widgetEl, type LayoutEl } from './ui-layout-page';
 
 type Any = any;
-const HZ = 120;
-const FRAME = 1 / 30;
-const T = (position: number[]) => ({ position, rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
-const SCENE = (id: string, doc: string, modal: boolean) => ({
-  snapshotId: `${id}@r1`,
-  projectId: id,
-  revision: 1,
-  scene: { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities: [
-    { id: 'cam-main', components: { transform: T([0, 4, 10]), camera: { type: 'perspective', fovY: 50, near: 0.1, far: 100 } } },
-    { id: 'logic-0001', components: { transform: T([0, 0, 0]), behavior: { behaviorId: 'logic', values: {} } } },
-  ] },
-  uiDocuments: [{ uiDocumentId: doc, layer: 0, modal }],
-});
-
-/** A page with the relay wired as the game page wires it (hit test on the host's targets; clicks and edges at the next host frame). */
-async function start(doc: Any, script: string, modal: boolean) {
-  const page = new LayoutPage();
-  const canvas = page.createElement('canvas');
-  const container = page.createElement('div');
-  const win = { addEventListener: () => undefined, removeEventListener: () => undefined, document: page, isSecureContext: true };
-  const browser = attachBrowserInput(canvas as unknown as EventTarget, { window: win as unknown as Window, document: page as unknown as Document, navigator: {} as Navigator, getGamepads: () => [], inputConfig: { actions: [] } as Any });
-  const relay = new RelayActionSource(browser);
-  const edges = new RelayUiEdges();
-  const hostRef: { current: Any } = { current: null };
-  const acts: RelayEffect[] = [];
-  relay.setUiHit((x, y) => hitUiTargets(hostRef.current?.uiHitTargets?.() ?? [], x, y)?.key ?? null);
-  relay.setEffectSink((e: RelayEffect) => {
-    if (e.kind === 'ui') edges.push(e.edges);
-    else acts.push(e);
-  });
-  const input = {
-    sample: (s: number) => relay.sample(s),
-    record: (f: ActionFrame) => relay.record(f),
-    sampleMenu: () => {
-      for (const e of acts.splice(0)) if (e.kind === 'click') hostRef.current?.clickUi?.(e.key);
-      return browser.sampleMenu();
-    },
-    markConfirmConsumed: () => browser.markConfirmConsumed(),
-    dispose: () => browser.dispose(),
-    sampleUi: (drop?: boolean) => edges.sample(browser.sampleUi(drop), drop === true),
-    activeDevice: () => browser.activeDevice(),
-    activeDeviceInfo: () => browser.activeDeviceInfo(),
-  };
-  const h = await startHarness('single', { snapshot: SCENE(doc.uiDocumentId, doc.uiDocumentId, modal), settings: { fixed_step_hz: HZ }, physics: null, behaviors: [behaviorModule('logic', script)], storage: true, input, host: { container, document: page, ui: { documents: [doc] } } });
-  hostRef.current = h.host;
-  let now = 0;
-  const tick = async (n = 1): Promise<void> => {
-    for (let i = 0; i < n; i += 1) {
-      now += FRAME;
-      await h.tick(now);
-    }
-  };
-  /** Run relay frames to their end. */
-  const exercise = async (frames: Any[]): Promise<void> => {
-    const d = await h.access.diagnostics();
-    let done = false;
-    expect(relay.beginTest(frames, (d.ok ? d.diagnostics.stepIndex : 0) + 1, () => void (done = true))).toBe(true);
-    for (let i = 0; i < 60 && !done; i += 1) await tick();
-    expect(done).toBe(true);
-    await tick(2);
-  };
-  return { h, container, tick, exercise };
-}
-
 /** A left press and release at (x, y) view px, then a rest. */
 const click = (at: number, x: number, y: number) => [
   { stepOffset: at, pointer: { x: x / VIEW.width, y: y / VIEW.height, buttons: 1 } },

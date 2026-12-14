@@ -208,6 +208,13 @@ export interface UiWidget {
   /** Degrees clockwise about the widget's pivot (its centre in a stack, grid or list); a number or a binding. */
   rotation?: UiBindable<number>;
   focusable?: boolean;
+  /**
+   * The pointer can drag this widget onto a `dropTarget` of its document (`dragstart`, `drop`, `dragcancel` UI events;
+   * needs an `id`; off while disabled; no gamepad drag).
+   */
+  draggable?: boolean;
+  /** A dragged widget can be dropped here (`drop` UI event; needs an `id`; off while disabled). */
+  dropTarget?: boolean;
   /** This widget's sounds (over its styles' and the document's). */
   sounds?: UiSounds;
   nav?: { up?: string; down?: string; left?: string; right?: string; next?: string; prev?: string };
@@ -690,7 +697,7 @@ interface DocRefs {
   count: number;
 }
 
-const COMMON_KEYS = ['id', 'type', 'anchor', 'pivot', 'offset', 'size', 'stretch', 'margin', 'grow', 'style', 'css', 'visible', 'enabled', 'opacity', 'rotation', 'focusable', 'sounds', 'nav', 'worldAnchor', 'onFocus'];
+const COMMON_KEYS = ['id', 'type', 'anchor', 'pivot', 'offset', 'size', 'stretch', 'margin', 'grow', 'style', 'css', 'visible', 'enabled', 'opacity', 'rotation', 'focusable', 'draggable', 'dropTarget', 'sounds', 'nav', 'worldAnchor', 'onFocus'];
 const TYPE_KEYS: Record<UiWidgetType, readonly string[]> = {
   panel: ['children', 'clip'],
   stack: ['children', 'direction', 'gap', 'align', 'justify', 'wrap', 'clip', 'scroll', 'stickToEnd'],
@@ -791,6 +798,11 @@ function validateWidget(errors: ModelErrorV2[], v: unknown, path: string, refs: 
   bindable(errors, v['opacity'], `${path}/opacity`, (x) => isNum(x, 0, 1), 'opacity is a number 0–1');
   bindable(errors, v['rotation'], `${path}/rotation`, (x) => isNum(x, -UI_LIMITS.degrees, UI_LIMITS.degrees), `rotation is degrees −${UI_LIMITS.degrees}–${UI_LIMITS.degrees}`);
   bool(errors, v['focusable'], `${path}/focusable`, 'focusable');
+  // Drag and drop name their widgets in the events, so each needs an id.
+  for (const k of ['draggable', 'dropTarget'] as const) {
+    bool(errors, v[k], `${path}/${k}`, k);
+    if (v[k] === true && id === undefined) err(errors, 'field_missing', `${path}/id`, `a ${k} widget has an id (its events name it)`, undefined, 'an id');
+  }
   // Clipping, and a scroll position inside the clipped box.
   bool(errors, v['clip'], `${path}/clip`, 'clip');
   bindable(errors, v['scroll'], `${path}/scroll`, (x) => isNum(x, 0, P), `scroll is a number 0–${P} (px)`);

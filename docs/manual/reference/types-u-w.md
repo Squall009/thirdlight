@@ -142,6 +142,13 @@ interface UiWidget {
   /** Degrees clockwise about the widget's pivot (its centre in a stack, grid or list); a number or a binding. */
   rotation?: UiBindable<number>;
   focusable?: boolean;
+  /**
+   * The pointer can drag this widget onto a `dropTarget` of its document (`dragstart`, `drop`, `dragcancel` UI events;
+   * needs an `id`; off while disabled; no gamepad drag).
+   */
+  draggable?: boolean;
+  /** A dragged widget can be dropped here (`drop` UI event; needs an `id`; off while disabled). */
+  dropTarget?: boolean;
   /** This widget's sounds (over its styles' and the document's). */
   sounds?: UiSounds;
   nav?: { up?: string; down?: string; left?: string; right?: string; next?: string; prev?: string };

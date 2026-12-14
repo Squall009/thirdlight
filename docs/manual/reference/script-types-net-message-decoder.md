@@ -311,7 +311,20 @@ export interface EntityWriteResult {
 
 ```ts
 /** What a UI event is. */
-export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold' | 'change' | 'cancel' | 'key';
+export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold' | 'change' | 'cancel' | 'key' | 'dragstart' | 'drop' | 'dragcancel';
+```
+
+<a id="script-type-ui-drag-source"></a>
+## `UiDragSource`
+
+```ts
+/** Where a dropped widget came from (a `drop` event's source in the same document). */
+export interface UiDragSource {
+  /** The dragged widget's id. */
+  readonly widget: string;
+  /** The list item it was dragged from (its index), when it is in a list template. */
+  readonly index?: number;
+}
 ```
 
 <a id="script-type-declared-property"></a>

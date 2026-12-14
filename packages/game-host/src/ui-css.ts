@@ -120,6 +120,9 @@ export const UI_BASE_CSS = `
 .tl-ui-bar{position:relative;overflow:hidden}
 .tl-ui-clip{overflow:hidden}
 .tl-ui-clip>*{flex-shrink:0}
+.tl-ui-drag{pointer-events:auto;touch-action:none}
+.tl-ui-ghost{position:absolute;margin:0;opacity:0.8;z-index:1000}
+.tl-ui-ghost,.tl-ui-ghost *{pointer-events:none !important}
 .tl-ui-bar__fill{position:absolute;left:0;top:0;width:100%;height:100%}
 .tl-ui-anchored{position:absolute}
 .tl-ui-anchored.is-offscreen{display:none}

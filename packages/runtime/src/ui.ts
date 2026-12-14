@@ -29,8 +29,17 @@ import { isPlainObject } from '@thirdlight/shared';
 // applied by the runtime at the next step boundary.
 // `hold` (a game shell screen whose scripts run: `value` true while it shows, false after) holds physics and the grouped scripts from that step.
 // `change`, `cancel` and `key` come from a text input (its onChange, its onCancel, a key of its `keys`).
-export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold' | 'change' | 'cancel' | 'key';
-export const UI_EVENT_KINDS: readonly UiEventKind[] = ['click', 'submit', 'focus', 'custom', 'show', 'hide', 'toggle', 'mode', 'restart', 'scene', 'reload', 'load', 'unload', 'hold', 'change', 'cancel', 'key'];
+// `dragstart`, `drop` and `dragcancel` come from the pointer dragging a `draggable` widget.
+export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold' | 'change' | 'cancel' | 'key' | 'dragstart' | 'drop' | 'dragcancel';
+export const UI_EVENT_KINDS: readonly UiEventKind[] = ['click', 'submit', 'focus', 'custom', 'show', 'hide', 'toggle', 'mode', 'restart', 'scene', 'reload', 'load', 'unload', 'hold', 'change', 'cancel', 'key', 'dragstart', 'drop', 'dragcancel'];
+
+/** Where a dropped widget came from (a `drop` event's source in the same document). */
+export interface UiDragSource {
+  /** The dragged widget's id. */
+  readonly widget: string;
+  /** The list item it was dragged from (its index), when it is in a list template. */
+  readonly index?: number;
+}
 
 /** One UI event carried by an input frame (and read by scripts). */
 export interface UiEventRecord {
@@ -39,7 +48,9 @@ export interface UiEventRecord {
    * toggle; mode (a mode action: `value` is the mode), restart (the engine's restart), scene (the game shell's move
    * along its scene list: `value` is the entry), reload / load / unload (a scene engine action: `value` is the scene),
    * hold (a shell screen holding play); change (an input's text changed), cancel (Escape in an input, or its pad
-   * keyboard closed without done), key (a key the input passes on: `value` is its code).
+   * keyboard closed without done), key (a key the input passes on: `value` is its code); dragstart (the pointer
+   * began dragging `widget`), drop (it was let go over the drop target `widget`, `from` the dragged one), dragcancel
+   * (it was let go anywhere else: `widget` is the dragged one).
    */
   readonly kind: UiEventKind;
   /** The document it happened in (show/hide/toggle: the document shown or hidden). */
@@ -60,6 +71,8 @@ export interface UiEventRecord {
    * text (a replay, which never had it, reads as many `*`).
    */
   readonly secret?: true | number;
+  /** A drop: the widget dragged onto `widget` (of the same document), and its list item. */
+  readonly from?: UiDragSource;
 }
 
 /** Engine limits of UI events and the view model. */
@@ -153,8 +166,8 @@ export function validateUiEvents(raw: unknown): { ok: true; events: readonly UiE
  * where a password's submit holds its text (`secret: true`) that no frame ever does.
  */
 export function validateUiEvent(raw: unknown, queued = false): { ok: true; event: UiEventRecord } | { ok: false; field: string; message: string } {
-  if (!isPlainObject(raw)) return { ok: false, field: '', message: 'a UI event is { kind, doc, widget, name, value?, index?, length?, secret? }' };
-  for (const k in raw) if (hasOwn.call(raw, k) && !['kind', 'doc', 'widget', 'name', 'value', 'index', 'length', 'secret'].includes(k)) return { ok: false, field: k, message: `unknown UI event field "${k}"` };
+  if (!isPlainObject(raw)) return { ok: false, field: '', message: 'a UI event is { kind, doc, widget, name, value?, index?, length?, secret?, from? }' };
+  for (const k in raw) if (hasOwn.call(raw, k) && !['kind', 'doc', 'widget', 'name', 'value', 'index', 'length', 'secret', 'from'].includes(k)) return { ok: false, field: k, message: `unknown UI event field "${k}"` };
   const secret = raw['secret'];
   if (secret !== undefined) {
     const ok = queued ? secret === true && raw['kind'] === 'submit' && typeof raw['value'] === 'string' : Number.isInteger(secret) && (secret as number) >= 0 && (secret as number) <= UI_SECRET_MAX_CHARS && raw['kind'] === 'submit' && raw['value'] === undefined;
@@ -181,6 +194,9 @@ export function validateUiEvent(raw: unknown, queued = false): { ok: true; event
     return { ok: false, field: 'length', message: `length is a password's text length (0-${UI_SECRET_MAX_CHARS}) on a change or cancel with no value` };
   }
   if (kind === 'key' && !(name === '' && typeof value === 'string' && UI_INPUT_KEY_CODES.includes(value))) return { ok: false, field: 'value', message: `a key event's value is one of ${UI_INPUT_KEY_CODES.join(', ')} (its name is '')` };
+  // A drop names where it came from (and only a drop does).
+  const from = dragSourceOf(raw['from']);
+  if ((kind === 'drop') !== (from !== undefined) || from === null) return { ok: false, field: 'from', message: "from is a drop's dragged widget { widget, index? } (a drop has one, no other event does)" };
   const ev: UiEventRecord = Object.freeze({
     kind: kind as UiEventKind,
     doc,
@@ -190,8 +206,21 @@ export function validateUiEvent(raw: unknown, queued = false): { ok: true; event
     ...(index !== undefined ? { index: index as number } : {}),
     ...(length !== undefined ? { length: length as number } : {}),
     ...(secret !== undefined ? { secret: secret as true | number } : {}),
+    ...(from !== undefined ? { from } : {}),
   });
   return { ok: true, event: ev };
+}
+
+/** A drop's source as a frozen copy (undefined: absent; null: not one). */
+function dragSourceOf(raw: unknown): UiDragSource | null | undefined {
+  if (raw === undefined) return undefined;
+  if (!isPlainObject(raw)) return null;
+  for (const k in raw) if (hasOwn.call(raw, k) && k !== 'widget' && k !== 'index') return null;
+  const widget = raw['widget'];
+  const index = raw['index'];
+  if (typeof widget !== 'string' || !NAME_RE.test(widget)) return null;
+  if (index !== undefined && !(typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < 65_536)) return null;
+  return Object.freeze({ widget, ...(index !== undefined ? { index } : {}) });
 }
 
 /** One shown document (bottom first when sorted by layer, then show order). */

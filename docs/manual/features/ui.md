@@ -25,7 +25,7 @@ exported games.
 - Scripts: `ctx.ui.set('hud.hp', 3)` publishes values the documents bind to
   (`{ "bind": "hud.hp" }`); `ctx.ui.show/hide` shows documents (layers,
   modal); `ctx.ui.events()` / `ctx.ui.event('buy')` read clicks, submits, an
-  input's changes, cancels and keys, and focus changes — they arrive on the next
+  input's changes, cancels and keys, drags and drops, and focus changes — they arrive on the next
   input frame, so replays hold.
 - Forms: a text input's `onChange` runs when its text changes (typed, deleted, pasted, the pad keyboard): at most
   once a frame with the latest text, and always before the field's submit, cancel or blur, so the last text is never
@@ -51,6 +51,15 @@ exported games.
   as items arrive, as a chat log). The host holds the value inside the content. Focus moved into it by keys, a pad
   or a script scrolls it just enough to show the focused child, and it stays there until the bound value changes.
   There is no wheel scrolling: a game pages with its own keys or buttons and sets the value.
+- Drag and drop: `draggable: true` and `dropTarget: true` (any widget with an `id`, a list template's too; off while
+  `enabled` is false). A pointer press on a draggable widget (or inside one) that moves a few px raises
+  `{kind: 'dragstart', widget, index?}` and a ghost (a copy of the widget that takes no pointer) follows the pointer;
+  the release over a drop target of the same document, found by the same hit list a click uses (a clipped box cuts
+  it), raises `{kind: 'drop', widget, index?, from: {widget, index?}}` (the target, and where it came from), and
+  anywhere else (outside, a disabled target, back on itself) `{kind: 'dragcancel', widget, index?}` naming the
+  dragged one. Nothing is sent while it moves. A press and release without moving stays a click; a drag is never
+  one. There is no gamepad drag: a pad game keeps its own pick and put. An input exercise drives it with pointer
+  frames (a press, moves, a release). The ghost's look in browsers is unverified (no picture taken).
 - Keyboard and gamepad move the focus (spatial or explicit `nav`), Enter / pad
   A presses, Backspace / pad B runs the document's cancel action; the mouse
   hovers and clicks. A menu press belongs to the document focused when it went down: one made while no document had

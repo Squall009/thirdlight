@@ -312,6 +312,17 @@ describe('an input\'s change, cancel and key events', () => {
     expect(validateUiEvent({ kind: 'key', doc: 'chat', widget: 'line', name: '' }, true).ok).toBe(false);
   });
 
+  it('a drop names the dragged widget in from (required on a drop, refused elsewhere); dragstart and dragcancel name the dragged one', () => {
+    const drop = { kind: 'drop', doc: 'bag', widget: 'slot', name: '', index: 9, from: { widget: 'slot', index: 2 } };
+    expect(validateUiEvent(drop, true)).toEqual({ ok: true, event: drop });
+    const f = validateActionFrame({ stepIndex: 1, ui: [drop, { kind: 'dragstart', doc: 'bag', widget: 'slot', name: '', index: 2 }, { kind: 'dragcancel', doc: 'bag', widget: 'slot', name: '' }] });
+    expect(f.ok && f.frame.ui?.map((e) => `${e.kind}:${e.from?.widget ?? ''}${e.from?.index ?? ''}`)).toEqual(['drop:slot2', 'dragstart:', 'dragcancel:']);
+    expect(validateUiEvent({ ...drop, from: { widget: 'hand' } }, true).ok).toBe(true);
+    for (const from of [undefined, null, {}, { widget: 'bad id' }, { widget: 'slot', index: -1 }, { widget: 'slot', index: 1.5 }, { widget: 'slot', doc: 'bag' }]) expect(validateUiEvent({ ...drop, from }, true).ok, JSON.stringify(from)).toBe(false);
+    expect(validateUiEvent({ kind: 'dragstart', doc: 'bag', widget: 'slot', name: '', from: { widget: 'slot' } }, true).ok).toBe(false);
+    expect(validateUiEvent({ kind: 'click', doc: 'bag', widget: 'slot', name: 'go', from: { widget: 'slot' } }, true).ok).toBe(false);
+  });
+
   it('ctx.ui.setText is a text command for the host, refused for an unknown document, a bad widget, index or text', () => {
     const ui = new UiState(ROWS);
     expect(ui.setText('menu', 'line', '/g ')).toBe(true);

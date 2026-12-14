@@ -780,6 +780,7 @@ function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: {
     sampleMenu: () => {
       for (const act of r.acts.splice(0)) {
         if ('click' in act) r.host.current?.clickUi?.(act.click);
+        else if ('pointer' in act) r.host.current?.pointerUi?.(act.pointer, act.x, act.y);
         // Typing with no text input focused types nothing; the play says so (never the text).
         else if (r.host.current?.typeUi?.(act.text) !== true) r.problem?.('relay_text_unfocused', `an input exercise typed ${act.text.length} characters with no UI text input focused: nothing was typed`);
       }
@@ -812,13 +813,14 @@ function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: {
   };
 }
 
-/** A relayed click or typed text for the page's UI, applied in order at the next host frame. */
-type RelayPageAct = { readonly click: string } | { readonly text: string };
+/** A relayed click, typed text or a pointer's press, move or release for the page's UI, applied in order at the next host frame. */
+type RelayPageAct = { readonly click: string } | { readonly text: string } | { readonly pointer: 'down' | 'move' | 'up'; readonly x: number; readonly y: number };
 
-/** Where the input exercise's effects go on the page: clicks, typed text and UI edges to the next host frames, a virtual pad's use to the input owner. */
+/** Where the input exercise's effects go on the page: clicks, typed text, drags and UI edges to the next host frames, a virtual pad's use to the input owner. */
 function relayEffectSink(acts: RelayPageAct[], edges: RelayUiEdges, browserInput: BrowserInput): (e: RelayEffect) => void {
   return (e) => {
     if (e.kind === 'click') acts.push({ click: e.key });
+    else if (e.kind === 'pointer') acts.push({ pointer: e.phase, x: e.x, y: e.y });
     else if (e.kind === 'text') acts.push({ text: e.text });
     else if (e.kind === 'virtualPad') browserInput.useVirtualPad();
     else edges.push(e.edges);

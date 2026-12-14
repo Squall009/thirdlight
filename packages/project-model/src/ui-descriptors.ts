@@ -197,6 +197,8 @@ const WIDGET: ObjectFieldDescriptor = obj('widget', 'Widget', 'One element of a 
   binding('rotation', 'Rotation', `Degrees clockwise about the pivot (the centre in a stack, grid or list), −${UI_LIMITS.degrees}–${UI_LIMITS.degrees} — a number or a view-model path.`, 'number', { group: 'State' }),
   // Focus and events.
   bool('focusable', 'Focusable', 'Keyboard/gamepad focus can land here (buttons and inputs are focusable unless off).', { group: 'Focus' }),
+  bool('draggable', 'Draggable', 'The pointer can drag it onto a drop target of this document: dragstart, then drop or dragcancel UI events (needs an id; off while disabled; no gamepad drag).', { group: 'Focus' }),
+  bool('dropTarget', 'Drop target', 'A dragged widget of this document can be dropped here: a drop UI event naming both (needs an id; off while disabled).', { group: 'Focus' }),
   sounds('for this widget (over its styles\' and the document\'s)'),
   NAV,
   actions('onClick', 'On click', 'What a click (or Enter / pad A) does: raise an event, an engine action, show/hide a document, play a tween, a dialogue input.', { when: when('type', 'button') }),

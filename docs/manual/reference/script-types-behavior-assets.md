@@ -178,7 +178,7 @@ export interface BehaviorUi {
    */
   view(): BehaviorUiView;
   /**
-   * The UI events of this step (clicks, submits, an input's changes, cancels and keys, focus changes, shows and hides), in order.
+   * The UI events of this step (clicks, submits, an input's changes, cancels and keys, drags and drops, focus changes, shows and hides), in order.
    * @graphPure
    * @graphNode UI events
    */
@@ -772,7 +772,9 @@ export interface UiEventRecord {
    * toggle; mode (a mode action: `value` is the mode), restart (the engine's restart), scene (the game shell's move
    * along its scene list: `value` is the entry), reload / load / unload (a scene engine action: `value` is the scene),
    * hold (a shell screen holding play); change (an input's text changed), cancel (Escape in an input, or its pad
-   * keyboard closed without done), key (a key the input passes on: `value` is its code).
+   * keyboard closed without done), key (a key the input passes on: `value` is its code); dragstart (the pointer
+   * began dragging `widget`), drop (it was let go over the drop target `widget`, `from` the dragged one), dragcancel
+   * (it was let go anywhere else: `widget` is the dragged one).
    */
   readonly kind: UiEventKind;
   /** The document it happened in (show/hide/toggle: the document shown or hidden). */
@@ -793,6 +795,8 @@ export interface UiEventRecord {
    * text (a replay, which never had it, reads as many `*`).
    */
   readonly secret?: true | number;
+  /** A drop: the widget dragged onto `widget` (of the same document), and its list item. */
+  readonly from?: UiDragSource;
 }
 ```
 
