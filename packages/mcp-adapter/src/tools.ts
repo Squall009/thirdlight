@@ -470,6 +470,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
             fields: { type: 'array', maxItems: 32, items: { type: 'string' } },
             atSteps: { type: 'array', maxItems: 64, items: { type: 'integer', minimum: 1 } },
             entityId: { type: 'string' },
+            uiValues: { type: 'array', minItems: 1, maxItems: GAME_OBSERVE_UI_VALUES_MAX, items: { type: 'string', minLength: 1, maxLength: GAME_OBSERVE_UI_KEY_MAX_CHARS }, description: 'every observation holds these top-level keys of the UI view model in ui.values whatever the whole model\'s size (as tl_game_observe\'s uiValues)' },
           },
           additionalProperties: false,
         },

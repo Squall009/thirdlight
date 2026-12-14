@@ -14,14 +14,15 @@
  *                       or {frames: [...]}; a frame {stepOffset, waitNet: {name, endpoint?, maxSteps?}} waits for
  *                       a network message the game's decoder names so
  *   --driver FILE       the project's driver module (.mjs/.js; relative to the folder): its default export
- *                       async (game) => result plays each run (game.step(frames), game.wait(n),
- *                       game.observe(), game.log(text)); its result is the run's result
+ *                       async (game) => result plays each run (game.step(frames), game.wait(n, {uiValues?}),
+ *                       game.observe({uiValues?}), game.log(text)); its result is the run's result
  *   --scene ID          start at this scene
  *   --mode ID           start in this game mode
  *   --variables FILE    script variables (JSON object): ctx.save at the start and at every restart
- *   --observe FILE      the observation spec (JSON {fields?, atSteps?, entityId?})
+ *   --observe FILE      the observation spec (JSON {fields?, atSteps?, entityId?, uiValues?})
  *   --fields a,b.c      the observed fields (dot paths into the tl_game_observe document)
  *   --at 60,120         also observe right after these run steps (input scripts)
+ *   --ui-values a,b     every observation holds these UI view model keys in ui.values, whatever the model's size
  *   --threads MODE      project (default) | worker | single | both
  *   --runs N            runs per threading mode (default 2)
  *   --timeout-ms N      the whole test's bound (default 600000)
@@ -65,6 +66,7 @@ function parse(argv) {
     else if (a === '--observe') o.observe = next();
     else if (a === '--fields') o.fields = next();
     else if (a === '--at') o.at = next();
+    else if (a === '--ui-values') o.uiValues = next();
     else if (a === '--threads') o.threads = next();
     else if (a === '--runs') o.runs = next();
     else if (a === '--timeout-ms') o.timeoutMs = next();
@@ -156,6 +158,7 @@ async function main() {
   if (o.variables !== undefined) spec.variables = readJson(o.variables, 'the variables');
   const observe = o.observe !== undefined ? readJson(o.observe, 'the observation spec') : {};
   if (o.fields !== undefined) observe.fields = o.fields.split(',').filter((f) => f.length > 0);
+  if (o.uiValues !== undefined) observe.uiValues = o.uiValues.split(',').filter((k) => k.length > 0);
   if (o.at !== undefined) observe.atSteps = o.at.split(',').map((s) => int(s, '--at'));
   if (Object.keys(observe).length > 0) spec.observe = observe;
   if (o.threads !== undefined) spec.threads = o.threads;
@@ -177,7 +180,7 @@ async function main() {
 main().catch((e) => {
   process.stderr.write(`playtest: ${e.message}\n`);
   if (e instanceof UsageError) {
-    process.stderr.write('usage: node tools/playtest.mjs <folder> (--input FILE | --driver FILE) [--scene ID] [--mode ID] [--variables FILE] [--observe FILE] [--fields a,b] [--at N,M] [--threads project|worker|single|both] [--runs N] [--timeout-ms N] [--net ID=SOURCE] [--link FILE] [--net-log FILE] [--out FILE] [--origin URL] [--token-file PATH]\n');
+    process.stderr.write('usage: node tools/playtest.mjs <folder> (--input FILE | --driver FILE) [--scene ID] [--mode ID] [--variables FILE] [--observe FILE] [--fields a,b] [--at N,M] [--ui-values a,b] [--threads project|worker|single|both] [--runs N] [--timeout-ms N] [--net ID=SOURCE] [--link FILE] [--net-log FILE] [--out FILE] [--origin URL] [--token-file PATH]\n');
     process.exit(2);
   }
   process.exit(1);

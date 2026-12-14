@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { INPUT_RELAY_MAX_FRAMES, INPUT_RELAY_MAX_STEPS } from '@thirdlight/protocol';
+import { GAME_OBSERVE_UI_KEY_MAX_CHARS, GAME_OBSERVE_UI_VALUES_MAX, INPUT_RELAY_MAX_FRAMES, INPUT_RELAY_MAX_STEPS, fitGameObservation, fitGameObservationUiValues } from '@thirdlight/protocol';
 
 import { checkPlaytestSpec, pickPath, runPlaytest, splitScript, splitWaits, type PlaytestBackend, type PlaytestFrame } from './playtest';
 
@@ -291,4 +291,80 @@ describe('runPlaytest over a backend', () => {
       expect(calls[calls.length - 1]).toBe('stop play-1');
     }
   });
+
+  it('observe.uiValues: every observation of a script run asks for those view model keys', async () => {
+    const { backend, bodies, model } = viewModelBackend();
+    const r = await runPlaytest(backend, 'p', { frames: [walk(0, 10)], runs: 1, observe: { uiValues: ['hub'], fields: ['ui.values.hub', 'ui.values.inv'] } });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    if (!r.ok) return;
+    expect(r.runs[0]!.observations[0]!.fields).toEqual({ 'ui.values.hub': model['hub'], 'ui.values.inv': null });
+    // Every observe after the start check carries the keys (the start's readiness check asks for nothing).
+    expect(bodies.slice(1).length).toBeGreaterThan(0);
+    expect(bodies.slice(1).every((b) => JSON.stringify(b['uiValues']) === '["hub"]')).toBe(true);
+  });
+
+  it('a driver reads named view model keys of a model far over the observation bound: observe({uiValues}) and wait(n, {uiValues})', async () => {
+    const { backend, bodies, model } = viewModelBackend();
+    const seen: Record<string, unknown>[] = [];
+    const r = await runPlaytest(backend, 'p', {
+      runs: 1,
+      driver: async (game) => {
+        const ui = (o: Record<string, unknown>): Record<string, unknown> => o['ui'] as Record<string, unknown>;
+        seen.push(ui(await game.observe()));
+        seen.push(ui(await game.observe({ uiValues: ['inv', 'hub'] })));
+        seen.push(ui(await game.wait(5, { uiValues: ['hub', 'gone'] })));
+        seen.push(ui(await game.wait(5)));
+        return null;
+      },
+    });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(JSON.stringify(model).length).toBeGreaterThan(20_000);
+    // Without keys the whole model is over the bound: only its key names.
+    expect(seen[0]!['values']).toBeUndefined();
+    expect(seen[0]!['valueKeys']).toEqual(Object.keys(model));
+    expect(seen[1]!['values']).toEqual({ inv: model['inv'], hub: model['hub'] });
+    expect(JSON.stringify((seen[1]!['values'] as Record<string, unknown>)['inv']).length).toBeGreaterThan(2_000);
+    expect(seen[2]!['values']).toEqual({ hub: model['hub'] });
+    expect(seen[2]!['valuesLeftOut']).toEqual([{ key: 'gone', reason: 'absent' }]);
+    expect(seen[3]!['values']).toBeUndefined();
+    expect(bodies.filter((b) => b['uiValues'] !== undefined).map((b) => b['uiValues'])).toContainEqual(['inv', 'hub']);
+  });
+
+  it('uiValues within the tl_game_observe limits, in the spec and in a driver call', async () => {
+    const keys = (n: number, len = 3): string[] => Array.from({ length: n }, (_, i) => `k${i}`.padEnd(len, 'x'));
+    expect(checkPlaytestSpec({ frames: [walk(0, 1)], observe: { uiValues: keys(GAME_OBSERVE_UI_VALUES_MAX) } }).ok).toBe(true);
+    expect(checkPlaytestSpec({ frames: [walk(0, 1)], observe: { uiValues: keys(GAME_OBSERVE_UI_VALUES_MAX + 1) } }).ok).toBe(false);
+    expect(checkPlaytestSpec({ frames: [walk(0, 1)], observe: { uiValues: keys(1, GAME_OBSERVE_UI_KEY_MAX_CHARS + 1) } }).ok).toBe(false);
+    expect(checkPlaytestSpec({ frames: [walk(0, 1)], observe: { uiValues: [] } }).ok).toBe(false);
+    for (const bad of [{ uiValues: keys(GAME_OBSERVE_UI_VALUES_MAX + 1) }, { uiValues: [''] }, { values: ['a'] }]) {
+      const { backend } = viewModelBackend();
+      const r = await runPlaytest(backend, 'p', { runs: 1, driver: async (game) => game.wait(1, bad as never) });
+      expect(r, JSON.stringify(bad)).toMatchObject({ ok: false, error: { code: 'playtest_driver_options' } });
+    }
+  });
 });
+
+/**
+ * The fake game with a 20 KiB UI view model, observed as the play page bounds an observation: without `uiValues`
+ * the model's values only while they fit 4 KiB (else its key names), with them those keys whatever its size.
+ */
+function viewModelBackend() {
+  const { backend } = fakeBackend();
+  const bodies: Record<string, unknown>[] = [];
+  const model: Record<string, unknown> = {
+    inv: Array.from({ length: 80 }, (_, i) => ({ item: `item-${i}`, n: i })),
+    hub: { hp: 7, gold: 120 },
+    chat: Array.from({ length: 64 }, (_, i) => `line ${i} `.repeat(40)),
+  };
+  const observeOf = async (id: string, body: Record<string, unknown>) => {
+    bodies.push(body);
+    const res = await backend.gameObserve(id, body);
+    const o = res.body as Record<string, unknown>;
+    const keys = body['uiValues'] as string[] | undefined;
+    const whole = JSON.stringify(model).length <= 4096;
+    const observed = { ...o, ui: whole ? { values: model } : { valueKeys: Object.keys(model) } };
+    return { status: 200, body: keys === undefined ? fitGameObservation(observed) : fitGameObservationUiValues(observed, model, keys) };
+  };
+  return { backend: { ...backend, gameObserve: observeOf } as PlaytestBackend, bodies, model };
+}
+
