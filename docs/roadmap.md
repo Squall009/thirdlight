@@ -188,7 +188,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 20. **Fix batch 5** (owner, 2026-12-13; `docs/briefs/fixes-5.md`): TOP Reborn's pad and keyboard focus bugs
     (U11–U13), the axis glyph text, decals that report what they mark, an export that says it needs WebGPU. DONE + merged 2026-12-13 (f8da12ca).
 21. **Fix batch 6** (owner, 2026-12-14; `docs/briefs/fixes-6.md`): TOP Reborn's UI requests U5–U10 and T1 (forms,
-    seams, clip and scroll, volumes, drag and drop, atlas images, driver view-model values).
+    seams, clip and scroll, volumes, drag and drop, atlas images, driver view-model values). DONE + merged + deployed 2026-12-14 (dacf1688).
 - **Held by the owner 2026-12-12**: G33 curved/tapered construction. **55 Worlds and content on demand: not
   needed (owner 2026-12-13)**: a web export already fetches each region file from its server only when the camera
   first reaches it, so a player downloads what they visit and a published change costs only the changed files; a whole-
