@@ -220,6 +220,19 @@ describe('bindable offset, opacity and rotation; list keys; scale modes', () => 
     expect(errs(docWith({ type: 'list', items: { bind: 'slots' }, itemKey: '$item.id', template: { type: 'text', text: 'x' } }, { reference: [1920, 1080], mode: 'stretch' })).map((e) => e.path).sort()).toEqual(['/root/itemKey', '/scale/mode']);
     expect(errs(docWith({ type: 'text', text: 'x', itemKey: 'id' })).map((e) => e.path)).toEqual(['/root/itemKey']);
   });
+  it('a panel, stack, grid or list clips; a clipped stack or list scrolls (a number or a binding) and may stick to its end', () => {
+    const list = { type: 'list', items: { bind: 'log' }, template: { type: 'text', text: 'x' } };
+    expect(errs(docWith({ type: 'panel', clip: true, children: [{ type: 'grid', columns: 2, clip: true }, { type: 'stack', clip: true, scroll: 40 }, { ...list, clip: true, stickToEnd: true, scroll: { bind: 'log.back' } }] }))).toEqual([]);
+    expect(errs(docWith({ type: 'panel', children: [{ type: 'stack', scroll: 4 }, { ...list, stickToEnd: true }, { type: 'grid', columns: 2, clip: true, scroll: 4 }, { type: 'text', text: 'x', clip: true }, { type: 'stack', clip: 1, scroll: -1 }] })).map((e) => e.path).sort()).toEqual([
+      '/root/children/0/scroll',
+      '/root/children/1/stickToEnd',
+      '/root/children/2/scroll',
+      '/root/children/3/clip',
+      '/root/children/4/clip',
+      '/root/children/4/scroll',
+      '/root/children/4/scroll',
+    ]);
+  });
 });
 
 describe('UI sounds', () => {

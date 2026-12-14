@@ -35,6 +35,7 @@ import { drawIcon, drawImageWidget } from './ui-image';
 import { classes, setProp, setProps, toggleClass, type UiNode } from './ui-node';
 import { FieldFocus } from './ui-field-focus';
 import { SliceCanvases, pageSliceBackend } from './ui-slice-canvas';
+import { applyScroll, boxOf, cutBox, isScroller, nudgeIntoView, pointerRecs, viewRect, walkClipped, type ScrollState } from './ui-clip';
 
 /** The DOM surface the layer uses (real elements have it; optional members degrade in a headless page). */
 
@@ -218,6 +219,10 @@ interface Rec {
   sliced?: true;
   /** A text input's bound value it last took and its unsent change. */
   field?: InputFieldState;
+  /** The record it is built in (absent: the document's root). */
+  parent?: Rec;
+  /** A clipped stack or list's scroll. */
+  scroller?: ScrollState;
   anchorEntity?: string | null;
   indicator?: Rec;
   anchorState?: string;
@@ -260,6 +265,8 @@ class DocView {
   scale = { s: 1, ox: 0, oy: 0, key: '' };
   /** A widget may draw a 9-sliced image (the frame's slice pass walks the document). */
   private hasSlices = false;
+  /** A clipped stack or list scrolls (the frame's scroll pass walks the document). */
+  private hasScrollers = false;
 
   constructor(
     private readonly layer: LayerImpl,
@@ -381,14 +388,15 @@ class DocView {
 
   // --- building -------------------------------------------------------------
 
-  private build(w: UiWidget, parent: UiNode, scope: Scope, parentFlows: boolean): Rec {
+  private build(w: UiWidget, parent: UiNode, scope: Scope, parentFlows: boolean, up?: Rec): Rec {
     const dom = this.layer.dom;
     const tag = w.type === 'button' ? 'button' : w.type === 'input' ? 'input' : 'div';
     const el = dom.createElement(tag) as UiNode;
-    const rec: Rec = { w, el, scope, kids: [], visible: true, enabled: true };
+    const rec: Rec = { w, el, scope, kids: [], visible: true, enabled: true, ...(up !== undefined ? { parent: up } : {}) };
     const styleNames = w.style === undefined ? [] : Array.isArray(w.style) ? w.style : [w.style];
     const anchored = w.worldAnchor !== undefined;
-    classes(el, ['tl-ui-w', `tl-ui-${w.type}`, anchored ? 'tl-ui-anchored' : '', ...styleNames.map((n) => this.styleClass(n)), this.ownCss.get(w) ?? '', w.type === 'text' && w.wrap === false ? 'is-nowrap' : '']);
+    classes(el, ['tl-ui-w', `tl-ui-${w.type}`, anchored ? 'tl-ui-anchored' : '', ...styleNames.map((n) => this.styleClass(n)), this.ownCss.get(w) ?? '', w.type === 'text' && w.wrap === false ? 'is-nowrap' : '', w.clip === true ? 'tl-ui-clip' : '']);
+    if (isScroller(w)) this.hasScrollers = true;
     if ((w.type === 'image' && w.slice !== undefined) || styleHasSlice(w.css) || styleNames.some((n) => styleHasSlice(this.styleNamed(n)))) {
       rec.sliced = true;
       this.hasSlices = true;
@@ -445,7 +453,7 @@ class DocView {
       });
     }
     if (w.type === 'button' || w.type === 'input' || w.focusable === true) this.wirePointer(rec);
-    for (const c of w.children ?? []) rec.kids.push(this.build(c, el, scope, childrenFlow(w)));
+    for (const c of w.children ?? []) rec.kids.push(this.build(c, el, scope, childrenFlow(w), rec));
     if (w.type === 'list') {
       rec.items = [];
       rec.itemsHost = el;
@@ -877,7 +885,7 @@ class DocView {
         this.rescope(r, list[i], i);
         next.push(r);
       } else {
-        const built = this.build(w.template!, rec.itemsHost!, { item: list[i], index: i }, true);
+        const built = this.build(w.template!, rec.itemsHost!, { item: list[i], index: i }, true, rec);
         built.itemKey = key;
         next.push(built);
       }
@@ -945,6 +953,22 @@ class DocView {
     this.walk((r) => {
       if (r.sliced === true && r.visible) canvases.apply(r.el, this.scale.s, dpr);
     });
+  }
+
+  /** Each frame: the clipped stacks and lists scroll to their bound values (unless focus moved a child into view). */
+  scrollFrame(): void {
+    if (!this.hasScrollers) return;
+    this.walk((r) => {
+      if (r.visible && isScroller(r.w)) applyScroll(r, this.resolve(r.w.scroll, r.scope));
+    });
+  }
+
+  /** Focus moved to `rec` by keys, a pad or a script: the scrolling boxes it is in show it. */
+  reveal(rec: Rec): void {
+    if (!this.hasScrollers) return;
+    const chain: Rec[] = [];
+    for (let p = rec.parent; p !== undefined; p = p.parent) chain.push(p);
+    nudgeIntoView(chain, rec.el, this.scale.s);
   }
 
   /** Every widget record in document order. */
@@ -1398,6 +1422,7 @@ class LayerImpl implements UiLayer {
     this.fields.frame();
     const slices = this.page.slices;
     if (slices !== null) for (const v of this.views()) v.drawSlices(slices, flow.view.pixelRatio);
+    for (const v of this.views()) if (!v.leaving) v.scrollFrame();
     for (const v of this.views()) v.endFrame();
   }
 
@@ -1491,6 +1516,8 @@ class LayerImpl implements UiLayer {
     v.focus = rec;
     toggleClass(rec.el, 'is-focused', true);
     v.root.setAttribute?.('data-focus', rec.w.id ?? '');
+    // Not under the pointer (keys, a pad, a script, the first focus): a scrolled box shows it.
+    if (sound || !emit) v.reveal(rec);
     if (!emit) return;
     if (v.source === 'sim' && rec.w.id !== undefined) {
       this.deps.queueEvent({ kind: 'focus', doc: v.doc.uiDocumentId, widget: rec.w.id, name: '', ...(rec.scope.index !== undefined ? { index: rec.scope.index } : {}) });
@@ -1716,28 +1743,8 @@ class LayerImpl implements UiLayer {
 
   private targetsCache: readonly UiHitTarget[] | null = null;
 
-  /** An element's rectangle in fractions of the view (null: not laid out). */
-  private rectOf(el: UiNode, vp: { width: number; height: number }): [number, number, number, number] | null {
-    const b = el.getBoundingClientRect?.();
-    if (b === undefined || !(b.width > 0) || !(b.height > 0)) return null;
-    const q = (n: number): number => Math.round(n * 1e4) / 1e4;
-    return [q(b.left / vp.width), q(b.top / vp.height), q(b.width / vp.width), q(b.height / vp.height)];
-  }
-
-  /** The widgets of a view that take the pointer (buttons and inputs, visible), in document order. */
-  private pointerRecs(v: DocView): { rec: Rec; n: number }[] {
-    const out: { rec: Rec; n: number }[] = [];
-    let n = 0;
-    const go = (r: Rec, shown: boolean): void => {
-      const vis = shown && r.visible;
-      if (vis && (r.w.type === 'button' || r.w.type === 'input')) out.push({ rec: r, n });
-      n += 1;
-      r.kids.forEach((k) => go(k, vis));
-      (r.items ?? []).forEach((k) => go(k, vis));
-    };
-    if (v.top !== null) go(v.top, true);
-    return out;
-  }
+  /** The widgets of a view that take the pointer (buttons and inputs, visible), in document order, with their clipped boxes. */
+  private readonly pointerRecs = (v: DocView, boxes = false) => pointerRecs(v.top, (r) => r.w.type === 'button' || r.w.type === 'input', boxes);
 
   elements(max = 64): UiElementObservation[] {
     if (this.disposed) return [];
@@ -1746,13 +1753,14 @@ class LayerImpl implements UiLayer {
     const out: UiElementObservation[] = [];
     for (const v of this.views()) {
       if (v.leaving) continue;
-      const go = (r: Rec, shown: boolean): void => {
-        const vis = shown && r.visible;
-        if (!vis || out.length >= max) return;
+      // A clipped box cuts what it holds: a widget scrolled out of it is not listed.
+      walkClipped(v.top, (r, clip, outside) => {
+        if (out.length >= max || outside) return;
         const hit = r.w.type === 'button' || r.w.type === 'input';
         if (r.w.id !== undefined || hit) {
-          const rect = this.rectOf(r.el, vp);
-          if (rect !== null) {
+          const box = cutBox(boxOf(r.el), clip);
+          if (box !== null) {
+            const rect = viewRect(box, vp);
             out.push({
               doc: v.doc.uiDocumentId,
               widget: r.w.id ?? '',
@@ -1765,10 +1773,7 @@ class LayerImpl implements UiLayer {
             });
           }
         }
-        r.kids.forEach((k) => go(k, vis));
-        (r.items ?? []).forEach((k) => go(k, vis));
-      };
-      if (v.top !== null) go(v.top, true);
+      });
     }
     return out;
   }
@@ -1784,10 +1789,10 @@ class LayerImpl implements UiLayer {
     for (let i = views.length - 1; i >= 0; i -= 1) {
       const v = views[i]!;
       if (v.leaving) continue;
-      const recs = this.pointerRecs(v);
+      const recs = this.pointerRecs(v, true);
       for (let k = recs.length - 1; k >= 0; k -= 1) {
-        const rect = this.rectOf(recs[k]!.rec.el, vp);
-        if (rect !== null) out.push({ key: `${v.source}:${v.doc.uiDocumentId}#${recs[k]!.n}`, rect });
+        const box = recs[k]!.box;
+        if (box !== null) out.push({ key: `${v.source}:${v.doc.uiDocumentId}#${recs[k]!.n}`, rect: viewRect(box, vp) });
       }
       // A modal document's backdrop takes every press below it.
       if (v.modal) out.push({ key: `${v.source}:${v.doc.uiDocumentId}#backdrop`, rect: [0, 0, 1, 1] });

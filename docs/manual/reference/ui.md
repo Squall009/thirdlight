@@ -70,6 +70,9 @@ One element of a UI document.
 | `columns` | int | `2` | 1 – 32, step 1 | **Columns.** How many columns. (required; applies when `type` is `grid`) |
 | `columns` | int |  | 1 – 32, step 1 | **Columns.** How many columns (a grid list). (applies when `type` is `list`) |
 | `cellSize` | vec2 [w, h] |  | 1 – 16384, step 1, px | **Cell size.** Width and height of every cell (absent: equal columns, rows by content). (applies when `type` is `grid`) |
+| `clip` | bool |  |  | **Clip.** Children are drawn, clicked and observed only inside this box (needed to scroll). (applies when `type` is `panel` or `stack` or `grid` or `list`) |
+| `scroll` | JSON (typed by uiBinding) (number) |  |  | **Scroll.** How far the clipped content is scrolled, px from the start (Stick to end: back from the end) — a number or a view-model path; held inside the content. Focus moved by keys or a pad scrolls the focused child into view until this value changes. (applies when `type` is `stack` or `list`) |
+| `stickToEnd` | bool |  |  | **Stick to end.** Scroll counts back from the end: 0 shows the end, as a log that keeps its newest line in view (needs Clip). (applies when `type` is `stack` or `list`) |
 | `children` | JSON (typed by uiWidget) |  |  | **Children.** The child widgets (edited in the hierarchy). (applies when `type` is `panel` or `stack` or `grid` or `button`) |
 | `text` | string, multiline, ≤ 1024 chars | `"Text"` |  | **Text.** Rich text: [b] [i] [color=#…] [size=N] [icon=name], and {path} for view-model values. (required; applies when `type` is `text`; format multiline) |
 | `text` | string, multiline, ≤ 1024 chars |  |  | **Label.** The button's rich text (same markup as a text widget). (applies when `type` is `button`; format multiline) |

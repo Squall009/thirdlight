@@ -156,6 +156,15 @@ interface UiWidget {
   wrap?: boolean;
   columns?: number;
   cellSize?: [number, number];
+  /** Panel, stack, grid, list: children are drawn, hit and observed only inside its box. */
+  clip?: boolean;
+  /**
+   * Stack, list (with `clip`): how far its content is scrolled, px of the document from the start (with `stickToEnd`:
+   * back from the end); a number or a binding; held inside the content by the host.
+   */
+  scroll?: UiBindable<number>;
+  /** Stack, list (with `clip`): `scroll` counts back from the end (0 or absent: the end shows, as a log). */
+  stickToEnd?: boolean;
   // text / button / input
   text?: string;
   /**

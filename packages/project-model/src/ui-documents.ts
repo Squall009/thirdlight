@@ -222,6 +222,15 @@ export interface UiWidget {
   wrap?: boolean;
   columns?: number;
   cellSize?: [number, number];
+  /** Panel, stack, grid, list: children are drawn, hit and observed only inside its box. */
+  clip?: boolean;
+  /**
+   * Stack, list (with `clip`): how far its content is scrolled, px of the document from the start (with `stickToEnd`:
+   * back from the end); a number or a binding; held inside the content by the host.
+   */
+  scroll?: UiBindable<number>;
+  /** Stack, list (with `clip`): `scroll` counts back from the end (0 or absent: the end shows, as a log). */
+  stickToEnd?: boolean;
   // text / button / input
   text?: string;
   /**
@@ -683,14 +692,14 @@ interface DocRefs {
 
 const COMMON_KEYS = ['id', 'type', 'anchor', 'pivot', 'offset', 'size', 'stretch', 'margin', 'grow', 'style', 'css', 'visible', 'enabled', 'opacity', 'rotation', 'focusable', 'sounds', 'nav', 'worldAnchor', 'onFocus'];
 const TYPE_KEYS: Record<UiWidgetType, readonly string[]> = {
-  panel: ['children'],
-  stack: ['children', 'direction', 'gap', 'align', 'justify', 'wrap'],
-  grid: ['children', 'columns', 'gap', 'cellSize', 'align'],
+  panel: ['children', 'clip'],
+  stack: ['children', 'direction', 'gap', 'align', 'justify', 'wrap', 'clip', 'scroll', 'stickToEnd'],
+  grid: ['children', 'columns', 'gap', 'cellSize', 'align', 'clip'],
   text: ['text', 'wrap', 'content', 'reveal'],
   image: ['image', 'saveSlot', 'rect', 'slice', 'fit', 'tint'],
   bar: ['value', 'min', 'max', 'direction', 'shape', 'fillColor', 'fillStyle', 'startAngle'],
   button: ['text', 'children', 'onClick', 'direction', 'gap', 'align', 'justify'],
-  list: ['items', 'itemKey', 'template', 'direction', 'gap', 'align', 'justify', 'columns', 'wrap'],
+  list: ['items', 'itemKey', 'template', 'direction', 'gap', 'align', 'justify', 'columns', 'wrap', 'clip', 'scroll', 'stickToEnd'],
   input: ['value', 'placeholder', 'maxLength', 'onSubmit', 'onChange', 'onCancel', 'keys', 'password', 'keyboard'],
 };
 
@@ -782,6 +791,11 @@ function validateWidget(errors: ModelErrorV2[], v: unknown, path: string, refs: 
   bindable(errors, v['opacity'], `${path}/opacity`, (x) => isNum(x, 0, 1), 'opacity is a number 0–1');
   bindable(errors, v['rotation'], `${path}/rotation`, (x) => isNum(x, -UI_LIMITS.degrees, UI_LIMITS.degrees), `rotation is degrees −${UI_LIMITS.degrees}–${UI_LIMITS.degrees}`);
   bool(errors, v['focusable'], `${path}/focusable`, 'focusable');
+  // Clipping, and a scroll position inside the clipped box.
+  bool(errors, v['clip'], `${path}/clip`, 'clip');
+  bindable(errors, v['scroll'], `${path}/scroll`, (x) => isNum(x, 0, P), `scroll is a number 0–${P} (px)`);
+  bool(errors, v['stickToEnd'], `${path}/stickToEnd`, 'stickToEnd');
+  for (const k of ['scroll', 'stickToEnd'] as const) if (v[k] !== undefined && v['clip'] !== true) err(errors, 'field_value', `${path}/${k}`, `${k} scrolls a clipped box: set clip: true`, v[k], 'clip: true');
   validateSounds(errors, v['sounds'], `${path}/sounds`, refs);
   const nav = v['nav'];
   if (nav !== undefined) {

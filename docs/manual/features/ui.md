@@ -44,6 +44,13 @@ exported games.
   `ctx.ui.setText(doc, widget, text, index?)`: shown at once, while the field is typed in too (the caret goes to the
   end), cut to its `maxLength`, raising no change event; a password takes only `''` (anything else is not set and
   puts one line in Problems). It is presentation: not in the digest, and a replay sets it again.
+- Clipping and scrolling: `clip: true` on a panel, stack, grid or list draws its children only inside its box, and
+  the pointer and `tl_game_observe` see only that part (a button scrolled out of the box is not clicked and not
+  listed; one half out is listed cut to the box). A clipped stack or list scrolls: `scroll` (px, a number or a
+  binding) from its start, or with `stickToEnd: true` back from its end (0 or absent: the end shows, and stays shown
+  as items arrive, as a chat log). The host holds the value inside the content. Focus moved into it by keys, a pad
+  or a script scrolls it just enough to show the focused child, and it stays there until the bound value changes.
+  There is no wheel scrolling: a game pages with its own keys or buttons and sets the value.
 - Keyboard and gamepad move the focus (spatial or explicit `nav`), Enter / pad
   A presses, Backspace / pad B runs the document's cancel action; the mouse
   hovers and clicks. A menu press belongs to the document focused when it went down: one made while no document had

@@ -151,6 +151,9 @@ const WIDGET: ObjectFieldDescriptor = obj('widget', 'Widget', 'One element of a 
   int('columns', 'Columns', 'How many columns.', { group: 'Container', when: when('type', 'grid'), required: true, min: 1, max: 32, default: 2 }),
   int('columns', 'Columns', 'How many columns (a grid list).', { group: 'Container', when: when('type', 'list'), min: 1, max: 32 }),
   vec2('cellSize', 'Cell size', 'Width and height of every cell (absent: equal columns, rows by content).', { group: 'Container', when: when('type', 'grid'), min: 1, max: P, step: 1, unit: 'px', labels: ['w', 'h'] }),
+  bool('clip', 'Clip', 'Children are drawn, clicked and observed only inside this box (needed to scroll).', { group: 'Container', when: when('type', 'panel', 'stack', 'grid', 'list') }),
+  binding('scroll', 'Scroll', 'How far the clipped content is scrolled, px from the start (Stick to end: back from the end) — a number or a view-model path; held inside the content. Focus moved by keys or a pad scrolls the focused child into view until this value changes.', 'number', { group: 'Container', when: when('type', 'stack', 'list') }),
+  bool('stickToEnd', 'Stick to end', 'Scroll counts back from the end: 0 shows the end, as a log that keeps its newest line in view (needs Clip).', { group: 'Container', when: when('type', 'stack', 'list') }),
   json('children', 'Children', 'The child widgets (edited in the hierarchy).', { when: when('type', ...CONTAINERS.filter((t) => t !== 'list')), typedBy: 'uiWidget' }),
   // Text.
   str('text', 'Text', 'Rich text: [b] [i] [color=#…] [size=N] [icon=name], and {path} for view-model values.', { group: 'Text', format: 'multiline', maxLength: UI_LIMITS.textChars, when: when('type', 'text'), required: true, default: 'Text' }),

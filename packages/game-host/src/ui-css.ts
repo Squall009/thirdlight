@@ -118,6 +118,8 @@ export const UI_BASE_CSS = `
 .tl-ui-text.is-nowrap{white-space:pre}
 .tl-ui-icon{display:inline-block;width:1em;height:1em;vertical-align:-0.15em;background-repeat:no-repeat;background-size:100% 100%}
 .tl-ui-bar{position:relative;overflow:hidden}
+.tl-ui-clip{overflow:hidden}
+.tl-ui-clip>*{flex-shrink:0}
 .tl-ui-bar__fill{position:absolute;left:0;top:0;width:100%;height:100%}
 .tl-ui-anchored{position:absolute}
 .tl-ui-anchored.is-offscreen{display:none}
