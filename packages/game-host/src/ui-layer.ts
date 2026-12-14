@@ -25,7 +25,7 @@ import { createResourceManager, type DialogueInputRecord, type ResourceManager }
 import { UI_LIMITS, applyUiOutputToModel, readUiPath, uiImageRectProblem, uiPathSegments, uiViewOf, UI_DEFAULT_VIEW, type UiAction, type UiImageRect, type UiDocument, type UiEventRecord, type UiOutput, type UiShownDocument, type UiStyle, type UiTheme, type UiTween, type UiView, type UiWidget } from '@thirdlight/runtime';
 import type { UiEdges } from './dom';
 import type { HostDom, HostDomNode } from './dom';
-import { GENERIC_FONTS, UI_BASE_CSS, anchorCalc, boundOffsetAxes, boundSizeAxes, childrenFlow, containerProps, fontFamilyOf, placementProps, rotationOrigin, scaleBox, styleRules, tweenKeyframes, type CssAssets } from './ui-css';
+import { GENERIC_FONTS, UI_BASE_CSS, anchorCalc, boundOffsetAxes, boundSizeAxes, childrenFlow, containerProps, fontFamilyOf, placementProps, rotationOrigin, scaleBox, styleHasSlice, styleRules, tweenKeyframes, type CssAssets } from './ui-css';
 import { base64Of } from './overlay-capture';
 import { orderPick, spatialPick, type NavDirection } from './ui-nav';
 import { parseRichText, uiValueText, type RichToken } from './ui-text';
@@ -34,6 +34,7 @@ import { FieldKeyboard, afterInputSubmit, inputSubmitText, refillInput, setInput
 import { drawIcon, drawImageWidget } from './ui-image';
 import { classes, setProp, setProps, toggleClass, type UiNode } from './ui-node';
 import { FieldFocus } from './ui-field-focus';
+import { SliceCanvases, pageSliceBackend } from './ui-slice-canvas';
 
 /** The DOM surface the layer uses (real elements have it; optional members degrade in a headless page). */
 
@@ -213,6 +214,8 @@ interface Rec {
   imageKey?: string;
   /** An image widget's box drawing its texture's region (`rect`). */
   regionEl?: UiNode;
+  /** The element may draw a 9-sliced image (its styles or its own `slice`): drawn at device size each frame. */
+  sliced?: true;
   /** A text input's bound value it last took and its unsent change. */
   field?: InputFieldState;
   anchorEntity?: string | null;
@@ -255,6 +258,8 @@ class DocView {
   focus: Rec | null = null;
   leaving = false;
   scale = { s: 1, ox: 0, oy: 0, key: '' };
+  /** A widget may draw a 9-sliced image (the frame's slice pass walks the document). */
+  private hasSlices = false;
 
   constructor(
     private readonly layer: LayerImpl,
@@ -384,6 +389,10 @@ class DocView {
     const styleNames = w.style === undefined ? [] : Array.isArray(w.style) ? w.style : [w.style];
     const anchored = w.worldAnchor !== undefined;
     classes(el, ['tl-ui-w', `tl-ui-${w.type}`, anchored ? 'tl-ui-anchored' : '', ...styleNames.map((n) => this.styleClass(n)), this.ownCss.get(w) ?? '', w.type === 'text' && w.wrap === false ? 'is-nowrap' : '']);
+    if ((w.type === 'image' && w.slice !== undefined) || styleHasSlice(w.css) || styleNames.some((n) => styleHasSlice(this.styleNamed(n)))) {
+      rec.sliced = true;
+      this.hasSlices = true;
+    }
     if (w.id !== undefined) el.setAttribute?.('data-widget', w.id);
     const treePath = this.pathOf.get(w);
     if (treePath !== undefined) el.setAttribute?.('data-tl-path', treePath);
@@ -930,6 +939,14 @@ class DocView {
     rec.el.remove();
   }
 
+  /** Draw the shown sliced images at their device size (`dpr`: the page's device pixel ratio). */
+  drawSlices(canvases: SliceCanvases, dpr: number): void {
+    if (!this.hasSlices) return;
+    this.walk((r) => {
+      if (r.sliced === true && r.visible) canvases.apply(r.el, this.scale.s, dpr);
+    });
+  }
+
   /** Every widget record in document order. */
   walk(fn: (r: Rec) => void): void {
     const go = (r: Rec): void => {
@@ -1058,7 +1075,7 @@ class LayerImpl implements UiLayer {
         const sheet = new Sheet();
         sheet.replaceSync(UI_BASE_CSS);
         docLike.adoptedStyleSheets = [...docLike.adoptedStyleSheets, sheet];
-        this.baseSheet = sheet;
+        this.page.baseSheet = sheet;
         adopted = true;
       } catch {
         adopted = false;
@@ -1076,7 +1093,14 @@ class LayerImpl implements UiLayer {
     };
   }
 
-  private baseSheet: unknown = null;
+  /**
+   * What the layer adds to the page beside its elements: the shared base stylesheet, and the sliced images drawn at
+   * device size for every document (null: the page cannot draw them; CSS does).
+   */
+  private readonly page: { baseSheet: unknown; readonly slices: SliceCanvases | null } = (() => {
+    const backend = pageSliceBackend();
+    return { baseSheet: null, slices: backend === null ? null : new SliceCanvases(backend) };
+  })();
 
   nextId(): number {
     this.idSerial += 1;
@@ -1372,6 +1396,8 @@ class LayerImpl implements UiLayer {
     if (this.dirty) this.refreshAll();
     this.osk.frame(this.keyboardLive);
     this.fields.frame();
+    const slices = this.page.slices;
+    if (slices !== null) for (const v of this.views()) v.drawSlices(slices, flow.view.pixelRatio);
     for (const v of this.views()) v.endFrame();
   }
 
@@ -1825,12 +1851,13 @@ class LayerImpl implements UiLayer {
     this.osk.close();
     this.disposed = true;
     for (const v of this.views()) v.dispose();
+    this.page.slices?.dispose();
     this.sim = [];
     this.hud = [];
     this.screen = null;
     this.root.remove();
     const docLike = this.dom as unknown as { adoptedStyleSheets?: unknown[] };
-    if (this.baseSheet !== null && Array.isArray(docLike.adoptedStyleSheets)) docLike.adoptedStyleSheets = docLike.adoptedStyleSheets.filter((x) => x !== this.baseSheet);
+    if (this.page.baseSheet !== null && Array.isArray(docLike.adoptedStyleSheets)) docLike.adoptedStyleSheets = docLike.adoptedStyleSheets.filter((x) => x !== this.page.baseSheet);
     // The images and font faces are let go (freed once no one else holds them).
     this.images.clear();
     this.fonts.clear();

@@ -6,6 +6,7 @@
 import type { UiImageRect, UiWidget } from '@thirdlight/runtime';
 import { slicedImageProps, type CssProp } from './ui-css';
 import { classes, setProp, setProps, type UiNode } from './ui-node';
+import { SLICE_PROP, SLICE_SRC_PROP } from './ui-slice-canvas';
 
 /** An image's natural size in px (0 while it is not known yet). */
 export interface ImageSize {
@@ -57,6 +58,8 @@ export function drawImageWidget(el: UiNode, w: UiWidget, draw: ImageDraw, region
   if (url === null) {
     setProp(el, 'background-image', null);
     setProp(el, 'border-image', null);
+    setProp(el, SLICE_SRC_PROP, null);
+    setProp(el, SLICE_PROP, null);
     return undefined;
   }
   const u = `url("${url}")`;
@@ -72,7 +75,7 @@ export function drawImageWidget(el: UiNode, w: UiWidget, draw: ImageDraw, region
     return box;
   }
   if (w.slice !== undefined) {
-    setProps(el, slicedImageProps(u, w.slice));
+    setProps(el, slicedImageProps(url, w.slice));
   } else if (w.tint !== undefined) {
     const fit = fitSize(w.fit);
     setProps(el, [['background-color', w.tint], ['mask-image', u], ['-webkit-mask-image', u], ['mask-size', fit], ['-webkit-mask-size', fit], ['mask-repeat', 'no-repeat'], ['-webkit-mask-repeat', 'no-repeat'], ['mask-position', 'center'], ['-webkit-mask-position', 'center']]);
