@@ -14,7 +14,9 @@ exported games.
 - Widgets: panel (anchors, pivot, offset, size or stretch), stack, grid, list
   (repeats a template for a bound array), text (rich text `[b] [i]
   [color=#…] [size=N] [icon=name]`, `{path}` values), image (texture,
-  9-slice, or a save slot's picture: `saveSlot`), bar (linear or radial), button, text input (`password: true`
+  9-slice, or a save slot's picture: `saveSlot`; `rect: [x, y, w, h]` or a binding to one shows one region of
+  the texture, such as an atlas cell, with `fit` taking the region's aspect: the same rule as an icon's `rect`, not
+  with `slice`, `tint` or `saveSlot`, and a bound value that is no rect draws nothing), bar (linear or radial), button, text input (`password: true`
   masks it and binds no value: the text reaches the scripts once, in the step of its submit event, `secret: true`;
   recordings, observations, diagnostics and saves keep its length only, so send it with `{ secret: true }` and keep
   it out of script state). Styles and themes are

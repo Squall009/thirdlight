@@ -635,6 +635,7 @@ export {
   uiDocumentsForRuntime,
   uiItemKeyProblem,
   uiTextPlaceholders,
+  uiImageRectProblem,
   validateUiDocument,
   validateUiDocuments,
   validateUiReferences,
@@ -642,7 +643,7 @@ export {
   validateUiTheme,
   validateUiThemes,
 } from './ui-documents';
-export type { RuntimeUiDocumentRow, UiAction, UiBindable, UiBinding, UiColor, UiDocument, UiDocumentRefs, UiEasing, UiEngineAction, UiIcon, UiScalar, UiScaleMode, UiSounds, UiStyle, UiStyleValues, UiTheme, UiTween, UiTweenKind, UiWidget, UiWidgetType, UiWorldAnchor } from './ui-documents';
+export type { RuntimeUiDocumentRow, UiAction, UiBindable, UiBinding, UiColor, UiDocument, UiDocumentRefs, UiEasing, UiEngineAction, UiIcon, UiImageRect, UiScalar, UiScaleMode, UiSounds, UiStyle, UiStyleValues, UiTheme, UiTween, UiTweenKind, UiWidget, UiWidgetType, UiWorldAnchor } from './ui-documents';
 export { UI_DESCRIPTORS, type UiDescriptors } from './ui-descriptors';
 // Visual effects (content.effects, the effect component) and the effect graph kind.
 export {

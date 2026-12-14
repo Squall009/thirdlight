@@ -30,8 +30,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command op arguments (setAssetOptions to writeKitTestScene)](ops-detail-s-w.md) | 44 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FluidGroup)](types-a-f.md) | 96 sections |
 | [Types (FogConfig to ProbeBake)](types-f-p.md) | 101 sections |
-| [Types (ProbeGridBox to UiStyle)](types-p-u.md) | 88 sections |
-| [Types (UiStyleValues to WindOctave)](types-u-w.md) | 37 sections |
+| [Types (ProbeGridBox to UiSounds)](types-p-u.md) | 88 sections |
+| [Types (UiStyle to WindOctave)](types-u-w.md) | 38 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 15 sections |
 | [Script API types (from `AnimatorEventRecord`)](script-types-animator-event-record.md) | 29 sections |

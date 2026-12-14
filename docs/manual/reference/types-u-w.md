@@ -1,8 +1,24 @@
-# Types (UiStyleValues to WindOctave)
+# Types (UiStyle to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-ui-style"></a>
+### UiStyle
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+interface UiStyle extends UiStyleValues {
+  /** The sounds of the widgets in this style (under a widget's own). */
+  sounds?: UiSounds;
+  hover?: UiStyleValues;
+  focus?: UiStyleValues;
+  pressed?: UiStyleValues;
+  disabled?: UiStyleValues;
+}
+```
 
 <a id="type-ui-style-values"></a>
 ### UiStyleValues
@@ -139,6 +155,8 @@ interface UiWidget {
   image?: UiBindable<string>;
   /** Show a save slot's picture instead of a texture (a slot number or a binding to one; nothing while it has none). */
   saveSlot?: UiBindable<number>;
+  /** Show only this region of the texture (an atlas cell; `fit` uses its aspect): a rect or a binding to one. Not with `slice`, `tint` or `saveSlot`. */
+  rect?: UiBindable<UiImageRect>;
   slice?: [number, number, number, number];
   fit?: 'stretch' | 'contain' | 'cover';
   tint?: UiColor;

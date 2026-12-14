@@ -77,6 +77,7 @@ One element of a UI document.
 | `reveal` | JSON (typed by uiBinding) (number) |  |  | **Reveal.** Show only the first N visible characters (a typewriter; the rest keeps its place) — a number or a view-model path such as dialogue.line.reveal. (applies when `type` is `text`) |
 | `image` | JSON (typed by uiBinding) (texture) |  |  | **Image.** A texture asset (or a view-model path naming one that some document also uses); or a save slot's picture instead (Save slot). (applies when `type` is `image`) |
 | `saveSlot` | JSON (typed by uiBinding) (number) |  |  | **Save slot.** Show a save slot's picture instead of a texture: the slot number, or a view-model path holding one (a load screen's list item); nothing while the slot has no picture. (applies when `type` is `image`) |
+| `rect` | list of number, 4 items |  |  | **Part.** Show only this region of the texture (an atlas cell): x, y, width, height in image pixels, or a view-model path holding one; Fit uses its aspect. Not with 9-slice, Tint or Save slot. (applies when `type` is `image`) |
 | `slice` | list of number, 4 items |  |  | **9-slice.** Insets that do not stretch: top, right, bottom, left in image pixels. (applies when `type` is `image`) |
 | `fit` | enum: `stretch`, `contain`, `cover` | `"stretch"` |  | **Fit.** How the image fills the widget. (applies when `type` is `image`) |
 | `tint` | color |  |  | **Tint.** Colour the image's shape (not with 9-slice). (applies when `type` is `image`) |

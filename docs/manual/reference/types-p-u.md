@@ -1,4 +1,4 @@
-# Types (ProbeGridBox to UiStyle)
+# Types (ProbeGridBox to UiSounds)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1515,8 +1515,18 @@ Declared in `packages/project-model/src/ui-documents.ts`.
 interface UiIcon {
   asset: string;
   /** [x, y, width, height] in image pixels (absent: the whole image). */
-  rect?: [number, number, number, number];
+  rect?: UiImageRect;
 }
+```
+
+<a id="type-ui-image-rect"></a>
+### UiImageRect
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** A region of a texture: [x, y, width, height] in image pixels (an icon's or an image widget's `rect`). */
+type UiImageRect = [number, number, number, number];
 ```
 
 <a id="type-ui-scalar"></a>
@@ -1548,21 +1558,5 @@ interface UiSounds {
   click?: string;
   hover?: string;
   focus?: string;
-}
-```
-
-<a id="type-ui-style"></a>
-### UiStyle
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-interface UiStyle extends UiStyleValues {
-  /** The sounds of the widgets in this style (under a widget's own). */
-  sounds?: UiSounds;
-  hover?: UiStyleValues;
-  focus?: UiStyleValues;
-  pressed?: UiStyleValues;
-  disabled?: UiStyleValues;
 }
 ```

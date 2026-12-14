@@ -161,6 +161,7 @@ const WIDGET: ObjectFieldDescriptor = obj('widget', 'Widget', 'One element of a 
   // Image.
   binding('image', 'Image', 'A texture asset (or a view-model path naming one that some document also uses); or a save slot\'s picture instead (Save slot).', 'texture', { group: 'Image', when: when('type', 'image') }),
   binding('saveSlot', 'Save slot', 'Show a save slot\'s picture instead of a texture: the slot number, or a view-model path holding one (a load screen\'s list item); nothing while the slot has no picture.', 'number', { group: 'Image', when: when('type', 'image') }),
+  four('rect', 'Part', 'Show only this region of the texture (an atlas cell): x, y, width, height in image pixels, or a view-model path holding one; Fit uses its aspect. Not with 9-slice, Tint or Save slot.', 0, UI_LIMITS.px, { group: 'Image', when: when('type', 'image') }),
   four('slice', '9-slice', 'Insets that do not stretch: top, right, bottom, left in image pixels.', 0, 4096, { group: 'Image', when: when('type', 'image') }),
   enm('fit', 'Fit', 'How the image fills the widget.', ['stretch', 'contain', 'cover'], { group: 'Image', when: when('type', 'image'), default: 'stretch' }),
   color('tint', 'Tint', 'Colour the image\'s shape (not with 9-slice).', { group: 'Image', when: when('type', 'image') }),
@@ -204,7 +205,7 @@ const WIDGET: ObjectFieldDescriptor = obj('widget', 'Widget', 'One element of a 
 
 const ICON = obj('icon', 'Icon', 'A glyph for rich text ([icon=name]): a texture, or a part of it.', [
   texture('asset', 'Texture', 'The texture holding the icon.', { required: true }),
-  four('rect', 'Part', 'x, y, width, height in image pixels (absent: the whole image).', 0, 16_384),
+  four('rect', 'Part', 'x, y, width, height in image pixels (absent: the whole image).', 0, UI_LIMITS.px),
 ]);
 
 const DOCUMENT: ObjectFieldDescriptor = obj('document', 'UI document', 'A HUD, menu or screen drawn over the game view.', [

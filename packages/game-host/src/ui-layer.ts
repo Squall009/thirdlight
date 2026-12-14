@@ -22,7 +22,7 @@
  * widgets follow an entity or a point through the renderer's camera.
  */
 import { createResourceManager, type DialogueInputRecord, type ResourceManager } from '@thirdlight/runtime';
-import { UI_LIMITS, applyUiOutputToModel, readUiPath, uiPathSegments, uiViewOf, UI_DEFAULT_VIEW, type UiAction, type UiDocument, type UiEventRecord, type UiOutput, type UiShownDocument, type UiStyle, type UiTheme, type UiTween, type UiView, type UiWidget } from '@thirdlight/runtime';
+import { UI_LIMITS, applyUiOutputToModel, readUiPath, uiImageRectProblem, uiPathSegments, uiViewOf, UI_DEFAULT_VIEW, type UiAction, type UiImageRect, type UiDocument, type UiEventRecord, type UiOutput, type UiShownDocument, type UiStyle, type UiTheme, type UiTween, type UiView, type UiWidget } from '@thirdlight/runtime';
 import type { UiEdges } from './dom';
 import type { HostDom, HostDomNode } from './dom';
 import { GENERIC_FONTS, UI_BASE_CSS, anchorCalc, boundOffsetAxes, boundSizeAxes, childrenFlow, containerProps, fontFamilyOf, placementProps, rotationOrigin, scaleBox, styleRules, tweenKeyframes, type CssAssets } from './ui-css';
@@ -204,6 +204,8 @@ interface Rec {
   opacityKey?: string;
   rotationKey?: string;
   imageKey?: string;
+  /** An image widget's box drawing its texture's region (`rect`). */
+  regionEl?: UiNode;
   anchorEntity?: string | null;
   indicator?: Rec;
   anchorState?: string;
@@ -643,11 +645,16 @@ class DocView {
     // A texture asset, or a save slot's picture.
     const slot = w.saveSlot !== undefined ? this.resolve(w.saveSlot, rec.scope) : undefined;
     const id = w.saveSlot !== undefined ? `save-slot:${String(slot)}` : this.resolve(w.image, rec.scope);
-    const url = w.saveSlot !== undefined ? (typeof slot === 'number' && Number.isInteger(slot) ? this.layer.saveThumbnailUrl(slot) : null) : typeof id === 'string' ? this.layer.imageUrl(id) : null;
-    const key = `${String(id)}|${url ?? ''}`;
+    let url = w.saveSlot !== undefined ? (typeof slot === 'number' && Number.isInteger(slot) ? this.layer.saveThumbnailUrl(slot) : null) : typeof id === 'string' ? this.layer.imageUrl(id) : null;
+    // A region of the texture: a bound value that is no rect draws nothing, and so does any region until the image's size is known.
+    const rect = w.rect === undefined ? undefined : this.resolve(w.rect, rec.scope);
+    const natural = typeof id === 'string' ? this.layer.imageSize(id) : undefined;
+    if (rect !== undefined && (uiImageRectProblem(rect) !== null || natural === undefined || natural.w <= 0 || natural.h <= 0)) url = null;
+    const key = `${String(id)}|${url ?? ''}|${rect === undefined ? '' : JSON.stringify(rect)}`;
     if (rec.imageKey === key) return;
     rec.imageKey = key;
-    drawImageWidget(rec.el, w, url);
+    const region = rect !== undefined && url !== null ? { rect: rect as UiImageRect, natural: natural! } : null;
+    rec.regionEl = drawImageWidget(rec.el, w, { url, region }, rec.regionEl, () => this.layer.dom.createElement('div') as UiNode);
   }
 
   /** A bound size axis (a number of px from the view model; anything else sizes it to the content). */
@@ -1016,6 +1023,12 @@ class LayerImpl implements UiLayer {
     return entry.url;
   }
 
+  /** An image's natural size (undefined: not asked for or not known yet). */
+  imageSize(assetId: string): { readonly w: number; readonly h: number } | undefined {
+    const known = this.images.get(assetId);
+    return known !== undefined && known.w > 0 ? known : undefined;
+  }
+
   imageUrl(assetId: string): string | null {
     const known = this.images.get(assetId);
     if (known !== undefined) return known.url;
@@ -1100,7 +1113,7 @@ class LayerImpl implements UiLayer {
     this.dirty = true;
   }
 
-  private iconOf(view: DocView, name: string): { asset: string; rect?: readonly number[] } | undefined {
+  private iconOf(view: DocView, name: string): { asset: string; rect?: Readonly<UiImageRect> } | undefined {
     const own = view.doc.icons;
     if (own !== undefined && hasOwn.call(own, name)) return own[name];
     const th = view.theme?.icons;

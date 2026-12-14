@@ -459,7 +459,7 @@ export {
   type UiView,
 } from './ui';
 // The document types the game host draws (project-model's; the host reads them through the runtime).
-export { UI_LIMITS, uiDocumentsForRuntime } from '@thirdlight/project-model';
+export { UI_LIMITS, uiDocumentsForRuntime, uiImageRectProblem, type UiImageRect } from '@thirdlight/project-model';
 export type { UiAction, UiDocument, UiScaleMode, UiStyle, UiStyleValues, UiTheme, UiTween, UiWidget } from '@thirdlight/project-model';
 // Dialogue — ctx.dialogue, the runner, the dialogue inputs of an input frame, and the data/UI helpers hosts share.
 export { DIALOGUE_INPUT_KINDS, DialogueRunner, validateDialogueInput, validateDialogueInputs, type DialogueAudioPort, type DialogueInputKind, type DialogueInputRecord, type DialogueSaveState, type DialogueUiPort } from './dialogue';

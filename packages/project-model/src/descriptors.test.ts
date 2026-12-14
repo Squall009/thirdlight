@@ -883,6 +883,8 @@ const UI_WIDGET_BASES: Record<string, unknown>[] = [
   { type: 'image', image: 'tex-a', slice: [1, 1, 1, 1], fit: 'contain' },
   { type: 'image', image: 'tex-a', tint: '#ff0000' },
   { type: 'image', saveSlot: 2, fit: 'cover' },
+  // A region's x is 1: the count probe repeats the first value, and a width or height of 0 is refused.
+  { type: 'image', image: 'tex-a', rect: [1, 0, 8, 8], fit: 'cover' },
   { type: 'bar', value: 0.5, min: 0, max: { bind: 'm' }, shape: 'radial', direction: 'left', fillColor: '#00ff00', fillStyle: 's1', startAngle: 90 },
   { id: 'b', type: 'button', text: 'Go', direction: 'row', gap: 2, align: 'center', justify: 'center', onClick: { do: 'event', name: 'go' }, children: [] },
   { type: 'list', items: { bind: 'rows' }, itemKey: 'id', template: { type: 'text', text: '{$item}' }, direction: 'row', gap: 1, align: 'start', justify: 'start', columns: 2, wrap: true },
@@ -895,7 +897,7 @@ function runUiProbes(): void {
   const validate: Validate = (v) => errorsOf((e) => validateUiDocument(v, '', e));
   const doc = {
     uiDocumentId: 'hud', name: 'HUD', theme: 'th-a', layer: 1, modal: true, focus: true, actionMap: 'ui', scale: { reference: [1280, 720], mode: 'fit' }, initialFocus: 'b1', onCancel: { do: 'hide', doc: 'hud' }, sounds: UI_SOUNDS,
-    styles: { s1: UI_STYLE }, icons: { i1: { asset: 'tex-a', rect: [0, 0, 8, 8] } }, tweens: { in: { kind: 'slide', duration: 0.2, delay: 0, easing: 'easeOut', from: 1, to: 0, direction: 'left', distance: 40 } },
+    styles: { s1: UI_STYLE }, icons: { i1: { asset: 'tex-a', rect: [1, 0, 8, 8] } }, tweens: { in: { kind: 'slide', duration: 0.2, delay: 0, easing: 'easeOut', from: 1, to: 0, direction: 'left', distance: 40 } },
     root: { type: 'panel', children: [{ id: 'b1', type: 'button' }] },
   };
   probe('uiDocument', validate, doc, '', ui.document, 'uiDocument:');

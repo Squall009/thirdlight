@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ModelErrorV2 } from './errors';
-import { canonicalUiDocument, uiAssetRefs, uiDocumentsForRuntime, validateUiDocument, validateUiReferences, validateUiTheme, UI_LIMITS, type UiDocument, type UiTheme } from './ui-documents';
+import { canonicalUiDocument, uiAssetRefs, uiImageRectProblem, uiDocumentsForRuntime, validateUiDocument, validateUiReferences, validateUiTheme, UI_LIMITS, type UiDocument, type UiTheme } from './ui-documents';
 
 const doc = (over: Partial<UiDocument> = {}): UiDocument => ({
   uiDocumentId: 'hud',
@@ -89,6 +89,24 @@ describe('UI documents: shape and limits', () => {
 
   it('a size axis and a bar\'s start angle may read the view model', () => {
     expect(errs(doc({ root: { type: 'panel', children: [{ type: 'panel', size: [{ bind: 'hud.w' }, 12] }, { type: 'bar', value: 0.5, shape: 'radial', startAngle: { bind: 'hud.angle' }, size: [null, { bind: '$item.h' }] }] } }))).toEqual([]);
+  });
+
+  it('an image shows a region of its texture (rect, or a binding to one) by the rule an icon\'s rect keeps; not with slice, tint or a save slot', () => {
+    const img = (over: Record<string, unknown>) => doc({ root: { type: 'image', image: 'tex', ...over } as never });
+    expect(errs(img({ rect: [0, 32, 16, 16] }))).toEqual([]);
+    expect(errs(img({ rect: { bind: '$item.cell' }, fit: 'contain' }))).toEqual([]);
+    const path = (e: ModelErrorV2[]): string[] => e.map((x) => x.path);
+    for (const bad of [[0, 0, 0, 16], [0, 0, 16, 0], [0, 0, 16], [-1, 0, 16, 16], [0, 0, UI_LIMITS.px + 1, 16], 'a']) {
+      expect(path(errs(img({ rect: bad }))), JSON.stringify(bad)).toEqual(['/root/rect']);
+      // The same rule for an icon's rect (one check, so a cell a document can name is a cell an image can show).
+      expect(path(errs(doc({ icons: { star: { asset: 'tex-star', rect: bad as never } } }))), JSON.stringify(bad)).toEqual(['/icons/star/rect']);
+      expect(uiImageRectProblem(bad)).not.toBeNull();
+    }
+    expect(uiImageRectProblem([0, 0, 1, 1])).toBeNull();
+    expect(path(errs(img({ rect: [0, 0, 8, 8], slice: [2, 2, 2, 2] })))).toEqual(['/root/rect']);
+    expect(path(errs(img({ rect: [0, 0, 8, 8], tint: '#fff' })))).toEqual(['/root/rect']);
+    expect(path(errs(doc({ root: { type: 'image', saveSlot: 1, rect: [0, 0, 8, 8] } })))).toEqual(['/root/rect']);
+    expect(path(errs(img({ rect: { bind: 'a b' } })))).toEqual(['/root/rect/bind']);
   });
 
   it('keeps the engine limits: widgets, depth and bytes', () => {

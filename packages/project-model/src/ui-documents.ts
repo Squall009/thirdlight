@@ -92,8 +92,11 @@ export interface UiStyle extends UiStyleValues {
 export interface UiIcon {
   asset: string;
   /** [x, y, width, height] in image pixels (absent: the whole image). */
-  rect?: [number, number, number, number];
+  rect?: UiImageRect;
 }
+
+/** A region of a texture: [x, y, width, height] in image pixels (an icon's or an image widget's `rect`). */
+export type UiImageRect = [number, number, number, number];
 
 export type UiTweenKind = 'fade' | 'slide' | 'scale' | 'stamp';
 export type UiEasing = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'back';
@@ -227,6 +230,8 @@ export interface UiWidget {
   image?: UiBindable<string>;
   /** Show a save slot's picture instead of a texture (a slot number or a binding to one; nothing while it has none). */
   saveSlot?: UiBindable<number>;
+  /** Show only this region of the texture (an atlas cell; `fit` uses its aspect): a rect or a binding to one. Not with `slice`, `tint` or `saveSlot`. */
+  rect?: UiBindable<UiImageRect>;
   slice?: [number, number, number, number];
   fit?: 'stretch' | 'contain' | 'cover';
   tint?: UiColor;
@@ -508,11 +513,19 @@ function validateNamedMap(errors: ModelErrorV2[], v: unknown, path: string, max:
   }
 }
 
+/** Why a texture region (`rect`: an icon's, an image widget's, or a value bound to one) is refused, or null. */
+export function uiImageRectProblem(v: unknown): string | null {
+  const ok = Array.isArray(v) && v.length === 4 && v.every((x) => isNum(x, 0, UI_LIMITS.px)) && (v[2] as number) > 0 && (v[3] as number) > 0;
+  return ok ? null : `rect is [x, y, width, height] in image pixels: 4 numbers 0–${UI_LIMITS.px}, the width and height above 0`;
+}
+
 function validateIcon(errors: ModelErrorV2[], v: unknown, path: string): void {
   if (!isPlainObject(v)) return err(errors, 'field_type', path, 'an icon is { asset, rect? }', v, 'object');
   only(v, ['asset', 'rect'], path, errors, 'icon');
   if (typeof v['asset'] !== 'string' || !ID_RE.test(v['asset'])) err(errors, 'field_value', `${path}/asset`, 'an icon names a texture asset', v['asset'], 'a texture assetId');
-  tuple(errors, v['rect'], `${path}/rect`, 4, 0, 16_384, 'rect');
+  const rect = v['rect'];
+  const problem = rect === undefined ? null : uiImageRectProblem(rect);
+  if (problem !== null) err(errors, 'field_value', `${path}/rect`, problem, rect, '[x, y, width, height]');
 }
 
 function validateTween(errors: ModelErrorV2[], v: unknown, path: string): void {
@@ -631,7 +644,7 @@ const TYPE_KEYS: Record<UiWidgetType, readonly string[]> = {
   stack: ['children', 'direction', 'gap', 'align', 'justify', 'wrap'],
   grid: ['children', 'columns', 'gap', 'cellSize', 'align'],
   text: ['text', 'wrap', 'content', 'reveal'],
-  image: ['image', 'saveSlot', 'slice', 'fit', 'tint'],
+  image: ['image', 'saveSlot', 'rect', 'slice', 'fit', 'tint'],
   bar: ['value', 'min', 'max', 'direction', 'shape', 'fillColor', 'fillStyle', 'startAngle'],
   button: ['text', 'children', 'onClick', 'direction', 'gap', 'align', 'justify'],
   list: ['items', 'itemKey', 'template', 'direction', 'gap', 'align', 'justify', 'columns', 'wrap'],
@@ -810,6 +823,9 @@ function validateWidget(errors: ModelErrorV2[], v: unknown, path: string, refs: 
       oneOf(errors, v['fit'], `${path}/fit`, ['stretch', 'contain', 'cover'], 'fit');
       color(errors, v['tint'], `${path}/tint`, 'tint');
       if (v['tint'] !== undefined && v['slice'] !== undefined) err(errors, 'field_value', `${path}/tint`, 'a 9-sliced image cannot be tinted (tint an unsliced image)', v['tint'], 'no tint with slice');
+      bindable(errors, v['rect'], `${path}/rect`, (x) => uiImageRectProblem(x) === null, uiImageRectProblem(undefined)!);
+      // A region is drawn on its own (one texture's cell), not sliced, tinted or over a save slot's picture.
+      for (const k of ['slice', 'tint', 'saveSlot'] as const) if (v['rect'] !== undefined && v[k] !== undefined) err(errors, 'field_value', `${path}/rect`, `an image with a rect has no ${k}`, v['rect'], `no ${k} with rect`);
       break;
     }
     case 'bar':
