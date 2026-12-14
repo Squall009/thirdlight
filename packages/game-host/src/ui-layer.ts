@@ -25,24 +25,17 @@ import { createResourceManager, type DialogueInputRecord, type ResourceManager }
 import { UI_LIMITS, applyUiOutputToModel, readUiPath, uiPathSegments, uiViewOf, UI_DEFAULT_VIEW, type UiAction, type UiDocument, type UiEventRecord, type UiOutput, type UiShownDocument, type UiStyle, type UiTheme, type UiTween, type UiView, type UiWidget } from '@thirdlight/runtime';
 import type { UiEdges } from './dom';
 import type { HostDom, HostDomNode } from './dom';
-import { GENERIC_FONTS, UI_BASE_CSS, anchorCalc, boundOffsetAxes, boundSizeAxes, childrenFlow, containerProps, fontFamilyOf, placementProps, rotationOrigin, scaleBox, styleRules, tweenKeyframes, type CssAssets, type CssProp } from './ui-css';
+import { GENERIC_FONTS, UI_BASE_CSS, anchorCalc, boundOffsetAxes, boundSizeAxes, childrenFlow, containerProps, fontFamilyOf, placementProps, rotationOrigin, scaleBox, styleRules, tweenKeyframes, type CssAssets } from './ui-css';
 import { base64Of } from './overlay-capture';
-import { orderPick, spatialPick, type NavDirection, type NavRect } from './ui-nav';
+import { orderPick, spatialPick, type NavDirection } from './ui-nav';
 import { parseRichText, uiValueText, type RichToken } from './ui-text';
 import type { UiHitTarget } from './ui-hit';
-import { PadKeyboard } from './ui-osk';
+import { FieldKeyboard, afterInputSubmit, inputSubmitText, refillInput, wireInputField } from './ui-input';
+import { drawIcon, drawImageWidget } from './ui-image';
+import { classes, setProp, setProps, toggleClass, type UiNode } from './ui-node';
 import { FieldFocus } from './ui-field-focus';
 
 /** The DOM surface the layer uses (real elements have it; optional members degrade in a headless page). */
-interface UiNode extends HostDomNode {
-  style?: { setProperty?(k: string, v: string): void; removeProperty?(k: string): void; cssText?: string; [k: string]: unknown };
-  removeAttribute?(name: string): void;
-  getBoundingClientRect?(): NavRect;
-  focus?(): void;
-  blur?(): void;
-  value?: string;
-  animate?(keyframes: Record<string, string | number>[], options: Record<string, unknown>): { cancel(): void; finished?: Promise<unknown> };
-}
 
 /** Project a world target through the rendered camera: out = [x 0–1 from the left, y 0–1 from the top, 1 in front / 0 behind]. */
 export type UiProjector = (target: { readonly entityId?: string; readonly point?: readonly number[]; readonly offset?: readonly number[] }, out: number[]) => boolean;
@@ -168,6 +161,14 @@ export interface UiLayer {
   dispose(): void;
 }
 
+/** The field the pad keyboard types into, with its record and document. */
+interface KeyboardField {
+  readonly el: UiNode;
+  readonly w: UiWidget;
+  readonly v: DocView;
+  readonly rec: Rec;
+}
+
 /** A list item's value and index (shared by the item's widgets; kept items take new values in place). */
 interface Scope {
   item?: unknown;
@@ -211,26 +212,6 @@ interface Rec {
 
 const hasOwn = Object.prototype.hasOwnProperty;
 
-function setProp(el: UiNode, k: string, v: string | null): void {
-  const st = el.style;
-  if (st === undefined) return;
-  if (typeof st.setProperty === 'function') {
-    if (v === null) st.removeProperty?.(k);
-    else st.setProperty(k, v);
-  } else st[k] = v ?? '';
-}
-function setProps(el: UiNode, props: readonly CssProp[]): void {
-  for (const [k, v] of props) setProp(el, k, v);
-}
-function classes(el: UiNode, list: readonly string[]): void {
-  el.setAttribute?.('class', list.filter((c) => c !== '').join(' '));
-}
-function toggleClass(el: UiNode, cls: string, on: boolean): void {
-  const cur = ((el as { getAttribute?(n: string): string | null }).getAttribute?.('class') ?? (el as unknown as { attrs?: Record<string, string> }).attrs?.['class'] ?? '').split(/\s+/).filter((c) => c !== '');
-  const has = cur.includes(cls);
-  if (has === on) return;
-  classes(el, on ? [...cur, cls] : cur.filter((c) => c !== cls));
-}
 function listen(rec: Rec, type: string, fn: (e?: unknown) => void): void {
   (rec.el.addEventListener as ((t: string, h: (e?: unknown) => void) => void) | undefined)?.call(rec.el, type, fn);
   (rec.listeners ??= []).push({ type, fn });
@@ -428,21 +409,11 @@ class DocView {
       rec.barFill = fill;
     }
     if (w.type === 'input') {
-      // A password is masked as typed and never fills the field from the view model.
-      el.setAttribute?.('type', w.password === true ? 'password' : 'text');
-      if (w.password === true) el.setAttribute?.('autocomplete', 'current-password');
-      if (w.placeholder !== undefined) el.setAttribute?.('placeholder', w.placeholder);
-      el.setAttribute?.('maxlength', String(w.maxLength ?? 256));
-      listen(rec, 'keydown', (e) => {
-        const key = (e as { key?: string } | undefined)?.key;
-        if (key === 'Enter') {
-          (e as { preventDefault?: () => void }).preventDefault?.();
-          this.submitInput(rec);
-          el.blur?.();
-        } else if (key === 'Escape') el.blur?.();
+      wireInputField(el, w, (type, fn) => listen(rec, type, fn), {
+        submit: () => this.submitInput(rec),
+        focused: () => this.layer.fields.focused(el, () => !this.leaving && rec.visible && this.alive(rec)),
+        blurred: (to) => this.layer.fields.blurred(el, to),
       });
-      listen(rec, 'focus', () => this.layer.fields.focused(el, () => !this.leaving && rec.visible && this.alive(rec)));
-      listen(rec, 'blur', (e) => this.layer.fields.blurred(el, (e as { relatedTarget?: unknown } | undefined)?.relatedTarget ?? null));
     }
     if (w.type === 'button' || w.type === 'input' || w.focusable === true) this.wirePointer(rec);
     for (const c of w.children ?? []) rec.kids.push(this.build(c, el, scope, childrenFlow(w)));
@@ -465,9 +436,8 @@ class DocView {
   submitInput(rec: Rec): void {
     const w = rec.w;
     this.layer.sound(this, rec, 'click');
-    this.layer.runActions(this, rec, actionsOf(w.onSubmit), 'submit', String(rec.el.value ?? '').slice(0, w.maxLength ?? 256), w.password === true);
-    // A password is given once: the field forgets it on submit.
-    if (w.password === true) rec.el.value = '';
+    this.layer.runActions(this, rec, actionsOf(w.onSubmit), 'submit', inputSubmitText(rec.el, w), w.password === true);
+    afterInputSubmit(rec.el, w);
   }
 
   /** The class of a style of the document or its theme (null: it has none of that name). */
@@ -573,10 +543,7 @@ class DocView {
     if (rec.tokens !== undefined && rec.textEl !== undefined) this.renderText(rec);
     if (w.type === 'image') this.renderImage(rec);
     if (w.type === 'bar') this.renderBar(rec);
-    if (w.type === 'input' && w.password !== true && w.value !== undefined && this.focus !== rec) {
-      const v = uiValueText(this.resolve(w.value, s));
-      if (rec.el.value !== v) rec.el.value = v;
-    }
+    if (w.type === 'input') refillInput(rec.el, w, this.focus === rec, (v) => this.resolve(v, s));
     if (w.worldAnchor?.entity !== undefined) {
       const e = this.resolve(w.worldAnchor.entity, s);
       rec.anchorEntity = typeof e === 'string' && e !== '' ? e : null;
@@ -680,22 +647,7 @@ class DocView {
     const key = `${String(id)}|${url ?? ''}`;
     if (rec.imageKey === key) return;
     rec.imageKey = key;
-    const el = rec.el;
-    if (url === null) {
-      setProp(el, 'background-image', null);
-      setProp(el, 'border-image', null);
-      return;
-    }
-    const u = `url("${url}")`;
-    if (w.slice !== undefined) {
-      const [t, r, b, l] = w.slice;
-      setProps(el, [['border-style', 'solid'], ['border-width', `${t}px ${r}px ${b}px ${l}px`], ['border-image', `${u} ${t} ${r} ${b} ${l} fill / ${t}px ${r}px ${b}px ${l}px stretch`]]);
-    } else if (w.tint !== undefined) {
-      const fit = w.fit === 'contain' ? 'contain' : w.fit === 'cover' ? 'cover' : '100% 100%';
-      setProps(el, [['background-color', w.tint], ['mask-image', u], ['-webkit-mask-image', u], ['mask-size', fit], ['-webkit-mask-size', fit], ['mask-repeat', 'no-repeat'], ['-webkit-mask-repeat', 'no-repeat'], ['mask-position', 'center'], ['-webkit-mask-position', 'center']]);
-    } else {
-      setProps(el, [['background-image', u], ['background-size', w.fit === 'contain' ? 'contain' : w.fit === 'cover' ? 'cover' : '100% 100%'], ['background-repeat', 'no-repeat'], ['background-position', 'center']]);
-    }
+    drawImageWidget(rec.el, w, url);
   }
 
   /** A bound size axis (a number of px from the view model; anything else sizes it to the content). */
@@ -1165,13 +1117,7 @@ class LayerImpl implements UiLayer {
     if (icon === undefined) return;
     const url = this.imageUrl(icon.asset);
     if (url === null) return;
-    setProp(span, 'background-image', `url("${url}")`);
-    const img = this.images.get(icon.asset);
-    const rect = icon.rect;
-    if (rect !== undefined && img !== undefined && img.w > 0 && rect[2]! > 0) {
-      const k = 1 / rect[2]!;
-      setProps(span, [['width', '1em'], ['height', `${rect[3]! * k}em`], ['background-size', `${img.w * k}em ${img.h * k}em`], ['background-position', `${-rect[0]! * k}em ${-rect[1]! * k}em`]]);
-    }
+    drawIcon(span, url, icon.rect, this.images.get(icon.asset));
   }
 
   // --- values ---------------------------------------------------------------
@@ -1325,8 +1271,7 @@ class LayerImpl implements UiLayer {
     const vp = this.viewport();
     for (const v of this.views()) v.layout(vp.width, vp.height);
     if (this.dirty) this.refreshAll();
-    if (this.osk !== null && !this.keyboardLive()) this.closeKeyboard();
-    this.osk?.kb.frame();
+    this.osk.frame(this.keyboardLive);
     this.fields.frame();
   }
 
@@ -1438,55 +1383,30 @@ class LayerImpl implements UiLayer {
     }
   }
 
-  /** The pad keyboard open over an input (null: none). */
-  private osk: { readonly v: DocView; readonly rec: Rec; readonly kb: PadKeyboard } | null = null;
+  /** The pad keyboard open over an input. */
+  private readonly osk = new FieldKeyboard<KeyboardField>((on) => this.deps.holdPad?.(on));
 
   private openKeyboard(v: DocView, rec: Rec): void {
-    this.closeKeyboard();
     const cls = (name: string): string[] => {
       const c = v.namedClass(name);
       return c === null ? [] : [c];
     };
-    const kb = new PadKeyboard({
+    this.osk.open({ el: rec.el, w: rec.w, v, rec }, {
       dom: this.dom,
       parent: v.root,
-      field: rec.el,
-      maxLength: rec.w.maxLength ?? 256,
       panelClasses: cls('keyboard'),
       keyClasses: cls('keyboardKey'),
       glyph: (button) => this.deps.padGlyph?.(button) ?? null,
-      submit: () => {
-        v.submitInput(rec);
-        this.closeKeyboard();
-      },
-      close: () => this.closeKeyboard(),
+      submit: () => v.submitInput(rec),
     });
-    this.osk = { v, rec, kb };
-    toggleClass(rec.el, 'is-editing', true);
-    kb.frame();
-    this.deps.holdPad?.(true);
-  }
-
-  private closeKeyboard(): void {
-    const o = this.osk;
-    if (o === null) return;
-    this.osk = null;
-    o.kb.dispose();
-    toggleClass(o.rec.el, 'is-editing', false);
-    this.deps.holdPad?.(false);
   }
 
   /** The keyboard's field is still there to type into (its document shown and focused, the field usable). */
-  private keyboardLive(): boolean {
-    const o = this.osk;
-    return o !== null && !o.v.leaving && this.focusView() === o.v && o.rec.visible && o.rec.enabled && o.v.alive(o.rec);
-  }
+  private readonly keyboardLive = (o: KeyboardField): boolean => !o.v.leaving && this.focusView() === o.v && o.rec.visible && o.rec.enabled && o.v.alive(o.rec);
 
   handleEdges(edges: UiEdges): UiEdges {
-    if (this.osk !== null && !this.keyboardLive()) this.closeKeyboard();
-    if (this.osk !== null) {
-      // Every edge is the keyboard's while it is open (Start is its done, not a pause).
-      this.osk.kb.handle(edges);
+    // Every edge is the keyboard's while it is open (Start is its done, not a pause).
+    if (this.osk.handle(edges, this.keyboardLive)) {
       return { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
     }
     const v = this.focusView();
@@ -1737,13 +1657,13 @@ class LayerImpl implements UiLayer {
       ...(this.hud.length > 0 ? { hud: this.hud.filter((x) => !x.leaving).map((x) => x.doc.uiDocumentId) } : {}),
       focus: v !== null && f !== null ? { doc: v.doc.uiDocumentId, widget: f.w.id ?? '', ...(f.scope.index !== undefined ? { index: f.scope.index } : {}) } : null,
       actionMap: this.activeMap ?? null,
-      ...(this.osk !== null ? { keyboard: { doc: this.osk.v.doc.uiDocumentId, widget: this.osk.rec.w.id ?? '' } } : {}),
+      ...(this.osk.target !== null ? { keyboard: { doc: this.osk.target.v.doc.uiDocumentId, widget: this.osk.target.w.id ?? '' } } : {}),
     };
   }
 
   dispose(): void {
     if (this.disposed) return;
-    this.closeKeyboard();
+    this.osk.close();
     this.disposed = true;
     for (const v of this.views()) v.dispose();
     this.sim = [];

@@ -9,7 +9,7 @@ bottom. Each row: state, one line, commit.
 
 | # | Fix | From | State |
 |---|---|---|---|
-| S0 | Split before growing: `game-host/src/ui-layer.ts` (~1,780 lines) moves its input-field code (keydown, refill, submit, ~430–470 and ~576) into `ui-input.ts`, with drag to come in `ui-drag.ts`; behaviour unchanged, its tests green | AGENTS.md size rule | open |
+| S0 | Split before growing: `game-host/src/ui-layer.ts` (~1,780 lines) moves its input-field code (keydown, refill, submit, ~430–470 and ~576) into `ui-input.ts`, with drag to come in `ui-drag.ts`; behaviour unchanged, its tests green | AGENTS.md size rule | done — field wiring, refill, submit text and the pad keyboard in `ui-input.ts`, image/icon drawing in `ui-image.ts`, DOM writes in `ui-node.ts`; ui-layer 1,779 → 1,699 lines, COMMIT |
 | T1 | A playtest driver's `observe({uiValues})` and `wait(n, {uiValues})`, and `observe.uiValues` in the spec, passed through to `gameObserve` with the same limits as `tl_game_observe` (`mcp-adapter/src/playtest.ts` ~59–79, ~491; `tools.ts` ~396) | TOP T1 | open |
 | U8 | `master` and `voice` in the saved settings' engine bindings (`project-model/src/save-schema.ts` ~102, add-only), applied by the shell (`game-host/src/shell.ts` ~373) through the host's existing master gain; `ctx.audio` bus volume takes `master`; the bus observation reports it; the repeated bus-name literals use one `AudioBusName` | TOP U8 | open |
 | U10 | The image widget takes `rect?: UiBindable<[x, y, w, h]>` (a region of its texture, as rich-text icons already do, `ui-documents.ts` ~92, `ui-layer.ts` ~1151), checked at validation and when a bound value arrives; one helper for both; `rect` with `tint` refused as `slice` is | TOP U10 | open |
@@ -20,6 +20,7 @@ bottom. Each row: state, one line, commit.
 | A1 | Answers in `docs/requests/top-reborn-client-2026-12-14.md` (U5–U10, T1) | — | open |
 
 Internal calls:
+- S0: the image and icon drawing moved too (`ui-image.ts`, verdict 16) so U10's shared region helper lands outside ui-layer; the element writes both need moved to `ui-node.ts`.
 - U5 and U9 widen the UI event kinds once together; the copy of the union in `runtime/src/types-behavior-world.ts`
   (~41) and the generated behaviour typings fold into one definition in the same change.
 - U6 lands before U7 and U9 (its layout change moves the rects they clip and hit).
