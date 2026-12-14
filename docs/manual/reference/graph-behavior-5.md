@@ -1010,8 +1010,9 @@ Fields:
 - UI shown (`api.ui.isShown`): The document is shown.
 - Play UI tween (`api.ui.play`): Play a tween of a document (on a widget, or the whole document). Presentation only.
 - Focus UI widget (`api.ui.focus`): Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
+- Set UI input text (`api.ui.setText`): Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets i
 - UI view (`api.ui.view`): The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
-- UI events (`api.ui.events`): The UI events of this step (clicks, submits, focus changes, shows and hides), in order.
+- UI events (`api.ui.events`): The UI events of this step (clicks, submits, an input's changes, cancels and keys, focus changes, shows and hides), in order.
 - UI event (`api.ui.event`): The first UI event of this step with this name (a button's or an input's event), or null.
 
 <a id="node-behavior--api-ui-set"></a>
@@ -1192,6 +1193,32 @@ Fields:
 | `docId` | document | string | `""` | ≤ 256 chars |
 | `widgetId` | widget | string | `""` | ≤ 256 chars |
 
+<a id="node-behavior--api-ui-set-text"></a>
+### Set UI input text (`api.ui.setText`)
+
+Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing it). `false` for an unknown document, a bad widget id or index, or a text longer than 256 characters. Presentation only: not in the digest, and a replay sets i
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `docId` "document" (string)
+- `widgetId` "widget" (string)
+- `text` (string)
+- `index` "list item" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `docId` | document | string | `""` | ≤ 256 chars |
+| `widgetId` | widget | string | `""` | ≤ 256 chars |
+| `text` | text | string | `""` | ≤ 256 chars |
+
 <a id="node-behavior--api-ui-view"></a>
 ### UI view (`api.ui.view`)
 
@@ -1207,7 +1234,7 @@ Outputs:
 <a id="node-behavior--api-ui-events"></a>
 ### UI events (`api.ui.events`)
 
-The UI events of this step (clicks, submits, focus changes, shows and hides), in order.
+The UI events of this step (clicks, submits, an input's changes, cancels and keys, focus changes, shows and hides), in order.
 
 Outputs:
 
@@ -1224,13 +1251,14 @@ Inputs:
 
 Outputs:
 
+- `secret` (boolean)
+- `name` (string)
+- `length` (number)
 - `kind` (string)
 - `doc` (string)
 - `widget` (string)
-- `name` (string)
 - `value` (number): type from field `value_type`
 - `index` (number)
-- `secret` (boolean)
 - `found` (boolean)
 
 Fields:
@@ -1413,40 +1441,3 @@ Whether the page's sound is on (reported again as soon as it changes): `locked` 
 Outputs:
 
 - `value` (string)
-
-<a id="graph-behavior--display"></a>
-## Display
-
-- Frame-rate cap (`api.display.frameRateCap`): The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
-- Set frame-rate cap (`api.display.setFrameRateCap`): Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
-
-<a id="node-behavior--api-display-frame-rate-cap"></a>
-### Frame-rate cap (`api.display.frameRateCap`)
-
-The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
-
-Outputs:
-
-- `value` (number)
-- `found` (boolean)
-
-<a id="node-behavior--api-display-set-frame-rate-cap"></a>
-### Set frame-rate cap (`api.display.setFrameRateCap`)
-
-Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `fps` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `fps` | fps | number | `0` | -1000000000 – 1000000000 |

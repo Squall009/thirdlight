@@ -8,8 +8,9 @@
  * and the menu edges it gives. The pad
  * starts at rest and is at rest in every step whose frame has none (gaps
  * stay neutral). Each pad step carries the button that went down
- * (`anyPressed`) and whether the pad was in use (the last-used device). Frames
- * without a pad pass through unchanged.
+ * (`anyPressed`) and whether the pad was in use (the last-used device); a
+ * frame's typed text rides on its first step. Frames without a pad pass
+ * through unchanged.
  */
 import { continueFrame, type RelayTestFrame, type RelayUiEdgeName } from '@thirdlight/game-host';
 import { createVirtualPad, type InputConfigLike, type VirtualPadInput } from '@thirdlight/input';
@@ -23,6 +24,7 @@ export interface IncomingRelayFrame {
   readonly pointer?: ActionFrame['pointer'];
   readonly gamepad?: VirtualPadInput;
   readonly ui?: readonly string[];
+  readonly text?: string;
 }
 
 const plain = (f: IncomingRelayFrame): RelayTestFrame => ({
@@ -31,6 +33,7 @@ const plain = (f: IncomingRelayFrame): RelayTestFrame => ({
   ...(f.actions !== undefined ? { actions: f.actions } : {}),
   ...(f.pointer !== undefined ? { pointer: f.pointer } : {}),
   ...(f.ui !== undefined && f.ui.length > 0 ? { ui: f.ui as readonly RelayUiEdgeName[] } : {}),
+  ...(f.text !== undefined ? { text: f.text } : {}),
 });
 
 export function resolveRelayFrames(frames: readonly IncomingRelayFrame[], config: InputConfigLike, stepHz: number): RelayTestFrame[] {
@@ -60,6 +63,7 @@ export function resolveRelayFrames(frames: readonly IncomingRelayFrame[], config
         ...(ui.length > 0 ? { ui } : {}),
         ...(r.press !== null ? { press: r.press } : {}),
         ...(r.used ? { pad: true } : {}),
+        ...(k === 0 && f.text !== undefined ? { text: f.text } : {}),
       });
     }
   }

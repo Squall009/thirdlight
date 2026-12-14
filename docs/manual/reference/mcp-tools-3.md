@@ -1,8 +1,13 @@
-# MCP tools (part 3, from tl_command: Dialogue)
+# MCP tools (part 3, from tl_command: The game shell)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 What each tool of the MCP server takes and returns. The descriptions an agent sees in `tools/list` are short summaries pointing here; read a tool with `tl_docs {topic: "tool.<name>"}` and an area of `tl_command` with `tool.tl_command.<area>`. Op argument shapes are on [Command ops](ops.md); component fields on the component pages.
+
+<a id="tool-tl_command-shell"></a>
+### `tl_command`: The game shell
+
+The game shell: setShell {shell: {screens?: {title|pause|settings|controls|save|load: uiDocumentId}, simulate?: {screen: pause (default: no steps) | scripts (the scripts outside behavior groups keep stepping, physics and grouped scripts held)}, hud?: [uiDocumentId], scenes?: [{scene, spawn?}], pause?, status?} | null} draws its menus and HUD with UI documents (save/load use the project saves); HUD bindings read $flow.counters.\<name>, $flow.health.\<objectId>.current|max, $flow.prompts (generated from the input actions) and $flow.shell (screen, scene, canContinue, saves.\<n>.label, note); tl_game_observe reports shell {screen, scene, hud}. Scripts: ctx.ui.set/get/clear, show/hide/isShown, play, focus(doc, widget, index? (the list item)), setText(doc, widget, text, index?) (sets an input's text at once, while it is typed in too, no change event; a password takes only ''), view() {width, height, aspect, pixelRatio} (also $flow.view), events()/event(name). They are in tl_content_query target="game" (uiDocuments, uiThemes); tl_game_observe reports ui {shown, screen, focus, actionMap}.
 
 <a id="tool-tl_command-dialogue"></a>
 ### `tl_command`: Dialogue

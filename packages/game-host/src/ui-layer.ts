@@ -30,7 +30,7 @@ import { base64Of } from './overlay-capture';
 import { orderPick, spatialPick, type NavDirection } from './ui-nav';
 import { parseRichText, uiValueText, type RichToken } from './ui-text';
 import type { UiHitTarget } from './ui-hit';
-import { FieldKeyboard, afterInputSubmit, inputSubmitText, refillInput, wireInputField } from './ui-input';
+import { FieldKeyboard, afterInputSubmit, inputSubmitText, refillInput, setInputText, typeIntoInput, wireInputField, type InputFieldState } from './ui-input';
 import { drawIcon, drawImageWidget } from './ui-image';
 import { classes, setProp, setProps, toggleClass, type UiNode } from './ui-node';
 import { FieldFocus } from './ui-field-focus';
@@ -54,8 +54,10 @@ export interface UiLayerDeps {
    * there while it exists (absent: a manager of the layer's own).
    */
   readonly resources?: ResourceManager;
-  /** A UI event for the simulation (the runtime's `queueUiEvent`). */
-  readonly queueEvent: (event: UiEventRecord) => void;
+  /** A UI event for the simulation (the runtime's `queueUiEvent`; false: refused, e.g. too many waiting). */
+  readonly queueEvent: (event: UiEventRecord) => unknown;
+  /** A Problems line of the play (never a password's text). */
+  readonly problem?: (code: string, message: string) => void;
   /** A dialogue input for the simulation (the runtime's `queueDialogueInput`). */
   readonly dialogueInput?: (input: DialogueInputRecord) => void;
   /** An engine action (the host's shell or engine pause: resume, quit to title, save, load, a setting, mute). */
@@ -156,6 +158,11 @@ export interface UiLayer {
   hitTargets(): readonly UiHitTarget[];
   /** A click on the target with this key (a button runs its click, an input takes the focus); false when it is gone. */
   click(key: string): boolean;
+  /**
+   * Type `text` into the focused text input (the pad keyboard's field, else the field holding the page's focus, else
+   * the focused document's focused input), as typing writes it; false when no input is focused (nothing typed).
+   */
+  typeText(text: string): boolean;
   /** `@font-face` rules for the project fonts loaded now, their bytes as data URLs (a screenshot draws the UI outside the page). */
   fontRules(): Promise<string>;
   dispose(): void;
@@ -206,6 +213,8 @@ interface Rec {
   imageKey?: string;
   /** An image widget's box drawing its texture's region (`rect`). */
   regionEl?: UiNode;
+  /** A text input's bound value it last took and its unsent change. */
+  field?: InputFieldState;
   anchorEntity?: string | null;
   indicator?: Rec;
   anchorState?: string;
@@ -411,10 +420,19 @@ class DocView {
       rec.barFill = fill;
     }
     if (w.type === 'input') {
+      rec.field = { dirty: false };
       wireInputField(el, w, (type, fn) => listen(rec, type, fn), {
         submit: () => this.submitInput(rec),
+        cancel: () => this.cancelInput(rec),
+        key: (code) => this.fieldKey(rec, code),
+        changed: () => this.fieldChanged(rec),
         focused: () => this.layer.fields.focused(el, () => !this.leaving && rec.visible && this.alive(rec)),
-        blurred: (to) => this.layer.fields.blurred(el, to),
+        blurred: (to) => {
+          // The change goes out before the blur; a bound value that moved while it was typed in fills it now.
+          this.flushChange(rec);
+          this.layer.fields.blurred(el, to);
+          this.layer.refillSoon();
+        },
       });
     }
     if (w.type === 'button' || w.type === 'input' || w.focusable === true) this.wirePointer(rec);
@@ -434,12 +452,78 @@ class DocView {
     return rec;
   }
 
-  /** An input's submit (Enter, or the pad keyboard's done): its onSubmit with the field's text. */
+  /** The inputs submitting now (a submit action naming its own input does nothing more). */
+  private readonly submitting = new Set<Rec>();
+
+  /** An input's submit (Enter, the pad keyboard's done, a submit action): its onSubmit with the field's text. */
   submitInput(rec: Rec): void {
+    if (this.submitting.has(rec)) return;
+    this.submitting.add(rec);
+    try {
+      const w = rec.w;
+      this.flushChange(rec);
+      this.layer.sound(this, rec, 'click');
+      this.layer.runActions(this, rec, actionsOf(w.onSubmit), 'submit', inputSubmitText(rec.el, w), w.password === true);
+      afterInputSubmit(rec.el, w);
+    } finally {
+      this.submitting.delete(rec);
+    }
+  }
+
+  /** An input's cancel (Escape, the pad keyboard closed without done): its onCancel with the field's text. */
+  cancelInput(rec: Rec): void {
     const w = rec.w;
-    this.layer.sound(this, rec, 'click');
-    this.layer.runActions(this, rec, actionsOf(w.onSubmit), 'submit', inputSubmitText(rec.el, w), w.password === true);
-    afterInputSubmit(rec.el, w);
+    this.flushChange(rec);
+    this.layer.runActions(this, rec, actionsOf(w.onCancel), 'cancel', inputSubmitText(rec.el, w), w.password === true);
+  }
+
+  /** A script's text for an input (`ctx.ui.setText`): a typed change not yet sent goes out first. */
+  setInputText(rec: Rec, text: string): void {
+    this.flushChange(rec);
+    if (setInputText(rec.el, rec.w, text) || this.refusedPasswordText.has(rec.w.id ?? '')) return;
+    this.refusedPasswordText.add(rec.w.id ?? '');
+    this.layer.deps.problem?.('ui_password_text', `ctx.ui.setText on the password input "${rec.w.id ?? ''}" of "${this.doc.uiDocumentId}": a password takes only '' (clearing it); the text was not set`);
+  }
+
+  /** Inputs whose text changed since their last change event. */
+  private readonly changedFields = new Set<Rec>();
+  /** The keys passed on this frame (`widget|index|code`). */
+  private readonly keysThisFrame = new Set<string>();
+  /** The password inputs a script's text was refused for (one Problems line each). */
+  private readonly refusedPasswordText = new Set<string>();
+
+  fieldChanged(rec: Rec): void {
+    if (rec.field === undefined) return;
+    rec.field.dirty = true;
+    this.changedFields.add(rec);
+  }
+
+  /** Send an input's change event if its text changed since the last (a refused one stays to be sent again). */
+  private flushChange(rec: Rec): void {
+    const f = rec.field;
+    if (f === undefined || !f.dirty || this.leaving || !this.alive(rec)) {
+      this.changedFields.delete(rec);
+      return;
+    }
+    const actions = actionsOf(rec.w.onChange);
+    if (actions.length > 0 && !this.layer.runActions(this, rec, actions, 'change', inputSubmitText(rec.el, rec.w), rec.w.password === true)) return;
+    f.dirty = false;
+    this.changedFields.delete(rec);
+  }
+
+  /** A key an input passes on (`keys`): a key event, at most one for the code a frame (refused: dropped). */
+  private fieldKey(rec: Rec, code: string): void {
+    const index = rec.scope.index;
+    const key = `${rec.w.id ?? ''}|${index ?? ''}|${code}`;
+    if (this.keysThisFrame.has(key)) return;
+    this.keysThisFrame.add(key);
+    this.layer.deps.queueEvent({ kind: 'key', doc: this.doc.uiDocumentId, widget: rec.w.id ?? '', name: '', value: code, ...(index !== undefined ? { index } : {}) });
+  }
+
+  /** Each frame: at most one change event a field, with its latest text; the keys may pass again. */
+  endFrame(): void {
+    for (const rec of [...this.changedFields]) this.flushChange(rec);
+    this.keysThisFrame.clear();
   }
 
   /** The class of a style of the document or its theme (null: it has none of that name). */
@@ -545,7 +629,7 @@ class DocView {
     if (rec.tokens !== undefined && rec.textEl !== undefined) this.renderText(rec);
     if (w.type === 'image') this.renderImage(rec);
     if (w.type === 'bar') this.renderBar(rec);
-    if (w.type === 'input') refillInput(rec.el, w, this.focus === rec, (v) => this.resolve(v, s));
+    if (w.type === 'input' && rec.field !== undefined) refillInput(rec.el, w, rec.field, this.layer.editing(rec), (v) => this.resolve(v, s));
     if (w.worldAnchor?.entity !== undefined) {
       const e = this.resolve(w.worldAnchor.entity, s);
       rec.anchorEntity = typeof e === 'string' && e !== '' ? e : null;
@@ -1194,7 +1278,9 @@ class LayerImpl implements UiLayer {
       else {
         if (this.dirty) this.refreshAll();
         const r = v.findById(c.widget, c.index);
-        if (r !== null) this.setFocus(v, r, true, true);
+        if (r === null) continue;
+        if (c.op === 'focus') this.setFocus(v, r, true, true);
+        else if (r.w.type === 'input') v.setInputText(r, c.text);
       }
     }
     this.updateMaps();
@@ -1286,6 +1372,48 @@ class LayerImpl implements UiLayer {
     if (this.dirty) this.refreshAll();
     this.osk.frame(this.keyboardLive);
     this.fields.frame();
+    for (const v of this.views()) v.endFrame();
+  }
+
+  // --- text inputs ------------------------------------------------------------
+
+  /** The player is typing in this input: the page's focus is on it, or the pad keyboard is open over it. */
+  editing(rec: Rec): boolean {
+    return this.fields.editing(rec.el) || this.osk.target?.rec === rec;
+  }
+
+  /** Refresh the bindings at the next frame (a field's typing ended: a bound value that moved meanwhile fills it). */
+  refillSoon(): void {
+    this.dirty = true;
+  }
+
+  typeText(text: string): boolean {
+    if (this.disposed) return false;
+    const target = this.typingTarget();
+    if (target === null) return false;
+    typeIntoInput(target.rec.el, target.rec.w, text);
+    target.v.fieldChanged(target.rec);
+    return true;
+  }
+
+  /** The input typing goes to: the pad keyboard's field, the field holding the page's focus, the focused input. */
+  private typingTarget(): { v: DocView; rec: Rec } | null {
+    const osk = this.osk.target;
+    if (osk !== null && this.keyboardLive(osk)) return { v: osk.v, rec: osk.rec };
+    const usable = (v: DocView, r: Rec): boolean => !v.leaving && r.w.type === 'input' && r.visible && r.enabled && v.alive(r);
+    const el = this.fields.current;
+    if (el !== null) {
+      for (const v of this.views()) {
+        let hit: Rec | null = null;
+        v.walk((r) => {
+          if (hit === null && r.el === el) hit = r;
+        });
+        if (hit !== null && usable(v, hit)) return { v, rec: hit };
+      }
+    }
+    const v = this.focusView();
+    const f = v?.focus ?? null;
+    return v !== null && f !== null && usable(v, f) ? { v, rec: f } : null;
   }
 
   private refreshAll(): void {
@@ -1356,18 +1484,29 @@ class LayerImpl implements UiLayer {
     this.runActions(v, rec, actionsOf(rec.w.onClick), 'click');
   }
 
-  /** `secret`: `text` is a password, sent as a secret submit (only an event action that carries the text itself). */
-  runActions(v: DocView, rec: Rec | null, actions: readonly UiAction[], kind: 'click' | 'submit' | 'custom', text?: string, secret = false): void {
+  /**
+   * `secret`: `text` is a password's: an event action that carries the text itself sends a submit as a secret, a
+   * change or cancel with the text's length only. False when the simulation refused an event.
+   */
+  runActions(v: DocView, rec: Rec | null, actions: readonly UiAction[], kind: 'click' | 'submit' | 'custom' | 'change' | 'cancel', text?: string, secret = false): boolean {
     const doc = v.doc.uiDocumentId;
     const widget = rec?.w.id ?? '';
     const index = rec?.scope.index;
+    let ok = true;
     for (const a of actions) {
       switch (a.do) {
         case 'event': {
           const raw = a.value !== undefined ? v.resolve(a.value, rec?.scope ?? {}) : text;
           const value = raw === undefined || raw === null || typeof raw === 'number' || typeof raw === 'boolean' ? raw : typeof raw === 'string' ? raw.slice(0, 256) : uiValueText(raw).slice(0, 256);
-          const isSecret = secret && a.value === undefined && typeof value === 'string';
-          this.deps.queueEvent({ kind, doc, widget, name: a.name, ...(value !== undefined ? { value: typeof value === 'number' && !Number.isFinite(value) ? null : value } : {}), ...(index !== undefined ? { index } : {}), ...(isSecret ? { secret: true as const } : {}) });
+          const hidden = secret && a.value === undefined && typeof value === 'string';
+          const carried = hidden && kind !== 'submit' ? { length: (value as string).length } : value !== undefined ? { value: typeof value === 'number' && !Number.isFinite(value) ? null : value } : {};
+          if (this.deps.queueEvent({ kind, doc, widget, name: a.name, ...carried, ...(index !== undefined ? { index } : {}), ...(hidden && kind === 'submit' ? { secret: true as const } : {}) }) === false) ok = false;
+          break;
+        }
+        case 'submit': {
+          // The named input of the same list item first, else of the document.
+          const target = (index !== undefined ? v.findById(a.input, index) : null) ?? v.findById(a.input);
+          if (target !== null && target.w.type === 'input') v.submitInput(target);
           break;
         }
         case 'engine':
@@ -1394,10 +1533,15 @@ class LayerImpl implements UiLayer {
           break;
       }
     }
+    return ok;
   }
 
   /** The pad keyboard open over an input. */
-  private readonly osk = new FieldKeyboard<KeyboardField>((on) => this.deps.holdPad?.(on));
+  private readonly osk = new FieldKeyboard<KeyboardField>((on) => {
+    // Closed: a bound value that moved while it typed fills the field.
+    if (!on) this.dirty = true;
+    this.deps.holdPad?.(on);
+  });
 
   private openKeyboard(v: DocView, rec: Rec): void {
     const cls = (name: string): string[] => {
@@ -1411,6 +1555,8 @@ class LayerImpl implements UiLayer {
       keyClasses: cls('keyboardKey'),
       glyph: (button) => this.deps.padGlyph?.(button) ?? null,
       submit: () => v.submitInput(rec),
+      cancel: () => v.cancelInput(rec),
+      wrote: () => v.fieldChanged(rec),
     });
   }
 

@@ -14,7 +14,7 @@
  */
 import type { DescriptorScalar, EnumOption, FieldCondition, FieldDescriptor, JsonFieldDescriptor, ObjectFieldDescriptor } from './descriptors';
 import { INPUT_MAPS } from './input';
-import { UI_EASINGS, UI_LIMITS, UI_SCALE_MODES, UI_TWEEN_KINDS, UI_WIDGET_TYPES } from './ui-documents';
+import { UI_EASINGS, UI_INPUT_KEY_CODES, UI_INPUT_MAX_KEYS, UI_LIMITS, UI_SCALE_MODES, UI_TWEEN_KINDS, UI_WIDGET_TYPES } from './ui-documents';
 
 export interface UiDescriptors {
   /** A UI document's own fields (not its widgets). */
@@ -183,6 +183,7 @@ const WIDGET: ObjectFieldDescriptor = obj('widget', 'Widget', 'One element of a 
   str('placeholder', 'Placeholder', 'Hint shown while empty.', { group: 'Input', when: when('type', 'input'), maxLength: 256 }),
   int('maxLength', 'Max length', 'The most characters typed.', { group: 'Input', when: when('type', 'input'), min: 1, max: 256, default: 256 }),
   bool('password', 'Password', 'Masked as typed; binds no value; the text reaches the scripts once, in the step of its submit, and recordings, observations, diagnostics and saves keep its length only.', { group: 'Input', when: when('type', 'input') }),
+  { type: 'list', key: 'keys', label: 'Keys passed on', tooltip: `Keys the field passes on to scripts as key events while it types (up to ${UI_INPUT_MAX_KEYS}): arrows, Tab, PageUp/PageDown, Home, End, F1–F12.`, group: 'Input', when: when('type', 'input'), item: { type: 'enum', key: '*', label: 'Key', tooltip: 'A KeyboardEvent.code.', options: opts(UI_INPUT_KEY_CODES, {}) }, minItems: 1, maxItems: UI_INPUT_MAX_KEYS } as FieldDescriptor,
   enm('keyboard', 'Pad keyboard', 'Auto: the engine\'s on-screen keyboard opens when the field is used from a gamepad (moved by the stick or D-pad, styled from the theme). Off: the game handles pad typing itself.', ['auto', 'off'], { group: 'Input', when: when('type', 'input'), default: 'auto' }),
   // Style and state.
   json('style', 'Style', 'Styles of the document or its theme (1–4, later ones win).', { group: 'Style', typedBy: 'uiStyleRef' }),
@@ -196,7 +197,9 @@ const WIDGET: ObjectFieldDescriptor = obj('widget', 'Widget', 'One element of a 
   sounds('for this widget (over its styles\' and the document\'s)'),
   NAV,
   actions('onClick', 'On click', 'What a click (or Enter / pad A) does: raise an event, an engine action, show/hide a document, play a tween, a dialogue input.', { when: when('type', 'button') }),
-  actions('onSubmit', 'On submit', 'What Enter in the input does (an event carries the text).', { when: when('type', 'input') }),
+  actions('onSubmit', 'On submit', 'What Enter in the input (or a submit action naming it) does (an event carries the text).', { when: when('type', 'input') }),
+  actions('onChange', 'On change', 'What a change of the text does, at most once a frame and before a submit, cancel or blur (an event carries the text; a password\'s its length only).', { when: when('type', 'input') }),
+  actions('onCancel', 'On cancel', 'What Escape in the input (or closing the pad keyboard without done) does (an event carries the text; a password\'s its length only).', { when: when('type', 'input') }),
   actions('onFocus', 'On focus', 'What getting the focus does.'),
   WORLD_ANCHOR,
 ]);

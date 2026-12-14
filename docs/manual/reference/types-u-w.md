@@ -1,8 +1,22 @@
-# Types (UiStyle to WindOctave)
+# Types (UiSounds to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-ui-sounds"></a>
+### UiSounds
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+/** Sounds a widget plays on the `ui` bus (audio assets): a click (any activation), the pointer coming over it, the focus moving to it. */
+interface UiSounds {
+  click?: string;
+  hover?: string;
+  focus?: string;
+}
+```
 
 <a id="type-ui-style"></a>
 ### UiStyle
@@ -184,6 +198,18 @@ interface UiWidget {
   placeholder?: string;
   maxLength?: number;
   onSubmit?: UiAction | UiAction[];
+  /**
+   * The text changed (typed, deleted, pasted, the pad keyboard): at most once a host frame with the latest text, and
+   * before the field's submit, cancel or blur. An event carries the text (a password's: its `length` only).
+   */
+  onChange?: UiAction | UiAction[];
+  /** Escape in the field, or the pad keyboard closed without done: an event carries the text (a password's: its `length`). */
+  onCancel?: UiAction | UiAction[];
+  /**
+   * Keys the field passes on as `key` UI events while it types (`KeyboardEvent.code` values of `UI_INPUT_KEY_CODES`,
+   * at most `UI_INPUT_MAX_KEYS`): the page does not act on them (Tab stays in the field).
+   */
+  keys?: string[];
   /**
    * A password: the text is masked as typed, binds no value, and reaches the
    * scripts once, in the step of its submit; recordings, observations,

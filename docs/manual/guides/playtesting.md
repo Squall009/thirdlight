@@ -59,6 +59,17 @@ There is no editor path: the runner is a command-line and MCP tool.
    top-level keys of 1–64 characters; a key not returned is named in
    `ui.valuesLeftOut`.
 
+7. **Typing into a form**: a frame's `text` (1–256 characters) is typed at
+   the end of the focused UI text input on the frame's first step, after its
+   click, as typing writes it (the pad keyboard's field, else the field a
+   click focused, else the focused document's focused input): `[{ "stepOffset":
+   0, "text": "pilot" }, { "stepOffset": 10, "ui": ["down"] }, { "stepOffset":
+   20, "text": "hunter2" }]`. The input's change events follow, and a
+   recording holds only those (a password's by length), never the text; the
+   exercise's result and each run report `typed` (the characters typed). With
+   no input focused nothing is typed and the play's Problems says so. A
+   replay never types: it replays the events.
+
 **Step by step by hand.** In a running Play, `tl_input_exercise` with
 `restart: true` starts the run over and applies its frames from the first
 step; `hold: true` holds the game after the last step until the next

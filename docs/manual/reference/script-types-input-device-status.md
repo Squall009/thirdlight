@@ -1,8 +1,64 @@
-# Script API types (from `InputRebindEvent`)
+# Script API types (from `InputDeviceStatus`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-input-device-status"></a>
+## `InputDeviceStatus`
+
+```ts
+/** The device the player used last (a key, the mouse, or a gamepad button or stick). */
+export interface InputDeviceStatus {
+  readonly kind: InputDeviceKind;
+  /** The gamepad's id as the browser reports it (clipped to 64 characters); absent for the keyboard and mouse. */
+  readonly id?: string;
+  /** The gamepad family (absent for the keyboard and mouse). */
+  readonly family?: GamepadFamily;
+}
+```
+
+<a id="script-type-input-action-status"></a>
+## `InputActionStatus`
+
+```ts
+/** One project action with the player's current bindings. */
+export interface InputActionStatus {
+  readonly name: string;
+  readonly type: 'button' | 'axis1d' | 'axis2d';
+  /** gameplay, ui or one of the project's own input maps. */
+  readonly map: string;
+  readonly bindings: readonly InputBindingStatus[];
+  /** The player changed this action's bindings (they differ from the project's). */
+  readonly changed?: boolean;
+}
+```
+
+<a id="script-type-input-device-kind"></a>
+## `InputDeviceKind`
+
+```ts
+/** The device the player used last: keyboard and mouse are one device. */
+export type InputDeviceKind = 'keyboardMouse' | 'gamepad';
+```
+
+<a id="script-type-input-glyph"></a>
+## `InputGlyph`
+
+```ts
+/**
+ * What to show for a binding: a label a player reads ("Space", "A", "Cross",
+ * "Left button"), an icon id of the engine's generic glyph set (`key`,
+ * `pad-south`, `mouse-left`, …) and the project's own image when it has one.
+ * A composite binding (two or four keys) also lists its parts.
+ */
+export interface InputGlyph {
+  readonly label: string;
+  readonly icon: string;
+  readonly image?: string;
+  readonly parts?: readonly InputGlyphPart[];
+}
+```
 
 <a id="script-type-input-rebind-event"></a>
 ## `InputRebindEvent`
@@ -1185,29 +1241,5 @@ export interface BehaviorNetObjects {
    * @graphNode skip networked objects are fed from code
    */
   events(space?: string): readonly NetObjectEvent[];
-}
-```
-
-<a id="script-type-net-message-decoder"></a>
-## `NetMessageDecoder`
-
-```ts
-/** A game's namer of its messages: a short name, or null when it does not know the message. */
-export type NetMessageDecoder = (data: Uint8Array, direction: NetMessageDirection) => string | null | undefined;
-```
-
-<a id="script-type-behavior-ui-view"></a>
-## `BehaviorUiView`
-
-```ts
-/** `ctx.ui.view()`: the view the UI is drawn over. */
-export interface BehaviorUiView {
-  /** CSS px. */
-  readonly width: number;
-  readonly height: number;
-  /** width / height. */
-  readonly aspect: number;
-  /** Device pixels per CSS px. */
-  readonly pixelRatio: number;
 }
 ```

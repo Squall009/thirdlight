@@ -425,6 +425,12 @@ function countersAndHealth(rt: Runtime): Pick<GameHostObservation, 'counters' | 
   };
 }
 
+/** Whether the simulation took what the UI queued (a refusal is logged with why). */
+function queued(r: { ok: true } | { ok: false; error: { message: string } } | undefined, what: string): boolean {
+  if (r !== undefined && r.ok === false) console.warn(`[game-host] ${what} refused:`, r.error.message);
+  return r === undefined || r.ok;
+}
+
 export function createGameHost(config: GameHostConfig): GameHost {
   const invalid = validateConfig(config);
   const configError: GameControlError = invalid !== null
@@ -1119,15 +1125,10 @@ export function createGameHost(config: GameHostConfig): GameHost {
         readArtifact: config.readArtifact,
         resources: assets.resources,
         ...padKeyboardInput(config.input, config.focusGame),
-        queueEvent: (event) => {
-          const r = rt.queueUiEvent?.(event);
-          if (r !== undefined && r.ok === false) console.warn('[game-host] UI event refused:', r.error.message);
-        },
+        queueEvent: (event) => queued(rt.queueUiEvent?.(event), 'UI event'),
+        ...(config.onProblem !== undefined ? { problem: config.onProblem } : {}),
         // The dialogue UI's buttons (advance, choose, skip, auto, backlog) ride on the next input frame.
-        dialogueInput: (input) => {
-          const r = rt.queueDialogueInput?.(input);
-          if (r !== undefined && r.ok === false) console.warn('[game-host] dialogue input refused:', r.error.message);
-        },
+        dialogueInput: (input) => queued(rt.queueDialogueInput?.(input), 'dialogue input'),
         // Widgets' click, hover and focus sounds, on the menu-sound bus (the player's UI volume).
         playSound: (assetId) => void config.audio.playSound?.(assetId, 1, 'ui'),
         engineAction: (a) => {
@@ -1445,6 +1446,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     },
     uiHitTargets,
     clickUi,
+    typeUi: (text: string) => uiLayer?.typeText(text) ?? false,
     playState,
     uiElements: (max?: number) => uiLayer?.elements(max) ?? [],
     uiFontRules: () => uiLayer?.fontRules() ?? Promise.resolve(''),

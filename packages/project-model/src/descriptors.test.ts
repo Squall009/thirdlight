@@ -888,7 +888,7 @@ const UI_WIDGET_BASES: Record<string, unknown>[] = [
   { type: 'bar', value: 0.5, min: 0, max: { bind: 'm' }, shape: 'radial', direction: 'left', fillColor: '#00ff00', fillStyle: 's1', startAngle: 90 },
   { id: 'b', type: 'button', text: 'Go', direction: 'row', gap: 2, align: 'center', justify: 'center', onClick: { do: 'event', name: 'go' }, children: [] },
   { type: 'list', items: { bind: 'rows' }, itemKey: 'id', template: { type: 'text', text: '{$item}' }, direction: 'row', gap: 1, align: 'start', justify: 'start', columns: 2, wrap: true },
-  { type: 'input', value: 'x', placeholder: 'Name', maxLength: 20, onSubmit: { do: 'event', name: 's' } },
+  { type: 'input', value: 'x', placeholder: 'Name', maxLength: 20, onSubmit: { do: 'event', name: 's' }, onChange: { do: 'event', name: 'c' }, onCancel: { do: 'event', name: 'x' }, keys: ['ArrowUp', 'F2'] },
   { type: 'input', password: true, placeholder: 'Password', maxLength: 64, keyboard: 'auto', onSubmit: { do: 'event', name: 'login' } },
 ];
 

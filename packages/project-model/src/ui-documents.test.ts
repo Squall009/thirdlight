@@ -57,6 +57,36 @@ describe('UI documents: shape and limits', () => {
     }
   });
 
+  it('an input\'s change, cancel and keys; a submit action names an input with an onSubmit of the document', () => {
+    const form = (over: Record<string, unknown> = {}, action: unknown = { do: 'submit', input: 'user' }): UiDocument =>
+      doc({
+        root: {
+          type: 'stack',
+          children: [
+            { id: 'user', type: 'input', value: { bind: 'login.user' }, onSubmit: { do: 'event', name: 'user' }, onChange: { do: 'event', name: 'typed' }, onCancel: [{ do: 'event', name: 'gone' }, { do: 'hide', doc: 'hud' }], keys: ['ArrowUp', 'Tab', 'F12'], ...over },
+            { id: 'bare', type: 'input' },
+            { id: 'go', type: 'button', text: 'Log in', onClick: action as never },
+          ],
+        },
+      });
+    expect(errs(form())).toEqual([]);
+    expect(canonicalUiDocument(form()).root.children![0]!.keys).toEqual(['ArrowUp', 'Tab', 'F12']);
+    const at = (d: UiDocument): string[] => errs(d).map((e) => `${e.code} ${e.path}`);
+    // Character keys, Enter and Escape are the field's own; at most 8.
+    expect(at(form({ keys: ['KeyA'] }))).toEqual(['field_value /root/children/0/keys/0']);
+    expect(at(form({ keys: ['Enter'] }))).toEqual(['field_value /root/children/0/keys/0']);
+    expect(at(form({ keys: ['Escape'] }))).toEqual(['field_value /root/children/0/keys/0']);
+    expect(at(form({ keys: [] }))).toEqual(['field_value /root/children/0/keys']);
+    expect(at(form({ keys: Array(9).fill('Tab') }))).toEqual(['field_value /root/children/0/keys']);
+    expect(at(form({ onChange: { do: 'nope' } }))).toEqual(['field_value /root/children/0/onChange/do']);
+    // The submit action: an input of this document that has an onSubmit.
+    expect(at(form({}, { do: 'submit', input: 'bare' }))).toEqual(['reference_missing /root/children/2/onClick/input']);
+    expect(at(form({}, { do: 'submit', input: 'go' }))).toEqual(['reference_missing /root/children/2/onClick/input']);
+    expect(at(form({}, { do: 'submit', input: 'nobody' }))).toEqual(['reference_missing /root/children/2/onClick/input']);
+    expect(at(form({}, { do: 'submit' }))).toEqual(['field_value /root/children/2/onClick/input']);
+    expect(at(form({}, { do: 'submit', input: 'user', value: 1 }))).toEqual(['field_unexpected /root/children/2/onClick/value']);
+  });
+
   it('refuses unknown fields, bad values, bad bindings and broken local references', () => {
     const cases: [string, unknown][] = [
       ['unknown field', doc({ root: { type: 'panel', colour: 'red' } as never })],

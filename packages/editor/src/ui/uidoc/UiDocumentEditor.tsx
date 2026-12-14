@@ -606,7 +606,7 @@ function Hierarchy(p: { doc: UiDocument; selKey: string; onSelect: (k: string) =
 // ---------------------------------------------------------------------------
 
 /** Widget fields with their own control (or edited elsewhere): not drawn by the descriptor rows. */
-const WIDGET_CUSTOM = ['type', 'children', 'template', 'size', 'offset', 'opacity', 'rotation', 'style', 'css', 'visible', 'enabled', 'image', 'saveSlot', 'value', 'min', 'max', 'startAngle', 'items', 'fillStyle', 'onClick', 'onSubmit', 'onFocus', 'worldAnchor'];
+const WIDGET_CUSTOM = ['type', 'children', 'template', 'size', 'offset', 'opacity', 'rotation', 'style', 'css', 'visible', 'enabled', 'image', 'saveSlot', 'value', 'min', 'max', 'startAngle', 'items', 'fillStyle', 'onClick', 'onSubmit', 'onChange', 'onCancel', 'onFocus', 'worldAnchor'];
 
 function WidgetInspector(p: {
   doc: UiDocument;
@@ -690,6 +690,8 @@ function WidgetInspector(p: {
       {(ownStyle || w.css !== undefined) && <StyleEditor desc={p.D.style} style={w.css ?? {}} aria="widget css" ctx={p.ctx} withStates onChange={(next) => put('css', Object.keys(next).length === 0 ? undefined : next)} onFail={p.onFail} />}
       {field('onClick') !== undefined && <ActionsField label="On click" aria="widget on click" value={w.onClick} docs={p.docIds} tweens={p.tweens} widgets={p.ids} scenes={p.ctx.scenes} onChange={(v) => put('onClick', v)} onFail={p.onFail} />}
       {field('onSubmit') !== undefined && <ActionsField label="On submit" aria="widget on submit" value={w.onSubmit} docs={p.docIds} tweens={p.tweens} widgets={p.ids} scenes={p.ctx.scenes} onChange={(v) => put('onSubmit', v)} onFail={p.onFail} />}
+      {field('onChange') !== undefined && <ActionsField label="On change" aria="widget on change" value={w.onChange} docs={p.docIds} tweens={p.tweens} widgets={p.ids} scenes={p.ctx.scenes} onChange={(v) => put('onChange', v)} onFail={p.onFail} />}
+      {field('onCancel') !== undefined && <ActionsField label="On cancel" aria="widget on cancel" value={w.onCancel} docs={p.docIds} tweens={p.tweens} widgets={p.ids} scenes={p.ctx.scenes} onChange={(v) => put('onCancel', v)} onFail={p.onFail} />}
       <ActionsField label="On focus" aria="widget on focus" value={w.onFocus} docs={p.docIds} tweens={p.tweens} widgets={p.ids} scenes={p.ctx.scenes} onChange={(v) => put('onFocus', v)} onFail={p.onFail} />
       <div className="tl-desc__group-title">World anchor</div>
       <label className="tl-flag" title={wa.tooltip}>

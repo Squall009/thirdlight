@@ -96,6 +96,7 @@ One element of a UI document.
 | `placeholder` | string, ≤ 256 chars |  |  | **Placeholder.** Hint shown while empty. (applies when `type` is `input`) |
 | `maxLength` | int | `256` | 1 – 256, step 1 | **Max length.** The most characters typed. (applies when `type` is `input`) |
 | `password` | bool |  |  | **Password.** Masked as typed; binds no value; the text reaches the scripts once, in the step of its submit, and recordings, observations, diagnostics and saves keep its length only. (applies when `type` is `input`) |
+| `keys` | list of enum: `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Tab`, `PageUp`, `PageDown`, `Home`, `End`, `F1`, `F2`, `F3`, `F4`, `F5`, `F6`, `F7`, `F8`, `F9`, `F10`, `F11`, `F12`, 1–8 items |  |  | **Keys passed on.** Keys the field passes on to scripts as key events while it types (up to 8): arrows, Tab, PageUp/PageDown, Home, End, F1–F12. (applies when `type` is `input`) |
 | `keyboard` | enum: `auto`, `off` | `"auto"` |  | **Pad keyboard.** Auto: the engine's on-screen keyboard opens when the field is used from a gamepad (moved by the stick or D-pad, styled from the theme). Off: the game handles pad typing itself. (applies when `type` is `input`) |
 | `style` | JSON (typed by uiStyleRef) |  |  | **Style.** Styles of the document or its theme (1–4, later ones win). |
 | `css` | JSON (typed by uiStyle) |  |  | **Own style.** Style values of this widget only (over its named styles); the fields of `ui.style`. |
@@ -116,7 +117,9 @@ One element of a UI document.
 | `nav.next` | uiWidget id |  |  | **Next.** The widget the focus moves to on next. |
 | `nav.prev` | uiWidget id |  |  | **Prev.** The widget the focus moves to on prev. |
 | `onClick` | JSON (typed by uiAction) |  |  | **On click.** What a click (or Enter / pad A) does: raise an event, an engine action, show/hide a document, play a tween, a dialogue input. (applies when `type` is `button`) |
-| `onSubmit` | JSON (typed by uiAction) |  |  | **On submit.** What Enter in the input does (an event carries the text). (applies when `type` is `input`) |
+| `onSubmit` | JSON (typed by uiAction) |  |  | **On submit.** What Enter in the input (or a submit action naming it) does (an event carries the text). (applies when `type` is `input`) |
+| `onChange` | JSON (typed by uiAction) |  |  | **On change.** What a change of the text does, at most once a frame and before a submit, cancel or blur (an event carries the text; a password's its length only). (applies when `type` is `input`) |
+| `onCancel` | JSON (typed by uiAction) |  |  | **On cancel.** What Escape in the input (or closing the pad keyboard without done) does (an event carries the text; a password's its length only). (applies when `type` is `input`) |
 | `onFocus` | JSON (typed by uiAction) |  |  | **On focus.** What getting the focus does. |
 | `worldAnchor` | object |  |  | **World anchor.** Follow an entity or a world point through the game camera each frame (exactly one of them). (rules: A world anchor follows an entity or a point (exactly one).) |
 | `worldAnchor.entity` | JSON (typed by uiBinding) (entity) |  |  | **Entity.** The entity followed (or a view-model path naming one). |

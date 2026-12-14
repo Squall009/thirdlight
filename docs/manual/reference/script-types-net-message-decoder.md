@@ -1,27 +1,39 @@
-# Script API types (from `BehaviorUiEvent`)
+# Script API types (from `NetMessageDecoder`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
 
+<a id="script-type-net-message-decoder"></a>
+## `NetMessageDecoder`
+
+```ts
+/** A game's namer of its messages: a short name, or null when it does not know the message. */
+export type NetMessageDecoder = (data: Uint8Array, direction: NetMessageDirection) => string | null | undefined;
+```
+
+<a id="script-type-behavior-ui-view"></a>
+## `BehaviorUiView`
+
+```ts
+/** `ctx.ui.view()`: the view the UI is drawn over. */
+export interface BehaviorUiView {
+  /** CSS px. */
+  readonly width: number;
+  readonly height: number;
+  /** width / height. */
+  readonly aspect: number;
+  /** Device pixels per CSS px. */
+  readonly pixelRatio: number;
+}
+```
+
 <a id="script-type-behavior-ui-event"></a>
 ## `BehaviorUiEvent`
 
 ```ts
-/** One UI event of this step (from the input frame). */
-export interface BehaviorUiEvent {
-  /** click (a button's event action), submit (an input), focus (the focus moved to `widget`), custom, show, hide, toggle; mode (a mode action: `value` is the mode), restart (the engine's restart), scene (the game shell's move along its scene list: `value` is the entry), reload / load / unload (a scene engine action: `value` is the scene), hold (a shell screen holding play). */
-  readonly kind: 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold';
-  /** The UI document it happened in. */
-  readonly doc: string;
-  /** The widget ('' for none). */
-  readonly widget: string;
-  /** The event name ('' for focus, show, hide). */
-  readonly name: string;
-  /** The value the action carried (or the submitted text). */
-  readonly value?: number | string | boolean | null;
-  /** The list item it came from. */
-  readonly index?: number;
+/** One UI event of this step (from the input frame), as a script reads it. */
+export interface BehaviorUiEvent extends Omit<UiEventRecord, 'secret'> {
   /**
    * A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings,
    * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
@@ -299,7 +311,7 @@ export interface EntityWriteResult {
 
 ```ts
 /** What a UI event is. */
-export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold';
+export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold' | 'change' | 'cancel' | 'key';
 ```
 
 <a id="script-type-declared-property"></a>

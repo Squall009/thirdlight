@@ -17,7 +17,7 @@
  * Everything here is simulation state: two runs with the same input produce
  * the same view model and stack at every step (the step digest covers them).
  */
-import { ID_RE, UI_LIMITS } from '@thirdlight/project-model';
+import { ID_RE, UI_INPUT_KEY_CODES, UI_INPUT_MAX_CHARS, UI_LIMITS } from '@thirdlight/project-model';
 import type { RuntimeUiDocumentRow } from '@thirdlight/project-model';
 import { isPlainObject } from '@thirdlight/shared';
 
@@ -28,22 +28,32 @@ import { isPlainObject } from '@thirdlight/shared';
 // `scene` (the shell's move to an entry of its scene list: `value` is the entry's index),
 // applied by the runtime at the next step boundary.
 // `hold` (a game shell screen whose scripts run: `value` true while it shows, false after) holds physics and the grouped scripts from that step.
-export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold';
-export const UI_EVENT_KINDS: readonly UiEventKind[] = ['click', 'submit', 'focus', 'custom', 'show', 'hide', 'toggle', 'mode', 'restart', 'scene', 'reload', 'load', 'unload', 'hold'];
+// `change`, `cancel` and `key` come from a text input (its onChange, its onCancel, a key of its `keys`).
+export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold' | 'change' | 'cancel' | 'key';
+export const UI_EVENT_KINDS: readonly UiEventKind[] = ['click', 'submit', 'focus', 'custom', 'show', 'hide', 'toggle', 'mode', 'restart', 'scene', 'reload', 'load', 'unload', 'hold', 'change', 'cancel', 'key'];
 
 /** One UI event carried by an input frame (and read by scripts). */
 export interface UiEventRecord {
+  /**
+   * click (a button's event action), submit (an input), focus (the focus moved to `widget`), custom, show, hide,
+   * toggle; mode (a mode action: `value` is the mode), restart (the engine's restart), scene (the game shell's move
+   * along its scene list: `value` is the entry), reload / load / unload (a scene engine action: `value` is the scene),
+   * hold (a shell screen holding play); change (an input's text changed), cancel (Escape in an input, or its pad
+   * keyboard closed without done), key (a key the input passes on: `value` is its code).
+   */
   readonly kind: UiEventKind;
   /** The document it happened in (show/hide/toggle: the document shown or hidden). */
   readonly doc: string;
   /** The widget it happened on ('' for none). */
   readonly widget: string;
-  /** The event name (a button's event action, an input's submit action; '' for focus/show/hide). */
+  /** The event name (a button's or an input's event action; '' for focus, show, hide, key). */
   readonly name: string;
-  /** Its value (a button action's value, the submitted text). */
+  /** Its value (a button action's value, an input's text, a key's code). */
   readonly value?: number | string | boolean | null;
   /** The list item it happened in (the item's index), when it came from a list template. */
   readonly index?: number;
+  /** A password input's change or cancel: the text's length, never the text (there is no `value`). */
+  readonly length?: number;
   /**
    * A password input's submit. As the host queues it: `true`, with the text as `value`. In an input frame (and so
    * in a recording): the text's length, with no value. As a script reads it, in that step only: `true`, with the
@@ -55,7 +65,7 @@ export interface UiEventRecord {
 /** Engine limits of UI events and the view model. */
 export const MAX_FRAME_UI_EVENTS = 16;
 /** The longest text an event carries (a submitted input's: an input's `maxLength` is at most this). */
-export const UI_SECRET_MAX_CHARS = 256;
+export const UI_SECRET_MAX_CHARS = UI_INPUT_MAX_CHARS;
 export const UI_MODEL_MAX_BYTES = 65_536;
 export const UI_VALUE_MAX_TEXT = 1024;
 export const UI_VALUE_MAX_ITEMS = 256;
@@ -143,8 +153,8 @@ export function validateUiEvents(raw: unknown): { ok: true; events: readonly UiE
  * where a password's submit holds its text (`secret: true`) that no frame ever does.
  */
 export function validateUiEvent(raw: unknown, queued = false): { ok: true; event: UiEventRecord } | { ok: false; field: string; message: string } {
-  if (!isPlainObject(raw)) return { ok: false, field: '', message: 'a UI event is { kind, doc, widget, name, value?, index?, secret? }' };
-  for (const k in raw) if (hasOwn.call(raw, k) && !['kind', 'doc', 'widget', 'name', 'value', 'index', 'secret'].includes(k)) return { ok: false, field: k, message: `unknown UI event field "${k}"` };
+  if (!isPlainObject(raw)) return { ok: false, field: '', message: 'a UI event is { kind, doc, widget, name, value?, index?, length?, secret? }' };
+  for (const k in raw) if (hasOwn.call(raw, k) && !['kind', 'doc', 'widget', 'name', 'value', 'index', 'length', 'secret'].includes(k)) return { ok: false, field: k, message: `unknown UI event field "${k}"` };
   const secret = raw['secret'];
   if (secret !== undefined) {
     const ok = queued ? secret === true && raw['kind'] === 'submit' && typeof raw['value'] === 'string' : Number.isInteger(secret) && (secret as number) >= 0 && (secret as number) <= UI_SECRET_MAX_CHARS && raw['kind'] === 'submit' && raw['value'] === undefined;
@@ -165,6 +175,12 @@ export function validateUiEvent(raw: unknown, queued = false): { ok: true; event
   }
   const index = raw['index'];
   if (index !== undefined && !(typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < 65_536)) return { ok: false, field: 'index', message: 'index is a list item index' };
+  // A password's change or cancel carries the length of its text, never the text.
+  const length = raw['length'];
+  if (length !== undefined && !((kind === 'change' || kind === 'cancel') && value === undefined && Number.isInteger(length) && (length as number) >= 0 && (length as number) <= UI_SECRET_MAX_CHARS)) {
+    return { ok: false, field: 'length', message: `length is a password's text length (0-${UI_SECRET_MAX_CHARS}) on a change or cancel with no value` };
+  }
+  if (kind === 'key' && !(name === '' && typeof value === 'string' && UI_INPUT_KEY_CODES.includes(value))) return { ok: false, field: 'value', message: `a key event's value is one of ${UI_INPUT_KEY_CODES.join(', ')} (its name is '')` };
   const ev: UiEventRecord = Object.freeze({
     kind: kind as UiEventKind,
     doc,
@@ -172,6 +188,7 @@ export function validateUiEvent(raw: unknown, queued = false): { ok: true; event
     name,
     ...(value !== undefined ? { value: Object.is(value, -0) ? 0 : (value as number | string | boolean | null) } : {}),
     ...(index !== undefined ? { index: index as number } : {}),
+    ...(length !== undefined ? { length: length as number } : {}),
     ...(secret !== undefined ? { secret: secret as true | number } : {}),
   });
   return { ok: true, event: ev };
@@ -187,7 +204,9 @@ export interface UiShownDocument {
 /** A presentation command for the host (tweens, focus): not simulation state, delivered once. */
 export type UiCommand =
   | { readonly op: 'play'; readonly doc: string; readonly tween: string; readonly widget: string }
-  | { readonly op: 'focus'; readonly doc: string; readonly widget: string; readonly index?: number };
+  | { readonly op: 'focus'; readonly doc: string; readonly widget: string; readonly index?: number }
+  /** Set an input's text (`ctx.ui.setText`), while it is focused too; it raises no change event. */
+  | { readonly op: 'text'; readonly doc: string; readonly widget: string; readonly text: string; readonly index?: number };
 
 /**
  * The view the game UI is drawn over, as the host reports it: CSS px, its
@@ -414,6 +433,16 @@ export class UiState {
       if (index !== undefined && index !== null && !(typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < UI_VALUE_MAX_ITEMS)) return false;
       this.pushCommand({ op: 'focus', doc, widget: name, ...(typeof index === 'number' ? { index } : {}) });
     }
+    return true;
+  }
+
+  /** `ctx.ui.setText`: an input's text for the host (false: an unknown document, a bad widget id or index, not a text of at most the input limit). */
+  setText(doc: unknown, widget: unknown, text: unknown, index?: unknown): boolean {
+    if (typeof doc !== 'string' || !this.docs.has(doc)) return false;
+    if (typeof widget !== 'string' || !NAME_RE.test(widget)) return false;
+    if (typeof text !== 'string' || text.length > UI_SECRET_MAX_CHARS) return false;
+    if (index !== undefined && index !== null && !(typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < UI_VALUE_MAX_ITEMS)) return false;
+    this.pushCommand({ op: 'text', doc, widget, text, ...(typeof index === 'number' ? { index } : {}) });
     return true;
   }
 

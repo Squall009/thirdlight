@@ -24,8 +24,26 @@ exported games.
   focus / pressed / disabled variants); tweens fade, slide, scale or "stamp".
 - Scripts: `ctx.ui.set('hud.hp', 3)` publishes values the documents bind to
   (`{ "bind": "hud.hp" }`); `ctx.ui.show/hide` shows documents (layers,
-  modal); `ctx.ui.events()` / `ctx.ui.event('buy')` read clicks, submits and
-  focus changes — they arrive on the next input frame, so replays hold.
+  modal); `ctx.ui.events()` / `ctx.ui.event('buy')` read clicks, submits, an
+  input's changes, cancels and keys, and focus changes — they arrive on the next
+  input frame, so replays hold.
+- Forms: a text input's `onChange` runs when its text changes (typed, deleted, pasted, the pad keyboard): at most
+  once a frame with the latest text, and always before the field's submit, cancel or blur, so the last text is never
+  lost; an event action carries the text (`{kind: 'change', name, value}`). `onCancel` runs on Escape in the field,
+  or when its pad keyboard closes without Done (a blur is no cancel, and Escape in a field does not run the
+  document's cancel). `keys: ["ArrowUp", "Tab"]` (up to 8 of the arrows, Tab, PageUp/PageDown, Home, End, F1–F12)
+  passes those keys on as `{kind: 'key', value: code}` events, at most one a key a frame, and the page does not act
+  on them (Tab stays in the field). A password's change and cancel events carry `length`, never the text. A button
+  submits a form with `{do: "submit", input: "<id>"}` actions (an input of the same document with an `onSubmit`; in
+  a list, the same item's first): each runs that input's submit as Enter would, the focus staying where it is, so a
+  "Log in" button with two actions gives the account's submit and the password's (once, secret), in order.
+- A bound `value` fills its input when the document is built, and afterwards only when the bound value itself
+  changes while the player is not typing in the field: text the player typed stays when they click elsewhere. A
+  script that mirrors the change events into the bound value may see its last mirrored value written once more just
+  after the field lets go (one stale frame; accepted). A script that does not mirror clears or sets the field with
+  `ctx.ui.setText(doc, widget, text, index?)`: shown at once, while the field is typed in too (the caret goes to the
+  end), cut to its `maxLength`, raising no change event; a password takes only `''` (anything else is not set and
+  puts one line in Problems). It is presentation: not in the digest, and a replay sets it again.
 - Keyboard and gamepad move the focus (spatial or explicit `nav`), Enter / pad
   A presses, Backspace / pad B runs the document's cancel action; the mouse
   hovers and clicks. A menu press belongs to the document focused when it went down: one made while no document had

@@ -511,6 +511,8 @@ export interface GameHost {
   uiHitTargets?(): readonly UiHitTarget[];
   /** Click the UI target with this key (a relayed pointer click); false when it is gone. */
   clickUi?(key: string): boolean;
+  /** An input exercise's typed text into the focused text input of the project UI (false: none focused, nothing typed). */
+  typeUi?(text: string): boolean;
   /** The shown UI widgets with their rectangles (tl_game_observe). */
   uiElements?(max?: number): UiElementObservation[];
   /** `@font-face` rules of the UI's project fonts (a screenshot draws the UI outside the page). */

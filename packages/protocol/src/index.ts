@@ -223,6 +223,8 @@ export {
   parseInputRelayRequest,
   parseRelayPointer,
   parseRelayGamepad,
+  parseRelayText,
+  relayTypedField,
   parseRelayUiEdges,
   relayFrameEnd,
   RELAY_UI_EDGES,

@@ -16,6 +16,8 @@
  * steps also carry the button that went down (`anyPressed`) and its use, which
  * makes a pad the last-used device as a real one does: the game's frame says
  * so once per exercise and the page is told (its glyphs follow the device).
+ * A frame's text is typed into the focused UI text input on the page (never
+ * carried in a frame: only the UI events the typing makes are).
  */
 import { VIRTUAL_PAD_ID } from '@thirdlight/project-model/input';
 import { neutralFrame, type ActionFrame, type ActionSource, type InputDeviceStatus, type InputPress, type PointerSample } from '@thirdlight/runtime';
@@ -45,10 +47,15 @@ export interface RelayTestFrame {
   press?: InputPress;
   /** A virtual pad was in use on this frame: a pad becomes the last-used device. */
   pad?: boolean;
+  /**
+   * Text typed into the focused UI text input on the frame's first step (after its pointer's click), as typing writes it. It
+   * never rides in a frame: a recording holds only the UI events it makes (a password's: its length).
+   */
+  text?: string;
 }
 
 /** What a relay step hands to the page (it owns the UI). */
-export type RelayEffect = { readonly kind: 'ui'; readonly edges: readonly RelayUiEdgeName[] } | { readonly kind: 'click'; readonly key: string } | { readonly kind: 'virtualPad' };
+export type RelayEffect = { readonly kind: 'ui'; readonly edges: readonly RelayUiEdgeName[] } | { readonly kind: 'click'; readonly key: string } | { readonly kind: 'virtualPad' } | { readonly kind: 'text'; readonly text: string };
 
 interface Run {
   readonly start: number;
@@ -56,6 +63,7 @@ interface Run {
   readonly first: ActionFrame;
   readonly rest: ActionFrame;
   readonly ui: readonly RelayUiEdgeName[] | undefined;
+  readonly text: string | undefined;
   readonly pad: boolean;
   /** The virtual pad's actions on the first step and the rest (absent: none). */
   readonly padFirst?: ActionFrame['actions'];
@@ -132,7 +140,7 @@ export class RelayActionSource implements ActionSource {
       const steps = f.steps ?? 1;
       const first: ActionFrame = { stepIndex: 0, ...(f.actions !== undefined ? { actions: f.actions } : {}), ...(f.pointer !== undefined ? { pointer: f.pointer } : {}), ...(f.press !== undefined ? { press: f.press } : {}) };
       const padFirst = f.padActions !== undefined && Object.keys(f.padActions).length > 0 ? f.padActions : undefined;
-      runs.push({ start: f.stepOffset, end: f.stepOffset + steps, first, rest: continueFrame(first), ui: f.ui !== undefined && f.ui.length > 0 ? f.ui : undefined, pad: f.pad === true, ...(padFirst !== undefined ? { padFirst, padRest: continueFrame({ stepIndex: 0, actions: padFirst }).actions } : {}) });
+      runs.push({ start: f.stepOffset, end: f.stepOffset + steps, first, rest: continueFrame(first), ui: f.ui !== undefined && f.ui.length > 0 ? f.ui : undefined, text: f.text !== undefined && f.text !== '' ? f.text : undefined, pad: f.pad === true, ...(padFirst !== undefined ? { padFirst, padRest: continueFrame({ stepIndex: 0, actions: padFirst }).actions } : {}) });
       if (f.stepOffset + steps > end) end = f.stepOffset + steps;
     }
     runs.sort((a, b) => a.start - b.start);
@@ -199,6 +207,8 @@ export class RelayActionSource implements ActionSource {
       const actions = padActions !== undefined ? { ...padActions, ...(frame.actions ?? {}) } : frame.actions;
       const out: ActionFrame = { stepIndex: index, ...(actions !== undefined ? { actions } : {}), ...(frame.press !== undefined && !padOut ? { press: frame.press } : {}) };
       if (frame.pointer !== undefined) out.pointer = this.throughUi(frame.pointer);
+      // Typed after the frame's click (a click on a field then typing in it is one frame).
+      if (isFirst && run.text !== undefined) this.effect?.({ kind: 'text', text: run.text });
       if (run.pad && !this.padSaid) {
         // The page's device (its glyphs) at once; the game's in the first step that runs.
         this.effect?.({ kind: 'virtualPad' });

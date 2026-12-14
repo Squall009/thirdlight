@@ -156,7 +156,9 @@ function fakeBackend(skew: (play: number, run: number) => number = () => 0) {
         runStep += 1;
       }
       last = { toStep: step, runStep, digest: `x${x + skew(play, run)}`, held: true };
-      return { status: 200, body: { ok: true, appliedFromStep: from, appliedToStep: step } };
+      // The backend's count of typed characters (never the text).
+      const typed = frames.reduce((n, f) => n + (f.text?.length ?? 0), 0);
+      return { status: 200, body: { ok: true, appliedFromStep: from, appliedToStep: step, ...(typed > 0 ? { typed } : {}) } };
     },
     gameObserve: async () => ({ status: 200, body: { ok: true, state: 'running', simulation: { mode: play === 1 ? 'worker' : 'single' }, player: { x }, run: { runStep, digest: `x${x}`, ...(last !== undefined ? { lastInput: last } : {}) } } }),
     diagnostics: async () => ({ status: 200, body: { ok: true, diagnostics: { runtime: { errors: [] } } } }),
@@ -195,6 +197,17 @@ describe('runPlaytest over a backend', () => {
       { runStep: 35, digest: 'x30', fields: { 'player.x': 30 } },
       { runStep: 60, digest: 'x50', fields: { 'player.x': 50 } },
     ]);
+  });
+
+  it('typed text rides in the frames; each run reports how many characters it typed, never the text', async () => {
+    const { backend } = fakeBackend();
+    const r = await runPlaytest(backend, 'p', { frames: [{ stepOffset: 0, text: 'hunter2' }, { stepOffset: 10, ui: ['down'], text: 'ab' }, walk(20, 5)], threads: 'worker', runs: 2 });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    if (!r.ok) return;
+    expect(r.runs.map((x) => x.typed)).toEqual([9, 9]);
+    expect(JSON.stringify(r).includes('hunter2')).toBe(false);
+    const bad = await runPlaytest(backend, 'p', { frames: [{ stepOffset: 0, text: '' }] });
+    expect(bad.ok).toBe(false);
   });
 
   it('a recording is the input script: its frames from the backend, run for as many steps as it spans; one input only', async () => {

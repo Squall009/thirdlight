@@ -1,4 +1,4 @@
-# Types (ProbeGridBox to UiSounds)
+# Types (ProbeGridBox to UiScaleMode)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1380,7 +1380,12 @@ type UiAction =
    * or `value`), skip (toggle skipping seen lines), auto (toggle
    * auto-advance), backlog (toggle the backlog view).
    */
-  | { do: 'dialogue'; input: UiDialogueInput; value?: number };
+  | { do: 'dialogue'; input: UiDialogueInput; value?: number }
+  /**
+   * Submit a text input of this document (`input`: its id; one in the same list item first): its `onSubmit` runs with
+   * its text as Enter would (a password's once, secret), without taking the focus from where it is.
+   */
+  | { do: 'submit'; input: string };
 ```
 
 <a id="type-ui-bindable"></a>
@@ -1545,18 +1550,4 @@ Declared in `packages/project-model/src/ui-documents.ts`.
 
 ```ts
 type UiScaleMode = 'fit' | 'width' | 'height' | 'cover' | 'expand';
-```
-
-<a id="type-ui-sounds"></a>
-### UiSounds
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-/** Sounds a widget plays on the `ui` bus (audio assets): a click (any activation), the pointer coming over it, the focus moving to it. */
-interface UiSounds {
-  click?: string;
-  hover?: string;
-  focus?: string;
-}
 ```

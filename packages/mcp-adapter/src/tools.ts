@@ -44,6 +44,7 @@ import {
   SCREENSHOT_MAX_WIDTH_MIN,
   SIGNAL_DEBUG_COMMAND_NAME,
   parseRelayGamepad,
+  parseRelayText,
   parseRelayUiEdges,
   relayFrameEnd,
   MUTATION_OPS as PROTOCOL_MUTATION_OPS,
@@ -57,6 +58,7 @@ import {
   NET_LINK_DELAY_MAX_MS,
   NET_LINK_DISCONNECT_MAX_S,
   SAVE_LIMITS,
+  UI_INPUT_MAX_CHARS,
 } from '@thirdlight/project-model/limits';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { toolDescription } from './tool-docs';
@@ -314,6 +316,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
                 additionalProperties: false,
               },
               ui: { type: 'array', minItems: 1, maxItems: RELAY_MAX_UI_EDGES, items: { type: 'string', enum: [...RELAY_UI_EDGES] }, description: 'menu edges on the frame\'s first step' },
+              text: { type: 'string', minLength: 1, maxLength: UI_INPUT_MAX_CHARS, description: 'typed into the focused UI text input on the frame\'s first step (after its click); only the UI events it makes are recorded' },
               actions: {
                 type: 'object',
                 additionalProperties: {
@@ -891,7 +894,8 @@ async function inputExercise(ctx: McpContext, a: Record<string, unknown>): Promi
     previousEnd = span.end;
     if (raw.gamepad !== undefined && parseRelayGamepad(raw.gamepad) === null) return toolError(`frames[${i}].gamepad must be { buttons?: up to 17 numbers 0-1, axes?: up to 4 numbers -1..1 }`);
     if (raw.ui !== undefined && parseRelayUiEdges(raw.ui) === null) return toolError(`frames[${i}].ui must be 1-8 of up, down, left, right, submit, cancel, pause`);
-    for (const k of Object.keys(raw)) if (!['stepOffset', 'steps', 'actions', 'pointer', 'gamepad', 'ui'].includes(k)) return toolError(`frames[${i}].${k} is not a frame field (stepOffset, steps, actions, pointer, gamepad, ui)`);
+    if (raw.text !== undefined && parseRelayText(raw.text) === null) return toolError(`frames[${i}].text must be 1-${UI_INPUT_MAX_CHARS} characters`);
+    for (const k of Object.keys(raw)) if (!['stepOffset', 'steps', 'actions', 'pointer', 'gamepad', 'ui', 'text'].includes(k)) return toolError(`frames[${i}].${k} is not a frame field (stepOffset, steps, actions, pointer, gamepad, ui, text)`);
     // The named actions reach the game (the backend validates them).
     frames.push({
       stepOffset,
@@ -900,6 +904,7 @@ async function inputExercise(ctx: McpContext, a: Record<string, unknown>): Promi
       ...(raw.pointer !== undefined ? { pointer: raw.pointer } : {}),
       ...(raw.gamepad !== undefined ? { gamepad: raw.gamepad } : {}),
       ...(raw.ui !== undefined ? { ui: raw.ui } : {}),
+      ...(raw.text !== undefined ? { text: raw.text } : {}),
     });
   }
   if (a.restart !== undefined && typeof a.restart !== 'boolean') return toolError('restart must be true or false');

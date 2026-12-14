@@ -10,7 +10,7 @@
  * `input.result`. Both `/play-content/<id>/` and `GET /play/:playSessionId`
  * are served as the play shell.
  */
-import { ID_RE, INPUT_ACTIONS_BOUND } from '@thirdlight/project-model/limits';
+import { ID_RE, INPUT_ACTIONS_BOUND, UI_INPUT_MAX_CHARS } from '@thirdlight/project-model/limits';
 import { MANIFEST_CONTENT_FILE_MAX_BYTES, RUNTIME_CONTENT_MANIFEST_MAX_BYTES } from '@thirdlight/project-model/limits';
 import { checkField, checkShape } from './strict';
 import { isContentId, isPlaySessionId, isRequestId } from './ids';
@@ -163,6 +163,11 @@ export interface RelayFrame {
   gamepad?: RelayGamepad;
   /** UI edges on the frame's first step (drive the focused document, the pause, the shell's screens). */
   ui?: RelayUiEdge[];
+  /**
+   * Text typed into the focused UI text input on the frame's first step (after its pointer's click), as typing writes
+   * it (1–256 characters). No frame carries it: a recording holds only the UI events the typing makes.
+   */
+  text?: string;
   /** Named input actions this step (`{ v, x?, y?, p }` each; the character reads `move` and `jump` by default). */
   actions?: Record<string, { v: number; x?: number; y?: number; p: RelayJumpPhase }>;
   /** The pointer this step (a frame without one keeps the last position and buttons). */
@@ -218,6 +223,17 @@ export function parseRelayGamepad(value: unknown): RelayGamepad | null {
   const axes = list(v['axes'], RELAY_GAMEPAD_AXES, -1);
   if (buttons === null || axes === null) return null;
   return { ...(buttons !== undefined ? { buttons } : {}), ...(axes !== undefined ? { axes } : {}) };
+}
+
+/** A relay frame's typed text (null when it is not 1–256 characters). */
+export function parseRelayText(value: unknown): string | null {
+  return typeof value === 'string' && value.length >= 1 && value.length <= UI_INPUT_MAX_CHARS ? value : null;
+}
+
+/** What a relay's result says of its typed text: how many characters the frames type (absent: none), never the text. */
+export function relayTypedField(frames: readonly { readonly text?: string }[]): { typed?: number } {
+  const typed = frames.reduce((n, f) => n + (f.text?.length ?? 0), 0);
+  return typed > 0 ? { typed } : {};
 }
 
 /** Parse a relay frame's UI edges (null when malformed). */
@@ -281,6 +297,7 @@ const RELAY_FRAME_FIELDS = new Map<string, string>([
   ['steps', `optional: integer 1–${INPUT_RELAY_MAX_STEPS}, the frame holds for this many steps`],
   ['gamepad', 'optional: { buttons?: [0-1 ×≤17], axes?: [-1..1 ×≤4] } a virtual standard gamepad'],
   ['ui', 'optional: 1-8 of up | down | left | right | submit | cancel | pause'],
+  ['text', `optional: 1-${UI_INPUT_MAX_CHARS} characters typed into the focused UI text input`],
 ]);
 const RELAY_BODY_FIELDS = new Map<string, string>([
   ['mode', '"exclusive-test"'],
@@ -381,6 +398,8 @@ export function parseInputRelayRequest(
       if (u === null) return { ok: false, error: { code: 'field_value', cls: 'validation', message: `ui is 1-${RELAY_MAX_UI_EDGES} of ${RELAY_UI_EDGES.join(' | ')}`, path: `/frames/${i}/ui` } };
       ui = u;
     }
+    const rawText = (frameShape.value as Record<string, unknown>)['text'];
+    if (rawText !== undefined && parseRelayText(rawText) === null) return { ok: false, error: { code: 'field_value', cls: 'validation', message: `text is 1-${UI_INPUT_MAX_CHARS} characters typed into the focused UI text input`, path: `/frames/${i}/text` } };
     const rawActions = (frameShape.value as Record<string, unknown>)['actions'];
     let actions: RelayFrame['actions'];
     if (rawActions !== undefined) {
@@ -417,6 +436,7 @@ export function parseInputRelayRequest(
       ...(pointer !== undefined ? { pointer } : {}),
       ...(gamepad !== undefined ? { gamepad } : {}),
       ...(ui !== undefined ? { ui } : {}),
+      ...(rawText !== undefined ? { text: rawText as string } : {}),
     });
   }
   const bodyBytes = new TextEncoder().encode(JSON.stringify({ mode: INPUT_RELAY_MODE, frames })).length;
@@ -453,6 +473,8 @@ export interface InputRelayResultDoc {
   buildId: string;
   appliedFromStep: number;
   appliedToStep: number;
+  /** Characters the frames typed into UI text inputs (absent: none; never the text). */
+  typed?: number;
   inputMode: 'test';
   clearedAt: string;
 }

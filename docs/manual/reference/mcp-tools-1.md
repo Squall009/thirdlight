@@ -50,7 +50,7 @@ In full, by area:
 - [Script libraries and staged library edits](mcp-tools-2.md#tool-tl_command-script-libraries) (`tool.tl_command.script-libraries`)
 - [Voxel kits and scatters](mcp-tools-2.md#tool-tl_command-voxel-kits) (`tool.tl_command.voxel-kits`)
 - [Project UI: documents, widgets, styles, actions](mcp-tools-2.md#tool-tl_command-ui) (`tool.tl_command.ui`)
-- [The game shell](mcp-tools-2.md#tool-tl_command-shell) (`tool.tl_command.shell`)
+- [The game shell](mcp-tools-3.md#tool-tl_command-shell) (`tool.tl_command.shell`)
 - [Dialogue](mcp-tools-3.md#tool-tl_command-dialogue) (`tool.tl_command.dialogue`)
 - [Game modes and behavior groups](mcp-tools-3.md#tool-tl_command-game-modes) (`tool.tl_command.game-modes`)
 - [Timelines](mcp-tools-3.md#tool-tl_command-timelines) (`tool.tl_command.timelines`)

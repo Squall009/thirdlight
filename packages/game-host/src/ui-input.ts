@@ -1,21 +1,37 @@
 /**
- * The UI layer's text input fields: how a field is set up and wired (Enter submits, Escape lets go), the text a submit
- * carries, when a field takes its bound value, and the pad keyboard open over one field. The layer keeps the widget
+ * The UI layer's text input fields: how a field is set up and wired (Enter submits, Escape cancels and lets go, the
+ * keys it passes on, its text changing), the text a submit carries, when a field takes its bound value, a script's
+ * text, the text an input exercise types, and the pad keyboard open over one field. The layer keeps the widget
  * records and the focus; this module keeps what only a field does.
  */
+import { UI_INPUT_MAX_CHARS } from '@thirdlight/project-model';
 import type { UiWidget } from '@thirdlight/runtime';
 import type { UiEdges } from './dom';
-import { PadKeyboard, type PadKeyboardDeps } from './ui-osk';
+import { PadKeyboard, writeFieldText, type PadKeyboardDeps } from './ui-osk';
 import { uiValueText } from './ui-text';
 import { toggleClass, type UiNode } from './ui-node';
 
-/** A field's most characters (its `maxLength`, else the engine's 256). */
-export const inputMaxLength = (w: UiWidget): number => w.maxLength ?? 256;
+/** A field's most characters (its `maxLength`, else the engine's). */
+export const inputMaxLength = (w: UiWidget): number => w.maxLength ?? UI_INPUT_MAX_CHARS;
+
+/** What the layer keeps of one field between frames. */
+export interface InputFieldState {
+  /** The bound value the field last took (absent: none yet; the first refresh always fills). */
+  lastBound?: string;
+  /** The text changed since its last change event went out. */
+  dirty: boolean;
+}
 
 /** What a field's events tell the layer. */
 export interface InputFieldHooks {
   /** Enter: the field's submit. */
   submit(): void;
+  /** Escape: the field's cancel (the field then lets the focus go). */
+  cancel(): void;
+  /** A key of the field's `keys` went down (its `KeyboardEvent.code`). */
+  key(code: string): void;
+  /** The text changed (its `input` event). */
+  changed(): void;
   /** The field took the page's focus. */
   focused(): void;
   /** The field's blur; `to` is where the page's focus went (null: nowhere). */
@@ -30,13 +46,21 @@ export function wireInputField(el: UiNode, w: UiWidget, on: (type: string, fn: (
   if (w.placeholder !== undefined) el.setAttribute?.('placeholder', w.placeholder);
   el.setAttribute?.('maxlength', String(inputMaxLength(w)));
   on('keydown', (e) => {
-    const key = (e as { key?: string } | undefined)?.key;
-    if (key === 'Enter') {
-      (e as { preventDefault?: () => void }).preventDefault?.();
+    const ev = (e ?? {}) as { key?: string; code?: string; preventDefault?: () => void };
+    if (ev.key === 'Enter') {
+      ev.preventDefault?.();
       hooks.submit();
       el.blur?.();
-    } else if (key === 'Escape') el.blur?.();
+    } else if (ev.key === 'Escape') {
+      hooks.cancel();
+      el.blur?.();
+    } else if (ev.code !== undefined && w.keys?.includes(ev.code) === true) {
+      // A listed key is the script's: the page does not act on it (Tab stays in the field).
+      ev.preventDefault?.();
+      hooks.key(ev.code);
+    }
   });
+  on('input', () => hooks.changed());
   on('focus', () => hooks.focused());
   on('blur', (e) => hooks.blurred((e as { relatedTarget?: unknown } | undefined)?.relatedTarget ?? null));
 }
@@ -51,15 +75,38 @@ export function afterInputSubmit(el: UiNode, w: UiWidget): void {
   if (w.password === true) el.value = '';
 }
 
-/** Fill a field from its bound value (`resolve` reads it) unless it is a password, unbound, or the UI focus is on it. */
-export function refillInput(el: UiNode, w: UiWidget, focused: boolean, resolve: (v: unknown) => unknown): void {
-  if (w.password === true || w.value === undefined || focused) return;
+/**
+ * Fill a field from its bound value (`resolve` reads it): on its first refresh always, after that only when the bound
+ * value moved from the one the field last took and the player is not typing in it (`editing`). A field the player
+ * typed in keeps its text until the bound value itself changes; a password and an unbound field are never filled.
+ */
+export function refillInput(el: UiNode, w: UiWidget, state: InputFieldState, editing: boolean, resolve: (v: unknown) => unknown): void {
+  if (w.password === true || w.value === undefined) return;
   const v = uiValueText(resolve(w.value));
+  if (state.lastBound !== undefined && (editing || v === state.lastBound)) return;
+  state.lastBound = v;
   if (el.value !== v) el.value = v;
 }
 
-/** What opening the keyboard needs besides the field (`submit` is the field's; the keyboard closes after it). */
-export type FieldKeyboardOptions = Omit<PadKeyboardDeps, 'field' | 'maxLength' | 'close'>;
+/**
+ * A script's text for a field (`ctx.ui.setText`), cut to its most characters, written while it is typed in too (the
+ * caret to the end). A password takes only `''`: false, nothing written, for any other text.
+ */
+export function setInputText(el: UiNode, w: UiWidget, text: string): boolean {
+  if (w.password === true && text !== '') return false;
+  const t = text.slice(0, inputMaxLength(w));
+  if (el.value !== t) el.value = t;
+  (el as { setSelectionRange?: (a: number, b: number) => void }).setSelectionRange?.(t.length, t.length);
+  return true;
+}
+
+/** Type `text` at the end of a field, cut to its most characters, through the pad keyboard's write path. */
+export function typeIntoInput(el: UiNode, w: UiWidget, text: string): void {
+  writeFieldText(el, (String(el.value ?? '') + text).slice(0, inputMaxLength(w)));
+}
+
+/** What opening the keyboard needs besides the field (`submit` is the field's; the keyboard closes after it; `cancel` when it closes without done). */
+export type FieldKeyboardOptions = Omit<PadKeyboardDeps, 'field' | 'maxLength' | 'close'> & { readonly cancel: () => void };
 
 /**
  * The pad keyboard over at most one field. `T` is the layer's record of the field (the keyboard reports it back);
@@ -77,15 +124,20 @@ export class FieldKeyboard<T extends { readonly el: UiNode; readonly w: UiWidget
 
   open(target: T, options: FieldKeyboardOptions): void {
     this.close();
+    const { cancel, ...deps } = options;
     const kb = new PadKeyboard({
-      ...options,
+      ...deps,
       field: target.el,
       maxLength: inputMaxLength(target.w),
       submit: () => {
         options.submit();
         this.close();
       },
-      close: () => this.close(),
+      // Closed on an empty field without done: the field's cancel.
+      close: () => {
+        cancel();
+        this.close();
+      },
     });
     this.open_ = { target, kb };
     toggleClass(target.el, 'is-editing', true);
