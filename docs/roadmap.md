@@ -200,6 +200,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
+- **Cutting the other long voxel jobs** (59a.3): mip downsamples (224 ms), level ≥ 1 derives (200 ms), `voxel-cover` (up to 756 ms) and seams (81 ms) still run whole on one worker; each needs a job field (octants, sections at a level, quarter footprints, face strips): a protocol step for the reviewer. They delay streaming, not frames.
 - **A structure grid's barrier cells and the camera** (fixes-7 C1): a world's chunk bodies keep barrier boxes in a body the camera looks through; a structure grid's one body (`GridBody`) still holds them with its drawn cells, so a camera pulls in before a barrier stamped in a grid.
 - **UI forms and pointer, what fixes-6 left** (reviewer's verdict 16, 2026-12-14): key modifiers on an input's `keys` (Shift+Tab); a `blur` event; wheel scrolling of a clipped box (the game sets `scroll` today); drag groups (which targets take which sources; any drop target of the document takes any drag today); an image `rect` with `slice` (a 9-sliced atlas cell).
 - **A reusable player app** (owner, 2026-12-13; plan-58 §10): one installed Electron player that opens any plain web export (a folder or a zip), so a desktop build need not carry Electron each time; also AppImage, a Windows `.exe` icon and signing.
