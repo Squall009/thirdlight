@@ -35,6 +35,18 @@ function voxelMaterialBytes(): number | null {
   return row?.resident ?? null;
 }
 
+/** The voxel material pool's counts a world (the page's draws; null: no hook or no pool): arrays, writes, classes. */
+export function materialPoolCounts(): Record<string, unknown> | null {
+  const h = (globalThis as unknown as { __tlVoxelPlay?: { stats(): { worlds: Record<string, { materialPool: Record<string, any> | null }> } } }).__tlVoxelPlay;
+  if (h === undefined) return null;
+  const out: Record<string, unknown> = {};
+  for (const [name, w] of Object.entries(h.stats().worlds)) {
+    const p = w.materialPool;
+    out[name] = p === null ? null : { slots: p['slots'], slotEdge: p['slotEdge'], remakes: p['remakes'], bytes: p['bytes'], quarterPlanned: p['quarterPlanned'], fullPlanned: p['fullPlanned'], resident: p['resident'], wanted: p['wanted'], misses: p['misses'], overflow: p['overflow'], uploads: p['uploads'], bands: p['bands'], growSteps: p['growSteps'], promotions: p['promotions'], demotions: p['demotions'], stalls: p['stalls'], ready: p['ready'] };
+  }
+  return out;
+}
+
 /** What one frame of the recorder in the page holds that the switch reads (see play-start-cli's RECORDER). */
 interface RecorderView {
   key: string;
@@ -81,6 +93,7 @@ export async function traceQualitySwitch(b: BenchApi, frame: () => Promise<PageF
   const sentMs = Date.now() - t0;
   const frames: SpanFrame[] = [];
   const material: Array<[number, number | null]> = [];
+  const poolSeries: Array<[number, unknown]> = [];
   const pool: unknown[] = [];
   const holds: Array<[number, boolean]> = [];
   let settledAt: number | null = null;
@@ -97,6 +110,7 @@ export async function traceQualitySwitch(b: BenchApi, frame: () => Promise<PageF
       polled = Date.now();
       const t = polled - t0;
       material.push([t, await f!.evaluate(voxelMaterialBytes).catch(() => null)]);
+      poolSeries.push([t, await f!.evaluate(materialPoolCounts).catch(() => null)]);
       const pre = (await precompileOf()) as { running?: boolean } | null;
       holds.push([t, pre?.running === true]);
       const w = ((await diag(['runtime']))?.['runtime'] as { voxelWorlds?: Array<Record<string, any>> } | undefined)?.voxelWorlds?.find((x) => x['world'] === o.world);
@@ -132,6 +146,8 @@ export async function traceQualitySwitch(b: BenchApi, frame: () => Promise<PageF
     precompile: { before, after },
     holdsSampled: holds,
     voxelMaterialBytes: material,
+    materialPool: poolSeries,
+    programsAfterReady: (findKey(await diag(['renderer']), 'programsAfterReady') ?? null),
     pool,
     longestJobs: sim?.['pool']?.longest ?? null,
   };

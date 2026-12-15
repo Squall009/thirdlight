@@ -55,7 +55,7 @@ import { setBenchTier } from './bench-tier';
 import { benchApi, type BenchApi } from './flight-camera';
 import { spanMeans, type SpanFrame } from './travel';
 import { readProfileSpikes } from './travel-page';
-import { SUBMIT_SPANS, traceQualitySwitch } from './play-quality-switch';
+import { materialPoolCounts, SUBMIT_SPANS, traceQualitySwitch } from './play-quality-switch';
 import { readRenderCpu, startRenderCpu, summarizeRenderCpu } from './render-cpu';
 
 const args = process.argv.slice(2);
@@ -241,7 +241,7 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
       const w = (((await b.api(`play/${psid}/diagnostics`, { sections: ['runtime'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { runtime?: { voxelWorlds?: Array<Record<string, any>> } } | undefined)?.runtime?.voxelWorlds ?? []).find((x) => x['world'] === WORLD);
       if (w !== undefined) {
         const c = w['stream']?.counters ?? {};
-        series.push({ t: polled - pressedAt, ready: w['ready'], readiness: w['readiness'], open: w['open'], resident: w['resident'], holds: c.detailHolds, speedRings: c.speedRings, ground: c.ground, coverage: w['coverage'], loads: c.loads, derives: c.derives, collisionDerives: c.collisionDerives, swaps: c.swaps, reading: w['stream']?.reading, decoding: w['stream']?.decoding, deriving: w['stream']?.deriving, pool: w['pool'] === undefined ? null : { workers: w['pool'].workers, queued: w['pool'].queued, kinds: w['pool'].queuedKinds, inFlight: w['pool'].inFlight, done: w['pool'].done }, far: w['far'] === undefined ? null : { drawn: w['far'].drawn, pending: w['far'].pending } });
+        series.push({ t: polled - pressedAt, ready: w['ready'], readiness: w['readiness'], open: w['open'], resident: w['resident'], holds: c.detailHolds, speedRings: c.speedRings, ground: c.ground, coverage: w['coverage'], loads: c.loads, derives: c.derives, collisionDerives: c.collisionDerives, swaps: c.swaps, cutDerives: c.cutDerives, cutJobs: c.cutJobs, reading: w['stream']?.reading, decoding: w['stream']?.decoding, deriving: w['stream']?.deriving, pool: w['pool'] === undefined ? null : { workers: w['pool'].workers, queued: w['pool'].queued, kinds: w['pool'].queuedKinds, inFlight: w['pool'].inFlight, done: w['pool'].done }, far: w['far'] === undefined ? null : { drawn: w['far'].drawn, pending: w['far'].pending } });
       }
     }
     const f = await frame().catch(() => null);
@@ -305,6 +305,11 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
   // The programs drawn frames built after the scene was ready, by material and pass (the adapter's count; the aim is none).
   const rendererDiag = (await b.api(`play/${psid}/diagnostics`, { sections: ['renderer'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { renderer?: { programsAfterReady?: unknown } } | undefined;
   out['programsAfterReady'] = rendererDiag?.renderer?.programsAfterReady ?? null;
+  // The voxel material pool's counts at the settle (bands, grow steps, classes), from the page's draws.
+  {
+    const f = await frame().catch(() => null);
+    out['materialPool'] = f === null ? null : await f.evaluate(materialPoolCounts).catch(() => null);
+  }
   if (RENDER_CPU > 0 && n === PLAYS) out['renderCpu'] = await renderCpu(frame);
   if (SWITCH.length > 0 && n === PLAYS) {
     const traces: unknown[] = [];
