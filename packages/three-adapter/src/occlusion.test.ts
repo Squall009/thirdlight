@@ -15,7 +15,7 @@ import { OCCLUSION_NO_PATH_PROBLEM, OCCLUSION_SWITCH_KEY, OcclusionCuller, occlu
 import { createQualityControl } from './quality-control';
 import { createRenderControl } from './render-control';
 import { LodTuning } from './lod-switch';
-import { AFTER_PYRAMID_KEY, liftedForSecondPass } from './occlusion-passes';
+import { AFTER_PYRAMID_KEY, liftedForSecondPass, PYRAMID_WANTED_DRAWS, twoPassFrameDrawn } from './occlusion-passes';
 import { FAR_NODE_FLOATS, FarNodeCopies } from './voxel-far-cull';
 import { declareVertexReach, vertexReachOf } from './vertex-reach';
 import { HIDDEN_BY_OCCLUSION, HIDDEN_BY_ROOM, hiddenFromView, hideFromView } from './view-hidden';
@@ -209,7 +209,7 @@ describe('occlusion culler', () => {
     expect(pinned.c.diagnostics()).toMatchObject({ path: 'off', source: 'page', pinned: 'off' });
   });
 
-  it('auto takes the pyramid only while a voxel far field draws: none drawn (or 2 s after its last draw) builds no two-pass frame and lists no occludee; on always takes it', () => {
+  it('auto takes the pyramid only while a voxel far field draws: none drawn (or 2 s and enough two-pass frames after its last draw) builds no two-pass frame and lists no occludee; on always takes it', () => {
     const clock = { now: 1000 };
     const now = vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
     onTestFinished(() => now.mockRestore());
@@ -235,12 +235,16 @@ describe('occlusion culler', () => {
     c.update();
     expect(c.diagnostics()).toMatchObject({ setting: 'auto', path: 'hiz', source: 'setting' });
     expect(c.diagnostics().occludees).toBeGreaterThan(0);
+    const drawnWithoutAsk = (): void => {
+      for (let i = 0; i < PYRAMID_WANTED_DRAWS; i++) twoPassFrameDrawn(scene);
+    };
     // A draw that is not the view's (a shadow map) never asks.
     clock.now += 2001;
+    drawnWithoutAsk();
     farNodes.beforeDraw(scene, false);
     c.update();
     off();
-    // The view's draw again, then 2 s without one: the path is given back.
+    // The view's draw again, then 2 s without one: the path is given back once frames were drawn without it.
     farNodes.beforeDraw(scene, true);
     c.update();
     expect(c.path()).toBe('hiz');
@@ -248,6 +252,9 @@ describe('occlusion culler', () => {
     c.update();
     expect(c.path()).toBe('hiz');
     clock.now += 2;
+    c.update();
+    expect(c.path(), 'no frame drawn since its ask (a held present): kept').toBe('hiz');
+    drawnWithoutAsk();
     c.update();
     off();
     setting.value = 'on';
