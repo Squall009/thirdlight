@@ -930,7 +930,7 @@ Fields:
 - Settings animation crossfade s (`api.settings.animation_crossfade_s`): 
 - Settings render backend (`api.settings.render_backend`): The renderer backend (0 WebGL legacy, 1 auto, 2 WebGPU, 3 WebGL 2; absent: 0).
 - Settings sim thread (`api.settings.sim_thread`): Where the simulation runs in Play and the export (1 a worker, 2 the page's main thread; absent: 1).
-- Settings texture budget mb (`api.settings.texture_budget_mb`): The texture budget of Play and the export in MiB (absent: `TEXTURE_BUDGET_DEFAULT_MB`).
+- Settings texture budget mb (`api.settings.texture_budget_mb`): An upper bound on the texture budget of Play and the export in MiB (absent: the machine's budget, at least `TEXTURE_BUDGET_DEFAULT_MB`).
 - Settings frame rate cap (`api.settings.frame_rate_cap`): The most frames per second Play and the export draw (30, 60, 120; absent or 0: none, the display's rate).
 - Settings hidden step hz (`api.settings.hidden_step_hz`): Frames a second the game runs while its page is hidden, drawing nothing (absent: `DEFAULT_HIDDEN_STEP_HZ`).
 - Settings ambient occlusion (`api.settings.ambient_occlusion`): The kind of ambient occlusion where a look turns it on (0 off, 1 SSAO, 2 GTAO; absent: SSAO).
@@ -940,6 +940,7 @@ Fields:
 - Settings streaming budget mb (`api.settings.streaming_budget_mb`): Retired with world streaming: the value a project kept, read by nothing in the engine.
 - Settings architecture ship meshes (`api.settings.architecture_ship_meshes`): Retired with generated architecture: the value a project kept, read by nothing in the engine.
 - Settings voxel piece seed (`api.settings.voxel_piece_seed`): The voxel world's piece seed: which of a kit slot's meshes each piece draws (`VOXEL_PIECE_SEED_KEY`; absent: 0).
+- Settings voxel workers (`api.settings.voxel_workers`): The most voxel workers a page runs (`VOXEL_WORKERS_KEY`; absent: the engine's count). It only lowers that count.
 - Settings see through (`api.settings.see_through`): See-through round the camera's target or the subjects a script names (0 off, 1 on; absent: off). The keys are `SEE_THROUGH_SETTING_KEYS` (see-through.ts, with their defaults and limits).
 - Settings see through radius (`api.settings.see_through_radius`): The see-through circle's radius, a share of the view's height (absent: `SEE_THROUGH_DEFAULTS.radius`).
 - Settings see through softness (`api.settings.see_through_softness`): The share of the see-through radius its edge softens over (absent: `SEE_THROUGH_DEFAULTS.softness`).
@@ -1065,7 +1066,7 @@ Outputs:
 <a id="node-behavior--api-settings-texture-budget-mb"></a>
 ### Settings texture budget mb (`api.settings.texture_budget_mb`)
 
-The texture budget of Play and the export in MiB (absent: `TEXTURE_BUDGET_DEFAULT_MB`).
+An upper bound on the texture budget of Play and the export in MiB (absent: the machine's budget, at least `TEXTURE_BUDGET_DEFAULT_MB`).
 
 Outputs:
 
@@ -1156,6 +1157,16 @@ Outputs:
 ### Settings voxel piece seed (`api.settings.voxel_piece_seed`)
 
 The voxel world's piece seed: which of a kit slot's meshes each piece draws (`VOXEL_PIECE_SEED_KEY`; absent: 0).
+
+Outputs:
+
+- `value` (number)
+- `found` (boolean)
+
+<a id="node-behavior--api-settings-voxel-workers"></a>
+### Settings voxel workers (`api.settings.voxel_workers`)
+
+The most voxel workers a page runs (`VOXEL_WORKERS_KEY`; absent: the engine's count). It only lowers that count.
 
 Outputs:
 
@@ -1409,29 +1420,3 @@ Fields:
 |---|---|---|---|---|
 | `center` | center | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
 | `half` | half | vector | `[0.5,0.5,0]` | -1000000000 – 1000000000; 3 components |
-
-<a id="node-behavior--api-physics-overlap-circle"></a>
-### Overlap circle (`api.physics.overlapCircle`)
-
-The objects whose colliders overlap a circle on the caller's plane (2D centre {x, y}; the plane the calling object is locked to, else z = 0) — counted with the rays. A sphere is `overlapSphere`.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `center` (vector)
-- `radius` (number)
-- `tags` (list)
-- `layers` (list)
-- `exclude` (list)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (list)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `center` | center | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `radius` | radius | number | `0.5` | -1000000000 – 1000000000 |

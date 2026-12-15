@@ -13,16 +13,46 @@ each:
   name with [`ctx.assets`](../reference/script-api.md#ctx-assets) — see
   [assets](assets.md).
 - **Textures.** Large compressed (KTX2) textures stream their detail inside
-  the **texture budget** (`texture_budget_mb`, 512 MiB unless you set it),
-  dropping what is least needed first. Textures that do not stream (arrays,
-  [decal pages](../features/decals.md#decal-pages), small textures) count
-  against the same budget.
+  the **texture budget** (512 MiB on the floor machine, more where the machine
+  has more memory: below), dropping what is least needed first. Textures that
+  do not stream (arrays, [decal pages](../features/decals.md#decal-pages),
+  small textures) count against the same budget. A voxel world's material
+  textures stream inside their own pool the same way: smallest levels first,
+  nearest first, and beyond about 64 m from a copy a quarter of their size —
+  see [voxel materials](../features/voxel/materials.md).
 - **Voxel worlds** stream round the camera inside their own budget, one a
   world (768 MiB at low), which counts their cells, the game's changes, meshes and
   colliders — see [voxel worlds](../features/voxel/streaming.md#streaming-and-memory).
+- **Background workers.** Voxel worlds are read and built on background
+  threads: all of the machine's threads but three (the page, the simulation
+  and the browser's own), at most 12, and 2 when the browser does not say how
+  many it has. The worlds open at once share that count. A project's
+  `voxel_workers` setting lowers it (to leave room for a game's own heavy
+  work, or to keep a laptop quieter while it loads); it never raises it.
 - **Quality levels** let the player trade picture for speed (render scale,
   shadows, effects); with **dynamic resolution** on (`dynamic_resolution`),
-  the game lowers its render scale by itself while frames run long.
+  the game lowers its render scale by itself while frames run long. A change
+  while playing keeps the picture moving: at most a short hold while the
+  world's new shaders build, then shadows and effects come in over a second
+  or two and textures sharpen in place — see
+  [How a Play loads](../features/play-tools.md#how-a-play-loads).
+
+**Budgets follow the machine.** The quality level's memory table is the
+floor, set for the smallest machine a game aims at (8 GB, a shared GPU). The
+GPU budgets that act as caches — streamed textures, voxel material textures,
+the far field and plant impostors — grow above it with the memory the
+machine reports, up to four times the floor; fixed windows (the light
+volume, the fog window, ripples) and the page's own memory do not. The
+desktop build reports the system's memory, so a desktop with plenty gets
+more than a laptop; a web page gets only the browser's
+coarse hint and stays near the floor. A project's `texture_budget_mb` is an
+upper bound on the texture budget, never a raise. A player's **texture
+memory** setting (a [settings field](../features/saves.md) bound to
+`textureMemory`) always lowers the budgets, and raises them only where the
+machine reported nothing for its GPU (a graphics card's own memory, which
+the desktop build does not know): offer it with a note that it is only for
+a card that has the memory. If the GPU refuses memory, the budgets drop back
+to the floor for the rest of the session.
 
 What stays fixed are **engine limits** that protect the running game: the
 size of one file, how many objects one scene holds, how many lights shine

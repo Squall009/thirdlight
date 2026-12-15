@@ -55,11 +55,76 @@ const lightingOf = (v: unknown): BehaviorStatsLighting | null => {
   return tier !== undefined && typeof o['live'] === 'boolean' && typeof o['settled'] === 'boolean' && typeof near === 'boolean' ? Object.freeze({ tier, live: o['live'], settled: o['settled'], nearSettled: near }) : null;
 };
 
-/** What a scene's readiness reads of the page's reports: how many arrived, and the light round the camera in the last. */
+/**
+ * Where the programs the page will draw stand, as its reports say (the lighting part's `programs`, read here only,
+ * never by scripts): none wanted and none building (`settled`), only far draws' still building (`far`), or some
+ * waiting (`waiting`).
+ */
+export type ProgramsState = 'settled' | 'far' | 'waiting';
+
+/** The program states a report may carry. */
+export const PROGRAMS_STATES: readonly ProgramsState[] = Object.freeze(['settled', 'far', 'waiting']);
+
+/** The programs' state a report carries (absent or not one: `settled`, a page that builds none ahead). */
+export function programsStateOfReport(v: unknown): ProgramsState {
+  const p = (v as { lighting?: { programs?: unknown } } | null)?.lighting?.programs;
+  return PROGRAMS_STATES.find((s) => s === p) ?? 'settled';
+}
+
+/**
+ * The far field's GPU budget the page holds to on its machine (bytes), as its reports carry it beside the quality id
+ * (`farGpuBudgetBytes`, read here only, never by scripts): the page's `farGpu` memory row, scaled by the machine
+ * figure only the page knows. Absent or not a positive number: null (the tier's floor).
+ */
+export function farGpuBytesOfReport(v: unknown): number | null {
+  const b = (v as { farGpuBudgetBytes?: unknown } | null)?.farGpuBudgetBytes;
+  return typeof b === 'number' && Number.isFinite(b) && b > 0 ? b : null;
+}
+
+/**
+ * Reported stats as they go to a simulation in a worker: checked, with what only the runtime reads kept beside what
+ * scripts read: the far field's GPU bytes beside the quality id, and the programs' state in the lighting part (a
+ * scene's ready waits for it there as on the page).
+ */
+export type EngineStatsReport = Omit<BehaviorStats, 'lighting'> & {
+  readonly lighting: BehaviorStatsLighting & { readonly programs?: ProgramsState };
+  readonly farGpuBudgetBytes?: number;
+};
+
+/** Reported stats checked for a simulation in a worker ({@link engineStatsOf}), the far bytes and programs kept (null: not stats). */
+export function engineStatsReportOf(v: unknown): EngineStatsReport | null {
+  const s = engineStatsOf(v);
+  if (s === null) return null;
+  const far = farGpuBytesOfReport(v);
+  const p = (v as { lighting?: { programs?: unknown } }).lighting?.programs;
+  const programs = PROGRAMS_STATES.find((x) => x === p);
+  if (far === null && programs === undefined) return s;
+  return Object.freeze({
+    ...s,
+    ...(programs !== undefined ? { lighting: Object.freeze({ ...s.lighting, programs }) } : {}),
+    ...(far !== null ? { farGpuBudgetBytes: far } : {}),
+  });
+}
+
+/** What `scene_ready_timeout` names when the programs were the last wait. */
+export const PROGRAMS_WAIT = 'programs';
+
+/**
+ * Whether a scene's readiness still waits for the page's programs: some wanted or building, or only far draws' when no
+ * named world's far field is being built (a build takes minutes and the scene is ready without it).
+ */
+export function programsWait(light: NearLightReport, farBuilding: boolean): boolean {
+  const p = light.programs ?? 'settled';
+  return p === 'waiting' || (p === 'far' && !farBuilding);
+}
+
+/** What a scene's readiness reads of the page's reports: how many arrived, and the light and programs in the last. */
 export interface NearLightReport {
   /** Stats reports taken so far (one more for each). */
   readonly reports: number;
   readonly nearSettled: boolean;
+  /** The programs in the last report (absent: settled). */
+  readonly programs?: ProgramsState;
 }
 
 /** The occlusion part of reported stats; absent reads as none culled on no path (a host without culling). */
@@ -133,6 +198,8 @@ export class EngineStatsHolder {
   /** The step index during the step that sees the lighting just settled (null: none waiting). */
   private settledAt: number | null = null;
   private reports = 0;
+  private programs: ProgramsState = 'settled';
+  private farGpu: number | null = null;
   readonly lighting: BehaviorLighting;
   /** The reports so far and the light round the camera in the last ({@link NearLightReport}). */
   readonly nearLight: NearLightReport;
@@ -156,12 +223,16 @@ export class EngineStatsHolder {
       },
     });
     const reports = (): number => this.reports;
+    const programs = (): ProgramsState => this.programs;
     this.nearLight = Object.freeze({
       get reports() {
         return reports();
       },
       get nearSettled() {
         return now().nearSettled;
+      },
+      get programs() {
+        return programs();
       },
     });
   }
@@ -172,11 +243,18 @@ export class EngineStatsHolder {
     if (s === null) return false;
     if (s.lighting.settled && !this.current.lighting.settled) this.settledAt = this.stepIndex();
     this.current = s;
+    this.programs = programsStateOfReport(v);
+    this.farGpu = farGpuBytesOfReport(v);
     this.reports++;
     return true;
   }
 
   now(): BehaviorStats {
     return this.current;
+  }
+
+  /** The far field's GPU bytes the last report carried (null: none, the tier's floor). */
+  farGpuBytes(): number | null {
+    return this.farGpu;
   }
 }

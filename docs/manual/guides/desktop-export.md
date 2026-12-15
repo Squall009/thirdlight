@@ -105,6 +105,12 @@ first. The on-screen keyboard is Steam's.
   build prints its own lines to the terminal; without it F12 does nothing.
   This is not a lock: a build's files are a plain folder, and Chromium's
   `--inspect` and similar switches still work for anyone who runs it.
+- **Memory**: the build tells the game the machine's system memory (one
+  rounded number, nothing else about the machine), so its texture budgets
+  grow on a machine with more
+  ([budgets follow the machine](../concepts/streaming-and-budgets.md)). It
+  cannot tell a graphics card's own memory; a player's texture memory
+  setting may raise it there.
 - **Network**: nothing loads from the internet. The game's own `wss://`
   sockets ([networking](../features/online.md)) work; every other web
   address is refused.

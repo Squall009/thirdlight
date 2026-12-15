@@ -1,0 +1,281 @@
+/**
+ * What a scene will draw has its programs built at its load, by the page's real program warmer and precompile gate
+ * run frame by frame in the adapter's order (the views wrote their draws, the warmer holds what is new, the gate
+ * starts a compile and holds the present). Only three's `compileAsync` is counted in place of the GPU's: which
+ * objects each compile was handed. The views that hand them are the real ones: a voxel world's chunk view (its
+ * surfaces in every pass, its kits' pieces by program key), its far view, the render graph showing entities' models.
+ */
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import {
+  buildApron,
+  chunkGrid,
+  createWorldStore,
+  deriveSectionsWithApron,
+  FAR_VERTEX_BYTES,
+  FloatingOrigin,
+  jobRadius,
+  joinSectionsForDraw,
+  MATERIAL_BITS,
+  PLACEHOLDER_RULES,
+  SHADER_BORDER_CELLS,
+  SHADER_READ_DEPTH_CELLS,
+  shaderGridSide,
+  VOXEL_ROLE,
+  VOXEL_SIZE_M,
+  WETNESS_MAX,
+  worldPieceTable,
+  type FarNodeDraw,
+} from '@thirdlight/voxel';
+
+import { compileIntoTarget, type Precompile } from './environment-nodes';
+import { PrecompileGate } from './precompile-gate';
+import { programsStateOf, ProgramWarmer, WARM_GROUP_DRAWS, warmShownModels, type WarmKind } from './program-warmer';
+import { RenderGraph } from './render-graph';
+import { StampedDrawCut } from './stamped-draw-cut';
+import { wgslOf, wgslRenderer } from './test-wgsl';
+import { OFF_VIEW_LAYER } from './view-hidden';
+import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
+import { VoxelFarView } from './voxel-far-mesh';
+import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
+import { voxelTestRelief } from './voxel-relief';
+import { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, type VoxelGridRenderer, type VoxelMaterialLook } from './voxel-surface';
+import { kitPieceWarm, pieceProgramKey } from './voxel-warm';
+
+const grid = chunkGrid(32);
+const LAYOUT = { cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS };
+const noUploads: VoxelGridRenderer = { backend: { isWebGLBackend: true, get: () => ({}), copyTextureToTexture: () => undefined }, initTexture: () => undefined, copyTextureToTexture: () => undefined };
+/** Looks with relief depths (relief chunks have their own layout, and plain casters). */
+const look = (m: number): VoxelMaterialLook => {
+  const r = voxelTestRelief(m);
+  return { ...voxelStandInLook(m), ...(r === null ? {} : { heightDepthMetres: r.depthMetres }) };
+};
+
+/** The page's warmer and gate in the adapter's frame order, `compileAsync` counted: what each compile was handed. */
+function page() {
+  const gate = new PrecompileGate(() => false);
+  const warmer = new ProgramWarmer({ idle: () => gate.idle(), want: () => gate.want(), wantGroups: (g) => gate.wantGroups(g) });
+  const compiles: (readonly THREE.Object3D[] | 'scene')[] = [];
+  const settles: (() => void)[] = [];
+  const compile = (objects?: readonly THREE.Object3D[]): Precompile => {
+    compiles.push(objects ?? 'scene');
+    let settle: () => void = () => undefined;
+    const done = new Promise<void>((r) => (settle = r));
+    settles.push(settle);
+    return { done, lastProgressAt: () => performance.now(), aside: (draw) => draw(), release: () => undefined };
+  };
+  const count = { held: 0, presented: 0 };
+  /** One frame: the warmer after the views, then the gate (a held frame's compile settles before the next). */
+  const frame = async (): Promise<boolean> => {
+    warmer.frame();
+    const held = gate.holds(() => false, compile);
+    if (held) count.held += 1;
+    else count.presented += 1;
+    for (const s of settles.splice(0)) s();
+    await Promise.resolve();
+    await Promise.resolve();
+    return held;
+  };
+  /** Frames until a frame is presented with nothing held or waiting (at most `n`). */
+  const settleAll = async (n = 100): Promise<void> => {
+    for (let i = 0; i < n; i++) if (!(await frame()) && warmer.stats().waiting === 0 && gate.idle()) return;
+    throw new Error('never settled');
+  };
+  const groups = (): (readonly THREE.Object3D[])[] => compiles.filter((c): c is readonly THREE.Object3D[] => c !== 'scene');
+  return { gate, warmer, compiles, groups, frame, settleAll, count };
+}
+
+/** Three kits of 40 meshes each (10 slots of 4), each kit one material, its meshes in three vertex layouts: 9 program keys. */
+function kits(): { records: VoxelKitRecordLike[]; meshes: VoxelKitMeshes } {
+  const slots = ['edge-out-top', 'edge-out-vertical', 'edge-out-bottom', 'edge-in-top', 'edge-in-vertical', 'edge-in-bottom', 'corner-out-top', 'corner-out-bottom', 'corner-in-top', 'corner-in-bottom'];
+  const meshes = new VoxelKitMeshes();
+  const layouts: string[][] = [['position', 'normal'], ['position', 'normal', 'uv'], ['position', 'normal', 'uv', 'color']];
+  const records = ['stone', 'timber', 'brick'].map((id, k): VoxelKitRecordLike => {
+    const kit = { voxelKitId: id, materials: [3 + k], slots: {} as Record<string, { meshes: { mesh: { assetId: string; digest: string } }[] }> };
+    let n = 0;
+    for (const slot of slots) {
+      kit.slots[slot] = { meshes: [] };
+      for (let v = 0; v < 4; v++, n++) {
+        const ref = { assetId: `${id}-${slot}-${v}`, digest: String(n % 10).repeat(64) };
+        kit.slots[slot].meshes.push({ mesh: ref });
+        const g = new THREE.BufferGeometry();
+        for (const name of layouts[n % 3]!) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(name === 'uv' ? 6 : 9), name === 'uv' ? 2 : 3));
+        g.setIndex([0, 1, 2]);
+        meshes.add(ref, g);
+      }
+    }
+    return kit as unknown as VoxelKitRecordLike;
+  });
+  return { records, meshes };
+}
+
+function chunkView(kitRecords: { records: VoxelKitRecordLike[]; meshes: VoxelKitMeshes } | null, shadows: boolean): VoxelChunkView {
+  const surface = createVoxelSurface(LAYOUT, { look, blendMetres: 0.25, relief: true });
+  const kitsSet = kitRecords === null ? null : kitRecords.meshes.set(worldPieceTable(kitRecords.records as never, 0), kitRecords.records);
+  return new VoxelChunkView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer: noUploads, kits: kitsSet, shadows });
+}
+
+const named = (objects: readonly THREE.Object3D[], name: string): number => objects.filter((o) => o.name === name).length;
+
+describe('a scene\'s programs warmed at its load', () => {
+  it('hands 9 held piece draws for 3 kits of 40 pieces sharing 9 program keys, in groups no larger than the bound; a key already built adds none', async () => {
+    const k = kits();
+    const set = k.meshes.set(worldPieceTable(k.records as never, 0), k.records);
+    const kinds = [...set.kinds()];
+    expect(kinds.length).toBe(120);
+    expect(new Set(kinds.map(pieceProgramKey)).size).toBe(9);
+    // The real path: a world's view handed to the warmer when it is opened (before any chunk).
+    const p = page();
+    const v = chunkView(k, true);
+    v.warm((d) => p.warmer.add(d));
+    await p.settleAll();
+    const groups = p.groups();
+    const pieces = groups.flat().filter((o) => o.name === 'voxel warm piece');
+    expect(pieces.length).toBe(9);
+    expect(p.warmer.stats().handed['kit-piece']).toBe(9);
+    for (const g of groups) expect(g.length).toBeLessThanOrEqual(WARM_GROUP_DRAWS);
+    // Held for their compile, hidden again after it.
+    for (const m of pieces) expect(m.visible).toBe(false);
+    // Kit meshes arriving later hand only the keys not handed yet: none here.
+    v.warmKits();
+    await p.settleAll();
+    expect(p.warmer.stats().handed['kit-piece']).toBe(9);
+    // A key already built (drawn) adds none: one kit's three keys built, six held draws; all built, none.
+    const built = new Set(kinds.filter((d) => d.material === kinds[0]!.material).map(pieceProgramKey));
+    expect(built.size).toBe(3);
+    const six = kitPieceWarm(set.kinds(), built, new THREE.Group(), true, () => true)!;
+    expect(six.wanted()).toBe(true);
+    expect(six.objects!().length).toBe(6);
+    expect(kitPieceWarm(set.kinds(), built, new THREE.Group(), true, () => true)).toBeNull();
+    v.dispose();
+  });
+
+  it('compiles no group over the bound: 40 model programs go as 16, 16 and 8, one compile a frame, the present held until the last; ready\'s programs settle the frame after', async () => {
+    const p = page();
+    await p.settleAll();
+    const graph = new RenderGraph(new THREE.Scene(), () => false);
+    warmShownModels(graph, p.warmer, () => false);
+    graph.addEntity('crowd', null);
+    const model = new THREE.Group();
+    const geo = new THREE.BoxGeometry();
+    for (let i = 0; i < 40; i++) model.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial()));
+    graph.nodeFor('crowd')!.add(model);
+    expect(programsStateOf(p.gate.idle(), p.warmer.stats())).toBe('waiting');
+    const states: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const held = await p.frame();
+      states.push(`${held ? 'held' : 'shown'}:${programsStateOf(p.gate.idle(), p.warmer.stats())}`);
+    }
+    expect(p.groups().map((g) => g.length)).toEqual([16, 16, 8]);
+    expect(p.gate.diagnostics()!.groups).toBe(3);
+    // Three held frames (a group each), then the frame that releases the held draws: settled, presented.
+    expect(states).toEqual(['held:waiting', 'held:waiting', 'held:waiting', 'shown:settled', 'shown:settled', 'shown:settled']);
+    // A model of programs already built adds no compile and holds no frame.
+    graph.addEntity('again', null);
+    const again = new THREE.Group();
+    for (const m of model.children) again.add(new THREE.Mesh(geo, (m as THREE.Mesh).material));
+    graph.nodeFor('again')!.add(again);
+    expect(await p.frame()).toBe(false);
+    expect(p.groups().length).toBe(3);
+  });
+
+  it('hands each kind and pass to the warmer: kit pieces, models, stamped models, voxel surfaces in the view, the shadow maps and as depth-only casters, far draws', async () => {
+    const p = page();
+    // A world's view with shadows and relief: its surfaces in each pass and its kits' pieces.
+    const v = chunkView(kits(), true);
+    v.warm((d) => p.warmer.add(d));
+    // The render graph's models, one of them a stamped object.
+    const graph = new RenderGraph(new THREE.Scene(), () => false);
+    const stamps = new StampedDrawCut();
+    stamps.realized({ id: 'house', static: true, components: { model: { asset: { assetId: 'house-model' } } } } as never, 'town');
+    warmShownModels(graph, p.warmer, (id) => stamps.isCandidate(id));
+    for (const id of ['lamp', 'house']) {
+      graph.addEntity(id, null);
+      graph.nodeFor(id)!.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+    }
+    // A far node drawn as a mesh, made after the view was handed over.
+    const tri: FarNodeDraw = { level: 2, nx: 1, ny: 1, nz: 0, mesh: { vertexCount: 3, vertices: new Uint8Array(3 * FAR_VERTEX_BYTES).map((_, i) => (i % FAR_VERTEX_BYTES === 0 ? 40 + i : 0)), indices: new Uint16Array([0, 1, 2]), skirtTriangles: 0 } };
+    v.far.apply({ added: [tri], removed: [] }, undefined);
+    await p.settleAll();
+    const handed = p.warmer.stats().handed;
+    const kinds: WarmKind[] = ['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'far'];
+    for (const kind of kinds) expect(handed[kind] ?? 0, kind).toBeGreaterThan(0);
+    // The view's surface programs: four paths, plain and with relief creases, in the view and in the shadow maps; one plain caster.
+    expect(handed['voxel-colour']).toBe(8);
+    expect(handed['voxel-shadow']).toBe(8);
+    expect(handed['voxel-depth']).toBe(1);
+    expect([handed.model, handed['stamped-model'], handed.far]).toEqual([1, 1, 1]);
+    const all = p.groups().flat();
+    // The shadow and depth draws are drawn only by the shadow cameras.
+    for (const o of all) if (o.name === 'voxel warm shadow' || o.name === 'voxel warm depth') expect(o.layers.isEnabled(OFF_VIEW_LAYER) && !o.layers.isEnabled(0)).toBe(true);
+    expect(named(all, 'voxel warm colour')).toBe(8);
+    // Without shadows: the view pass alone.
+    const q = page();
+    const plain = chunkView(null, false);
+    plain.warm((d) => q.warmer.add(d));
+    await q.settleAll();
+    expect(q.warmer.stats().handed).toEqual({ 'voxel-colour': 8 });
+    v.dispose();
+    plain.dispose();
+    // Disposed with its view: no held draw is left below it.
+    expect(v.root.getObjectsByProperty('name', 'voxel warm colour')).toEqual([]);
+  });
+
+  it('builds the program a chunk draws with: a held surface draw\'s WGSL is the drawn chunk\'s', () => {
+    const v = chunkView(null, true);
+    const held: THREE.Mesh[] = [];
+    v.warm((d) => {
+      if (d.kind === 'voxel-colour' && d.wanted()) held.push(...(d.objects!() as THREE.Mesh[]));
+    });
+    const s = createWorldStore(grid);
+    for (let x = 0; x < 32; x++) for (let z = 0; z < 32; z++) for (let y = 0; y < 6; y++) s.setVoxel(x, y, z, { material: 1, role: VOXEL_ROLE.terrain, shape: 15, wetness: 0 });
+    const ids = Array.from({ length: 8 }, (_, i) => i);
+    const sections = deriveSectionsWithApron(grid, PLACEHOLDER_RULES, buildApron(s, 0, 0, 0, jobRadius(PLACEHOLDER_RULES)), (out) => s.exportChunk(0, 0, 0, out), 16, ids, 0, undefined, null);
+    const j = joinSectionsForDraw(grid.edge, 16, sections.map((r) => r.assembly), v.cells);
+    v.set(0, 0, 0, { ground: j.ground, base: j.base, instances: j.instances, solid: j.solid });
+    let chunk: THREE.Mesh | null = null;
+    v.root.traverse((o) => {
+      if (o.userData['voxelChunk'] !== undefined) chunk = o as THREE.Mesh;
+    });
+    const drawn = chunk! as THREE.Mesh;
+    const twin = held.find((m) => m.material === drawn.material && m.geometry.getAttribute(VOXEL_CREASE_ATTRIBUTE) === undefined)!;
+    expect(twin).toBeDefined();
+    const scene = new THREE.Scene().add(new THREE.HemisphereLight(0xffffff, 0x444444, 1), new THREE.DirectionalLight(0xffffff, 2));
+    scene.add(v.root);
+    twin.visible = true;
+    expect(wgslOf(wgslRenderer(), scene, twin)).toBe(wgslOf(wgslRenderer(), scene, drawn));
+    v.dispose();
+  });
+
+  it('compiles a group alone: three is handed a root listing the group (parents and matrices untouched, hidden ones shown for the call) and the scene for its lights', async () => {
+    const scene = new THREE.Scene();
+    const parent = new THREE.Group();
+    parent.visible = false;
+    scene.add(parent);
+    const a = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    const b = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    b.visible = false;
+    a.position.set(5, 0, 0);
+    parent.add(a, b);
+    scene.updateMatrixWorld(true);
+    const seen: { children: THREE.Object3D[]; target: THREE.Object3D | null; visible: boolean[]; autoUpdate: boolean }[] = [];
+    const renderer = {
+      getRenderTarget: () => null,
+      setRenderTarget: () => undefined,
+      getMRT: () => null,
+      setMRT: () => undefined,
+      compileAsync: async (root: THREE.Object3D, _c: THREE.Camera, target: THREE.Object3D | null) => void seen.push({ children: [...root.children], target, visible: root.children.map((o) => o.visible), autoUpdate: root.matrixWorldAutoUpdate }),
+    };
+    const job = compileIntoTarget(renderer as never, scene, new THREE.PerspectiveCamera(), null, null, [a, b]);
+    await job.done;
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.children).toEqual([a, b]);
+    expect(seen[0]!.target).toBe(scene);
+    expect(seen[0]!.visible).toEqual([true, true]);
+    expect(seen[0]!.autoUpdate).toBe(false);
+    // Nothing moved: still the group's children, as visible as before, where they stood.
+    expect([a.parent, b.parent]).toEqual([parent, parent]);
+    expect([a.visible, b.visible]).toEqual([true, false]);
+    expect(a.matrixWorld.elements[12]).toBe(5);
+  });
+});

@@ -1,0 +1,129 @@
+/**
+ * Which slot class each albedo texture of the material pool holds: the model
+ * textures' planner (`planMipLevels`, texture-budget.ts) over the
+ * residency's ranked sets, under the pool's memory.
+ *
+ * Two slot classes for the albedo: a quarter-edge slot is the base (every
+ * texture holding any slot holds one: one albedo array the far shade and the
+ * near surface past the fade read), and a full-edge slot of each of the three
+ * maps (albedo, normal, ORM) is a promotion. A slot reserves its whole chain,
+ * so a candidate's two steps cost a slot each: from its mean to the quarter
+ * class the quarter slot's bytes, from there to the full class the full
+ * slots' bytes over the three maps. Every texture is handed its quarter step
+ * before any is promoted (all want the full class: the planner's rounds give
+ * the furthest below its want first), and the promotions go nearest first;
+ * a texture held at full size ranks as if {@link VOXEL_LEVEL_HYSTERESIS}
+ * times nearer, so one walking past another moves class once. The quarter
+ * class holds at most the device's array layers; past those, and past the
+ * memory, textures draw their means.
+ *
+ * Arrays never shrink while drawn (their layers stay reserved): a class is
+ * given more slots only while both arrays' layers, at the larger of what they
+ * hold and what is planned, fit the memory, so the pool never holds more than
+ * it. Pure: the pool applies the plan (a demotion frees its slots at once, a
+ * promotion loads its full slots and the table switches at their last band).
+ */
+import { planMipLevels, type MipCandidate } from './texture-budget';
+
+/** Metres within which a texture's use is near: the ready flag waits for these, and the full class's normal and ORM draw whole within it. */
+export const VOXEL_POOL_NEAR_METRES = 64;
+
+/**
+ * The share past the near distance over which a set's normal fades to flat and its ORM to its mean (the near surface
+ * reads the full class no further); and how much nearer a texture held at full size ranks for keeping it.
+ */
+export const VOXEL_LEVEL_HYSTERESIS = 1.5;
+
+/** The array layers a pool asks for at most where the device says nothing (project-model, where the memory table clamps to it). */
+export { VOXEL_POOL_MAX_LAYERS } from '@thirdlight/project-model';
+
+/** Levels the quarter class's slots sit below the full class's (its edge a quarter of theirs). */
+export const VOXEL_QUARTER_LEVELS = 2;
+
+/** A slot class a texture holds: none (its mean), the quarter albedo, or the quarter albedo and the three full maps. */
+export type SlotClass = 'mean' | 'quarter' | 'full';
+
+/** One ranked albedo texture as the plan reads it. */
+export interface ClassSet {
+  readonly key: number;
+  /** Metres from the eye's path to its nearest use (the residency's rank). */
+  readonly distance: number;
+}
+
+/** What the plan is given of the pool: its memory, a slot of each class, the device's layers and the arrays' layers now. */
+export interface ClassRoom {
+  readonly budgetBytes: number;
+  /** Bytes one quarter albedo slot reserves (its whole chain). */
+  readonly quarterBytes: number;
+  /** Bytes one full set reserves: a full slot of each of the three maps. */
+  readonly fullBytes: number;
+  /** The most layers either array may hold (the device's). */
+  readonly maxLayers: number;
+  /** Layers the quarter array and the largest full array hold now (made or growing): reserved whatever the plan. */
+  readonly quarterLayers: number;
+  readonly fullLayers: number;
+}
+
+/**
+ * Bytes of a slot of `edge` texels with its whole chain in 16-byte 4×4 blocks (BC7's), before its format is known:
+ * the same count an array of that format reserves a layer, so a plan made before a file is read holds after.
+ */
+export function slotBytesAt(edge: number): number {
+  let n = 0;
+  for (let e = Math.max(1, edge); ; e >>>= 1) {
+    n += Math.ceil(e / 4) ** 2 * 16;
+    if (e === 1) return n;
+  }
+}
+
+export class MaterialClasses {
+  private full = new Set<number>();
+  private quarter = new Set<number>();
+
+  /** A frame's plan over the ranked textures (nearest first). */
+  plan(sets: readonly ClassSet[], room: ClassRoom): void {
+    const held = this.full;
+    const candidates: MipCandidate[] = sets.slice(0, Math.max(0, room.maxLayers)).map((s) => ({
+      id: String(s.key),
+      levelBytes: [room.fullBytes, room.quarterBytes, 0],
+      tail: 2,
+      resident: held.has(s.key) ? 0 : this.quarter.has(s.key) ? 1 : 2,
+      wanted: 0,
+      copies: 1,
+      weight: -s.distance / (held.has(s.key) ? VOXEL_LEVEL_HYSTERESIS : 1),
+    }));
+    const target = planMipLevels(candidates, room.budgetBytes).target;
+    // Kept by need: the least needed last, so the array check below takes back from the end.
+    const byNeed = [...candidates].sort((a, b) => b.weight - a.weight);
+    const full = byNeed.filter((c) => target.get(c.id)! === 0).map((c) => Number(c.id));
+    const quarter = byNeed.filter((c) => target.get(c.id)! <= 1).map((c) => Number(c.id));
+    const fits = (): boolean => Math.max(quarter.length, room.quarterLayers) * room.quarterBytes + Math.max(full.length, room.fullLayers) * room.fullBytes <= room.budgetBytes;
+    // Only what the arrays do not hold yet is taken back: their layers are spent whatever is planned in them.
+    while (!fits()) {
+      if (full.length > room.fullLayers) full.pop();
+      else if (quarter.length <= room.quarterLayers) break;
+      else {
+        // The least needed texture leaves: its full class with it when it holds one.
+        const k = quarter.pop()!;
+        const i = full.indexOf(k);
+        if (i >= 0) full.splice(i, 1);
+      }
+    }
+    this.full = new Set(full);
+    this.quarter = new Set(quarter);
+  }
+
+  /** A texture's class as of the last plan. */
+  classOf(key: number): SlotClass {
+    return this.full.has(key) ? 'full' : this.quarter.has(key) ? 'quarter' : 'mean';
+  }
+
+  /** Textures planned the quarter class (the full ones among them), and the full class. */
+  get quarterCount(): number {
+    return this.quarter.size;
+  }
+
+  get fullCount(): number {
+    return this.full.size;
+  }
+}

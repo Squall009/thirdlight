@@ -12,15 +12,20 @@
  * - **Colliding round the players**: every character's column inside the world has its collision in place
  *   (`collisionReadyAt`: the chunks' bodies, or the coarse floor; structure grids' too); a column outside the world
  *   has none to wait for.
- * - **The far field in view**: its first nodes are drawn (none when the world has no far field). A far cache still
- *   being built holds this until it lands.
+ * - **The far field in view**: its first nodes are drawn (`FarField.holdsReady`). Nothing to wait for when the world
+ *   has no far field, the far field is off, its cache could not be read or holds no node, or the backend is still
+ *   building the cache (a build takes minutes: the scene is ready without it, past the rings empty until it lands, and
+ *   the world's host says so once in Problems). A cache that lands while the scene still waits holds it again until
+ *   its first nodes are drawn; a pending index on a cache not being built (a shipped one being read) holds.
  *
  * A world that could not be opened (its host warned why) holds nothing up: it is ready with nothing in it.
  *
- * The light round the focus is the scene's other wait (`voxel-worlds.ts` `readyFor`, from the page's reported stats):
- * it is asked only of worlds a page draws. The near field and the light are waited for only until the scene is first
- * ready after its load (or reload): an edit or a lamp change near the camera unsettles the light again, and a loading
- * screen bound to the flag would flash while a player digs. Collision and the far field are asked every time.
+ * The light round the focus and the page's programs are the scene's other waits (`voxel-worlds.ts` `readyFor`, from
+ * the page's reported stats: no program wanted or building, far draws' left out while the far cache is being built):
+ * they are asked only of worlds a page draws. The near field, the far field, the light and the programs are waited
+ * for only until the scene is first ready after its load (or reload): an edit or a lamp change near the camera
+ * unsettles the light again, a far cache landing after ready has its first nodes still to draw, and a loading screen
+ * bound to the flag would flash. Collision is asked every time.
  */
 import { inLoadRing, nearFieldDraws, VOXEL_SIZE_M, type VoxelStreamer } from '@thirdlight/voxel';
 
@@ -42,14 +47,14 @@ export function worldReadyAround(host: VoxelWorldHost, focus: readonly number[],
 }
 
 /**
- * What a world still waits for round `focus` and `bodies` (null: ready). `near` false leaves the near field out: a
- * scene that was ready once since its load does not wait for it again (a dig or a fast move redraws round the focus,
- * and a loading screen bound to the flag would flash).
+ * What a world still waits for round `focus` and `bodies` (null: ready). `first` false leaves the near and far fields
+ * out: a scene that was ready once since its load does not wait for them again (a dig or a fast move redraws round the
+ * focus, a far cache lands after a build, and a loading screen bound to the flag would flash).
  */
-export function worldWaitAround(host: VoxelWorldHost, focus: readonly number[], bodies: readonly (readonly number[])[], near = true): WorldReadyWait | null {
+export function worldWaitAround(host: VoxelWorldHost, focus: readonly number[], bodies: readonly (readonly number[])[], first = true): WorldReadyWait | null {
   const s = host.stream;
   if (s === null) return host.opening ? 'the world opening' : null;
-  if (near && !nearDrawnAround(s, focus, host.drawnByPage)) return 'near chunks drawn round the focus';
+  if (first && !nearDrawnAround(s, focus, host.drawnByPage)) return 'near chunks drawn round the focus';
   const g = s.grid;
   const sh = g.shift;
   const inside = (m: number): boolean => {
@@ -57,8 +62,7 @@ export function worldWaitAround(host: VoxelWorldHost, focus: readonly number[], 
     return c >= g.chunkMinXZ && c < g.chunkMinXZ + g.chunkSpanXZ;
   };
   for (const b of bodies) if (inside(b[0]!) && inside(b[2]!) && !host.collisionReadyAt(b[0]!, b[2]!, b[1]!)) return 'collision under a player';
-  const far = s.far;
-  return far === null || far.firsts.drawn !== null ? null : 'the far field';
+  return first && s.far !== null && s.far.holdsReady ? 'the far field' : null;
 }
 
 /**

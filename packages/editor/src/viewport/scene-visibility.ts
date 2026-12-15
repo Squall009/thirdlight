@@ -45,3 +45,12 @@ export class SceneVisibility {
     }
   }
 }
+
+/**
+ * Whether the editor's voxel workers yield to Play's: Play runs, the Game view is in front and the Scene view's
+ * canvas is not lent (then the Scene view is suspended and Play's frame, a realm with its own count, is the work
+ * seen). The Scene tab in front during Play takes the editor's count back; Play keeps its own.
+ */
+export function voxelWorkersYielded(playing: boolean, gameInFront: boolean, lent: boolean): boolean {
+  return playing && gameInFront && !lent;
+}

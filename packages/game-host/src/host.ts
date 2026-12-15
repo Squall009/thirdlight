@@ -59,7 +59,7 @@ import {
   type ModeView,
 } from '@thirdlight/runtime';
 import type { ScenePreloader } from './scene-preload';
-import type { NetPort, RuntimeDiagnostics, SettingsVolumeBinding, VoxelWorldPorts } from '@thirdlight/runtime';
+import type { NetPort, RuntimeDiagnostics, SceneLoadingView, SettingsVolumeBinding, VoxelWorldPorts } from '@thirdlight/runtime';
 import { createHostAssets, type HostAssets } from './host-assets';
 import { createHostAudio, type HostAudio, type HostAudioConfig } from './host-audio';
 import type { MenuSample } from '@thirdlight/input';
@@ -183,6 +183,16 @@ function scenesObservation(rt: Runtime, preload: ScenePreloader | undefined): { 
       ...(ahead !== undefined && ahead.preloaded.length > 0 ? { preloaded: ahead.preloaded } : {}),
     },
   };
+}
+
+/**
+ * The scene loading view, the adapter told whether the scenes are ready from it (no transition waiting, none
+ * loading): it counts the programs frames build from then on (`programsAfterReady`).
+ */
+function toldLoadingView(rt: Runtime, adapter: HostRenderAdapter | null): SceneLoadingView | undefined {
+  const view = rt.sceneLoadingView?.();
+  adapter?.scenesReady?.(view === undefined || (view.transition === null && view.loading.length === 0));
+  return view;
 }
 
 /** `$flow.scenes` — whether a scene is loading, which, and the transition waiting (a loading screen binds these). */
@@ -785,7 +795,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
   const nowMs = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
   /** A scene transition's fade (out while it waits; in once the swap is on screen): opacity and colour. */
   const transitionFade = (rt: Runtime): { opacity: number; color: string } | null => {
-    const view = rt.sceneLoadingView?.();
+    const view = toldLoadingView(rt, adapter);
     if (view === undefined) return null;
     const t = view.transition;
     if (t !== null && t.seconds > 0) {
@@ -1100,7 +1110,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...(config.setQuality !== undefined ? { setQuality: config.setQuality } : {}),
         ...(config.audio.setVolume !== undefined ? { setVolume: (bus: SettingsVolumeBinding, v: number) => config.audio.setVolume?.(bus, v) } : {}),
         setFrameRateCap: (fps) => void res.runtime.setFrameRateCap?.(fps),
-        setRenderSettings: (s) => adapter?.setRenderSettings?.(s),
+        setRenderSettings: (s) => adapter?.setRenderSettings?.(s), setTextureMemory: (scale) => adapter?.pageMemory?.()?.setPlayer(scale),
         setPadStyle: padStyle.set,
         disposed: () => disposed,
       });

@@ -32,13 +32,22 @@
  *   --shot DIR  a picture of the game a play, taken when its counts settled (or at the timeout)
  *   --plays N (2)  --quality low|medium|high (low)  --viewport WxH (1280x720)  --timeout S a play (240)
  *   --out FILE (default ~/.cache/thirdlight-voxel-bench/play-start/<time>.json)
+ *   --folder DIR  a folder project (holding thirdlight.json; `--project` its id) registered and taken over first,
+ *                 released and unregistered after (the demo, in place; its tier put back as above)
+ *   --pin-quality  the level pinned in the game page (its `?quality=` flag, added by an init script) instead of set
+ *                 on the project: nothing written (a project whose environment the bench cannot write back); a
+ *                 pinned level wins over `--switch`'s choices
+ *   --switch LIST  after the last play settled, each level of LIST chosen in turn in that play (`high,low`) and traced
+ *                 until the world is still again (play-quality-switch.ts)
+ *   --render-cpu N  after the last play settled (and 5 s more), N drawn frames' render CPU pass by pass, with the
+ *                 profiled spans of the same frames (render-cpu.ts); before any `--switch`
  *
  * In a capped scope, nothing else on the GPU. Not part of `npm test`.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, loadavg, uptime } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Frame as PageFrame, Page } from '@playwright/test';
 import { launchGpuBrowser } from '../perf/frame-run';
 import { startBackend, type E2EBackend } from '../../tests/e2e/backend';
 import { benchDir } from './bench-dirs';
@@ -46,6 +55,8 @@ import { setBenchTier } from './bench-tier';
 import { benchApi, type BenchApi } from './flight-camera';
 import { spanMeans, type SpanFrame } from './travel';
 import { readProfileSpikes } from './travel-page';
+import { materialPoolCounts, SUBMIT_SPANS, traceQualitySwitch } from './play-quality-switch';
+import { readRenderCpu, startRenderCpu, summarizeRenderCpu } from './render-cpu';
 
 const args = process.argv.slice(2);
 const opt = (name: string, d: string): string => {
@@ -62,6 +73,10 @@ const QUALITY = opt('quality', 'low');
 const WORLD = opt('world', STARTER ? 'ground' : 'far');
 const [VW, VH] = opt('viewport', '1280x720').split('x').map(Number) as [number, number];
 const TIMEOUT_MS = Number(opt('timeout', '240')) * 1000;
+const FOLDER = args.includes('--folder') ? opt('folder', '') : null;
+const PIN_QUALITY = args.includes('--pin-quality');
+const SWITCH = args.includes('--switch') ? opt('switch', '').split(',').filter((x) => x !== '') : [];
+const RENDER_CPU = args.includes('--render-cpu') ? Number(opt('render-cpu', '120')) : 0;
 const OUT = opt('out', join(benchDir('play-start'), `${STARTER ? 'starter' : 'town'}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}.json`));
 const host = () => ({ at: new Date().toISOString(), uptimeDays: Number((uptime() / 86400).toFixed(2)), load: loadavg().map((x) => Number(x.toFixed(2))) });
 /** Near and far counts unchanged this long: the start's streaming has settled. */
@@ -73,11 +88,14 @@ const STILL_MS = 3000;
  * when the near and far counts last changed. Times are the frame's `performance.now()`; `epoch` its time origin.
  */
 const RECORDER = `(() => {
-  const r = { epoch: performance.timeOrigin, hook: null, batch: null, chunk: null, far: null, textured: null, changed: null, settled: null, key: '', frames: 0, sampled: -1e9, series: [], plants: { drawnMax: 0, comingMax: 0, comingFrames: 0, firstComing: null, firstDrawn: null } };
+  const r = { gaps: [], lastTick: null, epoch: performance.timeOrigin, hook: null, batch: null, chunk: null, far: null, textured: null, changed: null, settled: null, key: '', frames: 0, sampled: -1e9, series: [], plants: { drawnMax: 0, comingMax: 0, comingFrames: 0, firstComing: null, firstDrawn: null } };
   globalThis.__tlPlayStart = r;
   const tick = () => {
     const h = globalThis.__tlVoxelPlay;
     const now = performance.now();
+    // Animation frames more than 100 ms apart: the page's thread held (a long task), whatever it drew.
+    if (r.lastTick !== null && now - r.lastTick > 100 && r.gaps.length < 2000) r.gaps.push([now, now - r.lastTick]);
+    r.lastTick = now;
     if (h !== undefined) {
       r.frames++;
       if (r.hook === null) r.hook = now;
@@ -121,6 +139,8 @@ interface Recorded {
   frames: number;
   /** Every half second: [ms, batches arrived, batches waiting, near chunks, far nodes, applied]. */
   series: number[][];
+  /** Animation frames more than 100 ms apart: [frame time, gap ms]. */
+  gaps: Array<[number, number]>;
   /** The plants read each frame: the most drawn, the most on their way in, frames with any coming, the first such frame and the first with any drawn. */
   plants: { drawnMax: number; comingMax: number; comingFrames: number; firstComing: number | null; firstDrawn: number | null };
 }
@@ -130,8 +150,6 @@ const r2 = (v: number): number => Math.round(v * 100) / 100;
 
 /** The spans a start's shares name (the profile's "category / name"). */
 const NAMED = { impostorBakes: 'props / impostor bakes', fogWindowFill: 'voxelApply / fog window fill', voxelDraws: 'voxelApply / voxel draws made', copies: 'props / stored copies and cover', batches: 'props / batches', staticShadow: 'render / key light static shadow map' } as const;
-/** The spans that submit a frame's draws (a two-pass frame's renders are inside the submit). */
-const SUBMIT = ['render / draw submit', 'render / two-pass first render', 'render / two-pass second render', 'render / two-pass pyramid and lists'];
 /** Page frames counted as the first round's draw submit, from the first frame drawn on. */
 const FIRST_ROUND_FRAMES = 30;
 
@@ -147,7 +165,7 @@ function startShares(frames: readonly SpanFrame[], t: (start: number) => number,
   const sumOf = (k: string): number => (m.spans.find((x) => x[0] === k)?.[1] ?? 0) * m.frames;
   const named = Object.fromEntries(Object.entries(NAMED).map(([id, k]) => [id, { ms: r2(sumOf(k)), share: total > 0 ? r2((100 * sumOf(k)) / total) : 0, worstMs: r2(m.spans.find((x) => x[0] === k)?.[2] ?? 0) }]));
   const round = firstFrame === null ? [] : frames.filter((f) => t(f[0]) >= firstFrame - 1).slice(0, FIRST_ROUND_FRAMES);
-  const submitOf = (f: SpanFrame): number => f[2].filter(([k]) => SUBMIT.includes(k)).reduce((n, [, v]) => n + v, 0);
+  const submitOf = (f: SpanFrame): number => f[2].filter(([k]) => SUBMIT_SPANS.includes(k)).reduce((n, [, v]) => n + v, 0);
   return {
     frames: m.frames,
     pageMs: r2(total),
@@ -164,6 +182,34 @@ function fadeCounts(): { coming: number; leaving: number; fading: number; impost
   const p = h.plants();
   const s = h.stampedModels();
   return { coming: p?.coming ?? 0, leaving: p?.leaving ?? 0, fading: s?.fading ?? 0, impostors: p?.impostors ?? null };
+}
+
+/**
+ * The settled page's render CPU: N drawn frames counted pass by pass (render-cpu.ts), and the profiler's page spans
+ * over the same time and over the 5 s before it without the counting wrappers (means a profiled frame).
+ */
+async function renderCpu(frame: () => Promise<PageFrame | null>): Promise<Record<string, unknown>> {
+  const f = await frame();
+  if (f === null) return { error: 'no game frame' };
+  // 5 s profiled without the wrappers first: the same spans with no counting cost in them.
+  const plain0 = await f.evaluate(readProfileSpikes, null).catch(() => null);
+  const plainFrom = Date.now();
+  await new Promise((r) => setTimeout(r, 5000));
+  const before = await f.evaluate(readProfileSpikes, plain0?.seq ?? null).catch(() => null);
+  const plainMeans = spanMeans((before?.frames.page ?? []).filter((x) => x[0] >= plainFrom), 24);
+  const from = Date.now();
+  if (!(await f.evaluate(startRenderCpu, RENDER_CPU))) return { error: 'no renderer on the voxel play hook' };
+  const deadline = Date.now() + 120_000;
+  let state = await f.evaluate(readRenderCpu);
+  while (state?.capturing === true && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 500));
+    state = await f.evaluate(readRenderCpu);
+  }
+  const to = Date.now();
+  const spans = await f.evaluate(readProfileSpikes, before?.seq ?? null).catch(() => null);
+  const page = (spans?.frames.page ?? []).filter((x) => x[0] >= from && x[0] <= to);
+  const means = spanMeans(page, 24);
+  return { capturedMs: to - from, idle: state?.idle ?? null, timedOut: state?.capturing === true, ...summarizeRenderCpu(state?.frames ?? []), profiled: { frames: means.frames, msPerFrame: means.msPerFrame, spans: means.spans }, profiledPlain: { frames: plainMeans.frames, msPerFrame: plainMeans.msPerFrame, spans: plainMeans.spans } };
 }
 
 async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<string, unknown>> {
@@ -195,7 +241,7 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
       const w = (((await b.api(`play/${psid}/diagnostics`, { sections: ['runtime'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { runtime?: { voxelWorlds?: Array<Record<string, any>> } } | undefined)?.runtime?.voxelWorlds ?? []).find((x) => x['world'] === WORLD);
       if (w !== undefined) {
         const c = w['stream']?.counters ?? {};
-        series.push({ t: polled - pressedAt, open: w['open'], resident: w['resident'], holds: c.detailHolds, speedRings: c.speedRings, ground: c.ground, coverage: w['coverage'], loads: c.loads, derives: c.derives, collisionDerives: c.collisionDerives, swaps: c.swaps, reading: w['stream']?.reading, decoding: w['stream']?.decoding, deriving: w['stream']?.deriving, pool: w['pool'] === undefined ? null : { workers: w['pool'].workers, queued: w['pool'].queued, kinds: w['pool'].queuedKinds, inFlight: w['pool'].inFlight, done: w['pool'].done }, far: w['far'] === undefined ? null : { drawn: w['far'].drawn, pending: w['far'].pending } });
+        series.push({ t: polled - pressedAt, ready: w['ready'], readiness: w['readiness'], open: w['open'], resident: w['resident'], holds: c.detailHolds, speedRings: c.speedRings, ground: c.ground, coverage: w['coverage'], loads: c.loads, derives: c.derives, collisionDerives: c.collisionDerives, swaps: c.swaps, cutDerives: c.cutDerives, cutJobs: c.cutJobs, reading: w['stream']?.reading, decoding: w['stream']?.decoding, deriving: w['stream']?.deriving, pool: w['pool'] === undefined ? null : { workers: w['pool'].workers, queued: w['pool'].queued, kinds: w['pool'].queuedKinds, inFlight: w['pool'].inFlight, done: w['pool'].done }, far: w['far'] === undefined ? null : { drawn: w['far'].drawn, pending: w['far'].pending } });
       }
     }
     const f = await frame().catch(() => null);
@@ -234,8 +280,48 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
     out['shares'] = startShares(frames, (start) => start - pressedAt, 0, settledAt, (out['firstFrame'] as number | null | undefined) ?? null);
   }
   out['fades'] = fades;
+  // The frames of the start: own page ms over 100 and 250 ms, and the page's animation-frame gaps (a held thread).
+  {
+    const settledAt = rec === null ? Date.now() - pressedAt : (at(rec.settled) ?? Date.now() - pressedAt);
+    const inStart = frames.filter((f) => f[0] - pressedAt >= 0 && f[0] - pressedAt <= settledAt);
+    const gaps = (rec?.gaps ?? []).map(([t, ms]) => [r0(rec!.epoch + t - pressedAt), r2(ms)] as const).filter(([t]) => t <= settledAt);
+    out['longFrames'] = {
+      pageFrames: inStart.length,
+      over100: inStart.filter((f) => f[1] > 100).length,
+      over250: inStart.filter((f) => f[1] > 250).length,
+      worstMs: r2(Math.max(0, ...inStart.map((f) => f[1]))),
+      worst: [...inStart].sort((a, c) => c[1] - a[1]).slice(0, 6).map((f) => ({ at: r0(f[0] - pressedAt), ms: r2(f[1]), top: [...f[2]].sort((a, c) => c[1] - a[1]).slice(0, 4).map(([k, v]) => [k, r2(v)]) })),
+      rafGaps: { over100: gaps.length, over250: gaps.filter(([, ms]) => ms > 250).length, worst: gaps.slice().sort((a, c) => c[1] - a[1]).slice(0, 8) },
+    };
+    // When the world first read ready in the simulation's row (1 s polls), and what it waited for before.
+    const firstReady = (series as Array<{ t: number; ready?: unknown; readiness?: unknown }>).find((x) => x.ready === true);
+    out['readyAt'] = firstReady?.t ?? null;
+    out['readinessBefore'] = (series as Array<{ t: number; ready?: unknown; readiness?: unknown }>).filter((x) => x.ready !== true).slice(-3).map((x) => ({ t: x.t, readiness: x.readiness }));
+  }
+  const digest = (await b.api(`play/${psid}/diagnostics`, { sections: ['profile', 'watchdog'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as Record<string, any> | undefined;
+  out['digest'] = digest === undefined ? null : { queues: digest['profile']?.counters?.queues ?? null, spikes: digest['profile']?.spikes ?? null, overBudget: digest['profile']?.overBudget ?? null, watchdog: digest['watchdog'] ?? null };
+  const runtimeText = JSON.stringify((await b.api(`play/${psid}/diagnostics`, { sections: ['runtime'] }).catch(() => ({ json: {} }))).json);
+  out['readyTimeout'] = /scene_ready_timeout|was not ready \d+ s after it loaded[^"]*/.exec(runtimeText)?.[0] ?? null;
+  // The programs drawn frames built after the scene was ready, by material and pass (the adapter's count; the aim is none).
+  const rendererDiag = (await b.api(`play/${psid}/diagnostics`, { sections: ['renderer'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { renderer?: { programsAfterReady?: unknown } } | undefined;
+  out['programsAfterReady'] = rendererDiag?.renderer?.programsAfterReady ?? null;
+  // The voxel material pool's counts at the settle (bands, grow steps, classes), from the page's draws.
+  {
+    const f = await frame().catch(() => null);
+    out['materialPool'] = f === null ? null : await f.evaluate(materialPoolCounts).catch(() => null);
+  }
+  if (RENDER_CPU > 0 && n === PLAYS) out['renderCpu'] = await renderCpu(frame);
+  if (SWITCH.length > 0 && n === PLAYS) {
+    const traces: unknown[] = [];
+    for (const level of SWITCH) {
+      const tr = await traceQualitySwitch(b, frame, psid, level, { stillMs: STILL_MS, timeoutMs: TIMEOUT_MS, world: WORLD });
+      console.log(`switch ${level}: ${JSON.stringify(tr).slice(0, 2000)}`);
+      traces.push(tr);
+    }
+    out['switches'] = traces;
+  }
   const row = diag?.runtime?.voxelWorlds?.find((w) => w['world'] === WORLD) ?? null;
-  out['sim'] = row === null ? null : Object.fromEntries(Object.entries(row).filter(([k]) => ['resident', 'collisionReady', 'ready', 'readiness', 'startStages', 'far'].includes(k)));
+  out['sim'] = row === null ? null : Object.fromEntries(Object.entries(row).filter(([k]) => ['resident', 'collisionReady', 'ready', 'readiness', 'startStages', 'far', 'pool'].includes(k)));
   out['series'] = series;
   out['timedOut'] = rec?.settled === null || rec?.settled === undefined;
   // `--shot DIR`: the game as it is when the counts settled (or the timeout), a picture a play.
@@ -256,6 +342,7 @@ const result: Record<string, unknown> = { bench: 'play-start', starter: STARTER,
 let be: E2EBackend | null = null;
 const browser = await launchGpuBrowser({ vsync: true });
 let restoreTier: (() => Promise<void>) | null = null;
+let released: (() => Promise<void>) | null = null;
 try {
   let b: BenchApi;
   let projectDir: string;
@@ -267,17 +354,35 @@ try {
     const token = readFileSync(opt('token-file', join(DATA_ROOT, 'owner-token')), 'utf8').trim();
     b = benchApi({ origin: opt('origin', 'http://127.0.0.1:4180'), token, project: opt('project', 'voxel-slice'), clientId: 'voxel-bench-play-start' });
     projectDir = join(DATA_ROOT, 'projects', b.project);
+    if (FOLDER !== null) {
+      // The folder project in place: registered and taken over (a project no live backend holds needs no takeover).
+      const reg = await b.api('admin/projects/register', { folder: FOLDER });
+      if (reg.status !== 200 && reg.status !== 201) throw new Error(`register: ${JSON.stringify(reg.json).slice(0, 300)}`);
+      const take = await b.api(`admin/projects/${b.project}/takeover`, {});
+      if (take.status !== 200 && (take.json['error'] as { code?: string } | undefined)?.code === 'ownership_conflict') throw new Error(`takeover: another live backend holds ${b.project}`);
+      released = async () => {
+        const rel = await b.api(`admin/projects/${b.project}/release`, {});
+        const unreg = await b.api(`admin/projects/${b.project}/unregister`, {});
+        result['released'] = { release: rel.status, unregister: unreg.status };
+      };
+      projectDir = join(FOLDER, (JSON.parse(readFileSync(join(FOLDER, 'thirdlight.json'), 'utf8')) as { projectDir?: string }).projectDir ?? '.');
+    }
   }
   // The tier the result names is the one the page draws at: set for the run, the project's own put back after.
-  const tier = await setBenchTier(projectDir, QUALITY, (op, a) => b.command(op, a));
-  restoreTier = tier.restore;
-  result['tier'] = { set: QUALITY, had: tier.had };
+  if (PIN_QUALITY) result['tier'] = { pinned: QUALITY };
+  else {
+    const tier = await setBenchTier(projectDir, QUALITY, (op, a) => b.command(op, a));
+    restoreTier = tier.restore;
+    result['tier'] = { set: QUALITY, had: tier.had };
+  }
   const context = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 1 });
   await context.addInitScript({ content: RECORDER });
+  // The game page (its address names the play) reads its level from its own query: added before its scripts run.
+  if (PIN_QUALITY) await context.addInitScript({ content: `(() => { const u = new URL(location.href); if (u.searchParams.has('play') && !u.searchParams.has('quality')) { u.searchParams.set('quality', ${JSON.stringify(QUALITY)}); history.replaceState(history.state, '', u.href); } })();` });
   const page = await context.newPage();
   const errors: string[] = [];
-  page.on('console', (m) => void ((m.type() === 'error' || /external image/i.test(m.text())) && errors.push(`${m.type()} ${m.location().url.slice(0, 120)} ${m.text().slice(0, 300)}`)));
-  page.on('pageerror', (e) => void errors.push(`pageerror ${String(e.message).slice(0, 300)}`));
+  page.on('console', (m) => void ((m.type() === 'error' || /external image/i.test(m.text())) && errors.push(`${Date.now()} ${m.type()} ${m.location().url.slice(0, 120)} ${m.text().slice(0, 1200)}`)));
+  page.on('pageerror', (e) => void errors.push(`${Date.now()} pageerror ${String(e.message).slice(0, 300)}`));
   // Each play from the editor opened again (the browser's caches kept): the preview is pinned over the page at the
   // viewport's size, and the Scene view settles first (its own streaming is not Play's start), at most two minutes.
   const plays: Record<string, unknown>[] = [];
@@ -293,7 +398,8 @@ try {
   }
   result['editorSettledMs'] = settledMs;
   result['plays'] = plays;
-  result['pageErrors'] = errors.slice(0, 20);
+  result['pageErrors'] = errors.slice(0, 400);
+  result['pageErrorCount'] = errors.length;
 } catch (e) {
   result['error'] = String(e instanceof Error ? (e.stack ?? e.message) : e).slice(0, 1500);
   console.error(result['error']);
@@ -303,6 +409,7 @@ try {
     result['tierNotRestored'] = String(e).slice(0, 300);
     console.error(`the project's tier not put back: ${String(e)}`);
   });
+  await released?.().catch((e: unknown) => console.error(`not released: ${String(e)}`));
   await be?.stop().catch(() => undefined);
 }
 result['end'] = host();

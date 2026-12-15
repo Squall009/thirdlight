@@ -57,6 +57,7 @@ import type { FogMarchStage } from './fog-march';
 import type { PhysicalSky } from './physical-sky';
 import { EnvironmentExposure, type ExposureDiagnostics } from './environment-exposure';
 import { countEnvironmentBake } from './surface-probe-sky';
+import { heldDraw } from './quality-programs';
 import type { ExposureLook } from '@thirdlight/runtime';
 
 /** Structural copies of the project-model environment types. */
@@ -275,9 +276,9 @@ export interface EnvironmentRenderer {
   /**
    * Build the node programs and pipelines the next `render`
    * draws the scene with (its post stack's scene pass, or the canvas), ahead
-   * of it (`renderer.compileAsync`; the renderer must be initialised).
+   * of it (`renderer.compileAsync`; the renderer must be initialised); `objects`: those alone (compileIntoTarget).
    */
-  compileAsync(camera: THREE.Camera): Precompile;
+  compileAsync(camera: THREE.Camera, objects?: readonly THREE.Object3D[]): Precompile;
   /** Move the physical sky's clouds to the presentation clock `seconds` under the scene's global wind (one uniform write). */
   driftClouds(seconds: number, wind: CloudWind): void;
   /** Something in view moves by itself this frame (animated materials): the temporal upscale keeps its jitter. */
@@ -738,7 +739,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       const params = procParams(sky);
       skyMesh = createSkyMesh(params, cloudDrift);
       scene.background = null;
-      scene.add(skyMesh);
+      scene.add(heldDraw(skyMesh));
       const tmp = new THREE.Scene();
       const clone = createSkyMesh(params, cloudDrift);
       tmp.add(clone);
@@ -755,7 +756,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       gradientMat = mat;
       skyDome = gradientDome(mat);
       scene.background = null;
-      scene.add(skyDome);
+      scene.add(heldDraw(skyDome));
       const tmp = new THREE.Scene();
       const probe = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), mat);
       tmp.add(probe);
@@ -879,7 +880,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       material.opacity = 0;
       rec.material = material;
       rec.mesh = gradientDome(material);
-      scene.add(rec.mesh);
+      scene.add(heldDraw(rec.mesh));
     };
     if (sky.mode === 'gradient') {
       const mat = gradientSkyMaterial(new THREE.Color(sky.topColor ?? '#3d7cd6'), new THREE.Color(sky.horizonColor ?? '#bfe3ff'), new THREE.Color(sky.bottomColor ?? '#757575'));
@@ -899,7 +900,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       material.opacity = 0;
       rec.material = material;
       rec.mesh = mesh;
-      scene.add(mesh);
+      scene.add(heldDraw(mesh));
       const tmp = new THREE.Scene();
       const clone = createSkyMesh(params, cloudDrift);
       tmp.add(clone);
@@ -1218,13 +1219,13 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       if (stages.metered) exposure.afterFrame(renderer, () => pipeline?.meterSource() ?? null);
     },
     drawsStack: () => !disposed && pipeline !== null,
-    compileAsync(camera) {
+    compileAsync(camera, objects) {
       if (disposed) return settledPrecompile;
       buildPipeline(camera);
       pipeline?.setParams(postParams());
-      if (pipeline === null) return compileIntoTarget(renderer, scene, camera, renderer.getRenderTarget(), renderer.getMRT());
+      if (pipeline === null) return compileIntoTarget(renderer, scene, camera, renderer.getRenderTarget(), renderer.getMRT(), objects);
       pipeline.update(camera, volumeBoxes(), keyLight);
-      return pipeline.compileAsync(camera);
+      return pipeline.compileAsync(camera, objects);
     },
     setExposure: (look, loaded) => exposure.set(look, loaded),
     resize(w, h) {

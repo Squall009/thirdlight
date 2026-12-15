@@ -31,7 +31,6 @@
  * density ({@link voxelPoolSlotEdge}): a larger file gives a slot its levels
  * from the slot's size down.
  */
-import { CONSTRUCTION_TILE_METRES } from '@thirdlight/voxel';
 
 import { MAX_TEXTURE_LAYERS } from './content-limits';
 import { FLAT_NORMAL_TEXEL, TEXTURE_ABSENT_VALUES } from './material-graph-kinds';
@@ -44,20 +43,7 @@ export const VOXEL_NO_LAYER = -1;
 /** Texels a metre the voxel texture sets are authored at, on a construction tile (4096² for the 4 m tile). */
 export const VOXEL_AUTHORED_TEXEL_DENSITY = 1024;
 
-/** A voxel material pool's slot edge (texels) at a texel density: one construction tile at that density. */
-export function voxelPoolSlotEdge(texelsPerMetre: number): number {
-  return CONSTRUCTION_TILE_METRES * texelsPerMetre;
-}
-
-/**
- * Slots of a voxel material pool: `budgetBytes` over one set's bytes (each map a slot of `edge`² at `bytesPerTexel`
- * with its mips, a third more), at most `maxLayers` (the device's array layers), at least two (an array).
- */
-export function voxelPoolSlots(budgetBytes: number, edge: number, bytesPerTexel: number, maxLayers: number): number {
-  // The mip chain's third (its block-padded levels under 4 texels, a few blocks, left out).
-  const set = VOXEL_TEXTURE_MAPS.length * Math.floor((edge * edge * bytesPerTexel * 4) / 3);
-  return Math.max(2, Math.min(maxLayers, Math.floor(budgetBytes / set)));
-}
+export { VOXEL_POOL_MAX_LAYERS, voxelPoolSetBytes, voxelPoolSlotEdge, voxelPoolSlots } from './voxel-pool-size';
 
 /**
  * What a voxel texture set's ORM reads where it has no map (RGBA 0–1): the material graphs' absent ORM (AO 1,

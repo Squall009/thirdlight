@@ -264,6 +264,9 @@ export class AdapterFrame {
       return null;
     }
     if (hInfo.state === 'lost') {
+      // A lost device may be memory the driver took back: the cache-like budgets hold the floor from here, and the
+      // tab's next start too.
+      if (hInfo.api === 'webgpu' || hInfo.backend === 'webgpu') this.p.qualityControl.memory.stop('device-lost');
       out.result = { ok: false, error: adapterError('render_context_lost', `the frame was not rendered: ${hInfo.reason}`.slice(0, 256)) };
       return null;
     }
@@ -287,6 +290,7 @@ export class AdapterFrame {
     const out: { result: FrameResult } = { result: { ok: true } };
     const renderer = this.liveRenderer(out);
     if (renderer === null) return out.result;
+    p.afterReady.follow(renderer as unknown as object);
     // While a precompile runs, a skipped frame does none of the frame's work (the transform
     // sync, the batches): the compile gets the main thread, and the frame after it starts from now.
     if (!force && p.precompile.running(performance.now())) {
@@ -319,7 +323,7 @@ export class AdapterFrame {
     // No present that would build programs in the frame — they are built ahead
     // (renderer.compileAsync) before the first present and after a scene attached; frames are
     // skipped meanwhile (the last picture stays). A capture draws regardless.
-    if (!force && p.precompile.holds(() => !p.models.startIn || p.level.clipped?.holdsStart() === true, p.state.camera === null ? null : () => p.compileFrame(renderer))) {
+    if (!force && p.precompile.holds(() => !p.models.startIn || p.level.clipped?.holdsStart() === true, p.state.camera === null ? null : (objects) => p.compileFrame(renderer, objects))) {
       if (probing) p.lights.probeAgain();
       this.skipped = true;
       return { ok: true };

@@ -30,7 +30,7 @@ every thread, as the page does. Nothing is read while the tab is closed.
   frame: a table of limits, not a scheduler; they are not summed against the frame).
 - **Counters.** Draw calls and triangles of the last frame, instance copies (and those in view), page heap,
   texture and geometry memory, GPU resources, voxel chunks, instances, triangles and far-field memory, the job
-  queues, and the profiler's own cost (spans a frame and a span's cost). Under them the **Memory** table: every
+  queues (and the voxel workers' longest job by kind, lane and chunk-tree level), and the profiler's own cost (spans a frame and a span's cost). Under them the **Memory** table: every
   memory budget of the tier (voxel streaming, physics memory, the far nodes drawn, a scene's objects, the far
   field on the GPU, streamed textures, streamed scene cells, the surface cache, probe tiles, the voxel undo in the
   backend), each with the bytes its system holds now, its budget (the project's own where it sets one: textures,

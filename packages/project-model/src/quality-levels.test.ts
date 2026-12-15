@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import type { ModelErrorV2 } from './errors';
 import { canonicalEnvironment, validateEnvironment, type PostConfig } from './materials';
-import { TEXTURE_BUDGET_DEFAULT_MB } from './texture-streaming';
-import { DEFAULT_QUALITY_LEVELS, FLUID_RIPPLE_BUDGET_BYTES_BY_TIER, FOG_WINDOW_BUDGET_BYTES_BY_TIER, FOG_WINDOW_TEXEL_BYTES, FOG_PRESENCE_BUDGET_BYTES_BY_TIER, FOG_PRESENCE_BYTES, IMPOSTOR_BUDGET_BYTES_BY_TIER, SCENE_COLOUR_BUDGET_BYTES_BY_TIER, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLighting, levelPost, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig } from './quality-levels';
+import { TEXTURE_BUDGET_DEFAULT_MB, textureBudgetBoundOf, textureBudgetBytesOf } from './texture-streaming';
+import type { DeviceGpuClass } from './quality-device';
+import { VOXEL_POOL_MAX_LAYERS, voxelPoolSetBytes, voxelPoolSlotEdge } from './voxel-pool-size';
+import { DEFAULT_QUALITY_LEVELS, FLUID_RIPPLE_BUDGET_BYTES_BY_TIER, FOG_WINDOW_BUDGET_BYTES_BY_TIER, FOG_WINDOW_TEXEL_BYTES, FOG_PRESENCE_BUDGET_BYTES_BY_TIER, FOG_PRESENCE_BYTES, IMPOSTOR_BUDGET_BYTES_BY_TIER, SCENE_COLOUR_BUDGET_BYTES_BY_TIER, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLighting, levelPost, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig, DISCRETE_ASSUMED_GIB, gpuTarget, largestTransientBytes, memoryBudgetBytes, memoryBudgetOn, memoryScale, playerMayRaise, MEMORY_SCALE_MAX, MEMORY_SCALED_IDS, VOXEL_TEXEL_DENSITY_BY_TIER, type MachineMemory } from './quality-levels';
 import { validateQualityBindings } from './save-schema';
-import { FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, SPAN_CATEGORIES } from '@thirdlight/shared';
+import { bucketSystemMemoryGiB, FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, SPAN_CATEGORIES } from '@thirdlight/shared';
 import { SETTLE_CELLS_PER_TICK, FAR_BUDGET_BYTES, FAR_GPU_BUDGET_BYTES_BY_TIER, UNDO_MEMORY_BUDGET_BYTES, VOXEL_STREAM_BUDGET_BYTES } from '@thirdlight/voxel';
 import { SCENE_OBJECT_BUDGET_BYTES } from './scene-memory';
 import { FLUID_DEFAULTS } from './voxel-fluid';
@@ -292,7 +294,7 @@ describe('the memory budget per tier', () => {
     // scene-colour copy (none at low), plants' impostor atlases, the fog's density window (and its presence field where the tier runs it).
     expect(low.sums).toEqual({ page: (768 + 8 + 16 + 512 + 48 + 32 + 32) * MIB, gpu: (384 + 512 + 1024 + 32 + 128 + 36 + 64 + 16 + 48) * MIB + 128 ** 2 * 16 + 65536 + 64 * 32 * 64 * 2 + FOG_PRESENCE_BUDGET_BYTES_BY_TIER.low });
     expect(low.target).toEqual({ page: LOW_MEMORY_BUDGET_MIB.pageHeap * MIB, gpu: LOW_MEMORY_BUDGET_MIB.gpu * MIB });
-    expect(low.sums.page).toBeLessThanOrEqual(low.target!.page);
+    expect(low.sums.page).toBeLessThanOrEqual(low.target!.page!);
     expect(low.sums.gpu).toBeLessThanOrEqual(low.target!.gpu);
     expect(MEMORY_BUDGET_BY_TIER.high.sums).toEqual({ page: (1024 + 8 + 16 + 512 + 48 + 32 + 96) * MIB, gpu: (384 + 512 + 2048 + 128 + 128 + 48 + 64 + 16 + 120 + 8) * MIB + 512 ** 2 * 16 + 65536 + 1920 * 1080 * 8 + FOG_PRESENCE_BYTES });
     expect([MEMORY_BUDGET_BY_TIER.medium.target, MEMORY_BUDGET_BY_TIER.high.target]).toEqual([null, null]);
@@ -407,4 +409,134 @@ describe("the fluids' settings per tier", () => {
     }
     expect(SETTLE_CELLS_PER_TICK).toBe(2048);
   });
+});
+
+describe('the memory budgets on a machine (memoryScale, memoryBudgetBytes)', () => {
+  const CLASSES: readonly DeviceGpuClass[] = ['software', 'mobile', 'intel-integrated', 'integrated', 'discrete', 'unknown'];
+  const MEMORIES = [8, 16, 32, 64] as const;
+  const machineOf = (gpuClass: DeviceGpuClass, gib: number): MachineMemory => (gpuClass === 'discrete' ? { systemGiB: gib, gpuGiB: gib, gpuClass } : { systemGiB: gib, gpuClass });
+  const scaled = new Set<string>(MEMORY_SCALED_IDS);
+
+  it('with no machine figure every row is the floor table, row for row', () => {
+    for (const t of LIGHTING_TIERS) {
+      expect(memoryBudgetOn(t)).toBe(MEMORY_BUDGET_BY_TIER[t]);
+      expect(memoryBudgetOn(t, null)).toBe(MEMORY_BUDGET_BY_TIER[t]);
+      for (const e of MEMORY_BUDGET_BY_TIER[t].entries) expect(memoryBudgetBytes({ lighting: t }, e.id)).toBe(e.bytes);
+      expect(memoryScale(t)).toBe(1);
+    }
+    // A level's far field reads its floor (the simulation's realm holds no figure).
+    expect(levelVoxels({ lighting: 'high' }).farGpuBudget).toBe(FAR_GPU_BUDGET_BYTES_BY_TIER.high);
+  });
+
+  it('8/16/32/64 GiB × every GPU class × tier: fixed rows unchanged, the four between the floor and the most, monotonic, inside the target', () => {
+    for (const t of LIGHTING_TIERS) {
+      const floor = MEMORY_BUDGET_BY_TIER[t];
+      for (const c of CLASSES) {
+        let last: Record<string, number> | null = null;
+        for (const gib of MEMORIES) {
+          const m = machineOf(c, gib);
+          const on = memoryBudgetOn(t, m);
+          const bytes = Object.fromEntries(on.entries.map((e) => [e.id, e.bytes]));
+          floor.entries.forEach((f, i) => {
+            const e = on.entries[i]!;
+            expect(e.id).toBe(f.id);
+            if (!scaled.has(f.id)) expect(e.bytes).toBe(f.bytes);
+            else {
+              expect(e.bytes).toBeGreaterThanOrEqual(f.bytes);
+              expect(e.bytes).toBeLessThanOrEqual(MEMORY_SCALE_MAX * f.bytes);
+              expect(memoryBudgetBytes({ lighting: t }, f.id, m)).toBe(e.bytes);
+            }
+            if (last !== null) expect(e.bytes).toBeGreaterThanOrEqual(last[f.id]!);
+          });
+          last = bytes;
+          const s = memoryScale(t, m);
+          expect(s).toBeGreaterThanOrEqual(1);
+          expect(s).toBeLessThanOrEqual(MEMORY_SCALE_MAX);
+          if (c === 'software') expect(s).toBe(1);
+          // Above the floor the GPU rows and the largest transient fit the machine's target; at the floor they are the floor's.
+          if (s > 1) expect(on.sums.gpu + largestTransientBytes({ lighting: t }, m)).toBeLessThanOrEqual(gpuTarget(m));
+          else expect(on.sums.gpu).toBe(floor.sums.gpu);
+          expect(on.target!.gpu).toBeGreaterThanOrEqual(gpuTarget(m));
+        }
+      }
+    }
+  });
+
+  it('the 8 GB machine sharing its memory with the GPU is the floor exactly; a 24 GB card at high is scaled to the most it can use', () => {
+    for (const c of ['intel-integrated', 'integrated', 'mobile', 'unknown'] as const) for (const t of LIGHTING_TIERS) expect(memoryScale(t, { systemGiB: 8, gpuClass: c })).toBe(1);
+    // The browser says nothing: a shared GPU is taken as the 8 GB machine.
+    expect(memoryScale('low', { gpuClass: 'intel-integrated' })).toBe(1);
+    expect(memoryScale('low', { systemGiB: 16, gpuClass: 'intel-integrated' })).toBeGreaterThan(1);
+    const card = { systemGiB: 32, gpuGiB: 24, gpuClass: 'discrete' } as const;
+    expect(memoryScale('high', card)).toBe(MEMORY_SCALE_MAX);
+    expect(memoryBudgetBytes({ lighting: 'high' }, 'voxelMaterials', card)).toBe(MEMORY_SCALE_MAX * VOXEL_MATERIAL_POOL_BYTES_BY_TIER.high);
+    // A discrete GPU that reports nothing is taken at DISCRETE_ASSUMED_GIB: three quarters of it.
+    expect(gpuTarget({ gpuClass: 'discrete' })).toBe(0.75 * DISCRETE_ASSUMED_GIB * 2 ** 30);
+    // The voxel pool never gets more than its layers can hold at the level's slots.
+    const low = memoryBudgetBytes({ lighting: 'low' }, 'voxelMaterials', { systemGiB: 1024, gpuGiB: 1024, gpuClass: 'discrete' });
+    expect(low).toBeLessThanOrEqual(VOXEL_POOL_MAX_LAYERS * voxelPoolSetBytes(voxelPoolSlotEdge(VOXEL_TEXEL_DENSITY_BY_TIER.low)));
+  });
+
+  it("a project's texture bound lowers the machine's budget and never raises it; absent, the machine's", () => {
+    const MIB = 2 ** 20;
+    const m = { systemGiB: 64, gpuGiB: 16, gpuClass: 'discrete' } as const;
+    const machine = memoryBudgetBytes({ lighting: 'medium' }, 'textures', m);
+    expect(machine).toBeGreaterThan(TEXTURE_BUDGET_DEFAULT_MB * MIB);
+    expect(textureBudgetBytesOf(undefined, machine)).toBe(machine);
+    expect(textureBudgetBytesOf({ texture_budget_mb: 256 }, machine)).toBe(256 * MIB);
+    expect(textureBudgetBytesOf({ texture_budget_mb: 60_000 }, machine)).toBe(machine);
+    // A stored 512 on the floor machine is today's budget; a stored 1024 there now gets the floor's 512.
+    expect(textureBudgetBytesOf({ texture_budget_mb: 512 })).toBe(512 * MIB);
+    expect(textureBudgetBytesOf({ texture_budget_mb: 1024 })).toBe(512 * MIB);
+    expect(textureBudgetBoundOf({})).toBeNull();
+  });
+
+  it("a player's texture memory lowers a reported figure's scale and replaces an unreported one's, per figure", () => {
+    const reported = { systemGiB: 32, gpuGiB: 16, gpuClass: 'discrete' as const, systemReported: true };
+    const own = memoryScale('medium', reported);
+    expect(own).toBeGreaterThan(2);
+    expect(playerMayRaise(reported)).toBe(false);
+    expect(memoryScale('medium', { ...reported, player: 2 })).toBe(2);
+    expect(memoryScale('medium', { ...reported, player: MEMORY_SCALE_MAX })).toBe(own);
+    const hint = { systemGiB: 8, gpuClass: 'intel-integrated' as const };
+    expect(memoryScale('low', { ...hint, player: 3 })).toBe(3);
+    expect(memoryScale('low', { ...hint, player: 99 })).toBe(MEMORY_SCALE_MAX);
+    expect(memoryScale('low', { ...hint, player: 0.5 })).toBe(1);
+    // A shared GPU's reported system memory is its figure: the player only lowers.
+    const shared = { systemGiB: 16, gpuClass: 'intel-integrated' as const, systemReported: true };
+    expect(playerMayRaise(shared)).toBe(false);
+    expect(memoryScale('low', { ...shared, player: MEMORY_SCALE_MAX })).toBe(memoryScale('low', shared));
+    // A discrete card with its system memory reported but no GPU figure (the desktop shell's case): the player may raise to the most.
+    const shell = { systemGiB: 64, gpuClass: 'discrete' as const, systemReported: true };
+    expect(playerMayRaise(shell)).toBe(true);
+    expect(memoryScale('high', { ...shell, player: MEMORY_SCALE_MAX })).toBe(MEMORY_SCALE_MAX);
+    expect(memoryScale('high', { ...shell, player: 1 })).toBe(1);
+  });
+
+  it('a discrete GPU reporting no memory of its own: an eighth of the system (at least DISCRETE_ASSUMED_GIB), three quarters of it the target; 16/32/64/128 GiB at high 1/1/1.40/2.90, monotonic', () => {
+    const GIB = 2 ** 30;
+    const want = { 16: 1, 32: 1, 64: 1.4019, 128: 2.9049 } as const;
+    for (const t of LIGHTING_TIERS) {
+      const floor = MEMORY_BUDGET_BY_TIER[t];
+      let last = 0;
+      for (const gib of [16, 32, 64, 128] as const) {
+        const m: MachineMemory = { systemGiB: gib, gpuClass: 'discrete', systemReported: true };
+        expect(gpuTarget(m)).toBe(0.75 * Math.max(DISCRETE_ASSUMED_GIB, gib / 8) * GIB);
+        const s = memoryScale(t, m);
+        expect(s).toBeGreaterThanOrEqual(last);
+        last = s;
+        if (t === 'high') expect(s).toBeCloseTo(want[gib], 3);
+        const on = memoryBudgetOn(t, m);
+        floor.entries.forEach((f, i) => {
+          if (!scaled.has(f.id)) expect(on.entries[i]!.bytes).toBe(f.bytes);
+        });
+        if (s > 1) expect(on.sums.gpu + largestTransientBytes({ lighting: t }, m)).toBeLessThanOrEqual(gpuTarget(m));
+      }
+    }
+    // The owner's card with 64 / 128 GB as the desktop shell reports it, and the player's setting at its most.
+    expect(memoryScale('high', { systemGiB: 64, gpuClass: 'discrete', systemReported: true, player: MEMORY_SCALE_MAX })).toBe(MEMORY_SCALE_MAX);
+    // The floor machine as an operating system reports it (7.7 GiB): the shell's margin reads 8, the scale exactly 1.
+    for (const t of LIGHTING_TIERS) expect(memoryScale(t, { systemGiB: bucketSystemMemoryGiB(7.7)!, gpuClass: 'intel-integrated', systemReported: true })).toBe(1);
+  });
+
 });

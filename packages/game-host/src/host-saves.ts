@@ -40,6 +40,8 @@ export interface HostSavesConfig {
   readonly setFrameRateCap?: (fps: string) => void;
   /** Apply a player's render settings (AO kind, render scale, dynamic resolution). */
   readonly setRenderSettings?: (settings: { readonly ambientOcclusion?: 'off' | 'ssao' | 'gtao'; readonly renderScale?: number; readonly dynamicResolution?: boolean }) => void;
+  /** Apply a player's "texture memory" (a scale of the cache-like GPU budgets, 1 to `MEMORY_SCALE_MAX`). */
+  readonly setTextureMemory?: (scale: number) => void;
   /** Apply a player's pad button style (the labels glyphs show). */
   readonly setPadStyle?: (style: PadStyle) => void;
   /** True once the host is gone (answers are dropped). */
@@ -74,6 +76,8 @@ export function startHostSaves(c: HostSavesConfig): ProjectSaveService {
         if (scale !== undefined) c.setRenderSettings?.({ renderScale: scale });
       } else if (binding === 'dynamicResolution') {
         if (typeof value === 'boolean') c.setRenderSettings?.({ dynamicResolution: value });
+      } else if (binding === 'textureMemory') {
+        if (typeof value === 'number' && Number.isFinite(value)) c.setTextureMemory?.(value);
       } else if (binding === 'padStyle') {
         const style = padStyleOf(value);
         if (style !== undefined) c.setPadStyle?.(style);

@@ -38,7 +38,7 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 
 | Constant | Value | What it is |
 |---|---|---|
-| <a id="limit-texture-budget-default-mb"></a>`TEXTURE_BUDGET_DEFAULT_MB` | `512` | The texture budget a project gets unless its settings name one (MiB). Unity's default streaming budget is 512 MB; a mid-range laptop (an integrated GPU sharing 8–16 GiB with the system, as the Iris Xe this engine is measured on) holds that beside the browser, the page and the game's geometry with room to spare. |
+| <a id="limit-texture-budget-default-mb"></a>`TEXTURE_BUDGET_DEFAULT_MB` | `512` | The streamed textures' floor (MiB): every page's budget where its machine reports nothing, scaled up from here by the machine's memory (quality-levels.ts `memoryScale`); a project's `texture_budget_mb` only bounds it. Unity's default streaming budget is 512 MB; a mid-range laptop (an integrated GPU sharing 8–16 GiB with the system, as the Iris Xe this engine is measured on) holds that beside the browser, the page and the game's geometry with room to spare. |
 | <a id="limit-texture-budget-max-mb"></a>`TEXTURE_BUDGET_MAX_MB` | `65536` | The largest: more than any browser GPU process holds. |
 | <a id="limit-texture-budget-min-mb"></a>`TEXTURE_BUDGET_MIN_MB` | `1` | The smallest budget a project may set (a test of the budget, a tiny page); the tails always stay. |
 | <a id="limit-texture-streaming-default-above-px"></a>`TEXTURE_STREAMING_DEFAULT_ABOVE_PX` | `1024` | Streaming is on by default above this longer edge: a 1024² texture's whole chain is 1.3 MiB as BC7 (0.7 as BC1), too little to be worth the requests. |
@@ -126,6 +126,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-voxel-material-limits"></a>`VOXEL_MATERIAL_LIMITS` | `{"idMin":1,"idMax":4095,"tileMetresMin":0.5,"tileMetresMax":64,"heightDepthMax":0.25,"heightDepthDefault":0.02,"blendMetresMax":0.5,"blendMetresDefault":0.25,"gasColorDefault":"#ffffff","gasDensityDefault":0.5,"gasDensityMax":8,"gasLitDefault":1,"gasGlowMax":4,"gasNoiseMetresMin":0.5,"gasNoiseMetresMax":64,"gasRegrowSecondsMin":0.5,"gasRegrowSecondsMax":600,"gasRegrowSecondsDefault":4}` |  |
+
+<a id="limits-project-model--voxel-pool-size"></a>
+## `voxel-pool-size.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-voxel-pool-max-layers"></a>`VOXEL_POOL_MAX_LAYERS` | `256` | The array layers a voxel material pool asks for at most where the device says nothing (WebGPU's default limit). |
 
 <a id="limits-project-model--voxel-portal"></a>
 ## `voxel-portal.ts`

@@ -131,23 +131,49 @@ export function copyTextureInto(renderer: RegionTextureRenderer, from: THREE.Tex
   renderer.copyTextureToTexture(from, next, new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(keep.width, keep.height, keep.depth)), new THREE.Vector3(0, 0, 0));
 }
 
+/**
+ * Makes `texture` on the GPU inside a WebGPU `out-of-memory` error scope: `refused` is called when the device could not
+ * allocate it, `allocated` when it could (the scope answers a frame or so later; without scopes, at once). A stop signal only, never a probe: nothing is allocated to learn
+ * the room. Without error scopes (WebGL 2, a counting renderer) it is a plain `initTexture`.
+ */
+export function initTextureGuarded(renderer: RegionUploadRenderer, texture: THREE.Texture, refused: () => void, allocated?: () => void): void {
+  const device = renderer.backend.isWebGLBackend === true ? undefined : (renderer.backend.device as { pushErrorScope?(filter: string): void; popErrorScope?(): Promise<unknown> } | undefined);
+  if (device?.pushErrorScope === undefined || device.popErrorScope === undefined) {
+    renderer.initTexture(texture);
+    allocated?.();
+    return;
+  }
+  device.pushErrorScope('out-of-memory');
+  try {
+    renderer.initTexture(texture);
+  } finally {
+    void device.popErrorScope().then(
+      (error) => {
+        if (error !== null && error !== undefined) refused();
+        else allocated?.();
+      },
+      () => undefined,
+    );
+  }
+}
+
 /** What a copy of an array's levels calls on three's renderer (WebGPU). */
 export interface LevelCopyRenderer extends RegionUploadRenderer {
   copyTextureToTexture(src: THREE.Texture, dst: THREE.Texture, region: THREE.Box3 | null, at: THREE.Vector3 | null, srcLevel?: number, dstLevel?: number): void;
 }
 
 /**
- * Makes the array `next` on the GPU and copies the first `layers` layers of `from` into it, every level of both
- * (`levels`, the larger side `edge` at level 0, a compressed level's size rounded up to whole `block`s): an array of
- * slots grown with nothing sent from the CPU again.
+ * Makes the array `next` on the GPU and copies `layers` layers of `from` from layer `first` into the same layers of
+ * it, every level of both (`levels`, the larger side `edge` at level 0, a compressed level's size rounded up to whole
+ * `block`s): an array of slots grown with nothing sent from the CPU again, all at once or a range of layers a frame.
  */
-export function copyArrayLayers(renderer: LevelCopyRenderer, from: THREE.Texture, next: THREE.Texture, layers: number, edge: number, levels: number, block: TexelBlock | null): void {
+export function copyArrayLayers(renderer: LevelCopyRenderer, from: THREE.Texture, next: THREE.Texture, layers: number, edge: number, levels: number, block: TexelBlock | null, first = 0): void {
   renderer.initTexture(next);
   if (layers <= 0) return;
   for (let k = 0; k < levels; k++) {
     const e = Math.max(1, edge >>> k);
     const side = block === null ? e : Math.ceil(e / block.width) * block.width;
-    renderer.copyTextureToTexture(from, next, new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(side, side, layers)), new THREE.Vector3(0, 0, 0), k, k);
+    renderer.copyTextureToTexture(from, next, new THREE.Box3(new THREE.Vector3(0, 0, first), new THREE.Vector3(side, side, first + layers)), new THREE.Vector3(0, 0, first), k, k);
   }
 }
 

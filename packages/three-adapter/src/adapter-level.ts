@@ -8,7 +8,7 @@
  */
 import type * as THREE from 'three';
 import { type ResourceManager } from '@thirdlight/runtime';
-import { memoryBudgetBytes, type InteractorOverride, type ModelLodSettings, type QualityLevelConfig } from '@thirdlight/project-model';
+import { memoryBudgetBytes, type InteractorOverride, type MachineMemory, type ModelLodSettings, type QualityLevelConfig } from '@thirdlight/project-model';
 
 import type { SceneAdapterOptions } from './adapter-types';
 import type { AutoBatcher } from './batching';
@@ -57,6 +57,8 @@ export interface AdapterLevelDeps {
   renderer(): AnyRenderer | null;
   /** The page's quality level now (null: none yet; its tier's budgets are low's). */
   qualityLevel(): QualityLevelConfig | null;
+  /** The page's machine figure (null: the floor). */
+  machine(): MachineMemory | null;
   readonly lights: SceneLights;
   precompile(): PrecompileGate;
   /** The start scenes' models have settled. */
@@ -98,7 +100,7 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   };
   const place = (root: THREE.Object3D, shown: boolean): void => (shown ? graph.listStatic(root) : graph.unlistStatic(root));
   const changed = (): void => opts.onChange?.();
-  const warmer = new ProgramWarmer({ idle: () => d.precompile().idle(), want: () => d.precompile().want() });
+  const warmer = new ProgramWarmer({ idle: () => d.precompile().idle(), want: () => d.precompile().want(), wantGroups: (g) => d.precompile().wantGroups(g), wantBackground: (g) => d.precompile().wantBackground(g) });
   // Rule scatter: stored copies and ground cover (scatter-host.ts).
   const scatter = createScatterHost({
     template, dress, place,
@@ -106,7 +108,7 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
     ...(opts.meshWorkerUrl !== undefined ? { worker: () => createBrowserMeshWorker(opts.meshWorkerUrl!, 'thirdlight-cover'), scatterWorker: () => createBrowserMeshWorker(opts.meshWorkerUrl!, 'thirdlight-scatter') } : {}),
     tuning: graph.lodTuning, renderer: () => d.renderer(),
     ...(materialLibrary?.texturesArriving !== undefined ? { texturesArriving: (root: THREE.Object3D) => materialLibrary.texturesArriving!(root) } : {}),
-    impostorBudgetBytes: () => memoryBudgetBytes(d.qualityLevel() ?? {}, 'impostors'),
+    impostorBudgetBytes: () => memoryBudgetBytes(d.qualityLevel() ?? {}, 'impostors', d.machine()),
     ...(opts.impostorProblem !== undefined ? { impostorProblem: opts.impostorProblem } : {}),
     changed,
     drawn: opts.scatter !== false,

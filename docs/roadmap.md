@@ -191,7 +191,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
     seams, clip and scroll, volumes, drag and drop, atlas images, driver view-model values). DONE + merged + deployed 2026-12-14 (dacf1688).
 22. **Fix batch 7** (owner, 2026-12-15; `docs/briefs/fixes-7.md`): kit pieces that move with the camera (W11), camera
     and barriers (W10), job ids (W9), Problems clear (P5), pad button style (I-8), Play decals (D1). DONE + merged + deployed 2026-12-15 (f55c1030); W11, D1b open.
-23. **59 Streaming without hitches** (owner, 2026-12-15; plan to write, then owner approval): TOP's W12–W16.
+23. **59 Streaming without hitches** (owner, 2026-12-15; plan `docs/plan-phase-59.md`, APPROVED 2026-12-15 with its §7b defaults): TOP's W12–W16. Built on phase-59; merge pending.
 - **Held by the owner 2026-12-12**: G33 curved/tapered construction. **55 Worlds and content on demand: not
   needed (owner 2026-12-13)**: a web export already fetches each region file from its server only when the camera
   first reaches it, so a player downloads what they visit and a published change costs only the changed files; a whole-
@@ -200,6 +200,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
+- **Render bundles for the GPU-culled draws, pass-aware** (59e.1, plan-59 §9 and Results 59e.0): 94–95 % of the settled demo's main-pass draws are GPU-culled indirect draws and the draws are about three quarters of its 7–12 ms, but three r187 gives the two-pass frame's renders one render context, so a `BundleGroup` would replay the first render's set in the second; needs per-render bundle groups and the instanced occluders' two lists kept apart, checked in pictures. Also seen: the dynamic shadow map walks 1,786 objects and lists 384 to draw 37.
+- **Cutting the other long voxel jobs** (59a.3): mip downsamples (224 ms), level ≥ 1 derives (200 ms), `voxel-cover` (up to 756 ms) and seams (81 ms) still run whole on one worker; each needs a job field (octants, sections at a level, quarter footprints, face strips): a protocol step for the reviewer. They delay streaming, not frames.
 - **A structure grid's barrier cells and the camera** (fixes-7 C1): a world's chunk bodies keep barrier boxes in a body the camera looks through; a structure grid's one body (`GridBody`) still holds them with its drawn cells, so a camera pulls in before a barrier stamped in a grid.
 - **UI forms and pointer, what fixes-6 left** (reviewer's verdict 16, 2026-12-14): key modifiers on an input's `keys` (Shift+Tab); a `blur` event; wheel scrolling of a clipped box (the game sets `scroll` today); drag groups (which targets take which sources; any drop target of the document takes any drag today); an image `rect` with `slice` (a 9-sliced atlas cell).
 - **A reusable player app** (owner, 2026-12-13; plan-58 §10): one installed Electron player that opens any plain web export (a folder or a zip), so a desktop build need not carry Electron each time; also AppImage, a Windows `.exe` icon and signing.

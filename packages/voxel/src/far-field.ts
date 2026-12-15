@@ -229,6 +229,14 @@ export interface FarNodeSource {
    * yet). The same object while it holds; another when the sea or its mask changed.
    */
   sea?(): FarSeaSource | null;
+  /**
+   * Whether the server is building the cache now (absent or false: it is not, or the source cannot tell, as a shipped
+   * cache cannot). While it is, {@link index} stays pending and the far field holds no scene's ready: past the rings
+   * stays empty until it lands.
+   */
+  building?(): boolean;
+  /** Why the cache is not there yet, in the server's own words, while {@link building} (absent or null: none given). */
+  buildingWords?(): string | null;
 }
 
 export interface RegionFarSourceOptions {
@@ -450,6 +458,8 @@ function fineBakeLevelDrawn(fine: FarFineNodes, draw: FarDrawKind, source: FarNo
 export class FarField {
   private index: FarNodeIndex | null = null;
   private failed: string | null = null;
+  /** A cache build was reported ({@link buildingNote}); cleared once it is not building. */
+  private buildNoted = false;
   /** The eye, the near ring round it and the selection made from there. */
   private readonly look = new FarEye();
   /** Nodes drawn now (null mesh: drawn as nothing, a node of air surfaces). */
@@ -560,6 +570,34 @@ export class FarField {
   /** Why the far cache could not be read (null: it was, or is being read). */
   get problem(): string | null {
     return this.failed;
+  }
+
+  /** Whether the far cache is being built where it is served ({@link FarNodeSource.building}). */
+  get building(): boolean {
+    return this.opts.source.building?.() === true;
+  }
+
+  /**
+   * The server's words for a cache build the first time they are asked during that build (null: not building, or given
+   * already for this build): one report a build, given again for a later one.
+   */
+  buildingNote(): string | null {
+    const building = this.building;
+    const first = building && !this.buildNoted;
+    this.buildNoted = building;
+    return first ? (this.opts.source.buildingWords?.() ?? 'the far cache is being built where it is served') : null;
+  }
+
+  /**
+   * Whether the far field holds a scene's ready back: until its first nodes are drawn, unless there is nothing to wait
+   * for — its cache being built (it may take minutes; asked again each time, so a cache landing while a scene still
+   * waits holds it again until drawn), unreadable, the far field off, or an index read with no node in it. A pending
+   * index on a source not building holds (a shipped cache is being read).
+   */
+  get holdsReady(): boolean {
+    if (this.building || this.failed !== null || this.opts.enabled === false) return false;
+    if (this.index !== null && this.index.counts().every((n) => n === 0)) return false;
+    return this.firsts.drawn === null;
   }
 
   /** Where the far field is looked at from (world cells), and the near field's load cylinder round it. */
@@ -1366,7 +1404,7 @@ export class FarField {
   }
 
   /** What the far field holds and draws. */
-  metrics(): { draw: FarDrawKind; nodes: number; drawn: number; pending: number; jobs: number; entryBytes: number; sourceBytes: number; selectMs: { p50: number; p95: number }; meshUs: { p50: number; p95: number }; queueMs: { p50: number; p95: number }; readMs: { p50: number; p95: number; n: number }; pumpMs: { p50: number; p95: number; n: number; sum: number }; commitMs: { p50: number; p95: number; n: number }; firsts: FarField['firsts']; problem: string | null; counters: FarField['counters']; gpu: { budget: number; drawn: number; live: number; selected: number; held: number; reselects: number; perStored: number }; standIns: FarStandIns; index: number[] | null; seen: FarSeenLog['counters'] & { unseenWanted: number; turnMs: number }; fine: FarFineNodes['counters'] & { on: boolean; bakeLevel: number | null; bakedDrawn: boolean; refused: FarFineRefused | null; ms: { p50: number; p95: number; n: number; sum: number }; drawn: number[] } } {
+  metrics(): { draw: FarDrawKind; nodes: number; drawn: number; pending: number; jobs: number; entryBytes: number; sourceBytes: number; selectMs: { p50: number; p95: number }; meshUs: { p50: number; p95: number }; queueMs: { p50: number; p95: number }; readMs: { p50: number; p95: number; n: number }; pumpMs: { p50: number; p95: number; n: number; sum: number }; commitMs: { p50: number; p95: number; n: number }; firsts: FarField['firsts']; problem: string | null; building: boolean; counters: FarField['counters']; gpu: { budget: number; drawn: number; live: number; selected: number; held: number; reselects: number; perStored: number }; standIns: FarStandIns; index: number[] | null; seen: FarSeenLog['counters'] & { unseenWanted: number; turnMs: number }; fine: FarFineNodes['counters'] & { on: boolean; bakeLevel: number | null; bakedDrawn: boolean; refused: FarFineRefused | null; ms: { p50: number; p95: number; n: number; sum: number }; drawn: number[] } } {
     return {
       draw: this.draw,
       nodes: this.look.wanted.size,
@@ -1383,6 +1421,7 @@ export class FarField {
       commitMs: { p50: this.samples.commitMs.quantile(0.5), p95: this.samples.commitMs.quantile(0.95), n: this.samples.commitMs.count },
       firsts: { ...this.firsts },
       problem: this.failed,
+      building: this.building,
       counters: { ...this.counters },
       gpu: { budget: this.gpuBudget, drawn: this.gpu.drawn, live: this.liveGpu, selected: this.gpu.selected, held: this.gpu.held, reselects: this.gpu.overReselects, perStored: this.gpu.ratio },
       standIns: farStandIns(this.look.wanted, this.shown, this.index?.maxLevel ?? 0, this.opts.pixelsPerRadian ?? FAR_VIEW_PIXELS_PER_RADIAN, (n) => underNear(this.host.grid, n, this.look.eye, this.look.near)),

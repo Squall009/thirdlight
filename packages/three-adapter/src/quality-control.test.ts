@@ -12,7 +12,7 @@ function harness(project: QualityProjectLike | null, o: { pinned?: string; lod?:
   if (o.lod !== undefined) lodTuning.set(o.lod);
   const limits: { shadowMapSize: number | null; staticShadowTurnDeg?: number }[] = [];
   const caps: number[] = [];
-  let reselects = 0;
+  let programs = 0;
   let changes = 0;
   const envQuality: (string | null)[] = [];
   const surface: { mib: number; ms: number; rays: number; reach: number }[] = [];
@@ -27,12 +27,8 @@ function harness(project: QualityProjectLike | null, o: { pinned?: string; lod?:
     {
       renderControl,
       lodTuning,
-      setLightLimits: (l) => {
-        const last = limits[limits.length - 1];
-        limits.push({ ...l });
-        return last === undefined ? l.shadowMapSize !== null : last.shadowMapSize !== l.shadowMapSize;
-      },
-      reselectLights: () => void (reselects += 1),
+      setLightLimits: (l) => void limits.push({ ...l }),
+      programsChanged: () => void (programs += 1),
       setPixelRatioCap: (cap) => void caps.push(cap),
       environment: () => env,
       setSurfaceCacheMiB: (mib) => void (at().mib = mib),
@@ -42,7 +38,7 @@ function harness(project: QualityProjectLike | null, o: { pinned?: string; lod?:
     },
     { project, ...(o.lod !== undefined ? { lod: o.lod } : {}), pinned: o.pinned ?? null },
   );
-  return { q, renderControl, lodTuning, limits, caps, envQuality, surface: () => surface[surface.length - 1], reselects: () => reselects, changes: () => changes };
+  return { q, renderControl, lodTuning, limits, caps, envQuality, surface: () => surface[surface.length - 1], programs: () => programs, changes: () => changes };
 }
 
 const LEVELS: QualityProjectLike = {
@@ -55,6 +51,32 @@ const LEVELS: QualityProjectLike = {
 };
 
 describe('quality control', () => {
+  it('asks for the programs only when a level changes what they are built with: never for a shadow map size, a render scale or a budget', () => {
+    const h = harness({
+      quality: 'a',
+      qualityLevels: [
+        { id: 'a', lighting: 'medium', shadowMapSize: 2048, renderScale: 0.75, pixelRatio: 1, lodBias: 1, surfaceCacheMiB: 32 },
+        // The same programs: a larger shadow map, another scale under 1, pixel ratio, LOD bias and budget.
+        { id: 'b', lighting: 'medium', shadowMapSize: 4096, renderScale: 0.5, pixelRatio: 2, lodBias: 2, surfaceCacheMiB: 64 },
+        // Another lighting tier (its lights and light kinds), and another AO kind (a post stage).
+        { id: 'c', lighting: 'high', shadowMapSize: 4096, renderScale: 0.5 },
+        { id: 'd', lighting: 'high', shadowMapSize: 4096, renderScale: 0.5, ambientOcclusion: 'gtao' },
+      ],
+    });
+    expect(h.programs()).toBe(0);
+    h.q.choose('b');
+    expect([h.programs(), h.limits[h.limits.length - 1]!.shadowMapSize]).toEqual([0, 4096]);
+    h.q.choose('a');
+    expect(h.programs()).toBe(0);
+    h.q.choose('c');
+    expect(h.programs()).toBe(1);
+    h.q.choose('d');
+    expect(h.programs()).toBe(2);
+    // The same level again: nothing.
+    h.q.choose('d');
+    expect(h.programs()).toBe(2);
+  });
+
   it('a project without levels draws as before: the engine\'s high level changes no renderer setting', () => {
     const h = harness(null, { render: { ambientOcclusion: 'gtao', renderScale: 0.75 }, lod: { bias: 2 } });
     expect(h.q.level().id).toBe('high');
@@ -62,7 +84,7 @@ describe('quality control', () => {
     expect(h.renderControl.diagnostics()).toMatchObject({ ambientOcclusion: 'gtao', renderScale: 0.75, dynamicResolution: false });
     expect(h.lodTuning.bias).toBe(2);
     expect(h.limits).toEqual([{ shadowMapSize: null, staticShadowTurnDeg: LIGHTING_TIER_SETTINGS.high.staticShadowTurnDeg }]);
-    expect(h.reselects()).toBe(0);
+    expect(h.programs()).toBe(0);
     expect(h.caps).toEqual([]);
     expect(h.q.diagnostics()).toMatchObject({ level: 'high', levels: ['low', 'medium', 'high'], source: 'highest', pixelRatioCap: 1, shadowMapSize: null, lodBias: 2 });
     // The engine's low level draws without MSAA: through the environment renderer.
@@ -85,7 +107,8 @@ describe('quality control', () => {
     expect(h.lodTuning.bias).toBe(0.5);
     expect(h.lodTuning.hysteresis).toBe(0.2);
     expect(h.limits[h.limits.length - 1]).toEqual({ shadowMapSize: 512, staticShadowTurnDeg: LIGHTING_TIER_SETTINGS.medium.staticShadowTurnDeg });
-    expect(h.reselects()).toBe(1);
+    // Its AO, MSAA and upscale stage differ from mid's: one ask for the programs.
+    expect(h.programs()).toBe(1);
     // A player's field lays over the level.
     h.renderControl.set({ renderScale: 0.75 });
     expect(h.renderControl.diagnostics().renderScale).toBe(0.75);

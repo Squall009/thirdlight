@@ -14,7 +14,7 @@
  * settled.
  */
 import { pageProfile } from './page-profile';
-import { ENGINE_STATS_NONE, STATS_WINDOW_MS, type BehaviorStats, type BehaviorStatsAudio, type BehaviorStatsLighting, type BehaviorStatsOcclusion, type BehaviorStatsTime } from '@thirdlight/runtime';
+import { ENGINE_STATS_NONE, STATS_WINDOW_MS, type BehaviorStats, type BehaviorStatsAudio, type BehaviorStatsLighting, type BehaviorStatsOcclusion, type BehaviorStatsTime, type ProgramsState } from '@thirdlight/runtime';
 
 /** What one window's snapshot is made from, read when the window ends. */
 export interface FrameStatsSources {
@@ -28,6 +28,11 @@ export interface FrameStatsSources {
   readonly geometryBytes: () => number;
   readonly entities: () => number;
   readonly quality: () => string;
+  /**
+   * The far field's GPU bytes the page holds to on its machine at that level (absent or null: none told, the tier's
+   * floor): carried beside the quality id for the simulation's far field, never into scripts' stats.
+   */
+  readonly farGpuBudgetBytes?: () => number | null;
   /** The frame-rate cap the page draws under (null: none). */
   readonly frameRateCap: () => number | null;
   /** Occlusion culling in the last frame (absent: none, on no path). */
@@ -45,13 +50,16 @@ export interface FrameStats {
    */
   frame(cpuMs: number, now: number): boolean;
   /** The last window's snapshot (null before the first window ends). */
-  snapshot(): BehaviorStats | null;
+  snapshot(): FrameStatsReport | null;
   /**
    * The lighting or the sound changed between windows: the last snapshot with them (a snapshot of nothing measured
    * before the first window).
    */
-  amend(part: Partial<Pick<BehaviorStats, 'lighting' | 'audio'>>): BehaviorStats;
+  amend(part: Partial<Pick<BehaviorStats, 'lighting' | 'audio'>>): FrameStatsReport;
 }
+
+/** A window's report: the stats scripts read, and the far field's GPU bytes beside the quality id (absent: the floor). */
+export type FrameStatsReport = BehaviorStats & { readonly farGpuBudgetBytes?: number };
 
 const round = (v: number): number => Math.round(v * 100) / 100;
 const time = (sum: number, n: number, worst: number): BehaviorStatsTime => ({ avg: n > 0 ? round(sum / n) : 0, worst: round(worst) });
@@ -65,7 +73,7 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
   let intervalWorst = 0;
   let cpuSum = 0;
   let cpuWorst = 0;
-  let current: BehaviorStats | null = null;
+  let current: FrameStatsReport | null = null;
   return {
     frame(cpuMs, now) {
       if (windowStart === null) windowStart = now;
@@ -84,6 +92,7 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
       const gpu = sources.gpu();
       const tex = sources.textures();
       const f = sources.frame();
+      const far = sources.farGpuBudgetBytes?.() ?? null;
       current = {
         fps: round((intervals * 1000) / Math.max(1, intervalSum)),
         frameMs: time(intervalSum, intervals, intervalWorst),
@@ -103,6 +112,7 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
         audio: sources.audio?.() ?? ENGINE_STATS_NONE.audio,
         // The connections' counters are the simulation's (joined where scripts read ctx.stats).
         net: ENGINE_STATS_NONE.net,
+        ...(far !== null ? { farGpuBudgetBytes: far } : {}),
       };
       windowStart = now;
       frames = 0;
@@ -123,7 +133,7 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
 
 /** What the host gives its stats: the adapter, the runtime and the page's resource views, read when a window ends. */
 export interface HostStatsDeps {
-  readonly adapter: () => { diagnostics?(): { ok: true; diagnostics: { frame?: { drawCalls: number; triangles: number }; occlusion?: { path: BehaviorStatsOcclusion['path']; tested: number; culled: number } } } | { ok: false }; takeGpuTime?(): { ms: number; frames: number; worst: number } | null; qualityLevel?(): string; lightingState?(): Omit<BehaviorStatsLighting, 'nearSettled'> & { readonly nearSettled?: boolean } } | null;
+  readonly adapter: () => { diagnostics?(): { ok: true; diagnostics: { frame?: { drawCalls: number; triangles: number }; occlusion?: { path: BehaviorStatsOcclusion['path']; tested: number; culled: number } } } | { ok: false }; takeGpuTime?(): { ms: number; frames: number; worst: number } | null; qualityLevel?(): string; farGpuBudgetBytes?(): number; lightingState?(): Omit<BehaviorStatsLighting, 'nearSettled'> & { readonly nearSettled?: boolean; readonly programs?: ProgramsState } } | null;
   readonly entities: () => number;
   /** The texture streamer's observation (resident and budget bytes). */
   readonly textureStreaming?: () => object;
@@ -165,7 +175,8 @@ export function entityCountOf(d: { ok: true; diagnostics: { entityCount: number 
 export function createHostStats(deps: HostStatsDeps): HostStats {
   let lastOcclusion: { path: BehaviorStatsOcclusion['path']; tested: number; culled: number } | undefined;
   /** The lighting last reported, and the sound's state. */
-  let lit: BehaviorStatsLighting | undefined;
+  // `programs` rides the report for the scenes' readiness only (scripts' stats drop it).
+  let lit: (BehaviorStatsLighting & { readonly programs?: ProgramsState }) | undefined;
   let heard: BehaviorStatsAudio | undefined;
   const stats = createFrameStats({
     frame: () => {
@@ -183,6 +194,7 @@ export function createHostStats(deps: HostStatsDeps): HostStats {
     geometryBytes: () => (deps.resources !== undefined ? geometryBytesOf(deps.resources.observe().resident) : 0),
     entities: deps.entities,
     quality: () => deps.adapter()?.qualityLevel?.() ?? 'high',
+    farGpuBudgetBytes: () => deps.adapter()?.farGpuBudgetBytes?.() ?? null,
     frameRateCap: deps.frameRateCap,
     lighting: () => lit,
     audio: () => heard ?? ENGINE_STATS_NONE.audio,
@@ -203,8 +215,8 @@ export function createHostStats(deps: HostStatsDeps): HostStats {
       const l = deps.adapter()?.lightingState?.();
       // An adapter that lights nothing round the camera that settles (no light volume) has none to wait for.
       const near = l?.nearSettled ?? true;
-      const relit = l !== undefined && (lit === undefined || l.tier !== lit.tier || l.live !== lit.live || l.settled !== lit.settled || near !== lit.nearSettled);
-      if (relit) lit = { tier: l.tier, live: l.live, settled: l.settled, nearSettled: near };
+      const relit = l !== undefined && (lit === undefined || l.tier !== lit.tier || l.live !== lit.live || l.settled !== lit.settled || near !== lit.nearSettled || l.programs !== lit.programs);
+      if (relit) lit = { tier: l.tier, live: l.live, settled: l.settled, nearSettled: near, ...(l.programs !== undefined ? { programs: l.programs } : {}) };
       // The sound turning on (or refused) is reported at its frame too: a title's "press any key" follows it.
       const a = deps.audio?.();
       const reheard = a !== undefined && a !== heard;

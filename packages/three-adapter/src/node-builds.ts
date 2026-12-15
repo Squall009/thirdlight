@@ -53,9 +53,42 @@ export function buildKeepFromUrl(search: string): number {
 
 interface RenderObjectLike {
   readonly isRenderObject?: boolean;
-  readonly object?: { readonly name?: string } | null;
-  readonly material?: { readonly name?: string; readonly type?: string } | null;
+  readonly object?: { readonly name?: string; readonly material?: unknown } | null;
+  readonly material?: { readonly name?: string; readonly type?: string; readonly isShadowPassMaterial?: boolean } | null;
+  readonly scene?: { readonly overrideMaterial?: unknown } | null;
+  readonly passId?: unknown;
   readonly initialCacheKey?: unknown;
+}
+
+/** A node program a drawn frame built (not a precompile): its material's name and the pass it was built for. */
+export interface FrameBuild {
+  readonly material: string;
+  /** `shadow` (a shadow map's), `override` (another override material's), three's pass id (`backSide`), else `colour`. */
+  readonly pass: string;
+}
+
+/** Who hears of the node programs a renderer's drawn frames build ({@link listenFrameBuilds}). */
+const frameBuildListeners = new WeakMap<object, Set<(b: FrameBuild) => void>>();
+
+/**
+ * Hear of every node program a drawn frame of `renderer` builds from now on (one its marks are installed on;
+ * {@link installBuildMarks}): what a program built after the scene was ready is named by. Returns the way to stop.
+ */
+export function listenFrameBuilds(renderer: object, fn: (b: FrameBuild) => void): () => void {
+  let set = frameBuildListeners.get(renderer);
+  if (set === undefined) frameBuildListeners.set(renderer, (set = new Set()));
+  set.add(fn);
+  return () => void set.delete(fn);
+}
+
+/** What a render object's build is named by: the drawn material (the object's own in a shadow pass) and the pass. */
+export function frameBuildOf(ro: RenderObjectLike): FrameBuild {
+  const m = ro.material;
+  const own = ro.object?.material as { name?: string; type?: string } | undefined;
+  const named = (x: { name?: string; type?: string } | null | undefined): string => x?.name || x?.type || '';
+  if (m?.isShadowPassMaterial === true) return { material: named(own), pass: 'shadow' };
+  if (ro.scene?.overrideMaterial != null) return { material: named(own), pass: 'override' };
+  return { material: named(m), pass: typeof ro.passId === 'string' && ro.passId !== '' ? ro.passId : 'colour' };
 }
 
 interface BuildStateLike {
@@ -114,7 +147,13 @@ export function installBuildMarks(renderer: unknown): boolean {
     const t0 = perf.now();
     const out = getForRender(ro, useAsync);
     // A precompile builds through three's asynchronous path (it passes a yield); a drawn frame builds without one.
-    perfMark(NODE_BUILD_MARK, detailOf(ro, perf.now() - t0, typeof useAsync === 'function'));
+    const ahead = typeof useAsync === 'function';
+    perfMark(NODE_BUILD_MARK, detailOf(ro, perf.now() - t0, ahead));
+    const heard = ahead ? undefined : frameBuildListeners.get(renderer as object);
+    if (heard !== undefined && heard.size > 0) {
+      const b = frameBuildOf(ro);
+      for (const fn of heard) fn(b);
+    }
     return out;
   };
   const getRenderPipeline = pipelines._getRenderPipeline.bind(pipelines);

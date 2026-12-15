@@ -31,7 +31,8 @@ export const TEXTURE_STREAMING_DEFAULT_ABOVE_PX = 1024;
 export const TEXTURE_STREAM_TAIL_PX = 128;
 
 /**
- * The texture budget a project gets unless its settings name one (MiB).
+ * The streamed textures' floor (MiB): every page's budget where its machine reports nothing, scaled up from here by
+ * the machine's memory (quality-levels.ts `memoryScale`); a project's `texture_budget_mb` only bounds it.
  * Unity's default streaming budget is 512 MB; a mid-range laptop (an
  * integrated GPU sharing 8–16 GiB with the system, as the Iris Xe this
  * engine is measured on) holds that beside the browser, the page and the
@@ -73,9 +74,17 @@ export function validateTextureStreamingField(a: Record<string, unknown>, path: 
   else if (typeof v !== 'boolean') errors.push(fieldType(`${path}/streaming`, v, 'boolean'));
 }
 
-/** A budget setting in MiB as bytes (the default when absent or not a number). */
-export function textureBudgetBytesOf(settings: Readonly<Record<string, unknown>> | undefined): number {
+/** The project's upper bound on the streamed textures' budget (`texture_budget_mb` as bytes, clamped; null: not set). */
+export function textureBudgetBoundOf(settings: Readonly<Record<string, unknown>> | undefined): number | null {
   const v = settings?.['texture_budget_mb'];
-  const mb = typeof v === 'number' && Number.isFinite(v) ? Math.min(TEXTURE_BUDGET_MAX_MB, Math.max(TEXTURE_BUDGET_MIN_MB, v)) : TEXTURE_BUDGET_DEFAULT_MB;
-  return Math.round(mb * 1024 * 1024);
+  return typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(TEXTURE_BUDGET_MAX_MB, Math.max(TEXTURE_BUDGET_MIN_MB, v)) * 1024 * 1024) : null;
+}
+
+/**
+ * The streamed textures' budget (bytes): the machine's (`memoryBudgetBytes(level, 'textures', machine)`; absent: the
+ * floor, {@link TEXTURE_BUDGET_DEFAULT_MB}) under the project's `texture_budget_mb` where it sets one: an upper bound,
+ * never a raise past the machine's.
+ */
+export function textureBudgetBytesOf(settings: Readonly<Record<string, unknown>> | undefined, machineBytes: number = TEXTURE_BUDGET_DEFAULT_MB * 1024 * 1024): number {
+  return Math.min(machineBytes, textureBudgetBoundOf(settings) ?? Infinity);
 }

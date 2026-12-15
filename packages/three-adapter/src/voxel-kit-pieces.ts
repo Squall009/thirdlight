@@ -660,6 +660,28 @@ export class VoxelKitSet {
   }
 
   /**
+   * Every piece draw this table's kits can place whose mesh is loaded (each kit through the first material it binds,
+   * every slot's every mesh, unmirrored): what a world's pieces will draw with, for their programs ahead.
+   */
+  *kinds(): Generator<VoxelKitDraw> {
+    const firstMaterial = new Map<number, number>();
+    this.table.materialKit.forEach((slot, m) => {
+      if (slot !== NO_KIT && !firstMaterial.has(slot)) firstMaterial.set(slot, m);
+    });
+    for (const [slot, material] of firstMaterial) {
+      const list = this.lists[slot] ?? [];
+      const record = this.records.get(this.table.kits[slot]!.id);
+      for (let piece = 0; piece < list.length; piece++) {
+        const meshes = record?.slots[list[piece]!.caseId]?.meshes.length ?? 0;
+        for (let variant = 0; variant < meshes; variant++) {
+          const d = this.resolve(material, piece, variant);
+          if (d !== null && d !== 'pending') yield d;
+        }
+      }
+    }
+  }
+
+  /**
    * The draw of a kit piece on a cell of `material` with `variantWord`:
    * null when nothing draws it (no kit, an unknown piece, a mesh that
    * failed), 'pending' while its mesh loads.

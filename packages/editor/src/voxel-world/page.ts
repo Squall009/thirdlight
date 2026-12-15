@@ -86,7 +86,6 @@ import {
   chunkKey,
   type CellBox,
   createWorldStore,
-  defaultVoxelWorkers,
   DEFAULT_REBASE_DISTANCE_M,
   FloatingOrigin,
   jobRadius,
@@ -126,7 +125,9 @@ const projectId = params.get('project') ?? '';
 const worldName = params.get('world') ?? 'slice';
 const at = (params.get('at') ?? '0,64,0').split(',').map(Number) as [number, number, number];
 const rebaseM = Number(params.get('rebase') ?? DEFAULT_REBASE_DISTANCE_M);
-const workers = Number(params.get('workers') ?? defaultVoxelWorkers());
+/** `workers=n`: a pool of exactly n workers (a bench's); else the page's voxel worker budget. */
+const workersAsked = params.get('workers');
+const workers = workersAsked === null ? undefined : Number(workersAsked);
 /** Metres two neighbouring cells' materials blend over where neither material sets its own (a world's default; the page has no `voxelWorld` object). */
 const blendM = Number(params.get('blend') ?? VOXEL_MATERIAL_LIMITS.blendMetresDefault);
 const shading = params.get('shading') === 'flat' ? 'flat' : 'blend';
@@ -295,7 +296,7 @@ async function shownTiming(streamer: Pick<VoxelStreamer, 'settle'>, t0: number, 
 }
 
 async function main(): Promise<void> {
-  const world = await readRevision().then(() => RangeWorld.open({ url: `${api}/voxels/${encodeURIComponent(worldName)}`, headers, workerUrl: './voxel-worker.js', workers, stats: range })).catch((e: unknown) => fail(`voxel world ${worldName}: ${e instanceof Error ? e.message : String(e)}`));
+  const world = await readRevision().then(() => RangeWorld.open({ url: `${api}/voxels/${encodeURIComponent(worldName)}`, headers, workerUrl: './voxel-worker.js', ...(workers !== undefined ? { workers } : {}), stats: range })).catch((e: unknown) => fail(`voxel world ${worldName}: ${e instanceof Error ? e.message : String(e)}`));
   /** The region files the world lists, by name, and their current tags. */
   const files = world.files;
   /** A line for the status: the last refusal, or that the world was read again. */

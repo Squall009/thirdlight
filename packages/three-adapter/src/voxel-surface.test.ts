@@ -105,20 +105,21 @@ describe('the voxel surface program', () => {
     surface.dispose();
   });
 
-  it('draws texture sets by default: three arrays in place of the pattern array, three samples of each a material, ten table entries more (the materials\' three maps\' layers, the side\'s mean and height depths), four textures bound, room for the light path, the bands and the relief heights', async () => {
+  it('draws texture sets by default: four arrays in place of the pattern array (three full maps and the quarter albedo), four reads of each a material, table entries for both classes\' layers, the side\'s means and height depths, five textures bound, room for the light path, the bands and the relief heights', async () => {
     await settle();
     const flat = program('flat');
     const patterns = program('blend');
     const sets = program('blend', false, false, false);
-    // The arrays: 3 maps × 3 samples × 2 materials, against the patterns' 6; each material's albedo layers one table
-    // load, its normal and ORM layers (each map its own pool slot) and its side's mean (drawn while not resident) three
-    // more, its height depth one more (the height blend and the water in its crevices; the height is the albedo's A).
-    // Each slot read is written twice (a whole slot's by its own derivatives, a partial one's widened), one taken a pixel.
-    expect(reads(sets) - reads(flat)).toBe(reads(patterns) - reads(flat) - 6 + 2 * 18);
-    expect(bufferReads(sets) - bufferReads(patterns)).toBe(10);
+    // The arrays: (3 full maps + the quarter albedo) × 3 projections × 2 materials, against the patterns' 6. Each slot
+    // read is written twice (a whole slot's by its own derivatives, a partial one's widened), one taken a pixel.
+    expect(reads(sets) - reads(flat)).toBe(reads(patterns) - reads(flat) - 6 + 2 * 24);
+    // Each material's full albedo layers one table load, its normal and ORM layers, its side's mean (drawn while no
+    // slot holds it), its height depth, its quarter layer and its side's ORM mean (a set's look without the full class).
+    expect(bufferReads(sets) - bufferReads(patterns)).toBe(14);
     expect((sets.match(/\btextureLoad\s*\(/g) ?? []).length).toBe(10);
-    expect((sets.match(/:\s*texture_2d_array<f32>\s*;/g) ?? []).length).toBe(3);
-    expect(bindings(sets) - bindings(flat)).toBe(4);
+    // Two slot classes for the albedo: four arrays.
+    expect((sets.match(/:\s*texture_2d_array<f32>\s*;/g) ?? []).length).toBe(4);
+    expect(bindings(sets) - bindings(flat)).toBe(5);
     // The band test texture draws on construction here too: a binding and a sample a material more. With the relief
     // heights on top they still leave the light path's units.
     const banded = program('blend', true, false, false);
@@ -156,14 +157,14 @@ describe('the voxel surface program', () => {
     const full = program('blend', false, false, false, FULL_PATH);
     expect(full).toBe(program('blend', false, false, false));
     const of = (materials: 1 | 2, projection: 'blend' | 'axis'): string => program('blend', false, false, false, { materials, projection });
-    // 3 maps × 3 projections × 2 materials in the full program; a path drops whole sets or projections.
-    const expected: [1 | 2, 'blend' | 'axis', number][] = [[1, 'blend', 9], [2, 'axis', 6], [1, 'axis', 3]];
+    // 4 arrays × 3 projections × 2 materials in the full program; a path drops whole sets or projections.
+    const expected: [1 | 2, 'blend' | 'axis', number][] = [[1, 'blend', 12], [2, 'axis', 8], [1, 'axis', 4]];
     // A read by explicit gradients may sit in a branch (one of its two forms taken a pixel); every other sample stays in
     // uniform control flow.
     const grads = (wgsl: string): number => (wgsl.match(/\btextureSampleGrad\s*\(/g) ?? []).length;
     for (const [materials, projection, sets] of expected) {
       const wgsl = of(materials, projection);
-      expect(samples(full) - samples(wgsl), `${materials} ${projection}`).toBe(2 * (18 - sets));
+      expect(samples(full) - samples(wgsl), `${materials} ${projection}`).toBe(2 * (24 - sets));
       if (projection === 'axis') expect(grads(wgsl)).toBe(2 * sets);
       // A whole slot is read by the pixel's own derivatives, passed untouched (no widening in between).
       expect((wgsl.match(/\btextureSampleGrad\([^;]*, (\w+), (\w+) \);/g) ?? []).length, `${materials} ${projection}`).toBe(sets);
@@ -172,6 +173,39 @@ describe('the voxel surface program', () => {
       // pixels take different arms (a face edge, where the axis changes) is undefined.
       for (const line of body.split('\n').filter((l) => /\b(?:textureSample(?!Grad)\w*|dpdx\w*|dpdy\w*|fwidth\w*)\(/.test(l))) expect(line.startsWith('\t') && !line.startsWith('\t\t'), line).toBe(true);
       expect((body.match(/\b(?:dpdx|dpdy)\(/g) ?? []).length, `${materials} ${projection}`).toBeGreaterThan(0);
+    }
+  });
+
+  it('reads a set by one slot class a pixel: the full class\'s three maps as before in one arm, the quarter albedo once a projection in the other, every array sample there by gradients or level, no derivative in a branch', async () => {
+    await settle();
+    for (const path of [{ materials: 1, projection: 'axis' }, { materials: 1, projection: 'blend' }, { materials: 2, projection: 'axis' }] as VoxelSurfacePath[]) {
+      const wgsl = program('blend', false, false, false, path);
+      const arrays = [...wgsl.matchAll(/(\w+)\s*:\s*texture_2d_array<f32>\s*;/g)].map((m) => m[1]!);
+      expect(arrays.length).toBe(4);
+      const body = wgsl.slice(wgsl.indexOf('@fragment'));
+      const lines = body.split('\n');
+      const projections = path.projection === 'axis' ? 1 : 3;
+      /** The one-tab if or else whose arm a line sits in (the set's class branch is in the function's top-level flow). */
+      const armOf = (at: number): number => {
+        for (let i = at; i >= 0; i--) if (/^\t(?:if \(.*\) \{|\} else \{)$/.test(lines[i]!)) return i;
+        return -1;
+      };
+      const byArray = new Map<string, number[]>(arrays.map((a) => [a, []]));
+      lines.forEach((l, i) => {
+        const m = /\btextureSample\w*\(\s*(\w+),/.exec(l);
+        if (m && byArray.has(m[1]!)) {
+          // Inside the branch only explicit gradients or a level: a quad's pixels may take different arms.
+          expect(l, JSON.stringify(path)).toMatch(/\btextureSample(?:Grad|Level)\(/);
+          byArray.get(m[1]!)!.push(i);
+        }
+      });
+      // Each array: one read a projection and material, written in two forms (whole slot, widened), as the full maps are today.
+      for (const [a, at] of byArray) expect(at.length, `${a} ${JSON.stringify(path)}`).toBe(2 * projections * path.materials);
+      // The quarter array is the one read in the else arms; the three full maps share the if arms.
+      const arms = [...byArray.values()].map((at) => new Set(at.map((i) => lines[armOf(i)]!.trim().startsWith('}') ? 'else' : 'if')));
+      expect(arms.filter((s) => s.size === 1 && s.has('if')).length, JSON.stringify(path)).toBe(3);
+      expect(arms.filter((s) => s.size === 1 && s.has('else')).length, JSON.stringify(path)).toBe(1);
+      for (const l of lines.filter((x) => /\b(?:dpdx|dpdy|fwidth)\w*\(/.test(x))) expect(l.startsWith('\t') && !l.startsWith('\t\t'), l).toBe(true);
     }
   });
 
@@ -200,7 +234,7 @@ describe('the voxel surface program', () => {
   });
 
   it('binds the arrays it is given and writes each material\'s wall, floor and ceiling layer into the table (none: −1), and binds the neutral texels again without arrays', () => {
-    const slots = (l: readonly [number, number, number]): VoxelSlotValues => ({ layers: { albedo: l, normal: l, orm: l }, means: [null, null, null] });
+    const slots = (l: readonly [number, number, number]): VoxelSlotValues => ({ layers: { albedo: l, normal: l, orm: l }, quarter: l, means: [null, null, null], ormMeans: [null, null, null] });
     const surface = createVoxelSurface(LAYOUT, { look: () => ({ colour: 0, pattern: 0 }), blendMetres: 0.5 });
     expect(surface.textured).toBe(true);
     expect(surface.tableEntry(7).layers).toEqual([-1, -1, -1]);
@@ -389,7 +423,7 @@ describe('the grid projection of construction', () => {
 describe('the far shade\'s projection of fine bricks', () => {
   it('reads a fine brick\'s textures where the near surface reads them: the same (U, V) in the tile at a world point, from the floating origin\'s phase as from the chunk\'s, any origin, root or view', () => {
     const surface = createVoxelSurface(LAYOUT, { look: (m) => ({ colour: 0x808080 + m, pattern: 0 }), blendMetres: 0.25 });
-    const shade = new FarFineShade(surface, null as never, 'full', null as never);
+    const shade = new FarFineShade(surface, null as never, 'albedo', null as never);
     // The far view's root at the world's origin cell less the floating origin (its cells' world place), a camera anywhere.
     for (const origin of [[0, 0, 0], [2048, 64, -1024], [-96, 0, 1056], [16384, 3200, -16384]]) {
       const root = new THREE.Group();

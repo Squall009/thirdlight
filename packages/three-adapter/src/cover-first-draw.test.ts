@@ -105,7 +105,7 @@ function page(opts: { warmed: boolean; scene: boolean }) {
     if (shown.length > 0 && count.firstCover < 0) count.firstCover = frame;
     for (const m of shown) if (!built.has(keyOf(m))) (built.add(keyOf(m)), (count.drawn += 1));
   };
-  return { cover, count, step, taken };
+  return { cover, count, step, taken, warmer };
 }
 
 /** Cover arriving the way a stop brings it: columns over several frames, a second species later, the atlas growing. */
@@ -133,6 +133,8 @@ describe('ground cover\'s first draw', () => {
     // Two models, two programs: one precompile each, no more.
     expect(c.ahead).toBe(2);
     expect(c.precompiles).toBe(2);
+    // Counted as cover by the warmer: one held draw a species.
+    expect(p.warmer.stats().handed.cover).toBe(2);
     expect(p.cover.diagnostics().gpu!.rowRules).toBe(2);
     p.cover.dispose();
   });

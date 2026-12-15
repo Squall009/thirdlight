@@ -41,10 +41,7 @@ import {
   min,
   mix,
   modelViewProjection,
-  mrt,
   normalize,
-  normalView,
-  output,
   pass,
   positionLocal,
   pow,
@@ -62,21 +59,21 @@ import {
   vec4,
   renderGroup,
 } from 'three/tsl';
-import { BlendMode, MaterialBlending, MeshBasicNodeMaterial, RenderPipeline, type WebGPURenderer } from 'three/webgpu';
+import { MeshBasicNodeMaterial, RenderPipeline, type WebGPURenderer } from 'three/webgpu';
 import { dof } from 'three/examples/jsm/tsl/display/DepthOfFieldNode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { smaa } from 'three/examples/jsm/tsl/display/SMAANode.js';
 import { fxaa } from 'three/examples/jsm/tsl/display/FXAANode.js';
-import { releaseMrtContexts } from './dispose';
 import type { MeterSource } from './exposure-meter';
 import { PhysicalSky } from './physical-sky';
 import { buildAmbientOcclusion, type AmbientOcclusionStage, type AoKind, type ScreenSpaceOcclusion } from './post-ao';
 import { buildContactShadows, type ContactShadowsLight, type ContactShadowsStage } from './post-contact-shadows';
 import { REFLECTION_LAYER, REFLECTION_LEVELS, type ReflectionsLight } from './post-reflections';
-import { buildReflections, reflectionNormal, type ReflectionsStage } from './post-reflections-pass';
+import { buildReflections, type ReflectionsStage } from './post-reflections-pass';
 import type { ScenePasses } from './occlusion-passes';
 import { atScale, buildUpscale, scaledTexture, type ScaledTexture, type UpscaleFilter, type UpscaleStage } from './post-upscale';
-import { installMotionVectors, MOTION_TARGET, motionVectorOutput } from './motion-vectors';
+import { installMotionVectors, MOTION_TARGET } from './motion-vectors';
+import { sceneOutputs } from './scene-outputs';
 import { buildTaau, type TaauStage } from './post-taau';
 import type { FogMarchStage } from './fog-march';
 import type { UnderwaterStage } from './fluid-underwater';
@@ -300,9 +297,9 @@ export interface PostPipeline {
   /**
    * Build the scene pass's node programs and pipelines ahead of
    * its first draw (`renderer.compileAsync` into the pass's own target and
-   * outputs, so the programs are the ones the pass draws with).
+   * outputs, so the programs are the ones the pass draws with); `objects`: those alone (compileIntoTarget).
    */
-  compileAsync(camera: THREE.Camera): Precompile;
+  compileAsync(camera: THREE.Camera, objects?: readonly THREE.Object3D[]): Precompile;
   dispose(): void;
 }
 
@@ -409,18 +406,13 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   const wantsAo = plan.ao !== null && perspective && aoLight !== null;
   // A logarithmic depth buffer's depths are not the projection's: no reflections there.
   const wantsReflections = plan.reflections != null && perspective && reflectionsLight !== null && renderer.logarithmicDepthBuffer !== true;
-  // The MRT node is kept so the render contexts drawn with it can be released with the pipeline. Reflections
-  // read each pixel's roughness beside its normal (AO reads the normal's rgb only).
-  // The temporal upscale reads each pixel's motion; a blended draw keeps the motion behind it (its blend applied to
-  // the target: `motion-vectors.ts`).
+  // The outputs are the renderer's for their layout, held by the pipeline (scene-outputs.ts). Reflections read each
+  // pixel's roughness beside its normal (AO reads the normal's rgb only). The temporal upscale reads each pixel's motion.
   const temporal = plan.aa === 'taau';
   const motionDrawn = temporal && plan.motionTarget !== false;
   if (motionDrawn) installMotionVectors();
-  const sceneMrt: N =
-    wantsAo || wantsReflections || motionDrawn
-      ? mrt({ output, ...(wantsAo || wantsReflections ? { normal: wantsReflections ? reflectionNormal(!wantsAo) : normalView } : {}), ...(motionDrawn ? { [MOTION_TARGET]: motionVectorOutput() } : {}) })
-      : null;
-  if (motionDrawn) sceneMrt.setBlendMode(MOTION_TARGET, new BlendMode(MaterialBlending));
+  const outputs = sceneOutputs(renderer, { normal: wantsReflections ? (wantsAo ? 'reflections' : 'reflections-packed') : wantsAo ? 'view' : null, motion: motionDrawn });
+  const sceneMrt: N = outputs?.mrt ?? null;
   if (sceneMrt !== null) scenePass.setMRT(sceneMrt);
   // Without AO only the reflections read it: 8 bits a channel.
   if (wantsReflections && !wantsAo) (scenePass.getTexture('normal') as THREE.Texture).type = THREE.UnsignedByteType;
@@ -727,8 +719,8 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     }),
     temporalHolding: () => taau?.holding() ?? null,
     setTemporalHold: (allowed) => taau?.setHoldAllowed(allowed),
-    compileAsync(cam) {
-      const pc = compileIntoTarget(renderer, scene, cam, (scenePass as { renderTarget: THREE.RenderTarget }).renderTarget, (scenePass as { getMRT(): unknown }).getMRT());
+    compileAsync(cam, objects) {
+      const pc = compileIntoTarget(renderer, scene, cam, (scenePass as { renderTarget: THREE.RenderTarget }).renderTarget, (scenePass as { getMRT(): unknown }).getMRT(), objects);
       compiling.add(pc);
       void pc.done.catch(() => undefined).finally(() => compiling.delete(pc));
       return pc;
@@ -750,7 +742,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
         plainPipeline?.dispose();
         (lutNode.value as THREE.Texture).dispose();
         for (const d of disposables) d.dispose();
-        releaseMrtContexts(renderer, sceneMrt);
+        outputs?.release();
       };
       // three builds a precompile's draws one at a time after compileAsync returns, each for the target it was
       // collected into: a target freed meanwhile gives its draws a pipeline without a depth format, which fails.
@@ -984,8 +976,15 @@ export const SETTLED_PRECOMPILE: Precompile = {
  * build: the target and outputs stay the pass's until the compile settles
  * (or `release`), else a material is built with one output for a target with
  * two and its pipeline fails, which leaves compileAsync unsettled.
+ *
+ * `objects`: those alone are compiled (three's `compileAsync(object, camera,
+ * targetScene)`: the scene's lights, background and render list as the
+ * scene's), each shown for the compile whatever its own `visible` says (a
+ * draw held for its programs may be hidden, or below a hidden parent), from
+ * a root that lists them without taking them from their parents and moves
+ * none of their matrices.
  */
-export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.RenderTarget | null, mrt: unknown): Precompile {
+export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.RenderTarget | null, mrt: unknown, objects?: readonly THREE.Object3D[]): Precompile {
   const r = renderer as unknown as {
     getRenderTarget(): THREE.RenderTarget | null;
     setRenderTarget(t: THREE.RenderTarget | null): void;
@@ -1008,15 +1007,22 @@ export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, 
   // The whole scene, not only what the camera frames now (compileAsync culls to its frustum while it
   // collects): a material first framed later — a camera turned to a side view, a mover come into view —
   // would build its pipeline in the frame that first draws it.
+  const root = objects === undefined ? scene : objectsRoot(objects);
   const framed: THREE.Object3D[] = [];
-  scene.traverse((o) => {
+  root.traverse((o) => {
     if (!o.frustumCulled) return;
     o.frustumCulled = false;
     framed.push(o);
   });
+  const shown: THREE.Object3D[] = [];
+  for (const o of objects ?? []) {
+    if (o.visible) continue;
+    o.visible = true;
+    shown.push(o);
+  }
   let job: Promise<void>;
   try {
-    job = r.compileAsync(scene, camera, null, () => {
+    job = r.compileAsync(root, camera, objects === undefined ? null : scene, () => {
       last = performance.now();
     });
   } catch (e) {
@@ -1024,6 +1030,7 @@ export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, 
     throw e;
   } finally {
     for (const o of framed) o.frustumCulled = true;
+    for (const o of shown) o.visible = false;
   }
   return {
     done: job.finally(release),
@@ -1035,10 +1042,26 @@ export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, 
       try {
         return draw();
       } finally {
-        r.setRenderTarget(target);
-        r.setMRT(mrt);
+        // The draw can let this compile go (a post stack rebuilt inside it disposes the stack whose pass this compiles
+        // into): its target is then not bound again, or every later frame would draw its last quad into that pass's
+        // target under another stack's outputs (a pipeline without the target's second output fails).
+        if (held) {
+          r.setRenderTarget(target);
+          r.setMRT(mrt);
+        }
       }
     },
     release,
   };
+}
+
+/**
+ * A root whose children are `objects` as they are (their parents and matrices untouched): three walks a compile's
+ * root by its children, and with its matrix update off a root that is not a scene moves none of them.
+ */
+function objectsRoot(objects: readonly THREE.Object3D[]): THREE.Object3D {
+  const root = new THREE.Object3D();
+  root.matrixWorldAutoUpdate = false;
+  (root as { children: THREE.Object3D[] }).children = [...objects];
+  return root;
 }

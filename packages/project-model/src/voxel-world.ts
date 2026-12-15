@@ -80,6 +80,24 @@ import type { ModelErrorV2 } from './errors';
 import { STREAMING_RADIUS_LIMITS } from './streaming-limits';
 import { resolveVoxelDraw, type ResolvedVoxelDraw } from './voxel-draw';
 
+/**
+ * The Problems code of a voxel world whose far cache the backend is still building: an export ships without it, a
+ * Play draws nothing past the rings until it lands (the far field then holds no scene's ready).
+ */
+export const VOXEL_FAR_CACHE_BUILDING_PROBLEM = 'voxel_far_cache_building';
+
+/**
+ * The project settings key of the most voxel workers a page of the game runs (absent: the engine's count, the machine's
+ * threads less three, at most `VOXEL_WORKERS_CAP`). It only lowers that count.
+ */
+export const VOXEL_WORKERS_KEY = 'voxel_workers';
+
+/** The project's voxel worker cap (its settings' `voxel_workers`; absent or not a whole number from 1: null, none). */
+export function voxelWorkersOf(settings: unknown): number | null {
+  const v = typeof settings === 'object' && settings !== null ? (settings as Record<string, unknown>)[VOXEL_WORKERS_KEY] : undefined;
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 ? v : null;
+}
+
 /** The project settings key of the voxel piece seed: which of a kit slot's meshes each piece draws, and its jitter. */
 export const VOXEL_PIECE_SEED_KEY = 'voxel_piece_seed';
 
@@ -324,8 +342,12 @@ function baseRings(c: VoxelWorldRings): { ring: Required<VoxelWorldRing>; collis
  * Likewise a level-1 distance below the level-0 one is taken as it (no
  * level-1 band). A scaled distance stays within the limits an authored one
  * has ({@link STREAMING_RADIUS_LIMITS}).
+ *
+ * `farGpuBytes`: the far field's GPU budget the page holds to on its machine (its `farGpu` memory row, scaled by the
+ * machine figure only the page knows), told to the simulation beside the quality id; absent, null or not a positive
+ * number: the tier's floor.
  */
-export function resolveVoxelWorld(c: VoxelWorldComponent, level?: QualityLevelConfig | null): ResolvedVoxelWorld {
+export function resolveVoxelWorld(c: VoxelWorldComponent, level?: QualityLevelConfig | null, farGpuBytes?: number | null): ResolvedVoxelWorld {
   const D = VOXEL_WORLD_DEFAULTS;
   const b = baseRings(c);
   const at = level === null || level === undefined ? null : levelVoxels(level);
@@ -361,7 +383,7 @@ export function resolveVoxelWorld(c: VoxelWorldComponent, level?: QualityLevelCo
     quality: level?.id ?? null,
     budgetBytes: at?.budgetBytes ?? null,
     reliefSteps: at?.relief ?? 0,
-    far: Object.freeze({ mode: v.farField, errorPixels: draw.farErrorPixels, gpuBudgetBytes: v.farGpuBudget, fineHoldM: draw.fineHoldM, fineFadeShare: draw.fineFadeShare }),
+    far: Object.freeze({ mode: v.farField, errorPixels: draw.farErrorPixels, gpuBudgetBytes: typeof farGpuBytes === 'number' && Number.isFinite(farGpuBytes) && farGpuBytes > 0 ? farGpuBytes : v.farGpuBudget, fineHoldM: draw.fineHoldM, fineFadeShare: draw.fineFadeShare }),
     fineBricks: (c.fineBuild ?? D.fineBuild) === 'compute',
     draw,
   });

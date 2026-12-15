@@ -263,7 +263,24 @@ A Play (and an exported game) builds its shaders before it shows the first
 picture and before it shows a scene loaded later: the
 `precompile` stage above, and `renderer.precompile` in the diagnostics
 (runs, failed, gave up, the last one's ms). Meanwhile the previous picture
-stays. Repeated objects of one material are drawn with one shader however
+stays. A scene's load hands everything it will draw to that build (the
+world's surfaces in every pass, its kit pieces, far draws, models, ground
+cover), and `ctx.scenes.ready` waits until none is still building, so a
+loading screen held on ready covers the builds and the first frames after it
+do not stall on a new shader (the first entry in a browser session pays the
+most; the diagnostics' `programsAfterReady` names any shader still built
+after ready, by material and pass: the aim is none). A quality change while
+playing builds only what it changes: a
+larger or smaller shadow map is resized without new shaders; a level that
+changes shaders (another lighting tier, post effects, ambient occlusion)
+holds the picture until the world, sky and fog are built (about half a
+second is the aim, three seconds at most), then the game draws on while
+the other objects' shaders build a few a frame, those objects hidden until
+theirs are ready (`renderer.precompile`: `qualityHolds`, `qualityHoldMs`,
+`qualityHoldsOver`, `background`). The voxel world's detail switches as
+its chunks are rebuilt for the new level, and its textures are never
+dropped: they stay drawn and sharpen in place (see
+[voxel materials](voxel/materials.md)). Nothing goes black. Repeated objects of one material are drawn with one shader however
 many batches or instance-set chunks they form (`renderer.batching.programs`;
 `renderer.instanced` counts both).
 

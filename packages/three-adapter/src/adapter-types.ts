@@ -6,7 +6,9 @@ import type { SurfaceLightDiagnostics } from './adapter-surface-light';
 import type { DecalPagesObservation } from './decal-pages';
 import type { DecalProjectorsObservation } from './decal-projectors';
 import type * as THREE from 'three';
-import type { Runtime, RuntimeSnapshot, EnvironmentBlendView, ResourceManager } from '@thirdlight/runtime';
+import type { Runtime, RuntimeSnapshot, EnvironmentBlendView, ResourceManager, ProgramsState } from '@thirdlight/runtime';
+import type { ProgramWarmerStats, WarmDraw } from './program-warmer';
+import type { ProgramsAfterReadyReading } from './programs-after-ready';
 import type { LightingTier, QualityLevelConfig } from '@thirdlight/project-model';
 import type { MaterialFunctionLike } from './material-graph';
 import type { MaterialDefLike, MaterialLibrary, WindLike } from './material-library';
@@ -291,6 +293,14 @@ export const PRECOMPILE_WAIT_MS = 20_000;
  */
 export const PRECOMPILE_STALL_MS = 3_000;
 
+/**
+ * The present's hold a quality change aims at (ms): while the voxel worlds' draws (surfaces in every pass, kit pieces,
+ * far draws) are built in their first groups the last picture stays; then frames present while the rest is built in
+ * the background, hidden until built. A hold longer than this is counted (`qualityHoldsOver`); one past
+ * PRECOMPILE_STALL_MS is given up and the frames draw.
+ */
+export const QUALITY_HOLD_MS = 500;
+
 /** What `onFrameDrawn` reports for a drawn frame. */
 export interface FrameDrawnInfo {
   /** The scenes this frame attached (loaded scenes realized in it). */
@@ -457,9 +467,13 @@ export interface SceneAdapterDiagnostics {
    * The precompiles (`renderer.compileAsync` before the first
    * present and after each scene attach): settled, failed (the frame then
    * built its programs itself), given up after PRECOMPILE_WAIT_MS, the last
-   * one's time (ms), and whether one runs now; ABSENT before the first.
+   * one's time (ms), whether one runs now, and the group compiles of held draws started; ABSENT before the first.
    */
-  precompile?: { runs: number; failed: number; gaveUp: number; lastMs: number; running: boolean };
+  precompile?: { runs: number; failed: number; gaveUp: number; lastMs: number; running: boolean; groups: number };
+  /** The draws whose programs are built ahead (program-warmer.ts): warmed, waiting, handed by kind, groups asked for. */
+  warm?: ProgramWarmerStats;
+  /** Programs drawn frames built after the host's scenes were ready, by material and pass (programs-after-ready.ts; the aim is none). */
+  programsAfterReady?: ProgramsAfterReadyReading;
 }
 
 export interface SceneAdapter {
@@ -498,6 +512,10 @@ export interface SceneAdapter {
   qualityLevel?(): QualityLevel;
   /** The settings of the quality level drawn (what {@link qualityLevel} names, as the project or the engine lists it). */
   qualityLevelSettings?(): QualityLevelConfig;
+  /** The page's machine figure the cache-like GPU budgets scale by, and its stop (page-memory-machine.ts). */
+  pageMemory?(): import('./page-memory-machine').PageMemory;
+  /** The far field's GPU bytes at the level drawn on the page's machine (its `farGpu` memory row): what the simulation's far field is told. */
+  farGpuBudgetBytes?(): number;
   /** The project materials' library the scene draws with (null: none), and its fluid side (the voxel liquid draws with it). */
   materialLibrary?(): import('./material-library').MaterialLibrary | null;
   /** The eye as the last frame drew it: in a fluid or just over one, and the fluid's muffle (null: none; what the listener's filter reads). */
@@ -510,9 +528,14 @@ export interface SceneAdapter {
    * nothing stale in the cache or the probes; else the saved light read; never
    * while the renderer or the live light is still starting). `nearSettled`:
    * the voxel light round the camera settled (absent: none drawn here; a
-   * page that draws voxel worlds adds it from their light volume).
+   * page that draws voxel worlds adds it from their light volume). `programs`: the programs it will draw built
+   * (none wanted, none building; `far`: only far draws' waiting), what a scene's ready waits for.
    */
-  lightingState?(): { readonly tier: LightingTier; readonly live: boolean; readonly settled: boolean; readonly nearSettled?: boolean };
+  lightingState?(): { readonly tier: LightingTier; readonly live: boolean; readonly settled: boolean; readonly nearSettled?: boolean; readonly programs?: ProgramsState };
+  /** Build `d`'s programs ahead of its first draw (program-warmer.ts): a host's draws outside the adapter (voxel worlds). */
+  warm?(d: WarmDraw): void;
+  /** Whether the host's scenes are ready now (no transition waiting, none loading): programs frames build from then on are counted. */
+  scenesReady?(ready: boolean): void;
   /** The page's local lights as the clusters gathered them last (point, spot, area and effect lights, world space; read, never written). */
   localLights?(): import('./cluster-build').ClusterLights;
   /** The GPU time (ms) and frames measured since the last call; null where nothing is measured (no timestamp queries). */

@@ -236,7 +236,10 @@ class ShadowUnderlay {
   readonly offset = uniform(new THREE.Vector2());
   readonly scale = uniform(1);
   readonly shift = uniform(0);
+  /** The static map's last texel (a uniform: a resized map builds no program). */
+  private readonly last = uniform(0);
   constructor(staticDepth: THREE.DepthTexture, staticSize: number, reversed: boolean) {
+    this.setSize(staticSize);
     const m = new THREE.MeshBasicNodeMaterial();
     m.name = 'static shadow underlay';
     // Drawn with this material in the shadow pass, not the pass's depth material.
@@ -246,7 +249,7 @@ class ShadowUnderlay {
     m.fog = false;
     m.lights = false;
     m.vertexNode = vec4(positionGeometry.xy, 0, 1);
-    const last = int(staticSize - 1);
+    const last = int(this.last);
     const texel = ivec2(screenCoordinate.xy.floor().add(this.offset)).clamp(ivec2(0, 0), ivec2(last, last));
     // A reversed depth buffer stores 1 − depth (far at 0): moved in the forward sense, written back reversed.
     const stored = textureLoad(staticDepth, texel);
@@ -263,6 +266,10 @@ class ShadowUnderlay {
     this.mesh.castShadow = true;
     this.mesh.frustumCulled = false;
   }
+  /** The static map's side (texels). */
+  setSize(staticSize: number): void {
+    this.last.value = staticSize - 1;
+  }
   dispose(): void {
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();
@@ -273,14 +280,20 @@ class ShadowUnderlay {
 class ShadowStandIn extends THREE.Object3D {
   readonly target = new THREE.Object3D();
   readonly shadow: THREE.DirectionalLightShadow;
-  constructor(name: string, mapSize: number, halfExtent: number, near: number, far: number) {
+  constructor(name: string) {
     super();
     this.name = name;
     // Three reads a light's shadow matrix as drawn only while it casts.
     this.castShadow = true;
     this.matrixAutoUpdate = false;
     this.target.matrixAutoUpdate = false;
-    const s = new THREE.DirectionalLight().shadow;
+    this.shadow = new THREE.DirectionalLight().shadow;
+    // What a block layer cuts away from the view still casts.
+    shadowSeesCutaways(this.shadow.camera);
+  }
+  /** Its map's side (texels; three resizes the map at its next draw) and its camera's square and depth range. */
+  size(mapSize: number, halfExtent: number, near: number, far: number): void {
+    const s = this.shadow;
     s.mapSize.set(mapSize, mapSize);
     s.camera.left = -halfExtent;
     s.camera.right = halfExtent;
@@ -289,9 +302,6 @@ class ShadowStandIn extends THREE.Object3D {
     s.camera.near = near;
     s.camera.far = far;
     s.camera.updateProjectionMatrix();
-    // What a block layer cuts away from the view still casts.
-    shadowSeesCutaways(s.camera);
-    this.shadow = s;
   }
   /** Shine along `dir` (normalized) on `centre` from `distance` before it. */
   place(centre: THREE.Vector3, dir: THREE.Vector3, distance: number): void {
@@ -373,6 +383,12 @@ export class StaticMapSchedule {
     this.causes |= cause === 'change' ? CAUSE_CHANGE : CAUSE_OTHER;
   }
 
+  /** Placed again at the next follow and drawn (the map's size changed: its grid and reach with it). */
+  forget(): void {
+    this.centre.set(Number.NaN, 0, 0);
+    this.causes |= CAUSE_OTHER;
+  }
+
   /** Whether the map is to be drawn this frame. */
   get pending(): boolean {
     return this.causes !== 0;
@@ -407,10 +423,11 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   }
   private readonly light: THREE.DirectionalLight;
   private readonly revision: StaticShadowRevision;
-  private readonly params: ShadowParams;
-  private readonly staticSize: { mapSize: number; halfExtent: number; texel: number };
+  /** The planned parameters (the map side changes with {@link resize}), and the static map's size and depth reach from them. */
+  private params: ShadowParams;
+  private staticSize: { mapSize: number; halfExtent: number; texel: number };
   /** The static map's depth reach beyond the dynamic one's (its centre is up to half a step off along the light). */
-  private readonly depthPad: number;
+  private depthPad: number;
   private readonly staticLight: ShadowStandIn;
   private readonly dynamicLight: ShadowStandIn;
   private staticNode: PassShadowNode | null = null;
@@ -435,8 +452,9 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.schedule = new StaticMapSchedule(params.turnDegrees);
     this.depthPad = params.halfExtent * (STATIC_SHADOW_STEP / 2) + this.staticSize.texel;
     this.updateBeforeType = NodeUpdateType.RENDER;
-    this.dynamicLight = new ShadowStandIn('dynamic shadow', params.mapSize, params.halfExtent, params.near, params.far);
-    this.staticLight = new ShadowStandIn('static shadow', this.staticSize.mapSize, this.staticSize.halfExtent, params.near, params.far + 2 * this.depthPad);
+    this.dynamicLight = new ShadowStandIn('dynamic shadow');
+    this.staticLight = new ShadowStandIn('static shadow');
+    this.sizeMaps();
     // Receivers compare against the dynamic map only (the static depths are copied into it): its bias is the light's.
     this.dynamicLight.shadow.bias = params.bias;
     this.dynamicLight.shadow.normalBias = params.normalBias;
@@ -454,6 +472,34 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     const texelStep = Math.max(1, Math.round(step / this.staticSize.texel)) * this.staticSize.texel;
     const sc = this.schedule;
     if (sc.follow(point, direction, texelStep)) this.staticLight.place(sc.centre, sc.direction, this.params.distance + this.depthPad);
+  }
+
+  /** The stand-ins' maps at the planned sizes. */
+  private sizeMaps(): void {
+    const p = this.params;
+    this.dynamicLight.size(p.mapSize, p.halfExtent, p.near, p.far);
+    this.staticLight.size(this.staticSize.mapSize, this.staticSize.halfExtent, p.near, p.far + 2 * this.depthPad);
+  }
+
+  /**
+   * Both maps at another side (a quality level's largest shadow map), the light, its node and the receivers' programs
+   * kept: three keys a lit program by its lights' ids, so a light made again would build every lit program again.
+   * Three reallocates a shadow map whose `mapSize` changed at its next draw (its pass sets the target's size, which
+   * lets the old texture go), the receivers read the size as a uniform, and the static map is placed and drawn again.
+   */
+  resize(mapSize: number): void {
+    if (mapSize === this.params.mapSize) return;
+    this.params = { ...this.params, mapSize };
+    this.staticSize = staticShadowSize(this.params);
+    this.depthPad = this.params.halfExtent * (STATIC_SHADOW_STEP / 2) + this.staticSize.texel;
+    this.sizeMaps();
+    this.underlay?.setSize(this.staticSize.mapSize);
+    this.schedule.forget();
+  }
+
+  /** The dynamic map's side now (texels). */
+  get mapSize(): number {
+    return this.params.mapSize;
   }
 
   /** The quality tier's sun turn (degrees) past which the static map is drawn again. */

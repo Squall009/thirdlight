@@ -7,7 +7,9 @@
  * with its header: a few bytes), transcoded to plain RGBA by the page's decoder in its worker, and averaged on the CPU
  * once a session: the colour from the level of at most 16 texels a side, as the light volume read it from its arrays;
  * beside it, at the tail's largest level, the mean of colour × the ORM's A (the glow mask), so a glowing material glows
- * by what it draws. One mean a (albedo, ORM) pair a material's side names; the colour alone a texture.
+ * by what it draws. One mean a (albedo, ORM) pair a material's side names; the colour alone a texture. From the same
+ * read, the ORM's own mean (its four channels at the level of at most 16 texels): what a surface draws for roughness,
+ * metalness and occlusion where it reads no ORM slot (past the near distance, or in the far shade).
  */
 import { TEXTURE_STREAM_TAIL_PX, type VoxelTextureMap } from '@thirdlight/project-model';
 
@@ -100,6 +102,16 @@ export function rgbaPairMeans(albedo: DecodedLevels['mipmaps'], mask: DecodedLev
   );
 }
 
+/** An ORM's mean (AO, roughness, metalness, glow mask; 0–1, the bytes as stored: an ORM is linear) at its level of at most {@link MEANS_LEVEL_TEXELS}. */
+export function rgbaOrmMean(orm: DecodedLevels['mipmaps']): number[] {
+  const coarse = orm[levelAtMost(orm, MEANS_LEVEL_TEXELS)]!;
+  const b = bytesOf(coarse.data);
+  const n = coarse.width * coarse.height;
+  const sum = [0, 0, 0, 0];
+  for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) sum[k]! += b[i * 4 + k]!;
+  return sum.map((v) => v / (255 * Math.max(1, n)));
+}
+
 /**
  * A file's tail (its levels of at most {@link TEXTURE_STREAM_TAIL_PX} a side) as RGBA, reading only the parts that hold
  * them: the head of a file cut into mip parts.
@@ -114,8 +126,9 @@ export function tailRgba(f: OpenFile, decode: (ktx2: Uint8Array) => Promise<Deco
 const pairKey = (p: MeansPair): string => `${p.albedo}\n${p.orm ?? ''}`;
 
 export class VoxelMaterialMeans {
-  /** By pair: its six means. */
+  /** By pair: its six means, and its ORM's mean (a pair with an ORM that reads). */
   private readonly pairs = new Map<string, readonly number[]>();
+  private readonly orms = new Map<string, readonly number[]>();
   /** By albedo texture: its mean linear colour. */
   private readonly colours = new Map<string, readonly number[]>();
   /** Pairs asked and not started, in the order asked; by albedo too, so the ranked ones are taken first. */
@@ -150,6 +163,11 @@ export class VoxelMaterialMeans {
   /** A pair's six means (null: not known yet). */
   pair(p: MeansPair): readonly number[] | null {
     return this.pairs.get(pairKey(p)) ?? null;
+  }
+
+  /** A pair's ORM mean: AO, roughness, metalness, glow mask (null: not known yet, no ORM named, or it does not read). */
+  orm(p: MeansPair): readonly number[] | null {
+    return this.orms.get(pairKey(p)) ?? null;
   }
 
   /** Whether a texture's colour is settled: known, or its file will not read. */
@@ -226,8 +244,9 @@ export class VoxelMaterialMeans {
         else if (r === null) this.failed.set(k, -1);
         else {
           this.read++;
-          this.pairs.set(k, r);
-          if (!this.colours.has(p.albedo)) this.colours.set(p.albedo, r.slice(0, 3));
+          this.pairs.set(k, r.means);
+          if (r.orm !== null) this.orms.set(k, r.orm);
+          if (!this.colours.has(p.albedo)) this.colours.set(p.albedo, r.means.slice(0, 3));
           this.fresh.push(p.albedo);
         }
         if (this.waiting === 0 && this.firstAsk !== null) this.doneMs = performance.now() - this.firstAsk;
@@ -259,9 +278,9 @@ export class VoxelMaterialMeans {
     return tailRgba(f, (b) => this.source.decodeRgba(b)).catch(() => null);
   }
 
-  private async readPair(p: MeansPair): Promise<readonly number[] | 'missing' | null> {
+  private async readPair(p: MeansPair): Promise<{ readonly means: readonly number[]; readonly orm: readonly number[] | null } | 'missing' | null> {
     const a = await this.tail('albedo', p.albedo);
-    if (a === MAP_FILE_UNLISTED) return FLAT_MEANS;
+    if (a === MAP_FILE_UNLISTED) return { means: FLAT_MEANS, orm: null };
     if (a === null || a === 'missing') return a;
     try {
       if (a.mipmaps.length === 0) return null;
@@ -269,7 +288,7 @@ export class VoxelMaterialMeans {
       // An ORM that does not read leaves the mask 1 (the colour's mean glows whole), as a set without one.
       const mask = o === null || typeof o === 'string' || o.mipmaps.length === 0 ? null : o;
       try {
-        return rgbaPairMeans(a.mipmaps, mask?.mipmaps ?? null);
+        return { means: rgbaPairMeans(a.mipmaps, mask?.mipmaps ?? null), orm: mask === null ? null : rgbaOrmMean(mask.mipmaps) };
       } finally {
         mask?.dispose();
       }

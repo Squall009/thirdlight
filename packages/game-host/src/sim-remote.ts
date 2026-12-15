@@ -29,7 +29,7 @@
  * tests) `tick(now)` resolves once the frame is applied and `onFrame` ran.
  */
 import { debugCallRefusal, ENGINE_DEBUG_COMMANDS, FramePacer, frameRateCapOf, projectFrameRateCap, validateAssetAnswers, validateDebugCommandCall, validateSaveEvents, type AssetHandleAnswer, type SaveEvent, type SplineSimData } from '@thirdlight/runtime';
-import { cameraBlendOf, engineStatsOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type NetMessageLogView, type VoxelWorldObservation } from '@thirdlight/runtime';
+import { cameraBlendOf, engineStatsReportOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type NetMessageLogView, type VoxelWorldObservation } from '@thirdlight/runtime';
 import type {
   UiEventRecord,
   UiOutput,
@@ -662,7 +662,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     },
     framePacing: () => pacer.stats(),
     setStats: (stats: unknown): boolean => {
-      const s = engineStatsOf(stats);
+      const s = engineStatsReportOf(stats);
       if (gone() || s === null) return false;
       command({ op: 'setStats', stats: s });
       return true;

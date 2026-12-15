@@ -81,6 +81,8 @@ describe('scene adapter surface (Node unit/mock-level)', () => {
       // Occlusion culling: its setting and path (off without a renderer).
       'occlusion',
       'pixelRatio',
+      // Programs built in frames after the scenes said ready (none here).
+      'programsAfterReady',
       // The quality level drawn and its renderer settings.
       'quality',
       'renderBackend',
@@ -89,6 +91,8 @@ describe('scene adapter surface (Node unit/mock-level)', () => {
       'sceneGraph',
       'shadowReason',
       'shadows',
+      // The program warmer's counts.
+      'warm',
     ]);
     expect(d.sceneGraph!.containers).toBe(0);
     expect(d.sceneGraph!.objects).toBe(d.sceneGraph!.drawables + d.sceneGraph!.lights + d.sceneGraph!.bones);

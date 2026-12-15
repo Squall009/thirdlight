@@ -59,20 +59,35 @@ const FIRST_RENDER_SPAN = P.span('two-pass first render', 'render');
 const PYRAMID_SPAN = P.span('two-pass pyramid and lists', 'render');
 const SECOND_RENDER_SPAN = P.span('two-pass second render', 'render');
 
-/** `scene.userData[PYRAMID_WANTED_KEY]`: when (ms, `performance.now()`) a draw last asked for the pyramid path. */
+/** `scene.userData[PYRAMID_WANTED_KEY]`: when (ms, `performance.now()`) a draw last asked for the pyramid path, and the scene's two-pass frames then. */
 const PYRAMID_WANTED_KEY = '__tlPyramidWanted';
+/** `scene.userData[PYRAMID_DRAWS_KEY]`: how many frames of the scene were drawn in two passes. */
+const PYRAMID_DRAWS_KEY = '__tlPyramidDraws';
 /** How long a draw's ask holds after its last draw (a hidden far field gives the path back after it). */
 const PYRAMID_WANTED_MS = 2000;
+/**
+ * How many two-pass frames an ask holds for at least, however long they take: frames not drawn (a present held for
+ * programs, one long frame) never give the path back, which would rebuild the post stack, and with its new scene pass
+ * every program, twice.
+ */
+export const PYRAMID_WANTED_DRAWS = 30;
+
+const pyramidDrawsOf = (scene: THREE.Object3D): number => (scene.userData[PYRAMID_DRAWS_KEY] as number | undefined) ?? 0;
+
+/** A frame of `scene` is drawn in two passes (counted against the pyramid path's ask). */
+export function twoPassFrameDrawn(scene: THREE.Object3D): void {
+  scene.userData[PYRAMID_DRAWS_KEY] = pyramidDrawsOf(scene) + 1;
+}
 
 /** Right before its draw: `scene` draws something the pyramid path saves pixels on (occlusion `auto` turns it on). */
 export function wantPyramidPath(scene: THREE.Object3D): void {
-  scene.userData[PYRAMID_WANTED_KEY] = performance.now();
+  scene.userData[PYRAMID_WANTED_KEY] = { at: performance.now(), draws: pyramidDrawsOf(scene) };
 }
 
-/** Whether a draw of `scene` asked for the pyramid path lately. */
+/** Whether a draw of `scene` asked for the pyramid path lately: within PYRAMID_WANTED_MS or PYRAMID_WANTED_DRAWS two-pass frames. */
 export function pyramidPathWanted(scene: THREE.Object3D): boolean {
-  const t = scene.userData[PYRAMID_WANTED_KEY] as number | undefined;
-  return t !== undefined && performance.now() - t < PYRAMID_WANTED_MS;
+  const t = scene.userData[PYRAMID_WANTED_KEY] as { at: number; draws: number } | undefined;
+  return t !== undefined && (performance.now() - t.at < PYRAMID_WANTED_MS || pyramidDrawsOf(scene) - t.draws < PYRAMID_WANTED_DRAWS);
 }
 
 /** What the environment renderer's scene pass asks of a frame drawn in two passes. */
@@ -172,6 +187,7 @@ export class TwoPassFrame implements ScenePasses {
     const s = scene as THREE.Scene;
     const saved = { autoClear: r.autoClear, fn: r.getRenderObjectFunction(), background: s.background };
     this.camera = camera;
+    twoPassFrameDrawn(scene);
     try {
       P.begin(FIRST_RENDER_SPAN);
       this.instances.runEarly();

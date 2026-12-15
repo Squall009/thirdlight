@@ -14,7 +14,7 @@ The Shared script function node catalogue: port types, then each category's node
 - [Stats draw calls](graph-behavior-5.md#node-behavior--api-stats-draw-calls) (`api.stats.drawCalls`, as in `behavior`): Draw calls of the last frame.
 - [Stats triangles](graph-behavior-5.md#node-behavior--api-stats-triangles) (`api.stats.triangles`, as in `behavior`): Triangles of the last frame.
 - [Stats texture bytes](graph-behavior-5.md#node-behavior--api-stats-texture-bytes) (`api.stats.textureBytes`, as in `behavior`): Texture bytes resident on the GPU (streamed and fixed, images inside models included).
-- [Stats texture budget bytes](graph-behavior-5.md#node-behavior--api-stats-texture-budget-bytes) (`api.stats.textureBudgetBytes`, as in `behavior`): The texture budget (bytes; the setting texture_budget_mb).
+- [Stats texture budget bytes](graph-behavior-5.md#node-behavior--api-stats-texture-budget-bytes) (`api.stats.textureBudgetBytes`, as in `behavior`): The texture budget (bytes): the machine's, under the setting texture_budget_mb where set (an upper bound).
 - [Stats geometry bytes](graph-behavior-5.md#node-behavior--api-stats-geometry-bytes) (`api.stats.geometryBytes`, as in `behavior`): Geometry bytes of the loaded models.
 - [Stats entities](graph-behavior-5.md#node-behavior--api-stats-entities) (`api.stats.entities`, as in `behavior`): Objects in the simulation.
 - [Stats quality](graph-behavior-5.md#node-behavior--api-stats-quality) (`api.stats.quality`, as in `behavior`): The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels).
@@ -22,7 +22,7 @@ The Shared script function node catalogue: port types, then each category's node
 - [Stats occlusion](graph-behavior-5.md#node-behavior--api-stats-occlusion) (`api.stats.occlusion`, as in `behavior`): Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
 - [Stats lighting](graph-behavior-5.md#node-behavior--api-stats-lighting) (`api.stats.lighting`, as in `behavior`): The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes).
 - [Stats window ms](graph-behavior-5.md#node-behavior--api-stats-window-ms) (`api.stats.windowMs`, as in `behavior`): The window the times are measured over (ms).
-- [Stats audio](graph-behavior-5.md#node-behavior--api-stats-audio) (`api.stats.audio`, as in `behavior`): Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported` without Web Audio. A title screen can say "press any key" while it is
+- [Stats audio](graph-behavior-6.md#node-behavior--api-stats-audio) (`api.stats.audio`, as in `behavior`): Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported` without Web Audio. A title screen can say "press any key" while it is
 
 <a id="graph-behavior-library--display"></a>
 ## Display

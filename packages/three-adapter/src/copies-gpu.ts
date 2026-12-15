@@ -715,6 +715,8 @@ export class GpuCopySet {
     const waiting = (): THREE.Mesh[] => this.draws.filter((d) => !d.near && !d.mesh.visible && !built.has(keyOf(d.mesh))).map((d) => d.mesh);
     let held: THREE.Mesh[] = [];
     return {
+      kind: 'copies',
+      objects: () => held,
       wanted: () => {
         // Marked past the wind's reach before the precompile sees them (the mark keys their programs).
         for (const d of this.draws) this.syncWind(d);

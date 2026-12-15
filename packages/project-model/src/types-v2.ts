@@ -676,7 +676,7 @@ export interface GameplaySettings {
   render_backend?: number;
   /** Where the simulation runs in Play and the export (1 a worker, 2 the page's main thread; absent: 1). */
   sim_thread?: number;
-  /** The texture budget of Play and the export in MiB (absent: `TEXTURE_BUDGET_DEFAULT_MB`). */
+  /** An upper bound on the texture budget of Play and the export in MiB (absent: the machine's budget, at least `TEXTURE_BUDGET_DEFAULT_MB`). */
   texture_budget_mb?: number;
   /** The most frames per second Play and the export draw (30, 60, 120; absent or 0: none, the display's rate). */
   frame_rate_cap?: number;
@@ -696,6 +696,8 @@ export interface GameplaySettings {
   architecture_ship_meshes?: number;
   /** The voxel world's piece seed: which of a kit slot's meshes each piece draws (`VOXEL_PIECE_SEED_KEY`; absent: 0). */
   voxel_piece_seed?: number;
+  /** The most voxel workers a page runs (`VOXEL_WORKERS_KEY`; absent: the engine's count). It only lowers that count. */
+  voxel_workers?: number;
   /** See-through round the camera's target or the subjects a script names (0 off, 1 on; absent: off). The keys are `SEE_THROUGH_SETTING_KEYS` (see-through.ts, with their defaults and limits). */
   see_through?: number;
   /** The see-through circle's radius, a share of the view's height (absent: `SEE_THROUGH_DEFAULTS.radius`). */

@@ -49,7 +49,7 @@
  * stamp read again, its links and body following its swap), and saves
  * holding every grid's changes, restored into each grid by its id.
  */
-import { canonicalVoxelWorldRings, COLLIDER_3D_LIMITS, decodeBase64, encodeBase64, resolveVoxelWorld, validateVoxelWorldRings, type ModelErrorV2, type QualityLevelConfig, type ResolvedVoxelWorld, type VoxelWorldComponent, type VoxelWorldRings, type VoxelMaterialInfo, voxelMaterialInfos, type VoxelCoverTable, type WindConfig } from '@thirdlight/project-model';
+import { canonicalVoxelWorldRings, COLLIDER_3D_LIMITS, decodeBase64, encodeBase64, resolveVoxelWorld, validateVoxelWorldRings, type ModelErrorV2, type QualityLevelConfig, type ResolvedVoxelWorld, type VoxelWorldComponent, type VoxelWorldRings, type VoxelMaterialInfo, voxelMaterialInfos, type VoxelCoverTable, VOXEL_FAR_CACHE_BUILDING_PROBLEM, type WindConfig } from '@thirdlight/project-model';
 import {
   COLUMN_BODY_SIDE_CELLS,
   heldWetness,
@@ -106,7 +106,9 @@ import {
   type VoxelPlane,
   type VoxelRecord,
   type WorkerPool,
+  longestJobs,
   poolCounters,
+  type LongestJob,
   type PoolCounters,
   type PieceTable,
   type GridPlacement,
@@ -434,7 +436,7 @@ export interface VoxelHostStats {
   readonly propChannelBytes: number;
   /** The structure grids' stamps into the world grid (absent: none stamped): the rule, the classes' bytes, stamps waiting, the sampling steps run and their ms (a step: a row of world cells at least, more while the derive slice lasts). */
   readonly gridStamps?: { readonly rule: StructureStampRule; readonly grids: number; readonly classBytes: number; readonly pending: number; readonly samples: number; readonly sampleMs: { readonly p50: number; readonly max: number } };
-  readonly pool?: PoolCounters & { readonly workers: number; readonly queued: number; readonly queuedKinds: Readonly<Record<string, number>>; readonly inFlight: number; readonly runMs: { readonly p50: number; readonly p95: number }; readonly workerMs: { readonly p50: number } };
+  readonly pool?: PoolCounters & { readonly workers: number; readonly queued: number; readonly queuedKinds: Readonly<Record<string, number>>; readonly inFlight: number; readonly runMs: { readonly p50: number; readonly p95: number }; readonly workerMs: { readonly p50: number }; readonly longest: readonly LongestJob[] };
   /** The open regions stitched (counts, bytes held) and the derive µs of a section's regions beside its mesh and its whole derive. */
   readonly regions?: Readonly<Record<string, unknown>> & { readonly regions: number; readonly enclosed: number; readonly portals: number; readonly bytes: number };
   /** The walk graph (chunks, cells, pieces, exits, made and kept, bytes) and its queries (queued, nodes and queries served). */
@@ -481,7 +483,8 @@ export class VoxelWorldHost {
   settings: ResolvedVoxelWorld;
   /** The scene's ring distances as a script set them (the object's own until `setRings`). */
   private rings0: VoxelWorldRings;
-  private level: QualityLevelConfig | null;
+  /** The quality level the page draws at (null: none known) and the far field's GPU bytes it told (null: the tier's floor). */
+  private quality: { readonly level: QualityLevelConfig | null; readonly farGpuBytes: number | null };
   private conn: VoxelWorldConnection | null = null;
   private streamer: VoxelStreamer | null = null;
   /** The flow records last given ({@link setFlow}), handed to the streamer once it is made. */
@@ -539,7 +542,7 @@ export class VoxelWorldHost {
     private readonly materials: ReadonlyMap<number, VoxelMaterialInfo> = new Map(),
   ) {
     this.rings0 = component;
-    this.level = level;
+    this.quality = { level, farGpuBytes: null };
     const settings = resolveVoxelWorld(component, level);
     this.name = settings.world;
     this.settings = settings;
@@ -702,15 +705,18 @@ export class VoxelWorldHost {
     return collisionRingBounds({ radius: Math.min(cells(s.collision.radius), cells(s.ring.loadRadius)), height: Math.min(cells(s.collision.height), cells(s.ring.loadHeight)) });
   }
 
-  /** The quality level the page draws at (null: none known): the distances and budget follow it, without a reload. */
-  setQuality(level: QualityLevelConfig | null): void {
-    this.level = level;
+  /**
+   * The quality level the page draws at (null: none known) and the far field's GPU bytes the page holds to (null: the
+   * tier's floor): the distances and budgets follow them, without a reload.
+   */
+  setQuality(level: QualityLevelConfig | null, farGpuBytes: number | null = null): void {
+    this.quality = { level, farGpuBytes };
     this.applyRings();
   }
 
   /** Resolves the distances again and hands them to the running streamer and collision ring. */
   private applyRings(): void {
-    this.settings = withPropCells(resolveVoxelWorld({ ...this.component, ...this.rings0 }, this.level), this.conn);
+    this.settings = withPropCells(resolveVoxelWorld({ ...this.component, ...this.rings0 }, this.quality.level, this.quality.farGpuBytes), this.conn);
     if (this.streamer === null || this.disposed) return;
     applyWorldRings(this.streamer, this.settings);
     const fine = this.conn?.fineBricks ?? this.settings.fineBricks;
@@ -777,6 +783,9 @@ export class VoxelWorldHost {
   step(foci: VoxelFoci): void {
     const s = this.streamer;
     if (s === null || this.disposed) return;
+    // One Problems line a far cache build, in the backend's words: nothing is drawn past the rings until it lands.
+    const building = s.far?.buildingNote() ?? null;
+    if (building !== null) this.events.problem?.(VOXEL_FAR_CACHE_BUILDING_PROBLEM, `${building} — nothing is drawn past the near rings until it lands; the scene's ready does not wait for it`);
     // The pieces that arrived and left since the last step, in this step's `changes`.
     this.changes.reportResidency();
     const f = toCells(foci.stream);
@@ -1094,14 +1103,14 @@ export class VoxelWorldHost {
       bodies: this.bodies?.count ?? 0,
       ...(this.floors !== null ? { floors: { count: this.floors.count, ...this.floors.counters } } : {}),
       ...this.props.stats(this.grids.length),
-      ...(pool !== undefined ? { pool: { workers: pool.size, queued: pool.queued, queuedKinds: pool.queuedKinds(), inFlight: pool.inFlight, ...poolCounters(pool.stats), runMs: { p50: pool.stats.runMs.quantile(0.5), p95: pool.stats.runMs.quantile(0.95) }, workerMs: { p50: pool.stats.workerUs.quantile(0.5) / 1000 } } } : {}),
+      ...(pool !== undefined ? { pool: { workers: pool.size, queued: pool.queued, queuedKinds: pool.queuedKinds(), inFlight: pool.inFlight, ...poolCounters(pool.stats), runMs: { p50: pool.stats.runMs.quantile(0.5), p95: pool.stats.runMs.quantile(0.95) }, workerMs: { p50: pool.stats.workerUs.quantile(0.5) / 1000 }, longest: longestJobs([pool.stats.longest]) } } : {}),
       ...(m !== undefined ? { coverage: m.coverage } : {}),
       ...(this.grids.length > 0 ? { grids: gridStats(this.grids.map((g) => g.stats())) } : {}),
       ...(this.streamer !== null ? { readRing: { setM: this.streamer.readReach.sceneRing.loadRadius * VOXEL_SIZE_M, nowM: this.streamer.ring.loadRadius * VOXEL_SIZE_M, reachM: this.streamer.readReach.cells === null ? null : this.streamer.readReach.cells * VOXEL_SIZE_M } } : {}),
       ...(m !== undefined ? { stream: { reading: m.reading, decoding: m.decoding, deriving: m.deriving, damaged: m.damaged, derivedBytes: m.bytes.derived, counters: m.counters, lod: this.streamer?.mips?.lod.counters ?? null } } : {}),
       ...(regions !== null ? { regions } : {}),
       ...(this.walk !== null ? { walk: { ...this.walk.stats(), pending: this.walk.pending, bytes: this.walk.bytes, searchBytes: this.paths!.queries.bytes, queued: this.paths!.queued, ...this.paths!.queries.served, ...this.paths!.gridStatsPart() } } : {}),
-      ...(far !== undefined ? { far: { selected: far.nodes, drawn: far.drawn, pending: far.pending, jobs: far.jobs, selectMs: far.selectMs, meshUs: far.meshUs, queueMs: far.queueMs, readMs: far.readMs, pumpMs: far.pumpMs, commitMs: far.commitMs, firsts: far.firsts, counters: far.counters, gpu: far.gpu, standIns: far.standIns, seen: far.seen, fine: far.fine } } : {}),
+      ...(far !== undefined ? { far: { selected: far.nodes, drawn: far.drawn, pending: far.pending, jobs: far.jobs, selectMs: far.selectMs, meshUs: far.meshUs, queueMs: far.queueMs, readMs: far.readMs, pumpMs: far.pumpMs, commitMs: far.commitMs, firsts: far.firsts, building: far.building, counters: far.counters, gpu: far.gpu, standIns: far.standIns, seen: far.seen, fine: far.fine } } : {}),
     };
     P.end(STATS_SPAN.rest);
     return out;

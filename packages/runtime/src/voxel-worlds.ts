@@ -39,7 +39,7 @@ import { courseIndex, fallPointsIn, PROP_SAMPLES_PER_AXIS, propClearances, surfa
 import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
 import { noPathAnswer, noReachAnswer } from './voxel-paths';
-import type { NearLightReport } from './engine-stats';
+import { PROGRAMS_WAIT, programsWait, type NearLightReport } from './engine-stats';
 import { worldWaitAround } from './voxel-ready';
 import { VoxelWorldHost, type VoxelWorldPorts } from './voxel-world-host';
 import type { PortalProp } from './voxel-portals';
@@ -195,7 +195,8 @@ export class RuntimeVoxels {
   private waitSeq = 0;
   private saveSeq = 0;
   /** The quality level the page draws at (null: not reported yet). */
-  private level: QualityLevelConfig | null = null;
+  /** The quality level the page draws at (null: none known) and the far field's GPU bytes it told beside it (null: the tier's floor). */
+  private quality: { readonly level: QualityLevelConfig | null; readonly farGpuBytes: number | null } = { level: null, farGpuBytes: null };
   /** The build's voxel materials by id (frozen: scripts read them, never change them). */
   private readonly materials: ReadonlyMap<number, VoxelMaterialInfo>;
   readonly api: BehaviorVoxels;
@@ -378,10 +379,10 @@ export class RuntimeVoxels {
       const held = this.worlds.get(c.world);
       if (held !== undefined) {
         held.objects.push(e.id);
-        if (JSON.stringify(resolveVoxelWorld(c, this.level)) !== JSON.stringify(resolveVoxelWorld(held.host.component, this.level))) this.view.warn(`voxel world "${c.world}" is already loaded with other settings; "${e.id}" joins it as it is`);
+        if (JSON.stringify(resolveVoxelWorld(c, this.quality.level)) !== JSON.stringify(resolveVoxelWorld(held.host.component, this.quality.level))) this.view.warn(`voxel world "${c.world}" is already loaded with other settings; "${e.id}" joins it as it is`);
         continue;
       }
-      const host = new VoxelWorldHost(c, this.level, this.ports, this.physics, {
+      const host = new VoxelWorldHost(c, this.quality.level, this.ports, this.physics, {
         changed: (ch) => this.pending.push(ch),
         answered: (wait, resident) => this.answers.push(Object.freeze({ wait, resident })),
         nextWait: () => ++this.waitSeq,
@@ -397,6 +398,7 @@ export class RuntimeVoxels {
         warn: (m) => this.view.warn(m),
         problem: (code, m) => this.view.problem?.(code, m),
       }, () => ++this.editSeq, this.materials);
+      if (this.quality.farGpuBytes !== null) host.setQuality(this.quality.level, this.quality.farGpuBytes);
       this.worlds.set(c.world, { host, objects: [e.id] });
       this.watersDirty = true;
       this.clearsDirty ||= this.clears.size > 0;
@@ -520,7 +522,7 @@ export class RuntimeVoxels {
     let any = false;
     for (const held of this.worlds.values()) any ||= held.host.pathsQueued > 0;
     if (!any) return;
-    const left = frameBudgetMs(levelFrameBudget(this.level ?? {}), 'sim', 'pathfinding') - this.pathFrameMs;
+    const left = frameBudgetMs(levelFrameBudget(this.quality.level ?? {}), 'sim', 'pathfinding') - this.pathFrameMs;
     if (left <= 0) return;
     threadProfiler.begin(PATH_SPAN);
     const t0 = performance.now();
@@ -705,23 +707,25 @@ export class RuntimeVoxels {
   }
 
   /**
-   * The quality level the page draws at, by id (its frame stats name it):
-   * a change re-resolves every world's distances and budget, applied
-   * without a reload. An id the project's levels lack changes nothing.
+   * The quality level the page draws at, by id (its frame stats name it), and the far field's GPU bytes the page holds
+   * to on its machine beside it (null: none told, the tier's floor): a change of either re-resolves every world's
+   * distances and budgets, applied without a reload. An id the project's levels lack changes nothing.
    */
-  setQuality(id: string): void {
-    if (this.level?.id === id) return;
-    const level = qualityLevelsOf(this.ports).find((l) => l.id === id);
+  setQuality(id: string, farGpuBytes: number | null = null): void {
+    const was = this.quality;
+    if (was.level?.id === id && was.farGpuBytes === farGpuBytes) return;
+    const level = was.level?.id === id ? was.level : qualityLevelsOf(this.ports).find((l) => l.id === id);
     if (level === undefined) return;
-    this.level = level;
-    for (const held of this.worlds.values()) held.host.setQuality(level);
+    this.quality = { level, farGpuBytes };
+    for (const held of this.worlds.values()) held.host.setQuality(level, farGpuBytes);
   }
 
   /**
    * Whether the worlds the objects `ids` name (a scene's) are ready round where the game is played: each drawn round
    * its focus (the one it streams round) and shown by the page, colliding under every character, its far field in view
    * (`voxel-ready.ts`); and, where a page draws them, the light round the camera settled in a stats report the page
-   * made after it drew them (`light`). `once`: the scene was ready since its load, so the near field and the light are
+   * made after it drew them (`light`), and no program wanted or building in it (the far field's only while it is not being
+   * built). `once`: the scene was ready since its load, so the near and far fields and the light are
    * not waited for again. True when they name none.
    */
   readyFor(ids: ReadonlySet<string>, light: NearLightReport, once = false): boolean {
@@ -740,8 +744,11 @@ export class RuntimeVoxels {
     const waits = new Set<string>();
     // The latest report count at which a paged world was found drawn (-1: no page draws these worlds).
     let since = -1;
+    // Whether a named world's far field is being built: its far draws' programs, still building, are not waited for.
+    let farBuilding = false;
     for (const held of this.worlds.values()) {
       if (!held.objects.some((o) => ids.has(o))) continue;
+      if (held.host.stream?.far?.building === true) farBuilding = true;
       const at = camera ?? v.positionOf(held.objects[0]!) ?? [0, 0, 0];
       const wait = worldWaitAround(held.host, at, characters, !once);
       if (wait !== null) {
@@ -755,6 +762,7 @@ export class RuntimeVoxels {
       since = Math.max(since, held.drawnAt);
     }
     if (waits.size === 0 && since >= 0 && !(light.reports > since && light.nearSettled)) waits.add('the light round the camera and its near textures');
+    if (waits.size === 0 && since >= 0 && programsWait(light, farBuilding)) waits.add(PROGRAMS_WAIT);
     return [...waits];
   }
 

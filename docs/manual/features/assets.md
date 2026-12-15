@@ -242,8 +242,9 @@ the file's metadata and its mip tail (every level up to 128 px, one small
 request), draws with it at once, and reads larger levels one at a time as the
 texture's size on screen asks for them, inside the project's **texture
 budget** (Project settings → Quality → Rendering → *Texture budget*, `texture_budget_mb`,
-1–65,536 MiB, default 512: Unity's default, which a mid-range laptop's shared
-GPU memory holds with room to spare). When the budget is full the
+1–65,536 MiB, an upper bound; absent, the machine's budget: at least 512 MiB,
+Unity's default, which a mid-range laptop's shared GPU memory holds with room
+to spare, and up to four times that on a machine that reports more memory). When the budget is full the
 least-needed levels go first: levels nothing on screen needs now, then the
 textures furthest from the camera. Textures that do not stream count against
 the budget but are never dropped; the tails always stay.

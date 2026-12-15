@@ -246,8 +246,10 @@ export interface TextureStreamingObservation {
 }
 
 export interface TextureStreamerOptions {
-  /** The texture budget (bytes). */
+  /** The texture budget (bytes; at most `boundBytes`). */
   readonly budgetBytes: number;
+  /** The project's upper bound on the budget (`texture_budget_mb`, bytes; absent or null: none): {@link TextureStreamer.setBudget} never passes it. */
+  readonly boundBytes?: number | null;
   /**
    * Bytes of every decoded texture of the page, streamed ones counted once
    * at their resident size (the resource manager's `texture` total, kept in
@@ -289,6 +291,7 @@ export interface TextureStreamer {
    * `userData.tlBatch`, is not).
    */
   update(scene: THREE.Object3D, camera: THREE.Camera, heightPx: number, force?: boolean, also?: Iterable<THREE.Object3D>): void;
+  /** The budget (bytes): the quality level's on the page's machine, under the project's bound. */
   setBudget(bytes: number): void;
   observe(): TextureStreamingObservation;
   /** Levels loads in flight or waiting (tests wait for them). */
@@ -348,7 +351,8 @@ function streamedOf(m: THREE.Material, out: AnyStreamed[]): void {
 }
 
 export function createTextureStreamer(options: TextureStreamerOptions): TextureStreamer {
-  let budget = Math.max(0, options.budgetBytes);
+  const bound = options.boundBytes ?? Infinity;
+  let budget = Math.max(0, Math.min(bound, options.budgetBytes));
   const now = options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
   const inFlight = Math.max(1, options.inFlight ?? 2);
   const interval = options.intervalMs ?? 100;
@@ -642,7 +646,9 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
     },
 
     setBudget(bytes) {
-      budget = Math.max(0, bytes);
+      const next = Math.max(0, Math.min(bound, bytes));
+      if (next === budget) return;
+      budget = next;
       lastUpdate = -Infinity;
     },
 

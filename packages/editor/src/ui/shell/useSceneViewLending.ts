@@ -28,7 +28,8 @@ export interface SceneViewLending {
   resize(): void;
 }
 
-export function useSceneViewLending(homeRef: RefObject<HTMLDivElement | null>, viewportRef: RefObject<Viewport | null>): SceneViewLending {
+/** `onLent` hears when the canvas is lent and given back (a stable callback: a state setter). */
+export function useSceneViewLending(homeRef: RefObject<HTMLDivElement | null>, viewportRef: RefObject<Viewport | null>, onLent: (on: boolean) => void = () => undefined): SceneViewLending {
   return useMemo(
     () => ({
       borrow: (host: HTMLElement, use: LendingUse = 'look') => {
@@ -38,6 +39,7 @@ export function useSceneViewLending(homeRef: RefObject<HTMLDivElement | null>, v
         canvas.setAttribute('data-lent', use);
         host.appendChild(canvas);
         viewportRef.current?.setLent(true);
+        onLent(true);
         viewportRef.current?.resize();
         return () => {
           const lent = host.querySelector(SCENE_CANVAS);
@@ -46,11 +48,12 @@ export function useSceneViewLending(homeRef: RefObject<HTMLDivElement | null>, v
             home.appendChild(lent);
           }
           viewportRef.current?.setLent(false);
+          onLent(false);
           viewportRef.current?.resize();
         };
       },
       resize: () => viewportRef.current?.resize(),
     }),
-    [homeRef, viewportRef],
+    [homeRef, viewportRef, onLent],
   );
 }

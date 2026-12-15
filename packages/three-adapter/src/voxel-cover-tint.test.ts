@@ -10,7 +10,7 @@ import { COVER_FADE_START, coverReachOf, DEFAULT_QUALITY_LEVELS, resolveVoxelWor
 
 import { coverShare, coverShrinkAt, planCover } from './cover-placement';
 import { COVER_GRAZE_FULL_NV, COVER_GRAZE_NONE_NV, coverGrazeAt, coverTintAt, coverTinted, coverTintIndex, CoverTintNodes, coverTintWord, writeCoverTints, type CoverTint } from './voxel-cover-tint';
-import { COVER_TINT_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS } from './voxel-surface-sets';
+import { COVER_TINT_BLOCK, MEAN_BLOCK, ORM_MEAN_BLOCK, QUARTER_LAYER_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS } from './voxel-surface-sets';
 
 const low = resolveVoxelWorld({ world: 'w' }, DEFAULT_QUALITY_LEVELS.find((l) => l.id === 'low')!).draw;
 /** A grass dressing's cover at low: its own default 40 m under the world's 45.25 m. */
@@ -128,7 +128,9 @@ describe('cover shrinks to nothing at its reach', () => {
 
 describe("the table's tint block", () => {
   it('is its own block after the means, a texel a material: colour, share and reach read back from its word', () => {
-    expect(COVER_TINT_BLOCK).toBe(TABLE_BLOCKS - 1);
+    expect(COVER_TINT_BLOCK).toBeGreaterThan(MEAN_BLOCK);
+    expect(COVER_TINT_BLOCK).toBeLessThan(TABLE_BLOCKS);
+    expect([QUARTER_LAYER_BLOCK, ORM_MEAN_BLOCK, ORM_MEAN_BLOCK + 1, ORM_MEAN_BLOCK + 2]).not.toContain(COVER_TINT_BLOCK);
     const data = new Float32Array(TABLE_BLOCKS * TABLE_BLOCK_ENTRIES * 4).fill(7);
     const tints = new Map<number, CoverTint>([[5, { rgb: grass, share: 0.62, reachM: 40 }], [4095, { rgb: ground, share: 1, reachM: 10000 }]]);
     const range = writeCoverTints(data, tints);

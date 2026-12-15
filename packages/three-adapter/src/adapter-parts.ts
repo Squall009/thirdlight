@@ -24,6 +24,7 @@ import type { LightmapSet } from './lightmaps';
 import type { SceneLights } from './lights-shadows';
 import type { OcclusionCuller } from './occlusion';
 import type { PrecompileGate } from './precompile-gate';
+import type { ProgramsAfterReady } from './programs-after-ready';
 import type { ProbeLightingHost } from './probe-grids';
 import type { QualityControl } from './quality-control';
 import type { RenderControl } from './render-control';
@@ -75,6 +76,8 @@ export interface AdapterParts {
   readonly isolation: IsolationView;
   readonly occlusion: OcclusionCuller;
   readonly precompile: PrecompileGate;
+  /** Programs drawn frames built after the host's scenes were ready (counted by material and pass). */
+  readonly afterReady: ProgramsAfterReady;
   readonly qualityControl: QualityControl;
   readonly renderControl: RenderControl;
   readonly gpuTiming: GpuTiming;
@@ -87,5 +90,6 @@ export interface AdapterParts {
   /** An entity's look, material or flags changed outside its realization: its meshes are grouped again. */
   regroupEntity(entityId: string): void;
   /** The scene as the frame would draw it, compiled. */
-  compileFrame(renderer: AnyRenderer): Precompile;
+  /** The scene compiled as the frame would draw it, or (`objects`) those alone. */
+  compileFrame(renderer: AnyRenderer, objects?: readonly THREE.Object3D[]): Precompile;
 }

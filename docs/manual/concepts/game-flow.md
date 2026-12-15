@@ -26,19 +26,27 @@ few engine tools. This keeps the engine usable for any kind of game.
   drawn round the camera's focus (every chunk within 16 m at full detail, and
   drawn by the page in a frame it presented, not only sent to it), its light round the camera has
   settled (the light volume within about 8 m lit; nothing to wait for where
-  the quality level draws no light volume), it collides under every
-  character, and it has its far field in view (a far cache still being built
-  holds this). A scene with no voxel world is ready when loaded.
+  the quality level draws no light volume), the page has built the shader
+  programs it will draw them with (none still wanted or building, so the
+  first frames after ready do not stall on one: a loading screen held on
+  ready covers the builds, a second or two more the first time in a browser
+  session), it collides under every
+  character, and it has its far field in view. A far cache the editor's
+  backend is still building (after a world's format changed, it can take
+  minutes) does not hold the scene: it is ready without it, nothing is drawn
+  past the near rings until the cache lands, and Problems says so once
+  (`voxel_far_cache_building`, with the backend's words: columns written,
+  paused). A scene with no voxel world is ready when loaded.
   Only what can be drawn is waited for: a camera outside a world's box waits
   for the box's nearest chunk only while it is within the world's load ring,
   a character outside the world waits for nothing, and a world that could not
   be opened (a warning says why) holds nothing up.
   The light farther off may still be settling (`ctx.lighting.settled`).
-  Once a scene was ready after its load (or reload), the near field and the
-  light are not waited for again: an edit or a lamp change beside the camera
-  makes the light there settle again, and the flag stays true meanwhile, so a
-  loading screen bound to it does not flash while a player digs (collision
-  under the characters and the far field are still asked each time). A light
+  Once a scene was ready after its load (or reload), the near field, the far
+  field and the light are not waited for again: an edit or a lamp change
+  beside the camera makes the light there settle again, and the flag stays
+  true meanwhile, so a loading screen bound to it does not flash while a
+  player digs (collision under the characters is still asked each time). A light
   brick that cannot get a slot in the light volume (its pool full round the
   camera) is not waited for.
   **Every load waits for its scene to be ready** (`waitReady` is true unless
@@ -49,7 +57,8 @@ few engine tools. This keeps the engine usable for any kind of game.
   30 s of game time: past that the transition ends anyway, and the run reports
   `scene_ready_timeout` (a warning in the log, a line in Problems) naming what
   it still waited for (the world opening, near chunks drawn round the focus,
-  collision under a player, the far field, the light round the camera).
+  collision under a player, the far field, the light round the camera, the
+  shaders: `programs`).
   `waitReady: false` ends the transition as the scene arrives.
 - **The start scene behind a loading screen.** The start scenes are in at
   Play's start with no load of their own; they are held the same way: from

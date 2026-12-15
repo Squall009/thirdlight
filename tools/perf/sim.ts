@@ -119,7 +119,7 @@ export async function runSim(input: SimInput): Promise<SimResult> {
   const start: string[] = content.startScenes.filter((id: string) => id !== later);
   if (later !== undefined) scenes[later] = scenes[later]!.filter((e: Any) => e.components?.light === undefined);
   const entities = start.flatMap((id) => scenes[id]!);
-  const settings: Any = Object.fromEntries(M2_SETTINGS_KEYS.map((k: Any) => [k.key, k.default]));
+  const settings: Any = Object.fromEntries(M2_SETTINGS_KEYS.filter((k: Any) => k.default !== undefined).map((k: Any) => [k.key, k.default]));
   for (const [k, v] of Object.entries(content.settings ?? {})) if (typeof v === 'number') settings[k] = v;
 
   if (!entities.some((e) => e.components?.controller !== undefined)) throw new Error('the project has no player (controller)');

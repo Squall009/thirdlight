@@ -6,7 +6,7 @@
  * placing probes, preparing a loaded scene, making stored scatter's sets,
  * reading far fine nodes' blocks, putting voxel ground cover's point sets
  * where their rows are drawn from, drawing a model's impostor atlas, filling fog's density window from the gas
- * parts) asks the arbiter how many
+ * parts, writing the voxel material pool's levels) asks the arbiter how many
  * milliseconds it may spend in this frame or update, instead of keeping a
  * constant of its own; the profiler's budget table shows them beside the
  * categories they are spent in.
@@ -24,7 +24,7 @@
 import type { SpanCategory } from './profiler';
 
 /** The time slices the arbiter hands out. */
-export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow', 'farRecolour', 'netSpawn'] as const;
+export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow', 'farRecolour', 'netSpawn', 'voxelMaterialUpload'] as const;
 export type FrameSliceId = (typeof FRAME_SLICE_IDS)[number];
 
 /** One slice: a share of the frame interval, or fixed milliseconds; the budget category it is spent in, and the thread it runs on. */
@@ -59,7 +59,11 @@ export interface FrameSlice {
  * networked copies a server asks for 2 ms a step (a crowd arriving with a map
  * is hundreds of copies: spread over steps, never one step's whole frame). The
  * spawn queue spends it by the copies' measured cost, not by a clock, so a
- * replay releases the same copies in the same steps.
+ * replay releases the same copies in the same steps. The voxel material
+ * pool's level writes take 6 % of the frame interval (2 ms of a 30 Hz frame:
+ * about the 4 MiB a frame they wrote before they asked, at the low tier's
+ * bytes a millisecond); a 4K level is then written in row bands over a few
+ * frames, never 16 MiB in one.
  */
 export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = Object.freeze({
   voxelBatch: Object.freeze({ category: 'voxelApply', thread: 'page', share: 0.25 }),
@@ -80,6 +84,7 @@ export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = 
   fogWindow: Object.freeze({ category: 'voxelApply', thread: 'page', ms: 1 }),
   farRecolour: Object.freeze({ category: 'voxelApply', thread: 'page', ms: 4 }),
   netSpawn: Object.freeze({ category: 'other', thread: 'sim', ms: 2 }),
+  voxelMaterialUpload: Object.freeze({ category: 'voxelApply', thread: 'page', share: 0.06 }),
 } satisfies Record<FrameSliceId, FrameSlice>);
 
 /** A slice as a reader of the arbiter gets it: its milliseconds at the interval it was asked at. */

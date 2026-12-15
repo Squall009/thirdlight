@@ -227,6 +227,11 @@ export class StampedDrawCut {
     return h;
   }
 
+  /** Whether a realized object is stamped (its model drawn where its cells are not). */
+  isCandidate(id: string): boolean {
+    return this.candidates.has(id);
+  }
+
   /** An object went. */
   released(id: string): void {
     this.candidates.delete(id);

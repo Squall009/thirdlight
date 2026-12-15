@@ -9,7 +9,8 @@ import { memoryBudgetBytes, voxelPoolSlotEdge, voxelPoolSlots, type QualityLevel
 
 import * as THREE from 'three';
 
-import { placedUse, VOXEL_POOL_MAX_LAYERS, WorldLooks, type WorldLooksHost } from './voxel-world-looks';
+import { placedUse, VOXEL_POOL_UPLOAD_BYTES, voxelPoolUploadBytes, WorldLooks, type WorldLooksHost } from './voxel-world-looks';
+import { VOXEL_POOL_MAX_LAYERS } from './voxel-material-levels';
 import type { VoxelLookRecord } from './voxel-material-looks';
 
 const RECORDS = [{ materialId: 'brick', shader: 'standard', params: {}, voxel: { id: 15, use: 'construction', surfaces: { wall: { albedo: 'brick-a', normal: 'brick-n' } } } }] as unknown as VoxelLookRecord[];
@@ -50,8 +51,9 @@ describe('WorldLooks and the material pool', () => {
     expect(looks.pool!.opts.slotEdge).toBe(edge);
     // No file opened yet: the slots counted at the level's edge (the fewest).
     expect(looks.pool!.stats.slots).toBe(voxelPoolSlots(memoryBudgetBytes(level, 'voxelMaterials'), edge, 1, VOXEL_POOL_MAX_LAYERS));
-    // The near material's albedo and normal asked for their slots (it has no ORM), the albedo once more for its mean.
-    expect(asked.sort()).toEqual(['albedo:brick-a', 'albedo:brick-a', 'normal:brick-n']);
+    // The near material's albedo asked for its quarter and full slots, its normal for its slot (it has no ORM), the
+    // albedo once more for its mean.
+    expect(asked.sort()).toEqual(['albedo:brick-a', 'albedo:brick-a', 'albedo:brick-a', 'normal:brick-n']);
     looks.frame(33);
     expect(looks.pools).toBe(1);
     level = { ...level, voxelTexelDensity: 256 } as QualityLevelConfig;
@@ -89,11 +91,20 @@ describe('WorldLooks and the material pool', () => {
     expect(looks.pool!.stats.slots).toBe(2);
     const full = problems.filter(([c]) => c === 'voxel_pool_full');
     expect(full).toHaveLength(1);
-    expect(full[0]![1]).toMatch(/full: 2 near textures past its 2 slots/);
+    expect(full[0]![1]).toMatch(/full: 2 near textures past its 2 quarter slots/);
     const refused = problems.filter(([c]) => c === 'voxel_map_refused').map(([, m]) => m);
     expect(refused.length).toBeGreaterThan(0);
     expect(new Set(refused).size).toBe(refused.length);
     expect(refused[0]).toMatch(/voxel albedo texture "t\d" draws its mean colour: its file does not read or transcode/);
+  });
+
+  it('gives the pool its bytes a frame from the voxelMaterialUpload slice and the tier\'s bytes a millisecond', () => {
+    // Low at its 30 Hz cap: the 4 MiB a frame the pool wrote before the slice; an unknown interval is the slowest cap's.
+    expect(voxelPoolUploadBytes('low', 1000 / 30)).toBe(VOXEL_POOL_UPLOAD_BYTES);
+    expect(voxelPoolUploadBytes('low', null)).toBe(VOXEL_POOL_UPLOAD_BYTES);
+    // A faster cap gives a shorter slice; a faster tier more bytes a millisecond.
+    expect(voxelPoolUploadBytes('low', 1000 / 60)).toBe(VOXEL_POOL_UPLOAD_BYTES / 2);
+    expect(voxelPoolUploadBytes('high', 1000 / 60)).toBe(VOXEL_POOL_UPLOAD_BYTES);
   });
 
   it('places a structure grid\'s drawn surfaces where its world draws them (its root\'s yaw and place)', () => {

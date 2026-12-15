@@ -174,10 +174,21 @@ world page alike). **Textures stream in by distance**: the textures of the
 materials near the camera (and ahead of it when it moves) are loaded into a
 pool of slots, smallest mip levels first, so a surface first shows its
 material's colour times its texture's average colour, then sharpens; a
-texture far away leaves its slot for a nearer one. The pool's size comes
-from the quality level's memory, never from how many materials a project
-has: a place where more textures are near than fit draws the rest in their
-average colours, counted in the worlds' diagnostics (`materialPool`) and
+texture far away leaves its slot for a nearer one. Each texture in reach
+holds a small copy of its colour map (a quarter of the slot's side); the
+nearest that the memory allows also hold the whole set (colour, normal and
+ORM maps). Beyond about 64 m every material draws its small copy (on screen
+it is already smaller than that), with its ORM's average (a metal stays a
+metal), the normal and ORM maps fading out between 64 m and 96 m; the far
+field draws the small copy too. Walking up to a material loads its whole set
+and it sharpens within a second or two; one walked away from drops back to
+its small copy. So hundreds of 4K materials fit, and every material near the
+camera is at full size as long as the memory holds their sets. Textures load a little each frame, in bands, so a
+large one never stalls a frame. The pool's size comes
+from the quality level's memory (grown on a machine with more:
+[budgets follow the machine](../../concepts/streaming-and-budgets.md)),
+never from how many materials a project has: a place where more textures are near than even their small copies fit
+draws the rest in their average colours, counted in the worlds' diagnostics (`materialPool`) and
 named once in Problems (`voxel_pool_full`). A texture that cannot be drawn
 (unreadable, not square, another GPU format) draws its average colour and is
 named in Problems (`voxel_map_refused`; a KTX2 that is not square, or whose
@@ -195,8 +206,12 @@ textures near the camera down to its **Voxel texel density**
 powers of two; else its lighting tier's: low and medium 512, high 1024
 texels a metre), so a 4096² set is drawn from its 2048² level at low and
 medium and whole at high, reading only the levels it draws. Changing the
-level while the game runs remakes the pool at the new size, without a
-reload. Play, an export, the Scene view and the voxel world page
+level while the game runs keeps what is drawn: a level of smaller detail
+draws the textures already in memory at its own size, fetching nothing
+again; one of larger detail fills its larger copies in the background,
+smallest levels first, while the old ones still draw, switches to them once
+every texture near the camera has its small levels in, then sharpens in
+place. No frame draws without textures, and nothing reloads. Play, an export, the Scene view and the voxel world page
 (`?quality=low|medium|high`) draw the same way. A build ships each set's
 files cut into their mip levels, as it ships any streamed texture.
 

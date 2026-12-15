@@ -26,6 +26,8 @@ import * as THREE from 'three';
 import { abs, cameraFar, cameraPosition, clamp, densityFogFactor, dot, exp, float, Fn, length, max, min, mix, normalize, output, positionLocal, positionWorld, pow, rangeFogFactor, renderGroup, select, uniform, vec4 } from 'three/tsl';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 
+import { heldDraw } from './quality-programs';
+
 /** TSL nodes are loosely typed here (three's node typings are generic-heavy); values stay three objects. */
 type N = any;
 
@@ -138,7 +140,7 @@ export function createHeightFog(scene: THREE.Scene): HeightFog {
     dome.renderOrder = Number.MAX_SAFE_INTEGER;
     dome.matrixAutoUpdate = false;
     dome.raycast = () => undefined;
-    scene.add(dome);
+    scene.add(heldDraw(dome));
   };
   const disposeDome = (): void => {
     if (dome === null) return;

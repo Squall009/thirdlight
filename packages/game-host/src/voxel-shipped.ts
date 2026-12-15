@@ -14,7 +14,7 @@
  * voxel workers (the sea job), where the frames are decoded anyway.
  */
 import type { VoxelWorldConnection, VoxelWorldOpenOptions, VoxelWorldPorts } from '@thirdlight/runtime';
-import { chunkGrid, farSeaSource, regionFilesColumns, decodeSeaMask, type SeaMask, type SeaSpec, defaultVoxelWorkers, eventTargetWorker, gridChunkExtent, SEA_COMPOSE_JOB, SeaChunkSource, shippedChunkSource, shippedFarSource, shippedSeaMask, shippedVoxelWorldsProblem, STREAM_POOL_SETTINGS, WorkerPool, type ChunkSource, type PoolWorker, type RegionChunkRead, type SeaColumnInput, type ShippedVoxelWorld } from '@thirdlight/voxel';
+import { chunkGrid, farSeaSource, regionFilesColumns, decodeSeaMask, type SeaMask, type SeaSpec, pageVoxelWorkers, eventTargetWorker, gridChunkExtent, SEA_COMPOSE_JOB, SeaChunkSource, shippedChunkSource, shippedFarSource, shippedSeaMask, shippedVoxelWorldsProblem, STREAM_POOL_SETTINGS, WorkerPool, type ChunkSource, type PoolWorker, type RegionChunkRead, type SeaColumnInput, type ShippedVoxelWorld } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
 import { bufferResolver, type SceneCatalogIo } from './scene-catalog';
 
@@ -29,7 +29,7 @@ export interface ShippedVoxelPortsOptions {
   readonly workerUrl: string;
   /** Starts one voxel worker some other way (Node tests); default a browser `Worker` of `workerUrl`. */
   readonly createWorker?: () => PoolWorker;
-  /** Derive workers a world (default {@link defaultVoxelWorkers}). */
+  /** Derive workers a world, a pool of exactly this many (Node tests); absent: a share of the page's budget (`pageVoxelWorkers`). */
   readonly workers?: number;
 }
 
@@ -49,7 +49,8 @@ export function shippedVoxelPorts(o: ShippedVoxelPortsOptions): VoxelWorldPorts 
       if (w === undefined) throw new Error(`voxel world ${world} is not part of this build`);
       const regions = shippedChunkSource(w, async (f) => new Uint8Array(await read(f.digest)));
       const create = o.createWorker ?? (() => eventTargetWorker(new (globalThis as unknown as { Worker: new (url: string, options: { name: string }) => Parameters<typeof eventTargetWorker>[0] }).Worker(o.workerUrl, { name: `thirdlight-voxels ${world}` })));
-      const pool = new WorkerPool({ size: o.workers ?? defaultVoxelWorkers(), create, script: o.workerUrl, ...STREAM_POOL_SETTINGS });
+      const settings = { create, script: o.workerUrl, ...STREAM_POOL_SETTINGS };
+      const pool = o.workers !== undefined ? new WorkerPool({ ...settings, size: o.workers }) : pageVoxelWorkers.open(settings);
       const sea = await shippedSea(w, options, read).catch((e: unknown) => {
         pool.close();
         throw e;

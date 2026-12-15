@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import type { EnvironmentBlendView } from '@thirdlight/runtime';
+import { memoryBudgetBytes } from '@thirdlight/project-model';
 
 import { adapterDiagnostics } from './adapter-diagnostics';
 import type { AdapterFrame } from './adapter-frame';
@@ -19,6 +20,7 @@ import { gpuPassHides } from './gpu-pass-hides';
 import type { LightingBakeLike, LightmapSet } from './lightmaps';
 import { entityOfObject } from './render-graph';
 import type { ScenePreparations } from './scene-preparation';
+import { programsStateOf } from './program-warmer';
 import { PaintChannelView } from './vertex-paint-channel-view';
 import { PATH_PAINT_ENTITY_KEY } from './vertex-paint-paths-view';
 
@@ -68,6 +70,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
   function dispose(): { ok: true; alreadyDisposed?: true } {
     if (state.disposed) return { ok: true, alreadyDisposed: true };
     state.disposed = true;
+    p.afterReady.dispose();
     channelView?.dispose();
     p.isolation.dispose();
     p.gpuLoad.dispose();
@@ -127,14 +130,18 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     setQuality: (level: QualityLevel | null): boolean => p.qualityControl.choose(level),
     qualityLevel: (): QualityLevel => p.qualityControl.level().id,
     qualityLevelSettings: () => p.qualityControl.level(),
+    pageMemory: () => p.qualityControl.memory,
+    farGpuBudgetBytes: () => memoryBudgetBytes(p.qualityControl.level(), 'farGpu', p.qualityControl.memory.machine()),
     materialLibrary: () => p.materials.library,
     underwaterEye: () => p.materials.library?.fluid.underwater.eye ?? null,
     qualityFrameRateCap: () => p.qualityControl.level().frameRateCap ?? null,
     lightingState: () => {
       const light = p.surfaceLight;
       const starting = state.disposed || p.renderer.backend === null;
-      return { tier: p.qualityControl.tier(), live: light?.live === true, settled: !starting && (light === null || light.settled) };
+      return { tier: p.qualityControl.tier(), live: light?.live === true, settled: !starting && (light === null || light.settled), programs: programsStateOf(p.precompile.idle(), p.level.warmer.stats()) };
     },
+    warm: (d) => p.level.warmer.add(d),
+    scenesReady: (ready) => p.afterReady.setReady(ready),
     localLights: () => p.clusters.lights,
     takeGpuTime: () => p.gpuTiming.take(),
     gpuPasses: () => p.gpuTiming.lastPasses(),

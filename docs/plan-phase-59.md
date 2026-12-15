@@ -1,6 +1,6 @@
 # Plan — phase 59: streaming without hitches
 
-**Status: PROPOSED 2026-12-15, waiting for the owner's approval.** Written from a read of main `76d00c97` (fix batch 7
+**Status: APPROVED 2026-12-15 by the owner with all §7b defaults; building on branch `phase-59`.** Written from a read of main `76d00c97` (fix batch 7
 merged and deployed). The format and protocol questions (§7a) went to the independent reviewer, the owner's delegate for
 them (register 2026-12-07): approve with changes (§9, binding; its order and rules win over §5 where they differ). The owner answers only §7b. Lean run rules apply
 (owner 2026-12-10): one `tools/gate.sh check` before the merge, no close review, acceptance page, pictures or perf
@@ -166,8 +166,8 @@ the system's memory and the GPU driver's report (`os.totalmem`, Electron `app.ge
 |---|---|---|---|
 | F1 | `voxelWorkers` (integer ≥ 1, optional): the most voxel workers a page uses | project manifest settings (canonicalizer field by field) | none: absent = the engine default |
 | F2 | A derive job for a load sent as section jobs; the worker's reply adds `workerStartUs` (its clock at start) | `stream-job.ts` (sections exist in v1) | none: `STREAM_JOB_VERSION` stays 1, the field is optional |
-| F3 | The material table's slot value gains a class bit (full or quarter edge); a map has two arrays | three-adapter material table (GPU data, never stored) | none on disk; the shader reads two arrays a map (texture units: `texture-unit-guard.ts`) |
-| F4 | Ready's conditions add "programs warmed"; diagnostics `programsAfterReady`, the pool's `bands`, `growSteps`, `classMoves` | runtime ready, `tl_diagnostics` | none: game-visible only as ready arriving later |
+| F3 | The material table gains add-only blocks: the quarter albedo layer per side and each side's ORM mean (three); the albedo has two arrays (full and quarter edge), normal and ORM one | three-adapter material table (GPU data, never stored) | none on disk; the near surface binds four arrays (15 units, 16 with decals), the far shade the quarter albedo alone (14) |
+| F4 | Ready's conditions add "programs warmed"; diagnostics `programsAfterReady`, the pool's `bands`, `growSteps`, `classMoves` (two albedo classes built, rules 50–61: `promotions`, `demotions`, `quarterPlanned`, `fullPlanned`) | runtime ready, `tl_diagnostics` | none: game-visible only as ready arriving later |
 | F5 | `voxelMaterialUpload` in `FRAME_SLICE_IDS` / `FRAME_SLICE_DEFAULTS`; `QUALITY_HOLD_MS` | `shared/frame-arbiter.ts`, `adapter-types.ts` | none: constants |
 
 No change to the voxel map files on disk: they are already KTX2 with mip parts read smallest first
@@ -387,26 +387,476 @@ checks. Disk: the bench world's cache, kept.
       Node test: the URL carries only the two bucketed integers, nothing when unknown; a check that no file outside
       `quality-levels.ts` imports the four rows' tier constants.
 
+- 2026-12-15 (builder, 59.0): three.js check: npm's latest `three` is 0.187.0, the version pinned; no newer release,
+  nothing to assess, no update.
+- 2026-12-15 (builder, 59a.1): a job's level is the `PoolJob`'s optional `level`, else its input's `level` (derive,
+  far mesh), else 0; the mip producer names it (its input has none). `workerStartUs` is the worker's wall clock
+  (`timeOrigin + now`, µs) so the page places the job span where it ran. The digest carries the list through the sim
+  worker's `PoolQueues` (at most `LONGEST_JOBS_SHOWN` = 6), no new message.
+
+- 2026-12-15 (builder, 59.0, rule 2): **the owner's "about 30 s" was not `SCENE_READY_WAIT_S`.** At his session TOP's
+  director loaded `scene-argent` with `waitReady: false` (its `index.ts` at c28af31 / d92c157; waitReady came at
+  3e5a646, after I-7 was filed) and Argent is no start scene, so no ready wait ran and no `scene_ready_timeout` could
+  fire; the 30 s is the world streaming (I-7: ~25 s headless, queue full) plus the stalls (W12). Unproven on his
+  machine beyond that: no profile of that entry names a ready wait. On the demo the timeout does fire when the far
+  cache is being rebuilt (format 6 → 7: ~15 min here): it names **"the far field"** (`worldWaitAround`: the far
+  index never resolves while the cache builds, `firsts.index` null, 0 reads). Not built (it reverses the ready rule
+  "a far cache still being built holds this until it lands"): for the lead, D1550 — hold for the far field only once
+  its index is read; a cache under construction releases ready (unit: a far source whose `index()` stays pending →
+  ready true once near/collision are; one that resolves → waits for `firsts.drawn` as today). TOP now waits on ready,
+  so an editor Play after a world rebuild could hit it.
+- 2026-12-15 (builder, 59.0, before reading): demo `echo-watershed-survey`, editor Play on staging, WebGPU, Iris Xe,
+  1280×720, vsync (the display cap), one play each, far cache current (rebuilt first); load 5–35 (shared host).
+  Low at the project's own level (nothing written), high pinned in the page (`--pin-quality`: the demo's stored
+  presets are ids, which `setEnvironment` refuses, so the tier was not written); high needed a 12 GiB scope (7 GiB
+  OOM-killed the browser). Files `~/.cache/thirdlight-voxel-bench/play-start/demo-{low-switch-2,high}.json`. Bench
+  additions (no production path): play-start `--folder`, `--pin-quality`, `--switch`, long frames, animation-frame
+  gaps, the digest's longest jobs, the ready timeout's text (`play-quality-switch.ts`). Ready's own time is not
+  exposed to a bench (only "before 30 s": no timeout logged).
+- 2026-12-15 (builder, 59c.0 trace, rules 17/18): low → high → low in the same play (results below). **The long
+  freezes are programs built synchronously inside the draw** ("two-pass first render": 4.2 s and 2.1 s frames on the
+  way up, one 8.5 s frame on the way down) **plus, on the way down, the precompile holding the present until it gave
+  up at `PRECOMPILE_WAIT_MS`** (sampled running 2–18 s, `gaveUp` +1, `failed` +1; 20 of 169 frames drawn over 36 s,
+  9.9 s the longest stretch with none). The way up ran no precompile at all (runs unchanged), so its builds all landed
+  in frames. The material pool was disposed both ways (voxelMaterials 0 B after the switch, refilled 64 → 128 MiB in
+  ~14 s at low). Light volume and surface light stayed small (< 30 ms over each switch; no atlas span exists), the sun field
+  ~250 ms on the way down; the
+  static shadow map 139 ms up / 448 ms down (one 403 ms frame); re-derives 2.3 s of "voxel draws made" with the queue
+  at 252. **Why a level change rekeys (rule 17):** low caps shadow maps at 2048, high has no cap, so `setLimits`
+  replaces the casting suns (`replaceLight`: a map's size is fixed when made); three's `LightsNode.customCacheKey`
+  hashes `light.id`, so every lit material's program key changes; high also adds post stages (bloom, SSAO). Resizing
+  the existing light's shadow map in place (keeping its id) would leave the lit programs' keys alone. Rule 18: the
+  freeze is not `compileAsync`'s task alone (its sync part is outside the profiled spans); the builds in the draw come
+  first, so 59c.2 must make the switch want its precompile before the frame that draws the new state.
+
+- 2026-12-15 (independent reviewer, D1550): **approve with changes**, binding; the trigger "index not yet read" refused
+  (a pending index is every load's normal state; shipped games would lose their far wait).
+  36. The source states the build: optional `building?(): boolean` on `FarNodeSource`; `rangeFarSource` sets it on a
+      202 `far_cache_building`, clears it when the manifest arrives; region and shipped sources do not implement it.
+  37. `FarField.holdsReady` (getter), asked by `worldWaitAround` instead of `firsts.drawn`: false when the source is
+      building, `problem !== null`, `enabled === false`, or the index is read with nothing selectable; else
+      `firsts.drawn === null`. A pending index on a source not building still holds (shipped games unchanged).
+  38. No latch: a build landing while the scene still waits holds again until drawn; once ready, a later build never
+      drops ready.
+  39. No `scene_ready_timeout` for a building cache: one Problem per world per build, code `voxel_far_cache_building`
+      (the exporter's), the backend's own words (columns written, paused), cleared when the index lands; no
+      `WorldReadyWait` member; `building` in `FarField.metrics()` and host stats only, no `ctx.scenes` state.
+  40. No stand-in from a stale cache while building (no second read path); past the rings is empty until the index lands.
+  41. Built before 59d.2; 59d.2's program wait does not count far-draw programs of a far field released for building
+      (they warm when the index lands, counted in `programsAfterReady`). `SCENE_READY_WAIT_S` stays 30.
+  42. Unit tests in `packages/runtime` with a real `VoxelStreamer` and `FarField` over a test source (building + pending
+      → ready, no timeout, one Problem; lands → draws, Problem clears, ready never false; not building + pending →
+      waits, names "the far field"; rejected index and `enabled: false` → ready); `rangeFarSource` against a real
+      backend over HTTP answering 202 then 200. Docs (`voxel-engine.md` §4 "Ready", `voxel-ready.ts` header, a manual
+      line on the Problem) in the same commit; D1550 fixed naming the two extra holds.
+- 2026-12-15 (builder, D1550): the backend's words reach the page through a second optional source member,
+  `buildingWords?(): string | null`, beside rule 36's `building?()`; the per-build note lives on the far field
+  (`buildingNote()`, the host's class is at its member limit). "Cleared when the index lands" is the far field's state
+  (`building` false in metrics and host stats, the note re-armed): Play's Problems log is append-only, one line a kind
+  and Play (runtime faults, backend), so the line stays and a second build in the same Play is not written again. The
+  far field is asked only until the scene's first ready (rule 38's "never drops ready"), as the near field and light are.
+  An index read with no node counts as "nothing selectable".
+- 2026-12-15 (builder, 59a.2): F1's setting is stored as `voxel_workers` (the settings registry's keys are snake
+  case: `voxel_piece_seed`, `texture_budget_mb`), default and max `VOXEL_WORKERS_CAP` (12), min 1; it is the cap
+  passed to `voxelWorkerCount`, so it only lowers and the count stays at most threads − 3 (under the threads − 1
+  ceiling for every machine of 2 threads and more; 1 thread gives 1). The budget is per thread (`pageVoxelWorkers`):
+  Play's worlds lease in the simulation worker (the limit set from the manifest's settings there and on the page for
+  a page-run simulation), the editor's Scene view in the editor page; the editor view and a Play preview therefore
+  hold a count each. A closed world's share goes back to the open pools (they grow). Past as many open worlds as
+  workers each pool keeps 1, so the sum may then pass the total. A pool made smaller lets a busy worker finish its job
+  before it ends (for that job's span the threads running exceed the count by at most the busy ones). An explicit
+  `workers` (benches, tests, the voxel world page's `?workers=`) makes a pool of exactly that size outside the budget.
+- 2026-12-15 (independent reviewer, 59a.2 across Play): **acceptable with one change**, binding.
+  43. Rule 4 restated: the count is a hard total per realm (one JS thread's `pageVoxelWorkers`); exports and a
+      standalone Play have one realm; the editor plus its preview is the one two-realm case (rules 44–46).
+  44. `VoxelWorkerBudget.setYielded(on)`: while on, `total` is 1 and open pools shrink through the existing share/resize
+      path; off restores. No new class, no second budget.
+  45. The editor calls it from its one visibility point (`useEditorModel.tsx`, beside `viewport.setHidden`): yielded =
+      playing and the Game view in front and the canvas not lent (the Scene view is suspended then).
+  46. The Scene tab in front during Play: the editor takes its count back, Play keeps its own (accepted overlap; both
+      capped at threads − 3). Nothing crosses the bridge. Runtime, game-host and the sim worker never call it.
+  47. Docs in the same commit: `worker-budget.ts` header, `voxel-engine.md` §4 (workers), this log.
+  48. Tests: two pools at 16 threads `[6, 6]` → yielded `[1, 1]` (a busy worker finishes and answers, every queued job
+      resolves) → back `[6, 6]`; `setLimit(4)` while yielded returns `[2, 2]`; the editor predicate's four cases.
+- 2026-12-15 (builder, rules 43–48): `VoxelWorkerBudget.setYielded(on)` (total 1 while on; the same share/resize
+  path; a limit set while yielded applies when it ends). The editor's lent state became React state through
+  `useSceneViewLending`'s `onLent` (a setter); the predicate is `voxelWorkersYielded(playing, gameInFront, lent)` in
+  `scene-visibility.ts`, called from the one effect beside `setHidden` (moved beside the lending hook).
+- 2026-12-15 (builder, 59a.3): **the estimate and the line.** A Node reading on this host (hilly, cliff and vertical
+  test worlds, eight 16³ sections a chunk, 180 chunks; a reading, not a test): a section with any surface costs about
+  4.4 ms whatever its surface's size, a section one value through about 0.4 ms (≈ 10× less), the job's neighbourhood
+  fill about 2.5 ms; the test kits added 2 %. So the unit is a **not-uniform cell** (a section counts all its cells when
+  one brick is mixed or its bricks hold two values, else none), ×2 (`KIT_COST_FACTOR`) when it holds a kitted
+  material; a packed payload counts every section (unknown → cut). 59.0's derive/near/0 245 ms ≈ 30 ms a kitted 16³
+  section on the demo, so `JOB_COST_UNITS` = 8192: one kitted 16³ section a job (or two plain, eight kitted 8³);
+  surface-free sections ride along. The ×2 is not measured (the test kits are cheap): the after reading checks it.
+- 2026-12-15 (builder, 59a.3): **what is cut.** Streaming level-0 derives only (`stream-sections.ts` `send`: the
+  existing section jobs and groups; a group flag `load` swaps without seams or a `swap` event; at most the pool's room,
+  the rest stay wanted in the group; a cut load's queued jobs may be cancelled as before). Edits keep their split over
+  the pool. Partial sends (sections unblocked as neighbours land) are mostly under the line already; the whole-chunk
+  sends are those after a speed hold, a quality switch or a ring jump. **Not cut, for the lead** (no new path built):
+  (1) `mip` downsamples — `MipInput` is 8 child payloads with no sections; smallest correct cut: an optional
+  `octants` on `MipInput` (a job downsamples some children into their octants) and `StreamMips` adopting the node's
+  cells once every octant is back (still v1, add-only). (2) Level ≥ 1 node derives — the worker refuses `sections`
+  with a `level` (`stream-handlers.ts` ~213) and `StreamMips` keeps one `DerivedData` a node for its draw, seams and
+  level choice; smallest correct cut: allow `sections` + `level` (+ `propCellsLevel`) in the worker
+  (`deriveSectionsWithApron` already takes a level) and have `StreamMips` hold the sections' results and join them
+  (`chunk-join.ts`) before its one commit. (3) `voxel-cover` — a column's job above this package (the scatter core),
+  no sections; smallest cut: the column's footprint in quarters with the rules' reach as the apron, answers joined
+  before the one hash compare. (4) `seam` (81 ms at high) — one face from derived surfaces; a cut by face strips.
+  Each needs its own small protocol field and holding step: 59a.3 does not build them.
+
+- 2026-12-15 (builder, 59d.1): a group compile is three's public `compileAsync(root, camera, scene)` over a root
+  listing the group without reparenting (`compileIntoTarget`'s `objects`); held draws hidden or under hidden parents
+  are shown for the synchronous collect only, so a shadow pass inside the compile sees only draws held in the scene
+  (the voxel shadow and depth draws, kit pieces); models are warmed for the view pass alone. The groups wanted together
+  share one `PRECOMPILE_WAIT_MS`. Kit pieces' culled view variant (the GPU culler adopts a piece draw at its first
+  draw) is not warmed; the plain one is. The editor's Scene view hands nothing (Play only). Unverified in a browser:
+  whether a static (cached) shadow map renders inside a compile, and the frame times.
+- 2026-12-15 (builder, 59d.2): the programs' state rides the page's lighting report (`lighting.programs`:
+  settled, far, waiting; scripts' stats drop it) and is asked only of worlds a page draws, until first ready, after the
+  light; `far` holds unless a named world's far cache is being built. Programs after ready are heard from the build
+  marks' drawn-frame builds while the page says no transition waits and none loads; a shadow pass's is named by the
+  object's own material. Unverified in a browser: the count on a real start (the play-start bench reads it).
+- 2026-12-15 (builder, 59b.1): the need order is the residency's place of each texture (the centre of the use that
+  ranked it, `placeOf`) in a `FocusQueue` round the eye, rings of 16 m; the class is a fourth axis far past any ring,
+  so a level over 128² never comes before a tail. A level begun is finished before another is taken (its rows stay in
+  order; a slot's levels stay smallest first). The slice is `voxelMaterialUpload`, 6 % of the interval (2 ms at 30 Hz),
+  bytes a ms by tier low 2 / medium 3 / high 4 MiB (`VOXEL_POOL_UPLOAD_BYTES_PER_MS`, low's 4 MiB a 30 Hz frame as
+  before); unknown interval: the slowest cap's. Unverified in a browser: `writeTexture` of a band's box and the frame
+  cost of a band (counted on a counting renderer only).
+- 2026-12-15 (builder, 59b.2): `VoxelMapPool.step(renderer, highest)` a frame (before the writes): a grow begins when
+  the highest slot held or loading reaches three quarters of the layers (doubled, at most the slots) and copies
+  `VOXEL_POOL_GROW_LAYERS_A_FRAME` layers of every level a frame (`copyArrayLayers` with a first layer); a write into a
+  layer already copied goes into both arrays; a write into a slot past the old layers is held (`blocked`) with its
+  slot's other levels until the swap, and a held tail holds every larger level back (tails first stays strict). Play's
+  pool (edges known) makes its array at the textures named for each map (at most the slots) at the first write and
+  grows only if a slot ever passes it (records changed in Play), never ahead. Transient bytes are the map pool's
+  `bytes` (old + new), so the memory report's `voxelMaterials` row counts them. Unverified in a browser: the copy's GPU
+  cost a frame at 2048² and that three rebinds the swapped array on the surfaces without a program change.
+- 2026-12-15 (builder, 59c.1): one switch (`MaterialPoolSwitch`, `voxel-material-switch.ts`) holds the drawn pool and at
+  most one filling. A capped pool keeps loading whole chains at its own edge (a switch back up draws at once; no plan per
+  cap). While a pool fills, the drawn one is held (no load, eviction or write; a texture entering view meanwhile draws its
+  mean until the swap) and the fill takes the whole upload slice; "tails in" is every texture the new pool wants at its
+  levels of 128² and less (or its file's finest). A shrink begins only for a pool kept from another target (one at its
+  own target may pass its estimate by the smallest levels' block padding). A pool with nothing written is made again at
+  once. Two asserts in `voxel-material-pool.test.ts` were stale since 59b (bands, grow ahead): fixed. Unverified in a
+  browser: the swap's rebind and the frames around it.
+- 2026-12-15 (builder, 59c.2): checked on three r187: `LightsNode.customCacheKey` hashes each light's id, castShadow and
+  its light node's version (bumped when the light is disposed); the filters read `mapSize` as a uniform;
+  `ShadowNode.renderShadow` calls `shadowMap.setSize(mapSize)` every draw and `RenderTarget.setSize` disposes the target
+  on a new size (reallocated at the next use). So `setLimits` resizes each sun in place (`CachedShadowNode.resize`: both
+  stand-ins, the static size and reach, the underlay's last texel now a uniform) and returns nothing; `reselectLights`
+  is gone. The programs key is the level's tier, post, MSAA, AO, contact shadows, reflections, voxel light, occlusion
+  culling and upscale stage (a post number change also asks: conservative). The held part is what sits under a
+  `HELD_DRAW_KEY` root (voxel views, sky, fog domes): the rule's "voxel surfaces, kit pieces and far draws" plus the sky,
+  which must not vanish; everything else shown is hidden (an LOD's level by its LOD) until the background groups are
+  done, then all shown at once (the warmer's release). The hold ends when the held groups are built; past
+  `PRECOMPILE_STALL_MS` since it began it is given up (its groups go to the background); `QUALITY_HOLD_MS` is the aim
+  the diagnostics count against. A whole-scene precompile wanted for the shading in the same change is taken over.
+  Unverified in a browser: the hold's length, that the resized maps draw right (static underlay alignment), the hidden
+  props' frames, and that the tier's own changes (light volume, surface light) rekey only what the key names.
+- 2026-12-15 (builder, 59b.3, rule 8): **rung 3, one class with a level cap.** Counted on the worst scene at high
+  (`voxel-texture-units.test.ts`): the near surface binds 14 units with the pool's three arrays (15 with decals), the
+  far shade 16, kit pieces none of the arrays. Six arrays: near 17, near + decals 18, far shade 19; four (albedo twice):
+  near + decals 16 but the far shade 17. Both rungs pass 16, so the pool keeps one slot class a map and caps the levels
+  of sets beyond the near distance (fewer sets resident than two classes would hold; the rest draw their means). Not
+  built, for the reviewer: rung 2 would fit if the far shade read one albedo array alone (normal flat, ORM neutral there).
+- 2026-12-15 (builder, 59b.3): with one class there is no class move or copy (rule 11 adds no transient bytes); the
+  item becomes levels by need. `MaterialLevels` (`voxel-material-levels.ts`) runs `planMipLevels` a map a frame over
+  the residency's ranked sets (its new `distanceOf`): `levelBytes` are slot costs (the step from the mean to the
+  smallest level is the whole chain, `VoxelMapPool.slotBytes`; finer levels cost nothing in the slot), the budget the
+  map's slots × that, `wanted` the file's finest within `VOXEL_POOL_NEAR_METRES` (64), `VOXEL_FAR_LEVELS` (2) coarser
+  beyond, full size kept until `VOXEL_LEVEL_HYSTERESIS` (1.5) × the near distance. A load reads its parts down to that
+  level and parks with its slot and file (the slot drawn, `loaded`); when the set's level drops below it reads on under
+  the same load (`levelRaises`). The plan agrees with the residency on who holds a slot (both rank by distance); a set
+  the residency holds and the plan does not reads to its asked level. Ready counts a set settled at its planned level.
+  Rule 9: no shader change (three arrays, the samples counted as before). Unverified in a browser: the look of a quarter
+  level at 64 m and past it, and the raise's writes on a GPU.
+- 2026-12-15 (independent reviewer, 59b.3 rung): **rung 3 does not stand; rung 2 in a changed form**, binding (it misses
+  the owner's §7b Q4 and his "hundreds of 4K materials" on the web floor). The far shade's 16 units: three are the pool's
+  arrays; reading the quarter albedo array instead of them gives 14.
+  50. Two classes for the albedo map only: a quarter-edge `VoxelMapPool` beside the full one; normal and ORM one class.
+  51. The quarter class is the base: every texture holding any slot holds a quarter albedo slot; full is a promotion.
+  52. Promotion loads the finer levels into a full slot, the table switching at the last band; demotion switches the
+      table and frees the slot. No GPU copy, no transient bytes; `levelRaises` becomes the promotion count.
+  53. The table gains one add-only block (the quarter albedo layer per side); no format step.
+  54. The far shade binds the quarter albedo array only (`fineTexture` defaults to `'albedo'`; the `'full'` mode and its
+      URL value removed); roughness from rule 56, normal the brick's; it counts 14 units.
+  55. The near surface reads in one branch with explicit gradients (`limitedGrad`): a full-class set within the fade
+      reads A, N, O from the full arrays, else one quarter albedo; samples per pixel never rise; 15 units, 16 with decals.
+  56. ORM is not neutral (amends rule 8): where ORM is not read, roughness/metalness/AO come from a mean ORM per side in
+      the table, read by `voxel-material-means.ts` from the same tail as the albedo mean.
+  57. The look follows distance, not pool state: normal strength fades to flat and ORM to its mean between
+      `VOXEL_POOL_NEAR_METRES` and × `VOXEL_LEVEL_HYSTERESIS` for every set; a class move changes only albedo sharpness.
+  58. One planner: `planMipLevels` candidates carry two steps (mean → quarter: the quarter slot's bytes; quarter → full:
+      the full slots' bytes over the three maps); quarter slots capped by the device's array layers, past that means.
+  59. Ready counts a set settled at its planned class; tails first unchanged (quarter slots before any full level > 128²).
+  60. No unit freed by merging in 59 (the far glows into the colours store is the first candidate later).
+  61. Docs in the same commit (levels and pool headers, `voxel-engine.md` §6, a register row "two slot classes for
+      albedo, quarter is the base", F3/F4 rows). Tests: units near 15 / near + decals 16 / far 14 with 4, 4, 1 pool
+      arrays; WGSL sample counts (full branch = today, quarter branch one albedo read a projection, grad/level samples
+      in the branch); 2 GiB, 4096² files, 300 sets → about 25 full, all 300 quarter; promotion/demotion with 0 copies and
+      `voxelMaterials` never over budget, table after last band; a metal set's ORM mean in the table; far program holds
+      no normal or ORM array.
+- 2026-12-15 (builder, rules 50–61): built. `MaterialClasses` (`voxel-material-levels.ts`) replaces `MaterialLevels`
+  (`VOXEL_FAR_LEVELS`, the parking and `levelRaises` gone): candidates are the first `VOXEL_POOL_MAX_LAYERS` ranked
+  albedos, `levelBytes` [full slots of the three maps, quarter slot, 0]; past the plan, arrays' layers already held are
+  kept and the least-needed quarter sets dropped while the two classes' layers pass the budget. Internal calls: a
+  class the plan takes away frees its slots in the same update before any load is given one (`update(…, limit,
+  release)`), so a load never waits on a slot past its array; each array's ceiling is its class's count, never below
+  its highest held slot (`VoxelMapPool.setCeiling`); the full albedo's value is given only when whole (rule 52's
+  "last band"), the quarter value sharpens by levels as before; relief displaces only full-class sets (the quarter's
+  height is the blend's); the ORM means are three add-only blocks (a side each, A the glow mask); without
+  `budgetBytes` the class memory is the slots × (three full + one quarter slot), and slot bytes before a format is known
+  count BC7's 4×4 blocks (`slotBytesAt`), so a plan made before a file is read holds after. The neutral arrays are named
+  by array so the unit test reads which a program binds. A near albedo is asked three times (quarter, full, mean).
+- 2026-12-15 (builder, 59m, rules 21–35): built. `memoryScale` / `memoryBudgetOn` / `memoryBudgetBytes(level, id,
+  machine)` in `quality-levels.ts`; the page's `PageMemory` (three-adapter) holds the figures, the player's scale and
+  the stop. Internal calls: the shared classes' target is the low floor's own GPU sum × system GiB / 8 (the `gpu` target
+  row would give 1.16 at 8 GiB, against "exactly 1"); half the floor `voxelMaterials` is reserved inside the scale for a
+  transient array (a quality fill's second pool not counted); "reported" means the `?sysmem`/`?gpumem` URL fields only,
+  `navigator.deviceMemory` is a hint a player may raise; `os.totalmem()` rounds down to a power of two, so a "16 GB"
+  machine with 15.8 GiB reads as 8; desktop-shell may import the shared leaf (boundary rule in its own commit);
+  Electron 45.7 (Chromium 156) `getGPUInfo` carries no dedicated-memory field (gpu_info.cc's GPUDevice), so the shell
+  sends `sysmem` only; a refused first array stays, only a refused grow is dropped, a grow swaps only once its
+  allocation is confirmed, and the class plan's layers are capped at the refused array's; the editor's Scene view
+  streamer has the machine's budget, no project bound (as before). Open for the reviewer: `farGpu` is read in the sim
+  worker, which rule 30 gives nothing, so Play and the editor keep it at the floor and the memory report shows it so
+  (rule 22 scales it in the table only).
+- 2026-12-15 (independent reviewer, 59m follow-up): binding.
+  62. farGpu does not stay at the floor: rule 30 amended — the sim worker gets no machine figure, but it gets the page's
+      scaled `farGpu` bytes (a budget `ctx.stats` may already show).
+  63. Channel: the page's frame stats that carry the quality id (`runtime.ts` → `VoxelWorlds.setQuality`), the bytes
+      beside the id (else one `voxels.*` scalar); `resolveVoxelWorld` takes them optionally (absent = floor); the
+      `farGpu` special case in `page-memory.ts` goes. Test: 2× bytes → 2× `far.gpuBudgetBytes` and more nodes admitted;
+      absent → floor; a stop → floor; no `MachineMemory` in runtime or the sim protocol.
+  64. The shell buckets `sysmem = 2^floor(log2(GiB × SYSTEM_MEMORY_MARGIN))`, margin 1.25 (7.6–7.8 → 8, 15.8 → 16,
+      13.9 → 16, 31.3 → 32, 12 → 8, 24 → 16); the page's re-bucket and `gpumem` stay strict round-down. Shell Node
+      test over the table; shared 7.7 GiB → scale exactly 1.
+  65. Discrete with no `gpuGiB`: assumed dedicated = max(`DISCRETE_ASSUMED_GIB`, `systemGiB` / 8), then three quarters
+      (an eighth: a Windows overshoot spills to shared memory without an out-of-memory error).
+  66. Rule 27 amended: "reported" is per figure; a discrete class with no `gpumem` lets the player's "texture memory"
+      raise the scale up to `MEMORY_SCALE_MAX` (help text: only on a card with the memory); lowering always allowed.
+  67. No other figure adopted (`GPUAdapterInfo.memoryHeaps` sits behind developer features: refused, noted in §10).
+      Expected at high: 5090 + 64 GB → 1.40, + 128 GB → 2.90, player max → 4; 16 GB laptop and 32 GB discrete → 1.
+      Matrix test adds discrete-without-gpuGiB at 16/32/64/128 (1/1/1.40/2.90, monotonic); rule 33's sum check only
+      where scale > 1. Register 2026-12-15 row extended; `voxel-engine.md` §4 same commit; fix the `MEMORY_SCALE_MAX`
+      comment ("a 24 GB card reaches it" is false).
+- 2026-12-15 (builder, 59m follow-up, rules 62–67): built. The page's stats report carries `farGpuBudgetBytes` beside
+  `quality` (adapter `farGpuBudgetBytes()`, the `farGpu` row on the page's machine); a worker gets it through
+  `engineStatsReportOf`, scripts' `ctx.stats` never; `EngineStatsHolder.farGpuBytes()` → `VoxelWorlds.setQuality(id,
+  bytes)` → `VoxelWorldHost.setQuality(level, bytes)` → `resolveVoxelWorld(c, level, farGpuBytes?)`; runtime no longer
+  re-exports `MachineMemory`/`memoryScale`/`memoryBudgetOn`. `MachineMemory.reported` became `systemReported`
+  (`playerMayRaise`: discrete reads `gpuGiB`, others `systemReported`). Expected scales match the code: high
+  1/1/1.4019/2.9049 (16/32/64/128). The editor's Scene view runs no far field, so it takes no bytes. Found: D1551
+  (`programs` dropped on the way to a worker).
+- 2026-12-15 (builder, D1551): `engineStatsReportOf` keeps a valid `lighting.programs` beside the far bytes (no new
+  message); `EngineStatsHolder` reads it as on the page; `engineStatsOf` (scripts' `ctx.stats`) still drops it.
+- 2026-12-15 (builder, 59e.0): the measure is a bench capture (`play-start --render-cpu N`, `tools/voxel-bench/render-cpu.ts`):
+  once the play settles, the page's renderer is wrapped on its instance (own properties, removed after) for N drawn
+  frames; each `_renderScene` call is a pass (scene or quad → its target, camera), credited with its own ms (nested
+  passes and computes taken out), the objects `project` walked (and those hidden), the items listed, the render objects
+  drawn by kind (object type + material; indirect = GPU-culled), their refresh (none/shared/full), node updates
+  (`nodeFrame.updateNode`), uniform bindings written (`backend.updateBinding`) and device buffer writes. The engine's
+  one addition: the voxel play hook's `renderer()` (the page's renderer for a bench); no private three member is named
+  in `packages/`. The wrappers cost little in the last high run (two-pass renders 11.8 ms plain, 12.1 ms wrapped), more
+  in an earlier one; times in the table are the profiler's spans in the 5 s before the capture (no wrappers), counts the
+  capture's.
+- 2026-12-15 (builder, 59e.1, rule 19): **none of the three parts built**, by the shares. The page's render CPU at the
+  settle is the main scene pass's two renders (two-pass occlusion): 7.2 ms of a 21.6 ms page frame at low, 11.8 of 29.8
+  at high. Its own ms go to the draws (about 72 % of the pass at high, kinds summed) and the walk, list and sort (the
+  rest). **(1) bundles**: the share is there (at high 799 of 820 listed draws are GPU-culled indirect draws: stored
+  copies through the culled-instance table and chunks culled whole), but a bundle cannot serve the two-pass frame as
+  three r187 makes it: both renders share one render context (same target, camera and depth), so one `BundleGroup`
+  gives one bundle replayed in both, while which draws each render draws is chosen per render by the render-object
+  function (occluders first, the rest second) and an instanced occluder draws in both with its own list (`list`/`mode`
+  per-object uniforms refreshed per render). Built as asked it would draw the first render's set twice. Doing it right
+  needs a pass-aware split (per-render bundle groups shown in their render only, the occluders' two lists kept apart),
+  checked in pictures on a real GPU: more than 59e.1's size; noted for after (roadmap) with these shares.
+  **(2) static uniforms**: the draws refreshed in full each frame are node materials (three's observer returns full for
+  any material holding a node, whatever `object.static` says): voxel surfaces (227 a frame at high), kit pieces and
+  basic node materials. Their per-object values change with the camera (camera-relative placement, the relief focus),
+  so skipping them is wrong while the camera moves; the static draws (models, copies: 535 a frame) already skip their
+  refresh (three's `none`). Nothing left to build without a rule that could draw stale places. **(3) walk cut**: the
+  hidden objects the walk meets (654 of 3,572 at high, 228 of 1,470 at low, two renders) return at their first line;
+  keeping them out of the walked groups saves a few hundredths of a millisecond. Seen beside it, not built: the dynamic
+  shadow map walks 1,786 objects and lists 384 to draw 37 (its render-object function refuses the static casters after
+  three listed them; 1.3 ms at high).
+
 ## Progress
 
 | Item | State |
 |---|---|
-| 59.0 | not started |
-| 59a.1–59a.3 | not started |
-| 59d.1–59d.2 | not started |
-| 59c.0–59c.2 | not started |
-| 59b.1–59b.3 | not started |
-| 59e.0–59e.1 | not started |
-| 59.9 | not started |
+| 59.0 | done — three.js 0.187.0 current; 30 s verdict: not the ready timeout (TOP had no ready wait then); demo's timeout names "the far field" while its cache rebuilds (D1550, for the lead); before reading, longest jobs and the 59c.0 quality trace in Results; bench `--folder`/`--pin-quality`/`--switch` |
+| D1550 | fixed — a far cache being built (202 `far_cache_building`: source `building()`) holds no ready (`FarField.holdsReady`; also a refused index, far off, an empty index); one `voxel_far_cache_building` Problem a build; far asked only until first ready; `building` in far metrics/host stats; runtime + HTTP tests, 5fb4b91aa |
+| 59a.1–59a.3 | done — a.1 longest `workerUs` per kind/lane/level, `workerStartUs`; a.2 `voxelWorkerCount` (threads − 3, 1…12), `voxel_workers`, one page budget, editor yields to Play (rules 43–48), 3ad3860d0; a.3 level-0 streaming derives over `JOB_COST_UNITS` cut into the fewest section jobs, swapped whole, b80630e28; mip/node/cover/seam not cut (log) |
+| 59d.1–59d.2 | done — d.1 07482a1e3: scene's draws warmed at load (world surfaces all passes, one kit piece a program key, far, models, cover, copies), compiled in groups of `WARM_GROUP_DRAWS` (16), a frame between; d.2 3602480f6: ready waits for no program wanted or building (timeout names `programs`; far's not while building), `programsAfterReady` by material and pass; browser unverified |
+| 59c.0–59c.2 | done — c.0 in 59.0; c.1 8a05cf3f5: pool kept across levels (smaller slots capped, larger filled beside and swapped at tails, shrink in background, `transientBytes`); c.2: suns' shadow maps resized in place (ids kept), precompile only on `qualityProgramsKey`, world/sky held (`QUALITY_HOLD_MS`), rest hidden and built a group a frame, 352489e8f; browser-unverified |
+| 59b.1–59b.3 | done — b.1 278522d71: write queue, row bands; b.2 f85dc45c9: grow ahead, 8 layers a frame; b.3 (rules 50–61): two albedo classes, quarter the base, full a promotion; far shade quarter albedo only (14 units, near 15/16); ORM means; normal/ORM fade 64–96 m. Browser-unverified: the fade band, metals at distance, WGSL on a real GPU |
+| 59m | done — four rows scale with the reported memory (×1–4, shared 8 GiB = 1); far GPU too, its bytes beside the quality id to the worker; shell `sysmem` with a 1.25 margin; discrete without `gpumem` = max(4, sys/8) GiB, high 64/128 GB → 1.40/2.90, player may raise; de08f792e, rules 62–67 63ff7589a. Unverified: a real GPU OOM, error scopes, loss flag, the owner's 5090 |
+| 59e.0–59e.1 | done — e.0 76abd3ed8: `play-start --render-cpu`, settled demo: two-pass renders 7.2/11.8 ms of 21.6/29.8 (low/high), 650/837 draws (94/95 % GPU-culled), 6.9k/10.2k node updates; e.1 by rule 19 none built: bundles break the two-pass frame (one context, per-render sets), full refreshes are camera-relative node materials, hidden walk tiny; worker-rendering research §10 (6–8 days) |
+| 59.9 | done — docs: voxel-engine.md §4 (ready waits for shaders, far cache building releases it; workers, yield, section cut) and §6 (row 7 slices, the material pool line); manual: budgets follow the machine, workers, quality change, quarter-size far materials, `textureMemory`; register rows checked; after reading in Results; D1552 fixed, D1553 partly (holds give up at 3 s on this host) |
 
 ## Results
 
-None yet.
+### 59.0 before (demo, this host, a baseline only)
+
+Editor Play on staging, `echo-watershed-survey`, WebGPU on the Iris Xe, 1280×720 at the display cap (vsync), one cold
+play each (the editor's own view settled first), far cache current. Times are ms from the Play press. "Frame own ms" is
+the page's profiled own time a frame over the start (press to the near/far counts still 3 s). Shared host (load 5–35).
+
+| | low (project's level) | high (pinned in the page) |
+|---|---|---|
+| Play answered / first frame | 2,424 / 13,524 | 2,826 / 6,475 |
+| precompile at the start | 10,868–12,473 (1.6 s) | 5,659–6,197 (0.5 s) |
+| first chunk / textured / first far | 11,796 / 10,027 / 16,824 | 6,129 / 5,630 / 11,632 |
+| counts still (near/far/waiting) | 45,302 (100/537/0) | 84,157 (663/1,809/0) |
+| ready | before 30 s (no `scene_ready_timeout`); exact time not exposed | same |
+| page frames / own ms a frame (mean) | 334 / 104 | 692 / 64 |
+| frames over 100 / 250 ms; worst | 138 / 13; 1,149 (two-pass renders 792) | 67 / 8; 2,741 (unattributed) |
+| animation-frame gaps over 100 / 250 ms; worst | 161 / 18; 1,087 | 224 / 25; 12,774 at the settle |
+| first 30 frames' draw submit (sum / worst) | 1,591 / 897 | 158 / 59 |
+| watchdog stalls | 0 | 5 (last: slow 2.4 s, "voxel light volume") |
+| voxel workers / jobs done / queue-full refusals | 4 / 3,354 / 16 (queue at 256) | 4 / 13,290 / 40 (queue at 256) |
+| job run ms p50 / p95 (send to answer) | 8.4 / 259 | 3.4 / 136 |
+
+Longest worker job by kind / lane / level (59a.1; ms, jobs of that key):
+- low: derive/near/0 245 (718); mip/mip/1 224 (260); derive/mip/1 200 (145); derive/edit/0 123 (102);
+  voxel-cover/mip/0 100 (18); mip/mip/2 87 (34).
+- high: derive/near/0 152 (1,064); voxel-cover/mip/0 119 (282); seam/near/1 81 (744); derive/mip/1 76 (997);
+  derive/far/0 76 (2,178); mip/mip/1 76 (1,063).
+- In the same play after the switches: voxel-cover/mip/0 756 ms; derive/far/0 329 ms. Every listed kind is far over a
+  33 ms frame: level-0 derives, level-1 mips and derives, and the cover job (59a.3's cut and rule 7 must cover the cover
+  and mip kinds, not only load-time derives).
+
+### 59c.0 quality trace (demo, low → high → low in one play)
+
+| | low → high | high → low |
+|---|---|---|
+| control accepted after | 9.2 s (the page busy streaming) | 0.4 s |
+| counts still again | 11.8 s | 36.4 s |
+| frames drawn / profiled | 8 / 8 | 20 / 169 |
+| longest stretch with no drawn frame | 5.5 s | 9.9 s |
+| programs built in the draw ("two-pass first render") | 4,205 ms + 2,082 ms frames | one 8,505 ms frame |
+| precompile | none ran | ran, held ~20 s, gave up (`gaveUp` +1, `failed` +1) |
+| voxel material arrays | disposed (0 B 10 s after) | disposed, 0 → 64 → 107 → 128 MiB in ~14 s |
+| static shadow map | 139 ms | 448 ms (one 403 ms frame) |
+| voxel re-derives ("voxel draws made") | small | 2,310 ms over the switch, queue at 252 |
+| light volume, surface light, sun | surface light 29 ms, sun march 15 ms, light volume < 8 ms | sun march 113 ms, sun tiles 112 ms, sun copy 24 ms, light volume < 24 ms |
+
+### 59e.0 render CPU (demo settled, this host, a baseline only)
+
+Editor Play on staging, `echo-watershed-survey`, WebGPU on the Iris Xe, 1280×720 at the display cap, each level pinned
+in the page, read once the near/far counts were still (+5 s); host load 2–8. Times: the profiler's page spans (ms a
+profiled frame, mean) over 5 s without the counting wrappers. Counts: a drawn frame's mean over 150 drawn frames.
+Files `~/.cache/thirdlight-voxel-bench/play-start/demo-{low,high}-render-cpu.json`.
+
+| | low (853×480 → TAAU 720p) | high (1280×720) |
+|---|---|---|
+| page frame (profiled own ms) | 21.6 | 29.8 |
+| two-pass first / second render | 4.50 / 2.68 | 6.09 / 5.71 |
+| dynamic shadow map / LOD and culling / draw submit / pyramid | 1.08 / 2.19 / 0.52 / 0.45 | 1.30 / 1.26 / 0.55 / 0.30 |
+| passes a frame (renders + computes) | 10.8 (main 2, shadow 1, far-brick visibility 1, post quads, PMREM, 3.3 computes) | 13.2 (main 2, shadow 1, far visibility 1, post and reflection quads, 5.2 computes) |
+| main pass: walked (hidden) / listed / drawn | 1,470 (228) / 716 / 650 | 3,572 (654) / 1,012 / 837 |
+| main pass: drawn indirect (GPU-culled), of the kinds listed | 613 of 634 | 799 of 820 |
+| main pass: refresh none / shared / full | 463 / 16 / 171 | 535 / 18 / 284 |
+| main pass: node updates / uniform bindings written / device buffer writes | 6,860 / 50 / 73 | 10,178 / 1 / 4.7 |
+| dynamic shadow: walked / listed / drawn | 735 / 371 / 37 | 1,786 / 384 / 37 |
+| whole frame: node updates / uniform bindings / buffer writes (in passes + outside) | 7,565 / 57 / 82 + 0 | 11,206 / 6 / 13 + 27 |
+| costliest draw kinds (main pass, wrapped ms) | voxel surfaces 64 draws 1.6 ms; bark, bedrock, cards (copies, refresh none) | voxel surfaces 227 draws 4.0 ms (all full refresh); copies |
+
+Read: the main pass's two renders are 33 % (low) and 40 % (high) of the page frame; inside them the draws take about
+three quarters (12–14 µs a draw, wrapped) and the walk, list and sort the rest. Node updates (about 36 a fully
+refreshed draw) come from the node-material draws; uniform bindings actually written are few (three writes only what
+changed). Not on target hardware; the owner's 5090 profile (7.4 ms CPU at 117 fps) is not compared here.
+
+### 59.9 after (demo, this host, a baseline only)
+
+Same bench and flags as 59.0 (`play-start --folder` the demo in place, one play, 1280×720 at the display cap; low at the
+project's level with `--switch high,low`, high `--pin-quality`), branch head `dd90ac80e` (59a–59m built, D1552 and
+D1553's fixes), host load 6–12 (59.0's was 5–35). Files
+`~/.cache/thirdlight-voxel-bench/play-start/demo-{low-switch,high}-after.json`. The first after-run (head `fc1b3f21c`,
+files `demo-{low-switch,high}-after-1.json`) logged WebGPU validation errors in the switch (two render pipelines
+failed, invalid command buffers submitted: D1552) and froze 11.4 s on the way up (D1553); this run logged none (page
+messages: four `CopyExternalImageToTexture` warnings in the editor, as before).
+
+| | low before → after | high before → after |
+|---|---|---|
+| Play answered / first frame | 2,424 / 13,524 → 1,457 / 9,120 | 2,826 / 6,475 → 2,109 / 7,487 |
+| precompile at the start | 1.6 s → 0.2 s | 0.5 s → 0.43 s |
+| first chunk / textured / first far | 11,796 / 10,027 / 16,824 → 6,248 / 5,244 / 12,058 | 6,129 / 5,630 / 11,632 → 5,075 / 4,674 / 11,407 |
+| counts still (near/far/waiting) | 45,302 (100/537/0) → 16,791 (99/537/0) | 84,157 (663/1,809/0) → 45,736 (393/1,809/0) |
+| page frames / own ms a frame (mean) | 334 / 104 → 196 / 61 | 692 / 64 → 604 / 49 |
+| frames over 100 / 250 ms; worst | 138 / 13; 1,149 → 34 / 4; 308 | 67 / 8; 2,741 → 49 / 6; 819 |
+| animation-frame gaps over 100 / 250 ms; worst | 161 / 18; 1,087 → 35 / 5; 413 | 224 / 25; 12,774 → 100 / 15; 2,033 |
+| first 30 frames' draw submit (sum / worst) | 1,591 / 897 → 115 / 15 | 158 / 59 → 1,075 / 768 |
+| watchdog stalls | 0 → 0 | 5 → 0 |
+| voxel workers / jobs done / queue-full refusals | 4 / 3,354 / 16 → 12 / 4,134 / 0 | 4 / 13,290 / 40 → 12 / 11,617 / 82 |
+| most jobs in flight (1 s samples) | 4 → 12 | 4 → 12 |
+| job run ms p50 / p95 | 8.4 / 259 → 9.6 / 210 | 3.4 / 136 → 7.4 / 303 |
+| `cutDerives` / `cutJobs` | — → 342 / 1,015 | — → 636 / 1,930 |
+| `programsAfterReady` | — → 0 | — → 0 (first after-run: 122) |
+| material pool at the settle (per world view) | — → 224 slots at 2048², 131 MiB, quarter 8 / full 8, 378 bands, 23 grow steps, 8 promotions, 0 demotions, 0 remakes, ready | — → 67 slots at 4096², 523 MiB, quarter 8 / full 8, 525 bands, 32 grow steps, 8 / 0, 0 remakes, ready |
+
+The ready time is still not exposed to a bench (only "no `scene_ready_timeout`"), as in 59.0.
+
+| quality switch | low → high (before → after) | high → low (before → after) |
+|---|---|---|
+| control accepted after | 9.2 s → 1.6 s | 0.4 s → 0.3 s |
+| counts still again | 11.8 s → 24.7 s | 36.4 s → 10.1 s |
+| frames drawn / profiled | 8 / 8 → 116 / 327 | 20 / 169 → 62 / 141 |
+| longest stretch with no drawn frame | 5.5 s → 4.9 s (one animation-frame gap of 4.7 s at ~6.4 s, outside any profiled frame; first after-run 11.4 s) | 9.9 s → 3.2 s (the hold) |
+| quality hold (`qualityHolds`, `qualityHoldMs`) | — → 1, 3,029 ms (over `QUALITY_HOLD_MS` 500; given up) | — → 1, 3,028 ms (over; given up) |
+| precompile runs / groups (in the switch) | 10 runs → 85 runs, 83 groups, `background` 3 | → 12 runs, 7 groups, `background` 6 |
+| heaviest frames | draw submit 582, two-pass first render 615 and 475 → two-pass first render 756 and 257 (frames of 1,123 and 409 ms); 787 ms frame (voxel draws made 8 ms) | LOD and culling 946, two-pass pyramid and lists 1,210, two-pass first render 783 → two-pass first render 565 and 707 |
+| programs after ready (cumulative) | 2 → 29 (first after-run 156) | → 86 (first after-run 233) |
+| voxel material arrays | disposed (0 B) → bound throughout: 685 → 548 MB (2048² → 4096² slots swapped at ~17 s, remakes 0) | disposed, refilled in ~14 s → bound throughout at 548 MB (remakes 0) |
+| page errors | none → none (first after-run: WebGPU validation errors, D1552) | none |
+
+Read: no pipeline errors, and no programs built after ready at either start (122 at high in the first after-run). The
+two causes found (D1552, D1553): a post stack rebuilt inside a frame drawn through a background precompile left the
+renderer bound to the old scene pass target, and the post stack was rebuilt off and on whenever no frame drew for 2 s
+(a hold, a long frame: the pyramid path's ask expired), each rebuild building every program of the scene again under
+the scene pass's new outputs. The holds still last 3 s both ways (each world group's programs take seconds to build
+here at load 6–12; a diagnostic run at a lower load held 2.2 s on the way up, not given up), and the way up still has
+one 4.7 s animation-frame gap outside the profiled frames (cause not traced). A diagnostic run's high start counted 9
+programs after ready (shadow passes of trees, the post stack's own after the underwater stage came in), this one 0.
 
 ## 10. Left out, noted for later
 
-- **Rendering from a worker** (`OffscreenCanvas`, three and the adapter in a worker): researched in 59e.1, built only
-  on the owner's word.
+- **Rendering from a worker** (`OffscreenCanvas`, three and the adapter in a worker): researched in 59e.1 (below), built
+  only on the owner's word.
 - **Caching three's node builds** (generated WGSL) between sessions: three has no public hook for it.
 - **Draw preparation (culling, LOD, instance lists) in workers** beyond what the GPU-culled instance table already does.
 - **Virtual texturing or sparse residency**: declined by the register (2026-12-05).
+- **A reported GPU memory figure on the desktop** (`GPUAdapterInfo.memoryHeaps`): behind WebGPU developer features; refused for 59 (rule 67).
+
+### Rendering from a worker (research, 59e.1; §7b Q5: not built)
+
+- **What would move.** The scene adapter (`three-adapter`: three, the renderer, the voxel draws, texture and material
+  streaming, the cached shadows, the profiler's render spans) and the page's draw loop into a dedicated worker that owns
+  an `OffscreenCanvas` (`canvas.transferControlToOffscreen()`); three's `WebGPURenderer` takes an `OffscreenCanvas`
+  and WebGPU is exposed in dedicated workers (Chromium, Electron). The simulation worker's batches and transforms would
+  go to the render worker on a `MessageChannel` (or the shared transform buffer where the page is cross-origin
+  isolated) instead of the page; the KTX2 transcoder and mesh workers stay workers (nested workers or ports).
+- **What stays on the page.** The DOM: UI documents and overlays (`ui-slice-canvas.ts` draws to its own canvas), input
+  events (keyboard, pointer, gamepad, pointer lock: forwarded each frame as the sim's input is now), audio (an
+  `AudioContext` lives on the page; listener and emitter places would come from the render worker's camera each frame),
+  resize and device-pixel ratio, fullscreen. Everything the page reads from the adapter synchronously becomes a message:
+  `worldToScreen` for overlays, picking rays, screenshots (`tl_screenshot`, the export's capture), diagnostics, the
+  test hooks a bench uses.
+- **What the split allows.** The runtime never imports the editor (boundary rule), so Play and exports could move
+  first: their page is `game-host` (`game-page.ts` holds both the adapter and the UI/audio/input today; the adapter is
+  made in one place, `createSceneAdapter`). The editor's Scene view stays on the page: its gizmos, selection outline,
+  brushes and hover read the scene synchronously (47 editor files import the adapter) and would need a remote scene
+  model; it is the editor, not what a player runs.
+- **What it would gain and not.** The page thread would keep input, UI and audio smooth while a frame renders; the
+  frame's own CPU (the 7–12 ms of two-pass renders above) does not shrink, it moves. Frames are still one thread's work
+  each: the render worker's frame time bounds the frame rate as the page's does now. Long tasks in the page (UI layout,
+  GC of UI) would stop stalling frames, and frames would stop stalling input.
+- **Size.** About 6–8 days at this phase's pace: 1 the render worker and its start (canvas transfer, renderer start,
+  resize, device loss), 2–3 the page↔worker ports (input, UI projection, audio places, screenshots, diagnostics, the
+  play hooks benches use) and a page fallback when `OffscreenCanvas`/WebGPU-in-worker is missing, 1 the sim worker to
+  render worker channel, 1–2 the tests (a real worker rendering to an `OffscreenCanvas` cannot run in Node: the boot
+  check and pictures carry it), 1 the export path and Electron. The editor's Scene view is not in this size.

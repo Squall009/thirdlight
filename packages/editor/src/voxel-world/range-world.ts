@@ -19,7 +19,7 @@
  */
 import { decompress } from 'fzstd';
 import { hexToBytes } from '@thirdlight/shared';
-import { chunkGrid, farSeaSource, regionFilesColumns, type FarSeaSource, type WorldColumns, ComposedChunkSource, decodeSeaMask, defaultVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_MIN_LEVEL, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type PlacedGrid, placedGridProblem, type VoxelStreamer } from '@thirdlight/voxel';
+import { chunkGrid, farSeaSource, regionFilesColumns, type FarSeaSource, type WorldColumns, ComposedChunkSource, decodeSeaMask, pageVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_MIN_LEVEL, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type PlacedGrid, placedGridProblem, type VoxelStreamer } from '@thirdlight/voxel';
 import { rangeByteSource, type RangeReadStats } from './range-reads';
 
 export interface VoxelWorldManifest {
@@ -133,7 +133,7 @@ export interface RangeWorldOptions {
   readonly headers?: Readonly<Record<string, string>>;
   /** The voxel worker script. */
   readonly workerUrl: string;
-  /** Derive workers (default {@link defaultVoxelWorkers}). */
+  /** Derive workers, a pool of exactly this many (a bench's or a test's); absent: a share of the page's budget (`pageVoxelWorkers`). */
   readonly workers?: number;
   /** The workers' name (dev tools). */
   readonly workerName?: string;
@@ -186,7 +186,8 @@ async function readSea(url: string, headers: Readonly<Record<string, string>>, i
  * A world's far cache read by range from its route (`<url>/far`, its files
  * under `<url>/far/L<level>/<file>`): the manifest is asked for when the far
  * field first reads its index, and again every {@link FAR_CACHE_POLL_MS}
- * while the backend is still building it.
+ * while the backend is still building it (answered 202 `far_cache_building`:
+ * `building()` then holds until the manifest arrives, with the backend's words).
  */
 function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manifest: Pick<VoxelWorldManifest, 'footprint' | 'layout'>, regionNames: () => Iterable<string>, headers: Readonly<Record<string, string>>, sea: RangeSea, stats?: RangeReadStats): FarNodeSource & { readonly opened: () => boolean } {
   const footprint = manifest.footprint;
@@ -195,11 +196,14 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manif
   let seaOf: { readonly state: RangeSea['state']; readonly source: FarSeaSource | null } = { state: null, source: null };
   /** The far field asked for the index (a page drawing no far field never does). */
   let asked = false;
+  /** The backend's words while it answers `far_cache_building` (null: it does not, or not asked yet). */
+  let building: string | null = null;
   const ready = (async (): Promise<FarNodeSource> => {
     for (;;) {
       const res = await fetch(`${url}/far`, { headers });
       const info = (await res.json()) as FarInfo;
       if (info.ok && info.manifest !== undefined) {
+        building = null;
         await readSea(url, headers, info, sea);
         const m = info.manifest;
         // Baked bricks files open at their level past FAR_BAKED_LEVELS, the liquid channel's past FAR_LIQUID_LEVELS, the gas
@@ -213,7 +217,11 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manif
         inner = regionFarSource({ worldId, grid, footprint, minLevel: m.minLevel, maxLevel: m.maxLevel, levels: m.levels, ...(m.bricks !== undefined ? { bricks: m.bricks.levels } : {}), ...(fine.length > 0 ? { fine } : {}), ...(m.liquid !== undefined ? { liquid: m.liquid.levels } : {}), ...(m.gas !== undefined ? { gas: m.gas.levels } : {}), maxOpen: OPEN_REGION_FILES, open: (level, name) => rangeByteSource(`${url}/far/${folder(level)}/${encodeURIComponent(name)}`, headers, stats) });
         return inner;
       }
-      if (info.error?.code !== 'far_cache_building') throw new Error(info.error?.message ?? `far cache: HTTP ${res.status}`);
+      if (info.error?.code !== 'far_cache_building') {
+        building = null;
+        throw new Error(info.error?.message ?? `far cache: HTTP ${res.status}`);
+      }
+      building = info.error.message;
       await new Promise((ok) => setTimeout(ok, FAR_CACHE_POLL_MS));
     }
   })();
@@ -241,6 +249,8 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manif
       if (seaOf.state !== sea.state) seaOf = { state: sea.state, source: sea.state === null ? null : farSeaSource(grid, manifest.layout, footprint, regionNames(), sea.state.spec, sea.state.mask) };
       return seaOf.source;
     },
+    building: () => building !== null,
+    buildingWords: () => building,
     opened: () => asked && inner !== null,
   };
 }
@@ -315,7 +325,8 @@ export class RangeWorld {
     this.source = new SeaChunkSource({ grid: this.grid, inner: lattice, sea: () => this.sea.state, floor: this.columns?.minY ?? null, decompress });
     this.far = rangeFarSource(o.url, this.grid, this.worldId, manifest, () => this.files.keys(), headers, this.sea, o.stats);
     const options: WorkerOptions = { type: 'module', ...(o.workerName !== undefined ? { name: o.workerName } : {}) };
-    this.pool = new WorkerPool({ size: o.workers ?? defaultVoxelWorkers(), create: () => eventTargetWorker(new Worker(o.workerUrl, options)), script: o.workerUrl, ...STREAM_POOL_SETTINGS });
+    const pool = { create: () => eventTargetWorker(new Worker(o.workerUrl, options)), script: o.workerUrl, ...STREAM_POOL_SETTINGS };
+    this.pool = o.workers !== undefined ? new WorkerPool({ ...pool, size: o.workers }) : pageVoxelWorkers.open(pool);
   }
 
   static async open(o: RangeWorldOptions): Promise<RangeWorld> {

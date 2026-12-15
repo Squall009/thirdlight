@@ -264,10 +264,10 @@ describe('relief displacement', () => {
     draws.dispose();
   });
 
-  it("reads a texture set's height from the albedo array's A alone (pixel and vertex stage), its lighting normal from the normal array, and the height nowhere from the normal array", () => {
+  it("reads a texture set's displacement height from the full albedo array's A alone, and a far set's albedo and height from the quarter array alone (no normal or ORM array)", () => {
     const TSL: N = TSLTyped;
     const array = (name: string): THREE.DataArrayTexture => Object.assign(new THREE.DataArrayTexture(new Uint8Array(8), 1, 1, 2), { name });
-    const src: TextureSetSource = { maps: { albedo: TSL.texture(array('albedo')), normal: TSL.texture(array('normal')), orm: TSL.texture(array('orm')) }, look: () => TSL.vec4(0, 0, 0, 0), matMask: 2 ** MATERIAL_BITS };
+    const src: TextureSetSource = { maps: { albedo: TSL.texture(array('albedo')), normal: TSL.texture(array('normal')), orm: TSL.texture(array('orm')), quarter: TSL.texture(array('quarter')) }, look: () => TSL.vec4(0, 0, 0, 0), matMask: 2 ** MATERIAL_BITS };
     const at: TextureSetPoint = { n: TSL.vec3(0, 1, 0), p: TSL.vec3(0, 0, 0), gu: TSL.float(0), gv: TSL.float(0), bn: TSL.vec3(0, 1, 0) };
     // The arrays a node graph samples (the names of the textures behind its texture nodes).
     const sampled = (node: N): string[] => {
@@ -276,10 +276,12 @@ describe('relief displacement', () => {
       return [...names].sort();
     };
     for (const m of [1, 2 ** MATERIAL_BITS + 1]) {
-      const set = textureSetAt(src, TSL.float(m), at);
-      expect(sampled(set.height)).toEqual(['albedo']);
-      expect(sampled(set.albedo)).toEqual(['albedo']);
-      expect(sampled(set.normal)).toEqual(['normal']);
+      // The near set picks its class in a branch (built inside a program's function); the far read has no branch.
+      const far = textureSetAt(src, TSL.float(m), at, 'blend', undefined, 'albedo');
+      expect(sampled(far.height)).toEqual(['quarter']);
+      expect(sampled(far.albedo)).toEqual(['quarter']);
+      expect(sampled(far.normal)).toEqual([]);
+      expect(sampled(far.orm)).toEqual([]);
       expect(sampled(textureHeightAt(src, TSL.float(m), at, TSL.float(2)))).toEqual(['albedo']);
     }
   });

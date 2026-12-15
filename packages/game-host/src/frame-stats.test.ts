@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { engineStatsOf, type BehaviorStats, type BehaviorStatsLighting } from '@thirdlight/runtime';
+import { engineStatsOf, engineStatsReportOf, farGpuBytesOfReport, programsStateOfReport, type BehaviorStats, type BehaviorStatsLighting, type ProgramsState } from '@thirdlight/runtime';
 
 import { createFrameStats, createHostStats, geometryBytesOf, withNearLight } from './frame-stats';
 import { statsOverlayLines, statsOverlayModeOf } from './stats-overlay';
@@ -95,6 +95,27 @@ describe('frame stats', () => {
     expect(engineStatsOf(published[2])!.lighting.nearSettled).toBe(false);
   });
 
+  it('reports the programs\' state at the frame it changes, for the scenes\' readiness only: the runtime reads it from the report, scripts\' stats never carry it', () => {
+    let programs: ProgramsState = 'waiting';
+    const published: BehaviorStats[] = [];
+    const host = createHostStats({ adapter: () => ({ lightingState: () => ({ tier: 'low' as const, live: false, settled: true, nearSettled: true, programs }) }), entities: () => 0, worker: true, frameRateCap: () => 30, published: (s) => void published.push(s) });
+    const frame = (): void => {
+      host.begin();
+      host.end();
+    };
+    frame();
+    frame();
+    programs = 'far';
+    frame();
+    programs = 'settled';
+    frame();
+    expect(published.map((p) => programsStateOfReport(p))).toEqual(['waiting', 'far', 'settled']);
+    expect('programs' in engineStatsOf(published[0])!.lighting).toBe(false);
+    // What a simulation in a worker is sent (checked, structured-cloned) keeps the state for its readiness.
+    expect(published.map((p) => programsStateOfReport(structuredClone(engineStatsReportOf(p))))).toEqual(['waiting', 'far', 'settled']);
+    expect(engineStatsReportOf({ ...published[0], lighting: { ...published[0]!.lighting, programs: 'soon' } })!.lighting).not.toHaveProperty('programs');
+  });
+
   it('reports the light round the camera settled only for a presented frame: a frame the adapter skipped (a precompile holding the present) reads as unsettled', () => {
     const published: BehaviorStats[] = [];
     let skipped = true;
@@ -147,5 +168,26 @@ describe('frame stats', () => {
     expect(statsOverlayModeOf({ stats_overlay: 0 })).toBe('off');
     expect(statsOverlayModeOf({ stats_overlay: 1 })).toBe('shown');
     expect(statsOverlayModeOf({ stats_overlay: 2 })).toBe('hidden');
+  });
+});
+
+describe("the far field's GPU bytes beside the quality id", () => {
+  it('ride the page’s report to the simulation (worker or page), never into scripts’ stats; none told: absent, the floor', () => {
+    const GIB = 2 ** 30;
+    let far: number | null = 3 * GIB;
+    const stats = createFrameStats({ ...sources(null), farGpuBudgetBytes: () => far }, 10);
+    stats.frame(1, 0);
+    stats.frame(1, 20);
+    const report = stats.snapshot()!;
+    expect([report.quality, report.farGpuBudgetBytes]).toEqual(['low', 3 * GIB]);
+    expect('farGpuBudgetBytes' in engineStatsOf(report)!).toBe(false);
+    // What a worker is sent (structured clone), and what its runtime reads of it.
+    const sent = structuredClone(engineStatsReportOf(report)!);
+    expect(farGpuBytesOfReport(sent)).toBe(3 * GIB);
+    far = null;
+    stats.frame(1, 40);
+    const none = stats.snapshot()!;
+    expect('farGpuBudgetBytes' in none).toBe(false);
+    expect(farGpuBytesOfReport(engineStatsReportOf(none))).toBeNull();
   });
 });

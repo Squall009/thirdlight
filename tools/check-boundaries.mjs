@@ -129,10 +129,11 @@ export const NODE_SIDE_ALLOWED = {
   // The leaf: generic helpers that run anywhere (exported games, workers, the
   // backend), so it may import nothing at all.
   shared: { packages: [], external: [], node: [] },
-  // The desktop shell runs inside Electron with nothing of the engine: it imports only electron, Node built-ins and
-  // its own files (not even the leaf), so the packager can copy one small bundle. fs and path serve the game's
-  // folder; stream turns a file into a response body.
-  'desktop-shell': { packages: [], external: ['electron'], node: ['fs', 'fs/promises', 'path', 'stream'], noLeaf: true },
+  // The desktop shell runs inside Electron with nothing of the engine: it imports only electron, Node built-ins, its
+  // own files and the leaf (side-effect free: the bundle keeps only what it calls; the machine-memory query fields it
+  // shares with the page), so the packager can copy one small bundle. fs and path serve the game's folder; stream
+  // turns a file into a response body; os reads the system's memory.
+  'desktop-shell': { packages: [], external: ['electron'], node: ['fs', 'fs/promises', 'os', 'path', 'stream'] },
   // + voxel — a scene's voxel world component and its defaults (ring, section
   // edge, saved-fields mask, world names) are the voxel format's own
   // constants; voxel is pure and imports only the leaf, so no cycle.

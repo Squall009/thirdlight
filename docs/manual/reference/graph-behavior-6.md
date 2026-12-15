@@ -1,8 +1,17 @@
-# Graph: Visual script (part 6, from Display)
+# Graph: Visual script (part 6, from Stats audio (`api.stats.audio`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-stats-audio"></a>
+### Stats audio (`api.stats.audio`)
+
+Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported` without Web Audio. A title screen can say "press any key" while it is
+
+Outputs:
+
+- `value` (string)
 
 <a id="graph-behavior--display"></a>
 ## Display

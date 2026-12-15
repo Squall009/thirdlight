@@ -93,6 +93,9 @@ export class MaterialResidency {
   private nearNow: readonly number[] = [];
   private orderNow: readonly number[] = [];
   private wantedNow: ReadonlySet<number> = new Set();
+  /** Each set's nearest use's centre at the last update (where its writes rank by need), and its rank (metres). */
+  private placesNow = new Map<number, readonly number[]>();
+  private distancesNow: ReadonlyMap<number, number> = new Map();
   private loads = 0;
   private loadedCount = 0;
   private failures = 0;
@@ -125,6 +128,23 @@ export class MaterialResidency {
     return this.orderNow;
   }
 
+  /** The centre (metres) of the use that ranked a set at the last update (null: no use held it). */
+  placeOf(set: number): readonly number[] | null {
+    return this.placesNow.get(set) ?? null;
+  }
+
+  /** Metres from the eye's path to a set's nearest use at the last update (null: no use held it). */
+  distanceOf(set: number): number | null {
+    return this.distancesNow.get(set) ?? null;
+  }
+
+  /** The highest slot held or loading (−1: none): how many layers the pool's array must hold. */
+  highestSlot(): number {
+    let top = -1;
+    for (const slot of this.slotOf.values()) top = Math.max(top, slot);
+    return top;
+  }
+
   /** Whether a set was wanted (among the nearest that fit) at the last update. */
   wanted(set: number): boolean {
     return this.wantedNow.has(set);
@@ -145,14 +165,18 @@ export class MaterialResidency {
   /**
    * One update: the sets the uses want (through `setsOf`, each material's set ids; none: it draws flat), ranked by
    * their distance from the eye's path along `velocity` (metres a second) over the look-ahead; loads to start and sets evicted.
+   * `limit`: at most this many of the nearest are wanted (a class's planned count; the slots at most). `release`: every
+   * slot whose set is not wanted is let go first, loading or resident (a class the plan took from a set frees its
+   * slots at once, rather than keeping them for the next set that needs one), so the slots held never pass `limit`
+   * and a load is never given a slot past them; those sets are among the evicted.
    */
-  update(eye: readonly number[], velocity: readonly number[], uses: Iterable<ResidencyUse>, setsOf: (material: number) => readonly number[], now: number): ResidencyPlan {
+  update(eye: readonly number[], velocity: readonly number[], uses: Iterable<ResidencyUse>, setsOf: (material: number) => readonly number[], now: number, limit = Infinity, release = false): ResidencyPlan {
     this.updates++;
     const o = this.opts;
-    const ahead = [0, 1, 2].map((i) => eye[i]! + (velocity[i] ?? 0) * o.lookAheadSeconds);
-    const rank = this.ranked(eye, ahead, uses, setsOf);
+    const rank = this.ranking(eye, velocity, uses, setsOf);
+    this.distancesNow = rank;
     const order = [...rank].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
-    const wanted = order.slice(0, this.slots.length).map(([set]) => set);
+    const wanted = order.slice(0, Math.min(this.slots.length, limit)).map(([set]) => set);
     const nearUsed = order.filter(([, d]) => d <= o.nearMetres).length;
     for (const set of wanted) this.lastWanted.set(set, this.updates);
     const wantedNow = new Set(wanted);
@@ -160,7 +184,7 @@ export class MaterialResidency {
     this.orderNow = order.map(([set]) => set);
     this.nearNow = this.orderNow.slice(0, nearUsed);
     const load: ResidencySlot[] = [];
-    const evicted: ResidencySlot[] = [];
+    const evicted: ResidencySlot[] = release ? this.releaseUnwanted() : [];
     let flying = this.slots.filter((s) => s !== null && !s.ready).length;
     for (const set of wanted) {
       if (flying >= o.inFlight) break;
@@ -179,6 +203,19 @@ export class MaterialResidency {
     for (const set of wanted) if (this.residentSlot(set) === null) misses++;
     this.last = this.made(rank.size, wanted.length, misses, Math.max(0, nearUsed - this.slots.length));
     return { load, evicted };
+  }
+
+  /** Every slot whose set is not wanted now let go, loading or resident: the sets that left. */
+  private releaseUnwanted(): ResidencySlot[] {
+    const out: ResidencySlot[] = [];
+    for (const [set, slot] of this.slotOf) {
+      if (this.wantedNow.has(set)) continue;
+      this.slots[slot] = null;
+      out.push({ set, slot });
+    }
+    for (const r of out) this.slotOf.delete(r.set);
+    this.evictions += out.length;
+    return out;
   }
 
   /** A load finished: the set draws from its slot from now (false: the slot went to another meanwhile). */
@@ -223,9 +260,14 @@ export class MaterialResidency {
     return Object.freeze({ resident: this.resident().size, used, wanted, misses, overflow, loads: this.loads, loaded: this.loadedCount, failures: this.failures, evictions: this.evictions });
   }
 
-  /** Each set's rank: its nearest use's distance from the eye's path over the look-ahead. */
-  private ranked(eye: readonly number[], ahead: readonly number[], uses: Iterable<ResidencyUse>, setsOf: (material: number) => readonly number[]): Map<number, number> {
+  /**
+   * Each set's rank (the uses' sets through `setsOf`): its nearest use's distance from the eye's path along `velocity`
+   * over the look-ahead. Where the sets' writes rank by need is kept with it.
+   */
+  ranking(eye: readonly number[], velocity: readonly number[], uses: Iterable<ResidencyUse>, setsOf: (material: number) => readonly number[]): Map<number, number> {
+    const ahead = [0, 1, 2].map((i) => eye[i]! + (velocity[i] ?? 0) * this.opts.lookAheadSeconds);
     const rank = new Map<number, number>();
+    const places = new Map<number, readonly number[]>();
     // The distance from the path the eye travels in the look-ahead (the segment from the eye to where it will be).
     const seg = [ahead[0]! - eye[0]!, ahead[1]! - eye[1]!, ahead[2]! - eye[2]!];
     const len2 = seg[0]! * seg[0]! + seg[1]! * seg[1]! + seg[2]! * seg[2]!;
@@ -237,10 +279,14 @@ export class MaterialResidency {
         for (const set of setsOf(u.materials[i]!)) {
           if (set < 0) continue;
           const was = rank.get(set);
-          if (was === undefined || d < was) rank.set(set, d);
+          if (was === undefined || d < was) {
+            rank.set(set, d);
+            places.set(set, [u.x, u.y, u.z]);
+          }
         }
       }
     }
+    this.placesNow = places;
     return rank;
   }
 
