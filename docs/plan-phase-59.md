@@ -1,0 +1,329 @@
+# Plan — phase 59: streaming without hitches
+
+**Status: PROPOSED 2026-12-15, waiting for the owner's approval.** Written from a read of main `76d00c97` (fix batch 7
+merged and deployed). The format and protocol questions (§7a) went to the independent reviewer, the owner's delegate for
+them (register 2026-12-07): approve with changes (§9, binding; its order and rules win over §5 where they differ). The owner answers only §7b. Lean run rules apply
+(owner 2026-12-10): one `tools/gate.sh check` before the merge, no close review, acceptance page, pictures or perf
+rounds. After it the work stops for the owner.
+
+## 1. Where this comes from
+
+TOP Reborn's requests W12–W16 (`top-reborn-client/docs/engine-gap.md`, 2026-12-15) and its issue I-7, from the owner's
+profile on his RTX 5090 (editor Play, quality low chosen, 30 Hz cap):
+
+- **Entering Argent**: about 30 s before the player can move; in the 6 s after the scene attached 7 frames over 250 ms
+  (worst 1.84 s) and a 2.5 s watchdog stop. The slow spans are "draw submit" and "two-pass first render" at
+  200–280 ms; the scene's precompile took 252 ms; voxel jobs ran up to 950 ms on a worker with the queue full (256)
+  and 4 workers; CPU and GPU at 15–20 %.
+- **A quality change** low → medium → low: one 4.5 s frame, then 22 s with no frame; the voxel material arrays
+  (512 MiB, 41 sets at 2048²) went to 0 and were assembled again; 445 voxel batches queued.
+- **Settled on high**: 117 fps, 7.4 ms CPU against 0.12 ms GPU; the page's render is the whole cost.
+
+The owner's standard (2026-12-15): a world of hundreds of 4K-class materials streams without hitches; **no smaller
+textures and no wider rings** as the answer.
+
+Expected size: about five and a half days at phase 57's pace (§6). Order (by what removes the 30 s wait and the
+hitches first): **59a → 59d → 59c → 59b → 59e**.
+
+## 2. What the read found
+
+| Fact | Where | What it means here |
+|---|---|---|
+| The voxel pool has at most 4 workers: `max(1, min(4, cores − 2))`; up to 256 jobs wait; a job unanswered in 5 s times out | `voxel/src/worker-pool.ts:74`, `:80-83` | On a 16-thread machine 12 threads idle while the queue is full: W15's 15–20 % CPU |
+| One pool per opened world, sized by that rule, in exports, Play and the editor's view | `game-host/src/voxel-shipped.ts:52`, `editor/src/voxel-world/range-world.ts:318` | The count is a page-wide question: two open worlds would double it |
+| A job's time is the worker's own (`workerUs`), recorded per kind as a span | `worker-pool.ts:505-513` | The 950 ms jobs are real compute on one worker, not queue time; which kind and level is not in the owner's digest |
+| A derive job may name sections (8³, 16³) and the streamer swaps a group of them as one; today only edits and collision use it | `voxel/src/stream-job.ts:25-27`, `:158-164`; `stream-sections.ts`; `stream-collision.ts:270` | The cut of a heavy load-time derive into shorter jobs exists as machinery: no second splitter |
+| Lanes `edit, near, far, mip`, then distance; far work runs as background with a quarter of the workers | `stream-job.ts:57`, `job-queue.ts:91`, `worker-pool.ts:76` | More workers keep this order |
+| The voxel material pool **already streams**: a slot per (map, texture), levels written smallest first, means drawn before any level, the table points at the finest level written, residency by distance along the eye's path, budget the memory table's `voxelMaterials` | `three-adapter/src/voxel-material-pool.ts:1-48`, `voxel-material-residency.ts:1-18`, `voxel-slot-files.ts` | W14's "tail first, nearest first, sharpen when resident" exists; its gaps are below |
+| Uploads are bounded by bytes (`VOXEL_POOL_UPLOAD_BYTES` 4 MiB a frame) but **at least one whole level is written** a frame | `voxel-world-looks.ts:39`, `voxel-material-pool.ts:623-648` | A 4096² BC7 level 0 is 16 MiB in one `writeTexture`: one frame takes all of it |
+| The writes queue per map in load order: one texture's whole chain before the next texture's tail | `voxel-material-pool.ts:139-146`, `:624-646` | A near 4K texture's top level holds back other sets' small levels |
+| An array grows by doubling (4 → … → slots) and copies every layer and level into the new one on the GPU in one frame | `voxel-map-pool.ts:94-107`, `region-texture.ts:105-111` | A grow at 256 MiB copies 256 MiB in one frame and allocates the next size at once |
+| Every slot of an array has the pool's edge and its whole chain; slots = budget ÷ one set at that edge | `project-model/src/voxel-surface-textures.ts:48-60`; tier budgets 1 / 1 / 2 GiB, texel density 512 / 512 / 1024 a metre | At high (4096² slots) a set takes about 64 MiB: about 32 sets fit 2 GiB, whatever their distance |
+| **A quality change disposes the pool** when its key (`edge:budget:layers`) changes, and makes it again from empty | `voxel-world-looks.ts:130-148` | W13's "512 → 0 MiB": the arrays and every resident level are thrown away |
+| A quality change reselects the lights → `shadingChanged` → a precompile, and the precompile **holds the present** until it settles, up to `PRECOMPILE_WAIT_MS` = 20 s (3 s without progress) | `three-adapter/src/adapter.ts:158-160`, `:320-322`; `precompile-gate.ts:1-15`; `adapter-types.ts:284`, `:292` | 22 s with no frame ≈ the 20 s cap plus the frame around it: the leading hypothesis for W13, to be confirmed by 59c.0's trace |
+| The voxel streamer takes a quality change in place: rings, prop-cell level, relief (re-derived and swapped as one), far view, fine bricks | `runtime/src/voxel-world-host.ts:706-721`, `voxel/src/world-streamer.ts:114-125`, `stream-relief.ts:74-78` | The world is not dropped; the 445 batches are the new level's re-derives, drawn when swapped |
+| Ready (`ctx.scenes.ready`) waits for near chunks drawn, collision, the far field's first nodes, near light settled and near textures resident; **not for programs** | `docs/architecture/voxel-engine.md` §4 "Ready", `runtime/src/voxel-ready.ts`, `runtime-scenes.ts:41` (30 s) | Draws that stream in after attach build their programs in the frame that first draws them |
+| The precompile compiles the scene as attached; a `ProgramWarmer` holds draws made later (cover rings, far levels) for a precompile, keyed by material and layout | `precompile-gate.ts`, `program-warmer.ts:1-31`, `adapter-level.ts:101` | The foundation for W12 exists; kit pieces, stamped models and streamed model copies are not all handed to it |
+| three r187 (`node_modules/three` 0.187.0) creates pipelines async only inside `compileAsync` (`createRenderPipelineAsync`); a draw's own build is `createRenderPipeline`, synchronous; node building (TSL → WGSL) is page JS either way | `three/src/renderers/webgpu/utils/WebGPUPipelineUtils.js:262`, `:291` | A first draw always costs its node build plus a sync pipeline on the page; only a precompile moves it off the frame |
+| r187 has `BundleGroup` (static by default) and render bundles on WebGPU; a bundle replays its draws but still runs each render object's refresh check and node updates every frame | `three/src/renderers/common/BundleGroup.js`, `StandardDrawingPipeline.js:275`, `Renderer.js:1723` | Bundles save encoding, not three's per-object updates: the gain is to be measured, not assumed |
+| The page's per-frame slices are one table (`FRAME_SLICE_DEFAULTS`, 18 slices); no slice for material uploads | `shared/src/frame-arbiter.ts:27`, `:64` | 59b adds one slice there (§6 row 7), not a budget of its own |
+| The model texture streaming (tail-first parts, `planMipLevels` under the `textures` budget) is a separate level planner from the voxel pool's residency | `texture-streaming.ts:1-46`, `texture-budget.ts:58` | 59b reuses `planMipLevels` for the voxel pool's level choice instead of growing a second planner |
+
+## 3. The design
+
+### 3a. Workers and job size (59a, W15) — on the voxel `WorkerPool` and `stream-sections.ts`
+
+- **One page-wide worker count**: `voxelWorkerCount(cores, cap)` = `cores − 3` (the page, the simulation and the
+  browser's GPU process and transcoder), at least 1, at most the cap; default cap 12 (§7b Q1). A project setting
+  `voxelWorkers` (§4 F1) lowers it, never raises it past `cores − 1`. Each world's pool gets the page count divided by
+  the worlds open when it opens (one world: all of it). Defined once in `@thirdlight/voxel` beside the pool.
+- `maxQueued` follows the workers (64 a worker, at least today's 256) so a full queue still means back-pressure, not a
+  starved pool.
+- **Find the long jobs first** (59a.1): the pool's stats keep the longest `workerUs` per kind, lane and level and the
+  digest names them; the play-start bench on the demo and a generated city-sized bench world (cached,
+  `loadAreaCached`) gives the list. The cut follows what it shows; the expected one is level-0 derives of dense chunks
+  with many kit pieces.
+- **The cut** (59a.2): a load-time derive whose cost estimate (cells not uniform × pieces placed, read from the
+  chunk's summary before sending) is over `JOB_COST_UNITS` goes as section jobs (16³, 8 a chunk) through the same
+  section groups edits use; the chunk swaps in once its group is whole, so nothing draws half. Mip, seam and cover
+  jobs are cut the same way only if 59a.1 shows them over the line. Unit counts, not milliseconds, are the contract;
+  the 33 ms line is a bench reading.
+
+### 3b. Voxel material streaming inside a frame slice (59b, W14) — on the material pool, `region-texture.ts`, the memory table, the frame arbiter, `planMipLevels`
+
+The pool stays; what changes is how its work lands on frames.
+
+- **Writes by priority, not load order**: one queue across maps ordered by (level edge class: tails first, every set's
+  levels up to 128² before any larger level; then need: nearest along the eye's path). The tail rule is W14's "the world
+  draws at once, blurry".
+- **A time slice, not a byte count**: a new `voxelMaterialUpload` slice (page, `share` of the interval) in
+  `FRAME_SLICE_DEFAULTS`; bytes per frame follow from the slice and a measured bytes-per-ms on the page (the pool
+  counts what it wrote and how long `writeTexture` took). A level larger than one frame's bytes is written in **row
+  bands** (whole block rows, `uploadTextureRegion` with a smaller box): the slot's detail limit moves only when the
+  level's last band is in, so nothing samples a half-written level. "At least one write a frame" becomes "at least
+  one band".
+- **Growth without a one-frame copy**: the array is grown ahead (at three quarters full) and its old layers copied a
+  few layers a frame (`copyArrayLayers` per layer range) while the old array still draws; the surfaces are given the
+  new array when the copy is whole. With known file edges (Play, exports) the first array is made at the slot count the
+  named textures need, at most the budget, so most worlds never grow.
+- **Level by need, inside the budget** (59b.3): each texture's wanted level comes from `planMipLevels` (the model
+  textures' planner) over the residency's ranked uses: a set at 40 m wants a smaller level than one at 4 m. With one
+  slot size a smaller level saves upload but not memory, so the pool gets **two slot classes** a map: the level's edge
+  and a quarter of it (§4 F3, §7a R3); a set moves classes by a GPU copy of the levels both hold, the table switching
+  when the copy is in. At high (about 64 MiB a set at 4096², 4 MiB at 1024²) 2 GiB holds for example 24 sets at full edge and
+  128 at a quarter, instead of 32 in all.
+  The budget entry stays `voxelMaterials`; the tails are never dropped.
+- **Transcodes** stay on the page's KTX2 loader workers; their limit follows 59a's count (at most 4 today).
+
+### 3c. A quality change without a rebuild (59c, W13)
+
+- **59c.0 trace first**: one low → high → low switch on the demo with the frame profile, listing each system that
+  rebuilds and its ms (precompile hold, pool, light volume and surface-light textures `adapter-surface-light.ts:120`,
+  shadow atlas `shadow-atlas-draw.ts:309`, voxel re-derives). The plan's fixes below assume the 22 s is mostly the
+  precompile hold; if the trace says otherwise, the decision log says so and the items follow the trace.
+- **The pool keeps its arrays** across levels: the same edge and budget → nothing happens; a smaller edge → the slots
+  keep their levels and the table's detail limit caps them (no array made); a larger edge or budget → the larger
+  arrays fill in the background under 3b's rules while the old ones draw, swapped when their tails are in.
+  `WorldLooks.frame` stops disposing on a key change.
+- **No precompile when no program changed**: a quality change asks for one only when the programs' keys change (the
+  lights' count by kind, shadow types, post stages); a shadow map size or render scale does not.
+- **When programs change, the present is not held for long**: the precompile for a quality change holds at most
+  `QUALITY_HOLD_MS` (500 ms, one constant beside `PRECOMPILE_WAIT_MS`) and then lets frames draw, each frame building at
+  most a few programs (three builds a pipeline synchronously when a draw needs it; the rest wait hidden through the
+  `ProgramWarmer`, so a draw not yet built is skipped for those frames rather than built all at once). What he sees:
+  §7b Q2.
+- The voxel streamer already swaps the new level's derives in when done (§2); 59a's workers shorten it.
+
+### 3d. Programs ready before ready (59d, W12) — on the precompile gate and `ProgramWarmer`
+
+- **Warm what a scene will draw at its load**, not when it streams in: the voxel kits' pieces (one held draw per piece
+  program key, `programKeyOf`), the stamped models' and the scene's model assets' materials, the voxel surfaces in every
+  pass (shadow, depth, colour, the occlusion two-pass), ground cover and the far draws. These go to the
+  `ProgramWarmer` at the scene's load; one precompile builds them with async pipelines.
+- **Ready waits for it**: `ctx.scenes.ready` adds "no program wanted and none building" (the gate idle, the warmer
+  empty) to its conditions (§4 F4). A game's loading screen held on ready then covers the builds.
+- **Counted after ready**: the adapter counts programs built inside a frame (not by a precompile) after the scene
+  reported ready, in diagnostics (`programsAfterReady`); the play-start bench reports it. The aim is 0.
+- The browser keeps compiled pipelines between runs (Chromium's GPU cache); three's node builds are not cached: the
+  first entry of a session pays them in the loading screen.
+
+### 3e. Render CPU, cheap parts first (59e, W16)
+
+- **59e.0 measure**: on the demo settled at high and low (at the display cap), the page's render spans broken down by
+  pass, with counts: render objects per pass, objects walked by three's projection per pass, node updates and uniform
+  buffer writes a frame. Recorded, not gating.
+- **Cheap parts, each only if 59e.0 shows its cost**: (1) static draws that never move or change (kit pieces of a
+  drawn chunk, stamped models, static props after `staticMerge`) in `BundleGroup`s per draw ring, made again only when
+  the ring's set changes (instanced draws culled on the GPU keep their bundle: the culled counts are indirect);
+  (2) static objects' per-object uniforms not refreshed each frame; (3) the scene graph's walk per pass cut by keeping
+  hidden and far-culled objects out of the walked groups (`view-cull.ts`).
+- **Stop point**: after (1)–(3), the settled page render span is reported. Rendering from a worker (`OffscreenCanvas`,
+  three in a worker, the adapter split from the page's UI, input and audio) is **researched only**: a page in §10
+  with what would move, what the editor/runtime split allows, and a size. No build in 59 (§7b Q5).
+
+## 4. Format and protocol additions (add-only; reviewed)
+
+| # | What | Where | Version step |
+|---|---|---|---|
+| F1 | `voxelWorkers` (integer ≥ 1, optional): the most voxel workers a page uses | project manifest settings (canonicalizer field by field) | none: absent = the engine default |
+| F2 | A derive job for a load sent as section jobs; the worker's reply adds `workerStartUs` (its clock at start) | `stream-job.ts` (sections exist in v1) | none: `STREAM_JOB_VERSION` stays 1, the field is optional |
+| F3 | The material table's slot value gains a class bit (full or quarter edge); a map has two arrays | three-adapter material table (GPU data, never stored) | none on disk; the shader reads two arrays a map (texture units: `texture-unit-guard.ts`) |
+| F4 | Ready's conditions add "programs warmed"; diagnostics `programsAfterReady`, the pool's `bands`, `growSteps`, `classMoves` | runtime ready, `tl_diagnostics` | none: game-visible only as ready arriving later |
+| F5 | `voxelMaterialUpload` in `FRAME_SLICE_IDS` / `FRAME_SLICE_DEFAULTS`; `QUALITY_HOLD_MS` | `shared/frame-arbiter.ts`, `adapter-types.ts` | none: constants |
+
+No change to the voxel map files on disk: they are already KTX2 with mip parts read smallest first
+(`voxel-slot-files.ts`). No region, far cache, scene or export format change.
+
+## 5. Items (the contract)
+
+Tests are unit tests in Node at the boundary each item changes: real workers (`worker_threads` through
+`eventTargetWorker`) where workers are claimed, real files on disk, the pool's policy with a counting renderer. They
+assert counts and orders, never time. GPU behaviour that Node cannot run (pipelines, bundles) is counted on the page and
+read in the one before/after bench reading.
+
+| Item | Builds | Proven by | Days |
+|---|---|---|---|
+| 59.0 | **Opening.** three.js check (assess only against `docs/three-upgrade-checklist.md`); `df -h /`; D1550–D1599 reserved for `phase-59`; one `run.mjs play-start` reading on the demo at low and high (the "before"). | decision log and Results | 0.25 |
+| 59a.1 | Longest job per kind, lane and level in the pool's stats and the profile digest; `workerStartUs` (F2). | unit: a pool of real workers running stub jobs of set work reports the longest by kind and level from their own counts | 0.25 |
+| 59a.2 | `voxelWorkerCount` and F1; pools share the page count; `maxQueued` per worker; the KTX2 transcoder limit from the same count. | unit: 16 cores → 12, 8 → 5, 4 → 1, cap 6 → 6, `cores − 1` ceiling; two worlds split 12 as 6 + 6; a 300-chunk bench load with 12 real workers sends jobs to all 12 (distinct workers busy counted) | 0.5 |
+| 59a.3 | Load-time derives over `JOB_COST_UNITS` sent as section jobs through `stream-sections.ts`; the chunk swaps once whole. | unit: a dense chunk with pieces goes as 8 section jobs, a plain one as 1; the drawn result equals the whole-chunk derive byte for byte; no batch draws a chunk with a missing section; no job's cost estimate over the line | 0.5 |
+| 59d.1 | The scene's programs warmed at its load: kit pieces by program key, model and stamped-model materials, voxel surfaces in every pass, cover, far draws. | unit: a scene with 3 kits of 40 pieces sharing 9 program keys hands 9 held draws to the warmer; a piece whose key is already built adds none | 0.5 |
+| 59d.2 | Ready waits for the gate idle and the warmer empty (F4); `programsAfterReady` counted. | unit on the ready rule: ready stays false while the warmer holds a draw and turns true the frame after it is released; the wait never passes `SCENE_READY_WAIT_S` (counted, named) | 0.5 |
+| 59c.0 | The quality-change trace (§3c), in the decision log. | the trace | 0.25 |
+| 59c.1 | The pool kept across levels: same key nothing; smaller edge capped by the table; larger edge filled in the background. | unit (counting renderer): low → high → low: arrays made once each size, `remakes` 0 on the way down, every frame from the switch has arrays bound (no frame with none), resident textures stay resident | 0.5 |
+| 59c.2 | Precompile only when program keys change; `QUALITY_HOLD_MS`; draws not yet built held by the warmer and built a few a frame. | unit: a shadow map size change asks for no precompile; a light-kind change asks one; frames presented during that precompile after the hold > 0; at most N programs built a frame | 0.5 |
+| 59b.1 | One write queue across maps by (tail class, need); writes in row bands within the `voxelMaterialUpload` slice; the detail limit moves at a level's last band. | unit: 10 sets queued → every level ≤ 128² of all 10 written before any larger level; a 4096² level becomes ≥ 4 bands at a 4 MiB frame; the table never points at a level with a band missing | 0.5 |
+| 59b.2 | Grow ahead, copied a few layers a frame, swapped when whole; first array sized from known edges. | unit: a grow from 64 to 128 layers takes ≥ 8 frames of copies at 8 layers a frame, the old array bound until the swap; Play with 41 known 2048² sets makes one array and grows 0 times | 0.5 |
+| 59b.3 | Two slot classes a map (F3), levels by `planMipLevels`, moves between classes by GPU copy. | unit: 200 sets at 4096² under the high budget: the nearest ones (as many as fit) at full edge, the rest at a quarter, 0 at mean only within the near distance while they fit; a set walking away moves class once (hysteresis), its table switching after the copy | 1 |
+| 59e.0 | The render-CPU measure (§3e). | Results table | 0.25 |
+| 59e.1 | The cheap parts 59e.0 justifies; the worker-rendering research page (§10). | unit: a static ring's bundle is made again only when its set changes (adds, removals, material change counted), never by a camera move; static objects skip their uniform refresh (count) | 0.75 |
+| 59.9 | Docs: `voxel-engine.md` §4 (ready, workers), §6 (rows 7 and the material pool line); the manual's performance and quality pages; register rows; the "after" reading. | the docs check | 0.25 |
+
+## 6. How this phase is run
+
+One branch `phase-59` from main, one worktree; merged after one `tools/gate.sh check` (lean). Every command bounded
+under 10 minutes. Two bench readings in all (59.0 before, 59.9 after), on the demo and a cached generated bench world,
+at the display cap, recorded beside each other and never gating; the owner's game sessions are the test.
+`voxel-material-pool.ts` (660 lines) grows by 59b: its write queue moves into `voxel-material-writes.ts` first; no file
+passes 2,000 lines and no ratchet unit grows. The worktree, branch and build output are removed after the merge.
+
+**Estimate** (agent time, unmeasured): about 5.5 days. Largest: 59b.3, 59e.1, 59a.2/a.3. Gate time: two or three
+checks. Disk: the bench world's cache, kept.
+
+## 7. Questions
+
+### 7a. For the independent reviewer (format, protocol; its verdict is followed)
+
+1. **R1 — the worker setting (F1).** Default: a project setting `voxelWorkers` that only lowers the engine's count;
+   the page-wide count split across open worlds. Alternatives: a quality-level field instead (per device class); no
+   setting, the engine's rule alone.
+2. **R2 — section jobs at load (F2).** Default: reuse v1's `sections` for load-time derives with an optional
+   `workerStartUs` in the reply, no version step. Open: whether the cost estimate belongs to the chunk's stored summary
+   (read before sending) or is counted after a first derive.
+3. **R3 — two slot classes a map (F3).** Default: the level's edge and a quarter of it, a class bit in the table, six
+   arrays bound for three maps. Alternatives: one class and a level cap only (fewer sets resident, W14's 200-set case
+   draws most from means); more classes (more texture units). Within the register's "a GPU slot pool, not a larger
+   joined array, not virtual texturing" (2026-12-05)?
+4. **R4 — ready waits for programs (F4).** Default: yes, inside the 30 s ready wait. Alternative: a separate
+   `ctx.scenes.warm` a game may wait for.
+5. **R5 — the quality hold (§3c).** Default: hold the present at most 500 ms, then draw while held draws are built a
+   few a frame. Alternative: never hold; or hold behind a short fade.
+
+### 7b. For the owner (what he would notice; the default stands if unanswered)
+
+1. **How many background threads a game uses.** Default: all but three of the machine's threads, at most 12; a project
+   can lower it. On the 5090 workstation worlds build about 3× as wide (fans louder while loading); an 8-thread laptop
+   gets 5 (today 4), keeping room for the game's own frame.
+2. **What a quality change looks like.** Default: the picture keeps moving; for up to half a second it may hold, then
+   new shadows and effects come in over a second or two, the world's detail switches when rebuilt and the textures
+   sharpen in place. No black screen, no 20-second freeze.
+3. **Loading a scene a bit longer, then no stalls.** Default: the "ready" a loading screen waits on also waits until
+   every shader the scene will draw is built (a second or two more the first time in a session); after ready there is
+   no first-sight stall.
+4. **Textures further away kept at a smaller copy.** Default: materials beyond the near few dozen metres are held at a
+   quarter of their size (on screen they are already smaller than that) so hundreds of 4K materials fit; walking up to
+   one sharpens it within a second or two. Every material near the camera at full size.
+5. **Rendering on a second thread.** Default: not in this phase. 59 makes the page's own drawing cheaper and measures
+   it; rendering from a worker is written up with its size, and built only if you ask after seeing the numbers.
+
+## 8. Risks
+
+- **The 22 s is not the precompile.** The hypothesis rests on the 20 s cap; 59c.0 traces it first. If another system
+  (the light volume, the shadow atlas) rebuilds for seconds, 59c grows or names it for after.
+- **Synchronous first draws remain possible.** three r187 builds a draw's pipeline synchronously when no precompile
+  built it, and node building is page JS in both paths. Anything not handed to the warmer (a model copy streamed in
+  later, a material variant made at run time) still stalls its first frame; `programsAfterReady` shows it.
+- **More workers, more memory, and the page still applies the batches.** Each voxel worker holds its own heap and
+  copies (tens of MB); 12 workers on a 16 GB Iris Xe laptop is why the default caps at `cores − 3`. The page applies
+  batches inside `voxelBatch` (a quarter of the frame): if that is the bottleneck, loads speed up less than 3×.
+- **Section jobs cost more in total** (aprons sent per section, about 10–20 % more work) to make each job shorter.
+- **No partial residency in WebGPU.** No sparse textures and no per-layer allocation: a slot reserves its whole chain,
+  which is why two classes exist. Six arrays sit near the per-stage texture limit on the voxel surface
+  (`texture-unit-guard.ts` counts it); if they do not fit, R3's fallback is one class.
+- **Iris Xe memory is the system's.** 1 GiB of voxel materials at low is shared RAM; growing ahead must not
+  overshoot the budget (it grows only within it).
+- **GPU copies have a cost too.** Spread growth and class moves are GPU copies the Iris Xe pays in its frame; their
+  layers a frame are a constant to tune from the reading.
+- **Render bundles may save little.** r187 still refreshes each render object in a bundle each frame (§2): 59e may
+  show three's per-object work, not encoding, is the 7.4 ms, and W16's 3 ms target is then not met in 59.
+- **Unverified on target.** The owner's 5090 and the Iris Xe floor are first seen in his sessions; this host's
+  readings are a baseline.
+
+## 9. Decision log
+
+- 2026-12-15 (lead): plan drafted from the read in §2. W14 is mostly built (49h-s): the phase fixes how the pool's
+  work lands on frames and how many sets fit, rather than building a second streamer. Worker rendering is research
+  only. No smaller textures and no wider rings (owner 2026-12-15).
+- 2026-12-15 (independent reviewer): **approve with changes.** Binding; where an item row above differs, these rules win
+  (builders apply them, the row is updated as it is built).
+  1. Order: 59.0 → 59a → 59d → 59b.1/b.2 → 59c → 59b.3 → 59e (59c.1 fills arrays under 59b's rules; the 16 MiB writes
+     and one-frame grow copies hit every load, a quality change is rare).
+  2. 59.0 first establishes whether the owner's "about 30 s" is `SCENE_READY_WAIT_S` (30) expiring and which condition
+     `scene_ready_timeout` names (if so, that condition is fixed first; F4 would lengthen it); 59a.1's longest-job
+     list and 59c.0's quality trace move into 59.0.
+  3. `voxelWorkers` stays a project setting that only lowers the count (not a quality-level field); canonicalized field
+     by field.
+  4. The page count is a hard total over all open pools: one page-level budget in `@thirdlight/voxel` the pools lease
+     from, earlier pools shrinking; the test asserts the sum.
+  5. `hardwareConcurrency` unknown → today's 2 workers. The KTX2 transcoder limit is untouched in 59.
+  6. `workerStartUs` optional, add-only in v1; the cost estimate computed on the page from the chunk payload it holds;
+     nothing added to stored summaries or region files; unknown estimate + non-uniform payload → sections.
+  7. Not 8 single-section jobs by rule: the fewest jobs whose estimate fits `JOB_COST_UNITS`, each naming several
+     `ids`; payload and apron copies per chunk counted in the test; a group keeps its chunk's lane and distance through
+     the existing `job-queue`.
+  8. Two slot classes are still a slot pool (inside the register). 59b.3 starts with `voxel-texture-units.test.ts`
+     counting the worst scene (near surface + decals, kit pieces) with six arrays; ladder without an owner question:
+     six arrays if ≤ 16 units; else the quarter class for albedo only (four arrays; far normal flat, ORM neutral);
+     else one class with a level cap.
+  9. Samples per pixel on the surface must not rise: select the class with explicit-gradient samples in a branch or
+     one select; count samples in `voxel-surface.test.ts`.
+  10. `planMipLevels` the one planner under `voxelMaterials`; candidates' `levelBytes` are slot-class costs (a slot
+      reserves its whole chain); at most two classes.
+  11. Transient memory counted (old + new arrays during a spread grow, a class move or a quality fill in the memory
+      table's `voxelMaterials`). Play and exports make the array once at its final slot count, behind ready; the spread
+      grow is the editor's path; arrays kept after a switch down beyond the new budget shrink in the background.
+  12. Cross-map write order from the residency's ranking and `FocusQueue` (§6 row 9), no new queue type; the slice is
+      `voxelMaterialUpload` in the arbiter.
+  13. No self-measured bytes-per-ms: one bytes-per-ms constant per tier beside `VOXEL_POOL_UPLOAD_BYTES`, tuned from
+      the bench reading.
+  14. No `ctx.scenes.warm`. The wait is bounded by the gate's give-up; `scene_ready_timeout` names "programs" when it is
+      the last condition.
+  15. r187's `compileAsync` builds every object's nodes in one synchronous task: the warmer hands the precompile bounded
+      groups, one `compileAsync` per group, yielding between; unit test: no group over N draws.
+  16. `programsAfterReady` names each program's material and pass, not only a count.
+  17. "Skip draws not yet built" refused for lit world draws. First make the fewest changes rekey (59c.0 shows why a
+      level change rekeys at all; local lights are clustered); when programs do change, voxel surfaces, kit pieces and
+      far draws compile in the first group; the hold releases when that group is built (`QUALITY_HOLD_MS` 500 target,
+      `PRECOMPILE_STALL_MS` cap); only props, cover and effects may stay hidden through the `ProgramWarmer` after; the
+      last picture is presented during the hold, no fade.
+  18. If 59c.0 shows the 22 s is the synchronous compile task, rule 15's grouping is the fix and the item is re-sized
+      in this log.
+  19. 59e.0 and the research page stay; 59e.1 conditional per part on 59e.0's shares, first dropped if 59b.3 overruns.
+      three does not frustum-cull inside a bundle (`StandardDrawingPipeline.js` ~137–146): bundles per chunk group, only
+      for draws already culled on the GPU. No new private three hooks.
+  20. No item builds its own budget, window, derive or queue once 4, 10, 12, 13 apply; `voxel-engine.md` §4/§6 and the
+      register row for two classes go in the same commits as the code.
+
+## Progress
+
+| Item | State |
+|---|---|
+| 59.0 | not started |
+| 59a.1–59a.3 | not started |
+| 59d.1–59d.2 | not started |
+| 59c.0–59c.2 | not started |
+| 59b.1–59b.3 | not started |
+| 59e.0–59e.1 | not started |
+| 59.9 | not started |
+
+## Results
+
+None yet.
+
+## 10. Left out, noted for later
+
+- **Rendering from a worker** (`OffscreenCanvas`, three and the adapter in a worker): researched in 59e.1, built only
+  on the owner's word.
+- **Caching three's node builds** (generated WGSL) between sessions: three has no public hook for it.
+- **Draw preparation (culling, LOD, instance lists) in workers** beyond what the GPU-culled instance table already does.
+- **Virtual texturing or sparse residency**: declined by the register (2026-12-05).
