@@ -534,6 +534,14 @@ checks. Disk: the bench world's cache, kept.
   grows only if a slot ever passes it (records changed in Play), never ahead. Transient bytes are the map pool's
   `bytes` (old + new), so the memory report's `voxelMaterials` row counts them. Unverified in a browser: the copy's GPU
   cost a frame at 2048² and that three rebinds the swapped array on the surfaces without a program change.
+- 2026-12-15 (builder, 59c.1): one switch (`MaterialPoolSwitch`, `voxel-material-switch.ts`) holds the drawn pool and at
+  most one filling. A capped pool keeps loading whole chains at its own edge (a switch back up draws at once; no plan per
+  cap). While a pool fills, the drawn one is held (no load, eviction or write; a texture entering view meanwhile draws its
+  mean until the swap) and the fill takes the whole upload slice; "tails in" is every texture the new pool wants at its
+  levels of 128² and less (or its file's finest). A shrink begins only for a pool kept from another target (one at its
+  own target may pass its estimate by the smallest levels' block padding). A pool with nothing written is made again at
+  once. Two asserts in `voxel-material-pool.test.ts` were stale since 59b (bands, grow ahead): fixed. Unverified in a
+  browser: the swap's rebind and the frames around it.
 
 ## Progress
 
@@ -543,7 +551,7 @@ checks. Disk: the bench world's cache, kept.
 | D1550 | fixed — a far cache being built (202 `far_cache_building`: source `building()`) holds no ready (`FarField.holdsReady`; also a refused index, far off, an empty index); one `voxel_far_cache_building` Problem a build; far asked only until first ready; `building` in far metrics/host stats; runtime + HTTP tests, 5fb4b91aa |
 | 59a.1–59a.3 | done — a.1 longest `workerUs` per kind/lane/level, `workerStartUs`; a.2 `voxelWorkerCount` (threads − 3, 1…12), `voxel_workers`, one page budget, editor yields to Play (rules 43–48), 3ad3860d0; a.3 level-0 streaming derives over `JOB_COST_UNITS` cut into the fewest section jobs, swapped whole, b80630e28; mip/node/cover/seam not cut (log) |
 | 59d.1–59d.2 | done — d.1 07482a1e3: scene's draws warmed at load (world surfaces all passes, one kit piece a program key, far, models, cover, copies), compiled in groups of `WARM_GROUP_DRAWS` (16), a frame between; d.2 3602480f6: ready waits for no program wanted or building (timeout names `programs`; far's not while building), `programsAfterReady` by material and pass; browser unverified |
-| 59c.0–59c.2 | not started |
+| 59c.0–59c.2 | c.0 in 59.0; c.1 done — the pool kept across levels (`voxel-material-switch.ts`): smaller slots capped in the table, more memory added in place, larger slots filled beside the held pool and swapped when tails are in, kept arrays past a level's memory replaced in the background, `transientBytes` in `voxelMaterials`; GPU browser-unverified; c.2 not started |
 | 59b.1–59b.3 | 59b.1, b.2 done — b.1 278522d71: one write queue (tails ≤ 128² first, nearest by `FocusQueue`), row bands in `voxelMaterialUpload` × tier bytes/ms, limit at a level's last band, `bands`; b.2 f85dc45c9: grow ahead at ¾, 8 layers copied a frame, swap when whole, old+new counted, Play one array at the count named, `growSteps`; GPU browser-unverified; b.3 not started |
 | 59e.0–59e.1 | not started |
 | 59.9 | not started |

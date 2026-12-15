@@ -56,7 +56,7 @@ import type { VolumeBounceMeans } from './voxel-light-volume-colours';
 import { MEAN_UNKNOWN, VoxelMaterialMeans, type MeansPair } from './voxel-material-means';
 import type { LevelCopyRenderer } from './region-texture';
 import { VoxelMapPool } from './voxel-map-pool';
-import { MaterialWrites, type BandResult, type MaterialWrite } from './voxel-material-writes';
+import { MaterialWrites, VOXEL_TAIL_EDGE, type BandResult, type MaterialWrite } from './voxel-material-writes';
 import { MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
 import { MAP_FILE_UNLISTED, openFile, slotFileEdge, slotFilePlan, subsetOf, type DecodedLevels, type SlotFilePlan, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
 import { VOXEL_LAYER_NO_HEIGHT, VOXEL_SLOT_STRIDE } from './voxel-surface-sets';
@@ -207,8 +207,11 @@ class MapState {
     return k;
   }
 
-  /** A texture's table value: its slot and detail limit, a quarter for an albedo with no height; −1: not drawn from a slot. */
-  value(texture: string | undefined): number {
+  /**
+   * A texture's table value: its slot and detail limit, a quarter for an albedo with no height; −1: not drawn from a
+   * slot. `cap` is the finest level the table may point at (a quality level of smaller slots drawing from larger ones).
+   */
+  value(texture: string | undefined, cap = 0): number {
     if (texture === undefined) return -1;
     const k = this.keys.get(texture);
     if (k === undefined || this.refused.has(k)) return -1;
@@ -216,7 +219,7 @@ class MapState {
     if (slot === null) return -1;
     const limit = this.pool.limitOf(slot);
     if (limit >= this.pool.levels) return -1;
-    return slot + VOXEL_SLOT_STRIDE * limit + (this.plans.get(k)?.noHeight === true ? VOXEL_LAYER_NO_HEIGHT : 0);
+    return slot + VOXEL_SLOT_STRIDE * Math.max(limit, Math.min(cap, this.pool.levels - 1)) + (this.plans.get(k)?.noHeight === true ? VOXEL_LAYER_NO_HEIGHT : 0);
   }
 
   /** The voxel ids naming each texture for this map, from the records' sets. */
@@ -232,6 +235,21 @@ class MapState {
         else if (!list.includes(m)) list.push(m);
       }
     }
+  }
+
+  /**
+   * Whether every wanted texture has its tail in its slot (the levels of {@link VOXEL_TAIL_EDGE} texels and less, or
+   * its file's finest where that is coarser): refused and waiting ones count as in.
+   */
+  tailsIn(): boolean {
+    const tail = Math.max(0, this.pool.levels - 1 - Math.log2(VOXEL_TAIL_EDGE));
+    for (const k of this.residency.order()) {
+      if (!this.residency.wanted(k) || this.refused.has(k) || this.residency.waiting(k)) continue;
+      const slot = this.residency.slotFor(k);
+      const plan = this.plans.get(k);
+      if (slot === null || plan === undefined || this.pool.limitOf(slot) > Math.max(tail, plan.finest)) return false;
+    }
+    return true;
   }
 
   /** Whether a key is settled for the ready flag: whole at its finest level, refused, waiting to retry, or not wanted (the pool is full). */
@@ -279,10 +297,19 @@ export class VoxelMaterialPool {
   private readonly dirty = new Set<number>();
   /** Set when a mean was read (the light volume's bounce colours follow). */
   meansChanged = false;
+  /** The largest edge among the files the host names (0: none known). */
+  private namedWidest = 0;
+  /** The largest slot edge the table may draw (null: the slots' own): see {@link capTo}. */
+  private capEdge: number | null = null;
+  /** Held: no residency update, load or write (see {@link hold}). */
+  private held = false;
+  /** Whether a frame has ranked the uses with a renderer (the tails can be judged). */
+  private looked = false;
 
   constructor(
     private readonly source: VoxelMaterialPoolSource,
-    readonly opts: VoxelMaterialPoolOptions,
+    /** Replaced in place by {@link retarget} (a quality change that leaves the arrays' edge alone). */
+    public opts: VoxelMaterialPoolOptions,
     /** The means to read (absent: the pool's own); a page keeps one for the session across pools. */
     means?: VoxelMaterialMeans,
   ) {
@@ -299,7 +326,8 @@ export class VoxelMaterialPool {
    * the next frame, smallest levels first. True when the arrays were made again (every load dropped).
    */
   private fit(fileEdge: number, known = false): boolean {
-    if (fileEdge <= 0) return false;
+    // A held pool's arrays are the ones drawn: never made again under them (a larger file is laid in at their size).
+    if (fileEdge <= 0 || this.held) return false;
     const edge = Math.min(this.opts.slotEdge, 2 ** Math.ceil(Math.log2(fileEdge)));
     if (edge <= this.edge) return false;
     // Where the edges are known, they alone size the slots (a file opened sizes them only while none is known).
@@ -323,6 +351,78 @@ export class VoxelMaterialPool {
     return true;
   }
 
+  /** The slots' edge now (0: no file opened yet). */
+  get slotEdge(): number {
+    return this.edge;
+  }
+
+  /** Whether any level was written (the arrays exist and are drawn from). */
+  get written(): boolean {
+    return this.uploads > 0;
+  }
+
+  /** Bytes the three arrays hold on the GPU (a grow's old and new both). */
+  get bytes(): number {
+    return VOXEL_TEXTURE_MAPS.reduce((n, m) => n + this.maps[m].pool.bytes, 0);
+  }
+
+  /**
+   * The edge a pool whose largest slot edge is `slotEdge` would size its slots to, from the files known so far (named
+   * by the host, opened, or the slots' own): 0 when none is known.
+   */
+  edgeFor(slotEdge: number): number {
+    const widest = Math.max(this.edge, this.namedWidest, this.means.widest);
+    return widest <= 0 ? 0 : Math.min(slotEdge, 2 ** Math.ceil(Math.log2(widest)));
+  }
+
+  /**
+   * Another largest slot edge and memory taken in place, the arrays kept: for a quality level whose slots are no larger
+   * than these (a larger one is a new pool filled beside this one). More slots at the same edge are added (the arrays
+   * grow to them as they fill); fewer are not taken away here: arrays held past the new memory are replaced in the
+   * background by a pool made at it.
+   */
+  retarget(slotEdge: number, slotsAt: (edge: number) => number): void {
+    this.opts = { ...this.opts, slotEdge, slotsAt };
+    if (this.edge === 0) return;
+    const slots = slotsAt(this.edge);
+    if (slots <= this.slots) return;
+    this.slots = slots;
+    this.residencyOpts = { ...this.residencyOpts, slots };
+    for (const map of VOXEL_TEXTURE_MAPS) {
+      this.maps[map].residency.grow(slots);
+      this.maps[map].pool.raiseSlots(slots);
+    }
+  }
+
+  /**
+   * The table draws no level larger than `edge` texels (null: every level): a quality level of smaller slots drawing
+   * from these arrays, kept, instead of arrays made again. The slots keep their levels; the levels finer than the cap
+   * stay written (a switch back up draws them at once).
+   */
+  capTo(edge: number | null): void {
+    if (edge === this.capEdge) return;
+    this.capEdge = edge;
+    this.markAll();
+  }
+
+  /** The levels the table skips at the top of each slot's chain (see {@link capTo}). */
+  private get cap(): number {
+    return this.capEdge === null || this.edge <= this.capEdge ? 0 : Math.round(Math.log2(this.edge / this.capEdge));
+  }
+
+  /**
+   * Held: the pool draws what it holds as it is (its table, its arrays) and starts no load, evicts nothing and writes
+   * nothing, while a pool for another quality level fills beside it with the frame's upload bytes.
+   */
+  hold(on: boolean): void {
+    this.held = on;
+  }
+
+  /** Whether every wanted texture of every map has its tail written (a pool filling beside another may be drawn). */
+  tailsIn(): boolean {
+    return this.looked && VOXEL_TEXTURE_MAPS.every((m) => this.maps[m].tailsIn());
+  }
+
   /** Each map's array (absent until its first file's format is known). */
   get textures(): Partial<Record<VoxelTextureMap, NonNullable<VoxelMapPool['texture']>>> {
     const out: Partial<Record<VoxelTextureMap, NonNullable<VoxelMapPool['texture']>>> = {};
@@ -344,6 +444,7 @@ export class VoxelMaterialPool {
     if (edgeOf !== undefined) {
       let widest = 0;
       for (const map of VOXEL_TEXTURE_MAPS) for (const t of this.maps[map].ids) if (this.maps[map].users.has(this.maps[map].keys.get(t)!)) widest = Math.max(widest, edgeOf(map, t) ?? 0);
+      this.namedWidest = widest;
       this.fit(widest, true);
       for (const map of VOXEL_TEXTURE_MAPS) this.maps[map].sizeFirst();
     }
@@ -413,7 +514,8 @@ export class VoxelMaterialPool {
   values(material: number): VoxelSlotValues | null {
     const f = this.faces.get(material);
     if (f === undefined) return null;
-    const side = (map: VoxelTextureMap): [number, number, number] => [0, 1, 2].map((i) => this.maps[map].value(f[i]?.[map])) as [number, number, number];
+    const cap = this.cap;
+    const side = (map: VoxelTextureMap): [number, number, number] => [0, 1, 2].map((i) => this.maps[map].value(f[i]?.[map], cap)) as [number, number, number];
     const layers = { albedo: side('albedo'), normal: side('normal'), orm: side('orm') };
     const means = [0, 1, 2].map((i) => {
       const t = f[i]?.albedo;
@@ -458,6 +560,8 @@ export class VoxelMaterialPool {
       this.bounce = null;
       this.meansChanged = true;
     }
+    // Held, the pool keeps drawing what it holds: its means marked as they arrive, nothing loaded, evicted or written.
+    if (this.held) return;
     const albedo = this.maps.albedo;
     if (albedo.residency.near().some((k) => this.maps.albedo.value(albedo.ids[k]) < 0)) this.meanColourMs += dt;
     for (const map of VOXEL_TEXTURE_MAPS) {
@@ -476,6 +580,7 @@ export class VoxelMaterialPool {
       this.means.rank(albedo.residency.order().map((k) => albedo.ids[k]!), now);
     }
     if (renderer !== null) {
+      this.looked = true;
       for (const map of VOXEL_TEXTURE_MAPS) {
         const s = this.maps[map];
         const step = s.pool.step(renderer, s.residency.highestSlot());

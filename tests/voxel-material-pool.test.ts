@@ -16,7 +16,10 @@
  * ready only once known); a texture with no file listed is refused at once,
  * drawn flat and never fetched again; a Play's slots are sized from the known
  * edges before the first write and never made again; only the materials whose
- * textures changed are rewritten; a load that never settles is let go.
+ * textures changed are rewritten; a load that never settles is let go. A
+ * quality change keeps the arrays (capped on the way down) or fills larger
+ * ones beside them, the surfaces never without arrays; arrays kept past a
+ * smaller level's memory are replaced in the background.
  */
 import { PNG_SIGNATURE, pngChunk } from '@thirdlight/shared';
 import { join } from 'node:path';
@@ -26,14 +29,15 @@ import * as THREE from 'three';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { voxelPoolSlots, type VoxelMaterialFaces } from '@thirdlight/project-model';
+import { voxelPoolSlots, type QualityLevelConfig, type VoxelMaterialFaces } from '@thirdlight/project-model';
 import { MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
 import { createInlineTextureEncoder, type PackLayer } from '../packages/backend/src/texture-encode';
 import { wholeKtx2Source } from '../packages/three-adapter/src/texture-streaming';
 import { volumeLookBounce } from '../packages/three-adapter/src/voxel-light-volume-colours';
 import { MEAN_UNKNOWN, MEANS_IN_FLIGHT } from '../packages/three-adapter/src/voxel-material-means';
-import { VOXEL_LOAD_STALL_MS, VoxelMaterialPool } from '../packages/three-adapter/src/voxel-material-pool';
-import { createVoxelSurface } from '../packages/three-adapter/src/voxel-surface';
+import { VOXEL_LOAD_STALL_MS, VoxelMaterialPool, type VoxelSlotValues } from '../packages/three-adapter/src/voxel-material-pool';
+import { createVoxelSurface, type VoxelSurface } from '../packages/three-adapter/src/voxel-surface';
+import { MaterialPoolSwitch, poolSlotsAt, type PoolTarget } from '../packages/three-adapter/src/voxel-material-switch';
 import { WorldLooks } from '../packages/three-adapter/src/voxel-world-looks';
 import type { VoxelLookRecord } from '../packages/three-adapter/src/voxel-material-looks';
 import { MAP_FILE_UNLISTED, wholeFileSource, type DecodedLevels } from '../packages/three-adapter/src/voxel-slot-files';
@@ -207,7 +211,7 @@ describe('the voxel material pool with real files in a worker', () => {
     // One write a frame: the tile's slot gets its levels smallest first, its table value's limit falling to 0.
     const limits: number[] = [];
     const tileSlot = (): number => pool.values(1)!.layers.albedo[0];
-    for (let i = 0; i < 400 && written.length < 200; i++) {
+    for (let i = 0; i < 800 && written.length < 2000; i++) {
       frame(1);
       await settle();
       const v = tileSlot();
@@ -235,21 +239,22 @@ describe('the voxel material pool with real files in a worker', () => {
     // Byte for byte: the stone's slot level 0 is the file's own level 1 as the worker transcodes it; the brick's slot
     // level 1 its level 0.
     const slotOf = (m: number): number => Math.floor(pool.values(m)!.layers.albedo[0]) % VOXEL_SLOT_STRIDE;
-    const at = (map: string, slot: number, level: number): Uint8Array => written.find((w) => w.texture === `voxel material pool ${map}` && w.layer === slot && w.level === level)!.bytes;
+    // A level larger than the frame's bytes is written in row bands: joined in order.
+    const at = (map: string, slot: number, level: number): Uint8Array => Buffer.concat(written.filter((w) => w.texture === `voxel material pool ${map}` && w.layer === slot && w.level === level).map((w) => w.bytes));
     const stone = await decode(files['stone']!);
     expect(Buffer.from(at('albedo', slotOf(4), 0)).equals(Buffer.from(stone.mipmaps[1]!.data as Uint8Array))).toBe(true);
     const brick = await decode(files['brick']!);
     expect(Buffer.from(at('albedo', slotOf(3), 1)).equals(Buffer.from(brick.mipmaps[0]!.data as Uint8Array))).toBe(true);
     expect(written.some((w) => w.layer === slotOf(3) && w.texture.endsWith('albedo') && w.level === 0)).toBe(false);
-    // Every write one level of one slot at its size (a level under a block as one whole block).
+    // Every write whole block rows of one level of one slot at its width (a level under a block as one whole block).
     for (const w of written) {
       const edge = Math.max(1, 128 >> w.level);
       expect([w.size.width, w.size.depthOrArrayLayers]).toEqual([Math.max(4, edge), 1]);
-      expect(w.bytes.byteLength).toBe(Math.ceil(edge / 4) ** 2 * 16);
+      expect(w.bytes.byteLength).toBe((Math.ceil(edge / 4) * 16 * Math.max(4, w.size.height)) / 4);
     }
-    // The albedo array: BC7, sRGB, made with no image, as many layers as its first grow (4: three albedos in use).
+    // The albedo array: BC7, sRGB, made with no image, grown ahead once (three albedos in use of its first four layers).
     const albedo = pool.textures.albedo!;
-    expect([albedo.format, albedo.colorSpace, albedo.image.depth, albedo.mipmaps.length, albedo.source.dataReady]).toEqual([THREE.RGBA_BPTC_Format, THREE.SRGBColorSpace, 4, 8, false]);
+    expect([albedo.format, albedo.colorSpace, albedo.image.depth, albedo.mipmaps.length, albedo.source.dataReady]).toEqual([THREE.RGBA_BPTC_Format, THREE.SRGBColorSpace, 8, 8, false]);
     expect(pool.ready()).toBe(true);
     const s = pool.stats;
     expect([s.maps.albedo.resident, s.maps.normal.resident, s.maps.albedo.refused.shape, s.misses]).toEqual([3, 1, 1, 0]);
@@ -693,5 +698,150 @@ describe('the voxel material pool with real files in a worker', () => {
       pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, now, 1 << 20);
     }
     expect(asked.filter((a) => a === 'albedo:stuck').length).toBeGreaterThan(stuckAsks);
+  }, 60_000);
+  /** Each array the renderer made: its map, edge and layers. */
+  const countingRenderer = (made: { map: string; edge: number; layers: number }[]): Parameters<VoxelMaterialPool['frame']>[0] => {
+    const r = recordingRenderer([], []) as unknown as { initTexture: (t: THREE.Texture) => void };
+    const init = r.initTexture;
+    const seen = new Set<THREE.Texture>();
+    r.initTexture = (t: THREE.Texture) => {
+      if (!seen.has(t)) made.push({ map: t.name.split(' ').pop()!, edge: t.image.width as number, layers: t.image.depth as number });
+      seen.add(t);
+      init(t);
+    };
+    return r as unknown as Parameters<VoxelMaterialPool['frame']>[0];
+  };
+
+  it('keeps its arrays across quality levels: low → high fills the larger arrays beside the drawn ones, high → low caps them; arrays made once each size, never a frame without, resident textures stay resident', async () => {
+    // Slots of 64² at low, 128² at high (texel density over the 4 m tile); the files 128², their edges known (Play).
+    let level = { id: 'low', lighting: 'low', voxelTexelDensity: 16 } as unknown as QualityLevelConfig;
+    const made: { map: string; edge: number; layers: number }[] = [];
+    const renderer = countingRenderer(made);
+    let bound: Partial<Record<string, THREE.Texture>> | null = null;
+    let drawn: (m: number) => VoxelSlotValues | null = () => null;
+    const disposed = new Set<THREE.Texture>();
+    const surface = {
+      setTextures: (arrays: Partial<Record<string, THREE.Texture>> | null, values: (m: number) => VoxelSlotValues | null) => {
+        bound = arrays;
+        drawn = values;
+        for (const t of Object.values(arrays ?? {})) t!.addEventListener('dispose', () => disposed.add(t!));
+      },
+    };
+    const looks = new WorldLooks({
+      opts: { mapFile: (_map, t) => Promise.resolve(source(t, {})), mapEdge: () => 128, decode, decodeRgba, residency: { level: () => level } },
+      surfaces: () => [surface as unknown as VoxelSurface],
+      renderer: () => renderer,
+      uses: () => ({ eye: [0, 0, 0], uses: [{ x: 0, y: 0, z: 0, radius: 2, materials: [1, 2] }] }),
+      meansGiven: () => undefined,
+      applied: () => undefined,
+    });
+    looks.load(recordsOf({ 1: 'tile', 2: 'moss' }));
+    let now = 0;
+    const settled = (): boolean => looks.ready() && looks.stats()!.misses === 0 && looks.pool!.means.waiting === 0;
+    /** Frames until settled; from `checked` on, each frame draws arrays not let go and both textures from their slots. */
+    const run = async (checked: boolean, each: () => void = () => undefined): Promise<number> => {
+      let frames = 0;
+      for (let i = 0; i < 120; i++, frames++) {
+        await settle();
+        looks.frame((now += 33));
+        each();
+        if (checked) {
+          expect(bound).not.toBeNull();
+          expect(Object.keys(bound!)).toEqual(['albedo']);
+          expect(disposed.has(bound!.albedo!)).toBe(false);
+          for (const m of [1, 2]) expect(drawn(m)!.layers.albedo[0]).toBeGreaterThanOrEqual(0);
+        }
+        if (i > 2 && settled() && !looks.filling) break;
+      }
+      return frames;
+    };
+    await run(false);
+    expect([looks.stats()!.slotEdge, bound!.albedo!.image.width]).toEqual([64, 64]);
+    const lowArray = bound!.albedo!;
+    // Up: a pool at 128² fills beside the drawn one, its bytes counted with it (the frames it spans: the next test),
+    // and takes over once the tails are in.
+    level = { id: 'high', lighting: 'high', voxelTexelDensity: 32 } as unknown as QualityLevelConfig;
+    await run(true, () => {
+      const s = looks.stats()!;
+      expect(s.bytes).toBe(looks.pool!.bytes + s.transientBytes);
+    });
+    expect(disposed.has(lowArray)).toBe(true);
+    let s = looks.stats()!;
+    expect([s.slotEdge, s.transientBytes, s.fills, s.shrinks, bound!.albedo!.image.width]).toEqual([128, 0, 1, 0, 128]);
+    for (const m of [1, 2]) expect(Math.floor(drawn(m)!.layers.albedo[0] / VOXEL_SLOT_STRIDE)).toBe(0);
+    const highArray = bound!.albedo!;
+    const pools = looks.pools;
+    // Down: the 128² arrays kept (within low's memory), the table capped at 64² (slot level 1); nothing made, no remake.
+    level = { id: 'low', lighting: 'low', voxelTexelDensity: 16 } as unknown as QualityLevelConfig;
+    await run(true);
+    s = looks.stats()!;
+    expect([s.remakes, s.fills, s.shrinks, looks.pools, bound!.albedo]).toEqual([0, 1, 0, pools, highArray]);
+    for (const m of [1, 2]) expect(Math.floor(drawn(m)!.layers.albedo[0] / VOXEL_SLOT_STRIDE)).toBe(1);
+    // Each size made once: the first array at the two textures named, the larger one likewise.
+    expect(made).toEqual([
+      { map: 'albedo', edge: 64, layers: 2 },
+      { map: 'albedo', edge: 128, layers: 2 },
+    ]);
+    // Up again: the cap lifted, the levels still written drawn at once.
+    level = { id: 'high', lighting: 'high', voxelTexelDensity: 32 } as unknown as QualityLevelConfig;
+    looks.frame((now += 33));
+    for (const m of [1, 2]) expect(Math.floor(drawn(m)!.layers.albedo[0] / VOXEL_SLOT_STRIDE)).toBe(0);
+    expect(made).toHaveLength(2);
+    looks.dispose();
+  }, 60_000);
+
+  it('replaces arrays kept past a smaller level\'s memory in the background: the old drawn until the new pool\'s tails are in, both counted meanwhile', async () => {
+    const made: { map: string; edge: number; layers: number }[] = [];
+    const renderer = countingRenderer(made);
+    const faces = new Map([[1, wall('tile')], [2, wall('moss')], [3, wall('mask')]]);
+    const sw = new MaterialPoolSwitch((t) => {
+      const p = new VoxelMaterialPool({ file: (_map, x) => Promise.resolve(source(x, {})), decode, decodeRgba }, { slotEdge: t.slotEdge, slotsAt: poolSlotsAt(t), nearMetres: 64, inFlight: 8 });
+      p.setFaces(faces);
+      return p;
+    });
+    const uses = [{ x: 0, y: 0, z: 0, radius: 2, materials: [1, 2, 3] }];
+    let now = 0;
+    let bytes = 1 << 20;
+    const frames = async (n: number, each: () => void = () => undefined): Promise<void> => {
+      for (let i = 0; i < n; i++) {
+        await settle();
+        sw.frame(renderer, [0, 0, 0], [0, 0, 0], uses, (now += 33), bytes);
+        each();
+      }
+    };
+    const high: PoolTarget = { slotEdge: 128, budget: 1 << 26, layers: 256 };
+    sw.aim(high);
+    await frames(30);
+    expect([sw.pool!.slotEdge, sw.pool!.stats.resident, sw.fills]).toEqual([128, 3, 0]);
+    // Two 64² sets of memory: the three 128² slots held are past it.
+    const low: PoolTarget = { slotEdge: 64, budget: 3 * Math.floor((64 * 64 * 4) / 3) * 2, layers: 256 };
+    const old = sw.pool!;
+    const oldBytes = old.bytes;
+    const before = made.length;
+    expect(oldBytes).toBeGreaterThan(low.budget);
+    sw.aim(low);
+    // A few block rows a frame: the fill spans frames.
+    bytes = 512;
+    let transient = 0;
+    let swapped = -1;
+    await frames(40, () => {
+      // Arrays drawn every frame; the old ones until the new pool takes over.
+      expect(Object.keys(sw.pool!.textures)).toEqual(['albedo']);
+      if (sw.fill !== null) {
+        expect(sw.pool).toBe(old);
+        expect(sw.bytes).toBe(oldBytes + sw.fill.bytes);
+        transient = Math.max(transient, sw.transientBytes);
+      } else if (swapped < 0) swapped = now;
+    });
+    expect([sw.shrinks, sw.fills, swapped > 0, transient > 0]).toEqual([1, 1, true, true]);
+    expect(sw.pool).not.toBe(old);
+    expect([sw.pool!.slotEdge, sw.pool!.stats.slots, sw.transientBytes]).toEqual([64, 2, 0]);
+    expect(sw.bytes).toBeLessThanOrEqual(low.budget);
+    // One array made for the shrink, at the smaller level's edge.
+    expect(made.slice(before).map((m) => m.edge)).toEqual([64]);
+    // Within its own memory: no second shrink.
+    await frames(5);
+    expect(sw.shrinks).toBe(1);
+    sw.dispose();
   }, 60_000);
 });

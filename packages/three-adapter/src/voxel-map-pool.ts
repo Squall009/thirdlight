@@ -71,7 +71,8 @@ export class VoxelMapPool {
   constructor(
     readonly map: VoxelTextureMap,
     readonly edge: number,
-    readonly slots: number,
+    /** The most layers the array may grow to (raised in place when a quality level gives more memory at the same edge). */
+    public slots: number,
     opts: VoxelMapPoolOptions = {},
   ) {
     this.levels = Math.round(Math.log2(edge)) + 1;
@@ -114,6 +115,13 @@ export class VoxelMapPool {
       this.type = type;
     }
     return this.format === format;
+  }
+
+  /** More slots at the same edge: the array grows to them as they fill (every layer and level written kept). */
+  raiseSlots(slots: number): void {
+    if (slots <= this.slots) return;
+    this.slots = slots;
+    while (this.limits.length < slots) this.limits.push(this.levels);
   }
 
   /** The finest level slot `slot` holds ({@link levels}: none: it is not drawn from). */

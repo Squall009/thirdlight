@@ -1151,7 +1151,11 @@ tier's `VOXEL_POOL_UPLOAD_BYTES_PER_MS`, at least one band a frame, a slot's det
 band; `bands` in its stats), its arrays grown ahead at three quarters in use and filled by GPU copies of
 `VOXEL_POOL_GROW_LAYERS_A_FRAME` (8) layers a frame while the old array draws, swapped when whole, both counted in
 `voxelMaterials` meanwhile (`growSteps`); where the edges are known (Play, exports) one array at the count named, never
-grown ahead), and every named albedo's mean
+grown ahead; a quality change never disposes it, `voxel-material-switch.ts`: the same target nothing, smaller slots the
+arrays kept and the table capped at the level's edge, more memory at the same edge slots added in place, larger slots a
+pool made at the target filled beside the held drawn one with the whole upload slice and drawn once every wanted
+texture's tail is in, arrays kept past a smaller level's memory replaced the same way in the background, both pools
+counted in `voxelMaterials` meanwhile: `transientBytes`, `fills`, `shrinks`), and every named albedo's mean
 read once from its file's smallest levels (`voxel-material-means.ts`), the light volume's bounce colours too; one draw
 into a target of its own (`three-adapter` `own-target-draw.ts`, `drawIntoOwnTarget`: the renderer's target, face, level and
 outputs put aside and back, the draw given its own target's outputs, so one made while a scene pass or a precompile holds

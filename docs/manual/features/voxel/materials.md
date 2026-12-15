@@ -195,8 +195,12 @@ textures near the camera down to its **Voxel texel density**
 powers of two; else its lighting tier's: low and medium 512, high 1024
 texels a metre), so a 4096² set is drawn from its 2048² level at low and
 medium and whole at high, reading only the levels it draws. Changing the
-level while the game runs remakes the pool at the new size, without a
-reload. Play, an export, the Scene view and the voxel world page
+level while the game runs keeps what is drawn: a level of smaller detail
+draws the textures already in memory at its own size, fetching nothing
+again; one of larger detail fills its larger copies in the background,
+smallest levels first, while the old ones still draw, switches to them once
+every texture near the camera has its small levels in, then sharpens in
+place. No frame draws without textures, and nothing reloads. Play, an export, the Scene view and the voxel world page
 (`?quality=low|medium|high`) draw the same way. A build ships each set's
 files cut into their mip levels, as it ships any streamed texture.
 

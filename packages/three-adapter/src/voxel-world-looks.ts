@@ -10,9 +10,11 @@
  * nothing else (looks are shader data, so no chunk is derived, meshed or
  * uploaded again), and the pool's arrays and slot values go to every world's
  * surface together. Play, the Scene view and the voxel world page draw
- * through this one path: each hands over a texture's map file.
+ * through this one path: each hands over a texture's map file. A quality
+ * change keeps the pool's arrays or fills larger ones beside them
+ * (voxel-material-switch.ts): the surfaces always draw an array.
  */
-import { DEFAULT_LIGHTING_TIER, levelVoxels, memoryBudgetBytes, voxelPoolSlotEdge, voxelPoolSlots, type LightingTier, type QualityLevelConfig, type VoxelMaterialFaces, type VoxelTextureMap } from '@thirdlight/project-model';
+import { DEFAULT_LIGHTING_TIER, levelVoxels, memoryBudgetBytes, voxelPoolSlotEdge, type LightingTier, type QualityLevelConfig, type VoxelMaterialFaces, type VoxelTextureMap } from '@thirdlight/project-model';
 import { frameArbiter } from '@thirdlight/shared';
 
 import * as THREE from 'three';
@@ -24,6 +26,7 @@ import { voxelLooksKey, voxelRecordFaces, voxelRecordLooks, type VoxelLookRecord
 import { decodeKtx2Rgba } from './ktx2';
 import { VoxelMaterialMeans } from './voxel-material-means';
 import { VoxelMaterialPool, type VoxelMaterialPoolStats } from './voxel-material-pool';
+import { MaterialPoolSwitch, poolSlotsAt, type PoolTarget } from './voxel-material-switch';
 import type { ResidencyUse } from './voxel-material-residency';
 import { SLOT_FILE_WORDS, type DecodedLevels, type VoxelMapFile } from './voxel-slot-files';
 import type { VoxelMaterialLook, VoxelSurface } from './voxel-surface';
@@ -94,19 +97,23 @@ export interface WorldLooksHost {
   applied(): void;
 }
 
+/** The pool's counts as the page reports them: `bytes` counts a pool filling for a quality change (`transientBytes`) too. */
+export interface WorldLooksStats extends VoxelMaterialPoolStats {
+  readonly transientBytes: number;
+  /** Pools filled beside the drawn one for a quality change, and of them those replacing arrays past a level's memory. */
+  readonly fills: number;
+  readonly shrinks: number;
+}
+
 export class WorldLooks {
   /** The material table's looks by id (ids without a record: their stand-in). */
   look: (material: number) => VoxelMaterialLook = voxelStandInLook;
   private looksKey = '';
-  /** The pool (null: no map files, or not made yet). */
-  pool: VoxelMaterialPool | null = null;
+  /** The drawn pool across quality levels, and one filling for a level's larger slots. */
+  private readonly switch = new MaterialPoolSwitch((t) => this.makePool(t));
   private faces: ReadonlyMap<number, VoxelMaterialFaces> = new Map();
-  /** The largest slot edge, budget and layers the pool was made at. */
-  private made = '';
   private lastEye: readonly number[] | null = null;
   private lastAt = 0;
-  /** Pools made (the first and each remake at another density or budget). */
-  pools = 0;
   /** The textures' means, kept across pools for the session. */
   private means: VoxelMaterialMeans | null = null;
   private meansAt = -Infinity;
@@ -125,10 +132,38 @@ export class WorldLooks {
     return true;
   }
 
+  /** The pool drawn (null: no map files, or not made yet). */
+  get pool(): VoxelMaterialPool | null {
+    return this.switch.pool;
+  }
+
+  /** Whether a pool fills beside the drawn one for a quality change. */
+  get filling(): boolean {
+    return this.switch.fill !== null;
+  }
+
+  /** Pools made (the first, a remake of one not drawn from yet, and each filled for a quality change). */
+  get pools(): number {
+    return this.switch.pools;
+  }
+
   /** The records' texture sets drawn from now on (the pool keeps its slots: a texture still named stays resident). */
   load(materials: readonly VoxelLookRecord[]): void {
     this.faces = voxelRecordFaces(materials);
-    this.pool?.setFaces(this.faces);
+    this.switch.pool?.setFaces(this.faces);
+    this.switch.fill?.setFaces(this.faces);
+  }
+
+  /** A pool made at a quality level's target, given the records' sets. */
+  private makePool(t: PoolTarget): VoxelMaterialPool {
+    const file = this.host.opts.mapFile!;
+    const decode = this.host.opts.decode;
+    const mapEdge = this.host.opts.mapEdge;
+    const rgba = this.host.opts.decodeRgba ?? (decodeKtx2Rgba as unknown as (b: Uint8Array) => Promise<DecodedLevels>);
+    this.means ??= new VoxelMaterialMeans({ file: (map, texture) => file(map, texture), decodeRgba: rgba });
+    const pool = new VoxelMaterialPool({ file: (map, texture) => file(map, texture), ...(decode !== undefined ? { decode } : {}) }, { slotEdge: t.slotEdge, slotsAt: poolSlotsAt(t), nearMetres: VOXEL_POOL_NEAR_METRES, ...(mapEdge !== undefined ? { edgeOf: mapEdge, remakeAfterWrite: false } : {}) }, this.means);
+    pool.setFaces(this.faces);
+    return pool;
   }
 
   /** The texel density the pool is made at (the level's; none known: the low tier's). */
@@ -137,28 +172,14 @@ export class WorldLooks {
   }
 
   /**
-   * One frame: the pool made (again when the level's density or memory changed), its residency updated from the drawn
-   * uses, its levels written; every surface given its arrays and values when they changed.
+   * One frame: the pool aimed at the level's slot size and memory (kept, capped, or a larger one filled beside it:
+   * voxel-material-switch.ts), its residency updated from the drawn uses, its levels written; every surface given its
+   * arrays and values when they changed, and all of them when a filled pool took over.
    */
   frame(now: number): void {
-    const file = this.host.opts.mapFile;
-    if (file === undefined || this.faces.size === 0) return;
+    if (this.host.opts.mapFile === undefined || this.faces.size === 0) return;
     const level = this.host.opts.residency?.level() ?? {};
-    const edge = voxelPoolSlotEdge(levelVoxels(level).texelDensity);
-    const budget = memoryBudgetBytes(level, 'voxelMaterials');
-    const layers = Math.min(VOXEL_POOL_MAX_LAYERS, this.host.maxLayers?.() ?? VOXEL_POOL_MAX_LAYERS);
-    const key = `${edge}:${budget}:${layers}`;
-    if (key !== this.made || this.pool === null) {
-      this.pool?.dispose();
-      this.made = key;
-      this.pools++;
-      const decode = this.host.opts.decode;
-      const mapEdge = this.host.opts.mapEdge;
-      const rgba = this.host.opts.decodeRgba ?? (decodeKtx2Rgba as unknown as (b: Uint8Array) => Promise<DecodedLevels>);
-      this.means ??= new VoxelMaterialMeans({ file: (map, texture) => file(map, texture), decodeRgba: rgba });
-      this.pool = new VoxelMaterialPool({ file: (map, texture) => file(map, texture), ...(decode !== undefined ? { decode } : {}) }, { slotEdge: edge, slotsAt: (e) => voxelPoolSlots(budget, e, 1, layers), nearMetres: VOXEL_POOL_NEAR_METRES, ...(mapEdge !== undefined ? { edgeOf: mapEdge, remakeAfterWrite: false } : {}) }, this.means);
-      this.pool.setFaces(this.faces);
-    }
+    this.switch.aim({ slotEdge: voxelPoolSlotEdge(levelVoxels(level).texelDensity), budget: memoryBudgetBytes(level, 'voxelMaterials'), layers: Math.min(VOXEL_POOL_MAX_LAYERS, this.host.maxLayers?.() ?? VOXEL_POOL_MAX_LAYERS) });
     const at = this.host.uses();
     // The values go to the surfaces from the pool's first frame, drawn or not: a textured material draws its mean (or
     // the neutral grey) before any array exists, never white.
@@ -167,13 +188,20 @@ export class WorldLooks {
     const velocity = this.lastEye === null || dt <= 0 ? [0, 0, 0] : at.eye.map((v, i) => (v - this.lastEye![i]!) / dt);
     this.lastEye = at.eye;
     this.lastAt = now;
-    this.pool.frame(this.host.renderer(), at.eye, velocity, at.uses, now, voxelPoolUploadBytes(this.host.opts.residency?.level()?.lighting ?? DEFAULT_LIGHTING_TIER, frameArbiter.intervalMs));
-    if (this.pool.meansChanged && (this.pool.means.waiting === 0 || now - this.meansAt >= VOXEL_MEANS_GIVE_MS)) {
-      this.pool.meansChanged = false;
+    if (this.switch.frame(this.host.renderer(), at.eye, velocity, at.uses, now, voxelPoolUploadBytes(this.host.opts.residency?.level()?.lighting ?? DEFAULT_LIGHTING_TIER, frameArbiter.intervalMs))) {
+      // The filled pool took over: every surface given its arrays and every value at once (the old arrays are gone).
+      this.pool!.takeDirty();
+      this.pool!.changed = false;
+      for (const s of this.host.surfaces()) this.give(s);
+      this.host.applied();
+    }
+    const pool = this.pool!;
+    if (pool.meansChanged && (pool.means.waiting === 0 || now - this.meansAt >= VOXEL_MEANS_GIVE_MS)) {
+      pool.meansChanged = false;
       this.meansAt = now;
       this.host.meansGiven();
     }
-    this.tell(this.pool);
+    this.tell(pool);
     this.flush();
   }
 
@@ -220,9 +248,12 @@ export class WorldLooks {
     return this.pool?.ready() ?? false;
   }
 
-  /** The pool's counts (null: none). */
-  stats(): VoxelMaterialPoolStats | null {
-    return this.pool?.stats ?? null;
+  /** The pool's counts (null: none), its bytes with a filling pool's. */
+  stats(): WorldLooksStats | null {
+    const p = this.pool;
+    if (p === null) return null;
+    const sw = this.switch;
+    return { ...p.stats, bytes: sw.bytes, transientBytes: sw.transientBytes, fills: sw.fills, shrinks: sw.shrinks };
   }
 
   /**
@@ -237,7 +268,6 @@ export class WorldLooks {
 
   /** The page's draws went: the pool's arrays are released. */
   dispose(): void {
-    this.pool?.dispose();
-    this.pool = null;
+    this.switch.dispose();
   }
 }
