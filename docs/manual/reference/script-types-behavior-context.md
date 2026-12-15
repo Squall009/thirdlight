@@ -748,12 +748,13 @@ export interface BehaviorSceneControl {
    * Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus
    * (every chunk within 16 m drawn at full detail and shown by the page in a frame it presented, not only sent), their light round the camera
    * has settled (the light volume's bricks within about 8 m lit; nothing to wait for where the quality level draws no
-   * volume), they collide under every character and have their far field in view. A scene that names no voxel world is
+   * volume), they collide under every character, have their far field in view (not while its far cache is still being
+   * built: that is a `voxel_far_cache_building` problem) and every shader they will draw is built. A scene that names no voxel world is
    * ready when loaded. Only what can be drawn is waited for: a focus outside a world's box waits for the box's nearest
    * chunk while it is within the load ring, a character outside the world for nothing, and a world that could not be
    * opened (warned) holds nothing up. The light farther off may still be settling (`ctx.lighting.settled`). Once true
-   * after the scene's load (or reload), the near field and the light are not waited for again: it stays true while a
-   * player digs or changes a lamp beside the camera (collision and the far field are still asked each time).
+   * after the scene's load (or reload), the near field, the light, the far field and the shaders are not waited for again: it
+   * stays true while a player digs or changes a lamp beside the camera (collision is still asked each time).
    * @graphPure
    * @graphNode Scene ready
    */

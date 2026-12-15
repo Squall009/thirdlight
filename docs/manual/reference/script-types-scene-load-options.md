@@ -28,7 +28,7 @@ export interface SceneLoadOptions {
   /**
    * Whether the load is a transition that ends only once the scene is ready (`ctx.scenes.ready`): its voxel worlds
    * drawn and presented by the page round the camera, their light there settled, colliding round the players, their
-   * far field in view. Until then `ctx.scenes.transition()` stays non-null in its `loading` phase (the scene is in, its
+   * far field in view, their shaders built. Until then `ctx.scenes.transition()` stays non-null in its `loading` phase (the scene is in, its
    * unloads done) and the view stays faded out, so a loading screen bound to the transition lifts on a drawn scene;
    * after `SCENE_READY_WAIT_S` (30 s of game time) it ends anyway and says so (a `scene_ready_timeout` problem and a
    * warning naming what was still waited for). On a scene already loaded and not yet ready it holds the view the same
