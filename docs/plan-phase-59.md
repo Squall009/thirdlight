@@ -462,7 +462,7 @@ checks. Disk: the bench world's cache, kept.
 | Item | State |
 |---|---|
 | 59.0 | done — three.js 0.187.0 current; 30 s verdict: not the ready timeout (TOP had no ready wait then); demo's timeout names "the far field" while its cache rebuilds (D1550, for the lead); before reading, longest jobs and the 59c.0 quality trace in Results; bench `--folder`/`--pin-quality`/`--switch` |
-| D1550 | fixed — a far cache being built (202 `far_cache_building`: source `building()`) holds no ready (`FarField.holdsReady`; also a refused index, far off, an empty index); one `voxel_far_cache_building` Problem a build; far asked only until first ready; `building` in far metrics/host stats; runtime + HTTP tests |
+| D1550 | fixed — a far cache being built (202 `far_cache_building`: source `building()`) holds no ready (`FarField.holdsReady`; also a refused index, far off, an empty index); one `voxel_far_cache_building` Problem a build; far asked only until first ready; `building` in far metrics/host stats; runtime + HTTP tests, 5fb4b91aa |
 | 59a.1–59a.3 | 59a.1 done — the pool keeps the longest `workerUs` per kind, lane and level (`stats.longest`, `longestJobs`), the live queues and the profile digest's `counters.queues.longest` list them; replies carry `workerStartUs`; unit test on real workers (pool-longest-jobs.test.ts); a.2–a.3 not started |
 | 59d.1–59d.2 | not started |
 | 59c.0–59c.2 | not started |
