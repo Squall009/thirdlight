@@ -39,13 +39,15 @@
  *                 pinned level wins over `--switch`'s choices
  *   --switch LIST  after the last play settled, each level of LIST chosen in turn in that play (`high,low`) and traced
  *                 until the world is still again (play-quality-switch.ts)
+ *   --render-cpu N  after the last play settled (and 5 s more), N drawn frames' render CPU pass by pass, with the
+ *                 profiled spans of the same frames (render-cpu.ts); before any `--switch`
  *
  * In a capped scope, nothing else on the GPU. Not part of `npm test`.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, loadavg, uptime } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Frame as PageFrame, Page } from '@playwright/test';
 import { launchGpuBrowser } from '../perf/frame-run';
 import { startBackend, type E2EBackend } from '../../tests/e2e/backend';
 import { benchDir } from './bench-dirs';
@@ -54,6 +56,7 @@ import { benchApi, type BenchApi } from './flight-camera';
 import { spanMeans, type SpanFrame } from './travel';
 import { readProfileSpikes } from './travel-page';
 import { SUBMIT_SPANS, traceQualitySwitch } from './play-quality-switch';
+import { readRenderCpu, startRenderCpu, summarizeRenderCpu } from './render-cpu';
 
 const args = process.argv.slice(2);
 const opt = (name: string, d: string): string => {
@@ -73,6 +76,7 @@ const TIMEOUT_MS = Number(opt('timeout', '240')) * 1000;
 const FOLDER = args.includes('--folder') ? opt('folder', '') : null;
 const PIN_QUALITY = args.includes('--pin-quality');
 const SWITCH = args.includes('--switch') ? opt('switch', '').split(',').filter((x) => x !== '') : [];
+const RENDER_CPU = args.includes('--render-cpu') ? Number(opt('render-cpu', '120')) : 0;
 const OUT = opt('out', join(benchDir('play-start'), `${STARTER ? 'starter' : 'town'}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}.json`));
 const host = () => ({ at: new Date().toISOString(), uptimeDays: Number((uptime() / 86400).toFixed(2)), load: loadavg().map((x) => Number(x.toFixed(2))) });
 /** Near and far counts unchanged this long: the start's streaming has settled. */
@@ -180,6 +184,34 @@ function fadeCounts(): { coming: number; leaving: number; fading: number; impost
   return { coming: p?.coming ?? 0, leaving: p?.leaving ?? 0, fading: s?.fading ?? 0, impostors: p?.impostors ?? null };
 }
 
+/**
+ * The settled page's render CPU: N drawn frames counted pass by pass (render-cpu.ts), and the profiler's page spans
+ * over the same time and over the 5 s before it without the counting wrappers (means a profiled frame).
+ */
+async function renderCpu(frame: () => Promise<PageFrame | null>): Promise<Record<string, unknown>> {
+  const f = await frame();
+  if (f === null) return { error: 'no game frame' };
+  // 5 s profiled without the wrappers first: the same spans with no counting cost in them.
+  const plain0 = await f.evaluate(readProfileSpikes, null).catch(() => null);
+  const plainFrom = Date.now();
+  await new Promise((r) => setTimeout(r, 5000));
+  const before = await f.evaluate(readProfileSpikes, plain0?.seq ?? null).catch(() => null);
+  const plainMeans = spanMeans((before?.frames.page ?? []).filter((x) => x[0] >= plainFrom), 24);
+  const from = Date.now();
+  if (!(await f.evaluate(startRenderCpu, RENDER_CPU))) return { error: 'no renderer on the voxel play hook' };
+  const deadline = Date.now() + 120_000;
+  let state = await f.evaluate(readRenderCpu);
+  while (state?.capturing === true && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 500));
+    state = await f.evaluate(readRenderCpu);
+  }
+  const to = Date.now();
+  const spans = await f.evaluate(readProfileSpikes, before?.seq ?? null).catch(() => null);
+  const page = (spans?.frames.page ?? []).filter((x) => x[0] >= from && x[0] <= to);
+  const means = spanMeans(page, 24);
+  return { capturedMs: to - from, idle: state?.idle ?? null, timedOut: state?.capturing === true, ...summarizeRenderCpu(state?.frames ?? []), profiled: { frames: means.frames, msPerFrame: means.msPerFrame, spans: means.spans }, profiledPlain: { frames: plainMeans.frames, msPerFrame: plainMeans.msPerFrame, spans: plainMeans.spans } };
+}
+
 async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<string, unknown>> {
   const started = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/play'), { timeout: TIMEOUT_MS });
   started.catch(() => undefined);
@@ -273,6 +305,7 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
   // The programs drawn frames built after the scene was ready, by material and pass (the adapter's count; the aim is none).
   const rendererDiag = (await b.api(`play/${psid}/diagnostics`, { sections: ['renderer'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { renderer?: { programsAfterReady?: unknown } } | undefined;
   out['programsAfterReady'] = rendererDiag?.renderer?.programsAfterReady ?? null;
+  if (RENDER_CPU > 0 && n === PLAYS) out['renderCpu'] = await renderCpu(frame);
   if (SWITCH.length > 0 && n === PLAYS) {
     const traces: unknown[] = [];
     for (const level of SWITCH) {

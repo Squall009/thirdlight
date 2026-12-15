@@ -651,6 +651,18 @@ checks. Disk: the bench world's cache, kept.
   (`playerMayRaise`: discrete reads `gpuGiB`, others `systemReported`). Expected scales match the code: high
   1/1/1.4019/2.9049 (16/32/64/128). The editor's Scene view runs no far field, so it takes no bytes. Found: D1551
   (`programs` dropped on the way to a worker).
+- 2026-12-15 (builder, D1551): `engineStatsReportOf` keeps a valid `lighting.programs` beside the far bytes (no new
+  message); `EngineStatsHolder` reads it as on the page; `engineStatsOf` (scripts' `ctx.stats`) still drops it.
+- 2026-12-15 (builder, 59e.0): the measure is a bench capture (`play-start --render-cpu N`, `tools/voxel-bench/render-cpu.ts`):
+  once the play settles, the page's renderer is wrapped on its instance (own properties, removed after) for N drawn
+  frames; each `_renderScene` call is a pass (scene or quad → its target, camera), credited with its own ms (nested
+  passes and computes taken out), the objects `project` walked (and those hidden), the items listed, the render objects
+  drawn by kind (object type + material; indirect = GPU-culled), their refresh (none/shared/full), node updates
+  (`nodeFrame.updateNode`), uniform bindings written (`backend.updateBinding`) and device buffer writes. The engine's
+  one addition: the voxel play hook's `renderer()` (the page's renderer for a bench); no private three member is named
+  in `packages/`. The wrappers cost little in the last high run (two-pass renders 11.8 ms plain, 12.1 ms wrapped), more
+  in an earlier one; times in the table are the profiler's spans in the 5 s before the capture (no wrappers), counts the
+  capture's.
 
 ## Progress
 
@@ -663,7 +675,7 @@ checks. Disk: the bench world's cache, kept.
 | 59c.0–59c.2 | done — c.0 in 59.0; c.1 8a05cf3f5: pool kept across levels (smaller slots capped, larger filled beside and swapped at tails, shrink in background, `transientBytes`); c.2: suns' shadow maps resized in place (ids kept), precompile only on `qualityProgramsKey`, world/sky held (`QUALITY_HOLD_MS`), rest hidden and built a group a frame, 352489e8f; browser-unverified |
 | 59b.1–59b.3 | done — b.1 278522d71: write queue, row bands; b.2 f85dc45c9: grow ahead, 8 layers a frame; b.3 (rules 50–61): two albedo classes, quarter the base, full a promotion; far shade quarter albedo only (14 units, near 15/16); ORM means; normal/ORM fade 64–96 m. Browser-unverified: the fade band, metals at distance, WGSL on a real GPU |
 | 59m | done — four rows scale with the reported memory (×1–4, shared 8 GiB = 1); far GPU too, its bytes beside the quality id to the worker; shell `sysmem` with a 1.25 margin; discrete without `gpumem` = max(4, sys/8) GiB, high 64/128 GB → 1.40/2.90, player may raise; de08f792e, rules 62–67 63ff7589a. Unverified: a real GPU OOM, error scopes, loss flag, the owner's 5090 |
-| 59e.0–59e.1 | not started |
+| 59e.0–59e.1 | e.0 done — `play-start --render-cpu`, settled demo: two-pass renders 7.2/11.8 ms of 21.6/29.8 (low/high), 650/837 draws (94/95 % GPU-culled), 6.9k/10.2k node updates (Results); e.1 not started |
 | 59.9 | not started |
 
 ## Results
@@ -712,6 +724,32 @@ Longest worker job by kind / lane / level (59a.1; ms, jobs of that key):
 | static shadow map | 139 ms | 448 ms (one 403 ms frame) |
 | voxel re-derives ("voxel draws made") | small | 2,310 ms over the switch, queue at 252 |
 | light volume, surface light, sun | surface light 29 ms, sun march 15 ms, light volume < 8 ms | sun march 113 ms, sun tiles 112 ms, sun copy 24 ms, light volume < 24 ms |
+
+### 59e.0 render CPU (demo settled, this host, a baseline only)
+
+Editor Play on staging, `echo-watershed-survey`, WebGPU on the Iris Xe, 1280×720 at the display cap, each level pinned
+in the page, read once the near/far counts were still (+5 s); host load 2–8. Times: the profiler's page spans (ms a
+profiled frame, mean) over 5 s without the counting wrappers. Counts: a drawn frame's mean over 150 drawn frames.
+Files `~/.cache/thirdlight-voxel-bench/play-start/demo-{low,high}-render-cpu.json`.
+
+| | low (853×480 → TAAU 720p) | high (1280×720) |
+|---|---|---|
+| page frame (profiled own ms) | 21.6 | 29.8 |
+| two-pass first / second render | 4.50 / 2.68 | 6.09 / 5.71 |
+| dynamic shadow map / LOD and culling / draw submit / pyramid | 1.08 / 2.19 / 0.52 / 0.45 | 1.30 / 1.26 / 0.55 / 0.30 |
+| passes a frame (renders + computes) | 10.8 (main 2, shadow 1, far-brick visibility 1, post quads, PMREM, 3.3 computes) | 13.2 (main 2, shadow 1, far visibility 1, post and reflection quads, 5.2 computes) |
+| main pass: walked (hidden) / listed / drawn | 1,470 (228) / 716 / 650 | 3,572 (654) / 1,012 / 837 |
+| main pass: drawn indirect (GPU-culled), of the kinds listed | 613 of 634 | 799 of 820 |
+| main pass: refresh none / shared / full | 463 / 16 / 171 | 535 / 18 / 284 |
+| main pass: node updates / uniform bindings written / device buffer writes | 6,860 / 50 / 73 | 10,178 / 1 / 4.7 |
+| dynamic shadow: walked / listed / drawn | 735 / 371 / 37 | 1,786 / 384 / 37 |
+| whole frame: node updates / uniform bindings / buffer writes (in passes + outside) | 7,565 / 57 / 82 + 0 | 11,206 / 6 / 13 + 27 |
+| costliest draw kinds (main pass, wrapped ms) | voxel surfaces 64 draws 1.6 ms; bark, bedrock, cards (copies, refresh none) | voxel surfaces 227 draws 4.0 ms (all full refresh); copies |
+
+Read: the main pass's two renders are 33 % (low) and 40 % (high) of the page frame; inside them the draws take about
+three quarters (12–14 µs a draw, wrapped) and the walk, list and sort the rest. Node updates (about 36 a fully
+refreshed draw) come from the node-material draws; uniform bindings actually written are few (three writes only what
+changed). Not on target hardware; the owner's 5090 profile (7.4 ms CPU at 117 fps) is not compared here.
 
 ## 10. Left out, noted for later
 
