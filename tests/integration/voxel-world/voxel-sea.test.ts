@@ -285,7 +285,7 @@ describe('a world\'s sea through the backend', () => {
       // files, the liquid channel's among them) hands its draws the sea's rectangles, as the backend's cache holds them.
       expect(row.far?.files.some((f) => f.name.startsWith('Q')), 'the export ships the liquid channel').toBe(true);
       expect(conn.far?.liquid?.(2), 'the shipped far source reads the channel').toBe(true);
-      const far = new FarField({ source: conn.far!, draw: 'bricks', errorPixels: 8, pixelsPerRadian: 300 }, { grid, pool: conn.pool, rules: WORLD_RULES });
+      const far = new FarField({ source: conn.far!, draw: 'bricks', errorPixels: 8, pixelsPerRadian: 300 }, { grid, pool: conn.pool, jobId: () => conn.pool.nextJobId(), rules: WORLD_RULES });
       const shown = new Map<string, FarNodeDraw>();
       far.on((e) => {
         for (const n of e.removed) shown.delete(mipNodeKey(n));

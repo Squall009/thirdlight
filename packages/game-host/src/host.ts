@@ -66,7 +66,7 @@ import type { MenuSample } from '@thirdlight/input';
 import type { AudioObservation, GameAudioOwner } from './audio';
 import type { HostDom, HostDomNode } from './dom';
 import { actionPrompts, resolveCursorMode, type InputConfigLike } from './bindings';
-import { createInputBindings, type InputBindingsController } from './rebind';
+import { createInputBindings, createPadStyleHolder, type InputBindingsController, type PadStyleHolder } from './rebind';
 import { createSettingsStore } from './storage';
 import { readProjectSettings, type ProjectSaveService } from './project-saves';
 import { savesObservation as savesObservationOf, shellSaves, slotPictures, startHostSaves, type ProjectSavesObservation } from './host-saves';
@@ -84,7 +84,7 @@ import { createPausePanel, type PausePanel } from './pause-panel';
 import { createShellController, type ShellController } from './shell';
 import { createReadAhead } from './scene-read-ahead';
 import { isPlainObject } from '@thirdlight/shared';
-import { gamepadFamily, glyphDataUrl, padButtonGlyph, promptLabel } from './glyphs';
+import { glyphDataUrl, padButtonGlyph, padFamily, promptLabel } from './glyphs';
 import type {
   DialogueObservation,
   GameControlAction,
@@ -404,13 +404,13 @@ function cameraObservation(rt: Runtime): { camera?: CameraViewInfo } {
  * The UI's links to the input: whether a pad is the device used last, the pad keyboard's typing pad hold and glyphs,
  * and the game surface a text field gives the keyboard back to.
  */
-function padKeyboardInput(input: HostInputOwner, focusGame: (() => void) | undefined): Pick<UiLayerDeps, 'padInUse' | 'holdPad' | 'padGlyph' | 'focusGame'> {
+function padKeyboardInput(input: HostInputOwner, focusGame: (() => void) | undefined, padStyle: PadStyleHolder): Pick<UiLayerDeps, 'padInUse' | 'holdPad' | 'padGlyph' | 'focusGame'> {
   return {
     ...(focusGame !== undefined ? { focusGame } : {}),
     padInUse: () => input.activeDevice?.() === 'gamepad',
     holdPad: (on) => input.holdPad?.(on),
     padGlyph: (button) => {
-      const g = padButtonGlyph(button, gamepadFamily(input.activeDeviceInfo?.().gamepadId ?? null));
+      const g = padButtonGlyph(button, padFamily(padStyle.now(), input.activeDeviceInfo?.().gamepadId ?? null));
       return { label: g.label, url: glyphDataUrl(g.icon, g.label) };
     },
   };
@@ -429,6 +429,27 @@ function countersAndHealth(rt: Runtime): Pick<GameHostObservation, 'counters' | 
 function queued(r: { ok: true } | { ok: false; error: { message: string } } | undefined, what: string): boolean {
   if (r !== undefined && r.ok === false) console.warn(`[game-host] ${what} refused:`, r.error.message);
   return r === undefined || r.ok;
+}
+
+/** `$flow.input`: the device used last, its pad family and style, the rebind listening and every action's keys/pad glyph. */
+function flowInputValues(b: InputBindingsController): Record<string, unknown> {
+  const d = b.device();
+  const l = b.listening();
+  return {
+    device: d.kind,
+    family: d.family ?? null,
+    padStyle: b.padStyle(),
+    profile: b.profile(),
+    listening: l === null ? null : { ...l },
+    actions: b.actions().map((a) => ({
+      name: a.name,
+      map: a.map,
+      changed: a.changed === true,
+      keys: b.glyph(a.name, 'keyboardMouse')?.label ?? '',
+      pad: b.glyph(a.name, 'gamepad')?.label ?? '',
+      glyph: b.glyph(a.name)?.label ?? '',
+    })),
+  };
 }
 
 export function createGameHost(config: GameHostConfig): GameHost {
@@ -450,6 +471,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
   let shellCtl: ShellController | null = null;
   /** The player's bindings (created at mount when the game has an input config). */
   let bindings: InputBindingsController | null = null;
+  const padStyle = createPadStyleHolder(config.input);
   /** What the host loads from assets (glyph images, sounds) and the resource manager it is held in. */
   const assets: HostAssets = createHostAssets(config, () => !disposed && mounted);
   const hostAudio: HostAudio = createHostAudio({
@@ -593,6 +615,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
       ...(config.qualityLevels !== undefined ? { qualityLevels: config.qualityLevels } : {}),
       frameRateCap: () => rt.frameRateCap?.() ?? null,
       setFrameRateCap: (fps) => void rt.setFrameRateCap?.(fps),
+      padStyle,
       ...(config.saveStorage !== undefined ? { storage: config.saveStorage } : {}),
       namespace: saveNamespace,
       prompts: promptsText,
@@ -708,24 +731,8 @@ export function createGameHost(config: GameHostConfig): GameHost {
     const b = bindings!;
     const l = b.listening();
     const key = `${b.revision()}|${l === null ? '' : `${l.action}:${l.index}:${l.part ?? ''}`}`;
-    if (inputUi !== null && inputUi.key === key) return inputUi.value;
-    const d = b.device();
-    const value = {
-      device: d.kind,
-      family: d.family ?? null,
-      profile: b.profile(),
-      listening: l === null ? null : { ...l },
-      actions: b.actions().map((a) => ({
-        name: a.name,
-        map: a.map,
-        changed: a.changed === true,
-        keys: b.glyph(a.name, 'keyboardMouse')?.label ?? '',
-        pad: b.glyph(a.name, 'gamepad')?.label ?? '',
-        glyph: b.glyph(a.name)?.label ?? '',
-      })),
-    };
-    inputUi = { key, value };
-    return value;
+    if (inputUi === null || inputUi.key !== key) inputUi = { key, value: flowInputValues(b) };
+    return inputUi.value;
   };
 
   /** The rebind timeout, the device used last and the scripts' binding requests (after each frame). */
@@ -1094,6 +1101,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...(config.audio.setVolume !== undefined ? { setVolume: (bus: SettingsVolumeBinding, v: number) => config.audio.setVolume?.(bus, v) } : {}),
         setFrameRateCap: (fps) => void res.runtime.setFrameRateCap?.(fps),
         setRenderSettings: (s) => adapter?.setRenderSettings?.(s),
+        setPadStyle: padStyle.set,
         disposed: () => disposed,
       });
     }
@@ -1108,6 +1116,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         },
         imageUrl: (assetId: string) => assets.glyphImageUrl(assetId),
       });
+      padStyle.attach(bindings);
     }
 
     // The project UI layer.
@@ -1124,7 +1133,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...(config.lookupAsset !== undefined ? { lookupPath: (assetId: string) => config.lookupAsset!(assetId).then((r) => r?.path) } : {}),
         readArtifact: config.readArtifact,
         resources: assets.resources,
-        ...padKeyboardInput(config.input, config.focusGame),
+        ...padKeyboardInput(config.input, config.focusGame, padStyle),
         queueEvent: (event) => queued(rt.queueUiEvent?.(event), 'UI event'),
         ...(config.onProblem !== undefined ? { problem: config.onProblem } : {}),
         // The dialogue UI's buttons (advance, choose, skip, auto, backlog) ride on the next input frame.

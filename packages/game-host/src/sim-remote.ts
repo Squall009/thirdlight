@@ -258,8 +258,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
 
   const sendTick = (now: number): number => {
     const s = (seq += 1);
-    // The runtime's first frame after start runs no sampled step (settle
-    // pre-roll or the clock anchor): no input is sampled for it, as in the page.
+    // The runtime's first frame after start runs no sampled step (settle pre-roll or the clock anchor): no input is sampled for it, as in the page.
     const frame = opts.input !== null && mirror.frameCount > 0 ? opts.input.sample(mirror.stepIndex) : null;
     const give = mirror.spare;
     mirror.spare = null;
@@ -814,6 +813,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     runNow: async () => ((await ask({ op: 'runNow' })) as RunNow | null) ?? null,
     relayIdle: () => (relayActive ? post({ t: 'relay.idle' }) : undefined),
     relayHoldPad: (on) => post({ t: 'relay.hold', on }),
+    relayPadStyle: (style) => post({ t: 'relay.padStyle', style }),
     setRelayPage: (page) => {
       relayPage = page;
       sentTargets = '';

@@ -106,6 +106,8 @@ import {
   type VoxelPlane,
   type VoxelRecord,
   type WorkerPool,
+  poolCounters,
+  type PoolCounters,
   type PieceTable,
   type GridPlacement,
   type PlacedGrid,
@@ -326,9 +328,23 @@ export interface VoxelFoci {
 const IDENTITY = Object.freeze({ x: 0, y: 0, z: 0, w: 1 });
 const toCells = (p: readonly number[]): Focus => ({ x: p[0]! / VOXEL_SIZE_M, y: p[1]! / VOXEL_SIZE_M, z: p[2]! / VOXEL_SIZE_M });
 
-/** The world's chunk bodies in the runtime's physics port, in world coordinates, a compound body a storage chunk. */
-class PortBodies implements CollisionBodies {
-  private readonly ids = new Map<number, string>();
+/** The id of a chunk's body of cells drawn nowhere (`voxel:<world>:undrawn:cx,cy,cz`; a world's name holds no colon). */
+const UNDRAWN_BODY = ':undrawn:';
+
+/**
+ * Whether a physics collider id is a voxel world's body of cells drawn nowhere (a barrier): a camera looks through
+ * it; characters, bodies and scripts' queries still meet it.
+ */
+export function isUndrawnBody(id: string): boolean {
+  return id.startsWith('voxel:') && id.includes(UNDRAWN_BODY);
+}
+
+/**
+ * The world's chunk bodies in the runtime's physics port, in world coordinates, a compound body a storage chunk; the
+ * boxes of its cells drawn nowhere (a barrier) in a second body of their own, whose id says so ({@link isUndrawnBody}).
+ */
+export class PortBodies implements CollisionBodies {
+  private readonly ids = new Map<number, readonly string[]>();
 
   constructor(
     private readonly port: PhysicsPort3D,
@@ -339,30 +355,39 @@ class PortBodies implements CollisionBodies {
   set(key: number, cx: number, cy: number, cz: number, source: CollisionSource): number {
     this.remove(key);
     const geo = collisionGeometry(source, { maxVertices: COLLIDER_3D_LIMITS.meshVertices, maxTriangles: COLLIDER_3D_LIMITS.meshTriangles });
-    const parts = collisionBodyParts(geo);
-    if (parts.length === 0) return 0;
-    // The port reads the typed arrays element by element; the runtime's shape lists them as plain lists.
-    const shape = { type: 'compound', parts } as unknown as ColliderShape3D;
-    const id = `${this.prefix}${cx},${cy},${cz}`;
     const m = this.grid.edge * VOXEL_SIZE_M;
-    this.port.addStaticColliders!([{ entityId: id, shape, position: { x: cx * m, y: cy * m, z: cz * m }, rotation: IDENTITY }]);
-    this.ids.set(key, id);
-    return geo.bytes + (this.port.staticBodyBytes?.(shape) ?? 0);
+    const position = { x: cx * m, y: cy * m, z: cz * m };
+    const placed: string[] = [];
+    let bytes = 0;
+    for (const set of ['drawn', 'undrawn'] as const) {
+      const parts = collisionBodyParts(geo, set);
+      if (parts.length === 0) continue;
+      // The port reads the typed arrays element by element; the runtime's shape lists them as plain lists.
+      const shape = { type: 'compound', parts } as unknown as ColliderShape3D;
+      const id = set === 'drawn' ? `${this.prefix}${cx},${cy},${cz}` : `${this.prefix}undrawn:${cx},${cy},${cz}`;
+      this.port.addStaticColliders!([{ entityId: id, shape, position, rotation: IDENTITY }]);
+      placed.push(id);
+      bytes += this.port.staticBodyBytes?.(shape) ?? 0;
+    }
+    if (placed.length === 0) return 0;
+    this.ids.set(key, placed);
+    return geo.bytes + bytes;
   }
 
   remove(key: number): void {
-    const id = this.ids.get(key);
-    if (id === undefined) return;
+    const ids = this.ids.get(key);
+    if (ids === undefined) return;
     this.ids.delete(key);
-    this.port.removeStaticColliders!([id]);
+    this.port.removeStaticColliders!([...ids]);
   }
 
   /** Every body out of the port (the world unloads). */
   clear(): void {
-    if (this.ids.size > 0) this.port.removeStaticColliders!([...this.ids.values()]);
+    if (this.ids.size > 0) this.port.removeStaticColliders!([...this.ids.values()].flat());
     this.ids.clear();
   }
 
+  /** Chunks with a body. */
   get count(): number {
     return this.ids.size;
   }
@@ -409,7 +434,7 @@ export interface VoxelHostStats {
   readonly propChannelBytes: number;
   /** The structure grids' stamps into the world grid (absent: none stamped): the rule, the classes' bytes, stamps waiting, the sampling steps run and their ms (a step: a row of world cells at least, more while the derive slice lasts). */
   readonly gridStamps?: { readonly rule: StructureStampRule; readonly grids: number; readonly classBytes: number; readonly pending: number; readonly samples: number; readonly sampleMs: { readonly p50: number; readonly max: number } };
-  readonly pool?: { readonly workers: number; readonly queued: number; readonly queuedKinds: Readonly<Record<string, number>>; readonly inFlight: number; readonly done: number; readonly queueFull: number; readonly cancelledQueued: number; readonly cancelledSent: number; readonly runMs: { readonly p50: number; readonly p95: number }; readonly workerMs: { readonly p50: number } };
+  readonly pool?: PoolCounters & { readonly workers: number; readonly queued: number; readonly queuedKinds: Readonly<Record<string, number>>; readonly inFlight: number; readonly runMs: { readonly p50: number; readonly p95: number }; readonly workerMs: { readonly p50: number } };
   /** The open regions stitched (counts, bytes held) and the derive µs of a section's regions beside its mesh and its whole derive. */
   readonly regions?: Readonly<Record<string, unknown>> & { readonly regions: number; readonly enclosed: number; readonly portals: number; readonly bytes: number };
   /** The walk graph (chunks, cells, pieces, exits, made and kept, bytes) and its queries (queued, nodes and queries served). */
@@ -593,7 +618,7 @@ export class VoxelWorldHost {
       this.ring = new CollisionRing({ grid: conn.grid, bodies: this.bodies, feed: streamerCollisionFeed(streamer), bounds: this.collisionBounds() });
       const far = streamer.far;
       if (far !== null) {
-        const ground = new FarGround({ source: far.cache.source, index: () => far.cache.index(), jobId: () => far.cache.jobId(), pool: conn.pool, grid: conn.grid, poke: () => undefined });
+        const ground = new FarGround({ source: far.cache.source, index: () => far.cache.index(), jobId: () => conn.pool.nextJobId(), pool: conn.pool, grid: conn.grid, poke: () => undefined });
         this.floors = new VoxelFloors(port, conn.grid, `voxel:${this.name}:`, ground);
       }
     }
@@ -1069,7 +1094,7 @@ export class VoxelWorldHost {
       bodies: this.bodies?.count ?? 0,
       ...(this.floors !== null ? { floors: { count: this.floors.count, ...this.floors.counters } } : {}),
       ...this.props.stats(this.grids.length),
-      ...(pool !== undefined ? { pool: { workers: pool.size, queued: pool.queued, queuedKinds: pool.queuedKinds(), inFlight: pool.inFlight, done: pool.stats.done, queueFull: pool.stats.queueFull, cancelledQueued: pool.stats.cancelledQueued, cancelledSent: pool.stats.cancelledSent, runMs: { p50: pool.stats.runMs.quantile(0.5), p95: pool.stats.runMs.quantile(0.95) }, workerMs: { p50: pool.stats.workerUs.quantile(0.5) / 1000 } } } : {}),
+      ...(pool !== undefined ? { pool: { workers: pool.size, queued: pool.queued, queuedKinds: pool.queuedKinds(), inFlight: pool.inFlight, ...poolCounters(pool.stats), runMs: { p50: pool.stats.runMs.quantile(0.5), p95: pool.stats.runMs.quantile(0.95) }, workerMs: { p50: pool.stats.workerUs.quantile(0.5) / 1000 } } } : {}),
       ...(m !== undefined ? { coverage: m.coverage } : {}),
       ...(this.grids.length > 0 ? { grids: gridStats(this.grids.map((g) => g.stats())) } : {}),
       ...(this.streamer !== null ? { readRing: { setM: this.streamer.readReach.sceneRing.loadRadius * VOXEL_SIZE_M, nowM: this.streamer.ring.loadRadius * VOXEL_SIZE_M, reachM: this.streamer.readReach.cells === null ? null : this.streamer.readReach.cells * VOXEL_SIZE_M } } : {}),

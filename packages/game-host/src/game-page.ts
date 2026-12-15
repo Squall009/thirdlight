@@ -31,7 +31,7 @@
  * Browser-only (DOM, WebGL/WebGPU, Web Audio, Web Crypto).
  */
 import { pageFlagOn, sha256HexAsync } from '@thirdlight/shared';
-import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type ModelColliderTable, type SaveSchema, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
+import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PadStyle, type ModelColliderTable, type SaveSchema, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, voxelCoverTable, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
 import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
 import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
@@ -794,6 +794,11 @@ function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: {
       browserInput.holdPad(on);
       r.access.current?.relayHoldPad(on);
     },
+    // The page's relay keeps the style for a simulation that starts later (the worker's hears it then).
+    setPadStyle: (style: PadStyle) => {
+      relay.setPadStyle(style);
+      r.access.current?.relayPadStyle(style);
+    },
     dispose: () => browserInput.dispose(),
     sampleUi: (drop?: boolean) => r.edges.sample(browserInput.sampleUi(drop), drop === true),
     captureKey: (cb: (code: string | null) => void) => browserInput.captureKey(cb),
@@ -1264,8 +1269,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     }
     if (physics !== undefined) timings?.end('physics');
 
-    // The input exercise's relay: frames replace the physical input step by step; its UI edges
-    // and clicks are applied at the next host frames (the menu channel is read every frame).
+    // The input exercise's relay: frames replace the physical input step by step; its UI edges and clicks are applied at the next host frames.
     const relay = o.relay === true ? new RelayActionSource(browserInput) : null;
     const relayEdges = new RelayUiEdges();
     const relayActs: RelayPageAct[] = [];
@@ -1482,6 +1486,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       access = remote !== null ? remote.access : createLocalSimAccess({ runtime: host.runtime, relay, ...(physics !== undefined ? { physics: physics as never } : {}), stepHz });
       hostRef.current = host;
       accessRef.current = access;
+      access.relayPadStyle(relay.padStyle);
       // The input exercise's page side: the UI hit targets and where its UI edges and clicks go.
       access.setRelayPage({
         targets: () => host.uiHitTargets?.() ?? [],

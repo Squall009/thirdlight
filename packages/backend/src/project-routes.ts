@@ -336,5 +336,34 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
     sendJson(res, 200, { ok: true, projectId, total: list.length, problems: list.slice(-50), ...(rows !== null ? { materialProblems: rows.filter((r) => r.problems.length > 0).slice(0, 64) } : {}), ...(missing !== null ? { missingFiles: missing } : {}) });
   };
 
-  return { engineRoute, listProjectsRoute, resolveRoute, templatesRoute, packsRoute, materialsRoute, voxelKitsRoute, historyGroupRoute, addPackRoute, exportsRoute, problemsRoute };
+  /**
+   * POST /api/v1/projects/:projectId/problems/clear {upToSeq?} — takes the log's entries up to `upToSeq` (all held
+   * when absent) off it: `{ok, cleared}` and one `problems.withdrawn` frame. The log is the backend's memory, not
+   * project state: no revision, no history. The live lists (material problems, missing files) stay; the checks
+   * record again what still holds at their next run.
+   */
+  const problemsClearRoute = async (req: IncomingMessage, res: ServerResponse, projectId: string): Promise<void> => {
+    if (!projectCall(req, res, projectId, 'POST')) return;
+    const body = await readBody(req);
+    if (!body.ok) {
+      sendError(res, body.error);
+      return;
+    }
+    const strict = parseStrictJsonBytes(body.bytes.length === 0 ? new TextEncoder().encode('{}') : body.bytes);
+    const value = strict.ok ? strict.value : null;
+    if (value === null || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some((k) => k !== 'upToSeq')) {
+      sendError(res, sessionError('validation_failed', 'validation', 'the body is {upToSeq?}', { path: '', expected: '{upToSeq?: integer >= 0}' }));
+      return;
+    }
+    const upToSeq = (value as { upToSeq?: unknown }).upToSeq;
+    if (upToSeq !== undefined && !(typeof upToSeq === 'number' && Number.isSafeInteger(upToSeq) && upToSeq >= 0)) {
+      sendError(res, sessionError('validation_failed', 'validation', 'upToSeq is an integer >= 0', { path: '/upToSeq', expected: 'integer >= 0' }));
+      return;
+    }
+    const cleared = deps.problems.clear(projectId, upToSeq);
+    if (cleared > 0) checks.cleared(projectId);
+    sendJson(res, 200, { ok: true, cleared });
+  };
+
+  return { engineRoute, listProjectsRoute, resolveRoute, templatesRoute, packsRoute, materialsRoute, voxelKitsRoute, historyGroupRoute, addPackRoute, exportsRoute, problemsRoute, problemsClearRoute };
 }

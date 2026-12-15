@@ -12,6 +12,7 @@
  * simple SVG for every icon id (a key cap takes the label inside it), and
  * `glyphDataUrl` makes it an image URL. Pure: no DOM.
  */
+import type { PadStyle } from '@thirdlight/project-model';
 import type { GamepadFamily, InputBindingPart, InputBindingStatus, InputGlyph, InputGlyphPart } from '@thirdlight/runtime';
 
 /** Every icon id of the generic set. */
@@ -58,6 +59,15 @@ export function gamepadFamily(id: string | null | undefined): GamepadFamily {
   if (/playstation|dualshock|dualsense|sony|vendor:\s*054c|\b054c\b|\bps[345]\b/i.test(s)) return 'playstation';
   if (/nintendo|switch|joy-?con|pro controller|vendor:\s*057e|\b057e\b/i.test(s)) return 'switch';
   return 'generic';
+}
+
+/**
+ * The family a pad's labels show: the player's pad style when it names one,
+ * else the one detected from the browser's `Gamepad.id` (`auto`). The one
+ * place labels pick a family; the style never moves a button index.
+ */
+export function padFamily(style: PadStyle, gamepadId: string | null | undefined): GamepadFamily {
+  return style === 'auto' ? gamepadFamily(gamepadId) : style;
 }
 
 /** Standard-mapping button index → the generic icon. */

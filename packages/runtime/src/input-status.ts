@@ -19,13 +19,13 @@
  * outcome comes back as frame events.
  */
 
-import { INPUT_ACTIONS_BOUND, MAX_INPUT_BINDINGS } from '@thirdlight/project-model';
+import { GAMEPAD_FAMILIES, INPUT_ACTIONS_BOUND, MAX_INPUT_BINDINGS } from '@thirdlight/project-model';
 import { deepFreeze, isPlainObject } from '@thirdlight/shared';
 
 /** The device the player used last: keyboard and mouse are one device. */
 export type InputDeviceKind = 'keyboardMouse' | 'gamepad';
 /** The gamepad families glyphs distinguish (from the pad's id; `generic` when unknown). */
-export type GamepadFamily = 'xbox' | 'playstation' | 'switch' | 'generic';
+export type GamepadFamily = (typeof GAMEPAD_FAMILIES)[number];
 /** Where a binding comes from. */
 export type InputBindingDevice = 'keyboard' | 'mouse' | 'gamepad';
 /** A composite binding's part (two keys/buttons: negative, positive; four keys: up, down, left, right). */
@@ -38,8 +38,10 @@ export interface InputDeviceStatus {
   readonly kind: InputDeviceKind;
   /** The gamepad's id as the browser reports it (clipped to 64 characters); absent for the keyboard and mouse. */
   readonly id?: string;
-  /** The gamepad family (absent for the keyboard and mouse). */
+  /** The gamepad family its labels show: the player's pad style when one is chosen, else the detected one (absent for the keyboard and mouse). */
   readonly family?: GamepadFamily;
+  /** The family detected from the pad's id, while the player's pad style forces another one's labels (a gamepad only). */
+  readonly detectedFamily?: GamepadFamily;
 }
 
 /** One part of a composite binding's glyph. */
@@ -165,7 +167,7 @@ const PROFILE_RE = /^[A-Za-z0-9_-]{1,32}$/;
 export const KEY_CODE_RE = /^[A-Za-z0-9]{1,32}$/;
 const CODE_RE = KEY_CODE_RE;
 const PARTS: readonly string[] = ['negative', 'positive', 'up', 'down', 'left', 'right'];
-const FAMILIES: readonly string[] = ['xbox', 'playstation', 'switch', 'generic'];
+const FAMILIES: readonly string[] = GAMEPAD_FAMILIES;
 const EVENT_TYPES: readonly string[] = ['started', 'rebound', 'cancelled', 'timeout', 'refused', 'reset', 'profile'];
 
 type Fail = { ok: false; field: string; message: string };
@@ -184,12 +186,16 @@ function glyphFields(o: Record<string, unknown>, at: string): Fail | null {
 }
 
 function checkDevice(d: unknown): Fail | null {
-  if (!isPlainObject(d)) return { ok: false, field: 'input/device', message: 'device is { kind: keyboardMouse | gamepad, id?, family? }' };
-  const k = onlyKeys(d, ['kind', 'id', 'family'], 'input/device');
+  if (!isPlainObject(d)) return { ok: false, field: 'input/device', message: 'device is { kind: keyboardMouse | gamepad, id?, family?, detectedFamily? }' };
+  const k = onlyKeys(d, ['kind', 'id', 'family', 'detectedFamily'], 'input/device');
   if (k !== null) return k;
   if (d['kind'] !== 'keyboardMouse' && d['kind'] !== 'gamepad') return { ok: false, field: 'input/device/kind', message: 'device kind is keyboardMouse or gamepad' };
   if (d['id'] !== undefined && !text(d['id'])) return { ok: false, field: 'input/device/id', message: `a device id is text of at most ${MAX_TEXT} characters` };
-  if (d['family'] !== undefined && !FAMILIES.includes(d['family'] as string)) return { ok: false, field: 'input/device/family', message: 'family is xbox, playstation, switch or generic' };
+  if (d['family'] !== undefined && !FAMILIES.includes(d['family'] as string)) return { ok: false, field: 'input/device/family', message: `family is ${FAMILIES.join(', ')}` };
+  if (d['detectedFamily'] !== undefined) {
+    if (d['kind'] !== 'gamepad') return { ok: false, field: 'input/device/detectedFamily', message: 'only a gamepad has a detected family' };
+    if (!FAMILIES.includes(d['detectedFamily'] as string)) return { ok: false, field: 'input/device/detectedFamily', message: `detectedFamily is ${FAMILIES.join(', ')}` };
+  }
   return null;
 }
 

@@ -117,6 +117,7 @@ export const FILL_ROLE = roleLookup((t) => t.shape === 'fill');
 const INTEGRITY = roleLookup((t) => t.shape === 'integrity');
 const FRAME = roleLookup((t) => t.frame);
 const AIR = roleLookup((t) => t.name === 'air');
+const UNDRAWN = roleLookup((t) => !t.nearBody && !t.farBody);
 /** A gas's shape is its density, a cover cell's its coverage: neither is a surface that rain wets. */
 const DRY = roleLookup((t) => t.medium === 'gas' || t.shape === 'cover');
 
@@ -154,6 +155,15 @@ export function isBodyRole(role: number): boolean {
 /** Whether a role is drawn as a body at the coarser levels ({@link RoleTraits.farBody}). */
 export function isFarBodyRole(role: number): boolean {
   return FAR_BODY_ROLE[role & SLOT_MASK] === 1;
+}
+
+/**
+ * Whether a role's cells are drawn nowhere, near or far (a barrier, air): what
+ * they collide with is not seen, so the collision derive keeps their boxes in
+ * a run of their own that a camera may look through.
+ */
+export function isUndrawnRole(role: number): boolean {
+  return UNDRAWN[role & SLOT_MASK] === 1;
 }
 
 /** Whether a role's cells stop light ({@link RoleTraits.stopsLight}). */

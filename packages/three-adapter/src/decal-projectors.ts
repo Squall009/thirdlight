@@ -86,7 +86,7 @@ export interface DecalProjectorsObservation {
   /** The table and index texture's bytes, and the view pages' (a view without the build's pages). */
   readonly dataBytes: number;
   readonly viewPageBytes: number;
-  /** Draws in the last frame that blended decals (every pass; the rest kept their own programs). */
+  /** Draws in the last frame that drew the scene that blended decals (every pass; the rest kept their own programs). */
   readonly receiverDraws: number;
   /** Decals that reach a receiver with something to mark, and those that do not (each named in `reach` with why). */
   readonly marking: number;
@@ -571,7 +571,7 @@ export function createDecalProjectors(o: {
 
   /** Every decal's receivers and why one marks nothing (decal-reach.ts): read on demand. */
   const reachOfEntries = (): DecalReachSummary =>
-    decalReach(o.scene, decals?.pages ?? null, [...entries.values()].map((e) => {
+    decalReach(o.scene, decals?.pages ?? null, decals?.lastDrawnObjects ?? null, [...entries.values()].map((e) => {
       const s = liveSource(e);
       const place = s === null ? undefined : places.get(s);
       const box = e.row >= 0 ? decals?.boxAt(e.row) : undefined;
@@ -617,8 +617,7 @@ export function createDecalProjectors(o: {
       const t0 = performance.now();
       const clock = now();
       if (decals !== null) {
-        receiverDraws = decals.draws;
-        decals.draws = 0;
+        receiverDraws = decals.takeDraws();
       }
       for (const r of requests ?? []) request(r, objectOf);
       const dt = lastNow === null || paused === true ? 0 : Math.min(AGE_STEP_MAX, (clock - lastNow) / 1000);

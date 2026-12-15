@@ -11,6 +11,8 @@ export const SPLINES_PROBLEM = 'splines_need_rewriting';
 
 export interface SplineProblemChecker {
   loaded(projectId: string): void;
+  /** Forgets what it recorded for the project (its log was cleared): its next check records what still holds. */
+  forget(projectId: string): void;
   /** A `rewriteSplines` ran: the lines checked again (the promise settles when they are). */
   rewritten(projectId: string): Promise<void>;
 }
@@ -41,6 +43,9 @@ export function createSplineProblemChecker(deps: {
     }
   };
   return {
+    forget(projectId) {
+      last.delete(projectId);
+    },
     loaded(projectId) {
       if (last.has(projectId)) return;
       last.set(projectId, new Set());

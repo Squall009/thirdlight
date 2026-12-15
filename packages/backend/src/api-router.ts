@@ -48,6 +48,7 @@ export interface ApiRoutes {
     readonly addPack: Route<[projectId: string, packId: string]>;
     readonly exports: Route<[projectId: string, parts: string[]]>;
     readonly problems: Route<[projectId: string]>;
+    readonly problemsClear: Route<[projectId: string]>;
     readonly missingFiles: Route<[projectId: string, query: Query]>;
     readonly externalResolve: Route<[projectId: string, action: string]>;
   };
@@ -205,6 +206,11 @@ export function makeApiRouter(r: ApiRoutes) {
     // GET /api/v1/projects/:projectId/problems — the bounded problems log (newest last)
     if (parts.length === 5 && parts[2] === 'projects' && parts[4] === 'problems') {
       await project.problems(req, res, parts[3]!);
+      return true;
+    }
+    // POST /api/v1/projects/:projectId/problems/clear {upToSeq?} — takes the log's entries up to upToSeq (all) off it
+    if (parts.length === 6 && parts[2] === 'projects' && parts[4] === 'problems' && parts[5] === 'clear') {
+      await project.problemsClear(req, res, parts[3]!);
       return true;
     }
     // GET /api/v1/projects/:projectId/problems/missing-files?offset=&limit= — one page of the missing asset files

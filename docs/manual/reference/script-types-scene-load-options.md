@@ -1,8 +1,116 @@
-# Script API types (from `InputDeviceStatus`)
+# Script API types (from `SceneLoadOptions`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-scene-load-options"></a>
+## `SceneLoadOptions`
+
+```ts
+/**
+ * Options of one scene load. `at` offsets the scene's root
+ * entities (world units). Loads are keyed by scene id today; the batch shape
+ * leaves room for keyed, repeated (instanced) loads of one scene later.
+ */
+export interface SceneLoadOptions {
+  at?: readonly [number, number, number];
+  /**
+   * Scenes unloaded when this one is in (a transition). They
+   * stay drawn until the loaded scene replaces them in the same step, so the
+   * view never shows an empty world.
+   */
+  unload?: readonly string[];
+  /** Seconds the view fades out before the swap and back in after it (0–5; absent: 0, no fade). */
+  fade?: number;
+  /** The fade's colour ("#rrggbb"; absent: black). */
+  fadeColor?: string;
+  /**
+   * Whether the load is a transition that ends only once the scene is ready (`ctx.scenes.ready`): its voxel worlds
+   * drawn and presented by the page round the camera, their light there settled, colliding round the players, their
+   * far field in view. Until then `ctx.scenes.transition()` stays non-null in its `loading` phase (the scene is in, its
+   * unloads done) and the view stays faded out, so a loading screen bound to the transition lifts on a drawn scene;
+   * after `SCENE_READY_WAIT_S` (30 s of game time) it ends anyway and says so (a `scene_ready_timeout` problem and a
+   * warning naming what was still waited for). On a scene already loaded and not yet ready it holds the view the same
+   * way. Absent: true (every load waits, as the start scenes at Play's start and a trigger's transition do); `false`:
+   * the transition ends as the scene arrives (a scene loaded in the background, nothing to hide).
+   */
+  waitReady?: boolean;
+}
+```
+
+<a id="script-type-scene-status"></a>
+## `SceneStatus`
+
+```ts
+/** Where a scene is in its load cycle. */
+export type SceneStatus = 'unloaded' | 'loading' | 'loaded';
+```
+
+<a id="script-type-scene-transition-view"></a>
+## `SceneTransitionView`
+
+```ts
+/**
+ * A scene transition in progress (a load, a trigger's scene transition, a move along the shell's scene list, the
+ * start scenes at a run's start): the scene it waits for, and where it is — `out` while the view fades out, `loading`
+ * while the scene is read, prepared and drawn (until it is ready, unless the load said `waitReady: false`).
+ */
+export interface SceneTransitionView {
+  readonly scene: string;
+  /** `out` while the view fades out, `loading` while the scene is read, prepared and drawn (until it is ready). */
+  readonly phase: 'out' | 'loading';
+  /** How far the view has faded out (0–1; 1 for a transition without a fade). */
+  readonly fade: number;
+  /** The fade's length (seconds; 0: none) and colour. */
+  readonly seconds: number;
+  readonly color: string;
+  /** The scenes it unloads once its scene is in. */
+  readonly unload: readonly string[];
+}
+```
+
+<a id="script-type-scene-activate-options"></a>
+## `SceneActivateOptions`
+
+```ts
+/** `ctx.scenes.setActive` options: the look's blend (seconds, 0–600) and its easing. */
+export interface SceneActivateOptions {
+  blend?: number;
+  easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
+}
+```
+
+<a id="script-type-behavior-pointer"></a>
+## `BehaviorPointer`
+
+```ts
+/** The pointer as a script reads it (`ctx.input.pointer()`). */
+export interface BehaviorPointer {
+  /** 0 (left) – 1 (right) of the view; the centre while the cursor is locked. */
+  readonly x: number;
+  /** 0 (top) – 1 (bottom) of the view. */
+  readonly y: number;
+  /** Movement since the last step as fractions of the view's width / height (y down). */
+  readonly dx: number;
+  readonly dy: number;
+  /** Wheel notches since the last step (positive towards the user). */
+  readonly wheel: number;
+  /** Over the game view. */
+  readonly over: boolean;
+  /** It came over the view / left it this step. */
+  readonly entered: boolean;
+  readonly left: boolean;
+  /** The cursor is locked (hidden, held in the view). */
+  readonly locked: boolean;
+  /**
+   * Over a UI element that takes the pointer (a project UI
+   * button, input or modal backdrop, the engine pause panel) — a click there
+   * went to the UI, so a game ignores world clicks while it is true.
+   */
+  readonly overUi: boolean;
+}
+```
 
 <a id="script-type-input-device-status"></a>
 ## `InputDeviceStatus`
@@ -13,8 +121,10 @@ export interface InputDeviceStatus {
   readonly kind: InputDeviceKind;
   /** The gamepad's id as the browser reports it (clipped to 64 characters); absent for the keyboard and mouse. */
   readonly id?: string;
-  /** The gamepad family (absent for the keyboard and mouse). */
+  /** The gamepad family its labels show: the player's pad style when one is chosen, else the detected one (absent for the keyboard and mouse). */
   readonly family?: GamepadFamily;
+  /** The family detected from the pad's id, while the player's pad style forces another one's labels (a gamepad only). */
+  readonly detectedFamily?: GamepadFamily;
 }
 ```
 
@@ -1142,104 +1252,5 @@ export interface NetConnection {
   send(data: Uint8Array, options?: { readonly secret?: boolean }): boolean;
   /** Close it (an optional code 1000 or 3000–4999 and a reason of up to 123 characters); its `close` event follows. */
   close(code?: number, reason?: string): void;
-}
-```
-
-<a id="script-type-net-event"></a>
-## `NetEvent`
-
-```ts
-/** One event as a script reads it. */
-export interface NetEvent {
-  /** The endpoint id of its connection. */
-  readonly endpoint: string;
-  /** 'open', 'message', 'close' or 'error'. */
-  readonly kind: NetEventKind;
-  /** When it arrived (ms on the host's clock). */
-  readonly time: number;
-  /** A message's bytes (null for the other kinds). */
-  readonly data: Uint8Array | null;
-  /** A close's code (0 for the other kinds). */
-  readonly code: number;
-  /** A close's reason or an error's message ('' when none). */
-  readonly reason: string;
-}
-```
-
-<a id="script-type-behavior-net-time"></a>
-## `BehaviorNetTime`
-
-```ts
-/** `ctx.net.time` — the local clock and the samples of the game's own ping and pong. */
-export interface BehaviorNetTime {
-  /**
-   * This step's local time (ms, the clock events' `time` is on): the stamp a ping carries. Null until a connection
-   * was opened.
-   * @graphNode skip the clock is fed from code
-   */
-  now(): number | null;
-  /**
-   * One round trip of the game's ping: `sent` the local time the ping carried, `server` the server's time in its
-   * answer, `received` the answer's arrival (absent: the newest message event of the endpoint this step). False
-   * (said in the play log) for numbers that are not a round trip.
-   * @graphNode skip the clock is fed from code
-   */
-  sample(endpoint: string, sent: number, server: number, received?: number): boolean;
-}
-```
-
-<a id="script-type-behavior-net-objects"></a>
-## `BehaviorNetObjects`
-
-```ts
-/** `ctx.net.objects` — the objects with a network identity, and what moves the ones with a networked transform. */
-export interface BehaviorNetObjects {
-  /**
-   * The object with this network id in the space, or null.
-   * @graphNode skip networked objects are fed from code
-   */
-  find(space: string, netId: number): string | null;
-  /**
-   * Feed snapshots (see `NetSnapshotBatch`) to the space's objects with a networked transform; each is drawn its
-   * delay behind the server's clock. Returns how many were taken (an unknown id, an object without a networked
-   * transform or numbers that are not finite are skipped; said in the play log).
-   * @graphNode skip networked objects are fed from code
-   */
-  snapshots(space: string, batch: NetSnapshotBatch): number;
-  /**
-   * Give the space's objects paths (see `NetPathBatch`): each follows its points at its speed from its start time
-   * on the server's clock, standing on the ground with its transform's `ground`. Returns how many were taken.
-   * @graphNode skip networked objects are fed from code
-   */
-  paths(space: string, batch: NetPathBatch): number;
-  /**
-   * Move the object the local player drives (a networked transform with `predict`) at once, before its server
-   * answers (see `NetPredictMove`): a velocity, or points to walk through at a speed. What its server says later
-   * (`snapshots`, `paths`) corrects it. Returns false (said in the play log) for an unknown id, an object that does
-   * not predict, or a bad move.
-   * @graphNode skip networked objects are fed from code
-   */
-  predict(space: string, netId: number, move: NetPredictMove): boolean;
-  /**
-   * Queue copies of a networked prefab (see `NetSpawnBatch`): each comes in with its network id in the space, at its
-   * start position and facing, with its own property values, as the step's spawn budget allows (a crowd takes a few
-   * steps; `find` names each once it is in). Returns how many were queued (a taken id, a bad entry: skipped, said in
-   * the play log).
-   * @graphNode skip networked objects are fed from code
-   */
-  spawn(space: string, batch: NetSpawnBatch): number;
-  /**
-   * The copies with these network ids leave (at the next step boundary; `find` no longer names them now): a copy
-   * without a script waits in its prefab's pool for a later spawn, one with a script is destroyed. No ids: every copy
-   * of the space, its pools and its queue go (a map change). Returns how many copies (queued ones included).
-   * @graphNode skip networked objects are fed from code
-   */
-  despawn(space: string, netIds?: ArrayLike<number>): number;
-  /**
-   * The waypoints reached, arrivals and corrections of the engine's last move (the step before), of one space or of
-   * all.
-   * @graphNode skip networked objects are fed from code
-   */
-  events(space?: string): readonly NetObjectEvent[];
 }
 ```

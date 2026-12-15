@@ -22,6 +22,8 @@
  *   result built from a stale neighbourhood is refused too. Stamps come
  *   from one counter that never repeats, so a chunk unloaded and loaded
  *   again can never match a job started before.
+ * - Job ids come from the id source it is given: the worker pool's, when its
+ *   jobs go to a pool, so they never meet another producer's there.
  */
 
 /** A chunk of a grid: (grid id, chunk key). */
@@ -59,13 +61,21 @@ interface ChunkState {
   holds: number;
 }
 
+/** An id source counting up from 1. */
+function countingIds(): () => number {
+  let last = 0;
+  return () => ++last;
+}
+
 export class DirtyTracker {
   private readonly chunks = new Map<number, Map<number, ChunkState>>();
   private readonly saves = new Map<number, SaveJob>();
   private readonly fileJob = new Map<string, number>();
   private readonly jobs = new Map<number, ChunkJob>();
-  private nextId = 1;
   private clock = 0;
+
+  /** `jobIds`: where job ids come from (the worker pool's `nextJobId` when the jobs run there; default: counts up from 1). */
+  constructor(private readonly jobIds: () => number = countingIds()) {}
 
   private state(c: DirtyChunk): ChunkState {
     let g = this.chunks.get(c.grid);
@@ -127,7 +137,7 @@ export class DirtyTracker {
    */
   beginSave(file: string, chunks: readonly DirtyChunk[]): SaveJob | null {
     if (this.fileJob.has(file)) return null;
-    const job: SaveJob = { id: this.nextId++, file, chunks: chunks.map((c) => ({ grid: c.grid, key: c.key, version: this.version(c) })) };
+    const job: SaveJob = { id: this.jobIds(), file, chunks: chunks.map((c) => ({ grid: c.grid, key: c.key, version: this.version(c) })) };
     for (const c of chunks) this.state(c).holds++;
     this.saves.set(job.id, job);
     this.fileJob.set(file, job.id);
@@ -191,7 +201,7 @@ export class DirtyTracker {
     const list = (Array.isArray(c) ? c : [c]) as readonly DirtyChunk[];
     if (list.length === 0) throw new RangeError('a job reads at least one chunk');
     const chunks = list.map((x) => ({ grid: x.grid, key: x.key }));
-    const job: ChunkJob = { id: this.nextId++, chunk: chunks[0]!, chunks, inputs: chunks.map((x) => this.inputOf(x)) };
+    const job: ChunkJob = { id: this.jobIds(), chunk: chunks[0]!, chunks, inputs: chunks.map((x) => this.inputOf(x)) };
     this.jobs.set(job.id, job);
     return job;
   }

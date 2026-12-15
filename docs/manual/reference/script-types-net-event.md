@@ -1,8 +1,107 @@
-# Script API types (from `NetMessageDecoder`)
+# Script API types (from `NetEvent`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-net-event"></a>
+## `NetEvent`
+
+```ts
+/** One event as a script reads it. */
+export interface NetEvent {
+  /** The endpoint id of its connection. */
+  readonly endpoint: string;
+  /** 'open', 'message', 'close' or 'error'. */
+  readonly kind: NetEventKind;
+  /** When it arrived (ms on the host's clock). */
+  readonly time: number;
+  /** A message's bytes (null for the other kinds). */
+  readonly data: Uint8Array | null;
+  /** A close's code (0 for the other kinds). */
+  readonly code: number;
+  /** A close's reason or an error's message ('' when none). */
+  readonly reason: string;
+}
+```
+
+<a id="script-type-behavior-net-time"></a>
+## `BehaviorNetTime`
+
+```ts
+/** `ctx.net.time` — the local clock and the samples of the game's own ping and pong. */
+export interface BehaviorNetTime {
+  /**
+   * This step's local time (ms, the clock events' `time` is on): the stamp a ping carries. Null until a connection
+   * was opened.
+   * @graphNode skip the clock is fed from code
+   */
+  now(): number | null;
+  /**
+   * One round trip of the game's ping: `sent` the local time the ping carried, `server` the server's time in its
+   * answer, `received` the answer's arrival (absent: the newest message event of the endpoint this step). False
+   * (said in the play log) for numbers that are not a round trip.
+   * @graphNode skip the clock is fed from code
+   */
+  sample(endpoint: string, sent: number, server: number, received?: number): boolean;
+}
+```
+
+<a id="script-type-behavior-net-objects"></a>
+## `BehaviorNetObjects`
+
+```ts
+/** `ctx.net.objects` — the objects with a network identity, and what moves the ones with a networked transform. */
+export interface BehaviorNetObjects {
+  /**
+   * The object with this network id in the space, or null.
+   * @graphNode skip networked objects are fed from code
+   */
+  find(space: string, netId: number): string | null;
+  /**
+   * Feed snapshots (see `NetSnapshotBatch`) to the space's objects with a networked transform; each is drawn its
+   * delay behind the server's clock. Returns how many were taken (an unknown id, an object without a networked
+   * transform or numbers that are not finite are skipped; said in the play log).
+   * @graphNode skip networked objects are fed from code
+   */
+  snapshots(space: string, batch: NetSnapshotBatch): number;
+  /**
+   * Give the space's objects paths (see `NetPathBatch`): each follows its points at its speed from its start time
+   * on the server's clock, standing on the ground with its transform's `ground`. Returns how many were taken.
+   * @graphNode skip networked objects are fed from code
+   */
+  paths(space: string, batch: NetPathBatch): number;
+  /**
+   * Move the object the local player drives (a networked transform with `predict`) at once, before its server
+   * answers (see `NetPredictMove`): a velocity, or points to walk through at a speed. What its server says later
+   * (`snapshots`, `paths`) corrects it. Returns false (said in the play log) for an unknown id, an object that does
+   * not predict, or a bad move.
+   * @graphNode skip networked objects are fed from code
+   */
+  predict(space: string, netId: number, move: NetPredictMove): boolean;
+  /**
+   * Queue copies of a networked prefab (see `NetSpawnBatch`): each comes in with its network id in the space, at its
+   * start position and facing, with its own property values, as the step's spawn budget allows (a crowd takes a few
+   * steps; `find` names each once it is in). Returns how many were queued (a taken id, a bad entry: skipped, said in
+   * the play log).
+   * @graphNode skip networked objects are fed from code
+   */
+  spawn(space: string, batch: NetSpawnBatch): number;
+  /**
+   * The copies with these network ids leave (at the next step boundary; `find` no longer names them now): a copy
+   * without a script waits in its prefab's pool for a later spawn, one with a script is destroyed. No ids: every copy
+   * of the space, its pools and its queue go (a map change). Returns how many copies (queued ones included).
+   * @graphNode skip networked objects are fed from code
+   */
+  despawn(space: string, netIds?: ArrayLike<number>): number;
+  /**
+   * The waypoints reached, arrivals and corrections of the engine's last move (the step before), of one space or of
+   * all.
+   * @graphNode skip networked objects are fed from code
+   */
+  events(space?: string): readonly NetObjectEvent[];
+}
+```
 
 <a id="script-type-net-message-decoder"></a>
 ## `NetMessageDecoder`
@@ -435,7 +534,7 @@ export interface PlaneLock {
 
 ```ts
 /** The gamepad families glyphs distinguish (from the pad's id; `generic` when unknown). */
-export type GamepadFamily = 'xbox' | 'playstation' | 'switch' | 'generic';
+export type GamepadFamily = (typeof GAMEPAD_FAMILIES)[number];
 ```
 
 <a id="script-type-input-binding-status"></a>
@@ -1138,6 +1237,14 @@ export interface WorldSave {
 export type PlaneAxis = (typeof PLANE_AXES)[number];
 ```
 
+<a id="script-type-gamepad-families"></a>
+## `GAMEPAD_FAMILIES`
+
+```ts
+/** The gamepad families glyphs distinguish (detected from the pad's id). */
+export const GAMEPAD_FAMILIES: readonly ["xbox", "playstation", "switch", "generic"];
+```
+
 <a id="script-type-input-binding-device"></a>
 ## `InputBindingDevice`
 
@@ -1269,47 +1376,4 @@ export type Vec3 = [number, number, number];
 
 ```ts
 export const SAVE_SECTIONS: readonly ["grid", "materials", "spawned", "storage", "environment", "dialogue", "components", "world"];
-```
-
-<a id="script-type-saved-character"></a>
-## `SavedCharacter`
-
-```ts
-/** A player controller's place in a save: position, velocity (m/s) and, in 3D, its facing (degrees). */
-export interface SavedCharacter {
-  readonly position: readonly [number, number, number];
-  readonly velocity: readonly [number, number, number];
-  readonly facing?: number;
-}
-```
-
-<a id="script-type-plane-axes"></a>
-## `PLANE_AXES`
-
-```ts
-/** The world axes a plane's normal may lie along (Y is "up", so a plane through it would be a floor). */
-export const PLANE_AXES: readonly ["x", "z"];
-```
-
-<a id="script-type-voxel-material-uses"></a>
-## `VOXEL_MATERIAL_USES`
-
-```ts
-/** What a voxel material is used for. */
-export const VOXEL_MATERIAL_USES: readonly ["construction", "terrain", "liquid", "gas"];
-```
-
-<a id="script-type-game-data-json"></a>
-## `GameDataJson`
-
-```ts
-export type GameDataJson = null | boolean | number | string | GameDataJson[] | { [key: string]: GameDataJson };
-```
-
-<a id="script-type-voxel-refusal"></a>
-## `VoxelRefusal`
-
-```ts
-/** Why a change was not made (nothing was written). */
-export type VoxelRefusal = 'no_world' | 'not_resident' | 'invalid';
 ```

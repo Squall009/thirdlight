@@ -201,6 +201,8 @@ const SETTLE_MS = 250;
 
 export interface HeightAlphaProblems {
   loaded(projectId: string): void;
+  /** Forgets what it recorded for the project (its log was cleared): its next check records what still holds. */
+  forget(projectId: string): void;
   changed(projectId: string, change: unknown): void;
   /** The texture ids among `ids` without height in A, as checked now (null: the project cannot be read). */
   flat(projectId: string, ids: readonly string[]): Promise<Record<string, HeightAlpha | null> | null>;
@@ -237,6 +239,9 @@ export function createHeightAlphaProblems(deps: {
     check(projectId).catch((e: unknown) => deps.logStartup(`height-in-alpha check of ${projectId} failed: ${e instanceof Error ? e.message : String(e)}`));
   };
   return {
+    forget(projectId) {
+      last.delete(projectId);
+    },
     loaded(projectId) {
       if (!last.has(projectId) && !deps.closed()) safeCheck(projectId);
     },

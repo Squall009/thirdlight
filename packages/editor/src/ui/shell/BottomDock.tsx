@@ -82,6 +82,7 @@ export function BottomDock(props: BottomDockProps): JSX.Element {
         viewFailures={viewFailures}
         fileCheck={fileCheck.checkable ? fileCheck : null}
         onReimport={(i) => void reimportIssue(i)}
+        onClear={(upToSeq) => void clientRef.current?.clearProblems(upToSeq)}
       />
     )}
     {bottomTab === 'assets' && <AssetsTab {...props.assetsTab} />}

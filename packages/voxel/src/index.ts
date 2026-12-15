@@ -248,7 +248,7 @@ export {
 export { serveJobs, type JobEndpoint, type JobHandler, type JobHandlers, type JobResult } from './job-worker';
 export { deriveNow, jobRelief, streamJobHandlers, surfaceFieldsNow, type StreamHandlerOptions } from './stream-handlers';
 export { JobQueue } from './job-queue';
-export { defaultVoxelWorkers, eventTargetWorker, livePoolQueues, POOL_END_GRACE_MS, poolWorkersEnded, SampleRing, STREAM_POOL_SETTINGS, WORKER_START_TRIES, WorkerPool, type JobOutcome, type PoolJob, type PoolQueues, type PoolStats, type PoolWorker, type WorkerPoolOptions } from './worker-pool';
+export { defaultVoxelWorkers, eventTargetWorker, livePoolQueues, POOL_END_GRACE_MS, poolCounters, poolWorkersEnded, SampleRing, STREAM_POOL_SETTINGS, WORKER_START_TRIES, WorkerPool, type JobOutcome, type PoolCounters, type PoolJob, type PoolQueues, type PoolStats, type PoolWorker, type WorkerPoolOptions } from './worker-pool';
 export { RegionChunkSource, type ChunkSource, type RegionChunkSourceOptions } from './region-source';
 export { chunkBoxCells, GRID_EXTENT_MARGIN_CHUNKS, GridFrame, gridBoxProblem, gridChunkExtent, gridDrawName, gridPlacementProblem, placedGridProblem, type PlacedGrid, gridPlacementsText, grownChunkBox, latticeAt, type LatticeGrid, parseGridPlacements, VOXEL_GRIDS_URL_PARAM, type ChunkBox, type GridPlacement, type GridPlaceWire } from './grid-place';
 export { StreamDetail } from './stream-detail';
@@ -459,7 +459,7 @@ export { EDGE_RULES, evaluateCases, evaluateEdges, levelHasCases, withCases, wit
 export { KIT_TEST_SAMPLER_PITCH, KIT_TEST_SCENE_PITCH, kitTestExhibits, kitTestScene, voxelRoleName, type KitTestExhibit, type KitTestLabel, type KitTestScene, type KitTestSceneOptions } from './kit-test-scene';
 export { RULE_CONFORMANCE_EXTRA_PAD, ruleRadiusMismatches, type RuleRadiusMismatch } from './rule-conformance';
 export { cellOutputs, resolvedClassAt, type CellOutputs, type CellPieceOutput } from './derived-cell';
-export { collisionBodyParts, collisionGeometry, heightfieldPart, type CollisionBodyPart, type CollisionGeometry, type CollisionHeightfield, type CollisionMesh, type CollisionMeshLimits, type CollisionSource, type HeightfieldUse } from './derived-collision';
+export { collisionBodyParts, collisionGeometry, heightfieldPart, type CollisionBodyPart, type CollisionBodySet, type CollisionGeometry, type CollisionHeightfield, type CollisionMesh, type CollisionMeshLimits, type CollisionSource, type HeightfieldUse } from './derived-collision';
 export { groundHeightfield, groundHeightfieldPatches, GROUND_HEIGHTFIELD_TOLERANCE_M, MIN_HEIGHTFIELD_PATCH_CELLS, type GroundHeightfield, type GroundHeightfieldPatches, type HeightfieldPatchOptions, type HeightfieldRefusal } from './ground-heightfield';
 export { ChunkTreeFlags, downsampleMip, farDrawnFill, farDrawnValue, isRelaidRole, MIP_FAR_HOLD_SHAPE, MIP_FAR_ROLES, MIP_MEDIUM_ROLES, MIP_OPEN_ROLES, MIP_OPENING_KEEP_CELLS, MIP_ROLE_PRIORITY, MIP_SHEET_CELLS, MIP_SHEET_NEIGHBOURS, mipChildren, mipNodeKey, mipNodeOf, MipStaleSet, type MipNode } from './voxel-mips';
 export {

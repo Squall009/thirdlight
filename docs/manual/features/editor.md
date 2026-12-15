@@ -56,6 +56,13 @@ window), **Console** and **Problems** (Window menu lists just those).
   {blend})` names, blended over the given time; a new scene starts from the
   engine defaults or copies another's (`createScene {environmentFrom}`).
   The Scene view, Play and the export draw the same look.
+- **Clearing the Problems log**: the Problems panel's **Clear** button
+  (off while the log is empty) takes the log's entries off it, up to the
+  newest one shown (`POST problems/clear {upToSeq?}`, MCP
+  `tl_diagnostics {clearProblems: true | <seq>}`); new problems appear as
+  before. The live lists (missing files, graph problems) stay, and a check
+  lists again what still holds at its next run (the next Problems read, an
+  editor load, or a change that matters to it).
 - **Missing files are listed, not discovered one by one**: Problems shows
   every asset whose file is missing (path, asset, who uses it; paged, also
   `GET problems/missing-files` and `tl_diagnostics`) at open and after each

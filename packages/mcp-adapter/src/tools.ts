@@ -445,6 +445,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
       type: 'object',
       properties: {
         playSessionId: { type: 'string' },
+        clearProblems: { type: ['boolean', 'integer'], description: 'without playSessionId: true clears the problems log, a seq (integer >= 0) clears its entries up to that seq; answers cleared and the list after' },
         sections: { type: 'array', minItems: 1, maxItems: PLAY_DIAGNOSTICS_SECTIONS.length, items: { type: 'string' }, description: `with playSessionId: only these parts: ${PLAY_DIAGNOSTICS_SECTIONS.join(', ')} (runtime holds errors and logs); an unknown name is refused with the valid ones` },
       },
       additionalProperties: false,
@@ -834,14 +835,22 @@ async function playStop(ctx: McpContext, a: Record<string, unknown>): Promise<Ca
 async function diagnostics(ctx: McpContext, a: Record<string, unknown>): Promise<CallToolResult> {
   if (a.playSessionId === undefined) {
     if (a.sections !== undefined) return toolError('sections picks parts of a play\'s diagnostics: give playSessionId too');
+    let cleared: number | undefined;
+    if (a.clearProblems !== undefined) {
+      if (a.clearProblems !== true && !(isInt(a.clearProblems) && a.clearProblems >= 0)) return toolError('clearProblems is true (the whole log) or a seq, an integer >= 0 (its entries up to that seq)');
+      const res = await ctx.client.clearProblems(ctx.projectId, a.clearProblems === true ? undefined : a.clearProblems);
+      if (!isPlainObject(res.body) || res.body.ok !== true || typeof res.body.cleared !== 'number') return surfaceBackendError(res);
+      cleared = res.body.cleared;
+    }
     const problems = await ctx.client.problems(ctx.projectId);
     if (!isPlainObject(problems.body) || problems.body.ok !== true) return surfaceBackendError(problems);
     const project = await ctx.client.command(ctx.projectId, { op: 'queryProject', args: {} });
     const workspace = isPlainObject(project.body) && project.body.ok === true ? project.body.workspace : null;
     // The graph materials that have problems.
-    return toolOk({ ok: true, workspace, total: problems.body.total, problems: problems.body.problems, ...(problems.body.materialProblems !== undefined ? { materialProblems: problems.body.materialProblems } : {}), ...(problems.body.missingFiles !== undefined ? { missingFiles: problems.body.missingFiles } : {}) });
+    return toolOk({ ok: true, workspace, ...(cleared !== undefined ? { cleared } : {}), total: problems.body.total, problems: problems.body.problems, ...(problems.body.materialProblems !== undefined ? { materialProblems: problems.body.materialProblems } : {}), ...(problems.body.missingFiles !== undefined ? { missingFiles: problems.body.missingFiles } : {}) });
   }
   if (typeof a.playSessionId !== 'string' || a.playSessionId.length === 0) return toolError('playSessionId must be a non-empty string');
+  if (a.clearProblems !== undefined) return toolError('clearProblems clears the project\'s problems log: leave out playSessionId');
   // The backend checks the section names (an unknown one is refused with the valid ones).
   const res = await ctx.client.diagnostics(ctx.projectId, a.playSessionId, a.sections !== undefined ? { sections: a.sections } : {});
   return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);

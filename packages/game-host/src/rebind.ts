@@ -27,7 +27,9 @@ import type {
   RebindConflictPolicy,
 } from '@thirdlight/runtime';
 
-import { bindingGlyph, gamepadFamily, glyphDataUrl, partGlyph } from './glyphs';
+import type { PadStyle } from '@thirdlight/project-model';
+
+import { bindingGlyph, gamepadFamily, glyphDataUrl, padFamily, partGlyph } from './glyphs';
 import { applyOverrides, applyRebind, findConflicts, overridesOf, resetBindings, resolveTarget, type Captured, type ConfigData, type RebindResult, type RebindTarget } from './input-bindings';
 import type { SettingsStore } from './storage';
 
@@ -57,6 +59,8 @@ export interface BindingsControllerDeps {
   readonly onChange?: (config: ConfigData) => void;
   /** A texture asset id → an image URL (the project's glyph images); null while it loads or when unknown. */
   readonly imageUrl?: (assetId: string) => string | null;
+  /** The player's pad button style at the start (absent: auto, the detected family). */
+  readonly padStyle?: PadStyle;
 }
 
 export interface ListenOptions extends InputRebindOptions {
@@ -96,10 +100,24 @@ export interface InputBindingsController {
   tick(): void;
   /** What the next sampled frame carries (drained). */
   takeFrameEntry(): InputStatusEntry | undefined;
-  /** Counts every change of what glyphs show (bindings, device, pad family). */
+  /** Counts every change of what glyphs show (bindings, device, pad family, pad style). */
   revision(): number;
+  /** The player's pad button style (labels only: indices and bindings stay). */
+  padStyle(): PadStyle;
+  /** Choose the pad button style: glyphs, prompts and the device's family follow at once (the actions are sent again). */
+  setPadStyle(style: PadStyle): void;
   /** The observation block. */
-  observe(): { device: InputDeviceStatus; profile: string; listening: InputRebindTarget | null; changed: readonly string[]; glyphs: Readonly<Record<string, { label: string; icon: string }>> };
+  observe(): {
+    device: InputDeviceStatus;
+    profile: string;
+    listening: InputRebindTarget | null;
+    changed: readonly string[];
+    glyphs: Readonly<Record<string, { label: string; icon: string }>>;
+    padStyle: PadStyle;
+    /** The family pad labels show and the one detected from the last pad's id (generic before any pad). */
+    family: GamepadFamily;
+    detectedFamily: GamepadFamily;
+  };
   dispose(): void;
 }
 
@@ -110,7 +128,10 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
   const now = deps.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
   let profile = 'default';
   let config: ConfigData = defaults;
-  let family: GamepadFamily = 'generic';
+  let style: PadStyle = deps.padStyle ?? 'auto';
+  // The last pad's id (null before any): the detected family follows it, the shown one also follows the style.
+  let padId: string | null = null;
+  let family: GamepadFamily = padFamily(style, null);
   let device: InputDeviceStatus = { kind: 'keyboardMouse' };
   let statusCache: { config: ConfigData; family: GamepadFamily; list: InputActionStatus[] } | null = null;
   let listen: { target: RebindTarget; policy: RebindConflictPolicy; until: number; stop: () => void; onDone?: (e: InputRebindEvent) => void } | null = null;
@@ -152,14 +173,17 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
   const readDevice = (): void => {
     const info = deps.input.activeDeviceInfo?.() ?? { device: deps.input.activeDevice?.() ?? 'keyboard', gamepadId: null };
     const kind = kindOf(info.device);
-    const fam = info.gamepadId !== null ? gamepadFamily(info.gamepadId) : family;
-    const next: InputDeviceStatus = kind === 'gamepad' ? { kind, ...(info.gamepadId !== null ? { id: info.gamepadId.slice(0, 64) } : {}), family: fam } : { kind };
+    if (info.gamepadId !== null) padId = info.gamepadId;
+    const fam = padFamily(style, padId);
+    // A forced style keeps what was detected beside it; auto's device is exactly the detected one.
+    const detected = style !== 'auto' ? { detectedFamily: gamepadFamily(padId) } : {};
+    const next: InputDeviceStatus = kind === 'gamepad' ? { kind, ...(info.gamepadId !== null ? { id: info.gamepadId.slice(0, 64) } : {}), family: fam, ...detected } : { kind };
     if (fam !== family) {
       family = fam;
       rev += 1;
       pending.actions = true;
     }
-    if (next.kind !== device.kind || next.id !== device.id || next.family !== device.family) {
+    if (next.kind !== device.kind || next.id !== device.id || next.family !== device.family || next.detectedFamily !== device.detectedFamily) {
       device = next;
       rev += 1;
       pending.device = next;
@@ -344,6 +368,16 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
       };
     },
     revision: () => rev,
+    padStyle: () => style,
+    setPadStyle(next) {
+      if (disposed || next === style) return;
+      style = next;
+      // Labels change even when the family stays (a project's own images per family): the actions go again.
+      rev += 1;
+      pending.actions = true;
+      readDevice();
+      notify();
+    },
     observe() {
       const list = status();
       const glyphs: Record<string, { label: string; icon: string }> = {};
@@ -351,7 +385,7 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
         const g = api.glyph(a.name);
         if (g !== null) glyphs[a.name] = { label: g.label, icon: g.icon };
       }
-      return { device, profile, listening: api.listening(), changed: list.filter((a) => a.changed === true).map((a) => a.name), glyphs };
+      return { device, profile, listening: api.listening(), changed: list.filter((a) => a.changed === true).map((a) => a.name), glyphs, padStyle: style, family, detectedFamily: gamepadFamily(padId) };
     },
     dispose() {
       if (disposed) return;
@@ -363,4 +397,30 @@ export function createInputBindings(deps: BindingsControllerDeps): InputBindings
     },
   };
   return api;
+}
+
+/** The host's hold of the player's pad button style: saved settings may set it before the bindings exist. */
+export interface PadStyleHolder {
+  now(): PadStyle;
+  /** Choose a style: the bindings' glyphs and the input owner's virtual pad follow. */
+  set(style: PadStyle): void;
+  /** The bindings that follow the style from now on (given the one held). */
+  attach(bindings: InputBindingsController | null): void;
+}
+
+export function createPadStyleHolder(input: { setPadStyle?(style: PadStyle): void }): PadStyleHolder {
+  let style: PadStyle = 'auto';
+  let bindings: InputBindingsController | null = null;
+  return {
+    now: () => style,
+    set(next) {
+      style = next;
+      bindings?.setPadStyle(next);
+      input.setPadStyle?.(next);
+    },
+    attach(b) {
+      bindings = b;
+      b?.setPadStyle(style);
+    },
+  };
 }

@@ -33,11 +33,12 @@ What the engine offers, generated from its source: the objects, components and c
 | [Types (ProbeGridBox to UiScaleMode)](types-p-u.md) | 87 sections |
 | [Types (UiSounds to WindOctave)](types-u-w.md) | 39 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
-| [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 15 sections |
-| [Script API types (from `AnimatorEventRecord`)](script-types-animator-event-record.md) | 29 sections |
-| [Script API types (from `BehaviorAssets`)](script-types-behavior-assets.md) | 45 sections |
-| [Script API types (from `InputDeviceStatus`)](script-types-input-device-status.md) | 52 sections |
-| [Script API types (from `NetMessageDecoder`)](script-types-net-message-decoder.md) | 91 sections |
+| [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
+| [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 29 sections |
+| [Script API types (from `BehaviorSaves`)](script-types-behavior-saves.md) | 41 sections |
+| [Script API types (from `SceneLoadOptions`)](script-types-scene-load-options.md) | 54 sections |
+| [Script API types (from `NetEvent`)](script-types-net-event.md) | 90 sections |
+| [Script API types (from `SavedCharacter`)](script-types-saved-character.md) | `SavedCharacter`, `PLANE_AXES`, `VOXEL_MATERIAL_USES`, `GameDataJson`, `VoxelRefusal` |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |

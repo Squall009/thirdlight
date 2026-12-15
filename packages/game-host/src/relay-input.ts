@@ -20,15 +20,16 @@
  * A frame's text is typed into the focused UI text input on the page (never
  * carried in a frame: only the UI events the typing makes are).
  */
-import { VIRTUAL_PAD_ID } from '@thirdlight/project-model/input';
+import { VIRTUAL_PAD_ID, type PadStyle } from '@thirdlight/project-model/input';
 import { neutralFrame, type ActionFrame, type ActionSource, type InputDeviceStatus, type InputPress, type PointerSample } from '@thirdlight/runtime';
-import { gamepadFamily } from './glyphs';
+import { gamepadFamily, padFamily } from './glyphs';
 import { continueFrame } from './tick-input';
 import { PlayRecorder } from './play-recording';
 import type { UiEdges } from './dom';
 
-/** The device a virtual pad's use makes the last-used one. */
-const VIRTUAL_PAD_DEVICE: InputDeviceStatus = Object.freeze({ kind: 'gamepad', id: VIRTUAL_PAD_ID, family: gamepadFamily(VIRTUAL_PAD_ID) });
+/** The device a virtual pad's use makes the last-used one: labelled as the player's pad style says, as a real pad is. */
+const virtualPadDevice = (style: PadStyle): InputDeviceStatus =>
+  Object.freeze({ kind: 'gamepad', id: VIRTUAL_PAD_ID, family: padFamily(style, VIRTUAL_PAD_ID), ...(style !== 'auto' ? { detectedFamily: gamepadFamily(VIRTUAL_PAD_ID) } : {}) });
 
 /** The UI edges a relay frame may carry (the keys and pad buttons that drive menus). */
 export type RelayUiEdgeName = 'up' | 'down' | 'left' | 'right' | 'submit' | 'cancel' | 'pause' | 'west' | 'north';
@@ -90,6 +91,8 @@ export class RelayActionSource implements ActionSource {
   private pressKey: string | null = null;
   /** Where the relayed pointer was last (a held UI press reports its moves). */
   private lastPointer: { x: number; y: number } | null = null;
+  /** The player's pad button style (the virtual pad's family follows it). */
+  private style: PadStyle = 'auto';
   /** This exercise's frames already said a pad is the device in use. */
   private padSaid = false;
   /** A pad keyboard on the page is open: the virtual pad types, its actions and presses stay out of the frames. */
@@ -121,6 +124,16 @@ export class RelayActionSource implements ActionSource {
   }
 
   /** A pad keyboard opened (true) or closed (false) on the page. */
+  /** The player's pad button style: the device a virtual pad's use reports shows its family. */
+  setPadStyle(style: PadStyle): void {
+    this.style = style;
+  }
+
+  /** The style a virtual pad's device shows now. */
+  get padStyle(): PadStyle {
+    return this.style;
+  }
+
   holdPad(on: boolean): void {
     if (on) {
       this.padHeld = true;
@@ -223,7 +236,7 @@ export class RelayActionSource implements ActionSource {
         this.effect?.({ kind: 'virtualPad' });
         if (stepIndex !== null) {
           this.padSaid = true;
-          out.input = { device: VIRTUAL_PAD_DEVICE };
+          out.input = { device: virtualPadDevice(this.style) };
         }
       }
       if (offset >= test.end - 1) this.finish();

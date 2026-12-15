@@ -19,8 +19,11 @@
  */
 import { DEFAULT_QUALITY_LEVELS, FRAME_RATE_CAPS, SETTINGS_VOLUME_BINDINGS, frameRateCapOf, isVolumeBinding, type SettingsVolumeBinding, type UiAction } from '@thirdlight/runtime';
 
+import { PAD_STYLES, padStyleOf, type PadStyle } from '@thirdlight/project-model';
+
 import type { UiEdges } from './dom';
 import type { HostDom, HostDomNode } from './dom';
+import type { PadStyleHolder } from './rebind';
 import { writeStored, type SaveStorage } from './storage';
 
 export type ShellScreenKey = 'title' | 'pause' | 'settings' | 'controls' | 'save' | 'load';
@@ -89,7 +92,9 @@ export interface ShellDeps {
   /** The frame-rate cap in effect (the game's: its setting, a script) and setting the player's (null: none). */
   readonly frameRateCap?: () => number | null;
   readonly setFrameRateCap?: (fps: number | null) => void;
-  /** Where the volumes, quality and frame-rate cap the player set are kept (absent: this session only). */
+  /** The player's pad button style (the labels pad glyphs show). */
+  readonly padStyle?: Pick<PadStyleHolder, 'now' | 'set'>;
+  /** Where the volumes, quality, frame-rate cap and pad style the player set are kept (absent: this session only). */
   readonly storage?: SaveStorage;
   readonly namespace: string;
   /** The generated input prompts (the debug status line). */
@@ -139,10 +144,16 @@ export function createShellController(deps: ShellDeps): ShellController {
   const qualityNow = (): string => chosenQuality ?? deps.qualityLevels?.now?.() ?? deps.qualityLevels?.start ?? qualities[qualities.length - 1]!;
   /** The frame-rate cap the player chose (undefined: none chosen, the game's applies; null: no cap). */
   let frameRateCap: number | null | undefined = undefined;
+  /** The pad style the player chose here (null: none). */
+  let chosenPadStyle: PadStyle | null = null;
+  const choosePadStyle = (style: PadStyle): void => {
+    chosenPadStyle = style;
+    deps.padStyle?.set(style);
+  };
   try {
     const raw = deps.storage?.get(settingsKey) ?? null;
     if (raw !== null && raw.length < 4096) {
-      const v = JSON.parse(raw) as { volumes?: Record<string, unknown>; quality?: unknown; frameRateCap?: unknown };
+      const v = JSON.parse(raw) as { volumes?: Record<string, unknown>; quality?: unknown; frameRateCap?: unknown; padStyle?: unknown };
       for (const k of SETTINGS_VOLUME_BINDINGS) {
         const x = v.volumes?.[k];
         if (typeof x === 'number' && x >= 0 && x <= 1) {
@@ -159,6 +170,8 @@ export function createShellController(deps: ShellDeps): ShellController {
         frameRateCap = cap;
         deps.setFrameRateCap?.(cap);
       }
+      const style = padStyleOf(v.padStyle);
+      if (style !== undefined) choosePadStyle(style);
     }
   } catch {
     // a damaged record: the defaults
@@ -166,7 +179,7 @@ export function createShellController(deps: ShellDeps): ShellController {
   const keepSettings = (): void => {
     if (deps.storage === undefined) return;
     // Refused (full, or no storage): the settings still apply for this session.
-    const refused = writeStored(deps.storage, settingsKey, JSON.stringify({ volumes, ...(chosenQuality !== null ? { quality: chosenQuality } : {}), ...(frameRateCap !== undefined ? { frameRateCap } : {}) }));
+    const refused = writeStored(deps.storage, settingsKey, JSON.stringify({ volumes, ...(chosenQuality !== null ? { quality: chosenQuality } : {}), ...(frameRateCap !== undefined ? { frameRateCap } : {}), ...(chosenPadStyle !== null ? { padStyle: chosenPadStyle } : {}) }));
     if (refused !== null) deps.log(`the shell settings were not kept (${refused.code}): ${refused.reason}`);
   };
 
@@ -394,6 +407,13 @@ export function createShellController(deps: ShellDeps): ShellController {
             frameRateCap = next;
             deps.setFrameRateCap?.(next);
             keepSettings();
+          } else if (k === 'padStyle') {
+            // A value sets it; a step moves along auto → xbox → playstation → switch → generic (and back).
+            const at = Math.max(0, PAD_STYLES.indexOf(deps.padStyle?.now() ?? 'auto'));
+            const style = a.value !== undefined ? padStyleOf(a.value) : PAD_STYLES[(at + ((a.step ?? 1) < 0 ? PAD_STYLES.length - 1 : 1)) % PAD_STYLES.length]!;
+            if (style === undefined) return;
+            choosePadStyle(style);
+            keepSettings();
           }
           return;
         }
@@ -438,6 +458,7 @@ export function createShellController(deps: ShellDeps): ShellController {
         quality: qualityNow(),
         // The cap in effect (the player's, else the game's): 30, 60, 120 or none.
         frameRateCap: (deps.frameRateCap !== undefined ? deps.frameRateCap() : (frameRateCap ?? null)) ?? 'none',
+        padStyle: deps.padStyle?.now() ?? chosenPadStyle ?? 'auto',
       };
     },
     observe(): ShellObservation {

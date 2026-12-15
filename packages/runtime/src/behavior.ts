@@ -1516,7 +1516,8 @@ export interface BehaviorInputView {
    */
   setCursor(mode: 'free' | 'locked' | 'auto'): void;
   /**
-   * The device the player used last — `keyboardMouse` or `gamepad` (then with the pad's id and its family: xbox, playstation, switch or generic).
+   * The device the player used last — `keyboardMouse` or `gamepad` (then with the pad's id and the family its labels show: xbox, playstation, switch or generic;
+   * the player's pad style when one is chosen, and then `detectedFamily` is the one detected from the id).
    * @graphNode skip use Using gamepad (the id and family are for glyph choices a script makes)
    */
   device(): InputDeviceStatus;

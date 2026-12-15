@@ -53,6 +53,12 @@ export interface ProblemLog {
   readonly withdraw: WithdrawProblem;
   /** The project's problems, oldest first. */
   list(projectId: string): readonly Problem[];
+  /**
+   * Takes the project's entries with `seq ≤ upToSeq` off the log (all it holds when absent), in one
+   * `problems.withdrawn` frame (none when nothing went); the sequence numbers go on from where they were.
+   * Returns how many went.
+   */
+  clear(projectId: string, upToSeq?: number): number;
 }
 
 /** The bounded per-project log; each new problem also goes to the project's connected editor. */
@@ -77,7 +83,17 @@ export function createProblemLog(deps: { nowMs: () => number; sendToProject: (pr
     problems.set(projectId, list.filter((p) => !gone.includes(p.seq)));
     deps.sendToProject(projectId, { type: 'problems.withdrawn', seqs: gone });
   };
-  return { record, withdraw, list: (projectId) => problems.get(projectId) ?? [] };
+  const clear = (projectId: string, upToSeq?: number): number => {
+    const list = problems.get(projectId) ?? [];
+    const gone = list.filter((p) => upToSeq === undefined || p.seq <= upToSeq).map((p) => p.seq);
+    if (gone.length === 0) return 0;
+    const left = list.filter((p) => upToSeq !== undefined && p.seq > upToSeq);
+    if (left.length === 0) problems.delete(projectId);
+    else problems.set(projectId, left);
+    deps.sendToProject(projectId, { type: 'problems.withdrawn', seqs: gone });
+    return gone.length;
+  };
+  return { record, withdraw, clear, list: (projectId) => problems.get(projectId) ?? [] };
 }
 
 export interface ProjectChecksDeps {
@@ -229,6 +245,14 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
     seams: seamProblems,
     /** A `rewriteSplines` ran: the splines' lines checked again. */
     splinesRewritten: (projectId: string): Promise<void> => splineProblems.rewritten(projectId),
+    /**
+     * The project's log was cleared: each check forgets what it recorded, so its next ordinary run (the next
+     * Problems query, editor load or change that matters to it) records again what still holds. Nothing runs now.
+     */
+    cleared(projectId: string): void {
+      for (const c of [missingFiles, scriptNames, voxelKitProblems, seamProblems, heldImages, prefabProblems, migrated2D, retiredSystems, voxelSets, biomeProblems, paintProblems, heightProblems, occluderProblems, stampPasses, dressingModels, splineProblems]) c.forget(projectId);
+      materialChecker.forget(projectId);
+    },
     /** An editor loading the project: its materials are checked (once; after that, after each change). */
     loadedByEditor(projectId: string): void {
       if (materialChecker.last(projectId) === null) checkMaterialsLogged(projectId);

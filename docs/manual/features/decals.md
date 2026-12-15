@@ -289,16 +289,20 @@ time), `updates` and `updateMs` (frames that changed decals in place, the
 last one's time), `spawned` and `fading` (decals scripts spawned that are
 alive, and of them fading out), `dataBytes` (table and grid),
 `viewPageBytes` (the Scene view's pages) and `receiverDraws` (draws in the
-last frame that blended decals). `marking` and `markingNothing` count the
+last frame that drew the scene that blended decals; a screenshot's frame, which shows the scene as the frame before
+drew it, keeps that frame's). `marking` and `markingNothing` count the
 decals that reach something to mark and those that do not; `reach` lists them
 one by one (those marking nothing first, up to 64): `id` (`#<handle>` for a
 spawned one), `handle`, `on` (the object it sticks to), `receivers`
 (`voxel`, `instances`, `meshes`: visible surfaces that take decals whose
-bounds meet its box in a layer it marks) and `reason` when it marks nothing:
+bounds meet its box in a layer it marks), `receiverDraws` (the last frame's draws, every pass, that blended
+decals over one of those: what proves a mark) and `reason` when it marks nothing:
 `no_receiver_in_box`, `receiver_not_in_layers` (something stands in its box,
 in no decal layer it marks; a skinned mesh is in none),
 `page_layer_empty` (no image or value to mark with, or an image layer the
-bound pages lack), `image_not_arrived` or `unplaced`. The first time a spot has more decals than
+bound pages lack), `image_not_arrived`, `unplaced` or `counted_not_drawn` (it reaches receivers but no draw of
+the last frame blended it over them: out of view, or drawn another way, such as another scene or an override
+material). The first time a spot has more decals than
 the overlap budget, Play's Problems say so (`decal_overlap`). `?decals=off`
 on a Play or export URL draws without them, to see what they cost.
 

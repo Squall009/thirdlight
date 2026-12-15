@@ -414,6 +414,9 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
       case 'relay.hold':
         relay?.holdPad(m.on);
         return;
+      case 'relay.padStyle':
+        relay?.setPadStyle(m.style);
+        return;
       case 'query':
         post({ t: 'query.result', id: m.id, result: query(m.query) });
         return;

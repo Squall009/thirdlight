@@ -157,11 +157,11 @@ function readStoredSettings(storage: SaveStorage | undefined, namespace: string)
 }
 
 /**
- * Bindings whose field default applies at start (the volumes, the frame-rate cap). The quality and
+ * Bindings whose field default applies at start (the volumes, the frame-rate cap, the pad style). The quality and
  * the render bindings have the project's quality level and render settings under them, which a
  * field's default must not hide: only a value the player set overrides those.
  */
-const DEFAULT_APPLIES: ReadonlySet<SettingsEngineBinding> = new Set([...SETTINGS_VOLUME_BINDINGS, 'frameRateCap']);
+const DEFAULT_APPLIES: ReadonlySet<SettingsEngineBinding> = new Set([...SETTINGS_VOLUME_BINDINGS, 'frameRateCap', 'padStyle']);
 
 function slotOf(m: StoredMeta): ProjectSlotObservation {
   return { slot: m.slot, title: m.title, chapter: m.chapter, location: m.location, playSeconds: m.playSeconds, savedAt: m.savedAt, version: m.version, bytes: m.bytes, meta: { ...(m.meta ?? {}) }, ...(m.thumbnail !== undefined ? { thumbnail: m.thumbnail } : {}) };

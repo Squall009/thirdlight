@@ -830,6 +830,10 @@ export {
   type InputMapName,
   // The hold modifier and the project's glyph images.
   GAMEPAD_FAMILIES,
+  type GamepadFamily,
+  PAD_STYLES,
+  padStyleOf,
+  type PadStyle,
   GLYPH_KEY_RE,
   HOLD_BINDING_KINDS,
   PAD_BINDING_KINDS,

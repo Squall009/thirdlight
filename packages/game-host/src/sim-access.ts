@@ -6,6 +6,7 @@
  * from the page's runtime right away; in worker mode they are asked of the
  * worker (sim-remote.ts) and arrive with its next message.
  */
+import type { PadStyle } from '@thirdlight/project-model';
 import type { ActionFrame, OverlapShape3D, PhysicsPort3D, PhysicsVec3, Runtime, VoxelWorldObservation, NetMessageLogView } from '@thirdlight/runtime';
 import { PlayDebugger, type DebugRequest } from './play-debug';
 import type { PlayRecordingAnswer } from './play-recording';
@@ -58,6 +59,8 @@ export interface SimAccess {
   relayIdle(): void;
   /** A pad keyboard opened (true) or closed (false) on the page: the exercise's virtual pad is held out of the frames while it types. */
   relayHoldPad(on: boolean): void;
+  /** The player's pad button style: the exercise's virtual pad reports that family. */
+  relayPadStyle(style: PadStyle): void;
   /** Rays against the scene's colliders (the character excluded), as the physics port answers them. */
   raycast(rays: readonly SimRay[]): Promise<({ distance: number } | null)[]>;
   /** The objects whose colliders overlap a shape at a point (the character excluded), as the physics port answers. */
@@ -119,6 +122,7 @@ export function createLocalSimAccess(opts: { runtime: Runtime; relay?: RelayActi
     },
     relayIdle: () => opts.relay?.idle(),
     relayHoldPad: (on) => opts.relay?.holdPad(on),
+    relayPadStyle: (style) => opts.relay?.setPadStyle(style),
     setRelayPage: (page) => {
       opts.relay?.setUiHit(page === null ? null : (x, y) => hitUiTargets(page.targets(), x, y)?.key ?? null);
       opts.relay?.setEffectSink(page === null ? null : (e) => page.effect(e));

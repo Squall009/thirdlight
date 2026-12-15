@@ -1,8 +1,117 @@
-# Script API types (from `BehaviorAssets`)
+# Script API types (from `BehaviorSaves`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-saves"></a>
+## `BehaviorSaves`
+
+```ts
+/**
+ * `ctx.saves` — the project's save document and its slots, and the project
+ * settings document. Requires a save schema in the project (Project → Saves);
+ * without one every call answers false / empty.
+ */
+export interface BehaviorSaves {
+  /**
+   * The save document's schema version (0: the project declares no save schema).
+   * @graphPure
+   * @graphNode Save version
+   */
+  readonly version: number;
+  /**
+   * How many slots the game offers.
+   * @graphPure
+   * @graphNode Save slot count
+   */
+  readonly slotCount: number;
+  /**
+   * Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
+   * @graphNode Write save document
+   */
+  write(doc: unknown): boolean;
+  /**
+   * The project's save document (a copy; null before one is written or loaded).
+   * @graphPure
+   * @graphNode Save document
+   */
+  read(): unknown;
+  /**
+   * Save to a slot at the end of this step (the document and the engine sections of the schema);
+   * the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON).
+   * False for a slot the game does not have or a meta that does not fit.
+   * @graphNode Save to slot
+   */
+  save(slot: number, meta?: SaveMeta): boolean;
+  /**
+   * Load a slot: when storage answers, the document is migrated and restored at the end of that step
+   * (the outcome in `results()`).
+   * @graphNode Load slot
+   */
+  load(slot: number): boolean;
+  /**
+   * Delete a slot (the outcome in `results()`).
+   * @graphNode Delete slot
+   */
+  delete(slot: number): boolean;
+  /**
+   * The used slots with what they show (title, chapter, location, play time, when, picture, the game's own `meta` fields).
+   * @graphPure
+   * @graphNode Save slots
+   */
+  slots(): readonly SaveSlotInfo[];
+  /**
+   * Whether the slot list has arrived from storage (it is empty before).
+   * @graphPure
+   * @graphNode Save slots ready
+   */
+  ready(): boolean;
+  /**
+   * The outcomes that arrived this step (saves, loads and deletes).
+   * @graphPure
+   * @graphNode Save results
+   */
+  results(): readonly SaveResult[];
+  /**
+   * The player's storage: whether the browser keeps the game's saves under disk pressure (`persisted`, asked for
+   * at the first save) and the site's `usage` and `quota` in bytes; null where the browser does not say.
+   * @graphPure
+   * @graphNode Save storage
+   */
+  storage(): SaveStorageInfo;
+  /**
+   * Play time in seconds (restored with a loaded save).
+   * @graphPure
+   * @graphNode Play time
+   */
+  playSeconds(): number;
+  /**
+   * Register the migration a save schema names: `migrate(doc, fromVersion)` returns the document one
+   * version later. Call it every step (or once at the start); the last registration counts.
+   * @graphNode skip a migration is a function (code)
+   */
+  migration(name: string, migrate: (doc: unknown, fromVersion: number) => unknown): boolean;
+  /**
+   * A value of the project settings document (its default until the player changes it).
+   * @graphPure
+   * @graphNode Setting
+   */
+  setting(key: string): boolean | number | string | null;
+  /**
+   * The whole project settings document (a copy).
+   * @graphPure
+   * @graphNode Settings document
+   */
+  settings(): Record<string, boolean | number | string>;
+  /**
+   * Change a value of the project settings document (kept in the player's browser; an engine setting
+   * it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit.
+   * @graphNode Set setting
+   */
+  setSetting(key: string, value: boolean | number | string): boolean;
+}
+```
 
 <a id="script-type-behavior-assets"></a>
 ## `BehaviorAssets`
@@ -1178,113 +1287,5 @@ export interface CharacterState3D {
 /** `ctx.world.transform` options: the space the transform is read in (default `local`, to the parent). */
 export interface WorldTransformOptions {
   space?: 'local' | 'world';
-}
-```
-
-<a id="script-type-scene-load-options"></a>
-## `SceneLoadOptions`
-
-```ts
-/**
- * Options of one scene load. `at` offsets the scene's root
- * entities (world units). Loads are keyed by scene id today; the batch shape
- * leaves room for keyed, repeated (instanced) loads of one scene later.
- */
-export interface SceneLoadOptions {
-  at?: readonly [number, number, number];
-  /**
-   * Scenes unloaded when this one is in (a transition). They
-   * stay drawn until the loaded scene replaces them in the same step, so the
-   * view never shows an empty world.
-   */
-  unload?: readonly string[];
-  /** Seconds the view fades out before the swap and back in after it (0–5; absent: 0, no fade). */
-  fade?: number;
-  /** The fade's colour ("#rrggbb"; absent: black). */
-  fadeColor?: string;
-  /**
-   * Whether the load is a transition that ends only once the scene is ready (`ctx.scenes.ready`): its voxel worlds
-   * drawn and presented by the page round the camera, their light there settled, colliding round the players, their
-   * far field in view. Until then `ctx.scenes.transition()` stays non-null in its `loading` phase (the scene is in, its
-   * unloads done) and the view stays faded out, so a loading screen bound to the transition lifts on a drawn scene;
-   * after `SCENE_READY_WAIT_S` (30 s of game time) it ends anyway and says so (a `scene_ready_timeout` problem and a
-   * warning naming what was still waited for). On a scene already loaded and not yet ready it holds the view the same
-   * way. Absent: true (every load waits, as the start scenes at Play's start and a trigger's transition do); `false`:
-   * the transition ends as the scene arrives (a scene loaded in the background, nothing to hide).
-   */
-  waitReady?: boolean;
-}
-```
-
-<a id="script-type-scene-status"></a>
-## `SceneStatus`
-
-```ts
-/** Where a scene is in its load cycle. */
-export type SceneStatus = 'unloaded' | 'loading' | 'loaded';
-```
-
-<a id="script-type-scene-transition-view"></a>
-## `SceneTransitionView`
-
-```ts
-/**
- * A scene transition in progress (a load, a trigger's scene transition, a move along the shell's scene list, the
- * start scenes at a run's start): the scene it waits for, and where it is — `out` while the view fades out, `loading`
- * while the scene is read, prepared and drawn (until it is ready, unless the load said `waitReady: false`).
- */
-export interface SceneTransitionView {
-  readonly scene: string;
-  /** `out` while the view fades out, `loading` while the scene is read, prepared and drawn (until it is ready). */
-  readonly phase: 'out' | 'loading';
-  /** How far the view has faded out (0–1; 1 for a transition without a fade). */
-  readonly fade: number;
-  /** The fade's length (seconds; 0: none) and colour. */
-  readonly seconds: number;
-  readonly color: string;
-  /** The scenes it unloads once its scene is in. */
-  readonly unload: readonly string[];
-}
-```
-
-<a id="script-type-scene-activate-options"></a>
-## `SceneActivateOptions`
-
-```ts
-/** `ctx.scenes.setActive` options: the look's blend (seconds, 0–600) and its easing. */
-export interface SceneActivateOptions {
-  blend?: number;
-  easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
-}
-```
-
-<a id="script-type-behavior-pointer"></a>
-## `BehaviorPointer`
-
-```ts
-/** The pointer as a script reads it (`ctx.input.pointer()`). */
-export interface BehaviorPointer {
-  /** 0 (left) – 1 (right) of the view; the centre while the cursor is locked. */
-  readonly x: number;
-  /** 0 (top) – 1 (bottom) of the view. */
-  readonly y: number;
-  /** Movement since the last step as fractions of the view's width / height (y down). */
-  readonly dx: number;
-  readonly dy: number;
-  /** Wheel notches since the last step (positive towards the user). */
-  readonly wheel: number;
-  /** Over the game view. */
-  readonly over: boolean;
-  /** It came over the view / left it this step. */
-  readonly entered: boolean;
-  readonly left: boolean;
-  /** The cursor is locked (hidden, held in the view). */
-  readonly locked: boolean;
-  /**
-   * Over a UI element that takes the pointer (a project UI
-   * button, input or modal backdrop, the engine pause panel) — a click there
-   * went to the UI, so a game ignores world clicks while it is true.
-   */
-  readonly overUi: boolean;
 }
 ```

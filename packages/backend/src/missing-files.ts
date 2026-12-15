@@ -106,6 +106,8 @@ export function createMissingFiles(deps: MissingFilesDeps) {
     },
     /** After a change to the asset records (a move followed, an asset removed): read again soon, coalesced. */
     schedule,
+    /** Forgets what it logged for the project (its log was cleared): the next read logs the list if any file is missing. */
+    forget: (projectId: string): void => void keys.delete(projectId),
     /**
      * After a change that can only change what uses a file (a material, a graph): read again only while
      * files are listed, so their "used by" stays current; an empty list stays empty without a walk.

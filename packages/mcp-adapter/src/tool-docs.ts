@@ -654,7 +654,8 @@ export const TOOL_DETAILS = {
     'plus materialProblems [{materialId, name, problems: [{nodeId?, severity, message}]}] - the graph materials that have problems now (the backend compiles them at load and after each change), ' +
     'and missingFiles {total, offset, files: [{assetId, displayName, kind, path, usedBy: [{kind scene|prefab|material|effect|animator|asset|project, id}]}]} - the asset files missing from the game folder now (listed at the first read and after each file check; ' +
     'the first page here, every page from GET problems/missing-files). A Play refused for missing files names every one in error.missingFiles [{assetId, kind, path, inStart, code}]; ' +
-    'a Play whose missing files no start scene draws starts with placeholders (magenta box, checker texture, silence) listed in its result\'s placeholders. With playSessionId: bounded ' +
+    'a Play whose missing files no start scene draws starts with placeholders (magenta box, checker texture, silence) listed in its result\'s placeholders. ' +
+    'clearProblems: true | <seq> (without playSessionId only) first takes the log\'s entries off it (all, or those up to that seq; the editor\'s Problems Clear does the same, and its list follows): answers cleared (how many went) and the list after; materialProblems and missingFiles stay, and a check records again what still holds at its next run (the next Problems read, load or change that matters to it). With playSessionId: bounded ' +
     `runtime diagnostics (≤ 16 KiB) from that play's connected preview; sections [names] returns only those parts (${PLAY_DIAGNOSTICS_SECTIONS.join(', ')}; ` +
     'runtime holds the errors and logs; an unknown name is refused with the valid ones). A longer report is trimmed, never refused, and keeps the errors longest: copies of one row (the same error on 16 objects, the same effect row) become one row with count, firstStep and entityIds; ' +
     'then the other lists lose their oldest rows (longest first); then runtime.errors its oldest log lines; then whole parts are left out, largest first; then the voxel worlds\' rows (runtime.voxelWorlds, kept until then); the oldest errors go only when the errors alone outgrow the bound. ' +
@@ -754,7 +755,7 @@ export const TOOL_SUMMARIES: Readonly<Record<ToolName, string>> = {
     'saveSlot, threads. Returns playSessionId and the frozen snapshot.',
   tl_play_stop: TOOL_DETAILS.tl_play_stop,
   tl_diagnostics:
-    'Without playSessionId: the project\'s recent problems (failed commands, imports, compiles, Play and export failures, material graph problems, missing files). ' +
+    'Without playSessionId: the project\'s recent problems (failed commands, imports, compiles, Play and export failures, material graph problems, missing files); clearProblems: true | <seq> clears the log first (all, or up to that seq) and answers cleared. ' +
     'With playSessionId: the play\'s bounded runtime diagnostics (≤ 16 KiB): script errors and logs with source lines, renderer, physics, streaming, memory; sections picks parts (["runtime"] for the errors and logs). A long report is trimmed with errors kept longest, the voxel worlds\' rows next.',
   tl_playtest:
     'A headless play-test: play the game from its start with an input script (tl_input_exercise frames), several runs per threading mode, and report ' +

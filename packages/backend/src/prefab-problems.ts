@@ -15,6 +15,8 @@ const RELEVANT = new Set(['createPrefab', 'updatePrefab', 'removePrefab', 'impor
 
 export interface PrefabProblemChecker {
   loaded(projectId: string): void;
+  /** Forgets what it recorded for the project (its log was cleared): its next check records what still holds. */
+  forget(projectId: string): void;
   changed(projectId: string, change: unknown): void;
 }
 
@@ -60,6 +62,9 @@ export function createPrefabProblemChecker(deps: {
     }
   };
   return {
+    forget(projectId) {
+      last.delete(projectId);
+    },
     // Every load checks (a project reopened may hold other files); the assembled read is kept, and a line logs once.
     loaded(projectId) {
       check(projectId);

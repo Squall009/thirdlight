@@ -28,6 +28,7 @@ import type {
   UiOutput,
   ModeView,
 } from '@thirdlight/runtime';
+import type { PadStyle } from '@thirdlight/project-model';
 import type { PackedProfile, ResidentReading } from '@thirdlight/shared';
 import type { FarSeenWire, PoolQueues } from '@thirdlight/voxel';
 import type { ManifestBehaviorRow } from './host';
@@ -181,6 +182,8 @@ export type MainToWorker =
   | { readonly t: 'relay.idle' }
   /** A pad keyboard opened (true) or closed (false) on the page: the exercise's virtual pad types, held out of the frames. */
   | { readonly t: 'relay.hold'; readonly on: boolean }
+  /** The player's pad button style: the exercise's virtual pad reports that family. */
+  | { readonly t: 'relay.padStyle'; readonly style: PadStyle }
   | { readonly t: 'query'; readonly id: number; readonly query: SimQuery }
   /** The page's GPU bytes of a voxel world's drawn chunks (`[cx, cy, cz, bytes]` repeated) and of its nodes and seams summed, for the world's budget. */
   | { readonly t: 'voxels.drawn'; readonly world: string; readonly bytes: readonly number[]; readonly coarse: number; readonly kits: number }

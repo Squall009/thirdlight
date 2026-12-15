@@ -18,6 +18,11 @@
  * - **Timeouts.** A job not answered within `timeoutMs` of being sent is
  *   answered `timeout`; its late reply is ignored by id. The worker stays
  *   busy until it does reply, and one silent for `hangMs` is replaced.
+ * - **Job ids.** The pool hands them out ({@link WorkerPool.nextJobId}): every
+ *   producer that sends to it takes its ids there, so two never meet. A job
+ *   whose id is still live is answered `duplicate_id` and counted, never
+ *   thrown (a throw inside a producer's pass surfaced as a page error), and the
+ *   live job runs on.
  * - **Cancellation.** A queued job is dropped unsent; a sent one is answered
  *   `cancelled` at once and its reply ignored.
  * - **Workers that never start.** A worker that fails before it has answered
@@ -112,7 +117,7 @@ export interface PoolJob {
 
 export type JobOutcome<O = unknown> =
   | { readonly status: 'done'; readonly output: O; readonly workerUs: number; readonly queueMs: number; readonly runMs: number }
-  | { readonly status: 'cancelled' | 'timeout' | 'queue_full' | 'worker_lost' }
+  | { readonly status: 'cancelled' | 'timeout' | 'queue_full' | 'duplicate_id' | 'worker_lost' }
   | { readonly status: JobErrorCode; readonly message: string };
 
 /** What the open pools of this thread have waiting and running (the profiler's queue counters). */
@@ -200,6 +205,8 @@ export interface PoolStats {
   done: number;
   failed: number;
   queueFull: number;
+  /** Submits refused because a job with the same id was still live. */
+  duplicateIds: number;
   cancelledQueued: number;
   cancelledSent: number;
   timeouts: number;
@@ -210,6 +217,25 @@ export interface PoolStats {
   readonly queueMs: SampleRing;
   readonly runMs: SampleRing;
   readonly workerUs: SampleRing;
+}
+
+/** A pool's counters as diagnostics show them (one list, so a new counter shows everywhere at once). */
+export interface PoolCounters {
+  readonly submitted: number;
+  readonly done: number;
+  readonly failed: number;
+  readonly timeouts: number;
+  readonly lateReplies: number;
+  readonly replaced: number;
+  readonly queueFull: number;
+  readonly duplicateIds: number;
+  readonly cancelledQueued: number;
+  readonly cancelledSent: number;
+}
+
+/** The counters of a pool's stats, without its sample series. */
+export function poolCounters(s: PoolStats): PoolCounters {
+  return { submitted: s.submitted, done: s.done, failed: s.failed, timeouts: s.timeouts, lateReplies: s.lateReplies, replaced: s.replaced, queueFull: s.queueFull, duplicateIds: s.duplicateIds, cancelledQueued: s.cancelledQueued, cancelledSent: s.cancelledSent };
 }
 
 interface Pending {
@@ -242,6 +268,8 @@ export class WorkerPool {
   private readonly live = new Map<number, Pending>();
   private readonly slots: Slot[] = [];
   private closed = false;
+  /** The last job id handed out. */
+  private lastJobId = 0;
   /** Workers that failed before answering anything since a worker last answered. */
   private failedStarts = 0;
   /** Why the pool stopped: its workers never started (null: running). */
@@ -252,6 +280,7 @@ export class WorkerPool {
     done: 0,
     failed: 0,
     queueFull: 0,
+    duplicateIds: 0,
     cancelledQueued: 0,
     cancelledSent: 0,
     timeouts: 0,
@@ -352,10 +381,18 @@ export class WorkerPool {
     return p !== undefined && !p.settled;
   }
 
-  /** Queues a job; the promise is its outcome (never rejected). */
+  /** A fresh job id (positive, counting up): the one source of ids for jobs sent to this pool. */
+  nextJobId(): number {
+    return ++this.lastJobId;
+  }
+
+  /** Queues a job; the promise is its outcome (never rejected, never thrown: a live id is answered `duplicate_id`). */
   submit<O = unknown>(job: PoolJob): Promise<JobOutcome<O>> {
     if (this.closed) return Promise.resolve({ status: 'worker_lost' });
-    if (this.live.has(job.id)) throw new RangeError(`job ${job.id} is already live`);
+    if (this.live.has(job.id)) {
+      this.stats.duplicateIds++;
+      return Promise.resolve({ status: 'duplicate_id' });
+    }
     const queue = job.background === true ? this.back : this.queue;
     if (queue.size >= this.opts.maxQueued) {
       this.stats.queueFull++;

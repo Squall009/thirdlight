@@ -202,6 +202,8 @@ describe('the setSetting engine action', () => {
   it('sets the frame-rate cap to 30, 60, 120 or none, or steps through them', () => {
     expect(errs(docWith([{ do: 'engine', action: 'setSetting', setting: 'frameRateCap', value: 30 }, { do: 'engine', action: 'setSetting', setting: 'frameRateCap', value: 'none' }, { do: 'engine', action: 'setSetting', setting: 'frameRateCap', step: -1 }]))).toEqual([]);
     expect(errs(docWith({ do: 'engine', action: 'setSetting', setting: 'frameRateCap', value: 0.5 })).map((e) => e.path)).toEqual(['/root/onClick/value']);
+    expect(errs(docWith([{ do: 'engine', action: 'setSetting', setting: 'padStyle', value: 'playstation' }, { do: 'engine', action: 'setSetting', setting: 'padStyle', step: 1 }]))).toEqual([]);
+    expect(errs(docWith({ do: 'engine', action: 'setSetting', setting: 'padStyle', value: 'sega' })).map((e) => e.path)).toEqual(['/root/onClick/value']);
     expect(errs(docWith({ do: 'engine', action: 'setSetting', setting: 'music', value: 60 })).map((e) => e.path)).toEqual(['/root/onClick/value']);
     expect(errs(docWith({ do: 'engine', action: 'setSetting', setting: 'fps' })).map((e) => e.path)).toEqual(['/root/onClick/setting']);
   });
