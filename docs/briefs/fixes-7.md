@@ -9,7 +9,7 @@ bottom. Each row: state, one line, commit. The loading and hitching requests (W1
 
 | # | Fix | From | State |
 |---|---|---|---|
-| K1 | Voxel kit pieces keep their place while the camera moves (find the cause first, prove it red, then fix; see "W11" below) | TOP W11, owner's video | cause not found: leads 1–4 each tested at their layer, all green (kept as guards); the GPU culler's compute is the one part no unit test runs; D1500 filed, <commit> |
+| K1 | Voxel kit pieces keep their place while the camera moves (find the cause first, prove it red, then fix; see "W11" below) | TOP W11, owner's video | cause not found: leads 1–4 each tested at their layer, all green (kept as guards); the GPU culler's compute is the one part no unit test runs; D1500 filed, 4396d005a |
 | C1 | Camera occlusion (pull-in, see-through, cut-away) treats cells that draw nothing (barriers: no near or far body) as air; walkers and bodies still stop at them | TOP W10 / I-11 | open |
 | J1 | Worker-pool job ids unique per pool: the pool hands them out (or each source gets its own range), the far field, far ground and the shipped sea stop counting from -1 on their own; a refused submit is counted in the pool's stats and shown in diagnostics, never thrown as a page error; diagnostics also show submitted, failed, timeouts, late replies, replaced | TOP W9 | open |
 | P1 | Clear the Problems log: a backend command (and a button in the Problems panel) that withdraws the project's entries up to a sequence number (all by default); the editor and MCP lists update through the existing `problems.withdrawn` frame; new entries appear as before | TOP P5 | open |
