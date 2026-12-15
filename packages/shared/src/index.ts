@@ -46,3 +46,4 @@ export { MEMORY_BUDGET_IDS, ResidentBytes, residentBytes, type MemoryBudgetId, t
 export { PathSearch, type SearchGraph, type SearchRequest, type SearchStatus } from './path-search';
 export { hashText64, textDigest } from './text-hash';
 export { FocusQueue } from './focus-queue';
+export { bucketMemoryGiB, MACHINE_MEMORY_MAX_GIB, MACHINE_MEMORY_URL_PARAMS, machineMemoryFromQuery, machineMemoryQuery, type MachineMemoryFigures } from './machine-memory';

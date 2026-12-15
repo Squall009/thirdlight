@@ -320,7 +320,7 @@ export interface BehaviorStats {
   readonly triangles: number;
   /** Texture bytes resident on the GPU (streamed and fixed, images inside models included). */
   readonly textureBytes: number;
-  /** The texture budget (bytes; the setting texture_budget_mb). */
+  /** The texture budget (bytes): the machine's, under the setting texture_budget_mb where set (an upper bound). */
   readonly textureBudgetBytes: number;
   /** Geometry bytes of the loaded models. */
   readonly geometryBytes: number;

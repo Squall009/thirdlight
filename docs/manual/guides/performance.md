@@ -50,8 +50,8 @@ Use the same numbers for your own game unless you target something else.
   **dynamic resolution**
   (`dynamic_resolution` 1) lowers the render scale by itself while frames
   run long. See [lighting](lighting.md).
-- **Memory budgets**: textures (`texture_budget_mb`, 512 MiB, a project
-  setting) and each voxel world's own. See
+- **Memory budgets**: textures (at least 512 MiB, scaled with the machine's
+  memory; `texture_budget_mb` caps it) and each voxel world's own. See
   [Streaming and budgets](../concepts/streaming-and-budgets.md).
 - **Thin and shorten:** density falloff and impostors on instance sets, shadows only near the camera, wind only near (the foliage
   policy in [Environment](../features/environment.md#foliage-best-practice-the-foliage-policy)),

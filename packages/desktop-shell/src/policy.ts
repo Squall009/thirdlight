@@ -5,10 +5,23 @@
  * the shell's main module only hands Electron's events to these functions.
  */
 
+import { machineMemoryQuery } from '@thirdlight/shared';
+
 export const GAME_SCHEME = 'tlgame';
 /** Fixed, so the origin (and with it the saves) never depends on how a project id is spelled. */
 export const GAME_HOST = 'game';
 export const GAME_URL = `${GAME_SCHEME}://${GAME_HOST}/index.html`;
+
+/**
+ * The game's URL with what the shell reports of the machine's memory: the system's (`os.totalmem()`, bytes) rounded down
+ * to a power-of-two GiB, as the one query field `sysmem` (null or unreadable: none). Nothing else of the machine crosses:
+ * Electron's GPU report (`app.getGPUInfo`, Chromium's GPUInfo on the pinned release) carries no dedicated GPU memory
+ * figure, so the shell sends no `gpumem`, and the load never waits on it. No GPU name, vendor or driver.
+ */
+export function gameUrlFor(systemBytes: number | null): string {
+  const query = systemBytes === null || !Number.isFinite(systemBytes) ? '' : machineMemoryQuery({ systemGiB: systemBytes / 2 ** 30 });
+  return query === '' ? GAME_URL : `${GAME_URL}?${query}`;
+}
 
 /** The scheme's privileges: a standard, secure origin with fetch, CORS, streaming and code caching; never a CSP bypass or service workers. */
 export const GAME_SCHEME_PRIVILEGES = Object.freeze({

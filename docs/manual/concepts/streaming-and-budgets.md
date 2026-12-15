@@ -13,7 +13,8 @@ each:
   name with [`ctx.assets`](../reference/script-api.md#ctx-assets) — see
   [assets](assets.md).
 - **Textures.** Large compressed (KTX2) textures stream their detail inside
-  the **texture budget** (`texture_budget_mb`, 512 MiB unless you set it),
+  the **texture budget** (512 MiB on the floor machine, up to four times that where the machine
+reports more memory; `texture_budget_mb` is an upper bound),
   dropping what is least needed first. Textures that do not stream (arrays,
   [decal pages](../features/decals.md#decal-pages), small textures) count
   against the same budget.

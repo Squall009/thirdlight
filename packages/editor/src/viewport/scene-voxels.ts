@@ -63,7 +63,7 @@ import type { VoxelTextureMap } from '@thirdlight/project-model/voxel-materials'
 import { CHUNK_EDGES, flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type PlacedGrid, type ReliefRingSettings } from '@thirdlight/voxel';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 import { CoverTintsHeld, createTextureStreamer, VoxelKitMeshes, VoxelWorldDraws, drawnLevelsOf, type VoxelDrawnLevels, MAP_FILE_UNLISTED, wholeFileSource, type SceneAdapter, type StreamSource, type VoxelMapFile, type TextureStreamer, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
-import { textureBudgetBytesOf } from '@thirdlight/project-model/limits';
+import { memoryBudgetBytes } from '@thirdlight/project-model/limits';
 import { backendCoverTintHost, pageKitPieces, readVoxelKits, type KitRoute, type ProjectVoxelKits } from '../voxel-world/kit-pieces';
 import * as THREE from 'three';
 import type { ProjectedEntity } from '../session/projection';
@@ -228,7 +228,7 @@ export class SceneVoxels {
   private coverTintsKey: string | null = null;
 
   constructor(private readonly host: SceneVoxelsHost) {
-    this.textureStreamer = createTextureStreamer({ budgetBytes: textureBudgetBytesOf(undefined), onChange: () => host.requestRender() });
+    this.textureStreamer = createTextureStreamer({ budgetBytes: memoryBudgetBytes({}, 'textures'), onChange: () => host.requestRender() });
     this.views = new SceneVoxelViews(() => host.overlay ?? null, (m) => this.post(m), () => host.requestRender());
     this.draws = this.makeDraws();
     this.leaks = host.overlay === undefined ? null : new WaterLeakMarkers(host.overlay);
@@ -423,7 +423,7 @@ export class SceneVoxels {
       ...(this.host.mapBytes !== undefined ? { mapFile: this.mapFiles(this.host.mapBytes) } : {}),
       // The material pool's lines (a texture refused a slot, a full pool) beside the worlds' own, once each.
       onProblem: (code, message) => this.problems.set(`${code}: ${message}`, message),
-      residency: { level: () => adapter().qualityLevelSettings?.() ?? null },
+      residency: { level: () => adapter().qualityLevelSettings?.() ?? null, memory: () => adapter().pageMemory?.() ?? null },
       // The material pool streams textures by distance from the view's camera.
       eye: () => adapter().cameraEye?.() ?? null,
       // The worlds' answers of the rooms the see-through subjects stand in (the view's previews cut and fade them).
@@ -516,6 +516,8 @@ export class SceneVoxels {
     const wanted = new Map<string, string>();
     const settings = new Map<string, ReturnType<typeof resolveVoxelWorld>>();
     const level = this.host.adapter().qualityLevelSettings?.() ?? null;
+    // The kits' streamed textures hold the level's budget on the page's machine.
+    this.textureStreamer.setBudget(memoryBudgetBytes(level ?? {}, 'textures', this.host.adapter().pageMemory?.()?.machine()));
     for (const e of entities) {
       const c = e.components['voxelWorld'] as VoxelWorldComponent | undefined;
       if (c === undefined || typeof c.world !== 'string' || wanted.has(c.world)) continue;

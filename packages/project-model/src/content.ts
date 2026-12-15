@@ -1008,12 +1008,12 @@ export function resolveGameplaySettings(content: unknown): ModelResultV2<Gamepla
   if (errors.length > 0) return fail(errors);
   const settingsMap = isPlainObject(raw) ? (raw as SettingsMap) : {};
   const resolved: GameplaySettings = {
-    gravity_y: M2_SETTINGS_KEYS[0]!.default,
-    run_speed: M2_SETTINGS_KEYS[1]!.default,
-    jump_velocity: M2_SETTINGS_KEYS[2]!.default,
-    max_fall_speed: M2_SETTINGS_KEYS[3]!.default,
-    max_slope_climb_deg: M2_SETTINGS_KEYS[4]!.default,
-    min_slope_slide_deg: M2_SETTINGS_KEYS[5]!.default,
+    gravity_y: M2_SETTINGS_KEYS[0]!.default!,
+    run_speed: M2_SETTINGS_KEYS[1]!.default!,
+    jump_velocity: M2_SETTINGS_KEYS[2]!.default!,
+    max_fall_speed: M2_SETTINGS_KEYS[3]!.default!,
+    max_slope_climb_deg: M2_SETTINGS_KEYS[4]!.default!,
+    min_slope_slide_deg: M2_SETTINGS_KEYS[5]!.default!,
   };
   for (const spec of M2_SETTINGS_KEYS) {
     const provided = settingsMap[spec.key];

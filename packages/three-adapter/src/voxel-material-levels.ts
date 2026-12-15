@@ -34,8 +34,8 @@ export const VOXEL_POOL_NEAR_METRES = 64;
  */
 export const VOXEL_LEVEL_HYSTERESIS = 1.5;
 
-/** The array layers a pool asks for at most where the device says nothing (WebGPU's default limit). */
-export const VOXEL_POOL_MAX_LAYERS = 256;
+/** The array layers a pool asks for at most where the device says nothing (project-model, where the memory table clamps to it). */
+export { VOXEL_POOL_MAX_LAYERS } from '@thirdlight/project-model';
 
 /** Levels the quarter class's slots sit below the full class's (its edge a quarter of theirs). */
 export const VOXEL_QUARTER_LEVELS = 2;

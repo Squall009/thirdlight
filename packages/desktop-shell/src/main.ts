@@ -4,9 +4,10 @@
  * Electron requires (names, paths, switches and the scheme before `ready`).
  */
 import { readFileSync } from 'node:fs';
+import { totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { app, BrowserWindow, Menu, protocol, session } from 'electron';
-import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_HOST, GAME_SCHEME, GAME_SCHEME_PRIVILEGES, GAME_URL, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
+import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_HOST, GAME_SCHEME, GAME_SCHEME_PRIVILEGES, gameUrlFor, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
 import { nodeServeFs, serveRequest } from './serve';
 import { parseShellConfig, shellUserDataDir, type ShellConfig } from './shell-config';
 import { planSwitches } from './switches';
@@ -16,6 +17,15 @@ function readText(path: string): string {
     return readFileSync(path, 'utf8');
   } catch {
     return '';
+  }
+}
+
+/** The system's memory in bytes (null: Node cannot say). */
+function systemMemory(): number | null {
+  try {
+    return totalmem();
+  } catch {
+    return null;
   }
 }
 
@@ -82,7 +92,7 @@ function start(cfg: ShellConfig): void {
     const flush = (): void => ses.flushStorageData();
     w.on('blur', flush);
     w.on('hide', flush);
-    const url = plan.gpuInfo ? 'chrome://gpu' : GAME_URL;
+    const url = plan.gpuInfo ? 'chrome://gpu' : gameUrlFor(systemMemory());
     log(`loading ${url} (${cfg.projectId} r${cfg.revision}, build ${cfg.buildId})`);
     void w.loadURL(url);
   });

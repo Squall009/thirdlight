@@ -1,4 +1,4 @@
-# Types (ProbeGridBox to UiScaleMode)
+# Types (ProbeGridBox to UiScalar)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -735,7 +735,7 @@ Declared in `packages/project-model/src/save-schema.ts`.
 
 ```ts
 /** Engine settings a settings field may drive (the host applies them). */
-const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution", "master", "voice", "padStyle"];
+const SETTINGS_ENGINE_BINDINGS: readonly ["music", "sfx", "ui", "quality", "frameRateCap", "ambientOcclusion", "renderScale", "dynamicResolution", "master", "voice", "padStyle", "textureMemory"];
 ```
 
 <a id="type-settings-engine-binding"></a>
@@ -765,7 +765,9 @@ interface SettingsField {
   /**
    * An engine setting this field drives (master/music/sfx/ui/voice: a number 0–1; quality: an enum of the project's quality level ids (low/medium/high unless it lists its own); frameRateCap: an enum of 30/60/120/none;
    * ambientOcclusion: an enum of off/ssao/gtao; renderScale: a number within 0.5–1; dynamicResolution: a bool;
-   * padStyle: an enum of auto/xbox/playstation/switch/generic, the pad button labels shown).
+   * padStyle: an enum of auto/xbox/playstation/switch/generic, the pad button labels shown; textureMemory: a number
+   * within 1–`MEMORY_SCALE_MAX`, the scale of the cache-like GPU budgets: it lowers the machine's, and raises it only
+   * where the platform reported nothing).
    */
   engine?: SettingsEngineBinding;
 }
@@ -1542,13 +1544,4 @@ Declared in `packages/project-model/src/ui-documents.ts`.
 
 ```ts
 type UiScalar = number | string | boolean | null;
-```
-
-<a id="type-ui-scale-mode"></a>
-### UiScaleMode
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-type UiScaleMode = 'fit' | 'width' | 'height' | 'cover' | 'expand';
 ```

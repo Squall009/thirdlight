@@ -39,8 +39,10 @@ holds this build's value.
   point, spot and area lights have no count: every loaded scene's lights
   shine, and shadowed ones share the shadow atlas, a memory budget.
 - **Runtime budgets.** Memory the running game may use: textures
-  (`texture_budget_mb`, default
-  [512 MiB](../reference/limits-project-model-3.md#limit-texture-budget-default-mb)),
+  (the machine's, at least
+  [512 MiB](../reference/limits-project-model-3.md#limit-texture-budget-default-mb),
+  up to four times that on a machine with more memory; `texture_budget_mb` is
+  an upper bound),
   light probes (128 MiB of GPU memory, fixed; the renderer's, not in the
   reference). A budget is never a refusal: the least needed detail is
   dropped first, and a ring that alone needs more is reported once in

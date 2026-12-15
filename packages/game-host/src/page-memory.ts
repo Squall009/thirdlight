@@ -1,8 +1,12 @@
 /**
- * The resident-bytes report: per entry of the tier's memory budget table
- * (project-model `MEMORY_BUDGET_BY_TIER`), the bytes its system holds now
- * against its budget, and the page and GPU sums against the tier's hardware
- * target. Each number is the system's own count, read where it already is:
+ * The resident-bytes report: per entry of the tier's memory budget table on
+ * the page's machine (project-model `memoryBudgetOn`: the floor table
+ * `MEMORY_BUDGET_BY_TIER` with the cache-like GPU rows scaled by the machine
+ * figure the adapter's diagnostics carry), the bytes its system holds now
+ * against its budget, its floor and scale, and the page and GPU sums against
+ * the target (the machine's GPU target where it has one). The far field's GPU
+ * row stays at its floor: the far field selects in the simulation's realm,
+ * which is told nothing of the machine. Each number is the system's own count, read where it already is:
  * the voxel streamers' and the physics memory through the threads'
  * resident-bytes registries (the simulation worker posts its reading with
  * each tick), the texture streamer's, the scene streaming's, the probes' and
@@ -10,7 +14,7 @@
  * bytes are its views' registry reading). A budget whose system keeps no count on the
  * page reads null, never a guess.
  */
-import { MEMORY_BUDGET_BY_TIER, type FrameBudget, type MemoryBudgetEntry } from '@thirdlight/runtime';
+import { MEMORY_BUDGET_BY_TIER, memoryBudgetOn, type FrameBudget, type MachineMemory, type MemoryBudgetEntry } from '@thirdlight/runtime';
 
 type LightingTier = FrameBudget['tier'];
 import type { MemoryBudgetId, ResidentReading } from '@thirdlight/shared';
@@ -22,8 +26,11 @@ export interface ProfileMemoryRow {
   readonly side: MemoryBudgetEntry['side'];
   /** Bytes held now (null: no count here). */
   readonly resident: number | null;
-  /** The budget the system holds to now (the table's, or the project's own where the system reports one). */
+  /** The budget the system holds to now (the table's on the machine, or the system's own where it reports one). */
   readonly budget: number;
+  /** The floor table's bytes, and the scale the machine gives the row (1: it does not scale, or the floor). */
+  readonly floor: number;
+  readonly scale: number;
   /** resident ÷ budget (null: no count). */
   readonly use: number | null;
 }
@@ -48,6 +55,7 @@ interface MemoryDiagnostics {
   readonly streaming?: { readonly residentBytes?: number; readonly budgetBytes?: number };
   readonly probes?: { readonly textureBytes?: number; readonly budgetBytes?: number };
   readonly surfaceCache?: { readonly usedBytes?: number; readonly budgetBytes?: number };
+  readonly quality?: { readonly memory?: { readonly machine?: MachineMemory | null } };
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
@@ -73,12 +81,15 @@ export function memoryReport(tier: LightingTier, readings: readonly ResidentRead
     probes: { resident: num(d.probes?.textureBytes), budget: num(d.probes?.budgetBytes) },
     surfaceCache: { resident: num(d.surfaceCache?.usedBytes), budget: num(d.surfaceCache?.budgetBytes) },
   };
-  const table = MEMORY_BUDGET_BY_TIER[tier];
-  const rows = table.entries.map((e): ProfileMemoryRow => {
+  const floor = MEMORY_BUDGET_BY_TIER[tier];
+  const table = memoryBudgetOn(tier, d.quality?.memory?.machine ?? null);
+  const rows = table.entries.map((e, i): ProfileMemoryRow => {
     const s = seen[e.id];
     const resident = s?.resident ?? fromThreads(e.id);
-    const budget = s?.budget ?? e.bytes;
-    return { id: e.id, label: e.label, side: e.side, resident, budget, use: resident !== null && budget > 0 ? resident / budget : null };
+    const least = floor.entries[i]!.bytes;
+    const bytes = e.id === 'farGpu' ? least : e.bytes;
+    const budget = s?.budget ?? bytes;
+    return { id: e.id, label: e.label, side: e.side, resident, budget, floor: least, scale: least > 0 ? bytes / least : 1, use: resident !== null && budget > 0 ? resident / budget : null };
   });
   const side = (which: 'page' | 'gpu'): ProfileMemorySide => {
     const of = rows.filter((r) => r.side === which);

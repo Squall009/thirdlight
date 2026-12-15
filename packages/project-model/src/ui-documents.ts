@@ -29,7 +29,7 @@ import { DEFAULT_INPUT, DEFAULT_INPUT_3D, PAD_STYLES, padStyleOf, projectInputMa
 import { richTextGlyphAction } from './rich-text';
 import { frameRateCapOf } from './frame-rate-cap';
 import { SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS, type SettingsEngineBinding } from './save-schema';
-import { QUALITY_LEVEL_ID_RE } from './quality-levels';
+import { MEMORY_SCALE_MAX, QUALITY_LEVEL_ID_RE } from './quality-levels';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -630,6 +630,8 @@ function validateActions(errors: ModelErrorV2[], v: unknown, path: string, refs:
         if (a['value'] !== undefined) {
           if (a['setting'] === 'frameRateCap') {
             if (frameRateCapOf(a['value']) === undefined) err(errors, 'field_value', `${p}/value`, 'a frame-rate cap is 30, 60, 120 or none', a['value'], '30 | 60 | 120 | none');
+          } else if (a['setting'] === 'textureMemory') {
+            if (!isNum(a['value'], 1, MEMORY_SCALE_MAX)) err(errors, 'field_value', `${p}/value`, `a texture memory is a scale 1–${MEMORY_SCALE_MAX}`, a['value'], `1..${MEMORY_SCALE_MAX}`);
           } else if (a['setting'] === 'padStyle') {
             if (padStyleOf(a['value']) === undefined) err(errors, 'field_value', `${p}/value`, `a pad button style is one of ${PAD_STYLES.join(', ')}`, a['value'], PAD_STYLES.join(' | '));
           } else if (!isNum(a['value'], 0, 1) && !(typeof a['value'] === 'string' && QUALITY_LEVEL_ID_RE.test(a['value']))) err(errors, 'field_value', `${p}/value`, 'a setting value is 0–1 (a volume) or a quality level id (low, medium, high or the project\'s own)', a['value'], '0..1 | a level id');

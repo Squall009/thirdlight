@@ -131,6 +131,32 @@ export function copyTextureInto(renderer: RegionTextureRenderer, from: THREE.Tex
   renderer.copyTextureToTexture(from, next, new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(keep.width, keep.height, keep.depth)), new THREE.Vector3(0, 0, 0));
 }
 
+/**
+ * Makes `texture` on the GPU inside a WebGPU `out-of-memory` error scope: `refused` is called when the device could not
+ * allocate it, `allocated` when it could (the scope answers a frame or so later; without scopes, at once). A stop signal only, never a probe: nothing is allocated to learn
+ * the room. Without error scopes (WebGL 2, a counting renderer) it is a plain `initTexture`.
+ */
+export function initTextureGuarded(renderer: RegionUploadRenderer, texture: THREE.Texture, refused: () => void, allocated?: () => void): void {
+  const device = renderer.backend.isWebGLBackend === true ? undefined : (renderer.backend.device as { pushErrorScope?(filter: string): void; popErrorScope?(): Promise<unknown> } | undefined);
+  if (device?.pushErrorScope === undefined || device.popErrorScope === undefined) {
+    renderer.initTexture(texture);
+    allocated?.();
+    return;
+  }
+  device.pushErrorScope('out-of-memory');
+  try {
+    renderer.initTexture(texture);
+  } finally {
+    void device.popErrorScope().then(
+      (error) => {
+        if (error !== null && error !== undefined) refused();
+        else allocated?.();
+      },
+      () => undefined,
+    );
+  }
+}
+
 /** What a copy of an array's levels calls on three's renderer (WebGPU). */
 export interface LevelCopyRenderer extends RegionUploadRenderer {
   copyTextureToTexture(src: THREE.Texture, dst: THREE.Texture, region: THREE.Box3 | null, at: THREE.Vector3 | null, srcLevel?: number, dstLevel?: number): void;

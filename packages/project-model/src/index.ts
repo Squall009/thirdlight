@@ -168,7 +168,7 @@ export {
   TEXTURE_BUDGET_MIN_MB,
   TEXTURE_STREAMING_DEFAULT_ABOVE_PX,
   TEXTURE_STREAM_TAIL_PX,
-  textureBudgetBytesOf,
+  textureBudgetBoundOf, textureBudgetBytesOf,
   textureHasStreamableChain,
   textureStreamingOf,
 } from './texture-streaming';
@@ -710,7 +710,7 @@ export { boundVoxelKits, canonicalMaterialVoxel, freeVoxelId, newMaterialId, res
 export { canonicalVoxelFluid, FLUID_DEFAULTS, FLUID_FIELDS, FLUID_GROUPS, FLUID_PRESET_MAX_LENGTH, mergeVoxelFluid, resolveVoxelFluid, validateVoxelFluid, voxelFluidRefs, waterParamsAsFluid, type FluidGroup, type ResolvedVoxelFluid, type VoxelFluid } from './voxel-fluid';
 export { FLUID_PRESET_NAMES, FLUID_PRESETS, fluidPreset, liquidPresetMaterial, presetIsFull, type FluidPreset, type FluidPresetName } from './fluid-presets';
 export { flowFieldOf, flowScales, fluidSettleRates, fluidSoundsById, fluidWavesById, riverCourse, sceneFlowGuides, sourceWaterBodies, splineFlowGuide, type FlowMaterial, type SettleMaterial, type SourceBodyMetres } from './fluid-flow';
-export { hasVoxelSurfaceTextures, VOXEL_AUTHORED_TEXEL_DENSITY, VOXEL_NO_LAYER, VOXEL_ORM_ABSENT, voxelPoolSlotEdge, voxelPoolSlots, voxelMapAbsentLayer, voxelMaterialFaces, voxelSurfaceTextures, type VoxelMaterialFaces, type VoxelSurfaceTextures, type VoxelTexturedMaterial } from './voxel-surface-textures';
+export { hasVoxelSurfaceTextures, VOXEL_AUTHORED_TEXEL_DENSITY, VOXEL_NO_LAYER, VOXEL_ORM_ABSENT, VOXEL_POOL_MAX_LAYERS, voxelPoolSetBytes, voxelPoolSlotEdge, voxelPoolSlots, voxelMapAbsentLayer, voxelMaterialFaces, voxelSurfaceTextures, type VoxelMaterialFaces, type VoxelSurfaceTextures, type VoxelTexturedMaterial } from './voxel-surface-textures';
 export { canonicalVoxelMaterialMaps, VOXEL_MAP_ENCODINGS, VOXEL_MAP_ID_PREFIX, voxelMaterialMapIndex, voxelMaterialMapKey, voxelMaterialMapsProblem, type VoxelMapEncoding, type VoxelMaterialMapRow } from './voxel-material-maps';
 export { ktx2FullChainLevels, VOXEL_SET_KTX2_HOW, voxelSetFileProblemLine, voxelSetFileProblems, voxelSetShapeProblemLine, voxelSetShapeProblems, voxelSetTextureRefusal, voxelSetTextureShape, voxelSetTextures, type VoxelSetFileProblem, type VoxelSetTextureRecord } from './voxel-set-files';
 export { seamOverlapPairs, type SeamOverlapPair, type SeamPairKit } from './voxel-seam-pairs';
@@ -1259,6 +1259,15 @@ export {
   LIGHT_VOLUME_BUDGET_BYTES_BY_TIER,
   SUN_FIELD_BUDGET_BYTES,
   memoryBudgetBytes,
+  memoryBudgetOn,
+  memoryScale,
+  gpuTarget,
+  largestTransientBytes,
+  MEMORY_SCALED_IDS,
+  MEMORY_SCALE_MAX,
+  DISCRETE_ASSUMED_GIB,
+  type MachineMemory,
+  type MemoryScaledId,
   VOXEL_COVER_BUDGET_BYTES_BY_TIER,
   IMPOSTOR_BUDGET_BYTES_BY_TIER,
   VOXEL_MATERIAL_POOL_BYTES_BY_TIER,

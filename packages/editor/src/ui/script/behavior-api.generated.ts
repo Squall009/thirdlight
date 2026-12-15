@@ -2642,7 +2642,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "textureBudgetBytes",
       "kind": "property",
       "detail": "number",
-      "doc": "The texture budget (bytes; the setting texture_budget_mb)."
+      "doc": "The texture budget (bytes): the machine's, under the setting texture_budget_mb where set (an upper bound)."
     },
     {
       "name": "geometryBytes",
@@ -4271,7 +4271,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number | undefined",
       "optional": true,
-      "doc": "The texture budget of Play and the export in MiB (absent: `TEXTURE_BUDGET_DEFAULT_MB`)."
+      "doc": "An upper bound on the texture budget of Play and the export in MiB (absent: the machine's budget, at least `TEXTURE_BUDGET_DEFAULT_MB`)."
     },
     {
       "name": "frame_rate_cap",

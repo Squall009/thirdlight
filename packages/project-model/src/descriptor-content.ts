@@ -516,7 +516,7 @@ const SETTINGS: FieldDescriptor = obj('settings', 'Gameplay settings', 'The play
     ...(s.max !== undefined ? { max: s.max } : {}),
     ...(s.group !== undefined ? { group: s.group } : {}),
     ...(s.unit !== '' ? { unit: settingsUnit(s.unit) } : {}),
-    default: s.default,
+    ...(s.default !== undefined ? { default: s.default } : {}),
   };
   const label = s.label ?? settingsLabel(s.key);
   const tooltip = s.tooltip ?? `${s.key} (${s.unit}).`;

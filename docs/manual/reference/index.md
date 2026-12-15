@@ -30,8 +30,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command op arguments (setAssetOptions to writeKitTestScene)](ops-detail-s-w.md) | 44 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FluidGroup)](types-a-f.md) | 96 sections |
 | [Types (FogConfig to ProbeBake)](types-f-p.md) | 101 sections |
-| [Types (ProbeGridBox to UiScaleMode)](types-p-u.md) | 87 sections |
-| [Types (UiSounds to WindOctave)](types-u-w.md) | 39 sections |
+| [Types (ProbeGridBox to UiScalar)](types-p-u.md) | 86 sections |
+| [Types (UiScaleMode to WindOctave)](types-u-w.md) | 40 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
 | [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 29 sections |
@@ -48,7 +48,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 3, from Overlap circle (`api.physics.overlapCircle`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Timers, Signals, Messages, Game |
 | [Graph: Visual script (part 4, from Set visible (`api.game.setVisible`))](graph-behavior-4.md) | Health, Patrol, Hitbox, Collectible, Character, Look, Audio, Effects, Decals, Save, Splines, Voxels |
 | [Graph: Visual script (part 5, from Camera)](graph-behavior-5.md) | Camera, Sockets, Materials, Parts, Saves, Assets, UI, Stats |
-| [Graph: Visual script (part 6, from Display)](graph-behavior-6.md) | Display, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 6, from Stats audio (`api.stats.audio`))](graph-behavior-6.md) | Display, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 25 sections |
 | [Graph: Script function (part 3, from UI)](graph-behavior-function-3.md) | UI, Stats, Display, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
@@ -65,7 +65,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `play-recording.ts`, `rebind.ts`, `storage.ts` |
 | [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 31 sections |
 | [Limits and defaults: project-model (part 2, from `manifest.ts`)](limits-project-model-2.md) | 28 sections |
-| [Limits and defaults: project-model (part 3, from `spline.ts`)](limits-project-model-3.md) | 18 sections |
+| [Limits and defaults: project-model (part 3, from `spline.ts`)](limits-project-model-3.md) | 19 sections |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 32 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |

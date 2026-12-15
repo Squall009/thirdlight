@@ -57,6 +57,11 @@ describe('the project save schema', () => {
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'scale', type: 'number', min: 0.25, max: 1, default: 1, engine: 'renderScale' }] })).toEqual(['/saveSchema/settings/0/engine']);
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'scale', type: 'number', default: 1, engine: 'renderScale' }] })).toEqual(['/saveSchema/settings/0/engine']);
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'drs', type: 'number', default: 1, engine: 'dynamicResolution' }] })).toEqual(['/saveSchema/settings/0/engine']);
+    // The texture memory: a number field inside 1–MEMORY_SCALE_MAX (a scale of the texture budgets).
+    expect(problems({ version: 1, slots: 1, settings: [{ key: 'texmem', type: 'number', min: 1, max: 4, default: 1, engine: 'textureMemory' }] })).toEqual([]);
+    expect(problems({ version: 1, slots: 1, settings: [{ key: 'texmem', type: 'number', min: 0.5, max: 4, default: 1, engine: 'textureMemory' }] })).toEqual(['/saveSchema/settings/0/engine']);
+    expect(problems({ version: 1, slots: 1, settings: [{ key: 'texmem', type: 'number', min: 1, max: 8, default: 1, engine: 'textureMemory' }] })).toEqual(['/saveSchema/settings/0/engine']);
+    expect(problems({ version: 1, slots: 1, settings: [{ key: 'texmem', type: 'enum', values: ['a'], default: 'a', engine: 'textureMemory' }] })).toEqual(['/saveSchema/settings/0/engine']);
     // The pad button style: an enum of the pad styles (any of them), never another choice or type.
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'pads', type: 'enum', values: ['auto', 'xbox', 'playstation', 'switch', 'generic'], default: 'auto', engine: 'padStyle' }] })).toEqual([]);
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'pads', type: 'enum', values: ['auto', 'sega'], default: 'auto', engine: 'padStyle' }] })).toEqual(['/saveSchema/settings/0/engine']);

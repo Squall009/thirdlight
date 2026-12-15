@@ -19,6 +19,7 @@ import { frameArbiter } from '@thirdlight/shared';
 
 import * as THREE from 'three';
 
+import type { PageMemory } from './page-memory-machine';
 import type { LevelCopyRenderer } from './region-texture';
 import { pageSliceMs } from './voxel-batch-stage';
 import { voxelStandInLook } from './voxel-chunk-view';
@@ -32,9 +33,13 @@ import type { ResidencyUse } from './voxel-material-residency';
 import { SLOT_FILE_WORDS, type DecodedLevels, type VoxelMapFile } from './voxel-slot-files';
 import type { VoxelMaterialLook, VoxelSurface } from './voxel-surface';
 
-/** The page's say over the pool: the quality level drawn (null: none known: the low tier's). Read every frame. */
+/**
+ * The page's say over the pool: the quality level drawn (null: none known: the low tier's) and the page's machine
+ * figure its memory scales by (absent: the floor). Read every frame.
+ */
 export interface VoxelTextureResidency {
   level(): QualityLevelConfig | null;
+  memory?(): PageMemory | null;
 }
 
 /** Bytes of levels the pool wrote a frame before its writes took a frame slice: the low tier's at its 30 Hz cap. */
@@ -158,7 +163,7 @@ export class WorldLooks {
     const mapEdge = this.host.opts.mapEdge;
     const rgba = this.host.opts.decodeRgba ?? (decodeKtx2Rgba as unknown as (b: Uint8Array) => Promise<DecodedLevels>);
     this.means ??= new VoxelMaterialMeans({ file: (map, texture) => file(map, texture), decodeRgba: rgba });
-    const pool = new VoxelMaterialPool({ file: (map, texture) => file(map, texture), ...(decode !== undefined ? { decode } : {}) }, { slotEdge: t.slotEdge, slotsAt: poolSlotsAt(t), budgetBytes: t.budget, maxLayers: t.layers, nearMetres: VOXEL_POOL_NEAR_METRES, ...(mapEdge !== undefined ? { edgeOf: mapEdge, remakeAfterWrite: false } : {}) }, this.means);
+    const pool = new VoxelMaterialPool({ file: (map, texture) => file(map, texture), ...(decode !== undefined ? { decode } : {}) }, { slotEdge: t.slotEdge, slotsAt: poolSlotsAt(t), budgetBytes: t.budget, maxLayers: t.layers, nearMetres: VOXEL_POOL_NEAR_METRES, ...(mapEdge !== undefined ? { edgeOf: mapEdge, remakeAfterWrite: false } : {}), outOfMemory: () => void this.host.opts.residency?.memory?.()?.stop('out-of-memory') }, this.means);
     pool.setFaces(this.faces);
     return pool;
   }
@@ -176,7 +181,7 @@ export class WorldLooks {
   frame(now: number): void {
     if (this.host.opts.mapFile === undefined || this.faces.size === 0) return;
     const level = this.host.opts.residency?.level() ?? {};
-    this.switch.aim({ slotEdge: voxelPoolSlotEdge(levelVoxels(level).texelDensity), budget: memoryBudgetBytes(level, 'voxelMaterials'), layers: this.host.maxLayers?.() ?? VOXEL_POOL_MAX_LAYERS });
+    this.switch.aim({ slotEdge: voxelPoolSlotEdge(levelVoxels(level).texelDensity), budget: memoryBudgetBytes(level, 'voxelMaterials', this.host.opts.residency?.memory?.()?.machine()), layers: this.host.maxLayers?.() ?? VOXEL_POOL_MAX_LAYERS });
     const at = this.host.uses();
     // The values go to the surfaces from the pool's first frame, drawn or not: a textured material draws its mean (or
     // the neutral grey) before any array exists, never white.

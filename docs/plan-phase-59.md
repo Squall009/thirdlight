@@ -611,6 +611,19 @@ checks. Disk: the bench world's cache, kept.
   `budgetBytes` the class memory is the slots × (three full + one quarter slot), and slot bytes before a format is known
   count BC7's 4×4 blocks (`slotBytesAt`), so a plan made before a file is read holds after. The neutral arrays are named
   by array so the unit test reads which a program binds. A near albedo is asked three times (quarter, full, mean).
+- 2026-12-15 (builder, 59m, rules 21–35): built. `memoryScale` / `memoryBudgetOn` / `memoryBudgetBytes(level, id,
+  machine)` in `quality-levels.ts`; the page's `PageMemory` (three-adapter) holds the figures, the player's scale and
+  the stop. Internal calls: the shared classes' target is the low floor's own GPU sum × system GiB / 8 (the `gpu` target
+  row would give 1.16 at 8 GiB, against "exactly 1"); half the floor `voxelMaterials` is reserved inside the scale for a
+  transient array (a quality fill's second pool not counted); "reported" means the `?sysmem`/`?gpumem` URL fields only,
+  `navigator.deviceMemory` is a hint a player may raise; `os.totalmem()` rounds down to a power of two, so a "16 GB"
+  machine with 15.8 GiB reads as 8; desktop-shell may import the shared leaf (boundary rule in its own commit);
+  Electron 45.7 (Chromium 156) `getGPUInfo` carries no dedicated-memory field (gpu_info.cc's GPUDevice), so the shell
+  sends `sysmem` only; a refused first array stays, only a refused grow is dropped, a grow swaps only once its
+  allocation is confirmed, and the class plan's layers are capped at the refused array's; the editor's Scene view
+  streamer has the machine's budget, no project bound (as before). Open for the reviewer: `farGpu` is read in the sim
+  worker, which rule 30 gives nothing, so Play and the editor keep it at the floor and the memory report shows it so
+  (rule 22 scales it in the table only).
 
 ## Progress
 
@@ -622,6 +635,7 @@ checks. Disk: the bench world's cache, kept.
 | 59d.1–59d.2 | done — d.1 07482a1e3: scene's draws warmed at load (world surfaces all passes, one kit piece a program key, far, models, cover, copies), compiled in groups of `WARM_GROUP_DRAWS` (16), a frame between; d.2 3602480f6: ready waits for no program wanted or building (timeout names `programs`; far's not while building), `programsAfterReady` by material and pass; browser unverified |
 | 59c.0–59c.2 | done — c.0 in 59.0; c.1 8a05cf3f5: pool kept across levels (smaller slots capped, larger filled beside and swapped at tails, shrink in background, `transientBytes`); c.2: suns' shadow maps resized in place (ids kept), precompile only on `qualityProgramsKey`, world/sky held (`QUALITY_HOLD_MS`), rest hidden and built a group a frame, 352489e8f; browser-unverified |
 | 59b.1–59b.3 | done — b.1 278522d71: write queue, row bands; b.2 f85dc45c9: grow ahead, 8 layers a frame; b.3 (rules 50–61): two albedo classes, quarter the base, full a promotion; far shade quarter albedo only (14 units, near 15/16); ORM means; normal/ORM fade 64–96 m. Browser-unverified: the fade band, metals at distance, WGSL on a real GPU |
+| 59m | done — four rows scale with the reported memory (×1–4, shared 8 GiB = 1), `PageMemory`, desktop `?sysmem`, player "texture memory", `out-of-memory` grow refusal stops the scale; `texture_budget_mb` an upper bound; `farGpu` stays at the floor (sim worker, for the reviewer). Unverified: the owner's 5090 report, a real GPU OOM, browser error scopes and loss flag |
 | 59e.0–59e.1 | not started |
 | 59.9 | not started |
 

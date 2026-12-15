@@ -101,6 +101,8 @@ export interface VoxelMaterialPoolOptions extends Partial<Omit<ResidencyOptions,
   readonly budgetBytes?: number;
   /** The device's array layers: the most slots either class holds (absent: {@link VOXEL_POOL_MAX_LAYERS}). */
   readonly maxLayers?: number;
+  /** The device refused an array's memory (made or grown): the page stops its memory scale (the pool keeps what it holds). */
+  readonly outOfMemory?: () => void;
 }
 
 /** Ms a slot's load may go without progress (its file read, a part decoded) before it is let go and asked again after a back-off. */
@@ -211,9 +213,15 @@ class MapState {
     opts: ResidencyOptions,
     /** Whether the textures' edges are known before they are read (Play, exports): the array is made once at the count named, never grown ahead. */
     private readonly known: boolean,
+    /** The device could not allocate one of its arrays (a WebGPU out-of-memory error). */
+    private readonly outOfMemory?: () => void,
   ) {
-    this.pool = new VoxelMapPool(id, this.edgeAt(edge), opts.slots, { growAhead: !known });
+    this.pool = this.made(edge, opts.slots);
     this.residency = new MaterialResidency(opts);
+  }
+
+  private made(edge: number, slots: number): VoxelMapPool {
+    return new VoxelMapPool(this.id, this.edgeAt(edge), slots, { growAhead: !this.known, ...(this.outOfMemory !== undefined ? { refused: this.outOfMemory } : {}) });
   }
 
   /** Its slots' edge at the pool's slot edge `edge`. */
@@ -231,7 +239,7 @@ class MapState {
    * grown to its count, every slot and load kept.
    */
   first(edge: number, slots: number): void {
-    this.pool = new VoxelMapPool(this.id, this.edgeAt(edge), slots, { growAhead: !this.known });
+    this.pool = this.made(edge, slots);
     this.residency.grow(slots);
   }
 
@@ -243,7 +251,7 @@ class MapState {
   /** The array let go and made again at a larger edge and its slot count: every slot empty, every load and plan dropped (refusals kept). */
   remake(edge: number, opts: ResidencyOptions): void {
     this.pool.dispose();
-    this.pool = new VoxelMapPool(this.id, this.edgeAt(edge), opts.slots, { growAhead: !this.known });
+    this.pool = this.made(edge, opts.slots);
     this.residency = new MaterialResidency(opts);
     this.loads.clear();
     this.plans.clear();
@@ -386,8 +394,9 @@ export class VoxelMaterialPool {
     this.residencyOpts = { ...RESIDENCY_DEFAULTS, ...opts, slots: this.slots, nearMetres: opts.nearMetres };
     this.means = means ?? new VoxelMaterialMeans({ file: (map, t) => source.file(map, t), decodeRgba: source.decodeRgba ?? (decodeKtx2Rgba as unknown as (b: Uint8Array) => Promise<DecodedLevels>) });
     const known = opts.edgeOf !== undefined;
-    this.maps = Object.fromEntries(VOXEL_TEXTURE_MAPS.map((map) => [map, new MapState(map, map, 0, opts.slotEdge, this.residencyOpts, known)])) as Record<VoxelTextureMap, MapState>;
-    this.quarter = new MapState('quarter', 'albedo', VOXEL_QUARTER_LEVELS, opts.slotEdge, this.quarterOpts, known);
+    const refused = opts.outOfMemory;
+    this.maps = Object.fromEntries(VOXEL_TEXTURE_MAPS.map((map) => [map, new MapState(map, map, 0, opts.slotEdge, this.residencyOpts, known, refused)])) as Record<VoxelTextureMap, MapState>;
+    this.quarter = new MapState('quarter', 'albedo', VOXEL_QUARTER_LEVELS, opts.slotEdge, this.quarterOpts, known, refused);
     this.states = [...VOXEL_TEXTURE_MAPS.map((m) => this.maps[m]), this.quarter];
   }
 
@@ -715,14 +724,17 @@ export class VoxelMaterialPool {
       this.refusedNearSettled(eye, uses);
   }
 
-  /** What the class plan is given: the memory, a slot of each class, the device's layers, the arrays' layers held. */
+  /**
+   * What the class plan is given: the memory, a slot of each class, the device's layers (no more than an array the
+   * device refused to grow holds), the arrays' layers held.
+   */
   private room(): ClassRoom {
     const full = VOXEL_TEXTURE_MAPS.map((m) => this.maps[m]);
     return {
       budgetBytes: this.budget,
       quarterBytes: this.quarter.slotBytes,
       fullBytes: full.reduce((n, s) => n + s.slotBytes, 0),
-      maxLayers: this.maxLayers,
+      maxLayers: Math.min(this.maxLayers, ...this.states.map((s) => s.pool.layerLimit ?? Infinity)),
       quarterLayers: this.quarter.pool.reserved,
       fullLayers: Math.max(...full.map((s) => s.pool.reserved)),
     };

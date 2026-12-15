@@ -264,6 +264,9 @@ export class AdapterFrame {
       return null;
     }
     if (hInfo.state === 'lost') {
+      // A lost device may be memory the driver took back: the cache-like budgets hold the floor from here, and the
+      // tab's next start too.
+      if (hInfo.api === 'webgpu' || hInfo.backend === 'webgpu') this.p.qualityControl.memory.stop('device-lost');
       out.result = { ok: false, error: adapterError('render_context_lost', `the frame was not rendered: ${hInfo.reason}`.slice(0, 256)) };
       return null;
     }

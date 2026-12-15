@@ -154,6 +154,8 @@ export interface HostRenderAdapter {
   gpuMeasure?(): import('./gpu-measure').GpuMeasureTarget | null;
   /** A player's render settings (AO kind, render scale, dynamic resolution; unset parts keep their value). */
   setRenderSettings?(settings: { readonly ambientOcclusion?: 'off' | 'ssao' | 'gtao'; readonly renderScale?: number; readonly dynamicResolution?: boolean }): void;
+  /** The page's machine figure (a player's "texture memory" setting goes to it). */
+  pageMemory?(): { setPlayer(scale: number | null): void };
 }
 
 

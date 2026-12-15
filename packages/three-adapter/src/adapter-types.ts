@@ -512,6 +512,8 @@ export interface SceneAdapter {
   qualityLevel?(): QualityLevel;
   /** The settings of the quality level drawn (what {@link qualityLevel} names, as the project or the engine lists it). */
   qualityLevelSettings?(): QualityLevelConfig;
+  /** The page's machine figure the cache-like GPU budgets scale by, and its stop (page-memory-machine.ts). */
+  pageMemory?(): import('./page-memory-machine').PageMemory;
   /** The project materials' library the scene draws with (null: none), and its fluid side (the voxel liquid draws with it). */
   materialLibrary?(): import('./material-library').MaterialLibrary | null;
   /** The eye as the last frame drew it: in a fluid or just over one, and the fluid's muffle (null: none; what the listener's filter reads). */

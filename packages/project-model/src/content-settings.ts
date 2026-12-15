@@ -16,7 +16,7 @@ import type { SceneEnvironment } from './materials';
 import { PROPERTY_KEY_RE } from './components';
 import { AUDIO_VOICE_CAP, AUDIO_VOICES_DEFAULT } from './content-limits';
 import { limitsError, sortedKeys } from './content-helpers';
-import { TEXTURE_BUDGET_DEFAULT_MB, TEXTURE_BUDGET_MAX_MB, TEXTURE_BUDGET_MIN_MB } from './texture-streaming';
+import { TEXTURE_BUDGET_MAX_MB, TEXTURE_BUDGET_MIN_MB } from './texture-streaming';
 import { VOXEL_WORKERS_CAP } from '@thirdlight/voxel';
 import { VOXEL_PIECE_SEED_KEY, VOXEL_PIECE_SEED_MAX, VOXEL_WORKERS_KEY } from './voxel-world';
 import { INSTANCE_CHUNK_METERS, LOD_BIAS_DEFAULT, LOD_BIAS_MAX, LOD_BIAS_MIN, LOD_HYSTERESIS_DEFAULT, LOD_HYSTERESIS_MAX, MAX_INSTANCE_CHUNK_SIZE } from './model-lod';
@@ -65,7 +65,8 @@ export function hiddenStepHzOf(settings: unknown): number {
 export interface SettingsKeySpec {
   key: string;
   type: 'number';
-  default: number;
+  /** The value the engine uses where the project sets none (absent: the engine works it out, e.g. from the machine). */
+  default?: number;
   min?: number;
   max?: number;
   minExclusive?: boolean;
@@ -169,11 +170,10 @@ export const M2_SETTINGS_KEYS: readonly SettingsKeySpec[] = [
   // per copy).
   { key: 'instance_chunk_m', type: 'number', default: INSTANCE_CHUNK_METERS, min: 1, max: MAX_INSTANCE_CHUNK_SIZE, unit: 'm', optional: true, group: RENDERING_SETTINGS_GROUP, label: 'Instance chunk size', tooltip: 'Instance sets are culled in square chunks of about this size (m), each hidden when out of view. Smaller: finer culling (the draws stay one per mesh and level). A set can set its own.' },
   { key: 'audio_spatial', type: 'number', default: 0, values: [0, 1, 2], valueLabels: ['Automatic (side view: by distance to the player, else panned)', 'By distance to the player (X)', 'Panned (listener on the camera)'], integer: true, unit: '', optional: true, group: 'Engine', label: 'Audio sources', tooltip: 'How audio sources are heard: by their X distance to the player (the side-view default, no panning) or through a panner with the listener on the active camera (the default otherwise: left/right panning and each source\'s distance model). Script sounds with a position are always panned.' },
-  // The texture budget of Play and the export (MiB; project-model
-  // TEXTURE_BUDGET_DEFAULT_MB, where the default's reason is): streamed
-  // textures load the mips their on-screen size needs inside it, the least
-  // needed dropped first when it is full.
-  { key: 'texture_budget_mb', type: 'number', default: TEXTURE_BUDGET_DEFAULT_MB, min: TEXTURE_BUDGET_MIN_MB, max: TEXTURE_BUDGET_MAX_MB, integer: true, unit: 'MiB', optional: true, group: RENDERING_SETTINGS_GROUP, label: 'Texture budget', tooltip: 'GPU memory (MiB) for textures in Play and the export. Streamed textures (large KTX2 textures; per texture in its import settings) load the detail their size on screen needs inside it; when it is full, the least-needed detail is dropped first.' },
+  // An upper bound on the texture budget of Play and the export (MiB): absent, the budget is the machine's (the
+  // floor TEXTURE_BUDGET_DEFAULT_MB scaled by its memory, quality-levels.ts memoryScale); set, the smaller of the two.
+  // No default: an absent value is the machine's, not a number.
+  { key: 'texture_budget_mb', type: 'number', min: TEXTURE_BUDGET_MIN_MB, max: TEXTURE_BUDGET_MAX_MB, integer: true, unit: 'MiB', optional: true, group: RENDERING_SETTINGS_GROUP, label: 'Texture budget', tooltip: 'An upper bound on the GPU memory (MiB) for textures in Play and the export: the budget follows the machine (512 MiB on the smallest, more where it reports more memory) and never passes this. Streamed textures (large KTX2 textures; per texture in its import settings) load the detail their size on screen needs inside it; when it is full, the least-needed detail is dropped first.' },
   // The default lens of every virtual camera that sets none (cameras.ts VIEW_LENS_DEFAULTS, where the reasons are;
   // the ranges are a virtual camera's own lens limits).
   { key: 'camera_fov_deg', type: 'number', default: VIEW_LENS_DEFAULTS.fovY, min: VIRTUAL_CAMERA_LIMITS.fovY.min, max: VIRTUAL_CAMERA_LIMITS.fovY.max, unit: 'deg', optional: true, group: 'Camera', label: 'Field of view', tooltip: 'The vertical field of view of every camera that does not set its own (and of the view while no camera is live).' },

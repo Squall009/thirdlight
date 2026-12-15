@@ -438,6 +438,10 @@ engine:
   ([Timelines](timelines.md)).
 - **Prefab copies keep their objects' tags**, so `ctx.tags` finds placed
   and spawned copies.
+- **`texture_budget_mb` is an upper bound.** The texture budget now follows
+  the machine's memory (at least 512 MiB, up to four times that); a stored
+  value caps it. A value over 512 no longer raises the budget on a machine
+  that reports no more memory than the floor.
 - **Placed prefab copies are linked.** `instantiatePrefab` places one
   object that links its prefab; its parts' ids are derived from the copy's
   (its result maps them). A command on a part writes an override, and one

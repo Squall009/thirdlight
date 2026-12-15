@@ -11,8 +11,10 @@ describe('the desktop shell bundle', () => {
     expect(externals).toContain('electron');
     expect(externals.filter((p) => p.startsWith('node:')).length).toBeGreaterThan(0);
     expect(foreignShellImports(r.metafile)).toEqual([]);
-    // Every bundled input is the shell's own source.
-    expect(Object.keys(r.metafile.inputs).filter((p) => !p.startsWith('packages/desktop-shell/src/'))).toEqual([]);
+    // Every bundled input is the shell's own source or the leaf's; of the leaf only the machine-memory fields land in it.
+    expect(Object.keys(r.metafile.inputs).filter((p) => !p.startsWith('packages/desktop-shell/src/') && !p.startsWith('packages/shared/src/'))).toEqual([]);
+    const landed = Object.entries(outs[0].inputs).filter(([p, i]) => p.startsWith('packages/shared/src/') && i.bytesInOutput > 0).map(([p]) => p);
+    expect(landed).toEqual(['packages/shared/src/machine-memory.ts']);
     expect(foreignShellImports({ outputs: { a: { imports: [{ path: 'ws', external: true }] } } })).toEqual(['ws']);
   });
 });

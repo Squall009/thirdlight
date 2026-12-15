@@ -62,6 +62,7 @@ import { rebuildPrograms } from './quality-programs';
 import { warmShownModels } from './program-warmer';
 import { ProgramsAfterReady } from './programs-after-ready';
 import { createProbeLightingHost } from './probe-grids';
+import { PageMemory, pageMemoryOptions } from './page-memory-machine';
 import { createQualityControl, deviceGpuInfoOf } from './quality-control';
 import { createAdapterSurfaceCache, markStaticModelRead, surfaceCacheBytes } from './adapter-surface-cache';
 import type { SurfaceCacheHost } from './surface-cache-host';
@@ -187,6 +188,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     opts, scene, resources, canvas, graph, materialLibrary, effectiveMaterials: materials.effective, components: (id) => entityDocs.get(id)?.components,
     realization: () => models.realization, lightmaps: () => state.lightmaps, staticShadows, batcher, viewCull, renderer: () => renderer.current(), lights,
     qualityLevel: () => qualityControl.level(),
+    machine: () => qualityControl.memory.machine(),
     precompile: () => precompile, startModelsIn: () => models.startIn, interactors: () => entities.interactorsNow(), interactorWrites: () => entities.interactorOverrides,
   });
   effects.registerGpuHide(level.interactors);
@@ -344,13 +346,14 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       },
       environment: () => environment.renderer,
       setShadowAtlas: (side: number) => clusters.setShadowAtlas(side),
+      ...(opts.textureStreamer !== undefined ? { setTextureBudget: (bytes: number) => opts.textureStreamer!.setBudget(bytes) } : {}),
       ...(surfaceCache !== null ? { setSurfaceCacheMiB: (mib: number) => surfaceCache.setBudget(surfaceCacheBytes(mib)), setSurfaceLightMs: (ms: number) => {
         liveLight.ms = ms;
         surfaceCache.setRelightBudget(liveLight.on ? ms : 0);
       }, setSurfaceDetail: (rays: number, reach: number) => surfaceCache.cache.setDetail(rays, reach) } : {}),
       changed: () => opts.onChange?.(),
     },
-    { project: environment.look.value, ...(opts.lod !== undefined ? { lod: opts.lod } : {}), pinned: opts.qualityPinned ?? null },
+    { project: environment.look.value, ...(opts.lod !== undefined ? { lod: opts.lod } : {}), pinned: opts.qualityPinned ?? null, memory: (changed) => new PageMemory(pageMemoryOptions(pageSearch(), changed)) },
   );
   scenes.followProbes();
   // Pipelines precompiled ahead of a present (precompile-gate.ts).

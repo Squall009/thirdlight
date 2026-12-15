@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_SCHEME_PRIVILEGES, GAME_URL, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
+import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_SCHEME_PRIVILEGES, GAME_URL, gameUrlFor, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
 
 const key = (k: string, mods: Partial<{ alt: boolean; control: boolean; meta: boolean; shift: boolean }> = {}, type = 'keyDown') => ({ type, key: k, alt: false, control: false, meta: false, shift: false, ...mods });
 
@@ -40,5 +40,21 @@ describe('policy: what the desktop window lets through', () => {
     expect(shellKeyAction(key('F12'), false)).toBeNull();
     expect(shellKeyAction(key('F12'), true)).toBe('devtools');
     expect(shellKeyAction(key('Escape'), true)).toBeNull();
+  });
+});
+
+describe("the game's URL and the machine's memory", () => {
+  const GIB = 2 ** 30;
+  it('carries only the system memory, rounded down to a power-of-two GiB; nothing when unknown; never a GPU field', () => {
+    expect(gameUrlFor(16 * GIB)).toBe(`${GAME_URL}?sysmem=16`);
+    // A 15.8 GiB report (memory the firmware keeps) and a 24 GiB one round down.
+    expect(gameUrlFor(15.8 * GIB)).toBe(`${GAME_URL}?sysmem=8`);
+    expect(gameUrlFor(24 * GIB)).toBe(`${GAME_URL}?sysmem=16`);
+    expect(gameUrlFor(64 * GIB + 12345)).toBe(`${GAME_URL}?sysmem=64`);
+    for (const unknown of [null, Number.NaN, 0, 0.5 * GIB]) expect(gameUrlFor(unknown)).toBe(GAME_URL);
+    const u = new URL(gameUrlFor(32 * GIB));
+    expect([...u.searchParams.keys()]).toEqual(['sysmem']);
+    expect(u.searchParams.get('sysmem')).toBe('32');
+    expect(allowNavigation(gameUrlFor(32 * GIB))).toBe(true);
   });
 });

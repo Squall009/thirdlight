@@ -1280,7 +1280,7 @@ Fields:
 - Stats draw calls (`api.stats.drawCalls`): Draw calls of the last frame.
 - Stats triangles (`api.stats.triangles`): Triangles of the last frame.
 - Stats texture bytes (`api.stats.textureBytes`): Texture bytes resident on the GPU (streamed and fixed, images inside models included).
-- Stats texture budget bytes (`api.stats.textureBudgetBytes`): The texture budget (bytes; the setting texture_budget_mb).
+- Stats texture budget bytes (`api.stats.textureBudgetBytes`): The texture budget (bytes): the machine's, under the setting texture_budget_mb where set (an upper bound).
 - Stats geometry bytes (`api.stats.geometryBytes`): Geometry bytes of the loaded models.
 - Stats entities (`api.stats.entities`): Objects in the simulation.
 - Stats quality (`api.stats.quality`): The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels).
@@ -1360,7 +1360,7 @@ Outputs:
 <a id="node-behavior--api-stats-texture-budget-bytes"></a>
 ### Stats texture budget bytes (`api.stats.textureBudgetBytes`)
 
-The texture budget (bytes; the setting texture_budget_mb).
+The texture budget (bytes): the machine's, under the setting texture_budget_mb where set (an upper bound).
 
 Outputs:
 
@@ -1434,12 +1434,3 @@ The window the times are measured over (ms).
 Outputs:
 
 - `value` (number)
-
-<a id="node-behavior--api-stats-audio"></a>
-### Stats audio (`api.stats.audio`)
-
-Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported` without Web Audio. A title screen can say "press any key" while it is
-
-Outputs:
-
-- `value` (string)

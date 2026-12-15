@@ -930,7 +930,7 @@ Fields:
 - Settings animation crossfade s (`api.settings.animation_crossfade_s`): 
 - Settings render backend (`api.settings.render_backend`): The renderer backend (0 WebGL legacy, 1 auto, 2 WebGPU, 3 WebGL 2; absent: 0).
 - Settings sim thread (`api.settings.sim_thread`): Where the simulation runs in Play and the export (1 a worker, 2 the page's main thread; absent: 1).
-- Settings texture budget mb (`api.settings.texture_budget_mb`): The texture budget of Play and the export in MiB (absent: `TEXTURE_BUDGET_DEFAULT_MB`).
+- Settings texture budget mb (`api.settings.texture_budget_mb`): An upper bound on the texture budget of Play and the export in MiB (absent: the machine's budget, at least `TEXTURE_BUDGET_DEFAULT_MB`).
 - Settings frame rate cap (`api.settings.frame_rate_cap`): The most frames per second Play and the export draw (30, 60, 120; absent or 0: none, the display's rate).
 - Settings hidden step hz (`api.settings.hidden_step_hz`): Frames a second the game runs while its page is hidden, drawing nothing (absent: `DEFAULT_HIDDEN_STEP_HZ`).
 - Settings ambient occlusion (`api.settings.ambient_occlusion`): The kind of ambient occlusion where a look turns it on (0 off, 1 SSAO, 2 GTAO; absent: SSAO).
@@ -1066,7 +1066,7 @@ Outputs:
 <a id="node-behavior--api-settings-texture-budget-mb"></a>
 ### Settings texture budget mb (`api.settings.texture_budget_mb`)
 
-The texture budget of Play and the export in MiB (absent: `TEXTURE_BUDGET_DEFAULT_MB`).
+An upper bound on the texture budget of Play and the export in MiB (absent: the machine's budget, at least `TEXTURE_BUDGET_DEFAULT_MB`).
 
 Outputs:
 

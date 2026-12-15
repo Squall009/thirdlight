@@ -27,7 +27,7 @@
 import * as THREE from 'three';
 import type { VoxelArrayId } from './voxel-surface-sets';
 
-import { copyArrayLayers, uploadTextureRegion, type LevelCopyRenderer } from './region-texture';
+import { copyArrayLayers, initTextureGuarded, uploadTextureRegion, type LevelCopyRenderer } from './region-texture';
 import { formatBlock } from './voxel-slot-files';
 
 /** Layers a pool's array is first made with where the textures named are not known (grown by doubling from there). */
@@ -48,6 +48,8 @@ export interface VoxelMapPoolOptions {
   readonly firstLayers?: number;
   /** Whether the array is grown ahead at three quarters in use (false: only when a slot passes it). Default true. */
   readonly growAhead?: boolean;
+  /** The device could not allocate an array this pool made (a WebGPU out-of-memory error, heard a frame or so later). */
+  readonly refused?: () => void;
 }
 
 export class VoxelMapPool {
@@ -61,12 +63,17 @@ export class VoxelMapPool {
   /** The array's layers now. */
   private capacity = 0;
   /** The larger array being filled from the old one, its layers and how many are copied (null: no grow). */
-  private growing: { readonly next: THREE.CompressedArrayTexture; readonly layers: number; copied: number } | null = null;
+  private growing: { readonly next: THREE.CompressedArrayTexture; readonly layers: number; copied: number; allocated: boolean } | null = null;
+  /** The most layers the array may hold since the device refused a larger one (null: none refused). */
+  private refusedAbove: number | null = null;
   /** Arrays made (the first and each grow). */
   made = 0;
   /** Layers the array is made with (raised while none is made, where the textures named are known). */
   firstLayers: number;
   private readonly growAhead: boolean;
+  private readonly refused: (() => void) | undefined;
+  /** Arrays the device refused (a refused grow is dropped and the array grows no further). */
+  refusals = 0;
 
   constructor(
     /** The array it is (a map's full slots, or the albedo's quarter slots): its texture's name and colour space. */
@@ -80,6 +87,7 @@ export class VoxelMapPool {
     this.limits = new Array<number>(slots).fill(this.levels);
     this.firstLayers = opts.firstLayers ?? FIRST_LAYERS;
     this.growAhead = opts.growAhead ?? true;
+    this.refused = opts.refused;
   }
 
   /** Bytes the arrays hold on the GPU (their layers, every level, whole blocks): the old and the new while a grow fills. */
@@ -125,7 +133,7 @@ export class VoxelMapPool {
 
   /** More slots at the same edge: the array grows to them as they fill (every layer and level written kept). */
   raiseSlots(slots: number): void {
-    if (slots <= this.slots) return;
+    if (slots <= this.slots || (this.refusedAbove !== null && slots > this.refusedAbove)) return;
     this.slots = slots;
     while (this.limits.length < slots) this.limits.push(this.levels);
   }
@@ -135,8 +143,13 @@ export class VoxelMapPool {
    * never fewer than the layers it holds or is growing to (arrays drawn are not shrunk here).
    */
   setCeiling(slots: number): void {
-    this.slots = Math.max(1, slots, this.capacity, this.growing?.layers ?? 0);
+    this.slots = Math.min(this.refusedAbove ?? Infinity, Math.max(1, slots, this.capacity, this.growing?.layers ?? 0));
     while (this.limits.length < this.slots) this.limits.push(this.levels);
+  }
+
+  /** The most layers the array holds since the device refused a larger one (null: none refused). */
+  get layerLimit(): number | null {
+    return this.refusedAbove;
   }
 
   /** The layers the array holds or is growing to (what it reserves once the grow is whole). */
@@ -196,14 +209,16 @@ export class VoxelMapPool {
       let n = Math.max(FIRST_LAYERS, this.capacity);
       while (n < inUse || n <= this.capacity) n *= 2;
       const next = poolArray(this.map, this.format, this.type, this.edge, this.levels, Math.min(this.slots, n));
-      renderer.initTexture(next);
-      this.growing = { next, layers: Math.min(this.slots, n), copied: 0 };
+      const g = { next, layers: Math.min(this.slots, n), copied: 0, allocated: false };
+      this.growing = g;
+      initTextureGuarded(renderer, next, () => this.refuse(next), () => void (g.allocated = true));
     }
-    const g = this.growing;
+    const g = this.growing!;
     const count = Math.min(VOXEL_POOL_GROW_LAYERS_A_FRAME, this.capacity - g.copied);
-    copyArrayLayers(renderer, this.texture, g.next, count, this.edge, this.levels, formatBlock(this.format), g.copied);
+    if (count > 0) copyArrayLayers(renderer, this.texture, g.next, count, this.edge, this.levels, formatBlock(this.format), g.copied);
     g.copied += count;
-    if (g.copied < this.capacity) return 'copied';
+    // Swapped only once the device has answered for the new array's memory (the old one draws until then).
+    if (g.copied < this.capacity || !g.allocated) return 'copied';
     this.texture.dispose();
     this.texture = g.next;
     this.capacity = g.layers;
@@ -212,10 +227,27 @@ export class VoxelMapPool {
     return 'swapped';
   }
 
+  /**
+   * The device refused an array: a grow under way is dropped (the old array keeps drawing: a grow is swapped in only
+   * once its memory is answered for) and the array grows no further than it holds; the page hears it (its memory scale stops at the floor). A refused first array stays: its
+   * pool is replaced by the floor's in the background when it holds more than the floor.
+   */
+  private refuse(t: THREE.CompressedArrayTexture): void {
+    this.refusals++;
+    if (this.growing?.next === t) {
+      t.dispose();
+      this.growing = null;
+    }
+    this.refusedAbove = Math.max(1, this.capacity);
+    this.slots = Math.min(this.slots, this.refusedAbove);
+    this.refused?.();
+  }
+
   /** The first array, made on the GPU with `layers` layers. */
   private make(renderer: LevelCopyRenderer, layers: number): void {
-    this.texture = poolArray(this.map, this.format!, this.type, this.edge, this.levels, layers);
-    renderer.initTexture(this.texture);
+    const t = poolArray(this.map, this.format!, this.type, this.edge, this.levels, layers);
+    this.texture = t;
+    initTextureGuarded(renderer, t, () => this.refuse(t));
     this.capacity = layers;
     this.made++;
   }
