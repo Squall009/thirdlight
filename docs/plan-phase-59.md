@@ -663,6 +663,26 @@ checks. Disk: the bench world's cache, kept.
   in `packages/`. The wrappers cost little in the last high run (two-pass renders 11.8 ms plain, 12.1 ms wrapped), more
   in an earlier one; times in the table are the profiler's spans in the 5 s before the capture (no wrappers), counts the
   capture's.
+- 2026-12-15 (builder, 59e.1, rule 19): **none of the three parts built**, by the shares. The page's render CPU at the
+  settle is the main scene pass's two renders (two-pass occlusion): 7.2 ms of a 21.6 ms page frame at low, 11.8 of 29.8
+  at high. Its own ms go to the draws (about 72 % of the pass at high, kinds summed) and the walk, list and sort (the
+  rest). **(1) bundles**: the share is there (at high 799 of 820 listed draws are GPU-culled indirect draws: stored
+  copies through the culled-instance table and chunks culled whole), but a bundle cannot serve the two-pass frame as
+  three r187 makes it: both renders share one render context (same target, camera and depth), so one `BundleGroup`
+  gives one bundle replayed in both, while which draws each render draws is chosen per render by the render-object
+  function (occluders first, the rest second) and an instanced occluder draws in both with its own list (`list`/`mode`
+  per-object uniforms refreshed per render). Built as asked it would draw the first render's set twice. Doing it right
+  needs a pass-aware split (per-render bundle groups shown in their render only, the occluders' two lists kept apart),
+  checked in pictures on a real GPU: more than 59e.1's size; noted for after (roadmap) with these shares.
+  **(2) static uniforms**: the draws refreshed in full each frame are node materials (three's observer returns full for
+  any material holding a node, whatever `object.static` says): voxel surfaces (227 a frame at high), kit pieces and
+  basic node materials. Their per-object values change with the camera (camera-relative placement, the relief focus),
+  so skipping them is wrong while the camera moves; the static draws (models, copies: 535 a frame) already skip their
+  refresh (three's `none`). Nothing left to build without a rule that could draw stale places. **(3) walk cut**: the
+  hidden objects the walk meets (654 of 3,572 at high, 228 of 1,470 at low, two renders) return at their first line;
+  keeping them out of the walked groups saves a few hundredths of a millisecond. Seen beside it, not built: the dynamic
+  shadow map walks 1,786 objects and lists 384 to draw 37 (its render-object function refuses the static casters after
+  three listed them; 1.3 ms at high).
 
 ## Progress
 
@@ -675,7 +695,7 @@ checks. Disk: the bench world's cache, kept.
 | 59c.0–59c.2 | done — c.0 in 59.0; c.1 8a05cf3f5: pool kept across levels (smaller slots capped, larger filled beside and swapped at tails, shrink in background, `transientBytes`); c.2: suns' shadow maps resized in place (ids kept), precompile only on `qualityProgramsKey`, world/sky held (`QUALITY_HOLD_MS`), rest hidden and built a group a frame, 352489e8f; browser-unverified |
 | 59b.1–59b.3 | done — b.1 278522d71: write queue, row bands; b.2 f85dc45c9: grow ahead, 8 layers a frame; b.3 (rules 50–61): two albedo classes, quarter the base, full a promotion; far shade quarter albedo only (14 units, near 15/16); ORM means; normal/ORM fade 64–96 m. Browser-unverified: the fade band, metals at distance, WGSL on a real GPU |
 | 59m | done — four rows scale with the reported memory (×1–4, shared 8 GiB = 1); far GPU too, its bytes beside the quality id to the worker; shell `sysmem` with a 1.25 margin; discrete without `gpumem` = max(4, sys/8) GiB, high 64/128 GB → 1.40/2.90, player may raise; de08f792e, rules 62–67 63ff7589a. Unverified: a real GPU OOM, error scopes, loss flag, the owner's 5090 |
-| 59e.0–59e.1 | e.0 done — `play-start --render-cpu`, settled demo: two-pass renders 7.2/11.8 ms of 21.6/29.8 (low/high), 650/837 draws (94/95 % GPU-culled), 6.9k/10.2k node updates (Results); e.1 not started |
+| 59e.0–59e.1 | done — e.0 76abd3ed8: `play-start --render-cpu`, settled demo: two-pass renders 7.2/11.8 ms of 21.6/29.8 (low/high), 650/837 draws (94/95 % GPU-culled), 6.9k/10.2k node updates; e.1 by rule 19 none built: bundles break the two-pass frame (one context, per-render sets), full refreshes are camera-relative node materials, hidden walk tiny; worker-rendering research §10 (6–8 days) |
 | 59.9 | not started |
 
 ## Results
@@ -753,9 +773,38 @@ changed). Not on target hardware; the owner's 5090 profile (7.4 ms CPU at 117 fp
 
 ## 10. Left out, noted for later
 
-- **Rendering from a worker** (`OffscreenCanvas`, three and the adapter in a worker): researched in 59e.1, built only
-  on the owner's word.
+- **Rendering from a worker** (`OffscreenCanvas`, three and the adapter in a worker): researched in 59e.1 (below), built
+  only on the owner's word.
 - **Caching three's node builds** (generated WGSL) between sessions: three has no public hook for it.
 - **Draw preparation (culling, LOD, instance lists) in workers** beyond what the GPU-culled instance table already does.
 - **Virtual texturing or sparse residency**: declined by the register (2026-12-05).
 - **A reported GPU memory figure on the desktop** (`GPUAdapterInfo.memoryHeaps`): behind WebGPU developer features; refused for 59 (rule 67).
+
+### Rendering from a worker (research, 59e.1; §7b Q5: not built)
+
+- **What would move.** The scene adapter (`three-adapter`: three, the renderer, the voxel draws, texture and material
+  streaming, the cached shadows, the profiler's render spans) and the page's draw loop into a dedicated worker that owns
+  an `OffscreenCanvas` (`canvas.transferControlToOffscreen()`); three's `WebGPURenderer` takes an `OffscreenCanvas`
+  and WebGPU is exposed in dedicated workers (Chromium, Electron). The simulation worker's batches and transforms would
+  go to the render worker on a `MessageChannel` (or the shared transform buffer where the page is cross-origin
+  isolated) instead of the page; the KTX2 transcoder and mesh workers stay workers (nested workers or ports).
+- **What stays on the page.** The DOM: UI documents and overlays (`ui-slice-canvas.ts` draws to its own canvas), input
+  events (keyboard, pointer, gamepad, pointer lock: forwarded each frame as the sim's input is now), audio (an
+  `AudioContext` lives on the page; listener and emitter places would come from the render worker's camera each frame),
+  resize and device-pixel ratio, fullscreen. Everything the page reads from the adapter synchronously becomes a message:
+  `worldToScreen` for overlays, picking rays, screenshots (`tl_screenshot`, the export's capture), diagnostics, the
+  test hooks a bench uses.
+- **What the split allows.** The runtime never imports the editor (boundary rule), so Play and exports could move
+  first: their page is `game-host` (`game-page.ts` holds both the adapter and the UI/audio/input today; the adapter is
+  made in one place, `createSceneAdapter`). The editor's Scene view stays on the page: its gizmos, selection outline,
+  brushes and hover read the scene synchronously (47 editor files import the adapter) and would need a remote scene
+  model; it is the editor, not what a player runs.
+- **What it would gain and not.** The page thread would keep input, UI and audio smooth while a frame renders; the
+  frame's own CPU (the 7–12 ms of two-pass renders above) does not shrink, it moves. Frames are still one thread's work
+  each: the render worker's frame time bounds the frame rate as the page's does now. Long tasks in the page (UI layout,
+  GC of UI) would stop stalling frames, and frames would stop stalling input.
+- **Size.** About 6–8 days at this phase's pace: 1 the render worker and its start (canvas transfer, renderer start,
+  resize, device loss), 2–3 the page↔worker ports (input, UI projection, audio places, screenshots, diagnostics, the
+  play hooks benches use) and a page fallback when `OffscreenCanvas`/WebGPU-in-worker is missing, 1 the sim worker to
+  render worker channel, 1–2 the tests (a real worker rendering to an `OffscreenCanvas` cannot run in Node: the boot
+  check and pictures carry it), 1 the export path and Electron. The editor's Scene view is not in this size.
