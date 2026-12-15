@@ -342,8 +342,12 @@ function baseRings(c: VoxelWorldRings): { ring: Required<VoxelWorldRing>; collis
  * Likewise a level-1 distance below the level-0 one is taken as it (no
  * level-1 band). A scaled distance stays within the limits an authored one
  * has ({@link STREAMING_RADIUS_LIMITS}).
+ *
+ * `farGpuBytes`: the far field's GPU budget the page holds to on its machine (its `farGpu` memory row, scaled by the
+ * machine figure only the page knows), told to the simulation beside the quality id; absent, null or not a positive
+ * number: the tier's floor.
  */
-export function resolveVoxelWorld(c: VoxelWorldComponent, level?: QualityLevelConfig | null): ResolvedVoxelWorld {
+export function resolveVoxelWorld(c: VoxelWorldComponent, level?: QualityLevelConfig | null, farGpuBytes?: number | null): ResolvedVoxelWorld {
   const D = VOXEL_WORLD_DEFAULTS;
   const b = baseRings(c);
   const at = level === null || level === undefined ? null : levelVoxels(level);
@@ -379,7 +383,7 @@ export function resolveVoxelWorld(c: VoxelWorldComponent, level?: QualityLevelCo
     quality: level?.id ?? null,
     budgetBytes: at?.budgetBytes ?? null,
     reliefSteps: at?.relief ?? 0,
-    far: Object.freeze({ mode: v.farField, errorPixels: draw.farErrorPixels, gpuBudgetBytes: v.farGpuBudget, fineHoldM: draw.fineHoldM, fineFadeShare: draw.fineFadeShare }),
+    far: Object.freeze({ mode: v.farField, errorPixels: draw.farErrorPixels, gpuBudgetBytes: typeof farGpuBytes === 'number' && Number.isFinite(farGpuBytes) && farGpuBytes > 0 ? farGpuBytes : v.farGpuBudget, fineHoldM: draw.fineHoldM, fineFadeShare: draw.fineFadeShare }),
     fineBricks: (c.fineBuild ?? D.fineBuild) === 'compute',
     draw,
   });

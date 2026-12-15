@@ -14,7 +14,8 @@ each:
   [assets](assets.md).
 - **Textures.** Large compressed (KTX2) textures stream their detail inside
   the **texture budget** (512 MiB on the floor machine, up to four times that where the machine
-reports more memory; `texture_budget_mb` is an upper bound),
+reports more memory; `texture_budget_mb` is an upper bound; a player's "texture memory" setting may raise it on a
+graphics card whose own memory is not reported, so offer it with a note: only on a card that has the memory),
   dropping what is least needed first. Textures that do not stream (arrays,
   [decal pages](../features/decals.md#decal-pages), small textures) count
   against the same budget.

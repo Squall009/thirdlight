@@ -138,7 +138,8 @@ export interface SettingsField {
    * ambientOcclusion: an enum of off/ssao/gtao; renderScale: a number within 0.5–1; dynamicResolution: a bool;
    * padStyle: an enum of auto/xbox/playstation/switch/generic, the pad button labels shown; textureMemory: a number
    * within 1–`MEMORY_SCALE_MAX`, the scale of the cache-like GPU budgets: it lowers the machine's, and raises it only
-   * where the platform reported nothing).
+   * where the figure the GPU is judged by was not reported: a discrete card's own memory (the desktop build reports none),
+   * a shared GPU's system memory. Raise it only on a card that has the memory: past it a game may slow down, not fail).
    */
   engine?: SettingsEngineBinding;
 }

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { engineStatsOf, programsStateOfReport, type BehaviorStats, type BehaviorStatsLighting, type ProgramsState } from '@thirdlight/runtime';
+import { engineStatsOf, engineStatsReportOf, farGpuBytesOfReport, programsStateOfReport, type BehaviorStats, type BehaviorStatsLighting, type ProgramsState } from '@thirdlight/runtime';
 
 import { createFrameStats, createHostStats, geometryBytesOf, withNearLight } from './frame-stats';
 import { statsOverlayLines, statsOverlayModeOf } from './stats-overlay';
@@ -165,5 +165,26 @@ describe('frame stats', () => {
     expect(statsOverlayModeOf({ stats_overlay: 0 })).toBe('off');
     expect(statsOverlayModeOf({ stats_overlay: 1 })).toBe('shown');
     expect(statsOverlayModeOf({ stats_overlay: 2 })).toBe('hidden');
+  });
+});
+
+describe("the far field's GPU bytes beside the quality id", () => {
+  it('ride the page’s report to the simulation (worker or page), never into scripts’ stats; none told: absent, the floor', () => {
+    const GIB = 2 ** 30;
+    let far: number | null = 3 * GIB;
+    const stats = createFrameStats({ ...sources(null), farGpuBudgetBytes: () => far }, 10);
+    stats.frame(1, 0);
+    stats.frame(1, 20);
+    const report = stats.snapshot()!;
+    expect([report.quality, report.farGpuBudgetBytes]).toEqual(['low', 3 * GIB]);
+    expect('farGpuBudgetBytes' in engineStatsOf(report)!).toBe(false);
+    // What a worker is sent (structured clone), and what its runtime reads of it.
+    const sent = structuredClone(engineStatsReportOf(report)!);
+    expect(farGpuBytesOfReport(sent)).toBe(3 * GIB);
+    far = null;
+    stats.frame(1, 40);
+    const none = stats.snapshot()!;
+    expect('farGpuBudgetBytes' in none).toBe(false);
+    expect(farGpuBytesOfReport(engineStatsReportOf(none))).toBeNull();
   });
 });

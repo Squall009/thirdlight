@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { MEMORY_BUDGET_BY_TIER, memoryScale } from '@thirdlight/runtime';
+import { memoryScale } from '@thirdlight/project-model';
+import { MEMORY_BUDGET_BY_TIER } from '@thirdlight/runtime';
 import { MEMORY_BUDGET_IDS } from '@thirdlight/shared';
 import { memoryReport } from './page-memory';
 
@@ -41,15 +42,14 @@ describe('the resident-bytes report', () => {
     expect([m.page.resident, m.page.target, m.gpu.target]).toEqual([0, null, null]);
   });
 
-  it("on the page's machine: the four cache-like GPU rows scaled (each with its floor and scale), the far field's at its floor, the machine's target", () => {
+  it("on the page's machine: the four cache-like GPU rows scaled (each with its floor and scale), the far field's with them, the machine's target", () => {
     const machine = { systemGiB: 32, gpuGiB: 24, gpuClass: 'discrete' as const };
     const m = memoryReport('high', [], { quality: { memory: { machine } } });
     const row = Object.fromEntries(m.rows.map((r) => [r.id, r]));
     const floor = Object.fromEntries(MEMORY_BUDGET_BY_TIER.high.entries.map((e) => [e.id, e.bytes]));
     expect(memoryScale('high', machine)).toBe(4);
-    for (const id of ['textures', 'voxelMaterials', 'impostors'] as const) expect([row[id]!.budget, row[id]!.floor, row[id]!.scale]).toEqual([4 * floor[id]!, floor[id], 4]);
-    // The far field selects in the simulation, which is told nothing of the machine.
-    expect([row.farGpu!.budget, row.farGpu!.scale]).toEqual([floor.farGpu, 1]);
+    // The far field's too: the simulation is given the page's scaled bytes beside the quality id.
+    for (const id of ['textures', 'voxelMaterials', 'impostors', 'farGpu'] as const) expect([row[id]!.budget, row[id]!.floor, row[id]!.scale]).toEqual([4 * floor[id]!, floor[id], 4]);
     for (const id of ['lightVolume', 'sunField', 'fogWindow', 'surfaceCache', 'probes', 'voxelStream'] as const) expect([row[id]!.budget, row[id]!.scale]).toEqual([floor[id], 1]);
     expect(m.gpu.target).toBe(0.75 * 24 * 2 ** 30);
     expect(m.gpu.budget).toBeLessThan(m.gpu.target!);

@@ -483,7 +483,8 @@ export class VoxelWorldHost {
   settings: ResolvedVoxelWorld;
   /** The scene's ring distances as a script set them (the object's own until `setRings`). */
   private rings0: VoxelWorldRings;
-  private level: QualityLevelConfig | null;
+  /** The quality level the page draws at (null: none known) and the far field's GPU bytes it told (null: the tier's floor). */
+  private quality: { readonly level: QualityLevelConfig | null; readonly farGpuBytes: number | null };
   private conn: VoxelWorldConnection | null = null;
   private streamer: VoxelStreamer | null = null;
   /** The flow records last given ({@link setFlow}), handed to the streamer once it is made. */
@@ -541,7 +542,7 @@ export class VoxelWorldHost {
     private readonly materials: ReadonlyMap<number, VoxelMaterialInfo> = new Map(),
   ) {
     this.rings0 = component;
-    this.level = level;
+    this.quality = { level, farGpuBytes: null };
     const settings = resolveVoxelWorld(component, level);
     this.name = settings.world;
     this.settings = settings;
@@ -704,15 +705,18 @@ export class VoxelWorldHost {
     return collisionRingBounds({ radius: Math.min(cells(s.collision.radius), cells(s.ring.loadRadius)), height: Math.min(cells(s.collision.height), cells(s.ring.loadHeight)) });
   }
 
-  /** The quality level the page draws at (null: none known): the distances and budget follow it, without a reload. */
-  setQuality(level: QualityLevelConfig | null): void {
-    this.level = level;
+  /**
+   * The quality level the page draws at (null: none known) and the far field's GPU bytes the page holds to (null: the
+   * tier's floor): the distances and budgets follow them, without a reload.
+   */
+  setQuality(level: QualityLevelConfig | null, farGpuBytes: number | null = null): void {
+    this.quality = { level, farGpuBytes };
     this.applyRings();
   }
 
   /** Resolves the distances again and hands them to the running streamer and collision ring. */
   private applyRings(): void {
-    this.settings = withPropCells(resolveVoxelWorld({ ...this.component, ...this.rings0 }, this.level), this.conn);
+    this.settings = withPropCells(resolveVoxelWorld({ ...this.component, ...this.rings0 }, this.quality.level, this.quality.farGpuBytes), this.conn);
     if (this.streamer === null || this.disposed) return;
     applyWorldRings(this.streamer, this.settings);
     const fine = this.conn?.fineBricks ?? this.settings.fineBricks;

@@ -25,10 +25,27 @@ export interface MachineMemoryFigures {
   readonly gpuGiB?: number;
 }
 
-/** The query string carrying the figures (`sysmem=16&gpumem=8`, bucketed; '' when there is none). */
+/**
+ * The margin a reporter puts on the system's memory before bucketing it: an operating system reports less than the
+ * memory installed (firmware, integrated graphics and the kernel keep some), so a "16 GB" machine reads 15.8 GiB, an
+ * "8 GB" one 7.6; strict rounding down would take each for the size below. 1.25 lifts every such reading to its
+ * installed size and leaves an odd one between sizes (12, 24 GiB) at the size below.
+ */
+export const SYSTEM_MEMORY_MARGIN = 1.25;
+
+/** The system's memory as a reporter buckets it: 2^floor(log2(GiB × {@link SYSTEM_MEMORY_MARGIN})) (null as {@link bucketMemoryGiB}). */
+export function bucketSystemMemoryGiB(gib: number): number | null {
+  return bucketMemoryGiB(gib * SYSTEM_MEMORY_MARGIN);
+}
+
+/**
+ * The query string a reporter puts on the game's URL (`sysmem=16&gpumem=8`; '' when there is none): the system's
+ * memory with its margin ({@link bucketSystemMemoryGiB}), a GPU's strictly rounded down. The page's own reading
+ * ({@link machineMemoryFromQuery}) rounds down strictly.
+ */
 export function machineMemoryQuery(f: MachineMemoryFigures): string {
   const parts: string[] = [];
-  const sys = f.systemGiB === undefined ? null : bucketMemoryGiB(f.systemGiB);
+  const sys = f.systemGiB === undefined ? null : bucketSystemMemoryGiB(f.systemGiB);
   const gpu = f.gpuGiB === undefined ? null : bucketMemoryGiB(f.gpuGiB);
   if (sys !== null) parts.push(`${MACHINE_MEMORY_URL_PARAMS.system}=${sys}`);
   if (gpu !== null) parts.push(`${MACHINE_MEMORY_URL_PARAMS.gpu}=${gpu}`);

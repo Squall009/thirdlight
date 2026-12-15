@@ -643,6 +643,14 @@ checks. Disk: the bench world's cache, kept.
       Matrix test adds discrete-without-gpuGiB at 16/32/64/128 (1/1/1.40/2.90, monotonic); rule 33's sum check only
       where scale > 1. Register 2026-12-15 row extended; `voxel-engine.md` §4 same commit; fix the `MEMORY_SCALE_MAX`
       comment ("a 24 GB card reaches it" is false).
+- 2026-12-15 (builder, 59m follow-up, rules 62–67): built. The page's stats report carries `farGpuBudgetBytes` beside
+  `quality` (adapter `farGpuBudgetBytes()`, the `farGpu` row on the page's machine); a worker gets it through
+  `engineStatsReportOf`, scripts' `ctx.stats` never; `EngineStatsHolder.farGpuBytes()` → `VoxelWorlds.setQuality(id,
+  bytes)` → `VoxelWorldHost.setQuality(level, bytes)` → `resolveVoxelWorld(c, level, farGpuBytes?)`; runtime no longer
+  re-exports `MachineMemory`/`memoryScale`/`memoryBudgetOn`. `MachineMemory.reported` became `systemReported`
+  (`playerMayRaise`: discrete reads `gpuGiB`, others `systemReported`). Expected scales match the code: high
+  1/1/1.4019/2.9049 (16/32/64/128). The editor's Scene view runs no far field, so it takes no bytes. Found: D1551
+  (`programs` dropped on the way to a worker).
 
 ## Progress
 
@@ -654,7 +662,7 @@ checks. Disk: the bench world's cache, kept.
 | 59d.1–59d.2 | done — d.1 07482a1e3: scene's draws warmed at load (world surfaces all passes, one kit piece a program key, far, models, cover, copies), compiled in groups of `WARM_GROUP_DRAWS` (16), a frame between; d.2 3602480f6: ready waits for no program wanted or building (timeout names `programs`; far's not while building), `programsAfterReady` by material and pass; browser unverified |
 | 59c.0–59c.2 | done — c.0 in 59.0; c.1 8a05cf3f5: pool kept across levels (smaller slots capped, larger filled beside and swapped at tails, shrink in background, `transientBytes`); c.2: suns' shadow maps resized in place (ids kept), precompile only on `qualityProgramsKey`, world/sky held (`QUALITY_HOLD_MS`), rest hidden and built a group a frame, 352489e8f; browser-unverified |
 | 59b.1–59b.3 | done — b.1 278522d71: write queue, row bands; b.2 f85dc45c9: grow ahead, 8 layers a frame; b.3 (rules 50–61): two albedo classes, quarter the base, full a promotion; far shade quarter albedo only (14 units, near 15/16); ORM means; normal/ORM fade 64–96 m. Browser-unverified: the fade band, metals at distance, WGSL on a real GPU |
-| 59m | done — four rows scale with the reported memory (×1–4, shared 8 GiB = 1), `PageMemory`, desktop `?sysmem`, player "texture memory", `out-of-memory` grow refusal stops the scale; `texture_budget_mb` an upper bound; `farGpu` stays at the floor (sim worker, for the reviewer). Unverified: the owner's 5090 report, a real GPU OOM, browser error scopes and loss flag |
+| 59m | done — four rows scale with the reported memory (×1–4, shared 8 GiB = 1); far GPU too, its bytes beside the quality id to the worker; shell `sysmem` with a 1.25 margin; discrete without `gpumem` = max(4, sys/8) GiB, high 64/128 GB → 1.40/2.90, player may raise; de08f792e + rules 62–67. Unverified: a real GPU OOM, error scopes, loss flag, the owner's 5090 |
 | 59e.0–59e.1 | not started |
 | 59.9 | not started |
 

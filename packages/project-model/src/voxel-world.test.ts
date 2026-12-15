@@ -216,6 +216,10 @@ describe('the voxelWorld component', () => {
     expect(resolveVoxelWorld({ world: 'w' }, { id: 'x', lighting: 'low', voxelFarField: 'mesh' }).far).toEqual({ mode: 'mesh', errorPixels: 8, gpuBudgetBytes: G.low, fineHoldM: FAR_FINE_HOLD_M_BY_TIER.low, fineFadeShare: FAR_FINE_FADE_START_SHARE });
     expect(resolveVoxelWorld({ world: 'w' }, { id: 'x', lighting: 'high', voxelFarField: 'off', voxelFarError: 8 }).far).toEqual({ mode: 'off', errorPixels: 8, gpuBudgetBytes: G.high, fineHoldM: FAR_FINE_HOLD_M_BY_TIER.high, fineFadeShare: FAR_FINE_FADE_START_SHARE });
     expect(resolveVoxelWorld({ world: 'w' }).far).toEqual({ mode: 'bricks', errorPixels: 4, gpuBudgetBytes: G.medium, fineHoldM: FAR_FINE_HOLD_M_BY_TIER.medium, fineFadeShare: FAR_FINE_FADE_START_SHARE });
+    // The page's scaled far bytes (told beside the quality id) replace the floor; absent, null or not a positive number: the floor.
+    expect(resolveVoxelWorld({ world: 'w' }, high!, 2 * G.high).far.gpuBudgetBytes).toBe(2 * G.high);
+    for (const none of [undefined, null, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) expect(resolveVoxelWorld({ world: 'w' }, high!, none).far.gpuBudgetBytes).toBe(G.high);
+    expect(resolveVoxelWorld({ world: 'w' }, high!, 2 * G.high).ring).toEqual(resolveVoxelWorld({ world: 'w' }, high!).ring);
     const base = resolveVoxelWorld({ world: 'w' });
     // The relief distance scales by its tier's own (`kRelief`, absent: as every distance).
     // The load ring's radii and level 1 (the near field's reach) by the tier's reach scale (`kReach`, absent: as every distance).

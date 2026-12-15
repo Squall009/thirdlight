@@ -7,10 +7,10 @@
  * report with some wanted or building holds it (named `programs`), one with only far draws' holds it unless the far
  * cache is being built.
  */
-import { VOXEL_FAR_CACHE_BUILDING_PROBLEM } from '@thirdlight/project-model';
-import { chunkGrid, createDenseChunk, createWorldStore, encodeDenseChunk, FarNodeIndex, mipNodeKey, serveJobs, streamJobHandlers, VOXEL_ROLE, WorkerPool, type ChunkSource, type FarNodeSource, type JobRequest, type PoolWorker, type RegionChunkRead } from '@thirdlight/voxel';
+import { memoryBudgetBytes, VOXEL_FAR_CACHE_BUILDING_PROBLEM } from '@thirdlight/project-model';
+import { chunkGrid, createDenseChunk, FAR_GPU_BUDGET_BYTES_BY_TIER, createWorldStore, encodeDenseChunk, FarNodeIndex, mipNodeKey, serveJobs, streamJobHandlers, VOXEL_ROLE, WorkerPool, type ChunkSource, type FarNodeSource, type JobRequest, type PoolWorker, type RegionChunkRead } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
-import { ENGINE_STATS_NONE, EngineStatsHolder, PROGRAMS_WAIT, type ProgramsState } from './engine-stats';
+import { ENGINE_STATS_NONE, EngineStatsHolder, farGpuBytesOfReport, PROGRAMS_WAIT, type ProgramsState } from './engine-stats';
 import { worldWaitAround } from './voxel-ready';
 import { createBehaviorModuleSpec, createSimulationRegistry, instantiateRuntime, neutralFrame, registerSimulationModule, SCENE_READY_WAIT_S, type BehaviorArtifact } from './index';
 import { RuntimeVoxels, type VoxelWorldsView } from './voxel-worlds';
@@ -71,17 +71,22 @@ interface DrivenFar {
   refuse(why: string): void;
 }
 
-function drivenFar(o: { empty?: boolean } = {}): DrivenFar {
+function drivenFar(o: { empty?: boolean; coarser?: boolean } = {}): DrivenFar {
   const bytes = groundNodeBytes();
-  const index = new FarNodeIndex(grid, LEVEL, LEVEL);
+  // `coarser`: a level above the nodes too (each over four of them), so a budget decides how many open.
+  const top = o.coarser === true ? LEVEL + 1 : LEVEL;
+  const index = new FarNodeIndex(grid, LEVEL, top);
   const stored = new Set<string>();
   if (o.empty !== true)
-    for (let nx = -4; nx < 4; nx++)
-      for (let nz = -4; nz < 4; nz++) {
-        const n = { level: LEVEL, nx, ny: -1, nz };
-        index.add(n, bytes.byteLength);
-        stored.add(mipNodeKey(n));
-      }
+    for (let level = LEVEL; level <= top; level++) {
+      const half = 4 >> (level - LEVEL);
+      for (let nx = -half; nx < half; nx++)
+        for (let nz = -half; nz < half; nz++) {
+          const n = { level, nx, ny: -1, nz };
+          index.add(n, bytes.byteLength);
+          stored.add(mipNodeKey(n));
+        }
+    }
   let settle: { ok: (i: FarNodeIndex) => void; no: (e: Error) => void } | null = null;
   const pending = new Promise<FarNodeIndex>((ok, no) => (settle = { ok, no }));
   const d: DrivenFar = {
@@ -91,7 +96,7 @@ function drivenFar(o: { empty?: boolean } = {}): DrivenFar {
     source: {
       grid,
       minLevel: LEVEL,
-      maxLevel: LEVEL,
+      maxLevel: top,
       index: () => pending,
       read: async (level, nodes) => nodes.map((n): RegionChunkRead => (stored.has(mipNodeKey({ level, nx: n.cx, ny: n.cy, nz: n.cz })) ? { cx: n.cx, cy: n.cy, cz: n.cz, kind: 'stored', bytes: bytes.slice(), raw: true } : { cx: n.cx, cy: n.cy, cz: n.cz, kind: 'air' })),
       invalidate: () => undefined,
@@ -353,4 +358,75 @@ describe('a scene held by the page’s programs', () => {
       pool.close();
     }
   }, 120_000);
+});
+
+describe("the far field's GPU budget from the page's reports", () => {
+  /** The page's report at `high`, with the far bytes beside the quality id where given. */
+  const reportAt = (stats: EngineStatsHolder, farGpuBudgetBytes?: number): void => {
+    expect(stats.set({ ...ENGINE_STATS_NONE, quality: 'high', frameMs: { avg: 16, worst: 16 }, cpuMs: { avg: 4, worst: 4 }, ...(farGpuBudgetBytes !== undefined ? { farGpuBudgetBytes } : {}) })).toBe(true);
+  };
+
+  it('2× the bytes beside the quality id: 2× the far budget and more nodes admitted; absent (or the page stopped at its floor): the floor', async () => {
+    const far = drivenFar({ coarser: true });
+    far.land();
+    const w = pagedWorlds(far.source);
+    const stats = new EngineStatsHolder(() => 0);
+    const tell = (): void => w.voxels.setQuality(stats.now().quality, stats.farGpuBytes());
+    const metrics = () => w.voxels.hosts()[0]!.stream!.far!.metrics();
+    /** Steps until the far field has nothing left to make or select, then its drawn nodes and bytes. */
+    const settled = async (): Promise<{ drawn: number; gpu: number; budget: number }> => {
+      let still = 0;
+      await w.until(() => {
+        const m = metrics();
+        still = m.jobs === 0 && m.pending === 0 ? still + 1 : 0;
+        return still > 40;
+      }, 4000);
+      const m = metrics();
+      return { drawn: m.drawn, gpu: m.gpu.drawn, budget: m.gpu.budget };
+    };
+    try {
+      reportAt(stats);
+      tell();
+      expect(await w.until(() => w.voxels.hosts()[0]?.stream?.far?.firsts.drawn != null)).toBe(true);
+      const all = await settled();
+      // No bytes told: the tier's floor; every node of the small cache fits it.
+      expect(all.budget).toBe(FAR_GPU_BUDGET_BYTES_BY_TIER.high);
+      expect(all.drawn).toBeGreaterThan(8);
+      // A budget a quarter of what they take, then twice that: twice the budget, more nodes admitted, each inside it.
+      const quarter = Math.floor(all.gpu / 4);
+      reportAt(stats, quarter);
+      tell();
+      const one = await settled();
+      expect(one.budget).toBe(quarter);
+      expect(one.drawn).toBeLessThan(all.drawn);
+      expect(one.gpu).toBeLessThanOrEqual(quarter);
+      reportAt(stats, 2 * quarter);
+      tell();
+      const two = await settled();
+      expect(two.budget).toBe(2 * quarter);
+      expect(two.drawn).toBeGreaterThan(one.drawn);
+      expect(two.gpu).toBeLessThanOrEqual(2 * quarter);
+      // A report without the bytes (a page at its floor: none told, or stopped after an out-of-memory): the floor again.
+      reportAt(stats);
+      tell();
+      expect((await settled()).budget).toBe(FAR_GPU_BUDGET_BYTES_BY_TIER.high);
+      reportAt(stats, memoryBudgetBytes({ lighting: 'high' }, 'farGpu', null));
+      tell();
+      expect((await settled()).budget).toBe(FAR_GPU_BUDGET_BYTES_BY_TIER.high);
+    } finally {
+      w.close();
+    }
+  }, 120_000);
+
+  it('a report carries the bytes only as a positive number, never into scripts’ stats', () => {
+    const stats = new EngineStatsHolder(() => 0);
+    reportAt(stats, 3 * 2 ** 30);
+    expect(stats.farGpuBytes()).toBe(3 * 2 ** 30);
+    expect('farGpuBudgetBytes' in stats.now()).toBe(false);
+    for (const bad of [0, -5, Number.NaN]) {
+      reportAt(stats, bad);
+      expect(stats.farGpuBytes()).toBeNull();
+    }
+    expect(farGpuBytesOfReport({ farGpuBudgetBytes: '9' })).toBeNull();
+  });
 });

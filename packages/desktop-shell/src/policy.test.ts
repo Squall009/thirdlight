@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { machineMemoryFromQuery } from '@thirdlight/shared';
 import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_SCHEME_PRIVILEGES, GAME_URL, gameUrlFor, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
 
 const key = (k: string, mods: Partial<{ alt: boolean; control: boolean; meta: boolean; shift: boolean }> = {}, type = 'keyDown') => ({ type, key: k, alt: false, control: false, meta: false, shift: false, ...mods });
@@ -45,12 +46,14 @@ describe('policy: what the desktop window lets through', () => {
 
 describe("the game's URL and the machine's memory", () => {
   const GIB = 2 ** 30;
-  it('carries only the system memory, rounded down to a power-of-two GiB; nothing when unknown; never a GPU field', () => {
-    expect(gameUrlFor(16 * GIB)).toBe(`${GAME_URL}?sysmem=16`);
-    // A 15.8 GiB report (memory the firmware keeps) and a 24 GiB one round down.
-    expect(gameUrlFor(15.8 * GIB)).toBe(`${GAME_URL}?sysmem=8`);
-    expect(gameUrlFor(24 * GIB)).toBe(`${GAME_URL}?sysmem=16`);
+  it('carries only the system memory, bucketed with the margin to a power-of-two GiB; nothing when unknown; never a GPU field', () => {
+    // What an operating system reports of installed sizes (firmware and graphics keep some) lifts to the size; odd sizes go below.
+    const table: ReadonlyArray<readonly [number, number]> = [[7.6, 8], [7.7, 8], [7.8, 8], [8, 8], [12, 8], [13.9, 16], [15.8, 16], [16, 16], [24, 16], [31.3, 32], [32, 32], [63.7, 64], [64, 64], [125.7, 128], [1, 1]];
+    for (const [gib, sysmem] of table) expect(gameUrlFor(gib * GIB), `${gib} GiB`).toBe(`${GAME_URL}?sysmem=${sysmem}`);
     expect(gameUrlFor(64 * GIB + 12345)).toBe(`${GAME_URL}?sysmem=64`);
+    // The page's own reading rounds down strictly (a hand-written field gets no margin).
+    expect(machineMemoryFromQuery('?sysmem=15&gpumem=11')).toEqual({ systemGiB: 8, gpuGiB: 8 });
+    expect(machineMemoryFromQuery(new URL(gameUrlFor(15.8 * GIB)).search)).toEqual({ systemGiB: 16 });
     for (const unknown of [null, Number.NaN, 0, 0.5 * GIB]) expect(gameUrlFor(unknown)).toBe(GAME_URL);
     const u = new URL(gameUrlFor(32 * GIB));
     expect([...u.searchParams.keys()]).toEqual(['sysmem']);

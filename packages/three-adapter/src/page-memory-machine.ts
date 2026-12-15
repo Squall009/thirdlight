@@ -6,7 +6,8 @@
  * - The system's memory: the page's `?sysmem=` (the desktop shell's report, or a web export's link), else the
  *   browser's coarse `navigator.deviceMemory`, else the 8 GB floor machine. A discrete GPU's dedicated memory only from
  *   `?gpumem=`. Both bucketed again here (shared `machineMemoryFromQuery`).
- * - A player's "texture memory" setting lowers the scale, and raises it only where the page was told nothing.
+ * - A player's "texture memory" setting lowers the scale, and raises it only where the figure its GPU is judged by
+ *   was not told (a discrete GPU's `?gpumem=`, any other's `?sysmem=`: project-model `playerMayRaise`).
  * - An out-of-memory error from a pool's array creation, or a lost device, stops the scale at 1 for the rest of the
  *   page (the pools shrink in the background, never dropped); after a lost device the tab's next start is at 1 too
  *   (a `sessionStorage` flag, never `localStorage` or a save).
@@ -49,7 +50,7 @@ export interface PageMemoryDiagnostics {
 export class PageMemory {
   private readonly systemGiB: number;
   private readonly gpuGiB: number | undefined;
-  private readonly reported: boolean;
+  private readonly systemReported: boolean;
   private gpuClass: DeviceGpuClass | null = null;
   private player: number | undefined;
   private stoppedBy: MemoryStop | null;
@@ -59,7 +60,7 @@ export class PageMemory {
     const hint = o.deviceMemory === undefined ? null : (bucketMemoryGiB(o.deviceMemory) ?? 1);
     this.systemGiB = told.systemGiB ?? hint ?? 8;
     this.gpuGiB = told.gpuGiB;
-    this.reported = told.systemGiB !== undefined || told.gpuGiB !== undefined;
+    this.systemReported = told.systemGiB !== undefined;
     this.stoppedBy = o.session?.getItem(MEMORY_FLOOR_SESSION_KEY) === '1' ? 'lost-before' : null;
   }
 
@@ -81,7 +82,7 @@ export class PageMemory {
   /** The figure the memory table reads (null: the floor table: not fixed yet, or stopped). */
   machine(): MachineMemory | null {
     if (this.gpuClass === null || this.stoppedBy !== null) return null;
-    return { systemGiB: this.systemGiB, ...(this.gpuGiB !== undefined ? { gpuGiB: this.gpuGiB } : {}), gpuClass: this.gpuClass, ...(this.reported ? { reported: true } : {}), ...(this.player !== undefined ? { player: this.player } : {}) };
+    return { systemGiB: this.systemGiB, ...(this.gpuGiB !== undefined ? { gpuGiB: this.gpuGiB } : {}), gpuClass: this.gpuClass, ...(this.systemReported ? { systemReported: true } : {}), ...(this.player !== undefined ? { player: this.player } : {}) };
   }
 
   /** The scale at a tier now (1: the floor). */

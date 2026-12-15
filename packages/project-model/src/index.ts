@@ -1261,6 +1261,7 @@ export {
   memoryBudgetBytes,
   memoryBudgetOn,
   memoryScale,
+  playerMayRaise,
   gpuTarget,
   largestTransientBytes,
   MEMORY_SCALED_IDS,

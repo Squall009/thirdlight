@@ -38,4 +38,17 @@ describe('the scaled memory rows', () => {
     }
     expect(found).toEqual([]);
   });
+
+  it("never reach the simulation: no runtime source or sim-protocol file names the machine figure, only the page's bytes", () => {
+    const root = process.cwd();
+    const NAMES = ['MachineMemory', 'MachineMemoryFigures', 'memoryScale', 'memoryBudgetOn', 'gpuTarget', 'playerMayRaise', 'PageMemory', 'machineMemoryFromQuery', 'MACHINE_MEMORY_URL_PARAMS'];
+    const files = [...sources(join(root, 'packages', 'runtime', 'src')), ...['sim-protocol.ts', 'sim-worker.ts', 'sim-worker-commands.ts'].map((f) => join(root, 'packages', 'game-host', 'src', f))];
+    const found = [];
+    for (const f of files) {
+      const text = readFileSync(f, 'utf8');
+      for (const name of NAMES) if (new RegExp(`\\b${name}\\b`).test(text)) found.push(`${f.slice(root.length + 1)}: ${name}`);
+    }
+    expect(files.length).toBeGreaterThan(50);
+    expect(found).toEqual([]);
+  });
 });

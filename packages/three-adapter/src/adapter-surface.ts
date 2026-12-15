@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import type { EnvironmentBlendView } from '@thirdlight/runtime';
+import { memoryBudgetBytes } from '@thirdlight/project-model';
 
 import { adapterDiagnostics } from './adapter-diagnostics';
 import type { AdapterFrame } from './adapter-frame';
@@ -130,6 +131,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     qualityLevel: (): QualityLevel => p.qualityControl.level().id,
     qualityLevelSettings: () => p.qualityControl.level(),
     pageMemory: () => p.qualityControl.memory,
+    farGpuBudgetBytes: () => memoryBudgetBytes(p.qualityControl.level(), 'farGpu', p.qualityControl.memory.machine()),
     materialLibrary: () => p.materials.library,
     underwaterEye: () => p.materials.library?.fluid.underwater.eye ?? null,
     qualityFrameRateCap: () => p.qualityControl.level().frameRateCap ?? null,

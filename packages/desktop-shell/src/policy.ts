@@ -13,8 +13,9 @@ export const GAME_HOST = 'game';
 export const GAME_URL = `${GAME_SCHEME}://${GAME_HOST}/index.html`;
 
 /**
- * The game's URL with what the shell reports of the machine's memory: the system's (`os.totalmem()`, bytes) rounded down
- * to a power-of-two GiB, as the one query field `sysmem` (null or unreadable: none). Nothing else of the machine crosses:
+ * The game's URL with what the shell reports of the machine's memory: the system's (`os.totalmem()`, bytes) bucketed to
+ * a power-of-two GiB with the reporter's margin (shared `bucketSystemMemoryGiB`: 15.8 GiB reads as 16, 12 as 8), as the
+ * one query field `sysmem` (null or unreadable: none). Nothing else of the machine crosses:
  * Electron's GPU report (`app.getGPUInfo`, Chromium's GPUInfo on the pinned release) carries no dedicated GPU memory
  * figure, so the shell sends no `gpumem`, and the load never waits on it. No GPU name, vendor or driver.
  */

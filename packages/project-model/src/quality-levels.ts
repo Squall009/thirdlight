@@ -491,7 +491,8 @@ export function levelVoxels(level: Pick<QualityLevelConfig, 'lighting' | 'voxelR
     relief: level.voxelRelief ?? RELIEF_STEPS_BY_TIER[tier],
     farField: level.voxelFarField ?? FAR_FIELD_BY_TIER[tier],
     farError: level.voxelFarError ?? FAR_ERROR_PIXELS_BY_TIER[tier],
-    // The far field selects where the world runs (the simulation's realm holds no machine figure): the floor.
+    // The floor: the far field selects where the world runs, which holds no machine figure; the page's scaled bytes
+    // reach it beside the quality id (`resolveVoxelWorld`'s `farGpuBytes`).
     farGpuBudget: memoryBudgetBytes(level, 'farGpu'),
     farFineHoldM: FAR_FINE_HOLD_M_BY_TIER[tier],
     propCellsLevel: PROP_CELLS_LEVEL_BY_TIER[tier],
@@ -994,10 +995,21 @@ export const MEMORY_SCALED_IDS = ['textures', 'voxelMaterials', 'farGpu', 'impos
 export type MemoryScaledId = (typeof MEMORY_SCALED_IDS)[number];
 const isScaled = (id: MemoryBudgetId): id is MemoryScaledId => (MEMORY_SCALED_IDS as readonly MemoryBudgetId[]).includes(id);
 
-/** The most a scaled budget grows past its floor (a 24 GB card at high reaches it; nothing is grown by probing). */
+/**
+ * The most a scaled budget grows past its floor, and what a player's "texture memory" may ask where the figure the GPU
+ * is judged by was not reported. At high a machine reaches it only with about 16.4 GiB of GPU target (a card reporting
+ * 22 GiB or more); the desktop shell reports no GPU memory, so a discrete card there needs 256 GB of system memory
+ * (an eighth of it assumed) or the player's setting. Nothing is grown by probing.
+ */
 export const MEMORY_SCALE_MAX = 4;
-/** The dedicated memory a discrete GPU is taken to have when its platform says nothing of it (GiB). */
+/** The least dedicated memory a discrete GPU is taken to have when its platform says nothing of it (GiB). */
 export const DISCRETE_ASSUMED_GIB = 4;
+/**
+ * The share of the system's memory a discrete GPU that reports nothing is taken to have past {@link DISCRETE_ASSUMED_GIB}:
+ * an eighth, low on purpose, since a budget past the card's memory spills into shared memory on Windows without an
+ * out-of-memory error (slow, never refused).
+ */
+const DISCRETE_ASSUMED_SYSTEM_SHARE = 1 / 8;
 /** The share of a discrete GPU's dedicated memory the game's GPU budgets may take (the rest: the browser, the desktop, other apps). */
 const DISCRETE_SHARE = 0.75;
 /** The system memory the low tier's floor is designed to (GiB): `LOW_MEMORY_BUDGET_MIB`'s 8 GB machine. */
@@ -1007,17 +1019,27 @@ const GIB = 1024 * MIB;
 /**
  * What a page knows of its machine's memory, fixed before its first GPU pool is made. `systemGiB`: the system's memory
  * (the desktop shell's figure, a web page's `navigator.deviceMemory`, absent: the floor machine's 8); `gpuGiB`: a
- * discrete GPU's dedicated memory where the platform reports it; `gpuClass`: the adapter's class
- * (`deviceGpuClassOf`). `reported`: the figures came from the platform's own report (the desktop shell's query
- * fields), not the browser's coarse hint. `player`: a player's "texture memory" setting (a scale 1 to
- * {@link MEMORY_SCALE_MAX}): it may always lower the scale, and raise it only where nothing was reported.
+ * discrete GPU's dedicated memory, only ever from the platform's report; `gpuClass`: the adapter's class
+ * (`deviceGpuClassOf`). `systemReported`: `systemGiB` came from the platform's own report (the desktop shell's query
+ * field), not the browser's coarse hint. `player`: a player's "texture memory" setting (a scale 1 to
+ * {@link MEMORY_SCALE_MAX}): it may always lower the scale, and raise it only where the figure the GPU's class is
+ * judged by was not reported (a discrete GPU's `gpuGiB`, any other class's `systemGiB`): see {@link playerMayRaise}.
  */
 export interface MachineMemory {
   readonly systemGiB?: number;
   readonly gpuGiB?: number;
   readonly gpuClass: DeviceGpuClass;
-  readonly reported?: boolean;
+  readonly systemReported?: boolean;
   readonly player?: number;
+}
+
+/**
+ * Whether a player's "texture memory" may raise the scale past the machine's own: reported is per figure, so a
+ * discrete GPU with no dedicated memory reported may (only a card with the memory should), as may a shared one whose
+ * system memory is the browser's hint.
+ */
+export function playerMayRaise(machine: MachineMemory): boolean {
+  return machine.gpuClass === 'discrete' ? machine.gpuGiB === undefined : machine.systemReported !== true;
 }
 
 /** Classes whose GPU memory is the system's (an unknown adapter is taken as one: the safer guess). */
@@ -1029,12 +1051,12 @@ const LOW_FLOOR_GPU_BYTES = gpuSum(MEMORY_BUDGET_BY_TIER.low.entries, () => true
 /**
  * The GPU memory the game's budgets may take on a machine (bytes): on a GPU sharing the system's memory, the floor's
  * own share of its 8 GB machine (the low tier's GPU budgets over 8 GiB) of the system's memory, so the floor machine
- * gets exactly the floor; on a discrete GPU three quarters of its dedicated memory, else of
- * {@link DISCRETE_ASSUMED_GIB}; on a software adapter the low floor.
+ * gets exactly the floor; on a discrete GPU three quarters of its dedicated memory, or where none is reported of the
+ * larger of {@link DISCRETE_ASSUMED_GIB} and an eighth of the system's; on a software adapter the low floor.
  */
 export function gpuTarget(machine: MachineMemory): number {
   if (machine.gpuClass === 'software') return LOW_FLOOR_GPU_BYTES;
-  if (machine.gpuClass === 'discrete') return DISCRETE_SHARE * (machine.gpuGiB ?? DISCRETE_ASSUMED_GIB) * GIB;
+  if (machine.gpuClass === 'discrete') return DISCRETE_SHARE * (machine.gpuGiB ?? Math.max(DISCRETE_ASSUMED_GIB, DISCRETE_ASSUMED_SYSTEM_SHARE * (machine.systemGiB ?? FLOOR_SYSTEM_GIB))) * GIB;
   return ((machine.systemGiB ?? FLOOR_SYSTEM_GIB) / FLOOR_SYSTEM_GIB) * LOW_FLOOR_GPU_BYTES;
 }
 
@@ -1066,7 +1088,7 @@ export function memoryScale(tier: LightingTier, machine?: MachineMemory | null):
   const own = machine.gpuClass === 'software' ? 1 : clamp((gpuTarget(machine) - fixed) / (scaled + TRANSIENT_SHARE * floorOf(tier, 'voxelMaterials')));
   const player = machine.player;
   if (player === undefined || !Number.isFinite(player)) return own;
-  return machine.reported === true ? Math.min(own, clamp(player)) : clamp(player);
+  return playerMayRaise(machine) ? clamp(player) : Math.min(own, clamp(player));
 }
 
 /** The most a scaled budget can use at a level, whatever the machine (null: no bound of its own). */

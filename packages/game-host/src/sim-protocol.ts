@@ -10,7 +10,7 @@
  * worker_threads Worker carry the same messages (`SimEndpoint`).
  */
 import type {
-  BehaviorStats,
+  EngineStatsReport,
   ActionFrame,
   AudioCommand,
   AnimatorPose,
@@ -135,8 +135,11 @@ export type SimCommand =
   | { readonly op: 'setCameraViewport'; readonly width: number; readonly height: number }
   /** The view the UI is drawn over (`ctx.ui.view()`). */
   | { readonly op: 'setUiView'; readonly width: number; readonly height: number; readonly pixelRatio: number }
-  /** The page's frame statistics (`ctx.stats`), once per stats window. */
-  | { readonly op: 'setStats'; readonly stats: BehaviorStats }
+  /**
+   * The page's frame statistics (`ctx.stats`), once per stats window, with the far field's GPU bytes the page holds to
+   * on its machine beside the quality id (absent: the tier's floor; never the machine's figure itself).
+   */
+  | { readonly op: 'setStats'; readonly stats: EngineStatsReport }
   /** The game's frame-rate cap set on the page (a player's setting, the UI): what `ctx.display` reads. */
   | { readonly op: 'setFrameRateCap'; readonly fps: number | null }
   // A debug command call, queued in the worker's runtime for its next step.

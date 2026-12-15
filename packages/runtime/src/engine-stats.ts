@@ -71,6 +71,27 @@ export function programsStateOfReport(v: unknown): ProgramsState {
   return PROGRAMS_STATES.find((s) => s === p) ?? 'settled';
 }
 
+/**
+ * The far field's GPU budget the page holds to on its machine (bytes), as its reports carry it beside the quality id
+ * (`farGpuBudgetBytes`, read here only, never by scripts): the page's `farGpu` memory row, scaled by the machine
+ * figure only the page knows. Absent or not a positive number: null (the tier's floor).
+ */
+export function farGpuBytesOfReport(v: unknown): number | null {
+  const b = (v as { farGpuBudgetBytes?: unknown } | null)?.farGpuBudgetBytes;
+  return typeof b === 'number' && Number.isFinite(b) && b > 0 ? b : null;
+}
+
+/** Reported stats as they go to a simulation in a worker: checked, with the far field's GPU bytes kept beside the quality id. */
+export type EngineStatsReport = BehaviorStats & { readonly farGpuBudgetBytes?: number };
+
+/** Reported stats checked for a simulation in a worker ({@link engineStatsOf}), the far bytes kept (null: not stats). */
+export function engineStatsReportOf(v: unknown): EngineStatsReport | null {
+  const s = engineStatsOf(v);
+  if (s === null) return null;
+  const far = farGpuBytesOfReport(v);
+  return far === null ? s : Object.freeze({ ...s, farGpuBudgetBytes: far });
+}
+
 /** What `scene_ready_timeout` names when the programs were the last wait. */
 export const PROGRAMS_WAIT = 'programs';
 
@@ -164,6 +185,7 @@ export class EngineStatsHolder {
   private settledAt: number | null = null;
   private reports = 0;
   private programs: ProgramsState = 'settled';
+  private farGpu: number | null = null;
   readonly lighting: BehaviorLighting;
   /** The reports so far and the light round the camera in the last ({@link NearLightReport}). */
   readonly nearLight: NearLightReport;
@@ -208,11 +230,17 @@ export class EngineStatsHolder {
     if (s.lighting.settled && !this.current.lighting.settled) this.settledAt = this.stepIndex();
     this.current = s;
     this.programs = programsStateOfReport(v);
+    this.farGpu = farGpuBytesOfReport(v);
     this.reports++;
     return true;
   }
 
   now(): BehaviorStats {
     return this.current;
+  }
+
+  /** The far field's GPU bytes the last report carried (null: none, the tier's floor). */
+  farGpuBytes(): number | null {
+    return this.farGpu;
   }
 }

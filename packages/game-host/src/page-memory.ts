@@ -4,9 +4,7 @@
  * `MEMORY_BUDGET_BY_TIER` with the cache-like GPU rows scaled by the machine
  * figure the adapter's diagnostics carry), the bytes its system holds now
  * against its budget, its floor and scale, and the page and GPU sums against
- * the target (the machine's GPU target where it has one). The far field's GPU
- * row stays at its floor: the far field selects in the simulation's realm,
- * which is told nothing of the machine. Each number is the system's own count, read where it already is:
+ * the target (the machine's GPU target where it has one). Each number is the system's own count, read where it already is:
  * the voxel streamers' and the physics memory through the threads'
  * resident-bytes registries (the simulation worker posts its reading with
  * each tick), the texture streamer's, the scene streaming's, the probes' and
@@ -14,7 +12,8 @@
  * bytes are its views' registry reading). A budget whose system keeps no count on the
  * page reads null, never a guess.
  */
-import { MEMORY_BUDGET_BY_TIER, memoryBudgetOn, type FrameBudget, type MachineMemory, type MemoryBudgetEntry } from '@thirdlight/runtime';
+import { memoryBudgetOn, type MachineMemory } from '@thirdlight/project-model';
+import { MEMORY_BUDGET_BY_TIER, type FrameBudget, type MemoryBudgetEntry } from '@thirdlight/runtime';
 
 type LightingTier = FrameBudget['tier'];
 import type { MemoryBudgetId, ResidentReading } from '@thirdlight/shared';
@@ -87,9 +86,8 @@ export function memoryReport(tier: LightingTier, readings: readonly ResidentRead
     const s = seen[e.id];
     const resident = s?.resident ?? fromThreads(e.id);
     const least = floor.entries[i]!.bytes;
-    const bytes = e.id === 'farGpu' ? least : e.bytes;
-    const budget = s?.budget ?? bytes;
-    return { id: e.id, label: e.label, side: e.side, resident, budget, floor: least, scale: least > 0 ? bytes / least : 1, use: resident !== null && budget > 0 ? resident / budget : null };
+    const budget = s?.budget ?? e.bytes;
+    return { id: e.id, label: e.label, side: e.side, resident, budget, floor: least, scale: least > 0 ? e.bytes / least : 1, use: resident !== null && budget > 0 ? resident / budget : null };
   });
   const side = (which: 'page' | 'gpu'): ProfileMemorySide => {
     const of = rows.filter((r) => r.side === which);

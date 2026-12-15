@@ -241,7 +241,7 @@ export { MODULE_IDS, PORT_MODULE_IDS, type EngineModuleId } from '@thirdlight/pr
 // The character capsule's default and ranges (the editor draws and edits it).
 export { CAPSULE_LIMITS, controllerCapsuleOf } from '@thirdlight/project-model';
 // The frame budget per tier (the game host's profile compares each category's use with it).
-export { FRAME_BUDGET_BY_TIER, frameBudgetMs, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, type GpuPassCategory, GPU_PASS_RING_CATEGORY, GPU_PASS_RINGS, type GpuPassRing, GPU_PASS_POST_STAGES, type GpuPassPostStage, MEMORY_BUDGET_BY_TIER, memoryBudgetOn, memoryScale, type MachineMemory, PHYSICS_MEMORY_CAP_BYTES, type FrameBudget, type MemoryBudget, type MemoryBudgetEntry } from '@thirdlight/project-model';
+export { FRAME_BUDGET_BY_TIER, frameBudgetMs, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, type GpuPassCategory, GPU_PASS_RING_CATEGORY, GPU_PASS_RINGS, type GpuPassRing, GPU_PASS_POST_STAGES, type GpuPassPostStage, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, type FrameBudget, type MemoryBudget, type MemoryBudgetEntry } from '@thirdlight/project-model';
 export { createTagQuery } from './behavior';
 export { audioDurationsFromAssetRows, capsuleHalfTotal, colliderSpecs3D, modelBoundsFromAssetRows, physics3DConfigOf, playerCapsuleOf, playerPhysicsOf, sceneEntitiesFromDocument, staticColliderOf3D, colliderShape3DOf, worldTransformsOf, type ColliderContext } from './scene-set';
 export type { ModelBounds } from './types';
@@ -433,7 +433,7 @@ export { DEFAULT_QUALITY_LEVELS, qualityLevelOf, qualityLevelsOf, type QualityLe
 // The simulation's step rate when a project sets none (project-model's).
 export { DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, hiddenStepHzOf, NET_LINK_DEFAULT_SEED, netLinkConditionsOf, type NetLinkConditions } from '@thirdlight/project-model';
 export { clampAlpha, previewFrameSeconds } from './frame-clock';
-export { BEHAVIOR_STATS_AUDIO, ENGINE_STATS_NONE, PROGRAMS_STATES, STATS_WINDOW_MS, engineStatsOf, programsStateOfReport, type ProgramsState } from './engine-stats';
+export { BEHAVIOR_STATS_AUDIO, ENGINE_STATS_NONE, PROGRAMS_STATES, STATS_WINDOW_MS, engineStatsOf, engineStatsReportOf, farGpuBytesOfReport, programsStateOfReport, type EngineStatsReport, type ProgramsState } from './engine-stats';
 export {
   MAX_FRAME_UI_EVENTS,
   UI_SECRET_MAX_CHARS,

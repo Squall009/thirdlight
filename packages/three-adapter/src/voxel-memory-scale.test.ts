@@ -5,7 +5,7 @@
  * once, the pool kept (retargeted, never made again). A counting renderer stands for the GPU, with error scopes.
  */
 import { describe, expect, it } from 'vitest';
-import { memoryBudgetBytes, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
+import { MEMORY_SCALE_MAX, memoryBudgetBytes, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
 
 import { MEMORY_FLOOR_SESSION_KEY, PageMemory, type SessionLike } from './page-memory-machine';
 import { createQualityControl } from './quality-control';
@@ -26,7 +26,7 @@ describe("the page's machine figure", () => {
     const told = new PageMemory({ search: '?sysmem=24&gpumem=12', deviceMemory: 8 });
     told.fix('discrete');
     told.fix('intel-integrated');
-    expect(told.machine()).toEqual({ systemGiB: 16, gpuGiB: 8, gpuClass: 'discrete', reported: true });
+    expect(told.machine()).toEqual({ systemGiB: 16, gpuGiB: 8, gpuClass: 'discrete', systemReported: true });
     const hint = new PageMemory({ search: '?sysmem=lots', deviceMemory: 4 });
     hint.fix('intel-integrated');
     expect(hint.machine()).toEqual({ systemGiB: 4, gpuClass: 'intel-integrated' });
@@ -34,6 +34,30 @@ describe("the page's machine figure", () => {
     none.fix('unknown');
     expect(none.machine()).toEqual({ systemGiB: 8, gpuClass: 'unknown' });
     expect(none.scale('low')).toBe(1);
+  });
+
+  it("lets a player's texture memory raise the scale only where the GPU's own figure was not told (per figure)", () => {
+    // The desktop shell's case: system memory told, no GPU memory: a discrete card's player may raise to the most.
+    const shell = new PageMemory({ search: '?sysmem=64' });
+    shell.fix('discrete');
+    expect(shell.machine()).toEqual({ systemGiB: 64, gpuClass: 'discrete', systemReported: true });
+    expect(shell.scale('high')).toBeCloseTo(1.4019, 3);
+    shell.setPlayer(MEMORY_SCALE_MAX);
+    expect(shell.scale('high')).toBe(MEMORY_SCALE_MAX);
+    // Its GPU memory told: the player only lowers.
+    const card = new PageMemory({ search: '?sysmem=64&gpumem=8' });
+    card.fix('discrete');
+    const own = card.scale('high');
+    card.setPlayer(MEMORY_SCALE_MAX);
+    expect(card.scale('high')).toBe(own);
+    card.setPlayer(1);
+    expect(card.scale('high')).toBe(1);
+    // A shared GPU whose system memory was told: the same.
+    const laptop = new PageMemory({ search: '?sysmem=16' });
+    laptop.fix('intel-integrated');
+    const lap = laptop.scale('low');
+    laptop.setPlayer(MEMORY_SCALE_MAX);
+    expect(laptop.scale('low')).toBe(lap);
   });
 
   it("takes a player's texture memory, and stops at the floor once: a lost device for the tab's next start too", () => {
@@ -62,13 +86,18 @@ describe("the page's machine figure", () => {
       { project: { quality: 'high' }, memory: (changed) => new PageMemory({ search: '?gpumem=24', changed }) },
     );
     const floor = memoryBudgetBytes({ lighting: 'high' }, 'textures');
+    const FAR_GPU_FLOOR = memoryBudgetBytes({ lighting: 'high' }, 'farGpu');
     expect(budgets).toEqual([floor]);
     control.setDevice({ api: 'webgpu', vendor: 'nvidia' });
     expect(budgets).toEqual([floor, memoryBudgetBytes({ lighting: 'high' }, 'textures', control.memory.machine())]);
     expect(budgets[1]).toBeGreaterThan(floor);
     expect(control.diagnostics().memory.scale).toBeGreaterThan(1);
+    // The far field's bytes the page tells the simulation (the adapter's farGpuBudgetBytes): scaled, then the floor after a stop.
+    const farOf = (): number => memoryBudgetBytes(control.level(), 'farGpu', control.memory.machine());
+    expect(farOf()).toBeGreaterThan(FAR_GPU_FLOOR);
     control.memory.stop('out-of-memory');
     expect(budgets[2]).toBe(floor);
+    expect(farOf()).toBe(FAR_GPU_FLOOR);
   });
 });
 
