@@ -54,6 +54,7 @@ import type { VolumeBounceMeans } from './voxel-light-volume-colours';
 import { MEAN_UNKNOWN, VoxelMaterialMeans, type MeansPair } from './voxel-material-means';
 import type { LevelCopyRenderer } from './region-texture';
 import { VoxelMapPool } from './voxel-map-pool';
+import { MaterialWrites, type MaterialWrite } from './voxel-material-writes';
 import { MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
 import { MAP_FILE_UNLISTED, openFile, slotFileEdge, slotFilePlan, subsetOf, type DecodedLevels, type SlotFilePlan, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
 import { VOXEL_LAYER_NO_HEIGHT, VOXEL_SLOT_STRIDE } from './voxel-surface-sets';
@@ -135,15 +136,6 @@ export interface VoxelRefusedTexture {
   readonly reason: SlotFileRefusal;
 }
 
-/** A level waiting to be written into a slot. */
-interface Write {
-  readonly key: number;
-  readonly slot: number;
-  readonly ask: number;
-  readonly level: number;
-  readonly data: Uint8Array;
-}
-
 /** A slot's load in flight: when it last made progress (the page's clock). */
 interface Load {
   readonly key: number;
@@ -162,7 +154,6 @@ class MapState {
   /** By texture key, the voxel ids naming it for this map (whose table values follow its slot). */
   readonly users = new Map<number, number[]>();
   readonly loads = new Map<number, Load>();
-  writes: Write[] = [];
   residency: MaterialResidency;
   pool: VoxelMapPool;
 
@@ -190,7 +181,6 @@ class MapState {
     this.pool = new VoxelMapPool(this.map, edge, opts.slots);
     this.residency = new MaterialResidency(opts);
     this.loads.clear();
-    this.writes = [];
     this.plans.clear();
   }
 
@@ -245,6 +235,8 @@ const UPLOAD_WINDOW_MS = 1000;
 
 export class VoxelMaterialPool {
   private readonly maps: Record<VoxelTextureMap, MapState>;
+  /** The decoded levels waiting to be written, every map. */
+  private readonly writes = new MaterialWrites();
   private residencyOpts: ResidencyOptions;
   /** The slots' edge now (0: no file opened yet) and their count a map. */
   private edge = 0;
@@ -304,7 +296,10 @@ export class VoxelMaterialPool {
     this.residencyOpts = { ...this.residencyOpts, slots: this.slots };
     for (const map of VOXEL_TEXTURE_MAPS) {
       if (first) this.maps[map].first(edge, this.slots);
-      else this.maps[map].remake(edge, this.residencyOpts);
+      else {
+        this.maps[map].remake(edge, this.residencyOpts);
+        this.writes.clear(map);
+      }
     }
     this.markAll();
     if (first) return false;
@@ -549,7 +544,7 @@ export class VoxelMaterialPool {
   /** A slot let go: its load and pending writes dropped (a late result for it is ignored), nothing drawn from it. */
   private drop(s: MapState, slot: number): void {
     s.loads.delete(slot);
-    s.writes = s.writes.filter((w) => w.slot !== slot);
+    this.writes.dropSlot(s.map, slot);
     s.pool.clear(slot);
   }
 
@@ -610,7 +605,7 @@ export class VoxelMaterialPool {
         // The decoded levels are largest first: queued smallest first, so the slot's levels stay whole from its limit down.
         for (let i = g.length - 1; i >= 0; i--) {
           const m = t.mipmaps[i]!;
-          s.writes.push({ key, slot, ask, level: g[i]! + plan.offset, data: new Uint8Array(m.data.buffer, m.data.byteOffset, m.data.byteLength).slice() });
+          this.writes.push({ map: s.map, key, slot, ask, level: g[i]! + plan.offset, data: new Uint8Array(m.data.buffer, m.data.byteOffset, m.data.byteLength).slice() });
           load.writesLeft++;
         }
         t.dispose();
@@ -620,31 +615,26 @@ export class VoxelMaterialPool {
     })().catch(() => this.fail(s, key, slot));
   }
 
-  /** Queued levels written within the frame's bytes (at least one), the maps taken in turn. */
+  /** Queued levels written within the frame's bytes (see {@link MaterialWrites.drain}). */
   private upload(renderer: LevelCopyRenderer, budget: number, now: number): void {
-    let spent = 0;
-    for (let any = true; any && (spent === 0 || spent < budget); ) {
-      any = false;
-      for (const map of VOXEL_TEXTURE_MAPS) {
-        const s = this.maps[map];
-        const w = s.writes[0];
-        if (w === undefined || (spent > 0 && spent + w.data.byteLength > budget)) continue;
-        s.writes.shift();
-        any = true;
-        const load = s.loads.get(w.slot);
-        if (load === undefined || load.ask !== w.ask) continue;
-        spent += s.pool.write(renderer, w.slot, w.level, w.data);
-        this.uploads++;
-        this.recent.push(now);
-        this.mark(s, w.key);
-        load.writesLeft--;
-        if (load.groupsLeft === 0 && load.writesLeft === 0) {
-          s.loads.delete(w.slot);
-          s.residency.loaded(w.key, w.slot);
-        }
-      }
+    this.uploadBytes += this.writes.drain(budget, (w) => this.write(renderer, w, now));
+  }
+
+  /** One queued level written into its slot (0: its load was let go); the slot loaded once its last level is in. */
+  private write(renderer: LevelCopyRenderer, w: MaterialWrite, now: number): number {
+    const s = this.maps[w.map];
+    const load = s.loads.get(w.slot);
+    if (load === undefined || load.ask !== w.ask) return 0;
+    const bytes = s.pool.write(renderer, w.slot, w.level, w.data);
+    this.uploads++;
+    this.recent.push(now);
+    this.mark(s, w.key);
+    load.writesLeft--;
+    if (load.groupsLeft === 0 && load.writesLeft === 0) {
+      s.loads.delete(w.slot);
+      s.residency.loaded(w.key, w.slot);
     }
-    this.uploadBytes += spent;
+    return bytes;
   }
 
   /** The arrays let go (the page's draws went, or the slot size changed). */
@@ -654,7 +644,7 @@ export class VoxelMaterialPool {
       s.pool.dispose();
       s.residency.clear();
       s.loads.clear();
-      s.writes = [];
+      this.writes.clear(map);
     }
   }
 }
