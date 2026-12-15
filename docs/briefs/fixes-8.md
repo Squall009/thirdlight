@@ -1,0 +1,13 @@
+# Fix batches 8a and 8 — TOP Reborn W19, W17, S1, W20-A
+
+Owner 2026-12-16 (register row; `gap-triage-2026-12-16.md`). The reviewer's rules T1–T10 in the triage page are binding.
+8a ships alone first; 8 follows on a fresh branch. Lean: one `tools/gate.sh check` before each merge.
+
+| Row | Request | Builds (rules) | State |
+|---|---|---|---|
+| 8a.1 | W19 (P0): script part writes refused in Play and exports | T1, T2: `partFor` on v5 model fact rows; test through the real builder, validator and page path | not started |
+| 8.1 | W17: part LODs at first import | T3, T4: `importAssets {…, partFor}`; per-file reject; new files only | not started |
+| 8.2 | S1: coarse browser/OS on `ctx` | T5, T6: `ctx.system`, shared classifier, "other" in every Play, "desktop" in desktop exports, recording header | not started |
+| 8.3 | W20-A: instance sets cost only what is in view | T7 profile + counts first, then T8–T10 in the profile's order | not started |
+
+Internal calls (one line each):
