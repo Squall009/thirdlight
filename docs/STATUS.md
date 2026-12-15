@@ -92,6 +92,7 @@ The owner reviews by building in the game folders; a problem comes back as a gam
 | 58 | Desktop export (Electron): Windows, Linux, Steam Deck — `docs/plan-phase-58.md` | DONE + MERGED + DEPLOYED 2026-12-13 (4ecb7781, one check: 1 red fixed, green); Electron 45.7.0; builds ~160 MB Windows, ~125 MB Linux + game; launch on devices unverified |
 | F5 | Fix batch 5 (owner 2026-12-13): TOP Reborn's pad/keyboard focus (U11–U13), axis glyph text, decals reporting what they mark, exports needing WebGPU — `docs/briefs/fixes-5.md` | DONE + MERGED + DEPLOYED 2026-12-13 (f8da12ca, one check green); P5 decal and P6 export ground not reproduced as engine faults (P6: their test routing aborted the voxel workers; now reported) |
 | F6 | Fix batch 6 (owner 2026-12-14): TOP Reborn's UI forms (U5), seams (U6), clip and scroll (U7), master/voice volume (U8), drag and drop (U9), atlas images (U10), driver uiValues (T1) — `docs/briefs/fixes-6.md` | DONE + merged + deployed 2026-12-14 (dacf1688) |
+| F7 | Fix batch 7 (owner 2026-12-15): kit pieces moving with the camera (W11), camera vs barriers (W10), job ids (W9), Problems clear (P5), pad button style (I-8), Play decals (D1) — `docs/briefs/fixes-7.md` | building |
 | — | Engine verdict (owner request) — `docs/verdict-2026-10-04.md` | 2026-10-04: keep; the owner resumed feature phases with 28b; open D153, D156 |
 
 Phases 0–43 are owner look pending where visual or audible (see above). A row's open D-rows are the ones it named;
