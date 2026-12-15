@@ -394,11 +394,46 @@ checks. Disk: the bench world's cache, kept.
   (`timeOrigin + now`, µs) so the page places the job span where it ran. The digest carries the list through the sim
   worker's `PoolQueues` (at most `LONGEST_JOBS_SHOWN` = 6), no new message.
 
+- 2026-12-15 (builder, 59.0, rule 2): **the owner's "about 30 s" was not `SCENE_READY_WAIT_S`.** At his session TOP's
+  director loaded `scene-argent` with `waitReady: false` (its `index.ts` at c28af31 / d92c157; waitReady came at
+  3e5a646, after I-7 was filed) and Argent is no start scene, so no ready wait ran and no `scene_ready_timeout` could
+  fire; the 30 s is the world streaming (I-7: ~25 s headless, queue full) plus the stalls (W12). Unproven on his
+  machine beyond that: no profile of that entry names a ready wait. On the demo the timeout does fire when the far
+  cache is being rebuilt (format 6 → 7: ~15 min here): it names **"the far field"** (`worldWaitAround`: the far
+  index never resolves while the cache builds, `firsts.index` null, 0 reads). Not built (it reverses the ready rule
+  "a far cache still being built holds this until it lands"): for the lead, D1550 — hold for the far field only once
+  its index is read; a cache under construction releases ready (unit: a far source whose `index()` stays pending →
+  ready true once near/collision are; one that resolves → waits for `firsts.drawn` as today). TOP now waits on ready,
+  so an editor Play after a world rebuild could hit it.
+- 2026-12-15 (builder, 59.0, before reading): demo `echo-watershed-survey`, editor Play on staging, WebGPU, Iris Xe,
+  1280×720, vsync (the display cap), one play each, far cache current (rebuilt first); load 5–35 (shared host).
+  Low at the project's own level (nothing written), high pinned in the page (`--pin-quality`: the demo's stored
+  presets are ids, which `setEnvironment` refuses, so the tier was not written); high needed a 12 GiB scope (7 GiB
+  OOM-killed the browser). Files `~/.cache/thirdlight-voxel-bench/play-start/demo-{low-switch-2,high}.json`. Bench
+  additions (no production path): play-start `--folder`, `--pin-quality`, `--switch`, long frames, animation-frame
+  gaps, the digest's longest jobs, the ready timeout's text (`play-quality-switch.ts`). Ready's own time is not
+  exposed to a bench (only "before 30 s": no timeout logged).
+- 2026-12-15 (builder, 59c.0 trace, rules 17/18): low → high → low in the same play (results below). **The long
+  freezes are programs built synchronously inside the draw** ("two-pass first render": 4.2 s and 2.1 s frames on the
+  way up, one 8.5 s frame on the way down) **plus, on the way down, the precompile holding the present until it gave
+  up at `PRECOMPILE_WAIT_MS`** (sampled running 2–18 s, `gaveUp` +1, `failed` +1; 20 of 169 frames drawn over 36 s,
+  9.9 s the longest stretch with none). The way up ran no precompile at all (runs unchanged), so its builds all landed
+  in frames. The material pool was disposed both ways (voxelMaterials 0 B after the switch, refilled 64 → 128 MiB in
+  ~14 s at low). Light volume and surface light stayed small (< 30 ms over each switch; no atlas span exists), the sun field
+  ~250 ms on the way down; the
+  static shadow map 139 ms up / 448 ms down (one 403 ms frame); re-derives 2.3 s of "voxel draws made" with the queue
+  at 252. **Why a level change rekeys (rule 17):** low caps shadow maps at 2048, high has no cap, so `setLimits`
+  replaces the casting suns (`replaceLight`: a map's size is fixed when made); three's `LightsNode.customCacheKey`
+  hashes `light.id`, so every lit material's program key changes; high also adds post stages (bloom, SSAO). Resizing
+  the existing light's shadow map in place (keeping its id) would leave the lit programs' keys alone. Rule 18: the
+  freeze is not `compileAsync`'s task alone (its sync part is outside the profiled spans); the builds in the draw come
+  first, so 59c.2 must make the switch want its precompile before the frame that draws the new state.
+
 ## Progress
 
 | Item | State |
 |---|---|
-| 59.0 | not started |
+| 59.0 | done — three.js 0.187.0 current; 30 s verdict: not the ready timeout (TOP had no ready wait then); demo's timeout names "the far field" while its cache rebuilds (D1550, for the lead); before reading, longest jobs and the 59c.0 quality trace in Results; bench `--folder`/`--pin-quality`/`--switch` |
 | 59a.1–59a.3 | 59a.1 done — the pool keeps the longest `workerUs` per kind, lane and level (`stats.longest`, `longestJobs`), the live queues and the profile digest's `counters.queues.longest` list them; replies carry `workerStartUs`; unit test on real workers (pool-longest-jobs.test.ts); a.2–a.3 not started |
 | 59d.1–59d.2 | not started |
 | 59c.0–59c.2 | not started |
@@ -408,7 +443,50 @@ checks. Disk: the bench world's cache, kept.
 
 ## Results
 
-None yet.
+### 59.0 before (demo, this host, a baseline only)
+
+Editor Play on staging, `echo-watershed-survey`, WebGPU on the Iris Xe, 1280×720 at the display cap (vsync), one cold
+play each (the editor's own view settled first), far cache current. Times are ms from the Play press. "Frame own ms" is
+the page's profiled own time a frame over the start (press to the near/far counts still 3 s). Shared host (load 5–35).
+
+| | low (project's level) | high (pinned in the page) |
+|---|---|---|
+| Play answered / first frame | 2,424 / 13,524 | 2,826 / 6,475 |
+| precompile at the start | 10,868–12,473 (1.6 s) | 5,659–6,197 (0.5 s) |
+| first chunk / textured / first far | 11,796 / 10,027 / 16,824 | 6,129 / 5,630 / 11,632 |
+| counts still (near/far/waiting) | 45,302 (100/537/0) | 84,157 (663/1,809/0) |
+| ready | before 30 s (no `scene_ready_timeout`); exact time not exposed | same |
+| page frames / own ms a frame (mean) | 334 / 104 | 692 / 64 |
+| frames over 100 / 250 ms; worst | 138 / 13; 1,149 (two-pass renders 792) | 67 / 8; 2,741 (unattributed) |
+| animation-frame gaps over 100 / 250 ms; worst | 161 / 18; 1,087 | 224 / 25; 12,774 at the settle |
+| first 30 frames' draw submit (sum / worst) | 1,591 / 897 | 158 / 59 |
+| watchdog stalls | 0 | 5 (last: slow 2.4 s, "voxel light volume") |
+| voxel workers / jobs done / queue-full refusals | 4 / 3,354 / 16 (queue at 256) | 4 / 13,290 / 40 (queue at 256) |
+| job run ms p50 / p95 (send to answer) | 8.4 / 259 | 3.4 / 136 |
+
+Longest worker job by kind / lane / level (59a.1; ms, jobs of that key):
+- low: derive/near/0 245 (718); mip/mip/1 224 (260); derive/mip/1 200 (145); derive/edit/0 123 (102);
+  voxel-cover/mip/0 100 (18); mip/mip/2 87 (34).
+- high: derive/near/0 152 (1,064); voxel-cover/mip/0 119 (282); seam/near/1 81 (744); derive/mip/1 76 (997);
+  derive/far/0 76 (2,178); mip/mip/1 76 (1,063).
+- In the same play after the switches: voxel-cover/mip/0 756 ms; derive/far/0 329 ms. Every listed kind is far over a
+  33 ms frame: level-0 derives, level-1 mips and derives, and the cover job (59a.3's cut and rule 7 must cover the cover
+  and mip kinds, not only load-time derives).
+
+### 59c.0 quality trace (demo, low → high → low in one play)
+
+| | low → high | high → low |
+|---|---|---|
+| control accepted after | 9.2 s (the page busy streaming) | 0.4 s |
+| counts still again | 11.8 s | 36.4 s |
+| frames drawn / profiled | 8 / 8 | 20 / 169 |
+| longest stretch with no drawn frame | 5.5 s | 9.9 s |
+| programs built in the draw ("two-pass first render") | 4,205 ms + 2,082 ms frames | one 8,505 ms frame |
+| precompile | none ran | ran, held ~20 s, gave up (`gaveUp` +1, `failed` +1) |
+| voxel material arrays | disposed (0 B 10 s after) | disposed, 0 → 64 → 107 → 128 MiB in ~14 s |
+| static shadow map | 139 ms | 448 ms (one 403 ms frame) |
+| voxel re-derives ("voxel draws made") | small | 2,310 ms over the switch, queue at 252 |
+| light volume, surface light, sun | surface light 29 ms, sun march 15 ms, light volume < 8 ms | sun march 113 ms, sun tiles 112 ms, sun copy 24 ms, light volume < 24 ms |
 
 ## 10. Left out, noted for later
 
