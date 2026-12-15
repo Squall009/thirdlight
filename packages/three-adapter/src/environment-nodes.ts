@@ -1050,8 +1050,13 @@ export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, 
       try {
         return draw();
       } finally {
-        r.setRenderTarget(target);
-        r.setMRT(mrt);
+        // The draw can let this compile go (a post stack rebuilt inside it disposes the stack whose pass this compiles
+        // into): its target is then not bound again, or every later frame would draw its last quad into that pass's
+        // target under another stack's outputs (a pipeline without the target's second output fails).
+        if (held) {
+          r.setRenderTarget(target);
+          r.setMRT(mrt);
+        }
       }
     },
     release,

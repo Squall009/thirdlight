@@ -133,6 +133,7 @@ export async function traceQualitySwitch(b: BenchApi, frame: () => Promise<PageF
   const sim = ((await diag(['runtime']))?.['runtime'] as { voxelWorlds?: Array<Record<string, any>> } | undefined)?.voxelWorlds?.find((x) => x['world'] === o.world);
   return {
     level,
+    startedAt: t0,
     sentMs,
     settledMs: settledAt,
     frames: frames.length,

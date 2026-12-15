@@ -381,8 +381,8 @@ try {
   if (PIN_QUALITY) await context.addInitScript({ content: `(() => { const u = new URL(location.href); if (u.searchParams.has('play') && !u.searchParams.has('quality')) { u.searchParams.set('quality', ${JSON.stringify(QUALITY)}); history.replaceState(history.state, '', u.href); } })();` });
   const page = await context.newPage();
   const errors: string[] = [];
-  page.on('console', (m) => void ((m.type() === 'error' || /external image/i.test(m.text())) && errors.push(`${m.type()} ${m.location().url.slice(0, 120)} ${m.text().slice(0, 300)}`)));
-  page.on('pageerror', (e) => void errors.push(`pageerror ${String(e.message).slice(0, 300)}`));
+  page.on('console', (m) => void ((m.type() === 'error' || /external image/i.test(m.text())) && errors.push(`${Date.now()} ${m.type()} ${m.location().url.slice(0, 120)} ${m.text().slice(0, 1200)}`)));
+  page.on('pageerror', (e) => void errors.push(`${Date.now()} pageerror ${String(e.message).slice(0, 300)}`));
   // Each play from the editor opened again (the browser's caches kept): the preview is pinned over the page at the
   // viewport's size, and the Scene view settles first (its own streaming is not Play's start), at most two minutes.
   const plays: Record<string, unknown>[] = [];
@@ -398,7 +398,8 @@ try {
   }
   result['editorSettledMs'] = settledMs;
   result['plays'] = plays;
-  result['pageErrors'] = errors.slice(0, 20);
+  result['pageErrors'] = errors.slice(0, 400);
+  result['pageErrorCount'] = errors.length;
 } catch (e) {
   result['error'] = String(e instanceof Error ? (e.stack ?? e.message) : e).slice(0, 1500);
   console.error(result['error']);
