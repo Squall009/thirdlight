@@ -28,7 +28,9 @@ few engine tools. This keeps the engine usable for any kind of game.
   settled (the light volume within about 8 m lit; nothing to wait for where
   the quality level draws no light volume), the page has built the shader
   programs it will draw them with (none still wanted or building, so the
-  first frames after ready do not stall on one), it collides under every
+  first frames after ready do not stall on one: a loading screen held on
+  ready covers the builds, a second or two more the first time in a browser
+  session), it collides under every
   character, and it has its far field in view. A far cache the editor's
   backend is still building (after a world's format changed, it can take
   minutes) does not hold the scene: it is ready without it, nothing is drawn
@@ -55,7 +57,8 @@ few engine tools. This keeps the engine usable for any kind of game.
   30 s of game time: past that the transition ends anyway, and the run reports
   `scene_ready_timeout` (a warning in the log, a line in Problems) naming what
   it still waited for (the world opening, near chunks drawn round the focus,
-  collision under a player, the far field, the light round the camera).
+  collision under a player, the far field, the light round the camera, the
+  shaders: `programs`).
   `waitReady: false` ends the transition as the scene arrives.
 - **The start scene behind a loading screen.** The start scenes are in at
   Play's start with no load of their own; they are held the same way: from

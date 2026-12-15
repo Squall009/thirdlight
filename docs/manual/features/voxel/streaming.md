@@ -19,6 +19,14 @@ of the [voxel chapter](index.md).
   of ground ahead of a moving camera read before it gets there. Loading,
   decoding and building meshes happen in background workers; drawing
   happens on the page.
+- **Workers.** A page uses all of the machine's threads but three for this,
+  at most 12 (an 8-thread laptop gets 5, a 16-thread desktop 12); the
+  worlds open at once share them, and the project setting `voxel_workers`
+  lowers the count, never raises it. A heavy chunk (dense, with many kit
+  pieces) is built as several shorter jobs and shown once whole, so no job
+  holds a worker for long and nothing draws half built. In the editor,
+  while Play runs with the Game view in front, the Scene view hands its
+  workers to Play and takes them back when it comes to the front again.
 - **One memory budget a world** (768 MiB, the low tier's budget, until
   the page reports its quality level; then the level's tier's, above)
   holds everything the world keeps: its loaded cells, the game's changes,

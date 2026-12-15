@@ -59,7 +59,7 @@ Project Settings → **Saves** (MCP: `setSaveSchema {schema | null}`):
   `ctx.saves.setSetting(key, value)` and reads with `ctx.saves.setting(key)`.
   A field may drive an engine setting — the master, music, sound, menu or
   voice volume (`engine: 'master' | 'music' | 'sfx' | 'ui' | 'voice'`, a 0–1
-  number; the master scales every bus, and muting still silences it), quality (a choice of the project's quality level ids: low/medium/high unless it lists its own) or the pad button style (`padStyle`, a choice of `auto`, `xbox`, `playstation`, `switch`, `generic`; its default applies at start, see [Input](input.md)) — which applies at once.
+  number; the master scales every bus, and muting still silences it), quality (a choice of the project's quality level ids: low/medium/high unless it lists its own) the pad button style (`padStyle`, a choice of `auto`, `xbox`, `playstation`, `switch`, `generic`; its default applies at start, see [Input](input.md)) or the texture memory (`textureMemory`, a number within 1–4: how many times the floor the memory budgets that act as caches may take; it always lowers them and raises them only where the machine reported nothing for its GPU, see [budgets follow the machine](../concepts/streaming-and-budgets.md)) — which applies at once.
   It is kept in the player's browser (localStorage, per project) and the
   game starts with it.
 

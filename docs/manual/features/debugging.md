@@ -181,8 +181,7 @@ player may change:
   light, reflections — in creases and corners; the sun and per-pixel lamps are
   never dimmed. With AO off (the look, a quality level or the setting) no
   lit pixel samples the occlusion; turning it on or off while a game runs
-  builds the lit shaders again on the next frame (a short hitch, as a shadow
-  map size change). SSAO is
+  builds the lit shaders again on the next frame (a short hitch). SSAO is
   three's fast screen-space AO at half resolution; GTAO is darker and more
   exact, at about twice its cost. Each frame uses the occlusion computed from
   the previous one, reprojected (a surface just uncovered gets none for one
