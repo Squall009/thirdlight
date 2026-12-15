@@ -268,3 +268,16 @@ export async function openRuntimeContent<M = Record<string, unknown>>(doc: unkno
   };
   return { version: 5, manifest: manifest as M, facts: (facts as Record<string, unknown>[] | undefined) ?? [], catalog };
 }
+
+/**
+ * Every part the build ships with the rig it is made for, read from the fact
+ * rows (every shipped model's row, `partFor` on a part's): the table the
+ * runtime checks `ctx.parts` writes against. The fact rows are the one source
+ * so a part no start scene names (a script dresses a character in it) is known
+ * from the first step without a catalog read. Undefined: the build ships no part.
+ */
+export function partRigsOf(content: { readonly facts: readonly Readonly<Record<string, unknown>>[] }): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  for (const r of content.facts) if (r['kind'] === 'model' && typeof r['assetId'] === 'string' && typeof r['partFor'] === 'string') out[r['assetId']] = r['partFor'];
+  return Object.keys(out).length > 0 ? out : undefined;
+}

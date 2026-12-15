@@ -109,6 +109,19 @@ describe('manifest-v5: every optional block', () => {
     // The same input: the same bytes.
     expect(capture(v5Of(v4Input)).bytes).toEqual(one.bytes);
   });
+
+  it('a part\'s fact row names its rig (scripts dress characters from the first step); a rig\'s and an audio file\'s do not', () => {
+    const rig = assetInput(1, 'model');
+    const part: Record<string, unknown> = { ...assetInput(2, 'model'), partFor: 'a-000001' };
+    const v5 = capture(v5Of({ ...v2Input(), assets: [rig, part, assetInput(3)], behaviors: [] }, { dependencies: [] }));
+    expect(validateManifestV5(JSON.parse(new TextDecoder().decode(v5.bytes))).ok).toBe(true);
+    const b = readRuntimeContentSync(JSON.parse(new TextDecoder().decode(v5.bytes)), (p) => v5.files.get(p) ?? null);
+    expect(b.facts).toEqual([
+      { assetId: 'a-000001', kind: 'model' },
+      { assetId: 'a-000002', kind: 'model', partFor: 'a-000001' },
+      { assetId: 'a-000003', kind: 'audio', durationMs: 1003 },
+    ]);
+  });
 });
 
 describe('manifest-v5: size and shards', () => {
