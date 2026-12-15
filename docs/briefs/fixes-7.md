@@ -9,7 +9,7 @@ bottom. Each row: state, one line, commit. The loading and hitching requests (W1
 
 | # | Fix | From | State |
 |---|---|---|---|
-| K1 | Voxel kit pieces keep their place while the camera moves (find the cause first, prove it red, then fix; see "W11" below) | TOP W11, owner's video | open |
+| K1 | Voxel kit pieces keep their place while the camera moves (find the cause first, prove it red, then fix; see "W11" below) | TOP W11, owner's video | cause not found: leads 1–4 each tested at their layer, all green (kept as guards); the GPU culler's compute is the one part no unit test runs; D1500 filed, <commit> |
 | C1 | Camera occlusion (pull-in, see-through, cut-away) treats cells that draw nothing (barriers: no near or far body) as air; walkers and bodies still stop at them | TOP W10 / I-11 | open |
 | J1 | Worker-pool job ids unique per pool: the pool hands them out (or each source gets its own range), the far field, far ground and the shipped sea stop counting from -1 on their own; a refused submit is counted in the pool's stats and shown in diagnostics, never thrown as a page error; diagnostics also show submitted, failed, timeouts, late replies, replaced | TOP W9 | open |
 | P1 | Clear the Problems log: a backend command (and a button in the Problems panel) that withdraws the project's entries up to a sequence number (all by default); the editor and MCP lists update through the existing `problems.withdrawn` frame; new entries appear as before | TOP P5 | open |
@@ -67,6 +67,7 @@ Placement itself hashes world cells (`piece-placement.ts`, `derive-pieces.ts`), 
   Senna; export shows it.
 
 Internal calls:
+- K1: leads tested at their layers, all green. Lead 1 (`voxel-piece-camera.test.ts`): 24 chunks, a planter across a chunk border and a material joint, cameras 1.5 m apart swung six times (draws rewritten in a new order each swing), shadow pass first; culling off and on, world grid and a grid turned 30°: every copy in the frustum is drawn, as derived, and the culler's pools hold exactly those copies with spheres that hold them. Lead 2 (`piece-producers.test.ts`): whole chunk, sections of 8 and 16 cut from it, sections read from the store place identical pieces; mip nodes (level ≥ 1) place none (`levelDrawsPieces`), so there is one producer. Lead 3 (`piece-camera-levels.test.ts`): chunks within 5 m of either place stay level 0 at every tier's rings, A/B/A/B with hysteresis. Lead 4: a 1.5 m swing in 0.75, 0.25 and 0.1 s with double ticks 0.2 ms apart never holds level 0. No fix made (verdict 18). Not run: the culler's early/late WGSL dispatches and the vertex stage's list read (GPU only); TOP can tell by setting `occlusion_culling` Off (or `?occlusion=off`) for one run.
 
 ## Reviewer's verdict
 
