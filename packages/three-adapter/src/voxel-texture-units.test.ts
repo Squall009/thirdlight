@@ -17,6 +17,8 @@
  * A bound: every voxel program within the budget a stage (the near surface and kit pieces, each with decals and
  * without, named; then the far shade, the direct march, the far meshes and every other), drawn with the material its object draws (a local-light mode's
  * variant), and its fragment stage within WebGPU's default storage buffers, where the tables read by index went.
+ * The far shade sits at the budget with the material pool's three arrays: no program that reads the sets has a unit
+ * for a second slot class, which is why the pool keeps one class a map (voxel-material-pool.ts).
  */
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
@@ -270,9 +272,13 @@ async function countUnits(low = false): Promise<Record<string, { vertex: number;
   return counts;
 }
 
+/** The worst scene's counts at high, built once for the tests that read them. */
+let worstAtHigh: ReturnType<typeof countUnits> | null = null;
+const worstCounts = (): ReturnType<typeof countUnits> => (worstAtHigh ??= countUnits());
+
 describe('voxel programs and the texture-unit budget', () => {
   it('every voxel program under the worst scene binds at most the budget a stage: near, near + decals, kit, kit + decals, then the far shade, the direct march, the far meshes and every other', async () => {
-    const counts = await countUnits();
+    const counts = await worstCounts();
     console.log(`voxel program texture units (vertex/fragment, fragment storage buffers): ${Object.entries(counts).map(([k, c]) => `${k} ${c.vertex}/${c.fragment}, ${c.fragmentBuffers}`).join('; ')}`);
     for (const [k, c] of Object.entries(counts)) console.log(`${k} fragment textures: ${c.names.join(', ')}`);
     const named = ['near surface', 'near surface + decals', 'kit pieces', 'kit pieces + decals', 'far shade', 'far direct march', 'far meshes', 'far fog', 'liquid', 'fog march', 'fog march composite', 'fog march + presence', 'ground cover'];
@@ -300,6 +306,20 @@ describe('voxel programs and the texture-unit budget', () => {
     // lights' lists in storage buffers. No light tables.
     expect([counts['far fog']!.vertex, counts['far fog']!.fragment, counts['far fog']!.fragmentBuffers]).toEqual([0, 5, 2]);
     // It builds about ten large programs: past vitest's 5 s on a loaded host.
+  }, 120_000);
+
+  it('leaves no unit for a second slot class of the material arrays: two arrays a map (six) or the albedo twice (four) pass the budget on the far shade, so the pool keeps one class a map and caps far sets\' levels instead', async () => {
+    const counts = await worstCounts();
+    // The material pool's arrays a program binds (the surface's neutral arrays stand for them here: 1×1, two layers).
+    const arrays = (name: string): number => counts[name]!.names.filter((n) => n.includes('DataArrayTexture 1×1×2')).length;
+    expect([arrays('near surface'), arrays('near surface + decals'), arrays('far shade'), arrays('kit pieces + decals'), arrays('far direct march')]).toEqual([3, 3, 3, 0, 0]);
+    // The programs past the budget with `extra` arrays more wherever the sets are read.
+    const over = (extra: number): string[] => Object.keys(counts).filter((n) => counts[n]!.fragment + (arrays(n) > 0 ? extra : 0) > LIT_TEXTURE_UNITS);
+    // Six arrays (a full and a quarter class of each map): the near surface, with decals and without, and the far shade.
+    expect(over(3)).toEqual(['near surface', 'near surface + decals', 'far shade']);
+    // Four (the quarter class for the albedo alone): the far shade, already at sixteen with its three.
+    expect(over(1)).toEqual(['far shade']);
+    expect(over(0)).toEqual([]);
   }, 120_000);
 
   it('the fog march at low (no light volume: the flat term under the stand-in) binds no volume texture: the window, the depth, the shade lines and the lamps\' atlas', async () => {

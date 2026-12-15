@@ -556,6 +556,12 @@ checks. Disk: the bench world's cache, kept.
   the diagnostics count against. A whole-scene precompile wanted for the shading in the same change is taken over.
   Unverified in a browser: the hold's length, that the resized maps draw right (static underlay alignment), the hidden
   props' frames, and that the tier's own changes (light volume, surface light) rekey only what the key names.
+- 2026-12-15 (builder, 59b.3, rule 8): **rung 3, one class with a level cap.** Counted on the worst scene at high
+  (`voxel-texture-units.test.ts`): the near surface binds 14 units with the pool's three arrays (15 with decals), the
+  far shade 16, kit pieces none of the arrays. Six arrays: near 17, near + decals 18, far shade 19; four (albedo twice):
+  near + decals 16 but the far shade 17. Both rungs pass 16, so the pool keeps one slot class a map and caps the levels
+  of sets beyond the near distance (fewer sets resident than two classes would hold; the rest draw their means). Not
+  built, for the reviewer: rung 2 would fit if the far shade read one albedo array alone (normal flat, ORM neutral there).
 
 ## Progress
 
