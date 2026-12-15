@@ -113,6 +113,8 @@ export interface VoxelMaterialPoolStats {
   readonly uploadBytes: number;
   /** Row bands written since the pool was made (a level written whole in one frame is one band). */
   readonly bands: number;
+  /** Frames a map's array spent copying its old layers into a larger one, summed over the maps (0: never grown). */
+  readonly growSteps: number;
   /** Bytes of the three arrays on the GPU. */
   readonly bytes: number;
   /** Loads let go after {@link VOXEL_LOAD_STALL_MS} without progress. */
@@ -165,8 +167,10 @@ class MapState {
     readonly map: VoxelTextureMap,
     edge: number,
     opts: ResidencyOptions,
+    /** Whether the textures' edges are known before they are read (Play, exports): the array is made once at the count named, never grown ahead. */
+    private readonly known: boolean,
   ) {
-    this.pool = new VoxelMapPool(map, Math.max(1, edge), opts.slots);
+    this.pool = new VoxelMapPool(map, Math.max(1, edge), opts.slots, { growAhead: !known });
     this.residency = new MaterialResidency(opts);
   }
 
@@ -175,14 +179,19 @@ class MapState {
    * grown to its count, every slot and load kept.
    */
   first(edge: number, slots: number): void {
-    this.pool = new VoxelMapPool(this.map, edge, slots);
+    this.pool = new VoxelMapPool(this.map, edge, slots, { growAhead: !this.known });
     this.residency.grow(slots);
+  }
+
+  /** Where the names are known, the array not made yet is made at the count of textures named for this map (at most the slots). */
+  sizeFirst(): void {
+    if (this.known && this.pool.texture === null) this.pool.firstLayers = Math.max(1, Math.min(this.pool.slots, this.users.size));
   }
 
   /** The array let go and made again at a larger edge and its slot count: every slot empty, every load and plan dropped (refusals kept). */
   remake(edge: number, opts: ResidencyOptions): void {
     this.pool.dispose();
-    this.pool = new VoxelMapPool(this.map, edge, opts.slots);
+    this.pool = new VoxelMapPool(this.map, edge, opts.slots, { growAhead: !this.known });
     this.residency = new MaterialResidency(opts);
     this.loads.clear();
     this.plans.clear();
@@ -253,6 +262,7 @@ export class VoxelMaterialPool {
   private ask = 0;
   private uploads = 0;
   private uploadBytes = 0;
+  private growSteps = 0;
   private readonly recent: number[] = [];
   private missMs = 0;
   private meanColourMs = 0;
@@ -280,7 +290,7 @@ export class VoxelMaterialPool {
     this.slots = opts.slotsAt(opts.slotEdge);
     this.residencyOpts = { ...RESIDENCY_DEFAULTS, ...opts, slots: this.slots, nearMetres: opts.nearMetres };
     this.means = means ?? new VoxelMaterialMeans({ file: (map, t) => source.file(map, t), decodeRgba: source.decodeRgba ?? (decodeKtx2Rgba as unknown as (b: Uint8Array) => Promise<DecodedLevels>) });
-    this.maps = Object.fromEntries(VOXEL_TEXTURE_MAPS.map((map) => [map, new MapState(map, opts.slotEdge, this.residencyOpts)])) as Record<VoxelTextureMap, MapState>;
+    this.maps = Object.fromEntries(VOXEL_TEXTURE_MAPS.map((map) => [map, new MapState(map, opts.slotEdge, this.residencyOpts, opts.edgeOf !== undefined)])) as Record<VoxelTextureMap, MapState>;
   }
 
   /**
@@ -335,6 +345,7 @@ export class VoxelMaterialPool {
       let widest = 0;
       for (const map of VOXEL_TEXTURE_MAPS) for (const t of this.maps[map].ids) if (this.maps[map].users.has(this.maps[map].keys.get(t)!)) widest = Math.max(widest, edgeOf(map, t) ?? 0);
       this.fit(widest, true);
+      for (const map of VOXEL_TEXTURE_MAPS) this.maps[map].sizeFirst();
     }
     this.means.ask(this.pairsOf(faces.keys()), this.now);
   }
@@ -465,6 +476,13 @@ export class VoxelMaterialPool {
       this.means.rank(albedo.residency.order().map((k) => albedo.ids[k]!), now);
     }
     if (renderer !== null) {
+      for (const map of VOXEL_TEXTURE_MAPS) {
+        const s = this.maps[map];
+        const step = s.pool.step(renderer, s.residency.highestSlot());
+        if (step !== 'idle') this.growSteps++;
+        // The grown array is drawn from now: every surface given it.
+        if (step === 'swapped') this.changed = true;
+      }
       this.writes.focus(eye);
       this.upload(renderer, uploadBytes, now);
     }
@@ -529,6 +547,7 @@ export class VoxelMaterialPool {
       uploads: this.uploads,
       uploadBytes: this.uploadBytes,
       bands: this.writes.bands,
+      growSteps: this.growSteps,
       bytes: sum('bytes'),
       missMs: this.missMs,
       meanColourMs: this.meanColourMs,
@@ -642,6 +661,8 @@ export class VoxelMaterialPool {
     const s = this.maps[w.map];
     const load = s.loads.get(w.slot);
     if (load === undefined || load.ask !== w.ask) return 'stale';
+    // A slot past the array waits for its grow's swap.
+    if (!s.pool.writable(w.slot)) return 'blocked';
     const bytes = s.pool.writeRows(renderer, w.slot, w.level, w.data, row, rows);
     if (row + rows < w.rows) return bytes;
     this.uploads++;

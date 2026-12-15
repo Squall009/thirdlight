@@ -16,7 +16,9 @@
  * A frame writes up to its bytes, a level in row bands (whole block rows) when
  * the level is larger than what is left of the frame: at least one band a
  * frame, so a 16 MiB level is spread over frames instead of landing on one.
- * A level begun is finished before another is taken. The slot's detail limit
+ * A level begun is finished before another is taken. A level whose slot is
+ * past its array waits for the array's grow; a tail waiting so holds every
+ * larger level back with it. The slot's detail limit
  * moves only with the level's last band (the pool's), so nothing samples a
  * half-written level.
  */
@@ -99,11 +101,23 @@ export class MaterialWrites {
   drain(budget: number, write: (w: MaterialWrite, row: number, rows: number) => BandResult): number {
     let spent = 0;
     const blocked: MaterialWrite[] = [];
+    // The slot's other levels wait with a deferred write, smallest first, so they keep their order when they come back.
+    const defer = (w: MaterialWrite): void => {
+      const same = [w, ...[...this.queue.items()].filter((o) => o.map === w.map && o.slot === w.slot)];
+      for (const o of same) this.queue.delete(o);
+      blocked.push(...same.sort((a, b) => b.level - a.level));
+    };
+    let tailsWait = false;
     while (spent === 0 || spent < budget) {
       let c = this.current;
       if (c === null) {
         const w = this.queue.take();
         if (w === undefined) break;
+        // A tail blocked (its slot waits for a grow) holds every larger level back: the queue holds no tail past here.
+        if (tailsWait && w.edge > VOXEL_TAIL_EDGE) {
+          defer(w);
+          break;
+        }
         c = { w, row: 0 };
       }
       const room = Math.floor((budget - spent) / c.w.rowBytes);
@@ -121,10 +135,8 @@ export class MaterialWrites {
           this.current = c;
           break;
         }
-        // The slot's other levels wait with it, smallest first, so they keep their order when they come back.
-        const same = [c.w, ...[...this.queue.items()].filter((w) => w.map === c.w.map && w.slot === c.w.slot)];
-        for (const w of same) this.queue.delete(w);
-        blocked.push(...same.sort((a, b) => b.level - a.level));
+        if (c.w.edge <= VOXEL_TAIL_EDGE) tailsWait = true;
+        defer(c.w);
         continue;
       }
       if (r === 'stale') continue;

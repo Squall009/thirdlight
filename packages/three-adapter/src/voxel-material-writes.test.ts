@@ -2,15 +2,18 @@
  * The voxel material pool's writes land on frames by class and need, in row
  * bands within the frame's bytes: every set's tail before any larger level,
  * the nearest first, a 4K level spread over frames, and the table never
- * pointing at a level with a band missing. A counting renderer stands for the
+ * pointing at a level with a band missing. An array grows over frames, the
+ * old one drawn until the copy is whole; where the textures are known first
+ * (Play) it is made once. A counting renderer stands for the
  * GPU (the writes and copies it is asked for, counted); no clock.
  */
 import { describe, expect, it } from 'vitest';
-import { planKtx2Parts, readKtx2Layout, type VoxelMaterialFaces } from '@thirdlight/project-model';
+import { planKtx2Parts, readKtx2Layout, voxelPoolSlots, type VoxelMaterialFaces } from '@thirdlight/project-model';
 
 import * as THREE from 'three';
 
 import type { LevelCopyRenderer } from './region-texture';
+import { VOXEL_POOL_GROW_LAYERS_A_FRAME, VoxelMapPool } from './voxel-map-pool';
 import { VoxelMaterialPool, type VoxelMaterialPoolOptions, type VoxelMaterialPoolSource } from './voxel-material-pool';
 import { VOXEL_TAIL_EDGE } from './voxel-material-writes';
 import type { DecodedLevels, VoxelMapFile } from './voxel-slot-files';
@@ -187,5 +190,99 @@ describe('the material pool writes by class and need, in row bands', () => {
     expect(Math.max(...writes.map((w) => w.bytes))).toBeLessThanOrEqual(4 * MIB);
     expect(pool.stats.bands).toBe(writes.length);
     expect(pool.stats.bands).toBeGreaterThanOrEqual(13 + 3);
+  });
+});
+
+describe('the material pool grows its arrays over frames', () => {
+  /** Bytes of one 16² BC7 slot with its chain (16², 8², 4², 2², 1²: 16 + 4 + 1 + 1 + 1 blocks). */
+  const SLOT_BYTES = (16 + 4 + 1 + 1 + 1) * 16;
+
+  it('grows 64 → 128 layers in 8 frames of 8 layers, the old array drawn until the swap, both counted meanwhile', () => {
+    const { renderer, writes, copies } = countingRenderer();
+    const pool = new VoxelMapPool('albedo', 16, 128, { firstLayers: 64 });
+    expect(pool.accepts(THREE.RGBA_BPTC_Format, THREE.UnsignedByteType)).toBe(true);
+    pool.writeRows(renderer, 0, 4, new Uint8Array(16), 0, 1);
+    const old = pool.texture!;
+    expect(pool.layers).toBe(64);
+    expect(pool.bytes).toBe(64 * SLOT_BYTES);
+    // 47 of 64 slots in use: under three quarters, nothing grows.
+    expect(pool.step(renderer, 46)).toBe('idle');
+    const steps: string[] = [];
+    for (let frame = 0; frame < 20; frame++) {
+      const before = copies.length;
+      const step = pool.step(renderer, 47);
+      steps.push(step);
+      if (step === 'idle') break;
+      // Every level of 8 layers a frame, each its own range of the old array.
+      expect(copies.length - before).toBe(pool.levels);
+      for (const c of copies.slice(before)) expect(c.z1 - c.z0).toBe(VOXEL_POOL_GROW_LAYERS_A_FRAME);
+      if (step === 'copied') {
+        expect(pool.texture).toBe(old);
+        expect(pool.layers).toBe(64);
+        // The old and the new array held at once, both counted.
+        expect(pool.bytes).toBe((64 + 128) * SLOT_BYTES);
+      }
+      if (frame === 0) {
+        // Slot 70 is past the old array: it waits for the swap. Slot 3 is copied: a write goes into both.
+        expect(pool.writable(70)).toBe(false);
+        const n = writes.length;
+        pool.writeRows(renderer, 3, 4, new Uint8Array(16), 0, 1);
+        expect(writes.length - n).toBe(2);
+        expect(new Set(writes.slice(n).map((w) => w.texture)).size).toBe(2);
+      }
+    }
+    expect(steps.filter((s) => s === 'copied')).toHaveLength(7);
+    expect(steps.indexOf('swapped')).toBe(7);
+    expect(new Set(copies.map((c) => c.z0))).toEqual(new Set([0, 8, 16, 24, 32, 40, 48, 56]));
+    expect(pool.texture).not.toBe(old);
+    expect(pool.layers).toBe(128);
+    expect(pool.bytes).toBe(128 * SLOT_BYTES);
+    expect(pool.writable(70)).toBe(true);
+    expect(pool.made).toBe(2);
+  });
+
+  it('a pool over known edges (Play) makes one array at the count named for 41 sets of 2048² and grows 0 times', async () => {
+    const slotsAt = (e: number): number => voxelPoolSlots(1024 * MIB, e, 1, 256);
+    expect(slotsAt(2048)).toBeGreaterThan(41);
+    const pool = testPool(() => 2048, { slotEdge: 2048, slotsAt, edgeOf: () => 2048, remakeAfterWrite: false, inFlight: 4 });
+    const ids = Array.from({ length: 41 }, (_, i) => i + 1);
+    pool.setFaces(albedoFaces(ids));
+    const uses = ids.map((m) => ({ x: m, y: 0, z: 0, radius: 1, materials: [m] }));
+    const { renderer, writes, copies } = countingRenderer();
+    for (let i = 0; i < 400 && pool.stats.resident < 41; i++) {
+      pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, i * 33, 64 * MIB);
+      await settle();
+    }
+    expect(pool.stats.resident).toBe(41);
+    expect(pool.stats.slotEdge).toBe(2048);
+    expect(pool.stats.growSteps).toBe(0);
+    expect(copies).toHaveLength(0);
+    expect(new Set(writes.map((w) => w.texture)).size).toBe(1);
+    expect((pool.textures.albedo!.image as { depth: number }).depth).toBe(41);
+  });
+
+  it('the editor\'s pool grows ahead over frames and every set ends drawn from the grown array', async () => {
+    const pool = testPool(() => 256, { slotEdge: 256, inFlight: 4 });
+    const ids = Array.from({ length: 20 }, (_, i) => i + 1);
+    pool.setFaces(albedoFaces(ids));
+    const uses = ids.map((m) => ({ x: m, y: 0, z: 0, radius: 1, materials: [m] }));
+    const { renderer, writes } = countingRenderer();
+    let bytesWhileGrowing = 0;
+    for (let i = 0; i < 200 && pool.stats.resident < 20; i++) {
+      const before = pool.stats.growSteps;
+      pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, i * 33, 4 * MIB);
+      await settle();
+      if (pool.stats.growSteps > before) bytesWhileGrowing = Math.max(bytesWhileGrowing, pool.stats.bytes);
+    }
+    expect(pool.stats.resident).toBe(20);
+    // 4 → 8 → 16 → 32 layers, each a copy spread over frames of 8 layers (1 + 1 + 2 frames).
+    expect(pool.stats.growSteps).toBe(4);
+    const array = pool.textures.albedo!;
+    expect((array.image as { depth: number }).depth).toBe(32);
+    // The transient arrays were counted: more than the final array's bytes at some grow's frame (16 + 32 layers).
+    expect(bytesWhileGrowing).toBe((pool.stats.bytes / 32) * 48);
+    // Every slot's last write went into the array drawn now or one copied into it; the table points at a slot whole.
+    for (const m of ids) expect(tableSlot(pool, m)?.limit).toBe(0);
+    expect(writes.length).toBeGreaterThan(0);
   });
 });

@@ -1148,7 +1148,10 @@ entry, its transcodes the page's KTX2 loader's workers, its writes `region-textu
 (`voxel-material-writes.ts`: every set's levels up to 128² before any larger level, then nearest first, on the
 residency's places and the shared `FocusQueue`; in row bands within the arbiter's `voxelMaterialUpload` slice times the
 tier's `VOXEL_POOL_UPLOAD_BYTES_PER_MS`, at least one band a frame, a slot's detail limit moved only with a level's last
-band; `bands` in its stats), and every named albedo's mean
+band; `bands` in its stats), its arrays grown ahead at three quarters in use and filled by GPU copies of
+`VOXEL_POOL_GROW_LAYERS_A_FRAME` (8) layers a frame while the old array draws, swapped when whole, both counted in
+`voxelMaterials` meanwhile (`growSteps`); where the edges are known (Play, exports) one array at the count named, never
+grown ahead), and every named albedo's mean
 read once from its file's smallest levels (`voxel-material-means.ts`), the light volume's bounce colours too; one draw
 into a target of its own (`three-adapter` `own-target-draw.ts`, `drawIntoOwnTarget`: the renderer's target, face, level and
 outputs put aside and back, the draw given its own target's outputs, so one made while a scene pass or a precompile holds

@@ -5,10 +5,19 @@
  * WebGPU) and never sent whole from the CPU: three makes the array on the
  * GPU with no image, and only the slots' writes send bytes.
  *
- * The array holds as many layers as slots in use, grown (doubled, copied on
- * the GPU) up to the pool's slot count, so a world of few materials holds
- * few slots' bytes. Its GPU format is the first file's (the page's
- * transcoder picks one a device): a file decoding to another takes no slot.
+ * The array holds as many layers as slots in use, grown (doubled) up to the
+ * pool's slot count, so a world of few materials holds few slots' bytes. A
+ * grow never lands on one frame: the larger array is made when three
+ * quarters of the layers are in use, and the old one's layers are copied
+ * into it on the GPU {@link VOXEL_POOL_GROW_LAYERS_A_FRAME} at a time while
+ * the old array still draws; the new one is drawn from when the copy is
+ * whole. Meanwhile a write into a layer already copied goes into both, and a
+ * slot past the old layers waits for the swap. Both arrays count in the
+ * pool's bytes while they are held. Where the textures named are known
+ * before anything is read (Play, exports) the array is made once at the count
+ * they need and never grown ahead. Its GPU format is the first file's (the
+ * page's transcoder picks one a device): a file decoding to another takes no
+ * slot.
  *
  * Each slot keeps its detail limit, the finest level written: levels are
  * written smallest first, so the levels from the limit down are always all
@@ -21,8 +30,25 @@ import type { VoxelTextureMap } from '@thirdlight/project-model';
 import { copyArrayLayers, uploadTextureRegion, type LevelCopyRenderer } from './region-texture';
 import { formatBlock } from './voxel-slot-files';
 
-/** Layers a pool's array is first made with (grown by doubling from there). */
+/** Layers a pool's array is first made with where the textures named are not known (grown by doubling from there). */
 const FIRST_LAYERS = 4;
+/**
+ * Layers of the old array copied into the new one a frame while it grows (every level of each): at 2048² BC7 about
+ * 45 MiB of GPU copy a frame, so a grow of a full low-tier pool spreads over a few frames instead of one.
+ */
+export const VOXEL_POOL_GROW_LAYERS_A_FRAME = 8;
+/** The share of the array's layers in use at which a larger one is made and filled ahead. */
+const GROW_AHEAD_AT = 0.75;
+
+/** What a frame's {@link VoxelMapPool.step} did to the array. */
+export type PoolStep = 'idle' | 'copied' | 'swapped';
+
+export interface VoxelMapPoolOptions {
+  /** Layers the array is made with (the textures named, where known; default {@link FIRST_LAYERS}). */
+  readonly firstLayers?: number;
+  /** Whether the array is grown ahead at three quarters in use (false: only when a slot passes it). Default true. */
+  readonly growAhead?: boolean;
+}
 
 export class VoxelMapPool {
   texture: THREE.CompressedArrayTexture | null = null;
@@ -34,20 +60,32 @@ export class VoxelMapPool {
   private readonly limits: number[];
   /** The array's layers now. */
   private capacity = 0;
+  /** The larger array being filled from the old one, its layers and how many are copied (null: no grow). */
+  private growing: { readonly next: THREE.CompressedArrayTexture; readonly layers: number; copied: number } | null = null;
   /** Arrays made (the first and each grow). */
   made = 0;
+  /** Layers the array is made with (raised while none is made, where the textures named are known). */
+  firstLayers: number;
+  private readonly growAhead: boolean;
 
   constructor(
     readonly map: VoxelTextureMap,
     readonly edge: number,
     readonly slots: number,
+    opts: VoxelMapPoolOptions = {},
   ) {
     this.levels = Math.round(Math.log2(edge)) + 1;
     this.limits = new Array<number>(slots).fill(this.levels);
+    this.firstLayers = opts.firstLayers ?? FIRST_LAYERS;
+    this.growAhead = opts.growAhead ?? true;
   }
 
-  /** Bytes the array holds on the GPU (its layers, every level, whole blocks). */
+  /** Bytes the arrays hold on the GPU (their layers, every level, whole blocks): the old and the new while a grow fills. */
   get bytes(): number {
+    return this.bytesAt(this.capacity + (this.growing?.layers ?? 0));
+  }
+
+  private bytesAt(layers: number): number {
     const block = this.format === null ? null : formatBlock(this.format);
     if (block === null) return 0;
     let n = 0;
@@ -55,7 +93,17 @@ export class VoxelMapPool {
       const b = Math.ceil(Math.max(1, this.edge >>> k) / block.width);
       n += b * b * block.bytes;
     }
-    return n * this.capacity;
+    return n * layers;
+  }
+
+  /** The array's layers now (0: not made). */
+  get layers(): number {
+    return this.capacity;
+  }
+
+  /** Whether a slot can be written now: the array is not made yet (the write makes it) or holds the slot's layer. */
+  writable(slot: number): boolean {
+    return this.texture === null || slot < this.capacity;
   }
 
   /** Whether a file decoded to `format` may take a slot (the first decides the array's format). */
@@ -92,34 +140,63 @@ export class VoxelMapPool {
    */
   writeRows(renderer: LevelCopyRenderer, slot: number, level: number, data: Uint8Array, row: number, rows: number): number {
     const block = formatBlock(this.format!)!;
-    if (slot >= this.capacity) this.grow(renderer, slot + 1);
+    if (this.texture === null) this.make(renderer, Math.min(this.slots, Math.max(this.firstLayers, slot + 1)));
+    if (slot >= this.capacity) throw new RangeError(`voxel ${this.map} pool: slot ${slot} is past the array's ${this.capacity} layers`);
     const e = Math.max(1, this.edge >>> level);
     const { rows: total, rowBytes } = this.levelRows(level);
     const y = row * block.height;
     const box = { x: 0, y, z: slot, width: e, height: Math.min(e - y, rows * block.height), depth: 1 };
-    const bytes = uploadTextureRegion(renderer, this.texture!, data.subarray(row * rowBytes, (row + rows) * rowBytes), box, 0, level, block);
+    const part = data.subarray(row * rowBytes, (row + rows) * rowBytes);
+    let bytes = uploadTextureRegion(renderer, this.texture!, part, box, 0, level, block);
+    // A layer the grow has copied already is written into the new array too (the copy will not come back for it).
+    if (this.growing !== null && slot < this.growing.copied) bytes += uploadTextureRegion(renderer, this.growing.next, part, box, 0, level, block);
     if (row + rows >= total) this.limits[slot] = Math.min(this.limits[slot]!, level);
     return bytes;
   }
 
-  /** The array at `need` layers or more (doubled up to the slots), the old one's layers copied on the GPU. */
-  private grow(renderer: LevelCopyRenderer, need: number): void {
-    let n = Math.max(FIRST_LAYERS, this.capacity);
-    while (n < need) n *= 2;
-    n = Math.min(this.slots, Math.max(n, need));
-    const next = poolArray(this.map, this.format!, this.type, this.edge, this.levels, n);
-    const old = this.texture;
-    if (old !== null) copyArrayLayers(renderer, old, next, this.capacity, this.edge, this.levels, formatBlock(this.format!));
-    else renderer.initTexture(next);
-    old?.dispose();
-    this.texture = next;
-    this.capacity = n;
+  /**
+   * One frame of the array's growth, `highest` the highest slot held or loading: a larger array begun when that
+   * reaches three quarters of the layers (or passes them, where not grown ahead), the next layers of a grow under way
+   * copied, the new array taken when the copy is whole ('swapped': the surfaces are to be given it).
+   */
+  step(renderer: LevelCopyRenderer, highest: number): PoolStep {
+    if (this.texture === null || this.format === null) return 'idle';
+    if (this.growing === null) {
+      const inUse = highest + 1;
+      const past = inUse > this.capacity || (this.growAhead && inUse >= this.capacity * GROW_AHEAD_AT);
+      if (!past || this.capacity >= this.slots) return 'idle';
+      let n = Math.max(FIRST_LAYERS, this.capacity);
+      while (n < inUse || n <= this.capacity) n *= 2;
+      const next = poolArray(this.map, this.format, this.type, this.edge, this.levels, Math.min(this.slots, n));
+      renderer.initTexture(next);
+      this.growing = { next, layers: Math.min(this.slots, n), copied: 0 };
+    }
+    const g = this.growing;
+    const count = Math.min(VOXEL_POOL_GROW_LAYERS_A_FRAME, this.capacity - g.copied);
+    copyArrayLayers(renderer, this.texture, g.next, count, this.edge, this.levels, formatBlock(this.format), g.copied);
+    g.copied += count;
+    if (g.copied < this.capacity) return 'copied';
+    this.texture.dispose();
+    this.texture = g.next;
+    this.capacity = g.layers;
+    this.growing = null;
+    this.made++;
+    return 'swapped';
+  }
+
+  /** The first array, made on the GPU with `layers` layers. */
+  private make(renderer: LevelCopyRenderer, layers: number): void {
+    this.texture = poolArray(this.map, this.format!, this.type, this.edge, this.levels, layers);
+    renderer.initTexture(this.texture);
+    this.capacity = layers;
     this.made++;
   }
 
   dispose(): void {
     this.texture?.dispose();
     this.texture = null;
+    this.growing?.next.dispose();
+    this.growing = null;
     this.capacity = 0;
     this.limits.fill(this.levels);
   }
