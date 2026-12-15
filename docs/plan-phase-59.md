@@ -456,6 +456,16 @@ checks. Disk: the bench world's cache, kept.
   and Play (runtime faults, backend), so the line stays and a second build in the same Play is not written again. The
   far field is asked only until the scene's first ready (rule 38's "never drops ready"), as the near field and light are.
   An index read with no node counts as "nothing selectable".
+- 2026-12-15 (builder, 59a.2): F1's setting is stored as `voxel_workers` (the settings registry's keys are snake
+  case: `voxel_piece_seed`, `texture_budget_mb`), default and max `VOXEL_WORKERS_CAP` (12), min 1; it is the cap
+  passed to `voxelWorkerCount`, so it only lowers and the count stays at most threads − 3 (under the threads − 1
+  ceiling for every machine of 2 threads and more; 1 thread gives 1). The budget is per thread (`pageVoxelWorkers`):
+  Play's worlds lease in the simulation worker (the limit set from the manifest's settings there and on the page for
+  a page-run simulation), the editor's Scene view in the editor page; the editor view and a Play preview therefore
+  hold a count each. A closed world's share goes back to the open pools (they grow). Past as many open worlds as
+  workers each pool keeps 1, so the sum may then pass the total. A pool made smaller lets a busy worker finish its job
+  before it ends (for that job's span the threads running exceed the count by at most the busy ones). An explicit
+  `workers` (benches, tests, the voxel world page's `?workers=`) makes a pool of exactly that size outside the budget.
 
 ## Progress
 
@@ -463,7 +473,7 @@ checks. Disk: the bench world's cache, kept.
 |---|---|
 | 59.0 | done — three.js 0.187.0 current; 30 s verdict: not the ready timeout (TOP had no ready wait then); demo's timeout names "the far field" while its cache rebuilds (D1550, for the lead); before reading, longest jobs and the 59c.0 quality trace in Results; bench `--folder`/`--pin-quality`/`--switch` |
 | D1550 | fixed — a far cache being built (202 `far_cache_building`: source `building()`) holds no ready (`FarField.holdsReady`; also a refused index, far off, an empty index); one `voxel_far_cache_building` Problem a build; far asked only until first ready; `building` in far metrics/host stats; runtime + HTTP tests, 5fb4b91aa |
-| 59a.1–59a.3 | 59a.1 done — the pool keeps the longest `workerUs` per kind, lane and level (`stats.longest`, `longestJobs`), the live queues and the profile digest's `counters.queues.longest` list them; replies carry `workerStartUs`; unit test on real workers (pool-longest-jobs.test.ts); a.2–a.3 not started |
+| 59a.1–59a.3 | 59a.1 done — longest `workerUs` per kind/lane/level in pool stats and the digest, `workerStartUs`; 59a.2 done — `voxelWorkerCount` (threads − 3, 1…12, unknown 2), `voxel_workers` setting (lowers only), one page budget all pools lease from (re-split as worlds open/close), queue 64 a worker; 12 real workers on a 336-chunk load, COMMIT; a.3 not started |
 | 59d.1–59d.2 | not started |
 | 59c.0–59c.2 | not started |
 | 59b.1–59b.3 | not started |

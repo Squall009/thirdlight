@@ -1,8 +1,30 @@
-# Graph: Visual script (part 4, from Health)
+# Graph: Visual script (part 4, from Set visible (`api.game.setVisible`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-game-set-visible"></a>
+### Set visible (`api.game.setVisible`)
+
+Show or hide an entity (and its children) until the next run; it still collides and triggers. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `visible` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `visible` | visible | boolean | `true` |  |
 
 <a id="graph-behavior--health"></a>
 ## Health

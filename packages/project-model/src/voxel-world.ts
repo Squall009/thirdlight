@@ -86,6 +86,18 @@ import { resolveVoxelDraw, type ResolvedVoxelDraw } from './voxel-draw';
  */
 export const VOXEL_FAR_CACHE_BUILDING_PROBLEM = 'voxel_far_cache_building';
 
+/**
+ * The project settings key of the most voxel workers a page of the game runs (absent: the engine's count, the machine's
+ * threads less three, at most `VOXEL_WORKERS_CAP`). It only lowers that count.
+ */
+export const VOXEL_WORKERS_KEY = 'voxel_workers';
+
+/** The project's voxel worker cap (its settings' `voxel_workers`; absent or not a whole number from 1: null, none). */
+export function voxelWorkersOf(settings: unknown): number | null {
+  const v = typeof settings === 'object' && settings !== null ? (settings as Record<string, unknown>)[VOXEL_WORKERS_KEY] : undefined;
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 ? v : null;
+}
+
 /** The project settings key of the voxel piece seed: which of a kit slot's meshes each piece draws, and its jitter. */
 export const VOXEL_PIECE_SEED_KEY = 'voxel_piece_seed';
 

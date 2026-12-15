@@ -26,6 +26,7 @@ import {
   validateContentV3,
   validateProjectV3,
   validateSceneV3,
+  voxelWorkersOf,
   M2_SETTINGS_KEYS,
   type ContentCatalogV3,
 } from '@thirdlight/project-model';
@@ -314,6 +315,8 @@ describe('gameplay settings resolution', () => {
       'architecture_ship_meshes',
       // The voxel world's piece seed (absent: 0).
       'voxel_piece_seed',
+      // The most voxel workers a page runs (absent: the engine's count).
+      'voxel_workers',
       // See-through (0 off, 1 on; absent: off) and its shape.
       'see_through',
       'see_through_radius',
@@ -330,6 +333,12 @@ describe('gameplay settings resolution', () => {
     expect(engine.ok && Object.keys(engine.normalized)).toEqual(['gravity_y', 'run_speed', 'jump_velocity', 'max_fall_speed', 'max_slope_climb_deg', 'min_slope_slide_deg', 'fixed_step_hz', 'audio_voices']);
     const consoleOn = resolveGameplaySettings({ settings: { debug_console: 1 } });
     expect(consoleOn.ok && consoleOn.normalized).toMatchObject({ debug_console: 1 });
+    // The voxel worker cap is kept as set (a whole number 1 … VOXEL_WORKERS_CAP), read back by voxelWorkersOf.
+    const workers = resolveGameplaySettings({ settings: { voxel_workers: 3 } });
+    expect(workers.ok && workers.normalized.voxel_workers).toBe(3);
+    expect(voxelWorkersOf(workers.ok ? workers.normalized : null)).toBe(3);
+    expect(voxelWorkersOf({})).toBeNull();
+    for (const bad of [0, 2.5, 13]) expect(resolveGameplaySettings({ settings: { voxel_workers: bad } }).ok, String(bad)).toBe(false);
     const seeded = resolveGameplaySettings({ settings: { random_seed: 4294967295 } });
     expect(seeded.ok && seeded.normalized).toMatchObject({ random_seed: 4294967295 });
     // The retired physics dimension is no setting (the open upgrades it away).

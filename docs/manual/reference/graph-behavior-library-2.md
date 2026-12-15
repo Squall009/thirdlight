@@ -70,7 +70,7 @@ The Shared script function node catalogue: port types, then each category's node
 - [Counter value](graph-behavior-3.md#node-behavior--api-game-counter) (`api.game.counter`, as in `behavior`): The current value of one of the run's counters (0 when it was never added to).
 - [Add to counter](graph-behavior-3.md#node-behavior--api-game-add) (`api.game.add`, as in `behavior`): Add to one of the run's named counters; HUD documents read them (`$flow.counters.<name>`). A name is a letter or _, then up to 31 letters, digits or _ (what a save keeps): any other name is refused (false, one Problems line) and no counter changes.
 - [Player health](graph-behavior-3.md#node-behavior--api-game-health) (`api.game.health`, as in `behavior`): A player character's health (a controller's object: `entityId`, absent: the first player controller), or null when it has none. An empty entity means this object.
-- [Set visible](graph-behavior-3.md#node-behavior--api-game-set-visible) (`api.game.setVisible`, as in `behavior`): Show or hide an entity (and its children) until the next run; it still collides and triggers. An empty entity means this object.
+- [Set visible](graph-behavior-4.md#node-behavior--api-game-set-visible) (`api.game.setVisible`, as in `behavior`): Show or hide an entity (and its children) until the next run; it still collides and triggers. An empty entity means this object.
 
 <a id="graph-behavior-library--health"></a>
 ## Health

@@ -45,8 +45,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Blend tree](graph-animator-blend.md) | Blend tree, Blend |
 | [Graph: Visual script (part 1, from Visual script)](graph-behavior-1.md) | Visual script, Events, Flow, Variables, Functions, Constants, Maths, Logic, Text, Vectors, Lists |
 | [Graph: Visual script (part 2, from Index of (`list.indexOf`))](graph-behavior-2.md) | Maps, Random, Debug, Script, Action, Intents, Settings, Physics |
-| [Graph: Visual script (part 3, from Character state (`api.physics.characterState`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Timers, Signals, Messages, Game |
-| [Graph: Visual script (part 4, from Health)](graph-behavior-4.md) | Health, Patrol, Hitbox, Collectible, Character, Look, Audio, Effects, Decals, Save, Splines, Voxels |
+| [Graph: Visual script (part 3, from Overlap circle (`api.physics.overlapCircle`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Timers, Signals, Messages, Game |
+| [Graph: Visual script (part 4, from Set visible (`api.game.setVisible`))](graph-behavior-4.md) | Health, Patrol, Hitbox, Collectible, Character, Look, Audio, Effects, Decals, Save, Splines, Voxels |
 | [Graph: Visual script (part 5, from Camera)](graph-behavior-5.md) | Camera, Sockets, Materials, Parts, Saves, Assets, UI, Stats |
 | [Graph: Visual script (part 6, from Display)](graph-behavior-6.md) | Display, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |

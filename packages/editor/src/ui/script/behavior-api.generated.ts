@@ -4337,6 +4337,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The voxel world's piece seed: which of a kit slot's meshes each piece draws (`VOXEL_PIECE_SEED_KEY`; absent: 0)."
     },
     {
+      "name": "voxel_workers",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "The most voxel workers a page runs (`VOXEL_WORKERS_KEY`; absent: the engine's count). It only lowers that count."
+    },
+    {
       "name": "see_through",
       "kind": "property",
       "detail": "number | undefined",

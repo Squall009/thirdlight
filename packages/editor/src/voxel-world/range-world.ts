@@ -19,7 +19,7 @@
  */
 import { decompress } from 'fzstd';
 import { hexToBytes } from '@thirdlight/shared';
-import { chunkGrid, farSeaSource, regionFilesColumns, type FarSeaSource, type WorldColumns, ComposedChunkSource, decodeSeaMask, defaultVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_MIN_LEVEL, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type PlacedGrid, placedGridProblem, type VoxelStreamer } from '@thirdlight/voxel';
+import { chunkGrid, farSeaSource, regionFilesColumns, type FarSeaSource, type WorldColumns, ComposedChunkSource, decodeSeaMask, pageVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_MIN_LEVEL, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type PlacedGrid, placedGridProblem, type VoxelStreamer } from '@thirdlight/voxel';
 import { rangeByteSource, type RangeReadStats } from './range-reads';
 
 export interface VoxelWorldManifest {
@@ -133,7 +133,7 @@ export interface RangeWorldOptions {
   readonly headers?: Readonly<Record<string, string>>;
   /** The voxel worker script. */
   readonly workerUrl: string;
-  /** Derive workers (default {@link defaultVoxelWorkers}). */
+  /** Derive workers, a pool of exactly this many (a bench's or a test's); absent: a share of the page's budget (`pageVoxelWorkers`). */
   readonly workers?: number;
   /** The workers' name (dev tools). */
   readonly workerName?: string;
@@ -325,7 +325,8 @@ export class RangeWorld {
     this.source = new SeaChunkSource({ grid: this.grid, inner: lattice, sea: () => this.sea.state, floor: this.columns?.minY ?? null, decompress });
     this.far = rangeFarSource(o.url, this.grid, this.worldId, manifest, () => this.files.keys(), headers, this.sea, o.stats);
     const options: WorkerOptions = { type: 'module', ...(o.workerName !== undefined ? { name: o.workerName } : {}) };
-    this.pool = new WorkerPool({ size: o.workers ?? defaultVoxelWorkers(), create: () => eventTargetWorker(new Worker(o.workerUrl, options)), script: o.workerUrl, ...STREAM_POOL_SETTINGS });
+    const pool = { create: () => eventTargetWorker(new Worker(o.workerUrl, options)), script: o.workerUrl, ...STREAM_POOL_SETTINGS };
+    this.pool = o.workers !== undefined ? new WorkerPool({ ...pool, size: o.workers }) : pageVoxelWorkers.open(pool);
   }
 
   static async open(o: RangeWorldOptions): Promise<RangeWorld> {

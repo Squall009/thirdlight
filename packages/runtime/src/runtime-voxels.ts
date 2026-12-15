@@ -1,4 +1,6 @@
 /** How the runtime's voxel worlds are wired to the runtime that owns them. */
+import { voxelWorkersOf } from '@thirdlight/project-model';
+import { pageVoxelWorkers } from '@thirdlight/voxel';
 import type { RuntimeArgs } from './runtime-args';
 import { RuntimeVoxels } from './voxel-worlds';
 import { modelBoundsBox, propLightShape } from './prop-light-shape';
@@ -25,6 +27,8 @@ export interface RuntimeVoxelsOwner {
 
 /** The runtime's voxel worlds, reading the camera, the bodies, the props and the portals of the runtime that owns them. */
 export function runtimeVoxels(args: RuntimeArgs, rt: RuntimeVoxelsOwner): RuntimeVoxels {
+  // The project's voxel worker cap: the pools of the worlds this thread opens lease from its budget.
+  if (args.voxels !== undefined) pageVoxelWorkers.setLimit(voxelWorkersOf(args.settings));
   return new RuntimeVoxels(args.voxels ?? null, args.physics3d, {
     // Worlds stream around where the camera looks (its target, else itself), else around their objects.
     camera: () => {

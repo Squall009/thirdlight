@@ -69,18 +69,14 @@ export function eventTargetWorker(w: {
 /**
  * The pool settings the streaming pages and runs use: a job unanswered in
  * 5 s is answered `timeout` (a derive takes milliseconds; 5 s means a stuck
- * worker), and up to 256 jobs wait (a full ring's refill at the low tier).
+ * worker), and up to 64 jobs a worker wait, at least 256 (a full ring's
+ * refill at the low tier): a full queue stays back-pressure, not a pool
+ * starved of work, however many workers it has.
  */
-export const STREAM_POOL_SETTINGS = Object.freeze({ timeoutMs: 5000, maxQueued: 256 });
+export const STREAM_POOL_SETTINGS = Object.freeze({ timeoutMs: 5000, maxQueued: 256, queuedPerWorker: 64 });
 
 /** The share of a pool's workers kept for background jobs while they wait (at least one worker). */
 export const BACKGROUND_WORKER_SHARE = 0.25;
-
-/** Derive workers a world uses by default: leave two cores to the page and the simulation, at most four. */
-export function defaultVoxelWorkers(): number {
-  const cores = (globalThis as { navigator?: { hardwareConcurrency?: number } }).navigator?.hardwareConcurrency;
-  return Math.max(1, Math.min(4, (cores || 4) - 2));
-}
 
 export interface WorkerPoolOptions {
   /** Workers (at least 1). */
@@ -91,11 +87,13 @@ export interface WorkerPoolOptions {
   readonly timeoutMs: number;
   /** A worker silent this long on a sent job is replaced (default 4 × timeoutMs). */
   readonly hangMs?: number;
-  /** Jobs that may wait (back-pressure). */
+  /** Jobs that may wait (back-pressure); at least `queuedPerWorker` a worker when that is set. */
   readonly maxQueued: number;
+  /** Jobs that may wait a worker (default 0: `maxQueued` alone); the bound follows the pool's size as it is resized. */
+  readonly queuedPerWorker?: number;
   /** Jobs sent to one worker before its first answer (default 1). */
   readonly perWorker?: number;
-  /** Workers background jobs may hold while other jobs wait (default {@link BACKGROUND_WORKER_SHARE} of `size`, at least 1). */
+  /** Workers background jobs may hold while other jobs wait (default {@link BACKGROUND_WORKER_SHARE} of the size, at least 1, following a resize). */
   readonly backgroundWorkers?: number;
   /** What the workers run (a script's address), named when they never start. */
   readonly script?: string;
@@ -297,7 +295,13 @@ interface Slot {
 }
 
 export class WorkerPool {
-  private readonly opts: Required<WorkerPoolOptions>;
+  private readonly opts: Required<Omit<WorkerPoolOptions, 'backgroundWorkers'>> & Pick<WorkerPoolOptions, 'backgroundWorkers'>;
+  /**
+   * Workers jobs are sent to: the first `active` slots. A slot past it (the pool was made smaller) gets nothing new and
+   * ends once its jobs are answered.
+   */
+  private active: number;
+  private readonly closeListeners: (() => void)[] = [];
   private readonly queue = new JobQueue<Pending>();
   private readonly back = new JobQueue<Pending>();
   /** Background jobs sent and not yet answered. */
@@ -332,9 +336,44 @@ export class WorkerPool {
   constructor(opts: WorkerPoolOptions) {
     if (!Number.isInteger(opts.size) || opts.size < 1) throw new RangeError(`pool size ${opts.size}`);
     if (!(opts.timeoutMs > 0) || !Number.isInteger(opts.maxQueued) || opts.maxQueued < 1) throw new RangeError('pool timeout and queue bound must be positive');
-    this.opts = { hangMs: opts.timeoutMs * 4, perWorker: 1, backgroundWorkers: Math.max(1, Math.round(opts.size * BACKGROUND_WORKER_SHARE)), script: 'the worker script', ...opts };
+    this.opts = { hangMs: opts.timeoutMs * 4, perWorker: 1, script: 'the worker script', queuedPerWorker: 0, ...opts };
+    this.active = opts.size;
     for (let i = 0; i < opts.size; i++) this.slots.push(this.start(i, 0));
     openPools.add(this);
+  }
+
+  /**
+   * Sends jobs to `size` workers from now: more are started at once; past it, a worker running a job finishes it and
+   * ends, an idle one ends now. The queue's bound and the background share follow the size.
+   */
+  resize(size: number): void {
+    if (!Number.isInteger(size) || size < 1) throw new RangeError(`pool size ${size}`);
+    if (this.closed) return;
+    this.active = size;
+    while (this.slots.length < size) this.slots.push(this.start(this.slots.length, 0));
+    this.endRetired();
+    this.pump();
+  }
+
+  /** Ends the slots past the size from the last while they run nothing (a busy one ends when it answers). */
+  private endRetired(): void {
+    while (this.slots.length > this.active && this.slots[this.slots.length - 1]!.sent.size === 0) this.slots.pop()!.worker.terminate();
+  }
+
+  /** Calls `listener` once the pool is closed (by its owner, or as it stops because its workers never start). */
+  onClose(listener: () => void): void {
+    if (this.closed) listener();
+    else this.closeListeners.push(listener);
+  }
+
+  /** The jobs that may wait in each queue now. */
+  private get bound(): number {
+    return Math.max(this.opts.maxQueued, this.opts.queuedPerWorker * this.active);
+  }
+
+  /** Workers background jobs may hold while other jobs wait. */
+  private get backgroundWorkers(): number {
+    return this.opts.backgroundWorkers ?? Math.max(1, Math.round(this.active * BACKGROUND_WORKER_SHARE));
   }
 
   private start(index: number, generation: number): Slot {
@@ -369,9 +408,9 @@ export class WorkerPool {
     for (const l of this.failureListeners.splice(0)) l(this.failure);
   }
 
-  /** Workers in the pool. */
+  /** Workers jobs are sent to (a resize down leaves the busy ones past it to finish their jobs). */
   get size(): number {
-    return this.slots.length;
+    return this.active;
   }
 
   /** Jobs waiting (background ones apart). */
@@ -386,7 +425,7 @@ export class WorkerPool {
 
   /** How many more background jobs may be queued now. */
   backgroundRoom(): number {
-    return Math.max(0, this.opts.maxQueued - this.back.size);
+    return Math.max(0, this.bound - this.back.size);
   }
 
   /** Jobs waiting by kind and lane (`derive/near`, …; diagnostics: what fills the queue). */
@@ -405,12 +444,12 @@ export class WorkerPool {
 
   /** How many jobs may wait at most (the back-pressure bound). */
   get capacity(): number {
-    return this.opts.maxQueued;
+    return this.bound;
   }
 
   /** How many more jobs may be queued now. */
   room(): number {
-    return Math.max(0, this.opts.maxQueued - this.queue.size);
+    return Math.max(0, this.bound - this.queue.size);
   }
 
   /** Whether a job is queued or sent and not yet answered. */
@@ -432,7 +471,7 @@ export class WorkerPool {
       return Promise.resolve({ status: 'duplicate_id' });
     }
     const queue = job.background === true ? this.back : this.queue;
-    if (queue.size >= this.opts.maxQueued) {
+    if (queue.size >= this.bound) {
       this.stats.queueFull++;
       return Promise.resolve({ status: 'queue_full' });
     }
@@ -483,12 +522,12 @@ export class WorkerPool {
   private pump(): void {
     while (this.queue.size > 0 || this.back.size > 0) {
       let best = -1;
-      for (let i = 0; i < this.slots.length; i++) {
+      for (let i = 0; i < Math.min(this.active, this.slots.length); i++) {
         const n = this.slots[i]!.sent.size;
         if (n < this.opts.perWorker && (best < 0 || n < this.slots[best]!.sent.size)) best = i;
       }
       if (best < 0) return;
-      const background = this.back.size > 0 && (this.queue.size === 0 || this.backRunning < this.opts.backgroundWorkers);
+      const background = this.back.size > 0 && (this.queue.size === 0 || this.backRunning < this.backgroundWorkers);
       const next = (background ? this.back : this.queue).pop()!;
       this.send(best, next.value);
     }
@@ -557,6 +596,7 @@ export class WorkerPool {
       const e = r as { code?: JobErrorCode; message?: string };
       this.settle(p, { status: e.code ?? 'failed', message: e.message ?? '' });
     }
+    if (index >= this.active) this.endRetired();
     this.pump();
   }
 
@@ -583,6 +623,12 @@ export class WorkerPool {
       this.settle(p, { status: 'worker_lost' });
     }
     if (this.closed) return;
+    if (index >= this.active) {
+      // Past the size: not started again; it ends with the others past it.
+      slot.sent.clear();
+      this.endRetired();
+      return;
+    }
     this.slots[index] = this.start(index, slot.generation + 1);
     this.pump();
   }
@@ -601,5 +647,6 @@ export class WorkerPool {
     this.live.clear();
     for (const s of this.slots) s.worker.terminate();
     lastPoolClose = performance.now();
+    for (const l of this.closeListeners.splice(0)) l();
   }
 }

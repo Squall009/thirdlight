@@ -1017,6 +1017,13 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   A transition with `waitReady` ends on a ready scene; on a scene already loaded (the start scene) it holds the view
   the same way. All within `SCENE_READY_WAIT_S`. The volume's whole settle is not waited for. The near field, the far
   field and the light are asked only until the scene is first ready after its load; collision every time.
+- **Workers.** A page's voxel workers are one count (`@thirdlight/voxel` `worker-budget.ts`, `voxelWorkerCount`): the
+  machine's threads less three (the page, the simulation, the browser's GPU process and transcoder), at least 1, at
+  most `VOXEL_WORKERS_CAP` (12); 2 when the browser does not say. A project's `voxel_workers` setting only lowers it.
+  Every world's pool leases from the thread's one budget (`pageVoxelWorkers`): the open pools' sizes add up to the
+  count, a world opening takes an even share as the earlier pools shrink (a busy worker past the new size finishes its
+  job, then ends), a world closing gives its share back. A pool's queue bound follows its size (64 jobs a worker, at
+  least 256). The KTX2 transcoder's workers are the page's loader's own, not counted here.
 - **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
   falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
   they span at most a coarse cell (2 m), else the highest (a cliff's edge). A column hands its floor over when the

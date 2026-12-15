@@ -1,8 +1,34 @@
-# Graph: Visual script (part 3, from Character state (`api.physics.characterState`))
+# Graph: Visual script (part 3, from Overlap circle (`api.physics.overlapCircle`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-physics-overlap-circle"></a>
+### Overlap circle (`api.physics.overlapCircle`)
+
+The objects whose colliders overlap a circle on the caller's plane (2D centre {x, y}; the plane the calling object is locked to, else z = 0) — counted with the rays. A sphere is `overlapSphere`.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `center` (vector)
+- `radius` (number)
+- `tags` (list)
+- `layers` (list)
+- `exclude` (list)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (list)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `center` | center | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
+| `radius` | radius | number | `0.5` | -1000000000 – 1000000000 |
 
 <a id="node-behavior--api-physics-character-state"></a>
 ### Character state (`api.physics.characterState`)
@@ -1493,25 +1519,3 @@ Fields:
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
 | `entityId` | player | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-game-set-visible"></a>
-### Set visible (`api.game.setVisible`)
-
-Show or hide an entity (and its children) until the next run; it still collides and triggers. An empty entity means this object.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `entityId` "entity" (string)
-- `visible` (boolean)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `visible` | visible | boolean | `true` |  |
