@@ -118,6 +118,7 @@ import {
   type SimPipelineStats,
   type RuntimeCatalog,
   type RuntimeContent,
+  partRigsOf,
   type ShellConfigLike,
   type SimAccess,
   type SimWorkerHandle,
@@ -701,13 +702,6 @@ function sceneWindOf(looks: ReadonlyMap<string, SceneLookLike | null>, manifest:
 /** The default plane of the first scene the game starts in (null: none, or a build without scene rows). */
 const startPlaneOf = (rows: readonly { start: boolean; plane?: unknown }[] | undefined): unknown => rows?.find((r) => r.start)?.plane ?? null;
 
-/** Every part the build ships with the rig it is made for (its model rows' `partFor`), as the runtime checks `ctx.parts` against. */
-function partRigsOf(...lists: readonly (readonly Readonly<Record<string, unknown>>[])[]): { partRigs?: Record<string, string> } {
-  const out: Record<string, string> = {};
-  for (const rows of lists) for (const r of rows) if (r['kind'] === 'model' && typeof r['assetId'] === 'string' && typeof r['partFor'] === 'string') out[r['assetId']] = r['partFor'];
-  return Object.keys(out).length > 0 ? { partRigs: out } : {};
-}
-
 /** The actions a game without its own input gets: the side-view set (a 1D move) when it starts on a scene's plane, else the 3D set. */
 const defaultInputOf = (startPlane: unknown): InputConfigLike => (startPlane !== null ? DEFAULT_INPUT_CONFIG : DEFAULT_INPUT_CONFIG_3D);
 
@@ -743,7 +737,7 @@ function runtimeSnapshotOf(authored: RuntimeSnapshot, content: RuntimeContent<Ga
     // The materials a swap may name (every material the game ships).
     ...(manifest.materials !== undefined ? { materialIds: manifest.materials.map((m) => m.materialId) } : {}),
     // The parts a script may put on a character, with the rig each is made for.
-    ...partRigsOf(manifest.assets, facts),
+    ...((partRigs) => (partRigs !== undefined ? { partRigs } : {}))(partRigsOf(content)),
     ...(manifest.saveSchema !== undefined ? { saveSchema: manifest.saveSchema } : {}),
     ...(uiRows !== undefined ? { uiDocuments: uiRows } : {}),
     ...(manifest.dialogue !== undefined ? { dialogue: manifest.dialogue } : {}),

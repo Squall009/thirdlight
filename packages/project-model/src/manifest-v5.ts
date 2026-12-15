@@ -26,7 +26,7 @@
  *   bake), so loading a scene reads its own file and nothing else; the
  *   `dependencies` block does the same for the project-wide blocks.
  * - `facts` is what the simulation must know of every asset from its first
- *   step (model bounds and material maps, audio durations; texture ids when
+ *   step (model bounds, material maps and a part's rig, audio durations; texture ids when
  *   graph materials have parameters): a few fields per asset, not its row.
  *
  * Every file is `content/sha256/<digest>` (its compact JSON bytes), listed
@@ -311,7 +311,8 @@ function hasGraphParameters(materials: unknown): boolean {
 /**
  * The `facts` rows: what the simulation reads of every shipped asset from its
  * first step (every model with its bounds, material map and stamp materials, the
- * last telling the voxel worlds which static objects their prop cells stand for; an audio file's
+ * last telling the voxel worlds which static objects their prop cells stand for, and
+ * a part's rig, the table scripts' part writes are checked against; an audio file's
  * duration; a texture's id when graph materials have parameters). Ascending
  * by id.
  */
@@ -332,7 +333,7 @@ function factRowOf(e: CatalogEntry, textures: boolean): Record<string, unknown> 
   if (known !== undefined) return known;
   let row: Record<string, unknown> | null = null;
   // Every model (a page knows from these whether the build draws models at all).
-  if (e.kind === 'model') row = { assetId: e.assetId, kind: 'model', ...(e['bounds'] !== undefined ? { bounds: e['bounds'] } : {}), ...(e['materials'] !== undefined ? { materials: e['materials'] } : {}), ...(e['textures'] !== undefined ? { textures: e['textures'] } : {}), ...(e['voxelStamp'] !== undefined ? { voxelStamp: e['voxelStamp'] } : {}) };
+  if (e.kind === 'model') row = { assetId: e.assetId, kind: 'model', ...(e['bounds'] !== undefined ? { bounds: e['bounds'] } : {}), ...(e['materials'] !== undefined ? { materials: e['materials'] } : {}), ...(e['textures'] !== undefined ? { textures: e['textures'] } : {}), ...(e['voxelStamp'] !== undefined ? { voxelStamp: e['voxelStamp'] } : {}), ...(e['partFor'] !== undefined ? { partFor: e['partFor'] } : {}) };
   else if (e.kind === 'audio' && e['durationMs'] !== undefined) row = { assetId: e.assetId, kind: 'audio', durationMs: e['durationMs'] };
   else if (e.kind === 'texture' && textures) row = { assetId: e.assetId, kind: 'texture' };
   if (Object.isFrozen(e)) memo.set(e, row === null ? null : deepFreeze(row));

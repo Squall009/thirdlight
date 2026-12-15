@@ -171,6 +171,10 @@ be placed in the same scene.
   the play log. `ctx.entity(id).set('parts', {slots: {chest: {asset} | null}})`
   writes too (null: back to the authored part). Visual scripts: **Wear part**,
   **Take off part**, **Part worn**.
+  Every part made for a rig the game ships can be set from the first step,
+  also one no scene or prefab names: the build lists each part with its rig.
+  An older export whose scripts' writes are refused as "not a part this game
+  ships" lists only the parts its start scenes name: export it again.
 - Worn parts are simulation state: a replay, a save (as material swaps are
   saved) and the run digest include them, and a restart returns the authored
   slots. Nothing is sent over the network by itself: a game sets parts from
