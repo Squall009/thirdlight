@@ -473,7 +473,7 @@ checks. Disk: the bench world's cache, kept.
 |---|---|
 | 59.0 | done — three.js 0.187.0 current; 30 s verdict: not the ready timeout (TOP had no ready wait then); demo's timeout names "the far field" while its cache rebuilds (D1550, for the lead); before reading, longest jobs and the 59c.0 quality trace in Results; bench `--folder`/`--pin-quality`/`--switch` |
 | D1550 | fixed — a far cache being built (202 `far_cache_building`: source `building()`) holds no ready (`FarField.holdsReady`; also a refused index, far off, an empty index); one `voxel_far_cache_building` Problem a build; far asked only until first ready; `building` in far metrics/host stats; runtime + HTTP tests, 5fb4b91aa |
-| 59a.1–59a.3 | 59a.1 done — longest `workerUs` per kind/lane/level in pool stats and the digest, `workerStartUs`; 59a.2 done — `voxelWorkerCount` (threads − 3, 1…12, unknown 2), `voxel_workers` setting (lowers only), one page budget all pools lease from (re-split as worlds open/close), queue 64 a worker; 12 real workers on a 336-chunk load, COMMIT; a.3 not started |
+| 59a.1–59a.3 | 59a.1 done — longest `workerUs` per kind/lane/level in pool stats and the digest, `workerStartUs`; 59a.2 done — `voxelWorkerCount` (threads − 3, 1…12, unknown 2), `voxel_workers` setting (lowers only), one page budget all pools lease from (re-split as worlds open/close), queue 64 a worker; 12 real workers on a 336-chunk load, 3ad3860d0; a.3 not started |
 | 59d.1–59d.2 | not started |
 | 59c.0–59c.2 | not started |
 | 59b.1–59b.3 | not started |
