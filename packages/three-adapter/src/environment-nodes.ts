@@ -41,10 +41,7 @@ import {
   min,
   mix,
   modelViewProjection,
-  mrt,
   normalize,
-  normalView,
-  output,
   pass,
   positionLocal,
   pow,
@@ -62,21 +59,21 @@ import {
   vec4,
   renderGroup,
 } from 'three/tsl';
-import { BlendMode, MaterialBlending, MeshBasicNodeMaterial, RenderPipeline, type WebGPURenderer } from 'three/webgpu';
+import { MeshBasicNodeMaterial, RenderPipeline, type WebGPURenderer } from 'three/webgpu';
 import { dof } from 'three/examples/jsm/tsl/display/DepthOfFieldNode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { smaa } from 'three/examples/jsm/tsl/display/SMAANode.js';
 import { fxaa } from 'three/examples/jsm/tsl/display/FXAANode.js';
-import { releaseMrtContexts } from './dispose';
 import type { MeterSource } from './exposure-meter';
 import { PhysicalSky } from './physical-sky';
 import { buildAmbientOcclusion, type AmbientOcclusionStage, type AoKind, type ScreenSpaceOcclusion } from './post-ao';
 import { buildContactShadows, type ContactShadowsLight, type ContactShadowsStage } from './post-contact-shadows';
 import { REFLECTION_LAYER, REFLECTION_LEVELS, type ReflectionsLight } from './post-reflections';
-import { buildReflections, reflectionNormal, type ReflectionsStage } from './post-reflections-pass';
+import { buildReflections, type ReflectionsStage } from './post-reflections-pass';
 import type { ScenePasses } from './occlusion-passes';
 import { atScale, buildUpscale, scaledTexture, type ScaledTexture, type UpscaleFilter, type UpscaleStage } from './post-upscale';
-import { installMotionVectors, MOTION_TARGET, motionVectorOutput } from './motion-vectors';
+import { installMotionVectors, MOTION_TARGET } from './motion-vectors';
+import { sceneOutputs } from './scene-outputs';
 import { buildTaau, type TaauStage } from './post-taau';
 import type { FogMarchStage } from './fog-march';
 import type { UnderwaterStage } from './fluid-underwater';
@@ -409,18 +406,13 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   const wantsAo = plan.ao !== null && perspective && aoLight !== null;
   // A logarithmic depth buffer's depths are not the projection's: no reflections there.
   const wantsReflections = plan.reflections != null && perspective && reflectionsLight !== null && renderer.logarithmicDepthBuffer !== true;
-  // The MRT node is kept so the render contexts drawn with it can be released with the pipeline. Reflections
-  // read each pixel's roughness beside its normal (AO reads the normal's rgb only).
-  // The temporal upscale reads each pixel's motion; a blended draw keeps the motion behind it (its blend applied to
-  // the target: `motion-vectors.ts`).
+  // The outputs are the renderer's for their layout, held by the pipeline (scene-outputs.ts). Reflections read each
+  // pixel's roughness beside its normal (AO reads the normal's rgb only). The temporal upscale reads each pixel's motion.
   const temporal = plan.aa === 'taau';
   const motionDrawn = temporal && plan.motionTarget !== false;
   if (motionDrawn) installMotionVectors();
-  const sceneMrt: N =
-    wantsAo || wantsReflections || motionDrawn
-      ? mrt({ output, ...(wantsAo || wantsReflections ? { normal: wantsReflections ? reflectionNormal(!wantsAo) : normalView } : {}), ...(motionDrawn ? { [MOTION_TARGET]: motionVectorOutput() } : {}) })
-      : null;
-  if (motionDrawn) sceneMrt.setBlendMode(MOTION_TARGET, new BlendMode(MaterialBlending));
+  const outputs = sceneOutputs(renderer, { normal: wantsReflections ? (wantsAo ? 'reflections' : 'reflections-packed') : wantsAo ? 'view' : null, motion: motionDrawn });
+  const sceneMrt: N = outputs?.mrt ?? null;
   if (sceneMrt !== null) scenePass.setMRT(sceneMrt);
   // Without AO only the reflections read it: 8 bits a channel.
   if (wantsReflections && !wantsAo) (scenePass.getTexture('normal') as THREE.Texture).type = THREE.UnsignedByteType;
@@ -750,7 +742,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
         plainPipeline?.dispose();
         (lutNode.value as THREE.Texture).dispose();
         for (const d of disposables) d.dispose();
-        releaseMrtContexts(renderer, sceneMrt);
+        outputs?.release();
       };
       // three builds a precompile's draws one at a time after compileAsync returns, each for the target it was
       // collected into: a target freed meanwhile gives its draws a pipeline without a depth format, which fails.
