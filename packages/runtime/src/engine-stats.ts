@@ -81,15 +81,29 @@ export function farGpuBytesOfReport(v: unknown): number | null {
   return typeof b === 'number' && Number.isFinite(b) && b > 0 ? b : null;
 }
 
-/** Reported stats as they go to a simulation in a worker: checked, with the far field's GPU bytes kept beside the quality id. */
-export type EngineStatsReport = BehaviorStats & { readonly farGpuBudgetBytes?: number };
+/**
+ * Reported stats as they go to a simulation in a worker: checked, with what only the runtime reads kept beside what
+ * scripts read: the far field's GPU bytes beside the quality id, and the programs' state in the lighting part (a
+ * scene's ready waits for it there as on the page).
+ */
+export type EngineStatsReport = Omit<BehaviorStats, 'lighting'> & {
+  readonly lighting: BehaviorStatsLighting & { readonly programs?: ProgramsState };
+  readonly farGpuBudgetBytes?: number;
+};
 
-/** Reported stats checked for a simulation in a worker ({@link engineStatsOf}), the far bytes kept (null: not stats). */
+/** Reported stats checked for a simulation in a worker ({@link engineStatsOf}), the far bytes and programs kept (null: not stats). */
 export function engineStatsReportOf(v: unknown): EngineStatsReport | null {
   const s = engineStatsOf(v);
   if (s === null) return null;
   const far = farGpuBytesOfReport(v);
-  return far === null ? s : Object.freeze({ ...s, farGpuBudgetBytes: far });
+  const p = (v as { lighting?: { programs?: unknown } }).lighting?.programs;
+  const programs = PROGRAMS_STATES.find((x) => x === p);
+  if (far === null && programs === undefined) return s;
+  return Object.freeze({
+    ...s,
+    ...(programs !== undefined ? { lighting: Object.freeze({ ...s.lighting, programs }) } : {}),
+    ...(far !== null ? { farGpuBudgetBytes: far } : {}),
+  });
 }
 
 /** What `scene_ready_timeout` names when the programs were the last wait. */

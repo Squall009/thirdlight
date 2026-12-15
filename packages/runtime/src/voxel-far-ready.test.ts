@@ -10,7 +10,7 @@
 import { memoryBudgetBytes, VOXEL_FAR_CACHE_BUILDING_PROBLEM } from '@thirdlight/project-model';
 import { chunkGrid, createDenseChunk, FAR_GPU_BUDGET_BYTES_BY_TIER, createWorldStore, encodeDenseChunk, FarNodeIndex, mipNodeKey, serveJobs, streamJobHandlers, VOXEL_ROLE, WorkerPool, type ChunkSource, type FarNodeSource, type JobRequest, type PoolWorker, type RegionChunkRead } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
-import { ENGINE_STATS_NONE, EngineStatsHolder, farGpuBytesOfReport, PROGRAMS_WAIT, type ProgramsState } from './engine-stats';
+import { ENGINE_STATS_NONE, EngineStatsHolder, engineStatsReportOf, farGpuBytesOfReport, PROGRAMS_WAIT, type ProgramsState } from './engine-stats';
 import { worldWaitAround } from './voxel-ready';
 import { createBehaviorModuleSpec, createSimulationRegistry, instantiateRuntime, neutralFrame, registerSimulationModule, SCENE_READY_WAIT_S, type BehaviorArtifact } from './index';
 import { RuntimeVoxels, type VoxelWorldsView } from './voxel-worlds';
@@ -225,15 +225,19 @@ describe('a scene’s ready while the far cache is being built', () => {
 });
 
 /** The runtime's worlds over one world a page draws (every chunk shown), the page's reports taken by the stats holder. */
-function pagedWorlds(far: FarNodeSource) {
+function pagedWorlds(far: FarNodeSource, inWorker = false) {
   const pool = new WorkerPool({ size: 2, create: inThreadWorker, timeoutMs: 60_000, maxQueued: 256 });
   const view: VoxelWorldsView = { camera: () => FOCUS, positionOf: () => FOCUS, characters: () => [], worldTransform: () => undefined, propShape: () => null, warn: () => undefined } as unknown as VoxelWorldsView;
   const voxels = new RuntimeVoxels({ open: async () => ({ grid, worldId: WORLD_ID, source: air, pool, far, pageDrew: () => true }) } as never, undefined, view);
   voxels.add([{ id: 'world-o', components: { voxelWorld: { world: 'w', ring: { loadRadius: 16, loadHeight: 16 } } } } as never]);
   const stats = new EngineStatsHolder(() => 0);
-  /** The page reports its light settled and its programs as `programs`. */
-  const report = (programs: ProgramsState): void => {
-    expect(stats.set({ ...ENGINE_STATS_NONE, frameMs: { avg: 16, worst: 16 }, cpuMs: { avg: 4, worst: 4 }, lighting: { tier: 'low', live: false, settled: true, nearSettled: true, programs } })).toBe(true);
+  /**
+   * The page reports its light settled and its programs as `programs` (absent: a page that reports none); in a worker
+   * the report is what the page sends it (checked, then structured-cloned).
+   */
+  const report = (programs?: ProgramsState): void => {
+    const raw = { ...ENGINE_STATS_NONE, frameMs: { avg: 16, worst: 16 }, cpuMs: { avg: 4, worst: 4 }, lighting: { tier: 'low', live: false, settled: true, nearSettled: true, ...(programs !== undefined ? { programs } : {}) } };
+    expect(stats.set(inWorker ? structuredClone(engineStatsReportOf(raw)) : raw)).toBe(true);
   };
   const ids = new Set(['world-o']);
   const waits = (): string[] => voxels.waitsFor(ids, stats.nearLight);
@@ -269,6 +273,28 @@ describe('a scene’s ready and the page’s programs', () => {
       w.report('far');
       expect(w.waits()).toEqual([PROGRAMS_WAIT]);
       w.report('settled');
+      expect(w.waits()).toEqual([]);
+      expect(w.ready()).toBe(true);
+    } finally {
+      w.close();
+    }
+  }, 60_000);
+
+  it('in a worker the page’s programs reach the simulation: waiting holds ready, settled releases it, none reported holds nothing', async () => {
+    const far = drivenFar();
+    far.land();
+    const w = pagedWorlds(far.source, true);
+    try {
+      expect(await w.until(() => w.waits().length === 1 && w.waits()[0] === 'the light round the camera and its near textures')).toBe(true);
+      w.report('waiting');
+      expect(w.waits()).toEqual([PROGRAMS_WAIT]);
+      expect(w.ready()).toBe(false);
+      w.report('settled');
+      expect(w.waits()).toEqual([]);
+      expect(w.ready()).toBe(true);
+      w.report('waiting');
+      expect(w.ready()).toBe(false);
+      w.report();
       expect(w.waits()).toEqual([]);
       expect(w.ready()).toBe(true);
     } finally {

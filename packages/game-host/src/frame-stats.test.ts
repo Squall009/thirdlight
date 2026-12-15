@@ -111,6 +111,9 @@ describe('frame stats', () => {
     frame();
     expect(published.map((p) => programsStateOfReport(p))).toEqual(['waiting', 'far', 'settled']);
     expect('programs' in engineStatsOf(published[0])!.lighting).toBe(false);
+    // What a simulation in a worker is sent (checked, structured-cloned) keeps the state for its readiness.
+    expect(published.map((p) => programsStateOfReport(structuredClone(engineStatsReportOf(p))))).toEqual(['waiting', 'far', 'settled']);
+    expect(engineStatsReportOf({ ...published[0], lighting: { ...published[0]!.lighting, programs: 'soon' } })!.lighting).not.toHaveProperty('programs');
   });
 
   it('reports the light round the camera settled only for a presented frame: a frame the adapter skipped (a precompile holding the present) reads as unsettled', () => {
