@@ -310,7 +310,7 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
       }
       const result = service.runCommand(env);
       // A folder's files already imported that changed come in again after it (also when nothing in it was new).
-      if (folderReport !== null && folderImport !== undefined && (result.ok ? result.duplicated === false : result.error.code === 'no_change')) await folderImport.reimportKnown(projectId, folderReport);
+      if (folderReport !== null && folderImport !== undefined && (result.ok ? result.duplicated === false : result.error.code === 'no_change')) await folderImport.reimportKnown(projectId, folderReport, env.args);
       // What was prepared for it is used once (a refused or replayed publish leaves nothing behind).
       if (envelope.op === 'publishAsset' && typeof env['requestId'] === 'string') service.preparePublish(projectId, env['requestId'], null);
       if (result.ok && extraction !== null && result.duplicated === false) {

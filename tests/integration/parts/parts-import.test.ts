@@ -12,8 +12,15 @@
  * - Over HTTP: a publish records the proposal's joints, so the part check
  *   runs; a part reimported with generated levels gets them, and a skinned
  *   model that is not a part reimports to the same bytes as before.
+ * - Over HTTP, a folder of parts in one `importAssets {folder, generateLods,
+ *   partFor}`: each new model is a part of the rig with skinned levels in its
+ *   first version; a file whose bones the rig lacks is rejected alone and
+ *   imported not at all; a known file the command names another rig for is
+ *   rejected and keeps its versions; a rig the catalog lacks is refused.
  */
 import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { inspectGlb, loadMeshSimplifier } from '@thirdlight/asset-pipeline';
 import { readModelSkins } from '@thirdlight/project-model';
@@ -199,5 +206,99 @@ describe('importing parts over HTTP', () => {
     expect(v['convertedFrom']).toBeUndefined();
     // Nothing changed for the body: the same bytes again are no change, or a new version of the same bytes.
     expect(r['ok'] === true || (r['error'] as { code?: string }).code === 'no_change').toBe(true);
+  });
+});
+
+describe('importing a folder of parts over HTTP', () => {
+  const PID = 'demo-0001';
+  let tb: TestBackend;
+  type Asset = { assetId: string; partFor?: string; currentVersion: number; versions: Json[] };
+  const put = (rel: string, bytes: Uint8Array): void => {
+    const dir = join(tb.root, 'data', 'projects', PID);
+    mkdirSync(join(dir, ...rel.split('/').slice(0, -1)), { recursive: true });
+    writeFileSync(join(dir, ...rel.split('/')), bytes);
+  };
+  const assets = (): Asset[] => {
+    const r = tb.backend._test.service.readCapturedV3(PID);
+    if (!r.ok) throw new Error(r.error.code);
+    return (r.read as unknown as { content: { assets: Asset[] } }).content.assets;
+  };
+  const fileOf = (a: Asset): string | undefined => {
+    const v = a.versions.find((x) => x['version'] === a.currentVersion)!;
+    return v['convertedFrom']?.['sourcePath'] ?? v['sourcePath'];
+  };
+  const byFile = (path: string): Asset | undefined => assets().find((a) => fileOf(a) === path);
+  let parts: CommandRoute;
+  const importFolder = (args: Record<string, unknown>): Promise<Json> => sendCommand(parts, 'importAssets', args) as Promise<Json>;
+  const figure = { jointCount: JOINTS, sides: 24, ringsPerJoint: 8, clip: false } as const;
+  const PARTS = ['assets/parts/legs.glb', 'assets/parts/chest.glb', 'assets/parts/helm.glb'];
+  const ALIEN = 'assets/parts/tail.glb';
+
+  beforeAll(async () => {
+    tb = await startBackend({ projectId: PID });
+    parts = { projectId: PID, command: async (b) => (await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body: b, token: tb.adminToken, origin: null })).json as Record<string, unknown> };
+    put('assets/rigs/hero.glb', skinnedFigureGlb({ seed: 21, jointCount: JOINTS, mesh: false, skin: false }));
+    put('assets/rigs/beast.glb', skinnedFigureGlb({ seed: 22, jointCount: JOINTS, mesh: false, skin: false, clip: false }));
+    expect((await importFolder({ folder: 'assets/rigs' }))['ok']).toBe(true);
+    put(PARTS[0]!, skinnedFigureGlb({ ...figure, seed: 23, from: 0, to: 3 }));
+    put(PARTS[1]!, skinnedFigureGlb({ ...figure, seed: 24, from: 3, to: 6, radius: 0.24 }));
+    put(PARTS[2]!, skinnedFigureGlb({ ...figure, seed: 25, from: 6, to: 8 }));
+    // Bones the rigs lack.
+    put(ALIEN, skinnedFigureGlb({ ...figure, seed: 26, jointName: (j) => `tail${j}` }));
+  }, 120_000);
+  afterAll(async () => {
+    await tb.teardown();
+  });
+
+  it('makes every new model a part with skinned levels in its first version; a file the rig cannot wear is rejected alone', async () => {
+    const hero = byFile('assets/rigs/hero.glb')!.assetId;
+    const before = assets().length;
+    const r = await importFolder({ folder: 'assets/parts', generateLods: true, partFor: hero });
+    expect(r['ok']).toBe(true);
+    const report = r['folderImport'] as Json;
+    expect(report['rejected']).toEqual([expect.objectContaining({ path: ALIEN, code: 'part_bones_missing' })]);
+    expect(byFile(ALIEN)).toBeUndefined();
+    expect(assets().length).toBe(before + 3);
+    for (const path of PARTS) {
+      const a = byFile(path)!;
+      expect(a.partFor).toBe(hero);
+      expect(a.currentVersion).toBe(1);
+      const v = a.versions.find((x) => x['version'] === 1)!;
+      expect(v['metrics']['triangles']).toBeGreaterThan(300);
+      expect(v['convertedFrom']['lods']).toEqual([0.5, 0.25, 0.125]);
+      expect(v['skin']).toEqual([{ joints: Array.from({ length: JOINTS }, (_, j) => `joint${j}`) }]);
+    }
+  });
+
+  it('rejects a known file the command names another rig for, and leaves it as it is', async () => {
+    const beast = byFile('assets/rigs/beast.glb')!.assetId;
+    const hero = byFile('assets/rigs/hero.glb')!.assetId;
+    // A changed file that would otherwise come in again.
+    put(PARTS[0]!, skinnedFigureGlb({ ...figure, seed: 27, from: 0, to: 4 }));
+    const versions = PARTS.map((p) => byFile(p)!.versions.length);
+    const before = assets().length;
+    const r = await importFolder({ folder: 'assets/parts', generateLods: true, partFor: beast });
+    const report = r['folderImport'] as Json;
+    const rejected = report['rejected'] as Json[];
+    for (const path of PARTS) expect(rejected).toContainEqual(expect.objectContaining({ path, code: 'part_for_differs' }));
+    expect(rejected).toContainEqual(expect.objectContaining({ path: ALIEN, code: 'part_bones_missing' }));
+    expect(report['reimported'] ?? []).toEqual([]);
+    expect(assets().length).toBe(before);
+    PARTS.forEach((p, i) => {
+      expect(byFile(p)!.versions.length).toBe(versions[i]);
+      expect(byFile(p)!.partFor).toBe(hero);
+    });
+    // The same rig as the record's: the changed file comes in again, still a part.
+    const again = await importFolder({ folder: 'assets/parts', generateLods: true, partFor: hero });
+    expect(((again['folderImport'] as Json)['reimported'] as Json[]).map((x) => x['path'])).toEqual([PARTS[0]]);
+    expect(byFile(PARTS[0]!)!.partFor).toBe(hero);
+  });
+
+  it('refuses a rig the catalog lacks before reading the folder', async () => {
+    const before = assets().length;
+    const r = await importFolder({ folder: 'assets/parts', partFor: 'no-such-rig' });
+    expect(r['ok']).toBe(false);
+    expect((r['error'] as Json)['code']).toBe('asset_not_found');
+    expect(assets().length).toBe(before);
   });
 });

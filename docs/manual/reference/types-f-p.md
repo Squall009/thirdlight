@@ -1,4 +1,4 @@
-# Types (FogConfig to ProbeBake)
+# Types (FogConfig to PrefabPartRemoval)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -405,6 +405,11 @@ interface ImportAssetsArgs {
   extractTextures?: boolean;
   /** Whether new GLB models without authored levels get generated ones (absent: no; read by the host that prepares the files). */
   generateLods?: boolean;
+  /**
+   * Every new model of the folder a part of this rig (a model asset of the catalog), set before conversion so its
+   * first version has its skinned levels; files already imported keep their record's.
+   */
+  partFor?: string;
 }
 ```
 
@@ -1606,32 +1611,5 @@ Declared in `packages/project-model/src/prefab-links.ts`.
 interface PrefabPartRemoval {
   part: string;
   remove: true;
-}
-```
-
-<a id="type-probe-bake"></a>
-### ProbeBake
-
-Declared in `packages/project-model/src/probe-grids.ts`.
-
-```ts
-interface ProbeBake {
-  /** ISO-8601 time of the bake. */
-  createdAt: string;
-  /** The horizontal spacing the bake used where no volume set its own (the scene's probe spacing for the next bake). */
-  spacing: number;
-  bounces: number;
-  grids: ProbeGridRecord[];
-  /** Probes baked in all tiles; of those, moved out of geometry and filled from neighbours. */
-  probes: number;
-  moved: number;
-  filled: number;
-  /** GPU memory of the tiles' 3D textures (bytes). */
-  gpuBytes: number;
-  /** Hashes of the baked/mixed lights and the static objects at bake time (stale check). */
-  lightsHash: string;
-  staticsHash: string;
-  /** The texture sky's turn the probes saw (degrees; absent: 0): another turn makes them stale. */
-  skyRotation?: number;
 }
 ```

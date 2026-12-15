@@ -12,9 +12,16 @@
  * What the import skipped, what no importer takes
  * and what an importer refused is reported next to the command's result,
  * never a reason to refuse the rest.
+ *
+ * With `partFor` (a rig), every new model is a part of that rig from its
+ * first version, so its skinned meshes get their generated levels at this
+ * import: each model's bones are checked against the rig's first, and a file
+ * the rig cannot wear is rejected alone (never imported as a plain model). A
+ * file already imported keeps its record's `partFor`; one whose record names
+ * another rig is rejected and left as it is.
  */
 import { MESH_LOD_RATIOS_DEFAULT } from '@thirdlight/project-model/limits';
-import { assetNameOfFile, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
+import { assetNameOfFile, partBonesRefusal, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
 
 import type { AssetFileCheck } from './asset-files';
 import { EXTRACT_TEXTURES_ON_NEW_IMPORT, type TextureExtraction, type TextureExtractionReport } from './model-textures';
@@ -45,6 +52,12 @@ export interface FolderImportDeps {
   now: () => number;
 }
 
+/** The catalog fields a folder import reads of an existing record. */
+type KnownRecord = { assetId: string; partFor?: string; currentVersion: number; versions: { version: number; skin?: unknown[] }[] };
+
+/** Why a known file is left alone: the command names another rig than its record's. */
+const PART_FOR_DIFFERS = 'part_for_differs';
+
 function utcSecond(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
@@ -62,6 +75,10 @@ export function createFolderImport(deps: FolderImportDeps) {
     const extract = typeof a['extractTextures'] === 'boolean' ? a['extractTextures'] : EXTRACT_TEXTURES_ON_NEW_IMPORT;
     // Generated levels only when asked: a new model is drawn as authored by default.
     const lods = a['generateLods'] === true ? MESH_LOD_RATIOS_DEFAULT : null;
+    const partFor = typeof a['partFor'] === 'string' ? a['partFor'] : undefined;
+    const rig = partFor !== undefined ? catalogRecords(projectId).find((r) => r.assetId === partFor) : undefined;
+    // A rig the catalog lacks is the command's refusal; nothing is inspected or converted for it.
+    if (partFor !== undefined && rig === undefined) return { ok: true, report: { folder, prepared: 0, skipped: [], unsupported: [], rejected: [] } };
     const scanned = service.scanAssetFolder(projectId, folder);
     if (!scanned.ok) return { ok: false, code: scanned.error.code, message: scanned.error.message ?? scanned.error.code, path: '/args/folder' };
     const scan = scanned.scan;
@@ -72,11 +89,25 @@ export function createFolderImport(deps: FolderImportDeps) {
     const preparedPaths = new Set<string>();
     for (const f of scan.files) {
       if (preparedPaths.has(f.path.toLowerCase())) continue;
+      let inspected: Awaited<ReturnType<typeof deps.assetFiles.importFile>> | null = null;
+      if (rig !== undefined && f.kind === 'model') {
+        inspected = await deps.assetFiles.importFile(projectId, f.path, f.kind, {});
+        if ('code' in inspected) {
+          report.rejected.push({ path: f.path, code: inspected.code, message: inspected.message });
+          continue;
+        }
+        const skin = inspected.args['skin'] as unknown[] | undefined;
+        const refused = partBonesRefusal({ assetId: f.path, currentVersion: 1, versions: [{ version: 1, ...(skin !== undefined ? { skin } : {}) }] } as unknown as Parameters<typeof partBonesRefusal>[0], rig as unknown as Parameters<typeof partBonesRefusal>[1]);
+        if (refused !== null) {
+          report.rejected.push({ path: f.path, code: refused.code, message: refused.message ?? refused.code });
+          continue;
+        }
+      }
       if ((extract || lods !== null) && f.kind === 'model' && /\.glb$/i.test(f.path) && deps.textures !== undefined) {
-        const done = await extractModel(projectId, f, deps.textures, { extract, lods }, importedAt, files, preparedPaths, report);
+        const done = await extractModel(projectId, f, deps.textures, { extract, lods, skinned: rig !== undefined }, importedAt, files, preparedPaths, report);
         if (done) continue;
       }
-      const r = await deps.assetFiles.importFile(projectId, f.path, f.kind, ktx2 !== undefined ? { ktx2 } : {});
+      const r = inspected ?? await deps.assetFiles.importFile(projectId, f.path, f.kind, ktx2 !== undefined ? { ktx2 } : {});
       if ('code' in r) {
         report.rejected.push({ path: f.path, code: r.code, message: r.message });
         continue;
@@ -98,7 +129,18 @@ export function createFolderImport(deps: FolderImportDeps) {
    * After the `importAssets` command (its own revision, as sent): the folder's files already imported, each changed
    * one imported again by the file check's re-import (its own command and undo step), the rest left in `skipped`.
    */
-  async function reimportKnown(projectId: string, report: FolderImportReport): Promise<void> {
+  async function reimportKnown(projectId: string, report: FolderImportReport, args: unknown): Promise<void> {
+    if (report.skipped.length === 0) return;
+    const partFor = typeof args === 'object' && args !== null ? (args as Record<string, unknown>)['partFor'] : undefined;
+    if (typeof partFor === 'string') {
+      const byId = new Map(catalogRecords(projectId).map((r) => [r.assetId, r]));
+      const differs = report.skipped.filter((k) => byId.get(k.assetId)?.partFor !== partFor);
+      for (const k of differs) {
+        const was = byId.get(k.assetId)?.partFor;
+        report.rejected.push({ path: k.path, code: PART_FOR_DIFFERS, message: `"${k.assetId}" is already imported ${was === undefined ? 'as no part' : `as a part of "${was}"`}, not of "${partFor}": a known file keeps its record (change it with setAssetOptions partFor)` });
+      }
+      report.skipped = report.skipped.filter((k) => !differs.includes(k));
+    }
     const known = report.skipped;
     if (known.length === 0) return;
     const checked = await deps.assetFiles.reimportChanged(projectId, known.map((k) => k.assetId));
@@ -129,7 +171,7 @@ export function createFolderImport(deps: FolderImportDeps) {
     projectId: string,
     f: { path: string; sidecar: { id: string; labels: string[] } | null },
     textures: TextureExtraction,
-    settings: { extract: boolean; lods: readonly number[] | null },
+    settings: { extract: boolean; lods: readonly number[] | null; skinned: boolean },
     importedAt: string,
     files: PreparedImportFile[],
     preparedPaths: Set<string>,
@@ -159,6 +201,13 @@ export function createFolderImport(deps: FolderImportDeps) {
     });
     (report.extracted ??= []).push({ path: f.path, images: p.report.images, ...(p.report.lods !== undefined ? { lods: p.report.lods } : {}) });
     return true;
+  }
+
+  /** The catalog's asset records as the folder import reads them (none when the project cannot be read). */
+  function catalogRecords(projectId: string): KnownRecord[] {
+    const captured = service.readCapturedV3(projectId);
+    if (!captured.ok) return [];
+    return ((captured.read as unknown as { content?: { assets?: KnownRecord[] } }).content?.assets ?? []) as KnownRecord[];
   }
 
   return { prepare, reimportKnown };

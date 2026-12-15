@@ -1,8 +1,35 @@
-# Types (ProbeGridBox to UiImageRect)
+# Types (ProbeBake to UiEasing)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-probe-bake"></a>
+### ProbeBake
+
+Declared in `packages/project-model/src/probe-grids.ts`.
+
+```ts
+interface ProbeBake {
+  /** ISO-8601 time of the bake. */
+  createdAt: string;
+  /** The horizontal spacing the bake used where no volume set its own (the scene's probe spacing for the next bake). */
+  spacing: number;
+  bounces: number;
+  grids: ProbeGridRecord[];
+  /** Probes baked in all tiles; of those, moved out of geometry and filled from neighbours. */
+  probes: number;
+  moved: number;
+  filled: number;
+  /** GPU memory of the tiles' 3D textures (bytes). */
+  gpuBytes: number;
+  /** Hashes of the baked/mixed lights and the static objects at bake time (stale check). */
+  lightsHash: string;
+  staticsHash: string;
+  /** The texture sky's turn the probes saw (degrees; absent: 0): another turn makes them stale. */
+  skyRotation?: number;
+}
+```
 
 <a id="type-probe-grid-box"></a>
 ### ProbeGridBox
@@ -1478,62 +1505,4 @@ Declared in `packages/project-model/src/ui-documents.ts`.
 
 ```ts
 type UiEasing = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'back';
-```
-
-<a id="type-ui-engine-action"></a>
-### UiEngineAction
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-type UiEngineAction =
-  | 'resume'
-  | 'pause'
-  | 'restartLevel'
-  | 'newGame'
-  | 'continue'
-  | 'quitToTitle'
-  | 'settings'
-  | 'load'
-  | 'save'
-  | 'back'
-  | 'setSetting'
-  | 'mute'
-  | 'unmute'
-  // Rebinding (the host's bindings API): listen for an action's input, stop listening, reset one action or all.
-  | 'rebind'
-  | 'cancelRebind'
-  | 'resetBindings'
-  // The game shell — open one of its screens (`screen`); move on to the next listed scene (deprecated: the game loads its levels).
-  | 'open'
-  | 'nextScene'
-  // A scene's objects as authored again (`scene`; absent: the active scene) — `ctx.scenes.reload`.
-  | 'reloadScene'
-  // Load or unload the scene named by `scene` — `ctx.scenes.load` / `ctx.scenes.unload` for a button.
-  | 'loadScene'
-  | 'unloadScene';
-```
-
-<a id="type-ui-icon"></a>
-### UiIcon
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-/** An icon glyph for rich text (`[icon=name]`): a texture, or a part of it. */
-interface UiIcon {
-  asset: string;
-  /** [x, y, width, height] in image pixels (absent: the whole image). */
-  rect?: UiImageRect;
-}
-```
-
-<a id="type-ui-image-rect"></a>
-### UiImageRect
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-/** A region of a texture: [x, y, width, height] in image pixels (an icon's or an image widget's `rect`). */
-type UiImageRect = [number, number, number, number];
 ```

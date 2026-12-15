@@ -250,11 +250,12 @@ export const TOOL_DETAILS = {
     'an image some texture asset already holds is that asset), the model names them in textures {image index: assetId}, and they count and stream like any texture; ' +
     'the result\'s textureExtraction lists each image. ' +
     `Generate LODs (a model import setting, off unless asked; publishAsset or importAssets generateLods: true; a reimport keeps a model's levels): a GLB without _LOD<n> levels gets _LOD1… at ${MESH_LOD_RATIOS_DEFAULT.join(', ')} of its triangles from the mesh simplifier, stored in the converted model (convertedFrom.lods); textureExtraction.lods reports the triangles per level and the nodes skipped. ` +
-    'importAssets {folder, labels?: [label], ktx2?: "color"|"normal"|"data", extractTextures?: bool, generateLods?: bool} imports every supported file of a game-folder folder, subfolders ' +
+    'importAssets {folder, labels?: [label], ktx2?: "color"|"normal"|"data", extractTextures?: bool, generateLods?: bool, partFor?: rigAssetId} imports every supported file of a game-folder folder, subfolders ' +
     'included, in one command and one undo: each becomes an asset named after its file (assets/audio/voice/line-001.ogg → "line-001"; the id is the ' +
     'name made id-safe, -2, -3 … when taken; a file whose sidecar names an unused id keeps it), with the labels on every one (a label: a letter or ' +
     'digit, then letters, digits, _ - . /). Files already imported are skipped, and the result\'s ' +
     'folderImport lists them (skipped), files no importer takes (unsupported) and files an importer refused (rejected); undo forgets the assets, the files stay. ' +
+    'With partFor (a model asset, the rig) every new model is a part of that rig from its first version (with generateLods its skinned meshes get their levels at this import); a model whose bones the rig lacks is rejected alone (part_bones_missing) and not imported; a file already imported keeps its record\'s partFor, and one whose record names another rig is rejected unchanged (part_for_differs; change it with setAssetOptions partFor). ' +
     'Asset records and tl_content_query assets carry their labels. Addresses and labels are the names scripts load by: ' +
     'setLabels {items: [{kind, id}], add?: [label], remove?: [label]} labels any number of assets (kind "asset" or the asset kind) and resources ' +
     '(kind prefab, material, behavior, animator, graph, effect, library, ui, uitheme, dialogue, timeline, envpreset; not a kit: kits are editor-side and never loadable; not a voxelkit: shipped whole for the worlds that draw with it) in one command and one undo; ' +

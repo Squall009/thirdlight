@@ -13,8 +13,10 @@
 import { canonicalLabels, isAssetLabel } from '@thirdlight/project-model';
 
 import { contentOf, createdAssetRecord, type OpInput } from './content-ops';
-import { assetIdDuplicate, fieldMissing, fieldType, fieldUnexpected, fieldValue, noChangeContent, type CommandError } from './errors';
+import { assetIdDuplicate, assetKindMismatch, assetNotFound, fieldMissing, fieldType, fieldUnexpected, fieldValue, noChangeContent, type CommandError } from './errors';
 import { deepClone, gateResultState, type OpOutcome } from './ops';
+import { partBonesRefusal } from './part-options';
+import { assetKindOf } from './v3';
 import { validatePublishAssetArgs } from './validate-content-args';
 import type { CommandAssetRecord, ContentDocument, PublishAssetArgs, SceneDocument } from './types';
 
@@ -30,6 +32,11 @@ export interface ImportAssetsArgs {
   extractTextures?: boolean;
   /** Whether new GLB models without authored levels get generated ones (absent: no; read by the host that prepares the files). */
   generateLods?: boolean;
+  /**
+   * Every new model of the folder a part of this rig (a model asset of the catalog), set before conversion so its
+   * first version has its skinned levels; files already imported keep their record's.
+   */
+  partFor?: string;
 }
 
 /** One file's prepared facts: a `publishAsset` create's, plus its labels. */
@@ -55,10 +62,11 @@ export interface ImportAssetsInverse {
   assetIds: string[];
 }
 
-const KNOWN = 'folder, labels (optional), ktx2 (optional), extractTextures (optional), generateLods (optional)';
+const KNOWN = 'folder, labels (optional), ktx2 (optional), extractTextures (optional), generateLods (optional), partFor (optional)';
+const ARG_KEYS: ReadonlySet<string> = new Set(['folder', 'labels', 'ktx2', 'extractTextures', 'generateLods', 'partFor']);
 
 export function validateImportAssetsArgs(args: Record<string, unknown>): { ok: true; args: ImportAssetsArgs } | { ok: false; error: CommandError } {
-  for (const k of Object.keys(args)) if (k !== 'folder' && k !== 'labels' && k !== 'ktx2' && k !== 'extractTextures' && k !== 'generateLods') return { ok: false, error: fieldUnexpected(`/args/${k}`, k, KNOWN) };
+  for (const k of Object.keys(args)) if (!ARG_KEYS.has(k)) return { ok: false, error: fieldUnexpected(`/args/${k}`, k, KNOWN) };
   if (args['folder'] === undefined) return { ok: false, error: fieldMissing('/args/folder', 'folder') };
   if (typeof args['folder'] !== 'string') return { ok: false, error: fieldType('/args/folder', args['folder'], 'string (a folder of the game folder)') };
   const out: ImportAssetsArgs = { folder: args['folder'] };
@@ -83,6 +91,10 @@ export function validateImportAssetsArgs(args: Record<string, unknown>): { ok: t
     if (typeof args['generateLods'] !== 'boolean') return { ok: false, error: fieldType('/args/generateLods', args['generateLods'], 'boolean') };
     out.generateLods = args['generateLods'];
   }
+  if (args['partFor'] !== undefined) {
+    if (typeof args['partFor'] !== 'string' || args['partFor'] === '') return { ok: false, error: fieldType('/args/partFor', args['partFor'], 'string (the model assetId whose rig the new models are parts of)') };
+    out.partFor = args['partFor'];
+  }
   return { ok: true, args: out };
 }
 
@@ -92,6 +104,11 @@ function atItem(error: CommandError, i: number): CommandError {
 }
 
 export function applyImportAssets(input: OpInput, args: ImportAssetsArgs, prepared: PreparedAssetImport | undefined): OpOutcome {
+  const catalog = contentOf(input.content);
+  // The rig first: the host prepares nothing for a rig the catalog lacks.
+  const rig = args.partFor === undefined ? undefined : (catalog.assets as unknown as CommandAssetRecord[]).find((a) => a.assetId === args.partFor);
+  if (args.partFor !== undefined && rig === undefined) return { ok: false, error: assetNotFound(args.partFor) };
+  if (rig !== undefined && assetKindOf(rig) !== 'model') return { ok: false, error: assetKindMismatch(rig.assetId, 'model', assetKindOf(rig)) };
   if (prepared === undefined || prepared.folder !== args.folder) {
     return {
       ok: false,
@@ -99,7 +116,6 @@ export function applyImportAssets(input: OpInput, args: ImportAssetsArgs, prepar
     };
   }
   if (prepared.items.length === 0) return { ok: false, error: noChangeContent() };
-  const catalog = contentOf(input.content);
   const ids = new Set(catalog.assets.map((a) => a.assetId));
   const added: CommandAssetRecord[] = [];
   for (let i = 0; i < prepared.items.length; i++) {
@@ -111,7 +127,13 @@ export function applyImportAssets(input: OpInput, args: ImportAssetsArgs, prepar
     ids.add(v.args.assetId);
     const all = [...(args.labels ?? []), ...(labels ?? [])];
     if (!all.every(isAssetLabel)) return { ok: false, error: fieldValue(`/prepared/items/${i}/labels`, labels, 'labels', 'a sidecar names a label that is not one') };
-    const record = createdAssetRecord(v.args, input.revision);
+    const created = createdAssetRecord(v.args, input.revision);
+    const record = rig !== undefined && v.args.kind === 'model' ? ({ ...created, partFor: rig.assetId } as CommandAssetRecord) : created;
+    // The host leaves out a file whose bones the rig lacks; one that reaches the command is refused whole.
+    if (rig !== undefined && v.args.kind === 'model') {
+      const refused = partBonesRefusal(record, rig);
+      if (refused !== null) return { ok: false, error: refused };
+    }
     added.push(all.length > 0 ? { ...record, labels: canonicalLabels(all) } : record);
   }
   const nextContent = withAssets(catalog, added, new Set());
