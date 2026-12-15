@@ -388,6 +388,7 @@ export {
   type PieceTableKit,
 } from './piece-table';
 export { cropNeighbourhood, type ChunkFlow, type ChunkPieces, deriveFromStore, deriveSectionCollisionsWithApron, deriveSectionFromStore, deriveSectionPartsWithApron, deriveSectionsWithApron, deriveWithApron, sectionIdOf, sectionLocalOrigin, type SectionResult } from './derive-assembly';
+export { cutByCost, JOB_COST_UNITS, KIT_COST_FACTOR, sectionCostUnits } from './derive-cost';
 export { checkGasDensities, GAS_DENSITY_FULL, GAS_REACH_CELLS, GAS_RUN_BYTES, gasBytes, gasCellCount, gasCellDensity, gasOfNeighbourhood, gasRun, gasRunAt, joinGas, type GasPart, type GasRun } from './derived-gas';
 export { fillGasWindowBox, GAS_WINDOW_SLOTS, GAS_WINDOW_TEXEL_BYTES, gasBoxMeet, gasChunkBox, gasWindowBoxTexels, GasWindowScratch, type GasWindowBox, type GasWindowChunk } from './gas-window';
 export { gridGasCells, gridWindowBox, overlayGridGas, type GasWindowGrid, type GridGasCells } from './gas-window-grid';

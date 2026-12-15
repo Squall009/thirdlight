@@ -482,6 +482,29 @@ checks. Disk: the bench world's cache, kept.
   path; a limit set while yielded applies when it ends). The editor's lent state became React state through
   `useSceneViewLending`'s `onLent` (a setter); the predicate is `voxelWorkersYielded(playing, gameInFront, lent)` in
   `scene-visibility.ts`, called from the one effect beside `setHidden` (moved beside the lending hook).
+- 2026-12-15 (builder, 59a.3): **the estimate and the line.** A Node reading on this host (hilly, cliff and vertical
+  test worlds, eight 16³ sections a chunk, 180 chunks; a reading, not a test): a section with any surface costs about
+  4.4 ms whatever its surface's size, a section one value through about 0.4 ms (≈ 10× less), the job's neighbourhood
+  fill about 2.5 ms; the test kits added 2 %. So the unit is a **not-uniform cell** (a section counts all its cells when
+  one brick is mixed or its bricks hold two values, else none), ×2 (`KIT_COST_FACTOR`) when it holds a kitted
+  material; a packed payload counts every section (unknown → cut). 59.0's derive/near/0 245 ms ≈ 30 ms a kitted 16³
+  section on the demo, so `JOB_COST_UNITS` = 8192: one kitted 16³ section a job (or two plain, eight kitted 8³);
+  surface-free sections ride along. The ×2 is not measured (the test kits are cheap): the after reading checks it.
+- 2026-12-15 (builder, 59a.3): **what is cut.** Streaming level-0 derives only (`stream-sections.ts` `send`: the
+  existing section jobs and groups; a group flag `load` swaps without seams or a `swap` event; at most the pool's room,
+  the rest stay wanted in the group; a cut load's queued jobs may be cancelled as before). Edits keep their split over
+  the pool. Partial sends (sections unblocked as neighbours land) are mostly under the line already; the whole-chunk
+  sends are those after a speed hold, a quality switch or a ring jump. **Not cut, for the lead** (no new path built):
+  (1) `mip` downsamples — `MipInput` is 8 child payloads with no sections; smallest correct cut: an optional
+  `octants` on `MipInput` (a job downsamples some children into their octants) and `StreamMips` adopting the node's
+  cells once every octant is back (still v1, add-only). (2) Level ≥ 1 node derives — the worker refuses `sections`
+  with a `level` (`stream-handlers.ts` ~213) and `StreamMips` keeps one `DerivedData` a node for its draw, seams and
+  level choice; smallest correct cut: allow `sections` + `level` (+ `propCellsLevel`) in the worker
+  (`deriveSectionsWithApron` already takes a level) and have `StreamMips` hold the sections' results and join them
+  (`chunk-join.ts`) before its one commit. (3) `voxel-cover` — a column's job above this package (the scatter core),
+  no sections; smallest cut: the column's footprint in quarters with the rules' reach as the apron, answers joined
+  before the one hash compare. (4) `seam` (81 ms at high) — one face from derived surfaces; a cut by face strips.
+  Each needs its own small protocol field and holding step: 59a.3 does not build them.
 
 ## Progress
 
@@ -489,7 +512,7 @@ checks. Disk: the bench world's cache, kept.
 |---|---|
 | 59.0 | done — three.js 0.187.0 current; 30 s verdict: not the ready timeout (TOP had no ready wait then); demo's timeout names "the far field" while its cache rebuilds (D1550, for the lead); before reading, longest jobs and the 59c.0 quality trace in Results; bench `--folder`/`--pin-quality`/`--switch` |
 | D1550 | fixed — a far cache being built (202 `far_cache_building`: source `building()`) holds no ready (`FarField.holdsReady`; also a refused index, far off, an empty index); one `voxel_far_cache_building` Problem a build; far asked only until first ready; `building` in far metrics/host stats; runtime + HTTP tests, 5fb4b91aa |
-| 59a.1–59a.3 | 59a.1 done — longest `workerUs` per kind/lane/level, `workerStartUs`; 59a.2 done — `voxelWorkerCount` (threads − 3, 1…12, unknown 2), `voxel_workers` lowers only, one page budget pools lease from, queue 64 a worker, 3ad3860d0; editor yields while Play is in front (rules 43–48); a.3 not started |
+| 59a.1–59a.3 | done — a.1 longest `workerUs` per kind/lane/level, `workerStartUs`; a.2 `voxelWorkerCount` (threads − 3, 1…12), `voxel_workers`, one page budget, editor yields to Play (rules 43–48), 3ad3860d0; a.3 level-0 streaming derives over `JOB_COST_UNITS` cut into the fewest section jobs, swapped whole; mip/node/cover/seam not cut (log) |
 | 59d.1–59d.2 | not started |
 | 59c.0–59c.2 | not started |
 | 59b.1–59b.3 | not started |

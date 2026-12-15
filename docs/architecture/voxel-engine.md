@@ -1028,6 +1028,13 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   Play runs with the Game view in front and the Scene view's canvas not lent, the editor yields
   (`VoxelWorkerBudget.setYielded`: its total is 1, its pools shrink to a worker each) and takes its count back when the
   Scene tab comes to the front or Play stops (both then capped at threads − 3; nothing crosses the bridge).
+- **Job size.** A streaming level-0 derive's cost is estimated on the page from the payload it sends (`derive-cost.ts`:
+  a section counts its cells when it is not uniform, twice when it holds a kitted material; a packed payload counts
+  every section; nothing stored). Over `JOB_COST_UNITS` the chunk's sections go as the fewest section jobs that fit
+  (`cutByCost`), each a payload and apron copy, in the chunk's lane and distance, as many as the pool has room for; they
+  are held as one group (`stream-sections.ts`, a load group: no seams held, no `swap` reported) and the chunk is
+  announced once all are in, so no draw shows it half built. Edits keep their split over the pool. Mip downsamples,
+  level ≥ 1 node derives, seams and cover jobs are not cut (they have no sections; the plan's log names their cut).
 - **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
   falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
   they span at most a coarse cell (2 m), else the highest (a cliff's edge). A column hands its floor over when the
