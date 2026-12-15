@@ -59,6 +59,7 @@ import { OCCLUSION_ORACLE_KEY, runOcclusionOracle, type OracleOptions } from './
 import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
 import { warmShownModels } from './program-warmer';
+import { ProgramsAfterReady } from './programs-after-ready';
 import { createProbeLightingHost } from './probe-grids';
 import { createQualityControl, deviceGpuInfoOf } from './quality-control';
 import { createAdapterSurfaceCache, markStaticModelRead, surfaceCacheBytes } from './adapter-surface-cache';
@@ -358,6 +359,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   clusters.syncLight();
   const parts: AdapterParts = {
     opts, scene, state, graph, materials, effects, entities, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, viewCull, isolation, occlusion, precompile, qualityControl, renderControl, gpuTiming, gpuLoad,
+    afterReady: new ProgramsAfterReady(),
     clockStart, selectLights, regroupEntity,
     environmentFrame: {
       // A view drawing liquid draws through the post stack too: the eye may go under its surface.

@@ -1013,8 +1013,11 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   its index refused or empty; one `voxel_far_cache_building` Problem a build, in the backend's words; a cache landing
   while the scene still waits holds it again until drawn); and, for a world a page draws, a stats report made
   after that says the light round the camera has settled (`lighting.nearSettled`: the volume's level-0 bricks within
-  4 bricks of the eye at their settle count and no block beside the eye waiting to be looked at; true with no volume).
-  A transition with `waitReady` ends on a ready scene; on a scene already loaded (the start scene) it holds the view
+  4 bricks of the eye at their settle count and no block beside the eye waiting to be looked at; true with no volume)
+  and that no program is wanted or building (`lighting.programs`, from the adapter's program warmer and precompile
+  gate; far draws' programs are not waited for while that world's far cache is being built), named `programs` in a
+  `scene_ready_timeout`. A program a drawn frame still builds after ready is counted by material and pass in the
+  adapter's diagnostics (`programsAfterReady`; the aim is none). A transition with `waitReady` ends on a ready scene; on a scene already loaded (the start scene) it holds the view
   the same way. All within `SCENE_READY_WAIT_S`. The volume's whole settle is not waited for. The near field, the far
   field and the light are asked only until the scene is first ready after its load; collision every time.
 - **Workers.** A page's voxel workers are one count (`@thirdlight/voxel` `worker-budget.ts`, `voxelWorkerCount`): the

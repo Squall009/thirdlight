@@ -39,7 +39,7 @@ import { courseIndex, fallPointsIn, PROP_SAMPLES_PER_AXIS, propClearances, surfa
 import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
 import { noPathAnswer, noReachAnswer } from './voxel-paths';
-import type { NearLightReport } from './engine-stats';
+import { PROGRAMS_WAIT, programsWait, type NearLightReport } from './engine-stats';
 import { worldWaitAround } from './voxel-ready';
 import { VoxelWorldHost, type VoxelWorldPorts } from './voxel-world-host';
 import type { PortalProp } from './voxel-portals';
@@ -721,7 +721,8 @@ export class RuntimeVoxels {
    * Whether the worlds the objects `ids` name (a scene's) are ready round where the game is played: each drawn round
    * its focus (the one it streams round) and shown by the page, colliding under every character, its far field in view
    * (`voxel-ready.ts`); and, where a page draws them, the light round the camera settled in a stats report the page
-   * made after it drew them (`light`). `once`: the scene was ready since its load, so the near and far fields and the light are
+   * made after it drew them (`light`), and no program wanted or building in it (the far field's only while it is not being
+   * built). `once`: the scene was ready since its load, so the near and far fields and the light are
    * not waited for again. True when they name none.
    */
   readyFor(ids: ReadonlySet<string>, light: NearLightReport, once = false): boolean {
@@ -740,8 +741,11 @@ export class RuntimeVoxels {
     const waits = new Set<string>();
     // The latest report count at which a paged world was found drawn (-1: no page draws these worlds).
     let since = -1;
+    // Whether a named world's far field is being built: its far draws' programs, still building, are not waited for.
+    let farBuilding = false;
     for (const held of this.worlds.values()) {
       if (!held.objects.some((o) => ids.has(o))) continue;
+      if (held.host.stream?.far?.building === true) farBuilding = true;
       const at = camera ?? v.positionOf(held.objects[0]!) ?? [0, 0, 0];
       const wait = worldWaitAround(held.host, at, characters, !once);
       if (wait !== null) {
@@ -755,6 +759,7 @@ export class RuntimeVoxels {
       since = Math.max(since, held.drawnAt);
     }
     if (waits.size === 0 && since >= 0 && !(light.reports > since && light.nearSettled)) waits.add('the light round the camera and its near textures');
+    if (waits.size === 0 && since >= 0 && programsWait(light, farBuilding)) waits.add(PROGRAMS_WAIT);
     return [...waits];
   }
 

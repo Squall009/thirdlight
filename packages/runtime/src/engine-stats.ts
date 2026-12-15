@@ -71,6 +71,18 @@ export function programsStateOfReport(v: unknown): ProgramsState {
   return PROGRAMS_STATES.find((s) => s === p) ?? 'settled';
 }
 
+/** What `scene_ready_timeout` names when the programs were the last wait. */
+export const PROGRAMS_WAIT = 'programs';
+
+/**
+ * Whether a scene's readiness still waits for the page's programs: some wanted or building, or only far draws' when no
+ * named world's far field is being built (a build takes minutes and the scene is ready without it).
+ */
+export function programsWait(light: NearLightReport, farBuilding: boolean): boolean {
+  const p = light.programs ?? 'settled';
+  return p === 'waiting' || (p === 'far' && !farBuilding);
+}
+
 /** What a scene's readiness reads of the page's reports: how many arrived, and the light and programs in the last. */
 export interface NearLightReport {
   /** Stats reports taken so far (one more for each). */

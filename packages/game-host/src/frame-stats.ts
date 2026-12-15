@@ -14,7 +14,7 @@
  * settled.
  */
 import { pageProfile } from './page-profile';
-import { ENGINE_STATS_NONE, STATS_WINDOW_MS, type BehaviorStats, type BehaviorStatsAudio, type BehaviorStatsLighting, type BehaviorStatsOcclusion, type BehaviorStatsTime } from '@thirdlight/runtime';
+import { ENGINE_STATS_NONE, STATS_WINDOW_MS, type BehaviorStats, type BehaviorStatsAudio, type BehaviorStatsLighting, type BehaviorStatsOcclusion, type BehaviorStatsTime, type ProgramsState } from '@thirdlight/runtime';
 
 /** What one window's snapshot is made from, read when the window ends. */
 export interface FrameStatsSources {
@@ -123,7 +123,7 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
 
 /** What the host gives its stats: the adapter, the runtime and the page's resource views, read when a window ends. */
 export interface HostStatsDeps {
-  readonly adapter: () => { diagnostics?(): { ok: true; diagnostics: { frame?: { drawCalls: number; triangles: number }; occlusion?: { path: BehaviorStatsOcclusion['path']; tested: number; culled: number } } } | { ok: false }; takeGpuTime?(): { ms: number; frames: number; worst: number } | null; qualityLevel?(): string; lightingState?(): Omit<BehaviorStatsLighting, 'nearSettled'> & { readonly nearSettled?: boolean } } | null;
+  readonly adapter: () => { diagnostics?(): { ok: true; diagnostics: { frame?: { drawCalls: number; triangles: number }; occlusion?: { path: BehaviorStatsOcclusion['path']; tested: number; culled: number } } } | { ok: false }; takeGpuTime?(): { ms: number; frames: number; worst: number } | null; qualityLevel?(): string; lightingState?(): Omit<BehaviorStatsLighting, 'nearSettled'> & { readonly nearSettled?: boolean; readonly programs?: ProgramsState } } | null;
   readonly entities: () => number;
   /** The texture streamer's observation (resident and budget bytes). */
   readonly textureStreaming?: () => object;
@@ -165,7 +165,8 @@ export function entityCountOf(d: { ok: true; diagnostics: { entityCount: number 
 export function createHostStats(deps: HostStatsDeps): HostStats {
   let lastOcclusion: { path: BehaviorStatsOcclusion['path']; tested: number; culled: number } | undefined;
   /** The lighting last reported, and the sound's state. */
-  let lit: BehaviorStatsLighting | undefined;
+  // `programs` rides the report for the scenes' readiness only (scripts' stats drop it).
+  let lit: (BehaviorStatsLighting & { readonly programs?: ProgramsState }) | undefined;
   let heard: BehaviorStatsAudio | undefined;
   const stats = createFrameStats({
     frame: () => {
@@ -203,8 +204,8 @@ export function createHostStats(deps: HostStatsDeps): HostStats {
       const l = deps.adapter()?.lightingState?.();
       // An adapter that lights nothing round the camera that settles (no light volume) has none to wait for.
       const near = l?.nearSettled ?? true;
-      const relit = l !== undefined && (lit === undefined || l.tier !== lit.tier || l.live !== lit.live || l.settled !== lit.settled || near !== lit.nearSettled);
-      if (relit) lit = { tier: l.tier, live: l.live, settled: l.settled, nearSettled: near };
+      const relit = l !== undefined && (lit === undefined || l.tier !== lit.tier || l.live !== lit.live || l.settled !== lit.settled || near !== lit.nearSettled || l.programs !== lit.programs);
+      if (relit) lit = { tier: l.tier, live: l.live, settled: l.settled, nearSettled: near, ...(l.programs !== undefined ? { programs: l.programs } : {}) };
       // The sound turning on (or refused) is reported at its frame too: a title's "press any key" follows it.
       const a = deps.audio?.();
       const reheard = a !== undefined && a !== heard;

@@ -24,6 +24,7 @@ import type { LightmapSet } from './lightmaps';
 import type { SceneLights } from './lights-shadows';
 import type { OcclusionCuller } from './occlusion';
 import type { PrecompileGate } from './precompile-gate';
+import type { ProgramsAfterReady } from './programs-after-ready';
 import type { ProbeLightingHost } from './probe-grids';
 import type { QualityControl } from './quality-control';
 import type { RenderControl } from './render-control';
@@ -75,6 +76,8 @@ export interface AdapterParts {
   readonly isolation: IsolationView;
   readonly occlusion: OcclusionCuller;
   readonly precompile: PrecompileGate;
+  /** Programs drawn frames built after the host's scenes were ready (counted by material and pass). */
+  readonly afterReady: ProgramsAfterReady;
   readonly qualityControl: QualityControl;
   readonly renderControl: RenderControl;
   readonly gpuTiming: GpuTiming;

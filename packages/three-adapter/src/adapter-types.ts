@@ -8,6 +8,7 @@ import type { DecalProjectorsObservation } from './decal-projectors';
 import type * as THREE from 'three';
 import type { Runtime, RuntimeSnapshot, EnvironmentBlendView, ResourceManager, ProgramsState } from '@thirdlight/runtime';
 import type { ProgramWarmerStats, WarmDraw } from './program-warmer';
+import type { ProgramsAfterReadyReading } from './programs-after-ready';
 import type { LightingTier, QualityLevelConfig } from '@thirdlight/project-model';
 import type { MaterialFunctionLike } from './material-graph';
 import type { MaterialDefLike, MaterialLibrary, WindLike } from './material-library';
@@ -463,6 +464,8 @@ export interface SceneAdapterDiagnostics {
   precompile?: { runs: number; failed: number; gaveUp: number; lastMs: number; running: boolean; groups: number };
   /** The draws whose programs are built ahead (program-warmer.ts): warmed, waiting, handed by kind, groups asked for. */
   warm?: ProgramWarmerStats;
+  /** Programs drawn frames built after the host's scenes were ready, by material and pass (programs-after-ready.ts; the aim is none). */
+  programsAfterReady?: ProgramsAfterReadyReading;
 }
 
 export interface SceneAdapter {
@@ -519,6 +522,8 @@ export interface SceneAdapter {
   lightingState?(): { readonly tier: LightingTier; readonly live: boolean; readonly settled: boolean; readonly nearSettled?: boolean; readonly programs?: ProgramsState };
   /** Build `d`'s programs ahead of its first draw (program-warmer.ts): a host's draws outside the adapter (voxel worlds). */
   warm?(d: WarmDraw): void;
+  /** Whether the host's scenes are ready now (no transition waiting, none loading): programs frames build from then on are counted. */
+  scenesReady?(ready: boolean): void;
   /** The page's local lights as the clusters gathered them last (point, spot, area and effect lights, world space; read, never written). */
   localLights?(): import('./cluster-build').ClusterLights;
   /** The GPU time (ms) and frames measured since the last call; null where nothing is measured (no timestamp queries). */

@@ -26,7 +26,9 @@ few engine tools. This keeps the engine usable for any kind of game.
   drawn round the camera's focus (every chunk within 16 m at full detail, and
   drawn by the page in a frame it presented, not only sent to it), its light round the camera has
   settled (the light volume within about 8 m lit; nothing to wait for where
-  the quality level draws no light volume), it collides under every
+  the quality level draws no light volume), the page has built the shader
+  programs it will draw them with (none still wanted or building, so the
+  first frames after ready do not stall on one), it collides under every
   character, and it has its far field in view. A far cache the editor's
   backend is still building (after a world's format changed, it can take
   minutes) does not hold the scene: it is ready without it, nothing is drawn

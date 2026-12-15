@@ -3,12 +3,17 @@
  * far field, over a far source a test drives (building or not, its index pending, landing or refused) and a near
  * source of air, its jobs run by the stream worker's own handlers in this thread. A cache under construction holds no
  * ready and is said once in Problems; one being read (not building) holds until its first nodes are drawn; a refused
- * index, a far field turned off and an empty index hold nothing.
+ * index, a far field turned off and an empty index hold nothing. The page's programs are the scene's last wait: a
+ * report with some wanted or building holds it (named `programs`), one with only far draws' holds it unless the far
+ * cache is being built.
  */
 import { VOXEL_FAR_CACHE_BUILDING_PROBLEM } from '@thirdlight/project-model';
 import { chunkGrid, createDenseChunk, createWorldStore, encodeDenseChunk, FarNodeIndex, mipNodeKey, serveJobs, streamJobHandlers, VOXEL_ROLE, WorkerPool, type ChunkSource, type FarNodeSource, type JobRequest, type PoolWorker, type RegionChunkRead } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
+import { ENGINE_STATS_NONE, EngineStatsHolder, PROGRAMS_WAIT, type ProgramsState } from './engine-stats';
 import { worldWaitAround } from './voxel-ready';
+import { createBehaviorModuleSpec, createSimulationRegistry, instantiateRuntime, neutralFrame, registerSimulationModule, SCENE_READY_WAIT_S, type BehaviorArtifact } from './index';
+import { RuntimeVoxels, type VoxelWorldsView } from './voxel-worlds';
 import { VoxelWorldHost, type VoxelHostEvents } from './voxel-world-host';
 
 const grid = chunkGrid(32);
@@ -212,4 +217,140 @@ describe('a scene’s ready while the far cache is being built', () => {
       for (const r of [a, off, c]) r.close();
     }
   }, 60_000);
+});
+
+/** The runtime's worlds over one world a page draws (every chunk shown), the page's reports taken by the stats holder. */
+function pagedWorlds(far: FarNodeSource) {
+  const pool = new WorkerPool({ size: 2, create: inThreadWorker, timeoutMs: 60_000, maxQueued: 256 });
+  const view: VoxelWorldsView = { camera: () => FOCUS, positionOf: () => FOCUS, characters: () => [], worldTransform: () => undefined, propShape: () => null, warn: () => undefined } as unknown as VoxelWorldsView;
+  const voxels = new RuntimeVoxels({ open: async () => ({ grid, worldId: WORLD_ID, source: air, pool, far, pageDrew: () => true }) } as never, undefined, view);
+  voxels.add([{ id: 'world-o', components: { voxelWorld: { world: 'w', ring: { loadRadius: 16, loadHeight: 16 } } } } as never]);
+  const stats = new EngineStatsHolder(() => 0);
+  /** The page reports its light settled and its programs as `programs`. */
+  const report = (programs: ProgramsState): void => {
+    expect(stats.set({ ...ENGINE_STATS_NONE, frameMs: { avg: 16, worst: 16 }, cpuMs: { avg: 4, worst: 4 }, lighting: { tier: 'low', live: false, settled: true, nearSettled: true, programs } })).toBe(true);
+  };
+  const ids = new Set(['world-o']);
+  const waits = (): string[] => voxels.waitsFor(ids, stats.nearLight);
+  const until = async (ok: () => boolean, n = 2000): Promise<boolean> => {
+    for (let i = 0; i < n; i++) {
+      if (ok()) return true;
+      voxels.beginStep();
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    return ok();
+  };
+  const close = (): void => {
+    voxels.dispose();
+    pool.close();
+  };
+  return { voxels, report, waits, until, close, ready: () => voxels.readyFor(ids, stats.nearLight) };
+}
+
+describe('a scene’s ready and the page’s programs', () => {
+  it('waiting programs hold ready and are named last; the report after they settle releases it', async () => {
+    const far = drivenFar();
+    far.land();
+    const w = pagedWorlds(far.source);
+    try {
+      // Drawn round the focus, the far field in view: the light and the programs are the last waits.
+      expect(await w.until(() => w.waits().length === 1 && w.waits()[0] === 'the light round the camera and its near textures')).toBe(true);
+      w.report('waiting');
+      expect(w.waits()).toEqual([PROGRAMS_WAIT]);
+      expect(w.ready()).toBe(false);
+      for (let i = 0; i < 20; i++) w.voxels.beginStep();
+      expect(w.waits()).toEqual([PROGRAMS_WAIT]);
+      // Only far draws' programs left, the cache not being built: they still hold.
+      w.report('far');
+      expect(w.waits()).toEqual([PROGRAMS_WAIT]);
+      w.report('settled');
+      expect(w.waits()).toEqual([]);
+      expect(w.ready()).toBe(true);
+    } finally {
+      w.close();
+    }
+  }, 60_000);
+
+  it('far draws’ programs of a far field being built hold nothing; other programs still do', async () => {
+    const far = drivenFar();
+    far.building = true;
+    const w = pagedWorlds(far.source);
+    try {
+      expect(await w.until(() => w.waits().length === 1 && w.waits()[0] === 'the light round the camera and its near textures')).toBe(true);
+      w.report('far');
+      expect(w.waits()).toEqual([]);
+      w.report('waiting');
+      expect(w.waits()).toEqual([PROGRAMS_WAIT]);
+    } finally {
+      w.close();
+    }
+  }, 60_000);
+});
+
+describe('a scene held by the page’s programs', () => {
+  it('a load that waits to be ready ends no later than SCENE_READY_WAIT_S after it, its timeout naming the programs', async () => {
+    const far = drivenFar();
+    far.land();
+    const pool = new WorkerPool({ size: 2, create: inThreadWorker, timeoutMs: 60_000, maxQueued: 256 });
+    const artifact: BehaviorArtifact = {
+      behaviorId: 'loader',
+      sourceDigest: 'a'.repeat(64),
+      manifestDigest: 'b'.repeat(64),
+      outputDigest: 'c'.repeat(64),
+      ownedTransforms: [],
+      requiredModules: [],
+      enginePins: [],
+      namespace: { default: { instantiate: () => ({ asked: false }), step: (st: { asked: boolean }, ctx: { scenes: { load(id: string): void } }) => {
+        if (!st.asked) ctx.scenes.load('scene-main');
+        st.asked = true;
+      }, dispose: () => undefined } } as never,
+    };
+    const spec = createBehaviorModuleSpec({ declaration: { properties: [] } as never, artifact });
+    const registry = createSimulationRegistry();
+    registerSimulationModule(registry, spec.id, spec);
+    const T = { rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+    const entities = [
+      { id: 'cam-main', components: { transform: { position: [0, 4, 12], ...T }, camera: { type: 'perspective', fovY: 45, near: 0.1, far: 100 } } },
+      { id: 'world-o', components: { transform: { position: [0, 0, 0], ...T }, voxelWorld: { world: 'w', ring: { loadRadius: 16, loadHeight: 16 } } } },
+      { id: 'box-loader', components: { transform: { position: [0, -5, 0], ...T }, behavior: { behaviorId: 'loader', values: {} } } },
+    ];
+    const now = { t: 0 };
+    const res = instantiateRuntime({
+      snapshot: { snapshotId: 'pr-0001@r1', projectId: 'pr-0001', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities }, scenes: [{ sceneId: 'scene-main', start: true, entityIds: entities.map((e) => e.id) }] },
+      registry,
+      modules: [spec.id],
+      actions: { sample: (i: number) => neutralFrame(i) },
+      settings: {},
+      clock: () => now.t,
+      driver: { kind: 'manual' },
+      voxels: { open: async () => ({ grid, worldId: WORLD_ID, source: air, pool, far: far.source, pageDrew: () => true }) },
+    } as never);
+    if (!res.ok) throw new Error(`instantiate failed: ${JSON.stringify(res.error)}`);
+    const rt = res.runtime;
+    // The scene_ready_timeout warning, as the runtime logs it beside its Problem.
+    const timeouts = (): string[] => (rt.getDiagnostics() as { diagnostics: { errors: { code: string; message: string }[] } }).diagnostics.errors.map((e) => e.message).filter((m) => m.includes('was not ready'));
+    try {
+      expect(rt.start().ok).toBe(true);
+      // The page reports every frame: its light settled, a program still wanted.
+      const stats = { ...ENGINE_STATS_NONE, frameMs: { avg: 16, worst: 16 }, cpuMs: { avg: 4, worst: 4 }, lighting: { tier: 'low', live: false, settled: true, nearSettled: true, programs: 'waiting' } };
+      const DT = 1 / 60;
+      let heldS = 0;
+      while (timeouts().length === 0 && now.t < SCENE_READY_WAIT_S + 5) {
+        now.t += DT;
+        expect(rt.tick(now.t).ok).toBe(true);
+        rt.setStats!(stats);
+        if (rt.sceneLoadingView?.()?.transition !== null) heldS = now.t;
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      expect(timeouts()).toHaveLength(1);
+      expect(timeouts()[0]).toMatch(/waiting for programs\)$/);
+      // Held from the load until the timeout, never past the wait.
+      expect(heldS).toBeGreaterThan(SCENE_READY_WAIT_S - 1);
+      expect(heldS).toBeLessThanOrEqual(SCENE_READY_WAIT_S);
+      expect(rt.sceneLoadingView?.()?.transition ?? null).toBeNull();
+    } finally {
+      rt.dispose();
+      pool.close();
+    }
+  }, 120_000);
 });

@@ -287,6 +287,7 @@ export class AdapterFrame {
     const out: { result: FrameResult } = { result: { ok: true } };
     const renderer = this.liveRenderer(out);
     if (renderer === null) return out.result;
+    p.afterReady.follow(renderer as unknown as object);
     // While a precompile runs, a skipped frame does none of the frame's work (the transform
     // sync, the batches): the compile gets the main thread, and the frame after it starts from now.
     if (!force && p.precompile.running(performance.now())) {

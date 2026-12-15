@@ -136,6 +136,8 @@ export interface HostRenderAdapter {
   projectToScreen?: UiProjector;
   /** The scene set revision the last presented frame drew (a transition fades in once it is on screen). */
   presentedSceneRevision?(): number;
+  /** Whether the scenes are ready now (no transition waiting, none loading): programs frames build from then on are counted. */
+  scenesReady?(ready: boolean): void;
   /** The last frame's counts (the frame stats read draw calls and triangles). */
   diagnostics?(): { ok: true; diagnostics: { frame?: { drawCalls: number; triangles: number }; occlusion?: { path: 'off' | 'hiz'; tested: number; culled: number } } } | { ok: false };
   /** GPU time measured since the last call; null without timestamp queries. */

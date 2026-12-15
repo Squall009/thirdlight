@@ -20,11 +20,12 @@
  *
  * A world that could not be opened (its host warned why) holds nothing up: it is ready with nothing in it.
  *
- * The light round the focus is the scene's other wait (`voxel-worlds.ts` `readyFor`, from the page's reported stats):
- * it is asked only of worlds a page draws. The near field, the far field and the light are waited for only until the
- * scene is first ready after its load (or reload): an edit or a lamp change near the camera unsettles the light again,
- * a far cache landing after ready has its first nodes still to draw, and a loading screen bound to the flag would
- * flash. Collision is asked every time.
+ * The light round the focus and the page's programs are the scene's other waits (`voxel-worlds.ts` `readyFor`, from
+ * the page's reported stats: no program wanted or building, far draws' left out while the far cache is being built):
+ * they are asked only of worlds a page draws. The near field, the far field, the light and the programs are waited
+ * for only until the scene is first ready after its load (or reload): an edit or a lamp change near the camera
+ * unsettles the light again, a far cache landing after ready has its first nodes still to draw, and a loading screen
+ * bound to the flag would flash. Collision is asked every time.
  */
 import { inLoadRing, nearFieldDraws, VOXEL_SIZE_M, type VoxelStreamer } from '@thirdlight/voxel';
 

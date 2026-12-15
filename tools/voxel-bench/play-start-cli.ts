@@ -270,6 +270,9 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
   out['digest'] = digest === undefined ? null : { queues: digest['profile']?.counters?.queues ?? null, spikes: digest['profile']?.spikes ?? null, overBudget: digest['profile']?.overBudget ?? null, watchdog: digest['watchdog'] ?? null };
   const runtimeText = JSON.stringify((await b.api(`play/${psid}/diagnostics`, { sections: ['runtime'] }).catch(() => ({ json: {} }))).json);
   out['readyTimeout'] = /scene_ready_timeout|was not ready \d+ s after it loaded[^"]*/.exec(runtimeText)?.[0] ?? null;
+  // The programs drawn frames built after the scene was ready, by material and pass (the adapter's count; the aim is none).
+  const rendererDiag = (await b.api(`play/${psid}/diagnostics`, { sections: ['renderer'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { renderer?: { programsAfterReady?: unknown } } | undefined;
+  out['programsAfterReady'] = rendererDiag?.renderer?.programsAfterReady ?? null;
   if (SWITCH.length > 0 && n === PLAYS) {
     const traces: unknown[] = [];
     for (const level of SWITCH) {

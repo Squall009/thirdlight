@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { engineStatsOf, type BehaviorStats, type BehaviorStatsLighting } from '@thirdlight/runtime';
+import { engineStatsOf, programsStateOfReport, type BehaviorStats, type BehaviorStatsLighting, type ProgramsState } from '@thirdlight/runtime';
 
 import { createFrameStats, createHostStats, geometryBytesOf, withNearLight } from './frame-stats';
 import { statsOverlayLines, statsOverlayModeOf } from './stats-overlay';
@@ -93,6 +93,24 @@ describe('frame stats', () => {
     frame();
     expect(published.map((p) => p.lighting.nearSettled)).toEqual([true, true, false, true]);
     expect(engineStatsOf(published[2])!.lighting.nearSettled).toBe(false);
+  });
+
+  it('reports the programs\' state at the frame it changes, for the scenes\' readiness only: the runtime reads it from the report, scripts\' stats never carry it', () => {
+    let programs: ProgramsState = 'waiting';
+    const published: BehaviorStats[] = [];
+    const host = createHostStats({ adapter: () => ({ lightingState: () => ({ tier: 'low' as const, live: false, settled: true, nearSettled: true, programs }) }), entities: () => 0, worker: true, frameRateCap: () => 30, published: (s) => void published.push(s) });
+    const frame = (): void => {
+      host.begin();
+      host.end();
+    };
+    frame();
+    frame();
+    programs = 'far';
+    frame();
+    programs = 'settled';
+    frame();
+    expect(published.map((p) => programsStateOfReport(p))).toEqual(['waiting', 'far', 'settled']);
+    expect('programs' in engineStatsOf(published[0])!.lighting).toBe(false);
   });
 
   it('reports the light round the camera settled only for a presented frame: a frame the adapter skipped (a precompile holding the present) reads as unsettled', () => {
