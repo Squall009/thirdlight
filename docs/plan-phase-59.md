@@ -166,8 +166,8 @@ the system's memory and the GPU driver's report (`os.totalmem`, Electron `app.ge
 |---|---|---|---|
 | F1 | `voxelWorkers` (integer ≥ 1, optional): the most voxel workers a page uses | project manifest settings (canonicalizer field by field) | none: absent = the engine default |
 | F2 | A derive job for a load sent as section jobs; the worker's reply adds `workerStartUs` (its clock at start) | `stream-job.ts` (sections exist in v1) | none: `STREAM_JOB_VERSION` stays 1, the field is optional |
-| F3 | The material table's slot value gains a class bit (full or quarter edge); a map has two arrays | three-adapter material table (GPU data, never stored) | none on disk; the shader reads two arrays a map (texture units: `texture-unit-guard.ts`) |
-| F4 | Ready's conditions add "programs warmed"; diagnostics `programsAfterReady`, the pool's `bands`, `growSteps`, `classMoves` (one class built, rule 8: `levelRaises`) | runtime ready, `tl_diagnostics` | none: game-visible only as ready arriving later |
+| F3 | The material table gains add-only blocks: the quarter albedo layer per side and each side's ORM mean (three); the albedo has two arrays (full and quarter edge), normal and ORM one | three-adapter material table (GPU data, never stored) | none on disk; the near surface binds four arrays (15 units, 16 with decals), the far shade the quarter albedo alone (14) |
+| F4 | Ready's conditions add "programs warmed"; diagnostics `programsAfterReady`, the pool's `bands`, `growSteps`, `classMoves` (two albedo classes built, rules 50–61: `promotions`, `demotions`, `quarterPlanned`, `fullPlanned`) | runtime ready, `tl_diagnostics` | none: game-visible only as ready arriving later |
 | F5 | `voxelMaterialUpload` in `FRAME_SLICE_IDS` / `FRAME_SLICE_DEFAULTS`; `QUALITY_HOLD_MS` | `shared/frame-arbiter.ts`, `adapter-types.ts` | none: constants |
 
 No change to the voxel map files on disk: they are already KTX2 with mip parts read smallest first
@@ -599,6 +599,18 @@ checks. Disk: the bench world's cache, kept.
       in the branch); 2 GiB, 4096² files, 300 sets → about 25 full, all 300 quarter; promotion/demotion with 0 copies and
       `voxelMaterials` never over budget, table after last band; a metal set's ORM mean in the table; far program holds
       no normal or ORM array.
+- 2026-12-15 (builder, rules 50–61): built. `MaterialClasses` (`voxel-material-levels.ts`) replaces `MaterialLevels`
+  (`VOXEL_FAR_LEVELS`, the parking and `levelRaises` gone): candidates are the first `VOXEL_POOL_MAX_LAYERS` ranked
+  albedos, `levelBytes` [full slots of the three maps, quarter slot, 0]; past the plan, arrays' layers already held are
+  kept and the least-needed quarter sets dropped while the two classes' layers pass the budget. Internal calls: a
+  class the plan takes away frees its slots in the same update before any load is given one (`update(…, limit,
+  release)`), so a load never waits on a slot past its array; each array's ceiling is its class's count, never below
+  its highest held slot (`VoxelMapPool.setCeiling`); the full albedo's value is given only when whole (rule 52's
+  "last band"), the quarter value sharpens by levels as before; relief displaces only full-class sets (the quarter's
+  height is the blend's); the ORM means are three add-only blocks (a side each, A the glow mask); without
+  `budgetBytes` the class memory is the slots × (three full + one quarter slot), and slot bytes before a format is known
+  count BC7's 4×4 blocks (`slotBytesAt`), so a plan made before a file is read holds after. The neutral arrays are named
+  by array so the unit test reads which a program binds. A near albedo is asked three times (quarter, full, mean).
 
 ## Progress
 
@@ -609,7 +621,7 @@ checks. Disk: the bench world's cache, kept.
 | 59a.1–59a.3 | done — a.1 longest `workerUs` per kind/lane/level, `workerStartUs`; a.2 `voxelWorkerCount` (threads − 3, 1…12), `voxel_workers`, one page budget, editor yields to Play (rules 43–48), 3ad3860d0; a.3 level-0 streaming derives over `JOB_COST_UNITS` cut into the fewest section jobs, swapped whole, b80630e28; mip/node/cover/seam not cut (log) |
 | 59d.1–59d.2 | done — d.1 07482a1e3: scene's draws warmed at load (world surfaces all passes, one kit piece a program key, far, models, cover, copies), compiled in groups of `WARM_GROUP_DRAWS` (16), a frame between; d.2 3602480f6: ready waits for no program wanted or building (timeout names `programs`; far's not while building), `programsAfterReady` by material and pass; browser unverified |
 | 59c.0–59c.2 | done — c.0 in 59.0; c.1 8a05cf3f5: pool kept across levels (smaller slots capped, larger filled beside and swapped at tails, shrink in background, `transientBytes`); c.2: suns' shadow maps resized in place (ids kept), precompile only on `qualityProgramsKey`, world/sky held (`QUALITY_HOLD_MS`), rest hidden and built a group a frame, 352489e8f; browser-unverified |
-| 59b.1–59b.3 | done — b.1 278522d71: one write queue (tails first, nearest), row bands in `voxelMaterialUpload`; b.2 f85dc45c9: grow ahead, copied 8 layers a frame, Play one array; b.3 5220e45d7, 9f8f87c70: one slot class (rule 8 rung 3: far shade at 16 units), levels by `planMipLevels`, far sets read to a quarter, read on near (`levelRaises`); GPU browser-unverified |
+| 59b.1–59b.3 | done — b.1 278522d71: write queue, row bands; b.2 f85dc45c9: grow ahead, 8 layers a frame; b.3 (rules 50–61): two albedo classes, quarter the base, full a promotion; far shade quarter albedo only (14 units, near 15/16); ORM means; normal/ORM fade 64–96 m. Browser-unverified: the fade band, metals at distance, WGSL on a real GPU |
 | 59e.0–59e.1 | not started |
 | 59.9 | not started |
 

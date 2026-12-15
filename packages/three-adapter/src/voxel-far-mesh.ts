@@ -572,7 +572,7 @@ export class VoxelFarView {
     if (this.atlas === null) {
       this.atlas = new FarBrickAtlas(this.opts.grid.edge / DISTANCE_BRICK_CELLS);
       this.textures = new FarBrickTextures(this.atlas);
-      this.fineShade = new FarFineShade(this.opts.surface, this.textures, this.opts.fineTexture ?? 'full', this.palette.glowTable);
+      this.fineShade = new FarFineShade(this.opts.surface, this.textures, this.opts.fineTexture ?? 'albedo', this.palette.glowTable);
       this.fineShade.setTextured(this.fineTexturedOn);
       if (this.fineFade !== null) this.fineShade.setFade(this.fineFade[0], this.fineFade[1]);
     }

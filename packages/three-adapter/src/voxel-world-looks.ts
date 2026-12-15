@@ -25,6 +25,7 @@ import { voxelStandInLook } from './voxel-chunk-view';
 import { voxelLooksKey, voxelRecordFaces, voxelRecordLooks, type VoxelLookRecord } from './voxel-material-looks';
 import { decodeKtx2Rgba } from './ktx2';
 import { VoxelMaterialMeans } from './voxel-material-means';
+import { VOXEL_POOL_MAX_LAYERS, VOXEL_POOL_NEAR_METRES, VOXEL_QUARTER_LEVELS } from './voxel-material-levels';
 import { VoxelMaterialPool, type VoxelMaterialPoolStats } from './voxel-material-pool';
 import { MaterialPoolSwitch, poolSlotsAt, type PoolTarget } from './voxel-material-switch';
 import type { ResidencyUse } from './voxel-material-residency';
@@ -36,10 +37,6 @@ export interface VoxelTextureResidency {
   level(): QualityLevelConfig | null;
 }
 
-/** The array layers a pool asks for at most (WebGPU's default limit; a device may allow more, the pool never needs it). */
-export const VOXEL_POOL_MAX_LAYERS = 256;
-/** Metres within which a texture's use counts as near: the ready flag waits for these, past the slots they overflow. */
-export const VOXEL_POOL_NEAR_METRES = 64;
 /** Bytes of levels the pool wrote a frame before its writes took a frame slice: the low tier's at its 30 Hz cap. */
 export const VOXEL_POOL_UPLOAD_BYTES = 4 * 1024 * 1024;
 /**
@@ -85,7 +82,7 @@ export interface WorldLooksHost {
   surfaces(): Iterable<VoxelSurface>;
   /** The page's renderer (null: none yet: nothing is written). */
   renderer(): LevelCopyRenderer | null;
-  /** The device's array layers (absent: {@link VOXEL_POOL_MAX_LAYERS}). */
+  /** The device's array layers (absent: {@link VOXEL_POOL_MAX_LAYERS}): the most slots either albedo class holds. */
   maxLayers?(): number;
   /** The eye (the streaming focus, world metres) and the drawn surfaces' places and materials (null: nothing drawn yet). */
   uses(): { readonly eye: readonly number[]; readonly uses: readonly ResidencyUse[] } | null;
@@ -161,7 +158,7 @@ export class WorldLooks {
     const mapEdge = this.host.opts.mapEdge;
     const rgba = this.host.opts.decodeRgba ?? (decodeKtx2Rgba as unknown as (b: Uint8Array) => Promise<DecodedLevels>);
     this.means ??= new VoxelMaterialMeans({ file: (map, texture) => file(map, texture), decodeRgba: rgba });
-    const pool = new VoxelMaterialPool({ file: (map, texture) => file(map, texture), ...(decode !== undefined ? { decode } : {}) }, { slotEdge: t.slotEdge, slotsAt: poolSlotsAt(t), nearMetres: VOXEL_POOL_NEAR_METRES, ...(mapEdge !== undefined ? { edgeOf: mapEdge, remakeAfterWrite: false } : {}) }, this.means);
+    const pool = new VoxelMaterialPool({ file: (map, texture) => file(map, texture), ...(decode !== undefined ? { decode } : {}) }, { slotEdge: t.slotEdge, slotsAt: poolSlotsAt(t), budgetBytes: t.budget, maxLayers: t.layers, nearMetres: VOXEL_POOL_NEAR_METRES, ...(mapEdge !== undefined ? { edgeOf: mapEdge, remakeAfterWrite: false } : {}) }, this.means);
     pool.setFaces(this.faces);
     return pool;
   }
@@ -179,7 +176,7 @@ export class WorldLooks {
   frame(now: number): void {
     if (this.host.opts.mapFile === undefined || this.faces.size === 0) return;
     const level = this.host.opts.residency?.level() ?? {};
-    this.switch.aim({ slotEdge: voxelPoolSlotEdge(levelVoxels(level).texelDensity), budget: memoryBudgetBytes(level, 'voxelMaterials'), layers: Math.min(VOXEL_POOL_MAX_LAYERS, this.host.maxLayers?.() ?? VOXEL_POOL_MAX_LAYERS) });
+    this.switch.aim({ slotEdge: voxelPoolSlotEdge(levelVoxels(level).texelDensity), budget: memoryBudgetBytes(level, 'voxelMaterials'), layers: this.host.maxLayers?.() ?? VOXEL_POOL_MAX_LAYERS });
     const at = this.host.uses();
     // The values go to the surfaces from the pool's first frame, drawn or not: a textured material draws its mean (or
     // the neutral grey) before any array exists, never white.
@@ -229,7 +226,7 @@ export class WorldLooks {
     const s = pool.stats;
     if (s.overflow > 0 && !this.told.has('full')) {
       this.told.add('full');
-      problem('voxel_pool_full', `the voxel material pool is full: ${s.overflow} near texture${s.overflow === 1 ? '' : 's'} past its ${s.slots} slots of ${s.slotEdge}² draw${s.overflow === 1 ? 's' : ''} its mean colour (the quality level's voxelMaterials memory)`);
+      problem('voxel_pool_full', `the voxel material pool is full: ${s.overflow} near texture${s.overflow === 1 ? '' : 's'} past its ${s.quarterPlanned} quarter slots of ${s.slotEdge >> VOXEL_QUARTER_LEVELS}² draw${s.overflow === 1 ? 's' : ''} its mean colour (the quality level's voxelMaterials memory, or the device's array layers)`);
     }
   }
 

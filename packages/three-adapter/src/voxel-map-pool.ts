@@ -25,7 +25,7 @@
  * levels arrive). A slot with no level yet is not drawn from.
  */
 import * as THREE from 'three';
-import type { VoxelTextureMap } from '@thirdlight/project-model';
+import type { VoxelArrayId } from './voxel-surface-sets';
 
 import { copyArrayLayers, uploadTextureRegion, type LevelCopyRenderer } from './region-texture';
 import { formatBlock } from './voxel-slot-files';
@@ -69,7 +69,8 @@ export class VoxelMapPool {
   private readonly growAhead: boolean;
 
   constructor(
-    readonly map: VoxelTextureMap,
+    /** The array it is (a map's full slots, or the albedo's quarter slots): its texture's name and colour space. */
+    readonly map: VoxelArrayId,
     readonly edge: number,
     /** The most layers the array may grow to (raised in place when a quality level gives more memory at the same edge). */
     public slots: number,
@@ -127,6 +128,20 @@ export class VoxelMapPool {
     if (slots <= this.slots) return;
     this.slots = slots;
     while (this.limits.length < slots) this.limits.push(this.levels);
+  }
+
+  /**
+   * The most layers the array may grow to now: a slot class's planned count (its memory beside the other class's),
+   * never fewer than the layers it holds or is growing to (arrays drawn are not shrunk here).
+   */
+  setCeiling(slots: number): void {
+    this.slots = Math.max(1, slots, this.capacity, this.growing?.layers ?? 0);
+    while (this.limits.length < this.slots) this.limits.push(this.levels);
+  }
+
+  /** The layers the array holds or is growing to (what it reserves once the grow is whole). */
+  get reserved(): number {
+    return Math.max(this.capacity, this.growing?.layers ?? 0);
   }
 
   /** The finest level slot `slot` holds ({@link levels}: none: it is not drawn from). */
@@ -216,11 +231,11 @@ export class VoxelMapPool {
 }
 
 /** A map's pool array: made on the GPU with no image (three makes it; the slots' writes fill it). */
-function poolArray(map: VoxelTextureMap, format: number, type: number, edge: number, levels: number, layers: number): THREE.CompressedArrayTexture {
+function poolArray(map: VoxelArrayId, format: number, type: number, edge: number, levels: number, layers: number): THREE.CompressedArrayTexture {
   const mipmaps = Array.from({ length: levels }, (_, k) => ({ data: new Uint8Array(0), width: Math.max(1, edge >>> k), height: Math.max(1, edge >>> k) }));
   const t = new THREE.CompressedArrayTexture(mipmaps as unknown as THREE.CompressedTexture['mipmaps'], edge, edge, layers, format as THREE.CompressedPixelFormat, type as THREE.TextureDataType);
   t.name = `voxel material pool ${map}`;
-  t.colorSpace = map === 'albedo' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.colorSpace = map === 'albedo' || map === 'quarter' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;

@@ -66,7 +66,7 @@ describe("the voxel material pool's Problems in Play", () => {
         list = await read();
       }
       const full = list.find((p) => p.source === 'play' && p.code === 'voxel_pool_full');
-      expect(full?.message).toMatch(/the voxel material pool is full: 2 near textures past its 2 slots/);
+      expect(full?.message).toMatch(/the voxel material pool is full: 2 near textures past its 2 quarter slots/);
       const refused = list.filter((p) => p.source === 'play' && p.code === 'voxel_map_refused');
       // The log keeps one line a kind and play: the first refusal named, its texture and why.
       expect(refused).toHaveLength(1);

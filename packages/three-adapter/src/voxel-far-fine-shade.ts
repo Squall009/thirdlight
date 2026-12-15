@@ -21,6 +21,10 @@
  * - **Which level.** The texels as wide as the pixel's footprint on the
  *   surface (its distance, the pixel's angle, the slant), read with an
  *   explicit level: only fine pixels take the reads, in a branch.
+ * - **Which slots.** The quarter albedo alone, every set's base slot (the
+ *   material pool's): one array bound, a hit's normal its brick's, its
+ *   roughness and occlusion its sides' ORM means. At its distances the
+ *   quarter holds every level the footprint reads.
  * - **The fade.** Textured to the fade's start, the palette's colour (the
  *   two words' far colours, the table colour times the set's mean) at its
  *   end, where level 2's bricks (palette-coloured) may begin (`@thirdlight/
@@ -43,7 +47,6 @@ import type { FarBrickTextures } from './voxel-far-brick-field';
 import type { FarGlowTable } from './voxel-far-glow';
 import { PHASE_CELLS, type VoxelSurface } from './voxel-surface';
 import { gridPhases } from './voxel-surface-projection';
-import type { SetMaps } from './voxel-surface-sets';
 
 const TSL: N = TSLTyped;
 const { If, abs, cameraProjectionMatrix, dot, float, floor, length, max, mix, mod, normalize, screenSize, select, smoothstep, uniform, vec3, vec4 } = TSL;
@@ -54,16 +57,16 @@ export const FAR_FINE_CELL_M_BELOW = 1.5 * 2 ** FAR_FINE_TOP_LEVEL * VOXEL_SIZE_
 /** The slant's cosine a footprint is taken at least at: a grazing view's pixel is not stretched past four times. */
 const FOOTPRINT_COS_MIN = 0.25;
 
-/** What a fine hit reads of the texture sets: every map, the albedo alone (flat normal, neutral ORM), or none (the palette's colour). */
-export type FarFineTexture = SetMaps | 'off';
+/** What a fine hit reads of the texture sets: the quarter albedo (its normal the brick's, its ORM the means), or none (the palette's colour). */
+export type FarFineTexture = 'albedo' | 'off';
 
-/** The page flag for comparisons: `?fineTexture=full|albedo|off` (absent: the view's setting). */
+/** The page flag for comparisons: `?fineTexture=albedo|off` (absent: the view's setting). */
 export const FINE_TEXTURE_URL_PARAM = 'fineTexture';
 
-/** A page's `?fineTexture=` (null: absent or not one of the three). */
+/** A page's `?fineTexture=` (null: absent or not one of the two). */
 export function fineTextureFromUrl(search: string): FarFineTexture | null {
   const v = new URLSearchParams(search).get(FINE_TEXTURE_URL_PARAM);
-  return v === 'full' || v === 'albedo' || v === 'off' ? v : null;
+  return v === 'albedo' || v === 'off' ? v : null;
 }
 
 /** A fine hit as the shade has it (TSL): its brick's region (texels), the hit in its cells, its normal (cell axes), its view position, whether it began inside. */
@@ -187,7 +190,7 @@ export class FarFineShade {
       // Radians a pixel covers at the screen's centre, over the slant: the metres it covers on the surface.
       const pixelAngle = float(2).div(cameraProjectionMatrix.element(1).y.mul(screenSize.y));
       const slant = max(abs(nv), FOOTPRINT_COS_MIN);
-      const s = this.surface.farSurface({ a, b, share, n: h.n, p: this.phase.add(local), ps: this.slope.add(local), ps5: this.slope5.add(local), footprintM: dist.mul(pixelAngle).div(slant), nv }, this.texture as SetMaps);
+      const s = this.surface.farSurface({ a, b, share, n: h.n, p: this.phase.add(local), ps: this.slope.add(local), ps5: this.slope5.add(local), footprintM: dist.mul(pixelAngle).div(slant), nv });
       colour.assign(mix(flat, s.albedo, t).mul(occ));
       normal.assign(normalize(mix(h.n, s.normal, t)));
       roughness.assign(mix(float(1), s.roughness, t));

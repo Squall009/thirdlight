@@ -1,9 +1,13 @@
 /**
- * The voxel material pool: what the near voxel surfaces draw their texture
- * sets from, streamed by distance. Three arrays (albedo with height, normal,
- * ORM: voxel-map-pool.ts), each of a fixed number of slots from the tier's
- * texture budget at the level's slot size, at most the device's array
- * layers; never from how many materials the project has.
+ * The voxel material pool: what the voxel surfaces draw their texture sets
+ * from, streamed by distance. Four arrays (voxel-map-pool.ts): the albedo
+ * (with height), normal and ORM at the level's slot size, and the albedo
+ * again at a quarter of that edge. Two slot classes for the albedo
+ * (voxel-material-levels.ts): every texture holding any slot holds a
+ * quarter one (the base: what the far shade, and the near surface past the
+ * near distance, read), and the nearest that fit are promoted to a full slot
+ * of each map; how many of each from the tier's memory, at most the
+ * device's array layers; never from how many materials the project has.
  *
  * A slot holds one texture of one map, keyed by (map, texture), not by
  * material: materials and variants naming the same file share its slot, and
@@ -21,27 +25,31 @@
  * larger one makes the arrays again at its edge (the slots refill, smallest
  * levels first).
  *
- * Each frame one residency a map (voxel-material-residency.ts) reads the
- * materials the drawn chunks hold, ranks their textures by distance from the
- * eye's path ahead (travel fetches what lies ahead first), and says which go
- * into which slots and which leave (the least recently near). A texture is
- * read from its file (voxel-slot-files.ts: the KTX2 as stored, transcoded by
- * the page's decoder in its workers), a part at a time from its smallest
- * levels down to the level its distance asks for (voxel-material-levels.ts:
- * its file's finest within the near distance, a quarter of its edge beyond;
- * the load parks with its slot and reads on when the set comes near), and
- * written by the write queue (voxel-material-writes.ts: every
- * set's tail before any larger level, nearest first, in row bands within the
- * frame's upload bytes).
+ * Each frame the materials the drawn chunks hold are read, their albedo
+ * textures ranked by distance from the eye's path ahead (travel fetches what
+ * lies ahead first, voxel-material-residency.ts), and the class plan made over
+ * that ranking; then one residency an array says which textures go into which
+ * slots: the quarter class's planned textures, the full albedo's, and the
+ * normal and ORM textures of the sides whose albedo is full. A slot whose
+ * texture the plan no longer gives that class is freed at once (a demotion:
+ * the table drops to the quarter slot, nothing copied). A texture is read
+ * from its file (voxel-slot-files.ts: the KTX2 as stored, transcoded by the
+ * page's decoder in its workers), a part at a time from its smallest levels,
+ * and written by the write queue (voxel-material-writes.ts: every set's tail
+ * before any larger level, the quarter slots before the full ones, nearest
+ * first, in row bands within the frame's upload bytes).
  * The material table points at a slot with the slot's detail limit (the
- * finest level written: it sharpens as the levels arrive), or, for a texture
- * not resident, at nothing: the albedo then draws the material's colour times
- * the texture's mean colour (voxel-material-means.ts: known for every texture
+ * finest level written): a quarter slot sharpens as its levels arrive; a full
+ * albedo slot is pointed at once its last level is in (a promotion never
+ * draws blurrier than the quarter it replaces). A texture with no slot points
+ * at nothing: the albedo then draws the material's colour times the
+ * texture's mean colour (voxel-material-means.ts: known for every texture
  * named from its file's smallest levels, without a slot), the normal flat and
- * the ORM neutral.
+ * the ORM its side's mean ORM.
  *
- * A pool too small for the near field draws the rest from their means: a
- * count in the stats (`overflow`), never a failure. A file that cannot take
+ * A pool too small for the near field (its quarter slots past the memory or
+ * the device's layers) draws the rest from their means: a count in the stats
+ * (`overflow`), never a failure. A file that cannot take
  * a slot (unreadable, not square, another GPU format) is refused once and
  * named with why; one the host never lists (Play left it out) is refused at
  * once and draws flat (its mean white); a file not there yet, or a read that
@@ -60,10 +68,10 @@ import { MEAN_UNKNOWN, VoxelMaterialMeans, type MeansPair } from './voxel-materi
 import type { LevelCopyRenderer } from './region-texture';
 import { VoxelMapPool } from './voxel-map-pool';
 import { MaterialWrites, VOXEL_TAIL_EDGE, type BandResult, type MaterialWrite } from './voxel-material-writes';
-import { MaterialLevels, type LevelSet } from './voxel-material-levels';
+import { MaterialClasses, slotBytesAt, VOXEL_POOL_MAX_LAYERS, VOXEL_QUARTER_LEVELS, type ClassRoom } from './voxel-material-levels';
 import { MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
 import { MAP_FILE_UNLISTED, openFile, slotFileEdge, slotFilePlan, subsetOf, type DecodedLevels, type OpenFile, type SlotFilePlan, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
-import { VOXEL_LAYER_NO_HEIGHT, VOXEL_SLOT_STRIDE } from './voxel-surface-sets';
+import { VOXEL_LAYER_NO_HEIGHT, VOXEL_SLOT_STRIDE, type VoxelArrayId } from './voxel-surface-sets';
 
 /** What the pool reads of the page. */
 export interface VoxelMaterialPoolSource {
@@ -86,6 +94,13 @@ export interface VoxelMaterialPoolOptions extends Partial<Omit<ResidencyOptions,
   edgeOf?(map: VoxelTextureMap, texture: string): number | null;
   /** Whether a larger file found after a level was written makes the arrays again (default true; false: it is laid in at the slots' size). */
   readonly remakeAfterWrite?: boolean;
+  /**
+   * Bytes the four arrays may hold (absent: `slotsAt` sets at the slots' edge, each a full and a quarter slot's bytes).
+   * The class plan spends it.
+   */
+  readonly budgetBytes?: number;
+  /** The device's array layers: the most slots either class holds (absent: {@link VOXEL_POOL_MAX_LAYERS}). */
+  readonly maxLayers?: number;
 }
 
 /** Ms a slot's load may go without progress (its file read, a part decoded) before it is let go and asked again after a back-off. */
@@ -101,15 +116,20 @@ export interface VoxelMapPoolStats extends ResidencyStats {
 
 /** The pool's counts for diagnostics. */
 export interface VoxelMaterialPoolStats {
-  /** Slots a map, and their edge now (0: no file opened yet); the arrays made again at a larger edge since the pool was made. */
+  /** Full slots a map at most, and their edge now (0: no file opened yet); the arrays made again at a larger edge since the pool was made. */
   readonly slots: number;
   readonly slotEdge: number;
   readonly remakes: number;
-  /** Summed over the three maps: textures resident, used by the drawn chunks, wanted, wanted and not whole, near past the slots. */
+  /** Textures the plan gives a quarter slot (the full ones among them), and a full set of slots. */
+  readonly quarterPlanned: number;
+  readonly fullPlanned: number;
+  /** Summed over the three full maps: textures resident, used by the drawn chunks, wanted. */
   readonly resident: number;
   readonly used: number;
   readonly wanted: number;
+  /** Textures wanted and not whole, summed over the four arrays (a quarter slot still filling is one). */
   readonly misses: number;
+  /** Albedo textures used within the near distance that hold no slot (past the quarter class's memory or layers): drawn from their means. */
   readonly overflow: number;
   /** Level writes in the last second, and since the pool was made, with their bytes. */
   readonly uploadsPerSecond: number;
@@ -119,9 +139,10 @@ export interface VoxelMaterialPoolStats {
   readonly bands: number;
   /** Frames a map's array spent copying its old layers into a larger one, summed over the maps (0: never grown). */
   readonly growSteps: number;
-  /** Loads parked at a far set's level taken up again for its finer levels as it came near, summed over the maps. */
-  readonly levelRaises: number;
-  /** Bytes of the three arrays on the GPU. */
+  /** Textures promoted to the full class (their full albedo load begun) and demoted from it (its slots freed), since the pool was made. */
+  readonly promotions: number;
+  readonly demotions: number;
+  /** Bytes of the four arrays on the GPU. */
   readonly bytes: number;
   /** Loads let go after {@link VOXEL_LOAD_STALL_MS} without progress. */
   readonly stalls: number;
@@ -132,13 +153,20 @@ export interface VoxelMaterialPoolStats {
   readonly means: { readonly known: number; readonly waiting: number; readonly ms: number };
   /** Whether every near texture is resident at its finest level, or settled on its fallback (see {@link VoxelMaterialPool.ready}). */
   readonly ready: boolean;
+  /** The full class's maps, and the quarter albedo's. */
   readonly maps: Readonly<Record<VoxelTextureMap, VoxelMapPoolStats>>;
+  readonly quarter: VoxelMapPoolStats;
 }
 
-/** A material's table values: by map its wall, floor and ceiling layer values; its sides' albedo means (linear rgb; null: unknown or none). */
+/**
+ * A material's table values: by map its wall, floor and ceiling full-class layer values, and the quarter albedo's; its
+ * sides' albedo means (linear rgb) and ORM means (AO, roughness, metalness, glow mask; null: unknown or none).
+ */
 export interface VoxelSlotValues {
   readonly layers: Readonly<Record<VoxelTextureMap, readonly [number, number, number]>>;
+  readonly quarter: readonly [number, number, number];
   readonly means: readonly [readonly number[] | null, readonly number[] | null, readonly number[] | null];
+  readonly ormMeans: readonly [readonly number[] | null, readonly number[] | null, readonly number[] | null];
 }
 
 /** A texture refused a slot, and why. */
@@ -149,31 +177,18 @@ export interface VoxelRefusedTexture {
 }
 
 /**
- * A slot's load: its file once opened, the next part to read, whether a read is under way, its levels queued and not
- * yet written, and when it last made progress (the page's clock). A load that read down to its set's planned level
- * stays parked with its slot (its file kept) until the set comes near and its finer parts are read.
+ * A slot's load: whether its file is still being read (opened, its parts decoded), its levels queued and not yet
+ * written, and when it last made progress (the page's clock).
  */
 interface Load {
   readonly key: number;
   readonly ask: number;
-  open: { readonly f: OpenFile; readonly plan: SlotFilePlan } | null;
-  next: number;
   reading: boolean;
   writesLeft: number;
   progressAt: number;
 }
 
-/** Whether a load is reading or writing (not parked at its set's level, nor done). */
-const busy = (l: Load): boolean => l.reading || l.writesLeft > 0;
-
-/** Whether a load's next part holds levels its set's planned level asks for (the first part, with the tail, always). */
-const nextWanted = (l: Load, level: number): boolean => {
-  if (l.open === null) return false;
-  const g = l.open.plan.groups[l.next];
-  return g !== undefined && (l.next === 0 || g[0]! + l.open.plan.offset >= level);
-};
-
-/** One map's pool, residency, texture keys and loads. */
+/** One array's pool, residency, texture keys and loads: a map's full slots, or the albedo's quarter ones. */
 class MapState {
   readonly keys = new Map<string, number>();
   readonly ids: string[] = [];
@@ -184,18 +199,31 @@ class MapState {
   readonly loads = new Map<number, Load>();
   residency: MaterialResidency;
   pool: VoxelMapPool;
-  /** Each ranked set's level (voxel-material-levels.ts). */
-  levels = new MaterialLevels();
 
   constructor(
+    /** The array: a map's full slots, or `quarter` (the albedo's). */
+    readonly id: VoxelArrayId,
+    /** The map its textures are files of. */
     readonly map: VoxelTextureMap,
+    /** Levels its slots sit below the pool's slot edge (0, or {@link VOXEL_QUARTER_LEVELS}). */
+    private readonly shift: number,
     edge: number,
     opts: ResidencyOptions,
     /** Whether the textures' edges are known before they are read (Play, exports): the array is made once at the count named, never grown ahead. */
     private readonly known: boolean,
   ) {
-    this.pool = new VoxelMapPool(map, Math.max(1, edge), opts.slots, { growAhead: !known });
+    this.pool = new VoxelMapPool(id, this.edgeAt(edge), opts.slots, { growAhead: !known });
     this.residency = new MaterialResidency(opts);
+  }
+
+  /** Its slots' edge at the pool's slot edge `edge`. */
+  private edgeAt(edge: number): number {
+    return Math.max(1, Math.max(1, edge) >>> this.shift);
+  }
+
+  /** Levels the table may skip at the top of its slots under a cap of `cap` levels of the pool's slot edge. */
+  capOf(cap: number): number {
+    return Math.max(0, cap - this.shift);
   }
 
   /**
@@ -203,7 +231,7 @@ class MapState {
    * grown to its count, every slot and load kept.
    */
   first(edge: number, slots: number): void {
-    this.pool = new VoxelMapPool(this.map, edge, slots, { growAhead: !this.known });
+    this.pool = new VoxelMapPool(this.id, this.edgeAt(edge), slots, { growAhead: !this.known });
     this.residency.grow(slots);
   }
 
@@ -215,26 +243,15 @@ class MapState {
   /** The array let go and made again at a larger edge and its slot count: every slot empty, every load and plan dropped (refusals kept). */
   remake(edge: number, opts: ResidencyOptions): void {
     this.pool.dispose();
-    this.pool = new VoxelMapPool(this.map, edge, opts.slots, { growAhead: !this.known });
+    this.pool = new VoxelMapPool(this.id, this.edgeAt(edge), opts.slots, { growAhead: !this.known });
     this.residency = new MaterialResidency(opts);
-    this.levels = new MaterialLevels();
     this.loads.clear();
     this.plans.clear();
   }
 
-  /** The ranked sets' levels for this frame, under the map's slots. */
-  planLevels(nearMetres: number): void {
-    const sets: LevelSet[] = [];
-    for (const k of this.residency.order()) {
-      const slot = this.residency.slotFor(k);
-      sets.push({ key: k, distance: this.residency.distanceOf(k) ?? Infinity, finest: this.plans.get(k)?.finest ?? 0, written: slot === null ? this.pool.levels : this.pool.limitOf(slot) });
-    }
-    this.levels.plan(sets, this.pool.levels, this.pool.slotBytes, this.pool.slots, nearMetres);
-  }
-
-  /** The finest slot level a set's load reads now. */
-  levelOf(k: number): number {
-    return this.levels.levelOf(k, this.pool.levels);
+  /** Bytes one of its slots reserves (its whole chain), estimated at one byte a texel until its format is known. */
+  get slotBytes(): number {
+    return this.pool.slotBytes || slotBytesAt(this.pool.edge);
   }
 
   key(texture: string): number {
@@ -249,13 +266,14 @@ class MapState {
 
   /**
    * A texture's table value: its slot and detail limit, a quarter for an albedo with no height; −1: not drawn from a
-   * slot. `cap` is the finest level the table may point at (a quality level of smaller slots drawing from larger ones).
+   * slot. `cap` is the finest level the table may point at (a quality level of smaller slots drawing from larger ones);
+   * `whole`: only once its slot's load is done (a promotion's full albedo).
    */
-  value(texture: string | undefined, cap = 0): number {
+  value(texture: string | undefined, cap = 0, whole = false): number {
     if (texture === undefined) return -1;
     const k = this.keys.get(texture);
     if (k === undefined || this.refused.has(k)) return -1;
-    const slot = this.residency.slotFor(k);
+    const slot = whole ? this.residency.residentSlot(k) : this.residency.slotFor(k);
     if (slot === null) return -1;
     const limit = this.pool.limitOf(slot);
     if (limit >= this.pool.levels) return -1;
@@ -292,17 +310,12 @@ class MapState {
     return true;
   }
 
-  /**
-   * Whether a key is settled for the ready flag: whole down to its planned level (its file's finest within the near
-   * distance), refused, waiting to retry, or not wanted (the pool is full).
-   */
+  /** Whether a key is settled for the ready flag: whole at its finest level, refused, waiting to retry, or not wanted (its class past the memory). */
   settled(k: number): boolean {
     if (this.refused.has(k) || this.residency.waiting(k) || !this.residency.wanted(k)) return true;
     const slot = this.residency.slotFor(k);
     const plan = this.plans.get(k);
-    if (slot === null || plan === undefined) return false;
-    const load = this.loads.get(slot);
-    return (load === undefined || !busy(load)) && this.pool.limitOf(slot) <= Math.max(plan.finest, this.levelOf(k));
+    return slot !== null && plan !== undefined && this.loads.get(slot) === undefined && this.pool.limitOf(slot) <= plan.finest;
   }
 }
 
@@ -310,7 +323,15 @@ class MapState {
 const UPLOAD_WINDOW_MS = 1000;
 
 export class VoxelMaterialPool {
+  /** The full class's arrays, a map each, and the quarter albedo's; all four in {@link states}. */
   private readonly maps: Record<VoxelTextureMap, MapState>;
+  private readonly quarter: MapState;
+  private readonly states: readonly MapState[];
+  /** Each ranked albedo texture's slot class (keyed by the quarter array's keys). */
+  private readonly classes = new MaterialClasses();
+  /** The albedo textures the drawn chunks use at the last frame, nearest first, with their distances (metres). */
+  private order: readonly (readonly [number, number])[] = [];
+  private overflow = 0;
   /** The decoded levels waiting to be written, every map. */
   private readonly writes = new MaterialWrites();
   private residencyOpts: ResidencyOptions;
@@ -326,7 +347,8 @@ export class VoxelMaterialPool {
   private uploads = 0;
   private uploadBytes = 0;
   private growSteps = 0;
-  private levelRaises = 0;
+  private promotions = 0;
+  private demotions = 0;
   private readonly recent: number[] = [];
   private missMs = 0;
   private meanColourMs = 0;
@@ -363,7 +385,31 @@ export class VoxelMaterialPool {
     this.slots = opts.slotsAt(opts.slotEdge);
     this.residencyOpts = { ...RESIDENCY_DEFAULTS, ...opts, slots: this.slots, nearMetres: opts.nearMetres };
     this.means = means ?? new VoxelMaterialMeans({ file: (map, t) => source.file(map, t), decodeRgba: source.decodeRgba ?? (decodeKtx2Rgba as unknown as (b: Uint8Array) => Promise<DecodedLevels>) });
-    this.maps = Object.fromEntries(VOXEL_TEXTURE_MAPS.map((map) => [map, new MapState(map, opts.slotEdge, this.residencyOpts, opts.edgeOf !== undefined)])) as Record<VoxelTextureMap, MapState>;
+    const known = opts.edgeOf !== undefined;
+    this.maps = Object.fromEntries(VOXEL_TEXTURE_MAPS.map((map) => [map, new MapState(map, map, 0, opts.slotEdge, this.residencyOpts, known)])) as Record<VoxelTextureMap, MapState>;
+    this.quarter = new MapState('quarter', 'albedo', VOXEL_QUARTER_LEVELS, opts.slotEdge, this.quarterOpts, known);
+    this.states = [...VOXEL_TEXTURE_MAPS.map((m) => this.maps[m]), this.quarter];
+  }
+
+  /** The quarter class's residency: as many slots as the device's layers (the plan says how many are wanted). */
+  private get quarterOpts(): ResidencyOptions {
+    return { ...this.residencyOpts, slots: this.maxLayers };
+  }
+
+  private get maxLayers(): number {
+    return Math.max(2, this.opts.maxLayers ?? VOXEL_POOL_MAX_LAYERS);
+  }
+
+  /** The memory the four arrays may hold (see {@link VoxelMaterialPoolOptions.budgetBytes}). */
+  private get budget(): number {
+    if (this.opts.budgetBytes !== undefined) return this.opts.budgetBytes;
+    const edge = this.edge > 0 ? this.edge : this.opts.slotEdge;
+    return this.opts.slotsAt(edge) * (VOXEL_TEXTURE_MAPS.length * slotBytesAt(edge) + slotBytesAt(Math.max(1, edge >>> VOXEL_QUARTER_LEVELS)));
+  }
+
+  /** An array's state by its id. */
+  private stateOf(id: VoxelArrayId): MapState {
+    return id === 'quarter' ? this.quarter : this.maps[id];
   }
 
   /**
@@ -384,11 +430,12 @@ export class VoxelMaterialPool {
     // At the first edge the slots only grow (the count began at the largest edge's): what is assigned stays.
     this.slots = first ? Math.max(this.slots, this.opts.slotsAt(edge)) : this.opts.slotsAt(edge);
     this.residencyOpts = { ...this.residencyOpts, slots: this.slots };
-    for (const map of VOXEL_TEXTURE_MAPS) {
-      if (first) this.maps[map].first(edge, this.slots);
+    for (const s of this.states) {
+      const opts = s === this.quarter ? this.quarterOpts : this.residencyOpts;
+      if (first) s.first(edge, opts.slots);
       else {
-        this.maps[map].remake(edge, this.residencyOpts);
-        this.writes.clear(map);
+        s.remake(edge, opts);
+        this.writes.clear(s.id);
       }
     }
     this.markAll();
@@ -407,9 +454,9 @@ export class VoxelMaterialPool {
     return this.uploads > 0;
   }
 
-  /** Bytes the three arrays hold on the GPU (a grow's old and new both). */
+  /** Bytes the four arrays hold on the GPU (a grow's old and new both). */
   get bytes(): number {
-    return VOXEL_TEXTURE_MAPS.reduce((n, m) => n + this.maps[m].pool.bytes, 0);
+    return this.states.reduce((n, s) => n + s.pool.bytes, 0);
   }
 
   /**
@@ -427,9 +474,10 @@ export class VoxelMaterialPool {
    * grow to them as they fill); fewer are not taken away here: arrays held past the new memory are replaced in the
    * background by a pool made at it.
    */
-  retarget(slotEdge: number, slotsAt: (edge: number) => number): void {
-    this.opts = { ...this.opts, slotEdge, slotsAt };
+  retarget(slotEdge: number, slotsAt: (edge: number) => number, budgetBytes?: number, maxLayers?: number): void {
+    this.opts = { ...this.opts, slotEdge, slotsAt, ...(budgetBytes !== undefined ? { budgetBytes } : {}), ...(maxLayers !== undefined ? { maxLayers } : {}) };
     if (this.edge === 0) return;
+    this.quarter.residency.grow(this.maxLayers);
     const slots = slotsAt(this.edge);
     if (slots <= this.slots) return;
     this.slots = slots;
@@ -464,17 +512,17 @@ export class VoxelMaterialPool {
     this.held = on;
   }
 
-  /** Whether every wanted texture of every map has its tail written (a pool filling beside another may be drawn). */
+  /** Whether every wanted texture of every array has its tail written (a pool filling beside another may be drawn). */
   tailsIn(): boolean {
-    return this.looked && VOXEL_TEXTURE_MAPS.every((m) => this.maps[m].tailsIn());
+    return this.looked && this.states.every((s) => s.tailsIn());
   }
 
-  /** Each map's array (absent until its first file's format is known). */
-  get textures(): Partial<Record<VoxelTextureMap, NonNullable<VoxelMapPool['texture']>>> {
-    const out: Partial<Record<VoxelTextureMap, NonNullable<VoxelMapPool['texture']>>> = {};
-    for (const map of VOXEL_TEXTURE_MAPS) {
-      const t = this.maps[map].pool.texture;
-      if (t !== null) out[map] = t;
+  /** Each array: a map's full slots, and `quarter` the albedo's (absent until its first file's format is known). */
+  get textures(): Partial<Record<VoxelArrayId, NonNullable<VoxelMapPool['texture']>>> {
+    const out: Partial<Record<VoxelArrayId, NonNullable<VoxelMapPool['texture']>>> = {};
+    for (const s of this.states) {
+      const t = s.pool.texture;
+      if (t !== null) out[s.id] = t;
     }
     return out;
   }
@@ -483,7 +531,7 @@ export class VoxelMaterialPool {
   setFaces(faces: ReadonlyMap<number, VoxelMaterialFaces>): void {
     this.faces = faces;
     this.bounce = null;
-    for (const map of VOXEL_TEXTURE_MAPS) this.maps[map].index(faces);
+    for (const s of this.states) s.index(faces);
     this.markAll();
     // The named files' edges where the host knows them: the slots sized before any is read.
     const edgeOf = this.opts.edgeOf;
@@ -492,7 +540,7 @@ export class VoxelMaterialPool {
       for (const map of VOXEL_TEXTURE_MAPS) for (const t of this.maps[map].ids) if (this.maps[map].users.has(this.maps[map].keys.get(t)!)) widest = Math.max(widest, edgeOf(map, t) ?? 0);
       this.namedWidest = widest;
       this.fit(widest, true);
-      for (const map of VOXEL_TEXTURE_MAPS) this.maps[map].sizeFirst();
+      for (const s of this.states) s.sizeFirst();
     }
     this.means.ask(this.pairsOf(faces.keys()), this.now);
   }
@@ -556,25 +604,32 @@ export class VoxelMaterialPool {
     return this.faces.has(material);
   }
 
-  /** A voxel id's table values (null: it has no set: its flat look). */
+  /**
+   * A voxel id's table values (null: it has no set: its flat look). A full albedo slot is given once whole (the table
+   * switches to it at its last band); the normal and ORM as they sharpen (read only beside a full albedo).
+   */
   values(material: number): VoxelSlotValues | null {
     const f = this.faces.get(material);
     if (f === undefined) return null;
     const cap = this.cap;
-    const side = (map: VoxelTextureMap): [number, number, number] => [0, 1, 2].map((i) => this.maps[map].value(f[i]?.[map], cap)) as [number, number, number];
-    const layers = { albedo: side('albedo'), normal: side('normal'), orm: side('orm') };
+    const side = (s: MapState): [number, number, number] => [0, 1, 2].map((i) => s.value(f[i]?.[s.map], s.capOf(cap), s === this.maps.albedo)) as [number, number, number];
+    const layers = { albedo: side(this.maps.albedo), normal: side(this.maps.normal), orm: side(this.maps.orm) };
     const means = [0, 1, 2].map((i) => {
       const t = f[i]?.albedo;
       return t === undefined ? null : (this.means.colour(t) ?? MEAN_UNKNOWN);
     }) as unknown as VoxelSlotValues['means'];
-    return { layers, means };
+    const ormMeans = [0, 1, 2].map((i) => {
+      const set = f[i];
+      return set?.albedo === undefined || set.orm === undefined ? null : this.means.orm({ albedo: set.albedo, orm: set.orm });
+    }) as unknown as VoxelSlotValues['ormMeans'];
+    return { layers, quarter: side(this.quarter), means, ormMeans };
   }
 
-  /** Textures refused a slot (the page names them in Problems). */
+  /** Textures refused a slot (the page names them in Problems), each once (the albedo's two classes read one file). */
   refused(): VoxelRefusedTexture[] {
-    const out: VoxelRefusedTexture[] = [];
-    for (const map of VOXEL_TEXTURE_MAPS) for (const [k, reason] of this.maps[map].refused) out.push({ map, texture: this.maps[map].ids[k]!, reason });
-    return out;
+    const out = new Map<string, VoxelRefusedTexture>();
+    for (const s of this.states) for (const [k, reason] of s.refused) out.set(`${s.map}\u0000${s.ids[k]!}`, { map: s.map, texture: s.ids[k]!, reason });
+    return [...out.values()];
   }
 
   /**
@@ -595,7 +650,7 @@ export class VoxelMaterialPool {
     this.lastNow = now;
     this.now = now;
     this.eye = eye;
-    if (VOXEL_TEXTURE_MAPS.some((m) => this.maps[m].residency.stats.misses > 0)) this.missMs += dt;
+    if (this.states.some((s) => s.residency.stats.misses > 0)) this.missMs += dt;
     // A file opened by the means larger than the slots: the arrays are made at its edge before anything more is written.
     this.fit(this.means.widest);
     if (this.means.changed) {
@@ -608,29 +663,41 @@ export class VoxelMaterialPool {
     }
     // Held, the pool keeps drawing what it holds: its means marked as they arrive, nothing loaded, evicted or written.
     if (this.held) return;
-    const albedo = this.maps.albedo;
-    if (albedo.residency.near().some((k) => this.maps.albedo.value(albedo.ids[k]) < 0)) this.meanColourMs += dt;
-    for (const map of VOXEL_TEXTURE_MAPS) {
-      const s = this.maps[map];
+    const q = this.quarter;
+    const near = this.opts.nearMetres;
+    // The albedos the drawn chunks use, ranked; each one's class planned under the memory (voxel-material-levels.ts).
+    const rank = q.residency.ranking(eye, velocity, uses, (m) => this.keysOf(q, m));
+    this.order = [...rank].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+    this.classes.plan(this.order.map(([key, distance]) => ({ key, distance })), this.room());
+    this.overflow = this.order.filter(([k, d]) => d <= near && this.classes.classOf(k) === 'mean').length;
+    if (this.order.some(([k, d]) => d <= near && q.value(q.ids[k]) < 0)) this.meanColourMs += dt;
+    for (const s of this.states) {
       this.letStalled(s, now);
-      const plan = s.residency.update(eye, velocity, uses, (m) => this.keysOf(s, m), now);
-      for (const e of plan.evicted) {
+      const count = s === q ? this.classes.quarterCount : this.classes.fullCount;
+      const plan = s.residency.update(eye, velocity, uses, (m) => this.planned(s, m), now, count, true);
+      // Each array may hold its class's planned slots (never fewer than its layers): the classes' memory together. A
+      // slot held past that count (a lower one freed by a refusal or a demotion) still gets its layer: an array made
+      // or grown now never leaves a held slot outside it.
+      s.pool.setCeiling(Math.max(count, s.residency.highestSlot() + 1));
+      const dropped = plan.evicted;
+      for (const e of dropped) {
         this.drop(s, e.slot);
         this.mark(s, e.set);
       }
       for (const l of plan.load) this.start(s, l.set, l.slot);
-      s.planLevels(this.opts.nearMetres);
-      this.raise(s);
+      if (s === this.maps.albedo) {
+        this.promotions += plan.load.length;
+        this.demotions += dropped.length;
+      }
     }
     // The means the drawn materials name are read before every other waiting, nearest first (the albedos' ranking).
     if (this.means.waiting > 0) {
       this.means.ask(this.pairsOf(new Set(uses.flatMap((u) => Array.from(u.materials)))), now);
-      this.means.rank(albedo.residency.order().map((k) => albedo.ids[k]!), now);
+      this.means.rank(this.order.map(([k]) => q.ids[k]!), now);
     }
     if (renderer !== null) {
       this.looked = true;
-      for (const map of VOXEL_TEXTURE_MAPS) {
-        const s = this.maps[map];
+      for (const s of this.states) {
         const step = s.pool.step(renderer, s.residency.highestSlot());
         if (step !== 'idle') this.growSteps++;
         // The grown array is drawn from now: every surface given it.
@@ -639,18 +706,31 @@ export class VoxelMaterialPool {
       this.writes.focus(eye);
       this.upload(renderer, uploadBytes, now);
     }
-    // A near albedo not drawn from its slot (past the slots of a full pool, waiting to retry, refused) settles once its
-    // mean is known: never ready over a fallback drawn without its mean.
+    // Each near texture settled at its planned class. A near albedo not drawn from a quarter slot (past the class's
+    // memory or layers, waiting to retry, refused) settles once its mean is known: never ready over a fallback drawn
+    // without its mean.
     this.readyNow =
-      VOXEL_TEXTURE_MAPS.every((map) => {
-        const s = this.maps[map];
-        return s.residency.near().every((k) => s.settled(k) && (map !== 'albedo' || s.value(s.ids[k]) >= 0 || this.means.settled(s.ids[k]!)));
-      }) && this.refusedNearSettled(eye, uses);
+      this.states.every((s) => s.residency.near().every((k) => s.settled(k))) &&
+      this.order.every(([k, d]) => d > near || q.value(q.ids[k]) >= 0 || this.means.settled(q.ids[k]!)) &&
+      this.refusedNearSettled(eye, uses);
+  }
+
+  /** What the class plan is given: the memory, a slot of each class, the device's layers, the arrays' layers held. */
+  private room(): ClassRoom {
+    const full = VOXEL_TEXTURE_MAPS.map((m) => this.maps[m]);
+    return {
+      budgetBytes: this.budget,
+      quarterBytes: this.quarter.slotBytes,
+      fullBytes: full.reduce((n, s) => n + s.slotBytes, 0),
+      maxLayers: this.maxLayers,
+      quarterLayers: this.quarter.pool.reserved,
+      fullLayers: Math.max(...full.map((s) => s.pool.reserved)),
+    };
   }
 
   /** Whether every refused albedo a near use names has its mean known (the residency never ranks a refused texture). */
   private refusedNearSettled(eye: readonly number[], uses: readonly ResidencyUse[]): boolean {
-    const s = this.maps.albedo;
+    const s = this.quarter;
     if (s.refused.size === 0) return true;
     for (const u of uses) {
       if (Math.hypot(u.x - eye[0]!, u.y - eye[1]!, u.z - eye[2]!) - u.radius > this.opts.nearMetres) continue;
@@ -666,15 +746,6 @@ export class VoxelMaterialPool {
     return true;
   }
 
-  /** Parked loads whose set now asks for finer levels (it came near) read on from their next part. */
-  private raise(s: MapState): void {
-    for (const [slot, load] of s.loads) {
-      if (load.reading || !nextWanted(load, s.levelOf(load.key))) continue;
-      this.levelRaises++;
-      void this.readParts(s, slot, load).catch(() => this.fail(s, load.key, slot));
-    }
-  }
-
   /** Loads gone {@link VOXEL_LOAD_STALL_MS} without progress (a read that never settles) let go: their slots free, asked again after a back-off. */
   private letStalled(s: MapState, now: number): void {
     for (const [slot, load] of s.loads) {
@@ -686,37 +757,39 @@ export class VoxelMaterialPool {
 
   get stats(): VoxelMaterialPoolStats {
     while (this.recent.length > 0 && this.recent[0]! < this.now - UPLOAD_WINDOW_MS) this.recent.shift();
-    const maps = Object.fromEntries(
-      VOXEL_TEXTURE_MAPS.map((map) => {
-        const s = this.maps[map];
-        const refused: Partial<Record<SlotFileRefusal, number>> = {};
-        for (const r of s.refused.values()) refused[r] = (refused[r] ?? 0) + 1;
-        return [map, { ...s.residency.stats, refused, bytes: s.pool.bytes }];
-      }),
-    ) as Record<VoxelTextureMap, VoxelMapPoolStats>;
-    const sum = (k: 'resident' | 'used' | 'wanted' | 'misses' | 'overflow' | 'bytes'): number => VOXEL_TEXTURE_MAPS.reduce((n, m) => n + maps[m][k], 0);
+    const of = (s: MapState): VoxelMapPoolStats => {
+      const refused: Partial<Record<SlotFileRefusal, number>> = {};
+      for (const r of s.refused.values()) refused[r] = (refused[r] ?? 0) + 1;
+      return { ...s.residency.stats, refused, bytes: s.pool.bytes };
+    };
+    const maps = Object.fromEntries(VOXEL_TEXTURE_MAPS.map((map) => [map, of(this.maps[map])])) as Record<VoxelTextureMap, VoxelMapPoolStats>;
+    const sum = (k: 'resident' | 'used' | 'wanted' | 'misses'): number => VOXEL_TEXTURE_MAPS.reduce((n, m) => n + maps[m][k], 0);
     return {
       slots: this.slots,
       slotEdge: this.edge,
       remakes: this.remakes,
+      quarterPlanned: this.classes.quarterCount,
+      fullPlanned: this.classes.fullCount,
       stalls: this.stalls,
       resident: sum('resident'),
       used: sum('used'),
       wanted: sum('wanted'),
-      misses: sum('misses'),
-      overflow: sum('overflow'),
+      misses: sum('misses') + this.quarter.residency.stats.misses,
+      overflow: this.overflow,
       uploadsPerSecond: this.recent.length,
       uploads: this.uploads,
       uploadBytes: this.uploadBytes,
       bands: this.writes.bands,
       growSteps: this.growSteps,
-      levelRaises: this.levelRaises,
-      bytes: sum('bytes'),
+      promotions: this.promotions,
+      demotions: this.demotions,
+      bytes: this.bytes,
       missMs: this.missMs,
       meanColourMs: this.meanColourMs,
       means: { known: this.means.read, waiting: this.means.waiting, ms: this.means.doneMs },
       ready: this.readyNow,
       maps,
+      quarter: of(this.quarter),
     };
   }
 
@@ -734,10 +807,33 @@ export class VoxelMaterialPool {
     return out;
   }
 
+  /**
+   * The keys of a material's textures an array holds by the class plan: the quarter array its albedos planned any
+   * class, a full array the textures of the sides whose albedo is planned the full class (a side with no albedo draws
+   * its colour: none of its maps is read).
+   */
+  private planned(s: MapState, material: number): readonly number[] {
+    const f = this.faces.get(material);
+    if (f === undefined) return [];
+    const q = this.quarter;
+    const out: number[] = [];
+    for (const set of f) {
+      const t = set?.[s.map];
+      const albedo = set?.albedo;
+      if (t === undefined || albedo === undefined) continue;
+      const a = q.keys.get(albedo);
+      const c = a === undefined ? 'mean' : this.classes.classOf(a);
+      if (c === 'mean' || (s !== q && c !== 'full')) continue;
+      const k = s.key(t);
+      if (!s.refused.has(k) && !out.includes(k)) out.push(k);
+    }
+    return out;
+  }
+
   /** A slot let go: its load and pending writes dropped (a late result for it is ignored), nothing drawn from it. */
   private drop(s: MapState, slot: number): void {
     s.loads.delete(slot);
-    this.writes.dropSlot(s.map, slot);
+    this.writes.dropSlot(s.id, slot);
     s.pool.clear(slot);
   }
 
@@ -759,7 +855,7 @@ export class VoxelMaterialPool {
   /** A texture's file opened for its slot, then its parts read (see {@link readParts}). */
   private start(s: MapState, key: number, slot: number): void {
     const ask = ++this.ask;
-    const load: Load = { key, ask, open: null, next: 0, reading: true, writesLeft: 0, progressAt: this.now };
+    const load: Load = { key, ask, reading: true, writesLeft: 0, progressAt: this.now };
     s.loads.set(slot, load);
     const live = (): boolean => s.loads.get(slot) === load;
     void (async () => {
@@ -774,27 +870,19 @@ export class VoxelMaterialPool {
       if (f === null) return this.refuse(s, key, slot, 'unreadable');
       // A file larger than the slots makes the arrays again (this load with them: it starts again at the new edge).
       if (this.fit(slotFileEdge(f.layout) ?? 0)) return;
-      const plan = slotFilePlan(f, this.edge, s.map === 'albedo');
+      const plan = slotFilePlan(f, s.pool.edge, s.map === 'albedo');
       if (plan === 'shape') return this.refuse(s, key, slot, 'shape');
       s.plans.set(key, plan);
-      load.open = { f, plan };
-      await this.readParts(s, slot, load);
+      await this.readParts(s, slot, load, f, plan);
     })().catch(() => this.fail(s, key, slot));
   }
 
-  /**
-   * A load's parts read from its next one, smallest first, down to its set's planned level (read again each part: a
-   * set walking near reads on), each part decoded and its levels queued for writing; then the load parks or ends.
-   */
-  private async readParts(s: MapState, slot: number, load: Load): Promise<void> {
-    const { f, plan } = load.open!;
+  /** A load's file read a part at a time, smallest first, each part decoded and its levels queued for writing. */
+  private async readParts(s: MapState, slot: number, load: Load, f: OpenFile, plan: SlotFilePlan): Promise<void> {
     const key = load.key;
     const live = (): boolean => s.loads.get(slot) === load;
     const decode = this.source.decode ?? (decodeKtx2 as unknown as (b: Uint8Array) => Promise<DecodedLevels>);
-    load.reading = true;
-    load.progressAt = this.now;
-    while (nextWanted(load, s.levelOf(key))) {
-      const g = plan.groups[load.next]!;
+    for (const g of plan.groups) {
       const t = await subsetOf(f, g[0]!, g[g.length - 1]!)
         .then((b) => decode(b))
         .catch(() => null);
@@ -816,24 +904,20 @@ export class VoxelMaterialPool {
         const m = t.mipmaps[i]!;
         const level = g[i]! + plan.offset;
         const data = new Uint8Array(m.data.buffer, m.data.byteOffset, m.data.byteLength).slice();
-        this.writes.push({ map: s.map, key, slot, ask: load.ask, level, edge: Math.max(1, s.pool.edge >>> level), ...s.pool.levelRows(level), data, place });
+        this.writes.push({ map: s.id, key, slot, ask: load.ask, level, edge: Math.max(1, s.pool.edge >>> level), ...s.pool.levelRows(level), data, place });
         load.writesLeft++;
       }
       t.dispose();
-      load.next++;
       load.progressAt = this.now;
     }
     load.reading = false;
     this.settleLoad(s, slot, load);
   }
 
-  /**
-   * A load with nothing read or queued: the slot drawn from (its set loaded); the load ends when its file is read
-   * whole, else it parks with its file until the set asks for finer levels.
-   */
+  /** A load with its file read and every level written ends: its set draws from the slot whole. */
   private settleLoad(s: MapState, slot: number, load: Load): void {
-    if (busy(load)) return;
-    if (load.open !== null && load.next >= load.open.plan.groups.length) s.loads.delete(slot);
+    if (load.reading || load.writesLeft > 0) return;
+    s.loads.delete(slot);
     s.residency.loaded(load.key, slot);
   }
 
@@ -847,7 +931,7 @@ export class VoxelMaterialPool {
    * last band (the slot's limit moves then), the slot loaded once its last level is in.
    */
   private write(renderer: LevelCopyRenderer, w: MaterialWrite, row: number, rows: number, now: number): BandResult {
-    const s = this.maps[w.map];
+    const s = this.stateOf(w.map);
     const load = s.loads.get(w.slot);
     if (load === undefined || load.ask !== w.ask) return 'stale';
     // A slot past the array waits for its grow's swap.
@@ -864,12 +948,11 @@ export class VoxelMaterialPool {
 
   /** The arrays let go (the page's draws went, or the slot size changed). */
   dispose(): void {
-    for (const map of VOXEL_TEXTURE_MAPS) {
-      const s = this.maps[map];
+    for (const s of this.states) {
       s.pool.dispose();
       s.residency.clear();
       s.loads.clear();
-      this.writes.clear(map);
+      this.writes.clear(s.id);
     }
   }
 }

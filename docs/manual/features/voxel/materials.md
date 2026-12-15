@@ -174,10 +174,15 @@ world page alike). **Textures stream in by distance**: the textures of the
 materials near the camera (and ahead of it when it moves) are loaded into a
 pool of slots, smallest mip levels first, so a surface first shows its
 material's colour times its texture's average colour, then sharpens; a
-texture far away leaves its slot for a nearer one. The pool's size comes
+texture far away leaves its slot for a nearer one. Each texture in reach
+holds a small copy of its colour map (a quarter of the slot's side); the
+nearest that the memory allows also hold the whole set (colour, normal and
+ORM maps). Farther ones, and the far field, draw the small copy with their
+ORM's average (a metal stays a metal), and the normal and ORM maps fade
+out between 64 m and 96 m. The pool's size comes
 from the quality level's memory, never from how many materials a project
-has: a place where more textures are near than fit draws the rest in their
-average colours, counted in the worlds' diagnostics (`materialPool`) and
+has: a place where more textures are near than even their small copies fit
+draws the rest in their average colours, counted in the worlds' diagnostics (`materialPool`) and
 named once in Problems (`voxel_pool_full`). A texture that cannot be drawn
 (unreadable, not square, another GPU format) draws its average colour and is
 named in Problems (`voxel_map_refused`; a KTX2 that is not square, or whose

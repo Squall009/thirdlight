@@ -1151,12 +1151,7 @@ tier's `VOXEL_POOL_UPLOAD_BYTES_PER_MS`, at least one band a frame, a slot's det
 band; `bands` in its stats), its arrays grown ahead at three quarters in use and filled by GPU copies of
 `VOXEL_POOL_GROW_LAYERS_A_FRAME` (8) layers a frame while the old array draws, swapped when whole, both counted in
 `voxelMaterials` meanwhile (`growSteps`); where the edges are known (Play, exports) one array at the count named, never
-grown ahead; one slot class a map (a slot reserves its whole chain; a second, quarter-edge class does not fit the
-texture units: the far shade binds 16 with the three arrays), each set's level from `planMipLevels` under the map's
-memory over the residency's ranking (`voxel-material-levels.ts`: its file's finest within the near distance, a quarter
-of its edge beyond, kept at full size until 1.5 × the near distance), a far set's load reading the tail and its levels
-to that alone, parked with its slot and read on once it comes near (`levelRaises`), levels written never dropped while
-it holds its slot; a quality change never disposes it, `voxel-material-switch.ts`: the same target nothing, smaller slots the
+grown ahead, each array no deeper than its class's planned sets; two slot classes for the albedo, the quarter class the base (`voxel-material-levels.ts` `MaterialClasses`: one `planMipLevels` over the ranked albedos, two steps a set: mean → quarter-edge slot, quarter → full slots of the three maps; every set in reach a quarter slot, the nearest under `voxelMaterials` promoted, a held one ranked as if 1.5 × nearer; quarter slots capped by the device's array layers (`VOXEL_POOL_MAX_LAYERS`, 256), past that means); normal and ORM one class, full only; a promotion loads the full slots and the table points at the full albedo only once it is whole, a demotion frees them at once (no copy, no transient bytes; `promotions`, `demotions`, `quarterPlanned`, `fullPlanned`); each side's ORM mean in the table (read with the albedo mean); the near surface reads one class a pixel in a branch by explicit gradients (full within the fade's end, else the quarter albedo, the side's ORM mean and the geometry normal), normal and ORM fading to those between 64 m and 96 m; the far shade binds the quarter albedo alone (14 units; near 15, with decals 16); a quality change never disposes it, `voxel-material-switch.ts`: the same target nothing, smaller slots the
 arrays kept and the table capped at the level's edge, more memory at the same edge slots added in place, larger slots a
 pool made at the target filled beside the held drawn one with the whole upload slice and drawn once every wanted
 texture's tail is in, arrays kept past a smaller level's memory replaced the same way in the background, both pools

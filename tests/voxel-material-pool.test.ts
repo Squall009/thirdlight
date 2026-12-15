@@ -19,7 +19,9 @@
  * textures changed are rewritten; a load that never settles is let go. A
  * quality change keeps the arrays (capped on the way down) or fills larger
  * ones beside them, the surfaces never without arrays; arrays kept past a
- * smaller level's memory are replaced in the background.
+ * smaller level's memory are replaced in the background. The albedo has two slot classes: every planned set a quarter
+ * slot (sharpening level by level), the nearest under the memory a full one too (drawn only once whole); each array
+ * grows to its class's planned count; each side's ORM mean reaches the table.
  */
 import { PNG_SIGNATURE, pngChunk } from '@thirdlight/shared';
 import { join } from 'node:path';
@@ -167,6 +169,8 @@ describe('the voxel material pool with real files in a worker', () => {
       ['odd', 96, 'color', () => [10, 20, 30, 255]],
       ['flat', 64, 'color', () => [200, 100, 50, 255]],
       ['mask', 128, 'data', (x: number) => [255, 128, 0, x < 64 ? 0 : 255]],
+      // A metal's ORM: occlusion 1, roughness half, metalness 1, glow mask 1.
+      ['metal', 64, 'data', () => [255, 128, 255, 255]],
     ] as const) {
       const r = await encoder.pack([rgbaPng(size, px as (x: number, y: number) => [number, number, number, number])], [all], mode, [null], 'assembled');
       expect(r.ok).toBe(true);
@@ -203,27 +207,34 @@ describe('the voxel material pool with real files in a worker', () => {
     // The near textures are wanted and none is whole yet: not ready.
     expect(pool.ready()).toBe(false);
     await settle();
-    // One slot read a (map, texture): the shared tile asked once for its slot, once for its mean (the albedos' means are read apart).
-    expect(asked.filter((a) => a === 'albedo:tile')).toHaveLength(2);
+    // One slot read a (map, texture, class): the shared tile asked once for its quarter slot, once for its full slot,
+    // once for its mean (the albedos' means are read apart).
+    expect(asked.filter((a) => a === 'albedo:tile')).toHaveLength(3);
     expect(asked.filter((a) => a.startsWith('normal:'))).toHaveLength(1);
-    expect(asked).toHaveLength(9);
+    // Each of the four albedos asked once more for its quarter slot.
+    expect(asked).toHaveLength(13);
     expect(pool.refused()).toEqual([{ map: 'albedo', texture: 'odd', reason: 'shape' }]);
-    // One write a frame: the tile's slot gets its levels smallest first, its table value's limit falling to 0.
+    // One write a frame: the tile's quarter slot gets its levels smallest first, its table value's limit falling to 0;
+    // its full slot is drawn only once whole (limit 0 from its first value).
     const limits: number[] = [];
-    const tileSlot = (): number => pool.values(1)!.layers.albedo[0];
+    const fullLimits = new Set<number>();
+    const tileSlot = (): number => pool.values(1)!.quarter[0];
     for (let i = 0; i < 800 && written.length < 2000; i++) {
       frame(1);
       await settle();
       const v = tileSlot();
       if (v >= 0) limits.push(Math.floor(v / VOXEL_SLOT_STRIDE));
+      const full = pool.values(1)!.layers.albedo[0];
+      if (full >= 0) fullLimits.add(Math.floor(full / VOXEL_SLOT_STRIDE));
       if (!pool.ready()) expect(pool.stats.misses + pool.stats.overflow).toBeGreaterThan(0);
       if (pool.stats.misses === 0 && pool.ready() && i > 2) break;
     }
-    // Sharpened level by level from the 1×1 (level 7 of 128²) to 0, never coarser again.
-    expect(limits[0]).toBe(7);
+    // Sharpened level by level from the 1×1 (level 5 of the 32² quarter slot) to 0, never coarser again.
+    expect(limits[0]).toBe(5);
     expect(limits[limits.length - 1]).toBe(0);
     for (let i = 1; i < limits.length; i++) expect(limits[i]).toBeLessThanOrEqual(limits[i - 1]!);
-    expect(new Set(limits).size).toBe(8);
+    expect(new Set(limits).size).toBe(6);
+    expect([...fullLimits]).toEqual([0]);
     // Materials 1 and 2 read the same slot; 2 has no normal map (−1).
     expect(pool.values(2)!.layers.albedo[0]).toBe(pool.values(1)!.layers.albedo[0]);
     expect(pool.values(1)!.layers.normal[0]).toBeGreaterThanOrEqual(0);
@@ -248,13 +259,16 @@ describe('the voxel material pool with real files in a worker', () => {
     expect(written.some((w) => w.layer === slotOf(3) && w.texture.endsWith('albedo') && w.level === 0)).toBe(false);
     // Every write whole block rows of one level of one slot at its width (a level under a block as one whole block).
     for (const w of written) {
-      const edge = Math.max(1, 128 >> w.level);
+      const edge = Math.max(1, (w.texture.endsWith('quarter') ? 32 : 128) >> w.level);
       expect([w.size.width, w.size.depthOrArrayLayers]).toEqual([Math.max(4, edge), 1]);
       expect(w.bytes.byteLength).toBe((Math.ceil(edge / 4) * 16 * Math.max(4, w.size.height)) / 4);
     }
-    // The albedo array: BC7, sRGB, made with no image, grown ahead once (three albedos in use of its first four layers).
+    // The albedo arrays: BC7, sRGB, made with no image, no deeper than the class plan's three albedos (it grows ahead
+    // only up to the sets planned), the quarter's at the quarter edge.
     const albedo = pool.textures.albedo!;
-    expect([albedo.format, albedo.colorSpace, albedo.image.depth, albedo.mipmaps.length, albedo.source.dataReady]).toEqual([THREE.RGBA_BPTC_Format, THREE.SRGBColorSpace, 8, 8, false]);
+    expect([albedo.format, albedo.colorSpace, albedo.image.depth, albedo.mipmaps.length, albedo.source.dataReady]).toEqual([THREE.RGBA_BPTC_Format, THREE.SRGBColorSpace, 3, 8, false]);
+    const quarter = pool.textures.quarter!;
+    expect([quarter.format, quarter.colorSpace, quarter.image.width, quarter.image.depth, quarter.mipmaps.length]).toEqual([THREE.RGBA_BPTC_Format, THREE.SRGBColorSpace, 32, 3, 6]);
     expect(pool.ready()).toBe(true);
     const s = pool.stats;
     expect([s.maps.albedo.resident, s.maps.normal.resident, s.maps.albedo.refused.shape, s.misses]).toEqual([3, 1, 1, 0]);
@@ -264,7 +278,7 @@ describe('the voxel material pool with real files in a worker', () => {
     expect(decodes).toBeGreaterThanOrEqual(4);
   }, 60_000);
 
-  it('grows its arrays by copy as slots fill; a full pool draws the rest from their means and is ready; a near texture streaming holds the flag', async () => {
+  it('grows its arrays by copy as slots fill, each to its class\'s planned count; past the full class\'s memory the farthest draw their quarter slots and the pool is ready; a near texture streaming holds the flag', async () => {
     const pool = new VoxelMaterialPool({ file: (_map, t) => Promise.resolve(source(t.split('#')[0]!, {})), decode, decodeRgba }, { slotEdge: 128, slotsAt: () => 6, nearMetres: 64, inFlight: 8 });
     // Eight distinct albedo names over one file (each its own key): more than the six slots, all near.
     const faces = new Map<number, VoxelMaterialFaces>();
@@ -284,15 +298,19 @@ describe('the voxel material pool with real files in a worker', () => {
       pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, now, 1 << 20);
     }
     const s = pool.stats;
-    // Six resident, two past the slots (the farthest), counted; the flag settles on their fallback.
-    expect([s.maps.albedo.resident, s.maps.albedo.overflow, s.maps.albedo.wanted, s.misses]).toEqual([6, 2, 6, 0]);
+    // The memory of six full sets: every one of the eight holds a quarter slot, the five nearest the full class too
+    // (five full sets beside eight quarter slots fit; six would not). None near draws its mean; the flag settles.
+    expect([s.quarterPlanned, s.fullPlanned, s.quarter.resident, s.maps.albedo.resident, s.overflow, s.misses]).toEqual([8, 5, 8, 5, 0, 0]);
     expect(pool.ready()).toBe(true);
-    expect(pool.values(8)!.layers.albedo[0]).toBe(-1);
-    expect(pool.values(7)!.layers.albedo[0]).toBe(-1);
-    expect(pool.values(1)!.layers.albedo[0]).toBeGreaterThanOrEqual(0);
-    // Grown from 4 layers to the six slots: the first array's four layers copied, every level.
-    expect(pool.textures.albedo!.image.depth).toBe(6);
-    expect(copies).toEqual([{ levels: [0, 1, 2, 3, 4, 5, 6, 7], layers: 4 }]);
+    for (let m = 1; m <= 8; m++) expect(pool.values(m)!.quarter[0]).toBeGreaterThanOrEqual(0);
+    expect([6, 7, 8].map((m) => pool.values(m)!.layers.albedo[0])).toEqual([-1, -1, -1]);
+    expect(pool.values(5)!.layers.albedo[0]).toBeGreaterThanOrEqual(0);
+    // Each grown from 4 layers to its class's count by copy (every level), never past it.
+    expect([pool.textures.albedo!.image.depth, pool.textures.quarter!.image.depth]).toEqual([5, 8]);
+    expect(copies).toEqual([
+      { levels: [0, 1, 2, 3, 4, 5, 6, 7], layers: 4 },
+      { levels: [0, 1, 2, 3, 4, 5], layers: 4 },
+    ]);
   }, 60_000);
 
   it('knows every named texture\'s mean from its file\'s smallest levels without a slot (never white), and bounces the same means', async () => {
@@ -351,6 +369,28 @@ describe('the voxel material pool with real files in a worker', () => {
     expect(bounce.get(1)![0]!.slice(3, 6)).toEqual(bounce.get(1)![0]!.slice(0, 3));
   }, 60_000);
 
+  it('reads each side\'s ORM mean beside its albedo\'s and hands it to the table: a metal drawn without its full slots stays a metal', async () => {
+    const pool = new VoxelMaterialPool({ file: (_map, t) => Promise.resolve(source(t, {})), decode, decodeRgba }, { slotEdge: 128, slotsAt: () => 4, nearMetres: 64 });
+    pool.setFaces(new Map<number, VoxelMaterialFaces>([[1, [{ albedo: 'tile', orm: 'metal' }, { albedo: 'brick' }, null]]]));
+    for (let i = 0; i < 20 && pool.means.waiting > 0; i++) {
+      await settle();
+      pool.frame(null, [0, 0, 0], [0, 0, 0], [], i * 33, 1 << 20);
+    }
+    expect(pool.means.waiting).toBe(0);
+    const v = pool.values(1)!;
+    // Read from the file's small levels (no slot): R, G, B, A over 255; a side with no ORM has none.
+    expect(v.ormMeans[0]![0]).toBeCloseTo(1, 2);
+    expect(v.ormMeans[0]![1]).toBeCloseTo(128 / 255, 1);
+    expect(v.ormMeans[0]![2]).toBeCloseTo(1, 2);
+    expect(v.ormMeans[1]).toBeNull();
+    const surface = whiteSurface();
+    surface.setTextures({}, (m) => pool.values(m));
+    const e = surface.tableEntry(1);
+    expect(e.ormMeans[0]![2]).toBeCloseTo(1, 2);
+    expect(e.ormMeans[0]![1]).toBeCloseTo(128 / 255, 1);
+    surface.dispose();
+  }, 60_000);
+
   it('a page\'s looks: not ready over flat near materials, ready on a full pool once the rest draw their means (the flag a scene\'s ready reads)', async () => {
     const records = [1, 2, 3, 4].map((i) => ({ materialId: `m${i}`, shader: 'standard', params: {}, voxel: { id: i, use: 'construction', surfaces: { wall: { albedo: `tile#${i}` } } } })) as unknown as VoxelLookRecord[];
     const written: Written[] = [];
@@ -382,10 +422,12 @@ describe('the voxel material pool with real files in a worker', () => {
     looks.frame(now + 33);
     expect(looks.ready()).toBe(true);
     const s = looks.stats()!;
-    expect([s.slots, s.maps.albedo.resident, s.maps.albedo.overflow, s.misses]).toEqual([2, 2, 2, 0]);
+    // Two layers a class: two quarter slots, the same two full; the two past them near, on their means.
+    expect([s.slots, s.quarter.resident, s.maps.albedo.resident, s.overflow, s.misses]).toEqual([2, 2, 2, 2, 0]);
     // The two past the slots draw their means (known), never white.
-    const fallback = [1, 2, 3, 4].map((m) => looks.pool!.values(m)!).filter((v) => v.layers.albedo[0] < 0);
+    const fallback = [1, 2, 3, 4].map((m) => looks.pool!.values(m)!).filter((v) => v.quarter[0] < 0);
     expect(fallback).toHaveLength(2);
+    for (const v of fallback) expect(v.layers.albedo[0]).toBe(-1);
     for (const v of fallback) expect(v.means[0]).not.toBeNull();
   }, 60_000);
 
@@ -562,7 +604,8 @@ describe('the voxel material pool with real files in a worker', () => {
       looks.frame((now += 1000));
       await settle();
     }
-    expect(asked.filter((a) => a === 'albedo:gone')).toHaveLength(2);
+    // Asked for its quarter slot, its full slot (both in the first frame) and its mean: never again.
+    expect(asked.filter((a) => a === 'albedo:gone')).toHaveLength(3);
     expect(looks.pool!.refused()).toEqual([{ map: 'albedo', texture: 'gone', reason: 'missing' }]);
     expect(looks.ready()).toBe(true);
     // Flat: no layer, its mean white (the material's colour × its tint); the brick beside it textured.
@@ -653,11 +696,12 @@ describe('the voxel material pool with real files in a worker', () => {
       else expect(written.length).toBe(before);
       if (i > 2 && looks.ready() && looks.stats()!.misses === 0 && looks.pool!.means.waiting === 0) break;
     }
-    // Each frame with level writes gave once: the two materials of the tile alone, their six ranges of two entries.
+    // Each frame with level writes gave once: the two materials of the tile alone, their ten ranges of two entries (the
+    // three maps' layers, the quarter layer, the means, the height depths and the three sides' ORM means).
     const levelFrames = gives.filter((g) => g.writes > 0);
     expect(levelFrames.length).toBeGreaterThan(0);
     expect(levelFrames.reduce((n, g) => n + g.writes, 0)).toBe(written.length);
-    for (const g of levelFrames) expect([g.materials, g.entries]).toEqual([2, 12]);
+    for (const g of levelFrames) expect([g.materials, g.entries]).toEqual([2, 20]);
     // Frames with means alone rewrote the materials naming them, never the whole table.
     expect(gives.length).toBeGreaterThan(levelFrames.length);
     for (const g of gives) expect(g.materials).toBeLessThanOrEqual(50);
@@ -687,10 +731,11 @@ describe('the voxel material pool with real files in a worker', () => {
     pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, VOXEL_LOAD_STALL_MS + 1, 1 << 20);
     await settle();
     pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, VOXEL_LOAD_STALL_MS + 34, 1 << 20);
-    // Let go: the brick's load took the freed place (its slot read: a second ask beside its mean's).
-    expect(pool.stats.stalls).toBe(1);
-    expect(pool.stats.maps.albedo.failures).toBe(1);
-    expect(asked.filter((a) => a === 'albedo:brick')).toHaveLength(2);
+    // Let go in both its classes' arrays (one load in flight each): the brick's loads took the freed places (its
+    // quarter and full slot reads beside its mean's).
+    expect(pool.stats.stalls).toBe(2);
+    expect([pool.stats.maps.albedo.failures, pool.stats.quarter.failures]).toEqual([1, 1]);
+    expect(asked.filter((a) => a === 'albedo:brick')).toHaveLength(3);
     // Asked again after its back-off.
     const stuckAsks = asked.filter((a) => a === 'albedo:stuck').length;
     for (let now = VOXEL_LOAD_STALL_MS + 100; now < VOXEL_LOAD_STALL_MS + 5000; now += 500) {
@@ -747,8 +792,9 @@ describe('the voxel material pool with real files in a worker', () => {
         each();
         if (checked) {
           expect(bound).not.toBeNull();
-          expect(Object.keys(bound!)).toEqual(['albedo']);
+          expect(Object.keys(bound!)).toEqual(['albedo', 'quarter']);
           expect(disposed.has(bound!.albedo!)).toBe(false);
+          expect(disposed.has(bound!.quarter!)).toBe(false);
           for (const m of [1, 2]) expect(drawn(m)!.layers.albedo[0]).toBeGreaterThanOrEqual(0);
         }
         if (i > 2 && settled() && !looks.filling) break;
@@ -777,8 +823,10 @@ describe('the voxel material pool with real files in a worker', () => {
     s = looks.stats()!;
     expect([s.remakes, s.fills, s.shrinks, looks.pools, bound!.albedo]).toEqual([0, 1, 0, pools, highArray]);
     for (const m of [1, 2]) expect(Math.floor(drawn(m)!.layers.albedo[0] / VOXEL_SLOT_STRIDE)).toBe(1);
-    // Each size made once: the first array at the two textures named, the larger one likewise.
-    expect(made).toEqual([
+    // Each size made once, the full albedo and its quarter: the first arrays at the two textures named, the larger likewise.
+    expect([...made].sort((a, b) => a.edge - b.edge)).toEqual([
+      { map: 'quarter', edge: 16, layers: 2 },
+      { map: 'quarter', edge: 32, layers: 2 },
       { map: 'albedo', edge: 64, layers: 2 },
       { map: 'albedo', edge: 128, layers: 2 },
     ]);
@@ -786,7 +834,7 @@ describe('the voxel material pool with real files in a worker', () => {
     level = { id: 'high', lighting: 'high', voxelTexelDensity: 32 } as unknown as QualityLevelConfig;
     looks.frame((now += 33));
     for (const m of [1, 2]) expect(Math.floor(drawn(m)!.layers.albedo[0] / VOXEL_SLOT_STRIDE)).toBe(0);
-    expect(made).toHaveLength(2);
+    expect(made).toHaveLength(4);
     looks.dispose();
   }, 60_000);
 
@@ -826,7 +874,7 @@ describe('the voxel material pool with real files in a worker', () => {
     let swapped = -1;
     await frames(40, () => {
       // Arrays drawn every frame; the old ones until the new pool takes over.
-      expect(Object.keys(sw.pool!.textures)).toEqual(['albedo']);
+      expect(Object.keys(sw.pool!.textures)).toEqual(['albedo', 'quarter']);
       if (sw.fill !== null) {
         expect(sw.pool).toBe(old);
         expect(sw.bytes).toBe(oldBytes + sw.fill.bytes);
@@ -837,8 +885,8 @@ describe('the voxel material pool with real files in a worker', () => {
     expect(sw.pool).not.toBe(old);
     expect([sw.pool!.slotEdge, sw.pool!.stats.slots, sw.transientBytes]).toEqual([64, 2, 0]);
     expect(sw.bytes).toBeLessThanOrEqual(low.budget);
-    // One array made for the shrink, at the smaller level's edge.
-    expect(made.slice(before).map((m) => m.edge)).toEqual([64]);
+    // One array of each albedo class made for the shrink, at the smaller level's edge.
+    expect(made.slice(before).map((m) => [m.map, m.edge]).sort()).toEqual([['albedo', 64], ['quarter', 16]]);
     // Within its own memory: no second shrink.
     await frames(5);
     expect(sw.shrinks).toBe(1);

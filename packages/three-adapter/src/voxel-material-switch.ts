@@ -79,7 +79,7 @@ export class MaterialPoolSwitch {
       return;
     }
     p.capTo(edge < p.slotEdge ? edge : null);
-    p.retarget(t.slotEdge, poolSlotsAt(t));
+    p.retarget(t.slotEdge, poolSlotsAt(t), t.budget, t.layers);
   }
 
   /**

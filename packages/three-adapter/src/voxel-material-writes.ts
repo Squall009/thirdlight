@@ -4,10 +4,11 @@
  * apart from the pool (voxel-material-pool.ts), which decides what is loaded
  * where; this decides how the loads' bytes land on frames.
  *
- * One queue across the three maps, ordered by class then need: every level
- * of {@link VOXEL_TAIL_EDGE} texels or less (a set's tail) before any larger
- * level of any set, so the whole world draws at once, blurred, before any
- * set sharpens; within a class the nearest first, by the place of the use
+ * One queue across the pool's arrays, ordered by class then need: every
+ * level of {@link VOXEL_TAIL_EDGE} texels or less (a set's tail) before any
+ * larger level of any set, so the whole world draws at once, blurred, before
+ * any set sharpens; then the quarter albedo slots' larger levels (every
+ * texture's base) before any level of a full slot; within a class the nearest first, by the place of the use
  * the residency ranked the texture by, round the eye (a focus queue, its
  * rings re-placed as the eye moves). A slot's levels are queued smallest
  * first and keep that order (the same place, then the order added), so a
@@ -23,18 +24,23 @@
  * half-written level.
  */
 import { FocusQueue } from '@thirdlight/shared';
-import type { VoxelTextureMap } from '@thirdlight/project-model';
+import type { VoxelArrayId } from './voxel-surface-sets';
 
 /** Texels a side of the largest level counted as a set's tail (written for every set before any larger level). */
 export const VOXEL_TAIL_EDGE = 128;
 /** Metres a ring of the need order spans (writes within one ring go nearest first). */
 const NEED_RING_METRES = 16;
-/** Where the larger levels lie on the queue's class axis: past any distance a ring of the tail reaches. */
-const LARGER_CLASS_AT = 1e7;
+/**
+ * Where the larger levels lie on the queue's class axis: past any distance a ring of the tail reaches; the quarter
+ * class's first (every texture's base), then the full class's.
+ */
+const QUARTER_CLASS_AT = 1e7;
+const LARGER_CLASS_AT = 2e7;
 
 /** A level waiting to be written into a slot of a map. */
 export interface MaterialWrite {
-  readonly map: VoxelTextureMap;
+  /** The pool array it lands in: a map's full slots, or the albedo's quarter ones. */
+  readonly map: VoxelArrayId;
   readonly key: number;
   readonly slot: number;
   /** The load it belongs to (a write of a load let go is dropped). */
@@ -54,7 +60,7 @@ export interface MaterialWrite {
 export type BandResult = number | 'stale' | 'blocked';
 
 export class MaterialWrites {
-  private readonly queue = new FocusQueue<MaterialWrite>((w) => [w.place[0] ?? 0, w.place[1] ?? 0, w.place[2] ?? 0, w.edge <= VOXEL_TAIL_EDGE ? 0 : LARGER_CLASS_AT], NEED_RING_METRES);
+  private readonly queue = new FocusQueue<MaterialWrite>((w) => [w.place[0] ?? 0, w.place[1] ?? 0, w.place[2] ?? 0, w.edge <= VOXEL_TAIL_EDGE ? 0 : w.map === 'quarter' ? QUARTER_CLASS_AT : LARGER_CLASS_AT], NEED_RING_METRES);
   /** The level being written in bands, and its next row. */
   private current: { readonly w: MaterialWrite; row: number } | null = null;
   /** Bands written since the queue was made (a whole level in one frame is one band). */
@@ -79,12 +85,12 @@ export class MaterialWrites {
   }
 
   /** A slot let go: its waiting writes dropped. */
-  dropSlot(map: VoxelTextureMap, slot: number): void {
+  dropSlot(map: VoxelArrayId, slot: number): void {
     this.drop((w) => w.map === map && w.slot === slot);
   }
 
   /** Every write of a map dropped (its array made again or let go). */
-  clear(map: VoxelTextureMap): void {
+  clear(map: VoxelArrayId): void {
     this.drop((w) => w.map === map);
   }
 
