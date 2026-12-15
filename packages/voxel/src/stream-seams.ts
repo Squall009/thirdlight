@@ -456,9 +456,9 @@ export class StreamSeams {
     return host.pool.submit<FaceSeam>({ id, kind: 'seam', lane, distance: 0, input: k, transfer: [] }).then((o: JobOutcome<FaceSeam>) => {
       this.jobs.delete(id);
       host.poke();
-      // A full queue (a fast flight's loads fill it) is asked again a little later: a swap built without the seam
+      // A full queue (a fast flight's loads fill it) or a refused id is asked again a little later, with a fresh id: a swap built without the seam
       // would draw its faces toward the finer level open.
-      if (o.status === 'queue_full') {
+      if (o.status === 'queue_full' || o.status === 'duplicate_id') {
         this.counters.requeued++;
         this.requeued++;
         return new Promise<FaceSeam | undefined>((ok) =>

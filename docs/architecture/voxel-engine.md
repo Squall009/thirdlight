@@ -1103,7 +1103,7 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
 
 Also shared already and to be reused, not rebuilt: the editor's brush settings, cursor, keys and panel; the
 preview renderer; the node-graph canvas; asset pickers; the edit-mode shell (modes: prefab, structure, world, vertex paint, decal); the voxel brush tool (row 8: every hand edit of voxels in the Scene view); `paint-brush.ts`; the scatter rule
-core (`scatter.ts`; its voxel source: row 6); the spline format and curve maths; the voxel `WorkerPool` and `job-queue`; `view-cull.ts`; the level-of-detail rule by screen size with hysteresis (`@thirdlight/shared` `lodLevelOf` / `lodLevelStep`, for the CPU and shaders; voxel rings keep their own);
+core (`scatter.ts`; its voxel source: row 6); the spline format and curve maths; the voxel `WorkerPool` (and its job ids: `nextJobId()`, the one id source of every job sent to a pool) and `job-queue`; `view-cull.ts`; the level-of-detail rule by screen size with hysteresis (`@thirdlight/shared` `lodLevelOf` / `lodLevelStep`, for the CPU and shaders; voxel rings keep their own);
 `screen-history.ts`; `dither-fade.ts`; one search core for paths and reaches (`@thirdlight/shared` `PathSearch`: A* and Dijkstra over integer nodes, typed
 arrays reused by generation, bounded and resumable runs; the walk graph's searches); one buffer grow (`@thirdlight/shared` `grownCapacity` / `grownArray`;
 `grownGpuBuffer` for raw GPU scratch buffers); one region-texture helper for a texture three owns (`region-texture.ts`:

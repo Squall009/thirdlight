@@ -327,7 +327,7 @@ describe('the far cache', () => {
         return d.open(name);
       };
       const source = regionFarSource({ worldId: hexToBytes(m.worldId), grid: FAR_WORLD_GRID, footprint: m.footprint, minLevel: m.minLevel, maxLevel: m.maxLevel, levels: m.levels, ...(m.bricks !== undefined ? { bricks: m.bricks.levels } : {}), maxOpen: 16, open });
-      const far = new FarField({ source, draw: 'bricks', errorPixels: 64 }, { grid: FAR_WORLD_GRID, pool: workers, rules: WORLD_RULES });
+      const far = new FarField({ source, draw: 'bricks', errorPixels: 64 }, { grid: FAR_WORLD_GRID, pool: workers, jobId: () => workers.nextJobId(), rules: WORLD_RULES });
       const shown = new Map<string, FarNodeDraw>();
       far.on((e) => {
         for (const n of e.removed) shown.delete(mipNodeKey(n));
@@ -475,7 +475,7 @@ describe('the far field drawn as meshes and as bricks', () => {
     const file = await bundleWorker('stream-worker-node', join(REPO, 'dist', 'voxel-bench', `far-field-worker-${process.pid}.mjs`));
     const workers = new WorkerPool({ size: 2, create: () => nodePoolWorker(file), ...STREAM_POOL_SETTINGS });
     try {
-      const far = new FarField({ source, errorPixels: 2 }, { grid: FAR_WORLD_GRID, pool: workers, rules: WORLD_RULES });
+      const far = new FarField({ source, errorPixels: 2 }, { grid: FAR_WORLD_GRID, pool: workers, jobId: () => workers.nextJobId(), rules: WORLD_RULES });
       const shown = new Map<string, FarNodeDraw>();
       const events: FarEvent[] = [];
       far.on((e) => {
@@ -697,7 +697,7 @@ describe('the far field drawn as meshes and as bricks', () => {
  */
 async function seenFirst(source: ReturnType<typeof regionFarSource>, workers: WorkerPool, maxLevel: number): Promise<void> {
   const TURN = 600;
-  const far = new FarField({ source, errorPixels: 64, draw: 'bricks', seenTurnMs: TURN }, { grid: FAR_WORLD_GRID, pool: workers, rules: WORLD_RULES });
+  const far = new FarField({ source, errorPixels: 64, draw: 'bricks', seenTurnMs: TURN }, { grid: FAR_WORLD_GRID, pool: workers, jobId: () => workers.nextJobId(), rules: WORLD_RULES });
   const shown = new Map<string, MipNode>();
   far.on((e) => {
     for (const n of e.removed) shown.delete(mipNodeKey(n));
@@ -797,7 +797,7 @@ async function seenFirst(source: ReturnType<typeof regionFarSource>, workers: Wo
  */
 async function seenUnderBudget(source: ReturnType<typeof regionFarSource>, workers: WorkerPool): Promise<void> {
   const TURN = 600;
-  const far = new FarField({ source, errorPixels: 8, draw: 'bricks', seenTurnMs: TURN }, { grid: FAR_WORLD_GRID, pool: workers, rules: WORLD_RULES });
+  const far = new FarField({ source, errorPixels: 8, draw: 'bricks', seenTurnMs: TURN }, { grid: FAR_WORLD_GRID, pool: workers, jobId: () => workers.nextJobId(), rules: WORLD_RULES });
   const shown = new Map<string, MipNode>();
   far.on((e) => {
     for (const n of e.removed) shown.delete(mipNodeKey(n));

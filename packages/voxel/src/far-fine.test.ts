@@ -67,6 +67,9 @@ function sameBytes(a: ArrayBufferLike | ArrayBufferView, b: ArrayBufferLike | Ar
   return x.length === y.length && x.every((v, i) => v === y[i]);
 }
 const cellsOf = (store: PaletteStore): ChunkCells => (cx, cy, cz, out) => cx >= 0 && cz >= 0 && cy >= 0 && cx < SPAN && cz < SPAN && cy < HEIGHT && store.exportChunk(cx, cy, cz, out);
+/** Far job ids (the pool's in a world; the fake pools here hand out none). */
+let farIds = 0;
+const farJobId = (): number => ++farIds;
 
 /**
  * The GPU build's corner field (voxel-fine-bricks-wgsl.ts passes 1–3) in 64-bit floats: the nearest span along y
@@ -426,7 +429,7 @@ describe('fine far bricks: the far field', () => {
       cancel: () => true,
       backgroundRoom: () => 8,
     } as unknown as WorkerPool;
-    const far = new FarField({ source, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks', fine: true }, { grid, pool, rules: WORLD_RULES, fine: host(store) });
+    const far = new FarField({ source, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks', fine: true }, { grid, pool, jobId: farJobId, rules: WORLD_RULES, fine: host(store) });
     const shown = new Map<string, FarNodeDraw>();
     const events: FarEvent[] = [];
     far.on((e) => {
@@ -554,7 +557,7 @@ describe('fine far bricks: baked levels read', () => {
       nearDrawn: () => false,
       fast: () => fast,
     };
-    const far = new FarField({ source, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool, rules: WORLD_RULES, fine: noChunks });
+    const far = new FarField({ source, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool, jobId: farJobId, rules: WORLD_RULES, fine: noChunks });
     const shown = new Map<string, FarNodeDraw>();
     const events: FarEvent[] = [];
     far.on((e) => {
@@ -614,7 +617,7 @@ describe('fine far bricks: baked levels read', () => {
     const source = bakedSource(store, reads);
     const pool = handlerPool();
     const host: FarFineHost = { resident: () => false, holds: () => false, cells: () => false, nearDrawn: () => false };
-    const far = new FarField({ source, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool, rules: WORLD_RULES, fine: host });
+    const far = new FarField({ source, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool, jobId: farJobId, rules: WORLD_RULES, fine: host });
     const shown = new Map<string, FarNodeDraw>();
     far.on((e) => {
       for (const n of e.removed) shown.delete(mipNodeKey(n));
@@ -665,7 +668,7 @@ describe('fine far bricks: baked levels read', () => {
       },
     };
     const host: FarFineHost = { resident: () => false, holds: () => false, cells: () => false, nearDrawn: () => false };
-    const far = new FarField({ source: recording, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool: handlerPool(), rules: WORLD_RULES, fine: host });
+    const far = new FarField({ source: recording, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool: handlerPool(), jobId: farJobId, rules: WORLD_RULES, fine: host });
     const eye: [number, number, number] = [40 * 32, 40, 8 * 32];
     far.setEye(...eye);
     far.update();

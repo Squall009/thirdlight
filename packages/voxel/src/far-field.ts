@@ -417,6 +417,8 @@ export interface FarStandIns {
 export interface FarFieldHost {
   readonly grid: ChunkGrid;
   readonly pool: WorkerPool;
+  /** Ids for the far field's jobs (the pool's {@link WorkerPool.nextJobId}). */
+  jobId(): number;
   readonly rules: AssemblyRuleSet;
   /** Where fine nodes' cells come from (absent: no fine bricks). */
   readonly fine?: FarFineHost;
@@ -479,7 +481,6 @@ export class FarField {
   private commitTimer: ReturnType<typeof setTimeout> | null = null;
   /** Edits whose nodes are being read again. */
   private rereads = 0;
-  private nextId = -1;
   private closed = false;
   private readonly listeners: Array<(e: FarEvent) => void> = [];
   private readonly waiters: Array<() => void> = [];
@@ -500,10 +501,10 @@ export class FarField {
   readonly seen: FarSeenLog;
 
   /**
-   * What reads the far cache beside the far field (the coarse floor, far-ground.ts): its source, its index once
-   * read (null before), and job ids of the far field's own id space.
+   * What reads the far cache beside the far field (the coarse floor, far-ground.ts): its source and its index once
+   * read (null before).
    */
-  readonly cache: { readonly source: FarNodeSource; index(): FarNodeIndex | null; jobId(): number };
+  readonly cache: { readonly source: FarNodeSource; index(): FarNodeIndex | null };
 
   /** The world's sea as far water draws it past the far nodes ({@link FarNodeSource.sea}; null: none). */
   sea(): FarSeaSource | null {
@@ -514,7 +515,7 @@ export class FarField {
     private readonly opts: FarFieldOptions,
     private readonly host: FarFieldHost,
   ) {
-    this.cache = { source: opts.source, index: () => this.index, jobId: () => this.nextId-- };
+    this.cache = { source: opts.source, index: () => this.index };
     this.fineNodes = new FarFineNodes({
       grid: host.grid,
       fine: host.fine,
@@ -1033,7 +1034,7 @@ export class FarField {
     if (gas !== null) (input as { gas?: StoredChunk }).gas = gas;
     const transfer: ArrayBuffer[] = [];
     for (const c of [...input.cells, ...(input.fine?.cells ?? []), ...(input.baked != null ? [input.baked] : []), ...(liquid !== null ? [liquid] : []), ...(gas !== null ? [gas] : [])]) if (c !== null && 'stored' in c) transfer.push(c.stored.buffer as ArrayBuffer);
-    const id = this.nextId--;
+    const id = this.host.jobId();
     const stamp = this.stamps.get(key) ?? 0;
     this.jobs.set(key, { id, stamp });
     // Its place in the todo list (by the error drawn there now) orders it among the far field's jobs.
@@ -1050,8 +1051,8 @@ export class FarField {
     if (this.closed) return;
     if (o.status !== 'done') {
       if (o.status !== 'cancelled') this.counters.unrun++;
-      // Cancelled with its node, or the pool was busy: the next pump asks again while the node is still wanted.
-      if (o.status !== 'cancelled' && o.status !== 'queue_full' && o.status !== 'timeout' && o.status !== 'worker_lost') this.failed = `far node ${key}: ${o.status}${'message' in o ? `: ${o.message}` : ''}`;
+      // Cancelled with its node, or the pool was busy or refused the id: the next pump asks again while the node is still wanted.
+      if (o.status !== 'cancelled' && o.status !== 'queue_full' && o.status !== 'duplicate_id' && o.status !== 'timeout' && o.status !== 'worker_lost') this.failed = `far node ${key}: ${o.status}${'message' in o ? `: ${o.message}` : ''}`;
       // Asked again at the next update, never in this task: a busy pool answers at once, and asking again at once
       // would never give the near field's work the thread back.
       this.todo = null;

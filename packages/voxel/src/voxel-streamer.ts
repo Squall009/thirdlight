@@ -469,7 +469,7 @@ export class VoxelStreamer {
     this.store = opts.store;
     this.grid = opts.store.grid;
     this.gridId = opts.gridId ?? 0;
-    this.tracker = opts.tracker ?? new DirtyTracker();
+    this.tracker = opts.tracker ?? new DirtyTracker(() => opts.pool.nextJobId());
     const ring = opts.ring ?? DEFAULT_STREAM_RING;
     checkRing(ring);
     this.readReach = new StreamReadReach(
@@ -669,7 +669,7 @@ export class VoxelStreamer {
       // Level 0's speed rule holds for baked fine reads too.
       fast: () => this.plan.detailHeld,
     };
-    this.far = opts.far !== undefined && opts.rules !== undefined ? new FarField(opts.far, { grid: this.grid, pool: opts.pool, rules: opts.rules, fine: fineHost, indexed: () => fineLevelsChanged(this) }) : null;
+    this.far = opts.far !== undefined && opts.rules !== undefined ? new FarField(opts.far, { grid: this.grid, pool: opts.pool, jobId: () => opts.pool.nextJobId(), rules: opts.rules, fine: fineHost, indexed: () => fineLevelsChanged(this) }) : null;
     if (this.far?.fineNodes.wanted === true) setNearOnly(this, true);
     const merged = this.merged;
     this.pieces = new StreamPieces(

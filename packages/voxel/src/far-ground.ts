@@ -126,7 +126,7 @@ export interface FarGroundHost {
   readonly pool: WorkerPool;
   /** The storage chunk grid. */
   readonly grid: ChunkGrid;
-  /** A job id of the pool's id space (the streamer's tracker). */
+  /** A job id from the pool ({@link WorkerPool.nextJobId}); a refused job is asked again on the column's next read. */
   jobId(): number;
   poke(): void;
 }
