@@ -571,7 +571,7 @@ export function createDecalProjectors(o: {
 
   /** Every decal's receivers and why one marks nothing (decal-reach.ts): read on demand. */
   const reachOfEntries = (): DecalReachSummary =>
-    decalReach(o.scene, decals?.pages ?? null, [...entries.values()].map((e) => {
+    decalReach(o.scene, decals?.pages ?? null, decals?.lastDrawnObjects ?? null, [...entries.values()].map((e) => {
       const s = liveSource(e);
       const place = s === null ? undefined : places.get(s);
       const box = e.row >= 0 ? decals?.boxAt(e.row) : undefined;
@@ -617,8 +617,7 @@ export function createDecalProjectors(o: {
       const t0 = performance.now();
       const clock = now();
       if (decals !== null) {
-        receiverDraws = decals.draws;
-        decals.draws = 0;
+        receiverDraws = decals.takeDraws();
       }
       for (const r of requests ?? []) request(r, objectOf);
       const dt = lastNow === null || paused === true ? 0 : Math.min(AGE_STEP_MAX, (clock - lastNow) / 1000);

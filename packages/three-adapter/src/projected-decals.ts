@@ -172,6 +172,9 @@ export class ProjectedDecals {
   uses = DECAL_USES_ALL;
   /** Draws that wore a decal variant since the host last read it (every pass). */
   draws = 0;
+  /** Those draws by object, and the same for the frame the host read last ({@link takeDraws}): which decal a draw marked is read from them on demand. */
+  drawnObjects = new Map<THREE.Object3D, number>();
+  lastDrawnObjects = new Map<THREE.Object3D, number>();
   private nodes: DecalNodes | null = null;
   /** The decals' world boxes and layers by table row, a coarse grid of them, the layers any decal marks. */
   private boxes: (DecalHitBox | undefined)[] = [];
@@ -185,6 +188,17 @@ export class ProjectedDecals {
   private log: { readonly revision: number; readonly row: number; readonly old: DecalHitBox | undefined; readonly now: DecalHitBox | undefined }[] = [];
   /** Each object's last test (a map: a property put on three's objects would give them another shape). */
   private readonly seen = new WeakMap<THREE.Object3D, Seen>();
+
+  /** The draws since the last read (their objects kept as the last frame's), counting again from none. */
+  takeDraws(): number {
+    const n = this.draws;
+    const last = this.lastDrawnObjects;
+    this.lastDrawnObjects = this.drawnObjects;
+    last.clear();
+    this.drawnObjects = last;
+    this.draws = 0;
+    return n;
+  }
 
   /** The page array (null: none; the placeholder stands in). */
   setPages(t: THREE.Texture | null): void {
@@ -376,6 +390,8 @@ export class ProjectedDecals {
 
   dispose(): void {
     this.boxes = [];
+    this.drawnObjects.clear();
+    this.lastDrawnObjects.clear();
     this.coarse.clear();
     this.big.clear();
     this.live = 0;
@@ -797,6 +813,7 @@ export function registerProjectedDecals(renderer: { renderObject: RenderObjectFn
     if (d !== undefined && receivesDecals(material) && d.hits(object)) {
       const v = decalVariant(material, d, renderCallOf(this));
       d.draws += 1;
+      d.drawnObjects.set(object, (d.drawnObjects.get(object) ?? 0) + 1);
       base.call(this, object, scene, camera, geometry, v, group, lightsNode, clippingContext, passId);
       return;
     }

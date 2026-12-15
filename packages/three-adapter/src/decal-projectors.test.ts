@@ -13,7 +13,7 @@ import { DECAL_ROW_TEXELS, decalRowsAt, type DecalIndex } from './decal-index';
 import { createDecalProjectors, type DecalRequestLike } from './decal-projectors';
 import { createMaterialLibrary } from './material-library';
 import { INSTANCE_SET_KEY } from './instancing';
-import { DECAL_LAYERS_KEY, ProjectedDecals, projectedDecalsOf } from './projected-decals';
+import { DECAL_LAYERS_KEY, ProjectedDecals, projectedDecalsOf, registerProjectedDecals } from './projected-decals';
 import { VOXEL_CHUNK_KEY } from './voxel-chunk-view';
 import { settle, testTexture } from './test-wgsl';
 
@@ -35,6 +35,24 @@ async function host(extra: { onProblem?: (code: string, message: string) => void
 }
 
 const spawnAt = (handle: number, x: number, more: Partial<DecalRequestLike> = {}): DecalRequestLike => ({ op: 'spawn', handle, entityId: null, decal: { size: [0.4, 0.4, 0.4], material: 'stain' }, position: [x, 0, 0], rotation: [0, 0, 0, 1], lifetime: 0, ...more });
+
+/**
+ * A renderer whose draws go through the decal hook as a real one's do (three's `renderObject`, every pass): what
+ * a draw wore is kept, nothing reaches a GPU.
+ */
+function drawingRenderer(): { draw(object: THREE.Mesh, scene: THREE.Scene): THREE.Material; readonly worn: THREE.Material[] } {
+  const worn: THREE.Material[] = [];
+  const r = { renderObject: (_o: THREE.Object3D, _s: THREE.Scene, _c: THREE.Camera, _g: THREE.BufferGeometry, material: THREE.Material) => void worn.push(material) };
+  registerProjectedDecals(r as never);
+  const camera = new THREE.PerspectiveCamera();
+  return {
+    worn,
+    draw(object, scene) {
+      r.renderObject(object, scene, camera, object.geometry, object.material as THREE.Material);
+      return worn[worn.length - 1]!;
+    },
+  };
+}
 
 /** How many decals the scene's index lists at a world point (read from the data texture the shader reads), and whether a small object there is reached. */
 function listedAt(scene: THREE.Scene, x: number): number {
@@ -301,15 +319,22 @@ describe('what each decal marks (diagnostics reach)', () => {
       ],
       (id) => objects.get(id) ?? null,
     );
+    // A frame draws the two boxes the rings stick to (the floor and the tile out of view), then the host reads it.
+    const gpu = drawingRenderer();
+    gpu.draw(boxA, scene);
+    gpu.draw(boxB, scene);
+    h.beforeFrame(renderer, [], (id) => objects.get(id) ?? null);
     const o = h.observe();
     expect(o.drawn).toBe(6);
+    expect(o.receiverDraws).toBe(2);
     const byId = new Map(o.reach.map((r) => [r.id, r]));
-    expect(byId.get('#1')).toMatchObject({ handle: 1, on: 'a', receivers: { voxel: 1, instances: 0, meshes: 1 }, reason: null });
-    expect(byId.get('#2')).toMatchObject({ handle: 2, on: 'b', receivers: { voxel: 0, instances: 1, meshes: 1 }, reason: null });
+    expect(byId.get('#1')).toMatchObject({ handle: 1, on: 'a', receivers: { voxel: 1, instances: 0, meshes: 1 }, receiverDraws: 1, reason: null });
+    expect(byId.get('#2')).toMatchObject({ handle: 2, on: 'b', receivers: { voxel: 0, instances: 1, meshes: 1 }, receiverDraws: 1, reason: null });
     expect(byId.get('#3')).toMatchObject({ receivers: { voxel: 0, instances: 0, meshes: 0 }, reason: 'no_receiver_in_box' });
     expect(byId.get('#4')!.reason).toBe('receiver_not_in_layers');
     expect(byId.get('#5')!.reason).toBe('receiver_not_in_layers');
-    expect(byId.get('#6')).toMatchObject({ receivers: { voxel: 1, meshes: 1 }, reason: 'page_layer_empty' });
+    // Its draw of boxA wore the variant (every decal near it rides on the same program), yet it has nothing to mark with.
+    expect(byId.get('#6')).toMatchObject({ receivers: { voxel: 1, meshes: 1 }, receiverDraws: 1, reason: 'page_layer_empty' });
     expect(o.marking).toBe(2);
     expect(o.markingNothing).toBe(4);
     // Those marking nothing are listed first.
@@ -318,6 +343,41 @@ describe('what each decal marks (diagnostics reach)', () => {
     boxB.parent!.children.filter((c) => c.userData[INSTANCE_SET_KEY] === true).forEach((c) => (c.visible = false));
     boxB.visible = false;
     expect(h.observe().reach.find((r) => r.id === '#2')!.reason).toBe('no_receiver_in_box');
+    h.dispose();
+  });
+
+  it('a decal with receivers but no decal draw over them is counted_not_drawn; a drawn one shows its draws', async () => {
+    const { h, scene } = await host();
+    const lit = new THREE.MeshStandardMaterial();
+    const box = (x: number): THREE.Mesh => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), lit);
+      m.position.set(x, 0, 0);
+      scene.add(m);
+      return m;
+    };
+    const near = box(0);
+    const far = box(10);
+    h.beforeFrame(renderer, [spawnAt(1, 0), spawnAt(2, 10)]);
+    const gpu = drawingRenderer();
+    // Two passes over the near box wear the decals; the far box draws only in an override pass (as a shadow's), which keeps its own material.
+    expect(gpu.draw(near, scene)).not.toBe(lit);
+    gpu.draw(near, scene);
+    scene.overrideMaterial = new THREE.MeshBasicMaterial();
+    expect(gpu.draw(far, scene)).toBe(lit);
+    scene.overrideMaterial = null;
+    h.beforeFrame(renderer);
+    const o = h.observe();
+    expect(o.receiverDraws).toBe(2);
+    const byId = new Map(o.reach.map((r) => [r.id, r]));
+    expect(byId.get('#1')).toMatchObject({ receivers: { meshes: 1 }, receiverDraws: 2, reason: null });
+    expect(byId.get('#2')).toMatchObject({ receivers: { meshes: 1 }, receiverDraws: 0, reason: 'counted_not_drawn' });
+    expect(o).toMatchObject({ marking: 1, markingNothing: 1 });
+    // A frame with no draws at all: both reach their box, neither is proven.
+    h.beforeFrame(renderer);
+    expect(h.observe().reach.map((r) => [r.id, r.receiverDraws, r.reason])).toEqual([
+      ['#1', 0, 'counted_not_drawn'],
+      ['#2', 0, 'counted_not_drawn'],
+    ]);
     h.dispose();
   });
 

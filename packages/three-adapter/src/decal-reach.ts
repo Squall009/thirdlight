@@ -29,9 +29,11 @@ export type DecalReceiverKind = 'voxel' | 'instances' | 'meshes';
  * - `page_layer_empty`: its row reads no image and sets no value (every channel off), or an image layer the bound
  *   page array does not have;
  * - `image_not_arrived`: its albedo image is still on its way (not counted as drawn yet);
- * - `unplaced`: its images are on another page array than the one bound (not counted as drawn).
+ * - `unplaced`: its images are on another page array than the one bound (not counted as drawn);
+ * - `counted_not_drawn`: it reaches receivers, but no draw of the last frame wore the decal variant over any of them
+ *   (they were out of view, or their draws took another path: another scene, an override material).
  */
-export type DecalNoMarkReason = 'no_receiver_in_box' | 'receiver_not_in_layers' | 'page_layer_empty' | 'image_not_arrived' | 'unplaced';
+export type DecalNoMarkReason = 'no_receiver_in_box' | 'receiver_not_in_layers' | 'page_layer_empty' | 'image_not_arrived' | 'unplaced' | 'counted_not_drawn';
 
 /** One decal's reach (diagnostics `renderer.projectedDecals.reach`). */
 export interface DecalReach {
@@ -42,6 +44,8 @@ export interface DecalReach {
   readonly on: string | null;
   /** Receivers its box reaches in its layers, by kind. */
   readonly receivers: Readonly<Record<DecalReceiverKind, number>>;
+  /** Draws of the last frame (every pass) that wore the decal variant over an object its box reaches in its layers: what proves a mark. */
+  readonly receiverDraws: number;
   /** Why it marks nothing (null: it reaches a receiver and has something to mark with). */
   readonly reason: DecalNoMarkReason | null;
 }
@@ -67,6 +71,15 @@ export function decalReceiverKind(o: THREE.Object3D): DecalReceiverKind {
   return 'meshes';
 }
 
+/** An object as a receiver: its kind, decal layers and world bounds (its world matrix as it is now). */
+function receiverOf(o: THREE.Object3D): DecalReceiver {
+  const sphere = boundsOf(o);
+  const lo = [...EVERYWHERE.lo];
+  const hi = [...EVERYWHERE.hi];
+  if (sphere !== null && sphere.radius >= 0 && Number.isFinite(sphere.radius)) worldBoundsOf(o, sphere, lo, hi);
+  return { kind: decalReceiverKind(o), layers: objectDecalLayers(o), lo, hi };
+}
+
 /** The visible meshes under `root` whose material takes projected decals, with their world bounds. */
 export function decalReceivers(root: THREE.Object3D): DecalReceiver[] {
   const out: DecalReceiver[] = [];
@@ -76,13 +89,16 @@ export function decalReceivers(root: THREE.Object3D): DecalReceiver[] {
     if (mesh.isMesh !== true) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     if (!mats.some((m) => m !== undefined && receivesDecals(m))) return;
-    const sphere = boundsOf(o);
-    const lo = [...EVERYWHERE.lo];
-    const hi = [...EVERYWHERE.hi];
-    if (sphere !== null && sphere.radius >= 0 && Number.isFinite(sphere.radius)) worldBoundsOf(o, sphere, lo, hi);
-    out.push({ kind: decalReceiverKind(o), layers: objectDecalLayers(o), lo, hi });
+    out.push(receiverOf(o));
   });
   return out;
+}
+
+/** The draws among `drawn` (an object's decal-variant draws of a frame) whose object a decal box reaches. */
+export function receiverDrawsOf(box: DecalHitBox, drawn: readonly { readonly receiver: DecalReceiver; readonly draws: number }[]): number {
+  let n = 0;
+  for (const d of drawn) if (meets(box, d.receiver)) n += d.draws;
+  return n;
 }
 
 /** What a decal box reaches among `receivers`: counts by kind, and whether any it misses only by layers. */
@@ -121,19 +137,32 @@ export interface DecalReachSummary {
   readonly reach: readonly DecalReach[];
 }
 
-/** Each decal's reach over the receivers under `scene`, the bound page array `pages` (null: none) deciding an empty layer. */
-export function decalReach(scene: THREE.Object3D, pages: THREE.Texture | null, decals: readonly DecalReachInput[]): DecalReachSummary {
+/**
+ * Each decal's reach over the receivers under `scene`, the bound page array `pages` (null: none) deciding an empty
+ * layer, and the last frame's decal-variant draws by object `drawn` (null: none) proving which reached ones it marked.
+ */
+export function decalReach(scene: THREE.Object3D, pages: THREE.Texture | null, drawn: ReadonlyMap<THREE.Object3D, number> | null, decals: readonly DecalReachInput[]): DecalReachSummary {
   if (decals.length === 0) return { marking: 0, markingNothing: 0, reach: [] };
   const receivers = decalReceivers(scene);
+  const draws = [...(drawn ?? [])].map(([o, n]) => ({ receiver: receiverOf(o), draws: n }));
   const depth = (pages?.image as { depth?: unknown } | null | undefined)?.depth;
   const pageLayers = typeof depth === 'number' && depth > 0 ? depth : 1;
   const reach: DecalReach[] = decals.map((d) => {
     const base = { id: d.id, handle: d.handle, on: d.on };
-    if (d.box === undefined || d.row === null) return { ...base, receivers: { voxel: 0, instances: 0, meshes: 0 }, reason: d.arrived ? 'unplaced' : 'image_not_arrived' };
+    if (d.box === undefined || d.row === null) return { ...base, receivers: { voxel: 0, instances: 0, meshes: 0 }, receiverDraws: 0, reason: d.arrived ? 'unplaced' : 'image_not_arrived' };
     const r = reachOf(d.box, receivers);
     const reached = r.receivers.voxel + r.receivers.instances + r.receivers.meshes;
-    const reason: DecalNoMarkReason | null = pageLayerEmpty(d.row.opacity, d.row.layers, pageLayers) ? 'page_layer_empty' : reached > 0 ? null : r.outOfLayers > 0 ? 'receiver_not_in_layers' : 'no_receiver_in_box';
-    return { ...base, receivers: r.receivers, reason };
+    const receiverDraws = receiverDrawsOf(d.box, draws);
+    const reason: DecalNoMarkReason | null = pageLayerEmpty(d.row.opacity, d.row.layers, pageLayers)
+      ? 'page_layer_empty'
+      : reached > 0
+        ? receiverDraws > 0
+          ? null
+          : 'counted_not_drawn'
+        : r.outOfLayers > 0
+          ? 'receiver_not_in_layers'
+          : 'no_receiver_in_box';
+    return { ...base, receivers: r.receivers, receiverDraws, reason };
   });
   const markingNothing = reach.filter((r) => r.reason !== null).length;
   // Those marking nothing first: what a reader is looking for.
