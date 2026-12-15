@@ -429,6 +429,27 @@ checks. Disk: the bench world's cache, kept.
   freeze is not `compileAsync`'s task alone (its sync part is outside the profiled spans); the builds in the draw come
   first, so 59c.2 must make the switch want its precompile before the frame that draws the new state.
 
+- 2026-12-15 (independent reviewer, D1550): **approve with changes**, binding; the trigger "index not yet read" refused
+  (a pending index is every load's normal state; shipped games would lose their far wait).
+  36. The source states the build: optional `building?(): boolean` on `FarNodeSource`; `rangeFarSource` sets it on a
+      202 `far_cache_building`, clears it when the manifest arrives; region and shipped sources do not implement it.
+  37. `FarField.holdsReady` (getter), asked by `worldWaitAround` instead of `firsts.drawn`: false when the source is
+      building, `problem !== null`, `enabled === false`, or the index is read with nothing selectable; else
+      `firsts.drawn === null`. A pending index on a source not building still holds (shipped games unchanged).
+  38. No latch: a build landing while the scene still waits holds again until drawn; once ready, a later build never
+      drops ready.
+  39. No `scene_ready_timeout` for a building cache: one Problem per world per build, code `voxel_far_cache_building`
+      (the exporter's), the backend's own words (columns written, paused), cleared when the index lands; no
+      `WorldReadyWait` member; `building` in `FarField.metrics()` and host stats only, no `ctx.scenes` state.
+  40. No stand-in from a stale cache while building (no second read path); past the rings is empty until the index lands.
+  41. Built before 59d.2; 59d.2's program wait does not count far-draw programs of a far field released for building
+      (they warm when the index lands, counted in `programsAfterReady`). `SCENE_READY_WAIT_S` stays 30.
+  42. Unit tests in `packages/runtime` with a real `VoxelStreamer` and `FarField` over a test source (building + pending
+      → ready, no timeout, one Problem; lands → draws, Problem clears, ready never false; not building + pending →
+      waits, names "the far field"; rejected index and `enabled: false` → ready); `rangeFarSource` against a real
+      backend over HTTP answering 202 then 200. Docs (`voxel-engine.md` §4 "Ready", `voxel-ready.ts` header, a manual
+      line on the Problem) in the same commit; D1550 fixed naming the two extra holds.
+
 ## Progress
 
 | Item | State |
