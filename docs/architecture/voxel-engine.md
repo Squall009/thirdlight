@@ -1023,7 +1023,11 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   Every world's pool leases from the thread's one budget (`pageVoxelWorkers`): the open pools' sizes add up to the
   count, a world opening takes an even share as the earlier pools shrink (a busy worker past the new size finishes its
   job, then ends), a world closing gives its share back. A pool's queue bound follows its size (64 jobs a worker, at
-  least 256). The KTX2 transcoder's workers are the page's loader's own, not counted here.
+  least 256). The KTX2 transcoder's workers are the page's loader's own, not counted here. The count is a hard total
+  per realm (one JS thread); exports and a standalone Play are one realm. The editor and its Play frame are two: while
+  Play runs with the Game view in front and the Scene view's canvas not lent, the editor yields
+  (`VoxelWorkerBudget.setYielded`: its total is 1, its pools shrink to a worker each) and takes its count back when the
+  Scene tab comes to the front or Play stops (both then capped at threads − 3; nothing crosses the bridge).
 - **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
   falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
   they span at most a coarse cell (2 m), else the highest (a cliff's edge). A column hands its floor over when the

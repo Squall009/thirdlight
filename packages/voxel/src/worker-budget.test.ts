@@ -135,6 +135,45 @@ describe('the page’s voxel worker budget', () => {
     expect((await more).status).toBe('done');
   });
 
+  it('yielded: two pools at 16 threads [6, 6] → [1, 1] (busy workers finish and answer, every queued job resolves) → back [6, 6]; a limit set while yielded holds once back', async () => {
+    const w = standIns();
+    const budget = new VoxelWorkerBudget(() => 16);
+    const a = budget.open({ create: w.create, ...STREAM_POOL_SETTINGS });
+    const b = budget.open({ create: w.create, ...STREAM_POOL_SETTINGS });
+    expect(budget.sizes()).toEqual([6, 6]);
+    const job = (id: number) => ({ id, kind: 'k', lane: 'near' as const, distance: id, input: null, transfer: [] });
+    // Every worker busy, and more waiting in each queue.
+    const outs = [...Array.from({ length: 9 }, (_, i) => a.submit(job(i))), ...Array.from({ length: 9 }, (_, i) => b.submit(job(100 + i)))];
+    expect(a.inFlight + b.inFlight).toBe(12);
+    budget.setYielded(true);
+    expect(budget.total).toBe(1);
+    expect(budget.sizes()).toEqual([1, 1]);
+    // Busy workers past the new size still run their jobs.
+    expect(w.live()).toBe(12);
+    // Answer whatever is posted until every job resolved: busy ones end as they answer, the queues drain onto the one kept worker each.
+    let rounds = 0;
+    while (w.replies.length > 0 && rounds++ < 100) {
+      for (const r of w.replies.splice(0)) r();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect((await Promise.all(outs)).every((o) => o.status === 'done')).toBe(true);
+    expect(w.live()).toBe(2);
+    expect(a.queued + b.queued).toBe(0);
+    budget.setYielded(false);
+    expect(budget.sizes()).toEqual([6, 6]);
+    expect(w.live()).toBe(12);
+    budget.setYielded(true);
+    budget.setLimit(4);
+    expect(budget.sizes()).toEqual([1, 1]);
+    budget.setYielded(false);
+    expect(budget.sizes()).toEqual([2, 2]);
+    expect(w.live()).toBe(4);
+    a.close();
+    b.close();
+    expect(w.live()).toBe(0);
+  });
+
   it('the page has one budget for its pools', () => {
     expect(pageVoxelWorkers).toBeInstanceOf(VoxelWorkerBudget);
     expect(pageVoxelWorkers.total).toBeGreaterThanOrEqual(1);

@@ -10,6 +10,7 @@
  * Browser-only.
  */
 import { LIGHTING_BAKE_MESSAGE_MAX } from '@thirdlight/protocol';
+import { pageVoxelWorkers } from '@thirdlight/voxel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { forgetToken, readEditorConfig } from '../../config';
 import { useDockSizes } from '../layout';
@@ -17,6 +18,7 @@ import { SessionClient, type ClientUiState } from '../../session/client';
 import type { ProjectedEntity } from '../../session/projection';
 import { Gesture } from '../../session/gesture';
 import { Viewport, type GizmoMode } from '../../viewport/viewport';
+import { voxelWorkersYielded } from '../../viewport/scene-visibility';
 import { OCCLUSION_VIEW_DEFAULT, type OcclusionViewState } from '../../viewport/occlusion-view';
 import { ModelFiles } from '../../viewport/model-files';
 import { TileThumbnails } from '../../viewport/thumbnails';
@@ -174,8 +176,6 @@ export function useEditorModel() {
   // Collider outlines are off until asked for; the selection's are always drawn.
   const [gizmos, setGizmos] = useState({ icons: true, lights: true, colliders: false, gameplay: true, grid: true });
   useEffect(() => viewportRef.current?.setGizmos(gizmos), [gizmos]);
-  // Behind the Game view the Scene view draws nothing (Play is not paid for twice).
-  useEffect(() => viewportRef.current?.setHidden(centerTab === 'game'), [centerTab]);
   // The Scene view plays the selected object's effect (edit mode; the Gizmos menu toggles it).
   const [effectPreview, setEffectPreview] = useState(false);
   // Occlusion culling in the Scene view (the View menu): on as Play culls, the culled draws' boxes, the depth pyramid.
@@ -267,7 +267,12 @@ export function useEditorModel() {
     return () => ro.disconnect();
   }, []);
 
-  const sceneView = useSceneViewLending(viewportHostRef, viewportRef);
+  const [sceneLent, setSceneLent] = useState(false);
+  const sceneView = useSceneViewLending(viewportHostRef, viewportRef, setSceneLent);
+  // Behind the Game view the Scene view draws nothing (Play is not paid for twice), and while Play is what is seen the
+  // editor's voxel workers yield to Play's own (its frame is another realm with its own count).
+  useEffect(() => viewportRef.current?.setHidden(centerTab === 'game'), [centerTab]);
+  useEffect(() => pageVoxelWorkers.setYielded(voxelWorkersYielded(playing, centerTab === 'game', sceneLent)), [playing, centerTab, sceneLent]);
   // While a prefab is open on its own, what the GameObject menu makes goes into the prefab: under its chosen object, else its root.
   const createParent = useCallback((): string | null => {
     const s = openPrefabRef.current;

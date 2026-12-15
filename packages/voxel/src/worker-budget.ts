@@ -12,7 +12,14 @@
  *   others. A pool made smaller lets each worker past its new size finish the job it runs, then ends it. Past as many
  *   open worlds as workers, each pool keeps one (a pool cannot run on none).
  *
- * The budget is per thread: the pools of one page (or one simulation worker) share it; a second page has its own.
+ * - **Yielded** ({@link VoxelWorkerBudget.setYielded}): while another realm on the machine does the work the player sees
+ *   (the editor's Scene view behind a running Play's Game view), the total is one and the open pools shrink through
+ *   the same share; turned off, the count comes back. Only the editor yields (it is the one page that holds a second
+ *   realm, Play's frame, beside its own pools); a runtime, a game host and a simulation worker never do.
+ *
+ * The budget is per thread (a realm): the pools of one page (or one simulation worker) share it as a hard total; a
+ * second page has its own. Exports and a standalone Play are one realm; the editor and its Play are two, which is why
+ * the editor yields while Play is the view in front.
  */
 import { WorkerPool, type WorkerPoolOptions } from './worker-pool';
 
@@ -51,18 +58,31 @@ export class VoxelWorkerBudget {
   private readonly pools: WorkerPool[] = [];
   /** The project's lower cap (null: none). */
   private limit: number | null = null;
+  /** Another realm's work is in front: the total is one meanwhile. */
+  private yielded = false;
 
   /** `threads`: the machine's (default: what the browser says; tests pass their own). */
   constructor(private readonly threads: () => number | undefined = pageThreads) {}
 
   /** The page's count now: every open pool's size added up (while no more worlds are open than it). */
   get total(): number {
+    if (this.yielded) return 1;
     return voxelWorkerCount(this.threads(), Math.min(VOXEL_WORKERS_CAP, this.limit ?? VOXEL_WORKERS_CAP));
   }
 
   /** A project's `voxel_workers` (null: none): it lowers the count, never raises it; the open pools follow. */
   setLimit(limit: number | null): void {
     this.limit = limit;
+    this.share();
+  }
+
+  /**
+   * While `on`, the total is one (the open pools shrink to a worker each, a busy one finishing its job first); off,
+   * the count (and any project limit set meanwhile) comes back.
+   */
+  setYielded(on: boolean): void {
+    if (this.yielded === on) return;
+    this.yielded = on;
     this.share();
   }
 
