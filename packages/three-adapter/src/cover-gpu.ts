@@ -695,6 +695,8 @@ export class CoverGpu {
   /** A page's draws held for a precompile: drawn with an entry no copy is kept from, as many copies as a listed draw. */
   private warmDraw(src: Source, pp: PagePatches): WarmDraw {
     return {
+      kind: 'cover',
+      objects: () => pp.meshes,
       // A ring listing copies drew (and built its programs) in the frame it was made.
       wanted: () => pp.count === 0,
       hold: () => {

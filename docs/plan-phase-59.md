@@ -506,6 +506,14 @@ checks. Disk: the bench world's cache, kept.
   before the one hash compare. (4) `seam` (81 ms at high) — one face from derived surfaces; a cut by face strips.
   Each needs its own small protocol field and holding step: 59a.3 does not build them.
 
+- 2026-12-15 (builder, 59d.1): a group compile is three's public `compileAsync(root, camera, scene)` over a root
+  listing the group without reparenting (`compileIntoTarget`'s `objects`); held draws hidden or under hidden parents
+  are shown for the synchronous collect only, so a shadow pass inside the compile sees only draws held in the scene
+  (the voxel shadow and depth draws, kit pieces); models are warmed for the view pass alone. The groups wanted together
+  share one `PRECOMPILE_WAIT_MS`. Kit pieces' culled view variant (the GPU culler adopts a piece draw at its first
+  draw) is not warmed; the plain one is. The editor's Scene view hands nothing (Play only). Unverified in a browser:
+  whether a static (cached) shadow map renders inside a compile, and the frame times.
+
 ## Progress
 
 | Item | State |
@@ -513,7 +521,7 @@ checks. Disk: the bench world's cache, kept.
 | 59.0 | done — three.js 0.187.0 current; 30 s verdict: not the ready timeout (TOP had no ready wait then); demo's timeout names "the far field" while its cache rebuilds (D1550, for the lead); before reading, longest jobs and the 59c.0 quality trace in Results; bench `--folder`/`--pin-quality`/`--switch` |
 | D1550 | fixed — a far cache being built (202 `far_cache_building`: source `building()`) holds no ready (`FarField.holdsReady`; also a refused index, far off, an empty index); one `voxel_far_cache_building` Problem a build; far asked only until first ready; `building` in far metrics/host stats; runtime + HTTP tests, 5fb4b91aa |
 | 59a.1–59a.3 | done — a.1 longest `workerUs` per kind/lane/level, `workerStartUs`; a.2 `voxelWorkerCount` (threads − 3, 1…12), `voxel_workers`, one page budget, editor yields to Play (rules 43–48), 3ad3860d0; a.3 level-0 streaming derives over `JOB_COST_UNITS` cut into the fewest section jobs, swapped whole, b80630e28; mip/node/cover/seam not cut (log) |
-| 59d.1–59d.2 | not started |
+| 59d.1–59d.2 | d.1 done — world surfaces (view, shadow, depth), kit pieces one a program key, far draws, shown models (stamped apart), cover, copies to the warmer at load; gate compiles them alone in groups of `WARM_GROUP_DRAWS` (16), a frame between; GPU builds browser-only, unverified; d.2 not started |
 | 59c.0–59c.2 | not started |
 | 59b.1–59b.3 | not started |
 | 59e.0–59e.1 | not started |

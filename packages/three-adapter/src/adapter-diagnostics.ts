@@ -44,6 +44,7 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   };
   const pre = p.precompile.diagnostics();
   if (pre !== null) d.precompile = pre;
+  if (!disposed) d.warm = p.level.warmer.stats();
   const handle = p.renderer.handle;
   const choice = handle !== null && !disposed ? handle.info() : p.renderer.lastInfo;
   if (choice !== null) d.renderer = choice;

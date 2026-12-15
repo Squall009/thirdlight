@@ -300,9 +300,9 @@ export interface PostPipeline {
   /**
    * Build the scene pass's node programs and pipelines ahead of
    * its first draw (`renderer.compileAsync` into the pass's own target and
-   * outputs, so the programs are the ones the pass draws with).
+   * outputs, so the programs are the ones the pass draws with); `objects`: those alone (compileIntoTarget).
    */
-  compileAsync(camera: THREE.Camera): Precompile;
+  compileAsync(camera: THREE.Camera, objects?: readonly THREE.Object3D[]): Precompile;
   dispose(): void;
 }
 
@@ -727,8 +727,8 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     }),
     temporalHolding: () => taau?.holding() ?? null,
     setTemporalHold: (allowed) => taau?.setHoldAllowed(allowed),
-    compileAsync(cam) {
-      const pc = compileIntoTarget(renderer, scene, cam, (scenePass as { renderTarget: THREE.RenderTarget }).renderTarget, (scenePass as { getMRT(): unknown }).getMRT());
+    compileAsync(cam, objects) {
+      const pc = compileIntoTarget(renderer, scene, cam, (scenePass as { renderTarget: THREE.RenderTarget }).renderTarget, (scenePass as { getMRT(): unknown }).getMRT(), objects);
       compiling.add(pc);
       void pc.done.catch(() => undefined).finally(() => compiling.delete(pc));
       return pc;
@@ -984,8 +984,15 @@ export const SETTLED_PRECOMPILE: Precompile = {
  * build: the target and outputs stay the pass's until the compile settles
  * (or `release`), else a material is built with one output for a target with
  * two and its pipeline fails, which leaves compileAsync unsettled.
+ *
+ * `objects`: those alone are compiled (three's `compileAsync(object, camera,
+ * targetScene)`: the scene's lights, background and render list as the
+ * scene's), each shown for the compile whatever its own `visible` says (a
+ * draw held for its programs may be hidden, or below a hidden parent), from
+ * a root that lists them without taking them from their parents and moves
+ * none of their matrices.
  */
-export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.RenderTarget | null, mrt: unknown): Precompile {
+export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.RenderTarget | null, mrt: unknown, objects?: readonly THREE.Object3D[]): Precompile {
   const r = renderer as unknown as {
     getRenderTarget(): THREE.RenderTarget | null;
     setRenderTarget(t: THREE.RenderTarget | null): void;
@@ -1008,15 +1015,22 @@ export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, 
   // The whole scene, not only what the camera frames now (compileAsync culls to its frustum while it
   // collects): a material first framed later — a camera turned to a side view, a mover come into view —
   // would build its pipeline in the frame that first draws it.
+  const root = objects === undefined ? scene : objectsRoot(objects);
   const framed: THREE.Object3D[] = [];
-  scene.traverse((o) => {
+  root.traverse((o) => {
     if (!o.frustumCulled) return;
     o.frustumCulled = false;
     framed.push(o);
   });
+  const shown: THREE.Object3D[] = [];
+  for (const o of objects ?? []) {
+    if (o.visible) continue;
+    o.visible = true;
+    shown.push(o);
+  }
   let job: Promise<void>;
   try {
-    job = r.compileAsync(scene, camera, null, () => {
+    job = r.compileAsync(root, camera, objects === undefined ? null : scene, () => {
       last = performance.now();
     });
   } catch (e) {
@@ -1024,6 +1038,7 @@ export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, 
     throw e;
   } finally {
     for (const o of framed) o.frustumCulled = true;
+    for (const o of shown) o.visible = false;
   }
   return {
     done: job.finally(release),
@@ -1041,4 +1056,15 @@ export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, 
     },
     release,
   };
+}
+
+/**
+ * A root whose children are `objects` as they are (their parents and matrices untouched): three walks a compile's
+ * root by its children, and with its matrix update off a root that is not a scene moves none of them.
+ */
+function objectsRoot(objects: readonly THREE.Object3D[]): THREE.Object3D {
+  const root = new THREE.Object3D();
+  root.matrixWorldAutoUpdate = false;
+  (root as { children: THREE.Object3D[] }).children = [...objects];
+  return root;
 }

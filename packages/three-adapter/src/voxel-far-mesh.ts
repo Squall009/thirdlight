@@ -68,6 +68,7 @@ import { FarRingHides } from './voxel-far-rings';
 import type { FogSlotLook } from './fog-march';
 import { viewGrazeCosine } from './voxel-cover-tint';
 import { FarVisibility } from './voxel-far-visibility';
+import { meshWarmDraw, type WarmDraw } from './program-warmer';
 import { FineBrickBuilder, fineDeviceOf, type FineBrickCheck, type FineBrickResult } from './voxel-fine-bricks';
 import type { VoxelGridRenderer, VoxelSurface } from './voxel-surface';
 
@@ -106,6 +107,8 @@ interface FarGroup {
 
 export interface VoxelFarViewOptions {
   readonly grid: ChunkGrid;
+  /** Where each draw made is handed for its programs ahead, and the program keys built (absent or null: none). */
+  readonly warm?: () => { readonly sink: (d: WarmDraw) => void; readonly built: Set<string> } | null;
   readonly origin: FloatingOrigin;
   /** The surface whose material table and arrays colour the far field. */
   readonly surface: VoxelSurface;
@@ -805,6 +808,9 @@ export class VoxelFarView {
     this.place(mesh, g.cell);
     g.mesh = mesh;
     this.vis?.update();
+    // Handed before its first frame: a program no far draw has built yet is built ahead, not in the frame drawing it.
+    const warm = this.opts.warm?.() ?? null;
+    if (warm !== null) warm.sink(meshWarmDraw('far', () => [mesh], warm.built, { alive: () => g.mesh === mesh }));
   }
 
   private place(o3: THREE.Object3D, cell: readonly number[]): void {

@@ -55,11 +55,29 @@ const lightingOf = (v: unknown): BehaviorStatsLighting | null => {
   return tier !== undefined && typeof o['live'] === 'boolean' && typeof o['settled'] === 'boolean' && typeof near === 'boolean' ? Object.freeze({ tier, live: o['live'], settled: o['settled'], nearSettled: near }) : null;
 };
 
-/** What a scene's readiness reads of the page's reports: how many arrived, and the light round the camera in the last. */
+/**
+ * Where the programs the page will draw stand, as its reports say (the lighting part's `programs`, read here only,
+ * never by scripts): none wanted and none building (`settled`), only far draws' still building (`far`), or some
+ * waiting (`waiting`).
+ */
+export type ProgramsState = 'settled' | 'far' | 'waiting';
+
+/** The program states a report may carry. */
+export const PROGRAMS_STATES: readonly ProgramsState[] = Object.freeze(['settled', 'far', 'waiting']);
+
+/** The programs' state a report carries (absent or not one: `settled`, a page that builds none ahead). */
+export function programsStateOfReport(v: unknown): ProgramsState {
+  const p = (v as { lighting?: { programs?: unknown } } | null)?.lighting?.programs;
+  return PROGRAMS_STATES.find((s) => s === p) ?? 'settled';
+}
+
+/** What a scene's readiness reads of the page's reports: how many arrived, and the light and programs in the last. */
 export interface NearLightReport {
   /** Stats reports taken so far (one more for each). */
   readonly reports: number;
   readonly nearSettled: boolean;
+  /** The programs in the last report (absent: settled). */
+  readonly programs?: ProgramsState;
 }
 
 /** The occlusion part of reported stats; absent reads as none culled on no path (a host without culling). */
@@ -133,6 +151,7 @@ export class EngineStatsHolder {
   /** The step index during the step that sees the lighting just settled (null: none waiting). */
   private settledAt: number | null = null;
   private reports = 0;
+  private programs: ProgramsState = 'settled';
   readonly lighting: BehaviorLighting;
   /** The reports so far and the light round the camera in the last ({@link NearLightReport}). */
   readonly nearLight: NearLightReport;
@@ -156,12 +175,16 @@ export class EngineStatsHolder {
       },
     });
     const reports = (): number => this.reports;
+    const programs = (): ProgramsState => this.programs;
     this.nearLight = Object.freeze({
       get reports() {
         return reports();
       },
       get nearSettled() {
         return now().nearSettled;
+      },
+      get programs() {
+        return programs();
       },
     });
   }
@@ -172,6 +195,7 @@ export class EngineStatsHolder {
     if (s === null) return false;
     if (s.lighting.settled && !this.current.lighting.settled) this.settledAt = this.stepIndex();
     this.current = s;
+    this.programs = programsStateOfReport(v);
     this.reports++;
     return true;
   }

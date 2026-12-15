@@ -72,6 +72,7 @@ import { frameSliceMs, residentBytes, threadProfiler, wallClock } from '@thirdli
 import type { FogWindowGrid, FogWindowRenderer, FogWindowStats } from './fog-density-window';
 import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, reliefFade, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, SUN_TILE_TEXELS, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkDrawWire, type ChunkEdge, type ChunkReliefWire, type FarSeenWire, type GridPlaceWire, type LiquidPart, type CellBox, GridFrame } from '@thirdlight/voxel';
 import { farGlowPalette } from './voxel-far-glow';
+import type { WarmDraw } from './program-warmer';
 import type { FarLooks } from './voxel-far-palette';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import type { FluidEyeAnswer } from './fluid-underwater';
@@ -147,6 +148,11 @@ export interface VoxelWorldDrawsOptions {
   walkFeed?(feed: number): void;
   /** A batch was applied (a view drawing on demand draws a frame). */
   applied?(): void;
+  /**
+   * Where a world's draws are handed for their programs ahead (the scene adapter's warmer): its surfaces in each pass
+   * and its kits' pieces when the world is opened, its far draws as they are made (absent: built at their first draw).
+   */
+  warm?(d: WarmDraw): void;
   /** The rooms the page's see-through subjects stand in: the batches' answers go to it (absent: none are kept). */
   readonly rooms?: Pick<VoxelFocusRooms, 'answer' | 'drop'>;
   /** The kit pieces every world draws (absent: none until {@link VoxelWorldDraws.setKits}). */
@@ -923,6 +929,8 @@ export class VoxelWorldDraws {
     view.root.name = `voxel-world ${name}`;
     scene.add(view.root);
     view.root.updateMatrixWorld(true);
+    const warm = this.opts.warm;
+    if (warm !== undefined) view.warm((d) => warm(d));
     const decals = voxelWorldDecalsOf(scene);
     view.setDecalLayers(decals?.layersOf(name));
     view.setDecalSurfaces(decals?.surfaces ?? null);

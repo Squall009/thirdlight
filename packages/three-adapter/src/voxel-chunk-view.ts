@@ -84,6 +84,8 @@ import { OFF_VIEW_LAYER } from './view-hidden';
 import type { SurfaceListener } from './render-graph';
 import type { VoxelKitSet } from './voxel-kit-pieces';
 import { VoxelPieceBatches } from './voxel-piece-batches';
+import type { WarmDraw } from './program-warmer';
+import { disposeWarmDraws, kitPieceWarm, pieceProgramKey, voxelSurfaceWarm } from './voxel-warm';
 import { ChunkKits, keptInstances, type KitDraw, type PieceRuns } from './voxel-chunk-kits';
 import type { FarFineTexture } from './voxel-far-fine-shade';
 import { VoxelFarView } from './voxel-far-mesh';
@@ -413,6 +415,11 @@ export class VoxelChunkView {
   /** The decal layers every draw is in (undefined: every layer), and who hears of the chunks' surfaces. */
   private decalLayers: number | undefined = undefined;
   private decalSurfaces: VoxelDecalSurfaces | null = null;
+  /**
+   * Where its draws' programs are built ahead ({@link warm}; null: not asked), the surface programs handed, the piece
+   * keys drawn or handed, the far draws' sink and keys, and whether it was disposed.
+   */
+  private readonly warming: { sink: ((d: WarmDraw) => void) | null; readonly built: Set<string>; readonly pieceKeys: Set<string>; far: { readonly sink: (d: WarmDraw) => void; readonly built: Set<string> } | null; disposed: boolean } = { sink: null, built: new Set(), pieceKeys: new Set(), far: null, disposed: false };
 
   constructor(opts: VoxelChunkViewOptions) {
     this.grid = opts.grid;
@@ -438,7 +445,7 @@ export class VoxelChunkView {
     }
     // Its chunk, node and seam surfaces are occlusion culling's draws, though they sit below this root.
     markOccludeeGroup(this.root);
-    this.far = new VoxelFarView({ grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.farLooks !== undefined ? { looks: opts.farLooks } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquidLook: (id: number) => opts.fluids!.farLook(id) } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
+    this.far = new VoxelFarView({ warm: () => this.warming.far, grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.farLooks !== undefined ? { looks: opts.farLooks } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquidLook: (id: number) => opts.fluids!.farLook(id) } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
     this.root.add(this.far.root);
     this.offFarLooks = opts.fluids?.onRecords(() => this.far.media.liquid?.relook()) ?? null;
     const levels = this.levels;
@@ -453,6 +460,7 @@ export class VoxelChunkView {
       },
       rebuiltDraw: (m) => this.statics?.changed(m.cell, m.level),
       rebuilt: () => this.rebuilt?.(),
+      kitsLoaded: () => this.warmKits(),
     });
     this.kitPieces.setKits(opts.kits ?? null);
   }
@@ -495,6 +503,34 @@ export class VoxelChunkView {
    */
   setKits(set: VoxelKitSet | null): void {
     this.kitPieces.setKits(set);
+    this.warmKits();
+  }
+
+  /**
+   * Hand what this view will draw to `sink` (the program warmer) now, before its chunks arrive: its surfaces in each
+   * pass once, and its kits' pieces (again whenever {@link setKits} or {@link warmKits} finds pieces not handed yet).
+   */
+  warm(sink: (d: WarmDraw) => void): void {
+    const w = this.warming;
+    if (w.sink !== null) return;
+    w.sink = sink;
+    const s = this.shading;
+    const materials = this.fastPaths ? [1, 2].flatMap((n) => (['axis', 'blend'] as const).map((projection) => s.materialFor({ materials: n as 1 | 2, projection }))) : [s.material];
+    const caster = this.shadows && this.plainCasters && s.reliefDepthM > 0 ? (this.caster ??= casterMaterial()) : null;
+    const alive = (): boolean => !w.disposed;
+    for (const d of voxelSurfaceWarm({ root: this.root, materials, relief: s.reliefDepthM > 0, shadows: this.shadows, caster, surface: s.objectValues() }, w.built, alive)) sink(d);
+    w.far = { sink, built: new Set() };
+    this.warmKits();
+  }
+
+  /** The kits' pieces not drawn nor handed yet, to the warmer {@link warm} was given (kit meshes arrived). */
+  warmKits(): void {
+    const set = this.kitPieces.set;
+    const w = this.warming;
+    if (w.sink === null || set === null || this.pieces.root.parent !== this.root) return;
+    for (const k of this.pieces.drawnKinds()) w.pieceKeys.add(pieceProgramKey(k));
+    const d = kitPieceWarm(set.kinds(), w.pieceKeys, this.pieces.root, this.shadows, () => !w.disposed);
+    if (d !== null) w.sink(d);
   }
 
   /** Every draw (pieces and seams included) is in decal layers `mask` from now on (undefined: every layer). */
@@ -1018,6 +1054,8 @@ export class VoxelChunkView {
 
   /** Removes every chunk, node and seam; the stand-in pieces and the piece materials are disposed (the surface and a kit's pieces are their owners'). */
   dispose(): void {
+    this.warming.disposed = true;
+    disposeWarmDraws(this.root);
     this.kitPieces.dispose();
     for (const m of this.levels) {
       if (m === undefined) continue;

@@ -433,7 +433,7 @@ export { DEFAULT_QUALITY_LEVELS, qualityLevelOf, qualityLevelsOf, type QualityLe
 // The simulation's step rate when a project sets none (project-model's).
 export { DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, hiddenStepHzOf, NET_LINK_DEFAULT_SEED, netLinkConditionsOf, type NetLinkConditions } from '@thirdlight/project-model';
 export { clampAlpha, previewFrameSeconds } from './frame-clock';
-export { BEHAVIOR_STATS_AUDIO, ENGINE_STATS_NONE, STATS_WINDOW_MS, engineStatsOf } from './engine-stats';
+export { BEHAVIOR_STATS_AUDIO, ENGINE_STATS_NONE, PROGRAMS_STATES, STATS_WINDOW_MS, engineStatsOf, programsStateOfReport, type ProgramsState } from './engine-stats';
 export {
   MAX_FRAME_UI_EVENTS,
   UI_SECRET_MAX_CHARS,

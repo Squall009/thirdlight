@@ -293,6 +293,8 @@ export class CoverRows {
   private warmDraw(built: Set<string>): WarmDraw {
     let held: RowDraw[] = [];
     return {
+      kind: 'cover',
+      objects: () => held.map((d) => d.mesh),
       wanted: () => {
         // Marked past the wind's reach before the precompile sees them (the mark keys their programs).
         for (const d of this.draws) this.syncWind(d);

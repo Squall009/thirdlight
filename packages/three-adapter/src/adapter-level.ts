@@ -98,7 +98,7 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   };
   const place = (root: THREE.Object3D, shown: boolean): void => (shown ? graph.listStatic(root) : graph.unlistStatic(root));
   const changed = (): void => opts.onChange?.();
-  const warmer = new ProgramWarmer({ idle: () => d.precompile().idle(), want: () => d.precompile().want() });
+  const warmer = new ProgramWarmer({ idle: () => d.precompile().idle(), want: () => d.precompile().want(), wantGroups: (g) => d.precompile().wantGroups(g) });
   // Rule scatter: stored copies and ground cover (scatter-host.ts).
   const scatter = createScatterHost({
     template, dress, place,

@@ -199,6 +199,11 @@ export class VoxelPieceBatches {
     return n;
   }
 
+  /** The kinds with a draw made (its programs built at its first draw). */
+  *drawnKinds(): Generator<PieceKind> {
+    for (const b of this.batches.values()) if (b.draw !== null) yield b.kind;
+  }
+
   /** Draws the view sees some of. */
   get drawsInView(): number {
     let n = 0;

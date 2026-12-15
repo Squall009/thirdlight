@@ -319,7 +319,7 @@ export class AdapterFrame {
     // No present that would build programs in the frame — they are built ahead
     // (renderer.compileAsync) before the first present and after a scene attached; frames are
     // skipped meanwhile (the last picture stays). A capture draws regardless.
-    if (!force && p.precompile.holds(() => !p.models.startIn || p.level.clipped?.holdsStart() === true, p.state.camera === null ? null : () => p.compileFrame(renderer))) {
+    if (!force && p.precompile.holds(() => !p.models.startIn || p.level.clipped?.holdsStart() === true, p.state.camera === null ? null : (objects) => p.compileFrame(renderer, objects))) {
       if (probing) p.lights.probeAgain();
       this.skipped = true;
       return { ok: true };

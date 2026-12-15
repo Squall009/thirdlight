@@ -58,6 +58,7 @@ import { OcclusionCuller } from './occlusion';
 import { OCCLUSION_ORACLE_KEY, runOcclusionOracle, type OracleOptions } from './occlusion-oracle';
 import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
+import { warmShownModels } from './program-warmer';
 import { createProbeLightingHost } from './probe-grids';
 import { createQualityControl, deviceGpuInfoOf } from './quality-control';
 import { createAdapterSurfaceCache, markStaticModelRead, surfaceCacheBytes } from './adapter-surface-cache';
@@ -194,6 +195,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   // A stamped model coming, going or near its end is drawn by its fade copies (beside the scene's listed drawables).
   entities.partFades.attachTo(scene);
   graph.setFader(entities.partFades);
+  // Each subtree an entity shows (a model arriving: every LOD level and cut part with it) has its programs built ahead.
+  warmShownModels(graph, level.warmer, (id) => entities.stampCut.isCandidate(id));
   {
     // The start scenes' entities, each with its scene (the snapshot's own scene when the runtime has no scene set).
     const sceneOf = new Map<string, string>();
@@ -368,7 +371,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       fogMarch: () => (materialLibrary?.fluid.fogMarch.included === true ? materialLibrary.fluid.fogMarch.stage() : null),
     },
     // The scene as the frame would draw it, compiled: the environment renderer's scene pass, or the canvas.
-    compileFrame: (r: AnyRenderer): Precompile => (environment.renderer !== null ? environment.renderer.compileAsync(state.camera!) : compileIntoTarget(r, scene, state.camera!, r.getRenderTarget(), r.getMRT())),
+    compileFrame: (r: AnyRenderer, objects?: readonly THREE.Object3D[]): Precompile => (environment.renderer !== null ? environment.renderer.compileAsync(state.camera!, objects) : compileIntoTarget(r, scene, state.camera!, r.getRenderTarget(), r.getMRT(), objects)),
   };
   const frame: AdapterFrame = new AdapterFrame(parts);
   const surface: SceneAdapter = createAdapterSurface(parts, frame, { lightmapSetOf, unitBox, preparations, ownResources: opts.resources === undefined ? resources : null });

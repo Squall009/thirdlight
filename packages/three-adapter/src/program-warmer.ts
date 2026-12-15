@@ -12,14 +12,23 @@
  * presented. Each frame the views write their draws' state anew, so a held
  * draw is held again after them, until its precompile has run.
  *
- * Draws are made when a scene loads, so their programs are built with the
- * scene's own (the start's precompile); one made later (a grown texture
- * page, a streamed set with a level no copy draws at yet) costs a held
- * present instead of a frame building its program. Only draws that need it
- * ask for one: a precompile holds the present, so one asked for every set a
- * streamed world makes would keep the page from presenting.
+ * What a scene will draw is handed here at its load, not when the camera
+ * first reaches it: a voxel world's kit pieces (one held draw a program key),
+ * its surfaces in each pass, the models the scene shows (cut, hidden and
+ * other LOD levels too), ground cover and the far draws. One made later (a
+ * grown texture page, a streamed set with a level no copy draws at yet)
+ * costs a held present instead of a frame building its program. Only draws
+ * that need it ask for one: a precompile holds the present, so one asked for
+ * every set a streamed world makes would keep the page from presenting.
+ *
+ * A held draw that names its objects is compiled with them alone, in groups
+ * of at most {@link WARM_GROUP_DRAWS}, one `compileAsync` a group and a frame
+ * between groups (three collects and builds a compile's objects in one task
+ * on the main thread: a scene's worth at once is a long freeze). One that
+ * names none asks for the whole scene's precompile.
  */
 import type * as THREE from 'three';
+import type { ProgramsState } from '@thirdlight/runtime';
 
 /**
  * What three keys a copies draw's program by besides the scene (copies read from a table or a texture: three does
@@ -30,8 +39,28 @@ export function programKeyOf(m: THREE.Mesh): string {
   return `${(m.material as THREE.Material).uuid}|${Object.keys(m.geometry.attributes).sort().join(',')}|${m.geometry.index !== null}|${m.castShadow}|${m.receiveShadow}`;
 }
 
+/**
+ * The most draws one group precompile compiles: three builds a compile's
+ * objects' node programs on the main thread before it yields, so a group's
+ * size bounds the task the page waits on.
+ */
+export const WARM_GROUP_DRAWS = 16;
+
+/** What a held draw is, counted by kind (diagnostics; `voxel-*`: a voxel surface in one pass). */
+export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies';
+
+/** The kinds a held draw may be, in the order diagnostics list them. */
+export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies']);
+
 /** A draw (or a view's set of them) whose programs are built ahead. */
 export interface WarmDraw {
+  /** What it is (counted by kind; absent: not counted). */
+  readonly kind?: WarmKind;
+  /**
+   * The objects to compile, asked after `wanted` answered true: compiled with these alone (shown for the compile
+   * whatever their own `visible` says), in groups. Absent: the whole scene is precompiled with it held.
+   */
+  objects?(): readonly THREE.Object3D[];
   /**
    * Whether it still has programs to build ahead, asked once, in the frame after it was handed over (its view has
    * written it once): one that draws already built its programs in that frame; one whose programs another draw
@@ -46,17 +75,103 @@ export interface WarmDraw {
   alive(): boolean;
 }
 
+/**
+ * A held draw of `meshes` made for their programs, one a program key not in `built` (a key is added once its
+ * precompile has run). `inScene`: shown in the scene while held (a shadow pass inside the precompile draws the
+ * scene's casters), hidden again after; otherwise compiled alone, never shown.
+ */
+export function meshWarmDraw(kind: WarmKind, meshes: () => Iterable<THREE.Mesh>, built: Set<string>, o: { readonly inScene?: boolean; alive?(): boolean } = {}): WarmDraw {
+  let held: THREE.Mesh[] = [];
+  return {
+    kind,
+    wanted: () => {
+      held = oneByProgramKey(meshes(), programKeyOf, built);
+      return held.length > 0;
+    },
+    objects: () => held,
+    hold: () => {
+      if (o.inScene === true) for (const m of held) m.visible = true;
+    },
+    release: () => {
+      for (const m of held) {
+        built.add(programKeyOf(m));
+        if (o.inScene === true) m.visible = false;
+      }
+      held = [];
+    },
+    alive: () => o.alive?.() ?? true,
+  };
+}
+
+/** The meshes below `sub` drawn with one material (every LOD level's and hidden part's too): what it may draw. */
+export function meshesBelow(sub: THREE.Object3D): THREE.Mesh[] {
+  const out: THREE.Mesh[] = [];
+  sub.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh === true && !Array.isArray(m.material)) out.push(m);
+  });
+  return out;
+}
+
+/**
+ * Each subtree an entity shows from now on (a model arriving: every LOD level and cut part with it) to `warmer`, one
+ * held draw a program key not built yet; `stamped`: the entity is a stamped object (counted apart).
+ */
+export function warmShownModels(graph: { onShown(fn: (entityId: string, sub: THREE.Object3D) => void): void; node(id: string): unknown }, warmer: { add(d: WarmDraw): void }, stamped: (entityId: string) => boolean): void {
+  const built = new Set<string>();
+  graph.onShown((id, sub) => warmer.add(meshWarmDraw(stamped(id) ? 'stamped-model' : 'model', () => meshesBelow(sub), built, { alive: () => graph.node(id) !== undefined })));
+}
+
 export interface ProgramWarmerDeps {
   /** No precompile wanted or running. */
   idle(): boolean;
   /** Ask for a precompile of the scene before the next present. */
   want(): void;
+  /** Ask for precompiles of these objects alone, one a group, before the next present (absent: `want`). */
+  wantGroups?(groups: readonly (readonly THREE.Object3D[])[]): void;
 }
 
 export interface ProgramWarmerStats {
   /** Draws whose programs were built ahead, and those waiting for a precompile. */
   warmed: number;
   waiting: number;
+  /** Of `waiting`, the far draws'. */
+  waitingFar: number;
+  /** Objects handed to group precompiles, by kind (a draw without objects counts 1), and the groups asked for. */
+  handed: Partial<Record<WarmKind, number>>;
+  groups: number;
+}
+
+/** Split `objects` into groups of at most `size`. */
+export function groupsOf<T>(objects: readonly T[], size: number = WARM_GROUP_DRAWS): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < objects.length; i += size) out.push(objects.slice(i, i + size));
+  return out;
+}
+
+/**
+ * The items of `items` whose program key (`keyOf`) is not in `built` yet, one an unbuilt key (the first met); their
+ * keys are not added (a held draw adds them once built).
+ */
+export function oneByProgramKey<T>(items: Iterable<T>, keyOf: (t: T) => string, built: ReadonlySet<string>): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const t of items) {
+    const k = keyOf(t);
+    if (built.has(k) || seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+  }
+  return out;
+}
+
+/**
+ * Where the programs the page will draw stand, from the precompile gate's idleness and the warmer's waiting draws:
+ * `far` when only far draws wait (a scene's ready does not wait for them while their cache is being built).
+ */
+export function programsStateOf(gateIdle: boolean, s: Pick<ProgramWarmerStats, 'waiting' | 'waitingFar'>): ProgramsState {
+  if (s.waiting === 0 && gateIdle) return 'settled';
+  return s.waiting === s.waitingFar && s.waiting > 0 && gateIdle ? 'far' : 'waiting';
 }
 
 export class ProgramWarmer {
@@ -65,6 +180,8 @@ export class ProgramWarmer {
   /** Held for a precompile that has not run yet. */
   private held: WarmDraw[] = [];
   private warmed = 0;
+  private readonly handed: Partial<Record<WarmKind, number>> = {};
+  private groups = 0;
 
   constructor(private readonly deps: ProgramWarmerDeps) {}
 
@@ -89,21 +206,33 @@ export class ProgramWarmer {
       this.held = [];
     }
     if (this.fresh.length > 0) {
-      let added = false;
+      let whole = false;
+      const objects: THREE.Object3D[] = [];
       for (const d of this.fresh) {
         if (!d.alive() || !d.wanted()) continue;
         this.held.push(d);
-        added = true;
+        const own = this.deps.wantGroups !== undefined ? d.objects?.() : undefined;
+        if (own === undefined) whole = true;
+        else objects.push(...own);
+        if (d.kind !== undefined) this.handed[d.kind] = (this.handed[d.kind] ?? 0) + (own?.length ?? 1);
       }
       this.fresh = [];
       // A precompile holds the present while it runs: asked for only when something needs it.
-      if (added) this.deps.want();
+      if (whole) this.deps.want();
+      if (objects.length > 0) {
+        const groups = groupsOf(objects);
+        this.groups += groups.length;
+        this.deps.wantGroups!(groups);
+      }
     }
     this.held = this.held.filter((d) => d.alive());
     for (const d of this.held) d.hold();
   }
 
   stats(): ProgramWarmerStats {
-    return { warmed: this.warmed, waiting: this.held.length + this.fresh.length };
+    let far = 0;
+    for (const d of this.held) if (d.kind === 'far') far += 1;
+    for (const d of this.fresh) if (d.kind === 'far') far += 1;
+    return { warmed: this.warmed, waiting: this.held.length + this.fresh.length, waitingFar: far, handed: { ...this.handed }, groups: this.groups };
   }
 }

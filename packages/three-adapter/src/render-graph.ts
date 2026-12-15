@@ -308,6 +308,7 @@ export class RenderGraph {
   private moving = 0;
   /** Told of the full-detail meshes as they come, go and move. */
   private surfaces: SurfaceListener | null = null;
+  private shown: ((entityId: string, sub: THREE.Object3D) => void) | null = null;
 
   constructor(scene: THREE.Scene, animated: (entityId: string) => boolean) {
     this.scene = scene;
@@ -320,6 +321,11 @@ export class RenderGraph {
    */
   onStaticChange(fn: ((where: THREE.Object3D | null) => void) | null): void {
     this.staticChanged = fn;
+  }
+
+  /** Tell `fn` of each subtree taken in for an entity from now on (null: no one): what it may draw, for its programs ahead. */
+  onShown(fn: ((entityId: string, sub: THREE.Object3D) => void) | null): void {
+    this.shown = fn;
   }
 
   /** Tell `l` of the full-detail meshes taken in, let go and moved from now on (null: no one). */
@@ -455,6 +461,7 @@ export class RenderGraph {
     if (animated) this.posed.add(node);
     this.place(node);
     this.revision += 1;
+    this.shown?.(node.entityId, sub);
   }
 
   /**

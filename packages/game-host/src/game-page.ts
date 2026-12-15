@@ -990,6 +990,8 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
     scene: () => adapter()?.threeScene?.() ?? null,
     // Ground cover arrives with the draws and is drawn by the scene's point-set cover path.
     cover: () => adapter()?.cover?.()?.voxels ?? null,
+    // What the worlds will draw has its programs built ahead by the scene adapter (a scene's ready waits for them).
+    warm: (d) => adapter()?.warm?.(d),
     // The grids upload through the renderer once it can draw.
     renderer: () => (adapter()?.rendererStarting() === false ? ((adapter()?.currentRenderer?.() ?? null) as VoxelGridRenderer | null) : null),
     report: (world, bytes, coarse, kitBytes) => report(world, bytes, coarse, kitBytes),

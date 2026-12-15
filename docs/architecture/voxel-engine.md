@@ -1149,7 +1149,13 @@ the scene's outputs cannot build an empty output struct; every own-target draw i
 precompile and the scene pass alone set a target or outputs by hand); the far draws' depth (`three-adapter`
 `far-depth.ts`: the camera's own up to the split of the projection's far plane, logarithmic past it), the frame keeping
 that far plane at least the near cover's reach over the split (`farPlaneHolding`, the cover's `reachFrom`), so every
-near surface sorts in front of the far hits behind it whatever the lens's far plane.
+near surface sorts in front of the far hits behind it whatever the lens's far plane. One program warmer and one precompile gate
+(`three-adapter` `program-warmer.ts`, `precompile-gate.ts`): what a scene will draw is handed to the warmer at its load,
+not when the camera first reaches it (a world's surfaces in the view, the shadow maps and as plain casters, its kits'
+pieces one held draw a program key, its far draws as made, each model an entity shows with every LOD level, ground
+cover and stored copies), and the gate compiles them alone, in groups of at most `WARM_GROUP_DRAWS`, one
+`compileAsync` a group and a frame between, the present held until the last or the one wait (`PRECOMPILE_WAIT_MS`)
+passes; a view does not build its own warm-up.
 
 ## 7. What is planned on top (see the roadmap)
 

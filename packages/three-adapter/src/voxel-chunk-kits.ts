@@ -85,6 +85,8 @@ export interface ChunkKitsHost {
   rebuiltDraw(m: KitDraw): void;
   /** Kit meshes arrived (or the kits changed) and the waiting pieces were built. */
   rebuilt(): void;
+  /** Kit meshes arrived (after the waiting pieces were built). */
+  kitsLoaded?(): void;
 }
 
 /** The dressing word of the instance at byte `o` of `data` (derived-mesh.ts). */
@@ -140,6 +142,7 @@ export class ChunkKits {
       const off = set.meshes.onLoaded(() => {
         this.setCracks();
         this.buildWaiting();
+        this.host.kitsLoaded?.();
       });
       this.kitLoaded = off;
     }

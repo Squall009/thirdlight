@@ -87,5 +87,6 @@ export interface AdapterParts {
   /** An entity's look, material or flags changed outside its realization: its meshes are grouped again. */
   regroupEntity(entityId: string): void;
   /** The scene as the frame would draw it, compiled. */
-  compileFrame(renderer: AnyRenderer): Precompile;
+  /** The scene compiled as the frame would draw it, or (`objects`) those alone. */
+  compileFrame(renderer: AnyRenderer, objects?: readonly THREE.Object3D[]): Precompile;
 }

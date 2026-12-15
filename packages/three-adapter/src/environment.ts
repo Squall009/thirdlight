@@ -275,9 +275,9 @@ export interface EnvironmentRenderer {
   /**
    * Build the node programs and pipelines the next `render`
    * draws the scene with (its post stack's scene pass, or the canvas), ahead
-   * of it (`renderer.compileAsync`; the renderer must be initialised).
+   * of it (`renderer.compileAsync`; the renderer must be initialised); `objects`: those alone (compileIntoTarget).
    */
-  compileAsync(camera: THREE.Camera): Precompile;
+  compileAsync(camera: THREE.Camera, objects?: readonly THREE.Object3D[]): Precompile;
   /** Move the physical sky's clouds to the presentation clock `seconds` under the scene's global wind (one uniform write). */
   driftClouds(seconds: number, wind: CloudWind): void;
   /** Something in view moves by itself this frame (animated materials): the temporal upscale keeps its jitter. */
@@ -1218,13 +1218,13 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       if (stages.metered) exposure.afterFrame(renderer, () => pipeline?.meterSource() ?? null);
     },
     drawsStack: () => !disposed && pipeline !== null,
-    compileAsync(camera) {
+    compileAsync(camera, objects) {
       if (disposed) return settledPrecompile;
       buildPipeline(camera);
       pipeline?.setParams(postParams());
-      if (pipeline === null) return compileIntoTarget(renderer, scene, camera, renderer.getRenderTarget(), renderer.getMRT());
+      if (pipeline === null) return compileIntoTarget(renderer, scene, camera, renderer.getRenderTarget(), renderer.getMRT(), objects);
       pipeline.update(camera, volumeBoxes(), keyLight);
-      return pipeline.compileAsync(camera);
+      return pipeline.compileAsync(camera, objects);
     },
     setExposure: (look, loaded) => exposure.set(look, loaded),
     resize(w, h) {

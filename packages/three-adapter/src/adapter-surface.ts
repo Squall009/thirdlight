@@ -19,6 +19,7 @@ import { gpuPassHides } from './gpu-pass-hides';
 import type { LightingBakeLike, LightmapSet } from './lightmaps';
 import { entityOfObject } from './render-graph';
 import type { ScenePreparations } from './scene-preparation';
+import { programsStateOf } from './program-warmer';
 import { PaintChannelView } from './vertex-paint-channel-view';
 import { PATH_PAINT_ENTITY_KEY } from './vertex-paint-paths-view';
 
@@ -133,8 +134,9 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     lightingState: () => {
       const light = p.surfaceLight;
       const starting = state.disposed || p.renderer.backend === null;
-      return { tier: p.qualityControl.tier(), live: light?.live === true, settled: !starting && (light === null || light.settled) };
+      return { tier: p.qualityControl.tier(), live: light?.live === true, settled: !starting && (light === null || light.settled), programs: programsStateOf(p.precompile.idle(), p.level.warmer.stats()) };
     },
+    warm: (d) => p.level.warmer.add(d),
     localLights: () => p.clusters.lights,
     takeGpuTime: () => p.gpuTiming.take(),
     gpuPasses: () => p.gpuTiming.lastPasses(),
