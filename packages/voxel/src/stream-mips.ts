@@ -824,7 +824,7 @@ export class StreamMips {
     const transfer: ArrayBuffer[] = [];
     for (const p of children) if (p !== null) payloadTransfer(p, transfer);
     const input: MipInput = { edge: g.edge as MipInput['edge'], children };
-    void host.pool.submit<MipOutput>({ id, kind: 'mip', ...this.laneOf(n), input, transfer }).then((o) => this.rebuilt(n, id, stamp, mask, o));
+    void host.pool.submit<MipOutput>({ id, kind: 'mip', ...this.laneOf(n), level, input, transfer }).then((o) => this.rebuilt(n, id, stamp, mask, o));
     return 1;
   }
 

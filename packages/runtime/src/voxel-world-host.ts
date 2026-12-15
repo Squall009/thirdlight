@@ -106,7 +106,9 @@ import {
   type VoxelPlane,
   type VoxelRecord,
   type WorkerPool,
+  longestJobs,
   poolCounters,
+  type LongestJob,
   type PoolCounters,
   type PieceTable,
   type GridPlacement,
@@ -434,7 +436,7 @@ export interface VoxelHostStats {
   readonly propChannelBytes: number;
   /** The structure grids' stamps into the world grid (absent: none stamped): the rule, the classes' bytes, stamps waiting, the sampling steps run and their ms (a step: a row of world cells at least, more while the derive slice lasts). */
   readonly gridStamps?: { readonly rule: StructureStampRule; readonly grids: number; readonly classBytes: number; readonly pending: number; readonly samples: number; readonly sampleMs: { readonly p50: number; readonly max: number } };
-  readonly pool?: PoolCounters & { readonly workers: number; readonly queued: number; readonly queuedKinds: Readonly<Record<string, number>>; readonly inFlight: number; readonly runMs: { readonly p50: number; readonly p95: number }; readonly workerMs: { readonly p50: number } };
+  readonly pool?: PoolCounters & { readonly workers: number; readonly queued: number; readonly queuedKinds: Readonly<Record<string, number>>; readonly inFlight: number; readonly runMs: { readonly p50: number; readonly p95: number }; readonly workerMs: { readonly p50: number }; readonly longest: readonly LongestJob[] };
   /** The open regions stitched (counts, bytes held) and the derive µs of a section's regions beside its mesh and its whole derive. */
   readonly regions?: Readonly<Record<string, unknown>> & { readonly regions: number; readonly enclosed: number; readonly portals: number; readonly bytes: number };
   /** The walk graph (chunks, cells, pieces, exits, made and kept, bytes) and its queries (queued, nodes and queries served). */
@@ -1094,7 +1096,7 @@ export class VoxelWorldHost {
       bodies: this.bodies?.count ?? 0,
       ...(this.floors !== null ? { floors: { count: this.floors.count, ...this.floors.counters } } : {}),
       ...this.props.stats(this.grids.length),
-      ...(pool !== undefined ? { pool: { workers: pool.size, queued: pool.queued, queuedKinds: pool.queuedKinds(), inFlight: pool.inFlight, ...poolCounters(pool.stats), runMs: { p50: pool.stats.runMs.quantile(0.5), p95: pool.stats.runMs.quantile(0.95) }, workerMs: { p50: pool.stats.workerUs.quantile(0.5) / 1000 } } } : {}),
+      ...(pool !== undefined ? { pool: { workers: pool.size, queued: pool.queued, queuedKinds: pool.queuedKinds(), inFlight: pool.inFlight, ...poolCounters(pool.stats), runMs: { p50: pool.stats.runMs.quantile(0.5), p95: pool.stats.runMs.quantile(0.95) }, workerMs: { p50: pool.stats.workerUs.quantile(0.5) / 1000 }, longest: longestJobs([pool.stats.longest]) } } : {}),
       ...(m !== undefined ? { coverage: m.coverage } : {}),
       ...(this.grids.length > 0 ? { grids: gridStats(this.grids.map((g) => g.stats())) } : {}),
       ...(this.streamer !== null ? { readRing: { setM: this.streamer.readReach.sceneRing.loadRadius * VOXEL_SIZE_M, nowM: this.streamer.ring.loadRadius * VOXEL_SIZE_M, reachM: this.streamer.readReach.cells === null ? null : this.streamer.readReach.cells * VOXEL_SIZE_M } } : {}),

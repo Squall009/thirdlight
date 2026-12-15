@@ -113,6 +113,8 @@ export interface PoolJob {
   readonly transfer: ArrayBuffer[];
   /** A background job: its own queue and share of the workers (see the module's comment). */
   readonly background?: boolean;
+  /** The chunk-tree level it works on, for the longest-job stats (absent: the input's `level`, else 0). */
+  readonly level?: number;
 }
 
 export type JobOutcome<O = unknown> =
@@ -127,6 +129,39 @@ export interface PoolQueues {
   readonly queued: number;
   readonly backgroundQueued: number;
   readonly inFlight: number;
+  /** The longest jobs by kind, lane and level over the open pools, longest first (at most {@link LONGEST_JOBS_SHOWN}). */
+  readonly longest: readonly LongestJob[];
+}
+
+/**
+ * The longest worker time seen for one kind, lane and level of job, and how many such jobs were answered: what
+ * names the jobs that hold a worker past a frame (a slow load's culprit is a kind and level, not a mean).
+ */
+export interface LongestJob {
+  readonly kind: string;
+  readonly lane: JobLane;
+  readonly level: number;
+  /** The longest job's time on its worker (microseconds, the worker's own clock). */
+  readonly workerUs: number;
+  /** Jobs of this kind, lane and level answered. */
+  readonly jobs: number;
+}
+
+/** Entries the live queues (and so the profile's digest) carry of the longest-job list. */
+export const LONGEST_JOBS_SHOWN = 6;
+
+/** A job's chunk-tree level: its own, else its input's `level`, else 0. */
+function jobLevel(job: PoolJob): number {
+  if (job.level !== undefined) return job.level;
+  const l = (job.input as { level?: unknown } | null)?.level;
+  return typeof l === 'number' && Number.isInteger(l) && l >= 0 ? l : 0;
+}
+
+/** The `n` longest entries of a pool's longest-job table (or several pools'), longest first. */
+export function longestJobs(tables: Iterable<ReadonlyMap<string, LongestJob>>, n = LONGEST_JOBS_SHOWN): LongestJob[] {
+  const all: LongestJob[] = [];
+  for (const t of tables) all.push(...t.values());
+  return all.sort((a, b) => b.workerUs - a.workerUs || b.jobs - a.jobs).slice(0, n);
 }
 
 /** The pools of this thread not yet closed. */
@@ -161,7 +196,7 @@ export function livePoolQueues(): PoolQueues | null {
     backgroundQueued += p.backgroundQueued;
     inFlight += p.inFlight;
   }
-  return { pools: openPools.size, workers, queued, backgroundQueued, inFlight };
+  return { pools: openPools.size, workers, queued, backgroundQueued, inFlight, longest: longestJobs([...openPools].map((p) => p.stats.longest)) };
 }
 
 /** A job kind's span in the thread's profiler (loading reads and decodes, the rest derive and mesh). */
@@ -217,6 +252,8 @@ export interface PoolStats {
   readonly queueMs: SampleRing;
   readonly runMs: SampleRing;
   readonly workerUs: SampleRing;
+  /** The longest job answered, keyed `kind/lane/level` ({@link longestJobs} lists them). */
+  readonly longest: Map<string, LongestJob>;
 }
 
 /** A pool's counters as diagnostics show them (one list, so a new counter shows everywhere at once). */
@@ -289,6 +326,7 @@ export class WorkerPool {
     queueMs: new SampleRing(),
     runMs: new SampleRing(),
     workerUs: new SampleRing(),
+    longest: new Map(),
   };
 
   constructor(opts: WorkerPoolOptions) {
@@ -507,9 +545,12 @@ export class WorkerPool {
       this.stats.done++;
       this.stats.runMs.add(now - p.sentAt);
       this.stats.workerUs.add(r.workerUs ?? 0);
-      // The job's time on its worker, as a span of the job workers' lane ending at its answer (the worker reports no start).
+      this.noteLongest(p.job, r.workerUs ?? 0);
+      // The job's time on its worker as a span of the job workers' lane: from its start on the worker's wall clock
+      // where the worker reports it, else ending at its answer.
       const workMs = (r.workerUs ?? 0) / 1000;
-      threadProfiler.job(jobSpan(p.job.kind), index, wallClock() - workMs, workMs);
+      const startMs = typeof r.workerStartUs === 'number' ? r.workerStartUs / 1000 : wallClock() - workMs;
+      threadProfiler.job(jobSpan(p.job.kind), index, startMs, workMs);
       this.settle(p, { status: 'done', output: r.output, workerUs: r.workerUs ?? 0, queueMs: p.sentAt - p.queuedAt, runMs: now - p.sentAt });
     } else {
       this.stats.failed++;
@@ -517,6 +558,13 @@ export class WorkerPool {
       this.settle(p, { status: e.code ?? 'failed', message: e.message ?? '' });
     }
     this.pump();
+  }
+
+  private noteLongest(job: PoolJob, workerUs: number): void {
+    const level = jobLevel(job);
+    const key = `${job.kind}/${job.lane}/${level}`;
+    const was = this.stats.longest.get(key);
+    this.stats.longest.set(key, { kind: job.kind, lane: job.lane, level, workerUs: Math.max(was?.workerUs ?? 0, workerUs), jobs: (was?.jobs ?? 0) + 1 });
   }
 
   /** Replaces a worker that crashed or hung; its unanswered jobs are answered `worker_lost`. */

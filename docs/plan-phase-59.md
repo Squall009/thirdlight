@@ -387,12 +387,19 @@ checks. Disk: the bench world's cache, kept.
       Node test: the URL carries only the two bucketed integers, nothing when unknown; a check that no file outside
       `quality-levels.ts` imports the four rows' tier constants.
 
+- 2026-12-15 (builder, 59.0): three.js check: npm's latest `three` is 0.187.0, the version pinned; no newer release,
+  nothing to assess, no update.
+- 2026-12-15 (builder, 59a.1): a job's level is the `PoolJob`'s optional `level`, else its input's `level` (derive,
+  far mesh), else 0; the mip producer names it (its input has none). `workerStartUs` is the worker's wall clock
+  (`timeOrigin + now`, µs) so the page places the job span where it ran. The digest carries the list through the sim
+  worker's `PoolQueues` (at most `LONGEST_JOBS_SHOWN` = 6), no new message.
+
 ## Progress
 
 | Item | State |
 |---|---|
 | 59.0 | not started |
-| 59a.1–59a.3 | not started |
+| 59a.1–59a.3 | 59a.1 done — the pool keeps the longest `workerUs` per kind, lane and level (`stats.longest`, `longestJobs`), the live queues and the profile digest's `counters.queues.longest` list them; replies carry `workerStartUs`; unit test on real workers (pool-longest-jobs.test.ts); a.2–a.3 not started |
 | 59d.1–59d.2 | not started |
 | 59c.0–59c.2 | not started |
 | 59b.1–59b.3 | not started |

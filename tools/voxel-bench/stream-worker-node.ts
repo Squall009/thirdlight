@@ -6,8 +6,9 @@
  * code path an exported game runs.
  *
  * Two extra kinds exist for the pool's own tests and nothing else:
- * `test-sleep` (answers after `ms`, with its input) and `test-crash` (ends
- * the worker with an uncaught error).
+ * `test-sleep` (answers after `ms`, with its input), `test-spin` (a set
+ * amount of arithmetic, `units` rounds, answered with its count) and
+ * `test-crash` (ends the worker with an uncaught error).
  *
  * The cover job (project-model's: a chunk's ground cover points from its
  * cells and its materials' dressings) is served beside the stream jobs, as
@@ -18,6 +19,9 @@ import { voxelCoverJobHandlers } from '@thirdlight/project-model';
 import { serveJobs, streamJobHandlers, type JobEndpoint } from '@thirdlight/voxel';
 import { decompress } from 'fzstd';
 
+/** Arithmetic steps in one `test-spin` unit. */
+const SPIN_ROUND = 10_000;
+
 const handlers = {
   ...streamJobHandlers({ decompress: (b) => decompress(b) }),
   ...voxelCoverJobHandlers({ decompress: (b) => decompress(b) }),
@@ -25,6 +29,12 @@ const handlers = {
     const { ms, buf } = input as { ms: number; buf?: ArrayBuffer };
     await new Promise((r) => setTimeout(r, ms));
     return { output: { ms, bytes: buf?.byteLength ?? 0, buf }, transfer: buf === undefined ? [] : [buf] };
+  },
+  'test-spin': (input: unknown) => {
+    const { units } = input as { units: number };
+    let x = 0;
+    for (let i = 0; i < units * SPIN_ROUND; i++) x = (x * 31 + i) % 1_000_003;
+    return { output: { units, x }, transfer: [] };
   },
   'test-crash': () => {
     setTimeout(() => {

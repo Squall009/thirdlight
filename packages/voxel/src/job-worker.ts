@@ -54,8 +54,9 @@ export function serveJobs(endpoint: JobEndpoint, handlers: JobHandlers): void {
 async function run(endpoint: JobEndpoint, handlers: JobHandlers, m: unknown): Promise<void> {
   const t0 = performance.now();
   if (!isRequest(m)) return;
+  const workerStartUs = (performance.timeOrigin + t0) * 1000;
   const fail = (code: JobErrorCode, message: string): void => {
-    const reply: JobReply = { v: STREAM_JOB_VERSION, id: m.id, ok: false, code, message, workerUs: (performance.now() - t0) * 1000 };
+    const reply: JobReply = { v: STREAM_JOB_VERSION, id: m.id, ok: false, code, message, workerUs: (performance.now() - t0) * 1000, workerStartUs };
     endpoint.postMessage(reply, []);
   };
   if (m.v !== STREAM_JOB_VERSION) return fail('version', `job message version ${m.v}, this worker speaks ${STREAM_JOB_VERSION}`);
@@ -67,6 +68,6 @@ async function run(endpoint: JobEndpoint, handlers: JobHandlers, m: unknown): Pr
   } catch (e) {
     return fail(e instanceof Error && REFUSALS.has(e.name) ? 'refused' : 'failed', e instanceof Error ? e.message : String(e));
   }
-  const reply: JobReply = { v: STREAM_JOB_VERSION, id: m.id, ok: true, output: result.output, workerUs: (performance.now() - t0) * 1000 };
+  const reply: JobReply = { v: STREAM_JOB_VERSION, id: m.id, ok: true, output: result.output, workerUs: (performance.now() - t0) * 1000, workerStartUs };
   endpoint.postMessage(reply, result.transfer);
 }

@@ -24,7 +24,7 @@ function simTick(p: PageProfile, worker: SpanRecorder, tick: number, at: number,
   worker.add(worker.span('step', 'scripts'), at + 0.1, ms);
   worker.job(worker.span('job derive', 'voxelMesh'), 1, at + 0.2, 6);
   worker.endFrame(at + ms + 0.5);
-  p.simFrames(worker.pack()!, { pools: 1, workers: 2, queued: 0, backgroundQueued: 0, inFlight: 1 });
+  p.simFrames(worker.pack()!, { pools: 1, workers: 2, queued: 0, backgroundQueued: 0, inFlight: 1, longest: [] });
 }
 
 /** Where the next profile starts (the page's ring is the module's: each test's frames come after the last test's). */

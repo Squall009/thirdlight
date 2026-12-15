@@ -26,7 +26,7 @@ describe('the page profile', () => {
     worker.add(step, t0 + 141, 3);
     worker.job(job, 1, t0 + 150, 20);
     worker.endFrame(t0 + 160);
-    p.simFrames(worker.pack()!, { pools: 1, workers: 2, queued: 3, backgroundQueued: 0, inFlight: 2 });
+    p.simFrames(worker.pack()!, { pools: 1, workers: 2, queued: 3, backgroundQueued: 0, inFlight: 2, longest: [] });
     // The next frame starts 200 ms after the last: past the spike threshold at 30 Hz.
     frame(p, t0 + 4 * 33.3 + 200);
     const r = p.read();

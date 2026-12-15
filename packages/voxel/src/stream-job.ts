@@ -269,6 +269,11 @@ export interface JobRequest {
 /** Why a worker could not run a job. */
 export type JobErrorCode = 'version' | 'unknown_kind' | 'refused' | 'failed';
 
+/**
+ * A worker's answer. `workerUs` is the job's time on the worker; `workerStartUs` (optional: a worker that leaves it
+ * out is still understood) is when it started there, the worker's wall clock in microseconds since the epoch, so a
+ * profile places the job where it ran rather than ending at its answer.
+ */
 export type JobReply =
-  | { readonly v: number; readonly id: number; readonly ok: true; readonly output: unknown; readonly workerUs: number }
-  | { readonly v: number; readonly id: number; readonly ok: false; readonly code: JobErrorCode; readonly message: string; readonly workerUs: number };
+  | { readonly v: number; readonly id: number; readonly ok: true; readonly output: unknown; readonly workerUs: number; readonly workerStartUs?: number }
+  | { readonly v: number; readonly id: number; readonly ok: false; readonly code: JobErrorCode; readonly message: string; readonly workerUs: number; readonly workerStartUs?: number };
