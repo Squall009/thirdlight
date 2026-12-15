@@ -624,6 +624,25 @@ checks. Disk: the bench world's cache, kept.
   streamer has the machine's budget, no project bound (as before). Open for the reviewer: `farGpu` is read in the sim
   worker, which rule 30 gives nothing, so Play and the editor keep it at the floor and the memory report shows it so
   (rule 22 scales it in the table only).
+- 2026-12-15 (independent reviewer, 59m follow-up): binding.
+  62. farGpu does not stay at the floor: rule 30 amended — the sim worker gets no machine figure, but it gets the page's
+      scaled `farGpu` bytes (a budget `ctx.stats` may already show).
+  63. Channel: the page's frame stats that carry the quality id (`runtime.ts` → `VoxelWorlds.setQuality`), the bytes
+      beside the id (else one `voxels.*` scalar); `resolveVoxelWorld` takes them optionally (absent = floor); the
+      `farGpu` special case in `page-memory.ts` goes. Test: 2× bytes → 2× `far.gpuBudgetBytes` and more nodes admitted;
+      absent → floor; a stop → floor; no `MachineMemory` in runtime or the sim protocol.
+  64. The shell buckets `sysmem = 2^floor(log2(GiB × SYSTEM_MEMORY_MARGIN))`, margin 1.25 (7.6–7.8 → 8, 15.8 → 16,
+      13.9 → 16, 31.3 → 32, 12 → 8, 24 → 16); the page's re-bucket and `gpumem` stay strict round-down. Shell Node
+      test over the table; shared 7.7 GiB → scale exactly 1.
+  65. Discrete with no `gpuGiB`: assumed dedicated = max(`DISCRETE_ASSUMED_GIB`, `systemGiB` / 8), then three quarters
+      (an eighth: a Windows overshoot spills to shared memory without an out-of-memory error).
+  66. Rule 27 amended: "reported" is per figure; a discrete class with no `gpumem` lets the player's "texture memory"
+      raise the scale up to `MEMORY_SCALE_MAX` (help text: only on a card with the memory); lowering always allowed.
+  67. No other figure adopted (`GPUAdapterInfo.memoryHeaps` sits behind developer features: refused, noted in §10).
+      Expected at high: 5090 + 64 GB → 1.40, + 128 GB → 2.90, player max → 4; 16 GB laptop and 32 GB discrete → 1.
+      Matrix test adds discrete-without-gpuGiB at 16/32/64/128 (1/1/1.40/2.90, monotonic); rule 33's sum check only
+      where scale > 1. Register 2026-12-15 row extended; `voxel-engine.md` §4 same commit; fix the `MEMORY_SCALE_MAX`
+      comment ("a 24 GB card reaches it" is false).
 
 ## Progress
 
@@ -693,3 +712,4 @@ Longest worker job by kind / lane / level (59a.1; ms, jobs of that key):
 - **Caching three's node builds** (generated WGSL) between sessions: three has no public hook for it.
 - **Draw preparation (culling, LOD, instance lists) in workers** beyond what the GPU-culled instance table already does.
 - **Virtual texturing or sparse residency**: declined by the register (2026-12-05).
+- **A reported GPU memory figure on the desktop** (`GPUAdapterInfo.memoryHeaps`): behind WebGPU developer features; refused for 59 (rule 67).
