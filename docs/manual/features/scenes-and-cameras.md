@@ -307,7 +307,8 @@ what it does about what stands between it and its target:
 
 - **Pull in** (`pullIn`, the default) — a follow camera casts a sphere of
   **Collision radius** (0.2 m) from its target out to its distance, against
-  every collider (props with colliders count, characters do not), and sits
+  every collider (props with colliders count, characters do not, nor a voxel
+  world's barrier cells, which nothing draws: walkers still stop at them), and sits
   where the sphere first meets one, so its near plane never cuts into a
   wall. It moves in fast: **Pull-in time** (0.1 s) is how long it takes to
   cross its whole distance while only the sphere grazes an edge; a collider

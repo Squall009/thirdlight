@@ -34,7 +34,8 @@ page in the same commit.
 - **What a role does is one row of the role traits table** (`@thirdlight/voxel` `role-rows.ts`, a row for each of
   the 16 values of the role bits; the three unassigned read as plain open space; the `barrier` row is a cover cell
   drawn nowhere that blocks walkers and collides at any shape and stops no light, kept in no coarser level: player
-  bounds, written by a masked fill, shown by the editor's Barriers view; `role-traits.ts` makes the predicates
+  bounds, written by a masked fill, shown by the editor's Barriers view; its collision boxes are their own run and
+  their own chunk body, which a camera's queries look through (`isUndrawnRole`, `isUndrawnBody`); `role-traits.ts` makes the predicates
   and lookups from the rows): drawn as a body **near** (`nearBody`: the near mesher, the rule sets, the kit cases, the
   surface fields) and **far** (`farBody`: the mips, the mesh rings, the far faces and bricks), stops light, blocks
   walkers and collides (each yes, no, or `whole`: only where the cell's shape is whole), closes the **regions** (open

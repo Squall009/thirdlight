@@ -67,7 +67,7 @@ import { cellPieces, NO_PIECES, type DerivePieces, type PieceInputs } from './de
 import { integrityCoverage } from './damage-stages';
 import { crackStrengthOf, type PieceTable } from './piece-table';
 import { damagedIntegrity, valueRole } from './record';
-import { roleStopsLight } from './role-traits';
+import { isUndrawnRole, roleStopsLight } from './role-traits';
 export type { DerivePieces } from './derive-pieces';
 import { createEdgeMasks, type EdgeMasks } from './edge-cases';
 import { shaderBytes, shaderOfNeighbourhood, type ShaderOut } from './derived-shader';
@@ -336,8 +336,13 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * column is drawn as a slope; no step face between joined columns, a seam
  * strip (spare byte 2) where their corners disagree. Every other output is
  * v45's.
+ *
+ * v47: the collision boxes of cells drawn nowhere (a barrier) are merged
+ * apart from the drawn cells' and counted (`undrawnBoxes`, the full run's
+ * last), so a wall and a barrier beside it no longer share a box. Every other
+ * output is v46's.
  */
-export const DERIVED_FORMAT_VERSION = 46;
+export const DERIVED_FORMAT_VERSION = 47;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });
@@ -381,6 +386,12 @@ export interface CollisionOut {
   readonly boxes: Uint16Array;
   /** How many leading boxes are full-cell merges (the rest are partial shapes). */
   readonly fullBoxes: number;
+  /**
+   * How many of the full-cell merges, the last of them, are of cells drawn
+   * nowhere (a barrier: role traits `isUndrawnRole`), never merged with a
+   * drawn cell (absent: none).
+   */
+  readonly undrawnBoxes?: number;
   /** The roof planes as a triangle mesh (the derive's surface layout): a roof collides as the ramp it is drawn as, not as its stair. */
   readonly ramps: SurfaceBuffer;
 }
@@ -608,17 +619,44 @@ function navOf(n: Neighbourhood, classes: Uint8Array, forms: Uint8Array): NavOut
  * declared shape's. Ground collides against its surface, liquid not at
  * all. Boxes carry no material (a physics material comes from
  * the shader data's cell, where a game needs one), so a material change
- * leaves them as they are.
+ * leaves them as they are. Cells drawn nowhere (a barrier) are merged
+ * apart from the drawn ones, after them, as the full run's last
+ * {@link CollisionOut.undrawnBoxes}: a body made from them alone is one a
+ * camera may look through, and a wall and the barrier beside it never
+ * share a box.
  */
 function collisionOf(n: Neighbourhood, forms: Uint8Array, roofs: Uint32Array, ramps: SurfaceBuffer): CollisionOut {
   const e = n.edge;
   const p = n.pad;
   const s = n.side;
   const S = COLLISION_STEPS_PER_CELL;
+  const boxes: number[] = [];
+  const undrawn = (i: number): boolean => isUndrawnRole(valueRole(n.values[i]!));
+  const drawnBoxes = mergeWholeCells(n, forms, roofs, (i) => !undrawn(i), boxes);
+  const undrawnBoxes = mergeWholeCells(n, forms, roofs, undrawn, boxes);
+  const fullBoxes = drawnBoxes + undrawnBoxes;
+  const b = [0, 0, 0, 0, 0, 0];
+  for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) for (let y = 0; y < e; y++) {
+    const i = ((x + p) * s + (z + p)) * s + (y + p);
+    const f = forms[i]!;
+    if (formShapeOf(f) === FORM_SHAPE.box || roofs[i] !== 0 || !formBox(f, b)) continue;
+    boxes.push(x * S + b[0]!, y * S + b[1]!, z * S + b[2]!, x * S + b[3]!, y * S + b[4]!, z * S + b[5]!);
+  }
+  const out = { boxes: Uint16Array.from(boxes), fullBoxes, ramps };
+  return undrawnBoxes === 0 ? out : { ...out, undrawnBoxes };
+}
+
+/** The whole-box cells `take` holds (by padded index) merged into boxes appended to `boxes`; how many. */
+function mergeWholeCells(n: Neighbourhood, forms: Uint8Array, roofs: Uint32Array, take: (i: number) => boolean, boxes: number[]): number {
+  const e = n.edge;
+  const p = n.pad;
+  const s = n.side;
+  const S = COLLISION_STEPS_PER_CELL;
+  const whole = (i: number): boolean => formShapeOf(forms[i]!) === FORM_SHAPE.box && roofs[i] === 0 && take(i);
   // Slabs of one x: [y0, y1, z0, z1] in cells.
   type Slab = [number, number, number, number];
-  const boxes: number[] = [];
-  let count = 0;
+  const first = boxes.length / 6;
+  let count = first;
   let prev = new Map<string, number>();
   for (let x = 0; x < e; x++) {
     const slabs: Slab[] = [];
@@ -628,12 +666,12 @@ function collisionOf(n: Neighbourhood, forms: Uint8Array, roofs: Uint32Array, ra
       const col = ((x + p) * s + (z + p)) * s + p;
       let y = 0;
       while (y < e) {
-        if (formShapeOf(forms[col + y]!) !== FORM_SHAPE.box || roofs[col + y] !== 0) {
+        if (!whole(col + y)) {
           y++;
           continue;
         }
         let y1 = y + 1;
-        while (y1 < e && formShapeOf(forms[col + y1]!) === FORM_SHAPE.box && roofs[col + y1] === 0) y1++;
+        while (y1 < e && whole(col + y1)) y1++;
         const key = y * 64 + y1;
         const slab = open.get(key);
         if (slab !== undefined && slab[3] === z) {
@@ -663,15 +701,7 @@ function collisionOf(n: Neighbourhood, forms: Uint8Array, roofs: Uint32Array, ra
     }
     prev = now;
   }
-  const fullBoxes = count;
-  const b = [0, 0, 0, 0, 0, 0];
-  for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) for (let y = 0; y < e; y++) {
-    const i = ((x + p) * s + (z + p)) * s + (y + p);
-    const f = forms[i]!;
-    if (formShapeOf(f) === FORM_SHAPE.box || roofs[i] !== 0 || !formBox(f, b)) continue;
-    boxes.push(x * S + b[0]!, y * S + b[1]!, z * S + b[2]!, x * S + b[3]!, y * S + b[4]!, z * S + b[5]!);
-  }
-  return { boxes: Uint16Array.from(boxes), fullBoxes, ramps };
+  return count - first;
 }
 
 function countsOf(n: Neighbourhood, classes: Uint8Array): DerivedCounts {
@@ -1068,7 +1098,8 @@ function regionFlags(r: OpenRegionsOut | null | undefined): number[] {
 export function encodeDerived(d: DerivedData): Uint8Array {
   const id = utf8Encode(d.rules.id);
   const arrays = arraysOf(d);
-  const flags = [d.v, d.edge, d.rules.version, d.rules.radius, d.occupancy.flag, d.light.uniform + 1, d.collision.fullBoxes, d.nav.blocking, d.ground.vertexCount, d.base.vertexCount, d.instances.count, d.shader.side, d.occupancy.mask === null ? 0 : 1, d.light.full === null ? 0 : 1, d.nav.blocks === null ? 0 : 1, d.shader.width, d.level, d.collision.ramps.vertexCount, ...regionFlags(d.regions), ...(d.light.undrawn === undefined ? [] : [1])];
+  // The undrawn boxes' count is written negative, so it never reads as the light's flag before it.
+  const flags = [d.v, d.edge, d.rules.version, d.rules.radius, d.occupancy.flag, d.light.uniform + 1, d.collision.fullBoxes, d.nav.blocking, d.ground.vertexCount, d.base.vertexCount, d.instances.count, d.shader.side, d.occupancy.mask === null ? 0 : 1, d.light.full === null ? 0 : 1, d.nav.blocks === null ? 0 : 1, d.shader.width, d.level, d.collision.ramps.vertexCount, ...regionFlags(d.regions), ...(d.light.undrawn === undefined ? [] : [1]), ...(d.collision.undrawnBoxes === undefined ? [] : [-d.collision.undrawnBoxes])];
   let size = 4 + id.length + 4 * flags.length;
   for (const a of arrays) size += 4 + a.byteLength;
   const out = new Uint8Array(size);

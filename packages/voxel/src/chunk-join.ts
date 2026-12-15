@@ -162,23 +162,27 @@ export function joinInstances(chunkEdge: number, sectionEdge: number, parts: Rea
   return { count, data };
 }
 
-/** The sections' collision boxes moved to the chunk's corner: every full-cell merge, then every partial shape. */
+/** The sections' collision boxes moved to the chunk's corner: every drawn full-cell merge, every undrawn one, then every partial shape. */
 export function joinCollision(chunkEdge: number, sectionEdge: number, parts: ReadonlyArray<CollisionOut | null>): CollisionOut {
   checkSectionCount(chunkEdge, sectionEdge, parts.length);
   let total = 0;
   let fullBoxes = 0;
+  let undrawnBoxes = 0;
   for (const p of parts) {
     total += p === null ? 0 : p.boxes.length / 6;
     fullBoxes += p?.fullBoxes ?? 0;
+    undrawnBoxes += p?.undrawnBoxes ?? 0;
   }
   const boxes = new Uint16Array(total * 6);
   let full = 0;
+  let undrawn = fullBoxes - undrawnBoxes;
   let partial = fullBoxes;
   parts.forEach((p, id) => {
     if (p === null) return;
     const [ox, oy, oz] = sectionLocalOrigin(chunkEdge, sectionEdge, id).map((o) => o * COLLISION_STEPS_PER_CELL) as [number, number, number];
+    const drawn = p.fullBoxes - (p.undrawnBoxes ?? 0);
     for (let b = 0; b * 6 < p.boxes.length; b++) {
-      const at = (b < p.fullBoxes ? full++ : partial++) * 6;
+      const at = (b < drawn ? full++ : b < p.fullBoxes ? undrawn++ : partial++) * 6;
       for (let k = 0; k < 6; k += 3) {
         boxes[at + k] = p.boxes[b * 6 + k]! + ox;
         boxes[at + k + 1] = p.boxes[b * 6 + k + 1]! + oy;
@@ -187,7 +191,7 @@ export function joinCollision(chunkEdge: number, sectionEdge: number, parts: Rea
     }
   });
   const ramps = joinSurfaces(chunkEdge, sectionEdge, parts.map((p) => p?.ramps ?? null));
-  return { boxes, fullBoxes, ramps };
+  return undrawnBoxes === 0 ? { boxes, fullBoxes, ramps } : { boxes, fullBoxes, undrawnBoxes, ramps };
 }
 
 let chunkCells = new Uint16Array(0);

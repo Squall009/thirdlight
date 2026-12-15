@@ -43,6 +43,8 @@ export interface CollisionGeometry {
   readonly boxes: Float32Array;
   /** How many leading boxes are full-cell merges (the rest are partial shapes). */
   readonly fullBoxes: number;
+  /** How many of the full-cell merges, the last of them, are of cells drawn nowhere (a barrier). */
+  readonly undrawnBoxes: number;
   /** The ground where it is a heightfield, in patches (none: all of it is in {@link meshes}). */
   readonly heightfields: readonly CollisionHeightfield[];
   /** The ground's triangles no heightfield stands for (all of them without one), then the roofs' ramps. */
@@ -150,7 +152,7 @@ export function collisionGeometry(d: CollisionSource, limits: CollisionMeshLimit
   let bytes = boxes.byteLength;
   for (const f of fields) bytes += f.heights.byteLength;
   for (const m of meshes) bytes += m.vertices.byteLength + m.indices.byteLength;
-  return { boxes, fullBoxes: d.collision.fullBoxes, heightfields: fields, meshes, bytes };
+  return { boxes, fullBoxes: d.collision.fullBoxes, undrawnBoxes: d.collision.undrawnBoxes ?? 0, heightfields: fields, meshes, bytes };
 }
 
 /** A part of a chunk's static body, in the shape physics ports take (metres; the body sits at the chunk's corner). */
@@ -181,8 +183,17 @@ export function heightfieldPart(h: CollisionHeightfield, cellM = VOXEL_SIZE_M): 
 }
 
 /**
+ * Which parts of a chunk a body takes: all of them (the editor's page, a
+ * structure grid's body), all but the boxes of cells drawn nowhere, or those
+ * boxes alone (the run time keeps them in a body of their own, which a
+ * camera looks through).
+ */
+export type CollisionBodySet = 'all' | 'drawn' | 'undrawn';
+
+/**
  * A chunk's collision geometry as the parts of one static compound body
- * (the editor's page and the runtime build the same body from it).
+ * (the editor's page and the runtime build the same body from it), `set`
+ * choosing which ({@link CollisionBodySet}).
  *
  * Physics ports split a heightfield cell from (+x, min z) to (min x, +z)
  * (Rapier's own order), the voxel ground from (min x, min z) to (+x, +z):
@@ -191,10 +202,17 @@ export function heightfieldPart(h: CollisionHeightfield, cellM = VOXEL_SIZE_M): 
  * meshes are wound counter-clockwise from outside and nothing stands behind
  * them (`oriented`), so edges between their triangles never catch.
  */
-export function collisionBodyParts(geo: CollisionGeometry): CollisionBodyPart[] {
-  const parts: CollisionBodyPart[] = geo.heightfields.map((h) => heightfieldPart(h));
+export function collisionBodyParts(geo: CollisionGeometry, set: CollisionBodySet = 'all'): CollisionBodyPart[] {
+  const parts: CollisionBodyPart[] = set === 'undrawn' ? [] : geo.heightfields.map((h) => heightfieldPart(h));
   const b = geo.boxes;
-  for (let i = 0; i < b.length; i += 6) parts.push({ shape: { type: 'box', hx: b[i + 3]!, hy: b[i + 4]!, hz: b[i + 5]! }, position: { x: b[i]!, y: b[i + 1]!, z: b[i + 2]! }, rotation: IDENTITY });
+  // The undrawn boxes: the full run's last.
+  const lo = (geo.fullBoxes - geo.undrawnBoxes) * 6;
+  const hi = geo.fullBoxes * 6;
+  for (let i = 0; i < b.length; i += 6) {
+    if (set !== 'all' && (i >= lo && i < hi) !== (set === 'undrawn')) continue;
+    parts.push({ shape: { type: 'box', hx: b[i + 3]!, hy: b[i + 4]!, hz: b[i + 5]! }, position: { x: b[i]!, y: b[i + 1]!, z: b[i + 2]! }, rotation: IDENTITY });
+  }
+  if (set === 'undrawn') return parts;
   for (const m of geo.meshes) parts.push({ shape: { type: 'mesh', vertices: m.vertices, indices: m.indices, oriented: true }, position: { x: 0, y: 0, z: 0 }, rotation: IDENTITY });
   return parts;
 }
