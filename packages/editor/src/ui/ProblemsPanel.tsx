@@ -34,6 +34,8 @@ interface Props {
   /** The file check (null: the project has no folder to check). */
   fileCheck: AssetFileCheck | null;
   onReimport: (issue: SourceIssue) => void;
+  /** Clears the log up to the newest entry shown (the list then follows the backend's withdrawn frame). */
+  onClear?: (upToSeq: number) => void;
 }
 
 /** How one use of a missing file reads. */
@@ -68,8 +70,9 @@ function MissingFiles({ missing }: { missing: MissingFilesView }): JSX.Element {
   );
 }
 
-export function ProblemsPanel({ graphIssues = [], onGraphIssue, problems, viewFailures, fileCheck, onReimport }: Props): JSX.Element {
+export function ProblemsPanel({ graphIssues = [], onGraphIssue, problems, viewFailures, fileCheck, onReimport, onClear }: Props): JSX.Element {
   const newest = [...problems].reverse();
+  const newestSeq = problems.reduce((m, p) => Math.max(m, p.seq), -1);
   const issues = fileCheck?.sourceIssues ?? [];
   const missing = fileCheck?.missing ?? null;
   const checking = fileCheck?.checking ?? false;
@@ -80,6 +83,11 @@ export function ProblemsPanel({ graphIssues = [], onGraphIssue, problems, viewFa
         {fileCheck !== null && fileCheck.sourceIssues !== null && (
           <button className="tl-btn tl-btn--small" disabled={checking} onClick={() => void fileCheck.checkFiles()} title="Check the asset files in the game folder: a file moved with its .tlasset file keeps its asset, a changed file is imported again">
             {checking ? 'checking…' : 'check files'}
+          </button>
+        )}
+        {onClear !== undefined && (
+          <button className="tl-btn tl-btn--small" disabled={newestSeq < 0} onClick={() => onClear(newestSeq)} title="Clear the problems log up to the newest entry shown (checks list again what still holds at their next run; missing files and graph problems stay)">
+            Clear
           </button>
         )}
       </div>

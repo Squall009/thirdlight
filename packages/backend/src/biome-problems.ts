@@ -17,6 +17,8 @@ export const BIOME_MATERIAL_MISSING = 'biome_material_missing';
 
 export interface BiomeProblemChecker {
   loaded(projectId: string): void;
+  /** Forgets what it recorded for the project (its log was cleared): its next check records what still holds. */
+  forget(projectId: string): void;
   /** `change`: the applied change (its `type`, the kind of change). */
   changed(projectId: string, change: unknown): void;
   /** Checks run since start (the tests count them). */
@@ -63,6 +65,9 @@ export function createBiomeProblemChecker(deps: {
     }
   };
   return {
+    forget(projectId) {
+      last.delete(projectId);
+    },
     stats,
     loaded(projectId) {
       if (!last.has(projectId)) check(projectId);

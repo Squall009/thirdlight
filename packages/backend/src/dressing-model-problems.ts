@@ -17,6 +17,8 @@ const SETTLE_MS = 100;
 
 export interface DressingModelProblemChecker {
   loaded(projectId: string): void;
+  /** Forgets what it recorded for the project (its log was cleared): its next check records what still holds. */
+  forget(projectId: string): void;
   changed(projectId: string): void;
   /** Checks run since start, and model files read (the tests count them). */
   readonly stats: { checks: number; reads: number };
@@ -56,6 +58,9 @@ export function createDressingModelProblemChecker(deps: {
     }
   };
   return {
+    forget(projectId) {
+      last.delete(projectId);
+    },
     stats,
     loaded(projectId) {
       if (!last.has(projectId)) check(projectId);

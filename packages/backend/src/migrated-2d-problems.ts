@@ -13,6 +13,8 @@ import { MIGRATED_2D_PROBLEM, migrated2DProblemLines, type WorkspaceService } fr
 
 export interface Migrated2DProblemChecker {
   loaded(projectId: string): void;
+  /** Forgets what it recorded for the project (its log was cleared): its next check records what still holds. */
+  forget(projectId: string): void;
   changed(projectId: string): void;
 }
 
@@ -39,6 +41,9 @@ export function createMigrated2DProblemChecker(deps: {
     }
   };
   return {
+    forget(projectId) {
+      last.delete(projectId);
+    },
     // Once per backend run (the Problems query calls it each time): a restart lists what is still open again.
     loaded(projectId) {
       if (!last.has(projectId)) check(projectId);

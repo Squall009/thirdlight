@@ -70,6 +70,8 @@ export function occluderProblems(service: Pick<WorkspaceService, 'readCapturedV3
 
 export interface OccluderProblemChecker {
   loaded(projectId: string): void;
+  /** Forgets what it recorded for the project (its log was cleared): its next check records what still holds. */
+  forget(projectId: string): void;
   changed(projectId: string, change: unknown): void;
 }
 
@@ -102,6 +104,9 @@ export function createOccluderProblemChecker(deps: {
     }
   };
   return {
+    forget(projectId) {
+      last.delete(projectId);
+    },
     loaded(projectId) {
       if (!last.has(projectId)) safeCheck(projectId);
     },

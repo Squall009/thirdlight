@@ -19,6 +19,8 @@ import { VOXEL_MAP_NOT_KTX2 as VOXEL_SET_NOT_KTX2, VOXEL_MAP_SHAPE } from './vox
 
 export interface VoxelSetProblemChecker {
   loaded(projectId: string): void;
+  /** Forgets what it recorded for the project (its log was cleared): its next check records what still holds. */
+  forget(projectId: string): void;
   /** `change`: the applied change (its `type`, the kind of change). */
   changed(projectId: string, change: unknown): void;
   /** Checks run since start (the tests count them). */
@@ -59,6 +61,9 @@ export function createVoxelSetProblemChecker(deps: {
     }
   };
   return {
+    forget(projectId) {
+      last.delete(projectId);
+    },
     stats,
     loaded(projectId) {
       if (!last.has(projectId)) check(projectId);

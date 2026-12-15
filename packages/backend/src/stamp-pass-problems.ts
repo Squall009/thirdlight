@@ -37,6 +37,8 @@ export function stampPassProblemLines(scenes: readonly unknown[]): string[] {
 
 export interface StampPassProblemChecker {
   loaded(projectId: string): void;
+  /** Forgets what it recorded for the project (its log was cleared): its next check records what still holds. */
+  forget(projectId: string): void;
   changed(projectId: string): void;
 }
 
@@ -64,6 +66,9 @@ export function createStampPassProblemChecker(deps: {
     }
   };
   return {
+    forget(projectId) {
+      last.delete(projectId);
+    },
     loaded(projectId) {
       if (!last.has(projectId)) check(projectId);
     },

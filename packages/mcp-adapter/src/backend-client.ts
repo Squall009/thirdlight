@@ -189,6 +189,11 @@ export class BackendClient {
     return this.request('GET', `/api/v1/projects/resolve?path=${encodeURIComponent(path)}`);
   }
 
+  /** POST problems/clear: takes the log's entries up to `upToSeq` (all held when absent) off it ({ok, cleared}). */
+  clearProblems(projectId: string, upToSeq?: number): Promise<BackendResponse> {
+    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/problems/clear`, upToSeq === undefined ? {} : { upToSeq });
+  }
+
   /** GET the project's recent problems (bounded). */
   problems(projectId: string): Promise<BackendResponse> {
     return this.request('GET', `/api/v1/projects/${encodeURIComponent(projectId)}/problems`);

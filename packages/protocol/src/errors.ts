@@ -91,6 +91,8 @@ export const ERROR_CODES = [
   'migration_resume_required',
   // A declared dependency (template/behavior/content) no module provides.
   'module_unresolved',
+  // A route's body value out of its range (the problems clear's `upToSeq`).
+  'validation_failed',
 ] as const;
 export type SessionErrorCode = (typeof ERROR_CODES)[number];
 

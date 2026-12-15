@@ -50,6 +50,8 @@ export interface VoxelSeamProblemChecker {
   changed(projectId: string, change: unknown): void;
   /** A voxel edit landed (a stroke, an undo or redo of one). */
   voxelsChanged(projectId: string, edit: SeamVoxelEdit): void;
+  /** Forgets the lines it recorded for the project (its log was cleared): its next pass records what still holds. */
+  forget(projectId: string): void;
   /** The project's index as it stands (null: none yet): what a check has read, counted. */
   index(projectId: string): SeamOverlapIndex | null;
   /** Resolves once every pass asked for so far has run (tests). */
@@ -169,6 +171,10 @@ export function createVoxelSeamProblemChecker(deps: {
       add(0, edit.chunks);
       for (const g of edit.grids ?? []) add(g.grid, g.chunks);
       schedule(projectId, 'edits', flushEdits);
+    },
+    forget(projectId) {
+      const st = projects.get(projectId);
+      if (st !== undefined) st.lines = new Set();
     },
     index: (projectId) => projects.get(projectId)?.index ?? null,
     idle: (projectId) => projects.get(projectId)?.queue ?? Promise.resolve(),

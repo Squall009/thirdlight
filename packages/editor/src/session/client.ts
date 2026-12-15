@@ -805,6 +805,19 @@ export class SessionClient extends SessionClientCore {
     }
   }
 
+  /**
+   * Clears the project's problems log up to `upToSeq` (the newest entry shown). The list here changes only through
+   * the `problems.withdrawn` frame the backend sends.
+   */
+  async clearProblems(upToSeq: number): Promise<{ ok: true; cleared: number } | { ok: false; error: { code: string; message: string } }> {
+    try {
+      const r = await this.request<{ ok: true; cleared: number }>(`/projects/${this.cfg.projectId}/problems/clear`, { method: 'POST', body: JSON.stringify({ upToSeq }) });
+      return { ok: true, cleared: r.cleared };
+    } catch (e) {
+      return { ok: false, error: this.describeError(e) };
+    }
+  }
+
   /** One page of the asset files missing from the game folder, with what uses each (read after every file check). */
   async missingFiles(offset: number, limit: number): Promise<{ ok: true; total: number; files: MissingAssetFile[] } | { ok: false; error: { code: string; message: string } }> {
     try {

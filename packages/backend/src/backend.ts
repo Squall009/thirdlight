@@ -461,7 +461,7 @@ export function createBackend(
       historyGroup: project.historyGroupRoute,
       addPack: project.addPackRoute,
       exports: project.exportsRoute,
-      problems: project.problemsRoute,
+      problems: project.problemsRoute, problemsClear: project.problemsClearRoute,
       missingFiles: missingFilesRoute,
       externalResolve: external.resolveRoute,
     },
