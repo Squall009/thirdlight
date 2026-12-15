@@ -263,7 +263,14 @@ A Play (and an exported game) builds its shaders before it shows the first
 picture and before it shows a scene loaded later: the
 `precompile` stage above, and `renderer.precompile` in the diagnostics
 (runs, failed, gave up, the last one's ms). Meanwhile the previous picture
-stays. Repeated objects of one material are drawn with one shader however
+stays. A quality change while playing builds only what it changes: a
+larger or smaller shadow map is resized without new shaders; a level that
+changes shaders (another lighting tier, post effects, ambient occlusion)
+holds the picture until the world, sky and fog are built (about half a
+second is the aim, three seconds at most), then the game draws on while
+the other objects' shaders build a few a frame, those objects hidden until
+theirs are ready (`renderer.precompile`: `qualityHolds`, `qualityHoldMs`,
+`qualityHoldsOver`, `background`). Repeated objects of one material are drawn with one shader however
 many batches or instance-set chunks they form (`renderer.batching.programs`;
 `renderer.instanced` counts both).
 

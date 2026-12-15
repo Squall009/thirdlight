@@ -57,6 +57,7 @@ import type { FogMarchStage } from './fog-march';
 import type { PhysicalSky } from './physical-sky';
 import { EnvironmentExposure, type ExposureDiagnostics } from './environment-exposure';
 import { countEnvironmentBake } from './surface-probe-sky';
+import { heldDraw } from './quality-programs';
 import type { ExposureLook } from '@thirdlight/runtime';
 
 /** Structural copies of the project-model environment types. */
@@ -738,7 +739,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       const params = procParams(sky);
       skyMesh = createSkyMesh(params, cloudDrift);
       scene.background = null;
-      scene.add(skyMesh);
+      scene.add(heldDraw(skyMesh));
       const tmp = new THREE.Scene();
       const clone = createSkyMesh(params, cloudDrift);
       tmp.add(clone);
@@ -755,7 +756,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       gradientMat = mat;
       skyDome = gradientDome(mat);
       scene.background = null;
-      scene.add(skyDome);
+      scene.add(heldDraw(skyDome));
       const tmp = new THREE.Scene();
       const probe = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), mat);
       tmp.add(probe);
@@ -879,7 +880,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       material.opacity = 0;
       rec.material = material;
       rec.mesh = gradientDome(material);
-      scene.add(rec.mesh);
+      scene.add(heldDraw(rec.mesh));
     };
     if (sky.mode === 'gradient') {
       const mat = gradientSkyMaterial(new THREE.Color(sky.topColor ?? '#3d7cd6'), new THREE.Color(sky.horizonColor ?? '#bfe3ff'), new THREE.Color(sky.bottomColor ?? '#757575'));
@@ -899,7 +900,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       material.opacity = 0;
       rec.material = material;
       rec.mesh = mesh;
-      scene.add(mesh);
+      scene.add(heldDraw(mesh));
       const tmp = new THREE.Scene();
       const clone = createSkyMesh(params, cloudDrift);
       tmp.add(clone);

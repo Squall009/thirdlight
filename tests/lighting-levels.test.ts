@@ -21,7 +21,7 @@ const BEFORE = m2EnvelopeV4('contracts/commands/prefab-scenario.before.json');
 function drawn(env: EnvironmentConfig | undefined, render: { renderScale: number; dynamicResolution: boolean }) {
   const renderControl = createRenderControl(render);
   const q = createQualityControl(
-    { renderControl, lodTuning: new LodTuning(), setLightLimits: () => false, reselectLights: () => undefined, setPixelRatioCap: () => undefined, environment: () => null, changed: () => undefined },
+    { renderControl, lodTuning: new LodTuning(), setLightLimits: () => undefined, setPixelRatioCap: () => undefined, environment: () => null, changed: () => undefined },
     { project: env ?? null },
   );
   // An integrated GPU the device rule starts at medium (Intel's integrated graphics start at low).

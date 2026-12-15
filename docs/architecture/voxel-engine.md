@@ -1169,7 +1169,14 @@ not when the camera first reaches it (a world's surfaces in the view, the shadow
 pieces one held draw a program key, its far draws as made, each model an entity shows with every LOD level, ground
 cover and stored copies), and the gate compiles them alone, in groups of at most `WARM_GROUP_DRAWS`, one
 `compileAsync` a group and a frame between, the present held until the last or the one wait (`PRECOMPILE_WAIT_MS`)
-passes; a view does not build its own warm-up.
+passes; a view does not build its own warm-up. A quality change rekeys as few programs as it can: a sun's shadow map is resized in place
+(`CachedShadowNode.resize`, the light and its id kept: three keys every lit program by its lights' ids), and a
+precompile is asked only when the level changes what programs are built with (`qualityProgramsKey`: lighting tier,
+post, MSAA, AO, contact shadows, reflections, voxel light, occlusion culling, the upscale stage; never a shadow map
+size, render scale or budget). Then (`quality-programs.ts`) the draws below a `HELD_DRAW_KEY` root (the voxel worlds'
+views, the sky and fog domes) compile first in groups while the last picture stays (`QUALITY_HOLD_MS` 500 the aim,
+`PRECOMPILE_STALL_MS` the cap, `qualityHolds`/`qualityHoldsOver`), and the rest of the scene, hidden through the warmer,
+in background groups a frame while frames present.
 
 ## 7. What is planned on top (see the roadmap)
 

@@ -26,6 +26,12 @@
  * between groups (three collects and builds a compile's objects in one task
  * on the main thread: a scene's worth at once is a long freeze). One that
  * names none asks for the whole scene's precompile.
+ *
+ * After a quality change that changed programs, the scene's other draws
+ * (props, cover, effects: the voxel worlds' are compiled first, holding the
+ * present) are handed as background draws ({@link hiddenWarmDraw}): hidden
+ * while held, compiled a group a frame while frames present, shown again
+ * once every held draw's precompile has run.
  */
 import type * as THREE from 'three';
 import type { ProgramsState } from '@thirdlight/runtime';
@@ -47,15 +53,17 @@ export function programKeyOf(m: THREE.Mesh): string {
 export const WARM_GROUP_DRAWS = 16;
 
 /** What a held draw is, counted by kind (diagnostics; `voxel-*`: a voxel surface in one pass). */
-export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies';
+export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'rebuild';
 
 /** The kinds a held draw may be, in the order diagnostics list them. */
-export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies']);
+export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'rebuild']);
 
 /** A draw (or a view's set of them) whose programs are built ahead. */
 export interface WarmDraw {
   /** What it is (counted by kind; absent: not counted). */
   readonly kind?: WarmKind;
+  /** Compiled in the background while frames present (its `hold` keeps it from being drawn meanwhile). */
+  readonly background?: boolean;
   /**
    * The objects to compile, asked after `wanted` answered true: compiled with these alone (shown for the compile
    * whatever their own `visible` says), in groups. Absent: the whole scene is precompiled with it held.
@@ -103,6 +111,32 @@ export function meshWarmDraw(kind: WarmKind, meshes: () => Iterable<THREE.Mesh>,
   };
 }
 
+/**
+ * Draws kept from the frames while their programs are built in the background (a quality change's rest of the scene):
+ * `hide` (each object hidden while held: a mesh, or the LOD it is a level of, whose own update would show it again),
+ * `reps` compiled (one a program). Each hidden object's own `visible` is put back once built.
+ */
+export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly THREE.Object3D[]): WarmDraw {
+  const was = new Map<THREE.Object3D, boolean>();
+  return {
+    kind: 'rebuild',
+    background: true,
+    wanted: () => reps.length > 0,
+    objects: () => reps,
+    hold: () => {
+      for (const o of hide) {
+        if (!was.has(o)) was.set(o, o.visible);
+        o.visible = false;
+      }
+    },
+    release: () => {
+      for (const [o, v] of was) o.visible = v;
+      was.clear();
+    },
+    alive: () => true,
+  };
+}
+
 /** The meshes below `sub` drawn with one material (every LOD level's and hidden part's too): what it may draw. */
 export function meshesBelow(sub: THREE.Object3D): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
@@ -129,6 +163,8 @@ export interface ProgramWarmerDeps {
   want(): void;
   /** Ask for precompiles of these objects alone, one a group, before the next present (absent: `want`). */
   wantGroups?(groups: readonly (readonly THREE.Object3D[])[]): void;
+  /** Ask for precompiles of these objects alone, one a group, while frames present (absent: as `wantGroups`). */
+  wantBackground?(groups: readonly (readonly THREE.Object3D[])[]): void;
 }
 
 export interface ProgramWarmerStats {
@@ -208,12 +244,13 @@ export class ProgramWarmer {
     if (this.fresh.length > 0) {
       let whole = false;
       const objects: THREE.Object3D[] = [];
+      const behind: THREE.Object3D[] = [];
       for (const d of this.fresh) {
         if (!d.alive() || !d.wanted()) continue;
         this.held.push(d);
         const own = this.deps.wantGroups !== undefined ? d.objects?.() : undefined;
         if (own === undefined) whole = true;
-        else objects.push(...own);
+        else (d.background === true && this.deps.wantBackground !== undefined ? behind : objects).push(...own);
         if (d.kind !== undefined) this.handed[d.kind] = (this.handed[d.kind] ?? 0) + (own?.length ?? 1);
       }
       this.fresh = [];
@@ -223,6 +260,11 @@ export class ProgramWarmer {
         const groups = groupsOf(objects);
         this.groups += groups.length;
         this.deps.wantGroups!(groups);
+      }
+      if (behind.length > 0) {
+        const groups = groupsOf(behind);
+        this.groups += groups.length;
+        this.deps.wantBackground!(groups);
       }
     }
     this.held = this.held.filter((d) => d.alive());

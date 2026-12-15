@@ -15,17 +15,28 @@
  * the one wait (PRECOMPILE_WAIT_MS from the first group's start), past which
  * the rest are given up on and build at their first draw.
  *
+ * A quality change that changes programs (quality-control.ts) compiles the
+ * voxel worlds' draws first, in groups, holding the present (the last picture
+ * stays: QUALITY_HOLD_MS is the aim, PRECOMPILE_STALL_MS the cap since the
+ * hold began, past which the rest of them build in the background); then the
+ * rest of the scene in background groups, one a frame, while frames present
+ * (their draws hidden meanwhile by the program warmer). A background compile
+ * holds no present: a frame drawn while it runs draws through its `aside`.
+ *
  * Kept out of `adapter.ts`: the adapter asks for one when something changed
  * the programs, asks every frame whether it holds the present, and reports
  * the settled ones with the next drawn frame.
  */
 import type * as THREE from 'three';
 
-import { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS } from './adapter-types';
+import { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS, QUALITY_HOLD_MS } from './adapter-types';
 import type { Precompile } from './environment-nodes';
 
-/** Why a precompile is wanted: the first present, a scene (or the shading) that changed since, or a group of held draws. */
-export type PrecompileReason = 'start' | 'scene' | 'group';
+/**
+ * Why a precompile runs: the first present, a scene (or the shading) that changed since, a group of held draws, a
+ * group of the voxel worlds' draws after a quality change (held), or a group built in the background (not held).
+ */
+export type PrecompileReason = 'start' | 'scene' | 'group' | 'quality' | 'background';
 
 export interface PrecompileStats {
   runs: number;
@@ -34,6 +45,11 @@ export interface PrecompileStats {
   lastMs: number;
   /** Group compiles started (each a `compileAsync` of a group of held draws alone). */
   groups: number;
+  /** Quality changes' holds, the last one's ms, and those past QUALITY_HOLD_MS; background group compiles started. */
+  qualityHolds: number;
+  qualityHoldMs: number;
+  qualityHoldsOver: number;
+  background: number;
 }
 
 /** A compile of the scene as the frame would draw it, or (`objects`) of those objects alone. */
@@ -53,7 +69,12 @@ export class PrecompileGate {
   /** Groups of held draws still to compile, one a run, and when the first of the current ones started (null: none yet). */
   private groups: (readonly THREE.Object3D[])[] = [];
   private groupsSince: number | null = null;
-  private readonly counts: PrecompileStats = { runs: 0, failed: 0, gaveUp: 0, lastMs: 0, groups: 0 };
+  /** A quality change's world groups still to compile (held), and when its hold began (null: not begun). */
+  private world: (readonly THREE.Object3D[])[] = [];
+  private qualitySince: number | null = null;
+  /** Groups built while frames present, one at a time. */
+  private background: (readonly THREE.Object3D[])[] = [];
+  private readonly counts: PrecompileStats = { runs: 0, failed: 0, gaveUp: 0, lastMs: 0, groups: 0, qualityHolds: 0, qualityHoldMs: 0, qualityHoldsOver: 0, background: 0 };
 
   /** @param disposed whether the adapter is gone (a compile settling after that counts nothing). */
   constructor(private readonly disposed: () => boolean) {}
@@ -70,22 +91,41 @@ export class PrecompileGate {
     for (const g of groups) if (g.length > 0) this.groups.push(g);
   }
 
+  /**
+   * A quality change changed the programs: the voxel worlds' draws (`world`, in groups) compiled before the next
+   * present, holding it; a whole-scene compile wanted for the shading is taken over (the rest of the scene is built in
+   * the background, `wantBackground`). Nothing while the first present's compile is wanted (it builds everything).
+   */
+  wantQuality(world: readonly (readonly THREE.Object3D[])[]): void {
+    if (this.wanted === 'start') return;
+    if (this.wanted === 'scene') this.wanted = null;
+    for (const g of world) if (g.length > 0) this.world.push(g);
+  }
+
+  /** Compile these groups one at a time while frames present (their draws are kept hidden by the caller meanwhile). */
+  wantBackground(groups: readonly (readonly THREE.Object3D[])[]): void {
+    for (const g of groups) if (g.length > 0) this.background.push(g);
+  }
+
   /** A new renderer (a lost device): what ran is let go and its first present waits as the first one did. */
   restart(): void {
     this.startCompiled = false;
     this.run?.job.release();
     this.run = null;
     this.wanted = 'start';
+    this.world = [];
+    this.qualitySince = null;
+    this.background = [];
   }
 
   /** Nothing wanted, no group waiting and nothing running. */
   idle(): boolean {
-    return this.wanted === null && this.run === null && this.groups.length === 0;
+    return this.wanted === null && this.run === null && this.groups.length === 0 && this.world.length === 0 && this.background.length === 0;
   }
 
-  /** A precompile runs now (frames that are not captures are skipped). */
+  /** A precompile that holds the present runs now (frames that are not captures are skipped). */
   active(): boolean {
-    return this.run !== null;
+    return this.run !== null && this.run.reason !== 'background';
   }
 
   /** The running compile, whose `aside` a capture draws through (null: none). */
@@ -93,14 +133,33 @@ export class PrecompileGate {
     return this.run?.job ?? null;
   }
 
-  /** A precompile runs and is still waited for at `now` (one past its wait or stalled is given up here). */
+  /**
+   * A precompile that holds the present runs and is still waited for at `now` (one past its wait or stalled is given up
+   * here; a quality change's hold is given up PRECOMPILE_STALL_MS after it began, its world groups left to the
+   * background). A background compile holds nothing: false while it runs.
+   */
   running(now: number): boolean {
-    if (this.run === null) return false;
-    if (now - this.run.startedAt < PRECOMPILE_WAIT_MS && now - this.run.job.lastProgressAt() < PRECOMPILE_STALL_MS) return true;
-    this.run.job.release();
+    const r = this.run;
+    if (r === null) return false;
+    const deadline = r.reason === 'quality' ? this.qualitySince! + PRECOMPILE_STALL_MS : r.startedAt + PRECOMPILE_WAIT_MS;
+    if (now < deadline && now - r.job.lastProgressAt() < PRECOMPILE_STALL_MS) return r.reason !== 'background';
+    r.job.release();
     this.run = null;
     this.counts.gaveUp += 1;
+    if (r.reason === 'quality') this.endHold(now, true);
     return false;
+  }
+
+  /** A quality change's hold ended (`gaveUp`: its world groups left are built in the background instead). */
+  private endHold(now: number, gaveUp: boolean): void {
+    if (this.qualitySince === null) return;
+    const ms = now - this.qualitySince;
+    this.counts.qualityHolds += 1;
+    this.counts.qualityHoldMs = Math.round(ms);
+    if (ms > QUALITY_HOLD_MS) this.counts.qualityHoldsOver += 1;
+    this.qualitySince = null;
+    if (gaveUp) this.background.unshift(...this.world);
+    this.world = [];
   }
 
   /**
@@ -112,13 +171,15 @@ export class PrecompileGate {
   holds(startHeld: () => boolean, compile: PrecompileStart | null): boolean {
     const now = performance.now();
     if (this.running(now)) return true;
+    // A background group still building: the frame presents, and the next group waits for it.
+    if (this.run !== null) return false;
     // Content can come after the start's compile began (a decal clipped on a worker): the first present waits for it
     // all the same, within the start's wait.
     if (this.startCompiled) {
       if (startHeld() && now - (this.startHeldSince ??= now) < PRECOMPILE_WAIT_MS) return true;
       this.startCompiled = false;
     }
-    if ((this.wanted === null && this.groups.length === 0) || compile === null) return false;
+    if ((this.wanted === null && this.groups.length === 0 && this.world.length === 0 && this.background.length === 0) || compile === null) return false;
     if (this.wanted === 'start' && startHeld()) {
       this.startHeldSince ??= now;
       if (now - this.startHeldSince < PRECOMPILE_WAIT_MS) return true;
@@ -128,6 +189,15 @@ export class PrecompileGate {
     if (this.wanted !== null) {
       reason = this.wanted;
       this.wanted = null;
+    } else if (this.world.length > 0) {
+      this.qualitySince ??= now;
+      reason = 'quality';
+      group = this.world.shift()!;
+      this.counts.groups += 1;
+    } else if (this.groups.length === 0) {
+      reason = 'background';
+      group = this.background.shift()!;
+      this.counts.background += 1;
     } else {
       // The groups wanted together share one wait: past it, what is left builds at its first draw.
       if (this.groupsSince !== null && now - this.groupsSince >= PRECOMPILE_WAIT_MS) {
@@ -161,12 +231,14 @@ export class PrecompileGate {
       this.settled = { startedAt: run.startedAt, ms };
       if (run.reason === 'start') this.startCompiled = true;
       if (this.groups.length === 0) this.groupsSince = null;
+      // The last world group built: the hold ends and frames present (the rest builds in the background).
+      if (run.reason === 'quality' && this.world.length === 0) this.endHold(performance.now(), false);
     };
     job.done.then(
       () => settle(false),
       () => settle(true),
     );
-    return true;
+    return reason !== 'background';
   }
 
   /** The precompile that settled since the last drawn frame (once; null: none). */

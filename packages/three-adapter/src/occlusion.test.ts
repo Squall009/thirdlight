@@ -315,7 +315,7 @@ describe('occlusion culler', () => {
   it('a quality level turns it off over the project\'s setting, and the level above takes the project\'s again', () => {
     const renderControl = createRenderControl({ occlusionCulling: 'on' });
     const q = createQualityControl(
-      { renderControl, lodTuning: new LodTuning(), setLightLimits: () => false, reselectLights: () => undefined, setPixelRatioCap: () => undefined, environment: () => null, changed: () => undefined },
+      { renderControl, lodTuning: new LodTuning(), setLightLimits: () => undefined, setPixelRatioCap: () => undefined, environment: () => null, changed: () => undefined },
       { project: { quality: 'low', qualityLevels: [{ id: 'low', occlusionCulling: 'off' }, { id: 'high' }] } },
     );
     const h = culler({ get value() { return renderControl.occlusionCulling(); } } as { value: OcclusionCulling }, { value: 'webgpu' });

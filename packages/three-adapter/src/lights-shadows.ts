@@ -192,11 +192,11 @@ export interface SceneLights {
   /**
    * A quality level's limits: the key light's largest shadow map (null: the light's own size), and the sun's turn
    * (degrees, its tier's `staticShadowTurnDeg`; absent: as it is) past which its cached static map is drawn again,
-   * applied to the light as it stands. True when the lights
-   * that are on must be selected again (the key light was realized again at its new size). Point, spot and area
-   * lights have no count: their shadows are shadow atlas tiles, a memory budget.
+   * applied to the lights as they stand: a sun's map is resized in place, the light kept (three keys every lit program
+   * by its lights' ids, so a light made again would build them all again). Point, spot and area lights have no count:
+   * their shadows are shadow atlas tiles, a memory budget.
    */
-  setLimits(limits: { readonly shadowMapSize: number | null; readonly staticShadowTurnDeg?: number }): boolean;
+  setLimits(limits: { readonly shadowMapSize: number | null; readonly staticShadowTurnDeg?: number }): void;
   /**
    * The page has rooms (or none any more): point and spot lights are realized
    * as layered lights, whose room test (light-layers.ts) keeps them in their
@@ -252,8 +252,19 @@ const probeHeldMode = (mode: string | undefined): boolean => mode === 'baked' ||
  * The ids of the shadow-casting directional lights, listed first: realizing a light again takes it out of `switchable`
  * and puts it back. A point or spot light's shadow is atlas tiles: the key light's map alone has a size.
  */
-function castingSuns(switchable: ReadonlyMap<string, { kind: SceneLightKind; light: THREE.Light }>): string[] {
-  return [...switchable].filter(([, r]) => r.kind === 'directional' && (r.light as THREE.DirectionalLight).castShadow === true).map(([id]) => id);
+/**
+ * Each sun's map at its size under the cap (`capped`), in place, the light kept: three's shadow pass sets its target's
+ * size from `mapSize` at the next draw (the old texture let go) and the receivers read the size as a uniform, so no
+ * lit program changes.
+ */
+function resizeSunMaps(suns: Iterable<KeyRec>, capped: (size: number) => number): void {
+  for (const r of suns) {
+    const size = capped(directionalShadowSettings(r.authored).mapSize);
+    if (size === r.settings.mapSize) continue;
+    r.settings.mapSize = size;
+    r.light.shadow.mapSize.set(size, size);
+    r.cached?.resize(size);
+  }
 }
 
 export function createSceneLights(o: SceneLightsOptions): SceneLights {
@@ -659,15 +670,13 @@ function releaseLight(entityId: string): void {
       o.shadingChanged();
     },
 
-    setLimits(limits): boolean {
+    setLimits(limits): void {
       staticTurnDeg = limits.staticShadowTurnDeg ?? staticTurnDeg; // kept with no sun yet: a sun realized later takes it
       for (const r of directionals.values()) r.cached?.setTurnDegrees(staticTurnDeg);
       const cap = limits.shadowMapSize;
-      if (cap === shadowMapCap) return false;
+      if (cap === shadowMapCap) return;
       shadowMapCap = cap;
-      // The shadow-casting lights again at the new size (a shadow map's size is fixed when it is made).
-      for (const id of castingSuns(switchable)) replaceLight(id);
-      return true;
+      resizeSunMaps(directionals.values(), capped);
     },
 
     diagnostics(): LightsDiagnostics {

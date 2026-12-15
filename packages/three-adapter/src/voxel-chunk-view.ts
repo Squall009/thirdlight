@@ -100,6 +100,7 @@ import { markOccludee, markOccludeeGroup } from './occludees';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
 import { FULL_PATH, PHASE_CELLS, VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelGridRenderer, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
 import type { FarLooks } from './voxel-far-palette';
+import { heldDraw } from './quality-programs';
 
 /** Stand-in colours, by material id (wrapping): earth, rock and building tones, so neighbouring ids read apart. */
 const SWATCHES = [0x8a8f96, 0x7d7f84, 0x7a5a3c, 0x5f8f3e, 0xc8b47c, 0x4a78b8, 0x9a958c, 0xb0a48c, 0xa9a39a, 0x8b5a33, 0xd8d0c0, 0x9c4a3a, 0xb08850, 0xa0523c, 0x6d6a5f, 0x8c7a6b];
@@ -363,7 +364,8 @@ const FAR_GAS_HI = new THREE.Vector3();
 
 /** Every drawn chunk, mip node and seam of a voxel world, in one scene group. */
 export class VoxelChunkView {
-  readonly root = new THREE.Group();
+  /** Held for a quality change's programs (quality-programs.ts): every draw below is built before the present. */
+  readonly root = heldDraw(new THREE.Group());
   /** The surfaces raycasts hit (picking a cell to edit): level-0 chunks only, the cells an edit names. */
   readonly pickable: THREE.Object3D[] = [];
   /** A join writes a chunk's shader grid entries here; the upload reads them. */

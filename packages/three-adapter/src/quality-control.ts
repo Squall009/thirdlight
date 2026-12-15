@@ -14,7 +14,8 @@
  * - the render control: AO kind, render scale, dynamic resolution, occlusion culling (over the
  *   project's settings, under a player's fields and the page's flags);
  * - the LOD tuning: the bias (over the project's `lod_bias`);
- * - the scene lights: the largest shadow map;
+ * - the scene lights: the largest shadow map (resized in place: no program changes);
+ * - the precompile: asked only when the level changes a program (`qualityProgramsKey`);
  * - the renderer's pixel ratio cap;
  * - the surface cache: its memory budget, live-light time, rays and reach
  *   (the level's lighting tier, `levelLighting`).
@@ -62,9 +63,13 @@ export interface QualityProjectLike {
 export interface QualityTargets {
   readonly renderControl: RenderControl;
   readonly lodTuning: { readonly bias: number; set(t: { readonly bias?: number; readonly hysteresis?: number }): boolean };
-  /** The scene lights' limits; true when the lights that are on must be selected again. */
-  readonly setLightLimits: (limits: { readonly shadowMapSize: number | null; readonly staticShadowTurnDeg?: number }) => boolean;
-  readonly reselectLights: () => void;
+  /** The scene lights' limits (applied to the lights in place). */
+  readonly setLightLimits: (limits: { readonly shadowMapSize: number | null; readonly staticShadowTurnDeg?: number }) => void;
+  /**
+   * The level changed what programs the page draws with (see {@link qualityProgramsKey}): built ahead of the frame
+   * that draws the new level. Not called for the first level, nor for a level that changes no program.
+   */
+  readonly programsChanged?: () => void;
   /** The most drawing-buffer pixels per CSS pixel. */
   readonly setPixelRatioCap: (cap: number) => void;
   /** The surface cache's budget (MiB; absent: the page keeps no cache). */
@@ -78,6 +83,16 @@ export interface QualityTargets {
   readonly environment: () => EnvironmentRenderer | null;
   /** Something drawn changed (a host drawing on demand draws again). */
   readonly changed: () => void;
+}
+
+/**
+ * What of a level the page's programs are built with: its lighting tier, post effects, MSAA, AO kind, contact shadows,
+ * reflections, voxel light, occlusion culling (the two-pass frame) and whether its frame is upscaled (a stage of the
+ * post stack). Not its shadow map size (resized in place), render scale (the built stack follows it), pixel ratio,
+ * budgets, rings or detail: a level change that differs only in those builds nothing and is drawn at once.
+ */
+export function qualityProgramsKey(l: QualityLevelConfig): string {
+  return JSON.stringify([levelLighting(l).tier, l.post ?? null, l.msaa ?? null, l.ambientOcclusion ?? null, l.contactShadows ?? null, l.reflections ?? null, l.voxelLight ?? null, l.occlusionCulling ?? null, (l.renderScale ?? 1) < 1 || l.dynamicResolution === true]);
 }
 
 export interface QualityDiagnostics {
@@ -142,6 +157,8 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
   /** The level last applied and the project LOD it was applied with. */
   let applied: QualityLevelConfig | null = null;
   let appliedLod = '';
+  /** The programs key of the level last applied (null: none yet). */
+  let appliedPrograms: string | null = null;
   let cap = MAX_RENDER_PIXEL_RATIO;
 
   const apply = (): void => {
@@ -165,7 +182,7 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
     );
     targets.lodTuning.set({ ...projectLod, ...(l.lodBias !== undefined ? { bias: l.lodBias } : {}) });
     const lit = levelLighting(l);
-    if (targets.setLightLimits({ shadowMapSize: l.shadowMapSize ?? null, staticShadowTurnDeg: lit.staticShadowTurnDeg })) targets.reselectLights();
+    targets.setLightLimits({ shadowMapSize: l.shadowMapSize ?? null, staticShadowTurnDeg: lit.staticShadowTurnDeg });
     const nextCap = l.pixelRatio ?? MAX_RENDER_PIXEL_RATIO;
     if (nextCap !== cap) {
       cap = nextCap;
@@ -176,6 +193,9 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
     targets.setSurfaceDetail?.(lit.surfaceRays, lit.surfaceReach);
     targets.setShadowAtlas?.(lit.shadowAtlas);
     targets.environment()?.setQuality(wanted());
+    const programs = qualityProgramsKey(l);
+    if (appliedPrograms !== null && programs !== appliedPrograms) targets.programsChanged?.();
+    appliedPrograms = programs;
     targets.changed();
   };
   apply();

@@ -293,6 +293,14 @@ export const PRECOMPILE_WAIT_MS = 20_000;
  */
 export const PRECOMPILE_STALL_MS = 3_000;
 
+/**
+ * The present's hold a quality change aims at (ms): while the voxel worlds' draws (surfaces in every pass, kit pieces,
+ * far draws) are built in their first groups the last picture stays; then frames present while the rest is built in
+ * the background, hidden until built. A hold longer than this is counted (`qualityHoldsOver`); one past
+ * PRECOMPILE_STALL_MS is given up and the frames draw.
+ */
+export const QUALITY_HOLD_MS = 500;
+
 /** What `onFrameDrawn` reports for a drawn frame. */
 export interface FrameDrawnInfo {
   /** The scenes this frame attached (loaded scenes realized in it). */

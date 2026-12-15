@@ -58,6 +58,7 @@ import { OcclusionCuller } from './occlusion';
 import { OCCLUSION_ORACLE_KEY, runOcclusionOracle, type OracleOptions } from './occlusion-oracle';
 import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
+import { rebuildPrograms } from './quality-programs';
 import { warmShownModels } from './program-warmer';
 import { ProgramsAfterReady } from './programs-after-ready';
 import { createProbeLightingHost } from './probe-grids';
@@ -78,7 +79,7 @@ import { ViewCuller } from './view-cull';
 import type { SceneAdapter, SceneAdapterOptions } from './adapter-types';
 
 export type { ScreenshotResult } from './capture';
-export { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS, type FrameDrawnInfo, type SceneAdapter, type SceneAdapterDiagnostics, type SceneAdapterOptions } from './adapter-types';
+export { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS, QUALITY_HOLD_MS, type FrameDrawnInfo, type SceneAdapter, type SceneAdapterDiagnostics, type SceneAdapterOptions } from './adapter-types';
 
 export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): SceneAdapter {
   const scene = new THREE.Scene();
@@ -335,7 +336,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     {
       renderControl, lodTuning: graph.lodTuning,
       setLightLimits: (limits) => lights.setLimits(limits),
-      reselectLights: selectLights,
+      programsChanged: () => void rebuildPrograms(scene, precompile, level.warmer),
       setPixelRatioCap: (cap) => {
         renderer.setPixelRatioCap(cap);
         // The post stack follows the new drawing-buffer size.
