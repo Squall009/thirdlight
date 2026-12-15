@@ -93,8 +93,9 @@ export class MaterialResidency {
   private nearNow: readonly number[] = [];
   private orderNow: readonly number[] = [];
   private wantedNow: ReadonlySet<number> = new Set();
-  /** Each set's nearest use's centre at the last update (where its writes rank by need). */
+  /** Each set's nearest use's centre at the last update (where its writes rank by need), and its rank (metres). */
   private placesNow = new Map<number, readonly number[]>();
+  private distancesNow: ReadonlyMap<number, number> = new Map();
   private loads = 0;
   private loadedCount = 0;
   private failures = 0;
@@ -132,6 +133,11 @@ export class MaterialResidency {
     return this.placesNow.get(set) ?? null;
   }
 
+  /** Metres from the eye's path to a set's nearest use at the last update (null: no use held it). */
+  distanceOf(set: number): number | null {
+    return this.distancesNow.get(set) ?? null;
+  }
+
   /** The highest slot held or loading (−1: none): how many layers the pool's array must hold. */
   highestSlot(): number {
     let top = -1;
@@ -165,6 +171,7 @@ export class MaterialResidency {
     const o = this.opts;
     const ahead = [0, 1, 2].map((i) => eye[i]! + (velocity[i] ?? 0) * o.lookAheadSeconds);
     const rank = this.ranked(eye, ahead, uses, setsOf);
+    this.distancesNow = rank;
     const order = [...rank].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
     const wanted = order.slice(0, this.slots.length).map(([set]) => set);
     const nearUsed = order.filter(([, d]) => d <= o.nearMetres).length;

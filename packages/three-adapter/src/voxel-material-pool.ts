@@ -27,7 +27,10 @@
  * into which slots and which leave (the least recently near). A texture is
  * read from its file (voxel-slot-files.ts: the KTX2 as stored, transcoded by
  * the page's decoder in its workers), a part at a time from its smallest
- * levels, and written by the write queue (voxel-material-writes.ts: every
+ * levels down to the level its distance asks for (voxel-material-levels.ts:
+ * its file's finest within the near distance, a quarter of its edge beyond;
+ * the load parks with its slot and reads on when the set comes near), and
+ * written by the write queue (voxel-material-writes.ts: every
  * set's tail before any larger level, nearest first, in row bands within the
  * frame's upload bytes).
  * The material table points at a slot with the slot's detail limit (the
@@ -57,8 +60,9 @@ import { MEAN_UNKNOWN, VoxelMaterialMeans, type MeansPair } from './voxel-materi
 import type { LevelCopyRenderer } from './region-texture';
 import { VoxelMapPool } from './voxel-map-pool';
 import { MaterialWrites, VOXEL_TAIL_EDGE, type BandResult, type MaterialWrite } from './voxel-material-writes';
+import { MaterialLevels, type LevelSet } from './voxel-material-levels';
 import { MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
-import { MAP_FILE_UNLISTED, openFile, slotFileEdge, slotFilePlan, subsetOf, type DecodedLevels, type SlotFilePlan, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
+import { MAP_FILE_UNLISTED, openFile, slotFileEdge, slotFilePlan, subsetOf, type DecodedLevels, type OpenFile, type SlotFilePlan, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
 import { VOXEL_LAYER_NO_HEIGHT, VOXEL_SLOT_STRIDE } from './voxel-surface-sets';
 
 /** What the pool reads of the page. */
@@ -115,6 +119,8 @@ export interface VoxelMaterialPoolStats {
   readonly bands: number;
   /** Frames a map's array spent copying its old layers into a larger one, summed over the maps (0: never grown). */
   readonly growSteps: number;
+  /** Loads parked at a far set's level taken up again for its finer levels as it came near, summed over the maps. */
+  readonly levelRaises: number;
   /** Bytes of the three arrays on the GPU. */
   readonly bytes: number;
   /** Loads let go after {@link VOXEL_LOAD_STALL_MS} without progress. */
@@ -142,14 +148,30 @@ export interface VoxelRefusedTexture {
   readonly reason: SlotFileRefusal;
 }
 
-/** A slot's load in flight: when it last made progress (the page's clock). */
+/**
+ * A slot's load: its file once opened, the next part to read, whether a read is under way, its levels queued and not
+ * yet written, and when it last made progress (the page's clock). A load that read down to its set's planned level
+ * stays parked with its slot (its file kept) until the set comes near and its finer parts are read.
+ */
 interface Load {
   readonly key: number;
   readonly ask: number;
-  groupsLeft: number;
+  open: { readonly f: OpenFile; readonly plan: SlotFilePlan } | null;
+  next: number;
+  reading: boolean;
   writesLeft: number;
   progressAt: number;
 }
+
+/** Whether a load is reading or writing (not parked at its set's level, nor done). */
+const busy = (l: Load): boolean => l.reading || l.writesLeft > 0;
+
+/** Whether a load's next part holds levels its set's planned level asks for (the first part, with the tail, always). */
+const nextWanted = (l: Load, level: number): boolean => {
+  if (l.open === null) return false;
+  const g = l.open.plan.groups[l.next];
+  return g !== undefined && (l.next === 0 || g[0]! + l.open.plan.offset >= level);
+};
 
 /** One map's pool, residency, texture keys and loads. */
 class MapState {
@@ -162,6 +184,8 @@ class MapState {
   readonly loads = new Map<number, Load>();
   residency: MaterialResidency;
   pool: VoxelMapPool;
+  /** Each ranked set's level (voxel-material-levels.ts). */
+  levels = new MaterialLevels();
 
   constructor(
     readonly map: VoxelTextureMap,
@@ -193,8 +217,24 @@ class MapState {
     this.pool.dispose();
     this.pool = new VoxelMapPool(this.map, edge, opts.slots, { growAhead: !this.known });
     this.residency = new MaterialResidency(opts);
+    this.levels = new MaterialLevels();
     this.loads.clear();
     this.plans.clear();
+  }
+
+  /** The ranked sets' levels for this frame, under the map's slots. */
+  planLevels(nearMetres: number): void {
+    const sets: LevelSet[] = [];
+    for (const k of this.residency.order()) {
+      const slot = this.residency.slotFor(k);
+      sets.push({ key: k, distance: this.residency.distanceOf(k) ?? Infinity, finest: this.plans.get(k)?.finest ?? 0, written: slot === null ? this.pool.levels : this.pool.limitOf(slot) });
+    }
+    this.levels.plan(sets, this.pool.levels, this.pool.slotBytes, this.pool.slots, nearMetres);
+  }
+
+  /** The finest slot level a set's load reads now. */
+  levelOf(k: number): number {
+    return this.levels.levelOf(k, this.pool.levels);
   }
 
   key(texture: string): number {
@@ -252,12 +292,17 @@ class MapState {
     return true;
   }
 
-  /** Whether a key is settled for the ready flag: whole at its finest level, refused, waiting to retry, or not wanted (the pool is full). */
+  /**
+   * Whether a key is settled for the ready flag: whole down to its planned level (its file's finest within the near
+   * distance), refused, waiting to retry, or not wanted (the pool is full).
+   */
   settled(k: number): boolean {
     if (this.refused.has(k) || this.residency.waiting(k) || !this.residency.wanted(k)) return true;
     const slot = this.residency.slotFor(k);
     const plan = this.plans.get(k);
-    return slot !== null && plan !== undefined && this.loads.get(slot) === undefined && this.pool.limitOf(slot) <= plan.finest;
+    if (slot === null || plan === undefined) return false;
+    const load = this.loads.get(slot);
+    return (load === undefined || !busy(load)) && this.pool.limitOf(slot) <= Math.max(plan.finest, this.levelOf(k));
   }
 }
 
@@ -281,6 +326,7 @@ export class VoxelMaterialPool {
   private uploads = 0;
   private uploadBytes = 0;
   private growSteps = 0;
+  private levelRaises = 0;
   private readonly recent: number[] = [];
   private missMs = 0;
   private meanColourMs = 0;
@@ -573,6 +619,8 @@ export class VoxelMaterialPool {
         this.mark(s, e.set);
       }
       for (const l of plan.load) this.start(s, l.set, l.slot);
+      s.planLevels(this.opts.nearMetres);
+      this.raise(s);
     }
     // The means the drawn materials name are read before every other waiting, nearest first (the albedos' ranking).
     if (this.means.waiting > 0) {
@@ -618,10 +666,19 @@ export class VoxelMaterialPool {
     return true;
   }
 
+  /** Parked loads whose set now asks for finer levels (it came near) read on from their next part. */
+  private raise(s: MapState): void {
+    for (const [slot, load] of s.loads) {
+      if (load.reading || !nextWanted(load, s.levelOf(load.key))) continue;
+      this.levelRaises++;
+      void this.readParts(s, slot, load).catch(() => this.fail(s, load.key, slot));
+    }
+  }
+
   /** Loads gone {@link VOXEL_LOAD_STALL_MS} without progress (a read that never settles) let go: their slots free, asked again after a back-off. */
   private letStalled(s: MapState, now: number): void {
     for (const [slot, load] of s.loads) {
-      if (load.groupsLeft === 0 || now - load.progressAt < VOXEL_LOAD_STALL_MS) continue;
+      if (!load.reading || now - load.progressAt < VOXEL_LOAD_STALL_MS) continue;
       this.stalls++;
       this.fail(s, load.key, slot);
     }
@@ -653,6 +710,7 @@ export class VoxelMaterialPool {
       uploadBytes: this.uploadBytes,
       bands: this.writes.bands,
       growSteps: this.growSteps,
+      levelRaises: this.levelRaises,
       bytes: sum('bytes'),
       missMs: this.missMs,
       meanColourMs: this.meanColourMs,
@@ -698,13 +756,12 @@ export class VoxelMaterialPool {
     this.mark(s, key);
   }
 
-  /** A texture's file read into its slot: its parts decoded smallest first, each level queued for writing. */
+  /** A texture's file opened for its slot, then its parts read (see {@link readParts}). */
   private start(s: MapState, key: number, slot: number): void {
     const ask = ++this.ask;
-    const load: Load = { key, ask, groupsLeft: 1, writesLeft: 0, progressAt: this.now };
+    const load: Load = { key, ask, open: null, next: 0, reading: true, writesLeft: 0, progressAt: this.now };
     s.loads.set(slot, load);
     const live = (): boolean => s.loads.get(slot) === load;
-    const decode = this.source.decode ?? (decodeKtx2 as unknown as (b: Uint8Array) => Promise<DecodedLevels>);
     void (async () => {
       const src = await this.source.file(s.map, s.ids[key]!).catch(() => null);
       if (!live()) return;
@@ -720,37 +777,64 @@ export class VoxelMaterialPool {
       const plan = slotFilePlan(f, this.edge, s.map === 'albedo');
       if (plan === 'shape') return this.refuse(s, key, slot, 'shape');
       s.plans.set(key, plan);
-      load.groupsLeft = plan.groups.length;
-      for (const g of plan.groups) {
-        const t = await subsetOf(f, g[0]!, g[g.length - 1]!)
-          .then((b) => decode(b))
-          .catch(() => null);
-        if (!live()) {
-          t?.dispose();
-          return;
-        }
-        if (t === null || t.mipmaps.length < g.length) {
-          t?.dispose();
-          return this.refuse(s, key, slot, 'unreadable');
-        }
-        if (!s.pool.accepts(t.format, t.type)) {
-          t.dispose();
-          return this.refuse(s, key, slot, 'format');
-        }
-        // The decoded levels are largest first: queued smallest first, so the slot's levels stay whole from its limit down.
-        const place = s.residency.placeOf(key) ?? this.eye;
-        for (let i = g.length - 1; i >= 0; i--) {
-          const m = t.mipmaps[i]!;
-          const level = g[i]! + plan.offset;
-          const data = new Uint8Array(m.data.buffer, m.data.byteOffset, m.data.byteLength).slice();
-          this.writes.push({ map: s.map, key, slot, ask, level, edge: Math.max(1, s.pool.edge >>> level), ...s.pool.levelRows(level), data, place });
-          load.writesLeft++;
-        }
-        t.dispose();
-        load.groupsLeft--;
-        load.progressAt = this.now;
-      }
+      load.open = { f, plan };
+      await this.readParts(s, slot, load);
     })().catch(() => this.fail(s, key, slot));
+  }
+
+  /**
+   * A load's parts read from its next one, smallest first, down to its set's planned level (read again each part: a
+   * set walking near reads on), each part decoded and its levels queued for writing; then the load parks or ends.
+   */
+  private async readParts(s: MapState, slot: number, load: Load): Promise<void> {
+    const { f, plan } = load.open!;
+    const key = load.key;
+    const live = (): boolean => s.loads.get(slot) === load;
+    const decode = this.source.decode ?? (decodeKtx2 as unknown as (b: Uint8Array) => Promise<DecodedLevels>);
+    load.reading = true;
+    load.progressAt = this.now;
+    while (nextWanted(load, s.levelOf(key))) {
+      const g = plan.groups[load.next]!;
+      const t = await subsetOf(f, g[0]!, g[g.length - 1]!)
+        .then((b) => decode(b))
+        .catch(() => null);
+      if (!live()) {
+        t?.dispose();
+        return;
+      }
+      if (t === null || t.mipmaps.length < g.length) {
+        t?.dispose();
+        return this.refuse(s, key, slot, 'unreadable');
+      }
+      if (!s.pool.accepts(t.format, t.type)) {
+        t.dispose();
+        return this.refuse(s, key, slot, 'format');
+      }
+      // The decoded levels are largest first: queued smallest first, so the slot's levels stay whole from its limit down.
+      const place = s.residency.placeOf(key) ?? this.eye;
+      for (let i = g.length - 1; i >= 0; i--) {
+        const m = t.mipmaps[i]!;
+        const level = g[i]! + plan.offset;
+        const data = new Uint8Array(m.data.buffer, m.data.byteOffset, m.data.byteLength).slice();
+        this.writes.push({ map: s.map, key, slot, ask: load.ask, level, edge: Math.max(1, s.pool.edge >>> level), ...s.pool.levelRows(level), data, place });
+        load.writesLeft++;
+      }
+      t.dispose();
+      load.next++;
+      load.progressAt = this.now;
+    }
+    load.reading = false;
+    this.settleLoad(s, slot, load);
+  }
+
+  /**
+   * A load with nothing read or queued: the slot drawn from (its set loaded); the load ends when its file is read
+   * whole, else it parks with its file until the set asks for finer levels.
+   */
+  private settleLoad(s: MapState, slot: number, load: Load): void {
+    if (busy(load)) return;
+    if (load.open !== null && load.next >= load.open.plan.groups.length) s.loads.delete(slot);
+    s.residency.loaded(load.key, slot);
   }
 
   /** Queued levels written within the frame's bytes, in bands (see {@link MaterialWrites.drain}). */
@@ -774,10 +858,7 @@ export class VoxelMaterialPool {
     this.recent.push(now);
     this.mark(s, w.key);
     load.writesLeft--;
-    if (load.groupsLeft === 0 && load.writesLeft === 0) {
-      s.loads.delete(w.slot);
-      s.residency.loaded(w.key, w.slot);
-    }
+    this.settleLoad(s, w.slot, load);
     return bytes;
   }
 

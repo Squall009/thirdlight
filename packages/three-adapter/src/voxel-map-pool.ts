@@ -86,6 +86,11 @@ export class VoxelMapPool {
     return this.bytesAt(this.capacity + (this.growing?.layers ?? 0));
   }
 
+  /** Bytes one slot reserves (its whole chain; 0 until the format is known). */
+  get slotBytes(): number {
+    return this.bytesAt(1);
+  }
+
   private bytesAt(layers: number): number {
     const block = this.format === null ? null : formatBlock(this.format);
     if (block === null) return 0;

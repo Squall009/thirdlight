@@ -167,7 +167,7 @@ the system's memory and the GPU driver's report (`os.totalmem`, Electron `app.ge
 | F1 | `voxelWorkers` (integer ≥ 1, optional): the most voxel workers a page uses | project manifest settings (canonicalizer field by field) | none: absent = the engine default |
 | F2 | A derive job for a load sent as section jobs; the worker's reply adds `workerStartUs` (its clock at start) | `stream-job.ts` (sections exist in v1) | none: `STREAM_JOB_VERSION` stays 1, the field is optional |
 | F3 | The material table's slot value gains a class bit (full or quarter edge); a map has two arrays | three-adapter material table (GPU data, never stored) | none on disk; the shader reads two arrays a map (texture units: `texture-unit-guard.ts`) |
-| F4 | Ready's conditions add "programs warmed"; diagnostics `programsAfterReady`, the pool's `bands`, `growSteps`, `classMoves` | runtime ready, `tl_diagnostics` | none: game-visible only as ready arriving later |
+| F4 | Ready's conditions add "programs warmed"; diagnostics `programsAfterReady`, the pool's `bands`, `growSteps`, `classMoves` (one class built, rule 8: `levelRaises`) | runtime ready, `tl_diagnostics` | none: game-visible only as ready arriving later |
 | F5 | `voxelMaterialUpload` in `FRAME_SLICE_IDS` / `FRAME_SLICE_DEFAULTS`; `QUALITY_HOLD_MS` | `shared/frame-arbiter.ts`, `adapter-types.ts` | none: constants |
 
 No change to the voxel map files on disk: they are already KTX2 with mip parts read smallest first
@@ -562,6 +562,17 @@ checks. Disk: the bench world's cache, kept.
   near + decals 16 but the far shade 17. Both rungs pass 16, so the pool keeps one slot class a map and caps the levels
   of sets beyond the near distance (fewer sets resident than two classes would hold; the rest draw their means). Not
   built, for the reviewer: rung 2 would fit if the far shade read one albedo array alone (normal flat, ORM neutral there).
+- 2026-12-15 (builder, 59b.3): with one class there is no class move or copy (rule 11 adds no transient bytes); the
+  item becomes levels by need. `MaterialLevels` (`voxel-material-levels.ts`) runs `planMipLevels` a map a frame over
+  the residency's ranked sets (its new `distanceOf`): `levelBytes` are slot costs (the step from the mean to the
+  smallest level is the whole chain, `VoxelMapPool.slotBytes`; finer levels cost nothing in the slot), the budget the
+  map's slots × that, `wanted` the file's finest within `VOXEL_POOL_NEAR_METRES` (64), `VOXEL_FAR_LEVELS` (2) coarser
+  beyond, full size kept until `VOXEL_LEVEL_HYSTERESIS` (1.5) × the near distance. A load reads its parts down to that
+  level and parks with its slot and file (the slot drawn, `loaded`); when the set's level drops below it reads on under
+  the same load (`levelRaises`). The plan agrees with the residency on who holds a slot (both rank by distance); a set
+  the residency holds and the plan does not reads to its asked level. Ready counts a set settled at its planned level.
+  Rule 9: no shader change (three arrays, the samples counted as before). Unverified in a browser: the look of a quarter
+  level at 64 m and past it, and the raise's writes on a GPU.
 
 ## Progress
 

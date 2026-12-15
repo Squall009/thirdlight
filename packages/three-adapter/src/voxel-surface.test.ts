@@ -117,6 +117,7 @@ describe('the voxel surface program', () => {
     expect(reads(sets) - reads(flat)).toBe(reads(patterns) - reads(flat) - 6 + 2 * 18);
     expect(bufferReads(sets) - bufferReads(patterns)).toBe(10);
     expect((sets.match(/\btextureLoad\s*\(/g) ?? []).length).toBe(10);
+    // One slot class a map (the pool caps far sets' levels instead of a second class): three arrays, no class picked.
     expect((sets.match(/:\s*texture_2d_array<f32>\s*;/g) ?? []).length).toBe(3);
     expect(bindings(sets) - bindings(flat)).toBe(4);
     // The band test texture draws on construction here too: a binding and a sample a material more. With the relief

@@ -5,15 +5,20 @@
  * pointing at a level with a band missing. An array grows over frames, the
  * old one drawn until the copy is whole; where the textures are known first
  * (Play) it is made once. A counting renderer stands for the
- * GPU (the writes and copies it is asked for, counted); no clock.
+ * GPU (the writes and copies it is asked for, counted); no clock. Levels
+ * by need: one slot class a map, the sets within the near distance at
+ * their finest level, the further ones read to a quarter of their edge and
+ * the rest drawn from their means; a set walking near reads its finer
+ * levels once.
  */
 import { describe, expect, it } from 'vitest';
-import { planKtx2Parts, readKtx2Layout, voxelPoolSlots, type VoxelMaterialFaces } from '@thirdlight/project-model';
+import { planKtx2Parts, readKtx2Layout, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, voxelPoolSlots, type VoxelMaterialFaces } from '@thirdlight/project-model';
 
 import * as THREE from 'three';
 
 import type { LevelCopyRenderer } from './region-texture';
 import { VOXEL_POOL_GROW_LAYERS_A_FRAME, VoxelMapPool } from './voxel-map-pool';
+import { MaterialLevels, VOXEL_FAR_LEVELS, VOXEL_LEVEL_HYSTERESIS } from './voxel-material-levels';
 import { VoxelMaterialPool, type VoxelMaterialPoolOptions, type VoxelMaterialPoolSource } from './voxel-material-pool';
 import { VOXEL_TAIL_EDGE } from './voxel-material-writes';
 import type { DecodedLevels, VoxelMapFile } from './voxel-slot-files';
@@ -130,8 +135,9 @@ describe('the material pool writes by class and need, in row bands', () => {
     const pool = testPool(() => 512, { slotEdge: 512 });
     const ids = Array.from({ length: 10 }, (_, i) => i + 1);
     pool.setFaces(albedoFaces(ids));
-    // Nearest last in the list: the order of the uses is not the order of need.
-    const uses = ids.map((m) => ({ x: (11 - m) * 10, y: 0, z: 0, radius: 1, materials: [m] }));
+    // Nearest last in the list: the order of the uses is not the order of need. All within the near distance (each
+    // set wants its finest level).
+    const uses = ids.map((m) => ({ x: (11 - m) * 5, y: 0, z: 0, radius: 1, materials: [m] }));
     for (let i = 0; i < 6; i++) {
       pool.frame(null, [0, 0, 0], [0, 0, 0], uses, i * 33, 4 * MIB);
       await settle();
@@ -284,5 +290,92 @@ describe('the material pool grows its arrays over frames', () => {
     // Every slot's last write went into the array drawn now or one copied into it; the table points at a slot whole.
     for (const m of ids) expect(tableSlot(pool, m)?.limit).toBe(0);
     expect(writes.length).toBeGreaterThan(0);
+  });
+});
+
+describe('the material pool holds levels by need (one slot class a map)', () => {
+  const HIGH = VOXEL_MATERIAL_POOL_BYTES_BY_TIER.high;
+  const slotsAt = (e: number): number => voxelPoolSlots(HIGH, e, 1, 256);
+
+  it('plans by distance under the map\'s memory: near at the finest level, beyond at a quarter, a set past the slots none; full size kept within the hysteresis', () => {
+    const levels = new MaterialLevels();
+    const set = (key: number, distance: number, finest = 0): { key: number; distance: number; finest: number; written: number } => ({ key, distance, finest, written: 13 });
+    // Two slots of 64 bytes: the third set is planned no slot (its read stays at its asked level).
+    levels.plan([set(1, 10), set(2, 100, 1), set(3, 200)], 13, 64, 2, 64);
+    expect([levels.levelOf(1, 13), levels.levelOf(2, 13), levels.levelOf(3, 13)]).toEqual([0, 1 + VOXEL_FAR_LEVELS, VOXEL_FAR_LEVELS]);
+    expect(levels.isFull(1)).toBe(true);
+    // Walking away: full size until past the near distance × the hysteresis, then a quarter.
+    levels.plan([set(1, 64 * VOXEL_LEVEL_HYSTERESIS - 1)], 13, 64, 2, 64);
+    expect(levels.levelOf(1, 13)).toBe(0);
+    levels.plan([set(1, 64 * VOXEL_LEVEL_HYSTERESIS + 1)], 13, 64, 2, 64);
+    expect(levels.levelOf(1, 13)).toBe(VOXEL_FAR_LEVELS);
+    // Coming back inside the hysteresis but past the near distance: a quarter still (it is full only once near).
+    levels.plan([set(1, 70)], 13, 64, 2, 64);
+    expect(levels.levelOf(1, 13)).toBe(VOXEL_FAR_LEVELS);
+    // Levels written finer than asked are kept (they cost nothing more in their slot).
+    levels.plan([{ key: 1, distance: 300, finest: 0, written: 0 }], 13, 64, 2, 64);
+    expect(levels.levelOf(1, 13)).toBe(0);
+  });
+
+  it('200 sets at 4096² under the high budget: the nearest that fit hold slots, those within the near distance at full edge, the rest of them at a quarter, the others at their means; none near drawn at its mean', async () => {
+    expect(slotsAt(4096)).toBe(32);
+    const pool = testPool(() => 4096, { slotEdge: 4096, slotsAt, inFlight: 64 });
+    const ids = Array.from({ length: 200 }, (_, i) => i + 1);
+    pool.setFaces(albedoFaces(ids));
+    // A set every 8 m: 8 within the 64 m near distance.
+    const uses = ids.map((m) => ({ x: m * 8, y: 0, z: 0, radius: 0, materials: [m] }));
+    const { renderer, writes } = countingRenderer();
+    for (let i = 0; i < 400 && !pool.ready(); i++) {
+      pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, i * 33, 256 * MIB);
+      await settle();
+    }
+    expect(pool.ready()).toBe(true);
+    expect(pool.stats.slots).toBe(32);
+    expect(pool.stats.resident).toBe(32);
+    expect(pool.stats.overflow).toBe(0);
+    const limits = ids.map((m) => tableSlot(pool, m)?.limit ?? null);
+    expect(limits.slice(0, 8)).toEqual(new Array(8).fill(0));
+    expect(limits.slice(8, 32)).toEqual(new Array(24).fill(VOXEL_FAR_LEVELS));
+    expect(limits.slice(32).filter((l) => l !== null)).toEqual([]);
+    // The far sets' layers took no write finer than a quarter of the edge.
+    const farLayers = new Set(ids.slice(8, 32).map((m) => tableSlot(pool, m)!.slot));
+    expect(writes.filter((w) => farLayers.has(w.z) && w.level < VOXEL_FAR_LEVELS)).toEqual([]);
+    expect(pool.stats.levelRaises).toBe(0);
+  });
+
+  it('a set walking near reads its finer levels once, the table switching when they are in; walking away and back keeps them', async () => {
+    const pool = testPool(() => 4096, { slotEdge: 4096, slotsAt, inFlight: 4 });
+    pool.setFaces(albedoFaces([1]));
+    const uses = [{ x: 0, y: 0, z: 0, radius: 0, materials: [1] }];
+    const { renderer, writes } = countingRenderer();
+    const seen: number[] = [];
+    let t = 0;
+    const walk = async (x: number, frames: number): Promise<void> => {
+      for (let i = 0; i < frames; i++) {
+        pool.frame(renderer, [x, 0, 0], [0, 0, 0], uses, (t += 33), 8 * MIB);
+        await settle();
+        const l = tableSlot(pool, 1)?.limit;
+        if (l !== undefined && l !== seen[seen.length - 1]) seen.push(l);
+      }
+    };
+    await walk(200, 40);
+    expect(seen[seen.length - 1]).toBe(VOXEL_FAR_LEVELS);
+    expect(pool.ready()).toBe(true);
+    const farWrites = writes.length;
+    expect(writes.filter((w) => w.level < VOXEL_FAR_LEVELS)).toEqual([]);
+    // Near: the parked load reads on; the table moves to a level only once its last band is written.
+    await walk(10, 40);
+    expect(seen[seen.length - 1]).toBe(0);
+    expect(pool.stats.levelRaises).toBe(1);
+    const nearWrites = writes.length;
+    expect(nearWrites).toBeGreaterThan(farWrites);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]!).toBeLessThan(seen[i - 1]!);
+    // Away inside the hysteresis, past it, and back: no read again, nothing written, the levels kept.
+    await walk(64 * VOXEL_LEVEL_HYSTERESIS - 4, 10);
+    await walk(400, 10);
+    await walk(10, 10);
+    expect(pool.stats.levelRaises).toBe(1);
+    expect(writes.length).toBe(nearWrites);
+    expect(tableSlot(pool, 1)?.limit).toBe(0);
   });
 });
