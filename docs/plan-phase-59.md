@@ -1,6 +1,6 @@
 # Plan — phase 59: streaming without hitches
 
-**Status: PROPOSED 2026-12-15, waiting for the owner's approval.** Written from a read of main `76d00c97` (fix batch 7
+**Status: APPROVED 2026-12-15 by the owner with all §7b defaults; building on branch `phase-59`.** Written from a read of main `76d00c97` (fix batch 7
 merged and deployed). The format and protocol questions (§7a) went to the independent reviewer, the owner's delegate for
 them (register 2026-12-07): approve with changes (§9, binding; its order and rules win over §5 where they differ). The owner answers only §7b. Lean run rules apply
 (owner 2026-12-10): one `tools/gate.sh check` before the merge, no close review, acceptance page, pictures or perf
