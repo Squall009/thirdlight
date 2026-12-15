@@ -466,6 +466,18 @@ checks. Disk: the bench world's cache, kept.
   workers each pool keeps 1, so the sum may then pass the total. A pool made smaller lets a busy worker finish its job
   before it ends (for that job's span the threads running exceed the count by at most the busy ones). An explicit
   `workers` (benches, tests, the voxel world page's `?workers=`) makes a pool of exactly that size outside the budget.
+- 2026-12-15 (independent reviewer, 59a.2 across Play): **acceptable with one change**, binding.
+  43. Rule 4 restated: the count is a hard total per realm (one JS thread's `pageVoxelWorkers`); exports and a
+      standalone Play have one realm; the editor plus its preview is the one two-realm case (rules 44–46).
+  44. `VoxelWorkerBudget.setYielded(on)`: while on, `total` is 1 and open pools shrink through the existing share/resize
+      path; off restores. No new class, no second budget.
+  45. The editor calls it from its one visibility point (`useEditorModel.tsx`, beside `viewport.setHidden`): yielded =
+      playing and the Game view in front and the canvas not lent (the Scene view is suspended then).
+  46. The Scene tab in front during Play: the editor takes its count back, Play keeps its own (accepted overlap; both
+      capped at threads − 3). Nothing crosses the bridge. Runtime, game-host and the sim worker never call it.
+  47. Docs in the same commit: `worker-budget.ts` header, `voxel-engine.md` §4 (workers), this log.
+  48. Tests: two pools at 16 threads `[6, 6]` → yielded `[1, 1]` (a busy worker finishes and answers, every queued job
+      resolves) → back `[6, 6]`; `setLimit(4)` while yielded returns `[2, 2]`; the editor predicate's four cases.
 
 ## Progress
 
