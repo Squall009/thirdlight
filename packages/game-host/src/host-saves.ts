@@ -7,6 +7,8 @@
  */
 import { ambientOcclusionOf, renderScaleOf, type Runtime, type SaveSchema, type SaveStorageInfo, type SettingsFieldValue, type SettingsVolumeBinding } from '@thirdlight/runtime';
 
+import { padStyleOf, type PadStyle } from '@thirdlight/project-model';
+
 import type { ShellDeps } from './shell';
 import { createProjectSaveService, memoryProjectSaveBackend, type DeviceStorage, type ProjectSaveBackend, type ProjectSaveService, type ProjectSlotObservation, type ThumbnailCapture } from './project-saves';
 import type { SaveStorage } from './storage';
@@ -38,6 +40,8 @@ export interface HostSavesConfig {
   readonly setFrameRateCap?: (fps: string) => void;
   /** Apply a player's render settings (AO kind, render scale, dynamic resolution). */
   readonly setRenderSettings?: (settings: { readonly ambientOcclusion?: 'off' | 'ssao' | 'gtao'; readonly renderScale?: number; readonly dynamicResolution?: boolean }) => void;
+  /** Apply a player's pad button style (the labels glyphs show). */
+  readonly setPadStyle?: (style: PadStyle) => void;
   /** True once the host is gone (answers are dropped). */
   readonly disposed: () => boolean;
 }
@@ -70,6 +74,9 @@ export function startHostSaves(c: HostSavesConfig): ProjectSaveService {
         if (scale !== undefined) c.setRenderSettings?.({ renderScale: scale });
       } else if (binding === 'dynamicResolution') {
         if (typeof value === 'boolean') c.setRenderSettings?.({ dynamicResolution: value });
+      } else if (binding === 'padStyle') {
+        const style = padStyleOf(value);
+        if (style !== undefined) c.setPadStyle?.(style);
       } else if (typeof value === 'number') c.setVolume?.(binding, value);
     },
     log: (message) => console.warn(`[game-host] ${message}`),

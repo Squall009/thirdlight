@@ -1,8 +1,90 @@
-# Script API types (from `AnimatorEventRecord`)
+# Script API types (from `BehaviorAnimatorHandle`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-animator-handle"></a>
+## `BehaviorAnimatorHandle`
+
+```ts
+/** One entity's animator, as a script sees it. */
+export interface BehaviorAnimatorHandle {
+  /**
+   * Set a float/int/bool parameter; false for an unknown name or a wrong type.
+   * @graphNode Set animator parameter
+   * @graphLabel name parameter
+   */
+  set(name: string, value: number | boolean): boolean;
+  /**
+   * Set a trigger (it resets when a transition uses it).
+   * @graphNode Set animator trigger
+   * @graphLabel name trigger
+   */
+  trigger(name: string): boolean;
+  /**
+   * A parameter's value (undefined for an unknown name).
+   * @graphPure
+   * @graphNode Animator parameter
+   * @graphLabel name parameter
+   */
+  get(name: string): number | boolean | undefined;
+  /**
+   * The current state's name (of the base layer, or of override layer `layer` — 1 is the first).
+   * @graphPure
+   * @graphNode Animator state
+   */
+  state(layer?: number): string;
+  /**
+   * Go to a state by name over `fade` seconds (0: at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its beginning). False for an unknown state or layer, or a time below 0.
+   * @graphNode Play animator state
+   * @graphLabel state state
+   */
+  play(state: string, fade?: number, layer?: number, time?: number): boolean;
+  /**
+   * The object the look-at constraint turns the head toward (its origin), or null for nothing (the head turns back at its turn speed). False when the animator has no look-at.
+   * @graphNode Set look target
+   * @graphLabel targetId target
+   */
+  setLookTarget(targetId: string | null): boolean;
+  /**
+   * A world point [x, y, z] the look-at constraint turns the head toward (in place of a target object). False when the animator has no look-at or the point is not three finite numbers.
+   * @graphNode Set look point
+   */
+  setLookPoint(point: readonly [number, number, number]): boolean;
+  /**
+   * The look-at constraint's weight (0–1; 0: the clip pose alone — the head turns back at its turn speed). False when the animator has no look-at or the weight is outside 0–1.
+   * @graphNode Set look weight
+   * @graphDefault weight 1
+   */
+  setLookWeight(weight: number): boolean;
+  /**
+   * Set this animator's playback speed (× every clip and crossfade; 1 as authored, 0.5 half speed, 0 holds the pose; 0–10). False for a value outside 0–10.
+   * @graphNode Set animation speed
+   * @graphDefault speed 1
+   */
+  setSpeed(speed: number): boolean;
+  /**
+   * This animator's playback speed.
+   * @graphPure
+   * @graphNode Animation speed
+   */
+  speed(): number;
+  /**
+   * Set a morph target's weight (0–1) by its name in the model (over the controller's parameter binding of that target, if any).
+   * @graphNode Set morph weight
+   * @graphLabel name morph target
+   */
+  setMorph(name: string, weight: number): boolean;
+  /**
+   * A morph target's weight now (0 when nothing sets it).
+   * @graphPure
+   * @graphNode Morph weight
+   * @graphLabel name morph target
+   */
+  morph(name: string): number;
+}
+```
 
 <a id="script-type-animator-event-record"></a>
 ## `AnimatorEventRecord`
@@ -1014,114 +1096,5 @@ export interface BehaviorParts {
    * @graphNode skip a list of writes; use Wear part in a loop
    */
   setMany(batch: readonly { readonly entityId: string; readonly slot: string; readonly assetId: string | null }[]): number;
-}
-```
-
-<a id="script-type-behavior-saves"></a>
-## `BehaviorSaves`
-
-```ts
-/**
- * `ctx.saves` — the project's save document and its slots, and the project
- * settings document. Requires a save schema in the project (Project → Saves);
- * without one every call answers false / empty.
- */
-export interface BehaviorSaves {
-  /**
-   * The save document's schema version (0: the project declares no save schema).
-   * @graphPure
-   * @graphNode Save version
-   */
-  readonly version: number;
-  /**
-   * How many slots the game offers.
-   * @graphPure
-   * @graphNode Save slot count
-   */
-  readonly slotCount: number;
-  /**
-   * Replace the project's save document (any JSON value); false when it is not JSON or larger than 1 MiB.
-   * @graphNode Write save document
-   */
-  write(doc: unknown): boolean;
-  /**
-   * The project's save document (a copy; null before one is written or loaded).
-   * @graphPure
-   * @graphNode Save document
-   */
-  read(): unknown;
-  /**
-   * Save to a slot at the end of this step (the document and the engine sections of the schema);
-   * the outcome arrives in `results()`. `meta.meta`: the game's own fields for the slot card (names → texts; the record at most 4 KiB as JSON).
-   * False for a slot the game does not have or a meta that does not fit.
-   * @graphNode Save to slot
-   */
-  save(slot: number, meta?: SaveMeta): boolean;
-  /**
-   * Load a slot: when storage answers, the document is migrated and restored at the end of that step
-   * (the outcome in `results()`).
-   * @graphNode Load slot
-   */
-  load(slot: number): boolean;
-  /**
-   * Delete a slot (the outcome in `results()`).
-   * @graphNode Delete slot
-   */
-  delete(slot: number): boolean;
-  /**
-   * The used slots with what they show (title, chapter, location, play time, when, picture, the game's own `meta` fields).
-   * @graphPure
-   * @graphNode Save slots
-   */
-  slots(): readonly SaveSlotInfo[];
-  /**
-   * Whether the slot list has arrived from storage (it is empty before).
-   * @graphPure
-   * @graphNode Save slots ready
-   */
-  ready(): boolean;
-  /**
-   * The outcomes that arrived this step (saves, loads and deletes).
-   * @graphPure
-   * @graphNode Save results
-   */
-  results(): readonly SaveResult[];
-  /**
-   * The player's storage: whether the browser keeps the game's saves under disk pressure (`persisted`, asked for
-   * at the first save) and the site's `usage` and `quota` in bytes; null where the browser does not say.
-   * @graphPure
-   * @graphNode Save storage
-   */
-  storage(): SaveStorageInfo;
-  /**
-   * Play time in seconds (restored with a loaded save).
-   * @graphPure
-   * @graphNode Play time
-   */
-  playSeconds(): number;
-  /**
-   * Register the migration a save schema names: `migrate(doc, fromVersion)` returns the document one
-   * version later. Call it every step (or once at the start); the last registration counts.
-   * @graphNode skip a migration is a function (code)
-   */
-  migration(name: string, migrate: (doc: unknown, fromVersion: number) => unknown): boolean;
-  /**
-   * A value of the project settings document (its default until the player changes it).
-   * @graphPure
-   * @graphNode Setting
-   */
-  setting(key: string): boolean | number | string | null;
-  /**
-   * The whole project settings document (a copy).
-   * @graphPure
-   * @graphNode Settings document
-   */
-  settings(): Record<string, boolean | number | string>;
-  /**
-   * Change a value of the project settings document (kept in the player's browser; an engine setting
-   * it drives — volume, quality — applies at once). False when the key is unknown or the value does not fit.
-   * @graphNode Set setting
-   */
-  setSetting(key: string, value: boolean | number | string): boolean;
 }
 ```

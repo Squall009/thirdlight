@@ -118,11 +118,20 @@ the browser granted it.
 - **Glyphs**: the engine has a neutral SVG icon set (key caps, face buttons by
   position, bumpers/triggers, D-pad, sticks, mouse buttons); pad labels follow
   the pad family (Xbox, PlayStation, Switch, generic) detected from the pad.
+- **Pad button style**: a settings field driving the engine setting `padStyle` (an enum of `PAD_STYLES`: `auto`,
+  `xbox`, `playstation`, `switch`, `generic`; see [Saves](saves.md)) lets the player choose the labels pads show,
+  for a pad that reports another vendor's id (Steam Input presents a DualSense as an Xbox pad). `auto` (and no such
+  field) shows the detected family. It changes labels and icons only — glyphs, `{action:…}` texts, prompts, the pad
+  keyboard and an input exercise's virtual pad — never button indices, bindings or which button confirms or cancels;
+  a change shows at once, without a device change. `ctx.input.device().family` is the family shown; with a style
+  chosen a gamepad also carries `detectedFamily`. A shell game's UI document sets it with the engine action
+  `setSetting` `padStyle` (a `value`, or `step` through the list).
   Projects replace icons with their own textures in Project Settings → Input's Glyphs
   list (e.g. `xbox:pad-south`, `pad-south`, `key:Space`).
 - Observation: Play observe and the export's `window.__thirdlightObserve()`
   report `inputBindings` (device used last, profile, listening, changed
-  actions, each action's glyph).
+  actions, each action's glyph, `padStyle`, the `family` shown and the `detectedFamily`).
+  `$flow.input` also has `family` and `padStyle`.
 - **Project UI** (UI documents): a button's engine action `rebind` (with
   `input`: the action, optional `device`, `index`, `part`, `policy`),
   `cancelRebind` or `resetBindings`; `{action:jump}` in a text shows the

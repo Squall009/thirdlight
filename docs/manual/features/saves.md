@@ -59,7 +59,7 @@ Project Settings → **Saves** (MCP: `setSaveSchema {schema | null}`):
   `ctx.saves.setSetting(key, value)` and reads with `ctx.saves.setting(key)`.
   A field may drive an engine setting — the master, music, sound, menu or
   voice volume (`engine: 'master' | 'music' | 'sfx' | 'ui' | 'voice'`, a 0–1
-  number; the master scales every bus, and muting still silences it) or quality (a choice of the project's quality level ids: low/medium/high unless it lists its own) — which applies at once.
+  number; the master scales every bus, and muting still silences it), quality (a choice of the project's quality level ids: low/medium/high unless it lists its own) or the pad button style (`padStyle`, a choice of `auto`, `xbox`, `playstation`, `switch`, `generic`; its default applies at start, see [Input](input.md)) — which applies at once.
   It is kept in the player's browser (localStorage, per project) and the
   game starts with it.
 

@@ -57,6 +57,10 @@ describe('the project save schema', () => {
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'scale', type: 'number', min: 0.25, max: 1, default: 1, engine: 'renderScale' }] })).toEqual(['/saveSchema/settings/0/engine']);
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'scale', type: 'number', default: 1, engine: 'renderScale' }] })).toEqual(['/saveSchema/settings/0/engine']);
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'drs', type: 'number', default: 1, engine: 'dynamicResolution' }] })).toEqual(['/saveSchema/settings/0/engine']);
+    // The pad button style: an enum of the pad styles (any of them), never another choice or type.
+    expect(problems({ version: 1, slots: 1, settings: [{ key: 'pads', type: 'enum', values: ['auto', 'xbox', 'playstation', 'switch', 'generic'], default: 'auto', engine: 'padStyle' }] })).toEqual([]);
+    expect(problems({ version: 1, slots: 1, settings: [{ key: 'pads', type: 'enum', values: ['auto', 'sega'], default: 'auto', engine: 'padStyle' }] })).toEqual(['/saveSchema/settings/0/engine']);
+    expect(problems({ version: 1, slots: 1, settings: [{ key: 'pads', type: 'string', default: 'auto', engine: 'padStyle' }] })).toEqual(['/saveSchema/settings/0/engine']);
   });
 
   it('a settings document keeps stored values that still fit, defaults for the rest', () => {

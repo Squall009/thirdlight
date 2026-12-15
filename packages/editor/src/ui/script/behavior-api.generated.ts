@@ -1550,7 +1550,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(): InputDeviceStatus",
       "returns": "InputDeviceStatus",
-      "doc": "The device the player used last — `keyboardMouse` or `gamepad` (then with the pad's id and its family: xbox, playstation, switch or generic)."
+      "doc": "The device the player used last — `keyboardMouse` or `gamepad` (then with the pad's id and the family its labels show: xbox, playstation, switch or generic; the player's pad style when one is chosen, and then `detectedFamily` is the one det"
     },
     {
       "name": "usingGamepad",
@@ -3652,9 +3652,16 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "family",
       "kind": "property",
-      "detail": "GamepadFamily | undefined",
+      "detail": "'xbox' | 'playstation' | 'switch' | 'generic' | undefined",
       "optional": true,
-      "doc": "The gamepad family (absent for the keyboard and mouse)."
+      "doc": "The gamepad family its labels show: the player's pad style when one is chosen, else the detected one (absent for the keyboard and mouse)."
+    },
+    {
+      "name": "detectedFamily",
+      "kind": "property",
+      "detail": "'xbox' | 'playstation' | 'switch' | 'generic' | undefined",
+      "optional": true,
+      "doc": "The family detected from the pad's id, while the player's pad style forces another one's labels (a gamepad only)."
     }
   ],
   "InputGlyph": [

@@ -144,6 +144,17 @@ export const PAD_BINDING_KINDS = ['gamepadButton', 'gamepadAxis', 'gamepadButton
 export const INPUT_PAD_SLOTS = 4;
 /** The gamepad families glyphs distinguish (detected from the pad's id). */
 export const GAMEPAD_FAMILIES = ['xbox', 'playstation', 'switch', 'generic'] as const;
+export type GamepadFamily = (typeof GAMEPAD_FAMILIES)[number];
+/**
+ * The pad button style a player may choose (the `padStyle` engine setting):
+ * `auto` shows the family detected from the pad's id; a family forces its
+ * labels (a pad presented under another vendor's id, e.g. through a
+ * translation layer). Display only: button indices and bindings stay.
+ */
+export const PAD_STYLES = ['auto', ...GAMEPAD_FAMILIES] as const;
+export type PadStyle = (typeof PAD_STYLES)[number];
+/** The pad style a stored or sent value names (undefined: none). */
+export const padStyleOf = (v: unknown): PadStyle | undefined => ((PAD_STYLES as readonly unknown[]).includes(v) ? (v as PadStyle) : undefined);
 /** A glyph key — `[family:]icon[:code]` (see `InputConfig.glyphs`). */
 export const GLYPH_KEY_RE = /^(?:(?:xbox|playstation|switch|generic):)?[a-z][a-z0-9-]{0,31}(?::[A-Za-z0-9]{1,32})?$/;
 

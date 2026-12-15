@@ -863,7 +863,8 @@ export interface BehaviorInputView {
    */
   setCursor(mode: 'free' | 'locked' | 'auto'): void;
   /**
-   * The device the player used last — `keyboardMouse` or `gamepad` (then with the pad's id and its family: xbox, playstation, switch or generic).
+   * The device the player used last — `keyboardMouse` or `gamepad` (then with the pad's id and the family its labels show: xbox, playstation, switch or generic;
+   * the player's pad style when one is chosen, and then `detectedFamily` is the one detected from the id).
    * @graphNode skip use Using gamepad (the id and family are for glyph choices a script makes)
    */
   device(): InputDeviceStatus;
@@ -939,87 +940,5 @@ export interface BehaviorInputView {
    * @graphNode Binding profile
    */
   bindingProfile(): string;
-}
-```
-
-<a id="script-type-behavior-animator-handle"></a>
-## `BehaviorAnimatorHandle`
-
-```ts
-/** One entity's animator, as a script sees it. */
-export interface BehaviorAnimatorHandle {
-  /**
-   * Set a float/int/bool parameter; false for an unknown name or a wrong type.
-   * @graphNode Set animator parameter
-   * @graphLabel name parameter
-   */
-  set(name: string, value: number | boolean): boolean;
-  /**
-   * Set a trigger (it resets when a transition uses it).
-   * @graphNode Set animator trigger
-   * @graphLabel name trigger
-   */
-  trigger(name: string): boolean;
-  /**
-   * A parameter's value (undefined for an unknown name).
-   * @graphPure
-   * @graphNode Animator parameter
-   * @graphLabel name parameter
-   */
-  get(name: string): number | boolean | undefined;
-  /**
-   * The current state's name (of the base layer, or of override layer `layer` — 1 is the first).
-   * @graphPure
-   * @graphNode Animator state
-   */
-  state(layer?: number): string;
-  /**
-   * Go to a state by name over `fade` seconds (0: at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its beginning). False for an unknown state or layer, or a time below 0.
-   * @graphNode Play animator state
-   * @graphLabel state state
-   */
-  play(state: string, fade?: number, layer?: number, time?: number): boolean;
-  /**
-   * The object the look-at constraint turns the head toward (its origin), or null for nothing (the head turns back at its turn speed). False when the animator has no look-at.
-   * @graphNode Set look target
-   * @graphLabel targetId target
-   */
-  setLookTarget(targetId: string | null): boolean;
-  /**
-   * A world point [x, y, z] the look-at constraint turns the head toward (in place of a target object). False when the animator has no look-at or the point is not three finite numbers.
-   * @graphNode Set look point
-   */
-  setLookPoint(point: readonly [number, number, number]): boolean;
-  /**
-   * The look-at constraint's weight (0–1; 0: the clip pose alone — the head turns back at its turn speed). False when the animator has no look-at or the weight is outside 0–1.
-   * @graphNode Set look weight
-   * @graphDefault weight 1
-   */
-  setLookWeight(weight: number): boolean;
-  /**
-   * Set this animator's playback speed (× every clip and crossfade; 1 as authored, 0.5 half speed, 0 holds the pose; 0–10). False for a value outside 0–10.
-   * @graphNode Set animation speed
-   * @graphDefault speed 1
-   */
-  setSpeed(speed: number): boolean;
-  /**
-   * This animator's playback speed.
-   * @graphPure
-   * @graphNode Animation speed
-   */
-  speed(): number;
-  /**
-   * Set a morph target's weight (0–1) by its name in the model (over the controller's parameter binding of that target, if any).
-   * @graphNode Set morph weight
-   * @graphLabel name morph target
-   */
-  setMorph(name: string, weight: number): boolean;
-  /**
-   * A morph target's weight now (0 when nothing sets it).
-   * @graphPure
-   * @graphNode Morph weight
-   * @graphLabel name morph target
-   */
-  morph(name: string): number;
 }
 ```

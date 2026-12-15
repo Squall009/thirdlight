@@ -84,6 +84,8 @@ export interface HostInputOwner {
    * open, and what it still holds stays out until let go after it closes.
    */
   holdPad?(on: boolean): void;
+  /** The player's pad button style (an input exercise's virtual pad shows it as a real pad's labels do). */
+  setPadStyle?(style: import('@thirdlight/project-model').PadStyle): void;
   /** Only these input action maps feed the frame (null: every map) — a focused UI document's map. */
   setActiveMaps?(maps: readonly string[] | null): void;
   /** The cursor the game wants (free / locked); the owner locks, releases and hides it. */
