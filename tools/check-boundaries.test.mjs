@@ -418,29 +418,29 @@ describe('check 1 — static import graph', () => {
 });
 
 describe('the desktop shell', () => {
-  it('imports only electron, its Node built-ins and its own files; nothing imports it', () => {
+  it('imports only electron, its Node built-ins, its own files and the leaf; nothing imports it', () => {
     const root = makeRoot();
     addPkg(root, LEAF_UNIT);
     addPkg(root, 'backend');
     addPkg(root, 'desktop-shell', {
       files: {
-        'src/index.ts': "import { app } from 'electron';\nimport { join } from 'node:path';\nimport { readFile } from 'node:fs/promises';\nimport { x } from './own';\nexport const ok = [app, join, readFile, x];\n",
+        'src/index.ts': "import { app } from 'electron';\nimport { join } from 'node:path';\nimport { readFile } from 'node:fs/promises';\nimport { totalmem } from 'node:os';\nimport { one } from '@thirdlight/shared';\nimport { x } from './own';\nexport const ok = [app, join, readFile, totalmem, one, x];\n",
         'src/own.ts': 'export const x = 1;\n',
       },
     });
     expect(checkWorkspace(root).violations).toEqual([]);
     writeFileSync(
       join(root, 'packages/desktop-shell/src/bad.ts'),
-      "import { ok } from '@thirdlight/shared';\nimport { server } from '@thirdlight/backend';\nimport ws from 'ws';\nimport { spawn } from 'node:child_process';\nexport const y = [ok, server, ws, spawn];\n",
+      "import { server } from '@thirdlight/backend';\nimport ws from 'ws';\nimport { spawn } from 'node:child_process';\nexport const y = [server, ws, spawn];\n",
     );
     writeFileSync(join(root, 'packages/backend/src/uses-shell.ts'), "import { ok } from '@thirdlight/desktop-shell';\nexport const z = ok;\n");
     const rules = checkWorkspace(root).violations.map((v) => v.rule).sort();
-    expect(rules).toEqual(['forbidden-edge', 'forbidden-edge', 'forbidden-edge', 'forbidden-external', 'node-builtin-forbidden']);
+    expect(rules).toEqual(['forbidden-edge', 'forbidden-edge', 'forbidden-external', 'node-builtin-forbidden']);
   });
 });
 
 describe('the leaf unit', () => {
-  it('may be value-imported by every unit (but the desktop shell) and by a bundle entry', () => {
+  it('may be value-imported by every unit and by a bundle entry', () => {
     const root = makeRoot();
     addPkg(root, LEAF_UNIT, { files: { 'src/index.ts': 'export const one = 1;\n' } });
     for (const u of UNITS.filter((name) => name !== LEAF_UNIT && NODE_SIDE_ALLOWED[name].noLeaf !== true)) {
