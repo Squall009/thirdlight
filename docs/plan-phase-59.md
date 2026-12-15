@@ -774,52 +774,54 @@ changed). Not on target hardware; the owner's 5090 profile (7.4 ms CPU at 117 fp
 ### 59.9 after (demo, this host, a baseline only)
 
 Same bench and flags as 59.0 (`play-start --folder` the demo in place, one play, 1280×720 at the display cap; low at the
-project's level with `--switch high,low`, high `--pin-quality`), branch head `fc1b3f21c` (59a–59m built), host
-load 2–6 (59.0's was 5–35: the "before" ran on a busier host). Files
-`~/.cache/thirdlight-voxel-bench/play-start/demo-{low-switch,high}-after.json`. **The switch run logged WebGPU
-validation errors (D1552); the reading stopped there, the docs of 59.9 not written.**
+project's level with `--switch high,low`, high `--pin-quality`), branch head `dd90ac80e` (59a–59m built, D1552 and
+D1553's fixes), host load 6–12 (59.0's was 5–35). Files
+`~/.cache/thirdlight-voxel-bench/play-start/demo-{low-switch,high}-after.json`. The first after-run (head `fc1b3f21c`,
+files `demo-{low-switch,high}-after-1.json`) logged WebGPU validation errors in the switch (two render pipelines
+failed, invalid command buffers submitted: D1552) and froze 11.4 s on the way up (D1553); this run logged none (page
+messages: four `CopyExternalImageToTexture` warnings in the editor, as before).
 
 | | low before → after | high before → after |
 |---|---|---|
-| Play answered / first frame | 2,424 / 13,524 → 1,951 / 5,858 | 2,826 / 6,475 → 2,305 / 6,496 |
-| precompile at the start | 1.6 s → 2 ms | 0.5 s → 0.13 s |
-| first chunk / textured / first far | 11,796 / 10,027 / 16,824 → 4,226 / 3,939 / 8,012 | 6,129 / 5,630 / 11,632 → 4,918 / 4,728 / 9,840 |
-| counts still (near/far/waiting) | 45,302 (100/537/0) → 12,014 (99/537/0) | 84,157 (663/1,809/0) → 83,287 (573/1,809/0) |
-| page frames / own ms a frame (mean) | 334 / 104 → 151 / 55 | 692 / 64 → 732 / 74 |
-| frames over 100 / 250 ms; worst | 138 / 13; 1,149 → 14 / 2; 398 | 67 / 8; 2,741 → 86 / 10; 5,603 |
-| animation-frame gaps over 100 / 250 ms; worst | 161 / 18; 1,087 → 18 / 3; 430 | 224 / 25; 12,774 → 214 / 28; 5,557 |
-| first 30 frames' draw submit (sum / worst) | 1,591 / 897 → 48 / 4 | 158 / 59 → 697 / 678 |
-| watchdog stalls | 0 → 0 | 5 → 5 (last: slow 3.1 s, "two-pass first render (2615 ms)") |
-| voxel workers / jobs done / queue-full refusals | 4 / 3,354 / 16 → 12 / 4,666 / 0 | 4 / 13,290 / 40 → 12 / 19,937 / 58 |
+| Play answered / first frame | 2,424 / 13,524 → 1,457 / 9,120 | 2,826 / 6,475 → 2,109 / 7,487 |
+| precompile at the start | 1.6 s → 0.2 s | 0.5 s → 0.43 s |
+| first chunk / textured / first far | 11,796 / 10,027 / 16,824 → 6,248 / 5,244 / 12,058 | 6,129 / 5,630 / 11,632 → 5,075 / 4,674 / 11,407 |
+| counts still (near/far/waiting) | 45,302 (100/537/0) → 16,791 (99/537/0) | 84,157 (663/1,809/0) → 45,736 (393/1,809/0) |
+| page frames / own ms a frame (mean) | 334 / 104 → 196 / 61 | 692 / 64 → 604 / 49 |
+| frames over 100 / 250 ms; worst | 138 / 13; 1,149 → 34 / 4; 308 | 67 / 8; 2,741 → 49 / 6; 819 |
+| animation-frame gaps over 100 / 250 ms; worst | 161 / 18; 1,087 → 35 / 5; 413 | 224 / 25; 12,774 → 100 / 15; 2,033 |
+| first 30 frames' draw submit (sum / worst) | 1,591 / 897 → 115 / 15 | 158 / 59 → 1,075 / 768 |
+| watchdog stalls | 0 → 0 | 5 → 0 |
+| voxel workers / jobs done / queue-full refusals | 4 / 3,354 / 16 → 12 / 4,134 / 0 | 4 / 13,290 / 40 → 12 / 11,617 / 82 |
 | most jobs in flight (1 s samples) | 4 → 12 | 4 → 12 |
-| job run ms p50 / p95 | 8.4 / 259 → 6.9 / 168 | 3.4 / 136 → 9.5 / 319 |
-| `cutDerives` / `cutJobs` | — → 456 / 1,366 | — → 1,400 / 4,138 |
-| `programsAfterReady` | — → 2 (Glacial Bedrock, Stump heartwood; colour) | — → 122 (voxel surface variants 4 each, heartwood, dark leaves, Pine impostors, …; colour) |
-| material pool at the settle (per world view) | — → 224 slots at 2048², 131 MiB, quarter 8 / full 8, 378 bands, 22 grow steps, 8 promotions, 0 demotions, 0 remakes, ready | — → 67 slots at 4096², 523 MiB, quarter 8 / full 8, 528 bands, 23 grow steps, 8 / 0, 0 remakes, ready |
+| job run ms p50 / p95 | 8.4 / 259 → 9.6 / 210 | 3.4 / 136 → 7.4 / 303 |
+| `cutDerives` / `cutJobs` | — → 342 / 1,015 | — → 636 / 1,930 |
+| `programsAfterReady` | — → 0 | — → 0 (first after-run: 122) |
+| material pool at the settle (per world view) | — → 224 slots at 2048², 131 MiB, quarter 8 / full 8, 378 bands, 23 grow steps, 8 promotions, 0 demotions, 0 remakes, ready | — → 67 slots at 4096², 523 MiB, quarter 8 / full 8, 525 bands, 32 grow steps, 8 / 0, 0 remakes, ready |
 
-Longest worker job (kind/lane/level, ms): low derive/near/0 245 → 94, mip/mip/1 224 → 102, derive/mip/1 200 → 79,
-voxel-cover/mip/0 100 → 60; high derive/far/0 76 → 222, voxel-cover/mip/0 118 → 174, mip/mip/2 → 141, mip/mip/1
-76 → 132, derive/near/0 152 → 112. Distinct workers busy is not exposed to a bench (only the in-flight count); the
-ready time is still not exposed (only "no `scene_ready_timeout`"), as in 59.0.
+The ready time is still not exposed to a bench (only "no `scene_ready_timeout`"), as in 59.0.
 
 | quality switch | low → high (before → after) | high → low (before → after) |
 |---|---|---|
-| control accepted after | 9.2 s → 1.1 s | 0.4 s → 1.1 s |
-| counts still again | 11.8 s → 35.1 s | 36.4 s → 11.8 s |
-| frames drawn / profiled | 8 / 8 → 195 / 410 | 20 / 169 → 158 / 217 |
-| longest stretch with no drawn frame | 5.5 s → 11.4 s (99 page frames, from ~8.3 s) | 9.9 s → 4.0 s (58 page frames) |
-| quality hold (`qualityHolds`, `qualityHoldMs`) | — → 1, 3,052 ms (over `QUALITY_HOLD_MS` 500; given up, `gaveUp` +1) | — → 1, 3,004 ms (over; given up, `gaveUp` +1) |
-| precompile runs / groups | 10 runs → 40 → 123 runs, 120 groups, `background` 3 | → 129 runs, 121 groups, `background` 9 |
-| heaviest frames | draw submit 582, two-pass first render 615 and 475; "voxel draws made" 3,005 ms in one frame, 878 in the next | LOD and culling 946, two-pass pyramid and lists 1,210, two-pass first render 783 |
-| programs after ready (cumulative) | 2 → 156 | → 233 (reflections resolve/trace, voxel surface variants 6 each, …) |
-| voxel material arrays | disposed (0 B) → bound throughout: 685 → 548 MB (2048² → 4096² slots swapped at ~17 s, remakes 0) | disposed, refilled in ~14 s → bound throughout at 548 MB, edge kept 4096² (remakes 0) |
-| page errors | none → WebGPU validation errors (D1552) | (same run; which switch not separable) |
+| control accepted after | 9.2 s → 1.6 s | 0.4 s → 0.3 s |
+| counts still again | 11.8 s → 24.7 s | 36.4 s → 10.1 s |
+| frames drawn / profiled | 8 / 8 → 116 / 327 | 20 / 169 → 62 / 141 |
+| longest stretch with no drawn frame | 5.5 s → 4.9 s (one animation-frame gap of 4.7 s at ~6.4 s, outside any profiled frame; first after-run 11.4 s) | 9.9 s → 3.2 s (the hold) |
+| quality hold (`qualityHolds`, `qualityHoldMs`) | — → 1, 3,029 ms (over `QUALITY_HOLD_MS` 500; given up) | — → 1, 3,028 ms (over; given up) |
+| precompile runs / groups (in the switch) | 10 runs → 85 runs, 83 groups, `background` 3 | → 12 runs, 7 groups, `background` 6 |
+| heaviest frames | draw submit 582, two-pass first render 615 and 475 → two-pass first render 756 and 257 (frames of 1,123 and 409 ms); 787 ms frame (voxel draws made 8 ms) | LOD and culling 946, two-pass pyramid and lists 1,210, two-pass first render 783 → two-pass first render 565 and 707 |
+| programs after ready (cumulative) | 2 → 29 (first after-run 156) | → 86 (first after-run 233) |
+| voxel material arrays | disposed (0 B) → bound throughout: 685 → 548 MB (2048² → 4096² slots swapped at ~17 s, remakes 0) | disposed, refilled in ~14 s → bound throughout at 548 MB (remakes 0) |
+| page errors | none → none (first after-run: WebGPU validation errors, D1552) | none |
 
-Read: the low start is far shorter here (first frame 13.5 → 5.9 s, settle 45 → 12 s, frames over 250 ms 13 → 2) and
-the way down no longer empties the arrays; but the host was quieter. The high start is not better: the first round's
-draw submit 59 → 678 ms, the worst frame 2.7 → 5.6 s, job p95 136 → 319 ms with 12 workers on 16 shared threads, and
-122 programs built after ready (the aim is 0). The way up's longest stretch with no drawn frame doubled (5.5 → 11.4 s)
-after a 3 s hold that was given up, and the switch run raised render-pipeline validation errors (D1552, D1553).
+Read: no pipeline errors, and no programs built after ready at either start (122 at high in the first after-run). The
+two causes found (D1552, D1553): a post stack rebuilt inside a frame drawn through a background precompile left the
+renderer bound to the old scene pass target, and the post stack was rebuilt off and on whenever no frame drew for 2 s
+(a hold, a long frame: the pyramid path's ask expired), each rebuild building every program of the scene again under
+the scene pass's new outputs. The holds still last 3 s both ways (each world group's programs take seconds to build
+here at load 6–12; a diagnostic run at a lower load held 2.2 s on the way up, not given up), and the way up still has
+one 4.7 s animation-frame gap outside the profiled frames (cause not traced). A diagnostic run's high start counted 9
+programs after ready (shadow passes of trees, the post stack's own after the underwater stage came in), this one 0.
 
 ## 10. Left out, noted for later
 
