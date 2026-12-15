@@ -9,7 +9,7 @@ import { memoryBudgetBytes, voxelPoolSlotEdge, voxelPoolSlots, type QualityLevel
 
 import * as THREE from 'three';
 
-import { placedUse, VOXEL_POOL_MAX_LAYERS, WorldLooks, type WorldLooksHost } from './voxel-world-looks';
+import { placedUse, VOXEL_POOL_MAX_LAYERS, VOXEL_POOL_UPLOAD_BYTES, voxelPoolUploadBytes, WorldLooks, type WorldLooksHost } from './voxel-world-looks';
 import type { VoxelLookRecord } from './voxel-material-looks';
 
 const RECORDS = [{ materialId: 'brick', shader: 'standard', params: {}, voxel: { id: 15, use: 'construction', surfaces: { wall: { albedo: 'brick-a', normal: 'brick-n' } } } }] as unknown as VoxelLookRecord[];
@@ -94,6 +94,15 @@ describe('WorldLooks and the material pool', () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(new Set(refused).size).toBe(refused.length);
     expect(refused[0]).toMatch(/voxel albedo texture "t\d" draws its mean colour: its file does not read or transcode/);
+  });
+
+  it('gives the pool its bytes a frame from the voxelMaterialUpload slice and the tier\'s bytes a millisecond', () => {
+    // Low at its 30 Hz cap: the 4 MiB a frame the pool wrote before the slice; an unknown interval is the slowest cap's.
+    expect(voxelPoolUploadBytes('low', 1000 / 30)).toBe(VOXEL_POOL_UPLOAD_BYTES);
+    expect(voxelPoolUploadBytes('low', null)).toBe(VOXEL_POOL_UPLOAD_BYTES);
+    // A faster cap gives a shorter slice; a faster tier more bytes a millisecond.
+    expect(voxelPoolUploadBytes('low', 1000 / 60)).toBe(VOXEL_POOL_UPLOAD_BYTES / 2);
+    expect(voxelPoolUploadBytes('high', 1000 / 60)).toBe(VOXEL_POOL_UPLOAD_BYTES);
   });
 
   it('places a structure grid\'s drawn surfaces where its world draws them (its root\'s yaw and place)', () => {

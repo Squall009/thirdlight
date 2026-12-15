@@ -78,16 +78,27 @@ export class VoxelMapPool {
     if (slot < this.limits.length) this.limits[slot] = this.levels;
   }
 
+  /** A level's block rows and the bytes of one (a level smaller than a block is one row of one block). */
+  levelRows(level: number): { readonly rows: number; readonly rowBytes: number } {
+    const block = formatBlock(this.format!)!;
+    const e = Math.max(1, this.edge >>> level);
+    return { rows: Math.ceil(e / block.height), rowBytes: Math.ceil(e / block.width) * block.bytes };
+  }
+
   /**
-   * Writes one level of a file into a slot (`data`: that level's blocks, a level smaller than a block as one block);
-   * the array is made or grown first when the slot is past its layers. Returns the bytes written.
+   * Writes block rows `row..row + rows − 1` of one level of a file into a slot (`data`: the whole level's blocks in
+   * row order, a level smaller than a block as one block); the array is made or grown first when the slot is past its
+   * layers. The slot's detail limit moves to the level only with its last row. Returns the bytes written.
    */
-  write(renderer: LevelCopyRenderer, slot: number, level: number, data: Uint8Array): number {
+  writeRows(renderer: LevelCopyRenderer, slot: number, level: number, data: Uint8Array, row: number, rows: number): number {
     const block = formatBlock(this.format!)!;
     if (slot >= this.capacity) this.grow(renderer, slot + 1);
     const e = Math.max(1, this.edge >>> level);
-    const bytes = uploadTextureRegion(renderer, this.texture!, data, { x: 0, y: 0, z: slot, width: e, height: e, depth: 1 }, 0, level, block);
-    this.limits[slot] = Math.min(this.limits[slot]!, level);
+    const { rows: total, rowBytes } = this.levelRows(level);
+    const y = row * block.height;
+    const box = { x: 0, y, z: slot, width: e, height: Math.min(e - y, rows * block.height), depth: 1 };
+    const bytes = uploadTextureRegion(renderer, this.texture!, data.subarray(row * rowBytes, (row + rows) * rowBytes), box, 0, level, block);
+    if (row + rows >= total) this.limits[slot] = Math.min(this.limits[slot]!, level);
     return bytes;
   }
 

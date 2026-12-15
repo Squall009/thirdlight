@@ -27,7 +27,9 @@
  * into which slots and which leave (the least recently near). A texture is
  * read from its file (voxel-slot-files.ts: the KTX2 as stored, transcoded by
  * the page's decoder in its workers), a part at a time from its smallest
- * levels, and written a mip level at a time within the frame's upload bytes.
+ * levels, and written by the write queue (voxel-material-writes.ts: every
+ * set's tail before any larger level, nearest first, in row bands within the
+ * frame's upload bytes).
  * The material table points at a slot with the slot's detail limit (the
  * finest level written: it sharpens as the levels arrive), or, for a texture
  * not resident, at nothing: the albedo then draws the material's colour times
@@ -54,7 +56,7 @@ import type { VolumeBounceMeans } from './voxel-light-volume-colours';
 import { MEAN_UNKNOWN, VoxelMaterialMeans, type MeansPair } from './voxel-material-means';
 import type { LevelCopyRenderer } from './region-texture';
 import { VoxelMapPool } from './voxel-map-pool';
-import { MaterialWrites, type MaterialWrite } from './voxel-material-writes';
+import { MaterialWrites, type BandResult, type MaterialWrite } from './voxel-material-writes';
 import { MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
 import { MAP_FILE_UNLISTED, openFile, slotFileEdge, slotFilePlan, subsetOf, type DecodedLevels, type SlotFilePlan, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
 import { VOXEL_LAYER_NO_HEIGHT, VOXEL_SLOT_STRIDE } from './voxel-surface-sets';
@@ -109,6 +111,8 @@ export interface VoxelMaterialPoolStats {
   readonly uploadsPerSecond: number;
   readonly uploads: number;
   readonly uploadBytes: number;
+  /** Row bands written since the pool was made (a level written whole in one frame is one band). */
+  readonly bands: number;
   /** Bytes of the three arrays on the GPU. */
   readonly bytes: number;
   /** Loads let go after {@link VOXEL_LOAD_STALL_MS} without progress. */
@@ -254,6 +258,8 @@ export class VoxelMaterialPool {
   private meanColourMs = 0;
   private lastNow: number | null = null;
   private now = 0;
+  /** The eye at the last frame (where a write whose texture no use ranks is placed). */
+  private eye: readonly number[] = [0, 0, 0];
   private readyNow = false;
   private stalls = 0;
   /** Set when the table must be written again (a slot's limit changed, a texture came or left, a mean was read). */
@@ -423,12 +429,13 @@ export class VoxelMaterialPool {
 
   /**
    * One frame: each map's residency updated from the drawn uses (eye and velocity in the uses' metres), loads started,
-   * and up to `uploadBytes` of levels written (at least one write). `now` is the page's clock (ms).
+   * and up to `uploadBytes` of levels written (at least one band). `now` is the page's clock (ms).
    */
   frame(renderer: LevelCopyRenderer | null, eye: readonly number[], velocity: readonly number[], uses: readonly ResidencyUse[], now: number, uploadBytes: number): void {
     const dt = this.lastNow === null ? 0 : Math.max(0, now - this.lastNow);
     this.lastNow = now;
     this.now = now;
+    this.eye = eye;
     if (VOXEL_TEXTURE_MAPS.some((m) => this.maps[m].residency.stats.misses > 0)) this.missMs += dt;
     // A file opened by the means larger than the slots: the arrays are made at its edge before anything more is written.
     this.fit(this.means.widest);
@@ -457,7 +464,10 @@ export class VoxelMaterialPool {
       this.means.ask(this.pairsOf(new Set(uses.flatMap((u) => Array.from(u.materials)))), now);
       this.means.rank(albedo.residency.order().map((k) => albedo.ids[k]!), now);
     }
-    if (renderer !== null) this.upload(renderer, uploadBytes, now);
+    if (renderer !== null) {
+      this.writes.focus(eye);
+      this.upload(renderer, uploadBytes, now);
+    }
     // A near albedo not drawn from its slot (past the slots of a full pool, waiting to retry, refused) settles once its
     // mean is known: never ready over a fallback drawn without its mean.
     this.readyNow =
@@ -518,6 +528,7 @@ export class VoxelMaterialPool {
       uploadsPerSecond: this.recent.length,
       uploads: this.uploads,
       uploadBytes: this.uploadBytes,
+      bands: this.writes.bands,
       bytes: sum('bytes'),
       missMs: this.missMs,
       meanColourMs: this.meanColourMs,
@@ -603,9 +614,12 @@ export class VoxelMaterialPool {
           return this.refuse(s, key, slot, 'format');
         }
         // The decoded levels are largest first: queued smallest first, so the slot's levels stay whole from its limit down.
+        const place = s.residency.placeOf(key) ?? this.eye;
         for (let i = g.length - 1; i >= 0; i--) {
           const m = t.mipmaps[i]!;
-          this.writes.push({ map: s.map, key, slot, ask, level: g[i]! + plan.offset, data: new Uint8Array(m.data.buffer, m.data.byteOffset, m.data.byteLength).slice() });
+          const level = g[i]! + plan.offset;
+          const data = new Uint8Array(m.data.buffer, m.data.byteOffset, m.data.byteLength).slice();
+          this.writes.push({ map: s.map, key, slot, ask, level, edge: Math.max(1, s.pool.edge >>> level), ...s.pool.levelRows(level), data, place });
           load.writesLeft++;
         }
         t.dispose();
@@ -615,17 +629,21 @@ export class VoxelMaterialPool {
     })().catch(() => this.fail(s, key, slot));
   }
 
-  /** Queued levels written within the frame's bytes (see {@link MaterialWrites.drain}). */
+  /** Queued levels written within the frame's bytes, in bands (see {@link MaterialWrites.drain}). */
   private upload(renderer: LevelCopyRenderer, budget: number, now: number): void {
-    this.uploadBytes += this.writes.drain(budget, (w) => this.write(renderer, w, now));
+    this.uploadBytes += this.writes.drain(budget, (w, row, rows) => this.write(renderer, w, row, rows, now));
   }
 
-  /** One queued level written into its slot (0: its load was let go); the slot loaded once its last level is in. */
-  private write(renderer: LevelCopyRenderer, w: MaterialWrite, now: number): number {
+  /**
+   * Rows of one queued level written into its slot (stale: its load was let go); the level counts as written with its
+   * last band (the slot's limit moves then), the slot loaded once its last level is in.
+   */
+  private write(renderer: LevelCopyRenderer, w: MaterialWrite, row: number, rows: number, now: number): BandResult {
     const s = this.maps[w.map];
     const load = s.loads.get(w.slot);
-    if (load === undefined || load.ask !== w.ask) return 0;
-    const bytes = s.pool.write(renderer, w.slot, w.level, w.data);
+    if (load === undefined || load.ask !== w.ask) return 'stale';
+    const bytes = s.pool.writeRows(renderer, w.slot, w.level, w.data, row, rows);
+    if (row + rows < w.rows) return bytes;
     this.uploads++;
     this.recent.push(now);
     this.mark(s, w.key);

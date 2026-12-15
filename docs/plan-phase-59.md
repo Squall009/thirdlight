@@ -518,6 +518,13 @@ checks. Disk: the bench world's cache, kept.
   light; `far` holds unless a named world's far cache is being built. Programs after ready are heard from the build
   marks' drawn-frame builds while the page says no transition waits and none loads; a shadow pass's is named by the
   object's own material. Unverified in a browser: the count on a real start (the play-start bench reads it).
+- 2026-12-15 (builder, 59b.1): the need order is the residency's place of each texture (the centre of the use that
+  ranked it, `placeOf`) in a `FocusQueue` round the eye, rings of 16 m; the class is a fourth axis far past any ring,
+  so a level over 128² never comes before a tail. A level begun is finished before another is taken (its rows stay in
+  order; a slot's levels stay smallest first). The slice is `voxelMaterialUpload`, 6 % of the interval (2 ms at 30 Hz),
+  bytes a ms by tier low 2 / medium 3 / high 4 MiB (`VOXEL_POOL_UPLOAD_BYTES_PER_MS`, low's 4 MiB a 30 Hz frame as
+  before); unknown interval: the slowest cap's. Unverified in a browser: `writeTexture` of a band's box and the frame
+  cost of a band (counted on a counting renderer only).
 
 ## Progress
 
@@ -528,7 +535,7 @@ checks. Disk: the bench world's cache, kept.
 | 59a.1–59a.3 | done — a.1 longest `workerUs` per kind/lane/level, `workerStartUs`; a.2 `voxelWorkerCount` (threads − 3, 1…12), `voxel_workers`, one page budget, editor yields to Play (rules 43–48), 3ad3860d0; a.3 level-0 streaming derives over `JOB_COST_UNITS` cut into the fewest section jobs, swapped whole, b80630e28; mip/node/cover/seam not cut (log) |
 | 59d.1–59d.2 | done — d.1 07482a1e3: scene's draws warmed at load (world surfaces all passes, one kit piece a program key, far, models, cover, copies), compiled in groups of `WARM_GROUP_DRAWS` (16), a frame between; d.2 3602480f6: ready waits for no program wanted or building (timeout names `programs`; far's not while building), `programsAfterReady` by material and pass; browser unverified |
 | 59c.0–59c.2 | not started |
-| 59b.1–59b.3 | not started |
+| 59b.1–59b.3 | 59b.1 done — one write queue across maps (`voxel-material-writes.ts`): tails ≤ 128² first, then nearest (`FocusQueue`), row bands in the `voxelMaterialUpload` slice × tier bytes/ms, limit moves at a level's last band, `bands` stat; GPU writes browser-unverified; b.2, b.3 not started |
 | 59e.0–59e.1 | not started |
 | 59.9 | not started |
 

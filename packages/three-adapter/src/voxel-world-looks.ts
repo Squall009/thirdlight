@@ -12,11 +12,13 @@
  * surface together. Play, the Scene view and the voxel world page draw
  * through this one path: each hands over a texture's map file.
  */
-import { levelVoxels, memoryBudgetBytes, voxelPoolSlotEdge, voxelPoolSlots, type QualityLevelConfig, type VoxelMaterialFaces, type VoxelTextureMap } from '@thirdlight/project-model';
+import { DEFAULT_LIGHTING_TIER, levelVoxels, memoryBudgetBytes, voxelPoolSlotEdge, voxelPoolSlots, type LightingTier, type QualityLevelConfig, type VoxelMaterialFaces, type VoxelTextureMap } from '@thirdlight/project-model';
+import { frameArbiter } from '@thirdlight/shared';
 
 import * as THREE from 'three';
 
 import type { LevelCopyRenderer } from './region-texture';
+import { pageSliceMs } from './voxel-batch-stage';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { voxelLooksKey, voxelRecordFaces, voxelRecordLooks, type VoxelLookRecord } from './voxel-material-looks';
 import { decodeKtx2Rgba } from './ktx2';
@@ -35,8 +37,19 @@ export interface VoxelTextureResidency {
 export const VOXEL_POOL_MAX_LAYERS = 256;
 /** Metres within which a texture's use counts as near: the ready flag waits for these, past the slots they overflow. */
 export const VOXEL_POOL_NEAR_METRES = 64;
-/** Bytes of levels the pool writes a frame at most (at least one level). */
+/** Bytes of levels the pool wrote a frame before its writes took a frame slice: the low tier's at its 30 Hz cap. */
 export const VOXEL_POOL_UPLOAD_BYTES = 4 * 1024 * 1024;
+/**
+ * Bytes the pool's level writes may send a millisecond of their `voxelMaterialUpload` slice, by tier: one constant a
+ * tier, never measured on the page (a page's own reading would follow the host's load). Low's gives
+ * {@link VOXEL_POOL_UPLOAD_BYTES} at 30 Hz; tuned from the play-start bench reading.
+ */
+export const VOXEL_POOL_UPLOAD_BYTES_PER_MS: Readonly<Record<LightingTier, number>> = Object.freeze({ low: VOXEL_POOL_UPLOAD_BYTES / 2, medium: (VOXEL_POOL_UPLOAD_BYTES * 3) / 4, high: VOXEL_POOL_UPLOAD_BYTES });
+
+/** Bytes of levels the pool writes in a frame at a tier and frame interval (at least one band whatever this gives). */
+export function voxelPoolUploadBytes(tier: LightingTier, intervalMs: number | null): number {
+  return Math.floor(pageSliceMs('voxelMaterialUpload', intervalMs) * VOXEL_POOL_UPLOAD_BYTES_PER_MS[tier]);
+}
 /** Ms between the light volume's bounce colours given again while means still arrive (each relights every brick). */
 export const VOXEL_MEANS_GIVE_MS = 1000;
 
@@ -154,7 +167,7 @@ export class WorldLooks {
     const velocity = this.lastEye === null || dt <= 0 ? [0, 0, 0] : at.eye.map((v, i) => (v - this.lastEye![i]!) / dt);
     this.lastEye = at.eye;
     this.lastAt = now;
-    this.pool.frame(this.host.renderer(), at.eye, velocity, at.uses, now, VOXEL_POOL_UPLOAD_BYTES);
+    this.pool.frame(this.host.renderer(), at.eye, velocity, at.uses, now, voxelPoolUploadBytes(this.host.opts.residency?.level()?.lighting ?? DEFAULT_LIGHTING_TIER, frameArbiter.intervalMs));
     if (this.pool.meansChanged && (this.pool.means.waiting === 0 || now - this.meansAt >= VOXEL_MEANS_GIVE_MS)) {
       this.pool.meansChanged = false;
       this.meansAt = now;

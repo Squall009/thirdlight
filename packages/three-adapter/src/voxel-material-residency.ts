@@ -93,6 +93,8 @@ export class MaterialResidency {
   private nearNow: readonly number[] = [];
   private orderNow: readonly number[] = [];
   private wantedNow: ReadonlySet<number> = new Set();
+  /** Each set's nearest use's centre at the last update (where its writes rank by need). */
+  private placesNow = new Map<number, readonly number[]>();
   private loads = 0;
   private loadedCount = 0;
   private failures = 0;
@@ -123,6 +125,18 @@ export class MaterialResidency {
   /** Every set the uses held at the last update, nearest first. */
   order(): readonly number[] {
     return this.orderNow;
+  }
+
+  /** The centre (metres) of the use that ranked a set at the last update (null: no use held it). */
+  placeOf(set: number): readonly number[] | null {
+    return this.placesNow.get(set) ?? null;
+  }
+
+  /** The highest slot held or loading (−1: none): how many layers the pool's array must hold. */
+  highestSlot(): number {
+    let top = -1;
+    for (const slot of this.slotOf.values()) top = Math.max(top, slot);
+    return top;
   }
 
   /** Whether a set was wanted (among the nearest that fit) at the last update. */
@@ -226,6 +240,7 @@ export class MaterialResidency {
   /** Each set's rank: its nearest use's distance from the eye's path over the look-ahead. */
   private ranked(eye: readonly number[], ahead: readonly number[], uses: Iterable<ResidencyUse>, setsOf: (material: number) => readonly number[]): Map<number, number> {
     const rank = new Map<number, number>();
+    const places = new Map<number, readonly number[]>();
     // The distance from the path the eye travels in the look-ahead (the segment from the eye to where it will be).
     const seg = [ahead[0]! - eye[0]!, ahead[1]! - eye[1]!, ahead[2]! - eye[2]!];
     const len2 = seg[0]! * seg[0]! + seg[1]! * seg[1]! + seg[2]! * seg[2]!;
@@ -237,10 +252,14 @@ export class MaterialResidency {
         for (const set of setsOf(u.materials[i]!)) {
           if (set < 0) continue;
           const was = rank.get(set);
-          if (was === undefined || d < was) rank.set(set, d);
+          if (was === undefined || d < was) {
+            rank.set(set, d);
+            places.set(set, [u.x, u.y, u.z]);
+          }
         }
       }
     }
+    this.placesNow = places;
     return rank;
   }
 

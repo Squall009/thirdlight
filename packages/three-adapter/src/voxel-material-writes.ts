@@ -3,9 +3,32 @@
  * written into their slots, and the order and amount a frame writes. Kept
  * apart from the pool (voxel-material-pool.ts), which decides what is loaded
  * where; this decides how the loads' bytes land on frames.
+ *
+ * One queue across the three maps, ordered by class then need: every level
+ * of {@link VOXEL_TAIL_EDGE} texels or less (a set's tail) before any larger
+ * level of any set, so the whole world draws at once, blurred, before any
+ * set sharpens; within a class the nearest first, by the place of the use
+ * the residency ranked the texture by, round the eye (a focus queue, its
+ * rings re-placed as the eye moves). A slot's levels are queued smallest
+ * first and keep that order (the same place, then the order added), so a
+ * slot's levels from its limit down stay whole.
+ *
+ * A frame writes up to its bytes, a level in row bands (whole block rows) when
+ * the level is larger than what is left of the frame: at least one band a
+ * frame, so a 16 MiB level is spread over frames instead of landing on one.
+ * A level begun is finished before another is taken. The slot's detail limit
+ * moves only with the level's last band (the pool's), so nothing samples a
+ * half-written level.
  */
+import { FocusQueue } from '@thirdlight/shared';
 import type { VoxelTextureMap } from '@thirdlight/project-model';
-import { VOXEL_TEXTURE_MAPS } from '@thirdlight/project-model';
+
+/** Texels a side of the largest level counted as a set's tail (written for every set before any larger level). */
+export const VOXEL_TAIL_EDGE = 128;
+/** Metres a ring of the need order spans (writes within one ring go nearest first). */
+const NEED_RING_METRES = 16;
+/** Where the larger levels lie on the queue's class axis: past any distance a ring of the tail reaches. */
+const LARGER_CLASS_AT = 1e7;
 
 /** A level waiting to be written into a slot of a map. */
 export interface MaterialWrite {
@@ -15,48 +38,102 @@ export interface MaterialWrite {
   /** The load it belongs to (a write of a load let go is dropped). */
   readonly ask: number;
   readonly level: number;
+  /** The level's edge (texels): its class. */
+  readonly edge: number;
+  /** The level's block rows and the bytes of one (the data is the rows in order, whole blocks). */
+  readonly rows: number;
+  readonly rowBytes: number;
   readonly data: Uint8Array;
+  /** Where its texture's nearest use lies (metres): its need. */
+  readonly place: readonly number[];
 }
 
-export class MaterialWrites {
-  private readonly queues = Object.fromEntries(VOXEL_TEXTURE_MAPS.map((m) => [m, [] as MaterialWrite[]])) as Record<VoxelTextureMap, MaterialWrite[]>;
+/** What writing a band did: its bytes, or why nothing was written (its load let go; its slot not in the array yet). */
+export type BandResult = number | 'stale' | 'blocked';
 
-  /** Writes waiting, every map. */
+export class MaterialWrites {
+  private readonly queue = new FocusQueue<MaterialWrite>((w) => [w.place[0] ?? 0, w.place[1] ?? 0, w.place[2] ?? 0, w.edge <= VOXEL_TAIL_EDGE ? 0 : LARGER_CLASS_AT], NEED_RING_METRES);
+  /** The level being written in bands, and its next row. */
+  private current: { readonly w: MaterialWrite; row: number } | null = null;
+  /** Bands written since the queue was made (a whole level in one frame is one band). */
+  bands = 0;
+
+  constructor() {
+    this.queue.setFocus([0, 0, 0, 0]);
+  }
+
+  /** Writes waiting, every map (a level begun counted). */
   get size(): number {
-    return VOXEL_TEXTURE_MAPS.reduce((n, m) => n + this.queues[m].length, 0);
+    return this.queue.size + (this.current === null ? 0 : 1);
+  }
+
+  /** The eye (metres): the need order's focus. */
+  focus(eye: readonly number[]): void {
+    this.queue.setFocus([eye[0] ?? 0, eye[1] ?? 0, eye[2] ?? 0, 0]);
   }
 
   push(w: MaterialWrite): void {
-    this.queues[w.map].push(w);
+    this.queue.add(w);
   }
 
   /** A slot let go: its waiting writes dropped. */
   dropSlot(map: VoxelTextureMap, slot: number): void {
-    this.queues[map] = this.queues[map].filter((w) => w.slot !== slot);
+    this.drop((w) => w.map === map && w.slot === slot);
   }
 
   /** Every write of a map dropped (its array made again or let go). */
   clear(map: VoxelTextureMap): void {
-    this.queues[map] = [];
+    this.drop((w) => w.map === map);
+  }
+
+  private drop(match: (w: MaterialWrite) => boolean): void {
+    for (const w of [...this.queue.items()]) if (match(w)) this.queue.delete(w);
+    if (this.current !== null && match(this.current.w)) this.current = null;
   }
 
   /**
-   * Queued levels written within the frame's bytes (at least one), the maps taken in turn: `write` writes one and
-   * returns its bytes (0: its load was let go, nothing written). The bytes written.
+   * Queued levels written within the frame's bytes, in bands, at least one band: `write(w, row, rows)` writes rows
+   * `row..row + rows − 1` of `w` and returns their bytes, or why nothing was written (a blocked write waits for a
+   * later frame at its place in the order). The bytes written.
    */
-  drain(budget: number, write: (w: MaterialWrite) => number): number {
+  drain(budget: number, write: (w: MaterialWrite, row: number, rows: number) => BandResult): number {
     let spent = 0;
-    for (let any = true; any && (spent === 0 || spent < budget); ) {
-      any = false;
-      for (const map of VOXEL_TEXTURE_MAPS) {
-        const q = this.queues[map];
-        const w = q[0];
-        if (w === undefined || (spent > 0 && spent + w.data.byteLength > budget)) continue;
-        q.shift();
-        any = true;
-        spent += write(w);
+    const blocked: MaterialWrite[] = [];
+    while (spent === 0 || spent < budget) {
+      let c = this.current;
+      if (c === null) {
+        const w = this.queue.take();
+        if (w === undefined) break;
+        c = { w, row: 0 };
       }
+      const room = Math.floor((budget - spent) / c.w.rowBytes);
+      const rows = Math.min(c.w.rows - c.row, spent === 0 ? Math.max(1, room) : room);
+      // Nothing more fits this frame: the level (begun or not) is the first written next frame.
+      if (rows <= 0) {
+        this.current = c;
+        break;
+      }
+      const r = write(c.w, c.row, rows);
+      this.current = null;
+      if (r === 'blocked') {
+        // A level begun keeps its rows (its slot was in the array then): it is the first tried next frame.
+        if (c.row > 0) {
+          this.current = c;
+          break;
+        }
+        // The slot's other levels wait with it, smallest first, so they keep their order when they come back.
+        const same = [c.w, ...[...this.queue.items()].filter((w) => w.map === c.w.map && w.slot === c.w.slot)];
+        for (const w of same) this.queue.delete(w);
+        blocked.push(...same.sort((a, b) => b.level - a.level));
+        continue;
+      }
+      if (r === 'stale') continue;
+      spent += r;
+      this.bands++;
+      c.row += rows;
+      if (c.row < c.w.rows) this.current = c;
     }
+    for (const w of blocked) this.queue.add(w);
     return spent;
   }
 }
