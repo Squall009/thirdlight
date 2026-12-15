@@ -573,6 +573,32 @@ checks. Disk: the bench world's cache, kept.
   the residency holds and the plan does not reads to its asked level. Ready counts a set settled at its planned level.
   Rule 9: no shader change (three arrays, the samples counted as before). Unverified in a browser: the look of a quarter
   level at 64 m and past it, and the raise's writes on a GPU.
+- 2026-12-15 (independent reviewer, 59b.3 rung): **rung 3 does not stand; rung 2 in a changed form**, binding (it misses
+  the owner's §7b Q4 and his "hundreds of 4K materials" on the web floor). The far shade's 16 units: three are the pool's
+  arrays; reading the quarter albedo array instead of them gives 14.
+  50. Two classes for the albedo map only: a quarter-edge `VoxelMapPool` beside the full one; normal and ORM one class.
+  51. The quarter class is the base: every texture holding any slot holds a quarter albedo slot; full is a promotion.
+  52. Promotion loads the finer levels into a full slot, the table switching at the last band; demotion switches the
+      table and frees the slot. No GPU copy, no transient bytes; `levelRaises` becomes the promotion count.
+  53. The table gains one add-only block (the quarter albedo layer per side); no format step.
+  54. The far shade binds the quarter albedo array only (`fineTexture` defaults to `'albedo'`; the `'full'` mode and its
+      URL value removed); roughness from rule 56, normal the brick's; it counts 14 units.
+  55. The near surface reads in one branch with explicit gradients (`limitedGrad`): a full-class set within the fade
+      reads A, N, O from the full arrays, else one quarter albedo; samples per pixel never rise; 15 units, 16 with decals.
+  56. ORM is not neutral (amends rule 8): where ORM is not read, roughness/metalness/AO come from a mean ORM per side in
+      the table, read by `voxel-material-means.ts` from the same tail as the albedo mean.
+  57. The look follows distance, not pool state: normal strength fades to flat and ORM to its mean between
+      `VOXEL_POOL_NEAR_METRES` and × `VOXEL_LEVEL_HYSTERESIS` for every set; a class move changes only albedo sharpness.
+  58. One planner: `planMipLevels` candidates carry two steps (mean → quarter: the quarter slot's bytes; quarter → full:
+      the full slots' bytes over the three maps); quarter slots capped by the device's array layers, past that means.
+  59. Ready counts a set settled at its planned class; tails first unchanged (quarter slots before any full level > 128²).
+  60. No unit freed by merging in 59 (the far glows into the colours store is the first candidate later).
+  61. Docs in the same commit (levels and pool headers, `voxel-engine.md` §6, a register row "two slot classes for
+      albedo, quarter is the base", F3/F4 rows). Tests: units near 15 / near + decals 16 / far 14 with 4, 4, 1 pool
+      arrays; WGSL sample counts (full branch = today, quarter branch one albedo read a projection, grad/level samples
+      in the branch); 2 GiB, 4096² files, 300 sets → about 25 full, all 300 quarter; promotion/demotion with 0 copies and
+      `voxelMaterials` never over budget, table after last band; a metal set's ORM mean in the table; far program holds
+      no normal or ORM array.
 
 ## Progress
 
