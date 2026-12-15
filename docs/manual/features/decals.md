@@ -289,7 +289,8 @@ time), `updates` and `updateMs` (frames that changed decals in place, the
 last one's time), `spawned` and `fading` (decals scripts spawned that are
 alive, and of them fading out), `dataBytes` (table and grid),
 `viewPageBytes` (the Scene view's pages) and `receiverDraws` (draws in the
-last frame that blended decals). `marking` and `markingNothing` count the
+last frame that drew the scene that blended decals; a screenshot's frame, which shows the scene as the frame before
+drew it, keeps that frame's). `marking` and `markingNothing` count the
 decals that reach something to mark and those that do not; `reach` lists them
 one by one (those marking nothing first, up to 64): `id` (`#<handle>` for a
 spawned one), `handle`, `on` (the object it sticks to), `receivers`

@@ -86,7 +86,7 @@ export interface DecalProjectorsObservation {
   /** The table and index texture's bytes, and the view pages' (a view without the build's pages). */
   readonly dataBytes: number;
   readonly viewPageBytes: number;
-  /** Draws in the last frame that blended decals (every pass; the rest kept their own programs). */
+  /** Draws in the last frame that drew the scene that blended decals (every pass; the rest kept their own programs). */
   readonly receiverDraws: number;
   /** Decals that reach a receiver with something to mark, and those that do not (each named in `reach` with why). */
   readonly marking: number;

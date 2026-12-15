@@ -30,7 +30,7 @@ export type DecalReceiverKind = 'voxel' | 'instances' | 'meshes';
  *   page array does not have;
  * - `image_not_arrived`: its albedo image is still on its way (not counted as drawn yet);
  * - `unplaced`: its images are on another page array than the one bound (not counted as drawn);
- * - `counted_not_drawn`: it reaches receivers, but no draw of the last frame wore the decal variant over any of them
+ * - `counted_not_drawn`: it reaches receivers, but no draw of the last frame that drew the scene wore the decal variant over any of them
  *   (they were out of view, or their draws took another path: another scene, an override material).
  */
 export type DecalNoMarkReason = 'no_receiver_in_box' | 'receiver_not_in_layers' | 'page_layer_empty' | 'image_not_arrived' | 'unplaced' | 'counted_not_drawn';

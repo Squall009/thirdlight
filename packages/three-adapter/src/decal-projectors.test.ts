@@ -372,12 +372,40 @@ describe('what each decal marks (diagnostics reach)', () => {
     expect(byId.get('#1')).toMatchObject({ receivers: { meshes: 1 }, receiverDraws: 2, reason: null });
     expect(byId.get('#2')).toMatchObject({ receivers: { meshes: 1 }, receiverDraws: 0, reason: 'counted_not_drawn' });
     expect(o).toMatchObject({ marking: 1, markingNothing: 1 });
-    // A frame with no draws at all: both reach their box, neither is proven.
+    // A frame that draws the scene but neither receiver (both out of view): both reach their box, neither is proven.
+    gpu.draw(box(30), scene);
     h.beforeFrame(renderer);
     expect(h.observe().reach.map((r) => [r.id, r.receiverDraws, r.reason])).toEqual([
       ['#1', 0, 'counted_not_drawn'],
       ['#2', 0, 'counted_not_drawn'],
     ]);
+    h.dispose();
+  });
+
+  it('a frame that draws nothing of the scene (a capture re-presenting the last scene pass) keeps the last drawn frame\'s marks', async () => {
+    const { h, scene } = await host();
+    const lit = new THREE.MeshStandardMaterial();
+    const ground = new THREE.Mesh(new THREE.BoxGeometry(4, 0.2, 4), lit);
+    ground.position.set(0, -0.1, 0);
+    scene.add(ground);
+    h.beforeFrame(renderer, [spawnAt(1, 0)]);
+    const gpu = drawingRenderer();
+    gpu.draw(ground, scene);
+    // An override pass only (a shadow map refreshed) is no draw of the scene either.
+    scene.overrideMaterial = new THREE.MeshBasicMaterial();
+    gpu.draw(ground, scene);
+    scene.overrideMaterial = null;
+    h.beforeFrame(renderer);
+    expect(h.observe()).toMatchObject({ receiverDraws: 1, reach: [{ id: '#1', receiverDraws: 1, reason: null }] });
+    // A screenshot's forced frame in the same three frame as the last: the post pass node renders the scene once
+    // per three frame, so the capture's frame calls no renderObject; its picture is the last scene pass, mark included.
+    h.beforeFrame(renderer);
+    expect(h.observe()).toMatchObject({ receiverDraws: 1, reach: [{ id: '#1', receiverDraws: 1, reason: null }] });
+    // The next frame that draws the scene counts again.
+    gpu.draw(ground, scene);
+    gpu.draw(ground, scene);
+    h.beforeFrame(renderer);
+    expect(h.observe()).toMatchObject({ receiverDraws: 2, reach: [{ id: '#1', receiverDraws: 2, reason: null }] });
     h.dispose();
   });
 

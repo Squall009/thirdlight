@@ -172,6 +172,9 @@ export class ProjectedDecals {
   uses = DECAL_USES_ALL;
   /** Draws that wore a decal variant since the host last read it (every pass). */
   draws = 0;
+  /** Draws of the scene's own passes (no override material) since the host last read, decal variant or not, and the draws the last frame that had any wore. */
+  sceneDraws = 0;
+  private lastDraws = 0;
   /** Those draws by object, and the same for the frame the host read last ({@link takeDraws}): which decal a draw marked is read from them on demand. */
   drawnObjects = new Map<THREE.Object3D, number>();
   lastDrawnObjects = new Map<THREE.Object3D, number>();
@@ -189,9 +192,16 @@ export class ProjectedDecals {
   /** Each object's last test (a map: a property put on three's objects would give them another shape). */
   private readonly seen = new WeakMap<THREE.Object3D, Seen>();
 
-  /** The draws since the last read (their objects kept as the last frame's), counting again from none. */
+  /**
+   * The draws since the last read (their objects kept as the last frame's), counting again from none. A frame that
+   * drew nothing of the scene keeps the last drawn frame's: a capture forced in the same three frame re-presents the
+   * last scene pass (its pass node renders the scene once per three frame), so its picture holds that frame's marks.
+   */
   takeDraws(): number {
+    if (this.sceneDraws === 0) return this.lastDraws;
+    this.sceneDraws = 0;
     const n = this.draws;
+    this.lastDraws = n;
     const last = this.lastDrawnObjects;
     this.lastDrawnObjects = this.drawnObjects;
     last.clear();
@@ -392,6 +402,8 @@ export class ProjectedDecals {
     this.boxes = [];
     this.drawnObjects.clear();
     this.lastDrawnObjects.clear();
+    this.sceneDraws = 0;
+    this.lastDraws = 0;
     this.coarse.clear();
     this.big.clear();
     this.live = 0;
@@ -810,12 +822,15 @@ export function registerProjectedDecals(renderer: { renderObject: RenderObjectFn
       seen = attachments;
     }
     const d = scene.overrideMaterial === null ? lastDecals : undefined;
-    if (d !== undefined && receivesDecals(material) && d.hits(object)) {
-      const v = decalVariant(material, d, renderCallOf(this));
-      d.draws += 1;
-      d.drawnObjects.set(object, (d.drawnObjects.get(object) ?? 0) + 1);
-      base.call(this, object, scene, camera, geometry, v, group, lightsNode, clippingContext, passId);
-      return;
+    if (d !== undefined) {
+      d.sceneDraws += 1;
+      if (receivesDecals(material) && d.hits(object)) {
+        const v = decalVariant(material, d, renderCallOf(this));
+        d.draws += 1;
+        d.drawnObjects.set(object, (d.drawnObjects.get(object) ?? 0) + 1);
+        base.call(this, object, scene, camera, geometry, v, group, lightsNode, clippingContext, passId);
+        return;
+      }
     }
     base.call(this, object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
   };
