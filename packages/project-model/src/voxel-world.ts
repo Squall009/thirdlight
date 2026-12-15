@@ -80,6 +80,12 @@ import type { ModelErrorV2 } from './errors';
 import { STREAMING_RADIUS_LIMITS } from './streaming-limits';
 import { resolveVoxelDraw, type ResolvedVoxelDraw } from './voxel-draw';
 
+/**
+ * The Problems code of a voxel world whose far cache the backend is still building: an export ships without it, a
+ * Play draws nothing past the rings until it lands (the far field then holds no scene's ready).
+ */
+export const VOXEL_FAR_CACHE_BUILDING_PROBLEM = 'voxel_far_cache_building';
+
 /** The project settings key of the voxel piece seed: which of a kit slot's meshes each piece draws, and its jitter. */
 export const VOXEL_PIECE_SEED_KEY = 'voxel_piece_seed';
 

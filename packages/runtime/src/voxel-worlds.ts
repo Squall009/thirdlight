@@ -721,7 +721,7 @@ export class RuntimeVoxels {
    * Whether the worlds the objects `ids` name (a scene's) are ready round where the game is played: each drawn round
    * its focus (the one it streams round) and shown by the page, colliding under every character, its far field in view
    * (`voxel-ready.ts`); and, where a page draws them, the light round the camera settled in a stats report the page
-   * made after it drew them (`light`). `once`: the scene was ready since its load, so the near field and the light are
+   * made after it drew them (`light`). `once`: the scene was ready since its load, so the near and far fields and the light are
    * not waited for again. True when they name none.
    */
   readyFor(ids: ReadonlySet<string>, light: NearLightReport, once = false): boolean {

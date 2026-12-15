@@ -1008,11 +1008,15 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
 - **Ready.** A scene is ready (`ctx.scenes.ready`, runtime `voxel-ready.ts`) once every world its objects name draws
   every chunk within `SCENE_READY_NEAR_M` (16 m) of its focus at level 0 and the page has reported those draws back
   (the batcher's `pageDrew`, from the page's existing `drawn` answer), collides under every character
-  (`collisionReadyAt`) and has its far field's first nodes drawn; and, for a world a page draws, a stats report made
+  (`collisionReadyAt`) and has its far field's first nodes drawn (`FarField.holdsReady`: nothing to wait for while the
+  backend builds the cache — the source's `building()`, set on a 202 `far_cache_building` — nor with the far field off,
+  its index refused or empty; one `voxel_far_cache_building` Problem a build, in the backend's words; a cache landing
+  while the scene still waits holds it again until drawn); and, for a world a page draws, a stats report made
   after that says the light round the camera has settled (`lighting.nearSettled`: the volume's level-0 bricks within
   4 bricks of the eye at their settle count and no block beside the eye waiting to be looked at; true with no volume).
   A transition with `waitReady` ends on a ready scene; on a scene already loaded (the start scene) it holds the view
-  the same way. All within `SCENE_READY_WAIT_S`. The volume's whole settle is not waited for.
+  the same way. All within `SCENE_READY_WAIT_S`. The volume's whole settle is not waited for. The near field, the far
+  field and the light are asked only until the scene is first ready after its load; collision every time.
 - **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
   falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
   they span at most a coarse cell (2 m), else the highest (a cliff's edge). A column hands its floor over when the

@@ -29,7 +29,7 @@
  * time and checks each against the digest the backend gave, so a world
  * edited while the export runs fails it instead of shipping mixed files.
  */
-import type { ShippedPlant, ShippedVoxelWorld } from '@thirdlight/project-model';
+import { VOXEL_FAR_CACHE_BUILDING_PROBLEM, type ShippedPlant, type ShippedVoxelWorld } from '@thirdlight/project-model';
 
 /** One listed region file of a world, where the backend has it. */
 export interface ExportVoxelFile {
@@ -132,7 +132,7 @@ export async function shipVoxelWorlds(
   for (const name of names) {
     const got = await port.files(projectId, name);
     if (!got.ok) return { ok: false, message: `voxel world ${name}: ${got.message} (${got.code})` };
-    if (got.farNote !== undefined) notes.push({ code: 'voxel_far_cache_building', message: got.farNote });
+    if (got.farNote !== undefined) notes.push({ code: VOXEL_FAR_CACHE_BUILDING_PROBLEM, message: got.farNote });
     const row = (f: ExportVoxelFile): { name: string; digest: string; byteLength: number } => ({ name: f.name, digest: f.digest, byteLength: f.byteLength });
     const grids = (got.grids ?? []).map((g) => ({ id: g.id, position: [g.position[0], g.position[1], g.position[2]] as const, yawRad: g.yawRad, box: { minX: g.box.minX, minY: g.box.minY, minZ: g.box.minZ, maxX: g.box.maxX, maxY: g.box.maxY, maxZ: g.box.maxZ }, files: g.files.map(row) }));
     worlds.push({ ...got.world, world: name, files: got.files.map(row), ...(got.far !== undefined ? { far: { minLevel: got.far.minLevel, maxLevel: got.far.maxLevel, files: got.far.files.map(row), ...(got.far.bakeLevel !== undefined ? { bakeLevel: got.far.bakeLevel } : {}) } } : {}), ...(grids.length > 0 ? { grids } : {}), ...(got.plants !== undefined && got.plants.length > 0 ? { plants: got.plants } : {}) });

@@ -449,12 +449,20 @@ checks. Disk: the bench world's cache, kept.
       waits, names "the far field"; rejected index and `enabled: false` → ready); `rangeFarSource` against a real
       backend over HTTP answering 202 then 200. Docs (`voxel-engine.md` §4 "Ready", `voxel-ready.ts` header, a manual
       line on the Problem) in the same commit; D1550 fixed naming the two extra holds.
+- 2026-12-15 (builder, D1550): the backend's words reach the page through a second optional source member,
+  `buildingWords?(): string | null`, beside rule 36's `building?()`; the per-build note lives on the far field
+  (`buildingNote()`, the host's class is at its member limit). "Cleared when the index lands" is the far field's state
+  (`building` false in metrics and host stats, the note re-armed): Play's Problems log is append-only, one line a kind
+  and Play (runtime faults, backend), so the line stays and a second build in the same Play is not written again. The
+  far field is asked only until the scene's first ready (rule 38's "never drops ready"), as the near field and light are.
+  An index read with no node counts as "nothing selectable".
 
 ## Progress
 
 | Item | State |
 |---|---|
 | 59.0 | done — three.js 0.187.0 current; 30 s verdict: not the ready timeout (TOP had no ready wait then); demo's timeout names "the far field" while its cache rebuilds (D1550, for the lead); before reading, longest jobs and the 59c.0 quality trace in Results; bench `--folder`/`--pin-quality`/`--switch` |
+| D1550 | fixed — a far cache being built (202 `far_cache_building`: source `building()`) holds no ready (`FarField.holdsReady`; also a refused index, far off, an empty index); one `voxel_far_cache_building` Problem a build; far asked only until first ready; `building` in far metrics/host stats; runtime + HTTP tests |
 | 59a.1–59a.3 | 59a.1 done — the pool keeps the longest `workerUs` per kind, lane and level (`stats.longest`, `longestJobs`), the live queues and the profile digest's `counters.queues.longest` list them; replies carry `workerStartUs`; unit test on real workers (pool-longest-jobs.test.ts); a.2–a.3 not started |
 | 59d.1–59d.2 | not started |
 | 59c.0–59c.2 | not started |

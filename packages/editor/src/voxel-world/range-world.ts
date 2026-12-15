@@ -186,7 +186,8 @@ async function readSea(url: string, headers: Readonly<Record<string, string>>, i
  * A world's far cache read by range from its route (`<url>/far`, its files
  * under `<url>/far/L<level>/<file>`): the manifest is asked for when the far
  * field first reads its index, and again every {@link FAR_CACHE_POLL_MS}
- * while the backend is still building it.
+ * while the backend is still building it (answered 202 `far_cache_building`:
+ * `building()` then holds until the manifest arrives, with the backend's words).
  */
 function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manifest: Pick<VoxelWorldManifest, 'footprint' | 'layout'>, regionNames: () => Iterable<string>, headers: Readonly<Record<string, string>>, sea: RangeSea, stats?: RangeReadStats): FarNodeSource & { readonly opened: () => boolean } {
   const footprint = manifest.footprint;
@@ -195,11 +196,14 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manif
   let seaOf: { readonly state: RangeSea['state']; readonly source: FarSeaSource | null } = { state: null, source: null };
   /** The far field asked for the index (a page drawing no far field never does). */
   let asked = false;
+  /** The backend's words while it answers `far_cache_building` (null: it does not, or not asked yet). */
+  let building: string | null = null;
   const ready = (async (): Promise<FarNodeSource> => {
     for (;;) {
       const res = await fetch(`${url}/far`, { headers });
       const info = (await res.json()) as FarInfo;
       if (info.ok && info.manifest !== undefined) {
+        building = null;
         await readSea(url, headers, info, sea);
         const m = info.manifest;
         // Baked bricks files open at their level past FAR_BAKED_LEVELS, the liquid channel's past FAR_LIQUID_LEVELS, the gas
@@ -213,7 +217,11 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manif
         inner = regionFarSource({ worldId, grid, footprint, minLevel: m.minLevel, maxLevel: m.maxLevel, levels: m.levels, ...(m.bricks !== undefined ? { bricks: m.bricks.levels } : {}), ...(fine.length > 0 ? { fine } : {}), ...(m.liquid !== undefined ? { liquid: m.liquid.levels } : {}), ...(m.gas !== undefined ? { gas: m.gas.levels } : {}), maxOpen: OPEN_REGION_FILES, open: (level, name) => rangeByteSource(`${url}/far/${folder(level)}/${encodeURIComponent(name)}`, headers, stats) });
         return inner;
       }
-      if (info.error?.code !== 'far_cache_building') throw new Error(info.error?.message ?? `far cache: HTTP ${res.status}`);
+      if (info.error?.code !== 'far_cache_building') {
+        building = null;
+        throw new Error(info.error?.message ?? `far cache: HTTP ${res.status}`);
+      }
+      building = info.error.message;
       await new Promise((ok) => setTimeout(ok, FAR_CACHE_POLL_MS));
     }
   })();
@@ -241,6 +249,8 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, manif
       if (seaOf.state !== sea.state) seaOf = { state: sea.state, source: sea.state === null ? null : farSeaSource(grid, manifest.layout, footprint, regionNames(), sea.state.spec, sea.state.mask) };
       return seaOf.source;
     },
+    building: () => building !== null,
+    buildingWords: () => building,
     opened: () => asked && inner !== null,
   };
 }
