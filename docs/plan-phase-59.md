@@ -512,7 +512,7 @@ checks. Disk: the bench world's cache, kept.
 |---|---|
 | 59.0 | done — three.js 0.187.0 current; 30 s verdict: not the ready timeout (TOP had no ready wait then); demo's timeout names "the far field" while its cache rebuilds (D1550, for the lead); before reading, longest jobs and the 59c.0 quality trace in Results; bench `--folder`/`--pin-quality`/`--switch` |
 | D1550 | fixed — a far cache being built (202 `far_cache_building`: source `building()`) holds no ready (`FarField.holdsReady`; also a refused index, far off, an empty index); one `voxel_far_cache_building` Problem a build; far asked only until first ready; `building` in far metrics/host stats; runtime + HTTP tests, 5fb4b91aa |
-| 59a.1–59a.3 | done — a.1 longest `workerUs` per kind/lane/level, `workerStartUs`; a.2 `voxelWorkerCount` (threads − 3, 1…12), `voxel_workers`, one page budget, editor yields to Play (rules 43–48), 3ad3860d0; a.3 level-0 streaming derives over `JOB_COST_UNITS` cut into the fewest section jobs, swapped whole; mip/node/cover/seam not cut (log) |
+| 59a.1–59a.3 | done — a.1 longest `workerUs` per kind/lane/level, `workerStartUs`; a.2 `voxelWorkerCount` (threads − 3, 1…12), `voxel_workers`, one page budget, editor yields to Play (rules 43–48), 3ad3860d0; a.3 level-0 streaming derives over `JOB_COST_UNITS` cut into the fewest section jobs, swapped whole, b80630e28; mip/node/cover/seam not cut (log) |
 | 59d.1–59d.2 | not started |
 | 59c.0–59c.2 | not started |
 | 59b.1–59b.3 | not started |
