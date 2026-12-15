@@ -141,6 +141,25 @@ The pool stays; what changes is how its work lands on frames.
   three in a worker, the adapter split from the page's UI, input and audio) is **researched only**: a page in §10
   with what would move, what the editor/runtime split allows, and a size. No build in 59 (§7b Q5).
 
+### 3f. Memory budgets from the machine (59m, owner 2026-12-15) — on the memory table (`quality-levels.ts` `memoryEntries`, `memoryBudgetBytes`)
+
+Owner (2026-12-15): raise high's budget, or better, make it follow the memory the machine has rather than a fixed cap.
+Today every GPU budget is a constant a tier (`VOXEL_MATERIAL_POOL_BYTES_BY_TIER`: 1 / 1 / 2 GiB; streamed textures
+`TEXTURE_BUDGET_DEFAULT_MB` 512 MiB at every tier); low's are set from the 8 GB minimum machine (register 2026-11-11),
+medium's and high's were never measured on their hardware. What a page can know: the web gives no GPU memory
+(WebGPU reports none; `navigator.deviceMemory` is coarse and stops at 8); the desktop build's main process can read
+the system's memory and the GPU driver's report (`os.totalmem`, Electron `app.getGPUInfo('complete')`). Design:
+- **The tier's table stays the floor.** The cache-like GPU budgets (streamed textures, voxel materials, far GPU,
+  impostors) scale up from it with one machine figure: `memoryScale` from what the platform reports (desktop: the
+  GPU's dedicated memory where reported, else system memory; web: `deviceMemory` as a hint), between 1 and a ceiling.
+  Budgets that are sizes of fixed windows (fog, sun field, light volume) do not scale.
+- *(Refused by the reviewer, §9 rule 26: no growth by probing; see rules 21–35 for the design as built.)* **Adaptive where nothing is reported:** a pool may grow past its floor in steps while GPU allocations succeed (a
+  WebGPU `out-of-memory` error scope around each grow); one refused grow sets that page's ceiling below it and the
+  pool shrinks to it. Counted in the memory report (`budget`, `scaledFrom`, `refusedGrows`).
+- **A project and a player can lower it** (never raise past what the machine allows): the existing
+  `texture_budget_mb` becomes an upper bound for its row, not the value.
+- With this, 59b.3's quarter slot class is what happens when the scaled budget is full, not the default.
+
 ## 4. Format and protocol additions (add-only; reviewed)
 
 | # | What | Where | Version step |
@@ -172,6 +191,7 @@ read in the one before/after bench reading.
 | 59c.0 | The quality-change trace (§3c), in the decision log. | the trace | 0.25 |
 | 59c.1 | The pool kept across levels: same key nothing; smaller edge capped by the table; larger edge filled in the background. | unit (counting renderer): low → high → low: arrays made once each size, `remakes` 0 on the way down, every frame from the switch has arrays bound (no frame with none), resident textures stay resident | 0.5 |
 | 59c.2 | Precompile only when program keys change; `QUALITY_HOLD_MS`; draws not yet built held by the warmer and built a few a frame. | unit: a shadow map size change asks for no precompile; a light-kind change asks one; frames presented during that precompile after the hold > 0; at most N programs built a frame | 0.5 |
+| 59m | Machine-scaled GPU budgets (§3f): the floor table, `memoryScale` from the platform (desktop shell's GPU/system report, web hint), the desktop shell's two bucketed figures on the URL, a player "texture memory" field for the web, `out-of-memory` as a stop only; `texture_budget_mb` an upper bound (§9 rules 21–35; built after 59b.3 and 59c). | unit: §9 rule 35 | 1 |
 | 59b.1 | One write queue across maps by (tail class, need); writes in row bands within the `voxelMaterialUpload` slice; the detail limit moves at a level's last band. | unit: 10 sets queued → every level ≤ 128² of all 10 written before any larger level; a 4096² level becomes ≥ 4 bands at a 4 MiB frame; the table never points at a level with a band missing | 0.5 |
 | 59b.2 | Grow ahead, copied a few layers a frame, swapped when whole; first array sized from known edges. | unit: a grow from 64 to 128 layers takes ≥ 8 frames of copies at 8 layers a frame, the old array bound until the swap; Play with 41 known 2048² sets makes one array and grows 0 times | 0.5 |
 | 59b.3 | Two slot classes a map (F3), levels by `planMipLevels`, moves between classes by GPU copy. | unit: 200 sets at 4096² under the high budget: the nearest ones (as many as fit) at full edge, the rest at a quarter, 0 at mean only within the near distance while they fit; a set walking away moves class once (hysteresis), its table switching after the copy | 1 |
@@ -187,7 +207,7 @@ at the display cap, recorded beside each other and never gating; the owner's gam
 `voxel-material-pool.ts` (660 lines) grows by 59b: its write queue moves into `voxel-material-writes.ts` first; no file
 passes 2,000 lines and no ratchet unit grows. The worktree, branch and build output are removed after the merge.
 
-**Estimate** (agent time, unmeasured): about 5.5 days. Largest: 59b.3, 59e.1, 59a.2/a.3. Gate time: two or three
+**Estimate** (agent time, unmeasured): about 6.5 days (59m added by the owner). Largest: 59b.3, 59e.1, 59a.2/a.3. Gate time: two or three
 checks. Disk: the bench world's cache, kept.
 
 ## 7. Questions
@@ -208,6 +228,8 @@ checks. Disk: the bench world's cache, kept.
    `ctx.scenes.warm` a game may wait for.
 5. **R5 — the quality hold (§3c).** Default: hold the present at most 500 ms, then draw while held draws are built a
    few a frame. Alternative: never hold; or hold behind a short fade.
+
+6. **R6 — machine-scaled budgets (§3f).** Default: tier table as floor, one `memoryScale` for cache-like GPU budgets, desktop reads the GPU/system report, web adapts by guarded grows. Where the figure lives (page-level, in the memory table), whether a learned ceiling is kept per page only, and whether this replaces the register's 2026-11-11 "budgets from the hardware target" or extends it.
 
 ### 7b. For the owner (what he would notice; the default stands if unanswered)
 
@@ -303,6 +325,67 @@ checks. Disk: the bench world's cache, kept.
       for draws already culled on the GPU. No new private three hooks.
   20. No item builds its own budget, window, derive or queue once 4, 10, 12, 13 apply; `voxel-engine.md` §4/§6 and the
       register row for two classes go in the same commits as the code.
+
+- 2026-12-15 (independent reviewer, §3f / 59m / R6): **approve with changes.** Binding; rules 1–20 stand; the adaptive
+  grow is refused (26). Not checked: which memory fields Electron's `getGPUInfo` returns on the pinned version; how
+  `farGpu` reads its budget.
+  21. Order: 59m after 59b.3 and 59c, before 59e (needs rule 11's background shrink and 59c's change without a
+      rebuild). 59b.3's quarter class is still built and tested at scale 1: the floor machine is the target.
+  22. Only the four cache-like gpu rows scale: `textures`, `voxelMaterials`, `farGpu`, `impostors`. Every page row,
+      every fixed window (`lightVolume`, `sunField`, `fogWindow`, `fogPresence`, `fluidRipples`, `sceneColour`,
+      `voxelWalk`, `surfaceCache`, `probes`) and `undo` never scale in 59. The tier is chosen as today; the scale is
+      independent of it (low on a 16 GB Iris Xe scales too).
+  23. One figure, one function: pure `memoryScale(tier, machine)` and `memoryBudgetBytes(level, id, machine?)` in
+      `quality-levels.ts`; `MEMORY_BUDGET_BY_TIER` stays the frozen floor table (no report = exactly its values).
+      `machine = { systemGiB?, gpuGiB?, gpuClass }`, held once per page beside the quality control, fixed before the
+      first pool is made (`voxel-world-looks.ts` keys the pool on the budget).
+  24. Scale from a target: `gpuTarget(machine)` a share of the machine; scale = clamp((gpuTarget − the tier's fixed gpu
+      rows) / the four rows' floor sum, 1, `MEMORY_SCALE_MAX`) (one constant, start 4). Shared-memory classes
+      (intel-integrated, integrated, mobile, unknown): low's own ratio of system memory (`LOW_MEMORY_BUDGET_MIB.gpu` /
+      8 GiB), so 8 GB gives exactly 1. Discrete: three quarters of reported dedicated memory, else of
+      `DISCRETE_ASSUMED_GIB` (4). Software: 1. `MemoryBudget.target` becomes this for medium and high. Each row also
+      clamped to what it can use (`VOXEL_POOL_MAX_LAYERS` × slot bytes).
+  25. No second budget path: every consumer of a scaled row reads `memoryBudgetBytes` with the page's figure
+      (`game-page.ts` ~1133 and `scene-voxels.ts` ~231 `textureBudgetBytesOf`, `page-memory.ts` ~76 move; check the
+      `farGpu` consumer). The four rows' `*_BY_TIER` constants imported only by `quality-levels.ts` and tests. Report
+      `budget`, `floor`, `scale` (no `refusedGrows`).
+  26. No growth by probing (lazy allocation, overcommit, shared memory, tab killed before a scope fails; the register's
+      rejected "ceiling from that day's measurement"). `out-of-memory` scopes only as a stop signal around the pools'
+      array creations (create, grow, class move): one failure sets the page's scale to 1 and shrinks through rule 11's
+      background path, no dispose. `probeWebGpu`'s validation scope untouched.
+  27. Web figure: `navigator.deviceMemory` (absent → 8) with the page's `deviceGpuClassOf`, nothing else (the web stays
+      near the floor). A player engine settings field "texture memory" (save schema engine fields, like
+      `dynamicResolution`) may raise the scale up to `MEMORY_SCALE_MAX` only when the machine reported nothing; it may
+      always lower.
+  28. Desktop: the main process reports two integers only: `os.totalmem()` rounded down to a power-of-two GiB, and GPU
+      dedicated memory bucketed the same only if a field is verified on the pinned Electron for Windows and Linux (else
+      left out, never guessed or parsed from driver strings). The load never waits on `getGPUInfo`. No GPU name, vendor,
+      driver or serial through the shell.
+  29. Transport: query fields on `GAME_URL` (`?sysmem=16&gpumem=8`) read via `pageSearch()`, clamped and bucketed again
+      on the page; no preload, `contextBridge` or IPC; `webPreferences` unchanged; no `app.json` field, `SHELL_VERSION`
+      stays 2. A web export honours the same fields. Never in a save, a net message or `ctx` (scripts see budgets in
+      `ctx.stats`).
+  30. The sim worker receives nothing (no scaled row lives there).
+  31. The stop after an out-of-memory lives with the page in memory; after a device loss the next start is at scale 1
+      through a `sessionStorage` flag. Never `localStorage` or the save.
+  32. `texture_budget_mb`: no format step. Absent = the machine's budget; present = min(value, machine's). The schema row
+      drops its `default` (keeps min/max); tooltip, manual, `tool-docs` say "upper bound"; a stored 512 behaves as today;
+      a stored value over 512 now gets less where the machine reports nothing (accepted, noted in `migration.md`).
+      `TEXTURE_BUDGET_DEFAULT_MB` stays the `textures` floor.
+  33. With 8, 10, 11: the scale only changes the bytes given to `voxelPoolSlots` and `planMipLevels`; one planner, two
+      classes, same units; transient arrays count inside the scaled `voxelMaterials`; Play and exports make the array
+      once at its final count behind ready. Test: scaled gpu sum + largest transient ≤ `gpuTarget`.
+  34. Register: extend, do not replace. Keep 2026-11-11 (the floor) and the "ceiling from that day's measurement —
+      rejected" row; add 2026-12-15: "Above the floor, the cache-like GPU budgets (textures, voxel materials, far GPU,
+      impostors) follow the machine's reported memory by the floor's own share; fixed windows never scale; never grown
+      by allocating until refusal; a project or a player may lower." `voxel-engine.md` §4/§6 in the same commit.
+  35. Tests (replace 59m's "refused grow" case): `quality-levels.test.ts` no report = the floor table row for row; a
+      matrix 8/16/32/64 GiB × every GPU class × tier: non-scaled rows byte-identical, the four rows ≥ floor and ≤
+      `MEMORY_SCALE_MAX` × floor, monotonic in memory, gpu sum ≤ target, shared 8 GiB exactly 1, a project bound lower
+      wins and a higher does not raise; looks/pool: a 24 GiB discrete report gives more slots at high with the same
+      arrays and units, a fake device scope `out-of-memory` → one shrink to the floor, `pools` unchanged; desktop-shell
+      Node test: the URL carries only the two bucketed integers, nothing when unknown; a check that no file outside
+      `quality-levels.ts` imports the four rows' tier constants.
 
 ## Progress
 
