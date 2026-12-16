@@ -78,6 +78,21 @@ detail. Copies have no ids, colliders or scripts.
   each draw may draw, and the vertex stage places every copy, picks its level
   and thins it (no fade, no hysteresis per copy). The page does no work per copy
   to draw either way.
+- **What a set costs**: a frame pays for the sets some pass needs, not for every
+  set in the scene. A set's draws are left out while the view sees none of its
+  chunks and, for a set that casts (`castShadow`), none lies where the sun's
+  shadow maps reach (about the shadow square round the camera); such a set is not
+  picked in compute either. So a scene of hundreds of sets over kilometres costs
+  about what the sets in and near the view cost (a bench of 300 sets, ten in view:
+  35 ms of page frame before, 5.4 ms after). Each set still holds its model and
+  copies while its scene is loaded.
+- **Draw end**: in a scene with one voxel world, a set's copies end by their size
+  as the world's large plants do: a copy fades out (the last share dithered)
+  where its model's largest extent times its scale falls under the tier's far
+  error, never inside the detail ring nor past the band's end. Nothing is drawn
+  past it (an impostor set draws its impostors out to it); a landmark meant to be
+  seen from far is stamped into the voxels. A scene without a voxel world has no
+  end beyond the model's own cull size.
 - **Levels of detail and density**: each block of up to 64 copies draws
   one level of the model for all its copies, picked at its centre for the
   copies' mean size (against the model's switch points: [Levels of detail](assets.md#levels-of-detail)); **Level per copy**

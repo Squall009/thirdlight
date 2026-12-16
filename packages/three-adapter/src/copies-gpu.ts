@@ -404,6 +404,8 @@ export class GpuCopySet {
   private readonly rowsSource: CopyRowsSource;
   /** The farthest a model's point lies from its origin at scale 1 (most detailed level). */
   private readonly reach: number;
+  /** The sphere round all of its blocks (the set's frame). */
+  private readonly bounds = new THREE.Sphere();
   /** The model's sphere around its centre (scale 1), which the culled-instance table tests each copy with. */
   private readonly sphere: ReturnType<typeof modelSphereOf>;
   /** Where its copies end by the model's size (null: no end), and the band it was worked out from. */
@@ -708,6 +710,7 @@ export class GpuCopySet {
     }
     if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3());
     const sphere = box.getBoundingSphere(new THREE.Sphere());
+    this.bounds.copy(sphere);
     for (const d of this.draws) {
       d.geometry.boundingBox = box.clone();
       d.geometry.boundingSphere = sphere.clone();
@@ -796,6 +799,16 @@ export class GpuCopySet {
     // Drawn as the table's rows, every copy picks its own level (in compute): the page only hides the draws no copy
     // can reach now (a level and its neighbours, for the project's hysteresis and a fade under way).
     const rows = this.table !== null;
+    if (this.wholeUnneeded(view, w, ws)) {
+      // No pass can need any of it (the view sees none of it, no cast of it reaches the key light's maps, or it lies
+      // wholly past its end): its draws hidden at the cost of one sphere, whatever its blocks.
+      for (const list of this.lists) {
+        list.nView = list.nCand = list.nAll = 0;
+        list.copiesInView = 0;
+      }
+      for (const d of this.draws) d.mesh.visible = false;
+      return false;
+    }
     const perCopy = this.perCopy;
     if (!perCopy) this.pickBlockLevels(w, ws, toDistance);
     // Each block once: its nearest and farthest metres from the eye, whether the view sees it, whether it lies wholly
@@ -902,6 +915,25 @@ export class GpuCopySet {
     // take casters; drawn by the vertex stage, every candidate, and every block for a cached static map).
     for (const d of this.draws) d.mesh.visible = d.list.nView > 0 || (d.mesh.castShadow && (d.list.nCand > 0 || (!rows && d.list.staticAll && d.list.nAll > 0)));
     return changed;
+  }
+
+  /**
+   * Whether no pass needs any of the set for `view` (its world matrix `w`, scale `ws`), from its bounding sphere alone:
+   * wholly past the end of its largest copy, or unseen by the view while none of its draws casts or the sphere lies
+   * where the key light's maps take no casters.
+   */
+  private wholeUnneeded(view: CullView, w: ArrayLike<number>, ws: number): boolean {
+    const b = this.bounds;
+    const cx = w[0]! * b.center.x + w[4]! * b.center.y + w[8]! * b.center.z + w[12]!;
+    const cy = w[1]! * b.center.x + w[5]! * b.center.y + w[9]! * b.center.z + w[13]!;
+    const cz = w[2]! * b.center.x + w[6]! * b.center.y + w[10]! * b.center.z + w[14]!;
+    const r = b.radius * ws;
+    const e = this.end;
+    if (e !== null && e.perScale > 0 && Math.hypot(cx - view.eye[0]!, cz - view.eye[2]!) - r > e.max) return true;
+    if (view.camera === null || view.side(cx, cy, cz, r) !== SphereSide.Outside) return false;
+    const cover = view.shadowCover;
+    if (!this.draws.some((d) => d.mesh.castShadow)) return true;
+    return cover !== null && Math.hypot(cx - view.eye[0]!, cy - view.eye[1]!, cz - view.eye[2]!) - r > cover.across && acrossLight(cover, cx, cy, cz) - r > cover.across;
   }
 
   /** The per-block arrays a cull fills (kept between frames: no garbage per frame). */

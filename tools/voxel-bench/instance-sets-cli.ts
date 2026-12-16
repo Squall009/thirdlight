@@ -3,9 +3,9 @@
  * sets cost a page frame when few of them are in view: a staging project from the 3D starter whose scene holds
  * `--sets` instance sets of `--models` generated models (each three authored levels of two materials), one set a model
  * a tile, spread round-robin over a square of 256 m tiles (8 × 8: about 2 km across) north of the origin, `--copies`
- * copies each scattered over its tile. The scene's own camera stands in the first row of tiles looking south, out of
- * the square: the view holds the two tiles' sets before it (about ten) and every other set is behind it. The player is
- * taken out, so that camera is the view.
+ * copies each scattered over its tile, each set casting the key light's shadow. The scene's own camera stands in the first row of tiles looking south, out of
+ * the square: the view holds the two tiles' sets before it (about ten) and every other set is behind it. The player and
+ * its follow camera are taken out, so that camera is the view; a set made twice by a run that stopped is taken out.
  *
  * Made once and kept on staging's data root (a later run finds the sets and changes nothing); `play-start --project
  * bench-instance-sets --world ground --render-cpu N` then reads a Play of it.
@@ -77,9 +77,24 @@ async function main(): Promise<void> {
     console.log(`made ${PROJECT}`);
   }
   const query = async (op: string, a: Record<string, unknown>): Promise<Record<string, unknown>> => (await b.api('commands', { op, projectId: PROJECT, args: a })).json;
-  const scene = (await query('queryScene', { sceneId: 'scene-main' }))['scene'] as { entities: Array<{ id: string; name: string; components: Record<string, unknown> }> } | undefined;
-  const entities = scene?.entities ?? [];
-  const have = entities.filter((e) => e.name.startsWith(SET_NAME)).length;
+  // The scene as stored (read only: every change below goes through the commands).
+  const entities = (JSON.parse(readFileSync(join(PROJECT_DIR, 'scenes', 'scene-main.json'), 'utf8')) as { scene: { entities: Array<{ id: string; name: string; components: Record<string, unknown> }> } }).scene.entities;
+  // The view: the scene's camera alone (no player, no follow camera), in the first row of tiles, looking south and a little down.
+  for (const e of entities) if (e.name === 'Player' || (e.components['virtualCamera'] as { rig?: string } | undefined)?.rig === 'follow') await b.command('deleteEntity', { entityId: e.id });
+  const pitch = (-12 * Math.PI) / 180;
+  await b.command('setTransform', { entityId: 'cam-main', transform: { position: [0, 30, 140], rotation: [Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2)], scale: [1, 1, 1] } });
+  // Each set once (a set made twice is taken out), every one casting the key light's shadow.
+  const names = new Set<string>();
+  for (const e of entities.filter((x) => x.name.startsWith(SET_NAME))) {
+    if (names.has(e.name)) {
+      await b.command('deleteEntity', { entityId: e.id });
+      continue;
+    }
+    names.add(e.name);
+    const inst = e.components['instances'] as Record<string, unknown>;
+    if (inst['castShadow'] !== true) await b.command('setComponent', { entityId: e.id, component: 'instances', value: { ...inst, castShadow: true } });
+  }
+  const have = names.size;
   if (have >= SETS) {
     console.log(`${PROJECT}: ${have} sets already there (kept)`);
     return;
@@ -101,11 +116,6 @@ async function main(): Promise<void> {
     if (id === undefined) throw new Error(`model ${i} was not imported`);
     modelIds.push(id);
   }
-  // The view: the scene's camera alone (no player, no follow camera), in the first row of tiles, looking south and a little down.
-  const player = entities.find((e) => e.name === 'Player');
-  if (player !== undefined) await b.command('deleteEntity', { entityId: player.id });
-  const pitch = (-12 * Math.PI) / 180;
-  await b.command('setTransform', { entityId: 'cam-main', transform: { position: [0, 30, 140], rotation: [Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2)], scale: [1, 1, 1] } });
   for (let s = have; s < SETS; s++) {
     const tile = s % (SIDE * SIDE);
     const tx = (tile % SIDE) - SIDE / 2;
@@ -125,7 +135,7 @@ async function main(): Promise<void> {
     const published = await b.api('content/buffers', { stageId });
     const digest = published.json['digest'];
     if (typeof digest !== 'string') throw new Error(`buffer: ${JSON.stringify(published.json).slice(0, 300)}`);
-    await b.command('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: `${SET_NAME} ${s}`, transform: { position: [0, 0, 0] }, components: { instances: { asset: { assetId: modelIds[s % MODELS]! }, buffer: digest, count: COPIES } } });
+    await b.command('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: `${SET_NAME} ${s}`, transform: { position: [0, 0, 0] }, components: { instances: { asset: { assetId: modelIds[s % MODELS]! }, buffer: digest, count: COPIES, castShadow: true } } });
     if (s % 50 === 0) console.log(`set ${s}`);
   }
   console.log(`${PROJECT}: ${SETS} sets of ${COPIES} copies, ${MODELS} models, over ${SIDE} × ${SIDE} tiles of ${PLANT_TILE_M} m`);
