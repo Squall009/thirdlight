@@ -194,7 +194,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 23. **59 Streaming without hitches** (owner, 2026-12-15; plan `docs/plan-phase-59.md`, APPROVED 2026-12-15 with its §7b defaults): TOP's W12–W16. DONE + merged + deployed 2026-12-15 (ac511bc3); D1553 (quality holds give up at 3 s on this host) open.
 24. **Fix batches 8a and 8** (owner, 2026-12-16; `docs/briefs/fixes-8.md`, triage `docs/briefs/gap-triage-2026-12-16.md`): TOP's W19 (8a, a01f8ead), W17, S1, W20-A (8, df573f97): DONE + merged + deployed 2026-12-16.
 25. **60 Instance sets by tile** (owner, 2026-12-16; `docs/plan-phase-60.md`): TOP's W20-B and set impostors. DONE + merged + deployed 2026-12-16 (8c1526cd).
-26. **61 Crowd drawing** (TOP W18): hold for the owner after 60.
+26. **Fix batch 9** (owner, 2026-12-16; `docs/briefs/fixes-9.md`): building a large world fast: a materials image in the heightmap import, a whole-world column check (`queryVoxels {columns}`); W21 declined. DONE + merged + deployed 2026-12-16 (59c5a865).
+27. **61 Crowd drawing** (TOP W18): hold for the owner.
 - **Held by the owner 2026-12-12**: G33 curved/tapered construction. **55 Worlds and content on demand: not
   needed (owner 2026-12-13)**: a web export already fetches each region file from its server only when the camera
   first reaches it, so a player downloads what they visit and a published change costs only the changed files; a whole-

@@ -82,6 +82,25 @@ scene, GPU or desktop build is unverified here; this host's readings are a basel
   objects walked 5,547 → 669; with every set let go the empty holders cost nothing measurable. One of two flight runs
   hitched under heavy host load (unconfirmed as ours); please report `late` and frame times on scene-garner.
 
+## Fix batch 9 (deployed 2026-12-16, `59c5a865`): building a 4 km world fast — check and close
+
+- **One import for the whole map.** `importHeightmap` (and the heightmap start of `createVoxelWorld`) takes the
+  whole 8,192² image at 0.5 m in one call; no need to cut it into tiles. Bench on a synthetic 4×4 km map: 130–141 s
+  for the import with materials, then 246–370 s for the far cache and the sea flood (your run: ~3.5 h). A tile
+  re-import is ~33 s plus ~35 s of far rebuild.
+- **Materials in the same import:** `materials: {image, depth?}`. The image is the heightmap's size (nearest pixel
+  otherwise), one u16 material id per pixel (your ids 50–91 as they are); 0 means the import's `material`. Each
+  column's top `depth` metres (default 4 m, 0.5–32 m) take the pixel's material, below it `material`; a cliff taller
+  than `depth` shows `material` in its face. Errors: `materials_unreadable`, `materials_size`, and
+  `materials_layered` (a layered world refuses it). The answer counts columns per material. Your PAINT_BLOCK
+  fills and per-material imports can go. Sea-only tiles belong in the same image (their height under sea level).
+- **The check:** `queryVoxels {columns: {min, max, step}}` returns per column height (f32), cell (i16), material
+  (u16), role, shape, over (u8) and water (f32) as base64 channels, up to 1,048,576 columns a call (MCP: 16,384).
+  Whole map 74 s in 64 calls; a 512² tile 0.1–0.4 s. `over === 12` replaces your barrier read. Known gap (D879):
+  it does not read the sea yet, so `water` is 0 on sea-only columns.
+- **W21 declined** (owner): a sea drawn past the region files has no voxels under it: no sea bed, no collision.
+  Put the sea's area in the heightmap instead (one import, see above).
+
 ## Next
 
 - **W18 (crowd drawing):** phase 61, held by the owner until your next fix list is seen.
