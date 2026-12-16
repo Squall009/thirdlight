@@ -44,8 +44,9 @@
  * plant-tiles.ts) and the tiles the feed names again, an export its catalog's
  * world row whole.
  */
-import { copyRotation, dressingSpeciesRule, INSTANCE_FLOATS, PLANT_TILE_M, plantTileKey, plantTileOf, type ResolvedVoxelDraw, type ScatterCell, type ScatterRule, type ShippedPlant, type VoxelCoverTable } from '@thirdlight/project-model';
+import { copyRotation, dressingSpeciesRule, INSTANCE_FLOATS, objectDrawEndBand, PLANT_TILE_M, plantTileKey, plantTileOf, type ResolvedVoxelDraw, type ScatterCell, type ScatterRule, type ShippedPlant, type VoxelCoverTable } from '@thirdlight/project-model';
 import { plantTileDistance } from '@thirdlight/voxel';
+import type { CopyBandEnd } from './copies-gpu';
 import { copyPresenceAt, copyPresenceWord } from './copy-rows-rule';
 import { modelDrawnAt, type VoxelDrawnLevels } from './stamped-draw-cut';
 import type { BandCopies, ScatterBand } from './stored-scatter';
@@ -166,8 +167,12 @@ const RECHECK_M = 0.25;
 
 /** The band a world's plants draw with (their end by size, the band's end, the dither's share). */
 function bandOf(draw: ReturnType<PlantLevelMask['draw']>): ScatterBand | null {
-  if (draw === null) return null;
-  return { end: { metresPerSize: draw.pixelsPerRadian / draw.farErrorPixels, min: draw.detailM, max: draw.bandEndM, share: draw.fadeBandShare, fadeS: draw.fadeS } };
+  return draw === null ? null : { end: drawEndBand(draw) };
+}
+
+/** Where a world's large plants and instance sets end by their size (`objectDrawEndM`), the last share dithered out. */
+export function drawEndBand(draw: Pick<ResolvedVoxelDraw, 'bandEndM' | 'detailM' | 'pixelsPerRadian' | 'farErrorPixels' | 'fadeBandShare' | 'fadeS'>): CopyBandEnd {
+  return { ...objectDrawEndBand(draw), share: draw.fadeBandShare, fadeS: draw.fadeS };
 }
 
 export class VoxelPlants {

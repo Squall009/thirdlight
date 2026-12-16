@@ -14,6 +14,7 @@ import { ANIMATION_MAX_DELTA_SECONDS, type AnimationRoleView } from './animation
 import { createAnimatorPlayer, type AnimatorPlayer, type AnimatorPoseLike } from './animator-player';
 import { modelRefsOf } from './entity-refs';
 import type { AdapterError } from './errors';
+import type { CopyBandEnd } from './copies-gpu';
 import type { MaterialLibrary } from './material-library';
 import { createModelsRealization, type ModelsRealization, type ModelsSettledResult } from './models';
 import { PartWritesSync, type PartWritesLike } from './part-writes';
@@ -27,6 +28,8 @@ export interface AdapterModelsHost {
   /** An object's material mapping as worn now (null: none), and its graph materials' values. */
   entityMaterials(entityId: string): Readonly<Record<string, string>> | null;
   entityMaterialParams(entityId: string): ReturnType<typeof import('./entity-refs').materialParamsOf>;
+  /** Where an instance set's copies end by their size now (null: no end). */
+  instanceEnd(entityId: string): CopyBandEnd | null;
   /** Copies dragged in place: the shadowed lamps near them draw their maps again. */
   copiesMoved(spheres: Parameters<NonNullable<Parameters<typeof createModelsRealization>[0]['copiesMoved']>>[0]): void;
   /** Painted again in place: batches and merged cells take the new paint. */
@@ -85,6 +88,7 @@ export class AdapterModels {
       viewFor: (entityId) => this.viewFor(entityId),
       lodTuning: graph.lodTuning,
       copiesMoved: (spheres) => host.copiesMoved(spheres),
+      instanceEnd: (entityId) => host.instanceEnd(entityId),
       onRepainted: (entityId: string) => host.repainted(entityId),
       onAttached: (entityId: string, root: THREE.Object3D) => host.attached(entityId, root),
     });

@@ -299,7 +299,7 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
     out['readinessBefore'] = (series as Array<{ t: number; ready?: unknown; readiness?: unknown }>).filter((x) => x.ready !== true).slice(-3).map((x) => ({ t: x.t, readiness: x.readiness }));
   }
   const digest = (await b.api(`play/${psid}/diagnostics`, { sections: ['profile', 'watchdog'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as Record<string, any> | undefined;
-  out['digest'] = digest === undefined ? null : { queues: digest['profile']?.counters?.queues ?? null, spikes: digest['profile']?.spikes ?? null, overBudget: digest['profile']?.overBudget ?? null, watchdog: digest['watchdog'] ?? null };
+  out['digest'] = digest === undefined ? null : { queues: digest['profile']?.counters?.queues ?? null, spikes: digest['profile']?.spikes ?? null, overBudget: digest['profile']?.overBudget ?? null, copyRows: digest['profile']?.counters?.copyRows ?? null, watchdog: digest['watchdog'] ?? null };
   const runtimeText = JSON.stringify((await b.api(`play/${psid}/diagnostics`, { sections: ['runtime'] }).catch(() => ({ json: {} }))).json);
   out['readyTimeout'] = /scene_ready_timeout|was not ready \d+ s after it loaded[^"]*/.exec(runtimeText)?.[0] ?? null;
   // The programs drawn frames built after the scene was ready, by material and pass (the adapter's count; the aim is none).

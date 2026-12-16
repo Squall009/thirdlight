@@ -42,6 +42,7 @@ import { selectSceneLights, type SceneLightEntry, type SceneLightKind, type Scen
 import { sceneShadowsOf, type StaticShadowRevision } from './shadow-casters';
 import { sunShadowed, type SunShadowed } from './voxel-sun-field';
 import { textureHolds } from './texture-holds';
+import type { ShadowCover } from './view-cull';
 import { markProbeHeld } from './probe-lighting';
 import {
   isLayeredLight,
@@ -117,6 +118,8 @@ type KeyRec = {
   readonly cached: CachedShadowNode | null;
   /** Its shadow node's march past the map over a voxel world's sun heights (null: no shadow). */
   readonly sun: SunShadowed | null;
+  /** Where its maps took casters from at the last follow (null: not followed yet, or no shadow). */
+  cover: ShadowCover | null;
 };
 
 /** A light's authored masks under the ones a script wrote (`w`; absent: none). */
@@ -166,6 +169,8 @@ export interface SceneLights {
    * the camera (a voxel world's top solid cell there), else the plane y = 0.
    */
   followCamera(camera: THREE.Camera): void;
+  /** Where the key light's shadow maps take casters from since the last {@link followCamera} (null: no key light shadow). */
+  keyShadowCover(): ShadowCover | null;
   /**
    * Before a frame: the shadow map on when a light casts one, and the key
    * light's capability probe (true: this frame is the probe).
@@ -228,6 +233,8 @@ function followKeyLight(r: KeyRec, scene: THREE.Scene, camera: THREE.Camera, d: 
   light.position.copy(followCentre).addScaledVector(followDir, -SHADOW_PROFILE.distance);
   light.target.updateMatrixWorld();
   r.cached?.follow(followPoint, followCentre, followDir);
+  // Square maps: their farthest texel across the light lies a half side times √2 from the followed point.
+  r.cover = r.light.castShadow ? { point: [followPoint.x, followPoint.y, followPoint.z], direction: [followDir.x, followDir.y, followDir.z], across: Math.SQRT2 * (r.cached?.coverHalf() ?? r.plan.halfExtent) } : null;
   r.sun?.follow(followCentre, followDir, r.plan.halfExtent, SHADOW_PROFILE.distance);
   // The map holds casters as far toward the sun as its near plane, which lies this far across from its centre.
   const across = Math.hypot(followDir.x, followDir.z);
@@ -396,7 +403,7 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
       sun = sunShadowed(withContactShadows(cached ?? shadow(light, light.shadow)));
       (light.shadow as { shadowNode?: unknown }).shadowNode = sun.node;
     }
-    return { id, light, authored: l, settings, plan, outcome, directionNow: null, cached, sun };
+    return { id, light, authored: l, settings, plan, outcome, directionNow: null, cached, sun, cover: null };
   };
   /** The shadow state follows the key light (a scene with a shadow-casting sun turns shadows on; the probe runs for it). */
   const applyKeyShadow = (): void => {
@@ -563,9 +570,9 @@ function releaseLight(entityId: string): void {
       for (const [id, r] of switchable) cb(id, r.kind, r.light, r.kind === 'directional' ? (keyDirectionOf(directionals.get(id) ?? null) ?? null) : null);
     },
 
-    followCamera(camera: THREE.Camera): void {
-      if (keyRec !== null) followKeyLight(keyRec, o.scene, camera, keyDirectionOf(keyRec) ?? [0, -1, 0]);
-    },
+    followCamera: (camera: THREE.Camera): void => void (keyRec !== null && followKeyLight(keyRec, o.scene, camera, keyDirectionOf(keyRec) ?? [0, -1, 0])),
+    keyShadowCover: () => (keyRec !== null && !shadowsUnsupported && keyRec.light.castShadow ? keyRec.cover : null),
+
 
     beforeFrame(renderer): boolean {
       // The static casters' changes this frame go to the key light's cached map (none: they are forgotten).

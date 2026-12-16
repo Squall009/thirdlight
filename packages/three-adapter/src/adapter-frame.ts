@@ -506,7 +506,9 @@ export class AdapterFrame {
       p.scene.updateMatrixWorld();
       if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     }
-    // Then what each batch, chunk and merged cell has in view leads its draw, and what moved is handed on.
+    // Then what each batch, chunk and merged cell has in view leads its draw, and what moved is handed on (copy sets
+    // keep their casters where the key light's maps, followed to this camera above, take them).
+    viewCull.view.setShadowCover(p.lights.keyShadowCover());
     viewCull.update(camera);
     level.movers.update();
     p.isolation.sweep();
