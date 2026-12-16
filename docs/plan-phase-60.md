@@ -150,7 +150,7 @@ Unit tests in Node at the boundary each item changes; counts, never time.
 
 | Item | State |
 |---|---|
-| 60.0 | open |
+| 60.0 | done — three r187 is npm's latest (nothing to assess); D1600–D1649 reserved; before at low, 30 Hz: all 300 sets and 30 models resident fixed or flying, fixed view 5.6–6.4 ms page, 5,547 objects walked; 150 m/s flight 7.4–8.4 ms, 0–2 frames over 43 ms (§9); bench `--fly`, d5e5b81de |
 | 60.1 | open |
 | 60.2 | open |
 | 60.3 | open |
@@ -159,9 +159,36 @@ Unit tests in Node at the boundary each item changes; counts, never time.
 | 60.6 | open (set impostors, §7b) |
 | 60.7 | open (docs; was 60.6) |
 
+Builders' calls (one line each):
+
+- 60.0: three.js check (2026-12-16): npm's latest `three` is 0.187.0, the pinned version; no newer release, nothing to assess.
+- 60.0: the flight is the bench's own: `instance-sets-cli --fly` gives the scene camera a behaviour that holds its pose
+  until the debug command `fly`, then flies x 0, 30 m up, z 140 → 2,198 m at 150 m/s looking north (12° down);
+  `play-start --fly fly` sends it twice (page frames alone, then with the render CPU counted). `flight-camera.ts`'s
+  line is the 8 km world's and needs a coverage path, so it is not reused; `publishCameraBehaviour` takes the camera's name.
+
 ## 9. Results
 
-None yet.
+**Before (60.0, `phase-60` at c0bf9a4b6).** Staging, `run.mjs instance-sets --fly` (the 300 sets kept), then
+`play-start --project bench-instance-sets --world ground --quality low --plays 1 --render-cpu 60 --fly fly`, 1280 × 720,
+30 Hz cap, one play, in a 10G scope; host load 6–8 (shared). Two runs; the second's numbers (the first read the
+profiler's short ring only, now read on from a cursor).
+
+| | fixed view (first row, looking out) | 150 m/s flight across the 8 × 8 tiles (16 s) |
+|---|---|---|
+| sets resident (copies ÷ 20) | 300 of 300 | 300 of 300 at every 2 s sample |
+| model assets resident | 30 of 30 | 30 of 30 |
+| copies in view | 40 | 0–69 |
+| page frame (profiled, no wrappers) | 5.6–6.4 ms | 8.4 ms mean, worst 51.9 ms; 7.4 ms, worst 25.5 ms with the render CPU counted |
+| frames over the interval + 10 ms (43.3 ms) | — | 2 of 484; 0 of 496 |
+| objects walked a frame (all passes) / of them hidden | 5,547 / 5,352 | 3,875 / 3,683 mean, 7,329 at most |
+| draws a frame | 125 | 143 |
+| levels of detail and culling span | 1.0–1.1 ms (8.3's) | 1.4–1.6 ms |
+| browser memory: GPU driver-resident / renderer processes' RSS | 449 MiB / 1,288 MiB | 466 MiB / 1,241 MiB after |
+
+Every set and model is held whatever the view: the residency 60.4 builds has all of it to take away. Worst flight
+frames were the levels of detail and culling (15.5 ms) and the first render pass (15.3 ms) in one frame. Data:
+`~/.cache/thirdlight-voxel-bench/p60/before2.json`.
 
 ## 10. Left out
 
