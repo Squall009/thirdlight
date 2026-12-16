@@ -1,0 +1,140 @@
+# Plan — phase 60: instance sets loaded by tile
+
+**Status: PROPOSED 2026-12-16; owner approved building it through (register 2026-12-16); format questions to the
+independent reviewer.** Written from a read of `phase-60` at `766341a93` (fix batch 8 merged and deployed). TOP
+Reborn's W20, second half (W20-B); the reviewer's rules T11 and T12 and the W20-B answers in
+`docs/briefs/gap-triage-2026-12-16.md` are binding. Lean run rules (owner 2026-12-10): one `tools/gate.sh check`
+before the merge; no close review, acceptance page, pictures or perf rounds. After it the work holds for the owner
+before 61.
+
+## 1. Where this comes from
+
+TOP builds its 4 × 4 km map as one scene: about 5,600 instance sets, one a model a 256 m tile
+(`top-reborn-client/docs/engine-gap.md` W20; `tools/build/garner.mjs:202`, each set a child of a plain group, made by
+`createEntities`). Today every set's model and buffer load with the scene and stay. Fix batch 8 (8.3, W20-A) made a
+set cost a frame only when some pass needs it (35.1 → 5.4 ms on the 300-set bench); what is left is residency: the
+models and buffers of far sets, and the walk over their hidden draws (`docs/perf-recommendations.md` row 60). Past a
+set's draw distance the game's choice stands (register 2026-12-16): stamped into the voxels, impostors held as far as
+they draw, or nothing. TOP's acceptance: model assets resident only for sets in reach; a 2 km walk with no frame over
+its interval plus 10 ms while sets load and leave.
+
+Expected size: about 3 days (§5).
+
+## 2. What the read found
+
+| Fact | Where | What it means here |
+|---|---|---|
+| A set attaches when its model and buffer are both ready; built as a copy set under its entity's holder | `three-adapter/src/models.ts:1023-1045` | Hold and release are already two calls: attach / `disposeInstanceSet` |
+| Every set's model is held and its buffer read at the realization's start and at `addEntities`; the buffers kept while any set or hold names them | `models.ts:1296-1306`, `:1441-1455`, `:1212-1232` | Residency changes *when* these run, not how |
+| The start's model holds gate `settled()`; the present is held until it settles | `models.ts:750`, `:927-931`; `adapter-models.ts:98-100`; `adapter-frame.ts:326` | A tiled set must stay out of this gate ("sets never hold ready") |
+| A scene prepared ahead holds every set's model and buffer | `scene-preparation.ts:55-57` | Tiled sets left out there too |
+| A set's end: its scene's one voxel world's band by size (`objectDrawEndBand`), asked each cull; the whole-set test uses the band's max | `adapter.ts:92-98`, `:238`; `stamped-draw-cut.ts:224`; `copies-gpu.ts:340`, `:925-937`; `project-model/src/voxel-draw.ts:135-146` | The hold distance reuses this; a scene with no one world has no end (null) |
+| The model's size is known only once loaded (`copies-gpu.ts` from its meshes); the import box (`metrics.bounds`) is in the asset record but not in the rows the page reads | `copies-gpu.ts:461-472`; `project-model/src/types-v2.ts:346`; `models.ts:98-122` | Before a model loads, a set's end is the band's max (§3, R2) |
+| The plant tiles: `PLANT_TILE_M` 256, read-ahead `PLANT_TILE_MARGIN_M` 32, held to reach + 2 × margin, stale answers dropped by sequence; keyed by world with one reach a world, payload `ShippedPlant` | `voxel/src/plant-tiles.ts:23`, `:26`, `:90-104`, `:142` | The grid and the hold rule are general; the reader's key, reach and payload are plant-shaped (60.1) |
+| `InstancesComponent`: no box; validator keys, canonicalizer field by field, command field order | `project-model/src/types-v3.ts:56-87`; `scene-v3.ts:291`, `:1517-1535`; `commands/src/v3.ts:49` | `bounds` is added in all three (T12) |
+| Every command result whose set has a new buffer or count is checked against the stored blob at commit (setComponent, createEntity/-ies, paintInstances, undo, redo) | `workspace/src/command-v4.ts:318-327`; stroke `:228-240`; paint follows `:242-247` | The one place the backend reads every buffer a command writes |
+| Buffers are published by digest; exports ship each as `content/sha256/<digest>`, read on demand through the closure's verified read | `backend/src/content.ts:1232`; `game-host/src/scene-catalog.ts:104-111`; `game-page.ts:410` | No export or protocol change: a buffer is already fetched when asked |
+| Memory budgets: `sceneObjects` is a scene document's bytes (32 MiB), not what is drawn; no reader counts sets | `shared/src/resident-bytes.ts:15`; `project-model/src/quality-levels.ts:799`, `:951` | Sets need a budget id of their own (R5) |
+| A model shown later is warmed with the present held; a hidden warm (draws hidden until built, frames presenting) exists | `program-warmer.ts:156`; `quality-programs.ts:88` | An arriving set is warmed hidden, never holding the present |
+
+## 3. The design (foundations: §6 row 6 the culled-instance table, row 7 budget table and profiler; the plant tiles)
+
+- **What is tiled.** A set is tiled when it has `bounds`, its scene has an end for it (`instanceEnd` non-null), and
+  neither it nor an ancestor moves by itself (R3). Every other set loads whole, as today, and keeps today's gates.
+- **Its tiles.** The set's local box through its holder's world matrix gives a ground rectangle; its tiles are the
+  `PLANT_TILE_M` squares that rectangle covers. A tile index (tile key → sets) is built at `addEntities` and updated
+  at a focus for a set whose holder's world matrix changed (a 16-float compare). This is the culler bucket 8.3 left
+  to 60: a set not held has no draws, so the culler and three's walk never meet it.
+- **Held while** its nearest tile is within its end plus `PLANT_TILE_MARGIN_M` (32 m); let go past its end plus twice
+  that (the plant reader's rule, one definition after 60.1). **Its end** = `objectDrawEndM` of its model's size times
+  `bounds.scale` on its world's band; before the model's size is known on the page, the band's max (R2). No project
+  radius, no per-set reach.
+- **Focus** once a frame from the view camera's eye; only tiles within the largest end plus twice the margin are
+  visited, plus the held sets (for release). Holding = today's `holdAsset` + `ensureBuffer`, attach when both are in;
+  release = `disposeInstanceSet`, the entity's model holder released, the buffer dropped when nothing names it. An
+  answer for a set let go meanwhile is dropped (today's `bufferInUse` rule).
+- **Never holds ready.** Tiled sets are outside the start gate (`initial`) and `prepareScene`; ready and the ground
+  never wait on them. An arriving set's draws are warmed hidden (`hiddenWarmDraw`), drawn once built.
+- **Counted.** `residentBytes` reader under a new `instanceSets` budget (R5): held buffers' bytes plus the built sets'
+  copy rows; diagnostics `renderer.lod.instances.sets` = `{total, tiled, held, whole, late}` (`late`: a set attached
+  while already inside its end, the pop counter).
+- **Editor and Play alike** (one realization); the editor's camera is the focus. Copy editing already reads a buffer
+  over HTTP when the page has none (`useSceneEditing.ts:176`).
+
+## 4. Format additions (add-only)
+
+| # | What | Where | Version step |
+|---|---|---|---|
+| F1 | `instances.bounds = {min:[x,y,z], max:[x,y,z], scale}`: the box of the copies' positions in the set's frame and the largest scale component of any copy; written by the backend wherever a command writes the set (new buffer or count, or bounds absent), equal to the buffer's | `types-v3.ts`, `scene-v3.ts` validator and canonicalizer (field by field), `commands/v3.ts` field order, `command-v4.ts` | none: absent = loads whole |
+| F2 | `instanceSets` memory budget id (a reading, never a cap) | `shared/resident-bytes.ts`, `quality-levels.ts` table | none: constants |
+| F3 | Diagnostics `instances.sets` | adapter diagnostics, `tl_diagnostics` | none |
+
+No change to buffers, exports, the manifest, the closure or the scan: buffers are already separate digest files read
+on demand.
+
+## 5. Items (the contract)
+
+Unit tests in Node at the boundary each item changes; counts, never time.
+
+| Item | Builds | Proven by | Days |
+|---|---|---|---|
+| 60.0 | **Opening.** three.js check (npm's latest is the pinned 0.187.0: nothing to assess); `df -h /`; D1600–D1649 reserved for `phase-60`; the "before": `run.mjs instance-sets` then `play-start --project bench-instance-sets --world ground --render-cpu 60` at low, fixed view and a flight of the scene camera across the 8 × 8 tiles at 150 m/s (`flight-camera.ts`'s line; the bench gains `--fly` if needed): frame, walked objects, assets and buffers resident. | Results | 0.25 |
+| 60.1 | The tile grid's hold rule generalised in its own commit: `tileHeld(tiles, x, z, reach, wasHeld)` beside `PLANT_TILE_M` in `plant-tiles.ts`, the plant reader rewritten on it; nothing copied. | unit: the plant reader's tests unchanged and green; the rule's own: read at reach + 32, kept to reach + 64, let go past | 0.25 |
+| 60.2 | F1 in the model: type, validator, canonicalizer field by field, field order; the Inspector shows none of it. | unit: canonicalizer round trip keeps `bounds` byte for byte; a set without it round-trips unchanged; a bad box (min > max, NaN, scale ≤ 0) refused | 0.25 |
+| 60.3 | The backend writes F1 in `command-v4.ts` from the buffer it already reads, for every set a command writes; a client's own `bounds` replaced (R4). | over HTTP against a real backend: `createEntities` of 3 sets, `setComponent` with a new buffer, `paintInstances`, `setComponent castShadow` on a set without bounds: each stored `bounds` equals the box computed from the stored buffer; undo restores the old bounds with the old buffer | 0.5 |
+| 60.4 | Residency in three-adapter (`instance-set-residency.ts`, models.ts calling it): tile index, focus, hold/release, end by size or band max, moving chain whole, out of the start gate and `prepareScene`, hidden warm on arrival. | unit, a real project on disk (made through the backend: 300 sets over 2 km, 30 models, buffers and GLBs read from the project folder): camera walked along the tiles: held sets, held models and buffers follow the tiles (exact sets per step from the rule), counts rise and fall, `settled()` resolves with 0 sets loaded; a set under a `mover` loads whole; old data without bounds loads and draws every set; a set let go while its buffer loads is not attached | 1 |
+| 60.5 | F2 and F3: the `instanceSets` reader, `sets` diagnostics with `late`. | unit: in 60.4's walk `residentBytes.read().instanceSets` equals held buffers' bytes plus rows, rising and falling with the held count; 0 after the scene unloads | 0.25 |
+| 60.6 | Docs: `voxel-engine.md` §6 (row 6, the plant tiles' rule shared), the manual's instance set page (bounds, what loads whole), the register's defaults (§7), the "after" reading (60.0's runs again). | the docs check; Results | 0.25 |
+| — | One `tools/gate.sh check` before the merge. | gate | 0.25 |
+
+## 6. Risks
+
+- **Pop at speed.** 32 m read-ahead is 0.2 s at 150 m/s; a buffer read plus a model parse can take longer, so a set
+  may appear inside its end. Counted (`late`), not hidden; the reviewer fixed the margin.
+- **Empty holders.** A let-go set leaves its entity's holder in the scene graph; three still walks about 5,600 empty
+  groups a pass. Measured in the "after"; if it shows, holders of let-go sets leave the graph (noted, not built).
+- **Band max before size.** Until a model has loaded once on the page, its sets are held to the band's end, so a first
+  walk holds more than later ones.
+- **Editor tools** that assume every set is attached (picking, a copy brush on a far set) find none past its reach;
+  such a set is not drawn there either.
+
+## 7. Questions for the reviewer (format and protocol only)
+
+- **R1 — the box.** (a) copy positions' box plus the largest copy scale (`scale`) — default; (b) positions only (the
+  end then by model size at scale 1); (c) the box grown by the model's import box (ties the scene to a model version).
+- **R2 — a set's end before its model is known.** (a) the band's max until the model loads once on the page, its size
+  kept by asset after — default, no format change; (b) the model rows carry the import box (`metrics.bounds`) to the
+  page, add-only, older imports falling back to (a).
+- **R3 — "a moving parent".** The set or an ancestor carries (a) `mover`, `patrol`, `controller`, `socketAttach`,
+  `netTransform` or a non-static collider body — default, a script's moves caught by the matrix compare at the next
+  focus; (b) anything not `static`; (c) any `behavior` too.
+- **R4 — a client's `bounds`.** (a) replaced by the backend's, a value identical to the stored one a `no_change` —
+  default; (b) refused (`field_unexpected`).
+- **R5 — where sets' bytes count.** (a) a new `instanceSets` budget id (a reading, sized from 60.0) — default;
+  (b) under `textures`/none, models' bytes only through the asset count.
+
+## 8. Progress
+
+| Item | State |
+|---|---|
+| 60.0 | open |
+| 60.1 | open |
+| 60.2 | open |
+| 60.3 | open |
+| 60.4 | open |
+| 60.5 | open |
+| 60.6 | open |
+
+## 9. Results
+
+None yet.
+
+## 10. Left out
+
+- Merging sets (only if a profile after 60 still shows per-set cost; reviewer).
+- Impostors for instance sets: a set has no `impostorSize` today; one that gains it is held as far as its impostors
+  draw (register 2026-12-16), a later item.
+- Holding sets round players other than the camera; a project radius; per-set reach (refused by the reviewer).
+- Back-filling `bounds` into stored projects on open: a set gets them at its next write (TOP's builder rewrites its
+  sets).
+- The shadow rows' full refresh per pass (perf row 60, traced separately).
