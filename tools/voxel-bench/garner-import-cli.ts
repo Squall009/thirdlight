@@ -25,6 +25,7 @@ import { request } from 'node:http';
 import { closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { mulberry32 } from '@thirdlight/shared';
 import { commandEnvelope, newRequestId } from '../../tests/support/commands';
 
 const REPO = resolve(import.meta.dirname, '..', '..');
@@ -47,21 +48,9 @@ function option(name: string, fallback: string): string {
 const say = (line: string): void => void process.stderr.write(`[${new Date().toISOString().slice(11, 19)}] ${line}\n`);
 const secs = (t: number): number => Math.round((performance.now() - t) / 100) / 10;
 
-/** A seeded generator, so the map is the same each run. */
-function rng(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 /** The island field (0 … ~1.5), the map's border faded to sea. */
 function field(size: number): Float32Array {
-  const r = rng(45);
+  const r = mulberry32(45);
   const blobs = Array.from({ length: 14 }, () => ({ x: (0.15 + 0.7 * r()) * size, z: (0.15 + 0.7 * r()) * size, rad: (0.05 + 0.08 * r()) * size, a: 0.6 + 0.5 * r() }));
   const f = new Float32Array(size * size);
   const row = new Float32Array(size);
