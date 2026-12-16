@@ -43,6 +43,26 @@ hold none values, `damaged: <count>`; `revision` as today. C7 MCP through the sa
 structure, water, a no-ground column, an overlay prop) equal N point answers field by field and `heights` on a small
 box; `over` equals the point read above; cap + 1 refused, the cap accepted (counts only); a damaged region counted.
 
+## The reviewer's verdict on 9.2's speed (2026-12-16, binding; after the bench: 74–165 s per 1M-column call)
+
+C9 `readColumns` uses the kernel's block form (`surfaceTable`, `surfaceTop`, `surfaceFieldsOf` in voxel
+`surface-fields.ts`); no new kernel, no region bytes read outside `RegionWorld`. C10 `WorldRead.columnBlock(cx, cz):
+SurfaceCells | null` for one 32 × 32 chunk column (no ring): layers from the highest non-absent chunk down via
+`store.chunkForm` (absent skipped, uniform filled without decode, stored read once), stopping when every column has its
+top or at the span's bottom; the overlay composed (`composePropValue`) only where its chunk exists; chunk state in a
+flat per-tile array; `releaseTile` stays. C11 walk tile → chunk column → asked columns; per column the row from
+`surfaceTop`, cell/material/role/shape from `values[row]`, `over` from `values[row + 1]`, height and water from
+`surfaceFieldsOf(…, false)`. C12 `columnBlock` returns null (those columns take today's point path) where a loaded
+structure's `worldBox` overlaps, a needed chunk is unreadable, or fewer than 16 asked columns fall in it. C13 the point
+path is not rewritten (only `span`'s top may tighten to the highest non-absent chunk). C14 no neighbours; slope is never
+exported from `columns`. C15 C8's test gains a partial top cell, a chunk-border column, a top on a chunk's last row, an
+overlay prop in a block, a structure column beside a block column, step 16 m; a count test (flat 512² tile, no
+structures): point-path columns 0, cells visited ≤ 96 a column, stored chunks read ≤ 3 a chunk column, each region file
+loaded at most once, none outside the tile. C16 HTTP/MCP shape unchanged. Accepted difference: beside a damaged file a
+column answers its own values; `damaged` counts only columns whose own cells are unreadable. The sea: neither points nor
+columns compose it today (a D-row; when fixed, once in `value()` for both). Target about 1 µs a column; rerun
+`tools/voxel-bench/garner-import-cli.ts`; over 5 µs, profile before adding anything.
+
 Internal calls (one line each):
 - 9.1: a heightmap start with `materials` writes a world that is no stack (grid + manifest, as an empty world plus an import); a `layers` start refuses it `materials_layered` (validation), an import into a layered world `materials_layered` (conflict).
 - 9.1: a materials image no reader opens is `materials_unreadable` too; a value outside 1 … `MATERIAL_ID_MAX` (a signed TIFF's negative) is `material_not_found` naming it.
