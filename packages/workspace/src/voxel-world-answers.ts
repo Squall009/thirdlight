@@ -44,6 +44,11 @@ export const ANSWERS_KEPT = 256;
  * largest sample, or 0 and 1 of a float format) or `{metresPerUnit, offset}`; `origin` [x, z] metres where the image's
  * first pixel's outer corner lies (default [0, 0]; columns along +x, rows top first along +z); `noData` a sample whose
  * columns are left as they are (default the file's own, a GeoTIFF's; null none); `material` a terrain voxel material.
+ * `materials` `{image, depth?}`: each column's own material, an image of the game folder of the heights' pixel size and
+ * placement (an integer lossless format: PNG 8/16-bit, integer TIFF, BMP, PGM, raw 16-bit with the heights' `size`),
+ * each sample a voxel material id whose use is terrain (0: `material`), read at the pixel nearest the column's centre;
+ * it fills the surface cell and the cells under it down to `depth` metres (default 4, 0.5 … 32 in 0.5 m steps),
+ * `material` below. Not into a layered world (`materials_layered`).
  */
 export interface HeightmapArgs {
   image: string;
@@ -53,6 +58,7 @@ export interface HeightmapArgs {
   noData?: number | null;
   material: number;
   size?: [number, number];
+  materials?: { image: string; depth?: number };
 }
 
 /**
@@ -513,6 +519,8 @@ export interface VoxelCommandApplied {
    * cell by cell and chunks written as one value. The import's memory bound is counted in these, never timed.
    */
   readonly heightmap?: { readonly format: string; readonly rows: number; readonly regions: number; readonly tiles: number; readonly built: number; readonly uniform: number };
+  /** A heightmap import or start with a materials image: the columns written by voxel material id (`"<id>": columns`). */
+  readonly materials?: Readonly<Record<string, number>>;
   /** `importBiomeMap` (and a layers start with a biome map): the map's colour report (biome-map.ts). */
   readonly biomeMap?: BiomeMapReport;
   /** `writeKitTestScene` only: the scene's box (inclusive) and its labels. */

@@ -74,6 +74,26 @@ again to change the image, placement, heights or material. Its undo sets the
 layer back and compiles again. A world without layers takes the import into
 its region files, as before.
 
+**Materials by column, in the same import** (MCP and HTTP; the form does not
+offer it): `materials: {image, depth?}` beside the heights is a second image of
+the game folder, of the heights' pixel size and placement, each sample a
+voxel material id whose use is terrain (0: the import's `material`). It is
+read losslessly as integers (PNG 8 or 16 bit, integer TIFF, BMP, PGM, raw
+16-bit with the heights' `size`); a JPEG, WebP or float image is refused
+(`materials_unreadable`), one of another size `materials_size`. A column
+takes the pixel nearest its centre (never a mix): that material fills its
+surface cell (a partial one too) and the cells under it down to `depth`
+metres (default 4, 0.5 … 32 in 0.5 m steps), the import's `material` below.
+One pass reads every value before anything is written; an id no material
+has (`material_not_found`) or one that is not terrain
+(`material_not_terrain`) is refused naming the value. No-data columns keep
+their cells; undo and redo are as any import's. The answer's `materials`
+counts the columns each id took (`{"7": 512, "6": 512}`). A stack compiles
+its heightmap layer in one material, so a materials image goes into a world
+that is no stack: a layered world or a `layers` start refuses it
+(`materials_layered`), and a heightmap start given one makes a world without
+layers, the same cells an import into an empty world writes.
+
 **One import makes a whole world.** Give the form a **Biome map** too (a
 colour image placed as the heightmap is, a colour table naming a
 [biome](biomes.md) a colour, a tolerance) and the one import makes the

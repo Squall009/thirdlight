@@ -8,7 +8,7 @@ Lean: one `tools/gate.sh check` before the merge. The independent reviewer's ver
 
 | Row | What | State |
 |---|---|---|
-| 9.1 | B: per-column materials in the same import (`importHeightmap`, and the heightmap start of `createVoxelWorld`) | not started |
+| 9.1 | B: per-column materials in the same import (`importHeightmap`, and the heightmap start of `createVoxelWorld`) | done — `materials: {image, depth?}` on the import and the heightmap start (a world that is no stack), 5 HTTP tests, COMMIT91 |
 | 9.2 | C: a fast whole-world check (column heights/materials over a box in bulk) | not started |
 
 Declined: W21 (sea past region files: no voxels, no bed, no collision). Not now: import without closing the world.
@@ -44,3 +44,11 @@ structure, water, a no-ground column, an overlay prop) equal N point answers fie
 box; `over` equals the point read above; cap + 1 refused, the cap accepted (counts only); a damaged region counted.
 
 Internal calls (one line each):
+- 9.1: a heightmap start with `materials` writes a world that is no stack (grid + manifest, as an empty world plus an import); a `layers` start refuses it `materials_layered` (validation), an import into a layered world `materials_layered` (conflict).
+- 9.1: a materials image no reader opens is `materials_unreadable` too; a value outside 1 … `MATERIAL_ID_MAX` (a signed TIFF's negative) is `material_not_found` naming it.
+- 9.1: constants `HEIGHTMAP_MATERIALS_DEPTH_M` (4), `HEIGHTMAP_MATERIALS_DEPTH_MAX_M` (32), `HEIGHTMAP_MATERIALS_FORMATS` beside `HEIGHTMAP_PASS_ROWS`; the shallowest depth is `VOXEL_SIZE_M`.
+- 9.1: the answer's `materials` sits at the top of the command answer, beside `heightmap`; a chunk is written uniform only when it lies under every column's material depth.
+
+Left out:
+- B13: layered worlds take no materials image (refused `materials_layered`).
+- B14: the editor's **Import heightmap…** dialog is unchanged (MCP and HTTP only).
