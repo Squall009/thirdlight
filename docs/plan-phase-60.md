@@ -151,7 +151,7 @@ Unit tests in Node at the boundary each item changes; counts, never time.
 | Item | State |
 |---|---|
 | 60.0 | done — three r187 is npm's latest (nothing to assess); D1600–D1649 reserved; before at low, 30 Hz: all 300 sets and 30 models resident fixed or flying, fixed view 5.6–6.4 ms page, 5,547 objects walked; 150 m/s flight 7.4–8.4 ms, 0–2 frames over 43 ms (§9); bench `--fly`, d5e5b81de |
-| 60.1 | open |
+| 60.1 | done — `tileHeld(tiles, x, z, reach, wasHeld)` and `tileHoldReach(reach, wasHeld)` in `voxel/plant-tiles.ts` (exported), the plant reader on them; its 5 tests unchanged and green, 2 new for the rule (read at reach + 32, kept to + 64, nearest of several tiles, no reach), b429dc6dd |
 | 60.2 | open |
 | 60.3 | open |
 | 60.4 | open |
