@@ -41,6 +41,10 @@
  *                 until the world is still again (play-quality-switch.ts)
  *   --render-cpu N  after the last play settled (and 5 s more), N drawn frames' render CPU pass by pass, with the
  *                 profiled spans of the same frames (render-cpu.ts); before any `--switch`
+ *   --fly NAME     after that, the debug command NAME sent twice (a camera flight the project's behaviour flies, e.g.
+ *                 instance-sets-cli's `--fly`), `--fly-seconds` (16) read each: the first the profiled page frames
+ *                 alone, the second with the render CPU counted (objects walked); the renderer's model and copy counts
+ *                 every 2 s and the browser's process memory before and after
  *
  * In a capped scope, nothing else on the GPU. Not part of `npm test`.
  */
@@ -57,6 +61,8 @@ import { spanMeans, type SpanFrame } from './travel';
 import { readProfileSpikes } from './travel-page';
 import { materialPoolCounts, SUBMIT_SPANS, traceQualitySwitch } from './play-quality-switch';
 import { readRenderCpu, startRenderCpu, summarizeRenderCpu } from './render-cpu';
+import { processMemory } from './browser-memory';
+import type { CDPSession } from '@playwright/test';
 
 const args = process.argv.slice(2);
 const opt = (name: string, d: string): string => {
@@ -77,6 +83,11 @@ const FOLDER = args.includes('--folder') ? opt('folder', '') : null;
 const PIN_QUALITY = args.includes('--pin-quality');
 const SWITCH = args.includes('--switch') ? opt('switch', '').split(',').filter((x) => x !== '') : [];
 const RENDER_CPU = args.includes('--render-cpu') ? Number(opt('render-cpu', '120')) : 0;
+const FLY = args.includes('--fly') ? opt('fly', 'fly') : null;
+const FLY_SECONDS = Number(opt('fly-seconds', '16'));
+/** The display cap the frames are read against (the project's 30 Hz); a frame over its interval + 10 ms is a hitch. */
+const CAP_HZ = 30;
+let cdpBrowser: CDPSession | null = null;
 const OUT = opt('out', join(benchDir('play-start'), `${STARTER ? 'starter' : 'town'}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}.json`));
 const host = () => ({ at: new Date().toISOString(), uptimeDays: Number((uptime() / 86400).toFixed(2)), load: loadavg().map((x) => Number(x.toFixed(2))) });
 /** Near and far counts unchanged this long: the start's streaming has settled. */
@@ -212,6 +223,77 @@ async function renderCpu(frame: () => Promise<PageFrame | null>): Promise<Record
   return { capturedMs: to - from, idle: state?.idle ?? null, timedOut: state?.capturing === true, ...summarizeRenderCpu(state?.frames ?? []), profiled: { frames: means.frames, msPerFrame: means.msPerFrame, spans: means.spans }, profiledPlain: { frames: plainMeans.frames, msPerFrame: plainMeans.msPerFrame, spans: plainMeans.spans } };
 }
 
+/** The renderer's model and instance-set counts now (diagnostics: `models`, `lod.instances`). */
+async function modelCounts(b: BenchApi, psid: string): Promise<Record<string, unknown>> {
+  const r = (await b.api(`play/${psid}/diagnostics`, { sections: ['renderer'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { renderer?: { models?: unknown; lod?: { instances?: { copies?: number; inView?: number } }; gpu?: unknown } } | undefined;
+  return { models: r?.renderer?.models ?? null, copies: r?.renderer?.lod?.instances?.copies ?? null, inView: r?.renderer?.lod?.instances?.inView ?? null, gpu: r?.renderer?.gpu ?? null };
+}
+
+/**
+ * `--fly`: the flight read twice from the settled play (see the option). Page frames from the profiler (own ms, the
+ * worst, those over the cap's interval + 10 ms), the render CPU's walk on the second, the renderer's counts on the way.
+ */
+async function flights(b: BenchApi, psid: string, frame: () => Promise<PageFrame | null>): Promise<Record<string, unknown>> {
+  const f = await frame();
+  if (f === null || FLY === null) return { error: 'no game frame' };
+  const send = async (): Promise<void> => {
+    for (let i = 0; ; i++) {
+      const r = await b.api(`play/${psid}/control`, { command: 'debugCommand', name: FLY });
+      if (r.status === 200) return;
+      const e = r.json['error'] as { reason?: string; code?: string } | undefined;
+      if ((e?.reason !== 'not_presented' && e?.code !== 'input_relay_conflict') || i > 120) throw new Error(`fly: ${JSON.stringify(r.json).slice(0, 300)}`);
+      await new Promise((ok) => setTimeout(ok, 250));
+    }
+  };
+  const hitchMs = 1000 / CAP_HZ + 10;
+  const out: Record<string, unknown> = { command: FLY, seconds: FLY_SECONDS, hitchOverMs: r2(hitchMs), before: { counts: await modelCounts(b, psid), memory: cdpBrowser === null ? null : await processMemory(cdpBrowser) } };
+  const runs: unknown[] = [];
+  for (const counted of [false, true]) {
+    // The profiler keeps a short ring of frames: read on from a cursor every half second.
+    let cursor: unknown = (await f.evaluate(readProfileSpikes, null).catch(() => null))?.seq ?? null;
+    const read: SpanFrame[] = [];
+    const readOn = async (): Promise<void> => {
+      const r = await f.evaluate(readProfileSpikes, cursor).catch(() => null);
+      if (r === null) return;
+      cursor = r.seq;
+      read.push(...r.frames.page);
+    };
+    if (counted && !(await f.evaluate(startRenderCpu, Math.round(FLY_SECONDS * CAP_HZ)))) return { ...out, error: 'no renderer on the voxel play hook' };
+    const from = Date.now();
+    await send();
+    const samples: unknown[] = [];
+    let sampled = from;
+    while (Date.now() - from < FLY_SECONDS * 1000) {
+      await new Promise((ok) => setTimeout(ok, 500));
+      await readOn();
+      if (Date.now() - sampled < 2000) continue;
+      sampled = Date.now();
+      const c = await modelCounts(b, psid);
+      samples.push({ t: Date.now() - from, assets: (c['models'] as { assets?: number } | null)?.assets ?? null, copies: c['copies'], inView: c['inView'] });
+    }
+    const to = Date.now();
+    await readOn();
+    const page = read.filter((x) => x[0] >= from && x[0] <= to);
+    const means = spanMeans(page, 12);
+    const run: Record<string, unknown> = { counted, ms: to - from, frames: page.length, pageMsMean: r2(means.msPerFrame), pageMsWorst: r2(Math.max(0, ...page.map((x) => x[1]))), overHitch: page.filter((x) => x[1] > hitchMs).length, spans: means.spans, samples };
+    if (counted) {
+      let state = await f.evaluate(readRenderCpu);
+      const deadline = Date.now() + 60_000;
+      while (state?.capturing === true && Date.now() < deadline) {
+        await new Promise((ok) => setTimeout(ok, 500));
+        state = await f.evaluate(readRenderCpu);
+      }
+      const frames = state?.frames ?? [];
+      const walked = frames.map((x) => Object.values(x.passes).reduce((n, p) => n + p.walked, 0));
+      run['renderCpu'] = { ...summarizeRenderCpu(frames, 12), walkedMax: Math.max(0, ...walked), walkedMin: walked.length === 0 ? 0 : Math.min(...walked), timedOut: state?.capturing === true };
+    }
+    runs.push(run);
+  }
+  out['runs'] = runs;
+  out['after'] = { counts: await modelCounts(b, psid), memory: cdpBrowser === null ? null : await processMemory(cdpBrowser) };
+  return out;
+}
+
 async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<string, unknown>> {
   const started = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/play'), { timeout: TIMEOUT_MS });
   started.catch(() => undefined);
@@ -311,6 +393,7 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
     out['materialPool'] = f === null ? null : await f.evaluate(materialPoolCounts).catch(() => null);
   }
   if (RENDER_CPU > 0 && n === PLAYS) out['renderCpu'] = await renderCpu(frame);
+  if (FLY !== null && n === PLAYS) out['flights'] = await flights(b, psid, frame);
   if (SWITCH.length > 0 && n === PLAYS) {
     const traces: unknown[] = [];
     for (const level of SWITCH) {
@@ -341,6 +424,7 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
 const result: Record<string, unknown> = { bench: 'play-start', starter: STARTER, world: WORLD, quality: QUALITY, viewport: `${VW}x${VH}`, start: host() };
 let be: E2EBackend | null = null;
 const browser = await launchGpuBrowser({ vsync: true });
+if (FLY !== null) cdpBrowser = await browser.newBrowserCDPSession();
 let restoreTier: (() => Promise<void>) | null = null;
 let released: (() => Promise<void>) | null = null;
 try {

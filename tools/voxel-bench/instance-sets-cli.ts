@@ -10,7 +10,11 @@
  * Made once and kept on staging's data root (a later run finds the sets and changes nothing); `play-start --project
  * bench-instance-sets --world ground --render-cpu N` then reads a Play of it.
  *
- *   --project ID (bench-instance-sets)  --sets N (300)  --models N (30)  --copies N (20)  --seed S (1)
+ * `--fly` gives the scene's camera a behaviour that keeps its pose until the debug command `fly`, then flies it north
+ * across the square at 150 m/s, 30 m up and looking ahead and a little down, from the first row to past the last
+ * (each `fly` starts again from the first row); `play-start --fly fly` reads frames on the way.
+ *
+ *   --project ID (bench-instance-sets)  --sets N (300)  --models N (30)  --copies N (20)  --seed S (1)  --fly
  *   --origin URL (http://127.0.0.1:4180)  --token-file FILE (~/thirdlight-staging-p45/owner-token)
  *
  * Run the backend in a capped scope (staging: tools/staging.sh). Engine-owned test data only; nothing here is shipped
@@ -22,7 +26,7 @@ import { join } from 'node:path';
 
 import { INSTANCE_FLOATS, PLANT_TILE_M } from '@thirdlight/project-model';
 
-import { benchApi } from './flight-camera';
+import { benchApi, CAMERA_QUAT, publishCameraBehaviour } from './flight-camera';
 import { cylinderMesh, joinMeshes, sphereMesh, testModelGlb, type TestMaterial } from './prop-stamp-models';
 
 const args = process.argv.slice(2);
@@ -42,6 +46,29 @@ const FOLDER = 'bench/instance-sets';
 /** Tiles across the square (8 × 256 m). */
 const SIDE = 8;
 const SET_NAME = 'Bench instance set';
+const FLY = args.includes('--fly');
+/** The flight: from the camera's place in the first row (z 140 m) north past the square's far edge, at 150 m/s. */
+const FLY_FROM_Z = 140;
+const FLY_TO_Z = SIDE * PLANT_TILE_M + 150;
+const FLY_SPEED = 150;
+
+/** The camera's flight behaviour (see `--fly`): nothing emitted until the first `fly`, so the scene's pose holds. */
+function flySource(): string {
+  return `
+${CAMERA_QUAT}
+export default {
+  prepare() { return {}; },
+  instantiate() { return { m: -1 }; },
+  step(s: any, ctx: any) {
+    if (ctx.phase === 'intent') { for (const _ of ctx.debug.command('fly')) s.m = 0; return; }
+    if (ctx.phase !== 'transform' || s.m < 0) return;
+    s.m = Math.min(${FLY_TO_Z - FLY_FROM_Z}, s.m + ${FLY_SPEED} / 120);
+    ctx.emit({ kind: 'transform', entityId: ctx.entityId, position: { x: 0, y: 30, z: ${FLY_FROM_Z} + s.m }, quaternion: quat(Math.PI, ${(12 * Math.PI) / 180}) });
+  },
+  dispose() {},
+};
+`;
+}
 
 /** A number in [0, 1) from integers (stable across runs and hosts). */
 function unit(...k: number[]): number {
@@ -82,7 +109,11 @@ async function main(): Promise<void> {
   // The view: the scene's camera alone (no player, no follow camera), in the first row of tiles, looking south and a little down.
   for (const e of entities) if (e.name === 'Player' || (e.components['virtualCamera'] as { rig?: string } | undefined)?.rig === 'follow') await b.command('deleteEntity', { entityId: e.id });
   const pitch = (-12 * Math.PI) / 180;
-  await b.command('setTransform', { entityId: 'cam-main', transform: { position: [0, 30, 140], rotation: [Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2)], scale: [1, 1, 1] } });
+  await b.command('setTransform', { entityId: 'cam-main', transform: { position: [0, 30, FLY_FROM_Z], rotation: [Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2)], scale: [1, 1, 1] } });
+  if (FLY) {
+    await publishCameraBehaviour(b, PROJECT_DIR, 'bench-instance-sets-fly', flySource(), 'Main camera');
+    console.log(`${PROJECT}: the camera flies on the debug command fly`);
+  }
   // Each set once (a set made twice is taken out), every one casting the key light's shadow.
   const names = new Set<string>();
   for (const e of entities.filter((x) => x.name.startsWith(SET_NAME))) {
