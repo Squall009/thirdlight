@@ -171,7 +171,8 @@ export {
   type VoxelWaterAnswer,
 } from './voxel-worlds';
 export { type WaterBodyReport } from './voxel-water';
-export { COLUMN_NO_CELL, QUERY_COLUMNS_MAX, QUERY_POINTS_MAX, VoxelQueries, VOXEL_QUERY_OP, type VoxelQueryCell, type VoxelQueryDeps, type VoxelQueryResult, type VoxelQuerySurface, type VoxelWorldSummary } from './voxel-world-query';
+export { COLUMN_NO_CELL } from './voxel-world-columns';
+export { QUERY_COLUMNS_MAX, QUERY_POINTS_MAX, VoxelQueries, VOXEL_QUERY_OP, type VoxelQueryCell, type VoxelQueryDeps, type VoxelQueryResult, type VoxelQuerySurface, type VoxelWorldSummary } from './voxel-world-query';
 export { UndoTimeline, type AttachedStroke, type SkippedStep, type TimelineEntry, type TimelineStep } from './undo-timeline';
 export { HEIGHTMAP_PASS_ROWS, HeightmapUnreadable, parseHeightmapSpec, RowCount, type HeightMapping, type HeightmapOpen, type HeightmapSpec, type HeightSource } from './heightmap-source';
 export { HEIGHTMAP_CHUNKS_BELOW, heightmapBox, newWriteCounts, writeHeightmapTiles, type HeightmapWriteCounts } from './heightmap-write';

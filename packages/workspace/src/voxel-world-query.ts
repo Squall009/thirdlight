@@ -21,9 +21,9 @@
  * - **`heights`** `{min, max, step}`: the top surface's height on a grid of
  *   columns, at most as many points as the `terrain` read takes.
  * - **`columns`** `{min, max, step}`: a whole box of columns in bulk (a
- *   world's check), each column's top as the `[x, z]` point read answers it
- *   (the same reads), packed as little-endian arrays; walked a region tile
- *   at a time, the tile's reads let go before the next.
+ *   world's check), each column's top as the `[x, z]` point read answers it,
+ *   packed as little-endian arrays (voxel-world-columns.ts: a chunk column
+ *   read as one box through the surface fields' block form).
  * - **`plants`** `{tiles}`: the large plants of those tiles, as the editor's
  *   plants route answers them.
  *
@@ -74,6 +74,7 @@ import {
   SURFACE_PAD_CELLS,
   type CellBox,
   type GridPlacement,
+  type SurfaceCells,
   type SurfaceHit,
   type SurfaceLattice,
   type SurfaceSource,
@@ -86,6 +87,7 @@ import { refuse, type OpenWorld, type VoxelWorldError } from './voxel-world-answ
 import { VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER } from './voxel-world-manifest';
 import { queued } from './voxel-world-open';
 import { gridBoxInWorld, gridCells, worldCells } from './voxel-water';
+import { columnCounts, readColumns, type ColumnCounts, type ColumnGrid, type ColumnReader } from './voxel-world-columns';
 import type { RegionWorld } from './voxel-world-files';
 import type { VoxelWorlds } from './voxel-worlds';
 
@@ -94,9 +96,6 @@ export const QUERY_POINTS_MAX = 1024;
 
 /** The most columns one `columns` read takes: a 512 m square at a cell a column, in arrays of a few MB. */
 export const QUERY_COLUMNS_MAX = 1 << 20;
-
-/** A `columns` answer's none values: a cell row where a column has no top, a height or water where it has none. */
-export const COLUMN_NO_CELL = -32768;
 
 /** The most cells one roles count reads (a box of the world grid, about 16.8 million: a 2 × 2 km square 4 m deep). */
 export const QUERY_COUNT_CELLS_MAX = 1 << 24;
@@ -192,8 +191,18 @@ interface Lattice {
   readonly propsReady: Map<number, boolean>;
 }
 
+/** A listed region file over a region tile, as a chunk column's box reads it: its rows (inclusive) and whether it can be read. */
+interface TileFile {
+  readonly lo: number;
+  readonly hi: number;
+  readonly ok: boolean;
+}
+
+/** The most chunk layers one chunk column's box holds; a chunk column whose ground spreads over more takes the point read. */
+const COLUMN_BLOCK_LAYERS_MAX = 16;
+
 /** The reads of one query over one open world: its lattices, read cell by cell through the world's open. */
-class WorldRead {
+class WorldRead implements ColumnReader {
   private readonly rec: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
   private readonly world: Lattice;
   /** The placed structure grids, ascending by id (the order a point asks them in). */
@@ -202,6 +211,15 @@ class WorldRead {
   private readonly spans = new Map<number, readonly [number, number]>();
   /** Whether a read met a region file listed but unreadable. */
   damaged = false;
+  /** What the bulk reads of this read did. */
+  readonly counts: ColumnCounts = columnCounts();
+  /** Each region world's listed files over a region tile, by the tile; let go with each tile of a bulk read. */
+  private readonly tileFiles = new Map<RegionWorld, Map<number, readonly TileFile[]>>();
+  /** A chunk column box's chunk layers (decoded once each), the overlay's chunk, the box's cells and which columns have a top: reused from box to box. */
+  private readonly layerPool: Uint32Array[] = [];
+  private propCells = new Uint32Array(0);
+  private boxCells = new Uint32Array(0);
+  private topFound = new Uint8Array(0);
 
   constructor(
     private readonly w: OpenWorld,
@@ -252,6 +270,154 @@ class WorldRead {
       l.propsReady.clear();
     }
     this.spans.clear();
+    this.tileFiles.clear();
+  }
+
+  /** The world grid's chunk edge in cells. */
+  chunkEdge(): number {
+    return this.world.cells.opts.grid.edge;
+  }
+
+  /** A region world's listed files over the region tile holding cell column (x, z), each loaded once (and checked) when first asked. */
+  private filesAt(rw: RegionWorld, x: number, z: number): readonly TileFile[] {
+    const o = rw.opts;
+    const side = chunksPerRegionSide(o.grid, o.footprint) * o.grid.edge;
+    const rx = Math.floor(x / side);
+    const rz = Math.floor(z / side);
+    // Tiles are far fewer than 2^16 a side: the pair fits one small number.
+    const key = rx * 0x10000 + (rz & 0xffff);
+    let byTile = this.tileFiles.get(rw);
+    if (byTile === undefined) this.tileFiles.set(rw, (byTile = new Map()));
+    const had = byTile.get(key);
+    if (had !== undefined) return had;
+    const out: TileFile[] = [];
+    for (const name of rw.listedRegions()) {
+      // As the span reads it: a file that could not be read gives its tile by its name.
+      const a = rw.files.get(name)?.address ?? parseRegionFileName(o.layout, name, o.prefix);
+      if (a === null || a.rx !== rx || a.rz !== rz) continue;
+      const lo = o.layout === 'stacked' ? a.ry * side : WORLD_CELL_MIN_Y;
+      const hi = o.layout === 'stacked' ? (a.ry + 1) * side - 1 : WORLD_CELL_MAX_Y;
+      const sh = o.grid.shift;
+      rw.ensureNow((rx * side) >> sh, lo >> sh, (rz * side) >> sh);
+      out.push({ lo, hi, ok: !rw.damagedRegions.has(name) });
+    }
+    byTile.set(key, out);
+    return out;
+  }
+
+  /** A chunk layer to fill, from the pool. */
+  private layer(i: number, n: number): Uint32Array {
+    while (this.layerPool.length <= i) this.layerPool.push(new Uint32Array(n));
+    return this.layerPool[i]!;
+  }
+
+  /**
+   * The world grid's chunk column (cx, cz) as one box of cells (the prop overlay composed where its chunk exists): its
+   * chunk layers from the highest one that is not absent down, until every column of it has its top or the listed
+   * files' rows end. Null where the point read answers instead: a loaded structure stands over it, a chunk it reaches
+   * cannot be read, or its ground spreads over more than {@link COLUMN_BLOCK_LAYERS_MAX} layers.
+   */
+  columnBlock(cx: number, cz: number): SurfaceCells | null {
+    const l = this.world;
+    const g = l.cells.opts.grid;
+    const E = g.edge;
+    const sh = g.shift;
+    const x0 = cx << sh;
+    const z0 = cz << sh;
+    for (const s of this.grids) {
+      const b = s.worldBox;
+      if (s.loaded && b !== null && b.maxX >= x0 && b.minX < x0 + E && b.maxZ >= z0 && b.minZ < z0 + E) return null;
+    }
+    const props = l.props;
+    if (props !== null && props.opts.grid.edge !== E) return null;
+    this.counts.chunkColumns++;
+    const rws = props === null ? [l.cells] : [l.cells, props];
+    const files = rws.map((rw) => this.filesAt(rw, x0, z0));
+    let lo = WORLD_CELL_MAX_Y;
+    let hi = WORLD_CELL_MIN_Y - 1;
+    for (const fs of files)
+      for (const f of fs) {
+        lo = Math.min(lo, f.lo);
+        hi = Math.max(hi, f.hi);
+      }
+    const cols = E * E;
+    const n = g.cellsPerChunk;
+    if (this.topFound.length < cols) this.topFound = new Uint8Array(cols);
+    const found = this.topFound;
+    found.fill(0, 0, cols);
+    let left = cols;
+    // Layers from the top down: a decoded chunk, or one value for every cell (0: absent).
+    const kept: Array<Uint32Array | number> = [];
+    let solid = 0;
+    let stored = 0;
+    let topCy = 0;
+    for (let cy = hi >> sh; cy >= lo >> sh && left > 0; cy--) {
+      for (let i = 0; i < rws.length; i++) {
+        const rw = rws[i]!;
+        for (const f of files[i]!) if (!f.ok && f.lo <= (cy << sh) + E - 1 && f.hi >= cy << sh) return null;
+        if (rw.damaged.size > 0 && rw.damaged.has(chunkKeyOrNone(g, cx, cy, cz))) return null;
+      }
+      const fc = l.cells.store.chunkForm(cx, cy, cz);
+      const fp = props === null ? 'absent' : props.store.chunkForm(cx, cy, cz);
+      if (fc === 'absent' && fp === 'absent') {
+        if (kept.length > 0) kept.push(0);
+        continue;
+      }
+      if (kept.length === 0) topCy = cy;
+      if (kept.length >= COLUMN_BLOCK_LAYERS_MAX) return null;
+      let layer: Uint32Array | number;
+      if (fp === 'absent' && fc === 'uniform') layer = valueOf(l.cells.store.voxelAt(x0, cy << sh, z0, this.rec));
+      else {
+        const cells = this.layer(solid, n);
+        if (!l.cells.store.chunkValues(cx, cy, cz, cells)) cells.fill(0, 0, n);
+        if (fc === 'stored') stored++;
+        if (props !== null && fp !== 'absent') {
+          if (this.propCells.length < n) this.propCells = new Uint32Array(n);
+          const p = this.propCells;
+          props.store.chunkValues(cx, cy, cz, p);
+          if (fp === 'stored') stored++;
+          for (let i = 0; i < n; i++) cells[i] = composePropValue(cells[i]!, p[i]!);
+        }
+        solid++;
+        layer = cells;
+      }
+      kept.push(layer);
+      // Which columns now have their top: a body cell in this layer, read from its top down.
+      if (typeof layer === 'number') {
+        const u = layer;
+        if (surfaceTopDown(() => u, 0, 0) !== SURFACE_NO_ROW) left = 0;
+      } else {
+        const arr = layer;
+        let base = 0;
+        const at = (y: number): number => arr[base + y]!;
+        for (let c = 0; c < cols; c++) {
+          if (found[c] === 1) continue;
+          base = c * E;
+          if (surfaceTopDown(at, 0, E - 1) === SURFACE_NO_ROW) continue;
+          found[c] = 1;
+          left--;
+        }
+      }
+    }
+    this.counts.storedChunks += stored;
+    this.counts.storedMax = Math.max(this.counts.storedMax, stored);
+    // Absent layers under the lowest one read hold nothing: left out.
+    while (kept.length > 0 && kept[kept.length - 1] === 0) kept.pop();
+    const k = kept.length;
+    const sy = k * E;
+    if (this.boxCells.length < cols * sy) this.boxCells = new Uint32Array(cols * sy);
+    const values = this.boxCells.subarray(0, cols * sy);
+    for (let li = 0; li < k; li++) {
+      const layer = kept[li]!;
+      const row = (k - 1 - li) * E;
+      for (let c = 0; c < cols; c++) {
+        const at = c * sy + row;
+        if (typeof layer === 'number') values.fill(layer, at, at + E);
+        else values.set(layer.subarray(c * E, c * E + E), at);
+      }
+    }
+    this.counts.blockCells += cols * sy;
+    return { sx: E, sy, sz: E, ox: x0, oy: k === 0 ? 0 : (topCy - k + 1) << sh, oz: z0, cellM: M, values };
   }
 
   /** The world grid's region tile side in cells (what a bulk read walks by). */
@@ -425,6 +591,9 @@ function answer(hit: SurfaceHit, distances: boolean, p: ReturnType<typeof surfac
 
 /** The voxel world reads of `queryVoxels`, over the backend's open worlds. */
 export class VoxelQueries {
+  /** What the bulk `columns` reads did, summed since the backend started (how their columns were answered, what they read). */
+  readonly counters: ColumnCounts = columnCounts();
+
   constructor(private readonly deps: VoxelQueryDeps) {}
 
   /** `{heightmap: {image, size?, metresPerPixel?, heights?, origin?, noData?}}`: the image as an import reads it, and what it would cover. */
@@ -530,7 +699,17 @@ export class VoxelQueries {
           }
           out['heights'] = { min: heights.min, step: heights.step, nx: heights.nx, nz: heights.nz, heights: h };
         }
-        if (bulk !== undefined) out['columns'] = readColumns(read, bulk);
+        if (bulk !== undefined) {
+          out['columns'] = readColumns(read, bulk);
+          const c = this.counters;
+          const r = read.counts;
+          c.pointColumns += r.pointColumns;
+          c.blockColumns += r.blockColumns;
+          c.chunkColumns += r.chunkColumns;
+          c.blockCells += r.blockCells;
+          c.storedChunks += r.storedChunks;
+          c.storedMax = Math.max(c.storedMax, r.storedMax);
+        }
       } finally {
         for (const rw of read.lattices()) rw.trim();
       }
@@ -609,14 +788,6 @@ function roleBox(v: unknown): { min: [number, number, number]; max: [number, num
   return { min: lo, max: hi };
 }
 
-/** A grid of columns asked (`heights`, or a bulk `columns` read): its first column, step and size, or why not. */
-interface ColumnGrid {
-  readonly min: readonly [number, number];
-  readonly step: number;
-  readonly nx: number;
-  readonly nz: number;
-}
-
 /**
  * A grid of columns asked: `heights` (at most the points read's cap) or `columns` (at most {@link QUERY_COLUMNS_MAX},
  * its step whole cells; past the cap `too_many_columns`), or why not.
@@ -633,81 +804,3 @@ function heightGrid(v: unknown, field: 'heights' | 'columns'): ColumnGrid | { er
   if (nx * nz > cap) return { error: `${shape}: this one is ${nx} × ${nz} = ${nx * nz}`, code: field === 'columns' ? 'too_many_columns' : 'invalid_request' };
   return { min: [h.min[0], h.min[1]], step: h.step, nx, nz };
 }
-
-/**
- * The runs of a grid's axis (`count` columns from `min`, `step` apart) by the region tile they stand in: flat
- * [tile, first, last] triples (a handful an axis, never one a column).
- */
-function tileRuns(min: number, step: number, count: number, tileCells: number): number[] {
-  const out: number[] = [];
-  for (let i = 0; i < count; i++) {
-    const t = Math.floor(cellOf(min + i * step) / tileCells);
-    if (out.length > 0 && out[out.length - 3] === t) out[out.length - 1] = i;
-    else out.push(t, i, i);
-  }
-  return out;
-}
-
-/**
- * A bulk `columns` read: every column's top as the `[x, z]` point read answers it (its top cell, that cell's
- * material, role and shape, the role of the cell over it, the surface's height and the water's top over it), z then x,
- * each array little-endian in base64; none values where a column has no top. Walked a region tile at a time, the
- * tile's reads let go before the next. A column that meets a damaged region file holds none values and is counted.
- */
-function readColumns(read: WorldRead, g: ColumnGrid): Record<string, unknown> {
-  const n = g.nx * g.nz;
-  const height = new Float32Array(n).fill(NaN);
-  const cell = new Int16Array(n).fill(COLUMN_NO_CELL);
-  const material = new Uint16Array(n);
-  const role = new Uint8Array(n);
-  const shape = new Uint8Array(n);
-  const over = new Uint8Array(n);
-  const water = new Float32Array(n).fill(NaN);
-  let damaged = 0;
-  const tile = read.tileCells();
-  const xs = tileRuns(g.min[0], g.step, g.nx, tile);
-  const zs = tileRuns(g.min[1], g.step, g.nz, tile);
-  for (let a = 0; a < zs.length; a += 3)
-    for (let b = 0; b < xs.length; b += 3) {
-      for (let iz = zs[a + 1]!; iz <= zs[a + 2]!; iz++)
-        for (let ix = xs[b + 1]!; ix <= xs[b + 2]!; ix++) {
-          const k = iz * g.nx + ix;
-          const x = g.min[0] + ix * g.step;
-          const z = g.min[1] + iz * g.step;
-          read.damaged = false;
-          const top = read.topY(x, z);
-          const c = top === null ? null : read.cell(x, top, z);
-          const s = top === null ? null : read.surface(x, top, z, false);
-          const above = top === null ? null : read.cell(x, top + M, z);
-          if (read.damaged) {
-            damaged++;
-            continue;
-          }
-          if (c !== null) {
-            cell[k] = c.cell[1];
-            material[k] = c.material;
-            role[k] = c.role;
-            shape[k] = c.shape;
-          }
-          if (above !== null) over[k] = above.role;
-          if (s !== null && s !== 'unknown') {
-            height[k] = s.height;
-            if (s.water !== null) water[k] = s.water.top;
-          }
-        }
-      read.releaseTile();
-    }
-  return { min: g.min, step: g.step, nx: g.nx, nz: g.nz, order: 'z-then-x', height: littleEndian(height), cell: littleEndian(cell), material: littleEndian(material), role: littleEndian(role), shape: littleEndian(shape), over: littleEndian(over), water: littleEndian(water), damaged };
-}
-
-/** An array's values as little-endian bytes in base64, whatever the host's order. */
-function littleEndian(a: Float32Array | Int16Array | Uint16Array | Uint8Array): string {
-  const out = new Uint8Array(a.byteLength);
-  const v = new DataView(out.buffer);
-  if (a instanceof Float32Array) for (let i = 0; i < a.length; i++) v.setFloat32(i * 4, a[i]!, true);
-  else if (a instanceof Int16Array) for (let i = 0; i < a.length; i++) v.setInt16(i * 2, a[i]!, true);
-  else if (a instanceof Uint16Array) for (let i = 0; i < a.length; i++) v.setUint16(i * 2, a[i]!, true);
-  else out.set(a);
-  return Buffer.from(out.buffer, out.byteOffset, out.byteLength).toString('base64');
-}
-

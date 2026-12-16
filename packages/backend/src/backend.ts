@@ -131,6 +131,7 @@ export interface Backend {
     decalPages: { readonly stats: { composed: number; cached: number; arrays: number } };
     modelBricks: ModelBrickImports;
     voxelWorlds: VoxelWorlds;
+    voxelQueries: VoxelQueries;
     seams: VoxelSeamProblemChecker;
     /** The large plants' tiles made after the steps answered: resolves once none is due. */
     plantsIdle(projectId: string): Promise<PlantFollowState | null>;
@@ -538,7 +539,7 @@ export function createBackend(
           });
         });
       }),
-    _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks, voxelWorlds, seams: checks.seams, plantsIdle: (projectId) => structureCommands!.plantsIdle(projectId), plantFollowUps: (projectId) => structureCommands!.plantFollowUps(projectId), holdPlantRun: (projectId) => structureCommands!.holdPlantRun(projectId) },
+    _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks, voxelWorlds, voxelQueries, seams: checks.seams, plantsIdle: (projectId) => structureCommands!.plantsIdle(projectId), plantFollowUps: (projectId) => structureCommands!.plantFollowUps(projectId), holdPlantRun: (projectId) => structureCommands!.holdPlantRun(projectId) },
   };
 
   return { ok: true, backend };

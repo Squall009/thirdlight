@@ -6,13 +6,19 @@
  *
  * - Every column's packed fields equal the `[x, z]` point read of the same
  *   column field by field (the top cell's row, material, role and shape, the
- *   surface's height, the water's top), and the heights read on a small box.
+ *   surface's height, the water's top), and the heights read on a small box:
+ *   columns read from a chunk column's box (a partial top cell, water and a
+ *   rock in one, a top on a chunk's last row, columns either side of a chunk
+ *   border) beside the house's columns (the point read), and a step of 16 m.
  * - `over` equals the point read of the cell over the top cell.
+ * - A flat 512² tile with no structure: no column takes the point read, at
+ *   most 96 cells a column and 3 stored chunks a chunk column are read, the
+ *   tile's region file is loaded once and no other file.
  * - The cap: one column past it is refused `too_many_columns` naming its
  *   size; the cap itself is read (counts only). Over MCP a read past 16,384
  *   columns is refused, pointing to the HTTP route.
  * - A region file that cannot be read: its columns hold none values and are
- *   counted in `damaged`.
+ *   counted in `damaged` (a column beside it answers its own values).
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -36,6 +42,7 @@ const TOKEN = 'query-columns-token';
 const PROJECT = 'columns';
 const WORLD = 'land';
 const BROKEN = 'broken';
+const FLAT = 'flat';
 const grid = chunkGrid(32);
 const M = 0.5;
 const WATER = 20;
@@ -135,13 +142,23 @@ beforeAll(async () => {
   const b = createWorldStore(grid);
   flatGround(b, 500, 524, 0, 8, 4, 0);
   writeVoxelWorld(join(projectDir, 'voxels', BROKEN), { worldId: '1f1e2d3c4b5a69788796a5b4c3d2e1f0', edge: 32, layout: 'stacked', footprint: 512 }, b);
+  // A flat tile of ground (x, z 0 … 256 m) and a strip of the next tile east, with no structure.
+  const f = createWorldStore(grid);
+  flatGround(f, 0, 540, 0, 512, 6, 0);
+  writeVoxelWorld(join(projectDir, 'voxels', FLAT), { worldId: '2f1e2d3c4b5a69788796a5b4c3d2e1f0', edge: 32, layout: 'stacked', footprint: 512 }, f);
   await cmd('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Land', components: { voxelWorld: { world: WORLD } } });
   // A house on the ground at x 250 m.
   await cmd('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'House', transform: { position: [250, 0, 2], rotation: [0, 0, 0, 1] }, components: { voxelStructure: SMALL } });
   // Water two cells deep standing on the ground over x 270 … 272 m, z 15 … 17 m.
   const cells: number[] = [];
   for (let x = 540; x <= 543; x++) for (let y = 0; y <= 1; y++) for (let z = 30; z <= 33; z++) cells.push(x, y, z);
+  // And over x 274 … 276 m, z 10 … 12 m, past the house's chunk columns.
+  for (let x = 548; x <= 551; x++) for (let y = 0; y <= 1; y++) for (let z = 20; z <= 23; z++) cells.push(x, y, z);
   await voxelOp('editVoxels', { world: WORLD, command: { v: 3, grid: 0, kind: 'set', cells, voxel: { material: WATER, role: VOXEL_ROLE.liquid, wetness: 0, shape: SHAPE_FULL } } });
+  // A partial ground cell (half full) on the ground over x 278 … 279 m, z 14 … 15 m.
+  const half: number[] = [];
+  for (let x = 556; x <= 558; x++) for (let z = 28; z <= 30; z++) half.push(x, 0, z);
+  await voxelOp('editVoxels', { world: WORLD, command: { v: 3, grid: 0, kind: 'set', cells: half, voxel: { material: 50, role: VOXEL_ROLE.terrain, wetness: 0, shape: SHAPE_FULL >> 1 } } });
   // A stamped rock 4 × 3 × 4 m at x 265 m, z 8 m: the prop overlay.
   mkdirSync(join(projectDir, 'assets', 'props'), { recursive: true });
   writeFileSync(join(projectDir, 'assets', 'props', 'rock.glb'), rockGlb([-2, 0, -2], [2, 3, 2], false, { min: [-2, 0, -2], max: [2, 3, 2] }));
@@ -151,6 +168,8 @@ beforeAll(async () => {
   const rock = assets.find((a) => a.kind === 'model')!.assetId;
   const made = await cmd('createEntity', { sceneId: 'scene-main', kind: 'model', name: 'Rock', static: true, transform: { position: [265, 0, 8] }, model: { asset: { assetId: rock } } });
   expect(made['props'], 'the rock is stamped').toBeDefined();
+  // A second rock at x 277 m, z 4 m: in a chunk column no structure stands over.
+  expect((await cmd('createEntity', { sceneId: 'scene-main', kind: 'model', name: 'Rock 2', static: true, transform: { position: [277, 0, 4] }, model: { asset: { assetId: rock } } }))['props']).toBeDefined();
   expect(readVoxelWorldManifest(join(projectDir, 'voxels', WORLD)).props?.regions.length ?? 0).toBeGreaterThan(0);
 }, 120_000);
 
@@ -160,17 +179,17 @@ afterAll(async () => {
 }, 60_000);
 
 describe('queryVoxels {columns}', () => {
-  it('every column equals its [x, z] point read field by field, across a region border, a house, water, a rock and no ground', async () => {
-    const box = { min: [236.25, -2.75], max: [281.25, 19.25], step: 1 };
+  /** A box's columns against the point reads of the same columns, field by field (and `over` against the cell over the top); what each column was. */
+  async function equalsPoints(box: { min: number[]; max: number[]; step: number }): Promise<{ none: number; house: number; water: number; rock: number; east: number; west: number; partial: number }> {
     const r = await query({ world: WORLD, columns: box });
     expect(r.status, JSON.stringify(r.json).slice(0, 300)).toBe(200);
     const raw = r.json['columns'] as Record<string, unknown>;
-    expect(raw).toMatchObject({ min: box.min, step: 1, nx: 46, nz: 23, order: 'z-then-x', damaged: 0 });
+    expect(raw).toMatchObject({ min: box.min, step: box.step, order: 'z-then-x', damaged: 0 });
     const c = decode(raw);
     const pts: number[][] = [];
-    for (let iz = 0; iz < c.nz; iz++) for (let ix = 0; ix < c.nx; ix++) pts.push([box.min[0]! + ix, box.min[1]! + iz]);
+    for (let iz = 0; iz < c.nz; iz++) for (let ix = 0; ix < c.nx; ix++) pts.push([box.min[0]! + ix * box.step, box.min[1]! + iz * box.step]);
     const read = await pointsOf(WORLD, pts);
-    const seen = { none: 0, house: 0, water: 0, rock: 0, east: 0, west: 0 };
+    const seen = { none: 0, house: 0, water: 0, rock: 0, east: 0, west: 0, partial: 0 };
     read.forEach((p, k) => {
       const at = `column ${pts[k]!.join(', ')}`;
       if (p.cell === null) {
@@ -182,6 +201,7 @@ describe('queryVoxels {columns}', () => {
         if (p.cell.grid !== 0) seen.house++;
         // The rock's cells (a stamped prop's cover role) are the top, or stand over it.
         if (isCoverRole(p.cell.role) || isCoverRole(c.over[k]!)) seen.rock++;
+        if (p.cell.shape > 0 && p.cell.shape < SHAPE_FULL) seen.partial++;
         if (pts[k]![0]! >= 256) seen.east++;
         else seen.west++;
       }
@@ -194,9 +214,6 @@ describe('queryVoxels {columns}', () => {
         seen.water++;
       }
     });
-    // Each case is in the box: no ground (x < 240 m), the house, the water, the rock, both sides of the border.
-    expect(seen.none).toBeGreaterThanOrEqual(4 * c.nz);
-    expect(Object.values(seen).every((v) => v > 0), JSON.stringify(seen)).toBe(true);
     // over: the cell over the top cell, as a point read of it (the world's own columns).
     const tops = read.flatMap((p, k) => (p.cell !== null && p.cell.grid === 0 ? [k] : []));
     const above = await pointsOf(WORLD, tops.map((k) => [pts[k]![0]!, (read[k]!.cell!.cell[1]! + 1.5) * M, pts[k]![1]!]));
@@ -206,6 +223,34 @@ describe('queryVoxels {columns}', () => {
       if (c.over[k] === VOXEL_ROLE.liquid) liquid++;
     });
     expect(liquid).toBe(seen.water);
+    return seen;
+  }
+
+  it('every column equals its [x, z] point read field by field, across a region border, a house, water, a rock and no ground', async () => {
+    const counts = backend._test.voxelQueries.counters;
+    const before = { ...counts };
+    const box = { min: [236.25, -2.75], max: [281.25, 19.25], step: 1 };
+    const seen = await equalsPoints(box);
+    // Each case is in the box: no ground (x < 240 m), the house, the water, the rock, both sides of the border, the partial cell.
+    expect(seen.none).toBeGreaterThanOrEqual(4 * 23);
+    expect(Object.values(seen).every((v) => v > 0), JSON.stringify(seen)).toBe(true);
+    // The house's chunk columns took the point read, the ones beside them their box.
+    expect(counts.pointColumns - before.pointColumns).toBeGreaterThan(0);
+    expect(counts.blockColumns - before.blockColumns).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('from chunk columns\' boxes alone: water, a rock, a partial cell and a chunk border (step 0.5 m); and a step of 16 m', async () => {
+    const counts = backend._test.voxelQueries.counters;
+    const before = { ...counts };
+    // x 272 … 279.75 m (one chunk column a row of 16 columns, the border at 272 m on its west side), z 0 … 15.75 m.
+    const seen = await equalsPoints({ min: [272.25, 0.25], max: [279.75, 15.75], step: 0.5 });
+    expect([seen.house, seen.water > 0, seen.rock > 0, seen.partial > 0], JSON.stringify(seen)).toEqual([0, true, true, true]);
+    expect([counts.pointColumns - before.pointColumns, counts.blockColumns - before.blockColumns]).toEqual([0, 16 * 32]);
+    // Either side of a chunk border (x 247.75 | 248.25 m) and of the region border (255.75 | 256.25 m), z beyond the house.
+    const border = await equalsPoints({ min: [244.25, 16.25], max: [259.75, 19.75], step: 0.5 });
+    expect([border.west > 0, border.east > 0]).toEqual([true, true]);
+    const wide = await equalsPoints({ min: [236.25, -2.75], max: [284.25, 29.25], step: 16 });
+    expect(wide.west + wide.east + wide.none).toBe(4 * 3);
   }, 60_000);
 
   it('a small box equals the heights read', async () => {
@@ -266,17 +311,39 @@ describe('queryVoxels {columns}', () => {
     const r = await query({ world: BROKEN, columns: { min: [250.25, 0.25], max: [261.75, 3.75], step: M } });
     expect(r.status, JSON.stringify(r.json).slice(0, 300)).toBe(200);
     const c = decode(r.json['columns'] as Record<string, unknown>);
-    // x 256 … 261.75 m: 12 columns a row in the broken file; x 255.75 m beside it (its surface reads its neighbours over
-    // the border); x 250 … 255.25 m read; 8 rows.
-    expect(c.damaged).toBe(13 * 8);
+    // x 256 … 261.75 m: 12 columns a row in the broken file, 8 rows; x 250 … 255.75 m read (a column beside the broken
+    // file answers its own cells).
+    expect(c.damaged).toBe(12 * 8);
     for (let iz = 0; iz < c.nz; iz++)
       for (let ix = 0; ix < c.nx; ix++) {
         const k = iz * c.nx + ix;
-        if (ix < 11) expect(c.material[k]).toBeGreaterThan(0);
+        if (ix < 12) expect(c.material[k]).toBeGreaterThan(0);
         else expect([c.cell[k], c.material[k], c.role[k], Number.isNaN(c.height[k]!)]).toEqual([COLUMN_NO_CELL, 0, 0, true]);
       }
     // The point read of a column in the broken file says the same.
     const [p] = await pointsOf(BROKEN, [[258.25, 1.25]]);
     expect(p).toMatchObject({ damaged: true, cell: null, surface: null });
+  }, 60_000);
+
+  it('a flat 512² tile with no structure: every column from its chunk column, few cells and chunks read, one region file loaded', async () => {
+    const counts = backend._test.voxelQueries.counters;
+    const before = { ...counts };
+    const r = await query({ world: FLAT, columns: { min: [0.25, 0.25], max: [255.75, 255.75], step: M } });
+    expect(r.status, JSON.stringify(r.json).slice(0, 300)).toBe(200);
+    const c = decode(r.json['columns'] as Record<string, unknown>);
+    const n = 512 * 512;
+    expect([c.nx * c.nz, c.damaged, c.cell.every((v) => v === -1)]).toEqual([n, 0, true]);
+    expect(counts.pointColumns - before.pointColumns).toBe(0);
+    expect(counts.blockColumns - before.blockColumns).toBe(n);
+    expect(counts.chunkColumns - before.chunkColumns).toBe(16 * 16);
+    expect(counts.blockCells - before.blockCells).toBeLessThanOrEqual(96 * n);
+    expect(counts.storedMax).toBeLessThanOrEqual(3);
+    const w = await backend._test.voxelWorlds.worlds.load(PROJECT, FLAT);
+    if ('ok' in w) throw new Error(w.error.message);
+    // The tile's file (rows −512 … −1), once; the east tile's file not at all.
+    expect(w.world.listedRegions().length).toBe(2);
+    expect(w.world.counters.loads).toBe(1);
+    const loaded = [...w.world.files].filter(([, f]) => f.loaded).map(([name]) => parseRegionFileName('stacked', name));
+    expect(loaded).toEqual([expect.objectContaining({ rx: 0, ry: -1, rz: 0 })]);
   }, 60_000);
 });
