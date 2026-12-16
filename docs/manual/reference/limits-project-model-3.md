@@ -1,8 +1,15 @@
-# Limits and defaults: project-model (part 3, from `spline.ts`)
+# Limits and defaults: project-model (part 3, from `sockets.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--sockets"></a>
+## `sockets.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-socket-attach-limits"></a>`SOCKET_ATTACH_LIMITS` | `{"nodeName":128,"offset":10000,"scaleMin":0.001,"scaleMax":1000}` | Engine limits: node names as a GLB stores them (at most 128 characters); offsets within 10 km of the node (a socket is on or near its model); a scale 0.001–1000 per axis (a positive scale — the pose stays a rotation and scale, never a mirror or a collapse). |
 
 <a id="limits-project-model--spline"></a>
 ## `spline.ts`

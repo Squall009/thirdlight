@@ -347,6 +347,17 @@ export interface CopyBandEnd {
   readonly fadeS: number;
 }
 
+/**
+ * An instance set's far levels by its `impostorSize`: below that screen size its model's impostor quad (once baked),
+ * and, when its scene's world gives the copies an end, its last level kept out to that end instead of the model's cull
+ * level (the quad; the model's last level while the quad is baked or when it is past the impostors' budget), so a
+ * copy shows as far as it is drawn and never past it. Without `impostorSize`: nothing changes.
+ */
+export function setImpostorLevels(quad: THREE.Mesh | null, size: number | undefined, end: CopyBandEnd | null): Pick<GpuCopySetOptions, 'impostor' | 'keepLastLevel'> {
+  if (size === undefined) return {};
+  return { ...(quad !== null ? { impostor: { mesh: quad, size } } : {}), ...(end !== null ? { keepLastLevel: true } : {}) };
+}
+
 /** A built copies set: an instance set's surface, culled once a frame through its draws. */
 export interface GpuCopySetHandle extends BuiltInstanceSet {
   /** Bytes of the copies' rows (their transforms and paint slots as the draws read them). */

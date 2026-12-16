@@ -47,7 +47,7 @@ export function modelRefsOf(entities: readonly { id: string; components: unknown
       model?: { asset?: { assetId?: unknown }; piece?: unknown; lod?: ModelLodSettings; skeleton?: unknown };
       parts?: { slots?: Readonly<Record<string, PartSlot>> };
       modelAnimation?: { assetId?: unknown; version?: unknown };
-      instances?: { asset?: { assetId?: unknown; piece?: unknown }; buffer?: unknown; count?: unknown; chunkSize?: unknown; densityStart?: unknown; densityEnd?: unknown; densityMin?: unknown; lodPerCopy?: unknown; paint?: InstancePaint; bounds?: InstanceBounds };
+      instances?: { asset?: { assetId?: unknown; piece?: unknown }; buffer?: unknown; count?: unknown; chunkSize?: unknown; densityStart?: unknown; densityEnd?: unknown; densityMin?: unknown; lodPerCopy?: unknown; paint?: InstancePaint; bounds?: InstanceBounds; impostorSize?: unknown };
       vertexPaint?: { meshes?: unknown };
     };
     if (comps.model !== undefined && typeof comps.model.asset?.assetId === 'string') {
@@ -66,7 +66,7 @@ export function modelRefsOf(entities: readonly { id: string; components: unknown
     const inst = comps.instances;
     if (inst !== undefined && typeof inst.asset?.assetId === 'string' && typeof inst.buffer === 'string' && Number.isInteger(inst.count)) {
       const piece = typeof inst.asset.piece === 'string' ? inst.asset.piece : undefined;
-      instances.set(e.id, { assetId: inst.asset.assetId, ...(piece !== undefined ? { piece } : {}), buffer: inst.buffer, count: inst.count as number, ...(typeof inst.chunkSize === 'number' ? { chunkSize: inst.chunkSize } : {}), density: instanceDensityOf(inst), ...(inst.lodPerCopy === true ? { lodPerCopy: true } : {}), ...(inst.paint !== undefined ? { paint: inst.paint } : {}), ...(inst.bounds !== undefined ? { bounds: inst.bounds } : {}) });
+      instances.set(e.id, { assetId: inst.asset.assetId, ...(piece !== undefined ? { piece } : {}), buffer: inst.buffer, count: inst.count as number, ...(typeof inst.chunkSize === 'number' ? { chunkSize: inst.chunkSize } : {}), density: instanceDensityOf(inst), ...(inst.lodPerCopy === true ? { lodPerCopy: true } : {}), ...(inst.paint !== undefined ? { paint: inst.paint } : {}), ...(inst.bounds !== undefined ? { bounds: inst.bounds } : {}), ...(typeof inst.impostorSize === 'number' ? { impostorSize: inst.impostorSize } : {}) });
     }
   }
   return { models, pieces, lods, animations, instances, paints, shared, parts };

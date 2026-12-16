@@ -69,7 +69,8 @@ import {
   type VisualResourceStore,
   createVisualResourceStore,
 } from './visual';
-import { buildGpuCopySet, type CopyBandEnd } from './copies-gpu';
+import { buildGpuCopySet, setImpostorLevels, type CopyBandEnd, type GpuCopySetOptions } from './copies-gpu';
+import type { SetImpostors } from './scatter-host';
 import { INSTANCE_CHUNK_METERS, type BuiltInstanceSet, type InstanceSetPaint, type InstanceSetStats } from './instancing';
 import { applyModelPaint, instancePaintDigests, instanceSetPaint, modelPaintDigests } from './vertex-paint-models';
 import { relayout, type MeshPaintPreview } from './vertex-paint-preview';
@@ -302,6 +303,8 @@ export interface ModelsRealizationContext {
   readonly instanceEnd?: (entityId: string) => CopyBandEnd | null;
   /** Whether an entity or one above it is moved by a component of its own (absent: none is). */
   readonly movesByItself?: (entityId: string) => boolean;
+  /** The page's impostors, for sets with `impostorSize` (absent: those sets keep their meshes). */
+  readonly impostors?: SetImpostors;
 }
 
 /** The live realization state (owned and disposed by the adapter). */
@@ -421,9 +424,23 @@ export interface InstanceSetRef {
   readonly paint?: InstancePaint;
   /** Its copies' box and largest scale (`components.instances.bounds`; absent: it loads whole). */
   readonly bounds?: InstanceBounds;
+  /** The screen size below which a copy draws its model's impostor (`components.instances.impostorSize`; absent: none). */
+  readonly impostorSize?: number;
 }
 
 
+
+/** How an instance set's copies are built: its chunks, density, levels (with its impostor quad, null: none yet), end and paint. */
+function instanceSetBuildOptions(ctx: ModelsRealizationContext, entityId: string, ref: InstanceSetRef, quad: THREE.Mesh | null, painted: SetPaint | null): GpuCopySetOptions {
+  return {
+    ...setImpostorLevels(quad, ref.impostorSize, ctx.instanceEnd?.(entityId) ?? null),
+    chunkSize: ref.chunkSize ?? ctx.models.instanceChunkSize ?? INSTANCE_CHUNK_METERS,
+    density: ref.density ?? instanceDensityOf(undefined), lodPerCopy: ref.lodPerCopy === true,
+    ...(ctx.lodTuning !== undefined ? { tuning: ctx.lodTuning } : {}),
+    ...(ctx.copiesMoved !== undefined ? { moved: ctx.copiesMoved } : {}), ...(ctx.instanceEnd !== undefined ? { endOf: () => ctx.instanceEnd!(entityId) } : {}),
+    ...(painted !== null ? { paint: painted.paint } : {}),
+  };
+}
 
 /** The instance options for a model row: its piece, vertex-colour mode, occluder, and LOD switch points (`lod`: a placement's own, over the model's). */
 function instanceOptionsOf(row: SceneAdapterModelAsset | undefined, piece: string | undefined, lod: ModelLodSettings | undefined, shared = false): CreateInstanceOptions {
@@ -1111,15 +1128,11 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     const template = created.instance;
     const setPaint = setPaintOf(ref);
     const painted = paintOf !== undefined ? paintOf(template.root) : setPaint !== undefined ? instanceSetPaint(template.root, setPaint, paintBlob) : null;
-    const built = buildGpuCopySet(template, floats, ref.count, `instances:${entityId}`, {
-      chunkSize: ref.chunkSize ?? ctx.models.instanceChunkSize ?? INSTANCE_CHUNK_METERS,
-      density: ref.density ?? instanceDensityOf(undefined), lodPerCopy: ref.lodPerCopy === true,
-      ...(ctx.lodTuning !== undefined ? { tuning: ctx.lodTuning } : {}),
-      ...(ctx.copiesMoved !== undefined ? { moved: ctx.copiesMoved } : {}), ...(ctx.instanceEnd !== undefined ? { endOf: () => ctx.instanceEnd!(entityId) } : {}),
-      ...(painted !== null ? { paint: painted.paint } : {}),
-    });
+    // Its model's impostor baked later: a set still drawn without the quad is made again with it.
+    const impostor = ref.impostorSize !== undefined ? (ctx.impostors?.use(ref.assetId, ref.piece, () => void (attachedSets.get(entityId)?.impostor?.quad === null && replaceInstanceSet(entityId))) ?? null) : null;
+    const built = buildGpuCopySet(template, floats, ref.count, `instances:${entityId}`, instanceSetBuildOptions(ctx, entityId, ref, impostor?.quad ?? null, painted));
     holder.add(built.group);
-    attachedSets.set(entityId, { entityId, template, built, undoMaterials: applyMaterials(entityId, ref.assetId, built.group), paint: painted, rowBytes: built.rowBytes });
+    attachedSets.set(entityId, { entityId, template, built, undoMaterials: applyMaterials(entityId, ref.assetId, built.group), paint: painted, rowBytes: built.rowBytes, impostor });
     ctx.onAttached?.(entityId, built.group);
     ctx.models.onInstanceSetBuilt?.(entityId, built.chunks);
     residency.attached(entityId);
@@ -1130,6 +1143,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     // chunks' render objects, and with them the way to their instance buffers).
     set.built.dispose(); // the instance matrices (geometry/materials belong to the resource)
     set.paint?.dispose();
+    set.impostor?.release();
     set.undoMaterials?.();
     try {
       set.template.dispose();
@@ -1564,4 +1578,6 @@ interface AttachedInstanceSet {
   readonly paint: SetPaint | null;
   /** Bytes of its copies' rows. */
   readonly rowBytes: number;
+  /** The impostor it wants (its `impostorSize`; null: none), let go with the set. */
+  readonly impostor: { readonly quad: THREE.Mesh | null; release(): void } | null;
 }

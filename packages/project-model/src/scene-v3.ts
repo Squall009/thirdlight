@@ -28,6 +28,7 @@ import { canonicalParts, validatePartsComponent, type PartsComponent } from './p
 import { canonicalVoxelWorld, validateVoxelWorldComponent, type VoxelWorldComponent } from './voxel-world';
 import { canonicalVoxelStructure, checkSceneStructures, structureTransformProblem, validateVoxelStructureComponent, type VoxelStructureComponent } from './voxel-structure';
 import { canonicalWindZone, validateWindZoneComponent, type WindZoneComponent } from './wind';
+import { SCATTER_LIMITS } from './scatter';
 import { canonicalInstanceBounds, validateInstanceBounds, type InstanceBounds } from './instance-bounds';
 import { canonicalInstancePaint, canonicalVertexPaint, validateInstancePaint, validateVertexPaintComponent, type InstancePaint, type VertexPaintComponent } from './vertex-paint';
 import { canonicalSpline, validateSplineComponent, type SplineComponent } from './spline';
@@ -289,7 +290,7 @@ function optionalColor(v: unknown, path: string, dflt: string, errors: ModelErro
  */
 
 /** The keys of an `instances` component. */
-const INSTANCES_KEYS = new Set(['asset', 'buffer', 'count', 'castShadow', 'receiveShadow', 'chunkSize', 'lightLayers', 'densityStart', 'densityEnd', 'densityMin', 'lodPerCopy', 'localLights', 'decalLayers', 'paint', 'seeThrough', 'bounds']);
+const INSTANCES_KEYS = new Set(['asset', 'buffer', 'count', 'castShadow', 'receiveShadow', 'chunkSize', 'lightLayers', 'densityStart', 'densityEnd', 'densityMin', 'lodPerCopy', 'localLights', 'decalLayers', 'paint', 'seeThrough', 'bounds', 'impostorSize']);
 
 export function validateInstancesComponent(c: unknown, path: string, errors: ModelErrorV3[]): void {
   if (!isPlainObject(c)) {
@@ -336,6 +337,12 @@ export function validateInstancesComponent(c: unknown, path: string, errors: Mod
   // The copies' vertex paint (vertex-paint.ts; absent: none painted).
   validateInstancePaint(c['paint'], `${path}/paint`, errors);
   validateInstanceBounds(c['bounds'], `${path}/bounds`, errors);
+  // A screen size, as a scatter rule's: below it a copy is its model's impostor.
+  const impostorSize = c['impostorSize'];
+  const IL = SCATTER_LIMITS.impostorSize;
+  if (impostorSize !== undefined && (typeof impostorSize !== 'number' || !Number.isFinite(impostorSize) || impostorSize < IL.min || impostorSize > IL.max)) {
+    errors.push(fieldValue(`${path}/impostorSize`, impostorSize, `a number ${IL.min}-${IL.max}`, 'impostorSize is the screen size (share of the view\'s height) below which a copy is drawn as an impostor'));
+  }
   for (const k of Object.keys(c)) {
     if (!INSTANCES_KEYS.has(k)) errors.push(unexpectedField(`${path}/${pointerSegment(k)}`, k, [...INSTANCES_KEYS].join(', ')));
   }
@@ -1517,7 +1524,7 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
   if (comps['fogBody'] !== undefined) components.fogBody = canonicalFogBody(comps['fogBody'] as FogBodyComponent);
   if (comps['parts'] !== undefined) components.parts = canonicalParts(comps['parts'] as PartsComponent);
   if (comps['instances'] !== undefined) {
-    const i = comps['instances'] as { asset: { assetId: string; piece?: string }; buffer: string; count: number; castShadow?: boolean; receiveShadow?: boolean; chunkSize?: number; lightLayers?: number; densityStart?: number; densityEnd?: number; densityMin?: number; lodPerCopy?: boolean; localLights?: LocalLightMode; decalLayers?: number; paint?: InstancePaint; seeThrough?: boolean; bounds?: InstanceBounds };
+    const i = comps['instances'] as { asset: { assetId: string; piece?: string }; buffer: string; count: number; castShadow?: boolean; receiveShadow?: boolean; chunkSize?: number; lightLayers?: number; densityStart?: number; densityEnd?: number; densityMin?: number; lodPerCopy?: boolean; localLights?: LocalLightMode; decalLayers?: number; paint?: InstancePaint; seeThrough?: boolean; bounds?: InstanceBounds; impostorSize?: number };
     components.instances = {
       asset: { assetId: i.asset.assetId, ...(i.asset.piece !== undefined ? { piece: i.asset.piece } : {}) },
       buffer: i.buffer,
@@ -1537,6 +1544,7 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
       ...(i.paint !== undefined ? { paint: canonicalInstancePaint(i.paint) } : {}),
       ...(typeof i.seeThrough === 'boolean' ? { seeThrough: i.seeThrough } : {}),
       ...(i.bounds !== undefined ? { bounds: canonicalInstanceBounds(i.bounds) } : {}),
+      ...(typeof i.impostorSize === 'number' ? { impostorSize: i.impostorSize } : {}),
     };
   }
   return components;

@@ -90,9 +90,23 @@ detail. Copies have no ids, colliders or scripts.
   as the world's large plants do: a copy fades out (the last share dithered)
   where its model's largest extent times its scale falls under the tier's far
   error, never inside the detail ring nor past the band's end. Nothing is drawn
-  past it (an impostor set draws its impostors out to it); a landmark meant to be
-  seen from far is stamped into the voxels. A scene without a voxel world has no
-  end beyond the model's own cull size.
+  past it (a set with **Impostor size** draws its impostors out to it); a landmark
+  meant to be seen from far is stamped into the voxels. A scene without a voxel
+  world has no end beyond the model's own cull size.
+- **Impostors**: **Impostor size** (`impostorSize`, a share of the screen
+  height, absent = off; Inspector → Instance set) draws a copy smaller on screen
+  than that as a flat stand-in: one quad showing the model from the side it is
+  seen from, baked once from the model with its materials (an octahedral
+  impostor, as a large plant species' `impostorSize`). From that size the copies
+  are quads out to the prop's draw end by size, never past it; beyond the end
+  only what is stamped into the voxels shows. In a scene without a voxel world
+  the quads stop at the model's own cull size. One atlas a model, shared by every
+  set and scatter rule of that model, is baked while some loaded set or rule asks
+  for it (the copies draw the model's levels until it is in, its last level out
+  to the end) and freed once none does. Atlases share the tier's `impostors`
+  memory budget, about 10.7 MiB a model: low holds about four models' atlases at
+  once. Past it a model's far copies keep its last level and Problems says
+  which model (`impostor_budget`).
 - **Levels of detail and density**: each block of up to 64 copies draws
   one level of the model for all its copies, picked at its centre for the
   copies' mean size (against the model's switch points: [Levels of detail](assets.md#levels-of-detail)); **Level per copy**

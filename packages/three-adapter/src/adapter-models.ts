@@ -6,6 +6,7 @@
  *
  * Kept apart from the adapter so the model path is wired in one place.
  */
+import type { SetImpostors } from './scatter-host';
 import type * as THREE from 'three';
 import type { ResourceManager } from '@thirdlight/runtime';
 
@@ -32,6 +33,8 @@ export interface AdapterModelsHost {
   instanceEnd(entityId: string): CopyBandEnd | null;
   /** Whether an entity or one above it is moved by a component of its own. */
   movesByItself(entityId: string): boolean;
+  /** The page's impostors, for sets with `impostorSize` (absent: those sets keep their meshes). */
+  readonly impostors?: SetImpostors;
   /** Copies dragged in place: the shadowed lamps near them draw their maps again. */
   copiesMoved(spheres: Parameters<NonNullable<Parameters<typeof createModelsRealization>[0]['copiesMoved']>>[0]): void;
   /** Painted again in place: batches and merged cells take the new paint. */
@@ -92,6 +95,7 @@ export class AdapterModels {
       copiesMoved: (spheres) => host.copiesMoved(spheres),
       instanceEnd: (entityId) => host.instanceEnd(entityId),
       movesByItself: (entityId) => host.movesByItself(entityId),
+      ...(host.impostors !== undefined ? { impostors: host.impostors } : {}),
       onRepainted: (entityId: string) => host.repainted(entityId),
       onAttached: (entityId: string, root: THREE.Object3D) => host.attached(entityId, root),
     });

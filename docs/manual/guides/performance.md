@@ -57,7 +57,7 @@ Use the same numbers for your own game unless you target something else.
 - **Background workers**: voxel worlds build on all the machine's threads
   but three, at most 12; `voxel_workers` lowers that where a game needs the
   room.
-- **Thin and shorten:** density falloff, impostors and the end by size on instance sets (a set out of view and out of the
+- **Thin and shorten:** density falloff, impostors (`impostorSize`, about four models' atlases at low) and the end by size on instance sets (a set out of view and out of the
   sun's shadow reach costs no draws: [Instance sets](../features/instance-sets.md)), shadows only near the camera, wind only near (the foliage
   policy in [Environment](../features/environment.md#foliage-best-practice-the-foliage-policy)),
   few shadowed lamps in interiors (they share the shadow atlas; unshadowed

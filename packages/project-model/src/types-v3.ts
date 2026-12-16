@@ -89,6 +89,11 @@ export interface InstancesComponent {
    * (instance-bounds.ts; a client's own is replaced). Absent: the set loads whole.
    */
   bounds?: import('./instance-bounds').InstanceBounds;
+  /**
+   * The screen size (share of the view's height) below which a copy is drawn as its model's impostor, one quad baked
+   * from the model, out to the set's end by size (`SCATTER_LIMITS.impostorSize`; absent: its meshes all the way).
+   */
+  impostorSize?: number;
 }
 
 /** Floats per instance in an instance buffer. */

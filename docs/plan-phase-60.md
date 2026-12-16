@@ -156,7 +156,7 @@ Unit tests in Node at the boundary each item changes; counts, never time.
 | 60.3 | done — `workspace/instance-bounds-follows.ts`: `replaceSentBounds` (P4: client bounds stripped before the diff, stored carried) and `planInstanceBounds` as follow-ups in `command-v4.ts`; 6 HTTP tests (creates, new buffer + undo/redo, first fill, zero-scale/NaN → none, forged, re-sent and stored-without no-ops `no_change`, paint + undo); workspace 373 green, 7ab430b4b |
 | 60.4 | done — `instance-set-residency.ts` (tiles, eye + `FocusMotion` lead, `tileHeld`, end by import box × scale or band max), wired in models.ts; out of the start gate and `prepareScene`; arrivals warmed hidden; `SELF_MOVING_COMPONENTS` in project-model; 7 rule tests + 4 on a 300-set project on disk + 3 table tests; 0a3f08c57 |
 | 60.5 | done — `instanceSets` budget id (a reading, 16 MiB, never a cap, not machine-scaled): bytes of buffers the loaded sets name + built sets' copy rows (models.ts reader); diagnostics `lod.instances.sets {total, tiled, held, whole, late, models}`; the 300-set walk: reading = drawn sets' bytes each check, rises and falls, models too, 0 after unload; d3eaf5fa2 |
-| 60.6 | open (set impostors, §7b) |
+| 60.6 | done — `instances.impostorSize` (SCATTER_LIMITS, validator, canonicalizer, order, Inspector); sets draw the one store's quad via `ScatterHost.setImpostors.use`, wanted composed in scatter-host, released at dispose; `keepLastLevel` with an end; 2 model + 3 store/realization tests; manual, budget text; COMMIT |
 | 60.7 | open (docs; was 60.6) |
 
 Builders' calls (one line each):
@@ -185,6 +185,19 @@ Builders' calls (one line each):
   at the start count too (nothing holds ready for them). `faceMovement` and `virtualCamera` are listed as self-moving.
 - 60.5: `INSTANCE_SETS_READING_BYTES` (16 MiB, page side) is the table's reference for the reading, set by judgement
   (60.0's 300 sets hold about 0.5 MiB; TOP's 5,600 an unknown share near the camera); nothing holds sets to it.
+- 60.6: a set asks the store through `setImpostors.use(assetId, piece, onReady)` (wants the model, holds the quad when
+  baked, one `release` at `disposeInstanceSet`); the wanted predicate is the rules' OR the loaded sets', composed once
+  where the stored copies hand the store its per-frame step. A set made before the bake is made again once (its quad
+  null); a failed bake also makes it again once, without a quad. `keepLastLevel` is fixed at attach from the end then.
+- 60.6: the store's diagnostics gain `held` (sets drawing a quad, summed); the `impostors` budget's label and text name
+  instance sets; the limit is unchanged.
+- 60.6: the performance guide's "impostors on instance sets" was untrue before (no set had `impostorSize`); true now, the
+  line names `impostorSize` and low's four atlases.
+- 60.6 (for the lead): the editor's Scene view runs the same realization and its camera is the focus (scene-source
+  `readCameraView` → `focusSets`), so sets past end + 64 m from the editor camera are let go there too: not drawn, not
+  hit by a viewport click, no outline, no copy selection or copy brush (`instanceSet` null). They stay selectable in
+  the hierarchy and editable in the Inspector; framing one (empty box) focuses its origin, which brings it into reach
+  and it loads. Read from code; unverified in a browser.
 - 60.4: to stay inside the ratchet, the brush previews moved out of `createModelsRealization` into
   `model-paint-previews.ts` (912 → 888 lines).
 
@@ -214,8 +227,7 @@ frames were the levels of detail and culling (15.5 ms) and the first render pass
 ## 10. Left out
 
 - Merging sets (only if a profile after 60 still shows per-set cost; reviewer).
-- Impostors for instance sets: a set has no `impostorSize` today; one that gains it is held as far as its impostors
-  draw (register 2026-12-16), a later item.
+- (Impostors for instance sets: built in 60.6 after the reviewer's P8–P11.)
 - Holding sets round players other than the camera; a project radius; per-set reach (refused by the reviewer).
 - Back-filling `bounds` into stored projects on open: a set gets them at its next write (TOP's builder rewrites its
   sets).

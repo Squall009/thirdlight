@@ -239,6 +239,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     // An instance set's copies end by their size at its scene's world's draw distances, as the large plants do.
     instanceEnd: (entityId): CopyBandEnd | null => entities.stampCut.setDrawOf(entityId, qualityControl.level(), setEndOf),
     movesByItself: (entityId) => chainMovesByItself(entityId, (id) => entityDocs.get(id)),
+    // A set's impostors come from the scatter rules' one store (one budget, one atlas a model).
+    impostors: level.scatter.setImpostors,
     // Painted again in place (stored paint, a brush's preview): batches and merged cells take the new paint.
     repainted: (entityId) => {
       regroupEntity(entityId);
