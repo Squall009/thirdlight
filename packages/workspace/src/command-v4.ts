@@ -33,6 +33,7 @@ import { followCopyPaint, prepareVertexPaint, publishPaintBlobs, verifyPaintBlob
 import { publishHeldBlobs, type HeldBlob } from './held-blobs';
 import { verifySplineData, withSplineFollows } from './spline-follows';
 import { planStructurePropFollows } from './structure-prop-follows';
+import { planInstanceBounds, replaceSentBounds } from './instance-bounds-follows';
 import { assembledChange, prefabViewOf } from './prefab-view';
 import { SCENE_ROUTED_ARG, SCENE_ROUTED_CREATES } from './scene-routing';
 import { catalogV4Of, commandContentOf, crossSceneEntities, projectRuleError, sceneMissing, sceneNotEmpty, sceneRequired, sceneV4Of } from './content-shapes';
@@ -221,6 +222,11 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
     if (prepared !== null && !prepared.ok) return failRequest(request, prepared.error);
     if (prepared !== null) commandState.preparedMoves = prepared.prepared;
   }
+  // Instance sets' bounds are the backend's: a client's own never count (instance-bounds-follows.ts).
+  {
+    const replaced = replaceSentBounds(op, (pureRequest as { args: Record<string, unknown> }).args, (id) => carrier.entities.find((e) => e.id === id)?.components.instances);
+    if (replaced !== null) pureRequest = { ...(pureRequest as object), args: replaced };
+  }
   // A brush stroke: its copies planned here from the set's buffer and the scene; the new buffer is published once the command passed.
   let strokeBuffer: StrokeBuffer | null = null;
   // Vertex paint blobs a passed command names (a stroke's paint, a painted set's table carried along).
@@ -268,6 +274,10 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
     if (!followed.ok) return failRequest(request, followed.error);
     outcome = { ...outcome, state: followed.state, result: followed.result };
     madeBlobs = [...madeBlobs, ...followed.blobs];
+    // Every instance set the command wrote: its buffer's bounds, in the same transaction.
+    const bounded = applyFollows(outcome.state, outcome.result, planInstanceBounds(core, s, carrier, outcome.state.scene, strokeBuffer));
+    if (!bounded.ok) return failRequest(request, bounded.error);
+    outcome = { ...outcome, state: bounded.state, result: bounded.result };
     // The props standing in structures' openings: moved with their openings, named by them, in the same transaction.
     const props = planStructurePropFollows(carrier, outcome.state.scene, typeof rid === 'string' ? rid : '');
     if (props.follows.length > 0) {
