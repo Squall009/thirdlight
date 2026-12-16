@@ -12,7 +12,8 @@
  *
  * `--fly` gives the scene's camera a behaviour that keeps its pose until the debug command `fly`, then flies it north
  * across the square at 150 m/s, 30 m up and looking ahead and a little down, from the first row to past the last
- * (each `fly` starts again from the first row); `play-start --fly fly` reads frames on the way.
+ * (each `fly` starts again from the first row); `play-start --fly fly` reads frames on the way. The debug command `away`
+ * puts it 1.5 km north of the square, far from every set (`play-start --away away`).
  *
  *   --project ID (bench-instance-sets)  --sets N (300)  --models N (30)  --copies N (20)  --seed S (1)  --fly
  *   --origin URL (http://127.0.0.1:4180)  --token-file FILE (~/thirdlight-staging-p45/owner-token)
@@ -51,6 +52,8 @@ const FLY = args.includes('--fly');
 const FLY_FROM_Z = 140;
 const FLY_TO_Z = SIDE * PLANT_TILE_M + 150;
 const FLY_SPEED = 150;
+/** Where the debug command `away` puts the camera: north past the square, far from every set (empty holders' cost). */
+const AWAY_Z = FLY_TO_Z + 1500;
 
 /** The camera's flight behaviour (see `--fly`): nothing emitted until the first `fly`, so the scene's pose holds. */
 function flySource(): string {
@@ -60,8 +63,16 @@ export default {
   prepare() { return {}; },
   instantiate() { return { m: -1 }; },
   step(s: any, ctx: any) {
-    if (ctx.phase === 'intent') { for (const _ of ctx.debug.command('fly')) s.m = 0; return; }
-    if (ctx.phase !== 'transform' || s.m < 0) return;
+    if (ctx.phase === 'intent') {
+      for (const _ of ctx.debug.command('fly')) s.m = 0;
+      for (const _ of ctx.debug.command('away')) s.m = -2;
+      return;
+    }
+    if (ctx.phase !== 'transform' || s.m === -1) return;
+    if (s.m === -2) {
+      ctx.emit({ kind: 'transform', entityId: ctx.entityId, position: { x: 0, y: 30, z: ${AWAY_Z} }, quaternion: quat(Math.PI, ${(12 * Math.PI) / 180}) });
+      return;
+    }
     s.m = Math.min(${FLY_TO_Z - FLY_FROM_Z}, s.m + ${FLY_SPEED} / 120);
     ctx.emit({ kind: 'transform', entityId: ctx.entityId, position: { x: 0, y: 30, z: ${FLY_FROM_Z} + s.m }, quaternion: quat(Math.PI, ${(12 * Math.PI) / 180}) });
   },
@@ -114,10 +125,11 @@ async function main(): Promise<void> {
     await publishCameraBehaviour(b, PROJECT_DIR, 'bench-instance-sets-fly', flySource(), 'Main camera');
     console.log(`${PROJECT}: the camera flies on the debug command fly`);
   }
-  // Each set once (a set made twice is taken out), every one casting the key light's shadow.
+  // Each set once (a set made twice is taken out), every one casting the key light's shadow. A set stored without
+  // `bounds` predates the backend writing them and would load whole: it is taken out and made again, so it is tiled.
   const names = new Set<string>();
   for (const e of entities.filter((x) => x.name.startsWith(SET_NAME))) {
-    if (names.has(e.name)) {
+    if (names.has(e.name) || (e.components['instances'] as Record<string, unknown>)['bounds'] === undefined) {
       await b.command('deleteEntity', { entityId: e.id });
       continue;
     }
