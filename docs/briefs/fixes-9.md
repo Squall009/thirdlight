@@ -9,7 +9,7 @@ Lean: one `tools/gate.sh check` before the merge. The independent reviewer's ver
 | Row | What | State |
 |---|---|---|
 | 9.1 | B: per-column materials in the same import (`importHeightmap`, and the heightmap start of `createVoxelWorld`) | done — `materials: {image, depth?}` on the import and the heightmap start (a world that is no stack), 5 HTTP tests, 43f524e3b |
-| 9.2 | C: a fast whole-world check (column heights/materials over a box in bulk) | done — `queryVoxels {columns}` (≤ `QUERY_COLUMNS_MAX` 1,048,576; MCP ≤ 16,384), packed arrays walked a region tile at a time; a listed unreadable file now reads damaged, not air; 5 HTTP tests, a6f7799ce |
+| 9.2 | C: a fast whole-world check (column heights/materials over a box in bulk) | done — `queryVoxels {columns}` (≤ 1,048,576; MCP ≤ 16,384), a chunk column read as one box by the surface fields' block form; bench (8,192² map): 0.8–1.6 s a 1M-column call, ~1.1 µs a column (was 74–165 s), whole map 74 s in 64 calls (was ~1.8 h), a 512² tile 0.1–0.4 s; 7 HTTP tests, a6f7799ce, 7c67b8de8 |
 
 Declined: W21 (sea past region files: no voxels, no bed, no collision). Not now: import without closing the world.
 
@@ -72,6 +72,11 @@ Internal calls (one line each):
 - 9.2: a column whose surface reads a neighbour in a damaged file counts as damaged, as its point read does.
 - 9.2: a listed region file that cannot be read now spans its tile's rows by its name (the point read said air there before, not `damaged`).
 - 9.2: the MCP cap is `MCP_QUERY_COLUMNS_MAX` in mcp-adapter tools.ts, counting the grid as the backend does.
+- 9.2 speed: a chunk column's box keeps at most 16 chunk layers (`COLUMN_BLOCK_LAYERS_MAX`); ground spread over more takes the point read. Absent layers under the lowest read are left out of the box.
+- 9.2 speed: the box's cells come from a new `PaletteStore.chunkValues(cx, cy, cz, out)` (a chunk's record values decoded once); no new kernel.
+- 9.2 speed: accepted difference (reviewer): a column beside a damaged file answers its own values; the test's damaged count went from 13 × 8 to 12 × 8.
+- 9.2 speed: the counters (`ColumnCounts`: point and box columns, chunk columns, box cells, stored chunks and their most a chunk column) are summed on `VoxelQueries.counters`, reached by tests through `backend._test.voxelQueries`.
+- 9.2 speed: D879 opened (queryVoxels reads no sea), not fixed in this batch.
 
 Left out:
 - B13: layered worlds take no materials image (refused `materials_layered`).
