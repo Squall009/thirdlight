@@ -44,15 +44,27 @@ scene, GPU or desktop build is unverified here; this host's readings are a basel
   object, not encoding, and render bundles cannot yet replay the two-pass occlusion frame correctly, so nothing was
   built. Rendering from a worker is written up (6–8 days), built only on the owner's word.
 
+## Fix batch 8 (deployed 2026-12-16, `df573f97`): W17, S1, W20 first half — check and close
+
+- **W17:** `importAssets {folder, generateLods, partFor: rigId}`: every new model of the folder becomes a part of that
+  rig before conversion, so version 1 has skinned levels [0.5, 0.25, 0.125] (over about 300 triangles). A file whose
+  bones the rig lacks is rejected alone (`part_bones_missing`, nothing created); a file already imported keeps its
+  record, and one named for another rig is rejected unchanged (`part_for_differs`; change it with `setAssetOptions`).
+  An unknown rig refuses the command. MCP only for now (the editor's folder import has no rig picker).
+- **S1:** `ctx.system = {browser, os}`, frozen; browser `Chrome`/`Edge`/`Firefox`/`Safari`/`desktop`/`other`, os
+  `Windows`/`macOS`/`Linux`/`Android`/`iOS`/`other` (an iPad reporting as a Mac reads `iOS`). Exports read the player's
+  families; every Play (editor, MCP, playtest, headless) reads `other`/`other`. Not in the step digest; a recording file
+  is now `{start: {system}, frames}` (older bare lists still read) and a replay supplies the recorded value. Visual
+  script nodes Browser and Operating system.
+- **W20, first half:** a set's draws go only to a pass that needs them: hidden when the view sees none of its blocks,
+  kept for the sun's shadow maps while a block lies where they take casters (or near the eye); sets now end by their
+  size with the large plants' band (impostor sets draw impostors out to that end); a set no pass needs gets no
+  per-frame work. Bench here (300 sets × 20 copies over 8 × 8 tiles, low, 30 Hz): page frame 35.1 → about 5.5 ms;
+  view draws 2,534 → 82; shadow draws 1,262 → 36. Still resident: every set's model and buffer (phase 60). Unverified
+  on your scene, and with the camera moving; please read `renderer` frame times on scene-garner.
+
 ## Planned (built next, answered when deployed)
 
-- **W17:** `importAssets {folder, generateLods, partFor: rigId}`: every new model of the folder a part of that rig,
-  with skinned levels in its first version; a file missing bones is rejected alone; a file already known keeps its
-  record (change it with `setAssetOptions`). Sidecars and `setAssetOptions` making levels: refused.
-- **S1:** `ctx.system = {browser, os}`, family names only, frozen; exports read the player's real families (desktop
-  builds `browser: "desktop"`); every Play (editor, MCP, playtest, headless) reads `"other"` for both.
-- **W20, first half (fix batch 8):** a set's draws only where a pass's camera sees it (or within shadow reach); sets
-  get the large plants' draw end by size; per-frame page work only for shown sets. Profiled first.
 - **W20, second half (phase 60):** sets loaded and released by 256 m tile around the camera, held while within their
   own draw end; a set's copies' box stored so the engine knows its tile without reading its buffer. Past a prop's draw
   distance each set is the game's choice: stamped into the voxels (the far field shows it), impostors (the set's

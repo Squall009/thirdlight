@@ -192,7 +192,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 22. **Fix batch 7** (owner, 2026-12-15; `docs/briefs/fixes-7.md`): kit pieces that move with the camera (W11), camera
     and barriers (W10), job ids (W9), Problems clear (P5), pad button style (I-8), Play decals (D1). DONE + merged + deployed 2026-12-15 (f55c1030); W11, D1b open.
 23. **59 Streaming without hitches** (owner, 2026-12-15; plan `docs/plan-phase-59.md`, APPROVED 2026-12-15 with its §7b defaults): TOP's W12–W16. DONE + merged + deployed 2026-12-15 (ac511bc3); D1553 (quality holds give up at 3 s on this host) open.
-24. **Fix batches 8a and 8** (owner, 2026-12-16; `docs/briefs/fixes-8.md`, triage `docs/briefs/gap-triage-2026-12-16.md`): TOP's W19 (8a, DONE + merged + deployed 2026-12-16, a01f8ead), W17, S1, W20-A.
+24. **Fix batches 8a and 8** (owner, 2026-12-16; `docs/briefs/fixes-8.md`, triage `docs/briefs/gap-triage-2026-12-16.md`): TOP's W19 (8a, a01f8ead), W17, S1, W20-A (8, df573f97): DONE + merged + deployed 2026-12-16.
 25. **60 Instance sets by tile** (owner, 2026-12-16): TOP's W20-B; plan to the reviewer, then built through.
 26. **61 Crowd drawing** (TOP W18): hold for the owner after 60.
 - **Held by the owner 2026-12-12**: G33 curved/tapered construction. **55 Worlds and content on demand: not
