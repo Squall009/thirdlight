@@ -13,4 +13,34 @@ Lean: one `tools/gate.sh check` before the merge. The independent reviewer's ver
 
 Declined: W21 (sea past region files: no voxels, no bed, no collision). Not now: import without closing the world.
 
+## The independent reviewer's verdict (2026-12-16, binding)
+
+**9.1 approve with changes (~1 day).** B1 `materials: {image, depth?}` add-only on `importHeightmap` and the `heightmap`
+start of `createVoxelWorld`, through `parseHeightmapSpec`/`HEIGHTMAP_FIELDS` field by field. B2 the image a game-folder
+file by path, opened by the same `HeightmapOpen` readers (raw reuses the heights' `size`). B3 a sample is a voxel
+material id (1…`MATERIAL_ID_MAX`; 0 = the import's `material`); no palette. B4 integer lossless formats only (PNG 8/16,
+integer TIFF, BMP, PGM, raw 16); others `materials_unreadable`. B5 same pixel size as the heights, same `origin` and
+`metresPerPixel`; else `materials_size`. B6 nearest pixel to a column's centre, never mixed. B7 one pass collects the
+distinct values before any write; each must pass `terrainMaterialRefusal`, else refused naming the value at
+`/args/materials/image`; no-data pixels unchecked. B8 the material fills the surface cell (partial included) down to
+`depth`; below is `material`. B9 `depth` default 4 m, 0.5–32 m in 0.5 m steps, constants beside `HEIGHTMAP_PASS_ROWS`.
+B10 no-data columns untouched. B11 undo/redo, aside files, release, one far build and one sea flood unchanged. B12 the
+answer gains `materials: {"<id>": columns}`. B13 a layered world refuses with `materials_layered` (Left out). B14 the
+editor dialog unchanged (Left out); MCP tool docs and the manual gain the argument. B15 a second `RowWindow` on the
+same rows. B16 HTTP tests: two-material counts match `queryVoxels`; below depth = base; 0 = base; unknown and
+non-terrain ids refused with region hashes unchanged; size mismatch refused; no-data byte-equal; undo/redo hashes;
+layered refused; the heightmap start equals an import into an empty world.
+
+**9.2 approve option (a) with changes (~0.5 day); lifting the cap and reading region files refused.** C1 `queryVoxels`
+gains `columns: {min: [x, z], max: [x, z], step}` parsed by `heightGrid` with its own cap; `heights` unchanged. C2
+`QUERY_COLUMNS_MAX = 1 << 20` beside `QUERY_POINTS_MAX`, over it `too_many_columns` naming nx × nz and the cap; step a
+multiple of 0.5 m. C3 answer `columns: {min, step, nx, nz, order: 'z-then-x', height f32 (NaN), cell i16 (−32768),
+material u16 (0), role u8, shape u8, over u8 (role above the top cell), water f32 (NaN)}`, each a base64 little-endian
+array. C4 values from the same `WorldRead.topY`/`cell`/`surface` as a point (overlay, structures, water); no second
+reader. C5 walk one region tile at a time, no per-column lists or string keys, inside `queued`. C6 damaged columns
+hold none values, `damaged: <count>`; `revision` as today. C7 MCP through the same tool, the adapter refusing over
+16,384 columns (constant once in mcp-adapter), pointing to HTTP. C8 HTTP tests: N columns (across a region border, a
+structure, water, a no-ground column, an overlay prop) equal N point answers field by field and `heights` on a small
+box; `over` equals the point read above; cap + 1 refused, the cap accepted (counts only); a damaged region counted.
+
 Internal calls (one line each):
