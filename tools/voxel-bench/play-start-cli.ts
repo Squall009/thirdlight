@@ -229,12 +229,12 @@ async function renderCpu(frame: () => Promise<PageFrame | null>): Promise<Record
 
 /**
  * The renderer's model and instance-set counts now (diagnostics: `models`, `lod.instances` with its `sets`), and the
- * `instanceSets` memory reading (the profile's `counters.memory`).
+ * `instanceSets` memory reading in MiB (the profile digest's `counters.memoryMiB`).
  */
 async function modelCounts(b: BenchApi, psid: string): Promise<Record<string, unknown>> {
-  const d = (await b.api(`play/${psid}/diagnostics`, { sections: ['renderer', 'profile'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { renderer?: { models?: unknown; lod?: { instances?: { copies?: number; inView?: number; sets?: unknown } }; gpu?: unknown }; profile?: { counters?: { memory?: { rows?: Array<{ id: string; resident: number | null }> } } } } | undefined;
+  const d = (await b.api(`play/${psid}/diagnostics`, { sections: ['renderer', 'profile'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { renderer?: { models?: unknown; lod?: { instances?: { copies?: number; inView?: number; sets?: unknown } }; gpu?: unknown }; profile?: { counters?: { memoryMiB?: { rows?: Record<string, readonly [number | null, number | null]> } } } } | undefined;
   const r = d?.renderer;
-  const instanceSets = d?.profile?.counters?.memory?.rows?.find((x) => x.id === 'instanceSets')?.resident ?? null;
+  const instanceSets = d?.profile?.counters?.memoryMiB?.rows?.['instanceSets']?.[0] ?? null;
   return { models: r?.models ?? null, copies: r?.lod?.instances?.copies ?? null, inView: r?.lod?.instances?.inView ?? null, sets: r?.lod?.instances?.sets ?? null, instanceSets, gpu: r?.gpu ?? null };
 }
 
