@@ -9,7 +9,7 @@ Lean: one `tools/gate.sh check` before the merge. The independent reviewer's ver
 | Row | What | State |
 |---|---|---|
 | 9.1 | B: per-column materials in the same import (`importHeightmap`, and the heightmap start of `createVoxelWorld`) | done — `materials: {image, depth?}` on the import and the heightmap start (a world that is no stack), 5 HTTP tests, 43f524e3b |
-| 9.2 | C: a fast whole-world check (column heights/materials over a box in bulk) | done — `queryVoxels {columns}` (≤ `QUERY_COLUMNS_MAX` 1,048,576; MCP ≤ 16,384), packed arrays walked a region tile at a time; a listed unreadable file now reads damaged, not air; 5 HTTP tests, COMMIT92 |
+| 9.2 | C: a fast whole-world check (column heights/materials over a box in bulk) | done — `queryVoxels {columns}` (≤ `QUERY_COLUMNS_MAX` 1,048,576; MCP ≤ 16,384), packed arrays walked a region tile at a time; a listed unreadable file now reads damaged, not air; 5 HTTP tests, a6f7799ce |
 
 Declined: W21 (sea past region files: no voxels, no bed, no collision). Not now: import without closing the world.
 
