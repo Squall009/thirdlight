@@ -82,6 +82,18 @@ export interface ToolDefinition {
 
 // The protocol's mutation op list (a new op reaches MCP with it). Voxel world ops ride the same route.
 const MUTATION_OPS = [...PROTOCOL_MUTATION_OPS, ...VOXEL_WORLD_OPS, ...STRUCTURE_OPS];
+
+/** The most columns a `target="voxels"` bulk `columns` read takes over MCP: a tool result stays a few hundred KB. */
+export const MCP_QUERY_COLUMNS_MAX = 16_384;
+
+/** The columns a `columns` read asks (as the backend counts its grid), 0 when it is not a grid (the backend refuses it). */
+function columnsAsked(v: unknown): number {
+  const c = v as { min?: unknown; max?: unknown; step?: unknown } | null | undefined;
+  const pairOk = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'number' && Number.isFinite(n));
+  if (typeof c !== 'object' || c === null || !pairOk(c.min) || !pairOk(c.max) || typeof c.step !== 'number' || !(c.step > 0)) return 0;
+  const along = (lo: number, hi: number): number => Math.max(0, Math.floor((hi - lo) / (c.step as number) + 1e-9) + 1);
+  return along(c.min[0], c.max[0]) * along(c.min[1], c.max[1]);
+}
 /**
  * The tool's commands: the relay's closed set plus `signal`, which the tool
  * sends as the engine's `signal` debug command (input of the next step, so a
@@ -192,6 +204,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         world: { type: 'string', description: 'target="voxels": the voxel world read (absent: the project\'s worlds listed)' },
         distances: { type: 'boolean', description: 'target="voxels" with points: the surfaces\' two distances too' },
         heights: { type: 'object', description: 'target="voxels": {min: [x, z], max: [x, z], step} a grid of top heights' },
+        columns: { type: 'object', description: `target="voxels": {min: [x, z], max: [x, z], step} a box of columns in bulk (each top cell, material, role, shape, the role over it, height, water; base64 little-endian arrays), at most ${MCP_QUERY_COLUMNS_MAX} over MCP` },
         plants: { type: 'object', description: 'target="voxels": {tiles: [[tx, tz], …]} the large plants of those 256 m tiles' },
         roles: { type: 'object', description: 'target="voxels": {min: [x, y, z], max: [x, y, z]} the world grid\'s cells in that box (metres) counted by role name (barrier cells among them)' },
         heightmap: { type: 'object', description: 'target="voxels" without world: {image, size?, metresPerPixel?, origin?, heights?, noData?} an image of the game folder (where tl_content_upload writeTo writes) read as a heightmap import reads it (size, format; with the placement the extent and heights it would write)' },
@@ -1026,7 +1039,9 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
   // Voxel worlds: the project's worlds, or one world's cells and surfaces at points, top heights, large plants by tile.
   if (target === 'voxels') {
     const args: Record<string, unknown> = {};
-    for (const k of ['world', 'points', 'distances', 'heights', 'plants', 'roles', 'heightmap'] as const) if (a[k] !== undefined) args[k] = a[k];
+    for (const k of ['world', 'points', 'distances', 'heights', 'columns', 'plants', 'roles', 'heightmap'] as const) if (a[k] !== undefined) args[k] = a[k];
+    const asked = columnsAsked(a.columns);
+    if (asked > MCP_QUERY_COLUMNS_MAX) return toolError(`columns asks ${asked} columns; over MCP a read takes at most ${MCP_QUERY_COLUMNS_MAX} (its answer stays small enough for a tool result): ask a smaller box, or send queryVoxels {world, columns} to the backend's HTTP command route (POST /api/v1/projects/<project>/commands), which takes up to 1,048,576 a read`);
     const res = await ctx.client.command(ctx.projectId, { op: 'queryVoxels', args });
     return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
   }

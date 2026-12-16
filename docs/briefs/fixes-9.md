@@ -9,7 +9,7 @@ Lean: one `tools/gate.sh check` before the merge. The independent reviewer's ver
 | Row | What | State |
 |---|---|---|
 | 9.1 | B: per-column materials in the same import (`importHeightmap`, and the heightmap start of `createVoxelWorld`) | done — `materials: {image, depth?}` on the import and the heightmap start (a world that is no stack), 5 HTTP tests, 43f524e3b |
-| 9.2 | C: a fast whole-world check (column heights/materials over a box in bulk) | not started |
+| 9.2 | C: a fast whole-world check (column heights/materials over a box in bulk) | done — `queryVoxels {columns}` (≤ `QUERY_COLUMNS_MAX` 1,048,576; MCP ≤ 16,384), packed arrays walked a region tile at a time; a listed unreadable file now reads damaged, not air; 5 HTTP tests, COMMIT92 |
 
 Declined: W21 (sea past region files: no voxels, no bed, no collision). Not now: import without closing the world.
 
@@ -48,6 +48,10 @@ Internal calls (one line each):
 - 9.1: a materials image no reader opens is `materials_unreadable` too; a value outside 1 … `MATERIAL_ID_MAX` (a signed TIFF's negative) is `material_not_found` naming it.
 - 9.1: constants `HEIGHTMAP_MATERIALS_DEPTH_M` (4), `HEIGHTMAP_MATERIALS_DEPTH_MAX_M` (32), `HEIGHTMAP_MATERIALS_FORMATS` beside `HEIGHTMAP_PASS_ROWS`; the shallowest depth is `VOXEL_SIZE_M`.
 - 9.1: the answer's `materials` sits at the top of the command answer, beside `heightmap`; a chunk is written uniform only when it lies under every column's material depth.
+- 9.2: `cell` is the top cell's row as the point read's `cell.cell[1]` (a structure's own row over a house); `water` is the surface's `water.top`; `damaged` is always in the answer (0 when none); none values are exported as `COLUMN_NO_CELL`.
+- 9.2: a column whose surface reads a neighbour in a damaged file counts as damaged, as its point read does.
+- 9.2: a listed region file that cannot be read now spans its tile's rows by its name (the point read said air there before, not `damaged`).
+- 9.2: the MCP cap is `MCP_QUERY_COLUMNS_MAX` in mcp-adapter tools.ts, counting the grid as the backend does.
 
 Left out:
 - B13: layered worlds take no materials image (refused `materials_layered`).

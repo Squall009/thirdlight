@@ -214,6 +214,21 @@ name (`{"min", "max"` in cells, `"counts": {"barrier": …, "terrain": …}}`,
 air left out, at most 16,777,216 cells): how a build checks the player
 bounds it wrote ([Edits](edits.md#player-bounds-a-barrier-from-a-mask)).
 
+`columns` (`{"min": [x, z], "max": [x, z], "step"}`, the step whole 0.5 m
+cells) checks a whole box of a world in bulk: each column's top as the
+`[x, z]` point read answers it, packed z then x into base64 little-endian
+arrays: `height` (float32, NaN where nothing stands), `cell` (int16, the top
+cell's row, −32768 none), `material` (uint16), `role`, `shape` and `over`
+(uint8; `over` is the role of the cell over the top cell, a barrier or water
+standing on the ground), `water` (float32, the water's top, NaN none), and
+`damaged` (the columns meeting a region file that cannot be read, their
+values none). It walks the box a 256 m region tile at a time. Over the
+backend's HTTP command route (`POST /api/v1/projects/<project>/commands`,
+`{"op": "queryVoxels", "projectId", "args": {"world", "columns"}}`) a read
+takes up to 1,048,576 columns (a 512 m square at every cell; past it
+`too_many_columns`); through `tl_content_query` at most 16,384, so a tool
+result stays small.
+
 ```json tl_content_query read-heights
 {"target": "voxels", "world": "vale", "heights": {"min": [-60, -60], "max": [60, 60], "step": 8}}
 ```
