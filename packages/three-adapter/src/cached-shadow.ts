@@ -474,6 +474,14 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     if (sc.follow(point, direction, texelStep)) this.staticLight.place(sc.centre, sc.direction, this.params.distance + this.depthPad);
   }
 
+  /**
+   * The farthest a texel of either map lies from the followed point across the light, along one side of the square
+   * (m): the static map's half side, its centre up to a step from the point.
+   */
+  coverHalf(): number {
+    return Math.max(this.params.halfExtent, this.staticSize.halfExtent + this.params.halfExtent * STATIC_SHADOW_STEP);
+  }
+
   /** The stand-ins' maps at the planned sizes. */
   private sizeMaps(): void {
     const p = this.params;

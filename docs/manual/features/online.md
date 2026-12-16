@@ -180,7 +180,10 @@ arrived and the messages sent (a secret by its length), with their steps;
 nothing drawn. `{command: "recordStop"}` ends it and files it in the game
 folder as `.thirdlight/recordings/<playSessionId>-<n>.json`; the answer's
 `recording` is `{file, frames, bytes, fromStep, toStep, truncated?}` (at most
-216,000 steps are kept). The file replays as a playtest with no server:
+216,000 steps are kept). The file is `{start: {system}, frames: [...]}`: the
+run's start arguments the frames do not carry (`ctx.system`, the browser and
+system families; Play's are `other`) and the frames; a file that is a bare
+list of frames (from before the header) still reads. The file replays as a playtest with no server:
 
 ```json
 { "recording": ".thirdlight/recordings/play-…-1.json",

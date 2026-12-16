@@ -1,0 +1,202 @@
+/**
+ * Many copy sets in a scene, few in view: what a frame costs follows the sets some pass needs. Real copy sets
+ * (`copies-gpu.ts`) adopted by the real culled-instance table (`occlusion-instances.ts`, its copy rows), culled by the
+ * real view culler; a frame's draws are the meshes three's walk would draw (visible down from the scene), counted per
+ * pass, and its selection entries the table's rows and lists.
+ */
+import * as THREE from 'three';
+import { MeshStandardNodeMaterial } from 'three/webgpu';
+import { describe, expect, it } from 'vitest';
+import { INSTANCE_FLOATS } from '@thirdlight/project-model';
+
+import { buildGpuCopySet, type CopyBandEnd, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
+import { InstanceOcclusion } from './occlusion-instances';
+import { wgslRenderer } from './test-wgsl';
+import { ViewCuller, type ShadowCover } from './view-cull';
+import type { ModelInstance } from './visual';
+
+const TILE = 256;
+const COPIES = 20;
+const MATERIAL = new MeshStandardNodeMaterial();
+
+/** A model of two levels (a box, a smaller box from 30 on), two meshes a level. */
+function template(): ModelInstance {
+  const root = new THREE.Group();
+  const lod = new THREE.LOD();
+  for (const [size, at] of [[2, 0], [1.6, 30]] as const) {
+    const level = new THREE.Group();
+    level.add(new THREE.Mesh(new THREE.BoxGeometry(size, size, size), MATERIAL), new THREE.Mesh(new THREE.BoxGeometry(size / 2, size * 2, size / 2), MATERIAL));
+    lod.addLevel(level, at);
+  }
+  root.add(lod);
+  return { glbRoot: root } as unknown as ModelInstance;
+}
+
+/** `COPIES` copies scattered over the square of side `side` at (x0, z0) (a fixed hash: the same every run). */
+function scattered(x0: number, z0: number, side: number, seed: number): Float32Array {
+  const f = new Float32Array(COPIES * INSTANCE_FLOATS);
+  const unit = (k: number): number => {
+    const s = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  for (let c = 0; c < COPIES; c += 1) f.set([x0 + unit(c * 2) * side, 0, z0 + unit(c * 2 + 1) * side, 0, 0, 0, 1, 1, 1, 1], c * INSTANCE_FLOATS);
+  return f;
+}
+
+/** A scene with the culled table attached, the view culler hearing its sets, and a frame as the adapter runs one. */
+function stage(): {
+  scene: THREE.Scene;
+  occ: InstanceOcclusion;
+  add(floats: Float32Array, options?: GpuCopySetOptions, cast?: boolean): GpuCopySetHandle;
+  frame(cam: THREE.Camera, cover?: ShadowCover | null): { view: THREE.Mesh[]; shadow: THREE.Mesh[] };
+} {
+  const scene = new THREE.Scene();
+  // A renderer that builds and dispatches nothing (no device here): the counts are the page's, not the GPU's.
+  const renderer = wgslRenderer();
+  (renderer as unknown as { compute: () => void }).compute = () => undefined;
+  const occ = new InstanceOcclusion(renderer, { drawing: 0, firstPass: () => true });
+  occ.attach(scene);
+  const culler = new ViewCuller();
+  const sets: GpuCopySetHandle[] = [];
+  /** What three's walk draws: the meshes visible down from the scene (a shadow pass: those of them that cast). */
+  const drawn = (): THREE.Mesh[] => {
+    const out: THREE.Mesh[] = [];
+    scene.traverseVisible((o) => {
+      if ((o as THREE.Mesh).isMesh === true) out.push(o as THREE.Mesh);
+    });
+    return out;
+  };
+  return {
+    scene,
+    occ,
+    add(floats, options = {}, cast = false) {
+      const set = buildGpuCopySet(template(), floats, floats.length / INSTANCE_FLOATS, `set-${sets.length}`, { chunkSize: 32, ...options });
+      for (const m of set.meshes) m.castShadow = cast;
+      scene.add(set.group);
+      culler.listed(set.group);
+      // Every set is adopted by the table first (as a precompile draws each set once).
+      for (const m of set.meshes) m.onBeforeRender(null as never, scene, new THREE.PerspectiveCamera(), m.geometry, MATERIAL, null as never);
+      sets.push(set);
+      return set;
+    },
+    frame(cam, cover = null) {
+      scene.updateMatrixWorld(true);
+      cam.updateMatrixWorld(true);
+      culler.view.setShadowCover(cover);
+      culler.update(cam);
+      occ.update([], cam, undefined, culler.view);
+      const view = drawn();
+      for (const m of view) m.onBeforeRender(null as never, scene, cam, m.geometry, MATERIAL, null as never);
+      return { view, shadow: view.filter((m) => m.castShadow) };
+    },
+  };
+}
+
+/** The view the bench stands at: 30 m up in the first row of tiles, looking south and a little down. */
+function benchCamera(): THREE.PerspectiveCamera {
+  const cam = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 5000);
+  cam.position.set(0, 30, 140);
+  cam.rotation.set((-12 * Math.PI) / 180, 0, 0);
+  return cam;
+}
+
+const meshesOf = (sets: readonly GpuCopySetHandle[]): Set<THREE.Mesh> => new Set(sets.flatMap((s) => s.meshes));
+
+describe('copy sets out of view cost no draws and no selection', () => {
+  it('300 sets over 2 km, 10 of them before the view: the draws and the table\'s rows are the 10 sets\'', () => {
+    const s = stage();
+    const seen: GpuCopySetHandle[] = [];
+    const behind: GpuCopySetHandle[] = [];
+    // Ten sets in front of the camera (south of it, within its frustum), 290 over the tiles north of it (behind it).
+    for (let i = 0; i < 10; i += 1) seen.push(s.add(scattered(-40 + (i % 5) * 16, 20 + Math.floor(i / 5) * 30, 12, i)));
+    for (let i = 0; i < 290; i += 1) behind.push(s.add(scattered(((i % 8) - 4) * TILE, 200 + (Math.floor(i / 8) % 7) * TILE, TILE, 100 + i)));
+    const cam = benchCamera();
+    let f = s.frame(cam);
+    f = s.frame(cam);
+    const own = meshesOf(seen);
+    // Every set in view draws, nothing of the others does: each view draw is one of the ten's (at most all their meshes).
+    expect(f.view.every((m) => own.has(m))).toBe(true);
+    expect(new Set(seen.filter((set) => set.meshes.some((m) => f.view.includes(m)))).size).toBe(10);
+    expect(f.view.length).toBeLessThanOrEqual(10 * 4);
+    expect(behind.every((set) => set.meshes.every((m) => !m.visible))).toBe(true);
+    // The table lists the ten sets' rows only (each of their four meshes a row; their lists: two levels each).
+    const d = s.occ.diagnostics().copies;
+    expect(d.sets).toBe(300);
+    expect([d.rows, d.lists]).toEqual([10 * 4, 10 * 2]);
+    // Turned round, the view sees the others: they draw and are listed, the ten no more.
+    cam.rotation.set((-12 * Math.PI) / 180, Math.PI, 0);
+    f = s.frame(cam);
+    f = s.frame(cam);
+    expect(f.view.some((m) => own.has(m))).toBe(false);
+    expect(s.occ.diagnostics().copies.rows).toBeGreaterThan(10 * 4);
+    s.occ.dispose();
+  });
+
+  it('a set that casts, behind the camera where the key light\'s maps take casters, still draws for the shadow pass; one past them does not', () => {
+    const s = stage();
+    const near = s.add(scattered(-10, 170, 20, 1), {}, true);
+    const far = s.add(scattered(-10, 1170, 20, 2), {}, true);
+    const plain = s.add(scattered(-10, 170, 20, 3), {}, false);
+    const cam = benchCamera();
+    const d = new THREE.Vector3(-0.45, -0.75, -0.5).normalize();
+    const cover: ShadowCover = { point: [0, 0, 140], direction: [d.x, d.y, d.z], across: 140 };
+    let f = s.frame(cam, cover);
+    f = s.frame(cam, cover);
+    expect(near.meshes.filter((m) => f.shadow.includes(m)).length).toBeGreaterThan(0);
+    expect(far.meshes.some((m) => f.view.includes(m))).toBe(false);
+    // One that does not cast is needed by no pass there.
+    expect(plain.meshes.some((m) => f.view.includes(m))).toBe(false);
+    // Without a key light shadow (no cover), a caster is not bounded by one: every candidate draws for the shadow cameras.
+    f = s.frame(cam, null);
+    expect(far.meshes.filter((m) => f.shadow.includes(m)).length).toBeGreaterThan(0);
+    s.occ.dispose();
+  });
+});
+
+describe('copy sets end by their size', () => {
+  // Ends at 10 m a metre of the model's size (2 m: 20 m), within 15…60 m.
+  const band: CopyBandEnd = { metresPerSize: 10, min: 15, max: 60, share: 0.2, fadeS: 0.25 };
+
+  it('a set wholly past its end draws nothing and is not listed; within it, it draws', () => {
+    const s = stage();
+    const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 5000);
+    cam.position.set(0, 2, 0);
+    cam.lookAt(0, 2, -1);
+    const past = s.add(scattered(-5, -200, 10, 1), { end: band });
+    const within = s.add(scattered(-5, -20, 10, 2), { end: band });
+    let f = s.frame(cam);
+    f = s.frame(cam);
+    expect(past.meshes.filter((m) => f.view.includes(m))).toEqual([]);
+    expect(within.meshes.filter((m) => f.view.includes(m)).length).toBeGreaterThan(0);
+    expect(s.occ.diagnostics().copies.rows).toBe(4);
+    // The end asked at each cull (a quality level's draw distances): a longer end brings the far set in.
+    let end: CopyBandEnd = band;
+    const asked = s.add(scattered(-5, -200, 10, 3), { endOf: () => end });
+    f = s.frame(cam);
+    expect(asked.meshes.some((m) => f.view.includes(m))).toBe(false);
+    end = { ...band, metresPerSize: 200, max: 1000 };
+    cam.position.x += 0.01;
+    f = s.frame(cam);
+    expect(asked.meshes.some((m) => f.view.includes(m))).toBe(true);
+    s.occ.dispose();
+  });
+
+  it('a set with impostors draws its impostors past the impostor switch, out to its end; past the end nothing', () => {
+    const s = stage();
+    const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 5000);
+    cam.position.set(0, 2, 0);
+    cam.lookAt(0, 2, -1);
+    const impostor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new MeshStandardNodeMaterial());
+    // The impostor from a twentieth of the view's height (a 2 m model's sphere: about 40 m), the end at 500 m.
+    const options = (): GpuCopySetOptions => ({ end: { ...band, metresPerSize: 250, max: 500 }, impostor: { mesh: impostor.clone(), size: 0.05 }, keepLastLevel: true });
+    const farOut = s.add(scattered(-5, -300, 10, 1), options());
+    const pastEnd = s.add(scattered(-5, -900, 10, 2), options());
+    let f = s.frame(cam);
+    f = s.frame(cam);
+    const shown = farOut.meshes.filter((m) => f.view.includes(m));
+    expect(shown.length).toBe(1);
+    expect((shown[0]!.geometry as THREE.InstancedBufferGeometry).getAttribute('position').count).toBe(impostor.geometry.getAttribute('position').count);
+    expect(pastEnd.meshes.filter((m) => f.view.includes(m))).toEqual([]);
+    s.occ.dispose();
+  });
+});

@@ -53,6 +53,24 @@ export interface ViewCullable {
 export const SphereSide = { Outside: 0, Crossing: 1, Inside: 2 } as const;
 export type SphereSide = (typeof SphereSide)[keyof typeof SphereSide];
 
+/**
+ * Where the key light's shadow maps take casters from in a frame: the point they follow, the light's direction (unit)
+ * and the farthest across the light (m) any of their texels lies from that point. A caster farther across the light
+ * casts into neither map; casters near the eye are kept as well (the lamps' shadows round the view).
+ */
+export interface ShadowCover {
+  readonly point: readonly [number, number, number];
+  readonly direction: readonly [number, number, number];
+  readonly across: number;
+}
+
+/** How far across the light (m) the point (x, y, z) lies from the line through `cover`'s point along its direction. */
+export function acrossLight(cover: ShadowCover, x: number, y: number, z: number): number {
+  const px = x - cover.point[0], py = y - cover.point[1], pz = z - cover.point[2];
+  const along = px * cover.direction[0] + py * cover.direction[1] + pz * cover.direction[2];
+  return Math.sqrt(Math.max(0, px * px + py * py + pz * pz - along * along));
+}
+
 /** Relative difference of a camera matrix entry below which the view counts as unchanged (far below a texel). */
 const VIEW_SAME_TOLERANCE = 1e-9;
 
@@ -71,6 +89,17 @@ export class CullView {
   /** The camera's world position and zoom as culled (levels of detail are picked from them). */
   readonly eye = new Float64Array(3);
   zoom = 1;
+  /** Where the key light's maps take casters this frame (null: no key light shadow: casters are not bounded by it). */
+  shadowCover: ShadowCover | null = null;
+
+  /** The key light's cover for this frame; a change makes every draw cull again (a new stamp). */
+  setShadowCover(cover: ShadowCover | null): void {
+    const was = this.shadowCover;
+    this.shadowCover = cover;
+    if (was === cover) return;
+    const same = was !== null && cover !== null && was.across === cover.across && [0, 1, 2].every((k) => was.point[k] === cover.point[k] && was.direction[k] === cover.direction[k]);
+    if (!same) this.stamp += 1;
+  }
 
   /** The frame's view is `camera` as it is now; true when that changed what is in view. */
   set(camera: THREE.Camera): boolean {

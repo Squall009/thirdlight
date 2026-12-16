@@ -577,6 +577,11 @@ interface ImportAssetsArgs {
   extractTextures?: boolean;
   /** Whether new GLB models without authored levels get generated ones (absent: no; read by the host that prepares the files). */
   generateLods?: boolean;
+  /**
+   * Every new model of the folder a part of this rig (a model asset of the catalog), set before conversion so its
+   * first version has its skinned levels; files already imported keep their record's.
+   */
+  partFor?: string;
 }
 ```
 

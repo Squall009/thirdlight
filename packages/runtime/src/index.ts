@@ -361,7 +361,7 @@ export { NET_CLOCK_SAMPLES } from './net-clock';
 export type { NetLinkStats } from './net-stats';
 export { NET_MESSAGE_HEAD_BYTES, NET_MESSAGE_LOG_SIZE, NET_MESSAGE_NAME_MAX, type NetMessageDecoder, type NetMessageDirection, type NetMessageEntry, type NetMessageLogView } from './net-log';
 export type { NetObjectsSummary } from './net-objects';
-export { parseRecordingText, recordingText } from './input-recording';
+export { parseRecording, parseRecordingText, recordingText } from './input-recording';
 export { HiddenFloor, hiddenCatchUpSeconds, threadTimers, type FloorTimers } from './hidden-floor';
 // Project save documents (ctx.saves).
 export { MAX_FRAME_SAVE_EVENTS, PROJECT_SAVE_FORMAT, PROJECT_SAVE_FORMAT_VERSION, SAVE_REQUESTS_PER_STEP, SAVE_STORAGE_CODES, SAVE_WORLD_DEPRECATED, type SaveStorageCode, type SaveStorageInfo, projectSaveFileProblem, worldSaveProblem, validateSaveEvents, type BehaviorSaves, type ProjectSaveFile, type WorldSave, type SaveEvent, type SaveMeta, type SaveRequest, type SaveResult, type SaveSlotInfo } from './project-saves';

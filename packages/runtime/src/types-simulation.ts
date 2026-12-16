@@ -51,6 +51,11 @@ export interface InstantiateConfig {
   startMode?: string;
   /** The stored project settings document (values that do not fit the save schema's fields fall back to the defaults). */
   projectSettings?: Readonly<Record<string, unknown>>;
+  /**
+   * The player's browser and system families (`ctx.system`): a start argument the page classified once, outside the
+   * step digest. Absent: `other` for both (every Play and headless run).
+   */
+  system?: import('@thirdlight/shared').SystemFamilies;
 }
 
 /**
@@ -346,6 +351,8 @@ export interface StepContext {
   readonly stats?: BehaviorStats;
   /** The frame-rate cap (`ctx.display`). */
   readonly display?: BehaviorDisplay;
+  /** The player's browser and system families (`ctx.system`). */
+  readonly system?: import('@thirdlight/shared').SystemFamilies;
   /** The lighting drawn (`ctx.lighting`). */
   readonly lighting?: BehaviorLighting;
   /** Conversations (`ctx.dialogue`). */

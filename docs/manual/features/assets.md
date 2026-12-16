@@ -436,7 +436,14 @@ that is refused until imported again. A GLB with bones and no mesh (a
 skeleton-only rig several bodies can share) imports as a model: its bones are
 its skin's, or with no skin its nodes in file order, bound at their rest pose.
 **Generate LODs** gives a part's skinned meshes levels too, at its next
-import. A part's bind is checked against the rig's when Play or an export is
+import. A folder of new parts comes in as parts from the start:
+`importAssets {folder, generateLods: true, partFor: rigAssetId}` makes every
+new model of the folder a part of that rig before it is converted, so its
+first version already has its skinned levels. A model whose bones the rig
+lacks is rejected alone (`part_bones_missing` in the result's
+`folderImport.rejected`) and not imported; a file already imported keeps its
+record's **part for**, and one whose record names another rig is rejected and
+left as it is (`part_for_differs`). A part's bind is checked against the rig's when Play or an export is
 built (`part_bind_mismatch` in Problems and the export's warnings).
 
 ## Distance-field bricks (lighting shape)

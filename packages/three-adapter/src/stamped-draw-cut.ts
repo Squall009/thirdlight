@@ -154,6 +154,8 @@ export class StampedDrawCut {
   givenStamped: ReadonlySet<string> | null = null;
   /** Each loaded scene's voxel world objects (its one world names the reach; none or several: nothing is stamped). */
   private readonly worlds = new Map<string, Map<string, VoxelWorldComponent>>();
+  /** Realized instance sets, by id: their scene (whose one voxel world's draw distances end their copies). */
+  private readonly sets = new Map<string, string>();
   /** Realized objects the stamp rule takes, by id: their scene and model. */
   private readonly candidates = new Map<string, { readonly sceneId: string; readonly assetId: string }>();
   private cut: ReadonlySet<string> = NONE;
@@ -197,6 +199,7 @@ export class StampedDrawCut {
       if (m === undefined) this.worlds.set(sceneId, (m = new Map()));
       m.set(e.id, world);
     }
+    if (e.components['instances'] !== undefined) this.sets.set(e.id, sceneId);
     if (!isStampedObject(e)) return;
     const assetId = (e.components['model'] as { asset: { assetId: string } }).asset.assetId;
     this.candidates.set(e.id, { sceneId, assetId });
@@ -212,6 +215,19 @@ export class StampedDrawCut {
       if (first.world === world && [...m.values()].every((c) => c.world === world)) return of(first, level);
     }
     return null;
+  }
+
+  /**
+   * An instance set's scene's draw distances at `level`, through `of` (its scene's voxel world objects name one world);
+   * null: not a realized set, or its scene draws no one world.
+   */
+  setDrawOf<T>(id: string, level: QualityLevelConfig | null, of: (c: VoxelWorldComponent, level: QualityLevelConfig | null) => T): T | null {
+    const scene = this.sets.get(id);
+    const m = scene === undefined ? undefined : this.worlds.get(scene);
+    const first = m?.values().next().value;
+    if (m === undefined || first === undefined) return null;
+    for (const c of m.values()) if (c.world !== first.world) return null;
+    return of(first, level);
   }
 
   /** Each stamped model's size once known (metres, its box's largest extent; what its end by size reads). */
@@ -235,6 +251,7 @@ export class StampedDrawCut {
   /** An object went. */
   released(id: string): void {
     this.candidates.delete(id);
+    this.sets.delete(id);
     this.sizes.delete(id);
     this.presence.delete(id);
     for (const [scene, m] of this.worlds) if (m.delete(id) && m.size === 0) this.worlds.delete(scene);

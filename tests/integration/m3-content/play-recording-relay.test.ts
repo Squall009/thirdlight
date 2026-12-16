@@ -5,7 +5,7 @@
  * as any control does; on the stop the editor files the recording's text
  * (PUT …/play/:id/recording, what the editor does with the page's text) and
  * answers with the file, which the MCP answer carries. The file is in the
- * game folder in the recording format: a play's `recording` network source
+ * game folder in the recording format (its frames under a header of the run's start arguments): a play's `recording` network source
  * serves it (the backend's test servers), and `GET …/play-recording` reads it
  * as a playtest input script (the actions and the pointer by run step, what
  * a script cannot send counted).
@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { recordingText, type ActionFrame } from '@thirdlight/runtime';
+import { SYSTEM_UNKNOWN } from '@thirdlight/shared';
 import { validateGameControlResult } from '@thirdlight/protocol';
 
 import { NetSourceHost } from '../../../packages/backend/src/net-sources';
@@ -87,7 +88,8 @@ describe('tl_game_control recordStart / recordStop: the recording filed in the g
   });
 
   it('recordStop: the editor files the text, the answer names the file; the file is the recording, on disk', async () => {
-    const text = recordingText(recorded());
+    // As the editor writes it: the frames with the run's start arguments in the header (Play's families: other).
+    const text = recordingText(recorded(), { system: SYSTEM_UNKNOWN });
     const call = mcp.call('tl_game_control', { playSessionId, command: 'recordStop' });
     const request = await ws.waitFor((e) => e.type === 'game.control.request' && e.command === 'recordStop');
     // What the editor does with the page's text before it answers.

@@ -981,6 +981,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The frame-rate cap: the most frames per second the page draws (30, 60, 120 or none) — read it and set it. Presentation: game time keeps its fixed step."
     },
     {
+      "name": "system",
+      "kind": "property",
+      "detail": "SystemFamilies",
+      "type": "SystemFamilies",
+      "doc": "The player's browser and operating system, by family name only (read-only, frozen): `browser` is `'Chrome'`, `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`; `os` is `'Windows'`, `'macOS'`, `'Linux'`, `'Andro"
+    },
+    {
       "name": "lighting",
       "kind": "property",
       "detail": "BehaviorLighting | undefined",
@@ -4552,6 +4559,20 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "roll",
       "kind": "property",
       "detail": "number"
+    }
+  ],
+  "SystemFamilies": [
+    {
+      "name": "browser",
+      "kind": "property",
+      "detail": "SystemBrowser",
+      "doc": "`'Chrome'`, `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`."
+    },
+    {
+      "name": "os",
+      "kind": "property",
+      "detail": "SystemOs",
+      "doc": "`'Windows'`, `'macOS'`, `'Linux'`, `'Android'`, `'iOS'` or `'other'`."
     }
   ],
   "TriggerEventRecord": [

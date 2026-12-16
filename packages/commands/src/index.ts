@@ -279,3 +279,5 @@ export { withLoadingValues } from './loadable-ops';
 export { FILE_MOVE_OPS, reversedMoves, validateCreateFolderArgs, validateMoveResourcesArgs, validateRenameFolderArgs } from './move-ops';
 // What an object of a linked copy is (its copy, linked prefab, part and the copy's overrides), for readers.
 export { describePrefabCopy, type PrefabCopyInfo } from './prefab-copy-info';
+// The bone check of a part against its rig (a folder import leaves out each file that fails it).
+export { partBonesRefusal } from './part-options';

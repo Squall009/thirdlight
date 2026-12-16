@@ -1,8 +1,23 @@
-# Script API types (from `SavedCharacter`)
+# Script API types (from `Vec3`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-vec3"></a>
+## `Vec3`
+
+```ts
+/** Three finite numbers (meters), in canonical order. */
+export type Vec3 = [number, number, number];
+```
+
+<a id="script-type-save-sections"></a>
+## `SAVE_SECTIONS`
+
+```ts
+export const SAVE_SECTIONS: readonly ["grid", "materials", "spawned", "storage", "environment", "dialogue", "components", "world"];
+```
 
 <a id="script-type-saved-character"></a>
 ## `SavedCharacter`

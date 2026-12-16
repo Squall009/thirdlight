@@ -133,8 +133,16 @@ export function resolveVoxelDraw(i: VoxelDrawInputs): ResolvedVoxelDraw {
  * screen, and past its end neither its model nor its cells (left open inside the mesh rings) draw.
  */
 export function objectDrawEndM(sizeM: number, draw: Pick<ResolvedVoxelDraw, 'detailM' | 'bandEndM' | 'pixelsPerRadian' | 'farErrorPixels'>): number {
-  const bySize = (Math.max(0, sizeM) * draw.pixelsPerRadian) / draw.farErrorPixels;
-  return Math.max(draw.detailM, Math.min(draw.bandEndM, bySize));
+  const band = objectDrawEndBand(draw);
+  return Math.max(band.min, Math.min(band.max, Math.max(0, sizeM) * band.metresPerSize));
+}
+
+/**
+ * {@link objectDrawEndM}'s rule as a band, for draws that apply it per copy on the GPU (each copy's size times its
+ * scale): metres of end a metre of size, never under `min` (the detail ring) nor past `max` (the band's end).
+ */
+export function objectDrawEndBand(draw: Pick<ResolvedVoxelDraw, 'detailM' | 'bandEndM' | 'pixelsPerRadian' | 'farErrorPixels'>): { readonly metresPerSize: number; readonly min: number; readonly max: number } {
+  return { metresPerSize: draw.pixelsPerRadian / draw.farErrorPixels, min: draw.detailM, max: draw.bandEndM };
 }
 
 /**

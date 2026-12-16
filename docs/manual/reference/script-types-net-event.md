@@ -226,6 +226,22 @@ export interface NetLinkStats {
 }
 ```
 
+<a id="script-type-system-browser"></a>
+## `SystemBrowser`
+
+```ts
+/** A browser family; `desktop` is the engine's own desktop build, `other` anything not named. */
+export type SystemBrowser = 'Chrome' | 'Firefox' | 'Safari' | 'Edge' | 'desktop' | 'other';
+```
+
+<a id="script-type-system-os"></a>
+## `SystemOs`
+
+```ts
+/** An operating-system family; `other` anything not named. */
+export type SystemOs = 'Windows' | 'macOS' | 'Linux' | 'Android' | 'iOS' | 'other';
+```
+
 <a id="script-type-dialogue-variable-value"></a>
 ## `DialogueVariableValue`
 
@@ -1361,19 +1377,4 @@ export type ScriptWriteCode = 'component_unknown' | 'patch_invalid' | 'field_unk
 ```ts
 /** Why a slot write was refused. */
 export type PartWriteCode = 'entity_unknown' | 'part_no_rig' | 'part_slot' | 'part_unknown' | 'part_not_for_rig';
-```
-
-<a id="script-type-vec3"></a>
-## `Vec3`
-
-```ts
-/** Three finite numbers (meters), in canonical order. */
-export type Vec3 = [number, number, number];
-```
-
-<a id="script-type-save-sections"></a>
-## `SAVE_SECTIONS`
-
-```ts
-export const SAVE_SECTIONS: readonly ["grid", "materials", "spawned", "storage", "environment", "dialogue", "components", "world"];
 ```

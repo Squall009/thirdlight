@@ -304,6 +304,8 @@ export interface GameRuntimeArgs {
   readonly voxels?: VoxelWorldPorts;
   /** The network port of `ctx.net` (a `NetHost`; absent: no network). */
   readonly net?: NetPort;
+  /** The player's browser and system families (`ctx.system`; absent: `other` for both). */
+  readonly system?: import('@thirdlight/shared').SystemFamilies;
 }
 
 /** Compose and start the game's runtime (see `GameRuntimeArgs`). */
@@ -352,6 +354,7 @@ export function composeGameRuntime(args: GameRuntimeArgs): { ok: true; runtime: 
     ...(args.projectSettings !== undefined ? { projectSettings: args.projectSettings } : {}),
     ...(args.voxels !== undefined ? { voxels: args.voxels } : {}),
     ...(args.net !== undefined ? { net: args.net } : {}),
+    ...(args.system !== undefined ? { system: args.system } : {}),
   });
   if (res.ok === false) {
     return { ok: false, error: toControlError(res.error) };
@@ -1064,7 +1067,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         onFrame: hostFrame,
         ...(config.variables !== undefined ? { variables: config.variables } : {}), ...(config.voxels !== undefined ? { voxels: config.voxels } : {}), ...(config.net !== undefined ? { net: config.net } : {}),
         ...(saveSchema !== undefined ? { projectSettings: readProjectSettings(saveSchema, config.saveStorage, saveNamespace) } : {}),
-        ...(config.start?.mode !== undefined ? { startMode: config.start.mode } : {}),
+        ...(config.start?.mode !== undefined ? { startMode: config.start.mode } : {}), ...(config.system !== undefined ? { system: config.system } : {}),
       });
     }
     if (!composed.ok) return composed;

@@ -126,4 +126,6 @@ export interface RuntimeArgs {
   sceneList?: readonly import('./types').ListedScene[];
   /** The environment preset ids (ctx.environment). */
   environmentPresets: readonly string[];
+  /** The player's browser and system families (ctx.system; a start argument, frozen). */
+  system: import('@thirdlight/shared').SystemFamilies;
 }

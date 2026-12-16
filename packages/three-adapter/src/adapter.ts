@@ -29,6 +29,7 @@
  * (adapter-*.ts) and is made here in the order the scene depends on.
  */
 import * as THREE from 'three';
+import { resolveVoxelWorld, type QualityLevelConfig, type VoxelWorldComponent } from '@thirdlight/project-model';
 import { pageFlagOn } from '@thirdlight/shared';
 import { createResourceManager, type ResourceManager } from '@thirdlight/runtime';
 
@@ -77,10 +78,24 @@ import { attachSceneShadows, StaticShadowRevision } from './shadow-casters';
 import { markStatic } from './static-merge';
 import { textureHolds } from './texture-holds';
 import { ViewCuller } from './view-cull';
+import { drawEndBand } from './voxel-plants-draw';
+import type { CopyBandEnd } from './copies-gpu';
 import type { SceneAdapter, SceneAdapterOptions } from './adapter-types';
 
 export type { ScreenshotResult } from './capture';
 export { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS, QUALITY_HOLD_MS, type FrameDrawnInfo, type SceneAdapter, type SceneAdapterDiagnostics, type SceneAdapterOptions } from './adapter-types';
+
+/** Each voxel world object's end band at the level last asked (every instance set asks every frame). */
+const setEnds = new WeakMap<VoxelWorldComponent, { readonly level: QualityLevelConfig | null; readonly band: CopyBandEnd }>();
+
+/** Where a world's instance sets end by their size at `level` (the large plants' band). */
+function setEndOf(c: VoxelWorldComponent, level: QualityLevelConfig | null): CopyBandEnd {
+  const kept = setEnds.get(c);
+  if (kept !== undefined && kept.level === level) return kept.band;
+  const band = drawEndBand(resolveVoxelWorld(c, level).draw);
+  setEnds.set(c, { level, band });
+  return band;
+}
 
 export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): SceneAdapter {
   const scene = new THREE.Scene();
@@ -219,6 +234,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     entityMaterialParams: (entityId) => materialParamsOf(entityDocs.get(entityId)?.components),
     // A copy dragged in place: the shadowed lamps near it draw their maps again.
     copiesMoved: (spheres) => level.movers.noteMoved(spheres),
+    // An instance set's copies end by their size at its scene's world's draw distances, as the large plants do.
+    instanceEnd: (entityId): CopyBandEnd | null => entities.stampCut.setDrawOf(entityId, qualityControl.level(), setEndOf),
     // Painted again in place (stored paint, a brush's preview): batches and merged cells take the new paint.
     repainted: (entityId) => {
       regroupEntity(entityId);

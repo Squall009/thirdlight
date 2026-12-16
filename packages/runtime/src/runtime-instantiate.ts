@@ -32,7 +32,7 @@ export function instantiateRuntime(
 ): { ok: true; runtime: Runtime } | { ok: false; error: RuntimeError } {
   const parsed = parseConfig(config);
   if ('error' in parsed) return { ok: false, error: parsed.error };
-  const { snapshot, registry, modules, actions, physics3d, voxels, net, settings, clock, clockLabel, driverKind, hz, onFrame, variables, projectSettings, startMode } = parsed.cfg;
+  const { snapshot, registry, modules, actions, physics3d, voxels, net, settings, clock, clockLabel, driverKind, hz, onFrame, variables, projectSettings, startMode, system } = parsed.cfg;
 
   const snap = validateRuntimeSnapshot(snapshot);
   if ('error' in snap) return { ok: false, error: snap.error };
@@ -381,6 +381,7 @@ export function instantiateRuntime(
     ...(snap.dialogue !== undefined ? { dialogue: snap.dialogue } : {}),
     ...(snap.modes !== undefined ? { modes: snap.modes } : {}),
     ...(startMode !== undefined ? { startMode } : {}),
+    system,
     ...(snap.timelines !== undefined ? { timelines: snap.timelines } : {}),
     ...(snap.eventCues !== undefined ? { eventCues: snap.eventCues } : {}),
     ...(snap.sceneList !== undefined ? { sceneList: snap.sceneList } : {}),

@@ -68,7 +68,7 @@ import {
   type VisualResourceStore,
   createVisualResourceStore,
 } from './visual';
-import { buildGpuCopySet } from './copies-gpu';
+import { buildGpuCopySet, type CopyBandEnd } from './copies-gpu';
 import { INSTANCE_CHUNK_METERS, type BuiltInstanceSet, type InstanceSetPaint, type InstanceSetStats } from './instancing';
 import { applyModelPaint, instancePaintDigests, instanceSetPaint, modelPaintDigests } from './vertex-paint-models';
 import { copyMatrixOf, copyPreview, modelPreviewMeshes, PreviewLife, relayout, swapInPreview, type MeshPaintPreview } from './vertex-paint-preview';
@@ -293,6 +293,8 @@ export interface ModelsRealizationContext {
   readonly lodTuning?: LodTuning;
   /** Copies of an instance set written in place moved (world spheres x, y, z, r: where they were and are). */
   readonly copiesMoved?: (spheres: readonly number[]) => void;
+  /** Where an instance set's copies end by their size now (its scene's voxel world's draw distances; null: no end). */
+  readonly instanceEnd?: (entityId: string) => CopyBandEnd | null;
 }
 
 /** The live realization state (owned and disposed by the adapter). */
@@ -1034,7 +1036,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       chunkSize: ref.chunkSize ?? ctx.models.instanceChunkSize ?? INSTANCE_CHUNK_METERS,
       density: ref.density ?? instanceDensityOf(undefined), lodPerCopy: ref.lodPerCopy === true,
       ...(ctx.lodTuning !== undefined ? { tuning: ctx.lodTuning } : {}),
-      ...(ctx.copiesMoved !== undefined ? { moved: ctx.copiesMoved } : {}),
+      ...(ctx.copiesMoved !== undefined ? { moved: ctx.copiesMoved } : {}), ...(ctx.instanceEnd !== undefined ? { endOf: () => ctx.instanceEnd!(entityId) } : {}),
       ...(painted !== null ? { paint: painted.paint } : {}),
     });
     holder.add(built.group);

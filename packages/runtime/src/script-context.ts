@@ -44,6 +44,7 @@ import type {
   SimulationPhase,
 } from './types';
 import type { PrimitiveEventRecord } from './types-behavior';
+import type { SystemFamilies } from '@thirdlight/shared';
 
 /** No primitives' events (a game without gameplay blocks). */
 const NO_PRIMITIVE_EVENTS: readonly PrimitiveEventRecord[] = Object.freeze([]);
@@ -90,6 +91,8 @@ export interface ScriptContextParts {
   /** The active camera's yaw for the character's move input (null: a game without physics has none). */
   readonly cameraYaw: (() => number | undefined) | null;
   readonly voxels: RuntimeVoxels;
+  /** The player's browser and system families (`ctx.system`, frozen; a start argument, never simulation state). */
+  readonly system: SystemFamilies;
 }
 
 /**
@@ -203,6 +206,7 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   fields['ui'] = { value: ui, enumerable: true };
   fields['stats'] = { get: () => p.net.statsWith(p.engineStats.now()), enumerable: true };
   fields['display'] = { value: p.loop.display, enumerable: true };
+  fields['system'] = { value: p.system, enumerable: true };
   fields['lighting'] = { value: p.engineStats.lighting, enumerable: true };
   // Conversations (ctx.dialogue; calls apply at the end of the step).
   fields['dialogue'] = { value: p.dialogue.api, enumerable: true };

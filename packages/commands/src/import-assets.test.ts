@@ -81,4 +81,16 @@ describe('importAssets', () => {
     const empty = applyMutation(state({ folder: 'assets/props', items: [] }), request({ folder: 'assets/props' }, s.scene.revision));
     expect(!empty.ok && empty.result.error.code).toBe('no_change');
   });
+
+  it('takes partFor only as a model of the catalog, and refuses a prepared model the rig cannot wear', () => {
+    const s = state(prepared(1));
+    const typed = applyMutation(s, request({ folder: 'assets/props', partFor: 3 }, s.scene.revision));
+    expect(!typed.ok && typed.result.error.code).toBe('field_type');
+    const missing = applyMutation(state(prepared(1)), request({ folder: 'assets/props', partFor: 'no-such-rig' }, s.scene.revision));
+    expect(!missing.ok && missing.result.error.code).toBe('asset_not_found');
+    // The host leaves such a file out; one that reaches the command (no skin recorded) is refused whole.
+    const unskinned = applyMutation(state(prepared(1)), request({ folder: 'assets/props', partFor: MODEL.assetId }, s.scene.revision));
+    expect(!unskinned.ok && unskinned.result.error.code).toBe('field_value');
+    if (!unskinned.ok) expect((unskinned.result.error as { path?: string }).path).toBe('/args/partFor');
+  });
 });

@@ -20,6 +20,8 @@ export { ERROR_CODES } from './errors';
 // (commands' own `QueryResult` is intentionally NOT re-exported — the
 // workspace's own `QueryResult` owns that name on this surface.)
 export type { CommandError, MutationResult, MutationSuccess } from '@thirdlight/commands';
+// The bone check of a part against its rig, for the backend's folder import (it imports no command code itself).
+export { partBonesRefusal } from '@thirdlight/commands';
 export type { WriteOps } from './write';
 export { defaultOps as defaultWriteOps, writeAtomic, type WriteAtomicOptions, type WriteOutcome } from './write';
 export type { EntityV3, SceneV4, Manifest, ModelError } from '@thirdlight/project-model';

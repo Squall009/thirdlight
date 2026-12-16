@@ -29,16 +29,16 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command op arguments (acknowledgeBehaviorTrust to setAnimator)](ops-detail-a-s.md) | 70 sections |
 | [Command op arguments (setAssetOptions to writeKitTestScene)](ops-detail-s-w.md) | 44 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FluidGroup)](types-a-f.md) | 96 sections |
-| [Types (FogConfig to ProbeBake)](types-f-p.md) | 101 sections |
-| [Types (ProbeGridBox to UiImageRect)](types-p-u.md) | 85 sections |
-| [Types (UiScalar to WindOctave)](types-u-w.md) | 41 sections |
+| [Types (FogConfig to PrefabPartRemoval)](types-f-p.md) | 100 sections |
+| [Types (ProbeBake to UiEasing)](types-p-u.md) | 83 sections |
+| [Types (UiEngineAction to WindOctave)](types-u-w.md) | 44 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
 | [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 29 sections |
-| [Script API types (from `BehaviorSaves`)](script-types-behavior-saves.md) | 41 sections |
+| [Script API types (from `BehaviorSaves`)](script-types-behavior-saves.md) | 42 sections |
 | [Script API types (from `SceneLoadOptions`)](script-types-scene-load-options.md) | 54 sections |
 | [Script API types (from `NetEvent`)](script-types-net-event.md) | 90 sections |
-| [Script API types (from `SavedCharacter`)](script-types-saved-character.md) | `SavedCharacter`, `PLANE_AXES`, `VOXEL_MATERIAL_USES`, `GameDataJson`, `VoxelRefusal` |
+| [Script API types (from `Vec3`)](script-types-vec3.md) | `Vec3`, `SAVE_SECTIONS`, `SavedCharacter`, `PLANE_AXES`, `VOXEL_MATERIAL_USES`, `GameDataJson`, `VoxelRefusal` |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -48,13 +48,13 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 3, from Overlap circle (`api.physics.overlapCircle`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Timers, Signals, Messages, Game |
 | [Graph: Visual script (part 4, from Set visible (`api.game.setVisible`))](graph-behavior-4.md) | Health, Patrol, Hitbox, Collectible, Character, Look, Audio, Effects, Decals, Save, Splines, Voxels |
 | [Graph: Visual script (part 5, from Camera)](graph-behavior-5.md) | Camera, Sockets, Materials, Parts, Saves, Assets, UI, Stats |
-| [Graph: Visual script (part 6, from Stats audio (`api.stats.audio`))](graph-behavior-6.md) | Display, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 6, from Stats audio (`api.stats.audio`))](graph-behavior-6.md) | Display, System, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 25 sections |
-| [Graph: Script function (part 3, from UI)](graph-behavior-function-3.md) | UI, Stats, Display, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Script function (part 3, from UI)](graph-behavior-function-3.md) | UI, Stats, Display, System, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Shared script function (part 1, from Shared script function)](graph-behavior-library-1.md) | 21 sections |
 | [Graph: Shared script function (part 2, from Input)](graph-behavior-library-2.md) | 25 sections |
-| [Graph: Shared script function (part 3, from Stats)](graph-behavior-library-3.md) | Stats, Display, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Shared script function (part 3, from Stats)](graph-behavior-library-3.md) | Stats, Display, System, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Material graph](graph-material.md) | Material graph, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions, Output |
 | [Graph: Material function](graph-material-function.md) | Material function, Interface, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions |
 | [Graph: Particle system](graph-effect.md) | Particle system, Contexts, Spawn, Position, Initialize, Forces, Collision, Over life, Kill, Output, Values, Maths |

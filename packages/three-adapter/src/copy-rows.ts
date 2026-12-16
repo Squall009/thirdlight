@@ -12,8 +12,9 @@
  * - **A row** is one draw (a mesh of a list): the list's first mesh compacts the list on the pyramid's path
  *   and writes the arguments of the meshes that share it; near-shadow rows are drawn by shadow cameras only.
  *
- * Sets are listed every frame they are shown, whatever the occlusion path: on WebGPU every stored copy is
- * picked in compute, and the pyramid's tests only come on top.
+ * Sets are listed every frame some pass draws them, whatever the occlusion path: on WebGPU every stored copy of
+ * a listed set is picked in compute, and the pyramid's tests only come on top. A set in the scene that no pass
+ * needs (none of its blocks seen, none casting) keeps its places unlisted.
  */
 import * as THREE from 'three';
 import { grownCapacity } from '@thirdlight/shared';
@@ -91,6 +92,11 @@ export interface CopyRowsSource {
   vertexReach(): number | null;
   /** Some draw of it is in the scene and shown. */
   shown(): boolean;
+  /**
+   * Some draw of it is needed by a pass this frame (absent: whenever shown). A set shown but not drawn keeps its places
+   * and is not listed: no selection, no parameters, no rows until a pass needs it again.
+   */
+  drawn?(): boolean;
   /** The table let go of it (disposed): its draws draw as they would without one. */
   released(): void;
 }
@@ -430,6 +436,10 @@ export class CopyRowsTable {
       }
       if (!set.listed) {
         this.unplace(set);
+        continue;
+      }
+      if (set.src.drawn?.() === false) {
+        set.listed = false;
         continue;
       }
       if (!this.place(set)) {
