@@ -7,6 +7,11 @@
  * Columns the image does not cover, or whose sample holds no data, are left
  * as they were; so are cells below the bottom.
  *
+ * With a materials image, each column's material (its pixel nearest the
+ * column's centre) fills its surface cell and the cells under it to the
+ * image's depth, the import's material under that; its rows are held by a
+ * second window over the same rows.
+ *
  * Memory: the tiles are written in rows of tiles, top to bottom (z), each
  * row's tiles left to right; only the image rows one tile row samples are
  * held ({@link RowWindow}: the tile's 256 m in pixels, plus one row each
@@ -51,7 +56,7 @@ import {
   type RegionFootprint,
   type RegionLayout,
 } from '@thirdlight/voxel';
-import { heightAt, noDataOf, rowSpan, RowCount, RowWindow, type HeightmapSpec, type HeightSource } from './heightmap-source';
+import { heightAt, nearestPixel, noDataOf, rowSpan, RowCount, RowWindow, type HeightmapSpec, type HeightSource } from './heightmap-source';
 import { importRead, pickStore, storeEntry } from './voxel-world-files';
 
 /** Whole chunks of ground an import keeps under the chunk its lowest surface lies in (as a flat start). */
@@ -93,6 +98,22 @@ export function heightmapBox(covered: { minX: number; maxX: number; minZ: number
   return { minX: covered.minX, maxX: covered.maxX, minY: bottom, maxY: Math.ceil(range.max / VOXEL_SIZE_M) - 1, minZ: covered.minZ, maxZ: covered.maxZ };
 }
 
+/**
+ * A materials image read beside the heights (the same pixel size and placement): its source, the rows its window held
+ * at most, and the columns written by material id (the import's own material for a 0 sample).
+ */
+export interface HeightmapMaterialsRead {
+  readonly source: HeightSource;
+  readonly rows: RowCount;
+  readonly columns: Float64Array;
+}
+
+/** The topmost cell a surface at `level` (cells) fills: its partial cell, or the full one under a share too thin to hold. */
+export function surfaceRow(level: number): number {
+  const t = Math.ceil(level) - 1;
+  return fillShapeAt(level, t) > 0 ? t : t - 1;
+}
+
 /** A region file the write replaced: its bytes before (null: it was not there) and after (null: it went, all air). */
 export type HeightmapFileWrite = (name: string, before: Uint8Array | null, after: Uint8Array | null) => void;
 
@@ -101,16 +122,19 @@ export type HeightmapFileWrite = (name: string, before: Uint8Array | null, after
  * grid's region files now (names), which are read and kept outside the columns. Each file the write replaces is handed
  * to `put` (which writes it); returns the cells written and the files' names after.
  */
-export async function writeHeightmapTiles(gridDir: string, g: HeightmapGrid, source: HeightSource, spec: HeightmapSpec, box: CellBox, existing: ReadonlySet<string>, put: HeightmapFileWrite, counts: HeightmapWriteCounts): Promise<{ cells: number; regions: Set<string>; top: number }> {
+export async function writeHeightmapTiles(gridDir: string, g: HeightmapGrid, source: HeightSource, spec: HeightmapSpec, box: CellBox, existing: ReadonlySet<string>, put: HeightmapFileWrite, counts: HeightmapWriteCounts, mats?: HeightmapMaterialsRead): Promise<{ cells: number; regions: Set<string>; top: number }> {
   const E = g.grid.edge;
   const side = chunksPerRegionSide(g.grid, g.footprint);
   const tileCells = side * E;
-  const value = (shape: number): number => recordValue(spec.material, VOXEL_ROLE.terrain, shape, 0);
-  const full = value(SHAPE_FULL);
+  const full = recordValue(spec.material, VOXEL_ROLE.terrain, SHAPE_FULL, 0);
   const noData = noDataOf(spec, source);
   const regions = new Set(existing);
   const window = new RowWindow(source, counts.rows);
   const levels = new Float32Array(tileCells * tileCells);
+  // A materials image: its own window over the same rows, each column's material, and how deep it reaches in cells.
+  const matWindow = mats === undefined ? null : new RowWindow(mats.source, mats.rows);
+  const colMat = mats === undefined ? null : new Uint16Array(tileCells * tileCells);
+  const depthCells = spec.materials === undefined ? 0 : spec.materials.depth / VOXEL_SIZE_M;
   const dense = createDenseChunk(g.grid);
   const cyLo = Math.floor(box.minY / E);
   const cyHi = Math.floor(box.maxY / E);
@@ -122,17 +146,30 @@ export async function writeHeightmapTiles(gridDir: string, g: HeightmapGrid, sou
     const z1 = Math.min(box.maxZ, rz * tileCells + tileCells - 1);
     const [lo, hi] = rowSpan(spec, z0, z1);
     await window.need(lo, hi);
+    if (matWindow !== null) await matWindow.need(lo, hi);
     for (let rx = rx0; rx <= rx1; rx++) {
       const x0 = Math.max(box.minX, rx * tileCells);
       const x1 = Math.min(box.maxX, rx * tileCells + tileCells - 1);
       // The tile's column surfaces in cells (NaN: not the import's, or no data).
       levels.fill(NaN);
-      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) levels[(x - rx * tileCells) * tileCells + (z - rz * tileCells)] = heightAt(window, source, spec, noData, x, z) / VOXEL_SIZE_M;
-      const level = (cx: number, cz: number, lx: number, lz: number): number => levels[(cx * E + lx - rx * tileCells) * tileCells + (cz * E + lz - rz * tileCells)]!;
-      // Each chunk column's columns at a glance: how many the import covers, its lowest and highest surface.
+      for (let z = z0; z <= z1; z++)
+        for (let x = x0; x <= x1; x++) {
+          const k = (x - rx * tileCells) * tileCells + (z - rz * tileCells);
+          const l = heightAt(window, source, spec, noData, x, z) / VOXEL_SIZE_M;
+          levels[k] = l;
+          if (colMat === null || Number.isNaN(l)) continue;
+          const v = matWindow!.at(nearestPixel(spec.origin[0], spec.metresPerPixel, source.width, x), nearestPixel(spec.origin[1], spec.metresPerPixel, source.height, z));
+          const id = v === 0 ? spec.material : v;
+          colMat[k] = id;
+          mats!.columns[id]!++;
+        }
+      const column = (cx: number, cz: number, lx: number, lz: number): number => (cx * E + lx - rx * tileCells) * tileCells + (cz * E + lz - rz * tileCells);
+      // Each chunk column's columns at a glance: how many the import covers, its lowest and highest surface, and whether
+      // any takes a material other than the import's.
       const covers = new Int32Array(side * side);
       const lows = new Float32Array(side * side).fill(Infinity);
       const highs = new Float32Array(side * side).fill(-Infinity);
+      const mixed = new Uint8Array(side * side);
       for (let x = 0; x < tileCells; x++)
         for (let z = 0; z < tileCells; z++) {
           const l = levels[x * tileCells + z]!;
@@ -141,6 +178,7 @@ export async function writeHeightmapTiles(gridDir: string, g: HeightmapGrid, sou
           covers[k]!++;
           if (l < lows[k]!) lows[k] = l;
           if (l > highs[k]!) highs[k] = l;
+          if (colMat !== null && colMat[x * tileCells + z] !== spec.material) mixed[k] = 1;
         }
       // The stacks: those the box reaches, and those the column holds already above it (their cells over the surface are cleared).
       const stacks = new Set<number>();
@@ -180,7 +218,8 @@ export async function writeHeightmapTiles(gridDir: string, g: HeightmapGrid, sou
             return;
           }
           if (had !== null) top = Math.max(top, y0 + E - 1);
-          if (whole && lowest >= y0 + E) {
+          // Wholly in the ground and under every column's material depth (a surface cell sits at most a cell under its level).
+          if (whole && lowest >= y0 + E && (mixed[k] === 0 || lowest - 1 - depthCells >= y0 + E)) {
             out.push({ cx, cy, cz, uniform: full });
             counts.uniform++;
             cells += E * E * E;
@@ -198,14 +237,18 @@ export async function writeHeightmapTiles(gridDir: string, g: HeightmapGrid, sou
           } else fillDense(dense, had ?? 0);
           for (let lx = 0; lx < E; lx++)
             for (let lz = 0; lz < E; lz++) {
-              const l = level(cx, cz, lx, lz);
+              const c = column(cx, cz, lx, lz);
+              const l = levels[c]!;
               if (Number.isNaN(l)) continue;
+              // The column's material from its surface cell down `depthCells` cells; the import's own under it.
+              const own = colMat === null ? 0 : colMat[c]!;
+              const cut = colMat === null ? Infinity : surfaceRow(l) - depthCells + 1;
               for (let ly = 0; ly < E; ly++) {
                 const y = y0 + ly;
                 if (y < box.minY) continue;
                 const shape = fillShapeAt(l, y);
                 const i = localIndex(g.grid, lx, ly, lz);
-                setCell(dense, i, shape === 0 ? 0 : value(shape), spec.material, shape);
+                setCell(dense, i, y >= cut ? own : spec.material, shape);
                 cells++;
               }
             }
@@ -240,6 +283,7 @@ export async function writeHeightmapTiles(gridDir: string, g: HeightmapGrid, sou
     }
   }
   window.release();
+  matWindow?.release();
   return { cells, regions, top };
 }
 
@@ -250,8 +294,8 @@ function fillDense(d: DenseChunk, v: number): void {
   d.wetness.fill(valueWetness(v));
 }
 
-function setCell(d: DenseChunk, i: number, v: number, material: number, shape: number): void {
-  if (v === 0) {
+function setCell(d: DenseChunk, i: number, material: number, shape: number): void {
+  if (shape === 0) {
     d.material[i] = 0;
     d.role[i] = 0;
     d.shape[i] = 0;

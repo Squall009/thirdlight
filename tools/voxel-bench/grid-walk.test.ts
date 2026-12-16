@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPhysicsPort3D } from '@thirdlight/physics-rapier';
 import { VoxelWorldHost, type VoxelHostEvents } from '@thirdlight/runtime';
-import { anchoredDefinition, boxChunks, chunkBoxCells, BUILDING_GENERATOR, BUILDING_GENERATOR_VERSION, chunkGrid, createDenseChunk, createWorldStore, gridChunkExtent, parseStructureDefinition, VOXEL_ROLE, VOXEL_SIZE_M, WorkerPool, type JobRequest, type PoolWorker, type VoxelStreamer, type WalkGraph } from '@thirdlight/voxel';
+import { anchoredDefinition, boxChunks, chunkBoxCells, BUILDING_GENERATOR, BUILDING_GENERATOR_VERSION, chunkGrid, createDenseChunk, createWorldStore, gridChunkExtent, parseStructureDefinition, VOXEL_ROLE, VOXEL_SIZE_M, WALK_QUERY_WAIT_SERVES, WorkerPool, type JobRequest, type LinkedWalkQueries, type PoolWorker, type VoxelStreamer, type WalkGraph } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RegionSet } from './regions';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO, TEST_WORLD_ID } from './stream-node';
@@ -129,15 +129,17 @@ async function rig(hold: { on: boolean }) {
   );
   // A body on the house's floor (its top 0.5 m over the grid's cell 0): the stream focus and the collision focus.
   const body: [number, number, number] = [AT[0] + 3, AT[1] + 1, AT[2] + 3];
-  const step = (): void => {
+  // `serve` false: the world steps and its paths are not served (a query's wait is bounded in serves, not time).
+  let serves = 0;
+  const step = (serve = true): void => {
     host.step({ stream: body, collide: [body], collideVelocity: [[0, 0, 0]] });
-    host.servePaths(4);
+    if (serve && host.servePaths(4)) serves++;
   };
-  const run = async (what: string, ok: () => boolean, ms = 60_000): Promise<void> => {
+  const run = async (what: string, ok: () => boolean, ms = 60_000, serve = true): Promise<void> => {
     const t0 = performance.now();
     while (!ok()) {
       if (performance.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
-      step();
+      step(serve);
       await new Promise((d) => setTimeout(d, 5));
     }
   };
@@ -152,7 +154,9 @@ async function rig(hold: { on: boolean }) {
     await disk.close();
     await houseDisk.close();
   };
-  return { host, answers, step, run, house, world: () => streamer!, release, close };
+  // Whether the house grid's graph, its links and the world's chunks under it are made (what a path into it waits for).
+  const houseCurrent = (): boolean => (host as unknown as { paths: { linked: LinkedWalkQueries } }).paths.linked.gridsCurrent([1]);
+  return { host, answers, step, run, house, world: () => streamer!, release, close, houseCurrent, serves: () => serves };
 }
 
 /** Two places on the house's floor (world metres, a cell over the floor), and whether a point lies inside its walls. */
@@ -209,8 +213,17 @@ describe('the walk graph over every resident chunk', () => {
     }
     // Not answered while its results are on their way (never `unknown` for a resident place).
     expect(r.answers, JSON.stringify(r.answers)).toEqual([]);
+    const held = r.serves();
+    expect(held).toBeGreaterThan(0);
     r.release();
+    // The results land and the house's graph and links are made with no serve between: the query's wait is counted in
+    // serves (its bound), and this rig steps far faster than a frame, so serving while a loaded host derives could
+    // spend the bound before the results land, whatever the product does.
+    await r.run('the house\'s results made', () => r.house().streamer.chunkReady(0, 0, 0) && !r.house().walk.pending && r.houseCurrent(), 60_000, false);
+    expect(r.answers).toEqual([]);
     await r.run('the path answered', () => r.answers.length > 0);
+    // It waited every serve the results were held, and was answered within its bound.
+    expect(r.serves()).toBeLessThan(WALK_QUERY_WAIT_SERVES);
     const a = r.answers[0]!;
     expect(a.path).toBe(id);
     expect(a.status, JSON.stringify(a)).toBe('found');

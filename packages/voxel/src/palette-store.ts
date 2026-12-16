@@ -193,6 +193,23 @@ export class PaletteStore implements VoxelStoreCandidate {
     return slot === undefined ? 'absent' : typeof slot === 'number' ? 'uniform' : 'stored';
   }
 
+  /**
+   * A chunk's record values into `out` (local index order: y fastest, then z, then x), decoded once: what a reader of a
+   * whole chunk takes instead of a cell at a time. False (nothing written) when the chunk is absent.
+   */
+  chunkValues(cx: number, cy: number, cz: number, out: Uint32Array): boolean {
+    const slot = this.chunks.get(cx, cy, cz);
+    if (slot === undefined) return false;
+    if (typeof slot === 'number') out.fill(slot, 0, this.grid.cellsPerChunk);
+    else if (slot instanceof RecordChunk) slot.toValues(out);
+    else {
+      const c = this.cells;
+      slot.toCells(c);
+      for (let i = 0; i < this.grid.cellsPerChunk; i++) out[i] = c.material[i] === 0 ? 0 : recordValue(c.material[i]!, c.role[i]!, c.shape[i]!, c.wetness[i]!);
+    }
+    return true;
+  }
+
   dropChunk(cx: number, cy: number, cz: number): void {
     checkChunk(this.grid, cx, cy, cz);
     this.chunks.delete(cx, cy, cz);

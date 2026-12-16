@@ -41,6 +41,18 @@ export interface HeightmapSpec {
   readonly material: number;
   /** A raw image's width and height in pixels (a raw file says neither); only for raw images. */
   readonly size?: readonly [number, number];
+  /** Each column's own material, from a second image of the heights' pixel size and placement. */
+  readonly materials?: HeightmapMaterials;
+}
+
+/**
+ * A heightmap's materials image: a game-folder file whose sample is a voxel material id (0: the import's `material`),
+ * read at the pixel nearest a column's centre (never mixed); that material fills the column's surface cell (a partial
+ * one included) and the cells under it down to `depth` metres, the import's `material` below.
+ */
+export interface HeightmapMaterials {
+  readonly image: string;
+  readonly depth: number;
 }
 
 /** One image opened for reading: its size, its samples' range and rows on request. */
@@ -83,11 +95,21 @@ export class HeightmapUnreadable extends Error {}
 /** Rows a full pass over an image (its height range) reads at a time. */
 export const HEIGHTMAP_PASS_ROWS = 256;
 
+/** A materials image's depth when it names none (metres): a column's material reaches that far under its surface. */
+export const HEIGHTMAP_MATERIALS_DEPTH_M = 4;
+/** The deepest a materials image's depth reaches (metres); the shallowest is one cell, the steps whole cells. */
+export const HEIGHTMAP_MATERIALS_DEPTH_MAX_M = 32;
+/**
+ * The formats a materials image is read from: integer and lossless only, so a sample is exactly the id written (a
+ * lossy or float format could give an id no pixel held).
+ */
+export const HEIGHTMAP_MATERIALS_FORMATS: readonly string[] = ['png', 'tiff', 'bmp', 'pgm', 'raw16'];
+
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const pair = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every(finite);
 
 /** The fields of a spec (without a command's own). */
-export const HEIGHTMAP_FIELDS = ['image', 'metresPerPixel', 'heights', 'origin', 'noData', 'material', 'size'] as const;
+export const HEIGHTMAP_FIELDS = ['image', 'metresPerPixel', 'heights', 'origin', 'noData', 'material', 'size', 'materials'] as const;
 
 /** A path inside the project's folder: relative, `/` between plain names, no `..`, no hidden name. */
 export const projectPath = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1024 && !v.startsWith('/') && !v.includes('\\') && v.split('/').every((n) => n.length > 0 && n !== '..' && n !== '.' && !n.startsWith('.'));
@@ -118,6 +140,18 @@ export function parseHeightmapSpec(o: Record<string, unknown>, at: string, extra
   if (o.noData !== undefined && o.noData !== null && !finite(o.noData)) return refuse('invalid_request', 'validation', 'noData is a sample value (or null: none)', `${at}/noData`);
   if (typeof o.material !== 'number' || !Number.isInteger(o.material) || o.material < 1 || o.material > MATERIAL_ID_MAX) return refuse('invalid_request', 'validation', `material is a voxel material id 1 … ${MATERIAL_ID_MAX}`, `${at}/material`);
   if (o.size !== undefined && (!pair(o.size) || !o.size.every((n) => Number.isInteger(n) && n > 0))) return refuse('invalid_request', 'validation', 'size is [width, height] pixels of a raw image', `${at}/size`);
+  let materials: HeightmapMaterials | undefined;
+  if (o.materials !== undefined) {
+    const mo = o.materials;
+    if (typeof mo !== 'object' || mo === null || Array.isArray(mo)) return refuse('invalid_request', 'validation', 'materials is {image, depth?}: an image of material ids beside the heights', `${at}/materials`);
+    const mf = mo as Record<string, unknown>;
+    const k = Object.keys(mf).find((x) => x !== 'image' && x !== 'depth');
+    if (k !== undefined) return refuse('invalid_request', 'validation', `unknown field ${k} (materials is {image, depth?})`, `${at}/materials/${k}`);
+    if (!projectPath(mf.image)) return refuse('invalid_request', 'validation', 'materials.image is the path of an image file in the game folder (relative, `/` between names, no `..` or hidden name)', `${at}/materials/image`);
+    const depth = mf.depth ?? HEIGHTMAP_MATERIALS_DEPTH_M;
+    if (!finite(depth) || depth < VOXEL_SIZE_M || depth > HEIGHTMAP_MATERIALS_DEPTH_MAX_M || !Number.isInteger(depth / VOXEL_SIZE_M)) return refuse('invalid_request', 'validation', `materials.depth is metres ${VOXEL_SIZE_M} … ${HEIGHTMAP_MATERIALS_DEPTH_MAX_M}, a whole number of ${VOXEL_SIZE_M} m cells`, `${at}/materials/depth`);
+    materials = { image: mf.image, depth };
+  }
   const origin = (o.origin as [number, number] | undefined) ?? [0, 0];
   const spec: HeightmapSpec = {
     image: o.image,
@@ -127,6 +161,7 @@ export function parseHeightmapSpec(o: Record<string, unknown>, at: string, extra
     ...(o.noData !== undefined ? { noData: o.noData as number | null } : {}),
     material: o.material,
     ...(o.size !== undefined ? { size: [(o.size as number[])[0]!, (o.size as number[])[1]!] as const } : {}),
+    ...(materials !== undefined ? { materials } : {}),
   };
   return { ok: true, spec };
 }
@@ -152,8 +187,12 @@ export function coveredCells(spec: Pick<HeightmapSpec, 'origin' | 'metresPerPixe
   return { minX: lo(spec.origin[0]), maxX: hi(spec.origin[0], width), minZ: lo(spec.origin[1]), maxZ: hi(spec.origin[1], height) };
 }
 
-/** The image's surface range in metres over every sample with data (null: none holds data), read a strip at a time. */
-export async function heightRange(source: HeightSource, spec: HeightmapSpec, held: RowCount): Promise<{ min: number; max: number } | null> {
+/**
+ * The image's surface range in metres over every sample with data (null: none holds data), read a strip at a time.
+ * With `materials` (an image of the same size), the same pass collects the distinct values of its pixels whose height
+ * holds data into `seen`.
+ */
+export async function heightRange(source: HeightSource, spec: HeightmapSpec, held: RowCount, materials?: { readonly source: HeightSource; readonly seen: Set<number> }): Promise<{ min: number; max: number } | null> {
   const noData = noDataOf(spec, source);
   let min = Infinity;
   let max = -Infinity;
@@ -161,9 +200,11 @@ export async function heightRange(source: HeightSource, spec: HeightmapSpec, hel
     const n = Math.min(HEIGHTMAP_PASS_ROWS, source.height - y);
     held.hold(n);
     const rows = await source.rows(y, n);
+    const ids = materials === undefined ? null : await materials.source.rows(y, n);
     for (let i = 0; i < rows.length; i++) {
       const v = rows[i]!;
       if (!holds(v, noData)) continue;
+      if (ids !== null) materials!.seen.add(ids[i]!);
       const m = sampleMetres(v, spec.heights, source.unitMax);
       if (m < min) min = m;
       if (m > max) max = m;
@@ -230,6 +271,11 @@ export class RowWindow {
     this.rows = [];
     this.held.hold(0);
   }
+}
+
+/** The pixel (along one axis of `n` pixels from `origin`) nearest a cell's centre: the sample a column's material is read from. */
+export function nearestPixel(origin: number, metresPerPixel: number, n: number, cell: number): number {
+  return Math.min(n - 1, Math.max(0, Math.floor(((cell + 0.5) * VOXEL_SIZE_M - origin) / metresPerPixel)));
 }
 
 /** The image row span (inclusive) the samples under cell rows z0 … z1 read. */
