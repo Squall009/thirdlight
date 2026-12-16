@@ -84,8 +84,34 @@ detail. Copies have no ids, colliders or scripts.
   shadow maps reach (about the shadow square round the camera); such a set is not
   picked in compute either. So a scene of hundreds of sets over kilometres costs
   about what the sets in and near the view cost (a bench of 300 sets, ten in view:
-  35 ms of page frame before, 5.4 ms after). Each set still holds its model and
-  copies while its scene is loaded.
+  35 ms of page frame before, 5.4 ms after). A set loaded by tile (below) holds
+  its model and copies only while the camera is near; every other set holds them
+  while its scene is loaded.
+- **Loading by tile**: in a scene with one voxel world, a set whose copies' box
+  is known (`bounds`) and that nothing moves by itself is loaded only near the
+  camera. The ground is cut into 256 m tiles; the set's tiles are those its
+  copies' box covers. It is read (model and copies) once one of its tiles comes
+  within its draw end (below) plus 32 m of the camera, or of where the camera
+  will be a moment later at its speed, and let go past its end plus 64 m from
+  both. Within its end it draws as usual; past it, what the game chose shows:
+  what is stamped into the voxels, the set's impostors out to its end, or
+  nothing. A set arriving while the camera is already inside its end appears
+  there (counted as `late` below); a jump of the camera brings its new
+  surroundings in that way. The start's ready waits for none of these sets.
+  `bounds` (`{min, max, scale}`: the copies' box in the set's frame and their
+  largest scale) is written by the backend whenever a command writes the set (a
+  value sent with it is replaced), never by hand; a set stored before it has
+  none and loads whole until its next write (any edit of its copies, or a
+  rebuild by the tool that made it). A set under an object that moves by itself
+  (`mover`, `patrol`, `controller`, `faceMovement`, `gravity`, `socketAttach`,
+  `netTransform`, `virtualCamera`) loads whole; a script that moves a set's parent is seen
+  at the next frame and its tiles follow. In the editor's Scene view the same
+  rule follows the editor camera: a far set is not drawn there and cannot be
+  clicked in the view, but the hierarchy and the Inspector still select and
+  edit it, and framing it brings it into reach and loads it. Play diagnostics
+  `renderer.lod.instances.sets` count the sets (`total`, `tiled`, `held`,
+  `whole`, `late`, and `models` held by tiled sets); the profiler's memory
+  table reads their bytes as `instanceSets` (a reading, never a limit).
 - **Draw end**: in a scene with one voxel world, a set's copies end by their size
   as the world's large plants do: a copy fades out (the last share dithered)
   where its model's largest extent times its scale falls under the tier's far

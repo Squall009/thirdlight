@@ -157,7 +157,7 @@ Unit tests in Node at the boundary each item changes; counts, never time.
 | 60.4 | done — `instance-set-residency.ts` (tiles, eye + `FocusMotion` lead, `tileHeld`, end by import box × scale or band max), wired in models.ts; out of the start gate and `prepareScene`; arrivals warmed hidden; `SELF_MOVING_COMPONENTS` in project-model; 7 rule tests + 4 on a 300-set project on disk + 3 table tests; 0a3f08c57 |
 | 60.5 | done — `instanceSets` budget id (a reading, 16 MiB, never a cap, not machine-scaled): bytes of buffers the loaded sets name + built sets' copy rows (models.ts reader); diagnostics `lod.instances.sets {total, tiled, held, whole, late, models}`; the 300-set walk: reading = drawn sets' bytes each check, rises and falls, models too, 0 after unload; d3eaf5fa2 |
 | 60.6 | done — `instances.impostorSize` (SCATTER_LIMITS, validator, canonicalizer, order, Inspector); sets draw the one store's quad via `ScatterHost.setImpostors.use`, wanted composed in scatter-host, released at dispose; `keepLastLevel` with an end; 2 model + 3 store/realization tests; manual, budget text; 500509d9f |
-| 60.7 | open (docs; was 60.6) |
+| 60.7 | done — D1600 fixed first (Play failed on bounded sets: models now made after the quality control, eed993335); after (§9): 29 of 300 sets, 23 of 30 models held at the start, 14–69 in flight, 0 away; walked 5,547 → 669 fixed, 3,875 → 751 flying; flight 0 frames over 43.3 ms at load 9–15, 51–72 in a run at 11–17; engine page §6, manual, Left out |
 
 Builders' calls (one line each):
 
@@ -198,6 +198,13 @@ Builders' calls (one line each):
   hit by a viewport click, no outline, no copy selection or copy brush (`instanceSet` null). They stay selectable in
   the hierarchy and editable in the Inspector; framing one (empty box) focuses its origin, which brings it into reach
   and it loads. Read from code; unverified in a browser.
+- 60.7: D1600 (Play failed on a scene with bounded sets) fixed at its cause in `createSceneAdapter`: the models are made
+  after the quality control, so a set realized at the start asks its end at a real level; the surface cache, made
+  before them now, is read directly (its holder indirection went). The editor's Scene view was spared because its
+  first snapshot holds no entities; Play and exports build the adapter the same way (game-page).
+- 60.7: the bench read the `instanceSets` reading from a `counters.memory` list the profile digest does not carry; it
+  reads `counters.memoryMiB.rows.instanceSets` (MiB) now (e3fbb4a13). The 2026-12-16 register row already holds 60's
+  owner choices; no row added.
 - 60.4: to stay inside the ratchet, the brush previews moved out of `createModelsRealization` into
   `model-paint-previews.ts` (912 → 888 lines).
 
@@ -224,6 +231,43 @@ Every set and model is held whatever the view: the residency 60.4 builds has all
 frames were the levels of detail and culling (15.5 ms) and the first render pass (15.3 ms) in one frame. Data:
 `~/.cache/thirdlight-voxel-bench/p60/before2.json`.
 
+**After (60.7, `phase-60` at e3fbb4a13).** The same command with `--away away --shot`, staging, 10G scope, one play a
+run, two runs: the first at host load 11–17, the second at 9–15 (the before's: 7–8). The bench's 300 sets all carry
+`bounds` and all are tiled. Data: `~/.cache/thirdlight-voxel-bench/p60/after{3,4}.json`, pictures `after{3,4}-shots/`.
+
+| | fixed view (before → after) | 150 m/s flight (before → after, second run; first run) |
+|---|---|---|
+| sets resident (tiled ones held) | 300 → 29 of 300 | 300 → 14–69 at the 2 s samples (both runs) |
+| model assets resident | 30 → 23 | 30 → 14–30 |
+| `late` (a set arriving inside its end) | — → 20 (sets read at the start view) | +20 each flight (40, 60): at a guess the sets round the flight's start after the jump back to it (a jump resets the lead point); which sets, unverified |
+| `instanceSets` reading | none → 1.4 MiB | 0.7–3.0 MiB |
+| page frame (profiled) | 5.6–6.4 → 4.7–5.5 ms | 8.4 / 7.4 → 6.3 / 7.8 ms mean (worst 19.9 / 35.4); first run 21.4 / 28.5 ms (worst 99.6 / 121.5) |
+| frames over 43.3 ms | — | 2 / 0 → 0 of 495 / 0 of 480; first run 51 of 487 / 72 of 494 |
+| objects walked a frame / hidden | 5,547 / 5,352 → 669 / 474 | 3,875 / 3,683 mean, 7,329 max → 751 / 581, 1,737 max; first run 894 / 692, 1,785 |
+| draws a frame | 125 → 125 | 143 → 123 (149 first run) |
+| levels of detail and culling span | 1.0–1.1 → 0.31–0.36 ms | 1.4–1.6 → 0.70–0.73 ms (1.67–1.97 first run) |
+| browser memory: GPU driver-resident / renderer RSS | 449 / 1,288 → 398 / 1,207 MiB | after the flights 466 / 1,241 → 432 / 1,182 MiB (501 / 1,227 first run) |
+
+The first run's flights are slower in every span, those with no set in them too (the voxel sun march 0.14 → 0.41 ms,
+the static shadow map 0.10 → 0.34 ms), at the highest host load of the three runs; the second run, two minutes
+later, has none over. Which share of the first run's hitches comes from sets arriving is not split (`characters /
+animation poses`, the span the focus and holds run in, worst 10–27 ms there, 4–5 ms in the second run). TOP's
+criterion (a 2 km walk, no frame over its interval plus 10 ms while sets load and leave) held in the second run only.
+`programsAfterReady` 0; no page errors.
+
+**P7, every set let go** (`away`: the camera 1.5 km past the square, held 0 after 4.0 s): models 0, `instanceSets`
+0 MiB, 99 objects walked a frame over all passes (52 hidden), 9 draws, levels of detail and culling 0.10–0.12 ms, page
+3.1 ms. The 300 empty holders do not show in the walk count or the cull span: no `perf-recommendations.md` row.
+
+**Pictures** (looked at, `after4-shots/`; the first run's are the same). `play-1.png`, the start view: a large
+flat-shaded green block mid-frame, round it some forty mushroom-shaped copies (a green stem, a pale grey cap with a
+soft darker rim), smaller with distance and fading into a pale haze; the ground is an even near-white with no visible
+texture and no contact shadows under the copies; a few small copies show over the block's face (whether they stand in
+front of it cannot be told from one frame). `flight.png`, half way along the flight: the same copies spread to the
+horizon in rows, nearest at the bottom edge cut by the frame, nothing missing near the camera in this frame; one far
+copy shows a stem without a visible cap. Nothing in either picture says whether sets popped in: that is the `late`
+count, not a picture.
+
 ## 10. Left out
 
 - Merging sets (only if a profile after 60 still shows per-set cost; reviewer).
@@ -231,4 +275,7 @@ frames were the levels of detail and culling (15.5 ms) and the first render pass
 - Holding sets round players other than the camera; a project radius; per-set reach (refused by the reviewer).
 - Back-filling `bounds` into stored projects on open: a set gets them at its next write (TOP's builder rewrites its
   sets).
+- Holders of let-go sets leaving the scene graph (P7: no cost seen on the 300-set bench; again only if TOP's 5,600
+  show one).
+- A set pop counter split by cause (a jump against motion): `late` counts both.
 - The shadow rows' full refresh per pass (perf row 60, traced separately).
