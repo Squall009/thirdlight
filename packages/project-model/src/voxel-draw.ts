@@ -133,7 +133,11 @@ export function resolveVoxelDraw(i: VoxelDrawInputs): ResolvedVoxelDraw {
  * screen, and past its end neither its model nor its cells (left open inside the mesh rings) draw.
  */
 export function objectDrawEndM(sizeM: number, draw: Pick<ResolvedVoxelDraw, 'detailM' | 'bandEndM' | 'pixelsPerRadian' | 'farErrorPixels'>): number {
-  const band = objectDrawEndBand(draw);
+  return objectDrawEndOfBand(sizeM, objectDrawEndBand(draw));
+}
+
+/** {@link objectDrawEndM}'s rule on a band already resolved (an object of size `sizeM`, times its scale where it has one). */
+export function objectDrawEndOfBand(sizeM: number, band: { readonly metresPerSize: number; readonly min: number; readonly max: number }): number {
   return Math.max(band.min, Math.min(band.max, Math.max(0, sizeM) * band.metresPerSize));
 }
 

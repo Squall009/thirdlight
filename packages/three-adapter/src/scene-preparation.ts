@@ -6,7 +6,7 @@
  * what it held) or let go; assets a game page holds by name (its loading
  * screen's) are held the same way.
  */
-import { modelRefsOf } from './entity-refs';
+import { modelRefsOf, tiledSetsOf } from './entity-refs';
 import type { MaterialLibrary } from './material-library';
 import type { ModelsRealization } from './models';
 import { instancePaintDigests, modelPaintDigests } from './vertex-paint-models';
@@ -21,7 +21,7 @@ export interface ScenePreparationDeps {
 
 export interface ScenePreparations {
   /** Prepare a scene's objects (`textures`: the texture assets it names). */
-  prepare(sceneId: string, entities: readonly { readonly id: string; readonly components: unknown }[], textures?: readonly string[]): Handle;
+  prepare(sceneId: string, entities: readonly { readonly id: string; readonly parentId?: string | null; readonly components: unknown }[], textures?: readonly string[]): Handle;
   /** Hold models and textures by asset id. */
   hold(models: readonly string[], textures: readonly string[]): Handle;
   /** The scene was realized: its preparation is let go. */
@@ -51,7 +51,9 @@ export function createScenePreparations(d: ScenePreparationDeps): ScenePreparati
       holds.get(sceneId)?.release();
       holds.delete(sceneId);
       if (d.disposed()) return none;
-      const refs = modelRefsOf(entities);
+      // Sets loaded by tile are read when the eye comes near them, not with their scene.
+      const tiled = tiledSetsOf(entities);
+      const refs = modelRefsOf(entities.filter((e) => !tiled.has(e.id)));
       // Instance buffers and vertex paint blobs: read before the scene arrives, so it is drawn painted from its first frame.
       const buffers = [...[...refs.instances.values()].flatMap((r) => [r.buffer, ...instancePaintDigests(r.paint)]), ...[...refs.paints.values()].flatMap((p) => modelPaintDigests(p))];
       const assets = hold(new Set([...refs.models.values(), ...[...refs.instances.values()].map((r) => r.assetId)]), buffers, textures);

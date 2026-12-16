@@ -173,7 +173,7 @@ export function createSceneViewAssets(o: {
     const a = client.content.getAsset(assetId);
     const key = `${assetId}@${v.version}`;
     const hit = rows.get(key);
-    if (hit !== undefined && hit.materials === a?.materials && hit.textures === a?.textures && hit.vertexColors === a?.vertexColors && hit.clipsFor === a?.clipsFor && hit.partFor === a?.partFor && hit.lod === a?.lod && hit.occluder === a?.occluder && hit.stamped === (isStampedModelRow(a) ? true : undefined)) return hit;
+    if (hit !== undefined && hit.materials === a?.materials && hit.textures === a?.textures && hit.vertexColors === a?.vertexColors && hit.clipsFor === a?.clipsFor && hit.partFor === a?.partFor && hit.lod === a?.lod && hit.occluder === a?.occluder && hit.stamped === (isStampedModelRow(a) ? true : undefined) && hit.bounds === a?.bounds) return hit;
     const row: SceneAdapterModelAsset = {
       assetId,
       version: v.version,
@@ -187,6 +187,8 @@ export function createSceneViewAssets(o: {
       ...(a?.occluder !== undefined ? { occluder: a.occluder } : {}),
       // Its static objects in a voxel world are that world's prop cells: their model is drawn to the detail reach.
       ...(isStampedModelRow(a) ? { stamped: true } : {}),
+      // Its import box: an instance set of it is held to its end by size before the model is read.
+      ...(a?.bounds !== undefined ? { bounds: a.bounds } : {}),
       // Every model version's distance-field file can be asked of the backend (made there when missing): static
       // placements feed the live light and the bakes with their shape and surfels, as in Play.
       bricks: true,

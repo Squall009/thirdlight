@@ -353,6 +353,7 @@ export class AdapterFrame {
     p.environment.renderer?.driftClouds(seconds, library?.globalWind() ?? STILL_AIR);
     p.environment.renderer?.setAnimating(library !== null && library.animated());
     P.begin(FS.animation);
+    if (p.state.camera !== null) p.models.focusSets(p.state.camera.position);
     p.models.animate(p.graph);
     // The animated hierarchies posed as the mixers left them (their bones and drawables follow).
     p.graph.poseAnimated();

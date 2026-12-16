@@ -7,10 +7,9 @@
  *
  * The reader asks its `read` for the tiles that came within the reach (one
  * call for all of them), hands each answered tile to its sink, and hands an
- * empty list for a tile that left (its rows go). A tile is read once it is
- * within the reach and a margin, and let go only past the reach and twice the
- * margin, so a camera standing at a tile's edge does not read it again and
- * again. A change that names tiles (the change feed's `plantTiles`) reads
+ * empty list for a tile that left (its rows go). A tile is held by the one
+ * tile hold rule ({@link tileHeld}): read once it is within the reach and a
+ * margin, let go only past the reach and twice the margin. A change that names tiles (the change feed's `plantTiles`) reads
  * again only those the reader holds; the others are read as they come within
  * reach. An answer that comes after its tile left, or after a newer read of
  * it began, is dropped.
@@ -40,6 +39,27 @@ export function plantTileDistance(tile: readonly [number, number], x: number, z:
   const dx = Math.max(x0 - x, 0, x - (x0 + PLANT_TILE_M));
   const dz = Math.max(z0 - z, 0, z - (z0 + PLANT_TILE_M));
   return Math.hypot(dx, dz);
+}
+
+/**
+ * How far (m) across the ground a thing loaded by tile is held at `reach`: read once a tile of it comes within the
+ * reach and {@link PLANT_TILE_MARGIN_M}, kept (`wasHeld`) until all its tiles are past the reach and twice the margin, so
+ * a point standing at a tile's edge does not read it again and again. Null or a reach below 0: not held.
+ */
+export function tileHoldReach(reach: number | null, wasHeld: boolean): number | null {
+  if (reach === null || !(reach >= 0)) return null;
+  return reach + (wasHeld ? 2 : 1) * PLANT_TILE_MARGIN_M;
+}
+
+/**
+ * Whether a thing on `tiles` (one tile or several) is held seen from (x, z) with `reach`: the one hold rule of
+ * everything loaded by tile ({@link tileHoldReach}).
+ */
+export function tileHeld(tiles: Iterable<readonly [number, number]>, x: number, z: number, reach: number | null, wasHeld: boolean): boolean {
+  const within = tileHoldReach(reach, wasHeld);
+  if (within === null) return false;
+  for (const t of tiles) if (plantTileDistance(t, x, z) <= within) return true;
+  return false;
 }
 
 /** The tiles whose squares lie within `reach` metres of (x, z) across the ground, z then x. */
@@ -91,13 +111,14 @@ export class PlantTileReader {
     const held = this.held(world);
     const gone: PlantTileDraw[] = [];
     for (const [k, t] of held) {
-      if (reach !== null && plantTileDistance(t.tile, x, z) <= reach + 2 * PLANT_TILE_MARGIN_M) continue;
+      if (tileHeld([t.tile], x, z, reach, true)) continue;
       held.delete(k);
       gone.push({ tile: t.tile, plants: [] });
     }
     if (gone.length > 0) this.sink.setTiles(world, gone);
-    if (reach === null) return;
-    const fresh = plantTilesWithin(x, z, reach + PLANT_TILE_MARGIN_M).filter((t) => !held.has(plantTileKey(t)));
+    const within = tileHoldReach(reach, false);
+    if (within === null) return;
+    const fresh = plantTilesWithin(x, z, within).filter((t) => !held.has(plantTileKey(t)));
     this.ask(world, held, fresh);
   }
 

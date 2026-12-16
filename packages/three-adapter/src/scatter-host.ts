@@ -50,8 +50,20 @@ export interface ScatterHostDeps {
   scene?: () => THREE.Object3D | null;
 }
 
+/** What an instance set asks of the page's impostors (the one store the scatter rules draw theirs from). */
+export interface SetImpostors {
+  /**
+   * A loaded set with `impostorSize` draws its model's impostor: the store wants the model's atlas (baked if it is
+   * not) until `release`; `quad` is the quad to draw (held while the set draws it), null while it is baked or when it
+   * cannot be (`onReady` once it is there: the set is made again with it).
+   */
+  use(assetId: string, piece: string | undefined, onReady: () => void): { readonly quad: THREE.Mesh | null; release(): void };
+}
+
 export interface ScatterHost {
   readonly stored: StoredScatter;
+  /** The impostors instance sets draw (the scatter rules' store). */
+  readonly setImpostors: SetImpostors;
   readonly cover: CoverView;
   /** The voxel worlds' large plants, drawn as the stored copies' sources. */
   readonly plants: VoxelPlants;
@@ -69,7 +81,33 @@ export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
     ...(deps.texturesArriving !== undefined ? { arriving: deps.texturesArriving } : {}),
     ...(deps.impostorProblem !== undefined ? { onProblem: deps.impostorProblem } : {}),
   });
-  const stored = new StoredScatter({ template: deps.template, dress: deps.dress, place: deps.place, shapeChanged: deps.shapeChanged, tuning: deps.tuning, changed: deps.changed, impostors, ...(deps.warm !== undefined ? { warm: deps.warm } : {}), ...(deps.scatterWorker !== undefined ? { worker: deps.scatterWorker } : {}) });
+  // The models whose impostor a loaded instance set wants (key: asset and piece → sets). Their atlases are kept, or
+  // waited for, as a scatter rule's are: the stored copies' once-a-frame step lets go of every other model's.
+  const setWants = new Map<string, number>();
+  const keyOf = (assetId: string, piece: string | undefined): string => `${assetId}\u0000${piece ?? ''}`;
+  const setImpostors: SetImpostors = {
+    use(assetId, piece, onReady) {
+      const key = keyOf(assetId, piece);
+      setWants.set(key, (setWants.get(key) ?? 0) + 1);
+      const quad = impostors.get(assetId, piece, onReady);
+      const unhold = quad !== null ? impostors.hold(quad) : null;
+      let held = true;
+      return {
+        quad,
+        release(): void {
+          if (!held) return;
+          held = false;
+          unhold?.();
+          const n = (setWants.get(key) ?? 1) - 1;
+          if (n > 0) setWants.set(key, n);
+          else setWants.delete(key);
+        },
+      };
+    },
+  };
+  const wanted = (rules: (assetId: string, piece: string | undefined) => boolean) => (assetId: string, piece: string | undefined): boolean => rules(assetId, piece) || setWants.has(keyOf(assetId, piece));
+  const shared = { get: impostors.get.bind(impostors), hold: impostors.hold.bind(impostors), update: (rules?: (assetId: string, piece: string | undefined) => boolean) => impostors.update(rules === undefined ? undefined : wanted(rules)) };
+  const stored = new StoredScatter({ template: deps.template, dress: deps.dress, place: deps.place, shapeChanged: deps.shapeChanged, tuning: deps.tuning, changed: deps.changed, impostors: shared, ...(deps.warm !== undefined ? { warm: deps.warm } : {}), ...(deps.scatterWorker !== undefined ? { worker: deps.scatterWorker } : {}) });
   const plants = new VoxelPlants(stored, { impostors: () => impostors.diagnostics(), levelZeroCut: propCellsFromUrl(pageSearch()) !== null });
   // The large plants' own GPU time is read by hiding their copies (their selection pass is the culled table's).
   const offPlants = gpuPassHides.register({ category: 'plants', ring: 'stamped', name: 'large plants (stored copies)', present: () => plants.stats().drawn + plants.stats().leaving > 0, hide: (h) => plants.hide(h) });
@@ -78,11 +116,12 @@ export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
   const offCover = gpuPassHides.register({ category: 'plants', ring: 'cover', name: 'ground cover', present: () => cover.ids().length > 0, hide: (h) => cover.hideAll(h) });
   return {
     stored,
+    setImpostors,
     cover,
     plants,
     drawn: deps.drawn,
     diagnostics(d): void {
-      if (stored.ids().length > 0) d.scatter = { ...stored.diagnostics(), impostors: impostors.diagnostics() };
+      if (stored.ids().length > 0 || setWants.size > 0) d.scatter = { ...stored.diagnostics(), impostors: impostors.diagnostics() };
       if (cover.ids().length > 0) d.cover = cover.diagnostics();
     },
     dispose(): void {

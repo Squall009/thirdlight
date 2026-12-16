@@ -47,7 +47,7 @@ import { createAdapterSurface } from './adapter-surface';
 import { createAutoBatcher, markBatchable, unitBoxGeometry } from './batching';
 import { AdapterClusters } from './cluster-frame';
 import { compileIntoTarget, type Precompile } from './environment-nodes';
-import { materialParamsOf } from './entity-refs';
+import { chainMovesByItself, materialParamsOf } from './entity-refs';
 import { applyEntityRenderFlags } from './entity-render-flags';
 import { createGpuTiming } from './gpu-timing';
 import { GpuLoad } from './gpu-headroom';
@@ -66,7 +66,6 @@ import { createProbeLightingHost } from './probe-grids';
 import { PageMemory, pageMemoryOptions } from './page-memory-machine';
 import { createQualityControl, deviceGpuInfoOf } from './quality-control';
 import { createAdapterSurfaceCache, markStaticModelRead, surfaceCacheBytes } from './adapter-surface-cache';
-import type { SurfaceCacheHost } from './surface-cache-host';
 import { AdapterSurfaceLight } from './adapter-surface-light';
 import { SURFACE_CACHE_KEY } from './surface-cache-host';
 import { createRenderControl } from './render-control';
@@ -215,7 +214,9 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   entities.partFades.attachTo(scene);
   graph.setFader(entities.partFades);
   // Each subtree an entity shows (a model arriving: every LOD level and cut part with it) has its programs built ahead.
-  warmShownModels(graph, level.warmer, (id) => entities.stampCut.isCandidate(id));
+  // An instance set loaded by tile arrives warmed in the background (asked of the models once they exist).
+  const tiledSet: { of: (id: string) => boolean } = { of: () => false };
+  warmShownModels(graph, level.warmer, (id) => entities.stampCut.isCandidate(id), (id) => tiledSet.of(id));
   {
     // The start scenes' entities, each with its scene (the snapshot's own scene when the runtime has no scene set).
     const sceneOf = new Map<string, string>();
@@ -226,39 +227,6 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   // The view's camera, posed every frame from the camera brain. Aspect is a viewport property, updated per frame.
   state.camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
   state.camera.position.set(startView[0], startView[1], startView[2]);
-  // The surface cache is made after the models' host (it reads the level and entities); models attach later, once loaded.
-  const surfaceHost: { current: SurfaceCacheHost | null } = { current: null };
-  const models = new AdapterModels(opts, {
-    graph, materialLibrary, resources,
-    entityMaterials: (entityId) => materials.effective(entityId, (entityDocs.get(entityId)?.components as { materials?: Record<string, string> } | undefined)?.materials) ?? null,
-    entityMaterialParams: (entityId) => materialParamsOf(entityDocs.get(entityId)?.components),
-    // A copy dragged in place: the shadowed lamps near it draw their maps again.
-    copiesMoved: (spheres) => level.movers.noteMoved(spheres),
-    // An instance set's copies end by their size at its scene's world's draw distances, as the large plants do.
-    instanceEnd: (entityId): CopyBandEnd | null => entities.stampCut.setDrawOf(entityId, qualityControl.level(), setEndOf),
-    // Painted again in place (stored paint, a brush's preview): batches and merged cells take the new paint.
-    repainted: (entityId) => {
-      regroupEntity(entityId);
-      opts.onChange?.();
-    },
-    attached: (entityId, root) => {
-      // Models and instance sets cast and receive the key light's shadow (their data), in their light layers.
-      applyEntityRenderFlags(root, entityDocs.get(entityId)?.components);
-      // Values a script set before the model arrived.
-      materials.runtime?.reapply(entityId);
-      // A model's meshes may be drawn together with other placements' (instance sets already are), or merged when static.
-      markBatchable(root);
-      const scope = entities.staticScopes.get(entityId);
-      if (scope !== undefined) {
-        markStatic(root, scope);
-        markStaticModelRead(surfaceHost.current, opts, entityDocs, entityId, root);
-        // Marked after its meshes came into the scene: the static shadow map takes them now.
-        staticShadows?.bump();
-      }
-      state.lightmaps?.apply(entityId, root);
-      opts.onChange?.();
-    },
-  });
   materials.createSwaps({
     components: (id) => entityDocs.get(id)?.components,
     disposed: () => state.disposed,
@@ -316,7 +284,6 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   selectLights();
   /** The static surfaces' light resident round the view, within the quality level's budget. */
   const surfaceCache = createAdapterSurfaceCache({ opts, scene, level, entities, docs: entityDocs, graph, matrix: new THREE.Matrix4() });
-  surfaceHost.current = surfaceCache;
   const surfaceLight = surfaceCache !== null ? new AdapterSurfaceLight(surfaceCache, scene, entityDocs, graph, probes, { bakes: opts.lighting?.bakes ?? null, loadBytes: opts.lighting?.loadBytes, changed: () => opts.onChange?.() }) : null;
   surfaceLightNow = surfaceLight;
   surfaceLight?.followScenes(followed);
@@ -372,6 +339,43 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     },
     { project: environment.look.value, ...(opts.lod !== undefined ? { lod: opts.lod } : {}), pinned: opts.qualityPinned ?? null, memory: (changed) => new PageMemory(pageMemoryOptions(pageSearch(), changed)) },
   );
+  // The models are made once the quality level is: their realization starts at once, and an instance set asks its
+  // end at that level as it is realized.
+  const models = new AdapterModels(opts, {
+    graph, materialLibrary, resources,
+    entityMaterials: (entityId) => materials.effective(entityId, (entityDocs.get(entityId)?.components as { materials?: Record<string, string> } | undefined)?.materials) ?? null,
+    entityMaterialParams: (entityId) => materialParamsOf(entityDocs.get(entityId)?.components),
+    // A copy dragged in place: the shadowed lamps near it draw their maps again.
+    copiesMoved: (spheres) => level.movers.noteMoved(spheres),
+    // An instance set's copies end by their size at its scene's world's draw distances, as the large plants do.
+    instanceEnd: (entityId): CopyBandEnd | null => entities.stampCut.setDrawOf(entityId, qualityControl.level(), setEndOf),
+    movesByItself: (entityId) => chainMovesByItself(entityId, (id) => entityDocs.get(id)),
+    // A set's impostors come from the scatter rules' one store (one budget, one atlas a model).
+    impostors: level.scatter.setImpostors,
+    // Painted again in place (stored paint, a brush's preview): batches and merged cells take the new paint.
+    repainted: (entityId) => {
+      regroupEntity(entityId);
+      opts.onChange?.();
+    },
+    attached: (entityId, root) => {
+      // Models and instance sets cast and receive the key light's shadow (their data), in their light layers.
+      applyEntityRenderFlags(root, entityDocs.get(entityId)?.components);
+      // Values a script set before the model arrived.
+      materials.runtime?.reapply(entityId);
+      // A model's meshes may be drawn together with other placements' (instance sets already are), or merged when static.
+      markBatchable(root);
+      const scope = entities.staticScopes.get(entityId);
+      if (scope !== undefined) {
+        markStatic(root, scope);
+        markStaticModelRead(surfaceCache, opts, entityDocs, entityId, root);
+        // Marked after its meshes came into the scene: the static shadow map takes them now.
+        staticShadows?.bump();
+      }
+      state.lightmaps?.apply(entityId, root);
+      opts.onChange?.();
+    },
+  });
+  tiledSet.of = (id) => models.realization?.isTiledSet?.(id) === true;
   scenes.followProbes();
   // Pipelines precompiled ahead of a present (precompile-gate.ts).
   const precompile = new PrecompileGate(() => state.disposed);

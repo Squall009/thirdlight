@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLANT_TILE_M, PLANT_TILE_MARGIN_M, PlantTileReader, plantTileDistance, plantTilesWithin, type PlantTileDraw } from './plant-tiles';
+import { PLANT_TILE_M, PLANT_TILE_MARGIN_M, PlantTileReader, plantTileDistance, plantTilesWithin, tileHeld, tileHoldReach, type PlantTileDraw } from './plant-tiles';
 import type { ShippedPlant } from './shipped-world';
 
 const plant = (x: number, z: number): ShippedPlant => ({ dressing: 'wood', species: 0, at: [x, 0, z], yaw: 0, scale: 1 });
@@ -114,5 +114,32 @@ describe('the plant tile reader', () => {
     h.got.length = 0;
     await h.answer();
     expect(h.got).toEqual([]);
+  });
+});
+
+describe('the tile hold rule', () => {
+  it('reads at reach + the margin, keeps to reach + twice it, and lets go past', () => {
+    const reach = 100;
+    // Tile (1, 0) starts at x 256: a point on z 10 west of it is (256 - x) away.
+    const at = (d: number): [number, number] => [PLANT_TILE_M - d, 10];
+    expect(tileHoldReach(reach, false)).toBe(reach + PLANT_TILE_MARGIN_M);
+    expect(tileHoldReach(reach, true)).toBe(reach + 2 * PLANT_TILE_MARGIN_M);
+    // Not held yet: read only within reach + 32.
+    expect(tileHeld([[1, 0]], ...at(reach + PLANT_TILE_MARGIN_M), reach, false)).toBe(true);
+    expect(tileHeld([[1, 0]], ...at(reach + PLANT_TILE_MARGIN_M + 1), reach, false)).toBe(false);
+    // Held: kept out to reach + 64, let go past it.
+    expect(tileHeld([[1, 0]], ...at(reach + PLANT_TILE_MARGIN_M + 1), reach, true)).toBe(true);
+    expect(tileHeld([[1, 0]], ...at(reach + 2 * PLANT_TILE_MARGIN_M), reach, true)).toBe(true);
+    expect(tileHeld([[1, 0]], ...at(reach + 2 * PLANT_TILE_MARGIN_M + 1), reach, true)).toBe(false);
+  });
+
+  it('holds a thing on several tiles by its nearest, and nothing with no reach', () => {
+    const far: [number, number] = [9, 0];
+    expect(tileHeld([far], 10, 10, 50, false)).toBe(false);
+    expect(tileHeld([far, [0, 0]], 10, 10, 50, false)).toBe(true);
+    expect(tileHeld([], 10, 10, 50, true)).toBe(false);
+    expect(tileHeld([[0, 0]], 10, 10, null, true)).toBe(false);
+    expect(tileHeld([[0, 0]], 10, 10, -1, true)).toBe(false);
+    expect(tileHoldReach(null, true)).toBeNull();
   });
 });

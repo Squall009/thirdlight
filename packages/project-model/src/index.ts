@@ -946,6 +946,7 @@ export type { ShippedPlant, ShippedVoxelFile, ShippedVoxelWorld } from '@thirdli
 export * from './decals';
 // Vertex paint: the component, instance sets' paint, strokes and paint in path space.
 export * from './vertex-paint';
+export { canonicalInstanceBounds, instanceBoundsOf, instanceBoundsOfBytes, sameInstanceBounds, validateInstanceBounds, type InstanceBounds } from './instance-bounds';
 export * from './vertex-paint-stroke';
 export * from './vertex-paint-paths';
 // A small seeded generator (the editor's decal stamps draw their turns and sizes from it, as the generators do).
@@ -1392,3 +1393,4 @@ export { buildDistanceBrickSet, buildDistanceBricks } from './distance-bricks-bu
 export { buildPropStamp, materialMeanAlbedo, materialMeanAlpha, modelAlphaSources, modelColourSources, modelStampAlbedo, pngAlphaTexels, stampColourPicks, type ModelAlphaSource, type ModelColourSource, type PropStampBuild, type StampColourPick, type StampMaterialLike, type TexelAlpha } from './prop-stamp-build';
 export * from './model-stamp';
 export { buildSurfelSet, surfelCellKey, surfelCoverage, surfelFacing, type SurfelSet, type SurfelSource } from './surfels';
+export { movesByItself, SELF_MOVING_COMPONENTS, unclassifiedComponentKinds } from './self-moving';

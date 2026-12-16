@@ -15,8 +15,8 @@
  * the three grid frames around the view direction (in the copy's own frame,
  * so a turned copy shows its turned side) are sampled where the quad's point
  * projects into each and blended by the view's place between them; the
- * blend's normal lights it as a mesh is lit. A scatter rule's
- * `impostorSize` puts the quad in as the copies' farthest level.
+ * blend's normal lights it as a mesh is lit. A scatter rule's or an
+ * instance set's `impostorSize` puts the quad in as the copies' farthest level.
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -408,6 +408,8 @@ export interface ImpostorStoreDiagnostics {
   steps: Record<string, number>;
   /** Frames a model's bake waited for its materials' textures (drawn then, its atlas would have lacked them). */
   texturesWaited: number;
+  /** Sets drawing a quad now, summed over the models ({@link ImpostorStore.hold}). */
+  held: number;
 }
 
 interface Entry {
@@ -544,14 +546,16 @@ export class ImpostorStore {
     let waiting = 0;
     let failed = 0;
     let overBudget = 0;
+    let held = 0;
     for (const e of this.entries.values()) {
+      held += e.users;
       if (e.state === 'ready') baked += 1;
       else if (e.state === 'waiting' || e.state === 'baking') waiting += 1;
       else if (e.state === 'over') overBudget += 1;
       else failed += 1;
     }
     const round = (ms: number): number => Math.round(ms * 100) / 100;
-    return { baked, waiting, failed, overBudget, bytes: this.bytes(), budgetBytes: this.deps.budgetBytes(), bakeMsMax: round(this.bakeMsMax), stepMsMax: round(this.stepMsMax), steps: { ...this.steps }, texturesWaited: this.texturesWaited };
+    return { baked, waiting, failed, overBudget, bytes: this.bytes(), budgetBytes: this.deps.budgetBytes(), bakeMsMax: round(this.bakeMsMax), stepMsMax: round(this.stepMsMax), steps: { ...this.steps }, texturesWaited: this.texturesWaited, held };
   }
 
   dispose(): void {

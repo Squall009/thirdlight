@@ -41,6 +41,13 @@
  *                 until the world is still again (play-quality-switch.ts)
  *   --render-cpu N  after the last play settled (and 5 s more), N drawn frames' render CPU pass by pass, with the
  *                 profiled spans of the same frames (render-cpu.ts); before any `--switch`
+ *   --fly NAME     after that, the debug command NAME sent twice (a camera flight the project's behaviour flies, e.g.
+ *                 instance-sets-cli's `--fly`), `--fly-seconds` (16) read each: the first the profiled page frames
+ *                 alone, the second with the render CPU counted (objects walked); the renderer's model and copy counts
+ *                 every 2 s (with the instance sets' diagnostics and memory reading) and the browser's process memory
+ *                 before and after
+ *   --away NAME    after that, the debug command NAME sent (a camera put far from every instance set), the held sets
+ *                 waited down to none, then the render CPU read as `--render-cpu` (needs `--render-cpu N`)
  *
  * In a capped scope, nothing else on the GPU. Not part of `npm test`.
  */
@@ -57,6 +64,8 @@ import { spanMeans, type SpanFrame } from './travel';
 import { readProfileSpikes } from './travel-page';
 import { materialPoolCounts, SUBMIT_SPANS, traceQualitySwitch } from './play-quality-switch';
 import { readRenderCpu, startRenderCpu, summarizeRenderCpu } from './render-cpu';
+import { processMemory } from './browser-memory';
+import type { CDPSession } from '@playwright/test';
 
 const args = process.argv.slice(2);
 const opt = (name: string, d: string): string => {
@@ -77,6 +86,12 @@ const FOLDER = args.includes('--folder') ? opt('folder', '') : null;
 const PIN_QUALITY = args.includes('--pin-quality');
 const SWITCH = args.includes('--switch') ? opt('switch', '').split(',').filter((x) => x !== '') : [];
 const RENDER_CPU = args.includes('--render-cpu') ? Number(opt('render-cpu', '120')) : 0;
+const FLY = args.includes('--fly') ? opt('fly', 'fly') : null;
+const FLY_SECONDS = Number(opt('fly-seconds', '16'));
+const AWAY = args.includes('--away') ? opt('away', 'away') : null;
+/** The display cap the frames are read against (the project's 30 Hz); a frame over its interval + 10 ms is a hitch. */
+const CAP_HZ = 30;
+let cdpBrowser: CDPSession | null = null;
 const OUT = opt('out', join(benchDir('play-start'), `${STARTER ? 'starter' : 'town'}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}.json`));
 const host = () => ({ at: new Date().toISOString(), uptimeDays: Number((uptime() / 86400).toFixed(2)), load: loadavg().map((x) => Number(x.toFixed(2))) });
 /** Near and far counts unchanged this long: the start's streaming has settled. */
@@ -212,6 +227,108 @@ async function renderCpu(frame: () => Promise<PageFrame | null>): Promise<Record
   return { capturedMs: to - from, idle: state?.idle ?? null, timedOut: state?.capturing === true, ...summarizeRenderCpu(state?.frames ?? []), profiled: { frames: means.frames, msPerFrame: means.msPerFrame, spans: means.spans }, profiledPlain: { frames: plainMeans.frames, msPerFrame: plainMeans.msPerFrame, spans: plainMeans.spans } };
 }
 
+/**
+ * The renderer's model and instance-set counts now (diagnostics: `models`, `lod.instances` with its `sets`), and the
+ * `instanceSets` memory reading in MiB (the profile digest's `counters.memoryMiB`).
+ */
+async function modelCounts(b: BenchApi, psid: string): Promise<Record<string, unknown>> {
+  const d = (await b.api(`play/${psid}/diagnostics`, { sections: ['renderer', 'profile'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { renderer?: { models?: unknown; lod?: { instances?: { copies?: number; inView?: number; sets?: unknown } }; gpu?: unknown }; profile?: { counters?: { memoryMiB?: { rows?: Record<string, readonly [number | null, number | null]> } } } } | undefined;
+  const r = d?.renderer;
+  const instanceSets = d?.profile?.counters?.memoryMiB?.rows?.['instanceSets']?.[0] ?? null;
+  return { models: r?.models ?? null, copies: r?.lod?.instances?.copies ?? null, inView: r?.lod?.instances?.inView ?? null, sets: r?.lod?.instances?.sets ?? null, instanceSets, gpu: r?.gpu ?? null };
+}
+
+/** Sends the debug command `name` to the play, again while the page is not presenting yet. */
+async function sendDebug(b: BenchApi, psid: string, name: string): Promise<void> {
+  for (let i = 0; ; i++) {
+    const r = await b.api(`play/${psid}/control`, { command: 'debugCommand', name });
+    if (r.status === 200) return;
+    const e = r.json['error'] as { reason?: string; code?: string } | undefined;
+    if ((e?.reason !== 'not_presented' && e?.code !== 'input_relay_conflict') || i > 120) throw new Error(`${name}: ${JSON.stringify(r.json).slice(0, 300)}`);
+    await new Promise((ok) => setTimeout(ok, 250));
+  }
+}
+
+/**
+ * `--away`: the debug command sent (a camera put far from every instance set), the held sets waited down to none
+ * (30 s at most), then the render CPU read as `--render-cpu` reads it: what the let-go sets' holders still cost.
+ */
+async function away(b: BenchApi, psid: string, frame: () => Promise<PageFrame | null>): Promise<Record<string, unknown>> {
+  if (AWAY === null) return { error: 'no away command' };
+  await sendDebug(b, psid, AWAY);
+  const from = Date.now();
+  let counts = await modelCounts(b, psid);
+  while (Date.now() - from < 30_000 && (counts['sets'] as { held?: number } | null)?.held !== 0) {
+    await new Promise((ok) => setTimeout(ok, 1000));
+    counts = await modelCounts(b, psid);
+  }
+  await new Promise((ok) => setTimeout(ok, 3000));
+  return { command: AWAY, waitedMs: Date.now() - from, counts, renderCpu: await renderCpu(frame), after: await modelCounts(b, psid) };
+}
+
+/**
+ * `--fly`: the flight read twice from the settled play (see the option), and with `--shot` pictured on a third. Page frames from the profiler (own ms, the
+ * worst, those over the cap's interval + 10 ms), the render CPU's walk on the second, the renderer's counts on the way.
+ */
+async function flights(b: BenchApi, psid: string, frame: () => Promise<PageFrame | null>, shoot: ((name: string) => Promise<string>) | null): Promise<Record<string, unknown>> {
+  const f = await frame();
+  if (f === null || FLY === null) return { error: 'no game frame' };
+  const send = (): Promise<void> => sendDebug(b, psid, FLY);
+  const hitchMs = 1000 / CAP_HZ + 10;
+  const out: Record<string, unknown> = { command: FLY, seconds: FLY_SECONDS, hitchOverMs: r2(hitchMs), before: { counts: await modelCounts(b, psid), memory: cdpBrowser === null ? null : await processMemory(cdpBrowser) } };
+  const runs: unknown[] = [];
+  for (const counted of [false, true]) {
+    // The profiler keeps a short ring of frames: read on from a cursor every half second.
+    let cursor: unknown = (await f.evaluate(readProfileSpikes, null).catch(() => null))?.seq ?? null;
+    const read: SpanFrame[] = [];
+    const readOn = async (): Promise<void> => {
+      const r = await f.evaluate(readProfileSpikes, cursor).catch(() => null);
+      if (r === null) return;
+      cursor = r.seq;
+      read.push(...r.frames.page);
+    };
+    if (counted && !(await f.evaluate(startRenderCpu, Math.round(FLY_SECONDS * CAP_HZ)))) return { ...out, error: 'no renderer on the voxel play hook' };
+    const from = Date.now();
+    await send();
+    const samples: unknown[] = [];
+    let sampled = from;
+    while (Date.now() - from < FLY_SECONDS * 1000) {
+      await new Promise((ok) => setTimeout(ok, 500));
+      await readOn();
+      if (Date.now() - sampled < 2000) continue;
+      sampled = Date.now();
+      const c = await modelCounts(b, psid);
+      samples.push({ t: Date.now() - from, assets: (c['models'] as { assets?: number } | null)?.assets ?? null, copies: c['copies'], inView: c['inView'], sets: c['sets'], instanceSets: c['instanceSets'] });
+    }
+    const to = Date.now();
+    await readOn();
+    const page = read.filter((x) => x[0] >= from && x[0] <= to);
+    const means = spanMeans(page, 12);
+    const run: Record<string, unknown> = { counted, ms: to - from, frames: page.length, pageMsMean: r2(means.msPerFrame), pageMsWorst: r2(Math.max(0, ...page.map((x) => x[1]))), overHitch: page.filter((x) => x[1] > hitchMs).length, spans: means.spans, samples };
+    if (counted) {
+      let state = await f.evaluate(readRenderCpu);
+      const deadline = Date.now() + 60_000;
+      while (state?.capturing === true && Date.now() < deadline) {
+        await new Promise((ok) => setTimeout(ok, 500));
+        state = await f.evaluate(readRenderCpu);
+      }
+      const frames = state?.frames ?? [];
+      const walked = frames.map((x) => Object.values(x.passes).reduce((n, p) => n + p.walked, 0));
+      run['renderCpu'] = { ...summarizeRenderCpu(frames, 12), walkedMax: Math.max(0, ...walked), walkedMin: walked.length === 0 ? 0 : Math.min(...walked), timedOut: state?.capturing === true };
+    }
+    runs.push(run);
+  }
+  out['runs'] = runs;
+  // With `--shot`: a third flight, not measured, pictured half way (the pictures cost frames of their own).
+  if (shoot !== null) {
+    await send();
+    await new Promise((ok) => setTimeout(ok, (FLY_SECONDS * 1000) / 2));
+    out['shot'] = await shoot('flight.png');
+  }
+  out['after'] = { counts: await modelCounts(b, psid), memory: cdpBrowser === null ? null : await processMemory(cdpBrowser) };
+  return out;
+}
+
 async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<string, unknown>> {
   const started = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/play'), { timeout: TIMEOUT_MS });
   started.catch(() => undefined);
@@ -310,7 +427,25 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
     const f = await frame().catch(() => null);
     out['materialPool'] = f === null ? null : await f.evaluate(materialPoolCounts).catch(() => null);
   }
-  if (RENDER_CPU > 0 && n === PLAYS) out['renderCpu'] = await renderCpu(frame);
+  // `--shot DIR`: the game as it is when the counts settled (or the timeout), a picture a play.
+  if (SHOT !== null) {
+    mkdirSync(SHOT, { recursive: true });
+    out['shot'] = join(SHOT, `play-${n}.png`);
+    await page.locator('iframe.tl-app__preview-frame').screenshot({ path: out['shot'] as string }).catch((e: unknown) => (out['shot'] = `failed: ${String(e).slice(0, 200)}`));
+  }
+  // A reading that fails (the game's frame gone) is kept as the play's error: what was read before it is still reported.
+  try {
+    if (RENDER_CPU > 0 && n === PLAYS) out['renderCpu'] = await renderCpu(frame);
+    const shoot = async (name: string): Promise<string> => {
+      const path = join(SHOT ?? '', name);
+      return await page.locator('iframe.tl-app__preview-frame').screenshot({ path }).then(() => path, (e: unknown) => `failed: ${String(e).slice(0, 200)}`);
+    };
+    if (FLY !== null && n === PLAYS) out['flights'] = await flights(b, psid, frame, SHOT === null ? null : shoot);
+    if (AWAY !== null && n === PLAYS) out['away'] = await away(b, psid, frame);
+  } catch (e) {
+    out['error'] = String(e).slice(0, 600);
+    if (SHOT !== null) out['errorShot'] = await page.screenshot({ path: join(SHOT, `editor-${n}.png`) }).then(() => join(SHOT, `editor-${n}.png`), (x: unknown) => `failed: ${String(x).slice(0, 200)}`);
+  }
   if (SWITCH.length > 0 && n === PLAYS) {
     const traces: unknown[] = [];
     for (const level of SWITCH) {
@@ -324,12 +459,6 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
   out['sim'] = row === null ? null : Object.fromEntries(Object.entries(row).filter(([k]) => ['resident', 'collisionReady', 'ready', 'readiness', 'startStages', 'far', 'pool'].includes(k)));
   out['series'] = series;
   out['timedOut'] = rec?.settled === null || rec?.settled === undefined;
-  // `--shot DIR`: the game as it is when the counts settled (or the timeout), a picture a play.
-  if (SHOT !== null) {
-    mkdirSync(SHOT, { recursive: true });
-    out['shot'] = join(SHOT, `play-${n}.png`);
-    await page.locator('iframe.tl-app__preview-frame').screenshot({ path: out['shot'] as string }).catch((e: unknown) => (out['shot'] = `failed: ${String(e).slice(0, 200)}`));
-  }
   console.log(`play ${n}: ${JSON.stringify(out)}`);
   // The play ended by the backend's stop route (the pinned preview covers the toolbar's Stop).
   const stopped = await b.api(`play/${psid}/stop`, {}).catch((e: unknown) => ({ status: 0, json: { error: String(e) } }));
@@ -341,6 +470,7 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
 const result: Record<string, unknown> = { bench: 'play-start', starter: STARTER, world: WORLD, quality: QUALITY, viewport: `${VW}x${VH}`, start: host() };
 let be: E2EBackend | null = null;
 const browser = await launchGpuBrowser({ vsync: true });
+if (FLY !== null) cdpBrowser = await browser.newBrowserCDPSession();
 let restoreTier: (() => Promise<void>) | null = null;
 let released: (() => Promise<void>) | null = null;
 try {

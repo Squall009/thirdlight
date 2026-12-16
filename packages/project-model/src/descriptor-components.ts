@@ -36,6 +36,7 @@ import { MODE_BLENDS, MODE_DEFAULTS, MODE_LIMITS, MODE_PHYSICS, MODE_UNGROUPED }
 import { CAMERA_BLENDS, CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, CAMERA_PATH_LIMITS, CAMERA_RAIL_MODES, CAMERA_REGION_DEFAULTS, CAMERA_REGION_LIMITS, VIRTUAL_CAMERA_DEFAULTS as VCD, VIRTUAL_CAMERA_LIMITS as VCL, VIRTUAL_CAMERA_RIGS } from './cameras';
 import { MAX_LEN } from './validate';
 import { LOCAL_LIGHT_MODES } from './local-lights';
+import { SCATTER_LIMITS } from './scatter';
 
 /** How the local-light modes read in the Inspector. */
 const LOCAL_LIGHT_LABELS = { pixel: 'Per pixel', none: 'None' } as const;
@@ -727,6 +728,8 @@ export const instances: ComponentDescriptor = {
     num('densityStart', 'Thinning starts at', `Copies start thinning out where they cover less than this share of the screen height (absent: ${INSTANCE_DENSITY_START_DEFAULT}).`, { min: INSTANCE_DENSITY_SIZE_MIN, max: 1, step: 0.001 }),
     num('densityEnd', 'Thinnest at', `Below this share of the screen height only the "Thinnest density" share of copies is drawn (absent: ${INSTANCE_DENSITY_END_DEFAULT}).`, { min: INSTANCE_DENSITY_SIZE_MIN, max: 1, step: 0.001 }),
     num('densityMin', 'Thinnest density', `The share of copies drawn where they are smallest (1 or absent: no thinning; new sets from the scatter dialog start at ${INSTANCE_DENSITY_MIN_NEW}).`, { min: 0, max: 1, step: 0.05 }),
+    // Off unless set: an impostor's atlas is a share of the tier's `impostors` memory budget (low holds about four models').
+    num('impostorSize', 'Impostor size', 'A copy smaller on screen than this share of the view\'s height is drawn as an octahedral impostor, one quad baked from the model, out to where the copies end by their size in the scene\'s voxel world, never past it (absent: its meshes all the way). Past the budget for impostors the far copies keep the model\'s last level and Problems says so.', { min: SCATTER_LIMITS.impostorSize.min, max: SCATTER_LIMITS.impostorSize.max, step: 0.005 }),
     instancePaintField,
   ]),
   add: { kind: 'tool', tool: 'instance brush or instance import' },

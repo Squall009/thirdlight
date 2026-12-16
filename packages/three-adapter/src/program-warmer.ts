@@ -114,15 +114,22 @@ export function meshWarmDraw(kind: WarmKind, meshes: () => Iterable<THREE.Mesh>,
 /**
  * Draws kept from the frames while their programs are built in the background (a quality change's rest of the scene):
  * `hide` (each object hidden while held: a mesh, or the LOD it is a level of, whose own update would show it again),
- * `reps` compiled (one a program). Each hidden object's own `visible` is put back once built.
+ * `reps` compiled (one a program; a function: asked when first wanted). Each hidden object's own `visible` is put back
+ * once built. Also an instance set arriving as the camera nears it: hidden until its programs are built (`built`: the
+ * keys built so far, so a set sharing them shows at once).
  */
-export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly THREE.Object3D[]): WarmDraw {
+export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly THREE.Object3D[] | (() => readonly THREE.Object3D[]), o: { readonly kind?: WarmKind; readonly built?: Set<string>; alive?(): boolean } = {}): WarmDraw {
   const was = new Map<THREE.Object3D, boolean>();
+  // Asked once, when the draw is first wanted (what it draws then, its materials on).
+  let held: readonly THREE.Object3D[] = typeof reps === 'function' ? [] : reps;
   return {
-    kind: 'rebuild',
+    kind: o.kind ?? 'rebuild',
     background: true,
-    wanted: () => reps.length > 0,
-    objects: () => reps,
+    wanted: () => {
+      if (typeof reps === 'function') held = reps();
+      return held.length > 0;
+    },
+    objects: () => held,
     hold: () => {
       for (const o of hide) {
         if (!was.has(o)) was.set(o, o.visible);
@@ -130,10 +137,12 @@ export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly T
       }
     },
     release: () => {
-      for (const [o, v] of was) o.visible = v;
+      for (const [obj, v] of was) obj.visible = v;
       was.clear();
+      // The programs built now need no warm for the next draw that shares them (copies: their key, `programKeyOf`).
+      if (o.built !== undefined) for (const m of held) o.built.add(programKeyOf(m as THREE.Mesh));
     },
-    alive: () => true,
+    alive: () => o.alive?.() ?? true,
   };
 }
 
@@ -151,9 +160,14 @@ export function meshesBelow(sub: THREE.Object3D): THREE.Mesh[] {
  * Each subtree an entity shows from now on (a model arriving: every LOD level and cut part with it) to `warmer`, one
  * held draw a program key not built yet; `stamped`: the entity is a stamped object (counted apart).
  */
-export function warmShownModels(graph: { onShown(fn: (entityId: string, sub: THREE.Object3D) => void): void; node(id: string): unknown }, warmer: { add(d: WarmDraw): void }, stamped: (entityId: string) => boolean): void {
+export function warmShownModels(graph: { onShown(fn: (entityId: string, sub: THREE.Object3D) => void): void; node(id: string): unknown }, warmer: { add(d: WarmDraw): void }, stamped: (entityId: string) => boolean, background: (entityId: string) => boolean = () => false): void {
   const built = new Set<string>();
-  graph.onShown((id, sub) => warmer.add(meshWarmDraw(stamped(id) ? 'stamped-model' : 'model', () => meshesBelow(sub), built, { alive: () => graph.node(id) !== undefined })));
+  graph.onShown((id, sub) => {
+    const alive = (): boolean => graph.node(id) !== undefined && sub.parent !== null;
+    // One arriving as the camera nears it (an instance set loaded by tile) is hidden until built, frames presenting.
+    if (background(id)) warmer.add(hiddenWarmDraw([sub], () => oneByProgramKey(meshesBelow(sub), programKeyOf, built), { kind: 'copies', built, alive }));
+    else warmer.add(meshWarmDraw(stamped(id) ? 'stamped-model' : 'model', () => meshesBelow(sub), built, { alive: () => graph.node(id) !== undefined }));
+  });
 }
 
 export interface ProgramWarmerDeps {

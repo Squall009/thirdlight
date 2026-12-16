@@ -309,11 +309,11 @@ export function cameraBehaviour(projectDir: string): string | null {
   return entities.find((e) => e.name === 'Perf far camera')?.components['behavior']?.behaviorId ?? null;
 }
 
-/** Publishes `source` as behaviour `behaviorId` and gives it to the project's "Perf far camera" object. */
-export async function publishCameraBehaviour(b: BenchApi, projectDir: string, behaviorId: string, source: string): Promise<void> {
+/** Publishes `source` as behaviour `behaviorId` and gives it to the project's camera object named `cameraName` ("Perf far camera"). */
+export async function publishCameraBehaviour(b: BenchApi, projectDir: string, behaviorId: string, source: string, cameraName = 'Perf far camera'): Promise<void> {
   const entities = JSON.parse(readFileSync(join(projectDir, 'scenes', 'scene-main.json'), 'utf8')).scene.entities as Array<{ id: string; name: string }>;
-  const cam = entities.find((e) => e.name === 'Perf far camera');
-  if (cam === undefined) throw new Error('no "Perf far camera" object in the project (the far-field runs make it)');
+  const cam = entities.find((e) => e.name === cameraName);
+  if (cam === undefined) throw new Error(`no "${cameraName}" object in the project (the far-field runs make "Perf far camera")`);
   const bytes = Buffer.from(`${JSON.stringify({ graphVersion: 1, entryPath: 'src/index.ts', requiredModules: ['@thirdlight/runtime'], ownedTransforms: ['@self'], files: [{ path: 'src/index.ts', text: source }] }, null, 2)}\n`);
   const stageId = String((await b.api('content/stages')).json['stageId']);
   const put = await fetch(`${b.origin}/api/v1/projects/${b.project}/content/stages/${stageId}/bytes`, { method: 'PUT', headers: { authorization: `Bearer ${b.token}`, origin: b.origin, 'content-type': 'application/octet-stream', 'x-thirdlight-offset': '0', 'x-thirdlight-total': String(bytes.length) }, body: bytes });
