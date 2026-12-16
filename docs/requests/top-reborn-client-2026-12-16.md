@@ -63,10 +63,25 @@ scene, GPU or desktop build is unverified here; this host's readings are a basel
   view draws 2,534 → 82; shadow draws 1,262 → 36. Still resident: every set's model and buffer (phase 60). Unverified
   on your scene, and with the camera moving; please read `renderer` frame times on scene-garner.
 
-## Planned (built next, answered when deployed)
+## Phase 60 (deployed 2026-12-16, `8c1526cd`): W20 second half — check and close
 
-- **W20, second half (phase 60):** sets loaded and released by 256 m tile around the camera, held while within their
-  own draw end; a set's copies' box stored so the engine knows its tile without reading its buffer. Past a prop's draw
-  distance each set is the game's choice: stamped into the voxels (the far field shows it), impostors (the set's
-  existing `impostorSize`, held as far as they draw), or nothing.
-- **W18 (crowd drawing):** a later phase (61), after 60.
+- A set is **loaded by 256 m tile**: held (model and buffer) while its tile is within its own draw end by size plus
+  32 m of the camera or of where it is heading, let go past end + 64 m; tiled sets never hold `ctx.scenes.ready`.
+  A set is tiled when it has `instances.bounds`, its scene gives it a draw end (one voxel world) and nothing above it
+  moves it by itself (movers, controllers, net transforms…); otherwise it loads whole as before.
+- `instances.bounds` (the copies' box and largest scale) is written by the backend at every write of a set's buffer;
+  a client's value is replaced, never refused. **Sets stored before 2026-12-16 have no bounds until their next write:
+  rebuild the garner tiles (or write each set once) to get tiling.** Old exports: export again.
+- **Set impostors:** optional `instances.impostorSize` (as scatter rules and large plants have): flat stand-ins from
+  that screen size out to the set's draw end, on the same impostor store and budget (low holds about four models'
+  atlases at once). Past the draw end each set is your choice: stamped into the voxels (the far field shows it),
+  impostors up to the end, or nothing.
+- Diagnostics `lod.instances.sets {total, tiled, held, whole, late, models}` and the memory reading `instanceSets`.
+- The editor's Scene view lets far sets go too: they stay in the hierarchy and Inspector; framing one loads it.
+- Bench here (300 sets over 8 × 8 tiles, low, 30 Hz): held 300 → 29 at the start view, 14–69 in a 150 m/s flight;
+  objects walked 5,547 → 669; with every set let go the empty holders cost nothing measurable. One of two flight runs
+  hitched under heavy host load (unconfirmed as ours); please report `late` and frame times on scene-garner.
+
+## Next
+
+- **W18 (crowd drawing):** phase 61, held by the owner until your next fix list is seen.
