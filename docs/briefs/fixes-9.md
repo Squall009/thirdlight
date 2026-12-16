@@ -77,6 +77,7 @@ Internal calls (one line each):
 - 9.2 speed: accepted difference (reviewer): a column beside a damaged file answers its own values; the test's damaged count went from 13 × 8 to 12 × 8.
 - 9.2 speed: the counters (`ColumnCounts`: point and box columns, chunk columns, box cells, stored chunks and their most a chunk column) are summed on `VoxelQueries.counters`, reached by tests through `backend._test.voxelQueries`.
 - 9.2 speed: D879 opened (queryVoxels reads no sea), not fixed in this batch.
+- check red, grid-walk "still deriving": test-only; a path query's wait is bounded in serves (`WALK_QUERY_WAIT_SERVES`, 90) and the rig served every ~5 ms, so a loaded host spent the bound before the house's results landed (answer `unreachable` `from` `stale`, reproduced at 95 held serves); the rig now steps unserved until the house is made, then proves the answer within the bound. No product change.
 
 Left out:
 - B13: layered worlds take no materials image (refused `materials_layered`).
