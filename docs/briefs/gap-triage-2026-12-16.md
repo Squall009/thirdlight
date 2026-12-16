@@ -2,7 +2,7 @@
 
 TOP Reborn filed these on 2026-12-15/16 in `top-reborn-client/docs/engine-gap.md`; none was in fix batch 7 or plan 59.
 Read from main `6490d6a9` by two read-only investigations; the independent reviewer's verdict (binding, rules T1–T15)
-is below. **Approved by the owner 2026-12-16 with both defaults** (impostors already exist on instance sets as the opt-in `impostorSize`: the game picks stamped, impostors or nothing per set); 8a, 8 and phase 60 to be built through, then hold before 61.
+is below. **Approved by the owner 2026-12-16 with both defaults** (the game picks stamped, impostors or nothing per set; correction: hand-placed instance sets had no `impostorSize` — only scatter rules and large plants do — so phase 60 adds it, reviewer P8–P11); 8a, 8 and phase 60 to be built through, then hold before 61.
 
 ## What each request is
 

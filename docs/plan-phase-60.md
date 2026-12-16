@@ -1,7 +1,6 @@
 # Plan — phase 60: instance sets loaded by tile
 
-**Status: PROPOSED 2026-12-16; owner approved building it through (register 2026-12-16); format questions to the
-independent reviewer.** Written from a read of `phase-60` at `766341a93` (fix batch 8 merged and deployed). TOP
+**Status: APPROVED 2026-12-16 (independent reviewer, approve with changes: §7b, binding; the owner approved building it through, register 2026-12-16).** Written from a read of `phase-60` at `766341a93` (fix batch 8 merged and deployed). TOP
 Reborn's W20, second half (W20-B); the reviewer's rules T11 and T12 and the W20-B answers in
 `docs/briefs/gap-triage-2026-12-16.md` are binding. Lean run rules (owner 2026-12-10): one `tools/gate.sh check`
 before the merge; no close review, acceptance page, pictures or perf rounds. After it the work holds for the owner
@@ -113,6 +112,40 @@ Unit tests in Node at the boundary each item changes; counts, never time.
 - **R5 — where sets' bytes count.** (a) a new `instanceSets` budget id (a reading, sized from 60.0) — default;
   (b) under `textures`/none, models' bytes only through the asset count.
 
+### 7b. The independent reviewer's verdict (2026-12-16): approve with changes (binding; wins over §3–§5)
+
+- P1 (R1 a): `bounds` = the copies' position box + `scale` (largest absolute scale component); count 0 or any
+  non-finite float → no `bounds`, loads whole. P2 (R2 b): the v5 model fact row already carries `bounds`
+  (`manifest-v5.ts:336`); add it, optional, to `SceneAdapterModelAsset` (no manifest change); a set's end before its
+  model loads uses the import box's largest extent; the band's max only when the row has no box.
+- P3 (R3 a): the components that move an entity by themselves listed once in project-model, imported by the residency;
+  the matrix compare stays as the net for script moves. P4 (R4 a): a client's `bounds` is stripped before the diff,
+  never refused; `no_change` decided before the backend fills `bounds`. P5 (R5 a): `instanceSets` a reading, never a
+  cap, out of `MEMORY_SCALED_IDS`; F3 gains `models` (model assets held by tiled sets).
+- P6 (pop at speed): the 32 m margin stays one definition, no new window: the residency owns a `FocusMotion`
+  (`voxel/src/stream-reads.ts`) fed the eye; a set is held within end + 32 m of the eye or of the lead point
+  (`STREAM_PREFETCH_SECONDS`, capped at `PLANT_TILE_M`), let go past end + 64 m from both; `tileHeld` once per point.
+- P7 (empty holders): accepted in 60; the "after" records walked objects and the cull span with every set let go;
+  a cost goes to `docs/perf-recommendations.md`.
+- P8–P10 (R6 yes): optional add-only `instances.impostorSize` with `SCATTER_LIMITS.impostorSize` imported; the one
+  `ImpostorStore` (`scatter-host.ts`) through the models' context, `impostors` budget unchanged; the store's wanted
+  predicate composed once in scatter-host (scatter rules or held sets with `impostorSize`), each attached set `hold()`s
+  and releases at `disposeInstanceSet`; an impostor is a level inside the set's end (`keepLastLevel` when it has an
+  end); over budget, today's last model level plus the Problems line.
+- P11: the owner is told set impostors did not exist and are built in 60: flat stand-ins from `impostorSize` out to
+  the prop's end by size, never past the band's end; beyond it only stamped voxels show; low holds about four models'
+  atlases at once.
+- Tests: P1 over HTTP (zero count, a NaN → no bounds); P2 held sets before any model loads equal the rule from import
+  boxes, no box → band max; P3 every registered component kind classified, an unclassified kind fails; P4 a forged
+  `bounds` stored as the buffer's, a re-sent component `no_change`, a no-op on a set without bounds `no_change`; P5
+  `models` rises and falls, 0 after unload; P6 fake clock at 150 m/s: a set 100 m beyond end + 32 m ahead held, one
+  behind not, stopped only the 32 m rule, a jump resets the lead, `late` 0 with reads within 1 s; P8 round trip, out
+  of range refused, absent stays absent; P9/P10 a set-only model's atlas survives `update` until baked, `users` follow
+  held/let-go sets, freed when none wants it, two sets + a rule on one model make one entry, the quad is the last level.
+- Items: 60.2 + P1; 60.3 + P1, P4; 60.4 + P2, P3, P6 (1.25 days); 60.5 + `models`; **new 60.6 set impostors**
+  (P8–P11, an Inspector field, the manual; 0.75 day); docs become 60.7 (P7's reading, P11's correction). About 4 days.
+  Order: 60.0 → 60.1 → … → 60.7, one `tools/gate.sh check`, merge; hold before 61.
+
 ## 8. Progress
 
 | Item | State |
@@ -123,7 +156,8 @@ Unit tests in Node at the boundary each item changes; counts, never time.
 | 60.3 | open |
 | 60.4 | open |
 | 60.5 | open |
-| 60.6 | open |
+| 60.6 | open (set impostors, §7b) |
+| 60.7 | open (docs; was 60.6) |
 
 ## 9. Results
 
