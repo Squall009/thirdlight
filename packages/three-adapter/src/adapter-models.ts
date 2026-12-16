@@ -30,6 +30,8 @@ export interface AdapterModelsHost {
   entityMaterialParams(entityId: string): ReturnType<typeof import('./entity-refs').materialParamsOf>;
   /** Where an instance set's copies end by their size now (null: no end). */
   instanceEnd(entityId: string): CopyBandEnd | null;
+  /** Whether an entity or one above it is moved by a component of its own. */
+  movesByItself(entityId: string): boolean;
   /** Copies dragged in place: the shadowed lamps near them draw their maps again. */
   copiesMoved(spheres: Parameters<NonNullable<Parameters<typeof createModelsRealization>[0]['copiesMoved']>>[0]): void;
   /** Painted again in place: batches and merged cells take the new paint. */
@@ -89,6 +91,7 @@ export class AdapterModels {
       lodTuning: graph.lodTuning,
       copiesMoved: (spheres) => host.copiesMoved(spheres),
       instanceEnd: (entityId) => host.instanceEnd(entityId),
+      movesByItself: (entityId) => host.movesByItself(entityId),
       onRepainted: (entityId: string) => host.repainted(entityId),
       onAttached: (entityId: string, root: THREE.Object3D) => host.attached(entityId, root),
     });
@@ -102,6 +105,11 @@ export class AdapterModels {
     } else {
       this.configError = result.error;
     }
+  }
+
+  /** Where the view's eye is this frame: the instance sets loaded by tile follow it. */
+  focusSets(eye: THREE.Vector3): void {
+    this.realization?.focusSets?.(eye.x, eye.y, eye.z, typeof performance !== 'undefined' ? performance.now() : 0);
   }
 
   /** The parts the runtime's written slots name, put on (once a frame, before the draw). */

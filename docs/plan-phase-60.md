@@ -154,7 +154,7 @@ Unit tests in Node at the boundary each item changes; counts, never time.
 | 60.1 | done — `tileHeld(tiles, x, z, reach, wasHeld)` and `tileHoldReach(reach, wasHeld)` in `voxel/plant-tiles.ts` (exported), the plant reader on them; its 5 tests unchanged and green, 2 new for the rule (read at reach + 32, kept to + 64, nearest of several tiles, no reach), b429dc6dd |
 | 60.2 | done — `instances.bounds {min, max, scale}` in types-v3, validator (min ≤ max, finite, scale > 0, no other field), canonicalizer field by field, commands field order; `instanceBoundsOf(floats, count)` / `instanceBoundsOfBytes` (P1: no copies or a non-finite float → none) in `project-model/instance-bounds.ts`; 5 tests, project-model + commands 1,439 green, 5b6839410 |
 | 60.3 | done — `workspace/instance-bounds-follows.ts`: `replaceSentBounds` (P4: client bounds stripped before the diff, stored carried) and `planInstanceBounds` as follow-ups in `command-v4.ts`; 6 HTTP tests (creates, new buffer + undo/redo, first fill, zero-scale/NaN → none, forged, re-sent and stored-without no-ops `no_change`, paint + undo); workspace 373 green, 7ab430b4b |
-| 60.4 | open |
+| 60.4 | done — `instance-set-residency.ts` (tiles, eye + `FocusMotion` lead, `tileHeld`, end by import box × scale or band max), wired in models.ts; out of the start gate and `prepareScene`; arrivals warmed hidden; `SELF_MOVING_COMPONENTS` in project-model; 7 rule tests + 4 on a 300-set project on disk + 3 table tests; COMMIT |
 | 60.5 | open |
 | 60.6 | open (set impostors, §7b) |
 | 60.7 | open (docs; was 60.6) |
@@ -174,6 +174,17 @@ Builders' calls (one line each):
   `setComponent` naming several sets is given one value a set for that. A zero count cannot be stored (count ≥ 1), so
   P1's zero case is the unit test's; over HTTP, every scale 0 and a NaN blob (written to the store directly: the
   publish route refuses non-finite values) are the "no bounds" cases.
+
+- 60.4: a set's end by size uses its row's import box only (P2); a row without one ends at the band's end for good (no
+  size learned from the loaded model), so the hold rule stays the same before and after a model loads.
+- 60.4: a set held by tile holds its file as `set:<id>`, apart from its entity's holder, so letting it go leaves a model on
+  the same entity alone. A set whose world goes (no end) loads whole from then on.
+- 60.4: `prepareScene` leaves out sets with bounds and no self-moving component above them (`tiledSetsOf`); whether the
+  scene gives them an end is known only once realized, so such a set without one loads then, not ahead.
+- 60.4: `late` counts a tiled set attached while the eye is inside its end from its copies' box (not its tiles); sets read
+  at the start count too (nothing holds ready for them). `faceMovement` and `virtualCamera` are listed as self-moving.
+- 60.4: to stay inside the ratchet, the brush previews moved out of `createModelsRealization` into
+  `model-paint-previews.ts` (912 → 888 lines).
 
 ## 9. Results
 

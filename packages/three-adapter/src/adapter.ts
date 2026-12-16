@@ -47,7 +47,7 @@ import { createAdapterSurface } from './adapter-surface';
 import { createAutoBatcher, markBatchable, unitBoxGeometry } from './batching';
 import { AdapterClusters } from './cluster-frame';
 import { compileIntoTarget, type Precompile } from './environment-nodes';
-import { materialParamsOf } from './entity-refs';
+import { chainMovesByItself, materialParamsOf } from './entity-refs';
 import { applyEntityRenderFlags } from './entity-render-flags';
 import { createGpuTiming } from './gpu-timing';
 import { GpuLoad } from './gpu-headroom';
@@ -215,7 +215,9 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   entities.partFades.attachTo(scene);
   graph.setFader(entities.partFades);
   // Each subtree an entity shows (a model arriving: every LOD level and cut part with it) has its programs built ahead.
-  warmShownModels(graph, level.warmer, (id) => entities.stampCut.isCandidate(id));
+  // An instance set loaded by tile arrives warmed in the background (asked of the models once they exist).
+  const tiledSet: { of: (id: string) => boolean } = { of: () => false };
+  warmShownModels(graph, level.warmer, (id) => entities.stampCut.isCandidate(id), (id) => tiledSet.of(id));
   {
     // The start scenes' entities, each with its scene (the snapshot's own scene when the runtime has no scene set).
     const sceneOf = new Map<string, string>();
@@ -236,6 +238,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     copiesMoved: (spheres) => level.movers.noteMoved(spheres),
     // An instance set's copies end by their size at its scene's world's draw distances, as the large plants do.
     instanceEnd: (entityId): CopyBandEnd | null => entities.stampCut.setDrawOf(entityId, qualityControl.level(), setEndOf),
+    movesByItself: (entityId) => chainMovesByItself(entityId, (id) => entityDocs.get(id)),
     // Painted again in place (stored paint, a brush's preview): batches and merged cells take the new paint.
     repainted: (entityId) => {
       regroupEntity(entityId);
@@ -259,6 +262,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       opts.onChange?.();
     },
   });
+  tiledSet.of = (id) => models.realization?.isTiledSet?.(id) === true;
   materials.createSwaps({
     components: (id) => entityDocs.get(id)?.components,
     disposed: () => state.disposed,

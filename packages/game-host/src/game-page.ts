@@ -55,6 +55,7 @@ import {
   physics3DConfigOf,
   resolveSnapshotHierarchy,
   type GameMode,
+  type ModelBounds,
   type GameplaySettings,
   type PhysicsPort3D,
   type RuntimeDialogueData,
@@ -365,7 +366,13 @@ function referencedModelAssetIds(snapshot: RuntimeSnapshot): Set<string> {
 /** The adapter's row of one model (id, version, digest; tint, material map, clips' rig; whether its static objects are stamped). */
 function modelRowOf(r: { assetId: string; version: number; sourceDigest: string }): SceneAdapterModels['assets'][number] {
   const x = r as { vertexColors?: unknown; materials?: unknown; clipsFor?: unknown; partFor?: unknown; textures?: unknown; lod?: unknown; occluder?: unknown; voxelStamp?: unknown };
-  return { assetId: r.assetId, version: r.version, sourceDigest: r.sourceDigest, ...(isStoredVertexColors(x.vertexColors) ? { vertexColors: x.vertexColors } : {}), ...(x.materials !== undefined ? { materials: x.materials as Record<string, string> } : {}), ...(typeof x.clipsFor === 'string' ? { clipsFor: x.clipsFor } : {}), ...(typeof x.partFor === 'string' ? { partFor: x.partFor } : {}), ...(x.textures !== undefined ? { textures: x.textures as Record<string, string> } : {}), ...(typeof x.lod === 'object' && x.lod !== null ? { lod: x.lod as ModelLodSettings } : {}), ...(x.occluder === 'occ' || x.occluder === 'none' ? { occluder: x.occluder } : {}), ...(modelBricksOf(r as Parameters<typeof modelBricksOf>[0]) !== null ? { bricks: true } : {}), ...(isStampedModelRow({ kind: 'model', voxelStamp: x.voxelStamp }) ? { stamped: true } : {}) };
+  return { assetId: r.assetId, version: r.version, sourceDigest: r.sourceDigest, ...(isStoredVertexColors(x.vertexColors) ? { vertexColors: x.vertexColors } : {}), ...(x.materials !== undefined ? { materials: x.materials as Record<string, string> } : {}), ...(typeof x.clipsFor === 'string' ? { clipsFor: x.clipsFor } : {}), ...(typeof x.partFor === 'string' ? { partFor: x.partFor } : {}), ...(x.textures !== undefined ? { textures: x.textures as Record<string, string> } : {}), ...(typeof x.lod === 'object' && x.lod !== null ? { lod: x.lod as ModelLodSettings } : {}), ...(x.occluder === 'occ' || x.occluder === 'none' ? { occluder: x.occluder } : {}), ...(modelBricksOf(r as Parameters<typeof modelBricksOf>[0]) !== null ? { bricks: true } : {}), ...(isStampedModelRow({ kind: 'model', voxelStamp: x.voxelStamp }) ? { stamped: true } : {}), ...boundsRowOf(r) };
+}
+
+/** A model row's import box as the adapter reads it (none when the row has no usable one). */
+function boundsRowOf(r: { assetId: string }): { bounds?: ModelBounds } {
+  const b = modelBoundsFromAssetRows([{ ...r, kind: 'model' }])?.[r.assetId];
+  return b === undefined ? {} : { bounds: b };
 }
 
 /**

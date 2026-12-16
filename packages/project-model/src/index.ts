@@ -1393,3 +1393,4 @@ export { buildDistanceBrickSet, buildDistanceBricks } from './distance-bricks-bu
 export { buildPropStamp, materialMeanAlbedo, materialMeanAlpha, modelAlphaSources, modelColourSources, modelStampAlbedo, pngAlphaTexels, stampColourPicks, type ModelAlphaSource, type ModelColourSource, type PropStampBuild, type StampColourPick, type StampMaterialLike, type TexelAlpha } from './prop-stamp-build';
 export * from './model-stamp';
 export { buildSurfelSet, surfelCellKey, surfelCoverage, surfelFacing, type SurfelSet, type SurfelSource } from './surfels';
+export { movesByItself, SELF_MOVING_COMPONENTS, unclassifiedComponentKinds } from './self-moving';

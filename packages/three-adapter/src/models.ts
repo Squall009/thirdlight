@@ -51,7 +51,7 @@
  */
 import * as THREE from 'three';
 import { assetVersionKey, createResourceManager, type LoadedResource, type ResourceManager } from '@thirdlight/runtime';
-import { instanceDensityOf, type InstanceDensity, type ModelLodSettings, type ModelOccluderMode, isDigest } from '@thirdlight/project-model';
+import { instanceDensityOf, type InstanceBounds, type InstanceDensity, type ModelLodSettings, type ModelOccluderMode, isDigest } from '@thirdlight/project-model';
 import {
   adapterError,
   type AdapterError,
@@ -71,7 +71,9 @@ import {
 import { buildGpuCopySet, type CopyBandEnd } from './copies-gpu';
 import { INSTANCE_CHUNK_METERS, type BuiltInstanceSet, type InstanceSetPaint, type InstanceSetStats } from './instancing';
 import { applyModelPaint, instancePaintDigests, instanceSetPaint, modelPaintDigests } from './vertex-paint-models';
-import { copyMatrixOf, copyPreview, modelPreviewMeshes, PreviewLife, relayout, swapInPreview, type MeshPaintPreview } from './vertex-paint-preview';
+import { relayout, type MeshPaintPreview } from './vertex-paint-preview';
+import { PaintPreviews, type SetPaint } from './model-paint-previews';
+import { InstanceSetResidency, type InstanceResidencyCounters } from './instance-set-residency';
 import type { InstancePaint, PartSlot, VertexPaintMesh } from '@thirdlight/project-model';
 import { createCharacterParts, type CharacterPartsCounters } from './character-parts';
 import type { LodTuning } from './lod-switch';
@@ -120,6 +122,8 @@ export interface SceneAdapterModelAsset {
    * cells too, and their model is drawn only to the world's detail reach (stamped-draw-cut.ts).
    */
   readonly stamped?: boolean;
+  /** The box of the model's vertices in its own space as its import recorded it (absent: imported before boxes were). */
+  readonly bounds?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] };
 }
 
 /** One committed `modelAnimation` entity mapping. */
@@ -295,6 +299,8 @@ export interface ModelsRealizationContext {
   readonly copiesMoved?: (spheres: readonly number[]) => void;
   /** Where an instance set's copies end by their size now (its scene's voxel world's draw distances; null: no end). */
   readonly instanceEnd?: (entityId: string) => CopyBandEnd | null;
+  /** Whether an entity or one above it is moved by a component of its own (absent: none is). */
+  readonly movesByItself?: (entityId: string) => boolean;
 }
 
 /** The live realization state (owned and disposed by the adapter). */
@@ -375,6 +381,14 @@ export interface ModelsRealization {
   instanceStats(): InstanceSetStats;
   /** A decoded instance buffer (the copies' transforms), when loaded. */
   instanceBuffer(digest: string): Float32Array | undefined;
+  /** Where the eye is this frame (world metres) at `now` (ms): the sets loaded by tile near it are held, far ones let go. */
+  focusSets?(x: number, y: number, z: number, now: number): void;
+  /** Whether an entity's instance set is loaded by tile. */
+  isTiledSet?(entityId: string): boolean;
+  /** The sets loaded by tile held now. */
+  heldSetIds?(): ReadonlySet<string>;
+  /** The instance sets by how they load. */
+  setCounters?(): InstanceResidencyCounters;
   /** The model files that failed to load or build, with why (by asset id). */
   failures(): ReadonlyMap<string, { readonly code: string; readonly message: string }>;
   /** Dispose: cancel in-flight prepares, dispose the attached instances
@@ -399,6 +413,8 @@ export interface InstanceSetRef {
   readonly lodPerCopy?: boolean;
   /** Its painted copies (`components.instances.paint`). */
   readonly paint?: InstancePaint;
+  /** Its copies' box and largest scale (`components.instances.bounds`; absent: it loads whole). */
+  readonly bounds?: InstanceBounds;
 }
 
 
@@ -674,7 +690,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   /** An instance set's paint as drawn (none with paint off). */
   const setPaintOf = (ref: InstanceSetRef | undefined): InstancePaint | undefined => (paintOn ? ref?.paint : undefined);
   /** The blobs an entity's paint reads (its models' meshes, its instance set's table and pools). */
-  const paintDigestsOf = (entityId: string): string[] => [...modelPaintDigests(modelPaint.get(entityId)), ...instancePaintDigests(setPaintOf(instanceEntities.get(entityId)))];
+  const paintDigestsOf = (entityId: string): string[] => [...modelPaintDigests(modelPaint.get(entityId)), ...instancePaintDigests(setPaintOf(residency.wants(entityId) ? instanceEntities.get(entityId) : undefined))];
   /** A read paint blob's bytes (the buffers keep every blob as floats; paint is 4 bytes a vertex, a table 8 an entry). */
   const paintBlob = (digest: string): Uint8Array | undefined => {
     const f = buffers.get(digest);
@@ -684,8 +700,6 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   const paintPending = (entityId: string): boolean => paintDigestsOf(entityId).some((d) => bufferLoads.has(d));
   /** Attached entities whose stored paint changed in place, drawn again once it is read. */
   const repaintWaiting = new Set<string>();
-  /** Brush previews drawn on attached models and sets (vertex-paint-preview.ts). */
-  const previews = new Map<string, PaintPreviewRec>();
   /** An entity's material mapping (the asset's default under its own). */
   const mappingFor = (entityId: string, assetId: string): Record<string, string> | null => {
     const base = rowsByAsset.get(assetId)?.materials;
@@ -701,6 +715,62 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   const instanceOptions = (assetId: string, piece: string | undefined, lod?: ModelLodSettings, shared?: boolean): CreateInstanceOptions => instanceOptionsOf(rowsByAsset.get(assetId), piece, lod, shared);
   const attached = new Map<string, AttachedModel>(); // entityId → attached model
   const attachedSets = new Map<string, AttachedInstanceSet>(); // entityId → instanced meshes
+  /** Brush previews drawn on attached models and sets. */
+  const previews = new PaintPreviews({
+    modelRoot: (id) => {
+      const rec = attached.get(id);
+      return rec === undefined || rec.disposed ? null : rec.instance.root;
+    },
+    copySource: (id) => {
+      const set = attachedSets.get(id);
+      const ref = instanceEntities.get(id);
+      const floats = ref === undefined ? undefined : buffers.get(ref.buffer);
+      const holder = ctx.holderFor(id);
+      return set === undefined || ref === undefined || floats === undefined || holder === null ? null : { root: set.template.root, drawn: set.paint?.paint ?? null, floats, count: ref.count, holder };
+    },
+    storedPaint: (id, template) => {
+      const setPaint = setPaintOf(instanceEntities.get(id));
+      return setPaint !== undefined ? instanceSetPaint(template, setPaint, paintBlob) : null;
+    },
+    replaceSet: (id, paintOf) => replaceInstanceSet(id, paintOf),
+    repainted: (id, root) => ctx.onRepainted?.(id, root),
+  });
+  /** Instance sets loaded by tile (instance-set-residency.ts); each holds its file as `set:<id>`. */
+  const residency = new InstanceSetResidency({
+    boundsOf: (id) => instanceEntities.get(id)?.bounds,
+    endOf: (id) => ctx.instanceEnd?.(id) ?? null,
+    movesByItself: (id) => ctx.movesByItself?.(id) ?? false,
+    worldOf: (id, fresh) => {
+      const h = ctx.holderFor(id);
+      if (fresh) h?.updateWorldMatrix(true, false);
+      return h?.matrixWorld.elements ?? null;
+    },
+    modelSizeOf: (id) => {
+      const b = rowsByAsset.get(instanceEntities.get(id)?.assetId ?? '')?.bounds;
+      return b === undefined ? null : Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
+    },
+    hold: (id) => {
+      const ref = instanceEntities.get(id);
+      if (ref === undefined) return;
+      holdSet(id, ref);
+      for (const d of [ref.buffer, ...instancePaintDigests(setPaintOf(ref))]) ensureBuffer(d);
+    },
+    release: (id) => {
+      const set = attachedSets.get(id);
+      if (set !== undefined) disposeInstanceSet(set);
+      previews.forget(id);
+      releaseHolder(setHolder(id));
+      const ref = instanceEntities.get(id);
+      for (const d of ref === undefined ? [] : [ref.buffer, ...instancePaintDigests(setPaintOf(ref))]) if (!bufferInUse(d)) buffers.delete(d);
+    },
+  });
+  const setHolder = (id: string): string => `${tag}/set:${id}`;
+  const releaseHolder = (holder: string): void => {
+    resources.releaseHolder(holder);
+    ownHolders.delete(holder);
+  };
+  /** Hold a set's file for it (a tiled set's apart from its entity's, so letting it go leaves the rest). */
+  const holdSet = (id: string, ref: InstanceSetRef): void => holdAsset(ref.assetId, residency.isTiled(id) ? setHolder(id) : entityHolder(id), () => instanceEntities.get(id)?.assetId === ref.assetId && residency.wants(id));
   const liveControllers = new Set<AnimationRoleController>();
   const pendingHandles = new Map<string, VisualResourceHandle>(); // assetId → handle (the dispose cancel path)
   /**
@@ -735,7 +805,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     for (const check of [...holdWaiters]) if (check()) holdWaiters.delete(check);
   };
   const bufferInUse = (digest: string): boolean => {
-    for (const r of instanceEntities.values()) if (r.buffer === digest || instancePaintDigests(setPaintOf(r)).includes(digest)) return true;
+    for (const [id, r] of instanceEntities) if (residency.wants(id) && (r.buffer === digest || instancePaintDigests(setPaintOf(r)).includes(digest))) return true;
     for (const records of modelPaint.values()) if (records.some((r) => r.paint === digest)) return true;
     for (const h of holds) if (h.buffers.has(digest)) return true;
     return false;
@@ -904,7 +974,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
           givenRows.set(assetId, found);
           // Everyone who asked while it was being found.
           for (const [id, a] of modelEntities) if (a === assetId) holdAsset(assetId, entityHolder(id), () => modelEntities.get(id) === assetId);
-          for (const [id, r] of instanceEntities) if (r.assetId === assetId) holdAsset(assetId, entityHolder(id), () => instanceEntities.get(id)?.assetId === assetId);
+          for (const [id, r] of instanceEntities) if (r.assetId === assetId && residency.wants(id)) holdSet(id, r);
           if (wanted()) holdAsset(assetId, holder, wanted);
         },
         () => finding.delete(assetId),
@@ -1021,7 +1091,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
    * buffer's transform times the mesh's own offset inside the model.
    */
   function attachInstanceSet(entityId: string, ref: InstanceSetRef, paintOf?: (template: THREE.Object3D) => SetPaint | null): void {
-    if (disposed || attachedSets.has(entityId)) return;
+    if (disposed || attachedSets.has(entityId) || !residency.wants(entityId)) return;
     const resource = readyResource(ref.assetId);
     const floats = buffers.get(ref.buffer);
     const holder = ctx.holderFor(entityId);
@@ -1043,6 +1113,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     attachedSets.set(entityId, { entityId, template, built, undoMaterials: applyMaterials(entityId, ref.assetId, built.group), paint: painted });
     ctx.onAttached?.(entityId, built.group);
     ctx.models.onInstanceSetBuilt?.(entityId, built.chunks);
+    residency.attached(entityId);
   }
 
   function disposeInstanceSet(set: AttachedInstanceSet): void {
@@ -1083,7 +1154,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   function repaintModel(entityId: string): void {
     const rec = attached.get(entityId);
     if (rec === undefined || rec.disposed) return;
-    const p = previews.get(entityId);
+    const p = previews.byEntity.get(entityId);
     p?.remove();
     const drew = new Map<THREE.Mesh, THREE.BufferGeometry>();
     rec.instance.root.traverse((o) => void ((o as THREE.Mesh).isMesh === true && drew.set(o as THREE.Mesh, (o as THREE.Mesh).geometry)));
@@ -1091,20 +1162,20 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     rec.undoPaint = applyModelPaint(rec.instance.root, modelPaint.get(entityId) ?? [], paintBlob);
     for (const [mesh, before] of drew) relayout(mesh, before);
     if (p !== undefined) {
-      if (p.life.repainted()) previews.delete(entityId);
+      if (p.life.repainted()) previews.byEntity.delete(entityId);
       else p.apply();
     }
     ctx.onRepainted?.(entityId, rec.instance.root);
   }
 
   function repaintSet(entityId: string): void {
-    const p = previews.get(entityId);
+    const p = previews.byEntity.get(entityId);
     if (p !== undefined && !p.life.repainted()) {
       // The brush is still painting: the stored paint goes under its preview.
       p.apply();
       return;
     }
-    previews.delete(entityId);
+    previews.byEntity.delete(entityId);
     replaceInstanceSet(entityId);
   }
 
@@ -1116,97 +1187,6 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       if (attached.has(id)) repaintModel(id);
       else if (attachedSets.has(id)) repaintSet(id);
     }
-  }
-
-  /** Drop an entity's brush preview without drawing anything again (it goes with what it was drawn on). */
-  function forgetPreview(entityId: string): void {
-    const p = previews.get(entityId);
-    if (p === undefined) return;
-    previews.delete(entityId);
-    p.life.finish();
-  }
-
-  function endPreview(entityId: string, p: PaintPreviewRec, keep: boolean): Promise<void> {
-    if (previews.get(entityId) !== p || p.life.state === 'gone') return p.life.gone;
-    if (keep) {
-      if (p.life.state === 'live') p.life.state = 'held';
-      return p.life.gone;
-    }
-    previews.delete(entityId);
-    p.remove();
-    p.life.finish();
-    const root = attached.get(entityId)?.instance.root;
-    if (root !== undefined) ctx.onRepainted?.(entityId, root);
-    return p.life.gone;
-  }
-
-  function modelPreview(entityId: string): MeshPaintPreview | null {
-    const rec = attached.get(entityId);
-    if (rec === undefined || rec.disposed) return null;
-    // What is drawn now is where the stroke starts (a held preview's paint included), then the held one goes.
-    const meshes = modelPreviewMeshes(rec.instance.root);
-    const old = previews.get(entityId);
-    if (old !== undefined) {
-      previews.delete(entityId);
-      old.remove();
-      old.life.finish();
-    }
-    if (meshes.length === 0) return null;
-    let swap = swapInPreview(meshes);
-    const life = new PreviewLife();
-    const p: PaintPreviewRec = {
-      life,
-      apply: () => {
-        swap = swapInPreview(meshes);
-      },
-      remove: () => swap.undo(),
-      show: () => swap.show(),
-    };
-    previews.set(entityId, p);
-    ctx.onRepainted?.(entityId, rec.instance.root);
-    return { kind: 'meshes', meshes: meshes.map((m) => m.item), show: () => life.state === 'live' && p.show(), end: (keep) => endPreview(entityId, p, keep) };
-  }
-
-  function copyPreviewOf(entityId: string, copy: number): MeshPaintPreview | null {
-    const set = attachedSets.get(entityId);
-    const ref = instanceEntities.get(entityId);
-    const floats = ref === undefined ? undefined : buffers.get(ref.buffer);
-    const holder = ctx.holderFor(entityId);
-    if (set === undefined || ref === undefined || floats === undefined || holder === null || copy < 0 || copy >= ref.count) return null;
-    const local = copyMatrixOf(floats, copy);
-    if (local === null) return null;
-    const world = holder.matrixWorld.clone().multiply(local);
-    // The stroke starts from the copy's paint as drawn (a held preview's included).
-    const drawn = set.paint?.paint ?? null;
-    const first = copyPreview(set.template.root, drawn, copy, world);
-    if (first === null) return null;
-    first.dispose();
-    const values = new Map(first.items.map((it) => [it.mesh, it.values]));
-    const cur: { shown: ReturnType<typeof copyPreview> } = { shown: null };
-    /** The copy's preview over `under` (the paint drawn when the stroke starts; 'stored': the set's stored paint). */
-    const paintOf = (under: InstanceSetPaint | null | 'stored') => (template: THREE.Object3D): SetPaint | null => {
-      const setPaint = setPaintOf(instanceEntities.get(entityId));
-      const stored = under === 'stored' && setPaint !== undefined ? instanceSetPaint(template, setPaint, paintBlob) : null;
-      const made = copyPreview(template, under === 'stored' ? (stored?.paint ?? null) : under, copy, world, values);
-      cur.shown = made;
-      if (made === null) {
-        stored?.dispose();
-        return null;
-      }
-      return { paint: made.paint, dispose: () => (made.dispose(), stored?.dispose()) };
-    };
-    const old = previews.get(entityId);
-    if (!replaceInstanceSet(entityId, paintOf(drawn)) || cur.shown === null) return null;
-    if (old !== undefined) old.life.finish();
-    const life = new PreviewLife();
-    const p: PaintPreviewRec = {
-      life,
-      apply: () => void replaceInstanceSet(entityId, paintOf('stored')),
-      remove: () => void replaceInstanceSet(entityId),
-      show: () => cur.shown?.show(),
-    };
-    previews.set(entityId, p);
-    return { kind: 'meshes', meshes: [...values].map(([mesh, v]) => ({ mesh, values: v, points: first.items.find((it) => it.mesh === mesh)!.points })), show: () => life.state === 'live' && p.show(), end: (keep) => endPreview(entityId, p, keep) };
   }
 
   function ensureBuffer(digest: string): void {
@@ -1251,8 +1231,8 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     if (rec.disposed) return;
     rec.disposed = true;
     // A brush preview and the painted geometries go before the instance (they share its geometry's attributes).
-    previews.get(rec.entityId)?.remove();
-    forgetPreview(rec.entityId);
+    previews.byEntity.get(rec.entityId)?.remove();
+    previews.forget(rec.entityId);
     rec.undoPaint?.();
     rec.undoPaint = null;
     parts.rigDetached(rec.entityId);
@@ -1295,13 +1275,14 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   /** Hold the files of these entities (each entity holds its own). */
   function holdEntities(models: Iterable<[string, string]>, sets: Iterable<[string, InstanceSetRef]>): void {
     for (const [id, assetId] of models) holdAsset(assetId, entityHolder(id), () => modelEntities.get(id) === assetId);
-    for (const [id, ref] of sets) holdAsset(ref.assetId, entityHolder(id), () => instanceEntities.get(id)?.assetId === ref.assetId);
+    for (const [id, ref] of sets) if (residency.wants(id)) holdSet(id, ref);
   }
 
   // The start scenes' assets (these gate the settle), their parts with them.
   for (const [id, slots] of ctx.modelParts ?? []) parts.setSlots(id, slots);
+  for (const id of instanceEntities.keys()) residency.add(id);
   holdEntities(modelEntities, instanceEntities);
-  for (const ref of instanceEntities.values()) ensureBuffer(ref.buffer);
+  for (const [id, ref] of instanceEntities) if (residency.wants(id)) ensureBuffer(ref.buffer);
   for (const id of new Set([...modelPaint.keys(), ...instanceEntities.keys()])) for (const d of paintDigestsOf(id)) ensureBuffer(d);
   initial = false;
 
@@ -1358,7 +1339,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     },
     paintPreview(entityId, copy) {
       if (disposed || !paintOn) return null;
-      return copy === undefined ? modelPreview(entityId) : copyPreviewOf(entityId, copy);
+      return copy === undefined ? previews.model(entityId) : previews.copy(entityId, copy);
     },
     reapplyMaterials(entityId: string) {
       const rec = attached.get(entityId);
@@ -1399,6 +1380,12 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     instanceSet: (entityId) => attachedSets.get(entityId)?.built ?? null,
     instanceStats: () => sumInstanceStats(attachedSets.values()),
     instanceBuffer: (digest) => buffers.get(digest),
+    focusSets(x, y, z, now) {
+      if (!disposed) residency.focus(x, y, z, now);
+    },
+    isTiledSet: (entityId) => residency.isTiled(entityId),
+    heldSetIds: () => residency.heldSets(),
+    setCounters: () => residency.counters(),
     failures(): ReadonlyMap<string, { readonly code: string; readonly message: string }> {
       const out = new Map<string, { code: string; message: string }>();
       for (const [assetId, code] of failedCodes) out.set(assetId, { code, message: failedMessages.get(assetId) ?? code });
@@ -1446,12 +1433,15 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       for (const id of entities.shared ?? []) modelShared.add(id);
       for (const [id, slots] of entities.parts ?? []) parts.setSlots(id, slots);
       for (const [id, anim] of entities.animations) modelAnimationEntities.set(id, anim);
-      for (const [id, ref] of entities.instances) instanceEntities.set(id, ref);
+      for (const [id, ref] of entities.instances) {
+        instanceEntities.set(id, ref);
+        if (!residency.isTiled(id) && !residency.wants(id)) residency.add(id);
+      }
       if (paintOn) for (const [id, records] of entities.paints ?? []) modelPaint.set(id, records);
       // Paint first: a model whose paint is being read waits for it.
       for (const id of new Set([...(entities.paints?.keys() ?? []), ...entities.instances.keys()])) for (const d of paintDigestsOf(id)) ensureBuffer(d);
       holdEntities(entities.models, entities.instances);
-      for (const ref of entities.instances.values()) ensureBuffer(ref.buffer);
+      for (const [id, ref] of entities.instances) if (residency.wants(id)) ensureBuffer(ref.buffer);
     },
 
     removeEntities(entityIds): void {
@@ -1461,10 +1451,12 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         if (rec !== undefined) disposeAttached(rec);
         const set = attachedSets.get(id);
         if (set !== undefined) disposeInstanceSet(set);
-        forgetPreview(id);
+        previews.forget(id);
         repaintWaiting.delete(id);
         modelEntities.delete(id);
         modelAnimationEntities.delete(id);
+        residency.remove(id);
+        releaseHolder(setHolder(id));
         instanceEntities.delete(id);
         modelPieces.delete(id);
         modelLods.delete(id);
@@ -1566,21 +1558,4 @@ interface AttachedInstanceSet {
   undoMaterials?: (() => void) | null;
   /** Its copies' paint streams (null: none drawn). */
   readonly paint: SetPaint | null;
-}
-
-/** What an instance set's draws read of its paint, and how it is freed. */
-interface SetPaint {
-  readonly paint: InstanceSetPaint;
-  dispose(): void;
-}
-
-/** A brush preview on an attached model or set (vertex-paint-preview.ts). */
-interface PaintPreviewRec {
-  readonly life: PreviewLife;
-  /** Draw it over what the entity draws now (again, after its stored paint was drawn under it). */
-  apply(): void;
-  /** Take it off: the entity's stored paint is drawn. */
-  remove(): void;
-  /** Draw the brush's values as they are now. */
-  show(): void;
 }
