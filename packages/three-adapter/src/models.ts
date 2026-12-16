@@ -51,6 +51,7 @@
  */
 import * as THREE from 'three';
 import { assetVersionKey, createResourceManager, type LoadedResource, type ResourceManager } from '@thirdlight/runtime';
+import { residentBytes } from '@thirdlight/shared';
 import { instanceDensityOf, type InstanceBounds, type InstanceDensity, type ModelLodSettings, type ModelOccluderMode, isDigest } from '@thirdlight/project-model';
 import {
   adapterError,
@@ -388,7 +389,9 @@ export interface ModelsRealization {
   /** The sets loaded by tile held now. */
   heldSetIds?(): ReadonlySet<string>;
   /** The instance sets by how they load. */
-  setCounters?(): InstanceResidencyCounters;
+  setCounters?(): InstanceSetCounters;
+  /** Bytes the instance sets hold now: the buffers read and the built sets' copy rows. */
+  setBytes?(): number;
   /** The model files that failed to load or build, with why (by asset id). */
   failures(): ReadonlyMap<string, { readonly code: string; readonly message: string }>;
   /** Dispose: cancel in-flight prepares, dispose the attached instances
@@ -396,6 +399,9 @@ export interface ModelsRealization {
    *  Idempotent. */
   dispose(): void;
 }
+
+/** The instance sets by how they load, and the model files the tiled sets held now draw. */
+export type InstanceSetCounters = InstanceResidencyCounters & { readonly models: number };
 
 /** One instance-set entity (`components.instances`). */
 export interface InstanceSetRef {
@@ -901,6 +907,19 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   };
   /** Rows being found (`findRow`), each asked once at a time. */
   const finding = new Set<string>();
+  /** Find a model's row no row read so far names, kept once found; `then` runs when it is (not when another ask is running). */
+  const findRow = (assetId: string, then: () => void): void => {
+    const find = ctx.models.findRow;
+    if (find === undefined || finding.has(assetId)) return;
+    finding.add(assetId);
+    const done = (found: SceneAdapterModelAsset | undefined): void => {
+      finding.delete(assetId);
+      if (found === undefined || disposed) return;
+      givenRows.set(assetId, found);
+      then();
+    };
+    void find(assetId).then(done, () => done(undefined));
+  };
   /** An animation-only file is held as clips; any other as a model. */
   const kindOf = (row: SceneAdapterModelAsset): 'model' | 'clip' => (row.clipsFor !== undefined ? 'clip' : 'model');
   const keyOf = (row: SceneAdapterModelAsset): string => assetVersionKey(row.assetId, row.version);
@@ -963,22 +982,12 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     if (disposed) return;
     const row = rowsByAsset.get(assetId);
     if (row === undefined) {
-      // A model no row read so far names (a spawned copy's, say): found, then held.
-      const find = ctx.models.findRow;
-      if (find === undefined || finding.has(assetId)) return;
-      finding.add(assetId);
-      void find(assetId).then(
-        (found) => {
-          finding.delete(assetId);
-          if (found === undefined || disposed) return;
-          givenRows.set(assetId, found);
-          // Everyone who asked while it was being found.
-          for (const [id, a] of modelEntities) if (a === assetId) holdAsset(assetId, entityHolder(id), () => modelEntities.get(id) === assetId);
-          for (const [id, r] of instanceEntities) if (r.assetId === assetId && residency.wants(id)) holdSet(id, r);
-          if (wanted()) holdAsset(assetId, holder, wanted);
-        },
-        () => finding.delete(assetId),
-      );
+      // A model no row read so far names (a spawned copy's, say): found, then held by everyone who asked meanwhile.
+      findRow(assetId, () => {
+        for (const [id, a] of modelEntities) if (a === assetId) holdAsset(assetId, entityHolder(id), () => modelEntities.get(id) === assetId);
+        for (const [id, r] of instanceEntities) if (r.assetId === assetId && residency.wants(id)) holdSet(id, r);
+        if (wanted()) holdAsset(assetId, holder, wanted);
+      });
       return;
     }
     if (!wanted()) return;
@@ -1110,7 +1119,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       ...(painted !== null ? { paint: painted.paint } : {}),
     });
     holder.add(built.group);
-    attachedSets.set(entityId, { entityId, template, built, undoMaterials: applyMaterials(entityId, ref.assetId, built.group), paint: painted });
+    attachedSets.set(entityId, { entityId, template, built, undoMaterials: applyMaterials(entityId, ref.assetId, built.group), paint: painted, rowBytes: built.rowBytes });
     ctx.onAttached?.(entityId, built.group);
     ctx.models.onInstanceSetBuilt?.(entityId, built.chunks);
     residency.attached(entityId);
@@ -1188,6 +1197,13 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       else if (attachedSets.has(id)) repaintSet(id);
     }
   }
+
+  /** Bytes the instance sets hold: the buffers read that a set loaded now names (its copies, its paint), and each built set's copy rows. */
+  const setBytes = (): number => {
+    const named = new Set<string>();
+    for (const [id, r] of instanceEntities) if (residency.wants(id)) for (const d of [r.buffer, ...instancePaintDigests(setPaintOf(r))]) named.add(d);
+    return [...named].reduce((n, d) => n + (buffers.get(d)?.byteLength ?? 0), 0) + [...attachedSets.values()].reduce((n, set) => n + set.rowBytes, 0);
+  };
 
   function ensureBuffer(digest: string): void {
     if (buffers.has(digest) || bufferLoads.has(digest)) return;
@@ -1281,6 +1297,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   // The start scenes' assets (these gate the settle), their parts with them.
   for (const [id, slots] of ctx.modelParts ?? []) parts.setSlots(id, slots);
   for (const id of instanceEntities.keys()) residency.add(id);
+  const offBytes = residentBytes.register('instanceSets', setBytes);
   holdEntities(modelEntities, instanceEntities);
   for (const [id, ref] of instanceEntities) if (residency.wants(id)) ensureBuffer(ref.buffer);
   for (const id of new Set([...modelPaint.keys(), ...instanceEntities.keys()])) for (const d of paintDigestsOf(id)) ensureBuffer(d);
@@ -1291,19 +1308,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       if (disposed) return null;
       if (!rowsByAsset.has(assetId)) {
         // A model no row read so far names: found, then the look is asked for again.
-        const find = ctx.models.findRow;
-        if (find !== undefined && !finding.has(assetId)) {
-          finding.add(assetId);
-          void find(assetId).then(
-            (found) => {
-              finding.delete(assetId);
-              if (found === undefined || disposed) return;
-              givenRows.set(assetId, found);
-              onReady();
-            },
-            () => finding.delete(assetId),
-          );
-        }
+        findRow(assetId, onReady);
         return null;
       }
       // A rule's own switch points make a template of their own (the levels' distances are the template's).
@@ -1385,7 +1390,8 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     },
     isTiledSet: (entityId) => residency.isTiled(entityId),
     heldSetIds: () => residency.heldSets(),
-    setCounters: () => residency.counters(),
+    setCounters: () => ({ ...residency.counters(), models: new Set([...residency.heldSets()].map((id) => instanceEntities.get(id)?.assetId)).size }),
+    setBytes,
     failures(): ReadonlyMap<string, { readonly code: string; readonly message: string }> {
       const out = new Map<string, { code: string; message: string }>();
       for (const [assetId, code] of failedCodes) out.set(assetId, { code, message: failedMessages.get(assetId) ?? code });
@@ -1464,9 +1470,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         parts.remove(id);
         modelPaint.delete(id);
         // Its file (and an animation-only file its animator played) is let go; freed once no one holds it.
-        const holder = entityHolder(id);
-        resources.releaseHolder(holder);
-        ownHolders.delete(holder);
+        releaseHolder(entityHolder(id));
       }
       for (const digest of [...buffers.keys()]) {
         if (!bufferInUse(digest)) buffers.delete(digest);
@@ -1502,8 +1506,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
           if (released || disposed) return;
           released = true;
           holds.delete(h);
-          resources.releaseHolder(holder);
-          ownHolders.delete(holder);
+          releaseHolder(holder);
           for (const digest of h.buffers) if (!bufferInUse(digest)) buffers.delete(digest);
         },
       };
@@ -1512,6 +1515,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      offBytes();
       // Cancel every in-flight prepare before releasing; a late
       // completion is discarded and released (never applied).
       for (const set of [...attachedSets.values()]) disposeInstanceSet(set);
@@ -1558,4 +1562,6 @@ interface AttachedInstanceSet {
   undoMaterials?: (() => void) | null;
   /** Its copies' paint streams (null: none drawn). */
   readonly paint: SetPaint | null;
+  /** Bytes of its copies' rows. */
+  readonly rowBytes: number;
 }

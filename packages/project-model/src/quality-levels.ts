@@ -844,6 +844,12 @@ export const VOXEL_COVER_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, num
  */
 export const IMPOSTOR_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({ low: 48 * MIB, medium: 80 * MIB, high: 120 * MIB });
 
+/**
+ * What instance sets loaded by tile are expected to hold round the camera (bytes): their buffers and their copies'
+ * rows. A reading beside the others, never a cap: a set is held by its tiles and end, whatever the bytes.
+ */
+export const INSTANCE_SETS_READING_BYTES = 16 * MIB;
+
 /** Bytes a resident cover point is counted as: its 16 bytes as it arrived, as many in its rule's point atlas, and its 16 floats as a row of the culled-instance table. */
 export const VOXEL_COVER_POINT_BYTES = 96;
 
@@ -949,6 +955,7 @@ function memoryEntries(tier: LightingTier): readonly MemoryBudgetEntry[] {
     physics: e('physics', 'physics memory (the simulation stops past it)', 'page', PHYSICS_MEMORY_CAP_BYTES, 'PHYSICS_MEMORY_CAP_BYTES'),
     farSelection: e('farSelection', 'far nodes drawn at once (their stored bytes)', 'page', FAR_BUDGET_BYTES, 'FAR_BUDGET_BYTES'),
     sceneObjects: e('sceneObjects', "a scene's objects (each scene)", 'page', SCENE_OBJECT_BUDGET_BYTES, 'SCENE_OBJECT_BUDGET_BYTES'),
+    instanceSets: e('instanceSets', "instance sets' buffers and copy rows held round the camera (a reading, never a cap)", 'page', INSTANCE_SETS_READING_BYTES, 'INSTANCE_SETS_READING_BYTES'),
     farGpu: e('farGpu', 'far field on the GPU', 'gpu', FAR_GPU_BUDGET_BYTES_BY_TIER[tier], 'FAR_GPU_BUDGET_BYTES_BY_TIER'),
     textures: e('textures', 'streamed textures (the project may set its own)', 'gpu', TEXTURE_BUDGET_DEFAULT_MB * MIB, 'TEXTURE_BUDGET_DEFAULT_MB'),
     voxelMaterials: e('voxelMaterials', "voxel material pool (the slots of the texture sets drawn near the camera)", 'gpu', VOXEL_MATERIAL_POOL_BYTES_BY_TIER[tier], 'VOXEL_MATERIAL_POOL_BYTES_BY_TIER'),

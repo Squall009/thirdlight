@@ -112,6 +112,12 @@ export function interactionDiagnostics(pressing: { id: string; ease: number }[],
 type InteractionDiagnostics = NonNullable<SceneAdapterDiagnostics['interaction']>;
 
 /** What a drawn frame tells: instanced and batched programs, the view cull, LOD switches. */
+/** The instance sets by how they load (absent: no realization, or it does not tell). */
+const setsOf = (r: ModelsRealization | null): { sets?: ReturnType<NonNullable<ModelsRealization['setCounters']>> } => {
+  const sets = r?.setCounters?.();
+  return sets === undefined ? {} : { sets };
+};
+
 function drawnDiagnostics(p: AdapterParts, d: SceneAdapterDiagnostics, liveRenderer: unknown): void {
   const ros = renderObjectsOf(liveRenderer);
   if (ros !== undefined) {
@@ -136,7 +142,7 @@ function drawnDiagnostics(p: AdapterParts, d: SceneAdapterDiagnostics, liveRende
   }
   d.viewCull = p.viewCull.diagnostics();
   const t = p.graph.lodTuning;
-  d.lod = { bias: t.bias, hysteresis: t.hysteresis, switches: t.switches, copySwitches: t.copySwitches, instances: p.models.realization?.instanceStats() ?? { copies: 0, inView: 0, byLevel: [], culled: 0, thinned: 0 } };
+  d.lod = { bias: t.bias, hysteresis: t.hysteresis, switches: t.switches, copySwitches: t.copySwitches, instances: { ...(p.models.realization?.instanceStats() ?? { copies: 0, inView: 0, byLevel: [], culled: 0, thinned: 0 }), ...setsOf(p.models.realization) } };
 }
 
 /** The decal pages, projected and clipped decals (each only when there are decals). */

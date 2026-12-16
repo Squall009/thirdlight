@@ -389,7 +389,7 @@ export interface SceneAdapterDiagnostics {
    * changed level in the last frame, and the copies by what they draw (`instances`: the view's copies, those at
    * each level, culled past their size, thinned by distance); ABSENT before the first drawn frame.
    */
-  lod?: { bias: number; hysteresis: number; switches: number; copySwitches: number; instances: InstanceSetStats };
+  lod?: { bias: number; hysteresis: number; switches: number; copySwitches: number; instances: InstanceSetStats & { readonly sets?: import('./models').InstanceSetCounters } };
   /**
    * The render settings and dynamic resolution's state; `upscale` is `taau` where the temporal upscale draws;
    * `internal`: the scene pass's size in pixels (null: drawn without a post pipeline); `taauHolding`: the temporal

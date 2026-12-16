@@ -8,7 +8,8 @@
  * A camera flown across the square at 150 m/s (30 frames a second on a fake clock): the sets held, their models and
  * buffers follow the tile hold rule exactly, step by step (round the eye and the point a second ahead); each set's
  * buffer is read once a time it comes into reach, never again at a tile's edge; every set that arrived is let go
- * again. The models' settle (the start's ready) waits on no tiled set. Sets stored without bounds (older data), and a
+ * again. The `instanceSets` memory reading and the held models' count rise and fall with them, and read 0 once the
+ * scene's sets are unloaded. The models' settle (the start's ready) waits on no tiled set. Sets stored without bounds (older data), and a
  * set under a mover, load whole and stay drawn. A set let go while its buffer is being read is not attached.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -21,7 +22,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { api, startBackend, type TestBackend } from '../../../packages/backend/src/test-helpers';
 import { INSTANCE_FLOATS, objectDrawEndOfBand, type InstanceBounds } from '@thirdlight/project-model';
 import { FocusMotion, PLANT_TILE_M, plantTileOf, STREAM_PREFETCH_SECONDS, tileHeld } from '@thirdlight/voxel';
-import type { CopyBandEnd } from '../../../packages/three-adapter/src/copies-gpu';
+import { residentBytes } from '@thirdlight/shared';
+import type { CopyBandEnd, GpuCopySetHandle } from '../../../packages/three-adapter/src/copies-gpu';
 import { chainMovesByItself, modelRefsOf } from '../../../packages/three-adapter/src/entity-refs';
 import { createGltfLoaderPort } from '../../../packages/three-adapter/src/gltf-loader';
 import { createModelsRealization, type ModelsRealization, type SceneAdapterModelAsset } from '../../../packages/three-adapter/src/models';
@@ -68,6 +70,14 @@ describe('instance sets loaded by tile, on a project on disk', () => {
   /** A buffer read held back until released (the late-answer case). */
   const gates = new Map<string, Promise<void>>();
   const attachedLog: string[] = [];
+  /** The `instanceSets` reading before the realization was made (readers other tests left). */
+  let bytesBefore = 0;
+  const reading = (): number => (residentBytes.read().instanceSets ?? 0) - bytesBefore;
+  /** What the sets drawn now hold: each one's buffer (40 bytes a copy) and its copy rows. */
+  const drawnBytes = (): number => [...sets.keys()].reduce((n, id) => {
+    const built = r.instanceSet(id) as GpuCopySetHandle | null;
+    return built === null ? n : n + built.count * 40 + built.rowBytes;
+  }, 0);
 
   const projectDir = (): string => join(tb.root, 'data', 'projects', PID);
   const blob = async (digest: string): Promise<ArrayBuffer> => {
@@ -189,6 +199,7 @@ describe('instance sets loaded by tile, on a project on disk', () => {
       return h;
     };
     const refs = modelRefsOf(docs);
+    bytesBefore = residentBytes.read().instanceSets ?? 0;
     const made = createModelsRealization({
       schemaVersion: 4,
       models: {
@@ -224,7 +235,9 @@ describe('instance sets loaded by tile, on a project on disk', () => {
     // Only the whole sets' buffers were read; no tiled set's.
     expect([...bufferReads.keys()].sort()).toEqual(whole.map((id) => sets.get(id)!.buffer).sort());
     await flush(() => whole.every((id) => r.instanceSet(id) !== null));
-    expect(r.setCounters!()).toEqual({ total: SETS + 1, tiled: SETS - OLD, held: 0, whole: OLD + 1, late: 0 });
+    expect(r.setCounters!()).toEqual({ total: SETS + 1, tiled: SETS - OLD, held: 0, whole: OLD + 1, late: 0, models: 0 });
+    expect(reading()).toBe(drawnBytes());
+    expect(reading()).toBeGreaterThan(0);
     for (const id of tiled) {
       const b = sets.get(id)!.bounds!;
       const [ax, az] = plantTileOf(b.min[0], b.min[2]);
@@ -261,6 +274,8 @@ describe('instance sets loaded by tile, on a project on disk', () => {
     let rose = 0;
     let fell = 0;
     let most = 0;
+    const bytes: number[] = [];
+    const models: number[] = [];
     for (let z = 100 + STEP_M; z <= SIDE * PLANT_TILE_M + 600; z += STEP_M) {
       now += FRAME_MS;
       const eye = { x: 0, y: 30, z };
@@ -288,6 +303,10 @@ describe('instance sets loaded by tile, on a project on disk', () => {
       expect(drawn, `drawn at z ${z}`).toEqual([...expected, ...whole].sort());
       for (const id of tiled) expect(r.instanceBuffer(sets.get(id)!.buffer) !== undefined, `buffer of ${id} at z ${z}`).toBe(expected.has(id));
       expect(r.counters().assets, `models at z ${z}`).toBe(new Set([...expected, ...whole].map((id) => sets.get(id)!.assetId)).size);
+      expect(r.setCounters!().models, `tiled sets' models at z ${z}`).toBe(new Set([...expected].map((id) => sets.get(id)!.assetId)).size);
+      expect(reading(), `bytes at z ${z}`).toBe(drawnBytes());
+      bytes.push(reading());
+      models.push(r.setCounters!().models);
     }
     expect(rose).toBeGreaterThan(5);
     expect(fell).toBeGreaterThan(5);
@@ -302,6 +321,13 @@ describe('instance sets loaded by tile, on a project on disk', () => {
     const arrivals = attachedLog.filter((id) => r.isTiledSet!(id)).length;
     expect(arrivals).toBeGreaterThan(0);
     expect(r.counters().assets).toBe(new Set(whole.map((id) => sets.get(id)!.assetId)).size);
+    // The reading and the models rose and fell with the flight, back to the whole sets' alone.
+    const wholeBytes = drawnBytes();
+    expect(Math.max(...bytes)).toBeGreaterThan(2 * wholeBytes);
+    expect(reading()).toBe(wholeBytes);
+    expect(Math.max(...models)).toBeGreaterThan(3);
+    expect(r.setCounters!().models).toBe(0);
+    expect(bytes.some((b, i) => i > 0 && b < bytes[i - 1]!)).toBe(true);
   }, 180_000);
 
   it('a set let go while its buffer is being read is not attached, and its buffer not kept', async () => {
@@ -321,5 +347,17 @@ describe('instance sets loaded by tile, on a project on disk', () => {
     await flush();
     expect(r.instanceSet(id)).toBeNull();
     expect(r.instanceBuffer(digest)).toBeUndefined();
+  }, 60_000);
+
+  it('the scene unloaded: the sets, their models and their bytes read 0', async () => {
+    r.focusSets!(128, 30, 128, 2_000_000);
+    await flush(() => r.heldSetIds!().size > 0 && [...r.heldSetIds!()].every((id) => r.instanceSet(id) !== null));
+    expect(reading()).toBeGreaterThan(0);
+    r.removeEntities(new Set(docs.map((d) => d.id)));
+    await flush();
+    expect(r.setCounters!()).toMatchObject({ total: 0, tiled: 0, held: 0, whole: 0, models: 0 });
+    expect(r.setBytes!()).toBe(0);
+    expect(reading()).toBe(0);
+    expect(r.counters().assets).toBe(0);
   }, 60_000);
 });

@@ -349,6 +349,8 @@ export interface CopyBandEnd {
 
 /** A built copies set: an instance set's surface, culled once a frame through its draws. */
 export interface GpuCopySetHandle extends BuiltInstanceSet {
+  /** Bytes of the copies' rows (their transforms and paint slots as the draws read them). */
+  readonly rowBytes: number;
   /** The shadow-only draws near the eye (empty without a `shadowDistance`). */
   readonly nearShadows: readonly THREE.Mesh[];
   /** The draws its own (not the near shadows'). */
@@ -1265,6 +1267,7 @@ export function buildGpuCopySet(template: ModelInstance, floats: Float32Array, c
       return set.nearShadows;
     },
     count: set.count,
+    rowBytes: set.texture.image.data?.byteLength ?? 0,
     get chunks() {
       return set.chunks;
     },

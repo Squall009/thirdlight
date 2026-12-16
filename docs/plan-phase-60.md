@@ -155,7 +155,7 @@ Unit tests in Node at the boundary each item changes; counts, never time.
 | 60.2 | done — `instances.bounds {min, max, scale}` in types-v3, validator (min ≤ max, finite, scale > 0, no other field), canonicalizer field by field, commands field order; `instanceBoundsOf(floats, count)` / `instanceBoundsOfBytes` (P1: no copies or a non-finite float → none) in `project-model/instance-bounds.ts`; 5 tests, project-model + commands 1,439 green, 5b6839410 |
 | 60.3 | done — `workspace/instance-bounds-follows.ts`: `replaceSentBounds` (P4: client bounds stripped before the diff, stored carried) and `planInstanceBounds` as follow-ups in `command-v4.ts`; 6 HTTP tests (creates, new buffer + undo/redo, first fill, zero-scale/NaN → none, forged, re-sent and stored-without no-ops `no_change`, paint + undo); workspace 373 green, 7ab430b4b |
 | 60.4 | done — `instance-set-residency.ts` (tiles, eye + `FocusMotion` lead, `tileHeld`, end by import box × scale or band max), wired in models.ts; out of the start gate and `prepareScene`; arrivals warmed hidden; `SELF_MOVING_COMPONENTS` in project-model; 7 rule tests + 4 on a 300-set project on disk + 3 table tests; 0a3f08c57 |
-| 60.5 | open |
+| 60.5 | done — `instanceSets` budget id (a reading, 16 MiB, never a cap, not machine-scaled): bytes of buffers the loaded sets name + built sets' copy rows (models.ts reader); diagnostics `lod.instances.sets {total, tiled, held, whole, late, models}`; the 300-set walk: reading = drawn sets' bytes each check, rises and falls, models too, 0 after unload; COMMIT |
 | 60.6 | open (set impostors, §7b) |
 | 60.7 | open (docs; was 60.6) |
 
@@ -183,6 +183,8 @@ Builders' calls (one line each):
   scene gives them an end is known only once realized, so such a set without one loads then, not ahead.
 - 60.4: `late` counts a tiled set attached while the eye is inside its end from its copies' box (not its tiles); sets read
   at the start count too (nothing holds ready for them). `faceMovement` and `virtualCamera` are listed as self-moving.
+- 60.5: `INSTANCE_SETS_READING_BYTES` (16 MiB, page side) is the table's reference for the reading, set by judgement
+  (60.0's 300 sets hold about 0.5 MiB; TOP's 5,600 an unknown share near the camera); nothing holds sets to it.
 - 60.4: to stay inside the ratchet, the brush previews moved out of `createModelsRealization` into
   `model-paint-previews.ts` (912 → 888 lines).
 

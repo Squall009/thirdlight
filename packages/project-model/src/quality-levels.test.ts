@@ -5,7 +5,7 @@ import { canonicalEnvironment, validateEnvironment, type PostConfig } from './ma
 import { TEXTURE_BUDGET_DEFAULT_MB, textureBudgetBoundOf, textureBudgetBytesOf } from './texture-streaming';
 import type { DeviceGpuClass } from './quality-device';
 import { VOXEL_POOL_MAX_LAYERS, voxelPoolSetBytes, voxelPoolSlotEdge } from './voxel-pool-size';
-import { DEFAULT_QUALITY_LEVELS, FLUID_RIPPLE_BUDGET_BYTES_BY_TIER, FOG_WINDOW_BUDGET_BYTES_BY_TIER, FOG_WINDOW_TEXEL_BYTES, FOG_PRESENCE_BUDGET_BYTES_BY_TIER, FOG_PRESENCE_BYTES, IMPOSTOR_BUDGET_BYTES_BY_TIER, SCENE_COLOUR_BUDGET_BYTES_BY_TIER, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLighting, levelPost, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig, DISCRETE_ASSUMED_GIB, gpuTarget, largestTransientBytes, memoryBudgetBytes, memoryBudgetOn, memoryScale, playerMayRaise, MEMORY_SCALE_MAX, MEMORY_SCALED_IDS, VOXEL_TEXEL_DENSITY_BY_TIER, type MachineMemory } from './quality-levels';
+import { DEFAULT_QUALITY_LEVELS, FLUID_RIPPLE_BUDGET_BYTES_BY_TIER, FOG_WINDOW_BUDGET_BYTES_BY_TIER, FOG_WINDOW_TEXEL_BYTES, FOG_PRESENCE_BUDGET_BYTES_BY_TIER, FOG_PRESENCE_BYTES, IMPOSTOR_BUDGET_BYTES_BY_TIER, INSTANCE_SETS_READING_BYTES, SCENE_COLOUR_BUDGET_BYTES_BY_TIER, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLighting, levelPost, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig, DISCRETE_ASSUMED_GIB, gpuTarget, largestTransientBytes, memoryBudgetBytes, memoryBudgetOn, memoryScale, playerMayRaise, MEMORY_SCALE_MAX, MEMORY_SCALED_IDS, VOXEL_TEXEL_DENSITY_BY_TIER, type MachineMemory } from './quality-levels';
 import { validateQualityBindings } from './save-schema';
 import { bucketSystemMemoryGiB, FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, SPAN_CATEGORIES } from '@thirdlight/shared';
 import { SETTLE_CELLS_PER_TICK, FAR_BUDGET_BYTES, FAR_GPU_BUDGET_BYTES_BY_TIER, UNDO_MEMORY_BUDGET_BYTES, VOXEL_STREAM_BUDGET_BYTES } from '@thirdlight/voxel';
@@ -247,6 +247,9 @@ describe('the memory budget per tier', () => {
     expect(at('physics')).toEqual([512, 512, 512]);
     expect(at('farSelection')).toEqual([48, 48, 48]);
     expect(at('sceneObjects')).toEqual([32, 32, 32]);
+    // Instance sets' buffers and copy rows: a reading, never a cap, the same at every tier and never scaled by the machine.
+    expect(at('instanceSets')).toEqual([16, 16, 16]);
+    expect(MEMORY_SCALED_IDS as readonly string[]).not.toContain('instanceSets');
     expect(at('farGpu')).toEqual([384, 384, 384]);
     expect(at('textures')).toEqual([512, 512, 512]);
     expect(at('surfaceCache')).toEqual([32, 64, 128]);
@@ -266,6 +269,7 @@ describe('the memory budget per tier', () => {
         physics: PHYSICS_MEMORY_CAP_BYTES,
         farSelection: FAR_BUDGET_BYTES,
         sceneObjects: SCENE_OBJECT_BUDGET_BYTES,
+        instanceSets: INSTANCE_SETS_READING_BYTES,
         farGpu: FAR_GPU_BUDGET_BYTES_BY_TIER[t],
         textures: TEXTURE_BUDGET_DEFAULT_MB * MIB,
         voxelMaterials: VOXEL_MATERIAL_POOL_BYTES_BY_TIER[t],
@@ -289,14 +293,14 @@ describe('the memory budget per tier', () => {
 
   it("sums the page's and the GPU's entries against the low tier's hardware target (the undo is the backend's); medium and high have none of their own", () => {
     const low = MEMORY_BUDGET_BY_TIER.low;
-    // The page: the stream, the regions' stitch, the walk graph, physics, far nodes, a scene, voxel ground cover; the GPU: the far field, textures, the
+    // The page: the stream, the regions' stitch, the walk graph, physics, far nodes, a scene, instance sets, voxel ground cover; the GPU: the far field, textures, the
     // surface cache and probes (the old scene kinds), the light volume, the sun field, the walk, the fluids' ripple field and
     // scene-colour copy (none at low), plants' impostor atlases, the fog's density window (and its presence field where the tier runs it).
-    expect(low.sums).toEqual({ page: (768 + 8 + 16 + 512 + 48 + 32 + 32) * MIB, gpu: (384 + 512 + 1024 + 32 + 128 + 36 + 64 + 16 + 48) * MIB + 128 ** 2 * 16 + 65536 + 64 * 32 * 64 * 2 + FOG_PRESENCE_BUDGET_BYTES_BY_TIER.low });
+    expect(low.sums).toEqual({ page: (768 + 8 + 16 + 512 + 48 + 32 + 16 + 32) * MIB, gpu: (384 + 512 + 1024 + 32 + 128 + 36 + 64 + 16 + 48) * MIB + 128 ** 2 * 16 + 65536 + 64 * 32 * 64 * 2 + FOG_PRESENCE_BUDGET_BYTES_BY_TIER.low });
     expect(low.target).toEqual({ page: LOW_MEMORY_BUDGET_MIB.pageHeap * MIB, gpu: LOW_MEMORY_BUDGET_MIB.gpu * MIB });
     expect(low.sums.page).toBeLessThanOrEqual(low.target!.page!);
     expect(low.sums.gpu).toBeLessThanOrEqual(low.target!.gpu);
-    expect(MEMORY_BUDGET_BY_TIER.high.sums).toEqual({ page: (1024 + 8 + 16 + 512 + 48 + 32 + 96) * MIB, gpu: (384 + 512 + 2048 + 128 + 128 + 48 + 64 + 16 + 120 + 8) * MIB + 512 ** 2 * 16 + 65536 + 1920 * 1080 * 8 + FOG_PRESENCE_BYTES });
+    expect(MEMORY_BUDGET_BY_TIER.high.sums).toEqual({ page: (1024 + 8 + 16 + 512 + 48 + 32 + 16 + 96) * MIB, gpu: (384 + 512 + 2048 + 128 + 128 + 48 + 64 + 16 + 120 + 8) * MIB + 512 ** 2 * 16 + 65536 + 1920 * 1080 * 8 + FOG_PRESENCE_BYTES });
     expect([MEMORY_BUDGET_BY_TIER.medium.target, MEMORY_BUDGET_BY_TIER.high.target]).toEqual([null, null]);
   });
 });
