@@ -16,6 +16,8 @@ export * from './content-limits';
 // A play's network link conditions (Play and playtest options).
 export { NET_LINK_BANDWIDTH_MIN, NET_LINK_DELAY_MAX_MS, NET_LINK_DISCONNECT_MAX_S, netLinkConditionsOf } from './net-link';
 export { NET_SOURCE_RECORDING_MAX_BYTES, netSourcesOf, type NetEndpointSource } from './net-sources';
+// A recording file's header and frames (the backend reads recordings as playtest input and network sources).
+export { recordingFileParts } from './recording-file';
 // The simulation's step rate (default and choices).
 export { DEFAULT_FIXED_STEP_HZ, FIXED_STEP_HZ_CHOICES } from './content-settings';
 // The asset kinds (the editor's asset lists and pickers name them).

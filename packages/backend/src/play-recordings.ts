@@ -18,7 +18,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSy
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { NET_SOURCE_RECORDING_MAX_BYTES, netSourcesOf } from '@thirdlight/project-model/limits';
+import { NET_SOURCE_RECORDING_MAX_BYTES, netSourcesOf, recordingFileParts } from '@thirdlight/project-model/limits';
 import { sessionError, type SessionError } from '@thirdlight/protocol';
 import { isPlainObject, parseBytesJson } from '@thirdlight/shared';
 
@@ -57,6 +57,8 @@ export function recordingFramesOf(text: string): { ok: true; frames: Record<stri
   } catch (e) {
     return { ok: false, message: `the recording is not recording JSON (${e instanceof Error ? e.message : String(e)})`.slice(0, 512) };
   }
+  // The frames, past the header of start arguments a recording carries (a bare list: one from before it).
+  parsed = recordingFileParts(parsed).frames;
   if (!Array.isArray(parsed)) return { ok: false, message: 'a recording is a list of input frames' };
   let last = -1;
   for (let i = 0; i < parsed.length; i += 1) {

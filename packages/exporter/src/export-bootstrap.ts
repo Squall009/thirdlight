@@ -28,7 +28,7 @@
  *
  * Browser-only: DOM + WebGPU (without it the page says so and starts nothing).
  */
-import { sha256HexAsync } from '@thirdlight/shared';
+import { classifySystem, sha256HexAsync } from '@thirdlight/shared';
 import { NET_DEPLOY_FILE, parseNetDeployFile } from '@thirdlight/project-model';
 import { openRuntimeContent, shippedVoxelPorts, type HostDomNode } from '@thirdlight/game-host';
 import { exportWebGpuCheck, startGamePage, type GamePageManifest } from '@thirdlight/game-host/game-page';
@@ -115,6 +115,8 @@ async function main(): Promise<void> {
       // The simulation worker reads the worlds' files under the page's folder; the page's own simulation through this page's reader.
       ...(voxelWorlds.length > 0 ? { voxels: { root: new URL('./', document.baseURI).href, worlds: voxelWorlds, ports: () => shippedVoxelPorts({ worlds: voxelWorlds, io, workerUrl: voxelWorkerUrl }), plants: { whole: async (world: string) => voxelWorlds.find((w) => w.world === world)?.plants ?? [] } } } : {}),
       decoderBase: EXPORT_DECODER_BASE,
+      // The player's browser and system families (ctx.system), read once here; only the two names go on.
+      system: classifySystem(navigator.userAgent, navigator.maxTouchPoints),
       // An export's rules for a typed address: wss:// only.
       ...(net !== null ? { net } : {}),
       moduleSpecs: moduleSpecs as readonly SimulationModuleSpec[],

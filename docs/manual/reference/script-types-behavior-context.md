@@ -183,6 +183,13 @@ export interface BehaviorContext {
    */
   readonly display?: BehaviorDisplay;
   /**
+   * The player's browser and operating system, by family name only (read-only, frozen): `browser` is `'Chrome'`,
+   * `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`; `os` is `'Windows'`, `'macOS'`,
+   * `'Linux'`, `'Android'`, `'iOS'` or `'other'`. Read once when the game starts, the same every step; every Play and
+   * headless run reads `'other'` for both, an exported game the player's own. A replay reads what its recording ran on.
+   */
+  readonly system: SystemFamilies;
+  /**
    * The lighting on this device: the quality level's lighting tier, whether it runs live, whether it has
    * settled, and `justSettled` in the step after it settled. Measured by the page, not simulation state.
    */

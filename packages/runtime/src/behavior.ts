@@ -119,7 +119,7 @@ import type {
   DebugCommandArgs,
   DebugCommandOptions,
 } from './types';
-import { isPlainObject } from '@thirdlight/shared';
+import { isPlainObject, SYSTEM_UNKNOWN, type SystemFamilies } from '@thirdlight/shared';
 
 /**
  * `ctx.debug` over the runtime's per-phase control, made once per behavior
@@ -329,6 +329,13 @@ export interface BehaviorContext {
    * Presentation: game time keeps its fixed step.
    */
   readonly display?: BehaviorDisplay;
+  /**
+   * The player's browser and operating system, by family name only (read-only, frozen): `browser` is `'Chrome'`,
+   * `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`; `os` is `'Windows'`, `'macOS'`,
+   * `'Linux'`, `'Android'`, `'iOS'` or `'other'`. Read once when the game starts, the same every step; every Play and
+   * headless run reads `'other'` for both, an exported game the player's own. A replay reads what its recording ran on.
+   */
+  readonly system: SystemFamilies;
   /**
    * The lighting on this device: the quality level's lighting tier, whether it runs live, whether it has
    * settled, and `justSettled` in the step after it settled. Measured by the page, not simulation state.
@@ -1061,8 +1068,8 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         // The project UI (the view model and shown documents are simulation state).
         if (src.ui !== undefined) fields['ui'] = { value: src.ui, enumerable: true };
         if ('stats' in src) fields['stats'] = { get: () => src.stats, enumerable: true };
-        // The frame-rate cap (presentation: the page paces its frames by it).
-        if (src.display !== undefined) fields['display'] = { value: src.display, enumerable: true };
+        if (src.display !== undefined) fields['display'] = { value: src.display, enumerable: true }; // the frame-rate cap (presentation: the page paces its frames by it)
+        fields['system'] = { value: src.system ?? SYSTEM_UNKNOWN, enumerable: true }; // the player's browser and system families (a start argument; `other` where the host gave none)
         // The lighting drawn (presentation, as the stats).
         if (src.lighting !== undefined) fields['lighting'] = { value: src.lighting, enumerable: true };
         // Conversations (run by the engine at the end of the step).

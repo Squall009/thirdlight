@@ -88,6 +88,11 @@ export interface SimInitMessage {
   readonly startMode?: string;
   /** The stored project settings document. */
   readonly projectSettings?: Readonly<Record<string, unknown>>;
+  /**
+   * The player's browser and system families (`ctx.system`): the page's own in an export, a replay's recorded ones;
+   * absent: `other` for both. The user-agent string never crosses.
+   */
+  readonly system?: import('@thirdlight/shared').SystemFamilies;
   /** The network endpoints' addresses where the game runs, by id, and the player-chosen ones: the worker opens `ctx.net`'s sockets itself. */
   readonly net?: import('./net-host').NetHostConfig & { readonly link?: import('@thirdlight/runtime').NetLinkConditions };
   /**

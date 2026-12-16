@@ -30,6 +30,12 @@ The Shared script function node catalogue: port types, then each category's node
 - [Frame-rate cap](graph-behavior-6.md#node-behavior--api-display-frame-rate-cap) (`api.display.frameRateCap`, as in `behavior`): The cap in frames per second (30, 60 or 120), or null for none (the display's rate).
 - [Set frame-rate cap](graph-behavior-6.md#node-behavior--api-display-set-frame-rate-cap) (`api.display.setFrameRateCap`, as in `behavior`): Cap the frame rate at 30, 60 or 120 fps, or null (or 0) for none (the display's rate); false for any other value (nothing changes).
 
+<a id="graph-behavior-library--system"></a>
+## System
+
+- [Browser](graph-behavior-6.md#node-behavior--api-system-browser) (`api.system.browser`, as in `behavior`): `'Chrome'`, `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`.
+- [Operating system](graph-behavior-6.md#node-behavior--api-system-os) (`api.system.os`, as in `behavior`): `'Windows'`, `'macOS'`, `'Linux'`, `'Android'`, `'iOS'` or `'other'`.
+
 <a id="graph-behavior-library--lighting"></a>
 ## Lighting
 

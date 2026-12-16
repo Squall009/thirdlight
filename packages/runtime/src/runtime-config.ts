@@ -14,7 +14,7 @@ import { SAVE_KEY_RE, SAVE_MAX_KEYS, SAVE_MAX_VALUE_CHARS, saveValueText } from 
 import type { SimulationRegistry } from './types';
 import type { VoxelWorldPorts } from './voxel-world-host';
 import type { NetPort } from './net';
-import { isPlainObject } from '@thirdlight/shared';
+import { isPlainObject, isSystemFamilies, SYSTEM_UNKNOWN, type SystemFamilies } from '@thirdlight/shared';
 
 const MIN_FIXED_STEP_HZ = 1;
 const MAX_FIXED_STEP_HZ = 1000;
@@ -51,6 +51,7 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
     'variables',
     'startMode',
     'projectSettings',
+    'system',
   ]);
   for (const key of Object.keys(config)) {
     if (!allowed.has(key)) {
@@ -199,6 +200,12 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
     }
     projectSettings = { ...(config.projectSettings as Record<string, unknown>) };
   }
+  // The player's browser and system families: two names of the known families, nothing finer.
+  const givenSystem = config['system'];
+  if (givenSystem !== undefined && !isSystemFamilies(givenSystem)) {
+    return { error: fail('config_invalid', 'config field "system" must be {browser, os}, each one of the known family names', { reason: 'shape', path: '/system' }) };
+  }
+  const system: SystemFamilies = givenSystem !== undefined ? Object.freeze({ browser: givenSystem.browser, os: givenSystem.os }) : SYSTEM_UNKNOWN;
   return {
     cfg: {
       snapshot: config.snapshot,
@@ -217,6 +224,7 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
       ...(variables !== undefined ? { variables } : {}),
       ...(startMode !== undefined ? { startMode } : {}),
       ...(projectSettings !== undefined ? { projectSettings } : {}),
+      system,
     },
   };
 }
@@ -241,4 +249,5 @@ export interface ParsedConfig {
   variables?: Record<string, unknown>;
   startMode?: string;
   projectSettings?: Record<string, unknown>;
+  system: SystemFamilies;
 }

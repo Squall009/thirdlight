@@ -545,6 +545,7 @@ export class RuntimeInstance implements Runtime {
       stepIndex: () => this.sim.stepIndex,
       cameraYaw: this.sim.physics3d !== undefined ? () => this.chars.cameraYaw3D() : null,
       voxels: this.entities.voxels,
+      system: args.system,
     });
   }
 

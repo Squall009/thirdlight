@@ -50,6 +50,30 @@ Fields:
 |---|---|---|---|---|
 | `fps` | fps | number | `0` | -1000000000 – 1000000000 |
 
+<a id="graph-behavior--system"></a>
+## System
+
+- Browser (`api.system.browser`): `'Chrome'`, `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`.
+- Operating system (`api.system.os`): `'Windows'`, `'macOS'`, `'Linux'`, `'Android'`, `'iOS'` or `'other'`.
+
+<a id="node-behavior--api-system-browser"></a>
+### Browser (`api.system.browser`)
+
+`'Chrome'`, `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`.
+
+Outputs:
+
+- `value` (string)
+
+<a id="node-behavior--api-system-os"></a>
+### Operating system (`api.system.os`)
+
+`'Windows'`, `'macOS'`, `'Linux'`, `'Android'`, `'iOS'` or `'other'`.
+
+Outputs:
+
+- `value` (string)
+
 <a id="graph-behavior--lighting"></a>
 ## Lighting
 

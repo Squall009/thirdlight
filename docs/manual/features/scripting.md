@@ -363,6 +363,23 @@ cells ([Voxel scripting: surfaces](voxel/scripting.md#surfaces-surfaceat)).
 The older `ctx.surface` (block layers and terrain) was removed with them
 ([Retired level systems](migration.md#retired-level-systems)).
 
+## The player's browser and system: `ctx.system`
+
+`ctx.system` names the browser and operating system the game runs on, by
+family only, so a game can label a device to its player (a remembered
+sign-in listed as "Firefox on Linux"): `ctx.system.browser` is `"Chrome"`,
+`"Firefox"`, `"Safari"`, `"Edge"`, `"desktop"` (the desktop build) or
+`"other"`; `ctx.system.os` is `"Windows"`, `"macOS"`, `"Linux"`, `"Android"`,
+`"iOS"` or `"other"` (an iPad that asks for desktop pages reads `"iOS"`). It
+is read-only and frozen, read once when the game starts and the same on every
+step; no version or other detail is there, and the browser's user-agent text
+never reaches scripts, logs or recordings. **Every Play** (the editor, MCP,
+playtests, headless) reads `"other"` for both; only an exported game reads
+the player's own. It is not simulation state (not in the step digest or a
+save); a recording keeps it in its header, so a replay reads what the
+recorded run read. Visual scripts: the **Browser** and **Operating system**
+nodes.
+
 ## The Console: script logs and errors at their source lines
 
 - The **Console** tab (bottom dock) lists the running Play's `ctx.log`

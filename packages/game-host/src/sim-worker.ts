@@ -242,6 +242,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         ...(m.variables !== undefined ? { variables: m.variables } : {}),
         ...(m.startMode !== undefined ? { startMode: m.startMode } : {}),
         ...(m.projectSettings !== undefined ? { projectSettings: m.projectSettings } : {}),
+        ...(m.system !== undefined ? { system: m.system } : {}),
         // The scripts' connections: their sockets live here, beside the simulation (the page never relays them);
         // a replay's carry no socket (its frames hold what arrived).
         ...(m.net !== undefined ? { net: new NetHost(m.net, deps.netTransport !== undefined ? linkTransport(deps.netTransport, m.net.link, deps.linkClock) : m.replay !== undefined ? recordedTransport() : linkTransport(socketTransport(), m.net.link), workerNetClock(deps.clock)) } : {}),

@@ -121,6 +121,8 @@ export interface HarnessConfig {
   readonly variables?: Record<string, unknown>;
   /** The game mode the run starts in (the host's start option; the worker's init). */
   readonly startMode?: string;
+  /** The player's browser and system families (`ctx.system`; the host's config, the worker's init; absent: `other`). */
+  readonly system?: { readonly browser: string; readonly os: string };
   /** Single mode only: wrap the physics port (a test observes its calls). */
   readonly wrapPhysics?: (port: Any) => Any;
   /**
@@ -250,6 +252,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
     moduleSpecs: MODULE_SPECS,
     ...(cfg.variables !== undefined ? { variables: cfg.variables } : {}),
     ...(cfg.startMode !== undefined ? { start: { mode: cfg.startMode } } : {}),
+    ...(cfg.system !== undefined ? { system: cfg.system } : {}),
     ...(cfg.host ?? {}),
     projectSaveBackend: saveBackend,
   };
@@ -330,6 +333,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
       modules,
       ...(cfg.variables !== undefined ? { variables: cfg.variables } : {}),
       ...(cfg.startMode !== undefined ? { startMode: cfg.startMode } : {}),
+      ...(cfg.system !== undefined ? { system: cfg.system as Any } : {}),
       ...(cfg.net !== undefined ? { net: { addresses: cfg.net.addresses, ...(cfg.net.player !== undefined ? { player: cfg.net.player } : {}), ...(cfg.net.inPlay !== undefined ? { inPlay: cfg.net.inPlay } : {}), ...(cfg.net.link !== undefined ? { link: cfg.net.link } : {}) } } : {}),
     },
     input: recorded !== null ? null : liveInput,

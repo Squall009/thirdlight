@@ -23,7 +23,7 @@ import { Worker } from 'node:worker_threads';
 import { WebSocketServer, type WebSocket } from 'ws';
 
 import type { NetEndpointSource } from '@thirdlight/project-model';
-import { NET_SOURCE_RECORDING_MAX_BYTES } from '@thirdlight/project-model/limits';
+import { NET_SOURCE_RECORDING_MAX_BYTES, recordingFileParts } from '@thirdlight/project-model/limits';
 import { sessionError, type SessionError } from '@thirdlight/protocol';
 import { isPlainObject, parseBytesJson } from '@thirdlight/shared';
 
@@ -243,7 +243,7 @@ export class NetSourceHost {
         if (size > NET_SOURCE_RECORDING_MAX_BYTES) return fail(bad(id, `options.net.${id}: the recording is over ${NET_SOURCE_RECORDING_MAX_BYTES} bytes`));
         let frames: unknown;
         try {
-          frames = parseBytesJson(readFileSync(path, 'utf8'));
+          frames = recordingFileParts(parseBytesJson(readFileSync(path, 'utf8'))).frames;
         } catch (e) {
           return fail(bad(id, `options.net.${id}: the recording is not recording JSON (${e instanceof Error ? e.message : String(e)})`.slice(0, 512)));
         }

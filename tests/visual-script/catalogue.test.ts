@@ -366,6 +366,8 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
     shell: { nextScene: rec('shell.nextScene', true), sceneIndex: rec('shell.sceneIndex', 0), sceneCount: rec('shell.sceneCount', 2) },
     // The frame-rate cap.
     display: { frameRateCap: 60, setFrameRateCap: rec('display.setFrameRateCap', true) },
+    // The player's browser and system families.
+    system: { browser: 'Chrome', os: 'Windows' },
   };
 }
 

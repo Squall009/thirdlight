@@ -445,6 +445,11 @@ export interface GameHostConfig {
    * (used when the host composes the runtime; a worker gets them in its init).
    */
   readonly variables?: Readonly<Record<string, unknown>>;
+  /**
+   * The player's browser and system families scripts read as `ctx.system` (used when the host composes the runtime;
+   * a worker gets them in its init). Absent: `other` for both.
+   */
+  readonly system?: import('@thirdlight/shared').SystemFamilies;
   /** A test/debug start (see `GameStartOptions`). */
   readonly start?: GameStartOptions;
   /**

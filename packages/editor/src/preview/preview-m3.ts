@@ -23,7 +23,7 @@
  *
  * Browser-only (WebGL/WebGPU, DOM, Web Audio, Web Crypto).
  */
-import { sha256HexAsync } from '@thirdlight/shared';
+import { sha256HexAsync, SYSTEM_UNKNOWN } from '@thirdlight/shared';
 import { PREVIEW_MODULE_SPECS } from './module-specs';
 import { recordingText, type NetLinkConditions, type NetLinkStats, type NetObjectsSummary, type RuntimeSnapshot } from '@thirdlight/runtime';
 import {
@@ -796,7 +796,8 @@ function acceptedControl(h: M3PreviewHandle, playId: string, command: GameContro
       ...(restart !== null ? { restart: restart.state === 'applied' ? { state: 'applied', atStep: restart.atStep } : { state: 'pending' } } : {}),
       ...(recorded !== undefined ? { recording: { frames: recorded.frames.length, fromStep: recorded.fromStep, toStep: recorded.toStep, ...(recorded.truncated ? { truncated: true } : {}) } } : {}),
     },
-    ...(recorded !== undefined ? { recording: recordingText(recorded.frames) } : {}),
+    // Play runs every game on the unknown families (it passes the page none), and the header says so for a replay.
+    ...(recorded !== undefined ? { recording: recordingText(recorded.frames, { system: SYSTEM_UNKNOWN }) } : {}),
   };
 }
 

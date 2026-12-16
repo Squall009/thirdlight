@@ -379,6 +379,25 @@ export interface BehaviorDisplay {
 }
 ```
 
+<a id="script-type-system-families"></a>
+## `SystemFamilies`
+
+```ts
+/** The browser and operating-system families a game runs on. */
+export interface SystemFamilies {
+  /**
+   * `'Chrome'`, `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`.
+   * @graphNode Browser
+   */
+  readonly browser: SystemBrowser;
+  /**
+   * `'Windows'`, `'macOS'`, `'Linux'`, `'Android'`, `'iOS'` or `'other'`.
+   * @graphNode Operating system
+   */
+  readonly os: SystemOs;
+}
+```
+
 <a id="script-type-behavior-lighting"></a>
 ## `BehaviorLighting`
 
