@@ -946,6 +946,7 @@ export type { ShippedPlant, ShippedVoxelFile, ShippedVoxelWorld } from '@thirdli
 export * from './decals';
 // Vertex paint: the component, instance sets' paint, strokes and paint in path space.
 export * from './vertex-paint';
+export { canonicalInstanceBounds, instanceBoundsOf, instanceBoundsOfBytes, sameInstanceBounds, validateInstanceBounds, type InstanceBounds } from './instance-bounds';
 export * from './vertex-paint-stroke';
 export * from './vertex-paint-paths';
 // A small seeded generator (the editor's decal stamps draw their turns and sizes from it, as the generators do).

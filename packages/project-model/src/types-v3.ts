@@ -84,6 +84,11 @@ export interface InstancesComponent {
    * a chunk spans a switch point, at a draw per level in each such chunk.
    */
   lodPerCopy?: boolean;
+  /**
+   * The copies' position box in the set's frame and their largest scale, written by the backend from the buffer
+   * (instance-bounds.ts; a client's own is replaced). Absent: the set loads whole.
+   */
+  bounds?: import('./instance-bounds').InstanceBounds;
 }
 
 /** Floats per instance in an instance buffer. */
