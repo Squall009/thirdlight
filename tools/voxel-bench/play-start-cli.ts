@@ -37,6 +37,8 @@
  *   --pin-quality  the level pinned in the game page (its `?quality=` flag, added by an init script) instead of set
  *                 on the project: nothing written (a project whose environment the bench cannot write back); a
  *                 pinned level wins over `--switch`'s choices
+ *   --page-flags LIST  flags set on the game page's query before its scripts run (`shareRows=off,batching=off`: the
+ *                 page's diagnostic comparisons)
  *   --switch LIST  after the last play settled, each level of LIST chosen in turn in that play (`high,low`) and traced
  *                 until the world is still again (play-quality-switch.ts)
  *   --render-cpu N  after the last play settled (and 5 s more), N drawn frames' render CPU pass by pass, with the
@@ -90,6 +92,8 @@ const [VW, VH] = opt('viewport', '1280x720').split('x').map(Number) as [number, 
 const TIMEOUT_MS = Number(opt('timeout', '240')) * 1000;
 const FOLDER = args.includes('--folder') ? opt('folder', '') : null;
 const PIN_QUALITY = args.includes('--pin-quality');
+/** `--page-flags`: name=value pairs set on the game page's query. */
+const PAGE_FLAGS = (args.includes('--page-flags') ? opt('page-flags', '') : '').split(',').filter((x) => x.includes('=')).map((x) => x.split('=', 2) as [string, string]);
 const SWITCH = args.includes('--switch') ? opt('switch', '').split(',').filter((x) => x !== '') : [];
 const RENDER_CPU = args.includes('--render-cpu') ? Number(opt('render-cpu', '120')) : 0;
 const FLY = args.includes('--fly') ? opt('fly', 'fly') : null;
@@ -259,7 +263,7 @@ async function modelCounts(b: BenchApi, psid: string): Promise<Record<string, un
   const parts = o.parts === undefined ? null : Object.fromEntries(Object.entries(o.parts).filter(([k]) => k !== 'failures'));
   // The culled-instance table's copy rows: sets, rows and lists in the last frame's table.
   const c = r?.occlusion?.copies;
-  const rows = c === undefined ? null : { sets: c['sets'], rows: c['rows'], lists: c['lists'], inView: c['inView'], drawn: c['drawn'], runs: c['runs'], skipped: c['skipped'], tableDraws: r?.occlusion?.draws };
+  const rows = c === undefined ? null : { sets: c['sets'], shared: c['shared'], models: c['models'], rows: c['rows'], lists: c['lists'], inView: c['inView'], drawn: c['drawn'], runs: c['runs'], skipped: c['skipped'], tableDraws: r?.occlusion?.draws };
   return { models: r?.models ?? null, copies: r?.lod?.instances?.copies ?? null, inView: r?.lod?.instances?.inView ?? null, sets: r?.lod?.instances?.sets ?? null, rows, instanceSets, gpu: r?.gpu ?? null, parts };
 }
 
@@ -461,8 +465,10 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
   const runtimeText = JSON.stringify((await b.api(`play/${psid}/diagnostics`, { sections: ['runtime'] }).catch(() => ({ json: {} }))).json);
   out['readyTimeout'] = /scene_ready_timeout|was not ready \d+ s after it loaded[^"]*/.exec(runtimeText)?.[0] ?? null;
   // The programs drawn frames built after the scene was ready, by material and pass (the adapter's count; the aim is none).
-  const rendererDiag = (await b.api(`play/${psid}/diagnostics`, { sections: ['renderer'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { renderer?: { programsAfterReady?: unknown } } | undefined;
+  const rendererDiag = (await b.api(`play/${psid}/diagnostics`, { sections: ['renderer'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { renderer?: { programsAfterReady?: unknown; precompile?: unknown; warm?: unknown } } | undefined;
   out['programsAfterReady'] = rendererDiag?.renderer?.programsAfterReady ?? null;
+  // The precompiles run and the draws whose programs were built ahead (by kind), at this read.
+  out['programsBuilt'] = { precompile: rendererDiag?.renderer?.precompile ?? null, warm: rendererDiag?.renderer?.warm ?? null };
   // The voxel material pool's counts at the settle (bands, grow steps, classes), from the page's draws.
   {
     const f = await frame().catch(() => null);
@@ -553,6 +559,10 @@ try {
   await context.addInitScript({ content: RECORDER });
   // The game page (its address names the play) reads its level from its own query: added before its scripts run.
   if (PIN_QUALITY) await context.addInitScript({ content: `(() => { const u = new URL(location.href); if (u.searchParams.has('play') && !u.searchParams.has('quality')) { u.searchParams.set('quality', ${JSON.stringify(QUALITY)}); history.replaceState(history.state, '', u.href); } })();` });
+  if (PAGE_FLAGS.length > 0) {
+    await context.addInitScript({ content: `(() => { const u = new URL(location.href); if (!u.searchParams.has('play')) return; for (const [k, v] of ${JSON.stringify(PAGE_FLAGS)}) u.searchParams.set(k, v); history.replaceState(history.state, '', u.href); })();` });
+    result['pageFlags'] = Object.fromEntries(PAGE_FLAGS);
+  }
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('console', (m) => void ((m.type() === 'error' || /external image/i.test(m.text())) && errors.push(`${Date.now()} ${m.type()} ${m.location().url.slice(0, 120)} ${m.text().slice(0, 1200)}`)));

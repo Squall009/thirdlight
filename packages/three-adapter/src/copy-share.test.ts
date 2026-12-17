@@ -16,7 +16,7 @@ import { NO_OUTPUT, SELECTION_U32 } from './copy-rows-select';
 import { ModelShares } from './copy-share';
 import { LodTuning } from './lod-switch';
 import { InstanceOcclusion } from './occlusion-instances';
-import { meshesBelow, ProgramWarmer, programKeyOf, type WarmDraw } from './program-warmer';
+import { hiddenWarmDraw, meshesBelow, oneByProgramKey, ProgramWarmer, programKeyOf, type WarmDraw } from './program-warmer';
 import { RenderGraph } from './render-graph';
 import { wgslRenderer } from './test-wgsl';
 import { ViewCuller } from './view-cull';
@@ -453,6 +453,63 @@ describe('instance sets of one model drawn through its shared rows', () => {
     expect(meshesBelow(sets[0]!.group).length).toBeGreaterThan(0);
     s.occ.dispose();
   });
+  it('300 sets arriving as the page warms them: shared, fewer draws are built ahead than drawn alone, every one is released and nothing waits', () => {
+    const run = (shared: boolean): { handed: number; waiting: number; frames: number } => {
+      let busy = 0;
+      let handed = 0;
+      // The precompile gate, as the page runs it: each group asked for builds in the background over a few frames.
+      const warmer = new ProgramWarmer({ idle: () => busy === 0, want: () => undefined, wantGroups: (g) => void ((busy += g.length), (handed += g.flat().length)), wantBackground: (g) => void ((busy += g.length), (handed += g.flat().length)) });
+      const s = stage(shared, (d) => warmer.add(d));
+      const built = new Set<string>();
+      populate(s);
+      // A set arriving as the camera nears it is held hidden until its own draws' programs are built (warmShownModels).
+      for (const p of s.placed) warmer.add(hiddenWarmDraw([p.set.group], () => oneByProgramKey(meshesBelow(p.set.group), programKeyOf, built), { kind: 'copies', built }));
+      const cam = benchCamera();
+      let frames = 0;
+      for (; frames < 200 && (frames < 2 || warmer.stats().waiting > 0); frames += 1) {
+        s.frame(cam);
+        warmer.frame();
+        busy = Math.max(0, busy - 1);
+      }
+      s.occ.dispose();
+      return { handed, waiting: warmer.stats().waiting, frames };
+    };
+    const own = run(false);
+    const shared = run(true);
+    expect(own.waiting).toBe(0);
+    expect(shared.waiting).toBe(0);
+    expect(shared.handed).toBeGreaterThan(0);
+    expect(shared.handed).toBeLessThanOrEqual(own.handed);
+    expect(shared.frames).toBeLessThanOrEqual(own.frames);
+  });
+
+  it('copies in view (the sets\' own count) leave out copies past their end, and are the same drawn shared as alone, asked before the shares were taken or after', () => {
+    let idle = false;
+    const warmer = new ProgramWarmer({ idle: () => idle, want: () => undefined, wantGroups: () => undefined, wantBackground: () => undefined });
+    const own = stage(false);
+    const shared = stage(true, (d) => warmer.add(d));
+    const endless = stage(false);
+    // Six sets from 40 to 100 m before the camera in blocks of 4 m; their copies end 60 m out: about half are past it.
+    const end = { metresPerSize: 10, min: 60, max: 200, share: 0.2, fadeS: 0.25 };
+    for (const [s, o] of [[own, { end }], [shared, { end }], [endless, {}]] as const) for (let i = 0; i < 6; i += 1) s.add(i, scattered(-40 + i * 10, 40, 60, 90 + i), { ...o, chunkSize: 4 });
+    const cam = benchCamera();
+    const inView = (s: Stage): number => s.placed.reduce((n, p) => n + p.set.stats().inView, 0);
+    for (const s of [own, shared, endless]) s.frame(cam);
+    warmer.frame();
+    // Asked while the shares are held for their programs (their sets not taken by the table yet).
+    const early = inView(shared);
+    idle = true;
+    warmer.frame();
+    for (let k = 0; k < 3; k += 1) for (const s of [own, shared, endless]) s.frame(cam);
+    expect(shared.occ.diagnostics().copies.shared).toBeGreaterThan(0);
+    const alone = inView(own);
+    expect(alone).toBeGreaterThan(0);
+    expect(alone).toBeLessThan(inView(endless));
+    expect(inView(shared)).toBe(alone);
+    expect(early).toBe(alone);
+    for (const s of [own, shared, endless]) s.occ.dispose();
+  });
+
   it('a foliage model\'s shared draws are marked past the wind\'s reach before their programs are built: the first draw builds none of its own', () => {
     let idle = false;
     const asked: THREE.Mesh[] = [];

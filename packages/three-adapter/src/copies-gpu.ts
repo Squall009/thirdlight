@@ -452,6 +452,8 @@ export class GpuCopySet {
   private dirty = true;
   private disposed = false;
   private statsCache: { key: string; stats: InstanceSetStats } | null = null;
+  /** Culls that worked the lists out again (the diagnostics' counts follow them), and whether the last found none needed. */
+  private readonly culled = { count: 0, unneeded: false };
   private scratch: { near: Float32Array; seen: Uint8Array; ended: Uint8Array; lit: Uint8Array; lo: Int16Array; hi: Int16Array } | null = null;
   /** What the view culler calls once a frame for all of the set's draws. */
   private readonly culler: ViewCullable = { cull: (view) => this.cull(view) };
@@ -862,6 +864,7 @@ export class GpuCopySet {
     }
     const same = !moved && !this.dirty && view === this.view && view.stamp === this.stamp && this.tuning.revision === this.tuningRevision;
     if (same) return false;
+    this.culled.count += 1;
     this.view = view;
     this.stamp = view.stamp;
     this.tuningRevision = this.tuning.revision;
@@ -880,7 +883,8 @@ export class GpuCopySet {
     // Drawn as the table's rows, every copy picks its own level (in compute): the page only hides the draws no copy
     // can reach now (a level and its neighbours, for the project's hysteresis and a fade under way).
     const rows = this.table !== null;
-    if (this.wholeUnneeded(view, w, ws)) {
+    this.culled.unneeded = this.wholeUnneeded(view, w, ws);
+    if (this.culled.unneeded) {
       // No pass can need any of it (the view sees none of it, no cast of it reaches the key light's maps, or it lies
       // wholly past its end): its draws hidden at the cost of one sphere, whatever its blocks.
       for (const list of this.lists) {
@@ -1293,10 +1297,11 @@ export class GpuCopySet {
   /**
    * What the copies draw now for the view last culled (diagnostics only): a
    * block whose copies all take one level and none thins is counted whole,
-   * the others copy by copy; kept until the view or a copy changes.
+   * the others copy by copy; kept until the view or a copy changes, or the
+   * set is culled again (taken by the table, moved, its end changed).
    */
   stats(): InstanceSetStats {
-    const key = `${this.stamp}|${this.revision}|${this.texture.version}|${this.tuningRevision}`;
+    const key = `${this.culled.count}|${this.revision}|${this.texture.version}|${this.tuningRevision}`;
     if (this.statsCache !== null && this.statsCache.key === key) return this.statsCache.stats;
     const p = this.prepared;
     const g0 = this.plan.groups[0];
@@ -1317,9 +1322,12 @@ export class GpuCopySet {
     const last = dist.length - 1;
     const cullsAt = g0?.culls === true ? last : -1;
     const seen = new Uint8Array(p.blocks.length / BLOCK_FLOATS);
-    // The blocks the view saw: as listed, or (drawn as the table's rows) as the last cull found them.
-    if (this.table !== null && this.scratch !== null) seen.set(this.scratch.seen.subarray(0, seen.length));
-    else
+    // The blocks the view saw: as listed, or (drawn as the table's rows) as the last cull found them, those past
+    // their end or of copies shrunk to nothing left out as the lists leave them out.
+    const sc = this.scratch;
+    if (this.table !== null) {
+      if (sc !== null && !this.culled.unneeded) for (let b = 0; b < seen.length; b += 1) seen[b] = sc.seen[b] === 1 && sc.ended[b] !== 1 && p.blocks[b * BLOCK_FLOATS + 5]! > 0 ? 1 : 0;
+    } else
       for (const list of this.lists) {
         if (list.reach !== Number.POSITIVE_INFINITY) continue;
         for (let n = 0; n < list.nView; n += 1) seen[this.blockOf[list.data[(list.header + n) * 4]!]!] = 1;
