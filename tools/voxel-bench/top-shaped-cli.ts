@@ -730,6 +730,11 @@ async function settle(f: () => Promise<Frame>, limitMs: number): Promise<number>
   return -1;
 }
 
+/** In the game page: the key light's map draws so far, the static map's by cause (null: no cached map). */
+function shadowMapsNow(): unknown {
+  return (globalThis as { __tlVoxelPlay?: { adapterDiagnostics(): { shadowMaps?: unknown } | null } }).__tlVoxelPlay?.adapterDiagnostics()?.shadowMaps ?? null;
+}
+
 async function runRoute(d: Driver, name: string, route: Route, capMs: number, cdp: CDPSession | null, mapOf: ((url: string) => SourceMapIndex | null) | null, keep: string | null): Promise<Record<string, unknown>> {
   await d.debug(`go-${name}`);
   const settledMs = await settle(d.frame, 90_000);
@@ -737,6 +742,7 @@ async function runRoute(d: Driver, name: string, route: Route, capMs: number, cd
   const shot = await d.shot(`${name}-start`);
   const f = await d.frame();
   const before = await f.evaluate(countsNow).catch(() => null);
+  const shadowBefore = await f.evaluate(shadowMapsNow).catch(() => null);
   // A cursor at now: only the route's frames are read after it.
   let cursor: unknown = (await f.evaluate(readProfileSpikes, null).catch(() => null))?.seq ?? null;
   const page: SpanFrame[] = [];
@@ -774,8 +780,9 @@ async function runRoute(d: Driver, name: string, route: Route, capMs: number, cd
     cpu = walkSplit(w, capMs + 10);
   } else await during();
   const after = await (await d.frame()).evaluate(countsNow).catch(() => null);
+  const shadowAfter = await (await d.frame()).evaluate(shadowMapsNow).catch(() => null);
   const programs = (await d.programsAfterReady?.().catch(() => null)) ?? null;
-  return { route: name, settledMs, shot, programsAfterReady: programs, frames: frameReport(page, sim, jobs, capMs), before, after, counts, ...(cpu !== null ? { cpu } : {}) };
+  return { route: name, settledMs, shot, programsAfterReady: programs, shadowMaps: { before: shadowBefore, after: shadowAfter }, frames: frameReport(page, sim, jobs, capMs), before, after, counts, ...(cpu !== null ? { cpu } : {}) };
 }
 
 async function measure(): Promise<void> {

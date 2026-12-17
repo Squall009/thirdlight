@@ -320,9 +320,21 @@ class ShadowStandIn extends THREE.Object3D {
 export interface StaticRedrawCauses {
   readonly turn: number;
   readonly step: number;
+  /** A caster changed: a draw with any of the four parts below, counted once. */
   readonly change: number;
   readonly other: number;
+  /** The parts of `change`. The dynamic pass met a static caster the map does not hold. */
+  readonly missed: number;
+  /** A change reported where it happened lay within the map's reach. */
+  readonly within: number;
+  /** A change reported anywhere (the revision moved). */
+  readonly anywhere: number;
+  /** A caster the map holds changed what its shadow wears (material or version), or stopped being static. */
+  readonly look: number;
 }
+
+/** The parts of a caster change (`StaticRedrawCauses`' `missed`, `within`, `anywhere`, `look`). */
+export type StaticChangePart = 'missed' | 'within' | 'anywhere' | 'look';
 
 export interface CachedShadowCounts {
   /** Static and dynamic map draws in the last frame, and since the node was made. */
@@ -337,8 +349,10 @@ export interface CachedShadowCounts {
 /** Bits of a static map's pending redraw causes. */
 const CAUSE_TURN = 1;
 const CAUSE_STEP = 2;
-const CAUSE_CHANGE = 4;
 const CAUSE_OTHER = 8;
+const CAUSE_PART: Readonly<Record<StaticChangePart, number>> = { missed: 16, within: 32, anywhere: 64, look: 128 };
+const STATIC_CHANGE_PARTS = Object.keys(CAUSE_PART) as StaticChangePart[];
+const CAUSE_CHANGE = CAUSE_PART.missed | CAUSE_PART.within | CAUSE_PART.anywhere | CAUSE_PART.look;
 
 /**
  * When the static map is drawn again: the centre and light direction it was last placed with, the turn it waits for,
@@ -350,7 +364,7 @@ export class StaticMapSchedule {
   readonly centre = new THREE.Vector3(Number.NaN, 0, 0);
   readonly direction = new THREE.Vector3(Number.NaN, 0, 0);
   private causes = CAUSE_OTHER;
-  private readonly by = { turn: 0, step: 0, change: 0, other: 0 };
+  private readonly by = { turn: 0, step: 0, change: 0, other: 0, missed: 0, within: 0, anywhere: 0, look: 0 };
   private cosTurn = 1;
   private readonly tmp = new THREE.Vector3();
 
@@ -378,9 +392,9 @@ export class StaticMapSchedule {
     return true;
   }
 
-  /** What it shows changed (`change`: a caster came, went or changed; `other`: a new renderer, settings, a disposal). */
-  due(cause: 'change' | 'other'): void {
-    this.causes |= cause === 'change' ? CAUSE_CHANGE : CAUSE_OTHER;
+  /** What it shows changed (a part of a caster change, or `other`: a new renderer, settings, a disposal). */
+  due(cause: StaticChangePart | 'other'): void {
+    this.causes |= cause === 'other' ? CAUSE_OTHER : CAUSE_PART[cause];
   }
 
   /** Placed again at the next follow and drawn (the map's size changed: its grid and reach with it). */
@@ -401,6 +415,7 @@ export class StaticMapSchedule {
     if ((c & CAUSE_STEP) !== 0) this.by.step += 1;
     if ((c & CAUSE_CHANGE) !== 0) this.by.change += 1;
     if ((c & CAUSE_OTHER) !== 0) this.by.other += 1;
+    for (const part of STATIC_CHANGE_PARTS) if ((c & CAUSE_PART[part]) !== 0) this.by[part] += 1;
     this.causes = 0;
   }
 
@@ -408,6 +423,18 @@ export class StaticMapSchedule {
   drawsBy(): StaticRedrawCauses {
     return { ...this.by };
   }
+}
+
+/**
+ * The frame's check of the casters the static map was drawn with, each part due on its own (counted apart): the
+ * revision moved since `drawnRevision` (`anywhere`), the dynamic pass met a static caster the map lacks while no hold
+ * is in force (`missed`), a held caster changed what it wears (`look`). The holder walk runs only when nothing else
+ * already draws the map this frame.
+ */
+export function checkStaticCasters(schedule: StaticMapSchedule, revision: StaticShadowRevision, drawnRevision: number, missed: boolean, drawnWith: DrawnCasters): void {
+  if (revision.value !== drawnRevision) schedule.due('anywhere');
+  if (missed && !revision.holding) schedule.due('missed');
+  if (!schedule.pending && drawnWith.changed()) schedule.due('look');
 }
 
 const ShadowBaseNodeBase = THREE.ShadowBaseNode as unknown as new (light: THREE.Light) => {
@@ -528,7 +555,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.last = this.counts;
     this.counts = { static: 0, dynamic: 0 };
     const frustum = this.staticLight.shadow.getFrustum();
-    if (this.revision.drain((s) => frustum.intersectsSphere(s))) this.schedule.due('change');
+    if (this.revision.drain((s) => frustum.intersectsSphere(s))) this.schedule.due('within');
   }
 
   diagnostics(): CachedShadowCounts {
@@ -592,7 +619,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     // A static caster the map misses is drawn by the dynamic pass meanwhile; while changes are held it waits for their one redraw.
     threadProfiler.begin(STATIC_CHECK_SPAN);
     if (renderer !== this.drawnBy) this.schedule.due('other');
-    else if (this.revision.value !== this.drawnRevision || (d.missed && !this.revision.holding) || s.drawnWith.changed()) this.schedule.due('change');
+    else checkStaticCasters(this.schedule, this.revision, this.drawnRevision, d.missed, s.drawnWith);
     threadProfiler.end(STATIC_CHECK_SPAN);
     d.missed = false;
     if (this.schedule.pending) {
