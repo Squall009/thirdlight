@@ -51,6 +51,7 @@ import { perfMark } from './perf-marks';
 import { buildingAhead } from './node-builds';
 import { shadowSourceCounts, withShadowSources, type ShadowSourceCounts } from './shadow-source';
 import { threadProfiler } from '@thirdlight/shared';
+import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 
 /**
  * Each map's draw as a span of the page's thread (inside the frame's draw submit, so in its category): three's walk
@@ -256,9 +257,8 @@ class PassShadowNode extends ShadowNodeBase {
       super.renderShadow(frame);
       return;
     }
-    const { renderer, scene } = frame as { renderer: { setRenderTarget(t: THREE.RenderTarget): void; render(s: THREE.Object3D, c: THREE.Camera): void }; scene: THREE.Scene };
-    renderer.setRenderTarget(this.warmTarget);
-    renderer.render(scene, this.shadow.camera);
+    const { renderer, scene } = frame as { renderer: OwnTargetRenderer & { render(s: THREE.Object3D, c: THREE.Camera): void }; scene: THREE.Scene };
+    drawIntoOwnTarget(renderer, this.warmTarget, () => renderer.render(scene, this.shadow.camera));
   }
 
   /**
