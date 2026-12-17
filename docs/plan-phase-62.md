@@ -334,7 +334,7 @@ built again on a revisit. The longer wait and the missed default 3 both come fro
 | 62.4 | done — counted first: set draws answer NONE (three's `equals`), no rule FULL every frame; set draws three-static, `static-draws` rule innermost; refresh 126–140 → 60 ms/s; town page 37–39 vs 40–42 ms (`?setStatic=off`), a4939d4ac |
 | 62.5 | done — set and voxel shadow programs built by a real pass at attach, pinned while loaded; after ready per walk: edge 473 → 3 (0 shadow), town 1,549 → 14 (0 sets', 0 voxel); frame times within noise; sets wait 0.2 → 0.7–0.9 s at the edge (D1701 fixed), fd42b1ce1, 46f08a1f4 |
 | 62.6 | done — `--tl-capture=<s>` (flags.txt or launch options) → `?capture=<s>`; a capture a window with its long frames; the shell saves it into `<user data>/captures/`, newest 30; Electron 45.7 on Xvfb wrote 2 files a minute apart (the game did not draw there: unverified on device), bd910fa30 |
-| 62.7 | done — after vs the four flags off (main's behaviour), low: town page 42 → 28–31 ms, intervals over cap+10 a minute 198–227 → 20–65, dynamic map 8.6 → 1.9 ms; edge 12.2 → 11.1 ms; left: main-pass set draws (fix 5), D1704's steps, voxel/kit `hasNode` refreshes; D1700 narrowed |
+| 62.7 | done — after vs the four flags off (main's behaviour), low: town page 42 → 28–31 ms, intervals over cap+10 a minute 198–227 → 20–65, dynamic map 8.6 → 1.9 ms; edge 12.2 → 11.1 ms; left: main-pass set draws (fix 5), D1704's steps, voxel/kit `hasNode` refreshes; D1700 narrowed, 705b21847 |
 
 ## 11. Results
 
