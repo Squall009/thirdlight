@@ -278,7 +278,7 @@ one warmer. No new private three hook: `Object3D.static` and Electron's `will-do
 | Item | State |
 |---|---|
 | 62.0 | done — three 0.187.0 is the newest (pinned), nothing to assess; disk 43 GB free; branch `phase-62` |
-| 62.1 | not started |
+| 62.1 | done — batches before the adapter queued in order, applied when it is made; export start 16 errors → 0; voxel programs after ready 3 → 4 (62.5 takes Q6's "no" path), 277355404 |
 | 62.2 | not started |
 | 62.3 | not started |
 | 62.4 | not started |
@@ -289,6 +289,7 @@ one warmer. No new private three hook: `Object3D.static` and Electron's `will-do
 ## 11. Results
 
 - **62.0 (2026-12-17).** `npm view three version` 0.187.0, the pinned version: no newer release, nothing to assess. `df -h /` 43 GB free of 126. Branch `phase-62`.
+- **62.1 (2026-12-17, D1703).** `adapterRef` is declared before `pageVoxelWorlds`; a voxel batch that arrives while the adapter is null waits in the page's voxel worlds and is applied, in order, when the adapter is made (`adapterReady`) or before the next batch; none is dropped, no counter. Test `tests/game-page-voxels.test.ts` (2, the page's worker boundary with the real `VoxelWorldDraws`; fails without the queue). It sits in root `tests/` because game-host's boundary forbids three in its own files. Trace: all 16 errors were one stack, the draws' batch `step` asking `scene` (`pumpWithin`, from `receive` and the rAF tick); the head batch stayed waiting and was retried each frame, so no batch was lost; what each throw cut was the rest of that tick (grids, sun, volume, fog) and the rAF loop until the next batch. Export, low, edge-walk (14:20–14:26, load 4–5.6, 1 GPU process, no playtest; `~/.cache/thirdlight-voxel-bench/p62/export-low-62.1-{before,after}.json`; the bench now reads `programsAfterReady` from the export page): page errors 16 → 0; programs after ready 473 → 474: sets' shadow (mat0–mat11) 469 → 469, crowd colour 1 → 1, voxel 3 → 4 (1-blend colour and shadow, 2-axis shadow; after also 2-axis colour). Voxel shadow programs still build after ready: 62.5 takes the verdict's Q6 "no" path (a real pass of the cached node's pass nodes over the held draws). Intervals over 24 → 15, page mean 13.9 → 13.3 ms (one run each, noise level).
 
 ## 12. Left out
 
