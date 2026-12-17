@@ -273,6 +273,56 @@ one warmer. No new private three hook: `Object3D.static` and Electron's `will-do
   prop already waits for its colour shaders today, and the default adds the shadow shaders to that wait. Decision 4
   gains "the game keeps the last 30 captures".
 
+## Reviewer ruling on 62.5 (2026-12-18, binding)
+
+**Keep 62.5, change it (Q11–Q14), then decide the default from the bench (Q15).** The warm is not what is slow: the
+key is. three r187 builds a shadow pass's colour node per source material (`Renderer._getShadowNodes`: a fresh
+`reference('map', …)` or `colorNode.a` for any material with a map or a colour node, opaque or not), and a node's cache
+key holds its id, so every material instance is its own shadow program: about 930 builds for about 12 looks, 4 ms each,
+built again on a revisit. The longer wait and the missed default 3 both come from that. No fix 5, no new item.
+
+- **Q11 (the shadow key: fixed in this phase, inside 62.5).** One function, `shadowSourceOf(material)`, wraps three's
+  own function inside `PassShadowNode.getShadowRenderObjectFunction` for the drawn pass and the warm pass alike (the
+  warm returns `base` bare today: both go through the wrap, or their keys part). It swaps the `material` argument
+  handed to `renderer.renderObject` (public; `object.material` is untouched, so `DrawnCasters`, the static-draws rule
+  and the build's name stay as they are). **Plain** (no `alphaTest`, `alphaHash`, `alphaToCoverage`, `alphaMap`, not
+  transparent or transmissive, no position, depth, cast-shadow or mask node, no displacement; the engine never sets
+  `shadowMap.transmitted`): one shared source per `side` and `shadowSide`, with no map and no colour node, kept with
+  the renderer; three then adds no node, and all plain looks share the shadow material's own key per vertex layout.
+  **Cutout** (`alphaTest` > 0 with a map, nothing else from the list): one source per map texture, `alphaTest` and
+  sides, held in a `WeakMap` on the texture (no cap, goes with the texture). **Anything else** (wind, graphs with
+  alpha, masks): the material itself, as today, counted (`shadowSources: plain, cutout, own`). No private hook is
+  added; the checklist row `cached-shadow.ts` names what the swap relies on (`renderObject`'s override block and
+  `_getShadowNodes` reading only the handed material). The list above is checked against that block line by line.
+- **Q12 (what the warmer hands).** A set's shadow draws are named by shadow source and vertex layout in the warm's
+  `built` keys: a set whose sources are built hands no shadow draw and shows with its colour. A presenting shadow group
+  is **one** draw (a build of about 4 ms in a frame that presents; four made a 12–17 ms frame, which is why the long
+  frames did not fall); held stand-in groups keep four. Two named constants, each with its reason.
+- **Q13 (per-set release: built now).** A batch is one warm draw, not one frame's: a set shows when its own groups are
+  built. The gate already builds in the order handed, so nothing else changes. About twenty lines and one test.
+- **Q14 (the departures from Q6).** (1) Frames present while a hidden set's shadow group builds: **accepted**. Q6
+  asked for builds off the drawn frames' passes, the set is in none, and held frames cost more than they saved; the
+  price is main-thread time in a presented frame, which Q12 bounds. (2) Groups of four: **rejected** for presenting
+  groups (Q12). (3) The gate reporting each group and the warmer showing in turn: **accepted**, narrowed by Q13.
+  Stand-ins receiving shadows and the pin on set draws only: accepted. The pin now meets default 3 for plain looks (the
+  key no longer names an instance); a cutout whose texture was let go is built again, hidden, before it shows.
+- **Q15 (done, and the default).** Tests, added to `set-shadow-warm.test.ts`: 30 sets of 12 plain looks build as many
+  shadow programs as there are distinct sides and layouts, not sets × materials; a set let go and made again with new
+  material instances hands 0 shadow draws and builds 0 shadow programs; two cutout textures give two keys, the same
+  texture on two instances one; a wind material keeps its own; the warm draw and the drawn draw share the key through
+  the wrap; a burst of sets shows each when its own groups are built. Bench, alternated with `?warmSetShadows=off` in
+  the same hour: sets' shadow programs after ready 0 on edge-walk, edge-again, town; shadow groups a walk about the
+  count of new sources (tens, not 105), 0 on edge-again for plain looks; a set's wait at the edge within 0.1 s of off
+  and at most about 0.35 s mean; the town burst within a tenth of off; intervals over the cap + 10 ms no worse than
+  off. **Met: the warm stays on.** **Not met: `warmSetShadows` is off by default, the code and the pin stay behind the
+  flag, the Q11 swap stays on by itself** (it cuts the builds a drawn frame makes from about 930 to about 12 with no
+  wait), and D1701 is narrowed with the reading. One more bench round, no third design.
+- **What the owner is told (default 2 and 3).** If met: "a new kind of prop appears about 0.2–0.35 s after it comes in
+  range, as today; its shadow shaders no longer build in a drawn frame; walking back builds nothing for solid props."
+  In both cases, said plainly: this host measured **no fewer long frames** from it; the town's stutter is the main
+  passes' draw count (fix 5) and the static map's steps (D1704), not these shaders. "No stutter" is not claimed.
+  Whether Iris Xe feels the removed builds is unverified on target hardware. Size: about one day.
+
 ## 10. Progress
 
 | Item | State |
