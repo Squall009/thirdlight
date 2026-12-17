@@ -346,6 +346,13 @@ export function batchCapacity(n: number): number {
  */
 export const BATCH_MIN_GROUP = 4;
 /**
+ * Fewest members a skinned group (characters' parts on the palette pool)
+ * needs: a skinned draw is several times a static one's cost in three, and a
+ * crowd wears many parts only two or three times, so a pair already saves a
+ * draw a pass for the one node build.
+ */
+export const BATCH_MIN_SKINNED_GROUP = 2;
+/**
  * Side of a world cell for detailed geometry and merged static cells, m: a
  * scene is cut into a few cells a view usually sees one or two of, so the
  * rest is culled, while a group still holds many objects.
@@ -355,7 +362,7 @@ export const BATCH_CELL_SIZE_M = 64;
 export const BATCH_DETAILED_TRIANGLES = 256;
 
 export interface AutoBatcherOptions {
-  /** Fewest members a group needs to be drawn instanced (default `BATCH_MIN_GROUP`). */
+  /** Fewest members a group not skinned needs to be drawn instanced (default `BATCH_MIN_GROUP`; skinned groups `BATCH_MIN_SKINNED_GROUP`). */
   readonly minGroup?: number;
   /** Side of a world cell for detailed geometry, m (default `BATCH_CELL_SIZE_M`). */
   readonly cellSize?: number;
@@ -535,6 +542,11 @@ function markSkinnedDraw(g: Group, mesh: THREE.Mesh, made: ((mesh: THREE.Mesh) =
   const draw: SkinDraw = { pool: first.userData[SKIN_POOL_KEY] as SkinPalettes, bind: groupBindOf(first.geometry)! };
   mesh.userData[SKIN_DRAW_KEY] = draw;
   made?.(mesh);
+}
+
+/** Fewest members group `g` needs to be drawn instanced (`minGroup`: the batcher's for groups not skinned). */
+function leastOf(g: Group, minGroup: number): number {
+  return g.sphere !== null ? BATCH_MIN_SKINNED_GROUP : minGroup;
 }
 
 export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOptions = {}): AutoBatcher {
@@ -812,8 +824,8 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     // Static members of a batch that cast into the dynamic map cast into the static one once it no longer does
     // (it turned static, or went and they are drawn alone): the static map lacks them. The other way round the
     // static map still holds their shadow where they are; members joining or leaving are reported where they stand.
-    if (dynamicBefore && (g.staticCaster || n < minGroup) && g.members.some((m) => isStaticCaster(m.mesh))) options.staticChanged?.(null);
-    if (n < minGroup) {
+    if (dynamicBefore && (g.staticCaster || n < leastOf(g, minGroup)) && g.members.some((m) => isStaticCaster(m.mesh))) options.staticChanged?.(null);
+    if (n < leastOf(g, minGroup)) {
       release(g);
       if (n === 0) groups.delete(g.key);
       return;

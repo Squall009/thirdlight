@@ -7,6 +7,9 @@
  *   material, cast); the view draws only the batches with characters in it
  *   (a character out of view is in no draw), a shadow camera every casting
  *   batch with all its members; the pool writes each batched character once.
+ * - A skinned key worn twice is one batch, one worn once stays alone (`no
+ *   partner`); at 150 characters with keys worn once, twice and three times
+ *   the view draws no more than the distinct keys in it.
  * - A character with run-time material values, a see-through subject's or a
  *   look override of its own is drawn alone, counted by its reason; with skin
  *   batching off every skinned mesh is drawn alone.
@@ -81,8 +84,9 @@ interface World {
   readonly ids: string[];
 }
 
-async function world(o: { pool: boolean | SkinPalettes; count?: number } = { pool: true }): Promise<World> {
+async function world(o: { pool: boolean | SkinPalettes; count?: number; slots?: (i: number) => Record<string, Slot> } = { pool: true }): Promise<World> {
   const count = o.count ?? COUNT;
+  const slots = o.slots ?? slotsOf;
   const scene = new THREE.Scene();
   const viewCull = new ViewCuller();
   const batcher = createAutoBatcher(scene, { merging: 'off', viewCull });
@@ -100,7 +104,7 @@ async function world(o: { pool: boolean | SkinPalettes; count?: number } = { poo
     modelEntities: new Map(ids.map((id) => [id, RIG])),
     modelAnimationEntities: new Map(),
     modelShared: new Set(ids),
-    modelParts: new Map(ids.map((id, i) => [id, slotsOf(i)])),
+    modelParts: new Map(ids.map((id, i) => [id, slots(i)])),
     resources: createResourceManager(),
     holderFor: (id) => {
       let g = holders.get(id);
@@ -230,6 +234,64 @@ describe('characters drawn instanced from the palette pool', () => {
     // Every casting batch's members, summed: every casting mesh of every character.
     const castingMeshes = [...keys.entries()].filter(([k]) => k.endsWith('|true')).reduce((s, [, n]) => s + n, 0);
     expect([...draws].filter((d) => d.castShadow).reduce((s, d) => s + drawnFor(d, w.scene, shadow), 0)).toBe(castingMeshes);
+    w.r.dispose();
+    w.batcher.dispose();
+  });
+
+  it('a skinned key worn twice is one batch, a key worn once is alone with no partner', async () => {
+    // Three characters: rig body ×3; legs A ×2, B ×1; chest B ×2, A ×1; helm casting ×2, not casting ×1.
+    const w = await world({ pool: true, count: 3 });
+    frame(w, viewCamera());
+    const keys = new Map<string, THREE.SkinnedMesh[]>();
+    for (const id of w.ids) for (const m of meshesOf(w, id)) keys.set(keyOf(m), [...(keys.get(keyOf(m)) ?? []), m]);
+    const pairs = [...keys.values()].filter((l) => l.length >= 2);
+    const singles = [...keys.values()].filter((l) => l.length === 1);
+    expect(pairs.map((l) => l.length).sort()).toEqual([2, 2, 2, 3]);
+    expect(singles).toHaveLength(3);
+    expect(w.batcher.diagnostics().groups).toBe(pairs.length);
+    for (const list of pairs) {
+      const draws = new Set(list.map((m) => w.batcher.drawOf(m)));
+      expect(draws.size).toBe(1);
+      expect([...draws][0]).not.toBeNull();
+    }
+    for (const [m] of singles) {
+      expect(w.batcher.drawOf(m!)).toBeNull();
+      expect(batchRefusal(m!)).toBeNull();
+    }
+    expect(w.r.partsCounters().aloneBy).toEqual({ 'no partner': 3 });
+    w.r.dispose();
+    w.batcher.dispose();
+  });
+
+  it('150 characters wearing keys once, twice and three times: the view draws at most the distinct keys in it', async () => {
+    // In view (cluster A): legs B on two, chest A on three, a non-casting helm on one; all else shares legs A, chest B, a casting helm.
+    const slots = (i: number): Record<string, Slot> => ({
+      legs: { asset: i === 0 || i === 1 ? 'asset-legs-b' : 'asset-legs-a' },
+      chest: { asset: i >= 2 && i <= 4 ? 'asset-chest-a' : 'asset-chest-b' },
+      head: { asset: 'asset-helm', ...(i === 5 ? { castShadow: false as const } : {}) },
+    });
+    const w = await world({ pool: true, slots });
+    const camera = viewCamera();
+    frame(w, camera);
+    const keysA = new Set<string>();
+    const batches = new Set<THREE.Mesh>();
+    let aloneInView = 0;
+    for (const [i, id] of w.ids.entries()) {
+      for (const m of meshesOf(w, id)) {
+        if (i < IN_A) keysA.add(keyOf(m));
+        const d = w.batcher.drawOf(m) as THREE.Mesh | null;
+        if (d !== null) batches.add(d);
+        else if (i < IN_A) aloneInView += 1;
+      }
+    }
+    // Rig body; legs A, B; chest A, B; helm casting and not.
+    expect(keysA.size).toBe(7);
+    let drawing = 0;
+    for (const d of batches) if (drawnFor(d, w.scene, camera) > 0) drawing += 1;
+    expect(aloneInView).toBe(1);
+    expect(drawing + aloneInView).toBeLessThanOrEqual(keysA.size);
+    expect(drawing + aloneInView).toBe(keysA.size);
+    expect(w.r.partsCounters().aloneBy).toEqual({ 'no partner': 1 });
     w.r.dispose();
     w.batcher.dispose();
   });
