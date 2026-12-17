@@ -368,7 +368,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
   }
 
   /** The copy sets' rows (a set's row for a mesh, its copies in view as last read back). */
-  get copySets(): Pick<CopyRowsTable, 'rowOf' | 'inViewOf' | 'sharedRowOf' | 'inViewOfShare'> {
+  get copySets(): Pick<CopyRowsTable, 'rowOf' | 'inViewOf' | 'sharedRowOf' | 'inViewOfShare' | 'placedOf'> {
     return this.copyRows;
   }
 
@@ -383,7 +383,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
     const listed = this.copyRows.ran && r.row >= 0;
     if (camera === 'static') {
       geometry.indirect = null;
-      geometry.instanceCount = r.staticAll ? r.cap : 0;
+      // Not placed yet (its copies are not in the pools): nothing, rather than another set's places.
+      geometry.instanceCount = r.staticAll && r.copies >= 0 ? r.cap : 0;
       out.mode = 1;
       return;
     }

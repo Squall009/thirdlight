@@ -42,7 +42,8 @@ import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
 import { castsShadowFor, isLayeredLight } from './light-layers';
-import { DrawnCasters, isPreCompiling, isStaticCaster, type StaticShadowRevision } from './shadow-casters';
+import { casterSphereOf, DrawnCasters, isPreCompiling, isStaticCaster, type StaticShadowRevision } from './shadow-casters';
+import { MERGE_QUIET_MS } from './static-merge';
 import { withEmptyInstanceDraws } from './attribute-instancing';
 import { STATIC_SHADOW_CAMERA_KEY } from './view-cull';
 import { shadowSeesCutaways } from './cutaway-layer';
@@ -147,7 +148,14 @@ class PassShadowNode extends ShadowNodeBase {
    * frame, and `missed` asks for the static map again.
    */
   staticHolds: ((o: THREE.Object3D) => boolean) | null = null;
+  /**
+   * Whether the static map reaches a caster (its pass shows the hidden ones it reaches; the dynamic pass leaves out a
+   * static one it does not, which casts nowhere in either map). Null: every caster.
+   */
+  staticReach: ((o: THREE.Object3D) => boolean) | null = null;
   missed = false;
+  /** The dynamic pass: static casters it drew because the static map lacks them (waiting for its next drawing). */
+  waiting = 0;
   /** The casters the light's shadow caster mask lets in (null: every caster). */
   casts: ((o: THREE.Object3D) => boolean) | null = null;
   constructor(
@@ -177,7 +185,9 @@ class PassShadowNode extends ShadowNodeBase {
         const isStatic = isStaticCaster(object);
         if (isStatic !== want) {
           if (!isStatic || this.staticHolds === null || this.staticHolds(object)) return;
+          if (this.staticReach !== null && !this.staticReach(object)) return;
           this.missed = true;
+          this.waiting += 1;
         }
         if (want) this.drawnWith.add(object);
         this.drawn += 1;
@@ -189,12 +199,14 @@ class PassShadowNode extends ShadowNodeBase {
   /** Draw the map now (its casters, after the underlay if one is set). */
   draw(frame: unknown): void {
     this.drawn = 0;
+    this.waiting = 0;
     this.underlaid = false;
     this.drawnWith.clear();
     const span = this.staticPass ? STATIC_MAP_SPAN : DYNAMIC_MAP_SPAN;
     threadProfiler.begin(span);
     try {
-      if (this.staticPass) withEmptyInstanceDraws(() => this.updateShadow(frame));
+      const reach = this.staticReach;
+      if (this.staticPass) withEmptyInstanceDraws(() => this.updateShadow(frame), reach ?? undefined);
       else this.updateShadow(frame);
     } finally {
       threadProfiler.end(span);
@@ -339,6 +351,8 @@ export type StaticChangePart = 'missed' | 'within' | 'anywhere' | 'look';
 export interface CachedShadowCounts {
   /** Static and dynamic map draws in the last frame, and since the node was made. */
   readonly static: number;
+  /** Static casters the last dynamic map drew because the static map lacks them (arrived since it was drawn). */
+  readonly waiting: number;
   readonly dynamic: number;
   readonly staticTotal: number;
   readonly dynamicTotal: number;
@@ -469,6 +483,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   private last = { static: 0, dynamic: 0 };
   private totals = { static: 0, dynamic: 0 };
   private readonly tmp = new THREE.Vector3();
+  private readonly reachSphere = new THREE.Sphere();
 
   constructor(light: THREE.DirectionalLight, revision: StaticShadowRevision, params: ShadowParams) {
     super(light);
@@ -555,11 +570,18 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.last = this.counts;
     this.counts = { static: 0, dynamic: 0 };
     const frustum = this.staticLight.shadow.getFrustum();
-    if (this.revision.drain((s) => frustum.intersectsSphere(s))) this.schedule.due('within');
+    const reach = (s: THREE.Sphere): boolean => frustum.intersectsSphere(s);
+    // Static casters that arrived within reach wait (casting through the dynamic map) until they have been quiet a while.
+    if (this.revision.settle(reach, this.revision.now(), MERGE_QUIET_MS)) {
+      this.schedule.due('within');
+      // What the dynamic pass met waiting for the map were the arrivals: they are drawn now.
+      if (this.dynamicNode !== null) this.dynamicNode.missed = false;
+    }
+    if (this.revision.drain(reach)) this.schedule.due('within');
   }
 
   diagnostics(): CachedShadowCounts {
-    return { static: this.last.static, dynamic: this.last.dynamic, staticTotal: this.totals.static, dynamicTotal: this.totals.dynamic, staticBy: this.schedule.drawsBy() };
+    return { static: this.last.static, dynamic: this.last.dynamic, waiting: this.dynamicNode?.waiting ?? 0, staticTotal: this.totals.static, dynamicTotal: this.totals.dynamic, staticBy: this.schedule.drawsBy() };
   }
 
   setup(builder: N): N {
@@ -569,6 +591,13 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       this.staticNode = s;
       this.dynamicNode = new PassShadowNode(this.dynamicLight, this.dynamicLight.shadow, false);
       this.dynamicNode.staticHolds = (o) => s.drawnWith.has(o);
+      // A self-reporting caster (an instance set's draw) is in the static map's reach while its copies' sphere meets the map's frustum.
+      const reach = (o: THREE.Object3D): boolean => {
+        const sphere = casterSphereOf(o, this.reachSphere);
+        return sphere === null || this.staticLight.shadow.getFrustum().intersectsSphere(sphere);
+      };
+      s.staticReach = reach;
+      this.dynamicNode.staticReach = reach;
       const light = this.light;
       const casts = isLayeredLight(light) ? (o: THREE.Object3D) => castsShadowFor(light, o) : null;
       s.casts = casts;
@@ -626,6 +655,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       // The static map drawn again (measurements line it up with the frames: a large map is a GPU frame's worth).
       perfMark('tl:shadow:static');
       s.draw(frame);
+      this.revision.mapDrawn();
       this.drawnRevision = this.revision.value;
       this.drawnBy = renderer;
       this.counts.static += 1;

@@ -216,6 +216,11 @@ export interface SceneAdapterOptions {
    */
   shareRows?: boolean;
   /**
+   * Instance sets cast into the key light's cached static shadow map unless they move (default true). Off: a set casts
+   * there only when its entity is marked static, as before (`?setShadows=dynamic`, a diagnostic comparison).
+   */
+  staticSets?: boolean;
+  /**
    * Static batching (with `batching` on): the meshes of static objects drawn
    * alone merged per material and world cell (`static-merge.ts`). `load`
    * (default: Play, the export) builds them before the frame is drawn;

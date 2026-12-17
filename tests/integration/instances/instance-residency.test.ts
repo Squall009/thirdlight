@@ -235,7 +235,7 @@ describe('instance sets loaded by tile, on a project on disk', () => {
     // Only the whole sets' buffers were read; no tiled set's.
     expect([...bufferReads.keys()].sort()).toEqual(whole.map((id) => sets.get(id)!.buffer).sort());
     await flush(() => whole.every((id) => r.instanceSet(id) !== null));
-    expect(r.setCounters!()).toEqual({ total: SETS + 1, tiled: SETS - OLD, held: 0, whole: OLD + 1, late: 0, models: 0 });
+    expect(r.setCounters!()).toMatchObject({ total: SETS + 1, tiled: SETS - OLD, held: 0, whole: OLD + 1, late: 0, models: 0 });
     expect(reading()).toBe(drawnBytes());
     expect(reading()).toBeGreaterThan(0);
     for (const id of tiled) {

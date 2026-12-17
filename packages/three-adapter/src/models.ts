@@ -70,6 +70,8 @@ import {
   createVisualResourceStore,
 } from './visual';
 import { buildGpuCopySet, setImpostorLevels, type CopyBandEnd, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
+import type { SetCasterCounts } from './set-static-cast';
+import type { StaticShadowRevision } from './shadow-casters';
 import { ModelShares } from './copy-share';
 import type { WarmDraw } from './program-warmer';
 import type { SetImpostors } from './scatter-host';
@@ -312,6 +314,8 @@ export interface ModelsRealizationContext {
   readonly instanceEndStamp?: (entityId: string) => number;
   /** Whether an entity or one above it is moved by a component of its own (absent: none is). */
   readonly movesByItself?: (entityId: string) => boolean;
+  /** The scene's static shadow casters' revision: instance sets cast into the cached static map unless they move (absent or null: as their marks say). */
+  readonly staticShadows?: StaticShadowRevision | null;
   /** The page's impostors, for sets with `impostorSize` (absent: those sets keep their meshes). */
   readonly impostors?: SetImpostors;
   /**
@@ -425,8 +429,19 @@ export interface ModelsRealization {
   dispose(): void;
 }
 
+/** The attached sets' casting draws by where they cast. */
+function casterCountsOf(sets: Iterable<AttachedInstanceSet>): SetCasterCounts {
+  const out: SetCasterCounts = { static: 0, moved: 0, ownShadow: 0, unplaced: 0 };
+  for (const set of sets) set.built.casterCounts(out);
+  return out;
+}
+
 /** The instance sets by how they load, and the model files the tiled sets held now draw. */
-export type InstanceSetCounters = InstanceResidencyCounters & { readonly models: number };
+export type InstanceSetCounters = InstanceResidencyCounters & {
+  readonly models: number;
+  /** The held sets' casting draws: into the cached static shadow map, or the dynamic one and why. */
+  readonly casters: SetCasterCounts;
+};
 
 /** One instance-set entity (`components.instances`). */
 export interface InstanceSetRef {
@@ -458,7 +473,7 @@ function modelSharesOf(ctx: ModelsRealizationContext): ModelShares | null {
   const changed = ctx.sharedChanged;
   const warm = ctx.warmShared;
   const park = ctx.parkShared;
-  return new ModelShares({ place: ctx.placeShared, ...(changed !== undefined ? { changed } : {}), ...(warm !== undefined ? { warm } : {}), ...(park !== undefined ? { park } : {}), tuningRevision: () => ctx.lodTuning?.revision ?? 0 });
+  return new ModelShares({ place: ctx.placeShared, ...(changed !== undefined ? { changed } : {}), ...(warm !== undefined ? { warm } : {}), ...(park !== undefined ? { park } : {}), tuningRevision: () => ctx.lodTuning?.revision ?? 0, staticShadows: ctx.staticShadows ?? null });
 }
 
 /** A set just attached (its entity's flags on its meshes) with nothing of its own draws through its model's shared draws. */
@@ -477,6 +492,8 @@ function instanceSetBuildOptions(ctx: ModelsRealizationContext, entityId: string
     ...(ctx.copiesMoved !== undefined ? { moved: ctx.copiesMoved } : {}), ...(ctx.instanceEnd !== undefined ? { endOf: () => ctx.instanceEnd!(entityId) } : {}),
     ...(ctx.instanceEndStamp !== undefined ? { endStamp: () => ctx.instanceEndStamp!(entityId) } : {}),
     ...(painted !== null ? { paint: painted.paint } : {}),
+    staticShadows: ctx.staticShadows ?? null,
+    movesByItself: ctx.movesByItself?.(entityId) ?? false,
   };
 }
 
@@ -1449,7 +1466,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     },
     isTiledSet: (entityId) => residency.isTiled(entityId),
     heldSetIds: () => residency.heldSets(),
-    setCounters: () => ({ ...residency.counters(), models: new Set([...residency.heldSets()].map((id) => instanceEntities.get(id)?.assetId)).size }),
+    setCounters: () => ({ ...residency.counters(), models: new Set([...residency.heldSets()].map((id) => instanceEntities.get(id)?.assetId)).size, casters: casterCountsOf(attachedSets.values()) }),
     setBytes,
     failures(): ReadonlyMap<string, { readonly code: string; readonly message: string }> {
       const out = new Map<string, { code: string; message: string }>();
@@ -1618,7 +1635,7 @@ interface AttachedInstanceSet {
   readonly entityId: string;
   /** The model instance the meshes' geometry/materials come from (holds the resource reference). */
   readonly template: ModelInstance;
-  readonly built: BuiltInstanceSet;
+  readonly built: GpuCopySetHandle;
   undoMaterials?: (() => void) | null;
   /** Its copies' paint streams (null: none drawn). */
   readonly paint: SetPaint | null;

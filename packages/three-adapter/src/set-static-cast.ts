@@ -1,0 +1,160 @@
+/**
+ * Whether an instance set casts into the key light's cached static shadow map, and what it tells the map
+ * (`shadow-casters.ts`'s revision) when that changes.
+ *
+ * A set is a static caster unless it moves: a set that moves by itself (it or an entity above it carries a self-moving
+ * component) never is; a set whose holder moved (a script, the editor) casts through the dynamic map until it has been
+ * still for `MERGE_QUIET_MS`, the static merge's quiet time, then joins the static map again. A set that casts no
+ * shadow, or whose material moves its own shadow (wind), is not one either: it casts every frame as before. And it
+ * joins only once its copies are placed where a static pass draws them (the culled-instance table's pools).
+ *
+ * What it reports, where it happened (its copies' world sphere), never "anywhere":
+ * - it became a static caster (attached, or still again): an arrival, drawn at the map's next drawing or once
+ *   arrivals have been quiet a while (`StaticShadowRevision.arrived`);
+ * - it stopped being one (moved, let go, disposed) or swapped a material while one: a change where it was cast,
+ *   which draws the map again once (`changedWithin`).
+ */
+import * as THREE from 'three';
+
+import { isStaticCaster, shadowMovesByMaterial, STATIC_CASTER_KEY, type StaticShadowRevision } from './shadow-casters';
+import { MERGE_QUIET_MS } from './static-merge';
+
+/** Why a set's casting draws cast into the dynamic map (or that they cast into the static one). */
+export interface SetCasterCounts {
+  /** Draws casting into the static map. */
+  static: number;
+  /** Draws of sets that move by themselves, or whose holder moved within the quiet time. */
+  moved: number;
+  /** Draws whose material moves or cuts its own shadow (wind, a clock-driven alpha). */
+  ownShadow: number;
+  /** Draws of sets not placed yet for a static pass (the table has not taken their copies). */
+  unplaced: number;
+}
+
+/** One of a set's draws as its casting reads it. */
+export interface CastDraw {
+  readonly mesh: THREE.Mesh;
+  /** A shadow-only draw near the eye (always the dynamic map's). */
+  readonly near: boolean;
+  /** Its list holds every copy for a static map's pass (the most detailed level). */
+  readonly list: { readonly staticAll: boolean };
+}
+
+export class SetStaticCast {
+  /** Casts into the static map now (reported as arrived). */
+  static = false;
+  /** Would cast into it once placed: still, casting, not moving by itself (a set not culled yet: not moving by itself). */
+  eligible: boolean;
+  private seen = false;
+  private stillSince = Number.NEGATIVE_INFINITY;
+  /** Where its copies were when it became static (what a change reports). */
+  private readonly at = new THREE.Sphere();
+  private worn: unknown[] = [];
+  private readonly wornNow: unknown[] = [];
+  /** Its copies lie where the key light's maps take casters (the view's shadow cover; true without one). */
+  private reached = true;
+
+  constructor(
+    private readonly revision: StaticShadowRevision,
+    /** It or an entity above it moves by itself. */
+    readonly movesByItself: boolean,
+    /** The set's draws (its own array: draws added later are read too). */
+    private readonly draws: readonly CastDraw[],
+  ) {
+    this.eligible = !movesByItself;
+  }
+
+  /**
+   * The frame's look from the set's cull ({@link update} over its draws): true when it changed, its draws then
+   * marked static casters or not.
+   */
+  sync(moved: boolean, placed: boolean, reached: boolean, sphere: (out: THREE.Sphere) => THREE.Sphere | null): boolean {
+    this.reached = reached;
+    let casts = false;
+    const worn = this.wornNow;
+    worn.length = this.draws.length;
+    for (let i = 0; i < this.draws.length; i += 1) {
+      const d = this.draws[i]!;
+      worn[i] = d.mesh.material;
+      if (!d.near && d.mesh.castShadow && !shadowMovesByMaterial(d.mesh)) casts = true;
+    }
+    if (!this.update(moved, casts, placed, sphere, worn)) return false;
+    for (const d of this.draws) {
+      if (d.near) continue;
+      if (this.static) d.mesh.userData[STATIC_CASTER_KEY] = true;
+      else delete d.mesh.userData[STATIC_CASTER_KEY];
+    }
+    return true;
+  }
+
+  /** Draw `d` is in the static map's pass now (hidden by its cull or not). */
+  castsNow(d: CastDraw): boolean {
+    return this.static && !d.near && d.mesh.castShadow && isStaticCaster(d.mesh);
+  }
+
+  /** Its copies are to stay placed for a static map's pass (a draw of every copy casts, once placed, where the key light's maps take casters). */
+  wantsPlaces(): boolean {
+    return this.eligible && this.reached && this.draws.some((d) => d.list.staticAll && d.mesh.castShadow);
+  }
+
+  /** Its casting draws by where they cast (added to `out`). */
+  counts(out: SetCasterCounts): void {
+    for (const d of this.draws) {
+      if (d.near || !d.mesh.castShadow) continue;
+      if (shadowMovesByMaterial(d.mesh)) out.ownShadow += 1;
+      else if (this.static) out.static += 1;
+      else if (this.eligible) out.unplaced += 1;
+      else out.moved += 1;
+    }
+  }
+
+  /**
+   * The frame's look (from the set's cull): `moved`, its holder's world changed since the last cull; `casts`, a draw
+   * casts a shadow its material does not move; `placed`, its copies are where a static pass draws them; `sphere`, its
+   * copies' world sphere now; `materials`, what its draws wear. True when `static` or `eligible` changed.
+   */
+  update(moved: boolean, casts: boolean, placed: boolean, sphere: (out: THREE.Sphere) => THREE.Sphere | null, materials: readonly unknown[]): boolean {
+    const now = this.revision.now();
+    if (moved && this.seen) this.stillSince = now;
+    this.seen = true;
+    const eligible = casts && !this.movesByItself && now - this.stillSince >= MERGE_QUIET_MS;
+    const want = eligible && placed;
+    let swapped = materials.length !== this.worn.length;
+    for (let i = 0; i < materials.length && !swapped; i += 1) swapped = materials[i] !== this.worn[i];
+    if (swapped) this.worn = [...materials];
+    const changed = want !== this.static || eligible !== this.eligible;
+    this.eligible = eligible;
+    if (want === this.static) {
+      // What it casts with changed under the map: drawn again where it is.
+      if (want && swapped) this.leave();
+      return changed;
+    }
+    this.static = want;
+    if (want) this.arrive(sphere);
+    else this.leave();
+    return changed;
+  }
+
+  /** It goes (let go, disposed): the map drops it once. */
+  dispose(): void {
+    if (this.static) this.leave();
+    this.static = false;
+    this.eligible = false;
+  }
+
+  private arrive(sphere: (out: THREE.Sphere) => THREE.Sphere | null): void {
+    const s = sphere(this.at);
+    if (s === null) {
+      this.at.makeEmpty();
+      this.revision.bump();
+      return;
+    }
+    this.revision.arrived(s.center.x, s.center.y, s.center.z, s.radius);
+  }
+
+  private leave(): void {
+    const s = this.at;
+    if (s.isEmpty()) this.revision.bump();
+    else this.revision.changedWithin(s.center.x, s.center.y, s.center.z, s.radius);
+  }
+}

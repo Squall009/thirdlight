@@ -296,6 +296,7 @@ export {
 } from './batching';
 // Instance sets of one model drawn through the model's shared draws.
 export { SHARE_ROWS_URL_PARAM } from './copy-share';
+export { SET_SHADOWS_URL_PARAM } from './copies-gpu';
 // An editor's edit mode drawing only the objects it edits.
 export { drawOwner, VIEW_OWNER_KEY, type IsolationDiagnostics } from './isolation-view';
 export { isStaticCaster, SHADOW_CACHE_URL_PARAM, STATIC_CASTER_KEY } from './shadow-casters';
