@@ -40,9 +40,11 @@ export const NO_OUTPUT = 0xffffffff;
  * u32 a selection's header takes in the selection data: its copies' first place in the pools, their count, where
  * its state starts, its level count, its flags, where its floats start, where its level outputs start, its
  * ungrouped output, its near output, and where its blocks' levels start (a set whose copies take their block's
- * level, picked on the page; {@link NO_OUTPUT}: each copy picks its own).
+ * level, picked on the page; {@link NO_OUTPUT}: each copy picks its own); then, for a set drawn through its model's
+ * shared rows (`copy-rows.ts`), where its copies' spheres and its state are written again in the share's places
+ * ({@link NO_OUTPUT}: no share) and what its copies' slots are offset by in the share's lists (0: none).
  */
-export const SELECTION_U32 = 10;
+export const SELECTION_U32 = 13;
 /**
  * Selection flags: the last level is the cull size; the set thins by distance (the falloff by screen size); the set
  * is ground cover, thinned by its own share across the ground (`coverShareSteps`: the falloff's three floats are its
@@ -144,6 +146,9 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
         const flags = data.element(h.add(4)).toVar();
         const f = data.element(h.add(5)).toVar();
         const outAt = data.element(h.add(6)).toVar();
+        const sharedAt = data.element(h.add(10)).toVar();
+        const sharedState = data.element(h.add(11)).toVar();
+        const slotOffset = data.element(h.add(12)).toVar();
         const fl = (i: number): N => floats.element(f.add(i));
         const at = copies.add(c).mul(4).toVar();
         const v0 = matrices.element(at).toVar();
@@ -195,7 +200,13 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
         const goneF = copyGoneSteps(o, v3.z, v.now, fl(F_PRESENCE_FADE), across, s, fl(F_END), fl(F_END + 1), fl(F_END + 2), fl(F_END + 3));
         const gone = TSL.uint(TSL.min(TSL.float(COPY_GONE_FULL), TSL.ceil(goneF.mul(COPY_GONE_FULL).sub(1e-6)))).toVar();
         // Masked to its 5 bits, as `packCopyState`: a level never spills into the level left or the share gone.
-        state.element(stateAt).assign(target.add(1).bitAnd(0x1f).bitOr(nextLeft.shiftLeft(5)).bitOr(gone.shiftLeft(10)).bitOr(nextFade.shiftLeft(16)));
+        const word = target.add(1).bitAnd(0x1f).bitOr(nextLeft.shiftLeft(5)).bitOr(gone.shiftLeft(10)).bitOr(nextFade.shiftLeft(16)).toVar();
+        state.element(stateAt).assign(word);
+        // A set drawn through its model's shared rows: the shared draws read its copies' state at the share's places.
+        const shared = sharedAt.notEqual(NO_OUTPUT);
+        TSL.If(shared, () => {
+          state.element(sharedState.add(c)).assign(word);
+        });
         // Its world sphere around the model's centre as placed (the late pass tests the pyramid with it) and the frustum.
         const v1 = matrices.element(at.add(1)).toVar();
         const v2 = matrices.element(at.add(2)).toVar();
@@ -203,6 +214,9 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
         const sc = world.mul(TSL.vec4(local[0], local[1], local[2], 1)).xyz.toVar();
         const r = fl(F_MODEL_REACH).mul(s).add(fl(F_VERTEX_REACH)).toVar();
         spheres.element(copies.add(c)).assign(TSL.vec4(sc, r));
+        TSL.If(shared, () => {
+          spheres.element(sharedAt.add(c)).assign(TSL.vec4(sc, r));
+        });
         const inView = TSL.bool(true).toVar();
         for (let p = 0; p < 6; p += 1) {
           const plane = v.planes.element(p);
@@ -226,7 +240,7 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
             const n = TSL.atomicAdd(tally.element(o2.add(TSL.select(front, TSL.uint(0), TSL.uint(1)))), TSL.uint(1)).toVar();
             const list = data.element(v.outsAt.add(o2)).toVar();
             const cap = data.element(v.outsAt.add(o2).add(1));
-            slots.element(list.add(TSL.select(front, n, cap.sub(1).sub(n)))).assign(c);
+            slots.element(list.add(TSL.select(front, n, cap.sub(1).sub(n)))).assign(c.add(slotOffset));
           });
         };
         TSL.If(kept.and(culled.not()), () => {

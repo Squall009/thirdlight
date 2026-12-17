@@ -69,7 +69,8 @@ import {
   type VisualResourceStore,
   createVisualResourceStore,
 } from './visual';
-import { buildGpuCopySet, setImpostorLevels, type CopyBandEnd, type GpuCopySetOptions } from './copies-gpu';
+import { buildGpuCopySet, setImpostorLevels, type CopyBandEnd, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
+import { ModelShares } from './copy-share';
 import type { SetImpostors } from './scatter-host';
 import { INSTANCE_CHUNK_METERS, type BuiltInstanceSet, type InstanceSetPaint, type InstanceSetStats } from './instancing';
 import { applyModelPaint, instancePaintDigests, instanceSetPaint, modelPaintDigests } from './vertex-paint-models';
@@ -310,6 +311,13 @@ export interface ModelsRealizationContext {
   readonly movesByItself?: (entityId: string) => boolean;
   /** The page's impostors, for sets with `impostorSize` (absent: those sets keep their meshes). */
   readonly impostors?: SetImpostors;
+  /**
+   * A model's shared draws enter (true) or leave (false) the scene: instance sets of one model with nothing of their
+   * own draw through them (`copy-share.ts`; absent: every set draws its own).
+   */
+  readonly placeShared?: (root: THREE.Object3D, shown: boolean) => void;
+  /** What a model's shared draws show changed (a set came, went or moved). */
+  readonly sharedChanged?: (root: THREE.Object3D) => void;
 }
 
 /** The live realization state (owned and disposed by the adapter). */
@@ -436,6 +444,19 @@ export interface InstanceSetRef {
 }
 
 
+
+/** The models' shared draws the sets with nothing of their own draw through (null: each set draws its own). */
+function modelSharesOf(ctx: ModelsRealizationContext): ModelShares | null {
+  if (ctx.placeShared === undefined) return null;
+  const changed = ctx.sharedChanged;
+  return new ModelShares({ place: ctx.placeShared, ...(changed !== undefined ? { changed } : {}), tuningRevision: () => ctx.lodTuning?.revision ?? 0 });
+}
+
+/** A set just attached (its entity's flags on its meshes) with nothing of its own draws through its model's shared draws. */
+function joinModelShare(shares: ModelShares, built: GpuCopySetHandle, ref: InstanceSetRef): void {
+  const key = built.shareKey();
+  if (key !== null) built.joinShare(shares.join(`${ref.assetId}|${ref.piece ?? ''}|${key}`, built.member));
+}
 
 /** How an instance set's copies are built: its chunks, density, levels (with its impostor quad, null: none yet), end and paint. */
 function instanceSetBuildOptions(ctx: ModelsRealizationContext, entityId: string, ref: InstanceSetRef, quad: THREE.Mesh | null, painted: SetPaint | null): GpuCopySetOptions {
@@ -690,12 +711,9 @@ function attachRoleController(
   }
 }
 
-export function createModelsRealization(ctx: ModelsRealizationContext): {
-  readonly ok: true;
-  readonly realization: ModelsRealization;
-} | { readonly ok: false; readonly error: AdapterError } {
-  // Fail-fast block validation — before any bytes are read.
-  const configError = validateModelsBlock({
+/** The realization's block validated (null: valid). */
+function configErrorOf(ctx: ModelsRealizationContext): ReturnType<typeof validateModelsBlock> {
+  return validateModelsBlock({
     schemaVersion: ctx.schemaVersion,
     models: ctx.models,
     hasLoader: ctx.loader !== undefined,
@@ -703,6 +721,14 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     modelAnimationEntities: ctx.modelAnimationEntities,
     ...(ctx.allowAbsent === true ? { allowAbsent: true } : {}),
   });
+}
+
+export function createModelsRealization(ctx: ModelsRealizationContext): {
+  readonly ok: true;
+  readonly realization: ModelsRealization;
+} | { readonly ok: false; readonly error: AdapterError } {
+  // Fail-fast block validation — before any bytes are read.
+  const configError = configErrorOf(ctx);
   if (configError !== null) return { ok: false, error: configError };
   const loader = ctx.loader as GlbLoaderPort;
 
@@ -745,6 +771,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   const instanceOptions = (assetId: string, piece: string | undefined, lod?: ModelLodSettings, shared?: boolean): CreateInstanceOptions => instanceOptionsOf(rowsByAsset.get(assetId), piece, lod, shared);
   const attached = new Map<string, AttachedModel>(); // entityId → attached model
   const attachedSets = new Map<string, AttachedInstanceSet>(); // entityId → instanced meshes
+  const shares = modelSharesOf(ctx);
   /** Brush previews drawn on attached models and sets. */
   const previews = new PaintPreviews({
     modelRoot: (id) => {
@@ -1141,6 +1168,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     holder.add(built.group);
     attachedSets.set(entityId, { entityId, template, built, undoMaterials: applyMaterials(entityId, ref.assetId, built.group), paint: painted, rowBytes: built.rowBytes, impostor });
     ctx.onAttached?.(entityId, built.group);
+    if (shares !== null && painted === null) joinModelShare(shares, built, ref);
     ctx.models.onInstanceSetBuilt?.(entityId, built.chunks);
     residency.attached(entityId);
   }
@@ -1540,6 +1568,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       // Cancel every in-flight prepare before releasing; a late
       // completion is discarded and released (never applied).
       for (const set of [...attachedSets.values()]) disposeInstanceSet(set);
+      shares?.dispose();
       for (const rec of [...attached.values()]) disposeAttached(rec);
       parts.dispose();
       for (const inst of blockInstances.values()) inst.dispose();

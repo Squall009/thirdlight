@@ -192,7 +192,7 @@ describe('a set of copies as the table rows', () => {
     const data = (table as unknown as { data: StorageBufferAttribute }).data.array as Uint32Array;
     expect([...data.subarray(0, 8)]).toEqual([0, 0, 0, 64, 1, 0, 1, 64]);
     const headers = 8;
-    expect([...data.subarray(headers, headers + SELECTION_U32)]).toEqual([copiesA, 100, copiesA, 3, 0, 0, headers + 2 * SELECTION_U32, NO_OUTPUT, 3, NO_OUTPUT]);
+    expect([...data.subarray(headers, headers + SELECTION_U32)]).toEqual([copiesA, 100, copiesA, 3, 0, 0, headers + 2 * SELECTION_U32, NO_OUTPUT, 3, NO_OUTPUT, NO_OUTPUT, NO_OUTPUT, 0]);
     expect([...data.subarray(headers + 2 * SELECTION_U32, headers + 2 * SELECTION_U32 + 5)]).toEqual([0, 1, 2, 4, 5]);
     // A set whose blocks pick one level each (not per copy): its blocks' levels follow the lists, block-major.
     const levels = Int16Array.from([1, 0, -1]);

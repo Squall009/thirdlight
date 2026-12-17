@@ -174,9 +174,13 @@ export function rowsColumn(i: number): N {
   return TSL.vec4(rotate(quat, axis), i === 0 ? scale.w : TSL.float(0));
 }
 
-/** A row draw's copy's slot in its set (its identity for a material's per-copy variation). */
+/**
+ * A row draw's copy's slot in its set (its identity for a material's per-copy variation): a shared draw's slot less
+ * its set's first slot in the share's lists, which its copy's last float carries (1 + that slot; 1 in a set's own).
+ */
 export function rowsIndex(): N {
-  return rowNodes().slot;
+  const c = rowNodes();
+  return c.slot.sub(TSL.uint(c.v[3]!.w.sub(1)));
 }
 
 /** What a row draw's render object last bound (the pools by identity, then its places and pass). */

@@ -15,6 +15,12 @@
  * Sets are listed every frame some pass draws them, whatever the occlusion path: on WebGPU every stored copy of
  * a listed set is picked in compute, and the pyramid's tests only come on top. A set in the scene that no pass
  * needs (none of its blocks seen, none casting) keeps its places unlisted.
+ *
+ * - **A share** (`CopyRowsShare`): sets of one model with nothing of their own draw through one row per mesh and
+ *   level. Each keeps its own places, state and selection; their selections append to the share's lists, a set's
+ *   copies at its own range of slots there (`ShareSlots`). The share's draws read one frame: each set's copies are
+ *   written again, composed with its world, into the share's places (`writeComposedCopies`), with their spheres and
+ *   state (the selection writes those). A share's lists hold its sets' counts summed, grown, never refitted a set.
  */
 import * as THREE from 'three';
 import { grownCapacity } from '@thirdlight/shared';
@@ -28,6 +34,7 @@ import type { CoverThinning } from './cover-placement';
 import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import type { LodTuning } from './lod-switch';
+import { ShareSlots, writeComposedCopies } from './copy-rows-share';
 import { maxScaleOf, type CullView } from './view-cull';
 
 const TSL: N = TSLTyped;
@@ -36,6 +43,8 @@ const TSL: N = TSLTyped;
 const READBACK_FRAMES = 30;
 /** Seconds a frame's fade may run at most (a page that drew nothing for a while finishes its fades, no more). */
 const MAX_FADE_DT_S = 0.25;
+/** Places a share's lists start with (grown by doubling as sets join). */
+const SHARE_LEAST = 64;
 /** Milliseconds past the last change (and a fade's time) before a still view's pick is no longer run. */
 const STILL_MARGIN_MS = 250;
 /** A sphere radius no frustum or pyramid test leaves out (vertices with no known bound). */
@@ -70,6 +79,12 @@ export interface CopyRowsSource {
   writeCopies(target: Float32Array, at: number, since?: number): readonly number[] | null;
   /** Ground cover: what the set's places are (a set of point sets) and how it thins across the ground; absent: stored copies. */
   readonly cover?: CoverThinning | null;
+  /**
+   * The model's shared rows it draws through (absent or null: rows of its own), read when the table takes it. Its
+   * groups and level outputs are the share's; its world must stay rigid with one scale while it shares (the copies
+   * are written composed with it; a set whose world is not leaves the share and is taken again without it).
+   */
+  readonly share?: CopyRowsShare | null;
   /** The set's world matrix (the copies' places are in its frame). */
   readonly world: THREE.Matrix4;
   /** The model's sphere at scale 1 (`modelSphereOf`): its radius, and its centre in model space. */
@@ -101,12 +116,22 @@ export interface CopyRowsSource {
   released(): void;
 }
 
-/** One list of a set: the draws of one level of one group, the ungrouped draws, or the near-shadow draws. */
+/** The draws several sets of one model share (one row per mesh and level), in one frame. */
+export interface CopyRowsShare {
+  readonly name?: string;
+  readonly groups: CopyRowsSource['groups'];
+  readonly meshes: readonly CopyRowsMesh[];
+  /** The share's draws' world matrix: its sets' copies are written composed into this frame. */
+  readonly world: THREE.Matrix4;
+}
+
+/** One list of a set or a share: the draws of one level of one group, the ungrouped draws, or the near-shadow draws. */
 interface Output {
   readonly key: string;
   /** A ground cover set's (counted apart from stored copies). */
   readonly cover: boolean;
-  readonly cap: number;
+  /** Its places (a share's: its capacity, grown as sets join). */
+  cap: number;
   base: number;
   /** This frame's index (its counts' place), -1 when not listed. */
   index: number;
@@ -116,6 +141,9 @@ interface Output {
   back: number;
 }
 
+/** Per group (at least one): its level outputs, the ungrouped output (group 0) and its near output. */
+type Selections = { readonly group: number; readonly levels: (Output | null)[]; readonly ungrouped: Output | null; readonly near: Output | null }[];
+
 /** A set's entry. */
 interface CopySet {
   readonly src: CopyRowsSource;
@@ -123,12 +151,32 @@ interface CopySet {
   copies: number;
   readonly places: number;
   copied: number;
+  /** Its own outputs (none when it draws through a share). */
   readonly outputs: Output[];
-  /** Per group (at least one): its level outputs, the ungrouped output (group 0) and its near output. */
-  readonly selections: { readonly group: number; readonly levels: (Output | null)[]; readonly ungrouped: Output | null; readonly near: Output | null }[];
+  readonly selections: Selections;
   listed: boolean;
   /** Its places did not fit within the pools' limit (retried each frame it is shown). */
   refused: boolean;
+  /** The share it draws through (null: its own rows), its first slot in the share's lists, and what of its copies was last written there (version; NaN: nothing, or written again). */
+  share: ShareEntry | null;
+  shareAt: number;
+  composed: number;
+  readonly composedWorld: Float64Array;
+}
+
+/** A share's entry: its lists and rows, its places (copies × groups, as a set's), its sets. */
+interface ShareEntry {
+  readonly share: CopyRowsShare;
+  readonly outputs: Output[];
+  readonly selections: Selections;
+  readonly slots: ShareSlots;
+  readonly members: Set<CopySet>;
+  /** Copies its lists and places hold (its members' summed at least). */
+  capacity: number;
+  /** Its places' first (-1: none now). */
+  places: number;
+  /** The frame its lists were last listed in. */
+  listedIn: number;
 }
 
 /** One row of the table that draws a set's list (a mesh). */
@@ -237,6 +285,9 @@ export interface CopyRowsDiagnostics {
   /** Rows and lists in the last frame's table. */
   readonly rows: number;
   readonly lists: number;
+  /** Stored copies' sets drawn through their model's shared rows, and the shares (models) they draw through. */
+  readonly shared: number;
+  readonly models: number;
   /** From the last read-back: copies the view's lists held (in view) and all lists held (shadow cameras too). */
   readonly inView: number;
   readonly listed: number;
@@ -272,6 +323,9 @@ function selectUniforms(): { eye: N; planes: N; fadeStep: N; now: N; rowCount: N
 /** The copy sets of one table. */
 export class CopyRowsTable {
   private readonly sets = new Map<CopyRowsSource, CopySet>();
+  private readonly shares = new Map<CopyRowsShare, ShareEntry>();
+  /** Frames listed (a share's lists are listed once a frame, with the first of its sets listed). */
+  private listings = 0;
   private readonly frameSets: CopySet[] = [];
   private readonly frameOutputs: Output[] = [];
   private data: StorageBufferAttribute;
@@ -319,28 +373,43 @@ export class CopyRowsTable {
     this.counts = this.make('uint', 16, 'counts');
   }
 
-  /** A set's draws become table rows (false: it cannot: nothing to draw). */
+  /** A set's draws become table rows, its own or its share's (false: it cannot: nothing to draw). */
   adopt(src: CopyRowsSource): boolean {
     if (this.sets.has(src)) return true;
     if (src.count <= 0 || src.meshes.length === 0) return false;
     const groups = Math.max(1, src.groups.length);
-    const set: CopySet = { src, copies: -1, places: src.count * groups, copied: Number.NaN, outputs: [], selections: [], listed: false, refused: false };
-    const outputOf = (key: string): Output => {
-      let o = set.outputs.find((x) => x.key === key);
-      if (o === undefined) set.outputs.push((o = { key, cover: src.cover !== undefined, cap: src.count, base: -1, index: -1, rows: [], front: 0, back: 0 }));
-      return o;
-    };
     // A copy's state keeps its level in a few bits: a longer chain (an authored `_LOD<n>` one) draws its first levels,
     // its last kept level standing in for the rest, and the author is told.
     const longest = Math.max(0, ...src.groups.map((gr) => gr.distances.length));
     if (longest > COPY_STATE_LEVELS) this.host.tooManyLevels?.(src, longest);
-    for (let g = 0; g < groups; g += 1) set.selections.push({ group: g, levels: Array.from({ length: Math.min(COPY_STATE_LEVELS, src.groups[g]?.distances.length ?? 1) }, () => null), ungrouped: null, near: null });
+    const share = src.share ?? null;
+    const entry = share === null ? null : this.shareOf(share);
+    const own = entry === null ? this.makeOutputs(src.groups, src.meshes, src.count, src.cover !== undefined) : null;
+    const set: CopySet = { src, copies: -1, places: src.count * groups, copied: Number.NaN, outputs: own?.outputs ?? [], selections: entry?.selections ?? own!.selections, listed: false, refused: false, share: entry, shareAt: -1, composed: Number.NaN, composedWorld: new Float64Array(16) };
+    if (entry !== null) this.join(entry, set);
+    this.sets.set(src, set);
+    // Its rows are listed from the next frame on: a host drawing on demand draws one more.
+    this.onChange?.();
+    return true;
+  }
+
+  /** The lists and rows of a set's (or a share's) draws, `cap` places each. */
+  private makeOutputs(srcGroups: CopyRowsSource['groups'], meshes: readonly CopyRowsMesh[], cap: number, cover: boolean): { outputs: Output[]; selections: Selections } {
+    const outputs: Output[] = [];
+    const selections: Selections = [];
+    const groups = Math.max(1, srcGroups.length);
+    const outputOf = (key: string): Output => {
+      let o = outputs.find((x) => x.key === key);
+      if (o === undefined) outputs.push((o = { key, cover, cap, base: -1, index: -1, rows: [], front: 0, back: 0 }));
+      return o;
+    };
+    for (let g = 0; g < groups; g += 1) selections.push({ group: g, levels: Array.from({ length: Math.min(COPY_STATE_LEVELS, srcGroups[g]?.distances.length ?? 1) }, () => null), ungrouped: null, near: null });
     const self = this;
-    for (const m of src.meshes) {
+    for (const m of meshes) {
       // A model without levels draws its meshes as the one level of a group of one.
-      const group = src.groups.length === 0 ? 0 : m.group;
+      const group = srcGroups.length === 0 ? 0 : m.group;
       if (!m.near && group >= 0 && m.level >= COPY_STATE_LEVELS) continue;
-      const sel = set.selections[Math.max(0, group)]!;
+      const sel = selections[Math.max(0, group)]!;
       const key = m.near ? `near:${Math.max(0, group)}` : group < 0 ? 'ungrouped' : `${group}:${m.level}`;
       const out = outputOf(key);
       if (m.near) (sel as { near: Output | null }).near = out;
@@ -384,11 +453,77 @@ export class CopyRowsTable {
       };
       out.rows.push(row);
     }
-    for (const o of set.outputs) o.rows.forEach((r, i) => (r.owner = i === 0));
-    this.sets.set(src, set);
-    // Its rows are listed from the next frame on: a host drawing on demand draws one more.
-    this.onChange?.();
-    return true;
+    for (const o of outputs) o.rows.forEach((r, i) => (r.owner = i === 0));
+    return { outputs, selections };
+  }
+
+  /** The entry of `share` (made with its lists and rows at its first set). */
+  private shareOf(share: CopyRowsShare): ShareEntry {
+    let e = this.shares.get(share);
+    if (e === undefined) {
+      const made = this.makeOutputs(share.groups, share.meshes, 0, false);
+      e = { share, outputs: made.outputs, selections: made.selections, slots: new ShareSlots(), members: new Set(), capacity: 0, places: -1, listedIn: -1 };
+      this.shares.set(share, e);
+    }
+    return e;
+  }
+
+  /** `set` takes a range of the share's slots (the share grows to them when the frame's rows are next listed). */
+  private join(e: ShareEntry, set: CopySet): void {
+    set.shareAt = e.slots.take(set.src.count);
+    e.members.add(set);
+  }
+
+  /**
+   * A share whose sets' slots passed its capacity: its lists and places made anew, grown (before the frame's rows are
+   * listed, so no draw of the frame reads places given back).
+   */
+  private growShares(): void {
+    for (const e of this.shares.values()) {
+      const need = e.slots.end;
+      if (need <= e.capacity) continue;
+      this.unplaceShare(e);
+      e.capacity = grownCapacity(e.capacity, need, SHARE_LEAST);
+      for (const o of e.outputs) o.cap = e.capacity;
+    }
+  }
+
+  /** `set` leaves its share: its slots given back, its copies there cleared; the last one out takes the share's places with it. */
+  private leave(set: CopySet): void {
+    const e = set.share;
+    if (e === null) return;
+    this.clearComposed(set);
+    e.slots.give(set.shareAt);
+    e.members.delete(set);
+    set.share = null;
+    set.shareAt = -1;
+    if (e.members.size > 0) return;
+    this.unplaceShare(e);
+    this.shares.delete(e.share);
+  }
+
+  /** The share's places and lists given back (made again when one of its sets is next placed). */
+  private unplaceShare(e: ShareEntry): void {
+    if (e.places >= 0) this.host.release(e.places, e.capacity * e.selections.length);
+    e.places = -1;
+    for (const o of e.outputs) {
+      if (o.base >= 0) this.host.release(o.base, o.cap);
+      o.base = -1;
+      o.index = -1;
+      for (const r of o.rows) r.row = -1;
+    }
+    for (const m of e.members) m.composed = Number.NaN;
+  }
+
+  /** A set's copies in its share's places zeroed (drawn as nothing by a draw of every place, a cached static shadow map's). */
+  private clearComposed(set: CopySet): void {
+    const e = set.share;
+    if (e === null || e.places < 0 || Number.isNaN(set.composed)) return;
+    const from = (e.places + set.shareAt) * COPY_ROW_FLOATS;
+    const to = from + set.src.count * COPY_ROW_FLOATS;
+    (this.host.matrices.array as Float32Array).fill(0, from, to);
+    this.host.dirtyMatrices(from, to);
+    set.composed = Number.NaN;
   }
 
   /** A set's rows go (its places given back). */
@@ -397,6 +532,22 @@ export class CopyRowsTable {
     if (set === undefined) return;
     this.sets.delete(src);
     this.unplace(set);
+    this.leave(set);
+  }
+
+  /** The row that draws `mesh` of `share` (null: none, or no set of it is taken). */
+  sharedRowOf(share: CopyRowsShare, mesh: THREE.Mesh): CopyRow | null {
+    const e = this.shares.get(share);
+    if (e === undefined) return null;
+    for (const o of e.outputs) for (const r of o.rows) if (r.mesh === mesh) return r;
+    return null;
+  }
+
+  /** Copies in view of `share`'s view lists, all its sets' (from the last read-back; diagnostics). */
+  inViewOfShare(share: CopyRowsShare): number {
+    let n = 0;
+    for (const o of this.shares.get(share)?.outputs ?? []) if (!o.key.startsWith('near')) n += o.front;
+    return n;
   }
 
   /** The row that draws `mesh` of `src` (null: none). */
@@ -407,7 +558,7 @@ export class CopyRowsTable {
     return null;
   }
 
-  /** Copies in view of `src`'s view lists (from the last read-back; diagnostics). */
+  /** Copies in view of `src`'s view lists (from the last read-back; diagnostics; a set drawn through a share: 0, its share counts them). */
   inViewOf(src: CopyRowsSource): number {
     const set = this.sets.get(src);
     let n = 0;
@@ -428,6 +579,14 @@ export class CopyRowsTable {
     this.rowsSig = 0;
     this.frameSets.length = 0;
     this.frameOutputs.length = 0;
+    this.listings += 1;
+    this.growShares();
+    for (const e of this.shares.values()) {
+      for (const o of e.outputs) {
+        o.index = -1;
+        for (const r of o.rows) r.row = -1;
+      }
+    }
     for (const set of this.sets.values()) {
       set.listed = set.src.shown();
       for (const o of set.outputs) {
@@ -447,11 +606,15 @@ export class CopyRowsTable {
         continue;
       }
       this.frameSets.push(set);
-      for (const o of set.outputs) {
+      const e = set.share;
+      if (e !== null && e.listedIn === this.listings) continue;
+      if (e !== null) e.listedIn = this.listings;
+      const copies = e !== null ? e.places : set.copies;
+      for (const o of e?.outputs ?? set.outputs) {
         o.index = this.frameOutputs.length;
         this.frameOutputs.push(o);
         o.rows.forEach((r, i) => {
-          r.copies = set.copies;
+          r.copies = copies;
           r.owner = i === 0;
           r.sharers = i === 0 && !r.otherOnly ? o.rows.length - 1 : 0;
           r.firstPass = firstPass(r.mesh);
@@ -476,7 +639,21 @@ export class CopyRowsTable {
       h.zeroVisible(set.copies, set.copies + set.places);
       set.copied = Number.NaN;
     }
-    for (const o of set.outputs) {
+    const e = set.share;
+    if (e !== null && e.places < 0) {
+      const at = h.alloc(e.capacity * e.selections.length);
+      if (at < 0) {
+        this.unplace(set);
+        return this.refuse(set);
+      }
+      e.places = at;
+      h.zeroVisible(at, at + e.capacity * e.selections.length);
+      // Slots no set holds draw as nothing where every place is drawn (a cached static shadow map).
+      (h.matrices.array as Float32Array).fill(0, at * COPY_ROW_FLOATS, (at + e.capacity) * COPY_ROW_FLOATS);
+      h.dirtyMatrices(at * COPY_ROW_FLOATS, (at + e.capacity) * COPY_ROW_FLOATS);
+      for (const m of e.members) m.composed = Number.NaN;
+    }
+    for (const o of e?.outputs ?? set.outputs) {
       if (o.base >= 0) continue;
       const at = h.alloc(o.cap);
       if (at < 0) {
@@ -487,12 +664,14 @@ export class CopyRowsTable {
       for (const r of o.rows) r.fresh = true;
     }
     set.refused = false;
-    for (const [i, sel] of set.selections.entries()) for (const r of [...sel.levels, sel.ungrouped, sel.near]) if (r !== null) for (const row of r.rows) row.stateAt = set.copies + i * set.src.count;
+    const stateOf = (i: number): number => (e !== null ? e.places + i * e.capacity : set.copies + i * set.src.count);
+    for (const [i, sel] of set.selections.entries()) for (const r of [...sel.levels, sel.ungrouped, sel.near]) if (r !== null) for (const row of r.rows) row.stateAt = stateOf(i);
     return true;
   }
 
   private refuse(set: CopySet): false {
-    if (!set.refused) this.host.refused?.(set.src, set.places + set.outputs.reduce((n, o) => n + o.cap, 0));
+    const e = set.share;
+    if (!set.refused) this.host.refused?.(set.src, set.places + (e !== null ? e.capacity * e.selections.length : 0) + (e?.outputs ?? set.outputs).reduce((n, o) => n + o.cap, 0));
     set.refused = true;
     return false;
   }
@@ -511,6 +690,11 @@ export class CopyRowsTable {
       for (const o of set.outputs) for (const r of o.rows) r.fresh = true;
       if (set.copies >= 0) this.host.zeroVisible(set.copies, set.copies + set.places);
     }
+    for (const e of this.shares.values()) {
+      for (const o of e.outputs) for (const r of o.rows) r.fresh = true;
+      if (e.places >= 0) this.host.zeroVisible(e.places, e.places + e.capacity * e.selections.length);
+      for (const m of e.members) m.composed = Number.NaN;
+    }
   }
 
   /** Write the listed sets' copies where they changed (after any growth of the pools this frame). */
@@ -524,11 +708,32 @@ export class CopyRowsTable {
       set.copied = set.src.copiesVersion;
       this.changed = true;
     }
+    for (const set of this.frameSets) this.writeComposed(set);
+  }
+
+  /** A shared set's copies composed with its world into its share's places, when they, its world or the places changed. */
+  private writeComposed(set: CopySet): void {
+    const e = set.share;
+    if (e === null || e.places < 0) return;
+    const w = set.src.world.elements;
+    let same = set.composed === set.src.copiesVersion;
+    for (let k = 0; k < 16 && same; k += 1) if (set.composedWorld[k] !== w[k]) same = false;
+    if (same) return;
+    const m = this.host.matrices.array as Float32Array;
+    const to = e.places + set.shareAt;
+    // A world no longer rigid with one scale draws nothing here until its set is taken again without the share.
+    if (!writeComposedCopies(m, set.copies, set.src.count, set.src.world, e.share.world, m, to, set.shareAt)) m.fill(0, to * COPY_ROW_FLOATS, (to + set.src.count) * COPY_ROW_FLOATS);
+    this.host.dirtyMatrices(to * COPY_ROW_FLOATS, (to + set.src.count) * COPY_ROW_FLOATS);
+    set.composed = set.src.copiesVersion;
+    set.composedWorld.set(w);
+    this.changed = true;
   }
 
   private unplace(set: CopySet): void {
     if (set.copies >= 0) this.host.release(set.copies, set.places);
     set.copies = -1;
+    // Its copies in its share's places go with its own (it is not drawn until placed again).
+    this.clearComposed(set);
     for (const o of set.outputs) {
       if (o.base >= 0) this.host.release(o.base, o.cap);
       o.base = -1;
@@ -649,9 +854,14 @@ export class CopyRowsTable {
     for (const set of this.frameSets) {
       const thins = set.src.density !== null;
       const byBlock = set.src.blockLevels();
+      const e = set.share;
       for (const [g, sel] of set.selections.entries()) {
         const flags = (set.src.groups[g]?.culls === true ? SELECT_CULLS : 0) | (set.src.cover !== undefined && set.src.cover !== null ? SELECT_COVER : thins ? SELECT_THINS : 0);
         for (const v of [set.copies, set.src.count, set.copies + g * set.src.count, sel.levels.length, flags, fi, li, sel.ungrouped?.index ?? NO_OUTPUT, sel.near?.index ?? NO_OUTPUT, byBlock === null ? NO_OUTPUT : bi + g]) put(v);
+        // Its copies in its share's lists: their spheres and state written again in the share's places, their slots past its range's start.
+        put(e === null ? NO_OUTPUT : e.places + set.shareAt);
+        put(e === null ? NO_OUTPUT : e.places + g * e.capacity + set.shareAt);
+        put(e === null ? 0 : set.shareAt);
         li += sel.levels.length;
         fi += SELECTION_F32 + sel.levels.length;
       }
@@ -752,10 +962,12 @@ export class CopyRowsTable {
   diagnostics(): CopyRowsDiagnostics {
     const n = { sets: 0, copies: 0, rows: 0, lists: 0 };
     const c = { sets: 0, copies: 0, rows: 0, lists: 0 };
+    let shared = 0;
     for (const set of this.sets.values()) {
       const k = set.src.cover !== undefined ? c : n;
       k.sets += 1;
       k.copies += set.src.count;
+      if (set.share !== null) shared += 1;
     }
     for (const o of this.frameOutputs) {
       const k = o.cover ? c : n;
@@ -764,7 +976,7 @@ export class CopyRowsTable {
     }
     const bytes = (this.data.count + this.floats.count + this.tally.count + this.counts.count) * 4 + (this.readback?.maxByteLength ?? 0);
     const r = this.read;
-    return { ...n, inView: r.inView, listed: r.listed, triangles: r.triangles, levels: r.levels, cover: { ...c, inView: r.coverInView, triangles: r.coverTriangles }, bytes, runs: this.runs, skipped: this.skipped };
+    return { ...n, shared, models: this.shares.size, inView: r.inView, listed: r.listed, triangles: r.triangles, levels: r.levels, cover: { ...c, inView: r.coverInView, triangles: r.coverTriangles }, bytes, runs: this.runs, skipped: this.skipped };
   }
 
   /** The lists' counts, read back now and then (one read at a time). */
@@ -822,6 +1034,7 @@ export class CopyRowsTable {
     for (const set of [...this.sets.values()]) {
       this.sets.delete(set.src);
       this.unplace(set);
+      this.leave(set);
       set.src.released();
     }
   }

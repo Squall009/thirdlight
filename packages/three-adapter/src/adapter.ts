@@ -76,7 +76,7 @@ import { pageSearch, type AnyRenderer } from './renderer-factory';
 import { PROBES_URL_PARAM } from './probe-lighting';
 import { createScenePreparations } from './scene-preparation';
 import { attachSceneShadows, StaticShadowRevision } from './shadow-casters';
-import { markStatic } from './static-merge';
+import { markStatic, staticScopeOf } from './static-merge';
 import { textureHolds } from './texture-holds';
 import { ViewCuller } from './view-cull';
 import { drawEndBand } from './voxel-plants-draw';
@@ -380,6 +380,13 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
         staticShadows?.bump();
       }
       state.lightmaps?.apply(entityId, root);
+      opts.onChange?.();
+    },
+    // Sets of a static entity drawn through their model's shared draws: the static shadow map takes what they show now.
+    sharedChanged: (root) => {
+      let marked = false;
+      root.traverse((o) => void (marked ||= staticScopeOf(o) !== null));
+      if (marked) staticShadows?.bump();
       opts.onChange?.();
     },
   });

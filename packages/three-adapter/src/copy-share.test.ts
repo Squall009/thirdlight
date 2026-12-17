@@ -1,0 +1,419 @@
+/**
+ * Instance sets of one model drawn through the model's shared draws (`copy-share.ts`, `copy-rows.ts`'s shares):
+ * real copy sets (`copies-gpu.ts`) adopted by the real culled-instance table, culled by the real view culler, 300 sets
+ * of 30 models. A frame's draws are the meshes three's walk would draw. The selection pass is run on the page from the
+ * selection data the table wrote (the kernel's addressing: chunks, headers, floats, the share's fields), with the
+ * selection rule's CPU reference (`selectCopy`), and its lists' counts compared with the same sets drawn on their own.
+ */
+import * as THREE from 'three';
+import { MeshStandardNodeMaterial } from 'three/webgpu';
+import { describe, expect, it } from 'vitest';
+import { INSTANCE_FLOATS } from '@thirdlight/project-model';
+
+import { buildGpuCopySet, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
+import { COPY_ROW_FLOATS, selectCopy } from './copy-rows-rule';
+import { NO_OUTPUT, SELECTION_U32 } from './copy-rows-select';
+import { ModelShares } from './copy-share';
+import { LodTuning } from './lod-switch';
+import { InstanceOcclusion } from './occlusion-instances';
+import { wgslRenderer } from './test-wgsl';
+import { ViewCuller } from './view-cull';
+import type { ModelInstance } from './visual';
+
+const MODELS = 30;
+const SETS = 300;
+const COPIES = 20;
+/** The project's LOD tuning, one for every set (as the realization hands its sets). */
+const TUNING = new LodTuning();
+
+/** Each model's pieces, shared by its sets (as a model file's are): two levels of two meshes, sized by the model. */
+const pieces = Array.from({ length: MODELS }, (_, k) => {
+  const s = 1 + k * 0.05;
+  return {
+    material: new MeshStandardNodeMaterial(),
+    levels: [
+      [new THREE.BoxGeometry(2 * s, 2 * s, 2 * s), new THREE.BoxGeometry(s, 4 * s, s)],
+      [new THREE.BoxGeometry(1.6 * s, 1.6 * s, 1.6 * s), new THREE.BoxGeometry(0.8 * s, 3.2 * s, 0.8 * s)],
+    ],
+  };
+});
+
+function template(model: number): ModelInstance {
+  const p = pieces[model]!;
+  const root = new THREE.Group();
+  const lod = new THREE.LOD();
+  p.levels.forEach((geoms, i) => {
+    const level = new THREE.Group();
+    for (const g of geoms) level.add(new THREE.Mesh(g, p.material));
+    lod.addLevel(level, i === 0 ? 0 : 30);
+  });
+  root.add(lod);
+  return { glbRoot: root } as unknown as ModelInstance;
+}
+
+/** `COPIES` copies over the square of side `side` at (x0, z0), turned and scaled by a fixed hash. */
+function scattered(x0: number, z0: number, side: number, seed: number): Float32Array {
+  const f = new Float32Array(COPIES * INSTANCE_FLOATS);
+  const unit = (k: number): number => {
+    const s = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  for (let c = 0; c < COPIES; c += 1) {
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), unit(c * 3 + 2) * 6.28);
+    const sc = 0.6 + unit(c * 5 + 1) * 0.8;
+    f.set([x0 + unit(c * 2) * side, 0, z0 + unit(c * 2 + 1) * side, q.x, q.y, q.z, q.w, sc, sc, sc], c * INSTANCE_FLOATS);
+  }
+  return f;
+}
+
+interface Placed {
+  readonly set: GpuCopySetHandle;
+  readonly model: number;
+}
+
+type Stage = ReturnType<typeof stage>;
+
+/** A scene with the culled table, the view culler and (`shared`) the models' shared draws, as the adapter runs a frame. */
+function stage(shared: boolean) {
+  const scene = new THREE.Scene();
+  const renderer = wgslRenderer();
+  (renderer as unknown as { compute: () => void }).compute = () => undefined;
+  const occ = new InstanceOcclusion(renderer, { drawing: 0, firstPass: () => true });
+  occ.attach(scene);
+  const culler = new ViewCuller();
+  const shares = new ModelShares({
+    place: (root, shown) => {
+      if (shown) {
+        scene.add(root);
+        culler.listed(root);
+      } else {
+        culler.unlisted(root);
+        root.removeFromParent();
+      }
+    },
+    tuningRevision: () => 0,
+  });
+  const placed: Placed[] = [];
+  const drawn = (): THREE.Mesh[] => {
+    const out: THREE.Mesh[] = [];
+    scene.traverseVisible((o) => {
+      if ((o as THREE.Mesh).isMesh === true) out.push(o as THREE.Mesh);
+    });
+    return out;
+  };
+  const holder = (): THREE.Group => {
+    const h = new THREE.Group();
+    scene.add(h);
+    return h;
+  };
+  return {
+    scene,
+    occ,
+    shares,
+    placed,
+    add(model: number, floats: Float32Array, options: GpuCopySetOptions = {}, at: THREE.Object3D = holder()): GpuCopySetHandle {
+      const set = buildGpuCopySet(template(model), floats, floats.length / INSTANCE_FLOATS, `set-${placed.length}`, { chunkSize: 32, tuning: TUNING, ...options });
+      at.add(set.group);
+      culler.listed(set.group);
+      const key = shared ? set.shareKey() : null;
+      const share = key !== null ? shares.join(`m${model}|${key}`, set.member) : null;
+      if (share !== null) set.joinShare(share);
+      // Every set's draws drawn once (as a precompile draws them): each is taken by the table (a shared set at its share's draw).
+      for (const m of share?.meshes ?? set.meshes) m.onBeforeRender(null as never, scene, new THREE.PerspectiveCamera(), m.geometry, pieces[model]!.material, null as never);
+      placed.push({ set, model });
+      return set;
+    },
+    remove(set: GpuCopySetHandle): void {
+      culler.unlisted(set.group);
+      set.dispose();
+    },
+    frame(cam: THREE.Camera): THREE.Mesh[] {
+      scene.updateMatrixWorld(true);
+      cam.updateMatrixWorld(true);
+      culler.update(cam);
+      occ.update([], cam, undefined, culler.view);
+      const view = drawn();
+      for (const m of view) m.onBeforeRender(null as never, scene, cam, m.geometry, (m.material as THREE.Material), null as never);
+      return view;
+    },
+  };
+}
+
+/** One entry the selection pass appended: its list, whether in view (front), the slot written, and where its copy stands in the world. */
+interface Emitted {
+  readonly output: number;
+  readonly front: boolean;
+  readonly slot: number;
+  readonly world: THREE.Vector3;
+  readonly sharedAt: number;
+  readonly copy: number;
+}
+
+/**
+ * The selection pass on the page, from what the table wrote this frame (its data, floats and the pools' copies): per
+ * chunk and copy, its header's fields as the kernel reads them, its level by the CPU reference (fresh state), the
+ * frustum by its sphere, its entries appended to its level's list (and the ungrouped and near lists) with the slot the
+ * kernel writes (the copy plus the share's offset).
+ */
+function selectOnPage(s: Stage): { emitted: Emitted[]; outputs: { level: number; copies: number; rows: number }[] } {
+  const t = (s.occ as unknown as { copyRows: unknown }).copyRows as {
+    data: { array: Uint32Array };
+    floats: { array: Float32Array };
+    uniforms: Record<string, { value: unknown; array?: THREE.Vector4[] }>;
+    frameOutputs: { rows: { level: number; copies: number }[] }[];
+  };
+  const m = ((s.occ as unknown as { pools: { matrices: { array: Float32Array } } }).pools.matrices.array);
+  const d = t.data.array;
+  const f = t.floats.array;
+  const u = t.uniforms;
+  const chunks = u['chunkCount']!.value as number;
+  const headersAt = u['headersAt']!.value as number;
+  const eye = u['eye']!.value as THREE.Vector3;
+  const planes = u['planes']!.array!;
+  const emitted: Emitted[] = [];
+  for (let wg = 0; wg < chunks; wg += 1) {
+    const sel = d[wg * 2]!;
+    const h = headersAt + sel * SELECTION_U32;
+    const copies = d[h]!;
+    const count = d[h + 1]!;
+    const levels = d[h + 3]!;
+    const fo = d[h + 5]!;
+    const outAt = d[h + 6]!;
+    const world = new THREE.Matrix4().fromArray(f, fo);
+    const switches = Array.from({ length: levels }, (_, k) => f[fo + 33 + k]!);
+    for (let c = d[wg * 2 + 1]!; c < Math.min(count, d[wg * 2 + 1]! + 64); c += 1) {
+      const at = (copies + c) * COPY_ROW_FLOATS;
+      const wp = new THREE.Vector3(m[at]!, m[at + 1]!, m[at + 2]!).applyMatrix4(world);
+      const metres = wp.distanceTo(eye);
+      const r = f[fo + 19]! * m[at + 12]! * f[fo + 16]! + f[fo + 20]!;
+      const inView = planes.every((p) => p.x * wp.x + p.y * wp.y + p.z * wp.z + p.w >= -r);
+      const nearReach = f[fo + 21]!;
+      const listing = selectCopy({ switches, culls: false, toDistance: f[fo + 17]!, hysteresis: f[fo + 18]!, worldScale: f[fo + 16]!, density: null, nearReach: nearReach < 0 ? null : nearReach, ungrouped: d[h + 7] !== NO_OUTPUT, levels: switches.map(() => true) }, metres, m[at + 12]!, 0, inView, 0, 0);
+      const emit = (output: number, front: boolean): void => {
+        if (output !== NO_OUTPUT) emitted.push({ output, front, slot: c + d[h + 12]!, world: wp, sharedAt: d[h + 10]!, copy: c });
+      };
+      for (const [level, front] of listing.levels) emit(d[outAt + level]!, front);
+      if (listing.ungrouped !== null) emit(d[h + 7]!, listing.ungrouped);
+      if (listing.near) emit(d[h + 8]!, false);
+    }
+  }
+  const outputs = t.frameOutputs.map((o, i) => ({ level: o.rows[0]?.level ?? -1, copies: emitted.filter((e) => e.output === i).length, rows: o.rows.length }));
+  return { emitted, outputs };
+}
+
+/** Listed copies by level (and in view), summed over the lists. */
+function byLevel(r: ReturnType<typeof selectOnPage>): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const o of r.outputs) out.set(o.level, (out.get(o.level) ?? 0) + o.copies);
+  return out;
+}
+
+/** The view the bench stands at: 30 m up, looking south and a little down over the first tiles. */
+function benchCamera(): THREE.PerspectiveCamera {
+  const cam = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 5000);
+  cam.position.set(0, 30, 140);
+  cam.rotation.set((-12 * Math.PI) / 180, 0, 0);
+  return cam;
+}
+
+/** 300 sets of 30 models (set i of model i % 30): every tenth (30 sets of 3 models) in a field before the camera, the rest far behind it. */
+function populate(s: Stage): void {
+  for (let i = 0; i < SETS; i += 1) {
+    const front = i % 10 === 0;
+    const j = i / 10;
+    const x = front ? -60 + (j % 10) * 12 : ((i % 8) - 4) * 256;
+    const z = front ? -20 + Math.floor(j / 10) * 30 : 300 + (Math.floor(i / 8) % 7) * 256;
+    s.add(i % MODELS, scattered(x, z, front ? 10 : 200, i));
+  }
+}
+
+/** The world place of a shared list's entry as its draw reads it: the share's places (its row's `copies`) at the entry's slot. */
+function sharedPlaceOf(s: Stage, e: Emitted): THREE.Vector3 {
+  const m = (s.occ as unknown as { pools: { matrices: { array: Float32Array } } }).pools.matrices.array;
+  const at = sharedRowAt(s, e);
+  return new THREE.Vector3(m[at]!, m[at + 1]!, m[at + 2]!);
+}
+
+/** Where a shared list's entry's copy row starts in the pools' floats. */
+function sharedRowAt(s: Stage, e: Emitted): number {
+  const t = (s.occ as unknown as { copyRows: { frameOutputs: { rows: { copies: number }[] }[] } }).copyRows;
+  return (t.frameOutputs[e.output]!.rows[0]!.copies + e.slot) * COPY_ROW_FLOATS;
+}
+
+/** The copy's index as a shared draw gives it back (`rowsIndex`: the slot less its set's first, carried by the row's last float). */
+function indexOf(s: Stage, e: Emitted): number {
+  const m = (s.occ as unknown as { pools: { matrices: { array: Float32Array } } }).pools.matrices.array;
+  return e.slot - (m[sharedRowAt(s, e) + 15]! - 1);
+}
+
+describe('instance sets of one model drawn through its shared rows', () => {
+  it('300 sets of 30 models: rows are the distinct (model mesh, level) shown, copies listed per level as drawn alone, each entry at its copy\'s place', () => {
+    const own = stage(false);
+    const shared = stage(true);
+    populate(own);
+    populate(shared);
+    const cam = benchCamera();
+    for (let k = 0; k < 2; k += 1) {
+      own.frame(cam);
+      shared.frame(cam);
+    }
+    const a = own.occ.diagnostics().copies;
+    const b = shared.occ.diagnostics().copies;
+    expect(b.sets).toBe(SETS);
+    expect(b.shared).toBe(SETS);
+    expect(b.models).toBe(MODELS);
+    // Alone: four rows a set listed; shared: four rows a model with a set listed (each model's two levels of two meshes).
+    const listedOwn = a.rows / 4;
+    expect(listedOwn).toBeGreaterThanOrEqual(30);
+    const sel = selectOnPage(shared);
+    const models = new Set(own.placed.filter((p) => p.set.meshes.some((m) => m.visible)).map((p) => p.model));
+    expect(b.rows).toBe(4 * models.size);
+    expect(b.lists).toBe(2 * models.size);
+    expect(b.rows).toBeLessThan(a.rows);
+    // The same copies are listed at each level, in view and not.
+    const alone = selectOnPage(own);
+    expect(byLevel(sel)).toEqual(byLevel(alone));
+    expect(sel.emitted.filter((e) => e.front).length).toBe(alone.emitted.filter((e) => e.front).length);
+    expect(sel.emitted.length).toBeGreaterThan(100);
+    // Every entry of a shared list reads its own copy where it stands (composed with its set's world), its spheres and state there too.
+    for (const e of sel.emitted) {
+      expect(e.sharedAt).not.toBe(NO_OUTPUT);
+      expect(sharedPlaceOf(shared, e).distanceTo(e.world)).toBeLessThan(1e-3);
+      // Its per-copy index (a material's variation) is its own in its set, as drawn alone.
+      expect(indexOf(shared, e)).toBe(e.copy);
+    }
+    // No two copies of a list share a slot.
+    const seen = new Set(sel.emitted.map((e) => `${e.output}:${e.slot}`));
+    expect(seen.size).toBe(sel.emitted.length);
+    // Three's walk draws the shared draws, none of the sets' own meshes.
+    const view = shared.frame(cam);
+    expect(view.length).toBeGreaterThan(0);
+    expect(view.every((m) => m.userData['__tlSharedRows'] === true)).toBe(true);
+    own.occ.dispose();
+    shared.occ.dispose();
+  });
+
+  it('a painted set or one with values of its own keeps its own rows; the others of its model share', () => {
+    const s = stage(true);
+    const cam = benchCamera();
+    const plain = [0, 1, 2].map((i) => s.add(0, scattered(-30 + i * 12, -10, 10, i)));
+    const painted = s.add(0, scattered(10, -10, 10, 7), { paint: { slotOf: () => -1, stream: () => undefined } });
+    expect(painted.shareKey()).toBeNull();
+    s.frame(cam);
+    s.frame(cam);
+    const d = s.occ.diagnostics().copies;
+    expect([d.sets, d.shared, d.models]).toEqual([4, 3, 1]);
+    // The share's four rows and the painted set's own four.
+    expect(d.rows).toBe(8);
+    expect(painted.meshes.some((m) => m.visible)).toBe(true);
+    expect(plain.every((p) => p.meshes.every((m) => !m.visible))).toBe(true);
+    // A script's run-time values on one of them: it leaves the share and draws its own rows from the next frame.
+    plain[1]!.meshes[0]!.userData['__tlMaterialRuntime'] = {};
+    s.frame(cam);
+    s.frame(cam);
+    s.frame(cam);
+    const e = s.occ.diagnostics().copies;
+    expect([e.shared, e.rows]).toEqual([2, 12]);
+    s.occ.dispose();
+  });
+
+  it('a set let go takes only its places; a holder moved has its copies written again where it stands; a holder scaled unevenly leaves', () => {
+    const s = stage(true);
+    const cam = benchCamera();
+    const holders = [0, 1, 2].map(() => {
+      const h = new THREE.Group();
+      s.scene.add(h);
+      return h;
+    });
+    const sets = holders.map((h, i) => s.add(3, scattered(-30 + i * 20, -10, 10, i), {}, h));
+    s.frame(cam);
+    s.frame(cam);
+    const before = selectOnPage(s);
+    const of = (r: ReturnType<typeof selectOnPage>, sharedAt: number): Emitted[] => r.emitted.filter((e) => e.sharedAt === sharedAt);
+    const firsts = [...new Set(before.emitted.map((e) => e.sharedAt))].sort((x, y) => x - y);
+    expect(firsts.length).toBe(3);
+    // The middle set goes: the others' entries and places are as they were, its own are gone.
+    const keep = [firsts[0]!, firsts[2]!];
+    s.remove(sets[1]!);
+    cam.position.x += 0.01;
+    s.frame(cam);
+    s.frame(cam);
+    const after = selectOnPage(s);
+    expect(new Set(after.emitted.map((e) => e.sharedAt))).toEqual(new Set(keep));
+    for (const at of keep) expect(of(after, at).map((e) => e.slot).sort((x, y) => x - y)).toEqual(of(before, at).map((e) => e.slot).sort((x, y) => x - y));
+    expect(s.occ.diagnostics().copies.shared).toBe(2);
+    // A holder moved and turned (rigid, one scale): its copies are written again into the share's frame.
+    holders[0]!.position.set(4, 0, -6);
+    holders[0]!.rotation.set(0, 0.7, 0);
+    holders[0]!.scale.setScalar(1.5);
+    s.frame(cam);
+    s.frame(cam);
+    const moved = selectOnPage(s);
+    expect(moved.emitted.length).toBeGreaterThan(0);
+    for (const e of moved.emitted) expect(sharedPlaceOf(s, e).distanceTo(e.world)).toBeLessThan(1e-3);
+    // A copy written in place (an editor's move) is written again there too.
+    sets[0]!.setCopy(4, [1, 0, -8, 0, 0, 0, 1, 2, 2, 2]);
+    s.frame(cam);
+    s.frame(cam);
+    const edited = selectOnPage(s);
+    expect(edited.emitted.length).toBeGreaterThan(0);
+    for (const e of edited.emitted) expect(sharedPlaceOf(s, e).distanceTo(e.world)).toBeLessThan(1e-3);
+    // Scaled unevenly: it can no longer be written into one frame; it leaves the share and draws its own rows.
+    holders[2]!.scale.set(1, 2, 1);
+    s.frame(cam);
+    s.frame(cam);
+    s.frame(cam);
+    expect(s.occ.diagnostics().copies.shared).toBe(1);
+    expect(sets[2]!.meshes.some((m) => m.visible)).toBe(true);
+    s.occ.dispose();
+  });
+
+  it('a ray through a shared draw is answered by the set it hit, with its copy (`copyOf`)', () => {
+    const s = stage(true);
+    const cam = benchCamera();
+    const sets = [0, 1, 2, 3].map((i) => s.add(5, scattered(-40 + i * 20, -10, 10, 20 + i)));
+    s.frame(cam);
+    s.frame(cam);
+    const shareDraw = s.scene.children.find((o) => o.name.startsWith('share:'))!.children.find((m) => m.visible) as THREE.Mesh;
+    expect(shareDraw).toBeDefined();
+    for (const [k, set] of sets.entries()) {
+      // Straight down onto copy 7 of the set.
+      const box = set.copyBox(7)!;
+      const top = box.getCenter(new THREE.Vector3()).setY(box.max.y + 5);
+      const ray = new THREE.Raycaster(top, new THREE.Vector3(0, -1, 0));
+      const hits = ray.intersectObject(shareDraw, false).sort((x, y) => x.distance - y.distance);
+      expect(hits.length).toBeGreaterThan(0);
+      const h = hits[0]!;
+      expect(h.object).toBe(set.group);
+      // The copy hit (copy 7 or one of its neighbours standing over it) is the set's, where the ray met it.
+      const copy = set.copyOf(h.object, h.instanceId!);
+      expect(copy).not.toBeNull();
+      expect(set.copyBox(copy!)!.expandByScalar(1e-3).containsPoint(h.point)).toBe(true);
+      // No other set answers for that copy.
+      expect(sets.filter((o, j) => j !== k && o.copyOf(h.object, h.instanceId!) !== null).length).toBe(0);
+    }
+    s.occ.dispose();
+  });
+
+  it('sets with impostors share the impostor draw too: far off, the impostor rows are listed and drawn', () => {
+    const s = stage(true);
+    const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 5000);
+    cam.position.set(0, 2, 0);
+    cam.lookAt(0, 2, -1);
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new MeshStandardNodeMaterial());
+    const options = (): GpuCopySetOptions => ({ end: { metresPerSize: 250, min: 15, max: 500, share: 0.2, fadeS: 0.25 }, impostor: { mesh: quad, size: 0.05 }, keepLastLevel: true });
+    const far = [0, 1, 2].map((i) => s.add(8, scattered(-15 + i * 10, -300, 8, i), options()));
+    s.frame(cam);
+    s.frame(cam);
+    const d = s.occ.diagnostics().copies;
+    expect([d.shared, d.models]).toEqual([3, 1]);
+    const view = s.frame(cam);
+    const quadDraws = view.filter((m) => (m.geometry as THREE.InstancedBufferGeometry).getAttribute('position').count === quad.geometry.getAttribute('position').count);
+    expect(quadDraws.length).toBe(1);
+    expect(far.every((f) => f.meshes.every((m) => !m.visible))).toBe(true);
+    const sel = selectOnPage(s);
+    const impostorLevel = Math.max(...sel.outputs.map((o) => o.level));
+    expect(sel.outputs.filter((o) => o.level === impostorLevel).reduce((n, o) => n + o.copies, 0)).toBe(3 * COPIES);
+    s.occ.dispose();
+  });
+});

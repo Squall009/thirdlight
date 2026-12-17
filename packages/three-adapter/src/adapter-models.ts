@@ -42,6 +42,8 @@ export interface AdapterModelsHost {
   repainted(entityId: string): void;
   /** A model's root attached to its entity's node. */
   attached(entityId: string, root: THREE.Object3D): void;
+  /** What a model's shared draws (instance sets of one model) show changed. */
+  sharedChanged?(root: THREE.Object3D): void;
   /** The palette pool characters may be drawn instanced from (null: none). */
   readonly skinPalettes: SkinPalettes | null;
   /** The batch a mesh is drawn through now (absent: no batching). */
@@ -103,6 +105,9 @@ export class AdapterModels {
       ...(host.impostors !== undefined ? { impostors: host.impostors } : {}),
       onRepainted: (entityId: string) => host.repainted(entityId),
       onAttached: (entityId: string, root: THREE.Object3D) => host.attached(entityId, root),
+      // A model's shared draws are a loose object of the scene (no entity of their own).
+      placeShared: (root: THREE.Object3D, shown: boolean) => (shown ? graph.listStatic(root) : graph.unlistStatic(root)),
+      sharedChanged: (root: THREE.Object3D) => host.sharedChanged?.(root),
       skinPalettes: host.skinPalettes,
       ...(host.drawOf !== undefined ? { drawOf: host.drawOf } : {}),
     });

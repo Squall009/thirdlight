@@ -33,6 +33,10 @@
  * Copies keep an identity only where something asks for one: a ray picks a
  * copy, an editor writes one (`setCopies`), the diagnostics count them. Those
  * walk the copies on the page when asked, never per frame.
+ *
+ * A set with nothing of its own (`shareKey`) may draw through its model's
+ * shared draws (`copy-share.ts`): its own meshes then stay hidden in its
+ * entity, culled as ever, and what its cull wants drawn the share draws.
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
@@ -50,6 +54,9 @@ import { CUTAWAY_LAYER } from './cutaway-layer';
 import { BLOCK_FLOATS, COPY_ROW, COPY_TEXEL_FLOATS, COPY_TEXELS, copyDensityAt, copyDensitySteps, copyRank, measureBlock, prepareCopies, writeCopyTexels, type PreparedCopies } from './copies-prepare';
 import { COVER_DRAW_KEY, installCoverPlacement, type CoverPlacement } from './cover-gpu';
 import { COPY_ROW_FLOATS, modelSphereOf, type CopyDrawEnd } from './copy-rows-rule';
+import { rigidUniformScale } from './copy-rows-share';
+import { OWN_DRAW_KEYS, SHARED_ROWS_KEY, type ModelShare, type ShareMember } from './copy-share';
+import { OVERRIDES_KEY, RUNTIME_VALUES_KEY } from './material-graph';
 import { disposeSharingGeometry } from './dispose';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
@@ -266,7 +273,10 @@ export function installGpuCopies(): void {
   addRefreshRule('gpu-copies', (needs, builder) => (drawOf((builder as unknown as { object?: THREE.Object3D | null }).object) !== undefined && !buildDrawsCopyRows(builder) ? refreshOnCopiesChange(needs) : null));
   // A set adopted by the culled-instance table reads its copies as the table's rows (WebGPU); else from its texture.
   setGpuCopyColumns({
-    has: (builder) => drawOf((builder as unknown as { object?: THREE.Object3D | null }).object) !== undefined,
+    has: (builder) => {
+      const o = (builder as unknown as { object?: THREE.Object3D | null }).object;
+      return drawOf(o) !== undefined || o?.userData[SHARED_ROWS_KEY] === true;
+    },
     column: (i) => Fn((builder: NodeBuilder) => (buildDrawsCopyRows(builder) ? rowsColumn(i) : copyColumn(i)))(),
     index: () => Fn((builder: NodeBuilder) => (buildDrawsCopyRows(builder) ? rowsIndex() : copyNodes().slot))(),
   });
@@ -308,6 +318,8 @@ interface SetDraw {
   readonly binding: CopyRowBinding;
   readonly row: CopyRowDraw;
   windKey: string;
+  /** Its cull wants it drawn (shown, or drawn by its share while the set shares). */
+  wanted: boolean;
 }
 
 /** How a copies set is made: an instance set's options, its copies prepared ahead (a worker's), and a shadow-only draw near the eye. */
@@ -372,6 +384,12 @@ export interface GpuCopySetHandle extends BuiltInstanceSet {
    * same material and layout).
    */
   warmDraw(built: Set<string>): WarmDraw;
+  /** What it must share with another set to draw through one model's shared draws (null: it keeps its own rows). */
+  shareKey(): string | null;
+  /** Draw through `share` from now on. */
+  joinShare(share: ModelShare): void;
+  /** The set as a share's member. */
+  readonly member: ShareMember;
 }
 
 const scratchV = new THREE.Vector3();
@@ -437,6 +455,34 @@ export class GpuCopySet {
   private scratch: { near: Float32Array; seen: Uint8Array; ended: Uint8Array; lit: Uint8Array; lo: Int16Array; hi: Int16Array } | null = null;
   /** What the view culler calls once a frame for all of the set's draws. */
   private readonly culler: ViewCullable = { cull: (view) => this.cull(view) };
+  /** The model's shared draws it draws through (null: its own). */
+  private share: ModelShare | null = null;
+  /** The set as its share sees it (`copy-share.ts`). */
+  readonly member: ShareMember = {
+    group: this.group,
+    sourceForShare: () => this.rowsSource,
+    shareDraws: () => this.draws.map((d) => ({ mesh: d.mesh, group: d.part.lod, level: d.part.lod >= 0 ? d.part.level : 0, near: d.near, staticAll: d.list.staticAll, local: d.row.local, bend: d.row.bend })),
+    adoptForShare: (table) => {
+      this.adoptTried = true;
+      if (!table.adoptCopies(this.rowsSource)) return false;
+      this.table = table;
+      this.dirty = true;
+      return true;
+    },
+    leaveShare: () => this.leaveShare(),
+    raycastShared: (raycaster, hits) => {
+      const first = this.draws[0]?.mesh;
+      if (first !== undefined) this.raycastCopies(first.matrixWorld, this.group, raycaster, hits);
+    },
+    windNearest: (i) => {
+      const d = this.draws[i];
+      return d === undefined ? 0 : this.nearestOf(d);
+    },
+    worldSphere: (out) => {
+      const first = this.draws[0]?.mesh;
+      return first === undefined || this.bounds.isEmpty() ? null : out.copy(this.bounds).applyMatrix4(first.matrixWorld);
+    },
+  };
 
   constructor(
     template: ModelInstance,
@@ -562,6 +608,11 @@ export class GpuCopySet {
           return pools;
         } };
       mesh.onBeforeRender = (_r, scene, camera) => {
+        // Drawn through its model's shared draws: its own meshes draw nothing (a precompile's draw of them included).
+        if (this.share !== null) {
+          geometry.instanceCount = 0;
+          return;
+        }
         this.syncWind(entry);
         if (this.table === null && !this.adoptTried) this.adopt(scene);
         if (this.table !== null && binding.row !== null) {
@@ -574,7 +625,7 @@ export class GpuCopySet {
       // A ray picks a copy once, through whichever of the set's own draws is shown (the most detailed level's meshes test it).
       mesh.raycast = near ? () => undefined : (raycaster, hits) => this.raycastFrom(mesh, raycaster, hits);
       this.group.add(mesh);
-      const entry: SetDraw = { mesh, list, part, near, geometry, binding, row, windKey: '' };
+      const entry: SetDraw = { mesh, list, part, near, geometry, binding, row, windKey: '', wanted: false };
       this.draws.push(entry);
     };
     for (const part of this.plan.parts) makeDraw(part, false);
@@ -595,6 +646,9 @@ export class GpuCopySet {
       meshes,
       get copiesVersion() {
         return set.revision;
+      },
+      get share() {
+        return set.share?.rows ?? null;
       },
       writeCopies: (target, at) => {
         const presence = set.options.presence;
@@ -641,10 +695,12 @@ export class GpuCopySet {
       shown: () => {
         const was = set.culledSinceAsked;
         set.culledSinceAsked = false;
+        // Out of the scene: what it wanted of its share is withdrawn (its own meshes left with it).
+        if (!was && set.share !== null) for (const d of set.draws) set.setWanted(d, false);
         return !set.disposed && was;
       },
       // A set none of whose draws any pass needs now keeps its places but is not listed (its copies are not picked).
-      drawn: () => set.draws.some((d) => d.mesh.visible),
+      drawn: () => set.draws.some((d) => d.wanted),
       released: () => set.unadopt(),
     };
   }
@@ -670,6 +726,11 @@ export class GpuCopySet {
   /** The table let the set go (disposed): its draws draw from its lists again (their programs built again). */
   private unadopt(): void {
     if (this.table === null) return;
+    if (this.share !== null) {
+      // Taken through its share: nothing of its own draws was made a row; it draws its own meshes from now on.
+      this.leaveShare(false);
+      return;
+    }
     this.table = null;
     this.adoptTried = false;
     for (const d of this.draws) {
@@ -791,8 +852,15 @@ export class GpuCopySet {
     const first = this.draws[0]?.mesh;
     if (first === undefined) return false;
     const w = first.matrixWorld.elements;
-    let same = !this.dirty && view === this.view && view.stamp === this.stamp && this.tuning.revision === this.tuningRevision;
-    for (let k = 0; k < 16 && same; k += 1) if (this.world[k] !== w[k]) same = false;
+    let moved = false;
+    for (let k = 0; k < 16 && !moved; k += 1) if (this.world[k] !== w[k]) moved = true;
+    if (this.share !== null) {
+      this.share.culled(view);
+      // Values of its own now (a script's, a material copy), or a holder no longer rigid with one scale: its own rows.
+      if (ownValuesOf(this.draws, this.share) || (moved && rigidUniformScale(w) === null)) this.leaveShare();
+      else if (moved) this.share.touched();
+    }
+    const same = !moved && !this.dirty && view === this.view && view.stamp === this.stamp && this.tuning.revision === this.tuningRevision;
     if (same) return false;
     this.view = view;
     this.stamp = view.stamp;
@@ -819,7 +887,7 @@ export class GpuCopySet {
         list.nView = list.nCand = list.nAll = 0;
         list.copiesInView = 0;
       }
-      for (const d of this.draws) d.mesh.visible = false;
+      for (const d of this.draws) this.setWanted(d, false);
       return false;
     }
     const perCopy = this.perCopy;
@@ -895,7 +963,10 @@ export class GpuCopySet {
         const now = performance.now();
         if (anySeen) list.shownUntil = now + COPY_ROW_SHOWN_MS;
         if (anyLit) list.castUntil = now + COPY_ROW_SHOWN_MS;
-        const counted = this.draws.some((d) => d.list === list && d.binding.row !== null && d.binding.row.output.front + d.binding.row.output.back > 0);
+        const counted = this.draws.some((d, i) => {
+          const r = this.share !== null ? this.share.rowFor(i) : d.binding.row;
+          return d.list === list && r !== null && r.output.front + r.output.back > 0;
+        });
         list.nView = seenAny && (anySeen || counted || now < list.shownUntil) ? 1 : 0;
         list.nCand = litAny && (anyLit || counted || now < list.castUntil) ? 1 : 0;
         list.nAll = list.staticAll ? nb : list.nCand;
@@ -926,8 +997,54 @@ export class GpuCopySet {
     // A draw no pass needs leaves three's walks: the view needs it while it sees one of its blocks; one that casts is
     // needed by the shadow cameras too (they draw casters off screen: as table rows, those where the key light's maps
     // take casters; drawn by the vertex stage, every candidate, and every block for a cached static map).
-    for (const d of this.draws) d.mesh.visible = d.list.nView > 0 || (d.mesh.castShadow && (d.list.nCand > 0 || (!rows && d.list.staticAll && d.list.nAll > 0)));
+    for (const d of this.draws) this.setWanted(d, d.list.nView > 0 || (d.mesh.castShadow && (d.list.nCand > 0 || (!rows && d.list.staticAll && d.list.nAll > 0))));
     return changed;
+  }
+
+  /** Whether draw `d` is wanted: shown itself, or (sharing) drawn by its share. */
+  private setWanted(d: SetDraw, on: boolean): void {
+    d.wanted = on;
+    if (this.share === null) {
+      d.mesh.visible = on;
+      return;
+    }
+    d.mesh.visible = false;
+    this.share.want(this.member, this.draws.indexOf(d), on);
+  }
+
+  /**
+   * What it must have in common with another set to draw through the same shared draws (null: it has something of
+   * its own and keeps its own rows). Asked once its entity's flags are on its meshes.
+   */
+  shareKey(): string | null {
+    return this.options.paint !== undefined ? null : shareKeyOf(this.draws, [JSON.stringify(this.plan.groups.map((g) => [g.distances, g.culls])), String(this.options.bendAway ?? INTERACTOR_DEFAULTS.ruleBend), String(this.options.shadowDistance ?? ''), JSON.stringify(this.endBand), String(idOf(this.tuning))]);
+  }
+
+  /** Draw through `share` from now on (its own meshes stay hidden in its entity). */
+  joinShare(share: ModelShare): void {
+    if (this.share !== null || this.disposed) return;
+    // Taken as rows of its own already: let go first (it is taken again through the share).
+    if (this.table !== null) {
+      this.table.forgetCopies(this.rowsSource);
+      this.unadopt();
+    }
+    this.share = share;
+    share.add(this.member);
+    for (const d of this.draws) this.setWanted(d, d.wanted);
+    this.dirty = true;
+  }
+
+  /** It leaves its share and draws its own meshes (taken as rows of its own at its next draw); `forget`: the table still holds it. */
+  leaveShare(forget = true): void {
+    const s = this.share;
+    if (s === null) return;
+    if (forget) this.table?.forgetCopies(this.rowsSource);
+    this.table = null;
+    this.share = null;
+    this.adoptTried = false;
+    for (const d of this.draws) d.mesh.visible = d.wanted;
+    this.dirty = true;
+    s.remove(this.member);
   }
 
   /**
@@ -1037,6 +1154,7 @@ export class GpuCopySet {
     // A copy's new scale may bring a level nearer than the wind's reach.
     for (const d of this.draws) d.windKey = '';
     this.updateBounds();
+    this.share?.touched();
     if (this.options.moved !== undefined && spheres.length > 0) this.options.moved(spheres);
   }
 
@@ -1053,6 +1171,12 @@ export class GpuCopySet {
     const key = windKeyOf(d.mesh, this.tuning.revision, ws);
     if (d.windKey === key) return;
     d.windKey = key;
+    syncWindStill(d.mesh, this.nearestOf(d));
+  }
+
+  /** How near the eye a copy drawn by `d` comes at its level (m; 0: no switch distance, always within the wind's reach). */
+  private nearestOf(d: SetDraw): number {
+    const ws = maxScaleOf(d.mesh.matrixWorld.elements);
     const group = d.near ? -1 : d.part.lod;
     const switchAt = group >= 0 ? (this.plan.groups[group]?.distances[d.part.level] ?? 0) : 0;
     let nearest = 0;
@@ -1072,7 +1196,7 @@ export class GpuCopySet {
       if (!this.perCopy) for (let o = 0; o < p.blocks.length; o += BLOCK_FLOATS) radius = Math.max(radius, p.blocks[o + 3]!);
       if (Number.isFinite(lo)) nearest = levelNearestMetres({ switchAt, smallestScale: lo * ws, largestScale: hi * ws, modelReach: this.reach, slack: radius * ws }, this.tuning.bias, this.tuning.hysteresis);
     }
-    syncWindStill(d.mesh, nearest);
+    return nearest;
   }
 
   /** Block `b`'s world sphere (with the model's reach) pushed onto `out`. */
@@ -1103,7 +1227,8 @@ export class GpuCopySet {
   }
 
   copyOf(mesh: THREE.Object3D, instanceId: number): number | null {
-    return this.draws.some((d) => d.mesh === mesh) && instanceId >= 0 && instanceId < this.prepared.count ? instanceId : null;
+    // A hit through its model's shared draws carries its group.
+    return (mesh === this.group || this.draws.some((d) => d.mesh === mesh)) && instanceId >= 0 && instanceId < this.prepared.count ? instanceId : null;
   }
 
   copyBox(index: number): THREE.Box3 | null {
@@ -1131,25 +1256,30 @@ export class GpuCopySet {
     const own = this.draws.filter((d) => !d.near);
     const answer = own.find((d) => d.mesh.visible)?.mesh ?? own[0]?.mesh;
     if (mesh !== answer) return;
+    this.raycastCopies(mesh.matrixWorld, mesh, raycaster, hits);
+  }
+
+  /** Every copy (placed by `world`) the ray hits, as hits on `object` with the copy's index. */
+  private raycastCopies(world: THREE.Matrix4, object: THREE.Object3D, raycaster: THREE.Raycaster, hits: THREE.Intersection[]): void {
     const p = this.prepared;
     const found: THREE.Intersection[] = [];
-    const ws = maxScaleOf(mesh.matrixWorld.elements);
+    const ws = maxScaleOf(world.elements);
     const parts = this.plan.parts.filter((part) => part.lod < 0 || part.level === 0);
     const probes = parts.map((part) => new THREE.Mesh(part.mesh.geometry, part.mesh.material));
     for (let copy = 0; copy < p.count; copy += 1) {
       const t = this.slotOf[copy]! * COPY_TEXEL_FLOATS;
       const s = Math.max(Math.abs(p.texels[t + 8]!), Math.abs(p.texels[t + 9]!), Math.abs(p.texels[t + 10]!));
       if (s === 0) continue;
-      scratchV.set(p.texels[t]!, p.texels[t + 1]!, p.texels[t + 2]!).applyMatrix4(mesh.matrixWorld);
+      scratchV.set(p.texels[t]!, p.texels[t + 1]!, p.texels[t + 2]!).applyMatrix4(world);
       const r = this.reach * s * ws;
       if (raycaster.ray.distanceSqToPoint(scratchV) > r * r) continue;
       this.copyMatrix(copy, scratchM);
       parts.forEach((part, k) => {
         const probe = probes[k]!;
-        probe.matrixWorld.multiplyMatrices(mesh.matrixWorld, scratchM).multiply(part.local);
+        probe.matrixWorld.multiplyMatrices(world, scratchM).multiply(part.local);
         found.length = 0;
         probe.raycast(raycaster, found);
-        for (const h of found) hits.push({ ...h, object: mesh, instanceId: copy });
+        for (const h of found) hits.push({ ...h, object, instanceId: copy });
       });
     }
   }
@@ -1248,6 +1378,7 @@ export class GpuCopySet {
 
   dispose(): void {
     if (this.disposed) return;
+    this.leaveShare();
     this.disposed = true;
     this.table?.forgetCopies(this.rowsSource);
     this.table = null;
@@ -1288,6 +1419,50 @@ export function buildGpuCopySet(template: ModelInstance, floats: Float32Array, c
     copyBox: (i) => set.copyBox(i),
     stats: () => set.stats(),
     warmDraw: (built) => set.warmDraw(built),
+    shareKey: () => set.shareKey(),
+    joinShare: (share) => set.joinShare(share),
+    member: set.member,
     dispose: () => set.dispose(),
   };
+}
+
+/** Whether one of a shared set's draws holds values of its own now (a script's run-time values, per-object parameters, another material than its share's). */
+function ownValuesOf(draws: readonly SetDraw[], share: ModelShare): boolean {
+  for (let i = 0; i < draws.length; i += 1) {
+    const m = draws[i]!.mesh;
+    if (m.userData[RUNTIME_VALUES_KEY] !== undefined || m.userData[OVERRIDES_KEY] !== undefined || m.material !== share.materialOf(i)) return true;
+  }
+  return false;
+}
+
+/**
+ * A set's share key (`GpuCopySet.shareKey`): `head` (its levels, bend, near shadows, end, LOD tuning), then each draw's
+ * geometry, materials, shadow flags, layers, render order, level and place in the model, and the values set on its
+ * mesh as its entity was attached (render marks); null when a draw holds a value of its own (a script's, a paint
+ * stream, a lightmap: an object).
+ */
+function shareKeyOf(draws: readonly SetDraw[], head: string[]): string | null {
+  if (draws.length === 0) return null;
+  const out = head;
+  for (const d of draws) {
+    const m = d.mesh;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    out.push(`${d.part.mesh.geometry.uuid}|${mats.map((x) => x.uuid).join(',')}|${m.castShadow ? 1 : 0}${m.receiveShadow ? 1 : 0}|${m.layers.mask}|${m.renderOrder}|${d.near ? 1 : 0}|${d.part.lod}:${d.part.level}|${d.part.local.elements.join(',')}`);
+    for (const k of Object.keys(m.userData).sort()) {
+      if (OWN_DRAW_KEYS.has(k) || k === GPU_COPIES_KEY) continue;
+      const v: unknown = m.userData[k];
+      if ((typeof v === 'object' && v !== null) || typeof v === 'function') return null;
+      out.push(`${k}=${String(v)}`);
+    }
+  }
+  return out.join('\n');
+}
+
+/** Small stable ids for a share's key (objects with no id of their own). */
+const shareIds = new WeakMap<object, number>();
+let nextShareId = 1;
+function idOf(o: object): number {
+  let id = shareIds.get(o);
+  if (id === undefined) shareIds.set(o, (id = nextShareId++));
+  return id;
 }
