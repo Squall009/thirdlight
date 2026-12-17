@@ -33,6 +33,8 @@ export interface AdapterModelsHost {
   entityMaterialParams(entityId: string): ReturnType<typeof import('./entity-refs').materialParamsOf>;
   /** Where an instance set's copies end by their size now (null: no end). */
   instanceEnd(entityId: string): CopyBandEnd | null;
+  /** What an instance set's end depends on, changing whenever `instanceEnd` may answer otherwise. */
+  instanceEndStamp(entityId: string): number;
   /** Whether an entity or one above it is moved by a component of its own. */
   movesByItself(entityId: string): boolean;
   /** The page's impostors, for sets with `impostorSize` (absent: those sets keep their meshes). */
@@ -104,6 +106,7 @@ export class AdapterModels {
       lodTuning: graph.lodTuning,
       copiesMoved: (spheres) => host.copiesMoved(spheres),
       instanceEnd: (entityId) => host.instanceEnd(entityId),
+      instanceEndStamp: (entityId) => host.instanceEndStamp(entityId),
       movesByItself: (entityId) => host.movesByItself(entityId),
       ...(host.impostors !== undefined ? { impostors: host.impostors } : {}),
       onRepainted: (entityId: string) => host.repainted(entityId),

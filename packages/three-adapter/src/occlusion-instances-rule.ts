@@ -149,6 +149,12 @@ export class RangeAllocator {
     }
   }
 
+  /** The end of the last range in use (0: none): what a pass over every place in use must cover. */
+  usedEnd(): number {
+    const last = this.free.at(-1);
+    return last !== undefined && last.start + last.size === this.size ? last.start : this.size;
+  }
+
   /** Copies free in all. */
   freeCopies(): number {
     return this.free.reduce((s, f) => s + f.size, 0);

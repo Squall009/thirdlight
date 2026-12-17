@@ -7,12 +7,12 @@
  */
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 
 import { buildGpuCopySet, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
 import { COPY_ROW_FLOATS, selectCopy } from './copy-rows-rule';
-import { NO_OUTPUT, SELECTION_U32 } from './copy-rows-select';
+import { NO_OUTPUT } from './copy-rows-select';
 import { ModelShares } from './copy-share';
 import { LodTuning } from './lod-switch';
 import { InstanceOcclusion } from './occlusion-instances';
@@ -114,6 +114,7 @@ function stage(shared: boolean, warm?: (d: WarmDraw) => void) {
     scene,
     occ,
     shares,
+    culler,
     placed,
     add(model: number, floats: Float32Array, options: GpuCopySetOptions = {}, at: THREE.Object3D = holder(), far = 30): GpuCopySetHandle {
       const set = buildGpuCopySet(template(model, far), floats, floats.length / INSTANCE_FLOATS, `set-${placed.length}`, { chunkSize: 32, tuning: TUNING, ...options });
@@ -165,7 +166,7 @@ function selectOnPage(s: Stage): { emitted: Emitted[]; outputs: { level: number;
     data: { array: Uint32Array };
     floats: { array: Float32Array };
     uniforms: Record<string, { value: unknown; array?: THREE.Vector4[] }>;
-    frameOutputs: { rows: { level: number; copies: number }[] }[];
+    frameOutputs: { index: number; rows: { level: number; copies: number }[] }[];
   };
   const m = ((s.occ as unknown as { pools: { matrices: { array: Float32Array } } }).pools.matrices.array);
   const d = t.data.array;
@@ -177,8 +178,8 @@ function selectOnPage(s: Stage): { emitted: Emitted[]; outputs: { level: number;
   const planes = u['planes']!.array!;
   const emitted: Emitted[] = [];
   for (let wg = 0; wg < chunks; wg += 1) {
-    const sel = d[wg * 2]!;
-    const h = headersAt + sel * SELECTION_U32;
+    // A chunk names its selection's header past `headersAt` (a chunk of no set: the empty header, no copies).
+    const h = headersAt + d[wg * 2]!;
     const copies = d[h]!;
     const count = d[h + 1]!;
     const levels = d[h + 3]!;
@@ -202,7 +203,7 @@ function selectOnPage(s: Stage): { emitted: Emitted[]; outputs: { level: number;
       if (listing.near) emit(d[h + 8]!, false);
     }
   }
-  const outputs = t.frameOutputs.map((o, i) => ({ level: o.rows[0]?.level ?? -1, copies: emitted.filter((e) => e.output === i).length, rows: o.rows.length }));
+  const outputs = t.frameOutputs.map((o) => ({ level: o.rows[0]?.level ?? -1, copies: emitted.filter((e) => e.output === o.index).length, rows: o.rows.length }));
   return { emitted, outputs };
 }
 
@@ -241,8 +242,8 @@ function sharedPlaceOf(s: Stage, e: Emitted): THREE.Vector3 {
 
 /** Where a shared list's entry's copy row starts in the pools' floats. */
 function sharedRowAt(s: Stage, e: Emitted): number {
-  const t = (s.occ as unknown as { copyRows: { frameOutputs: { rows: { copies: number }[] }[] } }).copyRows;
-  return (t.frameOutputs[e.output]!.rows[0]!.copies + e.slot) * COPY_ROW_FLOATS;
+  const t = (s.occ as unknown as { copyRows: { frameOutputs: { index: number; rows: { copies: number }[] }[] } }).copyRows;
+  return (t.frameOutputs.find((o) => o.index === e.output)!.rows[0]!.copies + e.slot) * COPY_ROW_FLOATS;
 }
 
 /** The copy's index as a shared draw gives it back (`rowsIndex`: the slot less its set's first, carried by the row's last float). */
@@ -610,5 +611,85 @@ describe('instance sets of one model drawn through its shared rows', () => {
     shares.dispose();
     expect(sets.every(own)).toBe(true);
     occ.dispose();
+  });
+});
+
+describe('a set\'s cull as the view moves (its share of the page\'s work)', () => {
+  it('asks its end only when what the end reads changed: none on a still or moving view', () => {
+    const s = stage(false);
+    const band = { metresPerSize: 40, min: 20, max: 400, share: 0.1, fadeS: 0.5 };
+    let asked = 0;
+    const stamps = Array.from({ length: 12 }, () => 1);
+    for (let i = 0; i < 12; i += 1) {
+      s.add(i % MODELS, scattered(-60 + i * 10, -20, 10, i), {
+        endOf: () => {
+          asked += 1;
+          return band;
+        },
+        endStamp: () => stamps[i]!,
+      });
+    }
+    const cam = benchCamera();
+    const frame = (): number => {
+      asked = 0;
+      s.frame(cam);
+      return asked;
+    };
+    expect(frame()).toBe(12);
+    expect(frame()).toBe(0);
+    for (let k = 0; k < 5; k += 1) {
+      cam.position.x += 3;
+      expect(frame()).toBe(0);
+    }
+    // Two sets' scenes changed (their stamps): those two ask again.
+    stamps[3] = 2;
+    stamps[5] = 7;
+    expect(frame()).toBe(2);
+    expect(frame()).toBe(0);
+    s.occ.dispose();
+  });
+
+  it('tests its blocks against the view only where the set\'s sphere crosses it: a set wholly in view tests none on a moving view', () => {
+    const s = stage(false);
+    // Ten small sets well inside the view, one spread far across its left edge.
+    for (let i = 0; i < 10; i += 1) s.add(i, scattered(-30 + i * 6, 0, 4, i));
+    const wide = s.add(10, scattered(-600, -100, 1200, 99));
+    const cam = benchCamera();
+    s.frame(cam);
+    const side = vi.spyOn(s.culler.view, 'side');
+    const counts: number[] = [];
+    for (let k = 0; k < 4; k += 1) {
+      cam.position.x += 0.5;
+      side.mockClear();
+      s.frame(cam);
+      counts.push(side.mock.calls.length);
+    }
+    const blocks = wide.chunks;
+    expect(blocks).toBeGreaterThan(1);
+    // Each set one test of its sphere a frame; only the wide one tests its blocks.
+    for (const n of counts) expect(n).toBe(11 + blocks);
+    // Every set in view is listed (two levels of two meshes: four rows each).
+    expect(s.occ.diagnostics().copies.rows).toBe(4 * 11);
+    side.mockRestore();
+    s.occ.dispose();
+  });
+
+  it('a caster behind the camera is still listed where the key light\'s maps take casters, and only there', () => {
+    const rowsFor = (across: number, casts: boolean): number => {
+      const s = stage(false);
+      const set = s.add(0, scattered(-10, 190, 20, 1));
+      for (const m of set.meshes) m.castShadow = casts;
+      // The key light straight down over the eye: the set lies about 60 m across it.
+      s.culler.view.setShadowCover({ point: [0, 30, 140], direction: [0, -1, 0], across });
+      const cam = benchCamera();
+      s.frame(cam);
+      s.frame(cam);
+      const rows = s.occ.diagnostics().copies.rows;
+      s.occ.dispose();
+      return rows;
+    };
+    expect(rowsFor(120, true)).toBeGreaterThan(0);
+    expect(rowsFor(10, true)).toBe(0);
+    expect(rowsFor(120, false)).toBe(0);
   });
 });

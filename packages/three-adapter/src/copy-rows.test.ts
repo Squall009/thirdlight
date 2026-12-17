@@ -159,6 +159,18 @@ function host(): CopyRowsHost {
 
 const LAYOUT = { stride: 12, argsStride: 15, argsOther: 10, flagSelected: 32, outputField: 7 };
 
+/** The table's selection data as the pass reads it: the data, where the headers and the lists' places start. */
+function dataOf(table: CopyRowsTable): { d: Uint32Array; f: Float32Array; headers: number; outs: number } {
+  const t = table as unknown as { data: StorageBufferAttribute; floats: StorageBufferAttribute; layoutAt: { headers: number; outs: number } };
+  return { d: t.data.array as Uint32Array, f: t.floats.array as Float32Array, headers: t.layoutAt.headers, outs: t.layoutAt.outs };
+}
+
+/** Where chunk `i` names its selection's header (absolute in the data). */
+function headerOfChunk(table: CopyRowsTable, i: number): number {
+  const { d, headers } = dataOf(table);
+  return headers + d[i * 2]!;
+}
+
 describe('a set of copies as the table rows', () => {
   it('gives every list a place, its first mesh the compaction (the others share it), and writes the selection data', () => {
     const computes: unknown[] = [];
@@ -188,28 +200,109 @@ describe('a set of copies as the table rows', () => {
     table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 16), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 16), 1) }, 0);
     expect(table.ran).toBe(true);
     expect(computes.length).toBe(1);
-    // The data: a chunk per 64 copies (2 + 2), then each selection's header, its level outputs and the lists.
-    const data = (table as unknown as { data: StorageBufferAttribute }).data.array as Uint32Array;
-    expect([...data.subarray(0, 8)]).toEqual([0, 0, 0, 64, 1, 0, 1, 64]);
-    const headers = 8;
-    expect([...data.subarray(headers, headers + SELECTION_U32)]).toEqual([copiesA, 100, copiesA, 3, 0, 0, headers + 2 * SELECTION_U32, NO_OUTPUT, 3, NO_OUTPUT, NO_OUTPUT, NO_OUTPUT, 0]);
-    expect([...data.subarray(headers + 2 * SELECTION_U32, headers + 2 * SELECTION_U32 + 5)]).toEqual([0, 1, 2, 4, 5]);
-    // A set whose blocks pick one level each (not per copy): its blocks' levels follow the lists, block-major.
+    // The data: a chunk per 64 copies (2 + 2), each naming its set's header; each set's headers, its level outputs after them.
+    const { d: data, outs } = dataOf(table);
+    const hA = headerOfChunk(table, 0);
+    const hB = headerOfChunk(table, 2);
+    expect([data[1], data[3], data[5], data[7]]).toEqual([0, 64, 0, 64]);
+    expect(headerOfChunk(table, 1)).toBe(hA);
+    expect(headerOfChunk(table, 3)).toBe(hB);
+    const nearA = rows.find((r) => r.otherOnly)!.output.index;
+    expect([...data.subarray(hA, hA + SELECTION_U32)]).toEqual([copiesA, 100, copiesA, 3, 0, 0, hA + SELECTION_U32, NO_OUTPUT, nearA, NO_OUTPUT, NO_OUTPUT, NO_OUTPUT, 0]);
+    const levelsA = [0, 1, 2].map((l) => rows.find((r) => r.copies === copiesA && r.level === l)!.output.index);
+    expect([...data.subarray(hA + SELECTION_U32, hA + SELECTION_U32 + 3)]).toEqual(levelsA);
+    expect([...data.subarray(hB + SELECTION_U32, hB + SELECTION_U32 + 2)]).toEqual([0, 1].map((l) => rows.find((r) => r.copies !== copiesA && r.level === l)!.output.index));
+    // Each list's place and capacity at its slot.
+    for (const r of rows) expect([data[outs + r.output.index * 2], data[outs + r.output.index * 2 + 1]]).toEqual([r.base, r.output.cap]);
+    // A set whose blocks pick one level each (not per copy): its blocks' levels after its level outputs, block-major.
     const levels = Int16Array.from([1, 0, -1]);
     (b as { blockLevels: () => Int16Array | null }).blockLevels = () => levels;
     rows.length = 0;
     table.list(rows as unknown[], () => true);
     table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 16), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 16), 1) }, 0);
-    const d2 = (table as unknown as { data: StorageBufferAttribute }).data.array as Uint32Array;
-    const outsEnd = headers + 2 * SELECTION_U32 + 5 + 6 * 2;
-    expect(d2[headers + SELECTION_U32 + 9]).toBe(outsEnd);
-    expect([...d2.subarray(outsEnd, outsEnd + 3)]).toEqual([1, 0, 0]);
+    const d2 = dataOf(table).d;
+    const hB2 = headerOfChunk(table, 2);
+    const blocksAt = hB2 + SELECTION_U32 + 2;
+    expect(d2[hB2 + 9]).toBe(blocksAt);
+    expect([...d2.subarray(blocksAt, blocksAt + 3)]).toEqual([1, 0, 0]);
     // A set no longer shown gives its places back.
     (b as { shown: () => boolean }).shown = () => false;
     const before = rows.length;
     rows.length = 0;
     table.list(rows as unknown[], () => true);
     expect(rows.length).toBe(before - 4);
+  });
+
+  it('keeps each set\'s selection data at places of its own for its life: a still frame writes none, a set leaving rewrites only its own, a moved holder only its parameters, a freed place is used again', () => {
+    const table = new CopyRowsTable({ compute: () => undefined, getArrayBufferAsync: () => new Promise(() => undefined) } as never, host(), LAYOUT);
+    const srcs = [source(100, 3, true), source(70, 2, false), source(130, 2, false)];
+    for (const src of srcs) table.adopt(src);
+    const view = new CullView();
+    const cam = new THREE.PerspectiveCamera();
+    cam.updateMatrixWorld(true);
+    view.set(cam);
+    let rows: CopyRow[] = [];
+    const frame = (): { data: number; floats: number } => {
+      rows = [];
+      table.list(rows as unknown[], () => true);
+      table.writeCopies();
+      table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 32), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 32), 1) }, 0);
+      return table.diagnostics().selectionWrites;
+    };
+    type Places = { chunkAt: number; headAt: number; headN: number; floatAt: number; floatN: number };
+    const place = (src: CopyRowsSource): Places => {
+      const p = (table as unknown as { sets: Map<CopyRowsSource, Places> }).sets.get(src)!;
+      return { chunkAt: p.chunkAt, headAt: p.headAt, headN: p.headN, floatAt: p.floatAt, floatN: p.floatN };
+    };
+    const snap = (): { d: Uint32Array; f: Float32Array } => {
+      const { d, f } = dataOf(table);
+      return { d: d.slice(), f: f.slice() };
+    };
+    const changedAt = (was: ArrayLike<number>, now: ArrayLike<number>): number[] => Array.from({ length: now.length }, (_, i) => i).filter((i) => was[i] !== now[i]);
+    const first = frame();
+    expect(first.data).toBeGreaterThan(0);
+    expect(first.floats).toBeGreaterThan(0);
+    // A still frame: nothing written.
+    expect(frame()).toEqual({ data: 0, floats: 0 });
+    // The slots of a set's lists (its rows share its copies' first place).
+    const indexOf = (src: CopyRowsSource): number[] => {
+      const copies = rows.find((x) => x.mesh === src.meshes[0]!.mesh)!.copies;
+      return rows.filter((r) => r.copies === copies).map((r) => r.output.index);
+    };
+    const listsA = indexOf(srcs[0]!);
+    const listsC = indexOf(srcs[2]!);
+    // The middle set leaves (no longer shown): only its own chunks are written (they name no set now), no parameters.
+    const b = place(srcs[1]!);
+    let was = snap();
+    (srcs[1] as { shown: () => boolean }).shown = () => false;
+    const left = frame();
+    expect(left.floats).toBe(0);
+    expect(left.data).toBeGreaterThan(0);
+    const at = changedAt(was.d, dataOf(table).d);
+    expect(at.length).toBe(left.data);
+    for (const i of at) expect(i >= b.chunkAt * 2 && i < (b.chunkAt + 2) * 2).toBe(true);
+    // The others' chunks, headers and lists stay where they were.
+    for (const src of [srcs[0]!, srcs[2]!]) expect(dataOf(table).d[place(src).chunkAt * 2]).toBe(place(src).headAt);
+    expect([indexOf(srcs[0]!), indexOf(srcs[2]!)]).toEqual([listsA, listsC]);
+    // Back again: at its own places.
+    (srcs[1] as { shown: () => boolean }).shown = () => true;
+    frame();
+    expect(place(srcs[1]!)).toEqual(b);
+    expect(frame()).toEqual({ data: 0, floats: 0 });
+    // Its holder moved: only its parameters, at its own place.
+    was = snap();
+    srcs[2]!.world.makeTranslation(5, 0, 0);
+    const moved = frame();
+    expect(moved.data).toBe(0);
+    expect(moved.floats).toBeGreaterThan(0);
+    const c = place(srcs[2]!);
+    for (const i of changedAt(was.f, dataOf(table).f)) expect(i >= c.floatAt && i < c.floatAt + c.floatN).toBe(true);
+    // A set let go: a set of the same shape taken after it gets its places.
+    table.forget(srcs[1]!);
+    const d = source(70, 2, false);
+    table.adopt(d);
+    frame();
+    expect(place(d)).toEqual(b);
   });
 
   it('runs its pick only while something it reads changes (a still view keeps the last lists once fades are done)', () => {
@@ -265,13 +358,11 @@ describe('a set of copies as the table rows', () => {
     cam.updateMatrixWorld(true);
     view.set(cam);
     table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 16), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 16), 1) }, 0);
-    const data = (table as unknown as { data: StorageBufferAttribute }).data.array as Uint32Array;
-    // Chunks: 1 of the copies, 2 of the cover's points; then the headers (flags at 4, floats at 5).
-    const headers = 3 * 2;
-    expect(data[headers + 4]).toBe(0);
-    expect(data[headers + SELECTION_U32 + 4]).toBe(SELECT_COVER);
-    const floats = (table as unknown as { floats: StorageBufferAttribute }).floats.array as Float32Array;
-    const f = data[headers + SELECTION_U32 + 5]!;
+    const { d: data, f: floats } = dataOf(table);
+    // Chunks: 1 of the copies, 2 of the cover's points, each naming its set's header (flags at 4, floats at 5).
+    expect(data[headerOfChunk(table, 0) + 4]).toBe(0);
+    expect(data[headerOfChunk(table, 1) + 4]).toBe(SELECT_COVER);
+    const f = data[headerOfChunk(table, 1) + 5]!;
     expect([...floats.subarray(f + 22, f + 25)].map((v) => Math.round(v * 100) / 100)).toEqual([21, 80, 0.1]);
     // Then the model's sphere centre (its radius at 19).
     expect([floats[f + 19], ...floats.subarray(f + 25, f + 28)]).toEqual([1, 0.25, 0.5, -0.75]);
@@ -307,10 +398,8 @@ describe('a set of copies as the table rows', () => {
     view.set(cam);
     table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 128), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 128), 1) }, 0);
     // Its selection header says 30 levels, so the pass picks no level past the state's bits.
-    const data = (table as unknown as { data: StorageBufferAttribute }).data.array as Uint32Array;
-    // One chunk of copies a set (two words each), then the headers.
-    const headers = 2 * 2;
-    expect(data[headers + 3]).toBe(COPY_STATE_LEVELS);
+    // The long set's one chunk names its header.
+    expect(dataOf(table).d[headerOfChunk(table, 0) + 3]).toBe(COPY_STATE_LEVELS);
     // The state the pass writes: the level clamped to the selection's and masked to its bits, as `packCopyState`.
     const k = (table as unknown as { kernels: { select: unknown } }).kernels;
     const wgsl = computeWgsl(k.select);

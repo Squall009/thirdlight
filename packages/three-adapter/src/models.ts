@@ -308,6 +308,8 @@ export interface ModelsRealizationContext {
   readonly copiesMoved?: (spheres: readonly number[]) => void;
   /** Where an instance set's copies end by their size now (its scene's voxel world's draw distances; null: no end). */
   readonly instanceEnd?: (entityId: string) => CopyBandEnd | null;
+  /** What an instance set's end depends on: a number that changes whenever `instanceEnd` may answer otherwise (absent: asked every cull). */
+  readonly instanceEndStamp?: (entityId: string) => number;
   /** Whether an entity or one above it is moved by a component of its own (absent: none is). */
   readonly movesByItself?: (entityId: string) => boolean;
   /** The page's impostors, for sets with `impostorSize` (absent: those sets keep their meshes). */
@@ -473,6 +475,7 @@ function instanceSetBuildOptions(ctx: ModelsRealizationContext, entityId: string
     density: ref.density ?? instanceDensityOf(undefined), lodPerCopy: ref.lodPerCopy === true,
     ...(ctx.lodTuning !== undefined ? { tuning: ctx.lodTuning } : {}),
     ...(ctx.copiesMoved !== undefined ? { moved: ctx.copiesMoved } : {}), ...(ctx.instanceEnd !== undefined ? { endOf: () => ctx.instanceEnd!(entityId) } : {}),
+    ...(ctx.instanceEndStamp !== undefined ? { endStamp: () => ctx.instanceEndStamp!(entityId) } : {}),
     ...(painted !== null ? { paint: painted.paint } : {}),
   };
 }

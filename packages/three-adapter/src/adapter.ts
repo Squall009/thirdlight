@@ -86,7 +86,7 @@ import type { SceneAdapter, SceneAdapterOptions } from './adapter-types';
 export type { ScreenshotResult } from './capture';
 export { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS, QUALITY_HOLD_MS, type FrameDrawnInfo, type SceneAdapter, type SceneAdapterDiagnostics, type SceneAdapterOptions } from './adapter-types';
 
-/** Each voxel world object's end band at the level last asked (every instance set asks every frame). */
+/** Each voxel world object's end band at the level last asked (an instance set asks when its scene's worlds or the level changed). */
 const setEnds = new WeakMap<VoxelWorldComponent, { readonly level: QualityLevelConfig | null; readonly band: CopyBandEnd }>();
 
 /** Where a world's instance sets end by their size at `level` (the large plants' band). */
@@ -342,7 +342,11 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
         liveLight.ms = ms;
         surfaceCache.setRelightBudget(liveLight.on ? ms : 0);
       }, setSurfaceDetail: (rays: number, reach: number) => surfaceCache.cache.setDetail(rays, reach) } : {}),
-      changed: () => opts.onChange?.(),
+      changed: () => {
+        // The level (or the project's LOD) was applied again: every instance set asks its end once more.
+        entities.stampCut.touchSetDraws();
+        opts.onChange?.();
+      },
     },
     { project: environment.look.value, ...(opts.lod !== undefined ? { lod: opts.lod } : {}), pinned: opts.qualityPinned ?? null, memory: (changed) => new PageMemory(pageMemoryOptions(pageSearch(), changed)) },
   );
@@ -357,6 +361,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     copiesMoved: (spheres) => level.movers.noteMoved(spheres),
     // An instance set's copies end by their size at its scene's world's draw distances, as the large plants do.
     instanceEnd: (entityId): CopyBandEnd | null => entities.stampCut.setDrawOf(entityId, qualityControl.level(), setEndOf),
+    instanceEndStamp: (entityId): number => entities.stampCut.setDrawRevision(entityId),
     movesByItself: (entityId) => chainMovesByItself(entityId, (id) => entityDocs.get(id)),
     // A set's impostors come from the scatter rules' one store (one budget, one atlas a model).
     impostors: level.scatter.setImpostors,

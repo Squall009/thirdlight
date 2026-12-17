@@ -51,6 +51,7 @@ import type { CopyRowsMesh, CopyRowsSource } from './copy-rows';
 import { type CopyCamera, type CopyRowBinding, type InstanceOcclusion } from './occlusion-instances';
 import { vertexReachOf } from './vertex-reach';
 import { CUTAWAY_LAYER } from './cutaway-layer';
+import { CopyBlocksCull } from './copies-cull';
 import { BLOCK_FLOATS, COPY_ROW, COPY_TEXEL_FLOATS, COPY_TEXELS, copyDensityAt, copyDensitySteps, copyRank, measureBlock, prepareCopies, writeCopyTexels, type PreparedCopies } from './copies-prepare';
 import { COVER_DRAW_KEY, installCoverPlacement, type CoverPlacement } from './cover-gpu';
 import { COPY_ROW_FLOATS, modelSphereOf, type CopyDrawEnd } from './copy-rows-rule';
@@ -345,6 +346,11 @@ export interface GpuCopySetOptions extends InstanceSetOptions, InstancePlanOptio
    * level the page draws at; null: no end.
    */
   readonly endOf?: () => CopyBandEnd | null;
+  /**
+   * What `endOf`'s answer depends on, as a number that changes whenever it may answer otherwise (its scene's worlds, the
+   * quality level): `endOf` is asked only when it changed. Absent: asked at every cull.
+   */
+  readonly endStamp?: () => number;
   /** Each copy's presence word (`copyPresenceWord`, by the copies' order as given; absent: every copy simply there). */
   readonly presence?: Float32Array;
 }
@@ -454,7 +460,10 @@ export class GpuCopySet {
   private statsCache: { key: string; stats: InstanceSetStats } | null = null;
   /** Culls that worked the lists out again (the diagnostics' counts follow them), and whether the last found none needed. */
   private readonly culled = { count: 0, unneeded: false };
-  private scratch: { near: Float32Array; seen: Uint8Array; ended: Uint8Array; lit: Uint8Array; lo: Int16Array; hi: Int16Array } | null = null;
+  /** Its blocks as the cull reads them between frames (copies-cull.ts). */
+  private readonly blocksCull: CopyBlocksCull;
+  /** The end's inputs as last asked (`endStamp`; NaN: never). */
+  private endSeen = Number.NaN;
   /** What the view culler calls once a frame for all of the set's draws. */
   private readonly culler: ViewCullable = { cull: (view) => this.cull(view) };
   /** The model's shared draws it draws through (null: its own). */
@@ -530,6 +539,7 @@ export class GpuCopySet {
     }
     this.reach = box.isEmpty() ? 0 : Math.max(box.min.length(), box.max.length(), Math.hypot(box.max.x, box.min.y, box.min.z), Math.hypot(box.min.x, box.max.y, box.max.z), Math.hypot(box.min.x, box.min.y, box.max.z), Math.hypot(box.max.x, box.max.y, box.min.z), Math.hypot(box.max.x, box.min.y, box.max.z), Math.hypot(box.min.x, box.max.y, box.min.z));
     this.sphere = modelSphereOf(box);
+    this.blocksCull = new CopyBlocksCull(p, this.reach);
     this.size = box.isEmpty() ? 0 : Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z);
     this.end = null;
     this.setEnd(options.end ?? null);
@@ -850,7 +860,13 @@ export class GpuCopySet {
   cull(view: CullView): boolean {
     if (this.disposed) return false;
     this.culledSinceAsked = true;
-    if (this.options.endOf !== undefined) this.setEnd(this.options.endOf());
+    if (this.options.endOf !== undefined) {
+      const stamp = this.options.endStamp?.() ?? Number.NaN;
+      if (stamp !== this.endSeen || Number.isNaN(stamp)) {
+        this.endSeen = stamp;
+        this.setEnd(this.options.endOf());
+      }
+    }
     const first = this.draws[0]?.mesh;
     if (first === undefined) return false;
     const w = first.matrixWorld.elements;
@@ -868,6 +884,8 @@ export class GpuCopySet {
     this.view = view;
     this.stamp = view.stamp;
     this.tuningRevision = this.tuning.revision;
+    // A copy written in place moves its block (the set is marked dirty): the blocks' spheres are worked out again.
+    if (moved || this.dirty) this.blocksCull.forget();
     this.dirty = false;
     for (let k = 0; k < 16; k += 1) this.world[k] = w[k]!;
     const ws = maxScaleOf(w);
@@ -883,7 +901,8 @@ export class GpuCopySet {
     // Drawn as the table's rows, every copy picks its own level (in compute): the page only hides the draws no copy
     // can reach now (a level and its neighbours, for the project's hysteresis and a fade under way).
     const rows = this.table !== null;
-    this.culled.unneeded = this.wholeUnneeded(view, w, ws);
+    const side = this.blocksCull.wholeSide(view, this.bounds, w, ws);
+    this.culled.unneeded = this.wholeUnneeded(view, side);
     if (this.culled.unneeded) {
       // No pass can need any of it (the view sees none of it, no cast of it reaches the key light's maps, or it lies
       // wholly past its end): its draws hidden at the cost of one sphere, whatever its blocks.
@@ -895,26 +914,31 @@ export class GpuCopySet {
       return false;
     }
     const perCopy = this.perCopy;
-    if (!perCopy) this.pickBlockLevels(w, ws, toDistance);
     // Each block once: its nearest and farthest metres from the eye, whether the view sees it, whether it lies wholly
-    // past the end of its largest copy (across the ground, as the selection ends copies), and (per copy) the levels its
-    // copies may take in each group; the lists then only compare.
-    const sc = this.cullScratch(nb, G);
+    // past the end of its largest copy (across the ground, as the selection ends copies), its level (a block's own) or
+    // (per copy) the levels its copies may take in each group; the lists then only compare. What holds for the set's
+    // whole sphere holds for every block in it: a set wholly in view, wholly where the key light's maps take casters or
+    // wholly short of its end tests none of its blocks for it.
+    const sc = this.blocksCull.scratchFor(nb, G);
     const end = this.end;
     const cover = view.shadowCover;
+    const bs = this.blocksCull.spheresFor(w, ws);
+    const [sx, sy, sz, sr] = this.blocksCull.whole;
+    const allSeen = view.camera === null || side === SphereSide.Inside;
+    const allLit = cover === null || Math.hypot(sx! - ex, sy! - ey, sz! - ez) + sr! <= cover.across;
+    const noneEnded = end === null || !(end.perScale > 0) || Math.hypot(sx! - ex, sz! - ez) + sr! <= Math.min(end.max, end.min);
     for (let b = 0; b < nb; b += 1) {
       const o = b * BLOCK_FLOATS;
-      const cx = bl[o]!, cy = bl[o + 1]!, cz = bl[o + 2]!;
-      const wx = w[0]! * cx + w[4]! * cy + w[8]! * cz + w[12]!;
-      const wy = w[1]! * cx + w[5]! * cy + w[9]! * cz + w[13]!;
-      const wz = w[2]! * cx + w[6]! * cy + w[10]! * cz + w[14]!;
-      const r = (bl[o + 3]! + this.reach * bl[o + 5]!) * ws;
+      const wx = bs[b * 4]!, wy = bs[b * 4 + 1]!, wz = bs[b * 4 + 2]!, r = bs[b * 4 + 3]!;
       const dc = Math.hypot(wx - ex, wy - ey, wz - ez);
       sc.near[b] = Math.max(0, dc - r);
-      sc.seen[b] = view.camera === null || view.side(wx, wy, wz, r) !== SphereSide.Outside ? 1 : 0;
-      sc.lit[b] = cover === null || sc.near[b]! <= cover.across || acrossLight(cover, wx, wy, wz) - r <= cover.across ? 1 : 0;
-      sc.ended[b] = end !== null && end.perScale > 0 && Math.hypot(wx - ex, wz - ez) - r > Math.min(end.max, Math.max(end.min, end.perScale * bl[o + 5]! * ws)) ? 1 : 0;
-      if (!perCopy) continue;
+      sc.seen[b] = allSeen || view.side(wx, wy, wz, r) !== SphereSide.Outside ? 1 : 0;
+      sc.lit[b] = allLit || sc.near[b]! <= cover!.across || acrossLight(cover!, wx, wy, wz) - r <= cover!.across ? 1 : 0;
+      sc.ended[b] = !noneEnded && Math.hypot(wx - ex, wz - ez) - r > Math.min(end!.max, Math.max(end!.min, end!.perScale * bl[o + 5]! * ws)) ? 1 : 0;
+      if (!perCopy) {
+        this.pickBlockLevel(b, dc * toDistance, ws);
+        continue;
+      }
       for (let g = 0; g < groups.length; g += 1) {
         const dist = groups[g]!.distances;
         sc.lo[b * G + g] = lodLevelOf(dist, sc.near[b]! * toDistance, bl[o + 5]! * ws);
@@ -1062,24 +1086,14 @@ export class GpuCopySet {
    * wholly past the end of its largest copy, or unseen by the view while none of its draws casts or the sphere lies
    * where the key light's maps take no casters.
    */
-  private wholeUnneeded(view: CullView, w: ArrayLike<number>, ws: number): boolean {
-    const b = this.bounds;
-    const cx = w[0]! * b.center.x + w[4]! * b.center.y + w[8]! * b.center.z + w[12]!;
-    const cy = w[1]! * b.center.x + w[5]! * b.center.y + w[9]! * b.center.z + w[13]!;
-    const cz = w[2]! * b.center.x + w[6]! * b.center.y + w[10]! * b.center.z + w[14]!;
-    const r = b.radius * ws;
+  private wholeUnneeded(view: CullView, side: SphereSide): boolean {
+    const [cx, cy, cz, r] = this.blocksCull.whole as unknown as [number, number, number, number];
     const e = this.end;
     if (e !== null && e.perScale > 0 && Math.hypot(cx - view.eye[0]!, cz - view.eye[2]!) - r > e.max) return true;
-    if (view.camera === null || view.side(cx, cy, cz, r) !== SphereSide.Outside) return false;
+    if (view.camera === null || side !== SphereSide.Outside) return false;
     const cover = view.shadowCover;
     if (!this.draws.some((d) => d.mesh.castShadow)) return true;
     return cover !== null && Math.hypot(cx - view.eye[0]!, cy - view.eye[1]!, cz - view.eye[2]!) - r > cover.across && acrossLight(cover, cx, cy, cz) - r > cover.across;
-  }
-
-  /** The per-block arrays a cull fills (kept between frames: no garbage per frame). */
-  private cullScratch(nb: number, groups: number): { near: Float32Array; seen: Uint8Array; ended: Uint8Array; lit: Uint8Array; lo: Int16Array; hi: Int16Array } {
-    if (this.scratch === null || this.scratch.seen.length < nb) this.scratch = { near: new Float32Array(nb), seen: new Uint8Array(nb), ended: new Uint8Array(nb), lit: new Uint8Array(nb), lo: new Int16Array(nb * groups), hi: new Int16Array(nb * groups) };
-    return this.scratch;
   }
 
   /** The LOD group a list's levels come from (a list outside every group: the first group's, for its cull size). */
@@ -1098,24 +1112,17 @@ export class GpuCopySet {
   }
 
   /**
-   * Each block's level in every LOD group, picked at its centre for its
-   * copies' mean size with the project's hysteresis, as a chunk of a CPU
-   * instance set picks.
+   * Block `b`'s level in every LOD group, picked at its centre (`d`: its distance in level units) for its copies' mean
+   * size with the project's hysteresis, as a chunk of a CPU instance set picks.
    */
-  private pickBlockLevels(w: ArrayLike<number>, ws: number, toDistance: number): void {
-    const bl = this.prepared.blocks;
+  private pickBlockLevel(b: number, d: number, ws: number): void {
     const groups = this.plan.groups;
     const hys = this.tuning.hysteresis;
-    for (let b = 0; b < bl.length / BLOCK_FLOATS; b += 1) {
-      const o = b * BLOCK_FLOATS;
-      const cx = bl[o]!, cy = bl[o + 1]!, cz = bl[o + 2]!;
-      const dc = Math.hypot(w[0]! * cx + w[4]! * cy + w[8]! * cz + w[12]! - this.eye.x, w[1]! * cx + w[5]! * cy + w[9]! * cz + w[13]! - this.eye.y, w[2]! * cx + w[6]! * cy + w[10]! * cz + w[14]! - this.eye.z) * toDistance;
-      // Switch distances scale with the copies' size.
-      const d = dc / (this.blockMean[b]! * ws);
-      for (let g = 0; g < groups.length; g += 1) {
-        const at = b * groups.length + g;
-        this.blockLevels[at] = pickLodLevel(this.switches[g]!, d, this.blockLevels[at]!, hys);
-      }
+    // Switch distances scale with the copies' size.
+    const at = d / (this.blockMean[b]! * ws);
+    for (let g = 0; g < groups.length; g += 1) {
+      const i = b * groups.length + g;
+      this.blockLevels[i] = pickLodLevel(this.switches[g]!, at, this.blockLevels[i]!, hys);
     }
   }
 
@@ -1324,7 +1331,7 @@ export class GpuCopySet {
     const seen = new Uint8Array(p.blocks.length / BLOCK_FLOATS);
     // The blocks the view saw: as listed, or (drawn as the table's rows) as the last cull found them, those past
     // their end or of copies shrunk to nothing left out as the lists leave them out.
-    const sc = this.scratch;
+    const sc = this.blocksCull.scratch;
     if (this.table !== null) {
       if (sc !== null && !this.culled.unneeded) for (let b = 0; b < seen.length; b += 1) seen[b] = sc.seen[b] === 1 && sc.ended[b] !== 1 && p.blocks[b * BLOCK_FLOATS + 5]! > 0 ? 1 : 0;
     } else

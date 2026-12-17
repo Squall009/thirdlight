@@ -35,6 +35,7 @@ import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import type { LodTuning } from './lod-switch';
 import { ShareSlots, writeComposedCopies } from './copy-rows-share';
+import { RangeAllocator } from './occlusion-instances-rule';
 import { maxScaleOf, type CullView } from './view-cull';
 
 const TSL: N = TSLTyped;
@@ -49,6 +50,15 @@ const SHARE_LEAST = 64;
 const STILL_MARGIN_MS = 250;
 /** A sphere radius no frustum or pyramid test leaves out (vertices with no known bound). */
 const UNBOUNDED_REACH_M = 1e9;
+/** Values apart that two writes of a frame may lie and still be uploaded as one range. */
+const SPAN_JOIN = 16;
+/** Ranges a frame uploads one by one at most (more: one range over them all). */
+const SPANS_MAX = 64;
+/** Places the selection data's parts start with (grown by doubling). */
+const FIRST_CHUNKS = 64;
+const FIRST_OUTPUTS = 64;
+const FIRST_HEADS = 1024;
+const FIRST_FLOATS = 1024;
 
 /** One draw of a set as the table reads it. */
 export interface CopyRowsMesh {
@@ -133,8 +143,9 @@ interface Output {
   /** Its places (a share's: its capacity, grown as sets join). */
   cap: number;
   base: number;
-  /** This frame's index (its counts' place), -1 when not listed. */
+  /** This frame's index (its counts' place), -1 when not listed: its slot, kept while it has places. */
   index: number;
+  slot: number;
   readonly rows: CopyRow[];
   /** Copies in view and copies listed, from the last read-back. */
   front: number;
@@ -162,6 +173,57 @@ interface CopySet {
   shareAt: number;
   composed: number;
   readonly composedWorld: Float64Array;
+  /**
+   * Its selection data's places, kept for its life (-1: none yet): its chunks (pairs), its headers with its level
+   * outputs and blocks' levels after them, its parameters (floats); and whether its chunks name its headers now.
+   */
+  chunkAt: number;
+  headAt: number;
+  headN: number;
+  floatAt: number;
+  floatN: number;
+  active: boolean;
+}
+
+/**
+ * Ranges of a buffer written since the last upload, uploaded as such (writes close together join one range).
+ */
+class WrittenSpans {
+  private readonly spans: number[] = [];
+  /** Values written since counted. */
+  count = 0;
+
+  mark(at: number, n = 1): void {
+    this.count += n;
+    const k = this.spans.length;
+    if (k > 0 && at >= this.spans[k - 2]! && at <= this.spans[k - 1]! + SPAN_JOIN) {
+      this.spans[k - 1] = Math.max(this.spans[k - 1]!, at + n);
+      return;
+    }
+    this.spans.push(at, at + n);
+  }
+
+  /** The ranges handed to `attr` for its next upload; false: nothing was written. */
+  flush(attr: StorageBufferAttribute): boolean {
+    const s = this.spans;
+    if (s.length === 0) return false;
+    if (s.length / 2 > SPANS_MAX) {
+      let lo = Number.POSITIVE_INFINITY;
+      let hi = 0;
+      for (let i = 0; i < s.length; i += 2) {
+        lo = Math.min(lo, s[i]!);
+        hi = Math.max(hi, s[i + 1]!);
+      }
+      attr.addUpdateRange(lo, hi - lo);
+    } else for (let i = 0; i < s.length; i += 2) attr.addUpdateRange(s[i]!, s[i + 1]! - s[i]!);
+    attr.needsUpdate = true;
+    s.length = 0;
+    return true;
+  }
+
+  clear(): void {
+    this.spans.length = 0;
+  }
 }
 
 /** A share's entry: its lists and rows, its places (copies × groups, as a set's), its sets. */
@@ -302,6 +364,8 @@ export interface CopyRowsDiagnostics {
   /** Selections run (frames) since made, and frames that kept the last one (nothing changed). */
   readonly runs: number;
   readonly skipped: number;
+  /** Values of the selection data (u32: chunks, headers, lists' places) and of its parameters (floats) the last frame wrote. */
+  readonly selectionWrites: { readonly data: number; readonly floats: number };
 }
 
 
@@ -338,10 +402,22 @@ export class CopyRowsTable {
   private kernelKey = '';
   /** The passes' uniforms (made with each build of the passes, set every run). */
   private uniforms = selectUniforms();
-  /** Where the selection data's headers and lists start this frame. */
+  /**
+   * The selection data's places, each set's (and each list's counts slot) kept for its life and used again once let
+   * go: chunks (pairs of u32), lists' slots, the sets' headers (from a first, empty one), their parameters.
+   */
+  private readonly chunkPlaces = new RangeAllocator(FIRST_CHUNKS);
+  private readonly outPlaces = new RangeAllocator(FIRST_OUTPUTS);
+  private readonly headPlaces = new RangeAllocator(FIRST_HEADS);
+  private readonly floatPlaces = new RangeAllocator(FIRST_FLOATS);
+  /** The places the data is laid out for (made anew when one of them grew), and where its parts start. */
+  private readonly laidOut = { chunks: 0, outs: 0, heads: 0 };
   private readonly layoutAt = { headers: 0, outs: 0 };
-  /** The selection data's length as last uploaded (-1: none yet). */
-  private dataSize = -1;
+  /** What of the data and the parameters was written since their last upload. */
+  private readonly dataSpans = new WrittenSpans();
+  private readonly floatSpans = new WrittenSpans();
+  /** Values of the selection data and of the parameters the last run wrote. */
+  private lastWrites = { data: 0, floats: 0 };
   /** Something a pick reads changed this frame (the data, the parameters, the copies), and when it last did. */
   private changed = true;
   private lastChange = 0;
@@ -368,7 +444,9 @@ export class CopyRowsTable {
     private readonly onChange?: () => void,
   ) {
     this.data = this.make('uint', 64, 'data');
-    this.floats = this.make('float', 64, 'floats');
+    this.floats = this.make('float', FIRST_FLOATS, 'floats');
+    // The empty header (no copies) every chunk of no set names.
+    this.headPlaces.alloc(SELECTION_U32);
     this.tally = this.make('uint', 16, 'tally');
     this.counts = this.make('uint', 16, 'counts');
   }
@@ -385,7 +463,7 @@ export class CopyRowsTable {
     const share = src.share ?? null;
     const entry = share === null ? null : this.shareOf(share);
     const own = entry === null ? this.makeOutputs(src.groups, src.meshes, src.count, src.cover !== undefined) : null;
-    const set: CopySet = { src, copies: -1, places: src.count * groups, copied: Number.NaN, outputs: own?.outputs ?? [], selections: entry?.selections ?? own!.selections, listed: false, refused: false, share: entry, shareAt: -1, composed: Number.NaN, composedWorld: new Float64Array(16) };
+    const set: CopySet = { src, copies: -1, places: src.count * groups, copied: Number.NaN, outputs: own?.outputs ?? [], selections: entry?.selections ?? own!.selections, listed: false, refused: false, share: entry, shareAt: -1, composed: Number.NaN, composedWorld: new Float64Array(16), chunkAt: -1, headAt: -1, headN: 0, floatAt: -1, floatN: 0, active: false };
     if (entry !== null) this.join(entry, set);
     this.sets.set(src, set);
     // Its rows are listed from the next frame on: a host drawing on demand draws one more.
@@ -400,7 +478,7 @@ export class CopyRowsTable {
     const groups = Math.max(1, srcGroups.length);
     const outputOf = (key: string): Output => {
       let o = outputs.find((x) => x.key === key);
-      if (o === undefined) outputs.push((o = { key, cover, cap, base: -1, index: -1, rows: [], front: 0, back: 0 }));
+      if (o === undefined) outputs.push((o = { key, cover, cap, base: -1, index: -1, slot: -1, rows: [], front: 0, back: 0 }));
       return o;
     };
     for (let g = 0; g < groups; g += 1) selections.push({ group: g, levels: Array.from({ length: Math.min(COPY_STATE_LEVELS, srcGroups[g]?.distances.length ?? 1) }, () => null), ungrouped: null, near: null });
@@ -506,12 +584,7 @@ export class CopyRowsTable {
   private unplaceShare(e: ShareEntry): void {
     if (e.places >= 0) this.host.release(e.places, e.capacity * e.selections.length);
     e.places = -1;
-    for (const o of e.outputs) {
-      if (o.base >= 0) this.host.release(o.base, o.cap);
-      o.base = -1;
-      o.index = -1;
-      for (const r of o.rows) r.row = -1;
-    }
+    for (const o of e.outputs) this.unplaceOutput(o);
     for (const m of e.members) m.composed = Number.NaN;
   }
 
@@ -533,6 +606,7 @@ export class CopyRowsTable {
     this.sets.delete(src);
     this.unplace(set);
     this.leave(set);
+    this.releaseSelection(set);
   }
 
   /** The row that draws `mesh` of `share` (null: none, or no set of it is taken). */
@@ -611,7 +685,8 @@ export class CopyRowsTable {
       if (e !== null) e.listedIn = this.listings;
       const copies = e !== null ? e.places : set.copies;
       for (const o of e?.outputs ?? set.outputs) {
-        o.index = this.frameOutputs.length;
+        if (o.slot < 0) o.slot = this.outPlaces.alloc(1);
+        o.index = o.slot;
         this.frameOutputs.push(o);
         o.rows.forEach((r, i) => {
           r.copies = copies;
@@ -734,12 +809,17 @@ export class CopyRowsTable {
     set.copies = -1;
     // Its copies in its share's places go with its own (it is not drawn until placed again).
     this.clearComposed(set);
-    for (const o of set.outputs) {
-      if (o.base >= 0) this.host.release(o.base, o.cap);
-      o.base = -1;
-      o.index = -1;
-      for (const r of o.rows) r.row = -1;
-    }
+    for (const o of set.outputs) this.unplaceOutput(o);
+  }
+
+  /** A list's places and its counts' slot given back. */
+  private unplaceOutput(o: Output): void {
+    if (o.base >= 0) this.host.release(o.base, o.cap);
+    if (o.slot >= 0) this.outPlaces.release(o.slot, 1);
+    o.base = -1;
+    o.slot = -1;
+    o.index = -1;
+    for (const r of o.rows) r.row = -1;
   }
 
   /**
@@ -748,6 +828,7 @@ export class CopyRowsTable {
    */
   run(view: CullView, rowCount: number, buffers: { table: StorageBufferAttribute; args: StorageBufferAttribute }, tableGeneration: number, tableUploaded = false): void {
     this.ran = false;
+    this.lastWrites = { data: 0, floats: 0 };
     if (this.frameSets.length === 0 || view.camera === null) {
       this.changed = true;
       return;
@@ -776,7 +857,7 @@ export class CopyRowsTable {
     this.lastRun = now;
     // Until the picks hold still (fades run their course), a host drawing on demand keeps drawing.
     this.onChange?.();
-    this.ensureCounters(this.frameOutputs.length * 2);
+    this.ensureCounters(this.outPlaces.size * 2);
     const h = this.host;
     const key = `${this.generation}|${tableGeneration}|${h.matrices.id}|${h.slots.id}|${h.visible.id}|${h.spheres.id}`;
     if (this.kernels === null || key !== this.kernelKey) {
@@ -796,10 +877,11 @@ export class CopyRowsTable {
     u.chunkCount.value = chunks;
     u.headersAt.value = this.layoutAt.headers;
     u.outsAt.value = this.layoutAt.outs;
-    u.outputCount.value = this.frameOutputs.length;
+    const outputs = this.outPlaces.usedEnd();
+    u.outputCount.value = outputs;
     const k = this.kernels;
     k.select.dispatchSize = [Math.min(chunks, SELECT_DISPATCH_ROW), Math.ceil(chunks / SELECT_DISPATCH_ROW), 1];
-    k.outputs.dispatchSize = [Math.max(1, Math.ceil((this.frameOutputs.length * 2) / SELECT_WORKGROUP)), 1, 1];
+    k.outputs.dispatchSize = [Math.max(1, Math.ceil((outputs * 2) / SELECT_WORKGROUP)), 1, 1];
     k.rows.dispatchSize = [Math.max(1, Math.ceil(rowCount / SELECT_WORKGROUP)), 1, 1];
     void this.renderer.compute([k.select, k.outputs, k.rows]);
     this.ran = true;
@@ -812,93 +894,161 @@ export class CopyRowsTable {
     }
   }
 
-  /** The chunks, the selections' headers, their level outputs and the outputs' lists; returns the chunk count. */
+  /**
+   * The selection data: each listed set's chunks (naming its headers), its headers, level outputs and blocks' levels,
+   * each at its own places, and the listed lists' places at their slots; a set no longer listed has its chunks name
+   * the empty header. Written where a value changed (a still frame writes nothing). Returns the chunks to dispatch.
+   */
   private writeData(): number {
-    let chunks = 0;
-    let selections = 0;
-    let levelCount = 0;
-    let blockCount = 0;
-    for (const set of this.frameSets) {
-      chunks += set.selections.length * Math.ceil(set.src.count / SELECT_WORKGROUP);
-      selections += set.selections.length;
-      for (const sel of set.selections) levelCount += sel.levels.length;
-      blockCount += set.src.blockLevels()?.length ?? 0;
-    }
-    const headersAt = chunks * 2;
-    const levelsAt = headersAt + selections * SELECTION_U32;
-    const outsAt = levelsAt + levelCount;
-    const blocksAt = outsAt + this.frameOutputs.length * 2;
-    const need = blocksAt + blockCount;
-    if (need > this.data.count) {
-      releaseStorage(this.renderer, [this.data]);
-      this.data = this.make('uint', grownCapacity(this.data.count, need, 16), 'data');
-      this.generation += 1;
-      this.dataSize = -1;
-    }
-    // Written in place, compared as it goes: uploaded only when what is listed changed.
+    for (const set of this.frameSets) this.placeSelection(set);
+    this.layOutData();
     const d = this.data.array as Uint32Array;
-    let at = 0;
-    let changed = need !== this.dataSize;
-    const put = (v: number): void => {
+    const spans = this.dataSpans;
+    const put = (at: number, v: number): void => {
       if (d[at] !== v) {
         d[at] = v;
-        changed = true;
+        spans.mark(at);
       }
-      at += 1;
     };
-    let si = 0;
-    for (const set of this.frameSets) for (let g = 0; g < set.selections.length; g += 1, si += 1) for (let c = 0; c < set.src.count; c += SELECT_WORKGROUP) { put(si); put(c); }
-    let li = levelsAt;
-    let fi = 0;
-    let bi = blocksAt;
+    for (const set of this.sets.values()) {
+      const on = set.listed && set.headAt >= 0;
+      if (set.chunkAt < 0 || (!on && !set.active)) continue;
+      set.active = on;
+      let at = set.chunkAt * 2;
+      for (let g = 0; g < set.selections.length; g += 1) {
+        for (let c = 0; c < set.src.count; c += SELECT_WORKGROUP, at += 2) {
+          put(at, on ? set.headAt + g * SELECTION_U32 : 0);
+          put(at + 1, on ? c : 0);
+        }
+      }
+    }
+    const headers = this.layoutAt.headers;
     for (const set of this.frameSets) {
+      let h = headers + set.headAt;
+      let li = h + set.selections.length * SELECTION_U32;
+      let levels = 0;
+      for (const sel of set.selections) levels += sel.levels.length;
+      const bi = li + levels;
+      let fi = set.floatAt;
       const thins = set.src.density !== null;
       const byBlock = set.src.blockLevels();
       const e = set.share;
       for (const [g, sel] of set.selections.entries()) {
         const flags = (set.src.groups[g]?.culls === true ? SELECT_CULLS : 0) | (set.src.cover !== undefined && set.src.cover !== null ? SELECT_COVER : thins ? SELECT_THINS : 0);
-        for (const v of [set.copies, set.src.count, set.copies + g * set.src.count, sel.levels.length, flags, fi, li, sel.ungrouped?.index ?? NO_OUTPUT, sel.near?.index ?? NO_OUTPUT, byBlock === null ? NO_OUTPUT : bi + g]) put(v);
+        put(h, set.copies);
+        put(h + 1, set.src.count);
+        put(h + 2, set.copies + g * set.src.count);
+        put(h + 3, sel.levels.length);
+        put(h + 4, flags);
+        put(h + 5, fi);
+        put(h + 6, li);
+        put(h + 7, sel.ungrouped?.index ?? NO_OUTPUT);
+        put(h + 8, sel.near?.index ?? NO_OUTPUT);
+        put(h + 9, byBlock === null ? NO_OUTPUT : bi + g);
         // Its copies in its share's lists: their spheres and state written again in the share's places, their slots past its range's start.
-        put(e === null ? NO_OUTPUT : e.places + set.shareAt);
-        put(e === null ? NO_OUTPUT : e.places + g * e.capacity + set.shareAt);
-        put(e === null ? 0 : set.shareAt);
+        put(h + 10, e === null ? NO_OUTPUT : e.places + set.shareAt);
+        put(h + 11, e === null ? NO_OUTPUT : e.places + g * e.capacity + set.shareAt);
+        put(h + 12, e === null ? 0 : set.shareAt);
+        for (let k = 0; k < sel.levels.length; k += 1) put(li + k, sel.levels[k]?.index ?? NO_OUTPUT);
+        h += SELECTION_U32;
         li += sel.levels.length;
         fi += SELECTION_F32 + sel.levels.length;
       }
-      if (byBlock !== null) bi += byBlock.length;
+      // Each block's level, block-major: a selection reads `[its start + block × groups]` (its start: the set's + its group).
+      if (byBlock !== null) for (let k = 0; k < byBlock.length; k += 1) put(bi + k, Math.max(0, byBlock[k]!));
     }
-    for (const set of this.frameSets) for (const sel of set.selections) for (const o of sel.levels) put(o?.index ?? NO_OUTPUT);
-    for (const o of this.frameOutputs) { put(o.base); put(o.cap); }
-    // Each block's level, block-major: a selection reads `[its start + block × groups]` (its start: the set's + its group).
-    for (const set of this.frameSets) for (const l of set.src.blockLevels() ?? []) put(Math.max(0, l));
-    if (changed) {
-      this.data.addUpdateRange(0, need);
-      this.data.needsUpdate = true;
-      this.dataSize = need;
-      this.changed = true;
+    const outs = this.layoutAt.outs;
+    for (const o of this.frameOutputs) {
+      put(outs + o.index * 2, o.base);
+      put(outs + o.index * 2 + 1, o.cap);
     }
-    this.layoutAt.headers = headersAt;
-    this.layoutAt.outs = outsAt;
-    return chunks;
+    this.lastWrites.data = spans.count;
+    spans.count = 0;
+    if (spans.flush(this.data)) this.changed = true;
+    return this.chunkPlaces.usedEnd();
   }
 
-  /** Each selection's parameters (written where they changed: the world, the zoom, the wind's reach). */
+  /** A set's selection places, taken at its first listing (and again if what it holds changed size). */
+  private placeSelection(set: CopySet): void {
+    let levels = 0;
+    for (const sel of set.selections) levels += sel.levels.length;
+    const sels = set.selections.length;
+    const headN = sels * SELECTION_U32 + levels + (set.src.blockLevels()?.length ?? 0);
+    const floatN = sels * SELECTION_F32 + levels;
+    if (set.chunkAt < 0) set.chunkAt = this.chunkPlaces.alloc(sels * Math.ceil(set.src.count / SELECT_WORKGROUP));
+    if (set.headN !== headN) {
+      if (set.headAt >= 0) this.headPlaces.release(set.headAt, set.headN);
+      set.headAt = this.headPlaces.alloc(headN);
+      set.headN = headN;
+    }
+    if (set.floatN !== floatN) {
+      if (set.floatAt >= 0) this.floatPlaces.release(set.floatAt, set.floatN);
+      set.floatAt = this.floatPlaces.alloc(floatN);
+      set.floatN = floatN;
+    }
+  }
+
+  /** A set's selection places given back; its chunks name no set from the next upload on. */
+  private releaseSelection(set: CopySet): void {
+    if (set.chunkAt >= 0) {
+      const n = set.selections.length * Math.ceil(set.src.count / SELECT_WORKGROUP);
+      const d = this.data.array as Uint32Array;
+      if (set.active && (set.chunkAt + n) * 2 <= d.length) {
+        d.fill(0, set.chunkAt * 2, (set.chunkAt + n) * 2);
+        this.dataSpans.mark(set.chunkAt * 2, n * 2);
+        this.changed = true;
+      }
+      this.chunkPlaces.release(set.chunkAt, n);
+    }
+    if (set.headAt >= 0) this.headPlaces.release(set.headAt, set.headN);
+    if (set.floatAt >= 0) this.floatPlaces.release(set.floatAt, set.floatN);
+    set.chunkAt = set.headAt = set.floatAt = -1;
+    set.headN = set.floatN = 0;
+    set.active = false;
+  }
+
+  /**
+   * The data laid out for its places (chunks, lists' slots, headers): made anew when one of them grew (its sets'
+   * values are then written again as they are listed; a chunk of no set is zero, naming the empty header).
+   */
+  private layOutData(): void {
+    const l = this.laidOut;
+    const chunks = this.chunkPlaces.size;
+    const outs = this.outPlaces.size;
+    const heads = this.headPlaces.size;
+    if (chunks === l.chunks && outs === l.outs && heads === l.heads) return;
+    l.chunks = chunks;
+    l.outs = outs;
+    l.heads = heads;
+    this.layoutAt.outs = chunks * 2;
+    this.layoutAt.headers = chunks * 2 + outs * 2;
+    releaseStorage(this.renderer, [this.data]);
+    this.data = this.make('uint', this.layoutAt.headers + heads, 'data');
+    this.generation += 1;
+    this.dataSpans.clear();
+    for (const set of this.sets.values()) set.active = false;
+    this.changed = true;
+  }
+
+  /** Each selection's parameters at its set's places (written where they changed: the world, the zoom, the wind's reach). */
   private writeFloats(view: CullView): void {
-    let need = 0;
-    for (const set of this.frameSets) for (const sel of set.selections) need += SELECTION_F32 + sel.levels.length;
-    if (need > this.floats.count) {
+    if (this.floatPlaces.size > this.floats.count) {
+      const was = this.floats.array as Float32Array;
       releaseStorage(this.renderer, [this.floats]);
-      this.floats = this.make('float', grownCapacity(this.floats.count, need, 16), 'floats');
+      this.floats = this.make('float', this.floatPlaces.size, 'floats');
+      // Kept where they were: only what changes from here on is written again.
+      (this.floats.array as Float32Array).set(was);
+      this.floatSpans.clear();
       this.generation += 1;
     }
     const f = this.floats.array as Float32Array;
+    const spans = this.floatSpans;
     let at = 0;
-    let changed = false;
     const put = (v: number): void => {
       const x = Math.fround(v);
       if (f[at] !== x) {
         f[at] = x;
-        changed = true;
+        spans.mark(at);
       }
       at += 1;
     };
@@ -909,6 +1059,7 @@ export class CopyRowsTable {
       const toDistance = 1 / (view.zoom * src.tuning.bias);
       const reach = src.vertexReach();
       const d = src.density;
+      at = set.floatAt;
       for (const [g, sel] of set.selections.entries()) {
         for (let i = 0; i < 16; i += 1) put(w[i]!);
         put(ws);
@@ -937,11 +1088,9 @@ export class CopyRowsTable {
         for (let k = 0; k < sel.levels.length; k += 1) put(dist[k] ?? 0);
       }
     }
-    if (changed) {
-      this.floats.addUpdateRange(0, at);
-      this.floats.needsUpdate = true;
-      this.changed = true;
-    }
+    this.lastWrites.floats = spans.count;
+    spans.count = 0;
+    if (spans.flush(this.floats)) this.changed = true;
   }
 
   private ensureCounters(n: number): void {
@@ -976,14 +1125,16 @@ export class CopyRowsTable {
     }
     const bytes = (this.data.count + this.floats.count + this.tally.count + this.counts.count) * 4 + (this.readback?.maxByteLength ?? 0);
     const r = this.read;
-    return { ...n, shared, models: this.shares.size, inView: r.inView, listed: r.listed, triangles: r.triangles, levels: r.levels, cover: { ...c, inView: r.coverInView, triangles: r.coverTriangles }, bytes, runs: this.runs, skipped: this.skipped };
+    return { ...n, shared, models: this.shares.size, inView: r.inView, listed: r.listed, triangles: r.triangles, levels: r.levels, cover: { ...c, inView: r.coverInView, triangles: r.coverTriangles }, bytes, runs: this.runs, skipped: this.skipped, selectionWrites: { ...this.lastWrites } };
   }
 
   /** The lists' counts, read back now and then (one read at a time). */
   private readBack(): void {
-    const outputs = [...this.frameOutputs];
+    const outputs = this.frameOutputs.map((o) => [o, o.index] as const);
     if (outputs.length === 0) return;
-    const bytes = outputs.length * 2 * 4;
+    let slots = 0;
+    for (const [, i] of outputs) slots = Math.max(slots, i + 1);
+    const bytes = slots * 2 * 4;
     this.readback ??= new ReadbackBuffer(this.counts.count * 4);
     const target = this.readback;
     this.reading = true;
@@ -991,12 +1142,12 @@ export class CopyRowsTable {
       .getArrayBufferAsync(this.counts as never, target as never, 0, bytes)
       .then(() => {
         if (target.buffer === null) return;
-        const a = new Uint32Array(target.buffer, 0, outputs.length * 2);
-        outputs.forEach((o, i) => {
+        const a = new Uint32Array(target.buffer, 0, slots * 2);
+        for (const [o, i] of outputs) {
           o.front = a[i * 2]!;
           o.back = a[i * 2 + 1]!;
-        });
-        this.read = tallyCopyCounts(outputs);
+        }
+        this.read = tallyCopyCounts(outputs.map(([o]) => o));
       })
       .catch(() => undefined)
       .finally(() => {
@@ -1035,6 +1186,7 @@ export class CopyRowsTable {
       this.sets.delete(set.src);
       this.unplace(set);
       this.leave(set);
+      this.releaseSelection(set);
       set.src.released();
     }
   }

@@ -156,6 +156,9 @@ export class StampedDrawCut {
   private readonly worlds = new Map<string, Map<string, VoxelWorldComponent>>();
   /** Realized instance sets, by id: their scene (whose one voxel world's draw distances end their copies). */
   private readonly sets = new Map<string, string>();
+  /** Each scene's revision of its voxel worlds as its sets' draw distances read them, from one counter for all scenes. */
+  private readonly drawRevisions = new Map<string, number>();
+  private drawCounter = 0;
   /** Realized objects the stamp rule takes, by id: their scene and model. */
   private readonly candidates = new Map<string, { readonly sceneId: string; readonly assetId: string }>();
   private cut: ReadonlySet<string> = NONE;
@@ -198,6 +201,7 @@ export class StampedDrawCut {
       let m = this.worlds.get(sceneId);
       if (m === undefined) this.worlds.set(sceneId, (m = new Map()));
       m.set(e.id, world);
+      this.drawRevisions.set(sceneId, (this.drawCounter += 1));
     }
     if (e.components['instances'] !== undefined) this.sets.set(e.id, sceneId);
     if (!isStampedObject(e)) return;
@@ -230,6 +234,20 @@ export class StampedDrawCut {
     return of(first, level);
   }
 
+  /**
+   * A number that changes whenever {@link setDrawOf} may answer otherwise for `id` at the same level: the set's scene,
+   * or that scene's voxel worlds, changed (-1: not a realized set). A set asks its end again only then.
+   */
+  setDrawRevision(id: string): number {
+    const scene = this.sets.get(id);
+    return scene === undefined ? -1 : (this.drawRevisions.get(scene) ?? 0);
+  }
+
+  /** Every set's draw distances may answer otherwise (the quality level they are read at changed). */
+  touchSetDraws(): void {
+    for (const scene of this.worlds.keys()) this.drawRevisions.set(scene, (this.drawCounter += 1));
+  }
+
   /** Each stamped model's size once known (metres, its box's largest extent; what its end by size reads). */
   private readonly sizes = new Map<string, number>();
 
@@ -254,7 +272,11 @@ export class StampedDrawCut {
     this.sets.delete(id);
     this.sizes.delete(id);
     this.presence.delete(id);
-    for (const [scene, m] of this.worlds) if (m.delete(id) && m.size === 0) this.worlds.delete(scene);
+    for (const [scene, m] of this.worlds) {
+      if (!m.delete(id)) continue;
+      this.drawRevisions.set(scene, (this.drawCounter += 1));
+      if (m.size === 0) this.worlds.delete(scene);
+    }
   }
 
   /**

@@ -117,4 +117,30 @@ describe('a stamped object\'s model drawn to its world\'s detail reach', () => {
       expect(s.children.length, `${worlds.length} worlds`).toBe(1);
     }
   });
+
+  it('changes a set\'s draw revision only when what its end reads changed: its scene\'s worlds, its scene, or the level', () => {
+    const cut = new StampedDrawCut();
+    cut.realized({ id: 'w', components: { voxelWorld: WORLD } }, 'main');
+    cut.realized({ id: 'w2', components: { voxelWorld: WORLD } }, 'other');
+    expect(cut.setDrawRevision('set')).toBe(-1);
+    cut.realized({ id: 'set', components: { instances: {} } }, 'main');
+    const r0 = cut.setDrawRevision('set');
+    // Asked again, and other objects coming and going (another scene's world, a model): the same.
+    expect(cut.setDrawRevision('set')).toBe(r0);
+    cut.realized({ id: 'w3', components: { voxelWorld: WORLD } }, 'other');
+    cut.realized({ id: 'rock', static: true, components: { model: { asset: { assetId: 'rock' } } } }, 'main');
+    cut.released('rock');
+    expect(cut.setDrawRevision('set')).toBe(r0);
+    // Its scene's world changed: another answer may follow.
+    cut.realized({ id: 'w', components: { voxelWorld: { ...WORLD, world: 'b' } } }, 'main');
+    const r1 = cut.setDrawRevision('set');
+    expect(r1).not.toBe(r0);
+    // The level: every scene's sets.
+    cut.touchSetDraws();
+    expect(cut.setDrawRevision('set')).not.toBe(r1);
+    // Moved to the other scene: its revision.
+    const r2 = cut.setDrawRevision('set');
+    cut.realized({ id: 'set', components: { instances: {} } }, 'other');
+    expect(cut.setDrawRevision('set')).not.toBe(r2);
+  });
 });

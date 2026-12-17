@@ -98,9 +98,10 @@ export interface SelectView {
   readonly now: N;
   readonly rowCount: N;
   /**
-   * The selection data's layout (u32): the chunks (selection, first copy) from 0, `chunkCount` of them; the
-   * selections' headers from `headersAt`; each output's list (its first place in the pools, its capacity) from
-   * `outsAt`, `outputCount` of them.
+   * The selection data's layout (u32): the chunks (where its selection's header lies past `headersAt`, its first
+   * copy) from 0, `chunkCount` of them (a chunk of no set names the empty header at `headersAt`: no copies); each
+   * output's list (its first place in the pools, its capacity) from `outsAt`, `outputCount` of them; the sets'
+   * headers, level outputs and blocks' levels from `headersAt`, each set at a place of its own for its life.
    */
   readonly chunkCount: N;
   readonly headersAt: N;
@@ -135,9 +136,8 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
   const select = TSL.Fn(() => {
     const wg = TSL.workgroupId.x.add(TSL.workgroupId.y.mul(SELECT_DISPATCH_ROW));
     TSL.If(wg.lessThan(v.chunkCount), () => {
-      const sel = data.element(wg.mul(2)).toVar();
       const c = data.element(wg.mul(2).add(1)).add(TSL.localId.x).toVar();
-      const h = sel.mul(SELECTION_U32).add(v.headersAt).toVar();
+      const h = data.element(wg.mul(2)).add(v.headersAt).toVar();
       const copies = data.element(h).toVar();
       const count = data.element(h.add(1));
       TSL.If(c.lessThan(count), () => {
