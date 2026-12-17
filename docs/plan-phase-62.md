@@ -1,0 +1,227 @@
+# Plan — phase 62: prop sets' shadows, refresh and programs (walking hitches, fixes 1–4)
+
+**Status: PROPOSED 2026-12-17. Waits for the independent reviewer's verdict (§9) and the owner's approval.** Written
+from a read of branch `perf-hitches` at `3ada9fae3` (main at `3cc4a767f`, phase 61 merged and deployed, plus the
+investigation's bench, brief and D1700–D1703). The branch is renamed `phase-62` when the phase starts. The owner chose
+fixes 1–4 of `docs/briefs/perf-hitches-2026-12-17.md` (owner 2026-12-17); fix 5 (fewer set draws) is left out (§12).
+One small item is added: a profile capture that needs no keyboard. Lean run (owner 2026-12-10): one
+`tools/gate.sh check` before the merge; no close review, acceptance page, pictures or perf rounds.
+
+## 1. Where this comes from
+
+TOP Reborn's desktop export on low cannot hold 30 Hz while walking and turning. The brief measured a TOP-shaped export
+on this host (Iris Xe, 1280 × 720, low, 30 Hz cap; `tools/voxel-bench/top-shaped-cli.ts`). It is not streaming. It is
+a steady cost per held instance set, plus small arrival spikes.
+
+- **Town, page ms a frame (budget 33.3).** All on: town-walk 49.6, town-turn 57.7. Sets casting no shadow: 36.2 and
+  38.8. Sets static (the cached static map): 42.0 and 41.9. Props off: 11.0. Open land: 7.6–9.
+- **Where the 38.6 ms of the sets go.** Main passes about 14.6; the dynamic sun shadow map about 13.4; culling and
+  levels about 2.6. Inside the first two, three's per-draw `needsRefresh` (`NodeMaterialObserver.equals`, the motion
+  vectors' wrap) is 147 ms a second, about 7 ms a frame: set meshes are not three-static (D1700).
+- **Static map redraws while turning (D1702).** With the sets static, turning draws the static map again in 224 of
+  913 frames (walking: 204 of 1,886), 12–14 ms each, worst 97 ms. This is why "sets static" gave back only 7.6 ms.
+- **Arrival spikes (D1701).** The sets' shadow-pass node programs are built in drawn frames as sets arrive: 473 on a
+  150 s edge walk, 1,128 arriving in the town. The edge walk loses 0.30 s (export) in 150 s: 16 intervals over, worst
+  67–117 ms. A walk back after the sets let go builds them again (15 frames over).
+- **Exported start (D1703).** Every exported start throws 16 `ReferenceError`s from `game-page.ts`. Play throws none.
+
+**Aim.** Fix 1 gives back up to about 13 ms and fix 2 about 5–7 ms: the town from about 50 ms to about 30 ms on this
+host. That is under the 33.3 ms interval with little room; fix 5 (left out) is the next 5–8 ms. Fix 3 aims at no set
+program built in a drawn frame after ready, on a first visit or a revisit. Fix 4 aims at zero page errors at an
+exported start.
+
+Expected size: about 6 days (§5).
+
+## 2. What the read found
+
+| Fact | Where | What it means here |
+|---|---|---|
+| The key light's shadow is two maps: a static map drawn only when what it shows changed, and a dynamic map drawn every frame with the static depths copied in (`ShadowUnderlay`) | `three-adapter` `cached-shadow.ts` header, `CachedShadowNode.updateBefore` | Fix 1 needs no new shadow path: sets move from one map to the other |
+| A static redraw has four counted causes: `turn`, `step`, `change`, `other` (`StaticMapSchedule`, `diagnostics().staticBy`). `change` comes from three places: the revision moved (`revision.value`), the dynamic pass met a static caster the static map does not hold (`d.missed`), or a held caster's material or version changed (`DrawnCasters.changed()`) | `cached-shadow.ts:595`, `:179`; `shadow-casters.ts:126` | `change` is not split today: the trace (62.2) splits it |
+| The static and dynamic passes see only what three's walk sees: an object with `visible` false is skipped before the pass's filter | `cached-shadow.ts` `PassShadowNode.getShadowRenderObjectFunction`; three r187 `Renderer._projectObject` | A set draw hidden when the static map was drawn is not in it |
+| A set draw is shown only while its cull wants it. With table rows (WebGPU) a draw is wanted when the view sees a block or a block is a shadow candidate; the "every block for a cached static map" term is off for rows (`!rows && …`). A shared draw is shown while one member wants it | `copies-gpu.ts:1036` `setWanted`, `:1097` `wholeUnneeded`; `copy-share.ts` `setWant` | Turning the camera shows set draws the static map was drawn without. The dynamic pass meets them, sets `missed`, and the static map is drawn again. This is the leading hypothesis for D1702 |
+| A static set attaching bumps the revision "anywhere" (not within reach); a share of static members that changes (a member added, removed or moved) bumps it "anywhere" too | `adapter.ts:385` (`attached`), `:390` (`sharedChanged`); `copy-share.ts` `touched` | Every arrival of a static set redraws the static map wherever it lands |
+| `DrawnCasters.changed()` walks every caster the static map holds, every frame, comparing material and version | `shadow-casters.ts:126`; span "key light static map check" | With about 800 set draws static, this walk is itself a per-frame cost |
+| A set is static only if its entity is marked static (`markStatic`: `STATIC_KEY` on plain meshes). Sets of an unmarked entity (TOP's case) cast into the dynamic map every frame | `static-merge.ts:86` `markStatic`, `:97` `staticScopeOf`; `shadow-casters.ts:69` `isStaticCaster` | Fix 1 makes sets static casters by default |
+| A static map pass draws a row with every copy of the set at its most detailed level (`staticAll`, `r.cap` instances, no indirect) | `occlusion-instances.ts:384` `drawCopies`; `copies-gpu.ts:563` `listOf(…, staticAll)`; `copy-rows-draw.ts` header | The static path for sets exists and is drawn with a 'static' camera kind already |
+| The residency knows which sets move by themselves (`movesByItself`) and notices a holder moved by a script (its world compared at the next focus) | `instance-set-residency.ts` header, `InstanceResidencyHost` | The one rule for "a set never moves": no second test |
+| three r187 `Object3D.static`: `NodeMaterialObserver.needsRefresh` returns early for a static object, skipping `equals` (world matrix, material version and properties, geometry attributes and index, lights). It still answers SHARED once per render id, FULL on an output target change and on disposed attributes. `RenderObject.needsUpdate` (the cache key) is not skipped (the static test there is commented out) | `node_modules/three/src/materials/nodes/manager/NodeMaterialObserver.js:1118`; `renderers/common/RenderObject.js:999`; `core/Object3D.js:359` | Static skips exactly the 7 ms. A lights or cache-key change still rebuilds the render object. A world move, a material version bump or a new attribute (the wind's still mark) is no longer seen by three |
+| A NONE refresh skips `updateBefore`, `updateForRender` and the bindings: object-group uniforms (`onObjectUpdate`) keep their last values | three r187 `Renderer._renderObjectDirect` (`:4074`) | Every per-object input of a set draw must be constant or covered by a refresh rule |
+| Our rules wrap the observer's answer after three's, in one fixed order (`culled-copies`, `skin-palettes`, `gpu-copies`, `copy-rows`, `surface-table`, `see-through`). The `copy-rows` rule answers FULL when a row draw's pools, base, list, mode, output or state place changed | `observer-refresh.ts`; `copy-rows-draw.ts:203` `refreshOnRowChange`; checklist row `observer-refresh.ts` | A static row draw keeps its own refreshes through the existing hook; no new private hook is needed |
+| The motion vectors wrap `NodeMaterialObserver.prototype.needsRefresh` (asked without velocity, then FULL kept one frame) | `motion-vectors.ts:207` `installMotionRefresh` | Its cost is three's `equals` underneath: static removes it too |
+| A tiled set arriving is hidden until its programs are built (`hiddenWarmDraw`, kind `copies`), compiled alone with `compileAsync(…, objects)` into the view's target | `program-warmer.ts:121`, `:165` `warmShownModels`; `environment-nodes.ts:987` `compileIntoTarget`; `copies-gpu.ts` `warmDraw` | Colour programs are warmed; shadow programs are not |
+| The cached shadow node draws nothing during a precompile (`isPreCompiling`); three's `compileAsync` runs `updateBefore` per item but our node returns | `cached-shadow.ts:582`; `shadow-casters.ts:284`; checklist row `cached-shadow.ts` | A set's shadow-pass program is built in the first drawn frame that casts it (D1701, D1553 "compileAsync draws no shadow map") |
+| A voxel world warms its shadow programs by held draws shown in the scene (`inScene`), on the shadow cameras' layer, kept until the view goes | `voxel-warm.ts:15-21`, `:111` | A pattern to reuse for sets; how it reaches a shadow pass while the cached node skips precompiles is traced in 62.5 |
+| Builds, pipelines and programs no object uses are kept 10 s (`RELEASED_BUILD_KEEP_MS`), then released | `node-builds.ts:38` `installBuildReuse` | Why a revisit after the sets let go builds again: the keep is the place to extend, not a second cache |
+| `game-page.ts` makes the voxel worlds with `() => adapterRef.current` at line 1181; `adapterRef` is declared at line 1304. Between them the page awaits the asset preload (1238), the spline blobs (1249) and the worker's start (1255), while the worker already posts voxel batches. Their handlers call the getter: `eye`, `residency`, `scene`, `cover`, `warm`, `renderer`, `fluid`, `lamps` | `game-host/src/game-page.ts:961` `pageVoxelWorlds`, `:1181`, `:1304` | Each throw drops what that message carried. A dropped `warm` call would leave voxel programs unwarmed (the 5–7 voxel and crowd programs D1701 saw after ready) |
+| The desktop shell reads `flags.txt` beside the program and the command line (`planSwitches`; `tl-` names are shell flags), sets the user-data folder per project (`shellUserDataDir`), and builds the game URL (`gameUrlFor`) | `desktop-shell/src/switches.ts`, `shell-config.ts`, `policy.ts:22`, `main.ts` | A capture flag fits the existing flag path; Steam's launch options reach the command line |
+| The overlay's Save capture makes a capture (`makeProfileCapture`, `profileCaptureText`, `profileCaptureFileName`) and hands it to the browser as a download | `game-host/src/stats-overlay.ts:111`, `:164`; `profile-capture.ts` | The page has a capture already; only the trigger and the file's place are missing |
+
+## 3. The design (foundations: the key light's cached shadow; §6 row 6, the culled-instance table and its shares; row 7, the profiler; the one program warmer and precompile gate; `node-builds.ts`'s build keep)
+
+No new budget, window, instance path or cache.
+
+- **Sets are static casters by default (fix 1, D1700).** An instance set's draws, and its model's shared draws, cast
+  into the cached static map unless the residency's one rule says the set moves: `movesByItself`, or a script moved its
+  holder (seen by the set's cull, which already compares its world each frame). A set that moved casts into the
+  dynamic map until it has been still for `MERGE_QUIET_MS` (the static merge's quiet time), then rejoins the static
+  map. The test is `isStaticCaster`'s existing `STATIC_CASTER_KEY`; no second test.
+- **The static map holds every static set draw in its reach (D1702).** While the static map is drawn, every static set
+  draw whose set reaches the map is shown for that pass, whatever the view's cull says. The draws come back to their
+  cull's answer after. This is what `withEmptyInstanceDraws` already does for attribute-instanced batches. Then a turn
+  shows no static caster the map lacks, and `missed` stays false. A row draw in a static pass draws `r.cap` copies at
+  its most detailed level, as today.
+- **When the static map is drawn again for sets.** A set arriving within the map's reach casts through the dynamic map
+  until the map's next drawing for any cause (step, turn, change). It does not draw the map by itself. A set let go
+  within its reach draws the map again once (its shadow must go). A static set's attach and a share's change report
+  where they happened (`touched` with the set's sphere), not "anywhere". The per-frame `DrawnCasters.changed()` walk
+  is replaced for set draws by the version the set reports when it changes (material swapped, paint, rebuilt).
+- **Three-static set draws (fix 2).** Every set draw and shared draw is made with `object.static = true` (public in
+  r187). Three then skips `equals`. What three would have seen, we report: one more rule in `observer-refresh.ts`'s
+  fixed order (`static-draws`), answering FULL in the pass after a draw's change stamp moved. The stamp moves on: a
+  material swapped or its version bumped (a script's value, the editor's highlight copy, a texture arriving), the
+  wind's still mark changed, the holder's world moved, an attribute added or removed. A set rebuilt for paint, an
+  impostor or LOD tuning is a new object (`replaceInstanceSet`) and needs nothing. A quality change rekeys lit
+  programs through the cache key, which static does not skip. The `copy-rows` rule stays as it is. No new private hook.
+- **A set's programs built when it attaches, and kept (fix 3, D1701).** The warm draw a set hands the warmer (kind
+  `copies`) also names its shadow programs: one held shadow draw a program key, built in a held frame off the drawn
+  ones, the way `voxel-warm.ts` builds the voxel shadow programs (62.5 traces how that path reaches a shadow pass and
+  reuses it). A set joining a model already drawn needs no warm, as today. The builds and programs a set used are kept
+  in `node-builds.ts`'s keep while their scene is loaded, not 10 s: a revisit reuses them. They go with the scene.
+- **The start's order (fix 4, D1703).** `adapterRef` is declared before the voxel worlds are made. A worker message
+  that needs the adapter before it exists is applied when it does, or dropped and counted (`droppedBeforeAdapter`);
+  none throws.
+- **A capture without a keyboard.** A shell flag `--tl-capture=<seconds>` (in `flags.txt` or Steam's launch options)
+  adds `capture=<seconds>` to the game URL. A page with it (desktop or web) records the profiler from ready, and every
+  `<seconds>` writes the window just ended as one capture (`makeProfileCapture`, frames over the interval plus 10 ms
+  listed with their spans). In the desktop shell, a capture's download is saved without a dialog into
+  `<user data>/captures/`; any other download keeps today's handling. On the web it is an ordinary download.
+- **Counted (F1).** `staticBy` gains `missed`, `within`, `anywhere` and `look` (the parts of `change`); sets gain
+  `staticCasters` and `dynamicCasters`; the warmer's `handed` gains `copies-shadow`; the build keep gains `pinned`;
+  the page gains `droppedBeforeAdapter`; the capture writes `captures`.
+- **Editor and Play alike.** One realization. The editor's selection draws an outline overlay (no material copy); a
+  look override bumps the stamp.
+
+## 4. Format additions
+
+None stored. No command, manifest or export field. The shell flag `--tl-capture` and the page's `capture` query are
+run-time switches, not stored data. Diagnostics only (F1): the counters in §3.
+
+## 5. Items (the contract)
+
+Unit tests in Node at the boundary each item changes; counts, never time. Built in this order. Each fix has a page
+flag for the same-hour A/B (`?setShadows=dynamic`, `?setStatic=off`, `?warmSetShadows=off`), as 61's `?shareRows=off`.
+
+| Item | Builds | Proven by | Days |
+|---|---|---|---|
+| 62.0 | **Opening.** three.js check: `npm view three version` (0.187.0 pinned); a newer release's notes read against `docs/three-upgrade-checklist.md`, the rows `cached-shadow.ts`, `observer-refresh.ts`, `motion-vectors.ts`, `program-warmer.ts`, `node-builds.ts` first; assessment in §11, no update. `df -h /`. Branch renamed `phase-62`. New rows take D1704+ in the perf-hitches block. | Results | 0.1 |
+| 62.1 | **D1703.** `adapterRef` declared before `pageVoxelWorlds`; a handler needing the adapter before it exists is applied once it does or dropped and counted. Trace: what each of the 16 lost messages carried (by handler), written to §11 and D1703. | unit: a page started with a worker that posts voxel batches during the asset preload: 0 page errors; every `warm` handed before the adapter reaches the warmer; `droppedBeforeAdapter` counts the rest (2 tests) | 0.25 |
+| 62.2 | **D1702 traced.** `staticBy` split (`missed`, `within`, `anywhere`, `look`); then `top-shaped measure --routes town-turn,town-walk` with the sets static, the split read. The cause is named in §11 and D1702. A cause other than `missed` gets its own fix inside 62.3 or a D-row. | unit: a static set field turning in place under a fixed sun counts its redraws by part (`missed` while today's cull hides draws) (1 test); bench (§6) | 0.5 |
+| 62.3 | **Sets in the static map (fix 1).** Static by default by the residency's rule; moved sets dynamic until quiet; static draws shown for the static pass; arrival waits for the next drawing; let-go within reach draws once; attach and share changes `touched`, not anywhere; set versions instead of the per-frame walk. | unit (the 60.4 fixture: 300 sets, 30 models, on disk): sets static unless self-moving; a 360° turn in 10° steps draws the static map 0 times after the first; an arrival within reach draws no map until the next step, and is held by it after; a let-go within reach draws once; a holder moved leaves and returns after the quiet time; shared draws static only when all members are (6 tests) | 1.5 |
+| 62.4 | **Three-static set draws (fix 2).** `static` on set and shared draws; the `static-draws` rule and its change stamp; checklist row `observer-refresh.ts` edited in the same commit. Every per-object input of a set draw's colour and shadow builds listed and each shown constant or covered. | unit: three's own r187 observer answers NONE for a static draw whose material version moved, and the rule answers FULL in that pass and NONE after; a material swap, a wind mark change and a holder move each give one FULL a pass; a set rebuilt for paint or an impostor is a new render object; the colour and shadow builds of a row draw (built in Node, as the stored-WGSL tests build) have no object-group uniform outside the listed ones (5 tests) | 1 |
+| 62.5 | **Programs at attach, kept (fix 3).** The set's warm draw names its shadow programs (one held draw a program key); built off the drawn frames; the build keep pins a held set's builds while its scene is loaded. | unit: a set of an unbuilt model hands colour and shadow draws to the warmer, one a program key; a second set of the model hands none; a set's builds are kept after its let-go and a fake clock past 10 s, and released with the scene; `pinned` counts them (4 tests); bench: `edge-walk` then `edge-again`, sets' programs after ready 0 on both | 1.5 |
+| 62.6 | **Capture without a keyboard.** Shell flag `--tl-capture=<s>` (file or command line) → `capture=<s>` in the URL; the page's windowed capture; the shell saves capture downloads into `<user data>/captures/`, nothing else. Manual: the desktop export guide's "Taking a capture". | unit: the flag from `flags.txt` and from the command line reaches the URL, a bad value is a problem line; the save rule maps a capture's name into the folder and leaves another download alone; with a fake clock, a 60 s flag writes one capture a window, long frames listed, none without the flag (4 tests) | 0.5 |
+| 62.7 | **After and docs.** §6's runs again, the same hour as their flag-off runs; `voxel-engine.md` (§6 row 6, the warmer paragraph; the key light's static map for sets); the instance sets page's cost; the register's defaults (§8); D1700–D1703 closed or narrowed with readings. | the docs check; Results | 0.5 |
+| — | One `tools/gate.sh check` before the merge. | gate | 0.25 |
+
+## 6. The bench (recorded, never gating)
+
+- `top-shaped measure --dir <export>` (export served statically, the backend stopped), low, 1280 × 720, at the 30 Hz
+  cap; routes `open-walk`, `town-walk`, `town-turn`, `town-again`, `edge-walk`, `edge-again`. The world as the brief
+  composed it (`top-shaped compose`, sets not marked static).
+- Before: the brief's readings (11:12–12:05 on 2026-12-17). After: each fix with its flag on and off, alternated in
+  the same hour (`--page-flags`), so a shared GPU or host load hits both sides alike. Host load, `gpuProcesses` and
+  `playtests` written beside each run.
+- Read: page ms a frame and frames over the cap; spans "key light static shadow map", "key light dynamic shadow map",
+  "key light static map check", two-pass first and second render; `staticBy` by part; refresh full/shared/none a pass
+  (`play-start --render-cpu` counters); programs after ready by material and pass; page errors at start.
+- `--cpu-profile` on one town-walk per side: `NodeManager.needsRefresh` and `equals` ms a second before and after.
+- One medium town-walk after, "unverified on target hardware".
+- Data in `~/.cache/thirdlight-voxel-bench/p62/`. One capture taken with `--tl-capture=60` on the desktop build is
+  opened and read (62.6), to show the file lands and parses.
+
+## 7. Risks
+
+- **The cause of D1702 may not be `missed`.** The split names it. If it is the material walk (`look`) or the anywhere
+  bumps, 62.3's parts that remove them carry it; if something else, a D-row and the reading in §11.
+- **Static redraw cost grows.** All sets in the static map make its redraw larger (every copy at its most detailed
+  level). A redraw at a step or a sun turn may cost more than today's 12–14 ms. It is rarer: counted by cause, and the
+  worst frame reported.
+- **A stale shadow.** An arrival waits for the next drawing, so its shadow comes from the dynamic map meanwhile: no gap.
+  A let-go draws once: no ghost. A missed stamp (fix 2) would show as a wrong material or a prop drawn at its old
+  place; each stamp source has a test.
+- **Hooks.** Static relies on r187's observer early return and on `needsUpdate` not being skipped. Both are named in
+  the checklist row; a three that changes either shows as a stale draw, not an error.
+- **Memory of kept programs.** Builds pinned while the scene is loaded grow with the models a walk meets. Counted
+  (`pinned`) and reported; textures are not kept by it.
+- **The aim may not be met.** Fixes 1 and 2 are estimates from A/B switches that did not exist as built. If the town is
+  still over 33.3 ms, §11 says so and fix 5 is the answer.
+
+## 8. Owner decisions (what he would notice in a game)
+
+1. **Prop shadows under a moving sun.** Default: props' shadows move with the sun in the same small steps as the
+   ground and houses (0.25° at low, approved 2026-12-10). Alternative: they keep moving every frame (no gain from fix 1).
+2. **A new kind of prop coming into view.** Default: it appears once its shaders are ready, a few frames later (about
+   0.1–0.3 s at a walk), with no stutter. Alternative: it appears at once with a short stutter, as today.
+3. **Walking back into a place you left.** Default: no stutter on the way back; the game keeps the props' shaders while
+   the map is loaded, using a little more memory. Alternative: they are let go after 10 s, as today.
+4. **Taking a capture on the Steam container.** Default: add `--tl-capture=60` to the game's launch options in Steam
+   (or as a line in `flags.txt` beside the game). The game then writes one capture a minute while it runs, into the
+   game's user-data folder, `captures/` (Linux and the Deck: `~/.config/Thirdlight/<project>/captures/`;
+   Windows: `%APPDATA%\Thirdlight\<project>\captures\`). Alternative: a pad chord (hold both sticks and Select for 2 s) saves the last
+   minute.
+
+## 9. Questions for the independent reviewer (architecture)
+
+- **R1 — static and dynamic split for sets.** (a) every set static unless the residency's rule says it moves, a moved
+  set dynamic until `MERGE_QUIET_MS` of stillness — default; (b) sets static only when their entity is marked static,
+  as today. Shared draws static only when every member is (default) or always (they never move).
+- **R2 — what the static pass draws.** (a) every static set draw in the map's reach shown for the static pass and put
+  back after, as `withEmptyInstanceDraws` does — default; (b) static set draws kept visible with zero instances in the
+  view's passes (three's per-draw work comes back); (c) the static pass walks its own list of static casters.
+- **R3 — invalidation rules.** An arrival within reach waits for the next drawing and casts dynamically meanwhile
+  (default), or draws the map at once. A let-go within reach draws once (default), or waits. Attach and share changes
+  as `touched` with the set's sphere (default). The per-frame `DrawnCasters.changed()` walk replaced for set draws by
+  reported versions (default), or kept.
+- **R4 — three's `static` and its refresh.** Is r187's skip (the `equals` early return; SHARED once a render id; FULL on
+  target change and disposed attributes; cache key still checked) read right? (a) a `static-draws` rule in the
+  observer's fixed order with a change stamp — default; (b) `static` set false for one frame after a change (public,
+  no rule). Are the stamp's sources complete: material swap or version, wind's still mark, world moved, attribute
+  set changed; paint, impostor and LOD rebuilds as new objects; quality changes through the cache key?
+- **R5 — warming shadow programs, and keeping them.** (a) the set's warm draw names held shadow draws, built the way
+  `voxel-warm.ts` builds voxel shadows — default; (b) a precompile of a shadow camera's pass through
+  `drawIntoOwnTarget` with three's shadow material; (c) the cached node allowed to draw inside a precompile. Kept:
+  builds pinned in `node-builds.ts`'s keep while the scene is loaded (default), or warm-only draws kept per program key.
+- **R6 — the capture trigger.** A shell flag and a URL query, captures written in windows, saved by the shell's
+  download handler into the user-data folder (default); or a preload bridge writing files; or a pad chord on the
+  page's input. Should the shell save a capture download by its file name and type alone, and leave every other download as it is?
+
+## Reviewer verdict
+
+(empty: the independent reviewer writes it here)
+
+## 10. Progress
+
+| Item | State |
+|---|---|
+| 62.0 | not started |
+| 62.1 | not started |
+| 62.2 | not started |
+| 62.3 | not started |
+| 62.4 | not started |
+| 62.5 | not started |
+| 62.6 | not started |
+| 62.7 | not started |
+
+## 11. Results
+
+(empty)
+
+## 12. Left out
+
+- Fix 5: fewer set draws in the main passes (a model's rows and lists merged across sets into one draw per model and
+  level; far sets' shadows and small far props dropped by distance). Its own later item.
+- The main passes' per-draw cost beyond three's refresh (D1700's 14.6 ms share less what static gives back).
+- Frame stats reading the diagnostics twice a second (D1650) and first render objects of arriving draws (D1651).
+- Electron's own frame pacing, and medium and high on target hardware.
+- A pad chord for the capture (owner decision 4's alternative, if chosen, is its own item).
