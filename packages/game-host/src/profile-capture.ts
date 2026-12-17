@@ -15,7 +15,7 @@
  * Pure data and code: the editor's panel imports it through the
  * `@thirdlight/game-host/profile-view` subpath.
  */
-import { isPlainObject, PROFILE_FRAMES, type ProfileFrame } from '@thirdlight/shared';
+import { isPlainObject, PROFILE_FRAMES, profileCaptureFileNameAt, type ProfileFrame } from '@thirdlight/shared';
 
 import type { ProfileCursor, ProfileReport, ProfileSpike } from './page-profile';
 
@@ -47,7 +47,49 @@ export interface ProfileCapture {
   readonly kind: typeof PROFILE_CAPTURE_KIND;
   readonly header: ProfileCaptureHeader;
   readonly report: ProfileReport;
+  /** The window a capture written every so many seconds covers (absent: saved by hand, the report alone). */
+  readonly window?: ProfileCaptureWindow;
 }
+
+/** A page frame whose interval passed the window's long-frame mark, with what every thread did over that interval. */
+export interface ProfileCaptureLongFrame {
+  /** From the previous page frame's start to this one's (ms). */
+  readonly intervalMs: number;
+  readonly page: ProfileFrame;
+  readonly sim: readonly ProfileFrame[];
+  readonly jobs: readonly ProfileFrame[];
+  /** The page wrote the previous capture inside this interval: its time is the capture's, not the game's. */
+  readonly capture?: true;
+}
+
+/** What a windowed capture adds: the window's frame intervals in a few numbers and its long frames with their spans. */
+export interface ProfileCaptureWindow {
+  /** This capture's number in the run (1: the first). */
+  readonly index: number;
+  readonly seconds: number;
+  /** The window on the page's wall clock (ms). */
+  readonly from: number;
+  readonly to: number;
+  /** The interval frames are judged by, and the long-frame mark: that interval plus {@link CAPTURE_LONG_FRAME_MARGIN_MS}. */
+  readonly intervalMs: number;
+  readonly longFrameMs: number;
+  /** Page frames the window saw, and frames that left the profile's ring between two reads (not seen). */
+  readonly frames: number;
+  readonly missedFrames: number;
+  readonly meanIntervalMs: number;
+  readonly worstIntervalMs: number;
+  /** Intervals over the judged interval, and over the long-frame mark. */
+  readonly intervalsOver: number;
+  readonly intervalsLong: number;
+  /** The page's own ms a frame (its spans' frame), mean over the window. */
+  readonly pageOwnMeanMs: number;
+  readonly longFrames: readonly ProfileCaptureLongFrame[];
+  /** When the previous capture was written and what writing it took (wall ms; null: this is the first). */
+  readonly previousCapture: { readonly at: number; readonly ms: number } | null;
+}
+
+/** A frame interval this much over the judged interval is a long frame a windowed capture lists with its spans. */
+export const CAPTURE_LONG_FRAME_MARGIN_MS = 10;
 
 /** A capture of `report` (the header's tier, quality and cap are the report's own). */
 export function makeProfileCapture(report: ProfileReport, header: { build: string | null; renderer: string | null; source: ProfileCaptureSource; date?: Date }): ProfileCapture {
@@ -81,7 +123,7 @@ export function profileCaptureText(capture: ProfileCapture): string {
 
 /** The file's name: when it was saved, sortable, safe on every file system. */
 export function profileCaptureFileName(capture: ProfileCapture): string {
-  return `thirdlight-profile-${capture.header.date.replace(/\.\d+Z$/, 'Z').replace(/[:]/g, '-')}.json`;
+  return profileCaptureFileNameAt(capture.header.date);
 }
 
 const isFrameList = (v: unknown): boolean => Array.isArray(v) && v.every((f) => isPlainObject(f) && typeof f['start'] === 'number' && typeof f['ms'] === 'number' && isPlainObject(f['byCategory']) && Array.isArray(f['spans']));

@@ -1,6 +1,6 @@
 /**
  * The desktop shell's entry in Electron's main process: wiring only. Every rule it applies is in the pure modules
- * beside it (serve, switches, policy, shell-config); this file hands Electron's events to them, in the order
+ * beside it (serve, switches, policy, shell-config, captures); this file hands Electron's events to them, in the order
  * Electron requires (names, paths, switches and the scheme before `ready`).
  */
 import { readFileSync } from 'node:fs';
@@ -8,6 +8,7 @@ import { totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { app, BrowserWindow, Menu, protocol, session } from 'electron';
 import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_HOST, GAME_SCHEME, GAME_SCHEME_PRIVILEGES, gameUrlFor, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
+import { installCaptureSaves } from './captures';
 import { nodeServeFs, serveRequest } from './serve';
 import { parseShellConfig, shellUserDataDir, type ShellConfig } from './shell-config';
 import { planSwitches } from './switches';
@@ -34,7 +35,7 @@ function start(cfg: ShellConfig): void {
   const log = cfg.debug ? (line: string): void => void process.stdout.write(`[shell] ${line}\n`) : (): void => undefined;
   app.setName(cfg.name);
   app.setPath('userData', shellUserDataDir(app.getPath('appData'), cfg.projectId));
-  const plan = planSwitches(process.platform, readText(join(dirname(process.execPath), 'flags.txt')), (name) => app.commandLine.hasSwitch(name));
+  const plan = planSwitches(process.platform, readText(join(dirname(process.execPath), 'flags.txt')), (name) => app.commandLine.hasSwitch(name), (name) => app.commandLine.getSwitchValue(name));
   for (const s of plan.append) app.commandLine.appendSwitch(s.name, s.value);
   for (const line of plan.problems) log(line);
   log(`switches: ${plan.append.map((s) => (s.value === undefined ? `--${s.name}` : `--${s.name}=${s.value}`)).join(' ') || 'none'}`);
@@ -75,6 +76,8 @@ function start(cfg: ShellConfig): void {
     ses.setPermissionRequestHandler((_wc, permission, done) => done(allowPermission(permission)));
     ses.setPermissionCheckHandler((_wc, permission) => allowPermission(permission));
     ses.webRequest.onBeforeRequest({ urls: [...DENIED_URL_PATTERNS] }, (details, done) => done({ cancel: denyRequest(details.url) }));
+    // Only with --tl-capture: the page's capture downloads go into the captures folder; other downloads as before.
+    installCaptureSaves(ses, plan.capture, app.getPath('userData'), log);
     const w = new BrowserWindow({
       title: cfg.name,
       fullscreen: true,
@@ -92,7 +95,7 @@ function start(cfg: ShellConfig): void {
     const flush = (): void => ses.flushStorageData();
     w.on('blur', flush);
     w.on('hide', flush);
-    const url = plan.gpuInfo ? 'chrome://gpu' : gameUrlFor(systemMemory());
+    const url = plan.gpuInfo ? 'chrome://gpu' : gameUrlFor(systemMemory(), plan.capture);
     log(`loading ${url} (${cfg.projectId} r${cfg.revision}, build ${cfg.buildId})`);
     void w.loadURL(url);
   });

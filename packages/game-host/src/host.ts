@@ -75,9 +75,9 @@ import { soundStateOf } from './audio-unlock';
 import { createHostStats, entityCountOf } from './frame-stats';
 import { HOST_SPAN as HS, pageProfile } from './page-profile';
 import { FrameWatchdog } from './frame-watchdog';
-import { profileCapture } from './profile-host';
+import { hostProfileViews, type HostProfileViews } from './profile-host';
 import { threadProfiler as P } from '@thirdlight/shared';
-import { createStatsOverlay, overlayNetOf, statsOverlayModeOf, type StatsOverlay } from './stats-overlay';
+import { overlayNetOf, type StatsOverlay } from './stats-overlay';
 import { createUiLayer, pageUiView, type UiLayer, type UiLayerDeps } from './ui-layer';
 import { hitUiTargets, type UiHitTarget } from './ui-hit';
 import { createPausePanel, type PausePanel } from './pause-panel';
@@ -499,8 +499,8 @@ export function createGameHost(config: GameHostConfig): GameHost {
   let adapter: HostRenderAdapter | null = null;
   /** The debug console (config.debugConsole) and what became of config.start. */
   let debugConsole: DebugConsole | null = null;
-  /** The frame statistics (ctx.stats, $flow.stats, Play diagnostics) and the stats overlay a project opts into. */
-  let statsOverlay: StatsOverlay | null = null;
+  /** The frame statistics (ctx.stats, $flow.stats, Play diagnostics), the stats overlay a project opts into and the windowed captures a page asks for. */
+  let profileViews: HostProfileViews | null = null;
   // Frames that take seconds or stop coming, named with the phase they were in (diagnostics and Problems).
   const watchdog = new FrameWatchdog(P, config.onProblem);
   const hostStats = createHostStats({
@@ -513,7 +513,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     audio: () => soundStateOf(config.audio.status()), // `ctx.stats.audio`: a title says "press any key" while locked
     published: (s) => {
       runtime?.setStats?.(s);
-      statsOverlay?.update(s, overlayNetOf(runtime?.getDiagnostics()));
+      profileViews?.overlay?.update(s, overlayNetOf(runtime?.getDiagnostics()));
     },
   });
   let startOutcome: GameStartOutcome | null = null;
@@ -1084,7 +1084,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     // The document the overlays (letterbox bars, fade, UI documents) are made in.
     hostDom = config.document ?? (globalThis as { document?: HostDom }).document ?? null;
     const dom: HostDom = hostDom ?? { createElement: () => { throw new Error('no document available for the overlays'); } };
-    if (statsOverlayModeOf(config.settings) !== 'off' && hostDom !== null) statsOverlay = createStatsOverlay({ dom: hostDom, container: config.container, shown: statsOverlayModeOf(config.settings) === 'shown', profile: { read: () => pageProfile.read(), capture: () => profileCapture(config.buildId, () => adapter), measureGpu: () => void pageProfile.measureGpu() } });
+    profileViews = hostDom !== null ? hostProfileViews({ dom: hostDom, container: config.container, settings: config.settings, buildId: config.buildId, adapter: () => adapter }) : null;
     if (config.debugConsole === true) {
       const rt0 = res.runtime;
       debugConsole = createDebugConsole({
@@ -1397,8 +1397,8 @@ export function createGameHost(config: GameHostConfig): GameHost {
     hostAudio.dispose();
     debugConsole?.dispose();
     debugConsole = null;
-    statsOverlay?.dispose();
-    statsOverlay = null;
+    profileViews?.dispose();
+    profileViews = null;
     bindings?.dispose();
     // Scripts' handles still open when the play ends are let go and reported.
     const open = assets.dispose();
@@ -1476,7 +1476,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     watchdog: () => watchdog.diagnostics(),
     profile: (after) => pageProfile.read(after), measureGpu: (o) => pageProfile.measureGpu(o), gpuMeasureState: () => pageProfile.gpuState(), cancelGpuMeasure: () => pageProfile.cancelGpu(),
     get statsOverlay(): StatsOverlay | null {
-      return statsOverlay;
+      return profileViews?.overlay ?? null;
     },
     get debugConsole(): DebugConsole | null {
       return debugConsole;

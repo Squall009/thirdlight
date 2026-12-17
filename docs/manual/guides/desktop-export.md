@@ -122,12 +122,50 @@ Beside the program on both platforms. One Chromium switch per line
 line naming a switch the game sets by default replaces that default. The
 file ships with comments only.
 
-Two switches belong to the game itself:
+Three switches belong to the game itself:
 
 - `--tl-gpu-info` opens Chromium's GPU report (`chrome://gpu`) instead of
   the game: it says why WebGPU does or does not start.
 - `--tl-no-default-gpu-flags` starts without the GPU switches the game
   adds on Linux.
+- `--tl-capture=60` writes a profile capture every 60 seconds
+  ([Taking a capture](#taking-a-capture)).
+
+Each of them also works on the command line (and so in Steam's launch
+options); the command line wins over the file.
+
+## Taking a capture
+
+A capture is the [frame profiler](../features/profiler.md)'s file: what
+every thread of the game did, frame by frame, and each long frame with
+its spans. A build writes one a minute, with no key pressed, when it is
+started with `--tl-capture=60` (any whole number of seconds, at least
+10):
+
+- **Steam (the Deck, or Linux and Windows):** right-click the game in
+  the library, **Properties…**, and on the first page
+  (**General**, or **Shortcut** for a non-Steam game) put
+  `--tl-capture=60` in **Launch Options**. Start the game and play;
+  remove the text to stop.
+- **Without Steam:** add the line `--tl-capture=60` to `flags.txt` beside
+  the program, or start it with that switch (`./run.sh --tl-capture=60`).
+
+The files are `thirdlight-profile-<date and time>.json` in the game's
+user-data folder, under `captures`:
+
+- Linux and the Deck: `~/.config/Thirdlight/<project id>/captures/`
+  (on the Deck, in **Desktop Mode**: Dolphin, the home folder, show hidden
+  files with Ctrl+H, then `.config`).
+- Windows: `%APPDATA%\Thirdlight\<project id>\captures\` (type it into
+  the Explorer address bar).
+
+The game keeps the newest 30 and deletes older ones, so a game left
+running does not fill the disk. Open a file in the editor's **Profiler**
+tab (**Open capture…**) or hand it over as it is. The first file holds the
+game's start. Writing a file takes a moment of the page: its frame is
+marked in the next file. Nothing is sent anywhere; without the switch the
+game saves no capture and any other download asks where to save, as
+before.
 
 On Linux and the Deck the game starts WebGPU on Vulkan with
 `--enable-unsafe-webgpu --ignore-gpu-blocklist --enable-features=Vulkan

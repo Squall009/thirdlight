@@ -496,6 +496,16 @@ export class PageProfile {
   }
 
   /**
+   * Only the threads' frames that arrived since `after` (every kept frame without it), the interval they are judged
+   * by and the cursor for the next call: a cheap read for a reader that follows frames (the diagnostics, budget and
+   * counters a whole {@link read} gathers are not asked).
+   */
+  frames(after?: ProfileCursor): { threads: { page: ProfileFrame[]; sim: ProfileFrame[]; jobs: ProfileFrame[] }; intervalMs: number; seq: ProfileCursor } {
+    const threads = this.threads(after);
+    return { threads, intervalMs: this.intervalMs, seq: { page: this.page.frameCount, sim: this.sim.frameCount, spikes: this.spikesKept } };
+  }
+
+  /**
    * The whole profile now (plain data). With `after` (a cursor an earlier
    * read returned as `seq`), the threads' frames, the page's counter frames
    * and the spikes are only those taken in since; the budget's use is still
