@@ -213,6 +213,7 @@ export {
   type RigSkeleton,
 } from './model-parts';
 export { CHARACTER_PART_KEY, CHARACTER_SPHERE_MARGIN, type CharacterPartsCounters } from './character-parts';
+export { paletteMatricesLimit, paletteMatrix, SkinPalettes, type SkinPaletteCounts, type SkinPaletteNodes } from './skin-palettes';
 export { PartWritesSync, partsOnlyChange, type PartWritesLike, type PartWritesTarget } from './part-writes';
 export { partsDiagnostics } from './adapter-diagnostics';
 export { CHARACTER_LOD_NAME } from './character-lod';
