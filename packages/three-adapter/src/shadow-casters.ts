@@ -182,11 +182,24 @@ export class DrawnCasters {
   }
 }
 
+/**
+ * Who reported a change where it happened (counted by the static map's redraws it causes): a voxel view's level-0
+ * chunk, coarser node or seam shown or taken away, its kit pieces built again, a portal's caster, an instance set let
+ * go or arrived, a model's shared draws turning, a scene mesh entering or leaving (a LOD switch, a hide, a batch).
+ */
+export type StaticChangeSource = 'voxel chunk' | 'voxel node' | 'voxel seam' | 'voxel pieces' | 'portal' | 'set left' | 'set arrived' | 'share' | 'mesh' | 'other';
+
 /** Changes reported where they happened that are kept between two looks at most (more count as anywhere). */
 const CHANGES_KEPT = 4096;
 
 const scratchSphere = new THREE.Sphere();
 const scratchCentre = new THREE.Vector3();
+
+/**
+ * Whether a change reported where it happened meets a map's reach: its sphere, and its box when the reporter knew one
+ * (a voxel draw's cells: far tighter than the sphere round them; null: the sphere alone).
+ */
+export type ChangeReach = (sphere: THREE.Sphere, box: THREE.Box3 | null) => boolean;
 
 /** The changes reported where they happened since the local lights' shadow atlas last took them. */
 export interface LocalShadowChanges {
@@ -202,6 +215,10 @@ export class StaticShadowRevision {
   value = 0;
   /** World bounds of the changes reported where they happened, since the last `drain` (the first `used`). */
   private readonly spheres: THREE.Sphere[] = [];
+  private readonly sources: StaticChangeSource[] = [];
+  /** Each change's box, when `boxed` (else its sphere alone). */
+  private readonly boxes: THREE.Box3[] = [];
+  private readonly boxed: boolean[] = [];
   private used = 0;
   /** Holds in force (`hold`): changes are kept, not drained, until the last is let go. */
   private holds = 0;
@@ -251,10 +268,10 @@ export class StaticShadowRevision {
    * The map's look at the arrivals (once a frame, before it drains): one within `reach` (re)starts the arrivals' hold
    * at `now`; with none for `quietMs`, the hold goes. True when it went this frame: the arrivals are drawn now.
    */
-  settle(reach: (s: THREE.Sphere) => boolean, now: number, quietMs: number): boolean {
+  settle(reach: ChangeReach, now: number, quietMs: number): boolean {
     const a = this.arrivals;
     let hit = false;
-    for (let i = 0; i < a.length && !hit; i += 4) hit = reach(scratchSphere.set(scratchCentre.set(a[i]!, a[i + 1]!, a[i + 2]!), a[i + 3]!));
+    for (let i = 0; i < a.length && !hit; i += 4) hit = reach(scratchSphere.set(scratchCentre.set(a[i]!, a[i + 1]!, a[i + 2]!), a[i + 3]!), null);
     a.length = 0;
     if (hit) {
       if (!this.arriving) this.hold(true);
@@ -283,7 +300,7 @@ export class StaticShadowRevision {
   }
 
   /** `o` entered or left the scene where it stands (its world matrix is current); without bounds it counts as anywhere. */
-  touched(o: THREE.Object3D): void {
+  touched(o: THREE.Object3D, source: StaticChangeSource = 'mesh'): void {
     const m = o as THREE.Mesh & { isInstancedMesh?: boolean; boundingSphere?: THREE.Sphere | null; computeBoundingSphere?: () => void };
     let local: THREE.Sphere | null | undefined;
     if (m.isInstancedMesh === true) {
@@ -297,16 +314,18 @@ export class StaticShadowRevision {
       this.bump();
       return;
     }
-    const s = this.spheres[this.used] ?? (this.spheres[this.used] = new THREE.Sphere());
-    this.used += 1;
+    const s = this.slot(source);
     // Its radius scaled by the largest axis scale (three's own bound for a transformed sphere).
     s.copy(local).applyMatrix4(o.matrixWorld);
     if (!Number.isFinite(s.radius) || !Number.isFinite(s.center.x + s.center.y + s.center.z)) this.bump();
     else this.keepLocal(s.center.x, s.center.y, s.center.z, s.radius);
   }
 
-  /** A change within the sphere at (x, y, z) of `radius` (world metres): a terrain tile's ground came, went or changed there. */
-  changedWithin(x: number, y: number, z: number, radius: number): void {
+  /**
+   * A change within the sphere at (x, y, z) of `radius` (world metres): a terrain tile's ground came, went or changed
+   * there. With `box` (copied), the change also lies within it (a voxel draw's cells: the map's reach tests the box).
+   */
+  changedWithin(x: number, y: number, z: number, radius: number, source: StaticChangeSource = 'other', box?: THREE.Box3): void {
     this.keepLocal(x, y, z, radius);
     // Changes nothing drains (no cached map to draw) are not kept without end: past a few thousand, anywhere.
     if (this.used >= CHANGES_KEPT) {
@@ -314,10 +333,19 @@ export class StaticShadowRevision {
       this.bump();
       return;
     }
-    const s = this.spheres[this.used] ?? (this.spheres[this.used] = new THREE.Sphere());
-    this.used += 1;
+    const s = this.slot(source, box);
     s.center.set(x, y, z);
     s.radius = radius;
+  }
+
+  /** The next change's sphere, its source and box (if any) kept. */
+  private slot(source: StaticChangeSource, box?: THREE.Box3): THREE.Sphere {
+    const i = this.used;
+    this.used += 1;
+    this.sources[i] = source;
+    this.boxed[i] = box !== undefined;
+    if (box !== undefined) (this.boxes[i] ?? (this.boxes[i] = new THREE.Box3())).copy(box);
+    return this.spheres[i] ?? (this.spheres[i] = new THREE.Sphere());
   }
 
   private keepLocal(x: number, y: number, z: number, r: number): void {
@@ -342,13 +370,60 @@ export class StaticShadowRevision {
     return out;
   }
 
-  /** Whether a change reported where it happened lies within `reach`, and forget them. */
-  drain(reach: ((s: THREE.Sphere) => boolean) | null): boolean {
+  /**
+   * Whether a change reported where it happened lies within `reach`, and forget them. With `hits`, every source with a
+   * change within reach is added to it (each looked at, not only up to the first). With `later`, a change within reach
+   * that `later` holds off (one the map's reach holds but nothing samples there yet) is kept for the next look instead
+   * of drawing the map now; a drawing of the map forgets it ({@link mapDrawn}).
+   */
+  drain(reach: ChangeReach | null, hits?: Set<StaticChangeSource>, later?: ChangeReach): boolean {
     if (this.holds > 0 && reach !== null) return false;
     let hit = false;
-    if (reach !== null) for (let i = 0; i < this.used && !hit; i += 1) hit = reach(this.spheres[i]!);
-    this.used = 0;
+    let kept = 0;
+    if (reach !== null) {
+      for (let i = 0; i < this.used; i += 1) {
+        const src = this.sources[i]!;
+        // Once the map is drawn, nothing needs keeping: only sources not found yet are looked at.
+        if (hit && (hits === undefined || hits.has(src))) continue;
+        const box = this.boxed[i] === true ? this.boxes[i]! : null;
+        if (!reach(this.spheres[i]!, box)) continue;
+        if (!hit && later?.(this.spheres[i]!, box) === true) {
+          this.keep(i, kept);
+          kept += 1;
+          continue;
+        }
+        hit = true;
+        hits?.add(src);
+        if (hits === undefined) break;
+      }
+    }
+    this.used = hit ? 0 : kept;
     return hit;
+  }
+
+  /**
+   * Whether a change kept since the last drawing (or reported since the last look) meets `reach` now, each source that
+   * does added to `hits`; nothing is forgotten (a drawing of the map forgets them all).
+   */
+  meets(reach: ChangeReach, hits: Set<StaticChangeSource>): boolean {
+    let hit = false;
+    for (let i = 0; i < this.used; i += 1) {
+      const src = this.sources[i]!;
+      if (hits.has(src)) continue;
+      if (!reach(this.spheres[i]!, this.boxed[i] === true ? this.boxes[i]! : null)) continue;
+      hit = true;
+      hits.add(src);
+    }
+    return hit;
+  }
+
+  /** Change `from` moved to slot `to` (`to` ≤ `from`: the kept ones are packed at the front). */
+  private keep(from: number, to: number): void {
+    if (from === to) return;
+    [this.spheres[to], this.spheres[from]] = [this.spheres[from]!, this.spheres[to]!];
+    this.sources[to] = this.sources[from]!;
+    this.boxed[to] = this.boxed[from]!;
+    if (this.boxed[from] === true) [this.boxes[to], this.boxes[from]] = [this.boxes[from]!, this.boxes[to] ?? new THREE.Box3()];
   }
 }
 

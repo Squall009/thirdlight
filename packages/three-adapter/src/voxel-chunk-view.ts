@@ -91,7 +91,7 @@ import type { FarFineTexture } from './voxel-far-fine-shade';
 import { VoxelFarView } from './voxel-far-mesh';
 import { gridPhases } from './voxel-surface-projection';
 import { AXIS_PROJECTION_LEVEL, voxelDrawPath } from './voxel-surface-path';
-import { MOVING_CASTER_KEY, STATIC_CASTER_KEY, type StaticShadowRevision } from './shadow-casters';
+import { MOVING_CASTER_KEY, STATIC_CASTER_KEY, type StaticChangeSource, type StaticShadowRevision } from './shadow-casters';
 import { disposeObjectTree } from './dispose';
 import { VoxelGasDraws } from './voxel-gas-draw';
 import { VOXEL_LIQUID_KEY, VoxelLiquidDraws, type VoxelFluidLooks } from './voxel-liquid-draw';
@@ -219,25 +219,60 @@ const NO_MATERIALS = new Uint16Array(0);
 /** Metres a draw's box sphere is grown by for its kit pieces reaching past its cells (a flush cut, a stagger, an eave). */
 const DRAW_REACH_M = 1;
 
+const meshBox = new THREE.Box3();
+
+/**
+ * The bounds of the meshes of `o` (itself, or its children: a chunk's surface, caster and liquid) in its own frame,
+ * written to `out`; false when it has none. Geometry boxes are made once and kept with the geometry.
+ */
+function meshBounds(o: THREE.Object3D, out: THREE.Box3): boolean {
+  out.makeEmpty();
+  const add = (m: THREE.Object3D, local: boolean): void => {
+    const g = (m as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    if ((m as THREE.Mesh).isMesh !== true || g === undefined || g.getAttribute('position') === undefined) return;
+    if (g.boundingBox === null) g.computeBoundingBox();
+    meshBox.copy(g.boundingBox!);
+    if (local) meshBox.applyMatrix4(m.matrix);
+    out.union(meshBox);
+  };
+  add(o, false);
+  for (const c of o.children) add(c, true);
+  return !out.isEmpty();
+}
+
 /** A view's reports of its static casters' changes. */
 class DrawShadowReports {
   private readonly at = new THREE.Vector3();
+  private readonly at2 = new THREE.Vector3();
+  private readonly box = new THREE.Box3();
+  private readonly meshes = new THREE.Box3();
   constructor(
     readonly to: VoxelShadowChanges,
     private readonly grid: ChunkGrid,
     private readonly origin: FloatingOrigin,
     private readonly root: THREE.Object3D,
+    /** How far a relief surface's vertex stage moves its vertices past their positions (metres). */
+    private readonly relief: () => number,
   ) {}
 
   /**
    * A draw in the box of a node of `level` at `cell` (its corner, level-0 cells) was shown, replaced or taken away:
-   * the static shadows within its sphere (grown for the pieces reaching past it) are drawn again.
+   * the static shadows within its sphere, and its box, are drawn again (both grown for the pieces reaching past it, in
+   * the world). The box is what the key light's map tests: the bounds of `drawn` (the draw's own meshes, placed at the
+   * corner) when given, else the node's whole box. A node's box is tens of metres tall, and the light's slant carries
+   * its top far across the map: the ground's own bounds are what can cast there.
    */
-  changed(cell: readonly number[], level: number): void {
+  changed(cell: readonly number[], level: number, source: StaticChangeSource = level === 0 ? 'voxel chunk' : 'voxel node', drawn?: THREE.Object3D | null): void {
     const o = this.origin.origin;
     const half = (this.grid.edge * 2 ** level * VOXEL_SIZE_M) / 2;
-    const c = this.at.set((cell[0]! - o.x) * VOXEL_SIZE_M + half, (cell[1]! - o.y) * VOXEL_SIZE_M + half, (cell[2]! - o.z) * VOXEL_SIZE_M + half).applyMatrix4(this.root.matrixWorld);
-    this.to.changedWithin(c.x, c.y, c.z, half * Math.sqrt(3) + DRAW_REACH_M);
+    const b = this.box;
+    b.min.set((cell[0]! - o.x) * VOXEL_SIZE_M, (cell[1]! - o.y) * VOXEL_SIZE_M, (cell[2]! - o.z) * VOXEL_SIZE_M);
+    b.max.copy(b.min).addScalar(2 * half);
+    const c = b.getCenter(this.at).applyMatrix4(this.root.matrixWorld);
+    const corner = this.at2.copy(b.min);
+    if (drawn != null && meshBounds(drawn, this.meshes)) b.copy(this.meshes).translate(corner).expandByScalar(this.relief());
+    b.expandByScalar(DRAW_REACH_M).applyMatrix4(this.root.matrixWorld);
+    this.to.changedWithin(c.x, c.y, c.z, half * Math.sqrt(3) + DRAW_REACH_M, source, b);
   }
 }
 
@@ -428,7 +463,7 @@ export class VoxelChunkView {
     this.origin = opts.origin;
     this.shading = opts.surface;
     this.renderer = opts.renderer;
-    this.statics = opts.staticShadows == null ? null : new DrawShadowReports(opts.staticShadows, opts.grid, opts.origin, this.root);
+    this.statics = opts.staticShadows == null ? null : new DrawShadowReports(opts.staticShadows, opts.grid, opts.origin, this.root, () => this.shading.reliefDepthM);
     this.shadows = opts.shadows === true || this.statics !== null;
     this.fastPaths = opts.fastPaths !== false;
     this.plainCasters = opts.reliefCasters !== 'relief';
@@ -460,7 +495,7 @@ export class VoxelChunkView {
       *draws() {
         for (const map of levels) yield* map?.values() ?? [];
       },
-      rebuiltDraw: (m) => this.statics?.changed(m.cell, m.level),
+      rebuiltDraw: (m) => this.statics?.changed(m.cell, m.level, 'voxel pieces'),
       rebuilt: () => this.rebuilt?.(),
       kitsLoaded: () => this.warmKits(),
     });
@@ -772,7 +807,7 @@ export class VoxelChunkView {
     m.group.visible = this.levelShown(m.level);
     this.root.add(m.group);
     // A draw it replaced was reported as it went (the same box); a new one is reported here.
-    this.statics?.changed(m.cell, m.level);
+    this.statics?.changed(m.cell, m.level, undefined, m.group);
     if (m.decalSurface !== null) this.tellAdded(m.decalSurface);
     let map = this.levels[p.level];
     if (map === undefined) {
@@ -914,7 +949,7 @@ export class VoxelChunkView {
 
   private removeDraw(m: ChunkDraw): void {
     this.root.remove(m.group);
-    this.statics?.changed(m.cell, m.level);
+    this.statics?.changed(m.cell, m.level, undefined, m.group);
     this.pieces.remove(m);
     this.kitPieces.flush();
     if (m.decalSurface !== null) this.decalSurfaces?.removed(m.decalSurface);
@@ -963,7 +998,7 @@ export class VoxelChunkView {
     const mesh = new THREE.Mesh(geo, this.fastPaths ? this.shading.materialFor({ materials: 2, projection: level >= AXIS_PROJECTION_LEVEL ? 'axis' : 'blend' }) : this.shading.material);
     mesh.castShadow = mesh.receiveShadow = this.shadows;
     castStatic(this.statics, mesh);
-    this.statics?.changed(cell, level);
+    this.statics?.changed(cell, level, 'voxel seam', mesh);
     markOccludee(mesh, 'single');
     mesh.name = `voxel-seam ${seamId(level, nx, ny, nz, face)}`;
     mesh.matrixAutoUpdate = false;
@@ -1029,7 +1064,7 @@ export class VoxelChunkView {
     if (s === undefined) return;
     this.seams.delete(id);
     this.root.remove(s.mesh);
-    this.statics?.changed(s.cell, s.level);
+    this.statics?.changed(s.cell, s.level, 'voxel seam', s.mesh);
     s.mesh.geometry.dispose();
     disposeObjectTree(s.mesh);
     this.triangles -= s.triangles;

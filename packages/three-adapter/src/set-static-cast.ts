@@ -155,6 +155,6 @@ export class SetStaticCast {
   private leave(): void {
     const s = this.at;
     if (s.isEmpty()) this.revision.bump();
-    else this.revision.changedWithin(s.center.x, s.center.y, s.center.z, s.radius);
+    else this.revision.changedWithin(s.center.x, s.center.y, s.center.z, s.radius, 'set left');
   }
 }

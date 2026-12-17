@@ -13,7 +13,7 @@ import { checkStaticCasters, StaticMapSchedule } from './cached-shadow';
 import type { SceneAdapterModels } from './models';
 import { PartFades } from './part-fades';
 import { RenderGraph } from './render-graph';
-import { DrawnCasters, STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
+import { DrawnCasters, STATIC_CASTER_KEY, StaticShadowRevision, type StaticChangeSource } from './shadow-casters';
 import { applyStampedCut, StampedDrawCut, type VoxelDrawnLevels } from './stamped-draw-cut';
 import { STATIC_KEY } from './static-merge';
 
@@ -77,7 +77,7 @@ describe('the static shadow map under a moving sun', () => {
     s.follow(p, at(40.1), 8);
     expect(s.pending).toBe(true);
     s.drawn();
-    expect(s.drawsBy()).toEqual({ turn: 2, step: 0, change: 0, other: 1, missed: 0, within: 0, anywhere: 0, look: 0 });
+    expect(s.drawsBy()).toEqual({ turn: 2, step: 0, stepAlong: 0, change: 0, other: 1, missed: 0, within: 0, anywhere: 0, look: 0, withinBy: {} });
   });
 });
 
@@ -210,7 +210,8 @@ describe('the static map redraws counted by part', () => {
     const frame = (missed: boolean): void => {
       // Turning in place: the followed point and the sun stay; neither a step nor a turn.
       schedule.follow(point, sun, 8);
-      if (revision.drain(reach)) schedule.due('within');
+      const hits = new Set<StaticChangeSource>();
+      if (revision.drain(reach, hits)) schedule.dueWithin(hits);
       checkStaticCasters(schedule, revision, drawnAt, missed, drawnWith);
       if (!schedule.pending) return;
       draws += 1;
@@ -219,7 +220,7 @@ describe('the static map redraws counted by part', () => {
       drawnAt = revision.value;
       schedule.drawn();
     };
-    const zero = { turn: 0, step: 0, change: 0, other: 0, missed: 0, within: 0, anywhere: 0, look: 0 };
+    const zero = { turn: 0, step: 0, stepAlong: 0, change: 0, other: 0, missed: 0, within: 0, anywhere: 0, look: 0, withinBy: {} };
     // The first frame places and draws it (a turn from no direction, and the map's first draw).
     frame(false);
     expect(schedule.drawsBy()).toEqual({ ...zero, turn: 1, other: 1 });
@@ -240,11 +241,11 @@ describe('the static map redraws counted by part', () => {
     far.updateMatrixWorld();
     revision.touched(far);
     frame(false);
-    expect(schedule.drawsBy()).toEqual({ ...zero, turn: 1, other: 1, change: 4, missed: 1, look: 1, anywhere: 1, within: 1 });
+    expect(schedule.drawsBy()).toEqual({ ...zero, turn: 1, other: 1, change: 4, missed: 1, look: 1, anywhere: 1, within: 1, withinBy: { mesh: 1 } });
     // Two parts in one frame: each counted, the change once.
     revision.bump();
     frame(true);
-    expect(schedule.drawsBy()).toEqual({ ...zero, turn: 1, other: 1, change: 5, missed: 2, look: 1, anywhere: 2, within: 1 });
+    expect(schedule.drawsBy()).toEqual({ ...zero, turn: 1, other: 1, change: 5, missed: 2, look: 1, anywhere: 2, within: 1, withinBy: { mesh: 1 } });
     // While a hold is in force a miss draws nothing; when it goes, what it held is drawn once (reported within reach).
     revision.hold(true);
     revision.touched(field[0]!);
@@ -252,7 +253,7 @@ describe('the static map redraws counted by part', () => {
     frame(true);
     revision.hold(false);
     frame(false);
-    expect(schedule.drawsBy()).toEqual({ ...zero, turn: 1, other: 1, change: 6, missed: 2, look: 1, anywhere: 2, within: 2 });
+    expect(schedule.drawsBy()).toEqual({ ...zero, turn: 1, other: 1, change: 6, missed: 2, look: 1, anywhere: 2, within: 2, withinBy: { mesh: 2 } });
     expect(draws).toBe(7);
   });
 });

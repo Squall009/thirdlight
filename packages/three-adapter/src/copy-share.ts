@@ -316,7 +316,7 @@ export class ModelShare {
     const s = this.draws[0]?.geometry.boundingSphere ?? null;
     if (s === null || s.isEmpty()) revision.bump();
     else if (all) revision.arrived(s.center.x, s.center.y, s.center.z, s.radius);
-    else revision.changedWithin(s.center.x, s.center.y, s.center.z, s.radius);
+    else revision.changedWithin(s.center.x, s.center.y, s.center.z, s.radius, 'share');
   }
 
   /** A member was culled for `view` (the shared draws tell the view's camera from others by it). */

@@ -16,12 +16,12 @@ import { MeshBasicNodeMaterial } from 'three/webgpu';
 
 import { VOXEL_SIZE_M, type FloatingOrigin, type ShutOpeningWire } from '@thirdlight/voxel';
 
-import { STATIC_CASTER_KEY } from './shadow-casters';
+import { STATIC_CASTER_KEY, type StaticChangeSource } from './shadow-casters';
 import { OFF_VIEW_LAYER } from './view-hidden';
 
 /** Where the casters report a change of the static shadow map: within a sphere (world metres), or anywhere. */
 export interface PortalCasterChanges {
-  changedWithin(x: number, y: number, z: number, radius: number): void;
+  changedWithin(x: number, y: number, z: number, radius: number, source?: StaticChangeSource): void;
   bump(): void;
 }
 
@@ -153,7 +153,7 @@ export class VoxelPortalCasters {
     }
     mesh.updateWorldMatrix(true, false, true);
     const c = this.at.copy(s.center).applyMatrix4(mesh.matrixWorld);
-    this.changes.changedWithin(c.x, c.y, c.z, s.radius);
+    this.changes.changedWithin(c.x, c.y, c.z, s.radius, 'portal');
   }
 }
 
