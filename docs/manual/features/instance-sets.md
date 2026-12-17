@@ -87,6 +87,17 @@ detail. Copies have no ids, colliders or scripts.
   35 ms of page frame before, 5.4 ms after). A set loaded by tile (below) holds
   its model and copies only while the camera is near; every other set holds them
   while its scene is loaded.
+- **Sets of one model share their draws**: on WebGPU the held sets of one model
+  that have nothing of their own draw through the same rows of the table, one
+  row a mesh and level for all of them, instead of a row each. A set shares
+  when its model's pieces, materials, shadow flags, levels, draw end and
+  impostor size are the others' and it carries no vertex paint, under a parent
+  that only moves, turns and scales evenly; a painted set, one with its own
+  materials, or one under a stretched parent draws its own rows. Each set keeps
+  its own copies, cull and selection, and a click on a shared draw picks the
+  set and copy it hit. A still view writes nothing for any set; only a set that
+  arrives or moves writes its places again. (`?shareRows=off` on the game
+  page's address keeps every set on its own rows: a comparison for benches.)
 - **Loading by tile**: in a scene with one voxel world, a set whose copies' box
   is known (`bounds`) and that nothing moves by itself is loaded only near the
   camera. The ground is cut into 256 m tiles; the set's tiles are those its
@@ -95,7 +106,7 @@ detail. Copies have no ids, colliders or scripts.
   will be a moment later at its speed, and let go past its end plus 64 m from
   both. Within its end it draws as usual; past it, what the game chose shows:
   what is stamped into the voxels, the set's impostors out to its end, or
-  nothing. A set arriving while the camera is already inside its end appears
+  nothing. A set arriving while the camera is already inside its end appears at once
   there (counted as `late` below); a jump of the camera brings its new
   surroundings in that way. The start's ready waits for none of these sets.
   `bounds` (`{min, max, scale}`: the copies' box in the set's frame and their

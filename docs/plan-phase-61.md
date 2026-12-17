@@ -1,6 +1,6 @@
 # Plan — phase 61: crowd drawing performance pass
 
-**Status: APPROVED by the owner 2026-12-17 with all four §8 defaults; reviewed 2026-12-17 (the Reviewer verdict below §9, binding: its rules Q1–Q14 win over §3 and §5).** Written from a read of
+**Status: built, check pending (61.0–61.9; 61.5 dropped). APPROVED by the owner 2026-12-17 with all four §8 defaults; reviewed 2026-12-17 (the Reviewer verdict below §9, binding: its rules Q1–Q14 win over §3 and §5).** Written from a read of
 `main` at `a6bbfd0b6` (fix batch 9 merged and deployed; phase 60 merged). TOP Reborn's W18 (worn parts drawn
 instanced across characters) and W23 (held instance sets' page CPU, and set loading in a fast flight). The triage
 reviewer's rules T13–T15 (`docs/briefs/gap-triage-2026-12-16.md`) bind W18. Lean run (owner 2026-12-10): one
@@ -266,7 +266,7 @@ Wrong claims about today's code are corrected in place in §2 and §3 (marked "c
 | 61.6 | done — `skin-palettes.ts` (three-adapter): two halves + frame uniform, bases for life, one range a frame, grown to the binding limit, alone past it, bytes under `sceneObjects`; not drawn yet (61.7); 4 tests on a real skinned GLB |
 | 61.7 | done — pool characters' parts drawn instanced (palette base in float 7, skinned in the listed `setupPosition` hook, group cull by the largest character sphere); alone by reason in `counters()`; warmer kind; `?skinBatching=off`; 4 tests; crowd 150 low 26.2 → 12.4 ms (§11), 52546eeb4 |
 | 61.8 | done — parts `instanced`/`alone`/`aloneBy`/`palettes`, sets `rows`/`shared` in diagnostics, `tl_game_observe` docs and the Profiler tab; the pool's buffer goes with its last character (`sceneObjects` 0 after unload); 3 tests; eb08ba796 |
-| 61.9 | not started |
+| 61.9 | done — crowd 48 batched vs `?skinBatching=off` alternated: even (7.9 vs 6.9–7.7 ms), D1654 opened, no fix; 150 low 11.3–12.1 vs 18.7–22.2 ms, 150/48 1.48×; docs (voxel-engine §6 rows 6–7, animation Cost, instance sets sharing); §11 after table; §8 defaults 1, 2 not built |
 
 Builder's calls (61.1): the pool crowd's "running" is the rig's walk clip at 1.5× and its second clip group a second
 clip file a rig (`clipsFor`); the dense strip is 3 × 11 tiles of 30 sets (990 sets, 18 copies, models of one level);
@@ -400,14 +400,6 @@ separated from host load). At 150, 3.1× the characters cost 1.1× the 48 page (
 batched and alone, show the same figures, pieces, colours and seams (the boot and waist gaps are in both, so the
 asset's); poses differ only by clip time. Ghosting in motion (previous positions) was not looked at: unverified.
 
-## 12. Left out
-
-- Compute skinning (T13).
-- Morph targets on instanced characters (they stay alone).
-- Animation at a lower rate for far characters (owner decision 3's alternative, if chosen, is its own item).
-- Merging sets in stored data or across models.
-- Moving model parsing off the page, if the profile shows it (a D-row, then its own item).
-
 **61.4 after (`phase-61` at 002001d41).** Staging, 8G scope, the same command, `dense` low, sets on then off (the
 bench's `instance-sets --dense --sets off|on`). No other browser at the sets-on run (load 3.0–3.8); production's
 headless play browser started during the sets-off run (load 4.2–4.9). Page busy ms is the profiler's. The flight's
@@ -425,3 +417,55 @@ A still frame writes no selection data; in flight only arriving or moving sets w
 falls about 10 % (asking each set's end every frame is gone: once a run); its block loops remain, so the cull is still
 about 0.9 ms a frame at 270 held sets. The fixed-view busy times move within the runs' spread. Shot: the sets-on fixed
 view shows the same props field as 61.3's.
+
+**61.9 crowd, same build, same hour (`phase-61` at a1c19c903).** Staging, 8G scope, `play-start --plays 1
+--render-cpu 60 --cpu-profile --pin-quality`, `crowd --variant pool`, batched and `?skinBatching=off` alternated
+(on, off, on, off) between 08:27 and 09:02; production's headless play browser was open the whole time (started
+08:14); load 2.2–11.1 at the starts (11.1 at the first). Page ms is the profiled spans' frame (`profiledPlain`, as
+the tables above); busy is the CPU profiler's. Data: `c48-ab-{on,off}{1,2}.json`, `c150-ab-{on,off}{1,2}.json`,
+`c150-medium-on.json`.
+
+| crowd | 48 low batched / off | 150 low batched / off | 150 medium batched |
+|---|---|---|---|
+| parts draws (instanced + alone) | 231 (17 + 214 `no partner`) / 288 | 221 (121 + 100 `no partner`) / 900 | 221 (121 + 100) |
+| draws a frame (colour + shadow) | 466 / 580 | 446 / 1,804 | 446 |
+| page ms (two runs each) | 7.92, 7.88 / 7.73, 6.87 | 11.30, 12.11 / 22.20, 18.75 | 10.54 |
+| profiler busy ms | 9.41, 9.98 / 10.74, 8.47 | 13.92, 14.01 / 28.27, 23.32 | 24.81 |
+| three's `_renderScene` / character parts files | 7.07, 7.39 / 8.37, 6.42 · 0.49, 0.52 / 0.17 | 7.52, 7.32 / 22.77, 18.47 · 1.86, 1.79 / 0.73, 0.69 | 12.47 · 3.25 |
+
+At 48 batching is even with off: the batched runs sit 0.15–1.05 ms above off's in page ms and 1.3 below to 1.5 above
+in busy, inside the two off runs' own spread (0.9 and 2.3 ms). Its own work, about 0.4 ms (palettes written for all
+48 characters, as each wears at least one batched part: 0.14; the groups' sphere and columns; the per-pass cull),
+equals what 57 fewer draws a pass save in three. 61.7's 11.2 against 9.4 ms was two hours apart on a busier host
+(load 8.3 against 7.6). Nothing to fix by a small change; D1654 holds the measured truth and the open question (a key
+needs four wearers to batch, so 214 of 288 parts at 48 and 100 of 900 at 150 draw alone). Medium is unverified on
+target hardware; its busy time is inflated by the profiler (page ms 10.5, against 36.1 before).
+
+**61.9 after, for TOP's acceptance.** Bench readings on this host (TOP's own benches are TOP's to read). Crowd from
+the same-hour runs above; held sets from 61.3's and 61.4's runs (low after 61.4, medium after 61.3, sets off from the
+61.1 before at medium). GPU time was not read.
+
+| Request | Acceptance line | Reading | Verdict |
+|---|---|---|---|
+| W18 | parts `draws` at most the distinct (part, level, material) in view, not 900 | 221 a pass at 150 (121 batches + 100 alone); the crowd wears 159 distinct parts (one level, one cast): 62 over, from keys worn 2–3 times (`no partner`, D1654) | not met (221 vs 159; was 900) |
+| W18 | poses unchanged in screenshots | 61.7's near shots batched and `?skinBatching=off`: the same figures, pieces, colours and seams; poses differ only by clip time. Ghosting in motion not looked at | met for stills; motion unverified |
+| W18 | CPU frame at 150 within 1.5× of the 48 bench | low, batched: page 11.70 / 7.90 ms = 1.48×; busy 13.97 / 9.70 = 1.44× (before: 2.8×) | met (1.48×, narrowly) |
+| W23 (1) | the fountain's view on medium within 3 ms of the same view without the sets | dense bench, fixed view, busy ms: low 20.1 with sets against 2.6 without (+17.5); medium 32.7 against 2.1 page ms without (+30.6, unverified on target hardware) | not met (+17.5 low, +30.6 medium) |
+| W23 (2) | the flight with no frame over the interval + 10 ms (43.3 ms) on low and medium | sets on: low 24 of 1,362 profiled frames over, worst 155 ms; medium 46 of 530, worst 238 ms. Sets off: 0 over at low (after 61.4) and at medium (61.1) | not met (24 low, 46 medium; were 118 and 88) |
+
+What is left of W23 is three's per-draw work on the shown rows (about 15–20 ms at low at the fixed view) and the
+first render objects of arriving draws (D1651); the stats read (D1650) costs frames over the bound twice a second.
+
+**The register's defaults (§8).** 1 (a late set fades in on its dither) and 2 (props nearest the heading load first)
+were not built: both were 61.5's, dropped by Q10's rule (attaching was 1–2 % of the over-bound flight time). Phase
+60's behaviour stands: a set attaches in the frame its model and buffer are ready, appearing at once inside its end
+(`late`), in the order they become ready. 3 and 4 (every character animates every frame; every character in shadow
+reach casts) are today's behaviour, unchanged.
+
+## 12. Left out
+
+- Compute skinning (T13).
+- Morph targets on instanced characters (they stay alone).
+- Animation at a lower rate for far characters (owner decision 3's alternative, if chosen, is its own item).
+- Merging sets in stored data or across models.
+- Moving model parsing off the page, if the profile shows it (a D-row, then its own item).
