@@ -197,8 +197,9 @@ be placed in the same scene.
   and shadow flag, is one instanced draw a pass, each instance skinned from its
   own character's bones (the characters' bone matrices sit in one shared
   buffer, written once a frame). A batch's group is culled by its members'
-  largest character sphere. A key needs at least four wearers in the scene to
-  batch (`no partner` below that: two or three wearers draw alone). A part
+  largest character sphere. A key needs at least two wearers in the scene to
+  batch (`no partner`: a part only one character wears draws alone; still
+  geometry needs four). A part
   also draws alone, with its reason in `aloneBy`, when its character is past
   the device's buffer limit (`palette limit`), its bind differs from the
   part's other wearers (`bind`), it wears its own material copy (a look
@@ -206,10 +207,10 @@ be placed in the same scene.
   parameters`), it is the see-through subject, or it has morph targets. A part
   drawn alone is a skinned draw per material per pass, its bone buffer
   uploaded per part per pass. A bench of 150 characters on four rigs wearing
-  six of 40 parts each draws 221 part draws a pass instead of 900 (121
-  batches, 100 alone with `no partner`) and costs about 1.5 times the 48-
-  character bench's page CPU; at 48 characters few parts have four wearers
-  and batching costs as much as it saves. Turn shadows off on small slots and
+  six of 40 parts each draws 159 part draws a pass instead of 900 (one a
+  distinct part: 154 batches, 5 alone with `no partner`) and costs about half
+  the page CPU of drawing them alone; at 48 characters (137 distinct parts) it
+  draws 137 instead of 288 and costs about a fifth less. Turn shadows off on small slots and
   use the rig's levels and cull size to keep a crowd's cost down.
 - **Observing**: `tl_game_observe` reports `parts` (characters, parts worn
   and drawn by level, still loading, culled, skeleton updates and draws a

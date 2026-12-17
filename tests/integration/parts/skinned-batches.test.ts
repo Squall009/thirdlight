@@ -9,7 +9,8 @@
  *   batch with all its members; the pool writes each batched character once.
  * - A skinned key worn twice is one batch, one worn once stays alone (`no
  *   partner`); at 150 characters with keys worn once, twice and three times
- *   the view draws no more than the distinct keys in it.
+ *   the view draws no more than the distinct keys in it, and characters
+ *   walking out of view and back regroup nothing.
  * - A character with run-time material values, a see-through subject's or a
  *   look override of its own is drawn alone, counted by its reason; with skin
  *   batching off every skinned mesh is drawn alone.
@@ -292,6 +293,21 @@ describe('characters drawn instanced from the palette pool', () => {
     expect(drawing + aloneInView).toBeLessThanOrEqual(keysA.size);
     expect(drawing + aloneInView).toBe(keysA.size);
     expect(w.r.partsCounters().aloneBy).toEqual({ 'no partner': 1 });
+    // Walking out of view and back regroups nothing (a skinned key has no world cell): only the view's draws change.
+    const regroups = w.batcher.diagnostics().regroupsTotal;
+    const walk = (dx: number): void => {
+      for (const [i, id] of w.ids.entries()) {
+        if (i >= IN_A) continue;
+        w.holders.get(id)!.position.x += dx;
+        w.batcher.moved(w.holders.get(id)!);
+      }
+      frame(w, camera);
+    };
+    walk(300);
+    expect([...batches].filter((d) => drawnFor(d, w.scene, camera) > 0)).toHaveLength(0);
+    walk(-300);
+    expect([...batches].filter((d) => drawnFor(d, w.scene, camera) > 0)).toHaveLength(drawing);
+    expect(w.batcher.diagnostics().regroupsTotal).toBe(regroups);
     w.r.dispose();
     w.batcher.dispose();
   });

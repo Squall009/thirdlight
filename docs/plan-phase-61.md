@@ -267,6 +267,7 @@ Wrong claims about today's code are corrected in place in §2 and §3 (marked "c
 | 61.7 | done — pool characters' parts drawn instanced (palette base in float 7, skinned in the listed `setupPosition` hook, group cull by the largest character sphere); alone by reason in `counters()`; warmer kind; `?skinBatching=off`; 4 tests; crowd 150 low 26.2 → 12.4 ms (§11), 52546eeb4 |
 | 61.8 | done — parts `instanced`/`alone`/`aloneBy`/`palettes`, sets `rows`/`shared` in diagnostics, `tl_game_observe` docs and the Profiler tab; the pool's buffer goes with its last character (`sceneObjects` 0 after unload); 3 tests; eb08ba796 |
 | 61.9 | done — crowd 48 batched vs `?skinBatching=off` alternated: even (7.9 vs 6.9–7.7 ms), D1654 opened, no fix; 150 low 11.3–12.1 vs 18.7–22.2 ms, 150/48 1.48×; docs (voxel-engine §6 rows 6–7, animation Cost, instance sets sharing); §11 after table; §8 defaults 1, 2 not built; cf367d08d |
+| D1654 | done — skinned groups batch from two members (`BATCH_MIN_SKINNED_GROUP`); parts draws = distinct parts (48: 137, 150: 159); 48 page 6.6 vs 7.8–8.5 ms off, 150 9.0–11.5 vs 20–23 (§11); 2 tests; 10bc7612b |
 
 Builder's calls (61.1): the pool crowd's "running" is the rig's walk clip at 1.5× and its second clip group a second
 clip file a rig (`clipsFor`); the dense strip is 3 × 11 tiles of 30 sets (990 sets, 18 copies, models of one level);
@@ -441,15 +442,36 @@ equals what 57 fewer draws a pass save in three. 61.7's 11.2 against 9.4 ms was 
 needs four wearers to batch, so 214 of 288 parts at 48 and 100 of 900 at 150 draw alone). Medium is unverified on
 target hardware; its busy time is inflated by the profiler (page ms 10.5, against 36.1 before).
 
+**D1654 after: skinned groups from two members (`phase-61` at 10bc7612b).** `BATCH_MIN_SKINNED_GROUP` 2 beside
+`BATCH_MIN_GROUP` 4 (still geometry keeps four). Same staging, 8G scope and command as 61.9, batched and
+`?skinBatching=off` alternated (48 on, off; 150 on, off; twice) between 09:19 and 09:54; production's headless play
+browser open the whole time (started 08:14); load 3.5–6.9 at the starts. Data: `c{48,150}-min2-{on,off}{1,2}.json`.
+
+| crowd low | 48 batched / off | 150 batched / off |
+|---|---|---|
+| parts draws (instanced + alone) | 137 (85 + 52 `no partner`) / 288 | 159 (154 + 5 `no partner`) / 900 |
+| draws a frame (colour + shadow) | 278 / 580 | 322 / 1,804 |
+| page ms (two runs each) | 6.67, 6.61 / 7.75, 8.45 | 11.53, 9.05 / 22.94, 20.03 |
+| profiler busy ms | 8.14, 8.06 / 10.25, 9.83 | 12.82, 11.74 / 23.11, 22.46 |
+| three's `_renderScene` / character parts files | 5.53, 5.47 / 7.87, 7.44 · 0.59, 0.50 / 0.15 | 5.57, 5.78 / 18.37, 17.94 · 2.01, 1.64 / 0.64, 0.60 |
+
+The draws now equal the distinct parts (137 at 48, 159 at 150; the alone ones are parts one character wears). At 48
+batching now saves: page 6.6 against 7.8–8.5 ms, busy 8.1 against 9.8–10.3, both runs below both off runs (61.9's
+minimum of four was even). At 150 the page is about half of off's. The batches' own work grows a little (character
+parts 0.5–0.6 ms at 48, 1.6–2.0 at 150) and is repaid by three's draws (2.0–2.4 ms at 48, 12–13 at 150). Regrouping
+churn: a skinned key has no world cell, so characters walking out of view and back regroup nothing (unit test:
+`regroupsTotal` unchanged); the bench reads no batcher counter. 150/48 batched: page 10.29 / 6.64 = 1.55×, busy
+12.28 / 8.10 = 1.52×, since the 48 bench fell further than the 150. Medium not run (unverified on target hardware).
+
 **61.9 after, for TOP's acceptance.** Bench readings on this host (TOP's own benches are TOP's to read). Crowd from
 the same-hour runs above; held sets from 61.3's and 61.4's runs (low after 61.4, medium after 61.3, sets off from the
 61.1 before at medium). GPU time was not read.
 
 | Request | Acceptance line | Reading | Verdict |
 |---|---|---|---|
-| W18 | parts `draws` at most the distinct (part, level, material) in view, not 900 | 221 a pass at 150 (121 batches + 100 alone); the crowd wears 159 distinct parts (one level, one cast): 62 over, from keys worn 2–3 times (`no partner`, D1654) | not met (221 vs 159; was 900) |
+| W18 | parts `draws` at most the distinct (part, level, material) in view, not 900 | after D1654 (skinned groups from two): 159 a pass at 150 (154 batches + 5 parts worn once), the crowd's 159 distinct parts; 61.9 read 221 | met (159 vs 159; was 900) |
 | W18 | poses unchanged in screenshots | 61.7's near shots batched and `?skinBatching=off`: the same figures, pieces, colours and seams; poses differ only by clip time. Ghosting in motion not looked at | met for stills; motion unverified |
-| W18 | CPU frame at 150 within 1.5× of the 48 bench | low, batched: page 11.70 / 7.90 ms = 1.48×; busy 13.97 / 9.70 = 1.44× (before: 2.8×) | met (1.48×, narrowly) |
+| W18 | CPU frame at 150 within 1.5× of the 48 bench | low, batched: page 11.70 / 7.90 ms = 1.48×; busy 13.97 / 9.70 = 1.44× (before: 2.8×). After D1654: page 10.29 / 6.64 = 1.55×, busy 12.28 / 8.10 = 1.52× (both benches cheaper, the 48 more) | met at 61.9 (1.48×); 1.52–1.55× after D1654 |
 | W23 (1) | the fountain's view on medium within 3 ms of the same view without the sets | dense bench, fixed view, busy ms: low 20.1 with sets against 2.6 without (+17.5); medium 32.7 against 2.1 page ms without (+30.6, unverified on target hardware) | not met (+17.5 low, +30.6 medium) |
 | W23 (2) | the flight with no frame over the interval + 10 ms (43.3 ms) on low and medium | sets on: low 24 of 1,362 profiled frames over, worst 155 ms; medium 46 of 530, worst 238 ms. Sets off: 0 over at low (after 61.4) and at medium (61.1) | not met (24 low, 46 medium; were 118 and 88) |
 
