@@ -33,6 +33,11 @@ the sets' shadow pass are built in the frames where the sets arrive.
 - The bench's own reads cost 20–50 ms each, since the profiler read walks the diagnostics and the result is
   serialized to the bench. Those frames are counted apart. The CPU profile adds about 3 ms a frame.
 
+**After (phase 62, fixes 1–4, 2026-12-17, plan-phase-62 §11 "62.7"):** the town on low went from about 42 ms of page a
+frame (this build with the fixes' flags off; 49.6–57.7 at this page's reading) to 28–31 ms, intervals over the cap + 10 ms
+from about 210 to about 55 a minute, no set's shadow program built after ready (edge 473 → 2); what is left is the main
+passes' set draws (fix 5), the static map's steps (D1704) and voxel and kit refreshes (`perf-recommendations.md` row 61).
+
 ## Routes (60 s each unless noted)
 
 | Route | What it is |

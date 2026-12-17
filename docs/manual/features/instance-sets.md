@@ -87,6 +87,24 @@ detail. Copies have no ids, colliders or scripts.
   35 ms of page frame before, 5.4 ms after). A set loaded by tile (below) holds
   its model and copies only while the camera is near; every other set holds them
   while its scene is loaded.
+- **A set's shadow and refresh**: a set that casts draws its shadow into the
+  sun's cached (static) shadow map, not the map drawn every frame, unless it
+  moves: a set something moves by itself, a set whose parent a script moved in
+  the last moments (it rejoins once still), or a material that moves its own
+  vertices (wind) casts every frame as before. The cached map holds every such
+  set in its reach whether the view shows it or not, so turning the camera
+  draws it no more often; a set arriving in reach casts every frame until the
+  map's next drawing (or a moment with no arrivals), and a set let go there
+  draws it once. On WebGPU a still set's draws are skipped by three's per-draw
+  checks, and the engine tells it when one changed (moved, a material value or
+  texture, the geometry, the shadow map size or the environment). A set's
+  shadow shaders are built while it waits to show, from one shader a solid
+  look's sides or a cut-out texture, and kept while the scene is loaded, so
+  walking back builds none. On a town of about 270 held sets at low (export,
+  this engine's bench) the page went from about 42 to 28–31 ms a frame;
+  `?setShadows=dynamic` and `?setStatic=off` on the game page's address turn
+  the first two back off, `?warmSetShadows=off` the third (comparisons for
+  benches).
 - **Sets of one model share their draws**: on WebGPU the held sets of one model
   that have nothing of their own draw through the same rows of the table, one
   row a mesh and level for all of them, instead of a row each. A set shares
