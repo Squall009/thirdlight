@@ -368,7 +368,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
   }
 
   /** The copy sets' rows (a set's row for a mesh, its copies in view as last read back). */
-  get copySets(): Pick<CopyRowsTable, 'rowOf' | 'inViewOf'> {
+  get copySets(): Pick<CopyRowsTable, 'rowOf' | 'inViewOf' | 'sharedRowOf' | 'inViewOfShare'> {
     return this.copyRows;
   }
 

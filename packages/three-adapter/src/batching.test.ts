@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { pageFlagOn } from '@thirdlight/shared';
 
 import { INSTANCE_MATRIX_ATTRIBUTE } from './attribute-instancing';
-import { BATCH_KEY, BATCHED_LAYER, BATCHING_URL_PARAM, batchCapacity, batchKey, batchKeyParts, batchRefusal, createAutoBatcher, instanceCapacity, markBatchable, triangleCount, unitBoxGeometry } from './batching';
+import { BATCH_KEY, BATCHED_LAYER, BATCHING_URL_PARAM, batchCapacity, batchKey, batchKeyParts, batchRefusal, BATCH_DETAILED_TRIANGLES, createAutoBatcher, instanceCapacity, markBatchable, splitsByCell, triangleCount, unitBoxGeometry } from './batching';
 import { addBoxLightmapUv } from './lightmaps';
 import { OVERRIDES_KEY } from './material-graph';
 import { OCCLUDER_EARLY_RENDER_ORDER } from './occluders';
@@ -85,6 +85,29 @@ describe('batch keys', () => {
     // A cell only for detailed geometry, and it separates far objects.
     expect(batchKey(batchKeyParts(mk(a))!, [1, 1, 1], 64)).not.toBe(batchKey(batchKeyParts(mk(a))!, [100, 1, 1], 64));
     expect(batchKey(batchKeyParts(mk(a))!, [1, 1, 1], 64)).toBe(batchKey(batchKeyParts(mk(a))!, [60, 2, 3], 64));
+  });
+
+  it('a skinned member leaves the world cell out; static detailed geometry still splits by it', () => {
+    // 2,048 triangles: detailed by the default threshold.
+    const g = new THREE.SphereGeometry(1, 64, 32);
+    expect(triangleCount(g)).toBeGreaterThanOrEqual(BATCH_DETAILED_TRIANGLES);
+    const mat = new THREE.MeshLambertMaterial();
+    const m = new THREE.Mesh(g, mat);
+    m.userData[BATCH_KEY] = true;
+    const fixed = batchKeyParts(m)!;
+    expect(fixed.skinned).toBe(false);
+    const worn = { ...fixed, skinned: true };
+    const near: [number, number, number] = [1, 1, 1];
+    const far: [number, number, number] = [100, 1, -300];
+    expect(splitsByCell(fixed, triangleCount(g), BATCH_DETAILED_TRIANGLES)).toBe(true);
+    expect(splitsByCell(worn, triangleCount(g), BATCH_DETAILED_TRIANGLES)).toBe(false);
+    expect(batchKey(fixed, near, 64)).not.toBe(batchKey(fixed, far, 64));
+    expect(batchKey(worn, near, 64)).toBe(batchKey(worn, far, 64));
+    expect(batchKey(worn, near, 64)).toBe(batchKey(worn, null, 64));
+    // A skinned draw is its own program: never grouped with the same geometry drawn rigid.
+    expect(batchKey(worn, null, 64)).not.toBe(batchKey(fixed, null, 64));
+    // Small geometry splits by no cell either way.
+    expect(splitsByCell(fixed, BATCH_DETAILED_TRIANGLES - 1, BATCH_DETAILED_TRIANGLES)).toBe(false);
   });
 
   it('a box hint draws the shared unit box scaled by its size', () => {

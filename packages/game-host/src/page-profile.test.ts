@@ -150,5 +150,17 @@ describe('the page profile', () => {
     expect(p.read().counters.coverRows).toBeNull();
     copies = { ...(copies as object), cover: { sets: 2, copies: 131_072, rows: 6, lists: 4, inView: 13_000, drawn: 9_000, triangles: 160_000 } };
     expect(p.read().counters.coverRows).toEqual({ sets: 2, points: 131_072, rows: 6, lists: 4, inView: 13_000, drawn: 9_000, triangles: 160_000 });
+    // Sets drawn through their model's shared rows, when the table tells them.
+    copies = { ...(copies as object), shared: 40, models: 9 };
+    expect(p.read().counters.copyRows).toMatchObject({ shared: 40, models: 9 });
+  });
+
+  it('counts the characters\' skinned draws from the parts diagnostics (no character: null)', () => {
+    const p = new PageProfile();
+    let parts: unknown = undefined;
+    p.attach({ diagnostics: () => ({ ok: true, diagnostics: parts === undefined ? {} : { parts } }) });
+    expect(p.read().counters.parts).toBeNull();
+    parts = { characters: 150, worn: 450, meshes: 600, draws: 221, instanced: 121, alone: 100, aloneBy: { 'no partner': 100 }, palettes: 150, skeletonUpdates: 150, failures: [] };
+    expect(p.read().counters.parts).toEqual({ characters: 150, draws: 221, instanced: 121, alone: 100, aloneBy: { 'no partner': 100 }, palettes: 150 });
   });
 });

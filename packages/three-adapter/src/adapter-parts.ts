@@ -33,6 +33,7 @@ import type { AdapterSurfaceLight } from './adapter-surface-light';
 import type { SurfaceCacheHost } from './surface-cache-host';
 import type { AnyRenderer } from './renderer-factory';
 import type { ViewCuller } from './view-cull';
+import type { SkinPalettes } from './skin-palettes';
 import type { GpuLoad } from './gpu-headroom';
 
 /** What the parts share and change. */
@@ -72,6 +73,8 @@ export interface AdapterParts {
   /** Whether the light runs live where the level lets it (false: held to the saved light, as at a level without a live budget). */
   readonly liveLighting: { readonly on: boolean; set(on: boolean): void };
   readonly batcher: AutoBatcher | null;
+  /** The palette pool characters' parts are drawn instanced from (null: batching or skin batching off). */
+  readonly skinPalettes: SkinPalettes | null;
   readonly viewCull: ViewCuller;
   readonly isolation: IsolationView;
   readonly occlusion: OcclusionCuller;

@@ -213,6 +213,8 @@ export {
   type RigSkeleton,
 } from './model-parts';
 export { CHARACTER_PART_KEY, CHARACTER_SPHERE_MARGIN, type CharacterPartsCounters } from './character-parts';
+export { groupBindOf, noteGroupBind, paletteMatricesLimit, SKIN_POOL_KEY, SkinPalettes, type SkinPaletteCounts } from './skin-palettes';
+export { paletteMatrix, SKIN_DRAW_KEY, skinnedFromPool, type SkinDraw, type SkinPaletteNodes } from './skin-draw';
 export { PartWritesSync, partsOnlyChange, type PartWritesLike, type PartWritesTarget } from './part-writes';
 export { partsDiagnostics } from './adapter-diagnostics';
 export { CHARACTER_LOD_NAME } from './character-lod';
@@ -285,12 +287,15 @@ export {
   MIN_INSTANCE_CAPACITY,
   markBatchable,
   MERGING_URL_PARAM,
+  SKIN_BATCHING_URL_PARAM,
   unitBoxGeometry,
   type AutoBatcher,
   type AutoBatcherDiagnostics,
   type AutoBatcherOptions,
   type BatchHint,
 } from './batching';
+// Instance sets of one model drawn through the model's shared draws.
+export { SHARE_ROWS_URL_PARAM } from './copy-share';
 // An editor's edit mode drawing only the objects it edits.
 export { drawOwner, VIEW_OWNER_KEY, type IsolationDiagnostics } from './isolation-view';
 export { isStaticCaster, SHADOW_CACHE_URL_PARAM, STATIC_CASTER_KEY } from './shadow-casters';

@@ -37,6 +37,8 @@
  *   --pin-quality  the level pinned in the game page (its `?quality=` flag, added by an init script) instead of set
  *                 on the project: nothing written (a project whose environment the bench cannot write back); a
  *                 pinned level wins over `--switch`'s choices
+ *   --page-flags LIST  flags set on the game page's query before its scripts run (`shareRows=off,batching=off`: the
+ *                 page's diagnostic comparisons)
  *   --switch LIST  after the last play settled, each level of LIST chosen in turn in that play (`high,low`) and traced
  *                 until the world is still again (play-quality-switch.ts)
  *   --render-cpu N  after the last play settled (and 5 s more), N drawn frames' render CPU pass by pass, with the
@@ -48,6 +50,11 @@
  *                 before and after
  *   --away NAME    after that, the debug command NAME sent (a camera put far from every instance set), the held sets
  *                 waited down to none, then the render CPU read as `--render-cpu` (needs `--render-cpu N`)
+ *   --cpu-profile  the game page under the browser's sampling profiler (cpu-profile-page.ts): after `--render-cpu`'s
+ *                 capture, 4 s of the settled view split by function (the sets' cull, the copy table's list and writes,
+ *                 three's walk and draws); with `--fly`, a third flight profiled, every animation frame over the
+ *                 cap's interval + 10 ms split by what it spent its time on (assets parsed, sets attached, pipelines,
+ *                 textures, first render objects, pool growth, sets let go)
  *
  * In a capped scope, nothing else on the GPU. Not part of `npm test`.
  */
@@ -65,6 +72,7 @@ import { readProfileSpikes } from './travel-page';
 import { materialPoolCounts, SUBMIT_SPANS, traceQualitySwitch } from './play-quality-switch';
 import { readRenderCpu, startRenderCpu, summarizeRenderCpu } from './render-cpu';
 import { processMemory } from './browser-memory';
+import { hitches, profiledWindow, viewSplit } from './cpu-profile-page';
 import type { CDPSession } from '@playwright/test';
 
 const args = process.argv.slice(2);
@@ -84,6 +92,8 @@ const [VW, VH] = opt('viewport', '1280x720').split('x').map(Number) as [number, 
 const TIMEOUT_MS = Number(opt('timeout', '240')) * 1000;
 const FOLDER = args.includes('--folder') ? opt('folder', '') : null;
 const PIN_QUALITY = args.includes('--pin-quality');
+/** `--page-flags`: name=value pairs set on the game page's query. */
+const PAGE_FLAGS = (args.includes('--page-flags') ? opt('page-flags', '') : '').split(',').filter((x) => x.includes('=')).map((x) => x.split('=', 2) as [string, string]);
 const SWITCH = args.includes('--switch') ? opt('switch', '').split(',').filter((x) => x !== '') : [];
 const RENDER_CPU = args.includes('--render-cpu') ? Number(opt('render-cpu', '120')) : 0;
 const FLY = args.includes('--fly') ? opt('fly', 'fly') : null;
@@ -92,6 +102,13 @@ const AWAY = args.includes('--away') ? opt('away', 'away') : null;
 /** The display cap the frames are read against (the project's 30 Hz); a frame over its interval + 10 ms is a hitch. */
 const CAP_HZ = 30;
 let cdpBrowser: CDPSession | null = null;
+const CPU_PROFILE = args.includes('--cpu-profile');
+
+/** A profiler session on the game frame's own process if it has one, else on its page (the same process). */
+async function profilerSession(f: PageFrame): Promise<CDPSession> {
+  const context = f.page().context();
+  return await context.newCDPSession(f).catch(() => context.newCDPSession(f.page()));
+}
 const OUT = opt('out', join(benchDir('play-start'), `${STARTER ? 'starter' : 'town'}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}.json`));
 const host = () => ({ at: new Date().toISOString(), uptimeDays: Number((uptime() / 86400).toFixed(2)), load: loadavg().map((x) => Number(x.toFixed(2))) });
 /** Near and far counts unchanged this long: the start's streaming has settled. */
@@ -224,7 +241,13 @@ async function renderCpu(frame: () => Promise<PageFrame | null>): Promise<Record
   const spans = await f.evaluate(readProfileSpikes, before?.seq ?? null).catch(() => null);
   const page = (spans?.frames.page ?? []).filter((x) => x[0] >= from && x[0] <= to);
   const means = spanMeans(page, 24);
-  return { capturedMs: to - from, idle: state?.idle ?? null, timedOut: state?.capturing === true, ...summarizeRenderCpu(state?.frames ?? []), profiled: { frames: means.frames, msPerFrame: means.msPerFrame, spans: means.spans }, profiledPlain: { frames: plainMeans.frames, msPerFrame: plainMeans.msPerFrame, spans: plainMeans.spans } };
+  const out: Record<string, unknown> = { capturedMs: to - from, idle: state?.idle ?? null, timedOut: state?.capturing === true, ...summarizeRenderCpu(state?.frames ?? []), profiled: { frames: means.frames, msPerFrame: means.msPerFrame, spans: means.spans }, profiledPlain: { frames: plainMeans.frames, msPerFrame: plainMeans.msPerFrame, spans: plainMeans.spans } };
+  if (CPU_PROFILE) {
+    const session = await profilerSession(f);
+    out['cpuProfile'] = viewSplit(await profiledWindow(session, f, 100, () => new Promise((ok) => setTimeout(ok, 4000))), CAP_HZ);
+    await session.detach().catch(() => undefined);
+  }
+  return out;
 }
 
 /**
@@ -232,10 +255,16 @@ async function renderCpu(frame: () => Promise<PageFrame | null>): Promise<Record
  * `instanceSets` memory reading in MiB (the profile digest's `counters.memoryMiB`).
  */
 async function modelCounts(b: BenchApi, psid: string): Promise<Record<string, unknown>> {
-  const d = (await b.api(`play/${psid}/diagnostics`, { sections: ['renderer', 'profile'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { renderer?: { models?: unknown; lod?: { instances?: { copies?: number; inView?: number; sets?: unknown } }; gpu?: unknown }; profile?: { counters?: { memoryMiB?: { rows?: Record<string, readonly [number | null, number | null]> } } } } | undefined;
+  const d = (await b.api(`play/${psid}/diagnostics`, { sections: ['renderer', 'profile'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { renderer?: { models?: unknown; lod?: { instances?: { copies?: number; inView?: number; sets?: unknown } }; gpu?: unknown; occlusion?: { draws?: number; copies?: Record<string, unknown> } }; profile?: { counters?: { memoryMiB?: { rows?: Record<string, readonly [number | null, number | null]> } } } } | undefined;
   const r = d?.renderer;
   const instanceSets = d?.profile?.counters?.memoryMiB?.rows?.['instanceSets']?.[0] ?? null;
-  return { models: r?.models ?? null, copies: r?.lod?.instances?.copies ?? null, inView: r?.lod?.instances?.inView ?? null, sets: r?.lod?.instances?.sets ?? null, instanceSets, gpu: r?.gpu ?? null };
+  // The parts characters wear are the game's observation (its `parts` section), not the page's diagnostics.
+  const o = (await b.api(`play/${psid}/observe`, { sections: ['parts'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json as { parts?: Record<string, unknown> };
+  const parts = o.parts === undefined ? null : Object.fromEntries(Object.entries(o.parts).filter(([k]) => k !== 'failures'));
+  // The culled-instance table's copy rows: sets, rows and lists in the last frame's table, and the selection data it wrote.
+  const c = r?.occlusion?.copies;
+  const rows = c === undefined ? null : { sets: c['sets'], shared: c['shared'], models: c['models'], rows: c['rows'], lists: c['lists'], inView: c['inView'], drawn: c['drawn'], runs: c['runs'], skipped: c['skipped'], selectionWrites: c['selectionWrites'], tableDraws: r?.occlusion?.draws };
+  return { models: r?.models ?? null, copies: r?.lod?.instances?.copies ?? null, inView: r?.lod?.instances?.inView ?? null, sets: r?.lod?.instances?.sets ?? null, rows, instanceSets, gpu: r?.gpu ?? null, parts };
 }
 
 /** Sends the debug command `name` to the play, again while the page is not presenting yet. */
@@ -298,7 +327,7 @@ async function flights(b: BenchApi, psid: string, frame: () => Promise<PageFrame
       if (Date.now() - sampled < 2000) continue;
       sampled = Date.now();
       const c = await modelCounts(b, psid);
-      samples.push({ t: Date.now() - from, assets: (c['models'] as { assets?: number } | null)?.assets ?? null, copies: c['copies'], inView: c['inView'], sets: c['sets'], instanceSets: c['instanceSets'] });
+      samples.push({ t: Date.now() - from, assets: (c['models'] as { assets?: number } | null)?.assets ?? null, copies: c['copies'], inView: c['inView'], sets: c['sets'], instanceSets: c['instanceSets'], selectionWrites: (c['rows'] as { selectionWrites?: unknown } | null)?.selectionWrites ?? null });
     }
     const to = Date.now();
     await readOn();
@@ -319,6 +348,22 @@ async function flights(b: BenchApi, psid: string, frame: () => Promise<PageFrame
     runs.push(run);
   }
   out['runs'] = runs;
+  // With `--cpu-profile`: a third flight under the sampling profiler, its frames over the bound split by cause.
+  if (CPU_PROFILE) {
+    const session = await profilerSession(f);
+    const before = await modelCounts(b, psid);
+    const w = await profiledWindow(session, f, 250, async () => {
+      await send();
+      await new Promise((ok) => setTimeout(ok, FLY_SECONDS * 1000));
+    });
+    await session.detach().catch(() => undefined);
+    // The flight's profile kept beside the result (DevTools opens it), with the page's frame times.
+    const kept = OUT.replace(/\.json$/, '') + '-flight.cpuprofile';
+    mkdirSync(dirname(kept), { recursive: true });
+    writeFileSync(kept, JSON.stringify(w.profile));
+    writeFileSync(`${kept}.frames.json`, JSON.stringify({ frames: w.frames, offsetUs: w.offsetUs }));
+    out['profiled'] = { profile: kept, hitches: hitches(w, hitchMs), sets: { before: before['sets'], after: (await modelCounts(b, psid))['sets'] } };
+  }
   // With `--shot`: a third flight, not measured, pictured half way (the pictures cost frames of their own).
   if (shoot !== null) {
     await send();
@@ -420,8 +465,10 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
   const runtimeText = JSON.stringify((await b.api(`play/${psid}/diagnostics`, { sections: ['runtime'] }).catch(() => ({ json: {} }))).json);
   out['readyTimeout'] = /scene_ready_timeout|was not ready \d+ s after it loaded[^"]*/.exec(runtimeText)?.[0] ?? null;
   // The programs drawn frames built after the scene was ready, by material and pass (the adapter's count; the aim is none).
-  const rendererDiag = (await b.api(`play/${psid}/diagnostics`, { sections: ['renderer'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { renderer?: { programsAfterReady?: unknown } } | undefined;
+  const rendererDiag = (await b.api(`play/${psid}/diagnostics`, { sections: ['renderer'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json['diagnostics'] as { renderer?: { programsAfterReady?: unknown; precompile?: unknown; warm?: unknown } } | undefined;
   out['programsAfterReady'] = rendererDiag?.renderer?.programsAfterReady ?? null;
+  // The precompiles run and the draws whose programs were built ahead (by kind), at this read.
+  out['programsBuilt'] = { precompile: rendererDiag?.renderer?.precompile ?? null, warm: rendererDiag?.renderer?.warm ?? null };
   // The voxel material pool's counts at the settle (bands, grow steps, classes), from the page's draws.
   {
     const f = await frame().catch(() => null);
@@ -435,7 +482,10 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
   }
   // A reading that fails (the game's frame gone) is kept as the play's error: what was read before it is still reported.
   try {
-    if (RENDER_CPU > 0 && n === PLAYS) out['renderCpu'] = await renderCpu(frame);
+    if (RENDER_CPU > 0 && n === PLAYS) {
+      out['renderCpu'] = await renderCpu(frame);
+      out['viewCounts'] = await modelCounts(b, psid);
+    }
     const shoot = async (name: string): Promise<string> => {
       const path = join(SHOT ?? '', name);
       return await page.locator('iframe.tl-app__preview-frame').screenshot({ path }).then(() => path, (e: unknown) => `failed: ${String(e).slice(0, 200)}`);
@@ -509,6 +559,10 @@ try {
   await context.addInitScript({ content: RECORDER });
   // The game page (its address names the play) reads its level from its own query: added before its scripts run.
   if (PIN_QUALITY) await context.addInitScript({ content: `(() => { const u = new URL(location.href); if (u.searchParams.has('play') && !u.searchParams.has('quality')) { u.searchParams.set('quality', ${JSON.stringify(QUALITY)}); history.replaceState(history.state, '', u.href); } })();` });
+  if (PAGE_FLAGS.length > 0) {
+    await context.addInitScript({ content: `(() => { const u = new URL(location.href); if (!u.searchParams.has('play')) return; for (const [k, v] of ${JSON.stringify(PAGE_FLAGS)}) u.searchParams.set(k, v); history.replaceState(history.state, '', u.href); })();` });
+    result['pageFlags'] = Object.fromEntries(PAGE_FLAGS);
+  }
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('console', (m) => void ((m.type() === 'error' || /external image/i.test(m.text())) && errors.push(`${Date.now()} ${m.type()} ${m.location().url.slice(0, 120)} ${m.text().slice(0, 1200)}`)));

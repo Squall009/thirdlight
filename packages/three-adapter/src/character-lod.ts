@@ -108,6 +108,11 @@ export function buildCharacterLod(members: readonly CharacterLodMember[], radius
   return group;
 }
 
+/** Draw calls a mesh makes a pass (a mesh with several materials is a draw each). */
+export function drawsOf(mesh: THREE.Mesh): number {
+  return Array.isArray(mesh.material) ? Math.max(1, mesh.geometry.groups.length) : 1;
+}
+
 /** What a character's one LOD draws now (the level the render graph attached last; level 0 before its first switch). */
 export interface CharacterDrawn {
   /** The level drawn (-1: past its cull size, nothing drawn). */
@@ -121,7 +126,8 @@ export interface CharacterDrawn {
   readonly draws: number;
 }
 
-export function characterDrawn(lod: THREE.LOD, partKey: string): CharacterDrawn {
+/** `each`: called with each skinned mesh drawn. */
+export function characterDrawn(lod: THREE.LOD, partKey: string, each?: (mesh: THREE.SkinnedMesh) => void): CharacterDrawn {
   const at = lod.userData[LOD_LEVEL_KEY];
   const level = typeof at === 'number' && at >= 0 ? at : 0;
   const group = lod.levels[level]?.object;
@@ -136,7 +142,8 @@ export function characterDrawn(lod: THREE.LOD, partKey: string): CharacterDrawn 
     skeletons.add(m.skeleton);
     meshes += 1;
     if (typeof m.userData[partKey] === 'string') parts += 1;
-    draws += Array.isArray(m.material) ? Math.max(1, m.geometry.groups.length) : 1;
+    draws += drawsOf(m);
+    each?.(m);
   });
   return { level, skeletons, meshes, parts, draws };
 }

@@ -45,6 +45,8 @@ import { AdapterRenderer, type CanvasLike } from './adapter-renderer';
 import { AdapterScenes } from './adapter-scenes';
 import { createAdapterSurface } from './adapter-surface';
 import { createAutoBatcher, markBatchable, unitBoxGeometry } from './batching';
+import type { PoolDeviceLimits } from './occlusion-instances-rule';
+import { SkinPalettes } from './skin-palettes';
 import { AdapterClusters } from './cluster-frame';
 import { compileIntoTarget, type Precompile } from './environment-nodes';
 import { chainMovesByItself, materialParamsOf } from './entity-refs';
@@ -60,7 +62,7 @@ import { OCCLUSION_ORACLE_KEY, runOcclusionOracle, type OracleOptions } from './
 import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
 import { rebuildPrograms } from './quality-programs';
-import { warmShownModels } from './program-warmer';
+import { meshWarmDraw, warmShownModels } from './program-warmer';
 import { ProgramsAfterReady } from './programs-after-ready';
 import { createProbeLightingHost } from './probe-grids';
 import { PageMemory, pageMemoryOptions } from './page-memory-machine';
@@ -74,7 +76,7 @@ import { pageSearch, type AnyRenderer } from './renderer-factory';
 import { PROBES_URL_PARAM } from './probe-lighting';
 import { createScenePreparations } from './scene-preparation';
 import { attachSceneShadows, StaticShadowRevision } from './shadow-casters';
-import { markStatic } from './static-merge';
+import { markStatic, staticScopeOf } from './static-merge';
 import { textureHolds } from './texture-holds';
 import { ViewCuller } from './view-cull';
 import { drawEndBand } from './voxel-plants-draw';
@@ -84,7 +86,7 @@ import type { SceneAdapter, SceneAdapterOptions } from './adapter-types';
 export type { ScreenshotResult } from './capture';
 export { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS, QUALITY_HOLD_MS, type FrameDrawnInfo, type SceneAdapter, type SceneAdapterDiagnostics, type SceneAdapterOptions } from './adapter-types';
 
-/** Each voxel world object's end band at the level last asked (every instance set asks every frame). */
+/** Each voxel world object's end band at the level last asked (an instance set asks when its scene's worlds or the level changed). */
 const setEnds = new WeakMap<VoxelWorldComponent, { readonly level: QualityLevelConfig | null; readonly band: CopyBandEnd }>();
 
 /** Where a world's instance sets end by their size at `level` (the large plants' band). */
@@ -184,7 +186,12 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   /** What batches, instance-set chunks and merged cells draw is culled inside against the frame's camera. */
   const viewCull = new ViewCuller();
   /** Repeated objects drawn instanced (absent when the option turns it off). */
-  const batcher = opts.batching === false ? null : createAutoBatcher(scene, { merging: opts.merging ?? 'load', viewCull, park: (o, on) => graph.park(o, on), drawOwner: (m) => drawOwner(m, (o) => surface.entityOf?.(o) ?? null), ...(staticChanged !== null ? { staticChanged } : {}) });
+  /** A skinned batch's program is its own (the pool's skinning): built ahead of its first draw, once a program key. */
+  const skinnedBuilt = new Set<string>();
+  const skinnedMade = (mesh: THREE.Mesh): void => level.warmer.add(meshWarmDraw('skinned-batch', () => [mesh], skinnedBuilt, { alive: () => mesh.parent !== null }));
+  const batcher = opts.batching === false ? null : createAutoBatcher(scene, { merging: opts.merging ?? 'load', viewCull, park: (o, on) => graph.park(o, on), drawOwner: (m) => drawOwner(m, (o) => surface.entityOf?.(o) ?? null), skinnedMade, ...(staticChanged !== null ? { staticChanged } : {}) });
+  /** The bone palettes characters' parts are drawn instanced from (the device's limits read when the first character comes). */
+  const skinPalettes = batcher === null || opts.skinBatching === false ? null : new SkinPalettes(() => (renderer.current() as { backend?: { device?: { limits?: PoolDeviceLimits } | null } } | null)?.backend?.device?.limits);
   // A scene dump (the perf harness's plain page) reads the parked drawables with the scene.
   scene.userData['tlParked'] = graph.parkedObjects();
   // The world matrices are brought up to date right before every render (the batcher's update, else the frame,
@@ -335,20 +342,26 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
         liveLight.ms = ms;
         surfaceCache.setRelightBudget(liveLight.on ? ms : 0);
       }, setSurfaceDetail: (rays: number, reach: number) => surfaceCache.cache.setDetail(rays, reach) } : {}),
-      changed: () => opts.onChange?.(),
+      changed: () => {
+        // The level (or the project's LOD) was applied again: every instance set asks its end once more.
+        entities.stampCut.touchSetDraws();
+        opts.onChange?.();
+      },
     },
     { project: environment.look.value, ...(opts.lod !== undefined ? { lod: opts.lod } : {}), pinned: opts.qualityPinned ?? null, memory: (changed) => new PageMemory(pageMemoryOptions(pageSearch(), changed)) },
   );
   // The models are made once the quality level is: their realization starts at once, and an instance set asks its
   // end at that level as it is realized.
   const models = new AdapterModels(opts, {
-    graph, materialLibrary, resources,
+    graph, materialLibrary, resources, skinPalettes,
+    ...(batcher !== null ? { drawOf: (m: THREE.Mesh) => batcher.drawOf(m) } : {}),
     entityMaterials: (entityId) => materials.effective(entityId, (entityDocs.get(entityId)?.components as { materials?: Record<string, string> } | undefined)?.materials) ?? null,
     entityMaterialParams: (entityId) => materialParamsOf(entityDocs.get(entityId)?.components),
     // A copy dragged in place: the shadowed lamps near it draw their maps again.
     copiesMoved: (spheres) => level.movers.noteMoved(spheres),
     // An instance set's copies end by their size at its scene's world's draw distances, as the large plants do.
     instanceEnd: (entityId): CopyBandEnd | null => entities.stampCut.setDrawOf(entityId, qualityControl.level(), setEndOf),
+    instanceEndStamp: (entityId): number => entities.stampCut.setDrawRevision(entityId),
     movesByItself: (entityId) => chainMovesByItself(entityId, (id) => entityDocs.get(id)),
     // A set's impostors come from the scatter rules' one store (one budget, one atlas a model).
     impostors: level.scatter.setImpostors,
@@ -374,6 +387,14 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       state.lightmaps?.apply(entityId, root);
       opts.onChange?.();
     },
+    // Sets of a static entity drawn through their model's shared draws: the static shadow map takes what they show now.
+    sharedChanged: (root) => {
+      let marked = false;
+      root.traverse((o) => void (marked ||= staticScopeOf(o) !== null));
+      if (marked) staticShadows?.bump();
+      opts.onChange?.();
+    },
+    warm: (d) => level.warmer.add(d),
   });
   tiledSet.of = (id) => models.realization?.isTiledSet?.(id) === true;
   scenes.followProbes();
@@ -383,7 +404,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   clustersNow = clusters;
   clusters.syncLight();
   const parts: AdapterParts = {
-    opts, scene, state, graph, materials, effects, entities, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, viewCull, isolation, occlusion, precompile, qualityControl, renderControl, gpuTiming, gpuLoad,
+    opts, scene, state, graph, materials, effects, entities, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, occlusion, precompile, qualityControl, renderControl, gpuTiming, gpuLoad,
     afterReady: new ProgramsAfterReady(),
     clockStart, selectLights, regroupEntity,
     environmentFrame: {

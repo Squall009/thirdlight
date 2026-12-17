@@ -52,11 +52,11 @@ export function programKeyOf(m: THREE.Mesh): string {
  */
 export const WARM_GROUP_DRAWS = 16;
 
-/** What a held draw is, counted by kind (diagnostics; `voxel-*`: a voxel surface in one pass). */
-export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'rebuild';
+/** What a held draw is, counted by kind (diagnostics; `voxel-*`: a voxel surface in one pass; `skinned-batch`: characters' parts drawn instanced from the palette pool). */
+export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'skinned-batch' | 'rebuild';
 
 /** The kinds a held draw may be, in the order diagnostics list them. */
-export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'rebuild']);
+export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'skinned-batch', 'rebuild']);
 
 /** A draw (or a view's set of them) whose programs are built ahead. */
 export interface WarmDraw {
@@ -146,12 +146,18 @@ export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly T
   };
 }
 
+/**
+ * Set true on a mesh whose copies another draw draws for it (an instance set drawn through its model's shared draws):
+ * it draws nothing itself, so no program is built ahead for it.
+ */
+export const DRAWN_ELSEWHERE_KEY = '__tlDrawnElsewhere';
+
 /** The meshes below `sub` drawn with one material (every LOD level's and hidden part's too): what it may draw. */
 export function meshesBelow(sub: THREE.Object3D): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
   sub.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (m.isMesh === true && !Array.isArray(m.material)) out.push(m);
+    if (m.isMesh === true && !Array.isArray(m.material) && m.userData[DRAWN_ELSEWHERE_KEY] !== true) out.push(m);
   });
   return out;
 }

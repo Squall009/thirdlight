@@ -19,7 +19,9 @@ import type { CopyBandEnd } from './copies-gpu';
 import type { MaterialLibrary } from './material-library';
 import { createModelsRealization, type ModelsRealization, type ModelsSettledResult } from './models';
 import { PartWritesSync, type PartWritesLike } from './part-writes';
+import type { WarmDraw } from './program-warmer';
 import type { RenderGraph } from './render-graph';
+import type { SkinPalettes } from './skin-palettes';
 
 /** What the realization reaches in the rest of the adapter. */
 export interface AdapterModelsHost {
@@ -31,6 +33,8 @@ export interface AdapterModelsHost {
   entityMaterialParams(entityId: string): ReturnType<typeof import('./entity-refs').materialParamsOf>;
   /** Where an instance set's copies end by their size now (null: no end). */
   instanceEnd(entityId: string): CopyBandEnd | null;
+  /** What an instance set's end depends on, changing whenever `instanceEnd` may answer otherwise. */
+  instanceEndStamp(entityId: string): number;
   /** Whether an entity or one above it is moved by a component of its own. */
   movesByItself(entityId: string): boolean;
   /** The page's impostors, for sets with `impostorSize` (absent: those sets keep their meshes). */
@@ -41,6 +45,14 @@ export interface AdapterModelsHost {
   repainted(entityId: string): void;
   /** A model's root attached to its entity's node. */
   attached(entityId: string, root: THREE.Object3D): void;
+  /** What a model's shared draws (instance sets of one model) show changed. */
+  sharedChanged?(root: THREE.Object3D): void;
+  /** Build a draw's programs ahead of its first draw (program-warmer.ts). */
+  warm?(d: WarmDraw): void;
+  /** The palette pool characters may be drawn instanced from (null: none). */
+  readonly skinPalettes: SkinPalettes | null;
+  /** The batch a mesh is drawn through now (absent: no batching). */
+  readonly drawOf?: (mesh: THREE.Mesh) => THREE.Object3D | null;
 }
 
 export class AdapterModels {
@@ -94,10 +106,18 @@ export class AdapterModels {
       lodTuning: graph.lodTuning,
       copiesMoved: (spheres) => host.copiesMoved(spheres),
       instanceEnd: (entityId) => host.instanceEnd(entityId),
+      instanceEndStamp: (entityId) => host.instanceEndStamp(entityId),
       movesByItself: (entityId) => host.movesByItself(entityId),
       ...(host.impostors !== undefined ? { impostors: host.impostors } : {}),
       onRepainted: (entityId: string) => host.repainted(entityId),
       onAttached: (entityId: string, root: THREE.Object3D) => host.attached(entityId, root),
+      // A model's shared draws are a loose object of the scene (no entity of their own).
+      ...(opts.shareRows !== false ? { placeShared: (root: THREE.Object3D, shown: boolean) => (shown ? graph.listStatic(root) : graph.unlistStatic(root)) } : {}),
+      sharedChanged: (root: THREE.Object3D) => host.sharedChanged?.(root),
+      parkShared: (mesh: THREE.Object3D, on: boolean) => graph.park(mesh, on),
+      ...(host.warm !== undefined ? { warmShared: (d: WarmDraw) => host.warm!(d) } : {}),
+      skinPalettes: host.skinPalettes,
+      ...(host.drawOf !== undefined ? { drawOf: host.drawOf } : {}),
     });
     if (result.ok === true) {
       const realization = result.realization;

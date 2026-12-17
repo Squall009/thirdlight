@@ -308,7 +308,8 @@ export function setSelectionHighlight(material: THREE.Material | THREE.Material[
 
 /** The key the library marks meshes with while a project material is on them. */
 const SOURCE_KEY = '__tlSourceMaterial';
-const OWN_KEY = '__tlOwnMaterial';
+/** `mesh.userData[OWN_MATERIAL_KEY]`: the mesh wears its own copy of a shared material (a look override). */
+export const OWN_MATERIAL_KEY = '__tlOwnMaterial';
 /**
  * `material.userData[SHARED_MATERIAL_KEY] = true` marks a material
  * several objects draw with (deduplicated box materials, a model's material
@@ -323,8 +324,8 @@ export const SHARED_MATERIAL_KEY = '__tlSharedMaterial';
 export function releaseEmissiveLooks(root: THREE.Object3D): void {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (mesh.isMesh !== true || mesh.userData[OWN_KEY] !== true) return;
-    delete mesh.userData[OWN_KEY];
+    if (mesh.isMesh !== true || mesh.userData[OWN_MATERIAL_KEY] !== true) return;
+    delete mesh.userData[OWN_MATERIAL_KEY];
     if (!Array.isArray(mesh.material)) mesh.material.dispose();
   });
 }
@@ -343,10 +344,10 @@ export function setEntityLook(root: THREE.Object3D, look: { emissive?: string; e
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     const shared = mesh.userData[SOURCE_KEY] !== undefined || (mesh.material as THREE.Material | undefined)?.userData?.[SHARED_MATERIAL_KEY] === true;
-    if (mesh.isMesh === true && shared && mesh.userData[OWN_KEY] !== true && !Array.isArray(mesh.material)) {
+    if (mesh.isMesh === true && shared && mesh.userData[OWN_MATERIAL_KEY] !== true && !Array.isArray(mesh.material)) {
       mesh.material = cloneMaterial(mesh.material);
       delete mesh.material.userData[SHARED_MATERIAL_KEY];
-      mesh.userData[OWN_KEY] = true;
+      mesh.userData[OWN_MATERIAL_KEY] = true;
     }
     const mat = mesh.material as (EmissiveCapable & { color?: THREE.Color }) | EmissiveCapable[] | undefined;
     if (mat === undefined || Array.isArray(mat)) return;

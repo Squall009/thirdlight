@@ -96,6 +96,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     p.renderer.dispose();
     p.entities.dispose();
     p.batcher?.dispose();
+    p.skinPalettes?.dispose();
     p.viewCull.dispose();
     p.occlusion.dispose();
     level.splines.dispose();

@@ -41,12 +41,12 @@
  *   node tools/voxel-bench/run.mjs layer-costs fold|batch|project|http|speed [options] # a layer stack's compile costs: one column's fold, one batch's staged write and derive, the followers over HTTP; speed: a rule change on a one-import world (layer-costs-cli.ts)
  *   node tools/voxel-bench/run.mjs edit-times [options] # edit-time costs on a linked copy of a staging town: a plain command, a stroke, a large species on the grass, with their far follow-ups (edit-times-cli.ts)
  *   node tools/voxel-bench/run.mjs pictures [--out DIR] # the phase's picture set: the fixed list's world pictures and editor screens, settled, as a pack an agent reads (pictures-cli.ts; docs/pictures.md)
- *   node tools/voxel-bench/run.mjs instance-sets [options] # a staging scene of 300 instance sets over 2 km, about ten in view, for play-start (instance-sets-cli.ts)
+ *   node tools/voxel-bench/run.mjs instance-sets [options] # a staging scene of 300 instance sets over 2 km, about ten in view (or --dense: a town strip of 990), for play-start (instance-sets-cli.ts)
  *   node tools/voxel-bench/run.mjs play-start [--starter] # Play's start to its first drawn voxels, stage by stage, cold and warm (play-start-cli.ts)
  *   node tools/voxel-bench/run.mjs fog-march [options]  # a stand-alone fixed-step fog march at reduced resolution on this GPU: ms a frame past the cap by steps, size and share of the view (fog-march-cli.ts)
  *   node tools/voxel-bench/run.mjs scene-shots [options] # a project's own scene (the demo, in place) pictured from a fixed camera set and its frame measured (scene-shots-cli.ts)
  *   node tools/voxel-bench/run.mjs paths [--play]  # the walk graph: build ms a chunk, bytes, the fixed path queries three ways, 100 queued, an edit to its answer; in Play the path-finding span (paths-cli.ts)
- *   node tools/voxel-bench/run.mjs crowd place|camera|remove --variant one|five|parts [--count N]  # a crowd of skinned characters as a bench project on staging, measured by scene-shots (crowd-cli.ts)
+ *   node tools/voxel-bench/run.mjs crowd place|camera|remove --variant one|five|parts|pool [--count N]  # a crowd of skinned characters as a bench project on staging, measured by scene-shots (crowd-cli.ts)
  *
  * Refuses to start outside a memory-capped cgroup (tools/perf/memory-cap.mjs):
  * the test worlds are generated chunk by chunk, but a dense window of a

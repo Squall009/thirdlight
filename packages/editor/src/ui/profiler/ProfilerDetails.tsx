@@ -242,6 +242,12 @@ export function BudgetTable({ report }: { report: ProfileReport }): JSX.Element 
   );
 }
 
+/** Why meshes are drawn alone, most first (empty: none). */
+const aloneWhy = (by: Readonly<Record<string, number>>): string => {
+  const e = Object.entries(by).sort((a, b) => b[1] - a[1]);
+  return e.length === 0 ? '' : ` (${e.map(([why, n]) => `${why} ${count(n)}`).join(', ')})`;
+};
+
 /** Draws, triangles, instances, memory, voxel counts, queues, and the profiler's own cost. */
 export function Counters({ report }: { report: ProfileReport }): JSX.Element {
   const c = report.counters;
@@ -258,7 +264,8 @@ export function Counters({ report }: { report: ProfileReport }): JSX.Element {
     ['voxel instances · triangles', c.voxels === null ? '—' : `${count(c.voxels.instances)} · ${count(c.voxels.triangles)}`],
     ['far field on the GPU', mib(c.voxels?.farGpuBytes)],
     ['voxel batches waiting', count(c.voxels?.batchesWaiting)],
-    ['stored copies as table rows', c.copyRows == null ? 'off' : `${count(c.copyRows.sets)} sets · ${count(c.copyRows.rows)} rows · ${count(c.copyRows.inView)} in view of ${count(c.copyRows.listed)} listed · ${count(c.copyRows.drawn)} drawn`],
+    ['stored copies as table rows', c.copyRows == null ? 'off' : `${count(c.copyRows.sets)} sets${c.copyRows.shared !== undefined && c.copyRows.shared > 0 ? ` (${count(c.copyRows.shared)} through ${count(c.copyRows.models)} models' shared rows)` : ''} · ${count(c.copyRows.rows)} rows · ${count(c.copyRows.inView)} in view of ${count(c.copyRows.listed)} listed · ${count(c.copyRows.drawn)} drawn`],
+    ['character parts drawn', c.parts == null ? '—' : `${count(c.parts.characters)} characters · ${count(c.parts.draws)} skinned draws: ${count(c.parts.instanced)} instanced, ${count(c.parts.alone)} alone${aloneWhy(c.parts.aloneBy)} · ${count(c.parts.palettes)} on the palette pool`],
     ['ground cover as table rows', c.coverRows == null || c.coverRows.sets === 0 ? 'off' : `${count(c.coverRows.sets)} rules · ${count(c.coverRows.rows)} rows · ${count(c.coverRows.inView)} points in view of ${count(c.coverRows.points)} places · ${count(c.coverRows.drawn)} drawn`],
     ['interaction field', c.interaction == null ? 'off' : `${count(c.interaction.stamps)} stamps · ${c.interaction.live ? 'read' : 'idle'} · ${mib(c.interaction.bytes)}`],
     ['job queues', c.queues === null ? '—' : `${c.queues.workers} workers · ${c.queues.queued} queued · ${c.queues.backgroundQueued} background · ${c.queues.inFlight} running`],
