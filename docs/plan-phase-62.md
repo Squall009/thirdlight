@@ -277,7 +277,7 @@ one warmer. No new private three hook: `Object3D.static` and Electron's `will-do
 
 | Item | State |
 |---|---|
-| 62.0 | not started |
+| 62.0 | done — three 0.187.0 is the newest (pinned), nothing to assess; disk 43 GB free; branch `phase-62` |
 | 62.1 | not started |
 | 62.2 | not started |
 | 62.3 | not started |
@@ -288,7 +288,7 @@ one warmer. No new private three hook: `Object3D.static` and Electron's `will-do
 
 ## 11. Results
 
-(empty)
+- **62.0 (2026-12-17).** `npm view three version` 0.187.0, the pinned version: no newer release, nothing to assess. `df -h /` 43 GB free of 126. Branch `phase-62`.
 
 ## 12. Left out
 
