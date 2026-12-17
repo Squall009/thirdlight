@@ -28,6 +28,7 @@ import { INSTANCE_SET_KEY } from './instancing';
 import type { CopyCamera, CopyRowBinding, InstanceOcclusion } from './occlusion-instances';
 import { STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView } from './view-cull';
 import { DRAWN_ELSEWHERE_KEY, oneByProgramKey, programKeyOf, type WarmDraw } from './program-warmer';
+import { markStaticDraw } from './static-draws';
 import { syncWindStill, WIND_STILL_ATTRIBUTE, windKeyOf } from './wind-reach';
 
 /** One of a member's draws as a shared draw copies it. */
@@ -153,6 +154,8 @@ export class ModelShare {
       const mesh = new THREE.Mesh(geometry, spec.mesh.material);
       mesh.name = spec.mesh.name;
       mesh.frustumCulled = false;
+      // Never moved itself (its members' copies move in the table's pools): three-static.
+      markStaticDraw(mesh, true);
       mesh.castShadow = spec.mesh.castShadow;
       mesh.receiveShadow = spec.mesh.receiveShadow;
       mesh.layers.mask = spec.mesh.layers.mask;

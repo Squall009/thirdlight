@@ -48,6 +48,7 @@ import { lodLevelOf, lodLevelStep } from '@thirdlight/shared';
 import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY, PAINT_SLOT_ATTRIBUTE, setGpuCopyColumns, showForStaticPass } from './attribute-instancing';
 import { reportsOwnCasts, type StaticShadowRevision } from './shadow-casters';
 import { SetStaticCast, type SetCasterCounts } from './set-static-cast';
+import { markStaticDraw, refreshStaticDraw } from './static-draws';
 import { buildDrawsCopyRows, COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsColumn, rowsIndex, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
 import type { CopyRowsMesh, CopyRowsSource } from './copy-rows';
 import { type CopyCamera, type CopyRowBinding, type InstanceOcclusion } from './occlusion-instances';
@@ -265,6 +266,11 @@ function refreshOnCopiesChange(base: NeedsRefresh): NeedsRefresh {
   };
 }
 
+/** A set's own draw or a model's shared draw of its sets. */
+function isSetDraw(o: THREE.Object3D | null | undefined): boolean {
+  return drawOf(o) !== undefined || o?.userData[SHARED_ROWS_KEY] === true;
+}
+
 let installed = false;
 
 /** Teach the node materials to draw copies sets (idempotent). */
@@ -273,13 +279,13 @@ export function installGpuCopies(): void {
   installed = true;
   installCoverPlacement();
   installCopyRows();
+  // A set's draws are three-static (unless the set moves by itself): their compare is the static draws' rule. Asked of
+  // every row build too, since a build is shared by the draws of one program key (a cover's row may have made it).
+  addRefreshRule('static-draws', (needs, builder) => (isSetDraw((builder as unknown as { object?: THREE.Object3D | null }).object) || buildDrawsCopyRows(builder) ? refreshStaticDraw(needs) : null));
   addRefreshRule('gpu-copies', (needs, builder) => (drawOf((builder as unknown as { object?: THREE.Object3D | null }).object) !== undefined && !buildDrawsCopyRows(builder) ? refreshOnCopiesChange(needs) : null));
   // A set adopted by the culled-instance table reads its copies as the table's rows (WebGPU); else from its texture.
   setGpuCopyColumns({
-    has: (builder) => {
-      const o = (builder as unknown as { object?: THREE.Object3D | null }).object;
-      return drawOf(o) !== undefined || o?.userData[SHARED_ROWS_KEY] === true;
-    },
+    has: (builder) => isSetDraw((builder as unknown as { object?: THREE.Object3D | null }).object),
     column: (i) => Fn((builder: NodeBuilder) => (buildDrawsCopyRows(builder) ? rowsColumn(i) : copyColumn(i)))(),
     index: () => Fn((builder: NodeBuilder) => (buildDrawsCopyRows(builder) ? rowsIndex() : copyNodes().slot))(),
   });
@@ -596,6 +602,7 @@ export class GpuCopySet {
       const mesh = new THREE.Mesh(geometry, part.mesh.material);
       mesh.name = part.mesh.name;
       mesh.frustumCulled = false;
+      markStaticDraw(mesh, options.movesByItself !== true);
       mesh.castShadow = near;
       mesh.receiveShadow = !near;
       if (near) mesh.layers.set(CUTAWAY_LAYER);

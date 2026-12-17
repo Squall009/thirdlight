@@ -22,7 +22,8 @@
  *       way (`__tlProfiler.read(cursor)` every 2 s), the renderer's counts sampled; `--page-flags` adds a query to the
  *       export's page (an A/B switch, e.g. `setShadows=dynamic`); with `--cpu-profile` the route under
  *       the browser's sampling profiler, every animation frame over the cap's interval + 10 ms split by what it spent
- *       its time on.
+ *       its time on; with `--refresh-causes N` the route's first N drawn frames' refresh answers counted by pass, kind
+ *       of draw and cause (refresh-causes.ts).
  *
  * The routes (the camera a third-person game's: 4.5 m behind and 2.2 m over a character walking at 5 m/s on the
  * ground, looking at its head): `open-walk` 60 s over open land with no props, `open-turn` 30 s standing there turning
@@ -52,6 +53,7 @@ import { profiledWindow, type ProfiledWindow } from './cpu-profile-page';
 import { POOL_CONTROLLERS, POOL_SLOTS, poolPlan } from './crowd-pool';
 import { benchApi, CAMERA_QUAT, publishCameraBehaviour, type BenchApi } from './flight-camera';
 import { DENSE, denseModelGlb } from './instance-sets-dense';
+import { readRefreshCauses, startRefreshCauses, summarizeRefreshCauses } from './refresh-causes';
 import { placeholderPng } from './texture-sets';
 import { exportDebug, readProfileSpikes } from './travel-page';
 
@@ -759,7 +761,9 @@ async function runRoute(d: Driver, name: string, route: Route, capMs: number, cd
   const jobs: SpanFrame[] = [];
   const counts: unknown[] = [];
   const t0 = Date.now();
+  const causesFrames = Number(opt('refresh-causes', '0'));
   const during = async (): Promise<void> => {
+    if (causesFrames > 0) await f.evaluate(startRefreshCauses, causesFrames);
     await d.debug(name);
     const end = Date.now() + route.seconds * 1000 + 1500;
     let lastCounts = 0;
@@ -791,7 +795,9 @@ async function runRoute(d: Driver, name: string, route: Route, capMs: number, cd
   const after = await (await d.frame()).evaluate(countsNow).catch(() => null);
   const shadowAfter = await (await d.frame()).evaluate(shadowMapsNow).catch(() => null);
   const programs = (await d.programsAfterReady?.().catch(() => null)) ?? null;
-  return { route: name, settledMs, shot, programsAfterReady: programs, shadowMaps: { before: shadowBefore, after: shadowAfter }, frames: frameReport(page, sim, jobs, capMs), before, after, counts, ...(cpu !== null ? { cpu } : {}) };
+  const causes = causesFrames > 0 ? await (await d.frame()).evaluate(readRefreshCauses).catch(() => null) : null;
+  const refreshCauses = causes === null ? null : { frames: causes.frames, counting: causes.counting, passes: summarizeRefreshCauses(causes) };
+  return { route: name, settledMs, shot, programsAfterReady: programs, shadowMaps: { before: shadowBefore, after: shadowAfter }, frames: frameReport(page, sim, jobs, capMs), before, after, counts, ...(cpu !== null ? { cpu } : {}), ...(refreshCauses !== null ? { refreshCauses } : {}) };
 }
 
 async function measure(): Promise<void> {
