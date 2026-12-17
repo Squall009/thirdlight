@@ -281,7 +281,7 @@ one warmer. No new private three hook: `Object3D.static` and Electron's `will-do
 | 62.1 | done — batches before the adapter queued in order, applied when it is made; export start 16 errors → 0; voxel programs after ready 3 → 4 (62.5 takes Q6's "no" path), 277355404 |
 | 62.2 | done — `staticBy` split (missed, within, anywhere, look); town-turn with sets static: 217 of 217 redraws `missed`; town-walk 203 (38 step alone, 102 missed, 60 within, 9 anywhere); D1702 open for 62.3, c0b081ba8 |
 | 62.3 | done — sets static casters unless moving; static pass shows hidden ones in reach; arrivals held till quiet; turn: 3 redraws, 0 missed (was 217 missed); page 42–43 vs 51–60 ms (`?setShadows=dynamic`), fd59ffff6 |
-| 62.4 | done — counted first: set draws answer NONE (three's `equals`), no rule FULL every frame; set draws three-static, `static-draws` rule innermost; refresh 126–140 → 60 ms/s; town page 37–39 vs 40–42 ms (`?setStatic=off`), COMMIT |
+| 62.4 | done — counted first: set draws answer NONE (three's `equals`), no rule FULL every frame; set draws three-static, `static-draws` rule innermost; refresh 126–140 → 60 ms/s; town page 37–39 vs 40–42 ms (`?setStatic=off`), a4939d4ac |
 | 62.5 | not started |
 | 62.6 | not started |
 | 62.7 | not started |
