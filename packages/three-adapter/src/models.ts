@@ -71,6 +71,7 @@ import {
 } from './visual';
 import { buildGpuCopySet, setImpostorLevels, type CopyBandEnd, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
 import { ModelShares } from './copy-share';
+import type { WarmDraw } from './program-warmer';
 import type { SetImpostors } from './scatter-host';
 import { INSTANCE_CHUNK_METERS, type BuiltInstanceSet, type InstanceSetPaint, type InstanceSetStats } from './instancing';
 import { applyModelPaint, instancePaintDigests, instanceSetPaint, modelPaintDigests } from './vertex-paint-models';
@@ -318,6 +319,8 @@ export interface ModelsRealizationContext {
   readonly placeShared?: (root: THREE.Object3D, shown: boolean) => void;
   /** What a model's shared draws show changed (a set came, went or moved). */
   readonly sharedChanged?: (root: THREE.Object3D) => void;
+  /** Build a model's shared draws' programs ahead of their first draw. */
+  readonly warmShared?: (d: WarmDraw) => void;
 }
 
 /** The live realization state (owned and disposed by the adapter). */
@@ -449,7 +452,8 @@ export interface InstanceSetRef {
 function modelSharesOf(ctx: ModelsRealizationContext): ModelShares | null {
   if (ctx.placeShared === undefined) return null;
   const changed = ctx.sharedChanged;
-  return new ModelShares({ place: ctx.placeShared, ...(changed !== undefined ? { changed } : {}), tuningRevision: () => ctx.lodTuning?.revision ?? 0 });
+  const warm = ctx.warmShared;
+  return new ModelShares({ place: ctx.placeShared, ...(changed !== undefined ? { changed } : {}), ...(warm !== undefined ? { warm } : {}), tuningRevision: () => ctx.lodTuning?.revision ?? 0 });
 }
 
 /** A set just attached (its entity's flags on its meshes) with nothing of its own draws through its model's shared draws. */

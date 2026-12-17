@@ -389,6 +389,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       if (marked) staticShadows?.bump();
       opts.onChange?.();
     },
+    warm: (d) => level.warmer.add(d),
   });
   tiledSet.of = (id) => models.realization?.isTiledSet?.(id) === true;
   scenes.followProbes();

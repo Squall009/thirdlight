@@ -26,6 +26,7 @@ import { disposeSharingGeometry } from './dispose';
 import { INSTANCE_SET_KEY } from './instancing';
 import type { CopyCamera, CopyRowBinding, InstanceOcclusion } from './occlusion-instances';
 import { STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView } from './view-cull';
+import { DRAWN_ELSEWHERE_KEY, oneByProgramKey, programKeyOf, type WarmDraw } from './program-warmer';
 import { syncWindStill, WIND_STILL_ATTRIBUTE, windKeyOf } from './wind-reach';
 
 /** One of a member's draws as a shared draw copies it. */
@@ -76,7 +77,7 @@ interface SharedDraw {
 export const SHARED_ROWS_KEY = '__tlSharedRows';
 
 /** userData a member's draw holds for itself (not copied to a shared draw, not part of the key). */
-export const OWN_DRAW_KEYS: ReadonlySet<string> = new Set([COVER_DRAW_KEY, VIEW_CULL_KEY, COPY_ROW_KEY, CULLED_COPIES_KEY, INSTANCE_SET_KEY]);
+export const OWN_DRAW_KEYS: ReadonlySet<string> = new Set([COVER_DRAW_KEY, VIEW_CULL_KEY, COPY_ROW_KEY, CULLED_COPIES_KEY, INSTANCE_SET_KEY, DRAWN_ELSEWHERE_KEY]);
 
 /** A shared draw's pools before it has any (never read: it draws nothing then). */
 const NO_STORAGE = new StorageBufferAttribute(new Uint32Array(4), 1);
@@ -97,6 +98,8 @@ export class ModelShare {
   /** Bumped when members come, go or change (the wind's mark is worked out again). */
   private version = 0;
   private disposed = false;
+  /** Hidden while its programs are built ahead (the members' copies show once they are). */
+  private holding = false;
 
   constructor(
     readonly key: string,
@@ -110,6 +113,10 @@ export class ModelShare {
       empty(share: ModelShare): void;
       /** The LOD tuning's revision (the wind's mark follows it). */
       tuningRevision(): number;
+      /** Build the shared draws' programs ahead of their first draw (absent: built when first drawn). */
+      warm?(d: WarmDraw): void;
+      /** The program keys built ahead so far, across the realization's shares. */
+      built?: Set<string>;
     },
   ) {
     this.group.name = `share:${key.slice(0, 40)}`;
@@ -178,6 +185,39 @@ export class ModelShare {
     const groups = first.sourceForShare().groups;
     this.rows = { name: `model ${key.slice(0, 40)}`, groups, meshes, world: this.group.matrixWorld };
     hooks.place(this.group, true);
+    if (hooks.warm !== undefined) {
+      this.holding = true;
+      hooks.warm(this.warmDraw(hooks.built ?? new Set()));
+    }
+  }
+
+  /** The shared draws held hidden until their programs are built (in the background, frames presenting). */
+  private warmDraw(built: Set<string>): WarmDraw {
+    let held: THREE.Mesh[] = [];
+    const show = (): void => {
+      this.holding = false;
+      for (const d of this.draws) d.mesh.visible = d.wants > 0;
+    };
+    return {
+      kind: 'copies',
+      background: true,
+      objects: () => held,
+      wanted: () => {
+        held = oneByProgramKey(this.meshes, programKeyOf, built);
+        // Programs another share built already: shown at once.
+        if (held.length === 0) show();
+        return held.length > 0;
+      },
+      hold: () => {
+        for (const d of this.draws) d.mesh.visible = false;
+      },
+      release: () => {
+        for (const m of held) built.add(programKeyOf(m));
+        held = [];
+        show();
+      },
+      alive: () => !this.disposed,
+    };
   }
 
   get size(): number {
@@ -215,7 +255,7 @@ export class ModelShare {
   private setWant(i: number, delta: number): void {
     const d = this.draws[i]!;
     d.wants += delta;
-    d.mesh.visible = d.wants > 0;
+    d.mesh.visible = d.wants > 0 && !this.holding;
   }
 
   /** A member was culled for `view` (the shared draws tell the view's camera from others by it). */
@@ -332,14 +372,15 @@ export class ModelShare {
 /** The shares of one realization, by key. */
 export class ModelShares {
   private readonly byKey = new Map<string, ModelShare>();
+  private readonly built = new Set<string>();
 
-  constructor(private readonly hooks: Omit<ConstructorParameters<typeof ModelShare>[2], 'empty'>) {}
+  constructor(private readonly hooks: Omit<ConstructorParameters<typeof ModelShare>[2], 'empty' | 'built'>) {}
 
   /** `m` draws through the share of `key` (made with `m` as its first member). */
   join(key: string, m: ShareMember): ModelShare {
     let s = this.byKey.get(key);
     if (s === undefined) {
-      s = new ModelShare(key, m, { ...this.hooks, empty: (share) => this.drop(share) });
+      s = new ModelShare(key, m, { ...this.hooks, built: this.built, empty: (share) => this.drop(share) });
       this.byKey.set(key, s);
     }
     s.add(m);

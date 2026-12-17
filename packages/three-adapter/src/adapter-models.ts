@@ -19,6 +19,7 @@ import type { CopyBandEnd } from './copies-gpu';
 import type { MaterialLibrary } from './material-library';
 import { createModelsRealization, type ModelsRealization, type ModelsSettledResult } from './models';
 import { PartWritesSync, type PartWritesLike } from './part-writes';
+import type { WarmDraw } from './program-warmer';
 import type { RenderGraph } from './render-graph';
 import type { SkinPalettes } from './skin-palettes';
 
@@ -44,6 +45,8 @@ export interface AdapterModelsHost {
   attached(entityId: string, root: THREE.Object3D): void;
   /** What a model's shared draws (instance sets of one model) show changed. */
   sharedChanged?(root: THREE.Object3D): void;
+  /** Build a draw's programs ahead of its first draw (program-warmer.ts). */
+  warm?(d: WarmDraw): void;
   /** The palette pool characters may be drawn instanced from (null: none). */
   readonly skinPalettes: SkinPalettes | null;
   /** The batch a mesh is drawn through now (absent: no batching). */
@@ -108,6 +111,7 @@ export class AdapterModels {
       // A model's shared draws are a loose object of the scene (no entity of their own).
       placeShared: (root: THREE.Object3D, shown: boolean) => (shown ? graph.listStatic(root) : graph.unlistStatic(root)),
       sharedChanged: (root: THREE.Object3D) => host.sharedChanged?.(root),
+      ...(host.warm !== undefined ? { warmShared: (d: WarmDraw) => host.warm!(d) } : {}),
       skinPalettes: host.skinPalettes,
       ...(host.drawOf !== undefined ? { drawOf: host.drawOf } : {}),
     });

@@ -16,6 +16,7 @@ import { NO_OUTPUT, SELECTION_U32 } from './copy-rows-select';
 import { ModelShares } from './copy-share';
 import { LodTuning } from './lod-switch';
 import { InstanceOcclusion } from './occlusion-instances';
+import { meshesBelow, ProgramWarmer, type WarmDraw } from './program-warmer';
 import { wgslRenderer } from './test-wgsl';
 import { ViewCuller } from './view-cull';
 import type { ModelInstance } from './visual';
@@ -74,7 +75,7 @@ interface Placed {
 type Stage = ReturnType<typeof stage>;
 
 /** A scene with the culled table, the view culler and (`shared`) the models' shared draws, as the adapter runs a frame. */
-function stage(shared: boolean) {
+function stage(shared: boolean, warm?: (d: WarmDraw) => void) {
   const scene = new THREE.Scene();
   const renderer = wgslRenderer();
   (renderer as unknown as { compute: () => void }).compute = () => undefined;
@@ -92,6 +93,7 @@ function stage(shared: boolean) {
       }
     },
     tuningRevision: () => 0,
+    ...(warm !== undefined ? { warm } : {}),
   });
   const placed: Placed[] = [];
   const drawn = (): THREE.Mesh[] => {
@@ -414,6 +416,36 @@ describe('instance sets of one model drawn through its shared rows', () => {
     const sel = selectOnPage(s);
     const impostorLevel = Math.max(...sel.outputs.map((o) => o.level));
     expect(sel.outputs.filter((o) => o.level === impostorLevel).reduce((n, o) => n + o.copies, 0)).toBe(3 * COPIES);
+    s.occ.dispose();
+  });
+
+  it('shared draws are held hidden until their programs are built in the background; the members\' own meshes are not built', () => {
+    let idle = true;
+    const asked: THREE.Object3D[][] = [];
+    const warmer = new ProgramWarmer({ idle: () => idle, want: () => undefined, wantGroups: (g) => void asked.push(...g.map((x) => [...x])), wantBackground: (g) => void asked.push(...g.map((x) => [...x])) });
+    const s = stage(true, (d) => warmer.add(d));
+    const cam = benchCamera();
+    const sets = [0, 1, 2].map((i) => s.add(4, scattered(-15 + i * 10, -40, 8, i)));
+    const other = s.add(5, scattered(20, -40, 8, 9));
+    const sharedOf = (model: number): readonly THREE.Mesh[] => s.scene.children.filter((o) => o.name.startsWith(`share:m${model}`)).flatMap((o) => o.children as THREE.Mesh[]);
+    const drawsShared = (view: readonly THREE.Mesh[]): boolean => view.some((m) => sharedOf(4).includes(m) || sharedOf(5).includes(m));
+    // Wanted by their members' culls, yet hidden: nothing of the sets is drawn before the programs are built.
+    expect(drawsShared(s.frame(cam))).toBe(false);
+    idle = false;
+    warmer.frame();
+    // One mesh a program (one material, one layout a model), never a member's own meshes (they draw nothing).
+    expect(asked.flat().length).toBe(2);
+    expect(asked.flat().every((m) => sharedOf(4).includes(m as THREE.Mesh) || sharedOf(5).includes(m as THREE.Mesh))).toBe(true);
+    expect([...sets, other].every((set) => meshesBelow(set.group).length === 0)).toBe(true);
+    expect(drawsShared(s.frame(cam))).toBe(false);
+    idle = true;
+    warmer.frame();
+    expect(warmer.stats().waiting).toBe(0);
+    const view = s.frame(cam);
+    expect(sharedOf(4).some((m) => view.includes(m)) && sharedOf(5).some((m) => view.includes(m))).toBe(true);
+    // A set leaving its share draws its own meshes again: they are what its programs are built for from then on.
+    sets[0]!.member.leaveShare();
+    expect(meshesBelow(sets[0]!.group).length).toBeGreaterThan(0);
     s.occ.dispose();
   });
 });

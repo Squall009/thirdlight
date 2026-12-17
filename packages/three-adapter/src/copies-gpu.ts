@@ -70,7 +70,7 @@ import { acrossLight, maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CUL
 import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
 import { texelTexture } from './texel-texture-node';
 import type { ModelInstance } from './visual';
-import { programKeyOf, type WarmDraw } from './program-warmer';
+import { DRAWN_ELSEWHERE_KEY, programKeyOf, type WarmDraw } from './program-warmer';
 import { levelNearestMetres, syncWindStill, windKeyOf } from './wind-reach';
 
 const TSL: N = TSLTyped;
@@ -1030,7 +1030,10 @@ export class GpuCopySet {
     }
     this.share = share;
     share.add(this.member);
-    for (const d of this.draws) this.setWanted(d, d.wanted);
+    for (const d of this.draws) {
+      d.mesh.userData[DRAWN_ELSEWHERE_KEY] = true;
+      this.setWanted(d, d.wanted);
+    }
     this.dirty = true;
   }
 
@@ -1042,7 +1045,10 @@ export class GpuCopySet {
     this.table = null;
     this.share = null;
     this.adoptTried = false;
-    for (const d of this.draws) d.mesh.visible = d.wanted;
+    for (const d of this.draws) {
+      delete d.mesh.userData[DRAWN_ELSEWHERE_KEY];
+      d.mesh.visible = d.wanted;
+    }
     this.dirty = true;
     s.remove(this.member);
   }

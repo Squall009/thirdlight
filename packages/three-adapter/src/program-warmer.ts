@@ -146,12 +146,18 @@ export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly T
   };
 }
 
+/**
+ * Set true on a mesh whose copies another draw draws for it (an instance set drawn through its model's shared draws):
+ * it draws nothing itself, so no program is built ahead for it.
+ */
+export const DRAWN_ELSEWHERE_KEY = '__tlDrawnElsewhere';
+
 /** The meshes below `sub` drawn with one material (every LOD level's and hidden part's too): what it may draw. */
 export function meshesBelow(sub: THREE.Object3D): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
   sub.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (m.isMesh === true && !Array.isArray(m.material)) out.push(m);
+    if (m.isMesh === true && !Array.isArray(m.material) && m.userData[DRAWN_ELSEWHERE_KEY] !== true) out.push(m);
   });
   return out;
 }
