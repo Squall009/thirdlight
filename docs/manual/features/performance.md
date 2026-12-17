@@ -197,6 +197,10 @@ on an export's URL they apply directly):
   objects in view with `viewDrawn` at 0 draw only their shadows, and this
   switch is the comparison);
 - `?shadowcache=off` — the sun's whole shadow map drawn every frame;
+- `?staticReach=sphere|box` — the sun's cached map drawn again for every
+  change whose sphere (`sphere`, which also keeps the map's depth place on
+  its step grid) or box (`box`) lies within its reach, instead of only once
+  the followed shadow square reaches the change (a comparison);
 - `?threads=off` — the simulation on the page's main thread (a debug
   switch; also a play's `threads` and the `sim_thread` setting);
 - `?frameRateCap=none|30|60|120` — pins the frame-rate cap;
