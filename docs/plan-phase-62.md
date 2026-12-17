@@ -1,6 +1,6 @@
 # Plan — phase 62: prop sets' shadows, refresh and programs (walking hitches, fixes 1–4)
 
-**Status: built, check pending (62.0–62.7 done 2026-12-17; one `tools/gate.sh check` before the merge). APPROVED by the owner 2026-12-17 with all four defaults. Reviewed (verdict after §9, binding).** Written
+**Status: DONE + merged + deployed 2026-12-17 (394ccd70; check red on 2 of the phase's own source rules, fixed, `--failed` green). APPROVED by the owner 2026-12-17 with all four defaults. Reviewed (verdict after §9, binding).** Written
 from a read of branch `perf-hitches` at `3ada9fae3` (main at `3cc4a767f`, phase 61 merged and deployed, plus the
 investigation's bench, brief and D1700–D1703). The branch is renamed `phase-62` when the phase starts. The owner chose
 fixes 1–4 of `docs/briefs/perf-hitches-2026-12-17.md` (owner 2026-12-17); fix 5 (fewer set draws) is left out (§12).
