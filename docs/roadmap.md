@@ -196,7 +196,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 25. **60 Instance sets by tile** (owner, 2026-12-16; `docs/plan-phase-60.md`): TOP's W20-B and set impostors. DONE + merged + deployed 2026-12-16 (8c1526cd).
 26. **Fix batch 9** (owner, 2026-12-16; `docs/briefs/fixes-9.md`): building a large world fast: a materials image in the heightmap import, a whole-world column check (`queryVoxels {columns}`); W21 declined. DONE + merged + deployed 2026-12-16 (59c5a865).
 27. **Fix batch 10** (owner, 2026-12-17; `docs/briefs/fixes-10.md`): TOP's W22, a far-work pause that holds through a scripted build. DONE + merged + deployed 2026-12-17 (5f94f775).
-28. **61 Crowd drawing performance pass** (TOP W18 + W23; `docs/plan-phase-61.md`, proposed 2026-12-17, reviewed): instanced worn parts, held sets' page cost, set arrivals in a fast flight. Waits for the owner's approval.
+28. **61 Crowd drawing performance pass** (TOP W18 + W23; `docs/plan-phase-61.md`, approved 2026-12-17): instanced worn parts, held sets' page cost, set arrivals in a fast flight. Building.
 - **Held by the owner 2026-12-12**: G33 curved/tapered construction. **55 Worlds and content on demand: not
   needed (owner 2026-12-13)**: a web export already fetches each region file from its server only when the camera
   first reaches it, so a player downloads what they visit and a published change costs only the changed files; a whole-

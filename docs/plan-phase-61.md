@@ -1,6 +1,6 @@
 # Plan — phase 61: crowd drawing performance pass
 
-**Status: PROPOSED 2026-12-17; reviewed 2026-12-17 (the Reviewer verdict below §9, binding: its rules Q1–Q14 win over §3 and §5).** It waits for the owner (§8). Written from a read of
+**Status: APPROVED by the owner 2026-12-17 with all four §8 defaults; reviewed 2026-12-17 (the Reviewer verdict below §9, binding: its rules Q1–Q14 win over §3 and §5).** Written from a read of
 `main` at `a6bbfd0b6` (fix batch 9 merged and deployed; phase 60 merged). TOP Reborn's W18 (worn parts drawn
 instanced across characters) and W23 (held instance sets' page CPU, and set loading in a fast flight). The triage
 reviewer's rules T13–T15 (`docs/briefs/gap-triage-2026-12-16.md`) bind W18. Lean run (owner 2026-12-10): one
