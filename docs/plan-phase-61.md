@@ -259,7 +259,7 @@ Wrong claims about today's code are corrected in place in §2 and §3 (marked "c
 |---|---|
 | 61.0 | done — three 0.187.0 is npm's latest and the pinned version: nothing to assess; `df -h /` 22 GB free; D1650–D1699 reserved (lead) |
 | 61.1 | done — benches `crowd --variant pool`, `instance-sets --dense [--fly]`, `play-start --cpu-profile`; before in §11; D1650, D1651 opened, 14177a47b |
-| 61.3 | done — `copy-share.ts`, table shares (`copy-rows.ts`, `copy-rows-share.ts`), select kernel's share fields; shared draws warmed ahead; 6 tests; dense low rows 797 → 654, draws 1,596 + 797 → 1,310 + 654; page ms and shots unverified (GPU contended, §11); D1652, D1653; d62b89141, 2f9958ee3 |
+| 61.3 | done — shared model rows (`copy-share.ts`, table shares); members parked out of three's walks; `?shareRows=off`; 10 tests; dense low walked 6,342 → 3,198, drawn 2,400 → 1,971, page busy 24.0–29.3 → 20.8–22.1 ms, flight over-bound 52–69 → 21–24 frames; medium busy even (§11); D1652, D1653 fixed; d62b89141, 2f9958ee3, 8ead6e757, 56b597a2d |
 | 61.4 | tile skip dropped (Q8: the sphere pass 0.016 ms a frame in flight); kept: fixed selection places and the moving view's `cull` work (block loops 0.41–0.47, `instanceEnd` asked a set a frame 0.35, `pickBlockLevels` 0.1 ms) |
 | 61.5 | dropped (Q10): attaching is 1.7 % (low) and 1.0 % (medium) of the over-bound flight time and takes 4 of 118 and 1 of 88 frames under; the arrival costs are three's first render objects (D1651) and the stats read (D1650) |
 | 61.2 | done — `BatchKeyParts.skinned`; `batchKey` leaves the 64 m cell out for skinned members and keys them apart (`K`); `splitsByCell` decides the cell once; key test, 41a333286 |
@@ -271,6 +271,11 @@ Builder's calls (61.1): the pool crowd's "running" is the rig's walk clip at 1.5
 clip file a rig (`clipsFor`); the dense strip is 3 × 11 tiles of 30 sets (990 sets, 18 copies, models of one level);
 the page splits come from the browser's sampling profiler (no engine counter or span added); rows shared is estimated
 from the held sets' model sharing (1,033 of 2,081 meshes) applied to the shown rows.
+
+Builder's calls (61.3 follow-up): a member's own meshes are parked in the render graph (the batcher's parking) while
+its share draws, and a drawable marked drawn elsewhere is listed parked; a set's copies in view leave out blocks past
+their end on the table's path too (the lists' path already did), so the probe counts fewer than before 61.3 (1,355)
+at the same view, shared or not; the shared draws' wind mark is set before their programs are built.
 
 Builder's calls (61.7): the editor's selection is an outline overlay (no material copy), so a selected character
 stays batched; a look override (own material copy) draws alone as `own material`; the palette base rides the culled
@@ -345,6 +350,33 @@ Rows fall 18 %, not the estimated half: of 270 held sets of 130 models few share
 the members' hidden own meshes (they stay in the scene). With sharing the scene missed its 30 s ready wait "waiting for
 programs" in 4 of 5 runs, a sharing-off build in 1 of 1 (D1652). Shots: before, the props field (grey blocks on a
 white ground under a pale sky); after, white, as is the sets-off shot of the same hour: nothing seen.
+
+**61.3 after, re-measured (`phase-61` at 8ead6e757 and 56b597a2d).** Staging, 8G scope, same command, the same
+build with `?shareRows=off` as its own before (the bench's new `--page-flags`). Low runs on a quiet GPU (no other
+browser, load 1.6–3.6 at start); the medium pair ran with production's headless play browser open (it began at the
+end of the sharing run's flight and stayed through the sharing-off run, the GPU at 0 MHz when that run started).
+Page busy ms is the CPU profiler's (`busyMsPerFrame`); the span frame (the table's "page ms" before) swung 16.7–39.2
+between two identical sharing runs, so it is given in brackets only. Data: `dense-on-{low,medium}-share*.json`,
+`dense-on-{low,medium}-shareoff*.json`.
+
+| dense held sets, fixed view | low: shared / off | medium: shared / off |
+|---|---|---|
+| rows / lists (270 sets, 130 models) | 654 / 82 · 797 / 101 | same |
+| drawn colour + shadow; full refreshes | 1,310 + 654; 663 · 1,596 + 797; 806 | 1,310 + 654; 666 · 1,596 + 797; 809 |
+| objects walked (hidden) | 3,198 (1,189) · 6,342 (3,904) | 3,207 · 6,351 |
+| geometries / uniform buffers / programs | 930 / 2,139 / 58 · 1,997 / 4,825–5,637 / 58 | 930 / 2,147 / 66 · 1,997 / 5,646 / 66 |
+| page busy ms (three's `_renderScene`) [span frame] | 20.8, 22.1 (17.6, 18.6) [39.2, 16.7] · 29.3, 24.0 (25.8, 20.9) [21.8, 19.6] | 32.7 (28.1) [26.5] · 32.8 (29.1) [31.0] |
+| copies in view (frame probe, D1653 fixed) / the table's read-back | 486 / 415 · 486 / 415 | same |
+| draws built ahead (`copies`) / background compiles; ready within 30 s | 767 / 48–49; 2 of 2 · 1,551 / 97; 2 of 2 | 767 / 49; 1 of 1 · 1,551 / 97; 1 of 1 |
+| flight: page ms mean / frames over 43.3 ms (profiled run) / worst | 20.3, 21.6 / 21 of 914, 24 of 923 / 144, 162 · 36.3, 26.2 / 69 of 541, 52 of 818 / 226, 268 | 32.7 / 46 of 530 / 238 · 45.0 / 120 of 416 / 217 |
+
+At low the shared rows take about a quarter off the page's busy time at the fixed view (three's draws 17.6–18.6
+against 20.9–25.8 ms) and most of the flight's frames over the bound; at medium the fixed view is even (32.7 against
+32.8 ms busy) while the flight's frames over the bound fall from 120 to 46; why medium's fixed view gains nothing
+was not split. Sets off (61.1 before): 1.8 ms, so the sets still cost about 15–20 ms at low. Shots: the fixed view
+shared and with `?shareRows=off` (`dense-on-{low,medium}-share{,off}-shots/play-1.png`) show the same props field,
+grey blocks with small coloured parts on a white ground under a pale sky, the same blocks in the same places and
+colours at both levels; no shadows read on the ground in any of them.
 
 **61.7 after (`phase-61` at 52546eeb4).** Same staging, scope and command (`--pin-quality`); low only. Data:
 `crowd{48,150}-low-after.json`, shots `crowd48-near-{batched,alone}/start.png` (`?skinBatching=off`).
