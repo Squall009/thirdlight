@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial, WebGPURenderer, WebGPUCoordinateSystem, RenderTarget } from 'three/webgpu';
+import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 
@@ -19,7 +20,8 @@ import { INSTANCE_SET_KEY } from './instancing';
 import { installBuildMarks, installBuildReuse, listenFrameBuilds, pinBuilds, type FrameBuild } from './node-builds';
 import { InstanceOcclusion } from './occlusion-instances';
 import { PrecompileGate } from './precompile-gate';
-import { programKeyOf, ProgramWarmer, WARM_SHADOW_GROUP_DRAWS, warmShownModels } from './program-warmer';
+import { programKeyOf, ProgramWarmer, shadowKeyOf, WARM_SET_SHADOW_GROUP_DRAWS, warmShownModels } from './program-warmer';
+import { shadowSourceCounts, shadowSourceKind, shadowSourceOf } from './shadow-source';
 import { StaticShadowRevision } from './shadow-casters';
 import type { ModelInstance } from './visual';
 
@@ -38,9 +40,24 @@ function copies(x: number): Float32Array {
   return f;
 }
 
-/** A textured material (three keys a shadow pass's program by each textured material, not by its kind). */
-function textured(name: string): MeshStandardNodeMaterial {
+/** A textured material that draws opaque (a plain shadow source: its map is not read by a shadow pass). */
+function textured(name: string, side: THREE.Side = THREE.FrontSide): MeshStandardNodeMaterial {
+  const m = new MeshStandardNodeMaterial({ map: new THREE.Texture(), side });
+  m.name = name;
+  return m;
+}
+
+/** A cut-out material: its map's alpha tested (a shadow source per map texture). */
+function cutout(name: string, map: THREE.Texture = new THREE.Texture()): MeshStandardNodeMaterial {
+  const m = new MeshStandardNodeMaterial({ map, alphaTest: 0.5 });
+  m.name = name;
+  return m;
+}
+
+/** A material whose vertices move (wind): its own shadow source. */
+function windy(name: string): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial({ map: new THREE.Texture() });
+  m.positionNode = TSL.positionLocal.add(TSL.vec3(TSL.sin(TSL.time), 0, 0));
   m.name = name;
   return m;
 }
@@ -155,7 +172,7 @@ const shadowBuildsOf = (builds: readonly FrameBuild[], material: string): number
 const isSetDraw = (o: unknown): boolean => (o as THREE.Object3D | null)?.userData?.[INSTANCE_SET_KEY] === true;
 
 describe("an instance set's shadow programs, built when it arrives", () => {
-  it('hands its colour draws and its casting draws to the warmer, one a program key, its shadow programs built one group a presented frame while it stays hidden, before it shows; a second set of the model hands none', async () => {
+  it('hands its colour draws to the warmer one a program key and its casting draws one a shadow key, its shadow programs built one draw a presented frame while it stays hidden, before it shows; a second set of the model hands none', async () => {
     const gate = new PrecompileGate(() => false);
     const warmer = new ProgramWarmer({ idle: () => gate.idle(), want: () => gate.want(), wantGroups: (g) => gate.wantGroups(g), wantBackground: (g, done) => gate.wantBackground(g, done), wantShadows: (g, presents, done) => gate.wantShadows(g, presents, done) });
     let shown: ((id: string, sub: THREE.Object3D) => void) | null = null;
@@ -163,7 +180,7 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     warmShownModels({ onShown: (fn) => void (shown = fn), node: (id) => (ids.has(id) ? {} : undefined) }, warmer, () => false, () => true);
     const scene = new THREE.Scene();
     const model = template(textured('bark'));
-    model.glbRoot.add(new THREE.Mesh(new THREE.BoxGeometry(), textured('leaf')));
+    model.glbRoot.add(new THREE.Mesh(new THREE.BoxGeometry(), cutout('leaf')));
     const make = (id: string, x: number, of = model): GpuCopySetHandle => {
       const set = buildGpuCopySet(of, copies(x), COPIES, id, { chunkSize: 8 });
       for (const m of set.drawMeshes) m.castShadow = true;
@@ -192,16 +209,16 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     };
     const first = make('a', 0);
     const frames = await run(first);
-    // Two materials (each a program key): two colour draws compiled, two casting draws' shadow programs built.
+    // Two materials (each a program key): two colour draws compiled; a plain and a cut-out look: two shadow keys built.
     const keys = (objs: THREE.Object3D[][]) => new Set(objs.flat().map((o) => programKeyOf(o as THREE.Mesh)));
     expect(keys(compiled).size).toBe(2);
     expect(compiled.flat()).toHaveLength(2);
     expect(warmedShadows.flat()).toHaveLength(2);
-    expect(keys(warmedShadows)).toEqual(keys(compiled));
-    // Shadow groups of at most WARM_SHADOW_GROUP_DRAWS draws, one a frame, each frame presenting (the set is hidden while held: no pass of it draws the set),
-    // and the set hidden until both kinds are built.
-    const groups = Math.ceil(2 / WARM_SHADOW_GROUP_DRAWS);
-    expect(warmedShadows.every((g) => g.length <= WARM_SHADOW_GROUP_DRAWS)).toBe(true);
+    expect(new Set(warmedShadows.flat().map((o) => shadowKeyOf(o as THREE.Mesh))).size).toBe(2);
+    // Shadow groups of one draw, one a frame, each frame presenting (the set is hidden while held: no pass of it draws
+    // the set), and the set hidden until both kinds are built.
+    const groups = 2;
+    expect(warmedShadows.every((g) => g.length === WARM_SET_SHADOW_GROUP_DRAWS)).toBe(true);
     const warmFrames = frames.filter((f) => f.shadowWarm);
     expect(warmFrames).toHaveLength(groups);
     expect(warmFrames.every((f) => !f.held && !f.shown)).toBe(true);
@@ -223,8 +240,8 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     // Two sets of new models a frame apart: the first shows once its own groups are built, while the gate still
     // builds the second's; the second shows once its own are.
     const modelOf = (name: string) => {
-      const m = template(textured(`${name}0`));
-      for (let i = 1; i < 6; i += 1) m.glbRoot.add(new THREE.Mesh(new THREE.BoxGeometry(), textured(`${name}${i}`)));
+      const m = template(cutout(`${name}0`));
+      for (let i = 1; i < 6; i += 1) m.glbRoot.add(new THREE.Mesh(new THREE.BoxGeometry(), cutout(`${name}${i}`)));
       return m;
     };
     const third = make('c', 80, modelOf('fern'));
@@ -269,15 +286,16 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     expect(gate.idle()).toBe(true);
   });
 
-  it('builds a set\'s shadow programs by a real pass of both maps over its draws alone: its first drawn frame builds none, the warm and the real draw share one build key', async () => {
+  it('builds a set\'s shadow programs by a real pass of both maps over its draws alone: its first drawn frame builds none, the warm and the real draw share one build key through the shadow-source wrap', async () => {
     const s = await stage();
     // The maps have drawn before (a caster already in the scene), as in a running game.
     s.add(textured('ground'), -40);
     s.frame();
     s.frame();
     s.frameBuilds.length = 0;
-    const warmed = s.add(textured('bark'), 0);
-    const plain = s.add(textured('stone'), 20);
+    // Cut-outs of two textures: two shadow sources, each its own build.
+    const warmed = s.add(cutout('bark'), 0);
+    const plain = s.add(cutout('stone'), 20);
     const builtBefore = s.built.length;
     expect(s.node.warmCasters(s.renderer, s.scene, warmed.drawMeshes)).toBe(2);
     // Its first draw was the warm's: it joined the frame's scene's table then, as a drawn frame's would have.
@@ -350,5 +368,178 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     s.colour();
     expect(colourBuilds()).toBe(2);
     reuse.releaseAll();
+  });
+
+  it('builds as many shadow programs for 30 sets of 12 plain looks as there are sides and layouts, not sets times materials', async () => {
+    const s = await stage();
+    const plainBefore = shadowSourceCounts().plain;
+    const looks = (i: number): THREE.Material => textured(`look${i % 12}`, i % 12 < 6 ? THREE.FrontSide : THREE.DoubleSide);
+    // One set of each side first: what a frame builds for them is all 30 build.
+    s.add(looks(0), 0);
+    s.add(looks(6), 6);
+    s.frame();
+    const firstTwo = s.frameBuilds.filter((b) => b.pass === 'shadow').length;
+    expect(firstTwo).toBeGreaterThan(0);
+    // Two maps (static and dynamic) at most, each one program a side.
+    expect(firstTwo).toBeLessThanOrEqual(2 * 2);
+    // 28 more sets, each its own material instances of one of the 12 looks (as a model read per prop gives them).
+    for (let i = 2; i < 30; i += 1) s.add(looks(i), i * 3);
+    s.frame();
+    s.frame();
+    expect(s.frameBuilds.filter((b) => b.pass === 'shadow').length).toBe(firstTwo);
+    // Two plain sources made (one a side pair), at most: the renderer's.
+    expect(shadowSourceCounts().plain - plainBefore).toBeLessThanOrEqual(2);
+    expect(s.scene.children.length).toBeGreaterThanOrEqual(30);
+  });
+
+  it('a set let go and made again with new material instances of its looks hands no shadow draw and builds no shadow program', async () => {
+    // The warmer: the casting draws' shadow keys were built, so the set made again hands none.
+    const gate = new PrecompileGate(() => false);
+    const warmer = new ProgramWarmer({ idle: () => gate.idle(), want: () => gate.want(), wantGroups: (g) => gate.wantGroups(g), wantBackground: (g, done) => gate.wantBackground(g, done), wantShadows: (g, presents, done) => gate.wantShadows(g, presents, done) });
+    let shown: ((id: string, sub: THREE.Object3D) => void) | null = null;
+    const ids = new Set<string>();
+    warmShownModels({ onShown: (fn) => void (shown = fn), node: (id) => (ids.has(id) ? {} : undefined) }, warmer, () => false, () => true);
+    const settled: Precompile = { done: Promise.resolve(), lastProgressAt: () => performance.now(), aside: (d) => d(), release: () => undefined };
+    const warmedShadows: THREE.Object3D[][] = [];
+    const settle = async (set: GpuCopySetHandle): Promise<void> => {
+      for (let i = 0; i < 20; i += 1) {
+        warmer.frame();
+        if (set.group.visible) break;
+        gate.holds(() => false, () => settled, (objects) => (warmedShadows.push([...objects]), settled));
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+    };
+    const scene = new THREE.Scene();
+    const make = (id: string): GpuCopySetHandle => {
+      const set = buildGpuCopySet(template(textured('crate')), copies(0), COPIES, id, { chunkSize: 8 });
+      for (const m of set.drawMeshes) m.castShadow = true;
+      scene.add(set.group);
+      ids.add(id);
+      shown!(id, set.group);
+      return set;
+    };
+    const a = make('a');
+    await settle(a);
+    expect(a.group.visible).toBe(true);
+    expect(warmedShadows.flat()).toHaveLength(1);
+    a.dispose();
+    ids.delete('a');
+    const b = make('b');
+    await settle(b);
+    expect(b.group.visible).toBe(true);
+    expect(warmedShadows.flat()).toHaveLength(1);
+    expect(warmer.stats().handed['copies-shadow']).toBe(1);
+
+    // The renderer: the set made again builds no shadow program (the pin keeps the build while its scene is loaded).
+    const s = await stage();
+    let now = 0;
+    const reuse = installBuildReuse(s.renderer, 10_000, () => now)!;
+    // Ground of a cut-out look: the plain build is the crate's alone.
+    s.add(cutout('ground'), -40);
+    s.frame();
+    const unpin = pinBuilds(isSetDraw);
+    const first = textured('crate');
+    const c = s.add(first, 0);
+    s.frame();
+    expect(shadowBuildsOf(s.frameBuilds, 'crate')).toBeGreaterThan(0);
+    const builtFirst = shadowBuildsOf(s.frameBuilds, 'crate');
+    c.dispose();
+    first.dispose();
+    now = 25_000;
+    reuse.sweep();
+    s.add(textured('crate'), 0);
+    s.frame();
+    expect(shadowBuildsOf(s.frameBuilds, 'crate')).toBe(builtFirst);
+    unpin();
+    reuse.releaseAll();
+  });
+
+  it('gives cut-outs one shadow source a map texture: two textures two keys and builds, the same texture on two instances one', async () => {
+    const t1 = new THREE.Texture();
+    const t2 = new THREE.Texture();
+    const a = cutout('leafA', t1);
+    const a2 = cutout('leafA', t1);
+    const b = cutout('leafB', t2);
+    expect([a, a2, b].map(shadowSourceKind)).toEqual(['cutout', 'cutout', 'cutout']);
+    const s = await stage();
+    expect(shadowSourceOf(a, s.renderer)).toBe(shadowSourceOf(a2, s.renderer));
+    expect(shadowSourceOf(b, s.renderer)).not.toBe(shadowSourceOf(a, s.renderer));
+    const meshOf = (m: THREE.Material): THREE.Mesh => new THREE.Mesh(new THREE.BoxGeometry(), m);
+    expect(shadowKeyOf(meshOf(a))).toBe(shadowKeyOf(meshOf(a2)));
+    expect(shadowKeyOf(meshOf(b))).not.toBe(shadowKeyOf(meshOf(a)));
+    s.add(a, 0);
+    s.frame();
+    const one = s.frameBuilds.filter((x) => x.pass === 'shadow').length;
+    expect(one).toBeGreaterThan(0);
+    s.add(a2, 20);
+    s.frame();
+    expect(shadowBuildsOf(s.frameBuilds, 'leafA')).toBe(one);
+    s.add(b, 40);
+    s.frame();
+    expect(shadowBuildsOf(s.frameBuilds, 'leafB')).toBe(one);
+  });
+
+  it('keeps a wind material as its own shadow source: each instance its own key and build', async () => {
+    const own = shadowSourceCounts().own;
+    const w1 = windy('reeds');
+    const w2 = windy('reeds');
+    const s = await stage();
+    expect(shadowSourceKind(w1)).toBe('own');
+    expect(shadowSourceOf(w1, s.renderer)).toBe(w1);
+    const meshOf = (m: THREE.Material): THREE.Mesh => new THREE.Mesh(new THREE.BoxGeometry(), m);
+    expect(shadowKeyOf(meshOf(w1))).not.toBe(shadowKeyOf(meshOf(w2)));
+    s.add(w1, 0);
+    s.frame();
+    const one = shadowBuildsOf(s.frameBuilds, 'reeds');
+    expect(one).toBeGreaterThan(0);
+    s.add(w2, 20);
+    s.frame();
+    expect(shadowBuildsOf(s.frameBuilds, 'reeds')).toBe(2 * one);
+    expect(shadowSourceCounts().own - own).toBe(2);
+  });
+
+  it('shows each set of a burst once its own groups are built: one sharing a key an earlier set builds shows with it, before the burst\'s later key is built', async () => {
+    const gate = new PrecompileGate(() => false);
+    const warmer = new ProgramWarmer({ idle: () => gate.idle(), want: () => gate.want(), wantGroups: (g) => gate.wantGroups(g), wantBackground: (g, done) => gate.wantBackground(g, done), wantShadows: (g, presents, done) => gate.wantShadows(g, presents, done) });
+    let shown: ((id: string, sub: THREE.Object3D) => void) | null = null;
+    const ids = new Set<string>();
+    warmShownModels({ onShown: (fn) => void (shown = fn), node: (id) => (ids.has(id) ? {} : undefined) }, warmer, () => false, () => true);
+    const settled: Precompile = { done: Promise.resolve(), lastProgressAt: () => performance.now(), aside: (d) => d(), release: () => undefined };
+    const scene = new THREE.Scene();
+    const make = (id: string, material: THREE.Material): GpuCopySetHandle => {
+      const set = buildGpuCopySet(template(material), copies(0), COPIES, id, { chunkSize: 8 });
+      for (const m of set.drawMeshes) m.castShadow = true;
+      scene.add(set.group);
+      ids.add(id);
+      shown!(id, set.group);
+      return set;
+    };
+    const t1 = new THREE.Texture();
+    // The first frame's precompile, then nothing wanted.
+    gate.holds(() => false, () => settled, () => settled);
+    await Promise.resolve();
+    await Promise.resolve();
+    const a = make('a', cutout('fernA', t1));
+    const b = make('b', cutout('fernB'));
+    const c = make('c', cutout('fernA', t1));
+    const seen: string[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      warmer.frame();
+      seen.push([a, b, c].map((x) => (x.group.visible ? '1' : '0')).join(''));
+      if (b.group.visible) break;
+      gate.holds(() => false, () => settled, () => settled);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    // Two shadow keys for three sets: the third waits for the first's group, not one of its own.
+    expect(warmer.stats().handed['copies-shadow']).toBe(2);
+    // The first and third show together, a frame before the second (its key is built after theirs).
+    const ac = seen.indexOf('101');
+    expect(ac).toBeGreaterThan(0);
+    expect(seen.slice(0, ac).every((x) => x === '000')).toBe(true);
+    expect(seen.at(-1)).toBe('111');
+    expect(seen.length - 1).toBeGreaterThan(ac);
+    expect(warmer.stats().setsShown.count).toBe(3);
   });
 });

@@ -1184,11 +1184,15 @@ pieces one held draw a program key, its far draws as made, each model an entity 
 cover and stored copies), and the gate compiles them alone, in groups of at most `WARM_GROUP_DRAWS`, one
 `compileAsync` a group and a frame between, the present held until the last or the one wait (`PRECOMPILE_WAIT_MS`)
 passes; a view does not build its own warm-up. A precompile draws no shadow pass, so held draws' shadow programs (a
-world's shadow stand-ins; an arriving instance set's casting draws, one a program key) are built by a real pass of the
-key light's two shadow maps over them alone into a one-texel stand-in of each map's target (`CachedShadowNode.warmCasters`),
-a group of `WARM_SHADOW_GROUP_DRAWS` a frame (a stand-in's frame held; a hidden set's presents), shadow and background
-groups in the order handed; the draws held in one frame show once their own groups are built and earlier frames' have
-shown, not when the gate is idle, and a set shows once both kinds are built; builds an instance set's
+world's shadow stand-ins; an arriving instance set's casting draws, one a shadow key: `shadowKeyOf`) are built by a real
+pass of the key light's two shadow maps over them alone into a one-texel stand-in of each map's target
+(`CachedShadowNode.warmCasters`), a group of `WARM_SHADOW_GROUP_DRAWS` stand-ins a held frame, or of
+`WARM_SET_SHADOW_GROUP_DRAWS` (one) set draw a presented frame, shadow and background groups in the order handed; each
+held draw shows once the groups it waits for are built (its own, and another's building a key it skipped), not when the
+gate is idle, and a set shows once both kinds are built. Both maps' passes, drawn and warm, hand three each caster's
+shadow source (`shadow-source.ts` `shadowSourceOf`, counted in `shadowMaps.shadowSources`): a plain look (nothing that
+changes a shadow's coverage or shape) a shared source per sides, a cut-out one per map texture, anything else its own
+material, so a dozen looks over hundreds of props build a dozen shadow programs, not one a material instance; builds an instance set's
 draws let go are kept past `RELEASED_BUILD_KEEP_MS` by a pin (`node-builds.ts` `pinBuilds`) until a scene is let go
 (`?warmSetShadows=off`: neither). A quality change rekeys as few programs as it can: a sun's shadow map is resized in place
 (`CachedShadowNode.resize`, the light and its id kept: three keys every lit program by its lights' ids), and a

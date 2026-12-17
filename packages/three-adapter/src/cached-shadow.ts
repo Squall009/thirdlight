@@ -49,6 +49,7 @@ import { STATIC_SHADOW_CAMERA_KEY } from './view-cull';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { perfMark } from './perf-marks';
 import { buildingAhead } from './node-builds';
+import { shadowSourceCounts, withShadowSources, type ShadowSourceCounts } from './shadow-source';
 import { threadProfiler } from '@thirdlight/shared';
 
 /**
@@ -173,6 +174,9 @@ const ShadowNodeBase = THREE.ShadowNode as unknown as new (light: THREE.Object3D
 
 /** One map's pass: three's shadow node, drawing only the static casters or only the others. */
 class PassShadowNode extends ShadowNodeBase {
+  /** Three's own function, and it with each caster's material swapped for its shadow source ({@link withShadowSources}). */
+  private three: RenderObjectFn | null = null;
+  private sourced: RenderObjectFn | null = null;
   private base: RenderObjectFn | null = null;
   private filtered: RenderObjectFn | null = null;
   /** Casters drawn into the map by its last pass. */
@@ -213,7 +217,13 @@ class PassShadowNode extends ShadowNodeBase {
     this.updateBeforeType = NodeUpdateType.NONE;
   }
   override getShadowRenderObjectFunction(renderer: unknown, shadow?: unknown): RenderObjectFn {
-    const base = super.getShadowRenderObjectFunction(renderer, shadow);
+    const three = super.getShadowRenderObjectFunction(renderer, shadow);
+    // The drawn pass and the warm pass both hand three each caster's shadow source: their build keys stay one.
+    if (three !== this.three) {
+      this.three = three;
+      this.sourced = withShadowSources(three, renderer as object);
+    }
+    const base = this.sourced!;
     if (this.warming) return base;
     if (base !== this.base) {
       const want = this.staticPass;
@@ -453,6 +463,8 @@ export interface CachedShadowCounts {
   readonly dynamicTotal: number;
   /** The static map's draws since the node was made, by cause (a draw with two causes counts under both). */
   readonly staticBy: StaticRedrawCauses;
+  /** The shadow sources casters were drawn from (`shadow-source.ts`): plain and cutout sources made, own materials met. */
+  readonly shadowSources: ShadowSourceCounts;
 }
 
 /** Bits of a static map's pending redraw causes. */
@@ -774,7 +786,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   }
 
   diagnostics(): CachedShadowCounts {
-    return { static: this.last.static, dynamic: this.last.dynamic, waiting: this.dynamicNode?.waiting ?? 0, staticTotal: this.totals.static, dynamicTotal: this.totals.dynamic, staticBy: this.schedule.drawsBy() };
+    return { static: this.last.static, dynamic: this.last.dynamic, waiting: this.dynamicNode?.waiting ?? 0, staticTotal: this.totals.static, dynamicTotal: this.totals.dynamic, staticBy: this.schedule.drawsBy(), shadowSources: shadowSourceCounts() };
   }
 
   setup(builder: N): N {
