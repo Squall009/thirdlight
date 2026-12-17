@@ -15,11 +15,12 @@
  *   variant --props on|off|noshadow [--static on|off] [--crowd on|off]   the A/B switches (the props' group, their shadows,
  *       their objects static, the crowd)
  *   analyze --window FILE --dir EXPORT   a route's kept CPU profile window split again
- *   measure --dir DIR | --play  [--quality low] [--routes LIST] [--cpu-profile] [--shots DIR] [--tag T] [--out FILE]
+ *   measure --dir DIR | --play  [--quality low] [--routes LIST] [--page-flags Q] [--cpu-profile] [--shots DIR] [--tag T] [--out FILE]
  *       the export served statically (staging stopped) or Play in the editor (staging running), opened on WebGPU at
  *       1280 × 720 at the display's cap, each route of LIST run in turn: the camera put at its start and the world let
  *       settle, then the route's debug command, every page, simulation and job frame read from the profiler on the
- *       way (`__tlProfiler.read(cursor)` every 2 s), the renderer's counts sampled; with `--cpu-profile` the route under
+ *       way (`__tlProfiler.read(cursor)` every 2 s), the renderer's counts sampled; `--page-flags` adds a query to the
+ *       export's page (an A/B switch, e.g. `setShadows=dynamic`); with `--cpu-profile` the route under
  *       the browser's sampling profiler, every animation frame over the cap's interval + 10 ms split by what it spent
  *       its time on.
  *
@@ -658,6 +659,10 @@ function frameReport(page: SpanFrame[], sim: SpanFrame[], jobs: SpanFrame[], cap
     .filter((x) => x.f[1] > bound || x.gap > bound)
     .map((x) => ({ at: r2(x.f[0] - (sorted[0]?.[0] ?? 0)), ownMs: r2(x.f[1]), gapMs: r2(x.gap), spans: [...x.f[2]].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => [k, r2(v)]) }));
   const steadyOwn = own.filter((v) => v <= bound);
+  // Frames that drew the key light's static map (its span ran), apart: a static map drawn again is a cost of its own.
+  const drewStatic = sorted.filter((f) => f[2].some(([k]) => k.endsWith('key light static shadow map')));
+  const staticOwn = drewStatic.map((f) => f[1]);
+  const staticMs = drewStatic.map((f) => f[2].filter(([k]) => k.endsWith('key light static shadow map')).reduce((n, [, v]) => n + v, 0));
   const longOwnSum = own.filter((v) => v > bound).reduce((n, v) => n + v, 0);
   const gapsOver = intervals.filter((v) => v > bound);
   return {
@@ -667,6 +672,9 @@ function frameReport(page: SpanFrame[], sim: SpanFrame[], jobs: SpanFrame[], cap
     intervalsOver: gapsOver.length,
     timeLostMs: r2(gapsOver.reduce((n, v) => n + (v - capMs), 0)),
     pageOwn: { mean: r2(mean(own)), steadyMean: r2(mean(steadyOwn)), p50: r2(q(own, 0.5)), p95: r2(q(own, 0.95)), max: r2(Math.max(0, ...own)), framesOver: own.filter((v) => v > bound).length, overSumMs: r2(longOwnSum) },
+    // Over the cap's interval (not + 10 ms): frames over the cap, those that drew the static map apart.
+    capOver: { frames: own.filter((v) => v > capMs).length, staticFrames: staticOwn.filter((v) => v > capMs).length, otherFrames: own.filter((v) => v > capMs).length - staticOwn.filter((v) => v > capMs).length },
+    staticMap: { frames: drewStatic.length, ownMean: r2(mean(staticOwn)), mapMean: r2(mean(staticMs)), mapMax: r2(Math.max(0, ...staticMs)) },
     pageByCategory: byCat(sorted),
     pageSpans: bySpan(sorted),
     // Each span: the frames it ran in, its mean ms there and its worst (a cost now and then, not every frame).
@@ -730,9 +738,10 @@ async function settle(f: () => Promise<Frame>, limitMs: number): Promise<number>
   return -1;
 }
 
-/** In the game page: the key light's map draws so far, the static map's by cause (null: no cached map). */
+/** In the game page: the key light's map draws so far, the static map's by cause (null: no cached map), and where the held sets' draws cast. */
 function shadowMapsNow(): unknown {
-  return (globalThis as { __tlVoxelPlay?: { adapterDiagnostics(): { shadowMaps?: unknown } | null } }).__tlVoxelPlay?.adapterDiagnostics()?.shadowMaps ?? null;
+  const d = (globalThis as { __tlVoxelPlay?: { adapterDiagnostics(): { shadowMaps?: object; lod?: { instances?: { sets?: { casters?: unknown } } } } | null } }).__tlVoxelPlay?.adapterDiagnostics();
+  return d?.shadowMaps === undefined ? null : { ...d.shadowMaps, setCasters: d.lod?.instances?.sets?.casters ?? null };
 }
 
 async function runRoute(d: Driver, name: string, route: Route, capMs: number, cdp: CDPSession | null, mapOf: ((url: string) => SourceMapIndex | null) | null, keep: string | null): Promise<Record<string, unknown>> {
@@ -801,7 +810,7 @@ async function measure(): Promise<void> {
     return { gpuProcesses: lines.filter((l) => l.includes('--type=gpu-process')).length, playtests: lines.filter((l) => /tools\/playtest\.mjs|play-browser/.test(l)).length };
   };
   const host = () => ({ at: new Date().toISOString(), uptimeDays: Number((uptime() / 86400).toFixed(2)), load: loadavg().map((x) => Number(x.toFixed(2))), ...gpuBrowsers() });
-  const result: Record<string, unknown> = { bench: 'top-shaped', mode: play ? 'play' : 'export', quality, capHz, cpuProfile: argv.includes('--cpu-profile'), start: host() };
+  const result: Record<string, unknown> = { bench: 'top-shaped', mode: play ? 'play' : 'export', quality, capHz, pageFlags: opt('page-flags', ''), cpuProfile: argv.includes('--cpu-profile'), start: host() };
   const browser = await launchGpuBrowser({ vsync: true });
   let site: { url: string; close(): Promise<void> } | null = null;
   try {
@@ -824,7 +833,8 @@ async function measure(): Promise<void> {
       const dir = opt('dir', '');
       if (!existsSync(join(dir, 'manifest.json'))) throw new Error(`no export at "${dir}"`);
       site = await serveStatic(dir);
-      await pg.goto(`${site.url}/?renderer=webgpu&quality=${quality}`);
+      const flags = opt('page-flags', '');
+      await pg.goto(`${site.url}/?renderer=webgpu&quality=${quality}${flags === '' ? '' : `&${flags}`}`);
       await pg.locator('canvas#game').waitFor({ timeout: 60_000 });
       // An export has no backend to ask: the page's voxel hook reads the scene adapter's own diagnostics.
       const programsAfterReady = (): Promise<unknown> => pg.evaluate(() => (globalThis as { __tlVoxelPlay?: { adapterDiagnostics(): { programsAfterReady?: unknown } | null } }).__tlVoxelPlay?.adapterDiagnostics()?.programsAfterReady ?? null);
