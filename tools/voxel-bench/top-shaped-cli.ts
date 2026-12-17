@@ -709,7 +709,7 @@ interface Driver {
   debug(name: string): Promise<void>;
   /** A picture of the page (null: no picture asked). */
   shot(name: string): Promise<string | null>;
-  /** Play only: the renderer's programs built after the scene was ready (null in an export: no backend to ask). */
+  /** The renderer's programs built after the scene was ready (Play: the backend's diagnostics; an export: the page's). */
   programsAfterReady?(): Promise<unknown>;
 }
 
@@ -819,7 +819,9 @@ async function measure(): Promise<void> {
       site = await serveStatic(dir);
       await pg.goto(`${site.url}/?renderer=webgpu&quality=${quality}`);
       await pg.locator('canvas#game').waitFor({ timeout: 60_000 });
-      driver = { frame: async () => pg.mainFrame(), debug: (n) => exportDebug(pg, n), shot };
+      // An export has no backend to ask: the page's voxel hook reads the scene adapter's own diagnostics.
+      const programsAfterReady = (): Promise<unknown> => pg.evaluate(() => (globalThis as { __tlVoxelPlay?: { adapterDiagnostics(): { programsAfterReady?: unknown } | null } }).__tlVoxelPlay?.adapterDiagnostics()?.programsAfterReady ?? null);
+      driver = { frame: async () => pg.mainFrame(), debug: (n) => exportDebug(pg, n), shot, programsAfterReady };
     } else {
       const token = readFileSync(join(DATA_ROOT, 'owner-token'), 'utf8').trim();
       const b = benchApi({ origin: ORIGIN, token, project: PROJECT, clientId: 'voxel-bench-top-shaped' });
