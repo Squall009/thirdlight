@@ -260,12 +260,13 @@ Wrong claims about today's code are corrected in place in §2 and §3 (marked "c
 | 61.0 | done — three 0.187.0 is npm's latest and the pinned version: nothing to assess; `df -h /` 22 GB free; D1650–D1699 reserved (lead) |
 | 61.1 | done — benches `crowd --variant pool`, `instance-sets --dense [--fly]`, `play-start --cpu-profile`; before in §11; D1650, D1651 opened, 14177a47b |
 | 61.3 | done — shared model rows (`copy-share.ts`, table shares); members parked out of three's walks; `?shareRows=off`; 10 tests; dense low walked 6,342 → 3,198, drawn 2,400 → 1,971, page busy 24.0–29.3 → 20.8–22.1 ms, flight over-bound 52–69 → 21–24 frames; medium busy even (§11); D1652, D1653 fixed; d62b89141, 2f9958ee3, 8ead6e757, 56b597a2d |
-| 61.4 | tile skip dropped (Q8: the sphere pass 0.016 ms a frame in flight); kept: fixed selection places and the moving view's `cull` work (block loops 0.41–0.47, `instanceEnd` asked a set a frame 0.35, `pickBlockLevels` 0.1 ms) |
+| 61.4 | done — selection data at a set's own places (still frame writes 0); cull caches block spheres, tests blocks only where the set's sphere crosses, asks its end only on a stamp change; 4 tests; flight cull 1.05 → 0.94 ms, fixed view even (§11); 05909ab29, 002001d41 |
 | 61.5 | dropped (Q10): attaching is 1.7 % (low) and 1.0 % (medium) of the over-bound flight time and takes 4 of 118 and 1 of 88 frames under; the arrival costs are three's first render objects (D1651) and the stats read (D1650) |
 | 61.2 | done — `BatchKeyParts.skinned`; `batchKey` leaves the 64 m cell out for skinned members and keys them apart (`K`); `splitsByCell` decides the cell once; key test, 41a333286 |
 | 61.6 | done — `skin-palettes.ts` (three-adapter): two halves + frame uniform, bases for life, one range a frame, grown to the binding limit, alone past it, bytes under `sceneObjects`; not drawn yet (61.7); 4 tests on a real skinned GLB |
 | 61.7 | done — pool characters' parts drawn instanced (palette base in float 7, skinned in the listed `setupPosition` hook, group cull by the largest character sphere); alone by reason in `counters()`; warmer kind; `?skinBatching=off`; 4 tests; crowd 150 low 26.2 → 12.4 ms (§11), 52546eeb4 |
-| 61.8–61.9 | not started |
+| 61.8 | done — parts `instanced`/`alone`/`aloneBy`/`palettes`, sets `rows`/`shared` in diagnostics, `tl_game_observe` docs and the Profiler tab; the pool's buffer goes with its last character (`sceneObjects` 0 after unload); 3 tests; eb08ba796 |
+| 61.9 | not started |
 
 Builder's calls (61.1): the pool crowd's "running" is the rig's walk clip at 1.5× and its second clip group a second
 clip file a rig (`clipsFor`); the dense strip is 3 × 11 tiles of 30 sets (990 sets, 18 copies, models of one level);
@@ -283,6 +284,12 @@ marker's float 7 (batches never cull per instance by marker); a group's bind is 
 and a member with another goes alone (`bind`); the pool is written only for characters with a batched mesh; the
 `skin-palettes` refresh rule joins the existing `setupObserver` hook; the new counters reach diagnostics through
 `partsDiagnostics`' spread (61.8 names them).
+
+Builder's calls (61.4, 61.8): a set's end band is re-asked when its scene's draw revision moves (a world realized or
+released, the quality level changed), not on time; a dead chunk points at the one empty header at place 0; a grown
+table writes everything once into its new buffers; the palette pool's buffer is dropped (not kept at its size) when
+its last character leaves, so `sceneObjects` reads 0 after an unload; `palettes` counts the pool's characters across
+realizations.
 
 ## 11. Results
 
@@ -400,3 +407,21 @@ asset's); poses differ only by clip time. Ghosting in motion (previous positions
 - Animation at a lower rate for far characters (owner decision 3's alternative, if chosen, is its own item).
 - Merging sets in stored data or across models.
 - Moving model parsing off the page, if the profile shows it (a D-row, then its own item).
+
+**61.4 after (`phase-61` at 002001d41).** Staging, 8G scope, the same command, `dense` low, sets on then off (the
+bench's `instance-sets --dense --sets off|on`). No other browser at the sets-on run (load 3.0–3.8); production's
+headless play browser started during the sets-off run (load 4.2–4.9). Page busy ms is the profiler's. The flight's
+cull is its profiled run's split a 30 Hz frame slot. Data: `dense-on-low-614b.json`, `dense-off-low-614.json` (the
+first, `dense-on-low-614.json`, ran the build before the cull's square-root change, with production's browser open).
+
+| dense held sets, low | after 61.3 | after 61.4 (sets on · off) |
+|---|---|---|
+| page busy ms, fixed view | 20.8, 22.1 | 20.1 (18.7 the first run) · 2.6 |
+| `GpuCopySet.cull`, fixed view / flight | 0.32 / 1.0 (61.1) | 0.41 (0.34) / 0.94 (1.05) · 0 |
+| selection writes a frame (data u32 / floats), fixed view / flight samples | all, every run | 0 / 0 · 0–269 / 0–87 (mean 5–12 floats) |
+| flight: frames / page ms mean / over 43.3 ms (profiled) / worst | 914–923 / 20.3–21.6 / 21–24 / 144–162 | 728–733 / 16.8–18.8 / 24 of 1,362 / 155 · 731 / 2.2 / 0 / 0 |
+
+A still frame writes no selection data; in flight only arriving or moving sets write theirs. The moving view's cull
+falls about 10 % (asking each set's end every frame is gone: once a run); its block loops remain, so the cull is still
+about 0.9 ms a frame at 270 held sets. The fixed-view busy times move within the runs' spread. Shot: the sets-on fixed
+view shows the same props field as 61.3's.

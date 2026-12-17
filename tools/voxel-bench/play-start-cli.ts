@@ -261,9 +261,9 @@ async function modelCounts(b: BenchApi, psid: string): Promise<Record<string, un
   // The parts characters wear are the game's observation (its `parts` section), not the page's diagnostics.
   const o = (await b.api(`play/${psid}/observe`, { sections: ['parts'] }).catch(() => ({ json: {} as Record<string, unknown> }))).json as { parts?: Record<string, unknown> };
   const parts = o.parts === undefined ? null : Object.fromEntries(Object.entries(o.parts).filter(([k]) => k !== 'failures'));
-  // The culled-instance table's copy rows: sets, rows and lists in the last frame's table.
+  // The culled-instance table's copy rows: sets, rows and lists in the last frame's table, and the selection data it wrote.
   const c = r?.occlusion?.copies;
-  const rows = c === undefined ? null : { sets: c['sets'], shared: c['shared'], models: c['models'], rows: c['rows'], lists: c['lists'], inView: c['inView'], drawn: c['drawn'], runs: c['runs'], skipped: c['skipped'], tableDraws: r?.occlusion?.draws };
+  const rows = c === undefined ? null : { sets: c['sets'], shared: c['shared'], models: c['models'], rows: c['rows'], lists: c['lists'], inView: c['inView'], drawn: c['drawn'], runs: c['runs'], skipped: c['skipped'], selectionWrites: c['selectionWrites'], tableDraws: r?.occlusion?.draws };
   return { models: r?.models ?? null, copies: r?.lod?.instances?.copies ?? null, inView: r?.lod?.instances?.inView ?? null, sets: r?.lod?.instances?.sets ?? null, rows, instanceSets, gpu: r?.gpu ?? null, parts };
 }
 
@@ -327,7 +327,7 @@ async function flights(b: BenchApi, psid: string, frame: () => Promise<PageFrame
       if (Date.now() - sampled < 2000) continue;
       sampled = Date.now();
       const c = await modelCounts(b, psid);
-      samples.push({ t: Date.now() - from, assets: (c['models'] as { assets?: number } | null)?.assets ?? null, copies: c['copies'], inView: c['inView'], sets: c['sets'], instanceSets: c['instanceSets'] });
+      samples.push({ t: Date.now() - from, assets: (c['models'] as { assets?: number } | null)?.assets ?? null, copies: c['copies'], inView: c['inView'], sets: c['sets'], instanceSets: c['instanceSets'], selectionWrites: (c['rows'] as { selectionWrites?: unknown } | null)?.selectionWrites ?? null });
     }
     const to = Date.now();
     await readOn();
