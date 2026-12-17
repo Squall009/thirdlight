@@ -923,18 +923,22 @@ export class GpuCopySet {
     const end = this.end;
     const cover = view.shadowCover;
     const bs = this.blocksCull.spheresFor(w, ws);
-    const [sx, sy, sz, sr] = this.blocksCull.whole;
+    const whole = this.blocksCull.whole;
+    const sx = whole[0]! - ex, sy = whole[1]! - ey, sz = whole[2]! - ez, sr = whole[3]!;
     const allSeen = view.camera === null || side === SphereSide.Inside;
-    const allLit = cover === null || Math.hypot(sx! - ex, sy! - ey, sz! - ez) + sr! <= cover.across;
-    const noneEnded = end === null || !(end.perScale > 0) || Math.hypot(sx! - ex, sz! - ez) + sr! <= Math.min(end.max, end.min);
+    const allLit = cover === null || Math.sqrt(sx * sx + sy * sy + sz * sz) + sr <= cover.across;
+    const noneEnded = end === null || !(end.perScale > 0) || Math.sqrt(sx * sx + sz * sz) + sr <= Math.min(end.max, end.min);
+    // Square roots, not `Math.hypot` (several times slower, and this runs for every block of every set a moving frame).
     for (let b = 0; b < nb; b += 1) {
       const o = b * BLOCK_FLOATS;
       const wx = bs[b * 4]!, wy = bs[b * 4 + 1]!, wz = bs[b * 4 + 2]!, r = bs[b * 4 + 3]!;
-      const dc = Math.hypot(wx - ex, wy - ey, wz - ez);
+      const dx = wx - ex, dy = wy - ey, dz = wz - ez;
+      const across = dx * dx + dz * dz;
+      const dc = Math.sqrt(across + dy * dy);
       sc.near[b] = Math.max(0, dc - r);
       sc.seen[b] = allSeen || view.side(wx, wy, wz, r) !== SphereSide.Outside ? 1 : 0;
       sc.lit[b] = allLit || sc.near[b]! <= cover!.across || acrossLight(cover!, wx, wy, wz) - r <= cover!.across ? 1 : 0;
-      sc.ended[b] = !noneEnded && Math.hypot(wx - ex, wz - ez) - r > Math.min(end!.max, Math.max(end!.min, end!.perScale * bl[o + 5]! * ws)) ? 1 : 0;
+      sc.ended[b] = !noneEnded && Math.sqrt(across) - r > Math.min(end!.max, Math.max(end!.min, end!.perScale * bl[o + 5]! * ws)) ? 1 : 0;
       if (!perCopy) {
         this.pickBlockLevel(b, dc * toDistance, ws);
         continue;
@@ -946,6 +950,7 @@ export class GpuCopySet {
       }
     }
     const fades = this.density.w > 0.5 && this.density.z <= 0;
+    let now: number | undefined;
     for (const list of this.lists) {
       const gi = Math.max(0, list.group);
       const g = groups[gi];
@@ -988,13 +993,16 @@ export class GpuCopySet {
             anyLit ||= lit;
           }
         }
-        const now = performance.now();
+        now ??= performance.now();
         if (anySeen) list.shownUntil = now + COPY_ROW_SHOWN_MS;
         if (anyLit) list.castUntil = now + COPY_ROW_SHOWN_MS;
-        const counted = this.draws.some((d, i) => {
+        let counted = false;
+        for (let i = 0; i < this.draws.length && !counted; i += 1) {
+          const d = this.draws[i]!;
+          if (d.list !== list) continue;
           const r = this.share !== null ? this.share.rowFor(i) : d.binding.row;
-          return d.list === list && r !== null && r.output.front + r.output.back > 0;
-        });
+          counted = r !== null && r.output.front + r.output.back > 0;
+        }
         list.nView = seenAny && (anySeen || counted || now < list.shownUntil) ? 1 : 0;
         list.nCand = litAny && (anyLit || counted || now < list.castUntil) ? 1 : 0;
         list.nAll = list.staticAll ? nb : list.nCand;
