@@ -21,7 +21,8 @@
  * sky never do. A marked mesh is drawn on its own whenever it is not
  * batchable this frame: hidden, transparent (it needs back-to-front sorting;
  * a mesh decal does not: its group draws in its decal order, `mesh-decals.ts`),
- * skinned or morphed, several materials, a custom `onBeforeRender`, a render
+ * skinned outside the palette pool (or bound otherwise than its group, or
+ * wearing its own material copy), morphed, several materials, a custom `onBeforeRender`, a render
  * order, other layers, per-object material parameters (a graph material's
  * `materialParams` are per-object uniforms, as are the values scripts set
  * while the game runs), a see-through subject's (`see-through.ts`), or no
@@ -29,6 +30,11 @@
  * override that gives a mesh its own material copy (the selection highlight,
  * a look override, a lightmap) takes it out of its group by
  * itself — the material is part of the key.
+ *
+ * A skinned member of a character on the palette pool (`skin-palettes.ts`)
+ * is drawn instanced too: its batch skins each instance from its character's
+ * palette (`attribute-instancing.ts`), and is culled by the largest character
+ * sphere of its members, not by the geometry's bind-pose sphere.
  *
  * The key is (draw geometry, material, casts shadow, receives shadow, light
  * layers), plus
@@ -71,6 +77,9 @@ import { meshDecalRenderOrder } from './mesh-decals';
 import { OCCLUDER_EARLY_RENDER_ORDER, occluderMarksOf, setOccluderMarks } from './occluders';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { OVERRIDES_KEY, RUNTIME_VALUES_KEY } from './material-graph';
+import { OWN_MATERIAL_KEY } from './node-materials';
+import { SKIN_DRAW_KEY, type SkinDraw } from './skin-draw';
+import { groupBindOf, SKIN_POOL_KEY, type SkinPalettes } from './skin-palettes';
 import { isStaticCaster, STATIC_CASTER_KEY } from './shadow-casters';
 import { createStaticMerger, MERGE_QUIET_MS, staticScopeOf, type StaticMergeDiagnostics, type StaticMerger } from './static-merge';
 import { meshPaintOf, paintBaseOf, paintStream, PAINT_PREVIEW_KEY, PAINT_STREAM_KEY, type PaintStream } from './vertex-paint-draw';
@@ -132,12 +141,40 @@ export interface BatchKeyParts {
   readonly skinned: boolean;
 }
 
-/** What a batch's draw takes from its members as they are now: whether it casts into the static shadow map, and (a batch made `surfaceSlots`) each static model copy's slot, by which it reads the surface cache. */
+/**
+ * What a batch's draw takes from its members as they are now: whether it casts into the static shadow map, (a batch
+ * made `surfaceSlots`) each static model copy's slot, by which it reads the surface cache, and (a skinned batch) each
+ * member's palette base.
+ */
 function markMembersDraw(inst: AttributeInstancedMesh, staticCaster: boolean, members: readonly { readonly mesh: THREE.Mesh; readonly slot: number }[]): void {
   if (staticCaster) inst.mesh.userData[STATIC_CASTER_KEY] = true;
   else delete inst.mesh.userData[STATIC_CASTER_KEY];
   const slots = inst.surfaceSlots;
   if (slots !== null) for (const m of members) if (m.slot < slots.length) slots[m.slot] = surfaceSlotOf(m.mesh);
+  const bases = inst.paletteBases;
+  if (bases !== null) {
+    for (const m of members) {
+      const skinned = m.mesh as THREE.SkinnedMesh;
+      if (m.slot < bases.length) bases[m.slot] = (skinned.userData[SKIN_POOL_KEY] as SkinPalettes | undefined)?.baseOf(skinned.skeleton) ?? 0;
+    }
+  }
+}
+
+/**
+ * The sphere a skinned group's instances are culled by, in a member's frame: every member's character sphere joined
+ * (the sphere its parts realization put on each of its skinned meshes; else the geometry's).
+ */
+function characterSphereOf(members: readonly { readonly mesh: THREE.Mesh }[], out: THREE.Sphere): THREE.Sphere {
+  out.makeEmpty();
+  for (const m of members) {
+    const own = (m.mesh as THREE.SkinnedMesh).boundingSphere;
+    if (own !== null && own !== undefined) out.union(own);
+    else {
+      if (m.mesh.geometry.boundingSphere === null) m.mesh.geometry.computeBoundingSphere();
+      out.union(m.mesh.geometry.boundingSphere!);
+    }
+  }
+  return out;
 }
 
 /** A group's draw carries what its members share and the draws after it read off the object (light layers, modes, room, decal layers, occluder marks, see-through, surface-cache reading). */
@@ -155,6 +192,22 @@ function markGroupDraw(mesh: THREE.Mesh, parts: BatchKeyParts): void {
 const DEFAULT_ON_BEFORE_RENDER = THREE.Object3D.prototype.onBeforeRender;
 
 /**
+ * Why a skinned mesh is not drawn from the palette pool (null: it may be): its character is not on the pool, or only
+ * past the device's limit; its bind is not attached (the pool's world-space palettes stand for an attached bind) or
+ * not its group's; it wears its own material copy (a look override: drawn as its character's own).
+ */
+function poolRefusal(mesh: THREE.SkinnedMesh): string | null {
+  const pool = mesh.userData[SKIN_POOL_KEY] as SkinPalettes | undefined;
+  if (pool === undefined || mesh.skeleton === undefined) return 'skinned';
+  if (pool.baseOf(mesh.skeleton) === null) return pool.isAlone(mesh.skeleton) ? 'palette limit' : 'skinned';
+  if (mesh.bindMode !== THREE.AttachedBindMode) return 'bind';
+  const bind = groupBindOf(mesh.geometry);
+  if (bind === null || !bind.equals(mesh.bindMatrix)) return 'bind';
+  if (mesh.userData[OWN_MATERIAL_KEY] === true) return 'own material';
+  return null;
+}
+
+/**
  * Why a marked mesh is not batchable this frame (null: it is). Pure; the
  * member's layer mask is read from the saved copy while it is batched.
  */
@@ -162,7 +215,10 @@ export function batchRefusal(mesh: THREE.Mesh): string | null {
   const hint = mesh.userData[BATCH_KEY] as BatchHint | undefined;
   if (hint === undefined) return 'not marked';
   if ((mesh as THREE.InstancedMesh).isInstancedMesh === true || (mesh as unknown as { isBatchedMesh?: boolean }).isBatchedMesh === true || mesh.userData[VIEW_CULL_KEY] !== undefined) return 'already instanced';
-  if ((mesh as THREE.SkinnedMesh).isSkinnedMesh === true) return 'skinned';
+  if ((mesh as THREE.SkinnedMesh).isSkinnedMesh === true) {
+    const why = poolRefusal(mesh as THREE.SkinnedMesh);
+    if (why !== null) return why;
+  }
   if (mesh.morphTargetInfluences !== undefined && mesh.morphTargetInfluences.length > 0) return 'morph targets';
   const mat = mesh.material;
   if (Array.isArray(mat) || mat === undefined || mat === null) return 'several materials';
@@ -336,6 +392,8 @@ export interface AutoBatcherOptions {
   readonly staticChanged?: (where: THREE.Object3D | null) => void;
   /** Culls the batches' members and the merged cells' objects against the view (`view-cull.ts`). */
   readonly viewCull?: ViewCuller;
+  /** A skinned batch's draw was made (its program is its own: a host builds it ahead of its first draw). */
+  readonly skinnedMade?: (mesh: THREE.Mesh) => void;
 }
 
 export interface AutoBatcherDiagnostics {
@@ -448,6 +506,35 @@ interface Group {
   /** The batch draws its members' paint (made so: a draw of its own program), and the stream it reads. */
   painted: boolean;
   stream: PaintStream | null;
+  /** A skinned group's character sphere (the batch reads it; null: not skinned). */
+  readonly sphere: THREE.Sphere | null;
+}
+
+/** The groups drawn instanced, and the members they draw. */
+function countGroups(groups: Iterable<Group>): { groups: number; batched: number; single: number } {
+  let n = 0;
+  let batched = 0;
+  for (const g of groups) {
+    if (g.inst === null) continue;
+    n += 1;
+    batched += g.members.length;
+  }
+  return { groups: n, batched, single: 0 };
+}
+
+/** A skinned group's draw options: its character sphere joined anew from its members (none for a group not skinned). */
+function skinnedDrawOptions(g: Group): { paletteBases?: true; sphere?: THREE.Sphere } {
+  if (g.sphere === null) return {};
+  characterSphereOf(g.members, g.sphere);
+  return { paletteBases: true, sphere: g.sphere };
+}
+
+/** A skinned group's draw reads its members' pool and their bind (they share both: a member bound otherwise is not one). */
+function markSkinnedDraw(g: Group, mesh: THREE.Mesh, made: ((mesh: THREE.Mesh) => void) | undefined): void {
+  const first = g.members[0]!.mesh;
+  const draw: SkinDraw = { pool: first.userData[SKIN_POOL_KEY] as SkinPalettes, bind: groupBindOf(first.geometry)! };
+  mesh.userData[SKIN_DRAW_KEY] = draw;
+  made?.(mesh);
 }
 
 export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOptions = {}): AutoBatcher {
@@ -710,7 +797,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     leave(m);
     let g = groups.get(key);
     if (g === undefined) {
-      g = { key, parts, detailed, members: [], inst: null, unlisten: () => undefined, materialVersion: parts.material.version, staticCaster: false, painted: false, stream: null };
+      g = { key, parts, detailed, members: [], inst: null, unlisten: () => undefined, materialVersion: parts.material.version, staticCaster: false, painted: false, stream: null, sphere: parts.skinned ? new THREE.Sphere() : null };
       groups.set(key, g);
     }
     join(g, m, parts.scale);
@@ -733,16 +820,18 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     }
     // A batch draws paint once a member is painted: made again (its own program) when that changes.
     const painted = g.members.some((m) => m.paint !== null);
+    const skin = skinnedDrawOptions(g);
     if (g.inst === null || g.inst.capacity < n || painted !== g.painted) {
       release(g);
       g.painted = painted;
-      const inst = createAttributeInstancedMesh(g.parts.geometry, g.parts.material, batchCapacity(n), { painted, surfaceSlots: g.parts.surfaceRead === SURFACE_READ.model });
+      const inst = createAttributeInstancedMesh(g.parts.geometry, g.parts.material, batchCapacity(n), { painted, surfaceSlots: g.parts.surfaceRead === SURFACE_READ.model, ...skin });
       const mesh = inst.mesh;
       mesh.name = `tl-batch:${g.key}`;
       mesh.castShadow = g.parts.castShadow;
       mesh.receiveShadow = g.parts.receiveShadow;
       markGroupDraw(mesh, g.parts);
       mesh.userData['tlBatch'] = true;
+      if (g.sphere !== null) markSkinnedDraw(g, mesh, options.skinnedMade);
       // A decal group draws in its decal order (its material's and its members' own; mesh-decals.ts).
       mesh.renderOrder = g.parts.decalOrder ?? 0;
       // Picking goes to the members (they keep their entity ids); the batch is drawn only.
@@ -786,17 +875,6 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     markMembersDraw(g.inst!, g.staticCaster, g.members);
     if (g.painted) writeGroupPaint(g);
     writtenGroups.add(g);
-  };
-
-  const countNow = (): void => {
-    let n = 0;
-    let batched = 0;
-    for (const g of groups.values()) {
-      if (g.inst === null) continue;
-      n += 1;
-      batched += g.members.length;
-    }
-    counts = { groups: n, batched, single: 0 };
   };
 
   const forget = (m: Member): void => {
@@ -918,7 +996,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       for (const m of dirty) regroup(m);
       dirty.clear();
       for (const g of changedGroups) settle(g);
-      if (changedGroups.size > 0) countNow();
+      if (changedGroups.size > 0) counts = countGroups(groups.values());
       changedGroups.clear();
       if (merger !== null) {
         for (const m of waiting) {
@@ -1003,6 +1081,9 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
 /** The page flag that turns automatic instancing off (`?batching=off`: a diagnostic comparison; drawn the same, one draw per object). */
 export const BATCHING_URL_PARAM = 'batching';
 
+
+/** The page flag that draws characters' skinned meshes alone (`?skinBatching=off`: a diagnostic comparison; other batches stay). */
+export const SKIN_BATCHING_URL_PARAM = 'skinBatching';
 
 /** The page flag that turns static batching off (`?merging=off`: a diagnostic comparison; instancing stays on). */
 export const MERGING_URL_PARAM = 'merging';

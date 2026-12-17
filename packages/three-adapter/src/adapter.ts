@@ -45,6 +45,8 @@ import { AdapterRenderer, type CanvasLike } from './adapter-renderer';
 import { AdapterScenes } from './adapter-scenes';
 import { createAdapterSurface } from './adapter-surface';
 import { createAutoBatcher, markBatchable, unitBoxGeometry } from './batching';
+import type { PoolDeviceLimits } from './occlusion-instances-rule';
+import { SkinPalettes } from './skin-palettes';
 import { AdapterClusters } from './cluster-frame';
 import { compileIntoTarget, type Precompile } from './environment-nodes';
 import { chainMovesByItself, materialParamsOf } from './entity-refs';
@@ -60,7 +62,7 @@ import { OCCLUSION_ORACLE_KEY, runOcclusionOracle, type OracleOptions } from './
 import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
 import { rebuildPrograms } from './quality-programs';
-import { warmShownModels } from './program-warmer';
+import { meshWarmDraw, warmShownModels } from './program-warmer';
 import { ProgramsAfterReady } from './programs-after-ready';
 import { createProbeLightingHost } from './probe-grids';
 import { PageMemory, pageMemoryOptions } from './page-memory-machine';
@@ -184,7 +186,12 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   /** What batches, instance-set chunks and merged cells draw is culled inside against the frame's camera. */
   const viewCull = new ViewCuller();
   /** Repeated objects drawn instanced (absent when the option turns it off). */
-  const batcher = opts.batching === false ? null : createAutoBatcher(scene, { merging: opts.merging ?? 'load', viewCull, park: (o, on) => graph.park(o, on), drawOwner: (m) => drawOwner(m, (o) => surface.entityOf?.(o) ?? null), ...(staticChanged !== null ? { staticChanged } : {}) });
+  /** A skinned batch's program is its own (the pool's skinning): built ahead of its first draw, once a program key. */
+  const skinnedBuilt = new Set<string>();
+  const skinnedMade = (mesh: THREE.Mesh): void => level.warmer.add(meshWarmDraw('skinned-batch', () => [mesh], skinnedBuilt, { alive: () => mesh.parent !== null }));
+  const batcher = opts.batching === false ? null : createAutoBatcher(scene, { merging: opts.merging ?? 'load', viewCull, park: (o, on) => graph.park(o, on), drawOwner: (m) => drawOwner(m, (o) => surface.entityOf?.(o) ?? null), skinnedMade, ...(staticChanged !== null ? { staticChanged } : {}) });
+  /** The bone palettes characters' parts are drawn instanced from (the device's limits read when the first character comes). */
+  const skinPalettes = batcher === null || opts.skinBatching === false ? null : new SkinPalettes(() => (renderer.current() as { backend?: { device?: { limits?: PoolDeviceLimits } | null } } | null)?.backend?.device?.limits);
   // A scene dump (the perf harness's plain page) reads the parked drawables with the scene.
   scene.userData['tlParked'] = graph.parkedObjects();
   // The world matrices are brought up to date right before every render (the batcher's update, else the frame,
@@ -342,7 +349,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   // The models are made once the quality level is: their realization starts at once, and an instance set asks its
   // end at that level as it is realized.
   const models = new AdapterModels(opts, {
-    graph, materialLibrary, resources,
+    graph, materialLibrary, resources, skinPalettes,
+    ...(batcher !== null ? { drawOf: (m: THREE.Mesh) => batcher.drawOf(m) } : {}),
     entityMaterials: (entityId) => materials.effective(entityId, (entityDocs.get(entityId)?.components as { materials?: Record<string, string> } | undefined)?.materials) ?? null,
     entityMaterialParams: (entityId) => materialParamsOf(entityDocs.get(entityId)?.components),
     // A copy dragged in place: the shadowed lamps near it draw their maps again.
@@ -383,7 +391,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   clustersNow = clusters;
   clusters.syncLight();
   const parts: AdapterParts = {
-    opts, scene, state, graph, materials, effects, entities, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, viewCull, isolation, occlusion, precompile, qualityControl, renderControl, gpuTiming, gpuLoad,
+    opts, scene, state, graph, materials, effects, entities, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, occlusion, precompile, qualityControl, renderControl, gpuTiming, gpuLoad,
     afterReady: new ProgramsAfterReady(),
     clockStart, selectLights, regroupEntity,
     environmentFrame: {

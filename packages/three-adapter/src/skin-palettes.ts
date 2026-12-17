@@ -27,11 +27,10 @@ import { StorageBufferAttribute } from 'three/webgpu';
 
 import type { N } from './effects-tsl';
 import { RangeAllocator, type PoolDeviceLimits } from './occlusion-instances-rule';
+import { MATRIX_FLOATS, type SkinPaletteNodes } from './skin-draw';
 
 const TSL: N = TSLTyped;
 
-/** Floats in one bone matrix (a `mat4`). */
-const MATRIX_FLOATS = 16;
 /** Bytes of one bone matrix. */
 const MATRIX_BYTES = MATRIX_FLOATS * 4;
 /** Matrices a half holds at first: a few characters' worth, grown as they come. */
@@ -70,25 +69,23 @@ interface PoolCharacter {
   written: number;
 }
 
-/** The pool's nodes, for a skinned draw's program. */
-export interface SkinPaletteNodes {
-  /** The buffer as `vec4`s: matrix `m` of a half is elements `4m` to `4m + 3` (columns). */
-  readonly palettes: N;
-  /** The frame uniform: the matrices a half holds × 2 + the current half (0 or 1). */
-  readonly frame: N;
-}
+/** `mesh.userData[SKIN_POOL_KEY]`: the pool a character's skinned mesh may be drawn instanced from (its character is on it). */
+export const SKIN_POOL_KEY = '__tlSkinPool';
 
 /**
- * Bone `joint` of the character at `base`, this frame's (`previous` false) or last frame's, as a `mat4` (TSL; the
- * vertex stage of a skinned instanced draw). `base` and `joint` are `uint` nodes.
+ * The bind matrix of a skinned geometry's batch: the first one met (a part is prepared once a part and rig, so its
+ * wearers share it; a rig's meshes share their file's). A member bound otherwise is drawn alone.
  */
-export function paletteMatrix(nodes: SkinPaletteNodes, base: N, joint: N, previous: boolean): N {
-  const half = nodes.frame.bitAnd(1);
-  const perHalf = nodes.frame.shiftRight(1);
-  const which = previous ? TSL.uint(1).sub(half) : half;
-  const at = which.mul(perHalf).add(base).add(joint).mul(4).toVar();
-  const col = (k: number): N => nodes.palettes.element(at.add(k));
-  return TSL.mat4(col(0), col(1), col(2), col(3));
+const groupBinds = new WeakMap<THREE.BufferGeometry, THREE.Matrix4>();
+
+/** The bind matrix a batch of `geometry` draws with (null: none noted yet). */
+export function groupBindOf(geometry: THREE.BufferGeometry): THREE.Matrix4 | null {
+  return groupBinds.get(geometry) ?? null;
+}
+
+/** Note `mesh`'s bind as its geometry's batch bind when none is yet. */
+export function noteGroupBind(mesh: THREE.SkinnedMesh): void {
+  if (!groupBinds.has(mesh.geometry)) groupBinds.set(mesh.geometry, mesh.bindMatrix.clone());
 }
 
 export class SkinPalettes {
@@ -109,9 +106,16 @@ export class SkinPalettes {
   private disposed = false;
   readonly nodes: SkinPaletteNodes;
 
-  /** `limits`: the device's (the renderer's `backend.device.limits`); absent: no bound known. */
-  constructor(limits?: PoolDeviceLimits | null) {
-    const limit = paletteMatricesLimit(limits);
+  /** Where the device's limits are read, until they are known (a renderer made after the pool). */
+  private limitsOf: (() => PoolDeviceLimits | null | undefined) | null;
+
+  /**
+   * `limits`: the device's (the renderer's `backend.device.limits`), or where to read them when the first character
+   * comes (no renderer yet); absent: no bound known.
+   */
+  constructor(limits?: PoolDeviceLimits | null | (() => PoolDeviceLimits | null | undefined)) {
+    this.limitsOf = typeof limits === 'function' ? limits : null;
+    const limit = paletteMatricesLimit(typeof limits === 'function' ? null : limits);
     this.alloc = new RangeAllocator(Math.min(FIRST_MATRICES, Math.max(1, limit)));
     this.alloc.limit = limit;
     // A stand-in until the first character comes (a binding is never empty).
@@ -128,6 +132,13 @@ export class SkinPalettes {
   attach(skeleton: THREE.Skeleton): number | null {
     const have = this.characters.get(skeleton);
     if (have !== undefined) return have.base;
+    if (this.limitsOf !== null) {
+      const limits = this.limitsOf();
+      if (limits !== null && limits !== undefined) {
+        this.alloc.limit = paletteMatricesLimit(limits);
+        this.limitsOf = null;
+      }
+    }
     const matrices = skeleton.bones.length;
     const base = this.alloc.alloc(matrices);
     if (base < 0) {
@@ -228,6 +239,11 @@ export class SkinPalettes {
     this.nodes.palettes.value = this.buffer;
     this.nodes.frame.value = this.perHalf * 2 + this.half;
     this.grownSinceUpload = true;
+  }
+
+  /** The frame uniform's value now: the matrices a half holds × 2 + the current half. */
+  get frameValue(): number {
+    return this.perHalf * 2 + this.half;
   }
 
   /** The buffer the draws read now. */

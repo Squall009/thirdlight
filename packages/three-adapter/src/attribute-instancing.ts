@@ -22,13 +22,14 @@
  */
 import * as THREE from 'three';
 import { RenderObjectRefreshType } from 'three';
-import { attribute, Fn, instanceIndex, mat4, normalLocal, positionLocal, positionPrevious, storage, transformNormal, uint, uniform, vec3 } from 'three/tsl';
+import { add, attribute, Fn, instanceIndex, mat3, mat4, normalLocal, positionLocal, positionPrevious, storage, tangentLocal, transformNormal, uint, uniform, vec3 } from 'three/tsl';
 import { NodeMaterial, StorageBufferAttribute, type NodeBuilder } from 'three/webgpu';
 import { disposeSharingGeometry } from './dispose';
 import type { N } from './effects-tsl';
 import { instanceSphereBounds } from './instance-prepare';
 import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
 import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-occluders';
+import { paletteMatrix, SKIN_DRAW_KEY, SKIN_DRAW_NODES, skinDrawBind, type SkinDraw } from './skin-draw';
 import { maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable } from './view-cull';
 
 /** The name prefix of the four instance-matrix columns (`…0` to `…3`, `vec4` each). */
@@ -59,6 +60,14 @@ export const SURFACE_SLOT_FLOAT = 11;
  */
 export const CULLED_COPIES_ATTRIBUTE = 'tlCulledCopies';
 const CULLED_MARKER_FLOAT = 7;
+
+/**
+ * The marker of a skinned batch (its members skinned from the palette pool, skin-palettes.ts): a view of each
+ * matrix's float 7, where the member's palette base rides (the culled marker views the same float and never reads
+ * it). Its build skins from the pool instead of applying the columns.
+ */
+export const PALETTE_BASE_ATTRIBUTE = 'tlPaletteBase';
+const PALETTE_BASE_FLOAT = CULLED_MARKER_FLOAT;
 
 /** The columns' names. */
 const COLUMNS = [0, 1, 2, 3].map((i) => `${INSTANCE_MATRIX_ATTRIBUTE}${i}`);
@@ -227,6 +236,76 @@ export function instanceOriginFromColumns(): ReturnType<typeof vec3> {
   return (instanceColumn(3) as unknown as { xyz: ReturnType<typeof vec3> }).xyz;
 }
 
+/** Whether a node build draws a skinned batch: columns, the palette base and three's skin attributes. */
+export function buildSkinsFromPool(builder: NodeBuilder): boolean {
+  const g = geometryOfBuild(builder);
+  return g !== null && g.getAttribute(COLUMNS[3]!) !== undefined && g.getAttribute(PALETTE_BASE_ATTRIBUTE) !== undefined && g.getAttribute('skinIndex') !== undefined && g.getAttribute('skinWeight') !== undefined;
+}
+
+type Nd = ReturnType<typeof mat4>;
+
+/** The four joints' matrices of this vertex's character, this frame's or last frame's. */
+function jointMatrices(base: U, joints: Nd, previous: boolean): [Nd, Nd, Nd, Nd] {
+  const j = joints as unknown as { x: U; y: U; z: U; w: U };
+  const m = (k: U): Nd => paletteMatrix(SKIN_DRAW_NODES as never, base as never, k as never, previous) as Nd;
+  return [m(j.x), m(j.y), m(j.z), m(j.w)];
+}
+
+/** three's skinned position (its `getSkinnedPosition`), the pool's matrices being world space (see {@link applyPoolSkinning}). */
+function skinnedPosition(mats: [Nd, Nd, Nd, Nd], position: unknown, weights: Nd): unknown {
+  const w = weights as unknown as { x: Nd; y: Nd; z: Nd; w: Nd };
+  const skinVertex = (skinDrawBind as unknown as { mul(v: unknown): Nd }).mul(position);
+  const [x, y, z, ww] = mats.map((b) => b as unknown as { mul(v: unknown): { mul(v: unknown): Nd } });
+  return (add(x!.mul(w.x).mul(skinVertex), y!.mul(w.y).mul(skinVertex), z!.mul(w.z).mul(skinVertex), ww!.mul(w.w).mul(skinVertex)) as unknown as { xyz: unknown }).xyz;
+}
+
+/**
+ * A skinned batch's vertex stage: each member skinned from its character's palette in the pool, at the base its
+ * instance carries. three's arithmetic: the bind matrix, then the four joints' matrices weighted and summed; three
+ * then applies the bind matrix inverse and the mesh's world, which cancel for an attached bind (the pool holds
+ * three's own world-space bone matrices), so neither is applied here and the columns are not applied either: the
+ * position, normal and tangent come out in world space, the batch's own world being the identity. The previous
+ * position (motion vectors) reads last frame's half of the pool.
+ */
+const applyPoolSkinning = Fn((builder: NodeBuilder) => {
+  const base = uint((instanceColumn(1) as unknown as { w: unknown }).w as never) as unknown as U;
+  const joints = attribute('skinIndex', 'uvec4') as unknown as Nd;
+  const weights = attribute('skinWeight', 'vec4') as unknown as Nd;
+  const b = builder as unknown as { needsPreviousData?: () => boolean; hasGeometryAttribute?: (name: string) => boolean };
+  // As three: the previous position first, from the vertex as it came.
+  if (b.needsPreviousData?.() === true) (positionPrevious as unknown as { assign(v: unknown): void }).assign(skinnedPosition(jointMatrices(base, joints, true), positionPrevious, weights));
+  const now = jointMatrices(base, joints, false);
+  (positionLocal as unknown as { assign(v: unknown): void }).assign(skinnedPosition(now, positionLocal, weights));
+  if (b.hasGeometryAttribute?.('normal') !== true) return;
+  const w = weights as unknown as { x: { mul(v: unknown): unknown }; y: { mul(v: unknown): unknown }; z: { mul(v: unknown): unknown }; w: { mul(v: unknown): unknown } };
+  const skinMatrix = (add(w.x.mul(now[0]) as never, w.y.mul(now[1]) as never, w.z.mul(now[2]) as never, w.w.mul(now[3]) as never) as unknown as { mul(v: unknown): unknown }).mul(skinDrawBind);
+  const turn = mat3(skinMatrix as never) as unknown as { mul(v: unknown): unknown };
+  (normalLocal as unknown as { assign(v: unknown): void }).assign(turn.mul(normalLocal));
+  if (b.hasGeometryAttribute?.('tangent') === true) (tangentLocal as unknown as { assign(v: unknown): void }).assign(turn.mul(tangentLocal));
+}, 'void');
+
+/** What a skinned batch's draw last read, per render object: the pool's buffer and its frame value. */
+const paletteSeen = new WeakMap<object, { attribute: unknown; frame: number }>();
+
+/**
+ * A full refresh whenever the pool was written or made anew since the render object's last draw, else three's own
+ * answer: the frame value and the buffer are bound per draw, and three uploads a storage buffer and rebinds it only on
+ * a full refresh.
+ */
+function refreshOnPaletteChange(base: NeedsRefresh): NeedsRefresh {
+  return (renderObject, frame) => {
+    const refresh = base(renderObject, frame);
+    const d = renderObject.object.userData[SKIN_DRAW_KEY] as SkinDraw | undefined;
+    const attributeNow = d?.pool.attribute ?? null;
+    const frameNow = d?.pool.frameValue ?? 0;
+    const was = paletteSeen.get(renderObject);
+    if (was !== undefined && was.attribute === attributeNow && was.frame === frameNow) return refresh;
+    if (was === undefined) paletteSeen.set(renderObject, { attribute: attributeNow, frame: frameNow });
+    else Object.assign(was, { attribute: attributeNow, frame: frameNow });
+    return RenderObjectRefreshType.FULL;
+  };
+}
+
 /** What three's `instance()` does for an `InstancedMesh`, with the matrix from the columns. */
 const applyColumns = Fn((builder: NodeBuilder) => {
   const m = instanceMatrixFromColumns() as unknown as { mul(v: unknown): { xyz: unknown } };
@@ -275,8 +354,10 @@ export function culledCopiesSupported(): boolean {
  * three's `NodeMaterial.setupPosition` applies morphs, skinning,
  * displacement and an `InstancedMesh`'s matrices, then the material's
  * `positionNode`; the columns are applied first here, which is the same for
- * the geometry that carries them (batches take no morphed, skinned or
- * displaced mesh — `batchRefusal`).
+ * the geometry that carries them (batches take no morphed or displaced mesh,
+ * and a skinned member only from the palette pool — `batchRefusal`). A
+ * skinned batch's build skins from the pool instead (three skins only a
+ * `SkinnedMesh`, which a batch's draw is not).
  */
 export function installAttributeInstancing(): void {
   if (installed) return;
@@ -284,9 +365,11 @@ export function installAttributeInstancing(): void {
   const proto = NodeMaterial.prototype as unknown as { setupPosition(builder: NodeBuilder): unknown };
   const base = proto.setupPosition;
   proto.setupPosition = function setupPositionWithColumns(this: unknown, builder: NodeBuilder): unknown {
-    if (buildHasInstanceColumns(builder)) applyColumns();
+    if (buildSkinsFromPool(builder)) applyPoolSkinning();
+    else if (buildHasInstanceColumns(builder)) applyColumns();
     return base.call(this, builder);
   };
+  addRefreshRule('skin-palettes', (needs, builder) => (buildSkinsFromPool(builder) ? refreshOnPaletteChange(needs) : null));
   // three refreshes an object's own uniforms and bindings only when its observer sees a change it knows of; what a
   // culled draw's vertex stage reads (its list, its range, the pools, which may be made anew) is not among them.
   culledRefreshInstalled = addRefreshRule('culled-copies', (needs, builder) => (buildReadsCulledCopies(builder) ? refreshOnCulledChange(needs) : null));
@@ -431,6 +514,8 @@ export interface AttributeInstancedMesh extends ViewCullable, CullableCopies {
   readonly paintSlots: Float32Array | null;
   /** Each slot's surface-cache slot (0: none), `capacity` long, on a draw made `surfaceSlots` (else null): written beside the matrices as the paint slots are. */
   readonly surfaceSlots: Float32Array | null;
+  /** Each slot's palette base (its character's first matrix in the pool), `capacity` long, on a draw made `paletteBases` (else null): written beside the matrices as the paint slots are. */
+  readonly paletteBases: Float32Array | null;
   /** Instance `i`'s matrix (mesh space). */
   getMatrixAt(i: number, out: THREE.Matrix4): THREE.Matrix4;
   /** What the view's draw holds, as culled for the current view (null: not culled for it; every pass draws all). */
@@ -539,13 +624,37 @@ export interface AttributeInstancingOptions {
   readonly painted?: boolean;
   /** The instances carry surface-cache slots (`surfaceSlots`: a draw reading static models' light). */
   readonly surfaceSlots?: boolean;
+  /** The instances are skinned from the palette pool at the bases they carry (`paletteBases`; a draw of its own program). */
+  readonly paletteBases?: boolean;
+  /**
+   * The sphere each instance is culled and bounded by, in the instance's frame (absent: the source geometry's). Read
+   * whenever the instances are: its owner may change it before marking them changed.
+   */
+  readonly sphere?: THREE.Sphere;
 }
 
-/** The slots that ride in each copy's spare floats (paint, surface cache), copied with it (`order`: the slot each place draws). */
-function writeRiders(target: Float32Array, at: number, n: number, paint: Float32Array | null, surface: Float32Array | null, order?: Uint32Array): void {
-  for (const [slots, float] of [[paint, PAINT_SLOT_FLOAT], [surface, SURFACE_SLOT_FLOAT]] as const) {
+/** What rides in each copy's spare floats (paint and surface-cache slots, palette bases). */
+interface Riders {
+  readonly paint: Float32Array | null;
+  readonly surface: Float32Array | null;
+  readonly bases: Float32Array | null;
+}
+
+/** The riders in their copies' spare floats, copied with them (`order`: the slot each place draws). */
+function writeRiders(target: Float32Array, at: number, n: number, riders: Riders, order?: Uint32Array): void {
+  for (const [slots, float] of [[riders.paint, PAINT_SLOT_FLOAT], [riders.surface, SURFACE_SLOT_FLOAT], [riders.bases, PALETTE_BASE_FLOAT]] as const) {
     if (slots === null) continue;
     for (let i = 0; i < n; i += 1) target[(at + i) * INSTANCE_MATRIX_FLOATS + float] = slots[order === undefined ? i : order[i]!]!;
+  }
+}
+
+/** The markers of the riders a draw's programs tell apart (paint, palette bases), views of their floats (never read). */
+function addRiderMarkers(geometry: THREE.BufferGeometry, buffer: THREE.InterleavedBuffer, riders: Riders, columns: THREE.InterleavedBufferAttribute[]): void {
+  for (const [slots, name, float] of [[riders.paint, PAINT_SLOT_ATTRIBUTE, PAINT_SLOT_FLOAT], [riders.bases, PALETTE_BASE_ATTRIBUTE, PALETTE_BASE_FLOAT]] as const) {
+    if (slots === null) continue;
+    const marker = new THREE.InterleavedBufferAttribute(buffer, 1, float);
+    geometry.setAttribute(name, marker);
+    columns.push(marker);
   }
 }
 
@@ -571,13 +680,12 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
   });
   const paintSlots = options.painted === true ? new Float32Array(capacity) : null;
   const surfaceSlots = options.surfaceSlots === true ? new Float32Array(capacity) : null;
-  if (paintSlots !== null) {
-    const marker = new THREE.InterleavedBufferAttribute(buffer, 1, PAINT_SLOT_FLOAT);
-    geometry.setAttribute(PAINT_SLOT_ATTRIBUTE, marker);
-    columns.push(marker);
-  }
+  const paletteBases = options.paletteBases === true ? new Float32Array(capacity) : null;
+  const riders: Riders = { paint: paintSlots, surface: surfaceSlots, bases: paletteBases };
+  addRiderMarkers(geometry, buffer, riders, columns);
   geometry.instanceCount = 0;
   if (source.boundingSphere === null) source.computeBoundingSphere();
+  const instanceSphere = (): THREE.Sphere => options.sphere ?? source.boundingSphere!;
   geometry.boundingSphere = new THREE.Sphere();
   geometry.boundingBox = new THREE.Box3();
   const mesh = new THREE.Mesh(geometry, material);
@@ -624,7 +732,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       sphere.copy(bounds);
       return;
     }
-    const src = source.boundingSphere!;
+    const src = instanceSphere();
     sphere.center.copy(src.center).applyMatrix4(tmpMatrix.fromArray(array, slot * INSTANCE_MATRIX_FLOATS));
     sphere.radius = bounds.radius + sphere.center.distanceTo(bounds.center);
   };
@@ -651,7 +759,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       for (let k = 0; k < INSTANCE_MATRIX_FLOATS; k += 1) drawn[to + k] = array[from + k]!;
     }
     // Each instance's paint and surface slots travel with it in the order.
-    writeRiders(drawn, 0, len, paintSlots, surfaceSlots, order);
+    writeRiders(drawn, 0, len, riders, order);
     // Only what was written goes to the GPU (a large group's view moves every frame).
     buffer.addUpdateRange(0, len * INSTANCE_MATRIX_FLOATS);
     buffer.needsUpdate = true;
@@ -660,7 +768,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
   const copySlotOrder = (): void => {
     if (filter === undefined) {
       drawn.set(array.subarray(0, drawnCount * INSTANCE_MATRIX_FLOATS));
-      writeRiders(drawn, 0, drawnCount, paintSlots, surfaceSlots);
+      writeRiders(drawn, 0, drawnCount, riders);
       buffer.addUpdateRange(0, drawnCount * INSTANCE_MATRIX_FLOATS);
       buffer.needsUpdate = true;
       version += 1;
@@ -705,7 +813,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     write(target: Float32Array, at: number): void {
       target.set(array.subarray(0, drawnCount * INSTANCE_MATRIX_FLOATS), at * INSTANCE_MATRIX_FLOATS);
       // Each slot's paint and surface slots ride in its copy as they do in the drawn buffer.
-      writeRiders(target, at, drawnCount, paintSlots, surfaceSlots);
+      writeRiders(target, at, drawnCount, riders);
     },
   };
   const viewDrawn = { version: 0, count: 0, drawn, order, spheres, slots: bySlot };
@@ -728,6 +836,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     array,
     paintSlots,
     surfaceSlots,
+    paletteBases,
     count: 0,
     get inView() {
       return culledFor !== null && culledStamp === culledFor.stamp ? inView : includedCount;
@@ -773,7 +882,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       // Each instance's sphere (the source's, at its matrix and the mesh's), worked out once per change (the
       // depths sort them even when all are in view).
       if (spheresStale && side !== SphereSide.Outside) {
-        const src = source.boundingSphere!;
+        const src = instanceSphere();
         const sx = src.center.x;
         const sy = src.center.y;
         const sz = src.center.z;
@@ -872,7 +981,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       culledFor = null;
       spheresStale = true;
       // The bounds of every instance (three culls the mesh by its geometry's sphere).
-      const src = source.boundingSphere!;
+      const src = instanceSphere();
       if (known === undefined) {
         sphereSource[0] = src.center.x;
         sphereSource[1] = src.center.y;

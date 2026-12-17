@@ -205,6 +205,12 @@ export interface SceneAdapterOptions {
    */
   batching?: boolean;
   /**
+   * Characters wearing parts drawn instanced from one palette pool (with
+   * `batching` on; default true). Off: each skinned mesh draws alone, as
+   * before (`?skinBatching=off`, a diagnostic comparison).
+   */
+  skinBatching?: boolean;
+  /**
    * Static batching (with `batching` on): the meshes of static objects drawn
    * alone merged per material and world cell (`static-merge.ts`). `load`
    * (default: Play, the export) builds them before the frame is drawn;

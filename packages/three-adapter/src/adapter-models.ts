@@ -20,6 +20,7 @@ import type { MaterialLibrary } from './material-library';
 import { createModelsRealization, type ModelsRealization, type ModelsSettledResult } from './models';
 import { PartWritesSync, type PartWritesLike } from './part-writes';
 import type { RenderGraph } from './render-graph';
+import type { SkinPalettes } from './skin-palettes';
 
 /** What the realization reaches in the rest of the adapter. */
 export interface AdapterModelsHost {
@@ -41,6 +42,10 @@ export interface AdapterModelsHost {
   repainted(entityId: string): void;
   /** A model's root attached to its entity's node. */
   attached(entityId: string, root: THREE.Object3D): void;
+  /** The palette pool characters may be drawn instanced from (null: none). */
+  readonly skinPalettes: SkinPalettes | null;
+  /** The batch a mesh is drawn through now (absent: no batching). */
+  readonly drawOf?: (mesh: THREE.Mesh) => THREE.Object3D | null;
 }
 
 export class AdapterModels {
@@ -98,6 +103,8 @@ export class AdapterModels {
       ...(host.impostors !== undefined ? { impostors: host.impostors } : {}),
       onRepainted: (entityId: string) => host.repainted(entityId),
       onAttached: (entityId: string, root: THREE.Object3D) => host.attached(entityId, root),
+      skinPalettes: host.skinPalettes,
+      ...(host.drawOf !== undefined ? { drawOf: host.drawOf } : {}),
     });
     if (result.ok === true) {
       const realization = result.realization;

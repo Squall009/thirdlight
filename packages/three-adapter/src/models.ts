@@ -78,6 +78,7 @@ import { PaintPreviews, type SetPaint } from './model-paint-previews';
 import { InstanceSetResidency, type InstanceResidencyCounters } from './instance-set-residency';
 import type { InstancePaint, PartSlot, VertexPaintMesh } from '@thirdlight/project-model';
 import { createCharacterParts, type CharacterPartsCounters } from './character-parts';
+import type { SkinPalettes } from './skin-palettes';
 import type { LodTuning } from './lod-switch';
 import type { MaterialLibrary, MaterialOverridesLike } from './material-library';
 import { releaseEmissiveLooks, SHARED_MATERIAL_KEY } from './node-materials';
@@ -284,6 +285,10 @@ export interface ModelsRealizationContext {
   readonly resources?: ResourceManager;
   /** A model instance (or an instance set) is attached to its entity (lightmaps and shadow flags go on here). */
   readonly onAttached?: (entityId: string, root: THREE.Object3D) => void;
+  /** The palette pool characters wearing parts may be drawn instanced from (absent: their skinned meshes draw alone). */
+  readonly skinPalettes?: SkinPalettes | null;
+  /** The batch a mesh is drawn through now (null: alone; absent: no batching). */
+  readonly drawOf?: (mesh: THREE.Mesh) => THREE.Object3D | null;
   /** An attached model's meshes now draw other paint (stored or a brush's preview): batches and merged cells group them again. */
   readonly onRepainted?: (entityId: string, root: THREE.Object3D) => void;
   /** The entity holders (the adapter's `objects` map entries); `null` when
@@ -350,6 +355,8 @@ export interface ModelsRealization {
   setParts(entityId: string, slots: Readonly<Record<string, PartSlot>> | null): void;
   /** The worn parts' counters. */
   partsCounters(): CharacterPartsCounters;
+  /** The palette pool's frame (after the batches were grouped): the batched characters' palettes written. */
+  paletteFrame(): void;
   /** The entity's attached model instance (its asset id and root), or null. */
   instanceOf(entityId: string): { assetId: string; instance: ModelInstance } | null;
   /**
@@ -953,7 +960,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   /** The parts objects wear (character-parts.ts). */
   const parts = createCharacterParts({ hold: holdAsset, release: (h) => void (resources.releaseHolder(h), ownHolders.delete(h)), holderOf: entityHolder, readyResource, partForOf: (a) => rowsByAsset.get(a)?.partFor,
     cloneMaterial: cloneOf, releaseMaterial: releaseClone, applyMaterials, attached: (id, root) => ctx.onAttached?.(id, root), instanceOf: instanceOfEntity,
-    lodOf: (id) => modelLods.get(id) ?? rowsByAsset.get(modelEntities.get(id) ?? '')?.lod });
+    lodOf: (id) => modelLods.get(id) ?? rowsByAsset.get(modelEntities.get(id) ?? '')?.lod, ...(ctx.skinPalettes !== undefined ? { palettes: ctx.skinPalettes } : {}), ...(ctx.drawOf !== undefined ? { drawOf: ctx.drawOf } : {}) });
 
   /** The texture assets models' extracted images are drawn from, held per file. */
   const imageHolds = ctx.models.loadTexture !== undefined ? textureHolds(resources, ctx.models.loadTexture) : null;
@@ -1377,7 +1384,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       return set.built.group;
     },
     setParts: (entityId, slots) => parts.setSlots(entityId, slots),
-    partsCounters: () => parts.counters(),
+    partsCounters: () => parts.counters(), paletteFrame: () => parts.paletteFrame(),
     instanceOf: instanceOfEntity,
     clipsOf(clipAssetId: string, rigAssetId: string, entityId?: string) {
       if (disposed) return null;

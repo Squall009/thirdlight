@@ -52,11 +52,11 @@ export function programKeyOf(m: THREE.Mesh): string {
  */
 export const WARM_GROUP_DRAWS = 16;
 
-/** What a held draw is, counted by kind (diagnostics; `voxel-*`: a voxel surface in one pass). */
-export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'rebuild';
+/** What a held draw is, counted by kind (diagnostics; `voxel-*`: a voxel surface in one pass; `skinned-batch`: characters' parts drawn instanced from the palette pool). */
+export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'skinned-batch' | 'rebuild';
 
 /** The kinds a held draw may be, in the order diagnostics list them. */
-export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'rebuild']);
+export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'skinned-batch', 'rebuild']);
 
 /** A draw (or a view's set of them) whose programs are built ahead. */
 export interface WarmDraw {
