@@ -264,12 +264,20 @@ Wrong claims about today's code are corrected in place in §2 and §3 (marked "c
 | 61.5 | dropped (Q10): attaching is 1.7 % (low) and 1.0 % (medium) of the over-bound flight time and takes 4 of 118 and 1 of 88 frames under; the arrival costs are three's first render objects (D1651) and the stats read (D1650) |
 | 61.2 | done — `BatchKeyParts.skinned`; `batchKey` leaves the 64 m cell out for skinned members and keys them apart (`K`); `splitsByCell` decides the cell once; key test, 41a333286 |
 | 61.6 | done — `skin-palettes.ts` (three-adapter): two halves + frame uniform, bases for life, one range a frame, grown to the binding limit, alone past it, bytes under `sceneObjects`; not drawn yet (61.7); 4 tests on a real skinned GLB |
-| 61.7–61.9 | not started |
+| 61.7 | done — pool characters' parts drawn instanced (palette base in float 7, skinned in the listed `setupPosition` hook, group cull by the largest character sphere); alone by reason in `counters()`; warmer kind; `?skinBatching=off`; 4 tests; crowd 150 low 26.2 → 12.4 ms (§11), 52546eeb4 |
+| 61.8–61.9 | not started |
 
 Builder's calls (61.1): the pool crowd's "running" is the rig's walk clip at 1.5× and its second clip group a second
 clip file a rig (`clipsFor`); the dense strip is 3 × 11 tiles of 30 sets (990 sets, 18 copies, models of one level);
 the page splits come from the browser's sampling profiler (no engine counter or span added); rows shared is estimated
 from the held sets' model sharing (1,033 of 2,081 meshes) applied to the shown rows.
+
+Builder's calls (61.7): the editor's selection is an outline overlay (no material copy), so a selected character
+stays batched; a look override (own material copy) draws alone as `own material`; the palette base rides the culled
+marker's float 7 (batches never cull per instance by marker); a group's bind is the first bind noted for its geometry
+and a member with another goes alone (`bind`); the pool is written only for characters with a batched mesh; the
+`skin-palettes` refresh rule joins the existing `setupObserver` hook; the new counters reach diagnostics through
+`partsDiagnostics`' spread (61.8 names them).
 
 ## 11. Results
 
@@ -318,6 +326,21 @@ The flight's frames over the bound are mostly its steady cost (the view at 150 m
 or kernel rebuild showed. `GpuCopySet.cull` on the moving view is 1.0 ms (low) and 0.92 ms (medium) a frame: its
 block loops 0.41–0.47, `AdapterModels.instanceEnd` asked every set every frame 0.35, `pickBlockLevels` 0.08–0.10,
 the sphere test (`wholeUnneeded`) 0.016. Every set that arrives in flight is `late` (+266 a flight; TOP saw +20 to +90).
+
+**61.7 after (`phase-61` at 52546eeb4).** Same staging, scope and command (`--pin-quality`); low only. Data:
+`crowd{48,150}-low-after.json`, shots `crowd48-near-{batched,alone}/start.png` (`?skinBatching=off`).
+
+| crowd low | 48 before / after | 150 before / after |
+|---|---|---|
+| parts draws (instanced + alone, all `no partner`) | 288 / 231 (17 + 214) | 900 / 221 (121 + 100) |
+| draws a frame (colour + shadow), all refreshed in full | 580 / 466 | 1,804 / 446 |
+| page ms (draw submit / shadow map / animation poses) | 9.4 / 11.2 (5.2 / 3.2 / 1.3) | 26.2 / 12.4 (4.1 / 2.5 / 3.9) |
+
+At 48 a part mesh has about two wearers (12 characters a rig, about seven pieces a slot), so few groups reach the
+batch minimum: draws fall a fifth and the page did not get cheaper (11.2 against 9.4 ms on a shared host; not
+separated from host load). At 150, 3.1× the characters cost 1.1× the 48 page (W18 asks 1.5×). The two near shots,
+batched and alone, show the same figures, pieces, colours and seams (the boot and waist gaps are in both, so the
+asset's); poses differ only by clip time. Ghosting in motion (previous positions) was not looked at: unverified.
 
 ## 12. Left out
 
