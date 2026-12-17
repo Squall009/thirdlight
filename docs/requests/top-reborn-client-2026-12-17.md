@@ -25,6 +25,31 @@ Earlier answers: `top-reborn-client-2026-12-16.md` (W12–W20, S1, fix batch 9).
 - For W23 (1), "within 3 ms of no sets" may not be reachable if three's per-draw work on the shown draws dominates.
   The profile will say, and we report what we reach.
 
+## Phase 61 (deployed 2026-12-17, `51ac6920`): W18 and W23 — check
+
+Readings on this host's benches (`crowd --variant pool`, `instance-sets --dense [--fly]`), low unless named; medium
+is unverified on target hardware; GPU time not read. Details: `docs/plan-phase-61.md` §11.
+
+- **W18 (worn parts instanced): met on draws, at the line on CPU.** Characters' part meshes now join the automatic
+  batches, skinned in the shader from one bone-palette buffer. A part worn by two or more characters is one draw a
+  pass. At 150 characters: 159 part draws for 159 distinct parts (900 before), 322 draws a frame (1,804), page 9–12 ms
+  (20–23 with batching off). CPU at 150 vs 48: 1.52–1.55× (2.8× before; you asked for 1.5×). Still shots match
+  batched and alone; ghosting in motion not looked at. A part draws alone when it has run-time material values, a
+  look override, morph targets, a see-through subject, a different bind, or one wearer: `parts.aloneBy` in
+  diagnostics gives the reasons. If your characters carry run-time values, they will draw alone: tell us the reasons
+  you see.
+- **W23 (1) held sets' page cost: improved, not met.** Sets of one model now share its draws, a set's selection data
+  stays in place (a still frame writes none), and the cull caches each set's end. Dense view (270 held sets): sets
+  add ~17.5 ms at low (20.1 vs 2.6; was ~20.7), ~30 ms at medium. Most of what is left is three.js's own work for each
+  draw shown, not ours.
+- **W23 (2) the flight: improved, not met.** 100 m/s, 2.3 km: frames over 43.3 ms 118 → 24 at low (worst 183 → 155 ms),
+  88 → 46 at medium. Attaching sets was 1–2% of those frames, so arrivals were not spread over frames, and the
+  owner's "late set fades in / nearest the heading first" were not built (sets appear as in phase 60). Two causes
+  found and open: D1650 (Play's frame stats read the whole diagnostics every 500 ms, ~9 ms in one frame) and D1651
+  (a newly shown set builds its render objects in the frame it first appears).
+
+## U15 — a game quits itself: noted, waits for the owner
+
 ## W21
 
 Still declined (owner): a sea past the map's region files has no voxels, so no sea bed and no collision. The map's
@@ -32,4 +57,4 @@ own sea-only squares are covered by your one-import build.
 
 ## Next
 
-- Phase 61 (W18 + W23) after the owner approves the plan.
+- Phase 61 is in. U15 and D1650/D1651 wait for the owner's word.

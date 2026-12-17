@@ -196,7 +196,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 25. **60 Instance sets by tile** (owner, 2026-12-16; `docs/plan-phase-60.md`): TOP's W20-B and set impostors. DONE + merged + deployed 2026-12-16 (8c1526cd).
 26. **Fix batch 9** (owner, 2026-12-16; `docs/briefs/fixes-9.md`): building a large world fast: a materials image in the heightmap import, a whole-world column check (`queryVoxels {columns}`); W21 declined. DONE + merged + deployed 2026-12-16 (59c5a865).
 27. **Fix batch 10** (owner, 2026-12-17; `docs/briefs/fixes-10.md`): TOP's W22, a far-work pause that holds through a scripted build. DONE + merged + deployed 2026-12-17 (5f94f775).
-28. **61 Crowd drawing performance pass** (TOP W18 + W23; `docs/plan-phase-61.md`, approved 2026-12-17): instanced worn parts, held sets' page cost, set arrivals in a fast flight. Building.
+28. **61 Crowd drawing performance pass** (TOP W18 + W23; `docs/plan-phase-61.md`, approved 2026-12-17): instanced worn parts, held sets' page cost, set arrivals in a fast flight. DONE + merged + deployed 2026-12-17 (51ac6920).
 - **Held by the owner 2026-12-12**: G33 curved/tapered construction. **55 Worlds and content on demand: not
   needed (owner 2026-12-13)**: a web export already fetches each region file from its server only when the camera
   first reaches it, so a player downloads what they visit and a published change costs only the changed files; a whole-
@@ -205,6 +205,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
+- TOP's U15 (2026-12-17): a game can quit itself (engine action `quit`, `ctx.app.quit()` after saves, `canQuit` false in Play and browsers); waits for the owner.
 - **Render bundles for the GPU-culled draws, pass-aware** (59e.1, plan-59 §9 and Results 59e.0): 94–95 % of the settled demo's main-pass draws are GPU-culled indirect draws and the draws are about three quarters of its 7–12 ms, but three r187 gives the two-pass frame's renders one render context, so a `BundleGroup` would replay the first render's set in the second; needs per-render bundle groups and the instanced occluders' two lists kept apart, checked in pictures. Also seen: the dynamic shadow map walks 1,786 objects and lists 384 to draw 37.
 - **Cutting the other long voxel jobs** (59a.3): mip downsamples (224 ms), level ≥ 1 derives (200 ms), `voxel-cover` (up to 756 ms) and seams (81 ms) still run whole on one worker; each needs a job field (octants, sections at a level, quarter footprints, face strips): a protocol step for the reviewer. They delay streaming, not frames.
 - **A structure grid's barrier cells and the camera** (fixes-7 C1): a world's chunk bodies keep barrier boxes in a body the camera looks through; a structure grid's one body (`GridBody`) still holds them with its drawn cells, so a camera pulls in before a barrier stamped in a grid.
