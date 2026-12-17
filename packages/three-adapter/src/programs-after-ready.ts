@@ -16,12 +16,16 @@ export const PROGRAMS_AFTER_READY_LISTED = 32;
 /** What diagnostics read: every program built in a frame after ready, and the most common by material and pass. */
 export interface ProgramsAfterReadyReading {
   readonly total: number;
+  /** The drawn frames those builds fell in (a frame building several is one hitch). */
+  readonly frames: number;
   readonly programs: readonly { readonly material: string; readonly pass: string; readonly count: number }[];
 }
 
 export class ProgramsAfterReady {
   private ready = false;
   private total = 0;
+  private frames = 0;
+  private lastFrame = -1;
   private readonly byKey = new Map<string, { material: string; pass: string; count: number }>();
   private renderer: object | null = null;
   private off: (() => void) | null = null;
@@ -43,6 +47,9 @@ export class ProgramsAfterReady {
   built(b: FrameBuild): void {
     if (!this.ready) return;
     this.total += 1;
+    const frame = (this.renderer as { info?: { render?: { frame?: number } } } | null)?.info?.render?.frame ?? -1;
+    if (frame !== this.lastFrame || frame === -1) this.frames += 1;
+    this.lastFrame = frame;
     const key = `${b.material}|${b.pass}`;
     const e = this.byKey.get(key);
     if (e !== undefined) e.count += 1;
@@ -51,7 +58,7 @@ export class ProgramsAfterReady {
 
   reading(): ProgramsAfterReadyReading {
     const programs = [...this.byKey.values()].sort((a, b) => b.count - a.count || a.material.localeCompare(b.material) || a.pass.localeCompare(b.pass)).slice(0, PROGRAMS_AFTER_READY_LISTED).map((e) => ({ ...e }));
-    return { total: this.total, programs };
+    return { total: this.total, frames: this.frames, programs };
   }
 
   dispose(): void {

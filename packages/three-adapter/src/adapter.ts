@@ -62,7 +62,9 @@ import { OCCLUSION_ORACLE_KEY, runOcclusionOracle, type OracleOptions } from './
 import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
 import { rebuildPrograms } from './quality-programs';
-import { meshWarmDraw, warmShownModels } from './program-warmer';
+import { meshWarmDraw, warmSetShadowsFromUrl, warmShownModels } from './program-warmer';
+import { pinBuilds } from './node-builds';
+import { INSTANCE_SET_KEY } from './instancing';
 import { ProgramsAfterReady } from './programs-after-ready';
 import { createProbeLightingHost } from './probe-grids';
 import { PageMemory, pageMemoryOptions } from './page-memory-machine';
@@ -80,7 +82,7 @@ import { markStatic, staticScopeOf } from './static-merge';
 import { textureHolds } from './texture-holds';
 import { ViewCuller } from './view-cull';
 import { drawEndBand } from './voxel-plants-draw';
-import type { CopyBandEnd } from './copies-gpu';
+import { isGpuCopySetGroup, type CopyBandEnd } from './copies-gpu';
 import type { SceneAdapter, SceneAdapterOptions } from './adapter-types';
 
 export type { ScreenshotResult } from './capture';
@@ -165,6 +167,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   (opts.runtime as { readCameraView?: (p: number[], r: number[]) => unknown }).readCameraView?.(startView, [0, 0, 0, 1]);
   /** What the cached static shadow map shows changed (null: every caster drawn into one map every frame). */
   const staticShadows = opts.shadowCache === false ? null : new StaticShadowRevision();
+  const staticSets = opts.staticSets !== false && staticShadows !== null;
   const staticChanged = staticShadows === null ? null : (where: Parameters<StaticShadowRevision['touched']>[0] | null) => (where === null ? staticShadows.bump() : staticShadows.touched(where));
   graph.onStaticChange(staticChanged);
   // Draws under the scene outside the graph (voxel worlds) report their static casters' changes and the ground here.
@@ -281,6 +284,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       surfaceLightNow?.followScenes(followed);
     }, vertexPaint: opts.vertexPaint !== false,
     ownScene: (opts.snapshot.scene as { sceneId?: string }).sceneId,
+    // Instance sets' builds stay while their scenes are loaded: a walk back to props let go builds nothing again.
+    ...(warmSetShadowsFromUrl(pageSearch()) ? { pinBuilds: () => pinBuilds((o) => (o as THREE.Object3D | null)?.userData?.[INSTANCE_SET_KEY] === true) } : {}),
   });
   /** The loaded scenes' lights switched (the most recently loaded scene's directional, ambient and hemisphere light, local ones within the budget). */
   function selectLights(): void {
@@ -363,6 +368,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     instanceEnd: (entityId): CopyBandEnd | null => entities.stampCut.setDrawOf(entityId, qualityControl.level(), setEndOf),
     instanceEndStamp: (entityId): number => entities.stampCut.setDrawRevision(entityId),
     movesByItself: (entityId) => chainMovesByItself(entityId, (id) => entityDocs.get(id)),
+    // Instance sets cast into the static shadow map unless they move, and report where they arrive and go themselves.
+    staticShadows: staticSets ? staticShadows : null,
     // A set's impostors come from the scatter rules' one store (one budget, one atlas a model).
     impostors: level.scatter.setImpostors,
     // Painted again in place (stored paint, a brush's preview): batches and merged cells take the new paint.
@@ -381,8 +388,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       if (scope !== undefined) {
         markStatic(root, scope);
         markStaticModelRead(surfaceCache, opts, entityDocs, entityId, root);
-        // Marked after its meshes came into the scene: the static shadow map takes them now.
-        staticShadows?.bump();
+        // Marked after its meshes came into the scene: the static shadow map takes them now (a set reports where it arrives).
+        if (!staticSets || !isGpuCopySetGroup(root)) staticShadows?.bump();
       }
       state.lightmaps?.apply(entityId, root);
       opts.onChange?.();
@@ -391,7 +398,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     sharedChanged: (root) => {
       let marked = false;
       root.traverse((o) => void (marked ||= staticScopeOf(o) !== null));
-      if (marked) staticShadows?.bump();
+      if (marked && !staticSets) staticShadows?.bump();
       opts.onChange?.();
     },
     warm: (d) => level.warmer.add(d),

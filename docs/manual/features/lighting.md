@@ -478,7 +478,9 @@ The engine follows these rules, and games should too:
 - **Cached tiles.** A lamp's tiles are drawn when it gets them, when it
   moves, when the static casters change, and while something that moves is
   within its reach; a lamp in a still room draws its tiles once. The sun's
-  shadow keeps its cached static map and dynamic map.
+  shadow keeps its cached static map and dynamic map; held instance sets
+  that do not move are static casters of the cached map, with every one in
+  its reach drawn into it whether the view shows it or not.
 - Diagnostics: `renderer.clusters.atlas` {side, lights, tiled, waiting,
   drawn, drawnTexels, used, mib}.
 

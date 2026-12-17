@@ -584,6 +584,12 @@ Also future:
   next limit past ~100 columns a second; the open compile after the far build landing fix is unmeasured.
 - From W1 (fix batch 3): water and fog under a barrier: a cell holds one value, so the level fill, the sea and fog do
   not enter a barrier cell today; bounds standing in water need a second field (or a flag) a cell, a format step.
+- From 62.5: a textured material's shadow program is keyed per material instance (three's shadow nodes reference
+  the material's `map` by node), so the TOP-shaped town builds about 930 shadow programs where about 12 looks would
+  do, again on every revisit (its resource re-makes the materials); sharing a look's material instance across assets
+  and sets, or keeping it past let-go, would cut both the warm's 1.3–3.4 s and the sets' wait. A load's burst of sets
+  waits for every one of its groups (9.5 s mean in the town): per-set release within a frame's batch. Still built
+  after ready: kit piece (cell tint) 6 shadow and 4 colour, crowd parts 4, voxel colour 1–3.
 
 Phase 13 (material node graph) moved to phase 18, after the renderer phase,
 because the graph compiles to TSL (owner decision, 2026-09-24).

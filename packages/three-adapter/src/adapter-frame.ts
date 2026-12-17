@@ -16,12 +16,14 @@ import type { AdapterParts } from './adapter-parts';
 import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
 import { ViewFarPlane } from './far-depth';
+import { SETTLED_PRECOMPILE, type Precompile } from './environment-nodes';
 import type { LightValueOverride } from './lights-shadows';
 import { resolveVoxelWorld, type FogVolumeOverride, type InteractorOverride, type ResolvedVoxelDraw } from '@thirdlight/project-model';
 import type { MaterialMappingLike } from './material-swaps';
 import type { PartWritesLike } from './part-writes';
 import { setEntityLook } from './node-materials';
 import type { AnyRenderer } from './renderer-factory';
+import { staticDrawsFrame } from './static-draws';
 import type { MaterialRenderChangeLike } from './runtime-materials';
 
 /** The frame's stages as spans of the page's thread in the frame profiler, by the budget category each is spent in. */
@@ -297,6 +299,7 @@ export class AdapterFrame {
       this.skipped = true;
       return { ok: true };
     }
+    staticDrawsFrame();
     P.begin(FS.sync);
     const worldError = this.syncWorld();
     P.end(FS.sync);
@@ -323,7 +326,12 @@ export class AdapterFrame {
     // No present that would build programs in the frame — they are built ahead
     // (renderer.compileAsync) before the first present and after a scene attached; frames are
     // skipped meanwhile (the last picture stays). A capture draws regardless.
-    if (!force && p.precompile.holds(() => !p.models.startIn || p.level.clipped?.holdsStart() === true, p.state.camera === null ? null : (objects) => p.compileFrame(renderer, objects))) {
+    // Held draws' shadow programs are built by the key light's shadow passes over them alone, in a held frame.
+    const shadows = (objects: readonly THREE.Object3D[]): Precompile => {
+      p.lights.warmShadowCasters(renderer, p.scene, objects);
+      return SETTLED_PRECOMPILE;
+    };
+    if (!force && p.precompile.holds(() => !p.models.startIn || p.level.clipped?.holdsStart() === true, p.state.camera === null ? null : (objects) => p.compileFrame(renderer, objects), shadows)) {
       if (probing) p.lights.probeAgain();
       this.skipped = true;
       return { ok: true };

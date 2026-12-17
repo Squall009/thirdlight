@@ -34,7 +34,7 @@ import { pageFlagOn, sha256HexAsync, type SystemFamilies } from '@thirdlight/sha
 import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PadStyle, type ModelColliderTable, type SaveSchema, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, voxelCoverTable, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
 import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
-import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
+import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { coverTintOffFromUrl, CoverTintsHeld, type CoverTint, type CoverTintHost, drawnLevelsOf, farSolidAt, fineBricksFromUrl, propCellsFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import type { ShippedVoxelWorld } from './voxel-shipped';
@@ -936,7 +936,7 @@ function voxelLightHooks(draws: VoxelWorldDraws, adapter: () => SceneAdapter | n
 const VOXEL_PLAY_HOOK = '__tlVoxelPlay';
 
 /** The build's voxel kits (the catalog's `voxelKits` block) and where their GLBs' verified bytes come from. */
-interface PageVoxelKits {
+export interface PageVoxelKits {
   readonly records: readonly VoxelKitRecordLike[];
   /** The project's piece seed (its settings): which of a slot's meshes each piece draws. */
   readonly seed: number;
@@ -958,7 +958,7 @@ interface PageVoxelKits {
  * chunk drawn before its kit's meshes are there builds those pieces when
  * they arrive.
  */
-function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter: () => SceneAdapter | null, kits: PageVoxelKits, qualityLevels: readonly QualityLevelConfig[], materials: VoxelMaterialSources, cover: VoxelCoverTable, stampedModels: readonly string[], textures: ReturnType<typeof voxelTexturesOf>, streamer: TextureStreamer, startLevel: string | undefined, onProblem: ((code: string, message: string) => void) | undefined) {
+export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter: () => SceneAdapter | null, kits: PageVoxelKits, qualityLevels: readonly QualityLevelConfig[], materials: VoxelMaterialSources, cover: VoxelCoverTable, stampedModels: readonly string[], textures: ReturnType<typeof voxelTexturesOf>, streamer: TextureStreamer, startLevel: string | undefined, onProblem: ((code: string, message: string) => void) | undefined) {
   let report: (world: string, bytes: number[], coarse: number, kits: number) => void = () => undefined;
   let farSeen: NonNullable<ConstructorParameters<typeof VoxelWorldDraws>[0]['farSeen']> = () => undefined;
   // Fine far bricks asked for on a page that cannot build them (WebGL 2): the simulation turns them off once.
@@ -973,9 +973,24 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
   const plants = pagePlants(voxels.plants, () => adapter()?.plants?.() ?? null, cover);
   // A change made while the game runs goes where the worlds run (the worker's start sets it, or the page's own ports).
   let follow: (c: PlayVoxelChange) => void = () => undefined;
-  const receive = (b: Parameters<VoxelWorldDraws['receive']>[0]): void => {
+  // The worker starts while the page still reads its assets, and its batches arrive before the scene adapter exists:
+  // the plants and the draws ask the adapter for the scene, the renderer and the warmer. Those batches wait here, in
+  // order, and are applied when the adapter is made (`adapterReady`), before any later one.
+  const early: Parameters<VoxelWorldDraws['receive']>[0][] = [];
+  const apply = (b: Parameters<VoxelWorldDraws['receive']>[0]): void => {
     plants.seen(b.world, b.closed === true);
     draws.receive(b);
+  };
+  const applyEarly = (): void => {
+    for (const b of early.splice(0)) apply(b);
+  };
+  const receive = (b: Parameters<VoxelWorldDraws['receive']>[0]): void => {
+    if (adapter() === null) {
+      early.push(b);
+      return;
+    }
+    applyEarly();
+    apply(b);
   };
   const kitMeshes = new VoxelKitMeshes();
   if (voxelKitMeshRefs(kits.records).length + voxelKitImageRefs(kits.records).length > 0) void kitMeshes.load(kits.records, (ref) => kits.bytes(ref.assetId), kits.loader(), undefined, (assetId) => kits.texture(assetId), kits.materials);
@@ -1036,6 +1051,10 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
   return {
     draws,
     kitMeshes,
+    /** The scene adapter was made: the batches that came before it are applied now, in the order they came. */
+    adapterReady: applyEarly,
+    /** Batches waiting for the scene adapter (a check reads it). */
+    waitingForAdapter: (): number => early.length,
     /** The rooms the see-through subjects stand in (the adapter's see-through reads them). */
     rooms,
     /** A world changed while the game runs: where it streams reads the named chunks again, the page its plant tiles. */
@@ -1177,6 +1196,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     let threadMode = threading.mode;
     let threadReason = threading.reason;
     const isolated = (globalThis as { crossOriginIsolated?: unknown }).crossOriginIsolated === true;
+    // The adapter the factory creates in `mount()`; declared before the voxel worlds, whose first batches ask for it.
+    const adapterRef: { current: SceneAdapter | null } = { current: null };
     // The voxel worlds run with the simulation; the page draws the chunks each swap sends.
     const voxels = o.voxels !== undefined ? pageVoxelWorlds(o.voxels, () => adapterRef.current, pageVoxelKitsOf(manifest, assetReader, content.catalog, o.decoderBase, pageTextureLoader(assetReader, content.catalog, textureStreamer)), qualityLevels, voxelMaterialsOf(manifest), voxelCoverOf(manifest, content.facts), voxelStampedModelsOf(content.facts), voxelTexturesOf(manifest, assetReader, content.catalog), textureStreamer, pinnedQuality ?? manifest.environment?.quality, o.onProblem) : null;
     if (voxels !== null) releases.push(() => (voxels.draws.dispose(), voxels.kitMeshes.dispose()));
@@ -1297,11 +1318,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}),
     });
     releases.push(() => void audio.dispose());
-    const assetPathsById: Record<string, string> = {};
-    for (const asset of manifest.assets) assetPathsById[asset.assetId] = asset.path;
+    const assetPathsById: Record<string, string> = Object.fromEntries(manifest.assets.map((asset) => [asset.assetId, asset.path]));
 
-    // The adapter instance the factory creates (host-called inside `mount()`).
-    const adapterRef: { current: SceneAdapter | null } = { current: null };
     // The project's compiled behaviors; in worker mode the worker links them.
     if (remote === null && behaviorRows.length > 0) timings?.begin('behaviors');
     const behaviorModules = remote !== null ? [] : await linkBehaviorModules(behaviorRows, enginePins, (path) => import(/* @vite-ignore */ o.scriptUrl(path)));
@@ -1332,8 +1350,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           render: { ...ownRenderSettingsOf(settings), pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), frameBudgetMs: () => frameTargetMs(host.runtime?.framePacing?.()) },
           // The page's ?quality= pins a level (a diagnostic comparison).
           qualityPinned: pinnedQuality,
-          // Repeated objects, characters' parts from the palette pool and instance sets of one model drawn shared unless the page says ?batching=off, ?skinBatching=off or ?shareRows=off (diagnostic comparisons).
-          batching: pageFlagOn(pageSearch(), BATCHING_URL_PARAM), skinBatching: pageFlagOn(pageSearch(), SKIN_BATCHING_URL_PARAM), shareRows: pageFlagOn(pageSearch(), SHARE_ROWS_URL_PARAM),
+          // Repeated objects, characters' parts from the palette pool and instance sets of one model drawn shared, sets in the static shadow map, unless the page says ?batching=off, ?skinBatching=off, ?shareRows=off or ?setShadows=dynamic (diagnostic comparisons).
+          batching: pageFlagOn(pageSearch(), BATCHING_URL_PARAM), skinBatching: pageFlagOn(pageSearch(), SKIN_BATCHING_URL_PARAM), shareRows: pageFlagOn(pageSearch(), SHARE_ROWS_URL_PARAM), staticSets: new URLSearchParams(pageSearch()).get(SET_SHADOWS_URL_PARAM) !== 'dynamic',
           // The scatter rules' copies drawn unless the page says ?scatter=off (a diagnostic comparison).
           scatter: pageFlagOn(pageSearch(), SCATTER_URL_PARAM),
           splines: pageFlagOn(pageSearch(), SPLINES_URL_PARAM),
@@ -1367,7 +1385,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           // The visual effects (textures and models from the verified bytes).
           ...pageEffectsOption(manifest, environment?.wind ?? null, content.catalog, assetReader, loader, o.onProblem),
         });
-        return (adapterRef.current = withNearLight(a, voxels?.draws ?? null));
+        adapterRef.current = withNearLight(a, voxels?.draws ?? null);
+        return (voxels?.adapterReady(), adapterRef.current);
       },
       input,
       audio,

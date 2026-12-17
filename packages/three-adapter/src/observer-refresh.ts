@@ -4,6 +4,9 @@
  * GPU copies, copies culled on the GPU, skinned batches' palette pool, the surface cache's lookup buffer
  * made anew when it grows, the see-through mask's subject bits)
  * each add a rule that answers a full refresh when their own state changed.
+ * Innermost, the static draws' rule stands in for three's own compare, which
+ * three skips for an object marked `static` (`static-draws.ts`): the feature
+ * rules wrap it as they wrap three's answer.
  *
  * three updates an object's own uniforms and bindings only when the
  * observer it made for the build sees a change it knows of. Each rule wraps
@@ -28,7 +31,7 @@ export type NeedsRefresh = (renderObject: RefreshDraw, frame: unknown) => number
 export type RefreshRule = (needs: NeedsRefresh, builder: NodeBuilder, material: THREE.Material) => NeedsRefresh | null;
 
 /** The rules' order, innermost first. */
-const RULE_ORDER = ['culled-copies', 'skin-palettes', 'gpu-copies', 'copy-rows', 'surface-table', 'see-through'] as const;
+const RULE_ORDER = ['static-draws', 'culled-copies', 'skin-palettes', 'gpu-copies', 'copy-rows', 'surface-table', 'see-through'] as const;
 
 const rules: (RefreshRule | undefined)[] = RULE_ORDER.map(() => undefined);
 /** Whether three's observer step was there to hook (null: not looked yet). */

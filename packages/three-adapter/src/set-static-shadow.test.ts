@@ -1,0 +1,348 @@
+/**
+ * Instance sets in the key light's cached static shadow map: real copy sets (`copies-gpu.ts`) adopted by the real
+ * culled-instance table (`occlusion-instances.ts`), culled by the real view culler, their static casting decided by
+ * the sets themselves (`set-static-cast.ts`), and the real cached shadow node (`cached-shadow.ts`) choosing when its
+ * static map is drawn and what each map's pass draws. The renderer is one that builds and dispatches nothing: three's
+ * shadow node runs its pass, and a pass is the walk three's renderer makes (visible meshes in the camera's layers,
+ * through the pass's render-object function), with each draw's own `onBeforeRender`. Counts, never time: the clock
+ * the sets and the map's arrivals are timed by is the test's.
+ */
+import * as THREE from 'three';
+import { MeshStandardNodeMaterial, RenderTarget, WebGPUCoordinateSystem } from 'three/webgpu';
+import { positionLocal } from 'three/tsl';
+import { describe, expect, it } from 'vitest';
+import { INSTANCE_FLOATS } from '@thirdlight/project-model';
+
+import { CachedShadowNode, type CachedShadowCounts } from './cached-shadow';
+import { buildGpuCopySet, type CopyBandEnd, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
+import { ModelShares } from './copy-share';
+import { LodTuning } from './lod-switch';
+import { InstanceOcclusion } from './occlusion-instances';
+import { STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
+import type { SetCasterCounts } from './set-static-cast';
+import { MERGE_QUIET_MS, STATIC_KEY } from './static-merge';
+import { wgslRenderer } from './test-wgsl';
+import { STATIC_SHADOW_CAMERA_KEY, ViewCuller } from './view-cull';
+import type { ModelInstance } from './visual';
+
+const COPIES = 12;
+const MATERIAL = new MeshStandardNodeMaterial();
+/** Copies end at 10 m a metre of the model's size (2 m: 20 m), within 15…60 m: the eye's circle round the walker moves blocks across it. */
+const BAND: CopyBandEnd = { metresPerSize: 10, min: 15, max: 60, share: 0.2, fadeS: 0.25 };
+/** The walker the follow camera turns round, and the sun. */
+const WALKER = new THREE.Vector3(0, 0, 0);
+const SUN = new THREE.Vector3(-0.4, -0.8, -0.45).normalize();
+const FRAME_MS = 33;
+
+/** A model of two levels (a box, a smaller box from 30 on), two meshes a level. */
+function template(material: THREE.Material = MATERIAL): ModelInstance {
+  const root = new THREE.Group();
+  const lod = new THREE.LOD();
+  for (const [size, at] of [[2, 0], [1.6, 30]] as const) {
+    const level = new THREE.Group();
+    level.add(new THREE.Mesh(new THREE.BoxGeometry(size, size, size), material), new THREE.Mesh(new THREE.BoxGeometry(size / 2, size * 2, size / 2), material));
+    lod.addLevel(level, at);
+  }
+  root.add(lod);
+  return { glbRoot: root } as unknown as ModelInstance;
+}
+
+/** `COPIES` copies in a square of side `side` round (x, z) (a fixed hash: the same every run). */
+function scattered(x: number, z: number, side: number, seed: number): Float32Array {
+  const f = new Float32Array(COPIES * INSTANCE_FLOATS);
+  const unit = (k: number): number => {
+    const s = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  for (let c = 0; c < COPIES; c += 1) f.set([x + (unit(c * 2) - 0.5) * side, 0, z + (unit(c * 2 + 1) - 0.5) * side, 0, 0, 0, 1, 1, 1, 1], c * INSTANCE_FLOATS);
+  return f;
+}
+
+interface PassDraw {
+  readonly mesh: THREE.Object3D;
+  readonly instances: number;
+}
+
+/**
+ * A scene with the culled table, the view culler, the key light's cached shadow node and a follow camera, and a
+ * frame in the adapter's order: the view culled, the table written, the maps placed and rolled, the shadow drawn
+ * (the static map when due, the dynamic one always), then the view's draws.
+ */
+function stage(opts: { statics: boolean }) {
+  const scene = new THREE.Scene();
+  const renderer = wgslRenderer();
+  const r = renderer as unknown as {
+    compute: () => void;
+    shadowMap: { enabled: boolean };
+    render: (s: THREE.Scene, c: THREE.Camera) => void;
+    renderObject: (o: THREE.Object3D, s: THREE.Scene, c: THREE.Camera, g: THREE.BufferGeometry, m: THREE.Material, group: unknown) => void;
+    getRenderObjectFunction(): ((...a: unknown[]) => void) | null;
+  };
+  r.compute = () => undefined;
+  r.shadowMap.enabled = true;
+  /** What each shadow pass drew this frame: the static map's, the dynamic map's. */
+  let drawn: { static: PassDraw[]; dynamic: PassDraw[] } = { static: [], dynamic: [] };
+  r.renderObject = (o, s, c, g, m, group) => {
+    o.onBeforeRender(renderer as never, s, c, g, m, group as never);
+    const instances = (g as THREE.InstancedBufferGeometry).instanceCount ?? 1;
+    (c.userData[STATIC_SHADOW_CAMERA_KEY] === true ? drawn.static : drawn.dynamic).push({ mesh: o, instances });
+  };
+  // Three's walk: visible meshes in the camera's layers, through the pass's render-object function.
+  r.render = (s, c) => {
+    const fn = r.getRenderObjectFunction();
+    s.traverseVisible((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh !== true || !c.layers.test(o.layers)) return;
+      const material = (s.overrideMaterial ?? mesh.material) as THREE.Material;
+      if (fn !== null) fn(o, s, c, mesh.geometry, material, null, null, null, 'shadow');
+      else r.renderObject(o, s, c, mesh.geometry, material, null);
+    });
+  };
+  const occ = new InstanceOcclusion(renderer, { drawing: 0, firstPass: () => true });
+  occ.attach(scene);
+  const culler = new ViewCuller();
+  const clock = { now: 1000 };
+  const revision = new StaticShadowRevision(() => clock.now);
+  const light = new THREE.DirectionalLight();
+  light.castShadow = true;
+  const node = new CachedShadowNode(light, revision, { mapSize: 1024, halfExtent: 60, near: 0.5, far: 400, distance: 200, bias: 0, normalBias: 0, turnDegrees: 0.25 });
+  const builder = { renderer, camera: { coordinateSystem: WebGPUCoordinateSystem }, createRenderTarget: (w: number, h: number) => new RenderTarget(w, h) };
+  node.setup(builder);
+  // The dynamic map's target, which a receiver's program build makes (none is built here).
+  (node as unknown as { dynamicNode: { ensureTarget(b: unknown): void } }).dynamicNode.ensureTarget(builder);
+  const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 2000);
+  // One LOD tuning for the scene's sets, as the realization's (a share's key holds it).
+  const tuning = new LodTuning();
+  const shares = new ModelShares({ place: (root, shown) => (shown ? scene.add(root) : root.removeFromParent()), tuningRevision: () => 0, staticShadows: opts.statics ? revision : null });
+  let frameId = 0;
+  const sets: GpuCopySetHandle[] = [];
+  return {
+    scene,
+    revision,
+    clock,
+    sets,
+    add(floats: Float32Array, options: GpuCopySetOptions = {}, material?: THREE.Material, model?: ModelInstance): GpuCopySetHandle {
+      const set = buildGpuCopySet(model ?? template(material), floats, floats.length / INSTANCE_FLOATS, `set-${sets.length}`, { chunkSize: 8, end: BAND, tuning, ...(opts.statics ? { staticShadows: revision } : {}), ...options });
+      for (const m of set.drawMeshes) {
+        m.castShadow = true;
+        // Today's static marks (a static entity's sets), for the comparison without the sets' own casting.
+        if (!opts.statics) m.userData[STATIC_KEY] = 'main';
+      }
+      scene.add(set.group);
+      culler.listed(set.group);
+      sets.push(set);
+      // Sets of one model draw through its shared draws (one model's sets with nothing of their own), as the realization joins them.
+      const key = model !== undefined ? set.shareKey() : null;
+      if (key !== null) set.joinShare(shares.join(key, set.member));
+      return set;
+    },
+    remove(set: GpuCopySetHandle): void {
+      culler.unlisted(set.group);
+      set.dispose();
+    },
+    /** One frame with the follow camera `deg` round the walker (4.5 m behind it, 2.2 m up, looking at it). */
+    frame(deg: number): { draws: { static: PassDraw[]; dynamic: PassDraw[] }; shadow: CachedShadowCounts } {
+      const a = THREE.MathUtils.degToRad(deg);
+      cam.position.set(WALKER.x + Math.sin(a) * 4.5, 2.2, WALKER.z + Math.cos(a) * 4.5);
+      cam.lookAt(WALKER.x - Math.sin(a) * 10, 1, WALKER.z - Math.cos(a) * 10);
+      scene.updateMatrixWorld(true);
+      cam.updateMatrixWorld(true);
+      culler.view.setShadowCover({ point: [WALKER.x, WALKER.y, WALKER.z], direction: [SUN.x, SUN.y, SUN.z], across: Math.SQRT2 * node.coverHalf() });
+      culler.update(cam);
+      occ.update([], cam, undefined, culler.view);
+      node.follow(WALKER, WALKER, SUN);
+      node.roll();
+      drawn = { static: [], dynamic: [] };
+      node.updateBefore({ renderer, scene, camera: cam, frameId: (frameId += 1) });
+      const out = drawn;
+      // The view's draws (their own `onBeforeRender`, as the view's passes would call it).
+      scene.traverseVisible((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh === true) m.onBeforeRender(renderer as never, scene, cam, m.geometry, MATERIAL, null as never);
+      });
+      clock.now += FRAME_MS;
+      return { draws: out, shadow: node.diagnostics() };
+    },
+    counts(): SetCasterCounts {
+      const out: SetCasterCounts = { static: 0, moved: 0, ownShadow: 0, unplaced: 0 };
+      for (const s of sets) s.casterCounts(out);
+      return out;
+    },
+    dispose(): void {
+      node.dispose();
+      occ.dispose();
+    },
+  };
+}
+
+/** Sets round the walker at the copies' end (18–26 m): the eye's 4.5 m circle carries blocks across it as it turns. */
+function ring(s: ReturnType<typeof stage>, n: number): GpuCopySetHandle[] {
+  const out: GpuCopySetHandle[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const a = (i / n) * Math.PI * 2;
+    const d = 18 + (i % 3) * 4;
+    out.push(s.add(scattered(Math.sin(a) * d, Math.cos(a) * d, 6, i + 1)));
+  }
+  return out;
+}
+
+/** A 360° turn in 10° steps from `from` degrees; the static map's draws by cause over it. */
+function turn(s: ReturnType<typeof stage>, from = 0): { draws: number; staticBy: CachedShadowCounts['staticBy'] } {
+  const before = s.frame(from).shadow.staticTotal;
+  let last = s.frame(from).shadow;
+  for (let k = 1; k <= 36; k += 1) last = s.frame(from + k * 10).shadow;
+  return { draws: last.staticTotal - before, staticBy: last.staticBy };
+}
+
+describe('instance sets in the cached static shadow map', () => {
+  it('turning in place draws the static map 0 times once settled: every static set in reach is in it, hidden by the view or not', () => {
+    const s = stage({ statics: true });
+    const sets = ring(s, 24);
+    // Settle: the first drawing, the sets' arrival once quiet.
+    for (let i = 0; i < 40; i += 1) s.frame(0);
+    expect(s.counts()).toEqual({ static: sets.length * 4, moved: 0, ownShadow: 0, unplaced: 0 });
+    const settled = s.frame(0).shadow.staticBy;
+    const r = turn(s);
+    expect(r.draws).toBe(0);
+    expect(r.staticBy).toEqual(settled);
+    expect(r.staticBy.missed).toBe(0);
+    // Each set drew every copy into the static map (its most detailed level's two meshes), whatever the view hid.
+    const t = s.frame(0).shadow.staticTotal;
+    s.revision.bump();
+    const f = s.frame(0);
+    expect(f.shadow.staticTotal - t).toBe(1);
+    const drawnSets = new Set(f.draws.static.filter((d) => d.instances === COPIES).map((d) => d.mesh.parent));
+    expect(drawnSets.size).toBe(sets.length);
+    // The dynamic map draws none of them (they are in the static map), and waits for nothing.
+    expect(f.draws.dynamic.filter((d) => d.mesh.userData[STATIC_CASTER_KEY] === true)).toEqual([]);
+    expect(f.shadow.waiting).toBe(0);
+    s.dispose();
+  });
+
+  it('the same sets marked static as today (their entity), without their own casting: turning misses casters the view hid', () => {
+    const s = stage({ statics: false });
+    ring(s, 24);
+    for (let i = 0; i < 40; i += 1) s.frame(0);
+    const r = turn(s);
+    // What 62.2 measured in the town: the dynamic pass meets static draws the map was drawn without.
+    expect(r.staticBy.missed).toBeGreaterThan(0);
+    expect(r.draws).toBeGreaterThan(0);
+    s.dispose();
+  });
+
+  it('a set arriving within reach casts through the dynamic map, and is drawn into the static map once after arrivals are quiet', () => {
+    const s = stage({ statics: true });
+    ring(s, 12);
+    for (let i = 0; i < 40; i += 1) s.frame(0);
+    const before = s.frame(0).shadow;
+    const late = s.add(scattered(6, -10, 6, 99));
+    const quietFrames = Math.ceil(MERGE_QUIET_MS / FRAME_MS);
+    let waited = 0;
+    let byWithin = before.staticBy.within;
+    let total = before.staticTotal;
+    let drawnAt = -1;
+    for (let i = 0; i < quietFrames + 10; i += 1) {
+      const f = s.frame(0);
+      if (f.shadow.staticTotal !== total) drawnAt = i;
+      total = f.shadow.staticTotal;
+      if (drawnAt < 0 && f.draws.dynamic.some((d) => d.mesh.parent === late.group && d.instances > 0)) waited += 1;
+      byWithin = f.shadow.staticBy.within;
+    }
+    // Exactly one drawing, after the quiet time (counted as a change within reach), and none caused by a miss.
+    expect(total - before.staticTotal).toBe(1);
+    expect(drawnAt).toBeGreaterThanOrEqual(quietFrames - 1);
+    expect(byWithin - before.staticBy.within).toBe(1);
+    expect(s.frame(0).shadow.staticBy.missed).toBe(before.staticBy.missed);
+    // Until then its shadow came from the dynamic map; after, the static map holds it and the dynamic map leaves it out.
+    expect(waited).toBeGreaterThan(quietFrames / 2);
+    const after = s.frame(0);
+    expect(after.draws.dynamic.some((d) => d.mesh.parent === late.group)).toBe(false);
+    expect(after.shadow.waiting).toBe(0);
+    s.dispose();
+  });
+
+  it('a set let go within reach draws the static map once; one let go past its reach draws nothing', () => {
+    const s = stage({ statics: true });
+    const sets = ring(s, 12);
+    const far = s.add(scattered(400, 400, 6, 77));
+    for (let i = 0; i < 40; i += 1) s.frame(0);
+    const total = (): number => s.frame(0).shadow.staticTotal;
+    const t0 = total();
+    s.remove(sets[3]!);
+    // Drawn again in the next frame, once.
+    expect(total() - t0).toBe(1);
+    for (let i = 0; i < 20; i += 1) s.frame(0);
+    const t1 = total();
+    expect(t1 - t0).toBe(1);
+    s.remove(far);
+    for (let i = 0; i < 20; i += 1) s.frame(0);
+    expect(total()).toBe(t1);
+    s.dispose();
+  });
+
+  it('a set whose material moves its own shadow (wind) casts through the dynamic map every frame, counted by its reason', () => {
+    const s = stage({ statics: true });
+    ring(s, 6);
+    const swaying = new MeshStandardNodeMaterial();
+    swaying.positionNode = positionLocal;
+    const wind = s.add(scattered(-8, -12, 6, 55), {}, swaying);
+    for (let i = 0; i < 40; i += 1) s.frame(0);
+    expect(s.counts()).toEqual({ static: 6 * 4, moved: 0, ownShadow: 4, unplaced: 0 });
+    const t = s.frame(0).shadow.staticTotal;
+    const f = s.frame(0);
+    expect(f.draws.dynamic.filter((d) => d.mesh.parent === wind.group && d.instances > 0).length).toBeGreaterThan(0);
+    expect(f.shadow.staticTotal).toBe(t);
+    // Not a static caster waiting for the map: it never joins it.
+    expect(f.shadow.waiting).toBe(0);
+    s.dispose();
+  });
+
+  it('a set that moves by itself is never static; a set whose holder moved leaves the static map once and returns after the quiet time', () => {
+    const s = stage({ statics: true });
+    ring(s, 6);
+    const moving = s.add(scattered(10, -10, 6, 66), { movesByItself: true });
+    const held = s.add(scattered(-10, 10, 6, 67));
+    for (let i = 0; i < 40; i += 1) s.frame(0);
+    expect(s.counts()).toEqual({ static: 7 * 4, moved: 4, ownShadow: 0, unplaced: 0 });
+    expect(moving.drawMeshes.some((m) => m.userData[STATIC_CASTER_KEY] === true)).toBe(false);
+    const t0 = s.frame(0).shadow.staticTotal;
+    // A script moves the holder: out of the static map at once (drawn once without it), dynamic while it moves.
+    held.group.position.x += 2;
+    for (let i = 0; i < 3; i += 1) s.frame(0);
+    expect(s.frame(0).shadow.staticTotal - t0).toBe(1);
+    expect(s.counts().moved).toBe(8);
+    // Still again: back in the static map once the quiet time and the arrivals' quiet have passed, drawn once.
+    for (let i = 0; i < Math.ceil((2 * MERGE_QUIET_MS) / FRAME_MS) + 5; i += 1) s.frame(0);
+    expect(s.frame(0).shadow.staticTotal - t0).toBe(2);
+    expect(s.counts()).toEqual({ static: 7 * 4, moved: 4, ownShadow: 0, unplaced: 0 });
+    s.dispose();
+  });
+
+  it('a model\'s shared draws cast into the static map only while every member does', () => {
+    const s = stage({ statics: true });
+    const model = template();
+    const still = s.add(scattered(12, -12, 6, 21), {}, undefined, model);
+    const moving = s.add(scattered(-12, -12, 6, 22), { movesByItself: true }, undefined, model);
+    for (let i = 0; i < 40; i += 1) s.frame(0);
+    // Both members draw through one share.
+    expect(s.scene.children.filter((c) => c.name.startsWith('share:')).length).toBe(1);
+    const shared = (d: PassDraw): boolean => d.mesh.parent !== still.group && d.mesh.parent !== moving.group && d.mesh.parent?.name.startsWith('share:') === true;
+    let f = s.frame(0);
+    // One member moves by itself: the shared draws cast through the dynamic map, the static map holds none of them.
+    expect(f.draws.dynamic.filter((d) => shared(d) && d.instances > 0).length).toBeGreaterThan(0);
+    expect(f.draws.dynamic.some((d) => shared(d) && d.mesh.userData[STATIC_CASTER_KEY] === true)).toBe(false);
+    const t0 = f.shadow.staticTotal;
+    // It goes: every member left is still, the shared draws join the static map (drawn once, after arrivals are quiet).
+    s.remove(moving);
+    for (let i = 0; i < Math.ceil(MERGE_QUIET_MS / FRAME_MS) + 10; i += 1) s.frame(0);
+    f = s.frame(0);
+    expect(f.draws.dynamic.some((d) => shared(d))).toBe(false);
+    expect(f.shadow.staticTotal - t0).toBeGreaterThanOrEqual(1);
+    const t1 = f.shadow.staticTotal;
+    s.revision.bump();
+    f = s.frame(0);
+    expect(f.shadow.staticTotal - t1).toBe(1);
+    expect(f.draws.static.filter((d) => shared(d) && d.instances > 0).length).toBeGreaterThan(0);
+    s.dispose();
+  });
+});

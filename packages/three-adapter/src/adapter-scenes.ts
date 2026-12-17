@@ -36,6 +36,11 @@ export interface AdapterScenesHost {
   readonly vertexPaint: boolean;
   /** The snapshot's own scene (a host without a scene set draws it). */
   readonly ownScene: string | undefined;
+  /**
+   * Keep what the loaded scenes' instance sets built past the build keep until the returned release (`node-builds.ts`
+   * `pinBuilds`); asked again each time a scene is let go, after the last pin is released. Absent: nothing pinned.
+   */
+  pinBuilds?(): () => void;
 }
 
 export class AdapterScenes {
@@ -49,8 +54,11 @@ export class AdapterScenes {
   readonly frameRealized: string[] = [];
   /** The realized spawned entities: id → the runtime's (frozen) entity object. */
   private readonly spawned = new Map<string, unknown>();
+  /** Lets go of the builds pinned since the last scene was let go. */
+  private unpin: () => void;
 
   constructor(private readonly host: AdapterScenesHost) {
+    this.unpin = host.pinBuilds?.() ?? (() => undefined);
     const set = host.runtime.sceneSet?.();
     if (set !== undefined) {
       // A batch counts as realized when the snapshot brought its entities (the others are realized at the first sync).
@@ -100,6 +108,7 @@ export class AdapterScenes {
     if (added || removed) this.followProbes();
     // An unload alone changes the lights' programs too.
     if (scenesRemoved && !added) this.host.requestPrecompile();
+    if (scenesRemoved) this.repin();
     this.syncSpawned((set as { spawned?: readonly unknown[] }).spawned ?? []);
   }
 
@@ -196,6 +205,22 @@ export class AdapterScenes {
       this.realized.delete(sceneId);
     }
     this.realizedRevision = -1;
+    this.repin();
+  }
+
+  /**
+   * A scene was let go: what the pin kept goes back to the build keep (let go in its keep time unless a draw uses it
+   * again), and a new pin keeps what the scenes still loaded let go from now on.
+   */
+  private repin(): void {
+    this.unpin();
+    this.unpin = this.host.pinBuilds?.() ?? (() => undefined);
+  }
+
+  /** The adapter is disposed: nothing stays pinned. */
+  dispose(): void {
+    this.unpin();
+    this.unpin = () => undefined;
   }
 
   /** Spawned prefab copies: gone ones (or the same id spawned again in a new run) released, new ones realized. */

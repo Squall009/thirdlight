@@ -37,6 +37,8 @@ export interface AdapterModelsHost {
   instanceEndStamp(entityId: string): number;
   /** Whether an entity or one above it is moved by a component of its own. */
   movesByItself(entityId: string): boolean;
+  /** The scene's static shadow casters' revision instance sets cast into (null: sets cast as their marks say). */
+  readonly staticShadows?: import('./shadow-casters').StaticShadowRevision | null;
   /** The page's impostors, for sets with `impostorSize` (absent: those sets keep their meshes). */
   readonly impostors?: SetImpostors;
   /** Copies dragged in place: the shadowed lamps near them draw their maps again. */
@@ -108,6 +110,7 @@ export class AdapterModels {
       instanceEnd: (entityId) => host.instanceEnd(entityId),
       instanceEndStamp: (entityId) => host.instanceEndStamp(entityId),
       movesByItself: (entityId) => host.movesByItself(entityId),
+      staticShadows: host.staticShadows ?? null,
       ...(host.impostors !== undefined ? { impostors: host.impostors } : {}),
       onRepainted: (entityId: string) => host.repainted(entityId),
       onAttached: (entityId: string, root: THREE.Object3D) => host.attached(entityId, root),

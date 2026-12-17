@@ -122,6 +122,11 @@ export interface CopyRowsSource {
    * and is not listed: no selection, no parameters, no rows until a pass needs it again.
    */
   drawn?(): boolean;
+  /**
+   * Its copies are drawn into a cached static shadow map whatever the view (absent: never): while no pass of the
+   * view lists it, its copies are still placed and kept written (not listed: no selection), for that map's pass.
+   */
+  castsStatic?(): boolean;
   /** The table let go of it (disposed): its draws draw as they would without one. */
   released(): void;
 }
@@ -391,6 +396,8 @@ export class CopyRowsTable {
   /** Frames listed (a share's lists are listed once a frame, with the first of its sets listed). */
   private listings = 0;
   private readonly frameSets: CopySet[] = [];
+  /** Sets placed this frame for a cached static shadow map only (not listed: their copies written, no selection). */
+  private readonly staticOnly: CopySet[] = [];
   private readonly frameOutputs: Output[] = [];
   private data: StorageBufferAttribute;
   private floats: StorageBufferAttribute;
@@ -652,6 +659,7 @@ export class CopyRowsTable {
   list(rows: unknown[], firstPass: (o: THREE.Object3D) => boolean): void {
     this.rowsSig = 0;
     this.frameSets.length = 0;
+    this.staticOnly.length = 0;
     this.frameOutputs.length = 0;
     this.listings += 1;
     this.growShares();
@@ -673,6 +681,11 @@ export class CopyRowsTable {
       }
       if (set.src.drawn?.() === false) {
         set.listed = false;
+        if (set.src.castsStatic?.() === true && this.place(set)) {
+          this.staticOnly.push(set);
+          const copies = set.share !== null ? set.share.places : set.copies;
+          for (const o of set.share?.outputs ?? set.outputs) for (const r of o.rows) r.copies = copies;
+        }
         continue;
       }
       if (!this.place(set)) {
@@ -775,7 +788,7 @@ export class CopyRowsTable {
   /** Write the listed sets' copies where they changed (after any growth of the pools this frame). */
   writeCopies(): void {
     const m = this.host.matrices.array as Float32Array;
-    for (const set of this.frameSets) {
+    for (const set of [...this.frameSets, ...this.staticOnly]) {
       if (set.copied === set.src.copiesVersion) continue;
       const ranges = set.src.writeCopies(m, set.copies, Number.isNaN(set.copied) ? undefined : set.copied);
       if (ranges === null) this.host.dirtyMatrices(set.copies * COPY_ROW_FLOATS, (set.copies + set.src.count) * COPY_ROW_FLOATS);
@@ -784,6 +797,13 @@ export class CopyRowsTable {
       this.changed = true;
     }
     for (const set of this.frameSets) this.writeComposed(set);
+    for (const set of this.staticOnly) this.writeComposed(set);
+  }
+
+  /** Whether `src`'s copies are in the pools, written (into its share's places too, when it shares): a pass drawing every copy draws them. */
+  placedOf(src: CopyRowsSource): boolean {
+    const set = this.sets.get(src);
+    return set !== undefined && set.copies >= 0 && !Number.isNaN(set.copied) && (set.share === null || !Number.isNaN(set.composed));
   }
 
   /** A shared set's copies composed with its world into its share's places, when they, its world or the places changed. */

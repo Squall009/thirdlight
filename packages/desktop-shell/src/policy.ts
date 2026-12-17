@@ -5,7 +5,7 @@
  * the shell's main module only hands Electron's events to these functions.
  */
 
-import { machineMemoryQuery } from '@thirdlight/shared';
+import { machineMemoryQuery, PROFILE_CAPTURE_QUERY } from '@thirdlight/shared';
 
 export const GAME_SCHEME = 'tlgame';
 /** Fixed, so the origin (and with it the saves) never depends on how a project id is spelled. */
@@ -18,9 +18,11 @@ export const GAME_URL = `${GAME_SCHEME}://${GAME_HOST}/index.html`;
  * one query field `sysmem` (null or unreadable: none). Nothing else of the machine crosses:
  * Electron's GPU report (`app.getGPUInfo`, Chromium's GPUInfo on the pinned release) carries no dedicated GPU memory
  * figure, so the shell sends no `gpumem`, and the load never waits on it. No GPU name, vendor or driver.
+ * With `--tl-capture=<seconds>` the shell adds `capture=<seconds>`: the page writes a profile capture every window.
  */
-export function gameUrlFor(systemBytes: number | null): string {
-  const query = systemBytes === null || !Number.isFinite(systemBytes) ? '' : machineMemoryQuery({ systemGiB: systemBytes / 2 ** 30 });
+export function gameUrlFor(systemBytes: number | null, captureSeconds: number | null = null): string {
+  const memory = systemBytes === null || !Number.isFinite(systemBytes) ? '' : machineMemoryQuery({ systemGiB: systemBytes / 2 ** 30 });
+  const query = [memory, captureSeconds !== null ? `${PROFILE_CAPTURE_QUERY}=${captureSeconds}` : ''].filter((q) => q !== '').join('&');
   return query === '' ? GAME_URL : `${GAME_URL}?${query}`;
 }
 

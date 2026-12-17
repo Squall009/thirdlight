@@ -197,6 +197,10 @@ on an export's URL they apply directly):
   objects in view with `viewDrawn` at 0 draw only their shadows, and this
   switch is the comparison);
 - `?shadowcache=off` — the sun's whole shadow map drawn every frame;
+- `?staticReach=sphere|box` — the sun's cached map drawn again for every
+  change whose sphere (`sphere`, which also keeps the map's depth place on
+  its step grid) or box (`box`) lies within its reach, instead of only once
+  the followed shadow square reaches the change (a comparison);
 - `?threads=off` — the simulation on the page's main thread (a debug
   switch; also a play's `threads` and the `sim_thread` setting);
 - `?frameRateCap=none|30|60|120` — pins the frame-rate cap;
@@ -310,6 +314,17 @@ set; `setComponent instances … castShadow: true`). Older engines had instance
 sets cast the sun's shadow by default, so an existing game's foliage, scatter, rocks
 and trees placed as instance sets stop casting unless the set turns it on;
 boxes and models still cast by default.
+
+**Instance sets' shadows are cached.** A set that casts, and that nothing
+moves, is drawn into the sun's static shadow map (drawn again only at a step
+of the camera, a turn of the sun or a change in its reach) and not into the
+map drawn every frame ([Instance sets](instance-sets.md#instance-sets): a
+set's shadow and refresh). What it still costs every frame is its draws in the
+main passes, one a mesh and level of each model and set; on the bench town
+(about 270 sets, low, Iris Xe) those are about 15.6 of 28–31 ms of page a
+frame, and each drawing of the static map with every set in it about 12.5 ms
+(about 48 a minute at a walk, most at the camera's steps). Fewer, larger sets
+of the same model draw cheaper than many small ones.
 
 **Runtime and simulation.** The fixed step does not allocate per
 entity: the step's backup and the committed state are reused copies that are

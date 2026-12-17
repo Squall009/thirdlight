@@ -270,7 +270,7 @@ describe('instance sets of one model drawn through its shared rows', () => {
     expect(b.shared).toBe(SETS);
     expect(b.models).toBe(MODELS);
     // As the diagnostics' `lod.instances.sets` tell them: the table's rows and the sets drawing through shared rows.
-    const held = { total: SETS, tiled: 0, held: 0, whole: SETS, late: 0, models: MODELS };
+    const held = { total: SETS, tiled: 0, held: 0, whole: SETS, late: 0, models: MODELS, casters: { static: 0, moved: 0, ownShadow: 0, unplaced: 0 } };
     expect(instanceSetsDiagnostics(held, b)).toEqual({ ...held, rows: b.rows, shared: SETS });
     expect(instanceSetsDiagnostics(held, a)).toMatchObject({ rows: a.rows, shared: 0 });
     expect(instanceSetsDiagnostics(held, null)).toMatchObject({ rows: 0, shared: 0 });

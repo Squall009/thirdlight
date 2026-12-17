@@ -9,11 +9,11 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_QUALITY_LEVELS, levelLighting, resolveVoxelWorld } from '@thirdlight/project-model';
 
 import { BATCH_KEY, createAutoBatcher } from './batching';
-import { StaticMapSchedule } from './cached-shadow';
+import { checkStaticCasters, StaticMapSchedule } from './cached-shadow';
 import type { SceneAdapterModels } from './models';
 import { PartFades } from './part-fades';
 import { RenderGraph } from './render-graph';
-import { StaticShadowRevision } from './shadow-casters';
+import { DrawnCasters, STATIC_CASTER_KEY, StaticShadowRevision, type StaticChangeSource } from './shadow-casters';
 import { applyStampedCut, StampedDrawCut, type VoxelDrawnLevels } from './stamped-draw-cut';
 import { STATIC_KEY } from './static-merge';
 
@@ -77,7 +77,7 @@ describe('the static shadow map under a moving sun', () => {
     s.follow(p, at(40.1), 8);
     expect(s.pending).toBe(true);
     s.drawn();
-    expect(s.drawsBy()).toEqual({ turn: 2, step: 0, change: 0, other: 1 });
+    expect(s.drawsBy()).toEqual({ turn: 2, step: 0, stepAlong: 0, change: 0, other: 1, missed: 0, within: 0, anywhere: 0, look: 0, withinBy: {} });
   });
 });
 
@@ -131,7 +131,8 @@ function fadeBench(n: number, casts: boolean) {
     graph.update();
     graph.updateLods(camera);
     batcher.update(camera);
-    if (revision.drain(() => true) || revision.value !== drawnAt) schedule.due('change');
+    if (revision.drain(() => true)) schedule.due('within');
+    if (revision.value !== drawnAt) schedule.due('anywhere');
     let draws = 0;
     if (schedule.pending) {
       draws = 1;
@@ -178,5 +179,81 @@ describe('stamped models fading and the static shadow map', () => {
     b.level.now = 1;
     b.frame(40);
     expect(b.frame(40 + FADE_S + 0.01)).toEqual({ regroups: 1, draws: 0, fading: 0 });
+  });
+});
+
+/**
+ * A field of static casters under a fixed sun, the camera turning in place, its static map checked each frame in the
+ * cached node's order (reported changes drained against the map's reach, then the casters checked, then drawn).
+ * What this proves is the bookkeeping of a caster change's parts, not why a game's map is drawn again.
+ */
+describe('the static map redraws counted by part', () => {
+  it('counts each part of a caster change apart, a frame with two parts once under change, and a held miss under none', () => {
+    const schedule = new StaticMapSchedule(levelLighting(LOW).staticShadowTurnDeg);
+    const revision = new StaticShadowRevision();
+    const drawnWith = new DrawnCasters();
+    const geometry = new THREE.BoxGeometry(1, 2, 1);
+    const field = Array.from({ length: 12 }, (_, i) => {
+      const m = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
+      m.userData[STATIC_CASTER_KEY] = true;
+      m.position.set((i % 4) * 5, 1, Math.floor(i / 4) * 5);
+      m.updateMatrixWorld();
+      return m;
+    });
+    // The map's reach: 40 m round the field (a sphere's centre within it).
+    const reach = (s: THREE.Sphere): boolean => s.center.length() < 40;
+    const sun = new THREE.Vector3(0.4, -1, 0.3).normalize();
+    const point = new THREE.Vector3(7, 0, 5);
+    // Drawn at the revision it starts from (the node's first draw is its `other`).
+    let drawnAt = revision.value;
+    let draws = 0;
+    const frame = (missed: boolean): void => {
+      // Turning in place: the followed point and the sun stay; neither a step nor a turn.
+      schedule.follow(point, sun, 8);
+      const hits = new Set<StaticChangeSource>();
+      if (revision.drain(reach, hits)) schedule.dueWithin(hits);
+      checkStaticCasters(schedule, revision, drawnAt, missed, drawnWith);
+      if (!schedule.pending) return;
+      draws += 1;
+      drawnWith.clear();
+      for (const m of field) drawnWith.add(m);
+      drawnAt = revision.value;
+      schedule.drawn();
+    };
+    const zero = { turn: 0, step: 0, stepAlong: 0, change: 0, other: 0, missed: 0, within: 0, anywhere: 0, look: 0, withinBy: {} };
+    // The first frame places and draws it (a turn from no direction, and the map's first draw).
+    frame(false);
+    expect(schedule.drawsBy()).toEqual({ ...zero, turn: 1, other: 1 });
+    for (let i = 0; i < 36; i += 1) frame(false);
+    expect(draws).toBe(1);
+    // The dynamic pass met a static caster the map lacks.
+    frame(true);
+    // A held caster's material changed in place.
+    field[3]!.material.needsUpdate = true;
+    frame(false);
+    // A change anywhere; then one reported within reach; one outside it draws nothing.
+    revision.bump();
+    frame(false);
+    revision.touched(field[5]!);
+    frame(false);
+    const far = new THREE.Mesh(geometry);
+    far.position.set(500, 0, 500);
+    far.updateMatrixWorld();
+    revision.touched(far);
+    frame(false);
+    expect(schedule.drawsBy()).toEqual({ ...zero, turn: 1, other: 1, change: 4, missed: 1, look: 1, anywhere: 1, within: 1, withinBy: { mesh: 1 } });
+    // Two parts in one frame: each counted, the change once.
+    revision.bump();
+    frame(true);
+    expect(schedule.drawsBy()).toEqual({ ...zero, turn: 1, other: 1, change: 5, missed: 2, look: 1, anywhere: 2, within: 1, withinBy: { mesh: 1 } });
+    // While a hold is in force a miss draws nothing; when it goes, what it held is drawn once (reported within reach).
+    revision.hold(true);
+    revision.touched(field[0]!);
+    frame(true);
+    frame(true);
+    revision.hold(false);
+    frame(false);
+    expect(schedule.drawsBy()).toEqual({ ...zero, turn: 1, other: 1, change: 6, missed: 2, look: 1, anywhere: 2, within: 2, withinBy: { mesh: 2 } });
+    expect(draws).toBe(7);
   });
 });

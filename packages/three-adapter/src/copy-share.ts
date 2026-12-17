@@ -18,7 +18,8 @@
 import * as THREE from 'three';
 import { StorageBufferAttribute } from 'three/webgpu';
 
-import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY } from './attribute-instancing';
+import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY, showForStaticPass } from './attribute-instancing';
+import { isStaticCaster, reportsOwnCasts, STATIC_CASTER_KEY, type StaticShadowRevision } from './shadow-casters';
 import { COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
 import type { CopyRowsMesh, CopyRowsShare, CopyRowsSource } from './copy-rows';
 import { COVER_DRAW_KEY } from './cover-gpu';
@@ -27,6 +28,7 @@ import { INSTANCE_SET_KEY } from './instancing';
 import type { CopyCamera, CopyRowBinding, InstanceOcclusion } from './occlusion-instances';
 import { STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView } from './view-cull';
 import { DRAWN_ELSEWHERE_KEY, oneByProgramKey, programKeyOf, type WarmDraw } from './program-warmer';
+import { markStaticDraw } from './static-draws';
 import { syncWindStill, WIND_STILL_ATTRIBUTE, windKeyOf } from './wind-reach';
 
 /** One of a member's draws as a shared draw copies it. */
@@ -58,6 +60,8 @@ export interface ShareMember {
   windNearest(i: number): number;
   /** The world sphere round its copies (null: none). */
   worldSphere(out: THREE.Sphere): THREE.Sphere | null;
+  /** It casts into the cached static shadow map, or will once placed (`SetStaticCast.eligible`). */
+  castsStatic(): boolean;
 }
 
 /** One shared draw. */
@@ -80,7 +84,7 @@ export const SHARE_ROWS_URL_PARAM = 'shareRows';
 export const SHARED_ROWS_KEY = '__tlSharedRows';
 
 /** userData a member's draw holds for itself (not copied to a shared draw, not part of the key). */
-export const OWN_DRAW_KEYS: ReadonlySet<string> = new Set([COVER_DRAW_KEY, VIEW_CULL_KEY, COPY_ROW_KEY, CULLED_COPIES_KEY, INSTANCE_SET_KEY, DRAWN_ELSEWHERE_KEY]);
+export const OWN_DRAW_KEYS: ReadonlySet<string> = new Set([COVER_DRAW_KEY, VIEW_CULL_KEY, COPY_ROW_KEY, CULLED_COPIES_KEY, INSTANCE_SET_KEY, DRAWN_ELSEWHERE_KEY, STATIC_CASTER_KEY]);
 
 /** A shared draw's pools before it has any (never read: it draws nothing then). */
 const NO_STORAGE = new StorageBufferAttribute(new Uint32Array(4), 1);
@@ -103,6 +107,8 @@ export class ModelShare {
   private disposed = false;
   /** Hidden while its programs are built ahead (the members' copies show once they are). */
   private holding = false;
+  /** Its draws cast into the cached static shadow map: every member does (a shared draw cannot cast half static). */
+  private castsStatic = false;
 
   constructor(
     readonly key: string,
@@ -125,6 +131,8 @@ export class ModelShare {
       warm?(d: WarmDraw): void;
       /** The program keys built ahead so far, across the realization's shares. */
       built?: Set<string>;
+      /** The scene's static shadow casters' revision (absent or null: the shared draws cast as their marks say). */
+      staticShadows?: StaticShadowRevision | null;
     },
   ) {
     this.group.name = `share:${key.slice(0, 40)}`;
@@ -146,6 +154,8 @@ export class ModelShare {
       const mesh = new THREE.Mesh(geometry, spec.mesh.material);
       mesh.name = spec.mesh.name;
       mesh.frustumCulled = false;
+      // Never moved itself (its members' copies move in the table's pools): three-static.
+      markStaticDraw(mesh, true);
       mesh.castShadow = spec.mesh.castShadow;
       mesh.receiveShadow = spec.mesh.receiveShadow;
       mesh.layers.mask = spec.mesh.layers.mask;
@@ -184,6 +194,8 @@ export class ModelShare {
       };
       const entry: SharedDraw = { mesh, geometry, binding, row, near: spec.near, wants: 0, windKey: '' };
       mesh.onBeforeRender = (_r, scene, camera) => this.beforeDraw(entry, scene, camera);
+      // The static map reaches it while its members' sphere meets the map; its members report what changes under it.
+      if (!spec.near && hooks.staticShadows != null) reportsOwnCasts(mesh, (out) => (geometry.boundingSphere === null ? null : out.copy(geometry.boundingSphere)));
       mesh.raycast = spec.near ? () => undefined : (raycaster, hits) => this.raycast(mesh, raycaster, hits);
       this.draws.push(entry);
       this.group.add(mesh);
@@ -204,7 +216,7 @@ export class ModelShare {
     let held: THREE.Mesh[] = [];
     const show = (): void => {
       this.holding = false;
-      for (const d of this.draws) d.mesh.visible = d.wants > 0;
+      for (const d of this.draws) this.showDraw(d);
     };
     return {
       kind: 'copies',
@@ -219,7 +231,7 @@ export class ModelShare {
         return held.length > 0;
       },
       hold: () => {
-        for (const d of this.draws) d.mesh.visible = false;
+        for (const d of this.draws) this.showDraw(d);
       },
       release: () => {
         for (const m of held) built.add(programKeyOf(m));
@@ -242,6 +254,7 @@ export class ModelShare {
     this.wanted.set(m, new Uint8Array(this.draws.length));
     this.parkOwn(m, true);
     this.touched();
+    this.memberCastChanged();
   }
 
   /** `m`'s own meshes out of three's walks (`on`) or back. */
@@ -259,6 +272,7 @@ export class ModelShare {
     if (w !== undefined) for (let i = 0; i < w.length; i += 1) if (w[i] === 1) this.setWant(i, -1);
     this.wanted.delete(m);
     this.touched();
+    this.memberCastChanged();
     if (this.members.size === 0) this.hooks.empty(this);
   }
 
@@ -273,13 +287,48 @@ export class ModelShare {
   private setWant(i: number, delta: number): void {
     const d = this.draws[i]!;
     d.wants += delta;
+    this.showDraw(d);
+  }
+
+  /** A shared draw shown while a member wants it, else kept for the static shadow map's pass while it casts there. */
+  private showDraw(d: SharedDraw): void {
     d.mesh.visible = d.wants > 0 && !this.holding;
+    showForStaticPass(d.mesh, !d.mesh.visible && !this.holding && !this.disposed && this.castsStatic && !d.near && d.mesh.castShadow && isStaticCaster(d.mesh));
+  }
+
+  /**
+   * A member came, went or turned static or not: the shared draws cast into the static map while every member does.
+   * Turning so arrives in the map where the members are (drawn at its next drawing); turning not drops them there once.
+   */
+  memberCastChanged(): void {
+    const revision = this.hooks.staticShadows;
+    if (revision == null) return;
+    let all = this.members.size > 0 && !this.disposed;
+    for (const m of this.members) if (all && !m.castsStatic()) all = false;
+    if (all === this.castsStatic) return;
+    this.castsStatic = all;
+    for (const d of this.draws) {
+      if (d.near) continue;
+      if (all) d.mesh.userData[STATIC_CASTER_KEY] = true;
+      else delete d.mesh.userData[STATIC_CASTER_KEY];
+      this.showDraw(d);
+    }
+    const s = this.draws[0]?.geometry.boundingSphere ?? null;
+    if (s === null || s.isEmpty()) revision.bump();
+    else if (all) revision.arrived(s.center.x, s.center.y, s.center.z, s.radius);
+    else revision.changedWithin(s.center.x, s.center.y, s.center.z, s.radius, 'share');
   }
 
   /** A member was culled for `view` (the shared draws tell the view's camera from others by it). */
   culled(view: CullView): void {
     this.view = view;
     this.stamp = view.stamp;
+    // Members cast into the static shadow map once the table holds their copies: taken now, not at a first draw.
+    if (this.pending.size > 0 && this.hooks.staticShadows != null) {
+      let root: THREE.Object3D = this.group;
+      while (root.parent !== null) root = root.parent;
+      if ((root as THREE.Scene).isScene === true) this.takePending(root as THREE.Scene);
+    }
   }
 
   /** A member's copies or world changed: the wind's mark and the bounds are worked out again. */
@@ -373,6 +422,7 @@ export class ModelShare {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.memberCastChanged();
     for (const m of [...this.members]) {
       this.members.delete(m);
       this.parkOwn(m, false);
@@ -381,6 +431,8 @@ export class ModelShare {
     this.hooks.place(this.group, false);
     this.group.removeFromParent();
     for (const d of this.draws) {
+      showForStaticPass(d.mesh, false);
+      reportsOwnCasts(d.mesh, null);
       delete d.mesh.userData[VIEW_CULL_KEY];
       d.mesh.removeFromParent();
       disposeSharingGeometry(d.geometry, []);

@@ -776,6 +776,37 @@ describe('the voxel chunk view', () => {
     view.dispose();
   });
 
+  it('reports a chunk shown or taken away with the bounds of what it draws, not its 16 m box: a map reaching only above its ground and wall is not drawn again', () => {
+    const s = world();
+    const revision = new StaticShadowRevision();
+    const { view } = setup(revision);
+    view.set(0, 0, 0, joined(s, 0, 0, 0, view.cells));
+    view.root.updateMatrixWorld(true);
+    const boxes: THREE.Box3[] = [];
+    const spheres: THREE.Sphere[] = [];
+    // A map whose reach starts 8 m up (its box when one is reported, else its sphere).
+    const above = (sp: THREE.Sphere, box: THREE.Box3 | null): boolean => {
+      spheres.push(sp.clone());
+      if (box !== null) boxes.push(box.clone());
+      return box !== null ? box.max.y > 8 : sp.center.y + sp.radius > 8;
+    };
+    expect(revision.drain(above)).toBe(false);
+    view.remove(0, 0, 0);
+    expect(revision.drain(above)).toBe(false);
+    expect(boxes.length).toBe(2);
+    // The ground and the wall (whose top is 6 m up), grown 1 m for pieces; the chunk's box would reach 17 m.
+    for (const b of boxes) {
+      expect(b.max.y).toBeGreaterThan(6.9);
+      expect(b.max.y).toBeLessThanOrEqual(7 + 1e-6);
+      expect(b.min.y).toBeGreaterThanOrEqual(-1 - 1e-6);
+      expect(b.max.x).toBeLessThanOrEqual(17 + 1e-6);
+    }
+    expect(boxes[1]!.equals(boxes[0]!)).toBe(true);
+    // The sphere is the chunk's, as the shadow atlas takes it: it alone would have drawn the map.
+    for (const sp of spheres) expect(sp.center.y + sp.radius).toBeGreaterThan(8);
+    view.dispose();
+  });
+
   it('casts no shadow and reports nothing without shadows', () => {
     const s = world();
     const revision = new StaticShadowRevision();

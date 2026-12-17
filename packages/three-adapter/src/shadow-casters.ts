@@ -9,7 +9,9 @@
  *
  * - the meshes of `static` objects (`STATIC_KEY`, set by the host), and what
  *   stands for them: merged static cells, instanced batches whose members are
- *   all static, a static object's instance sets (`STATIC_CASTER_KEY`);
+ *   all static (`STATIC_CASTER_KEY`);
+ * - instance sets that do not move, and their model's shared draws while every
+ *   member does not (`set-static-cast.ts` marks them `STATIC_CASTER_KEY`);
  * - block-layer chunks: they change only by being re-meshed, which lists new
  *   chunk meshes;
  * - never skinned meshes, the parts of an animated hierarchy
@@ -26,7 +28,11 @@
  *   again, so levels switching far away while the camera walks cost nothing;
  * - anywhere (`bump`): a static drawable's world matrix written (an editor or
  *   script move, a load), a merged cell built or dropped, a batch turning
- *   static, the static marks set.
+ *   static, the static marks set;
+ * - an arrival (`arrived`): an instance set that became a static caster. It
+ *   casts through the dynamic map meanwhile, and the map takes it at its next
+ *   drawing, or once arrivals within its reach have been quiet a while: a town
+ *   of sets streaming in draws the map once, not once a set.
  */
 import * as THREE from 'three';
 
@@ -79,6 +85,11 @@ export function isStaticCaster(o: THREE.Object3D): boolean {
   return !changesOwnShadow(m);
 }
 
+/** Whether a material `o` wears moves or cuts its own shadow (wind, a vertex offset, a clock-driven alpha): it casts every frame. */
+export function shadowMovesByMaterial(o: THREE.Object3D): boolean {
+  return materialChangesOwnShadow((o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined);
+}
+
 /** Whether `o` or a mesh under it casts a shadow at all (`castShadow`): what casts none is in neither map. */
 export function castsAnyShadow(o: THREE.Object3D): boolean {
   let any = false;
@@ -88,14 +99,38 @@ export function castsAnyShadow(o: THREE.Object3D): boolean {
   return any;
 }
 
-/** A signature of what `o` draws its shadow with: its material(s) and their versions (a change in place bumps a version). */
-function shadowLookOf(o: THREE.Object3D): number {
-  const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+/** A signature of what a material (or a draw's materials) casts with: their versions (a change in place bumps a version). */
+function lookOfMaterial(m: THREE.Material | THREE.Material[] | undefined | null): number {
   if (m === undefined || m === null) return 0;
   if (!Array.isArray(m)) return m.version;
   let v = m.length;
   for (const x of m) v = (v * 31 + x.version) | 0;
   return v;
+}
+
+/** Whether a material (or any of a draw's materials) moves or cuts its own shadow (see `changesOwnShadow`). */
+function materialChangesOwnShadow(m: THREE.Material | THREE.Material[] | undefined | null): boolean {
+  if (!Array.isArray(m)) return changesOwnShadow(m);
+  for (const x of m) if (changesOwnShadow(x)) return true;
+  return false;
+}
+
+/**
+ * Draws that report their own changes to the static map (an instance set's draws and its model's shared draws), with
+ * the world sphere their copies lie in (null: not known now). The static map does not walk them for a swap or a turn
+ * to moving: their set reports those, where they happened.
+ */
+const selfReporting = new WeakMap<THREE.Object3D, (out: THREE.Sphere) => THREE.Sphere | null>();
+
+/** `o` reports its own changes to the static map from now on, its copies within `sphere` (null: it no longer does). */
+export function reportsOwnCasts(o: THREE.Object3D, sphere: ((out: THREE.Sphere) => THREE.Sphere | null) | null): void {
+  if (sphere === null) selfReporting.delete(o);
+  else selfReporting.set(o, sphere);
+}
+
+/** The world sphere a self-reporting draw's copies lie in, written to `out` (null: not one, or not known now). */
+export function casterSphereOf(o: THREE.Object3D, out: THREE.Sphere): THREE.Sphere | null {
+  return selfReporting.get(o)?.(out) ?? null;
 }
 
 /**
@@ -104,35 +139,67 @@ function shadowLookOf(o: THREE.Object3D): number {
  * texture arriving, a graph compiled again, a material swapped, wind or a
  * clock-driven alpha gained), shows as a different material or version, or a
  * caster no longer static, and the map is drawn again.
+ *
+ * Self-reporting draws (instance sets') are not walked one by one: their set reports a swap or a turn to moving,
+ * and the frame's poll looks once at each distinct material they wear (its version, and whether it moves its own
+ * shadow now), a few hundred draws sharing a hundred or so materials.
  */
 export class DrawnCasters {
   private readonly drawn = new Map<THREE.Object3D, { material: unknown; look: number }>();
+  private readonly reporting = new Set<THREE.Object3D>();
+  private readonly looks = new Map<THREE.Material | THREE.Material[], number>();
 
   /** The map is being drawn again: forget the last drawing. */
   clear(): void {
     this.drawn.clear();
+    this.reporting.clear();
+    this.looks.clear();
   }
 
   /** `o` was drawn into the map now. */
   add(o: THREE.Object3D): void {
-    this.drawn.set(o, { material: (o as THREE.Mesh).material, look: shadowLookOf(o) });
+    const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+    if (selfReporting.has(o)) {
+      this.reporting.add(o);
+      if (m !== undefined && !this.looks.has(m)) this.looks.set(m, lookOfMaterial(m));
+      return;
+    }
+    this.drawn.set(o, { material: m, look: lookOfMaterial(m) });
   }
 
   has(o: THREE.Object3D): boolean {
-    return this.drawn.has(o);
+    return this.drawn.has(o) || this.reporting.has(o);
   }
 
   /** Whether a caster drawn has since changed what its shadow looks like, or stopped being static. */
   changed(): boolean {
     for (const [o, w] of this.drawn) {
-      if ((o as THREE.Mesh).material !== w.material || shadowLookOf(o) !== w.look || !isStaticCaster(o)) return true;
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (m !== w.material || lookOfMaterial(m) !== w.look || !isStaticCaster(o)) return true;
     }
+    for (const [m, look] of this.looks) if (lookOfMaterial(m) !== look || materialChangesOwnShadow(m)) return true;
     return false;
   }
 }
 
+/**
+ * Who reported a change where it happened (counted by the static map's redraws it causes): a voxel view's level-0
+ * chunk, coarser node or seam shown or taken away, its kit pieces built again, a portal's caster, an instance set let
+ * go or arrived, a model's shared draws turning, a scene mesh entering or leaving (a LOD switch, a hide, a batch).
+ */
+export type StaticChangeSource = 'voxel chunk' | 'voxel node' | 'voxel seam' | 'voxel pieces' | 'portal' | 'set left' | 'set arrived' | 'share' | 'mesh' | 'other';
+
 /** Changes reported where they happened that are kept between two looks at most (more count as anywhere). */
 const CHANGES_KEPT = 4096;
+
+const scratchSphere = new THREE.Sphere();
+const scratchCentre = new THREE.Vector3();
+
+/**
+ * Whether a change reported where it happened meets a map's reach: its sphere, and its box when the reporter knew one
+ * (a voxel draw's cells: far tighter than the sphere round them; null: the sphere alone).
+ */
+export type ChangeReach = (sphere: THREE.Sphere, box: THREE.Box3 | null) => boolean;
 
 /** The changes reported where they happened since the local lights' shadow atlas last took them. */
 export interface LocalShadowChanges {
@@ -148,6 +215,10 @@ export class StaticShadowRevision {
   value = 0;
   /** World bounds of the changes reported where they happened, since the last `drain` (the first `used`). */
   private readonly spheres: THREE.Sphere[] = [];
+  private readonly sources: StaticChangeSource[] = [];
+  /** Each change's box, when `boxed` (else its sphere alone). */
+  private readonly boxes: THREE.Box3[] = [];
+  private readonly boxed: boolean[] = [];
   private used = 0;
   /** Holds in force (`hold`): changes are kept, not drained, until the last is let go. */
   private holds = 0;
@@ -159,6 +230,13 @@ export class StaticShadowRevision {
   private local: number[] = [];
   private localTaken: number[] = [];
   private localAll = false;
+  /** Static casters arrived since the map last looked (x, y, z, r each), and the hold their arrival keeps while more come. */
+  private readonly arrivals: number[] = [];
+  private arriving = false;
+  private arrivedAt = Number.NEGATIVE_INFINITY;
+
+  /** `now`: the clock arrivals and a set's stillness are timed by (ms). */
+  constructor(readonly now: () => number = () => performance.now()) {}
 
   /**
    * Hold the changes back (true) or let them go (false; holds count): while
@@ -175,13 +253,54 @@ export class StaticShadowRevision {
     return this.holds > 0;
   }
 
+  /**
+   * A static caster arrived within the sphere at (x, y, z) of `radius` (an instance set attached or still again): it
+   * casts through the dynamic map until the static map is drawn. An arrival within the map's reach holds the map's
+   * redraws ({@link settle}) until arrivals have been quiet a while, or until the map is drawn for another cause.
+   */
+  arrived(x: number, y: number, z: number, radius: number): void {
+    this.keepLocal(x, y, z, radius);
+    if (this.arrivals.length >= CHANGES_KEPT * 4) this.arrivals.length = 0;
+    this.arrivals.push(x, y, z, radius);
+  }
+
+  /**
+   * The map's look at the arrivals (once a frame, before it drains): one within `reach` (re)starts the arrivals' hold
+   * at `now`; with none for `quietMs`, the hold goes. True when it went this frame: the arrivals are drawn now.
+   */
+  settle(reach: ChangeReach, now: number, quietMs: number): boolean {
+    const a = this.arrivals;
+    let hit = false;
+    for (let i = 0; i < a.length && !hit; i += 4) hit = reach(scratchSphere.set(scratchCentre.set(a[i]!, a[i + 1]!, a[i + 2]!), a[i + 3]!), null);
+    a.length = 0;
+    if (hit) {
+      if (!this.arriving) this.hold(true);
+      this.arriving = true;
+      this.arrivedAt = now;
+      return false;
+    }
+    if (!this.arriving || now - this.arrivedAt < quietMs) return false;
+    this.arriving = false;
+    this.hold(false);
+    return true;
+  }
+
+  /** The map was drawn now: every change reported so far is in it (the arrivals' hold goes; other holds stay). */
+  mapDrawn(): void {
+    this.used = 0;
+    this.arrivals.length = 0;
+    if (!this.arriving) return;
+    this.arriving = false;
+    this.hold(false);
+  }
+
   /** A change anywhere. */
   bump(): void {
     this.value += 1;
   }
 
   /** `o` entered or left the scene where it stands (its world matrix is current); without bounds it counts as anywhere. */
-  touched(o: THREE.Object3D): void {
+  touched(o: THREE.Object3D, source: StaticChangeSource = 'mesh'): void {
     const m = o as THREE.Mesh & { isInstancedMesh?: boolean; boundingSphere?: THREE.Sphere | null; computeBoundingSphere?: () => void };
     let local: THREE.Sphere | null | undefined;
     if (m.isInstancedMesh === true) {
@@ -195,16 +314,18 @@ export class StaticShadowRevision {
       this.bump();
       return;
     }
-    const s = this.spheres[this.used] ?? (this.spheres[this.used] = new THREE.Sphere());
-    this.used += 1;
+    const s = this.slot(source);
     // Its radius scaled by the largest axis scale (three's own bound for a transformed sphere).
     s.copy(local).applyMatrix4(o.matrixWorld);
     if (!Number.isFinite(s.radius) || !Number.isFinite(s.center.x + s.center.y + s.center.z)) this.bump();
     else this.keepLocal(s.center.x, s.center.y, s.center.z, s.radius);
   }
 
-  /** A change within the sphere at (x, y, z) of `radius` (world metres): a terrain tile's ground came, went or changed there. */
-  changedWithin(x: number, y: number, z: number, radius: number): void {
+  /**
+   * A change within the sphere at (x, y, z) of `radius` (world metres): a terrain tile's ground came, went or changed
+   * there. With `box` (copied), the change also lies within it (a voxel draw's cells: the map's reach tests the box).
+   */
+  changedWithin(x: number, y: number, z: number, radius: number, source: StaticChangeSource = 'other', box?: THREE.Box3): void {
     this.keepLocal(x, y, z, radius);
     // Changes nothing drains (no cached map to draw) are not kept without end: past a few thousand, anywhere.
     if (this.used >= CHANGES_KEPT) {
@@ -212,10 +333,19 @@ export class StaticShadowRevision {
       this.bump();
       return;
     }
-    const s = this.spheres[this.used] ?? (this.spheres[this.used] = new THREE.Sphere());
-    this.used += 1;
+    const s = this.slot(source, box);
     s.center.set(x, y, z);
     s.radius = radius;
+  }
+
+  /** The next change's sphere, its source and box (if any) kept. */
+  private slot(source: StaticChangeSource, box?: THREE.Box3): THREE.Sphere {
+    const i = this.used;
+    this.used += 1;
+    this.sources[i] = source;
+    this.boxed[i] = box !== undefined;
+    if (box !== undefined) (this.boxes[i] ?? (this.boxes[i] = new THREE.Box3())).copy(box);
+    return this.spheres[i] ?? (this.spheres[i] = new THREE.Sphere());
   }
 
   private keepLocal(x: number, y: number, z: number, r: number): void {
@@ -240,13 +370,60 @@ export class StaticShadowRevision {
     return out;
   }
 
-  /** Whether a change reported where it happened lies within `reach`, and forget them. */
-  drain(reach: ((s: THREE.Sphere) => boolean) | null): boolean {
+  /**
+   * Whether a change reported where it happened lies within `reach`, and forget them. With `hits`, every source with a
+   * change within reach is added to it (each looked at, not only up to the first). With `later`, a change within reach
+   * that `later` holds off (one the map's reach holds but nothing samples there yet) is kept for the next look instead
+   * of drawing the map now; a drawing of the map forgets it ({@link mapDrawn}).
+   */
+  drain(reach: ChangeReach | null, hits?: Set<StaticChangeSource>, later?: ChangeReach): boolean {
     if (this.holds > 0 && reach !== null) return false;
     let hit = false;
-    if (reach !== null) for (let i = 0; i < this.used && !hit; i += 1) hit = reach(this.spheres[i]!);
-    this.used = 0;
+    let kept = 0;
+    if (reach !== null) {
+      for (let i = 0; i < this.used; i += 1) {
+        const src = this.sources[i]!;
+        // Once the map is drawn, nothing needs keeping: only sources not found yet are looked at.
+        if (hit && (hits === undefined || hits.has(src))) continue;
+        const box = this.boxed[i] === true ? this.boxes[i]! : null;
+        if (!reach(this.spheres[i]!, box)) continue;
+        if (!hit && later?.(this.spheres[i]!, box) === true) {
+          this.keep(i, kept);
+          kept += 1;
+          continue;
+        }
+        hit = true;
+        hits?.add(src);
+        if (hits === undefined) break;
+      }
+    }
+    this.used = hit ? 0 : kept;
     return hit;
+  }
+
+  /**
+   * Whether a change kept since the last drawing (or reported since the last look) meets `reach` now, each source that
+   * does added to `hits`; nothing is forgotten (a drawing of the map forgets them all).
+   */
+  meets(reach: ChangeReach, hits: Set<StaticChangeSource>): boolean {
+    let hit = false;
+    for (let i = 0; i < this.used; i += 1) {
+      const src = this.sources[i]!;
+      if (hits.has(src)) continue;
+      if (!reach(this.spheres[i]!, this.boxed[i] === true ? this.boxes[i]! : null)) continue;
+      hit = true;
+      hits.add(src);
+    }
+    return hit;
+  }
+
+  /** Change `from` moved to slot `to` (`to` ≤ `from`: the kept ones are packed at the front). */
+  private keep(from: number, to: number): void {
+    if (from === to) return;
+    [this.spheres[to], this.spheres[from]] = [this.spheres[from]!, this.spheres[to]!];
+    this.sources[to] = this.sources[from]!;
+    this.boxed[to] = this.boxed[from]!;
+    if (this.boxed[from] === true) [this.boxes[to], this.boxes[from]] = [this.boxes[from]!, this.boxes[to] ?? new THREE.Box3()];
   }
 }
 

@@ -36,6 +36,7 @@ declare module 'electron' {
 
   class CommandLine {
     appendSwitch(the_switch: string, value?: string): void;
+    getSwitchValue(the_switch: string): string;
     hasSwitch(the_switch: string): boolean;
   }
 
@@ -150,10 +151,18 @@ declare module 'electron' {
 
   type PermissionName = string;
 
+  class DownloadItem {
+    getFilename(): string;
+    getURL(): string;
+    setSavePath(path: string): void;
+    once(event: 'done', listener: (event: Event, state: 'completed' | 'cancelled' | 'interrupted') => void): this;
+  }
+
   class Session {
     static defaultSession: Session;
     readonly webRequest: WebRequest;
     flushStorageData(): void;
+    on(event: 'will-download', listener: (event: Event, item: DownloadItem, webContents: WebContents) => void): this;
     setPermissionCheckHandler(handler: ((webContents: WebContents | null, permission: PermissionName, requestingOrigin: string) => boolean) | null): void;
     setPermissionRequestHandler(handler: ((webContents: WebContents, permission: PermissionName, callback: (permissionGranted: boolean) => void) => void) | null): void;
   }

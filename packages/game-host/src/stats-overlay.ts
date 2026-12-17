@@ -24,7 +24,8 @@ import type { BehaviorStats, BehaviorStatsTime, NetLinkStats, NetObjectsSummary 
 
 import type { HostDom, HostDomNode } from './dom';
 import type { ProfileReport } from './page-profile';
-import { profileCaptureFileName, profileCaptureText, type ProfileCapture } from './profile-capture';
+import { downloadProfileCapture } from './capture-window';
+import type { ProfileCapture } from './profile-capture';
 import { profileOverlayLines } from './profile-view';
 
 /** The overlay's key (`KeyboardEvent.code`); with Shift it shows and hides the profiler's view. */
@@ -108,20 +109,6 @@ export interface StatsOverlayProfile {
   measureGpu?(): void;
 }
 
-/** Saves a capture as a file the browser downloads (an object URL on a link; nothing leaves the page). */
-function download(dom: HostDom, container: HostDomNode, capture: ProfileCapture): void {
-  const urls = (globalThis as { URL?: { createObjectURL?: (b: Blob) => string; revokeObjectURL?: (u: string) => void } }).URL;
-  if (typeof urls?.createObjectURL !== 'function' || typeof Blob !== 'function') return;
-  const href = urls.createObjectURL(new Blob([profileCaptureText(capture)], { type: 'application/json' }));
-  const a = dom.createElement('a');
-  a.setAttribute?.('href', href);
-  a.setAttribute?.('download', profileCaptureFileName(capture));
-  container.appendChild(a);
-  (a as unknown as { click?: () => void }).click?.();
-  a.remove();
-  setTimeout(() => urls.revokeObjectURL?.(href), 1000);
-}
-
 export function createStatsOverlay(deps: { readonly dom: HostDom; readonly container: HostDomNode; readonly shown: boolean; readonly profile?: StatsOverlayProfile }): StatsOverlay {
   const { dom } = deps;
   const root = dom.createElement('div');
@@ -165,7 +152,7 @@ export function createStatsOverlay(deps: { readonly dom: HostDom; readonly conta
     save.setAttribute?.('class', 'tl-stats__save');
     save.setAttribute?.('type', 'button');
     save.addEventListener?.('click', () => {
-      if (!disposed && deps.profile !== undefined) download(dom, deps.container, deps.profile.capture());
+      if (!disposed && deps.profile !== undefined) downloadProfileCapture(dom, deps.container, deps.profile.capture());
     });
     profileBox.appendChild(profileText);
     profileBox.appendChild(save);

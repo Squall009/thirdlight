@@ -94,7 +94,7 @@ describe('installBuildReuse', () => {
     // Gone from three's view of the users, still in its caches.
     expect(s.nodes.nodeBuilderCache.get('tree')).toBe(state);
     expect(s.pipelines.caches.has('tree')).toBe(true);
-    expect(reuse.held()).toEqual({ builds: 1, pipelines: 1, programs: 0 });
+    expect(reuse.held()).toEqual({ builds: 1, pipelines: 1, programs: 0, pinned: 0 });
     // The object made again in its place: the same build, no new one.
     now = 500;
     const again = s.draw('tree');
@@ -109,7 +109,7 @@ describe('installBuildReuse', () => {
     expect(state?.usedTimes).toBe(1);
     // Its last user goes again: held again, then released as three would have.
     s.drop(again);
-    expect(reuse.held()).toEqual({ builds: 1, pipelines: 1, programs: 0 });
+    expect(reuse.held()).toEqual({ builds: 1, pipelines: 1, programs: 0, pinned: 0 });
     now = 2100;
     reuse.sweep();
     expect(s.nodes.nodeBuilderCache.has('tree')).toBe(false);
@@ -128,7 +128,7 @@ describe('installBuildReuse', () => {
     s.drop(b);
     expect(reuse.held().builds).toBe(1);
     reuse.releaseAll();
-    expect(reuse.held()).toEqual({ builds: 0, pipelines: 0, programs: 0 });
+    expect(reuse.held()).toEqual({ builds: 0, pipelines: 0, programs: 0, pinned: 0 });
     expect(s.nodes.nodeBuilderCache.size).toBe(0);
     expect(s.pipelines.caches.size).toBe(0);
   });

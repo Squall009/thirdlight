@@ -34,7 +34,8 @@ import { shadow } from 'three/tsl';
 import { DEFAULT_STATIC_SHADOW_TURN_DEG } from '@thirdlight/project-model';
 import { blendLight, type EnvironmentBlendView, type EnvironmentLightValues, type ResourceManager } from '@thirdlight/runtime';
 
-import { CachedShadowNode, snapToLightGrid, type CachedShadowCounts } from './cached-shadow';
+import { CachedShadowNode, snapToLightGrid, staticReachFromUrl, type CachedShadowCounts } from './cached-shadow';
+import { pageSearch } from './renderer-factory';
 import { withContactShadows } from './post-contact-shadows';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { decideShadows, deriveShadowCamera, directionalShadowSettings, planSceneLights, SHADOW_PROFILE, type AuthoredLight, type ShadowOutcome, type ShadowPlan, type ShadowReason, type ShadowRegion } from './lighting';
@@ -176,6 +177,12 @@ export interface SceneLights {
    * light's capability probe (true: this frame is the probe).
    */
   beforeFrame(renderer: { shadowMap: { enabled: boolean; type: THREE.ShadowMapType } }): boolean;
+  /**
+   * Build the programs `objects` (held draws of `scene`) take in the key light's shadow passes now, in a frame whose present is
+   * held ({@link CachedShadowNode.warmCasters}). Returns the passes drawn (0: no key light shadow, or its maps are not
+   * made yet).
+   */
+  warmShadowCasters(renderer: unknown, scene: THREE.Scene, objects: readonly THREE.Object3D[]): number;
   /** The probe frame failed: no light casts a shadow from now on. */
   disableShadows(renderer: { shadowMap: { enabled: boolean } }): void;
   /** The probe frame was not drawn (a precompile held it): it is the next one. */
@@ -397,7 +404,7 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
       // What a block layer cuts away from the view still casts.
       shadowSeesCutaways(light.shadow.camera);
       if (o.staticShadows !== null) {
-        cached = new CachedShadowNode(light, o.staticShadows, { mapSize: settings.mapSize, halfExtent: plan.halfExtent, near: plan.camera.near, far: plan.camera.far, distance: SHADOW_PROFILE.distance, bias: settings.bias, normalBias: settings.normalBias, turnDegrees: staticTurnDeg });
+        cached = new CachedShadowNode(light, o.staticShadows, { mapSize: settings.mapSize, halfExtent: plan.halfExtent, near: plan.camera.near, far: plan.camera.far, distance: SHADOW_PROFILE.distance, bias: settings.bias, normalBias: settings.normalBias, turnDegrees: staticTurnDeg }, { reach: staticReachFromUrl(pageSearch()) });
       }
       // Past the map (and toward the sun past its casters) a voxel world's sun heights shade it, where a build has them.
       sun = sunShadowed(withContactShadows(cached ?? shadow(light, light.shadow)));
@@ -573,7 +580,6 @@ function releaseLight(entityId: string): void {
     followCamera: (camera: THREE.Camera): void => void (keyRec !== null && followKeyLight(keyRec, o.scene, camera, keyDirectionOf(keyRec) ?? [0, -1, 0])),
     keyShadowCover: () => (keyRec !== null && !shadowsUnsupported && keyRec.light.castShadow ? keyRec.cover : null),
 
-
     beforeFrame(renderer): boolean {
       // The static casters' changes this frame go to the key light's cached map (none: they are forgotten).
       if (keyRec?.cached != null) keyRec.cached.roll();
@@ -595,6 +601,7 @@ function releaseLight(entityId: string): void {
     },
 
     disableShadows,
+    warmShadowCasters: (renderer, scene, objects) => (shadowState.shadows === 'on' && keyRec?.cached != null && keyRec.light.castShadow ? keyRec.cached.warmCasters(renderer, scene, objects) : 0),
 
     probeAgain(): void {
       shadowProbeDone = false;

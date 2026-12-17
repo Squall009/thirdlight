@@ -45,7 +45,10 @@ import { NodeMaterial, StorageBufferAttribute, type NodeBuilder } from 'three/we
 import { INTERACTOR_DEFAULTS, INSTANCE_FLOATS } from '@thirdlight/project-model';
 import { lodLevelOf, lodLevelStep } from '@thirdlight/shared';
 
-import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY, PAINT_SLOT_ATTRIBUTE, setGpuCopyColumns } from './attribute-instancing';
+import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY, PAINT_SLOT_ATTRIBUTE, setGpuCopyColumns, showForStaticPass } from './attribute-instancing';
+import { reportsOwnCasts, type StaticShadowRevision } from './shadow-casters';
+import { SetStaticCast, type SetCasterCounts } from './set-static-cast';
+import { markStaticDraw, refreshStaticDraw } from './static-draws';
 import { buildDrawsCopyRows, COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsColumn, rowsIndex, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
 import type { CopyRowsMesh, CopyRowsSource } from './copy-rows';
 import { type CopyCamera, type CopyRowBinding, type InstanceOcclusion } from './occlusion-instances';
@@ -263,6 +266,11 @@ function refreshOnCopiesChange(base: NeedsRefresh): NeedsRefresh {
   };
 }
 
+/** A set's own draw or a model's shared draw of its sets. */
+function isSetDraw(o: THREE.Object3D | null | undefined): boolean {
+  return drawOf(o) !== undefined || o?.userData[SHARED_ROWS_KEY] === true;
+}
+
 let installed = false;
 
 /** Teach the node materials to draw copies sets (idempotent). */
@@ -271,13 +279,13 @@ export function installGpuCopies(): void {
   installed = true;
   installCoverPlacement();
   installCopyRows();
+  // A set's draws are three-static (unless the set moves by itself): their compare is the static draws' rule. Asked of
+  // every row build too, since a build is shared by the draws of one program key (a cover's row may have made it).
+  addRefreshRule('static-draws', (needs, builder) => (isSetDraw((builder as unknown as { object?: THREE.Object3D | null }).object) || buildDrawsCopyRows(builder) ? refreshStaticDraw(needs) : null));
   addRefreshRule('gpu-copies', (needs, builder) => (drawOf((builder as unknown as { object?: THREE.Object3D | null }).object) !== undefined && !buildDrawsCopyRows(builder) ? refreshOnCopiesChange(needs) : null));
   // A set adopted by the culled-instance table reads its copies as the table's rows (WebGPU); else from its texture.
   setGpuCopyColumns({
-    has: (builder) => {
-      const o = (builder as unknown as { object?: THREE.Object3D | null }).object;
-      return drawOf(o) !== undefined || o?.userData[SHARED_ROWS_KEY] === true;
-    },
+    has: (builder) => isSetDraw((builder as unknown as { object?: THREE.Object3D | null }).object),
     column: (i) => Fn((builder: NodeBuilder) => (buildDrawsCopyRows(builder) ? rowsColumn(i) : copyColumn(i)))(),
     index: () => Fn((builder: NodeBuilder) => (buildDrawsCopyRows(builder) ? rowsIndex() : copyNodes().slot))(),
   });
@@ -353,6 +361,13 @@ export interface GpuCopySetOptions extends InstanceSetOptions, InstancePlanOptio
   readonly endStamp?: () => number;
   /** Each copy's presence word (`copyPresenceWord`, by the copies' order as given; absent: every copy simply there). */
   readonly presence?: Float32Array;
+  /**
+   * The scene's static shadow casters' revision: the set casts into the key light's cached static map unless it moves
+   * (`set-static-cast.ts`), and reports its arrivals and changes there. Absent or null: it casts as its marks say.
+   */
+  readonly staticShadows?: StaticShadowRevision | null;
+  /** It or an entity above it moves by itself (the residency's rule): never a static caster. */
+  readonly movesByItself?: boolean;
 }
 
 /** A set's end by its model's size before the model is known (`GpuCopySetOptions.end`). */
@@ -396,6 +411,8 @@ export interface GpuCopySetHandle extends BuiltInstanceSet {
   joinShare(share: ModelShare): void;
   /** The set as a share's member. */
   readonly member: ShareMember;
+  /** Its casting draws by where they cast (added to `out`). */
+  casterCounts(out: SetCasterCounts): void;
 }
 
 const scratchV = new THREE.Vector3();
@@ -468,6 +485,8 @@ export class GpuCopySet {
   private readonly culler: ViewCullable = { cull: (view) => this.cull(view) };
   /** The model's shared draws it draws through (null: its own). */
   private share: ModelShare | null = null;
+  /** Whether it casts into the cached static shadow map now (null: no such map in its scene, or not asked). */
+  readonly cast: SetStaticCast | null;
   /** The set as its share sees it (`copy-share.ts`). */
   readonly member: ShareMember = {
     group: this.group,
@@ -493,6 +512,7 @@ export class GpuCopySet {
       const first = this.draws[0]?.mesh;
       return first === undefined || this.bounds.isEmpty() ? null : out.copy(this.bounds).applyMatrix4(first.matrixWorld);
     },
+    castsStatic: () => this.cast?.eligible === true,
   };
 
   constructor(
@@ -503,6 +523,7 @@ export class GpuCopySet {
     private readonly options: GpuCopySetOptions,
   ) {
     installGpuCopies();
+    this.cast = options.staticShadows != null ? new SetStaticCast(options.staticShadows, options.movesByItself === true, this.draws) : null;
     this.plan = instanceSetPlan(template, options);
     this.tuning = options.tuning ?? new LodTuning();
     const paint = options.paint;
@@ -549,7 +570,7 @@ export class GpuCopySet {
     const listOf = (group: number, level: number, reach: number, staticAll: boolean, mode: number): CopyList => {
       let l = this.lists.find((x) => x.group === group && x.level === level && x.reach === reach);
       if (l === undefined) {
-        const header = listHeaderTexels(this.groupOf(group)?.distances.length ?? 1);
+        const header = listHeaderTexels(groupOfPlan(this.plan, group)?.distances.length ?? 1);
         const rows = Math.max(1, Math.ceil((header + blocks) / LIST_ROW));
         const data = new Float32Array(rows * LIST_ROW * 4);
         this.lists.push((l = { group, level, reach, staticAll, mode, header, data, texture: floatTexture(data, LIST_ROW, rows), nView: 0, nCand: 0, nAll: 0, copiesInView: 0, shownUntil: 0, castUntil: 0 }));
@@ -581,6 +602,7 @@ export class GpuCopySet {
       const mesh = new THREE.Mesh(geometry, part.mesh.material);
       mesh.name = part.mesh.name;
       mesh.frustumCulled = false;
+      markStaticDraw(mesh, options.movesByItself !== true);
       mesh.castShadow = near;
       mesh.receiveShadow = !near;
       if (near) mesh.layers.set(CUTAWAY_LAYER);
@@ -639,6 +661,8 @@ export class GpuCopySet {
       this.group.add(mesh);
       const entry: SetDraw = { mesh, list, part, near, geometry, binding, row, windKey: '', wanted: false };
       this.draws.push(entry);
+      // Its set reports what changes under the static map; the map reaches it while its copies' sphere meets the map.
+      if (!near && this.cast !== null) reportsOwnCasts(mesh, (out) => this.member.worldSphere(out));
     };
     for (const part of this.plan.parts) makeDraw(part, false);
     if (options.shadowDistance !== undefined) for (const part of this.plan.parts) if (part.mesh.userData[KEEP_MATERIAL_KEY] !== true && (part.lod < 0 || part.level === 0)) makeDraw(part, true);
@@ -713,6 +737,8 @@ export class GpuCopySet {
       },
       // A set none of whose draws any pass needs now keeps its places but is not listed (its copies are not picked).
       drawn: () => set.draws.some((d) => d.wanted),
+      // A static caster's copies stay placed for the static shadow map's pass, needed by the view or not.
+      castsStatic: () => set.cast?.wantsPlaces() === true,
       released: () => set.unadopt(),
     };
   }
@@ -878,6 +904,23 @@ export class GpuCopySet {
       if (ownValuesOf(this.draws, this.share) || (moved && rigidUniformScale(w) === null)) this.leaveShare();
       else if (moved) this.share.touched();
     }
+    if (this.cast !== null) {
+      // Taken by the table now, not at its first draw: a static caster no pass of the view needs is still drawn by
+      // the static shadow map's pass, from the table's pools.
+      const scene = this.table === null && !this.adoptTried && this.share === null ? sceneOf(this.group) : null;
+      if (scene !== null) this.adopt(scene);
+      // Whether it casts into the static map now (`set-static-cast.ts`): a change shows or hides its draws for that
+      // map's pass, and its share hears of it.
+      const placed = this.table !== null ? this.table.copySets.placedOf(this.rowsSource) : this.adoptTried && this.share === null;
+      // Placed for the static pass only where the key light's maps take casters (the static map lies within the cover).
+      const at = this.member.worldSphere(scratchSphere);
+      const lit = view.shadowCover;
+      const reached = lit === null || at === null || at.center.distanceTo(scratchV.fromArray(view.eye)) - at.radius <= lit.across || acrossLight(lit, at.center.x, at.center.y, at.center.z) - at.radius <= lit.across;
+      if (this.cast.sync(moved, placed, reached, (out) => this.member.worldSphere(out))) {
+        this.share?.memberCastChanged();
+        for (const d of this.draws) this.setWanted(d, d.wanted);
+      }
+    }
     const same = !moved && !this.dirty && view === this.view && view.stamp === this.stamp && this.tuning.revision === this.tuningRevision;
     if (same) return false;
     this.culled.count += 1;
@@ -1042,9 +1085,11 @@ export class GpuCopySet {
     d.wanted = on;
     if (this.share === null) {
       d.mesh.visible = on;
+      showForStaticPass(d.mesh, !on && this.cast?.castsNow(d) === true);
       return;
     }
     d.mesh.visible = false;
+    showForStaticPass(d.mesh, false);
     this.share.want(this.member, this.draws.indexOf(d), on);
   }
 
@@ -1084,6 +1129,7 @@ export class GpuCopySet {
     for (const d of this.draws) {
       delete d.mesh.userData[DRAWN_ELSEWHERE_KEY];
       d.mesh.visible = d.wanted;
+      showForStaticPass(d.mesh, !d.wanted && this.cast?.castsNow(d) === true);
     }
     this.dirty = true;
     s.remove(this.member);
@@ -1104,14 +1150,9 @@ export class GpuCopySet {
     return cover !== null && Math.hypot(cx - view.eye[0]!, cy - view.eye[1]!, cz - view.eye[2]!) - r > cover.across && acrossLight(cover, cx, cy, cz) - r > cover.across;
   }
 
-  /** The LOD group a list's levels come from (a list outside every group: the first group's, for its cull size). */
-  private groupOf(group: number): InstanceSetPlan['groups'][number] | undefined {
-    return group >= 0 ? this.plan.groups[group] : this.plan.groups[0];
-  }
-
   /** Write a list's header (its draws' constants: `LIST_FIXED_HEADER`, then its group's switch distances). */
   private writeHeader(list: CopyList): void {
-    const g = this.groupOf(list.group);
+    const g = groupOfPlan(this.plan, list.group);
     const distances = g?.distances ?? [0];
     const out = list.data;
     out.set([this.block, Math.min(list.reach, NEVER), this.worldScale, this.options.bendAway ?? INTERACTOR_DEFAULTS.ruleBend, list.level, distances.length, g?.culls === true ? 1 : 0, list.mode, this.density.x, this.density.y, this.density.z, this.density.w], 0);
@@ -1409,10 +1450,14 @@ export class GpuCopySet {
     if (this.disposed) return;
     this.leaveShare();
     this.disposed = true;
+    // Let go within the static map's reach: drawn again once, without it.
+    this.cast?.dispose();
     this.table?.forgetCopies(this.rowsSource);
     this.table = null;
     this.group.removeFromParent();
     for (const d of this.draws) {
+      showForStaticPass(d.mesh, false);
+      reportsOwnCasts(d.mesh, null);
       delete d.mesh.userData[VIEW_CULL_KEY];
       d.mesh.removeFromParent();
       // The geometry shares the model's attributes and index, which a plain dispose would free on the GPU.
@@ -1451,6 +1496,7 @@ export function buildGpuCopySet(template: ModelInstance, floats: Float32Array, c
     shareKey: () => set.shareKey(),
     joinShare: (share) => set.joinShare(share),
     member: set.member,
+    casterCounts: (out) => set.cast?.counts(out),
     dispose: () => set.dispose(),
   };
 }
@@ -1494,4 +1540,24 @@ function idOf(o: object): number {
   let id = shareIds.get(o);
   if (id === undefined) shareIds.set(o, (id = nextShareId++));
   return id;
+}
+
+/** The scene `o` hangs under (null: not in one). */
+function sceneOf(o: THREE.Object3D): THREE.Scene | null {
+  let at = o;
+  while (at.parent !== null) at = at.parent;
+  return (at as THREE.Scene).isScene === true ? (at as THREE.Scene) : null;
+}
+
+/** Whether `o` is an instance set's group (its draws hang directly under it). */
+export function isGpuCopySetGroup(o: THREE.Object3D): boolean {
+  return o.children.some((c) => c.userData[GPU_COPIES_KEY] !== undefined);
+}
+
+/** The page flag that keeps instance sets out of the cached static shadow map unless marked static (`?setShadows=dynamic`: a diagnostic comparison). */
+export const SET_SHADOWS_URL_PARAM = 'setShadows';
+
+/** The LOD group a list's levels come from (a list outside every group: the first group's, for its cull size). */
+function groupOfPlan(plan: InstanceSetPlan, group: number): InstanceSetPlan['groups'][number] | undefined {
+  return group >= 0 ? plan.groups[group] : plan.groups[0];
 }

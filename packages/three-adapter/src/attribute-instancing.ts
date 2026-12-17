@@ -395,20 +395,31 @@ export interface InstanceFilter {
   readonly full: boolean;
 }
 
-/** Filtered draws hidden because the frame's passes draw none of their instances. */
+/**
+ * Draws the view's passes leave hidden that a pass which must not depend on the view still draws: filtered draws the
+ * view left empty, and static instance set draws no pass of the view needs now ({@link showForStaticPass}).
+ */
 const emptyDraws = new Set<THREE.Mesh>();
+
+/** Static set draw `mesh`, hidden by its cull, is shown for a cached static shadow map's pass (`on`), or no longer. */
+export function showForStaticPass(mesh: THREE.Mesh, on: boolean): void {
+  if (on) emptyDraws.add(mesh);
+  else emptyDraws.delete(mesh);
+}
 
 /**
  * Run `draw` (a pass whose draws must not depend on the view: a cached static
- * shadow map) with the filtered draws the view left empty shown: such a pass
- * draws a filtered group by `InstanceFilter.full`, not by what the view kept.
+ * shadow map) with the hidden draws it takes shown: a filtered group draws by
+ * `InstanceFilter.full`, not by what the view kept; a static set draw by
+ * every copy. `reach`: whether the pass reaches a draw (absent: every one).
  */
-export function withEmptyInstanceDraws(draw: () => void): void {
+export function withEmptyInstanceDraws(draw: () => void, reach?: (m: THREE.Mesh) => boolean): void {
   if (emptyDraws.size === 0) {
     draw();
     return;
   }
-  const shown = [...emptyDraws];
+  const shown: THREE.Mesh[] = [];
+  for (const m of emptyDraws) if (reach === undefined || reach(m)) shown.push(m);
   for (const m of shown) m.visible = true;
   try {
     draw();

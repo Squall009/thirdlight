@@ -42,12 +42,16 @@ import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
 import { castsShadowFor, isLayeredLight } from './light-layers';
-import { DrawnCasters, isPreCompiling, isStaticCaster, type StaticShadowRevision } from './shadow-casters';
+import { casterSphereOf, DrawnCasters, isPreCompiling, isStaticCaster, type ChangeReach, type StaticChangeSource, type StaticShadowRevision } from './shadow-casters';
+import { MERGE_QUIET_MS } from './static-merge';
 import { withEmptyInstanceDraws } from './attribute-instancing';
 import { STATIC_SHADOW_CAMERA_KEY } from './view-cull';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { perfMark } from './perf-marks';
+import { buildingAhead } from './node-builds';
+import { shadowSourceCounts, withShadowSources, type ShadowSourceCounts } from './shadow-source';
 import { threadProfiler } from '@thirdlight/shared';
+import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 
 /**
  * Each map's draw as a span of the page's thread (inside the frame's draw submit, so in its category): three's walk
@@ -64,6 +68,44 @@ const { Fn, If, Discard, float, int, ivec2, positionGeometry, screenCoordinate, 
 
 /** The static map's centre moves in steps of this fraction of the shadow square's half side (it is drawn again at each step). */
 export const STATIC_SHADOW_STEP = 0.5;
+
+/**
+ * The page flag for when the static map is drawn again (diagnostic comparisons): `?staticReach=sphere` a change whose
+ * sphere meets the map's reach, its place along the light on the step's grid (before boxes and the square); `box` a
+ * change whose box (when known) meets the map's reach; by default that, and a change the dynamic square takes no
+ * texels from yet waits for it or for the next drawing.
+ */
+export const STATIC_REACH_URL_PARAM = 'staticReach';
+
+/** What a change must meet to draw the static map again ({@link STATIC_REACH_URL_PARAM}). */
+export type StaticReachMode = 'sphere' | 'box' | 'square';
+
+/** The static reach mode a page's query asks for (anything else: `square`, the default). */
+export function staticReachFromUrl(search: string): StaticReachMode {
+  const v = new URLSearchParams(search).get(STATIC_REACH_URL_PARAM);
+  return v === 'sphere' || v === 'box' ? v : 'square';
+}
+
+/** Metres round the dynamic square a waiting change counts as in it (its box is already grown for what reaches past it). */
+const SQUARE_REACH_PAD_M = 1;
+
+/**
+ * Whether `sphere` (or `box`, when known) meets the side planes of an orthographic shadow `frustum` (planes 0–3:
+ * across the light), grown by `pad` metres: the map's square, whatever the depth.
+ */
+export function meetsSquare(frustum: THREE.Frustum, sphere: THREE.Sphere, box: THREE.Box3 | null, pad: number): boolean {
+  for (let i = 0; i < 4; i += 1) {
+    const plane = frustum.planes[i]!;
+    if (box === null) {
+      if (plane.distanceToPoint(sphere.center) < -sphere.radius - pad) return false;
+      continue;
+    }
+    const n = plane.normal;
+    _eye.set(n.x > 0 ? box.max.x : box.min.x, n.y > 0 ? box.max.y : box.min.y, n.z > 0 ? box.max.z : box.min.z);
+    if (plane.distanceToPoint(_eye) < -pad) return false;
+  }
+  return true;
+}
 
 /** Texels added round the static map beyond the step's reach (the dynamic square's own snapping moves it up to half a texel). */
 const STATIC_SHADOW_PAD_TEXELS = 4;
@@ -124,6 +166,7 @@ interface ShadowNodeLike {
   shadowMap: THREE.RenderTarget | null;
   updateBeforeType: string;
   updateShadow(frame: unknown): void;
+  renderShadow(frame: unknown): void;
   getShadowRenderObjectFunction(renderer: unknown, shadow?: unknown): RenderObjectFn;
   dispose(): void;
 }
@@ -132,6 +175,9 @@ const ShadowNodeBase = THREE.ShadowNode as unknown as new (light: THREE.Object3D
 
 /** One map's pass: three's shadow node, drawing only the static casters or only the others. */
 class PassShadowNode extends ShadowNodeBase {
+  /** Three's own function, and it with each caster's material swapped for its shadow source ({@link withShadowSources}). */
+  private three: RenderObjectFn | null = null;
+  private sourced: RenderObjectFn | null = null;
   private base: RenderObjectFn | null = null;
   private filtered: RenderObjectFn | null = null;
   /** Casters drawn into the map by its last pass. */
@@ -147,9 +193,20 @@ class PassShadowNode extends ShadowNodeBase {
    * frame, and `missed` asks for the static map again.
    */
   staticHolds: ((o: THREE.Object3D) => boolean) | null = null;
+  /**
+   * Whether the static map reaches a caster (its pass shows the hidden ones it reaches; the dynamic pass leaves out a
+   * static one it does not, which casts nowhere in either map). Null: every caster.
+   */
+  staticReach: ((o: THREE.Object3D) => boolean) | null = null;
   missed = false;
+  /** The dynamic pass: static casters it drew because the static map lacks them (waiting for its next drawing). */
+  waiting = 0;
   /** The casters the light's shadow caster mask lets in (null: every caster). */
   casts: ((o: THREE.Object3D) => boolean) | null = null;
+  /** The warm pass's stand-in of the map's target (one texel, the map's formats), made at the first warm. */
+  private warmTarget: THREE.RenderTarget | null = null;
+  /** A warm pass runs: three's own function draws (no bookkeeping), into the stand-in. */
+  private warming = false;
   constructor(
     light: THREE.Object3D,
     shadow: THREE.LightShadow,
@@ -161,7 +218,14 @@ class PassShadowNode extends ShadowNodeBase {
     this.updateBeforeType = NodeUpdateType.NONE;
   }
   override getShadowRenderObjectFunction(renderer: unknown, shadow?: unknown): RenderObjectFn {
-    const base = super.getShadowRenderObjectFunction(renderer, shadow);
+    const three = super.getShadowRenderObjectFunction(renderer, shadow);
+    // The drawn pass and the warm pass both hand three each caster's shadow source: their build keys stay one.
+    if (three !== this.three) {
+      this.three = three;
+      this.sourced = withShadowSources(three, renderer as object);
+    }
+    const base = this.sourced!;
+    if (this.warming) return base;
     if (base !== this.base) {
       const want = this.staticPass;
       this.base = base;
@@ -177,7 +241,9 @@ class PassShadowNode extends ShadowNodeBase {
         const isStatic = isStaticCaster(object);
         if (isStatic !== want) {
           if (!isStatic || this.staticHolds === null || this.staticHolds(object)) return;
+          if (this.staticReach !== null && !this.staticReach(object)) return;
           this.missed = true;
+          this.waiting += 1;
         }
         if (want) this.drawnWith.add(object);
         this.drawn += 1;
@@ -186,21 +252,68 @@ class PassShadowNode extends ShadowNodeBase {
     }
     return this.filtered!;
   }
+  override renderShadow(frame: unknown): void {
+    if (!this.warming || this.warmTarget === null) {
+      super.renderShadow(frame);
+      return;
+    }
+    const { renderer, scene } = frame as { renderer: OwnTargetRenderer & { render(s: THREE.Object3D, c: THREE.Camera): void }; scene: THREE.Scene };
+    drawIntoOwnTarget(renderer, this.warmTarget, () => renderer.render(scene, this.shadow.camera));
+  }
+
+  /**
+   * This map's pass, drawn over `scene` (the held draws alone) into a one-texel stand-in of the map's target: the
+   * same program, pipeline and render context kind as the map's own pass (its target's formats, no outputs, the
+   * map's orthographic camera), so a draw built here builds nothing when the map first draws it. The map is not
+   * written. False: no map yet (nothing to match).
+   */
+  warm(renderer: unknown, scene: THREE.Scene, camera: THREE.Camera): boolean {
+    const map = this.shadowMap;
+    if (map === null) return false;
+    if (this.warmTarget === null) {
+      const t = new THREE.RenderTarget(1, 1, { type: map.texture.type, format: map.texture.format as THREE.PixelFormat, samples: map.samples, depthBuffer: map.depthBuffer, stencilBuffer: map.stencilBuffer, count: map.textures.length });
+      const depth = map.depthTexture;
+      if (depth !== null) {
+        const d = new THREE.DepthTexture(1, 1);
+        d.type = depth.type;
+        d.format = depth.format;
+        t.depthTexture = d;
+      }
+      this.warmTarget = t;
+    }
+    this.warming = true;
+    try {
+      this.updateShadow({ renderer, scene, camera });
+    } finally {
+      this.warming = false;
+    }
+    return true;
+  }
+
   /** Draw the map now (its casters, after the underlay if one is set). */
   draw(frame: unknown): void {
     this.drawn = 0;
+    this.waiting = 0;
     this.underlaid = false;
     this.drawnWith.clear();
     const span = this.staticPass ? STATIC_MAP_SPAN : DYNAMIC_MAP_SPAN;
     threadProfiler.begin(span);
     try {
-      if (this.staticPass) withEmptyInstanceDraws(() => this.updateShadow(frame));
+      const reach = this.staticReach;
+      if (this.staticPass) withEmptyInstanceDraws(() => this.updateShadow(frame), reach ?? undefined);
       else this.updateShadow(frame);
     } finally {
       threadProfiler.end(span);
     }
   }
 
+
+  override dispose(): void {
+    this.warmTarget?.depthTexture?.dispose();
+    this.warmTarget?.dispose();
+    this.warmTarget = null;
+    super.dispose();
+  }
 
   /**
    * The map's render target, for a map no receiver samples (a receiver's
@@ -320,25 +433,47 @@ class ShadowStandIn extends THREE.Object3D {
 export interface StaticRedrawCauses {
   readonly turn: number;
   readonly step: number;
+  /** The steps where the centre moved along the light only (its place across the map unchanged: the map's depth window moved). */
+  readonly stepAlong: number;
+  /** A caster changed: a draw with any of the four parts below, counted once. */
   readonly change: number;
   readonly other: number;
+  /** The parts of `change`. The dynamic pass met a static caster the map does not hold. */
+  readonly missed: number;
+  /** A change reported where it happened lay within the map's reach. */
+  readonly within: number;
+  /** The `within` draws by who reported a change within reach (a draw with two sources counts under both). */
+  readonly withinBy: Readonly<Partial<Record<StaticChangeSource, number>>>;
+  /** A change reported anywhere (the revision moved). */
+  readonly anywhere: number;
+  /** A caster the map holds changed what its shadow wears (material or version), or stopped being static. */
+  readonly look: number;
 }
+
+/** The parts of a caster change (`StaticRedrawCauses`' `missed`, `within`, `anywhere`, `look`). */
+export type StaticChangePart = 'missed' | 'within' | 'anywhere' | 'look';
 
 export interface CachedShadowCounts {
   /** Static and dynamic map draws in the last frame, and since the node was made. */
   readonly static: number;
+  /** Static casters the last dynamic map drew because the static map lacks them (arrived since it was drawn). */
+  readonly waiting: number;
   readonly dynamic: number;
   readonly staticTotal: number;
   readonly dynamicTotal: number;
   /** The static map's draws since the node was made, by cause (a draw with two causes counts under both). */
   readonly staticBy: StaticRedrawCauses;
+  /** The shadow sources casters were drawn from (`shadow-source.ts`): plain and cutout sources made, own materials met. */
+  readonly shadowSources: ShadowSourceCounts;
 }
 
 /** Bits of a static map's pending redraw causes. */
 const CAUSE_TURN = 1;
 const CAUSE_STEP = 2;
-const CAUSE_CHANGE = 4;
 const CAUSE_OTHER = 8;
+const CAUSE_PART: Readonly<Record<StaticChangePart, number>> = { missed: 16, within: 32, anywhere: 64, look: 128 };
+const STATIC_CHANGE_PARTS = Object.keys(CAUSE_PART) as StaticChangePart[];
+const CAUSE_CHANGE = CAUSE_PART.missed | CAUSE_PART.within | CAUSE_PART.anywhere | CAUSE_PART.look;
 
 /**
  * When the static map is drawn again: the centre and light direction it was last placed with, the turn it waits for,
@@ -350,7 +485,11 @@ export class StaticMapSchedule {
   readonly centre = new THREE.Vector3(Number.NaN, 0, 0);
   readonly direction = new THREE.Vector3(Number.NaN, 0, 0);
   private causes = CAUSE_OTHER;
-  private readonly by = { turn: 0, step: 0, change: 0, other: 0 };
+  private readonly by = { turn: 0, step: 0, stepAlong: 0, change: 0, other: 0, missed: 0, within: 0, anywhere: 0, look: 0 };
+  private readonly withinBy: Partial<Record<StaticChangeSource, number>> = {};
+  /** Who reported the pending `within` part, and whether the centre moved across the light since the map was drawn. */
+  private readonly withinFrom = new Set<StaticChangeSource>();
+  private movedAcross = false;
   private cosTurn = 1;
   private readonly tmp = new THREE.Vector3();
 
@@ -364,23 +503,42 @@ export class StaticMapSchedule {
   }
 
   /**
-   * The map's place this frame: `point` snapped to `step` m in the frame of the direction the map keeps until the light
-   * (`direction`, normalized) turns past the turn. True when it moved (placed again, and due).
+   * The map's place this frame: `point` snapped to `step` m across the light, in the frame of the direction the map
+   * keeps until the light (`direction`, normalized) turns past the turn. Along the light the map's place moves nothing
+   * in its texels, only its depth window: it is the point's own whenever the map is placed, and kept until the point
+   * is more than half a step from it (the window's pad); with `alongGrid` it is snapped to the step like the rest (a
+   * diagnostic comparison). True when it moved (placed again, and due).
    */
-  follow(point: THREE.Vector3, direction: THREE.Vector3, step: number): boolean {
+  follow(point: THREE.Vector3, direction: THREE.Vector3, step: number, alongGrid = false): boolean {
     const turned = !(this.direction.dot(direction) >= this.cosTurn);
     if (turned) this.direction.copy(direction);
     const centre = snapToLightGrid(point, this.direction, step, this.tmp);
-    if (!turned && centre.distanceToSquared(this.centre) < 1e-12) return false;
+    // `_x`, `_y` are the light frame's axes across the map and `_z` along it (the snap just set them).
+    const d = _eye.subVectors(centre, this.centre);
+    const across = turned || !(Math.abs(d.dot(_x)) + Math.abs(d.dot(_y)) < 1e-6);
+    if (alongGrid) {
+      if (!turned && centre.distanceToSquared(this.centre) < 1e-12) return false;
+    } else {
+      const along = point.dot(_z);
+      if (!across && Math.abs(along - this.centre.dot(_z)) <= step / 2) return false;
+      centre.addScaledVector(_z, along - centre.dot(_z));
+    }
+    if (across) this.movedAcross = true;
     this.centre.copy(centre);
     // A turn moves the light's frame, so the snapped centre with it: counted as the turn.
     this.causes |= turned ? CAUSE_TURN : CAUSE_STEP;
     return true;
   }
 
-  /** What it shows changed (`change`: a caster came, went or changed; `other`: a new renderer, settings, a disposal). */
-  due(cause: 'change' | 'other'): void {
-    this.causes |= cause === 'change' ? CAUSE_CHANGE : CAUSE_OTHER;
+  /** What it shows changed (a part of a caster change, or `other`: a new renderer, settings, a disposal). */
+  due(cause: StaticChangePart | 'other'): void {
+    this.causes |= cause === 'other' ? CAUSE_OTHER : CAUSE_PART[cause];
+  }
+
+  /** A change within reach reported by `sources` (the `within` part, its sources counted when drawn). */
+  dueWithin(sources: Iterable<StaticChangeSource>): void {
+    this.causes |= CAUSE_PART.within;
+    for (const x of sources) this.withinFrom.add(x);
   }
 
   /** Placed again at the next follow and drawn (the map's size changed: its grid and reach with it). */
@@ -399,15 +557,32 @@ export class StaticMapSchedule {
     const c = this.causes;
     if ((c & CAUSE_TURN) !== 0) this.by.turn += 1;
     if ((c & CAUSE_STEP) !== 0) this.by.step += 1;
+    if ((c & CAUSE_STEP) !== 0 && !this.movedAcross) this.by.stepAlong += 1;
+    for (const x of this.withinFrom) this.withinBy[x] = (this.withinBy[x] ?? 0) + 1;
+    this.withinFrom.clear();
+    this.movedAcross = false;
     if ((c & CAUSE_CHANGE) !== 0) this.by.change += 1;
     if ((c & CAUSE_OTHER) !== 0) this.by.other += 1;
+    for (const part of STATIC_CHANGE_PARTS) if ((c & CAUSE_PART[part]) !== 0) this.by[part] += 1;
     this.causes = 0;
   }
 
   /** The draws so far by cause. */
   drawsBy(): StaticRedrawCauses {
-    return { ...this.by };
+    return { ...this.by, withinBy: { ...this.withinBy } };
   }
+}
+
+/**
+ * The frame's check of the casters the static map was drawn with, each part due on its own (counted apart): the
+ * revision moved since `drawnRevision` (`anywhere`), the dynamic pass met a static caster the map lacks while no hold
+ * is in force (`missed`), a held caster changed what it wears (`look`). The holder walk runs only when nothing else
+ * already draws the map this frame.
+ */
+export function checkStaticCasters(schedule: StaticMapSchedule, revision: StaticShadowRevision, drawnRevision: number, missed: boolean, drawnWith: DrawnCasters): void {
+  if (revision.value !== drawnRevision) schedule.due('anywhere');
+  if (missed && !revision.holding) schedule.due('missed');
+  if (!schedule.pending && drawnWith.changed()) schedule.due('look');
 }
 
 const ShadowBaseNodeBase = THREE.ShadowBaseNode as unknown as new (light: THREE.Light) => {
@@ -415,6 +590,17 @@ const ShadowBaseNodeBase = THREE.ShadowBaseNode as unknown as new (light: THREE.
   setupShadowPosition(builder: unknown): void;
   dispose(): void;
 };
+
+/**
+ * A scene for warm passes: it lists draws as its children without taking them from their parents, and moves none of
+ * their matrices (three walks a pass's scene by its children).
+ */
+function warmSceneOf(): THREE.Scene {
+  const scene = new THREE.Scene();
+  scene.name = 'shadow warm';
+  scene.matrixWorldAutoUpdate = false;
+  return scene;
+}
 
 /** The key light's shadow node (`light.shadow.shadowNode`): a cached static map and a dynamic map, combined. */
 export class CachedShadowNode extends ShadowBaseNodeBase {
@@ -442,14 +628,22 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   private last = { static: 0, dynamic: 0 };
   private totals = { static: 0, dynamic: 0 };
   private readonly tmp = new THREE.Vector3();
+  private readonly reachSphere = new THREE.Sphere();
+  private readonly withinFrom = new Set<StaticChangeSource>();
+  /** What a change reported where it happened must meet to draw the static map ({@link StaticReachMode}). */
+  private readonly reachMode: StaticReachMode;
+  /** The warm passes' scene (the held draws listed as its children, their parents kept) and camera (every layer). */
+  private warmScene: THREE.Scene | null = null;
+  private warmCamera: THREE.Camera | null = null;
 
-  constructor(light: THREE.DirectionalLight, revision: StaticShadowRevision, params: ShadowParams) {
+  constructor(light: THREE.DirectionalLight, revision: StaticShadowRevision, params: ShadowParams, opts: { readonly reach?: StaticReachMode } = {}) {
     super(light);
     this.light = light;
     this.revision = revision;
     this.params = params;
     this.staticSize = staticShadowSize(params);
     this.schedule = new StaticMapSchedule(params.turnDegrees);
+    this.reachMode = opts.reach ?? 'square';
     this.depthPad = params.halfExtent * (STATIC_SHADOW_STEP / 2) + this.staticSize.texel;
     this.updateBeforeType = NodeUpdateType.RENDER;
     this.dynamicLight = new ShadowStandIn('dynamic shadow');
@@ -471,7 +665,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     // A whole number of texels, so the static grid lines up with the dynamic one.
     const texelStep = Math.max(1, Math.round(step / this.staticSize.texel)) * this.staticSize.texel;
     const sc = this.schedule;
-    if (sc.follow(point, direction, texelStep)) this.staticLight.place(sc.centre, sc.direction, this.params.distance + this.depthPad);
+    if (sc.follow(point, direction, texelStep, this.reachMode === 'sphere')) this.staticLight.place(sc.centre, sc.direction, this.params.distance + this.depthPad);
   }
 
   /**
@@ -522,17 +716,77 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
 
   /**
    * Before a frame is drawn (after everything that changes the casters): the last frame's draws are counted,
-   * and a change reported where it happened draws the static map again if it lies within the map's reach.
+   * and a change reported where it happened draws the static map again if it lies within the map's reach and the
+   * dynamic square takes texels there (the static map's rim outside the square is read by nothing until the square
+   * moves over it). The square is placed after this look, so changes within reach are kept, and the frame's draw
+   * ({@link updateBefore}) asks them of the square where it then stands: one under the rim alone waits, asked again
+   * each frame, until the square comes over it or the map is drawn for another cause (a step, as the camera walks on).
    */
   roll(): void {
     this.last = this.counts;
     this.counts = { static: 0, dynamic: 0 };
     const frustum = this.staticLight.shadow.getFrustum();
-    if (this.revision.drain((s) => frustum.intersectsSphere(s))) this.schedule.due('change');
+    const mode = this.reachMode;
+    const reach: ChangeReach = (s, box) => (box !== null && mode !== 'sphere' ? frustum.intersectsBox(box) : frustum.intersectsSphere(s));
+    const later: ChangeReach | undefined = mode !== 'square' ? undefined : () => true;
+    // Static casters that arrived within reach wait (casting through the dynamic map) until they have been quiet a while.
+    if (this.revision.settle(reach, this.revision.now(), MERGE_QUIET_MS)) {
+      this.schedule.dueWithin(['set arrived']);
+      // What the dynamic pass met waiting for the map were the arrivals: they are drawn now.
+      if (this.dynamicNode !== null) this.dynamicNode.missed = false;
+    }
+    const from = this.withinFrom;
+    from.clear();
+    if (this.revision.drain(reach, from, later)) this.schedule.dueWithin(from);
+  }
+
+  /**
+   * Build the programs `objects` (held draws of `frameScene`: a set arriving, a voxel world's shadow stand-ins) take in this
+   * light's shadow passes before a frame draws them: each map's pass drawn over them alone ({@link PassShadowNode.warm}),
+   * shown for it whatever their own `visible` and frustum test say, their matrices as they are. Run in a frame whose
+   * present is held (the precompile gate's shadow group); what it builds is marked ahead. Returns the passes drawn
+   * (0: the maps are not made yet: the first precompile and frame build them).
+   */
+  warmCasters(renderer: unknown, frameScene: THREE.Scene, objects: readonly THREE.Object3D[]): number {
+    const s = this.staticNode;
+    const d = this.dynamicNode;
+    if (s === null || d === null || objects.length === 0) return 0;
+    const scene = (this.warmScene ??= warmSceneOf());
+    // What a draw finds on its scene before its first draw (the culled-instance table a copy set joins, which gives
+    // its geometry the layout its program is keyed by) is the frame's scene's.
+    scene.userData = frameScene.userData;
+    const camera = (this.warmCamera ??= new THREE.Camera());
+    camera.layers.enableAll();
+    (scene as unknown as { children: THREE.Object3D[] }).children = [...objects];
+    const shown: THREE.Object3D[] = [];
+    const framed: THREE.Object3D[] = [];
+    for (const o of objects) {
+      if (!o.visible) {
+        o.visible = true;
+        shown.push(o);
+      }
+      if (o.frustumCulled) {
+        o.frustumCulled = false;
+        framed.push(o);
+      }
+    }
+    let passes = 0;
+    try {
+      buildingAhead(() => {
+        if (s.warm(renderer, scene, camera)) passes += 1;
+        if (d.warm(renderer, scene, camera)) passes += 1;
+      });
+    } finally {
+      for (const o of shown) o.visible = false;
+      for (const o of framed) o.frustumCulled = true;
+      (scene as unknown as { children: THREE.Object3D[] }).children = [];
+      scene.userData = {};
+    }
+    return passes;
   }
 
   diagnostics(): CachedShadowCounts {
-    return { static: this.last.static, dynamic: this.last.dynamic, staticTotal: this.totals.static, dynamicTotal: this.totals.dynamic, staticBy: this.schedule.drawsBy() };
+    return { static: this.last.static, dynamic: this.last.dynamic, waiting: this.dynamicNode?.waiting ?? 0, staticTotal: this.totals.static, dynamicTotal: this.totals.dynamic, staticBy: this.schedule.drawsBy(), shadowSources: shadowSourceCounts() };
   }
 
   setup(builder: N): N {
@@ -542,6 +796,13 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       this.staticNode = s;
       this.dynamicNode = new PassShadowNode(this.dynamicLight, this.dynamicLight.shadow, false);
       this.dynamicNode.staticHolds = (o) => s.drawnWith.has(o);
+      // A self-reporting caster (an instance set's draw) is in the static map's reach while its copies' sphere meets the map's frustum.
+      const reach = (o: THREE.Object3D): boolean => {
+        const sphere = casterSphereOf(o, this.reachSphere);
+        return sphere === null || this.staticLight.shadow.getFrustum().intersectsSphere(sphere);
+      };
+      s.staticReach = reach;
+      this.dynamicNode.staticReach = reach;
       const light = this.light;
       const casts = isLayeredLight(light) ? (o: THREE.Object3D) => castsShadowFor(light, o) : null;
       s.casts = casts;
@@ -557,6 +818,15 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       this.setupShadowPosition(b);
       return d;
     })();
+  }
+
+  /** The kept changes asked of the maps where they stand this frame: one within the static map's reach that the dynamic square takes texels from draws it. */
+  private squareTakes(): void {
+    const frustum = this.staticLight.shadow.getFrustum();
+    const square = this.dynamicLight.shadow.getFrustum();
+    const from = this.withinFrom;
+    from.clear();
+    if (this.revision.meets((sp, box) => (box !== null ? frustum.intersectsBox(box) : frustum.intersectsSphere(sp)) && meetsSquare(square, sp, box, SQUARE_REACH_PAD_M), from)) this.schedule.dueWithin(from);
   }
 
   /** Line the underlay up for this frame: the static texel under each dynamic one, and the depth moved between their ranges. */
@@ -592,13 +862,17 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     // A static caster the map misses is drawn by the dynamic pass meanwhile; while changes are held it waits for their one redraw.
     threadProfiler.begin(STATIC_CHECK_SPAN);
     if (renderer !== this.drawnBy) this.schedule.due('other');
-    else if (this.revision.value !== this.drawnRevision || (d.missed && !this.revision.holding) || s.drawnWith.changed()) this.schedule.due('change');
+    else {
+      if (this.reachMode === 'square' && !this.revision.holding) this.squareTakes();
+      checkStaticCasters(this.schedule, this.revision, this.drawnRevision, d.missed, s.drawnWith);
+    }
     threadProfiler.end(STATIC_CHECK_SPAN);
     d.missed = false;
     if (this.schedule.pending) {
       // The static map drawn again (measurements line it up with the frames: a large map is a GPU frame's worth).
       perfMark('tl:shadow:static');
       s.draw(frame);
+      this.revision.mapDrawn();
       this.drawnRevision = this.revision.value;
       this.drawnBy = renderer;
       this.counts.static += 1;

@@ -94,6 +94,28 @@ slices, the spikes and the profiler's cost; `counters.memory` (the Memory table)
 measurement's state and last result) are optional, so older captures of version 1 still open (without them). A reader refuses another `version` (and says which it reads); a newer
 engine adds a version, never changes this one.
 
+## Captures every minute (no keyboard)
+
+A game page started with `?capture=<seconds>` (whole seconds, at least 10) writes one capture file every window while
+it runs, from its start, with or without the stats overlay. In a desktop build the flag `--tl-capture=<seconds>` puts
+it there ([desktop export, Taking a capture](../guides/desktop-export.md#taking-a-capture)); on the web the page's
+address takes it, and each file is an ordinary download. A bad value writes nothing (the page's console says why).
+
+Each file is the capture above (the profile as it was at the window's end: the last frames of each thread, the
+spikes, the budget) plus `window`:
+
+- `index` (the capture's number in the run), `seconds`, `from` and `to` (the page's wall clock, ms);
+- `intervalMs` (the cap's interval) and `longFrameMs` (that plus 10 ms);
+- `frames`, `meanIntervalMs`, `worstIntervalMs`, `intervalsOver` (over the cap's interval), `intervalsLong` (over
+  `longFrameMs`) and `pageOwnMeanMs` over the whole window; `missedFrames` counts frames the window did not see (0
+  unless the page stalled for seconds);
+- `longFrames`: every interval over `longFrameMs`, with the page frame that ended it (its spans) and the simulation and
+  job frames over it. The one interval in which the page wrote the previous capture has `capture: true`, and
+  `previousCapture` gives when that was and how long writing it took: that frame is the capture's, not the game's.
+
+The page takes in the frames that arrived twice a second (a read of frames only) and keeps only the long ones, so a
+window costs a few small reads a second and one file write at its end.
+
 ## For agents: `tl_diagnostics`
 
 `tl_diagnostics {playSessionId, sections: ["profile"]}` returns the profile's digest (at most 6 KiB): the tier,
