@@ -120,8 +120,9 @@ function stage(shared: boolean, warm?: (d: WarmDraw) => void) {
       const key = shared ? set.shareKey() : null;
       const share = key !== null ? shares.join(`m${model}|${key}`, set.member) : null;
       if (share !== null) set.joinShare(share);
-      // Every set's draws drawn once (as a precompile draws them): each is taken by the table (a shared set at its share's draw).
-      for (const m of share?.meshes ?? set.meshes) m.onBeforeRender(null as never, scene, new THREE.PerspectiveCamera(), m.geometry, pieces[model]!.material, null as never);
+      // Every set's draws drawn once (as a precompile draws them): each is taken by the table (a shared set at its share's
+      // draw; with programs built ahead, not before its share is shown).
+      for (const m of share === null ? set.meshes : warm === undefined ? share.meshes : []) m.onBeforeRender(null as never, scene, new THREE.PerspectiveCamera(), m.geometry, pieces[model]!.material, null as never);
       placed.push({ set, model });
       return set;
     },
@@ -431,6 +432,8 @@ describe('instance sets of one model drawn through its shared rows', () => {
     const drawsShared = (view: readonly THREE.Mesh[]): boolean => view.some((m) => sharedOf(4).includes(m) || sharedOf(5).includes(m));
     // Wanted by their members' culls, yet hidden: nothing of the sets is drawn before the programs are built.
     expect(drawsShared(s.frame(cam))).toBe(false);
+    // Not taken by the table yet, its copies in view are still counted (from its cull).
+    expect([...sets, other].every((set) => set.stats().inView > 0)).toBe(true);
     idle = false;
     warmer.frame();
     // One mesh a program (one material, one layout a model), never a member's own meshes (they draw nothing).

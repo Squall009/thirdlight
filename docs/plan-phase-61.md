@@ -259,7 +259,7 @@ Wrong claims about today's code are corrected in place in §2 and §3 (marked "c
 |---|---|
 | 61.0 | done — three 0.187.0 is npm's latest and the pinned version: nothing to assess; `df -h /` 22 GB free; D1650–D1699 reserved (lead) |
 | 61.1 | done — benches `crowd --variant pool`, `instance-sets --dense [--fly]`, `play-start --cpu-profile`; before in §11; D1650, D1651 opened, 14177a47b |
-| 61.3 | kept (Q7): (797 rows − ~400 shared) × 0.026 ms a row (low) ≈ 10 ms, 14 ms at medium; three's draws stay the larger share (Q11), so "within 3 ms" is not met by it |
+| 61.3 | done — `copy-share.ts`, table shares (`copy-rows.ts`, `copy-rows-share.ts`), select kernel's share fields; shared draws warmed ahead; 6 tests; dense low rows 797 → 654, draws 1,596 + 797 → 1,310 + 654; page ms and shots unverified (GPU contended, §11); D1652, D1653; d62b89141, 2f9958ee3 |
 | 61.4 | tile skip dropped (Q8: the sphere pass 0.016 ms a frame in flight); kept: fixed selection places and the moving view's `cull` work (block loops 0.41–0.47, `instanceEnd` asked a set a frame 0.35, `pickBlockLevels` 0.1 ms) |
 | 61.5 | dropped (Q10): attaching is 1.7 % (low) and 1.0 % (medium) of the over-bound flight time and takes 4 of 118 and 1 of 88 frames under; the arrival costs are three's first render objects (D1651) and the stats read (D1650) |
 | 61.2 | done — `BatchKeyParts.skinned`; `batchKey` leaves the 64 m cell out for skinned members and keys them apart (`K`); `splitsByCell` decides the cell once; key test, 41a333286 |
@@ -326,6 +326,25 @@ The flight's frames over the bound are mostly its steady cost (the view at 150 m
 or kernel rebuild showed. `GpuCopySet.cull` on the moving view is 1.0 ms (low) and 0.92 ms (medium) a frame: its
 block loops 0.41–0.47, `AdapterModels.instanceEnd` asked every set every frame 0.35, `pickBlockLevels` 0.08–0.10,
 the sphere test (`wholeUnneeded`) 0.016. Every set that arrives in flight is `late` (+266 a flight; TOP saw +20 to +90).
+
+**61.3 after (`phase-61` at 2f9958ee3).** Same staging, scope and command, `dense` low. From about 03:30 a play
+session of the production backend (its headless browser) held the host's GPU: the sets-off run's page frame was
+274 ms (1.8 before), 53 frames in the 24 s flight (733 before), and a sets-off shot came back white like the sets-on
+ones. Only counts are comparable; page ms, the flight's frames over the bound and the worst frame are not recorded
+(unverified), nor medium. Data: `dense-on-low-after.json`, `dense-off-low-after.json`.
+
+| dense held sets, low, fixed view | before | after 61.3 |
+|---|---|---|
+| rows / lists / sets in the table | 797 / 101 / 270 | 654 / 82 / 270 |
+| drawn (two-pass colour + shadow); full refreshes | 1,596 + 797; 806 | 1,310 + 654; 663 |
+| objects walked (hidden; set draws) | 6,342 (3,904; 6,243) | 9,441 (7,432; 9,342) |
+| program objects / geometries / uniform buffers | 58 / 1,997 / 4,825 | 76 / 930 / 2,148 |
+| copies in view (frame probe) | 1,355 | 531 (D1653) |
+
+Rows fall 18 %, not the estimated half: of 270 held sets of 130 models few share a model in view. The walk grows by
+the members' hidden own meshes (they stay in the scene). With sharing the scene missed its 30 s ready wait "waiting for
+programs" in 4 of 5 runs, a sharing-off build in 1 of 1 (D1652). Shots: before, the props field (grey blocks on a
+white ground under a pale sky); after, white, as is the sets-off shot of the same hour: nothing seen.
 
 **61.7 after (`phase-61` at 52546eeb4).** Same staging, scope and command (`--pin-quality`); low only. Data:
 `crowd{48,150}-low-after.json`, shots `crowd48-near-{batched,alone}/start.png` (`?skinBatching=off`).
