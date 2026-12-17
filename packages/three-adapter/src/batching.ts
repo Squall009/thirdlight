@@ -128,6 +128,8 @@ export interface BatchKeyParts {
   readonly seeThrough: boolean;
   /** The kind of static surface whose light it reads from the surface cache (surface-cache-read.ts; undefined: none): one draw reads one kind. */
   readonly surfaceRead: number | undefined;
+  /** Skinned from the palette pool: its own program, and it walks with its wearer, so it never splits by world cell. */
+  readonly skinned: boolean;
 }
 
 /** What a batch's draw takes from its members as they are now: whether it casts into the static shadow map, and (a batch made `surfaceSlots`) each static model copy's slot, by which it reads the surface cache. */
@@ -216,6 +218,7 @@ export function batchKeyParts(mesh: THREE.Mesh): BatchKeyParts | null {
     occluder: occluderMarksOf(mesh),
     seeThrough: objectSeeThrough(mesh),
     surfaceRead: mesh.userData[SURFACE_READ_KEY] as number | undefined,
+    skinned: (mesh as THREE.SkinnedMesh).isSkinnedMesh === true,
   };
 }
 
@@ -238,11 +241,20 @@ const keyIdOf = (o: object): number => {
   return id;
 };
 
-/** The group key of a batchable mesh: geometry, material, shadow flags, light layers and (detailed geometry only) the world cell. */
+/**
+ * Whether a group splits by world cell: detailed geometry does, so a view
+ * culls most of a large scene's; a skinned member never does, since a
+ * character crossing a cell would regroup every part it wears.
+ */
+export function splitsByCell(parts: BatchKeyParts, triangles: number, detailedTriangles: number): boolean {
+  return !parts.skinned && triangles >= detailedTriangles;
+}
+
+/** The group key of a batchable mesh: geometry, material, shadow flags, light layers and (detailed geometry not skinned only) the world cell. */
 export function batchKey(parts: BatchKeyParts, worldPosition: readonly [number, number, number] | null, cellSize: number): string {
-  const flags = `${parts.castShadow ? 1 : 0}${parts.receiveShadow ? 1 : 0}${parts.lightLayers === LIGHT_LAYERS_ALL ? '' : `L${parts.lightLayers}`}${parts.localLights === undefined ? '' : `M${parts.localLights}`}${parts.room === undefined ? '' : `R${parts.room}`}${parts.decalLayers === undefined ? '' : `X${parts.decalLayers}`}${parts.decalOrder === null ? '' : `D${parts.decalOrder}`}${parts.occluder === '' ? '' : `O${parts.occluder}`}${parts.seeThrough ? '' : 'S0'}${parts.surfaceRead === undefined ? '' : `C${parts.surfaceRead}`}`;
+  const flags = `${parts.skinned ? 'K' : ''}${parts.castShadow ? 1 : 0}${parts.receiveShadow ? 1 : 0}${parts.lightLayers === LIGHT_LAYERS_ALL ? '' : `L${parts.lightLayers}`}${parts.localLights === undefined ? '' : `M${parts.localLights}`}${parts.room === undefined ? '' : `R${parts.room}`}${parts.decalLayers === undefined ? '' : `X${parts.decalLayers}`}${parts.decalOrder === null ? '' : `D${parts.decalOrder}`}${parts.occluder === '' ? '' : `O${parts.occluder}`}${parts.seeThrough ? '' : 'S0'}${parts.surfaceRead === undefined ? '' : `C${parts.surfaceRead}`}`;
   const base = `${keyIdOf(parts.geometry)}|${keyIdOf(parts.material)}|${flags}`;
-  if (worldPosition === null) return base;
+  if (worldPosition === null || parts.skinned) return base;
   return `${base}|${Math.floor(worldPosition[0] / cellSize)},${Math.floor(worldPosition[1] / cellSize)},${Math.floor(worldPosition[2] / cellSize)}`;
 }
 
@@ -677,7 +689,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       leave(m);
       return;
     }
-    const detailed = trianglesOf(parts.geometry) >= detailedTriangles;
+    const detailed = splitsByCell(parts, trianglesOf(parts.geometry), detailedTriangles);
     if (detailed) {
       cellOf(m);
       pos[0] = m.mesh.matrixWorld.elements[12]!;

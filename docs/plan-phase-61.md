@@ -262,7 +262,8 @@ Wrong claims about today's code are corrected in place in §2 and §3 (marked "c
 | 61.3 | kept (Q7): (797 rows − ~400 shared) × 0.026 ms a row (low) ≈ 10 ms, 14 ms at medium; three's draws stay the larger share (Q11), so "within 3 ms" is not met by it |
 | 61.4 | tile skip dropped (Q8: the sphere pass 0.016 ms a frame in flight); kept: fixed selection places and the moving view's `cull` work (block loops 0.41–0.47, `instanceEnd` asked a set a frame 0.35, `pickBlockLevels` 0.1 ms) |
 | 61.5 | dropped (Q10): attaching is 1.7 % (low) and 1.0 % (medium) of the over-bound flight time and takes 4 of 118 and 1 of 88 frames under; the arrival costs are three's first render objects (D1651) and the stats read (D1650) |
-| 61.2, 61.6–61.9 | not started |
+| 61.2 | done — `BatchKeyParts.skinned`; `batchKey` leaves the 64 m cell out for skinned members and keys them apart (`K`); `splitsByCell` decides the cell once; key test |
+| 61.6–61.9 | not started |
 
 Builder's calls (61.1): the pool crowd's "running" is the rig's walk clip at 1.5× and its second clip group a second
 clip file a rig (`clipsFor`); the dense strip is 3 × 11 tiles of 30 sets (990 sets, 18 copies, models of one level);
