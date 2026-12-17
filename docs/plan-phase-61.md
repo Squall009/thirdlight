@@ -266,7 +266,7 @@ Wrong claims about today's code are corrected in place in §2 and §3 (marked "c
 | 61.6 | done — `skin-palettes.ts` (three-adapter): two halves + frame uniform, bases for life, one range a frame, grown to the binding limit, alone past it, bytes under `sceneObjects`; not drawn yet (61.7); 4 tests on a real skinned GLB |
 | 61.7 | done — pool characters' parts drawn instanced (palette base in float 7, skinned in the listed `setupPosition` hook, group cull by the largest character sphere); alone by reason in `counters()`; warmer kind; `?skinBatching=off`; 4 tests; crowd 150 low 26.2 → 12.4 ms (§11), 52546eeb4 |
 | 61.8 | done — parts `instanced`/`alone`/`aloneBy`/`palettes`, sets `rows`/`shared` in diagnostics, `tl_game_observe` docs and the Profiler tab; the pool's buffer goes with its last character (`sceneObjects` 0 after unload); 3 tests; eb08ba796 |
-| 61.9 | done — crowd 48 batched vs `?skinBatching=off` alternated: even (7.9 vs 6.9–7.7 ms), D1654 opened, no fix; 150 low 11.3–12.1 vs 18.7–22.2 ms, 150/48 1.48×; docs (voxel-engine §6 rows 6–7, animation Cost, instance sets sharing); §11 after table; §8 defaults 1, 2 not built |
+| 61.9 | done — crowd 48 batched vs `?skinBatching=off` alternated: even (7.9 vs 6.9–7.7 ms), D1654 opened, no fix; 150 low 11.3–12.1 vs 18.7–22.2 ms, 150/48 1.48×; docs (voxel-engine §6 rows 6–7, animation Cost, instance sets sharing); §11 after table; §8 defaults 1, 2 not built; cf367d08d |
 
 Builder's calls (61.1): the pool crowd's "running" is the rig's walk clip at 1.5× and its second clip group a second
 clip file a rig (`clipsFor`); the dense strip is 3 × 11 tiles of 30 sets (990 sets, 18 copies, models of one level);
