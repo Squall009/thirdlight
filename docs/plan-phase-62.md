@@ -1,6 +1,6 @@
 # Plan — phase 62: prop sets' shadows, refresh and programs (walking hitches, fixes 1–4)
 
-**Status: PROPOSED 2026-12-17. Reviewed (verdict after §9, binding); waits for the owner's approval.** Written
+**Status: APPROVED by the owner 2026-12-17 with all four defaults. Reviewed (verdict after §9, binding).** Written
 from a read of branch `perf-hitches` at `3ada9fae3` (main at `3cc4a767f`, phase 61 merged and deployed, plus the
 investigation's bench, brief and D1700–D1703). The branch is renamed `phase-62` when the phase starts. The owner chose
 fixes 1–4 of `docs/briefs/perf-hitches-2026-12-17.md` (owner 2026-12-17); fix 5 (fewer set draws) is left out (§12).
