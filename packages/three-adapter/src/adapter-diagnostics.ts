@@ -10,9 +10,10 @@ import { threadProfiler } from '@thirdlight/shared';
 import { INTERACTION_SPAN, type AdapterFrame } from './adapter-frame';
 import type { AdapterParts } from './adapter-parts';
 import type { SceneAdapterDiagnostics } from './adapter-types';
-import type { ModelsRealization } from './models';
+import type { InstanceSetCounters, ModelsRealization } from './models';
 import { INSTANCE_MATRIX_ATTRIBUTE } from './attribute-instancing';
 import { GPU_COPIES_KEY } from './copies-gpu';
+import type { CopyRowsDiagnostics } from './copy-rows';
 import { rendererMemory } from './renderer-factory';
 import { vertexPaintDiagnostics } from './vertex-paint-draw';
 
@@ -63,12 +64,13 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   if (liveRenderer !== null) d.gpu = rendererMemory(liveRenderer);
   const fx = disposed ? null : p.effects.diagnostics();
   if (fx !== null) d.effects = fx;
-  if (!disposed && frame.drawn) drawnDiagnostics(p, d, liveRenderer);
+  const occlusion = disposed ? null : p.occlusion.diagnostics();
+  if (!disposed && frame.drawn) drawnDiagnostics(p, d, liveRenderer, occlusion?.copies ?? null);
   const clusters = disposed ? null : p.clusters.diagnostics();
   if (clusters !== null) d.clusters = clusters;
   if (!disposed) {
     p.level.diagnostics(d);
-    d.occlusion = p.occlusion.diagnostics();
+    d.occlusion = occlusion!;
     p.level.scatter.diagnostics(d);
   }
   const { library, runtime, swaps } = p.materials;
@@ -112,13 +114,23 @@ export function interactionDiagnostics(pressing: { id: string; ease: number }[],
 type InteractionDiagnostics = NonNullable<SceneAdapterDiagnostics['interaction']>;
 
 /** What a drawn frame tells: instanced and batched programs, the view cull, LOD switches. */
-/** The instance sets by how they load (absent: no realization, or it does not tell). */
-const setsOf = (r: ModelsRealization | null): { sets?: ReturnType<NonNullable<ModelsRealization['setCounters']>> } => {
+/**
+ * The instance sets by how they load, with the culled table's rows of stored copies in the last frame and the sets
+ * drawn through their model's shared rows (absent: no realization, or it does not tell; no table: 0 rows, 0 shared).
+ */
+const setsOf = (r: ModelsRealization | null, copies: Pick<CopyRowsDiagnostics, 'rows' | 'shared'> | null): { sets?: InstanceSetsDiagnostics } => {
   const sets = r?.setCounters?.();
-  return sets === undefined ? {} : { sets };
+  return sets === undefined ? {} : { sets: instanceSetsDiagnostics(sets, copies) };
 };
 
-function drawnDiagnostics(p: AdapterParts, d: SceneAdapterDiagnostics, liveRenderer: unknown): void {
+type InstanceSetsDiagnostics = NonNullable<NonNullable<SceneAdapterDiagnostics['lod']>['instances']['sets']>;
+
+/** `lod.instances.sets`: the sets by how they load, the table's rows of stored copies and the sets drawing through shared rows (no table: 0). */
+export function instanceSetsDiagnostics(sets: InstanceSetCounters, copies: Pick<CopyRowsDiagnostics, 'rows' | 'shared'> | null): InstanceSetsDiagnostics {
+  return { ...sets, rows: copies?.rows ?? 0, shared: copies?.shared ?? 0 };
+}
+
+function drawnDiagnostics(p: AdapterParts, d: SceneAdapterDiagnostics, liveRenderer: unknown, copies: Pick<CopyRowsDiagnostics, 'rows' | 'shared'> | null): void {
   const ros = renderObjectsOf(liveRenderer);
   if (ros !== undefined) {
     const meshes = new Set<unknown>();
@@ -142,7 +154,7 @@ function drawnDiagnostics(p: AdapterParts, d: SceneAdapterDiagnostics, liveRende
   }
   d.viewCull = p.viewCull.diagnostics();
   const t = p.graph.lodTuning;
-  d.lod = { bias: t.bias, hysteresis: t.hysteresis, switches: t.switches, copySwitches: t.copySwitches, instances: { ...(p.models.realization?.instanceStats() ?? { copies: 0, inView: 0, byLevel: [], culled: 0, thinned: 0 }), ...setsOf(p.models.realization) } };
+  d.lod = { bias: t.bias, hysteresis: t.hysteresis, switches: t.switches, copySwitches: t.copySwitches, instances: { ...(p.models.realization?.instanceStats() ?? { copies: 0, inView: 0, byLevel: [], culled: 0, thinned: 0 }), ...setsOf(p.models.realization, copies) } };
 }
 
 /** The decal pages, projected and clipped decals (each only when there are decals). */

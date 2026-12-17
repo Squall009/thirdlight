@@ -116,6 +116,22 @@ export interface ProfileCopyRows {
   /** Copies in view and their triangles by the level they draw (index: the level). */
   readonly levels: ReadonlyArray<{ readonly inView: number; readonly triangles: number }>;
   readonly bytes: number;
+  /** Sets drawn through their model's shared rows, and the models those rows are (absent in older captures). */
+  readonly shared?: number;
+  readonly models?: number;
+}
+
+/**
+ * Characters' skinned draws as the profile counts them: characters wearing parts, skinned draws a pass, of them the
+ * batches drawn from the palette pool and the meshes drawn alone (by reason), and the characters on the pool.
+ */
+export interface ProfileParts {
+  readonly characters: number;
+  readonly draws: number;
+  readonly instanced: number;
+  readonly alone: number;
+  readonly aloneBy: Readonly<Record<string, number>>;
+  readonly palettes: number;
 }
 
 /**
@@ -160,6 +176,8 @@ export interface ProfileReport {
     readonly copyRows?: ProfileCopyRows | null;
     /** Ground cover's point sets as rows of the same table (absent in older captures; null: no table). */
     readonly coverRows?: ProfileCoverRows | null;
+    /** Characters' skinned draws (absent in older captures; null: no character wears parts). */
+    readonly parts?: ProfileParts | null;
     /** Bytes resident by memory budget against the tier's table (`page-memory.ts`; absent in older captures). */
     readonly memory?: ProfileMemory;
   };
@@ -489,11 +507,12 @@ export class PageProfile {
     const t = after === undefined ? all : this.threads(after);
     const counterFrames = this.counterFrames();
     const stats = this.sources.stats?.() ?? null;
-    const d = this.sources.diagnostics?.() as { ok?: boolean; diagnostics?: { lod?: { instances?: { copies?: number; inView?: number } }; gpu?: { geometries?: number; textures?: number; programs?: number }; interaction?: { field?: { stamps: number; live: boolean; bytes: number } }; occlusion?: { copies?: (ProfileCopyRows & { cover?: { sets: number; copies: number; rows: number; lists: number; inView: number; drawn: number; triangles: number } }) | null } } } | undefined;
+    const d = this.sources.diagnostics?.() as { ok?: boolean; diagnostics?: { lod?: { instances?: { copies?: number; inView?: number } }; gpu?: { geometries?: number; textures?: number; programs?: number }; interaction?: { field?: { stamps: number; live: boolean; bytes: number } }; parts?: ProfileParts; occlusion?: { copies?: (ProfileCopyRows & { cover?: { sets: number; copies: number; rows: number; lists: number; inView: number; drawn: number; triangles: number } }) | null } } } | undefined;
     const inst = d?.ok === true ? d.diagnostics?.lod?.instances : undefined;
     const gpuMem = d?.ok === true ? d.diagnostics?.gpu : undefined;
     const field = d?.ok === true ? d.diagnostics?.interaction?.field : undefined;
     const rows = d?.ok === true ? d.diagnostics?.occlusion?.copies : undefined;
+    const parts = d?.ok === true ? d.diagnostics?.parts : undefined;
     const voxels = this.sources.voxels?.() ?? null;
     const memory = this.memoryOf(d?.ok === true ? d.diagnostics : undefined);
     const passes = this.sources.gpuPasses?.() ?? null;
@@ -514,8 +533,9 @@ export class PageProfile {
         voxels,
         queues: this.queues,
         interaction: field !== undefined ? { stamps: field.stamps, live: field.live, bytes: field.bytes } : null,
-        copyRows: rows !== undefined && rows !== null ? { sets: rows.sets, copies: rows.copies, rows: rows.rows, lists: rows.lists, inView: rows.inView, listed: rows.listed, drawn: rows.drawn, triangles: rows.triangles, levels: rows.levels, bytes: rows.bytes } : null,
+        copyRows: rows !== undefined && rows !== null ? { sets: rows.sets, copies: rows.copies, rows: rows.rows, lists: rows.lists, inView: rows.inView, listed: rows.listed, drawn: rows.drawn, triangles: rows.triangles, levels: rows.levels, bytes: rows.bytes, ...(rows.shared !== undefined ? { shared: rows.shared } : {}), ...(rows.models !== undefined ? { models: rows.models } : {}) } : null,
         memory,
+        parts: parts !== undefined ? { characters: parts.characters, draws: parts.draws, instanced: parts.instanced, alone: parts.alone, aloneBy: { ...parts.aloneBy }, palettes: parts.palettes } : null,
         coverRows: rows?.cover !== undefined ? { sets: rows.cover.sets, points: rows.cover.copies, rows: rows.cover.rows, lists: rows.cover.lists, inView: rows.cover.inView, drawn: rows.cover.drawn, triangles: rows.cover.triangles } : null,
       },
       gpu: {

@@ -110,7 +110,9 @@ detail. Copies have no ids, colliders or scripts.
   clicked in the view, but the hierarchy and the Inspector still select and
   edit it, and framing it brings it into reach and loads it. Play diagnostics
   `renderer.lod.instances.sets` count the sets (`total`, `tiled`, `held`,
-  `whole`, `late`, and `models` held by tiled sets); the profiler's memory
+  `whole`, `late`, `models` held by tiled sets, the culled table's `rows` of
+  stored copies last frame, and the sets `shared` through their model's rows;
+  the Profiler tab's counters show both); the profiler's memory
   table reads their bytes as `instanceSets` (a reading, never a limit).
 - **Draw end**: in a scene with one voxel world, a set's copies end by their size
   as the world's large plants do: a copy fades out (the last share dithered)

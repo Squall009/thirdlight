@@ -10,6 +10,7 @@ import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { describe, expect, it, vi } from 'vitest';
 import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 
+import { instanceSetsDiagnostics } from './adapter-diagnostics';
 import { buildGpuCopySet, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
 import { COPY_ROW_FLOATS, selectCopy } from './copy-rows-rule';
 import { NO_OUTPUT } from './copy-rows-select';
@@ -268,6 +269,11 @@ describe('instance sets of one model drawn through its shared rows', () => {
     expect(b.sets).toBe(SETS);
     expect(b.shared).toBe(SETS);
     expect(b.models).toBe(MODELS);
+    // As the diagnostics' `lod.instances.sets` tell them: the table's rows and the sets drawing through shared rows.
+    const held = { total: SETS, tiled: 0, held: 0, whole: SETS, late: 0, models: MODELS };
+    expect(instanceSetsDiagnostics(held, b)).toEqual({ ...held, rows: b.rows, shared: SETS });
+    expect(instanceSetsDiagnostics(held, a)).toMatchObject({ rows: a.rows, shared: 0 });
+    expect(instanceSetsDiagnostics(held, null)).toMatchObject({ rows: 0, shared: 0 });
     // Alone: four rows a set listed; shared: four rows a model with a set listed (each model's two levels of two meshes).
     const listedOwn = a.rows / 4;
     expect(listedOwn).toBeGreaterThanOrEqual(30);

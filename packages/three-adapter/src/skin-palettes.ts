@@ -88,6 +88,16 @@ export function noteGroupBind(mesh: THREE.SkinnedMesh): void {
   if (!groupBinds.has(mesh.geometry)) groupBinds.set(mesh.geometry, mesh.bindMatrix.clone());
 }
 
+/** The pool buffer's name (a GPU capture's label). */
+const PALETTES_NAME = 'tl-skin-palettes';
+
+/** The pool's buffer while no character is on it (a binding is never empty). */
+function standInBuffer(): StorageBufferAttribute {
+  const b = new StorageBufferAttribute(new Float32Array(4), 4);
+  b.name = PALETTES_NAME;
+  return b;
+}
+
 export class SkinPalettes {
   private readonly alloc: RangeAllocator;
   private readonly characters = new Map<THREE.Skeleton, PoolCharacter>();
@@ -119,8 +129,7 @@ export class SkinPalettes {
     this.alloc = new RangeAllocator(Math.min(FIRST_MATRICES, Math.max(1, limit)));
     this.alloc.limit = limit;
     // A stand-in until the first character comes (a binding is never empty).
-    this.buffer = new StorageBufferAttribute(new Float32Array(4), 4);
-    this.buffer.name = 'tl-skin-palettes';
+    this.buffer = standInBuffer();
     this.nodes = { palettes: TSL.storage(this.buffer, 'vec4', 1).toReadOnly(), frame: TSL.uniform(0, 'uint') };
     this.offBytes = residentBytes.register('sceneObjects', () => this.bytes());
   }
@@ -168,6 +177,17 @@ export class SkinPalettes {
     if (c === undefined) return;
     this.characters.delete(skeleton);
     this.alloc.release(c.base, c.matrices);
+    // The last one gone (a scene unloaded): the buffer goes with it (its bytes read 0), made again for the next to come.
+    if (this.characters.size === 0 && this.perHalf > 0) this.empty();
+  }
+
+  /** Back to the stand-in buffer (no character on the pool). */
+  private empty(): void {
+    this.perHalf = 0;
+    this.buffer = standInBuffer();
+    this.nodes.palettes.value = this.buffer;
+    this.nodes.frame.value = this.half;
+    this.grownSinceUpload = false;
   }
 
   /**
@@ -235,7 +255,7 @@ export class SkinPalettes {
     }
     this.perHalf = perHalf;
     this.buffer = new StorageBufferAttribute(next, 4);
-    this.buffer.name = 'tl-skin-palettes';
+    this.buffer.name = PALETTES_NAME;
     this.nodes.palettes.value = this.buffer;
     this.nodes.frame.value = this.perHalf * 2 + this.half;
     this.grownSinceUpload = true;

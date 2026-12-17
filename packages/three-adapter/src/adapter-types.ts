@@ -373,7 +373,11 @@ export interface SceneAdapterDiagnostics {
    *  dispose). Counters only: no paths, tokens, asset IDs or byte lengths.
    */
   models?: SceneAdapterModelsDiagnostics;
-  /** The parts characters wear (counters) and the parts that could not be worn (at most 16); ABSENT while no character wears or failed a part. */
+  /**
+   * The parts characters wear (counters: of the skinned `draws`, `instanced` batches drawn from the palette pool and
+   * meshes drawn `alone` by reason in `aloneBy`; `palettes` characters on the pool) and the parts that could not be
+   * worn (at most 16); ABSENT while no character wears or failed a part.
+   */
   parts?: import('./character-parts').CharacterPartsCounters & { readonly failures: readonly { readonly assetId: string; readonly code: string; readonly message: string }[] };
   /** The renderer's live GPU resources (three's `renderer.info`); ABSENT
    *  until a renderer exists. Flat counts while a scene runs — growth means
@@ -398,9 +402,11 @@ export interface SceneAdapterDiagnostics {
   /**
    * Levels of detail: the project's bias and hysteresis, the placed models' LODs and the instance-set copies that
    * changed level in the last frame, and the copies by what they draw (`instances`: the view's copies, those at
-   * each level, culled past their size, thinned by distance); ABSENT before the first drawn frame.
+   * each level, culled past their size, thinned by distance; `sets`: the sets by how they load, the culled table's
+   * rows of stored copies last frame and the sets drawn through their model's shared rows); ABSENT before the first
+   * drawn frame.
    */
-  lod?: { bias: number; hysteresis: number; switches: number; copySwitches: number; instances: InstanceSetStats & { readonly sets?: import('./models').InstanceSetCounters } };
+  lod?: { bias: number; hysteresis: number; switches: number; copySwitches: number; instances: InstanceSetStats & { readonly sets?: import('./models').InstanceSetCounters & { readonly rows: number; readonly shared: number } } };
   /**
    * The render settings and dynamic resolution's state; `upscale` is `taau` where the temporal upscale draws;
    * `internal`: the scene pass's size in pixels (null: drawn without a post pipeline); `taauHolding`: the temporal

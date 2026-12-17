@@ -22,8 +22,8 @@ import * as THREE from 'three';
 import { mrt, output, velocity } from 'three/tsl';
 import { MeshStandardNodeMaterial, NodeMaterial } from 'three/webgpu';
 import { createResourceManager } from '@thirdlight/runtime';
-import { mulberry32 } from '@thirdlight/shared';
-import { createModelsRealization, groupBindOf, SKIN_DRAW_KEY, SKIN_POOL_KEY, skinnedFromPool, SkinPalettes, type ModelsRealization, type SceneAdapterModelAsset } from '@thirdlight/three-adapter';
+import { mulberry32, residentBytes } from '@thirdlight/shared';
+import { createModelsRealization, partsDiagnostics, groupBindOf, SKIN_DRAW_KEY, SKIN_POOL_KEY, skinnedFromPool, SkinPalettes, type ModelsRealization, type SceneAdapterModelAsset } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { describe, expect, it } from 'vitest';
 
@@ -81,12 +81,12 @@ interface World {
   readonly ids: string[];
 }
 
-async function world(o: { pool: boolean; count?: number } = { pool: true }): Promise<World> {
+async function world(o: { pool: boolean | SkinPalettes; count?: number } = { pool: true }): Promise<World> {
   const count = o.count ?? COUNT;
   const scene = new THREE.Scene();
   const viewCull = new ViewCuller();
   const batcher = createAutoBatcher(scene, { merging: 'off', viewCull });
-  const pool = o.pool ? new SkinPalettes() : null;
+  const pool = o.pool === true ? new SkinPalettes() : o.pool === false ? null : o.pool;
   const ids = Array.from({ length: count }, (_, i) => `c${i}`);
   const holders = new Map<string, THREE.Group>();
   const rows: SceneAdapterModelAsset[] = [
@@ -418,5 +418,36 @@ describe('characters drawn instanced from the palette pool', () => {
     for (const b of [colour, shadow, culled]) expect(count(before, b.vertex)).toBe(0);
     w.r.dispose();
     w.batcher.dispose();
+  });
+
+  it('names its counters in the diagnostics; the pool\'s bytes read under sceneObjects rise with characters and are 0 once they are unloaded', async () => {
+    const before = residentBytes.read().sceneObjects ?? 0;
+    const pool = new SkinPalettes();
+    const camera = viewCamera();
+    const few = await world({ pool, count: 24 });
+    frame(few, camera);
+    const d = partsDiagnostics(few.r)!;
+    const c = few.r.partsCounters();
+    expect(d).toMatchObject({ characters: 24, instanced: c.instanced, alone: c.alone, aloneBy: c.aloneBy, palettes: 24, draws: c.instanced + c.alone });
+    expect(d.instanced).toBeGreaterThan(0);
+    const fewBytes = (residentBytes.read().sceneObjects ?? 0) - before;
+    expect(fewBytes).toBe(pool.bytes());
+    expect(fewBytes).toBeGreaterThan(0);
+    // More characters on the same pool: more bytes.
+    const many = await world({ pool, count: COUNT });
+    frame(many, camera);
+    // `palettes` counts the pool's characters (one pool a page: here both realizations').
+    expect(partsDiagnostics(many.r)).toMatchObject({ characters: COUNT, palettes: 24 + COUNT });
+    expect((residentBytes.read().sceneObjects ?? 0) - before).toBeGreaterThan(fewBytes);
+    // Unloaded: the characters leave the pool and its buffer goes with the last of them (the pool itself stays).
+    many.r.dispose();
+    many.batcher.dispose();
+    expect(pool.counts().characters).toBe(24);
+    few.r.dispose();
+    few.batcher.dispose();
+    expect(pool.counts().characters).toBe(0);
+    expect(pool.bytes()).toBe(0);
+    expect((residentBytes.read().sceneObjects ?? 0) - before).toBe(0);
+    pool.dispose();
   });
 });

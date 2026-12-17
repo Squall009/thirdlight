@@ -200,7 +200,11 @@ be placed in the same scene.
   cull size to keep a crowd's cost down.
 - **Observing**: `tl_game_observe` reports `parts` (characters, parts worn
   and drawn by level, still loading, culled, skeleton updates and draws a
-  frame, and failures with their codes).
+  frame: of them `instanced` (batches drawn from the palette pool) and `alone`
+  with `aloneBy` naming why, `palettes` (characters on the pool), and failures
+  with their codes); `tl_diagnostics` reports the same block, and the
+  Profiler tab's counters a row of it. The pool's bytes read under
+  `sceneObjects` in the profiler's memory table.
 
 ## Sockets (objects on model nodes)
 
