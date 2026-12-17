@@ -8,7 +8,7 @@ forgotten when the import releases the world (`voxel-worlds.ts` release: `farPau
 
 | Row | What | State |
 |---|---|---|
-| 10.1 | A far-work pause stays until resumed: a release, an import (heightmap or any whole-world write), a rename (moves with the world) keep it; a delete drops it. Paused: no whole far build, no far follow of writes, no fine bake. Resumed: one whole far build when the cache is stale, equal to one built from scratch | open |
+| 10.1 | A far-work pause stays until resumed: a release, an import (heightmap or any whole-world write), a rename (moves with the world) keep it; a delete drops it. Paused: no whole far build, no far follow of writes, no fine bake. Resumed: one whole far build when the cache is stale, equal to one built from scratch | done — pause kept by release/import, moved by rename, dropped by delete/project close; writes answer stale, no follow/build/fine bake; resume builds once, equal to scratch (voxel-far-pause.test.ts 2/2), COMMIT |
 
 Rules (lead's defaults; no format change):
 - The pause is held by the backend in memory, keyed by the world (project + name), not by the loaded world's
@@ -23,3 +23,5 @@ Rules (lead's defaults; no format change):
   or the far cache's digest). A release (close and reopen the world) keeps the pause.
 
 ## Internal calls
+
+- 10.1: pausing also drops the follow's gathered, not yet started changes (the cache stays behind and resume builds it whole); `release(projectId, name, gone)` takes a flag the delete paths set, rather than a new method.

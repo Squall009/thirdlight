@@ -192,6 +192,9 @@ interface FarRebuildInput {
 }
 
 /** Why a far read is answered `far_cache_building`: why the cache is stale, the region columns written, paused or not. */
+/** What a write answers of the far cache while the world's far work is paused. */
+const FAR_PAUSED_STALE = 'far work is paused: the far cache is built whole once it is resumed';
+
 function farBuildingWords(w: OpenWorld, stale: string, paused: boolean): string {
   const written = farColumnsWritten(farCacheBuildDir(w.farDir));
   return `voxel world ${w.name}'s far cache is being built (${stale}; ${written} region columns written${paused ? '; paused: resume it to go on' : ''}); ask again shortly`;
@@ -217,7 +220,11 @@ export class VoxelWorlds {
   private readonly fineBakes = new Map<string, FineBake>();
   /** Worlds whose last fine bake failed, with why (keyed as {@link fineBakes}): not started again by a far read. */
   private readonly fineFailed = new Map<string, string>();
-  /** Worlds whose far work the editor paused: their whole far build and their fine bake (keyed as {@link fineBakes}). */
+  /**
+   * Worlds whose far work the editor or a script paused: their whole far build, the far follow of their writes and
+   * their fine bake (keyed as {@link fineBakes}: project and world name). Held in memory only, so a build's releases
+   * (an import, a rename) keep it; a rename moves it, a delete or the project's close drops it, a restart forgets it.
+   */
   private readonly farPaused = new Set<string>();
   /** Per project, the bake level each world its scenes name asks, as last seen ({@link scenesChanged}). */
   private readonly bakeAsked = new Map<string, Map<string, number>>();
@@ -553,6 +560,8 @@ export class VoxelWorlds {
     if (fine !== undefined) fine.stopped = true;
     const build = this.farBuilds.get(key);
     if (build !== undefined) stopFarBuild(build.stop);
+    // Changes gathered and not built yet are not followed: the cache stays behind and resume builds it whole.
+    this.farGather.drop(key);
     if (action === 'cancel') {
       await build?.done.catch(() => undefined);
       await queued(w, () => Promise.resolve(rmSync(farCacheBuildDir(w.farDir), { recursive: true, force: true })));
@@ -591,7 +600,7 @@ export class VoxelWorlds {
     const had = this.fineBakes.get(key);
     if (had !== undefined) return had.done;
     const level = this.wantedBake(w);
-    if (level >= FAR_MIN_LEVEL) return Promise.resolve();
+    if (level >= FAR_MIN_LEVEL || this.farPaused.has(key)) return Promise.resolve();
     const job: FineBake = { level, changed: [], done: Promise.resolve(), stopped: false };
     const drop = (): void => {
       if (this.fineBakes.get(key) === job) this.fineBakes.delete(key);
@@ -694,8 +703,10 @@ export class VoxelWorlds {
       for (const [cx, cy, cz] of chunks) build.changed.set(`${cx},${cy},${cz}`, { cx, cy, cz });
       return { stale: 'the far cache is being built; this change is built into it when it lands' };
     }
-    // Changes gathered and not built yet: the cache is still at the revision the first of them found.
     const key = worldKey(w);
+    // Paused: the cache is left behind (stale by its revision) and built whole once on resume.
+    if (this.farPaused.has(key)) return { stale: FAR_PAUSED_STALE };
+    // Changes gathered and not built yet: the cache is still at the revision the first of them found.
     const base = this.farGather.before(key) ?? before;
     // A rebuild under way found the cache current when it began, and the revision it writes is not this change's
     // base: what is gathered now is built on what it wrote, once it lands.
@@ -1798,11 +1809,13 @@ export class VoxelWorlds {
    * far rebuild following them are waited for (bounded by a stroke). A whole far cache build is not (it may take
    * minutes, and its worker cannot be stopped part way): it is cancelled, so it lands nowhere and removes what it
    * wrote, and a later build into the same folder waits for it to end; a fine bake is stopped at its next column,
-   * which lands nowhere either. Then the world is closed and everything this process kept of it by name is dropped.
+   * which lands nowhere either. Then the world is closed and everything this process kept of it by name is dropped,
+   * except a far-work pause: a scripted build's import or rename releases the world, and its pause holds through
+   * them (`gone`: the world is deleted, and its pause goes too).
    * A read meanwhile may open it again; the caller moves the folder in the same tick as this answers, and a read
    * that opened it then finds no files and is answered so.
    */
-  async release(projectId: string, name: string): Promise<void> {
+  async release(projectId: string, name: string, gone = false): Promise<void> {
     const key = `${projectId}\u0000${name}`;
     const projectDir = this.opts.projectDir(projectId);
     const w = this.worlds.openNow(projectId, name);
@@ -1830,7 +1843,7 @@ export class VoxelWorlds {
     this.farFollowing.delete(key);
     this.gridsGiven.delete(key);
     this.fineFailed.delete(key);
-    this.farPaused.delete(key);
+    if (gone) this.farPaused.delete(key);
   }
 
   /** Resolves once every far build cancelled by a rename or a delete has ended (its worker done, its folder removed). */
@@ -1838,8 +1851,12 @@ export class VoxelWorlds {
     while (this.farDraining.size > 0) await Promise.all(this.farDraining.values());
   }
 
-  /** A world renamed: what this process last saw its scenes ask of it (bake level, sea) is kept under the new name, so the rename starts no bake and rewrites no sea. */
+  /**
+   * A world renamed: what this process last saw its scenes ask of it (bake level, sea) is kept under the new name, so
+   * the rename starts no bake and rewrites no sea; a far-work pause moves with it.
+   */
   renamed(projectId: string, from: string, to: string): void {
+    if (this.farPaused.delete(worldKey({ projectId, name: from }))) this.farPaused.add(worldKey({ projectId, name: to }));
     for (const asked of [this.bakeAsked.get(projectId), this.seaAsked.get(projectId)] as Array<Map<string, unknown> | undefined>) {
       if (asked === undefined || !asked.has(from)) continue;
       asked.set(to, asked.get(from));
@@ -1857,5 +1874,6 @@ export class VoxelWorlds {
     this.worlds.close(projectId);
     if (projectId === undefined) this.bakeAsked.clear();
     else this.bakeAsked.delete(projectId);
+    for (const key of [...this.farPaused]) if (projectId === undefined || key.startsWith(worldKey({ projectId, name: '' }))) this.farPaused.delete(key);
   }
 }

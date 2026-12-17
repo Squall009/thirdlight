@@ -210,7 +210,13 @@ on the backend's bake threads (up to four). The far bake route
 (`POST …/voxels/<world>/far/bake`) pauses a whole far build as well as a finer
 bake (`{"run": false}`: its columns stay), resumes it (`{"run": true}`: it goes
 on from them) or cancels it (`{"cancel": true}`: the build stops and its folder
-is removed; it stays paused until resumed). The editor shows these buttons for
+is removed; it stays paused until resumed). Paused, the far cache does not
+follow the world's writes either (each write answers it stale), and the pause
+holds through a scripted build: imports, other whole-world writes and
+`renameVoxelWorld` keep it (a rename moves it to the new name); deleting the
+world or closing the project drops it. Resumed, a stale cache is built whole
+once. The pause is held in the backend's memory only: a backend restart forgets
+it. The editor shows these buttons for
 the finer bake only. While a build runs, the far route's answer names how many
 region columns are written and whether it is paused. The column files add
 about a fifth to the cache's size and are never shipped.
