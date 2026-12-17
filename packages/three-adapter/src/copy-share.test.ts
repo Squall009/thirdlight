@@ -16,10 +16,12 @@ import { NO_OUTPUT, SELECTION_U32 } from './copy-rows-select';
 import { ModelShares } from './copy-share';
 import { LodTuning } from './lod-switch';
 import { InstanceOcclusion } from './occlusion-instances';
-import { meshesBelow, ProgramWarmer, type WarmDraw } from './program-warmer';
+import { meshesBelow, ProgramWarmer, programKeyOf, type WarmDraw } from './program-warmer';
+import { RenderGraph } from './render-graph';
 import { wgslRenderer } from './test-wgsl';
 import { ViewCuller } from './view-cull';
 import type { ModelInstance } from './visual';
+import { WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
 
 const MODELS = 30;
 const SETS = 300;
@@ -39,14 +41,14 @@ const pieces = Array.from({ length: MODELS }, (_, k) => {
   };
 });
 
-function template(model: number): ModelInstance {
+function template(model: number, far = 30): ModelInstance {
   const p = pieces[model]!;
   const root = new THREE.Group();
   const lod = new THREE.LOD();
   p.levels.forEach((geoms, i) => {
     const level = new THREE.Group();
     for (const g of geoms) level.add(new THREE.Mesh(g, p.material));
-    lod.addLevel(level, i === 0 ? 0 : 30);
+    lod.addLevel(level, i === 0 ? 0 : far);
   });
   root.add(lod);
   return { glbRoot: root } as unknown as ModelInstance;
@@ -113,8 +115,8 @@ function stage(shared: boolean, warm?: (d: WarmDraw) => void) {
     occ,
     shares,
     placed,
-    add(model: number, floats: Float32Array, options: GpuCopySetOptions = {}, at: THREE.Object3D = holder()): GpuCopySetHandle {
-      const set = buildGpuCopySet(template(model), floats, floats.length / INSTANCE_FLOATS, `set-${placed.length}`, { chunkSize: 32, tuning: TUNING, ...options });
+    add(model: number, floats: Float32Array, options: GpuCopySetOptions = {}, at: THREE.Object3D = holder(), far = 30): GpuCopySetHandle {
+      const set = buildGpuCopySet(template(model, far), floats, floats.length / INSTANCE_FLOATS, `set-${placed.length}`, { chunkSize: 32, tuning: TUNING, ...options });
       at.add(set.group);
       culler.listed(set.group);
       const key = shared ? set.shareKey() : null;
@@ -450,5 +452,106 @@ describe('instance sets of one model drawn through its shared rows', () => {
     sets[0]!.member.leaveShare();
     expect(meshesBelow(sets[0]!.group).length).toBeGreaterThan(0);
     s.occ.dispose();
+  });
+  it('a foliage model\'s shared draws are marked past the wind\'s reach before their programs are built: the first draw builds none of its own', () => {
+    let idle = false;
+    const asked: THREE.Mesh[] = [];
+    const warmer = new ProgramWarmer({ idle: () => idle, want: () => undefined, wantGroups: (g) => void asked.push(...(g.flat() as THREE.Mesh[])), wantBackground: (g) => void asked.push(...(g.flat() as THREE.Mesh[])) });
+    const s = stage(true, (d) => warmer.add(d));
+    // Model 12's material made foliage the wind reaches within 5 m, its far level from 300 m: that level's draws stand still.
+    pieces[12]!.material.userData[WIND_REACH_KEY] = 5;
+    try {
+      const cam = benchCamera();
+      for (let i = 0; i < 3; i += 1) s.add(12, scattered(-20 + i * 15, -60, 8, 60 + i), {}, undefined, 300);
+      s.frame(cam);
+      warmer.frame();
+      expect(asked.length).toBeGreaterThan(0);
+      const keys = asked.map((m) => programKeyOf(m));
+      expect(asked.some((m) => m.geometry.hasAttribute(WIND_STILL_ATTRIBUTE))).toBe(true);
+      idle = true;
+      warmer.frame();
+      s.frame(cam);
+      s.frame(cam);
+      // Drawn now, each with the program it was built with.
+      expect(asked.map((m) => programKeyOf(m))).toEqual(keys);
+    } finally {
+      delete pieces[12]!.material.userData[WIND_REACH_KEY];
+      s.occ.dispose();
+    }
+  });
+
+  it("a set drawing through its share leaves three's walks: its own meshes stay out of the scene (hidden and shown, moved), picked through the share; one leaving comes back", () => {
+    const scene = new THREE.Scene();
+    const graph = new RenderGraph(scene, () => false);
+    const culler = new ViewCuller();
+    graph.setMembership(culler);
+    const renderer = wgslRenderer();
+    (renderer as unknown as { compute: () => void }).compute = () => undefined;
+    const occ = new InstanceOcclusion(renderer, { drawing: 0, firstPass: () => true });
+    occ.attach(scene);
+    const shares = new ModelShares({ place: (root, shown) => (shown ? graph.listStatic(root) : graph.unlistStatic(root)), park: (o, on) => graph.park(o, on), tuningRevision: () => 0 });
+    const sets = [0, 1, 2].map((i) => {
+      graph.addEntity(`s${i}`, null);
+      graph.world.setLocal(`s${i}`, [-20 + i * 20, 0, -10], [0, 0, 0, 1], [1, 1, 1]);
+      const set = buildGpuCopySet(template(6), scattered(0, 0, 10, 40 + i), COPIES, `s${i}`, { chunkSize: 32, tuning: TUNING });
+      graph.nodeFor(`s${i}`)!.add(set.group);
+      set.joinShare(shares.join(`m6|${set.shareKey()}`, set.member));
+      return set;
+    });
+    const cam = benchCamera();
+    const frame = (): THREE.Mesh[] => {
+      graph.update();
+      cam.updateMatrixWorld(true);
+      culler.update(cam);
+      occ.update([], cam, undefined, culler.view);
+      const view: THREE.Mesh[] = [];
+      scene.traverseVisible((o) => void ((o as THREE.Mesh).isMesh === true && view.push(o as THREE.Mesh)));
+      for (const m of view) m.onBeforeRender(null as never, scene, cam, m.geometry, m.material as THREE.Material, null as never);
+      return view;
+    };
+    const own = (set: GpuCopySetHandle): boolean => set.meshes.some((m) => scene.children.includes(m));
+    frame();
+    const view = frame();
+    // Three walks the share's draws alone (one model: its four meshes), none of the sets' own.
+    expect(sets.some(own)).toBe(false);
+    expect(scene.children.length).toBe(4);
+    expect(view.length).toBeGreaterThan(0);
+    expect(view.every((m) => m.userData['__tlSharedRows'] === true)).toBe(true);
+    expect(occ.diagnostics().copies.shared).toBe(3);
+    // Hidden and shown again: listed back out of the walk, still drawn through the share.
+    graph.setHidden(new Set(['s1']));
+    frame();
+    graph.setHidden(new Set());
+    frame();
+    expect(sets.some(own)).toBe(false);
+    expect(scene.children.length).toBe(4);
+    // A ray finds a copy through the share (its own meshes are no target that answers), as the set's.
+    const box = sets[1]!.copyBox(3)!;
+    const top = box.getCenter(new THREE.Vector3()).setY(box.max.y + 5);
+    const hits = new THREE.Raycaster(top, new THREE.Vector3(0, -1, 0)).intersectObjects(graph.pickables(), true).filter((h) => h.object.visible);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.every((h) => h.object === sets[1]!.group)).toBe(true);
+    expect(sets[1]!.copyOf(hits[0]!.object, hits[0]!.instanceId!)).not.toBeNull();
+    // Its entity moved: its parked meshes are placed all the same, and its copies written again where they now stand.
+    graph.world.setLocal('s0', [-26, 0, -4], [0, 0.38268343, 0, 0.92387953], [1.5, 1.5, 1.5]);
+    frame();
+    frame();
+    const sel = selectOnPage({ occ } as unknown as Stage);
+    const moved = sel.emitted.filter((e) => e.sharedAt === Math.min(...sel.emitted.map((x) => x.sharedAt)));
+    expect(moved.length).toBeGreaterThan(0);
+    for (const e of sel.emitted) expect(sharedPlaceOf({ occ } as unknown as Stage, e).distanceTo(e.world)).toBeLessThan(1e-3);
+    const at = new THREE.Vector3().setFromMatrixPosition(sets[0]!.meshes[0]!.matrixWorld);
+    expect(at.distanceTo(new THREE.Vector3(-26, 0, -4))).toBeLessThan(1e-4);
+    // A set leaving the share draws its own meshes: back in the walk.
+    sets[2]!.member.leaveShare();
+    expect(own(sets[2]!)).toBe(true);
+    expect(own(sets[0]!) || own(sets[1]!)).toBe(false);
+    frame();
+    frame();
+    expect(sets[2]!.meshes.some((m) => m.visible)).toBe(true);
+    // The share let go (its last sets leave): every own mesh comes back.
+    shares.dispose();
+    expect(sets.every(own)).toBe(true);
+    occ.dispose();
   });
 });

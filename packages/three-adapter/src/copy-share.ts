@@ -73,6 +73,9 @@ interface SharedDraw {
   windKey: string;
 }
 
+/** The page flag that keeps every instance set on its own rows (`?shareRows=off`: a diagnostic comparison). */
+export const SHARE_ROWS_URL_PARAM = 'shareRows';
+
 /** `mesh.userData[SHARED_ROWS_KEY]`: a model's shared draw (its copies' columns are read as a row draw's). */
 export const SHARED_ROWS_KEY = '__tlSharedRows';
 
@@ -111,6 +114,11 @@ export class ModelShare {
       changed?(root: THREE.Object3D): void;
       /** The last member left: the share is let go. */
       empty(share: ModelShare): void;
+      /**
+       * A member's own mesh leaves three's walks while the share draws for it (true), or comes back (false); picking
+       * and its cull still reach it (absent: it stays in the scene, hidden).
+       */
+      park?(mesh: THREE.Object3D, on: boolean): void;
       /** The LOD tuning's revision (the wind's mark follows it). */
       tuningRevision(): number;
       /** Build the shared draws' programs ahead of their first draw (absent: built when first drawn). */
@@ -203,6 +211,8 @@ export class ModelShare {
       background: true,
       objects: () => held,
       wanted: () => {
+        // Marked past the wind's reach before the precompile sees them (the mark keys their programs).
+        for (const d of this.draws) this.syncWind(d);
         held = oneByProgramKey(this.meshes, programKeyOf, built);
         // Programs another share built already: shown at once.
         if (held.length === 0) show();
@@ -230,13 +240,21 @@ export class ModelShare {
     this.members.add(m);
     this.pending.add(m);
     this.wanted.set(m, new Uint8Array(this.draws.length));
+    this.parkOwn(m, true);
     this.touched();
+  }
+
+  /** `m`'s own meshes out of three's walks (`on`) or back. */
+  private parkOwn(m: ShareMember, on: boolean): void {
+    const park = this.hooks.park;
+    if (park !== undefined) for (const d of m.shareDraws()) park(d.mesh, on);
   }
 
   /** `m` no longer draws through the share (its wants withdrawn); the last one out lets the share go. */
   remove(m: ShareMember): void {
     if (!this.members.delete(m)) return;
     this.pending.delete(m);
+    this.parkOwn(m, false);
     const w = this.wanted.get(m);
     if (w !== undefined) for (let i = 0; i < w.length; i += 1) if (w[i] === 1) this.setWant(i, -1);
     this.wanted.delete(m);
@@ -357,6 +375,7 @@ export class ModelShare {
     this.disposed = true;
     for (const m of [...this.members]) {
       this.members.delete(m);
+      this.parkOwn(m, false);
       m.leaveShare();
     }
     this.hooks.place(this.group, false);

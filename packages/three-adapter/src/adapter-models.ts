@@ -109,8 +109,9 @@ export class AdapterModels {
       onRepainted: (entityId: string) => host.repainted(entityId),
       onAttached: (entityId: string, root: THREE.Object3D) => host.attached(entityId, root),
       // A model's shared draws are a loose object of the scene (no entity of their own).
-      placeShared: (root: THREE.Object3D, shown: boolean) => (shown ? graph.listStatic(root) : graph.unlistStatic(root)),
+      ...(opts.shareRows !== false ? { placeShared: (root: THREE.Object3D, shown: boolean) => (shown ? graph.listStatic(root) : graph.unlistStatic(root)) } : {}),
       sharedChanged: (root: THREE.Object3D) => host.sharedChanged?.(root),
+      parkShared: (mesh: THREE.Object3D, on: boolean) => graph.park(mesh, on),
       ...(host.warm !== undefined ? { warmShared: (d: WarmDraw) => host.warm!(d) } : {}),
       skinPalettes: host.skinPalettes,
       ...(host.drawOf !== undefined ? { drawOf: host.drawOf } : {}),

@@ -211,6 +211,11 @@ export interface SceneAdapterOptions {
    */
   skinBatching?: boolean;
   /**
+   * Instance sets of one model with nothing of their own drawn through the model's shared draws (default true). Off:
+   * each set draws its own rows, as before (`?shareRows=off`, a diagnostic comparison).
+   */
+  shareRows?: boolean;
+  /**
    * Static batching (with `batching` on): the meshes of static objects drawn
    * alone merged per material and world cell (`static-merge.ts`). `load`
    * (default: Play, the export) builds them before the frame is drawn;

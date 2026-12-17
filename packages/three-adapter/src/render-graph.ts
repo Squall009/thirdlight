@@ -52,7 +52,9 @@
  * static cell is parked: it stays listed (the batcher keeps it as a member,
  * picking still finds it through `pickables`) but leaves the scene's
  * children, so three's per-pass walks (matrices, the render list of the view
- * and of every shadow map) skip it.
+ * and of every shadow map) skip it. So is one another draw draws for it
+ * (an instance set drawn through its model's shared draws): parked by its
+ * owner while it is, and listed parked when it comes back into the scene.
  */
 import * as THREE from 'three';
 import { WorldMatrices } from '@thirdlight/runtime';
@@ -61,6 +63,7 @@ import type { BatchMembership } from './batching';
 import { LOD_CULL_LEVEL_KEY, LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY, LOD_OWNER_KEY, LodTuning, pickLodLevel } from './lod-switch';
 import { maxScaleOf } from './view-cull';
 import { castsAnyShadow, isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
+import { DRAWN_ELSEWHERE_KEY } from './program-warmer';
 
 /** Whether three draws an object itself (a mesh, line, points, sprite or a light). */
 export function isDrawable(o: THREE.Object3D): boolean {
@@ -976,8 +979,11 @@ export class RenderGraph {
    */
   private listObject(o: THREE.Object3D): void {
     if (this.inScene.has(o) || this.parked.has(o)) return;
-    this.inScene.set(o, this.scene.children.length);
-    this.scene.children.push(o);
+    if (o.userData[DRAWN_ELSEWHERE_KEY] === true) this.parked.add(o);
+    else {
+      this.inScene.set(o, this.scene.children.length);
+      this.scene.children.push(o);
+    }
     this.membership?.listed(o);
     this.noteStatic(o);
   }
