@@ -257,11 +257,65 @@ Wrong claims about today's code are corrected in place in §2 and §3 (marked "c
 
 | Item | State |
 |---|---|
-| 61.0–61.9 | not started |
+| 61.0 | done — three 0.187.0 is npm's latest and the pinned version: nothing to assess; `df -h /` 22 GB free; D1650–D1699 reserved (lead) |
+| 61.1 | done — benches `crowd --variant pool`, `instance-sets --dense [--fly]`, `play-start --cpu-profile`; before in §11; D1650, D1651 opened |
+| 61.3 | kept (Q7): (797 rows − ~400 shared) × 0.026 ms a row (low) ≈ 10 ms, 14 ms at medium; three's draws stay the larger share (Q11), so "within 3 ms" is not met by it |
+| 61.4 | tile skip dropped (Q8: the sphere pass 0.016 ms a frame in flight); kept: fixed selection places and the moving view's `cull` work (block loops 0.41–0.47, `instanceEnd` asked a set a frame 0.35, `pickBlockLevels` 0.1 ms) |
+| 61.5 | dropped (Q10): attaching is 1.7 % (low) and 1.0 % (medium) of the over-bound flight time and takes 4 of 118 and 1 of 88 frames under; the arrival costs are three's first render objects (D1651) and the stats read (D1650) |
+| 61.2, 61.6–61.9 | not started |
+
+Builder's calls (61.1): the pool crowd's "running" is the rig's walk clip at 1.5× and its second clip group a second
+clip file a rig (`clipsFor`); the dense strip is 3 × 11 tiles of 30 sets (990 sets, 18 copies, models of one level);
+the page splits come from the browser's sampling profiler (no engine counter or span added); rows shared is estimated
+from the held sets' model sharing (1,033 of 2,081 meshes) applied to the shown rows.
 
 ## 11. Results
 
-None yet.
+**61.0 (2026-12-17).** `npm view three version` 0.187.0, the pinned version: no release to assess. `df -h /`: 22 GB
+free of 126. D1650–D1699 reserved for `phase-61` in the audit list.
+
+**61.1 before (`phase-61` at bf894646d + the bench commit).** Staging (10G unit), each run `play-start --plays 1
+--render-cpu 60 --cpu-profile` in an 8G scope, 1280 × 720, 30 Hz cap; medium "unverified on target hardware"; host
+load 4–9 (shared). Page ms: the profiler's page frame, no wrappers; draws a frame over all passes. Data:
+`~/.cache/thirdlight-voxel-bench/p61/` (`crowd{48,150}-{low,medium}.json`, `dense-{on,off}-{low,medium}.json`, the
+flights' `.cpuprofile`).
+
+| crowd (`--variant pool`, 4 rigs, 160 parts) | 48 low | 150 low | 48 medium | 150 medium |
+|---|---|---|---|---|
+| parts `draws` / skeleton updates / culled | 288 / 48 / 0 | 900 / 150 / 0 | 288 / 48 / 0 | 900 / 150 / 0 |
+| draws a frame (colour + shadow), all refreshed in full | 289 + 288 | 901 + 900 | 289 + 288 | 901 + 900 |
+| page ms (draw submit / shadow map / animation poses) | 9.4 (4.5 / 2.9 / 1.1) | 26.2 (11.4 / 8.6 / 4.2) | 8.7 | 36.1 (12.5 / 9.2 / 4.7) |
+
+At 150 low the profile puts 26.5 of 32.8 busy ms (under the profiler) in three's `_renderObjectDirect` (about 15 µs a
+skinned draw a pass), the parts' own work 0.7 ms, no owner cull (none culled). CPU at 150 is 2.8× the 48 bench (W18
+asks 1.5×). GPU time was not read in this before.
+
+| held sets (`--dense`: 270 held of 990, 130 models, fixed view) | low on / off | medium on / off |
+|---|---|---|
+| page ms | 22.5 / 1.8 | 30.7 / 2.1 |
+| rows / lists / sets in the table; copies in view | 797 / 101 / 270; 1,355 | same |
+| objects walked (hidden; set draws) / drawn (two-pass colour + shadow) | 6,342 (3,904; 6,243) / 1,596 + 797 | same |
+| full refreshes / uniform writes / buffer writes | 806 (797 shadow) / 4.1 / 7.9 | 809 / 6.5 / 16.7 |
+| `GpuCopySet.cull` / `InstanceOcclusion.update` (list, run: writeData + writeFloats, writeTable) | 0.32 / 0.83 (0.38, 0.20: 0.07 + 0.12, 0.16) | 0.43 / 0.98 (0.41, 0.26, 0.21) |
+| three's `_renderScene` (with the profiler) | 22.6 of 26.1 busy | 28.8 of 32.8 busy |
+
+So the sets cost 20.7 ms (low) and 28.6 ms (medium), 0.026 and 0.036 ms a row; the page's own per-set work (cull and
+table) is about 1.2 ms of it, three's work on the shown draws the rest (Q11). Sharing a model's rows (1,033 of the
+held 2,081 meshes are distinct) at most halves the draws: about 10 ms back at low, 14 at medium, with sets still
+about 10 ms over the view without them.
+
+| flight (`--dense --fly`: 150 m up, 100 m/s, 2.3 km) | low on / off | medium on / off |
+|---|---|---|
+| page ms mean / worst (first run) | 30.8 / 91.1 · 2.4 / 11.8 | 39.6 / 130 · 2.7 / 15.1 |
+| animation frames over 43.3 ms (profiled run) / worst | 118 of 784 / 183 · 1 (GC) / 44 | 88 of 766 / 197 · 0 |
+| held sets on the way / `late` a flight | 180–360 / +266 | 180–360 / +268 |
+| over-bound time: three's draws / other page / first render objects / GC / attach / programs / parse | 61 / 17 / 8.1 / 4.1 / 1.7 / 2.0 / 0.3 % | 65 / 19 / 8.2 / 2.4 / 1.0 / 1.2 / 0.5 % |
+| over-bound frames left without: attach / all arrival work / + the stats read (D1650) | 114 / 95 / 77 | 87 / 55 / 35 |
+
+The flight's frames over the bound are mostly its steady cost (the view at 150 m holds 180–360 sets); no pool growth
+or kernel rebuild showed. `GpuCopySet.cull` on the moving view is 1.0 ms (low) and 0.92 ms (medium) a frame: its
+block loops 0.41–0.47, `AdapterModels.instanceEnd` asked every set every frame 0.35, `pickBlockLevels` 0.08–0.10,
+the sphere test (`wholeUnneeded`) 0.016. Every set that arrives in flight is `late` (+266 a flight; TOP saw +20 to +90).
 
 ## 12. Left out
 

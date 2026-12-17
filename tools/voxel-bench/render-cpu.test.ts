@@ -89,6 +89,21 @@ describe('the render-CPU capture', () => {
     expect(r._nodes.nodeFrame.updateNode).toBe(ownNodeUpdate);
   });
 
+  it('tags an instance set row draw and counts the set draws the walk met', () => {
+    g.requestAnimationFrame = (f) => void frames.push(f);
+    const r = new FakeRenderer();
+    g.__tlVoxelPlay = { renderer: () => r };
+    expect(startRenderCpu(1)).toBe(true);
+    const row = { type: 'Mesh', children: [], full: false, userData: { __tlCopyRow: {}, tlInstanceSet: true } };
+    const hidden = { type: 'Mesh', children: [], full: false, visible: false, userData: { tlInstanceSet: true } };
+    r._renderScene({ name: 'world', children: [row, { type: 'SkinnedMesh', children: [], full: false }] }, { name: 'eye' });
+    r.drawingPipeline.project(hidden as never);
+    frames.shift()!();
+    const world = summarizeRenderCpu(readRenderCpu()!.frames).passes[0]!;
+    expect(world.walkedSets).toBe(1);
+    expect(world.kinds.map(([k, drawn]) => [k, drawn]).sort()).toEqual([['SkinnedMesh ?', 1], ['set Mesh ?', 1]]);
+  });
+
   it('answers false on a page without a renderer', () => {
     g.requestAnimationFrame = (f) => void frames.push(f);
     g.__tlVoxelPlay = { renderer: () => null };

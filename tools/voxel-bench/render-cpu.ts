@@ -25,10 +25,12 @@ export interface RenderPassCounts {
   bundles: number;
   /** Objects the walk met hidden (`visible` false: left at once, their subtrees with them). */
   walkedHidden: number;
+  /** Objects the walk met that are an instance set's draws (shown or hidden). */
+  walkedSets: number;
 }
 
 /**
- * What one kind of draw (object type and material) cost a pass in a frame: draws, full refreshes, own ms, and the draws
+ * What one kind of draw (object type and material; an instance set's row draw tagged `set`) cost a pass in a frame: draws, full refreshes, own ms, and the draws
  * whose count is indirect (culled on the GPU).
  */
 export type DrawKind = [drawn: number, full: number, ms: number, indirect: number];
@@ -73,7 +75,7 @@ export function startRenderCpu(frames: number): boolean {
   let drew = false;
   type Open = { key: string; counts: RenderPassCounts; t0: number; nested: number };
   const stack: Open[] = [];
-  const zero = (): RenderPassCounts => ({ calls: 0, selfMs: 0, walked: 0, items: 0, drawn: 0, refreshNone: 0, refreshShared: 0, refreshFull: 0, nodeUpdates: 0, uniformWrites: 0, bufferWrites: 0, bundles: 0, walkedHidden: 0 });
+  const zero = (): RenderPassCounts => ({ calls: 0, selfMs: 0, walked: 0, items: 0, drawn: 0, refreshNone: 0, refreshShared: 0, refreshFull: 0, nodeUpdates: 0, uniformWrites: 0, bufferWrites: 0, bundles: 0, walkedHidden: 0, walkedSets: 0 });
   const top = (): RenderPassCounts | null => stack[stack.length - 1]?.counts ?? null;
   const name = (o: unknown): string => {
     const x = o as Obj | null | undefined;
@@ -136,7 +138,10 @@ export function startRenderCpu(frames: number): boolean {
         const ms = performance.now() - t0 - (open.nested - nestedBefore);
         open.counts.drawn += 1;
         const o = a[0] as Obj;
-        const kind = `${String(o['type'])} ${name(a[1])}`;
+        // An instance set's row draw carries its row under this key (three-adapter copy-rows-draw.ts COPY_ROW_KEY;
+        // this function runs in the page, so it is written out).
+        const setRow = (o['userData'] as Obj | undefined)?.['__tlCopyRow'] !== undefined;
+        const kind = `${setRow ? 'set ' : ''}${String(o['type'])} ${name(a[1])}`;
         const k = ((frame.kinds[open.key] ??= {})[kind] ??= [0, 0, 0, 0]);
         k[0] += 1;
         k[1] += open.counts.refreshFull - fullBefore;
@@ -152,6 +157,8 @@ export function startRenderCpu(frames: number): boolean {
       if (c !== null) {
         c.walked += 1;
         if ((a[0] as Obj)['visible'] === false) c.walkedHidden += 1;
+        // An instance set's draws are marked so (three-adapter instancing.ts INSTANCE_SET_KEY, written out).
+        if (((a[0] as Obj)['userData'] as Obj | undefined)?.['tlInstanceSet'] === true) c.walkedSets += 1;
       }
       return base.apply(this, a);
     });
@@ -198,7 +205,7 @@ export type RenderPassSummary = { readonly key: string; readonly kinds: Readonly
 export function summarizeRenderCpu(frames: readonly RenderCpuFrame[], topKinds = 40): { frames: number; total: RenderPassCounts; outside: RenderCpuFrame['outside']; passes: RenderPassSummary[] } {
   const n = Math.max(1, frames.length);
   const keys = new Set(frames.flatMap((f) => Object.keys(f.passes)));
-  const fields = ['calls', 'selfMs', 'walked', 'walkedHidden', 'items', 'drawn', 'refreshNone', 'refreshShared', 'refreshFull', 'nodeUpdates', 'uniformWrites', 'bufferWrites', 'bundles'] as const;
+  const fields = ['calls', 'selfMs', 'walked', 'walkedHidden', 'walkedSets', 'items', 'drawn', 'refreshNone', 'refreshShared', 'refreshFull', 'nodeUpdates', 'uniformWrites', 'bufferWrites', 'bundles'] as const;
   const round = (v: number): number => Math.round(v * 1000) / 1000;
   const mean = (read: (f: RenderCpuFrame) => number): number => round(frames.reduce((a, f) => a + read(f), 0) / n);
   // A pass's draws by kind: draws, full refreshes and own ms a frame, the costliest first.
