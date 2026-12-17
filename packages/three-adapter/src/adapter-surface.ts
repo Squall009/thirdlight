@@ -71,6 +71,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     if (state.disposed) return { ok: true, alreadyDisposed: true };
     state.disposed = true;
     p.afterReady.dispose();
+    p.scenes.dispose();
     channelView?.dispose();
     p.isolation.dispose();
     p.gpuLoad.dispose();

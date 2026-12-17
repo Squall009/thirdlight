@@ -27,6 +27,14 @@
  * on the main thread: a scene's worth at once is a long freeze). One that
  * names none asks for the whole scene's precompile.
  *
+ * Shadow programs: a precompile draws no shadow pass, so the shadow programs
+ * of what is held are built by a real pass of the key light's shadow maps over
+ * those draws alone, in a held frame (`wantShadows`): a voxel world's shadow
+ * stand-ins (`voxel-shadow`, `voxel-depth`), and the casting draws of an
+ * arriving instance set or shared model draw (`copies-shadow`, one a program
+ * key not built yet). Such a draw is shown once its colour and its shadow
+ * programs are built.
+ *
  * After a quality change that changed programs, the scene's other draws
  * (props, cover, effects: the voxel worlds' are compiled first, holding the
  * present) are handed as background draws ({@link hiddenWarmDraw}): hidden
@@ -52,11 +60,34 @@ export function programKeyOf(m: THREE.Mesh): string {
  */
 export const WARM_GROUP_DRAWS = 16;
 
-/** What a held draw is, counted by kind (diagnostics; `voxel-*`: a voxel surface in one pass; `skinned-batch`: characters' parts drawn instanced from the palette pool). */
-export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'skinned-batch' | 'rebuild';
+/**
+ * What a held draw is, counted by kind (diagnostics; `voxel-*`: a voxel surface in one pass; `skinned-batch`:
+ * characters' parts drawn instanced from the palette pool; `copies-shadow`: a held copies draw's shadow programs).
+ */
+export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'copies-shadow' | 'skinned-batch' | 'rebuild';
 
 /** The kinds a held draw may be, in the order diagnostics list them. */
-export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'skinned-batch', 'rebuild']);
+export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'copies-shadow', 'skinned-batch', 'rebuild']);
+
+/**
+ * The page flag for the same-hour comparison: `?warmSetShadows=off` builds held draws' shadow programs at their first
+ * drawn frame and lets an instance set's builds go 10 s after it is let go, as before.
+ */
+export const WARM_SET_SHADOWS_URL_PARAM = 'warmSetShadows';
+
+/** Whether a page's query keeps shadow programs warmed and set builds pinned (anything but `off`). */
+export function warmSetShadowsFromUrl(search: string): boolean {
+  return new URLSearchParams(search).get(WARM_SET_SHADOWS_URL_PARAM) !== 'off';
+}
+
+/** Held draws whose objects are drawn only by shadow passes: built by the shadow warm, never by a colour precompile. */
+const SHADOW_KINDS: ReadonlySet<WarmKind> = new Set<WarmKind>(['voxel-shadow', 'voxel-depth']);
+
+/**
+ * The most draws one shadow group builds: a shadow program is built on the main thread in the held frame (20–34 ms
+ * each, measured on the floor GPU's host), so one a frame keeps each held frame near one frame interval.
+ */
+export const WARM_SHADOW_GROUP_DRAWS = 1;
 
 /** A draw (or a view's set of them) whose programs are built ahead. */
 export interface WarmDraw {
@@ -185,6 +216,8 @@ export interface ProgramWarmerDeps {
   wantGroups?(groups: readonly (readonly THREE.Object3D[])[]): void;
   /** Ask for precompiles of these objects alone, one a group, while frames present (absent: as `wantGroups`). */
   wantBackground?(groups: readonly (readonly THREE.Object3D[])[]): void;
+  /** Ask for these objects' shadow programs, one group a held frame (absent: shadow programs are built at their first draw). */
+  wantShadows?(groups: readonly (readonly THREE.Object3D[])[]): void;
 }
 
 export interface ProgramWarmerStats {
@@ -196,6 +229,8 @@ export interface ProgramWarmerStats {
   /** Objects handed to group precompiles, by kind (a draw without objects counts 1), and the groups asked for. */
   handed: Partial<Record<WarmKind, number>>;
   groups: number;
+  /** Node builds the build keep holds past its keep time for held instance sets' draws (`node-builds.ts` pins; absent: none read). */
+  pinned?: number;
 }
 
 /** Split `objects` into groups of at most `size`. */
@@ -238,6 +273,8 @@ export class ProgramWarmer {
   private warmed = 0;
   private readonly handed: Partial<Record<WarmKind, number>> = {};
   private groups = 0;
+  /** The shadow program keys handed to the shadow warm so far (a copies draw's casting draws hand only new ones). */
+  private readonly shadowBuilt = new Set<string>();
 
   constructor(private readonly deps: ProgramWarmerDeps) {}
 
@@ -265,15 +302,25 @@ export class ProgramWarmer {
       let whole = false;
       const objects: THREE.Object3D[] = [];
       const behind: THREE.Object3D[] = [];
+      const shadows: THREE.Object3D[] = [];
       for (const d of this.fresh) {
         if (!d.alive() || !d.wanted()) continue;
         this.held.push(d);
         const own = this.deps.wantGroups !== undefined ? d.objects?.() : undefined;
         if (own === undefined) whole = true;
-        else (d.background === true && this.deps.wantBackground !== undefined ? behind : objects).push(...own);
+        else if (this.deps.wantShadows !== undefined && d.kind !== undefined && SHADOW_KINDS.has(d.kind)) shadows.push(...own);
+        else {
+          (d.background === true && this.deps.wantBackground !== undefined ? behind : objects).push(...own);
+          if (d.kind === 'copies' && this.deps.wantShadows !== undefined) this.handShadows(own, shadows);
+        }
         if (d.kind !== undefined) this.handed[d.kind] = (this.handed[d.kind] ?? 0) + (own?.length ?? 1);
       }
       this.fresh = [];
+      if (shadows.length > 0) {
+        const groups = groupsOf(shadows, WARM_SHADOW_GROUP_DRAWS);
+        this.groups += groups.length;
+        this.deps.wantShadows!(groups);
+      }
       // A precompile holds the present while it runs: asked for only when something needs it.
       if (whole) this.deps.want();
       if (objects.length > 0) {
@@ -289,6 +336,16 @@ export class ProgramWarmer {
     }
     this.held = this.held.filter((d) => d.alive());
     for (const d of this.held) d.hold();
+  }
+
+  /** A copies draw's casting draws whose shadow programs are not built yet, one a program key, to `out` (counted). */
+  private handShadows(own: readonly THREE.Object3D[], out: THREE.Object3D[]): void {
+    const casting = own.filter((o): o is THREE.Mesh => (o as THREE.Mesh).isMesh === true && o.castShadow);
+    const fresh = oneByProgramKey(casting, programKeyOf, this.shadowBuilt);
+    // Handed once: a group given up on builds at its first draw, as a colour group's does.
+    for (const m of fresh) this.shadowBuilt.add(programKeyOf(m));
+    out.push(...fresh);
+    if (fresh.length > 0) this.handed['copies-shadow'] = (this.handed['copies-shadow'] ?? 0) + fresh.length;
   }
 
   stats(): ProgramWarmerStats {

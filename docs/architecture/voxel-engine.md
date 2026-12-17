@@ -1183,7 +1183,12 @@ not when the camera first reaches it (a world's surfaces in the view, the shadow
 pieces one held draw a program key, its far draws as made, each model an entity shows with every LOD level, ground
 cover and stored copies), and the gate compiles them alone, in groups of at most `WARM_GROUP_DRAWS`, one
 `compileAsync` a group and a frame between, the present held until the last or the one wait (`PRECOMPILE_WAIT_MS`)
-passes; a view does not build its own warm-up. A quality change rekeys as few programs as it can: a sun's shadow map is resized in place
+passes; a view does not build its own warm-up. A precompile draws no shadow pass, so held draws' shadow programs (a
+world's shadow stand-ins; an arriving instance set's casting draws, one a program key) are built by a real pass of the
+key light's two shadow maps over them alone into a one-texel stand-in of each map's target (`CachedShadowNode.warmCasters`),
+one draw a held frame (`WARM_SHADOW_GROUP_DRAWS`), and a set shows once both kinds are built; builds an instance set's
+draws let go are kept past `RELEASED_BUILD_KEEP_MS` by a pin (`node-builds.ts` `pinBuilds`) until a scene is let go
+(`?warmSetShadows=off`: neither). A quality change rekeys as few programs as it can: a sun's shadow map is resized in place
 (`CachedShadowNode.resize`, the light and its id kept: three keys every lit program by its lights' ids), and a
 precompile is asked only when the level changes what programs are built with (`qualityProgramsKey`: lighting tier,
 post, MSAA, AO, contact shadows, reflections, voxel light, occlusion culling, the upscale stage; never a shadow map

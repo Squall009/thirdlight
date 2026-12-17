@@ -15,8 +15,9 @@
  *   these are its programs too.
  * - **Surfaces in the shadow maps** (`voxel-shadow`) and **the plain
  *   casters** (`voxel-depth`, depth only): drawn only by the shadow cameras
- *   (`OFF_VIEW_LAYER`) and held shown in the scene while their precompile
- *   runs, so a shadow pass that renders inside it draws them.
+ *   (`OFF_VIEW_LAYER`); the program warmer builds them by a real pass of the
+ *   key light's shadow maps over them alone (a precompile draws no shadow
+ *   pass), and they are shown in the scene while held.
  * - **Kit pieces** (`kit-piece`): every piece the world's kits can place,
  *   one held piece draw a program key not built yet (a kit's pieces share
  *   its one material, so a kit of forty meshes is a few programs).
@@ -94,7 +95,8 @@ export function voxelSurfaceWarm(src: VoxelSurfaceWarmSource, built: Set<string>
     m.matrixAutoUpdate = false;
     m.frustumCulled = false;
     m.castShadow = pass !== 'colour';
-    m.receiveShadow = pass === 'colour' && src.shadows;
+    // As the chunks it stands for: a surface receives (three keys a shadow pass's program by it too); a plain caster does not.
+    m.receiveShadow = pass !== 'depth' && src.shadows;
     if (pass !== 'colour') m.layers.set(OFF_VIEW_LAYER);
     if (pass !== 'depth') m.userData[VOXEL_SURFACE_KEY] = src.surface;
     src.root.add(m);

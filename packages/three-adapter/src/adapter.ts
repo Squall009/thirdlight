@@ -62,7 +62,9 @@ import { OCCLUSION_ORACLE_KEY, runOcclusionOracle, type OracleOptions } from './
 import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
 import { rebuildPrograms } from './quality-programs';
-import { meshWarmDraw, warmShownModels } from './program-warmer';
+import { meshWarmDraw, warmSetShadowsFromUrl, warmShownModels } from './program-warmer';
+import { pinBuilds } from './node-builds';
+import { INSTANCE_SET_KEY } from './instancing';
 import { ProgramsAfterReady } from './programs-after-ready';
 import { createProbeLightingHost } from './probe-grids';
 import { PageMemory, pageMemoryOptions } from './page-memory-machine';
@@ -282,6 +284,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       surfaceLightNow?.followScenes(followed);
     }, vertexPaint: opts.vertexPaint !== false,
     ownScene: (opts.snapshot.scene as { sceneId?: string }).sceneId,
+    // Instance sets' builds stay while their scenes are loaded: a walk back to props let go builds nothing again.
+    ...(warmSetShadowsFromUrl(pageSearch()) ? { pinBuilds: () => pinBuilds((o) => (o as THREE.Object3D | null)?.userData?.[INSTANCE_SET_KEY] === true) } : {}),
   });
   /** The loaded scenes' lights switched (the most recently loaded scene's directional, ambient and hemisphere light, local ones within the budget). */
   function selectLights(): void {

@@ -15,6 +15,7 @@ import { INSTANCE_MATRIX_ATTRIBUTE } from './attribute-instancing';
 import { GPU_COPIES_KEY } from './copies-gpu';
 import type { CopyRowsDiagnostics } from './copy-rows';
 import { rendererMemory } from './renderer-factory';
+import { buildReuseOf } from './node-builds';
 import { vertexPaintDiagnostics } from './vertex-paint-draw';
 
 type RenderObjects = Iterable<{ object?: THREE.Object3D; geometry?: THREE.BufferGeometry; _nodeBuilderState?: unknown }>;
@@ -45,7 +46,10 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   };
   const pre = p.precompile.diagnostics();
   if (pre !== null) d.precompile = pre;
-  if (!disposed) d.warm = p.level.warmer.stats();
+  if (!disposed) {
+    const pinned = buildReuseOf(p.renderer.current())?.held().pinned;
+    d.warm = { ...p.level.warmer.stats(), ...(pinned !== undefined ? { pinned } : {}) };
+  }
   if (!disposed) d.programsAfterReady = p.afterReady.reading();
   const handle = p.renderer.handle;
   const choice = handle !== null && !disposed ? handle.info() : p.renderer.lastInfo;

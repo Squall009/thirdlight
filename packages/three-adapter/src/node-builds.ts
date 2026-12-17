@@ -14,11 +14,15 @@
  * three would release), so the object made in its place reuses it; one not
  * wanted again in that time is released as three would have.
  *
+ * A build whose last user is a held instance set's draw is kept longer while
+ * a pin asks for it ({@link pinBuilds}: the page's scenes are loaded), so a
+ * walk back to props let go meanwhile builds nothing again.
+ *
  * Marks: every node program built and every render pipeline made, timed
  * (`tl:node-build`, `tl:pipeline`, detail: object, material, ms, and
- * `ahead` when a precompile made it rather than a drawn frame), which the
- * perf harness reads per window to show what still builds (kept bounded:
- * `perf-marks.ts`).
+ * `ahead` when a precompile or a warm pass made it rather than a drawn
+ * frame), which the perf harness reads per window to show what still builds
+ * (kept bounded: `perf-marks.ts`).
  *
  * Private API of the pinned three version (`_nodes`, `_pipelines`), guarded:
  * missing, nothing is installed.
@@ -65,6 +69,22 @@ export interface FrameBuild {
   readonly material: string;
   /** `shadow` (a shadow map's), `override` (another override material's), three's pass id (`backSide`), else `colour`. */
   readonly pass: string;
+}
+
+/** Warm passes running now ({@link buildingAhead}): what they build is built ahead, in a frame that presents nothing. */
+let aheadDepth = 0;
+
+/**
+ * Run `pass`, a real pass drawn only to build its draws' programs in a frame whose present is held (a shadow pass over
+ * held draws alone): what it builds is marked ahead, not as a drawn frame's build.
+ */
+export function buildingAhead<T>(pass: () => T): T {
+  aheadDepth += 1;
+  try {
+    return pass();
+  } finally {
+    aheadDepth -= 1;
+  }
 }
 
 /** Who hears of the node programs a renderer's drawn frames build ({@link listenFrameBuilds}). */
@@ -146,8 +166,9 @@ export function installBuildMarks(renderer: unknown): boolean {
     if (!miss) return getForRender(ro, useAsync);
     const t0 = perf.now();
     const out = getForRender(ro, useAsync);
-    // A precompile builds through three's asynchronous path (it passes a yield); a drawn frame builds without one.
-    const ahead = typeof useAsync === 'function';
+    // A precompile builds through three's asynchronous path (it passes a yield); a warm pass marks itself; a drawn
+    // frame builds without either.
+    const ahead = typeof useAsync === 'function' || aheadDepth > 0;
     perfMark(NODE_BUILD_MARK, detailOf(ro, perf.now() - t0, ahead));
     const heard = ahead ? undefined : frameBuildListeners.get(renderer as object);
     if (heard !== undefined && heard.size > 0) {
@@ -163,26 +184,69 @@ export function installBuildMarks(renderer: unknown): boolean {
     const out = getRenderPipeline(ro, ...rest);
     // A precompile asks for the pipeline with a list its promise goes in (made asynchronously; three's last argument);
     // a drawn frame without.
-    if (pipelines.caches!.size > before) perfMark(PIPELINE_MARK, detailOf(ro, perf.now() - t0, Array.isArray(rest[rest.length - 1])));
+    if (pipelines.caches!.size > before) perfMark(PIPELINE_MARK, detailOf(ro, perf.now() - t0, Array.isArray(rest[rest.length - 1]) || aheadDepth > 0));
     return out;
   };
   return true;
 }
 
+/** A reason to keep what a render object's object used past the keep time ({@link pinBuilds}). */
+type Pin = (object: unknown) => boolean;
+/** The pins in force, asked by every renderer's keep. */
+const pins = new Set<Pin>();
+/** Every renderer's keep: a pin let go starts the keep of what it held, in each. */
+const installedKeeps = new Set<{ unpinned(pin: Pin): void }>();
+
+/**
+ * Keep the builds, pipelines and programs whose last user `keeps` names (the render object's object: a held instance
+ * set's draw) past the keep time, until the returned release (its scenes let go): a walk back to props let go meanwhile
+ * builds nothing. Released, what it kept is kept {@link RELEASED_BUILD_KEEP_MS} more, as if let go then.
+ */
+export function pinBuilds(keeps: (object: unknown) => boolean): () => void {
+  const pin: Pin = (o) => keeps(o);
+  pins.add(pin);
+  return () => {
+    if (!pins.delete(pin)) return;
+    for (const k of installedKeeps) k.unpinned(pin);
+  };
+}
+
+/** The pin in force that keeps what `object` used (null: none). */
+function pinOf(object: unknown): Pin | null {
+  if (object === null || object === undefined) return null;
+  for (const p of pins) if (p(object)) return p;
+  return null;
+}
+
 /** What {@link installBuildReuse} holds (tests, diagnostics). */
 export interface BuildReuse {
-  /** Builds, pipelines and programs held now. */
-  held(): { builds: number; pipelines: number; programs: number };
-  /** Release what was held longer than the keep time (`now`: performance time); called on a timer too. */
+  /** Builds, pipelines and programs held now; `pinned`: the builds of them a pin keeps. */
+  held(): { builds: number; pipelines: number; programs: number; pinned: number };
+  /** Release what was held longer than the keep time and no pin keeps (`now`: performance time); called on a timer too. */
   sweep(now?: number): void;
   /** Release everything held and stop the timer (the renderer is disposed). */
   releaseAll(): void;
 }
 
+/** The keep installed on each renderer (diagnostics). */
+const reuseOf = new WeakMap<object, BuildReuse>();
+
+/** The keep installed on `renderer` (null: none). */
+export function buildReuseOf(renderer: unknown): BuildReuse | null {
+  return typeof renderer === 'object' && renderer !== null ? (reuseOf.get(renderer) ?? null) : null;
+}
+
+/** A held build, pipeline or program: when its hold ends, and the pin that keeps it past that (null: none). */
+interface Held {
+  until: number;
+  pin: Pin | null;
+}
+
 /**
  * Keep a renderer's node builds, pipelines and programs
  * {@link RELEASED_BUILD_KEEP_MS} after their last user went (once per
- * renderer). Returns the holder, or null where the internals are not there.
+ * renderer), longer while a pin keeps them ({@link pinBuilds}). Returns the
+ * holder, or null where the internals are not there.
  */
 export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_BUILD_KEEP_MS, clock: () => number = () => performance.now()): BuildReuse | null {
   const r = renderer as RendererLike;
@@ -190,11 +254,13 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
   if (r === null || r === undefined || r.__tlBuildReuse === true || parts === null) return null;
   const { nodes, pipelines } = parts;
   r.__tlBuildReuse = true;
-  /** Held builds (one use each, the hold) → their cache key and when the hold ends. */
-  const builds = new Map<BuildStateLike, { key: unknown; until: number }>();
-  /** Pipelines and programs three released (none used them) → when they really go. */
-  const heldPipelines = new Map<UsedLike, number>();
-  const heldPrograms = new Map<UsedLike, number>();
+  /** Held builds (one use each, the hold) → their cache key and hold. */
+  const builds = new Map<BuildStateLike, Held & { key: unknown }>();
+  /** Pipelines and programs three released (none used them) → their hold. */
+  const heldPipelines = new Map<UsedLike, Held>();
+  const heldPrograms = new Map<UsedLike, Held>();
+  /** The object whose draw made a pipeline or program (what a pin is asked of when three releases it). */
+  const madeFor = new WeakMap<object, unknown>();
   const releasePipeline = pipelines._releasePipeline.bind(pipelines);
   const releaseProgram = pipelines._releaseProgram.bind(pipelines);
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -210,7 +276,19 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
     state.usedTimes -= 1;
     if (state.usedTimes <= 0 && nodes.nodeBuilderCache!.get(key) === state) nodes.nodeBuilderCache!.delete(key);
   };
+  /** Kept now: within its hold, or by a pin in force. */
+  const kept = (h: Held, now: number): boolean => h.until > now || (h.pin !== null && pins.has(h.pin));
 
+  const getRenderPipeline = pipelines._getRenderPipeline.bind(pipelines);
+  pipelines._getRenderPipeline = (ro: RenderObjectLike, ...rest: unknown[]): unknown => {
+    const out = getRenderPipeline(ro, ...rest) as { vertexProgram?: object; fragmentProgram?: object } | null | undefined;
+    if (typeof out === 'object' && out !== null) {
+      madeFor.set(out, ro.object);
+      if (out.vertexProgram !== undefined && !madeFor.has(out.vertexProgram)) madeFor.set(out.vertexProgram, ro.object);
+      if (out.fragmentProgram !== undefined && !madeFor.has(out.fragmentProgram)) madeFor.set(out.fragmentProgram, ro.object);
+    }
+    return out;
+  };
   const remove = nodes.delete.bind(nodes);
   nodes.delete = (object: object): unknown => {
     const ro = object as RenderObjectLike;
@@ -221,10 +299,13 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
         const held = builds.get(state);
         // Its last user goes (the hold aside): held, or held longer, for one made in its place.
         if (state.usedTimes - (held !== undefined ? 1 : 0) === 1 && nodes.nodeBuilderCache!.get(key) === state) {
-          if (held !== undefined) held.until = clock() + keepMs;
-          else {
+          const pin = pinOf(ro.object);
+          if (held !== undefined) {
+            held.until = clock() + keepMs;
+            held.pin = pin;
+          } else {
             state.usedTimes += 1;
-            builds.set(state, { key, until: clock() + keepMs });
+            builds.set(state, { key, until: clock() + keepMs, pin });
           }
           schedule();
         }
@@ -233,36 +314,52 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
     return remove(object);
   };
   pipelines._releasePipeline = (pipeline: UsedLike): unknown => {
-    heldPipelines.set(pipeline, clock() + keepMs);
+    heldPipelines.set(pipeline, { until: clock() + keepMs, pin: pinOf(madeFor.get(pipeline)) });
     schedule();
     return undefined;
   };
   pipelines._releaseProgram = (program: UsedLike): unknown => {
-    heldPrograms.set(program, clock() + keepMs);
+    heldPrograms.set(program, { until: clock() + keepMs, pin: pinOf(madeFor.get(program)) });
     schedule();
     return undefined;
   };
+  const keep = {
+    unpinned(pin: Pin): void {
+      const until = clock() + keepMs;
+      for (const m of [builds, heldPipelines, heldPrograms] as Map<unknown, Held>[])
+        for (const h of m.values())
+          if (h.pin === pin) {
+            h.pin = null;
+            h.until = Math.max(h.until, until);
+          }
+    },
+  };
+  installedKeeps.add(keep);
 
   const reuse: BuildReuse = {
-    held: () => ({ builds: builds.size, pipelines: heldPipelines.size, programs: heldPrograms.size }),
+    held: () => {
+      let pinned = 0;
+      for (const h of builds.values()) if (h.pin !== null && pins.has(h.pin)) pinned += 1;
+      return { builds: builds.size, pipelines: heldPipelines.size, programs: heldPrograms.size, pinned };
+    },
     sweep(now = clock()): void {
       for (const [state, h] of builds) {
         // Used again meanwhile: the users keep it; the hold ends when it would have.
-        if (h.until > now) continue;
+        if (kept(h, now)) continue;
         builds.delete(state);
         dropBuild(state, h.key);
       }
       // Pipelines before programs (a pipeline's programs are released after it, as three does).
-      for (const [p, until] of heldPipelines) {
+      for (const [p, h] of heldPipelines) {
         if (p.usedTimes > 0) heldPipelines.delete(p);
-        else if (until <= now) {
+        else if (!kept(h, now)) {
           heldPipelines.delete(p);
           releasePipeline(p);
         }
       }
-      for (const [p, until] of heldPrograms) {
+      for (const [p, h] of heldPrograms) {
         if (p.usedTimes > 0) heldPrograms.delete(p);
-        else if (until <= now) {
+        else if (!kept(h, now)) {
           heldPrograms.delete(p);
           releaseProgram(p);
         }
@@ -271,9 +368,12 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
     releaseAll(): void {
       if (timer !== null) clearTimeout(timer);
       timer = null;
+      installedKeeps.delete(keep);
+      for (const m of [builds, heldPipelines, heldPrograms] as Map<unknown, Held>[]) for (const h of m.values()) h.pin = null;
       reuse.sweep(Infinity);
     },
   };
+  reuseOf.set(renderer as object, reuse);
   return reuse;
 }
 

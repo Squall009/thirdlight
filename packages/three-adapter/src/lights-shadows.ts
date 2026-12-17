@@ -177,6 +177,12 @@ export interface SceneLights {
    * light's capability probe (true: this frame is the probe).
    */
   beforeFrame(renderer: { shadowMap: { enabled: boolean; type: THREE.ShadowMapType } }): boolean;
+  /**
+   * Build the programs `objects` (held draws of `scene`) take in the key light's shadow passes now, in a frame whose present is
+   * held ({@link CachedShadowNode.warmCasters}). Returns the passes drawn (0: no key light shadow, or its maps are not
+   * made yet).
+   */
+  warmShadowCasters(renderer: unknown, scene: THREE.Scene, objects: readonly THREE.Object3D[]): number;
   /** The probe frame failed: no light casts a shadow from now on. */
   disableShadows(renderer: { shadowMap: { enabled: boolean } }): void;
   /** The probe frame was not drawn (a precompile held it): it is the next one. */
@@ -574,7 +580,6 @@ function releaseLight(entityId: string): void {
     followCamera: (camera: THREE.Camera): void => void (keyRec !== null && followKeyLight(keyRec, o.scene, camera, keyDirectionOf(keyRec) ?? [0, -1, 0])),
     keyShadowCover: () => (keyRec !== null && !shadowsUnsupported && keyRec.light.castShadow ? keyRec.cover : null),
 
-
     beforeFrame(renderer): boolean {
       // The static casters' changes this frame go to the key light's cached map (none: they are forgotten).
       if (keyRec?.cached != null) keyRec.cached.roll();
@@ -596,6 +601,7 @@ function releaseLight(entityId: string): void {
     },
 
     disableShadows,
+    warmShadowCasters: (renderer, scene, objects) => (shadowState.shadows === 'on' && keyRec?.cached != null && keyRec.light.castShadow ? keyRec.cached.warmCasters(renderer, scene, objects) : 0),
 
     probeAgain(): void {
       shadowProbeDone = false;

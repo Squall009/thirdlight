@@ -29,9 +29,9 @@ import { InteractorView } from './interactors';
 import { SeeThroughView, seeThroughEntitiesOf, type SeeThroughScripted } from './see-through';
 import type { StaticShadowRevision } from './shadow-casters';
 import { SplineView } from './spline-view';
-import { ProgramWarmer } from './program-warmer';
+import { ProgramWarmer, warmSetShadowsFromUrl } from './program-warmer';
 import type { SceneAdapterDiagnostics } from './adapter-types';
-import type { AnyRenderer } from './renderer-factory';
+import { pageSearch, type AnyRenderer } from './renderer-factory';
 import { bothMemberships, type ViewCuller } from './view-cull';
 
 type Mapping = Readonly<Record<string, string>>;
@@ -100,7 +100,13 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   };
   const place = (root: THREE.Object3D, shown: boolean): void => (shown ? graph.listStatic(root) : graph.unlistStatic(root));
   const changed = (): void => opts.onChange?.();
-  const warmer = new ProgramWarmer({ idle: () => d.precompile().idle(), want: () => d.precompile().want(), wantGroups: (g) => d.precompile().wantGroups(g), wantBackground: (g) => d.precompile().wantBackground(g) });
+  const warmer = new ProgramWarmer({
+    idle: () => d.precompile().idle(),
+    want: () => d.precompile().want(),
+    wantGroups: (g) => d.precompile().wantGroups(g),
+    wantBackground: (g) => d.precompile().wantBackground(g),
+    ...(warmSetShadowsFromUrl(pageSearch()) ? { wantShadows: (g: readonly (readonly THREE.Object3D[])[]) => d.precompile().wantShadows(g) } : {}),
+  });
   // Rule scatter: stored copies and ground cover (scatter-host.ts).
   const scatter = createScatterHost({
     template, dress, place,

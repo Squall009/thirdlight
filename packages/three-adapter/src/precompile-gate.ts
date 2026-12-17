@@ -15,6 +15,12 @@
  * the one wait (PRECOMPILE_WAIT_MS from the first group's start), past which
  * the rest are given up on and build at their first draw.
  *
+ * Held draws' shadow programs come as shadow groups: each is built by a real
+ * pass of the key light's shadow maps over the group alone, in a frame whose
+ * present is held (a precompile cannot draw a shadow pass), one group a
+ * frame. No frame presents between two: a held draw shown for its warm
+ * (drawing nothing) would build its shadow program in that frame.
+ *
  * A quality change that changes programs (quality-control.ts) compiles the
  * voxel worlds' draws first, in groups, holding the present (the last picture
  * stays: QUALITY_HOLD_MS is the aim, PRECOMPILE_STALL_MS the cap since the
@@ -36,7 +42,7 @@ import type { Precompile } from './environment-nodes';
  * Why a precompile runs: the first present, a scene (or the shading) that changed since, a group of held draws, a
  * group of the voxel worlds' draws after a quality change (held), or a group built in the background (not held).
  */
-export type PrecompileReason = 'start' | 'scene' | 'group' | 'quality' | 'background';
+export type PrecompileReason = 'start' | 'scene' | 'group' | 'quality' | 'background' | 'shadows';
 
 export interface PrecompileStats {
   runs: number;
@@ -50,10 +56,15 @@ export interface PrecompileStats {
   qualityHoldMs: number;
   qualityHoldsOver: number;
   background: number;
+  /** Shadow groups built (each a real shadow pass over a group of held draws, in a held frame). */
+  shadowGroups: number;
 }
 
 /** A compile of the scene as the frame would draw it, or (`objects`) of those objects alone. */
 export type PrecompileStart = (objects?: readonly THREE.Object3D[]) => Precompile;
+
+/** The shadow passes' programs of `objects` built now (a held frame; done when it returns). */
+export type ShadowWarmStart = (objects: readonly THREE.Object3D[]) => Precompile;
 
 export class PrecompileGate {
   /** Wanted before the next present: the first one, and after a scene attached (or a new renderer). */
@@ -74,7 +85,9 @@ export class PrecompileGate {
   private qualitySince: number | null = null;
   /** Groups built while frames present, one at a time. */
   private background: (readonly THREE.Object3D[])[] = [];
-  private readonly counts: PrecompileStats = { runs: 0, failed: 0, gaveUp: 0, lastMs: 0, groups: 0, qualityHolds: 0, qualityHoldMs: 0, qualityHoldsOver: 0, background: 0 };
+  /** Shadow groups still to build, one a held frame. */
+  private shadows: (readonly THREE.Object3D[])[] = [];
+  private readonly counts: PrecompileStats = { runs: 0, failed: 0, gaveUp: 0, lastMs: 0, groups: 0, qualityHolds: 0, qualityHoldMs: 0, qualityHoldsOver: 0, background: 0, shadowGroups: 0 };
 
   /** @param disposed whether the adapter is gone (a compile settling after that counts nothing). */
   constructor(private readonly disposed: () => boolean) {}
@@ -107,6 +120,11 @@ export class PrecompileGate {
     for (const g of groups) if (g.length > 0) this.background.push(g);
   }
 
+  /** Build these groups' shadow programs, each by a real shadow pass over it alone in a held frame. */
+  wantShadows(groups: readonly (readonly THREE.Object3D[])[]): void {
+    for (const g of groups) if (g.length > 0) this.shadows.push(g);
+  }
+
   /** A new renderer (a lost device): what ran is let go and its first present waits as the first one did. */
   restart(): void {
     this.startCompiled = false;
@@ -116,11 +134,12 @@ export class PrecompileGate {
     this.world = [];
     this.qualitySince = null;
     this.background = [];
+    this.shadows = [];
   }
 
   /** Nothing wanted, no group waiting and nothing running. */
   idle(): boolean {
-    return this.wanted === null && this.run === null && this.groups.length === 0 && this.world.length === 0 && this.background.length === 0;
+    return this.wanted === null && this.run === null && this.groups.length === 0 && this.world.length === 0 && this.background.length === 0 && this.shadows.length === 0;
   }
 
   /** A precompile that holds the present runs now (frames that are not captures are skipped). */
@@ -166,9 +185,9 @@ export class PrecompileGate {
    * Whether this frame waits for a precompile, starting one when it is wanted.
    * `startHeld`: the first present still waits for the start scenes' content (at most PRECOMPILE_WAIT_MS);
    * `compile`: the scene as the frame would draw it, or a group's objects alone, compiled (null: no camera yet,
-   * nothing to compile).
+   * nothing to compile); `shadows`: a shadow group's programs built (null: none built; the groups wait).
    */
-  holds(startHeld: () => boolean, compile: PrecompileStart | null): boolean {
+  holds(startHeld: () => boolean, compile: PrecompileStart | null, shadows: ShadowWarmStart | null = null): boolean {
     const now = performance.now();
     if (this.running(now)) return true;
     // A background group still building: the frame presents, and the next group waits for it.
@@ -179,13 +198,15 @@ export class PrecompileGate {
       if (startHeld() && now - (this.startHeldSince ??= now) < PRECOMPILE_WAIT_MS) return true;
       this.startCompiled = false;
     }
-    if ((this.wanted === null && this.groups.length === 0 && this.world.length === 0 && this.background.length === 0) || compile === null) return false;
+    const shadowsNow = this.shadows.length > 0 && shadows !== null;
+    if ((this.wanted === null && this.groups.length === 0 && this.world.length === 0 && this.background.length === 0 && !shadowsNow) || compile === null) return false;
     if (this.wanted === 'start' && startHeld()) {
       this.startHeldSince ??= now;
       if (now - this.startHeldSince < PRECOMPILE_WAIT_MS) return true;
     }
     let reason: PrecompileReason;
     let group: readonly THREE.Object3D[] | undefined;
+    let start: PrecompileStart | ShadowWarmStart = compile;
     if (this.wanted !== null) {
       reason = this.wanted;
       this.wanted = null;
@@ -194,7 +215,13 @@ export class PrecompileGate {
       reason = 'quality';
       group = this.world.shift()!;
       this.counts.groups += 1;
+    } else if (this.groups.length === 0 && shadowsNow) {
+      reason = 'shadows';
+      group = this.shadows.shift()!;
+      start = shadows!;
+      this.counts.shadowGroups += 1;
     } else if (this.groups.length === 0) {
+      if (this.background.length === 0) return false;
       reason = 'background';
       group = this.background.shift()!;
       this.counts.background += 1;
@@ -213,7 +240,7 @@ export class PrecompileGate {
     }
     let job: Precompile;
     try {
-      job = group !== undefined ? compile(group) : compile();
+      job = group !== undefined ? start(group) : compile();
     } catch {
       this.counts.failed += 1;
       return false;

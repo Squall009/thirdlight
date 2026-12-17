@@ -48,6 +48,7 @@ import { withEmptyInstanceDraws } from './attribute-instancing';
 import { STATIC_SHADOW_CAMERA_KEY } from './view-cull';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { perfMark } from './perf-marks';
+import { buildingAhead } from './node-builds';
 import { threadProfiler } from '@thirdlight/shared';
 
 /**
@@ -163,6 +164,7 @@ interface ShadowNodeLike {
   shadowMap: THREE.RenderTarget | null;
   updateBeforeType: string;
   updateShadow(frame: unknown): void;
+  renderShadow(frame: unknown): void;
   getShadowRenderObjectFunction(renderer: unknown, shadow?: unknown): RenderObjectFn;
   dispose(): void;
 }
@@ -196,6 +198,10 @@ class PassShadowNode extends ShadowNodeBase {
   waiting = 0;
   /** The casters the light's shadow caster mask lets in (null: every caster). */
   casts: ((o: THREE.Object3D) => boolean) | null = null;
+  /** The warm pass's stand-in of the map's target (one texel, the map's formats), made at the first warm. */
+  private warmTarget: THREE.RenderTarget | null = null;
+  /** A warm pass runs: three's own function draws (no bookkeeping), into the stand-in. */
+  private warming = false;
   constructor(
     light: THREE.Object3D,
     shadow: THREE.LightShadow,
@@ -208,6 +214,7 @@ class PassShadowNode extends ShadowNodeBase {
   }
   override getShadowRenderObjectFunction(renderer: unknown, shadow?: unknown): RenderObjectFn {
     const base = super.getShadowRenderObjectFunction(renderer, shadow);
+    if (this.warming) return base;
     if (base !== this.base) {
       const want = this.staticPass;
       this.base = base;
@@ -234,6 +241,45 @@ class PassShadowNode extends ShadowNodeBase {
     }
     return this.filtered!;
   }
+  override renderShadow(frame: unknown): void {
+    if (!this.warming || this.warmTarget === null) {
+      super.renderShadow(frame);
+      return;
+    }
+    const { renderer, scene } = frame as { renderer: { setRenderTarget(t: THREE.RenderTarget): void; render(s: THREE.Object3D, c: THREE.Camera): void }; scene: THREE.Scene };
+    renderer.setRenderTarget(this.warmTarget);
+    renderer.render(scene, this.shadow.camera);
+  }
+
+  /**
+   * This map's pass, drawn over `scene` (the held draws alone) into a one-texel stand-in of the map's target: the
+   * same program, pipeline and render context kind as the map's own pass (its target's formats, no outputs, the
+   * map's orthographic camera), so a draw built here builds nothing when the map first draws it. The map is not
+   * written. False: no map yet (nothing to match).
+   */
+  warm(renderer: unknown, scene: THREE.Scene, camera: THREE.Camera): boolean {
+    const map = this.shadowMap;
+    if (map === null) return false;
+    if (this.warmTarget === null) {
+      const t = new THREE.RenderTarget(1, 1, { type: map.texture.type, format: map.texture.format as THREE.PixelFormat, samples: map.samples, depthBuffer: map.depthBuffer, stencilBuffer: map.stencilBuffer, count: map.textures.length });
+      const depth = map.depthTexture;
+      if (depth !== null) {
+        const d = new THREE.DepthTexture(1, 1);
+        d.type = depth.type;
+        d.format = depth.format;
+        t.depthTexture = d;
+      }
+      this.warmTarget = t;
+    }
+    this.warming = true;
+    try {
+      this.updateShadow({ renderer, scene, camera });
+    } finally {
+      this.warming = false;
+    }
+    return true;
+  }
+
   /** Draw the map now (its casters, after the underlay if one is set). */
   draw(frame: unknown): void {
     this.drawn = 0;
@@ -251,6 +297,13 @@ class PassShadowNode extends ShadowNodeBase {
     }
   }
 
+
+  override dispose(): void {
+    this.warmTarget?.depthTexture?.dispose();
+    this.warmTarget?.dispose();
+    this.warmTarget = null;
+    super.dispose();
+  }
 
   /**
    * The map's render target, for a map no receiver samples (a receiver's
@@ -526,6 +579,17 @@ const ShadowBaseNodeBase = THREE.ShadowBaseNode as unknown as new (light: THREE.
   dispose(): void;
 };
 
+/**
+ * A scene for warm passes: it lists draws as its children without taking them from their parents, and moves none of
+ * their matrices (three walks a pass's scene by its children).
+ */
+function warmSceneOf(): THREE.Scene {
+  const scene = new THREE.Scene();
+  scene.name = 'shadow warm';
+  scene.matrixWorldAutoUpdate = false;
+  return scene;
+}
+
 /** The key light's shadow node (`light.shadow.shadowNode`): a cached static map and a dynamic map, combined. */
 export class CachedShadowNode extends ShadowBaseNodeBase {
   static get type(): string {
@@ -556,6 +620,9 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   private readonly withinFrom = new Set<StaticChangeSource>();
   /** What a change reported where it happened must meet to draw the static map ({@link StaticReachMode}). */
   private readonly reachMode: StaticReachMode;
+  /** The warm passes' scene (the held draws listed as its children, their parents kept) and camera (every layer). */
+  private warmScene: THREE.Scene | null = null;
+  private warmCamera: THREE.Camera | null = null;
 
   constructor(light: THREE.DirectionalLight, revision: StaticShadowRevision, params: ShadowParams, opts: { readonly reach?: StaticReachMode } = {}) {
     super(light);
@@ -659,6 +726,51 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     const from = this.withinFrom;
     from.clear();
     if (this.revision.drain(reach, from, later)) this.schedule.dueWithin(from);
+  }
+
+  /**
+   * Build the programs `objects` (held draws of `frameScene`: a set arriving, a voxel world's shadow stand-ins) take in this
+   * light's shadow passes before a frame draws them: each map's pass drawn over them alone ({@link PassShadowNode.warm}),
+   * shown for it whatever their own `visible` and frustum test say, their matrices as they are. Run in a frame whose
+   * present is held (the precompile gate's shadow group); what it builds is marked ahead. Returns the passes drawn
+   * (0: the maps are not made yet: the first precompile and frame build them).
+   */
+  warmCasters(renderer: unknown, frameScene: THREE.Scene, objects: readonly THREE.Object3D[]): number {
+    const s = this.staticNode;
+    const d = this.dynamicNode;
+    if (s === null || d === null || objects.length === 0) return 0;
+    const scene = (this.warmScene ??= warmSceneOf());
+    // What a draw finds on its scene before its first draw (the culled-instance table a copy set joins, which gives
+    // its geometry the layout its program is keyed by) is the frame's scene's.
+    scene.userData = frameScene.userData;
+    const camera = (this.warmCamera ??= new THREE.Camera());
+    camera.layers.enableAll();
+    (scene as unknown as { children: THREE.Object3D[] }).children = [...objects];
+    const shown: THREE.Object3D[] = [];
+    const framed: THREE.Object3D[] = [];
+    for (const o of objects) {
+      if (!o.visible) {
+        o.visible = true;
+        shown.push(o);
+      }
+      if (o.frustumCulled) {
+        o.frustumCulled = false;
+        framed.push(o);
+      }
+    }
+    let passes = 0;
+    try {
+      buildingAhead(() => {
+        if (s.warm(renderer, scene, camera)) passes += 1;
+        if (d.warm(renderer, scene, camera)) passes += 1;
+      });
+    } finally {
+      for (const o of shown) o.visible = false;
+      for (const o of framed) o.frustumCulled = true;
+      (scene as unknown as { children: THREE.Object3D[] }).children = [];
+      scene.userData = {};
+    }
+    return passes;
   }
 
   diagnostics(): CachedShadowCounts {
