@@ -29,7 +29,7 @@ function marked() {
     delete: (o: object) => void data.delete(o),
   };
   const pipelines = { caches: new Map(), _getRenderPipeline: () => undefined, _releasePipeline: () => undefined, _releaseProgram: () => undefined };
-  const renderer = { _nodes: nodes, _pipelines: pipelines };
+  const renderer = { _nodes: nodes, _pipelines: pipelines, info: { render: { frame: 0 } } };
   expect(installBuildMarks(renderer)).toBe(true);
   /** A render object of `mesh` drawn with `material` in `scene` and its pass; `ahead`: built by a precompile. */
   const draw = (mesh: THREE.Mesh, material: THREE.Material, o: { scene?: THREE.Scene; passId?: string; ahead?: boolean } = {}): void => {
@@ -58,6 +58,7 @@ describe('programs built after ready', () => {
     // A frame's colour pass, a transparent back side and a shadow map: three named builds.
     const sand = new THREE.MeshStandardMaterial({ name: 'sand' });
     const sandy = new THREE.Mesh(mesh.geometry, sand);
+    r.renderer.info.render.frame = 7;
     r.draw(sandy, sand);
     const bottle = new THREE.Mesh(mesh.geometry, glass);
     r.draw(bottle, glass, { passId: 'backSide' });
@@ -65,8 +66,10 @@ describe('programs built after ready', () => {
     const shadowPass = Object.assign(new THREE.MeshBasicMaterial(), { isShadowPassMaterial: true });
     shadowScene.overrideMaterial = shadowPass;
     r.draw(sandy, shadowPass, { scene: shadowScene });
+    // The three were built in one frame: one hitch.
     expect(after.reading()).toEqual({
       total: 3,
+      frames: 1,
       programs: [
         { material: 'glass', pass: 'backSide', count: 1 },
         { material: 'sand', pass: 'colour', count: 1 },
@@ -84,8 +87,9 @@ describe('programs built after ready', () => {
     after.follow(next.renderer);
     const moss = new THREE.MeshStandardMaterial({ name: 'moss' });
     r.draw(new THREE.Mesh(mesh.geometry, moss), moss);
+    next.renderer.info.render.frame = 8;
     next.draw(new THREE.Mesh(mesh.geometry, moss), moss);
-    expect(after.reading().total).toBe(4);
+    expect(after.reading()).toMatchObject({ total: 4, frames: 2 });
     expect(after.reading().programs.find((p) => p.material === 'moss')).toEqual({ material: 'moss', pass: 'colour', count: 1 });
     after.dispose();
     const fern = new THREE.MeshStandardMaterial({ name: 'fern' });

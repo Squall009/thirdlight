@@ -19,7 +19,7 @@ import { INSTANCE_SET_KEY } from './instancing';
 import { installBuildMarks, installBuildReuse, listenFrameBuilds, pinBuilds, type FrameBuild } from './node-builds';
 import { InstanceOcclusion } from './occlusion-instances';
 import { PrecompileGate } from './precompile-gate';
-import { programKeyOf, ProgramWarmer, warmShownModels } from './program-warmer';
+import { programKeyOf, ProgramWarmer, WARM_SHADOW_GROUP_DRAWS, warmShownModels } from './program-warmer';
 import { StaticShadowRevision } from './shadow-casters';
 import type { ModelInstance } from './visual';
 
@@ -155,17 +155,17 @@ const shadowBuildsOf = (builds: readonly FrameBuild[], material: string): number
 const isSetDraw = (o: unknown): boolean => (o as THREE.Object3D | null)?.userData?.[INSTANCE_SET_KEY] === true;
 
 describe("an instance set's shadow programs, built when it arrives", () => {
-  it('hands its colour draws and its casting draws to the warmer, one a program key, built in held frames before it shows; a second set of the model hands none', async () => {
+  it('hands its colour draws and its casting draws to the warmer, one a program key, its shadow programs built one group a presented frame while it stays hidden, before it shows; a second set of the model hands none', async () => {
     const gate = new PrecompileGate(() => false);
-    const warmer = new ProgramWarmer({ idle: () => gate.idle(), want: () => gate.want(), wantGroups: (g) => gate.wantGroups(g), wantBackground: (g) => gate.wantBackground(g), wantShadows: (g) => gate.wantShadows(g) });
+    const warmer = new ProgramWarmer({ idle: () => gate.idle(), want: () => gate.want(), wantGroups: (g) => gate.wantGroups(g), wantBackground: (g, done) => gate.wantBackground(g, done), wantShadows: (g, presents, done) => gate.wantShadows(g, presents, done) });
     let shown: ((id: string, sub: THREE.Object3D) => void) | null = null;
     const ids = new Set<string>();
     warmShownModels({ onShown: (fn) => void (shown = fn), node: (id) => (ids.has(id) ? {} : undefined) }, warmer, () => false, () => true);
     const scene = new THREE.Scene();
     const model = template(textured('bark'));
     model.glbRoot.add(new THREE.Mesh(new THREE.BoxGeometry(), textured('leaf')));
-    const make = (id: string, x: number): GpuCopySetHandle => {
-      const set = buildGpuCopySet(model, copies(x), COPIES, id, { chunkSize: 8 });
+    const make = (id: string, x: number, of = model): GpuCopySetHandle => {
+      const set = buildGpuCopySet(of, copies(x), COPIES, id, { chunkSize: 8 });
       for (const m of set.drawMeshes) m.castShadow = true;
       scene.add(set.group);
       ids.add(id);
@@ -177,14 +177,16 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     const warmedShadows: THREE.Object3D[][] = [];
     /** Frames until the warmer and the gate are idle: whether each was held, and whether the set was shown in it. */
     const run = async (set: GpuCopySetHandle) => {
-      const frames: { held: boolean; shown: boolean }[] = [];
+      const frames: { held: boolean; shown: boolean; shadowWarm: boolean; gateIdle: boolean }[] = [];
       for (let i = 0; i < 20; i += 1) {
         warmer.frame();
+        const gateIdle = gate.idle();
+        const warmsBefore = warmedShadows.length;
         const held = gate.holds(() => false, (objects) => (objects !== undefined && compiled.push([...objects]), settled), (objects) => (warmedShadows.push([...objects]), settled));
-        frames.push({ held, shown: set.group.visible });
+        frames.push({ held, shown: set.group.visible, shadowWarm: warmedShadows.length > warmsBefore, gateIdle });
         await Promise.resolve();
         await Promise.resolve();
-        if (gate.idle() && warmer.stats().waiting === 0) break;
+        if ((gate.idle() && warmer.stats().waiting === 0) || set.group.visible) break;
       }
       return frames;
     };
@@ -196,13 +198,20 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     expect(compiled.flat()).toHaveLength(2);
     expect(warmedShadows.flat()).toHaveLength(2);
     expect(keys(warmedShadows)).toEqual(keys(compiled));
-    // One shadow group a held frame (no frame presents between two), and the set hidden until both kinds are built.
-    expect(warmedShadows.every((g) => g.length === 1)).toBe(true);
+    // Shadow groups of at most WARM_SHADOW_GROUP_DRAWS draws, one a frame, each frame presenting (the set is hidden while held: no pass of it draws the set),
+    // and the set hidden until both kinds are built.
+    const groups = Math.ceil(2 / WARM_SHADOW_GROUP_DRAWS);
+    expect(warmedShadows.every((g) => g.length <= WARM_SHADOW_GROUP_DRAWS)).toBe(true);
+    const warmFrames = frames.filter((f) => f.shadowWarm);
+    expect(warmFrames).toHaveLength(groups);
+    expect(warmFrames.every((f) => !f.held && !f.shown)).toBe(true);
+    expect(gate.diagnostics()?.shadowGroups).toBe(groups);
     expect(frames.filter((f) => f.shown && f.held)).toHaveLength(0);
     const firstShown = frames.findIndex((f) => f.shown);
     expect(firstShown).toBeGreaterThan(0);
     expect(frames.slice(0, firstShown).every((f) => !f.shown)).toBe(true);
     expect(warmer.stats().handed).toMatchObject({ copies: 2, 'copies-shadow': 2 });
+    expect(warmer.stats().setsShown.count).toBe(1);
     // A second set of the model: its programs are built, it hands nothing and shows at once.
     const before = { compiled: compiled.length, shadows: warmedShadows.length };
     const second = make('b', 40);
@@ -211,6 +220,53 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     expect(warmedShadows.length).toBe(before.shadows);
     expect(second.group.visible).toBe(true);
     expect(warmer.stats().handed['copies-shadow']).toBe(2);
+    // Two sets of new models a frame apart: the first shows once its own groups are built, while the gate still
+    // builds the second's; the second shows once its own are.
+    const modelOf = (name: string) => {
+      const m = template(textured(`${name}0`));
+      for (let i = 1; i < 6; i += 1) m.glbRoot.add(new THREE.Mesh(new THREE.BoxGeometry(), textured(`${name}${i}`)));
+      return m;
+    };
+    const third = make('c', 80, modelOf('fern'));
+    warmer.frame();
+    gate.holds(() => false, (objects) => (objects !== undefined && compiled.push([...objects]), settled), (objects) => (warmedShadows.push([...objects]), settled));
+    await Promise.resolve();
+    await Promise.resolve();
+    const fourth = make('d', 120, modelOf('reed'));
+    const later = await run(third);
+    expect(third.group.visible).toBe(true);
+    expect(fourth.group.visible).toBe(false);
+    // The frame it was first drawn in: the gate had the fourth's colour group still to build.
+    expect(later.at(-1)!.gateIdle).toBe(false);
+    expect(later.every((f) => !f.held)).toBe(true);
+    await run(fourth);
+    expect(fourth.group.visible).toBe(true);
+    // Three waited (the second, all built, was never held).
+    expect(warmer.stats().setsShown.count).toBe(3);
+  });
+
+  it('holds the present for a group of draws shown while held (voxel stand-ins), not for a hidden set\'s', async () => {
+    const gate = new PrecompileGate(() => false);
+    const settled: Precompile = { done: Promise.resolve(), lastProgressAt: () => performance.now(), aside: (d) => d(), release: () => undefined };
+    const warmed: THREE.Object3D[] = [];
+    const frame = async (): Promise<boolean> => {
+      const held = gate.holds(() => false, () => settled, (objects) => (warmed.push(...objects), settled));
+      await Promise.resolve();
+      await Promise.resolve();
+      return held;
+    };
+    // The first present's precompile, then nothing wanted.
+    await frame();
+    expect(await frame()).toBe(false);
+    const standIn = new THREE.Mesh();
+    const setDraw = new THREE.Mesh();
+    gate.wantShadows([[standIn]], false);
+    gate.wantShadows([[setDraw]], true);
+    expect(await frame()).toBe(true);
+    expect(warmed).toEqual([standIn]);
+    expect(await frame()).toBe(false);
+    expect(warmed).toEqual([standIn, setDraw]);
+    expect(gate.idle()).toBe(true);
   });
 
   it('builds a set\'s shadow programs by a real pass of both maps over its draws alone: its first drawn frame builds none, the warm and the real draw share one build key', async () => {

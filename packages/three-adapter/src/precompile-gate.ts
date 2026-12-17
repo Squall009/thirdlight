@@ -16,10 +16,16 @@
  * the rest are given up on and build at their first draw.
  *
  * Held draws' shadow programs come as shadow groups: each is built by a real
- * pass of the key light's shadow maps over the group alone, in a frame whose
- * present is held (a precompile cannot draw a shadow pass), one group a
- * frame. No frame presents between two: a held draw shown for its warm
- * (drawing nothing) would build its shadow program in that frame.
+ * pass of the key light's shadow maps over the group alone, before the
+ * frame's own passes (a precompile cannot draw a shadow pass), one group a
+ * frame. A group of draws kept hidden while held (an instance set) lets its
+ * frame present: the hidden draws are in no pass of it. A group of draws
+ * shown while held (a voxel stand-in, drawing nothing) holds the present,
+ * and no frame presents between two such groups: a stand-in shown would
+ * build its shadow program in that frame.
+ * Shadow and background groups are built in the order they were handed, and
+ * a group handed with a `done` reports itself built, so the draws handed
+ * first can show while later ones still build.
  *
  * A quality change that changes programs (quality-control.ts) compiles the
  * voxel worlds' draws first, in groups, holding the present (the last picture
@@ -56,8 +62,9 @@ export interface PrecompileStats {
   qualityHoldMs: number;
   qualityHoldsOver: number;
   background: number;
-  /** Shadow groups built (each a real shadow pass over a group of held draws, in a held frame). */
+  /** Shadow groups built (each a real shadow pass over a group of held draws) and the ms those passes took in all. */
   shadowGroups: number;
+  shadowMs: number;
 }
 
 /** A compile of the scene as the frame would draw it, or (`objects`) of those objects alone. */
@@ -85,9 +92,14 @@ export class PrecompileGate {
   private qualitySince: number | null = null;
   /** Groups built while frames present, one at a time. */
   private background: (readonly THREE.Object3D[])[] = [];
+  /** Told when a group handed with one has been built (or failed): its draws need not wait for the rest. */
+  private readonly doneOf = new WeakMap<readonly THREE.Object3D[], () => void>();
+  /** The order shadow and background groups were handed in: built in that order, so draws handed first show first. */
+  private readonly seqOf = new WeakMap<readonly THREE.Object3D[], number>();
+  private seq = 0;
   /** Shadow groups still to build, one a held frame. */
-  private shadows: (readonly THREE.Object3D[])[] = [];
-  private readonly counts: PrecompileStats = { runs: 0, failed: 0, gaveUp: 0, lastMs: 0, groups: 0, qualityHolds: 0, qualityHoldMs: 0, qualityHoldsOver: 0, background: 0, shadowGroups: 0 };
+  private shadows: { readonly group: readonly THREE.Object3D[]; readonly presents: boolean }[] = [];
+  private readonly counts: PrecompileStats = { runs: 0, failed: 0, gaveUp: 0, lastMs: 0, groups: 0, qualityHolds: 0, qualityHoldMs: 0, qualityHoldsOver: 0, background: 0, shadowGroups: 0, shadowMs: 0 };
 
   /** @param disposed whether the adapter is gone (a compile settling after that counts nothing). */
   constructor(private readonly disposed: () => boolean) {}
@@ -115,14 +127,26 @@ export class PrecompileGate {
     for (const g of world) if (g.length > 0) this.world.push(g);
   }
 
-  /** Compile these groups one at a time while frames present (their draws are kept hidden by the caller meanwhile). */
-  wantBackground(groups: readonly (readonly THREE.Object3D[])[]): void {
-    for (const g of groups) if (g.length > 0) this.background.push(g);
+  /**
+   * Compile these groups one at a time while frames present (their draws are kept hidden by the caller meanwhile);
+   * `done` is called as each has been built (or failed).
+   */
+  wantBackground(groups: readonly (readonly THREE.Object3D[])[], done?: () => void): void {
+    for (const g of groups) if (g.length > 0) this.queue(this.background, g, done);
   }
 
-  /** Build these groups' shadow programs, each by a real shadow pass over it alone in a held frame. */
-  wantShadows(groups: readonly (readonly THREE.Object3D[])[]): void {
-    for (const g of groups) if (g.length > 0) this.shadows.push(g);
+  private queue<T>(to: T[], g: readonly THREE.Object3D[], done: (() => void) | undefined, entry: T = g as T): void {
+    to.push(entry);
+    this.seqOf.set(g, (this.seq += 1));
+    if (done !== undefined) this.doneOf.set(g, done);
+  }
+
+  /**
+   * Build these groups' shadow programs, each by a real shadow pass over it alone; `presents`: its draws stay hidden
+   * while held, so its frame presents (otherwise the frame is held); `done` as for `wantBackground`.
+   */
+  wantShadows(groups: readonly (readonly THREE.Object3D[])[], presents = false, done?: () => void): void {
+    for (const g of groups) if (g.length > 0) this.queue(this.shadows, g, done, { group: g, presents });
   }
 
   /** A new renderer (a lost device): what ran is let go and its first present waits as the first one did. */
@@ -207,6 +231,7 @@ export class PrecompileGate {
     let reason: PrecompileReason;
     let group: readonly THREE.Object3D[] | undefined;
     let start: PrecompileStart | ShadowWarmStart = compile;
+    let presents = false;
     if (this.wanted !== null) {
       reason = this.wanted;
       this.wanted = null;
@@ -215,9 +240,11 @@ export class PrecompileGate {
       reason = 'quality';
       group = this.world.shift()!;
       this.counts.groups += 1;
-    } else if (this.groups.length === 0 && shadowsNow) {
+    } else if (this.groups.length === 0 && shadowsNow && (this.background.length === 0 || (this.seqOf.get(this.shadows[0]!.group) ?? 0) <= (this.seqOf.get(this.background[0]!) ?? 0))) {
       reason = 'shadows';
-      group = this.shadows.shift()!;
+      const next = this.shadows.shift()!;
+      group = next.group;
+      presents = next.presents;
       start = shadows!;
       this.counts.shadowGroups += 1;
     } else if (this.groups.length === 0) {
@@ -241,6 +268,7 @@ export class PrecompileGate {
     let job: Precompile;
     try {
       job = group !== undefined ? start(group) : compile();
+      if (reason === 'shadows') this.counts.shadowMs += performance.now() - now;
     } catch {
       this.counts.failed += 1;
       return false;
@@ -250,6 +278,7 @@ export class PrecompileGate {
     const settle = (failed: boolean): void => {
       if (this.run !== run) return;
       this.run = null;
+      if (group !== undefined) this.doneOf.get(group)?.();
       if (this.disposed()) return;
       const ms = performance.now() - run.startedAt;
       this.counts.runs += 1;
@@ -265,7 +294,7 @@ export class PrecompileGate {
       () => settle(false),
       () => settle(true),
     );
-    return reason !== 'background';
+    return reason !== 'background' && !presents;
   }
 
   /** The precompile that settled since the last drawn frame (once; null: none). */
@@ -279,6 +308,6 @@ export class PrecompileGate {
   diagnostics(): (PrecompileStats & { running: boolean }) | null {
     const c = this.counts;
     if (this.run === null && c.runs + c.failed + c.gaveUp === 0) return null;
-    return { ...c, running: this.run !== null };
+    return { ...c, shadowMs: Math.round(c.shadowMs), running: this.run !== null };
   }
 }

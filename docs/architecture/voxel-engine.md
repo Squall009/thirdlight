@@ -1186,7 +1186,9 @@ cover and stored copies), and the gate compiles them alone, in groups of at most
 passes; a view does not build its own warm-up. A precompile draws no shadow pass, so held draws' shadow programs (a
 world's shadow stand-ins; an arriving instance set's casting draws, one a program key) are built by a real pass of the
 key light's two shadow maps over them alone into a one-texel stand-in of each map's target (`CachedShadowNode.warmCasters`),
-one draw a held frame (`WARM_SHADOW_GROUP_DRAWS`), and a set shows once both kinds are built; builds an instance set's
+a group of `WARM_SHADOW_GROUP_DRAWS` a frame (a stand-in's frame held; a hidden set's presents), shadow and background
+groups in the order handed; the draws held in one frame show once their own groups are built and earlier frames' have
+shown, not when the gate is idle, and a set shows once both kinds are built; builds an instance set's
 draws let go are kept past `RELEASED_BUILD_KEEP_MS` by a pin (`node-builds.ts` `pinBuilds`) until a scene is let go
 (`?warmSetShadows=off`: neither). A quality change rekeys as few programs as it can: a sun's shadow map is resized in place
 (`CachedShadowNode.resize`, the light and its id kept: three keys every lit program by its lights' ids), and a

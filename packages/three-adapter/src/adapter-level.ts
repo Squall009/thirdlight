@@ -104,8 +104,8 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
     idle: () => d.precompile().idle(),
     want: () => d.precompile().want(),
     wantGroups: (g) => d.precompile().wantGroups(g),
-    wantBackground: (g) => d.precompile().wantBackground(g),
-    ...(warmSetShadowsFromUrl(pageSearch()) ? { wantShadows: (g: readonly (readonly THREE.Object3D[])[]) => d.precompile().wantShadows(g) } : {}),
+    wantBackground: (g, done) => d.precompile().wantBackground(g, done),
+    ...(warmSetShadowsFromUrl(pageSearch()) ? { wantShadows: (g: readonly (readonly THREE.Object3D[])[], presents: boolean, done?: () => void) => d.precompile().wantShadows(g, presents, done) } : {}),
   });
   // Rule scatter: stored copies and ground cover (scatter-host.ts).
   const scatter = createScatterHost({

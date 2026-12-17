@@ -795,9 +795,15 @@ async function runRoute(d: Driver, name: string, route: Route, capMs: number, cd
   const after = await (await d.frame()).evaluate(countsNow).catch(() => null);
   const shadowAfter = await (await d.frame()).evaluate(shadowMapsNow).catch(() => null);
   const programs = (await d.programsAfterReady?.().catch(() => null)) ?? null;
+  // The program warmer's reading (held sets' wait to show, groups handed by kind, pinned builds) and the precompile
+  // gate's (shadow groups and their ms): an export's page only.
+  const warm = await (await d.frame()).evaluate(() => {
+    const a = (globalThis as { __tlVoxelPlay?: { adapterDiagnostics(): { warm?: unknown; precompile?: unknown } | null } }).__tlVoxelPlay?.adapterDiagnostics();
+    return a === undefined || a === null ? null : { ...(a.warm ?? {}), precompile: a.precompile ?? null };
+  }).catch(() => null);
   const causes = causesFrames > 0 ? await (await d.frame()).evaluate(readRefreshCauses).catch(() => null) : null;
   const refreshCauses = causes === null ? null : { frames: causes.frames, counting: causes.counting, passes: summarizeRefreshCauses(causes) };
-  return { route: name, settledMs, shot, programsAfterReady: programs, shadowMaps: { before: shadowBefore, after: shadowAfter }, frames: frameReport(page, sim, jobs, capMs), before, after, counts, ...(cpu !== null ? { cpu } : {}), ...(refreshCauses !== null ? { refreshCauses } : {}) };
+  return { route: name, settledMs, shot, programsAfterReady: programs, warm, shadowMaps: { before: shadowBefore, after: shadowAfter }, frames: frameReport(page, sim, jobs, capMs), before, after, counts, ...(cpu !== null ? { cpu } : {}), ...(refreshCauses !== null ? { refreshCauses } : {}) };
 }
 
 async function measure(): Promise<void> {
