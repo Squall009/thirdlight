@@ -308,7 +308,7 @@ R5: the read is right for animator players; the seen test changes and occlusion 
 |---|---|
 | 63.0 | done — three 0.187.0 is the newest and pinned; D1750–D1799 reserved on main; 45 GB free |
 | 63.1 | done — pacer fixed (dda1fa8a3, D1750), frame parts (613bfd0a7), shell profile/trace/page flags (59cb871f7); read on this host (§11): cap holds, scene render fixed cost < 1 ms, rest per render object (D1751); Steam-CT run not made (owner: none) |
-| 63.2 | not started |
+| 63.2 | design stopped for the lead (§11): the second pass's ~785 both-pass rows are indirect draws whose late counts only the GPU knows this frame; candidates (A) late copies next frame (owner sees disocclusion one frame late), (B) merged rows (fix 5), (C) hooks answered from the first pass (~1 ms); nothing built |
 | 63.3 | not started |
 | 63.4 | not started |
 
@@ -352,6 +352,33 @@ load 2.8–4.4, no other GPU browser (`gpuProcesses` 1, ours). Data in `~/.cache
 - **For 63.2** (Q8's order): the second render's ~812 render objects for one transparent draw, at least 785 of them
   drawn in the first too, is the largest single part (5.3 ms); then the per-draw hooks (2–3 ms). No present wait to
   design around on this host.
+
+**63.2 design (2026-12-18): stopped for the lead; nothing built.** The ask was a second pass that hands three only
+what the first did not draw: the copies the pyramid admitted late, and the transparent draws. In this path the page
+cannot know which those are. The ~785 both-pass draws are copy-set and instanced rows (`bothPasses`: a row the first
+pass draws). Each has a second-pass indirect draw whose instance count the late dispatch writes on the GPU in this
+frame (`occlusion-instances.ts`, late phase: `now && !was`). No CPU count exists before the second render, and
+three r187 leaves indirect draws out of `info.render.drawCalls`. So "~280 draw calls issued" leaves out about 650
+indirect draws; the handed objects do issue GPU draws, most of them with 0 copies. Doing the skip on the CPU needs
+the GPU's answer. Waiting for it in the frame stalls; an answer a frame late misses copies seen for the first time.
+Either way this changes how the second pass picks what it draws, which the brief reserves for the lead. Candidates,
+in the order I would take them:
+- **(A) Late copies drawn the next frame.** The second pass draws only the transparent and second-pass draws (no
+  `bothPasses` rows). The late test already marks a copy seen (`visible[slot]`), so the next frame's first list
+  draws it. Copies new to the view (out of it last frame) count as seen in the early test, so they are drawn in the
+  first pass, never late. What remains late is only a copy coming out from behind something: it shows one frame
+  (33 ms) late, which the player sees as a pop when he rounds a corner. That is an owner decision (picture plus a
+  walk). Saves about 5 ms of the second render's 5.9.
+- **(B) Fewer rows.** Rows of one material and vertex layout get one render object whose `indirectOffset` is an
+  array: r187 draws each offset in one `_renderObjectDirect` (`WebGPUBackend.js` 2181–2191). That needs the share's
+  meshes and levels in one geometry pool. It is phase 62's fix 5 (§12), larger than 63.2's 1.5 days, and it helps
+  both passes.
+- **(C) The cheaper hand-off, contained.** A both-pass row's second hand-off uses the same render object as its
+  first. The engine's own per-draw hooks (`static-draws` `pollMaterial`/`changedSince`, `ModelShare.beforeDraw`,
+  `motion-vectors` `needsRefresh`) can answer from this frame's first call. That is about 785/1,750 of their ~2.5
+  ms, so about 1 ms. three's own path (bindings, buffers, `draw`) stays.
+Not worth it: skipping render objects with no CPU-known instances (a copy row not listed this frame; it is rare)
+saves almost nothing. D1751 stays open.
 
 **Ruled out before the phase (the owner's captures, 2026-12-17/18).**
 
