@@ -137,7 +137,7 @@ describe('captures written every window from the page\'s profile', () => {
     expect(three).toBeGreaterThan(30);
     expect(one).toBeGreaterThan(30);
     expect(two).toBeGreaterThan(5 * three);
-    expect(w.pacing).toMatchObject({ displayMs: expect.closeTo(1000 / 60, 2), pacedBy: CAP, estimate: 'cluster', drawn: 0, skipped: 0 });
+    expect(w.pacing).toMatchObject({ displayMs: expect.closeTo(1000 / 60, 2), pacedBy: CAP, drawn: 0, skipped: 0 });
   });
 
   it('marks the long frame the previous capture was written in', () => {

@@ -60,10 +60,6 @@ const CLUSTER_MIN = 3;
 const CLUSTER_BAND = 1.5;
 /** A drawn frame this share of a refresh past the grid missed its refresh (on time is within half a refresh). */
 const LATE_SHARE = 0.75;
-/** The page flag that paces by the median of the callback intervals instead (an A/B against the old estimate). */
-export const PACING_URL_PARAM = 'pacing';
-/** How the display's rate is estimated: the short cluster (the default), or the median of the intervals. */
-export type PacingEstimate = 'cluster' | 'median';
 /** Callbacks the display's rate needs before pacing starts (every frame draws until then: a few at the start). */
 const DISPLAY_MIN_SAMPLES = 5;
 
@@ -82,8 +78,6 @@ export interface FramePacingStats {
   readonly displayMs: number;
   /** The last callbacks' intervals (ms): shortest, median and longest (absent: none yet). */
   readonly callbackMs?: { readonly least: number; readonly median: number; readonly most: number };
-  /** The estimate pacing reads the display's rate with (absent: the short cluster, the default). */
-  readonly estimate?: 'median';
 }
 
 export class FramePacer {
@@ -108,7 +102,6 @@ export class FramePacer {
   private idleAt = 0;
   private lastSkipped = false;
   private displayMs = 0;
-  private mode: PacingEstimate = 'cluster';
 
   constructor(cap: FrameRateCap | null = null) {
     this.cap = cap;
@@ -157,11 +150,6 @@ export class FramePacer {
     return this.pin !== undefined ? this.pin : lowerCap(this.cap, this.level);
   }
 
-  /** Pace by the median of the callback intervals (`median`), or by their short cluster (`cluster`, the default). */
-  setEstimate(mode: PacingEstimate): void {
-    this.mode = mode;
-  }
-
   /** The display's refresh interval (ms) from the callbacks so far (0: not known yet). */
   private sampleDisplay(t: number): void {
     const dt = t - this.last;
@@ -177,10 +165,6 @@ export class FramePacer {
       if (this.idleCount < DISPLAY_SAMPLES) this.idleCount += 1;
     }
     const s = this.sortedOf(this.deltas, this.deltaCount);
-    if (this.mode === 'median') {
-      this.displayMs = s[s.length >> 1]!;
-      return;
-    }
     const cluster = shortestCluster(s);
     if (cluster === null) {
       if (this.displayMs === 0) this.displayMs = s[s.length >> 1]!;
@@ -214,7 +198,7 @@ export class FramePacer {
       this.drawn += 1;
       return true;
     }
-    const late = this.mode === 'median' ? interval : this.displayMs * LATE_SHARE;
+    const late = this.displayMs * LATE_SHARE;
     if (!Number.isFinite(this.next) || t >= this.next + late) {
       // The first capped frame, or a refresh late (a slow frame or a hitch): the grid starts here.
       this.next = t + interval;
@@ -257,7 +241,6 @@ export class FramePacer {
       skippedFrames: this.skipped,
       displayMs: round3(this.displayMs),
       ...(this.deltaCount > 0 ? { callbackMs: this.callbackSpread() } : {}),
-      ...(this.mode === 'median' ? { estimate: 'median' as const } : {}),
     };
   }
 
@@ -281,11 +264,6 @@ function shortestCluster(sorted: Float64Array): number | null {
     if (j - i >= CLUSTER_MIN) return sorted[(i + j) >> 1]!;
   }
   return null;
-}
-
-/** The estimate a page URL's search asks for (`?pacing=median`; absent or anything else: the default). */
-export function pacingEstimateFromUrl(search: string): PacingEstimate {
-  return new RegExp(`[?&]${PACING_URL_PARAM}=median(?:[&#]|$)`).test(search) ? 'median' : 'cluster';
 }
 
 /** The lower of two caps (null: none). */

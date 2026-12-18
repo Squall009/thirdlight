@@ -28,7 +28,7 @@
  * worker computes one frame per drawn frame. With `driver: 'manual'` (Node,
  * tests) `tick(now)` resolves once the frame is applied and `onFrame` ran.
  */
-import { debugCallRefusal, ENGINE_DEBUG_COMMANDS, FramePacer, frameRateCapOf, projectFrameRateCap, validateAssetAnswers, validateDebugCommandCall, validateSaveEvents, type AssetHandleAnswer, type PacingEstimate, type SaveEvent, type SplineSimData } from '@thirdlight/runtime';
+import { debugCallRefusal, ENGINE_DEBUG_COMMANDS, FramePacer, frameRateCapOf, projectFrameRateCap, validateAssetAnswers, validateDebugCommandCall, validateSaveEvents, type AssetHandleAnswer, type SaveEvent, type SplineSimData } from '@thirdlight/runtime';
 import { cameraBlendOf, engineStatsReportOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type NetMessageLogView, type VoxelWorldObservation } from '@thirdlight/runtime';
 import type {
   UiEventRecord,
@@ -170,11 +170,10 @@ function camPose(out: CameraPoseScratch, pose: readonly number[], o: number): vo
 }
 
 /** Start the worker's simulation; resolves with the mirror once the worker has composed it. */
-/** The page's pacing as the runtime's pin, estimate and stats (the pacer is the page's; the worker never paces). */
-function pacingControls(pacer: FramePacer, gone: () => boolean): Pick<Runtime, 'pinFrameRateCap' | 'setPacingEstimate' | 'framePacing'> {
+/** The page's pacing as the runtime's pin and stats (the pacer is the page's; the worker never paces). */
+function pacingControls(pacer: FramePacer, gone: () => boolean): Pick<Runtime, 'pinFrameRateCap' | 'framePacing'> {
   return {
     pinFrameRateCap: (fps: unknown): boolean => !gone() && pacer.pinCap(fps),
-    setPacingEstimate: (mode: PacingEstimate): void => pacer.setEstimate(mode),
     framePacing: () => pacer.stats(),
   };
 }

@@ -103,8 +103,6 @@ export interface ProfileCapturePacing {
   readonly skipped: number;
   /** The cap the frames were paced by (null: none). */
   readonly pacedBy: number | null;
-  /** How the display's rate was estimated (`?pacing=median`: the old median). */
-  readonly estimate: 'cluster' | 'median';
 }
 
 /** A frame interval this much over the judged interval is a long frame a windowed capture lists with its spans. */

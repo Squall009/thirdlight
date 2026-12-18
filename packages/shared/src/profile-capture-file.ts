@@ -37,7 +37,6 @@ export const SHELL_PAGE_FLAGS: Readonly<Record<string, readonly string[]>> = Obj
   occlusion: Object.freeze(['off']),
   frameRateCap: Object.freeze(['30', '60', '120', 'none']),
   poseSkip: Object.freeze(['off']),
-  pacing: Object.freeze(['median']),
   lateCopies: Object.freeze(['same']),
 });
 

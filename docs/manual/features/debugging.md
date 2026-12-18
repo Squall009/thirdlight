@@ -161,8 +161,7 @@ again there (a 50 ms frame is followed by 33, not by a quick 17). The
 display's rate is the shortest cluster of the recent callback intervals, and
 rises only on intervals after a skipped callback: a page whose frames take
 longer than a refresh gets no callbacks for the refreshes it works through, so
-its own interval is never taken for the display's (`?pacing=median`, the old
-median of the intervals, is kept for an A/B). A cap at (or within 10 % above)
+its own interval is never taken for the display's. A cap at (or within 10 % above)
 the display's rate draws every frame, as does a cap above it. With the simulation in its worker the
 tick for a drawn frame goes out on the animation frame just before it, so the
 worker computes one frame per drawn frame and the input it samples reaches the

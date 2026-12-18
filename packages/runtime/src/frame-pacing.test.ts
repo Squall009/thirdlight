@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { displayControlOf, FramePacer, frameRateCapFromUrl, frameTargetMs, pacedFrameRateCap, pacingEstimateFromUrl } from './frame-pacing';
+import { displayControlOf, FramePacer, frameRateCapFromUrl, frameTargetMs, pacedFrameRateCap } from './frame-pacing';
 
 /** A seeded jitter in [-1, 1) (the same run every time). */
 function jitter(seed: number): () => number {
@@ -254,18 +254,6 @@ describe('frame pacing: a slow page on a 60 Hz display at a 30 cap', () => {
     const late = refreshes.map((r, i) => (r === 3 ? i : -1)).filter((i) => i >= 0 && i + 1 < refreshes.length);
     expect(late.length).toBeGreaterThan(3);
     for (const i of late) expect(refreshes[i + 1]).toBe(2);
-  });
-
-  it('the median estimate (?pacing=median) reads the page\'s 33 ms as the display\'s and draws quick frames a refresh apart', () => {
-    const p = new FramePacer(30);
-    p.setEstimate('median');
-    const refreshes = slowPage(p, 600, mix).slice(40);
-    expect(refreshes.filter((r) => r === 1).length).toBeGreaterThan(30);
-    expect(p.stats()).toMatchObject({ estimate: 'median' });
-    expect(p.stats().displayMs).toBeGreaterThan(30);
-    expect(pacingEstimateFromUrl('?capture=60&pacing=median')).toBe('median');
-    expect(pacingEstimateFromUrl('?pacing=cluster')).toBe('cluster');
-    expect(pacingEstimateFromUrl('')).toBe('cluster');
   });
 
   it('a real 30 Hz display at a 30 cap draws every callback; a 60 Hz one alone keeps its estimate', () => {

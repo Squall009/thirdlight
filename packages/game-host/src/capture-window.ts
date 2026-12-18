@@ -190,7 +190,6 @@ function pacingOfWindow(start: FramePacingStats | null, end: FramePacingStats): 
     drawn: end.drawnFrames - (start?.drawnFrames ?? 0),
     skipped: end.skippedFrames - (start?.skippedFrames ?? 0),
     pacedBy: pacedFrameRateCap(end),
-    estimate: end.estimate ?? 'cluster',
   };
 }
 

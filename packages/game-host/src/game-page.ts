@@ -70,8 +70,6 @@ import {
   type VoxelMaterialSources,
   type VoxelWorldPorts,
   frameRateCapFromUrl,
-  pacingEstimateFromUrl,
-  type PacingEstimate,
   frameTargetMs,
 } from '@thirdlight/runtime';
 import {
@@ -1100,14 +1098,10 @@ export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, 
 }
 
 
-/**
- * The page's pacing flags: `?frameRateCap=` pins the pacing whatever the game sets (measurements run uncapped),
- * `?pacing=median` paces by the old estimate of the display's rate (a measurement's A/B).
- */
-function pacePageFlags(runtime: { pinFrameRateCap?(fps: unknown): boolean; setPacingEstimate?(mode: PacingEstimate): void } | null | undefined, search: string): void {
+/** The page's pacing flag: `?frameRateCap=` pins the pacing whatever the game sets (measurements run uncapped). */
+function pacePageFlags(runtime: { pinFrameRateCap?(fps: unknown): boolean } | null | undefined, search: string): void {
   const pinnedCap = frameRateCapFromUrl(search);
   if (pinnedCap !== undefined) runtime?.pinFrameRateCap?.(pinnedCap);
-  runtime?.setPacingEstimate?.(pacingEstimateFromUrl(search));
 }
 /** The scene preloader over a catalog's reads, each load timed in the page's start timings (when it keeps them). */
 function timedScenePreloader(read: Parameters<typeof createScenePreloader>[0]['read'], timings: StartTimings | undefined): ReturnType<typeof createScenePreloader> {

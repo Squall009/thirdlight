@@ -101,6 +101,12 @@ it runs, from its start, with or without the stats overlay. In a desktop build t
 it there ([desktop export, Taking a capture](../guides/desktop-export.md#taking-a-capture)); on the web the page's
 address takes it, and each file is an ordinary download. A bad value writes nothing (the page's console says why).
 
+Beside it a desktop build takes `--tl-cpu-profile` (a CPU profile of the page over each capture's window, valid with
+`--tl-capture` only), `--tl-trace=<10–30>` (one browser trace window a run: the compositor, the GPU process and frame
+scheduling) and `--tl-page=<name>=<value>` (a page flag from a fixed list: `occlusion=off`,
+`frameRateCap=30|60|120|none`, `poseSkip=off`, `lateCopies=same`), for a comparison without a build; the files and
+rules are in the desktop export guide's [Taking a capture](../guides/desktop-export.md#taking-a-capture).
+
 Each file is the capture above (the profile as it was at the window's end: the last frames of each thread, the
 spikes, the budget) plus `window`:
 

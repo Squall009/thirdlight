@@ -66,14 +66,14 @@ describe('switches: the Chromium switches a desktop build starts with', () => {
   });
 
   it('--tl-page passes listed names and values into the game URL; anything off the list is a problem line and not passed', () => {
-    const text = '--tl-page=occlusion=off\n--tl-page=pacing=median,frameRateCap=60\n--tl-page=frameRateCap=45\n--tl-page=renderer=webgl2\n--tl-page=occlusion=off&x=1\n--tl-page=fetch=https\n';
+    const text = '--tl-page=occlusion=off\n--tl-page=lateCopies=same,frameRateCap=60\n--tl-page=pacing=median\n--tl-page=frameRateCap=45\n--tl-page=renderer=webgl2\n--tl-page=occlusion=off&x=1\n--tl-page=fetch=https\n';
     const plan = planSwitches('linux', text, none);
-    expect(plan.page).toEqual([{ name: 'occlusion', value: 'off' }, { name: 'pacing', value: 'median' }, { name: 'frameRateCap', value: '60' }]);
-    expect(plan.problems).toHaveLength(4);
+    expect(plan.page).toEqual([{ name: 'occlusion', value: 'off' }, { name: 'lateCopies', value: 'same' }, { name: 'frameRateCap', value: '60' }]);
+    expect(plan.problems).toHaveLength(5);
     expect(plan.problems.every((p) => p.startsWith('--tl-page: ') && p.endsWith('not passed'))).toBe(true);
     expect(plan.append.some((s) => s.name.startsWith('tl-'))).toBe(false);
     const url = new URL(gameUrlFor(null, 60, plan.page));
-    expect([...url.searchParams]).toEqual([['capture', '60'], ['occlusion', 'off'], ['pacing', 'median'], ['frameRateCap', '60']]);
+    expect([...url.searchParams]).toEqual([['capture', '60'], ['occlusion', 'off'], ['lateCopies', 'same'], ['frameRateCap', '60']]);
     // The command line (Steam's launch options) adds to the file's; a name given again keeps its last value.
     const line = planSwitches('linux', '--tl-page=frameRateCap=30', (n) => n === 'tl-page', () => 'frameRateCap=none,poseSkip=off');
     expect(line.page).toEqual([{ name: 'frameRateCap', value: 'none' }, { name: 'poseSkip', value: 'off' }]);
