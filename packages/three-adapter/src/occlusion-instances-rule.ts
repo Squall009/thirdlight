@@ -292,16 +292,19 @@ export function firstPassList(s: CopyStep): number[] {
 }
 
 /**
- * The late list from this frame's test (`seen(p)`: copy at place p not hidden by the pyramid; `stamp`: this frame's):
- * the visible copies the first pass did not draw, in order. Keeps each tested copy's answer for the next frame.
+ * The late list from this frame's test (`seen(p)`: copy at place p not hidden by the pyramid, `'off'` when its bounds
+ * do not lie wholly on the screen: off it, or across its edge; `stamp`: this frame's): the visible copies the first
+ * pass did not draw, in order. Keeps each tested copy's answer for the next frame. Bounds not wholly on the screen keep
+ * no stamp: what of them a turn brings into view was never tested, so it is drawn first.
  */
-export function secondPassList(s: CopyStep, seen: (place: number) => boolean, stamp: number): number[] {
+export function secondPassList(s: CopyStep, seen: (place: number) => boolean | 'off', stamp: number): number[] {
   const out: number[] = [];
   for (let p = 0; p < s.n; p += 1) {
     const slot = s.slots[p]!;
     const was = drawnFirst(s, slot);
-    const now = seen(p);
-    s.visible[slot] = now ? KEPT_VISIBLE : stamp;
+    const answer = seen(p);
+    const now = answer === true;
+    s.visible[slot] = now || answer === 'off' ? KEPT_VISIBLE : stamp;
     if (now && !was) out.push(p);
   }
   return out;

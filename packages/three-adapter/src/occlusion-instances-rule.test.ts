@@ -52,12 +52,12 @@ describe('the compaction of a draw\'s copies over two passes', () => {
     expect(secondPassList(late, (p) => p !== 3, 8)).toEqual([0, 1, 2, 4, 5]);
   });
 
-  it('a copy hidden at F and seen at F+1 is in no list drawn at F+1 and in the first list at F+2; one not tested at F is drawn first at F+1 whatever it held', () => {
+  it('a copy hidden at F and seen at F+1 is in no list drawn at F+1 and in the first list at F+2; one not tested at F, or off the screen at F, is drawn first at F+1 whatever it held', () => {
     // One draw of four copies (slot = place), F = 5. The frame before F tested every copy visible.
     const visible = new Uint32Array(4);
     const row = { firstPass: true, box: false };
     let lastLate = 4;
-    const frame = (stamp: number, seen: (p: number) => boolean, n = 4, cut = false): { first: number[]; late: number[] } => {
+    const frame = (stamp: number, seen: (p: number) => boolean | 'off', n = 4, cut = false): { first: number[]; late: number[] } => {
       const s: CopyStep = { n, firstPass: true, fresh: false, slots: [0, 1, 2, 3], visible, hiddenAt: hiddenStampOf('next', stamp, lastLate, cut) };
       const first = firstPassList(s);
       const late = secondPassList(s, seen, stamp);
@@ -78,10 +78,14 @@ describe('the compaction of a draw\'s copies over two passes', () => {
     frame(9, () => true, 3);
     expect(visible[3]).toBe(8);
     expect(frame(10, () => true).first).toEqual([0, 1, 2, 3]);
+    // Copy 0 across the screen's side at 14 (hidden where it was on the screen), wholly in at 15 (a turn): no stamp was
+    // kept, so it is drawn first.
+    frame(14, (p) => (p === 0 ? 'off' : true));
+    expect(frame(15, () => true).first).toEqual([0, 1, 2, 3]);
     // A frame without a late test before it: nothing is hidden.
-    frame(11, (p) => p !== 1);
+    frame(16, (p) => p !== 1);
     lastLate = 0;
-    expect(frame(13, () => true).first).toEqual([0, 1, 2, 3]);
+    expect(frame(18, () => true).first).toEqual([0, 1, 2, 3]);
   });
 
   it('a cut draws every tested copy first; a box row keeps its late list in the same frame; the travel grows nothing but `next`; `same` hides any copy last tested hidden', () => {

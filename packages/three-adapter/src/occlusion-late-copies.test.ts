@@ -165,8 +165,8 @@ describe('late copies', () => {
     const hides = /!= 0u \) && \( \( \w+ == object\.(\w+) \) \|\| \( object\.\1 == 4294967295u \)/;
     expect(early).toMatch(hides);
     expect(late).toMatch(hides);
-    // The late test keeps 0 (visible) or this frame's stamp (a uniform), no longer 1 or 0.
-    expect(late).toMatch(/= 0u;\s*\}\s*else\s*\{\s*(\w+) = object\.\w+;\s*\}\s*\w+\.value\[[^\]]+\] = \1;/);
+    // The late test keeps 0 (visible, or off the screen) or this frame's stamp (a uniform), no longer 1 or 0.
+    expect(late).toMatch(/if \( \( \w+ \|\| \w+ \) \) \{\s*(\w+) = 0u;\s*\}\s*else\s*\{\s*\1 = object\.\w+;\s*\}\s*\w+\.value\[[^\]]+\] = \1;/);
     // The sphere's radius grows by the travel (a uniform) before its corners are taken.
     expect(late).toMatch(/\]\.w \+ object\.\w+ \)/);
     occ.dispose();

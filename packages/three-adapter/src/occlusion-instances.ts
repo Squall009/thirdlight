@@ -1037,15 +1037,17 @@ export class InstanceOcclusion implements InstanceCullerHost {
             if (phase === 'early') flag.assign(TSL.select(was, TSL.uint(1), TSL.uint(0)));
             else {
               const now = TSL.bool(true).toVar();
+              // Bounds not wholly on the screen keep no stamp: what of them a turn brings in was never tested (drawn first).
+              const off = TSL.bool(false).toVar();
               if (boxes) {
                 TSL.If(boxed, () => {
                   const v = base.add(slot).mul(COPY_FLOATS / 4).add(COPY_BOX_FLOAT / 4);
-                  now.assign(bounds!.box(copies.element(v).xyz, copies.element(v.add(1)).xyz, farRow));
+                  now.assign(bounds!.box(copies.element(v).xyz, copies.element(v.add(1)).xyz, farRow, off));
                 }).Else(() => {
-                  now.assign(bounds!.sphere(spheres.element(spheresAt.add(slot))));
+                  now.assign(bounds!.sphere(spheres.element(spheresAt.add(slot)), off));
                 });
-              } else now.assign(bounds!.sphere(spheres.element(spheresAt.add(slot))));
-              visible.element(base.add(slot)).assign(TSL.select(now, TSL.uint(KEPT_VISIBLE), stampNow));
+              } else now.assign(bounds!.sphere(spheres.element(spheresAt.add(slot)), off));
+              visible.element(base.add(slot)).assign(TSL.select(now.or(off), TSL.uint(KEPT_VISIBLE), stampNow));
               flag.assign(TSL.select(now.and(was.not()), TSL.uint(1), TSL.uint(0)));
               // A draw tested whole is never drawn indirect by the first pass: its answer is kept there for the read-back.
               TSL.If(whole, () => {
@@ -1086,35 +1088,38 @@ export class InstanceOcclusion implements InstanceCullerHost {
   }
 
   /** Whether a world sphere (vec4: centre, radius) or box (min, max) may show a pixel against the pyramid (the rule's `sphereMayShow` and `boxMayShow`, in TSL). */
-  private boundsTests(levels: N, reversed: boolean, logarithmic: boolean, perspective: boolean): { sphere(s: N): N; box(lo: N, hi: N, farRow: N | null): N } {
+  private boundsTests(levels: N, reversed: boolean, logarithmic: boolean, perspective: boolean): { sphere(s: N, off: N): N; box(lo: N, hi: N, farRow: N | null, off: N): N } {
     const { viewMatrix } = this;
     const { travel } = this.lateCopies;
     const rect = this.rectTest(levels, reversed, logarithmic, perspective);
     return {
-      sphere: (s: N): N => {
+      sphere: (s: N, off: N): N => {
         const vc = viewMatrix.mul(TSL.vec4(s.xyz, 1)).xyz.toVar();
         // Grown by the eye's travel since the last frame: the answer kept for the next frame leans to drawn.
         const r = s.w.add(travel);
         const corners: N[] = [];
         for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) corners.push(vc.add(TSL.vec3(sx, sy, sz).mul(r)));
-        return rect(corners, vc.z.add(r));
+        return rect(corners, vc.z.add(r), null, off);
       },
-      box: (lo: N, hi: N, farRow: N | null): N => {
+      box: (lo: N, hi: N, farRow: N | null, off: N): N => {
         const corners: N[] = [];
         for (const x of [lo.x, hi.x]) for (const y of [lo.y, hi.y]) for (const z of [lo.z, hi.z]) corners.push(viewMatrix.mul(TSL.vec4(x, y, z, 1)).xyz.toVar());
         let nearest: N = corners[0]!.z;
         for (const c of corners.slice(1)) nearest = TSL.max(nearest, c.z);
-        return rect(corners, nearest, farRow);
+        return rect(corners, nearest, farRow, off);
       },
     };
   }
 
-  /** The rule's `rectMayShow` in TSL: `corners` (view space) bound what may be drawn, `nearest` is the view-space z of its nearest point. */
-  private rectTest(levels: N, reversed: boolean, logarithmic: boolean, perspective: boolean): (corners: N[], nearest: N, farRow?: N | null) => N {
+  /**
+   * The rule's `rectMayShow` in TSL: `corners` (view space) bound what may be drawn, `nearest` is the view-space z of
+   * its nearest point; `off` is set when the bounds do not lie wholly on the screen (off it, or across its edge).
+   */
+  private rectTest(levels: N, reversed: boolean, logarithmic: boolean, perspective: boolean): (corners: N[], nearest: N, farRow: N | null, off: N) => N {
     const { projection, near, far } = this;
     const { width: W, height: H, levels: levelCount } = this.source;
     const farther = reversed ? (a: N, b: N) => TSL.min(a, b) : (a: N, b: N) => TSL.max(a, b);
-    return (corners: N[], nearest: N, farRow: N | null = null): N => {
+    return (corners: N[], nearest: N, farRow: N | null, off: N): N => {
       const show = TSL.bool(true).toVar();
       const nearZ = TSL.float(nearest).add(HIDDEN_NEAR_MARGIN_M).sub(TSL.float(nearest).mul(HIDDEN_NEAR_MARGIN_SHARE)).toVar();
       // Bounds reaching the near plane are kept; else every corner is ahead of the camera.
@@ -1166,6 +1171,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
         const depth = farRow === null ? own : TSL.select(farRow, farNdcDepthOf(nearZ, projection.element(2).z, projection.element(3).z, far), own);
         const hidden = reversed ? depth.lessThan(farthest.sub(HIDDEN_DEPTH_MARGIN)) : depth.greaterThan(farthest.add(HIDDEN_DEPTH_MARGIN));
         show.assign(hidden.not().and(inside));
+        off.assign(x0.greaterThanEqual(-1).and(x1.lessThanEqual(1)).and(y0.greaterThanEqual(-1)).and(y1.lessThanEqual(1)).not());
       });
       return show;
     };
