@@ -8,7 +8,7 @@
  *       set each, `many-sets generate` files), two construction materials on the placeholder kits (`kits --project
  *       garner` first) and sixteen houses of them in the town; 130 prop models of 2–28 primitives, each with its own
  *       512² albedo, as instance sets one a model a 256 m tile (30 a tile in the 3 × 3 town tiles, 12 a tile over the
- *       land tiles round them), copies on the ground; a crowd of 48 characters of skinned parts (the crowd bench's
+ *       land tiles round them), copies on the ground; a crowd of 48 characters (`--crowd-count N`) of skinned parts (the crowd bench's
  *       pool) by the town; the walk camera and its routes (below); the debug console on, the tier low. Prints what it
  *       made and the routes.
  *   export [--project garner]   the project exported (staging); prints the export's folder.
@@ -399,8 +399,9 @@ async function compose(): Promise<void> {
   const setCount = entities().filter((e) => e.parentId === group.id).length;
   say(`props: ${setCount} sets (${made} made now), ${copiesAll} copies, ${DENSE.models} models`);
 
-  // 4. A crowd of 48 dressed characters along the town walk (the crowd bench's pool, half running in place).
-  const plan = poolPlan(48, 57);
+  // 4. A crowd of 48 dressed characters along the town walk (the crowd bench's pool, half running in place); `--crowd-count N`
+  // makes it N (the plan's first 48 are the same characters; the ones missing are added).
+  const plan = poolPlan(Number(opt('crowd-count', '48')), 57);
   if (!have.has('Top character 1')) {
     for (const rig of plan.rigs) {
       await publishModel(b, rig.id, skinnedFigureGlb({ seed: rig.seed, height: rig.height, mesh: false, walk: true, generator: 'thirdlight crowd bench rig' }));
@@ -416,15 +417,18 @@ async function compose(): Promise<void> {
         await b.command('setAnimator', { controller: { controllerId: `${rig.id}-${c}`, name: `${rig.id} ${c}`, parameters: [], states: [{ id: c, name: c, motion: { kind: 'clip', clip: { assetId, clip: running ? 'walk' : 'idle', duration: FIGURE_CLIP_SECONDS } }, speed: running ? 1.5 : 1, loop: true }], transitions: [], entry: c, events: [] } });
       }
     }
+  }
+  {
     const people: Record<string, unknown>[] = [];
     for (const [i, c] of plan.characters.entries()) {
+      if (have.has(`Top character ${i + 1}`)) continue;
       const slots = Object.fromEntries(c.parts.map((id, s) => [POOL_SLOTS[s]!.slot, { asset: id }]));
       // Groups of six by the walk, every 30 m from 100 m south of the centre.
       const x = tc[0] + 8 + ((i % 6) - 2.5) * 1.6 + (i % 2 === 0 ? -5 : 5);
       const z = tc[1] + 100 - Math.floor(i / 6) * 30;
       people.push({ id: `c${i}`, name: `Top character ${i + 1}`, components: { transform: { position: [x, ground(x, z), z], rotation: [0, Math.sin(c.heading / 2), 0, Math.cos(c.heading / 2)], scale: [1, 1, 1] }, model: { asset: { assetId: c.rig } }, animator: { controller: `${c.rig}-${c.controller}`, randomStart: true }, parts: { slots } } });
     }
-    await b.command('pasteEntities', { sceneId: 'scene-main', entities: people });
+    if (people.length > 0) await b.command('pasteEntities', { sceneId: 'scene-main', entities: people });
   }
   say(`crowd: ${plan.characters.length} characters`);
 
@@ -811,7 +815,7 @@ async function runRoute(d: Driver, name: string, route: Route, capMs: number, cd
       if (Date.now() - lastCounts > 10_000) {
         lastCounts = Date.now();
         const c = await fr.evaluate(countsNow).catch(() => null);
-        counts.push({ t: Math.round((Date.now() - t0) / 1000), gpu: c?.['gpu'], instances: c?.['instances'], voxels: c?.['voxels'], draws: c?.['draws'], copyRows: (c?.['copyRows'] as { sets?: number; rows?: number } | null)?.sets ?? null, late: (c?.['copyRows'] as { late?: unknown } | null)?.late ?? null });
+        counts.push({ t: Math.round((Date.now() - t0) / 1000), gpu: c?.['gpu'], instances: c?.['instances'], voxels: c?.['voxels'], draws: c?.['draws'], copyRows: (c?.['copyRows'] as { sets?: number; rows?: number } | null)?.sets ?? null, late: (c?.['copyRows'] as { late?: unknown } | null)?.late ?? null, parts: c?.['parts'] ?? null });
       }
     }
     await midShots;

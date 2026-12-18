@@ -592,6 +592,11 @@ Also future:
   waits for every one of its groups (9.5 s mean in the town): per-set release within a frame's batch. Still built
   after ready: kit piece (cell tint) 6 shadow and 4 colour, crowd parts 4, voxel colour 1–3.
 
+- From 63.3: characters in the view's frustum but past their model's cull size or the drawing's end are posed (the
+  seen test does not ask the levels of detail, picked later in the frame from the pose's own matrices); on the
+  town walk 54 of 70 are posed a frame, the crowd lying up to 300 m ahead along the route (how many of them draw
+  nothing was not counted). Asking the character's level from its entity's place in the test would skip those.
+
 Phase 13 (material node graph) moved to phase 18, after the renderer phase,
 because the graph compiles to TSL (owner decision, 2026-09-24).
 

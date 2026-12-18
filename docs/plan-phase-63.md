@@ -367,7 +367,7 @@ Read: §10/§11, D1751, D1700, plan 62 §12, `occlusion-passes.ts`, `occlusion-i
 | 63.0 | done — three 0.187.0 is the newest and pinned; D1750–D1799 reserved on main; 45 GB free |
 | 63.1 | done — pacer fixed (dda1fa8a3, D1750), frame parts (613bfd0a7), shell profile/trace/page flags (59cb871f7); read on this host (§11): cap holds, scene render fixed cost < 1 ms, rest per render object (D1751); Steam-CT run not made (owner: none) |
 | 63.2 | done — A with its six guards (f19a0feea, ba7d70f71): late copies drawn by the next frame's first pass, `?lateCopies=same` today's path; town-walk page own 24.6 → 19.6 ms, second render 5.9 → 1.05 ms, 812 → 42 drawn; one-frame pop unverified in stills (§11); D1751 narrowed |
-| 63.3 | not started |
+| 63.3 | done — unseen characters' poses skipped (af50d37a8; seen test per Q7, occlusion counted, `?poseSkip=off`); town 70 characters: `animation poses` walk 1.95 → 1.66 ms, turn 1.90 → 1.09; page own −0.3 / −0.6 ms (§11) |
 | 63.4 | not started |
 
 ## 11. Results
@@ -479,6 +479,52 @@ two are the same picture (the town's houses, props and five characters; only the
 the eye is against a prop's face in both. No prop missing in either: the one-frame pop is not seen in these stills
 and stays **unverified** (a still is not timed to the frame a prop is first due; the owner's play is the check).
 Left: the second render still hands three 106 objects a frame and draws 42 (64 returned unlisted: draws not lifted).
+
+**63.3 built (2026-12-18; af50d37a8).** The seen test (`three-adapter` `pose-seen.ts`) runs in the frame once the
+view's projection and the key light's maps are placed, before any pose: a character's sphere (every mesh of its model,
+its own character sphere or its geometry's bind sphere, in its entity's frame, the character margin over it) at its
+entity's transform this frame, against the frustum, the key light's moving-caster reach (`ShadowCover.moving`, √2 × the
+dynamic map's half side; the static map's larger reach is not used) and every shadowed local light's reach as it stands
+now (`AdapterClusters.shadowCasterReach`: point, spot and area lights, rooms not asked). The sphere its last pose left is
+tested too: its drawables stay there while skipped, so when that place is drawn it is posed and its drawables move
+(no stale pose drawn; no part unlisted, so no batch regroups). Skipped: no `apply` (mixer) and no hierarchy compose
+(`RenderGraph.poseAnimated(skip)`); role controllers step every frame. Occlusion is out of the test; a character in view
+whose every mesh the last whole-draw answer hid is counted `parts.poseOccluded` (characters drawn alone only: copies on
+the palette pool have per-copy answers). Readers of page bones: `renderedNodes` → `AdapterModels.nodePoses` poses a
+skipped character from the runtime's newest pose first (`poseNow`); sockets, animation events and transforms are the
+simulation's (rig poser, animator, transforms), lights, effects and sounds hang on entity nodes; picking finds only
+what the frustum holds (a skipped character is out of it); no page IK exists. Captures and thumbnails draw with the
+view's camera, impostor bakes their own scene, probes no characters, so no other view is needed today. Counters
+`parts.posed`, `poseSkipped`, `poseOccluded` (diagnostics, `tl_game_observe`, the capture's `parts`). Unit (real skinned
+GLB, the realization, the animator players, the render graph; `tests/integration/parts/pose-skip.test.ts`, 5): 69
+characters, 20 in view: 27 posed (20 + 5 in the key light's moving reach + 2 in a lamp's), the 42 others no mixer
+update, no matrix written, bones unchanged; past the moving reach but inside the static map's: skipped; a character
+walking away 12 frames is stale, then on the frame the view turns to it its bones and skinned meshes equal a twin posed
+every frame (1e-5); the view turned to where a skipped one was left poses it there; occluded: posed and counted, twin
+pose; `nodePoses` on a skipped one: the bone and an object hung on it equal the twin's; `poseSkip=off`: 69 mixers.
+
+**TOP's crowd.** TOP's NPCs each wear their own parts, so every part draw is `no partner` and phase 61's skinned
+batching joins none of them; skipping poses is the saving that reaches them (a part draw's own cost stays, §12).
+
+Bench (this host, export `garner@r4058` from af50d37a8's build, `top-shaped measure`, the crowd made 70 characters
+(`compose --crowd-count 70`: groups of six by the walk, 30 parts drawn alone `no partner`, the rest on 117 batches),
+low, 1280 × 720, 30 Hz cap, headless on the Iris Xe, page `capture=600`; on, off, on, off between 02:49 and 02:58,
+host load 2.3–3.2; `~/.cache/thirdlight-voxel-bench/p63/pose-*.json`; skipped and posed read from the counts every
+10 s):
+
+| town-walk (turn) | default, 2 runs | `poseSkip=off`, 2 runs |
+|---|---|---|
+| `animation poses` ms a frame | 1.68, 1.64 (1.09, 1.09) | 1.99, 1.90 (1.93, 1.86) |
+| page own ms | 21.15, 21.17 (20.33, 20.53) | 21.42, 21.54 (21.13, 20.84) |
+| characters posed / skipped a frame | 54 / 16 (22–28 / 42–48) | 70 / 0 (70 / 0) |
+| intervals by refreshes [1, 2, 3, 4+] | [0, 1835, 15, 1], [0, 1827, 19, 2] ([0, 952, 3, 2], [0, 952, 6, 1]) | [0, 1838, 19, 0], [0, 1833, 21, 2] ([0, 951, 5, 0], [0, 949, 6, 0]) |
+
+So about 0.018 ms a character a frame posed here (22 joints); the turn saves 0.8 ms, the walk 0.3 (the walk looks
+down the line of the crowd: characters up to 300 m ahead are in the frustum and posed, however small they are or whether their
+levels draw them at all, roadmap "noted for after"). The rest of the span (about 0.6 ms with 25 posed) is the posed characters, the role controllers, the instance
+sets' focus and the test itself. Render is unchanged (17.2–17.9 ms). TOP's rigs have more bones, so its saving per
+skipped character is larger; unverified on Steam-CT (no run there, owner). Not seen in a picture: the change draws
+nothing new, and a stale pose cannot be drawn by construction (above); the owner's play is the look.
 
 **Ruled out before the phase (the owner's captures, 2026-12-17/18).**
 
