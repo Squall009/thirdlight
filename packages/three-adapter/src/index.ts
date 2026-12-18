@@ -414,6 +414,7 @@ export { hiddenFractions, ORACLE_KINDS, type OracleKind, type OracleShare } from
 // Occlusion culling: the page flag, the scene's switch tools read and pin, and the draws it may leave out.
 export { OCCLUSION_SWITCH_KEY, OCCLUSION_URL_PARAM, occlusionFromUrl, occlusionPyramidFromUrl, type OcclusionDiagnostics, type OcclusionSwitch } from './occlusion';
 export { LATE_COPIES_URL_PARAM, lateCopiesFromUrl, type LateCopies } from './occlusion-instances-rule';
+export { POSE_SKIP_URL_PARAM, poseSkipFromUrl, PoseSeen, seenBy, SeenBy, type PoseCounts, type PoseViews } from './pose-seen';
 // A page that draws its scene itself (the voxel world page) culls through the same culler.
 export { createOcclusionFrame, type OcclusionFrame, type OcclusionFrameOptions } from './occlusion-frame';
 // The depth pyramid's layout and rule (what a read-back is checked against).

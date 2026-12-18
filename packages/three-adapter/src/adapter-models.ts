@@ -19,6 +19,7 @@ import type { CopyBandEnd } from './copies-gpu';
 import type { MaterialLibrary } from './material-library';
 import { createModelsRealization, type ModelsRealization, type ModelsSettledResult } from './models';
 import { PartWritesSync, type PartWritesLike } from './part-writes';
+import { PoseSeen, type PoseCounts, type PoseViews } from './pose-seen';
 import type { WarmDraw } from './program-warmer';
 import type { RenderGraph } from './render-graph';
 import type { SkinPalettes } from './skin-palettes';
@@ -68,11 +69,19 @@ export class AdapterModels {
   startIn = true;
   private configError: AdapterError | null = null;
   /** The animator poses the runtime committed, played on the models. */
-  private readonly animatorPlayers = new Map<string, { instance: unknown; player: AnimatorPlayer }>();
+  private readonly animatorPlayers = new Map<string, { instance: unknown; root: THREE.Object3D; player: AnimatorPlayer }>();
   /** The parts the running game wrote on its characters, worn through the realization. */
   private readonly partWrites: PartWritesSync;
   /** The previous frame's `performance.now()` for the clamped role-controller delta (null: a fresh anchor). */
   private lastFrameNow: number | null = null;
+  /** Which characters a frame draws, asked before their poses (null: `?poseSkip=off`, every one posed every frame). */
+  private readonly seen: PoseSeen | null;
+  /** The characters whose poses this frame skipped (their hierarchies are not composed either). */
+  readonly skipped = new Set<string>();
+  /** Characters whose drawn pose is older than the runtime's (skipped since): a reader of their bones poses them first. */
+  private readonly stale = new Set<string>();
+  /** The graph the poses go to (the last `animate`'s). */
+  private graph: RenderGraph | null = null;
 
   /**
    * The entity nodes are made on demand (`holderFor`); the prepared ModelInstance roots attach as their
@@ -81,6 +90,7 @@ export class AdapterModels {
    */
   constructor(private readonly opts: SceneAdapterOptions, host: AdapterModelsHost) {
     this.partWrites = new PartWritesSync(opts.partProblem ?? null);
+    this.seen = opts.poseSkip === false ? null : new PoseSeen();
     if (opts.models === undefined) return;
     // Structural reads over the (deep-frozen, runtime-validated) snapshot — never re-validated.
     const { models: modelEntities, pieces: modelPieces, lods: modelLods, shared: modelShared, parts: modelParts, animations: modelAnimationEntities, instances: instanceEntities, paints: modelPaint } = modelRefsOf(opts.snapshot.scene.entities);
@@ -167,9 +177,11 @@ export class AdapterModels {
    * frame after mount or a suspend/resume is a fresh anchor: no fast-forward), then the animator poses. The
    * controllers install no rAF, no timer, no mixer listener — there is no second loop.
    */
-  animate(graph: RenderGraph): void {
+  animate(graph: RenderGraph, views: PoseViews | null = null): void {
+    this.skipped.clear();
     const realization = this.realization;
     if (realization === null) return;
+    this.graph = graph;
     let delta = 0;
     const perf = globalThis.performance;
     if (perf !== undefined && typeof perf.now === 'function') {
@@ -181,18 +193,27 @@ export class AdapterModels {
     }
     if (!Number.isFinite(delta) || delta < 0) delta = 0;
     if (delta > ANIMATION_MAX_DELTA_SECONDS) delta = ANIMATION_MAX_DELTA_SECONDS;
+    // The role controllers integrate time: they step every frame, seen or not.
     realization.update(delta);
-    this.applyAnimatorPoses(realization, graph);
+    this.seen?.begin(views, graph.revision);
+    this.applyAnimatorPoses(realization, graph, views === null ? null : this.seen);
+    this.seen?.end();
   }
 
-  private applyAnimatorPoses(realization: ModelsRealization, graph: RenderGraph): void {
-    const poses = (this.opts.runtime as { animatorPoses?: () => ReadonlyMap<string, AnimatorPoseLike> }).animatorPoses?.();
+  private posesNow(): ReadonlyMap<string, AnimatorPoseLike> | undefined {
+    return (this.opts.runtime as { animatorPoses?: () => ReadonlyMap<string, AnimatorPoseLike> }).animatorPoses?.();
+  }
+
+  private applyAnimatorPoses(realization: ModelsRealization, graph: RenderGraph, seen: PoseSeen | null): void {
+    const poses = this.posesNow();
     if (poses === undefined) return;
     for (const [id, rec] of [...this.animatorPlayers]) {
       const now = realization.instanceOf(id);
       if (!poses.has(id) || now === null || now.instance !== rec.instance) {
         rec.player.dispose();
         this.animatorPlayers.delete(id);
+        this.stale.delete(id);
+        this.seen?.forget(id);
       }
     }
     for (const [id, pose] of poses) {
@@ -202,17 +223,50 @@ export class AdapterModels {
         if (found === null) continue;
         const rig = found.assetId;
         // Clips of an animation-only asset marked "clips for" this model's asset.
-        rec = { instance: found.instance, player: createAnimatorPlayer(found.instance.root, found.instance.animationClips(), rig, { clipsOf: (clipAssetId) => realization.clipsOf(clipAssetId, rig, id) }) };
+        rec = { instance: found.instance, root: found.instance.root, player: createAnimatorPlayer(found.instance.root, found.instance.animationClips(), rig, { clipsOf: (clipAssetId) => realization.clipsOf(clipAssetId, rig, id) }) };
         this.animatorPlayers.set(id, rec);
+      }
+      const node = graph.node(id);
+      if (seen !== null && node !== undefined && !seen.wanted(id, node, rec.root, graph.isHidden(id))) {
+        this.skipped.add(id);
+        this.stale.add(id);
+        continue;
       }
       // Poses for an object taken in as static (its animator came later): posed from now on, not baked.
       graph.ensureAnimated(id);
       rec.player.apply(pose);
+      this.stale.delete(id);
+      if (node !== undefined) this.seen?.posedNow(id, node, rec.root);
     }
   }
 
-  /** The poses an animator gave a model's named nodes (null: it has no animator player). */
+  /** This frame's pose counts (null: skipping is off). */
+  poseCounts(): PoseCounts | null {
+    return this.seen?.counts() ?? null;
+  }
+
+  /**
+   * Pose a character whose pose a frame skipped from the runtime's newest pose, and compose its hierarchy (a reader
+   * of its bones asks: what it reads is what a frame that drew it would show). Nothing for one posed this frame.
+   */
+  poseNow(entityId: string): void {
+    if (!this.stale.has(entityId)) return;
+    const rec = this.animatorPlayers.get(entityId);
+    const pose = this.posesNow()?.get(entityId);
+    const graph = this.graph;
+    if (rec === undefined || pose === undefined || graph === null) return;
+    graph.ensureAnimated(entityId);
+    rec.player.apply(pose);
+    graph.poseEntity(entityId);
+    this.stale.delete(entityId);
+    this.skipped.delete(entityId);
+    const node = graph.node(entityId);
+    if (node !== undefined) this.seen?.posedNow(entityId, node, rec.root);
+  }
+
+  /** The poses an animator gave a model's named nodes (null: it has no animator player); a skipped pose is set first. */
   nodePoses(entityId: string, names: Parameters<AnimatorPlayer['nodePoses']>[0]): ReturnType<AnimatorPlayer['nodePoses']> | null {
+    this.poseNow(entityId);
     return this.animatorPlayers.get(entityId)?.player.nodePoses(names) ?? null;
   }
 

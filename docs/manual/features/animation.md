@@ -212,6 +212,20 @@ be placed in the same scene.
   the page CPU of drawing them alone; at 48 characters (137 distinct parts) it
   draws 137 instead of 288 and costs about a fifth less. Turn shadows off on small slots and
   use the rig's levels and cull size to keep a crowd's cost down.
+- **Poses nothing draws are skipped**: a character with an animator is posed
+  in a frame only when its sphere (its model's bind bounds with the quarter
+  margin, placed where its object stands this frame) meets the view, the key
+  light's moving-caster shadow map or a shadowed lamp's reach. Others keep
+  their last pose untouched until one of these reaches them; that frame they
+  are posed from the animator's newest pose, so the animation never freezes or
+  jumps (the animator runs in the simulation either way). A character behind
+  a wall stays posed. Sockets, animation events and transforms come from the
+  simulation and are unchanged; a page read of a model's nodes
+  (`renderedNodes`) poses a skipped character first. `?poseSkip=off` on the
+  page (`--tl-page=poseSkip=off` on a desktop build) poses every character
+  every frame, for comparison. Counted in `parts` as `posed`, `poseSkipped`
+  and `poseOccluded` (posed in view, hidden by occlusion at its last answer;
+  characters drawn alone only).
 - **Observing**: `tl_game_observe` reports `parts` (characters, parts worn
   and drawn by level, still loading, culled, skeleton updates and draws a
   frame: of them `instanced` (batches drawn from the palette pool) and `alone`

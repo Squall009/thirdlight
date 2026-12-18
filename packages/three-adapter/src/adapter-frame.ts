@@ -113,6 +113,10 @@ export class AdapterFrame {
   private readonly passSize = new THREE.Vector2();
   /** The view's far plane: the lens's, raised to hold the near field's reach. */
   private readonly farPlane = new ViewFarPlane();
+  /** The frame's view as the pose test reads it, and the shadowed local lights' reach (scratch). */
+  private readonly poseFrustum = new THREE.Frustum();
+  private readonly poseMatrix = new THREE.Matrix4();
+  private readonly poseLights: number[] = [];
   /** The transform sync for `forEachInterpolated` (one function for the adapter's life): into the world table. */
   private readonly applyInterpolated = (id: string, position: readonly number[], rotation: readonly number[], scale: readonly number[]): void => {
     this.p.graph.world.setLocal(id, position, rotation, scale);
@@ -360,11 +364,21 @@ export class AdapterFrame {
     // The sky's clouds on the same clock, along the global wind (still air without materials).
     p.environment.renderer?.driftClouds(seconds, library?.globalWind() ?? STILL_AIR);
     p.environment.renderer?.setAnimating(library !== null && library.animated());
+  }
+
+  /**
+   * The models' animation step for this frame's view: the role controllers step, the characters some view or shadow
+   * draws are posed (pose-seen.ts) and their hierarchies composed (their bones and drawables follow the mixers).
+   */
+  private animate(camera: THREE.PerspectiveCamera): void {
+    const p = this.p;
     P.begin(FS.animation);
-    if (p.state.camera !== null) p.models.focusSets(p.state.camera.position);
-    p.models.animate(p.graph);
-    // The animated hierarchies posed as the mixers left them (their bones and drawables follow).
-    p.graph.poseAnimated();
+    p.models.focusSets(camera.position);
+    if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+    this.poseFrustum.setFromProjectionMatrix(this.poseMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, (camera as { reversedDepth?: boolean }).reversedDepth === true);
+    const occlusion = p.occlusion;
+    p.models.animate(p.graph, { frustum: this.poseFrustum, keyCover: p.lights.keyShadowCover(), lights: p.clusters.shadowCasterReach(this.poseLights), hiddenWhole: (m) => occlusion.answeredHidden(m) });
+    p.graph.poseAnimated(p.models.skipped);
     P.end(FS.animation);
   }
 
@@ -386,6 +400,8 @@ export class AdapterFrame {
     const reach = p.opts.voxelLevels?.nearReach?.(camera.position.x, camera.position.y, camera.position.z) ?? null;
     this.farPlane.apply(camera, reach);
     camera.updateProjectionMatrix();
+    // Posed once the view and the key light's maps are placed for this frame: what they draw decides who is posed.
+    this.animate(camera);
     // What the camera sees decides which texture mips stream in or out (presentation only). Not while a GPU
     // measurement runs: a hidden pass's textures would be let go and read again, their uploads landing in the
     // measured frames.

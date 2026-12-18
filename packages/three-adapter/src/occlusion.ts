@@ -348,6 +348,11 @@ export class OcclusionCuller implements OcclusionSwitch {
     return { setting: this.deps.setting(), path: c.path, source: c.source, pinned: this.pinned, occludees: this.registry.size, byKind: this.registry.counts(), byRole: this.registry.roleCounts(), standins: this.counts.standins, tested: this.counts.tested, culled: this.counts.culled, pass1Culled: this.counts.pass1Culled, pass2Drawn: this.counts.pass2Drawn, instances, copies: all?.copies ?? null, gpuMs: gpuMs === null ? null : Math.round(gpuMs * 1000) / 1000, pyramid, ms: Math.round(this.counts.ms * 1000) / 1000, kept: this.kept?.size ?? 0, culledBoxes: this.overlay.on ? this.overlay.boxes : null };
   }
 
+  /** Whether a draw tested whole was answered hidden at its last read-back (false: seen, untested, or no pyramid path). */
+  answeredHidden(object: THREE.Object3D): boolean {
+    return this.frame?.wholes.answeredHidden(object) ?? false;
+  }
+
   /** The world boxes of the draws the path culls whole now. */
   private culledBoxes(path: OcclusionPath): THREE.Box3[] {
     const hidden = path === 'hiz' ? (this.frame?.wholes.hidden() ?? null) : null;

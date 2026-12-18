@@ -62,6 +62,8 @@ export interface ShadowCover {
   readonly point: readonly [number, number, number];
   readonly direction: readonly [number, number, number];
   readonly across: number;
+  /** The farthest across the light (m) the map that draws moving casters reaches (absent: `across`). */
+  readonly moving?: number;
 }
 
 /** How far across the light (m) the point (x, y, z) lies from the line through `cover`'s point along its direction. */

@@ -521,26 +521,40 @@ export class RenderGraph {
     this.writesTotal += n + this.placedNow;
   }
 
-  /** Pose the animated hierarchies (after the animation step: their bones and drawables follow the mixer). */
-  poseAnimated(): void {
+  /**
+   * Pose the animated hierarchies (after the animation step: their bones and drawables follow the mixer), but those
+   * of the entities in `skip` (not posed this frame: their drawables stay where their last pose left them).
+   */
+  poseAnimated(skip?: ReadonlySet<string>): void {
     let posed = 0;
-    for (const node of this.posed) {
-      const h = this.held.get(node);
-      // Its parts compose here only (see `collect`): on for this walk, off again after it.
-      if (h !== undefined) for (const p of h.parts) if (p.posed) setAuto(p.object, p.matrixAutoUpdate, p.matrixWorldAutoUpdate);
-      node.updateMatrixWorld(true);
-      if (h !== undefined) for (const p of h.parts) if (p.posed) setAuto(p.object, false, false);
-      if (h === undefined) continue;
-      // Only these LODs moved: the next pick looks at them alone while the camera stays.
-      for (const sw of h.switches) this.movedSwitches.add(sw);
-      const parts = h.parts;
-      posed += parts.length;
-      if (this.membership !== null) for (const p of parts) if (p.listed) this.membership.moved(p.object);
-    }
+    for (const node of this.posed) if (skip === undefined || !skip.has(node.entityId)) posed += this.poseNode(node);
     if (posed > 0) {
       this.writes = { ...this.writes, posed };
       this.writesTotal += posed;
     }
+  }
+
+  /** Pose one entity's animated hierarchy now (a reader of its bones asks between frames); false: none. */
+  poseEntity(id: string): boolean {
+    const node = this.nodes.get(id);
+    if (node === undefined || !this.posed.has(node)) return false;
+    this.writesTotal += this.poseNode(node);
+    return true;
+  }
+
+  /** Compose `node`'s hierarchy; the parts posed. */
+  private poseNode(node: EntityNode): number {
+    const h = this.held.get(node);
+    // Its parts compose here only (see `collect`): on for this walk, off again after it.
+    if (h !== undefined) for (const p of h.parts) if (p.posed) setAuto(p.object, p.matrixAutoUpdate, p.matrixWorldAutoUpdate);
+    node.updateMatrixWorld(true);
+    if (h !== undefined) for (const p of h.parts) if (p.posed) setAuto(p.object, false, false);
+    if (h === undefined) return 0;
+    // Only these LODs moved: the next pick looks at them alone while the camera stays.
+    for (const sw of h.switches) this.movedSwitches.add(sw);
+    const parts = h.parts;
+    if (this.membership !== null) for (const p of parts) if (p.listed) this.membership.moved(p.object);
+    return parts.length;
   }
 
   /**
