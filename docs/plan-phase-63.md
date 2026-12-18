@@ -1,6 +1,7 @@
 # Plan — phase 63: the frame on the owner's Steam-CT
 
-**Status: PROPOSED 2026-12-18, waits for the owner's approval and an independent review (verdict after §9).** Written
+**Status: PROPOSED 2026-12-18, REVIEWED 2026-12-18 (verdict after §9: it wins over §3, §5 and §8), waits for the
+owner's approval.** Written
 from a read of `main` at `18378405e` (phase 62 merged and deployed) and the owner's four captures from Steam-CT. The
 phase is built on branch `phase-63`. Lean run (owner 2026-12-10): one `tools/gate.sh check` before the merge; no close
 review, acceptance page, pictures or perf rounds. Two steps need the owner's machine: a run after 63.1 and a run after
@@ -14,7 +15,9 @@ threads in a container, a headless Sway output of 1920 × 1080 at 60 Hz through 
 last 120 page frames of its minute) are in `~/.cache/thirdlight-voxel-bench/steamct/` (default) and `…/steamct/occl-off/`
 (page `occlusion=off`).
 
-- **Page.** Mean 26–30 ms a frame (p90 38–39); 20–34 of 120 frames own more than 33.3 ms. The window counts 76–218
+- **Page.** Mean 26–30 ms a frame (p90 38–39); 20–34 of 120 frames own more than 33.3 ms. (Corrected by the
+  review: a frame is timed from its animation frame's time, so this holds 2.7–4.3 ms of waiting behind the frame
+  before, p90 10–12; the work is 23–26 ms.) The window counts 76–218
   intervals a minute over 43.3 ms (worst 267–634 ms).
 - **GPU.** 3.3 ms a frame (timestamps). The GPU idles: the frame is CPU-bound.
 - **Render, 16–18 ms.** "draw submit" 13–14 ms: "two-pass first render" 8–9 (7.1 own, the dynamic shadow map 0.9),
@@ -24,15 +27,27 @@ last 120 page frames of its minute) are in `~/.cache/thirdlight-voxel-bench/stea
   103 "no partner", 1 transparent.
 - **Props 0.9 ms. Draw calls 140–156** (occlusion tested 1,558, culled 753).
 - **Occlusion off.** Page 31–32 ms, draws 215–514, and "draw submit" still about 13.7 ms. It does not scale with draws.
+  (Corrected by the review: "draw submit" is 12.9–13.7 ms mean there, as one render of 9–10.6 ms own; with occlusion
+  on it is two renders, 6.6–8.3 and 3.8–4.4 ms own, for 140–156 draws. The totals match because a second render went
+  and draws came. The captures show about 4–5.5 ms fixed a scene render and a share by draws on top, not 13 ms fixed.)
 - **This host.** The Chrome export in open land spends about 11 ms on the whole page. So the 13 ms is specific to
   Steam-CT's setup or to TOP's content. Which one is unknown.
 
 **What the captures say about pacing.** Every page frame starts on a 60 Hz refresh: the intervals are 16.7, 33.4 and
 50.0 ms, never between (91–99 of 119 at two refreshes, 5–10 at three or more, 11–22 at one). The pacer already keeps
-to the display's refreshes. The window's `intervalsOver` counts 1,402–1,642 of 1,683–1,865 intervals a minute "over"
+to the display's refreshes. **(Corrected by the review: wrong.** A frame's start is the animation frame's time
+(`document.timeline.currentTime`), a refresh by construction; it says nothing of the pacer. The pacer's 33.3 ms grid
+allows a one-refresh interval only straight after a late one, yet 11–22 intervals of 119 are one refresh and only 2–4
+of them follow an interval of three or more: runs of 2, 1, 2, 1 (40 Hz), a minute's mean interval of 32.6 ms and a
+stats window at 36.9 fps under a 30 cap. **The cap is not holding on Steam-CT**: see Q1.) The window's `intervalsOver` counts 1,402–1,642 of 1,683–1,865 intervals a minute "over"
 because 33.4 > 33.33: a counting artifact, fixed in 63.1.
 
 **What the captures cannot say.** The second render draws only what the first missed (a few draws) and costs 4.4 ms.
+(Corrected by the review: "a few draws" is not in the captures, which count no draws by pass; the second render takes
+every transparent draw, every opaque draw that is no occluder and every whole draw hidden at its last answer. Also:
+the "draw submit" span ends at every phase of the refresh, none piled at one, and every frame that began over 8 ms late
+(92 of 94) followed a frame that ran into its refresh. Nothing in the captures shows a wait for the vblank inside the
+callback.)
 A pass with few draws and a 4 ms cost points at a fixed cost per render, not per draw. The candidates: a wait inside
 the frame (the canvas texture's acquisition or the present, against a 60 Hz vblank under XWayland and a headless
 output); the post stack's and the shadow pass's fixed setup; three's per-pass bookkeeping (render lists, render
@@ -41,10 +56,11 @@ stop at three's `render` call, so nothing inside is named.
 
 **Aim.** First name the fixed cost on Steam-CT (63.1), then remove the largest part of it (63.2), then take the
 unseen characters' poses out (63.3). If the fixed cost is the full 13 ms and goes, the page lands near 15 ms on
-Steam-CT. That is a hope until 63.1 reads it. Poses: about 4.5 ms to the share of characters seen. No number is
+Steam-CT. That is a hope until 63.1 reads it. (Corrected by the review: the captures bound the fixed part at about
+9–10 ms with two renders; the first aim is the cap holding, Q1.) Poses: about 4.5 ms to the share of characters seen. No number is
 promised before 63.1's reading.
 
-Expected size: about 5.5 days of work, plus two owner runs (§5).
+Expected size: about 6 days of work (corrected by the review, Q9), plus two owner runs (§5).
 
 ## 2. What the read found
 
@@ -53,12 +69,12 @@ Expected size: about 5.5 days of work, plus two owner runs (§5).
 | "draw submit" wraps `present`: the environment renderer's `render` (post stack, its scene pass, which runs the two-pass occlusion render) or `renderer.render` | `three-adapter` `adapter-frame.ts:340` (`FS.draw`), `:560` `present` | The 13 ms is inside three's `render` calls and the post stack; no span is inside them |
 | The two-pass render times `render(scene, camera)` twice (`FIRST_RENDER_SPAN`, `SECOND_RENDER_SPAN`) and already sets a render object function on the renderer for each pass | `occlusion-passes.ts:58`, `:192–224` | The public `setRenderObjectFunction` is a place to count and time the per-draw share without a private hook |
 | The page's profiler is `@thirdlight/shared` `profiler.ts` (spans, categories, frames); the page records it, captures write it | `shared/src/profiler.ts`, `game-host/src/page-profile.ts` | New spans go into the existing profiler; no second profiler |
-| The frame pacer draws on the display's refreshes on a grid of the cap's interval; a callback at most half a refresh early draws | `runtime/src/frame-pacing.ts` | A 30 Hz cap on a 60 Hz display already skips every other refresh. The open question is not the grid but whether a wait sits inside the drawn frame |
+| The frame pacer draws on the display's refreshes on a grid of the cap's interval; a callback at most half a refresh early draws | `runtime/src/frame-pacing.ts` | A 30 Hz cap on a 60 Hz display already skips every other refresh. The open question is not the grid but whether a wait sits inside the drawn frame (corrected by the review: the display's rate is the median of the callbacks' intervals, and a cap within 10 % of it draws every callback, `frame-pacing.ts:141`; a page that works through refreshes can read 33 ms and lose its cap: Q1) |
 | The rAF loop runs the frame inside the animation frame callback (`rafLoop` in `sim-remote.ts`) | `game-host/src/sim-remote.ts:271` | A canvas texture acquired late in a long callback may wait for the compositor |
 | The desktop shell's switches: `tl-` flags are the shell's; every other line of `flags.txt` or the command line goes to Chromium (`planSwitches`); the default GPU flags on Linux are `--enable-unsafe-webgpu`, `--ignore-gpu-blocklist`, `--enable-features=Vulkan`, `--ozone-platform=x11` | `desktop-shell/src/switches.ts:20–31`, `:73` | The owner can test Chromium's vsync switches with a line in `flags.txt`, no build. X11 ozone is why the export runs through XWayland under Sway |
 | `--tl-capture` installs the shell's `will-download` handler only with the flag; saves only a `blob:` of the game's origin under the exported name pattern, into `<user data>/captures/`, newest 30 kept | `desktop-shell/src/captures.ts`, `main.ts:79` | The CPU profile's file follows the same rules and folder |
 | The game URL carries only the memory query and `capture=` | `desktop-shell/src/policy.ts:23` `gameUrlFor` | A page flag such as `occlusion=off` cannot be set from Steam's launch options today |
-| A character's pose: one `THREE.AnimationMixer` per instance, set from the simulation's animator pose (times and weights, no time integration), look-at turns after it; `animate` then `poseAnimated` every frame, for every model | `animator-player.ts` header; `adapter-frame.ts:363–368` | The page's pose is presentation only. A pose skipped and set again later is exact: the animator's state lives in the simulation |
+| A character's pose: one `THREE.AnimationMixer` per instance, set from the simulation's animator pose (times and weights, no time integration), look-at turns after it; `animate` then `poseAnimated` every frame, for every model | `animator-player.ts` header; `adapter-frame.ts:363–368` | The page's pose is presentation only. A pose skipped and set again later is exact: the animator's state lives in the simulation (corrected by the review: true of the animator players only; `realization.update(delta)` in `adapter-models.ts:182` steps the role controllers by the frame's time, and a posed part's matrices move only in `poseAnimated`: Q7) |
 | Sockets: "the simulation's rig poser does the same for sockets" | `animator-player.ts:24` | What scripts read about bones comes from the simulation, not from the page's mixers (63.3 checks every reader) |
 | Worn parts are drawn instanced across characters only when another character wears the same part, level and material (`aloneBy`) | `adapter-parts.ts`, `character-parts.ts`; phase 61 | TOP's NPCs each wear their own parts: "no partner". No batching can merge them |
 | Owner default (phase 61): every character animates every frame; every character in shadow reach casts | `owner-decisions.md` 2026-12-17 | 63.3 keeps that for every character seen; it only skips characters nothing draws |
@@ -211,9 +227,81 @@ Unit tests in Node at the boundary each item changes; counts, never time.
 - **R6 — aim and estimates.** About 5.5 days plus two owner runs. 63.2 is bounded: one design, reviewed; anything
   larger is a D-row.
 
-## Reviewer verdict
+## Reviewer verdict (2026-12-18, binding)
 
-(empty: the independent reviewer writes it here; it wins over §3 and §5 where they differ)
+From the four captures and the code they come from (the pacer, `rafLoop`, the frame, the two-pass render, the pose
+path, the shell, three r187's `_renderScene` and WebGPU backend). Nothing was built or run. The rules win over §3, §5, §8.
+
+**Decisions.** R1: (a) without "lists" and "encode"; the CPU profile names three's inside, no private hook (Q3).
+R2: (a) under its own flag, and (b) as one opt-in window (Q4, Q5). R3: yes, names and values both from a list (Q6).
+R4: none of (a), (b), (c) is chosen now; the pacer is fixed first and its grid stays the one pacing rule (Q1, Q2).
+R5: the read is right for animator players; the seen test changes and occlusion leaves it (Q7). R6: about 6 days (Q9).
+
+- **Q1 — the cap first (new, in 63.1).** The captures prove the grid is not kept (see §1's correction); the cause is
+  not proven. The suspect is `sampleDisplay`: a median of callback intervals reads the page's own interval once the
+  browser stops delivering the refreshes the page worked through, and `interval <= displayMs / DISPLAY_MATCH` then
+  draws every callback. 63.1 makes the display's interval an estimate a slow page cannot raise (the short cluster of
+  the intervals, not their median) and records `window.pacing` in each capture: `displayMs` (least, median, most),
+  drawn, skipped, the cap paced by. Unit (pure pacer, counts): callbacks 33.3 ms apart with a 16.7 among every few
+  keep `displayMs` at 16.7 and a 30 cap; a real 30 Hz display still draws every callback. The old estimate stays
+  reachable for this phase only (`pacing=median`) for the owner's A/B and goes in 63.4. If `window.pacing` clears
+  the estimate, §11 says so and no second guess is built.
+- **Q2 — after a late frame.** Today a draw one refresh late is followed by a 16.7 ms frame to rejoin the grid. With
+  23–26 ms of work that frame cannot finish in its refresh. Default: a draw a whole refresh or more late restarts the
+  grid there (50, 33, 33, not 50, 17, 33); the half-refresh rule for jitter is unchanged. Owner decision 2.
+- **Q3 — spans.** Pass spans from the engine's own render calls; per scene pass the render object function's calls
+  counted and their time summed (a counter, never a span a draw); draws issued, and the opaque and transparent list
+  sizes, by pass; `submit` and `acquire` by wrapping the instance methods of the device's queue and of
+  `canvas.getContext('webgpu')` (public objects; no prototype patch; a checklist row only if `tools/three-hooks.mjs`
+  lists the site). All of it installed only on a page with `capture=`: a player's frame is unchanged. "Lists" and
+  "encode" as a remainder are cut: a remainder cannot tell bookkeeping from a wait. In r187 the canvas texture is
+  acquired in the canvas pass's `beginRender` (`WebGPUBackend.js:483`), with the post stack already the last pass, so
+  R4 (a) most likely changes nothing; 63.1 says which pass acquires before anyone designs on it. No new three hook
+  in this phase.
+- **Q4 — the CPU profile.** `--tl-cpu-profile`, valid only with `--tl-capture` (not on by default with it: it
+  perturbs the capture, and a debugger is a larger thing than a download handler). `Profiler` domain only, 1 ms
+  sampling (60,000 samples a window is ample; 200 µs costs more than it tells), the page's thread only (no `Target`
+  domain, so no workers). Stop and start are driven by the capture's `will-download`, so the stall of serialising
+  falls in the interval the window already marks `capture: true`; written async under the shell's own name; detached
+  on DevTools opening (one client only), window close and quit, each a log line. The export's bundles are minified
+  with linked maps without source text: the lead reads the profile against the same build's `.map`, and §11 names
+  the build id. The shell's tests with a fake debugger prove only the rules (which window, which methods, the names,
+  keep-30 pairs); the profile itself is "unverified" until a file from Steam-CT opens.
+- **Q5 — one trace window.** `--tl-trace=<10–30 s>`: `contentTracing`, once a run, from 30 s after the load, the
+  compositor's, GPU process's and frame scheduling's categories only, into the captures folder under the shell's
+  name and keep rule. Only it sees where Chromium would wait: in begin-frames held back behind an unacknowledged
+  swap, not in `getCurrentTexture` or `submit`.
+- **Q6 — `--tl-page`.** The list lives in `@thirdlight/shared` beside `PROFILE_CAPTURE_QUERY` (the shell imports
+  nothing of game-host); each name has its listed values (`occlusion`: `off`; `frameRateCap`: 30, 60, 120, `none`;
+  `poseSkip`: `off`; `pacing`: `median`), nothing free-form, nothing that widens the request policy, eval or saves.
+  A name or value off the list is a problem line and is not passed.
+- **Q7 — pose skipping.** (1) Only animator players are skipped; role controllers keep stepping. (2) Seen is tested
+  in the same frame, before `animate`, with this frame's cameras, on the character's entity transform and a
+  pose-independent bound of its model: never on its parts' last matrices (they stop moving when the pose is skipped,
+  so a walking NPC would never be seen again) and never on the previous frame's cull; the travel margin goes. (3)
+  Occlusion is out of the test: a whole draw hidden at its last answer is shown by this frame's pyramid on the GPU,
+  before the page can know, and would show a stale pose. Characters in the frustum but occluded stay posed, counted
+  `parts.poseOccluded`, so the next step is known. (4) Seen by any view drawn this frame (level views, probes and
+  impostor bakes, a save's thumbnail, a forced capture) and by any shadowed light's caster test; for the key light
+  that is the dynamic map's reach, the one that draws characters. (5) `renderedNodes` (`adapter-surface.ts:124`) poses
+  the character it is asked about before it answers. (6) A skipped character still follows its entity: its transform
+  and its palette are right the frame it is seen. Lights, effects and sounds hang on entity nodes, not bones (read
+  in `adapter.ts`, `adapter-entities.ts`); the item still lists every reader it finds. The twin test moves the
+  entity while skipped and cuts the camera to it.
+- **Q8 — 63.2.** After the owner's run. Candidates in the order the captures point: the second scene render's fixed
+  cost (skipped when it has nothing to draw, or its walk made cheaper), a scene render's fixed cost as the profile
+  names it, the share by draws. A present wait only if the trace shows one; then a Chromium switch or the ozone
+  platform, never a second pacing rule. One design, written into §3, read by a reviewer, as planned.
+- **Q9 — estimates and the owner's runs.** 63.1 2.0 days (the pacer, the trace; less two span kinds), 63.2 1.5,
+  63.3 1.5, the rest as written: about 6. The first run is: default (two windows); `--tl-page=pacing=median`;
+  `--tl-cpu-profile`; `--tl-trace=20`; and before and after it, in the container, `cat /sys/fs/cgroup/cpu.max
+  /sys/fs/cgroup/cpu.stat /sys/fs/cgroup/cpuset.cpus.effective` (a CPU quota's throttling, or the page on the
+  i5-12600H's efficiency cores, would explain twice this host's frame and no engine change reaches it). The vsync
+  switches are run only if the trace shows a wait.
+- **Q10 — owner decisions (this list replaces §8's).** 1 the runs of Q9. 2 after a slow frame: steady (default) or
+  one quick frame to catch up. 3 characters out of the view and of shadow reach stop animating (default); those
+  behind walls keep animating in this phase. 4 a proven Chromium switch as a Linux default, never one that tears
+  unless he has seen it. The profile's flag is no owner decision (Q4).
 
 ## 10. Progress
 
@@ -235,7 +323,8 @@ Unit tests in Node at the boundary each item changes; counts, never time.
 - **Props.** 0.9 ms a frame.
 - **Streaming and the stream.** Sunshine about 1.5 % CPU; voxel apply 0.04–0.3 ms; the job queues empty.
 - **The GPU.** 3.3 ms a frame and idle the rest: not GPU-bound.
-- **The pacer's grid.** Every frame starts on a refresh; the cap keeps two refreshes a frame.
+- **The pacer's grid.** Every frame starts on a refresh; the cap keeps two refreshes a frame. (Corrected by the
+  review: not ruled out; it is the first suspect, Q1.)
 
 ## 12. Left out
 
