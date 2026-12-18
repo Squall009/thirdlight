@@ -217,8 +217,8 @@ export interface FrameRunResult {
 }
 
 /** `vsync`: draw at the display's rate as a player's browser does (frame drops show as long intervals) instead of uncapped. */
-export async function launchGpuBrowser(o: { vsync?: boolean } = {}): Promise<Browser> {
-  return chromium.launch({ env: browserLaunchEnv() as Record<string, string>, args: [...GPU_ARGS, '--enable-precise-memory-info', '--js-flags=--expose-gc', '--autoplay-policy=no-user-gesture-required', ...(o.vsync === true ? [] : UNCAPPED_ARGS)] });
+export async function launchGpuBrowser(o: { vsync?: boolean; headed?: boolean } = {}): Promise<Browser> {
+  return chromium.launch({ ...(o.headed === true ? { headless: false } : {}), env: browserLaunchEnv() as Record<string, string>, args: [...GPU_ARGS, '--enable-precise-memory-info', '--js-flags=--expose-gc', '--autoplay-policy=no-user-gesture-required', ...(o.vsync === true ? [] : UNCAPPED_ARGS)] });
 }
 
 const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm', '.ktx2': 'image/ktx2', '.glb': 'model/gltf-binary', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.ogg': 'audio/ogg', '.ttf': 'font/ttf', '.bin': 'application/octet-stream' };

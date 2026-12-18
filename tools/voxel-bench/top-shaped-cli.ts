@@ -15,7 +15,7 @@
  *   variant --props on|off|noshadow [--static on|off] [--crowd on|off]   the A/B switches (the props' group, their shadows,
  *       their objects static, the crowd)
  *   analyze --window FILE --dir EXPORT   a route's kept CPU profile window split again
- *   measure --dir DIR | --play  [--quality low] [--routes LIST] [--page-flags Q] [--cpu-profile] [--shots DIR] [--tag T] [--out FILE]
+ *   measure --dir DIR | --play  [--quality low] [--routes LIST] [--page-flags Q] [--cpu-profile] [--headed] [--shots DIR] [--tag T] [--out FILE]
  *       the export served statically (staging stopped) or Play in the editor (staging running), opened on WebGPU at
  *       1280 × 720 at the display's cap, each route of LIST run in turn: the camera put at its start and the world let
  *       settle, then the route's debug command, every page, simulation and job frame read from the profiler on the
@@ -672,6 +672,9 @@ function frameReport(page: SpanFrame[], sim: SpanFrame[], jobs: SpanFrame[], cap
     seconds: r2(sorted.length < 2 ? 0 : (sorted[sorted.length - 1]![0] - sorted[0]![0]) / 1000),
     interval: { mean: r2(mean(intervals)), p50: r2(q(intervals, 0.5)), p95: r2(q(intervals, 0.95)), p99: r2(q(intervals, 0.99)), max: r2(Math.max(0, ...intervals)) },
     intervalsOver: gapsOver.length,
+    // Intervals in 60 Hz refreshes (1, 2, 3, 4+), and how often a one-refresh interval follows a two (a cap not held).
+    intervalsByRefreshes: [1, 2, 3, 4].map((k) => intervals.filter((v) => Math.min(4, Math.max(1, Math.round(v / (1000 / 60)))) === k).length),
+    oneAfterTwo: intervals.filter((v, i) => i > 0 && Math.round(v / (1000 / 60)) === 1 && Math.round(intervals[i - 1]! / (1000 / 60)) === 2).length,
     timeLostMs: r2(gapsOver.reduce((n, v) => n + (v - capMs), 0)),
     pageOwn: { mean: r2(mean(own)), steadyMean: r2(mean(steadyOwn)), p50: r2(q(own, 0.5)), p95: r2(q(own, 0.95)), max: r2(Math.max(0, ...own)), framesOver: own.filter((v) => v > bound).length, overSumMs: r2(longOwnSum) },
     // Over the cap's interval (not + 10 ms): frames over the cap, those that drew the static map apart.
@@ -710,8 +713,8 @@ function countsNow(): Record<string, unknown> | null {
   if (p === undefined) return null;
   // A read after the newest cursor: the counters without the frames.
   const r = p.read();
-  const c = r.counters as { gpuResources?: unknown; instances?: unknown; voxels?: unknown; copyRows?: unknown; parts?: unknown; stats?: { drawCalls?: number; triangles?: number; textureBytes?: number } | null; memory?: { rows?: Array<{ id: string; bytes: number | null }> }; queues?: unknown };
-  return { gpu: c.gpuResources ?? null, instances: c.instances ?? null, voxels: c.voxels ?? null, copyRows: c.copyRows ?? null, parts: c.parts ?? null, queues: c.queues ?? null, draws: c.stats?.drawCalls ?? null, triangles: c.stats?.triangles ?? null, gpuShares: r.gpu, slices: r.slices, memory: (c.memory?.rows ?? []).map((x) => [x.id, x.bytes === null ? null : Math.round(x.bytes / 2 ** 20)]) };
+  const c = r.counters as { frameParts?: unknown; gpuResources?: unknown; instances?: unknown; voxels?: unknown; copyRows?: unknown; parts?: unknown; stats?: { drawCalls?: number; triangles?: number; textureBytes?: number } | null; memory?: { rows?: Array<{ id: string; bytes: number | null }> }; queues?: unknown };
+  return { frameParts: c.frameParts ?? null, gpu: c.gpuResources ?? null, instances: c.instances ?? null, voxels: c.voxels ?? null, copyRows: c.copyRows ?? null, parts: c.parts ?? null, queues: c.queues ?? null, draws: c.stats?.drawCalls ?? null, triangles: c.stats?.triangles ?? null, gpuShares: r.gpu, slices: r.slices, memory: (c.memory?.rows ?? []).map((x) => [x.id, x.bytes === null ? null : Math.round(x.bytes / 2 ** 20)]) };
 }
 
 interface Driver {
@@ -823,7 +826,8 @@ async function measure(): Promise<void> {
   };
   const host = () => ({ at: new Date().toISOString(), uptimeDays: Number((uptime() / 86400).toFixed(2)), load: loadavg().map((x) => Number(x.toFixed(2))), ...gpuBrowsers() });
   const result: Record<string, unknown> = { bench: 'top-shaped', mode: play ? 'play' : 'export', quality, capHz, pageFlags: opt('page-flags', ''), cpuProfile: argv.includes('--cpu-profile'), start: host() };
-  const browser = await launchGpuBrowser({ vsync: true });
+  // --headed: a windowed browser (run under an X server, e.g. Xvfb at 60 Hz), whose animation frames follow a display.
+  const browser = await launchGpuBrowser({ vsync: true, headed: argv.includes('--headed') });
   let site: { url: string; close(): Promise<void> } | null = null;
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });

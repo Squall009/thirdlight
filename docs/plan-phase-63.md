@@ -307,7 +307,7 @@ R5: the read is right for animator players; the seen test changes and occlusion 
 | Item | State |
 |---|---|
 | 63.0 | done — three 0.187.0 is the newest and pinned; D1750–D1799 reserved on main; 45 GB free |
-| 63.1 | (a) pacer: short-cluster display estimate, a refresh-late frame restarts the grid, `?pacing=median`, `window.pacing`/`intervalsByRefreshes`; (b) capture-page spans post stack, submit, acquire; `counters.frameParts` (pass lists, draws, objects ms, readbacks by owner); (c) shell `--tl-cpu-profile`, `--tl-trace`, `--tl-page` (list in shared) |
+| 63.1 | done — pacer fixed (dda1fa8a3, D1750), frame parts (613bfd0a7), shell profile/trace/page flags (59cb871f7); read on this host (§11): cap holds, scene render fixed cost < 1 ms, rest per render object (D1751); Steam-CT run not made (owner: none) |
 | 63.2 | not started |
 | 63.3 | not started |
 | 63.4 | not started |
@@ -317,6 +317,41 @@ R5: the read is right for animator players; the seen test changes and occlusion 
 **63.0 (2026-12-18).** `npm view three version` = 0.187.0, the pinned version: no newer release, nothing to assess
 against `docs/three-upgrade-checklist.md`. `D1750–D1799 for branch phase-63` reserved in the audit list (on main).
 `df -h /`: 45 GB free. Branch `phase-63`.
+
+**63.1 reading on this host (2026-12-18; the owner's word: every run here, none on Steam-CT).** Export `garner@r4052`
+(staging, built from 59cb871f7), `top-shaped measure`, low, 1280 × 720, 30 Hz cap, page `capture=600` (the frame's
+parts on, no capture written in a route), headless Chromium on the Iris Xe (WebGPU, its begin-frames at 60 Hz); host
+load 2.8–4.4, no other GPU browser (`gpuProcesses` 1, ours). Data in `~/.cache/thirdlight-voxel-bench/p63/`.
+
+- **Pacing reproduced, and fixed.** With `pacing=median` (the old estimate) town-walk shows Steam-CT's pattern: of
+  2,023 intervals 375 are one refresh, 334 of them straight after a two (runs of 2, 1), mean 30.9 ms (32.4 fps under a
+  30 cap; Steam-CT 32.6 ms, 11–22 of 119); town-turn 14 of 962. With the new pacer: 0 one-refresh intervals in either
+  route (town-walk 1,814 two, 28 three, 2 four or more; mean 33.6 ms; town-turn 943 / 14 / 3). A headed Chrome under
+  Xvfb does not draw WebGPU (the canvas texture is invalid), so only headless was run; its rAF is not XWayland's, and
+  that the owner's machine pays the same is inferred from the pattern, not seen.
+- **The page is Steam-CT's size here.** Page own 24.6 ms (town-walk), 24.4 (turn): render 21.3, characters 1.3, props
+  0.4. So the cost is TOP-shaped content on this hardware, not Steam-CT's setup (§1's "11 ms here" was open land).
+- **Where "draw submit" goes (per frame, town-walk).** Two-pass first render 9.11 ms own, second 5.87, key light
+  dynamic map 1.66 (nested in the first), pyramid and lists 0.20, post stack own 0.23, queue submit 0.14 (17 submits),
+  draw submit own 0.12, canvas texture acquire 0.02 (once a drawn frame): no wait at submit or
+  acquire on this host. `counters.frameParts`: the first render lists 965 opaque + 1 transparent and hands 938 render
+  objects to three in 8.16 ms; the second lists 875 + 1 and hands 812 in 5.31 ms; draw calls issued about 280. So a
+  scene render's fixed cost (lists, sort, setup, encode) is 0.95 ms (first) and 0.56 ms (second); the ~4–5 ms read
+  from Steam-CT's captures as fixed is per render object, about 6.5–8.7 µs each, over ~1,750 a frame, not per draw
+  issued (D1751). Readbacks: 2.2 a frame started (occlusion 0.6, timestamps 0.8, exposure 0.6, far feedback 0.25),
+  each answered about 24–33 ms later, at most 2 in flight, none awaited in a frame.
+- **CPU profile** (town-walk with the browser's sampler; page own 26.0 ms, so the sampler costs about 1.4 ms): main
+  passes' draws 15.0 ms a frame, shadow map pass 2.1, culling and levels of detail 3.2. Top self time a frame:
+  three's `Renderer._renderObjectDirect` 1.39, `StandardDrawingPipeline.project` 1.34, `setVertexBuffer` 1.26 and
+  `setIndexBuffer` 0.64 (native encoding), `WebGPUBackend.draw`/`_draw` 1.63, `needsRenderUpdate` 0.54,
+  `RenderObjects.get` 0.49, `Bindings._update` 0.47, `needsGeometryUpdate` 0.45, `setBindGroup` 0.39,
+  `UniformsGroup.updateByType` 0.34; the engine's per-draw hooks `static-draws` `pollMaterial` + `changedSince` 1.15,
+  `ModelShare.beforeDraw` 0.49, `copy-rows-draw` 0.34, `motion-vectors` `needsRefresh` 0.28, `texture-unit-guard` 0.27,
+  `InstanceOcclusion.drawCopies` 0.28; the frame-parts timer itself 0.39 (capture pages only). Per-render setup,
+  bindings and render-object lookup are each well under 1 ms; the cost is their sum over the render objects.
+- **For 63.2** (Q8's order): the second render's ~812 render objects for one transparent draw, at least 785 of them
+  drawn in the first too, is the largest single part (5.3 ms); then the per-draw hooks (2–3 ms). No present wait to
+  design around on this host.
 
 **Ruled out before the phase (the owner's captures, 2026-12-17/18).**
 
