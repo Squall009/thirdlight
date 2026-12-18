@@ -1084,7 +1084,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     // The document the overlays (letterbox bars, fade, UI documents) are made in.
     hostDom = config.document ?? (globalThis as { document?: HostDom }).document ?? null;
     const dom: HostDom = hostDom ?? { createElement: () => { throw new Error('no document available for the overlays'); } };
-    profileViews = hostDom !== null ? hostProfileViews({ dom: hostDom, container: config.container, settings: config.settings, buildId: config.buildId, adapter: () => adapter }) : null;
+    profileViews = hostDom !== null ? hostProfileViews({ dom: hostDom, container: config.container, settings: config.settings, buildId: config.buildId, adapter: () => adapter, pacing: () => runtime?.framePacing?.() ?? null }) : null;
     if (config.debugConsole === true) {
       const rt0 = res.runtime;
       debugConsole = createDebugConsole({

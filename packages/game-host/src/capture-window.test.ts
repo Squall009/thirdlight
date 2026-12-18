@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { PROFILE_CAPTURE_FILE_PATTERN, threadProfiler, wallClock } from '@thirdlight/shared';
+import { FramePacer } from '@thirdlight/runtime';
 import { CAPTURE_POLL_MS, captureWindowsFor, type CaptureWindowDeps } from './capture-window';
 import { PageProfile } from './page-profile';
 import { makeProfileCapture, parseProfileCapture, profileCaptureFileName, profileCaptureText, type ProfileCapture } from './profile-capture';
@@ -112,6 +113,31 @@ describe('captures written every window from the page\'s profile', () => {
     expect(Math.round(wb.longFrames[0]!.intervalMs)).toBe(78);
     expect(wb.previousCapture).not.toBeNull();
     expect(wb.previousCapture!.at).toBeGreaterThanOrEqual(wa.to);
+  });
+
+  it('counts intervals in the display\'s refreshes: at a 30 cap on 60 Hz, 33.4 ms is on time and only 50 ms is over', () => {
+    // Every eighth interval 50 ms (a refresh late), every eighth (offset) 16.7 ms (a refresh early), the rest 33.4 ms.
+    const shape = new Map<number, number>();
+    for (let i = 0; i < 400; i += 1) shape.set(i, i % 8 === 3 ? 1000 / 60 : i % 8 === 6 ? -1000 / 60 : 0.07);
+    const p = page(shape);
+    t0 = p.now();
+    // A real pacer on a 60 Hz display at the cap: its refresh is what the window counts in.
+    const pacer = new FramePacer(CAP);
+    for (let i = 0; i < 120; i += 1) pacer.frame(1000 + i * (1000 / 60));
+    const saved: ProfileCapture[] = [];
+    const base = p.deps(saved) as CaptureWindowDeps & { every: (fn: () => void, ms: number) => () => void };
+    const { window } = captureWindowsFor('?capture=10', { ...base, pacing: () => pacer.stats() }, base.every);
+    p.runFor(10_600);
+    window!.dispose();
+    const w = saved[0]!.window!;
+    const [one, two, three, more] = w.intervalsByRefreshes!;
+    expect(one + two + three + more).toBe(w.frames - 1);
+    expect(more).toBe(0);
+    expect(three).toBe(w.intervalsOver);
+    expect(three).toBeGreaterThan(30);
+    expect(one).toBeGreaterThan(30);
+    expect(two).toBeGreaterThan(5 * three);
+    expect(w.pacing).toMatchObject({ displayMs: expect.closeTo(1000 / 60, 2), pacedBy: CAP, estimate: 'cluster', drawn: 0, skipped: 0 });
   });
 
   it('marks the long frame the previous capture was written in', () => {

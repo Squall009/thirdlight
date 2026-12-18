@@ -28,7 +28,7 @@
  * worker computes one frame per drawn frame. With `driver: 'manual'` (Node,
  * tests) `tick(now)` resolves once the frame is applied and `onFrame` ran.
  */
-import { debugCallRefusal, ENGINE_DEBUG_COMMANDS, FramePacer, frameRateCapOf, projectFrameRateCap, validateAssetAnswers, validateDebugCommandCall, validateSaveEvents, type AssetHandleAnswer, type SaveEvent, type SplineSimData } from '@thirdlight/runtime';
+import { debugCallRefusal, ENGINE_DEBUG_COMMANDS, FramePacer, frameRateCapOf, projectFrameRateCap, validateAssetAnswers, validateDebugCommandCall, validateSaveEvents, type AssetHandleAnswer, type PacingEstimate, type SaveEvent, type SplineSimData } from '@thirdlight/runtime';
 import { cameraBlendOf, engineStatsReportOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type NetMessageLogView, type VoxelWorldObservation } from '@thirdlight/runtime';
 import type {
   UiEventRecord,
@@ -170,6 +170,15 @@ function camPose(out: CameraPoseScratch, pose: readonly number[], o: number): vo
 }
 
 /** Start the worker's simulation; resolves with the mirror once the worker has composed it. */
+/** The page's pacing as the runtime's pin, estimate and stats (the pacer is the page's; the worker never paces). */
+function pacingControls(pacer: FramePacer, gone: () => boolean): Pick<Runtime, 'pinFrameRateCap' | 'setPacingEstimate' | 'framePacing'> {
+  return {
+    pinFrameRateCap: (fps: unknown): boolean => !gone() && pacer.pinCap(fps),
+    setPacingEstimate: (mode: PacingEstimate): void => pacer.setEstimate(mode),
+    framePacing: () => pacer.stats(),
+  };
+}
+
 export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<RemoteSimulation> {
   const worker = opts.worker;
   const log = opts.log ?? ((level, message) => (level === 'error' ? console.error(message) : level === 'warn' ? console.warn(message) : console.info(message)));
@@ -654,13 +663,12 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       command({ op: 'setFrameRateCap', fps: cap });
       return true;
     },
-    pinFrameRateCap: (fps: unknown): boolean => !gone() && pacer.pinCap(fps),
+    ...pacingControls(pacer, gone),
     // The splines' made data, copied to the worker (the page keeps its own for drawing).
     addSplineData: (items: readonly SplineSimData[]): void => {
       if (gone() || items.length === 0) return;
       command({ op: 'splineData', items });
     },
-    framePacing: () => pacer.stats(),
     setStats: (stats: unknown): boolean => {
       const s = engineStatsReportOf(stats);
       if (gone() || s === null) return false;

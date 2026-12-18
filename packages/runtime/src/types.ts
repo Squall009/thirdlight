@@ -166,6 +166,8 @@ export interface Runtime {
    * measurement), or follow the game's again (undefined); false for another value.
    */
   pinFrameRateCap?(fps: unknown): boolean;
+  /** How the pacing reads the display's rate (a measurement's A/B: `median`, the old estimate). */
+  setPacingEstimate?(mode: import('./frame-pacing').PacingEstimate): void;
   /** How the animation frames were paced under the cap. */
   framePacing?(): import('./frame-pacing').FramePacingStats;
   /** The objects riding on sockets now (entity, target, node; a stable array while nothing changes). */

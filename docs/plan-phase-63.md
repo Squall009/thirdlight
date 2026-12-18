@@ -307,7 +307,7 @@ R5: the read is right for animator players; the seen test changes and occlusion 
 | Item | State |
 |---|---|
 | 63.0 | done — three 0.187.0 is the newest and pinned; D1750–D1799 reserved on main; 45 GB free |
-| 63.1 | not started |
+| 63.1 | (a) pacer: short-cluster display estimate, a refresh-late frame restarts the grid, `?pacing=median`, `window.pacing`/`intervalsByRefreshes` |
 | 63.2 | not started |
 | 63.3 | not started |
 | 63.4 | not started |

@@ -204,6 +204,9 @@ on an export's URL they apply directly):
 - `?threads=off` — the simulation on the page's main thread (a debug
   switch; also a play's `threads` and the `sim_thread` setting);
 - `?frameRateCap=none|30|60|120` — pins the frame-rate cap;
+- `?pacing=median` — reads the display's rate as the median of the
+  animation frames' intervals (the old estimate, for an A/B), instead of
+  their shortest cluster;
 - `?probes=off` — draws without the probe grids (the flat ambient light);
 - `?paint=off` — draws without vertex paint (models, instance copies,
   generated walls and roads as if unpainted);

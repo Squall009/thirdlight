@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { displayControlOf, FramePacer, frameRateCapFromUrl, frameTargetMs, pacedFrameRateCap } from './frame-pacing';
+import { displayControlOf, FramePacer, frameRateCapFromUrl, frameTargetMs, pacedFrameRateCap, pacingEstimateFromUrl } from './frame-pacing';
 
 /** A seeded jitter in [-1, 1) (the same run every time). */
 function jitter(seed: number): () => number {
@@ -204,5 +204,83 @@ describe('frame pacing', () => {
     expect(pacedFrameRateCap(p.stats())).toBe(30);
     expect(pacedFrameRateCap({ frameRateCap: 120, levelCap: 60 })).toBe(60);
     expect(pacedFrameRateCap({ frameRateCap: null, pinned: 'none', levelCap: 30 })).toBeNull();
+  });
+});
+
+/**
+ * A 60 Hz display that calls the page at the first refresh after its last callback's work ended (as a browser
+ * does: a refresh the page worked through gets no callback). `work(i)` is the i-th drawn frame's work (ms); a
+ * skipped callback works 0.2 ms. Returns the drawn frames' intervals in refreshes.
+ */
+function slowPage(pacer: FramePacer, frames: number, work: (i: number) => number): number[] {
+  const refresh = 1000 / 60;
+  let k = 600;
+  const drawnAt: number[] = [];
+  while (drawnAt.length < frames) {
+    const t = k * refresh;
+    const draws = pacer.frame(t);
+    const ms = draws ? work(drawnAt.length) : 0.2;
+    if (draws) drawnAt.push(k);
+    k = Math.floor((t + ms) / refresh) + 1;
+  }
+  return drawnAt.slice(1).map((v, i) => v - drawnAt[i]!);
+}
+
+describe('frame pacing: a slow page on a 60 Hz display at a 30 cap', () => {
+  // A second of a quick page (the display's rate learnt from idle refreshes), then frames of 23–26 ms with one
+  // in five quick (8 ms, one of them right after each slow one) and one in 40 slow (40 ms): the owner's machine's mix.
+  const mix = (i: number): number => (i < 30 ? 4 : i % 40 === 0 ? 40 : i % 5 === 1 ? 8 : 23 + (i % 4));
+
+  it('keeps two refreshes a frame through slow frames; the display estimate is not the page\'s own interval', () => {
+    const p = new FramePacer(30);
+    const refreshes = slowPage(p, 600, mix).slice(40);
+    // Never a frame one refresh after the last: a quick frame waits for the grid.
+    expect(refreshes.filter((r) => r === 1)).toHaveLength(0);
+    expect(refreshes.filter((r) => r === 2).length).toBeGreaterThan(refreshes.length * 0.9);
+    expect(p.stats().displayMs).toBeCloseTo(1000 / 60, 1);
+  });
+
+  it('a page slow from its first frame still learns the display from its quick frames', () => {
+    const p = new FramePacer(30);
+    const refreshes = slowPage(p, 600, (i) => (i % 5 === 0 ? 8 : 23 + (i % 4)));
+    expect(refreshes.slice(60).filter((r) => r === 1)).toHaveLength(0);
+    // At most the few quick frames before the short intervals make a cluster.
+    expect(refreshes.filter((r) => r === 1).length).toBeLessThanOrEqual(3);
+  });
+
+  it('after a frame a whole refresh late the grid restarts there: 3, 2, 2, never 3, 1', () => {
+    const p = new FramePacer(30);
+    const refreshes = slowPage(p, 400, mix).slice(40);
+    const late = refreshes.map((r, i) => (r === 3 ? i : -1)).filter((i) => i >= 0 && i + 1 < refreshes.length);
+    expect(late.length).toBeGreaterThan(3);
+    for (const i of late) expect(refreshes[i + 1]).toBe(2);
+  });
+
+  it('the median estimate (?pacing=median) reads the page\'s 33 ms as the display\'s and draws quick frames a refresh apart', () => {
+    const p = new FramePacer(30);
+    p.setEstimate('median');
+    const refreshes = slowPage(p, 600, mix).slice(40);
+    expect(refreshes.filter((r) => r === 1).length).toBeGreaterThan(30);
+    expect(p.stats()).toMatchObject({ estimate: 'median' });
+    expect(p.stats().displayMs).toBeGreaterThan(30);
+    expect(pacingEstimateFromUrl('?capture=60&pacing=median')).toBe('median');
+    expect(pacingEstimateFromUrl('?pacing=cluster')).toBe('cluster');
+    expect(pacingEstimateFromUrl('')).toBe('cluster');
+  });
+
+  it('a real 30 Hz display at a 30 cap draws every callback; a 60 Hz one alone keeps its estimate', () => {
+    const p = new FramePacer(30);
+    expect(run(p, 30, 5, 1).length).toBe(150);
+    expect(p.stats().skippedFrames).toBe(0);
+    expect(p.stats().displayMs).toBeCloseTo(1000 / 30, 0);
+    // Callbacks 33 ms apart with a 16.7 among every few: the display is 60 Hz, the cap 30.
+    const q = new FramePacer(30);
+    let t = 1000;
+    for (let i = 0; i < 300; i += 1) {
+      q.frame(t);
+      t += i % 4 === 3 ? 1000 / 60 : 1000 / 30;
+    }
+    expect(q.stats().displayMs).toBeCloseTo(1000 / 60, 1);
+    expect(q.stats().callbackMs).toMatchObject({ least: expect.closeTo(16.667, 2), most: expect.closeTo(33.333, 2) });
   });
 });

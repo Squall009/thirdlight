@@ -156,12 +156,19 @@ How it paces: the page skips the animation frames that come early for the
 cap and keeps the drawn ones on a fixed grid, so the average is the cap on
 any faster display (144 Hz at 60 alternates two and three refreshes); a frame
 less than half a refresh early still draws, so vsync jitter never halves a
-60 Hz display at 30. A cap at (or within 10 % above) the display's rate draws
-every frame, as does a cap above it. With the simulation in its worker the
+60 Hz display at 30, and a drawn frame a whole refresh late starts the grid
+again there (a 50 ms frame is followed by 33, not by a quick 17). The
+display's rate is the shortest cluster of the recent callback intervals, and
+rises only on intervals after a skipped callback: a page whose frames take
+longer than a refresh gets no callbacks for the refreshes it works through, so
+its own interval is never taken for the display's (`?pacing=median`, the old
+median of the intervals, is kept for an A/B). A cap at (or within 10 % above)
+the display's rate draws every frame, as does a cap above it. With the simulation in its worker the
 tick for a drawn frame goes out on the animation frame just before it, so the
 worker computes one frame per drawn frame and the input it samples reaches the
 screen a display refresh later. Play diagnostics report `framePacing`
-(`frameRateCap`, `drawnFrames`, `skippedFrames`, `displayMs`, and `pinned`),
+(`frameRateCap`, `drawnFrames`, `skippedFrames`, `displayMs`, `callbackMs`
+(the last intervals' least, median and most), and `pinned`),
 the stats overlay shows the cap. The page URL flag `?frameRateCap=none|30|60|120`
 pins the pacing whatever the game sets (Play takes the editor's); the
 performance harness always runs with `none`.
