@@ -99,6 +99,7 @@ The owner reviews by building in the game folders; a problem comes back as a gam
 | F10 | Fix batch 10 (owner 2026-12-17): a far-work pause that holds through a scripted build (TOP W22) — `docs/briefs/fixes-10.md` | DONE + merged + deployed 2026-12-17 (5f94f775): kept through import, release, rename; one far build on resume, equal to one from scratch |
 | 61 | Crowd drawing performance pass (TOP W18 + W23) — `docs/plan-phase-61.md` | DONE + merged + deployed 2026-12-17 (51ac6920): worn parts batch (150 chars: 900 → 159 draws, page 21 → 10 ms), sets of a model share rows, fixed selection places; W23 not met (sets +17.5 ms at low, flight 24 slow frames vs 118); 61.5 dropped, D1650/D1651 open |
 | 62 | Prop hitches in exports (static shadow map for props, three's static flag, shadow sources by look, set shadow programs ahead, D1703, keyboard-free capture) — `docs/plan-phase-62.md` | DONE + merged + deployed 2026-12-17 (394ccd70): town (low, export) 42 → 28–31 ms, frames over cap+10 ~200 → 20–65 a minute; D1701–D1703 fixed; D1700 (main-pass draws, fix 5), D1704 (map steps) open |
+| 63 | The frame on Steam-CT (pacer, fixed cost a scene render, unseen characters' poses) — `docs/plan-phase-63.md` | APPROVED 2026-12-18; building on branch phase-63 |
 | — | Engine verdict (owner request) — `docs/verdict-2026-10-04.md` | 2026-10-04: keep; the owner resumed feature phases with 28b; open D153, D156 |
 
 Phases 0–43 are owner look pending where visual or audible (see above). A row's open D-rows are the ones it named;

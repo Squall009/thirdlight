@@ -1,7 +1,6 @@
 # Plan — phase 63: the frame on the owner's Steam-CT
 
-**Status: PROPOSED 2026-12-18, REVIEWED 2026-12-18 (verdict after §9: it wins over §3, §5 and §8), waits for the
-owner's approval.** Written
+**Status: APPROVED by the owner 2026-12-18 with the defaults of Q10 2–4; Q10 1 changed: every run is on this host (the same hardware as Steam-CT), none on Steam-CT. Reviewed (verdict binding).** Written
 from a read of `main` at `18378405e` (phase 62 merged and deployed) and the owner's four captures from Steam-CT. The
 phase is built on branch `phase-63`. Lean run (owner 2026-12-10): one `tools/gate.sh check` before the merge; no close
 review, acceptance page, pictures or perf rounds. Two steps need the owner's machine: a run after 63.1 and a run after
