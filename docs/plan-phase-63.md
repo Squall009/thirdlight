@@ -302,6 +302,64 @@ R5: the read is right for animator players; the seen test changes and occlusion 
   behind walls keep animating in this phase. 4 a proven Chromium switch as a Linux default, never one that tears
   unless he has seen it. The profile's flag is no owner decision (Q4).
 
+## Reviewer ruling on 63.2 (2026-12-18, binding)
+
+Read: §10/§11, D1751, D1700, plan 62 §12, `occlusion-passes.ts`, `occlusion-instances.ts` and its rule file,
+`copy-rows.ts`, `copy-rows-draw.ts`, `static-draws.ts`, `copy-share.ts`, r187's `WebGPUBackend.js` 2176–2220 and
+`BufferGeometry.setIndirect`. Nothing built or run. The rules win over §3 and §11's candidate text.
+
+- **Q11 — build A, alone, in 63.2 (1.5 days).** C is dropped: with A no row is handed twice, so its saving is inside
+  A's. B is not in this phase (Q14). What is left of D1751 after A (the first render's ~940 objects and the engine's
+  per-draw hooks there, about 2.5 ms) stays open under D1751 for fix 5.
+- **Q12 — the builder's claims.** True: r187 leaves indirect draws out of `info.render.drawCalls` (`info.update` is
+  only on the direct branches), so "280 draws" hides the rows' draws; and the page cannot know a late list's count in
+  the frame (the late kernel writes it; the read-back is 1–2 frames late). **False: "copies new to the view count
+  as seen in the early test".** `visible[base + slot]` is written only for the places tested (the first `n`, those
+  in the frustum) and `fresh` is a row's first frame only: a copy that enters the view carries its last answer, or 0
+  if never tested. Today the late list catches it; under A as written every unseen copy at the screen's edge would
+  be missing for a frame on every turn. Guard 1 below is therefore part of A, not an extra.
+- **Q13 — A as built.** Engine-wide, every tier, no stored setting (§4 stands). The second render draws transparent
+  draws, second-pass draws (role `none`, `AFTER_PYRAMID_KEY`, wholes hidden at their last answer) and nothing of a
+  both-pass row; those rows are lifted (`liftedForSecondPass`) so three neither lists nor sorts them. Guards, all
+  required: (1) **hidden only if tested hidden in the frame before**: the kept value becomes the table's frame
+  stamp of the last hidden answer; a copy not tested last frame (out of the view, new, another level's list, a
+  frame with no late dispatch) is drawn in the first pass. (2) **A cut draws everything**: another view camera or
+  projection, a move over one constant (16 m, in the rule file) or a turn over 45° since the last frame makes every
+  row fresh for that frame; fresh is always right, only dearer. (3) **Box rows stay both-pass** (`box`: terrain
+  nodes, large surfaces): a missing one is a hole in the world, and they are few. Draws culled whole are unchanged
+  (voxel chunks, kit cells, models drawn alone stay exact in the frame). (4) **The kept answer leans to visible**:
+  the late test that writes it grows a copy's sphere by the camera's travel since the last frame (a heuristic, not a
+  bound: a near corner's parallax can exceed it); what it draws shows this frame's answer at the next. (5) **Shadows
+  untouched**: shadow cameras read the rows' other-camera arguments, which no occlusion answer writes; the second
+  render still shows the lifted draws before its first draw (a nested shadow map sees every caster). (6) The late
+  kernel keeps counting what it would have listed: read back as `copies.late` (today's `drawn2`), the phase's
+  measure of how often a copy is a frame late. Page flag `lateCopies=same` (on the `--tl-page` list) keeps today's
+  path for the A/B and goes in 63.4 if the owner takes the default.
+- **Q14 — B.** r187 supports it publicly: `setIndirect(buffer, offsets[])` issues one indirect draw an offset in one
+  `_renderObjectDirect`; no private hook. Its real size is not the offsets but what one render object shares: one
+  vertex and index pool per material and layout (base vertex in the arguments), every per-row uniform of
+  `copy-rows-draw.ts` (list base, cap, state, output, level, local, bend, shrink) moved into a table read per draw,
+  which needs `indirect-first-instance` (three asks for it when the adapter has it; a path without it must stay),
+  the row-change refresh rule, the static shadow map's and the other cameras' direct draws, picking, the warmer's
+  keys and the wind marks. 5–8 days, both passes and the shadow maps gain. Its own phase with its own plan (fix 5);
+  A does not get in its way (it removes the second pass's rows from B's problem).
+- **Q15 — what the owner sees (owner decision 5, replaces nothing in Q10).** A prop drawn as copies (crates,
+  barrels, fences, set dressing; never ground, walls, buildings, kit cells or characters) that was wholly hidden
+  can appear one frame (1/30 s) after the place it stands on comes into sight: rounding a corner fast, or when a
+  door or a large moving thing uncovers it. Not on turning in place, not on a camera cut or a scene's first frame.
+  In exchange the town's frame drops about 5 ms (24.6 → about 19.5 on this hardware). Default: on. If he sees it in
+  play, `lateCopies=same` becomes the default again and fix 5 is the route; no per-project setting is made.
+- **Q16 — done when.** Unit, counts only: the rule's CPU reference (hidden at F and seen at F+1: in no list at F+1,
+  first list at F+2; not tested at F: first list at F+1 whatever it held; a cut: every tested copy first; a box row
+  keeps its late list) (2); the kernel's stored WGSL moved with it (1); a real two-pass frame in Node with 50
+  both-pass rows, one transparent, one role-`none` draw and a shadowed light: the second render's function is called
+  for 2 view draws, the rows are lifted and shown again, the nested shadow map counts every caster, and with
+  `lateCopies=same` the rows are handed twice (2). Bench (recorded): this host's town-walk and town-turn, low,
+  1280 × 720, 30 Hz, the flag alternated in the same hour: second render ms and objects handed (812 → a few tens),
+  page own, intervals by refreshes, `copies.late` a frame and a minute with guard 4 on and off. One picture pair for
+  the owner page: a fast strafe past a corner, flag on and off, the frame a prop is first due; an agent opens both
+  and says what it sees. Without that look the pop is "unverified".
+
 ## 10. Progress
 
 | Item | State |
