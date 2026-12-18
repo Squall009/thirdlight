@@ -306,7 +306,7 @@ R5: the read is right for animator players; the seen test changes and occlusion 
 
 | Item | State |
 |---|---|
-| 63.0 | not started |
+| 63.0 | done — three 0.187.0 is the newest and pinned; D1750–D1799 reserved on main; 45 GB free |
 | 63.1 | not started |
 | 63.2 | not started |
 | 63.3 | not started |
@@ -314,7 +314,9 @@ R5: the read is right for animator players; the seen test changes and occlusion 
 
 ## 11. Results
 
-(none yet)
+**63.0 (2026-12-18).** `npm view three version` = 0.187.0, the pinned version: no newer release, nothing to assess
+against `docs/three-upgrade-checklist.md`. `D1750–D1799 for branch phase-63` reserved in the audit list (on main).
+`df -h /`: 45 GB free. Branch `phase-63`.
 
 **Ruled out before the phase (the owner's captures, 2026-12-17/18).**
 
