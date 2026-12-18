@@ -7,6 +7,7 @@
  * three records a query per render pass and sums what is resolved; a resolve
  * takes a while, so one covers the frames drawn since the last one began.
  */
+import { readbackOwner } from './frame-parts';
 
 interface TimestampRenderer {
   readonly backend?: { readonly trackTimestamp?: boolean; readonly disjoint?: unknown };
@@ -56,7 +57,7 @@ export function createGpuTiming(): GpuTiming {
       resolving = true;
       const covered = unresolved;
       unresolved = 0;
-      r.resolveTimestampsAsync('render')
+      readbackOwner('timestamps', () => r.resolveTimestampsAsync!('render'))
         .then((total) => {
           const t = Number(total ?? 0);
           if (Number.isFinite(t) && t >= 0) {
@@ -69,7 +70,7 @@ export function createGpuTiming(): GpuTiming {
             lastRender = t / covered;
           }
           // The compute passes of the same frames (none recorded: three answers nothing).
-          return r.resolveTimestampsAsync!('compute');
+          return readbackOwner('timestamps', () => r.resolveTimestampsAsync!('compute'));
         })
         .then(
           (total) => {

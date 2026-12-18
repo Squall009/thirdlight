@@ -39,6 +39,7 @@ import type { WebGPURenderer } from 'three/webgpu';
 import { threadProfiler as P } from '@thirdlight/shared';
 
 import type { N } from './effects-tsl';
+import { frameParts } from './frame-parts';
 import type { Occludee, OccludeeRegistry } from './occludees';
 import { InstanceOcclusion } from './occlusion-instances';
 import { DepthPyramid } from './occlusion-pyramid';
@@ -167,7 +168,7 @@ export class TwoPassFrame implements ScenePasses {
 
   private readonly first: RenderObjectFunction = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
     if (camera === this.camera && (drawnAsTransparent(material) || this.secondPass(object))) return;
-    this.r.renderObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+    this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
   };
 
   private readonly second: RenderObjectFunction = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
@@ -176,14 +177,31 @@ export class TwoPassFrame implements ScenePasses {
     // and the culled instanced occluders' copies it left out.
     if (camera === this.camera && !drawnAsTransparent(material) && !this.secondPass(object) && !this.instances.bothPasses(object)) return;
     if (camera === this.camera && this.wholes.second(object)) {
-      this.wholes.drawSecond(object, geometry, () => this.r.renderObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId));
+      this.wholes.drawSecond(object, geometry, () => this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId));
       return;
     }
-    this.r.renderObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+    this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
   };
+
+  /** The pass's render-object function, counted and timed on a page that measures the frame's parts. */
+  private readonly measured = { 1: this.measuredPass(1, this.first), 2: this.measuredPass(2, this.second) };
+
+  private measuredPass(pass: 1 | 2, fn: RenderObjectFunction): RenderObjectFunction {
+    return (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
+      if (camera === this.camera) frameParts.listed(pass, drawnAsTransparent(material));
+      frameParts.timed(pass, () => fn(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId));
+    };
+  }
+
+  /** Hand a draw on to three (counted by pass where the frame's parts are measured). */
+  private drawObject(...a: Parameters<RenderObjectFunction>): void {
+    if (frameParts.on && this.drawing !== 0) frameParts.drew(this.drawing);
+    this.r.renderObject(...a);
+  }
 
   draw(render: (scene: THREE.Object3D, camera: THREE.Camera) => void, scene: THREE.Object3D, camera: THREE.Camera, target: THREE.RenderTarget): void {
     const r = this.r;
+    const measure = frameParts.on;
     const s = scene as THREE.Scene;
     const saved = { autoClear: r.autoClear, fn: r.getRenderObjectFunction(), background: s.background };
     this.camera = camera;
@@ -192,7 +210,8 @@ export class TwoPassFrame implements ScenePasses {
       P.begin(FIRST_RENDER_SPAN);
       this.instances.runEarly();
       this.drawing = 1;
-      r.setRenderObjectFunction(this.first);
+      r.setRenderObjectFunction(measure ? this.measured[1] : this.first);
+      if (measure) frameParts.passRendered(1);
       render(scene, camera);
       this.drawing = 0;
       P.end(FIRST_RENDER_SPAN);
@@ -208,7 +227,8 @@ export class TwoPassFrame implements ScenePasses {
       // switches: a nested shadow render keeps them and would leave transparent casters out.)
       r.autoClear = false;
       if ((s.background as THREE.Color | null)?.isColor === true) s.background = null;
-      r.setRenderObjectFunction(this.second);
+      r.setRenderObjectFunction(measure ? this.measured[2] : this.second);
+      if (measure) frameParts.passRendered(2);
       // The second render finds its few draws among every object of the scene: the first pass's are hidden while
       // three walks the scene, and shown again at its first draw (before anything it draws can render a shadow
       // map, which must see every caster).

@@ -119,6 +119,20 @@ spikes, the budget) plus `window`:
 The page takes in the frames that arrived twice a second (a read of frames only) and keeps only the long ones, so a
 window costs a few small reads a second and one file write at its end.
 
+A page that writes captures also measures what "draw submit" is made of (a player's page runs none of it):
+
+- spans `post stack` (the post stack's render: its scene pass, shadow maps and post passes inside it) or
+  `scene render` (the scene drawn straight to the canvas), around the existing `two-pass first render`,
+  `two-pass pyramid and lists`, `two-pass second render` and the key light's shadow map spans;
+- spans `queue submit` (the device queue's `submit`) and `canvas texture acquire` (the canvas context's
+  `getCurrentTexture`), wherever three calls them: the span they nest in names the pass;
+- `counters.frameParts`, summed since the page started (take a window's share from two captures): per scene pass
+  (`first`, `second`) the draws three listed for the pass's camera (`listedOpaque`, `listedTransparent`), the draws
+  handed on to three (`drawn`), the time of those calls with shadow maps drawn inside them left out (`objectsMs`) and
+  `renders`; `submits`; `acquires`; and `readbacks` by owner (`occlusion`, `timestamps`, `exposure`, `headroom`,
+  `farFeedback`, `other`): `started`, `done`, `failed`, `inFlight`, `mostInFlight` and `msSum` (start to answer). A
+  WebGPU readback never blocks the page's thread.
+
 ## For agents: `tl_diagnostics`
 
 `tl_diagnostics {playSessionId, sections: ["profile"]}` returns the profile's digest (at most 6 KiB): the tier,

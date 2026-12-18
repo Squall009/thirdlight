@@ -8,6 +8,7 @@ import type * as THREE from 'three';
 
 import { threadProfiler } from '@thirdlight/shared';
 import { INTERACTION_SPAN, type AdapterFrame } from './adapter-frame';
+import { frameParts } from './frame-parts';
 import type { AdapterParts } from './adapter-parts';
 import type { SceneAdapterDiagnostics } from './adapter-types';
 import type { InstanceSetCounters, ModelsRealization } from './models';
@@ -72,6 +73,7 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   if (!disposed && frame.drawn) drawnDiagnostics(p, d, liveRenderer, occlusion?.copies ?? null);
   const clusters = disposed ? null : p.clusters.diagnostics();
   if (clusters !== null) d.clusters = clusters;
+  if (frameParts.on && !disposed) d.frameParts = frameParts.diagnostics();
   if (!disposed) {
     p.level.diagnostics(d);
     d.occlusion = occlusion!;

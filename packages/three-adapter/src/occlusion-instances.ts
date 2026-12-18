@@ -44,6 +44,7 @@ import * as TSLTyped from 'three/tsl';
 import { IndirectStorageBufferAttribute, ReadbackBuffer, StorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
 
 import { CULLABLE_COPIES_KEY, CULLED_COPIES_KEY, culledCopiesSupported, INSTANCE_CULLER_KEY, type CullableCopies, type CulledCopies, type CulledDepth, type InstanceCullerHost, type InstanceViewDraw } from './attribute-instancing';
+import { readbackOwner } from './frame-parts';
 import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import { drawTrianglesOf, OCCLUDEE_KIND_KEY } from './occludees';
@@ -1158,8 +1159,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.readback ??= new ReadbackBuffer(this.rows * ARGS_STRIDE * 4);
     const target = this.readback;
     this.reading = true;
-    void this.renderer
-      .getArrayBufferAsync(args as never, target as never, 0, bytes)
+    void readbackOwner('occlusion', () => this.renderer.getArrayBufferAsync(args as never, target as never, 0, bytes))
       .then(() => {
         if (target.buffer === null) return;
         const a = new Uint32Array(target.buffer, 0, rows.length * ARGS_STRIDE);

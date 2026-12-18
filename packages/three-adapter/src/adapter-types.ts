@@ -426,6 +426,8 @@ export interface SceneAdapterDiagnostics {
   /** The local lights' cluster lists (present once a frame was drawn). */
   clusters?: import('./cluster-frame').ClusterDiagnostics;
   occlusion?: import('./occlusion').OcclusionDiagnostics;
+  /** The frame's parts: scene passes' draws and their time, submits, canvas acquires, readbacks by owner (present on a page that writes captures). */
+  frameParts?: import('./frame-parts').FramePartsDiagnostics;
   /** Rule scatter's stored copies drawn (a voxel world's large plants). */
   scatter?: import('./stored-scatter').StoredScatterDiagnostics;
   /** Ground cover made near the camera. */

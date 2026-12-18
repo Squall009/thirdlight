@@ -42,6 +42,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
+import { readbackOwner } from './frame-parts';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { gpuPassHides, type GpuPassHide } from './gpu-pass-hides';
 
@@ -86,7 +87,7 @@ interface QueueRenderer {
 export function gpuDone(renderer: unknown): (() => Promise<unknown>) | null {
   const b = (renderer as QueueRenderer | null)?.backend;
   const q = b?.isWebGPUBackend === true ? b.device?.queue : undefined;
-  return typeof q?.onSubmittedWorkDone === 'function' ? () => q.onSubmittedWorkDone!() : null;
+  return typeof q?.onSubmittedWorkDone === 'function' ? () => readbackOwner('headroom', () => q.onSubmittedWorkDone!()) : null;
 }
 
 export interface GpuLoadState {

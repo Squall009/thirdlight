@@ -58,6 +58,24 @@ import type { PhysicalSky } from './physical-sky';
 import { EnvironmentExposure, type ExposureDiagnostics } from './environment-exposure';
 import { countEnvironmentBake } from './surface-probe-sky';
 import { heldDraw } from './quality-programs';
+import { frameParts } from './frame-parts';
+import { threadProfiler as P, type SpanId } from '@thirdlight/shared';
+
+/** The post stack's render (its scene pass, shadow maps and post passes inside), on a page that measures the frame's parts. */
+const POST_STACK_SPAN = P.span('post stack', 'render');
+/** The scene drawn straight to the canvas (no post stack), on a page that measures the frame's parts. */
+const PLAIN_RENDER_SPAN = P.span('scene render', 'render');
+
+/** `draw` inside `span` where the frame's parts are measured (else just `draw`). */
+function inPartSpan(span: SpanId, draw: () => void): void {
+  if (!frameParts.on) return draw();
+  P.begin(span);
+  try {
+    draw();
+  } finally {
+    P.end(span);
+  }
+}
 import type { ExposureLook } from '@thirdlight/runtime';
 
 /** Structural copies of the project-model environment types. */
@@ -1208,14 +1226,12 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       buildPipeline(camera);
       pipeline?.setParams(postParams());
       exposure.apply(renderer, postNow()?.exposure ?? 1, performance.now());
-      if (pipeline === null) {
-        renderer.render(scene, camera);
-        return;
-      }
-      pipeline.update(camera, volumeBoxes(), keyLight);
-      pipeline.setTemporalHold(!animating);
-      if (withoutStack) return pipeline.renderPlain();
-      pipeline.render();
+      if (pipeline === null) return inPartSpan(PLAIN_RENDER_SPAN, () => renderer.render(scene, camera));
+      const stack = pipeline;
+      stack.update(camera, volumeBoxes(), keyLight);
+      stack.setTemporalHold(!animating);
+      if (withoutStack) return inPartSpan(PLAIN_RENDER_SPAN, () => stack.renderPlain());
+      inPartSpan(POST_STACK_SPAN, () => stack.render());
       if (stages.metered) exposure.afterFrame(renderer, () => pipeline?.meterSource() ?? null);
     },
     drawsStack: () => !disposed && pipeline !== null,

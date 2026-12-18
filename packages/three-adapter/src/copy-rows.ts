@@ -28,6 +28,7 @@ import * as TSLTyped from 'three/tsl';
 import { ReadbackBuffer, StorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
 
 import type { CulledCopies, CulledDepth } from './attribute-instancing';
+import { readbackOwner } from './frame-parts';
 import { COPY_LEVEL_FADE_S, COPY_ROW_FLOATS, COPY_STATE_LEVELS, copyFadeStep, type CopyDrawEnd } from './copy-rows-rule';
 import { copySelectKernels, NO_OUTPUT, SELECT_COVER, SELECT_DISPATCH_ROW, SELECT_THINS, SELECT_CULLS, SELECT_WORKGROUP, SELECTION_F32, SELECTION_U32, type SelectTableLayout } from './copy-rows-select';
 import type { CoverThinning } from './cover-placement';
@@ -1158,8 +1159,7 @@ export class CopyRowsTable {
     this.readback ??= new ReadbackBuffer(this.counts.count * 4);
     const target = this.readback;
     this.reading = true;
-    void this.renderer
-      .getArrayBufferAsync(this.counts as never, target as never, 0, bytes)
+    void readbackOwner('occlusion', () => this.renderer.getArrayBufferAsync(this.counts as never, target as never, 0, bytes))
       .then(() => {
         if (target.buffer === null) return;
         const a = new Uint32Array(target.buffer, 0, slots * 2);

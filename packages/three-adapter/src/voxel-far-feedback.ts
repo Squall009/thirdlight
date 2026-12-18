@@ -30,6 +30,7 @@ import * as TSLTyped from 'three/tsl';
 import { DISTANCE_BRICK_SIDE, FAR_SEEN_STRIDE, mipNodeKey, VOXEL_SIZE_M, type FarSeenWire, type MipNode } from '@thirdlight/voxel';
 
 import { releaseStorage } from './dispose';
+import { readbackOwner } from './frame-parts';
 import type { N } from './effects-tsl';
 import { texelTexture } from './texel-texture-node';
 import { FAR_VIS_FACE_SCALE } from './voxel-far-visibility';
@@ -248,8 +249,8 @@ export class FarFeedback {
     const check = this.checkNext && renderer.readRenderTargetPixelsAsync !== undefined;
     this.checkNext = false;
     // Both copies are submitted now, in the queue after the dispatches and before the next frame.
-    const data = renderer.getArrayBufferAsync(this.buffer.value, null, 0, regions * 2 * 4);
-    const pixels = check ? renderer.readRenderTargetPixelsAsync!(target, 0, 0, w, h) : Promise.resolve(null);
+    const data = readbackOwner('farFeedback', () => renderer.getArrayBufferAsync(this.buffer.value, null, 0, regions * 2 * 4));
+    const pixels = check ? readbackOwner('farFeedback', () => renderer.readRenderTargetPixelsAsync!(target, 0, 0, w, h)) : Promise.resolve(null);
     Promise.all([data, pixels]).then(
       ([bytes, px]) => {
         this.out = false;
