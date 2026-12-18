@@ -366,7 +366,7 @@ Read: §10/§11, D1751, D1700, plan 62 §12, `occlusion-passes.ts`, `occlusion-i
 |---|---|
 | 63.0 | done — three 0.187.0 is the newest and pinned; D1750–D1799 reserved on main; 45 GB free |
 | 63.1 | done — pacer fixed (dda1fa8a3, D1750), frame parts (613bfd0a7), shell profile/trace/page flags (59cb871f7); read on this host (§11): cap holds, scene render fixed cost < 1 ms, rest per render object (D1751); Steam-CT run not made (owner: none) |
-| 63.2 | design stopped for the lead (§11): the second pass's ~785 both-pass rows are indirect draws whose late counts only the GPU knows this frame; candidates (A) late copies next frame (owner sees disocclusion one frame late), (B) merged rows (fix 5), (C) hooks answered from the first pass (~1 ms); nothing built |
+| 63.2 | done — A with its six guards (f19a0feea, ba7d70f71): late copies drawn by the next frame's first pass, `?lateCopies=same` today's path; town-walk page own 24.6 → 19.6 ms, second render 5.9 → 1.05 ms, 812 → 42 drawn; one-frame pop unverified in stills (§11); D1751 narrowed |
 | 63.3 | not started |
 | 63.4 | not started |
 
@@ -437,6 +437,48 @@ in the order I would take them:
   ms, so about 1 ms. three's own path (bindings, buffers, `draw`) stays.
 Not worth it: skipping render objects with no CPU-known instances (a copy row not listed this frame; it is rare)
 saves almost nothing. D1751 stays open.
+
+**63.2 built (2026-12-18): A, by the reviewer's ruling (Q11–Q16); f19a0feea, ba7d70f71.** The second render draws
+transparent draws, second-pass draws and box rows' late lists; every other first-pass row (copy sets, instanced
+draws tested as spheres) is lifted from three's walk with the registry's (`TwoPassFrame`, the table's
+`lateCopies.leftToNextFrame`), its late copies drawn by the next frame's first pass. The kept answer per copy is 0
+(seen) or the frame stamp of a hidden test (`occlusion-late.ts`, `occlusion-instances-rule.ts`): the first pass leaves
+out only copies the frame before tested hidden; a cut (another camera or projection, a move over 16 m, a turn over 45°)
+leaves out none; bounds not wholly on the screen keep no stamp (the first build stamped them, and a turn brought
+copies at the edge in a frame late: town-turn 12.5 late copies a frame, now 7.0; fixed before the bench below). The
+late test grows each sphere by the eye's travel; shadow cameras unchanged, the lifted rows are shown before the second
+render's first draw. The late kernel's count is read back (`occlusion.copies.late`, the capture's `copyRows.late`).
+`?lateCopies=same` (on the `--tl-page` list) keeps today's path; `tight` (page only, the bench's) drops the travel's
+growth. Unit: the rule's CPU reference (hidden at F, seen at F+1: in no drawn list at F+1, first list at F+2; not
+tested or across the edge at F: first at F+1; a cut; a box row's late list; `same`) 2, the kernels' WGSL 1, a two-pass
+frame over 50 copy-set rows with a transparent and a role-`none` draw and a nested shadow walk 2.
+
+Bench (this host, export `garner@r4054`/`r4056` from ba7d70f71's build, `top-shaped measure`, low, 1280 × 720, 30 Hz,
+headless on the Iris Xe, page `capture=600`; `next`, `same`, `tight`, `next`, `same` in 25 minutes; host load 2.3–5.7,
+no other GPU browser, `gpuProcesses` 1, ours; `~/.cache/thirdlight-voxel-bench/p63/late-*.json`):
+
+| town-walk (turn) | default (`next`), 2 runs | `lateCopies=same`, 2 runs | `tight`, 1 run |
+|---|---|---|---|
+| page own, ms | 19.6 (20.0) | 24.6 (24.9) | 19.8 (19.8) |
+| second render own, ms | 1.05 (1.0) | 5.8 (6.1) | 1.05 (1.0) |
+| render objects handed a frame: first / second | 965 / 106 (1,058 / 99) | 965 / 876 (1,058 / 952) | same as default |
+| drawn by three: first / second | 937 / 42 (1,025 / 46) | 937 / 812 (1,025 / 898) | same as default |
+| intervals by refreshes [1, 2, 3, 4+] | [0, 1843, 17, 2], [0, 1829, 23, 1] ([0, 947, 4, 1], [0, 949, 6, 0]) | [0, 1814, 31, 5], [0, 1803, 36, 4] ([0, 934, 14, 1], [0, 949, 11, 1]) | [0, 1841, 17, 1] ([0, 955, 4, 0]) |
+| `copies.late` a frame (a minute) | 2.3–2.6, ~4,000–4,600 (6.8–7.2, ~12,300–12,900) | 1.7–2.1 (6.7) | 1.5 (6.9) |
+
+The first render is unchanged (9.1–9.7 ms, 965 handed). `copies.late` counts what the late test would list; under
+`next` it is what shows a frame late, but the travel's growth also lists copies that are not seen, so `next` against
+`tight` does not measure guard 4 (the counts are within the runs' spread). The bench's "turn" orbits the eye 4.5 m
+round the standing character (about 7 m/s), so its late copies are the parallax's, not a turn in place's. No cut on
+either route (3–4 a page, at its loads). A strafe (`town-strafe`, new: 10 m/s sideways through the town's props, 14 s,
+one run each): page own 23.0 against 32.5 ms (`same`'s run at load 5.6), late copies 6.4 a frame against 3.6.
+
+**The picture check.** `strafe-next/` and `strafe-same/` (3, 5, 7, 9, 11 s into the strafe). Opened: at 5 s both show
+the same near prop boxes and a lighter box at a corner, the camera a little further along in the default's; at 7 s the
+two are the same picture (the town's houses, props and five characters; only the characters' poses differ); at 9 s
+the eye is against a prop's face in both. No prop missing in either: the one-frame pop is not seen in these stills
+and stays **unverified** (a still is not timed to the frame a prop is first due; the owner's play is the check).
+Left: the second render still hands three 106 objects a frame and draws 42 (64 returned unlisted: draws not lifted).
 
 **Ruled out before the phase (the owner's captures, 2026-12-17/18).**
 

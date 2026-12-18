@@ -12,10 +12,12 @@
  *       pool) by the town; the walk camera and its routes (below); the debug console on, the tier low. Prints what it
  *       made and the routes.
  *   export [--project garner]   the project exported (staging); prints the export's folder.
+ *   routes [--project garner]   on a running staging backend: the walk camera's behaviour and routes published again
+ *       (after a route was added), nothing else.
  *   variant --props on|off|noshadow [--static on|off] [--crowd on|off]   the A/B switches (the props' group, their shadows,
  *       their objects static, the crowd)
  *   analyze --window FILE --dir EXPORT   a route's kept CPU profile window split again
- *   measure --dir DIR | --play  [--quality low] [--routes LIST] [--page-flags Q] [--cpu-profile] [--headed] [--shots DIR] [--tag T] [--out FILE]
+ *   measure --dir DIR | --play  [--quality low] [--routes LIST] [--page-flags Q] [--cpu-profile] [--headed] [--shots DIR [--mid-shots S,S…]] [--tag T] [--out FILE]
  *       the export served statically (staging stopped) or Play in the editor (staging running), opened on WebGPU at
  *       1280 × 720 at the display's cap, each route of LIST run in turn: the camera put at its start and the world let
  *       settle, then the route's debug command, every page, simulation and job frame read from the profiler on the
@@ -29,7 +31,8 @@
  * ground, looking at its head): `open-walk` 60 s over open land with no props, `open-turn` 30 s standing there turning
  * 90°/s (a full turn each way), `town-walk` 60 s through the town (props, houses, the crowd), `town-turn` 30 s turning in
  * the town square, `town-sweep` the town walk again looking ±60° side to side at 90°/s, and `town-again` the first town
- * walk once more (a revisit: everything it needs was loaded by the first), `edge-walk` 150 s from open land 600 m
+ * walk once more (a revisit: everything it needs was loaded by the first), `town-strafe` 14 s running sideways at
+ * 10 m/s through the town's props looking across them (props coming out from behind others), `edge-walk` 150 s from open land 600 m
  * outside the props into them (sets arriving as a game's walk meets them) and `edge-again` the same after a stay away.
  * Each `go-<route>` puts the camera at the route's start; `<route>` runs it.
  *
@@ -109,6 +112,8 @@ interface Route {
   readonly seconds: number;
   /** The look's sweep: amplitude (degrees, 180 = whole turns each way) at 90°/s; 0 none. */
   readonly sweep: number;
+  /** The look's turn from the heading (radians; absent: 0, looking where it walks): a strafe looks sideways. */
+  readonly look?: number;
 }
 
 /** The town (the 3 × 3 land tiles most surely land) and an open land tile ≥ 1.5 km from it. */
@@ -145,6 +150,9 @@ function routes(p: { town: [number, number]; open: [number, number] }): Record<s
     'town-turn': { x: tc[0]! + 8, z: tc[1]!, yaw: 0, speed: 0, seconds: 30, sweep: 180 },
     'town-sweep': { x: tc[0]! - 24, z: tc[1]! + 150, yaw: 0, speed: 5, seconds: 60, sweep: 60 },
     'town-again': { x: tc[0]! + 8, z: tc[1]! + 150, yaw: 0, speed: 5, seconds: 60, sweep: 0 },
+    // A run sideways (+x at 10 m/s) 20 m south of a row of houses, looking north at them: props behind the houses'
+    // corners come into sight between them.
+    'town-strafe': { x: tc[0]! - 70, z: tc[1]! + 50, yaw: -Math.PI / 2, speed: 10, seconds: 14, sweep: 0, look: Math.PI / 2 },
     // Into the props from open land 600 m outside them (a game's first visit: sets arrive as the walk nears them), and
     // the same walk again after the camera was away (`go-open-walk` between: the sets and their programs let go).
     'edge-walk': { x: oc[0]! - 276, z: oc[1]! - 38, yaw: 0, speed: 5, seconds: 150, sweep: 0 },
@@ -165,14 +173,19 @@ function walkSource(r: Record<string, Route>, ground: (x: number, z: number) => 
       const g: number[] = [];
       // From BEHIND + 2 m before the start to the end: the character's and the eye's ground.
       for (let m = -BEHIND - 2; m <= len + 2; m += 1) g.push(Math.round(Math.max(0, ground(w.x - Math.sin(w.yaw) * m, w.z - Math.cos(w.yaw) * m)) * 10) / 10);
-      return [name, { ...w, g }];
+      // A route looking sideways: the eye's own ground (it stands beside the path, not behind on it).
+      const look = w.yaw + (w.look ?? 0);
+      const e: number[] = [];
+      if (w.look !== undefined) for (let m = -BEHIND - 2; m <= len + 2; m += 1) e.push(Math.round(Math.max(0, ground(w.x - Math.sin(w.yaw) * m + Math.sin(look) * BEHIND, w.z - Math.cos(w.yaw) * m + Math.cos(look) * BEHIND)) * 10) / 10);
+      return [name, { ...w, g, ...(e.length > 0 ? { e } : {}) }];
     }),
   );
   return `
 const R: Record<string, any> = ${JSON.stringify(baked)};
 const BEHIND = ${BEHIND}, OVER = ${OVER}, HEAD = ${HEAD}, PRE = ${BEHIND + 2};
 ${CAMERA_QUAT}
-const gAt = (w: any, m: number) => { const f = Math.max(0, Math.min(w.g.length - 1.001, m + PRE)); const i = Math.floor(f); return w.g[i] + (w.g[i + 1] - w.g[i]) * (f - i); };
+const at = (a: number[], m: number) => { const f = Math.max(0, Math.min(a.length - 1.001, m + PRE)); const i = Math.floor(f); return a[i] + (a[i + 1] - a[i]) * (f - i); };
+const gAt = (w: any, m: number) => at(w.g, m);
 const sweepAt = (w: any, t: number) => { if (w.sweep <= 0) return 0; const a = w.sweep * Math.PI / 180, rate = Math.PI / 2, p = 4 * a / rate, u = ((t % p) + p) % p; const q = u * rate; return q < a ? q : q < 3 * a ? 2 * a - q : q - 4 * a; };
 export default {
   prepare() { return {}; },
@@ -192,9 +205,9 @@ export default {
     const m = w.speed * s.t;
     const dx = -Math.sin(w.yaw), dz = -Math.cos(w.yaw);
     const px = w.x + dx * m, pz = w.z + dz * m, py = gAt(w, m);
-    const look = w.yaw + sweepAt(w, s.t);
+    const look = w.yaw + (w.look ?? 0) + sweepAt(w, s.t);
     const ex = px + Math.sin(look) * BEHIND, ez = pz + Math.cos(look) * BEHIND;
-    const ey = Math.max(py + OVER, gAt(w, m - BEHIND) + 0.8);
+    const ey = Math.max(py + OVER, (w.e ? at(w.e, m) : gAt(w, m - BEHIND)) + 0.8);
     const pitch = Math.atan2(ey - (py + HEAD), BEHIND);
     ctx.emit({ kind: 'transform', entityId: ctx.entityId, position: { x: ex, y: ey, z: ez }, quaternion: quat(look, pitch) });
   },
@@ -423,6 +436,18 @@ async function compose(): Promise<void> {
   await b.command('setEnvironment', { sceneId: 'scene-main', environment: { sky: { environmentIntensity: 0.1, mode: 'procedural' }, heightFog: { density: 0.004, color: '#c8d2dc', height: 0, falloff: 0.05, start: 30 } } });
   writeFileSync(join(CACHE, 'routes.json'), JSON.stringify({ places: p, routes: r }, null, 1));
   say(`routes: ${JSON.stringify(r)}`);
+}
+
+/** The walk camera's behaviour and routes published again (compose's step 5 alone). */
+async function republishRoutes(): Promise<void> {
+  const token = readFileSync(join(DATA_ROOT, 'owner-token'), 'utf8').trim();
+  const b = benchApi({ origin: ORIGIN, token, project: PROJECT, clientId: 'voxel-bench-top-shaped' });
+  const ground = groundOf();
+  const p = places(tileLand(ground));
+  const r = routes(p);
+  await publishCameraBehaviour(b, PROJECT_DIR, 'top-walk-camera', walkSource(r, ground), 'Perf walk camera');
+  writeFileSync(join(CACHE, 'routes.json'), JSON.stringify({ places: p, routes: r }, null, 1));
+  say(`routes: ${Object.keys(r).join(', ')}`);
 }
 
 async function exportProject(): Promise<void> {
@@ -768,6 +793,9 @@ async function runRoute(d: Driver, name: string, route: Route, capMs: number, cd
   const during = async (): Promise<void> => {
     if (causesFrames > 0) await f.evaluate(startRefreshCauses, causesFrames);
     await d.debug(name);
+    // Pictures while the route runs (`--mid-shots` seconds after its start, with `--shots`): two runs' at the same times.
+    const mid = opt('mid-shots', '').split(',').filter((x) => x !== '').map(Number);
+    const midShots = Promise.all(mid.map((t) => new Promise((ok) => setTimeout(ok, t * 1000)).then(() => d.shot(`${name}-${t}s`))));
     const end = Date.now() + route.seconds * 1000 + 1500;
     let lastCounts = 0;
     while (Date.now() < end) {
@@ -783,9 +811,10 @@ async function runRoute(d: Driver, name: string, route: Route, capMs: number, cd
       if (Date.now() - lastCounts > 10_000) {
         lastCounts = Date.now();
         const c = await fr.evaluate(countsNow).catch(() => null);
-        counts.push({ t: Math.round((Date.now() - t0) / 1000), gpu: c?.['gpu'], instances: c?.['instances'], voxels: c?.['voxels'], draws: c?.['draws'], copyRows: (c?.['copyRows'] as { sets?: number; rows?: number } | null)?.sets ?? null });
+        counts.push({ t: Math.round((Date.now() - t0) / 1000), gpu: c?.['gpu'], instances: c?.['instances'], voxels: c?.['voxels'], draws: c?.['draws'], copyRows: (c?.['copyRows'] as { sets?: number; rows?: number } | null)?.sets ?? null, late: (c?.['copyRows'] as { late?: unknown } | null)?.late ?? null });
       }
     }
+    await midShots;
   };
   let cpu: Record<string, unknown> | null = null;
   if (cdp !== null) {
@@ -998,7 +1027,7 @@ async function variant(): Promise<void> {
   }
 }
 
-const steps: Record<string, () => Promise<void>> = { compose, export: exportProject, measure, analyze, variant };
+const steps: Record<string, () => Promise<void>> = { compose, export: exportProject, routes: republishRoutes, measure, analyze, variant };
 const run = step === undefined ? undefined : steps[step];
 if (run === undefined) {
   console.error('usage: run.mjs top-shaped compose|export|measure … (see top-shaped-cli.ts)');
