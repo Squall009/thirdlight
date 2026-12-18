@@ -136,7 +136,7 @@ These switches belong to the game itself:
   30 seconds after the game loaded.
 - `--tl-page=<name>=<value>` passes a page flag for a comparison:
   `occlusion=off`, `frameRateCap=30|60|120|none`, `poseSkip=off`,
-  `pacing=median`. Several in one switch with commas
+  `pacing=median`, `lateCopies=same`. Several in one switch with commas
   (`--tl-page=occlusion=off,frameRateCap=60`), or one line each in
   `flags.txt`. Any other name or value is ignored.
 

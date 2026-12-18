@@ -38,6 +38,7 @@ export const SHELL_PAGE_FLAGS: Readonly<Record<string, readonly string[]>> = Obj
   frameRateCap: Object.freeze(['30', '60', '120', 'none']),
   poseSkip: Object.freeze(['off']),
   pacing: Object.freeze(['median']),
+  lateCopies: Object.freeze(['same']),
 });
 
 /** One `<name>=<value>` page flag checked against {@link SHELL_PAGE_FLAGS}, or why it is refused. */

@@ -119,6 +119,8 @@ export interface ProfileCopyRows {
   /** Sets drawn through their model's shared rows, and the models those rows are (absent in older captures). */
   readonly shared?: number;
   readonly models?: number;
+  /** First-pass rows' copies the depth pyramid admitted after the first pass (absent in older captures): see `LateCopiesCount`. */
+  readonly late?: { readonly mode: string; readonly last: number; readonly mean: number; readonly reads: number; readonly cuts: number };
 }
 
 /**
@@ -558,7 +560,7 @@ export class PageProfile {
         voxels,
         queues: this.queues,
         interaction: field !== undefined ? { stamps: field.stamps, live: field.live, bytes: field.bytes } : null,
-        copyRows: rows !== undefined && rows !== null ? { sets: rows.sets, copies: rows.copies, rows: rows.rows, lists: rows.lists, inView: rows.inView, listed: rows.listed, drawn: rows.drawn, triangles: rows.triangles, levels: rows.levels, bytes: rows.bytes, ...(rows.shared !== undefined ? { shared: rows.shared } : {}), ...(rows.models !== undefined ? { models: rows.models } : {}) } : null,
+        copyRows: rows !== undefined && rows !== null ? { sets: rows.sets, copies: rows.copies, rows: rows.rows, lists: rows.lists, inView: rows.inView, listed: rows.listed, drawn: rows.drawn, triangles: rows.triangles, levels: rows.levels, bytes: rows.bytes, ...(rows.shared !== undefined ? { shared: rows.shared } : {}), ...(rows.models !== undefined ? { models: rows.models } : {}), ...(rows.late !== undefined ? { late: { ...rows.late } } : {}) } : null,
         memory,
         ...(frameParts !== undefined ? { frameParts } : {}),
         parts: parts !== undefined ? { characters: parts.characters, draws: parts.draws, instanced: parts.instanced, alone: parts.alone, aloneBy: { ...parts.aloneBy }, palettes: parts.palettes } : null,

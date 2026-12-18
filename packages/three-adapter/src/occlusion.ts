@@ -41,6 +41,8 @@ import { occludeeCandidates, OccludeeRegistry, occludeeWorldBounds, type Occlude
 import { isOccluderStandin, STANDIN_VIEW_KEY, standinFollowsSurfaces, standinMaterialOf } from './occluders';
 import { pyramidPathWanted, TwoPassFrame, type ScenePasses } from './occlusion-passes';
 import { InstanceOcclusion, type InstanceOcclusionDiagnostics } from './occlusion-instances';
+import type { LateCopiesCount } from './occlusion-late';
+import type { LateCopies } from './occlusion-instances-rule';
 import type { CopyRowsDiagnostics } from './copy-rows';
 import { CullView } from './view-cull';
 import { OcclusionKeep, type OcclusionKeepHost } from './occlusion-keep';
@@ -117,7 +119,7 @@ export interface OcclusionDiagnostics {
   /** Instanced copies culled on the GPU (`hiz`; null: none). */
   readonly instances: InstanceOcclusionDiagnostics | null;
   /** Stored copies' sets drawn as the table's rows (WebGPU, every path; null: no table). */
-  readonly copies: (CopyRowsDiagnostics & { readonly drawn: number; readonly otherDraws: number }) | null;
+  readonly copies: (CopyRowsDiagnostics & { readonly drawn: number; readonly otherDraws: number; readonly late: LateCopiesCount }) | null;
   /** The culling's own GPU time a frame, recently (its compute passes: the depth pyramid; null: none measured). */
   readonly gpuMs: number | null;
   /** The depth pyramid (`hiz`): its level 0's size, its levels, its GPU memory (with the stand-ins' records) and the frames drawn in two passes; null: none. */
@@ -158,6 +160,8 @@ export interface OcclusionCullerDeps {
    * depth: what stays visible through the dither behind it (the subject too) must not be culled.
    */
   readonly fades?: (standin: THREE.Object3D, camera: THREE.Camera) => boolean;
+  /** How the copies the pyramid admits late are drawn (`?lateCopies=`; absent: `next`, a frame late). */
+  readonly lateCopies?: LateCopies;
 }
 
 export class OcclusionCuller implements OcclusionSwitch {
@@ -438,6 +442,7 @@ export class OcclusionCuller implements OcclusionSwitch {
       },
       firstPass: (o) => self.frame === null || !self.frame.secondPass(o),
     }, () => this.deps.changed?.(), this.deps.onProblem);
+    this.table.lateCopies.mode = this.deps.lateCopies ?? 'next';
     this.tableRenderer = gpu;
     return this.table;
   }

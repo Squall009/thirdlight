@@ -69,6 +69,8 @@ export interface SceneAdapterOptions {
   occlusion?: import('@thirdlight/runtime').OcclusionPath | null;
   /** The depth pyramid level drawn over the frame (`?occlusion=pyramid`; absent or null: the picture). */
   occlusionPyramid?: number | null;
+  /** How the copies the depth pyramid admits late are drawn (`?lateCopies=same|tight`, a diagnostic comparison; absent: a frame late). */
+  lateCopies?: import('./occlusion-instances-rule').LateCopies;
   /** A problem for the game's author from occlusion culling (its setting on a renderer that cannot cull), once. */
   occlusionProblem?: (code: string, message: string) => void;
   /** A problem for the game's author from the GPU: work it refused (an uncaptured WebGPU error), once a message. */
