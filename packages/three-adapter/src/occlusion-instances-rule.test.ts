@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { boxMayShow, copiesWorthCulling, depthOfViewZ, firstPassList, levelFor, listedCopy, RangeAllocator, secondPassList, sphereMayShow, type CopyStep, type SphereTest } from './occlusion-instances-rule';
+import { boxMayShow, copiesWorthCulling, depthOfViewZ, firstPassList, hiddenStampOf, lateDrawnSamePass, lateTravel, levelFor, listedCopy, RangeAllocator, secondPassList, sphereMayShow, VIEW_CUT_MOVE_M, VIEW_CUT_TURN_DEG, viewCut, type CopyStep, type SphereTest, type ViewPose } from './occlusion-instances-rule';
 import { FAR_DEPTH_MAX_M, FAR_DEPTH_PUSH, farNdcDepthCpu } from './far-depth';
 import { pyramidLayout, reducePyramid } from './occlusion-pyramid-rule';
 
@@ -24,32 +24,89 @@ describe('the pools of culled copies', () => {
 });
 
 describe('the compaction of a draw\'s copies over two passes', () => {
-  const step = (over: Partial<CopyStep> & { visible: Uint8Array }): CopyStep => ({ n: 6, firstPass: true, fresh: false, slots: [5, 3, 0, 1, 4, 2], ...over });
+  const step = (over: Partial<CopyStep> & { visible: Uint32Array }): CopyStep => ({ n: 6, firstPass: true, fresh: false, slots: [5, 3, 0, 1, 4, 2], hiddenAt: 7, ...over });
 
-  it('draws every copy seen in the finished frame once, keeping the drawn order', () => {
-    // Last frame slots 5, 0 and 2 were visible; this frame places 1, 2 and 4 (slots 3, 0, 4) are.
-    const visible = new Uint8Array([1, 0, 1, 0, 0, 1]);
+  it('draws every copy seen in the finished frame once, keeping the drawn order (the late list drawn in the same frame)', () => {
+    // Frame 7 tested slots 1, 3 and 4 hidden (5, 0 and 2 visible); this frame (8) places 1, 2 and 4 (slots 3, 0, 4) are.
+    const visible = new Uint32Array([0, 7, 0, 7, 7, 0]);
     const s = step({ visible });
     const first = firstPassList(s);
-    expect(first, 'the first pass: last frame\'s visible copies, in order').toEqual([0, 2, 5]);
+    expect(first, 'the first pass: every copy but those frame 7 tested hidden, in order').toEqual([0, 2, 5]);
     const seenNow = new Set([1, 2, 4]);
-    const second = secondPassList(s, (p) => seenNow.has(p));
-    expect(second, 'the second pass: visible now, not drawn yet, in order').toEqual([1, 4]);
+    const second = secondPassList(s, (p) => seenNow.has(p), 8);
+    expect(second, 'the late list: visible now, not drawn yet, in order').toEqual([1, 4]);
     // Every copy visible now is drawn, none twice.
     const drawn = [...first, ...second];
     for (const p of seenNow) expect(drawn).toContain(p);
     expect(new Set(drawn).size).toBe(drawn.length);
-    // What is kept for the next frame is this frame's answer, by slot.
-    expect([...visible]).toEqual([1, 0, 0, 1, 1, 0]);
+    // What is kept for the next frame is this frame's answer, by slot: visible, or this frame's stamp.
+    expect([...visible]).toEqual([0, 8, 8, 0, 0, 8]);
   });
 
   it('a new draw counts every copy visible last frame; a draw only the second pass draws gets no first list', () => {
-    const fresh = step({ fresh: true, visible: new Uint8Array(6) });
+    const fresh = step({ fresh: true, visible: new Uint32Array(6).fill(7) });
     expect(firstPassList(fresh)).toEqual([0, 1, 2, 3, 4, 5]);
-    expect(secondPassList(fresh, () => true), 'all were drawn first').toEqual([]);
-    const late = step({ firstPass: false, visible: new Uint8Array(6).fill(1) });
+    expect(secondPassList(fresh, () => true, 8), 'all were drawn first').toEqual([]);
+    const late = step({ firstPass: false, visible: new Uint32Array(6) });
     expect(firstPassList(late)).toEqual([]);
-    expect(secondPassList(late, (p) => p !== 3)).toEqual([0, 1, 2, 4, 5]);
+    expect(secondPassList(late, (p) => p !== 3, 8)).toEqual([0, 1, 2, 4, 5]);
+  });
+
+  it('a copy hidden at F and seen at F+1 is in no list drawn at F+1 and in the first list at F+2; one not tested at F, or off the screen at F, is drawn first at F+1 whatever it held', () => {
+    // One draw of four copies (slot = place), F = 5. The frame before F tested every copy visible.
+    const visible = new Uint32Array(4);
+    const row = { firstPass: true, box: false };
+    let lastLate = 4;
+    const frame = (stamp: number, seen: (p: number) => boolean | 'off', n = 4, cut = false): { first: number[]; late: number[] } => {
+      const s: CopyStep = { n, firstPass: true, fresh: false, slots: [0, 1, 2, 3], visible, hiddenAt: hiddenStampOf('next', stamp, lastLate, cut) };
+      const first = firstPassList(s);
+      const late = secondPassList(s, seen, stamp);
+      lastLate = stamp;
+      return { first, late };
+    };
+    // F: copy 2 behind a wall.
+    expect(frame(5, (p) => p !== 2)).toEqual({ first: [0, 1, 2, 3], late: [] });
+    // F+1: uncovered. The first pass leaves it out; its late list names it, which this frame does not draw (`next`).
+    const f1 = frame(6, () => true);
+    expect(f1.first).toEqual([0, 1, 3]);
+    expect(f1.late).toEqual([2]);
+    expect(lateDrawnSamePass(row, 'next'), 'the second pass draws no late copy of a row tested as spheres').toBe(false);
+    // F+2: drawn by the first pass.
+    expect(frame(7, () => true).first).toEqual([0, 1, 2, 3]);
+    // Copy 3 hidden at 8, then out of the view at 9 (not tested: n = 3), back at 10: its stamp is 8, not 9's, so it is drawn first.
+    frame(8, (p) => p !== 3);
+    frame(9, () => true, 3);
+    expect(visible[3]).toBe(8);
+    expect(frame(10, () => true).first).toEqual([0, 1, 2, 3]);
+    // Copy 0 across the screen's side at 14 (hidden where it was on the screen), wholly in at 15 (a turn): no stamp was
+    // kept, so it is drawn first.
+    frame(14, (p) => (p === 0 ? 'off' : true));
+    expect(frame(15, () => true).first).toEqual([0, 1, 2, 3]);
+    // A frame without a late test before it: nothing is hidden.
+    frame(16, (p) => p !== 1);
+    lastLate = 0;
+    expect(frame(18, () => true).first).toEqual([0, 1, 2, 3]);
+  });
+
+  it('a cut draws every tested copy first; a box row keeps its late list in the same frame; the travel grows nothing but `next`; `same` hides any copy last tested hidden', () => {
+    const visible = new Uint32Array([0, 3, 3, 0]);
+    const s = (hiddenAt: number): CopyStep => ({ n: 4, firstPass: true, fresh: false, slots: [0, 1, 2, 3], visible, hiddenAt });
+    expect(firstPassList(s(hiddenStampOf('next', 4, 3, false))), 'the frame after the test').toEqual([0, 3]);
+    expect(firstPassList(s(hiddenStampOf('next', 4, 3, true))), 'a cut').toEqual([0, 1, 2, 3]);
+    expect(firstPassList(s(hiddenStampOf('same', 40, 3, true))), '`same`: today\'s rule').toEqual([0, 3]);
+    expect([lateDrawnSamePass({ firstPass: true, box: true }, 'next'), lateDrawnSamePass({ firstPass: true, box: false }, 'same'), lateDrawnSamePass({ firstPass: false, box: true }, 'next')]).toEqual([true, true, false]);
+    const cam = {};
+    const pose = (eye: [number, number, number], forward: [number, number, number], camera: object = cam, projection: number[] = new THREE.Matrix4().elements): ViewPose => ({ camera, projection, eye, forward });
+    const a = pose([0, 0, 0], [0, 0, -1]);
+    expect(viewCut(null, a), 'the first frame').toBe(true);
+    expect(viewCut(a, pose([0, 0, -VIEW_CUT_MOVE_M + 0.5], [0, 0, -1]))).toBe(false);
+    expect(viewCut(a, pose([0, 0, -VIEW_CUT_MOVE_M - 0.5], [0, 0, -1])), 'a long move').toBe(true);
+    const turn = (deg: number): [number, number, number] => [Math.sin((deg * Math.PI) / 180), 0, -Math.cos((deg * Math.PI) / 180)];
+    expect([viewCut(a, pose([0, 0, 0], turn(VIEW_CUT_TURN_DEG - 1))), viewCut(a, pose([0, 0, 0], turn(VIEW_CUT_TURN_DEG + 1)))]).toEqual([false, true]);
+    expect(viewCut(a, pose([0, 0, 0], [0, 0, -1], {})), 'another camera').toBe(true);
+    expect(viewCut(a, pose([0, 0, 0], [0, 0, -1], cam, new THREE.Matrix4().makeScale(2, 1, 1).elements)), 'another projection').toBe(true);
+    const b = pose([3, 4, 0], [0, 0, -1]);
+    expect([lateTravel(a, b, 'next'), lateTravel(a, b, 'tight'), lateTravel(a, b, 'same')]).toEqual([5, 0, 0]);
   });
 
   it('the vertex stage reads a listed copy\'s 16 floats by its slot, as written: the paint slot in the fourth row rides along', () => {

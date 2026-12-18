@@ -119,6 +119,8 @@ export interface ProfileCopyRows {
   /** Sets drawn through their model's shared rows, and the models those rows are (absent in older captures). */
   readonly shared?: number;
   readonly models?: number;
+  /** First-pass rows' copies the depth pyramid admitted after the first pass (absent in older captures): see `LateCopiesCount`. */
+  readonly late?: { readonly mode: string; readonly last: number; readonly mean: number; readonly reads: number; readonly cuts: number };
 }
 
 /**
@@ -132,6 +134,10 @@ export interface ProfileParts {
   readonly alone: number;
   readonly aloneBy: Readonly<Record<string, number>>;
   readonly palettes: number;
+  /** Characters with an animator posed in the frame, not posed (nothing draws them), and posed in view but occluded (absent: older captures, `?poseSkip=off`). */
+  readonly posed?: number;
+  readonly poseSkipped?: number;
+  readonly poseOccluded?: number;
 }
 
 /**
@@ -147,6 +153,14 @@ export interface ProfileCoverRows {
   readonly inView: number;
   readonly drawn: number;
   readonly triangles: number;
+}
+
+/** The adapter's frame parts as a capture keeps them (plain numbers). */
+export interface ProfileFrameParts {
+  readonly passes: { readonly first: Readonly<Record<string, number>>; readonly second: Readonly<Record<string, number>> };
+  readonly submits: number;
+  readonly acquires: number;
+  readonly readbacks: Readonly<Record<string, Readonly<Record<string, number>>>>;
 }
 
 /** Everything the profile knows, as plain JSON-serialisable data. */
@@ -180,6 +194,12 @@ export interface ProfileReport {
     readonly parts?: ProfileParts | null;
     /** Bytes resident by memory budget against the tier's table (`page-memory.ts`; absent in older captures). */
     readonly memory?: ProfileMemory;
+    /**
+     * The frame's parts, summed since the page started (a page that writes captures; absent otherwise): per scene
+     * pass the draws listed (opaque, transparent), drawn and their render-object time; queue submits; canvas texture
+     * acquires; readbacks by owner (started, done, failed, in flight, most in flight, ms to answer summed).
+     */
+    readonly frameParts?: ProfileFrameParts;
   };
   readonly gpu: {
     /** Whether the renderer resolves timestamps. */
@@ -517,12 +537,13 @@ export class PageProfile {
     const t = after === undefined ? all : this.threads(after);
     const counterFrames = this.counterFrames();
     const stats = this.sources.stats?.() ?? null;
-    const d = this.sources.diagnostics?.() as { ok?: boolean; diagnostics?: { lod?: { instances?: { copies?: number; inView?: number } }; gpu?: { geometries?: number; textures?: number; programs?: number }; interaction?: { field?: { stamps: number; live: boolean; bytes: number } }; parts?: ProfileParts; occlusion?: { copies?: (ProfileCopyRows & { cover?: { sets: number; copies: number; rows: number; lists: number; inView: number; drawn: number; triangles: number } }) | null } } } | undefined;
+    const d = this.sources.diagnostics?.() as { ok?: boolean; diagnostics?: { lod?: { instances?: { copies?: number; inView?: number } }; gpu?: { geometries?: number; textures?: number; programs?: number }; interaction?: { field?: { stamps: number; live: boolean; bytes: number } }; parts?: ProfileParts; frameParts?: ProfileFrameParts; occlusion?: { copies?: (ProfileCopyRows & { cover?: { sets: number; copies: number; rows: number; lists: number; inView: number; drawn: number; triangles: number } }) | null } } } | undefined;
     const inst = d?.ok === true ? d.diagnostics?.lod?.instances : undefined;
     const gpuMem = d?.ok === true ? d.diagnostics?.gpu : undefined;
     const field = d?.ok === true ? d.diagnostics?.interaction?.field : undefined;
     const rows = d?.ok === true ? d.diagnostics?.occlusion?.copies : undefined;
     const parts = d?.ok === true ? d.diagnostics?.parts : undefined;
+    const frameParts = d?.ok === true ? d.diagnostics?.frameParts : undefined;
     const voxels = this.sources.voxels?.() ?? null;
     const memory = this.memoryOf(d?.ok === true ? d.diagnostics : undefined);
     const passes = this.sources.gpuPasses?.() ?? null;
@@ -543,9 +564,10 @@ export class PageProfile {
         voxels,
         queues: this.queues,
         interaction: field !== undefined ? { stamps: field.stamps, live: field.live, bytes: field.bytes } : null,
-        copyRows: rows !== undefined && rows !== null ? { sets: rows.sets, copies: rows.copies, rows: rows.rows, lists: rows.lists, inView: rows.inView, listed: rows.listed, drawn: rows.drawn, triangles: rows.triangles, levels: rows.levels, bytes: rows.bytes, ...(rows.shared !== undefined ? { shared: rows.shared } : {}), ...(rows.models !== undefined ? { models: rows.models } : {}) } : null,
+        copyRows: rows !== undefined && rows !== null ? { sets: rows.sets, copies: rows.copies, rows: rows.rows, lists: rows.lists, inView: rows.inView, listed: rows.listed, drawn: rows.drawn, triangles: rows.triangles, levels: rows.levels, bytes: rows.bytes, ...(rows.shared !== undefined ? { shared: rows.shared } : {}), ...(rows.models !== undefined ? { models: rows.models } : {}), ...(rows.late !== undefined ? { late: { ...rows.late } } : {}) } : null,
         memory,
-        parts: parts !== undefined ? { characters: parts.characters, draws: parts.draws, instanced: parts.instanced, alone: parts.alone, aloneBy: { ...parts.aloneBy }, palettes: parts.palettes } : null,
+        ...(frameParts !== undefined ? { frameParts } : {}),
+        parts: parts !== undefined ? { characters: parts.characters, draws: parts.draws, instanced: parts.instanced, alone: parts.alone, aloneBy: { ...parts.aloneBy }, palettes: parts.palettes, ...(parts.posed !== undefined ? { posed: parts.posed, poseSkipped: parts.poseSkipped ?? 0, poseOccluded: parts.poseOccluded ?? 0 } : {}) } : null,
         coverRows: rows?.cover !== undefined ? { sets: rows.cover.sets, points: rows.cover.copies, rows: rows.cover.rows, lists: rows.cover.lists, inView: rows.cover.inView, drawn: rows.cover.drawn, triangles: rows.cover.triangles } : null,
       },
       gpu: {

@@ -8,16 +8,28 @@
  * first, nearest first). A frame tests its first `n` places (the copies in
  * the frustum) in two steps:
  *
- * 1. Before the first pass: the copies that were visible last frame, in
- *    their order, make the first pass's list (only for a draw the first pass
- *    draws, an occluder; a draw new to the pools counts every copy visible).
+ * 1. Before the first pass: every copy but those tested hidden in the frame
+ *    before, in their order, makes the first pass's list (only for a draw the
+ *    first pass draws, an occluder; a draw new to the pools counts every copy
+ *    visible). What is kept for a copy is the frame it was last tested hidden
+ *    in, so a copy not tested last frame (out of the view, new to a list, a
+ *    frame without the test) is drawn whatever it held.
  * 2. After the pyramid: each copy's sphere is tested against this frame's
- *    pyramid; its visibility is kept for the next frame, and the visible
- *    copies the first pass did not draw make the second pass's list.
+ *    pyramid; its answer is kept for the next frame, and the visible copies
+ *    the first pass did not draw make the second pass's list.
  *
- * So every copy visible in the finished frame is drawn once: drawn in the
- * first pass, or else not hidden by the first pass's depth (which is only
- * ever farther than the finished frame's) and drawn in the second. A list
+ * The second pass draws that list only for the draws that keep it (`same`,
+ * and rows tested as boxes: a terrain node or a large surface missing for a
+ * frame is a hole in the world). Every other draw's late copies are drawn by
+ * the next frame's first pass: a copy uncovered this frame shows one frame
+ * late, and the second pass hands three only what draws after the pyramid.
+ * A cut (another camera or projection, a long move, a sharp turn) draws every
+ * copy first; the late test grows each sphere by the camera's travel since the
+ * last frame, so what it keeps leans to drawn.
+ *
+ * So with `same` every copy visible in the finished frame is drawn once: drawn
+ * in the first pass, or else not hidden by the first pass's depth (which is
+ * only ever farther than the finished frame's) and drawn in the second. A list
  * keeps the copies' order and names them by their place in the draw's order;
  * the vertex stage reads the slot at that place and the copy's 16 floats at
  * that slot as written, so its paint slot (the matrix's fourth row) travels
@@ -185,40 +197,114 @@ export class PoolRefusals {
   }
 }
 
+/**
+ * How the copies the pyramid admits after the first pass are drawn: `next`, by the next frame's first pass (the
+ * second pass draws no copies but boxes'); `same`, by this frame's second pass (every copy in the frame it is seen,
+ * each row handed to three twice); `tight`, as `next` without the travel's growth (a measurement's A/B).
+ */
+export type LateCopies = 'next' | 'same' | 'tight';
+
+/** The page flag that picks it (`?lateCopies=same|tight`; absent or anything else: `next`). */
+export const LATE_COPIES_URL_PARAM = 'lateCopies';
+
+export function lateCopiesFromUrl(search: string): LateCopies {
+  const v = new URLSearchParams(search).get(LATE_COPIES_URL_PARAM);
+  return v === 'same' || v === 'tight' ? v : 'next';
+}
+
+/** A camera move longer than this since the last frame (m) is a cut: every copy is drawn in the first pass. */
+export const VIEW_CUT_MOVE_M = 16;
+/** A turn sharper than this since the last frame (degrees) is a cut too. */
+export const VIEW_CUT_TURN_DEG = 45;
+
+/** The kept answer a copy tested visible holds (a hidden one holds the frame's stamp, never this). */
+export const KEPT_VISIBLE = 0;
+/** What the first pass compares the kept answers with: no copy is hidden (`HIDDEN_NONE`), or any tested hidden at its last test (`same`). */
+export const HIDDEN_NONE = 0;
+export const HIDDEN_ANY = 0xffffffff;
+
+/** Whether a copy whose kept answer is `kept` is left out of the first pass, when the pass hides those stamped `hiddenAt`. */
+export function keptHidden(kept: number, hiddenAt: number): boolean {
+  return kept !== KEPT_VISIBLE && (hiddenAt === HIDDEN_ANY || kept === hiddenAt);
+}
+
+/**
+ * The stamp this frame's first pass hides (`stamp`: this frame's, counted from 1; `lastLate`: the stamp of the last
+ * frame whose late test ran, 0: none): under `same` every copy last tested hidden; after a cut, or when the frame
+ * before ran no late test, none; else those the frame before tested hidden.
+ */
+export function hiddenStampOf(mode: LateCopies, stamp: number, lastLate: number, cut: boolean): number {
+  if (mode === 'same') return HIDDEN_ANY;
+  return cut || lastLate === 0 || lastLate !== stamp - 1 ? HIDDEN_NONE : lastLate;
+}
+
+/** Whether this frame's second pass draws a first-pass row's late copies (else the next frame's first pass does). */
+export function lateDrawnSamePass(row: { readonly firstPass: boolean; readonly box: boolean }, mode: LateCopies): boolean {
+  return row.firstPass && (mode === 'same' || row.box);
+}
+
+/** A view as the cut and travel compare it: its camera, projection (16 numbers), eye and forward direction (world). */
+export interface ViewPose {
+  readonly camera: object;
+  readonly projection: ArrayLike<number>;
+  readonly eye: readonly [number, number, number];
+  readonly forward: readonly [number, number, number];
+}
+
+/** Whether `now` is a cut from `prev` (none: the first frame is one): another camera or projection, a long move or a sharp turn. */
+export function viewCut(prev: ViewPose | null, now: ViewPose): boolean {
+  if (prev === null || prev.camera !== now.camera) return true;
+  for (let i = 0; i < 16; i += 1) if (prev.projection[i] !== now.projection[i]) return true;
+  if (Math.hypot(now.eye[0] - prev.eye[0], now.eye[1] - prev.eye[1], now.eye[2] - prev.eye[2]) > VIEW_CUT_MOVE_M) return true;
+  const dot = now.forward[0] * prev.forward[0] + now.forward[1] * prev.forward[1] + now.forward[2] * prev.forward[2];
+  return dot < Math.cos((VIEW_CUT_TURN_DEG * Math.PI) / 180);
+}
+
+/** How much the late test grows each copy's sphere this frame (m): the eye's travel since the last frame, under `next` only. */
+export function lateTravel(prev: ViewPose | null, now: ViewPose, mode: LateCopies): number {
+  if (mode !== 'next' || prev === null) return 0;
+  return Math.hypot(now.eye[0] - prev.eye[0], now.eye[1] - prev.eye[1], now.eye[2] - prev.eye[2]);
+}
+
 /** One draw's step in a frame, as the compute passes see it. */
 export interface CopyStep {
   /** Copies tested (the first `n` of the draw's order: those in the frustum). */
   readonly n: number;
   /** Whether the first pass draws this draw (an occluder); else only the second does. */
   readonly firstPass: boolean;
-  /** New to the pools: no visibility kept yet (every copy counts as visible last frame). */
+  /** New to the pools: no answer kept yet (every copy counts as visible last frame). */
   readonly fresh: boolean;
   /** Each tested copy's slot (its place in the draw's own slots), by its place in the order. */
   readonly slots: ArrayLike<number>;
-  /** Visibility kept from last frame, by slot (1: visible); written by {@link secondPassList}. */
-  readonly visible: Uint8Array;
+  /** The answer kept by slot: {@link KEPT_VISIBLE}, or the stamp of the frame that tested it hidden; written by {@link secondPassList}. */
+  readonly visible: Uint32Array;
+  /** The stamp this frame's first pass hides ({@link hiddenStampOf}). */
+  readonly hiddenAt: number;
 }
 
-/** The first pass's list: the places, in order, of the copies visible last frame (none for a draw the first pass does not draw). */
+const drawnFirst = (s: CopyStep, slot: number): boolean => s.firstPass && (s.fresh || !keptHidden(s.visible[slot]!, s.hiddenAt));
+
+/** The first pass's list: the places, in order, of the copies not tested hidden in the frame it hides (none for a draw the first pass does not draw). */
 export function firstPassList(s: CopyStep): number[] {
   const out: number[] = [];
-  if (!s.firstPass) return out;
-  for (let p = 0; p < s.n; p += 1) if (s.fresh || s.visible[s.slots[p]!] !== 0) out.push(p);
+  for (let p = 0; p < s.n; p += 1) if (drawnFirst(s, s.slots[p]!)) out.push(p);
   return out;
 }
 
 /**
- * The second pass's list from this frame's test (`seen(p)`: copy at place p
- * not hidden by the pyramid): the visible copies the first pass did not
- * draw, in order. Keeps each tested copy's visibility for the next frame.
+ * The late list from this frame's test (`seen(p)`: copy at place p not hidden by the pyramid, `'off'` when its bounds
+ * do not lie wholly on the screen: off it, or across its edge; `stamp`: this frame's): the visible copies the first
+ * pass did not draw, in order. Keeps each tested copy's answer for the next frame. Bounds not wholly on the screen keep
+ * no stamp: what of them a turn brings into view was never tested, so it is drawn first.
  */
-export function secondPassList(s: CopyStep, seen: (place: number) => boolean): number[] {
+export function secondPassList(s: CopyStep, seen: (place: number) => boolean | 'off', stamp: number): number[] {
   const out: number[] = [];
   for (let p = 0; p < s.n; p += 1) {
     const slot = s.slots[p]!;
-    const was = s.firstPass && (s.fresh || s.visible[slot] !== 0);
-    const now = seen(p);
-    s.visible[slot] = now ? 1 : 0;
+    const was = drawnFirst(s, slot);
+    const answer = seen(p);
+    const now = answer === true;
+    s.visible[slot] = now || answer === 'off' ? KEPT_VISIBLE : stamp;
     if (now && !was) out.push(p);
   }
   return out;

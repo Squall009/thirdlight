@@ -101,13 +101,22 @@ it runs, from its start, with or without the stats overlay. In a desktop build t
 it there ([desktop export, Taking a capture](../guides/desktop-export.md#taking-a-capture)); on the web the page's
 address takes it, and each file is an ordinary download. A bad value writes nothing (the page's console says why).
 
+Beside it a desktop build takes `--tl-cpu-profile` (a CPU profile of the page over each capture's window, valid with
+`--tl-capture` only), `--tl-trace=<10–30>` (one browser trace window a run: the compositor, the GPU process and frame
+scheduling) and `--tl-page=<name>=<value>` (a page flag from a fixed list: `occlusion=off`,
+`frameRateCap=30|60|120|none`, `poseSkip=off`, `lateCopies=same`), for a comparison without a build; the files and
+rules are in the desktop export guide's [Taking a capture](../guides/desktop-export.md#taking-a-capture).
+
 Each file is the capture above (the profile as it was at the window's end: the last frames of each thread, the
 spikes, the budget) plus `window`:
 
 - `index` (the capture's number in the run), `seconds`, `from` and `to` (the page's wall clock, ms);
 - `intervalMs` (the cap's interval) and `longFrameMs` (that plus 10 ms);
-- `frames`, `meanIntervalMs`, `worstIntervalMs`, `intervalsOver` (over the cap's interval), `intervalsLong` (over
-  `longFrameMs`) and `pageOwnMeanMs` over the whole window; `missedFrames` counts frames the window did not see (0
+- `frames`, `meanIntervalMs`, `worstIntervalMs`, `intervalsOver` (over the cap's interval by more than half a
+  display refresh: a refresh late), `intervalsLong` (over `longFrameMs`) and `pageOwnMeanMs` over the whole window;
+  `intervalsByRefreshes` (intervals of one, two, three, and four or more display refreshes) and `pacing` (the
+  display's refresh pacing used, `displayMs`; the last callback intervals, `callbackMs`; animation frames `drawn` and
+  `skipped` in the window; the cap paced by, `pacedBy`; the display estimate, `estimate`); `missedFrames` counts frames the window did not see (0
   unless the page stalled for seconds);
 - `longFrames`: every interval over `longFrameMs`, with the page frame that ended it (its spans) and the simulation and
   job frames over it. The one interval in which the page wrote the previous capture has `capture: true`, and
@@ -115,6 +124,20 @@ spikes, the budget) plus `window`:
 
 The page takes in the frames that arrived twice a second (a read of frames only) and keeps only the long ones, so a
 window costs a few small reads a second and one file write at its end.
+
+A page that writes captures also measures what "draw submit" is made of (a player's page runs none of it):
+
+- spans `post stack` (the post stack's render: its scene pass, shadow maps and post passes inside it) or
+  `scene render` (the scene drawn straight to the canvas), around the existing `two-pass first render`,
+  `two-pass pyramid and lists`, `two-pass second render` and the key light's shadow map spans;
+- spans `queue submit` (the device queue's `submit`) and `canvas texture acquire` (the canvas context's
+  `getCurrentTexture`), wherever three calls them: the span they nest in names the pass;
+- `counters.frameParts`, summed since the page started (take a window's share from two captures): per scene pass
+  (`first`, `second`) the draws three listed for the pass's camera (`listedOpaque`, `listedTransparent`), the draws
+  handed on to three (`drawn`), the time of those calls with shadow maps drawn inside them left out (`objectsMs`) and
+  `renders`; `submits`; `acquires`; and `readbacks` by owner (`occlusion`, `timestamps`, `exposure`, `headroom`,
+  `farFeedback`, `other`): `started`, `done`, `failed`, `inFlight`, `mostInFlight` and `msSum` (start to answer). A
+  WebGPU readback never blocks the page's thread.
 
 ## For agents: `tl_diagnostics`
 

@@ -8,7 +8,9 @@ import type * as THREE from 'three';
 
 import { threadProfiler } from '@thirdlight/shared';
 import { INTERACTION_SPAN, type AdapterFrame } from './adapter-frame';
+import { frameParts } from './frame-parts';
 import type { AdapterParts } from './adapter-parts';
+import type { PoseCounts } from './pose-seen';
 import type { SceneAdapterDiagnostics } from './adapter-types';
 import type { InstanceSetCounters, ModelsRealization } from './models';
 import { INSTANCE_MATRIX_ATTRIBUTE } from './attribute-instancing';
@@ -26,12 +28,16 @@ const PARTS_FAILURES_LISTED = 16;
 /** The renderer's render objects (three 0.186 internals, guarded). */
 const renderObjectsOf = (renderer: unknown): RenderObjects | undefined => (renderer as { _objects?: { _renderObjects?: RenderObjects } } | null)?._objects?._renderObjects;
 
-/** The parts block of the diagnostics and of `tl_game_observe` (undefined while no character wears or failed a part). */
-export function partsDiagnostics(realization: Pick<ModelsRealization, 'partsCounters' | 'failures'>): SceneAdapterDiagnostics['parts'] {
+/**
+ * The parts block of the diagnostics and of `tl_game_observe` (undefined while no character wears or failed a part and
+ * no animator posed one), with the last frame's pose counts when poses are skipped (`poses`; null: skipping is off).
+ */
+export function partsDiagnostics(realization: Pick<ModelsRealization, 'partsCounters' | 'failures'>, poses: PoseCounts | null = null): SceneAdapterDiagnostics['parts'] {
   const parts = realization.partsCounters();
-  if (parts.characters === 0 && parts.failed === 0) return undefined;
+  const posing = poses !== null && poses.posed + poses.skipped > 0;
+  if (parts.characters === 0 && parts.failed === 0 && !posing) return undefined;
   const failures = [...realization.failures()].filter(([, f]) => f.code.startsWith('part_')).slice(0, PARTS_FAILURES_LISTED).map(([assetId, f]) => ({ assetId, code: f.code, message: f.message }));
-  return { ...parts, failures };
+  return { ...parts, failures, ...(poses !== null ? { posed: poses.posed, poseSkipped: poses.skipped, poseOccluded: poses.occluded } : {}) };
 }
 
 export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneAdapterDiagnostics {
@@ -62,7 +68,7 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   // The `models` counters block — present iff the `models` option was given and the adapter is not disposed.
   const realization = p.models.realization;
   if (realization !== null && !disposed) d.models = realization.counters();
-  const parts = realization !== null && !disposed ? partsDiagnostics(realization) : undefined;
+  const parts = realization !== null && !disposed ? partsDiagnostics(realization, p.models.poseCounts()) : undefined;
   if (parts !== undefined) d.parts = parts;
   const liveRenderer = handle !== null && !disposed ? handle.current() : null;
   if (liveRenderer !== null) d.gpu = rendererMemory(liveRenderer);
@@ -72,6 +78,7 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   if (!disposed && frame.drawn) drawnDiagnostics(p, d, liveRenderer, occlusion?.copies ?? null);
   const clusters = disposed ? null : p.clusters.diagnostics();
   if (clusters !== null) d.clusters = clusters;
+  if (frameParts.on && !disposed) d.frameParts = frameParts.diagnostics();
   if (!disposed) {
     p.level.diagnostics(d);
     d.occlusion = occlusion!;

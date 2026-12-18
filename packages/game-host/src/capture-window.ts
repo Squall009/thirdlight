@@ -10,11 +10,12 @@
  * desktop shell started with the flag, that download is saved without a dialog into the game's captures folder;
  * on the web it is an ordinary download.
  */
+import { pacedFrameRateCap, type FramePacingStats } from '@thirdlight/runtime';
 import { PROFILE_CAPTURE_QUERY, profileCaptureSeconds, wallClock, type ProfileFrame } from '@thirdlight/shared';
 
 import type { HostDom, HostDomNode } from './dom';
 import type { ProfileCursor, ProfileReport } from './page-profile';
-import { CAPTURE_LONG_FRAME_MARGIN_MS, profileCaptureFileName, profileCaptureText, type ProfileCapture, type ProfileCaptureLongFrame, type ProfileCaptureWindow } from './profile-capture';
+import { CAPTURE_LONG_FRAME_MARGIN_MS, profileCaptureFileName, profileCaptureText, type ProfileCapture, type ProfileCaptureLongFrame, type ProfileCapturePacing, type ProfileCaptureWindow } from './profile-capture';
 
 /** How often the window takes in the frames that arrived (ms): well inside the profile's ring at any frame rate a display has. */
 export const CAPTURE_POLL_MS = 500;
@@ -29,6 +30,8 @@ export interface CaptureWindowDeps {
   save(capture: ProfileCapture): void;
   /** The page's wall clock (ms). */
   now?(): number;
+  /** How the animation frames are paced (the display's refresh the intervals are counted in; null: not known). */
+  pacing?(): FramePacingStats | null;
 }
 
 export interface CaptureWindow {
@@ -66,6 +69,9 @@ export function startCaptureWindows(deps: CaptureWindowDeps, seconds: number, ev
   let ownSum = 0;
   let judged = 0;
   let longFrames: ProfileCaptureLongFrame[] = [];
+  /** Intervals that took one, two, three and four or more of the display's refreshes. */
+  let byRefreshes: [number, number, number, number] = [0, 0, 0, 0];
+  let pacedAtStart = deps.pacing?.() ?? null;
   /** Sim and job frames kept a short while, so a long page frame lists those over its interval (they arrive in their own order). */
   let recentSim: ProfileFrame[] = [];
   let recentJobs: ProfileFrame[] = [];
@@ -94,6 +100,9 @@ export function startCaptureWindows(deps: CaptureWindowDeps, seconds: number, ev
     cursor = r.seq;
     judged = r.intervalMs;
     const mark = r.intervalMs + CAPTURE_LONG_FRAME_MARGIN_MS;
+    const displayMs = deps.pacing?.()?.displayMs ?? 0;
+    // An interval is over the cap's when it took a refresh more than the cap's interval (33.4 ms at a 30 cap is on time).
+    const overMark = r.intervalMs + (displayMs > 0 ? displayMs / 2 : r.intervalMs / 4);
     recentSim.push(...r.threads.sim);
     recentJobs.push(...r.threads.jobs);
     let newest = -Infinity;
@@ -106,7 +115,8 @@ export function startCaptureWindows(deps: CaptureWindowDeps, seconds: number, ev
         intervalSum += interval;
         intervals += 1;
         worst = Math.max(worst, interval);
-        if (interval > r.intervalMs) over += 1;
+        if (interval > overMark) over += 1;
+        if (displayMs > 0) byRefreshes[Math.min(3, Math.max(1, Math.round(interval / displayMs)) - 1)]! += 1;
         if (interval > mark) {
           long += 1;
           // The previous capture was written between these two frames: its time is in this interval.
@@ -121,6 +131,7 @@ export function startCaptureWindows(deps: CaptureWindowDeps, seconds: number, ev
 
   const write = (to: number): void => {
     settle(true, to);
+    const paced = deps.pacing?.() ?? null;
     const window: ProfileCaptureWindow = {
       index: captures + 1,
       seconds,
@@ -134,6 +145,7 @@ export function startCaptureWindows(deps: CaptureWindowDeps, seconds: number, ev
       worstIntervalMs: worst,
       intervalsOver: over,
       intervalsLong: long,
+      ...(paced !== null ? { intervalsByRefreshes: byRefreshes, pacing: pacingOfWindow(pacedAtStart, paced) } : {}),
       pageOwnMeanMs: frames > 0 ? ownSum / frames : 0,
       longFrames,
       previousCapture: previous,
@@ -145,6 +157,8 @@ export function startCaptureWindows(deps: CaptureWindowDeps, seconds: number, ev
     from = to;
     frames = missed = intervalSum = intervals = worst = over = long = ownSum = 0;
     longFrames = [];
+    byRefreshes = [0, 0, 0, 0];
+    pacedAtStart = paced;
   };
 
   const poll = (): void => {
@@ -165,6 +179,17 @@ export function startCaptureWindows(deps: CaptureWindowDeps, seconds: number, ev
       disposed = true;
       stop();
     },
+  };
+}
+
+/** The pacing over a window: the pacer's state at its end, with the frames drawn and skipped in it. */
+function pacingOfWindow(start: FramePacingStats | null, end: FramePacingStats): ProfileCapturePacing {
+  return {
+    displayMs: end.displayMs,
+    ...(end.callbackMs !== undefined ? { callbackMs: end.callbackMs } : {}),
+    drawn: end.drawnFrames - (start?.drawnFrames ?? 0),
+    skipped: end.skippedFrames - (start?.skippedFrames ?? 0),
+    pacedBy: pacedFrameRateCap(end),
   };
 }
 

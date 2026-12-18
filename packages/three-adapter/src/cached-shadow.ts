@@ -41,6 +41,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
+import { frameParts } from './frame-parts';
 import { castsShadowFor, isLayeredLight } from './light-layers';
 import { casterSphereOf, DrawnCasters, isPreCompiling, isStaticCaster, type ChangeReach, type StaticChangeSource, type StaticShadowRevision } from './shadow-casters';
 import { MERGE_QUIET_MS } from './static-merge';
@@ -298,12 +299,15 @@ class PassShadowNode extends ShadowNodeBase {
     this.drawnWith.clear();
     const span = this.staticPass ? STATIC_MAP_SPAN : DYNAMIC_MAP_SPAN;
     threadProfiler.begin(span);
+    const at = frameParts.on ? performance.now() : 0;
     try {
       const reach = this.staticReach;
       if (this.staticPass) withEmptyInstanceDraws(() => this.updateShadow(frame), reach ?? undefined);
       else this.updateShadow(frame);
     } finally {
       threadProfiler.end(span);
+      // Drawn from within a scene pass's draw: that draw's time leaves the map out.
+      if (frameParts.on) frameParts.nested(performance.now() - at);
     }
   }
 

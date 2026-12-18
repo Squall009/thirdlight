@@ -58,6 +58,7 @@ import type { SceneLights } from './lights-shadows';
 import { AdapterShadowAtlas, type AtlasLight, type AtlasRenderer } from './shadow-atlas-draw';
 import { shadowRank, type ShadowAtlasDiagnostics } from './shadow-atlas';
 import { lightReachOf } from './surface-changes';
+import { maxScaleOf } from './view-cull';
 import type { LocalShadowChanges } from './shadow-casters';
 
 /** Frames the diagnostics' means are taken over. */
@@ -259,6 +260,39 @@ export class AdapterClusters {
    */
   get lights(): ClusterLights {
     return this.input;
+  }
+
+  /**
+   * Where the shadowed local lights take casters from now, into `out` (x, y, z and reach per light): every point and
+   * spot light on and casting and every casting area light, placed as they stand this frame. Rooms are not asked (a
+   * light in a room no portal shows counts): what reads this keeps more, never less.
+   */
+  shadowCasterReach(out: number[]): number[] {
+    out.length = 0;
+    const hidden = this.d.hidden();
+    const color = this.value.color;
+    this.d.lights.forEachLight((id, kind, light) => {
+      if ((kind !== 'point' && kind !== 'spot') || !light.castShadow || !light.visible || hidden.has(id)) return;
+      const e = light.matrixWorld.elements;
+      const k = light.intensity;
+      color[0] = light.color.r * k;
+      color[1] = light.color.g * k;
+      color[2] = light.color.b * k;
+      out.push(e[12]!, e[13]!, e[14]!, lightReachOf((light as THREE.PointLight).distance, color));
+    });
+    for (const a of this.areas) {
+      if (!areaCasts(a) || hidden.has(a.id) || !this.d.graph.worldMatrixOf(a.id, this.m)) continue;
+      const e = this.m.elements;
+      this.colour.set(a.light.color ?? '#ffffff');
+      const k = a.light.intensity ?? 1;
+      color[0] = this.colour.r * k;
+      color[1] = this.colour.g * k;
+      color[2] = this.colour.b * k;
+      // An area light reaches from its edge.
+      const edge = Math.hypot((a.light.width ?? 1) / 2, a.light.shape === 'line' ? 0 : (a.light.height ?? 0.5) / 2) * maxScaleOf(e);
+      out.push(e[12]!, e[13]!, e[14]!, lightReachOf(a.light.range ?? 0, color) + edge);
+    }
+    return out;
   }
 
   /** Lights the heat map draws the lists of (0 while it is off). */

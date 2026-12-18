@@ -69,6 +69,10 @@ export interface SceneAdapterOptions {
   occlusion?: import('@thirdlight/runtime').OcclusionPath | null;
   /** The depth pyramid level drawn over the frame (`?occlusion=pyramid`; absent or null: the picture). */
   occlusionPyramid?: number | null;
+  /** How the copies the depth pyramid admits late are drawn (`?lateCopies=same|tight`, a diagnostic comparison; absent: a frame late). */
+  lateCopies?: import('./occlusion-instances-rule').LateCopies;
+  /** Skip the poses of characters no view or shadow draws this frame (default true; `?poseSkip=off`: false, a diagnostic comparison). */
+  poseSkip?: boolean;
   /** A problem for the game's author from occlusion culling (its setting on a renderer that cannot cull), once. */
   occlusionProblem?: (code: string, message: string) => void;
   /** A problem for the game's author from the GPU: work it refused (an uncaptured WebGPU error), once a message. */
@@ -383,7 +387,13 @@ export interface SceneAdapterDiagnostics {
    * meshes drawn `alone` by reason in `aloneBy`; `palettes` characters on the pool) and the parts that could not be
    * worn (at most 16); ABSENT while no character wears or failed a part.
    */
-  parts?: import('./character-parts').CharacterPartsCounters & { readonly failures: readonly { readonly assetId: string; readonly code: string; readonly message: string }[] };
+  parts?: import('./character-parts').CharacterPartsCounters & {
+    readonly failures: readonly { readonly assetId: string; readonly code: string; readonly message: string }[];
+    /** Characters with an animator posed in the last frame, not posed (no view or shadow draws them), and of those posed the ones in view that occlusion hid (absent: `?poseSkip=off`). */
+    readonly posed?: number;
+    readonly poseSkipped?: number;
+    readonly poseOccluded?: number;
+  };
   /** The renderer's live GPU resources (three's `renderer.info`); ABSENT
    *  until a renderer exists. Flat counts while a scene runs — growth means
    *  something is allocated per frame and never freed. */
@@ -426,6 +436,8 @@ export interface SceneAdapterDiagnostics {
   /** The local lights' cluster lists (present once a frame was drawn). */
   clusters?: import('./cluster-frame').ClusterDiagnostics;
   occlusion?: import('./occlusion').OcclusionDiagnostics;
+  /** The frame's parts: scene passes' draws and their time, submits, canvas acquires, readbacks by owner (present on a page that writes captures). */
+  frameParts?: import('./frame-parts').FramePartsDiagnostics;
   /** Rule scatter's stored copies drawn (a voxel world's large plants). */
   scatter?: import('./stored-scatter').StoredScatterDiagnostics;
   /** Ground cover made near the camera. */

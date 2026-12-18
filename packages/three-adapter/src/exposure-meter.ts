@@ -26,6 +26,7 @@ import * as TSLTyped from 'three/tsl';
 import { METER_MIN_LUMINANCE } from '@thirdlight/runtime';
 
 import type { N } from './effects-tsl';
+import { readbackOwner } from './frame-parts';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 
 const TSL = TSLTyped as unknown as Record<string, N>;
@@ -115,7 +116,7 @@ export class ExposureMeter {
     drawIntoOwnTarget(r, this.fine, () => this.finePass.render(renderer as THREE.Renderer));
     drawIntoOwnTarget(r, this.coarse, () => this.coarsePass.render(renderer as THREE.Renderer));
     this.busy = true;
-    r.readRenderTargetPixelsAsync(this.coarse, 0, 0, METER_WIDTH, METER_HEIGHT).then(
+    readbackOwner('exposure', () => r.readRenderTargetPixelsAsync(this.coarse, 0, 0, METER_WIDTH, METER_HEIGHT)).then(
       (px) => {
         this.busy = false;
         if (this.disposed) return;

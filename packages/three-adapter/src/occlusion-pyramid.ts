@@ -36,6 +36,7 @@ import * as TSLTyped from 'three/tsl';
 import { MeshBasicNodeMaterial, type WebGPURenderer } from 'three/webgpu';
 
 import { releaseStorage } from './dispose';
+import { readbackOwner } from './frame-parts';
 import type { N } from './effects-tsl';
 import { pyramidLayout, type PyramidLayout } from './occlusion-pyramid-rule';
 
@@ -193,7 +194,7 @@ export class DepthPyramid {
     const layout = this.current;
     const attr = this.storage();
     if (layout === null || attr === null) return null;
-    const bytes = await this.renderer.getArrayBufferAsync(attr as never);
+    const bytes = await readbackOwner('occlusion', () => this.renderer.getArrayBufferAsync(attr as never));
     return { layout, reversed: this.reversed, data: new Float32Array(bytes.slice(0, layout.texels * 4)) };
   }
 

@@ -227,6 +227,11 @@ export class WholeOcclusion {
     for (const e of this.entries.values()) if (e.row >= 0 && e.seen === 0) yield e.mesh;
   }
 
+  /** Whether the view's draw of `object` was answered hidden at its last read-back (false: seen, or never tested). */
+  answeredHidden(object: THREE.Object3D): boolean {
+    return this.entries.get(object as THREE.Mesh)?.seen === 0;
+  }
+
   /** Draws listed this frame. */
   get count(): number {
     return this.listed;

@@ -96,8 +96,29 @@ declare module 'electron' {
     webSecurity?: boolean;
   }
 
+  class Debugger {
+    attach(protocolVersion?: string): void;
+    detach(): void;
+    isAttached(): boolean;
+    sendCommand(method: string, commandParams?: any, sessionId?: string): Promise<any>;
+    on(event: 'detach', listener: (event: Event, reason: string) => void): this;
+  }
+
+  interface TraceConfig {
+    excluded_categories?: string[];
+    included_categories?: string[];
+  }
+
+  interface ContentTracing {
+    startRecording(options: TraceConfig): Promise<void>;
+    stopRecording(resultFilePath?: string): Promise<string>;
+  }
+
   class WebContents {
+    readonly debugger: Debugger;
     openDevTools(): void;
+    on(event: 'devtools-opened', listener: () => void): this;
+    on(event: 'did-finish-load', listener: () => void): this;
     setWindowOpenHandler(handler: (details: HandlerDetails) => WindowOpenHandlerResponse): void;
     on(event: 'before-input-event', listener: (event: Event, input: Input) => void): this;
     on(event: 'will-attach-webview', listener: (event: Event, webPreferences: WebPreferences, params: Record<string, string>) => void): this;
@@ -124,6 +145,7 @@ declare module 'electron' {
     setFullScreen(flag: boolean): void;
     on(event: 'blur', listener: () => void): this;
     on(event: 'hide', listener: () => void): this;
+    on(event: 'closed', listener: () => void): this;
   }
 
   class Menu {
@@ -168,6 +190,7 @@ declare module 'electron' {
   }
 
   const app: App;
+  const contentTracing: ContentTracing;
   const protocol: Protocol;
   const session: typeof Session;
 }

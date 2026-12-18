@@ -41,6 +41,8 @@ import { occludeeCandidates, OccludeeRegistry, occludeeWorldBounds, type Occlude
 import { isOccluderStandin, STANDIN_VIEW_KEY, standinFollowsSurfaces, standinMaterialOf } from './occluders';
 import { pyramidPathWanted, TwoPassFrame, type ScenePasses } from './occlusion-passes';
 import { InstanceOcclusion, type InstanceOcclusionDiagnostics } from './occlusion-instances';
+import type { LateCopiesCount } from './occlusion-late';
+import type { LateCopies } from './occlusion-instances-rule';
 import type { CopyRowsDiagnostics } from './copy-rows';
 import { CullView } from './view-cull';
 import { OcclusionKeep, type OcclusionKeepHost } from './occlusion-keep';
@@ -117,7 +119,7 @@ export interface OcclusionDiagnostics {
   /** Instanced copies culled on the GPU (`hiz`; null: none). */
   readonly instances: InstanceOcclusionDiagnostics | null;
   /** Stored copies' sets drawn as the table's rows (WebGPU, every path; null: no table). */
-  readonly copies: (CopyRowsDiagnostics & { readonly drawn: number; readonly otherDraws: number }) | null;
+  readonly copies: (CopyRowsDiagnostics & { readonly drawn: number; readonly otherDraws: number; readonly late: LateCopiesCount }) | null;
   /** The culling's own GPU time a frame, recently (its compute passes: the depth pyramid; null: none measured). */
   readonly gpuMs: number | null;
   /** The depth pyramid (`hiz`): its level 0's size, its levels, its GPU memory (with the stand-ins' records) and the frames drawn in two passes; null: none. */
@@ -158,6 +160,8 @@ export interface OcclusionCullerDeps {
    * depth: what stays visible through the dither behind it (the subject too) must not be culled.
    */
   readonly fades?: (standin: THREE.Object3D, camera: THREE.Camera) => boolean;
+  /** How the copies the pyramid admits late are drawn (`?lateCopies=`; absent: `next`, a frame late). */
+  readonly lateCopies?: LateCopies;
 }
 
 export class OcclusionCuller implements OcclusionSwitch {
@@ -344,6 +348,11 @@ export class OcclusionCuller implements OcclusionSwitch {
     return { setting: this.deps.setting(), path: c.path, source: c.source, pinned: this.pinned, occludees: this.registry.size, byKind: this.registry.counts(), byRole: this.registry.roleCounts(), standins: this.counts.standins, tested: this.counts.tested, culled: this.counts.culled, pass1Culled: this.counts.pass1Culled, pass2Drawn: this.counts.pass2Drawn, instances, copies: all?.copies ?? null, gpuMs: gpuMs === null ? null : Math.round(gpuMs * 1000) / 1000, pyramid, ms: Math.round(this.counts.ms * 1000) / 1000, kept: this.kept?.size ?? 0, culledBoxes: this.overlay.on ? this.overlay.boxes : null };
   }
 
+  /** Whether a draw tested whole was answered hidden at its last read-back (false: seen, untested, or no pyramid path). */
+  answeredHidden(object: THREE.Object3D): boolean {
+    return this.frame?.wholes.answeredHidden(object) ?? false;
+  }
+
   /** The world boxes of the draws the path culls whole now. */
   private culledBoxes(path: OcclusionPath): THREE.Box3[] {
     const hidden = path === 'hiz' ? (this.frame?.wholes.hidden() ?? null) : null;
@@ -438,6 +447,7 @@ export class OcclusionCuller implements OcclusionSwitch {
       },
       firstPass: (o) => self.frame === null || !self.frame.secondPass(o),
     }, () => this.deps.changed?.(), this.deps.onProblem);
+    this.table.lateCopies.mode = this.deps.lateCopies ?? 'next';
     this.tableRenderer = gpu;
     return this.table;
   }

@@ -337,8 +337,11 @@ function round2(x: number): number {
   return Math.round(x * 100) / 100;
 }
 
-/** A profiler frame as the benches carry it: its start (wall-clock ms), own ms, and its spans' own ms by `category / name`. */
-export type SpanFrame = readonly [start: number, ms: number, spans: ReadonlyArray<readonly [string, number]>];
+/**
+ * A profiler frame as the benches carry it: its start (wall-clock ms), own ms, its spans' own ms by `category / name`,
+ * and "draw submit" with everything under it (the captures' figure for the frame's render calls).
+ */
+export type SpanFrame = readonly [start: number, ms: number, spans: ReadonlyArray<readonly [string, number]>, drawSubmitMs?: number];
 
 /** Each span's own ms a frame over `frames` (mean over every frame, and its largest in one), the largest first. */
 export interface SpanMeans {

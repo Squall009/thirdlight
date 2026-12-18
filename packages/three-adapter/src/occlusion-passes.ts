@@ -12,11 +12,14 @@
  *    transparent draw.
  *
  * Instanced draws are culled copy by copy on the GPU (occlusion-instances.ts):
- * before the first pass a dispatch lists the copies visible last frame, which
- * the first pass draws; after the pyramid another tests every copy in view
- * and lists those visible now that the first pass left out, which the second
- * pass draws (an instanced occluder is drawn in both passes, each time its
- * own list). Block and architecture chunks, merged cells and models drawn
+ * before the first pass a dispatch lists every copy but those the frame before
+ * tested hidden, which the first pass draws; after the pyramid another tests
+ * every copy in view and lists those visible now that the first pass left out.
+ * Rows tested as boxes (terrain nodes, large surfaces) draw that list in the
+ * second pass (drawn in both passes, each time its own list); every other
+ * row's late copies are drawn by the next frame's first pass, so the second
+ * render hides those rows from three's walk (`?lateCopies=same` draws them in
+ * the second pass, as boxes are). Block and architecture chunks, merged cells and models drawn
  * alone are culled whole (occlusion-whole.ts): each is encoded in one pass,
  * the first when it fills the depth and was seen at the last answer, else the
  * second, where its indirect draw draws it only if this frame's pyramid shows
@@ -26,7 +29,8 @@
  * one-pass frame: the depth it tests against is the opaque depth in front of
  * it either way (opaque draws are order-independent under the depth test),
  * and transparent draws come after every opaque one in both. So the picture
- * is the one-pass picture; the pixel checks hold it to that.
+ * is the one-pass picture, but for copies a corner or a door uncovers, which
+ * show a frame late.
  *
  * Which pass draws what is three's render-object function, set for the two
  * renders only (a nested render, a shadow map's, sets its own and puts this
@@ -39,6 +43,7 @@ import type { WebGPURenderer } from 'three/webgpu';
 import { threadProfiler as P } from '@thirdlight/shared';
 
 import type { N } from './effects-tsl';
+import { frameParts } from './frame-parts';
 import type { Occludee, OccludeeRegistry } from './occludees';
 import { InstanceOcclusion } from './occlusion-instances';
 import { DepthPyramid } from './occlusion-pyramid';
@@ -117,6 +122,11 @@ function drawnAsTransparent(material: THREE.Material): boolean {
   return m.transparent || (m.transmission ?? 0) > 0 || m.transmissionNode?.isNode === true || m.backdropNode?.isNode === true;
 }
 
+const materialsOf = (o: THREE.Object3D): THREE.Material[] => {
+  const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+  return m === undefined ? [] : Array.isArray(m) ? m : [m];
+};
+
 /**
  * Whether the second render may hide `o` while three walks the scene for it: a draw the first pass drew whole
  * (an occluder, not drawn by the second pass too nor moved to it) with nothing below it. Hiding hides a subtree:
@@ -145,6 +155,8 @@ export class TwoPassFrame implements ScenePasses {
   private readonly r: PassRenderer;
   /** The first pass's draws, hidden while the second render looks for its draws (and shown before it draws anything). */
   private readonly lifted: THREE.Object3D[] = [];
+  /** The rows whose late copies wait for the next frame (reused). */
+  private readonly deferred: THREE.Object3D[] = [];
 
   constructor(
     renderer: WebGPURenderer,
@@ -167,7 +179,7 @@ export class TwoPassFrame implements ScenePasses {
 
   private readonly first: RenderObjectFunction = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
     if (camera === this.camera && (drawnAsTransparent(material) || this.secondPass(object))) return;
-    this.r.renderObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+    this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
   };
 
   private readonly second: RenderObjectFunction = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
@@ -176,14 +188,31 @@ export class TwoPassFrame implements ScenePasses {
     // and the culled instanced occluders' copies it left out.
     if (camera === this.camera && !drawnAsTransparent(material) && !this.secondPass(object) && !this.instances.bothPasses(object)) return;
     if (camera === this.camera && this.wholes.second(object)) {
-      this.wholes.drawSecond(object, geometry, () => this.r.renderObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId));
+      this.wholes.drawSecond(object, geometry, () => this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId));
       return;
     }
-    this.r.renderObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+    this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
   };
+
+  /** The pass's render-object function, counted and timed on a page that measures the frame's parts. */
+  private readonly measured = { 1: this.measuredPass(1, this.first), 2: this.measuredPass(2, this.second) };
+
+  private measuredPass(pass: 1 | 2, fn: RenderObjectFunction): RenderObjectFunction {
+    return (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
+      if (camera === this.camera) frameParts.listed(pass, drawnAsTransparent(material));
+      frameParts.timed(pass, () => fn(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId));
+    };
+  }
+
+  /** Hand a draw on to three (counted by pass where the frame's parts are measured). */
+  private drawObject(...a: Parameters<RenderObjectFunction>): void {
+    if (frameParts.on && this.drawing !== 0) frameParts.drew(this.drawing);
+    this.r.renderObject(...a);
+  }
 
   draw(render: (scene: THREE.Object3D, camera: THREE.Camera) => void, scene: THREE.Object3D, camera: THREE.Camera, target: THREE.RenderTarget): void {
     const r = this.r;
+    const measure = frameParts.on;
     const s = scene as THREE.Scene;
     const saved = { autoClear: r.autoClear, fn: r.getRenderObjectFunction(), background: s.background };
     this.camera = camera;
@@ -192,7 +221,8 @@ export class TwoPassFrame implements ScenePasses {
       P.begin(FIRST_RENDER_SPAN);
       this.instances.runEarly();
       this.drawing = 1;
-      r.setRenderObjectFunction(this.first);
+      r.setRenderObjectFunction(measure ? this.measured[1] : this.first);
+      if (measure) frameParts.passRendered(1);
       render(scene, camera);
       this.drawing = 0;
       P.end(FIRST_RENDER_SPAN);
@@ -208,7 +238,8 @@ export class TwoPassFrame implements ScenePasses {
       // switches: a nested shadow render keeps them and would leave transparent casters out.)
       r.autoClear = false;
       if ((s.background as THREE.Color | null)?.isColor === true) s.background = null;
-      r.setRenderObjectFunction(this.second);
+      r.setRenderObjectFunction(measure ? this.measured[2] : this.second);
+      if (measure) frameParts.passRendered(2);
       // The second render finds its few draws among every object of the scene: the first pass's are hidden while
       // three walks the scene, and shown again at its first draw (before anything it draws can render a shadow
       // map, which must see every caster).
@@ -218,6 +249,14 @@ export class TwoPassFrame implements ScenePasses {
           this.lifted.push(o.object);
         }
       }
+      // The rows whose late copies the next frame draws (most of them below a set's group, not the registry's).
+      this.instances.lateCopies.leftToNextFrame(this.deferred);
+      for (const o of this.deferred) {
+        if (!o.visible || o.children.length > 0 || materialsOf(o).some(drawnAsTransparent)) continue;
+        o.visible = false;
+        this.lifted.push(o);
+      }
+      this.deferred.length = 0;
       P.end(PYRAMID_SPAN);
       P.begin(SECOND_RENDER_SPAN);
       render(scene, camera);

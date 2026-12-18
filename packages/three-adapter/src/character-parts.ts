@@ -161,7 +161,7 @@ interface Character {
 const preparedCache = new WeakMap<PreparedVisualResource, Map<string, PartPrepareResult>>();
 
 /** `o`'s matrix relative to `ancestor` (its local matrices up to it). */
-function relativeTo(o: THREE.Object3D, ancestor: THREE.Object3D): THREE.Matrix4 {
+export function relativeTo(o: THREE.Object3D, ancestor: THREE.Object3D): THREE.Matrix4 {
   const m = new THREE.Matrix4();
   for (let n: THREE.Object3D | null = o; n !== null && n !== ancestor; n = n.parent) {
     if (n.matrixAutoUpdate) n.updateMatrix();

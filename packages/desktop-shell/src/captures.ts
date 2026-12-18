@@ -3,11 +3,12 @@
  * browser as a download, and the shell saves it without a dialog into `<user data>/captures/` under its own name,
  * keeping the newest {@link CAPTURES_KEPT}. Only a download that is a `blob:` of the game's own origin and whose name is
  * exactly a capture's is taken; any other download is left to Electron's own handling, and without the flag the
- * handler is not installed at all. Nothing is sent anywhere: the request policy is not touched.
+ * handler is not installed at all. Nothing is sent anywhere: the request policy is not touched. The folder keeps the
+ * newest {@link CAPTURES_KEPT} of each kind of the shell's files: captures, the CPU profiles beside them, traces.
  */
 import { mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { PROFILE_CAPTURE_FILE_PATTERN } from '@thirdlight/shared';
+import { CPU_PROFILE_FILE_PATTERN, PROFILE_CAPTURE_FILE_PATTERN, TRACE_FILE_PATTERN } from '@thirdlight/shared';
 import { GAME_HOST, GAME_SCHEME } from './policy';
 
 /** Captures kept in the folder: a game left running writes one a window and does not fill the disk. */
@@ -22,10 +23,15 @@ export function captureSavePath(url: string, fileName: string, userData: string)
   return join(userData, CAPTURES_DIR, fileName);
 }
 
-/** Of a folder's file names, the captures past the newest `keep` (names sort by the time they were saved). */
+/** The shell's files in the folder, each kind kept to the newest few: captures, the CPU profiles beside them (a pair each), traces. */
+const KEPT_KINDS = [PROFILE_CAPTURE_FILE_PATTERN, CPU_PROFILE_FILE_PATTERN, TRACE_FILE_PATTERN];
+
+/** Of a folder's file names, the shell's files past the newest `keep` of their kind (names sort by the time they were saved). */
 export function capturesToPrune(names: readonly string[], keep: number = CAPTURES_KEPT): string[] {
-  const captures = names.filter((n) => PROFILE_CAPTURE_FILE_PATTERN.test(n)).sort();
-  return captures.slice(0, Math.max(0, captures.length - keep));
+  return KEPT_KINDS.flatMap((kind) => {
+    const files = names.filter((n) => kind.test(n)).sort();
+    return files.slice(0, Math.max(0, files.length - keep));
+  });
 }
 
 /** Deletes the captures past the newest {@link CAPTURES_KEPT} in `dir`; the names deleted. Other files are left. */
@@ -52,7 +58,7 @@ export interface CaptureSession {
  * Installs the capture download handler on `session` when the shell was started with the flag (`captureSeconds` not
  * null); without it nothing is installed and downloads are as before. True when installed.
  */
-export function installCaptureSaves(session: CaptureSession, captureSeconds: number | null, userData: string, log: (line: string) => void): boolean {
+export function installCaptureSaves(session: CaptureSession, captureSeconds: number | null, userData: string, log: (line: string) => void, onCapture?: (fileName: string) => void): boolean {
   if (captureSeconds === null) return false;
   const dir = join(userData, CAPTURES_DIR);
   session.on('will-download', (_event, item) => {
@@ -60,6 +66,8 @@ export function installCaptureSaves(session: CaptureSession, captureSeconds: num
     if (path === null) return;
     mkdirSync(dir, { recursive: true });
     item.setSavePath(path);
+    // The page has just written the capture: what follows a capture (the CPU profile's turn) falls in that interval.
+    onCapture?.(item.getFilename());
     item.once('done', (_e, state) => {
       if (state !== 'completed') return;
       log(`capture saved: ${path}`);

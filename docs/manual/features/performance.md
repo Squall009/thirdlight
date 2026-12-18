@@ -204,6 +204,12 @@ on an export's URL they apply directly):
 - `?threads=off` — the simulation on the page's main thread (a debug
   switch; also a play's `threads` and the `sim_thread` setting);
 - `?frameRateCap=none|30|60|120` — pins the frame-rate cap;
+- `?lateCopies=same|tight` — on the depth pyramid's occlusion path, copies
+  uncovered this frame (a prop behind a corner you round) are drawn in this
+  frame's second pass (`same`, every copy set handed to the renderer twice),
+  instead of by the next frame's first pass; `tight` keeps the frame late but
+  does not grow the test by the camera's travel. Diagnostics: the late copies
+  a frame under `occlusion.copies.late`;
 - `?probes=off` — draws without the probe grids (the flat ambient light);
 - `?paint=off` — draws without vertex paint (models, instance copies,
   generated walls and roads as if unpainted);

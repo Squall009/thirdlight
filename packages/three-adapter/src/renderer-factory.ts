@@ -48,6 +48,8 @@ import { listenGpuErrors, type GpuErrorSource } from './gpu-errors';
 import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, type BuildReuse } from './node-builds';
 import { installTexelReads } from './texel-reads';
 import { setPaintStreamDevice } from './vertex-paint-draw';
+import { installFrameParts } from './frame-parts';
+import { PROFILE_CAPTURE_QUERY } from '@thirdlight/shared';
 
 export type RendererPreference = 'auto' | 'webgpu' | 'webgl2';
 export type RendererPreferenceSource = 'default' | 'setting' | 'url';
@@ -564,6 +566,8 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
         buildReuse = installBuildReuse(r, buildKeepFromUrl(pageSearch()));
         // Vertex paint streams are as tall as this device's textures can be (see vertex-paint-draw.ts).
         setPaintStreamDevice(r.backend as Parameters<typeof setPaintStreamDevice>[0]);
+        // A page that writes captures measures the frame's parts (submit, the canvas acquire, readbacks).
+        if (new URLSearchParams(pageSearch()).has(PROFILE_CAPTURE_QUERY)) installFrameParts(r as never);
         const onGpu = r.backend.isWebGPUBackend === true;
         publish({
           backend: onGpu ? 'webgpu' : 'webgl2',

@@ -78,14 +78,31 @@ export interface ProfileCaptureWindow {
   readonly missedFrames: number;
   readonly meanIntervalMs: number;
   readonly worstIntervalMs: number;
-  /** Intervals over the judged interval, and over the long-frame mark. */
+  /** Intervals a refresh over the judged interval (over half a refresh more), and over the long-frame mark. */
   readonly intervalsOver: number;
   readonly intervalsLong: number;
+  /** Intervals that took one, two, three, and four or more of the display's refreshes (absent: pacing not known). */
+  readonly intervalsByRefreshes?: readonly [number, number, number, number];
+  /** How the window's animation frames were paced (absent: not known). */
+  readonly pacing?: ProfileCapturePacing;
   /** The page's own ms a frame (its spans' frame), mean over the window. */
   readonly pageOwnMeanMs: number;
   readonly longFrames: readonly ProfileCaptureLongFrame[];
   /** When the previous capture was written and what writing it took (wall ms; null: this is the first). */
   readonly previousCapture: { readonly at: number; readonly ms: number } | null;
+}
+
+/** How a capture window's animation frames were paced. */
+export interface ProfileCapturePacing {
+  /** The display's refresh interval pacing used at the window's end (ms). */
+  readonly displayMs: number;
+  /** The pacer's last callback intervals (ms): shortest, median, longest. */
+  readonly callbackMs?: { readonly least: number; readonly median: number; readonly most: number };
+  /** Animation frames drawn and skipped (early for the cap) in the window. */
+  readonly drawn: number;
+  readonly skipped: number;
+  /** The cap the frames were paced by (null: none). */
+  readonly pacedBy: number | null;
 }
 
 /** A frame interval this much over the judged interval is a long frame a windowed capture lists with its spans. */

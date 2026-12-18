@@ -63,8 +63,15 @@ A quality level may set its own
 **On** culls with a depth pyramid on the GPU (`hiz`, WebGPU). The frame
 draws in two passes. The first draws what was seen last frame; a compute
 pass builds a pyramid of the farthest depth from it; the GPU tests the rest
-against it and the second pass draws what shows. Nothing seen is ever left
-out, also when the camera moves fast.
+against it and the second pass draws what shows. Ground, walls, buildings,
+kit cells, characters and terrain are never left out, also when the camera
+moves fast. Props drawn as copies (crates, barrels, fences, set dressing)
+that were wholly hidden and come into sight from behind something (rounding
+a corner fast, a door opening) appear one frame (1/30 s) later: the next
+frame draws them first. That keeps the second pass small (about 5 ms a
+frame in a dressed town on the low tier). Turning in place, a camera cut and
+a scene's first frame draw every copy at once. `?lateCopies=same` draws them
+in the same frame again (the [performance flags](performance.md)).
 
 **WebGL 2 culls nothing.** It can only ask the GPU afterwards whether a box
 round a draw showed any pixel; those answers come frames late and saved too

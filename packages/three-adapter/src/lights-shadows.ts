@@ -241,7 +241,7 @@ function followKeyLight(r: KeyRec, scene: THREE.Scene, camera: THREE.Camera, d: 
   light.target.updateMatrixWorld();
   r.cached?.follow(followPoint, followCentre, followDir);
   // Square maps: their farthest texel across the light lies a half side times √2 from the followed point.
-  r.cover = r.light.castShadow ? { point: [followPoint.x, followPoint.y, followPoint.z], direction: [followDir.x, followDir.y, followDir.z], across: Math.SQRT2 * (r.cached?.coverHalf() ?? r.plan.halfExtent) } : null;
+  r.cover = r.light.castShadow ? { point: [followPoint.x, followPoint.y, followPoint.z], direction: [followDir.x, followDir.y, followDir.z], across: Math.SQRT2 * (r.cached?.coverHalf() ?? r.plan.halfExtent), moving: Math.SQRT2 * r.plan.halfExtent } : null;
   r.sun?.follow(followCentre, followDir, r.plan.halfExtent, SHADOW_PROFILE.distance);
   // The map holds casters as far toward the sun as its near plane, which lies this far across from its centre.
   const across = Math.hypot(followDir.x, followDir.z);
