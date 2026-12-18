@@ -1,6 +1,7 @@
 # Plan — phase 64: quit, fewer set draws, static map steps
 
-**Status: PROPOSED 2026-12-18. Waits for the owner's approval and the independent reviewer's verdict.** Written from a
+**Status: PROPOSED 2026-12-18. The independent reviewer approved it with changes (the verdict below, binding); waits
+for the owner's approval.** Written from a
 read of `main` at `903916d6e` (phase 63 merged and deployed). The order is the owner's (2026-12-18): U15 first, then fix 5
 (D1751, D1700), then D1704's step design. Built on branch `phase-64`. Lean run (owner 2026-12-10): one
 `tools/gate.sh check` before the merge; no close review, acceptance page, pictures or perf rounds. Every test and bench
@@ -29,7 +30,7 @@ runs on this host (the same hardware as Steam-CT), never on Steam-CT (owner 2026
 **Aim.** A quit that games can trust with their saves. Then the town's first render at a small share of today's render
 objects, and a walk where a static map step no longer costs a whole map. Numbers are recorded, never gating.
 
-Expected size: about 12 days (§5).
+Expected size: about 13.5 days (§5).
 
 ## 2. What the read found
 
@@ -38,15 +39,22 @@ Expected size: about 12 days (§5).
 | The engine actions are a frozen list; `quitToTitle` is deprecated (it restarts the run) | `project-model` `ui-documents.ts:391`, `:402` | `quit` is a new name on the list, checked like the others; nothing to do with `quitToTitle` |
 | The game shell dispatches engine actions by name | `game-host` `shell.ts:330–420` | `quit` is one more case calling a host dependency |
 | `ctx.system.browser` is `'desktop'` when the user agent says Electron | `shared` `system-families.ts:44`, `runtime` `script-context.ts:95` | A frozen start argument already reaches the simulation (page or worker); `ctx.app.canQuit` can come the same way |
-| Saves: the simulation asks (`takeSaveRequests` after a step), the page writes IndexedDB slots in one transaction each; the settings document is in `localStorage` (synchronous) | `project-saves.ts` header, `host.ts:929`, `:1383`, `sim-remote.ts:555` | A quit request taken in the same drain as the step's save requests can wait for those writes' promises before the window closes |
+| Saves: the simulation asks (`takeSaveRequests` after a step), the page writes IndexedDB slots in one transaction each; the settings document is in `localStorage` (synchronous) | `project-saves.ts` header, `host.ts:929`, `:1383`, `sim-remote.ts:555` | A quit request taken in the same drain as the step's save requests can wait for the save service before the window closes |
+| The save service queues its work and holds a save with a picture while the renderer starts; the shell's `save` action writes through the same queue; slot transactions name no durability (Chromium's default is relaxed) | `project-saves.ts` (`enqueue`, `held`, `pictureWaits`, `transact`), `shell.ts:289` | The quit waits for the service to be idle, not for a list of writes; slot writes ask for strict durability |
 | The shell: no preload, `contextIsolation`, `sandbox`; `window-all-closed` → `app.quit()`; `before-quit` → `flushStorageData()`; SIGTERM and SIGINT → `app.quit()` (Steam's Exit game) | `desktop-shell` `main.ts:46–60`, plan 58 §3 "The window" | The exit path with the storage flush exists. A page closing its own window enters it; no new channel is needed if `window.close()` closes an Electron window not opened by script (64.1 proves it under Xvfb) |
 | Electron under Xvfb on this host runs the shell and writes files, but does not draw WebGPU | plan 62 §10 62.6, plan 63 §11 | Exit code, timing and a save on disk are checkable there; the picture is not needed for them |
-| Copy rows: one render object a row; per-row values by `onObjectUpdate` uniforms (list base, cap, state, output, level, local, bend, shrink reach) | `three-adapter` `copy-rows-draw.ts:73–99` | Every such uniform moves into a per-draw table for rows to share a render object |
+| Copy rows: one render object a row; per-row values by `onObjectUpdate` uniforms (list base, cap, state, output, level, local, bend, shrink reach) | `three-adapter` `copy-rows-draw.ts:73–99` | Every such uniform moves into a per-draw table for rows to share a render object; mode and list follow the pass, not the row |
+| A list (its base and cap) belongs to a model's level, and every mesh of that level is a row on it | `copy-rows.ts` (`Output.rows`, `makeOutputs`) | A list's base does not name a row: two meshes of one level in one material share it |
+| A cached static map's pass draws a row directly (no arguments, `instanceCount` = cap, mode 1), and a static-only set has no row in the frame's table | `occlusion-instances.ts` `drawCopies`, `copy-rows.ts` `staticOnly` | A merged draw needs a static argument set a row, keyed by the row itself |
+| A model's shared draws sit under a holder at the origin; a set drawing its own rows sits under its own world | `copy-share.ts` | Rows merge only under one world |
 | The occlusion table sets `geometry.indirectOffset` per pass for each row (first, second, other cameras) | `occlusion-instances.ts:421–428`, `:804` | The array form fits the same place: one array per pass, set before the draw |
 | `occlusion-whole.ts` already swaps `indirect` and `indirectOffset` around a draw (number or array typed) | `occlusion-whole.ts:213–221` | The engine already uses the public fields; no private member is needed to hand an offsets array |
 | r187 leaves indirect draws out of `info.render.drawCalls` | plan 63 Q12 | The phase counts its own indirect draws issued |
 | Rows are read by the surface cache, decal projectors, cover rows and the editor's scene assets | `adapter-surface-cache.ts`, `decal-projectors.ts`, `cover-rows.ts`, `editor` `scene-assets.ts` | Each is a reader fix 5 must keep right (64.5) |
 | Static map: whole-texel grid in the light's frame, steps of a fraction of the square's half side, 1,288² at low (65.4 m, 5.08 cm texels, 13 m steps of 256 texels); the dynamic map takes the static depths by a full-map quad (`ShadowUnderlay`: offset, depth `× scale + shift`) | `cached-shadow.ts:8–40`, `:351`; plan 62 §11 "D1704" | The shift copy is the underlay's arithmetic again, from one static target to another |
+| three's `updateShadow` sets `renderer.autoClear` true before `renderShadow`, and a WebGPU clear is the pass's load operation: a scissor does not bound it | r187 `RendererUtils.js:58`, `WebGPUBackend.js:1031` | Every pass run through `updateShadow` clears the whole map: the strips are drawn inside one `updateShadow`, by the overridden `renderShadow` |
+| The static pass keeps the casters it drew (`drawnWith`), its count (`drawn`, which turns the underlay on) and the revision's kept changes, holds and arrivals, all reset or taken by a drawing | `cached-shadow.ts:295–310`, `:870–892` | A shift is not a drawing for them |
+| One key-light map, no cascades; its side is a project's choice up to 4,096 | `cached-shadow.ts`, `scene-v3.ts:211` | The second static target is +6.6 MB at low and about +105 MB at a 4,096 map |
 | WebGPU copies of depth textures must cover the whole subresource (no offset) | WebGPU `copyTextureToTexture` rules for depth formats | The shifted copy is a quad draw writing depth, not a texture copy |
 | No GPU in Node: the "real `WebGPURenderer` frame in Node" tests run three's walk on a backend that draws nothing | plan 62, 63 tests | Texel-for-texel equality is proven on a CPU reference in Node and counted on the GPU in the bench |
 | three 0.187.0 is pinned and is the newest release (2026-12-18) | `npm view three version` | 64.0 checks again |
@@ -65,41 +73,61 @@ No new profiler, budget, window, instance path or save path.
   line ("this build cannot quit: a browser page or Play") and counts `app.quitRefused`. The same through MCP's
   `tl_game_control` engine action, which answers `cannot_quit` in Play.
 - **`canQuit`.** True only on a page served by the desktop shell: its origin is `tlgame://game` (the scheme exists only
-  inside the shell) and the page is not Play. A start argument like `ctx.system`, never simulation state. A browser
-  export and Play read false.
-- **Order of a quit.** The step that asks is finished. Its save requests are handed to the save service first (the same
-  drain, saves before the quit). The simulation stops stepping (no later step can start a save) and input is ignored.
-  The host waits for every slot write started up to that step to settle (written or refused), at most
-  `QUIT_SAVE_WAIT_MS` (1,500 ms, in game-host); a write still open then is counted (`app.quitSaveTimeouts`) and
-  logged. The settings document is already written (synchronous). Then the page calls `window.close()`.
+  inside the shell) and the page is not Play. Read once on the page (`location.origin`) and handed as a start argument
+  like `ctx.system`, never simulation state; never the user agent. The scheme and host are defined once, in
+  `@thirdlight/shared`, and the shell and game-host import them. A browser export and Play read false.
+- **Order of a quit.** The step that asks is finished, and it is the last: the runtime latches at a quit request and
+  runs no later step, on the page and in a worker alike. The host stops the simulation by the path dispose uses
+  (`stop`, then `settled`: a worker's last output lands with its saves), hands the save requests to the save service
+  (saves before the quit) and ignores input. It then waits for the save service to be idle (`idle()`: its queue empty
+  and nothing held; a save held for its picture goes without it), at most `QUIT_SAVE_WAIT_MS` (1,500 ms, in
+  game-host); work still open then is counted (`app.quitSaveTimeouts`) and logged. The settings document is already
+  written (synchronous). Then the page calls `window.close()`. The UI action takes the same order. Slot writes ask
+  for strict durability (every write, not only a quit's): a write that settled is on disk.
 - **The shell's exit.** Unchanged path: the window closes, `window-all-closed` calls `app.quit()`, `before-quit` flushes
   storage, the process exits 0. No preload, no IPC, no new permission: a page could already close its own window, so
-  the shell gives the page nothing new. If Electron 45 refuses `window.close()` from a page it did not open by script,
-  the fallback is a sandboxed preload exposing one function over one IPC channel whose handler only calls
-  `win.close()` (R2).
+  the shell gives the page nothing new. The game host registers no `beforeunload` (Electron cancels a close on one,
+  silently). If Electron 45 refuses `window.close()` from a page it did not open by script, the fallback is a
+  sandboxed preload exposing one function without arguments over one IPC channel; its handler checks that the sender
+  is the game window's main frame on `tlgame://game` and only calls `win.close()` (R2).
 
 ### Fix 5: rows that share a material in one render object (64.2–64.6)
 
 - **Groups.** Rows join one **merged draw** when they share: material instance, vertex layout (attributes, formats,
-  index format), occlusion role (first-pass, both-pass box, second-pass), shadow class (static caster, moving caster,
-  no shadow), side and render order. Transparent rows and wind materials (each its own instance) stay one render
-  object a row (today's path) unless rows share that one instance.
-- **Pools (64.2).** One vertex pool and one index pool per material and layout: every mesh level that a group's rows
-  draw is placed once in the pool (its first index and base vertex written into each row's indirect arguments). Grown
-  by the one buffer grow (`grownCapacity`); a freed mesh's range goes on a free list; no compaction this phase
-  (counted: `copyRows.poolBytes`, `poolFree`). A pool's growth replaces its geometry once (one refresh of its draws).
-- **The per-draw table (64.3).** One storage array a table: a row's list base, cap, state, output, level, local matrix,
-  bend, shrink reach, its last world for motion vectors, its fade. Written where today's `onObjectUpdate` values change.
-  With `indirect-first-instance`: a row's arguments carry `firstInstance` = its list base, so `instance_index` indexes
-  the shared list directly; a slot-to-row array (one `u32` a list slot, written when a row's list range is laid out)
-  gives the row and its table entry. Without the feature: today's path (one render object a row, per-row uniforms),
-  chosen once at device creation from `device.features`, counted `copyRows.mergedPath` (`first-instance` or
-  `per-row`); `?rowMerge=off` (on the `--tl-page` list) forces today's path for the A/B.
-- **Merged render objects (64.4).** A merged draw is one mesh on the pool's geometry with the group's material; before
+  index format), pool chunk, the world they are drawn under (a model's shared draws, under holders at the origin,
+  merge across models; a set drawing its own rows merges its own rows only), occlusion role (first-pass, both-pass
+  box, second-pass), shadow class (static caster, moving caster, no shadow), near-shadow or not, `receiveShadow`,
+  layers, side and render order. A row whose draw binds anything per object that is neither in the key nor in the
+  table (a depth pyramid it reads, paint) stays one render object a row. Transparent rows and wind materials (each
+  its own instance) stay one render object a row unless rows share that one instance.
+- **Pools (64.2).** Vertex and index pools per material and layout, in chunks of one fixed size (a constant in
+  three-adapter; a mesh larger than a chunk takes a chunk of its own): every mesh level that a group's rows draw is
+  placed once (its first index and base vertex written into each row's indirect arguments, so a mesh keeps its index
+  width). A pool grows by a new chunk, never by writing a larger buffer again: a new mesh uploads its own range only.
+  A freed mesh's range goes on its chunk's free list; a chunk left empty is let go; no compaction this phase (counted:
+  `copyRows.poolBytes`, `poolFree`, `poolChunks`).
+- **The per-draw table (64.3).** One storage array, an entry a row (keyed by the row for its life): its list base, cap,
+  copies' first place, state, output, level, local matrix, bend, shrink reach and its range's start. Every field is
+  written in the place and frame the value it mirrors is (those that follow the frame's listing, with the frame's
+  table); none waits for a draw hook. What follows the pass and not the row (the mode, whether the pass reads its
+  list) is a value of the merged draw set before each pass. The world is not in the table (it is in the group key),
+  so motion vectors need no last world. **Which row an instance is**: a row takes a range of `cap` places of its own
+  in a range space (a list's base cannot name it: the meshes of one level share a list); its arguments carry
+  `firstInstance` = the range's start, a `u32` a place of the range space names the row (written when ranges are laid
+  out), and the vertex stage takes its place in the list as `instance_index` less the start. Every argument set of a
+  row holds at most `cap` instances (asserted where arguments are written), so no draw reads into another row's
+  range. A row has four argument sets: the two view passes', the other cameras' and a static one (instances = `cap`,
+  none while the set is not placed) kept by the row itself, since a set placed for the static map alone has no row in
+  the frame's table. **One table, two ways to find the row**: with `indirect-first-instance` the merged path above;
+  without it one render object a row whose only per-object value is its row, reading the same table. Chosen once at
+  device creation from `device.features`, counted `copyRows.mergedPath` (`first-instance` or `per-row`);
+  `?rowMerge=off` (on the `--tl-page` list) forces `per-row` for the A/B.
+- **Merged render objects (64.4).** A merged draw is one mesh on a pool chunk's geometry with the group's material; before
   each pass's draw the table sets its `indirectOffset` to the array of its rows' argument offsets for that pass (rows
-  with nothing listed this pass left out; an empty array: the draw is not handed). Three issues one indirect draw an
-  offset in one `_renderObjectDirect`. Plan 63's late copies (rule Q13) are unchanged: what a pass lists is what the
-  table already decides; only how many render objects carry it changes.
+  with nothing listed this pass left out; an empty array: the draw is not handed; the arrays are kept and refilled,
+  not made a pass). Three issues one indirect draw an offset in one `_renderObjectDirect`. No pass draws a merged
+  row directly: the static map's pass hands the static argument sets. Plan 63's late copies (rule Q13) are
+  unchanged: what a pass lists is what the table already decides; only how many render objects carry it changes.
 - **Integration (64.5).** Refresh: a merged draw answers FULL only when its program inputs change (material, pool
   geometry replaced); a row joining or leaving changes the offsets and the table, not the render object (the
   `copy-rows` and `static-draws` rules read the group, not the row). Shadows: both maps' passes take merged draws through
@@ -107,31 +135,44 @@ No new profiler, budget, window, instance path or save path.
   the pass's offsets. Other cameras (probes, captures, bakes) read the rows' other-camera arguments as today. Picking,
   the surface cache, decal projectors and the editor's scene assets read rows from the table, never from a render
   object. The warmer keys a merged draw by material, layout and path (one held draw a key). Wind marks (an attribute
-  added or removed) move a row to the pool of its new layout. Motion vectors read the table's last world.
+  added or removed) move a row to the pool of its new layout. Motion vectors: a merged draw's world is its group's
+  (three's own previous world); the copies stand still, as today.
 
 ### D1704: the static map shifted at a step (64.7)
 
-- **Two static targets.** The static map is drawn into one of two targets of its size (ping-pong; +6.6 MB at low). The
-  underlay reads the current one.
-- **At a step across the light** (same light direction, same depth window within its pad): the new target is cleared;
-  the overlap of the old map is drawn into it by a quad (the underlay's arithmetic: whole-texel offset, depth moved by
-  `× scale + shift` when the place along the light moved); then only the uncovered strips (one for a one-axis step, two
-  for a two-axis step: about 20 % and 36 % of the map) are drawn by the static pass with the map's own target, a
-  viewport and scissor cut to each strip and a camera cut to each strip's frustum, the casters met by that frustum only
-  (the static pass's reach test). Public API only.
+- **Two static targets.** The static map is drawn into one of two targets of its size (ping-pong; the second made at
+  the first shift: +6.6 MB at low, about +105 MB at a 4,096 map, counted in the shadow maps' bytes). The underlay
+  reads the current one (its texture's value swapped, no new program).
+- **At a step across the light** (same light direction, same depth window within its pad), in one `updateShadow`
+  whose overridden `renderShadow` makes two or three renders into the new target: the first clears it and draws only
+  the overlap of the old map by a quad (the `ShadowUnderlay` class again, not a copy of it: whole-texel offset, depth
+  moved by `× scale + shift` when the place along the light moved); then, with `renderer.autoClear` off (three's
+  `updateShadow` turns it on, and a clear ignores a scissor), one render a strip (one for a one-axis step, two for a
+  two-axis step, not overlapping: about 20 % and 36 % of the map) under the target's scissor set to the strip. The
+  strips are drawn with the map's own camera and matrices (the same projection as a whole drawing, so a caster across
+  a strip's edge is rasterized as it would be whole); only the reach test is cut to a strip (its box along the light,
+  grown a texel), through the static pass's reach test and `withEmptyInstanceDraws`. Public API only.
+- **A shift is not a drawing for the map's records.** The casters the map was drawn with (`drawnWith`) are kept and
+  the strips' added; the map's count stays non-zero while the overlap holds anything (the underlay stays on); the
+  revision gives a shift only the changes whose boxes lie wholly inside the strips: every other kept change, hold and
+  waiting arrival stays as it was, and takes its whole drawing when it would have without the step.
 - **A whole drawing stays** for a light turn past `staticShadowTurnDeg`, a depth window moved past its pad, a step
-  larger than the map, a change within reach in the same frame (default; R8), quality changes and a new renderer.
+  larger than the map, a change within reach that is due (the square takes its texels), a missed caster, quality
+  changes and a new renderer.
 - **Counted.** `shadowMaps.staticBy.shift` (drawings by shift), `shiftStrips`, `shiftCasters`; `?staticShift=off` (on
   the `--tl-page` list) draws whole maps; `?staticShift=check` (bench only, not on the shell's list) draws both once a
-  step and counts differing texels (`shadowMaps.shiftTexelsOff`).
+  step and counts the texels whose depths differ by more than 1 cm along the light (`shadowMaps.shiftTexelsOff`) and
+  the longest run of them in a row or column (`shiftRunOff`). Two drawings from two centres differ in single texels
+  on casters' outlines (rounding); a seam is a run.
 
 ## 4. Format additions
 
 None stored. No manifest or export field. Additions: the engine action name `quit` (UI documents, checked with the
 others), `ctx.app` (script API), constants `QUIT_SAVE_WAIT_MS` (game-host). Run-time switches: page flags `rowMerge`,
 `staticShift`. Diagnostics: `app.quitRefused`, `app.quitSaveTimeouts`, `copyRows.mergedPath`, `copyRows.mergedDraws`,
-`copyRows.offsetsIssued`, `copyRows.poolBytes`, `poolFree`, `shadowMaps.staticBy.shift`, `shiftStrips`, `shiftCasters`,
-`shiftTexelsOff`.
+`copyRows.offsetsIssued`, `copyRows.poolBytes`, `poolFree`, `poolChunks`, `shadowMaps.staticBy.shift`, `shiftStrips`,
+`shiftCasters`, `shiftTexelsOff`, `shiftRunOff`. Moved, not added: the shell's scheme and host into `@thirdlight/shared`.
+Changed for every build: slot writes ask for strict durability.
 
 ## 5. Items (the contract)
 
@@ -140,17 +181,18 @@ Unit tests in Node at the boundary each item changes; counts, never time.
 | Item | Builds | Proven by | Days |
 |---|---|---|---|
 | 64.0 | **Opening.** three.js check: `npm view three version` (0.187.0 pinned); a newer release's notes read against `docs/three-upgrade-checklist.md` (rows `occlusion-instances.ts`, `occlusion-passes.ts`, `observer-refresh.ts`, `static-draws.ts`, `copies-gpu.ts`, `cached-shadow.ts` first) and whether r187 asks for `indirect-first-instance` when the adapter has it; assessment in §11, no update. Reserve `D1800–D1849 for branch phase-64` in `docs/audit-2026-09-22.md`. Whether this host's Iris Xe (Chromium, Vulkan) offers `indirect-first-instance`, read once from the bench page. `df -h /`. Branch `phase-64`. | Results | 0.1 |
-| 64.1 | **U15: quit.** `ctx.app` (`canQuit`, `quit()`), the request in the step's output (page and worker); `quit` in `UI_ENGINE_ACTIONS`, the shell's case, MCP's engine action; the host's order (saves first, stepping stops, writes awaited up to `QUIT_SAVE_WAIT_MS`, `window.close()`); the shell's exit path proven. Manual: script API (`ctx.app`), UI engine actions, desktop export guide ("Quitting"), MCP tool docs. Acceptance per U15 on a Linux desktop build of a test project (not a game repo) under Xvfb: a title button `quit` clicked (xdotool) and a script `ctx.app.quit()` in the step that saves: exit code 0, time from the request to exit, and the save on disk (a second launch loads the slot and quits only if it holds the marker). A pad's A press: unverified on device. | unit: a step that saves then quits takes the save request before the quit request; a second `quit()` adds none (1); `canQuit` false: `cannot_quit`, no request, the shell's case logs and counts (1); the host with a save backend that answers late closes the window once, after the write settled; with a write that never settles, once at the wait's end, counted (2); the worker simulation carries the request with its saves (1); `canQuit` true only on the `tlgame://game` origin outside Play (1); the UI document check takes `quit` (1) | 1.5 |
-| 64.2 | **Fix 5: pools.** Geometry pools per material and layout; mesh levels placed once, base vertex and first index in the rows' arguments; grow and free list; counted. | unit (real copy sets and table): 60 rows of 4 models × 3 levels over 2 materials and 2 layouts make 4 pools, each mesh level placed once; a set let go frees its ranges and a new set reuses them; a growth replaces the geometry once (2) | 1.5 |
-| 64.3 | **Fix 5: the per-draw table.** Every per-row uniform moved into the table; the slot-to-row array; with `indirect-first-instance` the merged path, without it today's path; `?rowMerge=off`. Stored WGSL digests moved with the kernels and builds. | unit: a row's table entry equals today's uniforms for the same row (list base, cap, state, output, level, local, bend, shrink, last world, fade) after each of 8 changes (1); the slot-to-row array maps every listed slot to its row (1); a device without the feature, and `rowMerge=off`, build one render object a row as today (1); the stored WGSL (1) | 1.5 |
-| 64.4 | **Fix 5: merged render objects.** One render object a group; the offsets array per pass from the table; empty groups not handed; own count of indirect draws issued. Plan 63's late-copy rule unchanged. | unit (a real two-pass frame in Node over 200 copy-set rows in 6 groups, a transparent and a role-`none` draw, a shadowed light): the first render hands 6 group objects plus the others, each with as many offsets as its rows listed; the second render's lifted rows stay lifted; with `rowMerge=off` 200 (2); a row's list emptied leaves it out of the offsets, an empty group is not handed (1) | 1.5 |
-| 64.5 | **Fix 5: integration.** The refresh rule on groups; both shadow maps (shadow sources, static reach, `withEmptyInstanceDraws`); other cameras; picking, surface cache, decal projectors, the editor's scene assets reading the table; the warmer's keys; wind marks; motion vectors. Checklist rows changed where a hook's reliance moved. | unit: a still group gets FULL only on its first pass; a row joining or leaving gives no FULL, a pool growth one (1); the static map's pass over 50 static rows hands one merged draw a group with only the rows in reach; the dynamic map leaves static rows out (1); the warmer builds one program a group key, not a row (1); a pick at a copy finds its set and copy with merging on and off (1); a wind mark added moves the row to the other layout's pool (1) | 2 |
+| 64.1 | **U15: quit.** `ctx.app` (`canQuit`, `quit()`), the request in the step's output (page and worker); `quit` in `UI_ENGINE_ACTIONS`, the shell's case, MCP's engine action; the runtime's latch (no step after the one that asked); the host's order (stop and settle, saves first, the save service's `idle()` awaited up to `QUIT_SAVE_WAIT_MS`, `window.close()`); slot writes with strict durability; the scheme and host moved to shared; the shell's exit path proven first, before the rest is built (`window.close()` under Xvfb; else the preload of R2). Manual: script API (`ctx.app`), UI engine actions, desktop export guide ("Quitting"), MCP tool docs. Acceptance per U15 on a Linux desktop build of a test project (not a game repo) under Xvfb: a title button `quit` clicked (xdotool) and a script `ctx.app.quit()` in the step that saves: exit code 0, time from the request to exit, and the save on disk (a second launch loads the slot and quits only if it holds the marker). A pad's A press: unverified on device. | unit: a step that saves then quits takes the save request before the quit request; a second `quit()` adds none; no step runs after it, page and worker (1); a save held for its picture is written without it before the close (1); `canQuit` false: `cannot_quit`, no request, the shell's case logs and counts (1); the host with a save backend that answers late closes the window once, after the write settled; with a write that never settles, once at the wait's end, counted (2); the worker simulation carries the request with its saves (1); `canQuit` true only on the `tlgame://game` origin outside Play (1); the UI document check takes `quit` (1) | 1.5 |
+| 64.2 | **Fix 5: pools.** Geometry pools per material and layout, in fixed chunks; mesh levels placed once, base vertex and first index in the rows' arguments; a new chunk on growth, free lists, an empty chunk let go; counted. | unit (real copy sets and table): 60 rows of 4 models × 3 levels over 2 materials and 2 layouts make 4 pools, each mesh level placed once; a set let go frees its ranges and a new set reuses them; a pool past a chunk adds one and uploads only the new mesh's range; a chunk left empty is let go (2) | 1.5 |
+| 64.3 | **Fix 5: the per-draw table.** Every per-row uniform moved into the table (both paths read it); a range of its own a row and the range-to-row array; `firstInstance` and base vertex in the arguments the kernels write; the static argument set a row; with `indirect-first-instance` the merged path, without it one render object a row; `?rowMerge=off`. Stored WGSL digests moved with the kernels and builds. | unit: a row's table entry equals today's uniforms for the same row (list base, cap, copies, state, output, level, local, bend, shrink) after each of 8 changes, in the frame of the change (1); two meshes of one level in one material get two ranges, and every place of a range names its row (1); no argument set holds more instances than its row's `cap`; a set placed for the static map alone has a static argument set (1); a device without the feature, and `rowMerge=off`, build one render object a row reading the same table (1); the stored WGSL (1) | 2 |
+| 64.4 | **Fix 5: merged render objects.** One render object a group; the offsets array per pass from the table; empty groups not handed; own count of indirect draws issued. Plan 63's late-copy rule unchanged. | unit (a real two-pass frame in Node over 200 copy-set rows in 6 groups, a transparent and a role-`none` draw, a shadowed light): the first render hands 6 group objects plus the others, each with as many offsets as its rows listed; the second render's lifted rows stay lifted; with `rowMerge=off` 200 (2); a row's list emptied leaves it out of the offsets, an empty group is not handed (1); a set under its own world and a share's rows of the same material make two groups (1) | 1.5 |
+| 64.5 | **Fix 5: integration.** The refresh rule on groups; both shadow maps (shadow sources, static reach, `withEmptyInstanceDraws`); other cameras; picking, surface cache, decal projectors, the editor's scene assets reading the table; the warmer's keys; wind marks; motion vectors. Checklist rows changed where a hook's reliance moved; `voxel-engine.md` §6 row 6 in the same commit. | unit: a still group gets FULL only on its first pass; a row joining or leaving gives no FULL, a pool growth one (1); the static map's pass over 50 static rows hands one merged draw a group with only the rows in reach; the dynamic map leaves static rows out (1); the warmer builds one program a group key, not a row (1); a pick at a copy finds its set and copy with merging on and off (1); a wind mark added moves the row to the other layout's pool (1) | 2.5 |
 | 64.6 | **Fix 5: bench.** This host's TOP-shaped export, low, `rowMerge` on and off alternated in the same hour (§6). D1751 and D1700 closed or narrowed with the readings. | Results | 0.5 |
-| 64.7 | **D1704: the static map shifted at a step.** Two targets, the overlap quad, the strips' pass and cameras, the whole-drawing cases, counts, `?staticShift=off`, `?staticShift=check`. | unit (CPU reference in Node: orthographic depth of boxes into texels): a one-axis and a two-axis step give strips covering exactly the uncovered texels, no overlap, no gap (1); shifted plus strips equals a whole drawing texel for texel, including a caster across the seam and a move along the light within the pad (1); the casters handed to the strips are those meeting a strip's frustum (1); a turn, a depth move past the pad, a step larger than the map and a change within reach draw whole (1); the underlay reads the current target after each swap (1) | 2.5 |
-| 64.8 | **After and docs.** The after bench on this host (§6). `voxel-engine.md` (§3 shadows: the static map's shift; §6 row 6: merged draws and pools); the manual's script API, UI and desktop export pages; the register's rows (§8); D-rows closed or narrowed with readings; TOP's answer in `docs/requests/top-reborn-<date>.md` (U15). | the docs check; Results | 0.75 |
+| 64.7 | **D1704: the static map shifted at a step.** Two targets, the overlap quad and the strips in one `updateShadow` (clear once, scissor a strip, the map's own camera), the map's records kept across a shift, the whole-drawing cases, counts, `?staticShift=off`, `?staticShift=check`. Checklist row `cached-shadow.ts` (what `updateShadow` resets, the clear, the target's scissor); `voxel-engine.md` §3 in the same commit. | unit (CPU reference in Node: orthographic depth of boxes into texels): a one-axis and a two-axis step give strips covering exactly the uncovered texels, no overlap, no gap (1); shifted plus strips equals a whole drawing texel for texel, including a caster across the seam and a move along the light within the pad (1); the casters handed to the strips are those meeting a strip's box (1); a turn, a depth move past the pad, a step larger than the map and a due change within reach draw whole (1); the underlay reads the current target after each swap (1). The real `CachedShadowNode` in the adapter's frame order: the pass clears once a shift (the renders after the first load); a caster drawn before a shift and changed after it draws the map again; empty strips leave the underlay on; a change kept under the rim in the overlap is still kept after a shift, one inside a strip is taken (2) | 3 |
+| 64.8 | **After and docs.** The after bench on this host (§6). The register's rows (§8); D-rows closed or narrowed with readings; TOP's answer in `docs/requests/top-reborn-<date>.md` (U15). | the docs check; Results | 0.5 |
 | — | One `tools/gate.sh check` before the merge. | gate | 0.25 |
 
-Total about 12.1 days.
+Total about 13.4 days. Items are built in this order. 64.7 does not wait for fix 5's readings: if 64.5 runs past its
+days, 64.7 is still built in this phase and fix 5's rest moves to the next; fix 5 is not merged half way (R9).
 
 ## 6. The bench (recorded, never gating)
 
@@ -164,10 +206,11 @@ Total about 12.1 days.
   objects under 200 and its own ms from 9–10 to about 4; page own on town-walk from 23 to about 17–18.
 - **D1704 (64.7, in its item).** `staticShift` on and off alternated on `town-walk`: static drawings a minute by cause
   (shift, step whole, within, missed), a drawing's ms (shift against whole), frames over half a refresh late a minute,
-  intervals by refreshes, `shiftTexelsOff` on a `check` run (expected 0). Aim: a step's drawing from 12.5–25 ms to
-  about 6–9 ms.
-- **The after (64.8).** The phase against all its flags off together, alternated new, old, new, old, all four routes:
-  the 63.4 table's rows again plus render objects a pass and static drawings by cause.
+  intervals by refreshes, `shiftTexelsOff` and `shiftRunOff` on a `check` run (expected: single texels on outlines,
+  no run over 8 texels). Aim: a step's drawing from 12.5–25 ms to about 6–9 ms.
+- **The after (64.8).** The phase against all its flags off together, one alternated pair (new, old) on `town-walk`
+  and `town-turn`: the 63.4 table's rows again plus render objects a pass and static drawings by cause. 64.6 and
+  64.7 already hold each fix's own A/B.
 - One medium town-walk after, "unverified on target hardware".
 - **Quit (64.1).** Not a bench: exit code and time to exit, 5 runs each path, under Xvfb.
 
@@ -178,9 +221,10 @@ Total about 12.1 days.
   more.
 - **A save may not be on disk when the process ends.** A write's transaction `complete` means the browser process took
   it; whether it is on disk at exit depends on Chromium's IndexedDB commit and the shell's shutdown. The acceptance
-  reads it back on a second launch. If it fails, the quit's writes ask for strict durability (R1).
+  reads it back on a second launch. Slot writes ask for strict durability (R1), so a settled write is on disk.
 - **Pools waste memory.** Freed ranges are not compacted this phase; a long session that lets many sets go may hold
-  dead ranges. Counted (`poolFree`); compaction is a later item if the numbers say so.
+  dead ranges in chunks that are not empty. Counted (`poolFree`); compaction is a later item if the numbers say so.
+  The pools hold a second copy of each mesh level's vertices beside the set's own geometry (counted, `poolBytes`).
 - **The feature may be missing.** If this host's or a player's GPU lacks `indirect-first-instance`, fix 5 gives
   nothing there (today's path). 64.0 reads it on this host first; if missing here, the plan stops for the lead before
   64.2.
@@ -191,8 +235,14 @@ Total about 12.1 days.
 - **The static map shift can leave a seam.** A wrong offset or depth shift shows as a shadow line along a strip's
   edge. The CPU reference proves the arithmetic; the GPU count (`shiftTexelsOff`) is the bench's check; no picture is
   asked by the lean run, so a seam on Steam-CT is unverified until the owner plays.
-- **Estimates.** Fix 5 is 7 days of the 12 (inside Q14's 5–8). A larger fix 5 is cut at 64.4 (merged objects in the
-  main passes only), with the shadow integration a D-row.
+- **The static map becomes a mosaic of moments.** Its texels are no longer all of one drawing. Every caster change is
+  still reported and takes its drawing as today; a record a shift forgets (the casters drawn, a kept change) shows as
+  a stale shadow, not an error. 64.7's tests on the real node are for this.
+- **The second static target at large maps.** About +105 MB of GPU memory at a 4,096 map; made at the first shift,
+  counted, unverified on target hardware.
+- **Estimates.** Fix 5 is 8 days of the 13.4 (the top of Q14's 5–8). It is not cut to the main passes only: a row
+  drawn merged in the view and alone in the shadow maps keeps both paths alive in one frame. If it runs long, its
+  rest moves to the next phase behind `rowMerge` and 64.7 is built (R9).
 
 ## 8. Owner decisions (what he would notice in a game)
 
@@ -207,7 +257,7 @@ Total about 12.1 days.
    Default: keep the one-frame-late props (the cheaper frame). Alternative: draw them in the same frame again
    (`lateCopies=same` as the default) if 64.6 shows the cost is under 1 ms.
 5. **Shadows while walking in a town.** Default: the static shadow map shifts at a step (no hitch every couple of
-   seconds) once its texel check reads 0 on this host. Alternative: off until he has walked a town himself.
+   seconds) once its texel check shows no run of differing texels on this host. Alternative: off until he has walked a town himself.
 
 ## 9. Questions for the independent reviewer (architecture)
 
@@ -241,9 +291,93 @@ Total about 12.1 days.
   phase, or stay a whole drawing?
 - **R9 — estimates.** About 12 days: quit 1.5, fix 5 7, D1704 2.5, opening, after and gate 1.1.
 
-## Reviewer verdict
+## Reviewer verdict (2026-12-18, binding)
 
-(Empty: written by the independent reviewer before 64.1 starts; binding.)
+Read: AGENTS.md, this plan, `voxel-engine.md` §6, plan 63's rulings (Q11–Q16) and §11, plan 62 §11 "D1704", the upgrade
+checklist, D1700, D1704, D1751, TOP's U15; `desktop-shell` (`main.ts`, `policy.ts`, `serve.ts`), `game-host`
+(`shell.ts`, `host.ts`, `project-saves.ts`, `sim-state.ts`, `sim-remote.ts`), the exporter's bootstrap, `ui-documents.ts`,
+`copy-rows.ts`, `copy-rows-draw.ts`, `copy-share.ts`, `occlusion-instances.ts`, `occlusion-whole.ts`,
+`cached-shadow.ts`, `own-target-draw.ts`, and r187's `WebGPUBackend.js`, `RenderObject.js`, `ShadowNode.js`,
+`RendererUtils.js`. Nothing built or run. The rulings win over any text they contradict; §2, §3, §5–§8 are edited to
+match.
+
+**Approve with changes.** The three parts are the right ones in the owner's order. Four of the plan's claims do not
+hold against the code as written, and each is fixed below: the quit's wait misses saves the service holds (R1); a
+list's base does not name a row (R5); the static map's pass draws rows directly and has no arguments to merge (R5);
+the strips' passes would clear the map they are added to, and a shift would drop the map's records (R8).
+
+- **R1 — wait for the save service, strict writes, no step after the quit.** "Settled" is the right wait, but of the
+  service, not of "writes started": `project-saves.ts` queues its work and holds a save with a picture while the
+  renderer starts (`held`, `pictureWaits`), and the shell's own `save` action writes through the same queue. The
+  service gains one `idle()` (queue empty, nothing held; at a quit a held save goes without its picture) and the quit
+  awaits it up to `QUIT_SAVE_WAIT_MS`. Slot writes ask for strict durability always (one option on the readwrite
+  transaction in `transact`; saves are rare): `complete` then means on disk and the quit leans on no exit flush. No
+  steps are in flight: the runtime latches at the step that asked (page and worker), and the host stops by the path
+  dispose already uses (`stop`, `settled`), so a worker's last output lands with its saves before the wait. The
+  simulation does not step on: a game plays its exit animation, then calls `quit()`.
+- **R2 — (a), proven first.** The shell is unchanged, so the page gains nothing it could not do today; the exit is
+  `app.quit()`'s 0 through `window-all-closed` and `before-quit`; SIGTERM and SIGINT are untouched; the page never
+  names an exit code and reaches no `app.exit`. 64.1 proves `window.close()` under Xvfb before it builds the rest.
+  The game host registers no `beforeunload` (Electron cancels a close on one, silently); the exporter's `pagehide`
+  dispose stays. (c) is rejected: a navigation used as a command gives `will-navigate` a second meaning. If (b) is
+  needed: one function without arguments, the handler checks the sender is the game window's main frame on
+  `tlgame://game`, and only calls `win.close()`. Windows: the same path, unverified on device.
+- **R3 — the origin.** A browser page cannot be served from `tlgame://game`; a user agent is anyone's to set, and a
+  wrong true stops the simulation in a tab that then stays open. Read once on the page, handed as a start argument.
+  `GAME_SCHEME` and `GAME_HOST` move to `@thirdlight/shared` (defined once; the shell and game-host import them).
+- **R4 — pools yes, in chunks; the key is not complete.** Add to the key: the world a row is drawn under (a share's
+  holder is at the origin, a set drawing its own rows is under its own world: three applies the object's world after
+  the placement, so rows merge only under one), `receiveShadow` and layers (both key three's programs or passes),
+  near-shadow, and the pool chunk. A row that binds anything per object outside the key and the table stays alone.
+  Pools grow by a fixed-size chunk, never by a larger buffer written again (a town arriving would upload the whole
+  pool in a frame); an empty chunk is let go. Levels and cross-fades are right as planned: the two levels are two
+  rows, two indirect draws of one pool, on complementary pixels of the one dither.
+- **R5 — a range of its own a row, not the list base.** `copy-rows.ts` gives every mesh of a level the same list
+  (`Output.base`, `Output.rows`): two meshes of one level in one material would carry the same `firstInstance`, and
+  their local matrices differ. Each row takes a range of `cap` places in a range space; `firstInstance` is its start,
+  a `u32` a place names the row, the place in the list is `instance_index` less the start. This is still better than
+  a row index packed in the list entry (every kernel that writes a list would change, and a list serves several
+  rows). No argument set may hold more instances than `cap` (asserted). No field may lag: each is written where and
+  when the value it mirrors is, never in a draw hook. Mode and list follow the pass and are the merged draw's own
+  values. No last world: the world is in the key. The static map's pass draws rows directly today (`drawCopies`:
+  no arguments, `instanceCount` = cap) and a static-only set has no frame row: each row keeps a fourth, static
+  argument set of its own.
+- **R6 — two paths, one table.** Nothing else can tell draws apart inside one render object (a per-instance buffer is
+  offset by `firstInstance` too), so the path without the feature stays one render object a row. It reads the same
+  table through one per-object value (its row), not today's ten uniforms: one shader source for the row's values, and
+  `rowMerge=off` then tests the table too. The fallback and the switch are real on those terms; r187 asks for every
+  feature the adapter has (`WebGPUBackend.js:231–246`), so the device has it wherever the adapter does.
+- **R7 — no new private member.** r187's `draw` reads `geometry.indirectOffset` at each draw and loops the array
+  (`WebGPUBackend.js:2181–2217`); nothing is keyed or cached by its length, and the pipeline does not see it. A merged
+  geometry must keep `instanceCount` above 0 (`getDrawParameters` returns null at 0 and the draw is skipped whole).
+  The offsets arrays are kept and refilled. 64.7 adds reliances to the `cached-shadow.ts` checklist row (R8), all on
+  public members.
+- **R8 — the shift is sound with four changes; a change within reach stays a whole drawing.** (1) **One clear.**
+  `updateShadow` sets `autoClear` true and a WebGPU clear ignores the scissor: quad and strips go in one
+  `updateShadow`, by the overridden `renderShadow`, with `autoClear` off after the first render. (2) **The map's own
+  camera for the strips**, the scissor for the texels, a strip's box only for the reach test: the same projection as
+  a whole drawing, so a caster across a strip's edge meets its kept half. (3) **A shift is not a drawing for the
+  records**: `drawnWith` kept and added to, `drawn` non-zero while the overlap holds anything, the revision's kept
+  changes, holds and arrivals untouched unless wholly inside the strips. Without this a caster in the overlap that
+  changes later is never drawn again, empty strips turn every static shadow off, and a change waiting under the rim
+  is lost. (4) **The check is a tolerance and a run**, not 0: two drawings from two centres differ in single outline
+  texels by rounding; a seam is a run. Along the light the depth move is exact to rounding and does not add up to
+  anything seen (a texel lives a few steps; each adds under a depth step of error). The dynamic square and the
+  underlay are unchanged: they read whichever target is current. One map, no cascades. Medium and high: the same
+  arithmetic (the step is whole texels at every size); the second target's memory is the cost, counted, made at the
+  first shift.
+- **R9 — about 13.4 days.** Quit 1.5. Fix 5 8 (64.3 +0.5: ranges, the static argument set, one table for both paths;
+  64.5 +0.5). D1704 3 (+0.5: the records and the pass order). After 0.5 (−0.25: one pair, not four routes twice).
+  The order stands. Fix 5 is not cut to the main passes only (a row merged in the view and alone in the shadow maps
+  keeps both paths in one frame); if it runs long its rest moves to the next phase and 64.7 is still built.
+- **R10 — extras.** The design page's edits go in the commits that change what it says (64.5, 64.7), not in 64.8.
+  If 64.0 finds no `indirect-first-instance` on this host, the plan stops for the lead as written, and 64.1 and 64.7
+  can still be built. Owner decision 5's default reads "no run of differing texels", not "0". Nothing else is cut.
+
+**Changes required**, all made in the text above: the quit's order and `idle()`, strict durability, the latch, the
+scheme constants in shared (§3, 64.1); the group key, chunked pools, a range a row, the static argument set, one
+table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the records kept, the tolerance check (§3,
+64.7, §6, §8); the days (§5).
 
 ## 10. Progress
 
@@ -268,6 +402,6 @@ None yet.
 - Skinned parts drawn another way for characters that wear their own parts ("no partner").
 - Voxel surfaces' and kit pieces' full refresh every pass (`perf-recommendations.md` row 61).
 - Compaction of the geometry pools.
-- A change within the static map's reach drawn as a partial drawing (unless the reviewer moves it in, R8).
+- A change within the static map's reach drawn as a partial drawing (R8: a later item, once the shift has been played).
 - Quit on Windows and with a pad on a Deck: the same path, unverified on device.
 - Medium and high on target hardware.
