@@ -127,7 +127,7 @@ export interface SpikeReading {
  * profile's global passed the cursor on answers every kept spike each time). Null without a profiler.
  */
 export function readProfileSpikes(after: unknown): { seq: unknown; frames: Record<'page' | 'sim' | 'jobs', SpanFrame[]>; spikes: SpikeReading[] } | null {
-  type Frame = { start: number; ms: number; spans: Array<{ name: string; category: string; selfMs: number }> };
+  type Frame = { start: number; ms: number; spans: Array<{ name: string; category: string; selfMs: number; ms: number }> };
   type Spike = { at: number; reason: string; ms: number; thresholdMs: number; from: number; to: number; threads: Record<'page' | 'sim' | 'jobs', Frame[]> };
   const p = (globalThis as unknown as { __tlProfiler?: { read(after?: unknown): { seq: unknown; spikes: Spike[]; threads: Record<'page' | 'sim' | 'jobs', Frame[]> } } }).__tlProfiler;
   if (p === undefined) return null;
@@ -138,7 +138,8 @@ export function readProfileSpikes(after: unknown): { seq: unknown; frames: Recor
     return { frames: frames.length, ms: Math.round(frames.reduce((n, f) => n + f.ms, 0) * 100) / 100, spans: [...by].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => [k, Math.round(v * 100) / 100] as [string, number]) };
   };
   // Every frame read since the cursor, compact (start, own ms, spans' own ms), for the spans' means over a flight.
-  const compact = (frames: Frame[]): SpanFrame[] => frames.map((f) => [f.start, Math.round(f.ms * 1000) / 1000, f.spans.map((s) => [`${s.category} / ${s.name}`, Math.round(s.selfMs * 1000) / 1000] as const)] as const);
+  const submit = (f: Frame): number => Math.round(f.spans.filter((s) => s.name === 'draw submit').reduce((n, s) => n + s.ms, 0) * 1000) / 1000;
+  const compact = (frames: Frame[]): SpanFrame[] => frames.map((f) => [f.start, Math.round(f.ms * 1000) / 1000, f.spans.map((s) => [`${s.category} / ${s.name}`, Math.round(s.selfMs * 1000) / 1000] as const), submit(f)] as const);
   return { seq: r.seq, frames: { page: compact(r.threads.page), sim: compact(r.threads.sim), jobs: compact(r.threads.jobs) }, spikes: r.spikes.map((s) => ({ at: s.at, reason: s.reason, ms: Math.round(s.ms * 100) / 100, thresholdMs: Math.round(s.thresholdMs * 100) / 100, from: s.from, to: s.to, threads: { page: top(s.threads.page), sim: top(s.threads.sim), jobs: top(s.threads.jobs) } })) };
 }
 

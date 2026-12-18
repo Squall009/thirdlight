@@ -1,6 +1,6 @@
 # Plan — phase 63: the frame on the owner's Steam-CT
 
-**Status: APPROVED by the owner 2026-12-18 with the defaults of Q10 2–4; Q10 1 changed: every run is on this host (the same hardware as Steam-CT), none on Steam-CT. Reviewed (verdict binding).** Written
+**Status: BUILT 2026-12-18 (63.0–63.4), check pending. APPROVED by the owner 2026-12-18 with the defaults of Q10 2–4; Q10 1 changed: every run is on this host (the same hardware as Steam-CT), none on Steam-CT. Reviewed (verdict binding).** Written
 from a read of `main` at `18378405e` (phase 62 merged and deployed) and the owner's four captures from Steam-CT. The
 phase is built on branch `phase-63`. Lean run (owner 2026-12-10): one `tools/gate.sh check` before the merge; no close
 review, acceptance page, pictures or perf rounds. Two steps need the owner's machine: a run after 63.1 and a run after
@@ -368,7 +368,7 @@ Read: §10/§11, D1751, D1700, plan 62 §12, `occlusion-passes.ts`, `occlusion-i
 | 63.1 | done — pacer fixed (dda1fa8a3, D1750), frame parts (613bfd0a7), shell profile/trace/page flags (59cb871f7); read on this host (§11): cap holds, scene render fixed cost < 1 ms, rest per render object (D1751); Steam-CT run not made (owner: none) |
 | 63.2 | done — A with its six guards (f19a0feea, ba7d70f71): late copies drawn by the next frame's first pass, `?lateCopies=same` today's path; town-walk page own 24.6 → 19.6 ms, second render 5.9 → 1.05 ms, 812 → 42 drawn; one-frame pop unverified in stills (§11); D1751 narrowed |
 | 63.3 | done — unseen characters' poses skipped (af50d37a8; seen test per Q7, occlusion counted, `?poseSkip=off`); town 70 characters: `animation poses` walk 1.95 → 1.66 ms, turn 1.90 → 1.09; page own −0.3 / −0.6 ms (§11) |
-| 63.4 | not started |
+| 63.4 | built — the after on this host (§11): town-walk page own 32–39 → 23 ms, one-refresh intervals 14–36 % → 0, second render 6–7 → 1.1 ms, poses turning 1.9 → 1.1 ms; Steam-CT estimate only (no run there); docs, register (decision 5), D1751 narrowed; check pending |
 
 ## 11. Results
 
@@ -525,6 +525,58 @@ levels draw them at all, roadmap "noted for after"). The rest of the span (about
 sets' focus and the test itself. Render is unchanged (17.2–17.9 ms). TOP's rigs have more bones, so its saving per
 skipped character is larger; unverified on Steam-CT (no run there, owner). Not seen in a picture: the change draws
 nothing new, and a stale pose cannot be drawn by construction (above); the owner's play is the look.
+
+**63.4 the after (2026-12-18).** Export `garner@r4058` rebuilt from 6ccfb8afb's build (the crowd 70 characters as in
+63.3), `top-shaped measure`, low, 1280 × 720, 30 Hz cap, headless Chromium on the Iris Xe, page `capture=600`; routes
+`town-walk` (62 s), `town-turn` (32 s), `edge-walk` (152 s) a run. The phase (no flag) against the old behaviour
+together (`pacing=median&lateCopies=same&poseSkip=off`), alternated: new, old, new, old between 03:05 and 03:25 (the
+same hour); host load 3.0–7.1 (old run 1's town-walk at 7.1, the busiest), no other GPU browser (`gpuProcesses` 1,
+ours). This host was busier than in 63.2/63.3 (load 2.3–3.2): the phase's town-walk reads 23.2–23.4 ms here against
+21.2 then. Data `~/.cache/thirdlight-voxel-bench/p63/after-{new,old}-{1,2}.json`. The Steam-CT column is the owner's two
+default captures of 2026-12-17 (TOP Reborn, 69 characters, phase 62's engine; the last 120 page frames of each minute;
+`…/steamct/`, read only): another game and another walk, so it is set beside, not subtracted.
+
+| per frame (two runs each) | Steam-CT before (TOP, 2 captures) | this host, old (all flags) | this host, the phase |
+|---|---|---|---|
+| town-walk page own ms, mean (p90) | 26.4 (38.1), 29.6 (39.4) | 38.5 (49.6), 32.2 (42.2) | 23.4 (31.4), 23.2 (30.5) |
+| town-turn page own ms, mean (p90) | — | 39.4 (48.0), 35.1 (42.0) | 23.5 (33.4), 20.4 (22.9) |
+| edge-walk page own ms, mean (p90) | — | 13.4 (18.5), 12.1 (16.3) | 12.2 (16.7), 10.9 (14.2) |
+| intervals of 1 / 2 / 3+ refreshes, % (walk) | 12.6 / 81.5 / 5.9; 17.6 / 76.5 / 5.9 | 13.7 / 75.3 / 11.0; 22.0 / 74.8 / 3.2 | 0 / 97.8 / 2.2; 0 / 98.1 / 1.9 |
+| the same, turn | — | 18.8 / 72.3 / 8.9; 36.3 / 60.4 / 3.3 | 0 / 97.6 / 2.4; 0 / 99.5 / 0.5 |
+| the same, edge-walk | — | 0.6 / 98.9 / 0.5; 0.3 / 99.4 / 0.3 | 0 / 99.6 / 0.4; 0 / 99.9 / 0.1 |
+| frames over half a refresh late, a minute (walk; turn; edge) | 7 and 7 of 120 frames (5.8 %) | 198, 64; 167, 71; 8.7, 5.1 | 38, 35; 43, 9; 7.9, 2.4 |
+| draw submit ms (with all under it; walk, turn, edge) | 12.6, 14.4 (walk) | 22.4 / 18.9; 22.6 / 19.3; 8.2 / 7.3 | 15.2 / 15.2; 15.6 / 13.8; 7.1 / 6.4 |
+| two-pass second render ms (walk, turn, edge) | 3.8, 4.4 | 7.1 / 5.9; 7.4 / 6.2; 1.8 / 1.6 | 1.1 / 1.1; 1.1 / 1.0; 0.9 / 0.8 |
+| animation poses ms (walk, turn, edge) | 4.3, 4.6 | 2.0 / 1.9; 1.9 / 1.9; 1.9 / 1.9 | 1.8 / 1.7; 1.2 / 1.1; 2.0 / 1.7 |
+| characters posed / skipped (mean over the route) | 69 / 0 | 70 / 0 | walk 54 / 16, turn 26–34 / 36–44, edge 63 / 7 |
+
+How to read it. "Page own" is timed from the animation frame's time, so it holds any wait behind the frame before:
+under the old pacing the page draws a refresh after a slow frame, so most frames start behind (old town-walk: 69 %
+of frames own over 33.3 ms, the phase's 8 %) and its own and draw submit grow by that contention too, not only by the
+second render and the poses. The old column reproduces Steam-CT's pattern on this hardware (one-refresh intervals 14–36
+% against Steam-CT's 13–18 %, 40 Hz runs of 2, 1); in the phase there are none on any route. The town's second render
+falls 5.9–7.4 → 1.0–1.1 ms, the poses 1.9 → 1.1 ms turning and 1.9 → 1.7–1.8 walking (the walk looks down the crowd's
+line, 54 of 70 in the frustum); the edge walk, mostly open land, moves least. Frames three or more refreshes long
+(the drops) are 0.5–2.4 % in the phase, 3.2–11 % old. What is left of a town frame here: the first render 10–11 ms
+(9–10 of it the ~960 render objects, D1751), levels of detail and culling 3.4–3.8 ms, the dynamic shadow map 2.0–2.3,
+the static map drawn again ~50 times a minute at ~12.7 ms (D1704: a quarter of the town-walk's frames over the cap).
+
+**Verdict, in plain words.** On this host, which is Steam-CT's hardware, the phase turns the town from an uneven
+30–40 fps (frames alternating 17 and 33 ms with a drop every 10 to 30 frames) into a steady 30 with one late frame in
+about fifty; the edge walk, which held 30 before, is a little cheaper. **What the owner should feel on Steam-CT
+(an estimate, unverified there; no run on Steam-CT by his word):** the judder goes, because the one-refresh frames
+were the pacer's and it no longer draws them (his captures: 13–18 % of frames); the drops get rarer, because the town
+frame's work falls by about 4–5 ms there (the second render's 3.8–4.4 ms to about 1, by this host's ratio, and part of
+the poses' 4.3–4.6 ms, more when turning than walking down a crowd) from 23–26 ms of work, leaving a margin under
+33.3 ms that the captures' p90 of 38–39 did not have. Frames that draw the static shadow map again (D1704) still miss
+the cap, so a late frame every couple of seconds in a town remains. A prop that comes out from behind a corner may
+appear a frame late (owner decision 5, unverified by eye). **What remains:** D1751, the first render's per-object
+share (~960 render objects, 9–10 ms here): fix 5, fewer rows by indirect offsets, its own phase of 5–8 days (Q14);
+D1704, the static map's whole redraw at each step across the light: the step design, its own item; and characters'
+parts drawn alone (TOP: 103 of 104 part draws `no partner`), which no batching here reaches.
+
+The old estimate's flag `?pacing=median` (and `--tl-page=pacing=median`) is removed after this reading, as Q1 rules;
+`lateCopies=same` stays the revert path of owner decision 5, `poseSkip=off` the A/B of decision 3.
 
 **Ruled out before the phase (the owner's captures, 2026-12-17/18).**
 

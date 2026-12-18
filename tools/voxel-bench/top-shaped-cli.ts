@@ -660,7 +660,7 @@ function walkSplit(w: ProfiledWindow, boundMs: number): Record<string, unknown> 
   return { seconds: r2(seconds), animationFrames: w.frames.length - 1, msPerSecond: perSecond, inclusiveTop: inclusive, over: long.length, worstMs: long.reduce((m, h) => Math.max(m, h.ms), 0), longTotal, long: long.slice(0, 60), selfTop: selfMs(w.samples, from, to, 40).map(([k, v]) => [k, r2(v / seconds)] as const) };
 }
 
-type SpanFrame = readonly [start: number, ms: number, spans: ReadonlyArray<readonly [string, number]>];
+type SpanFrame = readonly [start: number, ms: number, spans: ReadonlyArray<readonly [string, number]>, drawSubmitMs?: number];
 
 /** The route's frames read from the profiler: the page's intervals, own ms, the long ones with their spans; sim and jobs. */
 function frameReport(page: SpanFrame[], sim: SpanFrame[], jobs: SpanFrame[], capMs: number): Record<string, unknown> {
@@ -703,12 +703,15 @@ function frameReport(page: SpanFrame[], sim: SpanFrame[], jobs: SpanFrame[], cap
     intervalsOver: gapsOver.length,
     // Intervals in 60 Hz refreshes (1, 2, 3, 4+), and how often a one-refresh interval follows a two (a cap not held).
     intervalsByRefreshes: [1, 2, 3, 4].map((k) => intervals.filter((v) => Math.min(4, Math.max(1, Math.round(v / (1000 / 60)))) === k).length),
+    // Frames that began over half a refresh after the cap's grid (felt as a drop at a 30 Hz cap on a 60 Hz display).
+    lateOverHalfRefresh: intervals.filter((v) => v > capMs + 1000 / 60 / 2).length,
     oneAfterTwo: intervals.filter((v, i) => i > 0 && Math.round(v / (1000 / 60)) === 1 && Math.round(intervals[i - 1]! / (1000 / 60)) === 2).length,
     timeLostMs: r2(gapsOver.reduce((n, v) => n + (v - capMs), 0)),
-    pageOwn: { mean: r2(mean(own)), steadyMean: r2(mean(steadyOwn)), p50: r2(q(own, 0.5)), p95: r2(q(own, 0.95)), max: r2(Math.max(0, ...own)), framesOver: own.filter((v) => v > bound).length, overSumMs: r2(longOwnSum) },
+    pageOwn: { mean: r2(mean(own)), steadyMean: r2(mean(steadyOwn)), p50: r2(q(own, 0.5)), p90: r2(q(own, 0.9)), p95: r2(q(own, 0.95)), max: r2(Math.max(0, ...own)), framesOver: own.filter((v) => v > bound).length, overSumMs: r2(longOwnSum) },
     // Over the cap's interval (not + 10 ms): frames over the cap, those that drew the static map apart.
     capOver: { frames: own.filter((v) => v > capMs).length, staticFrames: staticOwn.filter((v) => v > capMs).length, otherFrames: own.filter((v) => v > capMs).length - staticOwn.filter((v) => v > capMs).length },
     staticMap: { frames: drewStatic.length, ownMean: r2(mean(staticOwn)), mapMean: r2(mean(staticMs)), mapMax: r2(Math.max(0, ...staticMs)) },
+    drawSubmitMs: r2(mean(sorted.map((f) => f[3] ?? 0))),
     pageByCategory: byCat(sorted),
     pageSpans: bySpan(sorted),
     // Each span: the frames it ran in, its mean ms there and its worst (a cost now and then, not every frame).
