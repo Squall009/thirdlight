@@ -6,9 +6,11 @@
 import { readFileSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
-import { app, BrowserWindow, Menu, protocol, session } from 'electron';
+import { app, BrowserWindow, contentTracing, Menu, protocol, session } from 'electron';
 import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_HOST, GAME_SCHEME, GAME_SCHEME_PRIVILEGES, gameUrlFor, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
 import { installCaptureSaves } from './captures';
+import { startCpuProfiles, type CpuProfiles } from './cpu-profile';
+import { traceOnce } from './trace';
 import { nodeServeFs, serveRequest } from './serve';
 import { parseShellConfig, shellUserDataDir, type ShellConfig } from './shell-config';
 import { planSwitches } from './switches';
@@ -77,7 +79,9 @@ function start(cfg: ShellConfig): void {
     ses.setPermissionCheckHandler((_wc, permission) => allowPermission(permission));
     ses.webRequest.onBeforeRequest({ urls: [...DENIED_URL_PATTERNS] }, (details, done) => done({ cancel: denyRequest(details.url) }));
     // Only with --tl-capture: the page's capture downloads go into the captures folder; other downloads as before.
-    installCaptureSaves(ses, plan.capture, app.getPath('userData'), log);
+    // With --tl-cpu-profile too, each capture saved ends a CPU profile of the page written beside it.
+    let profiles: CpuProfiles | null = null;
+    installCaptureSaves(ses, plan.capture, app.getPath('userData'), log, (name) => void profiles?.captured(name));
     const w = new BrowserWindow({
       title: cfg.name,
       fullscreen: true,
@@ -95,7 +99,24 @@ function start(cfg: ShellConfig): void {
     const flush = (): void => ses.flushStorageData();
     w.on('blur', flush);
     w.on('hide', flush);
-    const url = plan.gpuInfo ? 'chrome://gpu' : gameUrlFor(systemMemory(), plan.capture);
+    if (plan.cpuProfile && !plan.gpuInfo) {
+      // The game window's page only; ended (with a log line) when DevTools opens, the window closes or the app quits.
+      const p = startCpuProfiles(w.webContents.debugger, app.getPath('userData'), log);
+      profiles = p;
+      w.webContents.on('devtools-opened', () => p.end('DevTools opened'));
+      w.on('closed', () => p.end('window closed'));
+      app.on('before-quit', () => p.end('quitting'));
+    }
+    if (plan.trace !== null && !plan.gpuInfo) {
+      const seconds = plan.trace;
+      let traced = false;
+      w.webContents.on('did-finish-load', () => {
+        if (traced) return;
+        traced = true;
+        void traceOnce(contentTracing, seconds, app.getPath('userData'), log);
+      });
+    }
+    const url = plan.gpuInfo ? 'chrome://gpu' : gameUrlFor(systemMemory(), plan.capture, plan.page);
     log(`loading ${url} (${cfg.projectId} r${cfg.revision}, build ${cfg.buildId})`);
     void w.loadURL(url);
   });

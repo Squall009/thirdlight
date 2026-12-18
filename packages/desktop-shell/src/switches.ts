@@ -8,7 +8,7 @@
  * switch the command line already sets is left to the command line.
  */
 
-import { profileCaptureSeconds } from '@thirdlight/shared';
+import { profileCaptureSeconds, shellPageFlag } from '@thirdlight/shared';
 
 /** One switch, without its leading dashes. */
 export interface ShellSwitch {
@@ -22,7 +22,16 @@ export const FLAG_NO_DEFAULT_GPU = 'tl-no-default-gpu-flags';
 export const FLAG_GPU_INFO = 'tl-gpu-info';
 /** `--tl-capture=<seconds>`: the game writes a profile capture every window into the captures folder. */
 export const FLAG_CAPTURE = 'tl-capture';
-const SHELL_FLAGS = [FLAG_NO_DEFAULT_GPU, FLAG_GPU_INFO, FLAG_CAPTURE];
+/** `--tl-cpu-profile` (with `--tl-capture` only): a CPU profile of the game's page beside each capture. */
+export const FLAG_CPU_PROFILE = 'tl-cpu-profile';
+/** `--tl-trace=<seconds>`: one browser trace window of that length, once a run. */
+export const FLAG_TRACE = 'tl-trace';
+/** `--tl-page=<name>=<value>[,<name>=<value>…]` (repeatable in flags.txt): page flags from the shared list. */
+export const FLAG_PAGE = 'tl-page';
+/** The trace window's shortest and longest length (s): long enough to hold many frames, short enough to stay a few MB. */
+export const TRACE_MIN_SECONDS = 10;
+export const TRACE_MAX_SECONDS = 30;
+const SHELL_FLAGS = [FLAG_NO_DEFAULT_GPU, FLAG_GPU_INFO, FLAG_CAPTURE, FLAG_CPU_PROFILE, FLAG_TRACE, FLAG_PAGE];
 const FEATURES = 'enable-features';
 
 /** The defaults for a platform (`process.platform`). */
@@ -55,6 +64,12 @@ export interface SwitchPlan {
   readonly gpuInfo: boolean;
   /** `--tl-capture`'s window in seconds (null: no captures). */
   readonly capture: number | null;
+  /** `--tl-cpu-profile` with captures on: a CPU profile beside each capture. */
+  readonly cpuProfile: boolean;
+  /** `--tl-trace`'s window in seconds (null: no trace). */
+  readonly trace: number | null;
+  /** Page flags for the game's URL, in order (each from the shared list; a name given twice keeps its last value). */
+  readonly page: readonly { readonly name: string; readonly value: string }[];
   /** Lines for the debug log: what was ignored and why. */
   readonly problems: string[];
 }
@@ -69,6 +84,10 @@ export function planSwitches(platform: string, flagsText: string, hasSwitch: (na
   const isShellFlag = (name: string): boolean => flags.switches.some((s) => s.name === name) || hasSwitch(name);
   const gpuInfo = isShellFlag(FLAG_GPU_INFO);
   const capture = captureOf(flags.switches, hasSwitch, switchValue, problems);
+  const cpuProfile = isShellFlag(FLAG_CPU_PROFILE) && capture !== null;
+  if (isShellFlag(FLAG_CPU_PROFILE) && capture === null) problems.push(`--${FLAG_CPU_PROFILE} needs --${FLAG_CAPTURE}; no CPU profile`);
+  const trace = traceOf(flags.switches, hasSwitch, switchValue, problems);
+  const page = pageFlagsOf(flags.switches, hasSwitch, switchValue, problems);
   const defaults = isShellFlag(FLAG_NO_DEFAULT_GPU) ? [] : defaultSwitches(platform);
   for (const s of flags.switches) if (s.name.startsWith('tl-') && !SHELL_FLAGS.includes(s.name)) problems.push(`flags.txt: --${s.name} is not a shell flag, ignored`);
   const fromFile = flags.switches.filter((s) => !s.name.startsWith('tl-'));
@@ -87,7 +106,7 @@ export function planSwitches(platform: string, flagsText: string, hasSwitch: (na
     merged.delete(s.name);
     merged.set(s.name, s);
   }
-  return { append: [...merged.values()], gpuInfo, capture, problems };
+  return { append: [...merged.values()], gpuInfo, capture, cpuProfile, trace, page, problems };
 }
 
 /** `--tl-capture`'s seconds: the command line's value, else the last `flags.txt` line's; a bad value is a problem line and no capture. */
@@ -99,4 +118,36 @@ function captureOf(fromFile: readonly ShellSwitch[], hasSwitch: (name: string) =
   if (r.ok) return r.seconds;
   problems.push(`--${FLAG_CAPTURE}: ${r.problem}`);
   return null;
+}
+
+/** A shell flag's values: flags.txt's lines in order, then the command line's (which Chromium keeps one of). */
+function valuesOf(name: string, fromFile: readonly ShellSwitch[], hasSwitch: (name: string) => boolean, switchValue: (name: string) => string): string[] {
+  const values = fromFile.filter((s) => s.name === name).map((s) => s.value ?? '');
+  if (hasSwitch(name)) values.push(switchValue(name));
+  return values;
+}
+
+/** `--tl-trace`'s seconds (the last value given); a bad value is a problem line and no trace. */
+function traceOf(fromFile: readonly ShellSwitch[], hasSwitch: (name: string) => boolean, switchValue: (name: string) => string, problems: string[]): number | null {
+  const value = valuesOf(FLAG_TRACE, fromFile, hasSwitch, switchValue).at(-1);
+  if (value === undefined) return null;
+  const seconds = /^\d{1,3}$/.test(value) ? Number(value) : Number.NaN;
+  if (seconds >= TRACE_MIN_SECONDS && seconds <= TRACE_MAX_SECONDS) return seconds;
+  problems.push(`--${FLAG_TRACE}: "${value}" is not a whole number of seconds from ${TRACE_MIN_SECONDS} to ${TRACE_MAX_SECONDS}; no trace`);
+  return null;
+}
+
+/** `--tl-page`'s flags, each checked against the shared list; one off the list is a problem line and is not passed. */
+function pageFlagsOf(fromFile: readonly ShellSwitch[], hasSwitch: (name: string) => boolean, switchValue: (name: string) => string, problems: string[]): { name: string; value: string }[] {
+  const byName = new Map<string, string>();
+  for (const value of valuesOf(FLAG_PAGE, fromFile, hasSwitch, switchValue)) {
+    for (const item of value.split(',')) {
+      const f = shellPageFlag(item.trim());
+      if (f.ok) {
+        byName.delete(f.name);
+        byName.set(f.name, f.value);
+      } else problems.push(`--${FLAG_PAGE}: ${f.problem}; not passed`);
+    }
+  }
+  return [...byName].map(([name, value]) => ({ name, value }));
 }

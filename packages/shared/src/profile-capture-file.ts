@@ -27,3 +27,30 @@ export function profileCaptureSeconds(value: string): { ok: true; seconds: numbe
   return { ok: true, seconds };
 }
 
+
+/**
+ * The page flags a desktop build may pass to the game (`--tl-page=<name>=<value>`), each with the values it takes:
+ * diagnostic comparisons only, so an A/B runs from Steam's launch options without a build. Nothing free-form, nothing
+ * that reaches the network, a save or code.
+ */
+export const SHELL_PAGE_FLAGS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  occlusion: Object.freeze(['off']),
+  frameRateCap: Object.freeze(['30', '60', '120', 'none']),
+  poseSkip: Object.freeze(['off']),
+  pacing: Object.freeze(['median']),
+});
+
+/** One `<name>=<value>` page flag checked against {@link SHELL_PAGE_FLAGS}, or why it is refused. */
+export function shellPageFlag(text: string): { ok: true; name: string; value: string } | { ok: false; problem: string } {
+  const m = /^([A-Za-z]+)=([A-Za-z0-9]+)$/.exec(text);
+  if (m === null) return { ok: false, problem: `"${text}" is not a <name>=<value> page flag` };
+  const values = Object.prototype.hasOwnProperty.call(SHELL_PAGE_FLAGS, m[1]!) ? SHELL_PAGE_FLAGS[m[1]!]! : null;
+  if (values === null) return { ok: false, problem: `${m[1]} is not a page flag a desktop build passes (${Object.keys(SHELL_PAGE_FLAGS).join(', ')})` };
+  if (!values.includes(m[2]!)) return { ok: false, problem: `${m[1]}=${m[2]}: ${m[1]} takes ${values.join(', ')}` };
+  return { ok: true, name: m[1]!, value: m[2]! };
+}
+
+/** A CPU profile the desktop shell writes beside a capture (`--tl-cpu-profile`): the capture's time, its own suffix. */
+export const CPU_PROFILE_FILE_PATTERN = /^thirdlight-cpu-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.cpuprofile$/;
+/** The one trace window the desktop shell writes (`--tl-trace`). */
+export const TRACE_FILE_PATTERN = /^thirdlight-trace-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.json$/;

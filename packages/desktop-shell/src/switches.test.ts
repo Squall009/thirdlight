@@ -64,4 +64,35 @@ describe('switches: the Chromium switches a desktop build starts with', () => {
     }
     expect(planSwitches('linux', '', (n) => n === 'tl-capture', () => '9').capture).toBeNull();
   });
+
+  it('--tl-page passes listed names and values into the game URL; anything off the list is a problem line and not passed', () => {
+    const text = '--tl-page=occlusion=off\n--tl-page=pacing=median,frameRateCap=60\n--tl-page=frameRateCap=45\n--tl-page=renderer=webgl2\n--tl-page=occlusion=off&x=1\n--tl-page=fetch=https\n';
+    const plan = planSwitches('linux', text, none);
+    expect(plan.page).toEqual([{ name: 'occlusion', value: 'off' }, { name: 'pacing', value: 'median' }, { name: 'frameRateCap', value: '60' }]);
+    expect(plan.problems).toHaveLength(4);
+    expect(plan.problems.every((p) => p.startsWith('--tl-page: ') && p.endsWith('not passed'))).toBe(true);
+    expect(plan.append.some((s) => s.name.startsWith('tl-'))).toBe(false);
+    const url = new URL(gameUrlFor(null, 60, plan.page));
+    expect([...url.searchParams]).toEqual([['capture', '60'], ['occlusion', 'off'], ['pacing', 'median'], ['frameRateCap', '60']]);
+    // The command line (Steam's launch options) adds to the file's; a name given again keeps its last value.
+    const line = planSwitches('linux', '--tl-page=frameRateCap=30', (n) => n === 'tl-page', () => 'frameRateCap=none,poseSkip=off');
+    expect(line.page).toEqual([{ name: 'frameRateCap', value: 'none' }, { name: 'poseSkip', value: 'off' }]);
+    // The URL takes only listed pairs, whatever it is handed.
+    expect(gameUrlFor(null, null, [{ name: 'renderer', value: 'webgl2' }, { name: 'occlusion', value: 'on' }])).toBe(GAME_URL);
+  });
+
+  it('--tl-cpu-profile only with --tl-capture; --tl-trace takes 10 to 30 seconds', () => {
+    expect(planSwitches('linux', '--tl-capture=60\n--tl-cpu-profile\n', none)).toMatchObject({ cpuProfile: true, problems: [] });
+    const alone = planSwitches('linux', '--tl-cpu-profile\n', none);
+    expect(alone.cpuProfile).toBe(false);
+    expect(alone.problems).toEqual(['--tl-cpu-profile needs --tl-capture; no CPU profile']);
+    expect(planSwitches('linux', '', none)).toMatchObject({ cpuProfile: false, trace: null, page: [] });
+    expect(planSwitches('linux', '--tl-trace=20\n', none)).toMatchObject({ trace: 20, problems: [] });
+    expect(planSwitches('linux', '', (n) => n === 'tl-trace', () => '30').trace).toBe(30);
+    for (const bad of ['--tl-trace', '--tl-trace=9', '--tl-trace=31', '--tl-trace=20s']) {
+      const plan = planSwitches('linux', bad, none);
+      expect(plan.trace, bad).toBeNull();
+      expect(plan.problems, bad).toHaveLength(1);
+    }
+  });
 });

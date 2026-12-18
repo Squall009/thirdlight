@@ -122,7 +122,7 @@ Beside the program on both platforms. One Chromium switch per line
 line naming a switch the game sets by default replaces that default. The
 file ships with comments only.
 
-Three switches belong to the game itself:
+These switches belong to the game itself:
 
 - `--tl-gpu-info` opens Chromium's GPU report (`chrome://gpu`) instead of
   the game: it says why WebGPU does or does not start.
@@ -130,6 +130,15 @@ Three switches belong to the game itself:
   adds on Linux.
 - `--tl-capture=60` writes a profile capture every 60 seconds
   ([Taking a capture](#taking-a-capture)).
+- `--tl-cpu-profile` (with `--tl-capture` only) writes a CPU profile of
+  the game's page beside each capture.
+- `--tl-trace=20` records one browser trace window (10 to 30 seconds),
+  30 seconds after the game loaded.
+- `--tl-page=<name>=<value>` passes a page flag for a comparison:
+  `occlusion=off`, `frameRateCap=30|60|120|none`, `poseSkip=off`,
+  `pacing=median`. Several in one switch with commas
+  (`--tl-page=occlusion=off,frameRateCap=60`), or one line each in
+  `flags.txt`. Any other name or value is ignored.
 
 Each of them also works on the command line (and so in Steam's launch
 options); the command line wins over the file.
@@ -160,7 +169,18 @@ user-data folder, under `captures`:
   the Explorer address bar).
 
 The game keeps the newest 30 and deletes older ones, so a game left
-running does not fill the disk. Open a file in the editor's **Profiler**
+running does not fill the disk.
+
+With `--tl-cpu-profile` beside it, each capture gets a CPU profile of the
+game's page over the same minute, `thirdlight-cpu-<the capture's date and
+time>.cpuprofile` (sampled every millisecond; it costs the frame a little,
+so a capture taken with it is not compared with one taken without). Open it
+in Chrome's DevTools (**Performance**, **Load profile**). The game attaches
+Chromium's debugger to its own page for it, with nothing but the profiler;
+opening DevTools (F12 in a debug build) ends it. With `--tl-trace=<seconds>`
+the folder gets one `thirdlight-trace-<date and time>.json` a run (the
+compositor's, the GPU process's and frame scheduling's events; open it in
+Perfetto or `chrome://tracing`). The newest 30 of each kind are kept. Open a file in the editor's **Profiler**
 tab (**Open capture…**) or hand it over as it is. The first file holds the
 game's start. Writing a file takes a moment of the page: its frame is
 marked in the next file. Nothing is sent anywhere; without the switch the
