@@ -82,6 +82,7 @@ What `step(state, ctx)` and the other callbacks receive. A member's own page sec
 | `ctx.stats?` | property | `BehaviorStats \| undefined` | [`BehaviorStats`](script-types-behavior-saves.md#script-type-behavior-stats) | How the game runs on this device (read-only): fps, frame, CPU and GPU times (average and worst over the last window; GPU null where not measured), draw calls, triangles, resident texture bytes against the budget, geometry bytes, objects, the quality level. |
 | `ctx.display?` | property | `BehaviorDisplay \| undefined` | [`BehaviorDisplay`](script-types-behavior-saves.md#script-type-behavior-display) | The frame-rate cap: the most frames per second the page draws (30, 60, 120 or none) — read it and set it. |
 | `ctx.system` | property | `SystemFamilies` | [`SystemFamilies`](script-types-behavior-saves.md#script-type-system-families) | The player's browser and operating system, by family name only (read-only, frozen): `browser` is `'Chrome'`, `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`; `os` is `'Windows'`, `'macOS'`, `'Linux'`, `'Android'`, `'iOS'` or `'other'`. |
+| `ctx.app` | property | `BehaviorApp` | [`BehaviorApp`](script-types-behavior-saves.md#script-type-behavior-app) | Whether this build can quit itself (`canQuit`: true only in a desktop build outside Play) and `quit()` to request closing after this step finishes and pending saves settle. |
 | `ctx.lighting?` | property | `BehaviorLighting \| undefined` | [`BehaviorLighting`](script-types-behavior-saves.md#script-type-behavior-lighting) | The lighting on this device: the quality level's lighting tier, whether it runs live, whether it has settled, and `justSettled` in the step after it settled. |
 | `ctx.dialogue?` | property | `BehaviorDialogue \| undefined` | [`BehaviorDialogue`](script-types-behavior-saves.md#script-type-behavior-dialogue) | Conversations — start a dialogue, advance, choose, skip seen lines, auto-advance, dialogue variables, the backlog and the events of lines, choices and signals. |
 | `ctx.modes?` | property | `BehaviorModes \| undefined` | [`BehaviorModes`](script-types-behavior-saves.md#script-type-behavior-modes) | The game modes — the current mode, switching (input maps, camera, UI, ticking groups together), enter/exit events. |
@@ -214,6 +215,9 @@ Presentation: game time keeps its fixed step.
 `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`; `os` is `'Windows'`, `'macOS'`,
 `'Linux'`, `'Android'`, `'iOS'` or `'other'`. Read once when the game starts, the same every step; every Play and
 headless run reads `'other'` for both, an exported game the player's own. A replay reads what its recording ran on.
+
+<a id="ctx-app"></a>**`ctx.app`** — Whether this build can quit itself (`canQuit`: true only in a desktop build outside Play) and `quit()` to
+request closing after this step finishes and pending saves settle.
 
 <a id="ctx-lighting"></a>**`ctx.lighting`** — The lighting on this device: the quality level's lighting tier, whether it runs live, whether it has
 settled, and `justSettled` in the step after it settled. Measured by the page, not simulation state.

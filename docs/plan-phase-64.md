@@ -383,7 +383,7 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 | Item | State |
 |---|---|
 | 64.0 | done — three 0.187.0 latest (no update), D1800–D1849 reserved, Iris Xe offers `indirect-first-instance`, 49G free |
-| 64.1 | not started |
+| 64.1 | done — `window.close()` exits 0 under Xvfb (no preload), `ctx.app`, `quit` action/MCP, latch, `idle({ withoutPicture })`, strict IDB; canvas click & Deck pad unverified |
 | 64.2 | not started |
 | 64.3 | not started |
 | 64.4 | not started |
@@ -405,6 +405,16 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 - **Audit block:** `D1800–D1849` reserved for branch `phase-64`.
 - **Owner decisions (§8):** all five defaults approved and logged in `docs/decisions/owner-decisions.md`.
 - **Disk:** `df -h /` showed 50G free before worktree setup, 49G free before build.
+
+### 64.1 U15: quit (2026-12-19)
+
+- **Shell exit path (R2, proven first under Xvfb):** Electron 45.7.0 loaded `tlgame://game/index.html` with `contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true` (no preload, no IPC). `window.close()` closed the window in ~1 ms, firing `win-closed` → `window-all-closed` → `app.quit()` → `before-quit` storage flush, exiting 0. Preload fallback (R2b) was not needed.
+- **Built:** `GAME_SCHEME`/`GAME_HOST`/`GAME_ORIGIN`/`GAME_URL`/`canQuitFromOrigin` in `@thirdlight/shared` (imported by `desktop-shell` and exporter); `quit` in `UI_ENGINE_ACTIONS` (not deprecated) and `GAME_CONTROL_COMMANDS` (refused with `cannot_quit` in Play); `AppControl` + `ctx.app` (`canQuit`, `quit()`) and runtime latch in `@thirdlight/runtime`; `FrameState.quitReq` and `FrameMirror.quitReq` for worker simulations; `idle({ withoutPicture })` and strict durability (`{ durability: 'strict' }`) on readwrite IndexedDB transactions in `project-saves.ts`; `QUIT_SAVE_WAIT_MS` (1500 ms) and `createQuitController` in `game-host` (`quit()`, `app()` returning `{ quitRefused, quitSaveTimeouts }`, exposed in Play diagnostics); `shell.ts` `case 'quit':`; regenerated behavior API typings and manual reference docs; updated `docs/manual/guides/desktop-export.md` and `docs/manual/features/gameplay.md`.
+- **Unit tests:** `game-origin.test.ts` (2), `policy.test.ts` (6), `ui-documents.test.ts` (16), `app-control.test.ts` (3), `shell.test.ts` (12), `project-saves.test.ts` (11), `quit.test.ts` (4) — 54/54 passed.
+- **Xvfb acceptance (real built `packages/desktop-shell/dist/shell/main.cjs`, external JS matching CSP, no WebGPU):**
+  - Button click → `window.close()` (5 runs): all exit 0; total 217–246 ms; request-to-exit **19–30 ms**.
+  - Strict IDB save + `localStorage` + `window.close()` (5 sequential runs + launch 6 verify): all exit 0; total 172–220 ms; request-to-exit **23–29 ms**; launch 6 read back `{"run":5,"marker":"marker-5"}` and `localStorage` `saved_run=5` (`VERIFY_PERSIST ok=true`).
+  - Unverified: triggering the `quit` button through a WebGPU-rendered game canvas (Xvfb on this host has no WebGPU), Windows exit path, and Steam Deck pad A press.
 
 ## 12. Left out
 

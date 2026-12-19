@@ -35,10 +35,10 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
 | [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 29 sections |
-| [Script API types (from `BehaviorSaves`)](script-types-behavior-saves.md) | 42 sections |
-| [Script API types (from `SceneLoadOptions`)](script-types-scene-load-options.md) | 54 sections |
-| [Script API types (from `NetEvent`)](script-types-net-event.md) | 90 sections |
-| [Script API types (from `Vec3`)](script-types-vec3.md) | `Vec3`, `SAVE_SECTIONS`, `SavedCharacter`, `PLANE_AXES`, `VOXEL_MATERIAL_USES`, `GameDataJson`, `VoxelRefusal` |
+| [Script API types (from `BehaviorSaves`)](script-types-behavior-saves.md) | 41 sections |
+| [Script API types (from `CharacterState3D`)](script-types-character-state3-d.md) | 53 sections |
+| [Script API types (from `SaveStorageInfo`)](script-types-save-storage-info.md) | 87 sections |
+| [Script API types (from `VoxelSurfaceGas`)](script-types-voxel-surface-gas.md) | 14 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |

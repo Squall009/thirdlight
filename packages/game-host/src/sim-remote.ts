@@ -552,11 +552,8 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       return out;
     },
     // Project saves — the worker's requests (the page owns storage), storage's answers queued there.
-    takeSaveRequests: () => {
-      const out = mirror.saveReq;
-      mirror.saveReq = [];
-      return out;
-    },
+    takeSaveRequests: () => { const out = mirror.saveReq; mirror.saveReq = []; return out; },
+    takeQuitRequest: () => { const out = mirror.quitReq; mirror.quitReq = false; return out; },
     takeProblems: () => {
       const out = mirror.problems;
       mirror.problems = [];

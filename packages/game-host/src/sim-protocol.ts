@@ -93,6 +93,8 @@ export interface SimInitMessage {
    * absent: `other` for both. The user-agent string never crosses.
    */
   readonly system?: import('@thirdlight/shared').SystemFamilies;
+  /** Whether this build can quit itself (`ctx.app.canQuit`): true only on the desktop shell's origin outside Play. */
+  readonly canQuit?: boolean;
   /** The network endpoints' addresses where the game runs, by id, and the player-chosen ones: the worker opens `ctx.net`'s sockets itself. */
   readonly net?: import('./net-host').NetHostConfig & { readonly link?: import('@thirdlight/runtime').NetLinkConditions };
   /**
@@ -315,6 +317,8 @@ export interface FrameState {
   readonly sl?: import('@thirdlight/runtime').SceneLoadingView;
   /** The save/load/delete/settings requests scripts made (the page owns storage). */
   readonly saveReq?: readonly import('@thirdlight/runtime').SaveRequest[];
+  /** True when a script requested quit in this frame's step. */
+  readonly quitReq?: true;
   /** The asset loads and releases scripts asked for (the page holds the assets). */
   readonly assetReq?: readonly import('@thirdlight/runtime').AssetHandleRequest[];
   /** Problems the simulation raised for the author (one per kind). */

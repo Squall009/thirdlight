@@ -219,6 +219,20 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "A morph target's weight now (0 when nothing sets it)."
     }
   ],
+  "BehaviorApp": [
+    {
+      "name": "canQuit",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "True only on a desktop build outside Play."
+    },
+    {
+      "name": "quit",
+      "kind": "method",
+      "detail": "(): AppQuitResult",
+      "doc": "Request that the application quit after this step finishes and pending saves settle. Calling it again in the same run returns `{ ok: true }` and adds no second request. Outside a desktop build it records nothing and returns `{ ok: false, co"
+    }
+  ],
   "BehaviorAssets": [
     {
       "name": "load",
@@ -986,6 +1000,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "SystemFamilies",
       "type": "SystemFamilies",
       "doc": "The player's browser and operating system, by family name only (read-only, frozen): `browser` is `'Chrome'`, `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`; `os` is `'Windows'`, `'macOS'`, `'Linux'`, `'Andro"
+    },
+    {
+      "name": "app",
+      "kind": "property",
+      "detail": "BehaviorApp",
+      "type": "BehaviorApp",
+      "doc": "Whether this build can quit itself (`canQuit`: true only in a desktop build outside Play) and `quit()` to request closing after this step finishes and pending saves settle."
     },
     {
       "name": "lighting",

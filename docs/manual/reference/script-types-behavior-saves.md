@@ -398,6 +398,32 @@ export interface SystemFamilies {
 }
 ```
 
+<a id="script-type-behavior-app"></a>
+## `BehaviorApp`
+
+```ts
+/**
+ * `ctx.app`: whether this build can close itself, and the request to do so.
+ * `canQuit` is true only on a desktop build outside Play; a browser export and
+ * Play read false.
+ */
+export interface BehaviorApp {
+  /**
+   * True only on a desktop build outside Play.
+   * @graphNode Can quit
+   */
+  readonly canQuit: boolean;
+  /**
+   * Request that the application quit after this step finishes and pending
+   * saves settle. Calling it again in the same run returns `{ ok: true }` and
+   * adds no second request. Outside a desktop build it records nothing and
+   * returns `{ ok: false, code: 'cannot_quit' }`.
+   * @graphNode Quit application
+   */
+  quit(): AppQuitResult;
+}
+```
+
 <a id="script-type-behavior-lighting"></a>
 ## `BehaviorLighting`
 
@@ -1267,44 +1293,5 @@ export interface PhysicsHit {
   normal: [number, number, number];
   /** Metres from the ray's origin. */
   distance: number;
-}
-```
-
-<a id="script-type-character-state3-d"></a>
-## `CharacterState3D`
-
-```ts
-/** The 3D player character's state (`ctx.physics.characterState`). */
-export interface CharacterState3D {
-  /** Its origin (m). */
-  readonly position: PhysicsVec3;
-  /** How fast it moved in the last step (m/s; its actual motion, collisions included). */
-  readonly velocity: PhysicsVec3;
-  /** Standing on something. */
-  readonly grounded: boolean;
-  /** What it touched: ground, a wall, its head, a slope too steep to walk. */
-  readonly contacts: { readonly ground: boolean; readonly wall: boolean; readonly head: boolean; readonly steepSlope: boolean };
-  /** The normal of what it stands on (up when in the air). */
-  readonly supportNormal: PhysicsVec3;
-  /** The object it stands on, or null. */
-  readonly groundEntityId: string | null;
-  /** Its controller is on (a script may switch it off). */
-  readonly enabled: boolean;
-  /** Climbing onto a ledge (input is ignored until it is up). */
-  readonly climbing: boolean;
-  /** It swims (in a fluid deep enough: its controller's swim depth). */
-  readonly swimming: boolean;
-  /** The way it faces, in degrees about the up axis (0: +Z). */
-  readonly facing: number;
-}
-```
-
-<a id="script-type-world-transform-options"></a>
-## `WorldTransformOptions`
-
-```ts
-/** `ctx.world.transform` options: the space the transform is read in (default `local`, to the parent). */
-export interface WorldTransformOptions {
-  space?: 'local' | 'world';
 }
 ```

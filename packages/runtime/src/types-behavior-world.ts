@@ -282,6 +282,30 @@ export interface BehaviorDisplay {
   setFrameRateCap(fps: number | null): boolean;
 }
 
+/** What `ctx.app.quit()` returns. */
+export type AppQuitResult = { readonly ok: true } | { readonly ok: false; readonly code: 'cannot_quit' };
+
+/**
+ * `ctx.app`: whether this build can close itself, and the request to do so.
+ * `canQuit` is true only on a desktop build outside Play; a browser export and
+ * Play read false.
+ */
+export interface BehaviorApp {
+  /**
+   * True only on a desktop build outside Play.
+   * @graphNode Can quit
+   */
+  readonly canQuit: boolean;
+  /**
+   * Request that the application quit after this step finishes and pending
+   * saves settle. Calling it again in the same run returns `{ ok: true }` and
+   * adds no second request. Outside a desktop build it records nothing and
+   * returns `{ ok: false, code: 'cannot_quit' }`.
+   * @graphNode Quit application
+   */
+  quit(): AppQuitResult;
+}
+
 export interface BehaviorUi {
   /**
    * Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.

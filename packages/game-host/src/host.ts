@@ -104,7 +104,9 @@ import type {
   PlayState,
   SocketObservation,
 } from './host-types';
-export { GAME_CONTROL_ACTIONS, GAME_HOST_API_VERSION, GAME_HOST_MESSAGES } from './host-types';
+export { GAME_CONTROL_ACTIONS, GAME_HOST_API_VERSION, GAME_HOST_MESSAGES, QUIT_SAVE_WAIT_MS } from './host-types';
+import { QUIT_SAVE_WAIT_MS } from './host-types';
+import { createQuitController } from './quit-controller';
 export type {
   DialogueObservation, GameControlAction, GameControlError, GameControlResult, GameHost, GameHostConfig,
   GameHostEnvironmentObservation, GameHostInputObservation, GameHostObservation, GameHostSound, GameStartOptions,
@@ -306,6 +308,8 @@ export interface GameRuntimeArgs {
   readonly net?: NetPort;
   /** The player's browser and system families (`ctx.system`; absent: `other` for both). */
   readonly system?: import('@thirdlight/shared').SystemFamilies;
+  /** Whether this build can quit itself (`ctx.app.canQuit`; absent: false). */
+  readonly canQuit?: boolean;
 }
 
 /** Compose and start the game's runtime (see `GameRuntimeArgs`). */
@@ -355,6 +359,7 @@ export function composeGameRuntime(args: GameRuntimeArgs): { ok: true; runtime: 
     ...(args.voxels !== undefined ? { voxels: args.voxels } : {}),
     ...(args.net !== undefined ? { net: args.net } : {}),
     ...(args.system !== undefined ? { system: args.system } : {}),
+    ...(args.canQuit === true ? { canQuit: true } : {}),
   });
   if (res.ok === false) {
     return { ok: false, error: toControlError(res.error) };
@@ -368,6 +373,23 @@ export function composeGameRuntime(args: GameRuntimeArgs): { ok: true; runtime: 
 }
 
 /** A restart of the game, named by the action that asked: an input-frame entry (so recordings replay it). */
+/** A project UI document's engine action in a game without a shell (with modes: pause, resume; scene ops; quit; deprecated restarts). */
+function runSceneEngineAction(
+  a: { readonly action: string; readonly scene?: string },
+  deps: { setPaused: (on: boolean) => void; restart: (cause: string) => void; sceneOp: (op: 'reload' | 'load' | 'unload', sceneId: string | undefined) => void; quit: () => void },
+): void {
+  switch (a.action) {
+    case 'resume': case 'back': deps.setPaused(false); break;
+    case 'pause': deps.setPaused(true); break;
+    case 'restartLevel': case 'newGame': case 'quitToTitle': deps.restart(a.action); break;
+    case 'reloadScene': deps.sceneOp('reload', a.scene); break;
+    case 'loadScene': deps.sceneOp('load', a.scene); break;
+    case 'unloadScene': deps.sceneOp('unload', a.scene); break;
+    case 'quit': deps.quit(); break;
+    default: break;
+  }
+}
+
 function queueRestart(rt: Runtime | null, cause: string): void {
   const r = rt?.queueUiEvent?.({ kind: 'restart', doc: '', widget: '', name: cause });
   if (r !== undefined && r.ok === false) console.warn('[game-host] restart refused:', r.error.message);
@@ -474,6 +496,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
   let disposed = false;
   let mounted = false;
   let runtime: Runtime | null = null;
+  const quitCtl = createQuitController({ canQuit: config.canQuit === true, ...(config.closeWindow !== undefined ? { closeWindow: config.closeWindow } : {}), getRuntime: () => runtime, clearRuntime: (rt) => { if (runtime === rt) runtime = null; }, getSaves: () => projectSaves, ...(config.onProblem !== undefined ? { onProblem: config.onProblem } : {}), playState: () => playState(), stepNow, isDisposed: () => disposed, stopWatchdog: () => { mounted = false; watchdog.stop(); } });
   /**
    * The bindings the game runs with — the project's actions with
    * the player's saved rebinding and any rebinding made while playing. The
@@ -634,37 +657,13 @@ export function createGameHost(config: GameHostConfig): GameHost {
       prompts: promptsText,
       ...(hostDom !== null ? { dom: hostDom } : {}),
       container: config.container,
+      canQuit: quitCtl.canQuit, quit: () => void quitCtl.request(), onQuitRefused: () => quitCtl.refuse(),
       log: (message) => console.warn(`[game-host] ${message}`),
     });
 
-  /** A project UI document's engine action in a game without a shell (with modes: pause, resume; scene load, unload and reload; the deprecated restarts). */
-  const sceneEngineAction = (a: { readonly action: string; readonly scene?: string }): void => {
-    switch (a.action) {
-      case 'resume':
-      case 'back':
-        setScenePause(false);
-        break;
-      case 'pause':
-        setScenePause(true);
-        break;
-      case 'restartLevel':
-      case 'newGame':
-      case 'quitToTitle':
-        sceneRestart(a.action);
-        break;
-      case 'reloadScene':
-        queueSceneOp(runtime, 'reload', a.scene);
-        break;
-      case 'loadScene':
-        queueSceneOp(runtime, 'load', a.scene);
-        break;
-      case 'unloadScene':
-        queueSceneOp(runtime, 'unload', a.scene);
-        break;
-      default:
-        break; // settings and saves belong to the game shell
-    }
-  };
+  /** A project UI document's engine action in a game without a shell. */
+  const sceneEngineAction = (a: { readonly action: string; readonly scene?: string }): void =>
+    runSceneEngineAction(a, { setPaused: setScenePause, restart: sceneRestart, sceneOp: (op, sceneId) => queueSceneOp(runtime, op, sceneId), quit: () => void quitCtl.request() });
   /** Hand the game's scene requests to the wrapper's loader. */
   const sceneLoader = config.scenes !== undefined ? config.scenes.load : config.loadScene;
   const serviceSceneRequests = (rt: Runtime): void => {
@@ -929,6 +928,8 @@ export function createGameHost(config: GameHostConfig): GameHost {
     if (projectSaves !== null) projectSaves.handle(runtime.takeSaveRequests?.() ?? []);
     // The simulation's problems for the author (Play's Problems; an export has none to show).
     for (const p of runtime.takeProblems?.() ?? []) config.onProblem?.(p.code, p.message);
+    // A script quit runs after this step's saves are handed to the save service.
+    if (runtime.takeQuitRequest?.() === true) { void quitCtl.request(); return; }
     // Scripts' asset loads and releases; each answer is the next step's input.
     assets.serviceHandles(runtime.takeAssetRequests?.() ?? [], (answer) => {
       const r = disposed || runtime === null ? undefined : runtime.queueAssetAnswer?.(answer);
@@ -1067,7 +1068,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         onFrame: hostFrame,
         ...(config.variables !== undefined ? { variables: config.variables } : {}), ...(config.voxels !== undefined ? { voxels: config.voxels } : {}), ...(config.net !== undefined ? { net: config.net } : {}),
         ...(saveSchema !== undefined ? { projectSettings: readProjectSettings(saveSchema, config.saveStorage, saveNamespace) } : {}),
-        ...(config.start?.mode !== undefined ? { startMode: config.start.mode } : {}), ...(config.system !== undefined ? { system: config.system } : {}),
+        ...(config.start?.mode !== undefined ? { startMode: config.start.mode } : {}), ...(config.system !== undefined ? { system: config.system } : {}), ...(quitCtl.canQuit ? { canQuit: true } : {}),
       });
     }
     if (!composed.ok) return composed;
@@ -1373,7 +1374,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     // The runtime owns the frame driver: stop (cancels it) then dispose.
     // Both are no-ops/errors (never throws) when the driver is already
     // cancelled or the runtime failed.
-    if (runtime !== null) {
+    if (!quitCtl.quitting && runtime !== null) {
       const rt = runtime;
       // The last steps' save requests and problems are carried out, not dropped: those the host has not
       // taken yet now, and a simulation worker's last frame (it can land after the stop) when it lands
@@ -1447,6 +1448,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     return panel.length === 0 ? layer : [...panel, ...layer];
   };
   const clickUi = (key: string): boolean => {
+    if (quitCtl.quitting) return false;
     if (key.startsWith('pause:')) return pausePanel?.click(key.slice('pause:'.length)) ?? false;
     return uiLayer?.click(key) ?? false;
   };
@@ -1467,13 +1469,15 @@ export function createGameHost(config: GameHostConfig): GameHost {
     },
     uiHitTargets,
     clickUi,
-    typeUi: (text: string) => uiLayer?.typeText(text) ?? false,
-    pointerUi: (phase: 'down' | 'move' | 'up', x: number, y: number) => uiLayer?.pointer(phase, x, y),
+    typeUi: (text: string) => (quitCtl.quitting ? false : (uiLayer?.typeText(text) ?? false)),
+    pointerUi: (phase: 'down' | 'move' | 'up', x: number, y: number) => (quitCtl.quitting ? undefined : uiLayer?.pointer(phase, x, y)),
     playState,
     uiElements: (max?: number) => uiLayer?.elements(max) ?? [],
     uiFontRules: () => uiLayer?.fontRules() ?? Promise.resolve(''),
     frameStats: () => hostStats.snapshot(),
     watchdog: () => watchdog.diagnostics(),
+    quit: () => quitCtl.request(),
+    app: () => quitCtl.stats(),
     profile: (after) => pageProfile.read(after), measureGpu: (o) => pageProfile.measureGpu(o), gpuMeasureState: () => pageProfile.gpuState(), cancelGpuMeasure: () => pageProfile.cancelGpu(),
     get statsOverlay(): StatsOverlay | null {
       return profileViews?.overlay ?? null;

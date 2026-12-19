@@ -61,6 +61,7 @@ export {
   GAME_HOST_API_VERSION,
   GAME_CONTROL_ACTIONS,
   GAME_HOST_MESSAGES,
+  QUIT_SAVE_WAIT_MS,
   createGameHost,
   composeGameRuntime,
   type GameRuntimeArgs,

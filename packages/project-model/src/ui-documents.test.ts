@@ -257,3 +257,9 @@ describe('UI sounds', () => {
     expect(e.map((x) => x.path)).toEqual(['/uiDocuments/0/root/sounds/click']);
   });
 });
+
+describe('UI quit engine action', () => {
+  it('accepts quit as a non-deprecated engine action', () => {
+    expect(errs({ uiDocumentId: 'quit-doc', name: 'Quit', root: { type: 'button', text: 'Quit', onClick: { do: 'engine', action: 'quit' } } })).toEqual([]);
+  });
+});

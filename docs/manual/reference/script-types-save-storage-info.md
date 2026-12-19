@@ -1,8 +1,57 @@
-# Script API types (from `NetEvent`)
+# Script API types (from `SaveStorageInfo`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-save-storage-info"></a>
+## `SaveStorageInfo`
+
+```ts
+/**
+ * The player's storage as the browser reports it (`ctx.saves.storage()`):
+ * whether it keeps the game's data under disk pressure (asked for at the
+ * first save), and the site's usage and quota in bytes. Null where unknown
+ * (no storage manager, or not answered yet).
+ */
+export interface SaveStorageInfo {
+  readonly persisted: boolean | null;
+  readonly usage: number | null;
+  readonly quota: number | null;
+}
+```
+
+<a id="script-type-asset-handle-state"></a>
+## `AssetHandleState`
+
+```ts
+/** A handle's state as a script reads it. */
+export type AssetHandleState = 'loading' | 'ready' | 'failed';
+```
+
+<a id="script-type-net-connection"></a>
+## `NetConnection`
+
+```ts
+/** A connection a script opened. */
+export interface NetConnection {
+  /** The connection's number (unique for the play). */
+  readonly id: number;
+  /** The endpoint id it was opened by. */
+  readonly endpoint: string;
+  /** 'connecting', 'open', 'closing' or 'closed'. */
+  readonly state: NetConnectionState;
+  /**
+   * Send one binary message (at most 1 MiB). Never blocks: the message leaves at the end of the step. False when
+   * the connection is not open, the message is too long, the step's sends would pass the connection's buffer
+   * (1 MiB) or the step already made 1,024 sends. `secret` marks a message a recording keeps only the length of
+   * (a password).
+   */
+  send(data: Uint8Array, options?: { readonly secret?: boolean }): boolean;
+  /** Close it (an optional code 1000 or 3000–4999 and a reason of up to 123 characters); its `close` event follows. */
+  close(code?: number, reason?: string): void;
+}
+```
 
 <a id="script-type-net-event"></a>
 ## `NetEvent`
@@ -240,6 +289,14 @@ export type SystemBrowser = 'Chrome' | 'Firefox' | 'Safari' | 'Edge' | 'desktop'
 ```ts
 /** An operating-system family; `other` anything not named. */
 export type SystemOs = 'Windows' | 'macOS' | 'Linux' | 'Android' | 'iOS' | 'other';
+```
+
+<a id="script-type-app-quit-result"></a>
+## `AppQuitResult`
+
+```ts
+/** What `ctx.app.quit()` returns. */
+export type AppQuitResult = { readonly ok: true } | { readonly ok: false; readonly code: 'cannot_quit' };
 ```
 
 <a id="script-type-dialogue-variable-value"></a>
@@ -1302,79 +1359,4 @@ export interface VoxelSurfaceWater {
   /** The liquid's material id. */
   readonly material: number;
 }
-```
-
-<a id="script-type-voxel-surface-gas"></a>
-## `VoxelSurfaceGas`
-
-```ts
-/** The lowest bank of gas (fog, smoke) in the open space over a surface (`surfaceAt`). */
-export interface VoxelSurfaceGas {
-  /** Its lowest cell's floor and its highest cell's top (world metres). */
-  readonly bottom: number;
-  readonly top: number;
-  /** The mean density of its cells, 0 … 1 of its material's full density. */
-  readonly density: number;
-  /** The gas's material id. */
-  readonly material: number;
-}
-```
-
-<a id="script-type-voxel-material-use"></a>
-## `VoxelMaterialUse`
-
-```ts
-export type VoxelMaterialUse = (typeof VOXEL_MATERIAL_USES)[number];
-```
-
-<a id="script-type-resolved-physical"></a>
-## `ResolvedPhysical`
-
-```ts
-/** A material's physics with every number filled in, as the game and the engine read it. */
-export interface ResolvedPhysical {
-  /** The profile it came from (absent: none named). */
-  readonly profile?: string;
-  readonly density: number;
-  readonly friction: number;
-  readonly restitution: number;
-  /** Absent: not a liquid (no profile or override gives one). */
-  readonly flowRate?: number;
-}
-```
-
-<a id="script-type-material-game-data"></a>
-## `MaterialGameData`
-
-```ts
-/** Opaque game data (any JSON within the kit format's depth bound). */
-export type MaterialGameData = GameDataJson;
-```
-
-<a id="script-type-voxel-refused"></a>
-## `VoxelRefused`
-
-```ts
-/** A change or restore not made, and why. */
-export interface VoxelRefused {
-  readonly ok: false;
-  readonly reason: VoxelRefusal;
-  readonly message: string;
-}
-```
-
-<a id="script-type-script-write-code"></a>
-## `ScriptWriteCode`
-
-```ts
-/** Why a write was refused (the runtime adds its own: see runtime `EntityWriteCode`). */
-export type ScriptWriteCode = 'component_unknown' | 'patch_invalid' | 'field_unknown' | 'field_not_writable' | 'field_not_applicable' | 'field_value';
-```
-
-<a id="script-type-part-write-code"></a>
-## `PartWriteCode`
-
-```ts
-/** Why a slot write was refused. */
-export type PartWriteCode = 'entity_unknown' | 'part_no_rig' | 'part_slot' | 'part_unknown' | 'part_not_for_rig';
 ```

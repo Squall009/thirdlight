@@ -9,7 +9,7 @@ import type { BehaviorIntent, BehaviorLogLevel, IntentSet } from './intents';
 import type { ErrorCode } from './errors';
 import type { CharacterClearanceResult3D, PhysicsPort3D, PhysicsStepClient, PhysicsVec3, RaycastHit3D, Vec2 } from './ports';
 import { type BehaviorSceneControl, type GameplaySettings, type RuntimeSnapshot } from './types-scene';
-import { type AnimatorEventRecord, type BehaviorAnimatorControl, type BehaviorCamera, type BehaviorCharacter, type BehaviorCollectible, type BehaviorDialogue, type BehaviorEnvironment, type BehaviorGameState, type BehaviorHealth, type BehaviorHitbox, type BehaviorLifecycle, type BehaviorLook, type BehaviorModes, type BehaviorPatrol, type BehaviorSignals, type BehaviorSockets, type BehaviorTagQuery, type BehaviorTimeline, type BehaviorUi, type BehaviorStats, type BehaviorDisplay, type BehaviorLighting } from './types-behavior-world';
+import { type AnimatorEventRecord, type BehaviorAnimatorControl, type BehaviorApp, type BehaviorCamera, type BehaviorCharacter, type BehaviorCollectible, type BehaviorDialogue, type BehaviorEnvironment, type BehaviorGameState, type BehaviorHealth, type BehaviorHitbox, type BehaviorLifecycle, type BehaviorLook, type BehaviorModes, type BehaviorPatrol, type BehaviorSignals, type BehaviorSockets, type BehaviorTagQuery, type BehaviorTimeline, type BehaviorUi, type BehaviorStats, type BehaviorDisplay, type BehaviorLighting } from './types-behavior-world';
 import { type BehaviorAudio, type BehaviorDecals, type BehaviorEffects, type BehaviorMessageControl, type BehaviorSave, type BehaviorSpawnControl, type DebugCommandArgs, type DebugCommandOptions, type PrimitiveEventRecord, type TriggerEventRecord } from './types-behavior';
 
 /** Config accepted by `instantiateRuntime` (strict shape). */
@@ -56,6 +56,8 @@ export interface InstantiateConfig {
    * step digest. Absent: `other` for both (every Play and headless run).
    */
   system?: import('@thirdlight/shared').SystemFamilies;
+  /** Whether this build can quit itself (`ctx.app.canQuit`): a start argument, true only on the desktop shell's origin outside Play. */
+  canQuit?: boolean;
 }
 
 /**
@@ -353,6 +355,8 @@ export interface StepContext {
   readonly display?: BehaviorDisplay;
   /** The player's browser and system families (`ctx.system`). */
   readonly system?: import('@thirdlight/shared').SystemFamilies;
+  /** Whether this build can quit itself and the quit request (`ctx.app`). */
+  readonly app?: BehaviorApp;
   /** The lighting drawn (`ctx.lighting`). */
   readonly lighting?: BehaviorLighting;
   /** Conversations (`ctx.dialogue`). */

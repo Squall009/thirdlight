@@ -235,4 +235,16 @@ describe('the game shell controller', () => {
     expect(applied.at(-1)).toBe(30);
     expect(again.ctl.values()['frameRateCap']).toBe(30);
   });
+
+  it('calls quit when canQuit is true; logs and reports refusal when false', () => {
+    let quits = 0;
+    let refused = 0;
+    const ok = harness({}, { canQuit: true, quit: () => void (quits += 1), onQuitRefused: () => void (refused += 1) });
+    ok.ctl.engine({ do: 'engine', action: 'quit' });
+    expect([quits, refused, ok.log]).toEqual([1, 0, []]);
+
+    const denied = harness({}, { canQuit: false, quit: () => void (quits += 1), onQuitRefused: () => void (refused += 1) });
+    denied.ctl.engine({ do: 'engine', action: 'quit' });
+    expect([quits, refused, denied.log]).toEqual([1, 1, ['log this build cannot quit: a browser page or Play']]);
+  });
 });

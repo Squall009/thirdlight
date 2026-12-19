@@ -5,12 +5,9 @@
  * the shell's main module only hands Electron's events to these functions.
  */
 
-import { machineMemoryQuery, PROFILE_CAPTURE_QUERY, shellPageFlag } from '@thirdlight/shared';
+import { GAME_HOST, GAME_SCHEME, GAME_URL, machineMemoryQuery, PROFILE_CAPTURE_QUERY, shellPageFlag } from '@thirdlight/shared';
 
-export const GAME_SCHEME = 'tlgame';
-/** Fixed, so the origin (and with it the saves) never depends on how a project id is spelled. */
-export const GAME_HOST = 'game';
-export const GAME_URL = `${GAME_SCHEME}://${GAME_HOST}/index.html`;
+export { GAME_HOST, GAME_SCHEME, GAME_URL };
 
 /**
  * The game's URL with what the shell reports of the machine's memory: the system's (`os.totalmem()`, bytes) bucketed to
