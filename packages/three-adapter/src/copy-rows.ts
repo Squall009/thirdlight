@@ -812,6 +812,9 @@ export class CopyRowsTable {
         });
       }
     }
+    for (const e of this.shares.values()) {
+      if (e.listedIn !== this.listings) syncOutputDrawRows(this.drawTable, e.outputs);
+    }
     this.drawTable.flush();
     // Drain pending pool upload records while preserving each attribute's updateRanges/needsUpdate
     // so three uploads only dirty sub-ranges via device.queue.writeBuffer (never re-uploading earlier chunks).
@@ -856,15 +859,33 @@ export class CopyRowsTable {
       for (const r of o.rows) r.fresh = true;
     }
     set.refused = false;
-    const stateOf = (i: number): number => (e !== null ? e.places + i * e.capacity : set.copies + i * set.src.count);
     const copies = e !== null ? e.places : set.copies;
-    for (const [i, sel] of set.selections.entries()) {
-      for (const r of [...sel.levels, sel.ungrouped, sel.near]) {
-        if (r === null) continue;
-        for (const row of r.rows) {
-          row.copies = copies;
-          row.stateAt = stateOf(i);
-          syncDrawRow(this.drawTable, row);
+    const sels = set.selections;
+    for (let i = 0; i < sels.length; i += 1) {
+      const sel = sels[i]!;
+      const stateAt = e !== null ? e.places + i * e.capacity : set.copies + i * set.src.count;
+      const levels = sel.levels;
+      for (let k = 0; k < levels.length; k += 1) {
+        const out = levels[k];
+        if (out === null || out === undefined) continue;
+        const rows = out.rows;
+        for (let r = 0; r < rows.length; r += 1) {
+          rows[r]!.copies = copies;
+          rows[r]!.stateAt = stateAt;
+        }
+      }
+      if (sel.ungrouped !== null) {
+        const rows = sel.ungrouped.rows;
+        for (let r = 0; r < rows.length; r += 1) {
+          rows[r]!.copies = copies;
+          rows[r]!.stateAt = stateAt;
+        }
+      }
+      if (sel.near !== null) {
+        const rows = sel.near.rows;
+        for (let r = 0; r < rows.length; r += 1) {
+          rows[r]!.copies = copies;
+          rows[r]!.stateAt = stateAt;
         }
       }
     }

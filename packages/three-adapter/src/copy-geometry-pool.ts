@@ -1,17 +1,20 @@
 /**
- * Geometry pools for copy rows sharing a material and vertex layout.
+ * Geometry pools for copy rows sharing a canonical vertex layout.
  *
- * Each pool owns fixed-size chunk `BufferGeometry` buffers keyed by material
- * instance and vertex layout (attribute names, sizes, normalization, typed
- * array kinds, aliasing, and index width so `Uint16` and `Uint32` meshes keep
- * their own index format). Placing a mesh copies only that mesh's vertex and
- * index sub-ranges into a chunk and records only those ranges for upload;
- * growing allocates a new chunk without re-uploading earlier chunks.
+ * Each pool owns fixed-size chunk `BufferGeometry` buffers keyed by vertex
+ * layout only (attribute names, sizes, normalization, typed array kinds,
+ * aliasing, and index width so `Uint16` and `Uint32` meshes keep their own
+ * index format). Vertex and index buffers carry no material state, so meshes
+ * with different materials share the same chunk buffers; each merged render
+ * object wraps the chunk's attributes with its own `BufferGeometry`.
  *
- * Unique mesh geometries inside a pool are placed once and reference-counted
- * across rows and sets. When the last reference drops, its vertex and index
- * ranges return to the chunk's coalescing free lists. Empty chunks are
- * disposed and removed from their pool (no compaction).
+ * Placing a mesh copies only that mesh's vertex and index sub-ranges into a
+ * chunk and records only those ranges for upload; growing allocates a new
+ * chunk without re-uploading earlier chunks. Unique mesh geometries inside a
+ * pool are placed once and reference-counted across rows and sets. When the
+ * last reference drops, its vertex and index ranges return to the chunk's
+ * coalescing free lists. Empty chunks are disposed and removed from their pool
+ * (no compaction).
  */
 import * as THREE from 'three';
 
@@ -438,7 +441,7 @@ export class CopyGeometryChunk {
   }
 }
 
-/** One geometry pool for a single material instance and canonical vertex layout. */
+/** One geometry pool for a single canonical vertex and index layout. */
 export class CopyGeometryPool {
   readonly key: string;
   readonly vertexCapacity: number;
@@ -452,12 +455,11 @@ export class CopyGeometryPool {
   version = 0;
 
   constructor(
-    readonly material: THREE.Material,
     readonly layout: CopyGeometryLayout,
     options?: CopyGeometryPoolOptions,
     onEmpty?: (pool: CopyGeometryPool) => void,
   ) {
-    this.key = `${material.uuid}:${layout.key}`;
+    this.key = layout.key;
     this.vertexCapacity = Math.max(1, Math.floor(options?.chunkVertices ?? COPY_POOL_CHUNK_VERTICES));
     this.indexCapacity = Math.max(1, Math.floor(options?.chunkIndices ?? COPY_POOL_CHUNK_INDICES));
     this.onEmpty = onEmpty;
@@ -626,13 +628,14 @@ export class CopyGeometryPool {
   }
 }
 
-/** Collection of {@link CopyGeometryPool}s keyed by material instance and vertex layout. */
+/** Collection of {@link CopyGeometryPool}s keyed by canonical vertex layout. */
 export class CopyGeometryPools {
-  private readonly byMaterial = new Map<THREE.Material, Map<string, CopyGeometryPool>>();
+  private readonly byLayout = new Map<string, CopyGeometryPool>();
   private readonly options: CopyGeometryPoolOptions;
   private totalPlacementsCount = 0;
   private totalUploadsCount = 0;
   private totalUploadedBytesCount = 0;
+  private pendingUploadFlag = false;
 
   constructor(options: CopyGeometryPoolOptions = {}) {
     this.options = options;
@@ -640,42 +643,28 @@ export class CopyGeometryPools {
 
   /** Number of live pools. */
   get size(): number {
-    let n = 0;
-    for (const map of this.byMaterial.values()) n += map.size;
-    return n;
+    return this.byLayout.size;
   }
 
   /** Return all live pools. */
   values(): CopyGeometryPool[] {
-    const out: CopyGeometryPool[] = [];
-    for (const map of this.byMaterial.values()) {
-      for (const pool of map.values()) out.push(pool);
-    }
-    return out;
+    return [...this.byLayout.values()];
   }
 
-  /** Look up an existing pool for `(material, layoutKey)`. */
-  get(material: THREE.Material, layoutKey: string): CopyGeometryPool | null {
-    return this.byMaterial.get(material)?.get(layoutKey) ?? null;
+  /** Look up an existing pool for `layoutKey`. */
+  get(layoutKey: string): CopyGeometryPool | null {
+    return this.byLayout.get(layoutKey) ?? null;
   }
 
-  /** Acquire a reference-counted lease for `(material, geometry)` in its matching layout pool. */
-  acquire(material: THREE.Material, geometry: THREE.BufferGeometry): CopyGeometryPoolLease {
+  /** Acquire a reference-counted lease for `geometry` in its matching layout pool. */
+  acquire(geometry: THREE.BufferGeometry): CopyGeometryPoolLease {
     const layout = describeGeometryLayout(geometry);
-    let layouts = this.byMaterial.get(material);
-    if (layouts === undefined) {
-      layouts = new Map();
-      this.byMaterial.set(material, layouts);
-    }
-    let pool = layouts.get(layout.key);
+    let pool = this.byLayout.get(layout.key);
     if (pool === undefined) {
-      pool = new CopyGeometryPool(material, layout, this.options, (empty) => {
-        const group = this.byMaterial.get(empty.material);
-        if (group === undefined) return;
-        if (group.get(empty.layout.key) === empty) group.delete(empty.layout.key);
-        if (group.size === 0) this.byMaterial.delete(empty.material);
+      pool = new CopyGeometryPool(layout, this.options, (empty) => {
+        if (this.byLayout.get(empty.layout.key) === empty) this.byLayout.delete(empty.layout.key);
       });
-      layouts.set(layout.key, pool);
+      this.byLayout.set(layout.key, pool);
     }
     const beforePlacements = pool.totalPlacements;
     const beforeStats = pool.stats();
@@ -685,6 +674,7 @@ export class CopyGeometryPools {
       this.totalPlacementsCount += pool.totalPlacements - beforePlacements;
       this.totalUploadsCount += afterStats.poolUploads - beforeStats.poolUploads;
       this.totalUploadedBytesCount += afterStats.poolUploadedBytes - beforeStats.poolUploadedBytes;
+      this.pendingUploadFlag = true;
     }
     return lease;
   }
@@ -694,7 +684,7 @@ export class CopyGeometryPools {
     if (Array.isArray(mesh.material)) {
       throw new Error('Copy geometry pool requires a single-material mesh');
     }
-    return this.acquire(mesh.material, mesh.geometry);
+    return this.acquire(mesh.geometry);
   }
 
   /**
@@ -702,8 +692,10 @@ export class CopyGeometryPools {
    * (for example, forwarding to WebGPU `device.queue.writeBuffer`).
    */
   flushUploads(writer: (chunk: CopyGeometryChunk, range: CopyGeometryUploadRange) => void): number {
+    if (!this.pendingUploadFlag) return 0;
+    this.pendingUploadFlag = false;
     let flushed = 0;
-    for (const pool of this.values()) {
+    for (const pool of this.byLayout.values()) {
       for (const { chunk, range } of pool.drainPendingUploads()) {
         writer(chunk, range);
         flushed += 1;
@@ -722,18 +714,16 @@ export class CopyGeometryPools {
     let poolFreeIndices = 0;
     let poolLivePlacements = 0;
     let poolLiveRefs = 0;
-    for (const map of this.byMaterial.values()) {
-      for (const pool of map.values()) {
-        const s = pool.stats();
-        pools += 1;
-        poolChunks += s.poolChunks;
-        poolBytes += s.poolBytes;
-        poolFree += s.poolFree;
-        poolFreeVertices += s.poolFreeVertices;
-        poolFreeIndices += s.poolFreeIndices;
-        poolLivePlacements += s.poolLivePlacements;
-        poolLiveRefs += s.poolLiveRefs;
-      }
+    for (const pool of this.byLayout.values()) {
+      const s = pool.stats();
+      pools += 1;
+      poolChunks += s.poolChunks;
+      poolBytes += s.poolBytes;
+      poolFree += s.poolFree;
+      poolFreeVertices += s.poolFreeVertices;
+      poolFreeIndices += s.poolFreeIndices;
+      poolLivePlacements += s.poolLivePlacements;
+      poolLiveRefs += s.poolLiveRefs;
     }
     return {
       pools,
@@ -751,9 +741,8 @@ export class CopyGeometryPools {
   }
 
   dispose(): void {
-    for (const map of this.byMaterial.values()) {
-      for (const pool of map.values()) pool.dispose();
-    }
-    this.byMaterial.clear();
+    for (const pool of this.byLayout.values()) pool.dispose();
+    this.byLayout.clear();
+    this.pendingUploadFlag = false;
   }
 }

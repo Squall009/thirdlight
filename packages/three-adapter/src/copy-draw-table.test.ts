@@ -478,4 +478,43 @@ describe('per-draw table WGSL', () => {
 
     occ.dispose();
   });
+
+  it('skips rangeToRow allocation on per-row and keeps draws buffer clean on steady frames', () => {
+    const renderer = { compute: () => undefined } as never;
+    const perRow = new CopyRowsTable(renderer, makeHost(8192), LAYOUT, undefined, 'per-row');
+    const srcPerRow = makeSource({ count: 256, levels: 2, meshesPerLevel: 2 });
+    expect(perRow.adopt(srcPerRow)).toBe(true);
+    const rowsA: CopyRow[] = [];
+    perRow.list(rowsA as unknown[], () => true);
+    expect(perRow.drawTable.rangeToRow.count).toBe(4);
+    expect(perRow.drawTable.rangeToRow.array.byteLength).toBe(16);
+
+    const firstInst = new CopyRowsTable(renderer, makeHost(8192), LAYOUT, undefined, 'first-instance');
+    const src = makeSource({ count: 32, levels: 2, meshesPerLevel: 2 });
+    expect(firstInst.adopt(src)).toBe(true);
+    const rows: CopyRow[] = [];
+    firstInst.list(rows as unknown[], () => true);
+    const drawsAttr = firstInst.drawTable.draws;
+    const staticAttr = firstInst.drawTable.staticArgs;
+    const rangeAttr = firstInst.drawTable.rangeToRow;
+    drawsAttr.clearUpdateRanges();
+    staticAttr.clearUpdateRanges();
+    rangeAttr.clearUpdateRanges();
+    const dv = drawsAttr.version;
+    const sv = staticAttr.version;
+    const rv = rangeAttr.version;
+
+    // A steady frame must not rewrite output slots (slot -> 0 -> slot) or trigger GPU buffer uploads.
+    rows.length = 0;
+    firstInst.list(rows as unknown[], () => true);
+    expect(drawsAttr.version).toBe(dv);
+    expect(staticAttr.version).toBe(sv);
+    expect(rangeAttr.version).toBe(rv);
+    expect(drawsAttr.updateRanges).toHaveLength(0);
+    expect(staticAttr.updateRanges).toHaveLength(0);
+    expect(rangeAttr.updateRanges).toHaveLength(0);
+
+    perRow.dispose();
+    firstInst.dispose();
+  });
 });

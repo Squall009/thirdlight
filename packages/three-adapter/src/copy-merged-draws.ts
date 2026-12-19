@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { DECAL_LAYERS_ALL } from '@thirdlight/project-model';
 import type { IndirectStorageBufferAttribute } from 'three/webgpu';
 
+import { STATIC_ARGS_STRIDE } from './copy-draw-table';
 import { COPY_POOL_CHUNK_KEY, type CopyGeometryChunk } from './copy-geometry-pool';
 import type { CopyRow } from './copy-rows';
 import { COPY_MERGED_GROUP_KEY, COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, rowsPlacement, type CopyRowDraw, type CopyRowPools } from './copy-rows-draw';
@@ -61,12 +62,14 @@ export interface CopyMergedGroupKey {
   readonly renderOrder: number;
 }
 
+const STATIC_ARGS_STRIDE_BYTES = STATIC_ARGS_STRIDE * 4;
+
 /** Indirect argument layout constants supplied by the culled-instance table. */
 export interface CopyMergedArgsLayout {
   readonly argsStride: number;
   readonly argsPass: number;
   readonly argsOther: number;
-  staticArgsOffset(tableIndex: number): number;
+  readonly staticArgsOffset?: (tableIndex: number) => number;
 }
 
 /** Pass-level state used when collecting offsets for all active groups. */
@@ -231,6 +234,8 @@ export class CopyMergedGroup {
   readonly mesh: THREE.Mesh;
   readonly binding: CopyRowBinding = { mode: 0, list: 0, row: null };
   readonly members = new Set<CopyRow>();
+  /** Flat mirror of {@link members} for tight indexed pass-offset loops. */
+  readonly memberList: CopyRow[] = [];
   /** Reused per-pass indirect byte offset arrays (refilled in place, never reallocated). */
   readonly offsets: Record<CopyMergedPass, number[]> = {
     first: [],
@@ -239,6 +244,7 @@ export class CopyMergedGroup {
     static: [],
   };
   private readonly world: THREE.Matrix4;
+  private readonly originWorld: boolean;
   private boundsDirty = true;
 
   constructor(
@@ -251,6 +257,7 @@ export class CopyMergedGroup {
     mergedPath: CopyMergedPath,
   ) {
     this.world = world;
+    this.originWorld = keyParts.worldKey === SHARED_ORIGIN_WORLD_KEY;
     this.geometry = buildMergedGeometry(chunk);
     this.mesh = new THREE.Mesh(this.geometry, material);
     this.mesh.name = `copy-merged:${keyParts.chunkId}:${keyParts.occlusionRole}`;
@@ -260,6 +267,8 @@ export class CopyMergedGroup {
     this.mesh.layers.mask = keyParts.layersMask;
     this.mesh.renderOrder = keyParts.renderOrder;
     this.mesh.matrixAutoUpdate = false;
+    this.mesh.matrix.identity();
+    this.mesh.matrixWorld.identity();
     this.syncWorld();
     markStaticDraw(this.mesh, true);
 
@@ -281,21 +290,18 @@ export class CopyMergedGroup {
 
   /** Copy the group's world transform onto its mesh when the group does not sit at the origin. */
   syncWorld(): void {
-    if (this.keyParts.worldKey === SHARED_ORIGIN_WORLD_KEY) {
-      this.mesh.matrix.identity();
-      this.mesh.matrixWorld.identity();
-    } else {
-      this.mesh.matrix.copy(this.world);
-      this.mesh.matrixWorld.copy(this.world);
-    }
+    if (this.originWorld) return;
+    this.mesh.matrix.copy(this.world);
+    this.mesh.matrixWorld.copy(this.world);
   }
 
   /** Keep the wrapper geometry's bounding sphere from its members so decals never bound the raw pool chunk. */
   syncBounds(): void {
     const all = this.geometry.boundingSphere ?? new THREE.Sphere();
     all.makeEmpty();
-    for (const r of this.members) {
-      const mg = r.mesh.geometry;
+    const list = this.memberList;
+    for (let i = 0; i < list.length; i += 1) {
+      const mg = list[i]!.mesh.geometry;
       if (mg.boundingSphere === null) mg.computeBoundingSphere();
       if (mg.boundingSphere !== null && !mg.boundingSphere.isEmpty()) all.union(mg.boundingSphere);
     }
@@ -305,17 +311,24 @@ export class CopyMergedGroup {
   }
 
   addMember(row: CopyRow): void {
+    if (this.members.has(row)) return;
     this.members.add(row);
+    this.memberList.push(row);
     this.binding.row ??= row;
     this.boundsDirty = true;
   }
 
   removeMember(row: CopyRow): void {
-    this.members.delete(row);
+    if (!this.members.delete(row)) return;
+    const idx = this.memberList.indexOf(row);
+    if (idx >= 0) {
+      const last = this.memberList.length - 1;
+      if (idx !== last) this.memberList[idx] = this.memberList[last]!;
+      this.memberList.pop();
+    }
     this.boundsDirty = true;
     if (this.binding.row === row) {
-      const next = this.members.values().next();
-      this.binding.row = next.done ? null : next.value;
+      this.binding.row = this.memberList.length > 0 ? this.memberList[0]! : null;
     }
   }
 
@@ -350,13 +363,14 @@ export class CopyMergedGroup {
     g.indirectOffset = list;
     // Never let instanceCount reach 0, or three skips the indirect draw entirely.
     if (g.instanceCount < 1) g.instanceCount = 1;
-    this.syncWorld();
+    if (!this.originWorld) this.syncWorld();
     if (this.boundsDirty) this.syncBounds();
     return true;
   }
 
   dispose(): void {
     this.members.clear();
+    this.memberList.length = 0;
     this.resetOffsets();
     this.binding.row = null;
     delete this.mesh.userData[COPY_MERGED_GROUP_KEY];
@@ -368,17 +382,40 @@ export class CopyMergedGroup {
   }
 }
 
+interface RowState {
+  stamp: number;
+  key: string;
+  group: CopyMergedGroup | null;
+  eligible: boolean;
+  material: THREE.Material | null;
+  chunk: CopyGeometryChunk | null;
+  world: THREE.Matrix4;
+  worldIdentity: boolean;
+  sharedWorld: boolean;
+  firstPass: boolean;
+  bothPasses: boolean;
+  staticAll: boolean;
+  castShadow: boolean;
+  otherOnly: boolean;
+  receiveShadow: boolean;
+  layersMask: number;
+  side: THREE.Side;
+  renderOrder: number;
+}
+
 /** Manages all active {@link CopyMergedGroup}s for one culled-instance table. */
 export class CopyMergedDraws {
   private readonly byKey = new Map<string, CopyMergedGroup>();
+  private readonly groupList: CopyMergedGroup[] = [];
   private readonly byObject = new Map<THREE.Object3D, CopyMergedGroup>();
-  private readonly rowKey = new Map<CopyRow, string>();
+  private readonly rowState = new Map<CopyRow, RowState>();
   private readonly emitted: Record<CopyMergedPass, Set<CopyMergedGroup>> = {
     first: new Set(),
     second: new Set(),
     other: new Set(),
     static: new Set(),
   };
+  private syncStamp = 0;
   private issuedCount = 0;
 
   constructor(
@@ -390,7 +427,7 @@ export class CopyMergedDraws {
 
   /** Number of active merged group render objects. */
   get size(): number {
-    return this.byKey.size;
+    return this.groupList.length;
   }
 
   /** Total indirect offsets handed across passes during the current frame. */
@@ -411,8 +448,7 @@ export class CopyMergedDraws {
   beginPass(pass: CopyMergedPass, isRowListed?: (row: CopyRow, pass: CopyMergedPass) => boolean): void {
     this.emitted[pass].clear();
     if (this.mergedPath === 'first-instance' && this.getCollectOpts !== undefined) {
-      const base = this.getCollectOpts();
-      this.collectPassOffsets(pass, isRowListed !== undefined ? { ...base, isRowListed } : base);
+      this.collectPassOffsets(pass, this.getCollectOpts(), isRowListed);
     }
   }
 
@@ -429,7 +465,8 @@ export class CopyMergedDraws {
   /**
    * Synchronize group membership with the current frame's copy rows and any
    * static-only rows. On the `per-row` path, all groups are cleared so every
-   * row keeps its own render object.
+   * row keeps its own render object. Steady frames perform zero allocations
+   * and zero key-string formatting.
    */
   sync(
     frameRows: readonly CopyRow[],
@@ -440,50 +477,163 @@ export class CopyMergedDraws {
     },
   ): void {
     if (this.mergedPath !== 'first-instance') {
-      if (this.byKey.size > 0) this.clear();
+      if (this.groupList.length > 0) this.clear();
       return;
     }
 
-    const active = new Set<CopyRow>();
+    const stamp = (this.syncStamp = (this.syncStamp + 1) | 0);
     const syncRow = (row: CopyRow): void => {
-      if (active.has(row)) return;
-      active.add(row);
+      const mesh = row.mesh;
+      const chunk = row.poolLease?.chunk ?? null;
+      const mat = Array.isArray(mesh.material) ? null : mesh.material;
+      const eligible =
+        chunk !== null &&
+        mat !== null &&
+        row.depth === null &&
+        !isTransparentMaterial(mat) &&
+        mesh.userData[PAINT_STREAM_KEY] === undefined &&
+        mesh.userData[PAINT_COPIES_KEY] === undefined &&
+        ((mesh.userData[DECAL_LAYERS_KEY] as number | undefined) === undefined ||
+          (mesh.userData[DECAL_LAYERS_KEY] as number) === DECAL_LAYERS_ALL);
       const first = opts.firstPass(row);
       const both = opts.bothPasses(row);
-      const computed = copyMergedGroupKeyOf(row, first, both);
-      if (computed === null) {
-        this.detachRow(row);
+      const worldIdentity = row.sharedWorld && isIdentityMatrix(row.world);
+      const side = mat !== null ? mat.side : THREE.FrontSide;
+      const prev = this.rowState.get(row);
+      if (prev !== undefined) {
+        if (prev.stamp === stamp) return;
+        prev.stamp = stamp;
+        if (
+          prev.eligible === eligible &&
+          prev.material === mat &&
+          prev.chunk === chunk &&
+          prev.world === row.world &&
+          prev.worldIdentity === worldIdentity &&
+          prev.sharedWorld === row.sharedWorld &&
+          prev.firstPass === first &&
+          prev.bothPasses === both &&
+          prev.staticAll === row.staticAll &&
+          prev.castShadow === mesh.castShadow &&
+          prev.otherOnly === row.otherOnly &&
+          prev.receiveShadow === mesh.receiveShadow &&
+          prev.layersMask === mesh.layers.mask &&
+          prev.side === side &&
+          prev.renderOrder === mesh.renderOrder
+        ) {
+          return;
+        }
+      }
+
+      if (!eligible) {
+        if (prev !== undefined) {
+          if (prev.group !== null) this.detachFromGroup(row, prev);
+          prev.eligible = false;
+          prev.material = mat;
+          prev.chunk = chunk;
+          prev.world = row.world;
+          prev.worldIdentity = worldIdentity;
+          prev.sharedWorld = row.sharedWorld;
+          prev.firstPass = first;
+          prev.bothPasses = both;
+          prev.staticAll = row.staticAll;
+          prev.castShadow = mesh.castShadow;
+          prev.otherOnly = row.otherOnly;
+          prev.receiveShadow = mesh.receiveShadow;
+          prev.layersMask = mesh.layers.mask;
+          prev.side = side;
+          prev.renderOrder = mesh.renderOrder;
+        } else {
+          this.rowState.set(row, {
+            stamp,
+            key: '',
+            group: null,
+            eligible: false,
+            material: mat,
+            chunk,
+            world: row.world,
+            worldIdentity,
+            sharedWorld: row.sharedWorld,
+            firstPass: first,
+            bothPasses: both,
+            staticAll: row.staticAll,
+            castShadow: mesh.castShadow,
+            otherOnly: row.otherOnly,
+            receiveShadow: mesh.receiveShadow,
+            layersMask: mesh.layers.mask,
+            side,
+            renderOrder: mesh.renderOrder,
+          });
+        }
         return;
       }
-      const prevKey = this.rowKey.get(row);
-      if (prevKey === computed.key) return;
-      if (prevKey !== undefined) this.detachRow(row);
 
-      let group = this.byKey.get(computed.key);
-      if (group === undefined) {
-        group = new CopyMergedGroup(
-          computed.key,
-          computed.parts,
-          row.mesh.material as THREE.Material,
-          row.poolLease!.chunk,
-          row.world,
-          this.getPools,
-          this.mergedPath,
-        );
-        this.byKey.set(computed.key, group);
+      const computed = copyMergedGroupKeyOf(row, first, both);
+      if (computed === null) {
+        if (prev?.group !== null && prev !== undefined) this.detachFromGroup(row, prev);
+        return;
       }
+      if (prev !== undefined) {
+        if (prev.group !== null && prev.key !== computed.key) this.detachFromGroup(row, prev);
+        if (prev.group === null) {
+          const group = this.ensureGroup(computed.key, computed.parts, mat, chunk, row.world);
+          group.addMember(row);
+          prev.key = computed.key;
+          prev.group = group;
+          this.byObject.set(mesh, group);
+        }
+        prev.eligible = true;
+        prev.material = mat;
+        prev.chunk = chunk;
+        prev.world = row.world;
+        prev.worldIdentity = worldIdentity;
+        prev.sharedWorld = row.sharedWorld;
+        prev.firstPass = first;
+        prev.bothPasses = both;
+        prev.staticAll = row.staticAll;
+        prev.castShadow = mesh.castShadow;
+        prev.otherOnly = row.otherOnly;
+        prev.receiveShadow = mesh.receiveShadow;
+        prev.layersMask = mesh.layers.mask;
+        prev.side = side;
+        prev.renderOrder = mesh.renderOrder;
+        return;
+      }
+
+      const group = this.ensureGroup(computed.key, computed.parts, mat, chunk, row.world);
       group.addMember(row);
-      this.rowKey.set(row, computed.key);
-      this.byObject.set(row.mesh, group);
+      this.byObject.set(mesh, group);
+      this.rowState.set(row, {
+        stamp,
+        key: computed.key,
+        group,
+        eligible: true,
+        material: mat,
+        chunk,
+        world: row.world,
+        worldIdentity,
+        sharedWorld: row.sharedWorld,
+        firstPass: first,
+        bothPasses: both,
+        staticAll: row.staticAll,
+        castShadow: mesh.castShadow,
+        otherOnly: row.otherOnly,
+        receiveShadow: mesh.receiveShadow,
+        layersMask: mesh.layers.mask,
+        side,
+        renderOrder: mesh.renderOrder,
+      });
     };
 
-    for (const row of frameRows) syncRow(row);
-    if (opts.extraStaticRows !== undefined) {
-      for (const row of opts.extraStaticRows) syncRow(row);
+    for (let i = 0; i < frameRows.length; i += 1) syncRow(frameRows[i]!);
+    const extra = opts.extraStaticRows;
+    if (extra !== undefined) {
+      for (let i = 0; i < extra.length; i += 1) syncRow(extra[i]!);
     }
 
-    for (const row of [...this.rowKey.keys()]) {
-      if (!active.has(row)) this.detachRow(row);
+    for (const [row, state] of this.rowState) {
+      if (state.stamp === stamp) continue;
+      if (state.group !== null) this.detachFromGroup(row, state);
+      this.rowState.delete(row);
     }
   }
 
@@ -492,53 +642,95 @@ export class CopyMergedDraws {
    * current frame's listed rows (never allocating new arrays).
    */
   collectOffsets(opts: CopyMergedCollectOptions): void {
-    for (const pass of ['first', 'second', 'other', 'static'] as const) {
-      this.collectPassOffsets(pass, opts);
-    }
+    this.collectPassOffsets('first', opts, opts.isRowListed);
+    this.collectPassOffsets('second', opts, opts.isRowListed);
+    this.collectPassOffsets('other', opts, opts.isRowListed);
+    this.collectPassOffsets('static', opts, opts.isRowListed);
   }
 
   /**
    * Refill every group's `indirectOffset` array for one `pass` in place
    * (never allocating a new array).
    */
-  collectPassOffsets(pass: CopyMergedPass, opts: CopyMergedCollectOptions): void {
-    for (const group of this.byKey.values()) {
-      const list = group.offsets[pass];
+  collectPassOffsets(
+    pass: CopyMergedPass,
+    opts: CopyMergedCollectOptions,
+    filterOverride?: (row: CopyRow, pass: CopyMergedPass) => boolean,
+  ): void {
+    const groups = this.groupList;
+    const isRowListed = filterOverride ?? opts.isRowListed;
+    const ran = opts.ran;
+    const argsStrideBytes = opts.argsStride * 4;
+    const argsPassBytes = opts.argsPass * 4;
+    const argsOtherBytes = opts.argsOther * 4;
+    const ranLate = opts.ranLate;
+    const bothPasses = opts.bothPasses;
+    const staticOffsetFn = opts.staticArgsOffset;
+
+    if (pass === 'static') {
+      for (let g = 0; g < groups.length; g += 1) {
+        const group = groups[g]!;
+        const list = group.offsets.static;
+        list.length = 0;
+        const members = group.memberList;
+        for (let m = 0; m < members.length; m += 1) {
+          const row = members[m]!;
+          if (row.cap <= 0 || row.copies < 0 || !row.staticAll) continue;
+          if (isRowListed !== undefined && !isRowListed(row, 'static')) continue;
+          list.push(staticOffsetFn !== undefined ? staticOffsetFn(row.tableIndex) : row.tableIndex * STATIC_ARGS_STRIDE_BYTES);
+        }
+      }
+      return;
+    }
+
+    if (!ran) {
+      for (let g = 0; g < groups.length; g += 1) groups[g]!.offsets[pass].length = 0;
+      return;
+    }
+
+    if (pass === 'other') {
+      for (let g = 0; g < groups.length; g += 1) {
+        const group = groups[g]!;
+        const list = group.offsets.other;
+        list.length = 0;
+        const members = group.memberList;
+        for (let m = 0; m < members.length; m += 1) {
+          const row = members[m]!;
+          if (row.cap <= 0 || row.copies < 0 || row.row < 0) continue;
+          if (isRowListed !== undefined && !isRowListed(row, 'other')) continue;
+          list.push(row.row * argsStrideBytes + argsOtherBytes);
+        }
+      }
+      return;
+    }
+
+    if (pass === 'first') {
+      for (let g = 0; g < groups.length; g += 1) {
+        const group = groups[g]!;
+        const list = group.offsets.first;
+        list.length = 0;
+        const members = group.memberList;
+        for (let m = 0; m < members.length; m += 1) {
+          const row = members[m]!;
+          if (row.cap <= 0 || row.copies < 0 || row.row < 0 || row.otherOnly || !row.firstPass) continue;
+          if (isRowListed !== undefined && !isRowListed(row, 'first')) continue;
+          list.push(row.row * argsStrideBytes);
+        }
+      }
+      return;
+    }
+
+    for (let g = 0; g < groups.length; g += 1) {
+      const group = groups[g]!;
+      const list = group.offsets.second;
       list.length = 0;
-      for (const row of group.members) {
-        if (row.cap <= 0 || row.copies < 0) continue;
-
-        if (pass === 'static') {
-          if (row.staticAll && (opts.isRowListed === undefined || opts.isRowListed(row, 'static'))) {
-            list.push(opts.staticArgsOffset(row.tableIndex));
-          }
-          continue;
-        }
-
-        if (!opts.ran || row.row < 0) continue;
-
-        if (pass === 'other') {
-          if (opts.isRowListed === undefined || opts.isRowListed(row, 'other')) {
-            list.push((row.row * opts.argsStride + opts.argsOther) * 4);
-          }
-          continue;
-        }
-
-        if (row.otherOnly) continue;
-
-        if (pass === 'first') {
-          if (row.firstPass && (opts.isRowListed === undefined || opts.isRowListed(row, 'first'))) {
-            list.push(row.row * opts.argsStride * 4);
-          }
-          continue;
-        }
-
-        if ((!row.firstPass || opts.bothPasses(row)) && (opts.isRowListed === undefined || opts.isRowListed(row, 'second'))) {
-          const offset = opts.ranLate
-            ? (row.row * opts.argsStride + opts.argsPass) * 4
-            : row.row * opts.argsStride * 4;
-          list.push(offset);
-        }
+      const members = group.memberList;
+      for (let m = 0; m < members.length; m += 1) {
+        const row = members[m]!;
+        if (row.cap <= 0 || row.copies < 0 || row.row < 0 || row.otherOnly) continue;
+        if (row.firstPass && !bothPasses(row)) continue;
+        if (isRowListed !== undefined && !isRowListed(row, 'second')) continue;
+        list.push(ranLate ? row.row * argsStrideBytes + argsPassBytes : row.row * argsStrideBytes);
       }
     }
   }
@@ -585,10 +777,11 @@ export class CopyMergedDraws {
 
   /** Remove all groups and dispose their wrapper geometries. */
   clear(): void {
-    for (const group of this.byKey.values()) group.dispose();
+    for (let i = 0; i < this.groupList.length; i += 1) this.groupList[i]!.dispose();
+    this.groupList.length = 0;
     this.byKey.clear();
     this.byObject.clear();
-    this.rowKey.clear();
+    this.rowState.clear();
     this.emitted.first.clear();
     this.emitted.second.clear();
     this.emitted.other.clear();
@@ -600,16 +793,37 @@ export class CopyMergedDraws {
     this.clear();
   }
 
-  private detachRow(row: CopyRow): void {
-    const key = this.rowKey.get(row);
-    if (key === undefined) return;
-    this.rowKey.delete(row);
+  private ensureGroup(
+    key: string,
+    parts: CopyMergedGroupKey,
+    material: THREE.Material,
+    chunk: CopyGeometryChunk,
+    world: THREE.Matrix4,
+  ): CopyMergedGroup {
+    let group = this.byKey.get(key);
+    if (group === undefined) {
+      group = new CopyMergedGroup(key, parts, material, chunk, world, this.getPools, this.mergedPath);
+      this.byKey.set(key, group);
+      this.groupList.push(group);
+    }
+    return group;
+  }
+
+  private detachFromGroup(row: CopyRow, state: RowState): void {
+    const group = state.group;
+    state.group = null;
+    state.key = '';
+    if (group === null) return;
     this.byObject.delete(row.mesh);
-    const group = this.byKey.get(key);
-    if (group === undefined) return;
     group.removeMember(row);
     if (group.members.size === 0) {
-      this.byKey.delete(key);
+      this.byKey.delete(group.key);
+      const idx = this.groupList.indexOf(group);
+      if (idx >= 0) {
+        const last = this.groupList.length - 1;
+        if (idx !== last) this.groupList[idx] = this.groupList[last]!;
+        this.groupList.pop();
+      }
       group.dispose();
     }
   }

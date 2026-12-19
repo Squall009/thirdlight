@@ -412,11 +412,13 @@ describe('merged render objects', () => {
     expect(occ.mergedDraws.size).toBe(1);
     const group = [...occ.mergedDraws.groups()][0]!;
     const firstOffsetsRef = group.offsets.first;
+    occ.mergedDraws.beginPass('first');
     expect(firstOffsetsRef).toHaveLength(2);
 
     // Emptying mB leaves only mA in the group's offsets (same array identity).
     bDrawn = false;
     occ.update([], camera, undefined, view);
+    occ.mergedDraws.beginPass('first');
     expect(group.offsets.first).toBe(firstOffsetsRef);
     expect(group.offsets.first).toHaveLength(1);
 
@@ -489,11 +491,23 @@ describe('merged render objects', () => {
     const shareGroup = occ.mergedDraws.groupOfObject(mShareA)!;
     expect(occ.mergedDraws.groupOfObject(mShareB)).toBe(shareGroup);
     expect(occ.mergedDraws.groupOfObject(mOwn1)).not.toBe(shareGroup);
+    // Distinct materials sharing a layout share one pool chunk while keeping separate merged geometries.
+    const matC = new THREE.MeshStandardMaterial();
+    const mOtherMat = new THREE.Mesh(makeBoxGeo(5), matC);
+    const shareC: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes: [{ mesh: mOtherMat, group: 0, level: 0, near: false, staticAll: true }], world: originA };
+    occ.adoptCopies(makeSource({ count: 4, meshes: shareC.meshes as CopyRowsSource['meshes'], share: shareC, world: originA }));
+    occ.update([], camera, undefined, view);
+    const groupC = occ.mergedDraws.groupOfObject(mOtherMat)!;
+    expect(groupC).not.toBe(shareGroup);
+    expect(groupC.chunk).toBe(shareGroup.chunk);
+    expect(groupC.geometry).not.toBe(shareGroup.geometry);
+    expect(occ.diagnostics().copies.poolChunks).toBe(1);
 
-    // Adding a second own set under a different Matrix4 creates a 3rd group.
+    // Adding a second own set under a different Matrix4 creates a 4th group.
     occ.adoptCopies(makeSource({ count: 4, meshes: [{ mesh: mOwn2, group: 0, level: 0, near: false, staticAll: true }], world: ownWorld2 }));
     occ.update([], camera, undefined, view);
-    expect(occ.mergedDraws.size).toBe(3);
+    expect(occ.mergedDraws.size).toBe(4);
+    expect(occ.diagnostics().copies.poolChunks).toBe(1);
 
     occ.dispose();
   });

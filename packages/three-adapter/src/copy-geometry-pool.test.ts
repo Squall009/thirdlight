@@ -78,7 +78,7 @@ function makeHost(): CopyRowsHost {
 }
 
 describe('copy geometry pools', () => {
-  it('places 12 unique mesh levels once across 60 rows over 2 materials and 2 layouts (4 pools)', () => {
+  it('places 12 unique mesh levels once across 60 rows over 2 materials and 2 layouts (2 pools)', () => {
     const pools = new CopyGeometryPools({ chunkVertices: 256, chunkIndices: 512 });
     const matA = new THREE.MeshStandardMaterial();
     const matB = new THREE.MeshStandardMaterial();
@@ -96,15 +96,15 @@ describe('copy geometry pools', () => {
       }
     }
 
-    // 5 sets × 12 mesh levels = 60 row leases.
+    // 5 sets × 12 mesh levels = 60 row leases; layout-only pooling shares chunks across materials.
     const leases: CopyGeometryPoolLease[] = [];
     for (let set = 0; set < 5; set += 1) {
-      for (const e of entries) leases.push(pools.acquire(e.mat, e.geo));
+      for (const e of entries) leases.push(pools.acquire(e.geo));
     }
 
     const stats = pools.stats();
-    expect(stats.pools).toBe(4);
-    expect(stats.poolChunks).toBe(4);
+    expect(stats.pools).toBe(2);
+    expect(stats.poolChunks).toBe(2);
     expect(stats.poolTotalPlacements).toBe(12);
     expect(stats.poolLivePlacements).toBe(12);
     expect(stats.poolLiveRefs).toBe(60);
@@ -142,14 +142,13 @@ describe('copy geometry pools', () => {
 
   it('reuses freed ranges when the last user drops and coalesces adjacent free blocks', () => {
     const pools = new CopyGeometryPools({ chunkVertices: 16, chunkIndices: 36 });
-    const mat = new THREE.MeshStandardMaterial();
     const geoA = makeIndexedGeo(4, 6, { seed: 1 });
     const geoB = makeIndexedGeo(4, 6, { seed: 2 });
     const geoC = makeIndexedGeo(4, 6, { seed: 3 });
 
-    const leaseA = pools.acquire(mat, geoA);
-    const leaseB = pools.acquire(mat, geoB);
-    const leaseC = pools.acquire(mat, geoC);
+    const leaseA = pools.acquire(geoA);
+    const leaseB = pools.acquire(geoB);
+    const leaseC = pools.acquire(geoC);
     const freeFull = pools.stats().poolFree;
     expect(pools.stats().poolChunks).toBe(1);
 
@@ -161,7 +160,7 @@ describe('copy geometry pools', () => {
 
     // New mesh of 8 vertices and 12 indices must coalesce into [0,8) without allocating a second chunk.
     const geoBig = makeIndexedGeo(8, 12, { seed: 9 });
-    const leaseBig = pools.acquire(mat, geoBig);
+    const leaseBig = pools.acquire(geoBig);
     expect(pools.stats().poolChunks).toBe(1);
     expect(leaseBig.baseVertex).toBe(0);
     expect(leaseBig.firstIndex).toBe(0);
@@ -181,11 +180,10 @@ describe('copy geometry pools', () => {
 
   it('adds a new chunk on growth and uploads only the new mesh range', () => {
     const pools = new CopyGeometryPools({ chunkVertices: 8, chunkIndices: 12 });
-    const mat = new THREE.MeshStandardMaterial();
     const geo1 = makeIndexedGeo(6, 9, { seed: 1 });
     const geo2 = makeIndexedGeo(5, 6, { seed: 2 });
 
-    const lease1 = pools.acquire(mat, geo1);
+    const lease1 = pools.acquire(geo1);
     const chunk1 = lease1.chunk;
     const chunk1UploadsAfterFirst = chunk1.uploadCount;
     const flushed1: Array<{ chunk: unknown; range: CopyGeometryUploadRange }> = [];
@@ -194,7 +192,7 @@ describe('copy geometry pools', () => {
     expect(flushed1.every((f) => f.chunk === chunk1)).toBe(true);
 
     // Second mesh does not fit in chunk1 (6 + 5 > 8 vertices) -> grows by adding chunk2.
-    const lease2 = pools.acquire(mat, geo2);
+    const lease2 = pools.acquire(geo2);
     const chunk2 = lease2.chunk;
     expect(chunk2).not.toBe(chunk1);
     expect(pools.stats().poolChunks).toBe(2);
@@ -240,12 +238,11 @@ describe('copy geometry pools', () => {
 
   it('places an oversized mesh in a dedicated chunk of its own and disposes it when released', () => {
     const pools = new CopyGeometryPools({ chunkVertices: 8, chunkIndices: 12 });
-    const mat = new THREE.MeshStandardMaterial();
     const small = makeIndexedGeo(4, 6, { seed: 1 });
     const huge = makeIndexedGeo(20, 30, { seed: 2 });
 
-    const smallLease = pools.acquire(mat, small);
-    const hugeLease = pools.acquire(mat, huge);
+    const smallLease = pools.acquire(small);
+    const hugeLease = pools.acquire(huge);
     expect(hugeLease.chunk).not.toBe(smallLease.chunk);
     expect(hugeLease.chunk.dedicated).toBe(true);
     expect(hugeLease.chunk.vertexCapacity).toBe(20);
@@ -254,7 +251,7 @@ describe('copy geometry pools', () => {
 
     // Another small mesh fits in the standard chunk, not the dedicated one.
     const small2 = makeIndexedGeo(4, 6, { seed: 3 });
-    const small2Lease = pools.acquire(mat, small2);
+    const small2Lease = pools.acquire(small2);
     expect(small2Lease.chunk).toBe(smallLease.chunk);
     expect(small2Lease.baseVertex).toBe(4);
     expect(small2Lease.firstIndex).toBe(6);
@@ -269,7 +266,6 @@ describe('copy geometry pools', () => {
 
   it('separates Uint16, Uint32, non-indexed, normalized, and wind-marked layouts, and shares aliased buffers', () => {
     const pools = new CopyGeometryPools({ chunkVertices: 32, chunkIndices: 64 });
-    const mat = new THREE.MeshStandardMaterial();
     const g16 = makeIndexedGeo(4, 6);
     const g32 = makeIndexedGeo(4, 6, { uint32: true });
     const gNorm = makeIndexedGeo(4, 6, { normalizedNormal: true });
@@ -290,7 +286,7 @@ describe('copy geometry pools', () => {
     expect(windLayout.vertexBytes).toBe(baseLayout.vertexBytes);
     expect(windLayout.attributes.find((a) => a.name === WIND_STILL_ATTRIBUTE)?.aliasOf).toBe('position');
 
-    const leases = [g16, g32, gNorm, gNonIdx, gWind, gCopy].map((g) => pools.acquire(mat, g));
+    const leases = [g16, g32, gNorm, gNonIdx, gWind, gCopy].map((g) => pools.acquire(g));
     expect(pools.stats().pools).toBe(6);
 
     // Uint16 and Uint32 keep their exact index array types in their chunk geometries.
@@ -306,7 +302,6 @@ describe('copy geometry pools', () => {
 
   it('respects geometry drawRange and copies interleaved attributes', () => {
     const pools = new CopyGeometryPools({ chunkVertices: 16, chunkIndices: 32 });
-    const mat = new THREE.MeshStandardMaterial();
 
     const buf = new THREE.InterleavedBuffer(
       new Float32Array([
@@ -322,7 +317,7 @@ describe('copy geometry pools', () => {
     geo.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 2, 1, 0]), 1));
     geo.setDrawRange(3, 3);
 
-    const lease = pools.acquire(mat, geo);
+    const lease = pools.acquire(geo);
     expect(lease.firstIndex).toBe(3);
     expect(lease.indexCount).toBe(3);
     expect(lease.baseVertex).toBe(0);
@@ -344,9 +339,8 @@ describe('copy geometry pools', () => {
     expect(empty.poolFree).toBe(0);
     expect(empty.poolChunks).toBe(0);
 
-    const mat = new THREE.MeshStandardMaterial();
     const geo = makeIndexedGeo(4, 6);
-    const lease = table.geometryPools.acquire(mat, geo);
+    const lease = table.geometryPools.acquire(geo);
     const live = table.diagnostics();
     const expectedBytes = COPY_POOL_CHUNK_VERTICES * (3 * 4 + 3 * 4) + COPY_POOL_CHUNK_INDICES * 2;
     const usedBytes = 4 * (3 * 4 + 3 * 4) + 6 * 2;

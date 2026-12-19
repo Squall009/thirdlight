@@ -47,6 +47,8 @@ export const STATIC_ARGS_STRIDE = 5;
 /** Initial capacities (grown by doubling as rows and ranges arrive). */
 const FIRST_DRAW_ROWS = 64;
 const FIRST_RANGE_PLACES = 1024;
+/** Placeholder word count for `rangeToRow` when running the `per-row` path (never read by shaders). */
+const UNUSED_RANGE_PLACES = 4;
 /** Values apart that two writes of a frame may lie and still be uploaded as one range. */
 const SPAN_JOIN = 16;
 /** Ranges a frame uploads one by one at most (more: one range over them all). */
@@ -200,7 +202,7 @@ export class CopyDrawTable {
     this.drawsAttr = new StorageBufferAttribute(this.drawsU32, 1);
     this.drawsAttr.name = 'tl-copy-draws';
 
-    this.rangeU32 = new Uint32Array(this.rangeAlloc.size);
+    this.rangeU32 = new Uint32Array(mergedPath === 'first-instance' ? this.rangeAlloc.size : UNUSED_RANGE_PLACES);
     this.rangeU32.fill(NO_COPY_ROW);
     this.rangeAttr = new StorageBufferAttribute(this.rangeU32, 1);
     this.rangeAttr.name = 'tl-copy-range-to-row';
@@ -260,7 +262,7 @@ export class CopyDrawTable {
    */
   writeRow(index: number, w: CopyDrawWrite): number {
     const cap = Math.max(0, w.cap >>> 0);
-    const wantRange = w.placed && cap > 0;
+    const wantRange = this.mergedPath === 'first-instance' && w.placed && cap > 0;
     const rangeStart = wantRange ? this.ensureRange(index, cap) : this.releaseRange(index);
     const flags =
       (w.placed ? DRAW_FLAG_PLACED : 0) |
@@ -270,35 +272,38 @@ export class CopyDrawTable {
     const o = index * COPY_DRAW_STRIDE;
     const u = this.drawsU32;
     const f = this.drawsF32;
-    const putU = (off: number, v: number): void => {
-      const next = v >>> 0;
-      if (u[o + off] !== next) {
-        u[o + off] = next;
-        this.drawSpans.mark(o + off);
-      }
-    };
-    const putF = (off: number, v: number): void => {
-      const next = Math.fround(v);
-      if (f[o + off] !== next) {
-        f[o + off] = next;
-        this.drawSpans.mark(o + off);
-      }
-    };
+    const spans = this.drawSpans;
+    let v: number;
 
-    putU(DRAW_LIST_BASE, Math.max(0, w.listBase));
-    putU(DRAW_CAP, cap);
-    putU(DRAW_COPIES_FIRST, Math.max(0, w.copiesFirst));
-    putU(DRAW_STATE, Math.max(0, w.state));
-    putU(DRAW_OUTPUT, Math.max(0, w.output));
-    putU(DRAW_LEVEL, Math.max(0, w.level));
-    putU(DRAW_RANGE_START, rangeStart);
-    putU(DRAW_FLAGS, flags);
-    putF(DRAW_BEND, w.bend);
-    putF(DRAW_SHRINK_REACH, w.shrinkReach);
+    v = Math.max(0, w.listBase) >>> 0;
+    if (u[o + DRAW_LIST_BASE] !== v) { u[o + DRAW_LIST_BASE] = v; spans.mark(o + DRAW_LIST_BASE); }
+    v = cap >>> 0;
+    if (u[o + DRAW_CAP] !== v) { u[o + DRAW_CAP] = v; spans.mark(o + DRAW_CAP); }
+    v = Math.max(0, w.copiesFirst) >>> 0;
+    if (u[o + DRAW_COPIES_FIRST] !== v) { u[o + DRAW_COPIES_FIRST] = v; spans.mark(o + DRAW_COPIES_FIRST); }
+    v = Math.max(0, w.state) >>> 0;
+    if (u[o + DRAW_STATE] !== v) { u[o + DRAW_STATE] = v; spans.mark(o + DRAW_STATE); }
+    v = Math.max(0, w.output) >>> 0;
+    if (u[o + DRAW_OUTPUT] !== v) { u[o + DRAW_OUTPUT] = v; spans.mark(o + DRAW_OUTPUT); }
+    v = Math.max(0, w.level) >>> 0;
+    if (u[o + DRAW_LEVEL] !== v) { u[o + DRAW_LEVEL] = v; spans.mark(o + DRAW_LEVEL); }
+    v = rangeStart >>> 0;
+    if (u[o + DRAW_RANGE_START] !== v) { u[o + DRAW_RANGE_START] = v; spans.mark(o + DRAW_RANGE_START); }
+    v = flags >>> 0;
+    if (u[o + DRAW_FLAGS] !== v) { u[o + DRAW_FLAGS] = v; spans.mark(o + DRAW_FLAGS); }
+    v = Math.fround(w.bend);
+    if (f[o + DRAW_BEND] !== v) { f[o + DRAW_BEND] = v; spans.mark(o + DRAW_BEND); }
+    v = Math.fround(w.shrinkReach);
+    if (f[o + DRAW_SHRINK_REACH] !== v) { f[o + DRAW_SHRINK_REACH] = v; spans.mark(o + DRAW_SHRINK_REACH); }
     const loc = w.local.length >= 16 ? w.local : IDENTITY_ELEMENTS;
-    for (let i = 0; i < 16; i += 1) putF(DRAW_LOCAL + i, loc[i]!);
-    putU(DRAW_FIRST_INDEX, Math.max(0, w.firstIndex));
-    putU(DRAW_BASE_VERTEX, Math.max(0, w.baseVertex));
+    for (let i = 0; i < 16; i += 1) {
+      v = Math.fround(loc[i]!);
+      if (f[o + DRAW_LOCAL + i] !== v) { f[o + DRAW_LOCAL + i] = v; spans.mark(o + DRAW_LOCAL + i); }
+    }
+    v = Math.max(0, w.firstIndex) >>> 0;
+    if (u[o + DRAW_FIRST_INDEX] !== v) { u[o + DRAW_FIRST_INDEX] = v; spans.mark(o + DRAW_FIRST_INDEX); }
+    v = Math.max(0, w.baseVertex) >>> 0;
+    if (u[o + DRAW_BASE_VERTEX] !== v) { u[o + DRAW_BASE_VERTEX] = v; spans.mark(o + DRAW_BASE_VERTEX); }
 
     const staticInstances = w.placed && w.staticAll && cap > 0 ? cap : 0;
     const firstInstance = this.mergedPath === 'first-instance' ? rangeStart : 0;
@@ -320,23 +325,17 @@ export class CopyDrawTable {
     assertArgInstanceCount(instanceCount, cap, `static copy row ${index}`);
     const s = index * STATIC_ARGS_STRIDE;
     const a = this.staticU32;
-    const put = (off: number, v: number): void => {
-      const next = v >>> 0;
-      if (a[s + off] !== next) {
-        a[s + off] = next;
-        this.staticSpans.mark(s + off);
-      }
-    };
-    put(0, Math.max(0, count));
-    put(1, Math.max(0, instanceCount));
-    put(2, Math.max(0, first));
-    if (indexed) {
-      put(3, Math.max(0, baseVertex));
-      put(4, Math.max(0, firstInstance));
-    } else {
-      put(3, Math.max(0, firstInstance));
-      put(4, 0);
-    }
+    const spans = this.staticSpans;
+    const v0 = Math.max(0, count) >>> 0;
+    const v1 = Math.max(0, instanceCount) >>> 0;
+    const v2 = Math.max(0, first) >>> 0;
+    const v3 = (indexed ? Math.max(0, baseVertex) : Math.max(0, firstInstance)) >>> 0;
+    const v4 = (indexed ? Math.max(0, firstInstance) : 0) >>> 0;
+    if (a[s] !== v0) { a[s] = v0; spans.mark(s); }
+    if (a[s + 1] !== v1) { a[s + 1] = v1; spans.mark(s + 1); }
+    if (a[s + 2] !== v2) { a[s + 2] = v2; spans.mark(s + 2); }
+    if (a[s + 3] !== v3) { a[s + 3] = v3; spans.mark(s + 3); }
+    if (a[s + 4] !== v4) { a[s + 4] = v4; spans.mark(s + 4); }
   }
 
   /** Read back a row's table entry (plain snapshot). */

@@ -389,16 +389,29 @@ export class InstanceOcclusion implements InstanceCullerHost {
       draws: this.copyRows.drawTable.draws,
       rangeToRow: this.copyRows.drawTable.rangeToRow,
     };
-    const collectOpts = (): CopyMergedCollectOptions => ({
+    const collectOptsObj: {
+      argsStride: number;
+      argsPass: number;
+      argsOther: number;
+      ran: boolean;
+      ranEarly: boolean;
+      ranLate: boolean;
+      bothPasses: (row: CopyRow) => boolean;
+    } = {
       argsStride: ARGS_STRIDE,
       argsPass: ARGS_PASS,
       argsOther: ARGS_OTHER,
-      staticArgsOffset: (tableIndex) => self.copyRows.drawTable.staticArgsOffset(tableIndex),
-      ran: self.copyRows.ran,
-      ranEarly: self.ranEarly,
-      ranLate: self.ranLate,
+      ran: false,
+      ranEarly: false,
+      ranLate: false,
       bothPasses: (row) => self.bothPasses(row.mesh),
-    });
+    };
+    const collectOpts = (): CopyMergedCollectOptions => {
+      collectOptsObj.ran = self.copyRows.ran;
+      collectOptsObj.ranEarly = self.ranEarly;
+      collectOptsObj.ranLate = self.ranLate;
+      return collectOptsObj;
+    };
     this.mergedDraws = new CopyMergedDraws(
       () => {
         const db = self.copyRows.drawBuffers();
@@ -680,16 +693,6 @@ export class InstanceOcclusion implements InstanceCullerHost {
         firstPass: (row) => row.firstPass,
         bothPasses: (row) => this.bothPasses(row.mesh),
         extraStaticRows: scratchExtraStatic,
-      });
-      this.mergedDraws.collectOffsets({
-        argsStride: ARGS_STRIDE,
-        argsPass: ARGS_PASS,
-        argsOther: ARGS_OTHER,
-        staticArgsOffset: (tableIndex) => this.copyRows.drawTable.staticArgsOffset(tableIndex),
-        ran: this.copyRows.ran,
-        ranEarly: this.ranEarly,
-        ranLate: this.ranLate,
-        bothPasses: (row) => this.bothPasses(row.mesh),
       });
       scratchCopyRows.length = 0;
     } else if (this.mergedDraws.size > 0) {
