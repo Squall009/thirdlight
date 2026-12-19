@@ -389,7 +389,7 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 | 64.4 | done — `copy-merged-draws.ts` merged groups (full key, opt-outs, refilled `indirectOffset` arrays, `instanceCount >= 1`), pool leases wired into `copy-rows.ts`, `TwoPassFrame` hand-off, `mergedDraws`/`offsetsIssued` |
 | 64.5 | done — merged refresh rules, both shadow maps + atlas `other` pass, reader audits (picking/surface cache/decals/cover/scene assets), warmer keys, wind-mark pool relocation, docs (`voxel-engine.md` §6.6, checklist); GPU render unverified until 64.6 |
 | 64.6 | done — `rowMerge` on vs off alternated on `garner@r4058`: first render −2.23 ms (9.87 vs 12.10), static map −1.63 ms, page own −1.75 ms; pool 1 chunk / 2.88 MB; 639 groups / 795 rows |
-| 64.7 | done — `cached-shadow-shift.ts` + ping-pong `CachedShadowNode` shift in one `updateShadow` (1 clear, scissored strips, kept records, `mapShifted`), `staticShift=off\|check`, docs & checklist; fixed `frame.scene`/`frame.camera` restore + `worldBoxOf` on `InstancedBufferGeometry`/unculled meshes; `inStrip: 0`, A/B −0.50 ms `pageOwn` (`on` 20.75 vs `off` 21.25), `D1800` open (`aSky` overlap `shiftRunOff: 161`) |
+| 64.7 | done — `cached-shadow-shift.ts` + ping-pong `CachedShadowNode` shift (`staticShift=off\|check`), docs & checklist; fixed `frame.scene`/camera restore + `worldBoxOf`; `inStrip: 0`, A/B −0.50 ms `pageOwn` (`on` 20.75 vs `off` 21.25), `D1800` open |
 | 64.8 | done — low after pair (`new` vs `rowMerge=off&staticShift=off`) + medium walk (unverified on target hardware); `D1700`/`D1704`/`D1751` narrowed, `D1800` logged; TOP U15 answer in `docs/requests/top-reborn-client-2026-12-19.md` |
 
 ## 11. Results
