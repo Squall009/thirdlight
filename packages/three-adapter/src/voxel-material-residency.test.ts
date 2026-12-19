@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_TEXEL_DENSITY_BY_TIER, voxelPoolSlotEdge, voxelPoolSlots } from '@thirdlight/project-model';
 
-import { MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyUse } from './voxel-material-residency';
+import { materialDistances, MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyUse } from './voxel-material-residency';
 
 const CHUNK_M = 16;
 const MATERIALS = 512;
@@ -169,5 +169,25 @@ describe('voxel material residency', () => {
     expect(slots('low', 4)).toBe(16);
     expect(slots('low', 1, 40)).toBe(40);
     expect(voxelPoolSlots(VOXEL_MATERIAL_POOL_BYTES_BY_TIER.low, 512, 1, 256)).toBe(256);
+  });
+
+  it('produces identical rankings, places and plans when sharing material distances across residencies', () => {
+    const uses = stripUses(32, 96);
+    const eye = [32, 4, -8];
+    const velocity = [150, 0, 12];
+    const direct = pool(32, { inFlight: 8 });
+    const shared = pool(32, { inFlight: 8 });
+    const mats = materialDistances(eye, velocity, RESIDENCY_DEFAULTS.lookAheadSeconds, uses);
+    const directRank = direct.ranking(eye, velocity, uses, setsOf);
+    const sharedRank = shared.rankFromMaterials(mats, setsOf);
+    expect([...sharedRank.entries()].sort((a, b) => a[0] - b[0])).toEqual([...directRank.entries()].sort((a, b) => a[0] - b[0]));
+    for (const set of directRank.keys()) expect(shared.placeOf(set)).toEqual(direct.placeOf(set));
+    const pDirect = direct.update(eye, velocity, uses, setsOf, 0);
+    const pShared = shared.updateFromMaterials(mats, setsOf, 0);
+    expect(pShared).toEqual(pDirect);
+    expect(shared.stats).toEqual(direct.stats);
+    const ranked = pool(32, { inFlight: 8 });
+    expect(ranked.updateRanked(ranked.rankFromMaterials(mats, setsOf), 0)).toEqual(pDirect);
+    expect(ranked.stats).toEqual(direct.stats);
   });
 });

@@ -79,6 +79,53 @@ interface SlotState {
   ready: boolean;
 }
 
+/** Each unique material's shortest distance to the eye's look-ahead path, and the use that gave it. */
+export interface MaterialDistances {
+  readonly distances: Map<number, number>;
+  readonly uses: Map<number, ResidencyUse>;
+}
+
+/**
+ * Computes each unique material's shortest distance (metres) from the eye's path along `velocity` over
+ * `lookAheadSeconds` in one pass, so multiple map residencies over the same uses do not re-walk every chunk.
+ */
+export function materialDistances(eye: readonly number[], velocity: readonly number[], lookAheadSeconds: number, uses: Iterable<ResidencyUse>): MaterialDistances {
+  const ex = eye[0]!;
+  const ey = eye[1]!;
+  const ez = eye[2]!;
+  const sx = (velocity[0] ?? 0) * lookAheadSeconds;
+  const sy = (velocity[1] ?? 0) * lookAheadSeconds;
+  const sz = (velocity[2] ?? 0) * lookAheadSeconds;
+  const len2 = sx * sx + sy * sy + sz * sz;
+  const distances = new Map<number, number>();
+  const nearest = new Map<number, ResidencyUse>();
+  for (const u of uses) {
+    const rx = u.x - ex;
+    const ry = u.y - ey;
+    const rz = u.z - ez;
+    let dx = rx;
+    let dy = ry;
+    let dz = rz;
+    if (len2 !== 0) {
+      const t = Math.max(0, Math.min(1, (rx * sx + ry * sy + rz * sz) / len2));
+      dx -= sx * t;
+      dy -= sy * t;
+      dz -= sz * t;
+    }
+    const d = Math.max(0, Math.sqrt(dx * dx + dy * dy + dz * dz) - u.radius);
+    const mats = u.materials;
+    for (let i = 0; i < mats.length; i++) {
+      const m = mats[i]!;
+      const was = distances.get(m);
+      if (was === undefined || d < was) {
+        distances.set(m, d);
+        nearest.set(m, u);
+      }
+    }
+  }
+  return { distances, uses: nearest };
+}
+
 export class MaterialResidency {
   private readonly slots: (SlotState | null)[];
   /** The slot of each set given one (loading or resident). */
@@ -93,8 +140,8 @@ export class MaterialResidency {
   private nearNow: readonly number[] = [];
   private orderNow: readonly number[] = [];
   private wantedNow: ReadonlySet<number> = new Set();
-  /** Each set's nearest use's centre at the last update (where its writes rank by need), and its rank (metres). */
-  private placesNow = new Map<number, readonly number[]>();
+  /** Each set's nearest use at the last update (where its writes rank by need), and its rank (metres). */
+  private placesNow = new Map<number, ResidencyUse>();
   private distancesNow: ReadonlyMap<number, number> = new Map();
   private loads = 0;
   private loadedCount = 0;
@@ -130,7 +177,8 @@ export class MaterialResidency {
 
   /** The centre (metres) of the use that ranked a set at the last update (null: no use held it). */
   placeOf(set: number): readonly number[] | null {
-    return this.placesNow.get(set) ?? null;
+    const u = this.placesNow.get(set);
+    return u === undefined ? null : [u.x, u.y, u.z];
   }
 
   /** Metres from the eye's path to a set's nearest use at the last update (null: no use held it). */
@@ -171,9 +219,18 @@ export class MaterialResidency {
    * and a load is never given a slot past them; those sets are among the evicted.
    */
   update(eye: readonly number[], velocity: readonly number[], uses: Iterable<ResidencyUse>, setsOf: (material: number) => readonly number[], now: number, limit = Infinity, release = false): ResidencyPlan {
+    return this.updateFromMaterials(materialDistances(eye, velocity, this.opts.lookAheadSeconds, uses), setsOf, now, limit, release);
+  }
+
+  /** One update from precomputed per-material distances (see {@link materialDistances}). */
+  updateFromMaterials(mats: MaterialDistances, setsOf: (material: number) => readonly number[], now: number, limit = Infinity, release = false): ResidencyPlan {
+    return this.updateRanked(this.rankFromMaterials(mats, setsOf), now, limit, release);
+  }
+
+  /** One update applying a rank map produced by {@link ranking} or {@link rankFromMaterials} on this residency. */
+  updateRanked(rank: ReadonlyMap<number, number>, now: number, limit = Infinity, release = false): ResidencyPlan {
     this.updates++;
     const o = this.opts;
-    const rank = this.ranking(eye, velocity, uses, setsOf);
     this.distancesNow = rank;
     const order = [...rank].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
     const wanted = order.slice(0, Math.min(this.slots.length, limit)).map(([set]) => set);
@@ -265,24 +322,24 @@ export class MaterialResidency {
    * over the look-ahead. Where the sets' writes rank by need is kept with it.
    */
   ranking(eye: readonly number[], velocity: readonly number[], uses: Iterable<ResidencyUse>, setsOf: (material: number) => readonly number[]): Map<number, number> {
-    const ahead = [0, 1, 2].map((i) => eye[i]! + (velocity[i] ?? 0) * this.opts.lookAheadSeconds);
+    return this.rankFromMaterials(materialDistances(eye, velocity, this.opts.lookAheadSeconds, uses), setsOf);
+  }
+
+  /** Each set's rank from precomputed per-material distances (see {@link materialDistances}). */
+  rankFromMaterials(mats: MaterialDistances, setsOf: (material: number) => readonly number[]): Map<number, number> {
     const rank = new Map<number, number>();
-    const places = new Map<number, readonly number[]>();
-    // The distance from the path the eye travels in the look-ahead (the segment from the eye to where it will be).
-    const seg = [ahead[0]! - eye[0]!, ahead[1]! - eye[1]!, ahead[2]! - eye[2]!];
-    const len2 = seg[0]! * seg[0]! + seg[1]! * seg[1]! + seg[2]! * seg[2]!;
-    for (const u of uses) {
-      const rel = [u.x - eye[0]!, u.y - eye[1]!, u.z - eye[2]!];
-      const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, (rel[0]! * seg[0]! + rel[1]! * seg[1]! + rel[2]! * seg[2]!) / len2));
-      const d = Math.max(0, Math.hypot(rel[0]! - seg[0]! * t, rel[1]! - seg[1]! * t, rel[2]! - seg[2]! * t) - u.radius);
-      for (let i = 0; i < u.materials.length; i++) {
-        for (const set of setsOf(u.materials[i]!)) {
-          if (set < 0) continue;
-          const was = rank.get(set);
-          if (was === undefined || d < was) {
-            rank.set(set, d);
-            places.set(set, [u.x, u.y, u.z]);
-          }
+    const places = new Map<number, ResidencyUse>();
+    for (const [m, d] of mats.distances) {
+      const sets = setsOf(m);
+      if (sets.length === 0) continue;
+      const u = mats.uses.get(m)!;
+      for (let i = 0; i < sets.length; i++) {
+        const set = sets[i]!;
+        if (set < 0) continue;
+        const was = rank.get(set);
+        if (was === undefined || d < was) {
+          rank.set(set, d);
+          places.set(set, u);
         }
       }
     }

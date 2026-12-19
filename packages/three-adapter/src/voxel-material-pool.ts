@@ -69,7 +69,7 @@ import type { LevelCopyRenderer } from './region-texture';
 import { VoxelMapPool } from './voxel-map-pool';
 import { MaterialWrites, VOXEL_TAIL_EDGE, type BandResult, type MaterialWrite } from './voxel-material-writes';
 import { MaterialClasses, slotBytesAt, VOXEL_POOL_MAX_LAYERS, VOXEL_QUARTER_LEVELS, type ClassRoom } from './voxel-material-levels';
-import { MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
+import { materialDistances, MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
 import { MAP_FILE_UNLISTED, openFile, slotFileEdge, slotFilePlan, subsetOf, type DecodedLevels, type OpenFile, type SlotFilePlan, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
 import { VOXEL_LAYER_NO_HEIGHT, VOXEL_SLOT_STRIDE, type VoxelArrayId } from './voxel-surface-sets';
 
@@ -198,6 +198,8 @@ class MapState {
   readonly refused = new Map<number, SlotFileRefusal>();
   /** By texture key, the voxel ids naming it for this map (whose table values follow its slot). */
   readonly users = new Map<number, number[]>();
+  /** By voxel id, its non-refused texture keys for this map (rebuilt in {@link index}, updated in {@link excludeKey}). */
+  private readonly keysByMaterial = new Map<number, number[]>();
   readonly loads = new Map<number, Load>();
   residency: MaterialResidency;
   pool: VoxelMapPool;
@@ -291,7 +293,9 @@ class MapState {
   /** The voxel ids naming each texture for this map, from the records' sets. */
   index(faces: ReadonlyMap<number, VoxelMaterialFaces>): void {
     this.users.clear();
+    this.keysByMaterial.clear();
     for (const [m, f] of faces) {
+      let keys: number[] | undefined;
       for (const set of f) {
         const t = set?.[this.map];
         if (t === undefined) continue;
@@ -299,7 +303,27 @@ class MapState {
         const list = this.users.get(k);
         if (list === undefined) this.users.set(k, [m]);
         else if (!list.includes(m)) list.push(m);
+        if (this.refused.has(k)) continue;
+        if (keys === undefined) {
+          keys = [k];
+          this.keysByMaterial.set(m, keys);
+        } else if (!keys.includes(k)) keys.push(k);
       }
+    }
+  }
+
+  /** Cached non-refused texture keys for a material on this map. */
+  keysFor(material: number): readonly number[] {
+    return this.keysByMaterial.get(material) ?? EMPTY_KEYS;
+  }
+
+  /** Drops a newly refused key from every material's cached list so hot ranking stays allocation-free. */
+  excludeKey(key: number): void {
+    for (const m of this.users.get(key) ?? EMPTY_KEYS) {
+      const keys = this.keysByMaterial.get(m);
+      if (keys === undefined) continue;
+      const i = keys.indexOf(key);
+      if (i >= 0) keys.splice(i, 1);
     }
   }
 
@@ -329,6 +353,7 @@ class MapState {
 
 /** Ms of the recent-uploads window (uploads a second). */
 const UPLOAD_WINDOW_MS = 1000;
+const EMPTY_KEYS: readonly number[] = [];
 
 export class VoxelMaterialPool {
   /** The full class's arrays, a map each, and the quarter albedo's; all four in {@link states}. */
@@ -674,8 +699,9 @@ export class VoxelMaterialPool {
     if (this.held) return;
     const q = this.quarter;
     const near = this.opts.nearMetres;
-    // The albedos the drawn chunks use, ranked; each one's class planned under the memory (voxel-material-levels.ts).
-    const rank = q.residency.ranking(eye, velocity, uses, (m) => this.keysOf(q, m));
+    // Each unique material's distance to the eye's path, computed once and shared across all four map residencies.
+    const mats = materialDistances(eye, velocity, q.residency.opts.lookAheadSeconds, uses);
+    const rank = q.residency.rankFromMaterials(mats, (m) => q.keysFor(m));
     this.order = [...rank].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
     this.classes.plan(this.order.map(([key, distance]) => ({ key, distance })), this.room());
     this.overflow = this.order.filter(([k, d]) => d <= near && this.classes.classOf(k) === 'mean').length;
@@ -683,7 +709,13 @@ export class VoxelMaterialPool {
     for (const s of this.states) {
       this.letStalled(s, now);
       const count = s === q ? this.classes.quarterCount : this.classes.fullCount;
-      const plan = s.residency.update(eye, velocity, uses, (m) => this.planned(s, m), now, count, true);
+      let plan;
+      if (s === q) {
+        for (const k of rank.keys()) if (this.classes.classOf(k) === 'mean') rank.delete(k);
+        plan = s.residency.updateRanked(rank, now, count, true);
+      } else {
+        plan = s.residency.updateFromMaterials(mats, (m) => this.planned(s, m), now, count, true);
+      }
       // Each array may hold its class's planned slots (never fewer than its layers): the classes' memory together. A
       // slot held past that count (a lower one freed by a refusal or a demotion) still gets its layer: an array made
       // or grown now never leaves a held slot outside it.
@@ -701,7 +733,7 @@ export class VoxelMaterialPool {
     }
     // The means the drawn materials name are read before every other waiting, nearest first (the albedos' ranking).
     if (this.means.waiting > 0) {
-      this.means.ask(this.pairsOf(new Set(uses.flatMap((u) => Array.from(u.materials)))), now);
+      this.means.ask(this.pairsOf(mats.distances.keys()), now);
       this.means.rank(this.order.map(([k]) => q.ids[k]!), now);
     }
     if (renderer !== null) {
@@ -805,20 +837,6 @@ export class VoxelMaterialPool {
     };
   }
 
-  /** The keys of a material's textures of one map (refused ones left out: they never ask for a slot again). */
-  private keysOf(s: MapState, material: number): readonly number[] {
-    const f = this.faces.get(material);
-    if (f === undefined) return [];
-    const out: number[] = [];
-    for (const set of f) {
-      const t = set?.[s.map];
-      if (t === undefined) continue;
-      const k = s.key(t);
-      if (!s.refused.has(k) && !out.includes(k)) out.push(k);
-    }
-    return out;
-  }
-
   /**
    * The keys of a material's textures an array holds by the class plan: the quarter array its albedos planned any
    * class, a full array the textures of the sides whose albedo is planned the full class (a side with no albedo draws
@@ -826,7 +844,7 @@ export class VoxelMaterialPool {
    */
   private planned(s: MapState, material: number): readonly number[] {
     const f = this.faces.get(material);
-    if (f === undefined) return [];
+    if (f === undefined) return EMPTY_KEYS;
     const q = this.quarter;
     const out: number[] = [];
     for (const set of f) {
@@ -853,6 +871,7 @@ export class VoxelMaterialPool {
     if (s.loads.get(slot)?.key !== key) return;
     this.drop(s, slot);
     s.refused.set(key, reason);
+    s.excludeKey(key);
     s.residency.failed(key, slot, this.now);
     this.mark(s, key);
   }
