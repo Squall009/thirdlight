@@ -74,6 +74,20 @@ Outputs:
 
 - `value` (string)
 
+<a id="graph-behavior--app"></a>
+## App
+
+- Can quit (`api.app.canQuit`): True only on a desktop build outside Play.
+
+<a id="node-behavior--api-app-can-quit"></a>
+### Can quit (`api.app.canQuit`)
+
+True only on a desktop build outside Play.
+
+Outputs:
+
+- `value` (boolean)
+
 <a id="graph-behavior--lighting"></a>
 ## Lighting
 

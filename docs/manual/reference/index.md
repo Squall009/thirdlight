@@ -48,13 +48,13 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 3, from Overlap circle (`api.physics.overlapCircle`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Timers, Signals, Messages, Game |
 | [Graph: Visual script (part 4, from Set visible (`api.game.setVisible`))](graph-behavior-4.md) | Health, Patrol, Hitbox, Collectible, Character, Look, Audio, Effects, Decals, Save, Splines, Voxels |
 | [Graph: Visual script (part 5, from Camera)](graph-behavior-5.md) | Camera, Sockets, Materials, Parts, Saves, Assets, UI, Stats |
-| [Graph: Visual script (part 6, from Stats audio (`api.stats.audio`))](graph-behavior-6.md) | Display, System, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 6, from Stats audio (`api.stats.audio`))](graph-behavior-6.md) | Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 25 sections |
-| [Graph: Script function (part 3, from UI)](graph-behavior-function-3.md) | UI, Stats, Display, System, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Script function (part 3, from UI)](graph-behavior-function-3.md) | 13 sections |
 | [Graph: Shared script function (part 1, from Shared script function)](graph-behavior-library-1.md) | 21 sections |
 | [Graph: Shared script function (part 2, from Input)](graph-behavior-library-2.md) | 25 sections |
-| [Graph: Shared script function (part 3, from Stats)](graph-behavior-library-3.md) | Stats, Display, System, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Shared script function (part 3, from Stats)](graph-behavior-library-3.md) | Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Material graph](graph-material.md) | Material graph, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions, Output |
 | [Graph: Material function](graph-material-function.md) | Material function, Interface, Inputs, Lighting, Maths, Vectors, Textures, Utility, Functions |
 | [Graph: Particle system](graph-effect.md) | Particle system, Contexts, Spawn, Position, Initialize, Forces, Collision, Over life, Kill, Output, Values, Maths |

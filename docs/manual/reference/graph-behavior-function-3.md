@@ -52,6 +52,11 @@ The Script function node catalogue: port types, then each category's nodes with 
 - [Browser](graph-behavior-6.md#node-behavior--api-system-browser) (`api.system.browser`, as in `behavior`): `'Chrome'`, `'Firefox'`, `'Safari'`, `'Edge'`, `'desktop'` (the desktop build) or `'other'`.
 - [Operating system](graph-behavior-6.md#node-behavior--api-system-os) (`api.system.os`, as in `behavior`): `'Windows'`, `'macOS'`, `'Linux'`, `'Android'`, `'iOS'` or `'other'`.
 
+<a id="graph-behavior-function--app"></a>
+## App
+
+- [Can quit](graph-behavior-6.md#node-behavior--api-app-can-quit) (`api.app.canQuit`, as in `behavior`): True only on a desktop build outside Play.
+
 <a id="graph-behavior-function--lighting"></a>
 ## Lighting
 

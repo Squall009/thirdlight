@@ -418,7 +418,7 @@ export interface BehaviorApp {
    * saves settle. Calling it again in the same run returns `{ ok: true }` and
    * adds no second request. Outside a desktop build it records nothing and
    * returns `{ ok: false, code: 'cannot_quit' }`.
-   * @graphNode Quit application
+   * @graphNode skip returns an ok/code union that has no graph type yet
    */
   quit(): AppQuitResult;
 }
