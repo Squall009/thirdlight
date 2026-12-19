@@ -1,5 +1,5 @@
 /**
- * `--tl-cpu-profile` (with `--tl-capture` only): a V8 CPU profile of the game's page beside each capture, to read
+ * `--tl-cpu-profile` (with `--tl-capture` only): a V8 CPU profile of the game's page beside the first capture (or every capture with `=repeat`), to read
  * what the page's frame spends its time on below the engine's own spans (three's render, the browser's calls).
  *
  * The shell attaches Electron's debugger to the game window's page and to nothing else, and uses the `Profiler`
@@ -7,8 +7,8 @@
  * Sampling every millisecond: a minute is 60,000 samples, plenty, and coarser sampling costs the frame less. The
  * capture's download drives it: when a capture is saved the profile so far is stopped, written under the shell's own
  * name with the capture's time (`thirdlight-cpu-<time>.cpuprofile`, a pair with `thirdlight-profile-<time>.json`)
- * into the same folder, and the next one starts; so the stall of writing falls in the interval the page already
- * marks as the capture's. Writing is asynchronous. A failed attach, DevTools opening (one client at a time), the
+ * into the same folder. Starting the profiler on a busy page can freeze it for hundreds of milliseconds,
+ * so only an explicit repeat request starts another window. Writing is asynchronous. A failed attach, DevTools opening (one client at a time), the
  * window closing and quitting each end it with a log line; the game runs on. The file opens in Chrome's DevTools
  * (Performance, Load profile); an export's bundles are minified, so it is read against the same build's maps.
  */
@@ -39,7 +39,7 @@ export function cpuProfileNameFor(captureName: string): string | null {
 }
 
 export interface CpuProfiles {
-  /** A capture was saved under `captureName`: write the profile so far beside it and start the next. */
+  /** A capture was saved under `captureName`: write the profile so far beside it (and start the next only with `repeat`). */
   captured(captureName: string): Promise<void>;
   /** End profiling (the window closing, quitting): nothing more is written. */
   end(why: string): void;
@@ -50,9 +50,9 @@ export interface CpuProfiles {
 
 /**
  * Starts profiling the game's page through `dbg` (the game window's `webContents.debugger`), writing each profile
- * into `<userData>/captures/`. `write` is the file write (the test's may fail).
+ * into `<userData>/captures/`.
  */
-export function startCpuProfiles(dbg: ProfilerDebugger, userData: string, log: (line: string) => void, write: (path: string, text: string) => Promise<void> = (p, t) => writeFile(p, t)): CpuProfiles {
+export function startCpuProfiles(dbg: ProfilerDebugger, userData: string, log: (line: string) => void, repeat = false): CpuProfiles {
   const dir = join(userData, CAPTURES_DIR);
   let running = false;
   let written = 0;
@@ -98,16 +98,18 @@ export function startCpuProfiles(dbg: ProfilerDebugger, userData: string, log: (
       try {
         const r = (await send('Profiler.stop')) as { profile?: unknown } | undefined;
         if (ended) return;
-        await begin();
+        if (repeat) await begin();
+        else end('first capture complete');
         if (r?.profile === undefined) return;
         const path = join(dir, name);
-        await write(path, JSON.stringify(r.profile));
+        await writeFile(path, JSON.stringify(r.profile));
         written += 1;
         log(`cpu profile saved: ${path}`);
         for (const n of pruneCaptures(dir)) log(`deleted (keeping the newest of each kind): ${n}`);
       } catch (e) {
         log(`cpu profile: not written (${e instanceof Error ? e.message : String(e)})`);
-        if (!ended && !running) await begin().catch(() => end('could not start again'));
+        if (!repeat) end('capture failed');
+        else if (!ended && !running) await begin().catch(() => end('could not start again'));
       }
     },
     end,

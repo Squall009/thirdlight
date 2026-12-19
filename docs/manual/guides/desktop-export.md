@@ -142,7 +142,8 @@ These switches belong to the game itself:
 - `--tl-capture=60` writes a profile capture every 60 seconds
   ([Taking a capture](#taking-a-capture)).
 - `--tl-cpu-profile` (with `--tl-capture` only) writes a CPU profile of
-  the game's page beside each capture.
+  the game's page beside the first capture (pass `--tl-cpu-profile=repeat`
+  to profile every capture window).
 - `--tl-trace=20` records one browser trace window (10 to 30 seconds),
   30 seconds after the game loaded.
 - `--tl-page=<name>=<value>` passes a page flag for a comparison:
@@ -182,10 +183,12 @@ user-data folder, under `captures`:
 The game keeps the newest 30 and deletes older ones, so a game left
 running does not fill the disk.
 
-With `--tl-cpu-profile` beside it, each capture gets a CPU profile of the
-game's page over the same minute, `thirdlight-cpu-<the capture's date and
+With `--tl-cpu-profile` beside it, the first capture gets a CPU profile of the
+game's page over that window, `thirdlight-cpu-<the capture's date and
 time>.cpuprofile` (sampled every millisecond; it costs the frame a little,
-so a capture taken with it is not compared with one taken without). Open it
+so a capture taken with it is not compared with one taken without). After the
+first capture the shell detaches the profiler so restarting it does not stall a
+busy page; pass `--tl-cpu-profile=repeat` to profile every capture window. Open it
 in Chrome's DevTools (**Performance**, **Load profile**). The game attaches
 Chromium's debugger to its own page for it, with nothing but the profiler;
 opening DevTools (F12 in a debug build) ends it. With `--tl-trace=<seconds>`

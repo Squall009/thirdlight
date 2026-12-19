@@ -83,6 +83,10 @@ describe('switches: the Chromium switches a desktop build starts with', () => {
 
   it('--tl-cpu-profile only with --tl-capture; --tl-trace takes 10 to 30 seconds', () => {
     expect(planSwitches('linux', '--tl-capture=60\n--tl-cpu-profile\n', none)).toMatchObject({ cpuProfile: true, problems: [] });
+    const repeat = '--tl-capture=60\n--tl-cpu-profile=repeat';
+    expect(planSwitches('win32', repeat, none).cpuProfile).toBe('repeat');
+    expect(planSwitches('win32', repeat, (name) => name === 'tl-cpu-profile').cpuProfile).toBe(true);
+    expect(planSwitches('win32', repeat + 'x', none).cpuProfile).toBe(false);
     const alone = planSwitches('linux', '--tl-cpu-profile\n', none);
     expect(alone.cpuProfile).toBe(false);
     expect(alone.problems).toEqual(['--tl-cpu-profile needs --tl-capture; no CPU profile']);

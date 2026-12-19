@@ -22,7 +22,7 @@ export const FLAG_NO_DEFAULT_GPU = 'tl-no-default-gpu-flags';
 export const FLAG_GPU_INFO = 'tl-gpu-info';
 /** `--tl-capture=<seconds>`: the game writes a profile capture every window into the captures folder. */
 export const FLAG_CAPTURE = 'tl-capture';
-/** `--tl-cpu-profile` (with `--tl-capture` only): a CPU profile of the game's page beside each capture. */
+/** `--tl-cpu-profile` (with `--tl-capture` only): the first window, or all windows with =repeat. */
 export const FLAG_CPU_PROFILE = 'tl-cpu-profile';
 /** `--tl-trace=<seconds>`: one browser trace window of that length, once a run. */
 export const FLAG_TRACE = 'tl-trace';
@@ -64,8 +64,8 @@ export interface SwitchPlan {
   readonly gpuInfo: boolean;
   /** `--tl-capture`'s window in seconds (null: no captures). */
   readonly capture: number | null;
-  /** `--tl-cpu-profile` with captures on: a CPU profile beside each capture. */
-  readonly cpuProfile: boolean;
+  /** `--tl-cpu-profile` with captures on: one window by default. */
+  readonly cpuProfile: boolean | 'repeat';
   /** `--tl-trace`'s window in seconds (null: no trace). */
   readonly trace: number | null;
   /** Page flags for the game's URL, in order (each from the shared list; a name given twice keeps its last value). */
@@ -84,7 +84,9 @@ export function planSwitches(platform: string, flagsText: string, hasSwitch: (na
   const isShellFlag = (name: string): boolean => flags.switches.some((s) => s.name === name) || hasSwitch(name);
   const gpuInfo = isShellFlag(FLAG_GPU_INFO);
   const capture = captureOf(flags.switches, hasSwitch, switchValue, problems);
-  const cpuProfile = isShellFlag(FLAG_CPU_PROFILE) && capture !== null;
+  const cpuValue = valuesOf(FLAG_CPU_PROFILE, flags.switches, hasSwitch, switchValue).at(-1);
+  const cpuProfile = capture !== null && (cpuValue === 'repeat' ? 'repeat' : cpuValue === '');
+  if (cpuValue && cpuValue !== 'repeat') problems.push(`--${FLAG_CPU_PROFILE} accepts only =repeat or no value; no CPU profile`);
   if (isShellFlag(FLAG_CPU_PROFILE) && capture === null) problems.push(`--${FLAG_CPU_PROFILE} needs --${FLAG_CAPTURE}; no CPU profile`);
   const trace = traceOf(flags.switches, hasSwitch, switchValue, problems);
   const page = pageFlagsOf(flags.switches, hasSwitch, switchValue, problems);

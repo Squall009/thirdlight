@@ -64,11 +64,27 @@ const at = (minute: number): string => profileCaptureFileNameAt(new Date(Date.UT
 const BLOB = `blob:${GAME_SCHEME}://${GAME_HOST}/5b1c7e2a-0000-4000-8000-000000000000`;
 
 describe('the shell\'s CPU profile beside each capture', () => {
+  it('saves one window and detaches by default, with no profiler restart on later captures', async () => {
+    const userData = tempDir();
+    mkdirSync(join(userData, CAPTURES_DIR), { recursive: true });
+    const dbg = fakeDebugger();
+    const p = startCpuProfiles(dbg, userData, () => undefined);
+    await settle();
+    await p.captured('unrelated.json');
+    await p.captured(at(1));
+    await p.captured(at(2));
+    expect(readdirSync(join(userData, CAPTURES_DIR))).toEqual([cpuProfileNameFor(at(1))]);
+    expect(dbg.sent.filter((m) => m === 'Profiler.start' || m === 'Profiler.stop')).toEqual(['Profiler.start', 'Profiler.stop']);
+    expect(dbg.isAttached()).toBe(false);
+    expect(p.running).toBe(false);
+    expect(p.written).toBe(1);
+  });
+
   it('attaches to the page given, sends only Profiler methods at 1 ms, writes one profile a capture under the capture\'s time', async () => {
     const userData = tempDir();
     const lines: string[] = [];
     const dbg = fakeDebugger();
-    const p = startCpuProfiles(dbg, userData, (l) => lines.push(l));
+    const p = startCpuProfiles(dbg, userData, (l) => lines.push(l), true);
     await settle();
     expect(dbg.isAttached()).toBe(true);
     expect(p.running).toBe(true);
@@ -118,7 +134,7 @@ describe('the shell\'s CPU profile beside each capture', () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'notes.txt'), 'mine');
     const dbg = fakeDebugger();
-    const p = startCpuProfiles(dbg, userData, () => undefined);
+    const p = startCpuProfiles(dbg, userData, () => undefined, true);
     await settle();
     for (let m = 0; m < CAPTURES_KEPT + 3; m += 1) {
       writeFileSync(join(dir, at(m)), '{}');

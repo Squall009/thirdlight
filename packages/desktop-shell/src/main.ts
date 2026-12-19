@@ -79,7 +79,7 @@ function start(cfg: ShellConfig): void {
     ses.setPermissionCheckHandler((_wc, permission) => allowPermission(permission));
     ses.webRequest.onBeforeRequest({ urls: [...DENIED_URL_PATTERNS] }, (details, done) => done({ cancel: denyRequest(details.url) }));
     // Only with --tl-capture: the page's capture downloads go into the captures folder; other downloads as before.
-    // With --tl-cpu-profile too, each capture saved ends a CPU profile of the page written beside it.
+    // A saved capture ends the current CPU profile, if any.
     let profiles: CpuProfiles | null = null;
     installCaptureSaves(ses, plan.capture, app.getPath('userData'), log, (name) => void profiles?.captured(name));
     const w = new BrowserWindow({
@@ -101,7 +101,7 @@ function start(cfg: ShellConfig): void {
     w.on('hide', flush);
     if (plan.cpuProfile && !plan.gpuInfo) {
       // The game window's page only; ended (with a log line) when DevTools opens, the window closes or the app quits.
-      const p = startCpuProfiles(w.webContents.debugger, app.getPath('userData'), log);
+      const p = startCpuProfiles(w.webContents.debugger, app.getPath('userData'), log, plan.cpuProfile === 'repeat');
       profiles = p;
       w.webContents.on('devtools-opened', () => p.end('DevTools opened'));
       w.on('closed', () => p.end('window closed'));
