@@ -388,7 +388,7 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 | 64.3 | done — `copy-draw-table.ts` per-draw table (`rDraws`), `rangeToRow` + `RangeAllocator`, static indirect args, clamped `firstInstance`/`baseVertex`/`firstIndex` kernels, `first-instance`/`per-row` paths, `rowMerge` page flag |
 | 64.4 | done — `copy-merged-draws.ts` merged groups (full key, opt-outs, refilled `indirectOffset` arrays, `instanceCount >= 1`), pool leases wired into `copy-rows.ts`, `TwoPassFrame` hand-off, `mergedDraws`/`offsetsIssued` |
 | 64.5 | done — merged refresh rules, both shadow maps + atlas `other` pass, reader audits (picking/surface cache/decals/cover/scene assets), warmer keys, wind-mark pool relocation, docs (`voxel-engine.md` §6.6, checklist); GPU render unverified until 64.6 |
-| 64.6 | not started |
+| 64.6 | done — `rowMerge` on vs off alternated on `garner@r4058`: first render −2.23 ms (9.87 vs 12.10), static map −1.63 ms, page own −1.75 ms; pool 1 chunk / 2.88 MB; 639 groups / 795 rows |
 | 64.7 | not started |
 | 64.8 | not started |
 
@@ -482,6 +482,25 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
   - **`lod` +4.15 ms / `second render` +0.61 ms on `on`:** `occlusion-instances.ts` called `collectOffsets()` for all 4 passes every frame only for `beginPass()` to re-collect them; `CopyMergedDraws.sync()` allocated `new Set()`, formatted key strings, and spread `[...keys]` every frame; `beginPass()` spread options and allocated closures; `CopyMergedGroup.preparePass()` reset identity matrices every call. Fixed by removing the redundant `collectOffsets()` call, tracking cached `RowState` + `syncStamp` in `CopyMergedDraws` with flat `groupList`/`memberList` indexed loops, reusing `collectOptsObj`, passing `isRowListed` directly, and skipping `syncWorld()` for origin groups.
   - **`garner` 639 merged draws vs 795 rows:** genuine. All 238/238 sets are origin shares (`copy-share.ts` uses `this.group.matrixWorld` at identity, so `worldKey === 'origin'` for 100% of them and never clones materials); `poolChunks: 865` under material+layout keying confirmed `garner`'s 130 models genuinely carry ~639+ distinct material instances across 795 active rows (156 rows merged).
 - **Note on host load during the original bench:** `p63` ran at load 4.84 (`gpuProcesses: 1`), `p64 off` at 8.09 (`gpuProcesses: 2`), `p64 on` at 7.10 (`gpuProcesses: 2`); re-bench after these fixes on Iris Xe is still needed (`unverified` on GPU).
+
+### 64.6 Fix 5 bench (`garner@r4058`, Iris Xe, low, 1280×720, 30 Hz, `town-walk`, 2026-12-19)
+
+First `rowMerge=on` run immediately exposed three real issues, fixed in `8e9d41ea9` and `0fde5dd3b`:
+1. `CopyGeometryPools` keyed by `(material, layout)` allocated **865 chunks (2.49 GB, 99.98% free)** for 574 KB of mesh data; keying by `layout` only reduced this to **1 chunk (2.88 MB, 2.31 MB free)**.
+2. `CopyRowsTable.place()` → `list()` double-dirtied every row every frame (full `tl-copy-draws` uploads; `draw submit` 0.12 → 0.45 ms), and `per-row` allocated/filled unused `rangeToRow` (866 → 342 KB on `off`).
+3. Eager 4-pass `collectOffsets()` and `beginPass()` scanned all 639 groups × 795 rows on passes that touched almost none (`second` +0.8 ms, `dynamic shadow` +0.75 ms); replaced with generation-stamped lazy per-group collection in `takeForPass`.
+
+Final alternated `on / off / on / off` (`0fde5dd3b`, `~/.cache/thirdlight-voxel-bench/p64/lazy-*.json`, 0 errors, `gpuProcesses: 1`, `playtests: 1`):
+
+| Run | Load | `pageOwn` mean / p90 | Intervals over | First render | Second render | Dynamic map | Static map | `lod` | `draw submit` | `merged` / `rows` | Pool |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| p63 `after-new-1` (ref) | 4.37 | 23.44 / 31.4 | 40 | 10.82 | 1.11 | 2.24 | 12.80 | 3.54 | 0.12 | — / 795 | — |
+| `lazy-on-1` | 5.83 | 24.70 / 34.1 | 58 | 9.41 | 1.43 | 2.60 | 13.09 | 4.73 | 0.46 | 639 / 795 | 1 chunk, 2.88 MB |
+| `lazy-off-1` | 5.80 | 27.32 / 38.3 | 76 | 11.93 | 1.29 | 2.70 | 14.71 | 4.37 | 0.46 | 0 / 795 | 0 |
+| `lazy-on-2` | 6.49 | 27.80 / 41.9 | 93 | 10.32 | 1.56 | 2.89 | 14.22 | 4.95 | 0.52 | 639 / 795 | 1 chunk, 2.88 MB |
+| `lazy-off-2` | 5.32 | 28.67 / 41.2 | 83 | 12.27 | 1.31 | 2.84 | 15.87 | 4.48 | 0.44 | 0 / 795 | 0 |
+
+Means `on` vs `off`: first render **−2.23 ms** (9.87 vs 12.10, **~14.3 µs/object** over 156 merged rows), static map **−1.63 ms** (13.66 vs 15.29), second render +0.20 ms, dynamic map −0.03 ms, `lod` +0.42 ms, `pageOwn` **−1.75 ms** (26.25 vs 28.00). `programsAfterReady` unchanged (14–15). `garner` embeds distinct material instances per model GLB (~639 distinct materials across 795 active rows, all 238 sets are origin shares), bounding material-based merging there to 639 groups; real material-shared scenes merge further. Against p63 (`23.44 ms`, load 4.37, `gpuProcesses: 0`), the per-draw table's `draw submit` (+0.34 ms) and `lod` (+0.8–1.4 ms) offset the gain on `garner`. D1751 and D1700 stay **narrowed** (not closed).
 
 ## 12. Left out
 
