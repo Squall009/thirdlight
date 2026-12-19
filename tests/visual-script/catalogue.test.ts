@@ -368,6 +368,7 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
     display: { frameRateCap: 60, setFrameRateCap: rec('display.setFrameRateCap', true) },
     // The player's browser and system families.
     system: { browser: 'Chrome', os: 'Windows' },
+    app: { canQuit: true, quit: rec('app.quit', { ok: true }) },
   };
 }
 
@@ -486,7 +487,7 @@ const CATALOGUE = [...BEHAVIOR_GRAPH_KIND.nodes.filter((d) => !d.type.startsWith
 describe('the visual-script catalogue (every node type compiles and runs)', () => {
   it('covers every ctx member of the runtime typings (generated), except the documented skips', () => {
     const members = new Set(BEHAVIOR_API_NODES.map(memberOf));
-    for (const m of ['game.add', 'game.counter', 'game.health', 'game.setVisible', 'signals.emit', 'signals.on', 'messages.send', 'messages.received', 'timers.after', 'timers.every', 'timers.fired', 'timers.cancel', 'physics.raycast', 'physics.overlapBox', 'physics.overlapCircle', 'physics.characterResult', 'tags.mask', 'tags.has', 'tags.query', 'tags.of', 'world.transform', 'world.find', 'world.findAll', 'world.withComponent', 'random.next', 'random.range', 'random.int', 'random.chance', 'random.stream.next', 'random.stream.range', 'random.stream.int', 'random.stream.chance', 'scenes.load', 'scenes.unload', 'scenes.reload', 'scenes.status', 'scenes.loaded', 'scenes.loading', 'scenes.transition', 'scenes.active', 'scenes.setActive', 'input.pressed', 'input.released', 'input.held', 'input.value', 'input.vector', 'animator.set', 'animator.trigger', 'animator.get', 'animator.state', 'audio.play', 'audio.stop', 'audio.fade', 'audio.setPitch', 'audio.finished', 'audio.music', 'audio.stinger', 'audio.duck', 'save.get', 'save.set', 'save.remove', 'save.keys', 'spawn', 'destroy', 'emit', 'entityId', 'stepIndex']) {
+    for (const m of ['app.canQuit', 'game.add', 'game.counter', 'game.health', 'game.setVisible', 'signals.emit', 'signals.on', 'messages.send', 'messages.received', 'timers.after', 'timers.every', 'timers.fired', 'timers.cancel', 'physics.raycast', 'physics.overlapBox', 'physics.overlapCircle', 'physics.characterResult', 'tags.mask', 'tags.has', 'tags.query', 'tags.of', 'world.transform', 'world.find', 'world.findAll', 'world.withComponent', 'random.next', 'random.range', 'random.int', 'random.chance', 'random.stream.next', 'random.stream.range', 'random.stream.int', 'random.stream.chance', 'scenes.load', 'scenes.unload', 'scenes.reload', 'scenes.status', 'scenes.loaded', 'scenes.loading', 'scenes.transition', 'scenes.active', 'scenes.setActive', 'input.pressed', 'input.released', 'input.held', 'input.value', 'input.vector', 'animator.set', 'animator.trigger', 'animator.get', 'animator.state', 'audio.play', 'audio.stop', 'audio.fade', 'audio.setPitch', 'audio.finished', 'audio.music', 'audio.stinger', 'audio.duck', 'save.get', 'save.set', 'save.remove', 'save.keys', 'spawn', 'destroy', 'emit', 'entityId', 'stepIndex']) {
       expect(members, m).toContain(m);
     }
     // Pick (a list's random item is Seeded random integer + Get item) and the
@@ -510,6 +511,8 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'action.saves',
       // A frame's UI events are read with ctx.ui.events / ctx.ui.event.
       'action.ui',
+      // Quit returns a result union the graph cannot represent.
+      'app.quit',
       // The ids a handle loaded, as a list (Assets ready says when they are there).
       'assets.ids',
       // The finished events as a list (the Sound finished node checks one handle).
