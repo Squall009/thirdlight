@@ -468,4 +468,22 @@ export { createGpuTiming, measuresGpuTime, type GpuTiming } from './gpu-timing';
 export { BALLAST_MAX, BALLAST_SIZE, BALLAST_STEPS, GpuLoad, HEADROOM_LAYER, type GpuLoadClock, type GpuLoadSettings, type GpuLoadState } from './gpu-headroom';
 export { gpuPassHides, GpuPassHides, type GpuPassHide, type GpuPassKey } from './gpu-pass-hides';
 export type { GpuMeasureTargetLike } from './gpu-measure-target';
+export {
+  COPY_POOL_CHUNK_INDICES,
+  COPY_POOL_CHUNK_KEY,
+  COPY_POOL_CHUNK_VERTICES,
+  CopyGeometryChunk,
+  CopyGeometryPool,
+  CopyGeometryPools,
+  describeGeometryLayout,
+  geometryLayoutKey,
+  type CopyGeometryAttrSpec,
+  type CopyGeometryLayout,
+  type CopyGeometryPoolLease,
+  type CopyGeometryPoolOptions,
+  type CopyGeometryPoolPlacement,
+  type CopyGeometryPoolStats,
+  type CopyGeometryUploadRange,
+  type PoolIndexFormat,
+} from './copy-geometry-pool';
 export type { LevelCopyRenderer } from './region-texture';

@@ -36,6 +36,7 @@ import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import type { LodTuning } from './lod-switch';
 import { ShareSlots, writeComposedCopies } from './copy-rows-share';
+import { CopyGeometryPools } from './copy-geometry-pool';
 import { RangeAllocator } from './occlusion-instances-rule';
 import { maxScaleOf, type CullView } from './view-cull';
 
@@ -372,6 +373,10 @@ export interface CopyRowsDiagnostics {
   readonly skipped: number;
   /** Values of the selection data (u32: chunks, headers, lists' places) and of its parameters (floats) the last frame wrote. */
   readonly selectionWrites: { readonly data: number; readonly floats: number };
+  /** Shared geometry pool buffers: bytes allocated, bytes free, and live chunk count. */
+  readonly poolBytes: number;
+  readonly poolFree: number;
+  readonly poolChunks: number;
 }
 
 
@@ -392,6 +397,8 @@ function selectUniforms(): { eye: N; planes: N; fadeStep: N; now: N; rowCount: N
 
 /** The copy sets of one table. */
 export class CopyRowsTable {
+  /** Shared vertex/index geometry pools keyed by material and layout. */
+  readonly geometryPools = new CopyGeometryPools();
   private readonly sets = new Map<CopyRowsSource, CopySet>();
   private readonly shares = new Map<CopyRowsShare, ShareEntry>();
   /** Frames listed (a share's lists are listed once a frame, with the first of its sets listed). */
@@ -1146,7 +1153,8 @@ export class CopyRowsTable {
     }
     const bytes = (this.data.count + this.floats.count + this.tally.count + this.counts.count) * 4 + (this.readback?.maxByteLength ?? 0);
     const r = this.read;
-    return { ...n, shared, models: this.shares.size, inView: r.inView, listed: r.listed, triangles: r.triangles, levels: r.levels, cover: { ...c, inView: r.coverInView, triangles: r.coverTriangles }, bytes, runs: this.runs, skipped: this.skipped, selectionWrites: { ...this.lastWrites } };
+    const gp = this.geometryPools.stats();
+    return { ...n, shared, models: this.shares.size, inView: r.inView, listed: r.listed, triangles: r.triangles, levels: r.levels, cover: { ...c, inView: r.coverInView, triangles: r.coverTriangles }, bytes, runs: this.runs, skipped: this.skipped, selectionWrites: { ...this.lastWrites }, poolBytes: gp.poolBytes, poolFree: gp.poolFree, poolChunks: gp.poolChunks };
   }
 
   /** The lists' counts, read back now and then (one read at a time). */
@@ -1213,6 +1221,7 @@ export class CopyRowsTable {
 
   dispose(): void {
     this.clear();
+    this.geometryPools.dispose();
     this.dropKernels();
     releaseStorage(this.renderer, [this.data, this.floats, this.tally, this.counts]);
     this.dropReadback();

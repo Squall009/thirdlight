@@ -121,6 +121,10 @@ export interface ProfileCopyRows {
   readonly models?: number;
   /** First-pass rows' copies the depth pyramid admitted after the first pass (absent in older captures): see `LateCopiesCount`. */
   readonly late?: { readonly mode: string; readonly last: number; readonly mean: number; readonly reads: number; readonly cuts: number };
+  /** Shared copy geometry pool buffers (absent in older captures). */
+  readonly poolBytes?: number;
+  readonly poolFree?: number;
+  readonly poolChunks?: number;
 }
 
 /**
@@ -564,7 +568,7 @@ export class PageProfile {
         voxels,
         queues: this.queues,
         interaction: field !== undefined ? { stamps: field.stamps, live: field.live, bytes: field.bytes } : null,
-        copyRows: rows !== undefined && rows !== null ? { sets: rows.sets, copies: rows.copies, rows: rows.rows, lists: rows.lists, inView: rows.inView, listed: rows.listed, drawn: rows.drawn, triangles: rows.triangles, levels: rows.levels, bytes: rows.bytes, ...(rows.shared !== undefined ? { shared: rows.shared } : {}), ...(rows.models !== undefined ? { models: rows.models } : {}), ...(rows.late !== undefined ? { late: { ...rows.late } } : {}) } : null,
+        copyRows: rows !== undefined && rows !== null ? { sets: rows.sets, copies: rows.copies, rows: rows.rows, lists: rows.lists, inView: rows.inView, listed: rows.listed, drawn: rows.drawn, triangles: rows.triangles, levels: rows.levels, bytes: rows.bytes, ...(rows.shared !== undefined ? { shared: rows.shared } : {}), ...(rows.models !== undefined ? { models: rows.models } : {}), ...(rows.late !== undefined ? { late: { ...rows.late } } : {}), ...(rows.poolBytes !== undefined ? { poolBytes: rows.poolBytes } : {}), ...(rows.poolFree !== undefined ? { poolFree: rows.poolFree } : {}), ...(rows.poolChunks !== undefined ? { poolChunks: rows.poolChunks } : {}) } : null,
         memory,
         ...(frameParts !== undefined ? { frameParts } : {}),
         parts: parts !== undefined ? { characters: parts.characters, draws: parts.draws, instanced: parts.instanced, alone: parts.alone, aloneBy: { ...parts.aloneBy }, palettes: parts.palettes, ...(parts.posed !== undefined ? { posed: parts.posed, poseSkipped: parts.poseSkipped ?? 0, poseOccluded: parts.poseOccluded ?? 0 } : {}) } : null,

@@ -384,7 +384,7 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 |---|---|
 | 64.0 | done — three 0.187.0 latest (no update), D1800–D1849 reserved, Iris Xe offers `indirect-first-instance`, 49G free |
 | 64.1 | done — `window.close()` exits 0 under Xvfb (no preload), `ctx.app`, `quit` action/MCP, latch, `idle({ withoutPicture })`, strict IDB; canvas click & Deck pad unverified |
-| 64.2 | not started |
+| 64.2 | done — `copy-geometry-pool.ts` chunked pools keyed by material+layout, refcounted single placements, free-list reuse, empty-chunk disposal, `poolBytes`/`poolFree`/`poolChunks` on `copyRows` |
 | 64.3 | not started |
 | 64.4 | not started |
 | 64.5 | not started |
@@ -415,6 +415,17 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
   - Button click → `window.close()` (5 runs): all exit 0; total 217–246 ms; request-to-exit **19–30 ms**.
   - Strict IDB save + `localStorage` + `window.close()` (5 sequential runs + launch 6 verify): all exit 0; total 172–220 ms; request-to-exit **23–29 ms**; launch 6 read back `{"run":5,"marker":"marker-5"}` and `localStorage` `saved_run=5` (`VERIFY_PERSIST ok=true`).
   - Unverified: triggering the `quit` button through a WebGPU-rendered game canvas (Xvfb on this host has no WebGPU), Windows exit path, and Steam Deck pad A press.
+
+### 64.2 Fix 5: pools (2026-12-19)
+
+- **Built:** `packages/three-adapter/src/copy-geometry-pool.ts` (`COPY_POOL_CHUNK_VERTICES` 65536, `COPY_POOL_CHUNK_INDICES` 196608, `COPY_POOL_CHUNK_KEY`, `describeGeometryLayout`, `geometryLayoutKey`, `CopyGeometryChunk`, `CopyGeometryPool`, `CopyGeometryPools`), exported from `@thirdlight/three-adapter`.
+  - Pools keyed by material instance and canonical layout (sorted attributes, typed array kinds, item sizes, `normalized`, aliasing so `tlCopyRows` / `tlWindStill` reuse `position`'s buffer without duplicating bytes, and index format `none` / `uint16` / `uint32`).
+  - Reuses `RangeAllocator` with fixed chunk limits for coalescing vertex and index free lists; oversized meshes take a dedicated chunk sized to themselves; empty chunks dispose their `BufferGeometry` and are removed from their pool (empty pools removed).
+  - Reference-counted leases return `{ firstIndex, indexCount, baseVertex, vertexCount, vertexOffset, indexOffset, indexed, release() }`; each unique geometry is placed once per pool; only the new mesh's vertex/index sub-ranges are copied and queued for upload (`addUpdateRange` + `flushUploads(writer)` hook ready for WebGPU `queue.writeBuffer`), never re-uploading earlier chunks on growth.
+  - Wired `CopyRowsTable.geometryPools`, `poolBytes`/`poolFree`/`poolChunks` on `CopyRowsDiagnostics` (disposed with `CopyRowsTable`), and optional forwarding on `ProfileCopyRows` (`packages/game-host/src/page-profile.ts`). Rendering path stays unchanged until 64.3/64.4 switch rows onto the pools, so no unused chunk buffers are allocated eagerly.
+- **Unit tests:** `copy-geometry-pool.test.ts` (7), `copy-rows.test.ts` (12), `copy-share.test.ts` (13), `page-profile.test.ts` (9) — 41/41 passed. Caught and fixed a typo (`slice.indexOffset` → `alloc.indexOffset`) on the first run.
+- **Build & lint:** `npm run build` (typecheck, history-comments, check-deps, check-docs, check-size, check-boundaries, check-redefinitions, check-role-traits, 15 bundles) and `npm run lint` passed.
+- **Left for 64.3–64.5:** per-draw table with row ranges, `firstInstance`/`baseVertex`/`firstIndex` in indirect arguments, static argument sets, merged render objects, automatic leasing in `CopyRowsTable.adopt`/`forget`, `flushUploads` wired to WebGPU `queue.writeBuffer`, and wind-mark pool relocation.
 
 ## 12. Left out
 
