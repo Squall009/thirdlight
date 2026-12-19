@@ -36,6 +36,8 @@ export interface AdapterModelsHost {
   instanceEnd(entityId: string): CopyBandEnd | null;
   /** What an instance set's end depends on, changing whenever `instanceEnd` may answer otherwise. */
   instanceEndStamp(entityId: string): number;
+  /** Monotonic version covering all instance-set draw ends. */
+  instanceEndVersion?(): number;
   /** Whether an entity or one above it is moved by a component of its own. */
   movesByItself(entityId: string): boolean;
   /** The scene's static shadow casters' revision instance sets cast into (null: sets cast as their marks say). */
@@ -119,6 +121,8 @@ export class AdapterModels {
       copiesMoved: (spheres) => host.copiesMoved(spheres),
       instanceEnd: (entityId) => host.instanceEnd(entityId),
       instanceEndStamp: (entityId) => host.instanceEndStamp(entityId),
+      ...(host.instanceEndVersion !== undefined ? { instanceEndVersion: () => host.instanceEndVersion!() } : {}),
+      tracksMoves: true,
       movesByItself: (entityId) => host.movesByItself(entityId),
       staticShadows: host.staticShadows ?? null,
       ...(host.impostors !== undefined ? { impostors: host.impostors } : {}),
@@ -135,6 +139,8 @@ export class AdapterModels {
     if (result.ok === true) {
       const realization = result.realization;
       this.realization = realization;
+      this.graph = graph;
+      graph.onEntityMoved((id) => this.realization?.notifyMoved?.(id));
       this.startIn = false;
       void realization.settled().then(() => {
         this.startIn = true;
@@ -292,6 +298,7 @@ export class AdapterModels {
    */
   dispose(): void {
     if (this.realization === null) return;
+    this.graph?.onEntityMoved(null);
     try {
       this.realization.dispose();
     } catch {

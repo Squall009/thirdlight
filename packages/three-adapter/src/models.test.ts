@@ -22,7 +22,7 @@
  * exactly once, and repeated disposal is a no-op (ownership counters at
  * baseline).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { createResourceManager, type Runtime, type RuntimeSnapshot } from '@thirdlight/runtime';
 import {
@@ -661,6 +661,71 @@ describe('models in the resource manager', () => {
     expect(resources.settle()).toBe(1);
     expect(counter.loads).toBe(1);
     expect(counter.releases).toBe(1);
+    r.dispose();
+  });
+
+  it('acquires an animation-only clip asset once across repeated clipsOf calls, releases with its entity, and re-acquires on re-add or version bump', async () => {
+    const resources = createResourceManager();
+    const acquireSpy = vi.spyOn(resources, 'acquire');
+    const counter = countingPort(createGltfLoaderPort());
+    const scene = v3Scene({ withRoles: false });
+    const holders = new Map<string, THREE.Object3D>();
+    let clipVersion = 1;
+    const base = modelsBlock(scene, GLB_BYTES);
+    const clipAsset = { ...base.assets[0]!, assetId: 'asset-clips', clipsFor: 'asset-courier', version: clipVersion };
+    const made = createModelsRealization({
+      schemaVersion: 3,
+      models: {
+        ...base,
+        animation: [],
+        liveRows: true,
+        rowOf: (assetId) => (assetId === 'asset-clips' ? { ...clipAsset, version: clipVersion } : base.assets.find((a) => a.assetId === assetId)),
+        resolveBytes: (assetId, version) => {
+          if ((assetId !== 'asset-courier' || version !== 1) && (assetId !== 'asset-clips' || (version !== 1 && version !== 2))) {
+            return Promise.reject(new Error(`no verified bytes for ${assetId} v${version}`));
+          }
+          const buffer = new ArrayBuffer(GLB_BYTES.byteLength);
+          new Uint8Array(buffer).set(GLB_BYTES);
+          return Promise.resolve(buffer);
+        },
+      },
+      loader: counter.port,
+      modelEntities: new Map([['a1', 'asset-courier']]),
+      modelAnimationEntities: new Map(),
+      allowAbsent: true,
+      resources,
+      holderFor: (id) => {
+        let h = holders.get(id);
+        if (h === undefined) holders.set(id, (h = new THREE.Group()));
+        return h;
+      },
+      viewFor: () => null,
+    });
+    if (!made.ok) throw new Error(made.error.message);
+    const r = made.realization;
+    await waitSettled(r.settled());
+    acquireSpy.mockClear();
+
+    for (let i = 0; i < 100; i += 1) {
+      r.clipsOf('asset-clips', 'asset-courier', 'a1');
+    }
+    expect(acquireSpy).toHaveBeenCalledTimes(1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    for (let i = 0; i < 100; i += 1) {
+      expect(r.clipsOf('asset-clips', 'asset-courier', 'a1')).not.toBeNull();
+    }
+    expect(acquireSpy).toHaveBeenCalledTimes(1);
+
+    // Removing the entity clears its clip hold; re-adding acquires again.
+    r.removeEntities(new Set(['a1']));
+    r.addEntities(one('a1'));
+    r.clipsOf('asset-clips', 'asset-courier', 'a1');
+    expect(acquireSpy).toHaveBeenCalledTimes(3); // model + clip
+
+    // Bumping the clip asset version under liveRows re-acquires the new version.
+    clipVersion = 2;
+    r.clipsOf('asset-clips', 'asset-courier', 'a1');
+    expect(acquireSpy).toHaveBeenCalledTimes(4);
     r.dispose();
   });
 });

@@ -305,6 +305,8 @@ export class RenderGraph {
   private readonly movedSwitches = new Set<LodSwitch>();
   /** Told when a static shadow caster enters or leaves the scene (with it: where it stands) or moves (null: anywhere). */
   private staticChanged: ((where: THREE.Object3D | null) => void) | null = null;
+  /** Told whenever an entity node's world matrix is placed. */
+  private entityMoved: ((entityId: string) => void) | null = null;
   /** Told what enters and leaves the scene and whose matrix was written (the batcher regroups only on those). */
   private membership: BatchMembership | null = null;
   /** Nodes this graph moves itself (hoisting a static mesh's children and back): no watch reacts to them. */
@@ -324,6 +326,11 @@ export class RenderGraph {
    */
   onStaticChange(fn: ((where: THREE.Object3D | null) => void) | null): void {
     this.staticChanged = fn;
+  }
+
+  /** Call `fn` whenever an entity node's world matrix is placed (null: clear). */
+  onEntityMoved(fn: ((entityId: string) => void) | null): void {
+    this.entityMoved = fn;
   }
 
   /** Tell `fn` of each subtree taken in for an entity from now on (null: no one): what it may draw, for its programs ahead. */
@@ -965,6 +972,7 @@ export class RenderGraph {
     if (i === undefined) return;
     node.matrix.fromArray(this.world.world, i * 16);
     node.matrixWorld.copy(node.matrix);
+    this.entityMoved?.(node.entityId);
     this.surfaces?.placed(node.entityId);
     const h = this.held.get(node);
     if (h === undefined) return;

@@ -203,7 +203,10 @@ export class StampedDrawCut {
       m.set(e.id, world);
       this.drawRevisions.set(sceneId, (this.drawCounter += 1));
     }
-    if (e.components['instances'] !== undefined) this.sets.set(e.id, sceneId);
+    if (e.components['instances'] !== undefined) {
+      this.sets.set(e.id, sceneId);
+      this.drawCounter += 1;
+    }
     if (!isStampedObject(e)) return;
     const assetId = (e.components['model'] as { asset: { assetId: string } }).asset.assetId;
     this.candidates.set(e.id, { sceneId, assetId });
@@ -243,6 +246,11 @@ export class StampedDrawCut {
     return scene === undefined ? -1 : (this.drawRevisions.get(scene) ?? 0);
   }
 
+  /** Monotonic version covering all scenes' draw ends. */
+  setDrawVersion(): number {
+    return this.drawCounter;
+  }
+
   /** Every set's draw distances may answer otherwise (the quality level they are read at changed). */
   touchSetDraws(): void {
     for (const scene of this.worlds.keys()) this.drawRevisions.set(scene, (this.drawCounter += 1));
@@ -269,7 +277,7 @@ export class StampedDrawCut {
   /** An object went. */
   released(id: string): void {
     this.candidates.delete(id);
-    this.sets.delete(id);
+    if (this.sets.delete(id)) this.drawCounter += 1;
     this.sizes.delete(id);
     this.presence.delete(id);
     for (const [scene, m] of this.worlds) {

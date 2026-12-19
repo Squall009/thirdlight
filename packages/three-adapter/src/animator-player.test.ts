@@ -104,4 +104,37 @@ describe('animator player', () => {
     expect(r.hips.position.x).toBeCloseTo(1, 5);
     p.dispose();
   });
+
+  it('caches foreign clip lookups by array reference, preserves look-at turns without drift, and refreshes on clip array replacement', () => {
+    const r = rig();
+    let foreignList = [holdClip('strike', 4, ['spine', 'arm']), holdClip('guard', 2, ['arm'])];
+    let calls = 0;
+    const p = createAnimatorPlayer(r.root, [holdClip('run', 1)], A, {
+      clipsOf: (assetId) => {
+        if (assetId !== 'asset-anims') return null;
+        calls += 1;
+        return foreignList;
+      },
+    });
+    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+    const layeredPose = {
+      clips: [at('run')],
+      layers: [{ mask: ['spine', 'arm'], weight: 1, clips: [at('strike', 1, 'asset-anims')] }],
+      look: { bones: [{ node: 'spine', rotation: [turn.x, turn.y, turn.z, turn.w] }] },
+    };
+    for (let i = 0; i < 10; i += 1) p.apply(layeredPose);
+    expect(r.hips.position.x).toBeCloseTo(1, 5);
+    expect(r.spine.position.x).toBeCloseTo(4, 5);
+    expect(r.spine.quaternion.y).toBeCloseTo(turn.y, 5);
+    expect(r.spine.quaternion.w).toBeCloseTo(turn.w, 5);
+    expect(calls).toBeGreaterThan(0);
+
+    // Replacing the returned array reference invalidates the clip-name cache (e.g. reimport).
+    foreignList = [holdClip('strike', 9, ['spine', 'arm'])];
+    p.apply({ clips: [at('strike', 1, 'asset-anims')] });
+    expect(r.spine.position.x).toBeCloseTo(9, 5);
+    expect(r.spine.quaternion.y).toBeCloseTo(0, 5);
+    expect(r.spine.quaternion.w).toBeCloseTo(1, 5);
+    p.dispose();
+  });
 });

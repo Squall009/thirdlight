@@ -154,4 +154,98 @@ describe('instance set residency', () => {
     expect(arrivals).toBe(16);
     expect(r.counters().late).toBe(0);
   });
+
+  it('tracksMoves and endVersion match uncached focus with zero endOf/modelSizeOf/worldOf calls on steady frames', () => {
+    const bandA: CopyBandEnd = { metresPerSize: 10, min: 40, max: 200, share: 0.1, fadeS: 0.5 };
+    const bandB: CopyBandEnd = { metresPerSize: 20, min: 80, max: 400, share: 0.1, fadeS: 0.5 };
+    const makeSets = (): Record<string, FakeSet> => ({
+      s1: at(100, 100, 1, 5),
+      s2: at(400, 100, 1, 6),
+      s3: at(1200, 100, 1, 8),
+    });
+    const uncachedSets = makeSets();
+    const cachedSets = makeSets();
+    let band: CopyBandEnd | null = bandA;
+    let endVersion = 0;
+    let endCalls = 0;
+    let sizeCalls = 0;
+    let worldCalls = 0;
+    const uncached = new InstanceSetResidency({
+      boundsOf: (id) => uncachedSets[id]?.bounds,
+      endOf: () => band,
+      movesByItself: () => false,
+      worldOf: (id) => uncachedSets[id]?.world ?? null,
+      modelSizeOf: (id) => uncachedSets[id]?.size ?? null,
+      hold: () => undefined,
+      release: () => undefined,
+    });
+    const cached = new InstanceSetResidency({
+      boundsOf: (id) => cachedSets[id]?.bounds,
+      endOf: () => {
+        endCalls += 1;
+        return band;
+      },
+      endVersion: () => endVersion,
+      tracksMoves: true,
+      movesByItself: () => false,
+      worldOf: (id) => {
+        worldCalls += 1;
+        return cachedSets[id]?.world ?? null;
+      },
+      modelSizeOf: (id) => {
+        sizeCalls += 1;
+        return cachedSets[id]?.size ?? null;
+      },
+      hold: () => undefined,
+      release: () => undefined,
+    });
+    for (const id of Object.keys(uncachedSets)) {
+      uncached.add(id);
+      cached.add(id);
+    }
+
+    // Prime endVersion cache on the first focus.
+    uncached.focus(100, 0, 100, 0);
+    cached.focus(100, 0, 100, 0);
+    expect([...cached.heldSets()].sort()).toEqual([...uncached.heldSets()].sort());
+
+    endCalls = 0;
+    sizeCalls = 0;
+    worldCalls = 0;
+    for (let i = 1; i <= 20; i += 1) {
+      const x = 100 + i * 20;
+      uncached.focus(x, 0, 100, i * FRAME_MS);
+      cached.focus(x, 0, 100, i * FRAME_MS);
+      expect([...cached.heldSets()].sort()).toEqual([...uncached.heldSets()].sort());
+    }
+    expect(endCalls).toBe(0);
+    expect(sizeCalls).toBe(0);
+    expect(worldCalls).toBe(0);
+
+    // Moving a holder via moved(id) updates its tiles and matches uncached.
+    uncachedSets['s3']!.world[12] = -700;
+    cachedSets['s3']!.world[12] = -700;
+    cached.moved('s3');
+    uncached.focus(500, 0, 100, 1000);
+    cached.focus(500, 0, 100, 1000);
+    expect([...cached.heldSets()].sort()).toEqual([...uncached.heldSets()].sort());
+    expect(worldCalls).toBe(1);
+
+    // Changing band + endVersion refreshes cached ends.
+    band = bandB;
+    endVersion += 1;
+    uncached.focus(500, 0, 100, 2000);
+    cached.focus(500, 0, 100, 2000);
+    expect([...cached.heldSets()].sort()).toEqual([...uncached.heldSets()].sort());
+    expect(endCalls).toBeGreaterThan(0);
+
+    // World removal (endOf -> null) promotes all tiled sets to whole.
+    band = null;
+    endVersion += 1;
+    uncached.focus(500, 0, 100, 3000);
+    cached.focus(500, 0, 100, 3000);
+    expect(cached.counters().tiled).toBe(0);
+    expect(cached.counters().whole).toBe(3);
+    expect(uncached.counters().whole).toBe(3);
+  });
 });

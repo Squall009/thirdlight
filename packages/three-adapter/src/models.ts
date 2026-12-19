@@ -312,6 +312,10 @@ export interface ModelsRealizationContext {
   readonly instanceEnd?: (entityId: string) => CopyBandEnd | null;
   /** What an instance set's end depends on: a number that changes whenever `instanceEnd` may answer otherwise (absent: asked every cull). */
   readonly instanceEndStamp?: (entityId: string) => number;
+  /** Monotonic version covering all instance-set draw ends (absent: recomputed every focus). */
+  readonly instanceEndVersion?: () => number;
+  /** True when the host reports entity holder moves via {@link ModelsRealization.notifyMoved}. */
+  readonly tracksMoves?: boolean;
   /** Whether an entity or one above it is moved by a component of its own (absent: none is). */
   readonly movesByItself?: (entityId: string) => boolean;
   /** The scene's static shadow casters' revision: instance sets cast into the cached static map unless they move (absent or null: as their marks say). */
@@ -413,6 +417,8 @@ export interface ModelsRealization {
   instanceBuffer(digest: string): Float32Array | undefined;
   /** Where the eye is this frame (world metres) at `now` (ms): the sets loaded by tile near it are held, far ones let go. */
   focusSets?(x: number, y: number, z: number, now: number): void;
+  /** Notify residency that an entity's holder moved. */
+  notifyMoved?(entityId: string): void;
   /** Whether an entity's instance set is loaded by tile. */
   isTiledSet?(entityId: string): boolean;
   /** The sets loaded by tile held now. */
@@ -738,6 +744,57 @@ function attachRoleController(
   }
 }
 
+/** Remembers clip assets already acquired per holder and version so repeated pose asks skip `holdAsset`. */
+class ClipHoldCache {
+  private readonly byHolder = new Map<string, Map<string, number>>();
+  has(holder: string, assetId: string, version: number): boolean { return this.byHolder.get(holder)?.get(assetId) === version; }
+  record(holder: string, assetId: string, version: number): void {
+    let m = this.byHolder.get(holder);
+    if (m === undefined) this.byHolder.set(holder, (m = new Map()));
+    m.set(assetId, version);
+  }
+  releaseHolder(holder: string): void { this.byHolder.delete(holder); }
+  clear(): void { this.byHolder.clear(); }
+}
+
+/** Asset row lookup tracking dynamically discovered rows via a monotonic version counter. */
+function createModelRows(models: SceneAdapterModels, isDisposed: () => boolean) {
+  const givenRows = new Map<string, SceneAdapterModelAsset>();
+  for (const row of models.assets) givenRows.set(row.assetId, row);
+  const finding = new Set<string>();
+  const rows = {
+    version: 0,
+    get(assetId: string): SceneAdapterModelAsset | undefined {
+      if (models.liveRows === true) {
+        const live = models.rowOf?.(assetId);
+        if (live !== undefined) return live;
+      }
+      const hit = givenRows.get(assetId);
+      if (hit !== undefined) return hit;
+      const found = models.rowOf?.(assetId);
+      if (found !== undefined) givenRows.set(assetId, found);
+      return found;
+    },
+    has(assetId: string): boolean {
+      return rows.get(assetId) !== undefined;
+    },
+    find(assetId: string, then: () => void): void {
+      const find = models.findRow;
+      if (find === undefined || finding.has(assetId)) return;
+      finding.add(assetId);
+      const done = (found: SceneAdapterModelAsset | undefined): void => {
+        finding.delete(assetId);
+        if (found === undefined || isDisposed()) return;
+        givenRows.set(assetId, found);
+        rows.version += 1;
+        then();
+      };
+      void find(assetId).then(done, () => done(undefined));
+    },
+  };
+  return rows;
+}
+
 /** The realization's block validated (null: valid). */
 function configErrorOf(ctx: ModelsRealizationContext): ReturnType<typeof validateModelsBlock> {
   return validateModelsBlock({
@@ -823,6 +880,8 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   const residency = new InstanceSetResidency({
     boundsOf: (id) => instanceEntities.get(id)?.bounds,
     endOf: (id) => ctx.instanceEnd?.(id) ?? null,
+    endVersion: () => (ctx.models.liveRows === true || ctx.instanceEndVersion === undefined ? Number.NaN : rowsByAsset.version + ctx.instanceEndVersion()),
+    tracksMoves: ctx.tracksMoves === true,
     movesByItself: (id) => ctx.movesByItself?.(id) ?? false,
     worldOf: (id, fresh) => {
       const h = ctx.holderFor(id);
@@ -849,7 +908,9 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     },
   });
   const setHolder = (id: string): string => `${tag}/set:${id}`;
+  const clipHolds = new ClipHoldCache();
   const releaseHolder = (holder: string): void => {
+    clipHolds.releaseHolder(holder);
     resources.releaseHolder(holder);
     ownHolders.delete(holder);
   };
@@ -867,6 +928,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   const resources: ResourceManager = ctx.resources ?? createResourceManager({ schedule: (run) => queueMicrotask(run) });
   realizationSerial += 1;
   const tag = `models${realizationSerial}`;
+  const clipsTagHolder = `${tag}/clips`;
   const entityHolder = (entityId: string): string => `${tag}/entity:${entityId}`;
   const blocksHolder = `${tag}/blocks`;
   /** Every holder name this realization used (released at dispose). */
@@ -961,43 +1023,9 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     return n;
   }
 
-  // One row per assetId (validated above): one load per (assetId, version)
-  // through the shared store. The bytes are already re-hashed against
-  // `sourceDigest` by the wrapper.
-  const givenRows = new Map<string, SceneAdapterModelAsset>();
-  for (const row of ctx.models.assets) givenRows.set(row.assetId, row);
-  /** A model's row: given at creation, else one the page has read since (kept once found). */
-  const rowsByAsset = {
-    get(assetId: string): SceneAdapterModelAsset | undefined {
-      if (ctx.models.liveRows === true) {
-        const live = ctx.models.rowOf?.(assetId);
-        if (live !== undefined) return live;
-      }
-      const hit = givenRows.get(assetId);
-      if (hit !== undefined) return hit;
-      const found = ctx.models.rowOf?.(assetId);
-      if (found !== undefined) givenRows.set(assetId, found);
-      return found;
-    },
-    has(assetId: string): boolean {
-      return rowsByAsset.get(assetId) !== undefined;
-    },
-  };
-  /** Rows being found (`findRow`), each asked once at a time. */
-  const finding = new Set<string>();
-  /** Find a model's row no row read so far names, kept once found; `then` runs when it is (not when another ask is running). */
-  const findRow = (assetId: string, then: () => void): void => {
-    const find = ctx.models.findRow;
-    if (find === undefined || finding.has(assetId)) return;
-    finding.add(assetId);
-    const done = (found: SceneAdapterModelAsset | undefined): void => {
-      finding.delete(assetId);
-      if (found === undefined || disposed) return;
-      givenRows.set(assetId, found);
-      then();
-    };
-    void find(assetId).then(done, () => done(undefined));
-  };
+  // One row per assetId (validated above): one load per (assetId, version) through the shared store.
+  const rowsByAsset = createModelRows(ctx.models, () => disposed);
+  const findRow = rowsByAsset.find;
   /** An animation-only file is held as clips; any other as a model. */
   const kindOf = (row: SceneAdapterModelAsset): 'model' | 'clip' => (row.clipsFor !== undefined ? 'clip' : 'model');
   const keyOf = (row: SceneAdapterModelAsset): string => assetVersionKey(row.assetId, row.version);
@@ -1076,7 +1104,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     const p = resources.acquire(kind, key, holder, loadFile(row));
     const ready = resources.peek<PreparedVisualResource>(kind, key);
     if (ready !== undefined) {
-      attachForAsset(assetId, ready);
+      if (kind !== 'clip') attachForAsset(assetId, ready);
       return;
     }
     if (loading.has(assetId)) return;
@@ -1099,11 +1127,12 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
           failedCodes.delete(assetId);
           failedMessages.delete(assetId);
         }
-        attachForAsset(assetId, resource);
-        // Block looks waiting for this model.
-        const waiting = blockWaiters.get(assetId);
-        blockWaiters.delete(assetId);
-        for (const cb of waiting ?? []) cb();
+        if (kind !== 'clip') {
+          attachForAsset(assetId, resource);
+          const waiting = blockWaiters.get(assetId);
+          blockWaiters.delete(assetId);
+          for (const cb of waiting ?? []) cb();
+        }
         settleIfComplete();
         notifyHolds();
       },
@@ -1443,26 +1472,28 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     instanceOf: instanceOfEntity,
     clipsOf(clipAssetId: string, rigAssetId: string, entityId?: string) {
       if (disposed) return null;
-      if (clipAssetId === rigAssetId) {
-        const own = readyResource(rigAssetId);
-        return own === undefined ? null : own.animationClips();
+      if (clipAssetId === rigAssetId) return readyResource(rigAssetId)?.animationClips() ?? null;
+      const row = rowsByAsset.get(clipAssetId);
+      if (row?.clipsFor !== rigAssetId) return null;
+      const holder = entityId !== undefined ? entityHolder(entityId) : clipsTagHolder;
+      if (!clipHolds.has(holder, clipAssetId, row.version)) {
+        if (entityId !== undefined && !modelEntities.has(entityId)) return null;
+        clipHolds.record(holder, clipAssetId, row.version);
+        const wasInitial = initial;
+        initial = false;
+        holdAsset(clipAssetId, holder, () => true);
+        initial = wasInitial;
       }
-      if (rowsByAsset.get(clipAssetId)?.clipsFor !== rigAssetId) return null;
-      // Held by the animator's entity (released with it), else for the realization's life.
-      const holder = entityId !== undefined ? entityHolder(entityId) : `${tag}/clips`;
-      const wanted = entityId !== undefined ? () => modelEntities.has(entityId) : () => true;
-      // Not a settle gate: the animator plays the base pose until it arrives.
-      const wasInitial = initial;
-      initial = false;
-      holdAsset(clipAssetId, holder, wanted);
-      initial = wasInitial;
-      return readyResource(clipAssetId)?.animationClips() ?? null;
+      return resources.peek<PreparedVisualResource>('clip', keyOf(row))?.animationClips() ?? null;
     },
     instanceSet: (entityId) => attachedSets.get(entityId)?.built ?? null,
     instanceStats: () => sumInstanceStats(attachedSets.values()),
     instanceBuffer: (digest) => buffers.get(digest),
     focusSets(x, y, z, now) {
       if (!disposed) residency.focus(x, y, z, now);
+    },
+    notifyMoved(entityId) {
+      if (!disposed) residency.moved(entityId);
     },
     isTiledSet: (entityId) => residency.isTiled(entityId),
     heldSetIds: () => residency.heldSets(),
@@ -1601,6 +1632,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       for (const inst of blockInstances.values()) inst.dispose();
       blockInstances.clear();
       blockWaiters.clear();
+      clipHolds.clear();
       for (const holder of ownHolders) resources.releaseHolder(holder);
       ownHolders.clear();
       // What this realization's store parsed goes with it (a manager entry freed later finds it retired).

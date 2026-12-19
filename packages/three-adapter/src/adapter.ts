@@ -368,6 +368,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     // An instance set's copies end by their size at its scene's world's draw distances, as the large plants do.
     instanceEnd: (entityId): CopyBandEnd | null => entities.stampCut.setDrawOf(entityId, qualityControl.level(), setEndOf),
     instanceEndStamp: (entityId): number => entities.stampCut.setDrawRevision(entityId),
+    instanceEndVersion: (): number => entities.stampCut.setDrawVersion(),
     movesByItself: (entityId) => chainMovesByItself(entityId, (id) => entityDocs.get(id)),
     // Instance sets cast into the static shadow map unless they move, and report where they arrive and go themselves.
     staticShadows: staticSets ? staticShadows : null,
