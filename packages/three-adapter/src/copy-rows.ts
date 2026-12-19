@@ -261,6 +261,14 @@ export interface CopyRow extends CulledCopies {
   readonly world: THREE.Matrix4;
   /** True for model shares (origin shares merge across models); false for own sets. */
   readonly sharedWorld: boolean;
+  /** Dirty-tracking for {@link syncDrawRow} so steady frames skip redundant table writes. */
+  tableDirty?: boolean;
+  syncedPlaced?: boolean;
+  syncedBase?: number;
+  syncedOutputIndex?: number;
+  syncedCap?: number;
+  syncedCopies?: number;
+  syncedStateAt?: number;
 }
 
 /** One read-back of the lists' counts, summed ({@link CopyRowsDiagnostics} says what each is). */
@@ -599,6 +607,7 @@ export class CopyRowsTable {
     if (params.baseVertex !== undefined) row.baseVertex = params.baseVertex;
     if (params.indexCount !== undefined) row.indexCount = params.indexCount;
     if (params.indexed !== undefined) row.indexed = params.indexed;
+    row.tableDirty = true;
     syncDrawRow(this.drawTable, row);
     this.drawTable.flush();
     // Drain pending pool upload records while preserving each attribute's updateRanges/needsUpdate
@@ -799,17 +808,20 @@ export class CopyRowsTable {
         if (o.slot < 0) o.slot = this.outPlaces.alloc(1);
         o.index = o.slot;
         this.frameOutputs.push(o);
-        o.rows.forEach((r, i) => {
+        const oRows = o.rows;
+        const sharers = oRows.length - 1;
+        for (let i = 0; i < oRows.length; i += 1) {
+          const r = oRows[i]!;
           if (this.mergedPath === 'first-instance' && windLayoutChanged(r)) relocateCopyRowLease(this.geometryPools, this.drawTable, r);
           r.copies = copies;
           r.owner = i === 0;
-          r.sharers = i === 0 && !r.otherOnly ? o.rows.length - 1 : 0;
+          r.sharers = i === 0 && !r.otherOnly ? sharers : 0;
           r.firstPass = firstPass(r.mesh);
           r.row = rows.length;
           this.rowsSig = (Math.imul(this.rowsSig, 33) + r.row + 1) >>> 0;
           syncDrawRow(this.drawTable, r);
           rows.push(r);
-        });
+        }
       }
     }
     for (const e of this.shares.values()) {
@@ -923,16 +935,10 @@ export class CopyRowsTable {
   /** Write the listed sets' copies where they changed (after any growth of the pools this frame). */
   writeCopies(): void {
     const m = this.host.matrices.array as Float32Array;
-    for (const set of [...this.frameSets, ...this.staticOnly]) {
-      if (set.copied === set.src.copiesVersion) continue;
-      const ranges = set.src.writeCopies(m, set.copies, Number.isNaN(set.copied) ? undefined : set.copied);
-      if (ranges === null) this.host.dirtyMatrices(set.copies * COPY_ROW_FLOATS, (set.copies + set.src.count) * COPY_ROW_FLOATS);
-      else for (let i = 0; i + 1 < ranges.length; i += 2) this.host.dirtyMatrices((set.copies + ranges[i]!) * COPY_ROW_FLOATS, (set.copies + ranges[i + 1]!) * COPY_ROW_FLOATS);
-      set.copied = set.src.copiesVersion;
-      this.changed = true;
-    }
-    for (const set of this.frameSets) this.writeComposed(set);
-    for (const set of this.staticOnly) this.writeComposed(set);
+    for (let i = 0; i < this.frameSets.length; i += 1) if (writeSetCopies(this.host, this.frameSets[i]!, m)) this.changed = true;
+    for (let i = 0; i < this.staticOnly.length; i += 1) if (writeSetCopies(this.host, this.staticOnly[i]!, m)) this.changed = true;
+    for (let i = 0; i < this.frameSets.length; i += 1) this.writeComposed(this.frameSets[i]!);
+    for (let i = 0; i < this.staticOnly.length; i += 1) this.writeComposed(this.staticOnly[i]!);
   }
 
   /** Whether `src`'s copies are in the pools, written (into its share's places too, when it shares): a pass drawing every copy draws them. */
@@ -982,6 +988,7 @@ export class CopyRowsTable {
     o.index = -1;
     for (const r of o.rows) {
       r.row = -1;
+      r.tableDirty = true;
       syncDrawRow(this.drawTable, r);
     }
   }
@@ -1365,6 +1372,15 @@ function disposeCopyKernels(k: { select: N; outputs: N; rows: N } | null): void 
   for (const n of [k.select, k.outputs, k.rows]) (n as { dispose?: () => void }).dispose?.();
 }
 
+function writeSetCopies(host: CopyRowsHost, set: CopySet, m: Float32Array): boolean {
+  if (set.copied === set.src.copiesVersion) return false;
+  const ranges = set.src.writeCopies(m, set.copies, Number.isNaN(set.copied) ? undefined : set.copied);
+  if (ranges === null) host.dirtyMatrices(set.copies * COPY_ROW_FLOATS, (set.copies + set.src.count) * COPY_ROW_FLOATS);
+  else for (let i = 0; i + 1 < ranges.length; i += 2) host.dirtyMatrices((set.copies + ranges[i]!) * COPY_ROW_FLOATS, (set.copies + ranges[i + 1]!) * COPY_ROW_FLOATS);
+  set.copied = set.src.copiesVersion;
+  return true;
+}
+
 function makeBuffer(type: 'uint' | 'float', n: number, name: string): StorageBufferAttribute {
   const a = new StorageBufferAttribute(type === 'uint' ? new Uint32Array(n) : new Float32Array(n), 1);
   a.name = `tl-copy-rows-${name}`;
@@ -1372,13 +1388,29 @@ function makeBuffer(type: 'uint' | 'float', n: number, name: string): StorageBuf
 }
 
 function syncDrawRow(drawTable: CopyDrawTable, r: CopyRow): void {
-  const placed = r.copies >= 0;
+  const placed = r.copies >= 0 && r.output.base >= 0;
+  const base = r.output.base;
+  const outputIndex = r.output.index;
+  const cap = r.output.cap;
+  const copies = r.copies;
+  const stateAt = r.stateAt;
+  if (
+    r.tableDirty !== true &&
+    r.syncedPlaced === placed &&
+    r.syncedBase === base &&
+    r.syncedOutputIndex === outputIndex &&
+    r.syncedCap === cap &&
+    r.syncedCopies === copies &&
+    r.syncedStateAt === stateAt
+  ) {
+    return;
+  }
   r.rangeStart = drawTable.writeRow(r.tableIndex, {
-    listBase: r.output.base,
-    cap: r.output.cap,
-    copiesFirst: r.copies,
-    state: r.stateAt,
-    output: r.output.index,
+    listBase: base,
+    cap,
+    copiesFirst: copies,
+    state: stateAt,
+    output: outputIndex,
     level: r.level + 1,
     local: r.local.elements,
     bend: r.bend,
@@ -1390,6 +1422,13 @@ function syncDrawRow(drawTable: CopyDrawTable, r: CopyRow): void {
     placed,
     staticAll: r.staticAll,
   });
+  r.tableDirty = false;
+  r.syncedPlaced = placed;
+  r.syncedBase = base;
+  r.syncedOutputIndex = outputIndex;
+  r.syncedCap = cap;
+  r.syncedCopies = copies;
+  r.syncedStateAt = stateAt;
 }
 
 function syncOutputDrawRows(drawTable: CopyDrawTable, outputs: readonly Output[]): void {
@@ -1437,6 +1476,7 @@ function relocateCopyRowLease(pools: CopyGeometryPools, drawTable: CopyDrawTable
     row.indexCount = Math.min(total - rawStart, rawCount);
     row.indexed = indexed;
   }
+  row.tableDirty = true;
   syncDrawRow(drawTable, row);
   return true;
 }

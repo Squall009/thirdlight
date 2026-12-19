@@ -89,8 +89,6 @@ export interface CopyMergedPassContext {
   readonly ranLate: boolean;
 }
 
-const IDENTITY_ELEMENTS = new THREE.Matrix4().elements;
-
 let nextObjectId = 1;
 const materialIds = new WeakMap<THREE.Material, number>();
 const worldIds = new WeakMap<object, number>();
@@ -116,10 +114,8 @@ function worldIdOf(world: THREE.Matrix4): number {
 /** Whether `matrix` is an exact identity transform (an unmoved holder at the origin). */
 function isIdentityMatrix(matrix: THREE.Matrix4): boolean {
   const e = matrix.elements;
-  for (let i = 0; i < 16; i += 1) {
-    if (e[i] !== IDENTITY_ELEMENTS[i]) return false;
-  }
-  return true;
+  if (e[12] !== 0 || e[13] !== 0 || e[14] !== 0 || e[0] !== 1 || e[5] !== 1 || e[10] !== 1 || e[15] !== 1) return false;
+  return e[1] === 0 && e[2] === 0 && e[3] === 0 && e[4] === 0 && e[6] === 0 && e[7] === 0 && e[8] === 0 && e[9] === 0 && e[11] === 0;
 }
 
 /** Whether three draws `material` among the transparent draws. */
@@ -491,106 +487,78 @@ export class CopyMergedDraws {
     }
 
     const stamp = (this.syncStamp = (this.syncStamp + 1) | 0);
-    const syncRow = (row: CopyRow): void => {
-      const mesh = row.mesh;
-      const chunk = row.poolLease?.chunk ?? null;
-      const mat = Array.isArray(mesh.material) ? null : mesh.material;
-      const eligible =
-        chunk !== null &&
-        mat !== null &&
-        row.depth === null &&
-        !isTransparentMaterial(mat) &&
-        mesh.userData[PAINT_STREAM_KEY] === undefined &&
-        mesh.userData[PAINT_COPIES_KEY] === undefined &&
-        ((mesh.userData[DECAL_LAYERS_KEY] as number | undefined) === undefined ||
-          (mesh.userData[DECAL_LAYERS_KEY] as number) === DECAL_LAYERS_ALL);
-      const first = opts.firstPass(row);
-      const both = opts.bothPasses(row);
-      const worldIdentity = row.sharedWorld && isIdentityMatrix(row.world);
-      const side = mat !== null ? mat.side : THREE.FrontSide;
-      const prev = this.rowState.get(row);
-      if (prev !== undefined) {
-        if (prev.stamp === stamp) return;
-        prev.stamp = stamp;
-        if (
-          prev.eligible === eligible &&
-          prev.material === mat &&
-          prev.chunk === chunk &&
-          prev.world === row.world &&
-          prev.worldIdentity === worldIdentity &&
-          prev.sharedWorld === row.sharedWorld &&
-          prev.firstPass === first &&
-          prev.bothPasses === both &&
-          prev.staticAll === row.staticAll &&
-          prev.castShadow === mesh.castShadow &&
-          prev.otherOnly === row.otherOnly &&
-          prev.receiveShadow === mesh.receiveShadow &&
-          prev.layersMask === mesh.layers.mask &&
-          prev.side === side &&
-          prev.renderOrder === mesh.renderOrder
-        ) {
-          return;
-        }
+    const existing = this.rowState.size;
+    let seenExisting = 0;
+    for (let i = 0; i < frameRows.length; i += 1) {
+      if (this.syncOneRow(frameRows[i]!, stamp, opts)) seenExisting += 1;
+    }
+    const extra = opts.extraStaticRows;
+    if (extra !== undefined) {
+      for (let i = 0; i < extra.length; i += 1) {
+        if (this.syncOneRow(extra[i]!, stamp, opts)) seenExisting += 1;
       }
+    }
 
-      if (!eligible) {
-        if (prev !== undefined) {
-          if (prev.group !== null) this.detachFromGroup(row, prev);
-          prev.eligible = false;
-          prev.material = mat;
-          prev.chunk = chunk;
-          prev.world = row.world;
-          prev.worldIdentity = worldIdentity;
-          prev.sharedWorld = row.sharedWorld;
-          prev.firstPass = first;
-          prev.bothPasses = both;
-          prev.staticAll = row.staticAll;
-          prev.castShadow = mesh.castShadow;
-          prev.otherOnly = row.otherOnly;
-          prev.receiveShadow = mesh.receiveShadow;
-          prev.layersMask = mesh.layers.mask;
-          prev.side = side;
-          prev.renderOrder = mesh.renderOrder;
-        } else {
-          this.rowState.set(row, {
-            stamp,
-            key: '',
-            group: null,
-            eligible: false,
-            material: mat,
-            chunk,
-            world: row.world,
-            worldIdentity,
-            sharedWorld: row.sharedWorld,
-            firstPass: first,
-            bothPasses: both,
-            staticAll: row.staticAll,
-            castShadow: mesh.castShadow,
-            otherOnly: row.otherOnly,
-            receiveShadow: mesh.receiveShadow,
-            layersMask: mesh.layers.mask,
-            side,
-            renderOrder: mesh.renderOrder,
-          });
-        }
-        return;
+    if (seenExisting !== existing) {
+      for (const [row, state] of this.rowState) {
+        if (state.stamp === stamp) continue;
+        if (state.group !== null) this.detachFromGroup(row, state);
+        this.rowState.delete(row);
       }
+    }
+  }
 
-      const computed = copyMergedGroupKeyOf(row, first, both);
-      if (computed === null) {
-        if (prev?.group !== null && prev !== undefined) this.detachFromGroup(row, prev);
-        return;
+  /** Sync a single row; returns true when it was already tracked before this stamp. */
+  private syncOneRow(
+    row: CopyRow,
+    stamp: number,
+    opts: { firstPass(row: CopyRow): boolean; bothPasses(row: CopyRow): boolean },
+  ): boolean {
+    const mesh = row.mesh;
+    const chunk = row.poolLease?.chunk ?? null;
+    const mat = Array.isArray(mesh.material) ? null : mesh.material;
+    const eligible =
+      chunk !== null &&
+      mat !== null &&
+      row.depth === null &&
+      !isTransparentMaterial(mat) &&
+      mesh.userData[PAINT_STREAM_KEY] === undefined &&
+      mesh.userData[PAINT_COPIES_KEY] === undefined &&
+      ((mesh.userData[DECAL_LAYERS_KEY] as number | undefined) === undefined ||
+        (mesh.userData[DECAL_LAYERS_KEY] as number) === DECAL_LAYERS_ALL);
+    const first = opts.firstPass(row);
+    const both = opts.bothPasses(row);
+    const worldIdentity = row.sharedWorld && isIdentityMatrix(row.world);
+    const side = mat !== null ? mat.side : THREE.FrontSide;
+    const prev = this.rowState.get(row);
+    if (prev !== undefined) {
+      if (prev.stamp === stamp) return false;
+      prev.stamp = stamp;
+      if (
+        prev.eligible === eligible &&
+        prev.material === mat &&
+        prev.chunk === chunk &&
+        prev.world === row.world &&
+        prev.worldIdentity === worldIdentity &&
+        prev.sharedWorld === row.sharedWorld &&
+        prev.firstPass === first &&
+        prev.bothPasses === both &&
+        prev.staticAll === row.staticAll &&
+        prev.castShadow === mesh.castShadow &&
+        prev.otherOnly === row.otherOnly &&
+        prev.receiveShadow === mesh.receiveShadow &&
+        prev.layersMask === mesh.layers.mask &&
+        prev.side === side &&
+        prev.renderOrder === mesh.renderOrder
+      ) {
+        return true;
       }
+    }
+
+    if (!eligible) {
       if (prev !== undefined) {
-        if (prev.group !== null && prev.key !== computed.key) this.detachFromGroup(row, prev);
-        if (prev.group === null) {
-          const group = this.ensureGroup(computed.key, computed.parts, mat, chunk, row.world);
-          group.addMember(row);
-          prev.key = computed.key;
-          prev.group = group;
-          this.byObject.set(mesh, group);
-        }
-        prev.eligible = true;
+        if (prev.group !== null) this.detachFromGroup(row, prev);
+        prev.eligible = false;
         prev.material = mat;
         prev.chunk = chunk;
         prev.world = row.world;
@@ -605,17 +573,13 @@ export class CopyMergedDraws {
         prev.layersMask = mesh.layers.mask;
         prev.side = side;
         prev.renderOrder = mesh.renderOrder;
-        return;
+        return true;
       }
-
-      const group = this.ensureGroup(computed.key, computed.parts, mat, chunk, row.world);
-      group.addMember(row);
-      this.byObject.set(mesh, group);
       this.rowState.set(row, {
         stamp,
-        key: computed.key,
-        group,
-        eligible: true,
+        key: '',
+        group: null,
+        eligible: false,
         material: mat,
         chunk,
         world: row.world,
@@ -631,19 +595,65 @@ export class CopyMergedDraws {
         side,
         renderOrder: mesh.renderOrder,
       });
-    };
-
-    for (let i = 0; i < frameRows.length; i += 1) syncRow(frameRows[i]!);
-    const extra = opts.extraStaticRows;
-    if (extra !== undefined) {
-      for (let i = 0; i < extra.length; i += 1) syncRow(extra[i]!);
+      return false;
     }
 
-    for (const [row, state] of this.rowState) {
-      if (state.stamp === stamp) continue;
-      if (state.group !== null) this.detachFromGroup(row, state);
-      this.rowState.delete(row);
+    const computed = copyMergedGroupKeyOf(row, first, both);
+    if (computed === null) {
+      if (prev?.group !== null && prev !== undefined) this.detachFromGroup(row, prev);
+      return prev !== undefined;
     }
+    if (prev !== undefined) {
+      if (prev.group !== null && prev.key !== computed.key) this.detachFromGroup(row, prev);
+      if (prev.group === null) {
+        const group = this.ensureGroup(computed.key, computed.parts, mat, chunk, row.world);
+        group.addMember(row);
+        prev.key = computed.key;
+        prev.group = group;
+        this.byObject.set(mesh, group);
+      }
+      prev.eligible = true;
+      prev.material = mat;
+      prev.chunk = chunk;
+      prev.world = row.world;
+      prev.worldIdentity = worldIdentity;
+      prev.sharedWorld = row.sharedWorld;
+      prev.firstPass = first;
+      prev.bothPasses = both;
+      prev.staticAll = row.staticAll;
+      prev.castShadow = mesh.castShadow;
+      prev.otherOnly = row.otherOnly;
+      prev.receiveShadow = mesh.receiveShadow;
+      prev.layersMask = mesh.layers.mask;
+      prev.side = side;
+      prev.renderOrder = mesh.renderOrder;
+      return true;
+    }
+
+    const group = this.ensureGroup(computed.key, computed.parts, mat, chunk, row.world);
+    group.addMember(row);
+    this.byObject.set(mesh, group);
+    this.rowState.set(row, {
+      stamp,
+      key: computed.key,
+      group,
+      eligible: true,
+      material: mat,
+      chunk,
+      world: row.world,
+      worldIdentity,
+      sharedWorld: row.sharedWorld,
+      firstPass: first,
+      bothPasses: both,
+      staticAll: row.staticAll,
+      castShadow: mesh.castShadow,
+      otherOnly: row.otherOnly,
+      receiveShadow: mesh.receiveShadow,
+      layersMask: mesh.layers.mask,
+      side,
+      renderOrder: mesh.renderOrder,
+    });
+    return false;
   }
 
   /**

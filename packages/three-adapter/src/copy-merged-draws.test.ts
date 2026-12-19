@@ -654,4 +654,35 @@ describe('merged render objects', () => {
 
     occ.dispose();
   });
+
+  it('skips removal sweep on steady frames and detaches removed rows cleanly', () => {
+    const renderer = rendererWithFeature(true);
+    const occ = new InstanceOcclusion(renderer, { drawing: 1, firstPass: () => true }, undefined, undefined, undefined, true);
+    const mat = new THREE.MeshStandardMaterial();
+    const mA = new THREE.Mesh(makeBoxGeo(1), mat);
+    const mB = new THREE.Mesh(makeBoxGeo(2), mat);
+    const world = new THREE.Matrix4();
+    const shareA: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes: [{ mesh: mA, group: 0, level: 0, near: false, staticAll: true }], world };
+    const shareB: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes: [{ mesh: mB, group: 0, level: 0, near: false, staticAll: true }], world };
+    let bShown = true;
+    occ.adoptCopies(makeSource({ count: 4, meshes: shareA.meshes, share: shareA, world }));
+    occ.adoptCopies(makeSource({ count: 4, meshes: shareB.meshes, share: shareB, world, shown: () => bShown }));
+    const camera = new THREE.PerspectiveCamera();
+    const view = makeCullView(camera);
+    occ.update([], camera, undefined, view);
+    expect(occ.mergedDraws.size).toBe(1);
+    const group = [...occ.mergedDraws.groups()][0]!;
+    expect(group.members.size).toBe(2);
+
+    // Steady frame keeps both members in the group.
+    occ.update([], camera, undefined, view);
+    expect(group.members.size).toBe(2);
+
+    // Hiding B detaches it from the group cleanly.
+    bShown = false;
+    occ.update([], camera, undefined, view);
+    expect(group.members.size).toBe(1);
+
+    occ.dispose();
+  });
 });

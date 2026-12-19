@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { StorageBufferAttribute } from 'three/webgpu';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { shellPageFlag } from '@thirdlight/shared';
 
@@ -513,6 +513,15 @@ describe('per-draw table WGSL', () => {
     expect(drawsAttr.updateRanges).toHaveLength(0);
     expect(staticAttr.updateRanges).toHaveLength(0);
     expect(rangeAttr.updateRanges).toHaveLength(0);
+
+    // Dirty-tracking skips writeRow completely on steady frames, then writes immediately on setRowParams.
+    const writeSpy = vi.spyOn(firstInst.drawTable, 'writeRow');
+    rows.length = 0;
+    firstInst.list(rows as unknown[], () => true);
+    expect(writeSpy).toHaveBeenCalledTimes(0);
+    firstInst.setRowParams(rows[0]!, { bend: 0.42 });
+    expect(writeSpy).toHaveBeenCalledTimes(1);
+    expect(firstInst.drawTable.readRow(rows[0]!.tableIndex).bend).toBeCloseTo(0.42, 6);
 
     perRow.dispose();
     firstInst.dispose();

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { frameSliceMs } from '@thirdlight/shared';
 
 import { VolumeHistory, VolumePendingChanges, volumeWalkChange } from './voxel-light-volume-changes';
-import { volumeMarkBoxes } from './voxel-light-volume-layout';
+import { volumeBrickKept, volumeBrickKey, volumeBlockBricks, volumeMarkBoxes } from './voxel-light-volume-layout';
+import { VoxelLightVolume } from './voxel-light-volume';
 import { volumePredicateSource } from './voxel-light-volume-reference';
 import { benchRoomSolid } from './voxel-light-volume-room-fixture';
 
@@ -225,5 +226,56 @@ describe('the light volume under a near node that splits and merges (an orbiting
     // A hole dug: what a ray reaches from it starts again.
     v.change(room, dug, 4000);
     expect(v.stale.size).toBeGreaterThan(1000);
+  });
+
+  it('numeric blockBits cache invalidates on afterWalk/walkChanged and lookBlock matches volumeBrickKept on all 6 faces', () => {
+    const viewSolid = volumePredicateSource(() => true, [-2, -2, -2], [2, 2, 2]).block(0, 0, 0, 0, 'light')!;
+    const viewEmpty = volumePredicateSource(() => false, [-2, -2, -2], [2, 2, 2]).block(0, 0, 0, 0, 'light')!;
+    const views = new Map<string, ReturnType<typeof volumePredicateSource>['block'] extends (...a: never[]) => infer R ? R : never>();
+    views.set('1,0,0', viewSolid);
+    views.set('-1,0,0', viewSolid);
+    views.set('0,1,0', viewSolid);
+    views.set('0,-1,0', viewSolid);
+    views.set('0,0,1', viewSolid);
+    views.set('0,0,-1', viewSolid);
+    views.set('0,0,0', viewEmpty);
+
+    const kept = new Map<number, boolean>();
+    const fake = Object.create(VoxelLightVolume.prototype) as {
+      blocks: Map<number, ReturnType<typeof volumeBlockBricks> | null>;
+      walkChanges: VolumePendingChanges<unknown>;
+      deps: { walk: () => { table: { view: (_l: number, x: number, y: number, z: number) => typeof viewSolid | null } } };
+      inWindow: () => boolean;
+      lookBrick: (_l: number, gx: number, gy: number, gz: number, keep: boolean) => void;
+      lookBlock: (bx: number, by: number, bz: number) => void;
+      afterWalk: (t: unknown, was: Map<string, unknown>) => void;
+      blockBits: (bx: number, by: number, bz: number) => ReturnType<typeof volumeBlockBricks> | null;
+    };
+    fake.blocks = new Map();
+    fake.walkChanges = new VolumePendingChanges();
+    fake.deps = { walk: () => ({ table: { view: (_l, x, y, z) => views.get(`${x},${y},${z}`) ?? null } }) };
+    fake.inWindow = () => true;
+    fake.lookBrick = (_l, gx, gy, gz, keep) => void kept.set(volumeBrickKey(gx, gy, gz, 0), keep);
+
+    fake.lookBlock(0, 0, 0);
+    expect(fake.blocks.has(volumeBrickKey(0, 0, 0, 0))).toBe(true);
+    const refLookup = (x: number, y: number, z: number) => {
+      const v = views.get(`${x},${y},${z}`) ?? null;
+      return v === null ? null : volumeBlockBricks(v);
+    };
+    for (let x = 0; x < 8; x += 1) {
+      for (let y = 0; y < 8; y += 1) {
+        for (let z = 0; z < 8; z += 1) {
+          expect(kept.get(volumeBrickKey(x, y, z, 0))).toBe(volumeBrickKept(refLookup, x, y, z));
+        }
+      }
+    }
+
+    // Invalidating via afterWalk evicts the numeric key so the next read observes the updated table view.
+    views.set('0,0,0', viewSolid);
+    const was = new Map<string, unknown>([['0,0,0', viewEmpty]]);
+    fake.afterWalk(null, was);
+    expect(fake.blocks.has(volumeBrickKey(0, 0, 0, 0))).toBe(false);
+    expect(fake.blockBits(0, 0, 0)?.all.every((w) => w === 0xffffffff)).toBe(true);
   });
 });

@@ -265,7 +265,7 @@ export class VoxelLightVolume {
   private readonly origins = VOLUME_LEVEL_WINDOWS.map(() => [NaN, NaN, NaN]);
   private readonly bricks = new Map<number, Brick>();
   private readonly stale = new Set<Brick>();
-  private readonly blocks = new Map<string, VolumeBlockBricks | null>();
+  private readonly blocks = new Map<number, VolumeBlockBricks | null>();
   /** Level-0 blocks (bx, by, bz) whose bricks are to be looked at again. */
   private readonly toLook = new Map<string, readonly [number, number, number]>();
   /** Coarse bricks (level, bx, by, bz) to be looked at again, by key. */
@@ -436,10 +436,17 @@ export class VoxelLightVolume {
   afterWalk(_table: WalkTable, was: Map<string, WalkBlockView | null>): void {
     threadProfiler.begin(VOLUME_WALK_SPAN);
     for (const [key, before] of was) {
-      this.blocks.delete(key);
+      this.deleteBlockKey(key);
       this.walkChanges.add(key, before);
     }
     threadProfiler.end(VOLUME_WALK_SPAN);
+  }
+
+  private deleteBlockKey(key: string): void {
+    const i1 = key.indexOf(',');
+    const i2 = key.indexOf(',', i1 + 1);
+    if (i1 < 0 || i2 < 0) return;
+    this.blocks.delete(volumeBrickKey(Number(key.slice(0, i1)), Number(key.slice(i1 + 1, i2)), Number(key.slice(i2 + 1)), 0));
   }
 
   /** Walk blocks that changed, looked at while `more()` says so (one at least): their bricks looked at again and, for an edit, what their changed bricks reach marked (`volumeWalkChange`). */
@@ -448,7 +455,7 @@ export class VoxelLightVolume {
     this.walkChanges.drain(more, (key, before) => {
       const [bx, by, bz] = key.split(',').map(Number) as [number, number, number];
       const after = table.view(0, bx, by, bz, 'light');
-      this.blocks.delete(key);
+      this.blocks.delete(volumeBrickKey(bx, by, bz, 0));
       const { changed, box } = volumeWalkChange(before, after, [bx, by, bz], this.tuning.arrivalMarks);
       if (changed.length === 0) return;
       // The block and those beside it (their bricks along its faces may be kept or not now).
@@ -497,7 +504,7 @@ export class VoxelLightVolume {
 
   /** A block's brick bits (cached; null: the walk does not know it, open air). */
   private blockBits(bx: number, by: number, bz: number): VolumeBlockBricks | null {
-    const key = `${bx},${by},${bz}`;
+    const key = volumeBrickKey(bx, by, bz, 0);
     let b = this.blocks.get(key);
     if (b === undefined) {
       const t = this.deps.walk()?.table ?? null;
@@ -666,14 +673,36 @@ export class VoxelLightVolume {
 
   private lookBlock(bx: number, by: number, bz: number): void {
     const B = VOLUME_BLOCK_BRICKS;
-    // A block with nothing solid in it or its six neighbours keeps nothing: its 512 bricks are skipped.
-    const any = (x: number, y: number, z: number): boolean => this.blockBits(x, y, z)?.some.some((w) => w !== 0) ?? false;
-    const near = any(bx, by, bz) || any(bx + 1, by, bz) || any(bx - 1, by, bz) || any(bx, by + 1, bz) || any(bx, by - 1, bz) || any(bx, by, bz + 1) || any(bx, by, bz - 1);
+    // Pre-fetch the block and its six face neighbours once (avoids 3,584 Map lookups per block).
+    const c = this.blockBits(bx, by, bz);
+    const px = this.blockBits(bx + 1, by, bz);
+    const nx = this.blockBits(bx - 1, by, bz);
+    const py = this.blockBits(bx, by + 1, bz);
+    const ny = this.blockBits(bx, by - 1, bz);
+    const pz = this.blockBits(bx, by, bz + 1);
+    const nz = this.blockBits(bx, by, bz - 1);
+    const hasSolid = (b: VolumeBlockBricks | null): boolean => b !== null && b.some.some((w) => w !== 0);
+    const near = hasSolid(c) || hasSolid(px) || hasSolid(nx) || hasSolid(py) || hasSolid(ny) || hasSolid(pz) || hasSolid(nz);
+    if (!near) {
+      for (let x = 0; x < B; x++) for (let y = 0; y < B; y++) for (let z = 0; z < B; z++) {
+        this.lookBrick(0, bx * B + x, by * B + y, bz * B + z, false);
+      }
+      return;
+    }
+    const lookup = (x: number, y: number, z: number): VolumeBlockBricks | null => {
+      if (x === bx) {
+        if (y === by) return z === bz ? c : z === bz + 1 ? pz : z === bz - 1 ? nz : null;
+        if (z === bz) return y === by + 1 ? py : y === by - 1 ? ny : null;
+      } else if (y === by && z === bz) {
+        return x === bx + 1 ? px : x === bx - 1 ? nx : null;
+      }
+      return null;
+    };
     for (let x = 0; x < B; x++) for (let y = 0; y < B; y++) for (let z = 0; z < B; z++) {
       const gx = bx * B + x;
       const gy = by * B + y;
       const gz = bz * B + z;
-      this.lookBrick(0, gx, gy, gz, near && this.keeps(0, gx, gy, gz));
+      this.lookBrick(0, gx, gy, gz, this.inWindow(0, gx, gy, gz) && volumeLevelBrickKept(lookup, 0, gx, gy, gz));
     }
   }
 

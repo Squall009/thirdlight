@@ -312,6 +312,8 @@ interface CopyList {
   nAll: number;
   /** Copies in the blocks the view sees (diagnostics). */
   copiesInView: number;
+  /** Index of the first draw in `this.draws` referencing this list (-1 until created). */
+  firstDrawIndex: number;
   /** Drawn as table rows: shown to the view, and to shadow cameras, until then (ms; a fade out of its level may still be running). */
   shownUntil: number;
   castUntil: number;
@@ -319,6 +321,7 @@ interface CopyList {
 
 /** One of a set's draws (a mesh of one level), and what its mark past the wind's reach was last worked out from (`windKeyOf`; '': not yet). */
 interface SetDraw {
+  readonly index: number;
   readonly mesh: THREE.Mesh;
   readonly list: CopyList;
   readonly part: InstanceSetPlan['parts'][number];
@@ -329,6 +332,8 @@ interface SetDraw {
   windKey: string;
   /** Its cull wants it drawn (shown, or drawn by its share while the set shares). */
   wanted: boolean;
+  /** Whether {@link setWanted} has applied {@link wanted} to the mesh/share at least once. */
+  wantedSet: boolean;
 }
 
 /** How a copies set is made: an instance set's options, its copies prepared ahead (a worker's), and a shadow-only draw near the eye. */
@@ -573,7 +578,7 @@ export class GpuCopySet {
         const header = listHeaderTexels(groupOfPlan(this.plan, group)?.distances.length ?? 1);
         const rows = Math.max(1, Math.ceil((header + blocks) / LIST_ROW));
         const data = new Float32Array(rows * LIST_ROW * 4);
-        this.lists.push((l = { group, level, reach, staticAll, mode, header, data, texture: floatTexture(data, LIST_ROW, rows), nView: 0, nCand: 0, nAll: 0, copiesInView: 0, shownUntil: 0, castUntil: 0 }));
+        this.lists.push((l = { group, level, reach, staticAll, mode, header, data, texture: floatTexture(data, LIST_ROW, rows), nView: 0, nCand: 0, nAll: 0, copiesInView: 0, firstDrawIndex: -1, shownUntil: 0, castUntil: 0 }));
         this.writeHeader(l);
       }
       return l;
@@ -669,8 +674,10 @@ export class GpuCopySet {
       // A ray picks a copy once, through whichever of the set's own draws is shown (the most detailed level's meshes test it).
       mesh.raycast = near ? () => undefined : (raycaster, hits) => this.raycastFrom(mesh, raycaster, hits);
       this.group.add(mesh);
-      const entry: SetDraw = { mesh, list, part, near, geometry, binding, row, windKey: '', wanted: false };
+      const index = this.draws.length;
+      const entry: SetDraw = { index, mesh, list, part, near, geometry, binding, row, windKey: '', wanted: false, wantedSet: false };
       this.draws.push(entry);
+      if (list.firstDrawIndex < 0) list.firstDrawIndex = index;
       // Its set reports what changes under the static map; the map reaches it while its copies' sphere meets the map.
       if (!near && this.cast !== null) reportsOwnCasts(mesh, (out) => this.member.worldSphere(out));
     };
@@ -925,10 +932,18 @@ export class GpuCopySet {
       // Placed for the static pass only where the key light's maps take casters (the static map lies within the cover).
       const at = this.member.worldSphere(scratchSphere);
       const lit = view.shadowCover;
-      const reached = lit === null || at === null || at.center.distanceTo(scratchV.fromArray(view.eye)) - at.radius <= lit.across || acrossLight(lit, at.center.x, at.center.y, at.center.z) - at.radius <= lit.across;
+      const ex = view.eye[0]!, ey = view.eye[1]!, ez = view.eye[2]!;
+      const reached =
+        lit === null ||
+        at === null ||
+        Math.sqrt((at.center.x - ex) * (at.center.x - ex) + (at.center.y - ey) * (at.center.y - ey) + (at.center.z - ez) * (at.center.z - ez)) - at.radius <= lit.across ||
+        acrossLight(lit, at.center.x, at.center.y, at.center.z) - at.radius <= lit.across;
       if (this.cast.sync(moved, placed, reached, (out) => this.member.worldSphere(out))) {
         this.share?.memberCastChanged();
-        for (const d of this.draws) this.setWanted(d, d.wanted);
+        for (let i = 0; i < this.draws.length; i += 1) {
+          const d = this.draws[i]!;
+          this.setWanted(d, d.wanted, true);
+        }
       }
     }
     const same = !moved && !this.dirty && view === this.view && view.stamp === this.stamp && this.tuning.revision === this.tuningRevision;
@@ -1004,26 +1019,14 @@ export class GpuCopySet {
     }
     const fades = this.density.w > 0.5 && this.density.z <= 0;
     let now: number | undefined;
-    for (const list of this.lists) {
+    for (let li = 0; li < this.lists.length; li += 1) {
+      const list = this.lists[li]!;
       const gi = Math.max(0, list.group);
       const g = groups[gi];
       const last = (g?.distances.length ?? 1) - 1;
       const culls = g?.culls === true;
       // A near-shadow list (a finite reach) takes every block in reach: its draws are the most detailed level's.
       const levelled = g !== undefined && list.reach === Number.POSITIVE_INFINITY;
-      const candidate = (b: number): boolean => {
-        if (sc.near[b]! > list.reach || bl[b * BLOCK_FLOATS + 5]! <= 0 || sc.ended[b] === 1) return false;
-        // A falloff down to no copies (a blob disc's) ends the set: a block wholly past it draws nothing.
-        if (fades && sc.near[b]! * toDistance >= this.density.y * bl[b * BLOCK_FLOATS + 5]! * ws) return false;
-        if (!levelled) return true;
-        if (!perCopy) {
-          const at = this.blockLevels[b * groups.length + gi]!;
-          return list.group < 0 ? !(culls && at === last) : at === list.level && !(culls && at === last);
-        }
-        const lo = sc.lo[b * G + gi]!;
-        const hi = sc.hi[b * G + gi]!;
-        return list.group < 0 ? !(culls && lo === last) : lo <= list.level && list.level <= hi && !(culls && list.level === last);
-      };
       if (rows) {
         // Needed while some block may hold a copy it draws (the selection pass lists the copies themselves), for a while
         // after (a copy fading out of the level, the counts' read-back catching up), and while the GPU last counted
@@ -1041,7 +1044,7 @@ export class GpuCopySet {
           seenAny ||= seen;
           litAny ||= lit;
           if ((seen && !anySeen) || (lit && !anyLit)) {
-            if (!candidate(b)) continue;
+            if (!this.isBlockCandidate(list, gi, groups.length, G, last, culls, levelled, perCopy, fades, sc, bl, b, ws, toDistance)) continue;
             anySeen ||= seen;
             anyLit ||= lit;
           }
@@ -1050,10 +1053,10 @@ export class GpuCopySet {
         if (anySeen) list.shownUntil = now + COPY_ROW_SHOWN_MS;
         if (anyLit) list.castUntil = now + COPY_ROW_SHOWN_MS;
         let counted = false;
-        for (let i = 0; i < this.draws.length && !counted; i += 1) {
-          const d = this.draws[i]!;
-          if (d.list !== list) continue;
-          const r = this.share !== null ? this.share.rowFor(i) : d.binding.row;
+        const firstIdx = list.firstDrawIndex;
+        if (firstIdx >= 0) {
+          const d = this.draws[firstIdx]!;
+          const r = this.share !== null ? this.share.rowFor(firstIdx) : d.binding.row;
           counted = r !== null && r.output.front + r.output.back > 0;
         }
         list.nView = seenAny && (anySeen || counted || now < list.shownUntil) ? 1 : 0;
@@ -1065,14 +1068,14 @@ export class GpuCopySet {
       let n = 0;
       let inView = 0;
       for (let b = 0; b < nb; b += 1) {
-        if (sc.seen[b] !== 1 || !candidate(b)) continue;
+        if (sc.seen[b] !== 1 || !this.isBlockCandidate(list, gi, groups.length, G, last, culls, levelled, perCopy, fades, sc, bl, b, ws, toDistance)) continue;
         n = this.writeEntry(list, n, b);
         inView += bl[b * BLOCK_FLOATS + 7]!;
       }
       const nView = n;
-      for (let b = 0; b < nb; b += 1) if (sc.seen[b] !== 1 && candidate(b)) n = this.writeEntry(list, n, b);
+      for (let b = 0; b < nb; b += 1) if (sc.seen[b] !== 1 && this.isBlockCandidate(list, gi, groups.length, G, last, culls, levelled, perCopy, fades, sc, bl, b, ws, toDistance)) n = this.writeEntry(list, n, b);
       const nCand = n;
-      if (list.staticAll) for (let b = 0; b < nb; b += 1) if (!candidate(b)) n = this.writeEntry(list, n, b);
+      if (list.staticAll) for (let b = 0; b < nb; b += 1) if (!this.isBlockCandidate(list, gi, groups.length, G, last, culls, levelled, perCopy, fades, sc, bl, b, ws, toDistance)) n = this.writeEntry(list, n, b);
       if (list.texture.needsUpdate || n !== list.nAll || nView !== list.nView || nCand !== list.nCand) changed = true;
       list.nView = nView;
       list.nCand = nCand;
@@ -1090,8 +1093,39 @@ export class GpuCopySet {
     return changed;
   }
 
+  private isBlockCandidate(
+    list: CopyList,
+    gi: number,
+    groupCount: number,
+    G: number,
+    last: number,
+    culls: boolean,
+    levelled: boolean,
+    perCopy: boolean,
+    fades: boolean,
+    sc: { readonly near: Float32Array; readonly ended: Uint8Array; readonly lo: Int16Array; readonly hi: Int16Array },
+    bl: Float32Array,
+    b: number,
+    ws: number,
+    toDistance: number,
+  ): boolean {
+    if (sc.near[b]! > list.reach || bl[b * BLOCK_FLOATS + 5]! <= 0 || sc.ended[b] === 1) return false;
+    // A falloff down to no copies (a blob disc's) ends the set: a block wholly past it draws nothing.
+    if (fades && sc.near[b]! * toDistance >= this.density.y * bl[b * BLOCK_FLOATS + 5]! * ws) return false;
+    if (!levelled) return true;
+    if (!perCopy) {
+      const at = this.blockLevels[b * groupCount + gi]!;
+      return list.group < 0 ? !(culls && at === last) : at === list.level && !(culls && at === last);
+    }
+    const lo = sc.lo[b * G + gi]!;
+    const hi = sc.hi[b * G + gi]!;
+    return list.group < 0 ? !(culls && lo === last) : lo <= list.level && list.level <= hi && !(culls && list.level === last);
+  }
+
   /** Whether draw `d` is wanted: shown itself, or (sharing) drawn by its share. */
-  private setWanted(d: SetDraw, on: boolean): void {
+  private setWanted(d: SetDraw, on: boolean, force = false): void {
+    if (!force && d.wantedSet && d.wanted === on) return;
+    d.wantedSet = true;
     d.wanted = on;
     if (this.share === null) {
       d.mesh.visible = on;
@@ -1100,7 +1134,7 @@ export class GpuCopySet {
     }
     d.mesh.visible = false;
     showForStaticPass(d.mesh, false);
-    this.share.want(this.member, this.draws.indexOf(d), on);
+    this.share.want(this.member, d.index, on);
   }
 
   /**
@@ -1121,9 +1155,10 @@ export class GpuCopySet {
     }
     this.share = share;
     share.add(this.member);
-    for (const d of this.draws) {
+    for (let i = 0; i < this.draws.length; i += 1) {
+      const d = this.draws[i]!;
       d.mesh.userData[DRAWN_ELSEWHERE_KEY] = true;
-      this.setWanted(d, d.wanted);
+      this.setWanted(d, d.wanted, true);
     }
     this.dirty = true;
   }
@@ -1151,13 +1186,24 @@ export class GpuCopySet {
    * where the key light's maps take no casters.
    */
   private wholeUnneeded(view: CullView, side: SphereSide): boolean {
-    const [cx, cy, cz, r] = this.blocksCull.whole as unknown as [number, number, number, number];
+    const whole = this.blocksCull.whole;
+    const cx = whole[0]!, cy = whole[1]!, cz = whole[2]!, r = whole[3]!;
     const e = this.end;
-    if (e !== null && e.perScale > 0 && Math.hypot(cx - view.eye[0]!, cz - view.eye[2]!) - r > e.max) return true;
+    const ex = view.eye[0]!, ey = view.eye[1]!, ez = view.eye[2]!;
+    const dx = cx - ex, dz = cz - ez;
+    if (e !== null && e.perScale > 0 && Math.sqrt(dx * dx + dz * dz) - r > e.max) return true;
     if (view.camera === null || side !== SphereSide.Outside) return false;
     const cover = view.shadowCover;
-    if (!this.draws.some((d) => d.mesh.castShadow)) return true;
-    return cover !== null && Math.hypot(cx - view.eye[0]!, cy - view.eye[1]!, cz - view.eye[2]!) - r > cover.across && acrossLight(cover, cx, cy, cz) - r > cover.across;
+    let casts = false;
+    for (let i = 0; i < this.draws.length; i += 1) {
+      if (this.draws[i]!.mesh.castShadow) {
+        casts = true;
+        break;
+      }
+    }
+    if (!casts) return true;
+    const dy = cy - ey;
+    return cover !== null && Math.sqrt(dx * dx + dy * dy + dz * dz) - r > cover.across && acrossLight(cover, cx, cy, cz) - r > cover.across;
   }
 
   /** Write a list's header (its draws' constants: `LIST_FIXED_HEADER`, then its group's switch distances). */
@@ -1515,7 +1561,8 @@ export function buildGpuCopySet(template: ModelInstance, floats: Float32Array, c
 
 /** Whether one of a shared set's draws holds values of its own now (a script's run-time values, per-object parameters, another material than its share's). */
 function ownValuesOf(draws: readonly SetDraw[], share: ModelShare): boolean {
-  for (let i = 0; i < draws.length; i += 1) {
+  const n = draws.length;
+  for (let i = 0; i < n; i += 1) {
     const m = draws[i]!.mesh;
     if (m.userData[RUNTIME_VALUES_KEY] !== undefined || m.userData[OVERRIDES_KEY] !== undefined || m.material !== share.materialOf(i)) return true;
   }

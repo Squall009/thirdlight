@@ -51,7 +51,7 @@ import { readbackOwner } from './frame-parts';
 import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import { drawTrianglesOf, OCCLUDEE_KIND_KEY } from './occludees';
-import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulling, HIDDEN_ANY, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, KEPT_VISIBLE, lateDrawnSamePass, poolCopiesLimit, PoolRefusals, RangeAllocator, selectCopyMergedPath, type CopyMergedPath, type PoolDeviceLimits } from './occlusion-instances-rule';
+import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulling, HIDDEN_ANY, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, KEPT_VISIBLE, poolCopiesLimit, PoolRefusals, RangeAllocator, selectCopyMergedPath, type CopyMergedPath, type PoolDeviceLimits } from './occlusion-instances-rule';
 import { LateCopiesFrame, type LateCopiesCount } from './occlusion-late';
 import { farNdcDepthOf } from './far-depth';
 import { depthOfViewZNode, type DepthPyramid } from './occlusion-pyramid';
@@ -246,6 +246,15 @@ class DirtyRanges {
     this.ranges.length = 0;
   }
 }
+
+const syncOptsByTable = new WeakMap<
+  InstanceOcclusion,
+  {
+    firstPass(row: CopyRow): boolean;
+    bothPasses(row: CopyRow): boolean;
+    extraStaticRows: CopyRow[];
+  }
+>();
 
 export class InstanceOcclusion implements InstanceCullerHost {
   private readonly draws = new Map<CullableCopies, Draw>();
@@ -538,7 +547,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
    */
   bothPasses(object: THREE.Object3D): boolean {
     const d = object.userData[CULLED_COPIES_KEY] as Draw | CopyRow | undefined;
-    return d !== undefined && d.row >= 0 && lateDrawnSamePass({ firstPass: d.firstPass, box: d.copy !== true && d.box }, this.lateCopies.mode);
+    return d !== undefined && d.row >= 0 && d.firstPass && (this.lateCopies.mode === 'same' || (d.copy !== true && d.box));
   }
 
   /** Whether this frame's second pass may draw through the indirect arguments (its dispatch ran). */
@@ -688,12 +697,21 @@ export class InstanceOcclusion implements InstanceCullerHost {
     if (view !== null) this.guard(() => this.copyRows.run(view, this.frameRows.length, { table: this.table, args: this.args }, this.generation, uploaded));
     if (this.mergedPath === 'first-instance') {
       scratchCopyRows.length = 0;
-      for (const r of this.frameRows) if (r.copy === true) scratchCopyRows.push(r);
-      this.mergedDraws.sync(scratchCopyRows, {
-        firstPass: (row) => row.firstPass,
-        bothPasses: (row) => this.bothPasses(row.mesh),
-        extraStaticRows: scratchExtraStatic,
-      });
+      for (let i = 0; i < this.frameRows.length; i += 1) {
+        const r = this.frameRows[i]!;
+        if (r.copy === true) scratchCopyRows.push(r);
+      }
+      let opts = syncOptsByTable.get(this);
+      if (opts === undefined) {
+        opts = {
+          firstPass: (row) => row.firstPass,
+          bothPasses: (row) => row.row >= 0 && row.firstPass && this.lateCopies.mode === 'same',
+          extraStaticRows: scratchExtraStatic,
+        };
+        syncOptsByTable.set(this, opts);
+      }
+      opts.extraStaticRows = scratchExtraStatic;
+      this.mergedDraws.sync(scratchCopyRows, opts);
       scratchCopyRows.length = 0;
     } else if (this.mergedDraws.size > 0) {
       this.mergedDraws.clear();
