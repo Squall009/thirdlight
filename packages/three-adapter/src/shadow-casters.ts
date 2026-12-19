@@ -133,6 +133,26 @@ export function casterSphereOf(o: THREE.Object3D, out: THREE.Sphere): THREE.Sphe
   return selfReporting.get(o)?.(out) ?? null;
 }
 
+/** Predicate testing whether a world-space sphere meets a target shadow region (frustum or shift strip). */
+export type CasterRegionTest = (sphere: THREE.Sphere) => boolean;
+
+const casterRegions = new WeakMap<THREE.Object3D, (meets: CasterRegionTest, scratch: THREE.Sphere) => boolean>();
+
+/** Register (or clear with null) a tighter multi-sphere bounds test for shadow reach checks on `o`. */
+export function setCasterBoundsTest(
+  o: THREE.Object3D,
+  test: ((meets: CasterRegionTest, scratch: THREE.Sphere) => boolean) | null,
+): void {
+  if (test === null) casterRegions.delete(o);
+  else casterRegions.set(o, test);
+}
+
+/** Test `o`'s registered multi-sphere bounds against `meets`, or `null` when none is registered. */
+export function casterMeetsRegion(o: THREE.Object3D, meets: CasterRegionTest, scratch: THREE.Sphere): boolean | null {
+  const fn = casterRegions.get(o);
+  return fn === undefined ? null : fn(meets, scratch);
+}
+
 /**
  * The casters a static map was drawn with and what each wore (its material
  * and their versions). A change made in place, which reports nothing (a

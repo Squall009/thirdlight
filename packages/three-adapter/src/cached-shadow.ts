@@ -43,7 +43,7 @@ import * as TSLTyped from 'three/tsl';
 import type { N } from './effects-tsl';
 import { frameParts } from './frame-parts';
 import { castsShadowFor, isLayeredLight } from './light-layers';
-import { casterSphereOf, DrawnCasters, isPreCompiling, isStaticCaster, type ChangeReach, type StaticChangeSource, type StaticShadowRevision } from './shadow-casters';
+import { casterMeetsRegion, casterSphereOf, DrawnCasters, isPreCompiling, isStaticCaster, type ChangeReach, type StaticChangeSource, type StaticShadowRevision } from './shadow-casters';
 import { MERGE_QUIET_MS } from './static-merge';
 import { withEmptyInstanceDraws } from './attribute-instancing';
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
@@ -404,8 +404,11 @@ class PassShadowNode extends ShadowNodeBase {
 
       for (let i = 0; i < plan.strips.length; i += 1) {
         const strip = plan.strips[i]!;
+        const testStrip = (sp: THREE.Sphere): boolean => plan.sphereMeetsStrip(sp, i);
         const stripReach = (o: THREE.Object3D): boolean => {
           if (baseReach !== null && !baseReach(o)) return false;
+          const region = casterMeetsRegion(o, testStrip, this.shiftSphere);
+          if (region !== null) return region;
           const sphere = casterSphereOf(o, this.shiftSphere);
           if (sphere !== null) return plan.sphereMeetsStrip(sphere, i);
           const box = worldBoxOf(o, this.shiftBox);
@@ -811,6 +814,7 @@ export class StaticMapSchedule {
   /** Who reported the pending `within` part, and whether the centre moved across the light since the map was drawn. */
   private readonly withinFrom = new Set<StaticChangeSource>();
   private movedAcross = false;
+  private lastAlong = Number.NaN;
   private cosTurn = 1;
   private readonly tmp = new THREE.Vector3();
 
@@ -838,11 +842,18 @@ export class StaticMapSchedule {
     const d = _eye.subVectors(centre, this.centre);
     const across = turned || !(Math.abs(d.dot(_x)) + Math.abs(d.dot(_y)) < 1e-6);
     if (alongGrid) {
+      this.lastAlong = Number.NaN;
       if (!turned && centre.distanceToSquared(this.centre) < 1e-12) return false;
     } else {
       const along = point.dot(_z);
-      if (!across && Math.abs(along - this.centre.dot(_z)) <= step / 2) return false;
-      centre.addScaledVector(_z, along - centre.dot(_z));
+      this.lastAlong = along;
+      const prevAlong = this.centre.dot(_z);
+      const depthOutside = turned || !Number.isFinite(this.centre.x) || Math.abs(along - prevAlong) > step / 2;
+      if (!across && !depthOutside) return false;
+      // Keep the current depth window on across-the-light steps while the point stays inside the pad,
+      // so shifting never moves the near/far planes across casters and opens discarded holes.
+      const targetAlong = depthOutside ? along : prevAlong;
+      centre.addScaledVector(_z, targetAlong - centre.dot(_z));
     }
     if (across) this.movedAcross = true;
     this.centre.copy(centre);
@@ -862,9 +873,20 @@ export class StaticMapSchedule {
     for (const x of sources) this.withinFrom.add(x);
   }
 
+  /** Re-centre the map along the light to the latest followed point before a whole drawing, keeping its across-the-light grid place unchanged. */
+  recenterAlong(): boolean {
+    if (!Number.isFinite(this.lastAlong) || !Number.isFinite(this.centre.x) || !Number.isFinite(this.direction.x)) return false;
+    const prevAlong = -this.centre.dot(this.direction);
+    const delta = this.lastAlong - prevAlong;
+    if (Math.abs(delta) <= 1e-6) return false;
+    this.centre.addScaledVector(this.direction, -delta);
+    return true;
+  }
+
   /** Placed again at the next follow and drawn (the map's size changed: its grid and reach with it). */
   forget(): void {
     this.centre.set(Number.NaN, 0, 0);
+    this.lastAlong = Number.NaN;
     this.causes |= CAUSE_OTHER;
   }
 
@@ -1146,8 +1168,11 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       this.staticNode = s;
       this.dynamicNode = new PassShadowNode(this.dynamicLight, this.dynamicLight.shadow, false);
       this.dynamicNode.staticHolds = (o) => s.drawnWith.has(o);
-      // A self-reporting caster (an instance set's draw) is in the static map's reach while its copies' sphere meets the map's frustum.
+      // Self-reporting and multi-bounds casters are in the static map's reach while any block or chunk meets its frustum.
+      const testFrustum = (sp: THREE.Sphere): boolean => this.staticLight.shadow.getFrustum().intersectsSphere(sp);
       const reach = (o: THREE.Object3D): boolean => {
+        const region = casterMeetsRegion(o, testFrustum, this.reachSphere);
+        if (region !== null) return region;
         const sphere = casterSphereOf(o, this.reachSphere);
         return sphere === null || this.staticLight.shadow.getFrustum().intersectsSphere(sphere);
       };
@@ -1226,7 +1251,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
           halfExtent: this.staticSize.halfExtent,
           near: sc.near,
           far: sc.far,
-          depthPad: this.depthPad,
+          depthPad: 1e-3,
           prev: this.lastPlacement,
           nextCentre: this.staticLight.target.position,
           nextPosition: this.staticLight.position,
@@ -1274,6 +1299,9 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
         this.totals.static += 1;
         this.schedule.drawn(true);
       } else {
+        if (this.reachMode !== 'sphere' && this.schedule.recenterAlong()) {
+          this.staticLight.place(this.schedule.centre, this.schedule.direction, this.params.distance + this.depthPad);
+        }
         s.draw(frame);
         this.underlay?.setSource(s.shadowMap.depthTexture as THREE.DepthTexture);
         this.revision.mapDrawn();

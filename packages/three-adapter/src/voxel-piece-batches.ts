@@ -51,7 +51,7 @@ import { applyObjectDecalLayers } from './projected-decals';
 import { PieceDraw, VOXEL_KIT_PIECE_KEY } from './voxel-piece-draw';
 import { TRIM_RUN_ATTRIBUTE } from './voxel-trim-u';
 import { CullView, maxScaleOf, SphereSide } from './view-cull';
-import { STATIC_CASTER_KEY } from './shadow-casters';
+import { setCasterBoundsTest, STATIC_CASTER_KEY } from './shadow-casters';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
 
 /** `mesh.userData[PIECE_SOURCE_KEY]`: the piece mesh a draw draws (its own geometry shares that one's attributes). */
@@ -347,7 +347,26 @@ export class VoxelPieceBatches {
     const mesh = draw.mesh;
     mesh.name = `voxel-pieces ${b.kind.key}`;
     mesh.castShadow = mesh.receiveShadow = this.shadows;
-    if (this.staticCasters) mesh.userData[STATIC_CASTER_KEY] = true;
+    if (this.staticCasters) {
+      mesh.userData[STATIC_CASTER_KEY] = true;
+      setCasterBoundsTest(mesh, (meets, out) => {
+        if (b.chunks.size === 0) return false;
+        const w = this.root.matrixWorld.elements;
+        for (const c of b.chunks) {
+          const cx = c.centre[0];
+          const cy = c.centre[1];
+          const cz = c.centre[2];
+          out.center.set(
+            cx * w[0]! + cy * w[4]! + cz * w[8]! + w[12]!,
+            cx * w[1]! + cy * w[5]! + cz * w[9]! + w[13]!,
+            cx * w[2]! + cy * w[6]! + cz * w[10]! + w[14]!,
+          );
+          out.radius = c.radius;
+          if (meets(out)) return true;
+        }
+        return false;
+      });
+    }
     mesh.renderOrder = PIECE_RENDER_ORDER;
     mesh.userData[VOXEL_KIT_PIECE_KEY] = true;
     // Pieces dress the voxels round a room as its walls and roof: they thin and cut with them.
@@ -371,6 +390,7 @@ export class VoxelPieceBatches {
 
   private drop(b: Batch): void {
     if (b.draw === null) return;
+    setCasterBoundsTest(b.draw.mesh, null);
     this.root.remove(b.draw.mesh);
     // Its render objects hold on the kind's shared material until the mesh itself is disposed.
     disposeObjectTree(b.draw.mesh);

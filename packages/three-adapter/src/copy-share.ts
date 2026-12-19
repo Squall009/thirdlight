@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import { StorageBufferAttribute } from 'three/webgpu';
 
 import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY, showForStaticPass } from './attribute-instancing';
-import { isStaticCaster, reportsOwnCasts, STATIC_CASTER_KEY, type StaticShadowRevision } from './shadow-casters';
+import { isStaticCaster, reportsOwnCasts, setCasterBoundsTest, STATIC_CASTER_KEY, type StaticShadowRevision } from './shadow-casters';
 import { COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
 import type { CopyRowsMesh, CopyRowsShare, CopyRowsSource } from './copy-rows';
 import { COVER_DRAW_KEY } from './cover-gpu';
@@ -60,6 +60,8 @@ export interface ShareMember {
   windNearest(i: number): number;
   /** The world sphere round its copies (null: none). */
   worldSphere(out: THREE.Sphere): THREE.Sphere | null;
+  /** Test tighter per-block world spheres against `meets` (absent: fall back to `worldSphere`). */
+  meetsRegion?(meets: (sphere: THREE.Sphere) => boolean, out: THREE.Sphere): boolean;
   /** It casts into the cached static shadow map, or will once placed (`SetStaticCast.eligible`). */
   castsStatic(): boolean;
 }
@@ -199,8 +201,23 @@ export class ModelShare {
       };
       const entry: SharedDraw = { mesh, geometry, binding, row, near: spec.near, wants: 0, windKey: '' };
       mesh.onBeforeRender = (_r, scene, camera) => this.beforeDraw(entry, scene, camera);
-      // The static map reaches it while its members' sphere meets the map; its members report what changes under it.
-      if (!spec.near && hooks.staticShadows != null) reportsOwnCasts(mesh, (out) => (geometry.boundingSphere === null ? null : out.copy(geometry.boundingSphere)));
+      // The static map reaches it while its members' blocks meet the map; its members report what changes under it.
+      if (!spec.near && hooks.staticShadows != null) {
+        reportsOwnCasts(mesh, (out) => (geometry.boundingSphere === null ? null : out.copy(geometry.boundingSphere)));
+        setCasterBoundsTest(mesh, (meets, out) => {
+          if (this.members.size === 0) return false;
+          if (geometry.boundingSphere !== null && !meets(out.copy(geometry.boundingSphere))) return false;
+          for (const m of this.members) {
+            if (m.meetsRegion !== undefined) {
+              if (m.meetsRegion(meets, out)) return true;
+              continue;
+            }
+            const sp = m.worldSphere(out);
+            if (sp === null || meets(sp)) return true;
+          }
+          return false;
+        });
+      }
       mesh.raycast = spec.near ? () => undefined : (raycaster, hits) => this.raycast(mesh, raycaster, hits);
       this.draws.push(entry);
       this.group.add(mesh);
@@ -440,6 +457,7 @@ export class ModelShare {
     for (const d of this.draws) {
       showForStaticPass(d.mesh, false);
       reportsOwnCasts(d.mesh, null);
+      setCasterBoundsTest(d.mesh, null);
       delete d.mesh.userData[VIEW_CULL_KEY];
       d.mesh.removeFromParent();
       disposeSharingGeometry(d.geometry, []);

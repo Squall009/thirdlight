@@ -8,11 +8,14 @@ import * as THREE from 'three';
 import { RenderTarget, WebGPUCoordinateSystem } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { SHELL_PAGE_FLAGS, shellPageFlag } from '@thirdlight/shared';
+import { INSTANCE_FLOATS } from '@thirdlight/project-model';
+import { chunkGrid, FloatingOrigin } from '@thirdlight/voxel';
 
 import {
   CachedShadowNode,
   SHADOW_SHIFT_TOLERANCE_M,
   snapToLightGrid,
+  StaticMapSchedule,
   staticShadowSize,
   type StaticShiftMode,
 } from './cached-shadow';
@@ -27,8 +30,12 @@ import {
   type StaticShiftPlan,
   type TexelRect,
 } from './cached-shadow-shift';
-import { STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
+import { buildGpuCopySet } from './copies-gpu';
+import { ModelShares } from './copy-share';
+import type { ModelInstance } from './model-loader';
+import { casterMeetsRegion, STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
 import { wgslRenderer } from './test-wgsl';
+import { VoxelPieceBatches } from './voxel-piece-batches';
 
 const SUN = new THREE.Vector3(0.4, -1, -0.3).normalize();
 const PARAMS = {
@@ -697,5 +704,161 @@ describe('CachedShadowNode shift behaviour in adapter frame order', () => {
     expect(fakeFrame.scene).toBe(s.scene);
     expect(fakeFrame.camera).toBe(s.viewCamera);
     s.dispose();
+  });
+
+  it('keeps the depth window across steps within the pad, draws whole past it, and re-centres along the light on whole draws', () => {
+    const { x, z } = lightAxes(SUN);
+    const step = 8;
+    const sc = new StaticMapSchedule(PARAMS.turnDegrees);
+    sc.follow(new THREE.Vector3(0, 0, 0), SUN, step);
+    const initialAlong = sc.centre.dot(z);
+    sc.drawn(false);
+
+    // Step across the light while moving +2.5 m along z (within ±step/2 = 4 m): z stays frozen so shifts stay bijective.
+    sc.follow(x.clone().multiplyScalar(step).addScaledVector(z, 2.5), SUN, step);
+    expect(sc.centre.dot(z)).toBeCloseTo(initialAlong, 6);
+    sc.drawn(true);
+
+    // Re-centring on a whole draw moves z to the latest followed point without moving x/y.
+    const xBefore = sc.centre.dot(x);
+    expect(sc.recenterAlong()).toBe(true);
+    expect(sc.centre.dot(z)).toBeCloseTo(2.5, 6);
+    expect(sc.centre.dot(x)).toBeCloseTo(xBefore, 6);
+    expect(sc.recenterAlong()).toBe(false);
+
+    // Real CachedShadowNode: moving +2.5 m shifts with depthDeltaM = 0; moving +5 m (> step/2) draws whole.
+    const s = stageNode();
+    const d0 = s.frame(new THREE.Vector3(0, 0, 0));
+    const d1 = s.frame(x.clone().multiplyScalar(step).addScaledVector(z, 2.5));
+    expect(d1.staticBy.shift).toBe(d0.staticBy.shift + 1);
+    const d2 = s.frame(x.clone().multiplyScalar(step * 2).addScaledVector(z, 5.0));
+    expect(d2.staticBy.shift).toBe(d1.staticBy.shift);
+    expect(d2.staticTotal).toBe(d1.staticTotal + 1);
+    s.dispose();
+  });
+
+  it('moving near plane forward during a shift opens discarded holes, whereas keeping depthDeltaM = 0 matches whole exactly', () => {
+    const { x, z } = lightAxes(SUN);
+    const size = 64;
+    const half = 16;
+    const texel = (2 * half) / size;
+    const near = 0.5;
+    const far = 61;
+    const dist = 20;
+    const prevCentre = new THREE.Vector3(0, 0, 0);
+    const prevSetup = makeShadowCam(prevCentre, SUN, size, half, near, far, dist);
+    const prev = createStaticPlacementSnapshot();
+    captureStaticPlacement(prev, prevCentre, prevSetup.pos, SUN, size, prevSetup.cam);
+
+    // Front surface just inside prev's near plane (dist - near - 0.5 = 19.0 m ahead of prevCentre), rear surface behind it.
+    const front = new THREE.Box3().setFromCenterAndSize(z.clone().multiplyScalar(dist - near - 0.8), new THREE.Vector3(6, 6, 0.5));
+    const rear = new THREE.Box3().setFromCenterAndSize(z.clone().multiplyScalar(dist - near - 8.0), new THREE.Vector3(6, 6, 0.5));
+    const boxes = [front, rear];
+    const prevDepth = rasterizeBoxes(boxes, prevSetup.cam, size);
+
+    // Moving 4 m along the light clips `front` in next while `ShadowUnderlay` discards it to 1.0, exposing `rear` behind it.
+    const movedCentre = prevCentre.clone().addScaledVector(x, 8 * texel).addScaledVector(z, -4);
+    const movedSetup = makeShadowCam(movedCentre, SUN, size, half, near, far, dist);
+    const badRes = planStaticShift({ size, halfExtent: half, near, far, depthPad: 6, prev, nextCentre: movedCentre, nextPosition: movedSetup.pos, nextViewMatrixInverse: movedSetup.cam.matrixWorldInverse });
+    expect(badRes.eligible).toBe(true);
+    if (badRes.eligible) {
+      const shiftedBad = shiftOverlayCpu(prevDepth, badRes.plan);
+      for (let i = 0; i < badRes.plan.strips.length; i += 1) {
+        rasterizeBoxes(boxes.filter((b) => badRes.plan.boxMeetsStrip(b, i)), movedSetup.cam, size, badRes.plan.strips[i]!, shiftedBad);
+      }
+      const wholeBad = rasterizeBoxes(boxes, movedSetup.cam, size);
+      expect(diffShadowDepths(shiftedBad, wholeBad, size, far - near, SHADOW_SHIFT_TOLERANCE_M).texelsOff).toBeGreaterThan(0);
+    }
+
+    // With depthDeltaM = 0 (fixed depth window), shift matches whole texel for texel and rejects the 4 m depth move under 1 mm pad.
+    expect(planStaticShift({ size, halfExtent: half, near, far, depthPad: 1e-3, prev, nextCentre: movedCentre, nextPosition: movedSetup.pos, nextViewMatrixInverse: movedSetup.cam.matrixWorldInverse })).toEqual({ eligible: false, reason: 'depth' });
+    const sameZCentre = prevCentre.clone().addScaledVector(x, 8 * texel);
+    const sameZSetup = makeShadowCam(sameZCentre, SUN, size, half, near, far, dist);
+    const goodRes = planStaticShift({ size, halfExtent: half, near, far, depthPad: 1e-3, prev, nextCentre: sameZCentre, nextPosition: sameZSetup.pos, nextViewMatrixInverse: sameZSetup.cam.matrixWorldInverse });
+    expect(goodRes.eligible).toBe(true);
+    if (goodRes.eligible) {
+      const shiftedGood = shiftOverlayCpu(prevDepth, goodRes.plan);
+      for (let i = 0; i < goodRes.plan.strips.length; i += 1) {
+        rasterizeBoxes(boxes.filter((b) => goodRes.plan.boxMeetsStrip(b, i)), sameZSetup.cam, size, goodRes.plan.strips[i]!, shiftedGood);
+      }
+      const wholeGood = rasterizeBoxes(boxes, sameZSetup.cam, size);
+      expect(diffShadowDepths(shiftedGood, wholeGood, size, far - near, SHADOW_SHIFT_TOLERANCE_M)).toEqual({ texelsOff: 0, runOff: 0 });
+    }
+  });
+
+  it('culls shared copy sets per block and static kit-piece batches per chunk during shift strips, clearing hooks on dispose', () => {
+    const { x } = lightAxes(SUN);
+    const size = 64;
+    const half = 16;
+    const texel = (2 * half) / size;
+    const prevCentre = new THREE.Vector3();
+    const prevSetup = makeShadowCam(prevCentre, SUN, size, half, 1, 100, 40);
+    const prev = createStaticPlacementSnapshot();
+    captureStaticPlacement(prev, prevCentre, prevSetup.pos, SUN, size, prevSetup.cam);
+    const nextCentre = prevCentre.clone().addScaledVector(x, 10 * texel);
+    const nextSetup = makeShadowCam(nextCentre, SUN, size, half, 1, 100, 40);
+    const res = planStaticShift({ size, halfExtent: half, near: 1, far: 100, depthPad: 1e-3, prev, nextCentre, nextPosition: nextSetup.pos, nextViewMatrixInverse: nextSetup.cam.matrixWorldInverse });
+    expect(res.eligible).toBe(true);
+    if (!res.eligible) return;
+    const plan = res.plan;
+    const scratch = new THREE.Sphere();
+    const testStrip = (sp: THREE.Sphere): boolean => plan.sphereMeetsStrip(sp, 0);
+
+    // ModelShare with copies on opposite sides of the strip (+40 m and -40 m along x): union sphere spans the strip, blocks do not.
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+    mesh.castShadow = true;
+    const root = new THREE.Group();
+    root.add(mesh);
+    const template = { glbRoot: root } as unknown as ModelInstance;
+    const revision = new StaticShadowRevision();
+    const shares = new ModelShares({ place: () => undefined, tuningRevision: () => 0, staticShadows: revision });
+    const floatsOutside = new Float32Array(2 * INSTANCE_FLOATS);
+    const pLeft = x.clone().multiplyScalar(-40);
+    const pRight = x.clone().multiplyScalar(40);
+    floatsOutside.set([pLeft.x, pLeft.y, pLeft.z, 0, 0, 0, 1, 1, 1, 1], 0);
+    floatsOutside.set([pRight.x, pRight.y, pRight.z, 0, 0, 0, 1, 1, 1, 1], INSTANCE_FLOATS);
+    const setOutside = buildGpuCopySet(template, floatsOutside, 2, 'outside', { chunkSize: 16, staticShadows: revision });
+    setOutside.group.updateMatrixWorld(true);
+    const share = shares.join('test-share', setOutside.member);
+    const shareMesh = share.meshes[0]!;
+    expect(plan.sphereMeetsStrip(shareMesh.geometry.boundingSphere!, 0)).toBe(true);
+    expect(casterMeetsRegion(shareMesh, testStrip, scratch)).toBe(false);
+
+    // Adding a copy inside the strip makes the share pass.
+    const floatsInside = new Float32Array(INSTANCE_FLOATS);
+    const pIn = nextCentre.clone().addScaledVector(x, half - 3 * texel);
+    floatsInside.set([pIn.x, pIn.y, pIn.z, 0, 0, 0, 1, 1, 1, 1], 0);
+    const setInside = buildGpuCopySet(template, floatsInside, 1, 'inside', { chunkSize: 16, staticShadows: revision });
+    setInside.group.updateMatrixWorld(true);
+    shares.join('test-share', setInside.member);
+    expect(casterMeetsRegion(shareMesh, testStrip, scratch)).toBe(true);
+
+    // Direct unshared set check and cleanup.
+    expect(casterMeetsRegion(setOutside.drawMeshes[0]!, testStrip, scratch)).toBe(false);
+    expect(casterMeetsRegion(setInside.drawMeshes[0]!, testStrip, scratch)).toBe(true);
+    setOutside.dispose();
+    setInside.dispose();
+    shares.dispose();
+    expect(casterMeetsRegion(shareMesh, testStrip, scratch)).toBeNull();
+
+    // VoxelPieceBatches static draw: chunk outside strip is culled; chunk inside passes; dispose clears hook.
+    const batches = new VoxelPieceBatches({ origin: new FloatingOrigin({ grid: chunkGrid(32), rebaseDistanceM: 1e9 }), shadows: true, staticCasters: true });
+    const kind = { key: 'k', geometry: new THREE.BoxGeometry(0.5, 0.5, 0.5), material: new THREE.MeshStandardMaterial() };
+    const idOut = {};
+    const farCell = x.clone().multiplyScalar(-120);
+    batches.set(idOut, [Math.round(farCell.x * 2), Math.round(farCell.y * 2), Math.round(farCell.z * 2)], 4, [{ kind, n: 1, matrices: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), data: new Float32Array(4) }]);
+    batches.flush();
+    const pieceMesh = batches.root.children[0] as THREE.Mesh;
+    expect(casterMeetsRegion(pieceMesh, testStrip, scratch)).toBe(false);
+    const idIn = {};
+    batches.set(idIn, [Math.round(pIn.x * 2), Math.round(pIn.y * 2), Math.round(pIn.z * 2)], 4, [{ kind, n: 1, matrices: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), data: new Float32Array(4) }]);
+    batches.flush();
+    expect(casterMeetsRegion(pieceMesh, testStrip, scratch)).toBe(true);
+    batches.dispose();
+    expect(casterMeetsRegion(pieceMesh, testStrip, scratch)).toBeNull();
+    kind.geometry.dispose();
+    kind.material.dispose();
+    mesh.geometry.dispose();
+    mesh.material.dispose();
   });
 });

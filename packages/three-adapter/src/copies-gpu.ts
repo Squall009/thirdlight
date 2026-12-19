@@ -46,7 +46,7 @@ import { INTERACTOR_DEFAULTS, INSTANCE_FLOATS } from '@thirdlight/project-model'
 import { lodLevelOf, lodLevelStep } from '@thirdlight/shared';
 
 import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY, PAINT_SLOT_ATTRIBUTE, setGpuCopyColumns, showForStaticPass } from './attribute-instancing';
-import { reportsOwnCasts, type StaticShadowRevision } from './shadow-casters';
+import { reportsOwnCasts, setCasterBoundsTest, type StaticShadowRevision } from './shadow-casters';
 import { SetStaticCast, type SetCasterCounts } from './set-static-cast';
 import { markStaticDraw, refreshStaticDraw } from './static-draws';
 import { buildDrawsCopyRows, COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsColumn, rowsIndex, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
@@ -517,6 +517,29 @@ export class GpuCopySet {
       const first = this.draws[0]?.mesh;
       return first === undefined || this.bounds.isEmpty() ? null : out.copy(this.bounds).applyMatrix4(first.matrixWorld);
     },
+    meetsRegion: (meets, out) => {
+      const first = this.draws[0]?.mesh;
+      if (first === undefined || this.bounds.isEmpty() || this.prepared.count === 0) return false;
+      if (!meets(out.copy(this.bounds).applyMatrix4(first.matrixWorld))) return false;
+      const bl = this.prepared.blocks;
+      const e = first.matrixWorld.elements;
+      const ws = maxScaleOf(e);
+      const reach = this.reach;
+      for (let o = 0; o < bl.length; o += BLOCK_FLOATS) {
+        if (bl[o + 5] === 0) continue;
+        const lx = bl[o]!;
+        const ly = bl[o + 1]!;
+        const lz = bl[o + 2]!;
+        out.center.set(
+          e[0]! * lx + e[4]! * ly + e[8]! * lz + e[12]!,
+          e[1]! * lx + e[5]! * ly + e[9]! * lz + e[13]!,
+          e[2]! * lx + e[6]! * ly + e[10]! * lz + e[14]!,
+        );
+        out.radius = (bl[o + 3]! + reach * bl[o + 5]!) * ws;
+        if (meets(out)) return true;
+      }
+      return false;
+    },
     castsStatic: () => this.cast?.eligible === true,
   };
 
@@ -678,8 +701,11 @@ export class GpuCopySet {
       const entry: SetDraw = { index, mesh, list, part, near, geometry, binding, row, windKey: '', wanted: false, wantedSet: false };
       this.draws.push(entry);
       if (list.firstDrawIndex < 0) list.firstDrawIndex = index;
-      // Its set reports what changes under the static map; the map reaches it while its copies' sphere meets the map.
-      if (!near && this.cast !== null) reportsOwnCasts(mesh, (out) => this.member.worldSphere(out));
+      // Its set reports what changes under the static map; the map reaches it while any block sphere meets the map.
+      if (!near && this.cast !== null) {
+        reportsOwnCasts(mesh, (out) => this.member.worldSphere(out));
+        setCasterBoundsTest(mesh, (meets, out) => this.member.meetsRegion!(meets, out));
+      }
     };
     for (const part of this.plan.parts) makeDraw(part, false);
     if (options.shadowDistance !== undefined) for (const part of this.plan.parts) if (part.mesh.userData[KEEP_MATERIAL_KEY] !== true && (part.lod < 0 || part.level === 0)) makeDraw(part, true);
@@ -1516,6 +1542,7 @@ export class GpuCopySet {
     for (const d of this.draws) {
       showForStaticPass(d.mesh, false);
       reportsOwnCasts(d.mesh, null);
+      setCasterBoundsTest(d.mesh, null);
       delete d.mesh.userData[VIEW_CULL_KEY];
       d.mesh.removeFromParent();
       // The geometry shares the model's attributes and index, which a plain dispose would free on the GPU.
