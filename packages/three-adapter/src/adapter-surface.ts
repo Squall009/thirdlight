@@ -140,7 +140,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     lightingState: () => {
       const light = p.surfaceLight;
       const starting = state.disposed || p.renderer.backend === null;
-      return { tier: p.qualityControl.tier(), live: light?.live === true, settled: !starting && (light === null || light.settled), programs: programsStateOf(p.precompile.idle(), p.level.warmer.stats()) };
+      return { tier: p.qualityControl.tier(), live: light?.live === true, settled: !starting && (light === null || light.settled), programs: programsStateOf(frame.pipelinesReady && p.precompile.idle(), p.level.warmer.stats()) };
     },
     warm: (d) => p.level.warmer.add(d),
     scenesReady: (ready) => p.afterReady.setReady(ready),

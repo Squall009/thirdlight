@@ -1,0 +1,104 @@
+import * as THREE from 'three';
+import { WebGPURenderer } from 'three/webgpu';
+import { expect, it } from 'vitest';
+
+import { drawWithAsyncPipelines, installBuildMarks, installBuildReuse } from './node-builds';
+
+interface Draw {
+  camera: THREE.Camera;
+  scene: THREE.Scene;
+  material: { name: string; isShadowPassMaterial?: boolean };
+  pipeline?: object;
+  getNodeBuilderState(): { vertexShader: string; fragmentShader: string };
+}
+
+// Use three's actual pipeline cache, updateForRender and isReady. Only the
+// device boundary is substituted so a compile can be held across frames.
+async function setup() {
+  const canvas = { width: 1, height: 1, style: {}, getContext: () => null, addEventListener() {}, removeEventListener() {} };
+  const renderer = new WebGPURenderer({ canvas: canvas as unknown as HTMLCanvasElement });
+  const backend = renderer.backend as unknown as {
+    get(pipeline: object): { pipeline?: object };
+  };
+  const sync: string[] = [];
+  const asyncBuilds: string[] = [];
+  let finish!: () => void;
+  const ready = new Promise<void>((resolve) => { finish = resolve; });
+  Object.assign(backend, {
+    init: async () => undefined,
+    renderer,
+    createProgram() {},
+    getRenderCacheKey: (ro: Draw) => ro.material.name,
+    needsRenderUpdate: () => false,
+    createRenderPipeline(ro: Draw, promises: Promise<void>[] | null) {
+      const data = backend.get(ro.pipeline!);
+      const build = (): void => { data.pipeline = {}; };
+      if (promises === null) {
+        sync.push(ro.material.name);
+        build();
+      } else {
+        asyncBuilds.push(ro.material.name);
+        promises.push(ready.then(build));
+      }
+    },
+  });
+  await renderer.init();
+  expect(installBuildMarks(renderer)).toBe(true);
+  installBuildReuse(renderer, 0);
+  const { _pipelines: pipelines } = renderer as unknown as { _pipelines: {
+    updateForRender(ro: Draw): void;
+    getForRender(ro: Draw, promises: Promise<void>[]): void;
+    isReady(ro: Draw): boolean;
+  } };
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  const pending: Promise<void>[] = [];
+  const frame = (draw: () => void) => drawWithAsyncPipelines(renderer, scene, camera, pending, draw);
+  const mesh = (name: string): Draw => ({
+    material: { name }, scene, camera,
+    getNodeBuilderState: () => ({ vertexShader: 'v', fragmentShader: 'f' }),
+  });
+  return { frame, pending, mesh, pipelines, asyncBuilds, sync, finish, scene };
+}
+
+it('shares a late colour pipeline across frames and keeps already compiled geometry drawable', async () => {
+  const { frame, pending, mesh, pipelines, asyncBuilds, sync, finish } = await setup();
+  const existing = mesh('visible');
+  pipelines.updateForRender(existing);
+  const late = [mesh('surface'), mesh('surface'), mesh('piece'), mesh('skinned')];
+  const draw = () => frame(() => {
+    for (const ro of [existing, ...late]) pipelines.updateForRender(ro);
+  });
+  draw();
+  draw();
+  expect(pipelines.isReady(existing)).toBe(true);
+  expect(late.some((ro) => pipelines.isReady(ro))).toBe(false);
+  expect(late[0]!.pipeline).toBe(late[1]!.pipeline);
+  finish();
+  await Promise.all(pending);
+  draw();
+  expect(late.every((ro) => pipelines.isReady(ro))).toBe(true);
+  expect(asyncBuilds).toEqual(['surface', 'piece', 'skinned']);
+  expect(sync).toEqual(['visible']);
+});
+
+it('leaves precompile ownership, shadow, probe, override and out-of-frame draws intact even after an exception', async () => {
+  const { frame, pending, mesh, pipelines, sync, finish, scene } = await setup();
+  const warm: Promise<void>[] = [];
+  expect(() => frame(() => {
+    pipelines.getForRender(mesh('warm'), warm);
+    pipelines.updateForRender({ ...mesh('probe'), camera: new THREE.Camera() });
+    pipelines.updateForRender({ ...mesh('post'), scene: new THREE.Scene() });
+    pipelines.updateForRender({ ...mesh('shadow'), material: { name: 'shadow', isShadowPassMaterial: true } });
+    scene.overrideMaterial = new THREE.MeshBasicMaterial();
+    pipelines.updateForRender(mesh('override'));
+    scene.overrideMaterial = null;
+    throw new Error('render failed');
+  })).toThrow('render failed');
+  pipelines.updateForRender(mesh('capture'));
+  expect(sync).toEqual(['probe', 'post', 'shadow', 'override', 'capture']);
+  expect(pending).toHaveLength(0);
+  expect(warm).toHaveLength(1);
+  finish();
+  await Promise.all(warm);
+});

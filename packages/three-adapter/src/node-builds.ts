@@ -59,6 +59,7 @@ interface RenderObjectLike {
   readonly isRenderObject?: boolean;
   readonly object?: { readonly name?: string; readonly material?: unknown } | null;
   readonly material?: { readonly name?: string; readonly type?: string; readonly isShadowPassMaterial?: boolean } | null;
+  readonly camera?: object;
   readonly scene?: { readonly overrideMaterial?: unknown } | null;
   readonly passId?: unknown;
   readonly initialCacheKey?: unknown;
@@ -152,12 +153,38 @@ const internalsOf = (renderer: unknown): { nodes: NodeManagerLike; pipelines: Pi
   return { nodes, pipelines };
 };
 
+interface SceneDraw {
+  scene: object;
+  camera: object;
+  pending: Promise<void>[];
+}
+
+const sceneDraws = new WeakMap<object, SceneDraw>();
+
+/**
+ * A variant missed by the warmer can otherwise stop the GPU process while the
+ * driver compiles it. Use the same promise list as compileAsync on cache misses.
+ * Three owns the pipeline and skips just its users until Pipelines.isReady.
+ * Only the live colour pass can retry next frame. A cached shadow, a probe
+ * or a one-shot capture could otherwise keep an incomplete picture.
+ */
+export function drawWithAsyncPipelines<T>(renderer: object, scene: object, camera: object, pending: Promise<void>[], draw: () => T): T {
+  const previous = sceneDraws.get(renderer);
+  sceneDraws.set(renderer, { scene, camera, pending });
+  try {
+    return draw();
+  } finally {
+    if (previous === undefined) sceneDraws.delete(renderer);
+    else sceneDraws.set(renderer, previous);
+  }
+}
+
 /** Mark the node builds and pipelines a renderer makes from now on (once per renderer). Returns whether it was installed. */
 export function installBuildMarks(renderer: unknown): boolean {
   const r = renderer as RendererLike;
   const perf = globalThis.performance;
   const parts = internalsOf(renderer);
-  if (r === null || r === undefined || r.__tlBuildMarks === true || parts === null || typeof perf?.mark !== 'function') return false;
+  if (r === null || r === undefined || r.__tlBuildMarks === true || parts === null) return false;
   const { nodes, pipelines } = parts;
   r.__tlBuildMarks = true;
   const getForRender = nodes.getForRender.bind(nodes);
@@ -181,10 +208,15 @@ export function installBuildMarks(renderer: unknown): boolean {
   pipelines._getRenderPipeline = (ro: RenderObjectLike, ...rest: unknown[]): unknown => {
     const before = pipelines.caches!.size;
     const t0 = perf.now();
+    // After the render object, three passes vertex, fragment, cache key and the compile promise list.
+    const ahead = Array.isArray(rest[3]) || aheadDepth > 0;
+    const frame = sceneDraws.get(r);
+    if (!ahead && rest[3] === null && frame !== undefined && ro.scene === frame.scene && ro.camera === frame.camera &&
+        ro.scene.overrideMaterial == null && ro.material?.isShadowPassMaterial !== true) {
+      rest[3] = frame.pending;
+    }
     const out = getRenderPipeline(ro, ...rest);
-    // A precompile asks for the pipeline with a list its promise goes in (made asynchronously; three's last argument);
-    // a drawn frame without.
-    if (pipelines.caches!.size > before) perfMark(PIPELINE_MARK, detailOf(ro, perf.now() - t0, Array.isArray(rest[rest.length - 1]) || aheadDepth > 0));
+    if (pipelines.caches!.size > before) perfMark(PIPELINE_MARK, detailOf(ro, perf.now() - t0, ahead));
     return out;
   };
   return true;

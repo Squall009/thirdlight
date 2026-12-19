@@ -53,4 +53,16 @@ Run `trace_processor query TRACE -f tools/perf/webgpu-flushes.sql` on each file.
 It reports the worst complete flush and every other flush over 100 ms, with the
 longest nested native scope and longest overlapping draw interval. A missing scope
 leaves attribution open. Check steady frame intervals separately against 8.33 ms.
-The fix and both Windows checks are outstanding.
+Both Windows checks remain outstanding on a fresh game export.
+
+The 16:17 UTC trace identified nine synchronous pipeline creations taking 5576 ms
+across six slow flushes. Two terrain variants alone took 1508 and 1206 ms in a
+single 2848 ms draw interval. Kit and character variants accounted for other stalls.
+
+The engine now requests asynchronous compilation on live scene colour misses.
+Three skips users of a pending pipeline until ready, so a newly encountered
+variant may appear late. Precompilation remains the first choice. No changes
+to quality, shaders, or the display cap. A Linux Electron WebGPU bench showed
+both new colour variants using native asynchronous creation and all three
+meshes visible after completion. High frame times are unverified on target hardware.
+A replacement shell alone cannot update this code. Re-export the game.

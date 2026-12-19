@@ -1193,7 +1193,10 @@ not when the camera first reaches it (a world's surfaces in the view, the shadow
 pieces one held draw a program key, its far draws as made, each model an entity shows with every LOD level, ground
 cover and stored copies), and the gate compiles them alone, in groups of at most `WARM_GROUP_DRAWS`, one
 `compileAsync` a group and a frame between, the present held until the last or the one wait (`PRECOMPILE_WAIT_MS`)
-passes; a view does not build its own warm-up. A precompile draws no shadow pass, so held draws' shadow programs (a
+passes. If the live scene camera still encounters a new colour pipeline, the same three.js cache builds it
+asynchronously. Draws using that pipeline appear once ready, while other draws continue. The adapter counts
+pending pipelines in `lighting.programs` and requests a redraw when each settles. Forced captures, probes and
+shadow maps keep their own draw path. A precompile draws no shadow pass, so held draws' shadow programs (a
 world's shadow stand-ins; an arriving instance set's casting draws, one a shadow key: `shadowKeyOf`) are built by a real
 pass of the key light's two shadow maps over them alone into a one-texel stand-in of each map's target
 (`CachedShadowNode.warmCasters`), a group of `WARM_SHADOW_GROUP_DRAWS` stand-ins a held frame, or of

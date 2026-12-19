@@ -12,6 +12,7 @@ import type { ExposureLook } from '@thirdlight/runtime';
 import { threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
+import { drawWithAsyncPipelines } from './node-builds';
 import type { AdapterParts } from './adapter-parts';
 import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
@@ -121,6 +122,12 @@ export class AdapterFrame {
   private readonly applyInterpolated = (id: string, position: readonly number[], rotation: readonly number[], scale: readonly number[]): void => {
     this.p.graph.world.setLocal(id, position, rotation, scale);
   };
+
+  private pendingPipelines = 0;
+
+  get pipelinesReady(): boolean {
+    return this.pendingPipelines === 0;
+  }
 
   constructor(private readonly p: AdapterParts) {}
 
@@ -341,9 +348,22 @@ export class AdapterFrame {
       return { ok: true };
     }
     P.begin(FS.draw);
-    const presented = this.present(renderer, camera, probing, frameStart, renderStart);
-    P.end(FS.draw);
-    return presented;
+    const present = () => this.present(renderer, camera, probing, frameStart, renderStart);
+    const pending: Promise<void>[] = [];
+    try {
+      return force || p.renderer.backend !== 'webgpu' ? present() : drawWithAsyncPipelines(renderer, p.scene, camera, pending, present);
+    } finally {
+      P.end(FS.draw);
+      this.pendingPipelines += pending.length;
+      for (const pipeline of pending) {
+        // An on-demand view needs another frame as each variant becomes usable.
+        const settled = (): void => {
+          this.pendingPipelines -= 1;
+          if (!p.state.disposed) p.opts.onChange?.();
+        };
+        void pipeline.then(settled, settled);
+      }
+    }
   }
 
   /** The effects, the materials' time and the models' animation step with the frame (presentation only). */
