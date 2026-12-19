@@ -389,7 +389,7 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 | 64.4 | done — `copy-merged-draws.ts` merged groups (full key, opt-outs, refilled `indirectOffset` arrays, `instanceCount >= 1`), pool leases wired into `copy-rows.ts`, `TwoPassFrame` hand-off, `mergedDraws`/`offsetsIssued` |
 | 64.5 | done — merged refresh rules, both shadow maps + atlas `other` pass, reader audits (picking/surface cache/decals/cover/scene assets), warmer keys, wind-mark pool relocation, docs (`voxel-engine.md` §6.6, checklist); GPU render unverified until 64.6 |
 | 64.6 | done — `rowMerge` on vs off alternated on `garner@r4058`: first render −2.23 ms (9.87 vs 12.10), static map −1.63 ms, page own −1.75 ms; pool 1 chunk / 2.88 MB; 639 groups / 795 rows |
-| 64.7 | not started |
+| 64.7 | done — `cached-shadow-shift.ts` + ping-pong `CachedShadowNode` shift in one `updateShadow` (1 clear, scissored strips, kept records, `mapShifted`), `staticShift=off\|check`, docs & checklist; GPU bench/check unverified |
 | 64.8 | not started |
 
 ## 11. Results
@@ -501,6 +501,19 @@ Final alternated `on / off / on / off` (`0fde5dd3b`, `~/.cache/thirdlight-voxel-
 | `lazy-off-2` | 5.32 | 28.67 / 41.2 | 83 | 12.27 | 1.31 | 2.84 | 15.87 | 4.48 | 0.44 | 0 / 795 | 0 |
 
 Means `on` vs `off`: first render **−2.23 ms** (9.87 vs 12.10, **~14.3 µs/object** over 156 merged rows), static map **−1.63 ms** (13.66 vs 15.29), second render +0.20 ms, dynamic map −0.03 ms, `lod` +0.42 ms, `pageOwn` **−1.75 ms** (26.25 vs 28.00). `programsAfterReady` unchanged (14–15). `garner` embeds distinct material instances per model GLB (~639 distinct materials across 795 active rows, all 238 sets are origin shares), bounding material-based merging there to 639 groups; real material-shared scenes merge further. Against p63 (`23.44 ms`, load 4.37, `gpuProcesses: 0`), the per-draw table's `draw submit` (+0.34 ms) and `lod` (+0.8–1.4 ms) offset the gain on `garner`. D1751 and D1700 stay **narrowed** (not closed).
+
+### 64.7 D1704: the static map shifted at a step (2026-12-19)
+
+- **Built:**
+  - `packages/three-adapter/src/cached-shadow-shift.ts`: pure shift planner (`planStaticShift`, `captureStaticPlacement`, `createStaticPlacementSnapshot`, `worldBoxOf`, `targetDepthBytes`), depth-diff helper (`diffShadowDepths`, `SHADOW_SHIFT_TOLERANCE_M = 0.01`, `unpadShadowFloatRows`), `?staticShift=off|check` parsing (`STATIC_SHIFT_URL_PARAM`, `staticShiftFromUrl`), and bench-only `StaticShiftChecker` (lazy `RGBAFormat`/`FloatType` targets + `QuadMesh` copy + `readbackOwner('other', ...)` with busy guard and safe try/catch fallback).
+  - `packages/three-adapter/src/cached-shadow.ts`: lazy second ping-pong static target (`ensureSpareTarget`, `targetBytes()`, disposed on teardown), `ShadowUnderlay` texture-node swap (`setSource`) and out-of-bounds `Discard()` guard (reused class, no copy), `PassShadowNode.drawShift` / `renderShift` inside ONE `updateShadow` (render 1 clears whole target with `autoClear = true` and draws overlap quad with `setRenderObjectFunction(null)`; strip renders set `autoClear = false`, `target.scissor` / `scissorTest = true`, map's own camera and matrices, reach test grown by 1 texel via `staticReach`, `withEmptyInstanceDraws`, and `mergedDraws.beginPass('static', ...)`; restores `autoClear`, `scissor`, `scissorTest`, `staticReach`, `scene.name`, render-object function in `finally`), `drawnWith` kept and added to, `drawn` kept non-zero while overlap holds anything, `StaticMapSchedule.canShift` / `shift` counter, `CachedShadowCounts` `bytes`/`shiftStrips`/`shiftCasters`/`shiftTexelsOff`/`shiftRunOff`, and `drawCheckWhole` for bench-only `?staticShift=check` (preserves shifted target and records).
+  - `packages/three-adapter/src/shadow-casters.ts`: `StaticShadowRevision.mapShifted(inStrips)` removes only kept changes and waiting arrivals wholly inside the strips, leaving holds, `arriving`, and all other kept changes/arrivals untouched.
+  - Flags & wiring: `staticShift: ['off']` added to `SHELL_PAGE_FLAGS` in `packages/shared/src/profile-capture-file.ts` (`check` deliberately excluded); wired `game-page.ts` → `adapter.ts` → `lights-shadows.ts` → `cached-shadow.ts`; exported shift helpers from `packages/three-adapter/src/index.ts`.
+  - Docs: updated `docs/three-upgrade-checklist.md` row `cached-shadow.ts` (including `setRenderObjectFunction`, `updateShadow` resets, `autoClear`, `target.scissor`/`scissorTest`) and `docs/architecture/voxel-engine.md` §3.
+- **Note on `readbackOwner`:** used `'other'` to avoid widening the diagnostics union outside this item's scope.
+- **Unit tests:** `cached-shadow-shift.test.ts` (9), `cached-shadow.test.ts` (8), `static-shadow-redraws.test.ts` (5), `static-map-reach.test.ts` (3), `copy-merged-integration.test.ts` (6), `tools/three-hooks.test.mjs` (3) — **34/34 passed**.
+- **Build & lint:** `npm run build` (all typechecks, checks, 15 bundles) and `npm run lint` passed.
+- **Unverified:** GPU shift vs whole depth check (`?staticShift=check`), live `staticShift` on/off bench on Iris Xe, and visual seam inspection in a browser.
 
 ## 12. Left out
 

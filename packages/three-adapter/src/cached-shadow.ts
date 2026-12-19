@@ -56,6 +56,18 @@ import { buildingAhead } from './node-builds';
 import { shadowSourceCounts, withShadowSources, type ShadowSourceCounts } from './shadow-source';
 import { threadProfiler } from '@thirdlight/shared';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
+import {
+  captureStaticPlacement,
+  createStaticPlacementSnapshot,
+  planStaticShift,
+  StaticShiftChecker,
+  targetDepthBytes,
+  worldBoxOf,
+  type StaticShiftMode,
+  type StaticShiftPlan,
+} from './cached-shadow-shift';
+
+export { SHADOW_SHIFT_TOLERANCE_M, STATIC_SHIFT_URL_PARAM, staticShiftFromUrl, type StaticShiftMode, type StaticShiftPlan, type TexelRect } from './cached-shadow-shift';
 
 /**
  * Each map's draw as a span of the page's thread (inside the frame's draw submit, so in its category): three's walk
@@ -166,6 +178,7 @@ export function snapToLightGrid(point: THREE.Vector3, direction: THREE.Vector3, 
 type RenderObjectFn = (object: THREE.Object3D, ...rest: unknown[]) => void;
 
 interface ShadowNodeLike {
+  light: THREE.Object3D;
   shadow: THREE.DirectionalLightShadow;
   shadowMap: THREE.RenderTarget | null;
   updateBeforeType: string;
@@ -213,6 +226,19 @@ class PassShadowNode extends ShadowNodeBase {
   private warming = false;
   /** Active merged copy-row draws while this pass renders (null when unmerged or warming). */
   private mergedDraws: CopyMergedDraws | null = null;
+  /** Second static target allocated lazily on the first shift (ping-pong with `shadowMap`). */
+  private spareTarget: THREE.RenderTarget | null = null;
+  /** Active shift state during one `updateShadow` call (null for whole draws). */
+  private activeShift: { readonly plan: StaticShiftPlan; readonly underlay: ShadowUnderlay } | null = null;
+  /** Reusable scene holding only the shift overlap quad during the first render of a shift. */
+  private shiftScene: THREE.Scene | null = null;
+  /** Scratch bounds for per-strip reach tests during a shift. */
+  private readonly shiftSphere = new THREE.Sphere();
+  private readonly shiftBox = new THREE.Box3();
+  /** When true (bench-only whole comparison), skip mutating `drawnWith`, `drawn`, and `missed`. */
+  private checkPass = false;
+  /** Static caster submissions drawn across the strips of the last shift. */
+  shiftCasters = 0;
   constructor(
     light: THREE.Object3D,
     shadow: THREE.LightShadow,
@@ -248,37 +274,244 @@ class PassShadowNode extends ShadowNodeBase {
         if (isStatic !== want) {
           if (!isStatic || this.staticHolds === null || this.staticHolds(object)) return;
           if (this.staticReach !== null && !this.staticReach(object)) return;
-          this.missed = true;
-          this.waiting += 1;
+          if (!this.checkPass) {
+            this.missed = true;
+            this.waiting += 1;
+          }
         } else if (want && this.staticReach !== null && !this.staticReach(object)) {
           return;
         }
         const merged = this.mergedDraws;
         if (merged !== null && merged.mergedPath === 'first-instance') {
-          if (want) this.drawnWith.add(object);
+          if (want && !this.checkPass) this.drawnWith.add(object);
           const pass: CopyMergedPass = want ? 'static' : 'other';
           const taken = merged.takeForPass(object, pass);
           if (taken === 'suppress') return;
           if (taken !== 'none') {
-            this.drawn += 1;
+            if (!this.checkPass) this.drawn += 1;
             base(taken.mesh, rest[0], rest[1], taken.geometry, taken.material, ...rest.slice(4));
             return;
           }
         }
-        if (want) this.drawnWith.add(object);
-        this.drawn += 1;
+        if (want && !this.checkPass) this.drawnWith.add(object);
+        if (!this.checkPass) this.drawn += 1;
         base(object, ...rest);
       };
     }
     return this.filtered!;
   }
   override renderShadow(frame: unknown): void {
+    if (this.activeShift !== null) {
+      this.renderShift(frame, this.activeShift.plan, this.activeShift.underlay);
+      return;
+    }
     if (!this.warming || this.warmTarget === null) {
       super.renderShadow(frame);
       return;
     }
     const { renderer, scene } = frame as { renderer: OwnTargetRenderer & { render(s: THREE.Object3D, c: THREE.Camera): void }; scene: THREE.Scene };
     drawIntoOwnTarget(renderer, this.warmTarget, () => renderer.render(scene, this.shadow.camera));
+  }
+
+  /** Allocate (or resize) the spare ping-pong target matching `shadowMap`. */
+  private ensureSpareTarget(): THREE.RenderTarget {
+    const map = this.shadowMap!;
+    if (this.spareTarget === null) {
+      const t = new THREE.RenderTarget(map.width, map.height, {
+        type: map.texture.type,
+        format: map.texture.format as THREE.PixelFormat,
+        samples: map.samples,
+        depthBuffer: map.depthBuffer,
+        stencilBuffer: map.stencilBuffer,
+        count: map.textures.length,
+      });
+      t.texture.name = map.texture.name;
+      const depth = map.depthTexture;
+      if (depth !== null) {
+        const d = new THREE.DepthTexture(map.width, map.height);
+        d.name = depth.name;
+        d.type = depth.type;
+        d.format = depth.format;
+        d.compareFunction = null;
+        d.minFilter = THREE.NearestFilter;
+        d.magFilter = THREE.NearestFilter;
+        t.depthTexture = d;
+      }
+      this.spareTarget = t;
+    } else if (this.spareTarget.width !== map.width || this.spareTarget.height !== map.height) {
+      this.spareTarget.setSize(map.width, map.height, this.spareTarget.depth);
+    }
+    return this.spareTarget;
+  }
+
+  /** Total depth bytes across the static target(s) allocated so far. */
+  targetBytes(): number {
+    return targetDepthBytes(this.shadowMap) + targetDepthBytes(this.spareTarget);
+  }
+
+  /** The spare ping-pong target, if allocated (used by bench check readback). */
+  getSpareTarget(): THREE.RenderTarget | null {
+    return this.spareTarget;
+  }
+
+  /** Render overlap quad (clearing the whole target) then each uncovered strip under scissor. */
+  private renderShift(frame: unknown, plan: StaticShiftPlan, underlay: ShadowUnderlay): void {
+    const { shadow, shadowMap, light } = this;
+    const { renderer, scene } = frame as {
+      renderer: {
+        autoClear: boolean;
+        render(s: THREE.Object3D, c: THREE.Camera): void;
+        getRenderObjectFunction(): RenderObjectFn | null;
+        setRenderObjectFunction(fn: RenderObjectFn | null): void;
+      };
+      scene: THREE.Scene;
+    };
+    if (shadowMap === null) return;
+    shadow.updateMatrices(light as unknown as THREE.Light);
+    shadowMap.setSize(shadow.mapSize.width, shadow.mapSize.height, shadowMap.depth);
+
+    const prevAutoClear = renderer.autoClear;
+    const prevScissor = shadowMap.scissor.clone();
+    const prevScissorTest = shadowMap.scissorTest;
+    const prevSceneName = scene.name;
+    const prevRoFn = renderer.getRenderObjectFunction();
+    const host = scene.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
+    const merged = host?.mergedPath === 'first-instance' && host.mergedDraws !== undefined ? host.mergedDraws : null;
+    const baseReach = this.staticReach;
+    let stripDrawn = 0;
+
+    try {
+      // Clear the entire destination target (WebGPU loadOp clear ignores scissor) and copy overlapping texels.
+      renderer.autoClear = true;
+      shadowMap.scissor.set(plan.overlap.dst.x, plan.overlap.dst.y, plan.overlap.dst.width, plan.overlap.dst.height);
+      shadowMap.scissorTest = true;
+      const quadScene = (this.shiftScene ??= new THREE.Scene());
+      quadScene.matrixWorldAutoUpdate = false;
+      quadScene.overrideMaterial = null;
+      (quadScene as unknown as { children: THREE.Object3D[] }).children = [underlay.mesh];
+      renderer.setRenderObjectFunction(null);
+      renderer.render(quadScene, shadow.camera);
+      (quadScene as unknown as { children: THREE.Object3D[] }).children = [];
+
+      // Keep the copied overlap (autoClear off) and rasterize each uncovered strip with the map's own camera.
+      renderer.autoClear = false;
+      renderer.setRenderObjectFunction(prevRoFn);
+      scene.name = `Shadow Map Shift [ ${light.name || 'ID: ' + light.id} ]`;
+
+      for (let i = 0; i < plan.strips.length; i += 1) {
+        const strip = plan.strips[i]!;
+        const stripReach = (o: THREE.Object3D): boolean => {
+          if (baseReach !== null && !baseReach(o)) return false;
+          const sphere = casterSphereOf(o, this.shiftSphere);
+          if (sphere !== null) return plan.sphereMeetsStrip(sphere, i);
+          const box = worldBoxOf(o, this.shiftBox);
+          if (box !== null) return plan.boxMeetsStrip(box, i);
+          return true;
+        };
+        shadowMap.scissor.set(strip.x, strip.y, strip.width, strip.height);
+        shadowMap.scissorTest = true;
+        this.staticReach = stripReach;
+        this.drawn = 0;
+        withEmptyInstanceDraws(() => {
+          if (merged !== null) {
+            merged.beginPass('static', (row) =>
+              row.mesh.visible &&
+              row.mesh.castShadow &&
+              isStaticCaster(row.mesh) &&
+              (this.casts === null || this.casts(row.mesh)) &&
+              stripReach(row.mesh),
+            );
+            this.mergedDraws = merged;
+          }
+          try {
+            renderer.render(scene, shadow.camera);
+          } finally {
+            this.mergedDraws = null;
+          }
+        }, stripReach);
+        stripDrawn += this.drawn;
+      }
+    } finally {
+      this.staticReach = baseReach;
+      this.mergedDraws = null;
+      scene.name = prevSceneName;
+      renderer.setRenderObjectFunction(prevRoFn);
+      renderer.autoClear = prevAutoClear;
+      shadowMap.scissor.copy(prevScissor);
+      shadowMap.scissorTest = prevScissorTest;
+    }
+    this.shiftCasters = stripDrawn;
+  }
+
+  /**
+   * Shift the static map from the current target into the ping-pong spare target
+   * inside one `updateShadow` call, keeping `drawnWith` and keeping `drawn` non-zero
+   * while the overlap holds anything.
+   */
+  drawShift(frame: unknown, plan: StaticShiftPlan, shiftUnderlay: ShadowUnderlay): void {
+    const prevDrawn = this.drawn;
+    const prev = this.shadowMap!;
+    const next = this.ensureSpareTarget();
+    this.shadowMap = next;
+    this.spareTarget = prev;
+    this.underlaid = false;
+    this.shiftCasters = 0;
+    shiftUnderlay.setSize(plan.size);
+    shiftUnderlay.setSource(prev.depthTexture as THREE.DepthTexture);
+    shiftUnderlay.offset.value.set(plan.dx, plan.dy);
+    shiftUnderlay.scale.value = plan.depthScale;
+    shiftUnderlay.shift.value = plan.depthShift;
+    const span = STATIC_MAP_SPAN;
+    threadProfiler.begin(span);
+    const at = frameParts.on ? performance.now() : 0;
+    this.activeShift = { plan, underlay: shiftUnderlay };
+    try {
+      this.updateShadow(frame);
+    } finally {
+      this.activeShift = null;
+      this.mergedDraws = null;
+      threadProfiler.end(span);
+      if (frameParts.on) frameParts.nested(performance.now() - at);
+    }
+    this.drawn = prevDrawn + this.shiftCasters;
+  }
+
+  /** Bench-only whole draw into the spare target without touching `drawnWith`, `drawn`, or `shadowMap`. */
+  drawCheckWhole(frame: unknown): THREE.RenderTarget | null {
+    const shifted = this.shadowMap;
+    const spare = this.ensureSpareTarget();
+    if (shifted === null) return null;
+    const host = (frame as { scene?: THREE.Scene }).scene?.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
+    const merged = host?.mergedPath === 'first-instance' && host.mergedDraws !== undefined ? host.mergedDraws : null;
+    const reach = this.staticReach;
+    this.shadowMap = spare;
+    this.spareTarget = shifted;
+    this.checkPass = true;
+    try {
+      withEmptyInstanceDraws(() => {
+        if (merged !== null) {
+          merged.beginPass('static', (row) =>
+            row.mesh.visible &&
+            row.mesh.castShadow &&
+            isStaticCaster(row.mesh) &&
+            (this.casts === null || this.casts(row.mesh)) &&
+            (reach === null || reach(row.mesh)),
+          );
+          this.mergedDraws = merged;
+        }
+        try {
+          this.updateShadow(frame);
+        } finally {
+          this.mergedDraws = null;
+        }
+      }, reach ?? undefined);
+    } finally {
+      this.checkPass = false;
+      this.mergedDraws = null;
+      this.shadowMap = shifted;
+      this.spareTarget = spare;
+    }
+    return spare;
   }
 
   /**
@@ -369,6 +602,10 @@ class PassShadowNode extends ShadowNodeBase {
     this.warmTarget?.depthTexture?.dispose();
     this.warmTarget?.dispose();
     this.warmTarget = null;
+    this.spareTarget?.depthTexture?.dispose();
+    this.spareTarget?.dispose();
+    this.spareTarget = null;
+    this.shiftScene = null;
     super.dispose();
   }
 
@@ -406,6 +643,8 @@ class ShadowUnderlay {
   readonly offset = uniform(new THREE.Vector2());
   readonly scale = uniform(1);
   readonly shift = uniform(0);
+  /** The source depth texture node (swapped on ping-pong target flips with no new program). */
+  private readonly source: N;
   /** The static map's last texel (a uniform: a resized map builds no program). */
   private readonly last = uniform(0);
   constructor(staticDepth: THREE.DepthTexture, staticSize: number, reversed: boolean) {
@@ -420,13 +659,16 @@ class ShadowUnderlay {
     m.lights = false;
     m.vertexNode = vec4(positionGeometry.xy, 0, 1);
     const last = int(this.last);
-    const texel = ivec2(screenCoordinate.xy.floor().add(this.offset)).clamp(ivec2(0, 0), ivec2(last, last));
+    const raw = ivec2(screenCoordinate.xy.floor().add(this.offset));
+    const texel = raw.clamp(ivec2(0, 0), ivec2(last, last));
     // A reversed depth buffer stores 1 − depth (far at 0): moved in the forward sense, written back reversed.
     const stored = textureLoad(staticDepth, texel);
+    this.source = stored;
     const forward = reversed ? float(1).sub(stored) : stored;
     const moved = forward.mul(this.scale).add(this.shift);
     m.depthNode = Fn(() => {
-      If(forward.greaterThanEqual(1).or(moved.lessThan(0)).or(moved.greaterThanEqual(1)), () => {
+      const outside = raw.x.lessThan(0).or(raw.y.lessThan(0)).or(raw.x.greaterThan(last)).or(raw.y.greaterThan(last));
+      If(outside.or(forward.greaterThanEqual(1)).or(moved.lessThan(0)).or(moved.greaterThanEqual(1)), () => {
         Discard();
       });
       return reversed ? float(1).sub(moved) : moved;
@@ -435,6 +677,11 @@ class ShadowUnderlay {
     this.mesh.name = 'static shadow underlay';
     this.mesh.castShadow = true;
     this.mesh.frustumCulled = false;
+  }
+  /** Swap the depth texture read by the underlay without rebuilding its program. */
+  setSource(depth: THREE.DepthTexture): void {
+    if (this.source.value === depth) return;
+    this.source.value = depth;
   }
   /** The static map's side (texels). */
   setSize(staticSize: number): void {
@@ -492,6 +739,8 @@ export interface StaticRedrawCauses {
   readonly step: number;
   /** The steps where the centre moved along the light only (its place across the map unchanged: the map's depth window moved). */
   readonly stepAlong: number;
+  /** Steps drawn by shifting the previous static target and drawing only uncovered strips. */
+  readonly shift: number;
   /** A caster changed: a draw with any of the four parts below, counted once. */
   readonly change: number;
   readonly other: number;
@@ -522,6 +771,15 @@ export interface CachedShadowCounts {
   readonly staticBy: StaticRedrawCauses;
   /** The shadow sources casters were drawn from (`shadow-source.ts`): plain and cutout sources made, own materials met. */
   readonly shadowSources: ShadowSourceCounts;
+  /** GPU bytes held by the static shadow target(s) (doubles on the first shift). */
+  readonly bytes: number;
+  /** Total uncovered strips drawn across shifts. */
+  readonly shiftStrips: number;
+  /** Total static caster submissions drawn in shift strips. */
+  readonly shiftCasters: number;
+  /** Bench-only check counts (present after `?staticShift=check` compares a shift against a whole draw). */
+  readonly shiftTexelsOff?: number;
+  readonly shiftRunOff?: number;
 }
 
 /** Bits of a static map's pending redraw causes. */
@@ -542,7 +800,7 @@ export class StaticMapSchedule {
   readonly centre = new THREE.Vector3(Number.NaN, 0, 0);
   readonly direction = new THREE.Vector3(Number.NaN, 0, 0);
   private causes = CAUSE_OTHER;
-  private readonly by = { turn: 0, step: 0, stepAlong: 0, change: 0, other: 0, missed: 0, within: 0, anywhere: 0, look: 0 };
+  private readonly by = { turn: 0, step: 0, stepAlong: 0, shift: 0, change: 0, other: 0, missed: 0, within: 0, anywhere: 0, look: 0 };
   private readonly withinBy: Partial<Record<StaticChangeSource, number>> = {};
   /** Who reported the pending `within` part, and whether the centre moved across the light since the map was drawn. */
   private readonly withinFrom = new Set<StaticChangeSource>();
@@ -609,12 +867,18 @@ export class StaticMapSchedule {
     return this.causes !== 0;
   }
 
+  /** Whether pending causes represent a pure region step across the light (eligible for a shift). */
+  get canShift(): boolean {
+    return (this.causes & CAUSE_STEP) !== 0 && (this.causes & (CAUSE_TURN | CAUSE_OTHER | CAUSE_CHANGE)) === 0;
+  }
+
   /** The map was drawn now: its causes counted and cleared. */
-  drawn(): void {
+  drawn(shifted = false): void {
     const c = this.causes;
     if ((c & CAUSE_TURN) !== 0) this.by.turn += 1;
     if ((c & CAUSE_STEP) !== 0) this.by.step += 1;
     if ((c & CAUSE_STEP) !== 0 && !this.movedAcross) this.by.stepAlong += 1;
+    if (shifted) this.by.shift += 1;
     for (const x of this.withinFrom) this.withinBy[x] = (this.withinBy[x] ?? 0) + 1;
     this.withinFrom.clear();
     this.movedAcross = false;
@@ -676,24 +940,32 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   private staticNode: PassShadowNode | null = null;
   private dynamicNode: PassShadowNode | null = null;
   private underlay: ShadowUnderlay | null = null;
+  private shiftUnderlay: ShadowUnderlay | null = null;
+  private shiftChecker: StaticShiftChecker | null = null;
+  private reversedDepth = false;
   /** Where and along what the static map was last placed, and whether it must be drawn again. */
   private readonly schedule: StaticMapSchedule;
+  private readonly lastPlacement = createStaticPlacementSnapshot();
   private drawnRevision = -1;
   private drawnBy: unknown = null;
   private readonly cameraFrame = new WeakMap<object, number>();
   private counts = { static: 0, dynamic: 0 };
   private last = { static: 0, dynamic: 0 };
   private totals = { static: 0, dynamic: 0 };
+  private shiftStrips = 0;
+  private shiftCasters = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly reachSphere = new THREE.Sphere();
   private readonly withinFrom = new Set<StaticChangeSource>();
   /** What a change reported where it happened must meet to draw the static map ({@link StaticReachMode}). */
   private readonly reachMode: StaticReachMode;
+  /** Whether a step across the light shifts the previous static target (`on`, `off`, or bench-only `check`). */
+  private readonly shiftMode: StaticShiftMode;
   /** The warm passes' scene (the held draws listed as its children, their parents kept) and camera (every layer). */
   private warmScene: THREE.Scene | null = null;
   private warmCamera: THREE.Camera | null = null;
 
-  constructor(light: THREE.DirectionalLight, revision: StaticShadowRevision, params: ShadowParams, opts: { readonly reach?: StaticReachMode } = {}) {
+  constructor(light: THREE.DirectionalLight, revision: StaticShadowRevision, params: ShadowParams, opts: { readonly reach?: StaticReachMode; readonly shift?: StaticShiftMode } = {}) {
     super(light);
     this.light = light;
     this.revision = revision;
@@ -701,6 +973,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.staticSize = staticShadowSize(params);
     this.schedule = new StaticMapSchedule(params.turnDegrees);
     this.reachMode = opts.reach ?? 'square';
+    this.shiftMode = opts.shift ?? 'on';
     this.depthPad = params.halfExtent * (STATIC_SHADOW_STEP / 2) + this.staticSize.texel;
     this.updateBeforeType = NodeUpdateType.RENDER;
     this.dynamicLight = new ShadowStandIn('dynamic shadow');
@@ -753,6 +1026,8 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.depthPad = this.params.halfExtent * (STATIC_SHADOW_STEP / 2) + this.staticSize.texel;
     this.sizeMaps();
     this.underlay?.setSize(this.staticSize.mapSize);
+    this.shiftUnderlay?.setSize(this.staticSize.mapSize);
+    this.lastPlacement.valid = false;
     this.schedule.forget();
   }
 
@@ -843,7 +1118,19 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   }
 
   diagnostics(): CachedShadowCounts {
-    return { static: this.last.static, dynamic: this.last.dynamic, waiting: this.dynamicNode?.waiting ?? 0, staticTotal: this.totals.static, dynamicTotal: this.totals.dynamic, staticBy: this.schedule.drawsBy(), shadowSources: shadowSourceCounts() };
+    return {
+      static: this.last.static,
+      dynamic: this.last.dynamic,
+      waiting: this.dynamicNode?.waiting ?? 0,
+      staticTotal: this.totals.static,
+      dynamicTotal: this.totals.dynamic,
+      staticBy: this.schedule.drawsBy(),
+      shadowSources: shadowSourceCounts(),
+      bytes: this.staticNode?.targetBytes() ?? 0,
+      shiftStrips: this.shiftStrips,
+      shiftCasters: this.shiftCasters,
+      ...(this.shiftChecker?.counts() ?? {}),
+    };
   }
 
   setup(builder: N): N {
@@ -868,7 +1155,8 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     }
     if (this.underlay === null) {
       const target = this.staticNode.ensureTarget(builder);
-      this.underlay = new ShadowUnderlay(target.depthTexture as THREE.DepthTexture, this.staticSize.mapSize, builder.renderer.reversedDepthBuffer === true);
+      this.reversedDepth = builder.renderer.reversedDepthBuffer === true;
+      this.underlay = new ShadowUnderlay(target.depthTexture as THREE.DepthTexture, this.staticSize.mapSize, this.reversedDepth);
     }
     const d = this.dynamicNode;
     return Fn((b: N) => {
@@ -878,12 +1166,16 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   }
 
   /** The kept changes asked of the maps where they stand this frame: one within the static map's reach that the dynamic square takes texels from draws it. */
-  private squareTakes(): void {
+  private squareTakes(shiftPlan: StaticShiftPlan | null): void {
     const frustum = this.staticLight.shadow.getFrustum();
     const square = this.dynamicLight.shadow.getFrustum();
     const from = this.withinFrom;
     from.clear();
-    if (this.revision.meets((sp, box) => (box !== null ? frustum.intersectsBox(box) : frustum.intersectsSphere(sp)) && meetsSquare(square, sp, box, SQUARE_REACH_PAD_M), from)) this.schedule.dueWithin(from);
+    const takes: ChangeReach = (sp, box) => {
+      if (shiftPlan !== null && shiftPlan.changeWhollyInStrips(sp, box)) return false;
+      return (box !== null ? frustum.intersectsBox(box) : frustum.intersectsSphere(sp)) && meetsSquare(square, sp, box, SQUARE_REACH_PAD_M);
+    };
+    if (this.revision.meets(takes, from)) this.schedule.dueWithin(from);
   }
 
   /** Line the underlay up for this frame: the static texel under each dynamic one, and the depth moved between their ranges. */
@@ -918,9 +1210,25 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.dynamicLight.shadow.intensity = intensity;
     // A static caster the map misses is drawn by the dynamic pass meanwhile; while changes are held it waits for their one redraw.
     threadProfiler.begin(STATIC_CHECK_SPAN);
+    let shiftPlan: StaticShiftPlan | null = null;
     if (renderer !== this.drawnBy) this.schedule.due('other');
     else {
-      if (this.reachMode === 'square' && !this.revision.holding) this.squareTakes();
+      if (this.shiftMode !== 'off' && this.schedule.canShift) {
+        const sc = this.staticLight.shadow.camera;
+        const result = planStaticShift({
+          size: this.staticSize.mapSize,
+          halfExtent: this.staticSize.halfExtent,
+          near: sc.near,
+          far: sc.far,
+          depthPad: this.depthPad,
+          prev: this.lastPlacement,
+          nextCentre: this.staticLight.target.position,
+          nextPosition: this.staticLight.position,
+          nextViewMatrixInverse: sc.matrixWorldInverse,
+        });
+        if (result.eligible) shiftPlan = result.plan;
+      }
+      if (this.reachMode === 'square' && !this.revision.holding) this.squareTakes(shiftPlan);
       checkStaticCasters(this.schedule, this.revision, this.drawnRevision, d.missed, s.drawnWith);
     }
     threadProfiler.end(STATIC_CHECK_SPAN);
@@ -928,13 +1236,40 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     if (this.schedule.pending) {
       // The static map drawn again (measurements line it up with the frames: a large map is a GPU frame's worth).
       perfMark('tl:shadow:static');
-      s.draw(frame);
-      this.revision.mapDrawn();
-      this.drawnRevision = this.revision.value;
-      this.drawnBy = renderer;
-      this.counts.static += 1;
-      this.totals.static += 1;
-      this.schedule.drawn();
+      if (shiftPlan !== null && this.schedule.canShift) {
+        const prevDepth = s.shadowMap.depthTexture as THREE.DepthTexture;
+        const shiftUnderlay = (this.shiftUnderlay ??= new ShadowUnderlay(prevDepth, this.staticSize.mapSize, this.reversedDepth));
+        s.drawShift(frame, shiftPlan, shiftUnderlay);
+        this.underlay?.setSource(s.shadowMap.depthTexture as THREE.DepthTexture);
+        this.revision.mapShifted((sp, box) => shiftPlan.changeWhollyInStrips(sp, box));
+        this.shiftStrips += shiftPlan.strips.length;
+        this.shiftCasters += s.shiftCasters;
+        captureStaticPlacement(this.lastPlacement, this.staticLight.target.position, this.staticLight.position, this.schedule.direction, this.staticSize.mapSize, this.staticLight.shadow.camera);
+        if (this.shiftMode === 'check') {
+          const checker = (this.shiftChecker ??= new StaticShiftChecker());
+          const size = this.staticSize.mapSize;
+          if (checker.captureShifted(renderer, s.shadowMap.depthTexture as THREE.DepthTexture, size)) {
+            const whole = s.drawCheckWhole(frame);
+            if (whole !== null) {
+              const sc = this.staticLight.shadow.camera;
+              checker.compareWhole(renderer, whole.depthTexture as THREE.DepthTexture, size, sc.far - sc.near);
+            }
+          }
+        }
+        this.counts.static += 1;
+        this.totals.static += 1;
+        this.schedule.drawn(true);
+      } else {
+        s.draw(frame);
+        this.underlay?.setSource(s.shadowMap.depthTexture as THREE.DepthTexture);
+        this.revision.mapDrawn();
+        this.drawnRevision = this.revision.value;
+        this.drawnBy = renderer;
+        captureStaticPlacement(this.lastPlacement, this.staticLight.target.position, this.staticLight.position, this.schedule.direction, this.staticSize.mapSize, this.staticLight.shadow.camera);
+        this.counts.static += 1;
+        this.totals.static += 1;
+        this.schedule.drawn(false);
+      }
     }
     // An empty static map has nothing to copy (a scene with no static casters draws the dynamic map alone).
     const u = this.underlay;
@@ -954,6 +1289,11 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.dynamicNode = null;
     this.underlay?.dispose();
     this.underlay = null;
+    this.shiftUnderlay?.dispose();
+    this.shiftUnderlay = null;
+    this.shiftChecker?.dispose();
+    this.shiftChecker = null;
+    this.lastPlacement.valid = false;
     this.schedule.due('other');
     super.dispose();
   }

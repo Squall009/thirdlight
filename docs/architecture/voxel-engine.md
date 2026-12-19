@@ -908,7 +908,17 @@ page in the same commit.
   inner face shades the floor at its foot from within the shadow's bias, a lit line inside a shut room): each chunk, node or seam shown, replaced or taken away is reported where it stands (its sphere, and the box of its drawn meshes, which the cached map tests), and only the cached map
   and the lamp faces it reaches are drawn again (the cached map once the followed square takes texels there: a change under the static map's rim waits for the square or the next drawing), once a frame whatever the count (a part that casts no shadow reports
   nothing); a moving sun draws the cached map again each time it has turned past the lighting tier's
-  `staticShadowTurnDeg` (0.25° at low, where a fast day's far shadows move in small steps; 0.05° at medium and high); the sun's square is centred on the voxel ground under the camera
+  `staticShadowTurnDeg` (0.25° at low, where a fast day's far shadows move in small steps; 0.05° at medium and high);
+  on a step across the light with no turn past `staticShadowTurnDeg`, depth move within its pad, step smaller than
+  the map, and no due change or missed caster (`cached-shadow-shift.ts`), the static map ping-pongs into a lazily
+  allocated second target (counted in `shadowMaps.bytes`), clears once inside one `updateShadow`, copies the overlap
+  with the `ShadowUnderlay` quad (depth remapped by `× scale + shift`, texture node swapped with no new program), and
+  draws only the newly uncovered strip(s) (1 for a one-axis step, 2 non-overlapping for two-axis) under the target's
+  scissor with the map's own camera, keeping `drawnWith`, keeping `drawn` non-zero when the overlap holds anything,
+  and dropping only kept changes/arrivals wholly inside the strips (`StaticShadowRevision.mapShifted`);
+  `?staticShift=off` draws whole maps, `?staticShift=check` (bench-only) compares shifted against whole depths
+  (`shadowMaps.staticBy.shift`, `shiftStrips`, `shiftCasters`, `shiftTexelsOff`, `shiftRunOff`); the sun's square is
+  centred on the voxel ground under the camera
   (sky heights). Past the square, and in the far field, the **sun heights** shade: the top of what is solid in each
   column round the camera (the sky heights, 0.5 m columns over 512 m; the far field's drawn bricks, 4 m columns over
   4 km), marched toward the sun in compute into two shade lines a column (every caster's; those past the map's reach),

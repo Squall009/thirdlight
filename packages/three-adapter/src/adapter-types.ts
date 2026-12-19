@@ -279,6 +279,8 @@ export interface SceneAdapterOptions {
    * compare the two).
    */
   shadowCache?: boolean;
+  /** Whether a step of the cached static shadow map shifts the previous target (`?staticShift=off|check`; default `'on'`). */
+  staticShift?: import('./cached-shadow-shift').StaticShiftMode;
   /**
    * The levels the page draws its voxel worlds at (the batches' one mask, `VoxelWorldDraws.drawnLevelAt`): where a
    * stamped model or large plant draws instead of its cells. Absent: none known, each is cut at its world's detail ring

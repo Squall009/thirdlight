@@ -175,6 +175,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   /** The loaded scenes' lights and the key light's shadow (lights-shadows.ts): a point or spot light hangs on its entity's node; the others off the scene. */
   const lights = createSceneLights({
     scene, staticShadows, startView, resources,
+    ...(opts.staticShift !== undefined ? { staticShift: opts.staticShift } : {}),
     loadCookie: opts.lights?.loadTexture ?? opts.materials?.loadTexture ?? opts.environment?.loadTexture ?? null,
     bakedLight: (id) => state.lightmaps?.isBakedLight(id) === true,
     place: (id, light) => graph.nodeFor(id)?.add(light),
