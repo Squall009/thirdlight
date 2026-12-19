@@ -34,3 +34,23 @@ Earlier answers: `top-reborn-client-2026-12-17.md` (W22, phase 61, U15 noted).
 - **D1704 (static shadow map shifts):** `pageOwn` fell 21.25 → 20.75 ms (−0.50 ms) and `capOver` 78 → 66.5/min vs
   `?staticShift=off` (+6.64 MB at low). Strip checks match with `inStrip: 0` on all shifts; one overlap defect (`D1800`:
   reproducible `a = 1.0` patch at `y = 1134..1287`, `shiftRunOff: 161`) remains open (`?staticShift=off` reverts).
+
+## W24 — Windows presentation stalls (D880, open)
+
+I replayed the run2 trace in Perfetto. Fifteen CrGpuMain WebGPU flushes exceeded 100 ms
+in 31.54 s, fourteen overlapping a draw-to-swap interval. The worst took 1416.509 ms
+(1404.544 ms thread CPU) with a 1407.077 ms draw interval. The trace lacks native
+Dawn scopes. The renderer CPU profiles cannot identify work on CrGpuMain.
+
+A fresh desktop export records gpu.dawn under the same trace flag. On the pinned Linux
+Electron with SwiftShader I measured a 2.229 ms flush containing 2.105 ms in
+DeviceBase::APICreateComputePipeline. This checks the measurement only.
+
+For cold and warm Windows runs, keep high and the same route, starting traversal
+30 seconds after page load. Use
+`--tl-page=frameRateCap=120 --tl-trace=30 --tl-capture=60 --tl-cpu-profile`.
+Run `trace_processor query TRACE -f tools/perf/webgpu-flushes.sql` on each file.
+It reports the worst complete flush and every other flush over 100 ms, with the
+longest nested native scope and longest overlapping draw interval. A missing scope
+leaves attribution open. Check steady frame intervals separately against 8.33 ms.
+The fix and both Windows checks are outstanding.

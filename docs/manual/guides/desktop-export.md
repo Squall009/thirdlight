@@ -190,7 +190,8 @@ in Chrome's DevTools (**Performance**, **Load profile**). The game attaches
 Chromium's debugger to its own page for it, with nothing but the profiler;
 opening DevTools (F12 in a debug build) ends it. With `--tl-trace=<seconds>`
 the folder gets one `thirdlight-trace-<date and time>.json` a run (the
-compositor's, the GPU process's and frame scheduling's events; open it in
+compositor's, the GPU process's (including Dawn) and frame scheduling's events.
+The file can contain binary trace data despite its suffix. Open it in
 Perfetto or `chrome://tracing`). The newest 30 of each kind are kept. Open a file in the editor's **Profiler**
 tab (**Open capture…**) or hand it over as it is. The first file holds the
 game's start. Writing a file takes a moment of the page: its frame is

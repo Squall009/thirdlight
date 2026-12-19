@@ -10,7 +10,7 @@ import { CPU_PROFILE_FILE_PATTERN, PROFILE_CAPTURE_FILE_PATTERN, profileCaptureF
 import { CAPTURES_DIR, CAPTURES_KEPT, installCaptureSaves, type CaptureDownload } from './captures';
 import { CPU_PROFILE_METHODS, CPU_PROFILE_SAMPLING_US, cpuProfileNameFor, startCpuProfiles, type ProfilerDebugger } from './cpu-profile';
 import { GAME_HOST, GAME_SCHEME } from './policy';
-import { TRACE_CATEGORIES, traceOnce, type TraceRecorder } from './trace';
+import { traceOnce, type TraceRecorder } from './trace';
 
 const roots: string[] = [];
 const tempDir = (): string => {
@@ -150,7 +150,7 @@ describe('the shell\'s one trace window', () => {
     };
     const path = await traceOnce(tracing, 20, userData, () => undefined, (fn, ms) => { waits.push(ms); fn(); }, () => new Date(Date.UTC(2026, 11, 18, 10, 0, 0)));
     expect(waits).toEqual([30_000, 20_000]);
-    expect(calls).toEqual([`start ${TRACE_CATEGORIES.join(',')} -*`, 'stop']);
+    expect(calls).toEqual(['start cc,viz,gpu,gpu.dawn,disabled-by-default-devtools.timeline.frame -*', 'stop']);
     expect(path).toBe(join(userData, CAPTURES_DIR, 'thirdlight-trace-2026-12-18T10-00-00Z.json'));
     expect(readdirSync(join(userData, CAPTURES_DIR)).filter((f) => TRACE_FILE_PATTERN.test(f))).toHaveLength(1);
   });

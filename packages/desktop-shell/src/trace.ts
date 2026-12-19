@@ -2,7 +2,7 @@
  * `--tl-trace=<seconds>`: one browser trace window a run, to see where Chromium itself waits (begin-frames held back
  * behind a swap not yet acknowledged, the GPU process's present), which no page measure reaches. It starts
  * {@link TRACE_DELAY_MS} after the game's page loaded (past the load's work), records only the compositor's, the GPU
- * process's and frame scheduling's categories, and is written under the shell's own name
+ * process's (including native Dawn scopes) and frame scheduling's categories, and is written under the shell's own name
  * (`thirdlight-trace-<time>.json`) into the captures folder, kept by the folder's rule. Nothing is sent anywhere. The
  * file opens in Perfetto or `chrome://tracing`.
  */
@@ -14,7 +14,7 @@ import { CAPTURES_DIR, pruneCaptures } from './captures';
 /** How long after the page's load the window starts (ms). */
 export const TRACE_DELAY_MS = 30_000;
 /** The categories recorded: the compositor and frame scheduling (cc, viz), the GPU process (gpu), frame timing. */
-export const TRACE_CATEGORIES: readonly string[] = Object.freeze(['cc', 'viz', 'gpu', 'disabled-by-default-devtools.timeline.frame']);
+export const TRACE_CATEGORIES: readonly string[] = Object.freeze(['cc', 'viz', 'gpu', 'gpu.dawn', 'disabled-by-default-devtools.timeline.frame']);
 
 /** The part of Electron's `contentTracing` the trace uses. */
 export interface TraceRecorder {
