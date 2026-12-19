@@ -17,7 +17,7 @@ import { COPY_ROWS_ATTRIBUTE } from './copy-rows-draw';
 import { RangeAllocator } from './occlusion-instances-rule';
 import { WIND_STILL_ATTRIBUTE } from './wind-reach';
 
-const LAYOUT = { stride: 12, argsStride: 15, argsOther: 10, flagSelected: 32, outputField: 7 };
+const LAYOUT = { stride: 12, argsStride: 15, argsOther: 10, flagSelected: 32, flagNonIndexed: 256, outputField: 7, baseVertexField: 9, firstInstanceField: 10 };
 
 function makeIndexedGeo(
   vertices: number,

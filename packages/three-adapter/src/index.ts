@@ -413,7 +413,8 @@ export { OCCLUSION_ORACLE_KEY, type OracleResult } from './occlusion-oracle';
 export { hiddenFractions, ORACLE_KINDS, type OracleKind, type OracleShare } from './occlusion-oracle-count';
 // Occlusion culling: the page flag, the scene's switch tools read and pin, and the draws it may leave out.
 export { OCCLUSION_SWITCH_KEY, OCCLUSION_URL_PARAM, occlusionFromUrl, occlusionPyramidFromUrl, type OcclusionDiagnostics, type OcclusionSwitch } from './occlusion';
-export { LATE_COPIES_URL_PARAM, lateCopiesFromUrl, type LateCopies } from './occlusion-instances-rule';
+export { LATE_COPIES_URL_PARAM, lateCopiesFromUrl, ROW_MERGE_URL_PARAM, rowMergeFromUrl, selectCopyMergedPath, type CopyMergedPath, type LateCopies } from './occlusion-instances-rule';
+export { assertArgInstanceCount, assertArgsWithinCap, COPY_DRAW_STRIDE, CopyDrawTable, NO_COPY_ROW, STATIC_ARGS_STRIDE, type CopyDrawEntry, type CopyDrawWrite, type StaticIndirectArgs } from './copy-draw-table';
 export { POSE_SKIP_URL_PARAM, poseSkipFromUrl, PoseSeen, seenBy, SeenBy, type PoseCounts, type PoseViews } from './pose-seen';
 // A page that draws its scene itself (the voxel world page) culls through the same culler.
 export { createOcclusionFrame, type OcclusionFrame, type OcclusionFrameOptions } from './occlusion-frame';

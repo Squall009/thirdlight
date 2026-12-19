@@ -71,6 +71,8 @@ export interface SceneAdapterOptions {
   occlusionPyramid?: number | null;
   /** How the copies the depth pyramid admits late are drawn (`?lateCopies=same|tight`, a diagnostic comparison; absent: a frame late). */
   lateCopies?: import('./occlusion-instances-rule').LateCopies;
+  /** Whether copy rows merge via `indirect-first-instance` when supported (`?rowMerge=off`: false; default true). */
+  rowMerge?: boolean;
   /** Skip the poses of characters no view or shadow draws this frame (default true; `?poseSkip=off`: false, a diagnostic comparison). */
   poseSkip?: boolean;
   /** A problem for the game's author from occlusion culling (its setting on a renderer that cannot cull), once. */

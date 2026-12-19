@@ -385,7 +385,7 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 | 64.0 | done — three 0.187.0 latest (no update), D1800–D1849 reserved, Iris Xe offers `indirect-first-instance`, 49G free |
 | 64.1 | done — `window.close()` exits 0 under Xvfb (no preload), `ctx.app`, `quit` action/MCP, latch, `idle({ withoutPicture })`, strict IDB; canvas click & Deck pad unverified |
 | 64.2 | done — `copy-geometry-pool.ts` chunked pools keyed by material+layout, refcounted single placements, free-list reuse, empty-chunk disposal, `poolBytes`/`poolFree`/`poolChunks` on `copyRows` |
-| 64.3 | not started |
+| 64.3 | done — `copy-draw-table.ts` per-draw table (`rDraws`), `rangeToRow` + `RangeAllocator`, static indirect args, clamped `firstInstance`/`baseVertex`/`firstIndex` kernels, `first-instance`/`per-row` paths, `rowMerge` page flag |
 | 64.4 | not started |
 | 64.5 | not started |
 | 64.6 | not started |
@@ -426,6 +426,19 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 - **Unit tests:** `copy-geometry-pool.test.ts` (7), `copy-rows.test.ts` (12), `copy-share.test.ts` (13), `page-profile.test.ts` (9) — 41/41 passed. Caught and fixed a typo (`slice.indexOffset` → `alloc.indexOffset`) on the first run.
 - **Build & lint:** `npm run build` (typecheck, history-comments, check-deps, check-docs, check-size, check-boundaries, check-redefinitions, check-role-traits, 15 bundles) and `npm run lint` passed.
 - **Left for 64.3–64.5:** per-draw table with row ranges, `firstInstance`/`baseVertex`/`firstIndex` in indirect arguments, static argument sets, merged render objects, automatic leasing in `CopyRowsTable.adopt`/`forget`, `flushUploads` wired to WebGPU `queue.writeBuffer`, and wind-mark pool relocation.
+
+### 64.3 Fix 5: the per-draw table (2026-12-19)
+
+- **Built:** `packages/three-adapter/src/copy-draw-table.ts` (`CopyDrawTable`, `WrittenSpans`, `NO_COPY_ROW`, `COPY_DRAW_STRIDE` 28, `STATIC_ARGS_STRIDE` 5, `assertArgInstanceCount`, `assertArgsWithinCap`), exported from `@thirdlight/three-adapter`.
+  - Moved every per-row uniform out of `copy-rows-draw.ts` into the per-draw storage table (`listBase`, `cap`, `copiesFirst`, `state`, `output`, `level`, `rangeStart`, `flags`, `bend`, `shrinkReach`, `local[16]`, `firstIndex`, `baseVertex`), written where/when each value changes (never in a draw hook); `uMode` and `uUseList` stay pass-level values.
+  - Shared `RangeAllocator` range space assigns each row its own non-overlapping range of `cap` places (so two meshes of one level in one material get distinct ranges), mapped in `rangeToRow` (`u32`) and cleared to `NO_COPY_ROW` on release; freed row indices are reused.
+  - Static indirect argument set per row (`staticArgs`, indexed by `tableIndex`) kept beside the table so static-only sets have `instanceCount = cap` (0 while unplaced) with no row in the frame's table; CPU writes assert `instanceCount <= cap`.
+  - Extended `SelectTableLayout` (`flagNonIndexed`, `baseVertexField`, `firstInstanceField`) and `TABLE_STRIDE` slots 9–10 (`ROW_BASE_VERTEX`, `ROW_FIRST_INSTANCE`); `copy-rows-select.ts` `rows` and `occlusion-instances.ts` `early`/`late` kernels clamp `instanceCount <= cap` and write indexed vs non-indexed `firstIndex`/`baseVertex`/`firstInstance` (`0` on `per-row`).
+  - `mergedPath` (`'first-instance' | 'per-row'`) selected once from `device.features.has('indirect-first-instance')` and `?rowMerge=off` (`rowMerge` added to `SHELL_PAGE_FLAGS`, `rowMergeFromUrl`/`selectCopyMergedPath` in `@thirdlight/three-adapter`, wired through `game-page.ts` → `adapter.ts` → `occlusion.ts` → `occlusion-instances.ts`); both paths read the exact same per-draw table (`first-instance` reads `rangeToRow[instance_index]`, zero per-row uniforms; `per-row` uses one `uRow` uniform). Exposed `copyRows.mergedPath` on `CopyRowsDiagnostics` and `ProfileCopyRows`.
+  - Reused `WrittenSpans` from `copy-draw-table.ts` in `copy-rows.ts`; extracted module-level helpers in `copy-rows.ts` and `occlusion-instances.ts` so both classes stay within the 80-member size limit.
+- **Unit tests:** `copy-draw-table.test.ts` (7), `copy-rows.test.ts` (12), `copy-geometry-pool.test.ts` (7), `copy-pool-limit.test.ts` (5), `copy-share.test.ts` (13), `occlusion-late-copies.test.ts` (3), `voxel-cover.test.ts` (8), `voxel-plants-draw.test.ts` (7), `cover-first-draw.test.ts` (3), `switches.test.ts` (8), `page-profile.test.ts` (9) — 82/82 passed (re-ran `copy-draw-table.test.ts` + `copy-rows.test.ts` 19/19 after size refactor and `rows` kernel WGSL check).
+- **Build & lint:** `npm run build` (all typechecks, history-comments, check-deps, check-docs, check-size, check-boundaries, check-redefinitions, check-role-traits, 15 bundles) and `npm run lint` passed.
+- **Left for 64.4–64.5:** merging render objects per group via `setIndirect(buffer, offsets[])`, wiring `CopyGeometryPools` leases into `firstIndex`/`baseVertex` on `CopyRow` and `flushUploads`, and updating refresh/shadow/picking/warmer/wind readers for merged draws.
 
 ## 12. Left out
 

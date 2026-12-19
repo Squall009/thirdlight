@@ -162,6 +162,8 @@ export interface OcclusionCullerDeps {
   readonly fades?: (standin: THREE.Object3D, camera: THREE.Camera) => boolean;
   /** How the copies the pyramid admits late are drawn (`?lateCopies=`; absent: `next`, a frame late). */
   readonly lateCopies?: LateCopies;
+  /** Whether copy rows merge on devices with `indirect-first-instance` (`?rowMerge=off`: false; default true). */
+  readonly rowMerge?: boolean;
 }
 
 export class OcclusionCuller implements OcclusionSwitch {
@@ -446,7 +448,7 @@ export class OcclusionCuller implements OcclusionSwitch {
         return self.frame?.drawing ?? 0;
       },
       firstPass: (o) => self.frame === null || !self.frame.secondPass(o),
-    }, () => this.deps.changed?.(), this.deps.onProblem);
+    }, () => this.deps.changed?.(), this.deps.onProblem, undefined, this.deps.rowMerge ?? true);
     this.table.lateCopies.mode = this.deps.lateCopies ?? 'next';
     this.tableRenderer = gpu;
     return this.table;

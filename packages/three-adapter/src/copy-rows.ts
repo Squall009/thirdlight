@@ -36,8 +36,9 @@ import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import type { LodTuning } from './lod-switch';
 import { ShareSlots, writeComposedCopies } from './copy-rows-share';
+import { CopyDrawTable, WrittenSpans } from './copy-draw-table';
 import { CopyGeometryPools } from './copy-geometry-pool';
-import { RangeAllocator } from './occlusion-instances-rule';
+import { RangeAllocator, type CopyMergedPath } from './occlusion-instances-rule';
 import { maxScaleOf, type CullView } from './view-cull';
 
 const TSL: N = TSLTyped;
@@ -52,10 +53,6 @@ const SHARE_LEAST = 64;
 const STILL_MARGIN_MS = 250;
 /** A sphere radius no frustum or pyramid test leaves out (vertices with no known bound). */
 const UNBOUNDED_REACH_M = 1e9;
-/** Values apart that two writes of a frame may lie and still be uploaded as one range. */
-const SPAN_JOIN = 16;
-/** Ranges a frame uploads one by one at most (more: one range over them all). */
-const SPANS_MAX = 64;
 /** Places the selection data's parts start with (grown by doubling). */
 const FIRST_CHUNKS = 64;
 const FIRST_OUTPUTS = 64;
@@ -72,6 +69,13 @@ export interface CopyRowsMesh {
   readonly near: boolean;
   /** A cached static shadow map draws every copy through it. */
   readonly staticAll: boolean;
+  /** Optional initial per-row values written into the per-draw table on adopt. */
+  readonly local?: THREE.Matrix4;
+  readonly bend?: number;
+  readonly shrinkReach?: number;
+  /** Optional geometry pool placement overriding the mesh's own drawRange. */
+  readonly firstIndex?: number;
+  readonly baseVertex?: number;
 }
 
 /** A set of stored copies the table draws (copies-gpu.ts's, on WebGPU). */
@@ -192,47 +196,6 @@ interface CopySet {
   active: boolean;
 }
 
-/**
- * Ranges of a buffer written since the last upload, uploaded as such (writes close together join one range).
- */
-class WrittenSpans {
-  private readonly spans: number[] = [];
-  /** Values written since counted. */
-  count = 0;
-
-  mark(at: number, n = 1): void {
-    this.count += n;
-    const k = this.spans.length;
-    if (k > 0 && at >= this.spans[k - 2]! && at <= this.spans[k - 1]! + SPAN_JOIN) {
-      this.spans[k - 1] = Math.max(this.spans[k - 1]!, at + n);
-      return;
-    }
-    this.spans.push(at, at + n);
-  }
-
-  /** The ranges handed to `attr` for its next upload; false: nothing was written. */
-  flush(attr: StorageBufferAttribute): boolean {
-    const s = this.spans;
-    if (s.length === 0) return false;
-    if (s.length / 2 > SPANS_MAX) {
-      let lo = Number.POSITIVE_INFINITY;
-      let hi = 0;
-      for (let i = 0; i < s.length; i += 2) {
-        lo = Math.min(lo, s[i]!);
-        hi = Math.max(hi, s[i + 1]!);
-      }
-      attr.addUpdateRange(lo, hi - lo);
-    } else for (let i = 0; i < s.length; i += 2) attr.addUpdateRange(s[i]!, s[i + 1]! - s[i]!);
-    attr.needsUpdate = true;
-    s.length = 0;
-    return true;
-  }
-
-  clear(): void {
-    this.spans.length = 0;
-  }
-}
-
 /** A share's entry: its lists and rows, its places (copies × groups, as a set's), its sets. */
 interface ShareEntry {
   readonly share: CopyRowsShare;
@@ -273,6 +236,21 @@ export interface CopyRow extends CulledCopies {
   depth: CulledDepth | null;
   /** Triangles one copy draws (diagnostics). */
   readonly triangles: number;
+  /** Stable slot index inside {@link CopyRowsTable.drawTable}. */
+  readonly tableIndex: number;
+  /** Lookup path used by this row's table. */
+  readonly mergedPath: CopyMergedPath;
+  /** Start of this row's range of `cap` places in the shared range space. */
+  rangeStart: number;
+  /** Per-row placement and visual parameters mirrored into the per-draw table. */
+  local: THREE.Matrix4;
+  bend: number;
+  shrinkReach: number;
+  /** Geometry draw parameters (overridden by pool placement when pooled). */
+  firstIndex: number;
+  baseVertex: number;
+  indexCount: number;
+  indexed: boolean;
 }
 
 /** One read-back of the lists' counts, summed ({@link CopyRowsDiagnostics} says what each is). */
@@ -377,6 +355,8 @@ export interface CopyRowsDiagnostics {
   readonly poolBytes: number;
   readonly poolFree: number;
   readonly poolChunks: number;
+  /** How rows locate their per-draw table entry (`first-instance` or `per-row`). */
+  readonly mergedPath: CopyMergedPath;
 }
 
 
@@ -399,6 +379,8 @@ function selectUniforms(): { eye: N; planes: N; fadeStep: N; now: N; rowCount: N
 export class CopyRowsTable {
   /** Shared vertex/index geometry pools keyed by material and layout. */
   readonly geometryPools = new CopyGeometryPools();
+  /** Per-draw storage table, range-to-row lookup and static indirect args. */
+  readonly drawTable: CopyDrawTable;
   private readonly sets = new Map<CopyRowsSource, CopySet>();
   private readonly shares = new Map<CopyRowsShare, ShareEntry>();
   /** Frames listed (a share's lists are listed once a frame, with the first of its sets listed). */
@@ -457,13 +439,19 @@ export class CopyRowsTable {
     private readonly layout: SelectTableLayout,
     /** Asked for another frame (a host drawing on demand): a set taken, or a pick whose fades are still running. */
     private readonly onChange?: () => void,
+    mergedPath: CopyMergedPath = 'first-instance',
   ) {
-    this.data = this.make('uint', 64, 'data');
-    this.floats = this.make('float', FIRST_FLOATS, 'floats');
+    this.drawTable = new CopyDrawTable(renderer, mergedPath);
+    this.data = makeBuffer('uint', 64, 'data');
+    this.floats = makeBuffer('float', FIRST_FLOATS, 'floats');
     // The empty header (no copies) every chunk of no set names.
     this.headPlaces.alloc(SELECTION_U32);
-    this.tally = this.make('uint', 16, 'tally');
-    this.counts = this.make('uint', 16, 'counts');
+    this.tally = makeBuffer('uint', 16, 'tally');
+    this.counts = makeBuffer('uint', 16, 'counts');
+  }
+
+  get mergedPath(): CopyMergedPath {
+    return this.drawTable.mergedPath;
   }
 
   /** A set's draws become table rows, its own or its share's (false: it cannot: nothing to draw). */
@@ -510,7 +498,13 @@ export class CopyRowsTable {
       else sel.levels[m.level] = out;
       const g = m.mesh.geometry;
       const index = g.index;
-      const tris = (index !== null ? index.count : (g.getAttribute('position')?.count ?? 0)) / 3;
+      const indexed = index !== null;
+      const total = indexed ? index.count : (g.getAttribute('position')?.count ?? 0);
+      const rawStart = Math.max(0, Math.min(total, g.drawRange.start));
+      const rawCount = g.drawRange.count === Infinity ? total - rawStart : Math.max(0, g.drawRange.count);
+      const indexCount = Math.min(total - rawStart, rawCount);
+      const tris = total / 3;
+      const tableIndex = this.drawTable.allocRow();
       const row: CopyRow = {
         copy: true,
         mesh: m.mesh,
@@ -528,6 +522,16 @@ export class CopyRowsTable {
         list: 0,
         depth: null,
         triangles: Math.floor(tris),
+        tableIndex,
+        mergedPath: self.mergedPath,
+        rangeStart: 0,
+        local: m.local !== undefined ? m.local.clone() : new THREE.Matrix4(),
+        bend: m.bend ?? 1,
+        shrinkReach: m.shrinkReach ?? 0,
+        firstIndex: m.firstIndex ?? rawStart,
+        baseVertex: m.baseVertex ?? 0,
+        indexCount,
+        indexed,
         get base() {
           return out.base;
         },
@@ -544,10 +548,35 @@ export class CopyRowsTable {
           return self.host.lists;
         },
       };
+      syncDrawRow(this.drawTable, row);
       out.rows.push(row);
     }
     for (const o of outputs) o.rows.forEach((r, i) => (r.owner = i === 0));
     return { outputs, selections };
+  }
+
+  /** Update a row's per-row parameters and mirror them immediately into the per-draw table. */
+  setRowParams(
+    row: CopyRow,
+    params: {
+      readonly local?: THREE.Matrix4;
+      readonly bend?: number;
+      readonly shrinkReach?: number;
+      readonly firstIndex?: number;
+      readonly baseVertex?: number;
+      readonly indexCount?: number;
+      readonly indexed?: boolean;
+    },
+  ): void {
+    if (params.local !== undefined) row.local.copy(params.local);
+    if (params.bend !== undefined) row.bend = params.bend;
+    if (params.shrinkReach !== undefined) row.shrinkReach = params.shrinkReach;
+    if (params.firstIndex !== undefined) row.firstIndex = params.firstIndex;
+    if (params.baseVertex !== undefined) row.baseVertex = params.baseVertex;
+    if (params.indexCount !== undefined) row.indexCount = params.indexCount;
+    if (params.indexed !== undefined) row.indexed = params.indexed;
+    syncDrawRow(this.drawTable, row);
+    this.drawTable.flush();
   }
 
   /** The entry of `share` (made with its lists and rows at its first set). */
@@ -578,6 +607,7 @@ export class CopyRowsTable {
       this.unplaceShare(e);
       e.capacity = grownCapacity(e.capacity, need, SHARE_LEAST);
       for (const o of e.outputs) o.cap = e.capacity;
+      syncOutputDrawRows(this.drawTable, e.outputs);
     }
   }
 
@@ -592,6 +622,7 @@ export class CopyRowsTable {
     set.shareAt = -1;
     if (e.members.size > 0) return;
     this.unplaceShare(e);
+    freeOutputDrawRows(this.drawTable, e.outputs);
     this.shares.delete(e.share);
   }
 
@@ -599,7 +630,13 @@ export class CopyRowsTable {
   private unplaceShare(e: ShareEntry): void {
     if (e.places >= 0) this.host.release(e.places, e.capacity * e.selections.length);
     e.places = -1;
-    for (const o of e.outputs) this.unplaceOutput(o);
+    for (const o of e.outputs) {
+      for (const r of o.rows) {
+        r.copies = -1;
+        r.stateAt = -1;
+      }
+      this.unplaceOutput(o);
+    }
     for (const m of e.members) m.composed = Number.NaN;
   }
 
@@ -620,6 +657,7 @@ export class CopyRowsTable {
     if (set === undefined) return;
     this.sets.delete(src);
     this.unplace(set);
+    freeOutputDrawRows(this.drawTable, set.outputs);
     this.leave(set);
     this.releaseSelection(set);
   }
@@ -692,7 +730,14 @@ export class CopyRowsTable {
         if (set.src.castsStatic?.() === true && this.place(set)) {
           this.staticOnly.push(set);
           const copies = set.share !== null ? set.share.places : set.copies;
-          for (const o of set.share?.outputs ?? set.outputs) for (const r of o.rows) r.copies = copies;
+          for (const o of set.share?.outputs ?? set.outputs) {
+            for (const r of o.rows) {
+              r.copies = copies;
+              syncDrawRow(this.drawTable, r);
+            }
+          }
+        } else {
+          syncOutputDrawRows(this.drawTable, set.outputs);
         }
         continue;
       }
@@ -716,10 +761,12 @@ export class CopyRowsTable {
           r.firstPass = firstPass(r.mesh);
           r.row = rows.length;
           this.rowsSig = (Math.imul(this.rowsSig, 33) + r.row + 1) >>> 0;
+          syncDrawRow(this.drawTable, r);
           rows.push(r);
         });
       }
     }
+    this.drawTable.flush();
   }
 
   /**
@@ -761,7 +808,17 @@ export class CopyRowsTable {
     }
     set.refused = false;
     const stateOf = (i: number): number => (e !== null ? e.places + i * e.capacity : set.copies + i * set.src.count);
-    for (const [i, sel] of set.selections.entries()) for (const r of [...sel.levels, sel.ungrouped, sel.near]) if (r !== null) for (const row of r.rows) row.stateAt = stateOf(i);
+    const copies = e !== null ? e.places : set.copies;
+    for (const [i, sel] of set.selections.entries()) {
+      for (const r of [...sel.levels, sel.ungrouped, sel.near]) {
+        if (r === null) continue;
+        for (const row of r.rows) {
+          row.copies = copies;
+          row.stateAt = stateOf(i);
+          syncDrawRow(this.drawTable, row);
+        }
+      }
+    }
     return true;
   }
 
@@ -837,7 +894,13 @@ export class CopyRowsTable {
     set.copies = -1;
     // Its copies in its share's places go with its own (it is not drawn until placed again).
     this.clearComposed(set);
-    for (const o of set.outputs) this.unplaceOutput(o);
+    for (const o of set.outputs) {
+      for (const r of o.rows) {
+        r.copies = -1;
+        r.stateAt = -1;
+      }
+      this.unplaceOutput(o);
+    }
   }
 
   /** A list's places and its counts' slot given back. */
@@ -847,7 +910,10 @@ export class CopyRowsTable {
     o.base = -1;
     o.slot = -1;
     o.index = -1;
-    for (const r of o.rows) r.row = -1;
+    for (const r of o.rows) {
+      r.row = -1;
+      syncDrawRow(this.drawTable, r);
+    }
   }
 
   /**
@@ -1051,7 +1117,7 @@ export class CopyRowsTable {
     this.layoutAt.outs = chunks * 2;
     this.layoutAt.headers = chunks * 2 + outs * 2;
     releaseStorage(this.renderer, [this.data]);
-    this.data = this.make('uint', this.layoutAt.headers + heads, 'data');
+    this.data = makeBuffer('uint', this.layoutAt.headers + heads, 'data');
     this.generation += 1;
     this.dataSpans.clear();
     for (const set of this.sets.values()) set.active = false;
@@ -1063,7 +1129,7 @@ export class CopyRowsTable {
     if (this.floatPlaces.size > this.floats.count) {
       const was = this.floats.array as Float32Array;
       releaseStorage(this.renderer, [this.floats]);
-      this.floats = this.make('float', this.floatPlaces.size, 'floats');
+      this.floats = makeBuffer('float', this.floatPlaces.size, 'floats');
       // Kept where they were: only what changes from here on is written again.
       (this.floats.array as Float32Array).set(was);
       this.floatSpans.clear();
@@ -1125,8 +1191,8 @@ export class CopyRowsTable {
     if (n <= this.tally.count) return;
     releaseStorage(this.renderer, [this.tally, this.counts]);
     const size = grownCapacity(this.tally.count, n, 16);
-    this.tally = this.make('uint', size, 'tally');
-    this.counts = this.make('uint', size, 'counts');
+    this.tally = makeBuffer('uint', size, 'tally');
+    this.counts = makeBuffer('uint', size, 'counts');
     this.dropReadback();
     this.generation += 1;
   }
@@ -1134,6 +1200,11 @@ export class CopyRowsTable {
   /** The counts the draws read (the front count of an output, for a shadow camera's place → order). */
   get countsBuffer(): StorageBufferAttribute {
     return this.counts;
+  }
+
+  /** Per-draw table, range-to-row lookup and static indirect argument buffers. */
+  drawBuffers(): { readonly draws: StorageBufferAttribute; readonly rangeToRow: StorageBufferAttribute; readonly staticArgs: StorageBufferAttribute } {
+    return { draws: this.drawTable.draws, rangeToRow: this.drawTable.rangeToRow, staticArgs: this.drawTable.staticArgs };
   }
 
   diagnostics(): CopyRowsDiagnostics {
@@ -1151,10 +1222,10 @@ export class CopyRowsTable {
       k.rows += o.rows.length;
       k.lists += 1;
     }
-    const bytes = (this.data.count + this.floats.count + this.tally.count + this.counts.count) * 4 + (this.readback?.maxByteLength ?? 0);
+    const bytes = (this.data.count + this.floats.count + this.tally.count + this.counts.count) * 4 + this.drawTable.bytes() + (this.readback?.maxByteLength ?? 0);
     const r = this.read;
     const gp = this.geometryPools.stats();
-    return { ...n, shared, models: this.shares.size, inView: r.inView, listed: r.listed, triangles: r.triangles, levels: r.levels, cover: { ...c, inView: r.coverInView, triangles: r.coverTriangles }, bytes, runs: this.runs, skipped: this.skipped, selectionWrites: { ...this.lastWrites }, poolBytes: gp.poolBytes, poolFree: gp.poolFree, poolChunks: gp.poolChunks };
+    return { ...n, shared, models: this.shares.size, inView: r.inView, listed: r.listed, triangles: r.triangles, levels: r.levels, cover: { ...c, inView: r.coverInView, triangles: r.coverTriangles }, bytes, runs: this.runs, skipped: this.skipped, selectionWrites: { ...this.lastWrites }, poolBytes: gp.poolBytes, poolFree: gp.poolFree, poolChunks: gp.poolChunks, mergedPath: this.mergedPath };
   }
 
   /** The lists' counts, read back now and then (one read at a time). */
@@ -1202,17 +1273,12 @@ export class CopyRowsTable {
     for (const n of [k.select, k.outputs, k.rows]) (n as { dispose?: () => void }).dispose?.();
   }
 
-  private make(type: 'uint' | 'float', n: number, name: string): StorageBufferAttribute {
-    const a = new StorageBufferAttribute(type === 'uint' ? new Uint32Array(n) : new Float32Array(n), 1);
-    a.name = `tl-copy-rows-${name}`;
-    return a;
-  }
-
   /** Every set let go (each draws as without the table from now on). */
   clear(): void {
     for (const set of [...this.sets.values()]) {
       this.sets.delete(set.src);
       this.unplace(set);
+      freeOutputDrawRows(this.drawTable, set.outputs);
       this.leave(set);
       this.releaseSelection(set);
       set.src.released();
@@ -1221,9 +1287,45 @@ export class CopyRowsTable {
 
   dispose(): void {
     this.clear();
+    this.drawTable.dispose();
     this.geometryPools.dispose();
     this.dropKernels();
     releaseStorage(this.renderer, [this.data, this.floats, this.tally, this.counts]);
     this.dropReadback();
   }
+}
+
+function makeBuffer(type: 'uint' | 'float', n: number, name: string): StorageBufferAttribute {
+  const a = new StorageBufferAttribute(type === 'uint' ? new Uint32Array(n) : new Float32Array(n), 1);
+  a.name = `tl-copy-rows-${name}`;
+  return a;
+}
+
+function syncDrawRow(drawTable: CopyDrawTable, r: CopyRow): void {
+  const placed = r.copies >= 0;
+  r.rangeStart = drawTable.writeRow(r.tableIndex, {
+    listBase: r.output.base,
+    cap: r.output.cap,
+    copiesFirst: r.copies,
+    state: r.stateAt,
+    output: r.output.index,
+    level: r.level + 1,
+    local: r.local.elements,
+    bend: r.bend,
+    shrinkReach: r.shrinkReach,
+    firstIndex: r.firstIndex,
+    baseVertex: r.baseVertex,
+    indexCount: r.indexCount,
+    indexed: r.indexed,
+    placed,
+    staticAll: r.staticAll,
+  });
+}
+
+function syncOutputDrawRows(drawTable: CopyDrawTable, outputs: readonly Output[]): void {
+  for (const o of outputs) for (const r of o.rows) syncDrawRow(drawTable, r);
+}
+
+function freeOutputDrawRows(drawTable: CopyDrawTable, outputs: readonly Output[]): void {
+  for (const o of outputs) for (const r of o.rows) drawTable.freeRow(r.tableIndex);
 }

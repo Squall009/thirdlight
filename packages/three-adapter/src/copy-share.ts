@@ -163,11 +163,14 @@ export class ModelShare {
       mesh.visible = false;
       for (const [k, v] of Object.entries(spec.mesh.userData)) if (!OWN_DRAW_KEYS.has(k) && (typeof v !== 'object' || v === null)) mesh.userData[k] = v;
       const binding: CopyRowBinding = { mode: 0, list: 0, row: null };
-      const pools = { matrices: NO_STORAGE, slots: NO_STORAGE, lists: NO_STORAGE, visible: NO_STORAGE, counts: NO_STORAGE };
+      const pools = { matrices: NO_STORAGE, slots: NO_STORAGE, lists: NO_STORAGE, visible: NO_STORAGE, counts: NO_STORAGE, draws: NO_STORAGE, rangeToRow: NO_STORAGE };
       const row: CopyRowDraw = {
         binding,
         local: spec.local.clone(),
         bend: spec.bend,
+        get mergedPath() {
+          return share.table?.mergedPath;
+        },
         pools: () => {
           const t = this.table;
           if (t === null || binding.row === null) return null;
@@ -177,6 +180,8 @@ export class ModelShare {
           const extra = t.copyBuffers();
           pools.visible = extra.state;
           pools.counts = extra.counts;
+          pools.draws = extra.draws;
+          pools.rangeToRow = extra.rangeToRow;
           return pools;
         },
       };
@@ -199,7 +204,7 @@ export class ModelShare {
       mesh.raycast = spec.near ? () => undefined : (raycaster, hits) => this.raycast(mesh, raycaster, hits);
       this.draws.push(entry);
       this.group.add(mesh);
-      meshes.push({ mesh, group: spec.group, level: spec.level, near: spec.near, staticAll: spec.staticAll });
+      meshes.push({ mesh, group: spec.group, level: spec.level, near: spec.near, staticAll: spec.staticAll, local: row.local, bend: row.bend });
     }
     this.group.updateMatrixWorld(true);
     const groups = first.sourceForShare().groups;
