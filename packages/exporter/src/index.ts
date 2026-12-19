@@ -19,6 +19,7 @@
 
 export { exportProject, type ExportContext, type ExportFs } from './export';
 export { exportProjectM3, EXPORT_FILES_OUTSIDE_DIGEST } from './export-m3';
+export { buildM3Bundle, buildSimWorkerBundle, type M2BundleFailure, type M2BundleResult } from './export-bundle';
 // An export folder's digest over its files, the one the export records (a desktop build checks the folder against it).
 export { digestEmittedClosure } from '@thirdlight/project-model';
 // Play and the export build without the formats the voxel world retired.
