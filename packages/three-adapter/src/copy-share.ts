@@ -399,7 +399,9 @@ export class ModelShare {
     const i = this.draws.indexOf(d);
     let nearest = Number.POSITIVE_INFINITY;
     for (const m of this.members) nearest = Math.min(nearest, m.windNearest(i));
-    syncWindStill(d.mesh, Number.isFinite(nearest) ? nearest : 0);
+    if (syncWindStill(d.mesh, Number.isFinite(nearest) ? nearest : 0) && d.binding.row !== null) {
+      this.table?.copySets.relocateRowPool?.(d.binding.row);
+    }
   }
 
   /** Each member answers the ray for its copies, through the first shared draw shown (else the first): one hit a copy. */

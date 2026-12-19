@@ -56,6 +56,9 @@ export const COPY_ROWS_ATTRIBUTE = 'tlCopyRows';
 /** `mesh.userData[COPY_ROW_KEY]`: what a row draw binds ({@link CopyRowDraw}). */
 export const COPY_ROW_KEY = '__tlCopyRow';
 
+/** `mesh.userData[COPY_MERGED_GROUP_KEY]`: the merged group owning a merged mesh. */
+export const COPY_MERGED_GROUP_KEY = '__tlCopyMergedGroup';
+
 /** Storage buffers read by a copy row's vertex stage. */
 export interface CopyRowPools {
   readonly matrices: StorageBufferAttribute;
@@ -261,8 +264,10 @@ function refreshOnRowChange(base: NeedsRefresh): NeedsRefresh {
     const p = d.pools();
     const was = seen.get(renderObject);
     const useList = d.binding.list > 0;
+    const isMerged = renderObject.object.userData[COPY_MERGED_GROUP_KEY] !== undefined;
     const path = d.mergedPath ?? d.binding.row?.mergedPath ?? 'first-instance';
-    const tableIndex = path === 'per-row' ? (d.binding.row?.tableIndex ?? -1) : -1;
+    // Merged group draws never depend on a single member row: only bound buffer identities and pass flags matter.
+    const tableIndex = !isMerged && path === 'per-row' ? (d.binding.row?.tableIndex ?? -1) : -1;
     const same =
       was !== undefined &&
       was.matrices === (p?.matrices ?? null) &&

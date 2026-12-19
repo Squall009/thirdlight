@@ -15,21 +15,23 @@
  * `per-row`, no merged group objects are created or handed.
  */
 import * as THREE from 'three';
+import { DECAL_LAYERS_ALL } from '@thirdlight/project-model';
 import type { IndirectStorageBufferAttribute } from 'three/webgpu';
 
 import { COPY_POOL_CHUNK_KEY, type CopyGeometryChunk } from './copy-geometry-pool';
 import type { CopyRow } from './copy-rows';
-import { COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, rowsPlacement, type CopyRowDraw, type CopyRowPools } from './copy-rows-draw';
+import { COPY_MERGED_GROUP_KEY, COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, rowsPlacement, type CopyRowDraw, type CopyRowPools } from './copy-rows-draw';
 import { SHARED_ROWS_KEY } from './copy-share';
 import { COVER_DRAW_KEY } from './cover-gpu';
 import { disposeSharingGeometry } from './dispose';
+import { INSTANCE_SET_KEY } from './instancing';
 import type { CopyRowBinding } from './occlusion-instances';
 import type { CopyMergedPath } from './occlusion-instances-rule';
+import { DECAL_LAYERS_KEY } from './projected-decals';
 import { markStaticDraw } from './static-draws';
 import { PAINT_COPIES_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
 
-/** `mesh.userData[COPY_MERGED_GROUP_KEY]`: the {@link CopyMergedGroup} owning a merged mesh. */
-export const COPY_MERGED_GROUP_KEY = '__tlCopyMergedGroup';
+export { COPY_MERGED_GROUP_KEY };
 
 /** World key shared by model shares whose holder sits at the origin. */
 export const SHARED_ORIGIN_WORLD_KEY = 'origin';
@@ -158,6 +160,8 @@ export function isCopyRowMergeEligible(row: CopyRow): boolean {
   if (isTransparentMaterial(mesh.material)) return false;
   if (mesh.userData[PAINT_STREAM_KEY] !== undefined) return false;
   if (mesh.userData[PAINT_COPIES_KEY] !== undefined) return false;
+  const decalLayers = mesh.userData[DECAL_LAYERS_KEY] as number | undefined;
+  if (decalLayers !== undefined && decalLayers !== DECAL_LAYERS_ALL) return false;
   if (row.depth !== null) return false;
   return true;
 }
@@ -235,6 +239,7 @@ export class CopyMergedGroup {
     static: [],
   };
   private readonly world: THREE.Matrix4;
+  private boundsDirty = true;
 
   constructor(
     readonly key: string,
@@ -268,7 +273,10 @@ export class CopyMergedGroup {
     this.mesh.userData[COPY_ROW_KEY] = rowDraw;
     this.mesh.userData[COVER_DRAW_KEY] = rowsPlacement;
     this.mesh.userData[SHARED_ROWS_KEY] = true;
+    this.mesh.userData[INSTANCE_SET_KEY] = true;
     this.mesh.userData[COPY_MERGED_GROUP_KEY] = this;
+    // Picking always runs against the owning copy sets or shares, never the pool buffer.
+    this.mesh.raycast = () => undefined;
   }
 
   /** Copy the group's world transform onto its mesh when the group does not sit at the origin. */
@@ -282,13 +290,29 @@ export class CopyMergedGroup {
     }
   }
 
+  /** Keep the wrapper geometry's bounding sphere from its members so decals never bound the raw pool chunk. */
+  syncBounds(): void {
+    const all = this.geometry.boundingSphere ?? new THREE.Sphere();
+    all.makeEmpty();
+    for (const r of this.members) {
+      const mg = r.mesh.geometry;
+      if (mg.boundingSphere === null) mg.computeBoundingSphere();
+      if (mg.boundingSphere !== null && !mg.boundingSphere.isEmpty()) all.union(mg.boundingSphere);
+    }
+    if (all.isEmpty()) all.set(new THREE.Vector3(), 0);
+    this.geometry.boundingSphere = all;
+    this.boundsDirty = false;
+  }
+
   addMember(row: CopyRow): void {
     this.members.add(row);
     this.binding.row ??= row;
+    this.boundsDirty = true;
   }
 
   removeMember(row: CopyRow): void {
     this.members.delete(row);
+    this.boundsDirty = true;
     if (this.binding.row === row) {
       const next = this.members.values().next();
       this.binding.row = next.done ? null : next.value;
@@ -327,6 +351,7 @@ export class CopyMergedGroup {
     // Never let instanceCount reach 0, or three skips the indirect draw entirely.
     if (g.instanceCount < 1) g.instanceCount = 1;
     this.syncWorld();
+    if (this.boundsDirty) this.syncBounds();
     return true;
   }
 
@@ -338,6 +363,7 @@ export class CopyMergedGroup {
     delete this.mesh.userData[COPY_ROW_KEY];
     delete this.mesh.userData[COVER_DRAW_KEY];
     delete this.mesh.userData[SHARED_ROWS_KEY];
+    delete this.mesh.userData[INSTANCE_SET_KEY];
     disposeSharingGeometry(this.geometry, []);
   }
 }
@@ -382,10 +408,11 @@ export class CopyMergedDraws {
   }
 
   /** Reset emit tracking and refresh offsets for `pass` if configured. */
-  beginPass(pass: CopyMergedPass): void {
+  beginPass(pass: CopyMergedPass, isRowListed?: (row: CopyRow, pass: CopyMergedPass) => boolean): void {
     this.emitted[pass].clear();
     if (this.mergedPath === 'first-instance' && this.getCollectOpts !== undefined) {
-      this.collectPassOffsets(pass, this.getCollectOpts());
+      const base = this.getCollectOpts();
+      this.collectPassOffsets(pass, isRowListed !== undefined ? { ...base, isRowListed } : base);
     }
   }
 

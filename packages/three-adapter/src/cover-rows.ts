@@ -229,7 +229,9 @@ export class CoverRows {
     const [lo, hi] = this.o.rule.scale ?? [1, 1];
     // The model's reach from its origin: its sphere's centre's distance from it and its radius.
     const reach = Math.hypot(this.sphere.centre[0]!, this.sphere.centre[1]!, this.sphere.centre[2]!) + this.sphere.radius;
-    syncWindStill(d.mesh, levelNearestMetres({ switchAt, smallestScale: lo * ws, largestScale: hi * ws, modelReach: reach, slack: 0 }, this.o.tuning.bias, this.o.tuning.hysteresis));
+    if (syncWindStill(d.mesh, levelNearestMetres({ switchAt, smallestScale: lo * ws, largestScale: hi * ws, modelReach: reach, slack: 0 }, this.o.tuning.bias, this.o.tuning.hysteresis)) && d.binding.row !== null) {
+      this.table?.copySets.relocateRowPool?.(d.binding.row);
+    }
   }
 
   /** Whether the table draws the rule (else its draws are hidden: the rule draws without it). */

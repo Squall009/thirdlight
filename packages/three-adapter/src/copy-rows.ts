@@ -23,6 +23,7 @@
  *   state (the selection writes those). A share's lists hold its sets' counts summed, grown, never refitted a set.
  */
 import * as THREE from 'three';
+import { DECAL_LAYERS_ALL } from '@thirdlight/project-model';
 import { grownCapacity } from '@thirdlight/shared';
 import * as TSLTyped from 'three/tsl';
 import { ReadbackBuffer, StorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
@@ -37,9 +38,12 @@ import type { N } from './effects-tsl';
 import type { LodTuning } from './lod-switch';
 import { ShareSlots, writeComposedCopies } from './copy-rows-share';
 import { CopyDrawTable, WrittenSpans } from './copy-draw-table';
-import { CopyGeometryPools, type CopyGeometryPoolLease } from './copy-geometry-pool';
+import { CopyGeometryPools, geometryLayoutKey, type CopyGeometryPoolLease } from './copy-geometry-pool';
 import { RangeAllocator, type CopyMergedPath } from './occlusion-instances-rule';
+import { DECAL_LAYERS_KEY } from './projected-decals';
+import { PAINT_COPIES_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
 import { maxScaleOf, type CullView } from './view-cull';
+import { WIND_STILL_ATTRIBUTE } from './wind-reach';
 
 const TSL: N = TSLTyped;
 
@@ -602,6 +606,20 @@ export class CopyRowsTable {
     this.geometryPools.flushUploads(() => undefined);
   }
 
+  /**
+   * Relocate a row to the pool chunk matching its geometry's current layout
+   * (e.g. after a wind-mark attribute is added or removed). Releases the old
+   * lease, acquires the new one, updates draw offsets, and syncs the table.
+   */
+  relocateRowPool(row: CopyRow): boolean {
+    if (this.mergedPath !== 'first-instance') return false;
+    const moved = relocateCopyRowLease(this.geometryPools, this.drawTable, row);
+    if (!moved) return false;
+    this.drawTable.flush();
+    this.geometryPools.flushUploads(() => undefined);
+    return true;
+  }
+
   /** The entry of `share` (made with its lists and rows at its first set). */
   private shareOf(share: CopyRowsShare): ShareEntry {
     let e = this.shares.get(share);
@@ -756,7 +774,9 @@ export class CopyRowsTable {
           const copies = set.share !== null ? set.share.places : set.copies;
           for (const o of set.share?.outputs ?? set.outputs) {
             for (const r of o.rows) {
+              if (this.mergedPath === 'first-instance' && windLayoutChanged(r)) relocateCopyRowLease(this.geometryPools, this.drawTable, r);
               r.copies = copies;
+              r.firstPass = firstPass(r.mesh);
               syncDrawRow(this.drawTable, r);
               if (extraStaticRows !== undefined && r.staticAll) extraStaticRows.push(r);
             }
@@ -780,6 +800,7 @@ export class CopyRowsTable {
         o.index = o.slot;
         this.frameOutputs.push(o);
         o.rows.forEach((r, i) => {
+          if (this.mergedPath === 'first-instance' && windLayoutChanged(r)) relocateCopyRowLease(this.geometryPools, this.drawTable, r);
           r.copies = copies;
           r.owner = i === 0;
           r.sharers = i === 0 && !r.otherOnly ? o.rows.length - 1 : 0;
@@ -983,7 +1004,8 @@ export class CopyRowsTable {
     const h = this.host;
     const key = `${this.generation}|${tableGeneration}|${h.matrices.id}|${h.slots.id}|${h.visible.id}|${h.spheres.id}`;
     if (this.kernels === null || key !== this.kernelKey) {
-      this.dropKernels();
+      disposeCopyKernels(this.kernels);
+      this.kernels = null;
       this.uniforms = selectUniforms();
       this.kernels = copySelectKernels({ matrices: h.matrices, spheres: h.spheres, visible: h.visible, slots: h.slots, data: this.data, floats: this.floats, tally: this.tally, counts: this.counts, table: buffers.table, args: buffers.args }, this.uniforms, this.layout);
       this.kernelKey = key;
@@ -1294,13 +1316,6 @@ export class CopyRowsTable {
     if (r !== null && !this.reading) r.dispose();
   }
 
-  private dropKernels(): void {
-    const k = this.kernels;
-    this.kernels = null;
-    if (k === null) return;
-    for (const n of [k.select, k.outputs, k.rows]) (n as { dispose?: () => void }).dispose?.();
-  }
-
   /** Every set let go (each draws as without the table from now on). */
   clear(): void {
     for (const set of [...this.sets.values()]) {
@@ -1317,10 +1332,16 @@ export class CopyRowsTable {
     this.clear();
     this.drawTable.dispose();
     this.geometryPools.dispose();
-    this.dropKernels();
+    disposeCopyKernels(this.kernels);
+    this.kernels = null;
     releaseStorage(this.renderer, [this.data, this.floats, this.tally, this.counts]);
     this.dropReadback();
   }
+}
+
+function disposeCopyKernels(k: { select: N; outputs: N; rows: N } | null): void {
+  if (k === null) return;
+  for (const n of [k.select, k.outputs, k.rows]) (n as { dispose?: () => void }).dispose?.();
 }
 
 function makeBuffer(type: 'uint' | 'float', n: number, name: string): StorageBufferAttribute {
@@ -1364,8 +1385,52 @@ function freeOutputDrawRows(drawTable: CopyDrawTable, outputs: readonly Output[]
   }
 }
 
+function windLayoutChanged(row: CopyRow): boolean {
+  const lease = row.poolLease;
+  if (lease === null) return false;
+  const gHas = row.mesh.geometry.hasAttribute(WIND_STILL_ATTRIBUTE);
+  const lHas = lease.chunk.layout.attributes.some((a) => a.name === WIND_STILL_ATTRIBUTE);
+  return gHas !== lHas;
+}
+
+function relocateCopyRowLease(pools: CopyGeometryPools, drawTable: CopyDrawTable, row: CopyRow): boolean {
+  const g = row.mesh.geometry;
+  const prevLease = row.poolLease;
+  if (prevLease !== null && prevLease.chunk.layout.key === geometryLayoutKey(g)) return false;
+  const nextLease = acquireRowPoolLease(pools, row.mesh);
+  prevLease?.release();
+  row.poolLease = nextLease;
+  if (nextLease !== null) {
+    row.firstIndex = nextLease.indexed ? nextLease.firstIndex : nextLease.vertexOffset;
+    row.baseVertex = nextLease.indexed ? nextLease.baseVertex : 0;
+    row.indexCount = nextLease.indexed ? nextLease.indexCount : nextLease.vertexCount;
+    row.indexed = nextLease.indexed;
+  } else {
+    const index = g.index;
+    const indexed = index !== null;
+    const total = indexed ? index.count : (g.getAttribute('position')?.count ?? 0);
+    const rawStart = Math.max(0, Math.min(total, g.drawRange.start));
+    const rawCount = g.drawRange.count === Infinity ? total - rawStart : Math.max(0, g.drawRange.count);
+    row.firstIndex = rawStart;
+    row.baseVertex = 0;
+    row.indexCount = Math.min(total - rawStart, rawCount);
+    row.indexed = indexed;
+  }
+  syncDrawRow(drawTable, row);
+  return true;
+}
+
 function acquireRowPoolLease(pools: CopyGeometryPools, mesh: THREE.Mesh): CopyGeometryPoolLease | null {
   if (Array.isArray(mesh.material)) return null;
+  const mat = mesh.material as THREE.Material & {
+    transmission?: number;
+    transmissionNode?: { isNode?: boolean } | null;
+    backdropNode?: { isNode?: boolean } | null;
+  };
+  if (mat.transparent || (mat.transmission ?? 0) > 0 || mat.transmissionNode?.isNode === true || mat.backdropNode?.isNode === true) return null;
+  if (mesh.userData[PAINT_STREAM_KEY] !== undefined || mesh.userData[PAINT_COPIES_KEY] !== undefined) return null;
+  const decalLayers = mesh.userData[DECAL_LAYERS_KEY] as number | undefined;
+  if (decalLayers !== undefined && decalLayers !== DECAL_LAYERS_ALL) return null;
   const g = mesh.geometry;
   const pos = g.getAttribute('position');
   if (pos === undefined || pos.count <= 0) return null;

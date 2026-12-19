@@ -46,6 +46,9 @@ import { castsShadowFor, isLayeredLight } from './light-layers';
 import { casterSphereOf, DrawnCasters, isPreCompiling, isStaticCaster, type ChangeReach, type StaticChangeSource, type StaticShadowRevision } from './shadow-casters';
 import { MERGE_QUIET_MS } from './static-merge';
 import { withEmptyInstanceDraws } from './attribute-instancing';
+import { INSTANCE_CULLER_KEY } from './attribute-instancing';
+import type { CopyMergedDraws, CopyMergedPass } from './copy-merged-draws';
+import type { InstanceOcclusion } from './occlusion-instances';
 import { STATIC_SHADOW_CAMERA_KEY } from './view-cull';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { perfMark } from './perf-marks';
@@ -208,6 +211,8 @@ class PassShadowNode extends ShadowNodeBase {
   private warmTarget: THREE.RenderTarget | null = null;
   /** A warm pass runs: three's own function draws (no bookkeeping), into the stand-in. */
   private warming = false;
+  /** Active merged copy-row draws while this pass renders (null when unmerged or warming). */
+  private mergedDraws: CopyMergedDraws | null = null;
   constructor(
     light: THREE.Object3D,
     shadow: THREE.LightShadow,
@@ -245,6 +250,20 @@ class PassShadowNode extends ShadowNodeBase {
           if (this.staticReach !== null && !this.staticReach(object)) return;
           this.missed = true;
           this.waiting += 1;
+        } else if (want && this.staticReach !== null && !this.staticReach(object)) {
+          return;
+        }
+        const merged = this.mergedDraws;
+        if (merged !== null && merged.mergedPath === 'first-instance') {
+          if (want) this.drawnWith.add(object);
+          const pass: CopyMergedPass = want ? 'static' : 'other';
+          const taken = merged.takeForPass(object, pass);
+          if (taken === 'suppress') return;
+          if (taken !== 'none') {
+            this.drawn += 1;
+            base(taken.mesh, rest[0], rest[1], taken.geometry, taken.material, ...rest.slice(4));
+            return;
+          }
         }
         if (want) this.drawnWith.add(object);
         this.drawn += 1;
@@ -300,11 +319,45 @@ class PassShadowNode extends ShadowNodeBase {
     const span = this.staticPass ? STATIC_MAP_SPAN : DYNAMIC_MAP_SPAN;
     threadProfiler.begin(span);
     const at = frameParts.on ? performance.now() : 0;
+    const host = (frame as { scene?: THREE.Scene }).scene?.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
+    const merged = host?.mergedPath === 'first-instance' && host.mergedDraws !== undefined ? host.mergedDraws : null;
     try {
       const reach = this.staticReach;
-      if (this.staticPass) withEmptyInstanceDraws(() => this.updateShadow(frame), reach ?? undefined);
-      else this.updateShadow(frame);
+      if (this.staticPass) {
+        withEmptyInstanceDraws(() => {
+          if (merged !== null) {
+            merged.beginPass('static', (row) =>
+              row.mesh.visible &&
+              row.mesh.castShadow &&
+              isStaticCaster(row.mesh) &&
+              (this.casts === null || this.casts(row.mesh)) &&
+              (reach === null || reach(row.mesh)),
+            );
+            this.mergedDraws = merged;
+          }
+          try {
+            this.updateShadow(frame);
+          } finally {
+            this.mergedDraws = null;
+          }
+        }, reach ?? undefined);
+      } else {
+        if (merged !== null) {
+          merged.beginPass('other', (row) =>
+            row.mesh.castShadow &&
+            (this.casts === null || this.casts(row.mesh)) &&
+            (!isStaticCaster(row.mesh) || (!(this.staticHolds?.(row.mesh) ?? false) && (reach === null || reach(row.mesh)))),
+          );
+          this.mergedDraws = merged;
+        }
+        try {
+          this.updateShadow(frame);
+        } finally {
+          this.mergedDraws = null;
+        }
+      }
     } finally {
+      this.mergedDraws = null;
       threadProfiler.end(span);
       // Drawn from within a scene pass's draw: that draw's time leaves the map out.
       if (frameParts.on) frameParts.nested(performance.now() - at);

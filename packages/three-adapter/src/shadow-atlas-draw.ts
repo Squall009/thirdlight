@@ -52,8 +52,11 @@ import { ClusterShadows } from './cluster-pack';
 import type { N } from './effects-tsl';
 import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
+import { INSTANCE_CULLER_KEY } from './attribute-instancing';
+import type { CopyMergedDraws } from './copy-merged-draws';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { objectLightLayers } from './light-layers';
+import type { InstanceOcclusion } from './occlusion-instances';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { FaceRedraws, ShadowAtlasPlan, shadowRank, type AtlasRequest, type AtlasTile, type ShadowAtlasDiagnostics } from './shadow-atlas';
 import { AREA_BACK_FACE, CUBE_FACES, cubeDepthTerms, placeCubeFace } from './shadow-cube';
@@ -100,6 +103,8 @@ class AtlasTarget {
   /** The layers casting into the tile drawn now, and whether its tile was wiped yet. */
   private mask = LIGHT_LAYERS_ALL;
   private wiped = false;
+  /** Active merged copy-row draws while rendering a tile (null when unmerged). */
+  private mergedDraws: CopyMergedDraws | null = null;
   /**
    * Not drawn yet: the whole atlas is wiped once first. A depth texture bound
    * before anything was drawn into it fails the draws that read it on WebGL 2
@@ -155,6 +160,15 @@ class AtlasTarget {
         }
         if (object === this.wipe) return;
         if (this.mask !== LIGHT_LAYERS_ALL && (objectLightLayers(object) & this.mask) === 0) return;
+        const merged = this.mergedDraws;
+        if (merged !== null && merged.mergedPath === 'first-instance') {
+          const taken = merged.takeForPass(object, 'other');
+          if (taken === 'suppress') return;
+          if (taken !== 'none') {
+            base(taken.mesh, s, camera, taken.geometry, taken.material, group, ...rest);
+            return;
+          }
+        }
         base(object, s, camera, geometry, material, group, ...rest);
       };
     }
@@ -182,7 +196,17 @@ class AtlasTarget {
           this.standIn.shadow.camera = camera;
           this.mask = mask;
           this.wiped = false;
-          renderer.render(scene, camera);
+          const host = scene.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
+          const merged = host?.mergedPath === 'first-instance' && host.mergedDraws !== undefined ? host.mergedDraws : null;
+          if (merged !== null) {
+            merged.beginPass('other', (row) => row.mesh.castShadow && (mask === LIGHT_LAYERS_ALL || (objectLightLayers(row.mesh) & mask) !== 0));
+            this.mergedDraws = merged;
+          }
+          try {
+            renderer.render(scene, camera);
+          } finally {
+            this.mergedDraws = null;
+          }
           // Nothing in the tile's view to draw: the wipe alone.
           if (!this.wiped) renderer.render(this.wipeScene, camera);
         }

@@ -1247,7 +1247,9 @@ export class GpuCopySet {
     const key = windKeyOf(d.mesh, this.tuning.revision, ws);
     if (d.windKey === key) return;
     d.windKey = key;
-    syncWindStill(d.mesh, this.nearestOf(d));
+    if (syncWindStill(d.mesh, this.nearestOf(d)) && d.binding.row !== null) {
+      this.table?.copySets.relocateRowPool?.(d.binding.row);
+    }
   }
 
   /** How near the eye a copy drawn by `d` comes at its level (m; 0: no switch distance, always within the wind's reach). */

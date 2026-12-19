@@ -387,7 +387,7 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 | 64.2 | done — `copy-geometry-pool.ts` chunked pools keyed by material+layout, refcounted single placements, free-list reuse, empty-chunk disposal, `poolBytes`/`poolFree`/`poolChunks` on `copyRows` |
 | 64.3 | done — `copy-draw-table.ts` per-draw table (`rDraws`), `rangeToRow` + `RangeAllocator`, static indirect args, clamped `firstInstance`/`baseVertex`/`firstIndex` kernels, `first-instance`/`per-row` paths, `rowMerge` page flag |
 | 64.4 | done — `copy-merged-draws.ts` merged groups (full key, opt-outs, refilled `indirectOffset` arrays, `instanceCount >= 1`), pool leases wired into `copy-rows.ts`, `TwoPassFrame` hand-off, `mergedDraws`/`offsetsIssued` |
-| 64.5 | not started |
+| 64.5 | done — merged refresh rules, both shadow maps + atlas `other` pass, reader audits (picking/surface cache/decals/cover/scene assets), warmer keys, wind-mark pool relocation, docs (`voxel-engine.md` §6.6, checklist); GPU render unverified until 64.6 |
 | 64.6 | not started |
 | 64.7 | not started |
 | 64.8 | not started |
@@ -452,6 +452,26 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 - **Unit tests:** `copy-merged-draws.test.ts` (9), `copy-draw-table.test.ts` (7), `copy-geometry-pool.test.ts` (7), `copy-rows.test.ts` (12), `copy-share.test.ts` (13), `occlusion-late-copies.test.ts` (3), `page-profile.test.ts` (9), `tools/three-hooks.test.mjs` (3) — 63/63 passed.
 - **Build & lint:** `npm run build` (all typechecks, history-comments, check-deps, check-docs, check-size, check-boundaries, check-redefinitions, check-role-traits, 15 bundles) and `npm run lint` passed.
 - **Left for 64.5:** refresh rule on merged groups (FULL only on program-input changes / pool chunk replacement, not row join/leave), shadow-map pass integration (`shadow source`, static reach test, `withEmptyInstanceDraws`), other-camera pass integration (probes, captures, bakes), picking/surface-cache/decal/editor-scene-assets reading the table, warmer keys for merged draws, wind-mark pool relocation, and `voxel-engine.md` §6 row 6 update.
+
+### 64.5 Fix 5: integration (2026-12-19)
+
+- **Built:**
+  - **Refresh rules (`copy-rows-draw.ts`, `copy-merged-draws.ts`):** moved `COPY_MERGED_GROUP_KEY` ownership to `copy-rows-draw.ts` (re-exported by `copy-merged-draws.ts`); `refreshOnRowChange` explicitly pins `tableIndex = -1` on merged group draws so row joins/leaves (and `draws.version` bumps) never trigger FULL, while bound storage-buffer replacements, pass flag changes, or geometry/material changes (via `static-draws.ts`) trigger one FULL.
+  - **Both shadow maps & other cameras (`cached-shadow.ts`, `shadow-atlas-draw.ts`, `copy-merged-draws.ts`, `copy-rows.ts`):** added optional `isRowListed` predicate to `CopyMergedDraws.beginPass`; `PassShadowNode.draw` routes static shadow passes via `beginPass('static', ...)` inside `withEmptyInstanceDraws` (filtering by visibility, `castShadow`, `isStaticCaster`, caster mask, and `staticReach`, and setting `r.firstPass = firstPass(r.mesh)` on `extraStaticRows` so `staticOnly` rows merge into the same group as their material's view rows!) and dynamic passes via `beginPass('other', ...)` (omitting held static rows while recording every drawn/suppressed static row in `drawnWith`); both route merged draws through `withShadowSources`. `AtlasTarget.draw` (`shadow-atlas-draw.ts`) routes tile passes through `beginPass('other', ...)` filtered by light-layer mask.
+  - **Opt-out & bounds safety (`copy-rows.ts`, `copy-merged-draws.ts`):** skipped pool lease allocation for transparent, paint-stream, and custom `DECAL_LAYERS_KEY` rows so unmerged rows keep their own geometry's `firstIndex`/`baseVertex`; marked `CopyMergedGroup.mesh` with `INSTANCE_SET_KEY = true`, `raycast = () => undefined`, and member-derived `syncBounds()` so decal reach classifies groups as `'instances'` and never bounds raw pool chunk buffers.
+  - **Program warmer (`program-warmer.ts`):** `programKeyOf` and `shadowKeyOf` key merged/pooled copy-row draws by `(material/shadowSource, layoutKey, mergedPath)`, building one program per group key instead of one per row.
+  - **Wind-mark relocation (`copy-rows.ts`, `occlusion-instances.ts`, `copies-gpu.ts`, `copy-share.ts`, `cover-rows.ts`):** added `CopyRowsTable.relocateRowPool` (exposed on `occ.copySets`; freed a class member via module-level `disposeCopyKernels` to stay at 80 members) and automatic `WIND_STILL_ATTRIBUTE` mismatch checks in `list()` plus immediate calls from `syncWind` when `syncWindStill` flips. Releases the old lease (disposing empty chunks), acquires the new layout's pool lease, updates `firstIndex`/`baseVertex`/`indexCount`/`indexed` in `CopyDrawTable`, and lets `CopyMergedDraws.sync()` move the row to the new layout's group.
+  - **Motion vectors:** verified `CopyMergedGroup.syncWorld()` keeps identity for origin shares and `this.world` for own-world sets; `rowsPlacement` keeps `positionPrevious` stationary.
+  - **Docs (R10):** updated `docs/architecture/voxel-engine.md` §6 row 6 and `docs/three-upgrade-checklist.md` (`observer-refresh.ts`/`static-draws.ts` and `cached-shadow.ts` rows).
+- **Readers audited:**
+  - Picking (`copies-gpu.ts`, `copy-share.ts`): raycasts hit original sets/shares, never `CopyMergedGroup.mesh` (which now also sets `raycast = () => undefined`).
+  - Surface cache (`adapter-surface-cache.ts`): reads entity docs/`staticScopes` only and skips `INSTANCE_SET_KEY` meshes; safe.
+  - Decal projectors / reach (`decal-projectors.ts`, `decal-reach.ts`, `projected-decals.ts`): found missing `INSTANCE_SET_KEY` and missing `boundingSphere` (which would call `computeBoundingSphere()` over raw pool chunk vertices) plus custom `DECAL_LAYERS_KEY` mismatch; fixed all three.
+  - Cover rows (`cover-rows.ts`): already wired `mergedPath`, `draws`/`rangeToRow`, own-world `sharedWorld = false`; added `relocateRowPool` call on wind flip.
+  - Editor scene assets (`packages/editor/src/viewport/scene-assets.ts`): asset/material/model loader only, never reads copy rows from render objects; safe.
+- **Unit tests:** `copy-merged-integration.test.ts` (6), `copy-merged-draws.test.ts` (9), `copy-draw-table.test.ts` (7), `copy-rows.test.ts` (12), `copy-geometry-pool.test.ts` (7), `static-draws.test.ts`, `set-shadow-warm.test.ts`, `set-static-shadow.test.ts` (7), `cover-first-draw.test.ts`, `copy-share.test.ts` (13), `occlusion-late-copies.test.ts`, `observer-refresh.test.ts` (1), `tools/three-hooks.test.mjs` (3) — 84/84 passed (re-ran `copy-merged-integration.test.ts` + `copy-rows.test.ts` + `tools/three-hooks.test.mjs` 21/21 after fixing `extraStaticRows` `firstPass` and refresh test `RenderObjectRefreshType.SHARED`).
+- **Build & lint:** `npm run build` (all typechecks, history-comments, check-deps, check-docs, check-size, check-boundaries, check-redefinitions, check-role-traits, 15 bundles) and `npm run lint` passed.
+- **Unverified / left for 64.6:** live GPU frame rendering/timing A/B (`rowMerge` on vs off in Chromium on Iris Xe), end-to-end shadow/decal visual output in browser.
 
 ## 12. Left out
 
