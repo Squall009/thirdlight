@@ -37,7 +37,7 @@ import type { N } from './effects-tsl';
 import type { LodTuning } from './lod-switch';
 import { ShareSlots, writeComposedCopies } from './copy-rows-share';
 import { CopyDrawTable, WrittenSpans } from './copy-draw-table';
-import { CopyGeometryPools } from './copy-geometry-pool';
+import { CopyGeometryPools, type CopyGeometryPoolLease } from './copy-geometry-pool';
 import { RangeAllocator, type CopyMergedPath } from './occlusion-instances-rule';
 import { maxScaleOf, type CullView } from './view-cull';
 
@@ -251,6 +251,12 @@ export interface CopyRow extends CulledCopies {
   baseVertex: number;
   indexCount: number;
   indexed: boolean;
+  /** Reference-counted lease into {@link CopyRowsTable.geometryPools} when pooled. */
+  poolLease: CopyGeometryPoolLease | null;
+  /** World matrix the row is drawn under (a share's origin holder or an own set's world). */
+  readonly world: THREE.Matrix4;
+  /** True for model shares (origin shares merge across models); false for own sets. */
+  readonly sharedWorld: boolean;
 }
 
 /** One read-back of the lists' counts, summed ({@link CopyRowsDiagnostics} says what each is). */
@@ -465,7 +471,7 @@ export class CopyRowsTable {
     if (longest > COPY_STATE_LEVELS) this.host.tooManyLevels?.(src, longest);
     const share = src.share ?? null;
     const entry = share === null ? null : this.shareOf(share);
-    const own = entry === null ? this.makeOutputs(src.groups, src.meshes, src.count, src.cover !== undefined) : null;
+    const own = entry === null ? this.makeOutputs(src.groups, src.meshes, src.count, src.cover !== undefined, src.world, false) : null;
     const set: CopySet = { src, copies: -1, places: src.count * groups, copied: Number.NaN, outputs: own?.outputs ?? [], selections: entry?.selections ?? own!.selections, listed: false, refused: false, share: entry, shareAt: -1, composed: Number.NaN, composedWorld: new Float64Array(16), chunkAt: -1, headAt: -1, headN: 0, floatAt: -1, floatN: 0, active: false };
     if (entry !== null) this.join(entry, set);
     this.sets.set(src, set);
@@ -475,7 +481,7 @@ export class CopyRowsTable {
   }
 
   /** The lists and rows of a set's (or a share's) draws, `cap` places each. */
-  private makeOutputs(srcGroups: CopyRowsSource['groups'], meshes: readonly CopyRowsMesh[], cap: number, cover: boolean): { outputs: Output[]; selections: Selections } {
+  private makeOutputs(srcGroups: CopyRowsSource['groups'], meshes: readonly CopyRowsMesh[], cap: number, cover: boolean, world: THREE.Matrix4, sharedWorld: boolean): { outputs: Output[]; selections: Selections } {
     const outputs: Output[] = [];
     const selections: Selections = [];
     const groups = Math.max(1, srcGroups.length);
@@ -502,7 +508,18 @@ export class CopyRowsTable {
       const total = indexed ? index.count : (g.getAttribute('position')?.count ?? 0);
       const rawStart = Math.max(0, Math.min(total, g.drawRange.start));
       const rawCount = g.drawRange.count === Infinity ? total - rawStart : Math.max(0, g.drawRange.count);
-      const indexCount = Math.min(total - rawStart, rawCount);
+      const rawIndexCount = Math.min(total - rawStart, rawCount);
+      const poolLease = this.mergedPath === 'first-instance' ? acquireRowPoolLease(this.geometryPools, m.mesh) : null;
+      const useLease = poolLease !== null && m.firstIndex === undefined && m.baseVertex === undefined;
+      const firstIndex = useLease
+        ? (poolLease.indexed ? poolLease.firstIndex : poolLease.vertexOffset)
+        : (m.firstIndex ?? rawStart);
+      const baseVertex = useLease
+        ? (poolLease.indexed ? poolLease.baseVertex : 0)
+        : (m.baseVertex ?? 0);
+      const indexCount = useLease
+        ? (poolLease.indexed ? poolLease.indexCount : poolLease.vertexCount)
+        : rawIndexCount;
       const tris = total / 3;
       const tableIndex = this.drawTable.allocRow();
       const row: CopyRow = {
@@ -528,10 +545,13 @@ export class CopyRowsTable {
         local: m.local !== undefined ? m.local.clone() : new THREE.Matrix4(),
         bend: m.bend ?? 1,
         shrinkReach: m.shrinkReach ?? 0,
-        firstIndex: m.firstIndex ?? rawStart,
-        baseVertex: m.baseVertex ?? 0,
+        firstIndex,
+        baseVertex,
         indexCount,
-        indexed,
+        indexed: useLease ? poolLease.indexed : indexed,
+        poolLease,
+        world,
+        sharedWorld,
         get base() {
           return out.base;
         },
@@ -577,13 +597,16 @@ export class CopyRowsTable {
     if (params.indexed !== undefined) row.indexed = params.indexed;
     syncDrawRow(this.drawTable, row);
     this.drawTable.flush();
+    // Drain pending pool upload records while preserving each attribute's updateRanges/needsUpdate
+    // so three uploads only dirty sub-ranges via device.queue.writeBuffer (never re-uploading earlier chunks).
+    this.geometryPools.flushUploads(() => undefined);
   }
 
   /** The entry of `share` (made with its lists and rows at its first set). */
   private shareOf(share: CopyRowsShare): ShareEntry {
     let e = this.shares.get(share);
     if (e === undefined) {
-      const made = this.makeOutputs(share.groups, share.meshes, 0, false);
+      const made = this.makeOutputs(share.groups, share.meshes, 0, false, share.world, true);
       e = { share, outputs: made.outputs, selections: made.selections, slots: new ShareSlots(), members: new Set(), capacity: 0, places: -1, listedIn: -1 };
       this.shares.set(share, e);
     }
@@ -702,13 +725,14 @@ export class CopyRowsTable {
    * scene is placed (its copies written when they changed) and its lists listed. Returns whether a set's places
    * moved the pools (the table then copies them again).
    */
-  list(rows: unknown[], firstPass: (o: THREE.Object3D) => boolean): void {
+  list(rows: unknown[], firstPass: (o: THREE.Object3D) => boolean, extraStaticRows?: CopyRow[]): void {
     this.rowsSig = 0;
     this.frameSets.length = 0;
     this.staticOnly.length = 0;
     this.frameOutputs.length = 0;
     this.listings += 1;
     this.growShares();
+    if (extraStaticRows !== undefined) extraStaticRows.length = 0;
     for (const e of this.shares.values()) {
       for (const o of e.outputs) {
         o.index = -1;
@@ -734,6 +758,7 @@ export class CopyRowsTable {
             for (const r of o.rows) {
               r.copies = copies;
               syncDrawRow(this.drawTable, r);
+              if (extraStaticRows !== undefined && r.staticAll) extraStaticRows.push(r);
             }
           }
         } else {
@@ -767,6 +792,9 @@ export class CopyRowsTable {
       }
     }
     this.drawTable.flush();
+    // Drain pending pool upload records while preserving each attribute's updateRanges/needsUpdate
+    // so three uploads only dirty sub-ranges via device.queue.writeBuffer (never re-uploading earlier chunks).
+    this.geometryPools.flushUploads(() => undefined);
   }
 
   /**
@@ -1327,5 +1355,23 @@ function syncOutputDrawRows(drawTable: CopyDrawTable, outputs: readonly Output[]
 }
 
 function freeOutputDrawRows(drawTable: CopyDrawTable, outputs: readonly Output[]): void {
-  for (const o of outputs) for (const r of o.rows) drawTable.freeRow(r.tableIndex);
+  for (const o of outputs) {
+    for (const r of o.rows) {
+      r.poolLease?.release();
+      r.poolLease = null;
+      drawTable.freeRow(r.tableIndex);
+    }
+  }
+}
+
+function acquireRowPoolLease(pools: CopyGeometryPools, mesh: THREE.Mesh): CopyGeometryPoolLease | null {
+  if (Array.isArray(mesh.material)) return null;
+  const g = mesh.geometry;
+  const pos = g.getAttribute('position');
+  if (pos === undefined || pos.count <= 0) return null;
+  const index = g.index;
+  if (index !== null && (index.count <= 0 || (!(index.array instanceof Uint16Array) && !(index.array instanceof Uint32Array)))) {
+    return null;
+  }
+  return pools.acquireMesh(mesh);
 }

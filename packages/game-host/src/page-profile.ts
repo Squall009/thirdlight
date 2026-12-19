@@ -127,6 +127,9 @@ export interface ProfileCopyRows {
   readonly poolChunks?: number;
   /** How rows locate their per-draw table entry (absent in older captures). */
   readonly mergedPath?: 'first-instance' | 'per-row';
+  /** Active merged group render objects and indirect offsets issued this frame (absent in older captures). */
+  readonly mergedDraws?: number;
+  readonly offsetsIssued?: number;
 }
 
 /**
@@ -570,7 +573,7 @@ export class PageProfile {
         voxels,
         queues: this.queues,
         interaction: field !== undefined ? { stamps: field.stamps, live: field.live, bytes: field.bytes } : null,
-        copyRows: rows !== undefined && rows !== null ? { sets: rows.sets, copies: rows.copies, rows: rows.rows, lists: rows.lists, inView: rows.inView, listed: rows.listed, drawn: rows.drawn, triangles: rows.triangles, levels: rows.levels, bytes: rows.bytes, ...(rows.shared !== undefined ? { shared: rows.shared } : {}), ...(rows.models !== undefined ? { models: rows.models } : {}), ...(rows.late !== undefined ? { late: { ...rows.late } } : {}), ...(rows.poolBytes !== undefined ? { poolBytes: rows.poolBytes } : {}), ...(rows.poolFree !== undefined ? { poolFree: rows.poolFree } : {}), ...(rows.poolChunks !== undefined ? { poolChunks: rows.poolChunks } : {}), ...(rows.mergedPath !== undefined ? { mergedPath: rows.mergedPath } : {}) } : null,
+        copyRows: rows !== undefined && rows !== null ? { sets: rows.sets, copies: rows.copies, rows: rows.rows, lists: rows.lists, inView: rows.inView, listed: rows.listed, drawn: rows.drawn, triangles: rows.triangles, levels: rows.levels, bytes: rows.bytes, ...(rows.shared !== undefined ? { shared: rows.shared } : {}), ...(rows.models !== undefined ? { models: rows.models } : {}), ...(rows.late !== undefined ? { late: { ...rows.late } } : {}), ...(rows.poolBytes !== undefined ? { poolBytes: rows.poolBytes } : {}), ...(rows.poolFree !== undefined ? { poolFree: rows.poolFree } : {}), ...(rows.poolChunks !== undefined ? { poolChunks: rows.poolChunks } : {}), ...(rows.mergedPath !== undefined ? { mergedPath: rows.mergedPath } : {}), ...(rows.mergedDraws !== undefined ? { mergedDraws: rows.mergedDraws } : {}), ...(rows.offsetsIssued !== undefined ? { offsetsIssued: rows.offsetsIssued } : {}) } : null,
         memory,
         ...(frameParts !== undefined ? { frameParts } : {}),
         parts: parts !== undefined ? { characters: parts.characters, draws: parts.draws, instanced: parts.instanced, alone: parts.alone, aloneBy: { ...parts.aloneBy }, palettes: parts.palettes, ...(parts.posed !== undefined ? { posed: parts.posed, poseSkipped: parts.poseSkipped ?? 0, poseOccluded: parts.poseOccluded ?? 0 } : {}) } : null,

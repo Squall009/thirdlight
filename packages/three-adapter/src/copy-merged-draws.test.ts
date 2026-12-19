@@ -1,0 +1,641 @@
+/**
+ * Merged render objects for stored copies' rows: grouping across all key
+ * fields, per-object opt-outs, pool lease acquisition/release, in-place
+ * `indirectOffset` refilling, two-pass hand-off counts over 200 rows in 6
+ * groups (preserving late copies lifted to the next frame), `rowMerge=off`
+ * fallback, static shadow pass offsets, and diagnostics forwarding.
+ */
+import * as THREE from 'three';
+import { StorageBufferAttribute } from 'three/webgpu';
+import { describe, expect, it } from 'vitest';
+
+import { CULLED_COPIES_KEY } from './attribute-instancing';
+import {
+  COPY_MERGED_GROUP_KEY,
+  CopyMergedDraws,
+  SHARED_ORIGIN_WORLD_KEY,
+  copyRowWorldKey,
+  type CopyMergedGroup,
+} from './copy-merged-draws';
+import { CopyRowsTable, type CopyRow, type CopyRowsHost, type CopyRowsShare, type CopyRowsSource } from './copy-rows';
+import { COPY_ROW_KEY, type CopyRowDraw } from './copy-rows-draw';
+import { LodTuning } from './lod-switch';
+import { OccludeeRegistry } from './occludees';
+import { NOT_OCCLUDER_KEY } from './occluders';
+import { InstanceOcclusion } from './occlusion-instances';
+import { RangeAllocator, type LateCopies } from './occlusion-instances-rule';
+import { TwoPassFrame } from './occlusion-passes';
+import { wgslRenderer } from './test-wgsl';
+import { PAINT_STREAM_KEY } from './vertex-paint-draw';
+import { CullView } from './view-cull';
+
+const LAYOUT = {
+  stride: 12,
+  argsStride: 15,
+  argsOther: 10,
+  flagSelected: 32,
+  flagNonIndexed: 256,
+  outputField: 7,
+  baseVertexField: 9,
+  firstInstanceField: 10,
+};
+
+function rendererWithFeature(hasFirstInstance: boolean) {
+  const r = wgslRenderer();
+  (r as unknown as { compute: () => void }).compute = () => undefined;
+  (r as unknown as { backend: { device?: { features?: { has(name: string): boolean } } } }).backend.device = {
+    features: { has: (name: string) => name === 'indirect-first-instance' && hasFirstInstance },
+  };
+  return r;
+}
+
+function makeHost(initial = 8192): CopyRowsHost {
+  const alloc = new RangeAllocator(initial);
+  const u32 = (n: number): StorageBufferAttribute => new StorageBufferAttribute(new Uint32Array(n), 1);
+  return {
+    alloc: (n) => alloc.alloc(n),
+    release: (b, n) => alloc.release(b, n),
+    matrices: new StorageBufferAttribute(new Float32Array(initial * 16), 4),
+    spheres: new StorageBufferAttribute(new Float32Array(initial * 4), 4),
+    visible: u32(initial),
+    slots: u32(initial),
+    lists: u32(1 + initial * 2),
+    dirtyMatrices: () => undefined,
+    zeroVisible: () => undefined,
+  };
+}
+
+function makeBoxGeo(seed: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(1 + seed * 0.01, 1, 1);
+  return g;
+}
+
+function makeSource(opts: {
+  count: number;
+  meshes: ReadonlyArray<{
+    mesh: THREE.Mesh;
+    group?: number;
+    level?: number;
+    near?: boolean;
+    staticAll?: boolean;
+  }>;
+  share?: CopyRowsShare | null;
+  world?: THREE.Matrix4;
+  shown?: () => boolean;
+  drawn?: () => boolean;
+  castsStatic?: () => boolean;
+}): CopyRowsSource {
+  return {
+    count: opts.count,
+    groups: [{ distances: [0], culls: false }],
+    meshes: opts.meshes.map((m) => ({
+      mesh: m.mesh,
+      group: m.group ?? 0,
+      level: m.level ?? 0,
+      near: m.near ?? false,
+      staticAll: m.staticAll ?? true,
+    })),
+    copiesVersion: 1,
+    writeCopies: (target, at) => {
+      for (let i = 0; i < opts.count; i += 1) {
+        target.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, i * 2, 0, -10, 1], (at + i) * 16);
+      }
+      return null;
+    },
+    ...(opts.share !== undefined ? { share: opts.share } : {}),
+    world: opts.world ?? new THREE.Matrix4(),
+    modelReach: 1,
+    modelCentre: [0, 0, 0],
+    density: null,
+    nearReach: null,
+    blockLevels: () => null,
+    tuning: new LodTuning(),
+    vertexReach: () => 0,
+    shown: opts.shown ?? (() => true),
+    ...(opts.drawn !== undefined ? { drawn: opts.drawn } : {}),
+    ...(opts.castsStatic !== undefined ? { castsStatic: opts.castsStatic } : {}),
+    released: () => undefined,
+  };
+}
+
+function makeCullView(camera: THREE.PerspectiveCamera): CullView {
+  camera.updateMatrixWorld(true);
+  camera.updateProjectionMatrix();
+  const view = new CullView();
+  view.set(camera);
+  return view;
+}
+
+/**
+ * Stand-in for three's render loop: walks every visible mesh through the
+ * render-object function set by `TwoPassFrame`, records every object handed to
+ * `renderer.renderObject`, and runs a nested shadow-caster count on the first
+ * draw of each pass.
+ */
+function threeStandIn(renderer: unknown, frame: TwoPassFrame) {
+  const r = renderer as { renderObject: (...a: unknown[]) => void; getRenderObjectFunction(): ((...a: unknown[]) => void) | null };
+  const walked = { 1: 0, 2: 0 } as Record<1 | 2, number>;
+  const drawn = { 1: [] as THREE.Object3D[], 2: [] as THREE.Object3D[] };
+  const offsetsAtDraw = { 1: [] as number[][], 2: [] as number[][] };
+  const instancesAtDraw = { 1: [] as number[], 2: [] as number[] };
+  const casters: number[] = [];
+  let shadowDrawn = false;
+  r.renderObject = (object: unknown, scene: unknown, _camera: unknown, geometry: unknown) => {
+    const pass = frame.drawing as 1 | 2;
+    if (!shadowDrawn) {
+      shadowDrawn = true;
+      let n = 0;
+      (scene as THREE.Scene).traverseVisible((o) => {
+        if ((o as THREE.Mesh).isMesh === true && o.castShadow) n += 1;
+      });
+      casters.push(n);
+    }
+    const obj = object as THREE.Object3D;
+    const g = geometry as THREE.BufferGeometry & { indirectOffset?: number | number[]; instanceCount?: number };
+    drawn[pass].push(obj);
+    offsetsAtDraw[pass].push(Array.isArray(g.indirectOffset) ? g.indirectOffset.slice() : []);
+    instancesAtDraw[pass].push(g.instanceCount ?? -1);
+  };
+  const render = (s: THREE.Object3D, c: THREE.Camera): void => {
+    const fn = r.getRenderObjectFunction()!;
+    const pass = frame.drawing as 1 | 2;
+    if (pass === 2) shadowDrawn = false;
+    s.traverseVisible((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh !== true) return;
+      walked[pass] += 1;
+      fn(m, s, c, m.geometry, m.material, null, null, null, null);
+    });
+  };
+  return { render, walked, drawn, offsetsAtDraw, instancesAtDraw, casters };
+}
+
+/** Build a scene with 200 copy-set rows split across 6 distinct origin-share groups. */
+function build200RowScene(opts: { rowMerge: boolean; lateMode: LateCopies }) {
+  const renderer = rendererWithFeature(true);
+  const registry = new OccludeeRegistry();
+  let frame: TwoPassFrame | null = null;
+  const occ = new InstanceOcclusion(
+    renderer,
+    { get drawing() { return frame?.drawing ?? 0; }, firstPass: (o) => frame === null || !frame.secondPass(o) },
+    undefined,
+    undefined,
+    undefined,
+    opts.rowMerge,
+  );
+  occ.lateCopies.mode = opts.lateMode;
+  frame = new TwoPassFrame(renderer, registry, occ);
+
+  const scene = new THREE.Scene();
+  const sets = new THREE.Group();
+  scene.add(sets);
+
+  // 6 groups across 200 rows: counts sum to 200 (40, 40, 30, 30, 30, 30).
+  const groupCounts = [40, 40, 30, 30, 30, 30];
+  const groupMaterials = groupCounts.map(() => new THREE.MeshStandardMaterial());
+  const sharedWorld = new THREE.Matrix4();
+  const allMeshes: THREE.Mesh[] = [];
+  const shares: CopyRowsShare[] = [];
+
+  for (let g = 0; g < groupCounts.length; g += 1) {
+    const mat = groupMaterials[g]!;
+    const n = groupCounts[g]!;
+    const shareMeshes = [];
+    for (let i = 0; i < n; i += 1) {
+      const mesh = new THREE.Mesh(makeBoxGeo(g * 100 + i), mat);
+      mesh.castShadow = true;
+      sets.add(mesh);
+      allMeshes.push(mesh);
+      shareMeshes.push({ mesh, group: 0, level: 0, near: false, staticAll: true });
+    }
+    const share: CopyRowsShare = {
+      name: `group-${g}`,
+      groups: [{ distances: [0], culls: false }],
+      meshes: shareMeshes,
+      world: sharedWorld,
+    };
+    shares.push(share);
+    const src = makeSource({ count: 4, meshes: shareMeshes, share, world: sharedWorld });
+    expect(occ.adoptCopies(src)).toBe(true);
+    for (const m of shareMeshes) m.mesh.userData[CULLED_COPIES_KEY] = occ.copySets.sharedRowOf(share, m.mesh);
+  }
+
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.5 }));
+  const cutout = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+  cutout.userData[NOT_OCCLUDER_KEY] = true;
+  for (const m of [glass, cutout]) {
+    m.castShadow = true;
+    scene.add(m);
+  }
+  const sun = new THREE.DirectionalLight();
+  sun.castShadow = true;
+  scene.add(sun);
+
+  registry.sync(scene.children);
+  expect(registry.get(cutout)?.role).toBe('none');
+
+  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 200);
+  const view = makeCullView(camera);
+  return { renderer, occ, frame, scene, camera, view, groupCounts, allMeshes, glass, cutout };
+}
+
+describe('merged render objects', () => {
+  it('merges 200 copy-set rows in 6 groups into 6 render objects in pass 1 and keeps late rows lifted in pass 2', () => {
+    const { renderer, occ, frame, scene, camera, view, groupCounts, allMeshes, glass, cutout } = build200RowScene({
+      rowMerge: true,
+      lateMode: 'next',
+    });
+
+    occ.update([], camera, undefined, view);
+    expect(occ.mergedPath).toBe('first-instance');
+    expect(occ.mergedDraws.size).toBe(6);
+
+    const standIn = threeStandIn(renderer, frame);
+    frame.draw(standIn.render, scene, camera, { depthTexture: null } as unknown as THREE.RenderTarget);
+
+    // First render hands exactly 6 merged group objects (transparent + role-none are walked, not drawn).
+    expect(standIn.walked[1]).toBe(202);
+    expect(standIn.drawn[1]).toHaveLength(6);
+    for (let i = 0; i < 6; i += 1) {
+      const obj = standIn.drawn[1][i]!;
+      expect(obj.userData[COPY_MERGED_GROUP_KEY]).toBeInstanceOf(Object);
+      expect(standIn.instancesAtDraw[1][i]!).toBeGreaterThanOrEqual(1);
+    }
+    const issuedCounts = standIn.offsetsAtDraw[1].map((a) => a.length).sort((a, b) => b - a);
+    expect(issuedCounts).toEqual(groupCounts);
+
+    // Second render: all 200 first-pass copy rows stay lifted (lateCopies='next'); only glass and cutout draw.
+    expect(standIn.walked[2]).toBe(2);
+    expect(new Set(standIn.drawn[2])).toEqual(new Set([glass, cutout]));
+    expect(standIn.casters).toEqual([202, 202]);
+    expect(allMeshes.every((m) => m.visible)).toBe(true);
+
+    const diag = occ.diagnostics();
+    expect(diag.copies.mergedDraws).toBe(6);
+    expect(diag.copies.offsetsIssued).toBe(200);
+
+    frame.dispose();
+    occ.dispose();
+  });
+
+  it('hands all 6 groups in pass 2 too when lateCopies=same and only second-pass groups when mixed', () => {
+    const { renderer, occ, frame, scene, camera, view, groupCounts, glass, cutout } = build200RowScene({
+      rowMerge: true,
+      lateMode: 'same',
+    });
+
+    occ.update([], camera, undefined, view);
+    const standIn = threeStandIn(renderer, frame);
+    frame.draw(standIn.render, scene, camera, { depthTexture: null } as unknown as THREE.RenderTarget);
+
+    expect(standIn.drawn[1]).toHaveLength(6);
+    expect(standIn.drawn[2]).toHaveLength(8);
+    expect(standIn.drawn[2]).toContain(glass);
+    expect(standIn.drawn[2]).toContain(cutout);
+    const mergedIndices = standIn.drawn[2]
+      .map((obj, idx) => (obj.userData[COPY_MERGED_GROUP_KEY] !== undefined ? idx : -1))
+      .filter((idx) => idx >= 0);
+    expect(mergedIndices).toHaveLength(6);
+    expect(mergedIndices.map((idx) => standIn.offsetsAtDraw[2][idx]!.length).sort((a, b) => b - a)).toEqual(groupCounts);
+    for (const idx of mergedIndices) expect(standIn.instancesAtDraw[2][idx]).toBeGreaterThanOrEqual(1);
+    expect(occ.diagnostics().copies.mergedDraws).toBe(6);
+    expect(occ.diagnostics().copies.offsetsIssued).toBe(400);
+
+    frame.dispose();
+    occ.dispose();
+  });
+
+  it('with lateCopies=next, hands only groups whose rows belong to the second pass with only those rows offsets', () => {
+    const renderer = rendererWithFeature(true);
+    const registry = new OccludeeRegistry();
+    let frame: TwoPassFrame | null = null;
+    const occ = new InstanceOcclusion(
+      renderer,
+      { get drawing() { return frame?.drawing ?? 0; }, firstPass: (o) => frame === null || !frame.secondPass(o) },
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    occ.lateCopies.mode = 'next';
+    frame = new TwoPassFrame(renderer, registry, occ);
+
+    const scene = new THREE.Scene();
+    const mat = new THREE.MeshStandardMaterial();
+    const firstMeshes = [0, 1, 2].map((i) => {
+      const m = new THREE.Mesh(makeBoxGeo(i), mat);
+      scene.add(m);
+      return { mesh: m, group: 0, level: 0, near: false, staticAll: true };
+    });
+    const secondMeshes = [3, 4].map((i) => {
+      const m = new THREE.Mesh(makeBoxGeo(i), mat);
+      m.userData[NOT_OCCLUDER_KEY] = true;
+      scene.add(m);
+      return { mesh: m, group: 0, level: 0, near: false, staticAll: true };
+    });
+    const world = new THREE.Matrix4();
+    const s1: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes: firstMeshes, world };
+    const s2: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes: secondMeshes, world };
+    occ.adoptCopies(makeSource({ count: 2, meshes: firstMeshes, share: s1, world }));
+    occ.adoptCopies(makeSource({ count: 2, meshes: secondMeshes, share: s2, world }));
+    for (const m of firstMeshes) m.mesh.userData[CULLED_COPIES_KEY] = occ.copySets.sharedRowOf(s1, m.mesh);
+    for (const m of secondMeshes) m.mesh.userData[CULLED_COPIES_KEY] = occ.copySets.sharedRowOf(s2, m.mesh);
+
+    registry.sync(scene.children);
+    const camera = new THREE.PerspectiveCamera();
+    const view = makeCullView(camera);
+    occ.update([], camera, undefined, view);
+
+    expect(occ.mergedDraws.size).toBe(2);
+    const standIn = threeStandIn(renderer, frame);
+    frame.draw(standIn.render, scene, camera, { depthTexture: null } as unknown as THREE.RenderTarget);
+
+    // First pass draws the 3-row first-pass group; second pass draws only the 2-row second-pass group.
+    expect(standIn.drawn[1]).toHaveLength(1);
+    expect(standIn.offsetsAtDraw[1][0]).toHaveLength(3);
+    expect(standIn.drawn[2]).toHaveLength(1);
+    expect(standIn.offsetsAtDraw[2][0]).toHaveLength(2);
+    expect(occ.diagnostics().copies.offsetsIssued).toBe(5);
+
+    frame.dispose();
+    occ.dispose();
+  });
+
+  it('with rowMerge=off hands all 200 individual row objects plus the other draws', () => {
+    const { renderer, occ, frame, scene, camera, view, glass, cutout } = build200RowScene({
+      rowMerge: false,
+      lateMode: 'next',
+    });
+
+    occ.update([], camera, undefined, view);
+    expect(occ.mergedPath).toBe('per-row');
+    expect(occ.mergedDraws.size).toBe(0);
+
+    const standIn = threeStandIn(renderer, frame);
+    frame.draw(standIn.render, scene, camera, { depthTexture: null } as unknown as THREE.RenderTarget);
+
+    expect(standIn.drawn[1]).toHaveLength(200);
+    for (const obj of standIn.drawn[1]) {
+      expect(obj.userData[COPY_MERGED_GROUP_KEY]).toBeUndefined();
+    }
+    expect(new Set(standIn.drawn[2])).toEqual(new Set([glass, cutout]));
+    expect(occ.diagnostics().copies.mergedDraws).toBe(0);
+    expect(occ.diagnostics().copies.offsetsIssued).toBe(0);
+
+    frame.dispose();
+    occ.dispose();
+  });
+
+  it('omits rows with emptied lists and does not hand empty groups to three', () => {
+    const renderer = rendererWithFeature(true);
+    const occ = new InstanceOcclusion(renderer, { drawing: 1, firstPass: () => true }, undefined, undefined, undefined, true);
+    const mat = new THREE.MeshStandardMaterial();
+    const sharedWorld = new THREE.Matrix4();
+    const mA = new THREE.Mesh(makeBoxGeo(1), mat);
+    const mB = new THREE.Mesh(makeBoxGeo(2), mat);
+    const mEmpty = new THREE.Mesh(makeBoxGeo(3), mat);
+    const shareA: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes: [{ mesh: mA, group: 0, level: 0, near: false, staticAll: true }], world: sharedWorld };
+    const shareB: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes: [{ mesh: mB, group: 0, level: 0, near: false, staticAll: true }], world: sharedWorld };
+    const shareE: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes: [{ mesh: mEmpty, group: 0, level: 0, near: false, staticAll: true }], world: sharedWorld };
+
+    let bDrawn = true;
+    let eDrawn = false;
+    occ.adoptCopies(makeSource({ count: 4, meshes: shareA.meshes as CopyRowsSource['meshes'], share: shareA, world: sharedWorld }));
+    occ.adoptCopies(makeSource({ count: 4, meshes: shareB.meshes as CopyRowsSource['meshes'], share: shareB, world: sharedWorld, drawn: () => bDrawn }));
+    occ.adoptCopies(makeSource({ count: 4, meshes: shareE.meshes as CopyRowsSource['meshes'], share: shareE, world: sharedWorld, drawn: () => eDrawn }));
+
+    const camera = new THREE.PerspectiveCamera();
+    const view = makeCullView(camera);
+    occ.update([], camera, undefined, view);
+
+    // One merged group holding mA and mB (mE is unlisted so detached/omitted).
+    expect(occ.mergedDraws.size).toBe(1);
+    const group = [...occ.mergedDraws.groups()][0]!;
+    const firstOffsetsRef = group.offsets.first;
+    expect(firstOffsetsRef).toHaveLength(2);
+
+    // Emptying mB leaves only mA in the group's offsets (same array identity).
+    bDrawn = false;
+    occ.update([], camera, undefined, view);
+    expect(group.offsets.first).toBe(firstOffsetsRef);
+    expect(group.offsets.first).toHaveLength(1);
+
+    // Explicitly emptying every row in the group suppresses handing the group at all.
+    const rowA = occ.copySets.sharedRowOf(shareA, mA)!;
+    const mergedOnly = new CopyMergedDraws(() => null, 'first-instance', () => ({
+      argsBuffer: new StorageBufferAttribute(new Uint32Array(30), 1) as never,
+      staticArgsBuffer: new StorageBufferAttribute(new Uint32Array(10), 1) as never,
+      ranEarly: false,
+      ranLate: false,
+    }));
+    mergedOnly.sync([rowA], { firstPass: () => true, bothPasses: () => false });
+    const g2 = [...mergedOnly.groups()][0]!;
+    const ref2 = g2.offsets.first;
+    mergedOnly.collectOffsets({
+      argsStride: 15,
+      argsPass: 5,
+      argsOther: 10,
+      staticArgsOffset: (i) => i * 20,
+      ran: true,
+      ranEarly: false,
+      ranLate: false,
+      bothPasses: () => false,
+      isRowListed: () => false,
+    });
+    expect(g2.offsets.first).toBe(ref2);
+    expect(g2.offsets.first).toHaveLength(0);
+    mergedOnly.beginPass('first');
+    expect(mergedOnly.takeForPass(mA, 'first')).toBe('suppress');
+    expect(mergedOnly.offsetsIssued).toBe(0);
+    mergedOnly.dispose();
+
+    eDrawn = true;
+    occ.dispose();
+  });
+
+  it('keeps an own set under its world and a share of the same material in 2 separate groups, while merging origin shares across models', () => {
+    const renderer = rendererWithFeature(true);
+    const occ = new InstanceOcclusion(renderer, { drawing: 1, firstPass: () => true }, undefined, undefined, undefined, true);
+    const mat = new THREE.MeshStandardMaterial();
+
+    const originA = new THREE.Matrix4();
+    const originB = new THREE.Matrix4();
+    const ownWorld1 = new THREE.Matrix4();
+    const ownWorld2 = new THREE.Matrix4();
+
+    expect(copyRowWorldKey(originA, true)).toBe(SHARED_ORIGIN_WORLD_KEY);
+    expect(copyRowWorldKey(originB, true)).toBe(SHARED_ORIGIN_WORLD_KEY);
+    expect(copyRowWorldKey(ownWorld1, false)).not.toBe(SHARED_ORIGIN_WORLD_KEY);
+    expect(copyRowWorldKey(ownWorld1, false)).not.toBe(copyRowWorldKey(ownWorld2, false));
+
+    const mShareA = new THREE.Mesh(makeBoxGeo(1), mat);
+    const mShareB = new THREE.Mesh(makeBoxGeo(2), mat);
+    const mOwn1 = new THREE.Mesh(makeBoxGeo(3), mat);
+    const mOwn2 = new THREE.Mesh(makeBoxGeo(4), mat);
+
+    const shareA: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes: [{ mesh: mShareA, group: 0, level: 0, near: false, staticAll: true }], world: originA };
+    const shareB: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes: [{ mesh: mShareB, group: 0, level: 0, near: false, staticAll: true }], world: originB };
+
+    occ.adoptCopies(makeSource({ count: 4, meshes: shareA.meshes as CopyRowsSource['meshes'], share: shareA, world: originA }));
+    occ.adoptCopies(makeSource({ count: 4, meshes: shareB.meshes as CopyRowsSource['meshes'], share: shareB, world: originB }));
+    occ.adoptCopies(makeSource({ count: 4, meshes: [{ mesh: mOwn1, group: 0, level: 0, near: false, staticAll: true }], world: ownWorld1 }));
+
+    const camera = new THREE.PerspectiveCamera();
+    const view = makeCullView(camera);
+    occ.update([], camera, undefined, view);
+
+    // Two origin shares merge into 1 group; the own set stays in its own separate group -> 2 groups total.
+    expect(occ.mergedDraws.size).toBe(2);
+    const shareGroup = occ.mergedDraws.groupOfObject(mShareA)!;
+    expect(occ.mergedDraws.groupOfObject(mShareB)).toBe(shareGroup);
+    expect(occ.mergedDraws.groupOfObject(mOwn1)).not.toBe(shareGroup);
+
+    // Adding a second own set under a different Matrix4 creates a 3rd group.
+    occ.adoptCopies(makeSource({ count: 4, meshes: [{ mesh: mOwn2, group: 0, level: 0, near: false, staticAll: true }], world: ownWorld2 }));
+    occ.update([], camera, undefined, view);
+    expect(occ.mergedDraws.size).toBe(3);
+
+    occ.dispose();
+  });
+
+  it('acquires pool leases on adopt (populating firstIndex/baseVertex/indexCount) and releases them on forget', () => {
+    const table = new CopyRowsTable({ compute: () => undefined } as never, makeHost(), LAYOUT, undefined, 'first-instance');
+    const mat = new THREE.MeshStandardMaterial();
+    const m1 = new THREE.Mesh(makeBoxGeo(1), mat);
+    const m2 = new THREE.Mesh(makeBoxGeo(2), mat);
+    const src = makeSource({
+      count: 6,
+      meshes: [
+        { mesh: m1, group: 0, level: 0, near: false, staticAll: true },
+        { mesh: m2, group: 0, level: 0, near: false, staticAll: true },
+      ],
+    });
+
+    expect(table.adopt(src)).toBe(true);
+    const r1 = table.rowOf(src, m1)!;
+    const r2 = table.rowOf(src, m2)!;
+    expect(r1.poolLease).not.toBeNull();
+    expect(r2.poolLease).not.toBeNull();
+    expect(r1.poolLease!.chunk).toBe(r2.poolLease!.chunk);
+    expect(r2.baseVertex).toBe(r1.baseVertex + r1.poolLease!.vertexCount);
+    expect(r2.firstIndex).toBe(r1.firstIndex + r1.poolLease!.indexCount);
+
+    const e1 = table.drawTable.readRow(r1.tableIndex);
+    const e2 = table.drawTable.readRow(r2.tableIndex);
+    expect(e1.firstIndex).toBe(r1.firstIndex);
+    expect(e1.baseVertex).toBe(r1.baseVertex);
+    expect(e2.firstIndex).toBe(r2.firstIndex);
+    expect(e2.baseVertex).toBe(r2.baseVertex);
+
+    expect(table.diagnostics().poolChunks).toBe(1);
+    expect(table.diagnostics().poolBytes).toBeGreaterThan(0);
+
+    // Listing drains pending upload records while preserving update ranges.
+    const rows: CopyRow[] = [];
+    table.list(rows as unknown[], () => true);
+    expect(r1.poolLease!.chunk.pendingUploadCount).toBe(0);
+
+    // Forgetting releases both leases and disposes the empty chunk.
+    table.forget(src);
+    expect(table.diagnostics().poolChunks).toBe(0);
+    expect(table.diagnostics().poolBytes).toBe(0);
+    expect(table.diagnostics().poolFree).toBe(0);
+
+    table.dispose();
+  });
+
+  it('reuses indirectOffset arrays in place across frames and excludes ineligible rows (transparent, paint, depth)', () => {
+    const renderer = rendererWithFeature(true);
+    const occ = new InstanceOcclusion(renderer, { drawing: 1, firstPass: () => true }, undefined, undefined, undefined, true);
+    const mat = new THREE.MeshStandardMaterial();
+    const transMat = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.4 });
+    const world = new THREE.Matrix4();
+
+    const mOk = new THREE.Mesh(makeBoxGeo(1), mat);
+    const mTrans = new THREE.Mesh(makeBoxGeo(2), transMat);
+    const mPaint = new THREE.Mesh(makeBoxGeo(3), mat);
+    mPaint.userData[PAINT_STREAM_KEY] = {};
+    const mDepth = new THREE.Mesh(makeBoxGeo(4), mat);
+    const meshes = [
+      { mesh: mOk, group: 0, level: 0, near: false, staticAll: true },
+      { mesh: mTrans, group: 0, level: 0, near: false, staticAll: true },
+      { mesh: mPaint, group: 0, level: 0, near: false, staticAll: true },
+      { mesh: mDepth, group: 0, level: 0, near: false, staticAll: true },
+    ];
+    const share: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes, world };
+    const src = makeSource({ count: 4, meshes, share, world });
+    occ.adoptCopies(src);
+    const depthRow = occ.copySets.sharedRowOf(share, mDepth)!;
+    depthRow.depth = { storage: new StorageBufferAttribute(new Float32Array(4), 1), width: 2, height: 2, reversed: false };
+
+    const camera = new THREE.PerspectiveCamera();
+    const view = makeCullView(camera);
+    occ.update([], camera, undefined, view);
+
+    expect(occ.mergedDraws.size).toBe(1);
+    const group: CopyMergedGroup = occ.mergedDraws.groupOfObject(mOk)!;
+    expect(group.members.size).toBe(1);
+    expect(occ.mergedDraws.groupOfObject(mTrans)).toBeNull();
+    expect(occ.mergedDraws.groupOfObject(mPaint)).toBeNull();
+    expect(occ.mergedDraws.groupOfObject(mDepth)).toBeNull();
+
+    const firstRef = group.offsets.first;
+    const secondRef = group.offsets.second;
+    const otherRef = group.offsets.other;
+    const staticRef = group.offsets.static;
+
+    occ.update([], camera, undefined, view);
+    expect(group.offsets.first).toBe(firstRef);
+    expect(group.offsets.second).toBe(secondRef);
+    expect(group.offsets.other).toBe(otherRef);
+    expect(group.offsets.static).toBe(staticRef);
+
+    // Every handed geometry keeps instanceCount >= 1 and binds pass-level mode / useList.
+    const rowDraw = group.mesh.userData[COPY_ROW_KEY] as CopyRowDraw;
+    occ.mergedDraws.beginPass('static');
+    const staticTaken = occ.mergedDraws.takeForPass(mOk, 'static');
+    expect(staticTaken).toBe(group);
+    expect(rowDraw.binding.mode).toBe(1);
+    expect(rowDraw.binding.list).toBe(0);
+    expect(group.geometry.instanceCount).toBeGreaterThanOrEqual(1);
+
+    occ.dispose();
+  });
+
+  it('splits groups across receiveShadow, layers, side, renderOrder, shadowClass, and nearShadow', () => {
+    const renderer = rendererWithFeature(true);
+    const occ = new InstanceOcclusion(renderer, { drawing: 1, firstPass: () => true }, undefined, undefined, undefined, true);
+    const matFront = new THREE.MeshStandardMaterial({ side: THREE.FrontSide });
+    const matDouble = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide });
+    const world = new THREE.Matrix4();
+
+    const specs = [
+      { mat: matFront, receiveShadow: true, layer: 0, order: 0, cast: true, staticAll: true, near: false },
+      { mat: matFront, receiveShadow: false, layer: 0, order: 0, cast: true, staticAll: true, near: false },
+      { mat: matFront, receiveShadow: true, layer: 1, order: 0, cast: true, staticAll: true, near: false },
+      { mat: matFront, receiveShadow: true, layer: 0, order: 5, cast: true, staticAll: true, near: false },
+      { mat: matFront, receiveShadow: true, layer: 0, order: 0, cast: false, staticAll: false, near: false },
+      { mat: matFront, receiveShadow: true, layer: 0, order: 0, cast: true, staticAll: false, near: false },
+      { mat: matFront, receiveShadow: true, layer: 0, order: 0, cast: true, staticAll: true, near: true },
+      { mat: matDouble, receiveShadow: true, layer: 0, order: 0, cast: true, staticAll: true, near: false },
+    ];
+    const meshes = specs.map((sp, i) => {
+      const m = new THREE.Mesh(makeBoxGeo(i), sp.mat);
+      m.receiveShadow = sp.receiveShadow;
+      m.layers.set(sp.layer);
+      m.renderOrder = sp.order;
+      m.castShadow = sp.cast;
+      return { mesh: m, group: 0, level: 0, near: sp.near, staticAll: sp.staticAll };
+    });
+    const share: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes, world };
+    occ.adoptCopies(makeSource({ count: 4, meshes, share, world }));
+
+    const camera = new THREE.PerspectiveCamera();
+    const view = makeCullView(camera);
+    occ.update([], camera, undefined, view);
+
+    expect(occ.mergedDraws.size).toBe(specs.length);
+
+    occ.dispose();
+  });
+});

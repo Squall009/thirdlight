@@ -386,7 +386,7 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 | 64.1 | done — `window.close()` exits 0 under Xvfb (no preload), `ctx.app`, `quit` action/MCP, latch, `idle({ withoutPicture })`, strict IDB; canvas click & Deck pad unverified |
 | 64.2 | done — `copy-geometry-pool.ts` chunked pools keyed by material+layout, refcounted single placements, free-list reuse, empty-chunk disposal, `poolBytes`/`poolFree`/`poolChunks` on `copyRows` |
 | 64.3 | done — `copy-draw-table.ts` per-draw table (`rDraws`), `rangeToRow` + `RangeAllocator`, static indirect args, clamped `firstInstance`/`baseVertex`/`firstIndex` kernels, `first-instance`/`per-row` paths, `rowMerge` page flag |
-| 64.4 | not started |
+| 64.4 | done — `copy-merged-draws.ts` merged groups (full key, opt-outs, refilled `indirectOffset` arrays, `instanceCount >= 1`), pool leases wired into `copy-rows.ts`, `TwoPassFrame` hand-off, `mergedDraws`/`offsetsIssued` |
 | 64.5 | not started |
 | 64.6 | not started |
 | 64.7 | not started |
@@ -439,6 +439,19 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 - **Unit tests:** `copy-draw-table.test.ts` (7), `copy-rows.test.ts` (12), `copy-geometry-pool.test.ts` (7), `copy-pool-limit.test.ts` (5), `copy-share.test.ts` (13), `occlusion-late-copies.test.ts` (3), `voxel-cover.test.ts` (8), `voxel-plants-draw.test.ts` (7), `cover-first-draw.test.ts` (3), `switches.test.ts` (8), `page-profile.test.ts` (9) — 82/82 passed (re-ran `copy-draw-table.test.ts` + `copy-rows.test.ts` 19/19 after size refactor and `rows` kernel WGSL check).
 - **Build & lint:** `npm run build` (all typechecks, history-comments, check-deps, check-docs, check-size, check-boundaries, check-redefinitions, check-role-traits, 15 bundles) and `npm run lint` passed.
 - **Left for 64.4–64.5:** merging render objects per group via `setIndirect(buffer, offsets[])`, wiring `CopyGeometryPools` leases into `firstIndex`/`baseVertex` on `CopyRow` and `flushUploads`, and updating refresh/shadow/picking/warmer/wind readers for merged draws.
+
+### 64.4 Fix 5: merged render objects (2026-12-19)
+
+- **Built:** `packages/three-adapter/src/copy-merged-draws.ts` (`COPY_MERGED_GROUP_KEY`, `SHARED_ORIGIN_WORLD_KEY`, `CopyMergedGroup`, `CopyMergedDraws`, `copyRowWorldKey`, `copyRowShadowClass`, `copyRowOcclusionRole`, `isCopyRowMergeEligible`, `copyMergedGroupKeyOf`), exported from `@thirdlight/three-adapter`.
+  - Complete group key covering material instance (`materialId` + `uuid`), canonical vertex layout (`chunk.layout.key`), pool chunk (`chunk.id`), world frame (`'origin'` for identity model shares so different models merge; per-`Matrix4` id for own sets and moved shares), occlusion role (`first` / `both` / `second`), shadow class (`static` / `moving` / `none`), `nearShadow`, `receiveShadow`, `layers.mask`, `material.side`, and `renderOrder`.
+  - Opt-outs stay individual render objects: multi-material meshes, transparent materials, paint streams (`PAINT_STREAM_KEY` / `PAINT_COPIES_KEY`), rows reading a depth pyramid (`row.depth !== null`), and unpooled rows. In `per-row` mode (`rowMerge=off` or lacking `indirect-first-instance`), zero merged groups are created or handed.
+  - Each `CopyMergedGroup` owns one `THREE.Mesh` on a lightweight `THREE.InstancedBufferGeometry` wrapper sharing the pool chunk's attributes/index plus `COPY_ROWS_ATTRIBUTE`, keeps `geometry.instanceCount >= 1`, binds pass-level `uMode` / `uUseList`, and refills its kept `offsets.{first,second,other,static}` arrays in place (never reallocated). Empty groups are never handed to three; `takeForPass` handles `first`, `second`, `other`, and `static` (`staticArgsBuffer`, `mode = 1`).
+  - Wired `CopyGeometryPools` leases into `CopyRowsTable.makeOutputs` on the `first-instance` path (populating `firstIndex`/`baseVertex`/`indexCount`/`indexed`, handling non-indexed `firstVertex = vertexOffset`), releasing leases in `freeOutputDrawRows`, and draining pending upload records in `list()` while keeping `addUpdateRange` + `needsUpdate` intact for three's WebGPU sub-range `queue.writeBuffer` uploads (never re-uploading earlier chunks on growth).
+  - Wired `InstanceOcclusion.mergedDraws` (extracted `makeOcclusionPools` to keep `InstanceOcclusion` at 79 members; `CopyRowsTable` kept at 80 members) and `TwoPassFrame` (`beginPass` + `takeForPass` for `first`/`second`), leaving lifted rows (`lateCopies='next'`) unchanged. Exposed `copyRows.mergedDraws` and `copyRows.offsetsIssued` on `InstanceOcclusionDiagnostics` and forwarded both on `ProfileCopyRows` (`packages/game-host/src/page-profile.ts`).
+  - Added `copy-rows-draw.ts` to the `builder.object` row in `docs/three-upgrade-checklist.md` §1 (no new private three.js members added).
+- **Unit tests:** `copy-merged-draws.test.ts` (9), `copy-draw-table.test.ts` (7), `copy-geometry-pool.test.ts` (7), `copy-rows.test.ts` (12), `copy-share.test.ts` (13), `occlusion-late-copies.test.ts` (3), `page-profile.test.ts` (9), `tools/three-hooks.test.mjs` (3) — 63/63 passed.
+- **Build & lint:** `npm run build` (all typechecks, history-comments, check-deps, check-docs, check-size, check-boundaries, check-redefinitions, check-role-traits, 15 bundles) and `npm run lint` passed.
+- **Left for 64.5:** refresh rule on merged groups (FULL only on program-input changes / pool chunk replacement, not row join/leave), shadow-map pass integration (`shadow source`, static reach test, `withEmptyInstanceDraws`), other-camera pass integration (probes, captures, bakes), picking/surface-cache/decal/editor-scene-assets reading the table, warmer keys for merged draws, wind-mark pool relocation, and `voxel-engine.md` §6 row 6 update.
 
 ## 12. Left out
 

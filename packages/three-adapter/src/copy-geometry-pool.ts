@@ -24,6 +24,8 @@ export const COPY_POOL_CHUNK_INDICES = 196608;
 /** Metadata key placed on each chunk's shared `BufferGeometry`. */
 export const COPY_POOL_CHUNK_KEY = '__tlCopyPoolChunk';
 
+let nextChunkId = 1;
+
 /** Index buffer format of a pool layout. */
 export type PoolIndexFormat = 'none' | 'uint16' | 'uint32';
 
@@ -248,6 +250,7 @@ function sliceOfGeometry(geometry: THREE.BufferGeometry): {
 
 /** One fixed-size chunk buffer owned by a {@link CopyGeometryPool}. */
 export class CopyGeometryChunk {
+  readonly id = nextChunkId++;
   readonly geometry = new THREE.BufferGeometry();
   readonly vertexCapacity: number;
   readonly indexCapacity: number;

@@ -487,4 +487,22 @@ export {
   type CopyGeometryUploadRange,
   type PoolIndexFormat,
 } from './copy-geometry-pool';
+export {
+  COPY_MERGED_GROUP_KEY,
+  CopyMergedDraws,
+  CopyMergedGroup,
+  SHARED_ORIGIN_WORLD_KEY,
+  copyMergedGroupKeyOf,
+  copyRowOcclusionRole,
+  copyRowShadowClass,
+  copyRowWorldKey,
+  isCopyRowMergeEligible,
+  type CopyMergedArgsLayout,
+  type CopyMergedCollectOptions,
+  type CopyMergedGroupKey,
+  type CopyMergedPass,
+  type CopyMergedPassContext,
+  type CopyOcclusionRole,
+  type CopyShadowClass,
+} from './copy-merged-draws';
 export type { LevelCopyRenderer } from './region-texture';
