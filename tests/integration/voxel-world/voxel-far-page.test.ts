@@ -143,13 +143,14 @@ describe("a page's far field after an edit", () => {
     expect(near).toHaveLength(1);
 
     // Three edits in a burst: three near refreshes, one far re-read of all their chunks.
+    // Finish the HTTP requests before applying the burst so host load cannot expire the settle timer between edits.
     const burst: Array<Record<string, unknown>> = [];
     for (const x of [-9, -5, 7]) {
       const r = await dig(x, -7);
       expect(r.status, JSON.stringify(r.json)).toBe(200);
       burst.push(r.json);
-      world.applyChange(streamer, r.json as unknown as WorldChange);
     }
+    for (const r of burst) world.applyChange(streamer, r as unknown as WorldChange);
     await world.farCurrent();
     expect(near).toHaveLength(4);
     expect(far).toHaveLength(2);
