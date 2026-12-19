@@ -189,6 +189,16 @@ export class FrameParts {
     else this.passes[pass].listedOpaque += 1;
   }
 
+  /** Current accumulated nested shadow-map time (ms). */
+  nestedMsNow(): number {
+    return this.nestedMs;
+  }
+
+  /** Record elapsed time for a render-object call (shadow maps drawn inside it left out). */
+  recordTimed(pass: Pass, elapsedMs: number, nestedStart: number): void {
+    this.passes[pass].objectsMs += elapsedMs - (this.nestedMs - nestedStart);
+  }
+
   /** Time a render-object function's call (shadow maps drawn inside it left out). */
   timed(pass: Pass, fn: () => void): void {
     const nested = this.nestedMs;

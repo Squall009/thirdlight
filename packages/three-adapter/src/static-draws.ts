@@ -95,27 +95,60 @@ function disposalsOf(t: THREE.Texture): number {
   return 0;
 }
 
-/** Write `v` at `out[at]`: true when it differed. */
-function put(out: unknown[], at: number, v: unknown): boolean {
-  if (out[at] === v) return false;
-  out[at] = v;
-  return true;
-}
-
 function textureInto(t: THREE.Texture, out: unknown[], at: number): boolean {
-  let changed = put(out, at, t);
-  changed = put(out, at + 1, t.version) || changed;
-  changed = put(out, at + 2, disposalsOf(t)) || changed;
-  changed = put(out, at + 3, t.offset.x) || changed;
-  changed = put(out, at + 4, t.offset.y) || changed;
-  changed = put(out, at + 5, t.repeat.x) || changed;
-  changed = put(out, at + 6, t.repeat.y) || changed;
-  changed = put(out, at + 7, t.center.x) || changed;
-  changed = put(out, at + 8, t.center.y) || changed;
-  changed = put(out, at + 9, t.rotation) || changed;
+  const disp = disposalsOf(t);
+  const ver = t.version;
+  const ox = t.offset.x;
+  const oy = t.offset.y;
+  const rx = t.repeat.x;
+  const ry = t.repeat.y;
+  const cx = t.center.x;
+  const cy = t.center.y;
+  const rot = t.rotation;
   const e = t.matrix.elements;
-  for (let i = 0; i < 9; i += 1) changed = put(out, at + 10 + i, e[i]) || changed;
-  return changed;
+  if (
+    out[at] === t &&
+    out[at + 1] === ver &&
+    out[at + 2] === disp &&
+    out[at + 3] === ox &&
+    out[at + 4] === oy &&
+    out[at + 5] === rx &&
+    out[at + 6] === ry &&
+    out[at + 7] === cx &&
+    out[at + 8] === cy &&
+    out[at + 9] === rot &&
+    out[at + 10] === e[0] &&
+    out[at + 11] === e[1] &&
+    out[at + 12] === e[2] &&
+    out[at + 13] === e[3] &&
+    out[at + 14] === e[4] &&
+    out[at + 15] === e[5] &&
+    out[at + 16] === e[6] &&
+    out[at + 17] === e[7] &&
+    out[at + 18] === e[8]
+  ) {
+    return false;
+  }
+  out[at] = t;
+  out[at + 1] = ver;
+  out[at + 2] = disp;
+  out[at + 3] = ox;
+  out[at + 4] = oy;
+  out[at + 5] = rx;
+  out[at + 6] = ry;
+  out[at + 7] = cx;
+  out[at + 8] = cy;
+  out[at + 9] = rot;
+  out[at + 10] = e[0];
+  out[at + 11] = e[1];
+  out[at + 12] = e[2];
+  out[at + 13] = e[3];
+  out[at + 14] = e[4];
+  out[at + 15] = e[5];
+  out[at + 16] = e[6];
+  out[at + 17] = e[7];
+  out[at + 18] = e[8];
+  return true;
 }
 
 type ValueLike = { equals(o: unknown): boolean; copy(o: unknown): unknown; clone(): ValueLike };
@@ -141,10 +174,16 @@ const MATERIAL_VALUES: readonly string[] = [
   'transmissionMap', 'wireframe',
 ];
 
+const KIND_PRIMITIVE = 0;
+const KIND_VALUE = 1;
+const KIND_TEXTURE = 2;
+
 interface MaterialLook extends Look {
   readonly material: THREE.Material;
   /** The {@link MATERIAL_VALUES} it has. */
   readonly keys: string[];
+  /** Per-key kind hint (`0` primitive/null, `1` valueLike, `2` texture) to avoid repeated checks. */
+  readonly kinds: Uint8Array;
   /** Their values as last seen, {@link TEXTURE_FIELDS} slots a field: a texture's look, a colour's or vector's own copy, a number or flag. */
   readonly values: unknown[];
   version: number;
@@ -157,7 +196,13 @@ function materialLookOf(m: THREE.Material): MaterialLook {
   if (look !== undefined) return look;
   const record = m as unknown as Record<string, unknown>;
   const keys = MATERIAL_VALUES.filter((k) => record[k] !== undefined);
-  look = { material: m, keys, values: [], version: m.version, renderId: Number.NaN, stamp: 0 };
+  const kinds = new Uint8Array(keys.length);
+  for (let i = 0; i < keys.length; i += 1) {
+    const v = record[keys[i]!];
+    if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true) kinds[i] = KIND_TEXTURE;
+    else if (isValueLike(v)) kinds[i] = KIND_VALUE;
+  }
+  look = { material: m, keys, kinds, values: [], version: m.version, renderId: Number.NaN, stamp: 0 };
   pollMaterial(look);
   materialLooks.set(m, look);
   return look;
@@ -166,24 +211,57 @@ function materialLookOf(m: THREE.Material): MaterialLook {
 /** The material's values against its last look: true (and its stamp moved) when one changed. */
 function pollMaterial(look: MaterialLook): boolean {
   const record = look.material as unknown as Record<string, unknown>;
+  const keys = look.keys;
+  const kinds = look.kinds;
   const out = look.values;
   let changed = look.version !== look.material.version;
   look.version = look.material.version;
   let at = 0;
-  for (const k of look.keys) {
-    const v = record[k];
-    if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true) {
-      if (textureInto(v as THREE.Texture, out, at)) changed = true;
-    } else if (isValueLike(v)) {
-      const was = out[at];
-      if (!isValueLike(was) || was.constructor !== v.constructor) {
+  for (let i = 0; i < keys.length; i += 1) {
+    const v = record[keys[i]!];
+    const kind = kinds[i]!;
+    if (kind === KIND_PRIMITIVE) {
+      if (v === out[at]) {
+        at += TEXTURE_FIELDS;
+        continue;
+      }
+      if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true) {
+        kinds[i] = KIND_TEXTURE;
+        if (textureInto(v as THREE.Texture, out, at)) changed = true;
+      } else if (isValueLike(v)) {
+        kinds[i] = KIND_VALUE;
         out[at] = v.clone();
         changed = true;
-      } else if (!was.equals(v)) {
-        was.copy(v);
+      } else {
+        out[at] = v;
         changed = true;
       }
-    } else if (out[at] !== v) {
+    } else if (kind === KIND_VALUE) {
+      const was = out[at];
+      if (v !== null && typeof v === 'object' && was !== null && was !== undefined && v.constructor === was.constructor) {
+        if (!(was as ValueLike).equals(v)) {
+          (was as ValueLike).copy(v);
+          changed = true;
+        }
+      } else if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true) {
+        kinds[i] = KIND_TEXTURE;
+        if (textureInto(v as THREE.Texture, out, at)) changed = true;
+      } else if (isValueLike(v)) {
+        out[at] = v.clone();
+        changed = true;
+      } else {
+        kinds[i] = KIND_PRIMITIVE;
+        out[at] = v;
+        changed = true;
+      }
+    } else if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true) {
+      if (textureInto(v as THREE.Texture, out, at)) changed = true;
+    } else if (isValueLike(v)) {
+      kinds[i] = KIND_VALUE;
+      out[at] = v.clone();
+      changed = true;
+    } else {
+      kinds[i] = KIND_PRIMITIVE;
       out[at] = v;
       changed = true;
     }
@@ -218,20 +296,27 @@ function pollGeometry(look: GeometryLook): boolean {
   const seen = look.seen;
   let at = 0;
   let changed = false;
-  const see = (v: unknown): void => {
-    if (put(seen, at, v)) changed = true;
-    at += 1;
-  };
   for (const name in g.attributes) {
     const a = g.attributes[name]!;
     const data = (a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute === true ? (a as THREE.InterleavedBufferAttribute).data : (a as THREE.BufferAttribute);
-    see(data);
-    see(data.version);
+    const ver = data.version;
+    if (seen[at] !== data) { seen[at] = data; changed = true; }
+    at += 1;
+    if (seen[at] !== ver) { seen[at] = ver; changed = true; }
+    at += 1;
   }
-  see(g.index);
-  see(g.index?.version ?? -1);
-  see(g.drawRange.start);
-  see(g.drawRange.count);
+  const idx = g.index;
+  const idxVer = idx?.version ?? -1;
+  const start = g.drawRange.start;
+  const count = g.drawRange.count;
+  if (seen[at] !== idx) { seen[at] = idx; changed = true; }
+  at += 1;
+  if (seen[at] !== idxVer) { seen[at] = idxVer; changed = true; }
+  at += 1;
+  if (seen[at] !== start) { seen[at] = start; changed = true; }
+  at += 1;
+  if (seen[at] !== count) { seen[at] = count; changed = true; }
+  at += 1;
   if (seen.length !== at) {
     seen.length = at;
     changed = true;

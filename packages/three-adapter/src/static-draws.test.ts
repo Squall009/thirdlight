@@ -123,6 +123,22 @@ describe('static set draws', () => {
       change(s, m);
       expect([what, ...s.passes(3)]).toEqual([what, n, 0, 0]);
     }
+    // Texture transitions (texture -> offset -> matrix -> null) and in-place Color mutation.
+    const tm = new MeshStandardNodeMaterial();
+    tm.map = new THREE.Texture();
+    const ts = stage(tm);
+    const tn = ts.draws.length;
+    ts.passes(2);
+    tm.map.offset.set(0.5, 0.25);
+    expect(ts.passes(2)).toEqual([tn, 0]);
+    tm.map.matrix.elements[6] = 0.75;
+    expect(ts.passes(2)).toEqual([tn, 0]);
+    tm.map = null;
+    expect(ts.passes(2)).toEqual([tn, 0]);
+    tm.map = new THREE.Texture();
+    expect(ts.passes(2)).toEqual([tn, 0]);
+    tm.color.setRGB(0.2, 0.4, 0.6);
+    expect(ts.passes(2)).toEqual([tn, 0]);
     // three's own observer for the same static draws sees none of a value change, a version bump or a move.
     const m = new MeshStandardNodeMaterial();
     const own = stage(m, { own: true });

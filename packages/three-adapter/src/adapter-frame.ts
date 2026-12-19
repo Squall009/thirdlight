@@ -25,6 +25,7 @@ import type { PartWritesLike } from './part-writes';
 import { setEntityLook } from './node-materials';
 import type { AnyRenderer } from './renderer-factory';
 import { staticDrawsFrame } from './static-draws';
+import { materialVariantsFrame } from './material-variant';
 import type { MaterialRenderChangeLike } from './runtime-materials';
 
 /** The frame's stages as spans of the page's thread in the frame profiler, by the budget category each is spent in. */
@@ -311,6 +312,7 @@ export class AdapterFrame {
       return { ok: true };
     }
     staticDrawsFrame();
+    materialVariantsFrame(renderer);
     P.begin(FS.sync);
     const worldError = this.syncWorld();
     P.end(FS.sync);

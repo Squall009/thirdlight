@@ -80,8 +80,20 @@ export function variantSource(material: THREE.Material): THREE.Material | null {
   return (material as Partial<VariantState>)._tlVariantOf ?? null;
 }
 
-/** A renderer's render call count (three's `info.calls`; -1 when it has none: copy at every draw). */
+/** Per-renderer frame counter so variants sync once per frame across all passes (never colliding with -1 or info.calls). */
+const rendererFrames = new WeakMap<object, number>();
+
+/** Advance the variant sync stamp for `renderer` at the start of a rendered frame. */
+export function materialVariantsFrame(renderer: object): void {
+  rendererFrames.set(renderer, (rendererFrames.get(renderer) ?? 0) + 1);
+}
+
+/** A renderer's render stamp (frame stamp when driven by {@link materialVariantsFrame}, else three's `info.calls`, or -1). */
 export function renderCallOf(renderer: unknown): number {
+  if (typeof renderer === 'object' && renderer !== null) {
+    const frame = rendererFrames.get(renderer);
+    if (frame !== undefined) return -1 - frame;
+  }
   return (renderer as { info?: { calls?: number } }).info?.calls ?? -1;
 }
 

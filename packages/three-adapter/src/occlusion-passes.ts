@@ -216,7 +216,13 @@ export class TwoPassFrame implements ScenePasses {
   private measuredPass(pass: 1 | 2, fn: RenderObjectFunction): RenderObjectFunction {
     return (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
       if (camera === this.camera) frameParts.listed(pass, drawnAsTransparent(material));
-      frameParts.timed(pass, () => fn(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId));
+      const nested = frameParts.nestedMsNow();
+      const at = performance.now();
+      try {
+        fn(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+      } finally {
+        frameParts.recordTimed(pass, performance.now() - at, nested);
+      }
     };
   }
 

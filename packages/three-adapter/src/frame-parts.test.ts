@@ -130,4 +130,13 @@ describe('frame parts', () => {
     expect(names).toHaveLength(9);
     frame.dispose();
   });
+
+  it('recordTimed matches timed and subtracts nested shadow time', () => {
+    const before = frameParts.diagnostics().passes.first.objectsMs;
+    const nestedStart = frameParts.nestedMsNow();
+    frameParts.nested(1.5);
+    frameParts.recordTimed(1, 4.0, nestedStart);
+    const after = frameParts.diagnostics().passes.first.objectsMs;
+    expect(after - before).toBeCloseTo(2.5, 3);
+  });
 });
