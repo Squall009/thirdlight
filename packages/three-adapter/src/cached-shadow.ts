@@ -357,7 +357,7 @@ class PassShadowNode extends ShadowNodeBase {
   /** Render overlap quad (clearing the whole target) then each uncovered strip under scissor. */
   private renderShift(frame: unknown, plan: StaticShiftPlan, underlay: ShadowUnderlay): void {
     const { shadow, shadowMap, light } = this;
-    const { renderer, scene } = frame as {
+    const nodeFrame = frame as {
       renderer: {
         autoClear: boolean;
         render(s: THREE.Object3D, c: THREE.Camera): void;
@@ -365,7 +365,11 @@ class PassShadowNode extends ShadowNodeBase {
         setRenderObjectFunction(fn: RenderObjectFn | null): void;
       };
       scene: THREE.Scene;
+      camera?: THREE.Camera;
     };
+    const { renderer, scene } = nodeFrame;
+    const prevFrameScene = nodeFrame.scene;
+    const prevFrameCamera = nodeFrame.camera;
     if (shadowMap === null) return;
     shadow.updateMatrices(light as unknown as THREE.Light);
     shadowMap.setSize(shadow.mapSize.width, shadow.mapSize.height, shadowMap.depth);
@@ -434,6 +438,8 @@ class PassShadowNode extends ShadowNodeBase {
     } finally {
       this.staticReach = baseReach;
       this.mergedDraws = null;
+      nodeFrame.scene = prevFrameScene;
+      if (prevFrameCamera !== undefined) nodeFrame.camera = prevFrameCamera;
       scene.name = prevSceneName;
       renderer.setRenderObjectFunction(prevRoFn);
       renderer.autoClear = prevAutoClear;
@@ -1246,13 +1252,21 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
         this.shiftCasters += s.shiftCasters;
         captureStaticPlacement(this.lastPlacement, this.staticLight.target.position, this.staticLight.position, this.schedule.direction, this.staticSize.mapSize, this.staticLight.shadow.camera);
         if (this.shiftMode === 'check') {
+          // `StaticShiftChecker` calls `QuadMesh.render`, which overwrites `frame.scene` and `frame.camera` on the shared `NodeFrame`.
           const checker = (this.shiftChecker ??= new StaticShiftChecker());
           const size = this.staticSize.mapSize;
-          if (checker.captureShifted(renderer, s.shadowMap.depthTexture as THREE.DepthTexture, size)) {
+          const savedScene = frame.scene;
+          const savedCamera = frame.camera;
+          const captured = checker.captureShifted(renderer, s.shadowMap.depthTexture as THREE.DepthTexture, size);
+          frame.scene = savedScene;
+          frame.camera = savedCamera;
+          if (captured) {
             const whole = s.drawCheckWhole(frame);
             if (whole !== null) {
               const sc = this.staticLight.shadow.camera;
               checker.compareWhole(renderer, whole.depthTexture as THREE.DepthTexture, size, sc.far - sc.near);
+              frame.scene = savedScene;
+              frame.camera = savedCamera;
             }
           }
         }

@@ -290,11 +290,14 @@ export function planStaticShift(input: StaticShiftInput): StaticShiftResult {
  * (callers conservatively keep objects without known bounds in reach).
  */
 export function worldBoxOf(object: THREE.Object3D, out: THREE.Box3): THREE.Box3 | null {
+  if (!object.frustumCulled) return null;
   const m = object as THREE.Mesh & { isInstancedMesh?: boolean; boundingBox?: THREE.Box3 | null };
   let local: THREE.Box3 | null = null;
   if (m.isInstancedMesh === true) {
     local = m.boundingBox ?? null;
   } else if (m.geometry !== undefined) {
+    // InstancedBufferGeometry bounds only the prototype geometry, not its instanced placements.
+    if ((m.geometry as { isInstancedBufferGeometry?: boolean }).isInstancedBufferGeometry === true) return null;
     if (m.geometry.boundingBox === null && m.geometry.getAttribute('position') !== undefined) {
       m.geometry.computeBoundingBox();
     }

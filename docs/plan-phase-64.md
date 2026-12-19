@@ -389,8 +389,8 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 | 64.4 | done — `copy-merged-draws.ts` merged groups (full key, opt-outs, refilled `indirectOffset` arrays, `instanceCount >= 1`), pool leases wired into `copy-rows.ts`, `TwoPassFrame` hand-off, `mergedDraws`/`offsetsIssued` |
 | 64.5 | done — merged refresh rules, both shadow maps + atlas `other` pass, reader audits (picking/surface cache/decals/cover/scene assets), warmer keys, wind-mark pool relocation, docs (`voxel-engine.md` §6.6, checklist); GPU render unverified until 64.6 |
 | 64.6 | done — `rowMerge` on vs off alternated on `garner@r4058`: first render −2.23 ms (9.87 vs 12.10), static map −1.63 ms, page own −1.75 ms; pool 1 chunk / 2.88 MB; 639 groups / 795 rows |
-| 64.7 | done — `cached-shadow-shift.ts` + ping-pong `CachedShadowNode` shift in one `updateShadow` (1 clear, scissored strips, kept records, `mapShifted`), `staticShift=off\|check`, docs & checklist; GPU bench/check unverified |
-| 64.8 | not started |
+| 64.7 | done — `cached-shadow-shift.ts` + ping-pong `CachedShadowNode` shift in one `updateShadow` (1 clear, scissored strips, kept records, `mapShifted`), `staticShift=off\|check`, docs & checklist; fixed `frame.scene`/`frame.camera` restore + `worldBoxOf` on `InstancedBufferGeometry`/unculled meshes; `inStrip: 0`, A/B −0.50 ms `pageOwn` (`on` 20.75 vs `off` 21.25), `D1800` open (`aSky` overlap `shiftRunOff: 161`) |
+| 64.8 | done — low after pair (`new` vs `rowMerge=off&staticShift=off`) + medium walk (unverified on target hardware); `D1700`/`D1704`/`D1751` narrowed, `D1800` logged; TOP U15 answer in `docs/requests/top-reborn-client-2026-12-19.md` |
 
 ## 11. Results
 
@@ -511,9 +511,43 @@ Means `on` vs `off`: first render **−2.23 ms** (9.87 vs 12.10, **~14.3 µs/obj
   - Flags & wiring: `staticShift: ['off']` added to `SHELL_PAGE_FLAGS` in `packages/shared/src/profile-capture-file.ts` (`check` deliberately excluded); wired `game-page.ts` → `adapter.ts` → `lights-shadows.ts` → `cached-shadow.ts`; exported shift helpers from `packages/three-adapter/src/index.ts`.
   - Docs: updated `docs/three-upgrade-checklist.md` row `cached-shadow.ts` (including `setRenderObjectFunction`, `updateShadow` resets, `autoClear`, `target.scissor`/`scissorTest`) and `docs/architecture/voxel-engine.md` §3.
 - **Note on `readbackOwner`:** used `'other'` to avoid widening the diagnostics union outside this item's scope.
-- **Unit tests:** `cached-shadow-shift.test.ts` (9), `cached-shadow.test.ts` (8), `static-shadow-redraws.test.ts` (5), `static-map-reach.test.ts` (3), `copy-merged-integration.test.ts` (6), `tools/three-hooks.test.mjs` (3) — **34/34 passed**.
+- **Unit tests:** `cached-shadow-shift.test.ts` (11, +2 regressions for `worldBoxOf` and `frame.scene`/`frame.camera` restore), `cached-shadow.test.ts` (8), `static-shadow-redraws.test.ts` (5), `static-map-reach.test.ts` (3), `copy-merged-integration.test.ts` (6), `tools/three-hooks.test.mjs` (3) — **36/36 passed**.
 - **Build & lint:** `npm run build` (all typechecks, checks, 15 bundles) and `npm run lint` passed.
-- **Unverified:** GPU shift vs whole depth check (`?staticShift=check`), live `staticShift` on/off bench on Iris Xe, and visual seam inspection in a browser.
+- **GPU check & fixes (`garner@r4058`, low, `town-walk`, `?staticShift=check`, 2026-12-19):**
+  1. Initial `shift-check.json` reported `shiftTexelsOff: 1,658,944`, `shiftRunOff: 1,288` (every texel 1.0 in whole). Root cause: `StaticShiftChecker.captureShifted()` called `QuadMesh.render()`, overwriting `frame.scene` and `frame.camera` on the shared `NodeFrame`, so `drawCheckWhole(frame)` rendered an empty scene. Fixed in `cached-shadow.ts` by saving/restoring `frame.scene` and `frame.camera` around `captureShifted`, `compareWhole`, and `renderShift`.
+  2. Re-run `shift-check-fixed.json` dropped to `shiftTexelsOff: 27,936`, `shiftRunOff: 161`; diagnostics showed `inStrip` diffs of 309–1,587 texels on 6 of 10 shifts (0 when `boxMeetsStrip` bypassed, while `sphereMeetsStrip` stayed 0). Root cause: `worldBoxOf()` bounded `InstancedBufferGeometry` meshes (`voxel-pieces`) by their un-instanced prototype geometry. Fixed in `cached-shadow-shift.ts` by returning `null` for `!object.frustumCulled` and `isInstancedBufferGeometry === true`.
+  3. Final `shift-check-v2.json` (`~/.cache/thirdlight-voxel-bench/p64/shift-check-v2.json`, 0 errors, load 4.12→3.96, `gpuProcesses: 0`): `shiftTexelsOff: 26,319`, `shiftRunOff: 161` over 30 shifts. Diagnostics across shifts show **`inStrip: 0` on every shift** (no strip seam, exact 5-decimal depth match, 0–6 single outline texels on shifts without `aSky`). All large diffs are reproducible `aSky` overlap patches (`a = 1.0` where `prev` from an earlier whole draw had `1.0` at `y = 1134..1287` despite `moved` matching `bv` to 5 digits); logged as **D1800**. Because `shiftRunOff` is 161 (not ≤ 8), Owner Decision 5's "no run of differing texels" condition is **not** met on `garner` until D1800 is traced.
+- **Alternated `staticShift` A/B (`garner@r4058`, low, 1280×720, 30 Hz, `town-walk`, `on/off/on/off`, 0 errors, `gpuProcesses: 0`, `playtests: 0`):**
+
+| Run | Load | `pageOwn` mean / p90 | `intervalsOver` | `capOver` (static) | `staticMap` frames / mean / max | Static Δ (`shift` / `within` / `missed`) | Bytes |
+|---|---|---|---|---|---|---|---|
+| `shift-on-1` | 3.60 | 20.83 / 28.4 | 19 (worst 50.1) | 59 (20) | 63 / 11.20 / 24.6 | 63 (31 / 21 / 11) | 13.27 MB |
+| `shift-off-1` | 3.00 | 21.36 / 28.7 | 19 (worst 66.7) | 79 (24) | 58 / 11.58 / 22.6 | 58 (0 / 20 / 8) | 6.64 MB |
+| `shift-on-2` | 4.41 | 20.66 / 27.8 | 14 (worst 66.7) | 74 (25) | 63 / 11.22 / 21.6 | 63 (30 / 22 / 11) | 13.27 MB |
+| `shift-off-2` | 4.31 | 21.13 / 28.3 | 21 (worst 83.4) | 77 (20) | 58 / 10.76 / 20.9 | 58 (0 / 19 / 8) | 6.64 MB |
+
+  Means `on` vs `off`: `pageOwn` **−0.50 ms** (20.75 vs 21.25), `capOver` **66.5 vs 78**, `intervalsOver` **16.5 vs 20**, `staticMap.mapMean` unchanged (~11.2 ms: strips draw 25,675–27,408 casters ≈ 850/strip, mostly unculled/broad-sphere casters plus the overlap quad), memory **+6.64 MB** at low. D1704 stays **narrowed** (not closed).
+
+### 64.8 After and docs (2026-12-19)
+
+Export `garner@r4058` (70 characters), `top-shaped measure`, 1280×720, headless Chromium on Iris Xe, 0 errors, `gpuProcesses: 0`, `playtests: 0`. Data in `~/.cache/thirdlight-voxel-bench/p64/after-*.json`.
+
+| Metric (per frame) | low `old` (`rowMerge=off&staticShift=off`) | low `new` (phase 64 defaults) | medium `new` (unverified on target hardware) |
+|---|---|---|---|
+| `town-walk` `pageOwn` mean (p90, max) | 22.51 ms (30.0, 84.4) | **21.66 ms** (30.0, 85.4) | 33.72 ms (41.9, 94.6) |
+| `town-turn` `pageOwn` mean (p90, max) | 21.45 ms (24.6, 79.3) | **20.74 ms** (25.1, 61.2) | — |
+| `town-walk` intervals 1 / 2 / 3+ (`over`) | 0 / 1,877 / 27 (27) | 0 / 1,822 / 25 (25) | 862 / 1,324 / 88 (1,412) |
+| `town-turn` intervals 1 / 2 / 3+ (`over`) | 0 / 949 / 8 (8) | 0 / 958 / 4 (4) | — |
+| `town-walk` `capOver` (static) | 117 (30) | **94 (20)** | 2,269 (53) |
+| `town-walk` `drawSubmit` / `first` / `second` | 14.41 / 9.94 / 1.11 | **12.88 / 8.17** / 1.23 | 15.03 / 9.22 / 1.94 |
+| `town-turn` `drawSubmit` / `first` / `second` | 14.10 / 10.03 / 1.07 | **12.62 / 8.42** / 1.18 | — |
+| `town-walk` `lod` / `dyn` / `poses` | 3.71 / 2.19 / 1.62 | 4.27 / 2.26 / 1.79 | 4.67 / 2.71 / 1.70 |
+| `town-walk` `staticMap` frames / mean / max | 52 / 12.64 / 19.9 | 60 / 11.49 / 18.7 | 53 / 12.05 / 20.6 |
+| `town-walk` static Δ (`shift` / `within` / `missed`) | 52 (0 / 13 / 8) | 60 (28 / 21 / 11) | 54 (29 / 13 / 12) |
+| `town-walk` static bytes / `programsAfterReady` | 6.64 MB / 14 | 13.27 MB / 16 | 13.27 MB / 17 |
+| Host load | 4.48→3.15 | 2.98→4.48 | 3.15→4.70 |
+
+**Verdict:** U15 quit works end-to-end under Xvfb (exit 0 in 19–30 ms, strict IDB save verified on second launch; canvas click, Windows, and Deck pad unverified). Fix 5 cuts `first render` by −1.61 to −2.23 ms and `drawSubmit` by −1.48 to −1.53 ms on `garner` (bounded by ~639 distinct embedded materials across 795 rows; scenes sharing materials merge further) while pool memory dropped to 1 chunk / 2.88 MB. Static shadow shifting cuts `pageOwn` by −0.50 ms and `capOver` frames by ~12/min with `inStrip: 0` across all shifts, though `D1800` (`aSky` overlap patch, `shiftRunOff: 161`) remains open and `staticMap.mapMean` stays ~11.2–11.5 ms because ~850 casters/strip remain in reach. Overall `town-walk` improved 22.51 → 21.66 ms (−0.85 ms) and `town-turn` 21.45 → 20.74 ms (−0.71 ms). TOP answer: `docs/requests/top-reborn-client-2026-12-19.md`.
 
 ## 12. Left out
 

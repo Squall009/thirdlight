@@ -23,6 +23,7 @@ import {
   planStaticShift,
   staticShiftFromUrl,
   unpadShadowFloatRows,
+  worldBoxOf,
   type StaticShiftPlan,
   type TexelRect,
 } from './cached-shadow-shift';
@@ -453,6 +454,8 @@ function stageNode(opts: { shift?: StaticShiftMode; withCasters?: THREE.Mesh[]; 
   return {
     node,
     scene,
+    renderer,
+    viewCamera: camera,
     revision,
     renders,
     frame(point: THREE.Vector3, dir: THREE.Vector3 = SUN) {
@@ -635,6 +638,64 @@ describe('CachedShadowNode shift behaviour in adapter frame order', () => {
     expect(d.staticBy.shift).toBe(1);
     expect(d.shiftTexelsOff).toBe(3);
     expect(d.shiftRunOff).toBe(3);
+    s.dispose();
+  });
+
+  it('returns null from worldBoxOf for unculled and InstancedBufferGeometry meshes', () => {
+    const out = new THREE.Box3();
+    const plain = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+    plain.updateMatrixWorld();
+    expect(worldBoxOf(plain, out)).not.toBeNull();
+
+    const unculled = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+    unculled.frustumCulled = false;
+    unculled.updateMatrixWorld();
+    expect(worldBoxOf(unculled, out)).toBeNull();
+
+    const instGeo = new THREE.InstancedBufferGeometry();
+    instGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3));
+    const instMesh = new THREE.Mesh(instGeo);
+    instMesh.updateMatrixWorld();
+    expect(worldBoxOf(instMesh, out)).toBeNull();
+
+    plain.geometry.dispose();
+    unculled.geometry.dispose();
+    instGeo.dispose();
+  });
+
+  it('restores frame.scene and frame.camera when check mode renders QuadMesh', () => {
+    const { x } = lightAxes(SUN);
+    const size = staticShadowSize(PARAMS).mapSize;
+    const s = stageNode({
+      shift: 'check',
+      readback: () => new Float32Array(size * size * 4).fill(0.5),
+    });
+    const fakeFrame: { renderer: unknown; scene: THREE.Scene; camera: THREE.Camera; frameId: number } = {
+      renderer: s.renderer,
+      scene: s.scene,
+      camera: s.viewCamera,
+      frameId: 1,
+    };
+    s.node.follow(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0), SUN);
+    s.node.updateBefore(fakeFrame);
+    expect(fakeFrame.scene).toBe(s.scene);
+    expect(fakeFrame.camera).toBe(s.viewCamera);
+
+    // Simulate QuadMesh.render clobbering frame.scene/frame.camera on the shared NodeFrame.
+    const origRender = (s.renderer as unknown as { render: (sc: THREE.Scene, c: THREE.Camera) => void }).render;
+    (s.renderer as unknown as { render: (sc: THREE.Scene, c: THREE.Camera) => void }).render = (sc, c) => {
+      if (sc !== s.scene) {
+        fakeFrame.scene = sc;
+        fakeFrame.camera = c;
+      }
+      origRender(sc, c);
+    };
+    fakeFrame.frameId = 2;
+    const p = x.clone().multiplyScalar(5);
+    s.node.follow(p, p, SUN);
+    s.node.updateBefore(fakeFrame);
+    expect(fakeFrame.scene).toBe(s.scene);
+    expect(fakeFrame.camera).toBe(s.viewCamera);
     s.dispose();
   });
 });
