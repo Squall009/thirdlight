@@ -1,7 +1,6 @@
 # Plan — phase 64: quit, fewer set draws, static map steps
 
-**Status: PROPOSED 2026-12-18. The independent reviewer approved it with changes (the verdict below, binding); waits
-for the owner's approval.** Written from a
+**Status: APPROVED 2026-12-19 (all five §8 defaults). The independent reviewer approved it with changes (the verdict below, binding).** Written from a
 read of `main` at `903916d6e` (phase 63 merged and deployed). The order is the owner's (2026-12-18): U15 first, then fix 5
 (D1751, D1700), then D1704's step design. Built on branch `phase-64`. Lean run (owner 2026-12-10): one
 `tools/gate.sh check` before the merge; no close review, acceptance page, pictures or perf rounds. Every test and bench
@@ -383,7 +382,7 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 
 | Item | State |
 |---|---|
-| 64.0 | not started |
+| 64.0 | done — three 0.187.0 latest (no update), D1800–D1849 reserved, Iris Xe offers `indirect-first-instance`, 49G free |
 | 64.1 | not started |
 | 64.2 | not started |
 | 64.3 | not started |
@@ -395,7 +394,17 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 
 ## 11. Results
 
-None yet.
+### 64.0 Opening (2026-12-19)
+
+- **three.js check:** `npm view three version` reports `0.187.0` (matches pin; no newer release to assess, no update).
+  r187 (`WebGPUBackend.js`) requests every `GPUFeatureName` the adapter reports, including `'indirect-first-instance'`
+  (`GPUFeatureName.IndirectFirstInstance`).
+- **Host GPU probe (Chromium WebGPU, localhost):** `vendor: "intel"`, `architecture: "gen-12lp"` (Iris Xe);
+  `adapter.features.has('indirect-first-instance') === true`, `device.features.has('indirect-first-instance') === true`.
+  (Also lists `chromium-experimental-multi-draw-indirect`, not used by this plan.)
+- **Audit block:** `D1800–D1849` reserved for branch `phase-64`.
+- **Owner decisions (§8):** all five defaults approved and logged in `docs/decisions/owner-decisions.md`.
+- **Disk:** `df -h /` showed 50G free before worktree setup, 49G free before build.
 
 ## 12. Left out
 
