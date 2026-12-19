@@ -413,12 +413,14 @@ describe('merged render objects', () => {
     const group = [...occ.mergedDraws.groups()][0]!;
     const firstOffsetsRef = group.offsets.first;
     occ.mergedDraws.beginPass('first');
+    expect(occ.mergedDraws.takeForPass(mA, 'first')).toBe(group);
     expect(firstOffsetsRef).toHaveLength(2);
 
     // Emptying mB leaves only mA in the group's offsets (same array identity).
     bDrawn = false;
     occ.update([], camera, undefined, view);
     occ.mergedDraws.beginPass('first');
+    expect(occ.mergedDraws.takeForPass(mA, 'first')).toBe(group);
     expect(group.offsets.first).toBe(firstOffsetsRef);
     expect(group.offsets.first).toHaveLength(1);
 
