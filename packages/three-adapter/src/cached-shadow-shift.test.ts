@@ -32,7 +32,7 @@ import {
 } from './cached-shadow-shift';
 import { buildGpuCopySet } from './copies-gpu';
 import { ModelShares } from './copy-share';
-import type { ModelInstance } from './model-loader';
+import type { ModelInstance } from './visual';
 import { casterMeetsRegion, STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
 import { wgslRenderer } from './test-wgsl';
 import { VoxelPieceBatches } from './voxel-piece-batches';

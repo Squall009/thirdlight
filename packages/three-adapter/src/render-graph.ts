@@ -294,13 +294,10 @@ export class RenderGraph {
   private writesTotal = 0;
   private placedNow = 0;
   private readonly camPos = new THREE.Vector3();
-  /** The camera position and zoom the LOD levels were last picked at, and whether a LOD moved or came since. */
-  private readonly lodCam = new THREE.Vector3(Number.NaN, 0, 0);
-  private lodZoom = Number.NaN;
-  private lodsDirty = true;
-  /** The project's LOD bias and hysteresis (the adapter's; the instance sets read the same), and the revision picked at. */
+  /** The camera position, zoom, dirty flag, and tuning revision the LOD levels were last picked at. */
+  private readonly lodPick = { cam: new THREE.Vector3(Number.NaN, 0, 0), zoom: Number.NaN, dirty: true, revision: -1 };
+  /** The project's LOD bias and hysteresis (the adapter's; the instance sets read the same). */
   lodTuning = new LodTuning();
-  private lodRevision = -1;
   /** LODs of animated hierarchies posed since the last pick (the camera still: only they can change level). */
   private readonly movedSwitches = new Set<LodSwitch>();
   /** Told when a static shadow caster enters or leaves the scene (with it: where it stands) or moves (null: anywhere). */
@@ -575,12 +572,12 @@ export class RenderGraph {
     const zoom = (camera as THREE.PerspectiveCamera).zoom ?? 1;
     // A still camera: only the LODs that moved (posed this frame) can change level; the others stay.
     const tuning = this.lodTuning;
-    const still = !this.lodsDirty && cam.equals(this.lodCam) && zoom === this.lodZoom && tuning.revision === this.lodRevision;
+    const still = !this.lodPick.dirty && cam.equals(this.lodPick.cam) && zoom === this.lodPick.zoom && tuning.revision === this.lodPick.revision;
     const which: Iterable<LodSwitch> = still ? this.movedSwitches : this.switches;
-    this.lodsDirty = false;
-    this.lodCam.copy(cam);
-    this.lodZoom = zoom;
-    this.lodRevision = tuning.revision;
+    this.lodPick.dirty = false;
+    this.lodPick.cam.copy(cam);
+    this.lodPick.zoom = zoom;
+    this.lodPick.revision = tuning.revision;
     // The bias divides the distance (2: every level kept twice as far).
     const scale = 1 / (zoom * tuning.bias);
     for (const sw of which) {
@@ -720,7 +717,7 @@ export class RenderGraph {
   setKeepLastLevel(ids: ReadonlySet<string>): void {
     if (ids === this.keepLast) return;
     this.keepLast = ids;
-    this.lodsDirty = true;
+    this.lodPick.dirty = true;
   }
 
   /** The levels a switch picks among: without its empty cull level for an entity that keeps its last one. */
@@ -800,7 +797,7 @@ export class RenderGraph {
         const sw: LodSwitch = { lod, owner: sub, root, offset: baked ? offsetOf(lod) : null, modelScale: typeof ms === 'number' && ms > 0 ? ms : 1, entityId: node?.entityId ?? null, kept: null, active: -1, parts: [] };
         h.switches.push(sw);
         this.switches.add(sw);
-        this.lodsDirty = true;
+        this.lodPick.dirty = true;
         // Children that are not levels are drawn always (three draws every child of a LOD it shows).
         const levelObjects = new Set(lod.levels.map((l) => l.object));
         const others = lod.children.filter((c) => !levelObjects.has(c));
@@ -990,7 +987,7 @@ export class RenderGraph {
     for (const sw of h.switches) {
       if (sw.offset === null) continue;
       sw.lod.matrixWorld.multiplyMatrices(node.matrixWorld, sw.offset);
-      this.lodsDirty = true;
+      this.lodPick.dirty = true;
     }
   }
 

@@ -467,9 +467,8 @@ export class GpuCopySet {
   private readonly bounds = new THREE.Sphere();
   /** The model's sphere around its centre (scale 1), which the culled-instance table tests each copy with. */
   private readonly sphere: ReturnType<typeof modelSphereOf>;
-  /** Where its copies end by the model's size (null: no end), and the band it was worked out from. */
-  private end: CopyDrawEnd | null;
-  private endBand: CopyBandEnd | null = null;
+  /** Where its copies end by the model's size, the band it was worked out from, and the last seen end stamp. */
+  private readonly drawEnd: { end: CopyDrawEnd | null; band: CopyBandEnd | null; seen: number } = { end: null, band: null, seen: Number.NaN };
   /** The model's largest extent at scale 1 (m; 0: an empty model, which never ends). */
   private readonly size: number;
   private readonly tuning: LodTuning;
@@ -484,8 +483,6 @@ export class GpuCopySet {
   private readonly culled = { count: 0, unneeded: false };
   /** Its blocks as the cull reads them between frames (copies-cull.ts). */
   private readonly blocksCull: CopyBlocksCull;
-  /** The end's inputs as last asked (`endStamp`; NaN: never). */
-  private endSeen = Number.NaN;
   /** What the view culler calls once a frame for all of the set's draws. */
   private readonly culler: ViewCullable = { cull: (view) => this.cull(view) };
   /** The model's shared draws it draws through (null: its own). */
@@ -590,7 +587,7 @@ export class GpuCopySet {
     this.sphere = modelSphereOf(box);
     this.blocksCull = new CopyBlocksCull(p, this.reach);
     this.size = box.isEmpty() ? 0 : Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z);
-    this.end = null;
+    this.drawEnd.end = null;
     this.setEnd(options.end ?? null);
     const dens = this.plan.density;
     if (dens !== null && this.plan.radius > 0) this.density.set(this.plan.radius / (TAN_HALF_REFERENCE * dens.start), this.plan.radius / (TAN_HALF_REFERENCE * dens.end), dens.min, 1);
@@ -754,7 +751,7 @@ export class GpuCopySet {
       },
       nearReach: this.options.shadowDistance ?? null,
       get end() {
-        return set.end;
+        return set.drawEnd.end;
       },
       blockLevels: () => (set.perCopy ? null : set.blockLevels),
       tuning: this.tuning,
@@ -828,10 +825,10 @@ export class GpuCopySet {
 
   /** Where the copies end from now on (`band`: by the model's size; null: no end); unchanged bands change nothing. */
   private setEnd(band: CopyBandEnd | null): void {
-    const was = this.endBand;
+    const was = this.drawEnd.band;
     if (was === band || (was !== null && band !== null && was.metresPerSize === band.metresPerSize && was.min === band.min && was.max === band.max && was.share === band.share && was.fadeS === band.fadeS)) return;
-    this.endBand = band;
-    this.end = band === null || this.size <= 0 ? null : { perScale: this.size * band.metresPerSize, min: band.min, max: band.max, share: band.share, fadeS: band.fadeS };
+    this.drawEnd.band = band;
+    this.drawEnd.end = band === null || this.size <= 0 ? null : { perScale: this.size * band.metresPerSize, min: band.min, max: band.max, share: band.share, fadeS: band.fadeS };
     this.dirty = true;
   }
 
@@ -931,8 +928,8 @@ export class GpuCopySet {
     this.culledSinceAsked = true;
     if (this.options.endOf !== undefined) {
       const stamp = this.options.endStamp?.() ?? Number.NaN;
-      if (stamp !== this.endSeen || Number.isNaN(stamp)) {
-        this.endSeen = stamp;
+      if (stamp !== this.drawEnd.seen || Number.isNaN(stamp)) {
+        this.drawEnd.seen = stamp;
         this.setEnd(this.options.endOf());
       }
     }
@@ -1014,7 +1011,7 @@ export class GpuCopySet {
     // whole sphere holds for every block in it: a set wholly in view, wholly where the key light's maps take casters or
     // wholly short of its end tests none of its blocks for it.
     const sc = this.blocksCull.scratchFor(nb, G);
-    const end = this.end;
+    const end = this.drawEnd.end;
     const cover = view.shadowCover;
     const bs = this.blocksCull.spheresFor(w, ws);
     const whole = this.blocksCull.whole;
@@ -1168,7 +1165,7 @@ export class GpuCopySet {
    * its own and keeps its own rows). Asked once its entity's flags are on its meshes.
    */
   shareKey(): string | null {
-    return this.options.paint !== undefined ? null : shareKeyOf(this.draws, [JSON.stringify(this.plan.groups.map((g) => [g.distances, g.culls])), String(this.options.bendAway ?? INTERACTOR_DEFAULTS.ruleBend), String(this.options.shadowDistance ?? ''), JSON.stringify(this.endBand), String(idOf(this.tuning))]);
+    return this.options.paint !== undefined ? null : shareKeyOf(this.draws, [JSON.stringify(this.plan.groups.map((g) => [g.distances, g.culls])), String(this.options.bendAway ?? INTERACTOR_DEFAULTS.ruleBend), String(this.options.shadowDistance ?? ''), JSON.stringify(this.drawEnd.band), String(idOf(this.tuning))]);
   }
 
   /** Draw through `share` from now on (its own meshes stay hidden in its entity). */
@@ -1214,7 +1211,7 @@ export class GpuCopySet {
   private wholeUnneeded(view: CullView, side: SphereSide): boolean {
     const whole = this.blocksCull.whole;
     const cx = whole[0]!, cy = whole[1]!, cz = whole[2]!, r = whole[3]!;
-    const e = this.end;
+    const e = this.drawEnd.end;
     const ex = view.eye[0]!, ey = view.eye[1]!, ez = view.eye[2]!;
     const dx = cx - ex, dz = cz - ez;
     if (e !== null && e.perScale > 0 && Math.sqrt(dx * dx + dz * dz) - r > e.max) return true;
