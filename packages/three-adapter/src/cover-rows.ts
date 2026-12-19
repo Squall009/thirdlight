@@ -175,12 +175,16 @@ export class CoverRows {
     // Ground cover is not picked by rays (as its other draws).
     mesh.raycast = () => undefined;
     const binding: CopyRowBinding = { mode: 0, list: 0, row: null };
-    const pools = { matrices: NO_STORAGE, slots: NO_STORAGE, lists: NO_STORAGE, visible: NO_STORAGE, counts: NO_STORAGE };
+    const pools = { matrices: NO_STORAGE, slots: NO_STORAGE, lists: NO_STORAGE, visible: NO_STORAGE, counts: NO_STORAGE, draws: NO_STORAGE, rangeToRow: NO_STORAGE };
+    const self = this;
     const row: CopyRowDraw = {
       binding,
       local: part.local.clone(),
       bend: this.o.rule.bendAway ?? INTERACTOR_DEFAULTS.ruleBend,
       shrinkReach: this.o.plan.thinning.reach,
+      get mergedPath() {
+        return self.table?.mergedPath;
+      },
       pools: () => {
         const t = this.table;
         if (t === null || binding.row === null) return null;
@@ -190,6 +194,8 @@ export class CoverRows {
         const extra = t.copyBuffers();
         pools.visible = extra.state;
         pools.counts = extra.counts;
+        pools.draws = extra.draws;
+        pools.rangeToRow = extra.rangeToRow;
         return pools;
       },
     };
@@ -223,7 +229,9 @@ export class CoverRows {
     const [lo, hi] = this.o.rule.scale ?? [1, 1];
     // The model's reach from its origin: its sphere's centre's distance from it and its radius.
     const reach = Math.hypot(this.sphere.centre[0]!, this.sphere.centre[1]!, this.sphere.centre[2]!) + this.sphere.radius;
-    syncWindStill(d.mesh, levelNearestMetres({ switchAt, smallestScale: lo * ws, largestScale: hi * ws, modelReach: reach, slack: 0 }, this.o.tuning.bias, this.o.tuning.hysteresis));
+    if (syncWindStill(d.mesh, levelNearestMetres({ switchAt, smallestScale: lo * ws, largestScale: hi * ws, modelReach: reach, slack: 0 }, this.o.tuning.bias, this.o.tuning.hysteresis)) && d.binding.row !== null) {
+      this.table?.copySets.relocateRowPool?.(d.binding.row);
+    }
   }
 
   /** Whether the table draws the rule (else its draws are hidden: the rule draws without it). */
@@ -338,7 +346,16 @@ export class CoverRows {
     const atlas = o.atlas;
     const count = this.places();
     const groups = o.model.groups.map((g) => ({ distances: g.distances, culls: g.culls }));
-    const meshes: CopyRowsMesh[] = this.draws.map((d) => ({ mesh: d.mesh, group: d.part.lod, level: d.part.lod >= 0 ? d.part.level : 0, near: false, staticAll: false }));
+    const meshes: CopyRowsMesh[] = this.draws.map((d) => ({
+      mesh: d.mesh,
+      group: d.part.lod,
+      level: d.part.lod >= 0 ? d.part.level : 0,
+      near: false,
+      staticAll: false,
+      local: d.row.local,
+      bend: d.row.bend,
+      ...(d.row.shrinkReach !== undefined ? { shrinkReach: d.row.shrinkReach } : {}),
+    }));
     const src: CopyRowsSource = {
       name: o.name,
       count,

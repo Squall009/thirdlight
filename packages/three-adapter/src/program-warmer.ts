@@ -48,14 +48,31 @@
 import type * as THREE from 'three';
 import type { ProgramsState } from '@thirdlight/runtime';
 
+import { COPY_POOL_CHUNK_KEY } from './copy-geometry-pool';
+import { COPY_ROW_KEY } from './copy-rows-draw';
 import { shadowSourceKeyOf } from './shadow-source';
+
+function mergedDrawIdentity(m: THREE.Mesh): { readonly layoutKey: string; readonly mergedPath: string } | null {
+  const rowDraw = m.userData[COPY_ROW_KEY] as { mergedPath?: string; binding?: { row?: { mergedPath?: string; poolLease?: { chunk?: { layout?: { key?: string } } } | null } | null } } | undefined;
+  if (rowDraw === undefined) return null;
+  const chunk = m.geometry.userData[COPY_POOL_CHUNK_KEY] as { layout?: { key?: string } } | undefined;
+  const layoutKey = chunk?.layout?.key ?? rowDraw.binding?.row?.poolLease?.chunk?.layout?.key;
+  const mergedPath = rowDraw.mergedPath ?? rowDraw.binding?.row?.mergedPath;
+  if (layoutKey === undefined || mergedPath === undefined) return null;
+  return { layoutKey, mergedPath };
+}
 
 /**
  * What three keys a copies draw's program by besides the scene (copies read from a table or a texture: three does
  * not key such a draw by its mesh): draws with the same key share one program, so a draw whose key was built needs
- * no precompile.
+ * no precompile. Merged draws are keyed by material, layout key and merged path.
  */
 export function programKeyOf(m: THREE.Mesh): string {
+  const merged = mergedDrawIdentity(m);
+  if (merged !== null) {
+    const mat = Array.isArray(m.material) ? m.material.map((x) => x.uuid).join(',') : m.material.uuid;
+    return `merged|${mat}|${merged.layoutKey}|${merged.mergedPath}`;
+  }
   return `${(m.material as THREE.Material).uuid}|${Object.keys(m.geometry.attributes).sort().join(',')}|${m.geometry.index !== null}|${m.castShadow}|${m.receiveShadow}`;
 }
 
@@ -108,6 +125,10 @@ export const WARM_SET_SHADOW_GROUP_DRAWS = 1;
  * cutout texture, or the material's own) and its vertex layout. A held draw whose key was built hands no shadow draw.
  */
 export function shadowKeyOf(m: THREE.Mesh): string {
+  const merged = mergedDrawIdentity(m);
+  if (merged !== null) {
+    return `merged|${shadowSourceKeyOf(m.material as THREE.Material)}|${merged.layoutKey}|${merged.mergedPath}`;
+  }
   return `${shadowSourceKeyOf(m.material as THREE.Material)}|${Object.keys(m.geometry.attributes).sort().join(',')}|${m.geometry.index !== null}|${m.receiveShadow}`;
 }
 

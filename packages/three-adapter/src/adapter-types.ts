@@ -71,6 +71,8 @@ export interface SceneAdapterOptions {
   occlusionPyramid?: number | null;
   /** How the copies the depth pyramid admits late are drawn (`?lateCopies=same|tight`, a diagnostic comparison; absent: a frame late). */
   lateCopies?: import('./occlusion-instances-rule').LateCopies;
+  /** Whether copy rows merge via `indirect-first-instance` when supported (`?rowMerge=off`: false; default true). */
+  rowMerge?: boolean;
   /** Skip the poses of characters no view or shadow draws this frame (default true; `?poseSkip=off`: false, a diagnostic comparison). */
   poseSkip?: boolean;
   /** A problem for the game's author from occlusion culling (its setting on a renderer that cannot cull), once. */
@@ -277,6 +279,8 @@ export interface SceneAdapterOptions {
    * compare the two).
    */
   shadowCache?: boolean;
+  /** Whether a step of the cached static shadow map shifts the previous target (`?staticShift=off|check`; default `'on'`). */
+  staticShift?: import('./cached-shadow-shift').StaticShiftMode;
   /**
    * The levels the page draws its voxel worlds at (the batches' one mask, `VoxelWorldDraws.drawnLevelAt`): where a
    * stamped model or large plant draws instead of its cells. Absent: none known, each is cut at its world's detail ring

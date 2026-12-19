@@ -77,7 +77,7 @@ describe('the static shadow map under a moving sun', () => {
     s.follow(p, at(40.1), 8);
     expect(s.pending).toBe(true);
     s.drawn();
-    expect(s.drawsBy()).toEqual({ turn: 2, step: 0, stepAlong: 0, change: 0, other: 1, missed: 0, within: 0, anywhere: 0, look: 0, withinBy: {} });
+    expect(s.drawsBy()).toEqual({ turn: 2, step: 0, stepAlong: 0, shift: 0, change: 0, other: 1, missed: 0, within: 0, anywhere: 0, look: 0, withinBy: {} });
   });
 });
 
@@ -220,7 +220,7 @@ describe('the static map redraws counted by part', () => {
       drawnAt = revision.value;
       schedule.drawn();
     };
-    const zero = { turn: 0, step: 0, stepAlong: 0, change: 0, other: 0, missed: 0, within: 0, anywhere: 0, look: 0, withinBy: {} };
+    const zero = { turn: 0, step: 0, stepAlong: 0, shift: 0, change: 0, other: 0, missed: 0, within: 0, anywhere: 0, look: 0, withinBy: {} };
     // The first frame places and draws it (a turn from no direction, and the map's first draw).
     frame(false);
     expect(schedule.drawsBy()).toEqual({ ...zero, turn: 1, other: 1 });

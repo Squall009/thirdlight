@@ -34,7 +34,7 @@ import { pageFlagOn, sha256HexAsync, type SystemFamilies } from '@thirdlight/sha
 import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PadStyle, type ModelColliderTable, type SaveSchema, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, voxelCoverTable, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
 import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
-import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
+import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { coverTintOffFromUrl, CoverTintsHeld, type CoverTint, type CoverTintHost, drawnLevelsOf, farSolidAt, fineBricksFromUrl, propCellsFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import type { ShippedVoxelWorld } from './voxel-shipped';
@@ -266,6 +266,8 @@ export interface GamePageOptions {
    * at its start (`classifySystem`); Play passes none, so every Play reads `other` for both.
    */
   readonly system?: SystemFamilies;
+  /** Whether this build can quit itself (`ctx.app.canQuit`, the `quit` UI action). True only on the desktop shell's origin outside Play. */
+  readonly canQuit?: boolean;
   /** A test or debug start: host options, script variables, the thread mode. */
   readonly start?: { readonly options?: GameStartOptions; readonly variables?: Record<string, unknown>; readonly threads?: 'worker' | 'single' };
   /** Resolve only after the models settle, and fail the start on a hard failure; else watched in the background. */
@@ -1225,7 +1227,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
             behaviors: { rows: behaviorRows, enginePins, urls: Object.fromEntries(behaviorRows.map((r) => [r.path, o.scriptUrl(r.path)])) },
             shared: resolveTransport(globalThis as never) === 'shared',
             // Injected script variables (ctx.save from step 0), the game mode the run starts in, the player's browser and system families (an export's own; Play passes none: `other`).
-            ...(startVariables !== undefined ? { variables: startVariables } : {}), ...(o.system !== undefined ? { system: o.system } : {}),
+            ...(startVariables !== undefined ? { variables: startVariables } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}),
             ...(o.start?.options?.mode !== undefined && modeRows !== undefined ? { startMode: o.start.options.mode } : {}),
             // The stored project settings document (the runtime starts with it).
             ...(snapshot.saveSchema !== undefined ? { projectSettings: readProjectSettings(snapshot.saveSchema, browserSaveStorage() ?? undefined, o.saveNamespace) } : {}), ...(o.net !== undefined ? { net: o.net } : {}),
@@ -1339,7 +1341,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       modules: moduleIds,
       moduleSpecs: o.moduleSpecs,
       ...(physics !== undefined ? { physics } : {}),
-      ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net, linkTransport(socketTransport(), o.net.link)) } : {}), ...(o.system !== undefined ? { system: o.system } : {}),
+      ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net, linkTransport(socketTransport(), o.net.link)) } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}),
       adapter: (runtime) => {
         const a = createSceneAdapter(o.canvas, {
           runtime,
@@ -1363,7 +1365,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           splines: pageFlagOn(pageSearch(), SPLINES_URL_PARAM),
           // Occlusion culling on the setting's path unless the page pins one (?occlusion=off|hiz|pyramid, a diagnostic comparison).
           occlusion: occlusionFromUrl(pageSearch()),
-          occlusionPyramid: occlusionPyramidFromUrl(pageSearch()), lateCopies: lateCopiesFromUrl(pageSearch()), poseSkip: poseSkipFromUrl(pageSearch()),
+          occlusionPyramid: occlusionPyramidFromUrl(pageSearch()), lateCopies: lateCopiesFromUrl(pageSearch()), rowMerge: rowMergeFromUrl(pageSearch()), poseSkip: poseSkipFromUrl(pageSearch()),
           ...(o.onProblem !== undefined ? { occlusionProblem: o.onProblem, textureUnitProblem: o.onProblem, gpuErrorProblem: o.onProblem, impostorProblem: o.onProblem, partProblem: o.onProblem } : {}),
           ...(readBuffer !== undefined ? { resolveBuffer: readBuffer } : {}),
           // The project's LOD bias and hysteresis.
@@ -1371,7 +1373,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           // Static objects merged at load unless the page says ?merging=off (a diagnostic comparison).
           merging: pageFlagOn(pageSearch(), MERGING_URL_PARAM) ? 'load' : 'off',
           // The sun's static casters cached in their own shadow map unless the page says ?shadowcache=off (a diagnostic comparison).
-          shadowCache: pageFlagOn(pageSearch(), SHADOW_CACHE_URL_PARAM),
+          shadowCache: pageFlagOn(pageSearch(), SHADOW_CACHE_URL_PARAM), staticShift: staticShiftFromUrl(pageSearch()),
           // Projected decals drawn unless the page says ?decals=off (a diagnostic comparison).
           projectedDecals: pageFlagOn(pageSearch(), DECALS_URL_PARAM) && (o.onProblem !== undefined ? { onProblem: o.onProblem } : true),
           // Clipped decals too.

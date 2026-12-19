@@ -128,4 +128,6 @@ export interface RuntimeArgs {
   environmentPresets: readonly string[];
   /** The player's browser and system families (ctx.system; a start argument, frozen). */
   system: import('@thirdlight/shared').SystemFamilies;
+  /** Whether this build can quit itself (`ctx.app.canQuit`; a start argument). */
+  canQuit: boolean;
 }

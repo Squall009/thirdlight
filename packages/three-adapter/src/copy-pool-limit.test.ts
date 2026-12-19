@@ -14,7 +14,7 @@ import { InstanceOcclusion } from './occlusion-instances';
 import { COPY_FLOATS, poolCopiesLimit, RangeAllocator } from './occlusion-instances-rule';
 import { wgslRenderer } from './test-wgsl';
 
-const LAYOUT = { stride: 12, argsStride: 15, argsOther: 10, flagSelected: 32, outputField: 7 };
+const LAYOUT = { stride: 12, argsStride: 15, argsOther: 10, flagSelected: 32, flagNonIndexed: 256, outputField: 7, baseVertexField: 9, firstInstanceField: 10 };
 
 /** A cover set of `count` places with one level (its places: the copies and one list). */
 function cover(name: string, count: number): CopyRowsSource {

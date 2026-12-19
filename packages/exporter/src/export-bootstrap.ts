@@ -28,7 +28,7 @@
  *
  * Browser-only: DOM + WebGPU (without it the page says so and starts nothing).
  */
-import { classifySystem, sha256HexAsync } from '@thirdlight/shared';
+import { canQuitFromOrigin, classifySystem, sha256HexAsync } from '@thirdlight/shared';
 import { NET_DEPLOY_FILE, parseNetDeployFile } from '@thirdlight/project-model';
 import { openRuntimeContent, shippedVoxelPorts, type HostDomNode } from '@thirdlight/game-host';
 import { exportWebGpuCheck, startGamePage, type GamePageManifest } from '@thirdlight/game-host/game-page';
@@ -117,6 +117,8 @@ async function main(): Promise<void> {
       decoderBase: EXPORT_DECODER_BASE,
       // The player's browser and system families (ctx.system), read once here; only the two names go on.
       system: classifySystem(navigator.userAgent, navigator.maxTouchPoints),
+      // True only on the desktop shell's origin outside Play.
+      canQuit: canQuitFromOrigin(location.origin, false),
       // An export's rules for a typed address: wss:// only.
       ...(net !== null ? { net } : {}),
       moduleSpecs: moduleSpecs as readonly SimulationModuleSpec[],

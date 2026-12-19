@@ -102,6 +102,12 @@ export interface ShellDeps {
   /** The debug status line's document (absent: none). */
   readonly dom?: HostDom;
   readonly container?: HostDomNode;
+  /** Whether this build can quit itself (true only on the desktop shell's origin outside Play). */
+  readonly canQuit?: boolean;
+  /** Request that the host quit (called by the `quit` engine action when `canQuit` is true). */
+  readonly quit?: () => void;
+  /** Called when the `quit` engine action runs in a build that cannot quit. */
+  readonly onQuitRefused?: () => void;
   readonly log: (message: string) => void;
 }
 
@@ -351,6 +357,14 @@ export function createShellController(deps: ShellDeps): ShellController {
           return;
         case 'quitToTitle':
           toTitle();
+          return;
+        case 'quit':
+          if (deps.canQuit === true && deps.quit !== undefined) {
+            deps.quit();
+          } else {
+            deps.log('this build cannot quit: a browser page or Play');
+            deps.onQuitRefused?.();
+          }
           return;
         case 'nextScene': {
           // Deprecated (a game loads its levels with the scene API); it keeps working.

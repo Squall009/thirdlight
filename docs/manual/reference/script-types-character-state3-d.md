@@ -1,8 +1,47 @@
-# Script API types (from `SceneLoadOptions`)
+# Script API types (from `CharacterState3D`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-character-state3-d"></a>
+## `CharacterState3D`
+
+```ts
+/** The 3D player character's state (`ctx.physics.characterState`). */
+export interface CharacterState3D {
+  /** Its origin (m). */
+  readonly position: PhysicsVec3;
+  /** How fast it moved in the last step (m/s; its actual motion, collisions included). */
+  readonly velocity: PhysicsVec3;
+  /** Standing on something. */
+  readonly grounded: boolean;
+  /** What it touched: ground, a wall, its head, a slope too steep to walk. */
+  readonly contacts: { readonly ground: boolean; readonly wall: boolean; readonly head: boolean; readonly steepSlope: boolean };
+  /** The normal of what it stands on (up when in the air). */
+  readonly supportNormal: PhysicsVec3;
+  /** The object it stands on, or null. */
+  readonly groundEntityId: string | null;
+  /** Its controller is on (a script may switch it off). */
+  readonly enabled: boolean;
+  /** Climbing onto a ledge (input is ignored until it is up). */
+  readonly climbing: boolean;
+  /** It swims (in a fluid deep enough: its controller's swim depth). */
+  readonly swimming: boolean;
+  /** The way it faces, in degrees about the up axis (0: +Z). */
+  readonly facing: number;
+}
+```
+
+<a id="script-type-world-transform-options"></a>
+## `WorldTransformOptions`
+
+```ts
+/** `ctx.world.transform` options: the space the transform is read in (default `local`, to the parent). */
+export interface WorldTransformOptions {
+  space?: 'local' | 'world';
+}
+```
 
 <a id="script-type-scene-load-options"></a>
 ## `SceneLoadOptions`
@@ -1203,54 +1242,5 @@ export interface SaveResult {
   readonly reason?: string;
   /** Set when the player's storage refused it. */
   readonly code?: SaveStorageCode;
-}
-```
-
-<a id="script-type-save-storage-info"></a>
-## `SaveStorageInfo`
-
-```ts
-/**
- * The player's storage as the browser reports it (`ctx.saves.storage()`):
- * whether it keeps the game's data under disk pressure (asked for at the
- * first save), and the site's usage and quota in bytes. Null where unknown
- * (no storage manager, or not answered yet).
- */
-export interface SaveStorageInfo {
-  readonly persisted: boolean | null;
-  readonly usage: number | null;
-  readonly quota: number | null;
-}
-```
-
-<a id="script-type-asset-handle-state"></a>
-## `AssetHandleState`
-
-```ts
-/** A handle's state as a script reads it. */
-export type AssetHandleState = 'loading' | 'ready' | 'failed';
-```
-
-<a id="script-type-net-connection"></a>
-## `NetConnection`
-
-```ts
-/** A connection a script opened. */
-export interface NetConnection {
-  /** The connection's number (unique for the play). */
-  readonly id: number;
-  /** The endpoint id it was opened by. */
-  readonly endpoint: string;
-  /** 'connecting', 'open', 'closing' or 'closed'. */
-  readonly state: NetConnectionState;
-  /**
-   * Send one binary message (at most 1 MiB). Never blocks: the message leaves at the end of the step. False when
-   * the connection is not open, the message is too long, the step's sends would pass the connection's buffer
-   * (1 MiB) or the step already made 1,024 sends. `secret` marks a message a recording keeps only the length of
-   * (a password).
-   */
-  send(data: Uint8Array, options?: { readonly secret?: boolean }): boolean;
-  /** Close it (an optional code 1000 or 3000–4999 and a reason of up to 123 characters); its `close` event follows. */
-  close(code?: number, reason?: string): void;
 }
 ```

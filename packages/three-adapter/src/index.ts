@@ -300,6 +300,7 @@ export { SET_SHADOWS_URL_PARAM } from './copies-gpu';
 // An editor's edit mode drawing only the objects it edits.
 export { drawOwner, VIEW_OWNER_KEY, type IsolationDiagnostics } from './isolation-view';
 export { isStaticCaster, SHADOW_CACHE_URL_PARAM, STATIC_CASTER_KEY } from './shadow-casters';
+export { diffShadowDepths, planStaticShift, SHADOW_SHIFT_TOLERANCE_M, STATIC_SHIFT_URL_PARAM, staticShiftFromUrl, type LightBox, type StaticShiftMode, type StaticShiftPlan, type TexelRect } from './cached-shadow-shift';
 export { SCATTER_GROUP_METRES, SCATTER_URL_PARAM, type StoredScatter, type StoredScatterDiagnostics } from './stored-scatter';
 export { plantSpeciesRules, plantTileCopies, VOXEL_PLANTS_SOURCE, VoxelPlants, type PlantCellSink, type PlantLevelMask, type VoxelPlantsCounts } from './voxel-plants-draw';
 export { cutBeyondReach, modelDrawnAt, PROP_CELLS_URL_PARAM, propCellsFromUrl, stampedDrawReach, StampedDrawCut, type VoxelDrawnLevels } from './stamped-draw-cut';
@@ -413,7 +414,8 @@ export { OCCLUSION_ORACLE_KEY, type OracleResult } from './occlusion-oracle';
 export { hiddenFractions, ORACLE_KINDS, type OracleKind, type OracleShare } from './occlusion-oracle-count';
 // Occlusion culling: the page flag, the scene's switch tools read and pin, and the draws it may leave out.
 export { OCCLUSION_SWITCH_KEY, OCCLUSION_URL_PARAM, occlusionFromUrl, occlusionPyramidFromUrl, type OcclusionDiagnostics, type OcclusionSwitch } from './occlusion';
-export { LATE_COPIES_URL_PARAM, lateCopiesFromUrl, type LateCopies } from './occlusion-instances-rule';
+export { LATE_COPIES_URL_PARAM, lateCopiesFromUrl, ROW_MERGE_URL_PARAM, rowMergeFromUrl, selectCopyMergedPath, type CopyMergedPath, type LateCopies } from './occlusion-instances-rule';
+export { assertArgInstanceCount, assertArgsWithinCap, COPY_DRAW_STRIDE, CopyDrawTable, NO_COPY_ROW, STATIC_ARGS_STRIDE, type CopyDrawEntry, type CopyDrawWrite, type StaticIndirectArgs } from './copy-draw-table';
 export { POSE_SKIP_URL_PARAM, poseSkipFromUrl, PoseSeen, seenBy, SeenBy, type PoseCounts, type PoseViews } from './pose-seen';
 // A page that draws its scene itself (the voxel world page) culls through the same culler.
 export { createOcclusionFrame, type OcclusionFrame, type OcclusionFrameOptions } from './occlusion-frame';
@@ -468,4 +470,40 @@ export { createGpuTiming, measuresGpuTime, type GpuTiming } from './gpu-timing';
 export { BALLAST_MAX, BALLAST_SIZE, BALLAST_STEPS, GpuLoad, HEADROOM_LAYER, type GpuLoadClock, type GpuLoadSettings, type GpuLoadState } from './gpu-headroom';
 export { gpuPassHides, GpuPassHides, type GpuPassHide, type GpuPassKey } from './gpu-pass-hides';
 export type { GpuMeasureTargetLike } from './gpu-measure-target';
+export {
+  COPY_POOL_CHUNK_INDICES,
+  COPY_POOL_CHUNK_KEY,
+  COPY_POOL_CHUNK_VERTICES,
+  CopyGeometryChunk,
+  CopyGeometryPool,
+  CopyGeometryPools,
+  describeGeometryLayout,
+  geometryLayoutKey,
+  type CopyGeometryAttrSpec,
+  type CopyGeometryLayout,
+  type CopyGeometryPoolLease,
+  type CopyGeometryPoolOptions,
+  type CopyGeometryPoolPlacement,
+  type CopyGeometryPoolStats,
+  type CopyGeometryUploadRange,
+  type PoolIndexFormat,
+} from './copy-geometry-pool';
+export {
+  COPY_MERGED_GROUP_KEY,
+  CopyMergedDraws,
+  CopyMergedGroup,
+  SHARED_ORIGIN_WORLD_KEY,
+  copyMergedGroupKeyOf,
+  copyRowOcclusionRole,
+  copyRowShadowClass,
+  copyRowWorldKey,
+  isCopyRowMergeEligible,
+  type CopyMergedArgsLayout,
+  type CopyMergedCollectOptions,
+  type CopyMergedGroupKey,
+  type CopyMergedPass,
+  type CopyMergedPassContext,
+  type CopyOcclusionRole,
+  type CopyShadowClass,
+} from './copy-merged-draws';
 export type { LevelCopyRenderer } from './region-texture';

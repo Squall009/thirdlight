@@ -40,6 +40,7 @@ import type {
   BehaviorSpawnControl,
   BehaviorTimeline,
   BehaviorUi,
+  BehaviorApp,
   DebugCommandOptions,
   SimulationPhase,
 } from './types';
@@ -93,6 +94,8 @@ export interface ScriptContextParts {
   readonly voxels: RuntimeVoxels;
   /** The player's browser and system families (`ctx.system`, frozen; a start argument, never simulation state). */
   readonly system: SystemFamilies;
+  /** Whether this build can quit itself and the quit request (`ctx.app`, frozen). */
+  readonly app: BehaviorApp;
 }
 
 /**
@@ -207,6 +210,7 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   fields['stats'] = { get: () => p.net.statsWith(p.engineStats.now()), enumerable: true };
   fields['display'] = { value: p.loop.display, enumerable: true };
   fields['system'] = { value: p.system, enumerable: true };
+  fields['app'] = { value: p.app, enumerable: true };
   fields['lighting'] = { value: p.engineStats.lighting, enumerable: true };
   // Conversations (ctx.dialogue; calls apply at the end of the step).
   fields['dialogue'] = { value: p.dialogue.api, enumerable: true };

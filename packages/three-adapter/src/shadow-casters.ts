@@ -294,6 +294,39 @@ export class StaticShadowRevision {
     this.hold(false);
   }
 
+  /**
+   * The static map shifted across the light: drop only kept changes and waiting
+   * arrivals that lie wholly inside the newly drawn strips. Holds and every
+   * other kept change or arrival stay untouched for the next whole drawing.
+   */
+  mapShifted(inStrips: ChangeReach): void {
+    let kept = 0;
+    for (let i = 0; i < this.used; i += 1) {
+      const box = this.boxed[i] === true ? this.boxes[i]! : null;
+      if (inStrips(this.spheres[i]!, box)) continue;
+      this.keep(i, kept);
+      kept += 1;
+    }
+    this.used = kept;
+    let keptArrivals = 0;
+    const a = this.arrivals;
+    for (let i = 0; i < a.length; i += 4) {
+      const x = a[i]!;
+      const y = a[i + 1]!;
+      const z = a[i + 2]!;
+      const r = a[i + 3]!;
+      if (inStrips(scratchSphere.set(scratchCentre.set(x, y, z), r), null)) continue;
+      if (keptArrivals !== i) {
+        a[keptArrivals] = x;
+        a[keptArrivals + 1] = y;
+        a[keptArrivals + 2] = z;
+        a[keptArrivals + 3] = r;
+      }
+      keptArrivals += 4;
+    }
+    a.length = keptArrivals;
+  }
+
   /** A change anywhere. */
   bump(): void {
     this.value += 1;

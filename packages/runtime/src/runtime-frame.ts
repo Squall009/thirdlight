@@ -23,6 +23,8 @@ export interface FrameHost {
   timeScale(): number | null;
   /** The frame is done (`onFrame`). */
   frameDone(): void;
+  /** True once a quit request has latched: the step that asked finishes and no later step runs. */
+  latched?(): boolean;
 }
 
 export class FrameDriver {
@@ -91,6 +93,7 @@ export class FrameDriver {
       this.settleSteps = this.settleStepCount;
       for (let i = 0; i < this.settleStepCount; i += 1) {
         if (!host.prerollStep()) return; // failed
+        if (host.latched?.() === true) break;
       }
       clock.anchorAt(t, sim.simTime);
       host.frameDone();
@@ -111,7 +114,7 @@ export class FrameDriver {
     if (this.debugHold) {
       // Held by the debugger — no steps (and nothing applied at the
       // boundary) except the single steps it allowed; the clock resumes from here.
-      if (this.debugSteps > 0) {
+      if (this.debugSteps > 0 && host.latched?.() !== true) {
         this.debugSteps -= 1;
         if (!host.step()) return;
         this.stepObserver?.(sim.stepIndex);
@@ -130,6 +133,11 @@ export class FrameDriver {
       host.frameDone();
       return;
     }
+    if (host.latched?.() === true) {
+      clock.anchorAt(t, sim.simTime);
+      host.frameDone();
+      return;
+    }
     // The game mode's time scale — fewer or more fixed steps per wall second, each
     // step unchanged (1 without modes: exactly the arithmetic before).
     const due = clock.due(elapsed, sim.simTime, sim.dt, catchUpSeconds);
@@ -138,6 +146,10 @@ export class FrameDriver {
       // A fail-stop (or a plain step's 3D physics fail-stop): no further frame/onFrame.
       if (!host.step()) return;
       this.stepObserver?.(sim.stepIndex);
+      if (host.latched?.() === true) {
+        held = true;
+        break;
+      }
       // An observer that held the simulation (an input exercise with `hold`) stops the frame's steps right there.
       if (this.debugHold) {
         this.debugSteps = 0;

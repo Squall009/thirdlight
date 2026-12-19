@@ -83,6 +83,7 @@ import type {
   BehaviorUi,
   BehaviorStats,
   BehaviorDisplay,
+  BehaviorApp,
   BehaviorLighting,
   BehaviorDialogue,
   BehaviorModes,
@@ -119,6 +120,7 @@ import type {
   DebugCommandArgs,
   DebugCommandOptions,
 } from './types';
+import { NO_QUIT_APP } from './app-control';
 import { isPlainObject, SYSTEM_UNKNOWN, type SystemFamilies } from '@thirdlight/shared';
 
 /**
@@ -336,6 +338,11 @@ export interface BehaviorContext {
    * headless run reads `'other'` for both, an exported game the player's own. A replay reads what its recording ran on.
    */
   readonly system: SystemFamilies;
+  /**
+   * Whether this build can quit itself (`canQuit`: true only in a desktop build outside Play) and `quit()` to
+   * request closing after this step finishes and pending saves settle.
+   */
+  readonly app: BehaviorApp;
   /**
    * The lighting on this device: the quality level's lighting tier, whether it runs live, whether it has
    * settled, and `justSettled` in the step after it settled. Measured by the page, not simulation state.
@@ -1069,7 +1076,7 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         if (src.ui !== undefined) fields['ui'] = { value: src.ui, enumerable: true };
         if ('stats' in src) fields['stats'] = { get: () => src.stats, enumerable: true };
         if (src.display !== undefined) fields['display'] = { value: src.display, enumerable: true }; // the frame-rate cap (presentation: the page paces its frames by it)
-        fields['system'] = { value: src.system ?? SYSTEM_UNKNOWN, enumerable: true }; // the player's browser and system families (a start argument; `other` where the host gave none)
+        fields['system'] = { value: src.system ?? SYSTEM_UNKNOWN, enumerable: true }; fields['app'] = { value: src.app ?? NO_QUIT_APP, enumerable: true }; // start arguments (default: unknown / no quit)
         // The lighting drawn (presentation, as the stats).
         if (src.lighting !== undefined) fields['lighting'] = { value: src.lighting, enumerable: true };
         // Conversations (run by the engine at the end of the step).

@@ -190,6 +190,11 @@ export interface BehaviorContext {
    */
   readonly system: SystemFamilies;
   /**
+   * Whether this build can quit itself (`canQuit`: true only in a desktop build outside Play) and `quit()` to
+   * request closing after this step finishes and pending saves settle.
+   */
+  readonly app: BehaviorApp;
+  /**
    * The lighting on this device: the quality level's lighting tier, whether it runs live, whether it has
    * settled, and `justSettled` in the step after it settled. Measured by the page, not simulation state.
    */

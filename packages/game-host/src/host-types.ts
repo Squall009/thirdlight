@@ -40,6 +40,9 @@ import type { ShellConfigLike, ShellObservation } from './shell';
 
 export const GAME_HOST_API_VERSION = 1;
 
+/** How long a quit waits for pending save writes before closing the window anyway (ms). */
+export const QUIT_SAVE_WAIT_MS = 1500;
+
 /** The bounded game-control actions (`replay`: restart the game). */
 export type GameControlAction = 'replay' | 'mute' | 'unmute' | 'clearSave';
 export const GAME_CONTROL_ACTIONS: readonly GameControlAction[] = Object.freeze([
@@ -450,6 +453,13 @@ export interface GameHostConfig {
    * a worker gets them in its init). Absent: `other` for both.
    */
   readonly system?: import('@thirdlight/shared').SystemFamilies;
+  /**
+   * Whether this build can quit itself (`ctx.app.canQuit`, the `quit` UI engine action). True only on the desktop
+   * shell's origin outside Play. Absent: false.
+   */
+  readonly canQuit?: boolean;
+  /** Close the host window on quit (default: `window.close()` when present; tests inject a spy). */
+  readonly closeWindow?: () => void;
   /** A test/debug start (see `GameStartOptions`). */
   readonly start?: GameStartOptions;
   /**
@@ -536,6 +546,10 @@ export interface GameHost {
   frameStats?(): BehaviorStats | null;
   /** The frame watchdog: frames that took seconds or stopped coming, and the phase each was in. */
   watchdog?(): import('./frame-watchdog').FrameWatchdogDiagnostics;
+  /** Request that the host quit (in a desktop build outside Play); returns `cannot_quit` elsewhere. */
+  quit?(): GameControlResult;
+  /** Quit diagnostics: refused quit requests and save-wait timeouts. */
+  app?(): { readonly quitRefused: number; readonly quitSaveTimeouts: number };
   /** The page's frame profile (page-profile.ts): every thread's recent frames, counters, the tier's budget, spikes (`after`: only what arrived since that cursor). */
   profile?(after?: import('./page-profile').ProfileCursor): import('./page-profile').ProfileReport;
   /** Starts the page's GPU measurement per pass category (gpu-measure.ts; a minute or two, the GPU loaded past its cap) unless one runs; its state. */

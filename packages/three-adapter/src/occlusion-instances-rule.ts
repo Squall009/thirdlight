@@ -40,6 +40,7 @@
  * ever keeps a copy.
  */
 import { occludeeClassOf, OCCLUSION_MIN_TRIANGLES } from '@thirdlight/runtime';
+import { pageFlagOn } from '@thirdlight/shared';
 
 import { INSTANCE_MATRIX_FLOATS } from './attribute-instancing';
 import { farNdcDepthCpu } from './far-depth';
@@ -210,6 +211,27 @@ export const LATE_COPIES_URL_PARAM = 'lateCopies';
 export function lateCopiesFromUrl(search: string): LateCopies {
   const v = new URLSearchParams(search).get(LATE_COPIES_URL_PARAM);
   return v === 'same' || v === 'tight' ? v : 'next';
+}
+
+/**
+ * How copy rows find their per-draw table entry: `first-instance` reads
+ * `rangeToRow[instance_index]` (requires the WebGPU `indirect-first-instance`
+ * feature); `per-row` draws one render object per row whose only per-object
+ * value is its row index, reading the same per-draw table.
+ */
+export type CopyMergedPath = 'first-instance' | 'per-row';
+
+/** Page flag that forces the per-row path (`?rowMerge=off`; on by default). */
+export const ROW_MERGE_URL_PARAM = 'rowMerge';
+
+/** Whether the page's query string leaves row merging enabled (default true). */
+export function rowMergeFromUrl(search: string): boolean {
+  return pageFlagOn(search, ROW_MERGE_URL_PARAM);
+}
+
+/** Choose the copy-row lookup path once from the device feature and page flag. */
+export function selectCopyMergedPath(deviceHasFirstInstance: boolean, allowMerge: boolean): CopyMergedPath {
+  return deviceHasFirstInstance && allowMerge ? 'first-instance' : 'per-row';
 }
 
 /** A camera move longer than this since the last frame (m) is a cut: every copy is drawn in the first pass. */

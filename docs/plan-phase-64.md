@@ -1,7 +1,6 @@
 # Plan — phase 64: quit, fewer set draws, static map steps
 
-**Status: PROPOSED 2026-12-18. The independent reviewer approved it with changes (the verdict below, binding); waits
-for the owner's approval.** Written from a
+**Status: APPROVED 2026-12-19 (all five §8 defaults). The independent reviewer approved it with changes (the verdict below, binding).** Written from a
 read of `main` at `903916d6e` (phase 63 merged and deployed). The order is the owner's (2026-12-18): U15 first, then fix 5
 (D1751, D1700), then D1704's step design. Built on branch `phase-64`. Lean run (owner 2026-12-10): one
 `tools/gate.sh check` before the merge; no close review, acceptance page, pictures or perf rounds. Every test and bench
@@ -383,19 +382,172 @@ table for both paths (§3, 64.2–64.5); one clear, the map's own camera, the re
 
 | Item | State |
 |---|---|
-| 64.0 | not started |
-| 64.1 | not started |
-| 64.2 | not started |
-| 64.3 | not started |
-| 64.4 | not started |
-| 64.5 | not started |
-| 64.6 | not started |
-| 64.7 | not started |
-| 64.8 | not started |
+| 64.0 | done — three 0.187.0 latest (no update), D1800–D1849 reserved, Iris Xe offers `indirect-first-instance`, 49G free |
+| 64.1 | done — `window.close()` exits 0 under Xvfb (no preload), `ctx.app`, `quit` action/MCP, latch, `idle({ withoutPicture })`, strict IDB; canvas click & Deck pad unverified |
+| 64.2 | done — `copy-geometry-pool.ts` chunked pools keyed by material+layout, refcounted single placements, free-list reuse, empty-chunk disposal, `poolBytes`/`poolFree`/`poolChunks` on `copyRows` |
+| 64.3 | done — `copy-draw-table.ts` per-draw table (`rDraws`), `rangeToRow` + `RangeAllocator`, static indirect args, clamped `firstInstance`/`baseVertex`/`firstIndex` kernels, `first-instance`/`per-row` paths, `rowMerge` page flag |
+| 64.4 | done — `copy-merged-draws.ts` merged groups (full key, opt-outs, refilled `indirectOffset` arrays, `instanceCount >= 1`), pool leases wired into `copy-rows.ts`, `TwoPassFrame` hand-off, `mergedDraws`/`offsetsIssued` |
+| 64.5 | done — merged refresh rules, both shadow maps + atlas `other` pass, reader audits (picking/surface cache/decals/cover/scene assets), warmer keys, wind-mark pool relocation, docs (`voxel-engine.md` §6.6, checklist); GPU render unverified until 64.6 |
+| 64.6 | done — `rowMerge` on vs off alternated on `garner@r4058`: first render −2.23 ms (9.87 vs 12.10), static map −1.63 ms, page own −1.75 ms; pool 1 chunk / 2.88 MB; 639 groups / 795 rows |
+| 64.7 | done — `cached-shadow-shift.ts` + ping-pong `CachedShadowNode` shift in one `updateShadow` (1 clear, scissored strips, kept records, `mapShifted`), `staticShift=off\|check`, docs & checklist; fixed `frame.scene`/`frame.camera` restore + `worldBoxOf` on `InstancedBufferGeometry`/unculled meshes; `inStrip: 0`, A/B −0.50 ms `pageOwn` (`on` 20.75 vs `off` 21.25), `D1800` open (`aSky` overlap `shiftRunOff: 161`) |
+| 64.8 | done — low after pair (`new` vs `rowMerge=off&staticShift=off`) + medium walk (unverified on target hardware); `D1700`/`D1704`/`D1751` narrowed, `D1800` logged; TOP U15 answer in `docs/requests/top-reborn-client-2026-12-19.md` |
 
 ## 11. Results
 
-None yet.
+### 64.0 Opening (2026-12-19)
+
+- **three.js check:** `npm view three version` reports `0.187.0` (matches pin; no newer release to assess, no update).
+  r187 (`WebGPUBackend.js`) requests every `GPUFeatureName` the adapter reports, including `'indirect-first-instance'`
+  (`GPUFeatureName.IndirectFirstInstance`).
+- **Host GPU probe (Chromium WebGPU, localhost):** `vendor: "intel"`, `architecture: "gen-12lp"` (Iris Xe);
+  `adapter.features.has('indirect-first-instance') === true`, `device.features.has('indirect-first-instance') === true`.
+  (Also lists `chromium-experimental-multi-draw-indirect`, not used by this plan.)
+- **Audit block:** `D1800–D1849` reserved for branch `phase-64`.
+- **Owner decisions (§8):** all five defaults approved and logged in `docs/decisions/owner-decisions.md`.
+- **Disk:** `df -h /` showed 50G free before worktree setup, 49G free before build.
+
+### 64.1 U15: quit (2026-12-19)
+
+- **Shell exit path (R2, proven first under Xvfb):** Electron 45.7.0 loaded `tlgame://game/index.html` with `contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true` (no preload, no IPC). `window.close()` closed the window in ~1 ms, firing `win-closed` → `window-all-closed` → `app.quit()` → `before-quit` storage flush, exiting 0. Preload fallback (R2b) was not needed.
+- **Built:** `GAME_SCHEME`/`GAME_HOST`/`GAME_ORIGIN`/`GAME_URL`/`canQuitFromOrigin` in `@thirdlight/shared` (imported by `desktop-shell` and exporter); `quit` in `UI_ENGINE_ACTIONS` (not deprecated) and `GAME_CONTROL_COMMANDS` (refused with `cannot_quit` in Play); `AppControl` + `ctx.app` (`canQuit`, `quit()`) and runtime latch in `@thirdlight/runtime`; `FrameState.quitReq` and `FrameMirror.quitReq` for worker simulations; `idle({ withoutPicture })` and strict durability (`{ durability: 'strict' }`) on readwrite IndexedDB transactions in `project-saves.ts`; `QUIT_SAVE_WAIT_MS` (1500 ms) and `createQuitController` in `game-host` (`quit()`, `app()` returning `{ quitRefused, quitSaveTimeouts }`, exposed in Play diagnostics); `shell.ts` `case 'quit':`; regenerated behavior API typings and manual reference docs; updated `docs/manual/guides/desktop-export.md` and `docs/manual/features/gameplay.md`.
+- **Unit tests:** `game-origin.test.ts` (2), `policy.test.ts` (6), `ui-documents.test.ts` (16), `app-control.test.ts` (3), `shell.test.ts` (12), `project-saves.test.ts` (11), `quit.test.ts` (4) — 54/54 passed.
+- **Xvfb acceptance (real built `packages/desktop-shell/dist/shell/main.cjs`, external JS matching CSP, no WebGPU):**
+  - Button click → `window.close()` (5 runs): all exit 0; total 217–246 ms; request-to-exit **19–30 ms**.
+  - Strict IDB save + `localStorage` + `window.close()` (5 sequential runs + launch 6 verify): all exit 0; total 172–220 ms; request-to-exit **23–29 ms**; launch 6 read back `{"run":5,"marker":"marker-5"}` and `localStorage` `saved_run=5` (`VERIFY_PERSIST ok=true`).
+  - Unverified: triggering the `quit` button through a WebGPU-rendered game canvas (Xvfb on this host has no WebGPU), Windows exit path, and Steam Deck pad A press.
+
+### 64.2 Fix 5: pools (2026-12-19)
+
+- **Built:** `packages/three-adapter/src/copy-geometry-pool.ts` (`COPY_POOL_CHUNK_VERTICES` 65536, `COPY_POOL_CHUNK_INDICES` 196608, `COPY_POOL_CHUNK_KEY`, `describeGeometryLayout`, `geometryLayoutKey`, `CopyGeometryChunk`, `CopyGeometryPool`, `CopyGeometryPools`), exported from `@thirdlight/three-adapter`.
+  - Pools keyed by material instance and canonical layout (sorted attributes, typed array kinds, item sizes, `normalized`, aliasing so `tlCopyRows` / `tlWindStill` reuse `position`'s buffer without duplicating bytes, and index format `none` / `uint16` / `uint32`).
+  - Reuses `RangeAllocator` with fixed chunk limits for coalescing vertex and index free lists; oversized meshes take a dedicated chunk sized to themselves; empty chunks dispose their `BufferGeometry` and are removed from their pool (empty pools removed).
+  - Reference-counted leases return `{ firstIndex, indexCount, baseVertex, vertexCount, vertexOffset, indexOffset, indexed, release() }`; each unique geometry is placed once per pool; only the new mesh's vertex/index sub-ranges are copied and queued for upload (`addUpdateRange` + `flushUploads(writer)` hook ready for WebGPU `queue.writeBuffer`), never re-uploading earlier chunks on growth.
+  - Wired `CopyRowsTable.geometryPools`, `poolBytes`/`poolFree`/`poolChunks` on `CopyRowsDiagnostics` (disposed with `CopyRowsTable`), and optional forwarding on `ProfileCopyRows` (`packages/game-host/src/page-profile.ts`). Rendering path stays unchanged until 64.3/64.4 switch rows onto the pools, so no unused chunk buffers are allocated eagerly.
+- **Unit tests:** `copy-geometry-pool.test.ts` (7), `copy-rows.test.ts` (12), `copy-share.test.ts` (13), `page-profile.test.ts` (9) — 41/41 passed. Caught and fixed a typo (`slice.indexOffset` → `alloc.indexOffset`) on the first run.
+- **Build & lint:** `npm run build` (typecheck, history-comments, check-deps, check-docs, check-size, check-boundaries, check-redefinitions, check-role-traits, 15 bundles) and `npm run lint` passed.
+- **Left for 64.3–64.5:** per-draw table with row ranges, `firstInstance`/`baseVertex`/`firstIndex` in indirect arguments, static argument sets, merged render objects, automatic leasing in `CopyRowsTable.adopt`/`forget`, `flushUploads` wired to WebGPU `queue.writeBuffer`, and wind-mark pool relocation.
+
+### 64.3 Fix 5: the per-draw table (2026-12-19)
+
+- **Built:** `packages/three-adapter/src/copy-draw-table.ts` (`CopyDrawTable`, `WrittenSpans`, `NO_COPY_ROW`, `COPY_DRAW_STRIDE` 28, `STATIC_ARGS_STRIDE` 5, `assertArgInstanceCount`, `assertArgsWithinCap`), exported from `@thirdlight/three-adapter`.
+  - Moved every per-row uniform out of `copy-rows-draw.ts` into the per-draw storage table (`listBase`, `cap`, `copiesFirst`, `state`, `output`, `level`, `rangeStart`, `flags`, `bend`, `shrinkReach`, `local[16]`, `firstIndex`, `baseVertex`), written where/when each value changes (never in a draw hook); `uMode` and `uUseList` stay pass-level values.
+  - Shared `RangeAllocator` range space assigns each row its own non-overlapping range of `cap` places (so two meshes of one level in one material get distinct ranges), mapped in `rangeToRow` (`u32`) and cleared to `NO_COPY_ROW` on release; freed row indices are reused.
+  - Static indirect argument set per row (`staticArgs`, indexed by `tableIndex`) kept beside the table so static-only sets have `instanceCount = cap` (0 while unplaced) with no row in the frame's table; CPU writes assert `instanceCount <= cap`.
+  - Extended `SelectTableLayout` (`flagNonIndexed`, `baseVertexField`, `firstInstanceField`) and `TABLE_STRIDE` slots 9–10 (`ROW_BASE_VERTEX`, `ROW_FIRST_INSTANCE`); `copy-rows-select.ts` `rows` and `occlusion-instances.ts` `early`/`late` kernels clamp `instanceCount <= cap` and write indexed vs non-indexed `firstIndex`/`baseVertex`/`firstInstance` (`0` on `per-row`).
+  - `mergedPath` (`'first-instance' | 'per-row'`) selected once from `device.features.has('indirect-first-instance')` and `?rowMerge=off` (`rowMerge` added to `SHELL_PAGE_FLAGS`, `rowMergeFromUrl`/`selectCopyMergedPath` in `@thirdlight/three-adapter`, wired through `game-page.ts` → `adapter.ts` → `occlusion.ts` → `occlusion-instances.ts`); both paths read the exact same per-draw table (`first-instance` reads `rangeToRow[instance_index]`, zero per-row uniforms; `per-row` uses one `uRow` uniform). Exposed `copyRows.mergedPath` on `CopyRowsDiagnostics` and `ProfileCopyRows`.
+  - Reused `WrittenSpans` from `copy-draw-table.ts` in `copy-rows.ts`; extracted module-level helpers in `copy-rows.ts` and `occlusion-instances.ts` so both classes stay within the 80-member size limit.
+- **Unit tests:** `copy-draw-table.test.ts` (7), `copy-rows.test.ts` (12), `copy-geometry-pool.test.ts` (7), `copy-pool-limit.test.ts` (5), `copy-share.test.ts` (13), `occlusion-late-copies.test.ts` (3), `voxel-cover.test.ts` (8), `voxel-plants-draw.test.ts` (7), `cover-first-draw.test.ts` (3), `switches.test.ts` (8), `page-profile.test.ts` (9) — 82/82 passed (re-ran `copy-draw-table.test.ts` + `copy-rows.test.ts` 19/19 after size refactor and `rows` kernel WGSL check).
+- **Build & lint:** `npm run build` (all typechecks, history-comments, check-deps, check-docs, check-size, check-boundaries, check-redefinitions, check-role-traits, 15 bundles) and `npm run lint` passed.
+- **Left for 64.4–64.5:** merging render objects per group via `setIndirect(buffer, offsets[])`, wiring `CopyGeometryPools` leases into `firstIndex`/`baseVertex` on `CopyRow` and `flushUploads`, and updating refresh/shadow/picking/warmer/wind readers for merged draws.
+
+### 64.4 Fix 5: merged render objects (2026-12-19)
+
+- **Built:** `packages/three-adapter/src/copy-merged-draws.ts` (`COPY_MERGED_GROUP_KEY`, `SHARED_ORIGIN_WORLD_KEY`, `CopyMergedGroup`, `CopyMergedDraws`, `copyRowWorldKey`, `copyRowShadowClass`, `copyRowOcclusionRole`, `isCopyRowMergeEligible`, `copyMergedGroupKeyOf`), exported from `@thirdlight/three-adapter`.
+  - Complete group key covering material instance (`materialId` + `uuid`), canonical vertex layout (`chunk.layout.key`), pool chunk (`chunk.id`), world frame (`'origin'` for identity model shares so different models merge; per-`Matrix4` id for own sets and moved shares), occlusion role (`first` / `both` / `second`), shadow class (`static` / `moving` / `none`), `nearShadow`, `receiveShadow`, `layers.mask`, `material.side`, and `renderOrder`.
+  - Opt-outs stay individual render objects: multi-material meshes, transparent materials, paint streams (`PAINT_STREAM_KEY` / `PAINT_COPIES_KEY`), rows reading a depth pyramid (`row.depth !== null`), and unpooled rows. In `per-row` mode (`rowMerge=off` or lacking `indirect-first-instance`), zero merged groups are created or handed.
+  - Each `CopyMergedGroup` owns one `THREE.Mesh` on a lightweight `THREE.InstancedBufferGeometry` wrapper sharing the pool chunk's attributes/index plus `COPY_ROWS_ATTRIBUTE`, keeps `geometry.instanceCount >= 1`, binds pass-level `uMode` / `uUseList`, and refills its kept `offsets.{first,second,other,static}` arrays in place (never reallocated). Empty groups are never handed to three; `takeForPass` handles `first`, `second`, `other`, and `static` (`staticArgsBuffer`, `mode = 1`).
+  - Wired `CopyGeometryPools` leases into `CopyRowsTable.makeOutputs` on the `first-instance` path (populating `firstIndex`/`baseVertex`/`indexCount`/`indexed`, handling non-indexed `firstVertex = vertexOffset`), releasing leases in `freeOutputDrawRows`, and draining pending upload records in `list()` while keeping `addUpdateRange` + `needsUpdate` intact for three's WebGPU sub-range `queue.writeBuffer` uploads (never re-uploading earlier chunks on growth).
+  - Wired `InstanceOcclusion.mergedDraws` (extracted `makeOcclusionPools` to keep `InstanceOcclusion` at 79 members; `CopyRowsTable` kept at 80 members) and `TwoPassFrame` (`beginPass` + `takeForPass` for `first`/`second`), leaving lifted rows (`lateCopies='next'`) unchanged. Exposed `copyRows.mergedDraws` and `copyRows.offsetsIssued` on `InstanceOcclusionDiagnostics` and forwarded both on `ProfileCopyRows` (`packages/game-host/src/page-profile.ts`).
+  - Added `copy-rows-draw.ts` to the `builder.object` row in `docs/three-upgrade-checklist.md` §1 (no new private three.js members added).
+- **Unit tests:** `copy-merged-draws.test.ts` (9), `copy-draw-table.test.ts` (7), `copy-geometry-pool.test.ts` (7), `copy-rows.test.ts` (12), `copy-share.test.ts` (13), `occlusion-late-copies.test.ts` (3), `page-profile.test.ts` (9), `tools/three-hooks.test.mjs` (3) — 63/63 passed.
+- **Build & lint:** `npm run build` (all typechecks, history-comments, check-deps, check-docs, check-size, check-boundaries, check-redefinitions, check-role-traits, 15 bundles) and `npm run lint` passed.
+- **Left for 64.5:** refresh rule on merged groups (FULL only on program-input changes / pool chunk replacement, not row join/leave), shadow-map pass integration (`shadow source`, static reach test, `withEmptyInstanceDraws`), other-camera pass integration (probes, captures, bakes), picking/surface-cache/decal/editor-scene-assets reading the table, warmer keys for merged draws, wind-mark pool relocation, and `voxel-engine.md` §6 row 6 update.
+
+### 64.5 Fix 5: integration (2026-12-19)
+
+- **Built:**
+  - **Refresh rules (`copy-rows-draw.ts`, `copy-merged-draws.ts`):** moved `COPY_MERGED_GROUP_KEY` ownership to `copy-rows-draw.ts` (re-exported by `copy-merged-draws.ts`); `refreshOnRowChange` explicitly pins `tableIndex = -1` on merged group draws so row joins/leaves (and `draws.version` bumps) never trigger FULL, while bound storage-buffer replacements, pass flag changes, or geometry/material changes (via `static-draws.ts`) trigger one FULL.
+  - **Both shadow maps & other cameras (`cached-shadow.ts`, `shadow-atlas-draw.ts`, `copy-merged-draws.ts`, `copy-rows.ts`):** added optional `isRowListed` predicate to `CopyMergedDraws.beginPass`; `PassShadowNode.draw` routes static shadow passes via `beginPass('static', ...)` inside `withEmptyInstanceDraws` (filtering by visibility, `castShadow`, `isStaticCaster`, caster mask, and `staticReach`, and setting `r.firstPass = firstPass(r.mesh)` on `extraStaticRows` so `staticOnly` rows merge into the same group as their material's view rows!) and dynamic passes via `beginPass('other', ...)` (omitting held static rows while recording every drawn/suppressed static row in `drawnWith`); both route merged draws through `withShadowSources`. `AtlasTarget.draw` (`shadow-atlas-draw.ts`) routes tile passes through `beginPass('other', ...)` filtered by light-layer mask.
+  - **Opt-out & bounds safety (`copy-rows.ts`, `copy-merged-draws.ts`):** skipped pool lease allocation for transparent, paint-stream, and custom `DECAL_LAYERS_KEY` rows so unmerged rows keep their own geometry's `firstIndex`/`baseVertex`; marked `CopyMergedGroup.mesh` with `INSTANCE_SET_KEY = true`, `raycast = () => undefined`, and member-derived `syncBounds()` so decal reach classifies groups as `'instances'` and never bounds raw pool chunk buffers.
+  - **Program warmer (`program-warmer.ts`):** `programKeyOf` and `shadowKeyOf` key merged/pooled copy-row draws by `(material/shadowSource, layoutKey, mergedPath)`, building one program per group key instead of one per row.
+  - **Wind-mark relocation (`copy-rows.ts`, `occlusion-instances.ts`, `copies-gpu.ts`, `copy-share.ts`, `cover-rows.ts`):** added `CopyRowsTable.relocateRowPool` (exposed on `occ.copySets`; freed a class member via module-level `disposeCopyKernels` to stay at 80 members) and automatic `WIND_STILL_ATTRIBUTE` mismatch checks in `list()` plus immediate calls from `syncWind` when `syncWindStill` flips. Releases the old lease (disposing empty chunks), acquires the new layout's pool lease, updates `firstIndex`/`baseVertex`/`indexCount`/`indexed` in `CopyDrawTable`, and lets `CopyMergedDraws.sync()` move the row to the new layout's group.
+  - **Motion vectors:** verified `CopyMergedGroup.syncWorld()` keeps identity for origin shares and `this.world` for own-world sets; `rowsPlacement` keeps `positionPrevious` stationary.
+  - **Docs (R10):** updated `docs/architecture/voxel-engine.md` §6 row 6 and `docs/three-upgrade-checklist.md` (`observer-refresh.ts`/`static-draws.ts` and `cached-shadow.ts` rows).
+- **Readers audited:**
+  - Picking (`copies-gpu.ts`, `copy-share.ts`): raycasts hit original sets/shares, never `CopyMergedGroup.mesh` (which now also sets `raycast = () => undefined`).
+  - Surface cache (`adapter-surface-cache.ts`): reads entity docs/`staticScopes` only and skips `INSTANCE_SET_KEY` meshes; safe.
+  - Decal projectors / reach (`decal-projectors.ts`, `decal-reach.ts`, `projected-decals.ts`): found missing `INSTANCE_SET_KEY` and missing `boundingSphere` (which would call `computeBoundingSphere()` over raw pool chunk vertices) plus custom `DECAL_LAYERS_KEY` mismatch; fixed all three.
+  - Cover rows (`cover-rows.ts`): already wired `mergedPath`, `draws`/`rangeToRow`, own-world `sharedWorld = false`; added `relocateRowPool` call on wind flip.
+  - Editor scene assets (`packages/editor/src/viewport/scene-assets.ts`): asset/material/model loader only, never reads copy rows from render objects; safe.
+- **Unit tests:** `copy-merged-integration.test.ts` (6), `copy-merged-draws.test.ts` (9), `copy-draw-table.test.ts` (7), `copy-rows.test.ts` (12), `copy-geometry-pool.test.ts` (7), `static-draws.test.ts`, `set-shadow-warm.test.ts`, `set-static-shadow.test.ts` (7), `cover-first-draw.test.ts`, `copy-share.test.ts` (13), `occlusion-late-copies.test.ts`, `observer-refresh.test.ts` (1), `tools/three-hooks.test.mjs` (3) — 84/84 passed (re-ran `copy-merged-integration.test.ts` + `copy-rows.test.ts` + `tools/three-hooks.test.mjs` 21/21 after fixing `extraStaticRows` `firstPass` and refresh test `RenderObjectRefreshType.SHARED`).
+- **Build & lint:** `npm run build` (all typechecks, history-comments, check-deps, check-docs, check-size, check-boundaries, check-redefinitions, check-role-traits, 15 bundles) and `npm run lint` passed.
+- **Unverified / left for 64.6:** live GPU frame rendering/timing A/B (`rowMerge` on vs off in Chromium on Iris Xe), end-to-end shadow/decal visual output in browser.
+
+### 64.6 Bench regression fixes (2026-12-19)
+
+- **Root causes found on real Iris Xe `garner@r4058` `town-walk` (`rowmerge-on-1.json`, `rowmerge-off-1.json` vs `p63/after-new-1.json`):**
+  - **2.49 GB geometry pool explosion (`poolChunks: 865`, `poolBytes: 2,494,300,160`, 99.98% free):** `CopyGeometryPools` keyed pools by `material.uuid + ':' + layout.key` even though vertex/index buffers hold no material state; every distinct material allocated its own 2.88 MB fixed chunk. Fixed by keying `CopyGeometryPool` and `CopyGeometryPools` by **`layout.key` only** (groups with different materials share chunk buffers via independent `CopyMergedGroup.geometry` wrappers whose `dispose()` uses `disposeSharingGeometry`). Updated `copy-geometry-pool.test.ts` from 4 pools (2 materials × 2 layouts) to **2 pools (2 layouts)**.
+  - **`copyRows.bytes` 71,680 → 866,304 (+794,624 bytes):** exact sum of `drawsU32` (2048 × 28 × 4 = 229,376) + `staticU32` (2048 × 5 × 4 = 40,960) + `rangeU32` (131,072 × 4 = 524,288). On `per-row` (`rowMerge=off`), `rangeToRow` is never read by shaders yet was allocated, grown, filled, and uploaded; `CopyDrawTable` now keeps a 4-word placeholder on `per-row` (saving 524 KB).
+  - **Steady-frame `draws` upload thrash (`draw submit` 0.12 → 0.45 ms, `lod` +1.32 ms on `off`):** `CopyRowsTable.list()` cleared `o.index = -1` and then `place()` called `syncDrawRow()` (writing `DRAW_OUTPUT = 0`), then `list()` set `o.index = o.slot` and called `syncDrawRow()` again (writing `DRAW_OUTPUT = slot`), dirtying every row every frame and forcing full `tl-copy-draws` uploads. Fixed by updating `row.copies`/`row.stateAt` directly in `place()` (also dropping the `[...sel.levels, sel.ungrouped, sel.near]` allocation) and calling `syncDrawRow()` once after `o.index = o.slot` is set (and syncing unlisted shares once); removed per-call closures in `CopyDrawTable.writeRow`/`writeStaticArgs` and fast-pathed `CopyGeometryPools.flushUploads` when no uploads are pending.
+  - **`lod` +4.15 ms / `second render` +0.61 ms on `on`:** `occlusion-instances.ts` called `collectOffsets()` for all 4 passes every frame only for `beginPass()` to re-collect them; `CopyMergedDraws.sync()` allocated `new Set()`, formatted key strings, and spread `[...keys]` every frame; `beginPass()` spread options and allocated closures; `CopyMergedGroup.preparePass()` reset identity matrices every call. Fixed by removing the redundant `collectOffsets()` call, tracking cached `RowState` + `syncStamp` in `CopyMergedDraws` with flat `groupList`/`memberList` indexed loops, reusing `collectOptsObj`, passing `isRowListed` directly, and skipping `syncWorld()` for origin groups.
+  - **`garner` 639 merged draws vs 795 rows:** genuine. All 238/238 sets are origin shares (`copy-share.ts` uses `this.group.matrixWorld` at identity, so `worldKey === 'origin'` for 100% of them and never clones materials); `poolChunks: 865` under material+layout keying confirmed `garner`'s 130 models genuinely carry ~639+ distinct material instances across 795 active rows (156 rows merged).
+- **Note on host load during the original bench:** `p63` ran at load 4.84 (`gpuProcesses: 1`), `p64 off` at 8.09 (`gpuProcesses: 2`), `p64 on` at 7.10 (`gpuProcesses: 2`); re-bench after these fixes on Iris Xe is still needed (`unverified` on GPU).
+
+### 64.6 Fix 5 bench (`garner@r4058`, Iris Xe, low, 1280×720, 30 Hz, `town-walk`, 2026-12-19)
+
+First `rowMerge=on` run immediately exposed three real issues, fixed in `8e9d41ea9` and `0fde5dd3b`:
+1. `CopyGeometryPools` keyed by `(material, layout)` allocated **865 chunks (2.49 GB, 99.98% free)** for 574 KB of mesh data; keying by `layout` only reduced this to **1 chunk (2.88 MB, 2.31 MB free)**.
+2. `CopyRowsTable.place()` → `list()` double-dirtied every row every frame (full `tl-copy-draws` uploads; `draw submit` 0.12 → 0.45 ms), and `per-row` allocated/filled unused `rangeToRow` (866 → 342 KB on `off`).
+3. Eager 4-pass `collectOffsets()` and `beginPass()` scanned all 639 groups × 795 rows on passes that touched almost none (`second` +0.8 ms, `dynamic shadow` +0.75 ms); replaced with generation-stamped lazy per-group collection in `takeForPass`.
+
+Final alternated `on / off / on / off` (`0fde5dd3b`, `~/.cache/thirdlight-voxel-bench/p64/lazy-*.json`, 0 errors, `gpuProcesses: 1`, `playtests: 1`):
+
+| Run | Load | `pageOwn` mean / p90 | Intervals over | First render | Second render | Dynamic map | Static map | `lod` | `draw submit` | `merged` / `rows` | Pool |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| p63 `after-new-1` (ref) | 4.37 | 23.44 / 31.4 | 40 | 10.82 | 1.11 | 2.24 | 12.80 | 3.54 | 0.12 | — / 795 | — |
+| `lazy-on-1` | 5.83 | 24.70 / 34.1 | 58 | 9.41 | 1.43 | 2.60 | 13.09 | 4.73 | 0.46 | 639 / 795 | 1 chunk, 2.88 MB |
+| `lazy-off-1` | 5.80 | 27.32 / 38.3 | 76 | 11.93 | 1.29 | 2.70 | 14.71 | 4.37 | 0.46 | 0 / 795 | 0 |
+| `lazy-on-2` | 6.49 | 27.80 / 41.9 | 93 | 10.32 | 1.56 | 2.89 | 14.22 | 4.95 | 0.52 | 639 / 795 | 1 chunk, 2.88 MB |
+| `lazy-off-2` | 5.32 | 28.67 / 41.2 | 83 | 12.27 | 1.31 | 2.84 | 15.87 | 4.48 | 0.44 | 0 / 795 | 0 |
+
+Means `on` vs `off`: first render **−2.23 ms** (9.87 vs 12.10, **~14.3 µs/object** over 156 merged rows), static map **−1.63 ms** (13.66 vs 15.29), second render +0.20 ms, dynamic map −0.03 ms, `lod` +0.42 ms, `pageOwn` **−1.75 ms** (26.25 vs 28.00). `programsAfterReady` unchanged (14–15). `garner` embeds distinct material instances per model GLB (~639 distinct materials across 795 active rows, all 238 sets are origin shares), bounding material-based merging there to 639 groups; real material-shared scenes merge further. Against p63 (`23.44 ms`, load 4.37, `gpuProcesses: 0`), the per-draw table's `draw submit` (+0.34 ms) and `lod` (+0.8–1.4 ms) offset the gain on `garner`. D1751 and D1700 stay **narrowed** (not closed).
+
+### 64.7 D1704: the static map shifted at a step (2026-12-19)
+
+- **Built:**
+  - `packages/three-adapter/src/cached-shadow-shift.ts`: pure shift planner (`planStaticShift`, `captureStaticPlacement`, `createStaticPlacementSnapshot`, `worldBoxOf`, `targetDepthBytes`), depth-diff helper (`diffShadowDepths`, `SHADOW_SHIFT_TOLERANCE_M = 0.01`, `unpadShadowFloatRows`), `?staticShift=off|check` parsing (`STATIC_SHIFT_URL_PARAM`, `staticShiftFromUrl`), and bench-only `StaticShiftChecker` (lazy `RGBAFormat`/`FloatType` targets + `QuadMesh` copy + `readbackOwner('other', ...)` with busy guard and safe try/catch fallback).
+  - `packages/three-adapter/src/cached-shadow.ts`: lazy second ping-pong static target (`ensureSpareTarget`, `targetBytes()`, disposed on teardown), `ShadowUnderlay` texture-node swap (`setSource`) and out-of-bounds `Discard()` guard (reused class, no copy), `PassShadowNode.drawShift` / `renderShift` inside ONE `updateShadow` (render 1 clears whole target with `autoClear = true` and draws overlap quad with `setRenderObjectFunction(null)`; strip renders set `autoClear = false`, `target.scissor` / `scissorTest = true`, map's own camera and matrices, reach test grown by 1 texel via `staticReach`, `withEmptyInstanceDraws`, and `mergedDraws.beginPass('static', ...)`; restores `autoClear`, `scissor`, `scissorTest`, `staticReach`, `scene.name`, render-object function in `finally`), `drawnWith` kept and added to, `drawn` kept non-zero while overlap holds anything, `StaticMapSchedule.canShift` / `shift` counter, `CachedShadowCounts` `bytes`/`shiftStrips`/`shiftCasters`/`shiftTexelsOff`/`shiftRunOff`, and `drawCheckWhole` for bench-only `?staticShift=check` (preserves shifted target and records).
+  - `packages/three-adapter/src/shadow-casters.ts`: `StaticShadowRevision.mapShifted(inStrips)` removes only kept changes and waiting arrivals wholly inside the strips, leaving holds, `arriving`, and all other kept changes/arrivals untouched.
+  - Flags & wiring: `staticShift: ['off']` added to `SHELL_PAGE_FLAGS` in `packages/shared/src/profile-capture-file.ts` (`check` deliberately excluded); wired `game-page.ts` → `adapter.ts` → `lights-shadows.ts` → `cached-shadow.ts`; exported shift helpers from `packages/three-adapter/src/index.ts`.
+  - Docs: updated `docs/three-upgrade-checklist.md` row `cached-shadow.ts` (including `setRenderObjectFunction`, `updateShadow` resets, `autoClear`, `target.scissor`/`scissorTest`) and `docs/architecture/voxel-engine.md` §3.
+- **Note on `readbackOwner`:** used `'other'` to avoid widening the diagnostics union outside this item's scope.
+- **Unit tests:** `cached-shadow-shift.test.ts` (11, +2 regressions for `worldBoxOf` and `frame.scene`/`frame.camera` restore), `cached-shadow.test.ts` (8), `static-shadow-redraws.test.ts` (5), `static-map-reach.test.ts` (3), `copy-merged-integration.test.ts` (6), `tools/three-hooks.test.mjs` (3) — **36/36 passed**.
+- **Build & lint:** `npm run build` (all typechecks, checks, 15 bundles) and `npm run lint` passed.
+- **GPU check & fixes (`garner@r4058`, low, `town-walk`, `?staticShift=check`, 2026-12-19):**
+  1. Initial `shift-check.json` reported `shiftTexelsOff: 1,658,944`, `shiftRunOff: 1,288` (every texel 1.0 in whole). Root cause: `StaticShiftChecker.captureShifted()` called `QuadMesh.render()`, overwriting `frame.scene` and `frame.camera` on the shared `NodeFrame`, so `drawCheckWhole(frame)` rendered an empty scene. Fixed in `cached-shadow.ts` by saving/restoring `frame.scene` and `frame.camera` around `captureShifted`, `compareWhole`, and `renderShift`.
+  2. Re-run `shift-check-fixed.json` dropped to `shiftTexelsOff: 27,936`, `shiftRunOff: 161`; diagnostics showed `inStrip` diffs of 309–1,587 texels on 6 of 10 shifts (0 when `boxMeetsStrip` bypassed, while `sphereMeetsStrip` stayed 0). Root cause: `worldBoxOf()` bounded `InstancedBufferGeometry` meshes (`voxel-pieces`) by their un-instanced prototype geometry. Fixed in `cached-shadow-shift.ts` by returning `null` for `!object.frustumCulled` and `isInstancedBufferGeometry === true`.
+  3. Final `shift-check-v2.json` (`~/.cache/thirdlight-voxel-bench/p64/shift-check-v2.json`, 0 errors, load 4.12→3.96, `gpuProcesses: 0`): `shiftTexelsOff: 26,319`, `shiftRunOff: 161` over 30 shifts. Diagnostics across shifts show **`inStrip: 0` on every shift** (no strip seam, exact 5-decimal depth match, 0–6 single outline texels on shifts without `aSky`). All large diffs are reproducible `aSky` overlap patches (`a = 1.0` where `prev` from an earlier whole draw had `1.0` at `y = 1134..1287` despite `moved` matching `bv` to 5 digits); logged as **D1800**. Because `shiftRunOff` is 161 (not ≤ 8), Owner Decision 5's "no run of differing texels" condition is **not** met on `garner` until D1800 is traced.
+- **Alternated `staticShift` A/B (`garner@r4058`, low, 1280×720, 30 Hz, `town-walk`, `on/off/on/off`, 0 errors, `gpuProcesses: 0`, `playtests: 0`):**
+
+| Run | Load | `pageOwn` mean / p90 | `intervalsOver` | `capOver` (static) | `staticMap` frames / mean / max | Static Δ (`shift` / `within` / `missed`) | Bytes |
+|---|---|---|---|---|---|---|---|
+| `shift-on-1` | 3.60 | 20.83 / 28.4 | 19 (worst 50.1) | 59 (20) | 63 / 11.20 / 24.6 | 63 (31 / 21 / 11) | 13.27 MB |
+| `shift-off-1` | 3.00 | 21.36 / 28.7 | 19 (worst 66.7) | 79 (24) | 58 / 11.58 / 22.6 | 58 (0 / 20 / 8) | 6.64 MB |
+| `shift-on-2` | 4.41 | 20.66 / 27.8 | 14 (worst 66.7) | 74 (25) | 63 / 11.22 / 21.6 | 63 (30 / 22 / 11) | 13.27 MB |
+| `shift-off-2` | 4.31 | 21.13 / 28.3 | 21 (worst 83.4) | 77 (20) | 58 / 10.76 / 20.9 | 58 (0 / 19 / 8) | 6.64 MB |
+
+  Means `on` vs `off`: `pageOwn` **−0.50 ms** (20.75 vs 21.25), `capOver` **66.5 vs 78**, `intervalsOver` **16.5 vs 20**, `staticMap.mapMean` unchanged (~11.2 ms: strips draw 25,675–27,408 casters ≈ 850/strip, mostly unculled/broad-sphere casters plus the overlap quad), memory **+6.64 MB** at low. D1704 stays **narrowed** (not closed).
+
+### 64.8 After and docs (2026-12-19)
+
+Export `garner@r4058` (70 characters), `top-shaped measure`, 1280×720, headless Chromium on Iris Xe, 0 errors, `gpuProcesses: 0`, `playtests: 0`. Data in `~/.cache/thirdlight-voxel-bench/p64/after-*.json`.
+
+| Metric (per frame) | low `old` (`rowMerge=off&staticShift=off`) | low `new` (phase 64 defaults) | medium `new` (unverified on target hardware) |
+|---|---|---|---|
+| `town-walk` `pageOwn` mean (p90, max) | 22.51 ms (30.0, 84.4) | **21.66 ms** (30.0, 85.4) | 33.72 ms (41.9, 94.6) |
+| `town-turn` `pageOwn` mean (p90, max) | 21.45 ms (24.6, 79.3) | **20.74 ms** (25.1, 61.2) | — |
+| `town-walk` intervals 1 / 2 / 3+ (`over`) | 0 / 1,877 / 27 (27) | 0 / 1,822 / 25 (25) | 862 / 1,324 / 88 (1,412) |
+| `town-turn` intervals 1 / 2 / 3+ (`over`) | 0 / 949 / 8 (8) | 0 / 958 / 4 (4) | — |
+| `town-walk` `capOver` (static) | 117 (30) | **94 (20)** | 2,269 (53) |
+| `town-walk` `drawSubmit` / `first` / `second` | 14.41 / 9.94 / 1.11 | **12.88 / 8.17** / 1.23 | 15.03 / 9.22 / 1.94 |
+| `town-turn` `drawSubmit` / `first` / `second` | 14.10 / 10.03 / 1.07 | **12.62 / 8.42** / 1.18 | — |
+| `town-walk` `lod` / `dyn` / `poses` | 3.71 / 2.19 / 1.62 | 4.27 / 2.26 / 1.79 | 4.67 / 2.71 / 1.70 |
+| `town-walk` `staticMap` frames / mean / max | 52 / 12.64 / 19.9 | 60 / 11.49 / 18.7 | 53 / 12.05 / 20.6 |
+| `town-walk` static Δ (`shift` / `within` / `missed`) | 52 (0 / 13 / 8) | 60 (28 / 21 / 11) | 54 (29 / 13 / 12) |
+| `town-walk` static bytes / `programsAfterReady` | 6.64 MB / 14 | 13.27 MB / 16 | 13.27 MB / 17 |
+| Host load | 4.48→3.15 | 2.98→4.48 | 3.15→4.70 |
+
+**Verdict:** U15 quit works end-to-end under Xvfb (exit 0 in 19–30 ms, strict IDB save verified on second launch; canvas click, Windows, and Deck pad unverified). Fix 5 cuts `first render` by −1.61 to −2.23 ms and `drawSubmit` by −1.48 to −1.53 ms on `garner` (bounded by ~639 distinct embedded materials across 795 rows; scenes sharing materials merge further) while pool memory dropped to 1 chunk / 2.88 MB. Static shadow shifting cuts `pageOwn` by −0.50 ms and `capOver` frames by ~12/min with `inStrip: 0` across all shifts, though `D1800` (`aSky` overlap patch, `shiftRunOff: 161`) remains open and `staticMap.mapMean` stays ~11.2–11.5 ms because ~850 casters/strip remain in reach. Overall `town-walk` improved 22.51 → 21.66 ms (−0.85 ms) and `town-turn` 21.45 → 20.74 ms (−0.71 ms). TOP answer: `docs/requests/top-reborn-client-2026-12-19.md`.
 
 ## 12. Left out
 

@@ -95,6 +95,17 @@ first. The on-screen keyboard is Steam's.
   switches between fullscreen and a window. **Esc** belongs to the game.
   Closing the window (or Alt+F4) quits. Starting the game a second time
   brings the running one to the front.
+- **Quitting**: a desktop build outside Play exposes `ctx.app.canQuit ===
+  true`, lets a UI button run the `quit` engine action, and lets scripts
+  call `ctx.app.quit()`. On a quit request the current step finishes (and no
+  later step runs), its save requests are handed to the save service, the
+  host waits up to 1.5 s for pending saves to commit (any save held for its
+  picture goes without one; slot writes use strict IndexedDB durability),
+  and then calls `window.close()`, which runs `window-all-closed` →
+  `app.quit()` → `before-quit` storage flush and exits 0. In a browser
+  export and in Play, `ctx.app.canQuit` is `false`, `ctx.app.quit()` returns
+  `{ ok: false, code: 'cannot_quit' }`, and the `quit` UI action logs one
+  line and counts `app.quitRefused` without closing the page.
 - **Saves** live in a folder per game, the same for every revision of it:
   `%APPDATA%\Thirdlight\<project id>` on Windows and
   `~/.config/Thirdlight/<project id>` on Linux and the Deck. Deleting it

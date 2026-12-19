@@ -116,8 +116,8 @@ export interface ProjectSaveService {
   thumbnail(slot: number): Promise<string | null>;
   /** The project settings document as stored (with defaults for the rest). */
   settings(): Readonly<Record<string, SettingsFieldValue>>;
-  /** Settled when every request so far is done (tests, a reload). */
-  idle(): Promise<void>;
+  /** Settled when every request so far is done (tests, a reload). `withoutPicture`: flush held saves without waiting for a picture. */
+  idle(options?: { readonly withoutPicture?: boolean }): Promise<void>;
   /**
    * Forget every slot of this game in this browser (the editor's
    * "Clear Play save"; the deleted level flow's own saves were what it cleared
@@ -265,10 +265,10 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
   };
   applyEngineSettings(settingsDoc);
 
-  const save = (r: Extract<SaveRequest, { op: 'save' }>): void => {
+  const save = (r: Extract<SaveRequest, { op: 'save' }>, skipPicture = false): void => {
     // The picture is taken now (the frame just drawn), before any await.
     let picture: { dataUrl: string; width: number; height: number } | null = null;
-    if (r.meta.thumbnail && cfg.captureThumbnail !== undefined) {
+    if (!skipPicture && r.meta.thumbnail && cfg.captureThumbnail !== undefined) {
       try {
         picture = cfg.captureThumbnail(thumb.width, thumb.height, thumb.format === 'webp' ? 'image/webp' : 'image/jpeg', thumb.quality ?? 0.8);
       } catch {
@@ -382,6 +382,39 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
     });
   };
 
+  const flushHeld = (withoutPicture: boolean): void => {
+    for (const r of held.splice(0)) {
+      switch (r.op) {
+        case 'save':
+          save(r, withoutPicture);
+          break;
+        case 'load':
+          void load(r.slot);
+          break;
+        case 'delete':
+          remove(r.slot);
+          break;
+        case 'settings': {
+          // A game writes its whole document; what the player set is what changed (and what was set before).
+          const next = settingsDocumentOf(schema.settings ?? [], r.values);
+          for (const f of schema.settings ?? []) if (next[f.key] !== settingsDoc[f.key]) playerSet.add(f.key);
+          settingsDoc = next;
+          if (cfg.settingsStorage !== undefined) {
+            // Refused (full, or no storage): the settings still apply for this session; the game is told.
+            const kept = Object.fromEntries([...playerSet].map((k) => [k, settingsDoc[k]]));
+            const refused = writeStored(cfg.settingsStorage, settingsKey(ns), JSON.stringify(kept));
+            if (refused !== null) {
+              log(`the settings document was not kept (${refused.code}): ${refused.reason}`);
+              cfg.queue({ kind: 'settings', ok: false, ...refused });
+            }
+          }
+          applyEngineSettings(settingsDoc);
+          break;
+        }
+      }
+    }
+  };
+
   return {
     storage: backend.kind,
     storageInfo: () => info,
@@ -403,36 +436,7 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
       // what follows it, to keep the order) waits for the renderer so the slot gets its picture.
       held.push(...requests);
       if (held.length === 0 || (held.some((r) => r.op === 'save' && r.meta.thumbnail) && cfg.pictureWaits?.() === true)) return;
-      for (const r of held.splice(0)) {
-        switch (r.op) {
-          case 'save':
-            save(r);
-            break;
-          case 'load':
-            void load(r.slot);
-            break;
-          case 'delete':
-            remove(r.slot);
-            break;
-          case 'settings': {
-            // A game writes its whole document; what the player set is what changed (and what was set before).
-            const next = settingsDocumentOf(schema.settings ?? [], r.values);
-            for (const f of schema.settings ?? []) if (next[f.key] !== settingsDoc[f.key]) playerSet.add(f.key);
-            settingsDoc = next;
-            if (cfg.settingsStorage !== undefined) {
-              // Refused (full, or no storage): the settings still apply for this session; the game is told.
-              const kept = Object.fromEntries([...playerSet].map((k) => [k, settingsDoc[k]]));
-              const refused = writeStored(cfg.settingsStorage, settingsKey(ns), JSON.stringify(kept));
-              if (refused !== null) {
-                log(`the settings document was not kept (${refused.code}): ${refused.reason}`);
-                cfg.queue({ kind: 'settings', ok: false, ...refused });
-              }
-            }
-            applyEngineSettings(settingsDoc);
-            break;
-          }
-        }
-      }
+      flushHeld(false);
     },
     loadSlot: (slot) => load(slot),
     loadDocument(file) {
@@ -454,12 +458,14 @@ export function createProjectSaveService(cfg: ProjectSaveServiceConfig): Project
       for (let slot = 1; slot <= schema.slots; slot += 1) remove(slot);
       await chain;
     },
-    idle: async () => {
+    idle: async (options) => {
+      const withoutPicture = options?.withoutPicture === true;
       let before: Promise<void>;
       do {
+        if (withoutPicture && held.length > 0) flushHeld(true);
         before = chain;
         await before;
-      } while (before !== chain);
+      } while (before !== chain || (withoutPicture && held.length > 0));
     },
   };
 }
@@ -525,7 +531,8 @@ export function browserProjectSaveBackend(): ProjectSaveBackend | null {
     return new Promise<T>((resolve, reject) => {
       let tx: IDBTransaction;
       try {
-        tx = d.transaction('kv', mode);
+        // Strict durability ensures a committed write is on disk before the process exits.
+        tx = mode === 'readwrite' ? d.transaction('kv', mode, { durability: 'strict' }) : d.transaction('kv', mode);
       } catch (e) {
         reject(e instanceof Error ? e : new Error('IndexedDB refused the transaction'));
         return;

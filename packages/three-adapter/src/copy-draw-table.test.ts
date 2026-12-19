@@ -1,0 +1,520 @@
+/**
+ * Per-draw table for stored copies' rows: every per-row field mirrors the
+ * table's state immediately (never waiting for a draw hook), two meshes of one
+ * level in one material take distinct ranges in `rangeToRow`, static-only sets
+ * keep static indirect argument sets clamped to `cap`, `mergedPath` picks
+ * `first-instance` vs `per-row` from device capabilities and `?rowMerge=off`,
+ * and both vertex and compute WGSL compile cleanly within WebGPU limits.
+ */
+import * as THREE from 'three';
+import * as TSL from 'three/tsl';
+import { StorageBufferAttribute } from 'three/webgpu';
+import { describe, expect, it } from 'vitest';
+
+import { shellPageFlag } from '@thirdlight/shared';
+
+import {
+  assertArgInstanceCount,
+  assertArgsWithinCap,
+  COPY_DRAW_STRIDE,
+  CopyDrawTable,
+  NO_COPY_ROW,
+  STATIC_ARGS_STRIDE,
+} from './copy-draw-table';
+import { CopyRowsTable, type CopyRow, type CopyRowsHost, type CopyRowsShare, type CopyRowsSource } from './copy-rows';
+import { copySelectKernels } from './copy-rows-select';
+import { COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
+import { COVER_DRAW_KEY, installCoverPlacement } from './cover-gpu';
+import { LodTuning } from './lod-switch';
+import { InstanceOcclusion } from './occlusion-instances';
+import { RangeAllocator, rowMergeFromUrl, selectCopyMergedPath, type CopyMergedPath } from './occlusion-instances-rule';
+import { computeWgsl, litScene, wgslOf, wgslRenderer } from './test-wgsl';
+
+const LAYOUT = {
+  stride: 12,
+  argsStride: 15,
+  argsOther: 10,
+  flagSelected: 32,
+  flagNonIndexed: 256,
+  outputField: 7,
+  baseVertexField: 9,
+  firstInstanceField: 10,
+};
+
+function makeHost(initial = 4096): CopyRowsHost {
+  const alloc = new RangeAllocator(initial);
+  const u32 = (n: number): StorageBufferAttribute => new StorageBufferAttribute(new Uint32Array(n), 1);
+  return {
+    alloc: (n) => alloc.alloc(n),
+    release: (b, n) => alloc.release(b, n),
+    matrices: new StorageBufferAttribute(new Float32Array(initial * 16), 4),
+    spheres: new StorageBufferAttribute(new Float32Array(initial * 4), 4),
+    visible: u32(initial),
+    slots: u32(initial),
+    lists: u32(1 + initial * 2),
+    dirtyMatrices: () => undefined,
+    zeroVisible: () => undefined,
+  };
+}
+
+function makeSource(opts: {
+  count: number;
+  levels?: number;
+  meshesPerLevel?: number;
+  material?: THREE.Material;
+  local?: THREE.Matrix4;
+  bend?: number;
+  shrinkReach?: number;
+  staticAll?: boolean;
+  share?: CopyRowsShare | null;
+  shown?: () => boolean;
+  drawn?: () => boolean;
+  castsStatic?: () => boolean;
+}): CopyRowsSource {
+  const levels = opts.levels ?? 1;
+  const perLevel = opts.meshesPerLevel ?? 1;
+  const mat = opts.material ?? new THREE.MeshStandardMaterial();
+  const meshes = [];
+  for (let l = 0; l < levels; l += 1) {
+    for (let m = 0; m < perLevel; m += 1) {
+      const geo = new THREE.BoxGeometry();
+      const mesh = new THREE.Mesh(geo, mat);
+      meshes.push({
+        mesh,
+        group: 0,
+        level: l,
+        near: false,
+        staticAll: opts.staticAll ?? l === 0,
+        ...(opts.local !== undefined ? { local: opts.local.clone() } : {}),
+        ...(opts.bend !== undefined ? { bend: opts.bend } : {}),
+        ...(opts.shrinkReach !== undefined ? { shrinkReach: opts.shrinkReach } : {}),
+      });
+    }
+  }
+  return {
+    count: opts.count,
+    groups: [{ distances: Array.from({ length: levels }, (_, i) => i * 40), culls: false }],
+    meshes,
+    copiesVersion: 1,
+    writeCopies: (target, at) => {
+      for (let i = 0; i < opts.count; i += 1) {
+        target.set([i, 0, 0, 0.5, 0, 0, 0, 1, 1, 1, 1, 0, 1, 0, 0, 1], (at + i) * 16);
+      }
+      return null;
+    },
+    ...(opts.share !== undefined ? { share: opts.share } : {}),
+    world: new THREE.Matrix4(),
+    modelReach: 1,
+    modelCentre: [0, 0, 0],
+    density: null,
+    nearReach: null,
+    blockLevels: () => null,
+    tuning: new LodTuning(),
+    vertexReach: () => 0,
+    shown: opts.shown ?? (() => true),
+    ...(opts.drawn !== undefined ? { drawn: opts.drawn } : {}),
+    ...(opts.castsStatic !== undefined ? { castsStatic: opts.castsStatic } : {}),
+    released: () => undefined,
+  };
+}
+
+function rendererWithFeature(hasFirstInstance: boolean) {
+  const r = wgslRenderer();
+  (r as unknown as { compute: () => void }).compute = () => undefined;
+  (r as unknown as { backend: { device?: { features?: { has(name: string): boolean } } } }).backend.device = {
+    features: { has: (name: string) => name === 'indirect-first-instance' && hasFirstInstance },
+  };
+  return r;
+}
+
+describe('per-draw table and range space', () => {
+  it('mirrors all per-row fields immediately after 8 distinct changes without any draw hook', () => {
+    const renderer = { compute: () => undefined } as never;
+    const h = makeHost();
+    const table = new CopyRowsTable(renderer, h, LAYOUT, undefined, 'first-instance');
+    const initialLocal = new THREE.Matrix4().makeTranslation(1, 2, 3);
+    let shown = true;
+    let drawn = true;
+    const src = makeSource({
+      count: 16,
+      levels: 2,
+      local: initialLocal,
+      bend: 0.4,
+      shrinkReach: 18,
+      shown: () => shown,
+      drawn: () => drawn,
+    });
+    expect(table.adopt(src)).toBe(true);
+    const listFrame = (): CopyRow[] => {
+      const rows: CopyRow[] = [];
+      table.list(rows as unknown[], () => true);
+      return rows;
+    };
+    const assertMirrors = (r: CopyRow): void => {
+      const e = table.drawTable.readRow(r.tableIndex);
+      expect(e.listBase).toBe(Math.max(0, r.base));
+      expect(e.cap).toBe(r.cap);
+      expect(e.copiesFirst).toBe(Math.max(0, r.copies));
+      expect(e.state).toBe(Math.max(0, r.stateAt));
+      expect(e.output).toBe(Math.max(0, r.output.index));
+      expect(e.level).toBe(r.level + 1);
+      expect(e.bend).toBeCloseTo(r.bend, 6);
+      expect(e.shrinkReach).toBeCloseTo(r.shrinkReach, 6);
+      for (let i = 0; i < 16; i += 1) {
+        expect(e.local[i]).toBeCloseTo(r.local.elements[i]!, 6);
+      }
+      expect(e.rangeStart).toBe(r.rangeStart);
+    };
+
+    // Change 1: initial listing allocates listBase, copiesFirst, state, output, rangeStart.
+    const rows = listFrame();
+    const r0 = table.rowOf(src, src.meshes[0]!.mesh)!;
+    const r1 = table.rowOf(src, src.meshes[1]!.mesh)!;
+    expect(rows).toHaveLength(2);
+    assertMirrors(r0);
+    assertMirrors(r1);
+    expect(r0.base).toBeGreaterThanOrEqual(0);
+    expect(r0.copies).toBeGreaterThanOrEqual(0);
+    expect(r0.output.index).toBeGreaterThanOrEqual(0);
+
+    // Change 2: local matrix updated.
+    const movedLocal = new THREE.Matrix4().makeTranslation(4, 5, 6);
+    table.setRowParams(r0, { local: movedLocal });
+    assertMirrors(r0);
+
+    // Change 3: bend updated.
+    table.setRowParams(r0, { bend: 0.85 });
+    assertMirrors(r0);
+
+    // Change 4: shrinkReach updated.
+    table.setRowParams(r0, { shrinkReach: 42.5 });
+    assertMirrors(r0);
+
+    // Change 5: geometry pool placement (firstIndex / baseVertex) updated.
+    table.setRowParams(r0, { firstIndex: 12, baseVertex: 100 });
+    expect(table.drawTable.readRow(r0.tableIndex).firstIndex).toBe(12);
+    expect(table.drawTable.readRow(r0.tableIndex).baseVertex).toBe(100);
+    expect(table.drawTable.readStaticArgs(r0.tableIndex).first).toBe(12);
+    expect(table.drawTable.readStaticArgs(r0.tableIndex).baseVertex).toBe(100);
+
+    // Change 6: set hidden (unplaced) clears listBase, copiesFirst, state, output, range.
+    shown = false;
+    listFrame();
+    assertMirrors(r0);
+    expect(table.drawTable.readRow(r0.tableIndex).rangeStart).toBe(0);
+    expect(table.drawTable.rangeOf(r0.tableIndex)).toBeNull();
+
+    // Change 7: set shown again (re-placed) restores fields in the frame it returns.
+    shown = true;
+    listFrame();
+    assertMirrors(r0);
+    expect(r0.copies).toBeGreaterThanOrEqual(0);
+    expect(r0.output.index).toBeGreaterThanOrEqual(0);
+
+    // Change 8: drawn becomes false (unlisted) resets output slot to 0.
+    drawn = false;
+    listFrame();
+    assertMirrors(r0);
+    expect(table.drawTable.readRow(r0.tableIndex).output).toBe(0);
+
+    table.dispose();
+  });
+
+  it('gives two meshes of one level in one material distinct ranges and maps every place in rangeToRow to its owner', () => {
+    const renderer = { compute: () => undefined } as never;
+    const table = new CopyRowsTable(renderer, makeHost(), LAYOUT, undefined, 'first-instance');
+    const sharedMat = new THREE.MeshStandardMaterial();
+    const src = makeSource({ count: 24, levels: 1, meshesPerLevel: 2, material: sharedMat });
+    expect(table.adopt(src)).toBe(true);
+    const rows: CopyRow[] = [];
+    table.list(rows as unknown[], () => true);
+    expect(rows).toHaveLength(2);
+    const [a, b] = rows as [CopyRow, CopyRow];
+
+    // Both meshes share the same list (same output, base, cap) yet have distinct table rows and non-overlapping ranges.
+    expect(a.base).toBe(b.base);
+    expect(a.cap).toBe(b.cap);
+    expect(a.tableIndex).not.toBe(b.tableIndex);
+    expect(a.rangeStart + a.cap <= b.rangeStart || b.rangeStart + b.cap <= a.rangeStart).toBe(true);
+
+    for (let i = 0; i < a.cap; i += 1) {
+      expect(table.drawTable.rowAtPlace(a.rangeStart + i)).toBe(a.tableIndex);
+    }
+    for (let i = 0; i < b.cap; i += 1) {
+      expect(table.drawTable.rowAtPlace(b.rangeStart + i)).toBe(b.tableIndex);
+    }
+
+    // Forgetting frees both row slots and clears rangeToRow entries to NO_COPY_ROW.
+    const freedStart = a.rangeStart;
+    const freedCap = a.cap;
+    const freedIdx = a.tableIndex;
+    table.forget(src);
+    for (let i = 0; i < freedCap; i += 1) {
+      expect(table.drawTable.rowAtPlace(freedStart + i)).toBe(NO_COPY_ROW);
+    }
+    // Re-adopting reuses a freed row slot instead of leaking table slots.
+    const src2 = makeSource({ count: 12, levels: 1, meshesPerLevel: 1, material: sharedMat });
+    table.adopt(src2);
+    const nextRow = table.rowOf(src2, src2.meshes[0]!.mesh)!;
+    expect(nextRow.tableIndex === freedIdx || nextRow.tableIndex === b.tableIndex).toBe(true);
+
+    table.dispose();
+  });
+
+  it('asserts argument instanceCount never exceeds row cap and gives static-only sets a static argument set', () => {
+    expect(() => assertArgInstanceCount(10, 10)).not.toThrow();
+    expect(() => assertArgInstanceCount(11, 10)).toThrow(/exceeds row cap/);
+    const buf = new Uint32Array(15);
+    buf[1] = 5;
+    buf[6] = 10;
+    buf[11] = 11;
+    expect(() => assertArgsWithinCap(buf, 0, 15, 10)).toThrow(/exceeds row cap/);
+
+    const dt = new CopyDrawTable({ compute: () => undefined } as never, 'first-instance');
+    const idx = dt.allocRow();
+    expect(() => dt.writeStaticArgs(idx, 36, 9, 0, 0, 0, true, 8)).toThrow(/exceeds row cap/);
+    dt.dispose();
+
+    // Static-only set: drawn() === false, castsStatic() === true.
+    const occ = new InstanceOcclusion(rendererWithFeature(true), { drawing: 0, firstPass: () => true });
+    let castsStatic = true;
+    const src = makeSource({
+      count: 32,
+      levels: 1,
+      staticAll: true,
+      drawn: () => false,
+      castsStatic: () => castsStatic,
+    });
+    expect(occ.adoptCopies(src)).toBe(true);
+    const camera = new THREE.PerspectiveCamera();
+    camera.updateMatrixWorld(true);
+    occ.update([], camera, undefined, null);
+
+    const row = occ.copySets.rowOf(src, src.meshes[0]!.mesh)!;
+    expect(row.row).toBe(-1); // Not in the frame's table.
+    const geo = new THREE.InstancedBufferGeometry();
+    const binding = { mode: 0, list: 0, row: null };
+    occ.drawCopies(row, geo, 'static', binding);
+    expect(geo.indirect).not.toBeNull();
+    expect(geo.instanceCount).toBe(row.cap);
+    const rawBuf = (geo.indirect as unknown as StorageBufferAttribute).array.buffer as ArrayBuffer;
+    const sArgs = new Uint32Array(rawBuf, geo.indirectOffset as number, STATIC_ARGS_STRIDE);
+    expect(sArgs[1]).toBe(row.cap);
+    expect(sArgs[1]! <= row.cap).toBe(true);
+    expect(sArgs[4]).toBe(row.rangeStart);
+
+    // Non-static-casting and unplaced set has instanceCount = 0.
+    castsStatic = false;
+    const unplaced = makeSource({
+      count: 16,
+      levels: 1,
+      staticAll: true,
+      shown: () => false,
+    });
+    occ.adoptCopies(unplaced);
+    occ.update([], camera, undefined, null);
+    const uRow = occ.copySets.rowOf(unplaced, unplaced.meshes[0]!.mesh)!;
+    const uGeo = new THREE.InstancedBufferGeometry();
+    occ.drawCopies(uRow, uGeo, 'static', { mode: 0, list: 0, row: null });
+    expect(uGeo.instanceCount).toBe(0);
+    expect(uGeo.indirect).toBeNull();
+
+    occ.dispose();
+  });
+
+  it('re-syncs cap and rangeToRow when a share grows', () => {
+    const renderer = { compute: () => undefined } as never;
+    const table = new CopyRowsTable(renderer, makeHost(), LAYOUT, undefined, 'first-instance');
+    const sharedMesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    const share: CopyRowsShare = {
+      groups: [{ distances: [0], culls: false }],
+      meshes: [{ mesh: sharedMesh, group: 0, level: 0, near: false, staticAll: true }],
+      world: new THREE.Matrix4(),
+    };
+    const s1 = makeSource({ count: 40, share });
+    const s2 = makeSource({ count: 60, share });
+    table.adopt(s1);
+    const rows: CopyRow[] = [];
+    table.list(rows as unknown[], () => true);
+    const sr = table.sharedRowOf(share, sharedMesh)!;
+    const cap1 = sr.cap;
+    expect(table.drawTable.readRow(sr.tableIndex).cap).toBe(cap1);
+
+    table.adopt(s2);
+    rows.length = 0;
+    table.list(rows as unknown[], () => true);
+    expect(sr.cap).toBeGreaterThan(cap1);
+    expect(table.drawTable.readRow(sr.tableIndex).cap).toBe(sr.cap);
+    for (let i = 0; i < sr.cap; i += 1) {
+      expect(table.drawTable.rowAtPlace(sr.rangeStart + i)).toBe(sr.tableIndex);
+    }
+    table.dispose();
+  });
+});
+
+describe('mergedPath selection and page flag', () => {
+  it('chooses first-instance only when the device has indirect-first-instance and rowMerge is not off', () => {
+    expect(selectCopyMergedPath(true, true)).toBe('first-instance');
+    expect(selectCopyMergedPath(true, false)).toBe('per-row');
+    expect(selectCopyMergedPath(false, true)).toBe('per-row');
+    expect(selectCopyMergedPath(false, false)).toBe('per-row');
+    expect(rowMergeFromUrl('')).toBe(true);
+    expect(rowMergeFromUrl('?rowMerge=off')).toBe(false);
+    expect(rowMergeFromUrl('?rowMerge=0')).toBe(false);
+    expect(shellPageFlag('rowMerge=off')).toEqual({ ok: true, name: 'rowMerge', value: 'off' });
+    expect(shellPageFlag('rowMerge=bad').ok).toBe(false);
+
+    const occWith = new InstanceOcclusion(rendererWithFeature(true), { drawing: 0, firstPass: () => true }, undefined, undefined, undefined, true);
+    expect(occWith.mergedPath).toBe('first-instance');
+    expect(occWith.diagnostics().copies.mergedPath).toBe('first-instance');
+    occWith.dispose();
+
+    const occOff = new InstanceOcclusion(rendererWithFeature(true), { drawing: 0, firstPass: () => true }, undefined, undefined, undefined, false);
+    expect(occOff.mergedPath).toBe('per-row');
+    expect(occOff.diagnostics().copies.mergedPath).toBe('per-row');
+    occOff.dispose();
+
+    const occNoFeat = new InstanceOcclusion(rendererWithFeature(false), { drawing: 0, firstPass: () => true }, undefined, undefined, undefined, true);
+    expect(occNoFeat.mergedPath).toBe('per-row');
+    expect(occNoFeat.diagnostics().copies.mergedPath).toBe('per-row');
+    occNoFeat.dispose();
+  });
+});
+
+describe('per-draw table WGSL', () => {
+  function vertexWgslFor(path: CopyMergedPath): string {
+    installCoverPlacement();
+    installCopyRows();
+    const renderer = wgslRenderer();
+    const scene = litScene();
+    const geo = new THREE.InstancedBufferGeometry();
+    const box = new THREE.BoxGeometry();
+    for (const [k, v] of Object.entries(box.attributes)) geo.setAttribute(k, v);
+    geo.setIndex(box.index);
+    geo.setAttribute(COPY_ROWS_ATTRIBUTE, box.getAttribute('position'));
+    const mat = new THREE.MeshStandardMaterial();
+    const mesh = new THREE.Mesh(geo, mat);
+    const dummy = new StorageBufferAttribute(new Uint32Array(COPY_DRAW_STRIDE), 1);
+    const dummyVec4 = new StorageBufferAttribute(new Float32Array(4), 4);
+    const rowDraw: CopyRowDraw = {
+      binding: { mode: 0, list: 0, row: null },
+      local: new THREE.Matrix4(),
+      bend: 1,
+      mergedPath: path,
+      pools: () => ({
+        matrices: dummyVec4,
+        slots: dummy,
+        lists: dummy,
+        visible: dummy,
+        counts: dummy,
+        draws: dummy,
+        rangeToRow: dummy,
+      }),
+    };
+    mesh.userData[COVER_DRAW_KEY] = rowsPlacement;
+    mesh.userData[COPY_ROW_KEY] = rowDraw;
+    scene.add(mesh);
+    return wgslOf(renderer, scene, mesh);
+  }
+
+  it('builds both first-instance and per-row vertex shaders reading the per-draw table within 8 storage buffers', () => {
+    const storages = (wgsl: string): number => (wgsl.match(/var<storage/g) ?? []).length;
+
+    const merged = vertexWgslFor('first-instance');
+    expect(merged).toMatch(/bitcast<f32>/);
+    expect(merged).toContain('instanceIndex');
+    expect(merged).toMatch(/\* 28u/);
+    expect(storages(merged)).toBeLessThanOrEqual(8);
+
+    const perRow = vertexWgslFor('per-row');
+    expect(perRow).toMatch(/bitcast<f32>/);
+    expect(perRow).toMatch(/\* 28u/);
+    // Fewer storage bindings on per-row because it skips rangeToRow lookup.
+    expect(storages(perRow)).toBeLessThan(storages(merged));
+    expect(storages(perRow)).toBeLessThanOrEqual(8);
+  });
+
+  it('builds rows, early and late compute WGSL with clamped instance counts, baseVertex and firstInstance', () => {
+    const renderer = rendererWithFeature(true);
+    const occ = new InstanceOcclusion(renderer, { drawing: 0, firstPass: () => true });
+    const src = makeSource({ count: 16, levels: 1, meshesPerLevel: 2 });
+    occ.adoptCopies(src);
+    const camera = new THREE.PerspectiveCamera();
+    camera.updateMatrixWorld(true);
+    occ.update([], camera, undefined, null);
+
+    const kernel = (occ as unknown as { kernel(...a: unknown[]): unknown }).kernel.bind(occ);
+    const early = computeWgsl(kernel('early', null, false, false, true));
+    expect(early).toMatch(/min\( \w+, \w+ \)/);
+    const storages = (wgsl: string): number => (wgsl.match(/var<storage/g) ?? []).length;
+    expect(storages(early)).toBeLessThanOrEqual(8);
+
+    const pyramid = { storage: () => new StorageBufferAttribute(new Float32Array(16), 1), generation: 0 };
+    const late = computeWgsl(kernel('late', pyramid, false, false, true, true, true));
+    expect(late).toMatch(/min\( \w+, \w+ \)/);
+    expect(storages(late)).toBeLessThanOrEqual(8);
+
+    const h = makeHost();
+    const u32 = (n: number): StorageBufferAttribute => new StorageBufferAttribute(new Uint32Array(n), 1);
+    const f32 = (n: number): StorageBufferAttribute => new StorageBufferAttribute(new Float32Array(n), 1);
+    const sel = copySelectKernels(
+      { matrices: h.matrices, spheres: h.spheres, visible: h.visible, slots: h.slots, data: u32(64), floats: f32(64), tally: u32(16), counts: u32(16), table: u32(12 * 16), args: u32(15 * 16) },
+      {
+        eye: TSL.uniform(new THREE.Vector3()),
+        planes: TSL.uniformArray(Array.from({ length: 6 }, () => new THREE.Vector4())),
+        fadeStep: TSL.uniform(0, 'uint'),
+        now: TSL.uniform(0),
+        rowCount: TSL.uniform(1, 'uint'),
+        chunkCount: TSL.uniform(1, 'uint'),
+        headersAt: TSL.uniform(0, 'uint'),
+        outsAt: TSL.uniform(0, 'uint'),
+        outputCount: TSL.uniform(1, 'uint'),
+      },
+      LAYOUT,
+    );
+    const rowsWgsl = computeWgsl(sel.rows);
+    expect(rowsWgsl).toMatch(/min\( \w+, \w+ \)/);
+    expect(storages(rowsWgsl)).toBeLessThanOrEqual(8);
+
+    occ.dispose();
+  });
+
+  it('skips rangeToRow allocation on per-row and keeps draws buffer clean on steady frames', () => {
+    const renderer = { compute: () => undefined } as never;
+    const perRow = new CopyRowsTable(renderer, makeHost(8192), LAYOUT, undefined, 'per-row');
+    const srcPerRow = makeSource({ count: 256, levels: 2, meshesPerLevel: 2 });
+    expect(perRow.adopt(srcPerRow)).toBe(true);
+    const rowsA: CopyRow[] = [];
+    perRow.list(rowsA as unknown[], () => true);
+    expect(perRow.drawTable.rangeToRow.count).toBe(4);
+    expect(perRow.drawTable.rangeToRow.array.byteLength).toBe(16);
+
+    const firstInst = new CopyRowsTable(renderer, makeHost(8192), LAYOUT, undefined, 'first-instance');
+    const src = makeSource({ count: 32, levels: 2, meshesPerLevel: 2 });
+    expect(firstInst.adopt(src)).toBe(true);
+    const rows: CopyRow[] = [];
+    firstInst.list(rows as unknown[], () => true);
+    const drawsAttr = firstInst.drawTable.draws;
+    const staticAttr = firstInst.drawTable.staticArgs;
+    const rangeAttr = firstInst.drawTable.rangeToRow;
+    drawsAttr.clearUpdateRanges();
+    staticAttr.clearUpdateRanges();
+    rangeAttr.clearUpdateRanges();
+    const dv = drawsAttr.version;
+    const sv = staticAttr.version;
+    const rv = rangeAttr.version;
+
+    // A steady frame must not rewrite output slots (slot -> 0 -> slot) or trigger GPU buffer uploads.
+    rows.length = 0;
+    firstInst.list(rows as unknown[], () => true);
+    expect(drawsAttr.version).toBe(dv);
+    expect(staticAttr.version).toBe(sv);
+    expect(rangeAttr.version).toBe(rv);
+    expect(drawsAttr.updateRanges).toHaveLength(0);
+    expect(staticAttr.updateRanges).toHaveLength(0);
+    expect(rangeAttr.updateRanges).toHaveLength(0);
+
+    perRow.dispose();
+    firstInst.dispose();
+  });
+});

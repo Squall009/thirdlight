@@ -456,7 +456,7 @@ export type { ChangeData, ContentCounts, GameConfigQueryResult, AuthoringEnvelop
  * `recordStart` restarts the game and records the steps' frames from the new run's first step; `recordStop` ends the
  * recording, which the editor files in the game folder (`result.recording.file`, the play's recording format).
  */
-export const GAME_CONTROL_COMMANDS = ['replay', 'mute', 'unmute', 'loadScene', 'unloadScene', 'clearSave', 'debugPause', 'debugResume', 'debugStep', 'debugCommand', 'setQuality', 'recordStart', 'recordStop'] as const;
+export const GAME_CONTROL_COMMANDS = ['replay', 'mute', 'unmute', 'loadScene', 'unloadScene', 'clearSave', 'debugPause', 'debugResume', 'debugStep', 'debugCommand', 'setQuality', 'recordStart', 'recordStop', 'quit'] as const;
 
 /**
  * A project debug command call (`debugCommand`): its name and

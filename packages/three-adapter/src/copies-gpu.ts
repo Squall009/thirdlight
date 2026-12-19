@@ -286,8 +286,8 @@ export function installGpuCopies(): void {
   // A set adopted by the culled-instance table reads its copies as the table's rows (WebGPU); else from its texture.
   setGpuCopyColumns({
     has: (builder) => isSetDraw((builder as unknown as { object?: THREE.Object3D | null }).object),
-    column: (i) => Fn((builder: NodeBuilder) => (buildDrawsCopyRows(builder) ? rowsColumn(i) : copyColumn(i)))(),
-    index: () => Fn((builder: NodeBuilder) => (buildDrawsCopyRows(builder) ? rowsIndex() : copyNodes().slot))(),
+    column: (i) => Fn((builder: NodeBuilder) => (buildDrawsCopyRows(builder) ? rowsColumn(i, builder) : copyColumn(i)))(),
+    index: () => Fn((builder: NodeBuilder) => (buildDrawsCopyRows(builder) ? rowsIndex(builder) : copyNodes().slot))(),
   });
 }
 
@@ -628,8 +628,15 @@ export class GpuCopySet {
       };
       mesh.userData[INSTANCE_SET_KEY] = true;
       const binding: CopyRowBinding = { mode: 0, list: 0, row: null };
-      const pools = { matrices: NO_STORAGE, slots: NO_STORAGE, lists: NO_STORAGE, visible: NO_STORAGE, counts: NO_STORAGE };
-      const row: CopyRowDraw = { binding, local: draw.local, bend: options.bendAway ?? INTERACTOR_DEFAULTS.ruleBend, pools: () => {
+      const pools = { matrices: NO_STORAGE, slots: NO_STORAGE, lists: NO_STORAGE, visible: NO_STORAGE, counts: NO_STORAGE, draws: NO_STORAGE, rangeToRow: NO_STORAGE };
+      const row: CopyRowDraw = {
+        binding,
+        local: draw.local,
+        bend: options.bendAway ?? INTERACTOR_DEFAULTS.ruleBend,
+        get mergedPath() {
+          return set.table?.mergedPath;
+        },
+        pools: () => {
           // One object, refreshed in place: asked for every draw every frame.
           const t = this.table;
           if (t === null || binding.row === null) return null;
@@ -639,8 +646,11 @@ export class GpuCopySet {
           const extra = t.copyBuffers();
           pools.visible = extra.state;
           pools.counts = extra.counts;
+          pools.draws = extra.draws;
+          pools.rangeToRow = extra.rangeToRow;
           return pools;
-        } };
+        },
+      };
       mesh.onBeforeRender = (_r, scene, camera) => {
         // Drawn through its model's shared draws: its own meshes draw nothing (a precompile's draw of them included).
         if (this.share !== null) {
@@ -675,7 +685,7 @@ export class GpuCopySet {
     const set = this;
     const p = this.prepared;
     const groups = this.plan.groups.map((g) => ({ distances: g.distances, culls: g.culls }));
-    const meshes: CopyRowsMesh[] = this.draws.map((d) => ({ mesh: d.mesh, group: d.part.lod, level: d.part.lod >= 0 ? d.part.level : 0, near: d.near, staticAll: d.list.staticAll }));
+    const meshes: CopyRowsMesh[] = this.draws.map((d) => ({ mesh: d.mesh, group: d.part.lod, level: d.part.lod >= 0 ? d.part.level : 0, near: d.near, staticAll: d.list.staticAll, local: d.row.local, bend: d.row.bend }));
     return {
       count: p.count,
       groups,
@@ -1237,7 +1247,9 @@ export class GpuCopySet {
     const key = windKeyOf(d.mesh, this.tuning.revision, ws);
     if (d.windKey === key) return;
     d.windKey = key;
-    syncWindStill(d.mesh, this.nearestOf(d));
+    if (syncWindStill(d.mesh, this.nearestOf(d)) && d.binding.row !== null) {
+      this.table?.copySets.relocateRowPool?.(d.binding.row);
+    }
   }
 
   /** How near the eye a copy drawn by `d` comes at its level (m; 0: no switch distance, always within the wind's reach). */

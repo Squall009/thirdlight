@@ -52,6 +52,7 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
     'startMode',
     'projectSettings',
     'system',
+    'canQuit',
   ]);
   for (const key of Object.keys(config)) {
     if (!allowed.has(key)) {
@@ -206,6 +207,11 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
     return { error: fail('config_invalid', 'config field "system" must be {browser, os}, each one of the known family names', { reason: 'shape', path: '/system' }) };
   }
   const system: SystemFamilies = givenSystem !== undefined ? Object.freeze({ browser: givenSystem.browser, os: givenSystem.os }) : SYSTEM_UNKNOWN;
+  const givenCanQuit = config['canQuit'];
+  if (givenCanQuit !== undefined && typeof givenCanQuit !== 'boolean') {
+    return { error: fail('config_invalid', 'config field "canQuit" must be a boolean', { reason: 'shape', path: '/canQuit' }) };
+  }
+  const canQuit = givenCanQuit === true;
   return {
     cfg: {
       snapshot: config.snapshot,
@@ -225,6 +231,7 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
       ...(startMode !== undefined ? { startMode } : {}),
       ...(projectSettings !== undefined ? { projectSettings } : {}),
       system,
+      canQuit,
     },
   };
 }
@@ -250,4 +257,5 @@ export interface ParsedConfig {
   startMode?: string;
   projectSettings?: Record<string, unknown>;
   system: SystemFamilies;
+  canQuit: boolean;
 }

@@ -240,6 +240,8 @@ export async function startM3Preview(cfg: M3PreviewConfig): Promise<M3PreviewHan
     container: cfg.container as unknown as HostDomNode,
     // This project's saves in Play (an export uses its own namespace).
     saveNamespace: `thirdlight-play:${String(manifest.projectId ?? 'game')}`,
+    // Play never quits the host window.
+    canQuit: false,
     // Play always has the debug console (the backquote key).
     debugConsole: true,
     // Play measures the GPU's frame time where timestamp queries exist (its diagnostics carry it).
@@ -539,6 +541,8 @@ export function bootstrapPreviewM3(): void {
           frameTimes: h.host.frameStats?.() ?? null,
           // Frames that took seconds or stopped coming, and the phase each was in (the page's watchdog).
           watchdog: h.host.watchdog?.() ?? null,
+          // Quit refusals and save-wait timeouts.
+          app: h.host.app?.() ?? null,
           // Where the project saves go, whether the browser keeps them under disk pressure (asked at the first save), usage and quota.
           saves: savesStorageOf(h.host.projectSaves ?? null),
           // The frame profile's digest, only when asked by name (the read makes the profile's frames into objects).
@@ -682,6 +686,8 @@ export function bootstrapPreviewM3(): void {
     } else if (body.command === 'setQuality') {
       // The level drawn for the rest of this play (presentation: not the simulation's input).
       r = handle.host.setQuality?.(String(body.level ?? '')) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this play cannot change its quality level' } };
+    } else if (body.command === 'quit') {
+      r = handle.host.quit?.() ?? { ok: false, error: { code: 'cannot_quit', message: 'this build cannot quit: a browser page or Play' } };
     } else {
       r = handle.host.control(body.command);
     }

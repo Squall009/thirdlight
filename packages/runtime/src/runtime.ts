@@ -30,6 +30,7 @@ import { RuntimeAssetHandles, type AssetHandleAnswer, type AssetHandleRequest } 
 import { PresentationRequests } from './presentation-requests';
 import { saveSectionsPort } from './save-sections';
 import { RuntimeSaves, type SaveEvent, type SaveRequest, type SaveSectionsPort, type WorldSave } from './project-saves';
+import { AppControl } from './app-control';
 import { HIDDEN_STEP_HZ_MIN, hiddenStepHzOf, projectFrameRateCap, seeThroughSettingsOfProject } from '@thirdlight/project-model';
 
 import { type InputBindingRequest } from './input-status';
@@ -135,8 +136,6 @@ export class RuntimeInstance implements Runtime {
   }
   /** Which snapshot and revision run, and on which clock (the diagnostics' head). */
   private readonly ident: { readonly snapshotId: string; readonly revision: number; readonly clockLabel: 'performance' | 'injected' };
-  private readonly driverKind: 'raf' | 'manual';
-  private onFrame?: () => void;
   private readonly modules: string[];
   private readonly isM2: boolean;
   private readonly actions: ActionSource;
@@ -169,7 +168,7 @@ export class RuntimeInstance implements Runtime {
    * applied in this play (a tool tells the restarted run from the one it asked to restart); the start's
    * injected script variables, applied again at every restart.
    */
-  private readonly run = { restartDue: false, startDue: true, startStep: 0, spawnBase: 0, number: 0, variables: undefined as Readonly<Record<string, unknown>> | undefined };
+  private readonly run = { restartDue: false, startDue: true, startStep: 0, spawnBase: 0, number: 0, variables: undefined as Readonly<Record<string, unknown>> | undefined, driverKind: 'manual' as 'raf' | 'manual', onFrame: undefined as (() => void) | undefined, app: new AppControl(false) };
   // ---- Animators ----
   private readonly animators: AnimatorSystem;
   // ---- The views (each owned by a camera brain) ----
@@ -238,15 +237,17 @@ export class RuntimeInstance implements Runtime {
       },
       pausedBoundary: () => this.scenes.applyOps(false),
       timeScale: () => (this.modes.active ? this.modes.timeScale() : null),
-      frameDone: () => this.onFrame?.(),
+      frameDone: () => this.run.onFrame?.(),
+      latched: () => this.run.app.quitRequested,
     }, args.isM2, args.timing.settleSteps);
     this.ident = { snapshotId: args.snapshotId, revision: args.revision, clockLabel: args.clockLabel };
+    this.run.app = new AppControl(args.canQuit);
     this.net = new RuntimeNet(args.net, (message) => this.faults.log('thirdlight.runtime:net', 'warn', message), (code, message) => this.faults.problem(code, message), args.actions.recorded === true, this.sim.hz, {
       transform: (id) => this.sim.curr.get(id),
       surfaceHeight: (x, y, z) => this.entities.voxels.api.surfaceAt(x, y, z)?.height ?? null,
     });
-    this.driverKind = args.driverKind;
-    this.onFrame = args.onFrame;
+    this.run.driverKind = args.driverKind;
+    this.run.onFrame = args.onFrame;
     this.modules = [...args.modules];
     this.isM2 = args.isM2;
     this.timing = args.timing;
@@ -546,6 +547,7 @@ export class RuntimeInstance implements Runtime {
       cameraYaw: this.sim.physics3d !== undefined ? () => this.chars.cameraYaw3D() : null,
       voxels: this.entities.voxels,
       system: args.system,
+      app: this.run.app.api,
     });
   }
 
@@ -639,6 +641,11 @@ export class RuntimeInstance implements Runtime {
   /** The save/load/delete/settings requests since the last call; the host (the storage owner) carries them out. */
   takeSaveRequests(): SaveRequest[] {
     return this.saves.takeRequests();
+  }
+
+  /** True once when a script requested quit since the last call (no later step runs). */
+  takeQuitRequest(): boolean {
+    return this.run.app.takeQuitRequest();
   }
 
   /** The project saves state as digest text (null without a save schema or before any save activity). */
@@ -836,7 +843,7 @@ export class RuntimeInstance implements Runtime {
     this.frame.started();
     this.sim.stateName = 'running';
     // Exactly one driver at any time (normative): one rAF loop, installed here, cancelled on stop/dispose.
-    if (this.driverKind === 'raf') this.loop.start();
+    if (this.run.driverKind === 'raf') this.loop.start();
     // Manual driver: no auto-loop; the host calls tick(), and the first
     // tick installs the anchor.
     return { ok: true };
@@ -863,7 +870,7 @@ export class RuntimeInstance implements Runtime {
 
   tick(nowSeconds: number, catchUpSeconds?: number): { ok: true } | { ok: false; error: RuntimeError } {
     if (this.sim.stateName === 'disposed') return { ok: false, error: fail('runtime_disposed', 'runtime is disposed') };
-    if (this.driverKind === 'raf') {
+    if (this.run.driverKind === 'raf') {
       return {
         ok: false,
         error: fail('tick_not_allowed', 'tick() is manual-driver only (a second loop source would double-step the simulation)'),
@@ -1137,7 +1144,7 @@ export class RuntimeInstance implements Runtime {
     this.sim.entities = new Map();
     this.sim.order = [];
     this.controllers.clearStaged();
-    this.onFrame = undefined;
+    this.run.onFrame = undefined;
     this.frame.clock.clear();
     return { ok: true };
   }

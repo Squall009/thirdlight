@@ -179,6 +179,14 @@ export class TwoPassFrame implements ScenePasses {
 
   private readonly first: RenderObjectFunction = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
     if (camera === this.camera && (drawnAsTransparent(material) || this.secondPass(object))) return;
+    if (camera === this.camera && this.instances.mergedPath === 'first-instance') {
+      const taken = this.instances.mergedDraws.takeForPass(object, 'first');
+      if (taken === 'suppress') return;
+      if (taken !== 'none') {
+        this.drawObject(taken.mesh, scene, camera, taken.geometry, taken.material, group, lightsNode, clippingContext, passId);
+        return;
+      }
+    }
     this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
   };
 
@@ -190,6 +198,14 @@ export class TwoPassFrame implements ScenePasses {
     if (camera === this.camera && this.wholes.second(object)) {
       this.wholes.drawSecond(object, geometry, () => this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId));
       return;
+    }
+    if (camera === this.camera && this.instances.mergedPath === 'first-instance') {
+      const taken = this.instances.mergedDraws.takeForPass(object, 'second');
+      if (taken === 'suppress') return;
+      if (taken !== 'none') {
+        this.drawObject(taken.mesh, scene, camera, taken.geometry, taken.material, group, lightsNode, clippingContext, passId);
+        return;
+      }
     }
     this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
   };
@@ -220,6 +236,7 @@ export class TwoPassFrame implements ScenePasses {
     try {
       P.begin(FIRST_RENDER_SPAN);
       this.instances.runEarly();
+      if (this.instances.mergedPath === 'first-instance') this.instances.mergedDraws.beginPass('first');
       this.drawing = 1;
       r.setRenderObjectFunction(measure ? this.measured[1] : this.first);
       if (measure) frameParts.passRendered(1);
@@ -259,6 +276,7 @@ export class TwoPassFrame implements ScenePasses {
       this.deferred.length = 0;
       P.end(PYRAMID_SPAN);
       P.begin(SECOND_RENDER_SPAN);
+      if (this.instances.mergedPath === 'first-instance') this.instances.mergedDraws.beginPass('second');
       render(scene, camera);
       P.end(SECOND_RENDER_SPAN);
       this.frames += 1;

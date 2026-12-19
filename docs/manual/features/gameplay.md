@@ -210,7 +210,7 @@ project window: create ▾ → UI document):
   use engine actions: `resume` (from the title too: it starts play), `reloadScene`, `continue` (the newest save),
   `back`, `open` (a screen), `save` / `load` (slot 1–3, the project saves of
   Project Settings → Saves), `setSetting`, `rebind`,
-  `loadScene` / `unloadScene` (a scene), and the deprecated `quitToTitle`
+  `loadScene` / `unloadScene` (a scene), `quit` (closes a desktop build outside Play after saving; refused and logged in a browser export or Play), and the deprecated `quitToTitle`
   (see [Migration notes](migration.md#the-run-restart-and-the-engines-new-game-deprecated))
   and `nextScene` (see [the scene list move](migration.md#moving-along-the-shells-scene-list-deprecated)).
 - **HUD**: documents shown while the game plays. Bindings read

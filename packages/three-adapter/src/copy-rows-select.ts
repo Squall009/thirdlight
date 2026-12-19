@@ -115,7 +115,10 @@ export interface SelectTableLayout {
   readonly argsStride: number;
   readonly argsOther: number;
   readonly flagSelected: number;
+  readonly flagNonIndexed: number;
   readonly outputField: number;
+  readonly baseVertexField: number;
+  readonly firstInstanceField: number;
 }
 
 /** The three dispatches (see the module's header). */
@@ -273,18 +276,25 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
     const r = TSL.instanceIndex;
     TSL.If(r.lessThan(v.rowCount), () => {
       const row = r.mul(t.stride).toVar();
-      TSL.If(table.element(row.add(3)).bitAnd(t.flagSelected).notEqual(0), () => {
+      const flags = table.element(row.add(3)).toVar();
+      TSL.If(flags.bitAnd(t.flagSelected).notEqual(0), () => {
         const out = table.element(row.add(t.outputField)).mul(2).toVar();
         const front = counts.element(out).toVar();
-        table.element(row.add(1)).assign(front);
+        const cap = table.element(row.add(2)).toVar();
+        table.element(row.add(1)).assign(TSL.min(front, cap));
         const all = front.add(counts.element(out.add(1)));
+        const count = table.element(row.add(4)).toVar();
+        const first = table.element(row.add(5)).toVar();
+        const baseVertex = table.element(row.add(t.baseVertexField)).toVar();
+        const firstInstance = table.element(row.add(t.firstInstanceField)).toVar();
+        const nonIndexed = flags.bitAnd(t.flagNonIndexed).notEqual(0);
         const a = r.mul(t.argsStride).toVar();
         for (const [at, n] of [[0, front], [t.argsOther, all]] as const) {
-          args.element(a.add(at)).assign(table.element(row.add(4)));
-          args.element(a.add(at + 1)).assign(n);
-          args.element(a.add(at + 2)).assign(table.element(row.add(5)));
-          args.element(a.add(at + 3)).assign(TSL.uint(0));
-          args.element(a.add(at + 4)).assign(TSL.uint(0));
+          args.element(a.add(at)).assign(count);
+          args.element(a.add(at + 1)).assign(TSL.min(n, cap));
+          args.element(a.add(at + 2)).assign(first);
+          args.element(a.add(at + 3)).assign(TSL.select(nonIndexed, firstInstance, baseVertex));
+          args.element(a.add(at + 4)).assign(TSL.select(nonIndexed, TSL.uint(0), firstInstance));
         }
       });
     });

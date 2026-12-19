@@ -35,7 +35,9 @@ type UiEngineAction =
   | 'reloadScene'
   // Load or unload the scene named by `scene` — `ctx.scenes.load` / `ctx.scenes.unload` for a button.
   | 'loadScene'
-  | 'unloadScene';
+  | 'unloadScene'
+  // Close a desktop build (outside Play); refused and logged elsewhere.
+  | 'quit';
 ```
 
 <a id="type-ui-icon"></a>

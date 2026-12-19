@@ -1,9 +1,15 @@
 /**
  * How a stored copy set's draw reads its copies as a row of the culled-instance table (WebGPU; the table:
- * `occlusion-instances.ts`, the rows: `copy-rows.ts`). The selection pass has already picked the copies the
- * draw draws, so the vertex stage only reads: the instance's place in its pass list (the pyramid's path) or in
- * its list's order, the copy at that place, and the copy's floats; no copy is drawn as nothing.
+ * `occlusion-instances.ts`, the rows: `copy-rows.ts`, the per-draw table: `copy-draw-table.ts`). The selection pass
+ * has already picked the copies the draw draws, so the vertex stage reads its row's entry from the shared per-draw
+ * table (`draws`), then the copy at its place in the pass list (the pyramid's path) or in its list's order; no copy
+ * is drawn as nothing.
  *
+ * - On the `first-instance` path the vertex stage reads `rangeToRow[instance_index]` to find the row and subtracts
+ *   `entry.rangeStart` from `instance_index` for its place in the list; zero per-row uniforms remain.
+ * - On the `per-row` path (when the device lacks `indirect-first-instance` or row merging is disabled) the one
+ *   per-object value is the row index, reading the exact same per-draw table.
+ * - Mode and whether the pass reads its compacted list follow the pass, not the row.
  * - The view's draw reads its list's order (those in view), through the pass list on the pyramid's path.
  * - Another camera (a shadow map) reads every copy its list holds: the ones in view from the front, then the
  *   rest from the back of the list.
@@ -13,23 +19,34 @@
  * one dither (`dither-fade.ts`), as far as the copy's fade has come. A copy partly gone (on its way in or out as a
  * whole, or near its end: the selection's share gone) keeps fewer pixels of the same dither, in the view only (a
  * shadow stays whole until the copy is listed nowhere).
- *
- * Every row draw of every set shares one program per material and vertex layout: what differs per draw is bound
- * per object.
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { RenderObjectRefreshType } from 'three';
 import { StorageBufferAttribute, type NodeBuilder } from 'three/webgpu';
 
+import {
+  COPY_DRAW_STRIDE,
+  DRAW_BEND,
+  DRAW_CAP,
+  DRAW_COPIES_FIRST,
+  DRAW_LEVEL,
+  DRAW_LIST_BASE,
+  DRAW_LOCAL,
+  DRAW_OUTPUT,
+  DRAW_RANGE_START,
+  DRAW_SHRINK_REACH,
+  DRAW_STATE,
+} from './copy-draw-table';
 import { COPY_FADE_FULL, COPY_GONE_FULL } from './copy-rows-rule';
-import type { CopyRowBinding } from './occlusion-instances';
 import { coverFadeSteps } from './cover-placement';
 import { ditherThreshold } from './dither-fade';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { setCopyBend, setCopyKeep, setCopyRoot } from './node-materials';
 import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
+import type { CopyRowBinding } from './occlusion-instances';
+import type { CopyMergedPath } from './occlusion-instances-rule';
 
 const TSL: N = TSLTyped;
 
@@ -39,19 +56,41 @@ export const COPY_ROWS_ATTRIBUTE = 'tlCopyRows';
 /** `mesh.userData[COPY_ROW_KEY]`: what a row draw binds ({@link CopyRowDraw}). */
 export const COPY_ROW_KEY = '__tlCopyRow';
 
-/** A row draw's per-object inputs. */
+/** `mesh.userData[COPY_MERGED_GROUP_KEY]`: the merged group owning a merged mesh. */
+export const COPY_MERGED_GROUP_KEY = '__tlCopyMergedGroup';
+
+/** Storage buffers read by a copy row's vertex stage. */
+export interface CopyRowPools {
+  readonly matrices: StorageBufferAttribute;
+  readonly slots: StorageBufferAttribute;
+  readonly lists: StorageBufferAttribute;
+  readonly visible: StorageBufferAttribute;
+  readonly counts: StorageBufferAttribute;
+  readonly draws: StorageBufferAttribute;
+  readonly rangeToRow: StorageBufferAttribute;
+}
+
+/** A row draw's metadata and table-buffer accessors. */
 export interface CopyRowDraw {
   readonly binding: CopyRowBinding;
-  /** The mesh's place in the model, and how readily the copies give way to subjects. */
+  /** The mesh's place in the model, and how readily the copies give way to subjects (mirrored into the per-draw table). */
   readonly local: THREE.Matrix4;
   readonly bend: number;
   /** Ground cover: its reach (m across the ground), where its copies have shrunk to nothing (absent: drawn at their size). */
   readonly shrinkReach?: number;
-  /** The table's pools and counts it reads now (null: none yet). */
-  pools(): { readonly matrices: StorageBufferAttribute; readonly slots: StorageBufferAttribute; readonly lists: StorageBufferAttribute; readonly visible: StorageBufferAttribute; readonly counts: StorageBufferAttribute } | null;
+  /** Lookup path chosen for this row's table (defaults to the bound row's path or `first-instance`). */
+  readonly mergedPath?: CopyMergedPath;
+  /** The table's pools, counts and per-draw buffers it reads now (null: none yet). */
+  pools(): CopyRowPools | null;
 }
 
 const rowOf = (object: THREE.Object3D | null | undefined): CopyRowDraw | undefined => object?.userData[COPY_ROW_KEY] as CopyRowDraw | undefined;
+
+const mergedPathOf = (builder: NodeBuilder | undefined): CopyMergedPath => {
+  const obj = (builder as unknown as { object?: THREE.Object3D | null } | undefined)?.object;
+  const d = rowOf(obj);
+  return d?.mergedPath ?? d?.binding.row?.mergedPath ?? 'first-instance';
+};
 
 /** Whether a node build draws a row draw (its geometry carries the marker). */
 export function buildDrawsCopyRows(builder: NodeBuilder): boolean {
@@ -64,18 +103,18 @@ const NO_UINT = new StorageBufferAttribute(new Uint32Array(4), 1);
 const NO_SLOTS = new StorageBufferAttribute(new Uint32Array(4), 1);
 const NO_LISTS = new StorageBufferAttribute(new Uint32Array(4), 1);
 const NO_COUNTS = new StorageBufferAttribute(new Uint32Array(4), 1);
+const NO_DRAWS = new StorageBufferAttribute(new Uint32Array(COPY_DRAW_STRIDE), 1);
+const NO_RANGE = new StorageBufferAttribute(new Uint32Array(4), 1);
 const rMatrices: N = TSL.storage(NO_VEC4, 'vec4', 1).toReadOnly();
 const rSlots: N = TSL.storage(NO_SLOTS, 'uint', 1).toReadOnly();
 const rLists: N = TSL.storage(NO_LISTS, 'uint', 1).toReadOnly();
 const rState: N = TSL.storage(NO_UINT, 'uint', 1).toReadOnly();
 const rCounts: N = TSL.storage(NO_COUNTS, 'uint', 1).toReadOnly();
+const rDraws: N = TSL.storage(NO_DRAWS, 'uint', 1).toReadOnly();
+const rRangeToRow: N = TSL.storage(NO_RANGE, 'uint', 1).toReadOnly();
 
-const ru = (read: (d: CopyRowDraw) => number): N => TSL.uniform(0, 'uint').onObjectUpdate(({ object }: { object: THREE.Object3D }) => {
-  const d = rowOf(object);
-  return d === undefined ? 0 : read(d);
-});
-/** The list's order's first place, on the way binding the pools. */
-const uListBase: N = TSL.uniform(0, 'uint').onObjectUpdate(({ object }: { object: THREE.Object3D }) => {
+/** Pass-level mode (0: view, 1: static, 2: other cameras), binding the table's storage buffers on the way. */
+const uMode: N = TSL.uniform(0, 'uint').onObjectUpdate(({ object }: { object: THREE.Object3D }) => {
   const d = rowOf(object);
   const p = d?.pools() ?? null;
   rMatrices.value = p?.matrices ?? NO_VEC4;
@@ -83,55 +122,73 @@ const uListBase: N = TSL.uniform(0, 'uint').onObjectUpdate(({ object }: { object
   rLists.value = p?.lists ?? NO_LISTS;
   rState.value = p?.visible ?? NO_UINT;
   rCounts.value = p?.counts ?? NO_COUNTS;
-  return Math.max(0, d?.binding.row?.base ?? 0);
+  rDraws.value = p?.draws ?? NO_DRAWS;
+  rRangeToRow.value = p?.rangeToRow ?? NO_RANGE;
+  return d?.binding.mode ?? 0;
 });
-const uCopies: N = ru((d) => Math.max(0, d.binding.row?.copies ?? 0));
-const uCap: N = ru((d) => d.binding.row?.cap ?? 0);
-const uStateAt: N = ru((d) => Math.max(0, d.binding.row?.stateAt ?? 0));
-const uOutput: N = ru((d) => Math.max(0, d.binding.row?.output.index ?? 0));
-const uMode: N = ru((d) => d.binding.mode);
-const uList: N = ru((d) => d.binding.list);
-/** The level the draw draws + 1 (0: none, no fade: ungrouped or near-shadow draws). */
-const uLevel: N = ru((d) => (d.binding.row?.level ?? -1) + 1);
-const uBend: N = TSL.uniform(1).onObjectUpdate(({ object }: { object: THREE.Object3D }) => rowOf(object)?.bend ?? 1);
-const IDENTITY = new THREE.Matrix4();
-const uLocal: N = TSL.uniform(new THREE.Matrix4()).onObjectUpdate(({ object }: { object: THREE.Object3D }) => rowOf(object)?.local ?? IDENTITY);
-const uShrinkReach: N = TSL.uniform(0).onObjectUpdate(({ object }: { object: THREE.Object3D }) => rowOf(object)?.shrinkReach ?? 0);
+/** Pass-level flag: whether the pass reads its compacted list (1) or the list order directly (0). */
+const uUseList: N = TSL.uniform(0, 'uint').onObjectUpdate(({ object }: { object: THREE.Object3D }) => {
+  const d = rowOf(object);
+  return d !== undefined && d.binding.list > 0 ? 1 : 0;
+});
+/** Single per-object value used only on the `per-row` path (the row's slot in the per-draw table). */
+const uRow: N = TSL.uniform(0, 'uint').onObjectUpdate(({ object }: { object: THREE.Object3D }) => {
+  const d = rowOf(object);
+  return Math.max(0, d?.binding.row?.tableIndex ?? 0);
+});
 
 /**
  * The scale a copy placed at `pos` (the draw's own space) is drawn at: ground cover shrinks over the same end band its
  * share of copies thins over (`coverFadeSteps`), so a clump left near the reach is small, never full sized at the line.
  * In the view only: a shadow camera's distance is not the view's, and a shadow stays whole as the copy's dither does.
  */
-function shrinkOf(pos: N): N {
+function shrinkOf(pos: N, shrinkReach: N): N {
   const world = TSL.modelWorldMatrix.mul(TSL.vec4(pos, 1)).xyz;
-  const k = coverFadeSteps(TSL_SCALAR_OPS, TSL.length(world.xz.sub(TSL.cameraPosition.xz)), uShrinkReach);
-  return TSL.select(uMode.equal(0).and(uShrinkReach.greaterThan(0)), k, TSL.float(1));
+  const k = coverFadeSteps(TSL_SCALAR_OPS, TSL.length(world.xz.sub(TSL.cameraPosition.xz)), shrinkReach);
+  return TSL.select(uMode.equal(0).and(shrinkReach.greaterThan(0)), k, TSL.float(1));
 }
 
 /**
- * This instance's copy (vertex stage): its slot in the set, its four vec4s, and its fade toward this draw's level
- * (x: share, y: +1 keep at or past it, −1 below it; z: the share of it gone, kept at or past it).
+ * This instance's copy (vertex stage): its row entry read from the shared per-draw table, its slot in the set,
+ * its four vec4s, its fade toward this draw's level (x: share, y: +1 keep at or past it, -1 below it; z: share
+ * gone), and its per-row local matrix, bend and shrink reach.
  */
-function rowNodes(): { slot: N; v: N[]; fade: N } {
-  const i = TSL.instanceIndex;
-  const front = rCounts.element(uOutput.mul(2));
+function rowNodes(builder?: NodeBuilder): { slot: N; v: N[]; fade: N; local: N; bend: N; shrinkReach: N } {
+  const useRange = mergedPathOf(builder) === 'first-instance';
+  const rowIdx = (useRange ? rRangeToRow.element(TSL.instanceIndex) : uRow).toVar();
+  const entryBase = rowIdx.mul(COPY_DRAW_STRIDE).toVar();
+  const dU = (off: number): N => rDraws.element(entryBase.add(off));
+  const dF = (off: number): N => TSL.uintBitsToFloat(rDraws.element(entryBase.add(off)));
+
+  const listBase = dU(DRAW_LIST_BASE).toVar();
+  const cap = dU(DRAW_CAP).toVar();
+  const copies = dU(DRAW_COPIES_FIRST).toVar();
+  const stateAt = dU(DRAW_STATE).toVar();
+  const output = dU(DRAW_OUTPUT).toVar();
+  const rowLevel = dU(DRAW_LEVEL).toVar();
+  const rangeStart = dU(DRAW_RANGE_START).toVar();
+  const bend = dF(DRAW_BEND).toVar();
+  const shrinkReach = dF(DRAW_SHRINK_REACH).toVar();
+  const local = TSL.mat4(...Array.from({ length: 16 }, (_, k) => dF(DRAW_LOCAL + k))).toVar();
+
+  const i = (useRange ? TSL.instanceIndex.sub(rangeStart) : TSL.instanceIndex).toVar();
+  const front = rCounts.element(output.mul(2));
   // The other cameras' place: those in view from the front, then the rest from the list's back.
-  const other = TSL.select(i.lessThan(front), i, uCap.sub(1).sub(i.sub(front)));
-  const listed = rLists.element(uList.add(rLists.element(TSL.uint(0)).mul(uCap)).add(i));
-  const place = TSL.select(uList.greaterThan(0), listed, TSL.select(uMode.equal(2), other, i));
-  const slot = TSL.select(uMode.equal(1), i, rSlots.element(uListBase.add(place))).toVar();
-  const at = uCopies.add(slot).mul(4);
+  const other = TSL.select(i.lessThan(front), i, cap.sub(1).sub(i.sub(front)));
+  const listed = rLists.element(TSL.uint(1).add(listBase.mul(2)).add(rLists.element(TSL.uint(0)).mul(cap)).add(i));
+  const place = TSL.select(uUseList.greaterThan(0), listed, TSL.select(uMode.equal(2), other, i));
+  const slot = TSL.select(uMode.equal(1), i, rSlots.element(listBase.add(place))).toVar();
+  const at = copies.add(slot).mul(4);
   const v = [0, 1, 2, 3].map((k) => rMatrices.element(at.add(k)).toVar());
-  const state = rState.element(uStateAt.add(slot)).toVar();
+  const state = rState.element(stateAt.add(slot)).toVar();
   const level = state.bitAnd(0x1f);
   const left = state.shiftRight(5).bitAnd(0x1f);
   const gone = TSL.select(uMode.equal(0), TSL.float(state.shiftRight(10).bitAnd(0x3f)).div(COPY_GONE_FULL), TSL.float(0));
   const done = TSL.float(1).sub(TSL.float(state.shiftRight(16)).div(COPY_FADE_FULL));
-  const fading = uMode.equal(0).and(uLevel.greaterThan(0)).and(left.notEqual(0)).and(left.notEqual(level));
+  const fading = uMode.equal(0).and(rowLevel.greaterThan(0)).and(left.notEqual(0)).and(left.notEqual(level));
   // Coming in (this draw's level is the copy's): keep below the share; going out (the level it left): keep at or past it.
-  const fade = TSL.select(fading.and(level.equal(uLevel)), TSL.vec2(done, -1), TSL.select(fading.and(left.equal(uLevel)), TSL.vec2(done, 1), TSL.vec2(0, 1)));
-  return { slot, v, fade: TSL.vec3(fade, gone) };
+  const fade = TSL.select(fading.and(level.equal(rowLevel)), TSL.vec2(done, -1), TSL.select(fading.and(left.equal(rowLevel)), TSL.vec2(done, 1), TSL.vec2(0, 1)));
+  return { slot, v, fade: TSL.vec3(fade, gone), local, bend, shrinkReach };
 }
 
 /** `v` turned by unit quaternion `q`. */
@@ -146,27 +203,27 @@ const safeScale = (s: N): N => TSL.select(TSL.abs(s).lessThan(1e-6), TSL.vec3(1)
 /** The placement every row draw shares (cover-gpu.ts's placement hook applies it). */
 export const rowsPlacement = {
   place: TSL.Fn((builder: NodeBuilder) => {
-    const c = rowNodes();
+    const c = rowNodes(builder);
     const pos = c.v[0]!.xyz;
     const quat = c.v[1]!;
-    const scale = c.v[2]!.xyz.mul(shrinkOf(pos)).toVar();
+    const scale = c.v[2]!.xyz.mul(shrinkOf(pos, c.shrinkReach)).toVar();
     setCopyRoot(builder, pos);
-    setCopyBend(builder, uBend);
+    setCopyBend(builder, c.bend);
     const fade = TSL.varying(c.fade, 'tlCopyFade');
     // The level's cross-fade and the share gone on one dither: a pixel the copy keeps keeps both.
     setCopyKeep(builder, TSL.select(fade.y.greaterThan(0), ditherThreshold.greaterThanEqual(fade.x), ditherThreshold.lessThan(fade.x)).and(ditherThreshold.greaterThanEqual(fade.z)));
-    const p = uLocal.mul(TSL.vec4(TSL.positionLocal, 1)).xyz;
+    const p = c.local.mul(TSL.vec4(TSL.positionLocal, 1)).xyz;
     TSL.positionLocal.assign(rotate(quat, p.mul(scale)).add(pos));
     const b = builder as unknown as { needsPreviousData?: () => boolean; hasGeometryAttribute?: (name: string) => boolean };
     // Velocity passes: the copies stand still (their previous place is this one).
-    if (b.needsPreviousData?.() === true) TSL.positionPrevious.assign(rotate(quat, uLocal.mul(TSL.vec4(TSL.positionPrevious, 1)).xyz.mul(scale)).add(pos));
-    if (b.hasGeometryAttribute?.('normal') !== false) TSL.normalLocal.assign(TSL.normalize(rotate(quat, TSL.normalize(uLocal.mul(TSL.vec4(TSL.normalLocal, 0)).xyz).div(safeScale(scale)))));
+    if (b.needsPreviousData?.() === true) TSL.positionPrevious.assign(rotate(quat, c.local.mul(TSL.vec4(TSL.positionPrevious, 1)).xyz.mul(scale)).add(pos));
+    if (b.hasGeometryAttribute?.('normal') !== false) TSL.normalLocal.assign(TSL.normalize(rotate(quat, TSL.normalize(c.local.mul(TSL.vec4(TSL.normalLocal, 0)).xyz).div(safeScale(scale)))));
   }, 'void') as unknown as () => void,
 };
 
 /** Column `i` of a row draw's copy's matrix as instance columns hold it (column 0's w: the paint slot). */
-export function rowsColumn(i: number): N {
-  const c = rowNodes();
+export function rowsColumn(i: number, builder?: NodeBuilder): N {
+  const c = rowNodes(builder);
   const quat = c.v[1]!;
   const scale = c.v[2]!;
   if (i === 3) return TSL.vec4(c.v[0]!.xyz, 1);
@@ -178,45 +235,64 @@ export function rowsColumn(i: number): N {
  * A row draw's copy's slot in its set (its identity for a material's per-copy variation): a shared draw's slot less
  * its set's first slot in the share's lists, which its copy's last float carries (1 + that slot; 1 in a set's own).
  */
-export function rowsIndex(): N {
-  const c = rowNodes();
+export function rowsIndex(builder?: NodeBuilder): N {
+  const c = rowNodes(builder);
   return c.slot.sub(TSL.uint(c.v[3]!.w.sub(1)));
 }
 
-/** What a row draw's render object last bound (the pools by identity, then its places and pass). */
+/** What a row draw's render object last bound (buffers by identity, pass flags, and tableIndex on `per-row`). */
 interface Bound {
   matrices: unknown;
   slots: unknown;
   lists: unknown;
   visible: unknown;
   counts: unknown;
-  base: number;
-  copies: number;
-  list: number;
+  draws: unknown;
+  rangeToRow: unknown;
+  useList: boolean;
   mode: number;
-  output: number;
-  stateAt: number;
+  tableIndex: number;
 }
 const seen = new WeakMap<object, Bound>();
 
-/** A full refresh whenever what a row draw binds changed since its last draw (three refreshes per-object values only on changes it knows of). */
+/** A full refresh whenever a bound buffer identity, pass flag, or (on `per-row`) row index changed. */
 function refreshOnRowChange(base: NeedsRefresh): NeedsRefresh {
   return (renderObject, frame) => {
     const refresh = base(renderObject, frame);
     const d = rowOf(renderObject.object);
     if (d === undefined) return refresh;
-    const r = d.binding.row;
     const p = d.pools();
     const was = seen.get(renderObject);
-    const base0 = r?.base ?? -1;
-    const copies = r?.copies ?? -1;
-    const output = r?.output.index ?? -1;
-    const stateAt = r?.stateAt ?? -1;
+    const useList = d.binding.list > 0;
+    const isMerged = renderObject.object.userData[COPY_MERGED_GROUP_KEY] !== undefined;
+    const path = d.mergedPath ?? d.binding.row?.mergedPath ?? 'first-instance';
+    // Merged group draws never depend on a single member row: only bound buffer identities and pass flags matter.
+    const tableIndex = !isMerged && path === 'per-row' ? (d.binding.row?.tableIndex ?? -1) : -1;
     const same =
-      was !== undefined && was.matrices === (p?.matrices ?? null) && was.slots === (p?.slots ?? null) && was.lists === (p?.lists ?? null) && was.visible === (p?.visible ?? null) && was.counts === (p?.counts ?? null) &&
-      was.base === base0 && was.copies === copies && was.list === d.binding.list && was.mode === d.binding.mode && was.output === output && was.stateAt === stateAt;
+      was !== undefined &&
+      was.matrices === (p?.matrices ?? null) &&
+      was.slots === (p?.slots ?? null) &&
+      was.lists === (p?.lists ?? null) &&
+      was.visible === (p?.visible ?? null) &&
+      was.counts === (p?.counts ?? null) &&
+      was.draws === (p?.draws ?? null) &&
+      was.rangeToRow === (p?.rangeToRow ?? null) &&
+      was.useList === useList &&
+      was.mode === d.binding.mode &&
+      was.tableIndex === tableIndex;
     if (same) return refresh;
-    const now: Bound = { matrices: p?.matrices ?? null, slots: p?.slots ?? null, lists: p?.lists ?? null, visible: p?.visible ?? null, counts: p?.counts ?? null, base: base0, copies, list: d.binding.list, mode: d.binding.mode, output, stateAt };
+    const now: Bound = {
+      matrices: p?.matrices ?? null,
+      slots: p?.slots ?? null,
+      lists: p?.lists ?? null,
+      visible: p?.visible ?? null,
+      counts: p?.counts ?? null,
+      draws: p?.draws ?? null,
+      rangeToRow: p?.rangeToRow ?? null,
+      useList,
+      mode: d.binding.mode,
+      tableIndex,
+    };
     if (was === undefined) seen.set(renderObject, now);
     else Object.assign(was, now);
     return RenderObjectRefreshType.FULL;

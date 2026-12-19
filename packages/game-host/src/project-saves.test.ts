@@ -231,3 +231,85 @@ describe('project saves: the frame-rate cap a player picks', () => {
     expect(next.svc.settings()).toEqual({ fps: '60' });
   });
 });
+
+describe('project saves: quit flush and strict durability', () => {
+  it('flushes a save held for its picture without a picture when idle({ withoutPicture: true }) is called', async () => {
+    const map = new Map<string, string>();
+    let captures = 0;
+    const svc = createProjectSaveService({
+      schema: { version: 1, slots: 3 },
+      backend: memoryProjectSaveBackend(map),
+      namespace: 'thirdlight:quit-pic',
+      queue: () => undefined,
+      captureThumbnail: () => {
+        captures += 1;
+        return { dataUrl: 'data:image/jpeg;base64,AAAA', width: 256, height: 144 };
+      },
+      pictureWaits: () => true,
+      now: () => '2026-12-19T00:00:00.000Z',
+    });
+    await svc.start();
+    svc.handle([{ op: 'save', slot: 1, meta: { title: 'QuitSave', chapter: '', location: '', playSeconds: 1, version: 1, thumbnail: true }, text: docOf(7) }]);
+    await svc.idle();
+    expect(svc.slots()).toEqual([]);
+    expect(captures).toBe(0);
+
+    await svc.idle({ withoutPicture: true });
+    expect(captures).toBe(0);
+    expect(svc.slots().map((s) => s.slot)).toEqual([1]);
+    expect(svc.slots()[0]?.thumbnail).toBeUndefined();
+  });
+
+  it('requests strict durability on readwrite IndexedDB transactions', async () => {
+    const seen: { mode: string; options: unknown }[] = [];
+    const store = {
+      delete: () => undefined,
+      put: () => undefined,
+      get: () => ({ result: null }),
+    };
+    const db = {
+      objectStoreNames: { contains: () => true },
+      createObjectStore: () => store,
+      transaction: (_name: string, mode: string, options?: unknown) => {
+        seen.push({ mode, options });
+        const tx: { oncomplete: (() => void) | null; onabort: (() => void) | null; error: null; abort: () => void; objectStore: () => typeof store } = {
+          oncomplete: null,
+          onabort: null,
+          error: null,
+          abort: () => undefined,
+          objectStore: () => store,
+        };
+        queueMicrotask(() => tx.oncomplete?.());
+        return tx;
+      },
+    };
+    const fakeIdb = {
+      open: () => {
+        const req: { result: typeof db; error: null; onupgradeneeded: (() => void) | null; onsuccess: (() => void) | null; onerror: (() => void) | null } = {
+          result: db,
+          error: null,
+          onupgradeneeded: null,
+          onsuccess: null,
+          onerror: null,
+        };
+        queueMicrotask(() => req.onsuccess?.());
+        return req;
+      },
+    };
+    const prev = (globalThis as { indexedDB?: unknown }).indexedDB;
+    (globalThis as { indexedDB?: unknown }).indexedDB = fakeIdb;
+    try {
+      const { browserProjectSaveBackend } = await import('./project-saves');
+      const backend = browserProjectSaveBackend();
+      expect(backend).not.toBeNull();
+      await backend!.read(['a']);
+      await backend!.write({ a: '1' }, []);
+      expect(seen).toEqual([
+        { mode: 'readonly', options: undefined },
+        { mode: 'readwrite', options: { durability: 'strict' } },
+      ]);
+    } finally {
+      (globalThis as { indexedDB?: unknown }).indexedDB = prev;
+    }
+  });
+});

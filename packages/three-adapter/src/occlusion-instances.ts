@@ -51,13 +51,15 @@ import { readbackOwner } from './frame-parts';
 import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import { drawTrianglesOf, OCCLUDEE_KIND_KEY } from './occludees';
-import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulling, HIDDEN_ANY, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, KEPT_VISIBLE, lateDrawnSamePass, poolCopiesLimit, PoolRefusals, RangeAllocator, type PoolDeviceLimits } from './occlusion-instances-rule';
+import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulling, HIDDEN_ANY, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, KEPT_VISIBLE, lateDrawnSamePass, poolCopiesLimit, PoolRefusals, RangeAllocator, selectCopyMergedPath, type CopyMergedPath, type PoolDeviceLimits } from './occlusion-instances-rule';
 import { LateCopiesFrame, type LateCopiesCount } from './occlusion-late';
 import { farNdcDepthOf } from './far-depth';
 import { depthOfViewZNode, type DepthPyramid } from './occlusion-pyramid';
 import { vertexReachOf } from './vertex-reach';
 import { VIEW_CULL_KEY, type CullView } from './view-cull';
 import { CopyRowsTable, type CopyRow, type CopyRowsDiagnostics, type CopyRowsSource } from './copy-rows';
+import { CopyMergedDraws, type CopyMergedCollectOptions } from './copy-merged-draws';
+import type { CopyRowPools } from './copy-rows-draw';
 import { COPY_LEVELS_LIMIT_PROBLEM, COPY_STATE_LEVELS } from './copy-rows-rule';
 import { occlusionMayTest } from './view-hidden';
 
@@ -77,6 +79,8 @@ const TABLE_STRIDE = 12;
 const ROW_COPIES = 6;
 const ROW_OUTPUT = 7;
 const ROW_SHARERS = 8;
+const ROW_BASE_VERTEX = 9;
+const ROW_FIRST_INSTANCE = 10;
 /**
  * u32 a draw's indirect arguments take: two passes of five (indexed: count, instances, first, base vertex, first
  * instance), then the other cameras' five (a copy set's rows: every copy its list holds).
@@ -102,6 +106,7 @@ const FLAG_FAR_DEPTH = 16;
 const FLAG_SELECTED = 32;
 const FLAG_SHARER = 64;
 const FLAG_OTHER_ONLY = 128;
+const FLAG_NON_INDEXED = 256;
 /** Copies the pools hold at first (they grow as draws come). */
 const POOL_COPIES = 4096;
 /** Frames between read-backs of the drawn counts (diagnostics only). */
@@ -183,7 +188,14 @@ export interface InstanceOcclusionDiagnostics {
    * read-back; the lists' count off the pyramid's path); `otherDraws`: their indirect draws by other cameras (shadow
    * maps) in the last frame (three's draw counts leave indirect draws out).
    */
-  readonly copies: Omit<CopyRowsDiagnostics, 'cover'> & { readonly drawn: number; readonly otherDraws: number; readonly cover: CopyRowsDiagnostics['cover'] & { readonly drawn: number }; readonly late: LateCopiesCount };
+  readonly copies: Omit<CopyRowsDiagnostics, 'cover'> & {
+    readonly drawn: number;
+    readonly otherDraws: number;
+    readonly mergedDraws: number;
+    readonly offsetsIssued: number;
+    readonly cover: CopyRowsDiagnostics['cover'] & { readonly drawn: number };
+    readonly late: LateCopiesCount;
+  };
 }
 
 
@@ -249,6 +261,10 @@ export class InstanceOcclusion implements InstanceCullerHost {
   private readonly dirty = { matrices: new DirtyRanges(), spheres: new DirtyRanges(), slots: new DirtyRanges(), visible: new DirtyRanges() };
   /** Stored copies' sets (their rows join every frame they are shown, on every occlusion path). */
   private readonly copyRows: CopyRowsTable;
+  /** Merged render objects grouping eligible copy rows on the `first-instance` path. */
+  readonly mergedDraws: CopyMergedDraws;
+  /** How copy rows locate their per-draw table entry (chosen once from device features and page flag). */
+  readonly mergedPath: CopyMergedPath;
   /** Every instanced draw may be adopted (the pyramid's path); else only copy sets are. */
   private allDraws = true;
   /** Copy rows' draws by cameras other than the view (shadow maps) in this frame, and in the last one. */
@@ -292,7 +308,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
     /** A problem for the game's author (a pool refused past the binding limit), and the limit itself (absent: the device's). */
     onProblem?: (code: string, message: string) => void,
     poolLimit?: number,
+    rowMerge = true,
   ) {
+    const device = (renderer as { backend?: { device?: { features?: { has?(name: string): boolean }; limits?: PoolDeviceLimits } | null } }).backend?.device;
+    const hasFirstInstance = device?.features?.has?.('indirect-first-instance') === true;
+    this.mergedPath = selectCopyMergedPath(hasFirstInstance, rowMerge);
     this.refusals = new PoolRefusals(this.alloc, onProblem);
     // The view's draws of first-pass rows tested as spheres (a set's near-shadow rows are no view draws).
     this.lateCopies = new LateCopiesFrame((out) => {
@@ -314,10 +334,10 @@ export class InstanceOcclusion implements InstanceCullerHost {
     // A three without the observer hook the culled draws' refresh wraps: nothing is culled on the GPU (every draw
     // drawn as without culling), reported in the diagnostics' error.
     if (!culledCopiesSupported()) this.failed = 'three has no NodeMaterial.setupObserver to refresh culled draws by';
-    this.pools = this.makePools(this.alloc.size, null);
+    this.pools = makeOcclusionPools(this.alloc.size, null);
     this.rows = 64;
-    this.table = this.makeTable();
-    this.args = this.makeArgs();
+    this.table = makeTableAttr(this.rows);
+    this.args = makeArgsAttr(this.rows);
     const self = this;
     this.copyRows = new CopyRowsTable(
       renderer,
@@ -347,8 +367,71 @@ export class InstanceOcclusion implements InstanceCullerHost {
           this.dirty.visible.add(a, b);
         },
       },
-      { stride: TABLE_STRIDE, argsStride: ARGS_STRIDE, argsOther: ARGS_OTHER, flagSelected: FLAG_SELECTED, outputField: ROW_OUTPUT },
+      {
+        stride: TABLE_STRIDE,
+        argsStride: ARGS_STRIDE,
+        argsOther: ARGS_OTHER,
+        flagSelected: FLAG_SELECTED,
+        flagNonIndexed: FLAG_NON_INDEXED,
+        outputField: ROW_OUTPUT,
+        baseVertexField: ROW_BASE_VERTEX,
+        firstInstanceField: ROW_FIRST_INSTANCE,
+      },
       changed,
+      this.mergedPath,
+    );
+    const mergedPools: { -readonly [K in keyof CopyRowPools]: CopyRowPools[K] } = {
+      matrices: this.pools.matrices,
+      slots: this.pools.slots,
+      lists: this.pools.lists,
+      visible: this.pools.visible,
+      counts: this.copyRows.countsBuffer,
+      draws: this.copyRows.drawTable.draws,
+      rangeToRow: this.copyRows.drawTable.rangeToRow,
+    };
+    const collectOptsObj: {
+      argsStride: number;
+      argsPass: number;
+      argsOther: number;
+      ran: boolean;
+      ranEarly: boolean;
+      ranLate: boolean;
+      bothPasses: (row: CopyRow) => boolean;
+    } = {
+      argsStride: ARGS_STRIDE,
+      argsPass: ARGS_PASS,
+      argsOther: ARGS_OTHER,
+      ran: false,
+      ranEarly: false,
+      ranLate: false,
+      bothPasses: (row) => self.bothPasses(row.mesh),
+    };
+    const collectOpts = (): CopyMergedCollectOptions => {
+      collectOptsObj.ran = self.copyRows.ran;
+      collectOptsObj.ranEarly = self.ranEarly;
+      collectOptsObj.ranLate = self.ranLate;
+      return collectOptsObj;
+    };
+    this.mergedDraws = new CopyMergedDraws(
+      () => {
+        const db = self.copyRows.drawBuffers();
+        mergedPools.matrices = self.pools.matrices;
+        mergedPools.slots = self.pools.slots;
+        mergedPools.lists = self.pools.lists;
+        mergedPools.visible = self.pools.visible;
+        mergedPools.counts = self.copyRows.countsBuffer;
+        mergedPools.draws = db.draws;
+        mergedPools.rangeToRow = db.rangeToRow;
+        return mergedPools;
+      },
+      this.mergedPath,
+      () => ({
+        argsBuffer: self.args,
+        staticArgsBuffer: self.copyRows.drawTable.staticArgs,
+        ranEarly: self.ranEarly,
+        ranLate: self.ranLate,
+      }),
+      collectOpts,
     );
   }
 
@@ -384,7 +467,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
   }
 
   /** The copy sets' rows (a set's row for a mesh, its copies in view as last read back). */
-  get copySets(): Pick<CopyRowsTable, 'rowOf' | 'inViewOf' | 'sharedRowOf' | 'inViewOfShare' | 'placedOf'> {
+  get copySets(): Pick<CopyRowsTable, 'rowOf' | 'inViewOf' | 'sharedRowOf' | 'inViewOfShare' | 'placedOf' | 'relocateRowPool'> {
     return this.copyRows;
   }
 
@@ -398,9 +481,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
     r.list = 0;
     const listed = this.copyRows.ran && r.row >= 0;
     if (camera === 'static') {
-      geometry.indirect = null;
+      const placed = r.staticAll && r.copies >= 0 && r.cap > 0;
+      geometry.indirect = placed ? (this.copyRows.drawTable.staticArgs as never) : null;
+      geometry.indirectOffset = placed ? this.copyRows.drawTable.staticArgsOffset(r.tableIndex) : 0;
       // Not placed yet (its copies are not in the pools): nothing, rather than another set's places.
-      geometry.instanceCount = r.staticAll && r.copies >= 0 ? r.cap : 0;
+      geometry.instanceCount = placed ? r.cap : 0;
       out.mode = 1;
       return;
     }
@@ -431,10 +516,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
 
   /**
    * What a copy set's draw reads besides its pools: the pools' GPU-only u32 per place (where a set keeps its
-   * per-copy state) and each list's counts (in view, then all), this frame's.
+   * per-copy state), each list's counts (in view, then all), the per-draw table, and the range-to-row lookup.
    */
-  copyBuffers(): { readonly state: StorageBufferAttribute; readonly counts: StorageBufferAttribute } {
-    return { state: this.pools.visible, counts: this.copyRows.countsBuffer };
+  copyBuffers(): { readonly state: StorageBufferAttribute; readonly counts: StorageBufferAttribute; readonly draws: StorageBufferAttribute; readonly rangeToRow: StorageBufferAttribute } {
+    const db = this.copyRows.drawBuffers();
+    return { state: this.pools.visible, counts: this.copyRows.countsBuffer, draws: db.draws, rangeToRow: db.rangeToRow };
   }
 
   /** Watch `scene`'s draws: each is adopted before it is first drawn (its build then reads copies by list). */
@@ -563,6 +649,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.ranLate = false;
     this.freshLate = false;
     this.frameRows.length = 0;
+    this.mergedDraws.beginFrame();
     for (const o of meshes) {
       // Draws through instance-matrix columns carry their handle as their view culling (batches' and chunks' draws),
       // terrain pages theirs on its own.
@@ -587,7 +674,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
       d.row = -1;
     }
     // Copy sets' rows (every frame they are shown, on every path), before the draws tested whole.
-    this.copyRows.list(this.frameRows, (o) => this.passes.firstPass(o));
+    scratchExtraStatic.length = 0;
+    this.copyRows.list(this.frameRows, (o) => this.passes.firstPass(o), scratchExtraStatic);
     this.copyRows.writeCopies();
     if (camera !== null) wholes?.(this);
     // A table uploaded again holds 0 where the copies' rows keep their counts: their pick runs again to write them.
@@ -598,6 +686,19 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.dirty.visible.flush(this.pools.visible);
     // The copies' selection: their levels, thinning and frustum, and their rows' lists and arguments.
     if (view !== null) this.guard(() => this.copyRows.run(view, this.frameRows.length, { table: this.table, args: this.args }, this.generation, uploaded));
+    if (this.mergedPath === 'first-instance') {
+      scratchCopyRows.length = 0;
+      for (const r of this.frameRows) if (r.copy === true) scratchCopyRows.push(r);
+      this.mergedDraws.sync(scratchCopyRows, {
+        firstPass: (row) => row.firstPass,
+        bothPasses: (row) => this.bothPasses(row.mesh),
+        extraStaticRows: scratchExtraStatic,
+      });
+      scratchCopyRows.length = 0;
+    } else if (this.mergedDraws.size > 0) {
+      this.mergedDraws.clear();
+    }
+    scratchExtraStatic.length = 0;
   }
 
   /** One draw in this frame's table, if the view's copies of it are worth testing (else drawn whole this frame). */
@@ -749,12 +850,30 @@ export class InstanceOcclusion implements InstanceCullerHost {
     const drawn = read ? this.read.copies.drawn : c.inView;
     const cover = { ...c.cover, drawn: read ? this.read.copies.coverDrawn : c.cover.inView };
     const late = this.lateCopies.diagnostics();
-    return { draws, poolCopies: p.copies, poolLimit: Number.isFinite(this.alloc.limit) ? this.alloc.limit : null, poolRefused: this.refusals.names(), bytes: bytes + c.bytes, ...this.read, copies: { ...c, drawn, otherDraws: this.otherDraws.last, cover, late }, error: this.failed };
+    return {
+      draws,
+      poolCopies: p.copies,
+      poolLimit: Number.isFinite(this.alloc.limit) ? this.alloc.limit : null,
+      poolRefused: this.refusals.names(),
+      bytes: bytes + c.bytes,
+      ...this.read,
+      copies: {
+        ...c,
+        drawn,
+        otherDraws: this.otherDraws.last,
+        mergedDraws: this.mergedDraws.size,
+        offsetsIssued: this.mergedDraws.offsetsIssued,
+        cover,
+        late,
+      },
+      error: this.failed,
+    };
   }
 
   /** Every draw unmarked and drawn as before (the culling of copies stopped): copy sets too. */
   clear(): void {
     this.clearDraws();
+    this.mergedDraws.clear();
     this.copyRows.clear();
     this.frameRows.length = 0;
   }
@@ -777,6 +896,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.late?.dispose?.();
     this.early = null;
     this.late = null;
+    this.mergedDraws.dispose();
     this.copyRows.dispose();
     const p = this.pools;
     releaseStorage(this.renderer, [p.matrices, p.spheres, p.slots, p.visible, p.lists, this.table, this.args]);
@@ -827,31 +947,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
   /** The pools at their new size: what the CPU wrote is kept, what only the GPU holds starts again (every draw fresh). */
   private grow(): void {
     const old = this.pools;
-    this.pools = this.makePools(this.alloc.size, old);
+    this.pools = makeOcclusionPools(this.alloc.size, old);
     releaseStorage(this.renderer, [old.matrices, old.spheres, old.slots, old.visible, old.lists]);
     for (const d of this.draws.values()) d.fresh = true;
     this.copyRows.regrown();
     this.generation += 1;
-  }
-
-  private makePools(copies: number, from: Pools | null): Pools {
-    // What the CPU wrote is kept by copy; the GPU-only pools start again.
-    const matrices = from === null ? new Float32Array(copies * COPY_FLOATS) : grownArray(from.matrices.array as Float32Array<ArrayBuffer>, copies * COPY_FLOATS);
-    const spheres = from === null ? new Float32Array(copies * 4) : grownArray(from.spheres.array as Float32Array<ArrayBuffer>, copies * 4);
-    const slots = from === null ? new Uint32Array(copies) : grownArray(from.slots.array as Uint32Array<ArrayBuffer>, copies);
-    const named = <T extends { name: string }>(a: T, name: string): T => {
-      a.name = `tl-occlusion-${name}`;
-      return a;
-    };
-    return {
-      copies,
-      matrices: named(new StorageBufferAttribute(matrices, 4), 'matrices'),
-      spheres: named(new StorageBufferAttribute(spheres, 4), 'spheres'),
-      slots: named(new StorageBufferAttribute(slots, 1), 'slots'),
-      visible: named(new StorageBufferAttribute(new Uint32Array(copies), 1), 'visible'),
-      // The pass flag first, then two lists a copy.
-      lists: named(new StorageBufferAttribute(new Uint32Array(1 + copies * 2), 1), 'lists'),
-    };
   }
 
   /**
@@ -905,8 +1005,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
       releaseStorage(this.renderer, [this.table, this.args]);
       this.dropReadback();
       this.rows = Math.max(rows, this.rows * 2);
-      this.table = this.makeTable();
-      this.args = this.makeArgs();
+      this.table = makeTableAttr(this.rows);
+      this.args = makeArgsAttr(this.rows);
       this.generation += 1;
     }
     const t = this.table.array as Uint32Array;
@@ -929,34 +1029,49 @@ export class InstanceOcclusion implements InstanceCullerHost {
         put(o + ROW_COPIES, d.base);
         put(o + ROW_OUTPUT, 0);
         put(o + ROW_SHARERS, 0);
+        put(o + ROW_BASE_VERTEX, 0);
+        put(o + ROW_FIRST_INSTANCE, 0);
         continue;
       }
       const g = (d.copy === true ? d.mesh : d.handle.mesh).geometry;
       const index = g.index;
+      const indexed = d.copy === true ? d.indexed : index !== null;
       const total = index !== null ? index.count : (g.getAttribute('position')?.count ?? 0);
-      const first = Math.max(0, g.drawRange.start);
-      const count = Math.max(0, Math.min(total - first, g.drawRange.count));
+      const first = d.copy === true ? d.firstIndex : Math.max(0, g.drawRange.start);
+      const count = d.copy === true ? d.indexCount : Math.max(0, Math.min(total - first, g.drawRange.count));
       if (d.copy === true) {
         put(o, d.base);
         put(o + 1, 0);
         put(o + 2, d.cap);
-        put(o + 3, FLAG_SELECTED | (d.firstPass ? FLAG_FIRST_PASS : 0) | (d.fresh ? FLAG_FRESH : 0) | (d.owner ? 0 : FLAG_SHARER) | (d.otherOnly ? FLAG_OTHER_ONLY : 0));
+        put(
+          o + 3,
+          FLAG_SELECTED |
+            (d.firstPass ? FLAG_FIRST_PASS : 0) |
+            (d.fresh ? FLAG_FRESH : 0) |
+            (d.owner ? 0 : FLAG_SHARER) |
+            (d.otherOnly ? FLAG_OTHER_ONLY : 0) |
+            (indexed ? 0 : FLAG_NON_INDEXED),
+        );
         put(o + 4, count);
         put(o + 5, first);
         put(o + ROW_COPIES, d.copies);
         put(o + ROW_OUTPUT, d.output.index);
         put(o + ROW_SHARERS, d.sharers);
+        put(o + ROW_BASE_VERTEX, d.baseVertex);
+        put(o + ROW_FIRST_INSTANCE, this.mergedPath === 'first-instance' ? d.rangeStart : 0);
         continue;
       }
       put(o, d.base);
       put(o + 1, d.n);
       put(o + 2, d.cap);
-      put(o + 3, (d.firstPass ? FLAG_FIRST_PASS : 0) | (d.fresh ? FLAG_FRESH : 0) | (d.box ? FLAG_BOX : 0) | (d.box && d.handle.farDepth === true ? FLAG_FAR_DEPTH : 0));
+      put(o + 3, (d.firstPass ? FLAG_FIRST_PASS : 0) | (d.fresh ? FLAG_FRESH : 0) | (d.box ? FLAG_BOX : 0) | (d.box && d.handle.farDepth === true ? FLAG_FAR_DEPTH : 0) | (indexed ? 0 : FLAG_NON_INDEXED));
       put(o + 4, count);
       put(o + 5, first);
       put(o + ROW_COPIES, d.base);
       put(o + ROW_OUTPUT, 0);
       put(o + ROW_SHARERS, 0);
+      put(o + ROW_BASE_VERTEX, 0);
+      put(o + ROW_FIRST_INSTANCE, 0);
     }
     this.drawCount.value = rows;
     if (changed) {
@@ -964,18 +1079,6 @@ export class InstanceOcclusion implements InstanceCullerHost {
       this.table.needsUpdate = true;
     }
     return changed;
-  }
-
-  private makeTable(): StorageBufferAttribute {
-    const t = new StorageBufferAttribute(new Uint32Array(TABLE_STRIDE * this.rows), 1);
-    t.name = 'tl-occlusion-table';
-    return t;
-  }
-
-  private makeArgs(): IndirectStorageBufferAttribute {
-    const a = new IndirectStorageBufferAttribute(new Uint32Array(ARGS_STRIDE * this.rows), 1);
-    a.name = 'tl-occlusion-args';
-    return a;
   }
 
   private dispatchSize(): [number, number, number] {
@@ -1072,15 +1175,21 @@ export class InstanceOcclusion implements InstanceCullerHost {
           TSL.workgroupBarrier();
         });
         TSL.If(lid.equal(0), () => {
-          // Its own arguments, then those of the rows that share its list (each with its own mesh's count).
+          // Its own arguments, then those of the rows that share its list (each with its own mesh's count, base vertex and first instance).
           TSL.Loop({ start: TSL.uint(0), end: sharers.add(1), type: 'uint', condition: '<', name: 'j' }, ({ j }: { j: N }) => {
             const own = d.add(j).toVar();
+            const ownRow = own.mul(TABLE_STRIDE).toVar();
+            const ownCap = table.element(ownRow.add(2)).toVar();
+            const ownFlags = table.element(ownRow.add(3)).toVar();
+            const ownNonIndexed = ownFlags.bitAnd(FLAG_NON_INDEXED).notEqual(0);
+            const ownBaseVertex = table.element(ownRow.add(ROW_BASE_VERTEX)).toVar();
+            const ownFirstInstance = table.element(ownRow.add(ROW_FIRST_INSTANCE)).toVar();
             const a = own.mul(ARGS_STRIDE).add(phase === 'early' ? 0 : ARGS_PASS).toVar();
-            args.element(a).assign(table.element(own.mul(TABLE_STRIDE).add(4)));
-            args.element(a.add(1)).assign(running);
-            args.element(a.add(2)).assign(table.element(own.mul(TABLE_STRIDE).add(5)));
-            args.element(a.add(3)).assign(TSL.uint(0));
-            args.element(a.add(4)).assign(TSL.uint(0));
+            args.element(a).assign(table.element(ownRow.add(4)));
+            args.element(a.add(1)).assign(TSL.min(running, ownCap));
+            args.element(a.add(2)).assign(table.element(ownRow.add(5)));
+            args.element(a.add(3)).assign(TSL.select(ownNonIndexed, ownFirstInstance, ownBaseVertex));
+            args.element(a.add(4)).assign(TSL.select(ownNonIndexed, TSL.uint(0), ownFirstInstance));
           });
         });
       });
@@ -1264,4 +1373,39 @@ function shownInScene(o: THREE.Object3D): boolean {
     if ((x as THREE.Scene).isScene === true) return true;
   }
   return false;
+}
+
+const scratchCopyRows: CopyRow[] = [];
+const scratchExtraStatic: CopyRow[] = [];
+
+function makeOcclusionPools(copies: number, from: Pools | null): Pools {
+  // What the CPU wrote is kept by copy; the GPU-only pools start again.
+  const matrices = from === null ? new Float32Array(copies * COPY_FLOATS) : grownArray(from.matrices.array as Float32Array<ArrayBuffer>, copies * COPY_FLOATS);
+  const spheres = from === null ? new Float32Array(copies * 4) : grownArray(from.spheres.array as Float32Array<ArrayBuffer>, copies * 4);
+  const slots = from === null ? new Uint32Array(copies) : grownArray(from.slots.array as Uint32Array<ArrayBuffer>, copies);
+  const named = <T extends { name: string }>(a: T, name: string): T => {
+    a.name = `tl-occlusion-${name}`;
+    return a;
+  };
+  return {
+    copies,
+    matrices: named(new StorageBufferAttribute(matrices, 4), 'matrices'),
+    spheres: named(new StorageBufferAttribute(spheres, 4), 'spheres'),
+    slots: named(new StorageBufferAttribute(slots, 1), 'slots'),
+    visible: named(new StorageBufferAttribute(new Uint32Array(copies), 1), 'visible'),
+    // The pass flag first, then two lists a copy.
+    lists: named(new StorageBufferAttribute(new Uint32Array(1 + copies * 2), 1), 'lists'),
+  };
+}
+
+function makeTableAttr(rows: number): StorageBufferAttribute {
+  const t = new StorageBufferAttribute(new Uint32Array(TABLE_STRIDE * rows), 1);
+  t.name = 'tl-occlusion-table';
+  return t;
+}
+
+function makeArgsAttr(rows: number): IndirectStorageBufferAttribute {
+  const a = new IndirectStorageBufferAttribute(new Uint32Array(ARGS_STRIDE * rows), 1);
+  a.name = 'tl-occlusion-args';
+  return a;
 }
