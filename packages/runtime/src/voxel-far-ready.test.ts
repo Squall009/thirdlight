@@ -404,7 +404,8 @@ describe("the far field's GPU budget from the page's reports", () => {
       let still = 0;
       await w.until(() => {
         const m = metrics();
-        still = m.jobs === 0 && m.pending === 0 ? still + 1 : 0;
+        // `pending` omits nodes already in `ready` awaiting throttled commits, so require `drawn === nodes` before reading `gpu.drawn`.
+        still = m.jobs === 0 && m.pending === 0 && m.drawn === m.nodes ? still + 1 : 0;
         return still > 40;
       }, 4000);
       const m = metrics();
