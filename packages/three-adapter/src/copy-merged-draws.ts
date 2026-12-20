@@ -29,7 +29,7 @@ import { INSTANCE_SET_KEY } from './instancing';
 import type { CopyRowBinding } from './occlusion-instances';
 import type { CopyMergedPath } from './occlusion-instances-rule';
 import { DECAL_LAYERS_KEY } from './projected-decals';
-import { markStaticDraw } from './static-draws';
+import { FIXED_ORIGIN_WORLD_KEY, markStaticDraw } from './static-draws';
 import { PAINT_COPIES_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
 
 export { COPY_MERGED_GROUP_KEY };
@@ -271,6 +271,7 @@ export class CopyMergedGroup {
     this.mesh.matrixWorld.identity();
     this.syncWorld();
     markStaticDraw(this.mesh, true);
+    if (this.originWorld) this.mesh.userData[FIXED_ORIGIN_WORLD_KEY] = true;
 
     const rowDraw: CopyRowDraw = {
       binding: this.binding,
@@ -378,6 +379,7 @@ export class CopyMergedGroup {
     delete this.mesh.userData[COVER_DRAW_KEY];
     delete this.mesh.userData[SHARED_ROWS_KEY];
     delete this.mesh.userData[INSTANCE_SET_KEY];
+    delete this.mesh.userData[FIXED_ORIGIN_WORLD_KEY];
     disposeSharingGeometry(this.geometry, []);
   }
 }

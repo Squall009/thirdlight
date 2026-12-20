@@ -29,6 +29,9 @@ import { pageSearch } from './renderer-factory';
 /** The page flag that leaves set draws to three's own compare (`?setStatic=off`: a diagnostic comparison). */
 export const SET_STATIC_URL_PARAM = 'setStatic';
 
+/** `object.userData[FIXED_ORIGIN_WORLD_KEY] = true`: origin-locked object whose world matrix never changes. */
+export const FIXED_ORIGIN_WORLD_KEY = '__tlFixedOriginWorld';
+
 let staticOn: boolean | null = null;
 
 /** Whether set draws are made three-static on this page (read once). */
@@ -716,6 +719,7 @@ function environmentStamp(scene: THREE.Scene, renderId: number): number {
 /** What a static draw's render object was last refreshed with. */
 interface Drawn {
   readonly world: Float64Array;
+  readonly fixedOrigin: boolean;
   material: MaterialLook;
   materialStamp: number;
   geometry: GeometryLook;
@@ -733,11 +737,13 @@ const drawn = new WeakMap<object, Drawn>();
 /** The draw against its record (brought up to date): true when something three no longer compares changed. */
 function changedSince(rec: Drawn, d: StaticDraw, renderId: number): boolean {
   let changed = false;
-  const w = d.object.matrixWorld.elements;
-  for (let i = 0; i < 16; i += 1) {
-    if (rec.world[i] === w[i]) continue;
-    rec.world[i] = w[i]!;
-    changed = true;
+  if (!rec.fixedOrigin) {
+    const w = d.object.matrixWorld.elements;
+    for (let i = 0; i < 16; i += 1) {
+      if (rec.world[i] === w[i]) continue;
+      rec.world[i] = w[i]!;
+      changed = true;
+    }
   }
   if (rec.material.material !== d.material) {
     rec.material = materialLookOf(d.material);
@@ -794,7 +800,11 @@ export function refreshStaticDraw(base: NeedsRefresh): NeedsRefresh {
     if (rec === undefined) {
       const material = materialLookOf(d.material);
       const geometry = geometryLookOf(d.geometry);
-      rec = { world: Float64Array.from(d.object.matrixWorld.elements), material, materialStamp: material.stamp, geometry, geometryStamp: geometry.stamp, lights: lightsStamp(d.lightsNode, f.renderId), environment: environmentStamp(d.scene, f.renderId), width: d.context.width, height: d.context.height, again: false };
+      const fixedOrigin =
+        d.object.userData[FIXED_ORIGIN_WORLD_KEY] === true &&
+        !d.object.matrixAutoUpdate &&
+        !d.object.matrixWorldAutoUpdate;
+      rec = { world: Float64Array.from(d.object.matrixWorld.elements), fixedOrigin, material, materialStamp: material.stamp, geometry, geometryStamp: geometry.stamp, lights: lightsStamp(d.lightsNode, f.renderId), environment: environmentStamp(d.scene, f.renderId), width: d.context.width, height: d.context.height, again: false };
       drawn.set(renderObject, rec);
       return refresh;
     }

@@ -196,16 +196,30 @@ export function motionRefresh(drawn: object, ownRefresh: number, full: number): 
 let askingOwnRefresh = false;
 
 function installMotionRefresh(): void {
-  type Observer = { needsRefresh(renderObject: object, frame: { renderer: unknown }): number; needsVelocity(renderer: unknown): boolean };
+  type Observer = { needsRefresh(renderObject: object, frame: { renderer: unknown; renderId?: number }): number; needsVelocity(renderer: unknown): boolean };
   const proto = (THREE as unknown as { NodeMaterialObserver: { prototype: Observer } }).NodeMaterialObserver.prototype;
   const baseRefresh = proto.needsRefresh;
   const baseVelocity = proto.needsVelocity;
   const full = (THREE as unknown as { RenderObjectRefreshType: { FULL: number } }).RenderObjectRefreshType.FULL;
+  let cachedRenderId = Number.NaN;
+  let cachedRenderer: unknown = null;
+  let cachedVelocity = false;
   proto.needsVelocity = function needsVelocityOnChange(this: Observer, renderer: unknown): boolean {
     return askingOwnRefresh ? false : baseVelocity.call(this, renderer);
   };
-  proto.needsRefresh = function needsRefreshWithMotion(this: Observer, renderObject: object, frame: { renderer: unknown }): number {
-    if (!baseVelocity.call(this, frame.renderer)) return baseRefresh.call(this, renderObject, frame);
+  proto.needsRefresh = function needsRefreshWithMotion(this: Observer, renderObject: object, frame: { renderer: unknown; renderId?: number }): number {
+    const renderId = frame.renderId;
+    let velocityOn: boolean;
+    if (renderId !== undefined) {
+      if (renderId !== cachedRenderId || frame.renderer !== cachedRenderer) {
+        cachedRenderId = renderId;
+        cachedRenderer = frame.renderer;
+        cachedVelocity = baseVelocity.call(this, frame.renderer);
+      }
+      velocityOn = cachedVelocity;
+    } else {
+      velocityOn = baseVelocity.call(this, frame.renderer);
+    }
     askingOwnRefresh = true;
     let own: number;
     try {
@@ -213,7 +227,7 @@ function installMotionRefresh(): void {
     } finally {
       askingOwnRefresh = false;
     }
-    return motionRefresh(renderObject, own, full);
+    return velocityOn ? motionRefresh(renderObject, own, full) : own;
   };
 }
 

@@ -12,7 +12,7 @@ import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 
 import { buildGpuCopySet, type GpuCopySetOptions } from './copies-gpu';
 import { installMotionVectors, MOTION_TARGET } from './motion-vectors';
-import { staticDrawsFrame } from './static-draws';
+import { FIXED_ORIGIN_WORLD_KEY, staticDrawsFrame } from './static-draws';
 import type { ModelInstance } from './visual';
 
 const { FULL } = RenderObjectRefreshType;
@@ -229,5 +229,43 @@ describe('static set draws', () => {
     ps.passes(2);
     pm.clearcoat = 0.8;
     expect(ps.passes(2)).toEqual([pn, 0]);
+  });
+
+  it('skips world-matrix comparison for FIXED_ORIGIN_WORLD_KEY only when matrix auto updates are off, while still tracking other changes', () => {
+    const lockedMat = new MeshStandardNodeMaterial();
+    const locked = stage(lockedMat);
+    const ln = locked.draws.length;
+    for (const d of locked.draws) {
+      d.mesh.userData[FIXED_ORIGIN_WORLD_KEY] = true;
+      d.mesh.matrixAutoUpdate = false;
+      d.mesh.matrixWorldAutoUpdate = false;
+    }
+    locked.passes(2);
+    // Direct world matrix write is skipped on an origin-locked static draw.
+    for (const d of locked.draws) d.mesh.matrixWorld.elements[12] = 99;
+    expect(locked.passes(2)).toEqual([0, 0]);
+    // Material, geometry, light, environment, and target size changes still trigger a full refresh.
+    lockedMat.roughness = 0.2;
+    expect(locked.passes(2)).toEqual([ln, 0]);
+    locked.draws.forEach((d) => void (d.mesh.geometry.getAttribute('normal').needsUpdate = true));
+    expect(locked.passes(2)).toEqual([ln, 0]);
+    locked.sun.shadow.mapSize.set(1024, 1024);
+    expect(locked.passes(2)).toEqual([ln, 0]);
+    locked.scene.environmentIntensity = 0.25;
+    expect(locked.passes(2)).toEqual([ln, 0]);
+    locked.context.height = 128;
+    expect(locked.passes(2)).toEqual([ln, 0]);
+
+    // When matrixAutoUpdate or matrixWorldAutoUpdate is true, FIXED_ORIGIN_WORLD_KEY does not skip matrix checks.
+    const unlocked = stage(new MeshStandardNodeMaterial());
+    const un = unlocked.draws.length;
+    for (const d of unlocked.draws) {
+      d.mesh.userData[FIXED_ORIGIN_WORLD_KEY] = true;
+      d.mesh.matrixAutoUpdate = true;
+      d.mesh.matrixWorldAutoUpdate = false;
+    }
+    unlocked.passes(2);
+    for (const d of unlocked.draws) d.mesh.matrixWorld.elements[12] = 42;
+    expect(unlocked.passes(2)).toEqual([un, 0]);
   });
 });
