@@ -51,6 +51,7 @@ import { buildKtx2Subset, planKtx2Parts, readKtx2Layout, TEXTURE_STREAM_TAIL_PX,
 
 import { decodeKtx2 } from './ktx2';
 import { planMipLevels, residentBytes, type MipCandidate } from './texture-budget';
+import { updateSceneMatrices } from './scene-matrices';
 
 /** One part of a streamed texture's file (the catalog's `mipParts` row). */
 export interface MipPartRef {
@@ -581,7 +582,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       // frame still holds its old (or identity) matrix until the renderer's own
       // update, and a stale one measures it at the wrong distance — a far
       // object placed at the origin asks for a large level it will keep.
-      scene.updateMatrixWorld();
+      updateSceneMatrices(scene);
       camera.updateMatrixWorld();
       projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(projScreen, camera.coordinateSystem, camera.reversedDepth);

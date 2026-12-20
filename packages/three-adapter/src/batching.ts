@@ -67,6 +67,7 @@ import { LIGHT_LAYERS_ALL, type LocalLightMode } from '@thirdlight/project-model
 import { grownCapacity } from '@thirdlight/shared';
 
 import { createAttributeInstancedMesh, type AttributeInstancedMesh } from './attribute-instancing';
+import { updateSceneMatrices } from './scene-matrices';
 import { CUTAWAY_MESH_KEY } from './cutaway-layer';
 import { LIGHT_LAYERS_KEY, objectLightLayers, ROOM_KEY, ROOM_VERTEX_KEYS, roomKeyOf } from './light-layers';
 import { objectSeeThrough, SEE_THROUGH_KEY, SUBJECT_DRAW_KEY } from './see-through';
@@ -959,7 +960,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       if (disposed) return;
       // The world matrices of this frame (also when off: a host may leave the renderer's own pass out,
       // `scene.matrixWorldAutoUpdate = false`, so the scene is not walked twice per frame).
-      scene.updateMatrixWorld();
+      updateSceneMatrices(scene);
       // A camera outside the scene (the view's) is updated the way the renderer does it.
       if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
       const finish = (): void => {

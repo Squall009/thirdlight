@@ -29,6 +29,7 @@ import type { CopyCamera, CopyRowBinding, InstanceOcclusion } from './occlusion-
 import { STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView } from './view-cull';
 import { DRAWN_ELSEWHERE_KEY, oneByProgramKey, programKeyOf, type WarmDraw } from './program-warmer';
 import { markStaticDraw } from './static-draws';
+import { markOwnMatrices } from './scene-matrices';
 import { syncWindStill, WIND_STILL_ATTRIBUTE, windKeyOf } from './wind-reach';
 
 /** One of a member's draws as a shared draw copies it. */
@@ -139,6 +140,7 @@ export class ModelShare {
   ) {
     this.group.name = `share:${key.slice(0, 40)}`;
     this.group.matrixAutoUpdate = false;
+    markOwnMatrices(this.group);
     const meshes: CopyRowsMesh[] = [];
     const share = this;
     for (const spec of first.shareDraws()) {

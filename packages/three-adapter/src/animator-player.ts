@@ -51,7 +51,7 @@ export interface RenderedNodePose {
 }
 
 export interface AnimatorPlayer {
-  apply(pose: AnimatorPoseLike): void;
+  apply(pose: AnimatorPoseLike, compose?: boolean): void;
   /**
    * Named nodes of the model as drawn now (after the clips and the look-at
    * turn); absent names are left out. Without names: its bones (the first 64).
@@ -302,7 +302,7 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
     savedBones.length = 0;
     savedCount = 0;
   };
-  const applyLook = (look: AnimatorPoseLike['look']): void => {
+  const applyLook = (look: AnimatorPoseLike['look'], compose: boolean): void => {
     if (look === undefined || look.bones.length === 0) return;
     root.updateWorldMatrix(true, false);
     root.getWorldQuaternion(qRoot);
@@ -331,16 +331,16 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
       // local' = P⁻¹ · D · P · local
       bone.quaternion.premultiply(qParent).premultiply(qTurn).premultiply(qParentInv);
     }
-    root.updateMatrixWorld(true);
+    if (compose) root.updateMatrixWorld(true);
   };
 
   return {
-    apply(pose) {
+    apply(pose, compose = true) {
       restoreLook();
       try {
         applyPose(pose);
       } finally {
-        applyLook(pose.look);
+        applyLook(pose.look, compose);
       }
     },
     nodePoses(names) {

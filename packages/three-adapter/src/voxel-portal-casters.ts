@@ -117,6 +117,7 @@ export class VoxelPortalCasters {
       const c: Caster = { mesh, lo: made.lo, key: o.cells.join(',') };
       this.place(c);
       this.root.add(mesh);
+      mesh.updateMatrixWorld(true);
       this.casters.set(o.id, c);
       this.report(mesh);
     }

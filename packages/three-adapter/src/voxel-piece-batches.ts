@@ -52,6 +52,7 @@ import { PieceDraw, VOXEL_KIT_PIECE_KEY } from './voxel-piece-draw';
 import { TRIM_RUN_ATTRIBUTE } from './voxel-trim-u';
 import { CullView, maxScaleOf, SphereSide } from './view-cull';
 import { setCasterBoundsTest, STATIC_CASTER_KEY } from './shadow-casters';
+import { markOwnMatrices } from './scene-matrices';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
 
 /** `mesh.userData[PIECE_SOURCE_KEY]`: the piece mesh a draw draws (its own geometry shares that one's attributes). */
@@ -176,6 +177,7 @@ export class VoxelPieceBatches {
     this.anchor = [o.x, o.y, o.z];
     this.root.name = 'voxel-pieces';
     this.root.matrixAutoUpdate = false;
+    markOwnMatrices(this.root);
     this.place();
   }
 
@@ -386,6 +388,7 @@ export class VoxelPieceBatches {
     b.capacity = capacity;
     if (this.decalLayers !== undefined) applyObjectDecalLayers(mesh, this.decalLayers);
     this.root.add(mesh);
+    mesh.updateMatrixWorld(true);
   }
 
   private drop(b: Batch): void {

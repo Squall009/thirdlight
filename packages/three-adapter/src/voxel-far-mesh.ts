@@ -49,6 +49,7 @@ import * as TSLTyped from 'three/tsl';
 import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, MATERIAL_BITS, farFineOctants, FAR_POSITION_ORIGIN_CELLS, FAR_SEEN_STRIDE, FAR_VERTEX_BYTES, farBrickCount, farBricksInside, mipNodeKey, POSITION_STEPS_PER_CELL, VOXEL_SIZE_M, type ChunkGrid, type FarDrawKind, type FarDrawWire, type FarBricks, type FarGlowPalette, type FarNodeDraw, type FarSeenWire, type FloatingOrigin, type MipNode, type NearCoverWire } from '@thirdlight/voxel';
 import { frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { cameraRelative } from './camera-relative';
+import { markOwnMatrices } from './scene-matrices';
 import { disposeObjectTree } from './dispose';
 import type { N } from './effects-tsl';
 import { FarBrickTextures } from './voxel-far-brick-field';
@@ -280,6 +281,7 @@ export class VoxelFarView {
   constructor(private readonly opts: VoxelFarViewOptions) {
     this.root.name = 'voxel-far';
     this.root.matrixAutoUpdate = false;
+    markOwnMatrices(this.root);
     this.palette = new FarBrickPalette(opts.surface, opts.glows, opts.looks);
     this.cover = new FarCover(opts.grid, opts.origin);
     this.media = new FarMediaViews(opts.grid, opts.liquidLook === undefined ? null : new FarLiquidView(opts.grid, opts.origin, this.cover, opts.liquidLook), opts.gasLook === undefined ? null : new FarGasView(opts.grid, opts.origin, opts.gasLook));

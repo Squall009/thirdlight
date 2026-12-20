@@ -97,6 +97,7 @@ import { VoxelGasDraws } from './voxel-gas-draw';
 import { VOXEL_LIQUID_KEY, VoxelLiquidDraws, type VoxelFluidLooks } from './voxel-liquid-draw';
 import { geometryBytes } from './voxel-medium-geometry';
 import { markOccludee, markOccludeeGroup } from './occludees';
+import { markOwnMatrices } from './scene-matrices';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
 import { FULL_PATH, PHASE_CELLS, VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelGridRenderer, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
 import type { FarLooks } from './voxel-far-palette';
@@ -482,6 +483,7 @@ export class VoxelChunkView {
     }
     // Its chunk, node and seam surfaces are occlusion culling's draws, though they sit below this root.
     markOccludeeGroup(this.root);
+    markOwnMatrices(this.root);
     this.far = new VoxelFarView({ warm: () => this.warming.far, grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.farLooks !== undefined ? { looks: opts.farLooks } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquidLook: (id: number) => opts.fluids!.farLook(id) } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
     this.root.add(this.far.root);
     this.offFarLooks = opts.fluids?.onRecords(() => this.far.media.liquid?.relook()) ?? null;
@@ -806,6 +808,7 @@ export class VoxelChunkView {
     this.place(m.group, m.cell);
     m.group.visible = this.levelShown(m.level);
     this.root.add(m.group);
+    m.group.updateMatrixWorld(true);
     // A draw it replaced was reported as it went (the same box); a new one is reported here.
     this.statics?.changed(m.cell, m.level, undefined, m.group);
     if (m.decalSurface !== null) this.tellAdded(m.decalSurface);
@@ -1011,6 +1014,7 @@ export class VoxelChunkView {
     this.place(mesh, cell);
     mesh.visible = this.levelShown(level);
     this.root.add(mesh);
+    mesh.updateMatrixWorld(true);
     const triangles = (geo.index?.count ?? 0) / 3;
     const bytes = geometryBytes(geo);
     this.seams.set(seamId(level, nx, ny, nz, face), { mesh, cell, level, node: [nx, ny, nz, face], triangles, bytes });

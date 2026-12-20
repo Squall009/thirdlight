@@ -49,6 +49,7 @@ import * as TSLTyped from 'three/tsl';
 import { FAR_GAS_BOX_FIELDS, FAR_GAS_HEIGHT_STEPS, mipNodeKey, VOXEL_SIZE_M, type ChunkGrid, type FarNodeDraw, type FloatingOrigin, type MipNode } from '@thirdlight/voxel';
 
 import { cameraRelative } from './camera-relative';
+import { markOwnMatrices } from './scene-matrices';
 import type { N } from './effects-tsl';
 import { fogLitNode, gasLitColour } from './fog-light';
 import { CPU_FOG_OPS, fogSlab, fogSmoothstep, fogStepShare, TSL_FOG_OPS, type FogOps, type FogSlotLook } from './fog-march';
@@ -281,6 +282,7 @@ export class FarGasView {
   ) {
     this.root.name = 'voxel-far-gas';
     this.root.matrixAutoUpdate = false;
+    markOwnMatrices(this.root);
     this.offGpu = gpuPassHides.register({
       category: 'fog',
       name: 'voxel far fog',

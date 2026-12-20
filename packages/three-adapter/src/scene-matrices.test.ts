@@ -1,0 +1,126 @@
+/**
+ * Scene matrix traversal skipping self-managed static subtrees while
+ * preserving Three.js's update semantics for normal hierarchies and
+ * propagating ancestor moves.
+ */
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+
+import { markOwnMatrices, updateSceneMatrices } from './scene-matrices';
+
+describe('updateSceneMatrices', () => {
+  it('updates normal hierarchies identically to Object3D.updateMatrixWorld', () => {
+    const a = new THREE.Scene();
+    const b = new THREE.Scene();
+    for (const s of [a, b]) {
+      const parent = new THREE.Group();
+      parent.position.set(2, 3, 4);
+      const child = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+      child.position.set(5, -1, 2);
+      child.rotation.y = 0.5;
+      parent.add(child);
+      s.add(parent);
+    }
+    a.updateMatrixWorld();
+    updateSceneMatrices(b);
+    expect(b.children[0]!.children[0]!.matrixWorld.elements).toEqual(a.children[0]!.children[0]!.matrixWorld.elements);
+  });
+
+  it('skips recursing into self-managed subtrees when unforced (even with matrixAutoUpdate=true) and still recurses when forced by a parent move', () => {
+    const scene = new THREE.Scene();
+    const owned = new THREE.Group();
+    markOwnMatrices(owned);
+    const child = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    child.position.set(1, 0, 0);
+    owned.add(child);
+    scene.add(owned);
+
+    // Initial pass populates world matrices.
+    scene.updateMatrixWorld(true);
+    expect(child.matrixWorld.elements[12]).toBe(1);
+
+    // Child mutates without owner updating it: unforced walk skips descendants of owned root even when scene/owned keep matrixAutoUpdate=true.
+    child.position.set(9, 0, 0);
+    updateSceneMatrices(scene);
+    expect(child.matrixWorld.elements[12]).toBe(1);
+
+    // Moving the ancestor forces recursion into the self-managed subtree.
+    owned.position.set(10, 0, 0);
+    updateSceneMatrices(scene);
+    expect(child.matrixWorld.elements[12]).toBe(19);
+  });
+
+  it('updates descendants of a normal holder that previously called updateWorldMatrix(true, false)', () => {
+    const a = new THREE.Scene();
+    const b = new THREE.Scene();
+    for (const s of [a, b]) {
+      const holder = new THREE.Group();
+      const bone = new THREE.Group();
+      bone.position.set(1, 2, 3);
+      holder.add(bone);
+      s.add(holder);
+      holder.position.set(40, 2, -30);
+      holder.updateWorldMatrix(true, false);
+      expect(bone.matrixWorld.elements[12]).toBe(0);
+    }
+    a.updateMatrixWorld();
+    updateSceneMatrices(b);
+    expect(b.children[0]!.children[0]!.matrixWorld.elements).toEqual(a.children[0]!.children[0]!.matrixWorld.elements);
+    expect(b.children[0]!.children[0]!.matrixWorld.elements[12]).toBe(41);
+  });
+
+  it('propagates scene moves into self-managed subtrees and updates fresh self-managed roots under non-identity parents', () => {
+    const scene = new THREE.Scene();
+    const owned = new THREE.Group();
+    markOwnMatrices(owned);
+    const child = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    child.position.set(1, 0, 0);
+    owned.add(child);
+    scene.add(owned);
+    scene.updateMatrixWorld(true);
+    expect(child.matrixWorld.elements[12]).toBe(1);
+
+    // Moving scene propagates into the self-managed subtree.
+    scene.position.set(5, 0, 0);
+    updateSceneMatrices(scene);
+    expect(child.matrixWorld.elements[12]).toBe(6);
+
+    // A fresh self-managed root attached under a non-identity parent updates its children on the first walk.
+    const parent = new THREE.Group();
+    parent.position.set(20, 0, 0);
+    scene.add(parent);
+    scene.updateMatrixWorld(true);
+
+    const freshOwned = new THREE.Group();
+    markOwnMatrices(freshOwned);
+    const freshChild = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    freshChild.position.set(3, 0, 0);
+    freshOwned.add(freshChild);
+    parent.add(freshOwned);
+    updateSceneMatrices(scene);
+    expect(freshChild.matrixWorld.elements[12]).toBe(28);
+  });
+
+  it('delegates to subclass updateMatrixWorld overrides such as SkinnedMesh and Camera', () => {
+    const a = new THREE.Scene();
+    const b = new THREE.Scene();
+    const skinnedPair: THREE.SkinnedMesh[] = [];
+    const camPair: THREE.PerspectiveCamera[] = [];
+    for (const s of [a, b]) {
+      const holder = new THREE.Group();
+      holder.position.set(12, -3, 7);
+      const skinned = new THREE.SkinnedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+      const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
+      cam.position.set(2, 4, -6);
+      holder.add(skinned, cam);
+      s.add(holder);
+      skinnedPair.push(skinned);
+      camPair.push(cam);
+    }
+    a.updateMatrixWorld();
+    updateSceneMatrices(b);
+    expect(skinnedPair[1]!.bindMatrixInverse.elements).toEqual(skinnedPair[0]!.bindMatrixInverse.elements);
+    expect(camPair[1]!.matrixWorldInverse.elements).toEqual(camPair[0]!.matrixWorldInverse.elements);
+    expect(skinnedPair[1]!.bindMatrixInverse.elements[12]).toBeCloseTo(-12, 6);
+  });
+});

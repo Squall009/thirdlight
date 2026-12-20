@@ -38,6 +38,7 @@ import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import { FAR_LIQUID_DEPTH_STEP_M, FAR_LIQUID_HEIGHT_STEPS, FAR_LIQUID_RECT_FIELDS, mipNodeKey, VOXEL_SIZE_M, type ChunkGrid, type FarNodeDraw, type FloatingOrigin, type MipNode } from '@thirdlight/voxel';
 import { cameraRelative } from './camera-relative';
+import { markOwnMatrices } from './scene-matrices';
 import type { N } from './effects-tsl';
 import { farClipPosition, type FarCover } from './voxel-far-common';
 import { VOLUME_READ_KEY } from './voxel-light-volume-layout';
@@ -111,6 +112,7 @@ export class FarLiquidView {
   ) {
     this.root.name = 'voxel-far-liquid';
     this.root.matrixAutoUpdate = false;
+    markOwnMatrices(this.root);
   }
 
   /** Hides or shows the far water (a GPU measurement's hide; its groups kept). */

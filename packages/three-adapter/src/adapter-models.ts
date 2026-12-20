@@ -240,7 +240,7 @@ export class AdapterModels {
       }
       // Poses for an object taken in as static (its animator came later): posed from now on, not baked.
       graph.ensureAnimated(id);
-      rec.player.apply(pose);
+      rec.player.apply(pose, node === undefined);
       this.stale.delete(id);
       if (node !== undefined) this.seen?.posedNow(id, node, rec.root);
     }
@@ -262,7 +262,7 @@ export class AdapterModels {
     const graph = this.graph;
     if (rec === undefined || pose === undefined || graph === null) return;
     graph.ensureAnimated(entityId);
-    rec.player.apply(pose);
+    rec.player.apply(pose, false);
     graph.poseEntity(entityId);
     this.stale.delete(entityId);
     this.skipped.delete(entityId);

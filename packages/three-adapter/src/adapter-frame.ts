@@ -25,6 +25,7 @@ import type { PartWritesLike } from './part-writes';
 import { setEntityLook } from './node-materials';
 import type { AnyRenderer } from './renderer-factory';
 import { staticDrawsFrame } from './static-draws';
+import { updateSceneMatrices } from './scene-matrices';
 import { materialVariantsFrame } from './material-variant';
 import type { MaterialRenderChangeLike } from './runtime-materials';
 
@@ -552,7 +553,7 @@ export class AdapterFrame {
     // The palettes of the characters a batch draws, from the bones as posed and moved (one skeleton update each).
     p.models.realization?.paletteFrame();
     if (batcher === null) {
-      p.scene.updateMatrixWorld();
+      updateSceneMatrices(p.scene);
       if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     }
     // Then what each batch, chunk and merged cell has in view leads its draw, and what moved is handed on (copy sets
