@@ -768,9 +768,12 @@ export class CopyRowsTable {
     }
     for (const set of this.sets.values()) {
       set.listed = set.src.shown();
-      for (const o of set.outputs) {
+      const outputs = set.outputs;
+      for (let i = 0; i < outputs.length; i += 1) {
+        const o = outputs[i]!;
         o.index = -1;
-        for (const r of o.rows) r.row = -1;
+        const oRows = o.rows;
+        for (let j = 0; j < oRows.length; j += 1) oRows[j]!.row = -1;
       }
       if (!set.listed) {
         this.unplace(set);
@@ -839,12 +842,14 @@ export class CopyRowsTable {
    */
   private place(set: CopySet): boolean {
     const h = this.host;
+    let placedNew = set.refused;
     if (set.copies < 0) {
       const at = h.alloc(set.places);
       if (at < 0) return this.refuse(set);
       set.copies = at;
       h.zeroVisible(set.copies, set.copies + set.places);
       set.copied = Number.NaN;
+      placedNew = true;
     }
     const e = set.share;
     if (e !== null && e.places < 0) {
@@ -859,6 +864,7 @@ export class CopyRowsTable {
       (h.matrices.array as Float32Array).fill(0, at * COPY_ROW_FLOATS, (at + e.capacity) * COPY_ROW_FLOATS);
       h.dirtyMatrices(at * COPY_ROW_FLOATS, (at + e.capacity) * COPY_ROW_FLOATS);
       for (const m of e.members) m.composed = Number.NaN;
+      placedNew = true;
     }
     for (const o of e?.outputs ?? set.outputs) {
       if (o.base >= 0) continue;
@@ -869,8 +875,10 @@ export class CopyRowsTable {
       }
       o.base = at;
       for (const r of o.rows) r.fresh = true;
+      placedNew = true;
     }
     set.refused = false;
+    if (!placedNew) return true;
     const copies = e !== null ? e.places : set.copies;
     const sels = set.selections;
     for (let i = 0; i < sels.length; i += 1) {

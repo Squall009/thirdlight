@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CPU_SCALAR_OPS } from '@thirdlight/shared';
 
 import { COPY_FADE_FULL, COPY_LEVEL_FADE_S, COPY_STATE_LEVELS, copyFadeStep, copySphereCentre, modelSphereOf, nextCopyState, packCopyState, selectCopy, unpackCopyState, type CopySelection } from './copy-rows-rule';
-import { CopyRowsTable, tallyCopyCounts, type CopyRow, type CopyRowsHost, type CopyRowsSource } from './copy-rows';
+import { CopyRowsTable, tallyCopyCounts, type CopyRow, type CopyRowsHost, type CopyRowsShare, type CopyRowsSource } from './copy-rows';
 import { NO_OUTPUT, SELECT_COVER, SELECTION_U32 } from './copy-rows-select';
 import { LodTuning } from './lod-switch';
 import { RangeAllocator } from './occlusion-instances-rule';
@@ -463,5 +463,67 @@ describe('the lists\' counts as the diagnostics read them', () => {
     expect(r.listed).toBe(10 + 2 + 40 + 200 + 5 + 3 + 7);
     expect(r).toMatchObject({ coverInView: 1000, coverTriangles: 12_000 });
     expect(tallyCopyCounts([])).toEqual({ inView: 0, listed: 0, triangles: 0, levels: [], coverInView: 0, coverTriangles: 0 });
+  });
+});
+
+describe('CopyRowsTable.place steady-state skip and repopulation', () => {
+  it('skips rewriting copies/stateAt on steady frames and repopulates after unplace, regrown, and growShares', () => {
+    const table = new CopyRowsTable({ compute: () => undefined, getArrayBufferAsync: () => new Promise(() => undefined) } as never, host(), LAYOUT);
+    const sharedWorld = new THREE.Matrix4();
+    const sharedMeshes = [{ mesh: new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()), group: 0, level: 0, near: false, staticAll: true, local: new THREE.Matrix4(), bend: 0 }];
+    const share: CopyRowsShare = { name: 'shared-prop', groups: [{ distances: [0, 30], culls: false }], meshes: sharedMeshes, world: sharedWorld };
+    const own = source(12, 2, false);
+    const s1: CopyRowsSource = { ...source(10, 2, false), groups: share.groups, meshes: share.meshes, share };
+    const s2: CopyRowsSource = { ...source(120, 2, false), groups: share.groups, meshes: share.meshes, share };
+    table.adopt(own);
+    table.adopt(s1);
+
+    const listFrame = (): CopyRow[] => {
+      const rows: CopyRow[] = [];
+      table.list(rows as unknown[], () => true);
+      table.writeCopies();
+      return rows;
+    };
+
+    const first = listFrame();
+    const ownRow = first.find((r) => r.mesh === own.meshes[0]!.mesh)!;
+    const sharedRow = first.find((r) => r.mesh === share.meshes[0]!.mesh)!;
+    expect(ownRow.copies).toBeGreaterThanOrEqual(0);
+    expect(ownRow.stateAt).toBe(ownRow.copies);
+    expect(sharedRow.copies).toBeGreaterThanOrEqual(0);
+    const ownCopies0 = ownRow.copies;
+    const ownState0 = ownRow.stateAt;
+    const sharedCopies0 = sharedRow.copies;
+
+    // Steady frame: place() returns early without disturbing copies/stateAt.
+    listFrame();
+    expect(ownRow.copies).toBe(ownCopies0);
+    expect(ownRow.stateAt).toBe(ownState0);
+    expect(sharedRow.copies).toBe(sharedCopies0);
+
+    // Unplace (hidden then shown again): copies/stateAt clear while hidden and repopulate when shown.
+    (own as { shown: () => boolean }).shown = () => false;
+    listFrame();
+    expect(ownRow.copies).toBe(-1);
+    expect(ownRow.stateAt).toBe(-1);
+    (own as { shown: () => boolean }).shown = () => true;
+    listFrame();
+    expect(ownRow.copies).toBeGreaterThanOrEqual(0);
+    expect(ownRow.stateAt).toBe(ownRow.copies);
+
+    // regrown() keeps valid placements intact across the next frame.
+    const beforeRegrow = { copies: ownRow.copies, stateAt: ownRow.stateAt, sharedCopies: sharedRow.copies };
+    table.regrown();
+    listFrame();
+    expect(ownRow.copies).toBe(beforeRegrow.copies);
+    expect(ownRow.stateAt).toBe(beforeRegrow.stateAt);
+    expect(sharedRow.copies).toBe(beforeRegrow.sharedCopies);
+
+    // growShares() unplaces the share when a larger member joins, then place() repopulates all rows.
+    table.adopt(s2);
+    const afterGrow = listFrame();
+    const grownSharedRow = afterGrow.find((r) => r.mesh === share.meshes[0]!.mesh)!;
+    expect(grownSharedRow.copies).toBeGreaterThanOrEqual(0);
+    expect(grownSharedRow.stateAt).toBe(grownSharedRow.copies);
   });
 });

@@ -943,6 +943,7 @@ export class GpuCopySet {
       if (ownValuesOf(this.draws, this.share) || (moved && rigidUniformScale(w) === null)) this.leaveShare();
       else if (moved) this.share.touched();
     }
+    if (moved || this.dirty) this.blocksCull.forget();
     if (this.cast !== null) {
       // Taken by the table now, not at its first draw: a static caster no pass of the view needs is still drawn by
       // the static shadow map's pass, from the table's pools.
@@ -952,14 +953,35 @@ export class GpuCopySet {
       // map's pass, and its share hears of it.
       const placed = this.table !== null ? this.table.copySets.placedOf(this.rowsSource) : this.adoptTried && this.share === null;
       // Placed for the static pass only where the key light's maps take casters (the static map lies within the cover).
-      const at = this.member.worldSphere(scratchSphere);
+      let atX = 0;
+      let atY = 0;
+      let atZ = 0;
+      let atR = 0;
+      let hasAt = false;
+      if (!this.bounds.isEmpty()) {
+        const whole = this.blocksCull.worldWhole(this.bounds, w);
+        atX = whole[0]!;
+        atY = whole[1]!;
+        atZ = whole[2]!;
+        atR = whole[3]!;
+        hasAt = true;
+      } else {
+        const at = this.member.worldSphere(scratchSphere);
+        if (at !== null) {
+          atX = at.center.x;
+          atY = at.center.y;
+          atZ = at.center.z;
+          atR = at.radius;
+          hasAt = true;
+        }
+      }
       const lit = view.shadowCover;
       const ex = view.eye[0]!, ey = view.eye[1]!, ez = view.eye[2]!;
       const reached =
         lit === null ||
-        at === null ||
-        Math.sqrt((at.center.x - ex) * (at.center.x - ex) + (at.center.y - ey) * (at.center.y - ey) + (at.center.z - ez) * (at.center.z - ez)) - at.radius <= lit.across ||
-        acrossLight(lit, at.center.x, at.center.y, at.center.z) - at.radius <= lit.across;
+        !hasAt ||
+        Math.sqrt((atX - ex) * (atX - ex) + (atY - ey) * (atY - ey) + (atZ - ez) * (atZ - ez)) - atR <= lit.across ||
+        acrossLight(lit, atX, atY, atZ) - atR <= lit.across;
       if (this.cast.sync(moved, placed, reached, this.member.worldSphere)) {
         this.share?.memberCastChanged();
         for (let i = 0; i < this.draws.length; i += 1) {
@@ -983,10 +1005,9 @@ export class GpuCopySet {
     this.stamp = view.stamp;
     this.tuningRevision = this.tuning.revision;
     // A copy written in place moves its block (the set is marked dirty): the blocks' spheres are worked out again.
-    if (moved || this.dirty) this.blocksCull.forget();
     this.dirty = false;
     for (let k = 0; k < 16; k += 1) this.world[k] = w[k]!;
-    const ws = maxScaleOf(w);
+    const ws = this.cast !== null && !this.bounds.isEmpty() ? this.blocksCull.wholeScale : maxScaleOf(w);
     const toDistance = 1 / (view.zoom * this.tuning.bias);
     const ex = view.eye[0]!, ey = view.eye[1]!, ez = view.eye[2]!;
     this.eye.set(ex, ey, ez, toDistance);
@@ -1037,14 +1058,21 @@ export class GpuCopySet {
     for (let b = 0; b < nb; b += 1) {
       const o = b * BLOCK_FLOATS;
       const wx = bs[b * 4]!, wy = bs[b * 4 + 1]!, wz = bs[b * 4 + 2]!, r = bs[b * 4 + 3]!;
+      const seen = allSeen || view.side(wx, wy, wz, r) !== SphereSide.Outside ? 1 : 0;
+      sc.seen[b] = seen;
+      if (rows && seen === 0 && !anyListNeedsLit) {
+        sc.lit[b] = 0;
+        continue;
+      }
       const dx = wx - ex, dy = wy - ey, dz = wz - ez;
       const across = dx * dx + dz * dz;
       const dc = Math.sqrt(across + dy * dy);
-      sc.near[b] = Math.max(0, dc - r);
-      sc.seen[b] = allSeen || view.side(wx, wy, wz, r) !== SphereSide.Outside ? 1 : 0;
-      sc.lit[b] = !anyListNeedsLit ? 0 : allLit || sc.near[b]! <= cover!.across || acrossLight(cover!, wx, wy, wz) - r <= cover!.across ? 1 : 0;
+      const near = Math.max(0, dc - r);
+      sc.near[b] = near;
+      const lit = !anyListNeedsLit ? 0 : allLit || near <= cover!.across || acrossLight(cover!, wx, wy, wz) - r <= cover!.across ? 1 : 0;
+      sc.lit[b] = lit;
+      if (rows && seen === 0 && lit === 0) continue;
       sc.ended[b] = !noneEnded && Math.sqrt(across) - r > Math.min(end!.max, Math.max(end!.min, end!.perScale * bl[o + 5]! * ws)) ? 1 : 0;
-      if (rows && sc.seen[b] === 0 && sc.lit[b] === 0) continue;
       if (!perCopy) {
         this.pickBlockLevel(b, dc * toDistance, ws);
         continue;
@@ -1055,7 +1083,7 @@ export class GpuCopySet {
           sc.lo[b * G + g] = 0;
           sc.hi[b * G + g] = 0;
         } else {
-          sc.lo[b * G + g] = lodLevelOf(dist, sc.near[b]! * toDistance, bl[o + 5]! * ws);
+          sc.lo[b * G + g] = lodLevelOf(dist, near * toDistance, bl[o + 5]! * ws);
           sc.hi[b * G + g] = lodLevelOf(dist, (dc + r) * toDistance, bl[o + 4]! * ws);
         }
       }

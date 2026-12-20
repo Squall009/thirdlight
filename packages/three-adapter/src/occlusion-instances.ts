@@ -257,6 +257,8 @@ const syncOptsByTable = new WeakMap<
   }
 >();
 
+const firstPassByTable = new WeakMap<InstanceOcclusion, (o: THREE.Object3D) => boolean>();
+
 export class InstanceOcclusion implements InstanceCullerHost {
   private readonly draws = new Map<CullableCopies, Draw>();
   /** Draws that cannot be culled one copy at a time (too few triangles, blended), by the material they were judged with. */
@@ -685,7 +687,12 @@ export class InstanceOcclusion implements InstanceCullerHost {
     }
     // Copy sets' rows (every frame they are shown, on every path), before the draws tested whole.
     scratchExtraStatic.length = 0;
-    this.copyRows.list(this.frameRows, (o) => this.passes.firstPass(o), scratchExtraStatic);
+    let firstPassFn = firstPassByTable.get(this);
+    if (firstPassFn === undefined) {
+      firstPassFn = (o) => this.passes.firstPass(o);
+      firstPassByTable.set(this, firstPassFn);
+    }
+    this.copyRows.list(this.frameRows, firstPassFn, scratchExtraStatic);
     this.copyRows.writeCopies();
     if (camera !== null) wholes?.(this);
     // A table uploaded again holds 0 where the copies' rows keep their counts: their pick runs again to write them.
@@ -1031,72 +1038,87 @@ export class InstanceOcclusion implements InstanceCullerHost {
       this.generation += 1;
     }
     const t = this.table.array as Uint32Array;
-    let changed = false;
-    const put = (i: number, v: number): void => {
-      if (t[i] === v) return;
-      t[i] = v;
-      changed = true;
-    };
+    let dirtyMin = rows * TABLE_STRIDE;
+    let dirtyMax = 0;
     for (let r = 0; r < rows; r += 1) {
       const d = this.frameRows[r]!;
       const o = r * TABLE_STRIDE;
+      let v0: number;
+      let v1: number;
+      let v2: number;
+      let v3: number;
+      let v4: number;
+      let v5: number;
+      let v6: number;
+      let v7: number;
+      let v8: number;
+      let v9: number;
+      let v10: number;
       if (d.whole === true) {
-        put(o, d.base);
-        put(o + 1, 1);
-        put(o + 2, 1);
-        put(o + 3, FLAG_WHOLE | FLAG_BOX | (d.firstPass ? FLAG_FIRST_PASS : 0));
-        put(o + 4, d.count);
-        put(o + 5, d.first);
-        put(o + ROW_COPIES, d.base);
-        put(o + ROW_OUTPUT, 0);
-        put(o + ROW_SHARERS, 0);
-        put(o + ROW_BASE_VERTEX, 0);
-        put(o + ROW_FIRST_INSTANCE, 0);
-        continue;
-      }
-      if (d.copy === true) {
-        put(o, d.base);
-        put(o + 1, 0);
-        put(o + 2, d.cap);
-        put(
-          o + 3,
+        v0 = d.base;
+        v1 = 1;
+        v2 = 1;
+        v3 = FLAG_WHOLE | FLAG_BOX | (d.firstPass ? FLAG_FIRST_PASS : 0);
+        v4 = d.count;
+        v5 = d.first;
+        v6 = d.base;
+        v7 = 0;
+        v8 = 0;
+        v9 = 0;
+        v10 = 0;
+      } else if (d.copy === true) {
+        v0 = d.base;
+        v1 = 0;
+        v2 = d.cap;
+        v3 =
           FLAG_SELECTED |
-            (d.firstPass ? FLAG_FIRST_PASS : 0) |
-            (d.fresh ? FLAG_FRESH : 0) |
-            (d.owner ? 0 : FLAG_SHARER) |
-            (d.otherOnly ? FLAG_OTHER_ONLY : 0) |
-            (d.indexed ? 0 : FLAG_NON_INDEXED),
-        );
-        put(o + 4, d.indexCount);
-        put(o + 5, d.firstIndex);
-        put(o + ROW_COPIES, d.copies);
-        put(o + ROW_OUTPUT, d.output.index);
-        put(o + ROW_SHARERS, d.sharers);
-        put(o + ROW_BASE_VERTEX, d.baseVertex);
-        put(o + ROW_FIRST_INSTANCE, this.mergedPath === 'first-instance' ? d.rangeStart : 0);
-        continue;
+          (d.firstPass ? FLAG_FIRST_PASS : 0) |
+          (d.fresh ? FLAG_FRESH : 0) |
+          (d.owner ? 0 : FLAG_SHARER) |
+          (d.otherOnly ? FLAG_OTHER_ONLY : 0) |
+          (d.indexed ? 0 : FLAG_NON_INDEXED);
+        v4 = d.indexCount;
+        v5 = d.firstIndex;
+        v6 = d.copies;
+        v7 = d.output.index;
+        v8 = d.sharers;
+        v9 = d.baseVertex;
+        v10 = this.mergedPath === 'first-instance' ? d.rangeStart : 0;
+      } else {
+        const g = d.handle.mesh.geometry;
+        const index = g.index;
+        const indexed = index !== null;
+        const total = index !== null ? index.count : (g.getAttribute('position')?.count ?? 0);
+        const first = Math.max(0, g.drawRange.start);
+        const count = Math.max(0, Math.min(total - first, g.drawRange.count));
+        v0 = d.base;
+        v1 = d.n;
+        v2 = d.cap;
+        v3 = (d.firstPass ? FLAG_FIRST_PASS : 0) | (d.fresh ? FLAG_FRESH : 0) | (d.box ? FLAG_BOX : 0) | (d.box && d.handle.farDepth === true ? FLAG_FAR_DEPTH : 0) | (indexed ? 0 : FLAG_NON_INDEXED);
+        v4 = count;
+        v5 = first;
+        v6 = d.base;
+        v7 = 0;
+        v8 = 0;
+        v9 = 0;
+        v10 = 0;
       }
-      const g = d.handle.mesh.geometry;
-      const index = g.index;
-      const indexed = index !== null;
-      const total = index !== null ? index.count : (g.getAttribute('position')?.count ?? 0);
-      const first = Math.max(0, g.drawRange.start);
-      const count = Math.max(0, Math.min(total - first, g.drawRange.count));
-      put(o, d.base);
-      put(o + 1, d.n);
-      put(o + 2, d.cap);
-      put(o + 3, (d.firstPass ? FLAG_FIRST_PASS : 0) | (d.fresh ? FLAG_FRESH : 0) | (d.box ? FLAG_BOX : 0) | (d.box && d.handle.farDepth === true ? FLAG_FAR_DEPTH : 0) | (indexed ? 0 : FLAG_NON_INDEXED));
-      put(o + 4, count);
-      put(o + 5, first);
-      put(o + ROW_COPIES, d.base);
-      put(o + ROW_OUTPUT, 0);
-      put(o + ROW_SHARERS, 0);
-      put(o + ROW_BASE_VERTEX, 0);
-      put(o + ROW_FIRST_INSTANCE, 0);
+      if (t[o] !== v0) { t[o] = v0; if (o < dirtyMin) dirtyMin = o; if (o + 1 > dirtyMax) dirtyMax = o + 1; }
+      if (t[o + 1] !== v1) { t[o + 1] = v1; if (o + 1 < dirtyMin) dirtyMin = o + 1; if (o + 2 > dirtyMax) dirtyMax = o + 2; }
+      if (t[o + 2] !== v2) { t[o + 2] = v2; if (o + 2 < dirtyMin) dirtyMin = o + 2; if (o + 3 > dirtyMax) dirtyMax = o + 3; }
+      if (t[o + 3] !== v3) { t[o + 3] = v3; if (o + 3 < dirtyMin) dirtyMin = o + 3; if (o + 4 > dirtyMax) dirtyMax = o + 4; }
+      if (t[o + 4] !== v4) { t[o + 4] = v4; if (o + 4 < dirtyMin) dirtyMin = o + 4; if (o + 5 > dirtyMax) dirtyMax = o + 5; }
+      if (t[o + 5] !== v5) { t[o + 5] = v5; if (o + 5 < dirtyMin) dirtyMin = o + 5; if (o + 6 > dirtyMax) dirtyMax = o + 6; }
+      if (t[o + ROW_COPIES] !== v6) { t[o + ROW_COPIES] = v6; if (o + ROW_COPIES < dirtyMin) dirtyMin = o + ROW_COPIES; if (o + ROW_COPIES + 1 > dirtyMax) dirtyMax = o + ROW_COPIES + 1; }
+      if (t[o + ROW_OUTPUT] !== v7) { t[o + ROW_OUTPUT] = v7; if (o + ROW_OUTPUT < dirtyMin) dirtyMin = o + ROW_OUTPUT; if (o + ROW_OUTPUT + 1 > dirtyMax) dirtyMax = o + ROW_OUTPUT + 1; }
+      if (t[o + ROW_SHARERS] !== v8) { t[o + ROW_SHARERS] = v8; if (o + ROW_SHARERS < dirtyMin) dirtyMin = o + ROW_SHARERS; if (o + ROW_SHARERS + 1 > dirtyMax) dirtyMax = o + ROW_SHARERS + 1; }
+      if (t[o + ROW_BASE_VERTEX] !== v9) { t[o + ROW_BASE_VERTEX] = v9; if (o + ROW_BASE_VERTEX < dirtyMin) dirtyMin = o + ROW_BASE_VERTEX; if (o + ROW_BASE_VERTEX + 1 > dirtyMax) dirtyMax = o + ROW_BASE_VERTEX + 1; }
+      if (t[o + ROW_FIRST_INSTANCE] !== v10) { t[o + ROW_FIRST_INSTANCE] = v10; if (o + ROW_FIRST_INSTANCE < dirtyMin) dirtyMin = o + ROW_FIRST_INSTANCE; if (o + ROW_FIRST_INSTANCE + 1 > dirtyMax) dirtyMax = o + ROW_FIRST_INSTANCE + 1; }
     }
     this.drawCount.value = rows;
+    const changed = dirtyMax > dirtyMin;
     if (changed) {
-      this.table.addUpdateRange(0, rows * TABLE_STRIDE);
+      this.table.addUpdateRange(dirtyMin, dirtyMax - dirtyMin);
       this.table.needsUpdate = true;
     }
     return changed;

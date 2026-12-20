@@ -7,7 +7,7 @@
 import type * as THREE from 'three';
 
 import { BLOCK_FLOATS, type PreparedCopies } from './copies-prepare';
-import { SphereSide, type CullView } from './view-cull';
+import { maxScaleOf, SphereSide, type CullView } from './view-cull';
 
 /** The per-block arrays one cull fills: nearest metres, seen, past its end, where casters are taken, and (per copy) each group's level range. */
 export interface CopyCullScratch {
@@ -27,6 +27,10 @@ export class CopyBlocksCull {
   private spheres: Float64Array | null = null;
   /** The set's world sphere as last culled (centre, radius). */
   readonly whole = new Float64Array(4);
+  /** Whether {@link whole} and {@link wholeScale} match the set's current world matrix and bounds. */
+  private wholeValid = false;
+  /** The largest axis scale of the world matrix used to fill {@link whole}. */
+  wholeScale = 1;
 
   constructor(
     private readonly prepared: PreparedCopies,
@@ -34,9 +38,26 @@ export class CopyBlocksCull {
     private readonly reach: number,
   ) {}
 
-  /** The set moved, or a copy was written in place (its block changed): the blocks' spheres are worked out again. */
+  /** The set moved, or a copy was written in place (its block changed): the blocks' and whole spheres are worked out again. */
   forget(): void {
     this.spheres = null;
+    this.wholeValid = false;
+    this.wholeScale = 1;
+  }
+
+  /** The set's world sphere for world `w` kept in {@link whole} (valid until {@link forget}). */
+  worldWhole(bounds: THREE.Sphere, w: ArrayLike<number>): Float64Array {
+    if (!this.wholeValid) {
+      const ws = maxScaleOf(w);
+      const c = bounds.center;
+      this.whole[0] = w[0]! * c.x + w[4]! * c.y + w[8]! * c.z + w[12]!;
+      this.whole[1] = w[1]! * c.x + w[5]! * c.y + w[9]! * c.z + w[13]!;
+      this.whole[2] = w[2]! * c.x + w[6]! * c.y + w[10]! * c.z + w[14]!;
+      this.whole[3] = bounds.radius * ws;
+      this.wholeScale = ws;
+      this.wholeValid = true;
+    }
+    return this.whole;
   }
 
   /** The per-block arrays for `nb` blocks and `groups` LOD groups (kept between frames: no garbage per frame). */
@@ -47,16 +68,16 @@ export class CopyBlocksCull {
 
   /** The set's world sphere for world `w` (scale `ws`) kept in `whole`, and where it stands against the view (inside with no view camera). */
   wholeSide(view: CullView, bounds: THREE.Sphere, w: ArrayLike<number>, ws: number): SphereSide {
-    const c = bounds.center;
-    const cx = w[0]! * c.x + w[4]! * c.y + w[8]! * c.z + w[12]!;
-    const cy = w[1]! * c.x + w[5]! * c.y + w[9]! * c.z + w[13]!;
-    const cz = w[2]! * c.x + w[6]! * c.y + w[10]! * c.z + w[14]!;
-    const r = bounds.radius * ws;
-    this.whole[0] = cx;
-    this.whole[1] = cy;
-    this.whole[2] = cz;
-    this.whole[3] = r;
-    return view.camera === null ? SphereSide.Inside : view.side(cx, cy, cz, r);
+    if (!this.wholeValid) {
+      const c = bounds.center;
+      this.whole[0] = w[0]! * c.x + w[4]! * c.y + w[8]! * c.z + w[12]!;
+      this.whole[1] = w[1]! * c.x + w[5]! * c.y + w[9]! * c.z + w[13]!;
+      this.whole[2] = w[2]! * c.x + w[6]! * c.y + w[10]! * c.z + w[14]!;
+      this.whole[3] = bounds.radius * ws;
+      this.wholeScale = ws;
+      this.wholeValid = true;
+    }
+    return view.camera === null ? SphereSide.Inside : view.side(this.whole[0]!, this.whole[1]!, this.whole[2]!, this.whole[3]!);
   }
 
   /** Each block's world sphere for world `w` (scale `ws`): kept until {@link forget}. */

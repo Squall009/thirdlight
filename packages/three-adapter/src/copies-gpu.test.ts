@@ -12,11 +12,15 @@ import { describe, expect, it } from 'vitest';
 import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 
 import { lodLevelOf } from '@thirdlight/shared';
+import { INSTANCE_CULLER_KEY } from './attribute-instancing';
+import { CopyBlocksCull } from './copies-cull';
 import { BLOCK_FLOATS, copyDensityAt, prepareCopies } from './copies-prepare';
 import { buildGpuCopySet, GPU_COPIES_KEY } from './copies-gpu';
 import { TAN_HALF_REFERENCE } from './instance-lod';
 import { LOD_CULL_LEVEL_KEY, LodTuning } from './lod-switch';
+import { InstanceOcclusion } from './occlusion-instances';
 import { buildTaau } from './post-taau';
+import { StaticShadowRevision } from './shadow-casters';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { CullView, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type ViewCullable } from './view-cull';
 import type { ModelInstance } from './visual';
@@ -365,5 +369,89 @@ describe('stored copies on the GPU', () => {
     expect(wa).toBe(wb);
     a.dispose();
     b.dispose();
+  });
+
+  it('caches CopyBlocksCull.worldWhole and wholeScale across calls until forget()', () => {
+    const f = copies(10, 2);
+    const prepared = prepareCopies(f, 10);
+    const cull = new CopyBlocksCull(prepared, 1);
+    const bounds = new THREE.Sphere(new THREE.Vector3(1, 2, 3), 5);
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3(10, 0, -4),
+      new THREE.Quaternion(),
+      new THREE.Vector3(2, 3, 2),
+    );
+    const w = m.elements;
+    const first = cull.worldWhole(bounds, w);
+    expect(first[0]).toBeCloseTo(12, 6);
+    expect(first[1]).toBeCloseTo(6, 6);
+    expect(first[2]).toBeCloseTo(2, 6);
+    expect(first[3]).toBeCloseTo(15, 6);
+    expect(cull.wholeScale).toBeCloseTo(3, 6);
+
+    // Cached until forget(): mutating w does not recompute whole or wholeScale.
+    m.makeTranslation(100, 0, 0);
+    const cached = cull.worldWhole(bounds, m.elements);
+    expect(cached[0]).toBeCloseTo(12, 6);
+    expect(cull.wholeScale).toBeCloseTo(3, 6);
+
+    // After forget(), worldWhole recomputes and wholeSide reuses the cached sphere.
+    cull.forget();
+    const updated = cull.worldWhole(bounds, m.elements);
+    expect(updated[0]).toBeCloseTo(101, 6);
+    expect(updated[3]).toBeCloseTo(5, 6);
+    expect(cull.wholeScale).toBeCloseTo(1, 6);
+    const view = new CullView();
+    const cam = camera([101, 2, 20], [101, 2, 0]);
+    view.set(cam);
+    m.makeTranslation(-500, 0, -500);
+    // Reuses the sphere cached by worldWhole before forget() is called.
+    expect(cull.wholeSide(view, bounds, m.elements, 1)).toBeGreaterThanOrEqual(0);
+    expect(cull.whole[0]).toBeCloseTo(101, 6);
+    cull.forget();
+    expect(cull.wholeSide(view, bounds, m.elements, 1)).toBe(0);
+    expect(cull.whole[0]).toBeCloseTo(-499, 6);
+  });
+
+  it('short-circuits offscreen blocks in adopted rows mode while matching visibility on return', () => {
+    const { template } = lodTemplate(200);
+    const scene = new THREE.Scene();
+    const occ = new InstanceOcclusion(wgslRenderer(), { drawing: 0, firstPass: () => true });
+    scene.userData[INSTANCE_CULLER_KEY] = occ;
+    const rev = new StaticShadowRevision();
+    const set = buildGpuCopySet(template, copies(16, 4), 16, 'offscreen-rows', {
+      chunkSize: 4,
+      staticShadows: rev,
+      lodPerCopy: true,
+    });
+    scene.add(set.group);
+    scene.updateMatrixWorld(true);
+
+    const view = new CullView();
+    const facing = camera([4, 2, 25], [4, 0, 0]);
+    view.set(facing);
+    view.hasLocalShadows = false;
+    cullFor(set.meshes, facing);
+    const lists = set.meshes.map((m) => (m.userData[GPU_COPIES_KEY] as { list: { nView: number; nCand: number } }).list);
+    expect(lists.some((l) => l.nView > 0)).toBe(true);
+
+    // Move camera to face away from the set so all blocks are offscreen with no local shadows.
+    const away = new CullView();
+    const behind = camera([4, 2, 25], [4, 0, 100]);
+    away.set(behind);
+    away.hasLocalShadows = false;
+    const group = (set.meshes[0]!.userData[VIEW_CULL_KEY] as ViewCullable).group!;
+    group.cull(away);
+    expect(lists.every((l) => l.nView === 0)).toBe(true);
+
+    // Look back at the set: visibility and list counts recover identically.
+    const back = new CullView();
+    back.set(facing);
+    back.hasLocalShadows = false;
+    group.cull(back);
+    expect(lists.some((l) => l.nView > 0)).toBe(true);
+
+    set.dispose();
+    occ.dispose();
   });
 });
