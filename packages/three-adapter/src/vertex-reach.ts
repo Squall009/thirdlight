@@ -41,9 +41,18 @@ export function vertexReachOf(mesh: THREE.Mesh, copyScale = 1): number | null {
   if ((mesh as THREE.SkinnedMesh).isSkinnedMesh === true) return null;
   const morphs = mesh.geometry?.morphAttributes;
   if (morphs !== undefined && ((morphs['position']?.length ?? 0) > 0 || (morphs['normal']?.length ?? 0) > 0)) return null;
-  const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const mat = mesh.material;
+  if (!Array.isArray(mat)) {
+    const node = (mat as { positionNode?: unknown } | undefined)?.positionNode;
+    if (node === null || node === undefined) return 0;
+    const declared = reaches.get(mat);
+    if (declared === undefined) return null;
+    const r = declared(mesh, copyScale);
+    return r >= 0 ? r : null;
+  }
   let reach = 0;
-  for (const m of list) {
+  for (let i = 0; i < mat.length; i += 1) {
+    const m = mat[i]!;
     const node = (m as { positionNode?: unknown } | undefined)?.positionNode;
     if (node === null || node === undefined) continue;
     const declared = reaches.get(m);

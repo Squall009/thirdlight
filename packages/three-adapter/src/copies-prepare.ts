@@ -52,6 +52,8 @@ export interface PreparedCopies {
   /** The texels, slot by slot ({@link COPY_TEXEL_FLOATS} each), padded to whole rows of {@link COPY_ROW}. */
   readonly texels: Float32Array;
   readonly blocks: Float32Array;
+  /** Largest copy scale across all blocks (maintained when copies change in place). */
+  largestScale: number;
 }
 
 /** A copy's place in the thinning order: a hash of its index, so neighbours thin evenly and the order never changes. */
@@ -209,12 +211,14 @@ export function prepareCopies(floats: Float32Array, count: number, chunking: Cop
   for (let s = 0; s < n; s++) writeCopyTexels(floats, order[s]! * INSTANCE_FLOATS, copyRank(order[s]!), texels, s, paintSlotOf?.(order[s]!) ?? 0);
   const blockCount = runs.length / 2;
   const blocks = new Float32Array(blockCount * BLOCK_FLOATS);
+  let largestScale = 0;
   for (let b = 0; b < blockCount; b++) {
     blocks[b * BLOCK_FLOATS + 6] = runs[b * 2]!;
     blocks[b * BLOCK_FLOATS + 7] = runs[b * 2 + 1]!;
     measureBlock(texels, blocks, b);
+    largestScale = Math.max(largestScale, blocks[b * BLOCK_FLOATS + 5]!);
   }
-  return { count: n, chunks, block, order, texels, blocks };
+  return { count: n, chunks, block, order, texels, blocks, largestScale };
 }
 
 /** The buffers a prepared set hands over (a worker's answer). */

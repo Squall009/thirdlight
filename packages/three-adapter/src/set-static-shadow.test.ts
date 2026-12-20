@@ -19,7 +19,7 @@ import { ModelShares } from './copy-share';
 import { LodTuning } from './lod-switch';
 import { InstanceOcclusion } from './occlusion-instances';
 import { STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
-import type { SetCasterCounts } from './set-static-cast';
+import { SetStaticCast, type SetCasterCounts } from './set-static-cast';
 import { MERGE_QUIET_MS, STATIC_KEY } from './static-merge';
 import { wgslRenderer } from './test-wgsl';
 import { STATIC_SHADOW_CAMERA_KEY, ViewCuller } from './view-cull';
@@ -416,5 +416,54 @@ describe('instance sets in the cached static shadow map', () => {
     s.frame(180, true);
     expect(staticSet.drawMeshes.some((m) => m.visible)).toBe(true);
     s.dispose();
+  });
+
+  it('invalidates the SetStaticCast material cache on material swap, version bump, and castShadow toggle', () => {
+    let now = 1000;
+    const rev = new StaticShadowRevision(() => now);
+    const plain = new MeshStandardNodeMaterial();
+    const moving = new MeshStandardNodeMaterial();
+    moving.positionNode = positionLocal;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), plain);
+    mesh.castShadow = true;
+    const draws = [{ mesh, near: false, list: { staticAll: true } }];
+    const cast = new SetStaticCast(rev, false, draws);
+    const sphere = (out: THREE.Sphere): THREE.Sphere => out.set(new THREE.Vector3(), 1);
+
+    // Steady plain casting material joins static map after quiet period.
+    cast.sync(false, true, true, sphere);
+    now += MERGE_QUIET_MS + 10;
+    cast.sync(false, true, true, sphere);
+    expect(cast.static).toBe(true);
+
+    // Swapping to a material whose positionNode moves its shadow leaves the static map immediately.
+    mesh.material = moving;
+    cast.sync(false, true, true, sphere);
+    expect(cast.static).toBe(false);
+
+    // Swapping back to plain rejoins once settled.
+    mesh.material = plain;
+    cast.sync(false, true, true, sphere);
+    expect(cast.static).toBe(true);
+
+    // Adding positionNode in place and bumping version (`needsUpdate = true`) invalidates the cache entry.
+    plain.positionNode = positionLocal;
+    plain.needsUpdate = true;
+    cast.sync(false, true, true, sphere);
+    expect(cast.static).toBe(false);
+
+    // Clearing positionNode and bumping version restores casting.
+    plain.positionNode = null;
+    plain.needsUpdate = true;
+    cast.sync(false, true, true, sphere);
+    expect(cast.static).toBe(true);
+
+    // Toggling castShadow off leaves the static map; toggling back on restores it.
+    mesh.castShadow = false;
+    cast.sync(false, true, true, sphere);
+    expect(cast.static).toBe(false);
+    mesh.castShadow = true;
+    cast.sync(false, true, true, sphere);
+    expect(cast.static).toBe(true);
   });
 });

@@ -51,6 +51,7 @@ export class SetStaticCast {
   private readonly at = new THREE.Sphere();
   private worn: unknown[] = [];
   private readonly wornNow: unknown[] = [];
+  private readonly drawCache: ({ material: THREE.Material; version: number; castsDraw: boolean } | undefined)[] = [];
   /** Its copies lie where the key light's maps take casters (the view's shadow cover; true without one). */
   private reached = true;
 
@@ -72,11 +73,32 @@ export class SetStaticCast {
     this.reached = reached;
     let casts = false;
     const worn = this.wornNow;
+    const cache = this.drawCache;
     worn.length = this.draws.length;
+    cache.length = this.draws.length;
     for (let i = 0; i < this.draws.length; i += 1) {
       const d = this.draws[i]!;
-      worn[i] = d.mesh.material;
-      if (!d.near && d.mesh.castShadow && !shadowMovesByMaterial(d.mesh)) casts = true;
+      const mat = d.mesh.material;
+      worn[i] = mat;
+      if (casts || d.near || !d.mesh.castShadow) continue;
+      if (Array.isArray(mat)) {
+        if (!shadowMovesByMaterial(d.mesh)) casts = true;
+        continue;
+      }
+      const cached = cache[i];
+      if (cached !== undefined && cached.material === mat && cached.version === mat.version) {
+        if (cached.castsDraw) casts = true;
+        continue;
+      }
+      const castsDraw = !shadowMovesByMaterial(d.mesh);
+      if (cached !== undefined) {
+        cached.material = mat;
+        cached.version = mat.version;
+        cached.castsDraw = castsDraw;
+      } else {
+        cache[i] = { material: mat, version: mat.version, castsDraw };
+      }
+      if (castsDraw) casts = true;
     }
     if (!this.update(moved, casts, placed, sphere, worn)) return false;
     for (const d of this.draws) {

@@ -252,6 +252,7 @@ const syncOptsByTable = new WeakMap<
   {
     firstPass(row: CopyRow): boolean;
     bothPasses(row: CopyRow): boolean;
+    bothLateSame: boolean;
     extraStaticRows: CopyRow[];
   }
 >();
@@ -706,10 +707,12 @@ export class InstanceOcclusion implements InstanceCullerHost {
         opts = {
           firstPass: (row) => row.firstPass,
           bothPasses: (row) => row.row >= 0 && row.firstPass && this.lateCopies.mode === 'same',
+          bothLateSame: this.lateCopies.mode === 'same',
           extraStaticRows: scratchExtraStatic,
         };
         syncOptsByTable.set(this, opts);
       }
+      opts.bothLateSame = this.lateCopies.mode === 'same';
       opts.extraStaticRows = scratchExtraStatic;
       this.mergedDraws.sync(scratchCopyRows, opts);
       scratchCopyRows.length = 0;

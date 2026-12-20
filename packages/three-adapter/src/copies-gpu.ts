@@ -757,8 +757,7 @@ export class GpuCopySet {
       tuning: this.tuning,
       vertexReach: () => {
         // The largest copy (its block's), for a draw whose vertices move by the copy's size (an impostor's quad).
-        let largest = 0;
-        for (let o = 5; o < p.blocks.length; o += BLOCK_FLOATS) largest = Math.max(largest, p.blocks[o]!);
+        const largest = p.largestScale;
         let r = 0;
         for (const d of set.draws) {
           const v = vertexReachOf(d.mesh, largest);
@@ -961,7 +960,7 @@ export class GpuCopySet {
         at === null ||
         Math.sqrt((at.center.x - ex) * (at.center.x - ex) + (at.center.y - ey) * (at.center.y - ey) + (at.center.z - ez) * (at.center.z - ez)) - at.radius <= lit.across ||
         acrossLight(lit, at.center.x, at.center.y, at.center.z) - at.radius <= lit.across;
-      if (this.cast.sync(moved, placed, reached, (out) => this.member.worldSphere(out))) {
+      if (this.cast.sync(moved, placed, reached, this.member.worldSphere)) {
         this.share?.memberCastChanged();
         for (let i = 0; i < this.draws.length; i += 1) {
           const d = this.draws[i]!;
@@ -975,6 +974,9 @@ export class GpuCopySet {
     const staticKeyOnly = rows && !view.hasLocalShadows && (this.share !== null ? this.share.castsStaticNow() : this.cast?.eligible === true);
     const same = !moved && !this.dirty && view === this.view && view.stamp === this.stamp && this.tuning.revision === this.tuningRevision && staticKeyOnly === this.culled.staticKeyOnly;
     if (same) return false;
+    const wasUnneeded = this.culled.unneeded;
+    const wasDirty = this.dirty;
+    const prevStaticKeyOnly = this.culled.staticKeyOnly;
     this.culled.count += 1;
     this.culled.staticKeyOnly = staticKeyOnly;
     this.view = view;
@@ -997,6 +999,7 @@ export class GpuCopySet {
     const side = this.blocksCull.wholeSide(view, this.bounds, w, ws);
     this.culled.unneeded = this.wholeUnneeded(view, side, staticKeyOnly);
     if (this.culled.unneeded) {
+      if (wasUnneeded && !moved && !wasDirty && prevStaticKeyOnly === staticKeyOnly) return false;
       // No pass can need any of it (the view sees none of it, no cast of it reaches the key light's maps, or it lies
       // wholly past its end): its draws hidden at the cost of one sphere, whatever its blocks.
       for (const list of this.lists) {
@@ -1048,8 +1051,13 @@ export class GpuCopySet {
       }
       for (let g = 0; g < groups.length; g += 1) {
         const dist = groups[g]!.distances;
-        sc.lo[b * G + g] = lodLevelOf(dist, sc.near[b]! * toDistance, bl[o + 5]! * ws);
-        sc.hi[b * G + g] = lodLevelOf(dist, (dc + r) * toDistance, bl[o + 4]! * ws);
+        if (dist.length <= 1) {
+          sc.lo[b * G + g] = 0;
+          sc.hi[b * G + g] = 0;
+        } else {
+          sc.lo[b * G + g] = lodLevelOf(dist, sc.near[b]! * toDistance, bl[o + 5]! * ws);
+          sc.hi[b * G + g] = lodLevelOf(dist, (dc + r) * toDistance, bl[o + 4]! * ws);
+        }
       }
     }
     const fades = this.density.w > 0.5 && this.density.z <= 0;
@@ -1310,6 +1318,9 @@ export class GpuCopySet {
       if (p.blocks[o + 5] === 0) p.blocks.set(was, o);
       this.blockSphere(b, spheres);
     }
+    let largest = 0;
+    for (let o = 5; o < p.blocks.length; o += BLOCK_FLOATS) largest = Math.max(largest, p.blocks[o]!);
+    p.largestScale = largest;
     this.texture.needsUpdate = true;
     this.dirty = true;
     this.revision += 1;

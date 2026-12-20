@@ -57,6 +57,7 @@ export interface CopyGeometryLayout {
   readonly key: string;
   readonly indexFormat: PoolIndexFormat;
   readonly attributes: readonly CopyGeometryAttrSpec[];
+  readonly attributeNames: ReadonlySet<string>;
   /** Bytes per vertex across unique (non-aliased) attributes. */
   readonly vertexBytes: number;
   /** Bytes per index (0 when non-indexed). */
@@ -160,6 +161,7 @@ export function describeGeometryLayout(geometry: THREE.BufferGeometry): CopyGeom
   const names = Object.keys(geometry.attributes).sort();
   const seen = new Map<object, string>();
   const attributes: CopyGeometryAttrSpec[] = [];
+  const attributeNames = new Set<string>();
   let vertexBytes = 0;
 
   for (const name of names) {
@@ -173,6 +175,7 @@ export function describeGeometryLayout(geometry: THREE.BufferGeometry): CopyGeom
       seen.set(attr, name);
       vertexBytes += attr.itemSize * arr.BYTES_PER_ELEMENT;
     }
+    attributeNames.add(name);
     attributes.push({
       name,
       itemSize: attr.itemSize,
@@ -186,7 +189,7 @@ export function describeGeometryLayout(geometry: THREE.BufferGeometry): CopyGeom
     .map((a) => `${a.name}:${a.type}x${a.itemSize}:${a.normalized ? 1 : 0}${a.aliasOf !== null ? `=${a.aliasOf}` : ''}`)
     .join(',');
   const key = `idx=${indexFormat}|${attrPart}`;
-  return { key, indexFormat, attributes, vertexBytes, indexBytes };
+  return { key, indexFormat, attributes, attributeNames, vertexBytes, indexBytes };
 }
 
 /** Canonical layout key string for a geometry (attributes, types, normalization, aliasing, index format). */

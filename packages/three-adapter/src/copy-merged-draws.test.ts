@@ -821,4 +821,128 @@ describe('merged render objects', () => {
     frame.dispose();
     occ.dispose();
   });
+
+  it('partitions hideSuppressedForPass inline across single-member, multi-member, empty, and role groups, and supports bothLateSame without closures', () => {
+    const renderer = rendererWithFeature(true);
+    const mat = new THREE.MeshStandardMaterial();
+    const world = new THREE.Matrix4();
+
+    const mSingle = new THREE.Mesh(makeBoxGeo(1), mat);
+    mSingle.renderOrder = 1;
+    const mMultiA = new THREE.Mesh(makeBoxGeo(2), mat);
+    const mMultiB = new THREE.Mesh(makeBoxGeo(3), mat);
+    mMultiA.renderOrder = 2;
+    mMultiB.renderOrder = 2;
+    const mSecond = new THREE.Mesh(makeBoxGeo(4), mat);
+    const mNear = new THREE.Mesh(makeBoxGeo(5), mat);
+
+    const share: CopyRowsShare = {
+      groups: [{ distances: [0], culls: false }],
+      meshes: [
+        { mesh: mSingle, group: 0, level: 0, near: false, staticAll: true },
+        { mesh: mMultiA, group: 0, level: 0, near: false, staticAll: true },
+        { mesh: mMultiB, group: 0, level: 0, near: false, staticAll: true },
+        { mesh: mSecond, group: 0, level: 0, near: false, staticAll: true },
+        { mesh: mNear, group: 0, level: 0, near: true, staticAll: true },
+      ],
+      world,
+    };
+    const occ = new InstanceOcclusion(
+      renderer,
+      { drawing: 1, firstPass: (o) => o !== mSecond },
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    occ.adoptCopies(makeSource({ count: 4, meshes: share.meshes, share, world }));
+    const camera = new THREE.PerspectiveCamera();
+    const view = makeCullView(camera);
+    occ.update([], camera, undefined, view);
+
+    const singleGroup = occ.mergedDraws.groupOfObject(mSingle)!;
+    const multiGroup = occ.mergedDraws.groupOfObject(mMultiA)!;
+    const secondGroup = occ.mergedDraws.groupOfObject(mSecond)!;
+    const nearGroup = occ.mergedDraws.groupOfObject(mNear)!;
+    expect(singleGroup.memberList.length).toBe(1);
+    expect(multiGroup.memberList.length).toBe(2);
+    expect(secondGroup.keyParts.occlusionRole).toBe('second');
+    expect(nearGroup.keyParts.nearShadow).toBe(true);
+
+    // Inline Pass-1 path with ran=true keeps single active member and first of multi, hides second & near.
+    occ.runEarly();
+    occ.mergedDraws.beginPass('first');
+    const hiddenFirst: THREE.Object3D[] = [];
+    occ.mergedDraws.hideSuppressedForPass('first', hiddenFirst);
+    expect(mSingle.visible).toBe(true);
+    expect(mMultiA.visible).toBe(true);
+    expect(mMultiB.visible).toBe(false);
+    expect(mSecond.visible).toBe(false);
+    expect(mNear.visible).toBe(false);
+    expect(singleGroup.offsets.first.length).toBe(1);
+    expect(multiGroup.offsets.first.length).toBe(2);
+
+    // Restore and test inline Pass-1 with ran=false (view.camera=null runs copyRows.run early-out, resetting ran=false).
+    for (const o of hiddenFirst) o.visible = true;
+    const savedCam = view.camera;
+    view.camera = null;
+    occ.update([], camera, undefined, view);
+    view.camera = savedCam;
+    occ.mergedDraws.beginPass('first');
+    const hiddenEmpty: THREE.Object3D[] = [];
+    occ.mergedDraws.hideSuppressedForPass('first', hiddenEmpty);
+    expect(mSingle.visible).toBe(false);
+    expect(mMultiA.visible).toBe(false);
+    expect(mMultiB.visible).toBe(false);
+    expect(mSecond.visible).toBe(false);
+    expect(mNear.visible).toBe(false);
+
+    // Restore and test Pass-2 hiding uses only secondHideGroups (first-role and nearShadow hidden, second-role kept).
+    for (const o of hiddenEmpty) o.visible = true;
+    occ.mergedDraws.beginPass('second');
+    const hiddenSecond: THREE.Object3D[] = [];
+    occ.mergedDraws.hideSuppressedForPass('second', hiddenSecond);
+    expect(mSingle.visible).toBe(false);
+    expect(mMultiA.visible).toBe(false);
+    expect(mMultiB.visible).toBe(false);
+    expect(mSecond.visible).toBe(true);
+    expect(mNear.visible).toBe(false);
+
+    // Direct sync() with bothLateSame toggles occlusionRole between 'first' and 'both' without invoking closures.
+    for (const o of hiddenSecond) o.visible = true;
+    let closureCalls = 0;
+    const rowSingle = singleGroup.memberList[0]!;
+    rowSingle.row = 0;
+    rowSingle.firstPass = true;
+    const failOpts = {
+      firstPass: () => {
+        closureCalls += 1;
+        throw new Error('should not call firstPass');
+      },
+      bothPasses: () => {
+        closureCalls += 1;
+        throw new Error('should not call bothPasses');
+      },
+      bothLateSame: true,
+    };
+    occ.mergedDraws.sync([rowSingle], failOpts);
+    expect(closureCalls).toBe(0);
+    expect(occ.mergedDraws.groupOfObject(mSingle)!.keyParts.occlusionRole).toBe('both');
+    // Now a 'both' group is NOT hidden in pass 'second'.
+    occ.mergedDraws.beginPass('second');
+    const hiddenBothSecond: THREE.Object3D[] = [];
+    occ.mergedDraws.hideSuppressedForPass('second', hiddenBothSecond);
+    expect(mSingle.visible).toBe(true);
+
+    failOpts.bothLateSame = false;
+    occ.mergedDraws.sync([rowSingle], failOpts);
+    expect(closureCalls).toBe(0);
+    expect(occ.mergedDraws.groupOfObject(mSingle)!.keyParts.occlusionRole).toBe('first');
+    occ.mergedDraws.beginPass('second');
+    const hiddenFirstAgain: THREE.Object3D[] = [];
+    occ.mergedDraws.hideSuppressedForPass('second', hiddenFirstAgain);
+    expect(mSingle.visible).toBe(false);
+
+    occ.dispose();
+  });
 });

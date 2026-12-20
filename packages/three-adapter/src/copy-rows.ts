@@ -1448,8 +1448,8 @@ function freeOutputDrawRows(drawTable: CopyDrawTable, outputs: readonly Output[]
 function windLayoutChanged(row: CopyRow): boolean {
   const lease = row.poolLease;
   if (lease === null) return false;
-  const gHas = row.mesh.geometry.hasAttribute(WIND_STILL_ATTRIBUTE);
-  const lHas = lease.chunk.layout.attributes.some((a) => a.name === WIND_STILL_ATTRIBUTE);
+  const gHas = row.mesh.geometry.attributes[WIND_STILL_ATTRIBUTE] !== undefined;
+  const lHas = lease.chunk.layout.attributeNames.has(WIND_STILL_ATTRIBUTE);
   return gHas !== lHas;
 }
 
