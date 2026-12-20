@@ -409,6 +409,7 @@ export class VoxelChunkView {
   readonly cells: Uint16Array;
   /** Drawn objects by level, by key within the level. */
   private readonly levels: Array<Map<number, ChunkDraw>> = [];
+  private readonly usesCache: { readonly list: { readonly x: number; readonly y: number; readonly z: number; readonly radius: number; readonly materials: Uint16Array }[]; dirty: boolean } = { list: [], dirty: true };
   private readonly seams = new Map<string, SeamDraw>();
   /** The kit pieces of every chunk, drawn per kind across them (a structure grid's: its world's, not under its root). */
   readonly pieces: VoxelPieceBatches;
@@ -452,8 +453,7 @@ export class VoxelChunkView {
   /** ms to upload one grid. */
   readonly uploadMs = new SampleRing();
   /** The decal layers every draw is in (undefined: every layer), and who hears of the chunks' surfaces. */
-  private decalLayers: number | undefined = undefined;
-  private decalSurfaces: VoxelDecalSurfaces | null = null;
+  private readonly decals: { layers: number | undefined; surfaces: VoxelDecalSurfaces | null } = { layers: undefined, surfaces: null };
   /**
    * Where its draws' programs are built ahead ({@link warm}; null: not asked), the surface programs handed, the piece
    * keys drawn or handed, the far draws' sink and keys, and whether it was disposed.
@@ -575,22 +575,22 @@ export class VoxelChunkView {
 
   /** Every draw (pieces and seams included) is in decal layers `mask` from now on (undefined: every layer). */
   setDecalLayers(mask: number | undefined): void {
-    if (mask === this.decalLayers) return;
-    this.decalLayers = mask;
+    if (mask === this.decals.layers) return;
+    this.decals.layers = mask;
     applyObjectDecalLayers(this.root, mask);
     this.pieces.setDecalLayers(mask);
     // A clipped decal reads its surfaces' layers when it cuts: each surface comes again, so the decals over it look again.
     for (const m of levelZeroSurfaces(this.levels)) {
-      this.decalSurfaces?.removed(m);
-      this.decalSurfaces?.added(m);
+      this.decals.surfaces?.removed(m);
+      this.decals.surfaces?.added(m);
     }
   }
 
   /** Tell `l` of every level-0 chunk's surface as it comes, goes and moves from now on (null: no one); the drawn ones come now. */
   setDecalSurfaces(l: VoxelDecalSurfaces | null): void {
-    if (l === this.decalSurfaces) return;
-    for (const m of levelZeroSurfaces(this.levels)) this.decalSurfaces?.removed(m);
-    this.decalSurfaces = l;
+    if (l === this.decals.surfaces) return;
+    for (const m of levelZeroSurfaces(this.levels)) this.decals.surfaces?.removed(m);
+    this.decals.surfaces = l;
     for (const m of levelZeroSurfaces(this.levels)) this.tellAdded(m);
   }
 
@@ -599,9 +599,9 @@ export class VoxelChunkView {
    * mesh that never moves itself is not marked for a world-matrix update, so three would leave it as it was.
    */
   private tellAdded(m: THREE.Mesh): void {
-    if (this.decalSurfaces === null) return;
+    if (this.decals.surfaces === null) return;
     m.updateWorldMatrix(true, false, true);
-    this.decalSurfaces.added(m);
+    this.decals.surfaces.added(m);
   }
 
   /**
@@ -619,7 +619,7 @@ export class VoxelChunkView {
     this.statics?.to.bump();
     for (const m of levelZeroSurfaces(this.levels)) {
       m.updateWorldMatrix(true, false, true);
-      this.decalSurfaces?.moved(m);
+      this.decals.surfaces?.moved(m);
     }
     this.rebuilt?.();
   }
@@ -705,7 +705,7 @@ export class VoxelChunkView {
     this.far.rebase();
     for (const m of levelZeroSurfaces(this.levels)) {
       m.updateWorldMatrix(true, false, true);
-      this.decalSurfaces?.moved(m);
+      this.decals.surfaces?.moved(m);
     }
   }
 
@@ -759,7 +759,7 @@ export class VoxelChunkView {
       // A room's walls and roof: while a see-through subject stands in a room, it thins or is cut only round that room.
       mesh.userData[SEE_THROUGH_ROOM_DRAW_KEY] = true;
       mesh.userData[VOXEL_SURFACE_KEY] = surface;
-      if (this.decalLayers !== undefined) mesh.userData[DECAL_LAYERS_KEY] = this.decalLayers;
+      if (this.decals.layers !== undefined) mesh.userData[DECAL_LAYERS_KEY] = this.decals.layers;
       if (level === 0) {
         mesh.userData[DECAL_SURFACE_KEY] = true;
         decalSurface = mesh;
@@ -820,6 +820,7 @@ export class VoxelChunkView {
       map = this.levels[p.level]!;
     }
     map.set(p.key, m);
+    this.usesCache.dirty = true;
     this.kitPieces.flush();
     return m.bytes;
   }
@@ -873,7 +874,10 @@ export class VoxelChunkView {
   setShader(cx: number, cy: number, cz: number, solid: number, level = 0, materials?: Uint16Array): number {
     const m = this.levels[level]?.get(chunkKey(this.grid, cx, cy, cz));
     if (m === undefined) return 0;
-    if (materials !== undefined) m.gridMaterials = materials;
+    if (materials !== undefined) {
+      m.gridMaterials = materials;
+      this.usesCache.dirty = true;
+    }
     this.applyShader(m, solid);
     // Its pieces' wetness from the new data (their kits stay: a kit follows a derive).
     if (m.instances.count > 0) {
@@ -888,17 +892,26 @@ export class VoxelChunkView {
   }
 
   /**
-   * Each drawn surface's place and materials (chunks and nodes with a surface mesh): its centre in world metres from
-   * the cell origin, the radius of its box, the material ids of its grid. What the material pool ranks by distance.
+   * Cached list of each drawn surface's place and materials (chunks and nodes with a surface mesh), rebuilt only when
+   * chunks commit, remove, or change material lists. What the material pool ranks by distance.
    */
-  *materialUses(): Generator<{ readonly x: number; readonly y: number; readonly z: number; readonly radius: number; readonly materials: Uint16Array }> {
-    for (const level of this.levels) {
-      for (const m of level?.values() ?? []) {
+  materialUses(): readonly { readonly x: number; readonly y: number; readonly z: number; readonly radius: number; readonly materials: Uint16Array }[] {
+    if (!this.usesCache.dirty) return this.usesCache.list;
+    this.usesCache.dirty = false;
+    const out = this.usesCache.list;
+    out.length = 0;
+    const root3 = Math.sqrt(3);
+    for (let l = 0; l < this.levels.length; l++) {
+      const level = this.levels[l];
+      if (level === undefined) continue;
+      const half = (this.grid.edge << l) * VOXEL_SIZE_M * 0.5;
+      const radius = half * root3;
+      for (const m of level.values()) {
         if (m.mesh === null || m.gridMaterials.length === 0) continue;
-        const half = (this.grid.edge << m.level) * VOXEL_SIZE_M * 0.5;
-        yield { x: m.cell[0] * VOXEL_SIZE_M + half, y: m.cell[1] * VOXEL_SIZE_M + half, z: m.cell[2] * VOXEL_SIZE_M + half, radius: half * Math.sqrt(3), materials: m.gridMaterials };
+        out.push({ x: m.cell[0] * VOXEL_SIZE_M + half, y: m.cell[1] * VOXEL_SIZE_M + half, z: m.cell[2] * VOXEL_SIZE_M + half, radius, materials: m.gridMaterials });
       }
     }
+    return out;
   }
 
   /** Drawn surfaces (chunks, nodes and seams) by their program's name (diagnostics). */
@@ -950,6 +963,7 @@ export class VoxelChunkView {
     const m = map.get(key);
     if (m === undefined) return;
     map.delete(key);
+    this.usesCache.dirty = true;
     this.removeDraw(m);
   }
 
@@ -958,7 +972,7 @@ export class VoxelChunkView {
     this.statics?.changed(m.cell, m.level, undefined, m.group);
     this.pieces.remove(m);
     this.kitPieces.flush();
-    if (m.decalSurface !== null) this.decalSurfaces?.removed(m.decalSurface);
+    if (m.decalSurface !== null) this.decals.surfaces?.removed(m.decalSurface);
     if (m.region !== null) this.shading.grids.release(m.region);
     if (m.gasPart !== null) this.gases.changed(Math.floor(m.cell[0] / this.grid.edge), Math.floor(m.cell[1] / this.grid.edge), Math.floor(m.cell[2] / this.grid.edge));
     for (const child of m.group.children) {
@@ -1010,7 +1024,7 @@ export class VoxelChunkView {
     mesh.matrixAutoUpdate = false;
     markStaticDraw(mesh, true);
     mesh.userData[SEE_THROUGH_ROOM_DRAW_KEY] = true;
-    if (this.decalLayers !== undefined) mesh.userData[DECAL_LAYERS_KEY] = this.decalLayers;
+    if (this.decals.layers !== undefined) mesh.userData[DECAL_LAYERS_KEY] = this.decals.layers;
     const key = chunkKey(this.grid, nx, ny, nz);
     const map = (): Map<number, ChunkDraw> | undefined => this.levels[level];
     // The node's draw is replaced on its own (a new result, a shader change): the seam reads whichever is drawn.
@@ -1116,6 +1130,8 @@ export class VoxelChunkView {
     this.caster = null;
     this.liquids.dispose();
     this.gases.dispose();
+    this.usesCache.list.length = 0;
+    this.usesCache.dirty = true;
   }
 }
 

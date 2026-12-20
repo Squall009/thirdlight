@@ -42,8 +42,8 @@ const BRICK_M = volumeCellM(0) * 4;
 const MAX_REACH = Math.max(...VOLUME_WINDOW_BRICKS);
 const lateScratch: StaleBrick[] = [];
 const takenScratch = new Set<StaleBrick>();
-const fineScratch: StaleBrick[] = [];
-const bucketsScratch: StaleBrick[][] = Array.from({ length: MAX_REACH + 1 }, () => []);
+const coarseBucketsScratch: StaleBrick[][] = Array.from({ length: MAX_REACH + 1 }, () => []);
+const fineBucketsScratch: StaleBrick[][] = Array.from({ length: MAX_REACH + 1 }, () => []);
 
 /**
  * Up to `n` of the stale bricks with a slot, in the order the update takes them: those stale for `overdue` dispatches
@@ -52,44 +52,94 @@ const bucketsScratch: StaleBrick[][] = Array.from({ length: MAX_REACH + 1 }, () 
  * those waiting long.
  */
 export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eye: readonly number[], clock: number, overdue: number, n: number, share = VOLUME_OVERDUE_SHARE): B[] {
+  if (n <= 0) return [];
   const ex = Math.floor(eye[0]! / BRICK_M);
   const ey = Math.floor(eye[1]! / BRICK_M);
   const ez = Math.floor(eye[2]! / BRICK_M);
-  lateScratch.length = 0;
-  takenScratch.clear();
-  fineScratch.length = 0;
+  const lateLimit = Math.min(n, Math.ceil(n * share));
+  const nearCap = n + lateLimit;
+  const cutoff = clock - overdue;
+  let worstLate = Infinity;
+  let capDist = MAX_REACH;
   let maxDist = -1;
+  lateScratch.length = 0;
   try {
     for (const b of stale) {
       if (b.slot < 0) continue;
-      if (clock - b.staleAt >= overdue) lateScratch.push(b);
-      if (b.level === 0) fineScratch.push(b);
-      else {
-        const d = Math.min(MAX_REACH, brickGap3(b, ex, ey, ez));
-        if (d > maxDist) maxDist = d;
-        bucketsScratch[d]!.push(b);
+      if (lateLimit > 0 && b.staleAt <= cutoff) {
+        if (lateScratch.length < lateLimit) {
+          let pos = lateScratch.length;
+          while (pos > 0 && lateScratch[pos - 1]!.staleAt > b.staleAt) {
+            lateScratch[pos] = lateScratch[pos - 1]!;
+            pos--;
+          }
+          lateScratch[pos] = b;
+          if (lateScratch.length === lateLimit) worstLate = lateScratch[lateLimit - 1]!.staleAt;
+        } else if (b.staleAt < worstLate) {
+          let pos = lateLimit - 1;
+          while (pos > 0 && lateScratch[pos - 1]!.staleAt > b.staleAt) {
+            lateScratch[pos] = lateScratch[pos - 1]!;
+            pos--;
+          }
+          lateScratch[pos] = b;
+          worstLate = lateScratch[lateLimit - 1]!.staleAt;
+        }
+      }
+      let d: number;
+      if (b.level === 0) {
+        const dx = ex - b.bx;
+        const dy = ey - b.by;
+        const dz = ez - b.bz;
+        d = Math.max(dx < 0 ? -dx : dx, dy < 0 ? -dy : dy, dz < 0 ? -dz : dz);
+      } else {
+        const span = 1 << b.level;
+        const lx = b.bx * span;
+        const ly = b.by * span;
+        const lz = b.bz * span;
+        const gx = ex < lx ? lx - ex : ex >= lx + span ? ex - lx - span + 1 : 0;
+        const gy = ey < ly ? ly - ey : ey >= ly + span ? ey - ly - span + 1 : 0;
+        const gz = ez < lz ? lz - ez : ez >= lz + span ? ez - lz - span + 1 : 0;
+        d = Math.max(gx, gy, gz);
+      }
+      if (d > MAX_REACH) d = MAX_REACH;
+      if (d > capDist) continue;
+      const cBucket = coarseBucketsScratch[d]!;
+      if (b.level > 0) {
+        if (cBucket.length < nearCap) {
+          cBucket.push(b);
+          if (d > maxDist) maxDist = d;
+          if (d === 0 && cBucket.length >= nearCap) capDist = 0;
+        }
+      } else {
+        const fBucket = fineBucketsScratch[d]!;
+        if (cBucket.length + fBucket.length < nearCap) {
+          fBucket.push(b);
+          if (d > maxDist) maxDist = d;
+          if (d === 0 && cBucket.length + fBucket.length >= nearCap) capDist = 0;
+        }
       }
     }
-    lateScratch.sort((a, b) => a.staleAt - b.staleAt);
-    const lateLimit = Math.min(n, Math.ceil(n * share));
     const out: B[] = [];
-    for (let i = 0; i < lateScratch.length && i < lateLimit; i++) {
-      const b = lateScratch[i] as B;
-      out.push(b);
-      takenScratch.add(b);
+    for (let i = 0; i < lateScratch.length; i++) {
+      out.push(lateScratch[i] as B);
     }
     if (out.length < n) {
-      for (let i = 0; i < fineScratch.length; i++) {
-        const b = fineScratch[i]!;
-        const d = Math.min(MAX_REACH, brickGap3(b, ex, ey, ez));
-        if (d > maxDist) maxDist = d;
-        bucketsScratch[d]!.push(b);
+      if (out.length > 0) {
+        for (let i = 0; i < out.length; i++) takenScratch.add(out[i]!);
       }
       for (let d = 0; d <= maxDist && out.length < n; d++) {
-        const bucket = bucketsScratch[d]!;
-        for (let i = 0; i < bucket.length; i++) {
-          const b = bucket[i] as B;
-          if (takenScratch.has(b)) continue;
+        const cBucket = coarseBucketsScratch[d]!;
+        for (let i = 0; i < cBucket.length; i++) {
+          const b = cBucket[i] as B;
+          if (takenScratch.size > 0 && takenScratch.has(b)) continue;
+          out.push(b);
+          if (out.length >= n) break;
+        }
+        if (out.length >= n) break;
+        const fBucket = fineBucketsScratch[d]!;
+        for (let i = 0; i < fBucket.length; i++) {
+          const b = fBucket[i] as B;
+          if (takenScratch.size > 0 && takenScratch.has(b)) continue;
           out.push(b);
           if (out.length >= n) break;
         }
@@ -98,9 +148,11 @@ export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eye: 
     return out;
   } finally {
     lateScratch.length = 0;
-    takenScratch.clear();
-    fineScratch.length = 0;
-    for (let d = 0; d <= maxDist; d++) bucketsScratch[d]!.length = 0;
+    if (takenScratch.size > 0) takenScratch.clear();
+    for (let d = 0; d <= maxDist; d++) {
+      coarseBucketsScratch[d]!.length = 0;
+      fineBucketsScratch[d]!.length = 0;
+    }
   }
 }
 

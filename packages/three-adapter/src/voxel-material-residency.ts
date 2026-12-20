@@ -89,7 +89,7 @@ export interface MaterialDistances {
  * Computes each unique material's shortest distance (metres) from the eye's path along `velocity` over
  * `lookAheadSeconds` in one pass, so multiple map residencies over the same uses do not re-walk every chunk.
  */
-export function materialDistances(eye: readonly number[], velocity: readonly number[], lookAheadSeconds: number, uses: Iterable<ResidencyUse>): MaterialDistances {
+export function materialDistances(eye: readonly number[], velocity: readonly number[], lookAheadSeconds: number, uses: Iterable<ResidencyUse>, out?: MaterialDistances): MaterialDistances {
   const ex = eye[0]!;
   const ey = eye[1]!;
   const ez = eye[2]!;
@@ -97,34 +97,73 @@ export function materialDistances(eye: readonly number[], velocity: readonly num
   const sy = (velocity[1] ?? 0) * lookAheadSeconds;
   const sz = (velocity[2] ?? 0) * lookAheadSeconds;
   const len2 = sx * sx + sy * sy + sz * sz;
-  const distances = new Map<number, number>();
-  const nearest = new Map<number, ResidencyUse>();
-  for (const u of uses) {
-    const rx = u.x - ex;
-    const ry = u.y - ey;
-    const rz = u.z - ez;
-    let dx = rx;
-    let dy = ry;
-    let dz = rz;
-    if (len2 !== 0) {
-      const t = Math.max(0, Math.min(1, (rx * sx + ry * sy + rz * sz) / len2));
-      dx -= sx * t;
-      dy -= sy * t;
-      dz -= sz * t;
+  let distances: Map<number, number>;
+  let nearest: Map<number, ResidencyUse>;
+  if (out !== undefined) {
+    distances = out.distances;
+    nearest = out.uses;
+    distances.clear();
+    nearest.clear();
+  } else {
+    distances = new Map<number, number>();
+    nearest = new Map<number, ResidencyUse>();
+  }
+  if (Array.isArray(uses)) {
+    for (let j = 0; j < uses.length; j++) {
+      const u = uses[j]!;
+      const rx = u.x - ex;
+      const ry = u.y - ey;
+      const rz = u.z - ez;
+      let dx = rx;
+      let dy = ry;
+      let dz = rz;
+      if (len2 !== 0) {
+        const t = Math.max(0, Math.min(1, (rx * sx + ry * sy + rz * sz) / len2));
+        dx -= sx * t;
+        dy -= sy * t;
+        dz -= sz * t;
+      }
+      const d = Math.max(0, Math.sqrt(dx * dx + dy * dy + dz * dz) - u.radius);
+      const mats = u.materials;
+      for (let i = 0; i < mats.length; i++) {
+        const m = mats[i]!;
+        const was = distances.get(m);
+        if (was === undefined || d < was) {
+          distances.set(m, d);
+          nearest.set(m, u);
+        }
+      }
     }
-    const d = Math.max(0, Math.sqrt(dx * dx + dy * dy + dz * dz) - u.radius);
-    const mats = u.materials;
-    for (let i = 0; i < mats.length; i++) {
-      const m = mats[i]!;
-      const was = distances.get(m);
-      if (was === undefined || d < was) {
-        distances.set(m, d);
-        nearest.set(m, u);
+  } else {
+    for (const u of uses) {
+      const rx = u.x - ex;
+      const ry = u.y - ey;
+      const rz = u.z - ez;
+      let dx = rx;
+      let dy = ry;
+      let dz = rz;
+      if (len2 !== 0) {
+        const t = Math.max(0, Math.min(1, (rx * sx + ry * sy + rz * sz) / len2));
+        dx -= sx * t;
+        dy -= sy * t;
+        dz -= sz * t;
+      }
+      const d = Math.max(0, Math.sqrt(dx * dx + dy * dy + dz * dz) - u.radius);
+      const mats = u.materials;
+      for (let i = 0; i < mats.length; i++) {
+        const m = mats[i]!;
+        const was = distances.get(m);
+        if (was === undefined || d < was) {
+          distances.set(m, d);
+          nearest.set(m, u);
+        }
       }
     }
   }
-  return { distances, uses: nearest };
+  return out ?? { distances, uses: nearest };
 }
+
+const EMPTY_PLAN: ResidencyPlan = Object.freeze({ load: Object.freeze([]), evicted: Object.freeze([]) });
 
 export class MaterialResidency {
   private readonly slots: (SlotState | null)[];
@@ -135,7 +174,11 @@ export class MaterialResidency {
   /** Sets that failed: when they may be asked again (ms) and the back-off they wait next. */
   private readonly retry = new Map<number, { at: number; wait: number }>();
   private updates = 0;
-  private last: ResidencyStats;
+  private residentCount = 0;
+  private lastUsed = 0;
+  private lastWantedCount = 0;
+  private lastMisses = 0;
+  private lastOverflow = 0;
   /** The sets used within the near distance at the last update, and the sets wanted then. */
   private nearNow: readonly number[] = [];
   private orderNow: readonly number[] = [];
@@ -143,6 +186,11 @@ export class MaterialResidency {
   /** Each set's nearest use at the last update (where its writes rank by need), and its rank (metres). */
   private placesNow = new Map<number, ResidencyUse>();
   private distancesNow: ReadonlyMap<number, number> = new Map();
+  private readonly rankScratch = new Map<number, number>();
+  private readonly placesScratch = new Map<number, ResidencyUse>();
+  private readonly orderScratch: number[] = [];
+  private readonly nearScratch: number[] = [];
+  private readonly wantedScratch = new Set<number>();
   private loads = 0;
   private loadedCount = 0;
   private failures = 0;
@@ -151,7 +199,6 @@ export class MaterialResidency {
   constructor(readonly opts: ResidencyOptions) {
     if (!(opts.slots >= 1)) throw new RangeError(`material residency: ${opts.slots} slots`);
     this.slots = new Array<SlotState | null>(opts.slots).fill(null);
-    this.last = this.made(0, 0, 0, 0);
   }
 
   /** The slot a set draws from (null: not resident: it draws its not-resident look). */
@@ -224,7 +271,7 @@ export class MaterialResidency {
 
   /** One update from precomputed per-material distances (see {@link materialDistances}). */
   updateFromMaterials(mats: MaterialDistances, setsOf: (material: number) => readonly number[], now: number, limit = Infinity, release = false): ResidencyPlan {
-    return this.updateRanked(this.rankFromMaterials(mats, setsOf), now, limit, release);
+    return this.updateRanked(this.rankFromMaterialsInto(mats, setsOf), now, limit, release);
   }
 
   /** One update applying a rank map produced by {@link ranking} or {@link rankFromMaterials} on this residency. */
@@ -232,45 +279,80 @@ export class MaterialResidency {
     this.updates++;
     const o = this.opts;
     this.distancesNow = rank;
-    const order = [...rank].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
-    const wanted = order.slice(0, Math.min(this.slots.length, limit)).map(([set]) => set);
-    const nearUsed = order.filter(([, d]) => d <= o.nearMetres).length;
-    for (const set of wanted) this.lastWanted.set(set, this.updates);
-    const wantedNow = new Set(wanted);
+    const order = this.orderScratch;
+    order.length = 0;
+    for (const set of rank.keys()) order.push(set);
+    order.sort((a, b) => rank.get(a)! - rank.get(b)! || a - b);
+    const maxWanted = Math.min(this.slots.length, limit, order.length);
+    const nearDist = o.nearMetres;
+    const near = this.nearScratch;
+    near.length = 0;
+    const wantedNow = this.wantedScratch;
+    wantedNow.clear();
+    for (let i = 0; i < order.length; i++) {
+      const set = order[i]!;
+      if (i < maxWanted) {
+        wantedNow.add(set);
+        this.lastWanted.set(set, this.updates);
+      }
+      if (rank.get(set)! <= nearDist) near.push(set);
+    }
     this.wantedNow = wantedNow;
-    this.orderNow = order.map(([set]) => set);
-    this.nearNow = this.orderNow.slice(0, nearUsed);
-    const load: ResidencySlot[] = [];
-    const evicted: ResidencySlot[] = release ? this.releaseUnwanted() : [];
-    let flying = this.slots.filter((s) => s !== null && !s.ready).length;
-    for (const set of wanted) {
+    this.orderNow = order;
+    this.nearNow = near;
+    let load: ResidencySlot[] | null = null;
+    let evicted: ResidencySlot[] | null = null;
+    if (release) {
+      evicted = this.releaseUnwantedOrNull();
+    }
+    let flying = 0;
+    for (let i = 0; i < this.slots.length; i++) {
+      const s = this.slots[i];
+      if (s != null && !s.ready) flying++;
+    }
+    for (let i = 0; i < maxWanted; i++) {
       if (flying >= o.inFlight) break;
+      const set = order[i]!;
       if (this.slotOf.has(set)) continue;
       const r = this.retry.get(set);
       if (r !== undefined && now < r.at) continue;
+      if (evicted === null) evicted = [];
       const slot = this.freeSlot(wantedNow, evicted);
       if (slot === null) break;
       this.slots[slot] = { set, ready: false };
       this.slotOf.set(set, slot);
+      if (load === null) load = [];
       load.push({ set, slot });
       this.loads++;
       flying++;
     }
     let misses = 0;
-    for (const set of wanted) if (this.residentSlot(set) === null) misses++;
-    this.last = this.made(rank.size, wanted.length, misses, Math.max(0, nearUsed - this.slots.length));
-    return { load, evicted };
+    for (let i = 0; i < maxWanted; i++) {
+      if (this.residentSlot(order[i]!) === null) misses++;
+    }
+    this.lastUsed = rank.size;
+    this.lastWantedCount = maxWanted;
+    this.lastMisses = misses;
+    this.lastOverflow = Math.max(0, near.length - this.slots.length);
+    const hasLoad = load !== null && load.length > 0;
+    const hasEvicted = evicted !== null && evicted.length > 0;
+    if (!hasLoad && !hasEvicted) return EMPTY_PLAN;
+    return { load: load ?? EMPTY_PLAN.load, evicted: evicted ?? EMPTY_PLAN.evicted };
   }
 
-  /** Every slot whose set is not wanted now let go, loading or resident: the sets that left. */
-  private releaseUnwanted(): ResidencySlot[] {
-    const out: ResidencySlot[] = [];
+  /** Every slot whose set is not wanted now let go, loading or resident: the sets that left (null when none). */
+  private releaseUnwantedOrNull(): ResidencySlot[] | null {
+    let out: ResidencySlot[] | null = null;
     for (const [set, slot] of this.slotOf) {
       if (this.wantedNow.has(set)) continue;
+      const prev = this.slots[slot];
+      if (prev != null && prev.ready) this.residentCount--;
       this.slots[slot] = null;
+      if (out === null) out = [];
       out.push({ set, slot });
     }
-    for (const r of out) this.slotOf.delete(r.set);
+    if (out === null) return null;
+    for (let i = 0; i < out.length; i++) this.slotOf.delete(out[i]!.set);
     this.evictions += out.length;
     return out;
   }
@@ -280,6 +362,7 @@ export class MaterialResidency {
     const s = this.slots[slot];
     if (s == null || s.set !== set || s.ready) return false;
     s.ready = true;
+    this.residentCount++;
     this.retry.delete(set);
     this.loadedCount++;
     return true;
@@ -289,6 +372,7 @@ export class MaterialResidency {
   failed(set: number, slot: number, now: number): void {
     const s = this.slots[slot];
     if (s == null || s.set !== set) return;
+    if (s.ready) this.residentCount--;
     this.slots[slot] = null;
     this.slotOf.delete(set);
     const wait = this.retry.get(set)?.wait ?? this.opts.retryMs;
@@ -306,15 +390,21 @@ export class MaterialResidency {
     this.slots.fill(null);
     this.slotOf.clear();
     this.retry.clear();
+    this.residentCount = 0;
+  }
+
+  /** Wanted sets not resident as of the last update. */
+  get misses(): number {
+    return this.lastMisses;
   }
 
   /** The counts as of the last update (resident as of now). */
   get stats(): ResidencyStats {
-    return { ...this.last, resident: this.resident().size, loaded: this.loadedCount, failures: this.failures };
+    return this.made(this.lastUsed, this.lastWantedCount, this.lastMisses, this.lastOverflow);
   }
 
   private made(used: number, wanted: number, misses: number, overflow: number): ResidencyStats {
-    return Object.freeze({ resident: this.resident().size, used, wanted, misses, overflow, loads: this.loads, loaded: this.loadedCount, failures: this.failures, evictions: this.evictions });
+    return Object.freeze({ resident: this.residentCount, used, wanted, misses, overflow, loads: this.loads, loaded: this.loadedCount, failures: this.failures, evictions: this.evictions });
   }
 
   /**
@@ -323,6 +413,30 @@ export class MaterialResidency {
    */
   ranking(eye: readonly number[], velocity: readonly number[], uses: Iterable<ResidencyUse>, setsOf: (material: number) => readonly number[]): Map<number, number> {
     return this.rankFromMaterials(materialDistances(eye, velocity, this.opts.lookAheadSeconds, uses), setsOf);
+  }
+
+  /** Each set's rank from precomputed per-material distances into reusable scratch maps. */
+  rankFromMaterialsInto(mats: MaterialDistances, setsOf: (material: number) => readonly number[]): Map<number, number> {
+    const rank = this.rankScratch;
+    const places = this.placesScratch;
+    rank.clear();
+    places.clear();
+    for (const [m, d] of mats.distances) {
+      const sets = setsOf(m);
+      if (sets.length === 0) continue;
+      const u = mats.uses.get(m)!;
+      for (let i = 0; i < sets.length; i++) {
+        const set = sets[i]!;
+        if (set < 0) continue;
+        const was = rank.get(set);
+        if (was === undefined || d < was) {
+          rank.set(set, d);
+          places.set(set, u);
+        }
+      }
+    }
+    this.placesNow = places;
+    return rank;
   }
 
   /** Each set's rank from precomputed per-material distances (see {@link materialDistances}). */
@@ -353,16 +467,19 @@ export class MaterialResidency {
     if (free >= 0) return free;
     let best = -1;
     let bestAt = Infinity;
-    this.slots.forEach((s, i) => {
-      if (s === null || !s.ready || wantedNow.has(s.set)) return;
+    for (let i = 0; i < this.slots.length; i++) {
+      const s = this.slots[i];
+      if (s == null || !s.ready || wantedNow.has(s.set)) continue;
       const at = this.lastWanted.get(s.set) ?? 0;
       if (at < bestAt) {
         bestAt = at;
         best = i;
       }
-    });
+    }
     if (best < 0) return null;
-    const set = this.slots[best]!.set;
+    const prev = this.slots[best]!;
+    if (prev.ready) this.residentCount--;
+    const set = prev.set;
     this.slotOf.delete(set);
     this.slots[best] = null;
     evicted.push({ set, slot: best });

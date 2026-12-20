@@ -39,13 +39,16 @@ const REFINE_LOOKAHEAD = 4;
 /** Metres a level-0 brick spans. */
 const BRICK_M = volumeCellM(0) * 4;
 
-/** The gap (in level-0 bricks) between the eye's level-0 brick `e` and a brick's span along one axis (0 inside). */
-const gap = (lo: number, n: number, v: number): number => (v < lo ? lo - v : v >= lo + n ? v - lo - n + 1 : 0);
-
 /** A brick's distance from the eye's level-0 brick `(ex, ey, ez)`, in level-0 bricks (the largest of the axes' gaps). */
 export function brickGap3(b: Pick<RefineBrick, 'level' | 'bx' | 'by' | 'bz'>, ex: number, ey: number, ez: number): number {
   const n = 1 << b.level;
-  return Math.max(gap(b.bx * n, n, ex), gap(b.by * n, n, ey), gap(b.bz * n, n, ez));
+  const lx = b.bx * n;
+  const ly = b.by * n;
+  const lz = b.bz * n;
+  const gx = ex < lx ? lx - ex : ex >= lx + n ? ex - lx - n + 1 : 0;
+  const gy = ey < ly ? ly - ey : ey >= ly + n ? ey - ly - n + 1 : 0;
+  const gz = ez < lz ? lz - ez : ez >= lz + n ? ez - lz - n + 1 : 0;
+  return Math.max(gx, gy, gz);
 }
 
 /** A brick's distance from the eye's level-0 brick `e`, in level-0 bricks (the largest of the axes' gaps). */

@@ -200,6 +200,19 @@ describe('the voxel chunk view', () => {
       expect(u.radius).toBeCloseTo(8 * Math.sqrt(3));
       expect([...u.materials]).toEqual(materialsAt.get([u.x, u.y, u.z].join(',')));
     }
+    // Cached list returns the same array reference on steady reads, and refreshes on commit / setShader / remove / dispose.
+    const list1 = view.materialUses();
+    expect(view.materialUses()).toBe(list1);
+    expect(list1.length).toBe(uses.length);
+    const firstChunk = [...list1];
+    view.setShader(0, 0, 0, -1, 0, new Uint16Array([7, 8]));
+    const list2 = view.materialUses();
+    expect(list2.some((u) => u.materials.length === 2 && u.materials[0] === 7 && u.materials[1] === 8)).toBe(true);
+    expect(list2.length).toBe(firstChunk.length);
+    view.remove(0, 0, 0, 0);
+    expect(view.materialUses().length).toBeLessThan(firstChunk.length);
+    view.dispose();
+    expect(view.materialUses()).toEqual([]);
   });
 
   it('uploads only the grid for a shader change, re-places every chunk after a re-base, and frees everything on remove', () => {

@@ -413,6 +413,7 @@ export class VoxelShaderGrids {
 
   /** Call once a frame: textures replaced two frames ago are disposed (no frame binds them any more). */
   frame(): void {
+    if (this.retired.length === 0) return;
     this.retired = this.retired.filter((r) => {
       if (--r.frames > 0) return true;
       r.texture.dispose();

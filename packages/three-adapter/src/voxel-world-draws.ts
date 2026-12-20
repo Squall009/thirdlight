@@ -429,9 +429,12 @@ export class VoxelWorldDraws {
   private spent = 0;
   /** Batches made over more than one frame, the most frames one took, and the longest ms showing one took (its commit) and making a step of one. */
   readonly staging = { spread: 0, framesMax: 0, commitMsMax: 0, prepareMsMax: 0 };
-  private readonly frameTimes: number[] = [];
-  /** Edits drawn, waiting for the frame that shows them. */
-  private unseen: { e: Omit<VoxelEditToScreen, 'visibleMs' | 'frames'>; editAt: number }[] = [];
+  private readonly tickState = {
+    frameTimes: [] as number[],
+    unseen: [] as { e: Omit<VoxelEditToScreen, 'visibleMs' | 'frames'>; editAt: number }[],
+    usesScratch: [] as ResidencyUse[],
+    usesResult: { eye: [0, 0, 0] as readonly number[], uses: [] as readonly ResidencyUse[] },
+  };
   private raf: number | null = null;
   private disposed = false;
   readonly edits: VoxelEditToScreen[] = [];
@@ -658,7 +661,7 @@ export class VoxelWorldDraws {
 
   private pumpWithin(): void {
     const frames = typeof requestAnimationFrame === 'function';
-    const budget = voxelBatchFrameMs(frameInterval(this.frameTimes));
+    const budget = voxelBatchFrameMs(frameInterval(this.tickState.frameTimes));
     while (this.waiting.length > 0) {
       // Past the budget nothing more is made until the next frame (which begins with none spent, so it makes at least one draw).
       if (frames && this.spent >= budget) return;
@@ -674,45 +677,50 @@ export class VoxelWorldDraws {
   }
 
   /** The median of the page's newest frame intervals (null: too few frames yet). */
-  private loop(): void {
-    if (this.raf !== null || this.disposed || typeof requestAnimationFrame !== 'function') return;
-    const tick = (): void => {
-      this.raf = null;
-      if (this.disposed) return;
-      const now = wallClock();
-      this.frameTimes.push(now);
-      if (this.frameTimes.length > FRAMES_KEPT) this.frameTimes.splice(0, this.frameTimes.length - FRAMES_KEPT);
-      for (const u of this.unseen) {
-        const frames = this.frameTimes.filter((t) => t > u.editAt).length;
+  private readonly onTick = (): void => {
+    this.raf = null;
+    if (this.disposed) return;
+    const now = wallClock();
+    const frameTimes = this.tickState.frameTimes;
+    frameTimes.push(now);
+    if (frameTimes.length > FRAMES_KEPT) frameTimes.splice(0, frameTimes.length - FRAMES_KEPT);
+    const unseen = this.tickState.unseen;
+    if (unseen.length > 0) {
+      for (const u of unseen) {
+        const frames = frameTimes.filter((t) => t > u.editAt).length;
         this.edits.push(Object.freeze({ ...u.e, visibleMs: now - u.editAt, frames }));
       }
-      this.unseen = [];
+      unseen.length = 0;
       if (this.edits.length > EDITS_KEPT) this.edits.splice(0, this.edits.length - EDITS_KEPT);
-      this.spent = 0;
-      this.pump();
-      threadProfiler.begin(VOXEL_GRIDS_SPAN);
-      for (const w of this.worlds.values()) if (!w.shared) w.surface.grids.frame();
-      threadProfiler.end(VOXEL_GRIDS_SPAN);
-      this.sunFrame();
-      this.volumeFrame();
-      // Fog's density windows: each world's round the eye, in the tier's shape, the chunks touched read within the
-      // arbiter's `fogWindow` slice. A structure grid's gas is in its world's window, inside the grid's box.
-      const eye = this.opts.eye?.() ?? null;
-      if (eye !== null) {
-        const fog = levelLighting(this.opts.residency?.level() ?? { lighting: 'low' }).fog;
-        const r = this.opts.renderer() as unknown as FogWindowRenderer | null;
-        threadProfiler.begin(FOG_WINDOW_SPAN);
-        for (const w of this.worlds.values()) if (!w.shared) w.view.gases.windowFrame(r, FOG_EYE.set(eye[0]!, eye[1]!, eye[2]!), fog, wallClock);
-        threadProfiler.end(FOG_WINDOW_SPAN);
-      }
-      // The far fog is handed over at the window's edge as it stands now (none: every far box drawn whole).
-      for (const w of this.worlds.values()) if (!w.shared) w.view.farGasFrame();
-      // Cover keeps to the memory the drawn level's tier gives it (the memory budget table's `voxelCover` entry).
-      this.opts.cover?.()?.setBudget(memoryBudgetBytes(this.opts.residency?.level() ?? {}, 'voxelCover'));
-      this.looks.frame(now);
-      if (this.worlds.size > 0 || this.waiting.length > 0) this.loop();
-    };
-    this.raf = requestAnimationFrame(tick);
+    }
+    this.spent = 0;
+    this.pump();
+    threadProfiler.begin(VOXEL_GRIDS_SPAN);
+    for (const w of this.worlds.values()) if (!w.shared) w.surface.grids.frame();
+    threadProfiler.end(VOXEL_GRIDS_SPAN);
+    this.sunFrame();
+    this.volumeFrame();
+    // Fog's density windows: each world's round the eye, in the tier's shape, the chunks touched read within the
+    // arbiter's `fogWindow` slice. A structure grid's gas is in its world's window, inside the grid's box.
+    const eye = this.opts.eye?.() ?? null;
+    if (eye !== null) {
+      const fog = levelLighting(this.opts.residency?.level() ?? { lighting: 'low' }).fog;
+      const r = this.opts.renderer() as unknown as FogWindowRenderer | null;
+      threadProfiler.begin(FOG_WINDOW_SPAN);
+      for (const w of this.worlds.values()) if (!w.shared) w.view.gases.windowFrame(r, FOG_EYE.set(eye[0]!, eye[1]!, eye[2]!), fog, wallClock);
+      threadProfiler.end(FOG_WINDOW_SPAN);
+    }
+    // The far fog is handed over at the window's edge as it stands now (none: every far box drawn whole).
+    for (const w of this.worlds.values()) if (!w.shared) w.view.farGasFrame();
+    // Cover keeps to the memory the drawn level's tier gives it (the memory budget table's `voxelCover` entry).
+    this.opts.cover?.()?.setBudget(memoryBudgetBytes(this.opts.residency?.level() ?? {}, 'voxelCover'));
+    this.looks.frame(now);
+    if (this.worlds.size > 0 || this.waiting.length > 0) this.loop();
+  };
+
+  private loop(): void {
+    if (this.raf !== null || this.disposed || typeof requestAnimationFrame !== 'function') return;
+    this.raf = requestAnimationFrame(this.onTick);
   }
 
   /** The sun heights' share of the frame: the tier's samples, tiles composed within the lighting preparation slice, uploads. */
@@ -773,19 +781,36 @@ export class VoxelWorldDraws {
   };
 
   /** The eye (the camera, else the first world's relief focus; world metres) and every world's drawn surfaces with their materials (null: no eye yet). */
-  private materialUses(): { eye: readonly number[]; uses: ResidencyUse[] } | null {
+  private materialUses(): { readonly eye: readonly number[]; readonly uses: readonly ResidencyUse[] } | null {
     let eye: readonly number[] | null = this.opts.eye?.() ?? null;
-    const uses: ResidencyUse[] = [];
+    if (this.worlds.size === 1) {
+      for (const w of this.worlds.values()) {
+        if (eye === null && w.relief !== null) eye = w.relief.focus.map((c) => c * VOXEL_SIZE_M);
+        if (eye === null) return null;
+        if (!w.shared) {
+          this.tickState.usesResult.eye = eye;
+          this.tickState.usesResult.uses = w.view.materialUses();
+          return this.tickState.usesResult;
+        }
+      }
+    }
+    const uses = this.tickState.usesScratch;
+    uses.length = 0;
     for (const w of this.worlds.values()) {
       if (eye === null && w.relief !== null) eye = w.relief.focus.map((c) => c * VOXEL_SIZE_M);
       if (!w.shared) {
-        for (const u of w.view.materialUses()) uses.push(u);
+        const list = w.view.materialUses();
+        for (let i = 0; i < list.length; i++) uses.push(list[i]!);
         continue;
       }
       // A structure grid's chunks lie in its own frame: placed by its root to where its world draws them.
-      for (const u of w.view.materialUses()) uses.push(placedUse(u, w.view.root));
+      const list = w.view.materialUses();
+      for (let i = 0; i < list.length; i++) uses.push(placedUse(list[i]!, w.view.root));
     }
-    return eye === null ? null : { eye, uses };
+    if (eye === null) return null;
+    this.tickState.usesResult.eye = eye;
+    this.tickState.usesResult.uses = uses;
+    return this.tickState.usesResult;
   }
 
   /**
@@ -1137,7 +1162,7 @@ export class VoxelWorldDraws {
     const applyMs = q.ms + performance.now() - t0;
     const hopMs = q.at - b.sentAt;
     for (const s of b.swaps) {
-      this.unseen.push({ e: { world: b.world, groups: s.groups, sections: s.sections, chunks: s.chunks, swapMs: s.ms, hopMs, applyMs }, editAt: b.sentAt - s.ms });
+      this.tickState.unseen.push({ e: { world: b.world, groups: s.groups, sections: s.sections, chunks: s.chunks, swapMs: s.ms, hopMs, applyMs }, editAt: b.sentAt - s.ms });
     }
     return true;
   }

@@ -76,41 +76,89 @@ export function slotBytesAt(edge: number): number {
   }
 }
 
+interface MutableMipCandidate {
+  id: string;
+  readonly levelBytes: [number, number, number];
+  tail: number;
+  resident: number;
+  wanted: number;
+  copies: number;
+  weight: number;
+  key: number;
+}
+
 export class MaterialClasses {
-  private full = new Set<number>();
-  private quarter = new Set<number>();
+  private readonly full = new Set<number>();
+  private readonly quarter = new Set<number>();
+  private readonly idCache = new Map<number, string>();
+  private readonly sharedLevelBytes: [number, number, number] = [0, 0, 0];
+  private readonly candidatePool: MutableMipCandidate[] = [];
+  private readonly candidatesScratch: MipCandidate[] = [];
+  private readonly byNeedScratch: MutableMipCandidate[] = [];
+  private readonly fullListScratch: number[] = [];
+  private readonly quarterListScratch: number[] = [];
 
   /** A frame's plan over the ranked textures (nearest first). */
   plan(sets: readonly ClassSet[], room: ClassRoom): void {
     const held = this.full;
-    const candidates: MipCandidate[] = sets.slice(0, Math.max(0, room.maxLayers)).map((s) => ({
-      id: String(s.key),
-      levelBytes: [room.fullBytes, room.quarterBytes, 0],
-      tail: 2,
-      resident: held.has(s.key) ? 0 : this.quarter.has(s.key) ? 1 : 2,
-      wanted: 0,
-      copies: 1,
-      weight: -s.distance / (held.has(s.key) ? VOXEL_LEVEL_HYSTERESIS : 1),
-    }));
+    const prevQuarter = this.quarter;
+    const count = Math.min(sets.length, Math.max(0, room.maxLayers));
+    const levelBytes = this.sharedLevelBytes;
+    levelBytes[0] = room.fullBytes;
+    levelBytes[1] = room.quarterBytes;
+    levelBytes[2] = 0;
+    const candidates = this.candidatesScratch;
+    candidates.length = count;
+    const byNeed = this.byNeedScratch;
+    byNeed.length = count;
+    for (let i = 0; i < count; i++) {
+      const s = sets[i]!;
+      let id = this.idCache.get(s.key);
+      if (id === undefined) {
+        id = String(s.key);
+        this.idCache.set(s.key, id);
+      }
+      let c = this.candidatePool[i];
+      if (c === undefined) {
+        c = { id, levelBytes, tail: 2, resident: 2, wanted: 0, copies: 1, weight: 0, key: s.key };
+        this.candidatePool[i] = c;
+      }
+      const isFull = held.has(s.key);
+      c.id = id;
+      c.key = s.key;
+      c.resident = isFull ? 0 : prevQuarter.has(s.key) ? 1 : 2;
+      c.weight = -s.distance / (isFull ? VOXEL_LEVEL_HYSTERESIS : 1);
+      candidates[i] = c;
+      byNeed[i] = c;
+    }
     const target = planMipLevels(candidates, room.budgetBytes).target;
     // Kept by need: the least needed last, so the array check below takes back from the end.
-    const byNeed = [...candidates].sort((a, b) => b.weight - a.weight);
-    const full = byNeed.filter((c) => target.get(c.id)! === 0).map((c) => Number(c.id));
-    const quarter = byNeed.filter((c) => target.get(c.id)! <= 1).map((c) => Number(c.id));
-    const fits = (): boolean => Math.max(quarter.length, room.quarterLayers) * room.quarterBytes + Math.max(full.length, room.fullLayers) * room.fullBytes <= room.budgetBytes;
+    byNeed.sort((a, b) => b.weight - a.weight);
+    const full = this.fullListScratch;
+    const quarter = this.quarterListScratch;
+    full.length = 0;
+    quarter.length = 0;
+    for (let i = 0; i < count; i++) {
+      const c = byNeed[i]!;
+      const t = target.get(c.id)!;
+      if (t === 0) full.push(c.key);
+      if (t <= 1) quarter.push(c.key);
+    }
     // Only what the arrays do not hold yet is taken back: their layers are spent whatever is planned in them.
-    while (!fits()) {
+    while (Math.max(quarter.length, room.quarterLayers) * room.quarterBytes + Math.max(full.length, room.fullLayers) * room.fullBytes > room.budgetBytes) {
       if (full.length > room.fullLayers) full.pop();
       else if (quarter.length <= room.quarterLayers) break;
       else {
         // The least needed texture leaves: its full class with it when it holds one.
         const k = quarter.pop()!;
-        const i = full.indexOf(k);
-        if (i >= 0) full.splice(i, 1);
+        const idx = full.indexOf(k);
+        if (idx >= 0) full.splice(idx, 1);
       }
     }
-    this.full = new Set(full);
-    this.quarter = new Set(quarter);
+    held.clear();
+    for (let i = 0; i < full.length; i++) held.add(full[i]!);
+    prevQuarter.clear();
+    for (let i = 0; i < quarter.length; i++) prevQuarter.add(quarter[i]!);
   }
 
   /** A texture's class as of the last plan. */

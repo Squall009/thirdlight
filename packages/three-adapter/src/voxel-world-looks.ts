@@ -58,13 +58,15 @@ export function voxelPoolUploadBytes(tier: LightingTier, intervalMs: number | nu
 /** Ms between the light volume's bounce colours given again while means still arrive (each relights every brick). */
 export const VOXEL_MEANS_GIVE_MS = 1000;
 
+const _placedAt = new THREE.Vector3();
+
 /**
  * A structure grid's drawn surface where its world draws it (its chunks lie in the grid's own frame): turned and placed
  * by the grid's root, so its materials count by their distance from the eye like the world's own.
  */
 export function placedUse(u: ResidencyUse, root: { readonly position: THREE.Vector3; readonly quaternion: THREE.Quaternion }): ResidencyUse {
-  const at = new THREE.Vector3(u.x, u.y, u.z).applyQuaternion(root.quaternion).add(root.position);
-  return { x: at.x, y: at.y, z: at.z, radius: u.radius, materials: u.materials };
+  _placedAt.set(u.x, u.y, u.z).applyQuaternion(root.quaternion).add(root.position);
+  return { x: _placedAt.x, y: _placedAt.y, z: _placedAt.z, radius: u.radius, materials: u.materials };
 }
 
 /** What the looks read of the page's draws. */
@@ -114,7 +116,9 @@ export class WorldLooks {
   /** The drawn pool across quality levels, and one filling for a level's larger slots. */
   private readonly switch = new MaterialPoolSwitch((t) => this.makePool(t));
   private faces: ReadonlyMap<number, VoxelMaterialFaces> = new Map();
-  private lastEye: readonly number[] | null = null;
+  private hasLastEye = false;
+  private readonly lastEyeVec: [number, number, number] = [0, 0, 0];
+  private readonly velocityScratch: [number, number, number] = [0, 0, 0];
   private lastAt = 0;
   /** The textures' means, kept across pools for the session. */
   private means: VoxelMaterialMeans | null = null;
@@ -187,8 +191,20 @@ export class WorldLooks {
     // the neutral grey) before any array exists, never white.
     if (at === null) return this.flush();
     const dt = (now - this.lastAt) / 1000;
-    const velocity = this.lastEye === null || dt <= 0 ? [0, 0, 0] : at.eye.map((v, i) => (v - this.lastEye![i]!) / dt);
-    this.lastEye = at.eye;
+    const velocity = this.velocityScratch;
+    if (!this.hasLastEye || dt <= 0) {
+      velocity[0] = 0;
+      velocity[1] = 0;
+      velocity[2] = 0;
+    } else {
+      velocity[0] = (at.eye[0]! - this.lastEyeVec[0]) / dt;
+      velocity[1] = (at.eye[1]! - this.lastEyeVec[1]) / dt;
+      velocity[2] = (at.eye[2]! - this.lastEyeVec[2]) / dt;
+    }
+    this.hasLastEye = true;
+    this.lastEyeVec[0] = at.eye[0]!;
+    this.lastEyeVec[1] = at.eye[1]!;
+    this.lastEyeVec[2] = at.eye[2]!;
     this.lastAt = now;
     if (this.switch.frame(this.host.renderer(), at.eye, velocity, at.uses, now, voxelPoolUploadBytes(this.host.opts.residency?.level()?.lighting ?? DEFAULT_LIGHTING_TIER, frameArbiter.intervalMs))) {
       // The filled pool took over: every surface given its arrays and every value at once (the old arrays are gone).

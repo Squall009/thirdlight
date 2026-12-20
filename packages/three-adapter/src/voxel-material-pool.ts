@@ -69,7 +69,7 @@ import type { LevelCopyRenderer } from './region-texture';
 import { VoxelMapPool } from './voxel-map-pool';
 import { MaterialWrites, VOXEL_TAIL_EDGE, type BandResult, type MaterialWrite } from './voxel-material-writes';
 import { MaterialClasses, slotBytesAt, VOXEL_POOL_MAX_LAYERS, VOXEL_QUARTER_LEVELS, type ClassRoom } from './voxel-material-levels';
-import { materialDistances, MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
+import { materialDistances, MaterialResidency, RESIDENCY_DEFAULTS, type MaterialDistances, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
 import { MAP_FILE_UNLISTED, openFile, slotFileEdge, slotFilePlan, subsetOf, type DecodedLevels, type OpenFile, type SlotFilePlan, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
 import { VOXEL_LAYER_NO_HEIGHT, VOXEL_SLOT_STRIDE, type VoxelArrayId } from './voxel-surface-sets';
 
@@ -362,8 +362,16 @@ export class VoxelMaterialPool {
   private readonly states: readonly MapState[];
   /** Each ranked albedo texture's slot class (keyed by the quarter array's keys). */
   private readonly classes = new MaterialClasses();
-  /** The albedo textures the drawn chunks use at the last frame, nearest first, with their distances (metres). */
-  private order: readonly (readonly [number, number])[] = [];
+  /** Reused scratch containers for per-frame ranking, class planning, and residency updates. */
+  private readonly frameScratch = {
+    matDist: { distances: new Map(), uses: new Map() } as MaterialDistances,
+    orderKeys: [] as number[],
+    classSetPool: [] as { key: number; distance: number }[],
+    classSets: [] as { key: number; distance: number }[],
+    meanRank: [] as string[],
+    planned: [] as number[],
+    room: { budgetBytes: 0, quarterBytes: 0, fullBytes: 0, maxLayers: 0, quarterLayers: 0, fullLayers: 0 },
+  };
   private overflow = 0;
   /** The decoded levels waiting to be written, every map. */
   private readonly writes = new MaterialWrites();
@@ -684,7 +692,14 @@ export class VoxelMaterialPool {
     this.lastNow = now;
     this.now = now;
     this.eye = eye;
-    if (this.states.some((s) => s.residency.stats.misses > 0)) this.missMs += dt;
+    let anyMiss = false;
+    for (let i = 0; i < this.states.length; i++) {
+      if (this.states[i]!.residency.misses > 0) {
+        anyMiss = true;
+        break;
+      }
+    }
+    if (anyMiss) this.missMs += dt;
     // A file opened by the means larger than the slots: the arrays are made at its edge before anything more is written.
     this.fit(this.means.widest);
     if (this.means.changed) {
@@ -700,18 +715,46 @@ export class VoxelMaterialPool {
     const q = this.quarter;
     const near = this.opts.nearMetres;
     // Each unique material's distance to the eye's path, computed once and shared across all four map residencies.
-    const mats = materialDistances(eye, velocity, q.residency.opts.lookAheadSeconds, uses);
-    const rank = q.residency.rankFromMaterials(mats, (m) => q.keysFor(m));
-    this.order = [...rank].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
-    this.classes.plan(this.order.map(([key, distance]) => ({ key, distance })), this.room());
-    this.overflow = this.order.filter(([k, d]) => d <= near && this.classes.classOf(k) === 'mean').length;
-    if (this.order.some(([k, d]) => d <= near && q.value(q.ids[k]) < 0)) this.meanColourMs += dt;
-    for (const s of this.states) {
+    const mats = materialDistances(eye, velocity, q.residency.opts.lookAheadSeconds, uses, this.frameScratch.matDist);
+    const rank = q.residency.rankFromMaterialsInto(mats, (m) => q.keysFor(m));
+    const orderKeys = this.frameScratch.orderKeys;
+    orderKeys.length = 0;
+    for (const k of rank.keys()) orderKeys.push(k);
+    orderKeys.sort((a, b) => rank.get(a)! - rank.get(b)! || a - b);
+    const classSets = this.frameScratch.classSets;
+    classSets.length = orderKeys.length;
+    for (let i = 0; i < orderKeys.length; i++) {
+      const key = orderKeys[i]!;
+      let entry = this.frameScratch.classSetPool[i];
+      if (entry === undefined) {
+        entry = { key, distance: 0 };
+        this.frameScratch.classSetPool[i] = entry;
+      }
+      entry.key = key;
+      entry.distance = rank.get(key)!;
+      classSets[i] = entry;
+    }
+    this.classes.plan(classSets, this.room());
+    let overflow = 0;
+    let meanMissing = false;
+    for (let i = 0; i < classSets.length; i++) {
+      const entry = classSets[i]!;
+      if (entry.distance > near) break;
+      if (this.classes.classOf(entry.key) === 'mean') overflow++;
+      if (!meanMissing && q.value(q.ids[entry.key]) < 0) meanMissing = true;
+    }
+    this.overflow = overflow;
+    if (meanMissing) this.meanColourMs += dt;
+    for (let i = 0; i < this.states.length; i++) {
+      const s = this.states[i]!;
       this.letStalled(s, now);
       const count = s === q ? this.classes.quarterCount : this.classes.fullCount;
       let plan;
       if (s === q) {
-        for (const k of rank.keys()) if (this.classes.classOf(k) === 'mean') rank.delete(k);
+        for (let j = 0; j < orderKeys.length; j++) {
+          const k = orderKeys[j]!;
+          if (this.classes.classOf(k) === 'mean') rank.delete(k);
+        }
         plan = s.residency.updateRanked(rank, now, count, true);
       } else {
         plan = s.residency.updateFromMaterials(mats, (m) => this.planned(s, m), now, count, true);
@@ -721,11 +764,15 @@ export class VoxelMaterialPool {
       // or grown now never leaves a held slot outside it.
       s.pool.setCeiling(Math.max(count, s.residency.highestSlot() + 1));
       const dropped = plan.evicted;
-      for (const e of dropped) {
+      for (let j = 0; j < dropped.length; j++) {
+        const e = dropped[j]!;
         this.drop(s, e.slot);
         this.mark(s, e.set);
       }
-      for (const l of plan.load) this.start(s, l.set, l.slot);
+      for (let j = 0; j < plan.load.length; j++) {
+        const l = plan.load[j]!;
+        this.start(s, l.set, l.slot);
+      }
       if (s === this.maps.albedo) {
         this.promotions += plan.load.length;
         this.demotions += dropped.length;
@@ -734,11 +781,15 @@ export class VoxelMaterialPool {
     // The means the drawn materials name are read before every other waiting, nearest first (the albedos' ranking).
     if (this.means.waiting > 0) {
       this.means.ask(this.pairsOf(mats.distances.keys()), now);
-      this.means.rank(this.order.map(([k]) => q.ids[k]!), now);
+      const meanRank = this.frameScratch.meanRank;
+      meanRank.length = orderKeys.length;
+      for (let i = 0; i < orderKeys.length; i++) meanRank[i] = q.ids[orderKeys[i]!]!;
+      this.means.rank(meanRank, now);
     }
     if (renderer !== null) {
       this.looked = true;
-      for (const s of this.states) {
+      for (let i = 0; i < this.states.length; i++) {
+        const s = this.states[i]!;
         const step = s.pool.step(renderer, s.residency.highestSlot());
         if (step !== 'idle') this.growSteps++;
         // The grown array is drawn from now: every surface given it.
@@ -750,10 +801,29 @@ export class VoxelMaterialPool {
     // Each near texture settled at its planned class. A near albedo not drawn from a quarter slot (past the class's
     // memory or layers, waiting to retry, refused) settles once its mean is known: never ready over a fallback drawn
     // without its mean.
-    this.readyNow =
-      this.states.every((s) => s.residency.near().every((k) => s.settled(k))) &&
-      this.order.every(([k, d]) => d > near || q.value(q.ids[k]) >= 0 || this.means.settled(q.ids[k]!)) &&
-      this.refusedNearSettled(eye, uses);
+    let ready = true;
+    for (let i = 0; i < this.states.length && ready; i++) {
+      const s = this.states[i]!;
+      const nearKeys = s.residency.near();
+      for (let j = 0; j < nearKeys.length; j++) {
+        if (!s.settled(nearKeys[j]!)) {
+          ready = false;
+          break;
+        }
+      }
+    }
+    if (ready) {
+      for (let i = 0; i < classSets.length; i++) {
+        const entry = classSets[i]!;
+        if (entry.distance > near) break;
+        const id = q.ids[entry.key]!;
+        if (q.value(id) < 0 && !this.means.settled(id)) {
+          ready = false;
+          break;
+        }
+      }
+    }
+    this.readyNow = ready && this.refusedNearSettled(eye, uses);
   }
 
   /**
@@ -761,15 +831,26 @@ export class VoxelMaterialPool {
    * device refused to grow holds), the arrays' layers held.
    */
   private room(): ClassRoom {
-    const full = VOXEL_TEXTURE_MAPS.map((m) => this.maps[m]);
-    return {
-      budgetBytes: this.budget,
-      quarterBytes: this.quarter.slotBytes,
-      fullBytes: full.reduce((n, s) => n + s.slotBytes, 0),
-      maxLayers: Math.min(this.maxLayers, ...this.states.map((s) => s.pool.layerLimit ?? Infinity)),
-      quarterLayers: this.quarter.pool.reserved,
-      fullLayers: Math.max(...full.map((s) => s.pool.reserved)),
-    };
+    let fullBytes = 0;
+    let maxLayers = this.maxLayers;
+    let fullLayers = 0;
+    for (let i = 0; i < VOXEL_TEXTURE_MAPS.length; i++) {
+      const s = this.maps[VOXEL_TEXTURE_MAPS[i]!];
+      fullBytes += s.slotBytes;
+      const lim = s.pool.layerLimit;
+      if (lim !== null && lim < maxLayers) maxLayers = lim;
+      if (s.pool.reserved > fullLayers) fullLayers = s.pool.reserved;
+    }
+    const qLim = this.quarter.pool.layerLimit;
+    if (qLim !== null && qLim < maxLayers) maxLayers = qLim;
+    const r = this.frameScratch.room;
+    r.budgetBytes = this.budget;
+    r.quarterBytes = this.quarter.slotBytes;
+    r.fullBytes = fullBytes;
+    r.maxLayers = maxLayers;
+    r.quarterLayers = this.quarter.pool.reserved;
+    r.fullLayers = fullLayers;
+    return r;
   }
 
   /** Whether every refused albedo a near use names has its mean known (the residency never ranks a refused texture). */
@@ -846,8 +927,10 @@ export class VoxelMaterialPool {
     const f = this.faces.get(material);
     if (f === undefined) return EMPTY_KEYS;
     const q = this.quarter;
-    const out: number[] = [];
-    for (const set of f) {
+    const out = this.frameScratch.planned;
+    out.length = 0;
+    for (let i = 0; i < f.length; i++) {
+      const set = f[i];
       const t = set?.[s.map];
       const albedo = set?.albedo;
       if (t === undefined || albedo === undefined) continue;

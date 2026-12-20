@@ -190,4 +190,41 @@ describe('voxel material residency', () => {
     expect(ranked.updateRanked(ranked.rankFromMaterials(mats, setsOf), 0)).toEqual(pDirect);
     expect(ranked.stats).toEqual(direct.stats);
   });
+
+  it('keeps residentCount exact across loads, evictions, failures, releaseUnwanted, clear, and scratch materialDistances', () => {
+    const uses = stripUses(0, 32);
+    const eye = [8, 2, -4];
+    const velocity = [40, 0, -10];
+    const fresh = materialDistances(eye, velocity, RESIDENCY_DEFAULTS.lookAheadSeconds, uses);
+    const scratch = { distances: new Map<number, number>([[999, 1]]), uses: new Map<number, ResidencyUse>() };
+    const reused = materialDistances(eye, velocity, RESIDENCY_DEFAULTS.lookAheadSeconds, uses, scratch);
+    expect(reused).toBe(scratch);
+    expect([...reused.distances.entries()]).toEqual([...fresh.distances.entries()]);
+    expect([...reused.uses.entries()]).toEqual([...fresh.uses.entries()]);
+
+    const r = pool(3, { inFlight: 4 });
+    const at = (x: number, m: number): ResidencyUse => ({ x, y: 0, z: 0, radius: 1, materials: [m] });
+    const one = (m: number) => [m];
+    const check = (): void => {
+      expect(r.stats.resident).toBe(r.resident().size);
+    };
+    check();
+    const p1 = r.update([0, 0, 0], [0, 0, 0], [at(0, 1), at(1, 2), at(2, 3)], one, 0);
+    check();
+    r.loaded(p1.load[0]!.set, p1.load[0]!.slot);
+    r.loaded(p1.load[1]!.set, p1.load[1]!.slot);
+    r.failed(p1.load[2]!.set, p1.load[2]!.slot, 0);
+    check();
+    // Re-fail a resident slot (defensive check) and verify releaseUnwanted decrements residentCount.
+    r.failed(p1.load[0]!.set, p1.load[0]!.slot, 0);
+    check();
+    const p2 = r.update([0, 0, 0], [0, 0, 0], [at(0, 4)], one, 10, 1, true);
+    check();
+    expect(p2.evicted.length).toBe(1);
+    r.loaded(p2.load[0]!.set, p2.load[0]!.slot);
+    check();
+    r.clear();
+    check();
+    expect(r.stats.resident).toBe(0);
+  });
 });

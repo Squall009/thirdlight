@@ -15,6 +15,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { VOLUME_FOLLOW_EDGE_SHARE, VOLUME_OVERDUE_SHARE, volumeAtWindowEdge, volumeFollowingOnly, volumeStaleOrder, type StaleBrick } from './voxel-light-volume-following';
+import { VOLUME_WINDOW_BRICKS } from './voxel-light-volume-layout';
 
 type B = { level: number; bx: number; by: number; bz: number; slot: number; updates: number; staleAt: number };
 
@@ -152,5 +153,64 @@ describe('the light volume under a moving eye', () => {
     // A second call with a smaller set must not retain entries from the first call.
     const second = volumeStaleOrder([fineNear], [0, 0, 0], 50, 20, 5, 0.5);
     expect(second).toEqual([fineNear]);
+  });
+
+  it('matches the reference full-sort two-pass ordering across 200 deterministic randomized cases', () => {
+    const refOrder = (stale: readonly B[], eye: readonly number[], clock: number, overdue: number, n: number, share: number): B[] => {
+      if (n <= 0) return [];
+      const ex = Math.floor(eye[0]! / 2);
+      const ey = Math.floor(eye[1]! / 2);
+      const ez = Math.floor(eye[2]! / 2);
+      const gap = (lo: number, len: number, v: number): number => (v < lo ? lo - v : v >= lo + len ? v - lo - len + 1 : 0);
+      const dist = (b: B): number => {
+        const span = 1 << b.level;
+        return Math.max(gap(b.bx * span, span, ex), gap(b.by * span, span, ey), gap(b.bz * span, span, ez));
+      };
+      const eligible = stale.filter((b) => b.slot >= 0);
+      const late = eligible.filter((b) => clock - b.staleAt >= overdue).sort((a, b) => a.staleAt - b.staleAt);
+      const lateLimit = Math.min(n, Math.ceil(n * share));
+      const out = late.slice(0, lateLimit);
+      const maxReach = Math.max(...VOLUME_WINDOW_BRICKS);
+      if (out.length < n) {
+        const taken = new Set(out);
+        const byNear = eligible
+          .filter((b) => !taken.has(b))
+          .map((b, idx) => ({ b, d: Math.min(maxReach, dist(b)), coarse: b.level > 0 ? 0 : 1, idx }))
+          .sort((a, b) => a.d - b.d || a.coarse - b.coarse || a.idx - b.idx);
+        for (const item of byNear) {
+          out.push(item.b);
+          if (out.length >= n) break;
+        }
+      }
+      return out;
+    };
+    let seed = 0x9e3779b9;
+    const rand = (): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const shares = [0, 0.25, 0.5, 0.75, 1];
+    for (let c = 0; c < 200; c++) {
+      const count = c === 0 ? 0 : 1 + Math.floor(rand() * 80);
+      const bricks: B[] = [];
+      for (let i = 0; i < count; i++) {
+        const level = c === 1 ? 0 : Math.floor(rand() * 4);
+        const satZero = c === 2;
+        const bx = satZero ? 0 : Math.floor((rand() - 0.5) * 40);
+        const by = satZero ? 0 : Math.floor((rand() - 0.5) * 8);
+        const bz = satZero ? 0 : Math.floor((rand() - 0.5) * 40);
+        const slot = rand() < 0.15 ? -1 : i;
+        const staleAt = Math.floor(rand() * 6); // heavy ties on staleAt
+        bricks.push({ level, bx, by, bz, slot, updates: 0, staleAt });
+      }
+      const eye = [Math.floor((rand() - 0.5) * 20), Math.floor((rand() - 0.5) * 6), Math.floor((rand() - 0.5) * 20)];
+      const clock = 4 + Math.floor(rand() * 6);
+      const overdue = Math.floor(rand() * 6);
+      const n = c === 3 ? 0 : c === 4 ? 1 : Math.floor(rand() * 20);
+      const share = c === 5 ? 0 : c === 6 ? 1 : shares[Math.floor(rand() * shares.length)]!;
+      const got = volumeStaleOrder(bricks, eye, clock, overdue, n, share);
+      const want = refOrder(bricks, eye, clock, overdue, n, share);
+      expect(got, `case ${c} (n=${n}, share=${share}, overdue=${overdue}, clock=${clock})`).toEqual(want);
+    }
   });
 });
