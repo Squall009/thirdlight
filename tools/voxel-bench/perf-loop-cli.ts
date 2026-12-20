@@ -37,7 +37,7 @@ import { launchGpuBrowser, serveStatic } from '../perf/frame-run';
 import { processMemory, type ProcessMemory } from './browser-memory';
 import { profiledWindow } from './cpu-profile-page';
 import { frameReport, mappedSamples, sourceMapIndex, walkSplit, type SourceMapIndex, type SpanFrame } from './top-shaped-report';
-import { exportDebug, readProfileSpikes } from './travel-page';
+import { exportDebug } from './travel-page';
 
 const argv = process.argv.slice(2);
 const sub = argv[0];
@@ -136,8 +136,19 @@ interface RouteTraceSummary {
     readonly over4MsCount: number;
     readonly totalMs: number;
     readonly maxMs: number;
+    readonly mainOver4MsCount: number;
+    readonly mainMaxMs: number;
+    readonly mainTotalMs: number;
     readonly topPauses: GcPauseRow[];
   };
+}
+
+interface EngineGpuMiB {
+  readonly farGpuMiB: number | null;
+  readonly copyRowsMiB: number | null;
+  readonly shadowMapsMiB: number | null;
+  readonly textureMiB: number | null;
+  readonly totalMiB: number | null;
 }
 
 interface RouteResult {
@@ -148,6 +159,7 @@ interface RouteResult {
   readonly shots: string[];
   readonly jsHeapMiB: HeapStats;
   readonly processMemory: { readonly before: ProcessMemory; readonly after: ProcessMemory };
+  readonly engineGpuMiB: { readonly before: EngineGpuMiB; readonly after: EngineGpuMiB };
   readonly frames: Record<string, unknown>;
   readonly cpu: Record<string, unknown> | null;
   readonly trace: RouteTraceSummary | null;
@@ -235,9 +247,80 @@ function countsNow(): Record<string, unknown> | null {
   };
 }
 
-function usedJsHeapMiB(): number | null {
-  const mem = (performance as unknown as { memory?: { usedJSHeapSize?: number } }).memory;
-  return typeof mem?.usedJSHeapSize === 'number' ? r2(mem.usedJSHeapSize / 2 ** 20) : null;
+async function cdpJsHeapMiB(cdpPage: CDPSession): Promise<number | null> {
+  const res = (await cdpPage.send('Performance.getMetrics').catch(() => null)) as { metrics?: Array<{ name: string; value: number }> } | null;
+  const bytes = res?.metrics?.find((m) => m.name === 'JSHeapUsedSize')?.value;
+  return typeof bytes === 'number' && Number.isFinite(bytes) ? r2(bytes / 2 ** 20) : null;
+}
+
+function startFrameCollector(): boolean {
+  type Frame = { start: number; ms: number; spans: Array<{ name: string; category: string; selfMs: number; ms: number }> };
+  type ReadResult = { seq: unknown; threads: Record<'page' | 'sim' | 'jobs', Frame[]> };
+  type Hook = { readFrames?: (after?: unknown) => ReadResult; read: (after?: unknown) => ReadResult };
+  const g = globalThis as unknown as {
+    __tlProfiler?: Hook;
+    __tlLoopCollector?: {
+      page: unknown[];
+      sim: unknown[];
+      jobs: unknown[];
+      cursor: unknown;
+      timer: ReturnType<typeof setInterval>;
+      drain: () => void;
+    };
+  };
+  const hook = g.__tlProfiler;
+  if (hook === undefined) return false;
+  const readFn = hook.readFrames ?? hook.read;
+  const init = readFn();
+  const state = {
+    page: [] as unknown[],
+    sim: [] as unknown[],
+    jobs: [] as unknown[],
+    cursor: init.seq,
+    timer: undefined as unknown as ReturnType<typeof setInterval>,
+    drain: (): void => {
+      const r = readFn(state.cursor);
+      state.cursor = r.seq;
+      const push = (dst: unknown[], frames: Frame[]): void => {
+        for (let i = 0; i < frames.length; i++) {
+          const f = frames[i]!;
+          let submit = 0;
+          const spans: Array<[string, number]> = [];
+          for (let j = 0; j < f.spans.length; j++) {
+            const s = f.spans[j]!;
+            if (s.name === 'draw submit') submit += s.ms;
+            spans.push([`${s.category} / ${s.name}`, Math.round(s.selfMs * 1000) / 1000]);
+          }
+          dst.push([f.start, Math.round(f.ms * 1000) / 1000, spans, Math.round(submit * 1000) / 1000]);
+        }
+      };
+      push(state.page, r.threads.page);
+      push(state.sim, r.threads.sim);
+      push(state.jobs, r.threads.jobs);
+    },
+  };
+  state.timer = setInterval(state.drain, 1500);
+  g.__tlLoopCollector = state;
+  return true;
+}
+
+function stopFrameCollectorJson(): string {
+  const g = globalThis as unknown as {
+    __tlLoopCollector?: {
+      page: unknown[];
+      sim: unknown[];
+      jobs: unknown[];
+      timer: ReturnType<typeof setInterval>;
+      drain: () => void;
+    };
+  };
+  const state = g.__tlLoopCollector;
+  if (state === undefined) return '{"page":[],"sim":[],"jobs":[]}';
+  clearInterval(state.timer);
+  state.drain();
+  const out = JSON.stringify({ page: state.page, sim: state.sim, jobs: state.jobs });
+  delete g.__tlLoopCollector;
+  return out;
 }
 
 function shadowMapsNow(): unknown {
@@ -320,7 +403,7 @@ function resolveTraceProcessor(): string {
 }
 
 function runSqlFileOrText(tp: string, traceFile: string, sqlArg: { file?: string; sql?: string }): Array<Record<string, string>> {
-  const args = ['--quiet', 'query', '--no-agent', '--format', 'csv'];
+  const args = ['--quiet', '--no-ftrace-raw', 'query', '--no-agent', '--format', 'csv'];
   if (sqlArg.file !== undefined) args.push('-f', sqlArg.file, traceFile);
   else args.push(traceFile, sqlArg.sql ?? '');
   const res = spawnSync(tp, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -352,6 +435,9 @@ function analyzeTrace(tp: string, repo: string, traceFile: string): RouteTraceSu
       over4MsCount: numOrNull(g0?.['over_4ms_count']) ?? 0,
       totalMs: numOrNull(g0?.['total_ms']) ?? 0,
       maxMs: numOrNull(g0?.['max_ms']) ?? 0,
+      mainOver4MsCount: numOrNull(g0?.['main_over_4ms_count']) ?? 0,
+      mainMaxMs: numOrNull(g0?.['main_max_ms']) ?? 0,
+      mainTotalMs: numOrNull(g0?.['main_total_ms']) ?? 0,
       topPauses: gcRows.slice(0, 20).map((r) => ({
         seconds: numOrNull(r['seconds']) ?? 0,
         thread: r['thread_name'] ?? '',
@@ -410,6 +496,7 @@ async function runRoute(o: {
   trace: boolean;
   keepTraces: boolean;
   profile: boolean;
+  midShots: boolean;
   tp: string;
   repo: string;
   mapOf: (url: string) => SourceMapIndex | null;
@@ -436,7 +523,7 @@ async function runRoute(o: {
   const before = await f.evaluate(countsNow).catch(() => null);
   const shadowBefore = await f.evaluate(shadowMapsNow).catch(() => null);
   const memBefore = await processMemory(cdpBrowser);
-  const heapStart = await f.evaluate(usedJsHeapMiB).catch(() => null);
+  const heapStart = await cdpJsHeapMiB(cdpPage);
   let heapPeak: number | null = heapStart;
   let heapEnd: number | null = heapStart;
   const updateHeap = (v: number | null): void => {
@@ -445,21 +532,18 @@ async function runRoute(o: {
     heapPeak = heapPeak === null ? v : Math.max(heapPeak, v);
   };
 
-  let cursor: unknown = (await f.evaluate(readProfileSpikes, null).catch(() => null))?.seq ?? null;
-  const pageFrames: SpanFrame[] = [];
-  const simFrames: SpanFrame[] = [];
-  const jobFrames: SpanFrame[] = [];
-  const counts: unknown[] = [];
-
   if (o.trace) {
     await cdpBrowser.send('Tracing.start', {
       transferMode: 'ReturnAsStream',
       traceConfig: { recordMode: 'recordUntilFull', includedCategories: TRACE_CATEGORIES },
     });
+    // Let Chromium's one-time tracing startup settle before recording frames and CPU samples.
+    await new Promise((ok) => setTimeout(ok, 500));
   }
 
-  const t0 = Date.now();
-  const marks = (DEFAULT_SHOT_MARKS[name] ?? []).filter((s) => s > 0 && s < sliceSeconds);
+  await f.evaluate(startFrameCollector);
+  const counts: unknown[] = [];
+  const marks = o.midShots ? (DEFAULT_SHOT_MARKS[name] ?? []).filter((s) => s > 0 && s < sliceSeconds) : [];
   const during = async (): Promise<void> => {
     const midShots = Promise.all(
       marks.map((sec) => new Promise((ok) => setTimeout(ok, sec * 1000)).then(async () => {
@@ -467,33 +551,9 @@ async function runRoute(o: {
       })),
     );
     const end = Date.now() + sliceSeconds * 1000;
-    let lastCounts = 0;
     while (Date.now() < end) {
       await new Promise((ok) => setTimeout(ok, Math.min(2000, Math.max(50, end - Date.now()))));
-      const pr = await f.evaluate(readProfileSpikes, cursor as never).catch(() => null);
-      if (pr !== null) {
-        cursor = pr.seq;
-        pageFrames.push(...(pr.frames.page as unknown as SpanFrame[]));
-        simFrames.push(...(pr.frames.sim as unknown as SpanFrame[]));
-        jobFrames.push(...(pr.frames.jobs as unknown as SpanFrame[]));
-      }
-      updateHeap(await f.evaluate(usedJsHeapMiB).catch(() => null));
-      if (Date.now() - lastCounts >= 10_000) {
-        lastCounts = Date.now();
-        const c = await f.evaluate(countsNow).catch(() => null);
-        counts.push({
-          t: Math.round((Date.now() - t0) / 1000),
-          gpu: c?.['gpu'],
-          instances: c?.['instances'],
-          voxels: c?.['voxels'],
-          draws: c?.['draws'],
-          triangles: c?.['triangles'],
-          textureBytes: c?.['textureBytes'],
-          copyRows: (c?.['copyRows'] as { sets?: number } | null)?.sets ?? null,
-          late: (c?.['copyRows'] as { late?: unknown } | null)?.late ?? null,
-          memory: c?.['memory'],
-        });
-      }
+      updateHeap(await cdpJsHeapMiB(cdpPage));
     }
     await midShots;
   };
@@ -507,6 +567,12 @@ async function runRoute(o: {
     await during();
   }
 
+  const collected = JSON.parse(await f.evaluate(stopFrameCollectorJson)) as {
+    page: SpanFrame[];
+    sim: SpanFrame[];
+    jobs: SpanFrame[];
+  };
+
   let traceSummary: RouteTraceSummary | null = null;
   if (o.trace) {
     const traceFile = join(o.outDir, `trace-${name}.json`);
@@ -515,10 +581,11 @@ async function runRoute(o: {
     if (!o.keepTraces && existsSync(traceFile)) unlinkSync(traceFile);
   }
 
+  shots.push(await takeShot(pg, o.shotsDir, `${name}-end`));
   const after = await f.evaluate(countsNow).catch(() => null);
   const shadowAfter = await f.evaluate(shadowMapsNow).catch(() => null);
   const memAfter = await processMemory(cdpBrowser);
-  updateHeap(await f.evaluate(usedJsHeapMiB).catch(() => null));
+  updateHeap(await cdpJsHeapMiB(cdpPage));
   const programsAfterReady = await f.evaluate(() => (globalThis as { __tlVoxelPlay?: { adapterDiagnostics(): { programsAfterReady?: unknown } | null } }).__tlVoxelPlay?.adapterDiagnostics()?.programsAfterReady ?? null).catch(() => null);
   const warm = await f.evaluate(() => {
     const a = (globalThis as { __tlVoxelPlay?: { adapterDiagnostics(): { warm?: unknown; precompile?: unknown } | null } }).__tlVoxelPlay?.adapterDiagnostics();
@@ -533,7 +600,8 @@ async function runRoute(o: {
     shots: shots.map((p) => basename(p)),
     jsHeapMiB: { start: heapStart, peak: heapPeak, end: heapEnd },
     processMemory: { before: memBefore, after: memAfter },
-    frames: frameReport(pageFrames, simFrames, jobFrames, capMs, 6),
+    engineGpuMiB: { before: engineGpuOf(before, shadowBefore), after: engineGpuOf(after, shadowAfter) },
+    frames: frameReport(collected.page, collected.sim, collected.jobs, capMs, 6),
     cpu,
     trace: traceSummary,
     before,
@@ -545,11 +613,22 @@ async function runRoute(o: {
   };
 }
 
-function gpuBytesOf(counts: Record<string, unknown> | null): number | null {
-  const g = counts?.['gpu'] as { bytes?: number; totalBytes?: number } | null | undefined;
-  if (typeof g?.totalBytes === 'number') return g.totalBytes;
-  if (typeof g?.bytes === 'number') return g.bytes;
-  return null;
+function engineGpuOf(counts: Record<string, unknown> | null, shadowMaps: unknown): EngineGpuMiB {
+  const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const farBytes = num((counts?.['voxels'] as { farGpuBytes?: unknown } | null | undefined)?.farGpuBytes);
+  const cr = counts?.['copyRows'] as { bytes?: unknown; poolBytes?: unknown } | null | undefined;
+  const copyBytes = num(cr?.bytes) !== null || num(cr?.poolBytes) !== null ? (num(cr?.bytes) ?? 0) + (num(cr?.poolBytes) ?? 0) : null;
+  const shadowBytes = num((shadowMaps as { bytes?: unknown } | null | undefined)?.bytes);
+  const textureBytes = num(counts?.['textureBytes']);
+  const parts = [farBytes, copyBytes, shadowBytes, textureBytes].filter((x): x is number => x !== null);
+  const toMiB = (b: number | null): number | null => (b === null ? null : r2(b / 2 ** 20));
+  return {
+    farGpuMiB: toMiB(farBytes),
+    copyRowsMiB: toMiB(copyBytes),
+    shadowMapsMiB: toMiB(shadowBytes),
+    textureMiB: toMiB(textureBytes),
+    totalMiB: parts.length > 0 ? toMiB(parts.reduce((a, b) => a + b, 0)) : null,
+  };
 }
 
 function formatSummaryMarkdown(summary: {
@@ -575,7 +654,7 @@ function formatSummaryMarkdown(summary: {
   lines.push(`- Adapter: \`${JSON.stringify(summary.adapter)}\``);
   lines.push(`- Errors: **${summary.errors.length}**`);
   lines.push('');
-  lines.push('| Route | p50 | p90 | p95 | p99 | Max | Over | capOver (stat/oth) | ownMean | staticMs | Flush>16 (max) | GC>4 (max/tot) | Heap s/p/e MiB | gpuMiB a/b |');
+  lines.push('| Route | p50 | p90 | p95 | p99 | Max | Over | capOver (stat/oth) | ownMean | staticMs | Flush>16 (max) | MainGC>4 (max/tot) | Heap s/p/e MiB | gpuMiB b→a |');
   lines.push('|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---|---|---|---:|');
   for (const r of summary.routes) {
     const f = r.frames as {
@@ -586,7 +665,7 @@ function formatSummaryMarkdown(summary: {
       staticMap: { frames: number; mapMean: number };
     };
     const fl = r.trace ? `${r.trace.flushesOver16Count} (${r.trace.worstFlushMs.toFixed(1)})` : 'n/a';
-    const gc = r.trace ? `${r.trace.gc.over4MsCount} (${r.trace.gc.maxMs.toFixed(1)}/${r.trace.gc.totalMs.toFixed(1)})` : 'n/a';
+    const gc = r.trace ? `${r.trace.gc.mainOver4MsCount} (${r.trace.gc.mainMaxMs.toFixed(1)}/${r.trace.gc.mainTotalMs.toFixed(1)})` : 'n/a';
     const h = `${r.jsHeapMiB.start ?? '-'}/${r.jsHeapMiB.peak ?? '-'}/${r.jsHeapMiB.end ?? '-'}`;
     const gm = `${r.processMemory.before.gpuMiB ?? '-'}→${r.processMemory.after.gpuMiB ?? '-'}`;
     lines.push(`| ${r.route} | ${f.interval.p50} | ${f.interval.p90} | ${f.interval.p95} | ${f.interval.p99} | ${f.interval.max} | ${f.intervalsOver} | ${f.capOver.frames} (${f.capOver.staticFrames}/${f.capOver.otherFrames}) | ${f.pageOwn.mean} | ${f.staticMap.mapMean} (${f.staticMap.frames}) | ${fl} | ${gc} | ${h} | ${gm} |`);
@@ -608,9 +687,8 @@ function formatSummaryMarkdown(summary: {
     if (r.cpu === null) continue;
     const steady = (r.cpu['steadyInclusiveTop'] as Array<[string, number]> | undefined) ?? [];
     const hitch = (r.cpu['hitchOnly'] as { count: number; totalByCategory: Record<string, number>; selfTop: Array<[string, number]> } | undefined);
-    const engineGpuBefore = gpuBytesOf(r.before);
-    const engineGpuAfter = gpuBytesOf(r.after);
-    lines.push(`## Route \`${r.route}\` (engine GPU bytes: ${engineGpuBefore ?? '-'} → ${engineGpuAfter ?? '-'})`);
+    const eg = r.engineGpuMiB;
+    lines.push(`## Route \`${r.route}\` (engine GPU MiB: ${eg.before.totalMiB ?? '-'} → ${eg.after.totalMiB ?? '-'} [far ${eg.after.farGpuMiB ?? '-'}, copy ${eg.after.copyRowsMiB ?? '-'}, shadow ${eg.after.shadowMapsMiB ?? '-'}, tex ${eg.after.textureMiB ?? '-'}])`);
     lines.push('- Steady top inclusive (`ms/f`): ' + steady.slice(0, 10).map(([k, v]) => `\`${k}\` ${v}`).join('; '));
     if (hitch !== undefined) {
       lines.push(`- Hitch-only (${hitch.count} frames): ` + hitch.selfTop.slice(0, 8).map(([k, v]) => `\`${k}\` ${v}`).join('; '));
@@ -652,6 +730,7 @@ async function runSuite(): Promise<void> {
   const trace = !argv.includes('--no-trace');
   const keepTraces = argv.includes('--keep-traces');
   const profile = !argv.includes('--no-profile');
+  const midShots = argv.includes('--mid-shots');
   const edgeSkipS = Number(opt('edge-skip', '55'));
   const edgeSeconds = Number(opt('edge-seconds', '85'));
   const tp = resolveTraceProcessor();
@@ -695,6 +774,7 @@ async function runSuite(): Promise<void> {
       return { info: a.info ?? null, isFallbackAdapter: a.isFallbackAdapter ?? false };
     }).catch((e) => ({ error: String(e) }));
     const cdpPage = await context.newCDPSession(pg);
+    await cdpPage.send('Performance.enable');
 
     for (const name of routeNames) {
       const def = routeDefs[name];
@@ -714,13 +794,14 @@ async function runSuite(): Promise<void> {
         trace,
         keepTraces,
         profile,
+        midShots,
         tp,
         repo,
         mapOf,
       });
       results.push(res);
       const fr = res.frames as { interval: { p50: number; p99: number; max: number }; intervalsOver: number; pageOwn: { mean: number } };
-      say(`  ${name}: p50=${fr.interval.p50} p99=${fr.interval.p99} max=${fr.interval.max} over=${fr.intervalsOver} ownMean=${fr.pageOwn.mean} flushes>16=${res.trace?.flushesOver16Count ?? 'n/a'} gc>4=${res.trace?.gc.over4MsCount ?? 'n/a'}`);
+      say(`  ${name}: p50=${fr.interval.p50} p99=${fr.interval.p99} max=${fr.interval.max} over=${fr.intervalsOver} ownMean=${fr.pageOwn.mean} flushes>16=${res.trace?.flushesOver16Count ?? 'n/a'} mainGc>4=${res.trace?.gc.mainOver4MsCount ?? 'n/a'} heap=${res.jsHeapMiB.start ?? '-'}/${res.jsHeapMiB.peak ?? '-'}/${res.jsHeapMiB.end ?? '-'}`);
     }
   } catch (e) {
     fatal = String(e instanceof Error ? (e.stack ?? e.message) : e).slice(0, 1500);

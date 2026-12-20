@@ -87,6 +87,34 @@ describe('the page profile', () => {
     delete g[PROFILE_HOOK];
   });
 
+  it('reads incremental frames via readFrames without calling diagnostics', () => {
+    const g = globalThis as Record<string, unknown>;
+    delete g[PROFILE_HOOK];
+    let diagnosticsCalls = 0;
+    const p = new PageProfile();
+    p.attach({
+      diagnostics: () => {
+        diagnosticsCalls += 1;
+        return { ok: true, diagnostics: {} };
+      },
+    });
+    p.follow(60, 'low');
+    const hook = g[PROFILE_HOOK] as { readFrames(after?: unknown): { threads: { page: unknown[]; sim: unknown[]; jobs: unknown[] }; seq: unknown } };
+    const start = hook.readFrames();
+    expect(diagnosticsCalls).toBe(0);
+    const t0 = wallClock() - 2000;
+    frame(p, t0);
+    frame(p, t0 + 16.6);
+    const first = hook.readFrames(start.seq);
+    expect(first.threads.page.length).toBe(2);
+    expect(diagnosticsCalls).toBe(0);
+    frame(p, t0 + 33.2);
+    const second = hook.readFrames(first.seq);
+    expect(second.threads.page.length).toBe(1);
+    expect(diagnosticsCalls).toBe(0);
+    delete g[PROFILE_HOOK];
+  });
+
   it('counts one missed frame under a 30 Hz cap on a 60 Hz display (50 ms between frames) as a spike, and 35 ms as none', () => {
     const p = new PageProfile();
     p.follow(30, 'low');

@@ -314,6 +314,7 @@ export class PageProfile {
     // A page with a host is read through its global (Play, an export, the benches and tests).
     (globalThis as Record<string, unknown>)[PROFILE_HOOK] ??= {
       read: (after?: ProfileCursor) => this.read(after),
+      readFrames: (after?: ProfileCursor) => this.frames(after),
       gpu: { start: (o?: GpuMeasureOptions) => this.measureGpu(o), state: () => this.gpuState(), cancel: () => this.cancelGpu() },
     };
   }
