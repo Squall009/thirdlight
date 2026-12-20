@@ -40,7 +40,7 @@
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial, NodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { bakeFarBrick, bakeFarBrickGlow, bakeFineFarBrick, farBrickOctant, BRICK_HIT_VOXELS, FAR_DEEP_CELLS, FAR_FINE_DEEP_CELLS, FAR_INSIDE_LOOK_M, FAR_BRICK_BAKED_BYTES, type FarGlowPalette, type FarPalette, BRICK_MIN_STEP_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_BRICK_BLOCK_BYTES, FAR_BRICK_BOUNDS_BYTES, FAR_BRICK_LIP_CELLS, FAR_BRICK_SKIRT_SLOPE, FAR_BRICK_STEPS, farBrickCount, farNodeMarchedBox, VOXEL_SIZE_M, type FarBricks, type FarCellBox, type FarNodeDraw } from '@thirdlight/voxel';
+import { bakeFarBrick, bakeFarBrickGlowInto, bakeFineFarBrick, farBrickOctant, BRICK_HIT_VOXELS, FAR_DEEP_CELLS, FAR_FINE_DEEP_CELLS, FAR_INSIDE_LOOK_M, FAR_BRICK_BAKED_BYTES, type FarGlowPalette, type FarPalette, BRICK_MIN_STEP_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_BRICK_BLOCK_BYTES, FAR_BRICK_BOUNDS_BYTES, FAR_BRICK_LIP_CELLS, FAR_BRICK_SKIRT_SLOPE, FAR_BRICK_STEPS, farBrickCount, farNodeMarchedBox, VOXEL_SIZE_M, type FarBricks, type FarCellBox, type FarNodeDraw } from '@thirdlight/voxel';
 
 import { culledCopyVec4, culledDepthAt } from './attribute-instancing';
 import { cameraRelative, cameraRelativeModelView } from './camera-relative';
@@ -89,6 +89,7 @@ export const FAR_BRICK_HIT_PIXELS = 0.5;
 export interface FarBake {
   readonly palette: FarPalette;
   readonly glow: FarGlowPalette;
+  readonly glowing?: boolean;
 }
 
 /**
@@ -114,6 +115,8 @@ export class FarBrickAtlas {
   readonly pageBounds: VoxelShaderGrids;
   private readonly scratch = new Uint8Array(DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES);
   private readonly glowScratch = new Uint8Array(DISTANCE_BRICK_SAMPLES);
+  private boundsScratch: Uint8Array | null = null;
+  private glowsDirty = false;
 
   constructor(nodeBricks = 4) {
     const page: RegionTexels = { format: THREE.RGBAFormat, bytes: 4, filter: THREE.NearestFilter };
@@ -146,18 +149,33 @@ export class FarBrickAtlas {
    */
   writePage(renderer: VoxelGridRenderer, at: THREE.Vector3, b: FarBricks, regions: readonly THREE.Vector3[], octants: number): void {
     const n = b.bricks.length;
-    const table = new Uint8Array(n * 4);
-    const bounds = new Uint8Array(n * 4);
+    const len = n * 4;
+    const table = new Uint8Array(len);
+    let bounds = this.boundsScratch;
+    if (bounds === null || bounds.length !== len) {
+      bounds = new Uint8Array(len);
+      this.boundsScratch = bounds;
+    } else {
+      bounds.fill(0);
+    }
     const S = DISTANCE_BRICK_SIDE;
+    const bb = b.bounds;
+    const blocks = b.blocks;
     for (let i = 0; i < n; i++) {
       const k = b.bricks[i]!;
       if (k < 0) continue;
       if (octants !== 0 && (octants >> farBrickOctant(i, b.side)) & 1) continue;
       const r = regions[k]!;
-      table.set([r.x / S, r.y / S, r.z / S, 255], i * 4);
+      const t = i * 4;
+      table[t] = r.x / S;
+      table[t + 1] = r.y / S;
+      table[t + 2] = r.z / S;
+      table[t + 3] = 255;
       const q = k * FAR_BRICK_BOUNDS_BYTES;
-      const bb = b.bounds;
-      bounds.set([bb[q]! + 16 * bb[q + 3]!, bb[q + 1]! + 16 * bb[q + 4]!, bb[q + 2]! + 16 * bb[q + 5]!, b.blocks[k * FAR_BRICK_BLOCK_BYTES + 3]!], i * 4);
+      bounds[t] = bb[q]! + 16 * bb[q + 3]!;
+      bounds[t + 1] = bb[q + 1]! + 16 * bb[q + 4]!;
+      bounds[t + 2] = bb[q + 2]! + 16 * bb[q + 5]!;
+      bounds[t + 3] = blocks[k * FAR_BRICK_BLOCK_BYTES + 3]!;
     }
     this.pages.upload(renderer, at, table);
     this.pageBounds.upload(renderer, at, bounds);
@@ -193,7 +211,9 @@ export class FarBrickAtlas {
    */
   allocate(renderer: VoxelGridRenderer): THREE.Vector3 {
     const at = this.distance.allocate(renderer);
-    for (const twin of [this.colours.allocate(renderer), this.glows.allocate(renderer)]) if (!at.equals(twin)) throw new Error('far brick atlas: the region stores parted');
+    const cAt = this.colours.allocate(renderer);
+    const gAt = this.glows.allocate(renderer);
+    if (!at.equals(cAt) || !at.equals(gAt)) throw new Error('far brick atlas: the region stores parted');
     return at;
   }
 
@@ -225,9 +245,18 @@ export class FarBrickAtlas {
       return;
     }
     bakeFarBrick(b, i, bake.palette, this.scratch);
-    bakeFarBrickGlow(b, i, bake.palette, bake.glow, this.glowScratch);
     this.colours.upload(renderer, at, this.scratch);
-    this.glows.upload(renderer, at, this.glowScratch);
+    if (bake.glowing === false) {
+      // New GPU textures start zero-filled; skip glow uploads until any brick has written non-zero glow.
+      if (this.glowsDirty) {
+        this.glowScratch.fill(0);
+        this.glows.upload(renderer, at, this.glowScratch);
+      }
+      return;
+    }
+    const anyGlow = bakeFarBrickGlowInto(b, i, bake.palette, bake.glow, this.glowScratch);
+    if (anyGlow) this.glowsDirty = true;
+    if (this.glowsDirty) this.glows.upload(renderer, at, this.glowScratch);
   }
 
   /** Gives a node's regions back. */
@@ -281,6 +310,7 @@ export class FarBrickAtlas {
   }
 
   dispose(): void {
+    this.glowsDirty = false;
     this.distance.dispose();
     this.colours.dispose();
     this.glows.dispose();

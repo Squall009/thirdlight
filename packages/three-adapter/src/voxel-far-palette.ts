@@ -29,7 +29,7 @@
 import * as THREE from 'three';
 import { NodeMaterial, QuadMesh } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { FAR_GLOW_MATERIALS, FAR_PALETTE_WORDS, MATERIAL_BITS, WETNESS_MAX, type FarGlowPalette, type FarPalette } from '@thirdlight/voxel';
+import { FAR_GLOW_MATERIALS, FAR_PALETTE_WORDS, hasAnyFarGlow, MATERIAL_BITS, WETNESS_MAX, type FarGlowPalette, type FarPalette } from '@thirdlight/voxel';
 import type { N } from './effects-tsl';
 import type { FarBake } from './voxel-far-bricks';
 import { FarGlowTable } from './voxel-far-glow';
@@ -93,6 +93,7 @@ export class FarBrickPalette {
   private order: Uint32Array | null = null;
   /** The palette now (null until first drawn): RGBA bytes by word. */
   palette: FarPalette | null = null;
+  private currentBake: FarBake | null = null;
   /** The CPU's palette while none is drawn, and the table uploads it was made at. */
   private provisional: { at: number; bake: FarBake } | null = null;
   /** Provisional palettes made. */
@@ -141,10 +142,15 @@ export class FarBrickPalette {
    * when the looks or the means changed; no glow).
    */
   get bake(): FarBake {
-    if (this.palette !== null) return { palette: this.palette, glow: this.glow };
+    if (this.palette !== null) {
+      if (this.currentBake === null || this.currentBake.palette !== this.palette || this.currentBake.glow !== this.glow) {
+        this.currentBake = { palette: this.palette, glow: this.glow, glowing: hasAnyFarGlow(this.glow) };
+      }
+      return this.currentBake;
+    }
     const at = this.surface.tableUploads;
     if (this.provisional === null || this.provisional.at !== at) {
-      this.provisional = { at, bake: { palette: farProvisionalPalette(this.looks), glow: new Float32Array(FAR_GLOW_MATERIALS * 3) } };
+      this.provisional = { at, bake: { palette: farProvisionalPalette(this.looks), glow: new Float32Array(FAR_GLOW_MATERIALS * 3), glowing: false } };
       this.provisionals++;
     }
     return this.provisional.bake;
@@ -181,9 +187,11 @@ export class FarBrickPalette {
       const i = w * 4;
       if (old === null || old[i] !== next[i] || old[i + 1] !== next[i + 1] || old[i + 2] !== next[i + 2] || glowChanged[w & (FAR_GLOW_MATERIALS - 1)] === 1) changed[w] = 1;
     }
+    const glowing = hasAnyFarGlow(glow);
     this.palette = next;
     this.provisional = null;
     this.glow = glow;
+    this.currentBake = { palette: next, glow, glowing };
     this.glowTable.set(glow);
     this.drawnAt = at;
     return changed;

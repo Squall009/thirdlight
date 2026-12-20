@@ -44,6 +44,12 @@ type GpuQueue = {
   writeTexture(dst: { texture: unknown; mipLevel?: number; origin: { x: number; y: number; z: number } }, data: ArrayBufferView, layout: { bytesPerRow: number; rowsPerImage: number }, size: { width: number; height: number; depthOrArrayLayers: number }): void;
 };
 
+// Reused synchronously per WebGPU writeTexture call to avoid wrapper allocations on every region upload.
+const writeOrigin = { x: 0, y: 0, z: 0 };
+const writeDst: { texture: unknown; mipLevel: number; origin: typeof writeOrigin } = { texture: null, mipLevel: 0, origin: writeOrigin };
+const writeLayout = { bytesPerRow: 0, rowsPerImage: 0 };
+const writeSize = { width: 0, height: 0, depthOrArrayLayers: 0 };
+
 /**
  * Each texture made through {@link freshTexture} gets a version no earlier one
  * had: three's WebGL 2 backend rebinds a texture node's new texture only when
@@ -92,20 +98,34 @@ export interface TexelBlock {
  * level and a layer at a time.
  */
 export function uploadTextureRegion(renderer: RegionUploadRenderer, texture: THREE.Texture, data: ArrayBufferView, box: TexelBox, bytesPerTexel: number, level = 0, block: TexelBlock | null = null): number {
-  renderer.initTexture(texture);
   const bw = block === null ? box.width : Math.ceil(box.width / block.width);
   const bh = block === null ? box.height : Math.ceil(box.height / block.height);
   const rowBytes = block === null ? box.width * bytesPerTexel : bw * block.bytes;
   if (renderer.backend.isWebGLBackend === true) {
+    renderer.initTexture(texture);
     if (level !== 0 || block !== null) throw new Error('a mip level or compressed region upload is WebGPU only');
     renderer.backend.copyTextureToTexture(stagingFor(texture, data, box), texture, null, new THREE.Vector3(box.x, box.y, box.z));
   } else {
     const device = renderer.backend.device as { queue: GpuQueue } | undefined;
-    const gpu = renderer.backend.get(texture).texture;
+    let gpu = renderer.backend.get(texture).texture;
+    if (gpu === undefined) {
+      renderer.initTexture(texture);
+      gpu = renderer.backend.get(texture).texture;
+    }
     if (device === undefined || gpu === undefined) throw new Error(`texture ${texture.name || texture.uuid} is not on the GPU`);
+    writeOrigin.x = box.x;
+    writeOrigin.y = box.y;
+    writeOrigin.z = box.z;
+    writeDst.texture = gpu;
+    writeDst.mipLevel = level;
+    writeLayout.bytesPerRow = rowBytes;
+    writeLayout.rowsPerImage = bh;
     // A compressed level smaller than a block is written as one whole block (WebGPU's copy size of such a level).
-    const size = block === null ? { width: box.width, height: box.height } : { width: bw * block.width, height: bh * block.height };
-    device.queue.writeTexture({ texture: gpu, mipLevel: level, origin: { x: box.x, y: box.y, z: box.z } }, data, { bytesPerRow: rowBytes, rowsPerImage: bh }, { ...size, depthOrArrayLayers: box.depth });
+    writeSize.width = block === null ? box.width : bw * block.width;
+    writeSize.height = block === null ? box.height : bh * block.height;
+    writeSize.depthOrArrayLayers = box.depth;
+    device.queue.writeTexture(writeDst, data, writeLayout, writeSize);
+    writeDst.texture = null;
   }
   return rowBytes * bh * box.depth;
 }

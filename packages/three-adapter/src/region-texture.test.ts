@@ -232,4 +232,40 @@ describe('region uploads and grows by copy', () => {
     expect(lists.upload(grown, 1)).toEqual({ remade: true, bytes: grown.byteLength });
     expect(lists.attribute.array).toBe(grown);
   });
+
+  it('calls initTexture on WebGPU only before the texture exists on the GPU and writes exact texels across reused descriptors', () => {
+    const tex = new THREE.Data3DTexture(null, 4, 2, 2);
+    const gpuBytes = new Uint8Array(4 * 2 * 2);
+    const handles = new Map<object, object>();
+    let inits = 0;
+    const r = {
+      backend: {
+        isWebGLBackend: false,
+        device: {
+          queue: {
+            writeTexture: (dst: { texture: object; origin: { x: number; y: number; z: number } }, data: ArrayBufferView, layout: { bytesPerRow: number; rowsPerImage: number }, size: { width: number; height: number; depthOrArrayLayers: number }) => {
+              const src = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+              for (let z = 0; z < size.depthOrArrayLayers; z++) for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+                gpuBytes[((dst.origin.z + z) * 2 + (dst.origin.y + y)) * 4 + (dst.origin.x + x)] = src[(z * layout.rowsPerImage + y) * layout.bytesPerRow + x]!;
+              }
+            },
+          },
+        },
+        get: (obj: object) => ({ texture: handles.get(obj) }),
+        copyTextureToTexture: () => undefined,
+      },
+      initTexture: (t: THREE.Texture) => {
+        inits += 1;
+        handles.set(t, {});
+      },
+    };
+    uploadTextureRegion(r, tex, new Uint8Array([11, 12]), { x: 0, y: 0, z: 0, width: 2, height: 1, depth: 1 }, 1);
+    expect(inits).toBe(1);
+    uploadTextureRegion(r, tex, new Uint8Array([21, 22]), { x: 2, y: 1, z: 1, width: 2, height: 1, depth: 1 }, 1);
+    expect(inits).toBe(1);
+    expect(gpuBytes[0]).toBe(11);
+    expect(gpuBytes[1]).toBe(12);
+    expect(gpuBytes[(1 * 2 + 1) * 4 + 2]).toBe(21);
+    expect(gpuBytes[(1 * 2 + 1) * 4 + 3]).toBe(22);
+  });
 });

@@ -11,7 +11,7 @@ import { chunkGrid } from './coords';
 import { BRICK_HIT_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE } from './distance-brick-format';
 import { FAR_BRICK_BUILD, farBrickCount, farBrickField, type FarBricks } from './far-bricks';
 import { brickFarNodeBy, farBricksFromFaces } from './far-bricks-faces';
-import { bakeFarBrick, bakeFarBrickGlow, FAR_BRICK_AO_FLOOR, FAR_BRICK_BAKED_BYTES, FAR_GLOW_COLOUR_FLOOR, farGlowColour, FAR_GLOW_MATERIALS, FAR_GLOW_RATIO_MAX, FAR_PALETTE_WORDS, farBakedAt, farBakedGlowAt, farGlowOf, farGlowRatio, farGlowShare, farBrickFineShade, farBrickOcclusion, farBrickOcclusionAt } from './far-bricks-shade';
+import { bakeFarBrick, bakeFarBrickGlow, bakeFarBrickGlowInto, bakeFineFarBrick, FAR_BRICK_AO_FLOOR, FAR_BRICK_BAKED_BYTES, FAR_GLOW_COLOUR_FLOOR, farGlowColour, FAR_GLOW_MATERIALS, FAR_GLOW_RATIO_MAX, FAR_PALETTE_WORDS, farBakedAt, farBakedGlowAt, farGlowOf, farGlowRatio, farGlowShare, hasAnyFarGlow, farBrickFineShade, farBrickOcclusion, farBrickOcclusionAt } from './far-bricks-shade';
 import { farNeighbourIndex } from './far-mesh';
 import { createWorldStore } from './palette-store';
 import { MATERIAL_BITS, recordValue, SHAPE_FULL, VOXEL_ROLE } from './record';
@@ -227,6 +227,51 @@ describe('far bricks baked shading', () => {
       const want = Math.min(FAR_GLOW_RATIO_MAX, strength / sum);
       expect(Math.abs(farGlowRatio(byte / 255) - want) / want).toBeLessThan(0.03);
       expect(farGlowColour(rgb.map((v) => v / 255))).toEqual(rgb.map((v) => v / 255));
+    }
+  });
+
+  it('detects empty vs non-empty glow palettes, reports whether a brick wrote glow, and matches aligned 32-bit bakes with unaligned byte bakes', () => {
+    const emptyGlow = new Float32Array(FAR_GLOW_MATERIALS * 3);
+    expect(hasAnyFarGlow(emptyGlow)).toBe(false);
+    const activeGlow = new Float32Array(FAR_GLOW_MATERIALS * 3);
+    activeGlow[LAMP * 3 + 1] = 1.5;
+    expect(hasAnyFarGlow(activeGlow)).toBe(true);
+
+    const palette = testPalette();
+    const s = createWorldStore(grid);
+    for (let x = -8; x < 72; x++) for (let z = -8; z < 72; z++) for (let y = 70; y < 80; y++) {
+      const lamp = y === 79 && x >= 20 && x < 28;
+      s.setVoxel(x, y, z, { material: lamp ? LAMP : ROCK, role: VOXEL_ROLE.terrain, shape: SHAPE_FULL, wetness: (x + z) & 3 });
+    }
+    const b0 = farBricksFromFaces(grid, s, [0, 1, 0], 2);
+    const bOccluded: FarBricks = { ...b0, occlusion: farBrickOcclusion(b0) };
+    let mixed = -1;
+    for (let k = 0; k < farBrickCount(b0); k++) {
+      if (b0.looks.subarray(k * DISTANCE_BRICK_SAMPLES, (k + 1) * DISTANCE_BRICK_SAMPLES).includes(LAMP)) {
+        mixed = k;
+        break;
+      }
+    }
+    expect(mixed).toBeGreaterThanOrEqual(0);
+    const glowOut = new Uint8Array(DISTANCE_BRICK_SAMPLES);
+    glowOut.fill(77);
+    expect(bakeFarBrickGlowInto(b0, mixed, palette, emptyGlow, glowOut)).toBe(false);
+    expect(glowOut.every((v) => v === 0)).toBe(true);
+    expect(bakeFarBrickGlowInto(b0, mixed, palette, activeGlow, glowOut)).toBe(true);
+    for (let i = 0; i < DISTANCE_BRICK_SAMPLES; i++) {
+      expect(glowOut[i]).toBe(farGlowShare(palette, activeGlow, b0.looks[mixed * DISTANCE_BRICK_SAMPLES + i]!));
+    }
+
+    // Aligned Uint32Array fast path matches unaligned byte fallback bit-for-bit, with and without occlusion.
+    const unalignedPaletteBuf = new Uint8Array(palette.byteLength + 1);
+    unalignedPaletteBuf.set(palette, 1);
+    const unalignedPalette = unalignedPaletteBuf.subarray(1);
+    const outLen = DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES;
+    const alignedOut = new Uint8Array(outLen);
+    const unalignedOut = new Uint8Array(outLen + 1).subarray(1);
+    for (const bricks of [b0, bOccluded]) {
+      expect([...bakeFarBrick(bricks, mixed, palette, alignedOut)]).toEqual([...bakeFarBrick(bricks, mixed, unalignedPalette, unalignedOut)]);
+      expect([...bakeFineFarBrick(bricks, mixed, alignedOut)]).toEqual([...bakeFineFarBrick(bricks, mixed, unalignedOut)]);
     }
   });
 });

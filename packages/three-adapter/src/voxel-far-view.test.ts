@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { bakeFarBrick, FAR_PALETTE_WORDS, mipNodeKey, chunkGrid, NEAR_LEVEL_NONE, createWorldStore, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_BRICK_BAKED_BYTES, FAR_BRICK_GPU_BYTES, FAR_BRICK_SAMPLE_BYTES, FAR_BRICK_TABLE_GPU_BYTES, farBricksGpuBytes, FAR_VERTEX_BYTES, farBricksFromFaces, farNodeMarchedBox, FloatingOrigin, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type FarNodeDraw } from '@thirdlight/voxel';
+import { bakeFarBrick, FAR_GLOW_MATERIALS, FAR_PALETTE_WORDS, mipNodeKey, chunkGrid, NEAR_LEVEL_NONE, createWorldStore, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_BRICK_BAKED_BYTES, FAR_BRICK_GPU_BYTES, FAR_BRICK_SAMPLE_BYTES, FAR_BRICK_TABLE_GPU_BYTES, farBricksGpuBytes, FAR_VERTEX_BYTES, farBricksFromFaces, farNodeMarchedBox, FloatingOrigin, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type FarNodeDraw } from '@thirdlight/voxel';
 
 import { CULLED_COPIES_ATTRIBUTE, CULLED_COPIES_KEY, type CulledCopies } from './attribute-instancing';
 import { OccludeeRegistry } from './occludees';
@@ -118,7 +118,7 @@ describe('the far view', () => {
     // Each brick's distances, baked samples (four bytes a sample) and glows (a byte) went into one region each; each
     // node's page (two stores) names its 16 stored bricks' regions.
     const sizes = r.uploads.map((u) => u.bytes.length);
-    expect(sizes.filter((n) => n === DISTANCE_BRICK_SAMPLES).length).toBe(2 * 32);
+    expect(sizes.filter((n) => n === DISTANCE_BRICK_SAMPLES).length).toBe(32);
     expect(sizes.filter((n) => n === DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES).length).toBe(32);
     const pages = r.uploads.filter((u) => u.bytes.length === 64 * 4);
     expect(pages.length).toBe(4);
@@ -148,7 +148,7 @@ describe('the far view', () => {
     const c = brickNode(2);
     const before = r.uploads.length;
     v.apply({ added: [c], removed: [] }, undefined);
-    expect(r.uploads.length).toBe(before + 3 * 16 + 2);
+    expect(r.uploads.length).toBe(before + 2 * 16 + 2);
     expect(v.bricks).toBe(32);
     expect(v.bytes - ATLAS_BYTES).toBeLessThan(ATLAS_BYTES);
     v.apply({ added: [], removed: [{ level: 2, nx: 0, ny: 1, nz: 0 }, { level: 2, nx: 1, ny: 1, nz: 0 }, { level: 2, nx: 2, ny: 1, nz: 0 }] }, undefined);
@@ -546,7 +546,7 @@ describe('the far view', () => {
     expect(v.staged.prepare(far, () => false)).toBe(false);
     expect(v.staged.count).toBe(1);
     const oneNode = r.uploads.length;
-    expect(oneNode).toBe(3 * 16 + 2);
+    expect(oneNode).toBe(2 * 16 + 2);
     expect(v.staged.prepare(far, () => false)).toBe(false);
     expect(v.staged.prepare(far, () => false)).toBe(true);
     expect(v.staged.count).toBe(3);
@@ -652,8 +652,8 @@ describe('the far bricks before the first palette', () => {
     const a = brickNode(0);
     const provisional = farProvisionalPalette(looks);
     v.apply({ added: [a], removed: [] }, undefined);
-    // The uploads a node made before (distances, baked samples, glows, two page stores): unchanged.
-    expect(r.uploads.length).toBe(3 * 16 + 2);
+    // Distances, baked samples and two page stores (zero-glow uploads skipped while glow atlas is clean).
+    expect(r.uploads.length).toBe(2 * 16 + 2);
     const early = colourUploads(r);
     expect(early.length).toBe(16);
     for (let i = 0; i < early.length; i++) {
@@ -672,11 +672,11 @@ describe('the far bricks before the first palette', () => {
     const from = r.uploads.length;
     await h.refreshPalette(h.palette);
     v.apply(far, undefined);
-    // Each brick of both nodes baked once more, from the drawn palette; nothing else uploaded.
+    // Each brick of both nodes baked once more, from the drawn palette; zero-glow uploads skipped.
     const after = colourUploads(r, from);
     expect(after.length).toBe(32);
     expect(new Set(after.map((u) => u.at)).size).toBe(32);
-    expect(r.uploads.length - from).toBe(32 * 2);
+    expect(r.uploads.length - from).toBe(32);
     const regionsOfA = new Set(h.regions.get(mipNodeKey({ level: 2, nx: 0, ny: 1, nz: 0 }))!.map((x) => x.toArray().join()));
     for (const u of after) {
       const i = [...regionsOfA].indexOf(u.at);
@@ -743,5 +743,38 @@ describe('the far bricks before the first palette', () => {
     h.palette.drawnAt = (v as unknown as { opts: { surface: { tableUploads: number } } }).opts.surface.tableUploads;
     expect(v.paletteSettled).toBe('drawn');
     v.dispose();
+  });
+
+  it('elides glow uploads while clean, marks dirty when glow appears, and keeps clearing glow regions when turned back off', () => {
+    const r = recorder();
+    const atlas = new FarBrickAtlas(4);
+    const node = brickNode(0);
+    const palette = new Uint8Array(FAR_PALETTE_WORDS * 4).fill(128);
+    const emptyGlow = new Float32Array(FAR_GLOW_MATERIALS * 3);
+    const mat = node.bricks!.looks[0]! & ((1 << MATERIAL_BITS) - 1);
+    const brightGlow = new Float32Array(FAR_GLOW_MATERIALS * 3);
+    brightGlow.set([2, 1, 0.5], mat * 3);
+
+    // Initial non-glowing add: distances + colours + 2 page stores (0 glow uploads).
+    const regions = atlas.add(r, node.bricks!, { palette, glow: emptyGlow, glowing: false });
+    expect(r.uploads.filter((u) => u.bytes.length === DISTANCE_BRICK_SAMPLES)).toHaveLength(16);
+    expect(r.uploads.filter((u) => u.bytes.length === DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES)).toHaveLength(16);
+
+    // Recolour with glowing material: uploads colours and non-zero glows.
+    const fromGlow = r.uploads.length;
+    atlas.recolour(r, node.bricks!, regions, { palette, glow: brightGlow, glowing: true });
+    expect(r.uploads.length - fromGlow).toBe(32);
+    const glowWrites = r.uploads.slice(fromGlow).filter((u) => u.bytes.length === DISTANCE_BRICK_SAMPLES);
+    expect(glowWrites).toHaveLength(16);
+    expect(glowWrites.some((u) => u.bytes.some((v) => v > 0))).toBe(true);
+
+    // Recolour back to non-glowing: glow atlas is dirty, so zeroed glow regions are still uploaded to clear old values.
+    const fromClear = r.uploads.length;
+    atlas.recolour(r, node.bricks!, regions, { palette, glow: emptyGlow, glowing: false });
+    expect(r.uploads.length - fromClear).toBe(32);
+    const clearWrites = r.uploads.slice(fromClear).filter((u) => u.bytes.length === DISTANCE_BRICK_SAMPLES);
+    expect(clearWrites).toHaveLength(16);
+    expect(clearWrites.every((u) => u.bytes.every((v) => v === 0))).toBe(true);
+    atlas.dispose();
   });
 });

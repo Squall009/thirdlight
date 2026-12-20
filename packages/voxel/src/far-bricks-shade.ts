@@ -94,6 +94,25 @@ export function farGlowColour(rgb: readonly number[]): [number, number, number] 
   return [rgb[0]! + lift, rgb[1]! + lift, rgb[2]! + lift];
 }
 
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+const u32Views = new WeakMap<Uint8Array, Uint32Array>();
+
+function asUint32(bytes: Uint8Array): Uint32Array | null {
+  if (!IS_LITTLE_ENDIAN || (bytes.byteOffset & 3) !== 0 || (bytes.byteLength & 3) !== 0) return null;
+  let view = u32Views.get(bytes);
+  if (view === undefined) {
+    view = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >>> 2);
+    u32Views.set(bytes, view);
+  }
+  return view;
+}
+
+/** True when any material in `glow` carries positive radiance. */
+export function hasAnyFarGlow(glow: FarGlowPalette): boolean {
+  for (let i = 0; i < glow.length; i++) if (glow[i]! > 0) return true;
+  return false;
+}
+
 /** A look word's glow (linear rgb) from a glow palette. */
 export function farGlowOf(glow: FarGlowPalette, word: number): [number, number, number] {
   const i = (word & (FAR_GLOW_MATERIALS - 1)) * 3;
@@ -108,8 +127,8 @@ export function farGlowOf(glow: FarGlowPalette, word: number): [number, number, 
  * exactly, its hue the surface colour's (a glow colour unlike its surface's reads in the surface's hue there).
  */
 export function farGlowShare(palette: FarPalette, glow: FarGlowPalette, word: number): number {
-  const [r, g, b] = farGlowOf(glow, word);
-  const sum = r + g + b;
+  const gi = (word & (FAR_GLOW_MATERIALS - 1)) * 3;
+  const sum = glow[gi]! + glow[gi + 1]! + glow[gi + 2]!;
   if (!(sum > 0)) return 0;
   const w = word * 4;
   const colour = Math.max(FAR_GLOW_COLOUR_FLOOR, (palette[w]! + palette[w + 1]! + palette[w + 2]!) / 255);
@@ -122,10 +141,35 @@ export function farGlowRatio(read: number): number {
   return read * read * FAR_GLOW_RATIO_MAX;
 }
 
+/**
+ * Writes a block's glow bytes (`DISTANCE_BRICK_SAMPLES`, sample order) into `out` and reports whether any sample
+ * wrote a non-zero glow byte.
+ */
+export function bakeFarBrickGlowInto(b: FarBricks, block: number, palette: FarPalette, glow: FarGlowPalette, out: Uint8Array): boolean {
+  const o = block * DISTANCE_BRICK_SAMPLES;
+  const looks = b.looks;
+  const mask = FAR_GLOW_MATERIALS - 1;
+  let any = false;
+  for (let i = 0; i < DISTANCE_BRICK_SAMPLES; i++) {
+    const word = looks[o + i]!;
+    const gi = (word & mask) * 3;
+    const sum = glow[gi]! + glow[gi + 1]! + glow[gi + 2]!;
+    if (!(sum > 0)) {
+      out[i] = 0;
+      continue;
+    }
+    any = true;
+    const w = word * 4;
+    const colour = Math.max(FAR_GLOW_COLOUR_FLOOR, (palette[w]! + palette[w + 1]! + palette[w + 2]!) / 255);
+    const ratio = Math.min(FAR_GLOW_RATIO_MAX, sum / colour);
+    out[i] = Math.max(1, Math.round(255 * Math.sqrt(ratio / FAR_GLOW_RATIO_MAX)));
+  }
+  return any;
+}
+
 /** A block's glow bytes (`DISTANCE_BRICK_SAMPLES`, sample order) into `out`: each sample's {@link farGlowShare}. */
 export function bakeFarBrickGlow(b: FarBricks, block: number, palette: FarPalette, glow: FarGlowPalette, out: Uint8Array): Uint8Array {
-  const o = block * DISTANCE_BRICK_SAMPLES;
-  for (let i = 0; i < DISTANCE_BRICK_SAMPLES; i++) out[i] = farGlowShare(palette, glow, b.looks[o + i]!);
+  bakeFarBrickGlowInto(b, block, palette, glow, out);
   return out;
 }
 
@@ -202,9 +246,20 @@ export function farBrickOcclusion(b: FarBricks): Uint8Array {
  */
 export function bakeFarBrick(b: FarBricks, block: number, palette: FarPalette, out: Uint8Array): Uint8Array {
   const o = block * DISTANCE_BRICK_SAMPLES;
+  const looks = b.looks;
   const ao = b.occlusion;
+  const p32 = asUint32(palette);
+  const o32 = asUint32(out);
+  if (p32 !== null && o32 !== null) {
+    if (ao === undefined) {
+      for (let i = 0; i < DISTANCE_BRICK_SAMPLES; i++) o32[i] = (p32[looks[o + i]!]! & 0x00ffffff) | 0xff000000;
+    } else {
+      for (let i = 0; i < DISTANCE_BRICK_SAMPLES; i++) o32[i] = (p32[looks[o + i]!]! & 0x00ffffff) | (ao[o + i]! << 24);
+    }
+    return out;
+  }
   for (let i = 0; i < DISTANCE_BRICK_SAMPLES; i++) {
-    const w = b.looks[o + i]! * 4;
+    const w = looks[o + i]! * 4;
     const t = i * FAR_BRICK_BAKED_BYTES;
     out[t] = palette[w]!;
     out[t + 1] = palette[w + 1]!;
@@ -222,9 +277,19 @@ export function bakeFarBrick(b: FarBricks, block: number, palette: FarPalette, o
  */
 export function bakeFineFarBrick(b: FarBricks, block: number, out: Uint8Array): Uint8Array {
   const o = block * DISTANCE_BRICK_SAMPLES;
+  const looks = b.looks;
   const ao = b.occlusion;
+  const o32 = asUint32(out);
+  if (o32 !== null) {
+    if (ao === undefined) {
+      for (let i = 0; i < DISTANCE_BRICK_SAMPLES; i++) o32[i] = looks[o + i]! | 0xff000000;
+    } else {
+      for (let i = 0; i < DISTANCE_BRICK_SAMPLES; i++) o32[i] = looks[o + i]! | (ao[o + i]! << 24);
+    }
+    return out;
+  }
   for (let i = 0; i < DISTANCE_BRICK_SAMPLES; i++) {
-    const w = b.looks[o + i]!;
+    const w = looks[o + i]!;
     const t = i * FAR_BRICK_BAKED_BYTES;
     out[t] = w & 255;
     out[t + 1] = w >> 8;

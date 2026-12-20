@@ -270,6 +270,7 @@ export class VoxelShaderGrids {
   /** Times the texture grew, and shrank. */
   grown = 0;
   shrunk = 0;
+  private readonly uploadBox = { x: 0, y: 0, z: 0, width: 0, height: 0, depth: 0 };
 
   constructor(
     readonly layout: Pick<VoxelSurfaceLayout, 'side'>,
@@ -406,8 +407,16 @@ export class VoxelShaderGrids {
   upload(renderer: VoxelGridRenderer, origin: THREE.Vector3, entries: Uint16Array | Uint8Array): void {
     const s = this.layout.side;
     const t = this.texels.bytes;
-    const bytes = new Uint8Array(entries.buffer, entries.byteOffset, s * s * s * t);
-    this.uploadedBytes += uploadTextureRegion(renderer, this.texture, bytes, { x: origin.x, y: origin.y, z: origin.z, width: s, height: s, depth: s }, t);
+    const len = s * s * s * t;
+    const bytes = entries instanceof Uint8Array && entries.byteLength === len ? entries : new Uint8Array(entries.buffer, entries.byteOffset, len);
+    const box = this.uploadBox;
+    box.x = origin.x;
+    box.y = origin.y;
+    box.z = origin.z;
+    box.width = s;
+    box.height = s;
+    box.depth = s;
+    this.uploadedBytes += uploadTextureRegion(renderer, this.texture, bytes, box, t);
     this.uploads++;
   }
 

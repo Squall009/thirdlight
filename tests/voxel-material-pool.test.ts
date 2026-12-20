@@ -101,7 +101,7 @@ function recordingRenderer(written: Written[], copies: { levels: number[]; layer
       device: {
         queue: {
           writeTexture: (dst: { texture: { texture: string }; mipLevel: number; origin: { z: number } }, data: Uint8Array, _layout: unknown, size: Written['size']) =>
-            written.push({ texture: dst.texture.texture, level: dst.mipLevel, layer: dst.origin.z, bytes: data.slice(), size }),
+            written.push({ texture: dst.texture.texture, level: dst.mipLevel, layer: dst.origin.z, bytes: data.slice(), size: { ...size } }),
         },
       },
       get: (t: object) => ({ texture: gpu.get(t) }),
