@@ -95,6 +95,8 @@ export class CullView {
   shadowCover: ShadowCover | null = null;
   /** Whether any shadowed local light exists this frame (offscreen static casters must stay visible to dynamic passes). */
   hasLocalShadows = false;
+  /** Timestamp captured once per {@link ViewCuller.update} call (0 when unset). */
+  now = 0;
 
   /** The key light's cover and local-shadow presence for this frame; a change makes every draw cull again (a new stamp). */
   setShadowCover(cover: ShadowCover | null, hasLocalShadows = false): void {
@@ -134,6 +136,7 @@ export class CullView {
 
   /** No view: every draw draws all of its content. */
   clear(): void {
+    this.now = 0;
     if (this.camera === null) return;
     this.camera = null;
     this.stamp += 1;
@@ -260,6 +263,7 @@ export class ViewCuller implements BatchMembership {
   /** Cull every draw for the frame drawn with `camera` (after the world matrices and the batches are current). */
   update(camera: THREE.Camera): void {
     this.reorders = 0;
+    this.view.now = performance.now();
     this.view.set(camera);
     for (const c of this.items) if (c.cull(this.view)) this.reorders += 1;
     this.lastReorders = this.reorders;

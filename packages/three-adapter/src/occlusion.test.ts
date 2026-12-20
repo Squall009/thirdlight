@@ -404,5 +404,17 @@ describe('occlusion culler', () => {
     const out: THREE.Object3D[] = [];
     occludeeCandidates([group], out);
     expect(out).toEqual([group, visLeaf]);
+
+    // hasStandins toggles true when a stand-in enters and false when it leaves or clears.
+    const standin = box();
+    standin.userData['__tlOccluderStandin'] = true;
+    reg.sync([rechecked, standin]);
+    expect(reg.hasStandins).toBe(true);
+    reg.sync([rechecked]);
+    expect(reg.hasStandins).toBe(false);
+    reg.sync([standin]);
+    expect(reg.hasStandins).toBe(true);
+    reg.clear();
+    expect(reg.hasStandins).toBe(false);
   });
 });

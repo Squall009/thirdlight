@@ -190,12 +190,14 @@ export class OccludeeRegistry {
   private readonly entries = new Map<THREE.Object3D, Entry>();
   private rejected = new WeakMap<THREE.Object3D, RejectedEntry>();
   private stamp = 0;
+  hasStandins = false;
   private readonly kinds: Record<OccludeeKind, number> = Object.fromEntries(OCCLUDEE_KINDS.map((k) => [k, 0])) as Record<OccludeeKind, number>;
   private readonly roles: Record<OccluderRole, number> = Object.fromEntries(OCCLUDER_ROLES.map((r) => [r, 0])) as Record<OccluderRole, number>;
 
   /** Follow the scene's drawables (`scene.children`): new ones classified, gone ones dropped; true when that changed anything. */
   sync(children: readonly THREE.Object3D[]): boolean {
     this.stamp += 1;
+    this.hasStandins = false;
     let changed = false;
     let seen = 0;
     for (let i = 0; i < children.length; i += 1) {
@@ -210,12 +212,13 @@ export class OccludeeRegistry {
         continue;
       }
       const mat = m.material;
-      const matVer = materialVersionOf(mat);
+      const matVer = Array.isArray(mat) ? materialVersionOf(mat) : mat.version;
       const geo = m.geometry;
       const frustumCulled = o.frustumCulled;
       const marked = o.userData[OCCLUDEE_KIND_KEY];
       const standin = isOccluderStandin(m);
-      const transparent = hasTransparentMaterial(m);
+      if (standin) this.hasStandins = true;
+      const transparent = Array.isArray(mat) ? hasTransparentMaterial(m) : mat.transparent;
       if (known === undefined) {
         const rej = this.rejected.get(o);
         if (
@@ -314,6 +317,7 @@ export class OccludeeRegistry {
   clear(): void {
     this.entries.clear();
     this.rejected = new WeakMap();
+    this.hasStandins = false;
     for (const k of OCCLUDEE_KINDS) this.kinds[k] = 0;
     for (const r of OCCLUDER_ROLES) this.roles[r] = 0;
   }

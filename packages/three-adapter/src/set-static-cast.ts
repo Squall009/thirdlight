@@ -116,7 +116,13 @@ export class SetStaticCast {
 
   /** Its copies are to stay placed for a static map's pass (a draw of every copy casts, once placed, where the key light's maps take casters). */
   wantsPlaces(): boolean {
-    return this.eligible && this.reached && this.draws.some((d) => d.list.staticAll && d.mesh.castShadow);
+    if (!this.eligible || !this.reached) return false;
+    const draws = this.draws;
+    for (let i = 0; i < draws.length; i += 1) {
+      const d = draws[i]!;
+      if (d.list.staticAll && d.mesh.castShadow) return true;
+    }
+    return false;
   }
 
   /** Its casting draws by where they cast (added to `out`). */

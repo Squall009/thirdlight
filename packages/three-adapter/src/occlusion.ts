@@ -422,7 +422,7 @@ export class OcclusionCuller implements OcclusionSwitch {
 
   /** On the pyramid path the stand-ins wear its material (made once the pyramid knows its size; made again when it grows). */
   private dressStandins(): void {
-    if (this.frame === null) return;
+    if (this.frame === null || !this.registry.hasStandins) return;
     let material: THREE.Material | null = null;
     for (const o of this.deps.scene.children) {
       if (!isOccluderStandin(o)) continue;

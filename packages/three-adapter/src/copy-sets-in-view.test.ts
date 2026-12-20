@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 
 import { buildGpuCopySet, type CopyBandEnd, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
@@ -197,6 +197,47 @@ describe('copy sets end by their size', () => {
     expect(shown.length).toBe(1);
     expect((shown[0]!.geometry as THREE.InstancedBufferGeometry).getAttribute('position').count).toBe(impostor.geometry.getAttribute('position').count);
     expect(pastEnd.meshes.filter((m) => f.view.includes(m))).toEqual([]);
+    s.occ.dispose();
+  });
+
+  it('maintains wantedCount accurately across visibility transitions and reuses view.now in single-level rows fast path', () => {
+    const s = stage();
+    const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 5000);
+    cam.position.set(0, 2, 0);
+    cam.lookAt(0, 2, -1);
+    const set = s.add(scattered(-5, -20, 10, 42), { end: band });
+    const rowsSrc = set.member.sourceForShare();
+    s.frame(cam);
+    s.frame(cam);
+    expect(rowsSrc.drawn!()).toBe(true);
+    expect(set.meshes.some((m) => m.visible)).toBe(true);
+
+    // Move camera well beyond the end band so every draw becomes unwanted.
+    cam.position.set(0, 2, 500);
+    s.frame(cam);
+    expect(rowsSrc.drawn!()).toBe(false);
+    expect(set.meshes.some((m) => m.visible)).toBe(false);
+
+    // Single-level ungrouped template exercises the break-early rows fast path and reuses view.now.
+    const singleRoot = new THREE.Group();
+    singleRoot.add(new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), MATERIAL));
+    const singleSet = buildGpuCopySet({ glbRoot: singleRoot } as unknown as ModelInstance, scattered(-5, -20, 10, 77), COPIES, 'single', { chunkSize: 32, end: band });
+    s.scene.add(singleSet.group);
+    for (const m of singleSet.meshes) m.onBeforeRender(null as never, s.scene, cam, m.geometry, MATERIAL, null as never);
+    const localCuller = new ViewCuller();
+    localCuller.listed(singleSet.group);
+    cam.position.set(0, 2, 0);
+    cam.updateMatrixWorld(true);
+    s.scene.updateMatrixWorld(true);
+    localCuller.view.set(cam);
+    localCuller.view.now = 123456;
+    const spy = vi.spyOn(performance, 'now');
+    const cullable = (singleSet.meshes[0]!.userData['__tlViewCull'] as { group: { cull(v: typeof localCuller.view): boolean } }).group;
+    cullable.cull(localCuller.view);
+    expect(singleSet.member.sourceForShare().drawn!()).toBe(true);
+    expect(singleSet.meshes.every((m) => m.visible)).toBe(true);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
     s.occ.dispose();
   });
 });

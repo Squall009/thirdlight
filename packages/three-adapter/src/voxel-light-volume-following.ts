@@ -62,6 +62,7 @@ export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eye: 
   let worstLate = Infinity;
   let capDist = MAX_REACH;
   let maxDist = -1;
+  let nearTotal = 0;
   lateScratch.length = 0;
   try {
     for (const b of stale) {
@@ -107,15 +108,27 @@ export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eye: 
       if (b.level > 0) {
         if (cBucket.length < nearCap) {
           cBucket.push(b);
+          nearTotal += 1;
           if (d > maxDist) maxDist = d;
-          if (d === 0 && cBucket.length >= nearCap) capDist = 0;
+          while (capDist > 0 && nearTotal >= nearCap) {
+            const drop = coarseBucketsScratch[capDist]!.length + fineBucketsScratch[capDist]!.length;
+            if (nearTotal - drop < nearCap) break;
+            nearTotal -= drop;
+            capDist -= 1;
+          }
         }
       } else {
         const fBucket = fineBucketsScratch[d]!;
         if (cBucket.length + fBucket.length < nearCap) {
           fBucket.push(b);
+          nearTotal += 1;
           if (d > maxDist) maxDist = d;
-          if (d === 0 && cBucket.length + fBucket.length >= nearCap) capDist = 0;
+          while (capDist > 0 && nearTotal >= nearCap) {
+            const drop = coarseBucketsScratch[capDist]!.length + fineBucketsScratch[capDist]!.length;
+            if (nearTotal - drop < nearCap) break;
+            nearTotal -= drop;
+            capDist -= 1;
+          }
         }
       }
     }

@@ -26,11 +26,13 @@ import { COVER_DRAW_KEY } from './cover-gpu';
 import { disposeSharingGeometry } from './dispose';
 import { INSTANCE_SET_KEY } from './instancing';
 import type { CopyCamera, CopyRowBinding, InstanceOcclusion } from './occlusion-instances';
-import { STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView } from './view-cull';
+import { STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable } from './view-cull';
 import { DRAWN_ELSEWHERE_KEY, oneByProgramKey, programKeyOf, type WarmDraw } from './program-warmer';
 import { markStaticDraw } from './static-draws';
 import { markOwnMatrices } from './scene-matrices';
 import { syncWindStill, WIND_STILL_ATTRIBUTE, windKeyOf } from './wind-reach';
+
+const NOOP_VIEW_CULL: ViewCullable = { cull: (): boolean => false };
 
 /** One of a member's draws as a shared draw copies it. */
 export interface ShareDrawSpec {
@@ -197,6 +199,7 @@ export class ModelShare {
       // Culled through its members (their culls want it); the frame probe reads the copies the view sees once.
       mesh.userData[VIEW_CULL_KEY] = {
         cull: (): boolean => false,
+        group: NOOP_VIEW_CULL,
         get inView(): number {
           return index === 0 && share.table !== null ? share.table.copySets.inViewOfShare(share.rows) : 0;
         },

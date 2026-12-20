@@ -262,6 +262,8 @@ interface VolumeScratch {
   listWords: Int32Array;
   listFloats: Float32Array;
   readonly sunDir: [number, number, number];
+  readonly levelBoxes: Array<{ origin: number[]; dims: [number, number, number] }>;
+  getBox: ((level: number) => { origin: number[]; dims: [number, number, number] }) | null;
 }
 
 const volumeScratchMap = new WeakMap<VoxelLightVolume, VolumeScratch>();
@@ -270,7 +272,7 @@ function getVolumeScratch(vol: VoxelLightVolume): VolumeScratch {
   let s = volumeScratchMap.get(vol);
   if (s === undefined) {
     const words = new Int32Array(0);
-    s = { blockCounts: new Map(), listWords: words, listFloats: new Float32Array(words.buffer), sunDir: [0, 0, 0] };
+    s = { blockCounts: new Map(), listWords: words, listFloats: new Float32Array(words.buffer), sunDir: [0, 0, 0], levelBoxes: [], getBox: null };
     volumeScratchMap.set(vol, s);
   }
   return s;
@@ -592,7 +594,33 @@ export class VoxelLightVolume {
     if (!this.hidden) this.buildLampLists();
     if (!this.hidden && (this.stale.size > 0 || !this.refiner.refined || this.lightFollow.following)) this.update(walk, eye);
     // Round a moving eye the new rows its windows take in keep it stale: settled once only they are (voxel-light-volume-following.ts).
-    this.stats.followingOnly = this.stale.size > 0 && volumeFollowingOnly(this.stale, this.stats.updates, this.stats.windowMoved, this.tuning.at(this.deps.level()).historyUpdates, (l) => ({ origin: this.origins[l]!, dims: windowDims(this.wins[l]!) }));
+    if (this.stale.size > 0) {
+      const scratch = getVolumeScratch(this);
+      let getBox = scratch.getBox;
+      if (getBox === null) {
+        const boxes = scratch.levelBoxes;
+        getBox = (l: number) => {
+          let box = boxes[l];
+          const win = this.wins[l]!;
+          const t = win.texels;
+          if (box === undefined) {
+            box = { origin: this.origins[l]!, dims: [t, t >> 1, t] };
+            boxes[l] = box;
+          } else {
+            box.origin = this.origins[l]!;
+            const d = box.dims;
+            d[0] = t;
+            d[1] = t >> 1;
+            d[2] = t;
+          }
+          return box;
+        };
+        scratch.getBox = getBox;
+      }
+      this.stats.followingOnly = volumeFollowingOnly(this.stale, this.stats.updates, this.stats.windowMoved, this.tuning.at(this.deps.level()).historyUpdates, getBox);
+    } else {
+      this.stats.followingOnly = false;
+    }
     const quiet = this.stale.size === 0 || this.stats.followingOnly;
     if (quiet && this.lookWaiting() === 0 && this.stats.settledAt === null) this.stats.settledAt = performance.now();
     if (!quiet) this.stats.settledAt = null;

@@ -526,4 +526,50 @@ describe('CopyRowsTable.place steady-state skip and repopulation', () => {
     expect(grownSharedRow.copies).toBeGreaterThanOrEqual(0);
     expect(grownSharedRow.stateAt).toBe(grownSharedRow.copies);
   });
+
+  it('skips rewriting active chunks when headAt is unchanged, rewrites after deactivation or layout growth, and refreshes numeric sig/kernel ids', () => {
+    const renderer = { compute: vi.fn() } as never;
+    const table = new CopyRowsTable(renderer, host(), LAYOUT);
+    const src = source(10, 1, false);
+    expect(table.adopt(src)).toBe(true);
+    const view = new CullView();
+    const cam = new THREE.PerspectiveCamera();
+    cam.updateMatrixWorld(true);
+    view.set(cam);
+    const buffers = { table: new StorageBufferAttribute(new Uint32Array(12 * 32), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 32), 1) };
+    const rows: CopyRow[] = [];
+
+    const tick = (tableGen = 0, tableUploaded = false): void => {
+      rows.length = 0;
+      table.list(rows as unknown[], () => true);
+      table.writeCopies();
+      table.run(view, rows.length, buffers, tableGen, tableUploaded);
+    };
+
+    tick(0, false);
+    expect(dataOf(table).d[0]).toBeGreaterThan(0);
+    expect(table.diagnostics().selectionWrites.data).toBeGreaterThan(0);
+    // Steady frame: chunksWrittenHeadAt matches headAt so chunk pairs are skipped.
+    tick(0, false);
+    expect(table.diagnostics().selectionWrites.data).toBe(0);
+
+    // Deactivate then reactivate: chunk header pointer is cleared and restored.
+    (src as { shown: () => boolean }).shown = () => false;
+    tick(0, false);
+    (src as { shown: () => boolean }).shown = () => true;
+    tick(0, false);
+    expect(dataOf(table).d[0]).toBeGreaterThan(0);
+
+    // Forcing data layout growth clears chunksWrittenHeadAt and rewrites active chunks.
+    const big = source(128, 1, false);
+    expect(table.adopt(big)).toBe(true);
+    tick(0, false);
+    expect(dataOf(table).d[0]).toBeGreaterThan(0);
+
+    // Bumping tableGeneration rebuilds numeric kernelIds cleanly.
+    const prevKernels = (table as unknown as { kernels: unknown }).kernels;
+    tick(1, false);
+    expect((table as unknown as { kernels: unknown }).kernels).not.toBe(prevKernels);
+    table.dispose();
+  });
 });

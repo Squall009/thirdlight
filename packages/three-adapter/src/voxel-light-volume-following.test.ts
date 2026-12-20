@@ -213,4 +213,37 @@ describe('the light volume under a moving eye', () => {
       expect(got, `case ${c} (n=${n}, share=${share}, overdue=${overdue}, clock=${clock})`).toEqual(want);
     }
   });
+
+  it('tightens capDist dynamically across dense near/coarse/far distances and matches full sort with overdue overlap', () => {
+    const bricks: B[] = [];
+    // Populate heavy near (d=0..2) and far (d=5..20) bricks with coarse + fine + overlapping overdue bricks.
+    for (let i = 0; i < 30; i++) bricks.push({ level: 0, bx: 15, by: 0, bz: i, slot: 1, updates: 0, staleAt: 0 });
+    for (let d = 0; d < 20; d++) {
+      for (let k = 0; k < 6; k++) {
+        bricks.push({ level: k % 2 === 0 ? 1 : 0, bx: d, by: 0, bz: 0, slot: 1, updates: 0, staleAt: k < 2 ? 0 : 10 });
+      }
+    }
+    const eye = [0, 0, 0];
+    const clock = 12;
+    const overdue = 6;
+    const n = 12;
+    const got = volumeStaleOrder(bricks, eye, clock, overdue, n, 0.5);
+    expect(got).toHaveLength(n);
+    expect(new Set(got).size).toBe(n);
+    // First half must be overdue (staleAt=0), second half must be nearest eligible bricks not already taken.
+    for (let i = 0; i < 6; i++) expect(got[i]!.staleAt).toBe(0);
+    // Confirm reference parity including coarse-before-fine at each distance.
+    const taken = new Set(got.slice(0, 6));
+    const nearExpected = bricks
+      .filter((b) => !taken.has(b))
+      .map((b, idx) => {
+        const span = 1 << b.level;
+        const d = Math.max(0, b.bx * span > 0 ? b.bx * span : 0, b.bz * span > 0 ? b.bz * span : 0);
+        return { b, d, coarse: b.level > 0 ? 0 : 1, idx };
+      })
+      .sort((a, b) => a.d - b.d || a.coarse - b.coarse || a.idx - b.idx)
+      .slice(0, 6)
+      .map((x) => x.b);
+    expect(got.slice(6)).toEqual(nearExpected);
+  });
 });

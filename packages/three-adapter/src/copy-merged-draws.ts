@@ -203,17 +203,21 @@ interface MaterialMergeState {
 }
 
 const materialMergeStates = new WeakMap<THREE.Material, MaterialMergeState>();
+const DEFAULT_CUSTOM_PROGRAM_CACHE_KEY = THREE.Material.prototype.customProgramCacheKey;
+const DEFAULT_ON_BEFORE_COMPILE = THREE.Material.prototype.onBeforeCompile;
+const INELIGIBLE_MATERIAL_STATE: MaterialMergeState = makeMaterialMergeState();
 
-function isColorMergeEligibleMaterial(mat: THREE.Material): mat is THREE.MeshStandardMaterial {
-  if (mat.type !== 'MeshStandardMaterial') return false;
-  if ((mat as { isNodeMaterial?: boolean }).isNodeMaterial === true) return false;
-  if (mat.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey) return false;
-  if (mat.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return false;
+function isColorMergeEligibleMaterial(mat: THREE.Material, knownStandard = false): mat is THREE.MeshStandardMaterial {
+  if (!knownStandard) {
+    if (mat.type !== 'MeshStandardMaterial') return false;
+    if ((mat as { isNodeMaterial?: boolean }).isNodeMaterial === true) return false;
+  }
+  if (mat.customProgramCacheKey !== DEFAULT_CUSTOM_PROGRAM_CACHE_KEY) return false;
+  if (mat.onBeforeCompile !== DEFAULT_ON_BEFORE_COMPILE) return false;
   if (mat.clippingPlanes !== null && mat.clippingPlanes !== undefined && mat.clippingPlanes.length > 0) return false;
   const ud = mat.userData;
   for (const key in ud) {
-    if (!Object.prototype.hasOwnProperty.call(ud, key)) continue;
-    if (key !== SHARED_MATERIAL_KEY && key !== 'gltfExtensions') return false;
+    if (key !== SHARED_MATERIAL_KEY && key !== 'gltfExtensions' && Object.prototype.hasOwnProperty.call(ud, key)) return false;
   }
   return true;
 }
@@ -359,6 +363,7 @@ function buildStandardMaterialBaseKey(s: MaterialMergeState): string {
 }
 
 function pollMergeMaterial(mat: THREE.Material, stamp: number): MaterialMergeState {
+  if (mat.type !== 'MeshStandardMaterial') return INELIGIBLE_MATERIAL_STATE;
   let state = materialMergeStates.get(mat);
   if (state === undefined) {
     state = makeMaterialMergeState();
@@ -367,7 +372,7 @@ function pollMergeMaterial(mat: THREE.Material, stamp: number): MaterialMergeSta
   if (stamp >= 0 && state.stamp === stamp) return state;
   if (stamp >= 0) state.stamp = stamp;
 
-  if (!isColorMergeEligibleMaterial(mat)) {
+  if (!isColorMergeEligibleMaterial(mat, state.eligible)) {
     if (state.eligible) {
       state.eligible = false;
       state.baseVersion = (state.baseVersion + 1) | 0;
@@ -377,7 +382,7 @@ function pollMergeMaterial(mat: THREE.Material, stamp: number): MaterialMergeSta
   }
 
   const c = mat.color;
-  if (!Object.is(state.colorR, c.r) || !Object.is(state.colorG, c.g) || !Object.is(state.colorB, c.b)) {
+  if (!(state.colorR === c.r && state.colorG === c.g && state.colorB === c.b)) {
     state.colorR = c.r;
     state.colorG = c.g;
     state.colorB = c.b;
@@ -401,29 +406,29 @@ function pollMergeMaterial(mat: THREE.Material, stamp: number): MaterialMergeSta
     state.displacementMap === mat.displacementMap &&
     state.envMap === mat.envMap &&
     state.lightMap === mat.lightMap &&
-    Object.is(state.roughness, mat.roughness) &&
-    Object.is(state.metalness, mat.metalness) &&
-    Object.is(state.emissiveR, em.r) &&
-    Object.is(state.emissiveG, em.g) &&
-    Object.is(state.emissiveB, em.b) &&
-    Object.is(state.emissiveIntensity, mat.emissiveIntensity) &&
+    state.roughness === mat.roughness &&
+    state.metalness === mat.metalness &&
+    state.emissiveR === em.r &&
+    state.emissiveG === em.g &&
+    state.emissiveB === em.b &&
+    state.emissiveIntensity === mat.emissiveIntensity &&
     state.normalMapType === mat.normalMapType &&
-    Object.is(state.normalScaleX, ns.x) &&
-    Object.is(state.normalScaleY, ns.y) &&
-    Object.is(state.bumpScale, mat.bumpScale) &&
-    Object.is(state.aoMapIntensity, mat.aoMapIntensity) &&
-    Object.is(state.lightMapIntensity, mat.lightMapIntensity) &&
-    Object.is(state.displacementScale, mat.displacementScale) &&
-    Object.is(state.displacementBias, mat.displacementBias) &&
-    Object.is(state.envMapIntensity, mat.envMapIntensity) &&
-    Object.is(state.envMapRotationX, er.x) &&
-    Object.is(state.envMapRotationY, er.y) &&
-    Object.is(state.envMapRotationZ, er.z) &&
+    state.normalScaleX === ns.x &&
+    state.normalScaleY === ns.y &&
+    state.bumpScale === mat.bumpScale &&
+    state.aoMapIntensity === mat.aoMapIntensity &&
+    state.lightMapIntensity === mat.lightMapIntensity &&
+    state.displacementScale === mat.displacementScale &&
+    state.displacementBias === mat.displacementBias &&
+    state.envMapIntensity === mat.envMapIntensity &&
+    state.envMapRotationX === er.x &&
+    state.envMapRotationY === er.y &&
+    state.envMapRotationZ === er.z &&
     state.envMapRotationOrder === er.order &&
-    Object.is(state.alphaTest, mat.alphaTest) &&
+    state.alphaTest === mat.alphaTest &&
     state.alphaHash === mat.alphaHash &&
     state.alphaToCoverage === mat.alphaToCoverage &&
-    Object.is(state.opacity, mat.opacity) &&
+    state.opacity === mat.opacity &&
     state.side === mat.side &&
     state.shadowSide === mat.shadowSide &&
     state.flatShading === mat.flatShading &&
@@ -441,8 +446,8 @@ function pollMergeMaterial(mat: THREE.Material, stamp: number): MaterialMergeSta
     state.blendDst === mat.blendDst &&
     state.blendEquation === mat.blendEquation &&
     state.polygonOffset === mat.polygonOffset &&
-    Object.is(state.polygonOffsetFactor, mat.polygonOffsetFactor) &&
-    Object.is(state.polygonOffsetUnits, mat.polygonOffsetUnits) &&
+    state.polygonOffsetFactor === mat.polygonOffsetFactor &&
+    state.polygonOffsetUnits === mat.polygonOffsetUnits &&
     state.forceSinglePass === mat.forceSinglePass &&
     state.premultipliedAlpha === mat.premultipliedAlpha &&
     state.stencilWrite === mat.stencilWrite &&

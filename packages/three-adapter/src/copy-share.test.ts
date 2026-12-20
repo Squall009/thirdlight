@@ -698,4 +698,22 @@ describe('a set\'s cull as the view moves (its share of the page\'s work)', () =
     expect(rowsFor(10, true)).toBe(0);
     expect(rowsFor(120, false)).toBe(0);
   });
+
+  it('collapses shared draw meshes to a single noop entry in ViewCuller while preserving inView reporting', () => {
+    const s = stage(true);
+    const cam = benchCamera();
+    for (let i = 0; i < 4; i += 1) s.add(0, scattered(-20 + i * 10, -10, 10, i));
+    s.frame(cam);
+    s.frame(cam);
+    const shareGroup = s.scene.children.find((o) => o.name.startsWith('share:'))!;
+    expect(shareGroup.children.length).toBeGreaterThan(1);
+    const groups = new Set(shareGroup.children.map((m) => (m.userData['__tlViewCull'] as { group?: unknown }).group));
+    expect(groups.size).toBe(1);
+    expect([...groups][0]).toBeDefined();
+    // diagnostics.draws holds the 4 sets plus only 1 shared noop item (not 1 per shared mesh).
+    expect(s.culler.diagnostics().draws).toBe(5);
+    const firstProbe = (shareGroup.children[0]!.userData['__tlViewCull'] as { inView: number }).inView;
+    expect(typeof firstProbe).toBe('number');
+    s.occ.dispose();
+  });
 });

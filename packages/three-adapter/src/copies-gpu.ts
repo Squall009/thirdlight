@@ -479,8 +479,8 @@ export class GpuCopySet {
   private dirty = true;
   private disposed = false;
   private statsCache: { key: string; stats: InstanceSetStats } | null = null;
-  /** Culls that worked the lists out again (the diagnostics' counts follow them), whether none were needed, and whether shadows are static-key-only. */
-  private readonly culled = { count: 0, unneeded: false, staticKeyOnly: false };
+  /** Culls that worked the lists out again (the diagnostics' counts follow them), whether none were needed, whether shadows are static-key-only, and how many draws are currently wanted. */
+  private readonly culled = { count: 0, unneeded: false, staticKeyOnly: false, wantedCount: 0 };
   /** Its blocks as the cull reads them between frames (copies-cull.ts). */
   private readonly blocksCull: CopyBlocksCull;
   /** What the view culler calls once a frame for all of the set's draws. */
@@ -568,7 +568,9 @@ export class GpuCopySet {
       for (let slot = first; slot < first + n; slot += 1) sum += Math.max(Math.abs(p.texels[slot * COPY_TEXEL_FLOATS + 8]!), Math.abs(p.texels[slot * COPY_TEXEL_FLOATS + 9]!), Math.abs(p.texels[slot * COPY_TEXEL_FLOATS + 10]!));
       this.blockMean[b] = n > 0 ? sum / n : 0;
     }
-    this.blockLevels = new Int16Array(nb * Math.max(1, this.plan.groups.length)).fill(-1);
+    this.blockLevels = new Int16Array(nb * Math.max(1, this.plan.groups.length)).fill(
+      !this.perCopy && this.plan.groups.every((g) => g.distances.length <= 1) ? 0 : -1,
+    );
     this.switches = this.plan.groups.map((g) => lodSwitchesOf(g.distances));
     this.blockOf = new Int32Array(p.count);
     for (let b = 0; b < p.blocks.length / BLOCK_FLOATS; b++) this.blockOf.fill(b, p.blocks[b * BLOCK_FLOATS + 6]!, p.blocks[b * BLOCK_FLOATS + 6]! + p.blocks[b * BLOCK_FLOATS + 7]!);
@@ -775,7 +777,7 @@ export class GpuCopySet {
         return !set.disposed && was;
       },
       // A set none of whose draws any pass needs now keeps its places but is not listed (its copies are not picked).
-      drawn: () => set.draws.some((d) => d.wanted),
+      drawn: () => set.culled.wantedCount > 0,
       // A static caster's copies stay placed for the static shadow map's pass, needed by the view or not.
       castsStatic: () => set.cast?.wantsPlaces() === true,
       released: () => set.unadopt(),
@@ -977,10 +979,12 @@ export class GpuCopySet {
       }
       const lit = view.shadowCover;
       const ex = view.eye[0]!, ey = view.eye[1]!, ez = view.eye[2]!;
+      const litLimit = lit === null ? 0 : lit.across + atR;
+      const adx = atX - ex, ady = atY - ey, adz = atZ - ez;
       const reached =
         lit === null ||
         !hasAt ||
-        Math.sqrt((atX - ex) * (atX - ex) + (atY - ey) * (atY - ey) + (atZ - ez) * (atZ - ez)) - atR <= lit.across ||
+        (litLimit >= 0 && adx * adx + ady * ady + adz * adz <= litLimit * litLimit) ||
         acrossLight(lit, atX, atY, atZ) - atR <= lit.across;
       if (this.cast.sync(moved, placed, reached, this.member.worldSphere)) {
         this.share?.memberCastChanged();
@@ -1043,116 +1047,170 @@ export class GpuCopySet {
     const whole = this.blocksCull.whole;
     const sx = whole[0]! - ex, sy = whole[1]! - ey, sz = whole[2]! - ez, sr = whole[3]!;
     const allSeen = view.camera === null || side === SphereSide.Inside;
-    const allLit = cover === null || Math.sqrt(sx * sx + sy * sy + sz * sz) + sr <= cover.across;
-    const noneEnded = end === null || !(end.perScale > 0) || Math.sqrt(sx * sx + sz * sz) + sr <= Math.min(end.max, end.min);
-    let anyListNeedsLit = !staticKeyOnly;
-    if (!anyListNeedsLit) {
-      for (let li = 0; li < this.lists.length; li += 1) {
-        if (this.lists[li]!.reach < Number.POSITIVE_INFINITY) {
-          anyListNeedsLit = true;
-          break;
-        }
-      }
-    }
-    // Square roots, not `Math.hypot` (several times slower, and this runs for every block of every set a moving frame).
-    for (let b = 0; b < nb; b += 1) {
-      const o = b * BLOCK_FLOATS;
-      const wx = bs[b * 4]!, wy = bs[b * 4 + 1]!, wz = bs[b * 4 + 2]!, r = bs[b * 4 + 3]!;
-      const seen = allSeen || view.side(wx, wy, wz, r) !== SphereSide.Outside ? 1 : 0;
-      sc.seen[b] = seen;
-      if (rows && seen === 0 && !anyListNeedsLit) {
-        sc.lit[b] = 0;
-        continue;
-      }
-      const dx = wx - ex, dy = wy - ey, dz = wz - ez;
-      const across = dx * dx + dz * dz;
-      const dc = Math.sqrt(across + dy * dy);
-      const near = Math.max(0, dc - r);
-      sc.near[b] = near;
-      const lit = !anyListNeedsLit ? 0 : allLit || near <= cover!.across || acrossLight(cover!, wx, wy, wz) - r <= cover!.across ? 1 : 0;
-      sc.lit[b] = lit;
-      if (rows && seen === 0 && lit === 0) continue;
-      sc.ended[b] = !noneEnded && Math.sqrt(across) - r > Math.min(end!.max, Math.max(end!.min, end!.perScale * bl[o + 5]! * ws)) ? 1 : 0;
-      if (!perCopy) {
-        this.pickBlockLevel(b, dc * toDistance, ws);
-        continue;
-      }
-      for (let g = 0; g < groups.length; g += 1) {
-        const dist = groups[g]!.distances;
-        if (dist.length <= 1) {
-          sc.lo[b * G + g] = 0;
-          sc.hi[b * G + g] = 0;
-        } else {
-          sc.lo[b * G + g] = lodLevelOf(dist, near * toDistance, bl[o + 5]! * ws);
-          sc.hi[b * G + g] = lodLevelOf(dist, (dc + r) * toDistance, bl[o + 4]! * ws);
-        }
-      }
-    }
+    const allLit = cover === null || (cover.across >= sr && sx * sx + sy * sy + sz * sz <= (cover.across - sr) * (cover.across - sr));
+    const endMin = end === null ? 0 : Math.min(end.max, end.min);
+    const noneEnded = end === null || !(end.perScale > 0) || (endMin >= sr && sx * sx + sz * sz <= (endMin - sr) * (endMin - sr));
     const fades = this.density.w > 0.5 && this.density.z <= 0;
+    const singleRows =
+      rows &&
+      this.lists.length === 1 &&
+      groups.length <= 1 &&
+      (groups.length === 0 || (groups[0]!.distances.length <= 1 && !groups[0]!.culls)) &&
+      !fades &&
+      this.lists[0]!.reach === Number.POSITIVE_INFINITY;
     let now: number | undefined;
-    for (let li = 0; li < this.lists.length; li += 1) {
-      const list = this.lists[li]!;
-      const gi = Math.max(0, list.group);
-      const g = groups[gi];
-      const last = (g?.distances.length ?? 1) - 1;
-      const culls = g?.culls === true;
-      // A near-shadow list (a finite reach) takes every block in reach: its draws are the most detailed level's.
-      const levelled = g !== undefined && list.reach === Number.POSITIVE_INFINITY;
-      if (rows) {
-        // Needed while some block may hold a copy it draws (the selection pass lists the copies themselves), for a while
-        // after (a copy fading out of the level, the counts' read-back catching up), and while the GPU last counted
-        // copies in its list (a copy the project's hysteresis holds at a coarser level than its distance says). The
-        // view needs it only while it sees one of the set's blocks (not past its end, within the list's reach); the
-        // shadow cameras (casting draws) only while such a block lies where the key light's maps take casters.
-        const needLit = !staticKeyOnly || list.reach < Number.POSITIVE_INFINITY;
-        let anySeen = false;
-        let anyLit = false;
-        let seenAny = false;
-        let litAny = false;
-        for (let b = 0; b < nb && !(anySeen && (!needLit || anyLit)); b += 1) {
-          if (sc.ended[b] === 1 || bl[b * BLOCK_FLOATS + 5]! <= 0 || sc.near[b]! > list.reach) continue;
-          const seen = sc.seen[b] === 1;
-          const lit = needLit && sc.lit[b] === 1;
-          seenAny ||= seen;
-          litAny ||= lit;
-          if ((seen && !anySeen) || (lit && !anyLit)) {
-            if (!this.isBlockCandidate(list, gi, groups.length, G, last, culls, levelled, perCopy, fades, sc, bl, b, ws, toDistance)) continue;
-            anySeen ||= seen;
-            anyLit ||= lit;
+    if (singleRows) {
+      const list = this.lists[0]!;
+      const needLit = !staticKeyOnly;
+      let anySeen = false;
+      let anyLit = false;
+      for (let b = 0; b < nb; b += 1) {
+        const o = b * BLOCK_FLOATS;
+        const maxScale = bl[o + 5]!;
+        if (maxScale <= 0) continue;
+        const wx = bs[b * 4]!, wy = bs[b * 4 + 1]!, wz = bs[b * 4 + 2]!, r = bs[b * 4 + 3]!;
+        const seen = allSeen || view.side(wx, wy, wz, r) !== SphereSide.Outside;
+        if (!seen && !needLit) continue;
+        const dx = wx - ex, dy = wy - ey, dz = wz - ez;
+        const across = dx * dx + dz * dz;
+        if (!noneEnded) {
+          const endLimit = Math.min(end!.max, Math.max(end!.min, end!.perScale * maxScale * ws)) + r;
+          if (endLimit < 0 || across > endLimit * endLimit) continue;
+        }
+        if (seen) anySeen = true;
+        if (needLit && !anyLit) {
+          if (allLit) {
+            anyLit = true;
+          } else {
+            const litLimit = cover!.across + r;
+            if ((litLimit >= 0 && across + dy * dy <= litLimit * litLimit) || acrossLight(cover!, wx, wy, wz) - r <= cover!.across) {
+              anyLit = true;
+            }
           }
         }
-        now ??= performance.now();
-        if (anySeen) list.shownUntil = now + COPY_ROW_SHOWN_MS;
-        if (anyLit) list.castUntil = now + COPY_ROW_SHOWN_MS;
-        let counted = false;
-        const firstIdx = list.firstDrawIndex;
-        if (firstIdx >= 0) {
-          const d = this.draws[firstIdx]!;
-          const r = this.share !== null ? this.share.rowFor(firstIdx) : d.binding.row;
-          counted = r !== null && r.output.front + r.output.back > 0;
+        if (anySeen && (!needLit || anyLit)) break;
+      }
+      now ??= view.now > 0 ? view.now : performance.now();
+      if (anySeen) list.shownUntil = now + COPY_ROW_SHOWN_MS;
+      if (anyLit) list.castUntil = now + COPY_ROW_SHOWN_MS;
+      let counted = false;
+      const firstIdx = list.firstDrawIndex;
+      if (firstIdx >= 0) {
+        const d = this.draws[firstIdx]!;
+        const r = this.share !== null ? this.share.rowFor(firstIdx) : d.binding.row;
+        counted = r !== null && r.output.front + r.output.back > 0;
+      }
+      list.nView = anySeen && (anySeen || counted || now < list.shownUntil) ? 1 : 0;
+      list.nCand = anyLit && (anyLit || counted || now < list.castUntil) ? 1 : 0;
+      list.nAll = list.staticAll ? nb : list.nCand;
+    } else {
+      let anyListNeedsLit = !staticKeyOnly;
+      if (!anyListNeedsLit) {
+        for (let li = 0; li < this.lists.length; li += 1) {
+          if (this.lists[li]!.reach < Number.POSITIVE_INFINITY) {
+            anyListNeedsLit = true;
+            break;
+          }
         }
-        list.nView = seenAny && (anySeen || counted || now < list.shownUntil) ? 1 : 0;
-        list.nCand = litAny && (anyLit || counted || now < list.castUntil) ? 1 : 0;
-        list.nAll = list.staticAll ? nb : list.nCand;
-        continue;
       }
-      // Seen candidates from the front, unseen ones after them, the rest (a static map's) last.
-      let n = 0;
-      let inView = 0;
+      // Square roots, not `Math.hypot` (several times slower, and this runs for every block of every set a moving frame).
       for (let b = 0; b < nb; b += 1) {
-        if (sc.seen[b] !== 1 || !this.isBlockCandidate(list, gi, groups.length, G, last, culls, levelled, perCopy, fades, sc, bl, b, ws, toDistance)) continue;
-        n = this.writeEntry(list, n, b);
-        inView += bl[b * BLOCK_FLOATS + 7]!;
+        const o = b * BLOCK_FLOATS;
+        const wx = bs[b * 4]!, wy = bs[b * 4 + 1]!, wz = bs[b * 4 + 2]!, r = bs[b * 4 + 3]!;
+        const seen = allSeen || view.side(wx, wy, wz, r) !== SphereSide.Outside ? 1 : 0;
+        sc.seen[b] = seen;
+        if (rows && seen === 0 && !anyListNeedsLit) {
+          sc.lit[b] = 0;
+          continue;
+        }
+        const dx = wx - ex, dy = wy - ey, dz = wz - ez;
+        const across = dx * dx + dz * dz;
+        const dc = Math.sqrt(across + dy * dy);
+        const near = Math.max(0, dc - r);
+        sc.near[b] = near;
+        const lit = !anyListNeedsLit ? 0 : allLit || near <= cover!.across || acrossLight(cover!, wx, wy, wz) - r <= cover!.across ? 1 : 0;
+        sc.lit[b] = lit;
+        if (rows && seen === 0 && lit === 0) continue;
+        sc.ended[b] = !noneEnded && Math.sqrt(across) - r > Math.min(end!.max, Math.max(end!.min, end!.perScale * bl[o + 5]! * ws)) ? 1 : 0;
+        if (!perCopy) {
+          this.pickBlockLevel(b, dc * toDistance, ws);
+          continue;
+        }
+        for (let g = 0; g < groups.length; g += 1) {
+          const dist = groups[g]!.distances;
+          if (dist.length <= 1) {
+            sc.lo[b * G + g] = 0;
+            sc.hi[b * G + g] = 0;
+          } else {
+            sc.lo[b * G + g] = lodLevelOf(dist, near * toDistance, bl[o + 5]! * ws);
+            sc.hi[b * G + g] = lodLevelOf(dist, (dc + r) * toDistance, bl[o + 4]! * ws);
+          }
+        }
       }
-      const nView = n;
-      for (let b = 0; b < nb; b += 1) if (sc.seen[b] !== 1 && this.isBlockCandidate(list, gi, groups.length, G, last, culls, levelled, perCopy, fades, sc, bl, b, ws, toDistance)) n = this.writeEntry(list, n, b);
-      const nCand = n;
-      if (list.staticAll) for (let b = 0; b < nb; b += 1) if (!this.isBlockCandidate(list, gi, groups.length, G, last, culls, levelled, perCopy, fades, sc, bl, b, ws, toDistance)) n = this.writeEntry(list, n, b);
-      if (list.texture.needsUpdate || n !== list.nAll || nView !== list.nView || nCand !== list.nCand) changed = true;
-      list.nView = nView;
-      list.nCand = nCand;
-      list.nAll = n;
-      list.copiesInView = inView;
+      for (let li = 0; li < this.lists.length; li += 1) {
+        const list = this.lists[li]!;
+        const gi = Math.max(0, list.group);
+        const g = groups[gi];
+        const last = (g?.distances.length ?? 1) - 1;
+        const culls = g?.culls === true;
+        // A near-shadow list (a finite reach) takes every block in reach: its draws are the most detailed level's.
+        const levelled = g !== undefined && list.reach === Number.POSITIVE_INFINITY;
+        if (rows) {
+          // Needed while some block may hold a copy it draws (the selection pass lists the copies themselves), for a while
+          // after (a copy fading out of the level, the counts' read-back catching up), and while the GPU last counted
+          // copies in its list (a copy the project's hysteresis holds at a coarser level than its distance says). The
+          // view needs it only while it sees one of the set's blocks (not past its end, within the list's reach); the
+          // shadow cameras (casting draws) only while such a block lies where the key light's maps take casters.
+          const needLit = !staticKeyOnly || list.reach < Number.POSITIVE_INFINITY;
+          let anySeen = false;
+          let anyLit = false;
+          let seenAny = false;
+          let litAny = false;
+          for (let b = 0; b < nb && !(anySeen && (!needLit || anyLit)); b += 1) {
+            if (sc.ended[b] === 1 || bl[b * BLOCK_FLOATS + 5]! <= 0 || sc.near[b]! > list.reach) continue;
+            const seen = sc.seen[b] === 1;
+            const lit = needLit && sc.lit[b] === 1;
+            seenAny ||= seen;
+            litAny ||= lit;
+            if ((seen && !anySeen) || (lit && !anyLit)) {
+              if (!this.isBlockCandidate(list, gi, groups.length, G, last, culls, levelled, perCopy, fades, sc, bl, b, ws, toDistance)) continue;
+              anySeen ||= seen;
+              anyLit ||= lit;
+            }
+          }
+          now ??= view.now > 0 ? view.now : performance.now();
+          if (anySeen) list.shownUntil = now + COPY_ROW_SHOWN_MS;
+          if (anyLit) list.castUntil = now + COPY_ROW_SHOWN_MS;
+          let counted = false;
+          const firstIdx = list.firstDrawIndex;
+          if (firstIdx >= 0) {
+            const d = this.draws[firstIdx]!;
+            const r = this.share !== null ? this.share.rowFor(firstIdx) : d.binding.row;
+            counted = r !== null && r.output.front + r.output.back > 0;
+          }
+          list.nView = seenAny && (anySeen || counted || now < list.shownUntil) ? 1 : 0;
+          list.nCand = litAny && (anyLit || counted || now < list.castUntil) ? 1 : 0;
+          list.nAll = list.staticAll ? nb : list.nCand;
+          continue;
+        }
+        // Seen candidates from the front, unseen ones after them, the rest (a static map's) last.
+        let n = 0;
+        let inView = 0;
+        for (let b = 0; b < nb; b += 1) {
+          if (sc.seen[b] !== 1 || !this.isBlockCandidate(list, gi, groups.length, G, last, culls, levelled, perCopy, fades, sc, bl, b, ws, toDistance)) continue;
+          n = this.writeEntry(list, n, b);
+          inView += bl[b * BLOCK_FLOATS + 7]!;
+        }
+        const nView = n;
+        for (let b = 0; b < nb; b += 1) if (sc.seen[b] !== 1 && this.isBlockCandidate(list, gi, groups.length, G, last, culls, levelled, perCopy, fades, sc, bl, b, ws, toDistance)) n = this.writeEntry(list, n, b);
+        const nCand = n;
+        if (list.staticAll) for (let b = 0; b < nb; b += 1) if (!this.isBlockCandidate(list, gi, groups.length, G, last, culls, levelled, perCopy, fades, sc, bl, b, ws, toDistance)) n = this.writeEntry(list, n, b);
+        if (list.texture.needsUpdate || n !== list.nAll || nView !== list.nView || nCand !== list.nCand) changed = true;
+        list.nView = nView;
+        list.nCand = nCand;
+        list.nAll = n;
+        list.copiesInView = inView;
+      }
     }
     if (ws !== this.worldScale) {
       this.worldScale = ws;
@@ -1200,8 +1258,10 @@ export class GpuCopySet {
   /** Whether draw `d` is wanted: shown itself, or (sharing) drawn by its share. */
   private setWanted(d: SetDraw, on: boolean, force = false): void {
     if (!force && d.wantedSet && d.wanted === on) return;
+    const wasWanted = d.wantedSet && d.wanted;
     d.wantedSet = true;
     d.wanted = on;
+    if (wasWanted !== on) this.culled.wantedCount += on ? 1 : -1;
     if (this.share === null) {
       d.mesh.visible = on;
       showForStaticPass(d.mesh, !on && this.cast?.castsNow(d) === true);
@@ -1266,7 +1326,8 @@ export class GpuCopySet {
     const e = this.drawEnd.end;
     const ex = view.eye[0]!, ey = view.eye[1]!, ez = view.eye[2]!;
     const dx = cx - ex, dz = cz - ez;
-    if (e !== null && e.perScale > 0 && Math.sqrt(dx * dx + dz * dz) - r > e.max) return true;
+    const endMaxLimit = e === null ? 0 : e.max + r;
+    if (e !== null && e.perScale > 0 && (endMaxLimit < 0 || dx * dx + dz * dz > endMaxLimit * endMaxLimit)) return true;
     if (view.camera === null || side !== SphereSide.Outside) return false;
     const cover = view.shadowCover;
     let casts = false;
@@ -1279,7 +1340,8 @@ export class GpuCopySet {
     }
     if (!casts) return true;
     const dy = cy - ey;
-    return cover !== null && Math.sqrt(dx * dx + dy * dy + dz * dz) - r > cover.across && acrossLight(cover, cx, cy, cz) - r > cover.across;
+    const coverLimit = cover === null ? 0 : cover.across + r;
+    return cover !== null && (coverLimit < 0 || dx * dx + dy * dy + dz * dz > coverLimit * coverLimit) && acrossLight(cover, cx, cy, cz) - r > cover.across;
   }
 
   /** Write a list's header (its draws' constants: `LIST_FIXED_HEADER`, then its group's switch distances). */
