@@ -81,22 +81,90 @@ const pollMark = (renderId: number): number => (frames > 0 ? -frames : renderId)
 // ---- materials
 
 /** A texture's look as three compares it: identity, version, disposals, offset, repeat, centre, rotation, matrix. */
-const TEXTURE_FIELDS = 19;
-const disposals = new WeakMap<THREE.Texture, number>();
-
-function disposalsOf(t: THREE.Texture): number {
-  const n = disposals.get(t);
-  if (n !== undefined) return n;
-  disposals.set(t, 0);
-  const target = (t as { renderTarget?: THREE.EventDispatcher<{ dispose: object }> | null }).renderTarget ?? null;
-  const bump = (): void => void disposals.set(t, (disposals.get(t) ?? 0) + 1);
-  if (target !== null) target.addEventListener('dispose', bump);
-  else t.addEventListener('dispose', bump);
-  return 0;
+interface DisposalCounter {
+  count: number;
 }
 
-function textureInto(t: THREE.Texture, out: unknown[], at: number): boolean {
-  const disp = disposalsOf(t);
+const disposals = new WeakMap<THREE.Texture, DisposalCounter>();
+
+function disposalCounterOf(t: THREE.Texture): DisposalCounter {
+  let c = disposals.get(t);
+  if (c !== undefined) return c;
+  c = { count: 0 };
+  disposals.set(t, c);
+  const target = (t as { renderTarget?: THREE.EventDispatcher<{ dispose: object }> | null }).renderTarget ?? null;
+  const counter = c;
+  const bump = (): void => {
+    counter.count += 1;
+  };
+  if (target !== null) target.addEventListener('dispose', bump);
+  else t.addEventListener('dispose', bump);
+  return c;
+}
+
+function disposalsOf(t: THREE.Texture): number {
+  return disposalCounterOf(t).count;
+}
+
+interface TextureSlot {
+  tex: THREE.Texture;
+  dispCounter: DisposalCounter;
+  disp: number;
+  ver: number;
+  ox: number;
+  oy: number;
+  rx: number;
+  ry: number;
+  cx: number;
+  cy: number;
+  rot: number;
+  m0: number;
+  m1: number;
+  m2: number;
+  m3: number;
+  m4: number;
+  m5: number;
+  m6: number;
+  m7: number;
+  m8: number;
+}
+
+function makeTextureSlot(t: THREE.Texture): TextureSlot {
+  const dispCounter = disposalCounterOf(t);
+  const e = t.matrix.elements;
+  return {
+    tex: t,
+    dispCounter,
+    disp: dispCounter.count,
+    ver: t.version,
+    ox: t.offset.x,
+    oy: t.offset.y,
+    rx: t.repeat.x,
+    ry: t.repeat.y,
+    cx: t.center.x,
+    cy: t.center.y,
+    rot: t.rotation,
+    m0: e[0]!,
+    m1: e[1]!,
+    m2: e[2]!,
+    m3: e[3]!,
+    m4: e[4]!,
+    m5: e[5]!,
+    m6: e[6]!,
+    m7: e[7]!,
+    m8: e[8]!,
+  };
+}
+
+function pollTextureSlot(slot: TextureSlot, t: THREE.Texture): boolean {
+  let counter = slot.dispCounter;
+  const sameTex = slot.tex === t;
+  if (!sameTex) {
+    slot.tex = t;
+    counter = disposalCounterOf(t);
+    slot.dispCounter = counter;
+  }
+  const disp = counter.count;
   const ver = t.version;
   const ox = t.offset.x;
   const oy = t.offset.y;
@@ -106,48 +174,48 @@ function textureInto(t: THREE.Texture, out: unknown[], at: number): boolean {
   const cy = t.center.y;
   const rot = t.rotation;
   const e = t.matrix.elements;
+  const m0 = e[0]!, m1 = e[1]!, m2 = e[2]!, m3 = e[3]!, m4 = e[4]!, m5 = e[5]!, m6 = e[6]!, m7 = e[7]!, m8 = e[8]!;
   if (
-    out[at] === t &&
-    out[at + 1] === ver &&
-    out[at + 2] === disp &&
-    out[at + 3] === ox &&
-    out[at + 4] === oy &&
-    out[at + 5] === rx &&
-    out[at + 6] === ry &&
-    out[at + 7] === cx &&
-    out[at + 8] === cy &&
-    out[at + 9] === rot &&
-    out[at + 10] === e[0] &&
-    out[at + 11] === e[1] &&
-    out[at + 12] === e[2] &&
-    out[at + 13] === e[3] &&
-    out[at + 14] === e[4] &&
-    out[at + 15] === e[5] &&
-    out[at + 16] === e[6] &&
-    out[at + 17] === e[7] &&
-    out[at + 18] === e[8]
+    sameTex &&
+    slot.ver === ver &&
+    slot.disp === disp &&
+    slot.ox === ox &&
+    slot.oy === oy &&
+    slot.rx === rx &&
+    slot.ry === ry &&
+    slot.cx === cx &&
+    slot.cy === cy &&
+    slot.rot === rot &&
+    slot.m0 === m0 &&
+    slot.m1 === m1 &&
+    slot.m2 === m2 &&
+    slot.m3 === m3 &&
+    slot.m4 === m4 &&
+    slot.m5 === m5 &&
+    slot.m6 === m6 &&
+    slot.m7 === m7 &&
+    slot.m8 === m8
   ) {
     return false;
   }
-  out[at] = t;
-  out[at + 1] = ver;
-  out[at + 2] = disp;
-  out[at + 3] = ox;
-  out[at + 4] = oy;
-  out[at + 5] = rx;
-  out[at + 6] = ry;
-  out[at + 7] = cx;
-  out[at + 8] = cy;
-  out[at + 9] = rot;
-  out[at + 10] = e[0];
-  out[at + 11] = e[1];
-  out[at + 12] = e[2];
-  out[at + 13] = e[3];
-  out[at + 14] = e[4];
-  out[at + 15] = e[5];
-  out[at + 16] = e[6];
-  out[at + 17] = e[7];
-  out[at + 18] = e[8];
+  slot.disp = disp;
+  slot.ver = ver;
+  slot.ox = ox;
+  slot.oy = oy;
+  slot.rx = rx;
+  slot.ry = ry;
+  slot.cx = cx;
+  slot.cy = cy;
+  slot.rot = rot;
+  slot.m0 = m0;
+  slot.m1 = m1;
+  slot.m2 = m2;
+  slot.m3 = m3;
+  slot.m4 = m4;
+  slot.m5 = m5;
+  slot.m6 = m6;
+  slot.m7 = m7;
+  slot.m8 = m8;
   return true;
 }
 
@@ -174,36 +242,54 @@ const MATERIAL_VALUES: readonly string[] = [
   'transmissionMap', 'wireframe',
 ];
 
-const KIND_PRIMITIVE = 0;
-const KIND_VALUE = 1;
-const KIND_TEXTURE = 2;
-
 interface MaterialLook extends Look {
   readonly material: THREE.Material;
-  /** The {@link MATERIAL_VALUES} it has. */
-  readonly keys: string[];
-  /** Per-key kind hint (`0` primitive/null, `1` valueLike, `2` texture) to avoid repeated checks. */
-  readonly kinds: Uint8Array;
-  /** Their values as last seen, {@link TEXTURE_FIELDS} slots a field: a texture's look, a colour's or vector's own copy, a number or flag. */
-  readonly values: unknown[];
+  /** Partitioned material properties so steady polls run tight monomorphic loops with zero WeakMap lookups. */
+  readonly primKeys: string[];
+  readonly primVals: unknown[];
+  readonly valKeys: string[];
+  readonly valCopies: ValueLike[];
+  readonly texKeys: string[];
+  readonly texSlots: TextureSlot[];
   version: number;
 }
 
 const materialLooks = new WeakMap<THREE.Material, MaterialLook>();
 
+function pushProperty(look: MaterialLook, key: string, v: unknown): void {
+  if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true) {
+    look.texKeys.push(key);
+    look.texSlots.push(makeTextureSlot(v as THREE.Texture));
+  } else if (isValueLike(v)) {
+    look.valKeys.push(key);
+    look.valCopies.push(v.clone());
+  } else {
+    look.primKeys.push(key);
+    look.primVals.push(v);
+  }
+}
+
 function materialLookOf(m: THREE.Material): MaterialLook {
   let look = materialLooks.get(m);
   if (look !== undefined) return look;
   const record = m as unknown as Record<string, unknown>;
-  const keys = MATERIAL_VALUES.filter((k) => record[k] !== undefined);
-  const kinds = new Uint8Array(keys.length);
-  for (let i = 0; i < keys.length; i += 1) {
-    const v = record[keys[i]!];
-    if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true) kinds[i] = KIND_TEXTURE;
-    else if (isValueLike(v)) kinds[i] = KIND_VALUE;
+  look = {
+    material: m,
+    primKeys: [],
+    primVals: [],
+    valKeys: [],
+    valCopies: [],
+    texKeys: [],
+    texSlots: [],
+    version: m.version,
+    renderId: Number.NaN,
+    stamp: 0,
+  };
+  for (let i = 0; i < MATERIAL_VALUES.length; i += 1) {
+    const k = MATERIAL_VALUES[i]!;
+    const v = record[k];
+    if (v !== undefined) pushProperty(look, k, v);
   }
-  look = { material: m, keys, kinds, values: [], version: m.version, renderId: Number.NaN, stamp: 0 };
-  pollMaterial(look);
   materialLooks.set(m, look);
   return look;
 }
@@ -211,62 +297,68 @@ function materialLookOf(m: THREE.Material): MaterialLook {
 /** The material's values against its last look: true (and its stamp moved) when one changed. */
 function pollMaterial(look: MaterialLook): boolean {
   const record = look.material as unknown as Record<string, unknown>;
-  const keys = look.keys;
-  const kinds = look.kinds;
-  const out = look.values;
+  const primKeys = look.primKeys;
+  const primVals = look.primVals;
+  const valKeys = look.valKeys;
+  const valCopies = look.valCopies;
+  const texKeys = look.texKeys;
+  const texSlots = look.texSlots;
   let changed = look.version !== look.material.version;
   look.version = look.material.version;
-  let at = 0;
-  for (let i = 0; i < keys.length; i += 1) {
-    const v = record[keys[i]!];
-    const kind = kinds[i]!;
-    if (kind === KIND_PRIMITIVE) {
-      if (v === out[at]) {
-        at += TEXTURE_FIELDS;
-        continue;
-      }
-      if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true) {
-        kinds[i] = KIND_TEXTURE;
-        if (textureInto(v as THREE.Texture, out, at)) changed = true;
-      } else if (isValueLike(v)) {
-        kinds[i] = KIND_VALUE;
-        out[at] = v.clone();
-        changed = true;
-      } else {
-        out[at] = v;
-        changed = true;
-      }
-    } else if (kind === KIND_VALUE) {
-      const was = out[at];
-      if (v !== null && typeof v === 'object' && was !== null && was !== undefined && v.constructor === was.constructor) {
-        if (!(was as ValueLike).equals(v)) {
-          (was as ValueLike).copy(v);
-          changed = true;
-        }
-      } else if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true) {
-        kinds[i] = KIND_TEXTURE;
-        if (textureInto(v as THREE.Texture, out, at)) changed = true;
-      } else if (isValueLike(v)) {
-        out[at] = v.clone();
-        changed = true;
-      } else {
-        kinds[i] = KIND_PRIMITIVE;
-        out[at] = v;
-        changed = true;
-      }
-    } else if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true) {
-      if (textureInto(v as THREE.Texture, out, at)) changed = true;
-    } else if (isValueLike(v)) {
-      kinds[i] = KIND_VALUE;
-      out[at] = v.clone();
-      changed = true;
+
+  // Snapshot lengths and walk backward so removing a reclassified key neither skips items nor revisits pushed ones.
+  const pLen = primKeys.length;
+  const vLen = valKeys.length;
+  const tLen = texKeys.length;
+
+  for (let i = pLen - 1; i >= 0; i -= 1) {
+    const k = primKeys[i]!;
+    const v = record[k];
+    if (v === primVals[i]) continue;
+    changed = true;
+    if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true || isValueLike(v)) {
+      primKeys.splice(i, 1);
+      primVals.splice(i, 1);
+      pushProperty(look, k, v);
     } else {
-      kinds[i] = KIND_PRIMITIVE;
-      out[at] = v;
-      changed = true;
+      primVals[i] = v;
     }
-    at += TEXTURE_FIELDS;
   }
+
+  for (let i = vLen - 1; i >= 0; i -= 1) {
+    const k = valKeys[i]!;
+    const v = record[k];
+    const was = valCopies[i]!;
+    if (v !== null && typeof v === 'object' && v.constructor === was.constructor) {
+      if (!was.equals(v)) {
+        was.copy(v);
+        changed = true;
+      }
+      continue;
+    }
+    changed = true;
+    if (isValueLike(v)) {
+      valCopies[i] = v.clone();
+    } else {
+      valKeys.splice(i, 1);
+      valCopies.splice(i, 1);
+      pushProperty(look, k, v);
+    }
+  }
+
+  for (let i = tLen - 1; i >= 0; i -= 1) {
+    const k = texKeys[i]!;
+    const v = record[k];
+    if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true) {
+      if (pollTextureSlot(texSlots[i]!, v as THREE.Texture)) changed = true;
+      continue;
+    }
+    changed = true;
+    texKeys.splice(i, 1);
+    texSlots.splice(i, 1);
+    pushProperty(look, k, v);
+  }
+
   if (changed) look.stamp += 1;
   return changed;
 }

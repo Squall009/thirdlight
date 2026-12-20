@@ -224,6 +224,8 @@ export class ModelShare {
       meshes.push({ mesh, group: spec.group, level: spec.level, near: spec.near, staticAll: spec.staticAll, local: row.local, bend: row.bend });
     }
     this.group.updateMatrixWorld(true);
+    this.group.matrixWorldAutoUpdate = false;
+    for (const d of this.draws) d.mesh.matrixWorldAutoUpdate = false;
     const groups = first.sourceForShare().groups;
     this.rows = { name: `model ${key.slice(0, 40)}`, groups, meshes, world: this.group.matrixWorld };
     hooks.place(this.group, true);

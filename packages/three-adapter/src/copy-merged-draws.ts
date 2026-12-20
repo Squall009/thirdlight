@@ -266,6 +266,7 @@ export class CopyMergedGroup {
     this.mesh.layers.mask = keyParts.layersMask;
     this.mesh.renderOrder = keyParts.renderOrder;
     this.mesh.matrixAutoUpdate = false;
+    this.mesh.matrixWorldAutoUpdate = false;
     this.mesh.matrix.identity();
     this.mesh.matrixWorld.identity();
     this.syncWorld();
