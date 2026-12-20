@@ -423,15 +423,124 @@ describe('per-draw table WGSL', () => {
     const merged = vertexWgslFor('first-instance');
     expect(merged).toMatch(/bitcast<f32>/);
     expect(merged).toContain('instanceIndex');
-    expect(merged).toMatch(/\* 28u/);
+    expect(merged).toMatch(/\* 32u/);
     expect(storages(merged)).toBeLessThanOrEqual(8);
 
     const perRow = vertexWgslFor('per-row');
     expect(perRow).toMatch(/bitcast<f32>/);
-    expect(perRow).toMatch(/\* 28u/);
+    expect(perRow).toMatch(/\* 32u/);
     // Fewer storage bindings on per-row because it skips rangeToRow lookup.
     expect(storages(perRow)).toBeLessThan(storages(merged));
     expect(storages(perRow)).toBeLessThanOrEqual(8);
+  });
+
+  it('stores default and updated linear RGB tint in CopyDrawTable and emits tlCopyTint only on colour copy-row builds', () => {
+    const table = new CopyDrawTable({ compute: () => undefined } as never, 'first-instance');
+    const idx = table.allocRow();
+    expect(table.readRow(idx).color).toEqual([1, 1, 1]);
+
+    table.writeRow(idx, {
+      listBase: 0,
+      cap: 4,
+      copiesFirst: 0,
+      state: 0,
+      output: 0,
+      level: 1,
+      local: new THREE.Matrix4().elements,
+      bend: 1,
+      shrinkReach: 0,
+      firstIndex: 0,
+      baseVertex: 0,
+      indexCount: 6,
+      indexed: true,
+      placed: true,
+      staticAll: true,
+    });
+    expect(table.readRow(idx).color).toEqual([1, 1, 1]);
+
+    table.writeRow(idx, {
+      listBase: 0,
+      cap: 4,
+      copiesFirst: 0,
+      state: 0,
+      output: 0,
+      level: 1,
+      local: new THREE.Matrix4().elements,
+      bend: 1,
+      shrinkReach: 0,
+      color: [0.25, 0.5, 0.75],
+      firstIndex: 0,
+      baseVertex: 0,
+      indexCount: 6,
+      indexed: true,
+      placed: true,
+      staticAll: true,
+    });
+    expect(table.readRow(idx).color[0]).toBeCloseTo(0.25, 6);
+    expect(table.readRow(idx).color[1]).toBeCloseTo(0.5, 6);
+    expect(table.readRow(idx).color[2]).toBeCloseTo(0.75, 6);
+
+    table.draws.clearUpdateRanges();
+    table.flush();
+    table.draws.clearUpdateRanges();
+    table.writeRowColor(idx, 0.25, 0.75, 0.75);
+    table.flush();
+    expect(table.draws.updateRanges).toHaveLength(1);
+    expect(table.draws.updateRanges[0]!.count).toBe(1);
+    expect(table.readRow(idx).color[1]).toBeCloseTo(0.75, 6);
+
+    table.freeRow(idx);
+    expect(table.readRow(idx).color).toEqual([1, 1, 1]);
+    table.dispose();
+
+    // Verify WGSL output: colour copy row emits tlCopyTint, shadow pass omits it, plain mesh omits it.
+    installCoverPlacement();
+    installCopyRows();
+    const renderer = wgslRenderer();
+    const scene = litScene();
+    const box = new THREE.BoxGeometry();
+    const geo = new THREE.InstancedBufferGeometry();
+    for (const [k, v] of Object.entries(box.attributes)) geo.setAttribute(k, v);
+    geo.setIndex(box.index);
+    geo.setAttribute(COPY_ROWS_ATTRIBUTE, box.getAttribute('position'));
+    const dummy = new StorageBufferAttribute(new Uint32Array(COPY_DRAW_STRIDE), 1);
+    const dummyVec4 = new StorageBufferAttribute(new Float32Array(4), 4);
+    const rowDraw: CopyRowDraw = {
+      binding: { mode: 0, list: 0, row: null },
+      local: new THREE.Matrix4(),
+      bend: 1,
+      mergedPath: 'first-instance',
+      pools: () => ({
+        matrices: dummyVec4,
+        slots: dummy,
+        lists: dummy,
+        visible: dummy,
+        counts: dummy,
+        draws: dummy,
+        rangeToRow: dummy,
+      }),
+    };
+    const rowMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+    rowMesh.userData[COVER_DRAW_KEY] = rowsPlacement;
+    rowMesh.userData[COPY_ROW_KEY] = rowDraw;
+    scene.add(rowMesh);
+
+    const colorWgsl = wgslOf(renderer, scene, rowMesh);
+    expect(colorWgsl).toContain('tlCopyTint');
+
+    const shadowMat = new THREE.MeshStandardMaterial();
+    (shadowMat as unknown as { isShadowPassMaterial?: boolean }).isShadowPassMaterial = true;
+    const shadowMesh = new THREE.Mesh(geo, shadowMat);
+    shadowMesh.userData[COVER_DRAW_KEY] = rowsPlacement;
+    shadowMesh.userData[COPY_ROW_KEY] = rowDraw;
+    scene.add(shadowMesh);
+    const shadowWgsl = wgslOf(renderer, scene, shadowMesh);
+    expect(shadowWgsl).not.toContain('tlCopyTint');
+
+    const plainMesh = new THREE.Mesh(box, new THREE.MeshStandardMaterial());
+    scene.add(plainMesh);
+    const plainWgsl = wgslOf(renderer, scene, plainMesh);
+    expect(plainWgsl).not.toContain('tlCopyTint');
   });
 
   it('builds rows, early and late compute WGSL with clamped instance counts, baseVertex and firstInstance', () => {

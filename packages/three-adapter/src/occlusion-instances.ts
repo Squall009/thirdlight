@@ -57,7 +57,7 @@ import { farNdcDepthOf } from './far-depth';
 import { depthOfViewZNode, type DepthPyramid } from './occlusion-pyramid';
 import { vertexReachOf } from './vertex-reach';
 import { VIEW_CULL_KEY, type CullView } from './view-cull';
-import { CopyRowsTable, type CopyRow, type CopyRowsDiagnostics, type CopyRowsSource } from './copy-rows';
+import { CopyRowsTable, setCopyRowColor, type CopyRow, type CopyRowsDiagnostics, type CopyRowsSource } from './copy-rows';
 import { CopyMergedDraws, type CopyMergedCollectOptions } from './copy-merged-draws';
 import type { CopyRowPools } from './copy-rows-draw';
 import { COPY_LEVELS_LIMIT_PROBLEM, COPY_STATE_LEVELS } from './copy-rows-rule';
@@ -455,6 +455,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
         return passContextObj;
       },
       collectOpts,
+      (row, r, g, b) => setCopyRowColor(self.copyRows.drawTable, row, r, g, b),
     );
   }
 
@@ -737,9 +738,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
       opts.bothLateSame = this.lateCopies.mode === 'same';
       opts.extraStaticRows = scratchExtraStatic;
       this.mergedDraws.sync(scratchCopyRows, opts);
+      this.copyRows.drawTable.flush();
       scratchCopyRows.length = 0;
     } else if (this.mergedDraws.size > 0) {
       this.mergedDraws.clear();
+      this.copyRows.drawTable.flush();
     }
     scratchExtraStatic.length = 0;
   }

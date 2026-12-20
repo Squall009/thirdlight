@@ -26,6 +26,7 @@ import { SHARED_ROWS_KEY } from './copy-share';
 import { COVER_DRAW_KEY } from './cover-gpu';
 import { disposeSharingGeometry } from './dispose';
 import { INSTANCE_SET_KEY } from './instancing';
+import { SHARED_MATERIAL_KEY } from './node-materials';
 import type { CopyRowBinding } from './occlusion-instances';
 import type { CopyMergedPath } from './occlusion-instances-rule';
 import { DECAL_LAYERS_KEY } from './projected-decals';
@@ -50,6 +51,8 @@ export type CopyMergedPass = 'first' | 'second' | 'other' | 'static';
 export interface CopyMergedGroupKey {
   readonly materialId: number;
   readonly materialUuid: string;
+  readonly colorMerged: boolean;
+  readonly materialKey: string;
   readonly layoutKey: string;
   readonly chunkId: number;
   readonly worldKey: string;
@@ -91,6 +94,7 @@ export interface CopyMergedPassContext {
 
 let nextObjectId = 1;
 const materialIds = new WeakMap<THREE.Material, number>();
+const textureIds = new WeakMap<THREE.Texture, number>();
 const worldIds = new WeakMap<object, number>();
 
 function materialIdOf(material: THREE.Material): number {
@@ -102,6 +106,16 @@ function materialIdOf(material: THREE.Material): number {
   return id;
 }
 
+function textureIdOf(texture: THREE.Texture | null | undefined): number {
+  if (texture === null || texture === undefined) return 0;
+  let id = textureIds.get(texture);
+  if (id === undefined) {
+    id = nextObjectId++;
+    textureIds.set(texture, id);
+  }
+  return id;
+}
+
 function worldIdOf(world: THREE.Matrix4): number {
   let id = worldIds.get(world);
   if (id === undefined) {
@@ -109,6 +123,410 @@ function worldIdOf(world: THREE.Matrix4): number {
     worldIds.set(world, id);
   }
   return id;
+}
+
+interface MaterialMergeState {
+  stamp: number;
+  eligible: boolean;
+  baseVersion: number;
+  colorVersion: number;
+  baseKey: string;
+  colorR: number;
+  colorG: number;
+  colorB: number;
+  matVersion: number;
+  map: THREE.Texture | null;
+  normalMap: THREE.Texture | null;
+  roughnessMap: THREE.Texture | null;
+  metalnessMap: THREE.Texture | null;
+  aoMap: THREE.Texture | null;
+  emissiveMap: THREE.Texture | null;
+  alphaMap: THREE.Texture | null;
+  bumpMap: THREE.Texture | null;
+  displacementMap: THREE.Texture | null;
+  envMap: THREE.Texture | null;
+  lightMap: THREE.Texture | null;
+  roughness: number;
+  metalness: number;
+  emissiveR: number;
+  emissiveG: number;
+  emissiveB: number;
+  emissiveIntensity: number;
+  normalMapType: THREE.NormalMapTypes;
+  normalScaleX: number;
+  normalScaleY: number;
+  bumpScale: number;
+  aoMapIntensity: number;
+  lightMapIntensity: number;
+  displacementScale: number;
+  displacementBias: number;
+  envMapIntensity: number;
+  envMapRotationX: number;
+  envMapRotationY: number;
+  envMapRotationZ: number;
+  envMapRotationOrder: THREE.EulerOrder;
+  alphaTest: number;
+  alphaHash: boolean;
+  alphaToCoverage: boolean;
+  opacity: number;
+  side: THREE.Side;
+  shadowSide: THREE.Side | null;
+  flatShading: boolean;
+  vertexColors: boolean;
+  fog: boolean;
+  toneMapped: boolean;
+  dithering: boolean;
+  wireframe: boolean;
+  depthTest: boolean;
+  depthWrite: boolean;
+  depthFunc: THREE.DepthModes;
+  colorWrite: boolean;
+  blending: THREE.Blending;
+  blendSrc: THREE.BlendingSrcFactor | THREE.BlendingDstFactor;
+  blendDst: THREE.BlendingDstFactor | THREE.BlendingSrcFactor;
+  blendEquation: THREE.BlendingEquation;
+  polygonOffset: boolean;
+  polygonOffsetFactor: number;
+  polygonOffsetUnits: number;
+  forceSinglePass: boolean;
+  premultipliedAlpha: boolean;
+  stencilWrite: boolean;
+  stencilFunc: THREE.StencilFunc;
+  stencilRef: number;
+  stencilWriteMask: number;
+  stencilFuncMask: number;
+  stencilFail: THREE.StencilOp;
+  stencilZFail: THREE.StencilOp;
+  stencilZPass: THREE.StencilOp;
+  clipShadows: boolean;
+  clipIntersection: boolean;
+}
+
+const materialMergeStates = new WeakMap<THREE.Material, MaterialMergeState>();
+
+function isColorMergeEligibleMaterial(mat: THREE.Material): mat is THREE.MeshStandardMaterial {
+  if (mat.type !== 'MeshStandardMaterial') return false;
+  if ((mat as { isNodeMaterial?: boolean }).isNodeMaterial === true) return false;
+  if (mat.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey) return false;
+  if (mat.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return false;
+  if (mat.clippingPlanes !== null && mat.clippingPlanes !== undefined && mat.clippingPlanes.length > 0) return false;
+  const ud = mat.userData;
+  for (const key in ud) {
+    if (!Object.prototype.hasOwnProperty.call(ud, key)) continue;
+    if (key !== SHARED_MATERIAL_KEY && key !== 'gltfExtensions') return false;
+  }
+  return true;
+}
+
+function makeMaterialMergeState(): MaterialMergeState {
+  return {
+    stamp: -2,
+    eligible: false,
+    baseVersion: 0,
+    colorVersion: 0,
+    baseKey: '',
+    colorR: 1,
+    colorG: 1,
+    colorB: 1,
+    matVersion: -1,
+    map: null,
+    normalMap: null,
+    roughnessMap: null,
+    metalnessMap: null,
+    aoMap: null,
+    emissiveMap: null,
+    alphaMap: null,
+    bumpMap: null,
+    displacementMap: null,
+    envMap: null,
+    lightMap: null,
+    roughness: 0,
+    metalness: 0,
+    emissiveR: 0,
+    emissiveG: 0,
+    emissiveB: 0,
+    emissiveIntensity: 0,
+    normalMapType: THREE.TangentSpaceNormalMap,
+    normalScaleX: 1,
+    normalScaleY: 1,
+    bumpScale: 1,
+    aoMapIntensity: 1,
+    lightMapIntensity: 1,
+    displacementScale: 1,
+    displacementBias: 0,
+    envMapIntensity: 1,
+    envMapRotationX: 0,
+    envMapRotationY: 0,
+    envMapRotationZ: 0,
+    envMapRotationOrder: 'XYZ',
+    alphaTest: 0,
+    alphaHash: false,
+    alphaToCoverage: false,
+    opacity: 1,
+    side: THREE.FrontSide,
+    shadowSide: null,
+    flatShading: false,
+    vertexColors: false,
+    fog: true,
+    toneMapped: true,
+    dithering: false,
+    wireframe: false,
+    depthTest: true,
+    depthWrite: true,
+    depthFunc: THREE.LessEqualDepth,
+    colorWrite: true,
+    blending: THREE.NormalBlending,
+    blendSrc: THREE.SrcAlphaFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendEquation: THREE.AddEquation,
+    polygonOffset: false,
+    polygonOffsetFactor: 0,
+    polygonOffsetUnits: 0,
+    forceSinglePass: false,
+    premultipliedAlpha: false,
+    stencilWrite: false,
+    stencilFunc: THREE.AlwaysStencilFunc,
+    stencilRef: 0,
+    stencilWriteMask: 0xff,
+    stencilFuncMask: 0xff,
+    stencilFail: THREE.KeepStencilOp,
+    stencilZFail: THREE.KeepStencilOp,
+    stencilZPass: THREE.KeepStencilOp,
+    clipShadows: false,
+    clipIntersection: false,
+  };
+}
+
+function buildStandardMaterialBaseKey(s: MaterialMergeState): string {
+  return [
+    'std',
+    `t:${textureIdOf(s.map)},${textureIdOf(s.normalMap)},${textureIdOf(s.roughnessMap)},${textureIdOf(s.metalnessMap)},${textureIdOf(s.aoMap)},${textureIdOf(s.emissiveMap)},${textureIdOf(s.alphaMap)},${textureIdOf(s.bumpMap)},${textureIdOf(s.displacementMap)},${textureIdOf(s.envMap)},${textureIdOf(s.lightMap)}`,
+    s.roughness,
+    s.metalness,
+    s.emissiveR,
+    s.emissiveG,
+    s.emissiveB,
+    s.emissiveIntensity,
+    s.normalMapType,
+    s.normalScaleX,
+    s.normalScaleY,
+    s.bumpScale,
+    s.aoMapIntensity,
+    s.lightMapIntensity,
+    s.displacementScale,
+    s.displacementBias,
+    s.envMapIntensity,
+    s.envMapRotationX,
+    s.envMapRotationY,
+    s.envMapRotationZ,
+    s.envMapRotationOrder,
+    s.alphaTest,
+    s.alphaHash ? 1 : 0,
+    s.alphaToCoverage ? 1 : 0,
+    s.opacity,
+    s.side,
+    s.shadowSide ?? 'n',
+    s.flatShading ? 1 : 0,
+    s.vertexColors ? 1 : 0,
+    s.fog ? 1 : 0,
+    s.toneMapped ? 1 : 0,
+    s.dithering ? 1 : 0,
+    s.wireframe ? 1 : 0,
+    s.depthTest ? 1 : 0,
+    s.depthWrite ? 1 : 0,
+    s.depthFunc,
+    s.colorWrite ? 1 : 0,
+    s.blending,
+    s.blendSrc,
+    s.blendDst,
+    s.blendEquation,
+    s.polygonOffset ? 1 : 0,
+    s.polygonOffsetFactor,
+    s.polygonOffsetUnits,
+    s.forceSinglePass ? 1 : 0,
+    s.premultipliedAlpha ? 1 : 0,
+    s.stencilWrite ? 1 : 0,
+    s.stencilFunc,
+    s.stencilRef,
+    s.stencilWriteMask,
+    s.stencilFuncMask,
+    s.stencilFail,
+    s.stencilZFail,
+    s.stencilZPass,
+    s.clipShadows ? 1 : 0,
+    s.clipIntersection ? 1 : 0,
+  ].join(',');
+}
+
+function pollMergeMaterial(mat: THREE.Material, stamp: number): MaterialMergeState {
+  let state = materialMergeStates.get(mat);
+  if (state === undefined) {
+    state = makeMaterialMergeState();
+    materialMergeStates.set(mat, state);
+  }
+  if (stamp >= 0 && state.stamp === stamp) return state;
+  if (stamp >= 0) state.stamp = stamp;
+
+  if (!isColorMergeEligibleMaterial(mat)) {
+    if (state.eligible) {
+      state.eligible = false;
+      state.baseVersion = (state.baseVersion + 1) | 0;
+      state.baseKey = '';
+    }
+    return state;
+  }
+
+  const c = mat.color;
+  if (!Object.is(state.colorR, c.r) || !Object.is(state.colorG, c.g) || !Object.is(state.colorB, c.b)) {
+    state.colorR = c.r;
+    state.colorG = c.g;
+    state.colorB = c.b;
+    state.colorVersion = (state.colorVersion + 1) | 0;
+  }
+
+  const em = mat.emissive;
+  const ns = mat.normalScale;
+  const er = mat.envMapRotation;
+  const sameNonColor =
+    state.eligible &&
+    state.matVersion === mat.version &&
+    state.map === mat.map &&
+    state.normalMap === mat.normalMap &&
+    state.roughnessMap === mat.roughnessMap &&
+    state.metalnessMap === mat.metalnessMap &&
+    state.aoMap === mat.aoMap &&
+    state.emissiveMap === mat.emissiveMap &&
+    state.alphaMap === mat.alphaMap &&
+    state.bumpMap === mat.bumpMap &&
+    state.displacementMap === mat.displacementMap &&
+    state.envMap === mat.envMap &&
+    state.lightMap === mat.lightMap &&
+    Object.is(state.roughness, mat.roughness) &&
+    Object.is(state.metalness, mat.metalness) &&
+    Object.is(state.emissiveR, em.r) &&
+    Object.is(state.emissiveG, em.g) &&
+    Object.is(state.emissiveB, em.b) &&
+    Object.is(state.emissiveIntensity, mat.emissiveIntensity) &&
+    state.normalMapType === mat.normalMapType &&
+    Object.is(state.normalScaleX, ns.x) &&
+    Object.is(state.normalScaleY, ns.y) &&
+    Object.is(state.bumpScale, mat.bumpScale) &&
+    Object.is(state.aoMapIntensity, mat.aoMapIntensity) &&
+    Object.is(state.lightMapIntensity, mat.lightMapIntensity) &&
+    Object.is(state.displacementScale, mat.displacementScale) &&
+    Object.is(state.displacementBias, mat.displacementBias) &&
+    Object.is(state.envMapIntensity, mat.envMapIntensity) &&
+    Object.is(state.envMapRotationX, er.x) &&
+    Object.is(state.envMapRotationY, er.y) &&
+    Object.is(state.envMapRotationZ, er.z) &&
+    state.envMapRotationOrder === er.order &&
+    Object.is(state.alphaTest, mat.alphaTest) &&
+    state.alphaHash === mat.alphaHash &&
+    state.alphaToCoverage === mat.alphaToCoverage &&
+    Object.is(state.opacity, mat.opacity) &&
+    state.side === mat.side &&
+    state.shadowSide === mat.shadowSide &&
+    state.flatShading === mat.flatShading &&
+    state.vertexColors === mat.vertexColors &&
+    state.fog === mat.fog &&
+    state.toneMapped === mat.toneMapped &&
+    state.dithering === mat.dithering &&
+    state.wireframe === mat.wireframe &&
+    state.depthTest === mat.depthTest &&
+    state.depthWrite === mat.depthWrite &&
+    state.depthFunc === mat.depthFunc &&
+    state.colorWrite === mat.colorWrite &&
+    state.blending === mat.blending &&
+    state.blendSrc === mat.blendSrc &&
+    state.blendDst === mat.blendDst &&
+    state.blendEquation === mat.blendEquation &&
+    state.polygonOffset === mat.polygonOffset &&
+    Object.is(state.polygonOffsetFactor, mat.polygonOffsetFactor) &&
+    Object.is(state.polygonOffsetUnits, mat.polygonOffsetUnits) &&
+    state.forceSinglePass === mat.forceSinglePass &&
+    state.premultipliedAlpha === mat.premultipliedAlpha &&
+    state.stencilWrite === mat.stencilWrite &&
+    state.stencilFunc === mat.stencilFunc &&
+    state.stencilRef === mat.stencilRef &&
+    state.stencilWriteMask === mat.stencilWriteMask &&
+    state.stencilFuncMask === mat.stencilFuncMask &&
+    state.stencilFail === mat.stencilFail &&
+    state.stencilZFail === mat.stencilZFail &&
+    state.stencilZPass === mat.stencilZPass &&
+    state.clipShadows === mat.clipShadows &&
+    state.clipIntersection === mat.clipIntersection;
+  if (sameNonColor) return state;
+
+  state.eligible = true;
+  state.matVersion = mat.version;
+  state.map = mat.map;
+  state.normalMap = mat.normalMap;
+  state.roughnessMap = mat.roughnessMap;
+  state.metalnessMap = mat.metalnessMap;
+  state.aoMap = mat.aoMap;
+  state.emissiveMap = mat.emissiveMap;
+  state.alphaMap = mat.alphaMap;
+  state.bumpMap = mat.bumpMap;
+  state.displacementMap = mat.displacementMap;
+  state.envMap = mat.envMap;
+  state.lightMap = mat.lightMap;
+  state.roughness = mat.roughness;
+  state.metalness = mat.metalness;
+  state.emissiveR = em.r;
+  state.emissiveG = em.g;
+  state.emissiveB = em.b;
+  state.emissiveIntensity = mat.emissiveIntensity;
+  state.normalMapType = mat.normalMapType;
+  state.normalScaleX = ns.x;
+  state.normalScaleY = ns.y;
+  state.bumpScale = mat.bumpScale;
+  state.aoMapIntensity = mat.aoMapIntensity;
+  state.lightMapIntensity = mat.lightMapIntensity;
+  state.displacementScale = mat.displacementScale;
+  state.displacementBias = mat.displacementBias;
+  state.envMapIntensity = mat.envMapIntensity;
+  state.envMapRotationX = er.x;
+  state.envMapRotationY = er.y;
+  state.envMapRotationZ = er.z;
+  state.envMapRotationOrder = er.order;
+  state.alphaTest = mat.alphaTest;
+  state.alphaHash = mat.alphaHash;
+  state.alphaToCoverage = mat.alphaToCoverage;
+  state.opacity = mat.opacity;
+  state.side = mat.side;
+  state.shadowSide = mat.shadowSide;
+  state.flatShading = mat.flatShading;
+  state.vertexColors = mat.vertexColors;
+  state.fog = mat.fog;
+  state.toneMapped = mat.toneMapped;
+  state.dithering = mat.dithering;
+  state.wireframe = mat.wireframe;
+  state.depthTest = mat.depthTest;
+  state.depthWrite = mat.depthWrite;
+  state.depthFunc = mat.depthFunc;
+  state.colorWrite = mat.colorWrite;
+  state.blending = mat.blending;
+  state.blendSrc = mat.blendSrc;
+  state.blendDst = mat.blendDst;
+  state.blendEquation = mat.blendEquation;
+  state.polygonOffset = mat.polygonOffset;
+  state.polygonOffsetFactor = mat.polygonOffsetFactor;
+  state.polygonOffsetUnits = mat.polygonOffsetUnits;
+  state.forceSinglePass = mat.forceSinglePass;
+  state.premultipliedAlpha = mat.premultipliedAlpha;
+  state.stencilWrite = mat.stencilWrite;
+  state.stencilFunc = mat.stencilFunc;
+  state.stencilRef = mat.stencilRef;
+  state.stencilWriteMask = mat.stencilWriteMask;
+  state.stencilFuncMask = mat.stencilFuncMask;
+  state.stencilFail = mat.stencilFail;
+  state.stencilZFail = mat.stencilZFail;
+  state.stencilZPass = mat.stencilZPass;
+  state.clipShadows = mat.clipShadows;
+  state.clipIntersection = mat.clipIntersection;
+  state.baseVersion = (state.baseVersion + 1) | 0;
+  state.baseKey = buildStandardMaterialBaseKey(state);
+  return state;
 }
 
 /** Whether `matrix` is an exact identity transform (an unmoved holder at the origin). */
@@ -170,13 +588,20 @@ export function copyMergedGroupKeyOf(
   row: CopyRow,
   firstPass: boolean,
   bothPasses: boolean,
+  matState?: MaterialMergeState,
 ): { key: string; parts: CopyMergedGroupKey } | null {
   if (!isCopyRowMergeEligible(row)) return null;
   const lease = row.poolLease!;
   const material = row.mesh.material as THREE.Material;
+  const state = matState ?? pollMergeMaterial(material, -1);
+  const materialId = materialIdOf(material);
+  const colorMerged = state.eligible;
+  const materialKey = colorMerged ? state.baseKey : `id:${materialId}:${material.uuid}`;
   const parts: CopyMergedGroupKey = {
-    materialId: materialIdOf(material),
+    materialId,
     materialUuid: material.uuid,
+    colorMerged,
+    materialKey,
     layoutKey: lease.chunk.layout.key,
     chunkId: lease.chunk.id,
     worldKey: copyRowWorldKey(row.world, row.sharedWorld),
@@ -189,8 +614,7 @@ export function copyMergedGroupKeyOf(
     renderOrder: row.mesh.renderOrder,
   };
   const key = [
-    parts.materialId,
-    parts.materialUuid,
+    colorMerged ? materialKey : `${parts.materialId}|${parts.materialUuid}`,
     parts.layoutKey,
     parts.chunkId,
     parts.worldKey,
@@ -227,6 +651,8 @@ function buildMergedGeometry(chunk: CopyGeometryChunk): THREE.InstancedBufferGeo
 /** One merged render object shared by every copy row matching {@link CopyMergedGroupKey}. */
 export class CopyMergedGroup {
   readonly geometry: THREE.InstancedBufferGeometry;
+  readonly material: THREE.Material;
+  readonly ownsMaterial: boolean;
   readonly mesh: THREE.Mesh;
   readonly binding: CopyRowBinding = { mode: 0, list: 0, row: null };
   readonly members = new Set<CopyRow>();
@@ -249,7 +675,7 @@ export class CopyMergedGroup {
   constructor(
     readonly key: string,
     readonly keyParts: CopyMergedGroupKey,
-    readonly material: THREE.Material,
+    material: THREE.Material,
     readonly chunk: CopyGeometryChunk,
     world: THREE.Matrix4,
     getPools: () => CopyRowPools | null,
@@ -257,8 +683,19 @@ export class CopyMergedGroup {
   ) {
     this.world = world;
     this.originWorld = keyParts.worldKey === SHARED_ORIGIN_WORLD_KEY;
+    if (keyParts.colorMerged) {
+      const cloned = material.clone() as THREE.MeshStandardMaterial;
+      cloned.color.setRGB(1, 1, 1);
+      cloned.name = material.name !== '' ? `${material.name}:copy-merged` : 'copy-merged-standard';
+      cloned.userData = {};
+      this.material = cloned;
+      this.ownsMaterial = true;
+    } else {
+      this.material = material;
+      this.ownsMaterial = false;
+    }
     this.geometry = buildMergedGeometry(chunk);
-    this.mesh = new THREE.Mesh(this.geometry, material);
+    this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.name = `copy-merged:${keyParts.chunkId}:${keyParts.occlusionRole}`;
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = keyParts.shadowClass !== 'none';
@@ -381,6 +818,7 @@ export class CopyMergedGroup {
     delete this.mesh.userData[INSTANCE_SET_KEY];
     delete this.mesh.userData[FIXED_ORIGIN_WORLD_KEY];
     disposeSharingGeometry(this.geometry, []);
+    if (this.ownsMaterial) this.material.dispose();
   }
 }
 
@@ -390,6 +828,9 @@ interface RowState {
   group: CopyMergedGroup | null;
   eligible: boolean;
   material: THREE.Material | null;
+  matBaseVersion: number;
+  matColorVersion: number;
+  colorMerged: boolean;
   chunk: CopyGeometryChunk | null;
   world: THREE.Matrix4;
   worldIdentity: boolean;
@@ -443,7 +884,12 @@ export class CopyMergedDraws {
     readonly mergedPath: CopyMergedPath,
     private readonly getPassContext?: () => CopyMergedPassContext,
     private readonly getCollectOpts?: () => CopyMergedCollectOptions,
+    private readonly onRowColor?: (row: CopyRow, r: number, g: number, b: number) => void,
   ) {}
+
+  private applyRowColor(row: CopyRow, r: number, g: number, b: number): void {
+    this.onRowColor?.(row, r, g, b);
+  }
 
   /** Number of active merged group render objects. */
   get size(): number {
@@ -654,6 +1100,9 @@ export class CopyMergedDraws {
     const mesh = row.mesh;
     const chunk = row.poolLease?.chunk ?? null;
     const mat = Array.isArray(mesh.material) ? null : mesh.material;
+    const matState = mat !== null ? pollMergeMaterial(mat, stamp) : null;
+    const matBaseVersion = matState?.baseVersion ?? -1;
+    const matColorVersion = matState?.colorVersion ?? -1;
     const ud = mesh.userData;
     const decalLayers = ud[DECAL_LAYERS_KEY] as number | undefined;
     const eligible =
@@ -676,6 +1125,7 @@ export class CopyMergedDraws {
       if (
         prev.eligible === eligible &&
         prev.material === mat &&
+        prev.matBaseVersion === matBaseVersion &&
         prev.chunk === chunk &&
         prev.world === row.world &&
         prev.worldIdentity === worldIdentity &&
@@ -690,6 +1140,10 @@ export class CopyMergedDraws {
         prev.side === side &&
         prev.renderOrder === mesh.renderOrder
       ) {
+        if (prev.colorMerged && matState !== null && prev.matColorVersion !== matColorVersion) {
+          prev.matColorVersion = matColorVersion;
+          this.applyRowColor(row, matState.colorR, matState.colorG, matState.colorB);
+        }
         return true;
       }
     }
@@ -699,6 +1153,9 @@ export class CopyMergedDraws {
         if (prev.group !== null) this.detachFromGroup(row, prev);
         prev.eligible = false;
         prev.material = mat;
+        prev.matBaseVersion = matBaseVersion;
+        prev.matColorVersion = matColorVersion;
+        prev.colorMerged = false;
         prev.chunk = chunk;
         prev.world = row.world;
         prev.worldIdentity = worldIdentity;
@@ -720,6 +1177,9 @@ export class CopyMergedDraws {
         group: null,
         eligible: false,
         material: mat,
+        matBaseVersion,
+        matColorVersion,
+        colorMerged: false,
         chunk,
         world: row.world,
         worldIdentity,
@@ -737,11 +1197,12 @@ export class CopyMergedDraws {
       return false;
     }
 
-    const computed = copyMergedGroupKeyOf(row, first, both);
+    const computed = copyMergedGroupKeyOf(row, first, both, matState ?? undefined);
     if (computed === null) {
       if (prev?.group !== null && prev !== undefined) this.detachFromGroup(row, prev);
       return prev !== undefined;
     }
+    const colorMerged = computed.parts.colorMerged;
     if (prev !== undefined) {
       if (prev.group !== null && prev.key !== computed.key) this.detachFromGroup(row, prev);
       if (prev.group === null) {
@@ -753,6 +1214,9 @@ export class CopyMergedDraws {
       }
       prev.eligible = true;
       prev.material = mat;
+      prev.matBaseVersion = matBaseVersion;
+      prev.matColorVersion = matColorVersion;
+      prev.colorMerged = colorMerged;
       prev.chunk = chunk;
       prev.world = row.world;
       prev.worldIdentity = worldIdentity;
@@ -766,6 +1230,8 @@ export class CopyMergedDraws {
       prev.layersMask = mesh.layers.mask;
       prev.side = side;
       prev.renderOrder = mesh.renderOrder;
+      if (colorMerged && matState !== null) this.applyRowColor(row, matState.colorR, matState.colorG, matState.colorB);
+      else this.applyRowColor(row, 1, 1, 1);
       return true;
     }
 
@@ -778,6 +1244,9 @@ export class CopyMergedDraws {
       group,
       eligible: true,
       material: mat,
+      matBaseVersion,
+      matColorVersion,
+      colorMerged,
       chunk,
       world: row.world,
       worldIdentity,
@@ -792,6 +1261,8 @@ export class CopyMergedDraws {
       side,
       renderOrder: mesh.renderOrder,
     });
+    if (colorMerged && matState !== null) this.applyRowColor(row, matState.colorR, matState.colorG, matState.colorB);
+    else this.applyRowColor(row, 1, 1, 1);
     return false;
   }
 
@@ -930,6 +1401,9 @@ export class CopyMergedDraws {
 
   /** Remove all groups and dispose their wrapper geometries. */
   clear(): void {
+    for (const [row, state] of this.rowState) {
+      if (state.colorMerged) this.applyRowColor(row, 1, 1, 1);
+    }
     for (let i = 0; i < this.groupList.length; i += 1) this.groupList[i]!.dispose();
     this.groupList.length = 0;
     this.firstHideGroups.length = 0;
@@ -973,6 +1447,10 @@ export class CopyMergedDraws {
   }
 
   private detachFromGroup(row: CopyRow, state: RowState): void {
+    if (state.colorMerged) {
+      this.applyRowColor(row, 1, 1, 1);
+      state.colorMerged = false;
+    }
     const group = state.group;
     state.group = null;
     state.key = '';

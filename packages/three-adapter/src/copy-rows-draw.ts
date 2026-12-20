@@ -29,6 +29,9 @@ import {
   COPY_DRAW_STRIDE,
   DRAW_BEND,
   DRAW_CAP,
+  DRAW_COLOR_B,
+  DRAW_COLOR_G,
+  DRAW_COLOR_R,
   DRAW_COPIES_FIRST,
   DRAW_LEVEL,
   DRAW_LIST_BASE,
@@ -47,6 +50,7 @@ import { setCopyBend, setCopyKeep, setCopyRoot } from './node-materials';
 import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
 import type { CopyRowBinding } from './occlusion-instances';
 import type { CopyMergedPath } from './occlusion-instances-rule';
+import { installProjectedDecalSteps, setCopyTintProvider } from './projected-decals';
 
 const TSL: N = TSLTyped;
 
@@ -191,6 +195,19 @@ function rowNodes(builder?: NodeBuilder): { slot: N; v: N[]; fade: N; local: N; 
   return { slot, v, fade: TSL.vec3(fade, gone), local, bend, shrinkReach };
 }
 
+/** Per-row linear RGB tint varying for `first-instance` copy-row colour draws (null on shadows, `per-row`, and other meshes). */
+function copyRowTintNode(builder: NodeBuilder): N | null {
+  if (!buildDrawsCopyRows(builder)) return null;
+  if (mergedPathOf(builder) !== 'first-instance') return null;
+  if ((builder as unknown as { material?: { isShadowPassMaterial?: boolean } | null }).material?.isShadowPassMaterial === true) return null;
+  const obj = (builder as unknown as { object?: THREE.Object3D | null }).object;
+  if (rowOf(obj) === undefined) return null;
+  const rowIdx = rRangeToRow.element(TSL.instanceIndex).toVar();
+  const entryBase = rowIdx.mul(COPY_DRAW_STRIDE).toVar();
+  const dF = (off: number): N => TSL.uintBitsToFloat(rDraws.element(entryBase.add(off)));
+  return TSL.varying(TSL.vec3(dF(DRAW_COLOR_R), dF(DRAW_COLOR_G), dF(DRAW_COLOR_B)), 'tlCopyTint');
+}
+
 /** `v` turned by unit quaternion `q`. */
 const rotate = (q: N, v: N): N => {
   const t = TSL.cross(q.xyz, v).mul(2);
@@ -305,5 +322,7 @@ let installed = false;
 export function installCopyRows(): void {
   if (installed) return;
   installed = true;
+  installProjectedDecalSteps();
+  setCopyTintProvider(copyRowTintNode);
   addRefreshRule('copy-rows', (needs, builder) => (buildDrawsCopyRows(builder as unknown as NodeBuilder) ? refreshOnRowChange(needs) : null));
 }

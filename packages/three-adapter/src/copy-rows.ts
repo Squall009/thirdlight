@@ -250,6 +250,9 @@ export interface CopyRow extends CulledCopies {
   local: THREE.Matrix4;
   bend: number;
   shrinkReach: number;
+  colorR: number;
+  colorG: number;
+  colorB: number;
   /** Geometry draw parameters (overridden by pool placement when pooled). */
   firstIndex: number;
   baseVertex: number;
@@ -562,6 +565,9 @@ export class CopyRowsTable {
         local: m.local !== undefined ? m.local.clone() : new THREE.Matrix4(),
         bend: m.bend ?? 1,
         shrinkReach: m.shrinkReach ?? 0,
+        colorR: 1,
+        colorG: 1,
+        colorB: 1,
         firstIndex,
         baseVertex,
         indexCount,
@@ -1409,6 +1415,17 @@ function makeBuffer(type: 'uint' | 'float', n: number, name: string): StorageBuf
   return a;
 }
 
+/** Update a row's linear RGB tint in the per-draw table (skipped when unchanged). */
+export function setCopyRowColor(drawTable: CopyDrawTable, row: CopyRow, r: number, g: number, b: number): void {
+  if (row.colorR === r && row.colorG === g && row.colorB === b) return;
+  row.colorR = r;
+  row.colorG = g;
+  row.colorB = b;
+  drawTable.writeRowColor(row.tableIndex, r, g, b);
+}
+
+const scratchRowColor: [number, number, number] = [1, 1, 1];
+
 function syncDrawRow(drawTable: CopyDrawTable, r: CopyRow): void {
   const placed = r.copies >= 0 && r.output.base >= 0;
   const base = r.output.base;
@@ -1427,6 +1444,9 @@ function syncDrawRow(drawTable: CopyDrawTable, r: CopyRow): void {
   ) {
     return;
   }
+  scratchRowColor[0] = r.colorR ?? 1;
+  scratchRowColor[1] = r.colorG ?? 1;
+  scratchRowColor[2] = r.colorB ?? 1;
   r.rangeStart = drawTable.writeRow(r.tableIndex, {
     listBase: base,
     cap,
@@ -1437,6 +1457,7 @@ function syncDrawRow(drawTable: CopyDrawTable, r: CopyRow): void {
     local: r.local.elements,
     bend: r.bend,
     shrinkReach: r.shrinkReach,
+    color: scratchRowColor,
     firstIndex: r.firstIndex,
     baseVertex: r.baseVertex,
     indexCount: r.indexCount,

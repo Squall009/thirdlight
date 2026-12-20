@@ -739,6 +739,19 @@ let installed = false;
  * any material wraps a step of its own (node-materials.ts), so those wrap
  * these.
  */
+type CopyTintProvider = (builder: THREE.NodeBuilder) => N | null;
+let copyTintProvider: CopyTintProvider | null = null;
+
+/** Register the provider that supplies a per-row linear RGB tint varying during `setupDiffuseColor`. */
+export function setCopyTintProvider(provider: CopyTintProvider | null): void {
+  copyTintProvider = provider;
+}
+
+/** Per-object linear RGB tint node for the current build's object, or null. */
+export function copyTint(builder: THREE.NodeBuilder): N | null {
+  return copyTintProvider !== null ? copyTintProvider(builder) : null;
+}
+
 export function installProjectedDecalSteps(): void {
   if (installed) return;
   installed = true;
@@ -748,12 +761,24 @@ export function installProjectedDecalSteps(): void {
 
   const diffuse = proto.setupDiffuseColor;
   proto.setupDiffuseColor = function setupDiffuseColorWithDecals(builder) {
+    const isShadow = (this as { isShadowPassMaterial?: boolean }).isShadowPassMaterial === true;
     const light = decalsFor(this, builder);
-    if (light === null) return diffuse.call(this, builder);
+    if (light === null) {
+      const out = diffuse.call(this, builder);
+      if (!isShadow) {
+        const tint = copyTint(builder);
+        if (tint !== null) diffuseColor.rgb.mulAssign(tint);
+      }
+      return out;
+    }
     // First: the blend sits before anything the material's own colour reads (a graph may read the normal).
     const b = evaluate(light.nodesOf(), light.uses);
     blends.set(builder, b);
     const out = diffuse.call(this, builder);
+    if (!isShadow) {
+      const tint = copyTint(builder);
+      if (tint !== null) diffuseColor.rgb.mulAssign(tint);
+    }
     if (b.albedo !== null) diffuseColor.rgb.assign(diffuseColor.rgb.mul(b.albedo.t).add(b.albedo.p));
     return out;
   };

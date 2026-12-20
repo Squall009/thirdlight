@@ -7,9 +7,10 @@
  */
 import * as THREE from 'three';
 import { IndirectStorageBufferAttribute, StorageBufferAttribute } from 'three/webgpu';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { CULLED_COPIES_KEY } from './attribute-instancing';
+import type { CopyDrawTable } from './copy-draw-table';
 import {
   COPY_MERGED_GROUP_KEY,
   CopyMergedDraws,
@@ -20,6 +21,7 @@ import {
 import { CopyRowsTable, type CopyRow, type CopyRowsHost, type CopyRowsShare, type CopyRowsSource } from './copy-rows';
 import { COPY_ROW_KEY, type CopyRowDraw } from './copy-rows-draw';
 import { LodTuning } from './lod-switch';
+import { ROOT_COLOUR_KEY } from './node-materials';
 import { OccludeeRegistry } from './occludees';
 import { NOT_OCCLUDER_KEY } from './occluders';
 import { InstanceOcclusion } from './occlusion-instances';
@@ -28,6 +30,7 @@ import { TwoPassFrame } from './occlusion-passes';
 import { wgslRenderer } from './test-wgsl';
 import { PAINT_STREAM_KEY } from './vertex-paint-draw';
 import { CullView } from './view-cull';
+import { WIND_REACH_KEY } from './wind-reach';
 
 const LAYOUT = {
   stride: 12,
@@ -192,7 +195,7 @@ function build200RowScene(opts: { rowMerge: boolean; lateMode: LateCopies }) {
 
   // 6 groups across 200 rows: counts sum to 200 (40, 40, 30, 30, 30, 30).
   const groupCounts = [40, 40, 30, 30, 30, 30];
-  const groupMaterials = groupCounts.map(() => new THREE.MeshStandardMaterial());
+  const groupMaterials = groupCounts.map((_n, g) => new THREE.MeshStandardMaterial({ roughness: 0.2 + g * 0.12 }));
   const sharedWorld = new THREE.Matrix4();
   const allMeshes: THREE.Mesh[] = [];
   const shares: CopyRowsShare[] = [];
@@ -494,7 +497,7 @@ describe('merged render objects', () => {
     expect(occ.mergedDraws.groupOfObject(mShareB)).toBe(shareGroup);
     expect(occ.mergedDraws.groupOfObject(mOwn1)).not.toBe(shareGroup);
     // Distinct materials sharing a layout share one pool chunk while keeping separate merged geometries.
-    const matC = new THREE.MeshStandardMaterial();
+    const matC = new THREE.MeshStandardMaterial({ roughness: 0.5 });
     const mOtherMat = new THREE.Mesh(makeBoxGeo(5), matC);
     const shareC: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes: [{ mesh: mOtherMat, group: 0, level: 0, near: false, staticAll: true }], world: originA };
     occ.adoptCopies(makeSource({ count: 4, meshes: shareC.meshes as CopyRowsSource['meshes'], share: shareC, world: originA }));
@@ -1032,5 +1035,167 @@ describe('merged render objects', () => {
     expect(hiddenBad).toContain(rowSingle.mesh);
 
     merged.dispose();
+  });
+
+  it('merges plain MeshStandardMaterials differing only in color into one white group with per-row linear tints', () => {
+    const renderer = rendererWithFeature(true);
+    const occ = new InstanceOcclusion(renderer, { drawing: 1, firstPass: () => true }, undefined, undefined, undefined, true);
+    const drawTable = (occ as unknown as { copyRows: { drawTable: CopyDrawTable } }).copyRows.drawTable;
+    const world = new THREE.Matrix4();
+    const camera = new THREE.PerspectiveCamera();
+    const view = makeCullView(camera);
+
+    const sharedTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    const matUntintA = new THREE.MeshStandardMaterial({ color: 0xff0000 });
+    const matUntintB = new THREE.MeshStandardMaterial({ color: 0x0080ff });
+    const matTexA = new THREE.MeshStandardMaterial({ color: 0x80ff00, map: sharedTex });
+    const matTexB = new THREE.MeshStandardMaterial({ color: 0x334455, map: sharedTex });
+
+    const meshes = [matUntintA, matUntintB, matTexA, matTexB].map((mat, i) => new THREE.Mesh(makeBoxGeo(i + 1), mat));
+    const shares = meshes.map((mesh, i) => {
+      const share: CopyRowsShare = {
+        name: `color-${i}`,
+        groups: [{ distances: [0], culls: false }],
+        meshes: [{ mesh, group: 0, level: 0, near: false, staticAll: true }],
+        world,
+      };
+      occ.adoptCopies(makeSource({ count: 2, meshes: share.meshes, share, world }));
+      return share;
+    });
+    const rows = shares.map((s, i) => occ.copySets.sharedRowOf(s, meshes[i]!)!);
+
+    occ.update([], camera, undefined, view);
+
+    // 2 groups: untextured pair + shared-texture pair.
+    expect(occ.mergedDraws.size).toBe(2);
+    const untexGroup = occ.mergedDraws.groupOfObject(meshes[0]!)!;
+    const texGroup = occ.mergedDraws.groupOfObject(meshes[2]!)!;
+    expect(occ.mergedDraws.groupOfObject(meshes[1]!)).toBe(untexGroup);
+    expect(occ.mergedDraws.groupOfObject(meshes[3]!)).toBe(texGroup);
+    expect(texGroup).not.toBe(untexGroup);
+
+    for (const g of [untexGroup, texGroup]) {
+      expect(g.ownsMaterial).toBe(true);
+      expect(g.keyParts.colorMerged).toBe(true);
+      const gm = g.material as THREE.MeshStandardMaterial;
+      expect(gm.color.r).toBe(1);
+      expect(gm.color.g).toBe(1);
+      expect(gm.color.b).toBe(1);
+    }
+
+    const expectedMats = [matUntintA, matUntintB, matTexA, matTexB];
+    rows.forEach((row, i) => {
+      const c = drawTable.readRow(row.tableIndex).color;
+      expect(c[0]).toBeCloseTo(expectedMats[i]!.color.r, 5);
+      expect(c[1]).toBeCloseTo(expectedMats[i]!.color.g, 5);
+      expect(c[2]).toBeCloseTo(expectedMats[i]!.color.b, 5);
+    });
+
+    // Mutating member color updates CopyDrawTable in place without changing group identity.
+    matUntintA.color.setRGB(0.2, 0.4, 0.6);
+    occ.update([], camera, undefined, view);
+    expect(occ.mergedDraws.groupOfObject(meshes[0]!)).toBe(untexGroup);
+    const updated = drawTable.readRow(rows[0]!.tableIndex).color;
+    expect(updated[0]).toBeCloseTo(0.2, 5);
+    expect(updated[1]).toBeCloseTo(0.4, 5);
+    expect(updated[2]).toBeCloseTo(0.6, 5);
+
+    // Mutating roughness moves row out to its own group.
+    matUntintA.roughness = 0.35;
+    occ.update([], camera, undefined, view);
+    expect(occ.mergedDraws.size).toBe(3);
+    expect(occ.mergedDraws.groupOfObject(meshes[0]!)).not.toBe(untexGroup);
+
+    // Mutating map moves row into the textured group.
+    matUntintA.roughness = matTexA.roughness;
+    matUntintA.map = sharedTex;
+    occ.update([], camera, undefined, view);
+    expect(occ.mergedDraws.size).toBe(2);
+    expect(occ.mergedDraws.groupOfObject(meshes[0]!)).toBe(texGroup);
+
+    // Clearing resets row tints back to (1,1,1) and disposes cloned group materials without touching originals or textures.
+    const matDisposeSpy = vi.spyOn(matTexA, 'dispose');
+    const texDisposeSpy = vi.spyOn(sharedTex, 'dispose');
+    const groupDisposeSpy = vi.spyOn(texGroup.material, 'dispose');
+    occ.mergedDraws.clear();
+    expect(groupDisposeSpy).toHaveBeenCalledTimes(1);
+    expect(matDisposeSpy).not.toHaveBeenCalled();
+    expect(texDisposeSpy).not.toHaveBeenCalled();
+    for (const row of rows) {
+      expect(drawTable.readRow(row.tableIndex).color).toEqual([1, 1, 1]);
+    }
+
+    sharedTex.dispose();
+    occ.dispose();
+  });
+
+  it('keeps distinct textures, non-color props, and non-inert userData materials in separate groups with neutral tint', () => {
+    const renderer = rendererWithFeature(true);
+    const occ = new InstanceOcclusion(renderer, { drawing: 1, firstPass: () => true }, undefined, undefined, undefined, true);
+    const drawTable = (occ as unknown as { copyRows: { drawTable: CopyDrawTable } }).copyRows.drawTable;
+    const world = new THREE.Matrix4();
+    const camera = new THREE.PerspectiveCamera();
+    const view = makeCullView(camera);
+
+    const tex1 = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    const tex2 = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+    const matBase = new THREE.MeshStandardMaterial({ color: 0x336699, map: tex1 });
+    const matOtherTex = new THREE.MeshStandardMaterial({ color: 0x336699, map: tex2 });
+    const matRough = new THREE.MeshStandardMaterial({ color: 0x336699, map: tex1, roughness: 0.4 });
+    const matMetal = new THREE.MeshStandardMaterial({ color: 0x336699, map: tex1, metalness: 0.8 });
+    const matEmissive = new THREE.MeshStandardMaterial({ color: 0x336699, map: tex1, emissive: 0x112233 });
+    const matAlpha = new THREE.MeshStandardMaterial({ color: 0x336699, map: tex1, alphaTest: 0.5 });
+    const matWind = new THREE.MeshStandardMaterial({ color: 0x336699, map: tex1 });
+    matWind.userData[WIND_REACH_KEY] = 10;
+    const matRoot = new THREE.MeshStandardMaterial({ color: 0x336699, map: tex1 });
+    matRoot.userData[ROOT_COLOUR_KEY] = true;
+
+    const mats = [matBase, matOtherTex, matRough, matMetal, matEmissive, matAlpha, matWind, matRoot];
+    const meshes = mats.map((mat, i) => new THREE.Mesh(makeBoxGeo(i + 1), mat));
+    const shares = meshes.map((mesh, i) => {
+      const share: CopyRowsShare = {
+        name: `sep-${i}`,
+        groups: [{ distances: [0], culls: false }],
+        meshes: [{ mesh, group: 0, level: 0, near: false, staticAll: true }],
+        world,
+      };
+      occ.adoptCopies(makeSource({ count: 2, meshes: share.meshes, share, world }));
+      return share;
+    });
+    const rows = shares.map((s, i) => occ.copySets.sharedRowOf(s, meshes[i]!)!);
+
+    occ.update([], camera, undefined, view);
+
+    expect(occ.mergedDraws.size).toBe(mats.length);
+    const windGroup = occ.mergedDraws.groupOfObject(meshes[6]!)!;
+    const rootGroup = occ.mergedDraws.groupOfObject(meshes[7]!)!;
+    expect(windGroup.keyParts.colorMerged).toBe(false);
+    expect(windGroup.ownsMaterial).toBe(false);
+    expect(windGroup.material).toBe(matWind);
+    expect(drawTable.readRow(rows[6]!.tableIndex).color).toEqual([1, 1, 1]);
+    expect(rootGroup.keyParts.colorMerged).toBe(false);
+    expect(rootGroup.ownsMaterial).toBe(false);
+    expect(rootGroup.material).toBe(matRoot);
+    expect(drawTable.readRow(rows[7]!.tableIndex).color).toEqual([1, 1, 1]);
+
+    // Detaching a color-merged row resets its tint back to (1,1,1).
+    const bSrc = makeSource({
+      count: 2,
+      meshes: [{ mesh: meshes[0]!, group: 0, level: 0, near: false, staticAll: true }],
+      world,
+    });
+    expect(occ.adoptCopies(bSrc)).toBe(true);
+    const ownRow = occ.copySets.rowOf(bSrc, meshes[0]!)!;
+    occ.update([], camera, undefined, view);
+    expect(drawTable.readRow(ownRow.tableIndex).color[0]).toBeCloseTo(matBase.color.r, 5);
+    const baseStateMap = (occ.mergedDraws as unknown as { rowState: Map<CopyRow, { colorMerged: boolean }> }).rowState;
+    expect(baseStateMap.get(ownRow)?.colorMerged).toBe(true);
+    // Hiding the row detaches it and resets color to (1,1,1).
+    occ.mergedDraws.sync([], { firstPass: () => true, bothPasses: () => false });
+    expect(drawTable.readRow(ownRow.tableIndex).color).toEqual([1, 1, 1]);
+
+    tex1.dispose();
+    tex2.dispose();
+    occ.dispose();
   });
 });

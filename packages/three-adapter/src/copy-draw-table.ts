@@ -19,8 +19,8 @@ import { RangeAllocator, type CopyMergedPath } from './occlusion-instances-rule'
 /** Sentinel stored in `rangeToRow` for places owned by no live row. */
 export const NO_COPY_ROW = 0xffffffff;
 
-/** `u32` words per row entry in the per-draw table buffer (112 bytes). */
-export const COPY_DRAW_STRIDE = 28;
+/** `u32` words per row entry in the per-draw table buffer (128 bytes; word 31 reserved). */
+export const COPY_DRAW_STRIDE = 32;
 /** Field offsets (in `u32` / `f32` words) inside one per-draw table entry. */
 export const DRAW_LIST_BASE = 0;
 export const DRAW_CAP = 1;
@@ -35,6 +35,9 @@ export const DRAW_SHRINK_REACH = 9;
 export const DRAW_LOCAL = 10;
 export const DRAW_FIRST_INDEX = 26;
 export const DRAW_BASE_VERTEX = 27;
+export const DRAW_COLOR_R = 28;
+export const DRAW_COLOR_G = 29;
+export const DRAW_COLOR_B = 30;
 
 /** Entry flag bits stored at {@link DRAW_FLAGS}. */
 export const DRAW_FLAG_PLACED = 1;
@@ -133,6 +136,8 @@ export interface CopyDrawWrite {
   readonly indexed: boolean;
   readonly placed: boolean;
   readonly staticAll: boolean;
+  /** Optional linear RGB tint applied in the colour pass (defaults to `[1, 1, 1]`). */
+  readonly color?: readonly [number, number, number];
 }
 
 /** Decoded snapshot of one per-draw table entry. */
@@ -150,6 +155,7 @@ export interface CopyDrawEntry {
   readonly local: Float32Array;
   readonly firstIndex: number;
   readonly baseVertex: number;
+  readonly color: readonly [number, number, number];
 }
 
 /** Decoded snapshot of one row's static indirect arguments. */
@@ -304,11 +310,31 @@ export class CopyDrawTable {
     if (u[o + DRAW_FIRST_INDEX] !== v) { u[o + DRAW_FIRST_INDEX] = v; spans.mark(o + DRAW_FIRST_INDEX); }
     v = Math.max(0, w.baseVertex) >>> 0;
     if (u[o + DRAW_BASE_VERTEX] !== v) { u[o + DRAW_BASE_VERTEX] = v; spans.mark(o + DRAW_BASE_VERTEX); }
+    v = Math.fround(w.color?.[0] ?? 1);
+    if (f[o + DRAW_COLOR_R] !== v) { f[o + DRAW_COLOR_R] = v; spans.mark(o + DRAW_COLOR_R); }
+    v = Math.fround(w.color?.[1] ?? 1);
+    if (f[o + DRAW_COLOR_G] !== v) { f[o + DRAW_COLOR_G] = v; spans.mark(o + DRAW_COLOR_G); }
+    v = Math.fround(w.color?.[2] ?? 1);
+    if (f[o + DRAW_COLOR_B] !== v) { f[o + DRAW_COLOR_B] = v; spans.mark(o + DRAW_COLOR_B); }
 
     const staticInstances = w.placed && w.staticAll && cap > 0 ? cap : 0;
     const firstInstance = this.mergedPath === 'first-instance' ? rangeStart : 0;
     this.writeStaticArgs(index, w.indexCount, staticInstances, w.firstIndex, w.baseVertex, firstInstance, w.indexed, cap);
     return rangeStart;
+  }
+
+  /** Update only a row's linear RGB tint in the per-draw table. */
+  writeRowColor(index: number, r: number, g: number, b: number): void {
+    if (index < 0 || index >= this.rowCap) return;
+    const o = index * COPY_DRAW_STRIDE;
+    const f = this.drawsF32;
+    const spans = this.drawSpans;
+    const fr = Math.fround(r);
+    const fg = Math.fround(g);
+    const fb = Math.fround(b);
+    if (f[o + DRAW_COLOR_R] !== fr) { f[o + DRAW_COLOR_R] = fr; spans.mark(o + DRAW_COLOR_R); }
+    if (f[o + DRAW_COLOR_G] !== fg) { f[o + DRAW_COLOR_G] = fg; spans.mark(o + DRAW_COLOR_G); }
+    if (f[o + DRAW_COLOR_B] !== fb) { f[o + DRAW_COLOR_B] = fb; spans.mark(o + DRAW_COLOR_B); }
   }
 
   /** Write a row's static indirect argument set, asserting `instanceCount <= cap`. */
@@ -359,6 +385,7 @@ export class CopyDrawTable {
       local,
       firstIndex: u[o + DRAW_FIRST_INDEX]!,
       baseVertex: u[o + DRAW_BASE_VERTEX]!,
+      color: [f[o + DRAW_COLOR_R]!, f[o + DRAW_COLOR_G]!, f[o + DRAW_COLOR_B]!],
     };
   }
 
@@ -434,6 +461,9 @@ export class CopyDrawTable {
     this.drawsU32.fill(0, o, o + COPY_DRAW_STRIDE);
     this.drawsF32[o + DRAW_BEND] = 1;
     for (let i = 0; i < 16; i += 1) this.drawsF32[o + DRAW_LOCAL + i] = IDENTITY_ELEMENTS[i]!;
+    this.drawsF32[o + DRAW_COLOR_R] = 1;
+    this.drawsF32[o + DRAW_COLOR_G] = 1;
+    this.drawsF32[o + DRAW_COLOR_B] = 1;
     this.drawSpans.mark(o, COPY_DRAW_STRIDE);
 
     const s = index * STATIC_ARGS_STRIDE;
