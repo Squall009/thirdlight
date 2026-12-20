@@ -1051,12 +1051,6 @@ export class InstanceOcclusion implements InstanceCullerHost {
         put(o + ROW_FIRST_INSTANCE, 0);
         continue;
       }
-      const g = (d.copy === true ? d.mesh : d.handle.mesh).geometry;
-      const index = g.index;
-      const indexed = d.copy === true ? d.indexed : index !== null;
-      const total = index !== null ? index.count : (g.getAttribute('position')?.count ?? 0);
-      const first = d.copy === true ? d.firstIndex : Math.max(0, g.drawRange.start);
-      const count = d.copy === true ? d.indexCount : Math.max(0, Math.min(total - first, g.drawRange.count));
       if (d.copy === true) {
         put(o, d.base);
         put(o + 1, 0);
@@ -1068,10 +1062,10 @@ export class InstanceOcclusion implements InstanceCullerHost {
             (d.fresh ? FLAG_FRESH : 0) |
             (d.owner ? 0 : FLAG_SHARER) |
             (d.otherOnly ? FLAG_OTHER_ONLY : 0) |
-            (indexed ? 0 : FLAG_NON_INDEXED),
+            (d.indexed ? 0 : FLAG_NON_INDEXED),
         );
-        put(o + 4, count);
-        put(o + 5, first);
+        put(o + 4, d.indexCount);
+        put(o + 5, d.firstIndex);
         put(o + ROW_COPIES, d.copies);
         put(o + ROW_OUTPUT, d.output.index);
         put(o + ROW_SHARERS, d.sharers);
@@ -1079,6 +1073,12 @@ export class InstanceOcclusion implements InstanceCullerHost {
         put(o + ROW_FIRST_INSTANCE, this.mergedPath === 'first-instance' ? d.rangeStart : 0);
         continue;
       }
+      const g = d.handle.mesh.geometry;
+      const index = g.index;
+      const indexed = index !== null;
+      const total = index !== null ? index.count : (g.getAttribute('position')?.count ?? 0);
+      const first = Math.max(0, g.drawRange.start);
+      const count = Math.max(0, Math.min(total - first, g.drawRange.count));
       put(o, d.base);
       put(o + 1, d.n);
       put(o + 2, d.cap);

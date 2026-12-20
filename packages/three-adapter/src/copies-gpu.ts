@@ -1021,6 +1021,15 @@ export class GpuCopySet {
     const allSeen = view.camera === null || side === SphereSide.Inside;
     const allLit = cover === null || Math.sqrt(sx * sx + sy * sy + sz * sz) + sr <= cover.across;
     const noneEnded = end === null || !(end.perScale > 0) || Math.sqrt(sx * sx + sz * sz) + sr <= Math.min(end.max, end.min);
+    let anyListNeedsLit = !staticKeyOnly;
+    if (!anyListNeedsLit) {
+      for (let li = 0; li < this.lists.length; li += 1) {
+        if (this.lists[li]!.reach < Number.POSITIVE_INFINITY) {
+          anyListNeedsLit = true;
+          break;
+        }
+      }
+    }
     // Square roots, not `Math.hypot` (several times slower, and this runs for every block of every set a moving frame).
     for (let b = 0; b < nb; b += 1) {
       const o = b * BLOCK_FLOATS;
@@ -1030,8 +1039,9 @@ export class GpuCopySet {
       const dc = Math.sqrt(across + dy * dy);
       sc.near[b] = Math.max(0, dc - r);
       sc.seen[b] = allSeen || view.side(wx, wy, wz, r) !== SphereSide.Outside ? 1 : 0;
-      sc.lit[b] = allLit || sc.near[b]! <= cover!.across || acrossLight(cover!, wx, wy, wz) - r <= cover!.across ? 1 : 0;
+      sc.lit[b] = !anyListNeedsLit ? 0 : allLit || sc.near[b]! <= cover!.across || acrossLight(cover!, wx, wy, wz) - r <= cover!.across ? 1 : 0;
       sc.ended[b] = !noneEnded && Math.sqrt(across) - r > Math.min(end!.max, Math.max(end!.min, end!.perScale * bl[o + 5]! * ws)) ? 1 : 0;
+      if (rows && sc.seen[b] === 0 && sc.lit[b] === 0) continue;
       if (!perCopy) {
         this.pickBlockLevel(b, dc * toDistance, ws);
         continue;
@@ -1058,14 +1068,15 @@ export class GpuCopySet {
         // copies in its list (a copy the project's hysteresis holds at a coarser level than its distance says). The
         // view needs it only while it sees one of the set's blocks (not past its end, within the list's reach); the
         // shadow cameras (casting draws) only while such a block lies where the key light's maps take casters.
+        const needLit = !staticKeyOnly || list.reach < Number.POSITIVE_INFINITY;
         let anySeen = false;
         let anyLit = false;
         let seenAny = false;
         let litAny = false;
-        for (let b = 0; b < nb && !(anySeen && anyLit); b += 1) {
+        for (let b = 0; b < nb && !(anySeen && (!needLit || anyLit)); b += 1) {
           if (sc.ended[b] === 1 || bl[b * BLOCK_FLOATS + 5]! <= 0 || sc.near[b]! > list.reach) continue;
           const seen = sc.seen[b] === 1;
-          const lit = sc.lit[b] === 1;
+          const lit = needLit && sc.lit[b] === 1;
           seenAny ||= seen;
           litAny ||= lit;
           if ((seen && !anySeen) || (lit && !anyLit)) {

@@ -75,20 +75,41 @@ export function markOccludeeGroup(root: THREE.Object3D): void {
   root.userData[OCCLUDEE_GROUP_KEY] = true;
 }
 
+function pushMarkedVisible(parent: THREE.Object3D, out: THREE.Object3D[]): void {
+  const kids = parent.children;
+  for (let i = 0; i < kids.length; i += 1) {
+    const o = kids[i]!;
+    if (!o.visible) continue;
+    if (o.userData[OCCLUDEE_KIND_KEY] !== undefined && (o as THREE.Mesh).isMesh === true) out.push(o);
+    if (o.children.length > 0) pushMarkedVisible(o, out);
+  }
+}
+
 /** The scene's children and, below each marked group, its visible marked meshes: what the registry follows ({@link OccludeeRegistry.sync}). */
 export function occludeeCandidates(children: readonly THREE.Object3D[], out: THREE.Object3D[]): THREE.Object3D[] {
   out.length = 0;
-  for (const c of children) {
+  for (let i = 0; i < children.length; i += 1) {
+    const c = children[i]!;
     out.push(c);
     if (c.userData[OCCLUDEE_GROUP_KEY] !== true || !c.visible) continue;
-    c.traverseVisible((o) => {
-      if (o !== c && o.userData[OCCLUDEE_KIND_KEY] !== undefined && (o as THREE.Mesh).isMesh === true) out.push(o);
-    });
+    pushMarkedVisible(c, out);
   }
   return out;
 }
 
-const materialsOf = (m: THREE.Mesh): readonly THREE.Material[] => (Array.isArray(m.material) ? m.material : [m.material]);
+function hasTransparentMaterial(m: THREE.Mesh): boolean {
+  const mat = m.material;
+  if (!Array.isArray(mat)) return mat.transparent;
+  for (let i = 0; i < mat.length; i += 1) if (mat[i]!.transparent) return true;
+  return false;
+}
+
+function materialVersionOf(mat: THREE.Mesh['material']): number {
+  if (!Array.isArray(mat)) return mat.version;
+  let sum = 0;
+  for (let i = 0; i < mat.length; i += 1) sum = (sum + mat[i]!.version) | 0;
+  return sum;
+}
 
 /** Whether `m` draws copies of one geometry (three's instanced meshes, or instance attributes). */
 export function isInstancedDraw(m: THREE.Mesh): boolean {
@@ -102,7 +123,7 @@ export function occludeeKindOf(o: THREE.Object3D): OccludeeKind | null {
   const marked = o.userData[OCCLUDEE_KIND_KEY] as OccludeeKind | undefined;
   // Its bounds would not hold what it draws (terrain pages bound their own heights).
   if (marked !== 'terrain' && vertexReachOf(m) === null) return null;
-  if (materialsOf(m).some((x) => x.transparent)) return 'transparent';
+  if (hasTransparentMaterial(m)) return 'transparent';
   if (marked !== undefined) return marked;
   if (o.frustumCulled === false) return null;
   if (mergedMembersOf(m) !== null) return 'merged';
@@ -152,9 +173,22 @@ interface Entry extends Occludee {
 
 const _sphere = new THREE.Sphere();
 
+interface RejectedEntry {
+  material: THREE.Mesh['material'];
+  matVer: number;
+  geometry: THREE.BufferGeometry;
+  frustumCulled: boolean;
+  marked: unknown;
+  standin: boolean;
+  optedOut: boolean;
+  transparent: boolean;
+  hostDrawings: number;
+}
+
 /** The draws in the scene that occlusion culling may leave out of the view. */
 export class OccludeeRegistry {
   private readonly entries = new Map<THREE.Object3D, Entry>();
+  private rejected = new WeakMap<THREE.Object3D, RejectedEntry>();
   private stamp = 0;
   private readonly kinds: Record<OccludeeKind, number> = Object.fromEntries(OCCLUDEE_KINDS.map((k) => [k, 0])) as Record<OccludeeKind, number>;
   private readonly roles: Record<OccluderRole, number> = Object.fromEntries(OCCLUDER_ROLES.map((r) => [r, 0])) as Record<OccluderRole, number>;
@@ -164,28 +198,81 @@ export class OccludeeRegistry {
     this.stamp += 1;
     let changed = false;
     let seen = 0;
-    for (const o of children) {
-      const known = this.entries.get(o);
+    for (let i = 0; i < children.length; i += 1) {
+      const o = children[i]!;
       const m = o as THREE.Mesh;
-      if (known !== undefined && known.material === m.material && known.geometry === m.geometry && known.optedOut === (m.userData[NOT_OCCLUDER_KEY] === true)) {
+      if (m.isMesh !== true) continue;
+      const known = this.entries.get(o);
+      const optedOut = m.userData[NOT_OCCLUDER_KEY] === true;
+      if (known !== undefined && known.material === m.material && known.geometry === m.geometry && known.optedOut === optedOut) {
         known.seen = this.stamp;
         seen += 1;
         continue;
       }
-      const kind = occludeeKindOf(o);
-      if (known !== undefined) {
-        this.kinds[known.kind] -= 1;
-        this.roles[known.role] -= 1;
-        this.entries.delete(o);
+      const mat = m.material;
+      const matVer = materialVersionOf(mat);
+      const geo = m.geometry;
+      const frustumCulled = o.frustumCulled;
+      const marked = o.userData[OCCLUDEE_KIND_KEY];
+      const standin = isOccluderStandin(m);
+      const transparent = hasTransparentMaterial(m);
+      if (known === undefined) {
+        const rej = this.rejected.get(o);
+        if (
+          rej !== undefined &&
+          rej.material === mat &&
+          rej.matVer === matVer &&
+          rej.geometry === geo &&
+          rej.frustumCulled === frustumCulled &&
+          rej.marked === marked &&
+          rej.standin === standin &&
+          rej.optedOut === optedOut &&
+          rej.transparent === transparent &&
+          rej.hostDrawings === hostDrawings
+        ) {
+          continue;
+        }
+        const kind = occludeeKindOf(o);
+        if (kind === null) {
+          if (rej !== undefined) {
+            rej.material = mat;
+            rej.matVer = matVer;
+            rej.geometry = geo;
+            rej.frustumCulled = frustumCulled;
+            rej.marked = marked;
+            rej.standin = standin;
+            rej.optedOut = optedOut;
+            rej.transparent = transparent;
+            rej.hostDrawings = hostDrawings;
+          } else {
+            this.rejected.set(o, { material: mat, matVer, geometry: geo, frustumCulled, marked, standin, optedOut, transparent, hostDrawings });
+          }
+          continue;
+        }
+        this.rejected.delete(o);
+        const role = occluderRoleOfDraw(m, kind);
+        this.entries.set(o, { object: m, kind, role, material: mat, geometry: geo, optedOut, seen: this.stamp });
+        this.kinds[kind] += 1;
+        this.roles[role] += 1;
+        seen += 1;
         changed = true;
+        continue;
       }
-      if (kind === null) continue;
+      const kind = occludeeKindOf(o);
+      this.kinds[known.kind] -= 1;
+      this.roles[known.role] -= 1;
+      this.entries.delete(o);
+      changed = true;
+      if (kind === null) {
+        this.rejected.set(o, { material: mat, matVer, geometry: geo, frustumCulled, marked, standin, optedOut, transparent, hostDrawings });
+        continue;
+      }
+      this.rejected.delete(o);
       const role = occluderRoleOfDraw(m, kind);
-      this.entries.set(o, { object: m, kind, role, material: m.material, geometry: m.geometry, optedOut: m.userData[NOT_OCCLUDER_KEY] === true, seen: this.stamp });
+      this.entries.set(o, { object: m, kind, role, material: mat, geometry: geo, optedOut, seen: this.stamp });
       this.kinds[kind] += 1;
       this.roles[role] += 1;
       seen += 1;
-      changed = true;
     }
     // Some left the scene: drop them.
     if (seen < this.entries.size) {
@@ -226,6 +313,7 @@ export class OccludeeRegistry {
 
   clear(): void {
     this.entries.clear();
+    this.rejected = new WeakMap();
     for (const k of OCCLUDEE_KINDS) this.kinds[k] = 0;
     for (const r of OCCLUDER_ROLES) this.roles[r] = 0;
   }

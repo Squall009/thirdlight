@@ -10,7 +10,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { occludeeClassOf } from '@thirdlight/runtime';
 import { type OcclusionCulling } from '@thirdlight/project-model';
 
-import { markOccludee, markOccludeeGroup, occludeeCandidates, occludeeFactsOf, occludeeKindOf, OccludeeRegistry, occludeeWorldBounds } from './occludees';
+import { markHostDrawing, markOccludee, markOccludeeGroup, occludeeCandidates, occludeeFactsOf, occludeeKindOf, OccludeeRegistry, occludeeWorldBounds } from './occludees';
 import { OCCLUSION_NO_PATH_PROBLEM, OCCLUSION_SWITCH_KEY, OcclusionCuller, occlusionFromUrl, occlusionPyramidFromUrl, type OcclusionSwitch } from './occlusion';
 import { createQualityControl } from './quality-control';
 import { createRenderControl } from './render-control';
@@ -333,5 +333,76 @@ describe('occlusion culler', () => {
     expect(h.c.path()).toBe('hiz');
     renderControl.set({ occlusionCulling: 'off' }, 'project');
     expect(h.c.path()).toBe('off');
+  });
+
+  it('caches rejected non-occludee meshes and invalidates on frustumCulled, material swap, transparent toggle, markHostDrawing, and clear', () => {
+    const reg = new OccludeeRegistry();
+    const sky = box();
+    sky.frustumCulled = false;
+    const matOpaque = new THREE.MeshBasicMaterial({ transparent: false });
+    const matTrans = new THREE.MeshBasicMaterial({ transparent: true });
+    const parent = new THREE.Group();
+    const hosted = box();
+    parent.add(hosted);
+
+    // Non-meshes are skipped and frustumCulled=false mesh is rejected once.
+    const light = new THREE.PointLight();
+    expect(reg.sync([light, sky])).toBe(false);
+    expect(reg.size).toBe(0);
+    expect(reg.sync([light, sky])).toBe(false);
+
+    // Changing frustumCulled reclassifies the cached rejected mesh.
+    sky.frustumCulled = true;
+    expect(reg.sync([sky])).toBe(true);
+    expect(reg.get(sky)?.kind).toBe('single');
+
+    // Swapping to an unculled transparent material transitions back to rejected (none when marked off) — test frustumCulled false -> transparent material swap.
+    sky.frustumCulled = false;
+    sky.material = matTrans;
+    reg.clear();
+    expect(reg.sync([sky])).toBe(true);
+    expect(reg.get(sky)?.kind).toBe('transparent');
+
+    // Skinned mesh with no reach is rejected; toggling frustumCulled or swapping material / transparent invalidates rejection cache cleanly.
+    const rej = box();
+    rej.frustumCulled = false;
+    rej.material = matOpaque;
+    reg.clear();
+    expect(reg.sync([rej])).toBe(false);
+    expect(reg.size).toBe(0);
+    matOpaque.transparent = true;
+    expect(reg.sync([rej])).toBe(true);
+    expect(reg.get(rej)?.kind).toBe('transparent');
+
+    // markHostDrawing invalidates a previously accepted/rejected mesh below the marked root.
+    reg.clear();
+    expect(reg.sync([hosted])).toBe(true);
+    expect(reg.size).toBe(1);
+    markHostDrawing(parent);
+    reg.clear();
+    const rechecked = box();
+    rechecked.frustumCulled = false;
+    const hostWrap = new THREE.Group();
+    hostWrap.add(rechecked);
+    expect(reg.sync([rechecked])).toBe(false);
+    markHostDrawing(hostWrap);
+    rechecked.frustumCulled = true;
+    expect(reg.sync([rechecked])).toBe(false);
+    expect(reg.get(rechecked)).toBeUndefined();
+
+    // occludeeCandidates recurses into visible marked groups only and skips invisible subtrees.
+    const group = new THREE.Group();
+    markOccludeeGroup(group);
+    const visLeaf = box();
+    markOccludee(visLeaf, 'blocks');
+    const hiddenBranch = new THREE.Group();
+    hiddenBranch.visible = false;
+    const hiddenLeaf = box();
+    markOccludee(hiddenLeaf, 'blocks');
+    hiddenBranch.add(hiddenLeaf);
+    group.add(visLeaf, hiddenBranch);
+    const out: THREE.Object3D[] = [];
+    occludeeCandidates([group], out);
+    expect(out).toEqual([group, visLeaf]);
   });
 });

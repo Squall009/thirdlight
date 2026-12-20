@@ -388,4 +388,33 @@ describe('instance sets in the cached static shadow map', () => {
     void sharedA;
     s.dispose();
   });
+
+  it('skips lit work on static-key-only non-near lists while keeping static casts and near-shadow lists active', () => {
+    const s = stage({ statics: true });
+    // Place sets at z=-12 inside view frustum at deg=0 and inside shadowCover (halfExtent=60).
+    const staticSet = s.add(scattered(0, -12, 4, 41));
+    const nearSet = s.add(scattered(0, -10, 4, 42), { shadowDistance: 40 });
+    for (const m of nearSet.nearShadows) m.castShadow = true;
+    for (let i = 0; i < 40; i += 1) s.frame(0, false);
+
+    // Visible in view when facing them (nView > 0 even though non-near nCand is skipped).
+    expect(staticSet.drawMeshes.some((m) => m.visible)).toBe(true);
+    expect(nearSet.nearShadows.some((m) => m.visible)).toBe(true);
+
+    // Turn 180 deg so sets are offscreen: static non-near draws hide (nCand = 0), near shadow draws stay visible (reach < Infinity).
+    s.frame(180, false);
+    expect(staticSet.drawMeshes.every((m) => !m.visible)).toBe(true);
+    expect(nearSet.drawMeshes.every((m) => !m.visible)).toBe(true);
+    expect(nearSet.nearShadows.some((m) => m.visible)).toBe(true);
+
+    // Static shadow redraw still draws staticSet (nAll > 0 for staticAll).
+    s.revision.bump();
+    const fStatic = s.frame(180, false);
+    expect(fStatic.draws.static.some((d) => d.mesh.parent === staticSet.group && d.instances > 0)).toBe(true);
+
+    // Enabling local shadows restores nCand for offscreen non-near static sets.
+    s.frame(180, true);
+    expect(staticSet.drawMeshes.some((m) => m.visible)).toBe(true);
+    s.dispose();
+  });
 });
