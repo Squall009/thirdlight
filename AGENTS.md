@@ -93,6 +93,9 @@ Thirdlight is a self-hosted browser game editor and engine built on three.js, be
 - What the owner must decide goes on one short page per sub-phase: at most five decisions, each with a
   before/after picture and what they would notice in a game. Everything else is a default the agent chose and
   logged.
+- Owner summaries stay in plain language: when summarizing work, status, or results to the owner, do not
+  include file names, file paths, or internal code/function/symbol names unless the owner asks for them.
+  Explain what changed and what the player will see or feel in plain, easy-to-digest words.
 - At the start of each phase, check for a newer three.js release, but never update on your own. Read that
   version's release notes and assess its impact against `docs/three-upgrade-checklist.md` (the private three
   APIs the engine hooks): what changes, which hooks and pixels it touches, what it would fix. Record the
