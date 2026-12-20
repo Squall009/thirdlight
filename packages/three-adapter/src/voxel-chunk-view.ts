@@ -99,6 +99,7 @@ import { geometryBytes } from './voxel-medium-geometry';
 import { markOccludee, markOccludeeGroup } from './occludees';
 import { markOwnMatrices } from './scene-matrices';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
+import { markStaticDraw } from './static-draws';
 import { FULL_PATH, PHASE_CELLS, VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelGridRenderer, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
 import type { FarLooks } from './voxel-far-palette';
 import { heldDraw } from './quality-programs';
@@ -750,6 +751,7 @@ export class VoxelChunkView {
       // Culled whole on the GPU (a row of occlusion culling's table) like any other draw of the scene.
       markOccludee(mesh, 'single');
       mesh.matrixAutoUpdate = false;
+      markStaticDraw(mesh, true);
       mesh.castShadow = mesh.receiveShadow = this.shadows;
       castStatic(this.statics, mesh);
       mesh.userData[VOXEL_CHUNK_KEY] = key;
@@ -852,6 +854,7 @@ export class VoxelChunkView {
     const mesh = new THREE.Mesh(geo, (this.caster ??= casterMaterial()));
     mesh.name = 'voxel shadow caster';
     mesh.matrixAutoUpdate = false;
+    markStaticDraw(mesh, true);
     mesh.layers.set(OFF_VIEW_LAYER);
     mesh.castShadow = true;
     mesh.receiveShadow = false;
@@ -1005,6 +1008,7 @@ export class VoxelChunkView {
     markOccludee(mesh, 'single');
     mesh.name = `voxel-seam ${seamId(level, nx, ny, nz, face)}`;
     mesh.matrixAutoUpdate = false;
+    markStaticDraw(mesh, true);
     mesh.userData[SEE_THROUGH_ROOM_DRAW_KEY] = true;
     if (this.decalLayers !== undefined) mesh.userData[DECAL_LAYERS_KEY] = this.decalLayers;
     const key = chunkKey(this.grid, nx, ny, nz);

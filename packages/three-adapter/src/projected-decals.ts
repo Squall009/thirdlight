@@ -55,6 +55,7 @@ import { DECAL_HASH, DECAL_ROW_TEXELS, DECAL_TEXTURE_WIDTH } from './decal-index
 import type { N } from './effects-tsl';
 import { isLit } from './local-lights';
 import { MaterialVariants, renderCallOf } from './material-variant';
+import { NO_FIXED_NODES_KEY } from './observer-refresh';
 import { untransformedTexture } from './texel-texture-node';
 import { decalDrawOf } from './mesh-decals';
 import { freshTexture as fresh } from './region-texture';
@@ -525,7 +526,7 @@ const variants = new MaterialVariants();
  * copied from the material once per render call `call` (-1: now).
  */
 export function decalVariant(material: THREE.Material, decals: ProjectedDecals, call = -1): THREE.Material {
-  return variants.find(material, decals.id, decals.generation, call) ?? variants.make(material, decals.id, decals.generation, { [VARIANT_DECALS]: decals }, `|tlDecals=${decals.id}:${decals.generation}`, call);
+  return variants.find(material, decals.id, decals.generation, call) ?? variants.make(material, decals.id, decals.generation, { [VARIANT_DECALS]: decals, [NO_FIXED_NODES_KEY]: true }, `|tlDecals=${decals.id}:${decals.generation}`, call);
 }
 
 /**

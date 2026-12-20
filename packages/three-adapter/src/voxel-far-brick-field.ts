@@ -58,6 +58,8 @@ export class FarBrickTextures {
   private readonly invSide = uniform(new THREE.Vector3(1, 1, 1));
   /** The page store's pages along each axis (a page is a node's brick table, `pageSide` texels a side). */
   readonly pageDims = uniform(new THREE.Vector3(1, 1, 1));
+  /** Monotonic counter bumped whenever any atlas texture reference is replaced. */
+  version = 0;
   private readonly pageSide: number;
 
   constructor(stores: FarBrickStores) {
@@ -73,20 +75,25 @@ export class FarBrickTextures {
     stores.distance.onTexture = (tex) => {
       (this.distance as unknown as { value: THREE.Texture }).value = tex;
       this.sides(tex);
+      this.version += 1;
     };
     stores.colours.onTexture = (tex) => {
       (this.colours as unknown as { value: THREE.Texture }).value = tex;
       (this.looks as unknown as { value: THREE.Texture }).value = tex;
+      this.version += 1;
     };
     stores.glows.onTexture = (tex) => {
       (this.glows as unknown as { value: THREE.Texture }).value = tex;
+      this.version += 1;
     };
     stores.pages.onTexture = (tex) => {
       (this.pages as unknown as { value: THREE.Texture }).value = tex;
       this.pageSizes(tex);
+      this.version += 1;
     };
     stores.pageBounds.onTexture = (tex) => {
       (this.pageBounds as unknown as { value: THREE.Texture }).value = tex;
+      this.version += 1;
     };
   }
 

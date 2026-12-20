@@ -11,11 +11,16 @@ import { describe, expect, it } from 'vitest';
 import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 
 import { createAttributeInstancedMesh, installAttributeInstancing } from './attribute-instancing';
+import { cameraRelative, cameraRelativeModelView } from './camera-relative';
 import { buildGpuCopySet, type GpuCopySetOptions } from './copies-gpu';
 import { installMotionVectors, MOTION_TARGET } from './motion-vectors';
+import { NO_FIXED_NODES_KEY } from './observer-refresh';
+import { decalVariant, DECAL_LAYERS_KEY, ProjectedDecals } from './projected-decals';
 import { SKIN_DRAW_KEY } from './skin-draw';
 import { SkinPalettes } from './skin-palettes';
-import { FIXED_ORIGIN_WORLD_KEY, staticDrawsFrame } from './static-draws';
+import { FIXED_ORIGIN_WORLD_KEY, markFixedNodes, refreshStaticDraw, staticDrawsFrame } from './static-draws';
+import { VoxelPieceTint } from './voxel-piece-tint';
+import { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, VOXEL_SURFACE_KEY } from './voxel-surface';
 import type { ModelInstance } from './visual';
 
 const { FULL } = RenderObjectRefreshType;
@@ -479,5 +484,293 @@ describe('static set draws', () => {
     expect(obs.needsRefresh(ro, { renderer: otherRenderer, renderId: 11 })).toBe(RenderObjectRefreshType.SHARED);
     ro.geometry.getAttribute('position').needsUpdate = true;
     expect(obs.needsRefresh(ro, { renderer: otherRenderer, renderId: 12 })).toBe(FULL);
+  });
+
+  it('keeps VoxelSurface static chunks at NONE on camera moves and no-op updates, refreshing once on real edits and scoping reliefFocus to relief meshes', () => {
+    installMotionVectors();
+    const { SHARED, NONE } = RenderObjectRefreshType;
+    const surface = createVoxelSurface(
+      { cellMetres: 0.5, side: 34, border: 1, materialBits: 12, wetnessMax: 7, readDepthCells: 0.1 },
+      { look: () => ({ colour: 0x808080, pattern: 0 }), blendMetres: 0.25, relief: true },
+    );
+    const scene = new THREE.Scene();
+    const sun = new THREE.DirectionalLight();
+    sun.castShadow = true;
+    const lightsNode = new LightsNode().setLights([sun]);
+    const canvas = {};
+    const renderer = { getMRT: () => null, getRenderTarget: () => null, getOutputRenderTarget: () => null, getCanvasTarget: () => canvas };
+    const context = { width: 64, height: 64 };
+    const attributes = { disposeVersion: 0, has: () => true };
+
+    const plainGeo = new THREE.BoxGeometry(1, 1, 1);
+    const plainMesh = new THREE.Mesh(plainGeo, surface.material);
+    plainMesh.static = true;
+    plainMesh.userData[VOXEL_SURFACE_KEY] = surface.objectValues();
+    scene.add(plainMesh);
+
+    const siblingMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), surface.material);
+    siblingMesh.static = true;
+    siblingMesh.userData[VOXEL_SURFACE_KEY] = surface.objectValues();
+    scene.add(siblingMesh);
+
+    const reliefGeo = new THREE.BoxGeometry(1, 1, 1);
+    reliefGeo.setAttribute(VOXEL_CREASE_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(reliefGeo.getAttribute('position').count), 1));
+    const reliefMesh = new THREE.Mesh(reliefGeo, surface.material);
+    reliefMesh.static = true;
+    reliefMesh.userData[VOXEL_SURFACE_KEY] = surface.objectValues();
+    scene.add(reliefMesh);
+    scene.updateMatrixWorld(true);
+
+    const builder = { material: surface.material, object: plainMesh, geometry: plainGeo, context: { modelViewMatrix: cameraRelativeModelView } };
+    const observer = (surface.material as unknown as { setupObserver(b: object): Observer & { hasNode?: boolean } }).setupObserver(builder);
+    expect(observer.hasNode).toBe(false);
+
+    const roOf = (mesh: THREE.Mesh) => ({
+      object: mesh,
+      material: surface.material,
+      geometry: mesh.geometry,
+      lightsNode,
+      bundle: null,
+      scene,
+      context,
+      renderer,
+      _geometries: { attributes },
+      getVertexBuffers: () => [],
+      getIndex: () => null,
+    });
+    const draws = [roOf(plainMesh), roOf(siblingMesh), roOf(reliefMesh)];
+    let renderId = 0;
+    const pass = (): number[] => {
+      staticDrawsFrame(renderer);
+      renderId += 1;
+      return draws.map((ro) => observer.needsRefresh(ro, { renderer, renderId }));
+    };
+
+    // First draw initializes all three meshes; steady frames give SHARED on first draw of renderId, NONE on siblings.
+    expect(pass()).toEqual([FULL, FULL, FULL]);
+    expect(pass()).toEqual([SHARED, NONE, NONE]);
+    expect(pass()).toEqual([SHARED, NONE, NONE]);
+
+    // No-op setCoverReach / setBlendMetres / setRelief trigger no FULL refreshes.
+    surface.setBlendMetres(0.25);
+    surface.setCoverReach(1e9);
+    surface.setRelief({ n: 4 });
+    expect(pass()).toEqual([SHARED, NONE, NONE]);
+
+    // Slot edit refreshes only the edited chunk.
+    (siblingMesh.userData[VOXEL_SURFACE_KEY] as { slot: THREE.Vector4 }).slot.set(1, 2, 3, -1);
+    expect(pass()).toEqual([SHARED, FULL, NONE]);
+    expect(pass()).toEqual([SHARED, NONE, NONE]);
+
+    // DECAL_LAYERS_KEY change refreshes only that chunk.
+    plainMesh.userData[DECAL_LAYERS_KEY] = 2;
+    expect(pass()).toEqual([FULL, NONE, NONE]);
+    expect(pass()).toEqual([SHARED, NONE, NONE]);
+
+    // Matrix rebase refreshes only the moved chunk.
+    plainMesh.position.x += 16;
+    scene.updateMatrixWorld(true);
+    expect(pass()).toEqual([FULL, NONE, NONE]);
+    expect(pass()).toEqual([SHARED, NONE, NONE]);
+
+    // Relief focus move refreshes only meshes carrying VOXEL_CREASE_ATTRIBUTE.
+    surface.setRelief({ focus: new THREE.Vector3(10, 0, 0) });
+    expect(pass()).toEqual([SHARED, NONE, FULL]);
+    expect(pass()).toEqual([SHARED, NONE, NONE]);
+
+    // Table upload (setLooks), grids.onTexture, setBlendMetres, and setCoverReach refresh all chunks once.
+    surface.setLooks(() => ({ colour: 0x404040, pattern: 1 }));
+    expect(pass()).toEqual([FULL, FULL, FULL]);
+    expect(pass()).toEqual([SHARED, NONE, NONE]);
+
+    surface.grids.onTexture?.(surface.grids.texture);
+    expect(pass()).toEqual([FULL, FULL, FULL]);
+    expect(pass()).toEqual([SHARED, NONE, NONE]);
+
+    surface.setBlendMetres(0.4);
+    expect(pass()).toEqual([FULL, FULL, FULL]);
+    expect(pass()).toEqual([SHARED, NONE, NONE]);
+
+    surface.setCoverReach(80);
+    expect(pass()).toEqual([FULL, FULL, FULL]);
+    expect(pass()).toEqual([SHARED, NONE, NONE]);
+
+    surface.dispose();
+  });
+
+  it('tracks VoxelPieceTint end/table changes and refuses FIXED_NODES_KEY hasNode clearing with unsupported builder context hooks', () => {
+    installMotionVectors();
+    const { SHARED, NONE } = RenderObjectRefreshType;
+    let tableVer = 1;
+    const tint = new VoxelPieceTint(() => TSL.vec3(1, 1, 1), () => tableVer);
+    const base = new MeshStandardNodeMaterial();
+    const mat = tint.of(base);
+    expect(mat).not.toBe(base);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+    mesh.static = true;
+    const scene = new THREE.Scene();
+    scene.add(mesh);
+    scene.updateMatrixWorld(true);
+    const lightsNode = new LightsNode();
+    const canvas = {};
+    const renderer = { getMRT: () => null, getRenderTarget: () => null, getOutputRenderTarget: () => null, getCanvasTarget: () => canvas };
+    const context = { width: 64, height: 64 };
+    const attributes = { disposeVersion: 0, has: () => true };
+    const ro = { object: mesh, material: mat, geometry: mesh.geometry, lightsNode, bundle: null, scene, context, renderer, _geometries: { attributes }, getVertexBuffers: () => [], getIndex: () => null };
+    const obs = (mat as unknown as { setupObserver(b: object): Observer & { hasNode?: boolean } }).setupObserver({ material: mat, object: mesh, geometry: mesh.geometry, context: { modelViewMatrix: cameraRelativeModelView } });
+    expect(obs.hasNode).toBe(false);
+
+    staticDrawsFrame(renderer);
+    expect(obs.needsRefresh(ro, { renderer, renderId: 1 })).toBe(FULL);
+    staticDrawsFrame(renderer);
+    tint.setEnd(1e9, 0);
+    expect(obs.needsRefresh(ro, { renderer, renderId: 2 })).toBe(SHARED);
+    expect(obs.needsRefresh(ro, { renderer, renderId: 2 })).toBe(NONE);
+    tint.setEnd(120, 0.25);
+    staticDrawsFrame(renderer);
+    expect(obs.needsRefresh(ro, { renderer, renderId: 3 })).toBe(FULL);
+    staticDrawsFrame(renderer);
+    tint.setEnd(120, 0.25);
+    expect(obs.needsRefresh(ro, { renderer, renderId: 4 })).toBe(SHARED);
+    tableVer = 2;
+    staticDrawsFrame(renderer);
+    expect(obs.needsRefresh(ro, { renderer, renderId: 5 })).toBe(FULL);
+    tint.dispose();
+
+    // Unsupported context hooks must keep observer.hasNode = true even when FIXED_NODES_KEY is set.
+    const tracker = { changed: () => false };
+    const custom = cameraRelative(new MeshStandardNodeMaterial());
+    markFixedNodes(custom, tracker);
+    const badContexts: Array<Record<string, unknown>> = [
+      { modelViewMatrix: TSL.uniform(new THREE.Matrix4()) },
+      { modelNormalViewMatrix: TSL.uniform(new THREE.Matrix3()) },
+      { getAO: () => TSL.float(1) },
+      { getShadow: () => TSL.float(1) },
+      { getGI: () => TSL.vec3(0) },
+    ];
+    for (const ctx of badContexts) {
+      const badObs = (custom as unknown as { setupObserver(b: object): Observer & { hasNode?: boolean } }).setupObserver({ material: custom, object: mesh, geometry: mesh.geometry, context: ctx });
+      expect(badObs.hasNode).toBe(true);
+    }
+    const okObs = (custom as unknown as { setupObserver(b: object): Observer & { hasNode?: boolean } }).setupObserver({ material: custom, object: mesh, geometry: mesh.geometry, context: { modelViewMatrix: cameraRelativeModelView } });
+    expect(okObs.hasNode).toBe(false);
+  });
+
+  it('tracks FIXED_NODES_KEY on non-static meshes and opts NO_FIXED_NODES_KEY / decalVariant out of hasNode clearing', () => {
+    installMotionVectors();
+    const { SHARED, NONE } = RenderObjectRefreshType;
+    const layout = { cellMetres: 0.5, side: 34, border: 1, materialBits: 12, wetnessMax: 7, readDepthCells: 0.1 };
+    const surface = createVoxelSurface(layout, {
+      blendMetres: 0.25,
+      look: () => ({ colour: 0x808080, pattern: 0 }),
+    });
+    const scene = new THREE.Scene();
+    const lightsNode = new LightsNode();
+    const canvas = {};
+    const mrt = { has: (name: string) => name === MOTION_TARGET };
+    const renderer = {
+      getMRT: () => null,
+      getRenderTarget: () => null,
+      getOutputRenderTarget: () => null,
+      getCanvasTarget: () => canvas,
+    };
+    const context = { width: 64, height: 64 };
+    const attributes = { disposeVersion: 0, has: () => true };
+
+    const warmMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), surface.material);
+    warmMesh.name = 'voxel warm colour';
+    warmMesh.static = false;
+    warmMesh.userData[VOXEL_SURFACE_KEY] = surface.objectValues();
+    scene.add(warmMesh);
+    scene.updateMatrixWorld(true);
+
+    const builder = { material: surface.material, object: warmMesh, geometry: warmMesh.geometry, context: { modelViewMatrix: cameraRelativeModelView } };
+    const observer = (surface.material as unknown as { setupObserver(b: object): Observer & { hasNode?: boolean } }).setupObserver(builder);
+    expect(observer.hasNode).toBe(false);
+
+    const ro = {
+      object: warmMesh,
+      material: surface.material,
+      geometry: warmMesh.geometry,
+      lightsNode,
+      bundle: null,
+      scene,
+      context,
+      renderer,
+      _geometries: { attributes },
+      getVertexBuffers: () => [],
+      getIndex: () => null,
+    };
+    let renderId = 0;
+    const pass = (): number => {
+      staticDrawsFrame(renderer);
+      renderId += 1;
+      return observer.needsRefresh(ro, { renderer, renderId });
+    };
+
+    // First draw initializes; steady frames settle.
+    expect(pass()).toBe(FULL);
+    expect(pass()).toBe(SHARED);
+    expect(observer.needsRefresh(ro, { renderer, renderId })).toBe(NONE);
+
+    // Grid texture swap must refresh the non-static warm mesh once, then settle.
+    surface.grids.onTexture?.(surface.grids.texture);
+    expect(pass()).toBe(FULL);
+    expect(pass()).toBe(SHARED);
+
+    // Material pool texture swap must refresh the non-static warm mesh once, then settle.
+    const arr = new THREE.DataArrayTexture(new Uint8Array(4 * 4 * 4), 4, 4, 1);
+    surface.setTextures({ quarter: arr }, () => null);
+    expect(pass()).toBe(FULL);
+    expect(pass()).toBe(SHARED);
+    arr.dispose();
+
+    // Under a motion target, a tracked change on a non-static FIXED_NODES_KEY draw returns FULL and owes one follow-up FULL.
+    const motionRenderer = { getMRT: () => mrt };
+    let v = 1;
+    const mat = cameraRelative(new MeshStandardNodeMaterial());
+    markFixedNodes(mat, {
+      changed(_obj, state) {
+        if (state.length === 1 && state[0] === v) return false;
+        state[0] = v;
+        state.length = 1;
+        return true;
+      },
+    });
+    const dynMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+    dynMesh.static = false;
+    dynMesh.updateMatrixWorld(true);
+    const dynRo = { object: dynMesh, camera: new THREE.PerspectiveCamera(), material: mat, geometry: dynMesh.geometry, lightsNode, bundle: null, scene, context, renderer: motionRenderer };
+    const wrapped = refreshStaticDraw(() => NONE);
+    expect(wrapped(dynRo, { renderer: motionRenderer, renderId: 1 })).toBe(NONE);
+    v = 2;
+    expect(wrapped(dynRo, { renderer: motionRenderer, renderId: 2 })).toBe(FULL);
+    expect(wrapped(dynRo, { renderer: motionRenderer, renderId: 3 })).toBe(FULL);
+    expect(wrapped(dynRo, { renderer: motionRenderer, renderId: 4 })).toBe(NONE);
+    // Flipping static false -> true preserves fixedState and reports a change immediately.
+    v = 3;
+    dynMesh.static = true;
+    expect(wrapped(dynRo, { renderer: motionRenderer, renderId: 5 })).toBe(FULL);
+    expect(wrapped(dynRo, { renderer: motionRenderer, renderId: 6 })).toBe(FULL);
+    expect(wrapped(dynRo, { renderer: motionRenderer, renderId: 7 })).toBe(NONE);
+    // Flipping static true -> false preserves fixedState and reports a change immediately.
+    v = 4;
+    dynMesh.static = false;
+    expect(wrapped(dynRo, { renderer: motionRenderer, renderId: 8 })).toBe(FULL);
+    expect(wrapped(dynRo, { renderer: motionRenderer, renderId: 9 })).toBe(FULL);
+    expect(wrapped(dynRo, { renderer: motionRenderer, renderId: 10 })).toBe(NONE);
+
+    const decals = new ProjectedDecals();
+    const variant = decalVariant(surface.material, decals);
+    expect((variant as unknown as Record<string, unknown>)[NO_FIXED_NODES_KEY]).toBe(true);
+    const variantObs = (variant as unknown as { setupObserver(b: object): Observer & { hasNode?: boolean } }).setupObserver({
+      material: variant,
+      object: warmMesh,
+      geometry: warmMesh.geometry,
+      context: { modelViewMatrix: cameraRelativeModelView },
+    });
+    expect(variantObs.hasNode).toBe(true);
+    decals.dispose();
+    surface.dispose();
   });
 });

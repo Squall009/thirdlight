@@ -23,8 +23,10 @@ import * as THREE from 'three';
 import { RenderObjectRefreshType, type NodeBuilder } from 'three/webgpu';
 
 import { MOTION_TARGET } from './motion-vectors';
-import { addRefreshRule, type NeedsRefresh, type RefreshDraw } from './observer-refresh';
+import { addRefreshRule, FIXED_NODES_KEY, type FixedNodesTracker, type NeedsRefresh, type RefreshDraw } from './observer-refresh';
 import { pageSearch } from './renderer-factory';
+
+export { FIXED_NODES_KEY, type FixedNodesTracker };
 
 /** The page flag that leaves set draws to three's own compare (`?setStatic=off`: a diagnostic comparison). */
 export const SET_STATIC_URL_PARAM = 'setStatic';
@@ -47,6 +49,7 @@ export function markStaticDraw(mesh: THREE.Object3D, on: boolean): void {
 
 const staticScopes: Array<(builder: NodeBuilder, material: THREE.Material) => boolean> = [];
 let staticRuleInstalled = false;
+let fixedNodesScopeInstalled = false;
 
 /** Register a build predicate whose observers are wrapped by {@link refreshStaticDraw}. */
 export function addStaticDrawScope(predicate: (builder: NodeBuilder, material: THREE.Material) => boolean): void {
@@ -59,6 +62,14 @@ export function addStaticDrawScope(predicate: (builder: NodeBuilder, material: T
     }
     return null;
   });
+}
+
+/** Marks `material` as a static node material tracked by `tracker`, installing the static-draws scope once. */
+export function markFixedNodes(material: THREE.Material, tracker: FixedNodesTracker): void {
+  material.userData[FIXED_NODES_KEY] = tracker;
+  if (fixedNodesScopeInstalled) return;
+  fixedNodesScopeInstalled = true;
+  addStaticDrawScope((_builder, m) => m.userData[FIXED_NODES_KEY] !== undefined);
 }
 
 /** What the rule reads of a render object beyond {@link RefreshDraw} (three's `RenderObject` fields, all public). */
@@ -752,11 +763,21 @@ interface Drawn {
   environment: number;
   width: number;
   height: number;
+  /** Tracked custom node state for `FIXED_NODES_KEY` materials (null: none). */
+  fixedState: unknown[] | null;
+  /** One more full refresh is owed (a change under a motion target). */
+  again: boolean;
+}
+
+/** What a non-static draw with a `FIXED_NODES_KEY` material was last refreshed with. */
+interface NonStaticFixed {
+  readonly fixedState: unknown[];
   /** One more full refresh is owed (a change under a motion target). */
   again: boolean;
 }
 
 const drawn = new WeakMap<object, Drawn>();
+const nonStaticFixed = new WeakMap<object, NonStaticFixed>();
 
 /** The draw against its record (brought up to date): true when something three no longer compares changed. */
 function changedSince(rec: Drawn, d: StaticDraw, renderer: object, renderId: number): boolean {
@@ -805,21 +826,58 @@ function changedSince(rec: Drawn, d: StaticDraw, renderer: object, renderId: num
     rec.height = d.context.height;
     changed = true;
   }
+  const fixedTracker = d.material.userData[FIXED_NODES_KEY] as FixedNodesTracker | undefined;
+  if (fixedTracker !== undefined) {
+    if (rec.fixedState === null) rec.fixedState = [];
+    if (fixedTracker.changed(d.object, rec.fixedState)) changed = true;
+  } else if (rec.fixedState !== null) {
+    rec.fixedState = null;
+    changed = true;
+  }
   return changed;
 }
 
 /**
  * The `static-draws` refresh rule for a build of set draws: three's answer, or a full refresh when a static draw's
  * world, material values, geometry buffers, lights' shadow maps, environment or target size changed since its last
- * pass (and in its next pass too under a motion target). A draw not static keeps three's answer.
+ * pass (and in its next pass too under a motion target). A non-static draw keeps three's answer, except when its
+ * material carries `FIXED_NODES_KEY`, in which case its `FixedNodesTracker` is still checked (because the shared
+ * observer clears `hasNode` for all meshes wearing that material).
  */
 export function refreshStaticDraw(base: NeedsRefresh): NeedsRefresh {
   const FULL = RenderObjectRefreshType.FULL;
   return (renderObject, frame) => {
     const refresh = base(renderObject, frame);
-    if (renderObject.object.static !== true) return refresh;
     const d = renderObject as StaticDraw;
     const f = frame as DrawFrame;
+    if (d.object.static !== true) {
+      const fixedTracker = d.material.userData[FIXED_NODES_KEY] as FixedNodesTracker | undefined;
+      if (fixedTracker === undefined) return refresh;
+      let rec = nonStaticFixed.get(renderObject);
+      if (rec === undefined) {
+        const prior = drawn.get(renderObject);
+        if (prior !== undefined) {
+          drawn.delete(renderObject);
+          if (prior.fixedState !== null) {
+            const fixedState = prior.fixedState;
+            const changed = fixedTracker.changed(d.object, fixedState);
+            const owed = prior.again;
+            const again = changed && refresh !== FULL && f.renderer.getMRT()?.has(MOTION_TARGET) === true;
+            nonStaticFixed.set(renderObject, { fixedState, again });
+            return changed || owed ? FULL : refresh;
+          }
+        }
+        const fixedState: unknown[] = [];
+        fixedTracker.changed(d.object, fixedState);
+        nonStaticFixed.set(renderObject, { fixedState, again: false });
+        return refresh;
+      }
+      const owed = rec.again;
+      rec.again = false;
+      const changed = fixedTracker.changed(d.object, rec.fixedState);
+      if (changed && refresh !== FULL && f.renderer.getMRT()?.has(MOTION_TARGET) === true) rec.again = true;
+      return changed || owed ? FULL : refresh;
+    }
     let rec = drawn.get(renderObject);
     if (rec === undefined) {
       const material = materialLookOf(d.material);
@@ -828,9 +886,27 @@ export function refreshStaticDraw(base: NeedsRefresh): NeedsRefresh {
         d.object.userData[FIXED_ORIGIN_WORLD_KEY] === true &&
         !d.object.matrixAutoUpdate &&
         !d.object.matrixWorldAutoUpdate;
-      rec = { world: Float64Array.from(d.object.matrixWorld.elements), fixedOrigin, material, materialStamp: material.stamp, geometry, geometryStamp: geometry.stamp, lights: lightsStamp(d.lightsNode, f.renderId), environment: environmentStamp(d.scene, f.renderId), width: d.context.width, height: d.context.height, again: false };
+      const fixedTracker = d.material.userData[FIXED_NODES_KEY] as FixedNodesTracker | undefined;
+      let fixedState: unknown[] | null = null;
+      let changed = false;
+      let owed = false;
+      let again = false;
+      if (fixedTracker !== undefined) {
+        const prior = nonStaticFixed.get(renderObject);
+        if (prior !== undefined) {
+          nonStaticFixed.delete(renderObject);
+          fixedState = prior.fixedState;
+          owed = prior.again;
+          changed = fixedTracker.changed(d.object, fixedState);
+          if (changed && refresh !== FULL && f.renderer.getMRT()?.has(MOTION_TARGET) === true) again = true;
+        } else {
+          fixedState = [];
+          fixedTracker.changed(d.object, fixedState);
+        }
+      }
+      rec = { world: Float64Array.from(d.object.matrixWorld.elements), fixedOrigin, material, materialStamp: material.stamp, geometry, geometryStamp: geometry.stamp, lights: lightsStamp(d.lightsNode, f.renderId), environment: environmentStamp(d.scene, f.renderId), width: d.context.width, height: d.context.height, fixedState, again };
       drawn.set(renderObject, rec);
-      return refresh;
+      return changed || owed ? FULL : refresh;
     }
     const owed = rec.again;
     rec.again = false;

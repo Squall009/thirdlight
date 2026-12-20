@@ -44,6 +44,7 @@ import { bakeFarBrick, bakeFarBrickGlow, bakeFineFarBrick, farBrickOctant, BRICK
 
 import { culledCopyVec4, culledDepthAt } from './attribute-instancing';
 import { cameraRelative, cameraRelativeModelView } from './camera-relative';
+import { markFixedNodes } from './static-draws';
 import type { N } from './effects-tsl';
 import { entryFace, entryFaceCode, INSIDE_FACE_CODE, type FarBrickTextures } from './voxel-far-brick-field';
 import { farClipPosition, farFragmentDepth, type FarCover } from './voxel-far-common';
@@ -382,6 +383,19 @@ export class FarBrickMaterial {
     m.side = THREE.BackSide;
     // Its vertices stay inside each node's box (the culler's): the box's own corners, placed by the instance.
     declareVertexReach(m, () => 0);
+    if (output === 'visibility') {
+      markFixedNodes(m, {
+        changed(_obj, state) {
+          const tv = textures.version;
+          const cv = cover.version;
+          if (state.length === 2 && state[0] === tv && state[1] === cv) return false;
+          state[0] = tv;
+          state[1] = cv;
+          state.length = 2;
+          return true;
+        },
+      });
+    }
     this.material = m;
     const pagesNode = textures.pages;
     const pageBoundsNode = textures.pageBounds;

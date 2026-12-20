@@ -20,6 +20,7 @@
  */
 import * as THREE from 'three';
 import { CULLABLE_COPIES_KEY, CULLED_COPIES_ATTRIBUTE, INSTANCE_CULLER_KEY, INSTANCE_MATRIX_ATTRIBUTE, INSTANCE_MATRIX_FLOATS, installAttributeInstancing, type CullableCopies, type InstanceCullerHost, type InstanceIndirect, type InstanceViewDraw } from './attribute-instancing';
+import { markStaticDraw } from './static-draws';
 import { PIECE_DATA_FLOATS, PIECE_RIDER_FLOATS } from './voxel-trim-u';
 
 /** The copy float the culled marker views (never read through it: the marker only names the build). */
@@ -96,6 +97,7 @@ export class PieceDraw implements CullableCopies {
     this.view = { version: 0, count: 0, drawn: this.drawn, order: identityOrder(capacity), spheres: this.world };
     this.mesh = new THREE.Mesh(g, material);
     this.mesh.matrixAutoUpdate = false;
+    markStaticDraw(this.mesh, true);
     this.mesh.userData[CULLABLE_COPIES_KEY] = this;
     // A plain mesh would test its geometry once at the group's place: each copy is tested as an instanced mesh's is.
     this.mesh.raycast = (raycaster, hits) => this.raycast(raycaster, hits);

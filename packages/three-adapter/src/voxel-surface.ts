@@ -145,6 +145,8 @@ import { seamBlendMetres, type BlendCell } from './voxel-surface-blend';
 import { heightBlend, WET_DARKEN, WET_WATER_ROUGHNESS, wetLook } from './voxel-surface-wetness';
 import { STEADY_SHAPE_KEY } from './shadow-casters';
 import { VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
+import { DECAL_LAYERS_KEY } from './projected-decals';
+import { markFixedNodes, type FixedNodesTracker } from './static-draws';
 
 const TSL: N = TSLTyped;
 const { Fn, attribute, clamp, faceDirection, float, floor, int, ivec2, ivec3, log2, max, min, mix, mod, modelWorldMatrix, normalLocal, normalView, positionGeometry, positionLocal, positionView, positionWorld, property, select, smoothstep, sqrt, texture, transformNormalToView, uniform, varying, vec2, vec3, vec4 } = TSL;
@@ -1079,6 +1081,140 @@ function flatColourProgram(ctx: BlendInputs, look: (m: N, block: number) => N, m
   return m;
 }
 
+/** Tracks the custom node inputs read by a voxel surface draw without allocating per check. */
+function makeSurfaceFixedTracker(
+  table: VoxelMaterialTable,
+  getSurfaceStamp: () => number,
+  getReliefStamp: () => number,
+): FixedNodesTracker {
+  return {
+    changed(object, state) {
+      const s = object.userData[VOXEL_SURFACE_KEY] as VoxelSurfaceObject | undefined;
+      const slot = s?.slot;
+      const geo = (object as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+      const hasCrease = geo !== undefined && geo.getAttribute(VOXEL_CREASE_ATTRIBUTE) !== undefined;
+      const s0 = getSurfaceStamp();
+      const s1 = table.version;
+      const s2 = object.userData[DECAL_LAYERS_KEY];
+      const s3 = slot !== undefined ? slot.x : 0;
+      const s4 = slot !== undefined ? slot.y : 0;
+      const s5 = slot !== undefined ? slot.z : 0;
+      const s6 = slot !== undefined ? slot.w : -1;
+      const s7 = s !== undefined ? s.cellMetres : 0;
+      const s8 = hasCrease ? getReliefStamp() : 0;
+      if (
+        state.length === 10 &&
+        state[0] === s0 &&
+        state[1] === s1 &&
+        state[2] === s2 &&
+        state[3] === s3 &&
+        state[4] === s4 &&
+        state[5] === s5 &&
+        state[6] === s6 &&
+        state[7] === s7 &&
+        state[8] === s8 &&
+        state[9] === s
+      ) {
+        return false;
+      }
+      state[0] = s0;
+      state[1] = s1;
+      state[2] = s2;
+      state[3] = s3;
+      state[4] = s4;
+      state[5] = s5;
+      state[6] = s6;
+      state[7] = s7;
+      state[8] = s8;
+      state[9] = s;
+      state.length = 10;
+      return true;
+    },
+  };
+}
+
+interface ReliefUniforms {
+  readonly reliefN: N;
+  readonly displaceU: N;
+  readonly bumpU: N;
+  readonly fadeStartU: N;
+  readonly fadeEndU: N;
+  readonly reliefFocus: THREE.Vector3;
+}
+
+/** Updates relief uniforms only when values differ; returns bitmask (1: relief changed, 2: bump changed). */
+function applyReliefSettings(u: ReliefUniforms, r: VoxelReliefSettings): number {
+  let flags = 0;
+  if (r.n !== undefined && u.reliefN.value !== r.n) {
+    u.reliefN.value = r.n;
+    flags |= 1;
+  }
+  if (r.displace !== undefined) {
+    const d = r.displace ? 1 : 0;
+    if (u.displaceU.value !== d) {
+      u.displaceU.value = d;
+      flags |= 1;
+    }
+  }
+  if (r.bump !== undefined) {
+    const b = r.bump ? 1 : 0;
+    if (u.bumpU.value !== b) {
+      u.bumpU.value = b;
+      flags |= 2;
+    }
+  }
+  if (r.focus !== undefined && !u.reliefFocus.equals(r.focus)) {
+    u.reliefFocus.copy(r.focus);
+    flags |= 1;
+  }
+  if (r.fadeStartM !== undefined && u.fadeStartU.value !== r.fadeStartM) {
+    u.fadeStartU.value = r.fadeStartM;
+    flags |= 1;
+  }
+  if (r.fadeEndM !== undefined) {
+    const e = Math.max(r.fadeEndM, (r.fadeStartM ?? (u.fadeStartU.value as number)) + 1e-3);
+    if (u.fadeEndU.value !== e) {
+      u.fadeEndU.value = e;
+      flags |= 1;
+    }
+  }
+  return flags;
+}
+
+function applySurfaceTextures(
+  arrayNodes: Record<VoxelArrayId, N>,
+  neutral: Record<VoxelArrayId, THREE.Texture>,
+  tdata: Float32Array,
+  ids: number,
+  table: VoxelMaterialTable,
+  heightEdgeU: N,
+  arrays: VoxelSurfaceTextureArrays | null,
+  values: (material: number) => VoxelSlotValues | null,
+  materials: readonly number[] | null,
+): { readonly materials: number; readonly entries: number; readonly uploaded: boolean } {
+  bindArrays(arrayNodes, neutral, arrays);
+  const widthOf = (id: VoxelArrayId): number | undefined => (arrays?.[id]?.image as { width?: number } | undefined)?.width;
+  const quarterWidth = widthOf('quarter');
+  // The full slots' edge (the quarter albedo's times four before any full array is made).
+  const edge = VOXEL_TEXTURE_MAPS.map(widthOf).find((w) => w !== undefined) ?? (quarterWidth === undefined ? undefined : quarterWidth * 2 ** VOXEL_QUARTER_LEVELS);
+  heightEdgeU.value = edge ?? 1;
+  let lo = ids;
+  let hi = 0;
+  let n = 0;
+  const write = (m: number): void => {
+    if (m < 1 || m >= ids) return;
+    writeSlotValues(tdata, m, values(m), arrays);
+    lo = Math.min(lo, m);
+    hi = Math.max(hi, m);
+    n++;
+  };
+  if (materials === null) for (let m = 1; m < ids; m++) write(m);
+  else for (const m of materials) write(m);
+  const ranges = lo <= hi ? slotValueRanges(lo, hi) : [];
+  if (ranges.length > 0) table.upload(ranges);
+  return { materials: n, entries: ranges.reduce((e, [a, b]) => e + b - a, 0), uploaded: ranges.length > 0 };
+}
+
 /** The surface material over a set of shader grids. */
 export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfaceOptions): VoxelSurface {
   const grids = new VoxelShaderGrids(layout);
@@ -1101,6 +1237,8 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   let tableUploads = 0;
   let tableMs = 0;
   let slotWrites = { materials: 0, entries: 0 };
+  let surfaceStamp = 0;
+  let reliefStamp = 0;
   // The relief test heights: the debug program's only heights (the texture sets carry theirs in the albedos' A).
   const heights = opts.heights === undefined || textured || opts.shading === 'flat' ? null : fresh(reliefHeightTexture(opts.heights.layers, opts.heights.size));
   const patterns = textured ? null : patternTexture();
@@ -1124,6 +1262,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   const gridNode = texelTexture3D(grids.texture);
   grids.onTexture = (tex) => {
     (gridNode as unknown as { value: THREE.Texture }).value = tex;
+    surfaceStamp += 1;
   };
   const slotOf = (o: THREE.Object3D): VoxelSurfaceObject | undefined => o.userData[VOXEL_SURFACE_KEY] as VoxelSurfaceObject | undefined;
   const slotU = uniform(new THREE.Vector4(0, 0, 0, -1));
@@ -1166,6 +1305,10 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   // flat colours from the table, never the white of an untextured copy.
   const fallback = flatColourProgram(blendCtx, look, matMask);
   material.userData[TEXTURE_UNIT_FALLBACK_KEY] = fallback;
+  const fixedTracker = makeSurfaceFixedTracker(table, () => surfaceStamp, () => reliefStamp);
+  markFixedNodes(material, fixedTracker);
+  markFixedNodes(fallback, fixedTracker);
+  const reliefUniforms: ReliefUniforms = { reliefN, displaceU, bumpU, fadeStartU, fadeEndU, reliefFocus };
 
   /** Builds the surface's program for a draw's path into `material` (every path reads the same grids, table and arrays). */
   const program = (material: THREE.MeshStandardNodeMaterial, path: VoxelSurfacePath): void => {
@@ -1374,7 +1517,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     }
     return m;
   };
-  const pieceTint = new VoxelPieceTint((m) => look(m, 0).rgb);
+  const pieceTint = new VoxelPieceTint((m) => look(m, 0).rgb, () => table.version);
   return {
     material,
     materialFor,
@@ -1384,9 +1527,16 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     },
     grids,
     setCoverTints: (tints) => void ((r) => r !== null && table.upload([r]))(coverTint.write(table.data, tints)),
-    setCoverReach: (m) => void (coverTint.worldReach.value = m),
+    setCoverReach(m) {
+      if (coverTint.worldReach.value === m) return;
+      coverTint.worldReach.value = m;
+      surfaceStamp += 1;
+    },
     setBlendMetres(m) {
-      blendM.value = Math.max(0, m);
+      const v = Math.max(0, m);
+      if (blendM.value === v) return;
+      blendM.value = v;
+      surfaceStamp += 1;
     },
     get blendMetres() {
       return blendM.value as number;
@@ -1415,44 +1565,21 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     },
     setTextures(arrays, values, materials = null) {
       if (arrayNodes === null || neutral === null) return;
-      bindArrays(arrayNodes, neutral, arrays);
-      const widthOf = (id: VoxelArrayId): number | undefined => (arrays?.[id]?.image as { width?: number } | undefined)?.width;
-      const quarterWidth = widthOf('quarter');
-      // The full slots' edge (the quarter albedo's times four before any full array is made).
-      const edge = VOXEL_TEXTURE_MAPS.map(widthOf).find((w) => w !== undefined) ?? (quarterWidth === undefined ? undefined : quarterWidth * 2 ** VOXEL_QUARTER_LEVELS);
-      heightEdgeU.value = edge ?? 1;
-      let lo = ids;
-      let hi = 0;
-      let n = 0;
-      const write = (m: number): void => {
-        if (m < 1 || m >= ids) return;
-        writeSlotValues(tdata, m, values(m), arrays);
-        lo = Math.min(lo, m);
-        hi = Math.max(hi, m);
-        n++;
-      };
-      if (materials === null) for (let m = 1; m < ids; m++) write(m);
-      else for (const m of materials) write(m);
+      const res = applySurfaceTextures(arrayNodes, neutral, tdata, ids, table, heightEdgeU, arrays, values, materials);
       // The pool's arrays stream by distance on their own: none is handed to the page's texture streamer.
       bound = [];
       mapTextures();
-      const ranges = lo <= hi ? slotValueRanges(lo, hi) : [];
-      if (ranges.length > 0) {
-        table.upload(ranges);
-        tableUploads++;
-      }
-      slotWrites = { materials: n, entries: ranges.reduce((e, [a, b]) => e + b - a, 0) };
+      if (res.uploaded) tableUploads++;
+      slotWrites = { materials: res.materials, entries: res.entries };
+      surfaceStamp += 1;
     },
     get slotWrites() {
       return slotWrites;
     },
     setRelief(r) {
-      if (r.n !== undefined) reliefN.value = r.n;
-      if (r.displace !== undefined) displaceU.value = r.displace ? 1 : 0;
-      if (r.bump !== undefined) bumpU.value = r.bump ? 1 : 0;
-      if (r.focus !== undefined) reliefFocus.copy(r.focus);
-      if (r.fadeStartM !== undefined) fadeStartU.value = r.fadeStartM;
-      if (r.fadeEndM !== undefined) fadeEndU.value = Math.max(r.fadeEndM, (r.fadeStartM ?? (fadeStartU.value as number)) + 1e-3);
+      const flags = applyReliefSettings(reliefUniforms, r);
+      if ((flags & 1) !== 0) reliefStamp += 1;
+      if ((flags & 2) !== 0) surfaceStamp += 1;
     },
     setCracks(layers, materialLayer) {
       table.setCracks(layers);

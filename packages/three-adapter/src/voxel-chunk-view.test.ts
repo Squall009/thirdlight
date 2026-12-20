@@ -56,7 +56,7 @@ import {
 
 import { VoxelChunkView, voxelStandInLook, voxelSurfaceGeometry } from './voxel-chunk-view';
 import { applyChunkDrawBatch, VoxelBatchStage } from './voxel-batch-stage';
-import { cameraRelativeModelView } from './camera-relative';
+import { evalCameraRelativeModelView32 } from './camera-relative';
 import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
 import { observerOf, wgslOf, wgslRenderer } from './test-wgsl';
 import { createVoxelSurface, VOXEL_SURFACE_KEY, type VoxelGridRenderer, type VoxelSurfaceObject } from './voxel-surface';
@@ -647,9 +647,9 @@ describe('the voxel chunk view', () => {
     for (const mesh of [surface, piece]) {
       const vertex = wgslOf(r, scene, mesh).split('@fragment')[0]!;
       expect(vertex).not.toMatch(/cameraViewMatrix \* object\./);
-      expect(vertex).toMatch(/modelViewMatrix = object\.nodeUniform\d+;/);
-      // Refreshed at every draw (the matrix follows a moving camera), the plain piece material too.
-      expect((observerOf(r, scene, mesh) as unknown as { hasNode: boolean }).hasNode).toBe(true);
+      expect(vertex).toMatch(/modelViewMatrix = mat4x4<f32>\(/);
+      // Fixed-node static materials clear hasNode so they skip per-draw FULL refreshes while keeping GPU 48-bit model-view.
+      expect((observerOf(r, scene, mesh) as unknown as { hasNode: boolean }).hasNode).toBe(false);
       expect(vertex).toMatch(/v_positionView = \( modelViewMatrix \* vec4<f32>\( (varyings\.)?positionLocal, 1\.0 \) \)\.xyz/);
     }
     const f = Math.fround;
@@ -670,9 +670,7 @@ describe('the voxel chunk view', () => {
     const pos = surface.geometry.getAttribute('position');
     let worst = 0;
     let worstGpu = 0;
-    const update = (cameraRelativeModelView as unknown as { update(frame: { object: THREE.Object3D; camera: THREE.Camera }): void }).update;
-    update.call(cameraRelativeModelView, { object: surface, camera });
-    const mv = (cameraRelativeModelView.value as THREE.Matrix4).elements;
+    const mv = evalCameraRelativeModelView32(camera, surface);
     // What three's node materials do by default: both matrices rounded to 32 bits and multiplied on the GPU.
     const gpu = mul32(camera.matrixWorldInverse.elements, surface.matrixWorld.elements);
     for (let i = 0; i < pos.count; i += 7) {
@@ -685,9 +683,19 @@ describe('the voxel chunk view', () => {
     // Within a few 32-bit steps of a 10 m position (~1 µm); the default way is off by a large part of a millimetre.
     expect(worst).toBeLessThan(1e-5);
     expect(worstGpu).toBeGreaterThan(1e-4);
+    // Straddling a power-of-two boundary (8191.999 vs 8192.001) keeps sub-micrometre precision.
+    const boundaryCam = camera.clone();
+    boundaryCam.position.set(8191.999, 0, 0);
+    boundaryCam.rotation.set(0, 0, 0);
+    boundaryCam.updateMatrixWorld(true);
+    const boundaryObj = new THREE.Object3D();
+    boundaryObj.position.set(8192.001, 0, 0);
+    boundaryObj.updateMatrixWorld(true);
+    const bmv = evalCameraRelativeModelView32(boundaryCam, boundaryObj);
+    const bExact = boundaryCam.worldToLocal(boundaryObj.localToWorld(new THREE.Vector3(0, 0, 0)));
+    expect(apply32(bmv, new THREE.Vector3(0, 0, 0)).distanceTo(bExact)).toBeLessThan(1e-6);
     // The pieces' instances apply first (to the local position), so their matrix is the same kind.
-    update.call(cameraRelativeModelView, { object: piece, camera });
-    const pv = (cameraRelativeModelView.value as THREE.Matrix4).elements;
+    const pv = evalCameraRelativeModelView32(camera, piece);
     expect(Math.hypot(pv[12]!, pv[13]!, pv[14]!)).toBeLessThan(30);
   });
 

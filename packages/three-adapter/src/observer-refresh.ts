@@ -17,6 +17,19 @@
  */
 import type * as THREE from 'three';
 import { NodeMaterial, type NodeBuilder } from 'three/webgpu';
+import { cameraRelativeModelView } from './camera-relative';
+
+/** `material.userData[FIXED_NODES_KEY]`: static node material whose custom node inputs are tracked per draw. */
+export const FIXED_NODES_KEY = '__tlFixedNodes';
+
+/** Own marker on a material variant that opts out of `FIXED_NODES_KEY` clearing `observer.hasNode`. */
+export const NO_FIXED_NODES_KEY = '_tlNoFixedNodes';
+
+/** Tracks custom node inputs for a static node material's draw. */
+export interface FixedNodesTracker {
+  /** Returns true (and updates `state`) when any tracked custom node input for `object` changed since the last refresh. */
+  changed(object: THREE.Object3D, state: unknown[]): boolean;
+}
 
 /** What an observer's `needsRefresh` is asked about: one render object (an object drawn by a camera). */
 export interface RefreshDraw {
@@ -63,6 +76,23 @@ function isPlainShadowMaterial(material: THREE.Material, builder: NodeBuilder): 
   return true;
 }
 
+function isFixedNodeMaterial(material: THREE.Material, builder: NodeBuilder): boolean {
+  if ((material as unknown as Record<string, unknown>)[NO_FIXED_NODES_KEY] === true) return false;
+  if (material.userData[FIXED_NODES_KEY] === undefined) return false;
+  const ctx = (builder as unknown as { context?: Record<string, unknown> }).context;
+  if (
+    ctx !== undefined &&
+    ((ctx['modelViewMatrix'] && ctx['modelViewMatrix'] !== cameraRelativeModelView) ||
+      ctx['modelNormalViewMatrix'] ||
+      ctx['getAO'] ||
+      ctx['getShadow'] ||
+      ctx['getGI'])
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function hookObserver(): boolean {
   if (hooked !== null) return hooked;
   const proto = NodeMaterial.prototype as unknown as { setupObserver?: (this: THREE.Material, builder: NodeBuilder) => unknown };
@@ -72,7 +102,7 @@ function hookObserver(): boolean {
   proto.setupObserver = function setupObserverWithRules(builder) {
     const observer = observe.call(this, builder) as { hasNode?: boolean; needsRefresh?: NeedsRefresh } | null;
     if (observer === null || typeof observer !== 'object' || typeof observer.needsRefresh !== 'function') return observer;
-    if (observer.hasNode === true && isPlainShadowMaterial(this, builder)) observer.hasNode = false;
+    if (observer.hasNode === true && (isPlainShadowMaterial(this, builder) || isFixedNodeMaterial(this, builder))) observer.hasNode = false;
     let needs: NeedsRefresh = observer.needsRefresh.bind(observer);
     let wrapped = false;
     for (const rule of rules) {

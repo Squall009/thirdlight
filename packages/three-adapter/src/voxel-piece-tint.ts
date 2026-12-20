@@ -22,6 +22,8 @@ import { endBandGone } from '@thirdlight/shared';
 import { andMask, ditherKeep } from './dither-fade';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
+import { DECAL_LAYERS_KEY } from './projected-decals';
+import { markFixedNodes, type FixedNodesTracker } from './static-draws';
 import { pieceMaterialOf } from './voxel-trim-u';
 
 const TSL: N = TSLTyped;
@@ -36,14 +38,35 @@ export class VoxelPieceTint {
   /** Where the pieces end (metres from the eye across the ground) and the share of it they thin over. */
   private readonly endM: N = uniform(NO_PIECES_END_M);
   private readonly share: N = uniform(0);
+  private version = 0;
+  private readonly fixedTracker: FixedNodesTracker;
 
   /** `colour`: material `m`'s (an int node) linear colour in the surface's table. */
-  constructor(private readonly colour: (m: N) => N) {}
+  constructor(
+    private readonly colour: (m: N) => N,
+    private readonly tableVersion: () => number = () => 0,
+  ) {
+    this.fixedTracker = {
+      changed: (object, state) => {
+        const v0 = this.version;
+        const v1 = this.tableVersion();
+        const v2 = object.userData[DECAL_LAYERS_KEY];
+        if (state.length === 3 && state[0] === v0 && state[1] === v1 && state[2] === v2) return false;
+        state[0] = v0;
+        state[1] = v1;
+        state[2] = v2;
+        state.length = 3;
+        return true;
+      },
+    };
+  }
 
   /** The pieces end at `endM` from the eye, thinning over its last `share` (the world's resolved pieces' end and band). */
   setEnd(endM: number, share: number): void {
+    if (this.endM.value === endM && this.share.value === share) return;
     this.endM.value = endM;
     this.share.value = share;
+    this.version += 1;
   }
 
   /** The end and band share as set (diagnostics, tests). */
@@ -56,6 +79,7 @@ export class VoxelPieceTint {
     let t = this.made.get(m);
     if (t === undefined) {
       t = tinted(m, this.colour, ditherKeep(piecesGone(this.endM, this.share)));
+      if (t !== m) markFixedNodes(t, this.fixedTracker);
       this.made.set(m, t);
     }
     return t;

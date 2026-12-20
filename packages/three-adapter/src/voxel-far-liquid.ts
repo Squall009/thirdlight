@@ -39,6 +39,7 @@ import * as TSLTyped from 'three/tsl';
 import { FAR_LIQUID_DEPTH_STEP_M, FAR_LIQUID_HEIGHT_STEPS, FAR_LIQUID_RECT_FIELDS, mipNodeKey, VOXEL_SIZE_M, type ChunkGrid, type FarNodeDraw, type FloatingOrigin, type MipNode } from '@thirdlight/voxel';
 import { cameraRelative } from './camera-relative';
 import { markOwnMatrices } from './scene-matrices';
+import { markFixedNodes, markStaticDraw } from './static-draws';
 import type { N } from './effects-tsl';
 import { farClipPosition, type FarCover } from './voxel-far-common';
 import { VOLUME_READ_KEY } from './voxel-light-volume-layout';
@@ -222,6 +223,7 @@ export class FarLiquidView {
     const mesh = new THREE.Mesh(geo, this.farMaterial());
     mesh.name = name;
     mesh.matrixAutoUpdate = false;
+    markStaticDraw(mesh, true);
     // Three's frustum ends at the camera's far plane; far draws reach past it (their depth is their own).
     mesh.frustumCulled = false;
     mesh.castShadow = mesh.receiveShadow = false;
@@ -271,6 +273,15 @@ export class FarLiquidView {
     m.roughnessNode = look.w;
     m.emissiveNode = attribute(GLOW_ATTRIBUTE, 'vec3');
     m.vertexNode = farClipPosition();
+    markFixedNodes(m, {
+      changed(_obj, state) {
+        const v = cover.version;
+        if (state.length === 1 && state[0] === v) return false;
+        state[0] = v;
+        state.length = 1;
+        return true;
+      },
+    });
     this.material = m;
     return m;
   }

@@ -34,6 +34,7 @@ export class VoxelMaterialTable {
   private readonly node: N;
   /** Crack layers the buffer holds (the engine's included). */
   private layers = 1;
+  private versionCount = 0;
 
   /** `entries`: the table's texels. */
   constructor(entries: number) {
@@ -52,6 +53,11 @@ export class VoxelMaterialTable {
   /** Crack layers held (the engine's included). */
   get crackLayers(): number {
     return this.layers;
+  }
+
+  /** Monotonic counter bumped whenever the buffer is replaced or uploaded. */
+  get version(): number {
+    return this.versionCount;
   }
 
   /** Texel `index` (an int node) of the table: its four floats. */
@@ -82,6 +88,7 @@ export class VoxelMaterialTable {
     this.attribute = new THREE.StorageBufferAttribute(this.words, 4);
     (this.node as unknown as { value: THREE.StorageBufferAttribute }).value = this.attribute;
     old.dispose();
+    this.versionCount += 1;
   }
 
   /**
@@ -101,6 +108,7 @@ export class VoxelMaterialTable {
       }
     }
     this.attribute.needsUpdate = true;
+    this.versionCount += 1;
   }
 
   dispose(): void {

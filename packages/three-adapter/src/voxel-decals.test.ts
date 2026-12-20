@@ -111,7 +111,7 @@ describe('projected decals on a voxel world', () => {
       m.material = own;
       expect(wgsl).toContain('tlDecalAlbedo');
       const vertex = wgsl.split('@fragment')[0]!;
-      expect(vertex).toMatch(/modelViewMatrix = object\.nodeUniform\d+;/);
+      expect(vertex).toMatch(/modelViewMatrix = mat4x4<f32>\(/);
       expect(vertex).not.toMatch(/cameraViewMatrix \* object\./);
     }
     // The world in layer 2 only (its object's decalLayers): the layer-1 decal reaches none of its draws, pieces built later included.

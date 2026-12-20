@@ -50,6 +50,7 @@ import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, MATERIAL_BITS, farFineOctants
 import { frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { cameraRelative } from './camera-relative';
 import { markOwnMatrices } from './scene-matrices';
+import { markStaticDraw } from './static-draws';
 import { disposeObjectTree } from './dispose';
 import type { N } from './effects-tsl';
 import { FarBrickTextures } from './voxel-far-brick-field';
@@ -775,6 +776,7 @@ export class VoxelFarView {
       g.brickCount = nodes.reduce((n, d) => n + (d.bricks !== undefined ? farBrickCount(d.bricks) : 0), 0);
       g.bytes = geometryBytes(draws.geometry);
       mesh = new THREE.Mesh(draws.geometry, this.brickMaterial.material);
+      markStaticDraw(mesh, true);
       // Culled node by node on the GPU where the frame has the pyramid path, drawn after it (voxel-far-cull.ts).
       const copies = draws.count > 0 ? new FarNodeCopies(mesh, draws.buffer, draws.boxes, draws.count, this.cover) : null;
       g.copies = copies;
