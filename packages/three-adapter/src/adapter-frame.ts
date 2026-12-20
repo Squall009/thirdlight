@@ -315,7 +315,7 @@ export class AdapterFrame {
       this.skipped = true;
       return { ok: true };
     }
-    staticDrawsFrame();
+    staticDrawsFrame(renderer);
     materialVariantsFrame(renderer);
     P.begin(FS.sync);
     const worldError = this.syncWorld();

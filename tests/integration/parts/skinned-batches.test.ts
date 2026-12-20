@@ -471,9 +471,9 @@ describe('characters drawn instanced from the palette pool', () => {
     skinned.markCulled(true);
     const culled = build(skinned.mesh);
     /** A joint's matrix read at this frame's half (`frame & 1`) × the matrices a half (`frame >> 1`) + the base + the joint. */
-    const now = /\( object\.(\w+) & 1u \) \* \( object\.\1 >> 1u \) \) \+ \w+ \) \+ skinIndex\.[xyzw] \) \* 4u/g;
+    const now = /\( render\.(\w+) & 1u \) \* \( render\.\1 >> 1u \) \) \+ \w+ \) \+ skinIndex\.[xyzw] \) \* 4u/g;
     /** The same at last frame's half (`1 - (frame & 1)`). */
-    const before = /\( 1u - \( object\.(\w+) & 1u \) \) \* \( object\.\1 >> 1u \) \) \+ \w+ \) \+ skinIndex\.[xyzw] \) \* 4u/g;
+    const before = /\( 1u - \( render\.(\w+) & 1u \) \) \* \( render\.\1 >> 1u \) \) \+ \w+ \) \+ skinIndex\.[xyzw] \) \* 4u/g;
     const count = (re: RegExp, text: string): number => (text.match(re) ?? []).length;
     for (const [name, b] of Object.entries({ colour, shadow, culled, velocity: velocityBuild })) {
       // Four joints of this frame's palette, weighted by the skin's weights; the position is the weighted sum (three's form).

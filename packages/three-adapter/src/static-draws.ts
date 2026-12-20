@@ -20,10 +20,10 @@
  * `static` changes nothing for those (a wind set, whose material bends its vertices, among them).
  */
 import * as THREE from 'three';
-import { RenderObjectRefreshType } from 'three/webgpu';
+import { RenderObjectRefreshType, type NodeBuilder } from 'three/webgpu';
 
 import { MOTION_TARGET } from './motion-vectors';
-import type { NeedsRefresh, RefreshDraw } from './observer-refresh';
+import { addRefreshRule, type NeedsRefresh, type RefreshDraw } from './observer-refresh';
 import { pageSearch } from './renderer-factory';
 
 /** The page flag that leaves set draws to three's own compare (`?setStatic=off`: a diagnostic comparison). */
@@ -43,6 +43,22 @@ export function staticDrawsOn(): boolean {
 /** Mark a set's draw three-static (or not: a set that moves by itself is compared by three every pass). */
 export function markStaticDraw(mesh: THREE.Object3D, on: boolean): void {
   mesh.static = on && staticDrawsOn();
+}
+
+const staticScopes: Array<(builder: NodeBuilder, material: THREE.Material) => boolean> = [];
+let staticRuleInstalled = false;
+
+/** Register a build predicate whose observers are wrapped by {@link refreshStaticDraw}. */
+export function addStaticDrawScope(predicate: (builder: NodeBuilder, material: THREE.Material) => boolean): void {
+  staticScopes.push(predicate);
+  if (staticRuleInstalled) return;
+  staticRuleInstalled = true;
+  addRefreshRule('static-draws', (needs, builder, material) => {
+    for (let i = 0; i < staticScopes.length; i += 1) {
+      if (staticScopes[i]!(builder, material)) return refreshStaticDraw(needs);
+    }
+    return null;
+  });
 }
 
 /** What the rule reads of a render object beyond {@link RefreshDraw} (three's `RenderObject` fields, all public). */
@@ -66,20 +82,28 @@ interface Look {
   stamp: number;
 }
 
-/** The page's drawn frames so far (0: no frame driver ticks them, and a look is polled once a render instead). */
-let frames = 0;
+/** Drawn frames per renderer (or global fallback when called without a renderer). */
+const rendererFrames = new WeakMap<object, number>();
+let globalFrames = 0;
 
 /**
  * A frame is drawn (the adapter's frame driver, before its passes): the materials and geometries static draws wear are
  * looked at once in it, whatever number of passes draws them. A value written between two passes of a frame is seen
  * in the next frame.
  */
-export function staticDrawsFrame(): void {
-  frames += 1;
+export function staticDrawsFrame(renderer?: object): void {
+  if (renderer !== undefined) {
+    rendererFrames.set(renderer, (rendererFrames.get(renderer) ?? 0) + 1);
+  } else {
+    globalFrames += 1;
+  }
 }
 
 /** When a material's or geometry's look is due again: the frame, or the render without a frame driver. */
-const pollMark = (renderId: number): number => (frames > 0 ? -frames : renderId);
+const pollMark = (renderer: object, renderId: number): number => {
+  const f = rendererFrames.get(renderer) ?? globalFrames;
+  return f > 0 ? -f : renderId;
+};
 
 // ---- materials
 
@@ -735,7 +759,7 @@ interface Drawn {
 const drawn = new WeakMap<object, Drawn>();
 
 /** The draw against its record (brought up to date): true when something three no longer compares changed. */
-function changedSince(rec: Drawn, d: StaticDraw, renderId: number): boolean {
+function changedSince(rec: Drawn, d: StaticDraw, renderer: object, renderId: number): boolean {
   let changed = false;
   if (!rec.fixedOrigin) {
     const w = d.object.matrixWorld.elements;
@@ -749,7 +773,7 @@ function changedSince(rec: Drawn, d: StaticDraw, renderId: number): boolean {
     rec.material = materialLookOf(d.material);
     changed = true;
   }
-  const at = pollMark(renderId);
+  const at = pollMark(renderer, renderId);
   const m = rec.material;
   if (m.renderId !== at) {
     m.renderId = at;
@@ -810,7 +834,7 @@ export function refreshStaticDraw(base: NeedsRefresh): NeedsRefresh {
     }
     const owed = rec.again;
     rec.again = false;
-    const changed = changedSince(rec, d, f.renderId);
+    const changed = changedSince(rec, d, f.renderer, f.renderId);
     // three's own full answer is followed by the motion vectors' one more; a change only this rule saw is followed here.
     if (changed && refresh !== FULL && f.renderer.getMRT()?.has(MOTION_TARGET) === true) rec.again = true;
     return changed || owed ? FULL : refresh;

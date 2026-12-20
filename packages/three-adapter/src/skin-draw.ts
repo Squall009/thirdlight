@@ -51,18 +51,23 @@ export interface SkinDraw {
 const NO_PALETTES = new StorageBufferAttribute(new Float32Array(16), 4);
 const NO_BIND = new THREE.Matrix4();
 const drawPalettes: N = TSL.storage(NO_PALETTES, 'vec4', 1).toReadOnly();
-/** The drawn batch's pool's frame value, and on the way the pool's buffer its build binds. */
-const drawFrame: N = TSL.uniform(0, 'uint').onObjectUpdate(({ object }: { object?: THREE.Object3D }) => {
-  const d = object?.userData[SKIN_DRAW_KEY] as SkinDraw | undefined;
-  drawPalettes.value = d?.pool.attribute ?? NO_PALETTES;
-  return d?.pool.frameValue ?? 0;
-});
+/** The pool's frame value, shared across the render pass (updated before rendering a pool's draws). */
+const drawFrame: N = TSL.uniform(0, 'uint').setGroup(TSL.renderGroup);
+
+/** Set the active palette pool's frame value read by skinned batch builds in the current render. */
+export function setActiveSkinFrame(frameValue: number): void {
+  drawFrame.value = frameValue;
+}
 
 /** The pool as a skinned batch's draw reads it (set before each draw from its {@link SkinDraw}). */
 export const SKIN_DRAW_NODES: SkinPaletteNodes = { palettes: drawPalettes, frame: drawFrame };
 
-/** The drawn batch's bind matrix (a `mat4` uniform set before each draw). */
-export const skinDrawBind: N = TSL.uniform(new THREE.Matrix4()).onObjectUpdate(({ object }: { object?: THREE.Object3D }) => (object?.userData[SKIN_DRAW_KEY] as SkinDraw | undefined)?.bind ?? NO_BIND);
+/** The drawn batch's bind matrix (a `mat4` uniform set before each draw), binding the draw's palette buffer on update. */
+export const skinDrawBind: N = TSL.uniform(new THREE.Matrix4()).onObjectUpdate(({ object }: { object?: THREE.Object3D }) => {
+  const d = object?.userData[SKIN_DRAW_KEY] as SkinDraw | undefined;
+  drawPalettes.value = d?.pool.attribute ?? NO_PALETTES;
+  return d?.bind ?? NO_BIND;
+});
 
 const skinVertex = new THREE.Vector4();
 const term = new THREE.Vector4();

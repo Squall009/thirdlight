@@ -29,7 +29,8 @@ import type { N } from './effects-tsl';
 import { instanceSphereBounds } from './instance-prepare';
 import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
 import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-occluders';
-import { paletteMatrix, SKIN_DRAW_KEY, SKIN_DRAW_NODES, skinDrawBind, type SkinDraw } from './skin-draw';
+import { paletteMatrix, setActiveSkinFrame, SKIN_DRAW_KEY, SKIN_DRAW_NODES, skinDrawBind, type SkinDraw } from './skin-draw';
+import { addStaticDrawScope, FIXED_ORIGIN_WORLD_KEY, markStaticDraw } from './static-draws';
 import { maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable } from './view-cull';
 
 /** The name prefix of the four instance-matrix columns (`…0` to `…3`, `vec4` each). */
@@ -284,25 +285,51 @@ const applyPoolSkinning = Fn((builder: NodeBuilder) => {
   if (b.hasGeometryAttribute?.('tangent') === true) (tangentLocal as unknown as { assign(v: unknown): void }).assign(turn.mul(tangentLocal));
 }, 'void');
 
-/** What a skinned batch's draw last read, per render object: the pool's buffer and its frame value. */
-const paletteSeen = new WeakMap<object, { attribute: unknown; frame: number }>();
+/** What a skinned batch's draw last bound, per render object: the pool's buffer identity. */
+const paletteSeen = new WeakMap<object, { attribute: THREE.BufferAttribute | null }>();
+/** Last uploaded version of each palette buffer per renderer, so one draw per version triggers the upload. */
+const poolUploaded = new WeakMap<object, WeakMap<object, number>>();
+const DEFAULT_RENDERER = {};
+
+function uploadedVersionsFor(renderer: object): WeakMap<object, number> {
+  let map = poolUploaded.get(renderer);
+  if (map === undefined) {
+    map = new WeakMap();
+    poolUploaded.set(renderer, map);
+  }
+  return map;
+}
 
 /**
- * A full refresh whenever the pool was written or made anew since the render object's last draw, else three's own
- * answer: the frame value and the buffer are bound per draw, and three uploads a storage buffer and rebinds it only on
- * a full refresh.
+ * A full refresh when a render object first binds a pool buffer or when the pool's buffer changes identity,
+ * plus one full refresh per (renderer, buffer version) so the shared storage buffer's update range uploads once.
  */
 function refreshOnPaletteChange(base: NeedsRefresh): NeedsRefresh {
   return (renderObject, frame) => {
-    const refresh = base(renderObject, frame);
     const d = renderObject.object.userData[SKIN_DRAW_KEY] as SkinDraw | undefined;
     const attributeNow = d?.pool.attribute ?? null;
-    const frameNow = d?.pool.frameValue ?? 0;
+    if (d !== undefined) setActiveSkinFrame(d.pool.frameValue);
+    const refresh = base(renderObject, frame);
+    const rendererKey = (frame as { renderer?: object } | null)?.renderer ?? DEFAULT_RENDERER;
+    const byAttr = attributeNow === null ? null : uploadedVersionsFor(rendererKey);
     const was = paletteSeen.get(renderObject);
-    if (was !== undefined && was.attribute === attributeNow && was.frame === frameNow) return refresh;
-    if (was === undefined) paletteSeen.set(renderObject, { attribute: attributeNow, frame: frameNow });
-    else Object.assign(was, { attribute: attributeNow, frame: frameNow });
-    return RenderObjectRefreshType.FULL;
+    if (was === undefined || was.attribute !== attributeNow) {
+      if (was === undefined) paletteSeen.set(renderObject, { attribute: attributeNow });
+      else was.attribute = attributeNow;
+      if (attributeNow !== null && byAttr !== null) byAttr.set(attributeNow, attributeNow.version);
+      return RenderObjectRefreshType.FULL;
+    }
+    if (attributeNow !== null && byAttr !== null) {
+      if (refresh === RenderObjectRefreshType.FULL) {
+        byAttr.set(attributeNow, attributeNow.version);
+        return refresh;
+      }
+      if (byAttr.get(attributeNow) !== attributeNow.version) {
+        byAttr.set(attributeNow, attributeNow.version);
+        return RenderObjectRefreshType.FULL;
+      }
+    }
+    return refresh;
   };
 }
 
@@ -369,6 +396,7 @@ export function installAttributeInstancing(): void {
     else if (buildHasInstanceColumns(builder)) applyColumns();
     return base.call(this, builder);
   };
+  addStaticDrawScope((builder, material) => buildSkinsFromPool(builder) || (material as { isShadowPassMaterial?: boolean }).isShadowPassMaterial === true);
   addRefreshRule('skin-palettes', (needs, builder) => (buildSkinsFromPool(builder) ? refreshOnPaletteChange(needs) : null));
   // three refreshes an object's own uniforms and bindings only when its observer sees a change it knows of; what a
   // culled draw's vertex stage reads (its list, its range, the pools, which may be made anew) is not among them.
@@ -669,6 +697,17 @@ function addRiderMarkers(geometry: THREE.BufferGeometry, buffer: THREE.Interleav
   }
 }
 
+function makeInstancedMesh(geometry: THREE.InstancedBufferGeometry, material: THREE.Material, paletteBases: boolean): THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material> {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.matrixAutoUpdate = false;
+  if (paletteBases) {
+    mesh.matrixWorldAutoUpdate = false;
+    markStaticDraw(mesh, true);
+    mesh.userData[FIXED_ORIGIN_WORLD_KEY] = true;
+  }
+  return mesh;
+}
+
 export function createAttributeInstancedMesh(source: THREE.BufferGeometry, material: THREE.Material, capacity: number, options: AttributeInstancingOptions = {}): AttributeInstancedMesh {
   const filter = options.filter;
   installAttributeInstancing();
@@ -699,8 +738,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
   const instanceSphere = (): THREE.Sphere => options.sphere ?? source.boundingSphere!;
   geometry.boundingSphere = new THREE.Sphere();
   geometry.boundingBox = new THREE.Box3();
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.matrixAutoUpdate = false;
+  const mesh = makeInstancedMesh(geometry, material, options.paletteBases === true);
   let disposed = false;
   /** Instances in the drawn buffer, those of them drawn at all (the leading ones) and those the view sees (leading those). */
   let drawnCount = 0;

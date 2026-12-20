@@ -47,6 +47,22 @@ export function addRefreshRule(feature: (typeof RULE_ORDER)[number], rule: Refre
   return hookObserver();
 }
 
+function isPlainShadowMaterial(material: THREE.Material, builder: NodeBuilder): boolean {
+  if ((material as { isShadowPassMaterial?: boolean }).isShadowPassMaterial !== true) return false;
+  const record = material as unknown as Record<string, unknown>;
+  for (const key in record) {
+    const value = record[key];
+    if (value !== null && typeof value === 'object' && (value as { isNode?: boolean }).isNode === true) {
+      if (key !== 'colorNode' || (value as { isConstNode?: boolean }).isConstNode !== true) return false;
+    }
+  }
+  const ctx = (builder as unknown as { context?: Record<string, unknown> }).context;
+  if (ctx !== undefined && (ctx['modelViewMatrix'] || ctx['modelNormalViewMatrix'] || ctx['getAO'] || ctx['getShadow'] || ctx['getGI'])) {
+    return false;
+  }
+  return true;
+}
+
 function hookObserver(): boolean {
   if (hooked !== null) return hooked;
   const proto = NodeMaterial.prototype as unknown as { setupObserver?: (this: THREE.Material, builder: NodeBuilder) => unknown };
@@ -54,8 +70,9 @@ function hookObserver(): boolean {
   hooked = typeof observe === 'function';
   if (typeof observe !== 'function') return false;
   proto.setupObserver = function setupObserverWithRules(builder) {
-    const observer = observe.call(this, builder) as { needsRefresh?: NeedsRefresh } | null;
+    const observer = observe.call(this, builder) as { hasNode?: boolean; needsRefresh?: NeedsRefresh } | null;
     if (observer === null || typeof observer !== 'object' || typeof observer.needsRefresh !== 'function') return observer;
+    if (observer.hasNode === true && isPlainShadowMaterial(this, builder)) observer.hasNode = false;
     let needs: NeedsRefresh = observer.needsRefresh.bind(observer);
     let wrapped = false;
     for (const rule of rules) {

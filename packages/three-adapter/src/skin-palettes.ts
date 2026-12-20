@@ -27,7 +27,7 @@ import { StorageBufferAttribute } from 'three/webgpu';
 
 import type { N } from './effects-tsl';
 import { RangeAllocator, type PoolDeviceLimits } from './occlusion-instances-rule';
-import { MATRIX_FLOATS, type SkinPaletteNodes } from './skin-draw';
+import { MATRIX_FLOATS, setActiveSkinFrame, type SkinPaletteNodes } from './skin-draw';
 
 const TSL: N = TSLTyped;
 
@@ -187,6 +187,7 @@ export class SkinPalettes {
     this.buffer = standInBuffer();
     this.nodes.palettes.value = this.buffer;
     this.nodes.frame.value = this.half;
+    setActiveSkinFrame(this.frameValue);
     this.grownSinceUpload = false;
   }
 
@@ -200,6 +201,7 @@ export class SkinPalettes {
     this.frameNo += 1;
     this.half = 1 - this.half;
     this.nodes.frame.value = this.perHalf * 2 + this.half;
+    setActiveSkinFrame(this.frameValue);
     const floats = this.buffer.array as Float32Array;
     const halfFloats = this.perHalf * MATRIX_FLOATS;
     let lo = Number.POSITIVE_INFINITY;
@@ -258,6 +260,7 @@ export class SkinPalettes {
     this.buffer.name = PALETTES_NAME;
     this.nodes.palettes.value = this.buffer;
     this.nodes.frame.value = this.perHalf * 2 + this.half;
+    setActiveSkinFrame(this.frameValue);
     this.grownSinceUpload = true;
   }
 

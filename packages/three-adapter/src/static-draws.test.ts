@@ -5,13 +5,16 @@
  * object to it. Counts of full refreshes, never time.
  */
 import * as THREE from 'three';
-import { LightsNode, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, NodeMaterialObserver, RenderObjectRefreshType } from 'three/webgpu';
+import { LightsNode, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, NodeMaterial, NodeMaterialObserver, RenderObjectRefreshType } from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 
+import { createAttributeInstancedMesh, installAttributeInstancing } from './attribute-instancing';
 import { buildGpuCopySet, type GpuCopySetOptions } from './copies-gpu';
 import { installMotionVectors, MOTION_TARGET } from './motion-vectors';
+import { SKIN_DRAW_KEY } from './skin-draw';
+import { SkinPalettes } from './skin-palettes';
 import { FIXED_ORIGIN_WORLD_KEY, staticDrawsFrame } from './static-draws';
 import type { ModelInstance } from './visual';
 
@@ -70,7 +73,7 @@ function stage(material: THREE.Material, opts: { motion?: boolean; own?: boolean
     draws,
     /** One frame of one pass: how many of the set's draws were refreshed fully. */
     pass(): number {
-      staticDrawsFrame();
+      staticDrawsFrame(renderer);
       renderId += 1;
       let full = 0;
       for (const d of draws) if (d.observer.needsRefresh(d.renderObject, { renderer, renderId }) === FULL) full += 1;
@@ -267,5 +270,214 @@ describe('static set draws', () => {
     unlocked.passes(2);
     for (const d of unlocked.draws) d.mesh.matrixWorld.elements[12] = 42;
     expect(unlocked.passes(2)).toEqual([un, 0]);
+  });
+
+  it('keeps skinned batches static and uploads a shared SkinPalettes buffer at most once per version across colour and plain shadow passes', () => {
+    installMotionVectors();
+    installAttributeInstancing();
+    const { SHARED, NONE } = RenderObjectRefreshType;
+    const pool = new SkinPalettes();
+    const skels = Array.from({ length: 4 }, () => {
+      const b = new THREE.Bone();
+      b.updateMatrixWorld(true);
+      const s = new THREE.Skeleton([b], [new THREE.Matrix4()]);
+      pool.attach(s);
+      return s;
+    });
+    pool.write();
+
+    const makeSkinnedGeo = (): THREE.BufferGeometry => {
+      const g = new THREE.BoxGeometry(1, 1, 1);
+      const n = g.getAttribute('position').count;
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4));
+      const weights = new Float32Array(n * 4);
+      for (let i = 0; i < n; i += 1) weights[i * 4] = 1;
+      g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+      return g;
+    };
+
+    const scene = new THREE.Scene();
+    const sun = new THREE.DirectionalLight();
+    sun.castShadow = true;
+    const lightsNode = new LightsNode().setLights([sun]);
+    const mrt = TSL.mrt({ output: TSL.vec4(1), [MOTION_TARGET]: TSL.vec4(0) });
+    const canvas = {};
+    const colorRenderer = { getMRT: () => mrt, getRenderTarget: () => null, getOutputRenderTarget: () => null, getCanvasTarget: () => canvas };
+    const shadowRenderer = { getMRT: () => null, getRenderTarget: () => null, getOutputRenderTarget: () => null, getCanvasTarget: () => canvas };
+    const context = { width: 64, height: 64 };
+    const colorMat = new MeshStandardNodeMaterial();
+    const shadowMat = new NodeMaterial() as NodeMaterial & { isShadowPassMaterial: boolean };
+    shadowMat.isShadowPassMaterial = true;
+    shadowMat.colorNode = TSL.vec4(0, 0, 0, 1);
+
+    const rawInsts = skels.map((s) => {
+      const inst = createAttributeInstancedMesh(makeSkinnedGeo(), colorMat, 4, { paletteBases: true, sphere: new THREE.Sphere(new THREE.Vector3(), 1) });
+      inst.count = 1;
+      inst.paletteBases![0] = pool.baseOf(s)!;
+      inst.markChanged();
+      inst.mesh.userData[SKIN_DRAW_KEY] = { pool, bind: new THREE.Matrix4() };
+      expect(inst.mesh.static).toBe(true);
+      expect(inst.mesh.matrixAutoUpdate).toBe(false);
+      expect(inst.mesh.matrixWorldAutoUpdate).toBe(false);
+      expect(inst.mesh.userData[FIXED_ORIGIN_WORLD_KEY]).toBe(true);
+      return inst;
+    });
+    const makeObserver = (mat: THREE.Material) => {
+      const sample = rawInsts[0]!.mesh;
+      const builder = { material: mat, object: sample, geometry: sample.geometry, context: {} };
+      return (mat as unknown as { setupObserver(b: object): Observer }).setupObserver(builder);
+    };
+    const colorObserver = makeObserver(colorMat);
+    const shadowObserver = makeObserver(shadowMat);
+    const batches = rawInsts.map((inst) => {
+      const attributes = { disposeVersion: 0, has: () => true };
+      const buildPass = (mat: THREE.Material, observer: Observer, renderer: object) => {
+        const renderObject = { object: inst.mesh, material: mat, geometry: inst.mesh.geometry, lightsNode, bundle: null, scene, context, renderer, _geometries: { attributes }, getVertexBuffers: () => [], getIndex: () => null };
+        return { observer, renderObject };
+      };
+      return { inst, color: buildPass(colorMat, colorObserver, colorRenderer), shadow: buildPass(shadowMat, shadowObserver, shadowRenderer) };
+    });
+
+    let renderId = 0;
+    const runPass = (kind: 'color' | 'shadow', renderer: object, tickFrame = true): number[] => {
+      if (tickFrame) staticDrawsFrame(renderer);
+      renderId += 1;
+      return batches.map((b) => b[kind].observer.needsRefresh(b[kind].renderObject, { renderer, renderId }));
+    };
+    const countOf = (answers: number[], want: number): number => answers.filter((a) => a === want).length;
+
+    // Frame 1: first draw initializes every batch in colour and shadow passes.
+    expect(runPass('shadow', shadowRenderer)).toEqual([FULL, FULL, FULL, FULL]);
+    expect(runPass('color', colorRenderer, false)).toEqual([FULL, FULL, FULL, FULL]);
+
+    // Frame 2: motion target rolls over after Frame 1's FULL refresh.
+    pool.write();
+    expect(runPass('color', colorRenderer)).toEqual([FULL, FULL, FULL, FULL]);
+
+    // Frames 3-5: palette updates toggle frameValue and bump attribute.version; only 1 batch uploads per renderer.
+    for (let f = 0; f < 3; f += 1) {
+      pool.write();
+      const answers = runPass('color', colorRenderer);
+      expect(countOf(answers, FULL)).toBe(1);
+      expect(countOf(answers, SHARED)).toBeLessThanOrEqual(1);
+      expect(countOf(answers, NONE)).toBeGreaterThanOrEqual(2);
+    }
+
+    // Two-pass frame sharing one renderer: shadow uploads once; colour gets 0 FULL, 1 SHARED, 3 NONE.
+    pool.write();
+    const sharedRenderer = colorRenderer;
+    const shadowAnswers = runPass('shadow', sharedRenderer);
+    expect(countOf(shadowAnswers, FULL)).toBe(1);
+    expect(countOf(shadowAnswers, NONE)).toBe(3);
+    const colorAnswers = runPass('color', sharedRenderer, false);
+    expect(countOf(colorAnswers, FULL)).toBe(0);
+    expect(countOf(colorAnswers, SHARED)).toBe(1);
+    expect(countOf(colorAnswers, NONE)).toBe(3);
+
+    // Pool growth swaps StorageBufferAttribute identity: all 4 batches rebind once, then settle back to <= 1 FULL.
+    const bigSkels = Array.from({ length: 20 }, () => {
+      const bones = Array.from({ length: 16 }, () => new THREE.Bone());
+      bones.forEach((b) => b.updateMatrixWorld(true));
+      const s = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
+      pool.attach(s);
+      return s;
+    });
+    expect(bigSkels.length).toBe(20);
+    pool.write();
+    expect(runPass('color', colorRenderer)).toEqual([FULL, FULL, FULL, FULL]);
+    pool.write();
+    const afterGrow = runPass('color', colorRenderer);
+    expect(countOf(afterGrow, FULL)).toBe(1);
+    expect(countOf(afterGrow, NONE)).toBeGreaterThanOrEqual(2);
+
+    // Updating one batch's instance buffer refreshes only that batch (draw 0 takes SHARED once per renderId).
+    batches[2]!.inst.markChanged();
+    const oneDirty = runPass('color', colorRenderer);
+    expect(oneDirty).toEqual([SHARED, NONE, FULL, NONE]);
+    // Motion rollover follows on the next frame for that one batch only.
+    const oneRoll = runPass('color', colorRenderer);
+    expect(oneRoll).toEqual([SHARED, NONE, FULL, NONE]);
+    pool.dispose();
+  });
+
+  it('clears hasNode only on plain constant-color ShadowMaterial passes and keeps FULL for cutout, displaced, or depth shadow passes', () => {
+    installMotionVectors();
+    installAttributeInstancing();
+    const { NONE } = RenderObjectRefreshType;
+    const scene = new THREE.Scene();
+    const sun = new THREE.DirectionalLight();
+    sun.castShadow = true;
+    const lightsNode = new LightsNode().setLights([sun]);
+    const canvas = {};
+    const renderer = { getMRT: () => null, getRenderTarget: () => null, getOutputRenderTarget: () => null, getCanvasTarget: () => canvas };
+    const context = { width: 64, height: 64 };
+    const buildShadow = (mat: NodeMaterial & { isShadowPassMaterial?: boolean }) => {
+      mat.isShadowPassMaterial = true;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+      mesh.static = true;
+      scene.add(mesh);
+      const builder = { material: mat, object: mesh, geometry: mesh.geometry, context: {} };
+      const observer = (mat as unknown as { setupObserver(b: object): Observer & { hasNode?: boolean } }).setupObserver(builder);
+      const attributes = { disposeVersion: 0, has: () => true };
+      const renderObject = { object: mesh, material: mat, geometry: mesh.geometry, lightsNode, bundle: null, scene, context, renderer, _geometries: { attributes }, getVertexBuffers: () => [], getIndex: () => null };
+      return { observer, renderObject };
+    };
+
+    const plainMat = new NodeMaterial();
+    plainMat.colorNode = TSL.vec4(0, 0, 0, 1);
+    const plain = buildShadow(plainMat);
+    expect(plain.observer.hasNode).toBe(false);
+    staticDrawsFrame(renderer);
+    // First call returns FULL before recording renderId; next call records renderId (SHARED); subsequent calls return NONE.
+    expect(plain.observer.needsRefresh(plain.renderObject, { renderer, renderId: 1 })).toBe(FULL);
+    staticDrawsFrame(renderer);
+    expect(plain.observer.needsRefresh(plain.renderObject, { renderer, renderId: 1 })).toBe(RenderObjectRefreshType.SHARED);
+    expect(plain.observer.needsRefresh(plain.renderObject, { renderer, renderId: 1 })).toBe(NONE);
+    expect(plain.observer.needsRefresh(plain.renderObject, { renderer, renderId: 2 })).toBe(RenderObjectRefreshType.SHARED);
+    expect(plain.observer.needsRefresh(plain.renderObject, { renderer, renderId: 2 })).toBe(NONE);
+
+    const displacedMat = new NodeMaterial();
+    displacedMat.colorNode = TSL.vec4(0, 0, 0, 1);
+    displacedMat.positionNode = TSL.positionLocal;
+    const displaced = buildShadow(displacedMat);
+    expect(displaced.observer.hasNode).toBe(true);
+    staticDrawsFrame(renderer);
+    expect(displaced.observer.needsRefresh(displaced.renderObject, { renderer, renderId: 3 })).toBe(FULL);
+    staticDrawsFrame(renderer);
+    expect(displaced.observer.needsRefresh(displaced.renderObject, { renderer, renderId: 4 })).toBe(FULL);
+
+    const depthMat = new NodeMaterial();
+    depthMat.colorNode = TSL.vec4(0, 0, 0, 1);
+    depthMat.depthNode = TSL.float(0.5);
+    const depth = buildShadow(depthMat);
+    expect(depth.observer.hasNode).toBe(true);
+    staticDrawsFrame(renderer);
+    expect(depth.observer.needsRefresh(depth.renderObject, { renderer, renderId: 5 })).toBe(FULL);
+    staticDrawsFrame(renderer);
+    expect(depth.observer.needsRefresh(depth.renderObject, { renderer, renderId: 6 })).toBe(FULL);
+
+    const cutoutMat = new NodeMaterial();
+    cutoutMat.colorNode = TSL.vec4(TSL.vec3(0), TSL.float(1));
+    const cutout = buildShadow(cutoutMat);
+    expect(cutout.observer.hasNode).toBe(true);
+    staticDrawsFrame(renderer);
+    expect(cutout.observer.needsRefresh(cutout.renderObject, { renderer, renderId: 7 })).toBe(FULL);
+    staticDrawsFrame(renderer);
+    expect(cutout.observer.needsRefresh(cutout.renderObject, { renderer, renderId: 8 })).toBe(FULL);
+  });
+
+  it('keeps frame polling isolated per renderer so an unticked renderer polls by renderId', () => {
+    const mat = new MeshStandardNodeMaterial();
+    const s = stage(mat);
+    const otherCanvas = {};
+    const otherRenderer = { getMRT: () => null, getRenderTarget: () => null, getOutputRenderTarget: () => null, getCanvasTarget: () => otherCanvas };
+    const ro = { ...s.draws[0]!.renderObject, renderer: otherRenderer };
+    const obs = s.draws[0]!.observer;
+    // Tick the stage's own renderer, never `otherRenderer`.
+    s.passes(2);
+    expect(obs.needsRefresh(ro, { renderer: otherRenderer, renderId: 10 })).toBe(FULL);
+    expect(obs.needsRefresh(ro, { renderer: otherRenderer, renderId: 11 })).toBe(RenderObjectRefreshType.SHARED);
+    ro.geometry.getAttribute('position').needsUpdate = true;
+    expect(obs.needsRefresh(ro, { renderer: otherRenderer, renderId: 12 })).toBe(FULL);
   });
 });
