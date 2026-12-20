@@ -557,7 +557,7 @@ export class AdapterFrame {
     }
     // Then what each batch, chunk and merged cell has in view leads its draw, and what moved is handed on (copy sets
     // keep their casters where the key light's maps, followed to this camera above, take them).
-    viewCull.view.setShadowCover(p.lights.keyShadowCover());
+    viewCull.view.setShadowCover(p.lights.keyShadowCover(), p.clusters.shadowCasterReach(this.poseLights).length > 0);
     viewCull.update(camera);
     level.movers.update();
     p.isolation.sweep();

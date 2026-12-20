@@ -268,6 +268,11 @@ export class ModelShare {
     return this.members.size;
   }
 
+  /** Whether this share currently casts into the cached static shadow map. */
+  castsStaticNow(): boolean {
+    return this.castsStatic && !this.disposed;
+  }
+
   /** `m` draws through the share from now on (the table takes it at the next shared draw). */
   add(m: ShareMember): void {
     if (this.disposed || this.members.has(m)) return;

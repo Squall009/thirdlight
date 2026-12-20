@@ -93,14 +93,18 @@ export class CullView {
   zoom = 1;
   /** Where the key light's maps take casters this frame (null: no key light shadow: casters are not bounded by it). */
   shadowCover: ShadowCover | null = null;
+  /** Whether any shadowed local light exists this frame (offscreen static casters must stay visible to dynamic passes). */
+  hasLocalShadows = false;
 
-  /** The key light's cover for this frame; a change makes every draw cull again (a new stamp). */
-  setShadowCover(cover: ShadowCover | null): void {
+  /** The key light's cover and local-shadow presence for this frame; a change makes every draw cull again (a new stamp). */
+  setShadowCover(cover: ShadowCover | null, hasLocalShadows = false): void {
     const was = this.shadowCover;
+    const localChanged = this.hasLocalShadows !== hasLocalShadows;
     this.shadowCover = cover;
-    if (was === cover) return;
+    this.hasLocalShadows = hasLocalShadows;
+    if (was === cover && !localChanged) return;
     const same = was !== null && cover !== null && was.across === cover.across && [0, 1, 2].every((k) => was.point[k] === cover.point[k] && was.direction[k] === cover.direction[k]);
-    if (!same) this.stamp += 1;
+    if (!same || localChanged) this.stamp += 1;
   }
 
   /** The frame's view is `camera` as it is now; true when that changed what is in view. */

@@ -121,6 +121,9 @@ function stage(opts: { statics: boolean }) {
     revision,
     clock,
     sets,
+    culler,
+    occ,
+    shares,
     add(floats: Float32Array, options: GpuCopySetOptions = {}, material?: THREE.Material, model?: ModelInstance): GpuCopySetHandle {
       const set = buildGpuCopySet(model ?? template(material), floats, floats.length / INSTANCE_FLOATS, `set-${sets.length}`, { chunkSize: 8, end: BAND, tuning, ...(opts.statics ? { staticShadows: revision } : {}), ...options });
       for (const m of set.drawMeshes) {
@@ -141,13 +144,13 @@ function stage(opts: { statics: boolean }) {
       set.dispose();
     },
     /** One frame with the follow camera `deg` round the walker (4.5 m behind it, 2.2 m up, looking at it). */
-    frame(deg: number): { draws: { static: PassDraw[]; dynamic: PassDraw[] }; shadow: CachedShadowCounts } {
+    frame(deg: number, hasLocalShadows = false): { draws: { static: PassDraw[]; dynamic: PassDraw[] }; shadow: CachedShadowCounts } {
       const a = THREE.MathUtils.degToRad(deg);
       cam.position.set(WALKER.x + Math.sin(a) * 4.5, 2.2, WALKER.z + Math.cos(a) * 4.5);
       cam.lookAt(WALKER.x - Math.sin(a) * 10, 1, WALKER.z - Math.cos(a) * 10);
       scene.updateMatrixWorld(true);
       cam.updateMatrixWorld(true);
-      culler.view.setShadowCover({ point: [WALKER.x, WALKER.y, WALKER.z], direction: [SUN.x, SUN.y, SUN.z], across: Math.SQRT2 * node.coverHalf() });
+      culler.view.setShadowCover({ point: [WALKER.x, WALKER.y, WALKER.z], direction: [SUN.x, SUN.y, SUN.z], across: Math.SQRT2 * node.coverHalf() }, hasLocalShadows);
       culler.update(cam);
       occ.update([], cam, undefined, culler.view);
       node.follow(WALKER, WALKER, SUN);
@@ -343,6 +346,46 @@ describe('instance sets in the cached static shadow map', () => {
     f = s.frame(0);
     expect(f.shadow.staticTotal - t1).toBe(1);
     expect(f.draws.static.filter((d) => shared(d) && d.instances > 0).length).toBeGreaterThan(0);
+    s.dispose();
+  });
+
+  it('hides offscreen static copy sets from view and dynamic passes when no local shadows exist while keeping them in static shadow passes', () => {
+    const s = stage({ statics: true });
+    // Camera at deg=0 sits at z=+4.5 looking toward -Z; z=+20 is behind the camera and inside shadowCover (halfExtent=60).
+    const unshared = s.add(scattered(0, 20, 4, 31));
+    const sharedModel = template();
+    const sharedA = s.add(scattered(4, 20, 4, 32), {}, undefined, sharedModel);
+    const dynamicOffscreen = s.add(scattered(-4, 20, 4, 33), { movesByItself: true });
+    const nearOffscreen = s.add(scattered(0, 18, 4, 34), { shadowDistance: 40 });
+    for (const m of nearOffscreen.nearShadows) m.castShadow = true;
+    for (let i = 0; i < 40; i += 1) s.frame(0, false);
+
+    // Unshared and shared static draws are hidden from normal walks yet still placed for the static shadow pass.
+    const shareGroup = s.scene.children.find((c) => c.name.startsWith('share:'))!;
+    const shareMeshes = shareGroup.children as THREE.Mesh[];
+    expect(unshared.drawMeshes.every((m) => !m.visible)).toBe(true);
+    expect(shareMeshes.every((m) => !m.visible)).toBe(true);
+    // Dynamic and near-shadow offscreen draws remain wanted (visible); nearOffscreen's own non-near draws are hidden.
+    expect(dynamicOffscreen.drawMeshes.some((m) => m.visible)).toBe(true);
+    expect(nearOffscreen.drawMeshes.every((m) => !m.visible)).toBe(true);
+    expect(nearOffscreen.nearShadows.length).toBeGreaterThan(0);
+    expect(nearOffscreen.nearShadows.some((m) => m.visible)).toBe(true);
+
+    // Forcing a static redraw proves both the unshared set and the share still cast into the static map.
+    s.revision.bump();
+    const fStatic = s.frame(0, false);
+    expect(fStatic.draws.static.some((d) => d.mesh.parent === unshared.group && d.instances > 0)).toBe(true);
+    expect(fStatic.draws.static.some((d) => d.mesh.parent === shareGroup && d.instances > 0)).toBe(true);
+    expect(fStatic.draws.dynamic.some((d) => d.mesh.parent === unshared.group)).toBe(false);
+    expect(fStatic.draws.dynamic.some((d) => d.mesh.parent === shareGroup)).toBe(false);
+
+    // Enabling local shadows bumps CullView.stamp and makes both offscreen static sets visible again.
+    const stampBefore = s.culler.view.stamp;
+    s.frame(0, true);
+    expect(s.culler.view.stamp).toBeGreaterThan(stampBefore);
+    expect(unshared.drawMeshes.some((m) => m.visible)).toBe(true);
+    expect(shareMeshes.some((m) => m.visible)).toBe(true);
+    void sharedA;
     s.dispose();
   });
 });

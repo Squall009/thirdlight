@@ -479,8 +479,8 @@ export class GpuCopySet {
   private dirty = true;
   private disposed = false;
   private statsCache: { key: string; stats: InstanceSetStats } | null = null;
-  /** Culls that worked the lists out again (the diagnostics' counts follow them), and whether the last found none needed. */
-  private readonly culled = { count: 0, unneeded: false };
+  /** Culls that worked the lists out again (the diagnostics' counts follow them), whether none were needed, and whether shadows are static-key-only. */
+  private readonly culled = { count: 0, unneeded: false, staticKeyOnly: false };
   /** Its blocks as the cull reads them between frames (copies-cull.ts). */
   private readonly blocksCull: CopyBlocksCull;
   /** What the view culler calls once a frame for all of the set's draws. */
@@ -969,9 +969,14 @@ export class GpuCopySet {
         }
       }
     }
-    const same = !moved && !this.dirty && view === this.view && view.stamp === this.stamp && this.tuning.revision === this.tuningRevision;
+    // Drawn as the table's rows, every copy picks its own level (in compute): the page only hides the draws no copy
+    // can reach now (a level and its neighbours, for the project's hysteresis and a fade under way).
+    const rows = this.table !== null;
+    const staticKeyOnly = rows && !view.hasLocalShadows && (this.share !== null ? this.share.castsStaticNow() : this.cast?.eligible === true);
+    const same = !moved && !this.dirty && view === this.view && view.stamp === this.stamp && this.tuning.revision === this.tuningRevision && staticKeyOnly === this.culled.staticKeyOnly;
     if (same) return false;
     this.culled.count += 1;
+    this.culled.staticKeyOnly = staticKeyOnly;
     this.view = view;
     this.stamp = view.stamp;
     this.tuningRevision = this.tuning.revision;
@@ -989,11 +994,8 @@ export class GpuCopySet {
     const groups = this.plan.groups;
     const G = Math.max(1, groups.length);
     let changed = false;
-    // Drawn as the table's rows, every copy picks its own level (in compute): the page only hides the draws no copy
-    // can reach now (a level and its neighbours, for the project's hysteresis and a fade under way).
-    const rows = this.table !== null;
     const side = this.blocksCull.wholeSide(view, this.bounds, w, ws);
-    this.culled.unneeded = this.wholeUnneeded(view, side);
+    this.culled.unneeded = this.wholeUnneeded(view, side, staticKeyOnly);
     if (this.culled.unneeded) {
       // No pass can need any of it (the view sees none of it, no cast of it reaches the key light's maps, or it lies
       // wholly past its end): its draws hidden at the cost of one sphere, whatever its blocks.
@@ -1112,7 +1114,10 @@ export class GpuCopySet {
     // A draw no pass needs leaves three's walks: the view needs it while it sees one of its blocks; one that casts is
     // needed by the shadow cameras too (they draw casters off screen: as table rows, those where the key light's maps
     // take casters; drawn by the vertex stage, every candidate, and every block for a cached static map).
-    for (const d of this.draws) this.setWanted(d, d.list.nView > 0 || (d.mesh.castShadow && (d.list.nCand > 0 || (!rows && d.list.staticAll && d.list.nAll > 0))));
+    for (const d of this.draws) {
+      const needShadow = d.mesh.castShadow && !(staticKeyOnly && !d.near);
+      this.setWanted(d, d.list.nView > 0 || (needShadow && (d.list.nCand > 0 || (!rows && d.list.staticAll && d.list.nAll > 0))));
+    }
     return changed;
   }
 
@@ -1208,7 +1213,7 @@ export class GpuCopySet {
    * wholly past the end of its largest copy, or unseen by the view while none of its draws casts or the sphere lies
    * where the key light's maps take no casters.
    */
-  private wholeUnneeded(view: CullView, side: SphereSide): boolean {
+  private wholeUnneeded(view: CullView, side: SphereSide, staticKeyOnly: boolean): boolean {
     const whole = this.blocksCull.whole;
     const cx = whole[0]!, cy = whole[1]!, cz = whole[2]!, r = whole[3]!;
     const e = this.drawEnd.end;
@@ -1219,7 +1224,8 @@ export class GpuCopySet {
     const cover = view.shadowCover;
     let casts = false;
     for (let i = 0; i < this.draws.length; i += 1) {
-      if (this.draws[i]!.mesh.castShadow) {
+      const d = this.draws[i]!;
+      if (d.mesh.castShadow && !(staticKeyOnly && !d.near)) {
         casts = true;
         break;
       }
