@@ -56,13 +56,25 @@ type MaterialFields = THREE.Material & {
   readonly backdropNode?: unknown;
 };
 
+/**
+ * Marks a material whose `positionNode` only displaces vertices on geometries
+ * carrying the named attribute, so casters without that attribute share the
+ * plain shadow source instead of compiling the displaced shadow program.
+ */
+export const SHADOW_POSITION_ATTRIBUTE_KEY = '__tlShadowPositionAttribute';
+
 const has = (v: unknown): boolean => v !== null && v !== undefined;
+
+function ignoresPositionNode(m: THREE.Material, geometry?: THREE.BufferGeometry | null): boolean {
+  const attr = m.userData[SHADOW_POSITION_ATTRIBUTE_KEY];
+  return typeof attr === 'string' && geometry != null && typeof geometry.getAttribute === 'function' && geometry.getAttribute(attr) === undefined;
+}
 
 /**
  * What three's override block would take from `m` beyond its sides: anything here makes the shadow's coverage or
  * shape the material's own (a vertex node moves it, a mask or alpha cuts it, blending draws it twice).
  */
-function ownShadow(m: MaterialFields): boolean {
+function ownShadow(m: MaterialFields, ignorePosition: boolean): boolean {
   return (
     m.allowOverride === false ||
     m.alphaHash === true ||
@@ -72,7 +84,7 @@ function ownShadow(m: MaterialFields): boolean {
     (m.transmission ?? 0) > 0 ||
     has(m.transmissionNode) ||
     has(m.backdropNode) ||
-    has(m.positionNode) ||
+    (!ignorePosition && has(m.positionNode)) ||
     has(m.castShadowPositionNode) ||
     has(m.depthNode) ||
     has(m.castShadowNode) ||
@@ -82,12 +94,16 @@ function ownShadow(m: MaterialFields): boolean {
   );
 }
 
-/** How `material` reaches a shadow pass. */
-export function shadowSourceKind(material: THREE.Material): ShadowSourceKind {
+function shadowSourceKindWithFlag(material: THREE.Material, ignorePosition: boolean): ShadowSourceKind {
   const m = material as MaterialFields;
-  if (ownShadow(m)) return 'own';
+  if (ownShadow(m, ignorePosition)) return 'own';
   if (m.alphaTest > 0) return m.map?.isTexture === true && !has(m.colorNode) ? 'cutout' : 'own';
   return 'plain';
+}
+
+/** How `material` reaches a shadow pass. */
+export function shadowSourceKind(material: THREE.Material, geometry?: THREE.BufferGeometry | null): ShadowSourceKind {
+  return shadowSourceKindWithFlag(material, ignoresPositionNode(material, geometry));
 }
 
 const counts: ShadowSourceCounts = { plain: 0, cutout: 0, own: 0 };
@@ -108,7 +124,8 @@ interface ShadowSourceCacheEntry {
   alphaHash: boolean;
   alphaToCoverage: boolean;
   map: THREE.Texture | null | undefined;
-  source: THREE.Material;
+  source: THREE.Material | null;
+  plainPositionSource: THREE.Material | null;
 }
 
 /** Cached resolved shadow source per renderer and material so steady draws skip classification and string keys. */
@@ -133,8 +150,8 @@ function source(name: string, from: THREE.Material): THREE.Material {
   return s;
 }
 
-function resolveShadowSource(material: THREE.Material, renderer: object): THREE.Material {
-  const kind = shadowSourceKind(material);
+function resolveShadowSource(material: THREE.Material, renderer: object, ignorePosition: boolean): THREE.Material {
+  const kind = shadowSourceKindWithFlag(material, ignorePosition);
   if (kind === 'own') {
     if (!ownSeen.has(material)) {
       ownSeen.add(material);
@@ -172,8 +189,10 @@ function shadowSourceWithCache(
   material: THREE.Material,
   renderer: object,
   cache: WeakMap<THREE.Material, ShadowSourceCacheEntry>,
+  geometry?: THREE.BufferGeometry | null,
 ): THREE.Material {
   const m = material as MaterialFields;
+  const ignorePosition = ignoresPositionNode(material, geometry);
   const hit = cache.get(material);
   if (
     hit !== undefined &&
@@ -187,9 +206,14 @@ function shadowSourceWithCache(
     hit.alphaToCoverage === m.alphaToCoverage &&
     hit.map === m.map
   ) {
-    return hit.source;
+    const cached = ignorePosition ? hit.plainPositionSource : hit.source;
+    if (cached !== null) return cached;
+    const resolved = resolveShadowSource(material, renderer, ignorePosition);
+    if (ignorePosition) hit.plainPositionSource = resolved;
+    else hit.source = resolved;
+    return resolved;
   }
-  const resolved = resolveShadowSource(material, renderer);
+  const resolved = resolveShadowSource(material, renderer, ignorePosition);
   if (hit !== undefined) {
     hit.version = m.version;
     hit.side = m.side;
@@ -200,7 +224,8 @@ function shadowSourceWithCache(
     hit.alphaHash = m.alphaHash;
     hit.alphaToCoverage = m.alphaToCoverage;
     hit.map = m.map;
-    hit.source = resolved;
+    hit.source = ignorePosition ? null : resolved;
+    hit.plainPositionSource = ignorePosition ? resolved : null;
   } else {
     cache.set(material, {
       version: m.version,
@@ -212,7 +237,8 @@ function shadowSourceWithCache(
       alphaHash: m.alphaHash,
       alphaToCoverage: m.alphaToCoverage,
       map: m.map,
-      source: resolved,
+      source: ignorePosition ? null : resolved,
+      plainPositionSource: ignorePosition ? resolved : null,
     });
   }
   return resolved;
@@ -222,16 +248,16 @@ function shadowSourceWithCache(
  * The material `renderer`'s shadow passes build `material`'s caster from: a shared plain source, a cutout source of
  * its map, or `material` itself.
  */
-export function shadowSourceOf(material: THREE.Material, renderer: object): THREE.Material {
-  return shadowSourceWithCache(material, renderer, rendererCacheOf(renderer));
+export function shadowSourceOf(material: THREE.Material, renderer: object, geometry?: THREE.BufferGeometry | null): THREE.Material {
+  return shadowSourceWithCache(material, renderer, rendererCacheOf(renderer), geometry);
 }
 
 /**
  * What a caster drawn with `material` is keyed by in a shadow pass, beside its vertex layout: one key per plain
  * sides, per cutout source, or per own material. A held draw whose key was built needs no shadow warm.
  */
-export function shadowSourceKeyOf(material: THREE.Material): string {
-  const kind = shadowSourceKind(material);
+export function shadowSourceKeyOf(material: THREE.Material, geometry?: THREE.BufferGeometry | null): string {
+  const kind = shadowSourceKind(material, geometry);
   if (kind === 'plain') return `plain|${sidesOf(material)}`;
   if (kind === 'cutout') return `cutout|${(material as MaterialFields).map!.uuid}|${material.alphaTest}|${sidesOf(material)}`;
   return `own|${material.uuid}`;
@@ -253,5 +279,5 @@ export type ShadowRenderObjectFn = (object: THREE.Object3D, ...rest: unknown[]) 
 export function withShadowSources(base: ShadowRenderObjectFn, renderer: object): ShadowRenderObjectFn {
   const cache = rendererCacheOf(renderer);
   return (object, scene, camera, geometry, material, ...rest) =>
-    base(object, scene, camera, geometry, shadowSourceWithCache(material as THREE.Material, renderer, cache), ...rest);
+    base(object, scene, camera, geometry, shadowSourceWithCache(material as THREE.Material, renderer, cache, geometry as THREE.BufferGeometry | null | undefined), ...rest);
 }

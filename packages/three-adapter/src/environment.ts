@@ -1056,12 +1056,8 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
   };
 
 
-  // ---- The post stack (a RenderPipeline) ----------------------------------
-  const disposePipeline = (): void => {
-    pipeline?.dispose();
-    pipeline = null;
-    passNames = [];
-  };
+  const takePipeline = (): PostPipeline | null => { const p = pipeline; pipeline = null; passNames = []; return p; };
+  const disposePipeline = (): void => { takePipeline()?.dispose(); };
   const buildPipeline = (camera: THREE.Camera): void => {
     const w = wanted();
     // A level without MSAA (the engine's low) draws through a plain scene pass (no samples) even
@@ -1092,14 +1088,14 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     const key = JSON.stringify({ w, stages: stages.key(), structure, cam: camera.uuid, noMsaa, displayBackground, ao: w.ssao ? render.ao : null, upscale: upscaling ? render.upscale : null, twoPass: scenePasses !== null, view: pyramidView?.key ?? null });
     if (key === composerKey) return;
     composerKey = key;
-    disposePipeline();
+    const prevPipeline = takePipeline();
     samplesNow = renderer.samples;
     const perspective = camera instanceof THREE.PerspectiveCamera;
     // With a post effect only: a frame through the stack for another reason (render scale, culling, no MSAA) looks as without.
     const contact = w.contact && perspective && lookPost(w, post);
     const reflections = w.reflections !== null && perspective && lookPost(w, post) ? w.reflections : null;
     screenLights.keep(w.ssao && perspective, contact, reflections !== null, contact && w.ssao && render.ao !== 'off');
-    if (!isPost && !noMsaa && displayBackground === null && !upscaling && scenePasses === null && !w.meter) return;
+    if (!isPost && !noMsaa && displayBackground === null && !upscaling && scenePasses === null && !w.meter) return void prevPipeline?.dispose();
     const g = post?.grading;
     const plan: PostPlan = {
       ao: w.ssao && perspective && render.ao !== 'off' ? { kind: render.ao, radius: post?.ssao?.radius ?? 0.5, intensity: post?.ssao?.intensity ?? 1 } : null,
@@ -1135,6 +1131,8 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     } catch (e) {
       disposePipeline();
       fallback = `post-processing is off: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
+    } finally {
+      prevPipeline?.dispose();
     }
   };
   /** The uniform numbers of the post stack from the drawn environment. */

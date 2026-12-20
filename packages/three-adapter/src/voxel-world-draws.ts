@@ -72,7 +72,7 @@ import { frameSliceMs, residentBytes, threadProfiler, wallClock } from '@thirdli
 import type { FogWindowGrid, FogWindowRenderer, FogWindowStats } from './fog-density-window';
 import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, reliefFade, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, SUN_TILE_TEXELS, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkDrawWire, type ChunkEdge, type ChunkReliefWire, type FarSeenWire, type GridPlaceWire, type LiquidPart, type CellBox, GridFrame } from '@thirdlight/voxel';
 import { farGlowPalette } from './voxel-far-glow';
-import type { WarmDraw } from './program-warmer';
+import { sceneLightingWarmDraw, type WarmDraw } from './program-warmer';
 import type { FarLooks } from './voxel-far-palette';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import type { FluidEyeAnswer } from './fluid-underwater';
@@ -736,31 +736,36 @@ export class VoxelWorldDraws {
     threadProfiler.end(VOXEL_SUN_SPAN);
   }
 
-  /** With the volume as the store: the volume made once a world walks on the GPU, and its frame's share. */
-  private volumeFrame(): void {
-    if (this.opts.lighting !== true) return;
+  /** With the volume as the store: the volume made once a world opens on WebGPU, and its frame's share; true if a scene-wide light was added or removed. */
+  private volumeFrame(worldName?: string, step = true): boolean {
+    if (this.opts.lighting !== true) return false;
+    const r = this.opts.renderer();
+    const scene = this.opts.scene();
+    if (r === null || scene === null) return false;
     // The level's tier decides, each frame (the level may change); a page without a level is lit as the volume's own
     // settings read it (the low tier's).
-    const r = this.opts.renderer();
     const tier = levelLighting(this.opts.residency?.level() ?? { lighting: 'low' }).voxelLightVolume;
-    if (r !== null) this.setLightStore({ tierOn: tier.enabled, webgpu: fineDeviceOf(r) !== null });
+    const device = fineDeviceOf(r);
+    this.setLightStore({ tierOn: tier.enabled, webgpu: device !== null });
     // Without the volume, rooms are darkened by the stand-in alone (direct light needs no store); once a voxel world is
     // drawn, since its sun field is the cover it reads.
-    this.indoor.frame(this.opts.scene(), this.lightStore.current !== 'volume' && this.sun !== null, tier.indoorShare);
-    if (this.lightStore.current !== 'volume') return;
+    const indoorBefore = this.indoor.current;
+    this.indoor.frame(scene, this.lightStore.current !== 'volume' && this.sun !== null, tier.indoorShare);
+    const indoorChanged = this.indoor.current !== indoorBefore;
+    if (this.lightStore.current !== 'volume') return indoorChanged;
+    let volumeAdded = false;
     if (this.volume === null) {
-      const world = [...this.walks.keys()][0];
-      const renderer = this.opts.renderer();
-      const scene = this.opts.scene();
-      const device = renderer === null ? null : fineDeviceOf(renderer);
-      if (world === undefined || renderer === null || scene === null || device === null || this.walks.get(world)!.buffers() === null) return;
+      const world = worldName ?? [...this.walks.keys()][0];
+      if (world === undefined || device === null || typeof (device as { createBuffer?: unknown }).createBuffer !== 'function') return indoorChanged;
       this.volumeWorld = world;
       const readFlag = new URLSearchParams(pageSearch()).get(SURFACE_READ_URL_PARAM);
-      this.volume = new VoxelLightVolume({ scene, renderer: renderer as unknown as RegionTextureRenderer, device: device as VolumeDevice, walk: () => this.walks.get(world) ?? null, level: () => this.opts.residency?.level() ?? null, look: (m) => this.looks.look(m), ground: (x, z) => this.groundAt(x, z), lamps: () => this.opts.lamps?.() ?? null, readFlag: volumeReadFlag(readFlag) });
+      this.volume = new VoxelLightVolume({ scene, renderer: r as unknown as RegionTextureRenderer, device: device as VolumeDevice, walk: () => this.walks.get(world) ?? null, level: () => this.opts.residency?.level() ?? null, look: (m) => this.looks.look(m), ground: (x, z) => this.groundAt(x, z), lamps: () => this.opts.lamps?.() ?? null, readFlag: volumeReadFlag(readFlag) });
       // The grids of chunks drawn before it came are not at hand: their bricks bounce the default grey until drawn again.
       this.volumeBounce();
+      volumeAdded = true;
     }
-    this.volume.frame();
+    if (step) this.volume.frame();
+    return indoorChanged || volumeAdded;
   }
 
   /** The volume's bounce colours: the looks' colours times their textures' means (the pool's, read from the files). */
@@ -932,11 +937,14 @@ export class VoxelWorldDraws {
       this.groundLink = link;
     }
     const origin = new FloatingOrigin({ grid });
-    const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
+    const qualityLevel = this.opts.residency?.level() ?? null;
+    const warmRelief = qualityLevel === null ? true : levelVoxels(qualityLevel).relief > 0;
+    const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, warmRelief, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
     view.rebuilt = () => this.rebuilt(name);
     liquidHiddenIn(view, this.liquidHidden);
     view.gases.setOverlay(this.shown.gasOverlay);
     // `?voxelSun=off` makes none (a comparison draws as before the field).
+    const sunAdded = this.sun === null;
     if (webgpu && link !== null && edge === SUN_TILE_TEXELS && voxelSunFromUrl(pageSearch())) {
       this.sun ??= new SunFieldHost(scene, link, edge, VOXEL_SIZE_M, () => this.skies.values(), {
         // Its march sits inside every sun-lit program: the measurement's hide skips it there.
@@ -952,6 +960,8 @@ export class VoxelWorldDraws {
         for (const a of added) sun.field.farAdded(`${name}|${a.key}`, a.node, a.bricks);
       };
     }
+    const lightAdded = this.volumeFrame(name, false) || (sunAdded && this.sun !== null);
+    if (lightAdded && this.opts.warm !== undefined) this.opts.warm(sceneLightingWarmDraw(scene, () => !this.disposed));
     view.root.name = `voxel-world ${name}`;
     scene.add(view.root);
     view.root.updateMatrixWorld(true);

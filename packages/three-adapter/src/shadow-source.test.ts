@@ -5,7 +5,7 @@
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
-import { shadowSourceOf, withShadowSources } from './shadow-source';
+import { SHADOW_POSITION_ATTRIBUTE_KEY, shadowSourceKeyOf, shadowSourceKind, shadowSourceOf, withShadowSources } from './shadow-source';
 
 describe('shadowSourceOf cache', () => {
   it('reuses cached sources and invalidates on side, shadowSide, alphaTest, transparent, map, and needsUpdate', () => {
@@ -78,5 +78,38 @@ describe('shadowSourceOf cache', () => {
     fn(mesh, null, null, null, mat);
     expect(received[2]).not.toBe(received[0]);
     expect(received[2]!.side).toBe(THREE.DoubleSide);
+  });
+
+  it('uses the shared plain source when SHADOW_POSITION_ATTRIBUTE_KEY is absent from the geometry and caches both variants', () => {
+    const renderer = {};
+    const mat = new THREE.MeshStandardMaterial({ side: THREE.FrontSide });
+    (mat as unknown as { positionNode?: unknown }).positionNode = {};
+    mat.userData[SHADOW_POSITION_ATTRIBUTE_KEY] = 'tlCrease';
+
+    const plainGeo = new THREE.BufferGeometry();
+    plainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    const reliefGeo = new THREE.BufferGeometry();
+    reliefGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    reliefGeo.setAttribute('tlCrease', new THREE.BufferAttribute(new Float32Array(3), 1));
+
+    expect(shadowSourceKind(mat, plainGeo)).toBe('plain');
+    expect(shadowSourceKind(mat, reliefGeo)).toBe('own');
+    expect(shadowSourceKind(mat)).toBe('own');
+    expect(shadowSourceKeyOf(mat, plainGeo)).toBe(`plain|${THREE.FrontSide}|n`);
+    expect(shadowSourceKeyOf(mat, reliefGeo)).toBe(`own|${mat.uuid}`);
+
+    const plainSrc = shadowSourceOf(mat, renderer, plainGeo);
+    const ownSrc = shadowSourceOf(mat, renderer, reliefGeo);
+    expect(plainSrc).not.toBe(mat);
+    expect(ownSrc).toBe(mat);
+    // Alternating plain and relief geometries hits both cache slots without evicting either.
+    expect(shadowSourceOf(mat, renderer, plainGeo)).toBe(plainSrc);
+    expect(shadowSourceOf(mat, renderer, reliefGeo)).toBe(ownSrc);
+
+    mat.side = THREE.DoubleSide;
+    const plainDouble = shadowSourceOf(mat, renderer, plainGeo);
+    expect(plainDouble).not.toBe(plainSrc);
+    expect(plainDouble.side).toBe(THREE.DoubleSide);
+    expect(shadowSourceOf(mat, renderer, reliefGeo)).toBe(mat);
   });
 });

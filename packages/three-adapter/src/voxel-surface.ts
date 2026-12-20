@@ -105,6 +105,7 @@ import { VOXEL_MATERIAL_LIMITS, VOXEL_ORM_ABSENT, VOXEL_TEXTURE_MAPS } from '@th
 import { CONSTRUCTION_TILE_METRES, SHADER_CONSTRUCTION_BIT, SURFACE_OWNER_STEPS_PER_CELL, TERRAIN_TILE_METRES } from '@thirdlight/voxel';
 import { VoxelMaterialTable } from './voxel-material-table';
 import { reliefHeightTexture } from './voxel-relief';
+import { SHADOW_POSITION_ATTRIBUTE_KEY } from './shadow-source';
 
 /**
  * The surface geometry's attribute holding a face's crack overlay strength (0 … 1: the derive's position w / 255),
@@ -1461,6 +1462,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
         material.normalNode = transformNormalToView(mix(normalOut, normalLocal.normalize(), flattenOut).normalize()).normalize();
       }
       if (opts.relief === true && (textured || heights !== null)) {
+        material.userData[SHADOW_POSITION_ATTRIBUTE_KEY] = VOXEL_CREASE_ATTRIBUTE;
         // The vertex stage: a relief vertex moves inward along its normal by the blended recess, its crease weight and
         // the ring's fade; heights are read at the mip whose texels are as wide as the vertex spacing, never sharper.
         // Three's shadow pass draws with the material's position node too, so a relief mesh that casts moves the same.

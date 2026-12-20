@@ -160,6 +160,17 @@ interface SceneDraw {
 }
 
 const sceneDraws = new WeakMap<object, SceneDraw>();
+const syncPrecompiles = new WeakSet<object>();
+
+/**
+ * Toggle synchronous node builds during pre-first-frame precompiles so
+ * `compileAsync` submits pipelines together instead of pausing on animation
+ * frames mid-shader while nothing has presented yet.
+ */
+export function setPrecompileSyncBuild(renderer: object, on: boolean): void {
+  if (on) syncPrecompiles.add(renderer);
+  else syncPrecompiles.delete(renderer);
+}
 
 /**
  * A variant missed by the warmer can otherwise stop the GPU process while the
@@ -191,11 +202,12 @@ export function installBuildMarks(renderer: unknown): boolean {
   nodes.getForRender = (ro: RenderObjectLike, useAsync?: unknown): unknown => {
     const miss = nodes.get(ro as object).nodeBuilderState === undefined && !nodes.nodeBuilderCache!.has(ro.initialCacheKey);
     if (!miss) return getForRender(ro, useAsync);
-    const t0 = perf.now();
-    const out = getForRender(ro, useAsync);
     // A precompile builds through three's asynchronous path (it passes a yield); a warm pass marks itself; a drawn
     // frame builds without either.
     const ahead = typeof useAsync === 'function' || aheadDepth > 0;
+    const effectiveYield = typeof useAsync === 'function' && syncPrecompiles.has(renderer as object) ? null : useAsync;
+    const t0 = perf.now();
+    const out = getForRender(ro, effectiveYield);
     perfMark(NODE_BUILD_MARK, detailOf(ro, perf.now() - t0, ahead));
     const heard = ahead ? undefined : frameBuildListeners.get(renderer as object);
     if (heard !== undefined && heard.size > 0) {

@@ -68,7 +68,7 @@ export interface PrecompileStats {
 }
 
 /** A compile of the scene as the frame would draw it, or (`objects`) of those objects alone. */
-export type PrecompileStart = (objects?: readonly THREE.Object3D[]) => Precompile;
+export type PrecompileStart = (objects?: readonly THREE.Object3D[], reason?: PrecompileReason) => Precompile;
 
 /** The shadow passes' programs of `objects` built now (a held frame; done when it returns). */
 export type ShadowWarmStart = (objects: readonly THREE.Object3D[]) => Precompile;
@@ -101,6 +101,8 @@ export class PrecompileGate {
   private shadows: { readonly group: readonly THREE.Object3D[]; readonly presents: boolean }[] = [];
   /** Queued next held group run before the first present without sleeping for a frame-rate cap tick. */
   private chainTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Bumped when precompile state resets or a compile gives up so cached built keys are invalidated. */
+  private epoch = 0;
   private readonly counts: PrecompileStats = { runs: 0, failed: 0, gaveUp: 0, lastMs: 0, groups: 0, qualityHolds: 0, qualityHoldMs: 0, qualityHoldsOver: 0, background: 0, shadowGroups: 0, shadowMs: 0 };
 
   /** @param disposed whether the adapter is gone (a compile settling after that counts nothing). */
@@ -108,6 +110,7 @@ export class PrecompileGate {
 
   /** Something changed the programs: compile before the next present (the first present's wait stays the first's). */
   want(): void {
+    this.epoch += 1;
     this.wanted ??= 'scene';
   }
 
@@ -124,6 +127,7 @@ export class PrecompileGate {
    * the background, `wantBackground`). Nothing while the first present's compile is wanted (it builds everything).
    */
   wantQuality(world: readonly (readonly THREE.Object3D[])[]): void {
+    this.epoch += 1;
     if (this.wanted === 'start') return;
     if (this.wanted === 'scene') this.wanted = null;
     for (const g of world) if (g.length > 0) this.world.push(g);
@@ -163,6 +167,7 @@ export class PrecompileGate {
 
   /** A new renderer (a lost device): what ran is let go and its first present waits as the first one did. */
   restart(): void {
+    this.epoch += 1;
     this.clearChain();
     this.settled = null;
     this.startCompiled = false;
@@ -173,6 +178,11 @@ export class PrecompileGate {
     this.qualitySince = null;
     this.background = [];
     this.shadows = [];
+  }
+
+  /** Monotonic generation counter bumped whenever precompile state resets or gives up. */
+  generation(): number {
+    return this.epoch;
   }
 
   /** Nothing wanted, no group waiting and nothing running. */
@@ -202,6 +212,7 @@ export class PrecompileGate {
     if (now < deadline && now - r.job.lastProgressAt() < PRECOMPILE_STALL_MS) return r.reason !== 'background';
     r.job.release();
     this.run = null;
+    this.epoch += 1;
     this.counts.gaveUp += 1;
     if (r.reason === 'quality') this.endHold(now, true);
     return false;
@@ -245,7 +256,6 @@ export class PrecompileGate {
     }
     let reason: PrecompileReason;
     let group: readonly THREE.Object3D[] | undefined;
-    let start: PrecompileStart | ShadowWarmStart = compile;
     let presents = false;
     if (this.wanted !== null) {
       reason = this.wanted;
@@ -260,7 +270,6 @@ export class PrecompileGate {
       const next = this.shadows.shift()!;
       group = next.group;
       presents = next.presents;
-      start = shadows!;
       this.counts.shadowGroups += 1;
     } else if (this.groups.length === 0) {
       if (this.background.length === 0) return false;
@@ -272,6 +281,7 @@ export class PrecompileGate {
       if (this.groupsSince !== null && now - this.groupsSince >= PRECOMPILE_WAIT_MS) {
         this.groups = [];
         this.groupsSince = null;
+        this.epoch += 1;
         this.counts.gaveUp += 1;
         return false;
       }
@@ -282,7 +292,7 @@ export class PrecompileGate {
     }
     let job: Precompile;
     try {
-      job = group !== undefined ? start(group) : compile();
+      job = group !== undefined ? (reason === 'shadows' ? shadows!(group) : compile(group, reason)) : compile(undefined, reason);
       if (reason === 'shadows') this.counts.shadowMs += performance.now() - now;
     } catch {
       this.counts.failed += 1;

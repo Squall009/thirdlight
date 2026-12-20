@@ -1022,6 +1022,11 @@ export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, 
   }
   let job: Promise<void>;
   try {
+    // Three's scene lighting cache key (`callHashCache`) keys by `renderer.info.calls`, which `render()` and
+    // `compute()` increment but `compileAsync()` does not; bumping it here ensures a compile after scene lights
+    // changed computes a fresh lighting cache key instead of reusing the prior compile's key.
+    const info = (renderer as unknown as { info?: { calls?: number } }).info;
+    if (typeof info?.calls === 'number') info.calls += 1;
     job = r.compileAsync(root, camera, objects === undefined ? null : scene, () => {
       last = performance.now();
     });

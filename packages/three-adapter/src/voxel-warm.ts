@@ -27,6 +27,7 @@ import * as THREE from 'three';
 import { CULLABLE_COPIES_KEY } from './attribute-instancing';
 import { disposeObjectTree } from './dispose';
 import { meshWarmDraw, oneByProgramKey, type WarmDraw } from './program-warmer';
+import { shadowSourceKeyOf } from './shadow-source';
 import { OFF_VIEW_LAYER } from './view-hidden';
 import { PieceDraw } from './voxel-piece-draw';
 import { PIECE_RENDER_ORDER } from './voxel-piece-batches';
@@ -104,10 +105,17 @@ export function voxelSurfaceWarm(src: VoxelSurfaceWarmSource, built: Set<string>
   };
   const colour: THREE.Mesh[] = [];
   const shadow: THREE.Mesh[] = [];
+  const seenShadowKeys = new Set<string>();
   for (const material of src.materials)
-    for (const g of geometries.values()) {
+    for (const [creases, g] of geometries) {
       colour.push(make(g, material, 'colour'));
-      if (src.shadows) shadow.push(make(g, material, 'shadow'));
+      if (src.shadows && !(creases && src.caster !== null)) {
+        const key = `${shadowSourceKeyOf(material, g)}|${Object.keys(g.attributes).sort().join(',')}|${g.index !== null}|${src.shadows}`;
+        if (!seenShadowKeys.has(key)) {
+          seenShadowKeys.add(key);
+          shadow.push(make(g, material, 'shadow'));
+        }
+      }
     }
   const out = [meshWarmDraw('voxel-colour', () => colour, built, { alive })];
   if (shadow.length > 0) out.push(meshWarmDraw('voxel-shadow', () => shadow, built, { inScene: true, alive }));

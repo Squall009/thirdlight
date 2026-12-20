@@ -30,7 +30,9 @@ import {
 
 import { compileIntoTarget, type Precompile } from './environment-nodes';
 import { PrecompileGate } from './precompile-gate';
-import { hiddenWarmDraw, meshWarmDraw, programKeyOf, programsStateOf, ProgramWarmer, WARM_GROUP_DRAWS, warmShownModels, type WarmKind } from './program-warmer';
+import { LOCAL_LIGHTS_KEY } from './local-lights';
+import { AFTER_PYRAMID_KEY } from './occlusion-passes';
+import { dedupedSceneDrawables, DRAWN_ELSEWHERE_KEY, hiddenWarmDraw, meshWarmDraw, programKeyOf, programsStateOf, ProgramWarmer, sceneLightingWarmDraw, WARM_GROUP_DRAWS, warmShownModels, type WarmKind } from './program-warmer';
 import { RenderGraph } from './render-graph';
 import { StampedDrawCut } from './stamped-draw-cut';
 import { wgslOf, wgslRenderer } from './test-wgsl';
@@ -158,7 +160,11 @@ describe('a scene\'s programs warmed at its load', () => {
     graph.addEntity('crowd', null);
     const model = new THREE.Group();
     const geo = new THREE.BoxGeometry();
-    for (let i = 0; i < 40; i++) model.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial()));
+    for (let i = 0; i < 40; i++) {
+      const mat = new THREE.MeshStandardMaterial();
+      mat.customProgramCacheKey = () => `distinct-${i}`;
+      model.add(new THREE.Mesh(geo, mat));
+    }
     graph.nodeFor('crowd')!.add(model);
     expect(programsStateOf(p.gate.idle(), p.warmer.stats())).toBe('waiting');
     const states: string[] = [];
@@ -191,7 +197,7 @@ describe('a scene\'s programs warmed at its load', () => {
     warmShownModels(graph, p.warmer, (id) => stamps.isCandidate(id));
     for (const id of ['lamp', 'house']) {
       graph.addEntity(id, null);
-      graph.nodeFor(id)!.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+      graph.nodeFor(id)!.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ flatShading: id === 'house' })));
     }
     // A far node drawn as a mesh, made after the view was handed over.
     const tri: FarNodeDraw = { level: 2, nx: 1, ny: 1, nz: 0, mesh: { vertexCount: 3, vertices: new Uint8Array(3 * FAR_VERTEX_BYTES).map((_, i) => (i % FAR_VERTEX_BYTES === 0 ? 40 + i : 0)), indices: new Uint16Array([0, 1, 2]), skirtTriangles: 0 } };
@@ -200,15 +206,34 @@ describe('a scene\'s programs warmed at its load', () => {
     const handed = p.warmer.stats().handed;
     const kinds: WarmKind[] = ['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'far'];
     for (const kind of kinds) expect(handed[kind] ?? 0, kind).toBeGreaterThan(0);
-    // The view's surface programs: four paths, plain and with relief creases, in the view and in the shadow maps; one plain caster.
+    // The view's surface programs: four paths, plain and with relief creases, in the view; plain casters share one shadow program and one depth caster.
     expect(handed['voxel-colour']).toBe(8);
-    expect(handed['voxel-shadow']).toBe(8);
+    expect(handed['voxel-shadow']).toBe(1);
     expect(handed['voxel-depth']).toBe(1);
     expect([handed.model, handed['stamped-model'], handed.far]).toEqual([1, 1, 1]);
     const all = p.groups().flat();
     // The shadow and depth draws are drawn only by the shadow cameras.
     for (const o of all) if (o.name === 'voxel warm shadow' || o.name === 'voxel warm depth') expect(o.layers.isEnabled(OFF_VIEW_LAYER) && !o.layers.isEnabled(0)).toBe(true);
     expect(named(all, 'voxel warm colour')).toBe(8);
+    // With relief meshes casting themselves, one plain shadow draw and four displaced relief shadow draws are warmed.
+    const reliefPage = page();
+    const reliefView = new VoxelChunkView({
+      grid,
+      origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }),
+      surface: createVoxelSurface(
+        { cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS },
+        { look: (m) => ({ ...voxelStandInLook(m), ...(voxelTestRelief(m) === null ? {} : { heightDepthMetres: voxelTestRelief(m)!.depthMetres, testHeightLayer: voxelTestRelief(m)!.layer }) }), blendMetres: 0.25, relief: true },
+      ),
+      renderer: noUploads,
+      shadows: true,
+      reliefCasters: 'relief',
+    });
+    reliefView.warm((d) => reliefPage.warmer.add(d));
+    await reliefPage.settleAll();
+    expect(reliefPage.warmer.stats().handed['voxel-colour']).toBe(8);
+    expect(reliefPage.warmer.stats().handed['voxel-shadow']).toBe(5);
+    expect(reliefPage.warmer.stats().handed['voxel-depth']).toBeUndefined();
+    reliefView.dispose();
     // Without shadows: the view pass alone.
     const q = page();
     const plain = chunkView(null, false);
@@ -290,7 +315,7 @@ describe('a scene\'s programs warmed at its load', () => {
       },
     });
     const sharedMat = new THREE.MeshStandardMaterial();
-    const otherMat = new THREE.MeshStandardMaterial();
+    const otherMat = new THREE.MeshStandardMaterial({ flatShading: true });
     const built = new Set<string>();
     const makeMesh = (mat: THREE.Material): THREE.Mesh => new THREE.Mesh(new THREE.BoxGeometry(), mat);
     const far1 = makeMesh(sharedMat);
@@ -384,5 +409,320 @@ describe('a scene\'s programs warmed at its load', () => {
     warmer.frame();
     expect(bgGroups).toHaveLength(2);
     expect(bgGroups[1]!.objs).toEqual([r1, r2]);
+  });
+
+  it('deduplicates plain model materials by structural shader key, skips later draws after idle, and invalidates on generation bump', () => {
+    let idle = false;
+    let gen = 0;
+    const groups: THREE.Object3D[][] = [];
+    const warmer = new ProgramWarmer({
+      idle: () => idle,
+      generation: () => gen,
+      want: () => undefined,
+      wantGroups: (g) => {
+        for (const x of g) groups.push([...x]);
+      },
+    });
+    const built = new Set<string>();
+    const geo = new THREE.BoxGeometry();
+    const makeModel = (mat: THREE.Material) => new THREE.Mesh(geo, mat);
+    const first: THREE.Mesh[] = [];
+    for (let i = 0; i < 40; i++) {
+      first.push(
+        makeModel(
+          new THREE.MeshStandardMaterial({
+            color: i * 0x050301,
+            emissive: i * 0x010203,
+            roughness: 0.2 + i * 0.01,
+          }),
+        ),
+      );
+    }
+    let released = 0;
+    const wrap = (kind: WarmKind, m: THREE.Mesh) => {
+      const inner = meshWarmDraw(kind, () => [m], built);
+      return {
+        ...inner,
+        release: () => {
+          released += 1;
+          inner.release();
+        },
+      };
+    };
+    for (const m of first) warmer.add(wrap('model', m));
+    warmer.frame();
+    expect(groups.flat()).toHaveLength(1);
+    expect(warmer.stats().handed.model).toBe(1);
+    expect(released).toBe(0);
+    // Settling promotes the key into fgColourBuilt so later identical plain models release immediately with zero compiles.
+    idle = true;
+    warmer.frame();
+    expect(released).toBe(40);
+    const later = makeModel(new THREE.MeshStandardMaterial({ color: 0xff0000, roughness: 0.9 }));
+    warmer.add(wrap('model', later));
+    warmer.frame();
+    expect(groups.flat()).toHaveLength(1);
+    expect(warmer.stats().waiting).toBe(0);
+    expect(released).toBe(41);
+    // Bumping generation clears fgColourBuilt so the next plain model warms again.
+    gen += 1;
+    idle = false;
+    const afterReset = makeModel(new THREE.MeshStandardMaterial({ color: 0x00ff00, roughness: 0.5 }));
+    warmer.add(wrap('model', afterReset));
+    warmer.frame();
+    expect(groups.flat()).toHaveLength(2);
+    expect(warmer.stats().handed.model).toBe(2);
+  });
+
+  it('keeps plain materials distinct when shader-relevant properties, flags, or userData differ', () => {
+    const groups: THREE.Object3D[][] = [];
+    const warmer = new ProgramWarmer({
+      idle: () => false,
+      want: () => undefined,
+      wantGroups: (g) => {
+        for (const x of g) groups.push([...x]);
+      },
+    });
+    const built = new Set<string>();
+    const geo = new THREE.BoxGeometry();
+    const texA = new THREE.Texture();
+    texA.wrapS = THREE.ClampToEdgeWrapping;
+    const texB = new THREE.Texture();
+    texB.wrapS = THREE.RepeatWrapping;
+
+    const base = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ metalness: 0 }));
+    const withMapA = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: texA }));
+    const withMapB = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: texB }));
+    const metal = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ metalness: 0.5 }));
+    const doubleSide = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }));
+    const cutout = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ alphaTest: 0.5 }));
+    const flat = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ flatShading: true }));
+    const customKey = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+    (customKey.material as THREE.Material).customProgramCacheKey = () => 'custom';
+    const nodeMat = new THREE.MeshStandardMaterial();
+    (nodeMat as unknown as { isNodeMaterial?: boolean }).isNodeMaterial = true;
+    const nodeMesh = new THREE.Mesh(geo, nodeMat);
+    const customUserDataMat = new THREE.MeshStandardMaterial();
+    customUserDataMat.userData['customHook'] = true;
+    const customUserDataMesh = new THREE.Mesh(geo, customUserDataMat);
+    const localLightsMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+    localLightsMesh.userData[LOCAL_LIGHTS_KEY] = 'vertex';
+    const skelA = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+    Object.assign(skelA, { isSkinnedMesh: true, skeleton: { bones: [1, 2] } });
+    const skelB = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+    Object.assign(skelB, { isSkinnedMesh: true, skeleton: { bones: [1, 2, 3] } });
+    const skinGeo32 = new THREE.BoxGeometry();
+    skinGeo32.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint32Array(skinGeo32.attributes['position']!.count * 4), 4));
+    const skinGeo8 = new THREE.BoxGeometry();
+    skinGeo8.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(skinGeo8.attributes['position']!.count * 4), 4));
+    const skinU32 = new THREE.Mesh(skinGeo32, new THREE.MeshStandardMaterial());
+    const skinU8 = new THREE.Mesh(skinGeo8, new THREE.MeshStandardMaterial());
+
+    const all = [base, withMapA, withMapB, metal, doubleSide, cutout, flat, customKey, nodeMesh, customUserDataMesh, localLightsMesh, skelA, skelB, skinU32, skinU8];
+    for (const m of all) warmer.add(meshWarmDraw('model', () => [m], built));
+    warmer.frame();
+    expect(groups.flat()).toHaveLength(all.length);
+  });
+
+  it('sceneLightingWarmDraw deduplicates visible scene meshes, skips hidden and DRAWN_ELSEWHERE meshes, and clears/re-seeds fgColourBuilt via foreground rebuild', () => {
+    let idle = false;
+    const groups: THREE.Object3D[][] = [];
+    const warmer = new ProgramWarmer({
+      idle: () => idle,
+      want: () => undefined,
+      wantGroups: (g) => {
+        for (const x of g) groups.push([...x]);
+      },
+    });
+    const scene = new THREE.Scene();
+    const geo = new THREE.BoxGeometry();
+    const m1 = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x112233 }));
+    const m2 = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x445566 }));
+    const elsewhere = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ flatShading: true }));
+    elsewhere.userData[DRAWN_ELSEWHERE_KEY] = true;
+    const afterPyramid = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ alphaTest: 0.5 }));
+    afterPyramid.userData[AFTER_PYRAMID_KEY] = true;
+    const hiddenGroup = new THREE.Group();
+    hiddenGroup.visible = false;
+    const hiddenMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }));
+    hiddenGroup.add(hiddenMesh);
+    const distinct = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ metalness: 0.5 }));
+    const removedBeforeWanted = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ wireframe: true }));
+    scene.add(m1, m2, elsewhere, afterPyramid, hiddenGroup, distinct, removedBeforeWanted);
+
+    // First warm builds the plain key and settles it into fgColourBuilt.
+    const built = new Set<string>();
+    warmer.add(meshWarmDraw('model', () => [m1], built));
+    warmer.frame();
+    expect(groups.flat()).toEqual([m1]);
+    idle = true;
+    warmer.frame();
+
+    // A scene-wide light joined: sceneLightingWarmDraw snapshots visible unique draws (m1 + distinct), skipping m2, elsewhere, afterPyramid, and hiddenMesh.
+    idle = false;
+    const rebuild = sceneLightingWarmDraw(scene, () => true);
+    // Added after snapshot time: must not be collected.
+    const addedLater = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ fog: false }));
+    scene.add(addedLater);
+    // Removed before wanted() runs: must be filtered out.
+    scene.remove(removedBeforeWanted);
+    warmer.add(rebuild);
+    warmer.frame();
+    expect(groups.flat()).toEqual([m1, m1, distinct]);
+    expect(warmer.stats().handed.rebuild).toBe(2);
+
+    // Settling promotes m1 and distinct back into fgColourBuilt, so later matching models skip warming.
+    idle = true;
+    warmer.frame();
+    const laterPlain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x778899 }));
+    const laterMetal = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ metalness: 0.8 }));
+    warmer.add(meshWarmDraw('model', () => [laterPlain], built));
+    warmer.add(meshWarmDraw('model', () => [laterMetal], built));
+    warmer.frame();
+    expect(groups.flat()).toHaveLength(3);
+    expect(warmer.stats().waiting).toBe(0);
+  });
+
+  it('skips relief surface and depth warm draws when warmRelief is false', async () => {
+    const p = page();
+    const view = new VoxelChunkView({
+      grid,
+      origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }),
+      surface: createVoxelSurface(
+        { cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS },
+        { look: (m) => ({ ...voxelStandInLook(m), ...(voxelTestRelief(m) === null ? {} : { heightDepthMetres: voxelTestRelief(m)!.depthMetres, testHeightLayer: voxelTestRelief(m)!.layer }) }), blendMetres: 0.25, relief: true },
+      ),
+      renderer: noUploads,
+      shadows: true,
+      warmRelief: false,
+    });
+    view.warm((d) => p.warmer.add(d));
+    await p.settleAll();
+    const handed = p.warmer.stats().handed;
+    expect(handed['voxel-colour']).toBe(4);
+    expect(handed['voxel-shadow']).toBe(1);
+    expect(handed['voxel-depth']).toBeUndefined();
+    view.dispose();
+  });
+
+  it('re-warms hidden or parent-hidden foreground model and skinned-batch reps on rebuild while skipping detached ones', () => {
+    let idle = false;
+    let gen = 0;
+    const groups: THREE.Object3D[][] = [];
+    const warmer = new ProgramWarmer({
+      idle: () => idle,
+      generation: () => gen,
+      want: () => undefined,
+      wantGroups: (g) => {
+        for (const x of g) groups.push([...x]);
+      },
+    });
+    const scene = new THREE.Scene();
+    const geo = new THREE.BoxGeometry();
+    const visiblePlain = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x111111 }));
+    const hiddenModel = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ flatShading: true }));
+    const hiddenParent = new THREE.Group();
+    const instanced = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ metalness: 0.4 }), 2);
+    const detached = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ wireframe: true }));
+    hiddenParent.add(instanced);
+    scene.add(visiblePlain, hiddenModel, hiddenParent, detached);
+
+    const built = new Set<string>();
+    warmer.add(meshWarmDraw('model', () => [visiblePlain, hiddenModel, detached], built));
+    warmer.add(meshWarmDraw('skinned-batch', () => [instanced], built));
+    warmer.frame();
+    expect(groups.flat()).toEqual([visiblePlain, hiddenModel, detached, instanced]);
+    idle = true;
+    warmer.frame();
+
+    // Hide the model, hide the instanced mesh's parent, detach one mesh, and bump generation before a lighting rebuild.
+    gen += 1;
+    hiddenModel.visible = false;
+    hiddenParent.visible = false;
+    scene.remove(detached);
+    groups.length = 0;
+    idle = false;
+    warmer.add(sceneLightingWarmDraw(scene, () => true));
+    warmer.frame();
+    // Visible snapshot supplies visiblePlain once; fgColourReps survives generation resets and adds hiddenModel and instanced (not detached, not duplicating visiblePlain).
+    expect(groups.flat()).toEqual([visiblePlain, hiddenModel, instanced]);
+  });
+
+  it('dedupedSceneDrawables deduplicates plain meshes, preserves distinct drawables, and respects camera layers without stopping recursion', () => {
+    const scene = new THREE.Scene();
+    const geo = new THREE.BoxGeometry();
+    const m1 = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x112233 }));
+    const m2 = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x445566 }));
+    const multi = new THREE.Mesh(geo, [new THREE.MeshStandardMaterial({ color: 0x111111 }), new THREE.MeshStandardMaterial({ color: 0x222222 })]);
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial());
+    const elsewhere = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ flatShading: true }));
+    elsewhere.userData[DRAWN_ELSEWHERE_KEY] = true;
+    const afterPyramid = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ alphaTest: 0.5 }));
+    afterPyramid.userData[AFTER_PYRAMID_KEY] = true;
+    const offLayerGroup = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ wireframe: true }));
+    offLayerGroup.layers.set(OFF_VIEW_LAYER);
+    const childOnViewLayer = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ metalness: 0.9 }));
+    offLayerGroup.add(childOnViewLayer);
+    const hiddenGroup = new THREE.Group();
+    hiddenGroup.visible = false;
+    hiddenGroup.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide })));
+    scene.add(m1, m2, multi, line, elsewhere, afterPyramid, offLayerGroup, hiddenGroup);
+
+    const camera = new THREE.PerspectiveCamera();
+    camera.layers.set(0);
+    expect(dedupedSceneDrawables(scene, camera)).toEqual([m1, multi, line, childOnViewLayer]);
+  });
+
+  it('compileIntoTarget increments renderer.info.calls before compileAsync', async () => {
+    let callsAtCompile = -1;
+    const renderer = {
+      info: { calls: 1 },
+      getRenderTarget: () => null,
+      setRenderTarget: () => undefined,
+      getMRT: () => null,
+      setMRT: () => undefined,
+      compileAsync: async () => {
+        callsAtCompile = renderer.info.calls;
+      },
+    };
+    const job = compileIntoTarget(renderer as never, new THREE.Scene(), new THREE.PerspectiveCamera(), null, null);
+    await job.done;
+    expect(callsAtCompile).toBe(2);
+  });
+
+  it('refreshes a detached fgColourReps entry when an attached model with the same plain key is handed', () => {
+    let idle = false;
+    const groups: THREE.Object3D[][] = [];
+    const warmer = new ProgramWarmer({
+      idle: () => idle,
+      want: () => undefined,
+      wantGroups: (g) => {
+        for (const x of g) groups.push([...x]);
+      },
+    });
+    const scene = new THREE.Scene();
+    const geo = new THREE.BoxGeometry();
+    const first = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x111111 }));
+    const replacement = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x222222 }));
+    scene.add(first, replacement);
+
+    const built = new Set<string>();
+    warmer.add(meshWarmDraw('model', () => [first], built));
+    warmer.frame();
+    idle = true;
+    warmer.frame();
+
+    // Detach the first warmed rep, then hand an attached mesh sharing its plain key (skipped by fgColourBuilt).
+    scene.remove(first);
+    warmer.add(meshWarmDraw('model', () => [replacement], built));
+    warmer.frame();
+
+    // Hide the replacement and trigger a foreground lighting rebuild: it must still be re-warmed.
+    replacement.visible = false;
+    groups.length = 0;
+    idle = false;
+    warmer.add(sceneLightingWarmDraw(scene, () => true));
+    warmer.frame();
+    expect(groups.flat()).toEqual([replacement]);
   });
 });

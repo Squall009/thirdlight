@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
-import { buildKeepFromUrl, installBuildReuse, installPrecompileTargets, RELEASED_BUILD_KEEP_MS } from './node-builds';
+import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, listenFrameBuilds, NODE_BUILD_MARK, RELEASED_BUILD_KEEP_MS, setPrecompileSyncBuild } from './node-builds';
 import { buildOnly } from './test-wgsl';
 
 /**
@@ -197,5 +197,62 @@ describe('installPrecompileTargets', () => {
     expect(r.getRenderTarget()).toBe(other);
     bake.dispose();
     other.dispose();
+  });
+});
+
+describe('setPrecompileSyncBuild', () => {
+  it('passes null yieldFn while active, keeps ahead:true marks without notifying frame listeners, and restores yieldFn when off', () => {
+    const seenYields: unknown[] = [];
+    const nodes = {
+      nodeBuilderCache: new Map<string, { usedTimes: number }>(),
+      data: new Map<object, { nodeBuilderState?: { usedTimes: number } }>(),
+      getForRender(ro: { initialCacheKey: string }, yieldFn?: unknown) {
+        seenYields.push(yieldFn);
+        const state = { usedTimes: 1 };
+        this.nodeBuilderCache.set(ro.initialCacheKey, state);
+        this.data.set(ro, { nodeBuilderState: state });
+        return state;
+      },
+      getForRenderCacheKey: (ro: { initialCacheKey: string }) => ro.initialCacheKey,
+      get(o: object) {
+        let entry = this.data.get(o);
+        if (entry === undefined) this.data.set(o, (entry = {}));
+        return entry;
+      },
+      delete: () => undefined,
+    };
+    const pipelines = {
+      caches: new Map(),
+      _getRenderPipeline: () => undefined,
+      _releasePipeline: () => undefined,
+      _releaseProgram: () => undefined,
+    };
+    const renderer = { _nodes: nodes, _pipelines: pipelines };
+    expect(installBuildMarks(renderer)).toBe(true);
+    const frameBuilds: unknown[] = [];
+    const stop = listenFrameBuilds(renderer, (b) => frameBuilds.push(b));
+    const marks: { name: string; detail: unknown }[] = [];
+    const origMark = globalThis.performance.mark.bind(globalThis.performance);
+    globalThis.performance.mark = ((name: string, options?: PerformanceMarkOptions) => {
+      marks.push({ name, detail: options?.detail });
+      return origMark(name, options);
+    }) as typeof globalThis.performance.mark;
+    try {
+      const yieldFn = async () => undefined;
+      setPrecompileSyncBuild(renderer, true);
+      nodes.getForRender({ isRenderObject: true, initialCacheKey: 'k1', object: { name: 'a' }, material: { name: 'm1' } } as never, yieldFn);
+      expect(seenYields[0]).toBeNull();
+      expect(frameBuilds).toEqual([]);
+      const m1 = marks.find((m) => m.name === NODE_BUILD_MARK && (m.detail as { material?: string })?.material === 'm1');
+      expect((m1?.detail as { ahead?: boolean })?.ahead).toBe(true);
+
+      setPrecompileSyncBuild(renderer, false);
+      nodes.getForRender({ isRenderObject: true, initialCacheKey: 'k2', object: { name: 'b' }, material: { name: 'm2' } } as never, yieldFn);
+      expect(seenYields[1]).toBe(yieldFn);
+      expect(frameBuilds).toEqual([]);
+    } finally {
+      globalThis.performance.mark = origMark;
+      stop();
+    }
   });
 });

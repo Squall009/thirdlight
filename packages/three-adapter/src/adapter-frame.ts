@@ -12,7 +12,8 @@ import type { ExposureLook } from '@thirdlight/runtime';
 import { threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
-import { drawWithAsyncPipelines } from './node-builds';
+import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
+import { dedupedSceneDrawables } from './program-warmer';
 import type { AdapterParts } from './adapter-parts';
 import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
@@ -129,6 +130,7 @@ export class AdapterFrame {
   };
 
   private pendingPipelines = 0;
+  private syncCompileJob: Precompile | null = null;
 
   get pipelinesReady(): boolean {
     return this.pendingPipelines === 0;
@@ -335,6 +337,8 @@ export class AdapterFrame {
     p.probes.beforeFrame(renderer as unknown as Parameters<typeof p.probes.beforeFrame>[0], camera);
     try {
       p.environment.beforeFrame(renderer, w, h, p.environmentFrame);
+      const view = this.rt.cameraView?.() ?? null;
+      p.environment.renderer?.setExposure(view?.exposure ?? null, view?.autoExposureLoaded === true);
     } catch (e) {
       return { ok: false, error: adapterError('render_failed', `render failed: ${String(e)}`) };
     } finally {
@@ -349,7 +353,53 @@ export class AdapterFrame {
       return SETTLED_PRECOMPILE;
     };
     const chainPrecompile = this.drawn ? null : () => !this.drawn && !p.state.disposed && !p.renderer.contextLost && p.renderer.handle?.ready() === true;
-    if (!force && p.precompile.holds(() => !p.models.startIn || p.level.clipped?.holdsStart() === true, p.state.camera === null ? null : (objects) => p.compileFrame(renderer, objects), shadows, chainPrecompile)) {
+    const heldByPrecompile =
+      !force &&
+      p.precompile.holds(
+        () => !p.models.startIn || p.level.clipped?.holdsStart() === true,
+        p.state.camera === null
+          ? null
+          : (objects, reason) => {
+              const targetObjects =
+                objects === undefined && (reason === 'start' || reason === 'scene')
+                  ? (() => {
+                      const deduped = dedupedSceneDrawables(p.scene, camera);
+                      return deduped.length > 0 ? deduped : undefined;
+                    })()
+                  : objects;
+              const sync = !this.drawn && reason !== 'background';
+              const target = renderer as unknown as object;
+              if (!sync) {
+                this.syncCompileJob = null;
+                setPrecompileSyncBuild(target, false);
+                return p.compileFrame(renderer, targetObjects);
+              }
+              setPrecompileSyncBuild(target, true);
+              let job: Precompile;
+              try {
+                job = p.compileFrame(renderer, targetObjects);
+              } catch (e) {
+                this.syncCompileJob = null;
+                setPrecompileSyncBuild(target, false);
+                throw e;
+              }
+              this.syncCompileJob = job;
+              const clearSync = (): void => {
+                if (this.syncCompileJob !== job) return;
+                this.syncCompileJob = null;
+                setPrecompileSyncBuild(target, false);
+              };
+              void job.done.then(clearSync, clearSync);
+              return job;
+            },
+        shadows,
+        chainPrecompile,
+      );
+    if (!force && !heldByPrecompile && this.syncCompileJob !== null) {
+      this.syncCompileJob = null;
+      setPrecompileSyncBuild(renderer as unknown as object, false);
+    }
+    if (heldByPrecompile) {
       if (probing) p.lights.probeAgain();
       this.skipped = true;
       return { ok: true };
@@ -617,8 +667,6 @@ export class AdapterFrame {
     const draw = (): void => {
       const render = (): void => {
         const e = env();
-        const view = this.rt.cameraView?.() ?? null;
-        e?.setExposure(view?.exposure ?? null, view?.autoExposureLoaded === true);
         if (e !== null) e.render(camera, p.gpuLoad.bypassesPost);
         else renderer.render(p.scene, camera);
       };

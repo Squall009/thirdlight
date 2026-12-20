@@ -45,12 +45,19 @@
  * while held, compiled a group a frame while frames present, shown again
  * once every held draw's precompile has run.
  */
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import type { ProgramsState } from '@thirdlight/runtime';
 
 import { COPY_POOL_CHUNK_KEY } from './copy-geometry-pool';
 import { COPY_ROW_KEY } from './copy-rows-draw';
+import { LOCAL_LIGHTS_KEY } from './local-lights';
+import { OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
+import { SHARED_MATERIAL_KEY } from './node-materials';
+import { AFTER_PYRAMID_KEY } from './occlusion-passes';
+import { SEE_THROUGH_KEY } from './see-through';
 import { shadowSourceKeyOf } from './shadow-source';
+import { SURFACE_READ_KEY } from './surface-cache-read';
+import { VOLUME_READ_KEY, VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
 
 function mergedDrawIdentity(m: THREE.Mesh): { readonly layoutKey: string; readonly mergedPath: string } | null {
   const rowDraw = m.userData[COPY_ROW_KEY] as { mergedPath?: string; binding?: { row?: { mergedPath?: string; poolLease?: { chunk?: { layout?: { key?: string } } } | null } | null } } | undefined;
@@ -73,19 +80,143 @@ export function programKeyOf(m: THREE.Mesh): string {
     const mat = Array.isArray(m.material) ? m.material.map((x) => x.uuid).join(',') : m.material.uuid;
     return `merged|${mat}|${merged.layoutKey}|${merged.mergedPath}`;
   }
-  return `${(m.material as THREE.Material).uuid}|${Object.keys(m.geometry.attributes).sort().join(',')}|${m.geometry.index !== null}|${m.castShadow}|${m.receiveShadow}`;
+  return `${(m.material as THREE.Material).uuid}|${geometryLayoutKey(m.geometry)}|${m.castShadow}|${m.receiveShadow}`;
+}
+
+const MATERIAL_KEY_SKIP = /^(is[A-Z]|_)|^(visible|version|uuid|name|opacity|userData|iridescenceThicknessRange)$/;
+const MATERIAL_ENUM_PROPS = new Set(['side', 'blending', 'combine', 'normalMapType']);
+const ALLOWED_PLAIN_MATERIAL_USER_DATA = new Set([SHARED_MATERIAL_KEY, 'gltfExtensions']);
+const PLAIN_KEY_KINDS: ReadonlySet<WarmKind> = new Set<WarmKind>(['model', 'stamped-model', 'skinned-batch']);
+const protoGetterCache = new WeakMap<object, readonly string[]>();
+
+function materialKeys(obj: object): string[] {
+  const keys = Object.keys(obj);
+  const ctor = obj.constructor;
+  let protoKeys = protoGetterCache.get(ctor);
+  if (protoKeys === undefined) {
+    const found: string[] = [];
+    let proto: object | null = Object.getPrototypeOf(obj);
+    while (proto !== null) {
+      const descriptors = Object.getOwnPropertyDescriptors(proto);
+      for (const key in descriptors) {
+        if (typeof descriptors[key]?.get === 'function') found.push(key);
+      }
+      proto = Object.getPrototypeOf(proto);
+    }
+    protoKeys = found;
+    protoGetterCache.set(ctor, protoKeys);
+  }
+  for (let i = 0; i < protoKeys.length; i += 1) keys.push(protoKeys[i]!);
+  return keys;
+}
+
+/**
+ * Structural shader key for plain non-node materials that matches what three
+ * hashes in `RenderObject.getMaterialCacheKey()`, so distinct clones differing
+ * only in tint, scalar values, or uuid do not trigger redundant precompiles.
+ */
+function plainMaterialShaderKey(material: THREE.Material): string | null {
+  const m = material as THREE.Material & {
+    isNodeMaterial?: boolean;
+    clippingPlanes?: readonly unknown[] | null;
+    defines?: Record<string, unknown> | null;
+  };
+  if (m.isNodeMaterial === true) return null;
+  if (m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return null;
+  if (m.clippingPlanes != null && m.clippingPlanes.length > 0) return null;
+  let definesKey = '';
+  if (m.defines != null) {
+    const defineNames = Object.keys(m.defines).sort();
+    for (const name of defineNames) {
+      const value = m.defines[name];
+      if (typeof value === 'object' && value !== null) return null;
+      definesKey += `${name}=${String(value)},`;
+    }
+  }
+  const userData = m.userData;
+  if (userData !== undefined && userData !== null) {
+    for (const key of Object.keys(userData)) {
+      if (userData[key] !== undefined && !ALLOWED_PLAIN_MATERIAL_USER_DATA.has(key)) return null;
+    }
+  }
+  const rec = m as unknown as Record<string, unknown>;
+  let key = `plain|${typeof m.customProgramCacheKey === 'function' ? m.customProgramCacheKey() : ''}|def:${definesKey}|`;
+  const keys = materialKeys(m).sort();
+  for (const property of keys) {
+    if (MATERIAL_KEY_SKIP.test(property)) continue;
+    const value = rec[property];
+    let valueKey: string;
+    if (value !== null) {
+      const type = typeof value;
+      if (type === 'number') {
+        valueKey = MATERIAL_ENUM_PROPS.has(property) ? String(value) : value !== 0 ? '1' : '0';
+      } else if (type === 'object') {
+        const tex = value as { isTexture?: boolean; mapping?: unknown; channel?: unknown; magFilter?: unknown; minFilter?: unknown; wrapS?: unknown; wrapT?: unknown; wrapR?: unknown };
+        valueKey = tex.isTexture === true ? `{${tex.mapping}|${tex.channel}|${tex.magFilter}|${tex.minFilter}|${tex.wrapS}|${tex.wrapT}|${tex.wrapR}}` : '{}';
+      } else {
+        valueKey = String(value);
+      }
+    } else {
+      valueKey = String(value);
+    }
+    key += `${property}:${valueKey},`;
+  }
+  return key;
+}
+
+function instanceDataKey(attribute: { isStorageInstancedBufferAttribute?: boolean } | null | undefined): string {
+  if (attribute === null || attribute === undefined) return '-';
+  return attribute.isStorageInstancedBufferAttribute === true ? 's' : 'a';
+}
+
+function geometryLayoutKey(geometry: THREE.BufferGeometry): string {
+  let key = (geometry as THREE.BufferGeometry & { isInstancedBufferGeometry?: boolean }).isInstancedBufferGeometry === true ? 'ig|' : '';
+  for (const name of Object.keys(geometry.attributes).sort()) {
+    const attribute = geometry.attributes[name] as THREE.BufferAttribute & { isInstancedBufferAttribute?: boolean };
+    const arrayType = attribute.array?.constructor?.name ?? '';
+    key += `${name}:${attribute.itemSize}:${arrayType}:${attribute.normalized ? 'n' : ''}${attribute.isInstancedBufferAttribute === true ? 'i' : ''},`;
+  }
+  return `${key}|idx:${geometry.index !== null ? 1 : 0}`;
 }
 
 /**
  * Colour-pass program identity across distinct held draws: adds the object and morph flags three keys colour programs
  * by so in-flight deduplication never merges draws that compile different shaders.
  */
-function colourKeyOf(o: THREE.Object3D): string | null {
-  const m = o as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; isBatchedMesh?: boolean };
+function colourKeyOf(o: THREE.Object3D, kind: WarmKind | undefined): string | null {
+  const m = o as THREE.Mesh & {
+    isSkinnedMesh?: boolean;
+    isInstancedMesh?: boolean;
+    isBatchedMesh?: boolean;
+    count?: number;
+    skeleton?: { bones?: readonly unknown[] } | null;
+    instanceMatrix?: { isStorageInstancedBufferAttribute?: boolean } | null;
+    instanceColor?: { isStorageInstancedBufferAttribute?: boolean } | null;
+    morphTexture?: unknown;
+  };
   if (m.isMesh !== true || Array.isArray(m.material) || m.material === undefined || m.geometry === undefined) return null;
   if (mergedDrawIdentity(m) !== null) return programKeyOf(m);
-  const morph = m.geometry.morphAttributes !== undefined && Object.keys(m.geometry.morphAttributes).length > 0;
-  return `${programKeyOf(m)}|${m.isSkinnedMesh === true ? 1 : 0}${m.isInstancedMesh === true ? 1 : 0}${m.isBatchedMesh === true ? 1 : 0}${morph ? 1 : 0}`;
+  const morphAttrs = m.geometry.morphAttributes as Record<string, readonly unknown[] | undefined> | undefined;
+  const hasMorph = morphAttrs !== undefined && Object.keys(morphAttrs).some((k) => (morphAttrs[k]?.length ?? 0) > 0);
+  if (kind !== undefined && PLAIN_KEY_KINDS.has(kind) && m.isBatchedMesh !== true && !hasMorph && m.userData[OWN_PREVIOUS_POSITION_KEY] !== true) {
+    const matKey = plainMaterialShaderKey(m.material);
+    if (matKey !== null) {
+      const skelKey = m.isSkinnedMesh === true ? (m.skeleton?.bones ? m.skeleton.bones.length : -1) : -2;
+      const instKey =
+        m.isInstancedMesh === true
+          ? `i:${instanceDataKey(m.instanceMatrix)}${instanceDataKey(m.instanceColor)}${m.morphTexture != null ? 'm' : ''}`
+          : (m.count ?? 0) > 1
+            ? `c:${m.uuid}`
+            : '0';
+      const localLights = m.userData[LOCAL_LIGHTS_KEY] ?? '';
+      const surfaceRead = m.userData[SURFACE_READ_KEY] ?? '';
+      const seeThrough = m.userData[SEE_THROUGH_KEY] === false ? 0 : 1;
+      const volumeRead = m.userData[VOLUME_READ_KEY] === false ? 0 : 1;
+      const volumeKind = m.userData[VOLUME_READ_KIND_KEY] ?? '';
+      return `${matKey}|${geometryLayoutKey(m.geometry)}|rs:${m.receiveShadow ? 1 : 0}|sk:${skelKey}|${instKey}|ll:${localLights}|sr:${surfaceRead}|st:${seeThrough}|vr:${volumeRead}|vk:${volumeKind}`;
+    }
+  }
+  return `${programKeyOf(m)}|${m.isSkinnedMesh === true ? 1 : 0}${m.isInstancedMesh === true ? 1 : 0}${m.isBatchedMesh === true ? 1 : 0}${hasMorph ? 1 : 0}`;
 }
 
 /**
@@ -139,9 +270,9 @@ export const WARM_SET_SHADOW_GROUP_DRAWS = 1;
 export function shadowKeyOf(m: THREE.Mesh): string {
   const merged = mergedDrawIdentity(m);
   if (merged !== null) {
-    return `merged|${shadowSourceKeyOf(m.material as THREE.Material)}|${merged.layoutKey}|${merged.mergedPath}`;
+    return `merged|${shadowSourceKeyOf(m.material as THREE.Material, m.geometry)}|${merged.layoutKey}|${merged.mergedPath}`;
   }
-  return `${shadowSourceKeyOf(m.material as THREE.Material)}|${Object.keys(m.geometry.attributes).sort().join(',')}|${m.geometry.index !== null}|${m.receiveShadow}`;
+  return `${shadowSourceKeyOf(m.material as THREE.Material, m.geometry)}|${Object.keys(m.geometry.attributes).sort().join(',')}|${m.geometry.index !== null}|${m.receiveShadow}`;
 }
 
 /** A draw (or a view's set of them) whose programs are built ahead. */
@@ -265,6 +396,8 @@ export function warmShownModels(graph: { onShown(fn: (entityId: string, sub: THR
 export interface ProgramWarmerDeps {
   /** No precompile wanted or running. */
   idle(): boolean;
+  /** Precompile generation counter (bumped on restart, quality/scene rebuild, or give-up). */
+  generation?(): number;
   /** Ask for a precompile of the scene before the next present. */
   want(): void;
   /** Ask for precompiles of these objects alone, one a group, before the next present (absent: `want`). */
@@ -347,8 +480,16 @@ export class ProgramWarmer {
   private warmed = 0;
   private readonly handed: Partial<Record<WarmKind, number>> = {};
   private groups = 0;
+  /** Foreground colour keys confirmed compiled for the current precompile generation. */
+  private readonly fgColourBuilt = new Set<string>();
+  /** Precompile generation `fgColourBuilt` applies to. */
+  private builtGeneration = -1;
   /** Foreground colour keys queued or compiling until the gate goes idle (avoids duplicate compiles across frames). */
   private readonly fgColourPending = new Set<string>();
+  /** Generation active when the current `fgColourPending` batch started. */
+  private fgColourPendingGen = -1;
+  /** Representative foreground drawables for plain-keyed kinds so a lighting rebuild re-warms hidden or culled draws too. */
+  private readonly fgColourReps = new Map<string, THREE.Object3D>();
   /** Background colour keys currently compiling, mapped to the group mark building each. */
   private readonly bgColourPending = new Map<string, Handed>();
   /** The shadow program keys built so far (`shadowKeyOf`): a copies draw's casting draws hand only the others. */
@@ -378,8 +519,14 @@ export class ProgramWarmer {
    * gate is asked whether the frame is presented.
    */
   frame(): void {
-    if (this.held.length === 0 && this.fresh.length === 0) return;
-    if (this.held.length > 0 && this.deps.idle()) {
+    const gen = this.deps.generation?.() ?? 0;
+    const genChanged = gen !== this.builtGeneration;
+    if (genChanged) {
+      this.fgColourBuilt.clear();
+      this.builtGeneration = gen;
+    }
+    if (this.held.length === 0 && this.fresh.length === 0 && this.fgColourPending.size === 0 && this.bgColourPending.size === 0) return;
+    if (this.deps.idle() && (this.held.length > 0 || this.fgColourPending.size > 0 || this.bgColourPending.size > 0)) {
       // The precompile asked for has run (with them held): this frame draws them as their views say. A group given up
       // on is not built ahead: its keys build at their first draw.
       for (const d of this.held) this.release(d);
@@ -387,7 +534,11 @@ export class ProgramWarmer {
       this.waits.clear();
       for (const k of this.shadowPending.keys()) this.shadowBuilt.add(k);
       this.shadowPending.clear();
+      if (!genChanged && this.fgColourPendingGen === gen) {
+        for (const k of this.fgColourPending) this.fgColourBuilt.add(k);
+      }
       this.fgColourPending.clear();
+      this.fgColourPendingGen = -1;
       this.bgColourPending.clear();
     }
     // Draws whose groups are all built: drawn this frame though the gate still builds others.
@@ -418,26 +569,33 @@ export class ProgramWarmer {
     const shadows: Owned[] = [];
     const setShadows = new Map<string, Owned>();
     const drawn: WarmDraw[] = [];
+    const gen = this.builtGeneration;
     for (const d of this.fresh) {
       if (!d.alive() || !d.wanted()) continue;
-      this.held.push(d);
-      drawn.push(d);
-      if (!this.waits.has(d)) this.waits.set(d, []);
       const own = this.deps.wantGroups !== undefined ? d.objects?.() : undefined;
       let handedCount = 0;
       if (own === undefined) {
+        this.held.push(d);
+        drawn.push(d);
+        if (!this.waits.has(d)) this.waits.set(d, []);
         whole = true;
         handedCount = 1;
       } else if (this.deps.wantShadows !== undefined && d.kind !== undefined && SHADOW_KINDS.has(d.kind)) {
+        this.held.push(d);
+        drawn.push(d);
+        if (!this.waits.has(d)) this.waits.set(d, []);
         for (const o of own) shadows.push({ o, d });
         handedCount = own.length;
       } else if (d.background === true && this.deps.wantBackground !== undefined) {
+        this.held.push(d);
+        drawn.push(d);
+        if (!this.waits.has(d)) this.waits.set(d, []);
         if (d.kind === 'rebuild') {
           for (const o of own) behind.push({ o, d });
           handedCount = own.length;
         } else {
           for (const o of own) {
-            const key = colourKeyOf(o);
+            const key = colourKeyOf(o, d.kind);
             if (key !== null) {
               const inflight = this.bgColourPending.get(key);
               if (inflight !== undefined) {
@@ -460,20 +618,72 @@ export class ProgramWarmer {
         }
         if (d.kind === 'copies' && this.deps.wantShadows !== undefined) this.handShadows(d, own, setShadows);
       } else {
-        fgQueued = true;
         if (d.kind === 'rebuild') {
-          objects.push(...own);
-          handedCount = own.length;
-        } else {
+          this.fgColourBuilt.clear();
+          const toCompile: THREE.Object3D[] = [];
+          const seenKeys = new Set<string>();
           for (const o of own) {
-            const key = colourKeyOf(o);
+            const key = colourKeyOf(o, 'model');
             if (key !== null) {
-              if (this.fgColourPending.has(key)) continue;
+              if (seenKeys.has(key)) continue;
+              seenKeys.add(key);
+              if (this.fgColourPending.size === 0) this.fgColourPendingGen = gen;
               this.fgColourPending.add(key);
             }
+            toCompile.push(o);
+          }
+          for (const [repKey, repObj] of this.fgColourReps) {
+            if (!isAttachedToScene(repObj)) {
+              this.fgColourReps.delete(repKey);
+              continue;
+            }
+            if (seenKeys.has(repKey)) continue;
+            seenKeys.add(repKey);
+            if (this.fgColourPending.size === 0) this.fgColourPendingGen = gen;
+            this.fgColourPending.add(repKey);
+            toCompile.push(repObj);
+          }
+          if (toCompile.length === 0) {
+            this.release(d);
+            continue;
+          }
+          fgQueued = true;
+          this.held.push(d);
+          drawn.push(d);
+          if (!this.waits.has(d)) this.waits.set(d, []);
+          objects.push(...toCompile);
+          handedCount = toCompile.length;
+        } else {
+          let waitsOnPending = false;
+          for (const o of own) {
+            const key = colourKeyOf(o, d.kind);
+            if (key !== null) {
+              if (d.kind !== undefined && PLAIN_KEY_KINDS.has(d.kind)) {
+                const prevRep = this.fgColourReps.get(key);
+                if ((prevRep === undefined || !isAttachedToScene(prevRep)) && isAttachedToScene(o)) {
+                  this.fgColourReps.set(key, o);
+                }
+              }
+              if (this.fgColourBuilt.has(key)) continue;
+              if (this.fgColourPending.has(key)) {
+                waitsOnPending = true;
+                continue;
+              }
+              if (this.fgColourPending.size === 0) this.fgColourPendingGen = gen;
+              this.fgColourPending.add(key);
+            }
+            waitsOnPending = true;
             objects.push(o);
             handedCount += 1;
           }
+          if (!waitsOnPending && own.length > 0) {
+            this.release(d);
+            continue;
+          }
+          fgQueued = true;
+          this.held.push(d);
+          drawn.push(d);
+          if (!this.waits.has(d)) this.waits.set(d, []);
         }
       }
       if (d.kind !== undefined && handedCount > 0) this.handed[d.kind] = (this.handed[d.kind] ?? 0) + handedCount;
@@ -571,4 +781,71 @@ export class ProgramWarmer {
     for (const d of this.fresh) if (d.kind === 'far') far += 1;
     return { warmed: this.warmed, waiting: this.held.length + this.fresh.length, waitingFar: far, handed: { ...this.handed }, groups: this.groups, setsShown: { count: this.shown.count, meanMs: this.shown.count === 0 ? 0 : Math.round(this.shown.sumMs / this.shown.count), maxMs: Math.round(this.shown.maxMs) } };
   }
+}
+
+function isAttachedToScene(o: THREE.Object3D): boolean {
+  let p: THREE.Object3D | null = o;
+  while (p.parent !== null) p = p.parent;
+  return (p as THREE.Scene).isScene === true;
+}
+
+/**
+ * Collect visible drawables below `scene` (excluding draws rendered elsewhere or
+ * after the pyramid whose `onBeforeRender` performs a nested render),
+ * deduplicating single-material meshes by colour program key.
+ */
+export function dedupedSceneDrawables(scene: THREE.Object3D, camera?: THREE.Camera): THREE.Object3D[] {
+  const seen = new Set<string>();
+  const out: THREE.Object3D[] = [];
+  const walk = (o: THREE.Object3D): void => {
+    if (!o.visible) return;
+    const d = o as THREE.Object3D & { isMesh?: boolean; isLine?: boolean; isPoints?: boolean; isSprite?: boolean };
+    const isDrawable = d.isMesh === true || d.isLine === true || d.isPoints === true || d.isSprite === true;
+    if (
+      isDrawable &&
+      o.userData[DRAWN_ELSEWHERE_KEY] !== true &&
+      o.userData[AFTER_PYRAMID_KEY] !== true &&
+      (camera === undefined || o.layers.test(camera.layers))
+    ) {
+      const m = o as THREE.Mesh;
+      if (m.isMesh === true && !Array.isArray(m.material) && m.material !== undefined && m.geometry !== undefined) {
+        const key = colourKeyOf(m, 'model');
+        if (key === null || !seen.has(key)) {
+          if (key !== null) seen.add(key);
+          out.push(m);
+        }
+      } else {
+        out.push(o);
+      }
+    }
+    for (const c of o.children) walk(c);
+  };
+  walk(scene);
+  return out;
+}
+
+/**
+ * Collect currently visible drawables below `scene` synchronously at call time
+ * (deduplicated by colour program key, excluding post-pyramid draws whose
+ * `onBeforeRender` performs a nested render) as a foreground `rebuild` draw so
+ * draws compiled before a scene-wide light joined are re-warmed against the
+ * new light set.
+ */
+export function sceneLightingWarmDraw(scene: THREE.Object3D, alive: () => boolean): WarmDraw {
+  const snapshot = dedupedSceneDrawables(scene);
+  let held: THREE.Object3D[] = [];
+  return {
+    kind: 'rebuild',
+    background: false,
+    wanted: () => {
+      held = snapshot.filter((m) => isAttachedToScene(m));
+      return true;
+    },
+    objects: () => held,
+    hold: () => undefined,
+    release: () => {
+      held = [];
+    },
+    alive,
+  };
 }

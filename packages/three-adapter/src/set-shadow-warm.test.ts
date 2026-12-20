@@ -461,7 +461,7 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     const a = cutout('leafA', t1);
     const a2 = cutout('leafA', t1);
     const b = cutout('leafB', t2);
-    expect([a, a2, b].map(shadowSourceKind)).toEqual(['cutout', 'cutout', 'cutout']);
+    expect([a, a2, b].map((m) => shadowSourceKind(m))).toEqual(['cutout', 'cutout', 'cutout']);
     const s = await stage();
     expect(shadowSourceOf(a, s.renderer)).toBe(shadowSourceOf(a2, s.renderer));
     expect(shadowSourceOf(b, s.renderer)).not.toBe(shadowSourceOf(a, s.renderer));

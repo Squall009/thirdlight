@@ -393,6 +393,8 @@ export interface VoxelChunkViewOptions {
   readonly fluids?: VoxelFluidLooks | null;
   /** Draw the chunks' gas parts (default true; false: a comparison of what drawing them costs). */
   readonly gas?: boolean;
+  /** Pre-warm relief surface programs and plain shadow casters (default true; false when the active quality level draws no relief meshes). */
+  readonly warmRelief?: boolean;
 }
 
 /** Scratch for the window's corners in world metres. */
@@ -458,7 +460,7 @@ export class VoxelChunkView {
    * Where its draws' programs are built ahead ({@link warm}; null: not asked), the surface programs handed, the piece
    * keys drawn or handed, the far draws' sink and keys, and whether it was disposed.
    */
-  private readonly warming: { sink: ((d: WarmDraw) => void) | null; readonly built: Set<string>; readonly pieceKeys: Set<string>; far: { readonly sink: (d: WarmDraw) => void; readonly built: Set<string> } | null; disposed: boolean } = { sink: null, built: new Set(), pieceKeys: new Set(), far: null, disposed: false };
+  private readonly warming: { sink: ((d: WarmDraw) => void) | null; readonly built: Set<string>; readonly pieceKeys: Set<string>; far: { readonly sink: (d: WarmDraw) => void; readonly built: Set<string> } | null; relief: boolean; disposed: boolean } = { sink: null, built: new Set(), pieceKeys: new Set(), far: null, relief: true, disposed: false };
 
   constructor(opts: VoxelChunkViewOptions) {
     this.grid = opts.grid;
@@ -469,6 +471,7 @@ export class VoxelChunkView {
     this.shadows = opts.shadows === true || this.statics !== null;
     this.fastPaths = opts.fastPaths !== false;
     this.plainCasters = opts.reliefCasters !== 'relief';
+    this.warming.relief = opts.warmRelief !== false;
     // The eyes look chunks up wherever the camera is: past the world's box (the world map's camera) there is none.
     const levelZeroAt = (cx: number, cy: number, cz: number): ChunkDraw | undefined => {
       const key = chunkKeyOrNone(this.grid, cx, cy, cz);
@@ -556,9 +559,10 @@ export class VoxelChunkView {
     w.sink = sink;
     const s = this.shading;
     const materials = this.fastPaths ? [1, 2].flatMap((n) => (['axis', 'blend'] as const).map((projection) => s.materialFor({ materials: n as 1 | 2, projection }))) : [s.material];
-    const caster = this.shadows && this.plainCasters && s.reliefDepthM > 0 ? (this.caster ??= casterMaterial()) : null;
+    const relief = s.reliefDepthM > 0 && w.relief;
+    const caster = this.shadows && this.plainCasters && relief ? (this.caster ??= casterMaterial()) : null;
     const alive = (): boolean => !w.disposed;
-    for (const d of voxelSurfaceWarm({ root: this.root, materials, relief: s.reliefDepthM > 0, shadows: this.shadows, caster, surface: s.objectValues() }, w.built, alive)) sink(d);
+    for (const d of voxelSurfaceWarm({ root: this.root, materials, relief, shadows: this.shadows, caster, surface: s.objectValues() }, w.built, alive)) sink(d);
     w.far = { sink, built: new Set() };
     this.warmKits();
   }
