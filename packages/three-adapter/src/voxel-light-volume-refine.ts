@@ -42,10 +42,15 @@ const BRICK_M = volumeCellM(0) * 4;
 /** The gap (in level-0 bricks) between the eye's level-0 brick `e` and a brick's span along one axis (0 inside). */
 const gap = (lo: number, n: number, v: number): number => (v < lo ? lo - v : v >= lo + n ? v - lo - n + 1 : 0);
 
+/** A brick's distance from the eye's level-0 brick `(ex, ey, ez)`, in level-0 bricks (the largest of the axes' gaps). */
+export function brickGap3(b: Pick<RefineBrick, 'level' | 'bx' | 'by' | 'bz'>, ex: number, ey: number, ez: number): number {
+  const n = 1 << b.level;
+  return Math.max(gap(b.bx * n, n, ex), gap(b.by * n, n, ey), gap(b.bz * n, n, ez));
+}
+
 /** A brick's distance from the eye's level-0 brick `e`, in level-0 bricks (the largest of the axes' gaps). */
 export function brickGap(b: Pick<RefineBrick, 'level' | 'bx' | 'by' | 'bz'>, e: readonly number[]): number {
-  const n = 1 << b.level;
-  return Math.max(gap(b.bx * n, n, e[0]!), gap(b.by * n, n, e[1]!), gap(b.bz * n, n, e[2]!));
+  return brickGap3(b, e[0]!, e[1]!, e[2]!);
 }
 
 /**
@@ -54,16 +59,18 @@ export function brickGap(b: Pick<RefineBrick, 'level' | 'bx' | 'by' | 'bz'>, e: 
  * so that light is there first.
  */
 export function volumeNearestFirst<B extends RefineBrick>(bricks: Iterable<B>, eye: readonly number[]): B[][] {
-  const e = eye.map((v) => Math.floor(v / BRICK_M));
+  const ex = Math.floor(eye[0]! / BRICK_M);
+  const ey = Math.floor(eye[1]! / BRICK_M);
+  const ez = Math.floor(eye[2]! / BRICK_M);
   const reach = Math.max(...VOLUME_WINDOW_BRICKS);
   const buckets: B[][] = Array.from({ length: reach + 1 }, () => []);
   const fine: B[] = [];
   for (const b of bricks) {
     if (b.slot < 0) continue;
     if (b.level === 0) fine.push(b);
-    else buckets[Math.min(reach, brickGap(b, e))]!.push(b);
+    else buckets[Math.min(reach, brickGap3(b, ex, ey, ez))]!.push(b);
   }
-  for (const b of fine) buckets[Math.min(reach, brickGap(b, e))]!.push(b);
+  for (const b of fine) buckets[Math.min(reach, brickGap3(b, ex, ey, ez))]!.push(b);
   return buckets;
 }
 
@@ -76,6 +83,8 @@ export class VolumeRefiner<B extends RefineBrick> {
   private at = 0;
   /** Frames' worth of the idle share saved toward a dispatch of its own. */
   private saved = 0;
+  private readonly taken = new Set<B>();
+  private readonly buckets: B[][] = [];
 
   /** A brick was made stale (nothing is refined while it waits; the refining starts again after). */
   changed(): void {
@@ -114,44 +123,57 @@ export class VolumeRefiner<B extends RefineBrick> {
     if (this.refined) return;
     let left = count;
     // A brick once a call: the order made again partway may hold one the last order gave this call.
-    const taken = new Set<B>();
-    for (let pass = 0; pass < 2 && left > 0; pass++) {
-      while (this.at < this.queue.length && left > 0) {
-        const b = this.queue[this.at++]!;
-        if (!idle(b) || taken.has(b)) continue;
-        taken.add(b);
-        list.push(b);
-        left--;
+    const taken = this.taken;
+    taken.clear();
+    try {
+      for (let pass = 0; pass < 2 && left > 0; pass++) {
+        while (this.at < this.queue.length && left > 0) {
+          const b = this.queue[this.at++]!;
+          if (!idle(b) || taken.has(b)) continue;
+          taken.add(b);
+          list.push(b);
+          left--;
+        }
+        if (left === 0) return;
+        this.queue = this.order(bricks(), idle, eye, forward, REFINE_LOOKAHEAD * count, history);
+        this.at = 0;
+        if (this.queue.length === 0) {
+          this.refinedAt = this.changes;
+          return;
+        }
       }
-      if (left === 0) return;
-      this.queue = this.order(bricks(), idle, eye, forward, REFINE_LOOKAHEAD * count, history);
-      this.at = 0;
-      if (this.queue.length === 0) {
-        this.refinedAt = this.changes;
-        return;
-      }
+    } finally {
+      taken.clear();
     }
   }
 
   /** Up to `want` bricks in order: by their updates, plus {@link REFINE_UPDATES_A_BRICK} for every level-0 brick from the eye, plus {@link REFINE_BEHIND_UPDATES} behind the camera. */
   private order(bricks: Iterable<B>, idle: (b: B) => boolean, eye: readonly number[], fw: readonly number[], want: number, history: number): B[] {
-    const e = eye.map((v) => Math.floor(v / BRICK_M));
-    const buckets: B[][] = [];
+    const ex = Math.floor(eye[0]! / BRICK_M);
+    const ey = Math.floor(eye[1]! / BRICK_M);
+    const ez = Math.floor(eye[2]! / BRICK_M);
+    const buckets = this.buckets;
+    let maxKey = -1;
     for (const b of bricks) {
       if (!idle(b)) continue;
       const n = 1 << b.level;
       // Behind: its centre more than its own size behind the eye along the view.
-      const behind = ((b.bx + 0.5) * n - e[0]! - 0.5) * fw[0]! + ((b.by + 0.5) * n - e[1]! - 0.5) * fw[1]! + ((b.bz + 0.5) * n - e[2]! - 0.5) * fw[2]! < -n;
-      const key = Math.min(b.updates, history) + REFINE_UPDATES_A_BRICK * brickGap(b, e) + (behind ? REFINE_BEHIND_UPDATES : 0);
+      const behind = ((b.bx + 0.5) * n - ex - 0.5) * fw[0]! + ((b.by + 0.5) * n - ey - 0.5) * fw[1]! + ((b.bz + 0.5) * n - ez - 0.5) * fw[2]! < -n;
+      const key = Math.min(b.updates, history) + REFINE_UPDATES_A_BRICK * brickGap3(b, ex, ey, ez) + (behind ? REFINE_BEHIND_UPDATES : 0);
+      if (key > maxKey) maxKey = key;
       (buckets[key] ??= []).push(b);
     }
     const out: B[] = [];
-    for (const bucket of buckets) {
-      if (bucket === undefined) continue;
-      for (const b of bucket) {
-        out.push(b);
-        if (out.length >= want) return out;
+    for (let k = 0; k <= maxKey; k++) {
+      const bucket = buckets[k];
+      if (bucket === undefined || bucket.length === 0) continue;
+      if (out.length < want) {
+        for (let i = 0; i < bucket.length; i++) {
+          out.push(bucket[i]!);
+          if (out.length >= want) break;
+        }
       }
+      bucket.length = 0;
     }
     return out;
   }

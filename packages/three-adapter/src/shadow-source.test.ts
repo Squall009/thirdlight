@@ -55,7 +55,7 @@ describe('shadowSourceOf cache', () => {
     expect(shadowSourceOf(mat, renderer)).toBe(cutoutAlpha);
 
     // Changing a field outside the explicit tuple (e.g. a node override) is caught by needsUpdate.
-    (mat as THREE.MeshStandardMaterial & { colorNode?: unknown }).colorNode = {};
+    (mat as unknown as { colorNode?: unknown }).colorNode = {};
     mat.needsUpdate = true;
     expect(shadowSourceOf(mat, renderer)).toBe(mat);
   });

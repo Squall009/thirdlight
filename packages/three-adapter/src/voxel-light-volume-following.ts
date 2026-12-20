@@ -18,7 +18,8 @@
  *
  * The bound is the tier's `historyUpdates`, in the volume's dispatches (one a frame while it has work).
  */
-import { volumeNearestFirst, type RefineBrick } from './voxel-light-volume-refine';
+import { VOLUME_WINDOW_BRICKS, volumeCellM } from './voxel-light-volume-layout';
+import { brickGap3, type RefineBrick } from './voxel-light-volume-refine';
 
 /** A stale brick as the order reads it: also the volume's dispatch count when it went stale. */
 export interface StaleBrick extends RefineBrick {
@@ -37,6 +38,13 @@ export const VOLUME_FOLLOW_EDGE_SHARE = 1 / 8;
 /** Of a dispatch, the most the bricks waiting long take before those nearest the eye (the rest is nearest first). */
 export const VOLUME_OVERDUE_SHARE = 1 / 2;
 
+const BRICK_M = volumeCellM(0) * 4;
+const MAX_REACH = Math.max(...VOLUME_WINDOW_BRICKS);
+const lateScratch: StaleBrick[] = [];
+const takenScratch = new Set<StaleBrick>();
+const fineScratch: StaleBrick[] = [];
+const bucketsScratch: StaleBrick[][] = Array.from({ length: MAX_REACH + 1 }, () => []);
+
 /**
  * Up to `n` of the stale bricks with a slot, in the order the update takes them: those stale for `overdue` dispatches
  * or more at `clock` first, the longest waiting first, but no more than `share` of `n` ({@link VOLUME_OVERDUE_SHARE}); then
@@ -44,25 +52,56 @@ export const VOLUME_OVERDUE_SHARE = 1 / 2;
  * those waiting long.
  */
 export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eye: readonly number[], clock: number, overdue: number, n: number, share = VOLUME_OVERDUE_SHARE): B[] {
-  const late: B[] = [];
-  const all: B[] = [];
-  for (const b of stale) {
-    if (b.slot < 0) continue;
-    all.push(b);
-    if (clock - b.staleAt >= overdue) late.push(b);
-  }
-  late.sort((a, b) => a.staleAt - b.staleAt);
-  const out = late.slice(0, Math.min(n, Math.ceil(n * share)));
-  const taken = new Set<B>(out);
-  for (const bucket of volumeNearestFirst(all, eye)) {
-    for (const b of bucket) {
-      if (out.length >= n) return out;
-      if (taken.has(b)) continue;
-      out.push(b);
-      taken.add(b);
+  const ex = Math.floor(eye[0]! / BRICK_M);
+  const ey = Math.floor(eye[1]! / BRICK_M);
+  const ez = Math.floor(eye[2]! / BRICK_M);
+  lateScratch.length = 0;
+  takenScratch.clear();
+  fineScratch.length = 0;
+  let maxDist = -1;
+  try {
+    for (const b of stale) {
+      if (b.slot < 0) continue;
+      if (clock - b.staleAt >= overdue) lateScratch.push(b);
+      if (b.level === 0) fineScratch.push(b);
+      else {
+        const d = Math.min(MAX_REACH, brickGap3(b, ex, ey, ez));
+        if (d > maxDist) maxDist = d;
+        bucketsScratch[d]!.push(b);
+      }
     }
+    lateScratch.sort((a, b) => a.staleAt - b.staleAt);
+    const lateLimit = Math.min(n, Math.ceil(n * share));
+    const out: B[] = [];
+    for (let i = 0; i < lateScratch.length && i < lateLimit; i++) {
+      const b = lateScratch[i] as B;
+      out.push(b);
+      takenScratch.add(b);
+    }
+    if (out.length < n) {
+      for (let i = 0; i < fineScratch.length; i++) {
+        const b = fineScratch[i]!;
+        const d = Math.min(MAX_REACH, brickGap3(b, ex, ey, ez));
+        if (d > maxDist) maxDist = d;
+        bucketsScratch[d]!.push(b);
+      }
+      for (let d = 0; d <= maxDist && out.length < n; d++) {
+        const bucket = bucketsScratch[d]!;
+        for (let i = 0; i < bucket.length; i++) {
+          const b = bucket[i] as B;
+          if (takenScratch.has(b)) continue;
+          out.push(b);
+          if (out.length >= n) break;
+        }
+      }
+    }
+    return out;
+  } finally {
+    lateScratch.length = 0;
+    takenScratch.clear();
+    fineScratch.length = 0;
+    for (let d = 0; d <= maxDist; d++) bucketsScratch[d]!.length = 0;
   }
-  return out;
 }
 
 /** Whether brick b lies in the edge rows of its level's window (`box`), along x or z (the windows follow the eye across). */

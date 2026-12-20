@@ -6,7 +6,7 @@
  * fallback, static shadow pass offsets, and diagnostics forwarding.
  */
 import * as THREE from 'three';
-import { StorageBufferAttribute } from 'three/webgpu';
+import { IndirectStorageBufferAttribute, StorageBufferAttribute } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
 import { CULLED_COPIES_KEY } from './attribute-instancing';

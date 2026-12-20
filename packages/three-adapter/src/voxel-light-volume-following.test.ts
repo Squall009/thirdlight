@@ -142,4 +142,15 @@ describe('the light volume under a moving eye', () => {
     // The far bricks waiting are taken meanwhile too (waiting first keeps its share).
     expect(lateTaken).toBeGreaterThan(0);
   });
+
+  it('reuses scratch buffers cleanly across repeated calls with coarse-before-fine and overdue ordering', () => {
+    const coarseNear: B = { level: 1, bx: 0, by: 0, bz: 0, slot: 1, updates: 0, staleAt: 20 };
+    const fineNear: B = { level: 0, bx: 0, by: 0, bz: 0, slot: 2, updates: 0, staleAt: 20 };
+    const fineOld: B = { level: 0, bx: 10, by: 0, bz: 0, slot: 3, updates: 0, staleAt: 0 };
+    const first = volumeStaleOrder([fineNear, coarseNear, fineOld], [0, 0, 0], 50, 20, 2, 0.5);
+    expect(first).toEqual([fineOld, coarseNear]);
+    // A second call with a smaller set must not retain entries from the first call.
+    const second = volumeStaleOrder([fineNear], [0, 0, 0], 50, 20, 5, 0.5);
+    expect(second).toEqual([fineNear]);
+  });
 });

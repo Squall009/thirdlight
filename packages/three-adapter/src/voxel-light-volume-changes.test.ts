@@ -243,6 +243,8 @@ describe('the light volume under a near node that splits and merges (an orbiting
     const kept = new Map<number, boolean>();
     const fake = Object.create(VoxelLightVolume.prototype) as {
       blocks: Map<number, ReturnType<typeof volumeBlockBricks> | null>;
+      origins: number[][];
+      wins: Array<{ texels: number; cellM: number }>;
       walkChanges: VolumePendingChanges<unknown>;
       deps: { walk: () => { table: { view: (_l: number, x: number, y: number, z: number) => typeof viewSolid | null } } };
       inWindow: () => boolean;
@@ -252,6 +254,8 @@ describe('the light volume under a near node that splits and merges (an orbiting
       blockBits: (bx: number, by: number, bz: number) => ReturnType<typeof volumeBlockBricks> | null;
     };
     fake.blocks = new Map();
+    fake.origins = [[-8, -8, -8]];
+    fake.wins = [{ texels: 32, cellM: 2 }];
     fake.walkChanges = new VolumePendingChanges();
     fake.deps = { walk: () => ({ table: { view: (_l, x, y, z) => views.get(`${x},${y},${z}`) ?? null } }) };
     fake.inWindow = () => true;
@@ -266,7 +270,7 @@ describe('the light volume under a near node that splits and merges (an orbiting
     for (let x = 0; x < 8; x += 1) {
       for (let y = 0; y < 8; y += 1) {
         for (let z = 0; z < 8; z += 1) {
-          expect(kept.get(volumeBrickKey(x, y, z, 0))).toBe(volumeBrickKept(refLookup, x, y, z));
+          expect(kept.get(volumeBrickKey(x, y, z, 0)) ?? false).toBe(volumeBrickKept(refLookup, x, y, z));
         }
       }
     }
@@ -277,5 +281,58 @@ describe('the light volume under a near node that splits and merges (an orbiting
     fake.afterWalk(null, was);
     expect(fake.blocks.has(volumeBrickKey(0, 0, 0, 0))).toBe(false);
     expect(fake.blockBits(0, 0, 0)?.all.every((w) => w === 0xffffffff)).toBe(true);
+  });
+
+  it('lookBlock skips empty blocks with zero live bricks and honours partial windows and drops', () => {
+    const viewSolid = volumePredicateSource(() => true, [-2, -2, -2], [2, 2, 2]).block(0, 0, 0, 0, 'light')!;
+    const viewEmpty = volumePredicateSource(() => false, [-2, -2, -2], [2, 2, 2]).block(0, 0, 0, 0, 'light')!;
+    let solid = false;
+    let calls = 0;
+    const bricks = new Map<number, { level: number; bx: number; by: number; bz: number; slot: number }>();
+    const fake = Object.create(VoxelLightVolume.prototype) as {
+      blocks: Map<number, ReturnType<typeof volumeBlockBricks> | null>;
+      origins: number[][];
+      wins: Array<{ texels: number; cellM: number }>;
+      deps: { walk: () => { table: { view: (_l: number, x: number, y: number, z: number) => typeof viewSolid | null } } };
+      lookBrick: (_l: number, gx: number, gy: number, gz: number, keep: boolean) => void;
+      lookBlock: (bx: number, by: number, bz: number) => void;
+      blockBits: (bx: number, by: number, bz: number) => ReturnType<typeof volumeBlockBricks> | null;
+      drop: (k: number, b: { level: number; bx: number; by: number; bz: number; slot: number }) => void;
+    };
+    fake.blocks = new Map();
+    fake.origins = [[0, 0, 0]];
+    fake.wins = [{ texels: 4, cellM: 2 }];
+    fake.deps = { walk: () => ({ table: { view: (_l, x, y, z) => (solid && x === 0 && y === 0 && z === 0 ? viewSolid : viewEmpty) } }) };
+    fake.lookBrick = (_l, gx, gy, gz, keep) => {
+      calls += 1;
+      const key = volumeBrickKey(gx, gy, gz, 0);
+      if (keep) bricks.set(key, { level: 0, bx: gx, by: gy, bz: gz, slot: 0 });
+      else bricks.delete(key);
+    };
+
+    // Empty block with no live bricks skips all 512 lookBrick calls.
+    fake.lookBlock(0, 0, 0);
+    expect(calls).toBe(0);
+
+    // Partial window (origin 0..3) keeps only bricks inside 0..3 that are next to solid cells.
+    solid = true;
+    fake.blocks.clear();
+    fake.origins = [[0, 0, 0]];
+    fake.wins = [{ texels: 4, cellM: 2 }];
+    const keptPartial = new Set<number>();
+    const refLookup = (x: number, y: number, z: number) => (x === 0 && y === 0 && z === 0 ? volumeBlockBricks(viewSolid) : volumeBlockBricks(viewEmpty));
+    fake.lookBrick = (_l, gx, gy, gz, keep) => {
+      if (keep) keptPartial.add(volumeBrickKey(gx, gy, gz, 0));
+      else keptPartial.delete(volumeBrickKey(gx, gy, gz, 0));
+    };
+    fake.lookBlock(0, 0, 0);
+    for (let x = 0; x < 8; x += 1) {
+      for (let y = 0; y < 8; y += 1) {
+        for (let z = 0; z < 8; z += 1) {
+          const inWin = x < 4 && y < 2 && z < 4;
+          expect(keptPartial.has(volumeBrickKey(x, y, z, 0))).toBe(inWin && volumeBrickKept(refLookup, x, y, z));
+        }
+      }
+    }
   });
 });
