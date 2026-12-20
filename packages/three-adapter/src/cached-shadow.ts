@@ -215,6 +215,10 @@ class PassShadowNode extends ShadowNodeBase {
    * static one it does not, which casts nowhere in either map). Null: every caster.
    */
   staticReach: ((o: THREE.Object3D) => boolean) | null = null;
+  /** The dynamic pass: static casters drawn into the static map and those already found outside its reach. */
+  staticDrawnWith: DrawnCasters | null = null;
+  staticOutside: Set<THREE.Object3D> | null = null;
+  private readonly hiddenScratch: THREE.Object3D[] = [];
   missed = false;
   /** The dynamic pass: static casters it drew because the static map lacks them (waiting for its next drawing). */
   waiting = 0;
@@ -273,7 +277,10 @@ class PassShadowNode extends ShadowNodeBase {
         const isStatic = isStaticCaster(object);
         if (isStatic !== want) {
           if (!isStatic || this.staticHolds === null || this.staticHolds(object)) return;
-          if (this.staticReach !== null && !this.staticReach(object)) return;
+          if (this.staticReach !== null && !this.staticReach(object)) {
+            this.staticOutside?.add(object);
+            return;
+          }
           if (!this.checkPass) {
             this.missed = true;
             this.waiting += 1;
@@ -305,12 +312,63 @@ class PassShadowNode extends ShadowNodeBase {
       this.renderShift(frame, this.activeShift.plan, this.activeShift.underlay);
       return;
     }
-    if (!this.warming || this.warmTarget === null) {
+    if (this.warming && this.warmTarget !== null) {
+      const { renderer, scene } = frame as { renderer: OwnTargetRenderer & { render(s: THREE.Object3D, c: THREE.Camera): void }; scene: THREE.Scene };
+      drawIntoOwnTarget(renderer, this.warmTarget, () => renderer.render(scene, this.shadow.camera));
+      return;
+    }
+    if (this.staticPass || this.warming || this.staticDrawnWith === null) {
       super.renderShadow(frame);
       return;
     }
-    const { renderer, scene } = frame as { renderer: OwnTargetRenderer & { render(s: THREE.Object3D, c: THREE.Camera): void }; scene: THREE.Scene };
-    drawIntoOwnTarget(renderer, this.warmTarget, () => renderer.render(scene, this.shadow.camera));
+    // Hide static leaf casters already in the static map (or proven outside its reach) so three skips traversing them.
+    const hidden = this.hiddenScratch;
+    const hideLeaf = (o: THREE.Object3D): void => {
+      if (o.visible && o.children.length === 0 && isStaticCaster(o)) {
+        o.visible = false;
+        hidden.push(o);
+      }
+    };
+    this.staticDrawnWith.forEachObject(hideLeaf);
+    if (this.staticOutside !== null) {
+      for (const o of this.staticOutside) hideLeaf(o);
+    }
+    try {
+      super.renderShadow(frame);
+      // If every caster was hidden, the object filter never ran to emit the underlay; copy the static depths now.
+      if (!this.underlaid && this.underlay !== null) {
+        this.underlaid = true;
+        const nodeFrame = frame as {
+          renderer: {
+            render(s: THREE.Object3D, c: THREE.Camera): void;
+            getRenderObjectFunction(): RenderObjectFn | null;
+            setRenderObjectFunction(fn: RenderObjectFn | null): void;
+          };
+          scene: THREE.Scene;
+          camera?: THREE.Camera;
+        };
+        const { renderer } = nodeFrame;
+        const prevRoFn = renderer.getRenderObjectFunction();
+        const prevFrameScene = nodeFrame.scene;
+        const prevFrameCamera = nodeFrame.camera;
+        const quadScene = (this.shiftScene ??= new THREE.Scene());
+        quadScene.matrixWorldAutoUpdate = false;
+        quadScene.overrideMaterial = null;
+        (quadScene as unknown as { children: THREE.Object3D[] }).children = [this.underlay];
+        try {
+          renderer.setRenderObjectFunction(null);
+          renderer.render(quadScene, this.shadow.camera);
+        } finally {
+          (quadScene as unknown as { children: THREE.Object3D[] }).children = [];
+          renderer.setRenderObjectFunction(prevRoFn);
+          nodeFrame.scene = prevFrameScene;
+          if (prevFrameCamera !== undefined) nodeFrame.camera = prevFrameCamera;
+        }
+      }
+    } finally {
+      for (let i = 0; i < hidden.length; i += 1) hidden[i]!.visible = true;
+      hidden.length = 0;
+    }
   }
 
   /** Allocate (or resize) the spare ping-pong target matching `shadowMap`. */
@@ -588,7 +646,7 @@ class PassShadowNode extends ShadowNodeBase {
           merged.beginPass('other', (row) =>
             row.mesh.castShadow &&
             (this.casts === null || this.casts(row.mesh)) &&
-            (!isStaticCaster(row.mesh) || (!(this.staticHolds?.(row.mesh) ?? false) && (reach === null || reach(row.mesh)))),
+            (!isStaticCaster(row.mesh) || (!(this.staticHolds?.(row.mesh) ?? false) && !(this.staticOutside?.has(row.mesh) ?? false) && (reach === null || reach(row.mesh)))),
           );
           this.mergedDraws = merged;
         }
@@ -984,6 +1042,10 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   private shiftCasters = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly reachSphere = new THREE.Sphere();
+  private reachFrustum: THREE.Frustum | null = null;
+  private readonly staticOutside = new Set<THREE.Object3D>();
+  private staticDrawCount = 0;
+  private readonly outsideState = { rev: -1, changes: -1, draws: -1 };
   private readonly withinFrom = new Set<StaticChangeSource>();
   /** What a change reported where it happened must meet to draw the static map ({@link StaticReachMode}). */
   private readonly reachMode: StaticReachMode;
@@ -1056,6 +1118,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.underlay?.setSize(this.staticSize.mapSize);
     this.shiftUnderlay?.setSize(this.staticSize.mapSize);
     this.lastPlacement.valid = false;
+    this.staticDrawCount += 1;
     this.schedule.forget();
   }
 
@@ -1168,13 +1231,15 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       this.staticNode = s;
       this.dynamicNode = new PassShadowNode(this.dynamicLight, this.dynamicLight.shadow, false);
       this.dynamicNode.staticHolds = (o) => s.drawnWith.has(o);
-      // Self-reporting and multi-bounds casters are in the static map's reach while any block or chunk meets its frustum.
-      const testFrustum = (sp: THREE.Sphere): boolean => this.staticLight.shadow.getFrustum().intersectsSphere(sp);
+      this.dynamicNode.staticDrawnWith = s.drawnWith;
+      this.dynamicNode.staticOutside = this.staticOutside;
+      // Hoist the frustum reference per pass so multi-bounds reach checks avoid repeated lookups.
+      const testFrustum = (sp: THREE.Sphere): boolean => (this.reachFrustum ?? this.staticLight.shadow.getFrustum()).intersectsSphere(sp);
       const reach = (o: THREE.Object3D): boolean => {
         const region = casterMeetsRegion(o, testFrustum, this.reachSphere);
         if (region !== null) return region;
         const sphere = casterSphereOf(o, this.reachSphere);
-        return sphere === null || this.staticLight.shadow.getFrustum().intersectsSphere(sphere);
+        return sphere === null || (this.reachFrustum ?? this.staticLight.shadow.getFrustum()).intersectsSphere(sphere);
       };
       s.staticReach = reach;
       this.dynamicNode.staticReach = reach;
@@ -1270,7 +1335,9 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       if (shiftPlan !== null && this.schedule.canShift) {
         const prevDepth = s.shadowMap.depthTexture as THREE.DepthTexture;
         const shiftUnderlay = (this.shiftUnderlay ??= new ShadowUnderlay(prevDepth, this.staticSize.mapSize, this.reversedDepth));
+        this.reachFrustum = this.staticLight.shadow.getFrustum();
         s.drawShift(frame, shiftPlan, shiftUnderlay);
+        this.staticDrawCount += 1;
         this.underlay?.setSource(s.shadowMap.depthTexture as THREE.DepthTexture);
         this.revision.mapShifted((sp, box) => shiftPlan.changeWhollyInStrips(sp, box));
         this.shiftStrips += shiftPlan.strips.length;
@@ -1286,6 +1353,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
           frame.scene = savedScene;
           frame.camera = savedCamera;
           if (captured) {
+            this.reachFrustum = this.staticLight.shadow.getFrustum();
             const whole = s.drawCheckWhole(frame);
             if (whole !== null) {
               const sc = this.staticLight.shadow.camera;
@@ -1302,7 +1370,9 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
         if (this.reachMode !== 'sphere' && this.schedule.recenterAlong()) {
           this.staticLight.place(this.schedule.centre, this.schedule.direction, this.params.distance + this.depthPad);
         }
+        this.reachFrustum = this.staticLight.shadow.getFrustum();
         s.draw(frame);
+        this.staticDrawCount += 1;
         this.underlay?.setSource(s.shadowMap.depthTexture as THREE.DepthTexture);
         this.revision.mapDrawn();
         this.drawnRevision = this.revision.value;
@@ -1319,6 +1389,14 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       this.alignUnderlay(u);
       d.underlay = u.mesh;
     } else d.underlay = null;
+    const os = this.outsideState;
+    if (os.rev !== this.revision.value || os.changes !== this.revision.changeCount || os.draws !== this.staticDrawCount) {
+      this.staticOutside.clear();
+      os.rev = this.revision.value;
+      os.changes = this.revision.changeCount;
+      os.draws = this.staticDrawCount;
+    }
+    this.reachFrustum = this.staticLight.shadow.getFrustum();
     d.draw(frame);
     this.counts.dynamic += 1;
     this.totals.dynamic += 1;
@@ -1335,6 +1413,9 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.shiftUnderlay = null;
     this.shiftChecker?.dispose();
     this.shiftChecker = null;
+    this.reachFrustum = null;
+    this.staticOutside.clear();
+    this.staticDrawCount += 1;
     this.lastPlacement.valid = false;
     this.schedule.due('other');
     super.dispose();

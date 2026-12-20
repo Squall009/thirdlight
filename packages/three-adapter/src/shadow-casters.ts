@@ -191,6 +191,12 @@ export class DrawnCasters {
     return this.drawn.has(o) || this.reporting.has(o);
   }
 
+  /** Visit every caster object recorded in the last drawing. */
+  forEachObject(fn: (o: THREE.Object3D) => void): void {
+    for (const o of this.drawn.keys()) fn(o);
+    for (const o of this.reporting) fn(o);
+  }
+
   /** Whether a caster drawn has since changed what its shadow looks like, or stopped being static. */
   changed(): boolean {
     for (const [o, w] of this.drawn) {
@@ -233,6 +239,8 @@ export interface LocalShadowChanges {
 export class StaticShadowRevision {
   /** Bumped by a change anywhere (the map compares it with the one it was drawn at). */
   value = 0;
+  /** Monotonic count of any recorded static caster change (global, regional, touched, or arrived). */
+  changeCount = 0;
   /** World bounds of the changes reported where they happened, since the last `drain` (the first `used`). */
   private readonly spheres: THREE.Sphere[] = [];
   private readonly sources: StaticChangeSource[] = [];
@@ -279,6 +287,7 @@ export class StaticShadowRevision {
    * redraws ({@link settle}) until arrivals have been quiet a while, or until the map is drawn for another cause.
    */
   arrived(x: number, y: number, z: number, radius: number): void {
+    this.changeCount += 1;
     this.keepLocal(x, y, z, radius);
     if (this.arrivals.length >= CHANGES_KEPT * 4) this.arrivals.length = 0;
     this.arrivals.push(x, y, z, radius);
@@ -350,6 +359,7 @@ export class StaticShadowRevision {
   /** A change anywhere. */
   bump(): void {
     this.value += 1;
+    this.changeCount += 1;
   }
 
   /** `o` entered or left the scene where it stands (its world matrix is current); without bounds it counts as anywhere. */
@@ -393,6 +403,7 @@ export class StaticShadowRevision {
 
   /** The next change's sphere, its source and box (if any) kept. */
   private slot(source: StaticChangeSource, box?: THREE.Box3): THREE.Sphere {
+    this.changeCount += 1;
     const i = this.used;
     this.used += 1;
     this.sources[i] = source;

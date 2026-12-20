@@ -33,7 +33,7 @@ import {
 import { buildGpuCopySet } from './copies-gpu';
 import { ModelShares } from './copy-share';
 import type { ModelInstance } from './visual';
-import { casterMeetsRegion, STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
+import { casterMeetsRegion, setCasterBoundsTest, STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
 import { wgslRenderer } from './test-wgsl';
 import { VoxelPieceBatches } from './voxel-piece-batches';
 
@@ -860,5 +860,117 @@ describe('CachedShadowNode shift behaviour in adapter frame order', () => {
     kind.material.dispose();
     mesh.geometry.dispose();
     mesh.material.dispose();
+  });
+
+  it('hides static leaf casters in drawnWith and staticOutside during steady dynamic passes, preserves underlay and non-leaf/dynamic casters, and clears staticOutside on revision changes', () => {
+    const drawnLeaf = staticBox(new THREE.Vector3(0, 0, 0));
+    const outsideLeaf = staticBox(new THREE.Vector3(500, 0, 0));
+    const dynamicLeaf = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+    dynamicLeaf.castShadow = true;
+    dynamicLeaf.position.set(1, 0, 0);
+    dynamicLeaf.updateMatrixWorld(true);
+    const parentStatic = staticBox(new THREE.Vector3(2, 0, 0));
+    const dynamicChild = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+    dynamicChild.castShadow = true;
+    dynamicChild.position.set(0, 1, 0);
+    parentStatic.add(dynamicChild);
+    parentStatic.updateMatrixWorld(true);
+
+    let regionCalls = 0;
+    let outsideInReach = false;
+    setCasterBoundsTest(outsideLeaf, (meets, scratch) => {
+      regionCalls += 1;
+      if (outsideInReach) return true;
+      scratch.set(outsideLeaf.position, 1);
+      return meets(scratch);
+    });
+
+    const submitted: THREE.Object3D[] = [];
+    const s = stageNode({ withCasters: [drawnLeaf, outsideLeaf, dynamicLeaf, parentStatic] });
+    const origRender = (s.renderer as unknown as { render: (sc: THREE.Scene, c: THREE.Camera) => void }).render;
+    (s.renderer as unknown as { render: (sc: THREE.Scene, c: THREE.Camera) => void }).render = (sc, c) => {
+      sc.traverseVisible((o) => {
+        if ((o as THREE.Mesh).isMesh && (o as THREE.Mesh).castShadow) submitted.push(o);
+      });
+      origRender(sc, c);
+    };
+
+    try {
+      // Frame 1: static map draws `drawnLeaf` and `parentStatic`; dynamic pass tests `outsideLeaf` (records it in staticOutside).
+      s.frame(new THREE.Vector3(0, 0, 0));
+      expect(drawnLeaf.visible).toBe(true);
+      expect(outsideLeaf.visible).toBe(true);
+      expect(submitted).toContain(dynamicLeaf);
+      expect(submitted).toContain(dynamicChild);
+      expect(submitted).toContain(parentStatic);
+      expect(regionCalls).toBeGreaterThan(0);
+
+      // Frame 2: steady dynamic frame hides `drawnLeaf` and `outsideLeaf` (0 casterMeetsRegion calls), leaves `parentStatic` and dynamic casters visible, restores visible=true.
+      regionCalls = 0;
+      submitted.length = 0;
+      s.frame(new THREE.Vector3(0, 0, 0));
+      expect(regionCalls).toBe(0);
+      expect(submitted).not.toContain(drawnLeaf);
+      expect(submitted).not.toContain(outsideLeaf);
+      expect(submitted).toContain(dynamicLeaf);
+      expect(submitted).toContain(parentStatic);
+      expect(submitted).toContain(dynamicChild);
+      expect(drawnLeaf.visible).toBe(true);
+      expect(outsideLeaf.visible).toBe(true);
+
+      // Each revision mutation clears staticOutside so `outsideLeaf` (now reporting in-reach) is re-tested and sets waiting/missed.
+      outsideInReach = true;
+      const mutations: Array<{ name: string; expectsWaiting: boolean; run: () => void }> = [
+        { name: 'arrived', expectsWaiting: true, run: () => s.revision.arrived(500, 0, 0, 1) },
+        { name: 'changedWithin', expectsWaiting: true, run: () => s.revision.changedWithin(500, 0, 0, 1, 'other') },
+        { name: 'touched', expectsWaiting: true, run: () => s.revision.touched(outsideLeaf, 'mesh') },
+        { name: 'bump', expectsWaiting: false, run: () => s.revision.bump() },
+      ];
+      for (const m of mutations) {
+        const beforeCount = s.revision.changeCount;
+        outsideInReach = false;
+        // Ensure `outsideLeaf` is placed back in `staticOutside` after the previous mutation.
+        s.frame(new THREE.Vector3(0, 0, 0));
+        regionCalls = 0;
+        s.frame(new THREE.Vector3(0, 0, 0));
+        expect(regionCalls, `${m.name} setup steady frame`).toBe(0);
+
+        outsideInReach = true;
+        m.run();
+        expect(s.revision.changeCount, `${m.name} increments changeCount`).toBeGreaterThan(beforeCount);
+        regionCalls = 0;
+        const prevStaticTotal = s.node.diagnostics().staticTotal;
+        const diag = s.frame(new THREE.Vector3(0, 0, 0));
+        expect(regionCalls, `${m.name} clears staticOutside`).toBeGreaterThan(0);
+        if (m.expectsWaiting) expect(diag.waiting, `${m.name} marks waiting`).toBeGreaterThan(0);
+        else expect(diag.staticTotal, `${m.name} redraws static map`).toBe(prevStaticTotal + 1);
+        expect(outsideLeaf.visible).toBe(true);
+      }
+    } finally {
+      setCasterBoundsTest(outsideLeaf, null);
+      s.dispose();
+    }
+
+    // Pure-static scene (0 dynamic casters): underlay fallback still renders the underlay mesh into the dynamic map.
+    const onlyStatic = staticBox(new THREE.Vector3(0, 0, 0));
+    const sPure = stageNode({ withCasters: [onlyStatic] });
+    const purePriv = sPure.node as unknown as { dynamicNode: { underlay: THREE.Mesh | null; shadowMap: RenderTarget } };
+    const pureR = sPure.renderer as unknown as { render: (sc: THREE.Scene, c: THREE.Camera) => void; getRenderTarget: () => THREE.RenderTarget | null };
+    const origPureRender = pureR.render;
+    let underlayRendered = false;
+    try {
+      sPure.frame(new THREE.Vector3(0, 0, 0));
+      const underlayMesh = purePriv.dynamicNode.underlay;
+      expect(underlayMesh).not.toBeNull();
+      pureR.render = (sc, c) => {
+        if (pureR.getRenderTarget() === purePriv.dynamicNode.shadowMap && sc.children.includes(underlayMesh!)) underlayRendered = true;
+        origPureRender(sc, c);
+      };
+      sPure.frame(new THREE.Vector3(0, 0, 0));
+      expect(onlyStatic.visible).toBe(true);
+      expect(underlayRendered).toBe(true);
+    } finally {
+      sPure.dispose();
+    }
   });
 });
