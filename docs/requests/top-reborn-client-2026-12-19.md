@@ -64,6 +64,34 @@ Earlier answers: `top-reborn-client-2026-12-17.md` (W22, phase 61, U15 noted).
   Dawn traces cannot be verified on this Linux/Intel Iris Xe host. Re-export the game to pick up `1ca42448d`,
   `e0c75725c`, `35c32501d`, `9fe8d7f62`, `935cf2518`, and `414599db4` on the Windows RTX 5090.
 
+## 60 Hz perf-loop follow-up (`b81d3e07d`–`96e394c97`, `10.0.30.111`, Intel Iris Xe, `low`, 1280×720, 60 Hz cap)
+
+- **Harness:** `b81d3e07d` (`tools/voxel-bench/perf-loop-cli.ts`, `tools/perf/gc-hitches.sql`, `tools/perf/perf-loop-remote.sh`), `6d257b9e7` (zero-IPC frame collector, CDP JS heap, `CrRendererMain` GC SQL).
+- **Kept optimizations (all gate-green, visually verified, 0 errors):**
+  - `84fa31c37`: skip static-map leaf casters in dynamic key shadow pass.
+  - `21ed213bb`: cull behind-camera static copy rows to static-pass-only when no shadowed local lights exist.
+  - `2ba1bd9b9`: streamline `static-draws.ts` `pollMaterial` and disable `matrixWorldAutoUpdate` on fixed copy meshes.
+  - `08b8b53e4`: O(1) `SceneAdapter.frameStats()` / `OcclusionCuller.summary()` (closes `D1650`), zero-alloc `farLiquidGeometry()`, cached `shadowSourceOf()`.
+  - `f3a377351`: `copies-gpu.ts` finite-reach skip, zero-alloc `occludees.ts` rejected-mesh cache, copy-row fast path.
+  - `973c156e3`: monomorphic 27-field `StandardMaterialState` poll, `CopyMergedDraws.hideSuppressedForPass`, `matrixWorldAutoUpdate = false` in Pass 2 / `present()`.
+  - `516e65100`: `walkSceneMatrices` delegating subclasses with custom `updateMatrixWorld`.
+  - `63141d894`: `CopyGeometryLayout.attributeNames`, `PreparedCopies.largestScale`, zero-alloc single-material `vertexReachOf`, `GpuCopySet` direct `worldSphere`/`wasUnneeded`/LOD shortcuts, `SetStaticCast` cache, partitioned `CopyMergedDraws` pass lists.
+  - `196a34e4d`: cached `NodeMaterialObserver.needsVelocity` per `(renderId, renderer)` and `FIXED_ORIGIN_WORLD_KEY` matrix-compare skip on origin-locked merged copy meshes.
+  - `07e2d4a06`: cached `CopyBlocksCull.worldWhole`/`wholeScale`, `seen`-first offscreen block short-circuit in `rows` mode, `CopyRowsTable.place()` steady-state skip, cached `firstPass` callback, and inline `InstanceOcclusion.writeTable()` with tight `addUpdateRange`.
+  - `96e394c97`: public `InstanceOcclusion.read` (eliminated per-frame `diagnostics()` walk), reused `passContextObj`/`runBuffersScratch`/`drawBuffers()`, 9-arg positional `TwoPassFrame.drawObject`, zero-alloc `hasTransparentMaterial`, `WholeOcclusion.secondCount` fast path, `CopyMergedDraws` non-member early-out & single-member fast path, reused `cutDraws`/`cutCovers`/`fluidEye`, removed `[...this.animatorPlayers]` copy.
+- **Reverted dead ends:** `iter4`/`iter4b` (Pass-1 lift), `iter11`/`iter11b` (positional shadow wrappers + `NO_SHADOW_ROOTS_KEY`), `iter13` (unconditional `static-draws` wrapper), `iter15` (`CopyRowsTable` scratch/numeric keys), `iter16`/`iter16b` (`NO_OCCLUDEES_KEY`, blocked by external host load/thermals 86–89°C).
+
+| Route | `base-clean` own/steady/over/p95/1-ref/ft/fl16/gc4 | `iter12` (`07e2d4a06`, P-core) | `iter14` (`96e394c97`, E-core) |
+|---|---|---|---|
+| `town-walk` | 27.87 / 20.43 / 598 / 33.4 / 82.1% / 18.12 / 1 / 5 | 21.34 / 16.87 / 157 / 16.8 / 95.8% / 15.60 / 1 / 5 | 20.95 / 16.62 / 136 / 16.8 / 96.4% / 15.48 / 1 / 3 |
+| `town-turn` | 28.07 / 20.72 / 324 / 33.4 / 80.2% / 18.65 / 0 / 2 | 19.76 / 16.86 / 39 / 16.8 / 97.9% / 15.70 / 0 / 0 | 19.68 / 16.91 / 43 / 16.8 / 97.7% / 15.69 / 0 / 1 |
+| `town-strafe` | 30.86 / 21.29 / 239 / 33.4 / 65.3% / 19.86 / 0 / 0 | 27.84 / 20.55 / 134 / 33.4 / 82.8% / 17.82 / 0 / 0 | 27.79 / 20.27 / 137 / 33.4 / 82.5% / 17.83 / 1 / 3 |
+| `edge-walk` | 12.13 / 11.89 / 10 / 16.7 / 99.8% / 11.06 / 0 / 7 | 11.21 / 11.05 / 6 / 16.8 / 99.9% / 10.31 / 0 / 5 | 11.46 / 11.24 / 12 / 16.7 / 99.8% / 10.53 / 0 / 8 |
+| `town-again` | 28.43 / 20.56 / 708 / 33.4 / 77.8% / 18.65 / 1 / 6 | 22.71 / 17.43 / 231 / 33.3 / 93.7% / 16.11 / 1 / 6 | 22.81 / 17.27 / 216 / 33.3 / 94.1% / 16.03 / 0 / 6 |
+
+- **Remaining gaps:** `town-strafe` steady CPU `frameTime` is `17.83 ms` (vs `16.67 ms`), `town-walk` still triggers `62` static shadow redraws (`5.60 ms` mean), `3–6` main-thread GC pauses > 4 ms, and `1` Dawn flush > 16 ms (`19.2 ms` on `town-walk`, `0` on `town-again`). `10.0.30.111` has a hybrid 4P+4E cpuset (`1,3-4,6,8-9,12-13`), shifting `characters / animation poses` ~`+0.20..+0.39 ms/f` between P-core (`iter12`) and E-core (`iter14`).
+- **Unverified on target hardware:** Windows RTX 5090 `high` @ 120 Hz steady frame times and D3D12 W24 (`D880`) cold/warm Dawn stalls remain unverified on target hardware.
+
 ## W24 — Windows presentation stalls (D880, open)
 
 I replayed the run2 trace in Perfetto. Fifteen CrGpuMain WebGPU flushes exceeded 100 ms
