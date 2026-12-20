@@ -6,7 +6,7 @@
  *       from the current working tree using `@thirdlight/exporter`'s official bundler.
  *
  *   run --dir DIR [--out-dir DIR] [--routes LIST] [--quality low] [--cap 60]
- *       [--edge-skip 55] [--edge-seconds 85] [--page-flags Q] [--headed]
+ *       [--edge-skip 55] [--edge-seconds 85] [--page-flags Q] [--headed] [--gpu-measure]
  *       [--no-trace] [--no-profile] [--keep-traces] [--trace-processor PATH] [--tag T]
  *       Runs town-walk, town-turn, town-strafe, edge-walk (cold-arrival slice), and town-again
  *       with CDP Dawn/GC tracing, Perfetto SQL extraction (`webgpu-flushes.sql`, >16 ms flush
@@ -70,11 +70,12 @@ const TRACE_CATEGORIES = [
   'disabled-by-default-devtools.timeline.frame',
   '-*',
 ];
-const FLUSHES_16_SQL = `
+function flushesOverSql(minNs: number): string {
+  return `
 WITH flush AS (
   SELECT s.id, s.ts, s.dur, s.thread_dur
   FROM slice s JOIN thread_track t ON t.id = s.track_id JOIN thread h USING (utid)
-  WHERE h.name = 'CrGpuMain' AND s.name = 'WebGPU' AND s.dur > 16000000
+  WHERE h.name = 'CrGpuMain' AND s.name = 'WebGPU' AND s.dur > ${Math.round(minNs)}
 ), native AS (
   SELECT f.id, n.name, n.dur,
          row_number() OVER (PARTITION BY f.id ORDER BY n.dur DESC, n.depth DESC) AS cost
@@ -89,6 +90,7 @@ SELECT round((f.ts - trace_start()) / 1e9, 3) AS seconds,
 FROM flush f LEFT JOIN native n ON n.id = f.id AND n.cost = 1
 ORDER BY f.dur DESC, f.ts;
 `;
+}
 const DAWN_COMPILE_SQL = `
 SELECT count(*) AS compile_count,
        round(coalesce(max(s.dur), 0) / 1e6, 3) AS max_ms,
@@ -129,6 +131,7 @@ interface RouteTraceSummary {
   readonly webgpuWorstAndOver100: DawnFlushRow[];
   readonly flushesOver16Ms: DawnFlushRow[];
   readonly flushesOver16Count: number;
+  readonly flushesOverCapCount: number;
   readonly worstFlushMs: number;
   readonly dawnCompile: { readonly count: number; readonly maxMs: number; readonly totalMs: number };
   readonly gc: {
@@ -151,9 +154,45 @@ interface EngineGpuMiB {
   readonly totalMiB: number | null;
 }
 
+interface SettleResult {
+  readonly firstVoxelsMs: number | null;
+  readonly lastChangeMs: number | null;
+  readonly settledMs: number;
+  readonly finalChunks: number;
+  readonly finalFarNodes: number;
+}
+
+interface StartTimingsSnapshot {
+  readonly epochMs: number;
+  readonly stages: ReadonlyArray<{ readonly name: string; readonly startMs: number; readonly endMs: number | null; readonly note?: string }>;
+  readonly firstFrameMs: number | null;
+  readonly firstFrameDraws?: number | null;
+  readonly afterFirstFrame?: { readonly frames: number; readonly over50: number; readonly over100: number; readonly over250: number };
+  readonly counts?: Readonly<Record<string, number>>;
+}
+
+interface StartupReport {
+  readonly canvasMs: number;
+  readonly firstVoxelsMs: number | null;
+  readonly lastChangeMs: number | null;
+  readonly settledMs: number;
+  readonly navToSettledMs: number;
+  readonly finalChunks: number;
+  readonly finalFarNodes: number;
+  readonly navTiming: { readonly responseEnd: number; readonly domInteractive: number; readonly domContentLoadedEventEnd: number; readonly loadEventEnd: number } | null;
+  readonly startTimings: StartTimingsSnapshot | null;
+  readonly warm: unknown;
+  readonly programsAfterReady: unknown;
+  readonly models: unknown;
+  readonly gpuPasses: { readonly renderMs: number; readonly computeMs: number | null } | null;
+  readonly renderControl: unknown;
+  readonly light: unknown;
+}
+
 interface RouteResult {
   readonly route: string;
   readonly settledMs: number;
+  readonly settleLastChangeMs: number | null;
   readonly sliceSkipS: number;
   readonly sliceSeconds: number;
   readonly shots: string[];
@@ -216,7 +255,15 @@ async function rebuild(): Promise<void> {
 }
 
 function countsNow(): Record<string, unknown> | null {
-  const p = (globalThis as unknown as { __tlProfiler?: { read(after?: unknown): { counters: Record<string, unknown>; gpu: unknown; slices: unknown } } }).__tlProfiler;
+  const g = globalThis as unknown as {
+    __tlProfiler?: { read(after?: unknown): { counters: Record<string, unknown>; gpu: unknown; slices: unknown } };
+    __tlVoxelPlay?: {
+      gpuPasses?: () => { renderMs: number; computeMs: number | null } | null;
+      adapterDiagnostics?: () => { render?: unknown; quality?: unknown } | null;
+      light?: { store?: () => unknown; progress?: () => unknown; volume?: () => unknown };
+    };
+  };
+  const p = g.__tlProfiler;
   if (p === undefined) return null;
   const r = p.read();
   const c = r.counters as {
@@ -230,6 +277,30 @@ function countsNow(): Record<string, unknown> | null {
     memory?: { rows?: Array<{ id: string; bytes: number | null }> };
     queues?: unknown;
   };
+  const vp = g.__tlVoxelPlay;
+  const ad = vp?.adapterDiagnostics?.() ?? null;
+  const renderRaw = (ad?.render ?? null) as Record<string, unknown> | null;
+  const qualityRaw = (ad?.quality ?? null) as Record<string, unknown> | null;
+  const renderControl = renderRaw !== null || qualityRaw !== null
+    ? {
+        render: renderRaw === null ? null : {
+          renderScale: renderRaw['renderScale'] ?? null,
+          dynamicResolution: renderRaw['dynamicResolution'] ?? null,
+          ambientOcclusion: renderRaw['ambientOcclusion'] ?? null,
+          upscale: renderRaw['upscale'] ?? null,
+          internal: renderRaw['internal'] ?? null,
+          taauHolding: renderRaw['taauHolding'] ?? null,
+        },
+        quality: qualityRaw === null ? null : {
+          level: qualityRaw['level'] ?? null,
+          tier: qualityRaw['tier'] ?? null,
+          keyShadowMapSize: qualityRaw['keyShadowMapSize'] ?? null,
+        },
+      }
+    : null;
+  const light = vp?.light !== undefined
+    ? { store: vp.light.store?.() ?? null, progress: vp.light.progress?.() ?? null, volume: vp.light.volume?.() ?? null }
+    : null;
   return {
     frameParts: c.frameParts ?? null,
     gpu: c.gpuResources ?? null,
@@ -241,6 +312,9 @@ function countsNow(): Record<string, unknown> | null {
     draws: c.stats?.drawCalls ?? null,
     triangles: c.stats?.triangles ?? null,
     textureBytes: c.stats?.textureBytes ?? null,
+    gpuPasses: vp?.gpuPasses?.() ?? null,
+    renderControl,
+    light,
     gpuShares: r.gpu,
     slices: r.slices,
     memory: (c.memory?.rows ?? []).map((x) => [x.id, x.bytes === null ? null : Math.round(x.bytes / 2 ** 20)]),
@@ -328,20 +402,31 @@ function shadowMapsNow(): unknown {
   return d?.shadowMaps === undefined ? null : { ...d.shadowMaps, setCasters: d.lod?.instances?.sets?.casters ?? null };
 }
 
-async function settle(f: () => Promise<Frame>, limitMs: number): Promise<number> {
+async function settle(f: () => Promise<Frame>, limitMs: number): Promise<SettleResult> {
   const t0 = Date.now();
   let key = '';
   let since = Date.now();
+  let firstVoxelsMs: number | null = null;
+  let finalChunks = 0;
+  let finalFarNodes = 0;
   while (Date.now() - t0 < limitMs) {
-    const k = await (await f()).evaluate((w) => {
+    const snap = await (await f()).evaluate((w) => {
       const s = (globalThis as unknown as { __tlVoxelPlay?: { stats(): { worlds: Record<string, { chunks: number; far: { nodes: number } }> } } }).__tlVoxelPlay?.stats().worlds[w];
-      return s === undefined ? '' : `${s.chunks}/${s.far.nodes}`;
-    }, WORLD).catch(() => '');
+      return s === undefined ? null : { chunks: s.chunks, farNodes: s.far.nodes };
+    }, WORLD).catch(() => null);
+    const k = snap === null ? '' : `${snap.chunks}/${snap.farNodes}`;
+    if (snap !== null) {
+      finalChunks = snap.chunks;
+      finalFarNodes = snap.farNodes;
+      if (firstVoxelsMs === null && (snap.chunks > 0 || snap.farNodes > 0)) firstVoxelsMs = Date.now() - t0;
+    }
     if (k !== key || k === '') [key, since] = [k, Date.now()];
-    else if (Date.now() - since > 4000) return Date.now() - t0;
-    await new Promise((ok) => setTimeout(ok, 500));
+    else if (Date.now() - since > 4000) {
+      return { firstVoxelsMs, lastChangeMs: since - t0, settledMs: Date.now() - t0, finalChunks, finalFarNodes };
+    }
+    await new Promise((ok) => setTimeout(ok, 250));
   }
-  return -1;
+  return { firstVoxelsMs, lastChangeMs: key === '' ? null : since - t0, settledMs: -1, finalChunks, finalFarNodes };
 }
 
 function parseCsvRows(text: string): Array<Record<string, string>> {
@@ -413,9 +498,10 @@ function runSqlFileOrText(tp: string, traceFile: string, sqlArg: { file?: string
   return parseCsvRows(res.stdout);
 }
 
-function analyzeTrace(tp: string, repo: string, traceFile: string): RouteTraceSummary {
+function analyzeTrace(tp: string, repo: string, traceFile: string, capMs: number): RouteTraceSummary {
   const webgpuRows = parseFlushRows(runSqlFileOrText(tp, traceFile, { file: join(repo, 'tools', 'perf', 'webgpu-flushes.sql') }));
-  const over16Rows = parseFlushRows(runSqlFileOrText(tp, traceFile, { sql: FLUSHES_16_SQL }));
+  const over16Rows = parseFlushRows(runSqlFileOrText(tp, traceFile, { sql: flushesOverSql(16_000_000) }));
+  const overCapRows = capMs > 16 ? parseFlushRows(runSqlFileOrText(tp, traceFile, { sql: flushesOverSql(capMs * 1_000_000) })) : over16Rows;
   const compileRows = runSqlFileOrText(tp, traceFile, { sql: DAWN_COMPILE_SQL });
   const gcRows = runSqlFileOrText(tp, traceFile, { file: join(repo, 'tools', 'perf', 'gc-hitches.sql') });
   const c0 = compileRows[0];
@@ -424,6 +510,7 @@ function analyzeTrace(tp: string, repo: string, traceFile: string): RouteTraceSu
     webgpuWorstAndOver100: webgpuRows,
     flushesOver16Ms: over16Rows.slice(0, 25),
     flushesOver16Count: over16Rows.length,
+    flushesOverCapCount: overCapRows.length,
     worstFlushMs: webgpuRows[0]?.flushMs ?? over16Rows[0]?.flushMs ?? 0,
     dawnCompile: {
       count: numOrNull(c0?.['compile_count']) ?? 0,
@@ -504,7 +591,7 @@ async function runRoute(o: {
   const { pg, cdpBrowser, cdpPage, name, route, capMs } = o;
   const f = pg.mainFrame();
   await exportDebug(pg, `go-${name}`);
-  const settledMs = await settle(() => Promise.resolve(f), 90_000);
+  const routeSettle = await settle(() => Promise.resolve(f), 90_000);
   await new Promise((ok) => setTimeout(ok, 2000));
 
   const sliceSkipS = name === 'edge-walk' ? Math.max(0, o.edgeSkipS) : 0;
@@ -577,7 +664,7 @@ async function runRoute(o: {
   if (o.trace) {
     const traceFile = join(o.outDir, `trace-${name}.json`);
     await stopTraceToFile(cdpBrowser, traceFile);
-    traceSummary = analyzeTrace(o.tp, o.repo, traceFile);
+    traceSummary = analyzeTrace(o.tp, o.repo, traceFile, capMs);
     if (!o.keepTraces && existsSync(traceFile)) unlinkSync(traceFile);
   }
 
@@ -594,7 +681,8 @@ async function runRoute(o: {
 
   return {
     route: name,
-    settledMs,
+    settledMs: routeSettle.settledMs,
+    settleLastChangeMs: routeSettle.lastChangeMs,
     sliceSkipS,
     sliceSeconds,
     shots: shots.map((p) => basename(p)),
@@ -631,6 +719,48 @@ function engineGpuOf(counts: Record<string, unknown> | null, shadowMaps: unknown
   };
 }
 
+function totalGpuMs(counts: Record<string, unknown> | null): number | null {
+  const gp = counts?.['gpuPasses'] as { renderMs?: unknown; computeMs?: unknown } | null | undefined;
+  if (gp == null || typeof gp.renderMs !== 'number' || !Number.isFinite(gp.renderMs)) return null;
+  const c = typeof gp.computeMs === 'number' && Number.isFinite(gp.computeMs) ? gp.computeMs : 0;
+  return r2(gp.renderMs + c);
+}
+
+function scaleOf(counts: Record<string, unknown> | null): number | null {
+  const rc = counts?.['renderControl'] as { render?: { renderScale?: unknown } | null } | null | undefined;
+  const v = rc?.render?.renderScale;
+  return typeof v === 'number' && Number.isFinite(v) ? r2(v) : null;
+}
+
+async function runGpuMeasure(pg: Page): Promise<unknown> {
+  const f = pg.mainFrame();
+  say('running in-page GPU pass breakdown (--gpu-measure, repeats=3)');
+  const started = await f.evaluate(() => {
+    const p = (globalThis as unknown as { __tlProfiler?: { gpu?: { start(o?: { repeats?: number }): unknown } } }).__tlProfiler;
+    if (p?.gpu === undefined) return { state: 'unavailable', reason: 'no __tlProfiler.gpu hook on page' };
+    return p.gpu.start({ repeats: 3 });
+  }).catch((e) => ({ state: 'unavailable', reason: String(e) }));
+  const initState = (started as { state?: string }).state;
+  if (initState === 'unavailable' || initState === 'failed' || initState === 'done') return started;
+  const deadline = Date.now() + 240_000;
+  let lastDoing = '';
+  while (Date.now() < deadline) {
+    await new Promise((ok) => setTimeout(ok, 1000));
+    const st = await f.evaluate(() => {
+      const p = (globalThis as unknown as { __tlProfiler?: { gpu?: { state(): unknown } } }).__tlProfiler;
+      return p?.gpu?.state() ?? { state: 'unavailable', reason: 'hook vanished' };
+    }).catch((e) => ({ state: 'failed', error: String(e) }));
+    const s = st as { state?: string; step?: number; steps?: number; doing?: string };
+    if (s.state === 'done' || s.state === 'failed' || s.state === 'unavailable') return st;
+    if (s.doing && s.doing !== lastDoing) {
+      lastDoing = s.doing;
+      say(`  gpu-measure ${s.step ?? '?'}/${s.steps ?? '?'}: ${s.doing}`);
+    }
+  }
+  await f.evaluate(() => (globalThis as unknown as { __tlProfiler?: { gpu?: { cancel(): void } } }).__tlProfiler?.gpu?.cancel()).catch(() => undefined);
+  return { state: 'failed', error: 'timed out after 240s' };
+}
+
 function formatSummaryMarkdown(summary: {
   tag: string;
   at: string;
@@ -643,6 +773,8 @@ function formatSummaryMarkdown(summary: {
   renderer: string | null;
   adapter: unknown;
   errors: string[];
+  startup: StartupReport | null;
+  gpuMeasure: unknown;
   routes: RouteResult[];
 }): string {
   const lines: string[] = [];
@@ -654,8 +786,55 @@ function formatSummaryMarkdown(summary: {
   lines.push(`- Adapter: \`${JSON.stringify(summary.adapter)}\``);
   lines.push(`- Errors: **${summary.errors.length}**`);
   lines.push('');
-  lines.push('| Route | p50 | p90 | p95 | p99 | Max | Over | capOver (stat/oth) | ownMean | staticMs | Flush>16 (max) | MainGC>4 (max/tot) | Heap s/p/e MiB | gpuMiB b→a |');
-  lines.push('|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---|---|---|---:|');
+
+  if (summary.startup !== null) {
+    const st = summary.startup;
+    const t = st.startTimings;
+    const gp = st.gpuPasses;
+    const gSum = gp === null ? 'n/a' : `${r2(gp.renderMs + (gp.computeMs ?? 0))} ms (render ${r2(gp.renderMs)}, compute ${r2(gp.computeMs ?? 0)})`;
+    const rc = st.renderControl as { render?: { renderScale?: number; dynamicResolution?: boolean; internal?: unknown } | null; quality?: { level?: string; tier?: string } | null } | null;
+    const warm = st.warm as { setsShown?: { count?: number; meanMs?: number; maxMs?: number }; precompile?: { runs?: number; groups?: number; shadowMs?: number; lastMs?: number } } | null;
+    lines.push('## Scene initialization');
+    lines.push(`- canvasMs: **${st.canvasMs}** | firstFrameMs: **${t?.firstFrameMs ?? 'n/a'}** (draws: ${t?.firstFrameDraws ?? 'n/a'}) | firstVoxelsMs: **${st.firstVoxelsMs ?? 'n/a'}** | lastChangeMs: **${st.lastChangeMs ?? 'n/a'}** | settledMs: **${st.settledMs}** (navToSettledMs: ${st.navToSettledMs}, chunks=${st.finalChunks}, farNodes=${st.finalFarNodes})`);
+    if (st.navTiming !== null) {
+      lines.push(`- navTiming: responseEnd=${st.navTiming.responseEnd}ms, domInteractive=${st.navTiming.domInteractive}ms, domContentLoaded=${st.navTiming.domContentLoadedEventEnd}ms, loadEventEnd=${st.navTiming.loadEventEnd}ms`);
+    }
+    if (t?.afterFirstFrame !== undefined) {
+      const af = t.afterFirstFrame;
+      lines.push(`- afterFirstFrame (10s): frames=${af.frames}, over50=${af.over50}, over100=${af.over100}, over250=${af.over250}`);
+    }
+    if (t?.counts && Object.keys(t.counts).length > 0) {
+      lines.push(`- counts: ${Object.entries(t.counts).map(([k, v]) => `${k}=${v}`).join(', ')}`);
+    }
+    if (t !== null) {
+      for (const s of t.stages) {
+        const dur = s.endMs === null ? 'open' : `${r2(s.endMs - s.startMs)} ms`;
+        lines.push(`  - \`${s.name}\`: ${s.startMs} → ${s.endMs ?? '...'} (${dur})${s.note ? ` [${s.note}]` : ''}`);
+      }
+    }
+    lines.push(`- setsShown: count=${warm?.setsShown?.count ?? 'n/a'}, mean=${warm?.setsShown?.meanMs ?? 'n/a'} ms, max=${warm?.setsShown?.maxMs ?? 'n/a'} ms | precompile: runs=${warm?.precompile?.runs ?? 'n/a'}, groups=${warm?.precompile?.groups ?? 'n/a'}, shadowMs=${warm?.precompile?.shadowMs ?? 'n/a'} ms`);
+    lines.push(`- renderControl: level=${rc?.quality?.level ?? 'n/a'}, tier=${rc?.quality?.tier ?? 'n/a'}, scale=${rc?.render?.renderScale ?? 'n/a'}, dynRes=${rc?.render?.dynamicResolution ?? 'n/a'} | gpuPasses: ${gSum}`);
+    lines.push('');
+  }
+
+  if (summary.gpuMeasure !== null) {
+    const gm = summary.gpuMeasure as { state?: string; reason?: string; error?: string; result?: { frameMs?: number | null; noise?: { medianMs: number; spreadMs: number }; resolutionMs?: number; ballast?: { n: number; frameMs: number; msPerUnit: number | null }; categories?: Array<{ category: string; ms: number | null; medianMs: number; spreadMs: number; belowResolution: boolean; lowerBound: boolean }> } };
+    lines.push('## GPU pass breakdown');
+    if (gm.state === 'done' && gm.result !== undefined) {
+      const r = gm.result;
+      lines.push(`- frameMs (intercept): **${r.frameMs ?? 'n/a'}** ms | ballast: n=${r.ballast?.n ?? 'n/a'}, frame=${r.ballast?.frameMs ?? 'n/a'} ms | noise: med=${r.noise?.medianMs ?? 'n/a'} ms, spread=${r.noise?.spreadMs ?? 'n/a'} ms | resolution: ${r.resolutionMs ?? 'n/a'} ms`);
+      for (const c of r.categories ?? []) {
+        const val = c.belowResolution ? `below resolution (med ${c.medianMs}, spread ${c.spreadMs})` : `${c.lowerBound ? '>=' : ''}${c.ms} ms (spread ${c.spreadMs})`;
+        lines.push(`  - \`${c.category}\`: ${val}`);
+      }
+    } else {
+      lines.push(`- state: \`${gm.state ?? 'unknown'}\` (${gm.reason ?? gm.error ?? ''})`);
+    }
+    lines.push('');
+  }
+
+  lines.push('| Route | p50 | p90 | p95 | p99 | Max | Over | capOver (stat/oth) | ownMean | staticMs | gpuMs | scale | Flush>16/>cap (max) | MainGC>4 (max/tot) | Heap s/p/e MiB | gpuMiB b→a |');
+  lines.push('|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---|---|---|---:|');
   for (const r of summary.routes) {
     const f = r.frames as {
       interval: { p50: number; p90: number; p95: number; p99: number; max: number };
@@ -664,11 +843,13 @@ function formatSummaryMarkdown(summary: {
       pageOwn: { mean: number };
       staticMap: { frames: number; mapMean: number };
     };
-    const fl = r.trace ? `${r.trace.flushesOver16Count} (${r.trace.worstFlushMs.toFixed(1)})` : 'n/a';
+    const gpuMs = totalGpuMs(r.after) ?? totalGpuMs(r.before);
+    const scale = scaleOf(r.after) ?? scaleOf(r.before);
+    const fl = r.trace ? `${r.trace.flushesOver16Count}/${r.trace.flushesOverCapCount} (${r.trace.worstFlushMs.toFixed(1)})` : 'n/a';
     const gc = r.trace ? `${r.trace.gc.mainOver4MsCount} (${r.trace.gc.mainMaxMs.toFixed(1)}/${r.trace.gc.mainTotalMs.toFixed(1)})` : 'n/a';
     const h = `${r.jsHeapMiB.start ?? '-'}/${r.jsHeapMiB.peak ?? '-'}/${r.jsHeapMiB.end ?? '-'}`;
     const gm = `${r.processMemory.before.gpuMiB ?? '-'}→${r.processMemory.after.gpuMiB ?? '-'}`;
-    lines.push(`| ${r.route} | ${f.interval.p50} | ${f.interval.p90} | ${f.interval.p95} | ${f.interval.p99} | ${f.interval.max} | ${f.intervalsOver} | ${f.capOver.frames} (${f.capOver.staticFrames}/${f.capOver.otherFrames}) | ${f.pageOwn.mean} | ${f.staticMap.mapMean} (${f.staticMap.frames}) | ${fl} | ${gc} | ${h} | ${gm} |`);
+    lines.push(`| ${r.route} | ${f.interval.p50} | ${f.interval.p90} | ${f.interval.p95} | ${f.interval.p99} | ${f.interval.max} | ${f.intervalsOver} | ${f.capOver.frames} (${f.capOver.staticFrames}/${f.capOver.otherFrames}) | ${f.pageOwn.mean} | ${f.staticMap.mapMean} (${f.staticMap.frames}) | ${gpuMs ?? '-'} | ${scale ?? '-'} | ${fl} | ${gc} | ${h} | ${gm} |`);
   }
   lines.push('');
 
@@ -727,6 +908,7 @@ async function runSuite(): Promise<void> {
   const rawFlags = opt('page-flags', '');
   const pageFlags = !/(?:^|&)frameRateCap=/.test(rawFlags) ? [rawFlags, `frameRateCap=${capHz}`].filter((x) => x !== '').join('&') : rawFlags;
   const headed = argv.includes('--headed');
+  const doGpuMeasure = argv.includes('--gpu-measure');
   const trace = !argv.includes('--no-trace');
   const keepTraces = argv.includes('--keep-traces');
   const profile = !argv.includes('--no-profile');
@@ -750,6 +932,8 @@ async function runSuite(): Promise<void> {
   const results: RouteResult[] = [];
   let renderer: string | null = null;
   let adapter: unknown = null;
+  let startup: StartupReport | null = null;
+  let gpuMeasure: unknown = null;
   let fatal: string | undefined;
 
   try {
@@ -759,9 +943,51 @@ async function runSuite(): Promise<void> {
     pg.on('pageerror', (e) => void (errors.length < 50 && errors.push(`pageerror ${(e.stack ?? e.message).slice(0, 700)}`)));
     pg.on('console', (m) => void (m.type() === 'error' && errors.length < 50 && errors.push(`console ${m.location().url.slice(-60)}:${m.location().lineNumber}:${m.location().columnNumber} ${m.text().slice(0, 400)}`)));
 
+    const tNav = Date.now();
     await pg.goto(`${site.url}?renderer=webgpu&quality=${quality}${pageFlags === '' ? '' : `&${pageFlags}`}`);
     await pg.locator('canvas#game').waitFor({ timeout: 60_000 });
-    await settle(() => Promise.resolve(pg.mainFrame()), 240_000);
+    const canvasMs = Date.now() - tNav;
+    const initSettle = await settle(() => Promise.resolve(pg.mainFrame()), 240_000);
+    const navToSettledMs = Date.now() - tNav;
+    const initCounts = await pg.mainFrame().evaluate(countsNow).catch(() => null);
+    const initSnap = await pg.mainFrame().evaluate(() => {
+      const w = globalThis as unknown as {
+        __tlStartTimings?: () => StartTimingsSnapshot;
+        __tlVoxelPlay?: { adapterDiagnostics(): { warm?: unknown; precompile?: unknown; programsAfterReady?: unknown; models?: unknown } | null };
+      };
+      const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+      const ad = w.__tlVoxelPlay?.adapterDiagnostics() ?? null;
+      return {
+        navTiming: nav === undefined ? null : {
+          responseEnd: Math.round(nav.responseEnd),
+          domInteractive: Math.round(nav.domInteractive),
+          domContentLoadedEventEnd: Math.round(nav.domContentLoadedEventEnd),
+          loadEventEnd: Math.round(nav.loadEventEnd),
+        },
+        startTimings: w.__tlStartTimings?.() ?? null,
+        warm: ad === null ? null : { ...(ad.warm ?? {}), precompile: ad.precompile ?? null },
+        programsAfterReady: ad?.programsAfterReady ?? null,
+        models: ad?.models ?? null,
+      };
+    }).catch(() => null);
+    startup = {
+      canvasMs,
+      firstVoxelsMs: initSettle.firstVoxelsMs,
+      lastChangeMs: initSettle.lastChangeMs,
+      settledMs: initSettle.settledMs,
+      navToSettledMs,
+      finalChunks: initSettle.finalChunks,
+      finalFarNodes: initSettle.finalFarNodes,
+      navTiming: initSnap?.navTiming ?? null,
+      startTimings: initSnap?.startTimings ?? null,
+      warm: initSnap?.warm ?? null,
+      programsAfterReady: initSnap?.programsAfterReady ?? null,
+      models: initSnap?.models ?? null,
+      gpuPasses: (initCounts?.['gpuPasses'] as StartupReport['gpuPasses']) ?? null,
+      renderControl: initCounts?.['renderControl'] ?? null,
+      light: initCounts?.['light'] ?? null,
+    };
+    say(`startup: canvas=${canvasMs}ms firstFrame=${startup.startTimings?.firstFrameMs ?? 'n/a'}ms firstVoxels=${initSettle.firstVoxelsMs ?? 'n/a'}ms lastChange=${initSettle.lastChangeMs ?? 'n/a'}ms settled=${initSettle.settledMs}ms navToSettled=${navToSettledMs}ms`);
     renderer = await pg.evaluate(() => {
       const c = document.querySelector('canvas');
       return c === null ? null : `${c.getAttribute('data-tl-renderer')}/${c.getAttribute('data-tl-renderer-state')}`;
@@ -775,6 +1001,14 @@ async function runSuite(): Promise<void> {
     }).catch((e) => ({ error: String(e) }));
     const cdpPage = await context.newCDPSession(pg);
     await cdpPage.send('Performance.enable');
+
+    if (doGpuMeasure) {
+      await exportDebug(pg, 'go-town-walk');
+      await settle(() => Promise.resolve(pg.mainFrame()), 90_000);
+      await new Promise((ok) => setTimeout(ok, 2000));
+      gpuMeasure = await runGpuMeasure(pg);
+      await new Promise((ok) => setTimeout(ok, 2000));
+    }
 
     for (const name of routeNames) {
       const def = routeDefs[name];
@@ -827,6 +1061,8 @@ async function runSuite(): Promise<void> {
     renderer,
     adapter,
     errors,
+    startup,
+    gpuMeasure,
     ...(fatal !== undefined ? { error: fatal } : {}),
     routes: results,
   };

@@ -30,7 +30,7 @@
  */
 import { canQuitFromOrigin, classifySystem, sha256HexAsync } from '@thirdlight/shared';
 import { NET_DEPLOY_FILE, parseNetDeployFile } from '@thirdlight/project-model';
-import { openRuntimeContent, shippedVoxelPorts, type HostDomNode } from '@thirdlight/game-host';
+import { createStartTimings, openRuntimeContent, shippedVoxelPorts, type HostDomNode } from '@thirdlight/game-host';
 import { exportWebGpuCheck, startGamePage, type GamePageManifest } from '@thirdlight/game-host/game-page';
 import { SCRIPT_ERROR_PROBLEM, type RuntimeSnapshot, type SimulationModuleSpec } from '@thirdlight/runtime';
 // The simulation module specs this manifest names (generated per export; nothing else is linked).
@@ -82,29 +82,40 @@ async function main(): Promise<void> {
     hud('export error: the page has no canvas#game', true);
     return;
   }
+  const timings = createStartTimings();
+  (window as unknown as { __tlStartTimings?: () => unknown }).__tlStartTimings = () => timings.report();
   try {
     // The game draws only with WebGPU: without it the page says so, with the browser's reason, and starts nothing.
+    timings.begin('webgpuCheck');
     const noWebGpu = await exportWebGpuCheck((navigator as unknown as { gpu?: Parameters<typeof exportWebGpuCheck>[0] }).gpu, globalThis.isSecureContext === true);
+    timings.end('webgpuCheck');
     if (noWebGpu !== null) {
       hud(noWebGpu, true);
       return;
     }
     const io = { read: readArtifact, sha256Hex: sha256HexAsync };
+    timings.begin('manifest');
     const manifestDoc = JSON.parse(new TextDecoder().decode(await readArtifact('manifest.json'))) as unknown;
     const content = await openRuntimeContent<GamePageManifest>(manifestDoc, io);
+    timings.end('manifest');
     const manifest = content.manifest;
     // The start scene (digest-verified against manifest.sceneDigest).
+    timings.begin('scene');
     const sceneBytes = new Uint8Array(await readArtifact('scene.json'));
     if ((await sha256HexAsync(sceneBytes)) !== manifest.sceneDigest) throw new Error('the scene document digest does not match manifest.sceneDigest');
     const scene = JSON.parse(new TextDecoder().decode(sceneBytes)) as unknown;
+    timings.end('scene');
     // The voxel worlds the build ships: their region files are content files read whole (no backend, no ranges).
     const voxelWorlds = (manifest as unknown as { voxelWorlds?: Parameters<typeof shippedVoxelPorts>[0]['worlds'] }).voxelWorlds ?? [];
     const voxelWorkerUrl = new URL(EXPORT_VOXEL_WORKER_PATH, document.baseURI).href;
+    timings.begin('net');
     const net = await deployedNet();
+    timings.end('net');
     const snapshot = { snapshotId: manifest.snapshotId, projectId: manifest.projectId, revision: manifest.revision, scene, ...(manifest.tags !== undefined ? { tags: manifest.tags } : {}) } as unknown as RuntimeSnapshot;
     const game = await startGamePage({
       content,
       snapshot,
+      timings,
       read: readArtifact,
       scriptUrl: (path) => new URL(path, document.baseURI).href,
       // A streamed audio file plays from its path next to index.html.
@@ -133,6 +144,7 @@ async function main(): Promise<void> {
       onProblem: (code, message) => (code.startsWith(SCRIPT_ERROR_PROBLEM) ? console.error : console.warn)(`[thirdlight] ${message}`),
       onModelsFailed: (code) => hud(`export error: the model prepare hard-failed (${code}); the game continues without the failed model`, true),
     });
+    timings.end('ready');
     const host = game.host;
     // Where the simulation runs (worker or this thread, and how transforms come back), for tooling and tests.
     (window as unknown as { __thirdlightThreading?: unknown }).__thirdlightThreading = game.threading;
