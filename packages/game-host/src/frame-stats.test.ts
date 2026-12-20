@@ -162,6 +162,47 @@ describe('frame stats', () => {
     expect(engineStatsOf({ ...published[1], audio: 'loud' })).toBeNull();
   });
 
+  it('prefers adapter frameStats over full diagnostics when present', () => {
+    const published: BehaviorStats[] = [];
+    let frameStatsCalls = 0;
+    let diagnosticsCalls = 0;
+    const origNow = performance.now.bind(performance);
+    let nowMs = 1000;
+    performance.now = () => nowMs;
+    try {
+      const host = createHostStats({
+        adapter: () => ({
+          frameStats: () => {
+            frameStatsCalls += 1;
+            return { frame: { drawCalls: 42, triangles: 9001 }, occlusion: { path: 'hiz', tested: 120, culled: 35 } };
+          },
+          diagnostics: () => {
+            diagnosticsCalls += 1;
+            return { ok: true, diagnostics: { frame: { drawCalls: 1, triangles: 1 } } };
+          },
+        }),
+        entities: () => 5,
+        worker: true,
+        frameRateCap: () => 60,
+        published: (s) => void published.push(s),
+      });
+      host.begin();
+      host.end();
+      nowMs = 1600;
+      host.begin();
+      nowMs = 1608;
+      host.end();
+    } finally {
+      performance.now = origNow;
+    }
+    expect(frameStatsCalls).toBe(1);
+    expect(diagnosticsCalls).toBe(0);
+    const snap = published.at(-1)!;
+    expect(snap.drawCalls).toBe(42);
+    expect(snap.triangles).toBe(9001);
+    expect(snap.occlusion).toEqual({ path: 'hiz', tested: 120, culled: 35 });
+  });
+
   it('reads geometry bytes from the model kinds without their embedded images, and the overlay setting', () => {
     expect(geometryBytesOf({ model: { bytes: 1000, textures: { bytes: 600 } }, 'effect-model': { bytes: 50 }, texture: { bytes: 9999 } })).toBe(450);
     expect(statsOverlayModeOf({})).toBe('off');

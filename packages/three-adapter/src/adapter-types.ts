@@ -531,6 +531,8 @@ export interface SceneAdapter {
    */
   renderedNodes(entityId: string, names?: readonly string[]): Record<string, RenderedNodePose> | null;
   diagnostics(): { ok: true; diagnostics: SceneAdapterDiagnostics } | { ok: false; error: AdapterError };
+  /** Constant-time frame draw and occlusion counters for periodic stats polling. */
+  frameStats?(): { readonly frame?: { readonly drawCalls: number; readonly triangles: number }; readonly occlusion?: { readonly path: import('@thirdlight/runtime').OcclusionPath; readonly tested: number; readonly culled: number } };
   /** Idempotent (mirrors the runtime's dispose): second call ⇒
    *  `{ ok: true, alreadyDisposed: true }`. */
   dispose(): { ok: true; alreadyDisposed?: true } | { ok: false; error: AdapterError };

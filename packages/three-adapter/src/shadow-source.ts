@@ -98,6 +98,31 @@ const plainOf = new WeakMap<object, Map<string, THREE.Material>>();
 /** The cutout sources of each map texture, by `alphaTest` and sides. */
 const cutoutOf = new WeakMap<THREE.Texture, Map<string, THREE.Material>>();
 
+interface ShadowSourceCacheEntry {
+  version: number;
+  side: THREE.Side;
+  shadowSide: THREE.Side | null | undefined;
+  alphaTest: number;
+  transparent: boolean;
+  allowOverride: boolean;
+  alphaHash: boolean;
+  alphaToCoverage: boolean;
+  map: THREE.Texture | null | undefined;
+  source: THREE.Material;
+}
+
+/** Cached resolved shadow source per renderer and material so steady draws skip classification and string keys. */
+const cacheOf = new WeakMap<object, WeakMap<THREE.Material, ShadowSourceCacheEntry>>();
+
+function rendererCacheOf(renderer: object): WeakMap<THREE.Material, ShadowSourceCacheEntry> {
+  let cache = cacheOf.get(renderer);
+  if (cache === undefined) {
+    cache = new WeakMap();
+    cacheOf.set(renderer, cache);
+  }
+  return cache;
+}
+
 const sidesOf = (m: THREE.Material): string => `${m.side}|${m.shadowSide ?? 'n'}`;
 
 function source(name: string, from: THREE.Material): THREE.Material {
@@ -108,11 +133,7 @@ function source(name: string, from: THREE.Material): THREE.Material {
   return s;
 }
 
-/**
- * The material `renderer`'s shadow passes build `material`'s caster from: a shared plain source, a cutout source of
- * its map, or `material` itself.
- */
-export function shadowSourceOf(material: THREE.Material, renderer: object): THREE.Material {
+function resolveShadowSource(material: THREE.Material, renderer: object): THREE.Material {
   const kind = shadowSourceKind(material);
   if (kind === 'own') {
     if (!ownSeen.has(material)) {
@@ -147,6 +168,64 @@ export function shadowSourceOf(material: THREE.Material, renderer: object): THRE
   return s;
 }
 
+function shadowSourceWithCache(
+  material: THREE.Material,
+  renderer: object,
+  cache: WeakMap<THREE.Material, ShadowSourceCacheEntry>,
+): THREE.Material {
+  const m = material as MaterialFields;
+  const hit = cache.get(material);
+  if (
+    hit !== undefined &&
+    hit.version === m.version &&
+    hit.side === m.side &&
+    hit.shadowSide === m.shadowSide &&
+    hit.alphaTest === m.alphaTest &&
+    hit.transparent === m.transparent &&
+    hit.allowOverride === m.allowOverride &&
+    hit.alphaHash === m.alphaHash &&
+    hit.alphaToCoverage === m.alphaToCoverage &&
+    hit.map === m.map
+  ) {
+    return hit.source;
+  }
+  const resolved = resolveShadowSource(material, renderer);
+  if (hit !== undefined) {
+    hit.version = m.version;
+    hit.side = m.side;
+    hit.shadowSide = m.shadowSide;
+    hit.alphaTest = m.alphaTest;
+    hit.transparent = m.transparent;
+    hit.allowOverride = m.allowOverride;
+    hit.alphaHash = m.alphaHash;
+    hit.alphaToCoverage = m.alphaToCoverage;
+    hit.map = m.map;
+    hit.source = resolved;
+  } else {
+    cache.set(material, {
+      version: m.version,
+      side: m.side,
+      shadowSide: m.shadowSide,
+      alphaTest: m.alphaTest,
+      transparent: m.transparent,
+      allowOverride: m.allowOverride,
+      alphaHash: m.alphaHash,
+      alphaToCoverage: m.alphaToCoverage,
+      map: m.map,
+      source: resolved,
+    });
+  }
+  return resolved;
+}
+
+/**
+ * The material `renderer`'s shadow passes build `material`'s caster from: a shared plain source, a cutout source of
+ * its map, or `material` itself.
+ */
+export function shadowSourceOf(material: THREE.Material, renderer: object): THREE.Material {
+  return shadowSourceWithCache(material, renderer, rendererCacheOf(renderer));
+}
+
 /**
  * What a caster drawn with `material` is keyed by in a shadow pass, beside its vertex layout: one key per plain
  * sides, per cutout source, or per own material. A held draw whose key was built needs no shadow warm.
@@ -172,5 +251,7 @@ export type ShadowRenderObjectFn = (object: THREE.Object3D, ...rest: unknown[]) 
  * a caster alike.
  */
 export function withShadowSources(base: ShadowRenderObjectFn, renderer: object): ShadowRenderObjectFn {
-  return (object, scene, camera, geometry, material, ...rest) => base(object, scene, camera, geometry, shadowSourceOf(material as THREE.Material, renderer), ...rest);
+  const cache = rendererCacheOf(renderer);
+  return (object, scene, camera, geometry, material, ...rest) =>
+    base(object, scene, camera, geometry, shadowSourceWithCache(material as THREE.Material, renderer, cache), ...rest);
 }

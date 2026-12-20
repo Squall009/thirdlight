@@ -36,7 +36,7 @@
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { FAR_LIQUID_DEPTH_STEP_M, FAR_LIQUID_HEIGHT_STEPS, FAR_LIQUID_RECT_FIELDS, farLiquidRectDepths, mipNodeKey, VOXEL_SIZE_M, type ChunkGrid, type FarNodeDraw, type FloatingOrigin, type MipNode } from '@thirdlight/voxel';
+import { FAR_LIQUID_DEPTH_STEP_M, FAR_LIQUID_HEIGHT_STEPS, FAR_LIQUID_RECT_FIELDS, mipNodeKey, VOXEL_SIZE_M, type ChunkGrid, type FarNodeDraw, type FloatingOrigin, type MipNode } from '@thirdlight/voxel';
 import { cameraRelative } from './camera-relative';
 import type { N } from './effects-tsl';
 import { farClipPosition, type FarCover } from './voxel-far-common';
@@ -319,19 +319,43 @@ export function farLiquidGeometry(grid: ChunkGrid, g: { readonly level: number; 
       const y = sea !== null && id === sea.material && Math.abs(stored - sea.levelM) <= (cell / FAR_LIQUID_HEIGHT_STEPS) * m ? sea.levelM : stored;
       let l = looks.get(id);
       if (l === undefined) looks.set(id, (l = lookOf(id)));
-      const corners = [ax, y, az, ax, y, bz, bx, y, bz, bx, y, az];
-      pos.set(corners, q * 12);
+      const da = rects[r + 6]!;
+      const db = rects[r + 7]!;
+      const p = q * 12;
+      pos[p] = ax; pos[p + 1] = y; pos[p + 2] = az;
+      pos[p + 3] = ax; pos[p + 4] = y; pos[p + 5] = bz;
+      pos[p + 6] = bx; pos[p + 7] = y; pos[p + 8] = bz;
+      pos[p + 9] = bx; pos[p + 10] = y; pos[p + 11] = az;
       // The rectangle's corner depths in the vertices' order: (x0, z0), (x0, z1), (x1, z1), (x1, z0).
-      const [d00, d10, d01, d11] = farLiquidRectDepths(rects, r);
-      depth.set([d00 * FAR_LIQUID_DEPTH_STEP_M, d01 * FAR_LIQUID_DEPTH_STEP_M, d11 * FAR_LIQUID_DEPTH_STEP_M, d10 * FAR_LIQUID_DEPTH_STEP_M], q * 4);
+      const d = q * 4;
+      depth[d] = (da & 0xff) * FAR_LIQUID_DEPTH_STEP_M;
+      depth[d + 1] = (db & 0xff) * FAR_LIQUID_DEPTH_STEP_M;
+      depth[d + 2] = (db >> 8) * FAR_LIQUID_DEPTH_STEP_M;
+      depth[d + 3] = (da >> 8) * FAR_LIQUID_DEPTH_STEP_M;
+      const lr = l.colour.r;
+      const lg = l.colour.g;
+      const lb = l.colour.b;
+      const rough = l.roughness;
+      const sr = l.shallow.r;
+      const sg = l.shallow.g;
+      const sb = l.shallow.b;
+      const abs = l.absorption;
+      const gr = l.glow.r;
+      const gg = l.glow.g;
+      const gb = l.glow.b;
+      const c = q * 16;
       for (let v = 0; v < 4; v++) {
-        nrm.set([0, 1, 0], q * 12 + v * 3);
-        look.set([l.colour.r, l.colour.g, l.colour.b, l.roughness], q * 16 + v * 4);
-        shallow.set([l.shallow.r, l.shallow.g, l.shallow.b, l.absorption], q * 16 + v * 4);
-        glow.set([l.glow.r, l.glow.g, l.glow.b], q * 12 + v * 3);
+        const v3 = p + v * 3;
+        nrm[v3] = 0; nrm[v3 + 1] = 1; nrm[v3 + 2] = 0;
+        glow[v3] = gr; glow[v3 + 1] = gg; glow[v3 + 2] = gb;
+        const v4 = c + v * 4;
+        look[v4] = lr; look[v4 + 1] = lg; look[v4 + 2] = lb; look[v4 + 3] = rough;
+        shallow[v4] = sr; shallow[v4 + 1] = sg; shallow[v4 + 2] = sb; shallow[v4 + 3] = abs;
       }
       // Counter-clockwise seen from above.
-      index.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6);
+      const i = q * 6;
+      index[i] = d; index[i + 1] = d + 1; index[i + 2] = d + 2;
+      index[i + 3] = d; index[i + 4] = d + 2; index[i + 5] = d + 3;
       q++;
     }
   }

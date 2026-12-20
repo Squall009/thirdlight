@@ -340,6 +340,10 @@ export class OcclusionCuller implements OcclusionSwitch {
     return changed;
   }
 
+  summary(): { readonly path: OcclusionPath; readonly tested: number; readonly culled: number } {
+    return { path: this.choose().path, tested: this.counts.tested, culled: this.counts.culled };
+  }
+
   diagnostics(): OcclusionDiagnostics {
     const c = this.choose();
     const p = this.frame?.pyramid.layout() ?? null;

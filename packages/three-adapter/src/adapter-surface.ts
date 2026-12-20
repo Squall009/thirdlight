@@ -120,6 +120,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     captureThumbnail,
     rendererStarting: (): boolean => !state.disposed && p.renderer.starting(),
     diagnostics: () => ({ ok: true, diagnostics: adapterDiagnostics(p, frame) }),
+    frameStats: () => ({ frame: { drawCalls: frame.counts.drawCalls, triangles: frame.counts.triangles }, occlusion: p.occlusion.summary() }),
     dispose,
     renderedNodes: (entityId, names) => (state.disposed ? null : models.nodePoses(entityId, names)),
     setLodTuning(tuning: { readonly bias?: number; readonly hysteresis?: number }): void {

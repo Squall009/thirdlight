@@ -133,7 +133,14 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
 
 /** What the host gives its stats: the adapter, the runtime and the page's resource views, read when a window ends. */
 export interface HostStatsDeps {
-  readonly adapter: () => { diagnostics?(): { ok: true; diagnostics: { frame?: { drawCalls: number; triangles: number }; occlusion?: { path: BehaviorStatsOcclusion['path']; tested: number; culled: number } } } | { ok: false }; takeGpuTime?(): { ms: number; frames: number; worst: number } | null; qualityLevel?(): string; farGpuBudgetBytes?(): number; lightingState?(): Omit<BehaviorStatsLighting, 'nearSettled'> & { readonly nearSettled?: boolean; readonly programs?: ProgramsState } } | null;
+  readonly adapter: () => {
+    frameStats?(): { readonly frame?: { readonly drawCalls: number; readonly triangles: number }; readonly occlusion?: { readonly path: BehaviorStatsOcclusion['path']; readonly tested: number; readonly culled: number } };
+    diagnostics?(): { ok: true; diagnostics: { frame?: { drawCalls: number; triangles: number }; occlusion?: { path: BehaviorStatsOcclusion['path']; tested: number; culled: number } } } | { ok: false };
+    takeGpuTime?(): { ms: number; frames: number; worst: number } | null;
+    qualityLevel?(): string;
+    farGpuBudgetBytes?(): number;
+    lightingState?(): Omit<BehaviorStatsLighting, 'nearSettled'> & { readonly nearSettled?: boolean; readonly programs?: ProgramsState };
+  } | null;
   readonly entities: () => number;
   /** The texture streamer's observation (resident and budget bytes). */
   readonly textureStreaming?: () => object;
@@ -180,7 +187,13 @@ export function createHostStats(deps: HostStatsDeps): HostStats {
   let heard: BehaviorStatsAudio | undefined;
   const stats = createFrameStats({
     frame: () => {
-      const d = deps.adapter()?.diagnostics?.();
+      const a = deps.adapter();
+      if (a?.frameStats !== undefined) {
+        const fs = a.frameStats();
+        lastOcclusion = fs.occlusion;
+        return fs.frame;
+      }
+      const d = a?.diagnostics?.();
       lastOcclusion = d !== undefined && d.ok ? d.diagnostics.occlusion : undefined;
       return d !== undefined && d.ok ? d.diagnostics.frame : undefined;
     },
