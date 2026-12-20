@@ -258,6 +258,10 @@ const syncOptsByTable = new WeakMap<
 >();
 
 const firstPassByTable = new WeakMap<InstanceOcclusion, (o: THREE.Object3D) => boolean>();
+const runBuffersScratch = {
+  table: null as unknown as StorageBufferAttribute,
+  args: null as unknown as StorageBufferAttribute,
+};
 
 export class InstanceOcclusion implements InstanceCullerHost {
   private readonly draws = new Map<CullableCopies, Draw>();
@@ -300,7 +304,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
   readonly lateCopies: LateCopiesFrame;
   private frames = 0;
   private reading = false;
-  private read = { tested: 0, drawn1: 0, drawn2: 0, pass1Left: 0, whole: { tested: 0, second: 0, culled: 0 }, terrain: { tested: 0, culled: 0 }, copies: { drawn: 0, coverDrawn: 0 } };
+  read = { tested: 0, drawn1: 0, drawn2: 0, pass1Left: 0, whole: { tested: 0, second: 0, culled: 0 }, terrain: { tested: 0, culled: 0 }, copies: { drawn: 0, coverDrawn: 0 } };
   /** Where the read-back lands (made again when the arguments grow). */
   private readback: ReadbackBuffer | null = null;
   private disposed = false;
@@ -424,6 +428,12 @@ export class InstanceOcclusion implements InstanceCullerHost {
       collectOptsObj.ranLate = self.ranLate;
       return collectOptsObj;
     };
+    const passContextObj = {
+      argsBuffer: self.args,
+      staticArgsBuffer: self.copyRows.drawTable.staticArgs,
+      ranEarly: false,
+      ranLate: false,
+    };
     this.mergedDraws = new CopyMergedDraws(
       () => {
         const db = self.copyRows.drawBuffers();
@@ -437,12 +447,13 @@ export class InstanceOcclusion implements InstanceCullerHost {
         return mergedPools;
       },
       this.mergedPath,
-      () => ({
-        argsBuffer: self.args,
-        staticArgsBuffer: self.copyRows.drawTable.staticArgs,
-        ranEarly: self.ranEarly,
-        ranLate: self.ranLate,
-      }),
+      () => {
+        passContextObj.argsBuffer = self.args;
+        passContextObj.staticArgsBuffer = self.copyRows.drawTable.staticArgs;
+        passContextObj.ranEarly = self.ranEarly;
+        passContextObj.ranLate = self.ranLate;
+        return passContextObj;
+      },
       collectOpts,
     );
   }
@@ -702,7 +713,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.dirty.slots.flush(this.pools.slots);
     this.dirty.visible.flush(this.pools.visible);
     // The copies' selection: their levels, thinning and frustum, and their rows' lists and arguments.
-    if (view !== null) this.guard(() => this.copyRows.run(view, this.frameRows.length, { table: this.table, args: this.args }, this.generation, uploaded));
+    if (view !== null) {
+      runBuffersScratch.table = this.table;
+      runBuffersScratch.args = this.args;
+      this.guard(() => this.copyRows.run(view, this.frameRows.length, runBuffersScratch, this.generation, uploaded));
+    }
     if (this.mergedPath === 'first-instance') {
       scratchCopyRows.length = 0;
       for (let i = 0; i < this.frameRows.length; i += 1) {

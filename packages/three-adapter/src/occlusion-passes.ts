@@ -122,10 +122,15 @@ function drawnAsTransparent(material: THREE.Material): boolean {
   return m.transparent || (m.transmission ?? 0) > 0 || m.transmissionNode?.isNode === true || m.backdropNode?.isNode === true;
 }
 
-const materialsOf = (o: THREE.Object3D): THREE.Material[] => {
+function hasTransparentMaterial(o: THREE.Object3D): boolean {
   const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-  return m === undefined ? [] : Array.isArray(m) ? m : [m];
-};
+  if (m === undefined) return false;
+  if (!Array.isArray(m)) return drawnAsTransparent(m);
+  for (let i = 0; i < m.length; i += 1) {
+    if (drawnAsTransparent(m[i]!)) return true;
+  }
+  return false;
+}
 
 /**
  * Whether the second render may hide `o` while three walks the scene for it: a draw the first pass drew whole
@@ -179,8 +184,12 @@ export class TwoPassFrame implements ScenePasses {
 
   private readonly first: RenderObjectFunction = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
     if (this.lifted.length > 0) this.showLifted();
-    if (camera === this.camera && (drawnAsTransparent(material) || this.secondPass(object))) return;
-    if (camera === this.camera && this.instances.mergedPath === 'first-instance') {
+    if (camera !== this.camera) {
+      this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+      return;
+    }
+    if (drawnAsTransparent(material) || this.secondPass(object)) return;
+    if (this.instances.mergedPath === 'first-instance') {
       const taken = this.instances.mergedDraws.takeForPass(object, 'first');
       if (taken === 'suppress') return;
       if (taken !== 'none') {
@@ -193,14 +202,18 @@ export class TwoPassFrame implements ScenePasses {
 
   private readonly second: RenderObjectFunction = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
     if (this.lifted.length > 0) this.showLifted();
+    if (camera !== this.camera) {
+      this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+      return;
+    }
     // The opaque list again: only what the first pass left (three's background mesh, drawn first, is not drawn twice),
     // and the culled instanced occluders' copies it left out.
-    if (camera === this.camera && !drawnAsTransparent(material) && !this.secondPass(object) && !this.instances.bothPasses(object)) return;
-    if (camera === this.camera && this.wholes.second(object)) {
+    if (!drawnAsTransparent(material) && !this.secondPass(object) && !this.instances.bothPasses(object)) return;
+    if (this.wholes.second(object)) {
       this.wholes.drawSecond(object, geometry, () => this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId));
       return;
     }
-    if (camera === this.camera && this.instances.mergedPath === 'first-instance') {
+    if (this.instances.mergedPath === 'first-instance') {
       const taken = this.instances.mergedDraws.takeForPass(object, 'second');
       if (taken === 'suppress') return;
       if (taken !== 'none') {
@@ -228,9 +241,19 @@ export class TwoPassFrame implements ScenePasses {
   }
 
   /** Hand a draw on to three (counted by pass where the frame's parts are measured). */
-  private drawObject(...a: Parameters<RenderObjectFunction>): void {
+  private drawObject(
+    object: THREE.Object3D,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    group: unknown,
+    lightsNode: unknown,
+    clippingContext: unknown,
+    passId: unknown,
+  ): void {
     if (frameParts.on && this.drawing !== 0) frameParts.drew(this.drawing);
-    this.r.renderObject(...a);
+    this.r.renderObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
   }
 
   draw(render: (scene: THREE.Object3D, camera: THREE.Camera) => void, scene: THREE.Object3D, camera: THREE.Camera, target: THREE.RenderTarget): void {
@@ -272,7 +295,7 @@ export class TwoPassFrame implements ScenePasses {
       // three walks the scene, and shown again at its first draw (before anything it draws can render a shadow
       // map, which must see every caster).
       for (const o of this.registry.values()) {
-        if (liftedForSecondPass(o, this.instances.bothPasses(o.object), this.wholes.second(o.object))) {
+        if (o.role !== 'none' && o.object.visible && o.object.children.length === 0 && !this.instances.bothPasses(o.object) && !this.wholes.second(o.object)) {
           o.object.visible = false;
           this.lifted.push(o.object);
         }
@@ -280,7 +303,7 @@ export class TwoPassFrame implements ScenePasses {
       // The rows whose late copies the next frame draws (most of them below a set's group, not the registry's).
       this.instances.lateCopies.leftToNextFrame(this.deferred);
       for (const o of this.deferred) {
-        if (!o.visible || o.children.length > 0 || materialsOf(o).some(drawnAsTransparent)) continue;
+        if (!o.visible || o.children.length > 0 || hasTransparentMaterial(o)) continue;
         o.visible = false;
         this.lifted.push(o);
       }

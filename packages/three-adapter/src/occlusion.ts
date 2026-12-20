@@ -180,7 +180,11 @@ export class OcclusionCuller implements OcclusionSwitch {
   /** The occludees culled copy by copy (instanced draws, terrain pages' nodes), and those culled whole (null: to be listed). */
   private instancedDraws: THREE.Object3D[] | null = null;
   private wholeDraws: Occludee[] = [];
-  private mark = '';
+  private markPath = '';
+  private markSize = -1;
+  private markTested = -1;
+  private markCulled = -1;
+  private markStandins = -1;
   /** The setting's culling on a renderer without a path was reported. */
   private reportedNoPath = false;
   /** The frame in two passes and its pyramid (`hiz` on WebGPU), and the renderer it was made for. */
@@ -197,6 +201,7 @@ export class OcclusionCuller implements OcclusionSwitch {
   private readonly overlay: OcclusionOverlay;
   /** Whether a draw is in the scene now (the registry follows its children once a frame). */
   private readonly inScene = (o: THREE.Object3D): boolean => this.registry.get(o) !== undefined;
+  private readonly wholeOccluderFn = (o: Occludee): boolean => o.role !== 'none';
 
   constructor(private readonly deps: OcclusionCullerDeps) {
     this.pinned = deps.pinned;
@@ -308,12 +313,12 @@ export class OcclusionCuller implements OcclusionSwitch {
       table.attach(this.deps.scene);
       table.setAllDraws(path === 'hiz');
       // Off the pyramid's path only the copy sets' rows are listed (their levels, thinning and frustum in compute).
-      const wholes = path === 'hiz' && this.frame !== null ? this.frame.wholes.update(this.wholeDraws, camera, (o) => o.role !== 'none') : undefined;
+      const wholes = path === 'hiz' && this.frame !== null ? this.frame.wholes.update(this.wholeDraws, camera, this.wholeOccluderFn) : undefined;
       table.update(path === 'hiz' ? (this.instancedDraws ?? []) : [], camera, wholes, view);
     }
     const instances = path === 'hiz' && this.frame !== null ? table : null;
     if (instances !== null) {
-      const d = instances.diagnostics();
+      const d = instances.read;
       const w = d.whole;
       this.counts.tested = d.tested + w.tested;
       this.counts.culled = Math.max(0, d.tested - d.drawn1 - d.drawn2) + w.culled;
@@ -468,9 +473,18 @@ export class OcclusionCuller implements OcclusionSwitch {
   }
 
   private writeMark(): void {
-    const m = `${this.choice.path}|${this.registry.size}|${this.counts.tested}|${this.counts.culled}|${this.counts.standins}`;
-    if (m === this.mark || typeof this.deps.canvas?.setAttribute !== 'function') return;
-    this.mark = m;
-    this.deps.canvas.setAttribute('data-tl-occlusion', m);
+    if (typeof this.deps.canvas?.setAttribute !== 'function') return;
+    const p = this.choice.path;
+    const s = this.registry.size;
+    const t = this.counts.tested;
+    const c = this.counts.culled;
+    const st = this.counts.standins;
+    if (p === this.markPath && s === this.markSize && t === this.markTested && c === this.markCulled && st === this.markStandins) return;
+    this.markPath = p;
+    this.markSize = s;
+    this.markTested = t;
+    this.markCulled = c;
+    this.markStandins = st;
+    this.deps.canvas.setAttribute('data-tl-occlusion', `${p}|${s}|${t}|${c}|${st}`);
   }
 }

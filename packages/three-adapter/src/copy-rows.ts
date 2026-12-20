@@ -394,6 +394,11 @@ function selectUniforms(): { eye: N; planes: N; fadeStep: N; now: N; rowCount: N
 }
 
 /** The copy sets of one table. */
+const drawBuffersByTable = new WeakMap<
+  CopyRowsTable,
+  { draws: StorageBufferAttribute; rangeToRow: StorageBufferAttribute; staticArgs: StorageBufferAttribute }
+>();
+
 export class CopyRowsTable {
   /** Shared vertex/index geometry pools keyed by material and layout. */
   readonly geometryPools = new CopyGeometryPools();
@@ -1290,7 +1295,16 @@ export class CopyRowsTable {
 
   /** Per-draw table, range-to-row lookup and static indirect argument buffers. */
   drawBuffers(): { readonly draws: StorageBufferAttribute; readonly rangeToRow: StorageBufferAttribute; readonly staticArgs: StorageBufferAttribute } {
-    return { draws: this.drawTable.draws, rangeToRow: this.drawTable.rangeToRow, staticArgs: this.drawTable.staticArgs };
+    let cached = drawBuffersByTable.get(this);
+    if (cached === undefined) {
+      cached = { draws: this.drawTable.draws, rangeToRow: this.drawTable.rangeToRow, staticArgs: this.drawTable.staticArgs };
+      drawBuffersByTable.set(this, cached);
+    } else {
+      cached.draws = this.drawTable.draws;
+      cached.rangeToRow = this.drawTable.rangeToRow;
+      cached.staticArgs = this.drawTable.staticArgs;
+    }
+    return cached;
   }
 
   diagnostics(): CopyRowsDiagnostics {

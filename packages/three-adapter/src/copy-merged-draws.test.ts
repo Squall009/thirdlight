@@ -945,4 +945,92 @@ describe('merged render objects', () => {
 
     occ.dispose();
   });
+
+  it('skips getPassContext for non-member meshes and skips hidden single/multi groups in hideSuppressedForPass(first)', () => {
+    let ctxCalls = 0;
+    const merged = new CopyMergedDraws(
+      () => null,
+      'first-instance',
+      () => {
+        ctxCalls += 1;
+        return {
+          argsBuffer: new IndirectStorageBufferAttribute(new Uint32Array(32), 1),
+          staticArgsBuffer: new IndirectStorageBufferAttribute(new Uint32Array(32), 1),
+          ranEarly: true,
+          ranLate: false,
+        };
+      },
+      () => ({ argsStride: 15, argsPass: 5, argsOther: 10, ran: true, ranEarly: true, ranLate: false, bothPasses: () => false }),
+    );
+    const foreign = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    expect(merged.takeForPass(foreign, 'first')).toBe('none');
+    expect(ctxCalls).toBe(0);
+
+    const g1 = new THREE.BufferGeometry();
+    g1.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    const chunk = { id: 1, layout: { key: 'pos' }, geometry: g1 } as never;
+    const sharedMat = new THREE.MeshBasicMaterial();
+    const makeRow = (name: string, world: THREE.Matrix4, rowIndex: number): CopyRow => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(), sharedMat);
+      m.name = name;
+      return {
+        mesh: m,
+        poolLease: { chunk, rangeStart: 0, rangeCount: 3 } as never,
+        depth: null,
+        world,
+        sharedWorld: false,
+        staticAll: true,
+        otherOnly: false,
+        cap: 1,
+        copies: 0,
+        row: rowIndex,
+        firstPass: true,
+      } as unknown as CopyRow;
+    };
+
+    const rowSingle = makeRow('single', new THREE.Matrix4(), 0);
+    const multiWorld = new THREE.Matrix4();
+    const rowMultiA = makeRow('multiA', multiWorld, 1);
+    const rowMultiB = makeRow('multiB', multiWorld, 2);
+    merged.sync([rowSingle, rowMultiA, rowMultiB], { firstPass: () => true, bothPasses: () => false, bothLateSame: false });
+
+    // Pre-hide single and multi groups: hideSuppressedForPass('first') skips refilling offsets.
+    rowSingle.mesh.visible = false;
+    rowMultiA.mesh.visible = false;
+    rowMultiB.mesh.visible = false;
+    const sg = merged.groupOfObject(rowSingle.mesh)!;
+    const mg = merged.groupOfObject(rowMultiA.mesh)!;
+    sg.offsets.first.push(999);
+    mg.offsets.first.push(888);
+    merged.beginPass('first');
+    const hiddenPre: THREE.Object3D[] = [];
+    merged.hideSuppressedForPass('first', hiddenPre);
+    expect(hiddenPre).toHaveLength(0);
+    expect(sg.offsets.first).toEqual([999]);
+    expect(mg.offsets.first).toEqual([888]);
+
+    // Visible single and multi groups emit offsets and hide duplicate multi members.
+    rowSingle.mesh.visible = true;
+    rowMultiA.mesh.visible = true;
+    rowMultiB.mesh.visible = true;
+    merged.beginPass('first');
+    const hiddenVis: THREE.Object3D[] = [];
+    merged.hideSuppressedForPass('first', hiddenVis);
+    expect(rowSingle.mesh.visible).toBe(true);
+    expect(sg.offsets.first).toEqual([0]);
+    expect(mg.offsets.first).toEqual([60, 120]);
+    expect(rowMultiA.mesh.visible).toBe(true);
+    expect(rowMultiB.mesh.visible).toBe(false);
+
+    // Invalid visible single-member row clears offset and hides mesh.
+    rowSingle.row = -1;
+    merged.beginPass('first');
+    const hiddenBad: THREE.Object3D[] = [];
+    merged.hideSuppressedForPass('first', hiddenBad);
+    expect(sg.offsets.first).toEqual([]);
+    expect(rowSingle.mesh.visible).toBe(false);
+    expect(hiddenBad).toContain(rowSingle.mesh);
+
+    merged.dispose();
+  });
 });

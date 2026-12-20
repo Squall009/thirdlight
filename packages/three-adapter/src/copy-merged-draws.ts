@@ -518,6 +518,41 @@ export class CopyMergedDraws {
       const group = active[g]!;
       const members = group.memberList;
       const list = group.offsets.first;
+      if (members.length === 1) {
+        const row = members[0]!;
+        const mesh = row.mesh;
+        if (!mesh.visible) continue;
+        if (inlineFirst) {
+          const ok = ran && row.cap > 0 && row.copies >= 0 && row.row >= 0 && !row.otherOnly && row.firstPass;
+          group.collectedGen.first = gen;
+          if (!ok) {
+            list.length = 0;
+            if (mesh.children.length === 0) {
+              mesh.visible = false;
+              hiddenOut.push(mesh);
+            }
+          } else {
+            list.length = 1;
+            list[0] = row.row * argsStrideBytes;
+          }
+          continue;
+        }
+        this.fillGroupPass(group, 'first', opts, filter);
+        group.collectedGen.first = gen;
+        if (list.length === 0 && mesh.children.length === 0) {
+          mesh.visible = false;
+          hiddenOut.push(mesh);
+        }
+        continue;
+      }
+      let anyVisible = false;
+      for (let m = 0; m < members.length; m += 1) {
+        if (members[m]!.mesh.visible) {
+          anyVisible = true;
+          break;
+        }
+      }
+      if (!anyVisible) continue;
       if (inlineFirst) {
         list.length = 0;
         if (ran) {
@@ -542,7 +577,6 @@ export class CopyMergedDraws {
         }
         continue;
       }
-      if (members.length === 1) continue;
       let kept = false;
       for (let m = 0; m < members.length; m += 1) {
         const mesh = members[m]!.mesh;
@@ -620,15 +654,16 @@ export class CopyMergedDraws {
     const mesh = row.mesh;
     const chunk = row.poolLease?.chunk ?? null;
     const mat = Array.isArray(mesh.material) ? null : mesh.material;
+    const ud = mesh.userData;
+    const decalLayers = ud[DECAL_LAYERS_KEY] as number | undefined;
     const eligible =
       chunk !== null &&
       mat !== null &&
       row.depth === null &&
       !isTransparentMaterial(mat) &&
-      mesh.userData[PAINT_STREAM_KEY] === undefined &&
-      mesh.userData[PAINT_COPIES_KEY] === undefined &&
-      ((mesh.userData[DECAL_LAYERS_KEY] as number | undefined) === undefined ||
-        (mesh.userData[DECAL_LAYERS_KEY] as number) === DECAL_LAYERS_ALL);
+      ud[PAINT_STREAM_KEY] === undefined &&
+      ud[PAINT_COPIES_KEY] === undefined &&
+      (decalLayers === undefined || decalLayers === DECAL_LAYERS_ALL);
     const bothLateSame = opts.bothLateSame;
     const first = bothLateSame !== undefined ? row.firstPass : opts.firstPass(row);
     const both = bothLateSame !== undefined ? row.row >= 0 && first && bothLateSame : opts.bothPasses(row);
@@ -857,10 +892,10 @@ export class CopyMergedDraws {
    */
   takeForPass(object: THREE.Object3D, pass: CopyMergedPass, ctxOverride?: CopyMergedPassContext): 'none' | 'suppress' | CopyMergedGroup {
     if (this.mergedPath !== 'first-instance') return 'none';
-    const ctx = ctxOverride ?? this.getPassContext?.();
-    if (ctx === undefined) return 'none';
     const group = this.byObject.get(object);
     if (group === undefined) return 'none';
+    const ctx = ctxOverride ?? this.getPassContext?.();
+    if (ctx === undefined) return 'none';
     const gen = this.passGen[pass];
     if (group.emittedGen[pass] === gen) return 'suppress';
     group.emittedGen[pass] = gen;

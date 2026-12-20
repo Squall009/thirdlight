@@ -143,11 +143,15 @@ export function wholeTestOf(o: Occludee, camera: THREE.Camera, view: TestView, c
   return occludeeClassOf({ kind: o.kind, triangles, items: 1, screenShare }) === 'whole' ? range : null;
 }
 
+const NO_WHOLE_UPDATE = (): void => undefined;
+
 export class WholeOcclusion {
   private readonly entries = new Map<THREE.Mesh, Entry>();
   private stamp = 0;
   /** The draws listed this frame (their rows are this frame's). */
   private listed = 0;
+  /** Draws moved to the second pass this frame. */
+  private secondCount = 0;
 
   constructor(private readonly instances: InstanceOcclusion) {}
 
@@ -159,7 +163,9 @@ export class WholeOcclusion {
   update(occludees: readonly Occludee[], camera: THREE.Camera | null, occluder: (o: Occludee) => boolean): (host: InstanceOcclusion) => void {
     this.stamp += 1;
     this.listed = 0;
-    for (const e of this.entries.values()) e.row = -1;
+    this.secondCount = 0;
+    if (this.entries.size === 0 && occludees.length === 0) return NO_WHOLE_UPDATE;
+    if (this.entries.size > 0) for (const e of this.entries.values()) e.row = -1;
     return (host) => {
       if (camera === null) return;
       _view.set(camera);
@@ -180,6 +186,7 @@ export class WholeOcclusion {
         e.count = range.count;
         e.first = range.first;
         e.firstPass = occluder(o) && e.seen !== 0;
+        if (!e.firstPass) this.secondCount += 1;
         host.wholeBox(e.base, _corners);
         host.addWhole(e);
         this.listed += 1;
@@ -195,6 +202,7 @@ export class WholeOcclusion {
 
   /** Whether the view's draw of `object` is encoded in the second pass this frame (tested against this frame's pyramid). */
   second(object: THREE.Object3D): boolean {
+    if (this.secondCount === 0) return false;
     const e = this.entries.get(object as THREE.Mesh);
     return e !== undefined && e.row >= 0 && !e.firstPass;
   }
@@ -242,6 +250,7 @@ export class WholeOcclusion {
     for (const e of this.entries.values()) this.instances.releaseWhole(e.base);
     this.entries.clear();
     this.listed = 0;
+    this.secondCount = 0;
   }
 
   private make(mesh: THREE.Mesh, base: number): Entry {

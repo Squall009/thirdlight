@@ -213,7 +213,7 @@ export class AdapterModels {
   private applyAnimatorPoses(realization: ModelsRealization, graph: RenderGraph, seen: PoseSeen | null): void {
     const poses = this.posesNow();
     if (poses === undefined) return;
-    for (const [id, rec] of [...this.animatorPlayers]) {
+    for (const [id, rec] of this.animatorPlayers) {
       const now = realization.instanceOf(id);
       if (!poses.has(id) || now === null || now.instance !== rec.instance) {
         rec.player.dispose();

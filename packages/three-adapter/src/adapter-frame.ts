@@ -120,6 +120,9 @@ export class AdapterFrame {
   private readonly poseFrustum = new THREE.Frustum();
   private readonly poseMatrix = new THREE.Matrix4();
   private readonly poseLights: number[] = [];
+  private readonly cutDraws = new Map<string, ResolvedVoxelDraw | null>();
+  private readonly cutCovers = new Map<string, number | null>();
+  private readonly fluidEye: [number, number, number] = [0, 0, 0];
   /** The transform sync for `forEachInterpolated` (one function for the adapter's life): into the world table. */
   private readonly applyInterpolated = (id: string, position: readonly number[], rotation: readonly number[], scale: readonly number[]): void => {
     this.p.graph.world.setLocal(id, position, rotation, scale);
@@ -521,14 +524,16 @@ export class AdapterFrame {
     // A model's fade runs on the clock: the Scene view, drawing on demand, is asked for frames until it is done.
     applyStampedCut(cut, p.graph, p.opts.models, level, camera, levels, undefined, () => p.opts.onChange?.());
     const eye = camera.matrixWorld.elements;
-    const draws = new Map<string, ResolvedVoxelDraw | null>();
+    const draws = this.cutDraws;
+    draws.clear();
     const drawOf = (world: string): ResolvedVoxelDraw | null => (draws.has(world) ? draws.get(world)! : (draws.set(world, cut.reachOf(world, level, (c, l) => resolveVoxelWorld(c, l).draw)), draws.get(world)!));
     const mask = levels === null ? null : { levels, draw: drawOf };
     // The kit pieces end at their world's resolved end (they draw only on level-0 chunks, so the end is the ring's), and
     // the ground takes its cover's colour by its world's cover reach.
     levels?.setDrawEnds?.(drawOf);
     p.level.scatter.plants.update(eye[12]!, eye[14]!, (world) => cut.reachOf(world, level), mask);
-    const covers = new Map<string, number | null>();
+    const covers = this.cutCovers;
+    covers.clear();
     p.level.scatter.cover.setReach((world) => {
       if (!covers.has(world)) covers.set(world, cut.reachOf(world, level, coverReach));
       return covers.get(world)!;
@@ -580,7 +585,10 @@ export class AdapterFrame {
     level.interactors.update(renderer as never, camera);
     // The ripples on the fluids, from what pressed and what splashed (on the interaction field's clock).
     // Fog's presence field too, from what pressed (only while a density window holds interactive fog).
-    p.materials.library?.fluidFrame(renderer as never, [viewCull.view.eye[0]!, viewCull.view.eye[1]!, viewCull.view.eye[2]!], (typeof performance !== 'undefined' ? performance.now() : 0) / 1000);
+    this.fluidEye[0] = viewCull.view.eye[0]!;
+    this.fluidEye[1] = viewCull.view.eye[1]!;
+    this.fluidEye[2] = viewCull.view.eye[2]!;
+    p.materials.library?.fluidFrame(renderer as never, this.fluidEye, (typeof performance !== 'undefined' ? performance.now() : 0) / 1000);
     P.end(FS.interaction);
     // Draws made hidden this frame are shown to the precompile below (after every view wrote its draws).
     level.warmer.frame();

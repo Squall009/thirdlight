@@ -140,4 +140,26 @@ describe('draws culled whole', () => {
     });
     expect(during, 'no test this frame: drawn whole').toBeNull();
   });
+
+  it('tracks secondCount so second() short-circuits when empty, reflects Pass-2 moves, and resets on clear()', () => {
+    const host = new FakeHost();
+    const wholes = new WholeOcclusion(host as unknown as InstanceOcclusion);
+    const m = meshAt(-10);
+    // Empty update returns the shared no-op updater and keeps second() false.
+    const u1 = wholes.update([], camera(), () => true);
+    const u2 = wholes.update([], camera(), () => true);
+    expect(u1).toBe(u2);
+    expect(wholes.second(m)).toBe(false);
+
+    const list: Occludee[] = [{ object: m, kind: 'single', role: 'surface' }];
+    wholes.update(list, camera(), () => true)(host as unknown as InstanceOcclusion);
+    expect(wholes.second(m)).toBe(false);
+
+    host.rows[0]!.answer(false);
+    wholes.update(list, camera(), () => true)(host as unknown as InstanceOcclusion);
+    expect(wholes.second(m)).toBe(true);
+
+    wholes.clear();
+    expect(wholes.second(m)).toBe(false);
+  });
 });
