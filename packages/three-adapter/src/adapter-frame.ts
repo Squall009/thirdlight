@@ -616,12 +616,18 @@ export class AdapterFrame {
       else render();
     };
     try {
+      const prevAuto = p.scene.matrixWorldAutoUpdate;
+      p.scene.matrixWorldAutoUpdate = false;
       try {
-        draw();
-      } catch (e) {
-        if (!probing) throw e;
-        p.lights.disableShadows(renderer);
-        draw();
+        try {
+          draw();
+        } catch (e) {
+          if (!probing) throw e;
+          p.lights.disableShadows(renderer);
+          draw();
+        }
+      } finally {
+        p.scene.matrixWorldAutoUpdate = prevAuto;
       }
       this.markFrame(renderer, frameInfo.drawCalls - drawsBefore, frameInfo.triangles - trianglesBefore);
       if (p.gpuLoad.active && job === null) {

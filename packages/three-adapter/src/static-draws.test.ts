@@ -5,7 +5,7 @@
  * object to it. Counts of full refreshes, never time.
  */
 import * as THREE from 'three';
-import { LightsNode, MeshStandardNodeMaterial, NodeMaterialObserver, RenderObjectRefreshType } from 'three/webgpu';
+import { LightsNode, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, NodeMaterialObserver, RenderObjectRefreshType } from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import { INSTANCE_FLOATS } from '@thirdlight/project-model';
@@ -171,5 +171,63 @@ describe('static set draws', () => {
     expect(s.passes(4)).toEqual([n, n, n, n]);
     const own = stage(wind, { own: true });
     expect(own.passes(4)).toEqual([n, n, n, n]);
+  });
+
+  it('tracks every MeshStandardNodeMaterial field on the specialized path and keeps MeshPhysicalNodeMaterial on the fallback path', () => {
+    const m = new MeshStandardNodeMaterial();
+    const s = stage(m);
+    const n = s.draws.length;
+    s.passes(2);
+
+    const scalars: Array<[string, () => void]> = [
+      ['alphaTest', () => void (m.alphaTest = 0.25)],
+      ['aoMapIntensity', () => void (m.aoMapIntensity = 0.4)],
+      ['bumpScale', () => void (m.bumpScale = 2)],
+      ['displacementBias', () => void (m.displacementBias = 0.1)],
+      ['displacementScale', () => void (m.displacementScale = 0.5)],
+      ['emissiveIntensity', () => void (m.emissiveIntensity = 1.5)],
+      ['envMapIntensity', () => void (m.envMapIntensity = 0.7)],
+      ['lightMapIntensity', () => void (m.lightMapIntensity = 0.8)],
+      ['metalness', () => void (m.metalness = 0.6)],
+      ['opacity', () => void (m.opacity = 0.9)],
+      ['roughness', () => void (m.roughness = 0.35)],
+      ['wireframe', () => void (m.wireframe = true)],
+      ['color', () => void m.color.setRGB(0.1, 0.2, 0.3)],
+      ['emissive', () => void m.emissive.setRGB(0.3, 0.2, 0.1)],
+      ['normalScale', () => void m.normalScale.set(0.5, 1.5)],
+      ['envMapRotation', () => void m.envMapRotation.set(0.1, 0.2, 0.3, 'YXZ')],
+    ];
+    for (const [what, mutate] of scalars) {
+      mutate();
+      expect([what, ...s.passes(2)]).toEqual([what, n, 0]);
+    }
+
+    const texFields: Array<
+      'alphaMap' | 'aoMap' | 'bumpMap' | 'displacementMap' | 'emissiveMap' | 'envMap' | 'lightMap' | 'map' | 'metalnessMap' | 'normalMap' | 'roughnessMap'
+    > = ['alphaMap', 'aoMap', 'bumpMap', 'displacementMap', 'emissiveMap', 'envMap', 'lightMap', 'map', 'metalnessMap', 'normalMap', 'roughnessMap'];
+    for (const field of texFields) {
+      const t1 = new THREE.Texture();
+      const t2 = new THREE.Texture();
+      m[field] = t1;
+      expect([`${field}:set`, ...s.passes(2)]).toEqual([`${field}:set`, n, 0]);
+      m[field] = t2;
+      expect([`${field}:swap`, ...s.passes(2)]).toEqual([`${field}:swap`, n, 0]);
+      t2.offset.set(0.25, 0.5);
+      expect([`${field}:offset`, ...s.passes(2)]).toEqual([`${field}:offset`, n, 0]);
+      t2.needsUpdate = true;
+      expect([`${field}:version`, ...s.passes(2)]).toEqual([`${field}:version`, n, 0]);
+      t2.dispose();
+      expect([`${field}:dispose`, ...s.passes(2)]).toEqual([`${field}:dispose`, n, 0]);
+      m[field] = null;
+      expect([`${field}:clear`, ...s.passes(2)]).toEqual([`${field}:clear`, n, 0]);
+    }
+
+    // MeshPhysicalNodeMaterial must keep using the generic partitioned path (tracking physical-only properties).
+    const pm = new MeshPhysicalNodeMaterial();
+    const ps = stage(pm);
+    const pn = ps.draws.length;
+    ps.passes(2);
+    pm.clearcoat = 0.8;
+    expect(ps.passes(2)).toEqual([pn, 0]);
   });
 });

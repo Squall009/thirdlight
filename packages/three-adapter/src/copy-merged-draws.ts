@@ -458,6 +458,76 @@ export class CopyMergedDraws {
     this.passOpts[pass] = this.mergedPath === 'first-instance' && this.getCollectOpts !== undefined ? this.getCollectOpts() : undefined;
   }
 
+  /**
+   * Hide visible leaf member meshes that `pass` will suppress anyway so three skips walking them.
+   * Pass `'first'` collects offsets once for eligible first-pass groups and keeps each non-empty
+   * group's first visible member; pass `'second'` hides only static role/near-shadow exclusions with
+   * zero offset collection.
+   */
+  hideSuppressedForPass(pass: 'first' | 'second', hiddenOut: THREE.Object3D[]): void {
+    if (this.mergedPath !== 'first-instance') return;
+    const groups = this.groupList;
+    if (pass === 'second') {
+      for (let g = 0; g < groups.length; g += 1) {
+        const group = groups[g]!;
+        if (!group.keyParts.nearShadow && group.keyParts.occlusionRole !== 'first') continue;
+        const members = group.memberList;
+        for (let m = 0; m < members.length; m += 1) {
+          const mesh = members[m]!.mesh;
+          if (mesh.visible && mesh.children.length === 0) {
+            mesh.visible = false;
+            hiddenOut.push(mesh);
+          }
+        }
+      }
+      return;
+    }
+
+    const opts = this.passOpts.first;
+    if (opts === undefined) return;
+    const gen = this.passGen.first;
+    const filter = this.passFilter.first;
+    for (let g = 0; g < groups.length; g += 1) {
+      const group = groups[g]!;
+      const members = group.memberList;
+      if (group.keyParts.nearShadow || group.keyParts.occlusionRole === 'second') {
+        for (let m = 0; m < members.length; m += 1) {
+          const mesh = members[m]!.mesh;
+          if (mesh.visible && mesh.children.length === 0) {
+            mesh.visible = false;
+            hiddenOut.push(mesh);
+          }
+        }
+        continue;
+      }
+      this.fillGroupPass(group, 'first', opts, filter);
+      group.collectedGen.first = gen;
+      if (group.offsets.first.length === 0) {
+        for (let m = 0; m < members.length; m += 1) {
+          const mesh = members[m]!.mesh;
+          if (mesh.visible && mesh.children.length === 0) {
+            mesh.visible = false;
+            hiddenOut.push(mesh);
+          }
+        }
+        continue;
+      }
+      let kept = false;
+      for (let m = 0; m < members.length; m += 1) {
+        const mesh = members[m]!.mesh;
+        if (!mesh.visible) continue;
+        if (!kept) {
+          kept = true;
+          continue;
+        }
+        if (mesh.children.length === 0) {
+          mesh.visible = false;
+          hiddenOut.push(mesh);
+        }
+      }
+    }
+  }
+
   /** Active merged group owning `object`, or null when `object` draws individually. */
   groupOfObject(object: THREE.Object3D): CopyMergedGroup | null {
     return this.byObject.get(object) ?? null;

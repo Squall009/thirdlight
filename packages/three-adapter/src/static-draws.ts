@@ -242,8 +242,211 @@ const MATERIAL_VALUES: readonly string[] = [
   'transmissionMap', 'wireframe',
 ];
 
+type StandardMaterialFields = THREE.MeshStandardMaterial;
+
+interface StandardMaterialState {
+  alphaTest: number;
+  aoMapIntensity: number;
+  bumpScale: number;
+  displacementBias: number;
+  displacementScale: number;
+  emissiveIntensity: number;
+  envMapIntensity: number;
+  lightMapIntensity: number;
+  metalness: number;
+  opacity: number;
+  roughness: number;
+  wireframe: boolean;
+  colorR: number;
+  colorG: number;
+  colorB: number;
+  emissiveR: number;
+  emissiveG: number;
+  emissiveB: number;
+  normalScaleX: number;
+  normalScaleY: number;
+  envRotX: number;
+  envRotY: number;
+  envRotZ: number;
+  envRotOrder: string;
+  alphaMap: TextureSlot | null;
+  aoMap: TextureSlot | null;
+  bumpMap: TextureSlot | null;
+  displacementMap: TextureSlot | null;
+  emissiveMap: TextureSlot | null;
+  envMap: TextureSlot | null;
+  lightMap: TextureSlot | null;
+  map: TextureSlot | null;
+  metalnessMap: TextureSlot | null;
+  normalMap: TextureSlot | null;
+  roughnessMap: TextureSlot | null;
+}
+
+function isPlainStandardMaterial(m: THREE.Material): m is StandardMaterialFields {
+  const f = m as { isMeshStandardMaterial?: boolean; isMeshPhysicalMaterial?: boolean };
+  return f.isMeshStandardMaterial === true && f.isMeshPhysicalMaterial !== true;
+}
+
+function makeStandardState(m: StandardMaterialFields): StandardMaterialState {
+  return {
+    alphaTest: m.alphaTest,
+    aoMapIntensity: m.aoMapIntensity,
+    bumpScale: m.bumpScale,
+    displacementBias: m.displacementBias,
+    displacementScale: m.displacementScale,
+    emissiveIntensity: m.emissiveIntensity,
+    envMapIntensity: m.envMapIntensity,
+    lightMapIntensity: m.lightMapIntensity,
+    metalness: m.metalness,
+    opacity: m.opacity,
+    roughness: m.roughness,
+    wireframe: m.wireframe,
+    colorR: m.color.r,
+    colorG: m.color.g,
+    colorB: m.color.b,
+    emissiveR: m.emissive.r,
+    emissiveG: m.emissive.g,
+    emissiveB: m.emissive.b,
+    normalScaleX: m.normalScale.x,
+    normalScaleY: m.normalScale.y,
+    envRotX: m.envMapRotation.x,
+    envRotY: m.envMapRotation.y,
+    envRotZ: m.envMapRotation.z,
+    envRotOrder: m.envMapRotation.order,
+    alphaMap: m.alphaMap !== null ? makeTextureSlot(m.alphaMap) : null,
+    aoMap: m.aoMap !== null ? makeTextureSlot(m.aoMap) : null,
+    bumpMap: m.bumpMap !== null ? makeTextureSlot(m.bumpMap) : null,
+    displacementMap: m.displacementMap !== null ? makeTextureSlot(m.displacementMap) : null,
+    emissiveMap: m.emissiveMap !== null ? makeTextureSlot(m.emissiveMap) : null,
+    envMap: m.envMap !== null ? makeTextureSlot(m.envMap) : null,
+    lightMap: m.lightMap !== null ? makeTextureSlot(m.lightMap) : null,
+    map: m.map !== null ? makeTextureSlot(m.map) : null,
+    metalnessMap: m.metalnessMap !== null ? makeTextureSlot(m.metalnessMap) : null,
+    normalMap: m.normalMap !== null ? makeTextureSlot(m.normalMap) : null,
+    roughnessMap: m.roughnessMap !== null ? makeTextureSlot(m.roughnessMap) : null,
+  };
+}
+
+function pollStandardMaterial(m: StandardMaterialFields, s: StandardMaterialState): boolean {
+  let changed = false;
+  const col = m.color;
+  const em = m.emissive;
+  const ns = m.normalScale;
+  const er = m.envMapRotation;
+  if (
+    s.alphaTest !== m.alphaTest ||
+    s.aoMapIntensity !== m.aoMapIntensity ||
+    s.bumpScale !== m.bumpScale ||
+    s.displacementBias !== m.displacementBias ||
+    s.displacementScale !== m.displacementScale ||
+    s.emissiveIntensity !== m.emissiveIntensity ||
+    s.envMapIntensity !== m.envMapIntensity ||
+    s.lightMapIntensity !== m.lightMapIntensity ||
+    s.metalness !== m.metalness ||
+    s.opacity !== m.opacity ||
+    s.roughness !== m.roughness ||
+    s.wireframe !== m.wireframe ||
+    s.colorR !== col.r ||
+    s.colorG !== col.g ||
+    s.colorB !== col.b ||
+    s.emissiveR !== em.r ||
+    s.emissiveG !== em.g ||
+    s.emissiveB !== em.b ||
+    s.normalScaleX !== ns.x ||
+    s.normalScaleY !== ns.y ||
+    s.envRotX !== er.x ||
+    s.envRotY !== er.y ||
+    s.envRotZ !== er.z ||
+    s.envRotOrder !== er.order
+  ) {
+    s.alphaTest = m.alphaTest;
+    s.aoMapIntensity = m.aoMapIntensity;
+    s.bumpScale = m.bumpScale;
+    s.displacementBias = m.displacementBias;
+    s.displacementScale = m.displacementScale;
+    s.emissiveIntensity = m.emissiveIntensity;
+    s.envMapIntensity = m.envMapIntensity;
+    s.lightMapIntensity = m.lightMapIntensity;
+    s.metalness = m.metalness;
+    s.opacity = m.opacity;
+    s.roughness = m.roughness;
+    s.wireframe = m.wireframe;
+    s.colorR = col.r;
+    s.colorG = col.g;
+    s.colorB = col.b;
+    s.emissiveR = em.r;
+    s.emissiveG = em.g;
+    s.emissiveB = em.b;
+    s.normalScaleX = ns.x;
+    s.normalScaleY = ns.y;
+    s.envRotX = er.x;
+    s.envRotY = er.y;
+    s.envRotZ = er.z;
+    s.envRotOrder = er.order;
+    changed = true;
+  }
+  if (s.alphaMap !== null || m.alphaMap !== null) {
+    if (m.alphaMap === null) { s.alphaMap = null; changed = true; }
+    else if (s.alphaMap === null) { s.alphaMap = makeTextureSlot(m.alphaMap); changed = true; }
+    else if (pollTextureSlot(s.alphaMap, m.alphaMap)) changed = true;
+  }
+  if (s.aoMap !== null || m.aoMap !== null) {
+    if (m.aoMap === null) { s.aoMap = null; changed = true; }
+    else if (s.aoMap === null) { s.aoMap = makeTextureSlot(m.aoMap); changed = true; }
+    else if (pollTextureSlot(s.aoMap, m.aoMap)) changed = true;
+  }
+  if (s.bumpMap !== null || m.bumpMap !== null) {
+    if (m.bumpMap === null) { s.bumpMap = null; changed = true; }
+    else if (s.bumpMap === null) { s.bumpMap = makeTextureSlot(m.bumpMap); changed = true; }
+    else if (pollTextureSlot(s.bumpMap, m.bumpMap)) changed = true;
+  }
+  if (s.displacementMap !== null || m.displacementMap !== null) {
+    if (m.displacementMap === null) { s.displacementMap = null; changed = true; }
+    else if (s.displacementMap === null) { s.displacementMap = makeTextureSlot(m.displacementMap); changed = true; }
+    else if (pollTextureSlot(s.displacementMap, m.displacementMap)) changed = true;
+  }
+  if (s.emissiveMap !== null || m.emissiveMap !== null) {
+    if (m.emissiveMap === null) { s.emissiveMap = null; changed = true; }
+    else if (s.emissiveMap === null) { s.emissiveMap = makeTextureSlot(m.emissiveMap); changed = true; }
+    else if (pollTextureSlot(s.emissiveMap, m.emissiveMap)) changed = true;
+  }
+  if (s.envMap !== null || m.envMap !== null) {
+    if (m.envMap === null) { s.envMap = null; changed = true; }
+    else if (s.envMap === null) { s.envMap = makeTextureSlot(m.envMap); changed = true; }
+    else if (pollTextureSlot(s.envMap, m.envMap)) changed = true;
+  }
+  if (s.lightMap !== null || m.lightMap !== null) {
+    if (m.lightMap === null) { s.lightMap = null; changed = true; }
+    else if (s.lightMap === null) { s.lightMap = makeTextureSlot(m.lightMap); changed = true; }
+    else if (pollTextureSlot(s.lightMap, m.lightMap)) changed = true;
+  }
+  if (s.map !== null || m.map !== null) {
+    if (m.map === null) { s.map = null; changed = true; }
+    else if (s.map === null) { s.map = makeTextureSlot(m.map); changed = true; }
+    else if (pollTextureSlot(s.map, m.map)) changed = true;
+  }
+  if (s.metalnessMap !== null || m.metalnessMap !== null) {
+    if (m.metalnessMap === null) { s.metalnessMap = null; changed = true; }
+    else if (s.metalnessMap === null) { s.metalnessMap = makeTextureSlot(m.metalnessMap); changed = true; }
+    else if (pollTextureSlot(s.metalnessMap, m.metalnessMap)) changed = true;
+  }
+  if (s.normalMap !== null || m.normalMap !== null) {
+    if (m.normalMap === null) { s.normalMap = null; changed = true; }
+    else if (s.normalMap === null) { s.normalMap = makeTextureSlot(m.normalMap); changed = true; }
+    else if (pollTextureSlot(s.normalMap, m.normalMap)) changed = true;
+  }
+  if (s.roughnessMap !== null || m.roughnessMap !== null) {
+    if (m.roughnessMap === null) { s.roughnessMap = null; changed = true; }
+    else if (s.roughnessMap === null) { s.roughnessMap = makeTextureSlot(m.roughnessMap); changed = true; }
+    else if (pollTextureSlot(s.roughnessMap, m.roughnessMap)) changed = true;
+  }
+  return changed;
+}
+
 interface MaterialLook extends Look {
   readonly material: THREE.Material;
+  /** Direct typed state for plain MeshStandardMaterial / MeshStandardNodeMaterial (null: generic partitioned path). */
+  readonly std: StandardMaterialState | null;
   /** Partitioned material properties so steady polls run tight monomorphic loops with zero WeakMap lookups. */
   readonly primKeys: string[];
   readonly primVals: unknown[];
@@ -272,9 +475,27 @@ function pushProperty(look: MaterialLook, key: string, v: unknown): void {
 function materialLookOf(m: THREE.Material): MaterialLook {
   let look = materialLooks.get(m);
   if (look !== undefined) return look;
+  if (isPlainStandardMaterial(m)) {
+    look = {
+      material: m,
+      std: makeStandardState(m),
+      primKeys: [],
+      primVals: [],
+      valKeys: [],
+      valCopies: [],
+      texKeys: [],
+      texSlots: [],
+      version: m.version,
+      renderId: Number.NaN,
+      stamp: 0,
+    };
+    materialLooks.set(m, look);
+    return look;
+  }
   const record = m as unknown as Record<string, unknown>;
   look = {
     material: m,
+    std: null,
     primKeys: [],
     primVals: [],
     valKeys: [],
@@ -296,6 +517,14 @@ function materialLookOf(m: THREE.Material): MaterialLook {
 
 /** The material's values against its last look: true (and its stamp moved) when one changed. */
 function pollMaterial(look: MaterialLook): boolean {
+  let changed = look.version !== look.material.version;
+  look.version = look.material.version;
+  const std = look.std;
+  if (std !== null) {
+    if (pollStandardMaterial(look.material as StandardMaterialFields, std)) changed = true;
+    if (changed) look.stamp += 1;
+    return changed;
+  }
   const record = look.material as unknown as Record<string, unknown>;
   const primKeys = look.primKeys;
   const primVals = look.primVals;
@@ -303,8 +532,6 @@ function pollMaterial(look: MaterialLook): boolean {
   const valCopies = look.valCopies;
   const texKeys = look.texKeys;
   const texSlots = look.texSlots;
-  let changed = look.version !== look.material.version;
-  look.version = look.material.version;
 
   // Snapshot lengths and walk backward so removing a reclassified key neither skips items nor revisits pushed ones.
   const pLen = primKeys.length;

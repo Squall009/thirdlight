@@ -178,6 +178,7 @@ export class TwoPassFrame implements ScenePasses {
   }
 
   private readonly first: RenderObjectFunction = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
+    if (this.lifted.length > 0) this.showLifted();
     if (camera === this.camera && (drawnAsTransparent(material) || this.secondPass(object))) return;
     if (camera === this.camera && this.instances.mergedPath === 'first-instance') {
       const taken = this.instances.mergedDraws.takeForPass(object, 'first');
@@ -236,17 +237,21 @@ export class TwoPassFrame implements ScenePasses {
     const r = this.r;
     const measure = frameParts.on;
     const s = scene as THREE.Scene;
-    const saved = { autoClear: r.autoClear, fn: r.getRenderObjectFunction(), background: s.background };
+    const saved = { autoClear: r.autoClear, fn: r.getRenderObjectFunction(), background: s.background, matrixWorldAutoUpdate: s.matrixWorldAutoUpdate };
     this.camera = camera;
     twoPassFrameDrawn(scene);
     try {
       P.begin(FIRST_RENDER_SPAN);
       this.instances.runEarly();
-      if (this.instances.mergedPath === 'first-instance') this.instances.mergedDraws.beginPass('first');
+      if (this.instances.mergedPath === 'first-instance') {
+        this.instances.mergedDraws.beginPass('first');
+        this.instances.mergedDraws.hideSuppressedForPass('first', this.lifted);
+      }
       this.drawing = 1;
       r.setRenderObjectFunction(measure ? this.measured[1] : this.first);
       if (measure) frameParts.passRendered(1);
       render(scene, camera);
+      if (this.lifted.length > 0) this.showLifted();
       this.drawing = 0;
       P.end(FIRST_RENDER_SPAN);
       P.begin(PYRAMID_SPAN);
@@ -282,7 +287,11 @@ export class TwoPassFrame implements ScenePasses {
       this.deferred.length = 0;
       P.end(PYRAMID_SPAN);
       P.begin(SECOND_RENDER_SPAN);
-      if (this.instances.mergedPath === 'first-instance') this.instances.mergedDraws.beginPass('second');
+      s.matrixWorldAutoUpdate = false;
+      if (this.instances.mergedPath === 'first-instance') {
+        this.instances.mergedDraws.beginPass('second');
+        this.instances.mergedDraws.hideSuppressedForPass('second', this.lifted);
+      }
       render(scene, camera);
       P.end(SECOND_RENDER_SPAN);
       this.frames += 1;
@@ -292,6 +301,7 @@ export class TwoPassFrame implements ScenePasses {
       this.camera = null;
       r.autoClear = saved.autoClear;
       s.background = saved.background;
+      s.matrixWorldAutoUpdate = saved.matrixWorldAutoUpdate;
       r.setRenderObjectFunction(saved.fn);
     }
   }

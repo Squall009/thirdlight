@@ -685,4 +685,140 @@ describe('merged render objects', () => {
 
     occ.dispose();
   });
+
+  it('hides suppressed copy-row leaf members for first and second passes without eager second-pass offset collection', () => {
+    const renderer = rendererWithFeature(true);
+    const mat = new THREE.MeshStandardMaterial();
+    const world = new THREE.Matrix4();
+
+    const mLeader = new THREE.Mesh(makeBoxGeo(1), mat);
+    const mCulled = new THREE.Mesh(makeBoxGeo(2), mat);
+    mCulled.visible = false;
+    const mLeafExtra = new THREE.Mesh(makeBoxGeo(3), mat);
+    const mWithChild = new THREE.Mesh(makeBoxGeo(4), mat);
+    mWithChild.add(new THREE.Mesh(makeBoxGeo(5), mat));
+    const mSecondRole = new THREE.Mesh(makeBoxGeo(6), mat);
+    const mNear = new THREE.Mesh(makeBoxGeo(7), mat);
+    const mEmptyFirst = new THREE.Mesh(makeBoxGeo(8), mat);
+
+    const share: CopyRowsShare = {
+      groups: [{ distances: [0], culls: false }],
+      meshes: [
+        { mesh: mLeader, group: 0, level: 0, near: false, staticAll: true },
+        { mesh: mCulled, group: 0, level: 0, near: false, staticAll: true },
+        { mesh: mLeafExtra, group: 0, level: 0, near: false, staticAll: true },
+        { mesh: mWithChild, group: 0, level: 0, near: false, staticAll: true },
+        { mesh: mSecondRole, group: 0, level: 0, near: false, staticAll: true },
+        { mesh: mNear, group: 0, level: 0, near: true, staticAll: true },
+        { mesh: mEmptyFirst, group: 0, level: 0, near: false, staticAll: true },
+      ],
+      world,
+    };
+    const occ = new InstanceOcclusion(
+      renderer,
+      { drawing: 1, firstPass: (o) => o !== mSecondRole },
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    occ.adoptCopies(makeSource({ count: 4, meshes: share.meshes, share, world }));
+    const camera = new THREE.PerspectiveCamera();
+    const view = makeCullView(camera);
+    occ.update([], camera, undefined, view);
+
+    // Move mEmptyFirst into a separate layer group and give its row no active copies via filter.
+    mEmptyFirst.layers.set(2);
+    occ.update([], camera, undefined, view);
+
+    const firstGroup = occ.mergedDraws.groupOfObject(mLeader)!;
+    const secondGroup = occ.mergedDraws.groupOfObject(mSecondRole)!;
+    const nearGroup = occ.mergedDraws.groupOfObject(mNear)!;
+    const emptyGroup = occ.mergedDraws.groupOfObject(mEmptyFirst)!;
+    expect(firstGroup.memberList.map((r) => r.mesh)).toContain(mLeader);
+    expect(secondGroup.keyParts.occlusionRole).toBe('second');
+    expect(nearGroup.keyParts.nearShadow).toBe(true);
+    expect(emptyGroup).not.toBe(firstGroup);
+
+    // Make `ran` true by calling runEarly; filter excludes mEmptyFirst's row in Pass 1.
+    occ.runEarly();
+    occ.mergedDraws.beginPass('first', (row) => row.mesh !== mEmptyFirst);
+    const hiddenFirst: THREE.Object3D[] = [];
+    occ.mergedDraws.hideSuppressedForPass('first', hiddenFirst);
+
+    expect(mLeader.visible).toBe(true);
+    expect(mCulled.visible).toBe(false);
+    expect(mLeafExtra.visible).toBe(false);
+    expect(mWithChild.visible).toBe(true);
+    expect(mSecondRole.visible).toBe(false);
+    expect(mNear.visible).toBe(false);
+    expect(mEmptyFirst.visible).toBe(false);
+    expect(hiddenFirst).toContain(mLeafExtra);
+    expect(hiddenFirst).toContain(mSecondRole);
+    expect(hiddenFirst).toContain(mNear);
+    expect(hiddenFirst).toContain(mEmptyFirst);
+    expect(hiddenFirst).not.toContain(mCulled);
+    expect(hiddenFirst).not.toContain(mWithChild);
+    expect(firstGroup.collectedGen.first).toBeGreaterThan(0);
+    expect(secondGroup.collectedGen.first).toBe(0);
+    expect(nearGroup.collectedGen.first).toBe(0);
+
+    // Restore visibility and test Pass 2 hiding (zero fillGroupPass calls).
+    for (const o of hiddenFirst) o.visible = true;
+    occ.mergedDraws.beginPass('second');
+    const hiddenSecond: THREE.Object3D[] = [];
+    occ.mergedDraws.hideSuppressedForPass('second', hiddenSecond);
+
+    expect(mLeader.visible).toBe(false);
+    expect(mLeafExtra.visible).toBe(false);
+    expect(mWithChild.visible).toBe(true);
+    expect(mSecondRole.visible).toBe(true);
+    expect(mNear.visible).toBe(false);
+    expect(firstGroup.collectedGen.second).toBe(0);
+    expect(secondGroup.collectedGen.second).toBe(0);
+    expect(nearGroup.collectedGen.second).toBe(0);
+
+    // TwoPassFrame restores Pass-1 hidden objects at first draw and sets matrixWorldAutoUpdate=false in Pass 2.
+    for (const o of hiddenSecond) o.visible = true;
+    const registry = new OccludeeRegistry();
+    const frame = new TwoPassFrame(renderer, registry, occ);
+    const scene = new THREE.Scene();
+    const target = new THREE.RenderTarget(64, 64);
+    scene.add(mLeader, mLeafExtra, mSecondRole, mNear);
+    const r = renderer as unknown as {
+      getRenderObjectFunction(): ((...args: unknown[]) => void) | null;
+      renderObject: (...args: unknown[]) => void;
+    };
+    const origRenderObject = r.renderObject;
+    r.renderObject = () => undefined;
+    let pass = 0;
+    let sawHiddenInPass1 = false;
+    let sawRestoredAtFirstDraw = false;
+    let sawAutoOffInPass2 = false;
+    scene.matrixWorldAutoUpdate = true;
+    try {
+      frame.draw(() => {
+        pass += 1;
+        if (pass === 1) {
+          sawHiddenInPass1 = !mSecondRole.visible && !mNear.visible;
+          r.getRenderObjectFunction()!(mLeader, scene, camera, mLeader.geometry, mat, null, null, null, null);
+          sawRestoredAtFirstDraw = mSecondRole.visible && mNear.visible && mLeafExtra.visible;
+        } else {
+          sawAutoOffInPass2 = scene.matrixWorldAutoUpdate === false;
+        }
+      }, scene, camera, target);
+    } finally {
+      r.renderObject = origRenderObject;
+    }
+    expect(sawHiddenInPass1).toBe(true);
+    expect(sawRestoredAtFirstDraw).toBe(true);
+    expect(sawAutoOffInPass2).toBe(true);
+    expect(scene.matrixWorldAutoUpdate).toBe(true);
+    expect(mSecondRole.visible).toBe(true);
+    expect(mNear.visible).toBe(true);
+
+    target.dispose();
+    frame.dispose();
+    occ.dispose();
+  });
 });
