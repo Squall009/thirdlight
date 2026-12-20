@@ -30,7 +30,7 @@ import {
 
 import { compileIntoTarget, type Precompile } from './environment-nodes';
 import { PrecompileGate } from './precompile-gate';
-import { programsStateOf, ProgramWarmer, WARM_GROUP_DRAWS, warmShownModels, type WarmKind } from './program-warmer';
+import { hiddenWarmDraw, meshWarmDraw, programKeyOf, programsStateOf, ProgramWarmer, WARM_GROUP_DRAWS, warmShownModels, type WarmKind } from './program-warmer';
 import { RenderGraph } from './render-graph';
 import { StampedDrawCut } from './stamped-draw-cut';
 import { wgslOf, wgslRenderer } from './test-wgsl';
@@ -277,5 +277,112 @@ describe('a scene\'s programs warmed at its load', () => {
     expect([a.parent, b.parent]).toEqual([parent, parent]);
     expect([a.visible, b.visible]).toEqual([true, false]);
     expect(a.matrixWorld.elements[12]).toBe(5);
+  });
+
+  it('deduplicates foreground colour draws sharing a program key within a frame and across frames while held, releasing them once idle and adding their keys to built', async () => {
+    let idle = false;
+    const groups: THREE.Object3D[][] = [];
+    const warmer = new ProgramWarmer({
+      idle: () => idle,
+      want: () => undefined,
+      wantGroups: (g) => {
+        for (const x of g) groups.push([...x]);
+      },
+    });
+    const sharedMat = new THREE.MeshStandardMaterial();
+    const otherMat = new THREE.MeshStandardMaterial();
+    const built = new Set<string>();
+    const makeMesh = (mat: THREE.Material): THREE.Mesh => new THREE.Mesh(new THREE.BoxGeometry(), mat);
+    const far1 = makeMesh(sharedMat);
+    const far2 = makeMesh(sharedMat);
+    const far3 = makeMesh(sharedMat);
+    const model1 = makeMesh(otherMat);
+    const model2 = makeMesh(otherMat);
+    let released = 0;
+    const wrap = (kind: WarmKind, m: THREE.Mesh) => {
+      const inner = meshWarmDraw(kind, () => [m], built);
+      return {
+        ...inner,
+        release: () => {
+          released += 1;
+          inner.release();
+        },
+      };
+    };
+    warmer.add(wrap('far', far1));
+    warmer.add(wrap('far', far2));
+    warmer.add(wrap('model', model1));
+    warmer.add(wrap('model', model2));
+    warmer.frame();
+    // Same-frame duplicates collapse to one mesh per colour program key.
+    expect(groups.flat()).toEqual([far1, model1]);
+    expect(warmer.stats().handed).toEqual({ far: 1, model: 1 });
+    expect(released).toBe(0);
+    // Another draw arriving on a later frame while still held is also skipped, yet remains held until idle.
+    warmer.add(wrap('far', far3));
+    warmer.frame();
+    expect(groups.flat()).toEqual([far1, model1]);
+    expect(warmer.stats().handed).toEqual({ far: 1, model: 1 });
+    expect(warmer.stats().waiting).toBe(5);
+    expect(released).toBe(0);
+    // Idle releases every held draw and records its key in built so later draws hand nothing.
+    idle = true;
+    warmer.frame();
+    expect(released).toBe(5);
+    expect(built.has(programKeyOf(far1))).toBe(true);
+    expect(built.has(programKeyOf(model1))).toBe(true);
+    const later = makeMesh(sharedMat);
+    warmer.add(wrap('far', later));
+    warmer.frame();
+    expect(groups.flat()).toEqual([far1, model1]);
+    expect(warmer.stats().waiting).toBe(0);
+  });
+
+  it('deduplicates background copies sharing a colour program key while in flight so they wait and release together, and never skips rebuild draws', () => {
+    const bgGroups: { objs: THREE.Object3D[]; done: () => void }[] = [];
+    const warmer = new ProgramWarmer({
+      idle: () => false,
+      want: () => undefined,
+      wantGroups: () => undefined,
+      wantBackground: (g, done) => {
+        bgGroups.push({ objs: [...g[0]!], done: done ?? (() => undefined) });
+      },
+    });
+    const sharedMat = new THREE.MeshStandardMaterial();
+    const rebuildMat = new THREE.MeshStandardMaterial();
+    const built = new Set<string>();
+    const makeCopy = (mat: THREE.Material) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(), mat);
+      m.visible = true;
+      return { mesh: m, draw: hiddenWarmDraw([m], [m], { kind: 'copies', built }) };
+    };
+    const c1 = makeCopy(sharedMat);
+    const c2 = makeCopy(sharedMat);
+    warmer.add(c1.draw);
+    warmer.add(c2.draw);
+    warmer.frame();
+    expect(bgGroups).toHaveLength(1);
+    expect(bgGroups[0]!.objs).toEqual([c1.mesh]);
+    expect(warmer.stats().handed.copies).toBe(1);
+    expect([c1.mesh.visible, c2.mesh.visible]).toEqual([false, false]);
+    // A third copy arriving while the first group is still in flight waits on that same group.
+    const c3 = makeCopy(sharedMat);
+    warmer.add(c3.draw);
+    warmer.frame();
+    expect(bgGroups).toHaveLength(1);
+    expect(c3.mesh.visible).toBe(false);
+    // Completing the shared group releases all three copies together.
+    bgGroups[0]!.done();
+    warmer.frame();
+    expect([c1.mesh.visible, c2.mesh.visible, c3.mesh.visible]).toEqual([true, true, true]);
+    expect(built.has(programKeyOf(c1.mesh))).toBe(true);
+    // Quality rebuild draws are never deduplicated against other in-flight rebuild draws.
+    const r1 = new THREE.Mesh(new THREE.BoxGeometry(), rebuildMat);
+    const r2 = new THREE.Mesh(new THREE.BoxGeometry(), rebuildMat);
+    warmer.add(hiddenWarmDraw([r1], [r1], { kind: 'rebuild' }));
+    warmer.add(hiddenWarmDraw([r2], [r2], { kind: 'rebuild' }));
+    warmer.frame();
+    expect(bgGroups).toHaveLength(2);
+    expect(bgGroups[1]!.objs).toEqual([r1, r2]);
   });
 });

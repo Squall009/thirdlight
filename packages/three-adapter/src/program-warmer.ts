@@ -77,6 +77,18 @@ export function programKeyOf(m: THREE.Mesh): string {
 }
 
 /**
+ * Colour-pass program identity across distinct held draws: adds the object and morph flags three keys colour programs
+ * by so in-flight deduplication never merges draws that compile different shaders.
+ */
+function colourKeyOf(o: THREE.Object3D): string | null {
+  const m = o as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; isBatchedMesh?: boolean };
+  if (m.isMesh !== true || Array.isArray(m.material) || m.material === undefined || m.geometry === undefined) return null;
+  if (mergedDrawIdentity(m) !== null) return programKeyOf(m);
+  const morph = m.geometry.morphAttributes !== undefined && Object.keys(m.geometry.morphAttributes).length > 0;
+  return `${programKeyOf(m)}|${m.isSkinnedMesh === true ? 1 : 0}${m.isInstancedMesh === true ? 1 : 0}${m.isBatchedMesh === true ? 1 : 0}${morph ? 1 : 0}`;
+}
+
+/**
  * The most draws one group precompile compiles: three builds a compile's
  * objects' node programs on the main thread before it yields, so a group's
  * size bounds the task the page waits on.
@@ -335,6 +347,10 @@ export class ProgramWarmer {
   private warmed = 0;
   private readonly handed: Partial<Record<WarmKind, number>> = {};
   private groups = 0;
+  /** Foreground colour keys queued or compiling until the gate goes idle (avoids duplicate compiles across frames). */
+  private readonly fgColourPending = new Set<string>();
+  /** Background colour keys currently compiling, mapped to the group mark building each. */
+  private readonly bgColourPending = new Map<string, Handed>();
   /** The shadow program keys built so far (`shadowKeyOf`): a copies draw's casting draws hand only the others. */
   private readonly shadowBuilt = new Set<string>();
   /** Shadow program keys handed to a group not built yet: a draw needing one waits for that group, not its own. */
@@ -371,6 +387,8 @@ export class ProgramWarmer {
       this.waits.clear();
       for (const k of this.shadowPending.keys()) this.shadowBuilt.add(k);
       this.shadowPending.clear();
+      this.fgColourPending.clear();
+      this.bgColourPending.clear();
     }
     // Draws whose groups are all built: drawn this frame though the gate still builds others.
     if (this.waits.size > 0) {
@@ -391,9 +409,11 @@ export class ProgramWarmer {
   /** The draws handed over since the last frame: held, and their groups handed to the gate. */
   private handOver(): void {
     let whole = false;
+    let fgQueued = false;
     const objects: THREE.Object3D[] = [];
     // Each group's objects with the draw they came from (a group may hold several draws' objects).
     const behind: Owned[] = [];
+    const bgByKey = new Map<string, Owned>();
     // Shown while held (voxel stand-ins: their frames are held), and the hidden sets' casting draws (frames present).
     const shadows: Owned[] = [];
     const setShadows = new Map<string, Owned>();
@@ -404,26 +424,77 @@ export class ProgramWarmer {
       drawn.push(d);
       if (!this.waits.has(d)) this.waits.set(d, []);
       const own = this.deps.wantGroups !== undefined ? d.objects?.() : undefined;
-      if (own === undefined) whole = true;
-      else if (this.deps.wantShadows !== undefined && d.kind !== undefined && SHADOW_KINDS.has(d.kind)) for (const o of own) shadows.push({ o, d });
-      else if (d.background === true && this.deps.wantBackground !== undefined) {
-        for (const o of own) behind.push({ o, d });
+      let handedCount = 0;
+      if (own === undefined) {
+        whole = true;
+        handedCount = 1;
+      } else if (this.deps.wantShadows !== undefined && d.kind !== undefined && SHADOW_KINDS.has(d.kind)) {
+        for (const o of own) shadows.push({ o, d });
+        handedCount = own.length;
+      } else if (d.background === true && this.deps.wantBackground !== undefined) {
+        if (d.kind === 'rebuild') {
+          for (const o of own) behind.push({ o, d });
+          handedCount = own.length;
+        } else {
+          for (const o of own) {
+            const key = colourKeyOf(o);
+            if (key !== null) {
+              const inflight = this.bgColourPending.get(key);
+              if (inflight !== undefined) {
+                this.waits.get(d)?.push(inflight);
+                continue;
+              }
+              const sameFrame = bgByKey.get(key);
+              if (sameFrame !== undefined) {
+                if (sameFrame.d !== d) (sameFrame.also ??= []).push(d);
+                continue;
+              }
+              const entry: Owned = { o, d, key };
+              bgByKey.set(key, entry);
+              behind.push(entry);
+            } else {
+              behind.push({ o, d });
+            }
+            handedCount += 1;
+          }
+        }
         if (d.kind === 'copies' && this.deps.wantShadows !== undefined) this.handShadows(d, own, setShadows);
-      } else objects.push(...own);
-      if (d.kind !== undefined) this.handed[d.kind] = (this.handed[d.kind] ?? 0) + (own?.length ?? 1);
+      } else {
+        fgQueued = true;
+        if (d.kind === 'rebuild') {
+          objects.push(...own);
+          handedCount = own.length;
+        } else {
+          for (const o of own) {
+            const key = colourKeyOf(o);
+            if (key !== null) {
+              if (this.fgColourPending.has(key)) continue;
+              this.fgColourPending.add(key);
+            }
+            objects.push(o);
+            handedCount += 1;
+          }
+        }
+      }
+      if (d.kind !== undefined && handedCount > 0) this.handed[d.kind] = (this.handed[d.kind] ?? 0) + handedCount;
     }
     this.fresh = [];
     // A whole precompile or held colour groups: the draws wait for the gate to be idle.
-    const waitIdle = whole || objects.length > 0;
+    const waitIdle = whole || fgQueued;
     if (waitIdle) for (const d of drawn) this.waits.delete(d);
-    const hand = (list: readonly Owned[], size: number, ask: (groups: THREE.Object3D[][], done: (i: number) => void) => void): void => {
+    const hand = (
+      list: readonly Owned[],
+      size: number,
+      ask: (groups: THREE.Object3D[][], done: (i: number) => void) => void,
+      pending?: { readonly map: Map<string, Handed>; readonly built?: Set<string> },
+    ): void => {
       if (list.length === 0) return;
       const groups = groupsOf(list, size);
       const marks = groups.map((): Handed => ({ built: false }));
       groups.forEach((g, i) => {
         for (const { d, also, key } of g) {
           for (const w of [d, ...(also ?? [])]) this.waits.get(w)?.push(marks[i]!);
-          if (key !== undefined) this.shadowPending.set(key, marks[i]!);
+          if (pending !== undefined && key !== undefined) pending.map.set(key, marks[i]!);
         }
       });
       this.groups += groups.length;
@@ -432,9 +503,9 @@ export class ProgramWarmer {
         (i) => {
           marks[i]!.built = true;
           for (const { key } of groups[i]!) {
-            if (key === undefined) continue;
-            if (this.shadowPending.get(key) === marks[i]) this.shadowPending.delete(key);
-            this.shadowBuilt.add(key);
+            if (pending === undefined || key === undefined) continue;
+            if (pending.map.get(key) === marks[i]) pending.map.delete(key);
+            pending.built?.add(key);
           }
         },
       );
@@ -449,8 +520,8 @@ export class ProgramWarmer {
     }
     // Colour first, then the sets' shadow groups: the gate builds in this order, so a set whose key comes early shows
     // before the burst's later keys are built.
-    hand(behind, WARM_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantBackground!([x], () => done(i))));
-    hand([...setShadows.values()], WARM_SET_SHADOW_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantShadows!([x], true, () => done(i))));
+    hand(behind, WARM_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantBackground!([x], () => done(i))), { map: this.bgColourPending });
+    hand([...setShadows.values()], WARM_SET_SHADOW_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantShadows!([x], true, () => done(i))), { map: this.shadowPending, built: this.shadowBuilt });
   }
 
   /** A held draw's programs are built: drawn as its view says from this frame (counted; an instance set's wait read). */

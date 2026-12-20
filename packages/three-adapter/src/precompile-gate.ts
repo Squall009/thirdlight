@@ -99,6 +99,8 @@ export class PrecompileGate {
   private seq = 0;
   /** Shadow groups still to build, one a held frame. */
   private shadows: { readonly group: readonly THREE.Object3D[]; readonly presents: boolean }[] = [];
+  /** Queued next held group run before the first present without sleeping for a frame-rate cap tick. */
+  private chainTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly counts: PrecompileStats = { runs: 0, failed: 0, gaveUp: 0, lastMs: 0, groups: 0, qualityHolds: 0, qualityHoldMs: 0, qualityHoldsOver: 0, background: 0, shadowGroups: 0, shadowMs: 0 };
 
   /** @param disposed whether the adapter is gone (a compile settling after that counts nothing). */
@@ -149,8 +151,20 @@ export class PrecompileGate {
     for (const g of groups) if (g.length > 0) this.queue(this.shadows, g, done, { group: g, presents });
   }
 
+  private clearChain(): void {
+    if (this.chainTimer === null) return;
+    clearTimeout(this.chainTimer);
+    this.chainTimer = null;
+  }
+
+  private hasHeldWork(canShadows: boolean): boolean {
+    return this.wanted !== null || this.groups.length > 0 || this.world.length > 0 || (canShadows && this.shadows.length > 0 && !this.shadows[0]!.presents);
+  }
+
   /** A new renderer (a lost device): what ran is let go and its first present waits as the first one did. */
   restart(): void {
+    this.clearChain();
+    this.settled = null;
     this.startCompiled = false;
     this.run?.job.release();
     this.run = null;
@@ -211,7 +225,8 @@ export class PrecompileGate {
    * `compile`: the scene as the frame would draw it, or a group's objects alone, compiled (null: no camera yet,
    * nothing to compile); `shadows`: a shadow group's programs built (null: none built; the groups wait).
    */
-  holds(startHeld: () => boolean, compile: PrecompileStart | null, shadows: ShadowWarmStart | null = null): boolean {
+  holds(startHeld: () => boolean, compile: PrecompileStart | null, shadows: ShadowWarmStart | null = null, chain: (() => boolean) | null = null): boolean {
+    this.clearChain();
     const now = performance.now();
     if (this.running(now)) return true;
     // A background group still building: the frame presents, and the next group waits for it.
@@ -280,15 +295,25 @@ export class PrecompileGate {
       this.run = null;
       if (group !== undefined) this.doneOf.get(group)?.();
       if (this.disposed()) return;
-      const ms = performance.now() - run.startedAt;
+      const endedAt = performance.now();
+      const ms = endedAt - run.startedAt;
       this.counts.runs += 1;
       if (failed) this.counts.failed += 1;
       this.counts.lastMs = Math.round(ms);
-      this.settled = { startedAt: run.startedAt, ms };
+      const firstStart = this.settled?.startedAt ?? run.startedAt;
+      this.settled = { startedAt: firstStart, ms: endedAt - firstStart };
       if (run.reason === 'start') this.startCompiled = true;
       if (this.groups.length === 0) this.groupsSince = null;
       // The last world group built: the hold ends and frames present (the rest builds in the background).
-      if (run.reason === 'quality' && this.world.length === 0) this.endHold(performance.now(), false);
+      if (run.reason === 'quality' && this.world.length === 0) this.endHold(endedAt, false);
+      if (chain !== null && chain() && this.hasHeldWork(shadows !== null)) {
+        this.clearChain();
+        this.chainTimer = setTimeout(() => {
+          this.chainTimer = null;
+          if (this.disposed() || this.run !== null || !chain()) return;
+          this.holds(startHeld, compile, shadows, chain);
+        }, 0);
+      }
     };
     job.done.then(
       () => settle(false),

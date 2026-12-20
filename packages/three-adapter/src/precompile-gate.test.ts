@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Precompile } from './environment-nodes';
 import { PrecompileGate } from './precompile-gate';
@@ -10,6 +10,15 @@ function job(): { job: Precompile; settle(): void } {
   return { job: { done, lastProgressAt: () => performance.now(), aside: (draw) => draw(), release: () => undefined }, settle };
 }
 
+const flush = async (): Promise<void> => {
+  await Promise.resolve();
+  await Promise.resolve();
+};
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('the precompile gate', () => {
   it('holds the first present for start content that arrives while the start compile runs', async () => {
     const gate = new PrecompileGate(() => false);
@@ -19,8 +28,7 @@ describe('the precompile gate', () => {
     expect(gate.holds(() => held, () => j.job)).toBe(true);
     held = true;
     j.settle();
-    await Promise.resolve();
-    await Promise.resolve();
+    await flush();
     // The compile settled, but content came meanwhile: the first present still waits for it.
     expect(gate.holds(() => held, () => job().job)).toBe(true);
     held = false;
@@ -28,5 +36,85 @@ describe('the precompile gate', () => {
     // Once presented, later content never holds a frame.
     held = true;
     expect(gate.holds(() => held, () => job().job)).toBe(false);
+  });
+
+  it('chains queued held groups and non-presenting shadow groups while chain() is true, preserves the first startedAt in takeSettled(), and stops on false or restart()', async () => {
+    vi.useFakeTimers();
+    let now = 100;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const gate = new PrecompileGate(() => false);
+    const events: string[] = [];
+    const jobs: { settle(): void }[] = [];
+    const compile = (objects?: readonly unknown[]): Precompile => {
+      events.push(objects === undefined ? 'start' : `group:${objects.length}`);
+      const j = job();
+      jobs.push(j);
+      return j.job;
+    };
+    const shadows = (objects: readonly unknown[]): Precompile => {
+      events.push(`shadow:${objects.length}`);
+      const j = job();
+      jobs.push(j);
+      return j.job;
+    };
+    let canChain = true;
+    const g1 = [{}];
+    const g2 = [{}, {}];
+    const s1 = [{}];
+    const s2 = [{}];
+    const bg = [{}];
+    gate.wantGroups([g1, g2] as never);
+    gate.wantShadows([s1] as never, false);
+    gate.wantShadows([s2] as never, true);
+    gate.wantBackground([bg] as never);
+    // Initial call starts the start compile.
+    expect(gate.holds(() => false, compile as never, shadows as never, () => canChain)).toBe(true);
+    expect(events).toEqual(['start']);
+    // Settling start chains group 1 -> group 2 -> non-presenting shadow 1 without extra holds() calls.
+    now = 120;
+    jobs.shift()!.settle();
+    await flush();
+    await vi.runOnlyPendingTimersAsync();
+    expect(events).toEqual(['start', 'group:1']);
+    now = 135;
+    jobs.shift()!.settle();
+    await flush();
+    await vi.runOnlyPendingTimersAsync();
+    expect(events).toEqual(['start', 'group:1', 'group:2']);
+    now = 155;
+    jobs.shift()!.settle();
+    await flush();
+    await vi.runOnlyPendingTimersAsync();
+    expect(events).toEqual(['start', 'group:1', 'group:2', 'shadow:1']);
+    // Completing the last held shadow does not chain the presenting shadow or background group.
+    now = 170;
+    jobs.shift()!.settle();
+    await flush();
+    await vi.runOnlyPendingTimersAsync();
+    expect(events).toEqual(['start', 'group:1', 'group:2', 'shadow:1']);
+    // takeSettled preserves the first run's startedAt (100) through the final settle (170).
+    expect(gate.takeSettled()).toEqual({ startedAt: 100, ms: 70 });
+    expect(gate.takeSettled()).toBeNull();
+    // Stops chaining when chain() becomes false.
+    gate.wantGroups([g1, g2] as never);
+    canChain = false;
+    expect(gate.holds(() => false, compile as never, shadows as never, () => canChain)).toBe(true);
+    now = 200;
+    jobs.shift()!.settle();
+    await flush();
+    await vi.runOnlyPendingTimersAsync();
+    expect(events).toEqual(['start', 'group:1', 'group:2', 'shadow:1', 'group:1']);
+    // restart() clears a pending chain timer and resets settled state.
+    canChain = true;
+    gate.wantGroups([g2] as never);
+    expect(gate.holds(() => false, compile as never, shadows as never, () => canChain)).toBe(true);
+    now = 220;
+    jobs.shift()!.settle();
+    await flush();
+    gate.restart();
+    await vi.runOnlyPendingTimersAsync();
+    expect(events).toEqual(['start', 'group:1', 'group:2', 'shadow:1', 'group:1', 'group:2']);
+    expect(gate.takeSettled()).toBeNull();
+    vi.restoreAllMocks();
   });
 });

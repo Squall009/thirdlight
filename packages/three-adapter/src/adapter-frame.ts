@@ -348,7 +348,8 @@ export class AdapterFrame {
       p.lights.warmShadowCasters(renderer, p.scene, objects);
       return SETTLED_PRECOMPILE;
     };
-    if (!force && p.precompile.holds(() => !p.models.startIn || p.level.clipped?.holdsStart() === true, p.state.camera === null ? null : (objects) => p.compileFrame(renderer, objects), shadows)) {
+    const chainPrecompile = this.drawn ? null : () => !this.drawn && !p.state.disposed && !p.renderer.contextLost && p.renderer.handle?.ready() === true;
+    if (!force && p.precompile.holds(() => !p.models.startIn || p.level.clipped?.holdsStart() === true, p.state.camera === null ? null : (objects) => p.compileFrame(renderer, objects), shadows, chainPrecompile)) {
       if (probing) p.lights.probeAgain();
       this.skipped = true;
       return { ok: true };
