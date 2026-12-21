@@ -23,14 +23,17 @@ import { COPY_DRAW_STRIDE, type CopyDrawTable } from './copy-draw-table';
 import { COPY_MERGED_GROUP_KEY, type CopyMergedGroup } from './copy-merged-draws';
 import { type CopyRowsShare, type CopyRowsSource } from './copy-rows';
 import { COPY_ROW_KEY, type CopyRowDraw } from './copy-rows-draw';
+import { ModelShares, ownDrawKeys } from './copy-share';
 import { INSTANCE_SET_KEY } from './instancing';
 import { LodTuning } from './lod-switch';
+import { MATERIAL_IDS_KEY } from './material-graph';
+import { SOURCE_MATERIAL_KEY } from './material-keys';
 import { InstanceOcclusion } from './occlusion-instances';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { hiddenWarmDraw, oneByProgramKey, programKeyOf, ProgramWarmer, shadowKeyOf } from './program-warmer';
 import { STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
 import { wgslRenderer } from './test-wgsl';
-import { CullView } from './view-cull';
+import { CullView, ViewCuller } from './view-cull';
 import type { ModelInstance } from './visual';
 import { syncWindStill, WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
 
@@ -610,6 +613,88 @@ describe('copy merged draws integration', () => {
     mOk.geometry.computeBoundingSphere();
     expect(group.geometry.boundingSphere!.radius).toBeCloseTo(mOk.geometry.boundingSphere!.radius, 5);
 
+    occ.dispose();
+  });
+
+  it('merges distinct models wearing the same shared graph material across ModelShares into one CopyMergedGroup', () => {
+    const keys = ownDrawKeys();
+    expect(keys.size).toBe(9);
+    for (const k of keys) {
+      expect(typeof k).toBe('string');
+      expect(k.length).toBeGreaterThan(0);
+    }
+    installGpuCopies();
+    const renderer = rendererWithFeature(true);
+    const scene = new THREE.Scene();
+    const occ = new InstanceOcclusion(renderer, { drawing: 1, firstPass: () => true }, undefined, undefined, undefined, true);
+    occ.attach(scene);
+    const tuning = new LodTuning();
+    const culler = new ViewCuller();
+    const shares = new ModelShares({
+      place: (root, shown) => {
+        if (shown) {
+          scene.add(root);
+          culler.listed(root);
+        } else {
+          culler.unlisted(root);
+          root.removeFromParent();
+        }
+      },
+      tuningRevision: () => 0,
+    });
+    const sharedMat = new MeshStandardNodeMaterial();
+    const origA = new THREE.MeshStandardMaterial();
+    const origB = new THREE.MeshStandardMaterial();
+
+    const makeFloats = (x: number): Float32Array => {
+      const f = new Float32Array(2 * INSTANCE_FLOATS);
+      f.set([x, 0, -10, 0, 0, 0, 1, 1, 1, 1], 0);
+      f.set([x + 2, 0, -10, 0, 0, 0, 1, 1, 1, 1], INSTANCE_FLOATS);
+      return f;
+    };
+    const addModelSet = (id: string, modelKey: string, geom: THREE.BufferGeometry, orig: THREE.Material, x: number) => {
+      const root = new THREE.Group();
+      const mesh = new THREE.Mesh(geom, sharedMat);
+      root.add(mesh);
+      const set = buildGpuCopySet({ glbRoot: root } as unknown as ModelInstance, makeFloats(x), 2, id, { chunkSize: 16, tuning });
+      for (const m of set.meshes) {
+        m.userData[SOURCE_MATERIAL_KEY] = orig;
+        m.userData[MATERIAL_IDS_KEY] = { 'digest-shared': 'mat-shared-atlas' };
+      }
+      scene.add(set.group);
+      culler.listed(set.group);
+      const key = set.shareKey();
+      expect(key).not.toBeNull();
+      const share = shares.join(`${modelKey}|${key}`, set.member);
+      set.joinShare(share);
+      for (const m of share.meshes) m.onBeforeRender(null as never, scene, new THREE.PerspectiveCamera(), m.geometry, sharedMat, null as never);
+      return share;
+    };
+
+    const shareA = addModelSet('set-a', 'model-a', new THREE.BoxGeometry(1, 1, 1), origA, -4);
+    const shareB = addModelSet('set-b', 'model-b', new THREE.BoxGeometry(2, 2, 2), origB, 4);
+    expect(shareA).not.toBe(shareB);
+    expect(shares.size).toBe(2);
+
+    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 200);
+    scene.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+    camera.updateProjectionMatrix();
+    culler.update(camera);
+    occ.update([], camera, undefined, culler.view);
+
+    const rowA = occ.copySets.sharedRowOf(shareA.rows, shareA.meshes[0]!)!;
+    const rowB = occ.copySets.sharedRowOf(shareB.rows, shareB.meshes[0]!)!;
+    expect(rowA.sharedWorld).toBe(true);
+    expect(rowB.sharedWorld).toBe(true);
+
+    const groupA = occ.mergedDraws.groupOfObject(shareA.meshes[0]!);
+    const groupB = occ.mergedDraws.groupOfObject(shareB.meshes[0]!);
+    expect(groupA).not.toBeNull();
+    expect(groupB).toBe(groupA);
+    expect(occ.mergedDraws.size).toBe(1);
+
+    shares.dispose();
     occ.dispose();
   });
 });

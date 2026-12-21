@@ -25,6 +25,8 @@ import type { CopyRowsMesh, CopyRowsShare, CopyRowsSource } from './copy-rows';
 import { COVER_DRAW_KEY } from './cover-gpu';
 import { disposeSharingGeometry } from './dispose';
 import { INSTANCE_SET_KEY } from './instancing';
+import { MATERIAL_IDS_KEY } from './material-graph';
+import { SOURCE_MATERIAL_KEY } from './material-keys';
 import type { CopyCamera, CopyRowBinding, InstanceOcclusion } from './occlusion-instances';
 import { STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable } from './view-cull';
 import { DRAWN_ELSEWHERE_KEY, oneByProgramKey, programKeyOf, type WarmDraw } from './program-warmer';
@@ -88,8 +90,25 @@ export const SHARE_ROWS_URL_PARAM = 'shareRows';
 /** `mesh.userData[SHARED_ROWS_KEY]`: a model's shared draw (its copies' columns are read as a row draw's). */
 export const SHARED_ROWS_KEY = '__tlSharedRows';
 
+let ownDrawKeysCache: ReadonlySet<string> | null = null;
+
 /** userData a member's draw holds for itself (not copied to a shared draw, not part of the key). */
-export const OWN_DRAW_KEYS: ReadonlySet<string> = new Set([COVER_DRAW_KEY, VIEW_CULL_KEY, COPY_ROW_KEY, CULLED_COPIES_KEY, INSTANCE_SET_KEY, DRAWN_ELSEWHERE_KEY, STATIC_CASTER_KEY]);
+export function ownDrawKeys(): ReadonlySet<string> {
+  if (ownDrawKeysCache === null) {
+    ownDrawKeysCache = new Set([
+      COVER_DRAW_KEY,
+      VIEW_CULL_KEY,
+      COPY_ROW_KEY,
+      CULLED_COPIES_KEY,
+      INSTANCE_SET_KEY,
+      DRAWN_ELSEWHERE_KEY,
+      STATIC_CASTER_KEY,
+      SOURCE_MATERIAL_KEY,
+      MATERIAL_IDS_KEY,
+    ]);
+  }
+  return ownDrawKeysCache;
+}
 
 /** A shared draw's pools before it has any (never read: it draws nothing then). */
 const NO_STORAGE = new StorageBufferAttribute(new Uint32Array(4), 1);
@@ -145,6 +164,7 @@ export class ModelShare {
     markOwnMatrices(this.group);
     const meshes: CopyRowsMesh[] = [];
     const share = this;
+    const ownKeys = ownDrawKeys();
     for (const spec of first.shareDraws()) {
       const source = spec.mesh.geometry;
       const geometry = new THREE.InstancedBufferGeometry();
@@ -167,7 +187,7 @@ export class ModelShare {
       mesh.layers.mask = spec.mesh.layers.mask;
       mesh.renderOrder = spec.mesh.renderOrder;
       mesh.visible = false;
-      for (const [k, v] of Object.entries(spec.mesh.userData)) if (!OWN_DRAW_KEYS.has(k) && (typeof v !== 'object' || v === null)) mesh.userData[k] = v;
+      for (const [k, v] of Object.entries(spec.mesh.userData)) if (!ownKeys.has(k) && (typeof v !== 'object' || v === null)) mesh.userData[k] = v;
       const binding: CopyRowBinding = { mode: 0, list: 0, row: null };
       const pools = { matrices: NO_STORAGE, slots: NO_STORAGE, lists: NO_STORAGE, visible: NO_STORAGE, counts: NO_STORAGE, draws: NO_STORAGE, rangeToRow: NO_STORAGE };
       const row: CopyRowDraw = {

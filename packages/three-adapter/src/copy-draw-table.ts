@@ -190,6 +190,7 @@ export class CopyDrawTable {
   private readonly drawSpans = new WrittenSpans();
   private readonly rangeSpans = new WrittenSpans();
   private readonly staticSpans = new WrittenSpans();
+  private readonly retired: StorageBufferAttribute[] = [];
   private rowCap = FIRST_DRAW_ROWS;
   private highWater = 0;
   /** Bumped whenever the draws buffer is grown and replaced. */
@@ -426,7 +427,15 @@ export class CopyDrawTable {
     return (this.drawsU32.length + this.rangeU32.length + this.staticU32.length) * 4;
   }
 
+  /** Free storage buffers replaced during an earlier pass once that frame's GPU work has been submitted. */
+  retireOldBuffers(): void {
+    if (this.retired.length === 0) return;
+    releaseStorage(this.renderer, this.retired);
+    this.retired.length = 0;
+  }
+
   dispose(): void {
+    this.retireOldBuffers();
     releaseStorage(this.renderer, [this.drawsAttr, this.rangeAttr, this.staticAttr]);
     this.drawSpans.clear();
     this.rangeSpans.clear();
@@ -475,7 +484,7 @@ export class CopyDrawTable {
     const nextCap = grownCapacity(this.rowCap, need, FIRST_DRAW_ROWS);
     const nextDraws = grownArray(this.drawsU32 as Uint32Array<ArrayBuffer>, nextCap * COPY_DRAW_STRIDE);
     const nextStatic = grownArray(this.staticU32 as Uint32Array<ArrayBuffer>, nextCap * STATIC_ARGS_STRIDE);
-    releaseStorage(this.renderer, [this.drawsAttr, this.staticAttr]);
+    this.retired.push(this.drawsAttr, this.staticAttr);
     this.rowCap = nextCap;
     this.drawsU32 = nextDraws;
     this.drawsF32 = new Float32Array(nextDraws.buffer);
@@ -494,7 +503,7 @@ export class CopyDrawTable {
     const prev = this.rangeU32.length;
     const next = grownArray(this.rangeU32 as Uint32Array<ArrayBuffer>, nextSize);
     next.fill(NO_COPY_ROW, prev);
-    releaseStorage(this.renderer, [this.rangeAttr]);
+    this.retired.push(this.rangeAttr);
     this.rangeU32 = next;
     this.rangeAttr = new StorageBufferAttribute(this.rangeU32, 1);
     this.rangeAttr.name = 'tl-copy-range-to-row';

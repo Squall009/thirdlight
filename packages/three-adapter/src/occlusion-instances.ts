@@ -666,6 +666,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
    */
   update(meshes: Iterable<THREE.Object3D>, camera: THREE.Camera | null, wholes?: (host: InstanceOcclusion) => void, view: CullView | null = null): void {
     if (this.failed !== null) return;
+    this.copyRows.drawTable.retireOldBuffers();
     this.otherDraws.last = this.otherDraws.now;
     this.otherDraws.now = 0;
     this.lateCopies.next(camera);

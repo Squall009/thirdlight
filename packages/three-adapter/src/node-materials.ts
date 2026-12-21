@@ -22,6 +22,7 @@
 import * as THREE from 'three';
 import { buildReadsCopyColumns, instanceOriginFromColumns } from './attribute-instancing';
 import { installProjectedDecalSteps } from './projected-decals';
+import { SOURCE_MATERIAL_KEY } from './material-keys';
 import { buffer, float, Fn, instancedBufferAttribute, instanceIndex, mat4, OnBeforeFrameUpdate, vec3, vec4 } from 'three/tsl';
 import {
   MeshBasicNodeMaterial,
@@ -306,8 +307,6 @@ export function setSelectionHighlight(material: THREE.Material | THREE.Material[
   if (m.emissive !== undefined) m.emissive.setHex(on ? SELECTION_HIGHLIGHT_EMISSIVE : 0x000000);
 }
 
-/** The key the library marks meshes with while a project material is on them. */
-const SOURCE_KEY = '__tlSourceMaterial';
 /** `mesh.userData[OWN_MATERIAL_KEY]`: the mesh wears its own copy of a shared material (a look override). */
 export const OWN_MATERIAL_KEY = '__tlOwnMaterial';
 /**
@@ -343,7 +342,7 @@ export function releaseEmissiveLooks(root: THREE.Object3D): void {
 export function setEntityLook(root: THREE.Object3D, look: { emissive?: string; emissiveIntensity?: number; tint?: string } | null): void {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    const shared = mesh.userData[SOURCE_KEY] !== undefined || (mesh.material as THREE.Material | undefined)?.userData?.[SHARED_MATERIAL_KEY] === true;
+    const shared = mesh.userData[SOURCE_MATERIAL_KEY] !== undefined || (mesh.material as THREE.Material | undefined)?.userData?.[SHARED_MATERIAL_KEY] === true;
     if (mesh.isMesh === true && shared && mesh.userData[OWN_MATERIAL_KEY] !== true && !Array.isArray(mesh.material)) {
       mesh.material = cloneMaterial(mesh.material);
       delete mesh.material.userData[SHARED_MATERIAL_KEY];

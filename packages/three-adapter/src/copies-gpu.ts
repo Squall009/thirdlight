@@ -59,7 +59,7 @@ import { BLOCK_FLOATS, COPY_ROW, COPY_TEXEL_FLOATS, COPY_TEXELS, copyDensityAt, 
 import { COVER_DRAW_KEY, installCoverPlacement, type CoverPlacement } from './cover-gpu';
 import { COPY_ROW_FLOATS, modelSphereOf, type CopyDrawEnd } from './copy-rows-rule';
 import { rigidUniformScale } from './copy-rows-share';
-import { OWN_DRAW_KEYS, SHARED_ROWS_KEY, type ModelShare, type ShareMember } from './copy-share';
+import { ownDrawKeys, SHARED_ROWS_KEY, type ModelShare, type ShareMember } from './copy-share';
 import { OVERRIDES_KEY, RUNTIME_VALUES_KEY } from './material-graph';
 import { disposeSharingGeometry } from './dispose';
 import type { N } from './effects-tsl';
@@ -1720,12 +1720,13 @@ function ownValuesOf(draws: readonly SetDraw[], share: ModelShare): boolean {
 function shareKeyOf(draws: readonly SetDraw[], head: string[]): string | null {
   if (draws.length === 0) return null;
   const out = head;
+  const ownKeys = ownDrawKeys();
   for (const d of draws) {
     const m = d.mesh;
     const mats = Array.isArray(m.material) ? m.material : [m.material];
     out.push(`${d.part.mesh.geometry.uuid}|${mats.map((x) => x.uuid).join(',')}|${m.castShadow ? 1 : 0}${m.receiveShadow ? 1 : 0}|${m.layers.mask}|${m.renderOrder}|${d.near ? 1 : 0}|${d.part.lod}:${d.part.level}|${d.part.local.elements.join(',')}`);
     for (const k of Object.keys(m.userData).sort()) {
-      if (OWN_DRAW_KEYS.has(k) || k === GPU_COPIES_KEY) continue;
+      if (ownKeys.has(k) || k === GPU_COPIES_KEY) continue;
       const v: unknown = m.userData[k];
       if ((typeof v === 'object' && v !== null) || typeof v === 'function') return null;
       out.push(`${k}=${String(v)}`);

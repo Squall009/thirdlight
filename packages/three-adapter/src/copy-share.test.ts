@@ -16,6 +16,8 @@ import { COPY_ROW_FLOATS, selectCopy } from './copy-rows-rule';
 import { NO_OUTPUT } from './copy-rows-select';
 import { ModelShares } from './copy-share';
 import { LodTuning } from './lod-switch';
+import { MATERIAL_IDS_KEY, OVERRIDES_KEY, RUNTIME_VALUES_KEY } from './material-graph';
+import { SOURCE_MATERIAL_KEY } from './material-keys';
 import { InstanceOcclusion } from './occlusion-instances';
 import { hiddenWarmDraw, meshesBelow, oneByProgramKey, ProgramWarmer, programKeyOf, type WarmDraw } from './program-warmer';
 import { RenderGraph } from './render-graph';
@@ -714,6 +716,59 @@ describe('a set\'s cull as the view moves (its share of the page\'s work)', () =
     expect(s.culler.diagnostics().draws).toBe(5);
     const firstProbe = (shareGroup.children[0]!.userData['__tlViewCull'] as { inView: number }).inView;
     expect(typeof firstProbe).toBe('number');
+    s.occ.dispose();
+  });
+
+  it('keeps sets with assigned graph material bookkeeping shared while rejecting per-object overrides and runtime values', () => {
+    const s = stage(true);
+    const cam = benchCamera();
+    const sharedMat = new MeshStandardNodeMaterial();
+    const sharedGeom = new THREE.BoxGeometry(2, 2, 2);
+    const originalMat = new THREE.MeshStandardMaterial();
+    const makeMarkedSet = (x: number, extra: Record<string, unknown> = {}): GpuCopySetHandle => {
+      const root = new THREE.Group();
+      const mesh = new THREE.Mesh(sharedGeom, sharedMat);
+      root.add(mesh);
+      const set = buildGpuCopySet({ glbRoot: root } as unknown as ModelInstance, scattered(x, -10, 4, x), COPIES, `marked-${x}`, { chunkSize: 32, tuning: TUNING });
+      for (const m of set.meshes) {
+        m.userData[SOURCE_MATERIAL_KEY] = originalMat;
+        m.userData[MATERIAL_IDS_KEY] = { 'digest-atlas': 'mat-atlas-1' };
+        Object.assign(m.userData, extra);
+      }
+      const holder = new THREE.Group();
+      s.scene.add(holder);
+      holder.add(set.group);
+      s.culler.listed(set.group);
+      return set;
+    };
+
+    const setA = makeMarkedSet(0);
+    const setB = makeMarkedSet(10);
+    const keyA = setA.shareKey();
+    const keyB = setB.shareKey();
+    expect(keyA).not.toBeNull();
+    expect(keyB).toBe(keyA);
+
+    const shareA = s.shares.join(`m-graph|${keyA}`, setA.member);
+    const shareB = s.shares.join(`m-graph|${keyB}`, setB.member);
+    setA.joinShare(shareA);
+    setB.joinShare(shareB);
+    expect(shareB).toBe(shareA);
+    for (const m of shareA.meshes) m.onBeforeRender(null as never, s.scene, cam, m.geometry, sharedMat, null as never);
+    s.frame(cam);
+    expect(s.shares.size).toBe(1);
+    const copiesDiag = s.occ.diagnostics().copies;
+    expect(copiesDiag.shared).toBe(2);
+    expect(copiesDiag.models).toBe(1);
+    expect(copiesDiag.rows).toBe(1);
+
+    const setOverride = makeMarkedSet(20, { [OVERRIDES_KEY]: { 'digest-atlas': { rough: 0.9 } } });
+    const setRuntime = makeMarkedSet(30, { [RUNTIME_VALUES_KEY]: { values: { 'mat-atlas-1': { rough: 0.3 } }, data: {} } });
+    expect(setOverride.shareKey()).toBeNull();
+    expect(setRuntime.shareKey()).toBeNull();
+
+    setOverride.dispose();
+    setRuntime.dispose();
     s.occ.dispose();
   });
 });

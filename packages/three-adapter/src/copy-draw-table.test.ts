@@ -635,4 +635,88 @@ describe('per-draw table WGSL', () => {
     perRow.dispose();
     firstInst.dispose();
   });
+
+  it('defers releasing replaced storage buffers until retireOldBuffers or dispose runs', () => {
+    const renderer = wgslRenderer();
+    const deleted: unknown[] = [];
+    (renderer as unknown as { _attributes: { delete(attr: unknown): boolean } })._attributes = {
+      delete(attr: unknown): boolean {
+        deleted.push(attr);
+        return true;
+      },
+    };
+    const dt = new CopyDrawTable(renderer, 'first-instance');
+    const oldDraws = dt.draws;
+    const oldStatic = dt.staticArgs;
+    const oldRange = dt.rangeToRow;
+
+    // Grow rows past initial capacity (64) and grow rangeToRow past initial places (1024).
+    for (let i = 0; i < 65; i += 1) {
+      const idx = dt.allocRow();
+      dt.writeRow(idx, {
+        listBase: 0,
+        cap: 32,
+        copiesFirst: 0,
+        state: 0,
+        output: 0,
+        level: 0,
+        bend: 1,
+        shrinkReach: 0,
+        local: new THREE.Matrix4().elements,
+        firstIndex: 0,
+        baseVertex: 0,
+        nonIndexed: false,
+        placed: true,
+        staticPlaced: false,
+        indexCount: 3,
+      });
+    }
+    expect(dt.draws).not.toBe(oldDraws);
+    expect(dt.staticArgs).not.toBe(oldStatic);
+    expect(dt.rangeToRow).not.toBe(oldRange);
+    expect(deleted).toHaveLength(0);
+
+    dt.retireOldBuffers();
+    expect(deleted).toContain(oldDraws);
+    expect(deleted).toContain(oldStatic);
+    expect(deleted).toContain(oldRange);
+    const countAfterRetire = deleted.length;
+
+    // Calling retireOldBuffers again is a no-op.
+    dt.retireOldBuffers();
+    expect(deleted).toHaveLength(countAfterRetire);
+
+    // Growing again and calling dispose releases both the newly retired buffers and the live buffers.
+    const midDraws = dt.draws;
+    const midStatic = dt.staticArgs;
+    const midRange = dt.rangeToRow;
+    for (let i = 0; i < 64; i += 1) {
+      const idx = dt.allocRow();
+      dt.writeRow(idx, {
+        listBase: 0,
+        cap: 32,
+        copiesFirst: 0,
+        state: 0,
+        output: 0,
+        level: 0,
+        bend: 1,
+        shrinkReach: 0,
+        local: new THREE.Matrix4().elements,
+        firstIndex: 0,
+        baseVertex: 0,
+        nonIndexed: false,
+        placed: true,
+        staticPlaced: false,
+        indexCount: 3,
+      });
+    }
+    expect(dt.draws).not.toBe(midDraws);
+    dt.dispose();
+    expect(deleted).toContain(midDraws);
+    expect(deleted).toContain(midStatic);
+    expect(deleted).toContain(midRange);
+    expect(deleted).toContain(dt.draws);
+    expect(deleted).toContain(dt.staticArgs);
+    expect(deleted).toContain(dt.rangeToRow);
+  });
 });

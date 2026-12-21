@@ -81,7 +81,7 @@ import { SAMPLED_TEXTURES_KEY } from './texture-streaming';
 import { OBJECT_FRAME_KEY } from './static-merge';
 import { CHANGING_ALPHA_KEY } from './shadow-casters';
 import { LOCAL_LIGHTS_KEY } from './local-lights';
-import { KEEP_MATERIAL_KEY, MATERIAL_NO_SHADOW_KEY } from './material-keys';
+import { KEEP_MATERIAL_KEY, MATERIAL_NO_SHADOW_KEY, SOURCE_MATERIAL_KEY } from './material-keys';
 import { TextureArrivals, texturesArrivingUnder } from './material-texture-arrivals';
 import { declareVertexReach } from './vertex-reach';
 import { WindField, type WindFieldWind, type WindSample, type WindZoneLike } from './wind-field';
@@ -282,8 +282,6 @@ export interface MaterialLibrary {
 
 /** Default wind when the project sets none (a light breeze). */
 export const DEFAULT_WIND_LIKE: WindLike = { direction: [1, 0], strength: 0.5, gust: 0.4, gustFrequency: 0.3, turbulence: 0.3 };
-
-const SOURCE = '__tlSourceMaterial';
 
 /** `material.userData[DECAL_SOURCE_KEY]` on a built decal material: what a projected decal reads ({@link DecalSource}). */
 const DECAL_SOURCE_KEY = '__tlDecalSource';
@@ -1176,7 +1174,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       const runtime = data[RUNTIME_VALUES_KEY] as RuntimeValuesLike | undefined;
       const surface = data[GRAPH_SURFACE_KEY] as GraphSurface | undefined;
       const ids: Record<string, string> = {};
-      const original = (data[SOURCE] as THREE.Material | THREE.Material[] | undefined) ?? mesh.material;
+      const original = (data[SOURCE_MATERIAL_KEY] as THREE.Material | THREE.Material[] | undefined) ?? mesh.material;
       const list = Array.isArray(original) ? original : [original];
       let changed = false;
       /** This mesh's parameter values by compiled digest; whether a graph material casts no shadow. */
@@ -1236,11 +1234,11 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
         delete data[MATERIAL_NO_SHADOW_KEY];
       }
       if (changed) {
-        data[SOURCE] = original;
+        data[SOURCE_MATERIAL_KEY] = original;
         mesh.material = Array.isArray(original) ? next : (next[0] as THREE.Material);
-      } else if (data[SOURCE] !== undefined) {
+      } else if (data[SOURCE_MATERIAL_KEY] !== undefined) {
         mesh.material = original;
-        delete data[SOURCE];
+        delete data[SOURCE_MATERIAL_KEY];
       }
     }
   };
