@@ -19,10 +19,9 @@ import { assemblyRules } from './rule-registry';
 import { deriveSectionCollisionsWithApron, deriveSectionPartsWithApron, deriveSectionsWithApron, deriveWithApron, SURFACE_KEEPING_PARTS, type ChunkFlow, type ChunkPieces, type SectionResult } from './derive-assembly';
 import type { ReliefOptions } from './relief-mesh';
 import { pieceTableOf } from './piece-table';
-import { collisionPartTransfer, derivedTransfer, encodeDerived } from './derived-data';
+import { collisionPartTransfer, derivedTransfer, hashDerived } from './derived-data';
 import { liquidBuffers } from './derived-liquid';
 import { SEA_COMPOSE_JOB, seaComposeJob } from './sea';
-import { crc32 } from '@thirdlight/shared';
 import { CellDelta } from './cell-delta';
 import { createDenseChunk, type DenseChunk } from './dense-chunk';
 import { payloadTransfer } from './chunk-wire';
@@ -226,7 +225,7 @@ function derive(raw: unknown): JobResult {
       const rules = assemblyRules(input.rules);
       if (jobRadius(rules) !== r) throw new RangeError(`derive job: radius ${r} for rules ${rules.id} v${rules.version} (needs ${jobRadius(rules)})`);
       const assembly = deriveWithApron(g, rules, input.apron, (out) => store.exportChunk(c.cx, c.cy, c.cz, out), undefined, level, jobPieces(input), level === 0 ? jobRelief(input, 0) : null, level === 0 ? jobFlow(input) : null, propCellsLevel);
-      const output: DeriveOutput = { solid: 0, exposed: 0, mask: null, hash: crc32(encodeDerived(assembly)), assembly, shader: null };
+      const output: DeriveOutput = { solid: 0, exposed: 0, mask: null, hash: hashDerived(assembly), assembly, shader: null };
       return { output, transfer: derivedTransfer(assembly) };
     }
     const output = exposure(store, c, input);

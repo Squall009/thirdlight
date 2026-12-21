@@ -23,11 +23,10 @@
 import { APRON_STRIPS, checkApron, type Apron } from './apron';
 import type { ChunkGrid } from './coords';
 import type { DenseChunk } from './dense-chunk';
-import { denseValue } from './cell-delta';
 import type { EdgeMasks } from './edge-cases';
 import type { CaseCatalogueDef } from './kit-cases';
 import type { PieceTable } from './piece-table';
-import { valueDensity, valueRole } from './record';
+import { MATERIAL_AIR, recordValue, ROLE_BITS, ROLE_MASK, ROLE_SHAPE_DENSITY, ROLE_SHIFT, SHAPE_SHIFT, valueRole, WETNESS_SHIFT } from './record';
 import { openRolesAt, propCellsOpenAt, ROLE_SLOTS, ROLE_TRAITS, roleLookup } from './role-traits';
 import { farDrawnValue } from './far-hold';
 
@@ -94,6 +93,11 @@ export interface Neighbourhood {
    * it reads full at any integrity; the value keeps the integrity itself.
    */
   readonly shapes: Uint8Array;
+  /**
+   * 16-bit mask of non-air roles present anywhere in the filled neighbourhood
+   * (absent when a caller fills a neighbourhood manually).
+   */
+  roleMask?: number;
 }
 
 /** A pluggable, versioned assembly rule set. */
@@ -174,37 +178,87 @@ export function fillNeighbourhood(n: Neighbourhood, grid: ChunkGrid, chunk: Dens
   checkApron(apron);
   n.level = level;
   n.propCellsLevel = propCellsLevel;
-  const drawn = propCellsOpenAt(level, propCellsLevel) ? (v: number): number => v : farDrawnValue;
+  const farDraw = !propCellsOpenAt(level, propCellsLevel);
   const vals = n.values;
   const shapes = n.shapes;
-  for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) {
-    const row = ((x + p) * s + (z + p)) * s + p;
-    if (chunk === null) {
+  let roleMask = 0;
+  if (chunk === null) {
+    for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) {
+      const row = ((x + p) * s + (z + p)) * s + p;
       vals.fill(0, row, row + e);
       shapes.fill(0, row, row + e);
-      continue;
     }
-    const src = ((x << grid.shift) | z) << grid.shift;
-    for (let y = 0; y < e; y++) {
-      const v = drawn(denseValue(chunk, src + y));
-      vals[row + y] = v;
-      shapes[row + y] = valueDensity(v);
+  } else {
+    const mat = chunk.material;
+    const rol = chunk.role;
+    const shp = chunk.shape;
+    const wet = chunk.wetness;
+    const shift = grid.shift;
+    if (!farDraw) {
+      for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) {
+        const row = ((x + p) * s + (z + p)) * s + p;
+        const src = ((x << shift) | z) << shift;
+        for (let y = 0; y < e; y++) {
+          const m = mat[src + y]!;
+          if (m === MATERIAL_AIR) {
+            vals[row + y] = 0;
+            shapes[row + y] = 0;
+            continue;
+          }
+          const r = rol[src + y]!;
+          const sh = shp[src + y]!;
+          const w = wet[src + y]!;
+          vals[row + y] = (m | (r << ROLE_SHIFT) | (sh << SHAPE_SHIFT) | (w << WETNESS_SHIFT)) >>> 0;
+          shapes[row + y] = ROLE_SHAPE_DENSITY[(sh << ROLE_BITS) | r]!;
+          roleMask |= 1 << r;
+        }
+      }
+    } else {
+      for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) {
+        const row = ((x + p) * s + (z + p)) * s + p;
+        const src = ((x << shift) | z) << shift;
+        for (let y = 0; y < e; y++) {
+          const m = mat[src + y]!;
+          if (m === MATERIAL_AIR) {
+            vals[row + y] = 0;
+            shapes[row + y] = 0;
+            continue;
+          }
+          const v = farDrawnValue(recordValue(m, rol[src + y]!, shp[src + y]!, wet[src + y]!));
+          vals[row + y] = v;
+          if (v === 0) {
+            shapes[row + y] = 0;
+          } else {
+            const rs = (v >>> ROLE_SHIFT) & 0xff;
+            shapes[row + y] = ROLE_SHAPE_DENSITY[rs]!;
+            roleMask |= 1 << (rs & ROLE_MASK);
+          }
+        }
+      }
     }
   }
-  const start = (b: number): number => (b === 0 ? 0 : b === 1 ? p : p + e);
-  const size = (b: number): number => (b === 1 ? e : p);
+  const avals = apron.values;
   for (let k = 0; k < APRON_STRIPS; k++) {
-    const [bx, bz, by] = STRIP_BANDS[k]!;
-    const x0 = start(bx);
-    const z0 = start(bz);
-    const y0 = start(by);
-    const sx = size(bx);
-    const sz = size(bz);
-    const sy = size(by);
+    const band = STRIP_BANDS[k]!;
+    const bx = band[0];
+    const bz = band[1];
+    const by = band[2];
+    const x0 = bx === 0 ? 0 : bx === 1 ? p : p + e;
+    const z0 = bz === 0 ? 0 : bz === 1 ? p : p + e;
+    const y0 = by === 0 ? 0 : by === 1 ? p : p + e;
+    const sx = bx === 1 ? e : p;
+    const sz = bz === 1 ? e : p;
+    const sy = by === 1 ? e : p;
     if (sx === 0 || sy === 0 || sz === 0) continue;
     if (apron.dense[k] === 0) {
-      const value = drawn(apron.uniform[k]!);
-      const shape = valueDensity(value);
+      const raw = apron.uniform[k]!;
+      const value = farDraw ? farDrawnValue(raw) : raw;
+      let shape = 0;
+      if (value !== 0) {
+        const rs = (value >>> ROLE_SHIFT) & 0xff;
+        shape = ROLE_SHAPE_DENSITY[rs]!;
+        roleMask |= 1 << (rs & ROLE_MASK);
+      }
       for (let x = 0; x < sx; x++) for (let z = 0; z < sz; z++) {
         const row = ((x0 + x) * s + (z0 + z)) * s + y0;
         vals.fill(value, row, row + sy);
@@ -213,15 +267,39 @@ export function fillNeighbourhood(n: Neighbourhood, grid: ChunkGrid, chunk: Dens
       continue;
     }
     let i = apron.offsets[k]!;
-    for (let x = 0; x < sx; x++) for (let z = 0; z < sz; z++) {
-      const row = ((x0 + x) * s + (z0 + z)) * s + y0;
-      for (let y = 0; y < sy; y++, i++) {
-        const v = drawn(apron.values[i]!);
-        vals[row + y] = v;
-        shapes[row + y] = valueDensity(v);
+    if (!farDraw) {
+      for (let x = 0; x < sx; x++) for (let z = 0; z < sz; z++) {
+        const row = ((x0 + x) * s + (z0 + z)) * s + y0;
+        for (let y = 0; y < sy; y++, i++) {
+          const v = avals[i]!;
+          vals[row + y] = v;
+          if (v === 0) {
+            shapes[row + y] = 0;
+          } else {
+            const rs = (v >>> ROLE_SHIFT) & 0xff;
+            shapes[row + y] = ROLE_SHAPE_DENSITY[rs]!;
+            roleMask |= 1 << (rs & ROLE_MASK);
+          }
+        }
+      }
+    } else {
+      for (let x = 0; x < sx; x++) for (let z = 0; z < sz; z++) {
+        const row = ((x0 + x) * s + (z0 + z)) * s + y0;
+        for (let y = 0; y < sy; y++, i++) {
+          const v = farDrawnValue(avals[i]!);
+          vals[row + y] = v;
+          if (v === 0) {
+            shapes[row + y] = 0;
+          } else {
+            const rs = (v >>> ROLE_SHIFT) & 0xff;
+            shapes[row + y] = ROLE_SHAPE_DENSITY[rs]!;
+            roleMask |= 1 << (rs & ROLE_MASK);
+          }
+        }
       }
     }
   }
+  n.roleMask = roleMask;
 }
 
 /**

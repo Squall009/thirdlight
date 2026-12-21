@@ -183,9 +183,20 @@ export function fillLevel(role: number, shape: number): number {
   return shape !== SHAPE_EMPTY && isIntegrityRole(role) ? SHAPE_FULL : shape;
 }
 
+/**
+ * Density 0 … 255 indexed by `(shape << ROLE_BITS) | role`, matching the low
+ * byte of `v >>> ROLE_SHIFT` in a packed voxel value.
+ */
+export const ROLE_SHAPE_DENSITY = new Uint8Array(256);
+for (let r = 0; r < ROLE_SLOTS; r++) {
+  for (let s = 0; s <= SHAPE_FULL; s++) {
+    ROLE_SHAPE_DENSITY[(s << ROLE_BITS) | r] = shapeDensity(fillLevel(r, s));
+  }
+}
+
 /** A value's density for the consumers ({@link fillLevel} on the {@link DENSITY_FULL} scale). */
 export function valueDensity(v: number): number {
-  return shapeDensity(fillLevel(valueRole(v), valueShape(v)));
+  return ROLE_SHAPE_DENSITY[(v >>> ROLE_SHIFT) & 0xff]!;
 }
 
 /**

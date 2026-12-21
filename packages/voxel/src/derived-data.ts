@@ -63,7 +63,7 @@ import { BRICK_EDGE } from './brick-layout';
 import { baseCreaseRule, baseSurface } from './base-surface';
 import { detailInstances, levelDrawsPieces, SURFACE_ISO, type InstanceList, type SurfaceBuffer } from './derived-mesh';
 import { collisionForms } from './collision-pass';
-import { cellPieces, NO_PIECES, type DerivePieces, type PieceInputs } from './derive-pieces';
+import { cellPiecesRunner, NO_PIECES, type DerivePieces, type PieceInputs } from './derive-pieces';
 import { integrityCoverage } from './damage-stages';
 import { crackStrengthOf, type PieceTable } from './piece-table';
 import { damagedIntegrity, valueRole } from './record';
@@ -78,7 +78,7 @@ import { appendSurface, roofSurface } from './roof-mesher';
 import { classifyRoofs } from './roof-words';
 import { terrainSurface } from './terrain-mesher';
 import { appendRelief, checkReliefOptions, groundCreaseRule, markGroundNearBodies, reliefBytes, reliefTransfer, roofCreaseRule, subdivideSurface, type ReliefOptions, type ReliefPart } from './relief-mesh';
-import { threadProfiler, utf8Encode } from '@thirdlight/shared';
+import { crc32U32LE, crc32Update, threadProfiler, utf8Encode } from '@thirdlight/shared';
 import { openRegionsArrays, openRegionsBytes, openRegionsOf, solidRegions, type OpenRegionsOut } from './open-regions';
 
 /** The open-region labelling of a derive (open-regions.ts), as a span of the thread it runs on (a job worker's). */
@@ -973,11 +973,16 @@ export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: 
   const pieced = levelDrawsPieces(level);
   const { ground, roofs, crackOf, ramps } = groundAndRamps(n, rules, classes, table, pieced);
   const base = appendSurface(baseSurface(n, classes, forms, !pieced, roofs, crackOf), ramps);
-  let edges = edgeScratches.get(classes.length);
-  if (edges === undefined) edgeScratches.set(classes.length, (edges = createEdgeMasks(n)));
-  if (pieced) evaluateEdges(n, rules, level, edges, table);
-  const inputs: PieceInputs = { n, forms, pieces, level, roofs, edges, catalogue: rules.catalogue };
-  const instances = pieced ? detailInstances(n, (i, x, y, z, cell, emit) => cellPieces(inputs, i, x, y, z, cell, emit)) : { count: 0, data: new Uint8Array(0) };
+  let instances: InstanceList;
+  if (pieced && table !== null && rules.catalogue !== undefined) {
+    let edges = edgeScratches.get(classes.length);
+    if (edges === undefined) edgeScratches.set(classes.length, (edges = createEdgeMasks(n)));
+    evaluateEdges(n, rules, level, edges, table);
+    const inputs: PieceInputs = { n, forms, pieces, level, roofs, edges, catalogue: rules.catalogue };
+    instances = detailInstances(n, cellPiecesRunner(inputs));
+  } else {
+    instances = { count: 0, data: new Uint8Array(0) };
+  }
   const t2 = performance.now();
   // Natural ground has no creases of its own: the relief keeps only those near bodies.
   const reliefPart = relief === null || !pieced ? undefined : reliefOf(n, classes, forms, roofs, crackOf, ground, new Uint8Array(ground.vertexCount), ramps, relief);
@@ -1088,6 +1093,17 @@ function regionFlags(r: OpenRegionsOut | null | undefined): number[] {
   return [r.count, r.labels === null ? 0 : r.labels.BYTES_PER_ELEMENT, r.sky === null ? 0 : 1, r.skyUniform, r.connect];
 }
 
+const rulesIdBytes = new Map<string, Uint8Array>();
+
+function encodedRulesId(id: string): Uint8Array {
+  let bytes = rulesIdBytes.get(id);
+  if (bytes === undefined) {
+    bytes = utf8Encode(id);
+    rulesIdBytes.set(id, bytes);
+  }
+  return bytes;
+}
+
 /**
  * Canonical bytes of a derived chunk (little-endian): the header (format
  * version, edge, rules id, version and radius, the flags) then every array
@@ -1096,7 +1112,7 @@ function regionFlags(r: OpenRegionsOut | null | undefined): number[] {
  * of the same surfaces, so a derive with it gives the bytes of one without.
  */
 export function encodeDerived(d: DerivedData): Uint8Array {
-  const id = utf8Encode(d.rules.id);
+  const id = encodedRulesId(d.rules.id);
   const arrays = arraysOf(d);
   // The undrawn boxes' count is written negative, so it never reads as the light's flag before it.
   const flags = [d.v, d.edge, d.rules.version, d.rules.radius, d.occupancy.flag, d.light.uniform + 1, d.collision.fullBoxes, d.nav.blocking, d.ground.vertexCount, d.base.vertexCount, d.instances.count, d.shader.side, d.occupancy.mask === null ? 0 : 1, d.light.full === null ? 0 : 1, d.nav.blocks === null ? 0 : 1, d.shader.width, d.level, d.collision.ramps.vertexCount, ...regionFlags(d.regions), ...(d.light.undrawn === undefined ? [] : [1]), ...(d.collision.undrawnBoxes === undefined ? [] : [-d.collision.undrawnBoxes])];
@@ -1120,4 +1136,49 @@ export function encodeDerived(d: DerivedData): Uint8Array {
     o += a.byteLength;
   }
   return out;
+}
+
+/** CRC-32 of {@link encodeDerived} without allocating the concatenated byte buffer. */
+export function hashDerived(d: DerivedData): number {
+  const id = encodedRulesId(d.rules.id);
+  let c = 0xffffffff;
+  c = crc32U32LE(c, id.length);
+  c = crc32Update(c, id);
+  c = crc32U32LE(c, d.v | 0);
+  c = crc32U32LE(c, d.edge | 0);
+  c = crc32U32LE(c, d.rules.version | 0);
+  c = crc32U32LE(c, d.rules.radius | 0);
+  c = crc32U32LE(c, d.occupancy.flag | 0);
+  c = crc32U32LE(c, (d.light.uniform + 1) | 0);
+  c = crc32U32LE(c, d.collision.fullBoxes | 0);
+  c = crc32U32LE(c, d.nav.blocking | 0);
+  c = crc32U32LE(c, d.ground.vertexCount | 0);
+  c = crc32U32LE(c, d.base.vertexCount | 0);
+  c = crc32U32LE(c, d.instances.count | 0);
+  c = crc32U32LE(c, d.shader.side | 0);
+  c = crc32U32LE(c, d.occupancy.mask === null ? 0 : 1);
+  c = crc32U32LE(c, d.light.full === null ? 0 : 1);
+  c = crc32U32LE(c, d.nav.blocks === null ? 0 : 1);
+  c = crc32U32LE(c, d.shader.width | 0);
+  c = crc32U32LE(c, d.level | 0);
+  c = crc32U32LE(c, d.collision.ramps.vertexCount | 0);
+  const r = d.regions;
+  if (r == null) {
+    c = crc32U32LE(c, -1);
+  } else {
+    c = crc32U32LE(c, r.count | 0);
+    c = crc32U32LE(c, r.labels === null ? 0 : r.labels.BYTES_PER_ELEMENT);
+    c = crc32U32LE(c, r.sky === null ? 0 : 1);
+    c = crc32U32LE(c, r.skyUniform | 0);
+    c = crc32U32LE(c, r.connect | 0);
+  }
+  if (d.light.undrawn !== undefined) c = crc32U32LE(c, 1);
+  if (d.collision.undrawnBoxes !== undefined) c = crc32U32LE(c, (-d.collision.undrawnBoxes) | 0);
+  const arrays = arraysOf(d);
+  for (let i = 0; i < arrays.length; i++) {
+    const a = arrays[i]!;
+    c = crc32U32LE(c, a.byteLength);
+    c = crc32Update(c, new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
+  }
+  return (c ^ 0xffffffff) >>> 0;
 }

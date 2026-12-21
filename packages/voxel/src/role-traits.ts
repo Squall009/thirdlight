@@ -80,6 +80,13 @@ export function roleLookup(pick: (t: RoleTraits) => boolean, table: readonly Rol
   return out;
 }
 
+/** Bitmask over the role field: bit `r` is set where `pick(table[r])` holds. */
+export function roleBitmask(pick: (t: RoleTraits) => boolean, table: readonly RoleTraits[] = ROLE_TRAITS): number {
+  let mask = 0;
+  for (let r = 0; r < ROLE_SLOTS; r++) if (pick(table[r]!)) mask |= 1 << r;
+  return mask;
+}
+
 /** The roles (ascending) whose rows `pick` holds for. */
 export function rolesWhere(pick: (t: RoleTraits) => boolean, table: readonly RoleTraits[] = ROLE_TRAITS): number[] {
   const out: number[] = [];

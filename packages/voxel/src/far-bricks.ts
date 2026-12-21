@@ -174,19 +174,32 @@ function lowerEnvelope(f: Float64Array, n: number, out: Float64Array, v: Int32Ar
   }
 }
 
+function farBrickSampleAt(samples: Uint8Array, block: number, px: number, py: number, pz: number): number {
+  const S = DISTANCE_BRICK_SIDE;
+  const C = DISTANCE_BRICK_CELLS;
+  const o = block * DISTANCE_BRICK_SAMPLES;
+  const qx = px < 0 ? 0 : px > C ? C : px;
+  const qy = py < 0 ? 0 : py > C ? C : py;
+  const qz = pz < 0 ? 0 : pz > C ? C : pz;
+  const ix = qx >= C ? C - 1 : Math.floor(qx);
+  const iy = qy >= C ? C - 1 : Math.floor(qy);
+  const iz = qz >= C ? C - 1 : Math.floor(qz);
+  const fx = qx - ix;
+  const fy = qy - iy;
+  const fz = qz - iz;
+  const i = o + (iz * S + iy) * S + ix;
+  const a = samples[i]! + (samples[i + 1]! - samples[i]!) * fx;
+  const b = samples[i + S]! + (samples[i + S + 1]! - samples[i + S]!) * fx;
+  const c = samples[i + S * S]! + (samples[i + S * S + 1]! - samples[i + S * S]!) * fx;
+  const d = samples[i + S * S + S]! + (samples[i + S * S + S + 1]! - samples[i + S * S + S]!) * fx;
+  const ab = a + (b - a) * fy;
+  const cd = c + (d - c) * fy;
+  return distanceOfSample(ab + (cd - ab) * fz, DISTANCE_BRICK_BAND_VOXELS);
+}
+
 /** The trilinear distance (cells) at a point of a sample block (brick cells 0–8 an axis), as the GPU's filtered read. */
 export function farBrickSample(samples: Uint8Array, block: number, p: readonly number[]): number {
-  const S = DISTANCE_BRICK_SIDE;
-  const o = block * DISTANCE_BRICK_SAMPLES;
-  const q = [0, 1, 2].map((a) => Math.min(DISTANCE_BRICK_CELLS, Math.max(0, p[a]!)));
-  const i = q.map((c) => Math.min(DISTANCE_BRICK_CELLS - 1, Math.floor(c)));
-  const f = q.map((c, a) => c - i[a]!);
-  let sum = 0;
-  for (let dz = 0; dz <= 1; dz++) for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 1; dx++) {
-    const w = (dx ? f[0]! : 1 - f[0]!) * (dy ? f[1]! : 1 - f[1]!) * (dz ? f[2]! : 1 - f[2]!);
-    sum += w * samples[o + ((i[2]! + dz) * S + i[1]! + dy) * S + i[0]! + dx]!;
-  }
-  return distanceOfSample(sum, DISTANCE_BRICK_BAND_VOXELS);
+  return farBrickSampleAt(samples, block, p[0]!, p[1]!, p[2]!);
 }
 
 /**
@@ -196,18 +209,30 @@ export function farBrickSample(samples: Uint8Array, block: number, p: readonly n
  */
 export function farBricksInside(b: FarBricks, p: readonly number[]): boolean {
   const C = DISTANCE_BRICK_CELLS;
-  const i = [0, 1, 2].map((a) => Math.min(b.side - 1, Math.max(0, Math.floor(p[a]! / C))));
-  const brick = b.bricks[i[0]! + b.side * (i[1]! + b.side * i[2]!)]!;
+  const max = b.side - 1;
+  const px = p[0]!;
+  const py = p[1]!;
+  const pz = p[2]!;
+  const ix = Math.min(max, Math.max(0, Math.floor(px / C)));
+  const iy = Math.min(max, Math.max(0, Math.floor(py / C)));
+  const iz = Math.min(max, Math.max(0, Math.floor(pz / C)));
+  const brick = b.bricks[ix + b.side * (iy + b.side * iz)]!;
   if (brick === DISTANCE_BRICK_INSIDE) return true;
   if (brick < 0) return false;
-  return farBrickSample(b.samples, brick, [p[0]! - i[0]! * C, p[1]! - i[1]! * C, p[2]! - i[2]! * C]) < 0;
+  return farBrickSampleAt(b.samples, brick, px - ix * C, py - iy * C, pz - iz * C) < 0;
 }
 
 /** The field the draw marches at a point of a brick (cells): the block's distance, and past the brick's box its skirt's. */
 export function farBrickField(samples: Uint8Array, block: number, p: readonly number[]): number {
-  const q = [0, 1, 2].map((a) => Math.min(DISTANCE_BRICK_CELLS, Math.max(0, p[a]!)));
-  const out = Math.hypot(p[0]! - q[0]!, p[1]! - q[1]!, p[2]! - q[2]!);
-  return farBrickSample(samples, block, q) + FAR_BRICK_SKIRT_SLOPE * out;
+  const C = DISTANCE_BRICK_CELLS;
+  const px = p[0]!;
+  const py = p[1]!;
+  const pz = p[2]!;
+  const qx = px < 0 ? 0 : px > C ? C : px;
+  const qy = py < 0 ? 0 : py > C ? C : py;
+  const qz = pz < 0 ? 0 : pz > C ? C : pz;
+  const out = Math.hypot(px - qx, py - qy, pz - qz);
+  return farBrickSampleAt(samples, block, qx, qy, qz) + FAR_BRICK_SKIRT_SLOPE * out;
 }
 
 /** One brick's march over a box of its cells (`lo`–`hi`, the draw's marched box) from where the ray enters it: where it hits (cells along the unit direction from the origin) and the steps taken; null: it leaves the box (or runs out of steps) first. */

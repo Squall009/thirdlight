@@ -104,7 +104,7 @@ import { bankTops, LIQUID_BANK } from './derived-liquid-bank';
 import { LIQUID_JOIN, LiquidSurface } from './derived-liquid-smooth';
 import { LIQUID_CLOSED, LIQUID_GROUND, LIQUID_OPEN, liquidCellKind } from './liquid-kind';
 import { DENSITY_FULL, MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT, SHAPE_FULL, SHAPE_SHIFT } from './record';
-import { isFillRole, isLiquidRole } from './role-traits';
+import { isFillRole, isLiquidRole, roleBitmask } from './role-traits';
 import { cornerFlow, fallFlow, type FlowCells, type FlowField } from './water/flow';
 
 
@@ -178,13 +178,17 @@ const kindOf = liquidCellKind;
  * is liquid: a unit with none of its own may still carry a neighbour's
  * surface under its bank (derived-liquid-bank.ts).
  */
+const LIQUID_ROLE_MASK = roleBitmask((t) => t.medium === 'liquid');
+
 function reachesLiquid(n: Neighbourhood): boolean {
+  if (n.roleMask !== undefined && (n.roleMask & LIQUID_ROLE_MASK) === 0) return false;
   const { edge: e, pad: p, side: s, values } = n;
   const r = Math.min(p, LIQUID_REACH_CELLS);
   for (let x = -r; x < e + r; x++) for (let z = -r; z < e + r; z++) {
     const row = ((x + p) * s + (z + p)) * s + p;
     for (let y = -r; y < e + r; y++) {
       const v = values[row + y]!;
+      if (v === 0) continue;
       if (isLiquidRole((v >>> ROLE_SHIFT) & ROLE_MASK) && (v & MATERIAL_ID_MAX) !== 0 && ((v >>> SHAPE_SHIFT) & SHAPE_FULL) !== 0) return true;
     }
   }

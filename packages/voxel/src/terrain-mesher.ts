@@ -53,7 +53,7 @@
 import type { Neighbourhood } from './assembly';
 import { POSITION_STEPS_PER_CELL, snorm8, SURFACE_ISO, SURFACE_VERTEX_BYTES, type SurfaceBuffer } from './derived-mesh';
 import { DENSITY_FULL, ROLE_MASK, ROLE_SHIFT } from './record';
-import { FILL_ROLE, openRolesAt } from './role-traits';
+import { FILL_ROLE, openRolesAt, roleBitmask } from './role-traits';
 import { placeSoft, SOFT_REACH, softField, softNormal } from './terrain-soft';
 
 /** Cells above and below a dual cube's two sample layers that its column-lattice height reads. */
@@ -196,6 +196,8 @@ function inside(cell: number, f: number): number {
   return (cell + 1) * STEPS + HALF + Math.max(1, Math.min(STEPS - 1, Math.round(f * STEPS)));
 }
 
+const FILL_ROLE_MASK = roleBitmask((t) => t.shape === 'fill');
+
 /**
  * The ground surface of a job's chunk (or section) from its neighbourhood
  * (pad at least {@link TERRAIN_MESHER_REACH} and the soft fit's reach).
@@ -207,6 +209,7 @@ export function terrainSurface(n: Neighbourhood): SurfaceBuffer {
   if (p < Math.max(R, O)) throw new RangeError(`terrain mesher: pad ${p}, it reads ${Math.max(R, O)} cells past the chunk`);
   vertexCount = 0;
   triLen = 0;
+  if (n.roleMask !== undefined && (n.roleMask & FILL_ROLE_MASK) === 0) return buildSurface();
   // The field: columns x, z in −O … e + O − 1 (the samples −1 … e and the soft fit's reach past them; the lattice
   // normals read one past the samples), cells y in −R … e + R − 1; index ((x + O) · m + z + O) · ny + y + R.
   const m = e + 2 * O;
@@ -234,16 +237,35 @@ export function terrainSurface(n: Neighbourhood): SurfaceBuffer {
   const vals = new Int32Array(n.values.buffer, n.values.byteOffset, n.values.length);
   const shapes = n.shapes;
   let inside0 = 0;
+  const kLo = R - 1;
+  const kHi = R + e;
   for (let cx = 0; cx < m; cx++) for (let cz = 0; cz < m; cz++) {
     const src = ((cx - O + p) * s + (cz - O + p)) * s + (p - R);
     const dst = (cx * m + cz) * ny;
-    const sample = cx >= O - 1 && cx <= e + O && cz >= O - 1 && cz <= e + O;
-    for (let k = 0; k < ny; k++) {
-      const role = (vals[src + k]! >> ROLE_SHIFT) & ROLE_MASK;
-      const d = FILL_ROLE[role] === 1 ? shapes[src + k]! : 0;
-      F[dst + k] = d;
-      if (FILL_ROLE[role] === 0 && open[role] === 0) built++;
-      if (sample && d >= SURFACE_ISO && k >= R - 1 && k <= R + e) inside0++;
+    if (cx >= O - 1 && cx <= e + O && cz >= O - 1 && cz <= e + O) {
+      for (let k = 0; k < ny; k++) {
+        const v = vals[src + k]!;
+        if (v === 0) {
+          F[dst + k] = 0;
+          continue;
+        }
+        const role = (v >> ROLE_SHIFT) & ROLE_MASK;
+        const d = FILL_ROLE[role] === 1 ? shapes[src + k]! : 0;
+        F[dst + k] = d;
+        if (FILL_ROLE[role] === 0 && open[role] === 0) built++;
+        if (d >= SURFACE_ISO && k >= kLo && k <= kHi) inside0++;
+      }
+    } else {
+      for (let k = 0; k < ny; k++) {
+        const v = vals[src + k]!;
+        if (v === 0) {
+          F[dst + k] = 0;
+          continue;
+        }
+        const role = (v >> ROLE_SHIFT) & ROLE_MASK;
+        F[dst + k] = FILL_ROLE[role] === 1 ? shapes[src + k]! : 0;
+        if (FILL_ROLE[role] === 0 && open[role] === 0) built++;
+      }
     }
   }
   // All outside or all inside over the samples −1 … e: no sample edge changes sign.

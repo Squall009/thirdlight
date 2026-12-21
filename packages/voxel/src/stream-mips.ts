@@ -736,9 +736,12 @@ export class StreamMips {
 
   /** Whether a node's work belongs to an open edit (it, or a node above it whose cells it feeds, swaps with one). */
   private urgent(m: MipNode): boolean {
+    const g = this.host.grid;
     for (let l = m.level; l <= this.maxLevel; l++) {
       const s = l - m.level;
-      const n = this.levels[l]!.get(chunkKey(this.host.grid, m.nx >> s, m.ny >> s, m.nz >> s));
+      const k = chunkKeyOrNone(g, m.nx >> s, m.ny >> s, m.nz >> s);
+      if (k < 0) continue;
+      const n = this.levels[l]!.get(k);
       if (n === undefined) continue;
       if (n.edited || (n.group !== null && n.group.open)) return true;
     }
@@ -786,7 +789,7 @@ export class StreamMips {
     const cl = m.level - 1;
     if (cl === 0) {
       const coming = this.host.coming;
-      if (coming === undefined || this.urgent(m)) return true;
+      if (coming === undefined) return true;
       const bx = m.nx * 2;
       const by = m.ny * 2;
       const bz = m.nz * 2;
@@ -794,7 +797,7 @@ export class StreamMips {
         const cx = bx + (o & 1);
         const cy = by + ((o >> 1) & 1);
         const cz = bz + ((o >> 2) & 1);
-        if (this.inWorld(0, cx, cy, cz) && !this.host.isResident(cx, cy, cz) && coming(cx, cy, cz)) return false;
+        if (this.inWorld(0, cx, cy, cz) && !this.host.isResident(cx, cy, cz) && coming(cx, cy, cz)) return this.urgent(m);
       }
       return true;
     }

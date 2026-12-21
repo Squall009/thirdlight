@@ -70,6 +70,61 @@ export interface PieceInputs {
 }
 
 /**
+ * Returns a per-cell callback for `detailInstances` with finders, inputs, and
+ * the piece emitter hoisted once per derive unit.
+ */
+export function cellPiecesRunner(p: PieceInputs): (i: number, x: number, y: number, z: number, cell: CellPiece, emit: () => void) => void {
+  const table = p.pieces.table;
+  const catalogue = p.catalogue;
+  if (table === null || catalogue === undefined) return () => {};
+  const finders = tableFinders(catalogue);
+  const f: CaseFinderInputs = { n: p.n, forms: p.forms, table, roofs: p.roofs, edges: p.edges };
+  const vals = p.n.values;
+  const forms = p.forms;
+  const ox = p.pieces.origin[0];
+  const oy = p.pieces.origin[1];
+  const oz = p.pieces.origin[2];
+  const lvl = p.level;
+  let curI = 0;
+  let curX = 0;
+  let curY = 0;
+  let curZ = 0;
+  let curMat = 0;
+  let curCell!: CellPiece;
+  let curEmit!: () => void;
+  const put = (caseIndex: number, yaw: number, place: number, flags: number, mirror = false, dressing = SELF_BLOCK, scatter = 0): void => {
+    if (caseIndex < 0) return;
+    const block = dressing & ((1 << DRESSING_FLUSH_SHIFT) - 1);
+    const m = block === SELF_BLOCK ? curMat : vals[blockNeighbour(p.n, curI, block)]! & MATERIAL_ID_MAX;
+    const piece = tablePiece(table, m, caseIndex);
+    if (piece === NO_PIECE) return;
+    curCell.piece = piece;
+    curCell.turns = yaw;
+    curCell.place = place;
+    curCell.flags = flags;
+    curCell.variant = pieceVariant(table, m, piece, lvl, ox + curX, oy + curY, oz + curZ, ((caseIndex << 4) | (place << 2) | yaw) + (scatter << 20)) | (mirror ? PIECE_VARIANT_MIRROR : 0);
+    curCell.dressing = dressingWord(block, dressing >>> DRESSING_FLUSH_SHIFT, scatter);
+    curEmit();
+  };
+  return (i, x, y, z, cell, emit) => {
+    const v = vals[i]!;
+    const mat = v & MATERIAL_ID_MAX;
+    if (mat === 0 || forms[i] === FORM_HOLE) return;
+    curI = i;
+    curX = x;
+    curY = y;
+    curZ = z;
+    curMat = mat;
+    curCell = cell;
+    curEmit = emit;
+    for (let k = 0; k < finders.length; k++) {
+      const entry = finders[k]!;
+      if (entry.finder.run(f, i, entry.cases, put)) return;
+    }
+  };
+}
+
+/**
  * Every piece padded cell `i` (local x, y, z) owns, each written into
  * `cell` and listed by `emit` (see the file comment for which and in what
  * order: its edges and corners in slot order, its roof edges, its damage

@@ -103,15 +103,16 @@ const DAMAGE: CaseFinder = {
     if (formBaseOf(form) !== FORM_BASE.keep || formShapeOf(form) !== FORM_SHAPE.box) return false;
     const s = f.n.side;
     const v = f.n.values[i]!;
-    for (const [dx, dy, dz, yaw, place] of FACE_DIRS) {
-      const j = i + (dx * s + dz) * s + dy;
+    for (let d = 0; d < FACE_DIRS.length; d++) {
+      const dir = FACE_DIRS[d]!;
+      const j = i + (dir[0] * s + dir[2]) * s + dir[1];
       if (f.forms[j] !== FORM_HOLE) continue;
       // The hole's stage is its own kit's; how many pieces the face carries is the face's kit's.
       const stage = damageStageOf(f.table, f.n.values[j]!);
       const caseIndex = stage >= 2 ? (cases[stage - 2] ?? -1) : -1;
       if (caseIndex < 0) continue;
       const count = cellDamageStages(f.table, v).pieces[stage]!;
-      for (let k = 0; k < count; k++) put(caseIndex, yaw, place, 0, false, SELF_BLOCK, k);
+      for (let k = 0; k < count; k++) put(caseIndex, dir[3], dir[4], 0, false, SELF_BLOCK, k);
     }
     return false;
   },
@@ -139,13 +140,13 @@ const SEAMS: CaseFinder = {
     const s = n.side;
     const kit = f.table.materialKit;
     for (let yaw = 0; yaw < 4; yaw++) {
-      const [fx, fz, tx, tz] = SEAM_YAWS[yaw]!;
-      const face = (fx * s + fz) * s;
+      const dir = SEAM_YAWS[yaw]!;
+      const face = (dir[0] * s + dir[1]) * s;
       if (!seamFaceOpen(vals[i + face]!, shapes[i + face]!)) continue;
       for (let k = 0; k < 2; k++) {
         const caseIndex = cases[k]!;
         if (caseIndex < 0) continue;
-        const j = i + (k === 0 ? 1 : (tx * s + tz) * s);
+        const j = i + (k === 0 ? 1 : (dir[2] * s + dir[3]) * s);
         const b = vals[j]!;
         if (!seamSides(a, da, b, shapes[j]!) || f.forms[j] === FORM_HOLE || f.roofs[j] !== 0) continue;
         if (!seamFaceOpen(vals[j + face]!, shapes[j + face]!)) continue;

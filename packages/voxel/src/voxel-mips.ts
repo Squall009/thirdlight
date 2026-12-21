@@ -658,6 +658,7 @@ function closeNarrowOpenings(grid: ChunkGrid, children: ReadonlyArray<DenseChunk
 }
 
 const solidRole = (r: number): boolean => OPEN_ROLE[r] !== 1;
+const downsampleCells = new Int32Array(8);
 
 /**
  * Downsamples 8 children (octant order; null = all air) into `out`, a node
@@ -669,176 +670,214 @@ export function downsampleMip(grid: ChunkGrid, given: ReadonlyArray<DenseChunk |
   const children = closeNarrowOpenings(grid, given);
   const e = grid.edge;
   const h = e >> 1;
-  const cells = new Int32Array(8);
+  const shift = grid.shift;
+  const strideZ = 1 << shift;
+  const strideX = strideZ << shift;
+  const cells = downsampleCells;
+  const outMat = out.material;
+  const outRole = out.role;
+  const outShape = out.shape;
+  const outWet = out.wetness;
   let any = false;
   let roofs = false;
-  const air = (pi: number): void => {
-    out.material[pi] = MATERIAL_AIR;
-    out.role[pi] = VOXEL_ROLE.air;
-    out.shape[pi] = SHAPE_EMPTY;
-    out.wetness[pi] = 0;
-  };
   sameParent.clear();
   for (let o = 0; o < 8; o++) {
     const child = children[o] ?? null;
     const ox = (o & 1) * h;
     const oy = ((o >> 1) & 1) * h;
     const oz = ((o >> 2) & 1) * h;
-    const { material, role: roles, shape: shapes, wetness } = child ?? out;
-    for (let x = 0; x < h; x++) for (let z = 0; z < h; z++) for (let y = 0; y < h; y++) {
-      const pi = localIndex(grid, ox + x, oy + y, oz + z);
-      if (child === null) {
-        air(pi);
-        continue;
+    if (child === null) {
+      for (let x = 0; x < h; x++) for (let z = 0; z < h; z++) {
+        const row = ((((ox + x) << shift) | (oz + z)) << shift) + oy;
+        outMat.fill(MATERIAL_AIR, row, row + h);
+        outRole.fill(0, row, row + h);
+        outShape.fill(SHAPE_EMPTY, row, row + h);
+        outWet.fill(0, row, row + h);
       }
-      for (let c = 0; c < 8; c++) cells[c] = localIndex(grid, 2 * x + (c & 1), 2 * y + ((c >> 1) & 1), 2 * z + ((c >> 2) & 1));
-      // Most parents cover one voxel 8 times (sky, rock): air stays air, a whole-cell solid stays itself.
-      const c0 = cells[0]!;
-      const m0 = material[c0]!;
-      let same = true;
-      for (let c = 1; c < 8 && same; c++) {
-        const ci = cells[c]!;
-        same = material[ci] === m0 && (m0 === MATERIAL_AIR || (roles[ci] === roles[c0] && shapes[ci] === shapes[c0] && wetness[ci] === wetness[c0]));
-      }
-      if (same && m0 === MATERIAL_AIR) {
-        air(pi);
-        continue;
-      }
-      if (same && isRoofRole(roles[c0]!)) roofs = true;
-      if (same && fillLevel(roles[c0]!, shapes[c0]!) === SHAPE_FULL && SOLID_PRIORITY[roles[c0]!] === 1) {
-        out.material[pi] = m0;
-        out.role[pi] = roles[c0]!;
-        out.shape[pi] = SHAPE_FULL;
-        out.wetness[pi] = wetness[c0]!;
-        any = true;
-        continue;
-      }
-      const sameKey = same ? recordValue(m0, roles[c0]!, shapes[c0]!, wetness[c0]!) : -1;
-      if (same) {
-        const had = sameParent.get(sameKey);
-        if (had !== undefined) {
-          const v = Math.floor(had / 2);
-          out.material[pi] = valueMaterial(v);
-          out.role[pi] = valueRole(v);
-          out.shape[pi] = valueShape(v);
-          out.wetness[pi] = valueWetness(v);
-          if (had % 2 === 1) any = true;
+      continue;
+    }
+    const material = child.material;
+    const roles = child.role;
+    const shapes = child.shape;
+    const wetness = child.wetness;
+    for (let x = 0; x < h; x++) for (let z = 0; z < h; z++) {
+      const outXZ = (((ox + x) << shift) | (oz + z)) << shift;
+      const baseXZ = (((2 * x) << shift) | (2 * z)) << shift;
+      for (let y = 0; y < h; y++) {
+        const pi = outXZ + oy + y;
+        const c0 = baseXZ + 2 * y;
+        const c1 = c0 + strideX;
+        const c2 = c0 + 1;
+        const c3 = c1 + 1;
+        const c4 = c0 + strideZ;
+        const c5 = c4 + strideX;
+        const c6 = c4 + 1;
+        const c7 = c5 + 1;
+        const m0 = material[c0]!;
+        if ((m0 | material[c1]! | material[c2]! | material[c3]! | material[c4]! | material[c5]! | material[c6]! | material[c7]!) === 0) {
+          outMat[pi] = MATERIAL_AIR;
+          outRole[pi] = VOXEL_ROLE.air;
+          outShape[pi] = SHAPE_EMPTY;
+          outWet[pi] = 0;
           continue;
         }
-      }
-      roleFill.fill(0);
-      roleCells.fill(0);
-      let bodies = 0;
-      for (let c = 0; c < 8; c++) {
-        const ci = cells[c]!;
-        if (material[ci] === MATERIAL_AIR) continue;
-        const r = roles[ci]!;
-        roleFill[r]! += fillLevel(r, shapes[ci]!);
-        if (WHOLE_CELL[r] === 1 && shapes[ci] !== SHAPE_EMPTY) {
-          roleCells[r]!++;
-          bodies++;
+        const r0 = roles[c0]!;
+        const s0 = shapes[c0]!;
+        const w0 = wetness[c0]!;
+        // Most non-air parents cover one voxel 8 times (rock, deep ground): a whole-cell solid stays itself.
+        const same =
+          m0 !== MATERIAL_AIR &&
+          material[c1] === m0 && material[c2] === m0 && material[c3] === m0 && material[c4] === m0 && material[c5] === m0 && material[c6] === m0 && material[c7] === m0 &&
+          roles[c1] === r0 && roles[c2] === r0 && roles[c3] === r0 && roles[c4] === r0 && roles[c5] === r0 && roles[c6] === r0 && roles[c7] === r0 &&
+          shapes[c1] === s0 && shapes[c2] === s0 && shapes[c3] === s0 && shapes[c4] === s0 && shapes[c5] === s0 && shapes[c6] === s0 && shapes[c7] === s0 &&
+          wetness[c1] === w0 && wetness[c2] === w0 && wetness[c3] === w0 && wetness[c4] === w0 && wetness[c5] === w0 && wetness[c6] === w0 && wetness[c7] === w0;
+        if (same && isRoofRole(r0)) roofs = true;
+        if (same && fillLevel(r0, s0) === SHAPE_FULL && SOLID_PRIORITY[r0] === 1) {
+          outMat[pi] = m0;
+          outRole[pi] = r0;
+          outShape[pi] = SHAPE_FULL;
+          outWet[pi] = w0;
+          any = true;
+          continue;
         }
-      }
-      if (roleCells[VOXEL_ROLE.roof]! > 0) roofs = true;
-      let solid = 0;
-      for (const r of MIP_ROLE_PRIORITY) solid += roleFill[r]!;
-      let held = bodies >= HALF_PARENT_CELLS;
-      if (!held && bodies >= MIP_SHEET_CELLS) {
-        let sheets = 0;
-        for (let c = 0; c < 8 && !held; c++) {
-          const bx = ox * 2 + 2 * x + (c & 1), by = oy * 2 + 2 * y + ((c >> 1) & 1), bz = oz * 2 + 2 * z + ((c >> 2) & 1);
-          if (bodyAt(grid, children, bx, by, bz) && sheetAt(grid, children, bx, by, bz)) held = ++sheets >= MIP_SHEET_CELLS;
-        }
-      }
-      // The first body role that holds the parent: a whole-cell body by its cells, one drawn from its fill with any.
-      let role = -1;
-      for (const r of MIP_ROLE_PRIORITY) {
-        if (WHOLE_CELL[r] !== 1 ? roleFill[r] === 0 : !held || roleCells[r] === 0) continue;
-        role = r;
-        break;
-      }
-      let shape = role < 0 ? 0 : Math.round(solid / 8);
-      let counts = solidRole;
-      // No other body holds it: a body drawn only far with the mean coverage of the 8 (at least one step while any
-      // cell has cover). One under the hold share is not drawn, so a medium or an opening of the 8 takes it first.
-      let farRole = -1;
-      let farShape = 0;
-      if (shape === 0) {
-        for (const r of MIP_FAR_ROLES) {
-          let sum = 0;
-          for (let c = 0; c < 8; c++) if (roles[cells[c]!] === r && material[cells[c]!] !== MATERIAL_AIR) sum += shapes[cells[c]!]!;
-          if (sum === 0) continue;
-          farRole = r;
-          farShape = Math.max(1, Math.round(sum / 8));
-          break;
-        }
-        if (farShape >= MIP_FAR_HOLD_SHAPE) {
-          role = farRole;
-          shape = farShape;
-          counts = (x: number): boolean => x === farRole;
-        }
-      }
-      if (shape === 0) {
-        // No body holds it: the first open role that does, a medium by its share, an opening by any cell of it.
-        let opening = -1;
-        for (const m of MIP_OPEN_ROLES) {
-          if (GAP_ROLE[m] === 1) {
-            for (let c = 0; c < 8 && opening < 0; c++) if (roles[cells[c]!] === m && material[cells[c]!] !== MATERIAL_AIR) opening = cells[c]!;
-            if (opening >= 0) break;
+        const sameKey = same ? recordValue(m0, r0, s0, w0) : -1;
+        if (same) {
+          const had = sameParent.get(sameKey);
+          if (had !== undefined) {
+            const v = Math.floor(had / 2);
+            outMat[pi] = valueMaterial(v);
+            outRole[pi] = valueRole(v);
+            outShape[pi] = valueShape(v);
+            outWet[pi] = valueWetness(v);
+            if (had % 2 === 1) any = true;
             continue;
           }
-          const share = Math.round(roleFill[m]! / 8);
-          if (share === 0) continue;
-          shape = share;
-          role = m;
-          counts = (r: number): boolean => r === m;
+        }
+        cells[0] = c0;
+        cells[1] = c1;
+        cells[2] = c2;
+        cells[3] = c3;
+        cells[4] = c4;
+        cells[5] = c5;
+        cells[6] = c6;
+        cells[7] = c7;
+        roleFill.fill(0);
+        roleCells.fill(0);
+        let bodies = 0;
+        for (let c = 0; c < 8; c++) {
+          const ci = cells[c]!;
+          if (material[ci] === MATERIAL_AIR) continue;
+          const r = roles[ci]!;
+          roleFill[r]! += fillLevel(r, shapes[ci]!);
+          if (WHOLE_CELL[r] === 1 && shapes[ci] !== SHAPE_EMPTY) {
+            roleCells[r]!++;
+            bodies++;
+          }
+        }
+        if (roleCells[VOXEL_ROLE.roof]! > 0) roofs = true;
+        let solid = 0;
+        for (const r of MIP_ROLE_PRIORITY) solid += roleFill[r]!;
+        let held = bodies >= HALF_PARENT_CELLS;
+        if (!held && bodies >= MIP_SHEET_CELLS) {
+          let sheets = 0;
+          for (let c = 0; c < 8 && !held; c++) {
+            const bx = ox * 2 + 2 * x + (c & 1), by = oy * 2 + 2 * y + ((c >> 1) & 1), bz = oz * 2 + 2 * z + ((c >> 2) & 1);
+            if (bodyAt(grid, children, bx, by, bz) && sheetAt(grid, children, bx, by, bz)) held = ++sheets >= MIP_SHEET_CELLS;
+          }
+        }
+        // The first body role that holds the parent: a whole-cell body by its cells, one drawn from its fill with any.
+        let role = -1;
+        for (const r of MIP_ROLE_PRIORITY) {
+          if (WHOLE_CELL[r] !== 1 ? roleFill[r] === 0 : !held || roleCells[r] === 0) continue;
+          role = r;
           break;
         }
-        if (shape === 0 && opening < 0 && farRole >= 0) {
-          role = farRole;
-          shape = farShape;
-          counts = (x: number): boolean => x === farRole;
+        let shape = role < 0 ? 0 : Math.round(solid / 8);
+        let counts = solidRole;
+        // No other body holds it: a body drawn only far with the mean coverage of the 8 (at least one step while any
+        // cell has cover). One under the hold share is not drawn, so a medium or an opening of the 8 takes it first.
+        let farRole = -1;
+        let farShape = 0;
+        if (shape === 0) {
+          for (const r of MIP_FAR_ROLES) {
+            let sum = 0;
+            for (let c = 0; c < 8; c++) if (roles[cells[c]!] === r && material[cells[c]!] !== MATERIAL_AIR) sum += shapes[cells[c]!]!;
+            if (sum === 0) continue;
+            farRole = r;
+            farShape = Math.max(1, Math.round(sum / 8));
+            break;
+          }
+          if (farShape >= MIP_FAR_HOLD_SHAPE) {
+            role = farRole;
+            shape = farShape;
+            counts = (x: number): boolean => x === farRole;
+          }
         }
-        if (opening >= 0) {
-          // An opening stays an opening (drawn as open space), so the levels above still see how wide it is.
-          out.material[pi] = material[opening]!;
-          out.role[pi] = roles[opening]!;
-          out.shape[pi] = SHAPE_FULL;
-          out.wetness[pi] = wetness[opening]!;
-          any = true;
-          rememberSame(sameKey, out, pi, true);
+        if (shape === 0) {
+          // No body holds it: the first open role that does, a medium by its share, an opening by any cell of it.
+          let opening = -1;
+          for (const m of MIP_OPEN_ROLES) {
+            if (GAP_ROLE[m] === 1) {
+              for (let c = 0; c < 8 && opening < 0; c++) if (roles[cells[c]!] === m && material[cells[c]!] !== MATERIAL_AIR) opening = cells[c]!;
+              if (opening >= 0) break;
+              continue;
+            }
+            const share = Math.round(roleFill[m]! / 8);
+            if (share === 0) continue;
+            shape = share;
+            role = m;
+            counts = (r: number): boolean => r === m;
+            break;
+          }
+          if (shape === 0 && opening < 0 && farRole >= 0) {
+            role = farRole;
+            shape = farShape;
+            counts = (x: number): boolean => x === farRole;
+          }
+          if (opening >= 0) {
+            // An opening stays an opening (drawn as open space), so the levels above still see how wide it is.
+            outMat[pi] = material[opening]!;
+            outRole[pi] = roles[opening]!;
+            outShape[pi] = SHAPE_FULL;
+            outWet[pi] = wetness[opening]!;
+            any = true;
+            rememberSame(sameKey, out, pi, true);
+            continue;
+          }
+        }
+        if (shape === 0) {
+          outMat[pi] = MATERIAL_AIR;
+          outRole[pi] = VOXEL_ROLE.air;
+          outShape[pi] = SHAPE_EMPTY;
+          outWet[pi] = 0;
+          rememberSame(sameKey, out, pi, false);
           continue;
         }
+        // A construction shape is integrity, not fill: a parent block is intact (damage shows at the finest level only).
+        if (isConstructionRole(role)) shape = SHAPE_FULL;
+        let near: Uint8Array | null = null;
+        // Which cells lie nearest the surface matters only between two or more materials.
+        let m1 = MATERIAL_AIR;
+        let mixed = false;
+        for (let c = 0; c < 8 && !mixed; c++) {
+          const ci = cells[c]!;
+          const m = material[ci]!;
+          if (m === MATERIAL_AIR || !counts(roles[ci]!)) continue;
+          if (m1 === MATERIAL_AIR) m1 = m;
+          else mixed = m !== m1;
+        }
+        if (mixed && counts === solidRole) {
+          for (let c = 0; c < 8; c++) exposure[c] = exposureOf(grid, children, ox * 2 + 2 * x + (c & 1), oy * 2 + 2 * y + ((c >> 1) & 1), oz * 2 + 2 * z + ((c >> 2) & 1));
+          near = exposure;
+        }
+        const first = dominantCell(child, cells, counts, near);
+        outMat[pi] = material[first]!;
+        outRole[pi] = role;
+        outWet[pi] = wetness[first]!;
+        outShape[pi] = shape;
+        any = true;
+        rememberSame(sameKey, out, pi, true);
       }
-      if (shape === 0) {
-        air(pi);
-        rememberSame(sameKey, out, pi, false);
-        continue;
-      }
-      // A construction shape is integrity, not fill: a parent block is intact (damage shows at the finest level only).
-      if (isConstructionRole(role)) shape = SHAPE_FULL;
-      let near: Uint8Array | null = null;
-      // Which cells lie nearest the surface matters only between two or more materials.
-      let m1 = MATERIAL_AIR;
-      let mixed = false;
-      for (let c = 0; c < 8 && !mixed; c++) {
-        const ci = cells[c]!;
-        const m = material[ci]!;
-        if (m === MATERIAL_AIR || !counts(roles[ci]!)) continue;
-        if (m1 === MATERIAL_AIR) m1 = m;
-        else mixed = m !== m1;
-      }
-      if (mixed && counts === solidRole) {
-        for (let c = 0; c < 8; c++) exposure[c] = exposureOf(grid, children, ox * 2 + 2 * x + (c & 1), oy * 2 + 2 * y + ((c >> 1) & 1), oz * 2 + 2 * z + ((c >> 2) & 1));
-        near = exposure;
-      }
-      const first = dominantCell(child, cells, counts, near);
-      out.material[pi] = child.material[first]!;
-      out.role[pi] = role;
-      out.wetness[pi] = child.wetness[first]!;
-      out.shape[pi] = shape;
-      any = true;
-      rememberSame(sameKey, out, pi, true);
     }
   }
   // Only a node with roof cells below it has a roof to lay again.

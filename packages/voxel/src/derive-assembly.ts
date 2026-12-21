@@ -7,13 +7,12 @@
 import { buildApron, type Apron } from './apron';
 import { createNeighbourhood, fillNeighbourhood, jobRadius, type AssemblyRuleSet, type Neighbourhood } from './assembly';
 import { assemblyRules } from './rule-registry';
-import { crc32 } from '@thirdlight/shared';
 import { cellInWorld, SECTION_EDGES, type CellGrid, type ChunkGrid } from './coords';
 import { createDenseChunk, type DenseChunk } from './dense-chunk';
-import { deriveChunk, deriveCollision, encodeDerived, type CollisionPart, type DerivedData, type DerivePieces, type DeriveTimes } from './derived-data';
+import { deriveChunk, deriveCollision, hashDerived, type CollisionPart, type DerivedData, type DerivePieces, type DeriveTimes } from './derived-data';
 import type { PieceTable } from './piece-table';
 import type { ReliefOptions } from './relief-mesh';
-import { encodeShader, SHADER_BORDER_CELLS, shaderOfNeighbourhood, type ShaderOut } from './derived-shader';
+import { hashShader, SHADER_BORDER_CELLS, shaderOfNeighbourhood, type ShaderOut } from './derived-shader';
 import { GAS_REACH_CELLS, gasOfNeighbourhood, type GasPart } from './derived-gas';
 import { LIQUID_REACH_CELLS, liquidOfNeighbourhood, type LiquidPart, type UnitFlow } from './derived-liquid';
 import type { FlowField } from './water/flow';
@@ -158,14 +157,21 @@ function sectionScratch(grid: ChunkGrid, edge: number, pad: number): Scratch {
 export function cropNeighbourhood(full: Neighbourhood, lx: number, ly: number, lz: number, out: Neighbourhood): void {
   const fs = full.side;
   const os = out.side;
+  const fv = full.values;
+  const fsArr = full.shapes;
+  const ov = out.values;
+  const osArr = out.shapes;
   for (let x = 0; x < os; x++) for (let z = 0; z < os; z++) {
     const src = ((lx + x) * fs + (lz + z)) * fs + ly;
     const dst = (x * os + z) * os;
-    out.values.set(full.values.subarray(src, src + os), dst);
-    out.shapes.set(full.shapes.subarray(src, src + os), dst);
+    for (let y = 0; y < os; y++) {
+      ov[dst + y] = fv[src + y]!;
+      osArr[dst + y] = fsArr[src + y]!;
+    }
   }
   out.level = full.level;
   out.propCellsLevel = full.propCellsLevel ?? 1;
+  out.roleMask = full.roleMask;
 }
 
 /**
@@ -188,7 +194,7 @@ export function deriveSectionsWithApron(grid: ChunkGrid, rules: AssemblyRuleSet,
     if (sub !== s) cropNeighbourhood(s.n, ...at, sub.n);
     const times: DeriveTimes = { evaluateUs: 0, consumersUs: 0, meshUs: 0 };
     const assembly = deriveChunk(sub.n, rules, sub.classes, times, level, unitPieces(grid.edge, pieces, ...at), relief?.(id) ?? null, unitFlow(grid.edge, flow, ...at));
-    return { id, hash: crc32(encodeDerived(assembly)), assembly, shader: null, times };
+    return { id, hash: hashDerived(assembly), assembly, shader: null, times };
   });
 }
 
@@ -249,7 +255,7 @@ export function deriveSectionPartsWithApron(grid: ChunkGrid, apron: Apron, expor
     const t1 = performance.now();
     const gas = parts & DERIVED_PART.gas ? gasOfNeighbourhood(sub.n) : undefined;
     const times: DeriveTimes = { evaluateUs: 0, consumersUs: 0, meshUs: 0, ...(liquid === undefined ? {} : { liquidUs: (t1 - t0) * 1000 }), ...(gas === undefined ? {} : { gasUs: (performance.now() - t1) * 1000 }) };
-    return { id, hash: shader === null ? 0 : crc32(encodeShader(shader)), assembly: null, shader, ...(liquid === undefined ? {} : { liquid }), ...(gas === undefined ? {} : { gas }), times };
+    return { id, hash: shader === null ? 0 : hashShader(shader), assembly: null, shader, ...(liquid === undefined ? {} : { liquid }), ...(gas === undefined ? {} : { gas }), times };
   });
 }
 

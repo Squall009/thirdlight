@@ -271,15 +271,17 @@ export function detailInstances(n: Neighbourhood, piecesAt: (i: number, x: numbe
   const e = n.edge;
   const p = n.pad;
   const s = n.side;
-  const out = new Bytes();
+  let out: Bytes | null = null;
+  const ensureOut = (): Bytes => (out ??= new Bytes());
   const cell: CellPiece = { piece: 0, turns: 0, place: 0, flags: 0, variant: 0, dressing: 0 };
   let count = 0;
   let cx = 0;
   let cy = 0;
   let cz = 0;
   const emit = (): void => {
-    const at = out.reserve(INSTANCE_BYTES);
-    const d = out.view;
+    const buf = ensureOut();
+    const at = buf.reserve(INSTANCE_BYTES);
+    const d = buf.view;
     d.setUint8(at, cx);
     d.setUint8(at + 1, cy);
     d.setUint8(at + 2, cz);
@@ -295,5 +297,5 @@ export function detailInstances(n: Neighbourhood, piecesAt: (i: number, x: numbe
     cz = z;
     piecesAt(((x + p) * s + (z + p)) * s + (y + p), x, y, z, cell, emit);
   }
-  return { count, data: out.done() };
+  return { count, data: count === 0 ? new Uint8Array(0) : ensureOut().done() };
 }

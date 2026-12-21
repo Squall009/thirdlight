@@ -28,7 +28,7 @@
 import type { Neighbourhood } from './assembly';
 import { joinMediumRuns, MEDIUM_RUN_BYTES, mediumRun, mediumRunAt, MediumRunWriter } from './derived-medium';
 import { MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT, SHAPE_FULL, SHAPE_SHIFT } from './record';
-import { isGasRole } from './role-traits';
+import { isGasRole, roleBitmask } from './role-traits';
 
 /** Cells round a unit the gas part reads: none (its runs and densities are its own cells'), the apron of a gas-only derive. */
 export const GAS_REACH_CELLS = 0;
@@ -54,8 +54,25 @@ function densityOf(v: number): number {
   return (v >>> SHAPE_SHIFT) & SHAPE_FULL;
 }
 
+const GAS_ROLE_MASK = roleBitmask((t) => t.medium === 'gas');
+
+function reachesGas(n: Neighbourhood): boolean {
+  if (n.roleMask !== undefined && (n.roleMask & GAS_ROLE_MASK) === 0) return false;
+  const { edge: e, pad: p, side: s, values } = n;
+  for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) {
+    const base = ((x + p) * s + (z + p)) * s + p;
+    for (let y = 0; y < e; y++) {
+      const v = values[base + y]!;
+      if (v === 0) continue;
+      if (densityOf(v) > 0) return true;
+    }
+  }
+  return false;
+}
+
 /** The gas part of a neighbourhood's own cells, or null when they hold no gas. */
 export function gasOfNeighbourhood(n: Neighbourhood): GasPart | null {
+  if (!reachesGas(n)) return null;
   const { edge: e, pad: p, side: s, values } = n;
   // The runs: each column's touching gas cells of one material; their cells' densities in the same order.
   const runs = new MediumRunWriter();

@@ -82,6 +82,11 @@ export interface RecordChunkWire {
   readonly plane: PlaneWire;
 }
 
+let palMat = new Uint16Array(0);
+let palRole = new Uint8Array(0);
+let palShape = new Uint8Array(0);
+let palWet = new Uint8Array(0);
+
 export class RecordChunk implements PaletteChunk {
   readonly kind = 'record';
   private readonly grid: ChunkGrid;
@@ -126,16 +131,47 @@ export class RecordChunk implements PaletteChunk {
   }
 
   toCells(out: DenseChunk): void {
+    const outMat = out.material;
+    const outRole = out.role;
+    const outShape = out.shape;
+    const outWet = out.wetness;
+    const values = this.plane.values;
+    if (this.plane.live === 1) {
+      const v = values[0]!;
+      outMat.fill(valueMaterial(v));
+      outRole.fill(valueRole(v));
+      outShape.fill(valueShape(v));
+      outWet.fill(valueWetness(v));
+      return;
+    }
+    const pLen = values.length;
+    if (palMat.length < pLen) {
+      const cap = Math.max(64, pLen * 2);
+      palMat = new Uint16Array(cap);
+      palRole = new Uint8Array(cap);
+      palShape = new Uint8Array(cap);
+      palWet = new Uint8Array(cap);
+    }
+    for (let k = 0; k < pLen; k++) {
+      const v = values[k]!;
+      palMat[k] = valueMaterial(v);
+      palRole[k] = valueRole(v);
+      palShape[k] = valueShape(v);
+      palWet[k] = valueWetness(v);
+    }
     const img = scratchImage(this.grid);
     const ids = img.planes[0].ids;
     this.plane.layout.unpack(ids);
-    const values = this.plane.values;
+    const pm = palMat;
+    const pr = palRole;
+    const ps = palShape;
+    const pw = palWet;
     for (let i = 0; i < ids.length; i++) {
-      const v = values[ids[i]!]!;
-      out.material[i] = valueMaterial(v);
-      out.role[i] = valueRole(v);
-      out.shape[i] = valueShape(v);
-      out.wetness[i] = valueWetness(v);
+      const id = ids[i]!;
+      outMat[i] = pm[id]!;
+      outRole[i] = pr[id]!;
+      outShape[i] = ps[id]!;
+      outWet[i] = pw[id]!;
     }
   }
 

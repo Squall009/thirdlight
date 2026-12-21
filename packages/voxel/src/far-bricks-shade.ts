@@ -178,10 +178,15 @@ const S = DISTANCE_BRICK_SIDE;
 
 /** The block's distance (cells) at a point inside it (cells 0–8 an axis, clamped), trilinear as the GPU's filtered read. */
 function sampleAt(samples: Uint8Array, o: number, x: number, y: number, z: number): number {
-  x = Math.min(C, Math.max(0, x));
-  y = Math.min(C, Math.max(0, y));
-  z = Math.min(C, Math.max(0, z));
-  const ix = Math.min(C - 1, Math.floor(x)), iy = Math.min(C - 1, Math.floor(y)), iz = Math.min(C - 1, Math.floor(z));
+  x = x < 0 ? 0 : x > C ? C : x;
+  y = y < 0 ? 0 : y > C ? C : y;
+  z = z < 0 ? 0 : z > C ? C : z;
+  if (x === (x | 0) && y === (y | 0) && z === (z | 0)) {
+    return distanceOfSample(samples[o + (z * S + y) * S + x]!, DISTANCE_BRICK_BAND_VOXELS);
+  }
+  const ix = x >= C ? C - 1 : Math.floor(x);
+  const iy = y >= C ? C - 1 : Math.floor(y);
+  const iz = z >= C ? C - 1 : Math.floor(z);
   const fx = x - ix, fy = y - iy, fz = z - iz;
   const i = o + (iz * S + iy) * S + ix;
   const a = samples[i]! + (samples[i + 1]! - samples[i]!) * fx;
@@ -195,33 +200,49 @@ function sampleAt(samples: Uint8Array, o: number, x: number, y: number, z: numbe
 
 /** The draw's field at a point (cells): the block's distance, and past the brick its skirt's. */
 function fieldAt(samples: Uint8Array, o: number, x: number, y: number, z: number): number {
-  const qx = Math.min(C, Math.max(0, x)), qy = Math.min(C, Math.max(0, y)), qz = Math.min(C, Math.max(0, z));
+  const qx = x < 0 ? 0 : x > C ? C : x;
+  const qy = y < 0 ? 0 : y > C ? C : y;
+  const qz = z < 0 ? 0 : z > C ? C : z;
   return sampleAt(samples, o, qx, qy, qz) + FAR_BRICK_SKIRT_SLOPE * Math.hypot(x - qx, y - qy, z - qz);
 }
 
 /** The samples' gradient at a point, read inside the brick only (as the draw's normal), into `out`. */
 export function farBrickGradient(samples: Uint8Array, block: number, p: readonly number[], out: number[] = [0, 0, 0]): number[] {
   const o = block * DISTANCE_BRICK_SAMPLES;
-  for (let axis = 0; axis < 3; axis++) {
-    const a = [p[0]!, p[1]!, p[2]!];
-    const b = [p[0]!, p[1]!, p[2]!];
-    a[axis] = Math.min(C, Math.max(0, a[axis]! + FAR_BRICK_NORMAL_SPAN_CELLS));
-    b[axis] = Math.min(C, Math.max(0, b[axis]! - FAR_BRICK_NORMAL_SPAN_CELLS));
-    for (const q of [a, b]) for (let k = 0; k < 3; k++) q[k] = Math.min(C, Math.max(0, q[k]!));
-    const len = Math.max(Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!), 1e-3);
-    out[axis] = (sampleAt(samples, o, a[0]!, a[1]!, a[2]!) - sampleAt(samples, o, b[0]!, b[1]!, b[2]!)) / len;
-  }
+  const px = p[0]!;
+  const py = p[1]!;
+  const pz = p[2]!;
+  const cx = px < 0 ? 0 : px > C ? C : px;
+  const cy = py < 0 ? 0 : py > C ? C : py;
+  const cz = pz < 0 ? 0 : pz > C ? C : pz;
+  const xp = Math.min(C, Math.max(0, px + FAR_BRICK_NORMAL_SPAN_CELLS));
+  const xm = Math.min(C, Math.max(0, px - FAR_BRICK_NORMAL_SPAN_CELLS));
+  const yp = Math.min(C, Math.max(0, py + FAR_BRICK_NORMAL_SPAN_CELLS));
+  const ym = Math.min(C, Math.max(0, py - FAR_BRICK_NORMAL_SPAN_CELLS));
+  const zp = Math.min(C, Math.max(0, pz + FAR_BRICK_NORMAL_SPAN_CELLS));
+  const zm = Math.min(C, Math.max(0, pz - FAR_BRICK_NORMAL_SPAN_CELLS));
+  out[0] = (sampleAt(samples, o, xp, cy, cz) - sampleAt(samples, o, xm, cy, cz)) / Math.max(xp - xm, 1e-3);
+  out[1] = (sampleAt(samples, o, cx, yp, cz) - sampleAt(samples, o, cx, ym, cz)) / Math.max(yp - ym, 1e-3);
+  out[2] = (sampleAt(samples, o, cx, cy, zp) - sampleAt(samples, o, cx, cy, zm)) / Math.max(zp - zm, 1e-3);
   return out;
 }
 
 /** The fine shading's occlusion at a point of a block (0 shut … 1 open): the field one and two cells out along the normal; `up` where there is no gradient. */
 export function farBrickOcclusionAt(samples: Uint8Array, block: number, p: readonly number[], g: number[] = [0, 0, 0]): number {
   farBrickGradient(samples, block, p, g);
-  const len = Math.hypot(g[0]!, g[1]!, g[2]!);
-  const n = len > FAR_BRICK_GRADIENT_MIN ? [g[0]! / len, g[1]! / len, g[2]! / len] : [0, 1, 0];
+  const gx = g[0]!;
+  const gy = g[1]!;
+  const gz = g[2]!;
+  const len = Math.hypot(gx, gy, gz);
+  const nx = len > FAR_BRICK_GRADIENT_MIN ? gx / len : 0;
+  const ny = len > FAR_BRICK_GRADIENT_MIN ? gy / len : 1;
+  const nz = len > FAR_BRICK_GRADIENT_MIN ? gz / len : 0;
+  const px = p[0]!;
+  const py = p[1]!;
+  const pz = p[2]!;
   const o = block * DISTANCE_BRICK_SAMPLES;
-  const a1 = Math.min(1, Math.max(0, fieldAt(samples, o, p[0]! + n[0]!, p[1]! + n[1]!, p[2]! + n[2]!)));
-  const a2 = Math.min(1, Math.max(0, fieldAt(samples, o, p[0]! + 2 * n[0]!, p[1]! + 2 * n[1]!, p[2]! + 2 * n[2]!) / 2));
+  const a1 = Math.min(1, Math.max(0, fieldAt(samples, o, px + nx, py + ny, pz + nz)));
+  const a2 = Math.min(1, Math.max(0, fieldAt(samples, o, px + 2 * nx, py + 2 * ny, pz + 2 * nz) / 2));
   return (a1 + a2) / 2;
 }
 

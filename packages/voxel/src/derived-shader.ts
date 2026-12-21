@@ -24,6 +24,7 @@
  * keeps; a renderer expands it to one u16 entry a cell
  * ({@link shaderGridEntries}) when it uploads the grid.
  */
+import { crc32, crc32Update } from '@thirdlight/shared';
 import type { Neighbourhood } from './assembly';
 import { packedWidth } from './packed-width';
 import { isConstructionRole, MATERIAL_BITS, valueMaterial, valueRole, valueWetness, WETNESS_BITS, WETNESS_MAX } from './record';
@@ -109,8 +110,11 @@ export interface ShaderOut {
   readonly ids: Uint32Array;
 }
 
-const seen = new Map<number, number>();
+const entryLut = new Int32Array(1 << (MATERIAL_BITS + WETNESS_BITS + 1)).fill(-1);
 let cellScratch = new Uint16Array(0);
+const headerScratch = new Uint8Array(6);
+const headerView = new DataView(headerScratch.buffer);
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 
 /**
  * The shader data of a neighbourhood's chunk and its border (the
@@ -125,36 +129,48 @@ export function shaderOfNeighbourhood(n: Neighbourhood): ShaderOut {
   const cells = side * side * side;
   if (cellScratch.length < cells) cellScratch = new Uint16Array(cells);
   const cellIds = cellScratch;
-  seen.clear();
+  const vals = n.values;
+  const lvl = n.level;
+  const pcl = n.propCellsLevel;
   const entries: number[] = [];
   let prev = -1;
   let prevId = 0;
   let i = 0;
-  for (let x = 0; x < side; x++) for (let z = 0; z < side; z++) {
-    const row = ((x + o) * s + (z + o)) * s + o;
-    for (let y = 0; y < side; y++, i++) {
-      const v = n.values[row + y]!;
-      // Runs of one value along y are common (ground, air): the palette lookup is skipped for them.
-      if (v !== prev) {
-        const e = shaderEntry(valueMaterial(v), valueWetness(v), valueRole(v), n.level, n.propCellsLevel);
-        let id = seen.get(e);
-        if (id === undefined) {
-          id = entries.length;
-          entries.push(e);
-          seen.set(e, id);
+  try {
+    for (let x = 0; x < side; x++) for (let z = 0; z < side; z++) {
+      const row = ((x + o) * s + (z + o)) * s + o;
+      for (let y = 0; y < side; y++, i++) {
+        const v = vals[row + y]!;
+        // Runs of one value along y are common (ground, air): the palette lookup is skipped for them.
+        if (v !== prev) {
+          const e = v === 0 ? 0 : shaderEntry(valueMaterial(v), valueWetness(v), valueRole(v), lvl, pcl);
+          let id = entryLut[e]!;
+          if (id < 0) {
+            id = entries.length;
+            entries.push(e);
+            entryLut[e] = id;
+          }
+          prev = v;
+          prevId = id;
         }
-        prev = v;
-        prevId = id;
+        cellIds[i] = prevId;
       }
-      cellIds[i] = prevId;
     }
+  } finally {
+    for (let k = 0; k < entries.length; k++) entryLut[entries[k]!] = -1;
   }
   const width = packedWidth(entries.length);
   const ids = new Uint32Array(width === 0 ? 0 : Math.ceil((cells * width) / 32));
   if (width > 0) {
-    for (let k = 0; k < cells; k++) {
-      const bit = k * width;
-      ids[bit >>> 5]! |= cellIds[k]! << (bit & 31);
+    const per = 32 / width;
+    const words = ids.length;
+    let k = 0;
+    for (let w = 0; w < words; w++) {
+      let word = 0;
+      const limit = k + per <= cells ? per : cells - k;
+      for (let j = 0; j < limit; j++) word |= cellIds[k + j]! << (j * width);
+      ids[w] = word >>> 0;
+      k += per;
     }
   }
   return { side, palette: Uint16Array.from(entries), width, ids };
@@ -218,4 +234,17 @@ export function encodeShader(s: ShaderOut): Uint8Array {
   s.palette.forEach((e, k) => view.setUint16(6 + k * 2, e, true));
   s.ids.forEach((w, k) => view.setUint32(6 + s.palette.byteLength + k * 4, w, true));
   return out;
+}
+
+/** CRC-32 of {@link encodeShader} without allocating the concatenated byte buffer. */
+export function hashShader(s: ShaderOut): number {
+  if (!IS_LITTLE_ENDIAN) return crc32(encodeShader(s));
+  headerView.setUint16(0, s.side, true);
+  headerView.setUint16(2, s.width, true);
+  headerView.setUint16(4, s.palette.length - 1, true);
+  let c = 0xffffffff;
+  c = crc32Update(c, headerScratch);
+  c = crc32Update(c, new Uint8Array(s.palette.buffer, s.palette.byteOffset, s.palette.byteLength));
+  c = crc32Update(c, new Uint8Array(s.ids.buffer, s.ids.byteOffset, s.ids.byteLength));
+  return (c ^ 0xffffffff) >>> 0;
 }
