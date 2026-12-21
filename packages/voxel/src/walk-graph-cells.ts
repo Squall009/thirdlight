@@ -210,20 +210,33 @@ const bitRange = (a: number, b: number): number => ((b >= 32 ? 0xffffffff : (1 <
  * blocking cell; a section not known adds none (free).
  */
 class ColumnBits {
-  readonly lo: Uint32Array;
-  readonly hi: Uint32Array;
+  lo: Uint32Array;
+  hi: Uint32Array;
+  edge = 0;
+  back = 0;
+  fwd = 0;
   /** Columns along an axis: the chunk's and the band's. */
-  readonly width: number;
+  width = 0;
 
-  constructor(
-    readonly edge: number,
-    /** Band columns round the chunk (back, forward). */
-    readonly back: number,
-    readonly fwd: number,
-  ) {
+  constructor(edge: number, back: number, fwd: number) {
+    this.lo = new Uint32Array(0);
+    this.hi = new Uint32Array(0);
+    this.reset(edge, back, fwd);
+  }
+
+  reset(edge: number, back: number, fwd: number): void {
+    this.edge = edge;
+    this.back = back;
+    this.fwd = fwd;
     this.width = edge + back + fwd;
-    this.lo = new Uint32Array(this.width * this.width);
-    this.hi = new Uint32Array(this.width * this.width);
+    const len = this.width * this.width;
+    if (this.lo.length < len) {
+      this.lo = new Uint32Array(len);
+      this.hi = new Uint32Array(len);
+    } else {
+      this.lo.fill(0, 0, len);
+      this.hi.fill(0, 0, len);
+    }
   }
 
   /** A column's index (chunk-local x, z; the band's are negative or past the edge). */
@@ -299,6 +312,28 @@ class ColumnBits {
   }
 }
 
+/** Precomputed `(ox, oz)` column offsets added by each footprint span `2 … WALK_SPAN_MAX`. */
+const WIDE_OFFSETS: readonly Int8Array[] = (() => {
+  const out: Int8Array[] = [];
+  for (let span = 2; span <= WALK_SPAN_MAX; span++) {
+    const back = (span - 1) >> 1;
+    const fwd = span >> 1;
+    const pb = (span - 2) >> 1;
+    const pf = (span - 1) >> 1;
+    const pairs: number[] = [];
+    for (let ox = -back; ox <= fwd; ox++) for (let oz = -back; oz <= fwd; oz++) {
+      if (ox >= -pb && ox <= pf && oz >= -pb && oz <= pf) continue;
+      pairs.push(ox, oz);
+    }
+    out.push(Int8Array.from(pairs));
+  }
+  return out;
+})();
+
+let countsScratch = new Uint16Array(0);
+let navsScratch: SectionNav[] = [];
+const bitsScratch = new ColumnBits(1, 0, 0);
+
 /**
  * A chunk's part from its sections' navigation (`nav`): its standable cells by column with their clearance and
  * footprint clearances, and its pieces for the default walker. `se`: the section edge; the chunk has `edge / se`
@@ -310,96 +345,128 @@ export function buildWalkChunk(cx: number, cy: number, cz: number, key: number, 
   // Own sections, then the chunk above's lowest layer (the clearance reads at most WALK_CLEARANCE_MAX cells past the top).
   const layers = per + Math.ceil(WALK_CLEARANCE_MAX / se);
   const side = per + 2;
-  const navs: SectionNav[] = new Array(side * side * layers);
+  const navLen = side * side * layers;
+  if (navsScratch.length < navLen) navsScratch = new Array<SectionNav>(navLen);
+  const navs = navsScratch;
+  const sePow2 = (se & (se - 1)) === 0;
+  const seShift = sePow2 ? 31 - Math.clz32(se) : 0;
+  const seShift2 = seShift << 1;
+  const seMask = se - 1;
   const at = (sx: number, sy: number, sz: number): number => ((sx + 1) * side + (sz + 1)) * layers + sy;
-  for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = 0; sy < layers; sy++) navs[at(sx, sy, sz)] = nav(sx, sy, sz);
-  let aboveKnown = true;
-  for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = per; sy < layers; sy++) if (navs[at(sx, sy, sz)] === undefined) aboveKnown = false;
-  let unknownSections: UnknownSections | null = null;
-  for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = 0; sy < per; sy++) {
-    if (navs[at(sx, sy, sz)] !== undefined) continue;
-    unknownSections ??= { se, per, bits: new Uint8Array(per * per * per) };
-    unknownSections.bits[(sx * per + sz) * per + sy] = 1;
-  }
-  // Count each column's standable cells, then place them upward.
-  const counts = new Uint16Array(edge * edge + 1);
-  let total = 0;
-  for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = 0; sy < per; sy++) {
-    const n = navs[at(sx, sy, sz)];
-    if (n == null) continue;
-    for (const i of n.standable) {
-      const x = sx * se + ((i / (se * se)) | 0);
-      const z = sz * se + (((i / se) | 0) % se);
-      counts[x * edge + z]!++;
-      total++;
+  try {
+    for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = 0; sy < layers; sy++) navs[at(sx, sy, sz)] = nav(sx, sy, sz);
+    let aboveKnown = true;
+    for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = per; sy < layers; sy++) if (navs[at(sx, sy, sz)] === undefined) aboveKnown = false;
+    let unknownSections: UnknownSections | null = null;
+    for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = 0; sy < per; sy++) {
+      if (navs[at(sx, sy, sz)] !== undefined) continue;
+      unknownSections ??= { se, per, bits: new Uint8Array(per * per * per) };
+      unknownSections.bits[(sx * per + sz) * per + sy] = 1;
     }
-  }
-  const bits = new ColumnBits(edge, total === 0 ? 0 : FOOT_BACK, total === 0 ? 0 : FOOT_FWD);
-  for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = 0; sy < layers; sy++) bits.add(navs[at(sx, sy, sz)], sx, sy, sz, se);
-  if (total === 0) {
-    const [band, bottom] = bits.sigs();
-    return emptyWalkChunk(cx, cy, cz, key, edge, band, bottom, unknownSections);
-  }
-  // The band of columns beside the chunk its footprints read: only a chunk where something stands asks for them.
-  for (let sx = -1; sx <= per; sx++) for (let sz = -1; sz <= per; sz++) {
-    if (sx >= 0 && sx < per && sz >= 0 && sz < per) continue;
-    for (let sy = 0; sy < layers; sy++) {
-      const n = nav(sx, sy, sz);
-      navs[at(sx, sy, sz)] = n;
-      bits.add(n, sx, sy, sz, se);
+    // Count each column's standable cells, then place them upward.
+    const colCountLen = edge * edge + 1;
+    if (countsScratch.length < colCountLen) countsScratch = new Uint16Array(colCountLen);
+    const counts = countsScratch;
+    counts.fill(0, 0, colCountLen);
+    let total = 0;
+    for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = 0; sy < per; sy++) {
+      const n = navs[at(sx, sy, sz)];
+      if (n == null) continue;
+      const st = n.standable;
+      const baseX = sx * se;
+      const baseZ = sz * se;
+      for (let idx = 0; idx < st.length; idx++) {
+        const i = st[idx]!;
+        const x = baseX + (sePow2 ? i >>> seShift2 : (i / (se * se)) | 0);
+        const z = baseZ + (sePow2 ? (i >>> seShift) & seMask : ((i / se) | 0) % se);
+        counts[x * edge + z]!++;
+      }
+      total += st.length;
     }
-  }
-  const [bandSig, bottomSig] = bits.sigs();
-  const colStart = new Uint16Array(edge * edge + 1);
-  for (let c = 0; c < edge * edge; c++) colStart[c + 1] = colStart[c]! + counts[c]!;
-  const fill = colStart.slice(0, edge * edge);
-  const ys = new Uint8Array(total);
-  const col = new Uint16Array(total);
-  const clear = new Uint8Array(total);
-  const wide = new Uint8Array(total * WIDE);
-  let dependsAbove = false;
-  // Sections upward, so a column's cells land in rising y.
-  for (let sy = 0; sy < per; sy++) for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) {
-    const n = navs[at(sx, sy, sz)];
-    if (n == null) continue;
-    for (const i of n.standable) {
-      const x = sx * se + ((i / (se * se)) | 0);
-      const z = sz * se + (((i / se) | 0) % se);
-      const y = sy * se + (i % se);
-      const c = x * edge + z;
-      const k = fill[c]!++;
-      ys[k] = y;
-      col[k] = c;
-      const free = bits.run(bits.col(x, z), y, WALK_CLEARANCE_MAX);
-      if (free < WALK_CLEARANCE_MAX ? y + free >= edge : y + WALK_CLEARANCE_MAX > edge) dependsAbove = true;
-      clear[k] = free;
-      // Each wider footprint: the narrower one's least, and the free runs over the floor of the columns it adds.
-      let least = free;
-      for (let span = 2; span <= WALK_SPAN_MAX; span++) {
-        const back = (span - 1) >> 1;
-        const fwd = span >> 1;
-        const pb = (span - 2) >> 1;
-        const pf = (span - 1) >> 1;
-        for (let ox = -back; ox <= fwd; ox++) for (let oz = -back; oz <= fwd; oz++) {
-          if (ox >= -pb && ox <= pf && oz >= -pb && oz <= pf) continue;
-          const r = 1 + bits.run(bits.col(x + ox, z + oz), y + 1, WALK_CLEARANCE_MAX - 1);
-          if (y + r >= edge) dependsAbove = true;
-          if (r < least) least = r;
-        }
-        wide[k * WIDE + span - 2] = least;
+    const back = total === 0 ? 0 : FOOT_BACK;
+    const fwd = total === 0 ? 0 : FOOT_FWD;
+    bitsScratch.reset(edge, back, fwd);
+    const bits = bitsScratch;
+    for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) for (let sy = 0; sy < layers; sy++) bits.add(navs[at(sx, sy, sz)], sx, sy, sz, se);
+    if (total === 0) {
+      const [band, bottom] = bits.sigs();
+      return emptyWalkChunk(cx, cy, cz, key, edge, band, bottom, unknownSections);
+    }
+    // The band of columns beside the chunk its footprints read: only a chunk where something stands asks for them.
+    for (let sx = -1; sx <= per; sx++) for (let sz = -1; sz <= per; sz++) {
+      if (sx >= 0 && sx < per && sz >= 0 && sz < per) continue;
+      for (let sy = 0; sy < layers; sy++) {
+        const n = nav(sx, sy, sz);
+        navs[at(sx, sy, sz)] = n;
+        bits.add(n, sx, sy, sz, se);
       }
     }
-  }
-  let shut: Uint8Array | null = null;
-  if (shutAt !== null) {
-    for (let k = 0; k < total; k++) {
-      const c = col[k]!;
-      if (shutAt((c / edge) | 0, ys[k]!, c % edge)) (shut ??= new Uint8Array(total))[k] = 1;
+    const [bandSig, bottomSig] = bits.sigs();
+    const colStart = new Uint16Array(colCountLen);
+    for (let c = 0; c < edge * edge; c++) colStart[c + 1] = colStart[c]! + counts[c]!;
+    const fill = colStart.slice(0, edge * edge);
+    const ys = new Uint8Array(total);
+    const col = new Uint16Array(total);
+    const clear = new Uint8Array(total);
+    const wide = new Uint8Array(total * WIDE);
+    const width = bits.width;
+    const lo = bits.lo;
+    const hi = bits.hi;
+    let dependsAbove = false;
+    // Sections upward, so a column's cells land in rising y.
+    for (let sy = 0; sy < per; sy++) for (let sx = 0; sx < per; sx++) for (let sz = 0; sz < per; sz++) {
+      const n = navs[at(sx, sy, sz)];
+      if (n == null) continue;
+      const st = n.standable;
+      const baseX = sx * se;
+      const baseZ = sz * se;
+      const baseY = sy * se;
+      for (let idx = 0; idx < st.length; idx++) {
+        const i = st[idx]!;
+        const x = baseX + (sePow2 ? i >>> seShift2 : (i / (se * se)) | 0);
+        const z = baseZ + (sePow2 ? (i >>> seShift) & seMask : ((i / se) | 0) % se);
+        const y = baseY + (sePow2 ? i & seMask : i % se);
+        const c = x * edge + z;
+        const k = fill[c]!++;
+        ys[k] = y;
+        col[k] = c;
+        const baseCol = (x + back) * width + z + back;
+        const w0 = y === 0 ? lo[baseCol]! : y < 32 ? (lo[baseCol]! >>> y) | (hi[baseCol]! << (32 - y)) : hi[baseCol]! >>> (y - 32);
+        const t0 = w0 === 0 ? WALK_CLEARANCE_MAX : 31 - Math.clz32(w0 & -w0);
+        const free = t0 < WALK_CLEARANCE_MAX ? t0 : WALK_CLEARANCE_MAX;
+        if (free < WALK_CLEARANCE_MAX ? y + free >= edge : y + WALK_CLEARANCE_MAX > edge) dependsAbove = true;
+        clear[k] = free;
+        // Each wider footprint: the narrower one's least, and the free runs over the floor of the columns it adds.
+        const y1 = y + 1;
+        const wBase = k * WIDE;
+        let least = free;
+        for (let sIdx = 0; sIdx < WIDE; sIdx++) {
+          const offsets = WIDE_OFFSETS[sIdx]!;
+          for (let p = 0; p < offsets.length; p += 2) {
+            const nc = baseCol + offsets[p]! * width + offsets[p + 1]!;
+            const wn = y1 < 32 ? (lo[nc]! >>> y1) | (hi[nc]! << (32 - y1)) : hi[nc]! >>> (y1 - 32);
+            const tn = wn === 0 ? WALK_CLEARANCE_MAX - 1 : 31 - Math.clz32(wn & -wn);
+            const r = 1 + (tn < WALK_CLEARANCE_MAX - 1 ? tn : WALK_CLEARANCE_MAX - 1);
+            if (y + r >= edge) dependsAbove = true;
+            if (r < least) least = r;
+          }
+          wide[wBase + sIdx] = least;
+        }
+      }
     }
+    let shut: Uint8Array | null = null;
+    if (shutAt !== null) {
+      for (let k = 0; k < total; k++) {
+        const c = col[k]!;
+        if (shutAt((c / edge) | 0, ys[k]!, c % edge)) (shut ??= new Uint8Array(total))[k] = 1;
+      }
+    }
+    const chunk: WalkChunk = { cx, cy, cz, key, edge, colStart, ys, col, clear, wide, piece: new Uint16Array(total).fill(NO_WALK_PIECE), pieces: [], bandSig, bottomSig, dependsAbove, aboveKnown, shut, unknownSections, alive: true };
+    labelPieces(chunk);
+    return chunk;
+  } finally {
+    navs.fill(undefined, 0, navLen);
   }
-  const chunk: WalkChunk = { cx, cy, cz, key, edge, colStart, ys, col, clear, wide, piece: new Uint16Array(total).fill(NO_WALK_PIECE), pieces: [], bandSig, bottomSig, dependsAbove, aboveKnown, shut, unknownSections, alive: true };
-  labelPieces(chunk);
-  return chunk;
 }
 
 /** A cell's clearance for a walker `span` cells across: its own column's for one, else its footprint's. */
@@ -464,38 +531,58 @@ export class WalkStepper {
     const ca = clearOf(c, i, w);
     if (ca < h) return;
     const e = c.edge;
+    const pow2 = (e & (e - 1)) === 0;
+    const shift = pow2 ? 31 - Math.clz32(e) : 0;
+    const mask = e - 1;
     const colI = c.col[i]!;
-    const lx = (colI / e) | 0;
-    const lz = colI % e;
+    const lx = pow2 ? colI >>> shift : (colI / e) | 0;
+    const lz = pow2 ? colI & mask : colI % e;
     const ly = c.ys[i]!;
-    const x = c.cx * e + lx;
-    const y = c.cy * e + ly;
-    const z = c.cz * e + lz;
+    const cShut = c.shut;
     const s = this.cellM;
     for (let d = 0; d < 4; d++) {
       const o = ORTHO[d]!;
       const dx = o[0];
       const dz = o[1];
+      const nlx = lx + dx;
+      const nlz = lz + dz;
+      const insideXZ = nlx >= 0 && nlx < e && nlz >= 0 && nlz < e;
       this.orthoTo[d] = null;
       let found = false;
       for (let k = 0; k < 3 && !found; k++) {
         const dy = k === 0 ? 0 : k === 1 ? 1 : -1;
-        const tx = x + dx;
-        const ty = y + dy;
-        const tz = z + dz;
-        const t = this.chunkOf(look, c, tx, ty, tz);
+        const nly = ly + dy;
+        let t: WalkChunk | null | undefined;
+        let tlx: number;
+        let tly: number;
+        let tlz: number;
+        if (insideXZ && nly >= 0 && nly < e) {
+          t = c;
+          tlx = nlx;
+          tly = nly;
+          tlz = nlz;
+        } else {
+          const qx = c.cx + (nlx < 0 ? -1 : nlx >= e ? 1 : 0);
+          const qy = c.cy + (nly < 0 ? -1 : nly >= e ? 1 : 0);
+          const qz = c.cz + (nlz < 0 ? -1 : nlz >= e ? 1 : 0);
+          t = look(qx, qy, qz);
+          tlx = nlx < 0 ? nlx + e : nlx >= e ? nlx - e : nlx;
+          tly = nly < 0 ? nly + e : nly >= e ? nly - e : nly;
+          tlz = nlz < 0 ? nlz + e : nlz >= e ? nlz - e : nlz;
+        }
         if (t === undefined) {
           this.unknown = true;
           continue;
         }
         if (t === null) continue;
-        if (inUnknownSection(t, tx - t.cx * e, ty - t.cy * e, tz - t.cz * e)) {
+        if (t.unknownSections != null && inUnknownSection(t, tlx, tly, tlz)) {
           this.unknown = true;
           continue;
         }
-        const j = standableIn(t, tx - t.cx * e, ty - t.cy * e, tz - t.cz * e);
+        const j = standableIn(t, tlx, tly, tlz);
         if (j < 0 || !stepFits(ca, clearOf(t, j, w), dy, h)) continue;
-        if (t.shut?.[j] === 1 && agent.throughShut !== true) {
+        const tShut = t.shut;
+        if (tShut != null && tShut[j] === 1 && agent.throughShut !== true) {
           found = true;
           continue;
         }
@@ -505,7 +592,7 @@ export class WalkStepper {
         sink(t, j, dy === 0 ? s : s * Math.SQRT2);
         found = true;
       }
-      if (!found && agent.maxDrop >= 2) this.drop(look, c, x, y, z, dx, dz, agent, sink);
+      if (!found && agent.maxDrop >= 2) this.drop(look, c, lx, ly, lz, dx, dz, pow2, shift, agent, sink);
     }
     // Diagonals inside the chunk only, with both straight neighbours walked the same way.
     for (let q = 0; q < 4; q++) {
@@ -514,18 +601,21 @@ export class WalkStepper {
       const dz = dd[1];
       const oa = dd[2];
       const ob = dd[3];
-      if (lx + dx < 0 || lx + dx >= e || lz + dz < 0 || lz + dz >= e) continue;
+      const nlx = lx + dx;
+      const nlz = lz + dz;
+      if (nlx < 0 || nlx >= e || nlz < 0 || nlz >= e) continue;
       const pa = this.orthoTo[oa];
       const pb = this.orthoTo[ob];
       if (pa !== c || pb !== c) continue;
       for (let k = 0; k < 3; k++) {
         const dy = k === 0 ? 0 : k === 1 ? 1 : -1;
-        if (ly + dy < 0 || ly + dy >= e) continue;
-        const j = standableIn(c, lx + dx, ly + dy, lz + dz);
+        const nly = ly + dy;
+        if (nly < 0 || nly >= e) continue;
+        const j = standableIn(c, nlx, nly, nlz);
         if (j < 0) continue;
         const cj = clearOf(c, j, w);
         if (!stepFits(ca, cj, dy, h)) continue;
-        if (c.shut?.[j] === 1 && agent.throughShut !== true) break;
+        if (cShut != null && cShut[j] === 1 && agent.throughShut !== true) break;
         // Each straight neighbour on to the diagonal's end: the same rule from where its step landed.
         const ja = this.orthoCell[oa]!;
         const jb = this.orthoCell[ob]!;
@@ -537,53 +627,57 @@ export class WalkStepper {
   }
 
   /** A drop off a ledge straight ahead: onto the first standable cell below within the walker's `maxDrop`. */
-  private drop(look: WalkChunkLookup, c: WalkChunk, x: number, y: number, z: number, dx: number, dz: number, agent: WalkAgent, sink: WalkStepSink): void {
+  private drop(look: WalkChunkLookup, c: WalkChunk, lx: number, ly: number, lz: number, dx: number, dz: number, pow2: boolean, shift: number, agent: WalkAgent, sink: WalkStepSink): void {
     const e = c.edge;
+    const mask = e - 1;
+    const nlx = lx + dx;
+    const nlz = lz + dz;
+    const qx = c.cx + (nlx < 0 ? -1 : nlx >= e ? 1 : 0);
+    const qz = c.cz + (nlz < 0 ? -1 : nlz >= e ? 1 : 0);
+    const tlx = nlx < 0 ? nlx + e : nlx >= e ? nlx - e : nlx;
+    const tlz = nlz < 0 ? nlz + e : nlz >= e ? nlz - e : nlz;
+    const sameXZ = qx === c.cx && qz === c.cz;
     const deepest = Math.min(agent.maxDrop, WALK_CLEARANCE_MAX - agent.height);
     for (let k = 2; k <= deepest; k++) {
-      const tx = x + dx;
-      const ty = y - k;
-      const tz = z + dz;
-      const t = this.chunkOf(look, c, tx, ty, tz);
+      const nly = ly - k;
+      const dq = pow2 ? nly >> shift : Math.floor(nly / e);
+      const qy = c.cy + dq;
+      const tly = pow2 ? nly & mask : nly - dq * e;
+      const t = sameXZ && dq === 0 ? c : look(qx, qy, qz);
       if (t === undefined) {
         this.unknown = true;
         return;
       }
       if (t === null) continue;
-      if (inUnknownSection(t, tx - t.cx * e, ty - t.cy * e, tz - t.cz * e)) {
+      if (t.unknownSections != null && inUnknownSection(t, tlx, tly, tlz)) {
         this.unknown = true;
         return;
       }
-      const j = standableIn(t, tx - t.cx * e, ty - t.cy * e, tz - t.cz * e);
+      const j = standableIn(t, tlx, tly, tlz);
       if (j < 0) continue;
       // The first floor below decides: the column must be free from it to the walker's head over the ledge.
-      if (t.shut?.[j] === 1 && agent.throughShut !== true) return;
+      const tShut = t.shut;
+      if (tShut != null && tShut[j] === 1 && agent.throughShut !== true) return;
       if (clearOf(t, j, agent.span) >= k + agent.height) sink(t, j, this.cellM * Math.sqrt(1 + k * k));
       return;
     }
-  }
-
-  private chunkOf(look: WalkChunkLookup, c: WalkChunk, x: number, y: number, z: number): WalkChunk | null | undefined {
-    const e = c.edge;
-    const qx = Math.floor(x / e);
-    const qy = Math.floor(y / e);
-    const qz = Math.floor(z / e);
-    if (qx === c.cx && qy === c.cy && qz === c.cz) return c;
-    return look(qx, qy, qz);
   }
 }
 
 /** The default walker through shut doors: what floods a shut door's cells into their pieces and makes the door's edges. */
 export const DEFAULT_WALK_AGENT_THROUGH_SHUT: WalkAgent = Object.freeze({ ...DEFAULT_WALK_AGENT, throughShut: true });
 
+const labelStepper = new WalkStepper(1);
+let labelQueue = new Int32Array(0);
+
 /**
  * The pieces of a chunk: its cells joined by the default walker's steps inside it (a flood a piece); then the cells
  * of shut doors' openings joined among themselves, pieces flagged `shut`.
  */
 function labelPieces(c: WalkChunk): void {
-  const stepper = new WalkStepper(1);
   const only: WalkChunkLookup = () => null;
-  const queue = new Int32Array(c.ys.length);
+  if (labelQueue.length < c.ys.length) labelQueue = new Int32Array(c.ys.length);
+  const queue = labelQueue;
   let id = 0;
   let tail = 0;
   let shutOnly = false;
@@ -606,7 +700,7 @@ function labelPieces(c: WalkChunk): void {
       let head = 0;
       tail = 0;
       queue[tail++] = seed;
-      while (head < tail) stepper.steps(only, c, queue[head++]!, agent, sink);
+      while (head < tail) labelStepper.steps(only, c, queue[head++]!, agent, sink);
       pieces.push({ chunk: c, index: id, cells: tail, shut: pass });
     }
   }

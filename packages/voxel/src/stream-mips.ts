@@ -57,7 +57,7 @@
 import { apronTransfer, buildApron, dependentChunks } from './apron';
 import { rulesRef, type AssemblyRuleSet } from './assembly';
 import { payloadTransfer, type ChunkPayload } from './chunk-wire';
-import { chunkInWorld, chunkKey, type ChunkCoord, type ChunkGrid } from './coords';
+import { chunkKey, chunkKeyOrNone, type ChunkCoord, type ChunkGrid } from './coords';
 import { derivedBytes, type DerivedData } from './derived-data';
 import { levelDrawsPieces } from './derived-mesh';
 import type { ChunkBox } from './grid-place';
@@ -67,7 +67,7 @@ import { createWorldStore, type PaletteStore } from './palette-store';
 import type { CellBox } from './stroke';
 import type { DeriveInput, DeriveOutput, MipInput, MipOutput } from './stream-job';
 import type { SeamSurface } from './lod-seam';
-import { DrawnLevels, levelNodeDistance, type LevelRings } from './lod-select';
+import { DrawnLevels, type LevelRings } from './lod-select';
 import { MIP_RING_HYSTERESIS_CELLS, RESIDENT_CHUNK_OVERHEAD_BYTES, type Focus, type MipRing, type StreamRing } from './stream-ring';
 import { StreamLod, type LevelEvent } from './stream-lod';
 import { StreamSeams, type EditHold, type HeldNode, type SeamEvent, type SeamHold } from './stream-seams';
@@ -97,6 +97,8 @@ export interface MipHost {
   /** The rules' job radius (the apron depth at every level). */
   readonly radius: number;
   isResident(cx: number, cy: number, cz: number): boolean;
+  /** Whether a level-0 chunk that is not resident yet is on its way (absent: never waited on). */
+  coming?(cx: number, cy: number, cz: number): boolean;
   /** Every resident chunk (what waking rebuilds the levels from). */
   residentChunks(): Iterable<ChunkCoord>;
   /** A resident chunk as the game sees it, as a payload of its own arrays. */
@@ -280,14 +282,17 @@ export class StreamMips {
 
   /** A node's newest derived result (null: none, nothing to draw, or the level is not kept). */
   derivedOf(level: number, nx: number, ny: number, nz: number): DerivedData | null {
-    if (level < 1 || level > this.maxLevel || !chunkInWorld(this.host.grid, nx, ny, nz)) return null;
-    return this.levels[level]!.get(chunkKey(this.host.grid, nx, ny, nz))?.derived ?? null;
+    if (level < 1 || level > this.maxLevel || (nx | 0) !== nx || (ny | 0) !== ny || (nz | 0) !== nz) return null;
+    const k = chunkKeyOrNone(this.host.grid, nx, ny, nz);
+    return k < 0 ? null : (this.levels[level]!.get(k)?.derived ?? null);
   }
 
   /** A node's result as drawn: its current one, or while a rebuild is pending the one before (undefined: none). */
   private drawnResult(level: number, nx: number, ny: number, nz: number): DerivedData | null | undefined {
-    if (level < 1 || level > this.maxLevel || !chunkInWorld(this.host.grid, nx, ny, nz)) return undefined;
-    const n = this.levels[level]!.get(chunkKey(this.host.grid, nx, ny, nz));
+    if (level < 1 || level > this.maxLevel || (nx | 0) !== nx || (ny | 0) !== ny || (nz | 0) !== nz) return undefined;
+    const k = chunkKeyOrNone(this.host.grid, nx, ny, nz);
+    if (k < 0) return undefined;
+    const n = this.levels[level]!.get(k);
     if (n === undefined) return undefined;
     return n.fresh ? n.derived : (n.derived ?? undefined);
   }
@@ -461,7 +466,7 @@ export class StreamMips {
     // `out` false: jobs out (node cells, derives, seams, a swap waiting on its seams) are not counted, only what could go.
     if (out && this.jobs.size > 0) return true;
     if (this.dormant) return this.lod.pending(out) || this.seams.pending(out);
-    for (const m of this.stale.nodes()) if (this.childrenSettled(m)) return true;
+    for (const m of this.stale.peekNodes()) if (this.childrenSettled(m)) return true;
     for (const n of this.unfresh) if (this.derivable(n)) return true;
     return this.lod.pending(out) || this.seams.pending(out);
   }
@@ -480,12 +485,19 @@ export class StreamMips {
   private sendNodes(ms: number): void {
     if (this.dormant) return;
     const t0 = performance.now();
-    this.advanceEdits();
-    for (const g of this.openGroups()) this.stepGroup(g);
+    if (this.groups.size > 0) {
+      this.advanceEdits();
+      for (const g of this.openGroups()) this.stepGroup(g);
+    }
     let room = this.host.pool.room();
-    for (const m of this.stale.nodes()) {
-      if (room <= 0 || performance.now() - t0 > ms) return;
-      if (this.childrenSettled(m)) room -= this.rebuild(m);
+    if (room <= 0) return;
+    if (this.stale.size > 0) {
+      const list = this.stale.peekNodes();
+      for (let i = 0; i < list.length; i++) {
+        if (room <= 0 || performance.now() - t0 > ms) return;
+        const m = list[i]!;
+        if (this.childrenSettled(m)) room -= this.rebuild(m);
+      }
     }
     for (const n of this.unfresh) {
       if (room <= 0 || performance.now() - t0 > ms) return;
@@ -704,13 +716,16 @@ export class StreamMips {
     if (n.fresh || !this.unfresh.has(n) || !this.complete(n)) return false;
     const radius = this.rings.get(n.level);
     if (radius === undefined || this.distance(n) > radius) return false;
-    const nodes = this.levels[n.level]!;
+    const level = n.level;
+    const nodes = this.levels[level]!;
     const g = this.host.grid;
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) {
       if (dx === 0 && dy === 0 && dz === 0) continue;
-      const at = { level: n.level, nx: n.nx + dx, ny: n.ny + dy, nz: n.nz + dz };
-      if (!this.inWorld(at.level, at.nx, at.ny, at.nz) || this.stale.has(at)) continue;
-      const m = nodes.get(chunkKey(g, at.nx, at.ny, at.nz));
+      const mx = n.nx + dx;
+      const my = n.ny + dy;
+      const mz = n.nz + dz;
+      if (!this.inWorld(level, mx, my, mz) || this.stale.hasAt(level, mx, my, mz)) continue;
+      const m = nodes.get(chunkKeyOrNone(g, mx, my, mz));
       if (m === undefined) return false;
       if (m.cellJob !== 0) continue;
       const need = FACING[(dx + 1) * 9 + (dz + 1) * 3 + (dy + 1)]!;
@@ -743,29 +758,62 @@ export class StreamMips {
 
   /** Whether a node lies inside the world (its first chunk does; the world's bounds are whole nodes). */
   private inWorld(level: number, nx: number, ny: number, nz: number): boolean {
-    return chunkInWorld(this.host.grid, nx * 2 ** level, ny * 2 ** level, nz * 2 ** level);
+    const g = this.host.grid;
+    const s = 1 << level;
+    const x = nx * s - g.chunkMinXZ;
+    const y = ny * s - g.chunkMinY;
+    const z = nz * s - g.chunkMinXZ;
+    return x >= 0 && x < g.chunkSpanXZ && z >= 0 && z < g.chunkSpanXZ && y >= 0 && y < g.chunkSpanY;
   }
 
   /** Horizontal box distance (cells) from the focus to a node. */
   private distance(n: MipNode): number {
-    return levelNodeDistance(this.host.grid, [this.host.focus()], n);
-  }
-
-  /** Whether a node's cells are what its children hold now (not waiting for a rebuild, none running). */
-  private settled(m: MipNode): boolean {
-    if (this.stale.has(m)) return false;
-    const n = this.levels[m.level]!.get(chunkKey(this.host.grid, m.nx, m.ny, m.nz));
-    return n === undefined || n.cellJob === 0;
+    const f = this.host.focus();
+    const size = this.host.grid.edge << n.level;
+    const x0 = n.nx * size;
+    const z0 = n.nz * size;
+    const dx = f.x < x0 ? x0 - f.x : f.x > x0 + size ? f.x - (x0 + size) : 0;
+    const dz = f.z < z0 ? z0 - f.z : f.z > z0 + size ? f.z - (z0 + size) : 0;
+    return Math.sqrt(dx * dx + dz * dz);
   }
 
   private complete(n: Node): boolean {
-    return n.built === ALL_OCTANTS && n.cellJob === 0 && !this.stale.has(n);
+    return n.built === ALL_OCTANTS && n.cellJob === 0 && !this.stale.hasAt(n.level, n.nx, n.ny, n.nz);
   }
 
   /** Whether a node's children are settled, so it can be rebuilt from them. */
   private childrenSettled(m: MipNode): boolean {
-    if (m.level === 1) return true;
-    for (let o = 0; o < 8; o++) if (!this.settled(this.child(m, o))) return false;
+    const cl = m.level - 1;
+    if (cl === 0) {
+      const coming = this.host.coming;
+      if (coming === undefined || this.urgent(m)) return true;
+      const bx = m.nx * 2;
+      const by = m.ny * 2;
+      const bz = m.nz * 2;
+      for (let o = 0; o < 8; o++) {
+        const cx = bx + (o & 1);
+        const cy = by + ((o >> 1) & 1);
+        const cz = bz + ((o >> 2) & 1);
+        if (this.inWorld(0, cx, cy, cz) && !this.host.isResident(cx, cy, cz) && coming(cx, cy, cz)) return false;
+      }
+      return true;
+    }
+    const nodes = this.levels[cl]!;
+    const g = this.host.grid;
+    const bx = m.nx * 2;
+    const by = m.ny * 2;
+    const bz = m.nz * 2;
+    for (let o = 0; o < 8; o++) {
+      const cx = bx + (o & 1);
+      const cy = by + ((o >> 1) & 1);
+      const cz = bz + ((o >> 2) & 1);
+      if (this.stale.hasAt(cl, cx, cy, cz)) return false;
+      const k = chunkKeyOrNone(g, cx, cy, cz);
+      if (k >= 0) {
+        const n = nodes.get(k);
+        if (n !== undefined && n.cellJob !== 0) return false;
+      }
+    }
     return true;
   }
 
@@ -862,16 +910,17 @@ export class StreamMips {
     if (n.fresh || n.deriveJob !== 0 || n.held !== null || n.groupHeld !== undefined || !this.complete(n)) return false;
     const radius = this.rings.get(n.level);
     if (radius === undefined || this.distance(n) > radius) return false;
-    const nodes = this.levels[n.level]!;
+    const level = n.level;
+    const nodes = this.levels[level]!;
     const g = this.host.grid;
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) {
       if (dx === 0 && dy === 0 && dz === 0) continue;
       const mx = n.nx + dx;
       const my = n.ny + dy;
       const mz = n.nz + dz;
-      if (!this.inWorld(n.level, mx, my, mz)) continue;
-      const m = nodes.get(chunkKey(g, mx, my, mz));
-      if (m === undefined || m.cellJob !== 0 || this.stale.has(m)) return false;
+      if (!this.inWorld(level, mx, my, mz)) continue;
+      const m = nodes.get(chunkKeyOrNone(g, mx, my, mz));
+      if (m === undefined || m.cellJob !== 0 || this.stale.hasAt(level, mx, my, mz)) return false;
       const need = FACING[(dx + 1) * 9 + (dz + 1) * 3 + (dy + 1)]!;
       if ((m.built & need) !== need) return false;
     }

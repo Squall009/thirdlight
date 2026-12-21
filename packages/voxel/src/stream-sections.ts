@@ -34,7 +34,7 @@ import { apronBytes, apronTransfer, buildApron, dependentChunks, type Apron } fr
 import { rulesRef, type AssemblyRuleSet } from './assembly';
 import { joinSections, joinSectionsForDraw, type JoinedChunk, type JoinedDraw, type JoinTimes } from './chunk-join';
 import { payloadTransfer, type ChunkPayload } from './chunk-wire';
-import { chunkInWorld, chunkKey, sectionGrid, type CellGrid, type ChunkGrid, type SectionEdge } from './coords';
+import { chunkInWorld, chunkKey, chunkKeyOrNone, sectionGrid, type CellGrid, type ChunkGrid, type SectionEdge } from './coords';
 import { partsApronRadius, SURFACE_KEEPING_PARTS, type SectionResult } from './derive-assembly';
 import { cutByCost, sectionCostUnits } from './derive-cost';
 import { derivedBytes, encodeDerived, type DerivedData } from './derived-data';
@@ -132,6 +132,8 @@ export interface SectionHost {
   /** Lane and distance² for a chunk's work outside an edit. */
   lane(cx: number, cy: number, cz: number): JobLane;
   distance2(cx: number, cy: number, cz: number): number;
+  /** Monotonic token that bumps whenever the streaming chunk distance order may have changed. */
+  restOrderStamp?(): number;
   setPart(cx: number, cy: number, cz: number, part: string, bytes: number): boolean;
   emit(e: SectionEvent): void;
   poke(): void;
@@ -246,6 +248,107 @@ function cloneApron(a: Apron): Apron {
   return { edge: a.edge, radius: a.radius, dense: a.dense.slice(), uniform: a.uniform.slice(), offsets: a.offsets.slice(), values: a.values.slice() };
 }
 
+interface RestEntry {
+  readonly ck: number;
+  readonly d2: number;
+}
+
+interface WantedState {
+  readonly byChunk: Map<number, Section[]>;
+  readonly edits: Set<number>;
+  readonly nearHeap: RestEntry[];
+  readonly farHeap: RestEntry[];
+  readonly added: number[];
+  stamp: number;
+  built: boolean;
+}
+
+function restLess(a: RestEntry, b: RestEntry): boolean {
+  return a.d2 < b.d2 || (a.d2 === b.d2 && a.ck < b.ck);
+}
+
+function restSiftDown(heap: RestEntry[], i: number): void {
+  const n = heap.length;
+  const item = heap[i]!;
+  while (true) {
+    const l = (i << 1) + 1;
+    if (l >= n) break;
+    const r = l + 1;
+    const child = r < n && restLess(heap[r]!, heap[l]!) ? r : l;
+    if (!restLess(heap[child]!, item)) break;
+    heap[i] = heap[child]!;
+    i = child;
+  }
+  heap[i] = item;
+}
+
+function restHeapify(heap: RestEntry[]): void {
+  for (let i = (heap.length >> 1) - 1; i >= 0; i--) restSiftDown(heap, i);
+}
+
+function restHeapPush(heap: RestEntry[], entry: RestEntry): void {
+  let i = heap.length;
+  heap.push(entry);
+  while (i > 0) {
+    const p = (i - 1) >> 1;
+    if (!restLess(entry, heap[p]!)) break;
+    heap[i] = heap[p]!;
+    i = p;
+  }
+  heap[i] = entry;
+}
+
+function restHeapPop(heap: RestEntry[]): RestEntry {
+  const top = heap[0]!;
+  const last = heap.pop()!;
+  if (heap.length > 0) {
+    heap[0] = last;
+    restSiftDown(heap, 0);
+  }
+  return top;
+}
+
+function addWanted(wanted: Set<Section>, st: WantedState, s: Section): void {
+  if (!wanted.has(s)) {
+    wanted.add(s);
+    let list = st.byChunk.get(s.chunk);
+    if (list === undefined) {
+      st.byChunk.set(s.chunk, [s]);
+      if (st.built && s.derive !== 'edit') st.added.push(s.chunk);
+    } else list.push(s);
+  }
+  if (s.derive === 'edit') st.edits.add(s.chunk);
+}
+
+function deleteWanted(wanted: Set<Section>, st: WantedState, s: Section): void {
+  if (!wanted.delete(s)) return;
+  const list = st.byChunk.get(s.chunk);
+  if (list === undefined) return;
+  const idx = list.indexOf(s);
+  if (idx >= 0) list.splice(idx, 1);
+  if (list.length === 0) {
+    st.byChunk.delete(s.chunk);
+    st.edits.delete(s.chunk);
+  } else if (st.edits.has(s.chunk) && !list.some((x) => x.derive === 'edit')) {
+    st.edits.delete(s.chunk);
+    if (st.built) st.added.push(s.chunk);
+  }
+}
+
+function takeWantedChunk(wanted: Set<Section>, st: WantedState, ck: number): Section[] | undefined {
+  const list = st.byChunk.get(ck);
+  if (list === undefined) return undefined;
+  st.byChunk.delete(ck);
+  st.edits.delete(ck);
+  for (let i = 0; i < list.length; i++) wanted.delete(list[i]!);
+  return list;
+}
+
+function chunkKeyIfInt(g: CellGrid, x: number, y: number, z: number): number {
+  if ((x | 0) !== x || (y | 0) !== y || (z | 0) !== z) return -1;
+  return chunkKeyOrNone(g, x, y, z);
+}
+
 export class SectionDerives {
   readonly sections: CellGrid;
   /** Sections a chunk edge. */
@@ -253,6 +356,7 @@ export class SectionDerives {
   private readonly bySection = new Map<number, Section>();
   private readonly byChunk = new Map<number, Section[]>();
   private readonly wanted = new Set<Section>();
+  private readonly wantedState: WantedState = { byChunk: new Map(), edits: new Set(), nearHeap: [], farHeap: [], added: [], stamp: -1, built: false };
   /** Live jobs: their sections, in the order sent. */
   private readonly jobs = new Map<number, Section[]>();
   /** Chunks a refresh is reading again → the group waiting on them. */
@@ -304,8 +408,9 @@ export class SectionDerives {
 
   /** A section's current result (null: none yet, or a rebuild pending); `drawn`: its newest committed result even while a rebuild is pending. */
   derivedOf(sx: number, sy: number, sz: number, drawn = false): DeriveOutput | null {
-    if (!chunkInWorld(this.sections, sx, sy, sz)) return null;
-    const s = this.bySection.get(chunkKey(this.sections, sx, sy, sz));
+    const k = chunkKeyIfInt(this.sections, sx, sy, sz);
+    if (k < 0) return null;
+    const s = this.bySection.get(k);
     return s === undefined || (s.derive !== 'no' && !drawn) ? null : s.derived;
   }
 
@@ -341,8 +446,9 @@ export class SectionDerives {
 
   /** A chunk's sections' newest committed assembly results by section id (null: none of them has one). */
   private sectionResults(cx: number, cy: number, cz: number): Array<DerivedData | null> | null {
-    if (!chunkInWorld(this.host.grid, cx, cy, cz)) return null;
-    const list = this.byChunk.get(chunkKey(this.host.grid, cx, cy, cz));
+    const k = chunkKeyIfInt(this.host.grid, cx, cy, cz);
+    if (k < 0) return null;
+    const list = this.byChunk.get(k);
     if (list === undefined) return null;
     const results = new Array<DerivedData | null>(list.length).fill(null);
     let any = false;
@@ -359,9 +465,15 @@ export class SectionDerives {
    * chunk that is not coming (past the load ring: drawn as the world's edge until that chunk lands).
    */
   chunkReady(cx: number, cy: number, cz: number): boolean {
-    if (!chunkInWorld(this.host.grid, cx, cy, cz)) return false;
-    const list = this.byChunk.get(chunkKey(this.host.grid, cx, cy, cz));
-    return list !== undefined && list.every((s) => s.derived !== null || this.stranded(s));
+    const k = chunkKeyIfInt(this.host.grid, cx, cy, cz);
+    if (k < 0) return false;
+    const list = this.byChunk.get(k);
+    if (list === undefined) return false;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i]!;
+      if (s.derived === null && !this.stranded(s)) return false;
+    }
+    return true;
   }
 
   /**
@@ -370,17 +482,25 @@ export class SectionDerives {
    * side lies within the reach of that point.
    */
   chunkStranded(cx: number, cy: number, cz: number, lo = -Infinity, hi = Infinity, near?: readonly [number, number, number]): boolean {
-    if (!chunkInWorld(this.host.grid, cx, cy, cz)) return false;
-    const list = this.byChunk.get(chunkKey(this.host.grid, cx, cy, cz));
+    const k = chunkKeyIfInt(this.host.grid, cx, cy, cz);
+    if (k < 0) return false;
+    const list = this.byChunk.get(k);
+    if (list === undefined) return false;
     const e = this.sections.edge;
-    const side = (s: Section): boolean => near === undefined || (s.sx * e - near[2] <= near[0] && (s.sx + 1) * e + near[2] > near[0] && s.sz * e - near[2] <= near[1] && (s.sz + 1) * e + near[2] > near[1]);
-    return list !== undefined && list.some((s) => s.sy * e <= hi && (s.sy + 1) * e > lo && side(s) && this.stranded(s));
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i]!;
+      if (s.sy * e > hi || (s.sy + 1) * e <= lo) continue;
+      if (near !== undefined && (s.sx * e - near[2] > near[0] || (s.sx + 1) * e + near[2] <= near[0] || s.sz * e - near[2] > near[1] || (s.sz + 1) * e + near[2] <= near[1])) continue;
+      if (this.stranded(s)) return true;
+    }
+    return false;
   }
 
   /** A chunk's section input stamps by section id (null: it has no sections): what a result derived from it is checked against. */
   stampsOf(cx: number, cy: number, cz: number): number[] | null {
-    if (!chunkInWorld(this.host.grid, cx, cy, cz)) return null;
-    const list = this.byChunk.get(chunkKey(this.host.grid, cx, cy, cz));
+    const k = chunkKeyIfInt(this.host.grid, cx, cy, cz);
+    if (k < 0) return null;
+    const list = this.byChunk.get(k);
     if (list === undefined) return null;
     const out = new Array<number>(list.length).fill(0);
     for (const s of list) out[s.id] = s.stamp;
@@ -389,15 +509,17 @@ export class SectionDerives {
 
   /** Whether every section of a chunk has its result of its inputs as they are now (none being rebuilt). */
   chunkCurrent(cx: number, cy: number, cz: number): boolean {
-    if (!chunkInWorld(this.host.grid, cx, cy, cz)) return false;
-    const list = this.byChunk.get(chunkKey(this.host.grid, cx, cy, cz));
+    const k = chunkKeyIfInt(this.host.grid, cx, cy, cz);
+    if (k < 0) return false;
+    const list = this.byChunk.get(k);
     return list !== undefined && list.every((s) => s.derive === 'no' && (s.derived !== null || this.stranded(s)));
   }
 
   /** Whether every section of a chunk can derive now: the chunk and every chunk its sections reach are resident. */
   chunkDerivable(cx: number, cy: number, cz: number): boolean {
-    if (!chunkInWorld(this.host.grid, cx, cy, cz)) return false;
-    const list = this.byChunk.get(chunkKey(this.host.grid, cx, cy, cz));
+    const k = chunkKeyIfInt(this.host.grid, cx, cy, cz);
+    if (k < 0) return false;
+    const list = this.byChunk.get(k);
     return list !== undefined && list.every((s) => this.canDerive(s));
   }
 
@@ -412,8 +534,9 @@ export class SectionDerives {
    * load ring, or past a structure grid's read box): drawn and collided as the world's edge, walked as not known.
    */
   sectionStranded(sx: number, sy: number, sz: number): boolean {
-    if (!chunkInWorld(this.sections, sx, sy, sz)) return false;
-    const s = this.bySection.get(chunkKey(this.sections, sx, sy, sz));
+    const k = chunkKeyIfInt(this.sections, sx, sy, sz);
+    if (k < 0) return false;
+    const s = this.bySection.get(k);
     return s !== undefined && this.stranded(s);
   }
 
@@ -428,7 +551,25 @@ export class SectionDerives {
   private reachesPastExtent(s: Section): boolean {
     const b = this.host.extent ?? null;
     if (b === null) return false;
-    for (const [x, y, z] of this.reach(s)) if (x < b.min[0] || x > b.max[0] || y < b.min[1] || y > b.max[1] || z < b.min[2] || z > b.max[2]) return true;
+    const r = this.host.radius;
+    if (r === 0) return false;
+    const g = this.host.grid;
+    const e = this.sections.edge;
+    const sh = g.shift;
+    const minXZ = g.chunkMinXZ;
+    const maxXZ = minXZ + g.chunkSpanXZ - 1;
+    const minY = g.chunkMinY;
+    const maxY = minY + g.chunkSpanY - 1;
+    const x0 = Math.max(minXZ, (s.sx * e - r) >> sh);
+    const x1 = Math.min(maxXZ, (s.sx * e + e - 1 + r) >> sh);
+    const y0 = Math.max(minY, (s.sy * e - r) >> sh);
+    const y1 = Math.min(maxY, (s.sy * e + e - 1 + r) >> sh);
+    const z0 = Math.max(minXZ, (s.sz * e - r) >> sh);
+    const z1 = Math.min(maxXZ, (s.sz * e + e - 1 + r) >> sh);
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) {
+      if (x === s.cx && y === s.cy && z === s.cz) continue;
+      if (x < b.min[0] || x > b.max[0] || y < b.min[1] || y > b.max[1] || z < b.min[2] || z > b.max[2]) return true;
+    }
     return false;
   }
 
@@ -439,8 +580,9 @@ export class SectionDerives {
    * never had a result and may get one, or the chunk has no sections.
    */
   seamSurfaces(cx: number, cy: number, cz: number, axis: number, plane: number, held = false): SeamSurface[] | undefined {
-    if (!chunkInWorld(this.host.grid, cx, cy, cz)) return undefined;
-    const list = this.byChunk.get(chunkKey(this.host.grid, cx, cy, cz));
+    const k = chunkKeyIfInt(this.host.grid, cx, cy, cz);
+    if (k < 0) return undefined;
+    const list = this.byChunk.get(k);
     if (list === undefined) return undefined;
     const e = this.sections.edge;
     const out: SeamSurface[] = [];
@@ -459,8 +601,9 @@ export class SectionDerives {
 
   /** Registers what a section's derived representation costs, against its chunk's budget entry. */
   setPart(sx: number, sy: number, sz: number, part: string, bytes: number): boolean {
-    if (!chunkInWorld(this.sections, sx, sy, sz)) return false;
-    const s = this.bySection.get(chunkKey(this.sections, sx, sy, sz));
+    const k = chunkKeyIfInt(this.sections, sx, sy, sz);
+    if (k < 0) return false;
+    const s = this.bySection.get(k);
     return s !== undefined && this.host.setPart(s.cx, s.cy, s.cz, `${part}#${s.id}`, bytes);
   }
 
@@ -495,7 +638,7 @@ export class SectionDerives {
       const waiting = this.blocked.get(nk);
       if (waiting === undefined) continue;
       this.blocked.delete(nk);
-      for (const s of waiting) if (this.bySection.get(s.key) === s && s.derive !== 'no') this.wanted.add(s);
+      for (const s of waiting) if (this.bySection.get(s.key) === s && s.derive !== 'no') addWanted(this.wanted, this.wantedState, s);
     }
   }
 
@@ -516,7 +659,7 @@ export class SectionDerives {
       if (s.group !== null) touched.add(s.group);
       this.heldBlocked.delete(s);
       this.leave(s, false);
-      this.wanted.delete(s);
+      deleteWanted(this.wanted, this.wantedState, s);
       this.bySection.delete(s.key);
     }
     const g = this.chunkGroups.get(ck);
@@ -669,8 +812,9 @@ export class SectionDerives {
 
   /** Bytes of a section's relief part as drawn (0: none, or no result). */
   reliefBytesOf(sx: number, sy: number, sz: number): number {
-    if (!chunkInWorld(this.sections, sx, sy, sz)) return 0;
-    const r = this.bySection.get(chunkKey(this.sections, sx, sy, sz))?.derived?.assembly?.relief;
+    const k = chunkKeyIfInt(this.sections, sx, sy, sz);
+    if (k < 0) return 0;
+    const r = this.bySection.get(k)?.derived?.assembly?.relief;
     return r === undefined ? 0 : reliefBytes(r);
   }
 
@@ -692,7 +836,7 @@ export class SectionDerives {
   private want(s: Section, why: 'yes' | 'edit', parts: number): void {
     s.parts = (s.derive === 'no' ? 0 : s.parts) | parts;
     if (s.derive !== 'edit') s.derive = why;
-    this.wanted.add(s);
+    addWanted(this.wanted, this.wantedState, s);
   }
 
   /** Adds a section to a group (merging the group it is already in); returns the group it is in now. */
@@ -874,34 +1018,30 @@ export class SectionDerives {
   }
 
   /**
-   * The storage chunks a section's derive reads besides its own: those its
-   * box reaches within the dependency radius R (what an edit's invalidation
-   * reaches back, so a result never reads more than it is told of). A
-   * section of an eighth of a chunk reaches at most 7 of the 26 neighbours.
-   */
-  private *reach(s: Section): IterableIterator<readonly [number, number, number]> {
-    const g = this.host.grid;
-    const r = this.host.radius;
-    if (r === 0) return;
-    const e = this.sections.edge;
-    const sh = g.shift;
-    const span = (i: number): [number, number] => [(i * e - r) >> sh, (i * e + e - 1 + r) >> sh];
-    const [x0, x1] = span(s.sx);
-    const [y0, y1] = span(s.sy);
-    const [z0, z1] = span(s.sz);
-    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) {
-      if ((x !== s.cx || y !== s.cy || z !== s.cz) && chunkInWorld(g, x, y, z)) yield [x, y, z];
-    }
-  }
-
-  /**
    * Whether a section's apron is known: its chunk is resident and so is every chunk it reaches. Per section, not per
    * chunk: a section away from a corner derives though the chunk across that corner lies outside the load ring (in a
    * small ring round a chunk corner every chunk has such a neighbour, and nothing would derive at all).
    */
   private canDerive(s: Section): boolean {
     if (!this.host.isResident(s.cx, s.cy, s.cz)) return false;
-    for (const [x, y, z] of this.reach(s)) if (!this.host.isResident(x, y, z)) return false;
+    const r = this.host.radius;
+    if (r === 0) return true;
+    const g = this.host.grid;
+    const e = this.sections.edge;
+    const sh = g.shift;
+    const minXZ = g.chunkMinXZ;
+    const maxXZ = minXZ + g.chunkSpanXZ - 1;
+    const minY = g.chunkMinY;
+    const maxY = minY + g.chunkSpanY - 1;
+    const x0 = Math.max(minXZ, (s.sx * e - r) >> sh);
+    const x1 = Math.min(maxXZ, (s.sx * e + e - 1 + r) >> sh);
+    const y0 = Math.max(minY, (s.sy * e - r) >> sh);
+    const y1 = Math.min(maxY, (s.sy * e + e - 1 + r) >> sh);
+    const z0 = Math.max(minXZ, (s.sz * e - r) >> sh);
+    const z1 = Math.min(maxXZ, (s.sz * e + e - 1 + r) >> sh);
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) {
+      if ((x !== s.cx || y !== s.cy || z !== s.cz) && !this.host.isResident(x, y, z)) return false;
+    }
     return true;
   }
 
@@ -926,61 +1066,99 @@ export class SectionDerives {
    * neighbours are not all known waits outside the set: a neighbour's
    * landing wants it again.
    */
-  request(msPerUpdate: number, editsOnly = false): void {
+  request(msPerUpdate: number, editsOnly = false, farRoomFloor = 0): void {
     this.releaseBlocked();
     if (this.wanted.size === 0) return;
-    const byChunk = new Map<number, Section[]>();
-    const edits: number[] = [];
-    const rest: number[] = [];
-    for (const s of this.wanted) {
-      let l = byChunk.get(s.chunk);
-      if (l === undefined) {
-        byChunk.set(s.chunk, (l = []));
-        (s.derive === 'edit' ? edits : rest).push(s.chunk);
-      } else if (s.derive === 'edit' && rest.includes(s.chunk)) {
-        rest.splice(rest.indexOf(s.chunk), 1);
-        edits.push(s.chunk);
-      }
-      l.push(s);
-    }
     let room = this.host.pool.room();
-    // Chunks whose streaming derives may not go now keep their sections wanted (at speed: past the collision ring).
-    const now = this.host.deriveNow;
-    if (now !== undefined && room > 0) {
-      let k = 0;
-      for (const ck of rest) {
-        const s = byChunk.get(ck)![0]!;
-        if (now(s.cx, s.cy, s.cz)) rest[k++] = ck;
-      }
-      rest.length = k;
-    }
-    // Streaming derives nearest the pool's key first (the focus, or the way ahead of a moving one): the set keeps the
-    // order sections were wanted in, which at speed is ground already behind.
-    if (room > 0 && rest.length > 1) {
-      const key = new Map<number, number>();
-      for (const ck of rest) {
-        const s = byChunk.get(ck)![0]!;
-        key.set(ck, this.host.distance2(s.cx, s.cy, s.cz));
-      }
-      rest.sort((a, b) => key.get(a)! - key.get(b)!);
-    }
+    if (room <= 0) return;
+    const st = this.wantedState;
     const t0 = performance.now();
-    for (const [order, budget] of [[edits, this.editMsPerUpdate()], [editsOnly ? [] : rest, msPerUpdate]] as const) {
-      for (const ck of order) {
+    if (st.edits.size > 0) {
+      const edits = [...st.edits];
+      const budget = this.editMsPerUpdate();
+      // An edit's work spreads over the pool: a chunk's sections are split only while there are fewer chunks than
+      // workers (each job fills its chunk's neighbourhood once, so more jobs than workers only repeat that).
+      const split = Math.max(1, Math.ceil(this.host.pool.size / edits.length));
+      for (let i = 0; i < edits.length; i++) {
         if (room <= 0 || performance.now() - t0 > budget) break;
-        const list = byChunk.get(ck)!;
-        for (const s of list) this.wanted.delete(s);
+        const list = takeWantedChunk(this.wanted, st, edits[i]!);
+        if (list === undefined) continue;
         this.host.counters.deriveChecks++;
-        const partial = list.filter((s) => this.keepsSurfaces(s));
-        const full = list.filter((s) => !this.keepsSurfaces(s));
-        // An edit's work spreads over the pool: a chunk's sections are split only while there are fewer chunks than
-        // workers (each job fills its chunk's neighbourhood once, so more jobs than workers only repeat that).
-        const split = order === edits ? Math.max(1, Math.ceil(this.host.pool.size / edits.length)) : 1;
-        if (partial.length > 0) room -= this.send(partial, true, split);
-        // A streaming derive whose estimate passes the line is cut into the fewest jobs that fit, as far as the pool has room.
-        if (full.length > 0) room -= this.send(full, false, split, order === edits ? Infinity : room);
+        room = this.dispatchChunk(list, split, Infinity, room);
       }
     }
+    if (editsOnly || room <= 0 || st.byChunk.size === 0 || performance.now() - t0 > msPerUpdate) return;
+    // Streaming derives nearest the pool's key first (the focus, or the way ahead of a moving one): keep separate
+    // near and far min-heaps ordered by distance and rebuild only when the focus, lead, detail mode or mip state moves.
+    const now = this.host.deriveNow;
+    const stamp = this.host.restOrderStamp?.() ?? -1;
+    if (!st.built || stamp < 0 || stamp !== st.stamp) {
+      st.nearHeap.length = 0;
+      st.farHeap.length = 0;
+      st.added.length = 0;
+      for (const [ck, list] of st.byChunk) {
+        if (st.edits.has(ck)) continue;
+        const s0 = list[0]!;
+        if (now !== undefined && !now(s0.cx, s0.cy, s0.cz)) continue;
+        const entry: RestEntry = { ck, d2: this.host.distance2(s0.cx, s0.cy, s0.cz) };
+        (this.host.lane(s0.cx, s0.cy, s0.cz) === 'near' ? st.nearHeap : st.farHeap).push(entry);
+      }
+      restHeapify(st.nearHeap);
+      restHeapify(st.farHeap);
+      st.built = true;
+      st.stamp = stamp;
+    } else if (st.added.length > 0) {
+      for (let i = 0; i < st.added.length; i++) {
+        const ck = st.added[i]!;
+        if (st.edits.has(ck)) continue;
+        const list = st.byChunk.get(ck);
+        if (list === undefined) continue;
+        const s0 = list[0]!;
+        if (now !== undefined && !now(s0.cx, s0.cy, s0.cz)) continue;
+        const entry: RestEntry = { ck, d2: this.host.distance2(s0.cx, s0.cy, s0.cz) };
+        restHeapPush(this.host.lane(s0.cx, s0.cy, s0.cz) === 'near' ? st.nearHeap : st.farHeap, entry);
+      }
+      st.added.length = 0;
+    }
+    while (st.nearHeap.length > 0) {
+      if (room <= 0 || performance.now() - t0 > msPerUpdate) break;
+      const ck = restHeapPop(st.nearHeap).ck;
+      if (st.edits.has(ck)) continue;
+      const list = takeWantedChunk(this.wanted, st, ck);
+      if (list === undefined) continue;
+      this.host.counters.deriveChecks++;
+      // A streaming derive whose estimate passes the line is cut into the fewest jobs that fit, as far as the pool has room.
+      room = this.dispatchChunk(list, 1, room, room);
+    }
+    while (st.farHeap.length > 0) {
+      if (room <= farRoomFloor || performance.now() - t0 > msPerUpdate) break;
+      const ck = restHeapPop(st.farHeap).ck;
+      if (st.edits.has(ck)) continue;
+      const list = takeWantedChunk(this.wanted, st, ck);
+      if (list === undefined) continue;
+      this.host.counters.deriveChecks++;
+      room = this.dispatchChunk(list, 1, room, room);
+    }
+  }
+
+  private dispatchChunk(list: Section[], split: number, roomLimit: number, room: number): number {
+    let hasPartial = false;
+    for (let i = 0; i < list.length; i++) {
+      if (this.keepsSurfaces(list[i]!)) {
+        hasPartial = true;
+        break;
+      }
+    }
+    if (!hasPartial) return room - this.send(list, false, split, roomLimit);
+    const partial: Section[] = [];
+    const full: Section[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i]!;
+      (this.keepsSurfaces(s) ? partial : full).push(s);
+    }
+    if (partial.length > 0) room -= this.send(partial, true, split);
+    if (full.length > 0) room -= this.send(full, false, split, roomLimit);
+    return room;
   }
 
   /**
@@ -999,7 +1177,7 @@ export class SectionDerives {
       for (const s of part) {
         if (s.job !== id) continue;
         s.job = 0;
-        if (this.bySection.get(s.key) === s) this.wanted.add(s);
+        if (this.bySection.get(s.key) === s) addWanted(this.wanted, this.wantedState, s);
       }
       n++;
     }
@@ -1020,7 +1198,24 @@ export class SectionDerives {
 
   /** Whether every chunk a section reaches that is not resident is on its way (so the section, blocked on them, will derive). */
   private neighboursComing(s: Section): boolean {
-    for (const [x, y, z] of this.reach(s)) if (!this.host.isResident(x, y, z) && !this.host.coming(x, y, z)) return false;
+    const r = this.host.radius;
+    if (r === 0) return true;
+    const g = this.host.grid;
+    const e = this.sections.edge;
+    const sh = g.shift;
+    const minXZ = g.chunkMinXZ;
+    const maxXZ = minXZ + g.chunkSpanXZ - 1;
+    const minY = g.chunkMinY;
+    const maxY = minY + g.chunkSpanY - 1;
+    const x0 = Math.max(minXZ, (s.sx * e - r) >> sh);
+    const x1 = Math.min(maxXZ, (s.sx * e + e - 1 + r) >> sh);
+    const y0 = Math.max(minY, (s.sy * e - r) >> sh);
+    const y1 = Math.min(maxY, (s.sy * e + e - 1 + r) >> sh);
+    const z0 = Math.max(minXZ, (s.sz * e - r) >> sh);
+    const z1 = Math.min(maxXZ, (s.sz * e + e - 1 + r) >> sh);
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) {
+      if ((x !== s.cx || y !== s.cy || z !== s.cz) && !this.host.isResident(x, y, z) && !this.host.coming(x, y, z)) return false;
+    }
     return true;
   }
 
@@ -1088,7 +1283,7 @@ export class SectionDerives {
       parts = cutByCost(list.map((s) => costs[s.id]!)).map((ids) => ids.map((i) => list[i]!));
       if (parts.length > 1) this.holdCut(list);
       if (parts.length > room) {
-        for (const p of parts.slice(room)) for (const s of p) this.wanted.add(s);
+        for (const p of parts.slice(room)) for (const s of p) addWanted(this.wanted, this.wantedState, s);
         parts = parts.slice(0, room);
       }
       if (list[0]!.group?.load === true) host.counters.cutJobs += parts.length;

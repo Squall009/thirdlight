@@ -850,49 +850,135 @@ export function downsampleMip(grid: ChunkGrid, given: ReadonlyArray<DenseChunk |
  * The tree nodes made stale by changed chunks, per level up to a highest
  * level: every ancestor of a changed chunk, once.
  */
+function staleNumKey(nx: number, ny: number, nz: number): number {
+  const x = nx + 0x8000;
+  const y = ny + 0x8000;
+  const z = nz + 0x8000;
+  if (x < 0 || x >= 0x10000 || y < 0 || y >= 0x10000 || z < 0 || z >= 0x10000) return -1;
+  return (x * 0x10000 + z) * 0x10000 + y;
+}
+
 export class MipStaleSet {
-  private readonly stale = new Map<string, MipNode>();
+  private readonly byLevel: Array<Map<number, MipNode>>;
+  private readonly overflow = new Map<string, MipNode>();
+  private count = 0;
+  private sorted: MipNode[] | null = null;
 
   constructor(readonly maxLevel: number) {
     if (!Number.isInteger(maxLevel) || maxLevel < 1) throw new RangeError(`highest mip level ${maxLevel}`);
+    this.byLevel = Array.from({ length: maxLevel + 1 }, () => new Map<number, MipNode>());
   }
 
   /** Marks the ancestors of changed chunks stale (levels 1 … maxLevel). */
   markChanged(chunks: Iterable<{ readonly cx: number; readonly cy: number; readonly cz: number }>): void {
     for (const c of chunks) for (let l = 1; l <= this.maxLevel; l++) {
-      const n = mipNodeOf(c.cx, c.cy, c.cz, l);
-      this.stale.set(mipNodeKey(n), n);
+      const nx = c.cx >> l;
+      const ny = c.cy >> l;
+      const nz = c.cz >> l;
+      const nk = staleNumKey(nx, ny, nz);
+      if (nk >= 0) {
+        const map = this.byLevel[l]!;
+        if (!map.has(nk)) {
+          map.set(nk, { level: l, nx, ny, nz });
+          this.count++;
+          this.sorted = null;
+        }
+      } else {
+        const sk = `${l}:${nx},${ny},${nz}`;
+        if (!this.overflow.has(sk)) {
+          this.overflow.set(sk, { level: l, nx, ny, nz });
+          this.count++;
+          this.sorted = null;
+        }
+      }
     }
   }
 
   /** Marks one node stale (its rebuild failed, or was refused, and must run again). */
   mark(n: MipNode): void {
     if (n.level < 1 || n.level > this.maxLevel) throw new RangeError(`mip level ${n.level} outside 1 … ${this.maxLevel}`);
-    this.stale.set(mipNodeKey(n), { level: n.level, nx: n.nx, ny: n.ny, nz: n.nz });
+    const nk = staleNumKey(n.nx, n.ny, n.nz);
+    if (nk >= 0) {
+      const map = this.byLevel[n.level]!;
+      if (!map.has(nk)) {
+        map.set(nk, { level: n.level, nx: n.nx, ny: n.ny, nz: n.nz });
+        this.count++;
+        this.sorted = null;
+      }
+    } else {
+      const sk = mipNodeKey(n);
+      if (!this.overflow.has(sk)) {
+        this.overflow.set(sk, { level: n.level, nx: n.nx, ny: n.ny, nz: n.nz });
+        this.count++;
+        this.sorted = null;
+      }
+    }
+  }
+
+  /** Whether a node at (level, nx, ny, nz) waits to be rebuilt. */
+  hasAt(level: number, nx: number, ny: number, nz: number): boolean {
+    if (level < 1 || level > this.maxLevel) return false;
+    const nk = staleNumKey(nx, ny, nz);
+    if (nk >= 0) return this.byLevel[level]!.has(nk);
+    return this.overflow.has(`${level}:${nx},${ny},${nz}`);
   }
 
   /** Whether a node waits to be rebuilt. */
   has(n: MipNode): boolean {
-    return this.stale.has(mipNodeKey(n));
+    return this.hasAt(n.level, n.nx, n.ny, n.nz);
+  }
+
+  /** Cached stale nodes sorted lowest level first, then by coordinates (read-only snapshot). */
+  peekNodes(): readonly MipNode[] {
+    if (this.sorted !== null) return this.sorted;
+    const out: MipNode[] = [];
+    if (this.overflow.size === 0) {
+      for (let l = 1; l <= this.maxLevel; l++) {
+        const map = this.byLevel[l]!;
+        if (map.size === 0) continue;
+        const start = out.length;
+        for (const n of map.values()) out.push(n);
+        if (out.length - start > 1) {
+          const part = out.slice(start).sort((a, b) => a.nx - b.nx || a.ny - b.ny || a.nz - b.nz);
+          for (let i = 0; i < part.length; i++) out[start + i] = part[i]!;
+        }
+      }
+    } else {
+      for (let l = 1; l <= this.maxLevel; l++) for (const n of this.byLevel[l]!.values()) out.push(n);
+      for (const n of this.overflow.values()) out.push(n);
+      out.sort((a, b) => a.level - b.level || a.nx - b.nx || a.ny - b.ny || a.nz - b.nz);
+    }
+    this.sorted = out;
+    return out;
   }
 
   /** Stale nodes, lowest level first (a parent is rebuilt after its children), then by coordinates. */
   nodes(maxLevel = this.maxLevel): MipNode[] {
-    return [...this.stale.values()].filter((n) => n.level <= maxLevel).sort((a, b) => a.level - b.level || a.nx - b.nx || a.ny - b.ny || a.nz - b.nz);
+    const all = this.peekNodes();
+    return maxLevel >= this.maxLevel ? all.slice() : all.filter((n) => n.level <= maxLevel);
   }
 
   /** Clears a node once rebuilt. */
   rebuilt(n: MipNode): void {
-    this.stale.delete(mipNodeKey(n));
+    if (n.level < 1 || n.level > this.maxLevel) return;
+    const nk = staleNumKey(n.nx, n.ny, n.nz);
+    const deleted = nk >= 0 ? this.byLevel[n.level]!.delete(nk) : this.overflow.delete(mipNodeKey(n));
+    if (deleted) {
+      this.count--;
+      this.sorted = null;
+    }
   }
 
   get size(): number {
-    return this.stale.size;
+    return this.count;
   }
 
   /** Forgets every stale node (nothing is rebuilt from them). */
   clear(): void {
-    this.stale.clear();
+    for (let l = 1; l <= this.maxLevel; l++) this.byLevel[l]!.clear();
+    this.overflow.clear();
+    this.count = 0;
+    this.sorted = null;
   }
 }
 

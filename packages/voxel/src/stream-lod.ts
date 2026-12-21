@@ -24,7 +24,7 @@
  */
 import type { ChunkGrid } from './coords';
 import type { ChunkBox } from './grid-place';
-import { checkLevelRings, chooseLevels, DrawnLevels, levelNodeDistance, type LevelNode, type LevelRings } from './lod-select';
+import { checkLevelRings, chooseLevels, DrawnLevels, type LevelNode, type LevelRings } from './lod-select';
 import type { Focus, StreamRing } from './stream-ring';
 import type { StreamSeams } from './stream-seams';
 import { SampleRing } from './worker-pool';
@@ -139,15 +139,36 @@ export class StreamLod {
     this.dirty = true;
   }
 
+  /** Whether a chunk lies within the level-0 draw ring (including hysteresis and seam margin) of any focus. */
+  inLevel0Reach(cx: number, cy: number, cz: number): boolean {
+    const g = this.host.grid;
+    const lim = this.rings.radii[0]! + this.rings.hysteresis + g.edge;
+    const lim2 = lim * lim;
+    const size = g.edge << 1;
+    const x0 = (cx >> 1) * size;
+    const x1 = x0 + size;
+    const z0 = (cz >> 1) * size;
+    const z1 = z0 + size;
+    const f0 = this.host.focus();
+    let dx = f0.x < x0 ? x0 - f0.x : f0.x > x1 ? f0.x - x1 : 0;
+    let dz = f0.z < z0 ? z0 - f0.z : f0.z > z1 ? f0.z - z1 : 0;
+    if (dx * dx + dz * dz < lim2) return true;
+    for (let i = 0; i < this.extra.length; i++) {
+      const f = this.extra[i]!;
+      dx = f.x < x0 ? x0 - f.x : f.x > x1 ? f.x - x1 : 0;
+      dz = f.z < z0 ? z0 - f.z : f.z > z1 ? f.z - z1 : 0;
+      if (dx * dx + dz * dz < lim2) return true;
+    }
+    return false;
+  }
+
   /**
    * Whether a chunk lies where level 0 may be drawn: near only, under a level-1 node within level 0's ring, its
    * hysteresis and one chunk more of any focus (a node at the edge is ready before the ring reaches it); with every
    * ring drawn, anywhere (level 1 is downsampled from the chunks and a chunk stands in wherever a node is not ready).
    */
   inDetailReach(cx: number, cy: number, cz: number): boolean {
-    if (!this.nearOnly) return true;
-    const g = this.host.grid;
-    return levelNodeDistance(g, this.foci(), { level: 1, nx: cx >> 1, ny: cy >> 1, nz: cz >> 1 }) < this.rings.radii[0]! + this.rings.hysteresis + g.edge;
+    return !this.nearOnly || this.inLevel0Reach(cx, cy, cz);
   }
 
   /**
@@ -211,14 +232,16 @@ export class StreamLod {
 
   private swap(next: DrawnLevels, t0: number): void {
     this.building = null;
-    this.dirty = true;
     const host = this.host;
     // A node that left while the swap was built is not drawn; the seams facing it follow.
+    let dropped = false;
     for (const n of [...next.nodes()]) {
       if (host.ready(n.level, n.nx, n.ny, n.nz)) continue;
       next.remove(n);
       host.seams.nodeChanged(n.level, n.nx, n.ny, n.nz);
+      dropped = true;
     }
+    if (dropped) this.dirty = true;
     const added = next.minus(this.current);
     const removed = this.current.minus(next);
     this.current = next;

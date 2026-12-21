@@ -535,12 +535,22 @@ export class OpenRegionStitch {
       const sy = u % per;
       const sz = Math.floor(u / per) % per;
       const sx = Math.floor(u / (per * per));
-      const all = un.labels === null ? (un.count === 0 ? 0 : map[un.count]!) : -1;
-      for (let i = 0; i < se * se * se; i++) {
-        const x = sx * se + Math.floor(i / (se * se));
-        const z = sz * se + (Math.floor(i / se) % se);
-        const y = sy * se + (i % se);
-        comp[(x * E + z) * E + y] = all >= 0 ? all : map[un.labels![i]!]!;
+      const bx = sx * se;
+      const by = sy * se;
+      const bz = sz * se;
+      if (un.labels === null) {
+        const all = un.count === 0 ? 0 : map[un.count]!;
+        for (let lx = 0; lx < se; lx++) for (let lz = 0; lz < se; lz++) {
+          const dst = ((bx + lx) * E + (bz + lz)) * E + by;
+          comp.fill(all, dst, dst + se);
+        }
+      } else {
+        const labels = un.labels;
+        let i = 0;
+        for (let lx = 0; lx < se; lx++) for (let lz = 0; lz < se; lz++) {
+          const dst = ((bx + lx) * E + (bz + lz)) * E + by;
+          for (let ly = 0; ly < se; ly++) comp[dst + ly] = map[labels[i++]!]!;
+        }
       }
     }
     for (let x = 0; x < E; x++) for (let z = 0; z < E; z++) {

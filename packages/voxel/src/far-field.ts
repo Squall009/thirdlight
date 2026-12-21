@@ -903,6 +903,12 @@ export class FarField {
     return this.look.target.has(key) && (!this.shown.has(key) || this.stale.has(key)) && !this.ready.has(key);
   }
 
+  /** Whether the far field still has selection, reads, or mesh/brick jobs in progress. */
+  get working(): boolean {
+    if (this.closed || this.failed !== null || this.index === null) return false;
+    return this.look.due || this.look.running !== null || this.reading || this.jobs.size > 0 || (this.todo !== null && this.cursor < this.todo.length);
+  }
+
   /** Nodes still to mesh before what is drawn is the selection. */
   get pending(): number {
     let n = 0;

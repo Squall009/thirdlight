@@ -82,7 +82,7 @@ import { writeCells } from './water/write-cells';
 import type { ReliefRing, ReliefRingSettings } from './relief-ring';
 import { StreamRelief, type ReliefEvent } from './stream-relief';
 import { quietReach as quietReachOf } from './stream-quiet';
-import { chunkInWorld, chunkKey, DEFAULT_SECTION_EDGE, type CellGrid, type ChunkCoord, type ChunkGrid, type SectionEdge } from './coords';
+import { chunkInWorld, chunkKey, chunkKeyOrNone, DEFAULT_SECTION_EDGE, type CellGrid, type ChunkCoord, type ChunkGrid, type SectionEdge } from './coords';
 import { createDenseChunk } from './dense-chunk';
 import { DirtyTracker } from './dirty-tracker';
 import type { ChunkBox } from './grid-place';
@@ -284,6 +284,10 @@ const feedsLevels = (parts: number): boolean => geometryParts(parts) || (parts &
 /** Fraction of the budget eviction brings the total down to, and below which loading resumes past the eviction horizon. */
 const EVICT_TO = 0.95;
 const RESUME_BELOW = 0.85;
+/** Distance offset placing far-ring level-0 derives behind mip-node work in the mip lane. */
+const FAR_DERIVE_DISTANCE_OFFSET = 1e12;
+/** Share of pool queue capacity kept free of far-ring level-0 derives so loads, collision and mips never starve. */
+const FAR_DERIVE_ROOM_RESERVE_SHARE = 0.5;
 
 export interface StreamCounters {
   /** Times the load ring narrowed or widened for the focus's speed (stream-ring.ts `speedRing`). */
@@ -547,6 +551,28 @@ export class VoxelStreamer {
       chunkForm: (cx, cy, cz) => this.overlay.chunkForm(cx, cy, cz),
       chunkPayload: (cx, cy, cz) => this.merged.payload(cx, cy, cz),
     };
+    const isComing = (cx: number, cy: number, cz: number): boolean => {
+      const k = chunkKeyOrNone(this.grid, cx, cy, cz);
+      if (k < 0) return false;
+      const c = this.chunks.get(k);
+      if (c !== undefined) return c.phase === 'reading' || c.phase === 'decoding';
+      // Only what the read list holds is read (never a chunk outside the grid's extent): a section waiting on anything else waits for nothing.
+      return this.source.willRead(cx, cy, cz, chunkDistance2(this.grid, this.focus, cx, cy, cz));
+    };
+    const isNearDerive = (cx: number, cy: number, cz: number): boolean =>
+      laneOf(this.plan, this.focus, cx, cz) === 'near' || this.mips?.lod.inLevel0Reach(cx, cy, cz) === true;
+    let restOrderSeq = 0;
+    let restFx = NaN;
+    let restFy = NaN;
+    let restFz = NaN;
+    let restLx = NaN;
+    let restLy = NaN;
+    let restLz = NaN;
+    let restFast = false;
+    let restDormant = true;
+    let restExtraLen = -1;
+    let restExtraSum = NaN;
+    let restR0 = NaN;
     this.derives =
       opts.derive === true
         ? new SectionDerives(
@@ -566,14 +592,60 @@ export class VoxelStreamer {
               rings: { apronMs: this.apronMs, apronBytes: this.apronBytes, deriveUs: this.deriveUs, joinUs: this.joinUs },
               isResident: (cx, cy, cz) => this.isResident(cx, cy, cz),
               extent: opts.extent ?? null,
-              coming: (cx, cy, cz) => {
-                const c = this.chunks.get(chunkKey(this.grid, cx, cy, cz));
-                if (c !== undefined) return c.phase === 'reading' || c.phase === 'decoding';
-                // Only what the read list holds is read (never a chunk outside the grid's extent): a section waiting on anything else waits for nothing.
-                return this.source.willRead(cx, cy, cz, chunkDistance2(this.grid, this.focus, cx, cy, cz));
+              coming: isComing,
+              lane: (cx, cy, cz) => {
+                if (this.mips === null || this.mips.isDormant) return laneOf(this.plan, this.focus, cx, cz);
+                return isNearDerive(cx, cy, cz) ? 'near' : 'mip';
               },
-              lane: (cx, cy, cz) => laneOf(this.plan, this.focus, cx, cz),
-              distance2: (cx, cy, cz) => motionDistance2(this.grid, this.focus, this.plan.lead, cx, cy, cz),
+              distance2: (cx, cy, cz) => {
+                const d2 = motionDistance2(this.grid, this.focus, this.plan.lead, cx, cy, cz);
+                if (this.mips === null || this.mips.isDormant || isNearDerive(cx, cy, cz)) return d2;
+                return FAR_DERIVE_DISTANCE_OFFSET + d2;
+              },
+              restOrderStamp: () => {
+                if (this.detail.nearOnly) return ++restOrderSeq;
+                const f = this.focus;
+                const lead = this.plan.lead;
+                const fast = this.detail.fast;
+                const dormant = this.mips === null || this.mips.isDormant;
+                const extra = this.mips?.lod.extraFoci;
+                const extraLen = extra?.length ?? 0;
+                let extraSum = 0;
+                if (extra !== undefined) {
+                  for (let i = 0; i < extra.length; i++) {
+                    const ef = extra[i]!;
+                    extraSum += ef.x + ef.y + ef.z;
+                  }
+                }
+                const r0 = this.mips?.lod.levelRings.radii[0] ?? NaN;
+                if (
+                  f.x !== restFx ||
+                  f.y !== restFy ||
+                  f.z !== restFz ||
+                  lead.x !== restLx ||
+                  lead.y !== restLy ||
+                  lead.z !== restLz ||
+                  fast !== restFast ||
+                  dormant !== restDormant ||
+                  extraLen !== restExtraLen ||
+                  extraSum !== restExtraSum ||
+                  !Object.is(r0, restR0)
+                ) {
+                  restFx = f.x;
+                  restFy = f.y;
+                  restFz = f.z;
+                  restLx = lead.x;
+                  restLy = lead.y;
+                  restLz = lead.z;
+                  restFast = fast;
+                  restDormant = dormant;
+                  restExtraLen = extraLen;
+                  restExtraSum = extraSum;
+                  restR0 = r0;
+                  restOrderSeq++;
+                }
+                return restOrderSeq;
+              },
               setPart: (cx, cy, cz, part, bytes) => this.setPart(cx, cy, cz, part, bytes),
               emit: (e) => {
                 this.emit(e);
@@ -637,6 +709,7 @@ export class VoxelStreamer {
               pieceTable: () => this.pieces.table,
               radius: this.radius,
               isResident: (cx, cy, cz) => this.isResident(cx, cy, cz),
+              coming: isComing,
               *residentChunks() {
                 for (const c of chunks.values()) if (c.phase === 'resident') yield { cx: c.cx, cy: c.cy, cz: c.cz };
               },
@@ -659,7 +732,11 @@ export class VoxelStreamer {
     if (opts.far !== undefined && opts.rules === undefined) throw new RangeError('the far field needs a streamer deriving with assembly rules');
     const fineHost: FarFineHost = {
       // Outside the world is air: a fine node at the world's edge reads it as such.
-      resident: (cx, cy, cz) => !chunkInWorld(this.grid, cx, cy, cz) || this.isResident(cx, cy, cz),
+      resident: (cx, cy, cz) => {
+        if ((cx | 0) !== cx || (cy | 0) !== cy || (cz | 0) !== cz) return true;
+        const k = chunkKeyOrNone(this.grid, cx, cy, cz);
+        return k < 0 || this.chunks.get(k)?.phase === 'resident';
+      },
       holds: (cx, cy, cz) => {
         if (!this.isResident(cx, cy, cz)) return false;
         const form = this.overlay.chunkForm(cx, cy, cz);
@@ -823,8 +900,9 @@ export class VoxelStreamer {
 
   /** Whether a chunk's content is in the store (loaded, uniform or known air). */
   isResident(cx: number, cy: number, cz: number): boolean {
-    if (!chunkInWorld(this.grid, cx, cy, cz)) return false;
-    return this.chunks.get(chunkKey(this.grid, cx, cy, cz))?.phase === 'resident';
+    if ((cx | 0) !== cx || (cy | 0) !== cy || (cz | 0) !== cz) return false;
+    const k = chunkKeyOrNone(this.grid, cx, cy, cz);
+    return k >= 0 && this.chunks.get(k)?.phase === 'resident';
   }
 
   /**
@@ -997,7 +1075,21 @@ export class VoxelStreamer {
     // Bodies' ground before the drawing work: it is what a player waits for, and it is cheap.
     const deriveMs = deriveMsOf(this.opts);
     this.collision?.request(deriveMs);
-    this.derives?.request(deriveMs);
+    let farRoomFloor = 0;
+    if (this.mips !== null && !this.mips.isDormant) {
+      const visibleBusy =
+        this.source.reads > 0 ||
+        this.plan.held.length > 0 ||
+        this.collision?.waiting === true ||
+        this.mips.running > 0 ||
+        this.mips.seams.running > 0 ||
+        this.mips.lod.swapping ||
+        this.far?.working === true ||
+        this.opts.pool.backgroundQueued > 0 ||
+        this.mips.pending(false);
+      farRoomFloor = visibleBusy ? Infinity : Math.floor(this.opts.pool.capacity * FAR_DERIVE_ROOM_RESERVE_SHARE);
+    }
+    this.derives?.request(deriveMs, false, farRoomFloor);
     this.mips?.request(deriveMs);
     // The far field selects from the focus too; its jobs go last in the pool.
     this.far?.setEye(this.focus.x, this.focus.y, this.focus.z, { radius: this.ring.loadRadius, height: this.ring.loadHeight, drawn: (cx, cy, cz) => nearDrawn(this.mips, cx, cy, cz, () => this.chunks.get(chunkKey(this.grid, cx, cy, cz))?.phase === 'resident') });
