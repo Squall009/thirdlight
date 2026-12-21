@@ -4,8 +4,12 @@
  * where the renderer was made with `trackTimestamp` and the device has them.
  * Without them nothing is measured: `take()` answers null, never an estimate.
  *
- * three records a query per render pass and sums what is resolved; a resolve
- * takes a while, so one covers the frames drawn since the last one began.
+ * three records a query per render pass; a resolve takes a while, so one
+ * covers the frames drawn since the last one began, but what it answers is the
+ * *last* covered frame's passes alone. That frame stands for the others:
+ * sharing its time out over them would make a GPU that falls behind (its
+ * resolves then cover more frames) read as a fast one, and dynamic resolution
+ * would never step down when it has to.
  */
 import { readbackOwner } from './frame-parts';
 
@@ -61,13 +65,12 @@ export function createGpuTiming(): GpuTiming {
         .then((total) => {
           const t = Number(total ?? 0);
           if (Number.isFinite(t) && t >= 0) {
-            ms += t;
+            ms += t * covered;
             frames += covered;
-            recentMs += t;
+            recentMs += t * covered;
             recentFrames += covered;
-            // The slowest frame is not seen apart from the others it was resolved with: the resolve's mean stands for it.
-            worst = Math.max(worst, t / covered);
-            lastRender = t / covered;
+            worst = Math.max(worst, t);
+            lastRender = t;
           }
           // The compute passes of the same frames (none recorded: three answers nothing).
           return readbackOwner('timestamps', () => r.resolveTimestampsAsync!('compute'));
@@ -76,7 +79,7 @@ export function createGpuTiming(): GpuTiming {
           (total) => {
             resolving = false;
             const t = Number(total ?? 0);
-            if (Number.isFinite(t) && t > 0) compute = t / covered;
+            if (Number.isFinite(t) && t > 0) compute = t;
           },
           () => {
             resolving = false;
