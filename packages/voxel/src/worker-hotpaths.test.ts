@@ -108,6 +108,36 @@ describe('worker hot-path optimizations', () => {
     const mixedDerived = deriveFromStore(mixedStore, 0, 0, 0, WORLD_RULES);
     expect(hashDerived(mixedDerived)).toBe(crc32(encodeDerived(mixedDerived)));
     expect(hashShader(mixedDerived.shader)).toBe(crc32(encodeShader(mixedDerived.shader)));
+
+    // Cover optional header fields (regions null/Uint8/Uint16/sky, light.undrawn, collision.undrawnBoxes).
+    const base = mixedDerived;
+    const variants: typeof base[] = [
+      { ...base, regions: null },
+      {
+        ...base,
+        regions: { edge: base.edge, count: 2, labels: new Uint8Array([0, 1, 2, 0]), volume: new Uint16Array([4, 8]), flags: new Uint8Array([1, 2]), links: new Uint16Array([0]), sky: null, skyUniform: 0, connect: 1 },
+      },
+      {
+        ...base,
+        regions: { edge: base.edge, count: 300, labels: new Uint16Array([0, 1, 258, 0]), volume: new Uint16Array([4, 8]), flags: new Uint8Array([1, 2]), links: new Uint16Array([0]), sky: new Uint8Array([1, 0, 1, 0]), skyUniform: -1, connect: 3 },
+      },
+      { ...base, light: { ...base.light, undrawn: new Uint32Array([1, 2, 3]) } },
+      { ...base, collision: { ...base.collision, undrawnBoxes: 0 } },
+      { ...base, collision: { ...base.collision, undrawnBoxes: 3 } },
+      {
+        ...base,
+        light: { ...base.light, undrawn: new Uint32Array([4, 5, 6]) },
+        collision: { ...base.collision, undrawnBoxes: 3 },
+      },
+    ];
+    for (const v of variants) {
+      expect(hashDerived(v)).toBe(crc32(encodeDerived(v)));
+    }
+    expect(hashDerived(variants[3]!)).not.toBe(hashDerived(base));
+    expect(hashDerived(variants[4]!)).not.toBe(hashDerived(base));
+    expect(hashDerived(variants[5]!)).not.toBe(hashDerived(variants[4]!));
+    expect(hashDerived(variants[6]!)).not.toBe(hashDerived(variants[3]!));
+    expect(hashDerived(variants[6]!)).not.toBe(hashDerived(variants[5]!));
   });
 
   it('shaderOfNeighbourhood packs all palette widths identically across repeated calls', () => {

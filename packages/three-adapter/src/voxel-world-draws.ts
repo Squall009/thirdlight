@@ -609,6 +609,7 @@ export class VoxelWorldDraws {
     // A structure grid's ring is in its own frame; the surface it shares is placed by its world's.
     if (w.shared) return;
     w.relief = r;
+    if (r.radius > 0) w.view.warmRelief(true);
     const f = reliefFade(r.radius);
     w.surface.setRelief({ n: Math.max(1, r.n), focus: this.focus.set(r.focus[0] * VOXEL_SIZE_M, r.focus[1] * VOXEL_SIZE_M, r.focus[2] * VOXEL_SIZE_M), fadeStartM: f.start * VOXEL_SIZE_M, fadeEndM: f.end * VOXEL_SIZE_M });
   }
@@ -695,6 +696,10 @@ export class VoxelWorldDraws {
     }
     this.spent = 0;
     this.pump();
+    const qualityLevel = this.opts.residency?.level() ?? null;
+    if (qualityLevel === null || levelVoxels(qualityLevel).relief > 0) {
+      for (const w of this.worlds.values()) if (!w.shared) w.view.warmRelief(true);
+    }
     threadProfiler.begin(VOXEL_GRIDS_SPAN);
     for (const w of this.worlds.values()) if (!w.shared) w.surface.grids.frame();
     threadProfiler.end(VOXEL_GRIDS_SPAN);

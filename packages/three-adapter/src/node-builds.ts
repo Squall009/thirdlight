@@ -91,6 +91,24 @@ export function buildingAhead<T>(pass: () => T): T {
 /** Who hears of the node programs a renderer's drawn frames build ({@link listenFrameBuilds}). */
 const frameBuildListeners = new WeakMap<object, Set<(b: FrameBuild) => void>>();
 
+/** Who hears when {@link installBuildReuse} finally evicts a node build or pipeline ({@link listenBuildReleased}). */
+const buildReleasedListeners = new WeakMap<object, Set<(object: unknown) => void>>();
+
+/** Pipelines whose async failure has already been logged once. */
+const reportedFailedPipelines = new WeakSet<object>();
+
+/**
+ * Hear when a renderer's build reuse drops a node build or releases a pipeline
+ * after its hold ends, so caches keyed by structural shader identity can
+ * forget entries three no longer holds.
+ */
+export function listenBuildReleased(renderer: object, fn: (object: unknown) => void): () => void {
+  let set = buildReleasedListeners.get(renderer);
+  if (set === undefined) buildReleasedListeners.set(renderer, (set = new Set()));
+  set.add(fn);
+  return () => void set.delete(fn);
+}
+
 /**
  * Hear of every node program a drawn frame of `renderer` builds from now on (one its marks are installed on;
  * {@link installBuildMarks}): what a program built after the scene was ready is named by. Returns the way to stop.
@@ -157,6 +175,7 @@ interface SceneDraw {
   scene: object;
   camera: object;
   pending: Promise<void>[];
+  onFailed?: (info: { readonly object: string; readonly material: string }) => void;
 }
 
 const sceneDraws = new WeakMap<object, SceneDraw>();
@@ -179,9 +198,16 @@ export function setPrecompileSyncBuild(renderer: object, on: boolean): void {
  * Only the live colour pass can retry next frame. A cached shadow, a probe
  * or a one-shot capture could otherwise keep an incomplete picture.
  */
-export function drawWithAsyncPipelines<T>(renderer: object, scene: object, camera: object, pending: Promise<void>[], draw: () => T): T {
+export function drawWithAsyncPipelines<T>(
+  renderer: object,
+  scene: object,
+  camera: object,
+  pending: Promise<void>[],
+  draw: () => T,
+  onFailed?: (info: { readonly object: string; readonly material: string }) => void,
+): T {
   const previous = sceneDraws.get(renderer);
-  sceneDraws.set(renderer, { scene, camera, pending });
+  sceneDraws.set(renderer, { scene, camera, pending, ...(onFailed !== undefined ? { onFailed } : {}) });
   try {
     return draw();
   } finally {
@@ -223,12 +249,29 @@ export function installBuildMarks(renderer: unknown): boolean {
     // After the render object, three passes vertex, fragment, cache key and the compile promise list.
     const ahead = Array.isArray(rest[3]) || aheadDepth > 0;
     const frame = sceneDraws.get(r);
-    if (!ahead && rest[3] === null && frame !== undefined && ro.scene === frame.scene && ro.camera === frame.camera &&
-        ro.scene.overrideMaterial == null && ro.material?.isShadowPassMaterial !== true) {
-      rest[3] = frame.pending;
-    }
+    const injectedAsync = !ahead && rest[3] === null && frame !== undefined && ro.scene === frame.scene && ro.camera === frame.camera &&
+        ro.scene.overrideMaterial == null && ro.material?.isShadowPassMaterial !== true;
+    const beforePending = injectedAsync ? frame!.pending.length : 0;
+    if (injectedAsync) rest[3] = frame!.pending;
     const out = getRenderPipeline(ro, ...rest);
     if (pipelines.caches!.size > before) perfMark(PIPELINE_MARK, detailOf(ro, perf.now() - t0, ahead));
+    if (injectedAsync && out !== null && out !== undefined && typeof out === 'object' && frame!.pending.length > beforePending) {
+      const pipelineObj = out as object;
+      const objName = ro.object?.name ?? '';
+      const matName = ro.material?.name || ro.material?.type || '';
+      const backend = (r as { backend?: { get?(p: unknown): { error?: boolean } | undefined } }).backend;
+      const onFailed = frame!.onFailed;
+      const checkFailed = (): void => {
+        if (reportedFailedPipelines.has(pipelineObj)) return;
+        if (backend?.get?.(pipelineObj)?.error !== true) return;
+        reportedFailedPipelines.add(pipelineObj);
+        console.error(`[thirdlight] async render pipeline failed for "${objName}" (${matName}); object will not draw`);
+        onFailed?.({ object: objName, material: matName });
+      };
+      for (let i = beforePending; i < frame!.pending.length; i += 1) {
+        void frame!.pending[i]!.then(checkFailed, checkFailed);
+      }
+    }
     return out;
   };
   return true;
@@ -298,8 +341,8 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
   if (r === null || r === undefined || r.__tlBuildReuse === true || parts === null) return null;
   const { nodes, pipelines } = parts;
   r.__tlBuildReuse = true;
-  /** Held builds (one use each, the hold) → their cache key and hold. */
-  const builds = new Map<BuildStateLike, Held & { key: unknown }>();
+  /** Held builds (one use each, the hold) → their cache key, object and hold. */
+  const builds = new Map<BuildStateLike, Held & { key: unknown; object: unknown }>();
   /** Pipelines and programs three released (none used them) → their hold. */
   const heldPipelines = new Map<UsedLike, Held>();
   const heldPrograms = new Map<UsedLike, Held>();
@@ -307,6 +350,11 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
   const madeFor = new WeakMap<object, unknown>();
   const releasePipeline = pipelines._releasePipeline.bind(pipelines);
   const releaseProgram = pipelines._releaseProgram.bind(pipelines);
+  const notifyReleased = (object: unknown): void => {
+    const listeners = buildReleasedListeners.get(renderer as object);
+    if (listeners === undefined || listeners.size === 0) return;
+    for (const fn of listeners) fn(object);
+  };
   let timer: ReturnType<typeof setTimeout> | null = null;
   const schedule = (): void => {
     if (timer !== null || (builds.size === 0 && heldPipelines.size === 0 && heldPrograms.size === 0)) return;
@@ -316,9 +364,12 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
       schedule();
     }, Math.max(250, keepMs / 4));
   };
-  const dropBuild = (state: BuildStateLike, key: unknown): void => {
+  const dropBuild = (state: BuildStateLike, key: unknown, object: unknown): void => {
     state.usedTimes -= 1;
-    if (state.usedTimes <= 0 && nodes.nodeBuilderCache!.get(key) === state) nodes.nodeBuilderCache!.delete(key);
+    if (state.usedTimes <= 0 && nodes.nodeBuilderCache!.get(key) === state) {
+      nodes.nodeBuilderCache!.delete(key);
+      notifyReleased(object);
+    }
   };
   /** Kept now: within its hold, or by a pin in force. */
   const kept = (h: Held, now: number): boolean => h.until > now || (h.pin !== null && pins.has(h.pin));
@@ -347,9 +398,10 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
           if (held !== undefined) {
             held.until = clock() + keepMs;
             held.pin = pin;
+            held.object = ro.object;
           } else {
             state.usedTimes += 1;
-            builds.set(state, { key, until: clock() + keepMs, pin });
+            builds.set(state, { key, object: ro.object, until: clock() + keepMs, pin });
           }
           schedule();
         }
@@ -391,7 +443,7 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
         // Used again meanwhile: the users keep it; the hold ends when it would have.
         if (kept(h, now)) continue;
         builds.delete(state);
-        dropBuild(state, h.key);
+        dropBuild(state, h.key, h.object);
       }
       // Pipelines before programs (a pipeline's programs are released after it, as three does).
       for (const [p, h] of heldPipelines) {
@@ -399,6 +451,7 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
         else if (!kept(h, now)) {
           heldPipelines.delete(p);
           releasePipeline(p);
+          notifyReleased(madeFor.get(p));
         }
       }
       for (const [p, h] of heldPrograms) {

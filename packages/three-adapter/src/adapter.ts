@@ -63,7 +63,7 @@ import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
 import { rebuildPrograms } from './quality-programs';
 import { meshWarmDraw, warmSetShadowsFromUrl, warmShownModels } from './program-warmer';
-import { pinBuilds } from './node-builds';
+import { listenBuildReleased, pinBuilds } from './node-builds';
 import { INSTANCE_SET_KEY } from './instancing';
 import { ProgramsAfterReady } from './programs-after-ready';
 import { createProbeLightingHost } from './probe-grids';
@@ -253,11 +253,18 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     reapplyModel: (id) => models.realization?.reapplyMaterials(id) ?? null,
     regroup: regroupEntity,
   }, opts.materials?.textureRefs);
+  let unlistenBuildReleased: (() => void) | null = null;
   // The renderer, made on the first frame (WebGPURenderer initialises asynchronously; set up once ready).
   const renderer: AdapterRenderer = new AdapterRenderer(canvas as CanvasLike | null, opts, {
     pixelRatioCap: () => qualityControl.pixelRatioCap(),
-    dropRendererState: () => environment.drop(),
+    dropRendererState: () => {
+      unlistenBuildReleased?.();
+      unlistenBuildReleased = null;
+      environment.drop();
+    },
     adopted: (r, api) => {
+      unlistenBuildReleased?.();
+      unlistenBuildReleased = listenBuildReleased(r as unknown as object, (o) => level.warmer.forgetObject(o));
       // The effect executors follow the renderer (compute on WebGPU, the CPU on WebGL 2).
       effects.player?.setRenderer(r, api);
       lights.rendererReplaced();

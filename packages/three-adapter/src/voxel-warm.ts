@@ -76,6 +76,8 @@ export interface VoxelSurfaceWarmSource {
   readonly materials: readonly THREE.Material[];
   /** Relief chunks are drawn (their crease attribute is another layout). */
   readonly relief: boolean;
+  /** Warm only the relief surface layout and plain caster (used when relief turns on after world open). */
+  readonly reliefOnly?: boolean;
   /** Surfaces cast and receive shadows. */
   readonly shadows: boolean;
   /** The plain casters' material when relief chunks cast through plain casters (null: none). */
@@ -86,7 +88,7 @@ export interface VoxelSurfaceWarmSource {
 
 /** A view's surfaces' held draws, one a pass kind (colour, shadow, depth); none for a pass the view never draws. */
 export function voxelSurfaceWarm(src: VoxelSurfaceWarmSource, built: Set<string>, alive: () => boolean): WarmDraw[] {
-  const layouts = src.relief ? [false, true] : [false];
+  const layouts = src.reliefOnly === true ? [true] : src.relief ? [false, true] : [false];
   const geometries = new Map(layouts.map((c) => [c, surfaceWarmGeometry(c)] as const));
   const make = (geometry: THREE.BufferGeometry, material: THREE.Material, pass: 'colour' | 'shadow' | 'depth'): THREE.Mesh => {
     const m = new THREE.Mesh(geometry, material);
@@ -120,7 +122,7 @@ export function voxelSurfaceWarm(src: VoxelSurfaceWarmSource, built: Set<string>
   const out = [meshWarmDraw('voxel-colour', () => colour, built, { alive })];
   if (shadow.length > 0) out.push(meshWarmDraw('voxel-shadow', () => shadow, built, { inScene: true, alive }));
   if (src.shadows && src.caster !== null) {
-    const depth = [make(geometries.get(false)!, src.caster, 'depth')];
+    const depth = [make(geometries.get(false) ?? surfaceWarmGeometry(false), src.caster, 'depth')];
     out.push(meshWarmDraw('voxel-depth', () => depth, built, { inScene: true, alive }));
   }
   return out;

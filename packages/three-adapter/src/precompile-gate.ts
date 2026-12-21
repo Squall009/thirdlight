@@ -92,8 +92,8 @@ export class PrecompileGate {
   private qualitySince: number | null = null;
   /** Groups built while frames present, one at a time. */
   private background: (readonly THREE.Object3D[])[] = [];
-  /** Told when a group handed with one has been built (or failed): its draws need not wait for the rest. */
-  private readonly doneOf = new WeakMap<readonly THREE.Object3D[], () => void>();
+  /** Told when a group handed with one has been built (`true`) or failed (`false`). */
+  private readonly doneOf = new WeakMap<readonly THREE.Object3D[], (ok: boolean) => void>();
   /** The order shadow and background groups were handed in: built in that order, so draws handed first show first. */
   private readonly seqOf = new WeakMap<readonly THREE.Object3D[], number>();
   private seq = 0;
@@ -137,11 +137,11 @@ export class PrecompileGate {
    * Compile these groups one at a time while frames present (their draws are kept hidden by the caller meanwhile);
    * `done` is called as each has been built (or failed).
    */
-  wantBackground(groups: readonly (readonly THREE.Object3D[])[], done?: () => void): void {
+  wantBackground(groups: readonly (readonly THREE.Object3D[])[], done?: (ok: boolean) => void): void {
     for (const g of groups) if (g.length > 0) this.queue(this.background, g, done);
   }
 
-  private queue<T>(to: T[], g: readonly THREE.Object3D[], done: (() => void) | undefined, entry: T = g as T): void {
+  private queue<T>(to: T[], g: readonly THREE.Object3D[], done: ((ok: boolean) => void) | undefined, entry: T = g as T): void {
     to.push(entry);
     this.seqOf.set(g, (this.seq += 1));
     if (done !== undefined) this.doneOf.set(g, done);
@@ -151,7 +151,7 @@ export class PrecompileGate {
    * Build these groups' shadow programs, each by a real shadow pass over it alone; `presents`: its draws stay hidden
    * while held, so its frame presents (otherwise the frame is held); `done` as for `wantBackground`.
    */
-  wantShadows(groups: readonly (readonly THREE.Object3D[])[], presents = false, done?: () => void): void {
+  wantShadows(groups: readonly (readonly THREE.Object3D[])[], presents = false, done?: (ok: boolean) => void): void {
     for (const g of groups) if (g.length > 0) this.queue(this.shadows, g, done, { group: g, presents });
   }
 
@@ -295,7 +295,9 @@ export class PrecompileGate {
       job = group !== undefined ? (reason === 'shadows' ? shadows!(group) : compile(group, reason)) : compile(undefined, reason);
       if (reason === 'shadows') this.counts.shadowMs += performance.now() - now;
     } catch {
+      this.epoch += 1;
       this.counts.failed += 1;
+      if (group !== undefined) this.doneOf.get(group)?.(false);
       return false;
     }
     const run = { startedAt: now, reason, job };
@@ -303,12 +305,15 @@ export class PrecompileGate {
     const settle = (failed: boolean): void => {
       if (this.run !== run) return;
       this.run = null;
-      if (group !== undefined) this.doneOf.get(group)?.();
+      if (group !== undefined) this.doneOf.get(group)?.(!failed);
       if (this.disposed()) return;
       const endedAt = performance.now();
       const ms = endedAt - run.startedAt;
       this.counts.runs += 1;
-      if (failed) this.counts.failed += 1;
+      if (failed) {
+        this.epoch += 1;
+        this.counts.failed += 1;
+      }
       this.counts.lastMs = Math.round(ms);
       const firstStart = this.settled?.startedAt ?? run.startedAt;
       this.settled = { startedAt: firstStart, ms: endedAt - firstStart };

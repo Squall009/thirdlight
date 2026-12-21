@@ -1043,7 +1043,13 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   4 bricks of the eye at their settle count and no block beside the eye waiting to be looked at; true with no volume)
   and that no program is wanted or building (`lighting.programs`, from the adapter's program warmer and precompile
   gate; far draws' programs are not waited for while that world's far cache is being built), named `programs` in a
-  `scene_ready_timeout`; a game's loading screen held on ready covers those builds. A program a drawn frame still builds after ready is counted by material and pass in the
+  `scene_ready_timeout`; a game's loading screen held on ready covers those builds. Start compiles deduplicate visible
+  scene drawables by structural shader key (`dedupedSceneDrawables`), build node programs synchronously before the
+  first present (`setPrecompileSyncBuild`), and chain queued held groups before releasing the frame. The program
+  warmer keeps a foreground built-key cache (`fgColourBuilt`) cleared on precompile generation changes (including
+  failed compiles and give-ups) and evicted per object when build reuse finally releases a node build or pipeline
+  (`listenBuildReleased`). Relief surface and plain shadow caster programs warm lazily if a quality switch turns
+  relief on after world open (`VoxelChunkView.warmRelief`). A program a drawn frame still builds after ready is counted by material and pass in the
   adapter's diagnostics (`programsAfterReady`; the aim is none). A transition with `waitReady` ends on a ready scene; on a scene already loaded (the start scene) it holds the view
   the same way. All within `SCENE_READY_WAIT_S`. The volume's whole settle is not waited for. The near field, the far
   field and the light are asked only until the scene is first ready after its load; collision every time.

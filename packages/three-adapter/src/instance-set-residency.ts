@@ -16,7 +16,7 @@
  * Pure bookkeeping: what holding and letting go do (reading the model and buffer, attaching, freeing) is the host's.
  */
 import { objectDrawEndOfBand, type InstanceBounds } from '@thirdlight/project-model';
-import { FocusMotion, PLANT_TILE_M, plantTileOf, STREAM_PREFETCH_SECONDS, tileHoldReach } from '@thirdlight/voxel';
+import { FocusMotion, forEachPlantTileWithin, PLANT_TILE_M, plantTileKeyInt, plantTileOf, STREAM_PREFETCH_SECONDS, tileHeld, tileHoldReach } from '@thirdlight/voxel';
 
 import type { CopyBandEnd } from './copies-gpu';
 
@@ -68,28 +68,6 @@ interface TiledSet {
 
 /** A step of the eye longer than this (m) is a jump, not motion: the lead point resets. */
 const JUMP_M = PLANT_TILE_M;
-
-const TILE_KEY_BIAS = 1 << 20;
-const TILE_KEY_STRIDE = 1 << 21;
-
-function tileKeyInt(tx: number, tz: number): number {
-  return (tx + TILE_KEY_BIAS) * TILE_KEY_STRIDE + (tz + TILE_KEY_BIAS);
-}
-
-function tilesWithinDistanceSq(tiles: readonly (readonly [number, number])[], x: number, z: number, reach: number, wasHeld: boolean): boolean {
-  const within = tileHoldReach(reach, wasHeld);
-  if (within === null) return false;
-  const limitSq = within * within;
-  for (let i = 0; i < tiles.length; i += 1) {
-    const t = tiles[i]!;
-    const x0 = t[0] * PLANT_TILE_M;
-    const z0 = t[1] * PLANT_TILE_M;
-    const dx = x0 > x ? x0 - x : x > x0 + PLANT_TILE_M ? x - (x0 + PLANT_TILE_M) : 0;
-    const dz = z0 > z ? z0 - z : z > z0 + PLANT_TILE_M ? z - (z0 + PLANT_TILE_M) : 0;
-    if (dx * dx + dz * dz <= limitSq) return true;
-  }
-  return false;
-}
 
 export class InstanceSetResidency {
   private readonly tiled = new Map<string, TiledSet>();
@@ -244,7 +222,7 @@ export class InstanceSetResidency {
       const rec = this.tiled.get(id);
       if (rec === undefined || rec.end === null) continue;
       const was = this.held.has(id);
-      const keep = tilesWithinDistanceSq(rec.tiles, eye.x, eye.z, rec.end, was) || (lead !== eye && tilesWithinDistanceSq(rec.tiles, lead.x, lead.z, rec.end, was));
+      const keep = tileHeld(rec.tiles, eye.x, eye.z, rec.end, was) || (lead !== eye && tileHeld(rec.tiles, lead.x, lead.z, rec.end, was));
       if (keep && !was) hold.push(id);
       else if (!keep && was) release.push(id);
     }
@@ -264,24 +242,11 @@ export class InstanceSetResidency {
   }
 
   private collectPoint(px: number, pz: number, within: number, out: Set<string>): void {
-    const withinSq = within * within;
-    const ax = Math.floor((px - within) / PLANT_TILE_M);
-    const az = Math.floor((pz - within) / PLANT_TILE_M);
-    const bx = Math.floor((px + within) / PLANT_TILE_M);
-    const bz = Math.floor((pz + within) / PLANT_TILE_M);
-    for (let tz = az; tz <= bz; tz += 1) {
-      const z0 = tz * PLANT_TILE_M;
-      const dz = z0 > pz ? z0 - pz : pz > z0 + PLANT_TILE_M ? pz - (z0 + PLANT_TILE_M) : 0;
-      const dzSq = dz * dz;
-      for (let tx = ax; tx <= bx; tx += 1) {
-        const x0 = tx * PLANT_TILE_M;
-        const dx = x0 > px ? x0 - px : px > x0 + PLANT_TILE_M ? px - (x0 + PLANT_TILE_M) : 0;
-        if (dx * dx + dzSq > withinSq) continue;
-        const bucket = this.index.get(tileKeyInt(tx, tz));
-        if (bucket === undefined) continue;
-        for (const id of bucket) out.add(id);
-      }
-    }
+    forEachPlantTileWithin(px, pz, within, (tx, tz) => {
+      const bucket = this.index.get(plantTileKeyInt(tx, tz));
+      if (bucket === undefined) return;
+      for (const id of bucket) out.add(id);
+    });
   }
 
   /** A tiled set was attached: counted late when the eye is already inside its end. */
@@ -333,7 +298,7 @@ export class InstanceSetResidency {
     for (let tz = az; tz <= bz; tz++) {
       for (let tx = ax; tx <= bx; tx++) {
         rec.tiles.push([tx, tz]);
-        const k = tileKeyInt(tx, tz);
+        const k = plantTileKeyInt(tx, tz);
         keys.push(k);
         let s = this.index.get(k);
         if (s === undefined) this.index.set(k, (s = new Set()));

@@ -97,7 +97,7 @@ import { GPU_BUFFER_USAGE, GPU_MAP_READ, grownGpuBuffer, type GpuBuffer, type Gp
 import type { ClusterLights } from './cluster-build';
 import { VOLUME_SUN_RECORD_WORDS, VOLUME_SUN_RECORDS } from './voxel-light-volume-sun';
 import { NO_VOLUME_LAMPS, VolumeLampLists, volumeLampSet, volumeLampSetWithGlow, type VolumeLampListCounts, type VolumeLampListJob, type VolumeLampSet } from './voxel-light-volume-lamps';
-import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumePoolTexel, volumeMarkBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
+import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BLOCK_BRICKS_SHIFT, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumePoolTexel, volumeMarkBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
 import { VolumePacing } from './voxel-light-volume-pacing';
 import { VolumeIndexRows, VolumeRefiner } from './voxel-light-volume-refine';
 import { volumeEyeRound, volumeNearSettled } from './voxel-light-volume-eye-round';
@@ -690,7 +690,7 @@ export class VoxelLightVolume {
     this.bricks.delete(key);
     if (b.level === 0) {
       const counts = getVolumeScratch(this).blockCounts;
-      const bk = volumeBrickKey(b.bx >> 3, b.by >> 3, b.bz >> 3, 0);
+      const bk = volumeBrickKey(b.bx >> VOLUME_BLOCK_BRICKS_SHIFT, b.by >> VOLUME_BLOCK_BRICKS_SHIFT, b.bz >> VOLUME_BLOCK_BRICKS_SHIFT, 0);
       const left = (counts.get(bk) ?? 0) - 1;
       if (left <= 0) counts.delete(bk);
       else counts.set(bk, left);
@@ -774,6 +774,7 @@ export class VoxelLightVolume {
     const nySome = ny !== null ? ny.some : null;
     const pzSome = pz !== null ? pz.some : null;
     const nzSome = nz !== null ? nz.some : null;
+    const last = B - 1;
     for (let x = 0; x < B; x++) {
       const gx = bx * B + x;
       const inX = gx >= ox && gx < ox1;
@@ -785,12 +786,12 @@ export class VoxelLightVolume {
           let keep = false;
           if (inXY && gz >= oz && gz < oz1 && (cAll === null || !brickBitSet(cAll, x, y, z))) {
             keep = (cSome !== null && brickBitSet(cSome, x, y, z))
-              || (x < 7 ? cSome !== null && brickBitSet(cSome, x + 1, y, z) : pxSome !== null && brickBitSet(pxSome, 0, y, z))
-              || (x > 0 ? cSome !== null && brickBitSet(cSome, x - 1, y, z) : nxSome !== null && brickBitSet(nxSome, 7, y, z))
-              || (y < 7 ? cSome !== null && brickBitSet(cSome, x, y + 1, z) : pySome !== null && brickBitSet(pySome, x, 0, z))
-              || (y > 0 ? cSome !== null && brickBitSet(cSome, x, y - 1, z) : nySome !== null && brickBitSet(nySome, x, 7, z))
-              || (z < 7 ? cSome !== null && brickBitSet(cSome, x, y, z + 1) : pzSome !== null && brickBitSet(pzSome, x, y, 0))
-              || (z > 0 ? cSome !== null && brickBitSet(cSome, x, y, z - 1) : nzSome !== null && brickBitSet(nzSome, x, y, 7));
+              || (x < last ? cSome !== null && brickBitSet(cSome, x + 1, y, z) : pxSome !== null && brickBitSet(pxSome, 0, y, z))
+              || (x > 0 ? cSome !== null && brickBitSet(cSome, x - 1, y, z) : nxSome !== null && brickBitSet(nxSome, last, y, z))
+              || (y < last ? cSome !== null && brickBitSet(cSome, x, y + 1, z) : pySome !== null && brickBitSet(pySome, x, 0, z))
+              || (y > 0 ? cSome !== null && brickBitSet(cSome, x, y - 1, z) : nySome !== null && brickBitSet(nySome, x, last, z))
+              || (z < last ? cSome !== null && brickBitSet(cSome, x, y, z + 1) : pzSome !== null && brickBitSet(pzSome, x, y, 0))
+              || (z > 0 ? cSome !== null && brickBitSet(cSome, x, y, z - 1) : nzSome !== null && brickBitSet(nzSome, x, y, last));
           }
           if (keep || liveCount > 0) this.lookBrick(0, gx, gy, gz, keep);
         }
@@ -815,7 +816,7 @@ export class VoxelLightVolume {
     this.bricks.set(key, b);
     if (level === 0) {
       const counts = getVolumeScratch(this).blockCounts;
-      const bk = volumeBrickKey(bx >> 3, by >> 3, bz >> 3, 0);
+      const bk = volumeBrickKey(bx >> VOLUME_BLOCK_BRICKS_SHIFT, by >> VOLUME_BLOCK_BRICKS_SHIFT, bz >> VOLUME_BLOCK_BRICKS_SHIFT, 0);
       counts.set(bk, (counts.get(bk) ?? 0) + 1);
       this.stats.newBricks++;
     } else this.stats.newCoarse++;

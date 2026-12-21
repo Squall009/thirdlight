@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
-import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, listenFrameBuilds, NODE_BUILD_MARK, RELEASED_BUILD_KEEP_MS, setPrecompileSyncBuild } from './node-builds';
+import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, listenBuildReleased, listenFrameBuilds, NODE_BUILD_MARK, RELEASED_BUILD_KEEP_MS, setPrecompileSyncBuild } from './node-builds';
 import { buildOnly } from './test-wgsl';
 
 /**
@@ -139,6 +139,25 @@ describe('installBuildReuse', () => {
     expect(installBuildReuse(s.renderer)).toBeNull();
     expect(installBuildReuse({})).toBeNull();
     expect(installBuildReuse(null)).toBeNull();
+  });
+
+  it('notifies listenBuildReleased when a held build or pipeline is finally evicted', () => {
+    const s = stubRenderer();
+    let now = 0;
+    const reuse = installBuildReuse(s.renderer, 1000, () => now)!;
+    const evicted: unknown[] = [];
+    const unlisten = listenBuildReleased(s.renderer, (o) => evicted.push(o));
+    const draw = s.draw('evict-me') as { object: unknown };
+    s.drop(draw);
+    // Still inside hold: nothing evicted yet.
+    now = 500;
+    reuse.sweep();
+    expect(evicted).toEqual([]);
+    // Past hold: both node build and pipeline drop for draw.object.
+    now = 1001;
+    reuse.sweep();
+    expect(evicted).toEqual([draw.object, draw.object]);
+    unlisten();
   });
 });
 

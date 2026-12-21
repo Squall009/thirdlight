@@ -32,13 +32,25 @@ export function plantTileOf(x: number, z: number): [number, number] {
 /** A tile's key (`tx,tz`). */
 export const plantTileKey = (t: readonly [number, number]): string => `${t[0]},${t[1]}`;
 
+const PLANT_TILE_KEY_BIAS = 1 << 20;
+const PLANT_TILE_KEY_STRIDE = 1 << 21;
+
+/** Packed numeric key for a tile coordinate (`tx, tz` within ±2²⁰). */
+export const plantTileKeyInt = (tx: number, tz: number): number =>
+  (tx + PLANT_TILE_KEY_BIAS) * PLANT_TILE_KEY_STRIDE + (tz + PLANT_TILE_KEY_BIAS);
+
+/** Squared distance (m²) across the ground from `(x, z)` to the nearest point of tile `(tx, tz)` (0 inside it). */
+export function plantTileDistanceSq(tx: number, tz: number, x: number, z: number): number {
+  const x0 = tx * PLANT_TILE_M;
+  const z0 = tz * PLANT_TILE_M;
+  const dx = x0 > x ? x0 - x : x > x0 + PLANT_TILE_M ? x - (x0 + PLANT_TILE_M) : 0;
+  const dz = z0 > z ? z0 - z : z > z0 + PLANT_TILE_M ? z - (z0 + PLANT_TILE_M) : 0;
+  return dx * dx + dz * dz;
+}
+
 /** The distance (m) across the ground from (x, z) to the nearest point of a tile's square (0 inside it). */
 export function plantTileDistance(tile: readonly [number, number], x: number, z: number): number {
-  const x0 = tile[0] * PLANT_TILE_M;
-  const z0 = tile[1] * PLANT_TILE_M;
-  const dx = Math.max(x0 - x, 0, x - (x0 + PLANT_TILE_M));
-  const dz = Math.max(z0 - z, 0, z - (z0 + PLANT_TILE_M));
-  return Math.hypot(dx, dz);
+  return Math.sqrt(plantTileDistanceSq(tile[0], tile[1], x, z));
 }
 
 /**
@@ -58,17 +70,33 @@ export function tileHoldReach(reach: number | null, wasHeld: boolean): number | 
 export function tileHeld(tiles: Iterable<readonly [number, number]>, x: number, z: number, reach: number | null, wasHeld: boolean): boolean {
   const within = tileHoldReach(reach, wasHeld);
   if (within === null) return false;
-  for (const t of tiles) if (plantTileDistance(t, x, z) <= within) return true;
+  const limitSq = within * within;
+  for (const t of tiles) if (plantTileDistanceSq(t[0], t[1], x, z) <= limitSq) return true;
   return false;
+}
+
+/** Visit every tile `(tx, tz)` whose square lies within `reach` metres of `(x, z)` across the ground, z then x. */
+export function forEachPlantTileWithin(x: number, z: number, reach: number, visit: (tx: number, tz: number) => void): void {
+  if (!(reach >= 0)) return;
+  const reachSq = reach * reach;
+  const [ax, az] = plantTileOf(x - reach, z - reach);
+  const [bx, bz] = plantTileOf(x + reach, z + reach);
+  for (let tz = az; tz <= bz; tz++) {
+    const z0 = tz * PLANT_TILE_M;
+    const dz = z0 > z ? z0 - z : z > z0 + PLANT_TILE_M ? z - (z0 + PLANT_TILE_M) : 0;
+    const dzSq = dz * dz;
+    for (let tx = ax; tx <= bx; tx++) {
+      const x0 = tx * PLANT_TILE_M;
+      const dx = x0 > x ? x0 - x : x > x0 + PLANT_TILE_M ? x - (x0 + PLANT_TILE_M) : 0;
+      if (dx * dx + dzSq <= reachSq) visit(tx, tz);
+    }
+  }
 }
 
 /** The tiles whose squares lie within `reach` metres of (x, z) across the ground, z then x. */
 export function plantTilesWithin(x: number, z: number, reach: number): Array<[number, number]> {
   const out: Array<[number, number]> = [];
-  if (!(reach >= 0)) return out;
-  const [ax, az] = plantTileOf(x - reach, z - reach);
-  const [bx, bz] = plantTileOf(x + reach, z + reach);
-  for (let tz = az; tz <= bz; tz++) for (let tx = ax; tx <= bx; tx++) if (plantTileDistance([tx, tz], x, z) <= reach) out.push([tx, tz]);
+  forEachPlantTileWithin(x, z, reach, (tx, tz) => out.push([tx, tz]));
   return out;
 }
 

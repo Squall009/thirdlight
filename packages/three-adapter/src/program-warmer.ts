@@ -197,26 +197,33 @@ function colourKeyOf(o: THREE.Object3D, kind: WarmKind | undefined): string | nu
   if (m.isMesh !== true || Array.isArray(m.material) || m.material === undefined || m.geometry === undefined) return null;
   if (mergedDrawIdentity(m) !== null) return programKeyOf(m);
   const morphAttrs = m.geometry.morphAttributes as Record<string, readonly unknown[] | undefined> | undefined;
-  const hasMorph = morphAttrs !== undefined && Object.keys(morphAttrs).some((k) => (morphAttrs[k]?.length ?? 0) > 0);
-  if (kind !== undefined && PLAIN_KEY_KINDS.has(kind) && m.isBatchedMesh !== true && !hasMorph && m.userData[OWN_PREVIOUS_POSITION_KEY] !== true) {
+  const morphKeys = morphAttrs !== undefined ? Object.keys(morphAttrs).filter((k) => (morphAttrs[k]?.length ?? 0) > 0).sort() : [];
+  const hasMorph = morphKeys.length > 0;
+  const skelKey = m.isSkinnedMesh === true ? (m.skeleton?.bones ? m.skeleton.bones.length : -1) : -2;
+  const instKey =
+    m.isInstancedMesh === true
+      ? `i:${instanceDataKey(m.instanceMatrix)}${instanceDataKey(m.instanceColor)}${m.morphTexture != null ? 'm' : ''}`
+      : (m.count ?? 0) > 1
+        ? `c:${m.uuid}`
+        : '0';
+  const batchKey = m.isBatchedMesh === true ? 1 : 0;
+  const morphKey = !hasMorph
+    ? '0'
+    : `m:${m.geometry.id}:${m.geometry.morphTargetsRelative ? 1 : 0}:${morphKeys.map((k) => `${k}=${morphAttrs![k]?.length ?? 0}`).join(',')}`;
+  const ownPrev = m.userData[OWN_PREVIOUS_POSITION_KEY] === true ? 1 : 0;
+  const localLights = m.userData[LOCAL_LIGHTS_KEY] ?? '';
+  const surfaceRead = m.userData[SURFACE_READ_KEY] ?? '';
+  const seeThrough = m.userData[SEE_THROUGH_KEY] === false ? 0 : 1;
+  const volumeRead = m.userData[VOLUME_READ_KEY] === false ? 0 : 1;
+  const volumeKind = m.userData[VOLUME_READ_KIND_KEY] ?? '';
+  const marks = `ll:${localLights}|sr:${surfaceRead}|st:${seeThrough}|vr:${volumeRead}|vk:${volumeKind}|op:${ownPrev}`;
+  if (kind !== undefined && PLAIN_KEY_KINDS.has(kind) && m.isBatchedMesh !== true && !hasMorph && ownPrev === 0) {
     const matKey = plainMaterialShaderKey(m.material);
     if (matKey !== null) {
-      const skelKey = m.isSkinnedMesh === true ? (m.skeleton?.bones ? m.skeleton.bones.length : -1) : -2;
-      const instKey =
-        m.isInstancedMesh === true
-          ? `i:${instanceDataKey(m.instanceMatrix)}${instanceDataKey(m.instanceColor)}${m.morphTexture != null ? 'm' : ''}`
-          : (m.count ?? 0) > 1
-            ? `c:${m.uuid}`
-            : '0';
-      const localLights = m.userData[LOCAL_LIGHTS_KEY] ?? '';
-      const surfaceRead = m.userData[SURFACE_READ_KEY] ?? '';
-      const seeThrough = m.userData[SEE_THROUGH_KEY] === false ? 0 : 1;
-      const volumeRead = m.userData[VOLUME_READ_KEY] === false ? 0 : 1;
-      const volumeKind = m.userData[VOLUME_READ_KIND_KEY] ?? '';
-      return `${matKey}|${geometryLayoutKey(m.geometry)}|rs:${m.receiveShadow ? 1 : 0}|sk:${skelKey}|${instKey}|ll:${localLights}|sr:${surfaceRead}|st:${seeThrough}|vr:${volumeRead}|vk:${volumeKind}`;
+      return `${matKey}|${geometryLayoutKey(m.geometry)}|rs:${m.receiveShadow ? 1 : 0}|sk:${skelKey}|${instKey}|${marks}`;
     }
   }
-  return `${programKeyOf(m)}|${m.isSkinnedMesh === true ? 1 : 0}${m.isInstancedMesh === true ? 1 : 0}${m.isBatchedMesh === true ? 1 : 0}${hasMorph ? 1 : 0}`;
+  return `${programKeyOf(m)}|sk:${skelKey}|${instKey}|b:${batchKey}|${morphKey}|${marks}`;
 }
 
 /**
@@ -403,12 +410,12 @@ export interface ProgramWarmerDeps {
   /** Ask for precompiles of these objects alone, one a group, before the next present (absent: `want`). */
   wantGroups?(groups: readonly (readonly THREE.Object3D[])[]): void;
   /** Ask for precompiles of these objects alone, one a group, while frames present (absent: as `wantGroups`). */
-  wantBackground?(groups: readonly (readonly THREE.Object3D[])[], done?: () => void): void;
+  wantBackground?(groups: readonly (readonly THREE.Object3D[])[], done?: (ok?: boolean) => void): void;
   /**
    * Ask for these objects' shadow programs, one group a frame; `presents`: the objects stay hidden while held, so
    * those frames present (absent: shadow programs are built at their first draw).
    */
-  wantShadows?(groups: readonly (readonly THREE.Object3D[])[], presents: boolean, done?: () => void): void;
+  wantShadows?(groups: readonly (readonly THREE.Object3D[])[], presents: boolean, done?: (ok?: boolean) => void): void;
 }
 
 export interface ProgramWarmerStats {
@@ -496,6 +503,8 @@ export class ProgramWarmer {
   private readonly shadowBuilt = new Set<string>();
   /** Shadow program keys handed to a group not built yet: a draw needing one waits for that group, not its own. */
   private readonly shadowPending = new Map<string, Handed>();
+  /** Structural colour and shadow keys recorded per object so eviction drops stale built-key entries. */
+  private readonly keysByObject = new WeakMap<object, Set<string>>();
   /** When each held instance set was handed over (performance clock), for the time it waited to show. */
   private readonly since = new WeakMap<WarmDraw, number>();
   private readonly shown = { count: 0, sumMs: 0, maxMs: 0 };
@@ -507,6 +516,41 @@ export class ProgramWarmer {
   private readonly waits = new Map<WarmDraw, Handed[]>();
 
   constructor(private readonly deps: ProgramWarmerDeps) {}
+
+  private rememberObjectKey(o: object, key: string): void {
+    let set = this.keysByObject.get(o);
+    if (set === undefined) this.keysByObject.set(o, (set = new Set()));
+    set.add(key);
+  }
+
+  /** Forget cached built keys owned by `o` after three releases its node build or pipeline. */
+  forgetObject(o: unknown): void {
+    if (o === null || o === undefined || typeof o !== 'object') {
+      this.fgColourBuilt.clear();
+      this.fgColourReps.clear();
+      this.shadowBuilt.clear();
+      return;
+    }
+    const recorded = this.keysByObject.get(o);
+    if (recorded !== undefined) {
+      for (const key of recorded) {
+        this.fgColourBuilt.delete(key);
+        this.shadowBuilt.delete(key);
+        if (this.fgColourReps.get(key) === o) this.fgColourReps.delete(key);
+      }
+      this.keysByObject.delete(o);
+    }
+    const obj = o as THREE.Object3D;
+    for (const key of [colourKeyOf(obj, 'model'), colourKeyOf(obj, undefined)]) {
+      if (key === null) continue;
+      this.fgColourBuilt.delete(key);
+      if (this.fgColourReps.get(key) === obj) this.fgColourReps.delete(key);
+    }
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh === true && !Array.isArray(mesh.material) && mesh.material !== undefined && mesh.geometry !== undefined) {
+      this.shadowBuilt.delete(shadowKeyOf(mesh));
+    }
+  }
 
   /** A draw made hidden: its programs are built ahead of its first draw. */
   add(d: WarmDraw): void {
@@ -625,6 +669,7 @@ export class ProgramWarmer {
           for (const o of own) {
             const key = colourKeyOf(o, 'model');
             if (key !== null) {
+              this.rememberObjectKey(o, key);
               if (seenKeys.has(key)) continue;
               seenKeys.add(key);
               if (this.fgColourPending.size === 0) this.fgColourPendingGen = gen;
@@ -658,6 +703,7 @@ export class ProgramWarmer {
           for (const o of own) {
             const key = colourKeyOf(o, d.kind);
             if (key !== null) {
+              this.rememberObjectKey(o, key);
               if (d.kind !== undefined && PLAIN_KEY_KINDS.has(d.kind)) {
                 const prevRep = this.fgColourReps.get(key);
                 if ((prevRep === undefined || !isAttachedToScene(prevRep)) && isAttachedToScene(o)) {
@@ -695,7 +741,7 @@ export class ProgramWarmer {
     const hand = (
       list: readonly Owned[],
       size: number,
-      ask: (groups: THREE.Object3D[][], done: (i: number) => void) => void,
+      ask: (groups: THREE.Object3D[][], done: (i: number, ok?: boolean) => void) => void,
       pending?: { readonly map: Map<string, Handed>; readonly built?: Set<string> },
     ): void => {
       if (list.length === 0) return;
@@ -710,17 +756,17 @@ export class ProgramWarmer {
       this.groups += groups.length;
       ask(
         groups.map((g) => g.map((x) => x.o)),
-        (i) => {
+        (i, ok = true) => {
           marks[i]!.built = true;
           for (const { key } of groups[i]!) {
             if (pending === undefined || key === undefined) continue;
             if (pending.map.get(key) === marks[i]) pending.map.delete(key);
-            pending.built?.add(key);
+            if (ok) pending.built?.add(key);
           }
         },
       );
     };
-    hand(shadows, WARM_SHADOW_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantShadows!([x], false, () => done(i))));
+    hand(shadows, WARM_SHADOW_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantShadows!([x], false, (ok) => done(i, ok))));
     // A precompile holds the present while it runs: asked for only when something needs it.
     if (whole) this.deps.want();
     if (objects.length > 0) {
@@ -730,8 +776,8 @@ export class ProgramWarmer {
     }
     // Colour first, then the sets' shadow groups: the gate builds in this order, so a set whose key comes early shows
     // before the burst's later keys are built.
-    hand(behind, WARM_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantBackground!([x], () => done(i))), { map: this.bgColourPending });
-    hand([...setShadows.values()], WARM_SET_SHADOW_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantShadows!([x], true, () => done(i))), { map: this.shadowPending, built: this.shadowBuilt });
+    hand(behind, WARM_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantBackground!([x], (ok) => done(i, ok))), { map: this.bgColourPending });
+    hand([...setShadows.values()], WARM_SET_SHADOW_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantShadows!([x], true, (ok) => done(i, ok))), { map: this.shadowPending, built: this.shadowBuilt });
   }
 
   /** A held draw's programs are built: drawn as its view says from this frame (counted; an instance set's wait read). */
@@ -757,6 +803,7 @@ export class ProgramWarmer {
       const m = o as THREE.Mesh;
       if (m.isMesh !== true || !m.castShadow) continue;
       const key = shadowKeyOf(m);
+      this.rememberObjectKey(m, key);
       if (this.shadowBuilt.has(key)) continue;
       const building = this.shadowPending.get(key);
       if (building !== undefined) {

@@ -1087,12 +1087,6 @@ export function derivedTransfer(d: DerivedData, out: ArrayBuffer[] = []): ArrayB
   return out;
 }
 
-/** The open regions' header words in the canonical bytes (count, which arrays are there, uniform sky, face pairs; −1: none). */
-function regionFlags(r: OpenRegionsOut | null | undefined): number[] {
-  if (r == null) return [-1];
-  return [r.count, r.labels === null ? 0 : r.labels.BYTES_PER_ELEMENT, r.sky === null ? 0 : 1, r.skyUniform, r.connect];
-}
-
 const rulesIdBytes = new Map<string, Uint8Array>();
 
 function encodedRulesId(id: string): Uint8Array {
@@ -1102,6 +1096,45 @@ function encodedRulesId(id: string): Uint8Array {
     rulesIdBytes.set(id, bytes);
   }
   return bytes;
+}
+
+const derivedHeaderScratch = new Int32Array(32);
+
+/** Write the canonical header words shared by {@link encodeDerived} and {@link hashDerived}; returns the word count. */
+function writeDerivedHeaderWords(d: DerivedData, out: Int32Array): number {
+  let n = 0;
+  out[n++] = d.v;
+  out[n++] = d.edge;
+  out[n++] = d.rules.version;
+  out[n++] = d.rules.radius;
+  out[n++] = d.occupancy.flag;
+  out[n++] = d.light.uniform + 1;
+  out[n++] = d.collision.fullBoxes;
+  out[n++] = d.nav.blocking;
+  out[n++] = d.ground.vertexCount;
+  out[n++] = d.base.vertexCount;
+  out[n++] = d.instances.count;
+  out[n++] = d.shader.side;
+  out[n++] = d.occupancy.mask === null ? 0 : 1;
+  out[n++] = d.light.full === null ? 0 : 1;
+  out[n++] = d.nav.blocks === null ? 0 : 1;
+  out[n++] = d.shader.width;
+  out[n++] = d.level;
+  out[n++] = d.collision.ramps.vertexCount;
+  const r = d.regions;
+  if (r == null) {
+    out[n++] = -1;
+  } else {
+    out[n++] = r.count;
+    out[n++] = r.labels === null ? 0 : r.labels.BYTES_PER_ELEMENT;
+    out[n++] = r.sky === null ? 0 : 1;
+    out[n++] = r.skyUniform;
+    out[n++] = r.connect;
+  }
+  if (d.light.undrawn !== undefined) out[n++] = 1;
+  // The undrawn boxes' count is written negative, so it never reads as the light's flag before it.
+  if (d.collision.undrawnBoxes !== undefined) out[n++] = -d.collision.undrawnBoxes;
+  return n;
 }
 
 /**
@@ -1114,9 +1147,8 @@ function encodedRulesId(id: string): Uint8Array {
 export function encodeDerived(d: DerivedData): Uint8Array {
   const id = encodedRulesId(d.rules.id);
   const arrays = arraysOf(d);
-  // The undrawn boxes' count is written negative, so it never reads as the light's flag before it.
-  const flags = [d.v, d.edge, d.rules.version, d.rules.radius, d.occupancy.flag, d.light.uniform + 1, d.collision.fullBoxes, d.nav.blocking, d.ground.vertexCount, d.base.vertexCount, d.instances.count, d.shader.side, d.occupancy.mask === null ? 0 : 1, d.light.full === null ? 0 : 1, d.nav.blocks === null ? 0 : 1, d.shader.width, d.level, d.collision.ramps.vertexCount, ...regionFlags(d.regions), ...(d.light.undrawn === undefined ? [] : [1]), ...(d.collision.undrawnBoxes === undefined ? [] : [-d.collision.undrawnBoxes])];
-  let size = 4 + id.length + 4 * flags.length;
+  const flagCount = writeDerivedHeaderWords(d, derivedHeaderScratch);
+  let size = 4 + id.length + 4 * flagCount;
   for (const a of arrays) size += 4 + a.byteLength;
   const out = new Uint8Array(size);
   const view = new DataView(out.buffer);
@@ -1125,8 +1157,8 @@ export function encodeDerived(d: DerivedData): Uint8Array {
   o += 4;
   out.set(id, o);
   o += id.length;
-  for (const f of flags) {
-    view.setInt32(o, f, true);
+  for (let i = 0; i < flagCount; i++) {
+    view.setInt32(o, derivedHeaderScratch[i]!, true);
     o += 4;
   }
   for (const a of arrays) {
@@ -1141,39 +1173,11 @@ export function encodeDerived(d: DerivedData): Uint8Array {
 /** CRC-32 of {@link encodeDerived} without allocating the concatenated byte buffer. */
 export function hashDerived(d: DerivedData): number {
   const id = encodedRulesId(d.rules.id);
+  const flagCount = writeDerivedHeaderWords(d, derivedHeaderScratch);
   let c = 0xffffffff;
   c = crc32U32LE(c, id.length);
   c = crc32Update(c, id);
-  c = crc32U32LE(c, d.v | 0);
-  c = crc32U32LE(c, d.edge | 0);
-  c = crc32U32LE(c, d.rules.version | 0);
-  c = crc32U32LE(c, d.rules.radius | 0);
-  c = crc32U32LE(c, d.occupancy.flag | 0);
-  c = crc32U32LE(c, (d.light.uniform + 1) | 0);
-  c = crc32U32LE(c, d.collision.fullBoxes | 0);
-  c = crc32U32LE(c, d.nav.blocking | 0);
-  c = crc32U32LE(c, d.ground.vertexCount | 0);
-  c = crc32U32LE(c, d.base.vertexCount | 0);
-  c = crc32U32LE(c, d.instances.count | 0);
-  c = crc32U32LE(c, d.shader.side | 0);
-  c = crc32U32LE(c, d.occupancy.mask === null ? 0 : 1);
-  c = crc32U32LE(c, d.light.full === null ? 0 : 1);
-  c = crc32U32LE(c, d.nav.blocks === null ? 0 : 1);
-  c = crc32U32LE(c, d.shader.width | 0);
-  c = crc32U32LE(c, d.level | 0);
-  c = crc32U32LE(c, d.collision.ramps.vertexCount | 0);
-  const r = d.regions;
-  if (r == null) {
-    c = crc32U32LE(c, -1);
-  } else {
-    c = crc32U32LE(c, r.count | 0);
-    c = crc32U32LE(c, r.labels === null ? 0 : r.labels.BYTES_PER_ELEMENT);
-    c = crc32U32LE(c, r.sky === null ? 0 : 1);
-    c = crc32U32LE(c, r.skyUniform | 0);
-    c = crc32U32LE(c, r.connect | 0);
-  }
-  if (d.light.undrawn !== undefined) c = crc32U32LE(c, 1);
-  if (d.collision.undrawnBoxes !== undefined) c = crc32U32LE(c, (-d.collision.undrawnBoxes) | 0);
+  for (let i = 0; i < flagCount; i++) c = crc32U32LE(c, derivedHeaderScratch[i]!);
   const arrays = arraysOf(d);
   for (let i = 0; i < arrays.length; i++) {
     const a = arrays[i]!;

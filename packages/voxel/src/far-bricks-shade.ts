@@ -148,21 +148,11 @@ export function farGlowRatio(read: number): number {
 export function bakeFarBrickGlowInto(b: FarBricks, block: number, palette: FarPalette, glow: FarGlowPalette, out: Uint8Array): boolean {
   const o = block * DISTANCE_BRICK_SAMPLES;
   const looks = b.looks;
-  const mask = FAR_GLOW_MATERIALS - 1;
   let any = false;
   for (let i = 0; i < DISTANCE_BRICK_SAMPLES; i++) {
-    const word = looks[o + i]!;
-    const gi = (word & mask) * 3;
-    const sum = glow[gi]! + glow[gi + 1]! + glow[gi + 2]!;
-    if (!(sum > 0)) {
-      out[i] = 0;
-      continue;
-    }
-    any = true;
-    const w = word * 4;
-    const colour = Math.max(FAR_GLOW_COLOUR_FLOOR, (palette[w]! + palette[w + 1]! + palette[w + 2]!) / 255);
-    const ratio = Math.min(FAR_GLOW_RATIO_MAX, sum / colour);
-    out[i] = Math.max(1, Math.round(255 * Math.sqrt(ratio / FAR_GLOW_RATIO_MAX)));
+    const share = farGlowShare(palette, glow, looks[o + i]!);
+    out[i] = share;
+    if (share !== 0) any = true;
   }
   return any;
 }

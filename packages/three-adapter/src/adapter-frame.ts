@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import type { ExposureLook } from '@thirdlight/runtime';
-import { frameArbiter, threadProfiler as P } from '@thirdlight/shared';
+import { FRAME_WORK_RESERVE_MS, frameArbiter, threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
 import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
@@ -457,7 +457,7 @@ export class AdapterFrame {
     P.begin(FS.animation);
     p.models.focusSets(camera.position);
     const attachNow = typeof performance !== 'undefined' ? performance.now() : 0;
-    const attachBudget = this.drawn ? frameArbiter.availableSliceMs('instanceAttach', attachNow, 4) : Number.POSITIVE_INFINITY;
+    const attachBudget = this.drawn ? frameArbiter.availableSliceMs('instanceAttach', attachNow, FRAME_WORK_RESERVE_MS) : Number.POSITIVE_INFINITY;
     p.models.drainPendingSets(attachBudget, () => (typeof performance !== 'undefined' ? performance.now() : 0));
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     this.poseFrustum.setFromProjectionMatrix(this.poseMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, (camera as { reversedDepth?: boolean }).reversedDepth === true);

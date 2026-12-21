@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { drawWithAsyncPipelines, installBuildMarks, installBuildReuse } from './node-builds';
 
@@ -101,4 +101,57 @@ it('leaves precompile ownership, shadow, probe, override and out-of-frame draws 
   expect(warm).toHaveLength(1);
   finish();
   await Promise.all(warm);
+});
+
+it('logs and reports once when an async live colour pipeline resolves with pipelineData.error', async () => {
+  const canvas = { width: 1, height: 1, style: {}, getContext: () => null, addEventListener() {}, removeEventListener() {} };
+  const renderer = new WebGPURenderer({ canvas: canvas as unknown as HTMLCanvasElement });
+  const backend = renderer.backend as unknown as {
+    get(pipeline: object): { pipeline?: object; error?: boolean };
+  };
+  let finish!: () => void;
+  const ready = new Promise<void>((resolve) => { finish = resolve; });
+  Object.assign(backend, {
+    init: async () => undefined,
+    renderer,
+    createProgram() {},
+    getRenderCacheKey: (ro: Draw) => ro.material.name,
+    needsRenderUpdate: () => false,
+    createRenderPipeline(ro: Draw, promises: Promise<void>[] | null) {
+      const data = backend.get(ro.pipeline!);
+      if (promises === null) data.pipeline = {};
+      else promises.push(ready.then(() => { data.error = true; }));
+    },
+  });
+  await renderer.init();
+  installBuildMarks(renderer);
+  const { _pipelines: pipelines } = renderer as unknown as { _pipelines: { updateForRender(ro: Draw): void } };
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  const pending: Promise<void>[] = [];
+  const failed: Array<{ object: string; material: string }> = [];
+  const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    const ro: Draw & { object: { name: string } } = {
+      object: { name: 'broken-mesh' },
+      material: { name: 'broken-mat' },
+      scene,
+      camera,
+      getNodeBuilderState: () => ({ vertexShader: 'v', fragmentShader: 'f' }),
+    };
+    drawWithAsyncPipelines(renderer, scene, camera, pending, () => pipelines.updateForRender(ro), (info) => failed.push(info));
+    finish();
+    await Promise.all(pending);
+    await Promise.resolve();
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(errSpy.mock.calls[0]?.[0]).toContain('broken-mesh');
+    expect(failed).toEqual([{ object: 'broken-mesh', material: 'broken-mat' }]);
+
+    // A later draw referencing the same failed pipeline does not spam again.
+    drawWithAsyncPipelines(renderer, scene, camera, pending, () => pipelines.updateForRender(ro), (info) => failed.push(info));
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(failed).toHaveLength(1);
+  } finally {
+    errSpy.mockRestore();
+  }
 });

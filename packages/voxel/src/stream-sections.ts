@@ -37,7 +37,7 @@ import { payloadTransfer, type ChunkPayload } from './chunk-wire';
 import { chunkInWorld, chunkKey, chunkKeyOrNone, sectionGrid, type CellGrid, type ChunkGrid, type SectionEdge } from './coords';
 import { partsApronRadius, SURFACE_KEEPING_PARTS, type SectionResult } from './derive-assembly';
 import { cutByCost, sectionCostUnits } from './derive-cost';
-import { derivedBytes, encodeDerived, type DerivedData } from './derived-data';
+import { derivedBytes, hashDerived, type DerivedData } from './derived-data';
 import { reliefBytes, type ReliefOptions } from './relief-mesh';
 import { RELIEF_PART } from './relief-ring';
 import { EDGE_REACH } from './edge-cases';
@@ -51,7 +51,6 @@ import type { SeamSurface } from './lod-seam';
 import type { PieceTable } from './piece-table';
 import type { EditHold } from './stream-seams';
 import { SampleRing, type WorkerPool } from './worker-pool';
-import { crc32 } from '@thirdlight/shared';
 
 /** What one edit's atomic swap cost, from the edit to the swap. */
 export interface SwapReport {
@@ -548,9 +547,7 @@ export class SectionDerives {
     return s.pastExtent || !this.neighboursComing(s);
   }
 
-  private reachesPastExtent(s: Section): boolean {
-    const b = this.host.extent ?? null;
-    if (b === null) return false;
+  private anyReachedNeighbour(s: Section, predicate: (x: number, y: number, z: number) => boolean): boolean {
     const r = this.host.radius;
     if (r === 0) return false;
     const g = this.host.grid;
@@ -568,9 +565,15 @@ export class SectionDerives {
     const z1 = Math.min(maxXZ, (s.sz * e + e - 1 + r) >> sh);
     for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) {
       if (x === s.cx && y === s.cy && z === s.cz) continue;
-      if (x < b.min[0] || x > b.max[0] || y < b.min[1] || y > b.max[1] || z < b.min[2] || z > b.max[2]) return true;
+      if (predicate(x, y, z)) return true;
     }
     return false;
+  }
+
+  private reachesPastExtent(s: Section): boolean {
+    const b = this.host.extent ?? null;
+    if (b === null) return false;
+    return this.anyReachedNeighbour(s, (x, y, z) => x < b.min[0] || x > b.max[0] || y < b.min[1] || y > b.max[1] || z < b.min[2] || z > b.max[2]);
   }
 
   /**
@@ -956,7 +959,7 @@ export class SectionDerives {
       let parts = 0;
       if (out.shader !== null) {
         assembly = { ...assembly, shader: out.shader };
-        hash = crc32(encodeDerived(assembly));
+        hash = hashDerived(assembly);
         counters.shaderDerives++;
         parts |= DERIVED_PART.shader;
         this.host.emit({ type: 'shader', cx: s.sx, cy: s.sy, cz: s.sz });
@@ -1024,25 +1027,7 @@ export class SectionDerives {
    */
   private canDerive(s: Section): boolean {
     if (!this.host.isResident(s.cx, s.cy, s.cz)) return false;
-    const r = this.host.radius;
-    if (r === 0) return true;
-    const g = this.host.grid;
-    const e = this.sections.edge;
-    const sh = g.shift;
-    const minXZ = g.chunkMinXZ;
-    const maxXZ = minXZ + g.chunkSpanXZ - 1;
-    const minY = g.chunkMinY;
-    const maxY = minY + g.chunkSpanY - 1;
-    const x0 = Math.max(minXZ, (s.sx * e - r) >> sh);
-    const x1 = Math.min(maxXZ, (s.sx * e + e - 1 + r) >> sh);
-    const y0 = Math.max(minY, (s.sy * e - r) >> sh);
-    const y1 = Math.min(maxY, (s.sy * e + e - 1 + r) >> sh);
-    const z0 = Math.max(minXZ, (s.sz * e - r) >> sh);
-    const z1 = Math.min(maxXZ, (s.sz * e + e - 1 + r) >> sh);
-    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) {
-      if ((x !== s.cx || y !== s.cy || z !== s.cz) && !this.host.isResident(x, y, z)) return false;
-    }
-    return true;
+    return !this.anyReachedNeighbour(s, (x, y, z) => !this.host.isResident(x, y, z));
   }
 
   /** Whether a section's pending derive rebuilds only its shader data or its liquid part (it has a full result to keep). */
@@ -1198,25 +1183,7 @@ export class SectionDerives {
 
   /** Whether every chunk a section reaches that is not resident is on its way (so the section, blocked on them, will derive). */
   private neighboursComing(s: Section): boolean {
-    const r = this.host.radius;
-    if (r === 0) return true;
-    const g = this.host.grid;
-    const e = this.sections.edge;
-    const sh = g.shift;
-    const minXZ = g.chunkMinXZ;
-    const maxXZ = minXZ + g.chunkSpanXZ - 1;
-    const minY = g.chunkMinY;
-    const maxY = minY + g.chunkSpanY - 1;
-    const x0 = Math.max(minXZ, (s.sx * e - r) >> sh);
-    const x1 = Math.min(maxXZ, (s.sx * e + e - 1 + r) >> sh);
-    const y0 = Math.max(minY, (s.sy * e - r) >> sh);
-    const y1 = Math.min(maxY, (s.sy * e + e - 1 + r) >> sh);
-    const z0 = Math.max(minXZ, (s.sz * e - r) >> sh);
-    const z1 = Math.min(maxXZ, (s.sz * e + e - 1 + r) >> sh);
-    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) {
-      if ((x !== s.cx || y !== s.cy || z !== s.cz) && !this.host.isResident(x, y, z) && !this.host.coming(x, y, z)) return false;
-    }
-    return true;
+    return !this.anyReachedNeighbour(s, (x, y, z) => !this.host.isResident(x, y, z) && !this.host.coming(x, y, z));
   }
 
   /**

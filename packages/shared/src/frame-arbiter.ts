@@ -27,6 +27,11 @@ import type { SpanCategory } from './profiler';
 export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow', 'farRecolour', 'netSpawn', 'voxelMaterialUpload', 'instanceAttach'] as const;
 export type FrameSliceId = (typeof FRAME_SLICE_IDS)[number];
 
+/** Frame headroom (ms) kept for draw and present when slicing incremental page work. */
+export const FRAME_WORK_RESERVE_MS = 4;
+/** Frame headroom (ms) kept for the colour pass and present when deciding whether to run static shadow slices. */
+export const FRAME_SHADOW_RESERVE_MS = 6;
+
 /** One slice: a share of the frame interval, or fixed milliseconds; the budget category it is spent in, and the thread it runs on. */
 export interface FrameSlice {
   readonly category: SpanCategory;

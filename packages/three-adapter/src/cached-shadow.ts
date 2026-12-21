@@ -54,8 +54,7 @@ import { shadowSeesCutaways } from './cutaway-layer';
 import { perfMark } from './perf-marks';
 import { buildingAhead } from './node-builds';
 import { shadowSourceCounts, withShadowSources, type ShadowSourceCounts } from './shadow-source';
-import { threadProfiler } from '@thirdlight/shared';
-import { frameArbiter } from '@thirdlight/shared';
+import { FRAME_SHADOW_RESERVE_MS, frameArbiter, threadProfiler } from '@thirdlight/shared';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import {
   captureStaticPlacement,
@@ -72,6 +71,12 @@ import {
 
 const MAX_STATIC_DEFER_FRAMES = 4;
 const WHOLE_STATIC_SLICES = 4;
+const STATIC_SLICE_FAST_INTERVAL_MS = 20;
+const STATIC_SLICE_CONTINUE_MIN_MS = 8;
+const STATIC_SLICE_CONTINUE_MAX_STEPS = 2;
+const STATIC_SHIFT_SLICE_HEADROOM_MS = 4;
+const STATIC_WHOLE_SLICE_COST_MS = 3.5;
+const STATIC_DEFER_MIN_COST_MS = 2;
 
 type StaticSliceJob =
   | { readonly kind: 'whole'; readonly plan: StaticWholeSlicePlan; readonly sliceIndex: number; readonly clear: boolean }
@@ -1536,8 +1541,8 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       pending.nextIndex += 1;
       steps += 1;
       if (pending.nextIndex >= pending.totalSlices) break;
-      const rem = frameArbiter.remainingMs(performance.now(), 6);
-      if (interval === null || interval <= 20 || rem === null || rem < 8 || steps >= 2) break;
+      const rem = frameArbiter.remainingMs(performance.now(), FRAME_SHADOW_RESERVE_MS);
+      if (interval === null || interval <= STATIC_SLICE_FAST_INTERVAL_MS || rem === null || rem < STATIC_SLICE_CONTINUE_MIN_MS || steps >= STATIC_SLICE_CONTINUE_MAX_STEPS) break;
     }
     if (pending.nextIndex < pending.totalSlices) return;
     this.pendingSlice = null;
@@ -1619,14 +1624,14 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       d.missed = false;
       if (this.schedule.pending) {
         const now = performance.now();
-        const rem = frameArbiter.remainingMs(now, 6);
+        const rem = frameArbiter.remainingMs(now, FRAME_SHADOW_RESERVE_MS);
         const defer =
           frameArbiter.inFrame &&
           this.lastPlacement.valid &&
           this.shiftMode !== 'check' &&
           this.schedule.changeOnly &&
           rem !== null &&
-          rem < Math.max(2, this.lastStaticMs) &&
+          rem < Math.max(STATIC_DEFER_MIN_COST_MS, this.lastStaticMs) &&
           this.deferCount < MAX_STATIC_DEFER_FRAMES;
         if (defer) {
           this.deferCount += 1;
@@ -1635,7 +1640,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
           const interval = frameArbiter.intervalMs;
           const canSlice = frameArbiter.inFrame && interval !== null && this.lastPlacement.valid && this.shiftMode !== 'check' && renderer === this.drawnBy;
           if (shiftPlan !== null && this.schedule.canShift) {
-            if (canSlice && shiftPlan.strips.length > 1 && (interval <= 20 || (rem ?? Number.POSITIVE_INFINITY) < 4)) {
+            if (canSlice && shiftPlan.strips.length > 1 && (interval <= STATIC_SLICE_FAST_INTERVAL_MS || (rem ?? Number.POSITIVE_INFINITY) < STATIC_SHIFT_SLICE_HEADROOM_MS)) {
               const prevDepth = s.shadowMap.depthTexture as THREE.DepthTexture;
               const shiftUnderlay = (this.shiftUnderlay ??= new ShadowUnderlay(prevDepth, this.staticSize.mapSize, this.reversedDepth));
               s.prepareShiftUnderlay(shiftPlan, shiftUnderlay);
@@ -1697,7 +1702,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
             if (this.reachMode !== 'sphere' && this.schedule.recenterAlong()) {
               this.staticLight.place(this.schedule.centre, this.schedule.direction, this.params.distance + this.depthPad);
             }
-            if (canSlice && (interval <= 20 || this.lastStaticMs > 3.5)) {
+            if (canSlice && (interval <= STATIC_SLICE_FAST_INTERVAL_MS || this.lastStaticMs > STATIC_WHOLE_SLICE_COST_MS)) {
               const sc = this.staticLight.shadow.camera;
               s.resetSpareSlice();
               const wholePlan = planWholeSlices(this.staticSize.mapSize, this.staticSize.halfExtent, sc.near, sc.far, sc.matrixWorldInverse, WHOLE_STATIC_SLICES);

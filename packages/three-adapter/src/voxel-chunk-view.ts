@@ -119,6 +119,12 @@ interface PlacedSurface {
   readonly offset: readonly [number, number, number];
 }
 
+function tellDecalSurfaceAdded(surfaces: VoxelDecalSurfaces | null, m: THREE.Mesh): void {
+  if (surfaces === null) return;
+  m.updateWorldMatrix(true, false, true);
+  surfaces.added(m);
+}
+
 /**
  * Surface buffers as one float geometry (null when they hold no triangle):
  * the buffers' vertices one after another, indices offset to match. A
@@ -567,6 +573,19 @@ export class VoxelChunkView {
     this.warmKits();
   }
 
+  /** Warm relief surface variants and plain shadow caster when a quality change enables relief after world open. */
+  warmRelief(on: boolean): void {
+    const w = this.warming;
+    if (!on || w.relief || w.disposed) return;
+    w.relief = true;
+    if (w.sink === null || !(this.shading.reliefDepthM > 0)) return;
+    const s = this.shading;
+    const materials = this.fastPaths ? [1, 2].flatMap((n) => (['axis', 'blend'] as const).map((projection) => s.materialFor({ materials: n as 1 | 2, projection }))) : [s.material];
+    const caster = this.shadows && this.plainCasters ? (this.caster ??= casterMaterial()) : null;
+    const alive = (): boolean => !w.disposed;
+    for (const d of voxelSurfaceWarm({ root: this.root, materials, relief: true, reliefOnly: true, shadows: this.shadows, caster, surface: s.objectValues() }, w.built, alive)) w.sink(d);
+  }
+
   /** The kits' pieces not drawn nor handed yet, to the warmer {@link warm} was given (kit meshes arrived). */
   warmKits(): void {
     const set = this.kitPieces.set;
@@ -595,17 +614,7 @@ export class VoxelChunkView {
     if (l === this.decals.surfaces) return;
     for (const m of levelZeroSurfaces(this.levels)) this.decals.surfaces?.removed(m);
     this.decals.surfaces = l;
-    for (const m of levelZeroSurfaces(this.levels)) this.tellAdded(m);
-  }
-
-  /**
-   * Its world matrix first: the listener reads the mesh's place before the next frame's matrix update. Forced: a
-   * mesh that never moves itself is not marked for a world-matrix update, so three would leave it as it was.
-   */
-  private tellAdded(m: THREE.Mesh): void {
-    if (this.decals.surfaces === null) return;
-    m.updateWorldMatrix(true, false, true);
-    this.decals.surfaces.added(m);
+    for (const m of levelZeroSurfaces(this.levels)) tellDecalSurfaceAdded(this.decals.surfaces, m);
   }
 
   /**
@@ -817,7 +826,7 @@ export class VoxelChunkView {
     m.group.updateMatrixWorld(true);
     // A draw it replaced was reported as it went (the same box); a new one is reported here.
     this.statics?.changed(m.cell, m.level, undefined, m.group);
-    if (m.decalSurface !== null) this.tellAdded(m.decalSurface);
+    if (m.decalSurface !== null) tellDecalSurfaceAdded(this.decals.surfaces, m.decalSurface);
     let map = this.levels[p.level];
     if (map === undefined) {
       for (let l = this.levels.length; l <= p.level; l++) this.levels[l] = new Map();

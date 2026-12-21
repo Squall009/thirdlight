@@ -606,8 +606,9 @@ export function volumeBlockBrick(bi: number): [number, number, number] {
   return [Math.floor(bi / (BLOCK_BRICKS * BLOCK_BRICKS)), bi % BLOCK_BRICKS, Math.floor(bi / BLOCK_BRICKS) % BLOCK_BRICKS];
 }
 
-/** Bricks a level-0 block spans along each axis. */
+/** Bricks a level-0 block spans along each axis, and its log2 shift. */
 export const VOLUME_BLOCK_BRICKS = BLOCK_BRICKS;
+export const VOLUME_BLOCK_BRICKS_SHIFT = Math.log2(BLOCK_BRICKS);
 
 /** Bricks round a changed brick whose light starts again from nothing (farther ones within the reach keep half). */
 export const VOLUME_MARK_NEAR_BRICKS = 2;

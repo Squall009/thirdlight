@@ -117,4 +117,44 @@ describe('the precompile gate', () => {
     expect(gate.takeSettled()).toBeNull();
     vi.restoreAllMocks();
   });
+
+  it('bumps generation and passes false to group done callbacks when a compile throws or rejects', async () => {
+    const gate = new PrecompileGate(() => false);
+    // Complete the initial 'start' compile so queued background groups run next.
+    const start = job();
+    expect(gate.holds(() => false, () => start.job)).toBe(true);
+    start.settle();
+    await flush();
+    expect(gate.holds(() => false, () => job().job)).toBe(false);
+
+    const g0 = gate.generation();
+    const bg1 = [{}];
+    const done1: boolean[] = [];
+    gate.wantBackground([bg1] as never, (ok) => done1.push(ok));
+    expect(gate.holds(() => false, () => {
+      throw new Error('sync boom');
+    })).toBe(false);
+    expect(gate.generation()).toBe(g0 + 1);
+    expect(done1).toEqual([false]);
+
+    const g1 = gate.generation();
+    const bg2 = [{}];
+    const done2: boolean[] = [];
+    let rejectJob!: (err: unknown) => void;
+    const failing: Precompile = {
+      done: new Promise<void>((_, rej) => {
+        rejectJob = rej;
+      }),
+      lastProgressAt: () => performance.now(),
+      aside: (draw) => draw(),
+      release: () => undefined,
+    };
+    gate.wantBackground([bg2] as never, (ok) => done2.push(ok));
+    expect(gate.holds(() => false, () => failing)).toBe(false);
+    rejectJob(new Error('async boom'));
+    await flush();
+    expect(gate.generation()).toBe(g1 + 1);
+    expect(done2).toEqual([false]);
+    expect(gate.diagnostics()?.failed).toBe(2);
+  });
 });

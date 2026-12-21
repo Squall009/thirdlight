@@ -18,7 +18,7 @@
  *
  * The bound is the tier's `historyUpdates`, in the volume's dispatches (one a frame while it has work).
  */
-import { VOLUME_WINDOW_BRICKS, volumeCellM } from './voxel-light-volume-layout';
+import { VOLUME_BRICK_M, VOLUME_WINDOW_BRICKS } from './voxel-light-volume-layout';
 import { brickGap3, type RefineBrick } from './voxel-light-volume-refine';
 
 /** A stale brick as the order reads it: also the volume's dispatch count when it went stale. */
@@ -38,7 +38,6 @@ export const VOLUME_FOLLOW_EDGE_SHARE = 1 / 8;
 /** Of a dispatch, the most the bricks waiting long take before those nearest the eye (the rest is nearest first). */
 export const VOLUME_OVERDUE_SHARE = 1 / 2;
 
-const BRICK_M = volumeCellM(0) * 4;
 const MAX_REACH = Math.max(...VOLUME_WINDOW_BRICKS);
 const lateScratch: StaleBrick[] = [];
 const takenScratch = new Set<StaleBrick>();
@@ -53,9 +52,9 @@ const fineBucketsScratch: StaleBrick[][] = Array.from({ length: MAX_REACH + 1 },
  */
 export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eye: readonly number[], clock: number, overdue: number, n: number, share = VOLUME_OVERDUE_SHARE): B[] {
   if (n <= 0) return [];
-  const ex = Math.floor(eye[0]! / BRICK_M);
-  const ey = Math.floor(eye[1]! / BRICK_M);
-  const ez = Math.floor(eye[2]! / BRICK_M);
+  const ex = Math.floor(eye[0]! / VOLUME_BRICK_M);
+  const ey = Math.floor(eye[1]! / VOLUME_BRICK_M);
+  const ez = Math.floor(eye[2]! / VOLUME_BRICK_M);
   const lateLimit = Math.min(n, Math.ceil(n * share));
   const nearCap = n + lateLimit;
   const cutoff = clock - overdue;
