@@ -304,8 +304,8 @@ export function planWholeSlices(
 ): StaticWholeSlicePlan {
   const n = Math.max(1, Math.min(Math.floor(count), Math.max(1, size)));
   const texel = (2 * halfExtent) / size;
-  const minZ = -far;
-  const maxZ = -near;
+  const minZ = -far - texel;
+  const maxZ = -near + texel;
   const slices: TexelRect[] = [];
   const boxes: LightBox[] = [];
   for (let i = 0; i < n; i += 1) {

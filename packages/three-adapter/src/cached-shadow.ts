@@ -1248,6 +1248,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   private shiftCasters = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly reachSphere = new THREE.Sphere();
+  private readonly reachBox = new THREE.Box3();
   private reachFrustum: THREE.Frustum | null = null;
   private readonly staticOutside = new Set<THREE.Object3D>();
   private staticDrawCount = 0;
@@ -1455,10 +1456,14 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       // Hoist the frustum reference per pass so multi-bounds reach checks avoid repeated lookups.
       const testFrustum = (sp: THREE.Sphere): boolean => (this.reachFrustum ?? this.staticLight.shadow.getFrustum()).intersectsSphere(sp);
       const reach = (o: THREE.Object3D): boolean => {
+        const frustum = this.reachFrustum ?? this.staticLight.shadow.getFrustum();
         const region = casterMeetsRegion(o, testFrustum, this.reachSphere);
         if (region !== null) return region;
         const sphere = casterSphereOf(o, this.reachSphere);
-        return sphere === null || (this.reachFrustum ?? this.staticLight.shadow.getFrustum()).intersectsSphere(sphere);
+        if (sphere !== null) return frustum.intersectsSphere(sphere);
+        const box = worldBoxOf(o, this.reachBox);
+        if (box !== null) return frustum.intersectsBox(box);
+        return true;
       };
       s.staticReach = reach;
       this.dynamicNode.staticReach = reach;

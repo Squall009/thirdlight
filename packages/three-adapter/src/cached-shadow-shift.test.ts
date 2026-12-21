@@ -1131,4 +1131,35 @@ describe('CachedShadowNode budgeted deferral and multi-frame slicing', () => {
       s.dispose();
     }
   });
+
+  it('does not loop missed static redraws for a mesh whose boundingSphere reaches the frustum while its boundingBox stays outside', () => {
+    const { x } = lightAxes(SUN);
+    const inView = staticBox(new THREE.Vector3(0, 0, 0));
+    const edge = staticBox(x.clone().multiplyScalar(28));
+    edge.geometry.computeBoundingBox();
+    edge.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 10);
+    const s = stageNode({ withCasters: [inView, edge] });
+    try {
+      frameArbiter.setInterval(1000 / 60);
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      const d0 = s.frame(new THREE.Vector3(0, 0, 0));
+      const turned = SUN.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(1)).normalize();
+      for (let i = 0; i < 4; i += 1) {
+        frameArbiter.beginFrame(performance.now(), 1000 / 60);
+        s.frame(new THREE.Vector3(0, 0, 0), turned);
+      }
+      const afterSlice = s.node.diagnostics();
+      expect(afterSlice.staticTotal).toBe(d0.staticTotal + 1);
+      for (let i = 0; i < 10; i += 1) {
+        frameArbiter.beginFrame(performance.now(), 1000 / 60);
+        const d = s.frame(new THREE.Vector3(0, 0, 0), turned);
+        expect(d.staticBy.missed).toBe(0);
+        expect(d.staticTotal).toBe(afterSlice.staticTotal);
+      }
+    } finally {
+      frameArbiter.endFrame();
+      frameArbiter.setInterval(null);
+      s.dispose();
+    }
+  });
 });
