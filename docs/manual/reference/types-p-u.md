@@ -1494,6 +1494,8 @@ interface UiDocument {
   onCancel?: UiAction | UiAction[];
   /** The sounds of every widget that takes the pointer or the focus, unless its style or itself names one. */
   sounds?: UiSounds;
+  /** Texture asset ids fetched and decoded when the document opens (before widgets reference them). */
+  preloadImages?: string[];
   root: UiWidget;
 }
 ```

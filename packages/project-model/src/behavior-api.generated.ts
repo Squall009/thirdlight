@@ -427,6 +427,7 @@ export const BEHAVIOR_API_SKIPPED: readonly { path: string; reason: string }[] =
   {"path":"net.serverTime","reason":"the clock is fed from code"},
   {"path":"net.rtt","reason":"the clock is fed from code"},
   {"path":"net.decoder","reason":"a decoder is code"},
+  {"path":"ui.preloadImages","reason":"takes a list of asset ids"},
   {"path":"stats.net","reason":"connections are read from code"},
   {"path":"app.quit","reason":"returns an ok/code union that has no graph type yet"},
   {"path":"dialogue.variables","reason":"a map of values; use Dialogue variable"},

@@ -1454,9 +1454,12 @@ export function applyGraphNodes(material: MeshBasicNodeMaterial | MeshStandardNo
     installDecalDraw(material, c.flags.decal);
     // A stain: the graph's colour by its opacity, white elsewhere, which the blend multiplies into the surface.
     m.outputNode = c.flags.decal.blend === 'multiply' ? TSL.vec4(TSL.mix(TSL.vec3(1, 1, 1), TSL.diffuseColor.rgb, TSL.saturate(TSL.diffuseColor.a)), 1) : null;
-  } else if (decalDrawOf(material) !== null) {
-    removeDecalDraw(material);
-    m.outputNode = null;
+  } else {
+    if (decalDrawOf(material) !== null) {
+      removeDecalDraw(material);
+      m.outputNode = null;
+    }
+    m.depthWrite = !c.flags.transparent;
   }
   if (c.flags.localLights !== undefined) m.userData[LOCAL_LIGHTS_KEY] = c.flags.localLights;
   else delete m.userData[LOCAL_LIGHTS_KEY];

@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CPU_SCALAR_OPS } from '@thirdlight/shared';
 import { SkyColumns } from '@thirdlight/voxel';
 
@@ -16,6 +16,7 @@ import { ClusteredLights } from './cluster-lights';
 import { ClusterTextures } from './cluster-pack';
 import { buildPostPipeline, type PostPlan } from './environment-nodes';
 import { stageTexturesOfMesh, wgslOf, wgslRenderer } from './test-wgsl';
+import { fogClusterNodes, fogLampsNode } from './fog-lamps';
 import { FOG_LAMBERT, fogFlatAmbient, fogLightKey, fogLightOf, fogLightSources, fogSunColour, gasLitColourOf, type FogPointLight } from './fog-light';
 import { VoxelIndoorLight } from './voxel-indoor-light';
 import { volumeReadFlag } from './voxel-light-volume-layout';
@@ -187,5 +188,30 @@ describe('the fog\'s lit term', () => {
     expect([lamps.fragment - medium.fragment, lamps.fragmentBuffers - medium.fragmentBuffers]).toEqual([0, 1]);
     expect([shadowed.fragment - medium.fragment, shadowed.fragmentBuffers - medium.fragmentBuffers]).toEqual([1, 1]);
     expect(shadowed.fragment).toBeLessThanOrEqual(16);
+  });
+
+  it('invoking fogLampsNode twice in the same shader emits unique names with no TSL declaration warnings', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const r = wgslRenderer();
+      (r as unknown as { hasCompatibility: () => boolean }).hasCompatibility = () => false;
+      const light = Object.assign(new ClusteredLights(new ClusterGpu(new ClusterTextures())), { shadows: false, areas: false, layered: true, cookies: true, uncached: true });
+      const mat = new THREE.MeshBasicNodeMaterial();
+      const t = fogClusterNodes(light);
+      mat.colorNode = TSL.Fn((builder: unknown) => {
+        const a = fogLampsNode(builder as never, light, t, TSL.vec3(0, 1, 0));
+        const b = fogLampsNode(builder as never, light, t, TSL.vec3(1, 2, 3));
+        return a.add(b);
+      })();
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(), mat);
+      const wgsl = wgslOf(r, new THREE.Scene(), mesh);
+      expect(wgsl).toContain('for ( var fogLamp');
+      expect(wgsl).toContain('for ( var fogLamp_1');
+      const dupWarnings = warn.mock.calls.map((c) => c.map(String).join(' ')).filter((s) => /Declaration name|tlFogLamps/.test(s));
+      expect(dupWarnings).toEqual([]);
+      light.dispose();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

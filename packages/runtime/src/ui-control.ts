@@ -22,6 +22,7 @@ export function createUiControl(ui: UiState, phase: SimulationPhase): BehaviorUi
     play: (docId: string, tween: string, widgetId?: string): boolean => ui.command('play', docId, tween, widgetId),
     focus: (docId: string, widgetId: string, index?: number): boolean => ui.command('focus', docId, widgetId, undefined, index),
     setText: (docId: string, widgetId: string, text: string, index?: number): boolean => ui.setText(docId, widgetId, text, index),
+    preloadImages: (assetIds: readonly string[]): boolean => ui.preloadImages(assetIds),
     view: () => ui.screenView(),
     events,
     event: (name: string): BehaviorUiEvent | null => events().find((e) => e.name === name) ?? null,

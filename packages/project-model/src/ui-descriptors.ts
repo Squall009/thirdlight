@@ -236,6 +236,7 @@ const DOCUMENT: ObjectFieldDescriptor = obj('document', 'UI document', 'A HUD, m
   map('styles', 'Styles', 'The document\'s own named styles (over its theme\'s); each has the fields of `ui.style`.', 'Style', json('*', 'Style', 'A named style.', { typedBy: 'uiStyle' }), { group: 'Styles', maxEntries: UI_LIMITS.styles }),
   map('icons', 'Icons', 'Named icons for rich text.', 'Icon', ICON, { group: 'Styles', maxEntries: UI_LIMITS.icons }),
   map('tweens', 'Tweens', 'Named tweens.', 'Tween', TWEEN, { group: 'Tweens', maxEntries: UI_LIMITS.tweens }),
+  { type: 'list', key: 'preloadImages', label: 'Preloaded images', tooltip: 'Texture assets fetched as soon as the document mounts so sprite-sheet rects draw on frame 1.', item: texture('*', 'Texture', 'A texture asset to preload.'), maxItems: UI_LIMITS.icons, unique: true, group: 'Styles' },
   json('root', 'Root', 'The root widget (edited in the hierarchy).', { required: true, typedBy: 'uiWidget' }),
 ]);
 

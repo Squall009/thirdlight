@@ -901,6 +901,7 @@ function runUiProbes(): void {
   const doc = {
     uiDocumentId: 'hud', name: 'HUD', theme: 'th-a', layer: 1, modal: true, focus: true, actionMap: 'ui', scale: { reference: [1280, 720], mode: 'fit' }, initialFocus: 'b1', onCancel: { do: 'hide', doc: 'hud' }, sounds: UI_SOUNDS,
     styles: { s1: UI_STYLE }, icons: { i1: { asset: 'tex-a', rect: [1, 0, 8, 8] } }, tweens: { in: { kind: 'slide', duration: 0.2, delay: 0, easing: 'easeOut', from: 1, to: 0, direction: 'left', distance: 40 } },
+    preloadImages: ['tex-a'],
     root: { type: 'panel', children: [{ id: 'b1', type: 'button' }] },
   };
   probe('uiDocument', validate, doc, '', ui.document, 'uiDocument:');

@@ -263,3 +263,25 @@ describe('UI quit engine action', () => {
     expect(errs({ uiDocumentId: 'quit-doc', name: 'Quit', root: { type: 'button', text: 'Quit', onClick: { do: 'engine', action: 'quit' } } })).toEqual([]);
   });
 });
+
+describe('UI preloadImages', () => {
+  it('validates unique texture asset ids within limit, checks references, ships in uiAssetRefs, and preserves canonical form', () => {
+    const d = doc({ preloadImages: ['atlas-a', 'atlas-b'] });
+    expect(errs(d)).toEqual([]);
+    expect(uiAssetRefs([d], []).textures).toEqual(['atlas-a', 'atlas-b', 'tex-star']);
+    expect(JSON.parse(JSON.stringify(canonicalUiDocument(d))).preloadImages).toEqual(['atlas-a', 'atlas-b']);
+
+    const refErrs: ModelErrorV2[] = [];
+    validateUiReferences({ uiDocuments: [d] }, refErrs, (id) => (id === 'atlas-a' || id === 'tex-star' ? 'texture' : id === 'atlas-b' ? 'texture (KTX2)' : 'audio'));
+    expect(refErrs.map((e) => e.path)).toEqual(['/uiDocuments/0/preloadImages/1']);
+
+    const missingErrs: ModelErrorV2[] = [];
+    validateUiReferences({ uiDocuments: [doc({ preloadImages: ['snd-a'] })] }, missingErrs, (id) => (id === 'tex-star' ? 'texture' : 'audio'));
+    expect(missingErrs.map((e) => e.code)).toEqual(['asset_reference_missing']);
+
+    expect(errs(doc({ preloadImages: 'not-array' as unknown as string[] })).map((e) => e.path)).toEqual(['/preloadImages']);
+    expect(errs(doc({ preloadImages: ['Bad Id', 'ok-id', 'ok-id'] })).map((e) => e.code).sort()).toEqual(['id_duplicate', 'id_invalid']);
+    const tooMany = Array.from({ length: UI_LIMITS.icons + 1 }, (_, i) => `tex-${i}`);
+    expect(errs(doc({ preloadImages: tooMany })).map((e) => e.code)).toEqual(['limits_exceeded']);
+  });
+});

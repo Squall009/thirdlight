@@ -19,7 +19,7 @@
  * (libuv drops inotify's overflow notice, so the count is the only sign).
  */
 import { promises as fsp, readFileSync, watch, type FSWatcher } from 'node:fs';
-import { join, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 
 /** How a platform's folders are watched. */
 export type FolderWatchMode = 'directories' | 'recursive' | 'none';
@@ -57,13 +57,11 @@ export interface FolderWatchOptions {
   readonly maxEventsPerTurn?: number;
 }
 
-function within(parent: string, child: string): boolean {
-  return child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep);
-}
-
 export class FolderWatch {
   readonly mode: FolderWatchMode;
   private readonly watchers = new Map<string, FSWatcher>();
+  private readonly children = new Map<string, Set<string>>();
+  private readonly pendingFollow = new Set<string>();
   private closed = false;
   private eventsThisTurn = 0;
   private turnPending = false;
@@ -101,6 +99,43 @@ export class FolderWatch {
     this.active = false;
     for (const w of this.watchers.values()) w.close();
     this.watchers.clear();
+    this.children.clear();
+    this.pendingFollow.clear();
+  }
+
+  private trackDir(dir: string): void {
+    const parent = dirname(dir);
+    if (parent === dir) return;
+    let set = this.children.get(parent);
+    if (set === undefined) this.children.set(parent, (set = new Set()));
+    set.add(dir);
+  }
+
+  private untrackDir(dir: string): void {
+    const parent = dirname(dir);
+    if (parent === dir) return;
+    const set = this.children.get(parent);
+    if (set === undefined) return;
+    set.delete(dir);
+    if (set.size === 0) this.children.delete(parent);
+  }
+
+  private closeSubtree(root: string): void {
+    const stack = [root];
+    while (stack.length > 0) {
+      const d = stack.pop()!;
+      const w = this.watchers.get(d);
+      if (w !== undefined) {
+        this.watchers.delete(d);
+        w.close();
+      }
+      this.untrackDir(d);
+      const kids = this.children.get(d);
+      if (kids !== undefined) {
+        this.children.delete(d);
+        for (const k of kids) stack.push(k);
+      }
+    }
   }
 
   private async start(): Promise<boolean> {
@@ -134,11 +169,15 @@ export class FolderWatch {
     }
     w.on('error', () => {
       // A watched directory that was removed errors on some platforms: its parent reported the removal already.
-      if (this.watchers.get(dir) === w) this.watchers.delete(dir);
+      if (this.watchers.get(dir) === w) {
+        this.watchers.delete(dir);
+        this.untrackDir(dir);
+      }
       w.close();
       if (this.opts.roots.includes(dir)) this.fail(`the watch of ${dir} failed`);
     });
     this.watchers.set(dir, w);
+    this.trackDir(dir);
     return true;
   }
 
@@ -184,30 +223,31 @@ export class FolderWatch {
     }
     const path = join(dir, name.toString());
     this.opts.onChange(path);
-    if (this.mode === 'directories') void this.follow(path);
+    if (this.mode === 'directories' && !this.opts.skip(path) && !this.pendingFollow.has(path)) void this.follow(path);
   }
 
   /** A path that appeared or went away: watch a new directory, drop the watches of a removed or renamed one. */
   private async follow(path: string): Promise<void> {
-    let isDir = false;
+    this.pendingFollow.add(path);
     try {
-      const st = await fsp.lstat(path);
-      isDir = st.isDirectory();
-    } catch {
-      isDir = false;
-    }
-    if (this.closed) return;
-    if (!isDir) {
-      for (const [d, w] of this.watchers) {
-        if (within(path, d)) {
-          w.close();
-          this.watchers.delete(d);
-        }
+      let isDir = false;
+      try {
+        const st = await fsp.lstat(path);
+        isDir = st.isDirectory();
+      } catch {
+        isDir = false;
       }
-      return;
+      if (this.closed) return;
+      if (!isDir) {
+        if (!this.watchers.has(path) && !this.children.has(path)) return;
+        this.closeSubtree(path);
+        return;
+      }
+      // A new directory's files are new to the owner too (it knows files by their paths); a directory it knew came back
+      // under its old path, which the owner was told about above.
+      if (!this.watchers.has(path) && !this.opts.skip(path)) await this.watchTree(path);
+    } finally {
+      this.pendingFollow.delete(path);
     }
-    // A new directory's files are new to the owner too (it knows files by their paths); a directory it knew came back
-    // under its old path, which the owner was told about above.
-    if (!this.watchers.has(path) && !this.opts.skip(path)) await this.watchTree(path);
   }
 }

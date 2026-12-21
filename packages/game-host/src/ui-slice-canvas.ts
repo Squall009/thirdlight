@@ -102,6 +102,10 @@ export class SliceCanvases {
   private readonly decoded = new Map<string, Promise<{ w: number; h: number; image: unknown } | null>>();
   /** What each element draws now (its key and the URL set on it). */
   private readonly applied = new WeakMap<UiNode, { key: string; src: string; slice: string; url: string | null }>();
+  private readonly waiting = new Map<string, Set<UiNode>>();
+  private readonly readyListeners = new Set<(els: readonly UiNode[]) => void>();
+  /** Bumped whenever an entry is evicted so dirty trackers re-evaluate visible widgets. */
+  evictionEpoch = 0;
   readonly stats: SliceCanvasStats = { hits: 0, misses: 0, evictions: 0, bytes: 0, entries: 0 };
   private disposed = false;
 
@@ -109,6 +113,12 @@ export class SliceCanvases {
     private readonly backend: SliceCanvasBackend,
     private readonly maxBytes: number = UI_SLICE_CANVAS_MAX_BYTES,
   ) {}
+
+  /** Subscribe to elements whose in-flight sliced canvas finished rendering. */
+  addReadyListener(fn: (els: readonly UiNode[]) => void): () => void {
+    this.readyListeners.add(fn);
+    return () => this.readyListeners.delete(fn);
+  }
 
   /**
    * Bring an element's sliced image to its device size (`scale`: the document's UI scale, `dpr`: the page's device
@@ -138,6 +148,11 @@ export class SliceCanvases {
       }
     }
     const url = this.get(what.src, what.slice, w, h, k);
+    if (url === null && this.entries.get(key)?.url === null) {
+      let set = this.waiting.get(key);
+      if (set === undefined) this.waiting.set(key, (set = new Set()));
+      set.add(el);
+    }
     const sliceText = what.slice.join(',');
     const sameImage = prev !== undefined && prev.src === what.src && prev.slice === sliceText;
     // A new size of the same image keeps the old drawing (seamless, slightly stretched) until the new one is ready.
@@ -174,11 +189,15 @@ export class SliceCanvases {
       this.decoded.set(src, img);
     }
     const d = await img;
-    if (d === null || d.w <= 0 || d.h <= 0 || this.disposed || this.entries.get(key) !== entry) return;
+    if (d === null || d.w <= 0 || d.h <= 0 || this.disposed || this.entries.get(key) !== entry) {
+      if (this.entries.get(key) === entry) this.waiting.delete(key);
+      return;
+    }
     let url: string;
     try {
       url = await this.backend.draw(d.image, nineSliceParts(d.w, d.h, slice, w, h, k), w, h);
     } catch {
+      if (this.entries.get(key) === entry) this.waiting.delete(key);
       return;
     }
     if (this.disposed || this.entries.get(key) !== entry) {
@@ -189,6 +208,12 @@ export class SliceCanvases {
     entry.bytes = w * h * 4;
     this.stats.bytes += entry.bytes;
     this.evict(key);
+    const els = this.waiting.get(key);
+    if (els !== undefined) {
+      this.waiting.delete(key);
+      const list = [...els];
+      for (const fn of this.readyListeners) fn(list);
+    }
   }
 
   private touch(key: string, e: Entry): void {
@@ -198,13 +223,16 @@ export class SliceCanvases {
 
   /** Drop the least recently used drawn images until the cap holds (never `keep`, the one just drawn). */
   private evict(keep: string): void {
+    let evicted = false;
     for (const [key, e] of this.entries) {
       if (this.stats.bytes <= this.maxBytes) break;
       if (key === keep || e.url === null) continue;
       this.drop(key, e);
       this.stats.evictions += 1;
+      evicted = true;
     }
     this.stats.entries = this.entries.size;
+    if (evicted) this.evictionEpoch += 1;
   }
 
   private drop(key: string, e: Entry): void {
@@ -236,6 +264,75 @@ export class SliceCanvases {
     for (const [key, e] of [...this.entries]) this.drop(key, e);
     this.stats.entries = 0;
     this.decoded.clear();
+    this.waiting.clear();
+    this.readyListeners.clear();
+  }
+}
+
+/** Tracks which 9-sliced widgets need `SliceCanvases.apply()` so idle frames do zero style or layout reads. */
+export class SliceDirtyTracker<T extends { readonly el: UiNode; visible: boolean; sliced?: true }> {
+  private readonly byEl = new WeakMap<UiNode, T>();
+  private readonly all = new Set<T>();
+  private readonly dirty = new Set<T>();
+  private lastK = Number.NaN;
+  private lastEvictionEpoch = -1;
+  private readonly observer: { observe(el: unknown): void; unobserve(el: unknown): void; disconnect(): void } | null;
+
+  constructor() {
+    const RO = (globalThis as { ResizeObserver?: new (cb: (entries: readonly { target: unknown }[]) => void) => { observe(el: unknown): void; unobserve(el: unknown): void; disconnect(): void } }).ResizeObserver;
+    this.observer =
+      RO === undefined
+        ? null
+        : new RO((entries) => {
+            for (const entry of entries) this.markEl(entry.target as UiNode);
+          });
+  }
+
+  add(rec: T): void {
+    this.all.add(rec);
+    this.dirty.add(rec);
+    this.byEl.set(rec.el, rec);
+    this.observer?.observe(rec.el);
+  }
+
+  remove(rec: T): void {
+    if (!this.all.delete(rec)) return;
+    this.dirty.delete(rec);
+    this.byEl.delete(rec.el);
+    this.observer?.unobserve(rec.el);
+  }
+
+  mark(rec: T): void {
+    if (rec.sliced === true && this.all.has(rec)) this.dirty.add(rec);
+  }
+
+  markEl(el: UiNode): void {
+    const rec = this.byEl.get(el);
+    if (rec !== undefined && this.all.has(rec)) this.dirty.add(rec);
+  }
+
+  markAll(): void {
+    for (const rec of this.all) this.dirty.add(rec);
+  }
+
+  flush(canvases: SliceCanvases, scale: number, dpr: number): void {
+    if (this.all.size === 0) return;
+    const k = scale * dpr;
+    if (k !== this.lastK || canvases.evictionEpoch !== this.lastEvictionEpoch) {
+      this.lastK = k;
+      this.lastEvictionEpoch = canvases.evictionEpoch;
+      this.markAll();
+    }
+    if (this.dirty.size === 0) return;
+    const batch = [...this.dirty];
+    this.dirty.clear();
+    for (const rec of batch) if (rec.visible) canvases.apply(rec.el, scale, dpr);
+  }
+
+  dispose(): void {
+    this.observer?.disconnect();
+    this.all.clear();
+    this.dirty.clear();
   }
 }
 

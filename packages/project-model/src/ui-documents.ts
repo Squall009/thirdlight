@@ -336,6 +336,8 @@ export interface UiDocument {
   onCancel?: UiAction | UiAction[];
   /** The sounds of every widget that takes the pointer or the focus, unless its style or itself names one. */
   sounds?: UiSounds;
+  /** Texture asset ids fetched and decoded when the document opens (before widgets reference them). */
+  preloadImages?: string[];
   root: UiWidget;
 }
 
@@ -952,7 +954,7 @@ function validateWidget(errors: ModelErrorV2[], v: unknown, path: string, refs: 
 // Documents and themes
 // ---------------------------------------------------------------------------
 
-const DOC_KEYS = ['uiDocumentId', 'name', 'layer', 'modal', 'focus', 'actionMap', 'theme', 'scale', 'styles', 'icons', 'tweens', 'showTween', 'hideTween', 'initialFocus', 'onCancel', 'sounds', 'root'];
+const DOC_KEYS = ['uiDocumentId', 'name', 'layer', 'modal', 'focus', 'actionMap', 'theme', 'scale', 'styles', 'icons', 'tweens', 'showTween', 'hideTween', 'initialFocus', 'onCancel', 'sounds', 'preloadImages', 'root'];
 
 /** What a document references outside itself (checked against the project by `validateUiReferences`). */
 export interface UiDocumentRefs {
@@ -1035,6 +1037,22 @@ export function validateUiDocument(value: unknown, path: string, errors: ModelEr
   }
   validateActions(errors, value['onCancel'], `${path}/onCancel`, refs);
   validateSounds(errors, value['sounds'], `${path}/sounds`, refs);
+  if (value['preloadImages'] !== undefined) {
+    const list = value['preloadImages'];
+    if (!Array.isArray(list)) err(errors, 'field_type', `${path}/preloadImages`, 'preloadImages is a list of texture asset ids', list, 'array');
+    else {
+      if (list.length > UI_LIMITS.icons) err(errors, 'limits_exceeded', `${path}/preloadImages`, `at most ${UI_LIMITS.icons} preloaded images per document`, list.length, `≤ ${UI_LIMITS.icons}`);
+      const seen = new Set<string>();
+      list.forEach((entry, i) => {
+        if (typeof entry !== 'string' || !ID_RE.test(entry)) err(errors, 'id_invalid', `${path}/preloadImages/${i}`, 'a preloaded image uses the id syntax [a-z0-9][a-z0-9_-]{0,63}', entry, 'a texture assetId');
+        else if (seen.has(entry)) err(errors, 'id_duplicate', `${path}/preloadImages/${i}`, `duplicate preloaded image "${entry}"`, entry, 'a unique texture assetId');
+        else {
+          seen.add(entry);
+          refs.images.push({ id: entry, path: `${path}/preloadImages/${i}` });
+        }
+      });
+    }
+  }
   if (value['root'] === undefined) err(errors, 'field_missing', `${path}/root`, 'a UI document has a root widget', undefined, 'root');
   else validateWidget(errors, value['root'], `${path}/root`, refs, 1, false);
   // Document-local references: widget ids and tweens.

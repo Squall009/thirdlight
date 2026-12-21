@@ -281,6 +281,11 @@ export interface BehaviorUi {
    */
   setText(docId: string, widgetId: string, text: string, index?: number): boolean;
   /**
+   * Ask the host to fetch and decode UI texture assets ahead of use so screens open without pop-in or stylesheet churn. Returns `false` for a non-list, more than 64 entries, or an invalid asset id. Presentation only: not in the digest.
+   * @graphNode skip takes a list of asset ids
+   */
+  preloadImages(assetIds: readonly string[]): boolean;
+  /**
    * The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
    * @graphPure
    * @graphNode UI view

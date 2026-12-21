@@ -21,12 +21,11 @@
  * document's action map becomes the input owner's active map. World-anchored
  * widgets follow an entity or a point through the renderer's camera.
  */
-import { createResourceManager, type DialogueInputRecord, type ResourceManager } from '@thirdlight/runtime';
+import { type DialogueInputRecord, type ResourceManager } from '@thirdlight/runtime';
 import { UI_LIMITS, applyUiOutputToModel, readUiPath, uiImageRectProblem, uiPathSegments, uiViewOf, UI_DEFAULT_VIEW, type UiAction, type UiImageRect, type UiDocument, type UiEventRecord, type UiOutput, type UiShownDocument, type UiStyle, type UiTheme, type UiTween, type UiView, type UiWidget } from '@thirdlight/runtime';
 import type { UiEdges } from './dom';
 import type { HostDom, HostDomNode } from './dom';
-import { GENERIC_FONTS, UI_BASE_CSS, anchorCalc, boundOffsetAxes, boundSizeAxes, childrenFlow, containerProps, fontFamilyOf, placementProps, rotationOrigin, scaleBox, styleHasSlice, styleRules, tweenKeyframes, type CssAssets } from './ui-css';
-import { base64Of } from './overlay-capture';
+import { UI_BASE_CSS, anchorCalc, boundOffsetAxes, boundSizeAxes, childrenFlow, containerProps, placementProps, rotationOrigin, scaleBox, styleHasSlice, styleRules, tweenKeyframes } from './ui-css';
 import { orderPick, spatialPick, type NavDirection } from './ui-nav';
 import { parseRichText, uiValueText, type RichToken } from './ui-text';
 import { hitUiTargets, type UiHitTarget } from './ui-hit';
@@ -35,7 +34,8 @@ import { FieldKeyboard, afterInputSubmit, inputSubmitText, refillInput, setInput
 import { drawIcon, drawImageWidget } from './ui-image';
 import { classes, setProp, setProps, toggleClass, type UiNode } from './ui-node';
 import { FieldFocus } from './ui-field-focus';
-import { SliceCanvases, pageSliceBackend } from './ui-slice-canvas';
+import { SliceCanvases, SliceDirtyTracker, pageSliceBackend } from './ui-slice-canvas';
+import { UiAssetCache, collectStyleImages, type UiAssetFlush } from './ui-assets';
 import { applyScroll, boxOf, cutBox, isScroller, nudgeIntoView, pointerRecs, viewRect, walkClipped, type ScrollState } from './ui-clip';
 
 /** The DOM surface the layer uses (real elements have it; optional members degrade in a headless page). */
@@ -170,6 +170,8 @@ export interface UiLayer {
   typeText(text: string): boolean;
   /** `@font-face` rules for the project fonts loaded now, their bytes as data URLs (a screenshot draws the UI outside the page). */
   fontRules(): Promise<string>;
+  /** Fetch and decode UI textures ahead of use without triggering style refreshes. */
+  preloadImages(assetIds: readonly string[]): void;
   dispose(): void;
 }
 
@@ -270,6 +272,10 @@ class DocView {
   private hasSlices = false;
   /** A clipped stack or list scrolls (the frame's scroll pass walks the document). */
   private hasScrollers = false;
+  /** Texture asset ids referenced by this document's compiled stylesheets. */
+  readonly styleImages: ReadonlySet<string>;
+  private lastCss = '';
+  private readonly sliceTracker = new SliceDirtyTracker<Rec>();
 
   constructor(
     private readonly layer: LayerImpl,
@@ -294,6 +300,7 @@ class DocView {
     this.content = dom.createElement('div') as UiNode;
     classes(this.content, ['tl-ui__root']);
     this.root.appendChild(this.content);
+    this.styleImages = collectStyleImages(doc, theme);
     this.installStyles();
     this.top = this.build(doc.root, this.content, {}, false);
   }
@@ -322,7 +329,7 @@ class DocView {
   }
 
   cssText(): string {
-    const assets = this.layer.cssAssets;
+    const assets = this.layer.assets.cssAssets;
     const rules: string[] = [];
     const names = new Set<string>([...Object.keys(this.theme?.styles ?? {}), ...Object.keys(this.doc.styles ?? {})]);
     for (const n of names) {
@@ -351,6 +358,7 @@ class DocView {
       mark(this.doc.root, 'r');
     }
     const css = this.cssText();
+    this.lastCss = css;
     const Sheet = (globalThis as { CSSStyleSheet?: new () => { replaceSync(t: string): void } }).CSSStyleSheet;
     const docLike = this.layer.dom as unknown as { adoptedStyleSheets?: unknown[] };
     if (Array.isArray(docLike.adoptedStyleSheets) && Sheet !== undefined) {
@@ -372,8 +380,11 @@ class DocView {
   /** Recompile the stylesheet (an image's bytes arrived). */
   refreshStyles(): void {
     const css = this.cssText();
+    if (css === this.lastCss) return;
+    this.lastCss = css;
     if (this.sheet !== null) this.sheet.replaceSync(css);
     else if (this.styleEl !== null) this.styleEl.textContent = css;
+    this.sliceTracker.markAll();
   }
 
   /** A widget's sound for `kind`: its own (or its own style's), its named styles' (the last first), the document's. */
@@ -403,6 +414,7 @@ class DocView {
     if ((w.type === 'image' && w.slice !== undefined) || styleHasSlice(w.css) || styleNames.some((n) => styleHasSlice(this.styleNamed(n)))) {
       rec.sliced = true;
       this.hasSlices = true;
+      this.sliceTracker.add(rec);
     }
     if (w.id !== undefined) el.setAttribute?.('data-widget', w.id);
     const treePath = this.pathOf.get(w);
@@ -557,19 +569,27 @@ class DocView {
     listen(rec, 'pointerenter', () => {
       if (this.leaving) return;
       toggleClass(el, 'is-hover', true);
+      this.sliceTracker.mark(rec);
       if (rec.enabled) this.layer.sound(this, rec, 'hover');
       if (this.wantsFocus && rec.enabled) this.layer.setFocus(this, rec, true);
     });
     listen(rec, 'pointerleave', () => {
       toggleClass(el, 'is-hover', false);
       toggleClass(el, 'is-pressed', false);
+      this.sliceTracker.mark(rec);
     });
     listen(rec, 'pointerdown', (e) => {
       // Keep the keyboard focus on the game surface (the input owner listens there); an input takes it.
       if (rec.w.type !== 'input') (e as { preventDefault?: () => void } | undefined)?.preventDefault?.();
-      if (rec.enabled) toggleClass(el, 'is-pressed', true);
+      if (rec.enabled) {
+        toggleClass(el, 'is-pressed', true);
+        this.sliceTracker.mark(rec);
+      }
     });
-    listen(rec, 'pointerup', () => toggleClass(el, 'is-pressed', false));
+    listen(rec, 'pointerup', () => {
+      toggleClass(el, 'is-pressed', false);
+      this.sliceTracker.mark(rec);
+    });
     if (rec.w.type === 'button') {
       listen(rec, 'click', () => {
         if (this.leaving || !rec.enabled || !rec.visible || this.layer.drag.swallowsClick()) return;
@@ -634,6 +654,7 @@ class DocView {
       if (visible !== rec.visible) {
         rec.visible = visible;
         setProp(rec.el, 'display', visible ? null : 'none');
+        if (visible) this.sliceTracker.mark(rec);
       }
     }
     if (w.enabled !== undefined) {
@@ -643,6 +664,7 @@ class DocView {
         toggleClass(rec.el, 'is-disabled', !enabled);
         if (enabled) rec.el.removeAttribute?.('disabled');
         else rec.el.setAttribute?.('disabled', '');
+        this.sliceTracker.mark(rec);
       }
     }
     if (rec.sizeAxes !== undefined) this.renderSize(rec);
@@ -750,16 +772,18 @@ class DocView {
     // A texture asset, or a save slot's picture.
     const slot = w.saveSlot !== undefined ? this.resolve(w.saveSlot, rec.scope) : undefined;
     const id = w.saveSlot !== undefined ? `save-slot:${String(slot)}` : this.resolve(w.image, rec.scope);
-    let url = w.saveSlot !== undefined ? (typeof slot === 'number' && Number.isInteger(slot) ? this.layer.saveThumbnailUrl(slot) : null) : typeof id === 'string' ? this.layer.imageUrl(id) : null;
+    const usage = w.rect !== undefined ? 'rect' : 'widget';
+    let url = w.saveSlot !== undefined ? (typeof slot === 'number' && Number.isInteger(slot) ? this.layer.assets.saveThumbnailUrl(slot) : null) : typeof id === 'string' ? this.layer.assets.imageUrl(id, usage) : null;
     // A region of the texture: a bound value that is no rect draws nothing, and so does any region until the image's size is known.
     const rect = w.rect === undefined ? undefined : this.resolve(w.rect, rec.scope);
-    const natural = typeof id === 'string' ? this.layer.imageSize(id) : undefined;
+    const natural = typeof id === 'string' ? this.layer.assets.imageSize(id) : undefined;
     if (rect !== undefined && (uiImageRectProblem(rect) !== null || natural === undefined || natural.w <= 0 || natural.h <= 0)) url = null;
     const key = `${String(id)}|${url ?? ''}|${rect === undefined ? '' : JSON.stringify(rect)}`;
     if (rec.imageKey === key) return;
     rec.imageKey = key;
     const region = rect !== undefined && url !== null ? { rect: rect as UiImageRect, natural: natural! } : null;
     rec.regionEl = drawImageWidget(rec.el, w, { url, region }, rec.regionEl, () => this.layer.dom.createElement('div') as UiNode);
+    this.sliceTracker.mark(rec);
   }
 
   /** A bound size axis (a number of px from the view model; anything else sizes it to the content). */
@@ -778,6 +802,7 @@ class DocView {
     rec.sizeKey = key;
     if (axes[0]) setProp(rec.el, 'width', w);
     if (axes[1]) setProp(rec.el, 'height', h);
+    this.sliceTracker.mark(rec);
   }
 
   /** A bound offset, the opacity and the rotation (only a changed value touches the element). */
@@ -943,6 +968,7 @@ class DocView {
     }
     unlistenTree(rec);
     const drop = (r: Rec): void => {
+      this.sliceTracker.remove(r);
       if (r.w.worldAnchor !== undefined) r.el.remove();
       r.kids.forEach(drop);
       (r.items ?? []).forEach(drop);
@@ -951,12 +977,18 @@ class DocView {
     rec.el.remove();
   }
 
-  /** Draw the shown sliced images at their device size (`dpr`: the page's device pixel ratio). */
+  markSlice(rec: Rec): void {
+    this.sliceTracker.mark(rec);
+  }
+
+  markSliceEl(el: UiNode): void {
+    this.sliceTracker.markEl(el);
+  }
+
+  /** Draw dirty sliced images at their device size (`dpr`: the page's device pixel ratio). */
   drawSlices(canvases: SliceCanvases, dpr: number): void {
     if (!this.hasSlices) return;
-    this.walk((r) => {
-      if (r.sliced === true && r.visible) canvases.apply(r.el, this.scale.s, dpr);
-    });
+    this.sliceTracker.flush(canvases, this.scale.s, dpr);
   }
 
   /** Each frame: the clipped stacks and lists scroll to their bound values (unless focus moved a child into view). */
@@ -1036,6 +1068,7 @@ class DocView {
   dispose(): void {
     if (this.top !== null) this.removeRec(this.top);
     this.top = null;
+    this.sliceTracker.dispose();
     this.root.remove();
     const docLike = this.layer.dom as unknown as { adoptedStyleSheets?: unknown[] };
     if (this.sheet !== null && Array.isArray(docLike.adoptedStyleSheets)) docLike.adoptedStyleSheets = docLike.adoptedStyleSheets.filter((x) => x !== this.sheet);
@@ -1066,26 +1099,17 @@ class LayerImpl implements UiLayer {
   private glyphKeyNow = '';
   private flow: Readonly<Record<string, unknown>> | null = null;
   private activeMap: string | null | undefined = undefined;
-  private readonly images = new Map<string, { url: string | null; w: number; h: number; pending: boolean }>();
-  /** The save slots' pictures image widgets show (by slot: the stamp read and the data URL once it arrived). */
-  private readonly slotPictures = new Map<number, { stamp: string; url: string | null }>();
-  private slotPicturesKey = '';
-  private readonly fonts = new Map<string, { face: unknown; loaded: boolean }>();
-  /** Where the images (object URLs) and font faces are held, and this layer's holder name there. */
-  private readonly resources: ResourceManager;
-  private readonly holder: string;
   private disposed = false;
-  readonly cssAssets: CssAssets;
+  readonly assets: UiAssetCache;
   readonly annotate: boolean;
   /** The text field holding the page's focus (the keyboard goes back to the game when it lets go). */
   readonly fields: FieldFocus;
+  private readonly stopSliceReady: (() => void) | null;
 
   constructor(readonly deps: UiLayerDeps) {
     this.dom = deps.dom;
     this.fields = new FieldFocus(deps.dom, deps.focusGame);
-    this.resources = deps.resources ?? createResourceManager({ schedule: (run) => queueMicrotask(run) });
     layerSerial += 1;
-    this.holder = `ui${layerSerial}`;
     this.annotate = deps.annotate === true;
     this.docs = new Map(deps.documents.map((d) => [d.uiDocumentId, d] as const));
     this.themes = new Map((deps.themes ?? []).map((t) => [t.uiThemeId, t] as const));
@@ -1114,10 +1138,24 @@ class LayerImpl implements UiLayer {
       this.root.appendChild(st);
     }
     deps.container.appendChild(this.root);
-    this.cssAssets = {
-      image: (id) => this.imageUrl(id),
-      font: (f) => this.fontStack(f),
-    };
+    this.assets = new UiAssetCache(
+      {
+        dom: deps.dom,
+        ...(deps.assetPaths !== undefined ? { assetPaths: deps.assetPaths } : {}),
+        ...(deps.lookupPath !== undefined ? { lookupPath: deps.lookupPath } : {}),
+        readArtifact: deps.readArtifact,
+        ...(deps.resources !== undefined ? { resources: deps.resources } : {}),
+        ...(deps.saveThumbnail !== undefined ? { saveThumbnail: deps.saveThumbnail } : {}),
+        ...(deps.saveThumbnailsKey !== undefined ? { saveThumbnailsKey: deps.saveThumbnailsKey } : {}),
+        onFontsChanged: (ids) => this.root.setAttribute?.('data-fonts', ids),
+        onAssetsChanged: (batch) => this.assetsChanged(batch),
+      },
+      `ui${layerSerial}`,
+    );
+    this.stopSliceReady =
+      this.page.slices?.addReadyListener((els) => {
+        for (const v of this.views()) for (const el of els) v.markSliceEl(el);
+      }) ?? null;
   }
 
   /**
@@ -1136,114 +1174,30 @@ class LayerImpl implements UiLayer {
 
   // --- assets ---------------------------------------------------------------
 
-  /** A save slot's picture as a data URL (null while it has none or it is still being read; an older picture shows until the newer arrives). */
-  saveThumbnailUrl(slot: number): string | null {
-    const t = this.deps.saveThumbnail?.(slot) ?? null;
-    if (t === null) {
-      this.slotPictures.delete(slot);
-      return null;
-    }
-    const known = this.slotPictures.get(slot);
-    if (known !== undefined && known.stamp === t.stamp) return known.url;
-    const entry = { stamp: t.stamp, url: known?.url ?? null };
-    this.slotPictures.set(slot, entry);
-    void t.picture().then(
-      (url) => {
-        if (this.disposed || this.slotPictures.get(slot) !== entry) return;
-        entry.url = url;
-        this.assetsChanged();
-      },
-      () => undefined,
-    );
-    return entry.url;
+  preloadImages(assetIds: readonly string[]): void {
+    this.assets.preloadImages(assetIds);
   }
 
-  /** An image's natural size (undefined: not asked for or not known yet). */
-  imageSize(assetId: string): { readonly w: number; readonly h: number } | undefined {
-    const known = this.images.get(assetId);
-    return known !== undefined && known.w > 0 ? known : undefined;
-  }
-
-  imageUrl(assetId: string): string | null {
-    const known = this.images.get(assetId);
-    if (known !== undefined) return known.url;
-    const entry = { url: null as string | null, w: 0, h: 0, pending: true };
-    this.images.set(assetId, entry);
-    const urls = (globalThis as { URL?: { createObjectURL?: (b: Blob) => string; revokeObjectURL?: (u: string) => void } }).URL;
-    if (typeof urls?.createObjectURL !== 'function' || typeof Blob !== 'function') return null;
-    void this.resources.acquire<string>('image', assetId, this.holder, async () => {
-      const buffer = await this.bytesOf(assetId);
-      if (buffer === undefined) throw new Error(`image ${assetId} is not in this build`);
-      return { value: urls.createObjectURL!(new Blob([buffer])), bytes: buffer.byteLength, free: (u) => urls.revokeObjectURL?.(u) };
-    }).then(
-      (url) => {
-        if (this.disposed) return;
-        entry.url = url;
-        entry.pending = false;
-        // The natural size (sprite icons are cut out of it).
-        const Img = (globalThis as { Image?: new () => { src: string; naturalWidth: number; naturalHeight: number; onload: (() => void) | null } }).Image;
-        if (Img !== undefined) {
-          const img = new Img();
-          img.onload = () => {
-            entry.w = img.naturalWidth;
-            entry.h = img.naturalHeight;
-            this.assetsChanged();
-          };
-          img.src = entry.url;
-        }
-        this.assetsChanged();
-      },
-      () => undefined,
-    );
-    return null;
-  }
-
-  private fontStack(font: string): string {
-    const generic = GENERIC_FONTS[font];
-    if (generic !== undefined) return generic;
-    this.loadFont(font);
-    return `"${fontFamilyOf(font)}", ${GENERIC_FONTS['sans']}`;
-  }
-
-  /** An asset's bytes by its declared path (found in the catalog when the paths given do not name it); undefined: not in the build. */
-  private bytesOf(assetId: string): Promise<ArrayBuffer | undefined> {
-    const known = this.deps.assetPaths?.[assetId];
-    const path = typeof known === 'string' ? Promise.resolve(known) : (this.deps.lookupPath?.(assetId) ?? Promise.resolve(undefined));
-    return path.then((p) => (p === undefined ? undefined : this.deps.readArtifact(p)));
-  }
-
-  private loadFont(assetId: string): void {
-    if (this.fonts.has(assetId)) return;
-    const entry = { face: null as unknown, loaded: false };
-    this.fonts.set(assetId, entry);
-    const FF = (globalThis as { FontFace?: new (family: string, source: ArrayBuffer) => { load(): Promise<unknown> } }).FontFace;
-    const set = (this.dom as unknown as { fonts?: { add(f: unknown): void; delete(f: unknown): void } }).fonts;
-    if (FF === undefined || set === undefined) return;
-    void this.resources.acquire<unknown>('font', assetId, this.holder, async () => {
-      const buffer = await this.bytesOf(assetId);
-      if (buffer === undefined) throw new Error(`font ${assetId} is not in this build`);
-      const face = new FF(fontFamilyOf(assetId), buffer);
-      await face.load();
-      set.add(face);
-      return { value: face, bytes: buffer.byteLength, free: (f) => set.delete(f) };
-    }).then(
-      (face) => {
-        if (this.disposed) return;
-        entry.face = face;
-        entry.loaded = true;
-        this.root.setAttribute?.('data-fonts', [...this.fonts].filter(([, f]) => f.loaded).map(([id]) => id).sort().join(','));
-      },
-      () => undefined,
-    );
-  }
-
-  private assetsChanged(): void {
+  private assetsChanged(batch: UiAssetFlush): void {
+    const hasWidget = batch.widgetAssets.size > 0 || batch.slotsChanged;
+    const hasStyle = batch.styleAssets.size > 0;
     for (const v of this.views()) {
-      v.refreshStyles();
-      v.walk((r) => {
-        r.imageKey = undefined;
-        r.textKey = undefined;
-      });
+      if (hasStyle) {
+        let touches = false;
+        for (const id of batch.styleAssets) {
+          if (v.styleImages.has(id)) {
+            touches = true;
+            break;
+          }
+        }
+        if (touches) v.refreshStyles();
+      }
+      if (hasWidget) {
+        v.walk((r) => {
+          if (r.w.type === 'image') r.imageKey = undefined;
+          if (r.tokens !== undefined) r.textKey = undefined;
+        });
+      }
     }
     this.dirty = true;
   }
@@ -1257,15 +1211,15 @@ class LayerImpl implements UiLayer {
 
   iconUrl(view: DocView, name: string): string | null {
     const icon = this.iconOf(view, name);
-    return icon === undefined ? null : this.imageUrl(icon.asset);
+    return icon === undefined ? null : this.assets.imageUrl(icon.asset, icon.rect !== undefined ? 'rect' : 'widget');
   }
 
   styleIcon(view: DocView, span: UiNode, name: string): void {
     const icon = this.iconOf(view, name);
     if (icon === undefined) return;
-    const url = this.imageUrl(icon.asset);
+    const url = this.assets.imageUrl(icon.asset, icon.rect !== undefined ? 'rect' : 'widget');
     if (url === null) return;
-    drawIcon(span, url, icon.rect, this.images.get(icon.asset));
+    drawIcon(span, url, icon.rect, this.assets.imageSize(icon.asset));
   }
 
   // --- values ---------------------------------------------------------------
@@ -1294,6 +1248,7 @@ class LayerImpl implements UiLayer {
   private makeView(docId: string, source: 'sim' | 'screen' | 'hud', modal: boolean): DocView | null {
     const doc = this.docs.get(docId);
     if (doc === undefined) return null;
+    if (doc.preloadImages !== undefined && doc.preloadImages.length > 0) this.assets.preloadImages(doc.preloadImages);
     const theme = doc.theme !== undefined ? this.themes.get(doc.theme) : undefined;
     const v = new DocView(this, doc, theme, source, modal);
     this.root.appendChild(v.root);
@@ -1323,6 +1278,10 @@ class LayerImpl implements UiLayer {
     }
     if (out.shown !== undefined) this.syncShown(out.shown);
     for (const c of out.commands) {
+      if (c.op === 'preloadImages') {
+        this.assets.preloadImages(c.assets);
+        continue;
+      }
       const v = this.sim.find((x) => x.doc.uiDocumentId === c.doc) ?? this.hud.find((x) => x.doc.uiDocumentId === c.doc) ?? (this.screen?.doc.uiDocumentId === c.doc ? this.screen : undefined);
       if (v === undefined) continue;
       if (c.op === 'play') v.play(c.tween, c.widget);
@@ -1407,11 +1366,8 @@ class LayerImpl implements UiLayer {
       this.dirty = true;
     }
     // A slot saved or deleted: the image widgets showing slot pictures read theirs again.
-    const sk = this.deps.saveThumbnailsKey?.() ?? '';
-    if (sk !== this.slotPicturesKey) {
-      this.slotPicturesKey = sk;
-      this.assetsChanged();
-    }
+    this.assets.checkSlotThumbnails();
+    this.assets.flushPending();
     const key = JSON.stringify(flow);
     if (key !== this.flowKey) {
       this.flowKey = key;
@@ -1516,9 +1472,13 @@ class LayerImpl implements UiLayer {
     // Moved by the keyboard, a pad or a script (not the pointer's hover): a field typing elsewhere lets the focus go.
     if (sound) this.fields.moved(rec.el);
     if (sound) this.sound(v, rec, 'focus');
-    if (v.focus !== null) toggleClass(v.focus.el, 'is-focused', false);
+    if (v.focus !== null) {
+      toggleClass(v.focus.el, 'is-focused', false);
+      v.markSlice(v.focus);
+    }
     v.focus = rec;
     toggleClass(rec.el, 'is-focused', true);
+    v.markSlice(rec);
     v.root.setAttribute?.('data-focus', rec.w.id ?? '');
     // Not under the pointer (keys, a pad, a script, the first focus): a scrolled box shows it.
     if (sound || !emit) v.reveal(rec);
@@ -1855,13 +1815,7 @@ class LayerImpl implements UiLayer {
   }
 
   async fontRules(): Promise<string> {
-    const rules = await Promise.all(
-      [...this.fonts].filter(([, f]) => f.loaded).map(async ([id]) => {
-        const bytes = await this.bytesOf(id).catch(() => undefined);
-        return bytes === undefined ? '' : `@font-face{font-family:"${fontFamilyOf(id)}";src:url(data:application/octet-stream;base64,${base64Of(bytes)})}`;
-      }),
-    );
-    return rules.filter((r) => r !== '').join('\n');
+    return this.assets.fontRules();
   }
 
   observe(): UiLayerObservation {
@@ -1883,6 +1837,7 @@ class LayerImpl implements UiLayer {
     this.drag.end();
     this.disposed = true;
     for (const v of this.views()) v.dispose();
+    this.stopSliceReady?.();
     this.page.slices?.dispose();
     this.sim = [];
     this.hud = [];
@@ -1891,10 +1846,7 @@ class LayerImpl implements UiLayer {
     const docLike = this.dom as unknown as { adoptedStyleSheets?: unknown[] };
     if (this.page.baseSheet !== null && Array.isArray(docLike.adoptedStyleSheets)) docLike.adoptedStyleSheets = docLike.adoptedStyleSheets.filter((x) => x !== this.page.baseSheet);
     // The images and font faces are let go (freed once no one else holds them).
-    this.images.clear();
-    this.fonts.clear();
-    this.resources.releaseHolder(this.holder);
-    if (this.deps.resources === undefined) this.resources.dispose();
+    this.assets.dispose();
     if (this.activeMap !== null && this.activeMap !== undefined) this.deps.setActiveMaps?.(null);
   }
 }

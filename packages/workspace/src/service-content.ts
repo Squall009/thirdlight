@@ -158,7 +158,18 @@ export function watchedOf(core: Core, s: ProjectSession): WatchedAssets | null {
   } catch {
     // A read-only project: nothing is imported into it either.
   }
-  const skipped = new Set([realDir(s.thirdlightDir), join(dir, 'cache', 'records'), join(dir, 'sources')]);
+  const skipped = new Set([
+    realDir(s.thirdlightDir),
+    join(dir, 'cache', 'records'),
+    join(dir, 'cache', 'voxel-flat'),
+    join(dir, 'cache', 'voxel-far'),
+    join(dir, 'cache', 'voxel-undo'),
+    join(dir, 'cache', 'voxel-trash'),
+    join(dir, 'cache', 'voxel-import-undo'),
+    join(dir, 'voxels'),
+    join(dir, 'scenes'),
+    join(dir, 'sources'),
+  ]);
   const watched = new WatchedAssets({
     roots: isWithin(root, cache) ? [root] : [root, realDir(cache)],
     skip: (d) => skipped.has(d) || basename(d) === '.git',

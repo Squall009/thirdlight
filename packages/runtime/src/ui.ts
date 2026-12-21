@@ -235,7 +235,9 @@ export type UiCommand =
   | { readonly op: 'play'; readonly doc: string; readonly tween: string; readonly widget: string }
   | { readonly op: 'focus'; readonly doc: string; readonly widget: string; readonly index?: number }
   /** Set an input's text (`ctx.ui.setText`), while it is focused too; it raises no change event. */
-  | { readonly op: 'text'; readonly doc: string; readonly widget: string; readonly text: string; readonly index?: number };
+  | { readonly op: 'text'; readonly doc: string; readonly widget: string; readonly text: string; readonly index?: number }
+  /** Fetch and decode UI texture assets ahead of use (`ctx.ui.preloadImages`). */
+  | { readonly op: 'preloadImages'; readonly assets: readonly string[] };
 
 /**
  * The view the game UI is drawn over, as the host reports it: CSS px, its
@@ -472,6 +474,22 @@ export class UiState {
     if (typeof text !== 'string' || text.length > UI_SECRET_MAX_CHARS) return false;
     if (index !== undefined && index !== null && !(typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < UI_VALUE_MAX_ITEMS)) return false;
     this.pushCommand({ op: 'text', doc, widget, text, ...(typeof index === 'number' ? { index } : {}) });
+    return true;
+  }
+
+  /** `ctx.ui.preloadImages`: ask the host to fetch and decode UI textures ahead of use (presentation only). */
+  preloadImages(assetIds: unknown): boolean {
+    if (!Array.isArray(assetIds) || assetIds.length > UI_LIMITS.icons) return false;
+    const seen = new Set<string>();
+    const unique: string[] = [];
+    for (const id of assetIds) {
+      if (typeof id !== 'string' || !ID_RE.test(id)) return false;
+      if (!seen.has(id)) {
+        seen.add(id);
+        unique.push(id);
+      }
+    }
+    if (unique.length > 0) this.pushCommand({ op: 'preloadImages', assets: Object.freeze(unique) });
     return true;
   }
 

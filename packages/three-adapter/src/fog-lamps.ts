@@ -47,6 +47,8 @@ export function fogClusterNodes(light: ClusteredLights): ClusterNodes {
   return t;
 }
 
+const fogLampSeq = new WeakMap<object, number>();
+
 /**
  * The local lights' irradiance (vec3) at world point `p`, read through `t` (the lists `light` keeps) in a program
  * built by `builder`: summed over the cell's list as fog takes them.
@@ -54,13 +56,18 @@ export function fogClusterNodes(light: ClusteredLights): ClusterNodes {
 export function fogLampsNode(builder: N, light: ClusteredLights, t: ClusterNodes, p: N): N {
   const shadows = light.shadows;
   const areas = light.areas;
-  const sum = vec3(0).toVar('tlFogLamps');
-  const at3 = t.view.mul(vec4(p, 1)).xyz.toVar('tlFogLampsView');
-  const cell = clusterCellAt(t, at3).toVar('tlFogLampsCell');
+  const keyed = builder !== null && typeof builder === 'object';
+  const n = keyed ? (fogLampSeq.get(builder) ?? 0) : 0;
+  if (keyed) fogLampSeq.set(builder, n + 1);
+  const tag = n === 0 ? 'tlFogLamps' : `tlFogLamps_${n}`;
+  const loopName = n === 0 ? 'fogLamp' : `fogLamp_${n}`;
+  const sum = vec3(0).toVar(tag);
+  const at3 = t.view.mul(vec4(p, 1)).xyz.toVar(`${tag}View`);
+  const cell = clusterCellAt(t, at3).toVar(`${tag}Cell`);
   If(cell.greaterThanEqual(0), () => {
-    const { at, count } = clusterList(t, cell, 'tlFogLampsList');
-    Loop({ start: int(0), end: count, type: 'int', condition: '<', name: 'fogLamp' }, ({ fogLamp }: { fogLamp: N }) => {
-      const index = clusterIndexAt(t, at.add(fogLamp)).toVar();
+    const { at, count } = clusterList(t, cell, `${tag}List`);
+    Loop({ start: int(0), end: count, type: 'int', condition: '<', name: loopName }, (vars: Record<string, N>) => {
+      const index = clusterIndexAt(t, at.add(vars[loopName]!)).toVar();
       const r0 = clusterLightTexel(t, index, 0);
       const toLight = r0.xyz.sub(at3).toVar();
       const distance = toLight.length().toVar();

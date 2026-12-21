@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 
-import { buildGraphMaterial, COMPILER_NODES, compileMaterialGraph, handDecodedNormals, LIGHTING_TYPES, digestOf, materialGraphCanonical, materialGraphProblems, OVERRIDES_KEY, resolveMaterialGraphPorts, type GraphCompileEnv, type MaterialFunctionLike, type MaterialGraphLike } from './material-graph';
+import { applyGraphNodes, buildGraphMaterial, COMPILER_NODES, compileMaterialGraph, handDecodedNormals, LIGHTING_TYPES, digestOf, materialGraphCanonical, materialGraphProblems, OVERRIDES_KEY, resolveMaterialGraphPorts, type GraphCompileEnv, type MaterialFunctionLike, type MaterialGraphLike } from './material-graph';
 import { createResourceManager } from '@thirdlight/runtime';
 
 import { createMaterialLibrary, GRAPH_SURFACE_KEY, MATERIAL_NO_SHADOW_KEY, type MaterialDefLike } from './material-library';
@@ -555,5 +555,43 @@ describe('material graph compiler: a surface that places its own vertices', () =
     expect(onSurface.material).toBe(own);
     undo();
     lib.dispose();
+  });
+});
+
+describe('material graph compiler: transparent depthWrite', () => {
+  const surfaceGraph = (outType: 'unlit' | 'pbr', transparent: boolean, decal?: 'blend' | 'add' | 'multiply'): MaterialGraphLike => ({
+    nodes: [{ id: 'out', type: outType, position: [0, 0], data: { transparent, ...(decal !== undefined ? { decal } : {}) } }],
+    edges: [],
+  });
+
+  it('disables depthWrite on transparent non-decal materials and restores it on opaque transitions', () => {
+    const unlitTrans = compileMaterialGraph({ graph: surfaceGraph('unlit', true) }, env());
+    const pbrTrans = compileMaterialGraph({ graph: surfaceGraph('pbr', true) }, env());
+    const unlitOpaque = compileMaterialGraph({ graph: surfaceGraph('unlit', false) }, env());
+    const unlitDecal = compileMaterialGraph({ graph: surfaceGraph('unlit', true, 'blend') }, env());
+
+    const mUnlit = buildGraphMaterial(unlitTrans, 'flame');
+    expect([mUnlit.transparent, mUnlit.depthWrite]).toEqual([true, false]);
+
+    const mPbr = buildGraphMaterial(pbrTrans, 'glass');
+    expect([mPbr.transparent, mPbr.depthWrite]).toEqual([true, false]);
+
+    const mOpaque = buildGraphMaterial(unlitOpaque, 'wall');
+    expect([mOpaque.transparent, mOpaque.depthWrite]).toEqual([false, true]);
+
+    // Transparent -> opaque restores depthWrite.
+    applyGraphNodes(mUnlit as never, unlitOpaque);
+    expect([mUnlit.transparent, mUnlit.depthWrite]).toEqual([false, true]);
+
+    // Opaque -> decal -> transparent non-decal keeps depthWrite false after removeDecalDraw.
+    applyGraphNodes(mUnlit as never, unlitDecal);
+    expect([mUnlit.transparent, mUnlit.depthWrite]).toEqual([true, false]);
+    applyGraphNodes(mUnlit as never, unlitTrans);
+    expect([mUnlit.transparent, mUnlit.depthWrite]).toEqual([true, false]);
+
+    // Decal -> opaque restores depthWrite true.
+    applyGraphNodes(mUnlit as never, unlitDecal);
+    applyGraphNodes(mUnlit as never, unlitOpaque);
+    expect([mUnlit.transparent, mUnlit.depthWrite]).toEqual([false, true]);
   });
 });

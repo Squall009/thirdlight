@@ -419,3 +419,21 @@ describe('ctx.ui in the runtime', () => {
     expect(a.log).toEqual(['150:toggle:menu::true', '151:click:menu:buy:true', '151:focus:menu::true', '300:toggle:menu::false']);
   });
 });
+
+describe('UiState.preloadImages', () => {
+  it('deduplicates valid ids as a presentation-only command without bumping revision and rejects invalid inputs', () => {
+    const ui = new UiState(ROWS);
+    const revBefore = ui.revision;
+    expect(ui.preloadImages(['atlas-a', 'atlas-b', 'atlas-a'])).toBe(true);
+    expect(ui.revision).toBe(revBefore);
+    expect(ui.takeOutput()?.commands).toEqual([{ op: 'preloadImages', assets: ['atlas-a', 'atlas-b'] }]);
+
+    expect(ui.preloadImages([])).toBe(true);
+    expect(ui.takeOutput()).toBeNull();
+
+    expect(ui.preloadImages('atlas-a')).toBe(false);
+    expect(ui.preloadImages(['Bad Id'])).toBe(false);
+    expect(ui.preloadImages(Array.from({ length: 65 }, (_, i) => `tex-${i}`))).toBe(false);
+    expect(ui.takeOutput()).toBeNull();
+  });
+});

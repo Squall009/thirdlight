@@ -2969,6 +2969,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Set a text input's text (cut to its `maxLength`), shown at once, while the field is being typed in too (the caret goes to the end); it raises no change event. `index` names the list item the input is in. A password takes only `''` (clearing"
     },
     {
+      "name": "preloadImages",
+      "kind": "method",
+      "detail": "(assetIds: readonly string[]): boolean",
+      "doc": "Ask the host to fetch and decode UI texture assets ahead of use so screens open without pop-in or stylesheet churn. Returns `false` for a non-list, more than 64 entries, or an invalid asset id. Presentation only: not in the digest."
+    },
+    {
       "name": "view",
       "kind": "method",
       "detail": "(): BehaviorUiView",
