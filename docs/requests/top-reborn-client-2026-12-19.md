@@ -123,3 +123,38 @@ to quality, shaders, or the display cap. A Linux Electron WebGPU bench showed
 both new colour variants using native asynchronous creation and all three
 meshes visible after completion. High frame times are unverified on target hardware.
 A replacement shell alone cannot update this code. Re-export the game.
+
+## Medium @ 30 Hz steady-state & cold scene initialization perf-loop (`f504c3b50`–`ab1cc5a6e`, `10.0.30.111`, Intel Iris Xe, `medium`, 1280×720, 30 Hz cap)
+
+- **Phase 1 kept commits (steady-state `medium` @ 30 Hz, headroom for future fog & scatter):**
+  - `f504c3b50`: cold scene init timings and GPU/medium pass metrics in `perf-loop`.
+  - `2b20fa406`: `VoxelLightVolume` hot-loop optimizations and allocation cleanup.
+  - `c36866dde`: static draws for skinned batches and plain shadow passes.
+  - `1910cb575`: static voxel, kit, and far draws with GPU 48-bit camera-relative model-view (closes `docs/perf-recommendations.md` row 61).
+  - `ad7df23a3`: eliminated `volumeStaleOrder` sort and 60 Hz voxel tick allocations.
+  - `24ed9eefa`: merged copy rows differing only in standard material color via per-row tint.
+  - `6029c9773`: tightened culling, copy-row, occludee, and light-volume hot paths (standalone `--gpu-measure`: `11.79 ms` intercept; direct `gpuPasses` `9.11 ms` startup; `ownMean` `10.32–16.65 ms`).
+- **Phase 2 kept commits (cold scene initialization & worker streaming):**
+  - `0e05bcbf2`: deduplicated in-flight precompiles and chained held groups before first frame (`firstFrameMs` `8,165.3 → 4,918.2 ms`).
+  - `58b7fd326`: optimized far-brick shading, elided clean glow uploads, skipped redundant `initTexture` (`firstFrameMs` `4,366.4 ms`).
+  - `50857cd01`: deduplicated warm draws, quality-gated relief warm, early `VoxelLightVolume` warm, preserved cached MRT pipelines (`firstFrameMs` `3,024.5 ms`, `afterFirstFrame over250` `1 → 0`, `programsAfterReady` `[16, 16, 16, 16, 24]`).
+  - `e34202cab`: visible-first stream scheduling (heap-backed near/far derive queue held behind visible work, level-1 mip `coming` deferral, numeric `MipStaleSet`, zero-alloc LOD selection, walk/region scratch reuse; `lastChangeMs` `8,892 → 7,702 ms`, route settles `-32.6%` to `-79.3%`, `Flush>16 = 0` on all 5 routes).
+  - `ab1cc5a6e`: incremental `crc32Update`/`crc32U32LE` hashing, `ROLE_SHAPE_DENSITY` table, `Neighbourhood.roleMask` early-outs, specialized `fillNeighbourhood`/`cropNeighbourhood`/`downsampleMip`/`shaderOfNeighbourhood`/`RecordChunk.toCells`, scalar far-brick queries, hoisted `cellPiecesRunner`, lazy instance bytes, deferred `StreamMips.urgent` (`voxel-worker.js` active `-15.1%`, GC `-38.3%`, `lastChangeMs` `7,702 → 6,745 ms`).
+
+| Cold-start metric (`garner@r4058`, `medium` @ 30 Hz) | Phase 1 end (`6029c9773`) | Phase 2 end (`ab1cc5a6e`) | Delta |
+|---|---:|---:|---:|
+| `firstFrameMs` | 8,165.3 ms | 3,041.8 ms | −5,123.5 ms (−62.7%) |
+| `lastChangeMs` | 9,522 ms | 6,745 ms | −2,777 ms (−29.2%) |
+| `settledMs` | 13,575 ms | 10,797 ms | −2,778 ms (−20.5%) |
+| `afterFirstFrame` > 250 ms | 1 (472.1 ms) | 0 | −1 |
+
+| Route (`medium` @ 30 Hz, `capMs=33.33`) | `settleLC` (vs `50857cd01`) | `p50/p99/max` (ms) | `ownMean` (ms) | `over` / `capOver` | `Flush>16/>cap` (max) | `gcTotal` (ms) |
+|---|---:|---|---:|---|---|---:|
+| `town-walk` | 6,007 ms (−40.8%) | 33.3 / 33.4 / 583.3 | 14.59 | 3 / 3 | 0 / 0 (13.9) | 904.0 |
+| `town-turn` | 1,582 ms (−71.6%) | 33.3 / 33.4 / 33.5 | 13.93 | 0 / 2 | 1 / 0 (18.6) | 216.8 |
+| `town-strafe` | 776 ms (−79.0%) | 33.3 / 33.4 / 233.3 | 16.81 | 1 / 1 | 0 / 0 (9.5) | 350.3 |
+| `edge-walk` | 5,002 ms (−38.8%) | 33.3 / 33.4 / 66.7 | 9.98 | 2 / 0 | 0 / 0 (13.3) | 1,242.8 |
+| `town-again` | 4,780 ms (−44.3%) | 33.3 / 33.4 / 266.7 | 14.52 | 3 / 1 | 0 / 0 (13.9) | 945.6 |
+
+- **Headroom & errors:** `ownMean` `9.98–16.81 ms` (50–70% CPU headroom vs `33.33 ms`), standalone GPU `9.1–11.8 ms` (65–73% GPU headroom; `gpuPasses` `8.92 ms` startup in `ab1cc5a6e`), `Flush>cap = 0` on all 5 routes, `0` console/page/WebGPU errors, `programsAfterReady` `[16, 16, 16, 16, 24]`. Route settles improved `-38.8%` to `-79.0%` vs `50857cd01`.
+- **Unverified on target hardware:** Windows RTX 5090 / `high` @ 120 Hz steady frame times and D3D12 W24 (`D880`) cold/warm Dawn stalls remain unverified on target hardware.
