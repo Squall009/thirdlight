@@ -60,6 +60,9 @@ export const COPY_ROWS_ATTRIBUTE = 'tlCopyRows';
 /** `mesh.userData[COPY_ROW_KEY]`: what a row draw binds ({@link CopyRowDraw}). */
 export const COPY_ROW_KEY = '__tlCopyRow';
 
+/** `material.userData[COPY_ROW_TINT_KEY]`: white merged clone materials that read per-row RGB tint from the draw table. */
+export const COPY_ROW_TINT_KEY = '__tlCopyRowTint';
+
 /** `mesh.userData[COPY_MERGED_GROUP_KEY]`: the merged group owning a merged mesh. */
 export const COPY_MERGED_GROUP_KEY = '__tlCopyMergedGroup';
 
@@ -195,11 +198,12 @@ function rowNodes(builder?: NodeBuilder): { slot: N; v: N[]; fade: N; local: N; 
   return { slot, v, fade: TSL.vec3(fade, gone), local, bend, shrinkReach };
 }
 
-/** Per-row linear RGB tint varying for `first-instance` copy-row colour draws (null on shadows, `per-row`, and other meshes). */
+/** Per-row linear RGB tint varying for white merged clone copy-row colour draws (null on shadows, unmerged rows, `per-row`, and other meshes). */
 function copyRowTintNode(builder: NodeBuilder): N | null {
   if (!buildDrawsCopyRows(builder)) return null;
   if (mergedPathOf(builder) !== 'first-instance') return null;
-  if ((builder as unknown as { material?: { isShadowPassMaterial?: boolean } | null }).material?.isShadowPassMaterial === true) return null;
+  const mat = (builder as unknown as { material?: { isShadowPassMaterial?: boolean; userData?: Record<string, unknown> } | null }).material;
+  if (mat?.isShadowPassMaterial === true || mat?.userData?.[COPY_ROW_TINT_KEY] !== true) return null;
   const obj = (builder as unknown as { object?: THREE.Object3D | null }).object;
   if (rowOf(obj) === undefined) return null;
   const rowIdx = rRangeToRow.element(TSL.instanceIndex).toVar();

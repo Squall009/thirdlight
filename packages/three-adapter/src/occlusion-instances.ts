@@ -382,6 +382,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
           (this.pools.visible.array as Uint32Array).fill(0, a, b);
           this.dirty.visible.add(a, b);
         },
+        onFreeRow: (row) => this.mergedDraws.forgetRow(row),
       },
       {
         stride: TABLE_STRIDE,

@@ -1198,4 +1198,62 @@ describe('merged render objects', () => {
     tex2.dispose();
     occ.dispose();
   });
+
+  it('does not overwrite a newly adopted row tint when a freed color-merged row reuses its LIFO slot in the same frame or on clear()', () => {
+    const renderer = rendererWithFeature(true);
+    const occ = new InstanceOcclusion(renderer, { drawing: 1, firstPass: () => true }, undefined, undefined, undefined, true);
+    const drawTable = (occ as unknown as { copyRows: { drawTable: CopyDrawTable } }).copyRows.drawTable;
+    const world = new THREE.Matrix4();
+    const camera = new THREE.PerspectiveCamera();
+    const view = makeCullView(camera);
+
+    const matRed = new THREE.MeshStandardMaterial({ color: 0xcc2222 });
+    const matBlue = new THREE.MeshStandardMaterial({ color: 0x2244dd });
+    const meshA = new THREE.Mesh(makeBoxGeo(1), matRed);
+    const meshB = new THREE.Mesh(makeBoxGeo(2), matBlue);
+    const srcA = makeSource({
+      count: 2,
+      meshes: [{ mesh: meshA, group: 0, level: 0, near: false, staticAll: true }],
+      world,
+    });
+    expect(occ.adoptCopies(srcA)).toBe(true);
+    const rowA = occ.copySets.rowOf(srcA, meshA)!;
+    const slot = rowA.tableIndex;
+    occ.update([], camera, undefined, view);
+    expect(drawTable.readRow(slot).color[0]).toBeCloseTo(matRed.color.r, 5);
+
+    // Dispose A and adopt B in the same frame before the next sync.
+    occ.forgetCopies(srcA);
+    expect(rowA.tableIndex).toBe(-1);
+    const srcB = makeSource({
+      count: 2,
+      meshes: [{ mesh: meshB, group: 0, level: 0, near: false, staticAll: true }],
+      world,
+    });
+    expect(occ.adoptCopies(srcB)).toBe(true);
+    const rowB = occ.copySets.rowOf(srcB, meshB)!;
+    expect(rowB.tableIndex).toBe(slot);
+
+    occ.update([], camera, undefined, view);
+    expect(drawTable.readRow(slot).color[0]).toBeCloseTo(matBlue.color.r, 5);
+    expect(drawTable.readRow(slot).color[2]).toBeCloseTo(matBlue.color.b, 5);
+
+    occ.update([], camera, undefined, view);
+    expect(drawTable.readRow(slot).color[0]).toBeCloseTo(matBlue.color.r, 5);
+    expect(drawTable.readRow(slot).color[2]).toBeCloseTo(matBlue.color.b, 5);
+
+    // Even on a standalone CopyMergedDraws holding a stale freed row, clear() must not reset the reused slot.
+    const standalone = new CopyMergedDraws(() => null, 'first-instance', undefined, undefined, (row, r, g, b) => {
+      drawTable.writeRowColor(row.tableIndex, r, g, b);
+    });
+    const staleRow = { ...rowB, tableIndex: slot };
+    standalone.sync([staleRow], { firstPass: () => true, bothPasses: () => false });
+    staleRow.tableIndex = -1;
+    drawTable.writeRowColor(slot, matBlue.color.r, matBlue.color.g, matBlue.color.b);
+    standalone.clear();
+    expect(drawTable.readRow(slot).color[0]).toBeCloseTo(matBlue.color.r, 5);
+    expect(drawTable.readRow(slot).color[2]).toBeCloseTo(matBlue.color.b, 5);
+
+    occ.dispose();
+  });
 });

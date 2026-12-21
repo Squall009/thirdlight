@@ -1132,6 +1132,97 @@ describe('CachedShadowNode budgeted deferral and multi-frame slicing', () => {
     }
   });
 
+  it('keeps mid-slice edits when a 2-strip sliced shift finishes instead of dropping them via mapShifted', () => {
+    const { x, y } = lightAxes(SUN);
+    const keepCaster = staticBox(new THREE.Vector3(0, 0, 0));
+    const s = stageNode({ withCasters: [keepCaster] });
+    const priv = s.node as unknown as {
+      pendingSlice: { shiftPlan: StaticShiftPlan } | null;
+      staticLight: { target: THREE.Object3D; shadow: { camera: THREE.OrthographicCamera } };
+      staticNode: { drawnWith: { has(o: THREE.Object3D): boolean } };
+    };
+    try {
+      frameArbiter.setInterval(1000 / 60);
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      const d0 = s.frame(new THREE.Vector3(0, 0, 0));
+      const step = x.clone().multiplyScalar(5).addScaledVector(y, 5);
+
+      const stripX = staticBox(new THREE.Vector3(0, 0, 0));
+      s.scene.add(stripX);
+      s.revision.touched(stripX);
+      s.revision.mapDrawn();
+
+      // Frame 1: start 2-strip shift and render strip 0.
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      const d1 = s.frame(step);
+      expect(d1.staticBy.shift).toBe(0);
+      expect(priv.pendingSlice).not.toBeNull();
+      const plan = priv.pendingSlice!.shiftPlan;
+      // Place stripX squarely inside strip 0 using the actual static shadow camera projection.
+      const s0 = plan.strips[0]!;
+      const sz = plan.size;
+      const sc = priv.staticLight.shadow.camera;
+      const ndcX = ((s0.x + s0.width / 2) / sz) * 2 - 1;
+      const ndcY = 1 - ((s0.y + s0.height / 2) / sz) * 2;
+      stripX.position.set(ndcX, ndcY, 0).unproject(sc);
+      stripX.updateMatrixWorld(true);
+      const sp = new THREE.Sphere(stripX.position.clone(), 0.5);
+      const bx = new THREE.Box3().setFromObject(stripX);
+      expect(plan.changeWhollyInStrips(sp, bx)).toBe(true);
+
+      // Mid-slice removal of stripX between strip 0 and strip 1 (reported via revision.touched).
+      s.scene.remove(stripX);
+      s.revision.touched(stripX);
+
+      // Frame 2: roll() preserves the mid-slice edit while pendingSlice finishes strip 1 and commits.
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      const d2 = s.frame(step);
+      expect(d2.staticBy.shift).toBe(d0.staticBy.shift + 1);
+      expect(priv.pendingSlice).toBeNull();
+
+      // The mid-slice removal was NOT dropped by mapShifted: walking the view over stripX triggers a whole redraw.
+      let redrawn = false;
+      for (let i = 0; i < 8; i += 1) {
+        frameArbiter.beginFrame(performance.now(), 1000 / 60);
+        const dNext = s.frame(stripX.position);
+        if (dNext.staticTotal > d2.staticTotal && dNext.staticBy.within > d2.staticBy.within) {
+          redrawn = true;
+          break;
+        }
+      }
+      expect(redrawn).toBe(true);
+      expect(priv.staticNode.drawnWith.has(stripX)).toBe(false);
+    } finally {
+      frameArbiter.endFrame();
+      frameArbiter.setInterval(null);
+      s.dispose();
+    }
+  });
+
+  it('does not schedule an extra redraw after a clean 2-strip sliced shift with no mid-slice edits', () => {
+    const { x, y } = lightAxes(SUN);
+    const caster = staticBox(new THREE.Vector3(0, 0, 0));
+    const s = stageNode({ withCasters: [caster] });
+    try {
+      frameArbiter.setInterval(1000 / 60);
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      s.frame(new THREE.Vector3(0, 0, 0));
+      const step = x.clone().multiplyScalar(5).addScaledVector(y, 5);
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      s.frame(step);
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      const d2 = s.frame(step);
+      expect(d2.staticBy.shift).toBe(1);
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      const d3 = s.frame(step);
+      expect(d3.staticTotal).toBe(d2.staticTotal);
+    } finally {
+      frameArbiter.endFrame();
+      frameArbiter.setInterval(null);
+      s.dispose();
+    }
+  });
+
   it('does not loop missed static redraws for a mesh whose boundingSphere reaches the frustum while its boundingBox stays outside', () => {
     const { x } = lightAxes(SUN);
     const inView = staticBox(new THREE.Vector3(0, 0, 0));

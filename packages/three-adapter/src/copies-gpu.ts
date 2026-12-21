@@ -317,6 +317,8 @@ interface CopyList {
   /** Drawn as table rows: shown to the view, and to shadow cameras, until then (ms; a fade out of its level may still be running). */
   shownUntil: number;
   castUntil: number;
+  /** Scratch flag for whether any draw using this list still needs dynamic shadow coverage. */
+  needLit: boolean;
 }
 
 /** One of a set's draws (a mesh of one level), and what its mark past the wind's reach was last worked out from (`windKeyOf`; '': not yet). */
@@ -479,8 +481,8 @@ export class GpuCopySet {
   private dirty = true;
   private disposed = false;
   private statsCache: { key: string; stats: InstanceSetStats } | null = null;
-  /** Culls that worked the lists out again (the diagnostics' counts follow them), whether none were needed, whether shadows are static-key-only, and how many draws are currently wanted. */
-  private readonly culled = { count: 0, unneeded: false, staticKeyOnly: false, wantedCount: 0 };
+  /** Culls that worked the lists out again (the diagnostics' counts follow them), whether none were needed, the last static-map state seen, and how many draws are currently wanted. */
+  private readonly culled = { count: 0, unneeded: false, rows: false, staticStamp: 0, shareStatic: false, castStatic: false, wantedCount: 0 };
   /** Its blocks as the cull reads them between frames (copies-cull.ts). */
   private readonly blocksCull: CopyBlocksCull;
   /** What the view culler calls once a frame for all of the set's draws. */
@@ -600,7 +602,7 @@ export class GpuCopySet {
         const header = listHeaderTexels(groupOfPlan(this.plan, group)?.distances.length ?? 1);
         const rows = Math.max(1, Math.ceil((header + blocks) / LIST_ROW));
         const data = new Float32Array(rows * LIST_ROW * 4);
-        this.lists.push((l = { group, level, reach, staticAll, mode, header, data, texture: floatTexture(data, LIST_ROW, rows), nView: 0, nCand: 0, nAll: 0, copiesInView: 0, firstDrawIndex: -1, shownUntil: 0, castUntil: 0 }));
+        this.lists.push((l = { group, level, reach, staticAll, mode, header, data, texture: floatTexture(data, LIST_ROW, rows), nView: 0, nCand: 0, nAll: 0, copiesInView: 0, firstDrawIndex: -1, shownUntil: 0, castUntil: 0, needLit: false }));
         this.writeHeader(l);
       }
       return l;
@@ -987,6 +989,7 @@ export class GpuCopySet {
         (litLimit >= 0 && adx * adx + ady * ady + adz * adz <= litLimit * litLimit) ||
         acrossLight(lit, atX, atY, atZ) - atR <= lit.across;
       if (this.cast.sync(moved, placed, reached, this.member.worldSphere)) {
+        this.dirty = true;
         this.share?.memberCastChanged();
         for (let i = 0; i < this.draws.length; i += 1) {
           const d = this.draws[i]!;
@@ -997,14 +1000,32 @@ export class GpuCopySet {
     // Drawn as the table's rows, every copy picks its own level (in compute): the page only hides the draws no copy
     // can reach now (a level and its neighbours, for the project's hysteresis and a fade under way).
     const rows = this.table !== null;
-    const staticKeyOnly = rows && !view.hasLocalShadows && (this.share !== null ? this.share.castsStaticNow() : this.cast?.eligible === true);
-    const same = !moved && !this.dirty && view === this.view && view.stamp === this.stamp && this.tuning.revision === this.tuningRevision && staticKeyOnly === this.culled.staticKeyOnly;
+    const staticStamp = this.share !== null ? this.share.staticDrawnStamp() : (this.cast?.drawnStamp ?? 0);
+    const shareStatic = this.share !== null && this.share.castsStaticNow();
+    const castStatic = this.cast?.static === true;
+    const same =
+      !moved &&
+      !this.dirty &&
+      view === this.view &&
+      view.stamp === this.stamp &&
+      this.tuning.revision === this.tuningRevision &&
+      rows === this.culled.rows &&
+      staticStamp === this.culled.staticStamp &&
+      shareStatic === this.culled.shareStatic &&
+      castStatic === this.culled.castStatic;
     if (same) return false;
     const wasUnneeded = this.culled.unneeded;
     const wasDirty = this.dirty;
-    const prevStaticKeyOnly = this.culled.staticKeyOnly;
+    const staticStateChanged =
+      rows !== this.culled.rows ||
+      staticStamp !== this.culled.staticStamp ||
+      shareStatic !== this.culled.shareStatic ||
+      castStatic !== this.culled.castStatic;
     this.culled.count += 1;
-    this.culled.staticKeyOnly = staticKeyOnly;
+    this.culled.rows = rows;
+    this.culled.staticStamp = staticStamp;
+    this.culled.shareStatic = shareStatic;
+    this.culled.castStatic = castStatic;
     this.view = view;
     this.stamp = view.stamp;
     this.tuningRevision = this.tuning.revision;
@@ -1022,9 +1043,9 @@ export class GpuCopySet {
     const G = Math.max(1, groups.length);
     let changed = false;
     const side = this.blocksCull.wholeSide(view, this.bounds, w, ws);
-    this.culled.unneeded = this.wholeUnneeded(view, side, staticKeyOnly);
+    this.culled.unneeded = this.wholeUnneeded(view, side, rows);
     if (this.culled.unneeded) {
-      if (wasUnneeded && !moved && !wasDirty && prevStaticKeyOnly === staticKeyOnly) return false;
+      if (wasUnneeded && !moved && !wasDirty && !staticStateChanged) return false;
       // No pass can need any of it (the view sees none of it, no cast of it reaches the key light's maps, or it lies
       // wholly past its end): its draws hidden at the cost of one sphere, whatever its blocks.
       for (const list of this.lists) {
@@ -1061,7 +1082,14 @@ export class GpuCopySet {
     let now: number | undefined;
     if (singleRows) {
       const list = this.lists[0]!;
-      const needLit = !staticKeyOnly;
+      let needLit = false;
+      for (let i = 0; i < this.draws.length; i += 1) {
+        const d = this.draws[i]!;
+        if (d.mesh.castShadow && !this.drawInStaticMap(d, rows, view.hasLocalShadows)) {
+          needLit = true;
+          break;
+        }
+      }
       let anySeen = false;
       let anyLit = false;
       for (let b = 0; b < nb; b += 1) {
@@ -1104,13 +1132,13 @@ export class GpuCopySet {
       list.nCand = anyLit && (anyLit || counted || now < list.castUntil) ? 1 : 0;
       list.nAll = list.staticAll ? nb : list.nCand;
     } else {
-      let anyListNeedsLit = !staticKeyOnly;
-      if (!anyListNeedsLit) {
-        for (let li = 0; li < this.lists.length; li += 1) {
-          if (this.lists[li]!.reach < Number.POSITIVE_INFINITY) {
-            anyListNeedsLit = true;
-            break;
-          }
+      let anyListNeedsLit = false;
+      for (let li = 0; li < this.lists.length; li += 1) this.lists[li]!.needLit = false;
+      for (let i = 0; i < this.draws.length; i += 1) {
+        const d = this.draws[i]!;
+        if (d.mesh.castShadow && !this.drawInStaticMap(d, rows, view.hasLocalShadows)) {
+          d.list.needLit = true;
+          anyListNeedsLit = true;
         }
       }
       // Square roots, not `Math.hypot` (several times slower, and this runs for every block of every set a moving frame).
@@ -1161,7 +1189,7 @@ export class GpuCopySet {
           // copies in its list (a copy the project's hysteresis holds at a coarser level than its distance says). The
           // view needs it only while it sees one of the set's blocks (not past its end, within the list's reach); the
           // shadow cameras (casting draws) only while such a block lies where the key light's maps take casters.
-          const needLit = !staticKeyOnly || list.reach < Number.POSITIVE_INFINITY;
+          const needLit = list.needLit;
           let anySeen = false;
           let anyLit = false;
           let seenAny = false;
@@ -1220,7 +1248,7 @@ export class GpuCopySet {
     // needed by the shadow cameras too (they draw casters off screen: as table rows, those where the key light's maps
     // take casters; drawn by the vertex stage, every candidate, and every block for a cached static map).
     for (const d of this.draws) {
-      const needShadow = d.mesh.castShadow && !(staticKeyOnly && !d.near);
+      const needShadow = d.mesh.castShadow && !this.drawInStaticMap(d, rows, view.hasLocalShadows);
       this.setWanted(d, d.list.nView > 0 || (needShadow && (d.list.nCand > 0 || (!rows && d.list.staticAll && d.list.nAll > 0))));
     }
     return changed;
@@ -1315,12 +1343,19 @@ export class GpuCopySet {
     s.remove(this.member);
   }
 
+  /** Whether draw `d` is currently held by the cached static shadow map (so dynamic passes can omit it when no local shadows exist). */
+  private drawInStaticMap(d: SetDraw, rows: boolean, hasLocalShadows: boolean): boolean {
+    if (!rows || hasLocalShadows || d.near || !d.mesh.castShadow) return false;
+    if (this.share !== null) return this.share.drawHeldInStatic(d.index);
+    return this.cast?.heldInStatic(d) === true;
+  }
+
   /**
    * Whether no pass needs any of the set for `view` (its world matrix `w`, scale `ws`), from its bounding sphere alone:
    * wholly past the end of its largest copy, or unseen by the view while none of its draws casts or the sphere lies
    * where the key light's maps take no casters.
    */
-  private wholeUnneeded(view: CullView, side: SphereSide, staticKeyOnly: boolean): boolean {
+  private wholeUnneeded(view: CullView, side: SphereSide, rows: boolean): boolean {
     const whole = this.blocksCull.whole;
     const cx = whole[0]!, cy = whole[1]!, cz = whole[2]!, r = whole[3]!;
     const e = this.drawEnd.end;
@@ -1333,7 +1368,7 @@ export class GpuCopySet {
     let casts = false;
     for (let i = 0; i < this.draws.length; i += 1) {
       const d = this.draws[i]!;
-      if (d.mesh.castShadow && !(staticKeyOnly && !d.near)) {
+      if (d.mesh.castShadow && !this.drawInStaticMap(d, rows, view.hasLocalShadows)) {
         casts = true;
         break;
       }

@@ -21,7 +21,7 @@ import type { IndirectStorageBufferAttribute } from 'three/webgpu';
 import { STATIC_ARGS_STRIDE } from './copy-draw-table';
 import { COPY_POOL_CHUNK_KEY, type CopyGeometryChunk } from './copy-geometry-pool';
 import type { CopyRow } from './copy-rows';
-import { COPY_MERGED_GROUP_KEY, COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, rowsPlacement, type CopyRowDraw, type CopyRowPools } from './copy-rows-draw';
+import { COPY_MERGED_GROUP_KEY, COPY_ROW_KEY, COPY_ROW_TINT_KEY, COPY_ROWS_ATTRIBUTE, rowsPlacement, type CopyRowDraw, type CopyRowPools } from './copy-rows-draw';
 import { SHARED_ROWS_KEY } from './copy-share';
 import { COVER_DRAW_KEY } from './cover-gpu';
 import { disposeSharingGeometry } from './dispose';
@@ -692,7 +692,9 @@ export class CopyMergedGroup {
       const cloned = material.clone() as THREE.MeshStandardMaterial;
       cloned.color.setRGB(1, 1, 1);
       cloned.name = material.name !== '' ? `${material.name}:copy-merged` : 'copy-merged-standard';
-      cloned.userData = {};
+      cloned.userData = { [COPY_ROW_TINT_KEY]: true };
+      const baseKey = material.customProgramCacheKey.bind(material);
+      cloned.customProgramCacheKey = () => `${baseKey()}|copy-row-tint`;
       this.material = cloned;
       this.ownsMaterial = true;
     } else {
@@ -893,7 +895,17 @@ export class CopyMergedDraws {
   ) {}
 
   private applyRowColor(row: CopyRow, r: number, g: number, b: number): void {
+    if (row.tableIndex < 0) return;
     this.onRowColor?.(row, r, g, b);
+  }
+
+  /** Drop a row's merge state immediately when its draw-table slot is freed so no deferred reset touches a reused slot. */
+  forgetRow(row: CopyRow): void {
+    const state = this.rowState.get(row);
+    if (state === undefined) return;
+    if (row.tableIndex < 0) state.colorMerged = false;
+    this.detachFromGroup(row, state);
+    this.rowState.delete(row);
   }
 
   /** Number of active merged group render objects. */

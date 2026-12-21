@@ -1339,6 +1339,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.lastPlacement.valid = false;
     this.cancelPendingSlice();
     this.staticDrawCount += 1;
+    this.revision.markDrawnUpdated();
     this.schedule.forget();
   }
 
@@ -1368,6 +1369,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   roll(): void {
     this.last = this.counts;
     this.counts = { static: 0, dynamic: 0 };
+    if (this.pendingSlice !== null) return;
     const frustum = this.staticLight.shadow.getFrustum();
     const mode = this.reachMode;
     const reach: ChangeReach = (s, box) => (box !== null && mode !== 'sphere' ? frustum.intersectsBox(box) : frustum.intersectsSphere(s));
@@ -1452,6 +1454,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       this.dynamicNode = new PassShadowNode(this.dynamicLight, this.dynamicLight.shadow, false);
       this.dynamicNode.staticHolds = (o) => s.drawnWith.has(o);
       this.dynamicNode.staticDrawnWith = s.drawnWith;
+      this.revision.setDrawnCheck((o) => s.drawnWith.has(o));
       this.dynamicNode.staticOutside = this.staticOutside;
       // Hoist the frustum reference per pass so multi-bounds reach checks avoid repeated lookups.
       const testFrustum = (sp: THREE.Sphere): boolean => (this.reachFrustum ?? this.staticLight.shadow.getFrustum()).intersectsSphere(sp);
@@ -1545,8 +1548,10 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       const plan = pending.shiftPlan!;
       s.commitShiftSpare(pending.prevDrawn, pending.drawnTotal);
       this.staticDrawCount += 1;
+      this.revision.markDrawnUpdated();
       this.underlay?.setSource(s.shadowMap!.depthTexture as THREE.DepthTexture);
-      this.revision.mapShifted((sp, box) => plan.changeWhollyInStrips(sp, box));
+      const clean = this.revision.value === pending.startRevision && this.revision.changeCount === pending.startChangeCount;
+      if (clean) this.revision.mapShifted((sp, box) => plan.changeWhollyInStrips(sp, box));
       this.shiftStrips += plan.strips.length;
       this.shiftCasters += s.shiftCasters;
       captureStaticPlacement(this.lastPlacement, this.staticLight.target.position, this.staticLight.position, this.schedule.direction, this.staticSize.mapSize, this.staticLight.shadow.camera);
@@ -1556,6 +1561,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     } else {
       d.staticDrawnWith = s.commitWholeSpare(pending.drawnTotal);
       this.staticDrawCount += 1;
+      this.revision.markDrawnUpdated();
       this.underlay?.setSource(s.shadowMap!.depthTexture as THREE.DepthTexture);
       const clean = this.revision.value === pending.startRevision && this.revision.changeCount === pending.startChangeCount;
       if (clean) this.revision.mapDrawn();
@@ -1657,6 +1663,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
               s.drawShift(frame, shiftPlan, shiftUnderlay);
               this.lastStaticMs = performance.now() - t0;
               this.staticDrawCount += 1;
+              this.revision.markDrawnUpdated();
               this.underlay?.setSource(s.shadowMap.depthTexture as THREE.DepthTexture);
               this.revision.mapShifted((sp, box) => shiftPlan.changeWhollyInStrips(sp, box));
               this.shiftStrips += shiftPlan.strips.length;
@@ -1714,6 +1721,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
               s.draw(frame);
               this.lastStaticMs = performance.now() - t0;
               this.staticDrawCount += 1;
+              this.revision.markDrawnUpdated();
               this.underlay?.setSource(s.shadowMap.depthTexture as THREE.DepthTexture);
               this.revision.mapDrawn();
               this.drawnRevision = this.revision.value;
@@ -1761,6 +1769,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.shiftChecker = null;
     this.reachFrustum = null;
     this.staticOutside.clear();
+    this.revision.setDrawnCheck(null);
     this.staticDrawCount += 1;
     this.lastPlacement.valid = false;
     this.schedule.due('other');

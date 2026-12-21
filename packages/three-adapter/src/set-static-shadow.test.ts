@@ -466,4 +466,82 @@ describe('instance sets in the cached static shadow map', () => {
     cast.sync(false, true, true, sphere);
     expect(cast.static).toBe(true);
   });
+
+  it('keeps wind-swayed draws behind the camera visible to the dynamic shadow pass while hiding their static trunk draws', () => {
+    const s = stage({ statics: true });
+    const trunkMat = new MeshStandardNodeMaterial();
+    const leafMat = new MeshStandardNodeMaterial();
+    leafMat.positionNode = positionLocal;
+    const treeTemplate = (): ModelInstance => {
+      const root = new THREE.Group();
+      root.add(new THREE.Mesh(new THREE.BoxGeometry(1, 3, 1), trunkMat));
+      root.add(new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), leafMat));
+      return { glbRoot: root } as unknown as ModelInstance;
+    };
+    // Place both an unshared tree set and a shared tree set behind the camera (z=+20) inside shadow cover.
+    const unshared = s.add(scattered(-5, 20, 4, 51), {}, undefined, undefined);
+    const windUnshared = s.add(scattered(-10, 20, 4, 52));
+    // Replace the second draw mesh's material with wind-swayed material to simulate trunk + canopy.
+    windUnshared.drawMeshes[1]!.material = leafMat;
+    const sharedModel = treeTemplate();
+    const sharedSet = s.add(scattered(8, 20, 4, 53), {}, undefined, sharedModel);
+    const shareGroup = s.scene.children.find((c) => c.name.startsWith('share:'))!;
+    const shareMeshes = shareGroup.children as THREE.Mesh[];
+
+    for (let i = 0; i < 40; i += 1) s.frame(0, false);
+
+    const trunkMesh = windUnshared.drawMeshes[0]!;
+    const leafMesh = windUnshared.drawMeshes[1]!;
+    expect(unshared.drawMeshes.every((m) => !m.visible)).toBe(true);
+    expect(trunkMesh.visible).toBe(false);
+    expect(leafMesh.visible).toBe(true);
+
+    const shareTrunk = shareMeshes.find((m) => m.material === trunkMat)!;
+    const shareLeaf = shareMeshes.find((m) => m.material === leafMat)!;
+    expect(shareTrunk.visible).toBe(false);
+    expect(shareLeaf.visible).toBe(true);
+
+    s.revision.bump();
+    const f = s.frame(0, false);
+    expect(f.draws.static.some((d) => d.mesh === trunkMesh && d.instances > 0)).toBe(true);
+    expect(f.draws.dynamic.some((d) => d.mesh === leafMesh && d.instances > 0)).toBe(true);
+    expect(f.draws.static.some((d) => d.mesh === shareTrunk && d.instances > 0)).toBe(true);
+    expect(f.draws.dynamic.some((d) => d.mesh === shareLeaf && d.instances > 0)).toBe(true);
+    void sharedSet;
+    s.dispose();
+  });
+
+  it('keeps newly arrived static sets behind the camera in the dynamic pass until the static map actually draws them', () => {
+    const s = stage({ statics: true });
+    // Warm up the static map first with an initial scene frame.
+    s.frame(0, false);
+
+    const unshared = s.add(scattered(-6, 20, 4, 61));
+    const sharedModel = template();
+    const shared = s.add(scattered(6, 20, 4, 62), {}, undefined, sharedModel);
+    const shareGroup = s.scene.children.find((c) => c.name.startsWith('share:'))!;
+    const shareMeshes = shareGroup.children as THREE.Mesh[];
+
+    // During the quiet/arrival hold window, neither set is in the static map yet, so both MUST stay in the dynamic pass.
+    const fHold = s.frame(0, false);
+    expect(unshared.drawMeshes.some((m) => m.visible)).toBe(true);
+    expect(shareMeshes.some((m) => m.visible)).toBe(true);
+    expect(fHold.draws.dynamic.some((d) => d.mesh.parent === unshared.group && d.instances > 0)).toBe(true);
+    expect(fHold.draws.dynamic.some((d) => d.mesh.parent === shareGroup && d.instances > 0)).toBe(true);
+
+    // Wait past the arrival quiet period and let the static map redraw, then confirm they move off the dynamic pass.
+    for (let i = 0; i < Math.ceil(MERGE_QUIET_MS / FRAME_MS) + 10; i += 1) s.frame(0, false);
+    const fAfter = s.frame(0, false);
+    expect(unshared.drawMeshes.every((m) => !m.visible)).toBe(true);
+    expect(shareMeshes.every((m) => !m.visible)).toBe(true);
+    expect(fAfter.draws.dynamic.some((d) => d.mesh.parent === unshared.group)).toBe(false);
+    expect(fAfter.draws.dynamic.some((d) => d.mesh.parent === shareGroup)).toBe(false);
+
+    s.revision.bump();
+    const fStatic = s.frame(0, false);
+    expect(fStatic.draws.static.some((d) => d.mesh.parent === unshared.group && d.instances > 0)).toBe(true);
+    expect(fStatic.draws.static.some((d) => d.mesh.parent === shareGroup && d.instances > 0)).toBe(true);
+    void shared;
+    s.dispose();
+  });
 });

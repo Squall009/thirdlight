@@ -241,8 +241,8 @@ export interface CopyRow extends CulledCopies {
   depth: CulledDepth | null;
   /** Triangles one copy draws (diagnostics). */
   readonly triangles: number;
-  /** Stable slot index inside {@link CopyRowsTable.drawTable}. */
-  readonly tableIndex: number;
+  /** Stable slot index inside {@link CopyRowsTable.drawTable} (-1 once freed). */
+  tableIndex: number;
   /** Lookup path used by this row's table. */
   readonly mergedPath: CopyMergedPath;
   /** Start of this row's range of `cap` places in the shared range space. */
@@ -336,6 +336,8 @@ export interface CopyRowsHost {
   dirtyMatrices(start: number, end: number): void;
   /** A range of the GPU-only state zeroed (a place newly given). */
   zeroVisible(start: number, end: number): void;
+  /** Called immediately after a row's draw-table slot is freed. */
+  onFreeRow?(row: CopyRow): void;
 }
 
 /** What a kind of set reports: sets, their places, the last frame's rows and lists, and (from the last read-back) the copies the view's lists held and their triangles. */
@@ -686,7 +688,7 @@ export class CopyRowsTable {
     set.shareAt = -1;
     if (e.members.size > 0) return;
     this.unplaceShare(e);
-    freeOutputDrawRows(this.drawTable, e.outputs);
+    freeOutputDrawRows(this.drawTable, e.outputs, this.host.onFreeRow);
     this.shares.delete(e.share);
   }
 
@@ -721,7 +723,7 @@ export class CopyRowsTable {
     if (set === undefined) return;
     this.sets.delete(src);
     this.unplace(set);
-    freeOutputDrawRows(this.drawTable, set.outputs);
+    freeOutputDrawRows(this.drawTable, set.outputs, this.host.onFreeRow);
     this.leave(set);
     this.releaseSelection(set);
   }
@@ -1492,7 +1494,7 @@ export class CopyRowsTable {
     for (const set of [...this.sets.values()]) {
       this.sets.delete(set.src);
       this.unplace(set);
-      freeOutputDrawRows(this.drawTable, set.outputs);
+      freeOutputDrawRows(this.drawTable, set.outputs, this.host.onFreeRow);
       this.leave(set);
       this.releaseSelection(set);
       set.src.released();
@@ -1530,8 +1532,9 @@ function makeBuffer(type: 'uint' | 'float', n: number, name: string): StorageBuf
   return a;
 }
 
-/** Update a row's linear RGB tint in the per-draw table (skipped when unchanged). */
+/** Update a row's linear RGB tint in the per-draw table (skipped when freed or unchanged). */
 export function setCopyRowColor(drawTable: CopyDrawTable, row: CopyRow, r: number, g: number, b: number): void {
+  if (row.tableIndex < 0) return;
   if (row.colorR === r && row.colorG === g && row.colorB === b) return;
   row.colorR = r;
   row.colorG = g;
@@ -1542,6 +1545,7 @@ export function setCopyRowColor(drawTable: CopyDrawTable, row: CopyRow, r: numbe
 const scratchRowColor: [number, number, number] = [1, 1, 1];
 
 function syncDrawRow(drawTable: CopyDrawTable, r: CopyRow): void {
+  if (r.tableIndex < 0) return;
   const placed = r.copies >= 0 && r.output.base >= 0;
   const base = r.output.base;
   const outputIndex = r.output.index;
@@ -1593,12 +1597,16 @@ function syncOutputDrawRows(drawTable: CopyDrawTable, outputs: readonly Output[]
   for (const o of outputs) for (const r of o.rows) syncDrawRow(drawTable, r);
 }
 
-function freeOutputDrawRows(drawTable: CopyDrawTable, outputs: readonly Output[]): void {
+function freeOutputDrawRows(drawTable: CopyDrawTable, outputs: readonly Output[], onFreeRow?: (row: CopyRow) => void): void {
   for (const o of outputs) {
     for (const r of o.rows) {
       r.poolLease?.release();
       r.poolLease = null;
-      drawTable.freeRow(r.tableIndex);
+      if (r.tableIndex >= 0) {
+        drawTable.freeRow(r.tableIndex);
+        r.tableIndex = -1;
+      }
+      onFreeRow?.(r);
     }
   }
 }

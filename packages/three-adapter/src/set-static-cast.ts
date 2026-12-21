@@ -72,6 +72,7 @@ export class SetStaticCast {
   sync(moved: boolean, placed: boolean, reached: boolean, sphere: (out: THREE.Sphere) => THREE.Sphere | null): boolean {
     this.reached = reached;
     let casts = false;
+    let drawMovesChanged = false;
     const worn = this.wornNow;
     const cache = this.drawCache;
     worn.length = this.draws.length;
@@ -80,7 +81,7 @@ export class SetStaticCast {
       const d = this.draws[i]!;
       const mat = d.mesh.material;
       worn[i] = mat;
-      if (casts || d.near || !d.mesh.castShadow) continue;
+      if (d.near || !d.mesh.castShadow) continue;
       if (Array.isArray(mat)) {
         if (!shadowMovesByMaterial(d.mesh)) casts = true;
         continue;
@@ -92,6 +93,7 @@ export class SetStaticCast {
       }
       const castsDraw = !shadowMovesByMaterial(d.mesh);
       if (cached !== undefined) {
+        if (cached.castsDraw !== castsDraw) drawMovesChanged = true;
         cached.material = mat;
         cached.version = mat.version;
         cached.castsDraw = castsDraw;
@@ -100,7 +102,7 @@ export class SetStaticCast {
       }
       if (castsDraw) casts = true;
     }
-    if (!this.update(moved, casts, placed, sphere, worn)) return false;
+    if (!this.update(moved, casts, placed, sphere, worn)) return drawMovesChanged;
     for (const d of this.draws) {
       if (d.near) continue;
       if (this.static) d.mesh.userData[STATIC_CASTER_KEY] = true;
@@ -112,6 +114,16 @@ export class SetStaticCast {
   /** Draw `d` is in the static map's pass now (hidden by its cull or not). */
   castsNow(d: CastDraw): boolean {
     return this.static && !d.near && d.mesh.castShadow && isStaticCaster(d.mesh);
+  }
+
+  /** Draw `d` is static and currently held by the cached static shadow map (not waiting on arrival or redraw). */
+  heldInStatic(d: CastDraw): boolean {
+    return this.castsNow(d) && this.revision.holdsInStaticMap(d.mesh);
+  }
+
+  /** Monotonic stamp of the cached static shadow map's drawn caster set. */
+  get drawnStamp(): number {
+    return this.revision.drawnStamp;
   }
 
   /** Its copies are to stay placed for a static map's pass (a draw of every copy casts, once placed, where the key light's maps take casters). */

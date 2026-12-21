@@ -241,6 +241,9 @@ export class StaticShadowRevision {
   value = 0;
   /** Monotonic count of any recorded static caster change (global, regional, touched, or arrived). */
   changeCount = 0;
+  /** Monotonic stamp bumped whenever the cached static shadow map's drawn caster set updates. */
+  drawnStamp = 0;
+  private drawnCheck: ((o: THREE.Object3D) => boolean) | null = null;
   /** World bounds of the changes reported where they happened, since the last `drain` (the first `used`). */
   private readonly spheres: THREE.Sphere[] = [];
   private readonly sources: StaticChangeSource[] = [];
@@ -265,6 +268,22 @@ export class StaticShadowRevision {
 
   /** `now`: the clock arrivals and a set's stillness are timed by (ms). */
   constructor(readonly now: () => number = () => performance.now()) {}
+
+  /** Register (or clear with null) the live static map's drawn-caster lookup. */
+  setDrawnCheck(check: ((o: THREE.Object3D) => boolean) | null): void {
+    this.drawnCheck = check;
+    this.drawnStamp += 1;
+  }
+
+  /** Signal that the static shadow map's drawn caster set changed. */
+  markDrawnUpdated(): void {
+    this.drawnStamp += 1;
+  }
+
+  /** Whether `o` is currently drawn into and held by the live cached static shadow map. */
+  holdsInStaticMap(o: THREE.Object3D): boolean {
+    return this.drawnCheck !== null && this.drawnCheck(o);
+  }
 
   /**
    * Hold the changes back (true) or let them go (false; holds count): while

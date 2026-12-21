@@ -1231,11 +1231,115 @@ function decodersOfRecords(
   return decoders;
 }
 
-const SOCKET_API_RE = /\bsockets\s*\??\.\s*(?:attach|detach|attachedTo|nodePose|list)\b|\bctx\s*\??\.\s*sockets\b/;
+const SOCKET_METHOD_RE = /\bsockets\s*\??\.\s*(?:attach|detach|attachedTo|nodePose|list)\b/;
+const SOCKET_BRACKET_RE = /\[\s*['"`]sockets['"`]\s*\]/;
+const SOCKET_WORD_RE = /\bsockets\b/g;
+const SOCKET_LENGTH_RE = /^\s*(?:\?\.)?\.\s*length(?![\w$])/;
+const SOCKET_NON_API_OP_RE = /^[><+\-*/%^]/;
+const SOCKET_IN_OF_RE = /^(?:in|of)(?![\w$])/;
+const SOCKET_CONTROL_HEAD_RE = /(?:^|[^\w$])(?:if|while|switch|with|return)$/;
 
-/** Whether a compiled script uses the `ctx.sockets` runtime API (ignoring unrelated uses like RPG item sockets). */
+function skipWsForward(s: string, i: number): number {
+  while (i < s.length && /\s/.test(s[i]!)) i += 1;
+  return i;
+}
+
+function skipWsBackward(s: string, i: number): number {
+  while (i >= 0 && /\s/.test(s[i]!)) i -= 1;
+  return i;
+}
+
+function isTemplateInterpolation(s: string, dotIdx: number): boolean {
+  let i = dotIdx - 1;
+  while (i >= 0 && /[\w$.?\s]/.test(s[i]!)) i -= 1;
+  return i >= 1 && s[i - 1] === '$' && s[i] === '{';
+}
+
+function findEnclosingOpen(s: string, from: number): number {
+  let depth = 0;
+  for (let i = from; i >= 0; i -= 1) {
+    const ch = s[i]!;
+    if (ch === '}' || ch === ']' || ch === ')') depth += 1;
+    else if (ch === '{' || ch === '[' || ch === '(') {
+      if (depth === 0) return i;
+      depth -= 1;
+    }
+  }
+  return -1;
+}
+
+function findMatchingClose(s: string, openIdx: number): number {
+  const open = s[openIdx]!;
+  const close = open === '{' ? '}' : open === '[' ? ']' : ')';
+  let depth = 1;
+  for (let i = openIdx + 1; i < s.length; i += 1) {
+    const ch = s[i]!;
+    if (ch === open) depth += 1;
+    else if (ch === close) {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function isDestructuredSockets(s: string, prevIdx: number, end: number): boolean {
+  const nextIdx = skipWsForward(s, end);
+  if (nextIdx >= s.length || !':,}='.includes(s[nextIdx]!)) return false;
+  let openIdx = findEnclosingOpen(s, prevIdx);
+  while (openIdx >= 0 && (s[openIdx] === '{' || s[openIdx] === '[')) {
+    const closeIdx = findMatchingClose(s, openIdx);
+    if (closeIdx < 0) return true;
+    const after = skipWsForward(s, closeIdx + 1);
+    const ch = s[after] ?? '';
+    if (ch === '=' && s[after + 1] !== '=' && s[after + 1] !== '>') return true;
+    if (SOCKET_IN_OF_RE.test(s.slice(after, after + 3))) return true;
+    const parentOpen = findEnclosingOpen(s, openIdx - 1);
+    if (parentOpen >= 0 && s[parentOpen] === '(') {
+      const parentClose = findMatchingClose(s, parentOpen);
+      if (parentClose >= 0) {
+        const beforeParen = skipWsBackward(s, parentOpen - 1);
+        const head = s.slice(Math.max(0, beforeParen - 10), beforeParen + 1);
+        const afterParen = skipWsForward(s, parentClose + 1);
+        const isArrow = s[afterParen] === '=' && s[afterParen + 1] === '>';
+        const isBody = s[afterParen] === '{';
+        if ((isArrow || isBody) && !SOCKET_CONTROL_HEAD_RE.test(head)) return true;
+      }
+      return false;
+    }
+    if (parentOpen < 0) return false;
+    openIdx = parentOpen;
+  }
+  return false;
+}
+
+/**
+ * Whether a compiled script uses the `ctx.sockets` runtime API.
+ * Errs toward returning true (shipping rigs) while ignoring clear non-API
+ * property reads (`.length`, numeric comparisons, template text) and plain
+ * object literals.
+ */
 export function scriptUsesSockets(source: string): boolean {
-  return SOCKET_API_RE.test(source);
+  if (SOCKET_METHOD_RE.test(source) || SOCKET_BRACKET_RE.test(source)) return true;
+  SOCKET_WORD_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = SOCKET_WORD_RE.exec(source)) !== null) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const prevIdx = skipWsBackward(source, start - 1);
+    const prev = prevIdx >= 0 ? source[prevIdx]! : '';
+    if (prev === '.') {
+      const after = source.slice(end);
+      if (SOCKET_LENGTH_RE.test(after)) continue;
+      const nextIdx = skipWsForward(source, end);
+      const next = nextIdx < source.length ? source[nextIdx]! : '';
+      if (SOCKET_NON_API_OP_RE.test(next)) continue;
+      if (next === '}' && isTemplateInterpolation(source, prevIdx)) continue;
+      return true;
+    }
+    if ((prev === '{' || prev === ',') && isDestructuredSockets(source, prevIdx, end)) return true;
+  }
+  return false;
 }
 
 /**

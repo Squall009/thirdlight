@@ -23,7 +23,7 @@ import {
 } from './copy-draw-table';
 import { CopyRowsTable, type CopyRow, type CopyRowsHost, type CopyRowsShare, type CopyRowsSource } from './copy-rows';
 import { copySelectKernels } from './copy-rows-select';
-import { COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
+import { COPY_ROW_KEY, COPY_ROW_TINT_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
 import { COVER_DRAW_KEY, installCoverPlacement } from './cover-gpu';
 import { LodTuning } from './lod-switch';
 import { InstanceOcclusion } from './occlusion-instances';
@@ -248,7 +248,10 @@ describe('per-draw table and range space', () => {
     const freedStart = a.rangeStart;
     const freedCap = a.cap;
     const freedIdx = a.tableIndex;
+    const freedIdxB = b.tableIndex;
     table.forget(src);
+    expect(a.tableIndex).toBe(-1);
+    expect(b.tableIndex).toBe(-1);
     for (let i = 0; i < freedCap; i += 1) {
       expect(table.drawTable.rowAtPlace(freedStart + i)).toBe(NO_COPY_ROW);
     }
@@ -256,7 +259,7 @@ describe('per-draw table and range space', () => {
     const src2 = makeSource({ count: 12, levels: 1, meshesPerLevel: 1, material: sharedMat });
     table.adopt(src2);
     const nextRow = table.rowOf(src2, src2.meshes[0]!.mesh)!;
-    expect(nextRow.tableIndex === freedIdx || nextRow.tableIndex === b.tableIndex).toBe(true);
+    expect(nextRow.tableIndex === freedIdx || nextRow.tableIndex === freedIdxB).toBe(true);
 
     table.dispose();
   });
@@ -493,7 +496,7 @@ describe('per-draw table WGSL', () => {
     expect(table.readRow(idx).color).toEqual([1, 1, 1]);
     table.dispose();
 
-    // Verify WGSL output: colour copy row emits tlCopyTint, shadow pass omits it, plain mesh omits it.
+    // Verify WGSL output: only white merged clone copy-row colour builds emit tlCopyTint (never unmerged rows, shadows, or plain meshes).
     installCoverPlacement();
     installCopyRows();
     const renderer = wgslRenderer();
@@ -520,27 +523,59 @@ describe('per-draw table WGSL', () => {
         rangeToRow: dummy,
       }),
     };
-    const rowMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
-    rowMesh.userData[COVER_DRAW_KEY] = rowsPlacement;
-    rowMesh.userData[COPY_ROW_KEY] = rowDraw;
-    scene.add(rowMesh);
+    const unmergedMat = new THREE.MeshStandardMaterial({ color: 0xcc2222 });
+    const unmergedMesh = new THREE.Mesh(geo, unmergedMat);
+    unmergedMesh.userData[COVER_DRAW_KEY] = rowsPlacement;
+    unmergedMesh.userData[COPY_ROW_KEY] = rowDraw;
+    scene.add(unmergedMesh);
+    expect(wgslOf(renderer, scene, unmergedMesh)).not.toContain('tlCopyTint');
 
-    const colorWgsl = wgslOf(renderer, scene, rowMesh);
-    expect(colorWgsl).toContain('tlCopyTint');
+    const mergedMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+    mergedMat.userData[COPY_ROW_TINT_KEY] = true;
+    const mergedMesh = new THREE.Mesh(geo, mergedMat);
+    mergedMesh.userData[COVER_DRAW_KEY] = rowsPlacement;
+    mergedMesh.userData[COPY_ROW_KEY] = rowDraw;
+    scene.add(mergedMesh);
+    expect(wgslOf(renderer, scene, mergedMesh)).toContain('tlCopyTint');
 
     const shadowMat = new THREE.MeshStandardMaterial();
+    shadowMat.userData[COPY_ROW_TINT_KEY] = true;
     (shadowMat as unknown as { isShadowPassMaterial?: boolean }).isShadowPassMaterial = true;
     const shadowMesh = new THREE.Mesh(geo, shadowMat);
     shadowMesh.userData[COVER_DRAW_KEY] = rowsPlacement;
     shadowMesh.userData[COPY_ROW_KEY] = rowDraw;
     scene.add(shadowMesh);
-    const shadowWgsl = wgslOf(renderer, scene, shadowMesh);
-    expect(shadowWgsl).not.toContain('tlCopyTint');
+    expect(wgslOf(renderer, scene, shadowMesh)).not.toContain('tlCopyTint');
 
     const plainMesh = new THREE.Mesh(box, new THREE.MeshStandardMaterial());
     scene.add(plainMesh);
-    const plainWgsl = wgslOf(renderer, scene, plainMesh);
-    expect(plainWgsl).not.toContain('tlCopyTint');
+    expect(wgslOf(renderer, scene, plainMesh)).not.toContain('tlCopyTint');
+
+    // End-to-end check with InstanceOcclusion + CopyMergedDraws: the red row's own mesh omits tlCopyTint while its white merged clone includes it.
+    const occRenderer = rendererWithFeature(true);
+    const occ = new InstanceOcclusion(occRenderer, { drawing: 1, firstPass: () => true }, undefined, undefined, undefined, true);
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xdd3311 });
+    const ownRowMesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(box, redMat);
+    const src = makeSource({ count: 2, levels: 1, meshesPerLevel: 1, material: redMat });
+    src.meshes[0]!.mesh.userData[COVER_DRAW_KEY] = rowsPlacement;
+    occ.adoptCopies(src);
+    const cam = new THREE.PerspectiveCamera();
+    cam.updateMatrixWorld(true);
+    occ.update([], cam, undefined, null);
+    const group = occ.mergedDraws.groupOfObject(src.meshes[0]!.mesh)!;
+    expect(group.keyParts.colorMerged).toBe(true);
+    const row = occ.copySets.rowOf(src, src.meshes[0]!.mesh)!;
+    expect((occ as unknown as { copyRows: { drawTable: CopyDrawTable } }).copyRows.drawTable.readRow(row.tableIndex).color[0]).toBeCloseTo(redMat.color.r, 5);
+    expect(group.material.userData[COPY_ROW_TINT_KEY]).toBe(true);
+    expect((group.material as THREE.MeshStandardMaterial).color.getHex()).toBe(0xffffff);
+    ownRowMesh.geometry = geo;
+    ownRowMesh.userData[COVER_DRAW_KEY] = rowsPlacement;
+    ownRowMesh.userData[COPY_ROW_KEY] = { ...rowDraw, binding: { mode: 0, list: 0, row } };
+    scene.add(ownRowMesh);
+    scene.add(group.mesh);
+    expect(wgslOf(renderer, scene, ownRowMesh)).not.toContain('tlCopyTint');
+    expect(wgslOf(renderer, scene, group.mesh)).toContain('tlCopyTint');
+    occ.dispose();
   });
 
   it('builds rows, early and late compute WGSL with clamped instance counts, baseVertex and firstInstance', () => {

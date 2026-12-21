@@ -300,6 +300,20 @@ export class ModelShare {
     return this.castsStatic && !this.disposed;
   }
 
+  /** Whether shared draw `i` is currently cast into and held by the cached static shadow map. */
+  drawHeldInStatic(i: number): boolean {
+    if (!this.castsStatic || this.disposed) return false;
+    const d = this.draws[i];
+    if (d === undefined || d.near || !d.mesh.castShadow || !isStaticCaster(d.mesh)) return false;
+    const rev = this.hooks.staticShadows;
+    return rev != null && rev.holdsInStaticMap(d.mesh);
+  }
+
+  /** Monotonic stamp of the cached static shadow map's drawn caster set (0 when uncached). */
+  staticDrawnStamp(): number {
+    return this.hooks.staticShadows?.drawnStamp ?? 0;
+  }
+
   /** `m` draws through the share from now on (the table takes it at the next shared draw). */
   add(m: ShareMember): void {
     if (this.disposed || this.members.has(m)) return;
