@@ -580,6 +580,12 @@ function sunFieldOf(builder: N): SunField | null {
 }
 
 /**
+ * The normal the vertex stage offsets a read by: straight up on a flat-shaded draw (a model without normals), whose
+ * own is the slope between pixels, unknown before there are any.
+ */
+const vertexNormal = (builder: N, n: N): N => (builder.isFlatShading() === true ? vec3(0, 1, 0) : n);
+
+/**
  * Whether a lit draw's point is under a roof, by the sun field among the build's lights (`SunField.covered`; the far
  * window stands in round an eye under a roof within `reachM`), read at each vertex and carried to the pixels as the
  * field's lines are (null: no field in this build, WebGL 2 or no voxel world). The light volume's read takes the flat
@@ -588,7 +594,7 @@ function sunFieldOf(builder: N): SunField | null {
 export function sunFieldCover(builder: N, p: N, n: N, reachM: number): N | null {
   const field = sunFieldOf(builder);
   if (field === null || builder.renderer?.backend?.isWebGPUBackend !== true) return null;
-  return varying(Fn(() => field.covered(vec3(p), vec3(n).normalize(), cameraPosition, reachM))(), 'tlSunCovered');
+  return varying(Fn(() => field.covered(vec3(p), vec3(vertexNormal(builder, n)).normalize(), cameraPosition, reachM))(), 'tlSunCovered');
 }
 
 /** The key light's shadow node with the field's march over it, and the map's square it hands over at. */
@@ -626,7 +632,7 @@ class SunShadowedNode extends (THREE.Node as unknown as new (type?: string | nul
     // field's one shade, which reads at each pixel): with the read in their fragment stage the voxel draws flickered
     // frame to frame in the Play test, the values unused or not (D-row in the audit; the vertex stage binds few
     // textures). A line's edge is then as fine as the near mesh's vertices.
-    const v = own !== undefined ? this.litFor(field)(at, vec3(own)) : varying(this.litInline(field, positionWorld, normalWorldGeometry), 'tlSunLit');
+    const v = own !== undefined ? this.litFor(field)(at, vec3(own)) : varying(this.litInline(field, positionWorld, vertexNormal(builder, normalWorldGeometry)), 'tlSunLit');
     const rel = at.sub(this.centre);
     const edge = max(abs(rel.dot(this.right)), abs(rel.dot(this.up))).div(max(this.half, 1e-6));
     // The hand-over's weight: 0 well inside the square, 1 past it (and everywhere before the square is known).

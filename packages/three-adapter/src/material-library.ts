@@ -72,6 +72,7 @@ import {
   type MaterialParameterLike,
   type SamplerLike,
 } from './material-graph';
+import { GraphBanks, GraphReads } from './graph-share';
 import { copyRoot, derivesTangentFrame, instanceOrigin, standardNodeMaterialFrom } from './node-materials';
 import { decalPageArray, installDecalNodes, type DecalImages, type DecalPlace } from './decal-material';
 import { decalDrawOf, decalOrderOffsetOf, decalRenderOrder, decalSortOrder, installDecalDraw, removeDecalDraw, setDecalOrder, type DecalBlendMode } from './mesh-decals';
@@ -428,6 +429,22 @@ function clockMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windFie
       },
     },
   };
+}
+
+/** The marks other systems read off a graph material, from its compile. */
+function markGraphMaterial(m: THREE.Material, c: CompiledMaterialGraph, sampled: readonly THREE.Texture[]): void {
+  const mark = (key: string, value: unknown): void => {
+    if (value === undefined) delete m.userData[key];
+    else m.userData[key] = value;
+  };
+  m.userData[SAMPLED_TEXTURES_KEY] = sampled;
+  // A graph that reads the object's own frame draws wrong merged into world space.
+  mark(OBJECT_FRAME_KEY, c.objectFrame ? true : undefined);
+  mark(CELL_UV_KEY, c.cellUv ? true : undefined);
+  mark(TRIM_STRIPS_KEY, c.trimStrips ?? undefined);
+  // A clock-driven graph with an alpha (opacity or clip) cuts its shadow differently every frame: never cached.
+  const sl = c.slots;
+  mark(CHANGING_ALPHA_KEY, c.animated && (sl.opacity !== null || sl.alphaTest !== null || sl.litOpacity !== null || sl.litAlphaTest !== null) ? true : undefined);
 }
 
 export function createMaterialLibrary(options: MaterialLibraryOptions): MaterialLibrary {
@@ -973,6 +990,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
 
   /** The textures each compile samples (a node graph's textures are not material properties; the texture streamer reads them). */
   const sampledBy = new WeakMap<CompiledMaterialGraph, THREE.Texture[]>();
+  const banks = new GraphBanks();
   /**
    * The texture each material's texture parameter drew last (by material id
    * and parameter key): a new texture there (another slot list assembled on
@@ -1015,23 +1033,17 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       return { assetId: prev, texture: t };
     };
     const trim = rowsOf(def);
-    const compiled = compileMaterialGraph({ graph: def.graph!, ...(def.parameters !== undefined ? { parameters: def.parameters } : {}), ...(trim !== null ? { trim } : {}) }, { globals: { ...nodeGlobals, windAt: (p: TslNode) => windField.sample(p) }, texture, standIn, fn: fnOf, overrideKey: digest, ...(surface !== undefined ? { surface } : {}), ...(fluid !== undefined ? { fluid } : {}) });
+    const input = { graph: def.graph!, ...(def.parameters !== undefined ? { parameters: def.parameters } : {}), ...(trim !== null ? { trim } : {}) };
+    // A graph of the project's own (no surface's or fluid's terms, no data grid of its own) shares its program.
+    const reads = surface === undefined && fluid === undefined && def.parameters?.some((p) => p.type === 'data') !== true ? new GraphReads() : undefined;
+    const own = compileMaterialGraph(input, { globals: { ...nodeGlobals, windAt: (p: TslNode) => windField.sample(p) }, texture, standIn, fn: fnOf, overrideKey: digest, ...(reads !== undefined ? { reads } : {}), ...(surface !== undefined ? { surface } : {}), ...(fluid !== undefined ? { fluid } : {}) });
+    const compiled = reads === undefined ? own : banks.share(own, reads, materialGraphCanonical(input, fnOf), digest);
     sampledBy.set(compiled, sampledNow);
     return compiled;
   };
   const markSampled = (e: { material: THREE.Material; compiled: CompiledMaterialGraph }): void => {
-    e.material.userData[SAMPLED_TEXTURES_KEY] = sampledBy.get(e.compiled) ?? [];
-    // A graph that reads the object's own frame draws wrong merged into world space.
-    if (e.compiled.objectFrame) e.material.userData[OBJECT_FRAME_KEY] = true;
-    else delete e.material.userData[OBJECT_FRAME_KEY];
-    if (e.compiled.cellUv) e.material.userData[CELL_UV_KEY] = true;
-    else delete e.material.userData[CELL_UV_KEY];
-    if (e.compiled.trimStrips !== null) e.material.userData[TRIM_STRIPS_KEY] = e.compiled.trimStrips;
-    else delete e.material.userData[TRIM_STRIPS_KEY];
-    // A clock-driven graph with an alpha (opacity or clip) cuts its shadow differently every frame: never cached.
-    const sl = e.compiled.slots;
-    if (e.compiled.animated && (sl.opacity !== null || sl.alphaTest !== null || sl.litOpacity !== null || sl.litAlphaTest !== null)) e.material.userData[CHANGING_ALPHA_KEY] = true;
-    else delete e.material.userData[CHANGING_ALPHA_KEY];
+    banks.dress(e.material, e.compiled);
+    markGraphMaterial(e.material, e.compiled, sampledBy.get(e.compiled) ?? []);
   };
   /** A compiled graph holds what it samples. */
   const holdGraphTextures = (e: GraphEntry): void => {
@@ -1046,6 +1058,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     markSampled(e);
     // The previous compile's data placeholders go with it, and the textures it alone drew (a stand-in replaced).
     for (const t of old.ownedTextures) t.dispose();
+    banks.release(old);
     const now = new Set(e.compiled.textures);
     for (const id of old.textures) {
       if (now.has(id)) continue;
@@ -1069,6 +1082,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   const disposeEntry = (e: GraphEntry): void => {
     e.material.dispose();
     for (const t of e.compiled.ownedTextures) t.dispose();
+    banks.release(e.compiled);
   };
 
   /** A fluid's graph draws as the fluid shader orders it, its vertices moved by the waves (whatever its own offset says). */

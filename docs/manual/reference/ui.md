@@ -42,6 +42,7 @@ A HUD, menu or screen drawn over the game view.
 | `tweens{}.to` | number |  | -10 – 10, step 0.05 | **To.** End value (same meaning as From). |
 | `tweens{}.direction` | enum: `left`, `right`, `up`, `down` |  |  | **Direction.** Where a slide comes from. (applies when `kind` is `slide`) |
 | `tweens{}.distance` | number |  | 0 – 16384, step 1, px | **Distance.** How far a slide travels. (applies when `kind` is `slide`) |
+| `preloadImages` | list of asset id (texture), ≤ 64 items, distinct |  |  | **Preloaded images.** Texture assets fetched as soon as the document mounts so sprite-sheet rects draw on frame 1. |
 | `root` | JSON (typed by uiWidget) |  |  | **Root.** The root widget (edited in the hierarchy). (required) |
 
 <a id="ui-widget"></a>

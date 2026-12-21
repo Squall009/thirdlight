@@ -506,6 +506,35 @@ describe('surface cache on the page', () => {
     expect(small.usedBytes).toBeLessThanOrEqual(small.budgetBytes);
   });
 
+  it('places no probes while something else gives their light, lets placed ones go, and places them once it ends', async () => {
+    const file = encodeDistanceBricks({ sets: [buildDistanceBrickSet('', [crate(false)])!] });
+    const world = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 1, 5, 1];
+    const host = new SurfaceCacheHost({ models: () => [{ id: 'crate', assetId: 'crate', version: 3, piece: null, world }], bricks: () => Promise.resolve(file) }, 64 * 1024 * 1024, 1.5);
+    let now = 0;
+    const run = async (frames: number): Promise<void> => {
+      for (let i = 0; i < frames; i += 1) {
+        now += 500;
+        host.update([4, 2, 4], now);
+        await Promise.resolve();
+      }
+    };
+    let volume = true;
+    host.probesReplaced = () => volume;
+    await run(200);
+    // The crate is held as ever; its probes are not made, and nothing waits for them.
+    expect(host.diagnostics().tiles.resident).toBe(1);
+    expect(host.probes.count).toBe(0);
+    expect(host.probesSettled).toBe(true);
+    volume = false;
+    await run(200);
+    expect(host.probes.count).toBeGreaterThan(0);
+    volume = true;
+    await run(20);
+    expect(host.probes.count).toBe(0);
+    expect(host.probes.grids).toEqual([]);
+    expect(host.probesSettled).toBe(true);
+  });
+
   it('static models\' slots are kept per piece of an object and used again once it leaves', () => {
     const alive = new Set(['a', 'b']);
     const host = new SurfaceCacheHost({ models: () => [], bricks: () => null, modelAlive: (id) => alive.has(id) }, 64 * 1024 * 1024);

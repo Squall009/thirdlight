@@ -18,6 +18,7 @@ import * as THREE from 'three/webgpu';
 import type { EffectMesh } from '@thirdlight/effects';
 
 import { emitsLight, LightPool, type DrawContext } from './effects-draw';
+import { EffectShapes } from './effects-share';
 import { buildEffectPlay, chooseEffectExecutor, disposeEffectPlay, drawEffectPlay, effectMeshOf, type EffectDefLike, type EffectPlayParts, type EffectsPlayerOptions } from './effects-player';
 
 /** The preview's fixed simulation step (s): 60 Hz, the display rate most screens run at. */
@@ -66,6 +67,7 @@ export class EffectTimeline {
   /** Bumps on every restart (a read-back from before belongs to another run). */
   private epoch = 0;
   private disposed = false;
+  private readonly shapes = new EffectShapes();
   private readonly eye = new THREE.Vector3();
   private readonly origin = new THREE.Matrix4();
 
@@ -83,6 +85,7 @@ export class EffectTimeline {
       loadModel: (id) => o.loadModel?.(id) ?? Promise.resolve(null),
       projectMaterial: (id) => o.projectMaterial?.(id) ?? null,
       lights: this.lights,
+      shapes: this.shapes,
     };
     // Mesh-surface shapes sample a model on the CPU: the timeline waits for those models before it simulates.
     const needs = new Set<string>();
@@ -226,6 +229,7 @@ export class EffectTimeline {
     if (this.disposed) return;
     this.disposed = true;
     disposeEffectPlay(this.parts, this.renderer);
+    this.shapes.dispose();
     this.lights.dispose();
   }
 }

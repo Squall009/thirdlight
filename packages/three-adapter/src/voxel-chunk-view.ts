@@ -592,7 +592,9 @@ export class VoxelChunkView {
     const w = this.warming;
     if (w.sink === null || set === null || this.pieces.root.parent !== this.root) return;
     for (const k of this.pieces.drawnKinds()) w.pieceKeys.add(pieceProgramKey(k));
-    const d = kitPieceWarm(set.kinds(), w.pieceKeys, this.pieces.root, this.shadows, () => !w.disposed);
+    // In their cells' tint, as every piece is drawn.
+    const kinds = [...set.kinds()].map((k) => ({ geometry: k.geometry, material: this.shading.pieceTint.of(k.material) }));
+    const d = kitPieceWarm(kinds, w.pieceKeys, this.pieces.root, this.shadows, () => !w.disposed);
     if (d !== null) w.sink(d);
   }
 

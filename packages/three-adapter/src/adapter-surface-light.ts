@@ -42,6 +42,7 @@ import { AdapterSavedLight, LOOKUP_MS, type SavedLightDiagnostics, type SurfaceB
 import { REFLECTION_TRACER_KEY, type ReflectionTracer } from './post-reflections';
 import { AdapterLightingViews, type LightingViewCounts, type LightingViewState } from './adapter-lighting-views';
 import { gpuPassHides } from './gpu-pass-hides';
+import { readVolumeLight } from './voxel-light-volume-read';
 import { TERRAIN_RINGS_MAX, TERRAIN_RING_BYTES, TERRAIN_RING_SHARE } from './surface-cache-atlas';
 
 /** How often (ms) the debug look is drawn again while texels change. */
@@ -151,6 +152,7 @@ export class AdapterSurfaceLight {
 
   constructor(private readonly host: SurfaceCacheHost, private readonly scene: THREE.Scene, docs: ReadonlyMap<string, EntityDoc>, graph: RenderGraph, probes: ProbeLightingHost | null = null, lighting: { bakes: Readonly<Record<string, { surface?: SurfaceBakeLike } | undefined>> | null; loadBytes?: ((assetId: string) => Promise<Uint8Array>) | undefined; changed?: () => void } = { bakes: null }) {
     this.lights = new SurfaceLights(docs, graph);
+    host.probesReplaced = () => scene.children.some((o) => readVolumeLight(o));
     this.liveProbes = probes === null ? null : new AdapterLiveProbes(host, probes, scene);
     this.changed = lighting.changed ?? (() => undefined);
     this.saved = new AdapterSavedLight(host, scene, probes, lighting.loadBytes, this.changed);

@@ -50,6 +50,7 @@ import type { ProgramsState } from '@thirdlight/runtime';
 
 import { COPY_POOL_CHUNK_KEY } from './copy-geometry-pool';
 import { COPY_ROW_KEY } from './copy-rows-draw';
+import { graphBankOf } from './graph-share';
 import { LOCAL_LIGHTS_KEY } from './local-lights';
 import { OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
 import { SHARED_MATERIAL_KEY } from './node-materials';
@@ -111,7 +112,7 @@ function materialKeys(obj: object): string[] {
 }
 
 /**
- * Structural shader key for plain non-node materials that matches what three
+ * Structural shader key for plain materials and graph materials that share their nodes (graph-share.ts) that matches what three
  * hashes in `RenderObject.getMaterialCacheKey()`, so distinct clones differing
  * only in tint, scalar values, or uuid do not trigger redundant precompiles.
  */
@@ -121,7 +122,9 @@ function plainMaterialShaderKey(material: THREE.Material): string | null {
     clippingPlanes?: readonly unknown[] | null;
     defines?: Record<string, unknown> | null;
   };
-  if (m.isNodeMaterial === true) return null;
+  // A graph material's marks come from its graph, so its nodes' own key tells it apart; another node material's may not.
+  const graph = graphBankOf(material) !== null;
+  if (m.isNodeMaterial === true && !graph) return null;
   if (m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return null;
   if (m.clippingPlanes != null && m.clippingPlanes.length > 0) return null;
   let definesKey = '';
@@ -134,7 +137,7 @@ function plainMaterialShaderKey(material: THREE.Material): string | null {
     }
   }
   const userData = m.userData;
-  if (userData !== undefined && userData !== null) {
+  if (userData !== undefined && userData !== null && !graph) {
     for (const key of Object.keys(userData)) {
       if (userData[key] !== undefined && !ALLOWED_PLAIN_MATERIAL_USER_DATA.has(key)) return null;
     }

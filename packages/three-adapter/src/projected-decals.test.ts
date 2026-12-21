@@ -16,7 +16,7 @@ import { createDecalProjectors } from './decal-projectors';
 import { digestOf } from './material-graph';
 import { createMaterialLibrary, decalSourceOf } from './material-library';
 import { withoutAmbientLight } from './node-materials';
-import { applyObjectDecalLayers, DECAL_CHANNEL_BITS, DECAL_LAYER_TEST_BIT, DECALS_URL_PARAM, decalVariant, installProjectedDecalSteps, objectDecalLayers, ProjectedDecals, projectedDecalsOf } from './projected-decals';
+import { applyObjectDecalLayers, DECAL_CHANNEL_BITS, DECAL_LAYER_TEST_BIT, decalDataBuffer, DECALS_URL_PARAM, decalVariant, installProjectedDecalSteps, objectDecalLayers, ProjectedDecals, projectedDecalsOf } from './projected-decals';
 import { graphDef, libraryScene, PLAIN_GRAPH_WGSL, PLAIN_GRAPHS, settle, SHADER_TYPE_MATERIALS, SHADER_TYPE_WGSL, testTexture, wgslOf, wgslRenderer } from './test-wgsl';
 
 installProjectedDecalSteps();
@@ -143,12 +143,19 @@ describe('with projected decals', () => {
     const copy = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), decalVariant(lightmapped, decals));
     scene.add(copy);
     expect(wgslOf(renderer, scene, copy)).toContain('tlDecalAlbedo');
-    // Equal materials share the variant's program; a new generation of the decals' textures is a new variant.
+    // Equal materials share the variant's program; new pages or data keep it (swapped in its nodes); blending another channel is a new variant.
     expect(decalVariant(lightmapped, decals)).toBe(copy.material);
     // The replaced variant is disposed, so three lets go of its draws.
     let replaced = 0;
     (copy.material as THREE.Material).addEventListener('dispose', () => (replaced += 1));
-    decals.generation += 1;
+    decals.setUses(DECAL_CHANNEL_BITS.albedo);
+    copy.material = decalVariant(lightmapped, decals);
+    replaced = 0;
+    (copy.material as THREE.Material).addEventListener('dispose', () => (replaced += 1));
+    decals.setPages(new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1));
+    decals.setData(decalDataBuffer(new Float32Array(64)));
+    expect(decalVariant(lightmapped, decals)).toBe(copy.material);
+    decals.setUses(DECAL_CHANNEL_BITS.normal);
     expect(decalVariant(lightmapped, decals)).not.toBe(copy.material);
     expect(replaced).toBe(1);
   });
@@ -167,6 +174,20 @@ describe('with projected decals', () => {
       }),
     );
     expect(programs[0]).toBe(programs[1]);
+  });
+
+  it('what the decals blend only grows, so a mark that comes and goes builds no programs again', () => {
+    const decals = new ProjectedDecals();
+    decals.setUses(DECAL_CHANNEL_BITS.albedo);
+    expect(decals.uses).toBe(DECAL_CHANNEL_BITS.albedo);
+    const both = DECAL_CHANNEL_BITS.albedo | DECAL_CHANNEL_BITS.normal;
+    decals.setUses(both);
+    const m = new THREE.MeshStandardMaterial();
+    const variant = decalVariant(m, decals);
+    decals.setUses(DECAL_CHANNEL_BITS.albedo);
+    decals.setUses(both);
+    expect(decals.uses).toBe(both);
+    expect(decalVariant(m, decals)).toBe(variant);
   });
 
   it('builds only the channels the decals change, and the per-pixel layer test only while some decal marks some layers', async () => {

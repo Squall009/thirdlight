@@ -30,6 +30,8 @@
  */
 import * as THREE from 'three/webgpu';
 
+import { enterCaster, leaveCaster } from './graph-share';
+
 /** How a caster's material reaches a shadow pass (counted). */
 export type ShadowSourceKind = 'plain' | 'cutout' | 'own';
 
@@ -278,6 +280,12 @@ export type ShadowRenderObjectFn = (object: THREE.Object3D, ...rest: unknown[]) 
  */
 export function withShadowSources(base: ShadowRenderObjectFn, renderer: object): ShadowRenderObjectFn {
   const cache = rendererCacheOf(renderer);
-  return (object, scene, camera, geometry, material, ...rest) =>
-    base(object, scene, camera, geometry, shadowSourceWithCache(material as THREE.Material, renderer, cache, geometry as THREE.BufferGeometry | null | undefined), ...rest);
+  return (object, scene, camera, geometry, material, ...rest) => {
+    const before = enterCaster(material as THREE.Material);
+    try {
+      base(object, scene, camera, geometry, shadowSourceWithCache(material as THREE.Material, renderer, cache, geometry as THREE.BufferGeometry | null | undefined), ...rest);
+    } finally {
+      leaveCaster(before);
+    }
+  };
 }

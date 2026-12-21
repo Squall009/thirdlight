@@ -28,28 +28,21 @@ import { LIGHT_LAYERS_ALL, lightLayerMaskOf } from '@thirdlight/project-model';
 
 import { EffectLights, EffectLightSlot } from './effect-lights';
 import type { GpuPlaySystem } from './effects-gpu-batch';
+import { dressEffect, drawValue, EffectDrawValues, particleNodes, particleGeometry, setDrawValues, takeParticles, type EffectDrawNodes, type EffectShapes, type ParticleAttributes } from './effects-share';
 import type { N } from './effects-tsl';
+import { GraphBank, textureShape } from './graph-share';
 import { motionFrameSeconds, needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
 import { VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
 
 const TSL: N = TSLTyped;
-const { float, vec2, vec3, vec4, select, uniform, varying } = TSL;
-
-/** Per-instance particle data for the vertex stage: vec4 nodes. */
-export interface ParticleData {
-  posAge: N;
-  velLife: N;
-  color: N;
-  sizeRot: N;
-  /** 1 for a living particle, 0 for a dead slot (GPU; always 1 on the CPU). */
-  alive: N;
-}
+const { float, vec2, vec3, vec4, select, varying } = TSL;
 
 export interface ParticleSource {
   readonly kind: 'cpu' | 'gpu';
   readonly capacity: number;
   readonly space: 'local' | 'world';
-  data(): ParticleData;
+  /** The particles' buffers, for the geometries that draw them. */
+  attributes(): ParticleAttributes;
   /** Instances to draw this frame. */
   count(): number;
 }
@@ -59,10 +52,9 @@ export class CpuParticleSource implements ParticleSource {
   readonly kind = 'cpu' as const;
   readonly capacity: number;
   readonly space: 'local' | 'world';
-  private readonly attrs: { posAge: THREE.InstancedBufferAttribute; velLife: THREE.InstancedBufferAttribute; color: THREE.InstancedBufferAttribute; sizeRot: THREE.InstancedBufferAttribute };
+  private readonly attrs: ParticleAttributes;
   private drawn = 0;
   private order: number[] = [];
-  private readonly nodes: ParticleData;
 
   constructor(readonly sys: SystemState) {
     this.capacity = sys.capacity;
@@ -73,17 +65,10 @@ export class CpuParticleSource implements ParticleSource {
       return a;
     };
     this.attrs = { posAge: make(), velLife: make(), color: make(), sizeRot: make() };
-    this.nodes = {
-      posAge: TSL.instancedDynamicBufferAttribute(this.attrs.posAge, 'vec4'),
-      velLife: TSL.instancedDynamicBufferAttribute(this.attrs.velLife, 'vec4'),
-      color: TSL.instancedDynamicBufferAttribute(this.attrs.color, 'vec4'),
-      sizeRot: TSL.instancedDynamicBufferAttribute(this.attrs.sizeRot, 'vec4'),
-      alive: float(1),
-    };
   }
 
-  data(): ParticleData {
-    return this.nodes;
+  attributes(): ParticleAttributes {
+    return this.attrs;
   }
 
   count(): number {
@@ -144,24 +129,18 @@ export class GpuParticleSource implements ParticleSource {
   readonly kind = 'gpu' as const;
   readonly capacity: number;
   readonly space: 'local' | 'world';
-  private readonly nodes: ParticleData;
+  private readonly attrs: ParticleAttributes;
 
   constructor(gpu: GpuPlaySystem) {
     this.capacity = gpu.capacity;
     this.space = gpu.program.space;
     const d = gpu.draw;
-    this.nodes = {
-      posAge: d.posAge.toAttribute(),
-      velLife: d.velLife.toAttribute(),
-      color: d.color.toAttribute(),
-      sizeRot: d.sizeRot.toAttribute(),
-      // Dead slots were gathered with size 0.
-      alive: float(1),
-    };
+    // Dead slots were gathered with size 0.
+    this.attrs = { posAge: d.posAge.value, velLife: d.velLife.value, color: d.color.value, sizeRot: d.sizeRot.value };
   }
 
-  data(): ParticleData {
-    return this.nodes;
+  attributes(): ParticleAttributes {
+    return this.attrs;
   }
 
   count(): number {
@@ -178,6 +157,8 @@ export interface DrawContext {
   projectMaterial(materialId: string): THREE.Material | null;
   /** The shared point-light pool. */
   lights: LightPool;
+  /** The nodes the draws share. */
+  shapes: EffectShapes;
 }
 
 /** An Output block drawn for one system of one playing effect. */
@@ -241,8 +222,7 @@ export function applyBlend(m: THREE.Material, blend: string): void {
  * velocity (its turn and size as now). Blended particles write no motion
  * (`motion-vectors.ts`), so this serves opaque ones.
  */
-function withParticleMotion(m: THREE.Material, center: N, velocity: N, place: (c: N) => N): N {
-  m.userData[OWN_PREVIOUS_POSITION_KEY] = true;
+function withParticleMotion(center: N, velocity: N, place: (c: N) => N): N {
   return TSL.Fn((builder: unknown) => {
     if (needsPreviousPlace(builder)) TSL.positionPrevious.assign(place(center.sub(velocity.mul(motionFrameSeconds))));
     return place(center);
@@ -287,117 +267,151 @@ function shadedMaterial(ctx: DrawContext, block: CompiledNode): { material: THRE
   return { material: new THREE.MeshBasicNodeMaterial(), base: null, baseOpacity: null };
 }
 
+/** The nodes a particle material multiplies in (a project material's own), or null. */
+interface ShadingBase {
+  readonly base: N | null;
+  readonly baseOpacity: N | null;
+}
+
+/** What a billboard's shader is written from. */
+interface BillboardShape extends ShadingBase {
+  readonly local: boolean;
+  readonly orient: string;
+  /** `none`, `overLife` or `fps`. */
+  readonly flipbook: string;
+  readonly blend: string;
+  readonly soft: boolean;
+  /** Shaded by light: it needs a normal. */
+  readonly lit: boolean;
+}
+
+/** A billboard's nodes: everything one draw has of its own is read from the drawn object. */
+function billboardNodes(o: BillboardShape, texture: THREE.Texture): EffectDrawNodes {
+  const d = particleNodes();
+  const M = drawValue(new THREE.Matrix4(), (v) => v.origin);
+  const center = o.local ? M.mul(vec4(d.posAge.xyz, 1)).xyz : d.posAge.xyz;
+  const velW = o.local ? M.mul(vec4(d.velLife.xyz, 0)).xyz : d.velLife.xyz;
+  const cam = cameraAxes();
+  let right: N = cam.right;
+  let up: N = cam.up;
+  if (o.orient === 'velocity' || o.orient === 'axis') {
+    const axis = drawValue(new THREE.Vector3(0, 1, 0), (v) => v.axis);
+    const dirW = o.orient === 'velocity' ? velW : o.local ? M.mul(vec4(axis, 0)).xyz : axis;
+    const lenDir = TSL.length(dirW);
+    const upA = dirW.div(TSL.max(lenDir, 1e-12));
+    const r = TSL.cross(upA, cam.forward);
+    const lenR = TSL.length(r);
+    const ok = lenDir.greaterThan(1e-6).and(lenR.greaterThan(1e-9));
+    right = select(ok, r.div(TSL.max(lenR, 1e-12)), cam.right);
+    up = select(ok, upA, cam.up);
+  }
+  const rot = d.sizeRot.z.mul(Math.PI / 180);
+  const corner = TSL.positionGeometry.xy;
+  const c = TSL.cos(rot);
+  const s = TSL.sin(rot);
+  const q = vec2(corner.x.mul(c).sub(corner.y.mul(s)), corner.x.mul(s).add(corner.y.mul(c))).mul(d.sizeRot.x);
+  const position = withParticleMotion(center, velW, (at) => at.add(right.mul(q.x)).add(up.mul(q.y)));
+  const normal = o.lit ? TSL.normalize(TSL.cameraViewMatrix.mul(vec4(TSL.cross(right, up), 0)).xyz) : null;
+  // Flipbook frame (over the life or at a frame rate) → the UV rectangle (frames left→right, top→bottom).
+  let uvNode: N = TSL.uv();
+  if (o.flipbook !== 'none') {
+    const book = drawValue(new THREE.Vector3(1, 1, 0), (v) => v.flipbook);
+    const cols = book.x;
+    const rows = book.y;
+    const frames = cols.mul(rows);
+    const age = d.posAge.w;
+    const life = d.velLife.w;
+    const frame = o.flipbook === 'overLife' ? TSL.min(frames.sub(1), TSL.floor(TSL.clamp(select(life.greaterThan(0), age.div(life), float(1)), 0, 1).mul(frames))) : TSL.mod(TSL.floor(TSL.max(age, 0).mul(book.z)), frames);
+    const col = TSL.mod(frame, cols);
+    const row = TSL.mod(TSL.floor(frame.div(cols)), rows);
+    uvNode = vec2(col.div(cols), float(1).sub(row.add(1).div(rows))).add(TSL.uv().div(vec2(cols, rows)));
+  }
+  const vColor = varying(d.color);
+  const bank = new GraphBank();
+  const texel = bank.node(texture).sample(varying(uvNode));
+  const rgb = vColor.xyz.mul(texel.xyz);
+  const alpha = vColor.w.mul(texel.w);
+  const tinted = o.base !== null ? vec4(o.base).xyz.mul(rgb) : rgb;
+  let opacity: N = alpha;
+  if (o.baseOpacity !== null) opacity = opacity.mul(o.baseOpacity);
+  // Soft particles (WebGPU): fade where the quad meets the scene, over the soft distance.
+  if (o.soft) {
+    const softness = drawValue(0.25, (v) => v.soft);
+    const sceneZ = TSL.perspectiveDepthToViewZ(TSL.viewportDepthTexture().x, TSL.cameraNear, TSL.cameraFar);
+    opacity = opacity.mul(TSL.clamp(TSL.positionView.z.sub(sceneZ).div(softness), 0, 1));
+  }
+  return { position, normal, color: vec4(o.blend === 'multiply' ? tinted.mul(alpha) : tinted, 1), opacity, centre: center, bank };
+}
+
 /** Billboards: one quad per particle. */
 class BillboardRenderer implements OutputRenderer {
   readonly object: THREE.Mesh;
   readonly sorted: boolean;
   private readonly material: THREE.NodeMaterial;
-  private readonly geometry = new THREE.PlaneGeometry(1, 1);
-  private readonly originU = uniform(new THREE.Matrix4());
-  private readonly axisU = uniform(new THREE.Vector3(0, 1, 0));
-  private readonly softU = uniform(0.25);
-  private readonly textureNode: N;
+  private readonly geometry: THREE.InstancedBufferGeometry;
+  private readonly values = new EffectDrawValues();
+  private readonly shapes: EffectShapes;
+  /** Its nodes' key (null: its own, made from a project material's). */
+  private shape: string | null = null;
+  private drawn = false;
   private disposed = false;
 
   constructor(private readonly src: ParticleSource, private readonly block: CompiledNode, ctx: DrawContext) {
     const f = block.fields;
-    const blend = String(f['blend'] ?? 'alpha');
+    this.shapes = ctx.shapes;
     this.sorted = outputSorted(block);
     const { material, base, baseOpacity } = shadedMaterial(ctx, block);
     this.material = material;
-    const d = src.data();
-    const local = src.space === 'local';
-    const M = this.originU;
-    const center = local ? M.mul(vec4(d.posAge.xyz, 1)).xyz : d.posAge.xyz;
-    const velW = local ? M.mul(vec4(d.velLife.xyz, 0)).xyz : d.velLife.xyz;
-    const cam = cameraAxes();
-    const orient = String(f['orient'] ?? 'camera');
-    let right: N = cam.right;
-    let up: N = cam.up;
-    if (orient === 'velocity' || orient === 'axis') {
-      const dirW = orient === 'velocity' ? velW : local ? M.mul(vec4(this.axisU, 0)).xyz : this.axisU;
-      const lenDir = TSL.length(dirW);
-      const upA = dirW.div(TSL.max(lenDir, 1e-12));
-      const r = TSL.cross(upA, cam.forward);
-      const lenR = TSL.length(r);
-      const ok = lenDir.greaterThan(1e-6).and(lenR.greaterThan(1e-9));
-      right = select(ok, r.div(TSL.max(lenR, 1e-12)), cam.right);
-      up = select(ok, upA, cam.up);
-    }
-    const rot = d.sizeRot.z.mul(Math.PI / 180);
-    const corner = TSL.positionGeometry.xy;
-    const c = TSL.cos(rot);
-    const s = TSL.sin(rot);
-    const size = d.sizeRot.x.mul(d.alive);
-    const q = vec2(corner.x.mul(c).sub(corner.y.mul(s)), corner.x.mul(s).add(corner.y.mul(c))).mul(size);
-    material.positionNode = withParticleMotion(material, center, velW, (c) => c.add(right.mul(q.x)).add(up.mul(q.y)));
-    particleRead(material, center);
-    if (material instanceof THREE.MeshStandardNodeMaterial || String(f['shading']) === 'material') {
-      const nW = TSL.cross(right, up);
-      material.normalNode = TSL.normalize(TSL.cameraViewMatrix.mul(vec4(nW, 0)).xyz);
-    }
-    // Flipbook frame (over the life or at a frame rate) → the UV rectangle (frames left→right, top→bottom).
     const cols = Math.max(1, Math.round(Number(f['columns'] ?? 1)));
     const rows = Math.max(1, Math.round(Number(f['rows'] ?? 1)));
-    const frames = cols * rows;
-    let uvNode: N = TSL.uv();
-    if (f['flipbook'] !== 'none' && frames > 1) {
-      const age = d.posAge.w;
-      const life = d.velLife.w;
-      const frame = f['flipbook'] === 'overLife' ? TSL.min(float(frames - 1), TSL.floor(TSL.clamp(select(life.greaterThan(0), age.div(life), float(1)), 0, 1).mul(frames))) : TSL.mod(TSL.floor(TSL.max(age, 0).mul(Number(f['fps'] ?? 12))), frames);
-      const col = TSL.mod(frame, cols);
-      const row = TSL.mod(TSL.floor(frame.div(cols)), rows);
-      const u0 = col.div(cols);
-      const v0 = float(1).sub(row.add(1).div(rows));
-      uvNode = vec2(u0, v0).add(TSL.uv().mul(vec2(1 / cols, 1 / rows)));
-    }
-    const vUv = varying(uvNode);
-    const vColor = varying(d.color);
-    this.textureNode = TSL.texture(WHITE, vUv);
-    const tex = String(f['texture'] ?? '');
-    if (tex !== '') {
-      void ctx.loadTexture(tex).then((t) => {
-        if (t === null || this.disposed) return;
-        t.colorSpace = THREE.SRGBColorSpace;
-        this.textureNode.value = t;
-        material.needsUpdate = true;
-      });
-    }
-    const rgb = vColor.xyz.mul(this.textureNode.xyz);
-    const alpha = vColor.w.mul(this.textureNode.w);
-    const tinted = base !== null ? vec4(base).xyz.mul(rgb) : rgb;
-    const colour = blend === 'multiply' ? tinted.mul(alpha) : tinted;
-    material.colorNode = vec4(colour, 1);
-    let opacity: N = alpha;
-    if (baseOpacity !== null) opacity = opacity.mul(baseOpacity);
-    // Soft particles (WebGPU): fade where the quad meets the scene, over the soft distance.
-    if (f['soft'] === true && ctx.webgpu) {
-      const sceneZ = TSL.perspectiveDepthToViewZ(TSL.viewportDepthTexture().x, TSL.cameraNear, TSL.cameraFar);
-      opacity = opacity.mul(TSL.clamp(TSL.positionView.z.sub(sceneZ).div(this.softU), 0, 1));
-    }
-    material.opacityNode = opacity;
-    applyBlend(material, blend);
+    this.values.flipbook.set(cols, rows, Number(f['fps'] ?? 12));
+    const shading = String(f['shading'] ?? 'unlit');
+    const shape: BillboardShape = {
+      local: src.space === 'local',
+      orient: String(f['orient'] ?? 'camera'),
+      flipbook: cols * rows > 1 ? String(f['flipbook']) : 'none',
+      blend: String(f['blend'] ?? 'alpha'),
+      soft: f['soft'] === true && ctx.webgpu,
+      lit: material instanceof THREE.MeshStandardNodeMaterial || shading === 'material',
+      base,
+      baseOpacity,
+    };
+    const dress = (t: THREE.Texture): void => {
+      const own = base !== null || baseOpacity !== null;
+      const make = (): EffectDrawNodes => billboardNodes(shape, t);
+      this.shape = own ? null : `billboard|${JSON.stringify(shape)}|${textureShape(t)}`;
+      const nodes = this.shape === null ? make() : ctx.shapes.get(this.shape, make);
+      material.userData[OWN_PREVIOUS_POSITION_KEY] = true;
+      particleRead(material, nodes.centre);
+      dressEffect(material, nodes, t);
+    };
+    dress(WHITE);
+    loadInto(ctx, String(f['texture'] ?? ''), () => this.disposed, material, dress);
+    applyBlend(material, shape.blend);
+    this.geometry = particleGeometry(new THREE.PlaneGeometry(1, 1), src.attributes());
     this.object = new THREE.Mesh(this.geometry, material);
     this.object.frustumCulled = false;
     this.object.matrixAutoUpdate = false;
     this.object.name = `effect billboard ${block.id}`;
+    setDrawValues(this.object, this.values);
   }
 
   update(frame: FrameInfo): void {
-    (this.originU.value as THREE.Matrix4).copy(frame.originMatrix);
+    this.values.origin.copy(frame.originMatrix);
     const axis = frame.input(this.block, 'axis');
-    (this.axisU.value as THREE.Vector3).set(axis[0] ?? 0, axis[1] ?? 1, axis[2] ?? 0);
-    this.softU.value = Math.max(0.001, frame.input(this.block, 'softDistance')[0] ?? 0.25);
+    this.values.axis.set(axis[0] ?? 0, axis[1] ?? 1, axis[2] ?? 0);
+    this.values.soft = Math.max(0.001, frame.input(this.block, 'softDistance')[0] ?? 0.25);
     const n = this.src.count();
-    (this.object as unknown as { count: number }).count = n;
+    this.geometry.instanceCount = n;
     this.object.visible = frame.visible && n > 0;
+    this.drawn ||= this.object.visible;
   }
 
   dispose(): void {
     this.disposed = true;
     this.object.removeFromParent();
-    this.geometry.dispose();
-    this.material.dispose();
+    disposeParticleGeometry(this.geometry, this.src);
+    this.shapes.retire(this.shape, this.material, this.drawn);
   }
 }
 
@@ -408,15 +422,59 @@ const WHITE = (() => {
   return t;
 })();
 
+/** Read a block's texture asset, then dress its material in it (nothing when it has none, or its draw ended first). */
+function loadInto(ctx: DrawContext, assetId: string, ended: () => boolean, material: THREE.Material, dress: (t: THREE.Texture) => void): void {
+  if (assetId === '') return;
+  void ctx.loadTexture(assetId).then((t) => {
+    if (t === null || ended()) return;
+    t.colorSpace = THREE.SRGBColorSpace;
+    dress(t);
+    material.needsUpdate = true;
+  });
+}
+
+/** Dispose a draw's geometry with the particle buffers on it, but for the GPU's: its simulation frees those. */
+function disposeParticleGeometry(geometry: THREE.BufferGeometry, src: ParticleSource): void {
+  if (src.kind === 'gpu') takeParticles(geometry);
+  geometry.dispose();
+  // A kept material's render object still holds the geometry: not the particles' memory with it.
+  takeParticles(geometry);
+}
+
+/** A mesh particle's nodes: the model's own material (or `base`) under the particle's colour, turned about the up axis. */
+function meshParticleNodes(local: boolean, base: N | null, baseOpacity: N | null): EffectDrawNodes {
+  const d = particleNodes();
+  const M = drawValue(new THREE.Matrix4(), (v) => v.origin);
+  const center = local ? M.mul(vec4(d.posAge.xyz, 1)).xyz : d.posAge.xyz;
+  const rot = d.sizeRot.z.mul(Math.PI / 180);
+  const c = TSL.cos(rot);
+  const s = TSL.sin(rot);
+  const turn = (v: N): N => vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s)));
+  const scale = d.sizeRot.x;
+  const vColor = varying(d.color);
+  return {
+    // Local → world scale of a local-space system (uniform scale assumed for the model).
+    position: withParticleMotion(center, local ? M.mul(vec4(d.velLife.xyz, 0)).xyz : d.velLife.xyz, (at) => at.add(turn(TSL.positionGeometry).mul(scale))),
+    normal: TSL.normalize(TSL.cameraViewMatrix.mul(vec4(turn(TSL.normalGeometry), 0)).xyz),
+    color: vec4(vec4(base ?? TSL.materialColor).xyz.mul(vColor.xyz), 1),
+    opacity: (baseOpacity ?? TSL.materialOpacity).mul(vColor.w),
+    centre: center,
+    bank: null,
+  };
+}
+
 /** Mesh particles: every mesh of a model asset drawn per particle. */
 class MeshParticleRenderer implements OutputRenderer {
   readonly object = new THREE.Group();
   readonly sorted: boolean;
-  private readonly originU = uniform(new THREE.Matrix4());
-  private readonly parts: { mesh: THREE.Mesh; material: THREE.Material; geometry: THREE.BufferGeometry }[] = [];
+  private readonly values = new EffectDrawValues();
+  private readonly shapes: EffectShapes;
+  private readonly parts: { mesh: THREE.Mesh; material: THREE.Material; shape: string | null; geometry: THREE.InstancedBufferGeometry }[] = [];
+  private drawn = false;
   private disposed = false;
 
   constructor(private readonly src: ParticleSource, private readonly block: CompiledNode, ctx: DrawContext) {
+    this.shapes = ctx.shapes;
     this.sorted = outputSorted(block);
     this.object.name = `effect meshes ${block.id}`;
     this.object.matrixAutoUpdate = false;
@@ -428,25 +486,26 @@ class MeshParticleRenderer implements OutputRenderer {
       root.traverse((o) => {
         const m = o as THREE.Mesh;
         if (m.isMesh !== true) return;
-        const geometry = m.geometry.clone();
+        const geometry = particleGeometry(m.geometry, this.src.attributes());
         geometry.applyMatrix4(m.matrixWorld);
         const own = Array.isArray(m.material) ? m.material[0]! : m.material;
-        const material = this.material(ctx, own);
+        const { material, shape } = this.material(ctx, own);
         const mesh = new THREE.Mesh(geometry, material);
+        setDrawValues(mesh, this.values);
         mesh.frustumCulled = false;
         mesh.matrixAutoUpdate = false;
-        this.parts.push({ mesh, material, geometry });
+        this.parts.push({ mesh, material, shape, geometry });
         this.object.add(mesh);
       });
     });
   }
 
-  private material(ctx: DrawContext, own: THREE.Material): THREE.NodeMaterial {
+  private material(ctx: DrawContext, own: THREE.Material): { material: THREE.NodeMaterial; shape: string | null } {
     const f = this.block.fields;
     const shading = String(f['shading'] ?? 'unlit');
     let m: THREE.NodeMaterial;
-    let base: N = TSL.materialColor;
-    let baseOpacity: N = TSL.materialOpacity;
+    let base: N | null = null;
+    let baseOpacity: N | null = null;
     const project = shading === 'material' ? ctx.projectMaterial(String(f['material'] ?? '')) : null;
     if (project !== null && (project as { isNodeMaterial?: boolean }).isNodeMaterial === true) {
       m = (project as THREE.NodeMaterial).clone() as THREE.NodeMaterial;
@@ -463,41 +522,45 @@ class MeshParticleRenderer implements OutputRenderer {
       if (src.color) b.color.copy(src.color);
       m = b;
     }
-    const d = this.src.data();
     const local = this.src.space === 'local';
-    const M = this.originU;
-    const center = local ? M.mul(vec4(d.posAge.xyz, 1)).xyz : d.posAge.xyz;
-    const rot = d.sizeRot.z.mul(Math.PI / 180);
-    const c = TSL.cos(rot);
-    const s = TSL.sin(rot);
-    const turn = (v: N): N => vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s)));
-    const scale = d.sizeRot.x.mul(d.alive);
-    // Local → world scale of a local-space system (uniform scale assumed for the model).
-    m.positionNode = withParticleMotion(m, center, local ? M.mul(vec4(d.velLife.xyz, 0)).xyz : d.velLife.xyz, (c) => c.add(turn(TSL.positionGeometry).mul(scale)));
-    particleRead(m, center);
-    m.normalNode = TSL.normalize(TSL.cameraViewMatrix.mul(vec4(turn(TSL.normalGeometry), 0)).xyz);
-    const vColor = varying(d.color);
-    m.colorNode = vec4(vec4(base).xyz.mul(vColor.xyz), 1);
-    m.opacityNode = baseOpacity.mul(vColor.w);
+    const make = (): EffectDrawNodes => meshParticleNodes(local, base, baseOpacity);
+    const shape = base !== null || baseOpacity !== null ? null : `mesh|${local}`;
+    const nodes = shape === null ? make() : ctx.shapes.get(shape, make);
+    m.userData[OWN_PREVIOUS_POSITION_KEY] = true;
+    particleRead(m, nodes.centre);
+    dressEffect(m, nodes, WHITE);
     applyBlend(m, String(f['blend'] ?? 'alpha'));
-    return m;
+    // One material kept a program: the model's own values and maps are part of it.
+    return { material: m, shape: shape === null ? null : `${shape}|${shading}|${String(f['blend'] ?? 'alpha')}|${own.uuid}` };
   }
 
   update(frame: FrameInfo): void {
-    (this.originU.value as THREE.Matrix4).copy(frame.originMatrix);
+    this.values.origin.copy(frame.originMatrix);
     const n = this.src.count();
-    for (const p of this.parts) (p.mesh as unknown as { count: number }).count = n;
+    for (const p of this.parts) p.geometry.instanceCount = n;
     this.object.visible = frame.visible && n > 0;
+    this.drawn ||= this.object.visible && this.parts.length > 0;
   }
 
   dispose(): void {
     this.disposed = true;
     this.object.removeFromParent();
     for (const p of this.parts) {
-      p.geometry.dispose();
-      p.material.dispose();
+      disposeParticleGeometry(p.geometry, this.src);
+      this.shapes.retire(p.shape, p.material, this.drawn);
     }
   }
+}
+
+/** A strip's nodes: its colour and place are its geometry's. */
+function ribbonNodes(blend: string, lit: boolean, base: N | null, texture: THREE.Texture): EffectDrawNodes {
+  const bank = new GraphBank();
+  const texel = bank.node(texture).sample(TSL.uv());
+  const vc = TSL.attribute('color', 'vec4');
+  const rgb = vc.xyz.mul(texel.xyz);
+  const tinted = base !== null ? vec4(base).xyz.mul(rgb) : rgb;
+  const alpha = vc.w.mul(texel.w);
+  return { position: null, normal: lit ? vec3(0, 0, 1) : null, color: vec4(blend === 'multiply' ? tinted.mul(alpha) : tinted, 1), opacity: alpha, centre: null, bank };
 }
 
 /**
@@ -516,6 +579,9 @@ class RibbonRenderer implements OutputRenderer {
   private readonly uvs: Float32Array;
   private readonly indices: Uint32Array;
   private readonly maxPoints: number;
+  private readonly shapes: EffectShapes;
+  private shape: string | null = null;
+  private drawn = false;
   private disposed = false;
 
   constructor(private readonly sys: SystemState, private readonly block: CompiledNode, ctx: DrawContext) {
@@ -537,24 +603,17 @@ class RibbonRenderer implements OutputRenderer {
     this.geometry.setDrawRange(0, 0);
     const { material, base } = shadedMaterial(ctx, block);
     this.material = material;
-    const texNode = TSL.texture(WHITE, TSL.uv());
-    const tex = String(block.fields['texture'] ?? '');
-    if (tex !== '') {
-      void ctx.loadTexture(tex).then((t) => {
-        if (t === null || this.disposed) return;
-        t.colorSpace = THREE.SRGBColorSpace;
-        texNode.value = t;
-        material.needsUpdate = true;
-      });
-    }
-    const vc = TSL.attribute('color', 'vec4');
-    const rgb = vc.xyz.mul(texNode.xyz);
+    this.shapes = ctx.shapes;
     const blend = String(block.fields['blend'] ?? 'alpha');
-    const tinted = base !== null ? vec4(base).xyz.mul(rgb) : rgb;
-    const alpha = vc.w.mul(texNode.w);
-    material.colorNode = vec4(blend === 'multiply' ? tinted.mul(alpha) : tinted, 1);
-    material.opacityNode = alpha;
-    if (material instanceof THREE.MeshStandardNodeMaterial) material.normalNode = vec3(0, 0, 1);
+    const lit = material instanceof THREE.MeshStandardNodeMaterial;
+    const dress = (t: THREE.Texture): void => {
+      const make = (): EffectDrawNodes => ribbonNodes(blend, lit, base, t);
+      this.shape = base !== null || String(block.fields['shading']) === 'material' ? null : `ribbon|${blend}|${lit}|${textureShape(t)}`;
+      const nodes = this.shape === null ? make() : ctx.shapes.get(this.shape, make);
+      dressEffect(material, nodes, t);
+    };
+    dress(WHITE);
+    loadInto(ctx, String(block.fields['texture'] ?? ''), () => this.disposed, material, dress);
     particleRead(material);
     applyBlend(material, blend);
     this.object = new THREE.Mesh(this.geometry, material);
@@ -644,13 +703,14 @@ class RibbonRenderer implements OutputRenderer {
     ix.needsUpdate = true;
     this.geometry.setDrawRange(0, idx);
     this.object.visible = frame.visible && idx > 0;
+    this.drawn ||= this.object.visible;
   }
 
   dispose(): void {
     this.disposed = true;
     this.object.removeFromParent();
     this.geometry.dispose();
-    this.material.dispose();
+    this.shapes.retire(this.shape, this.material, this.drawn);
   }
 }
 

@@ -24,8 +24,9 @@
  */
 import * as THREE from 'three';
 
-import { CULLABLE_COPIES_KEY } from './attribute-instancing';
+import { CULLABLE_COPIES_KEY, INSTANCE_CULLER_KEY } from './attribute-instancing';
 import { disposeObjectTree } from './dispose';
+import { graphBankOf } from './graph-share';
 import { meshWarmDraw, oneByProgramKey, type WarmDraw } from './program-warmer';
 import { shadowSourceKeyOf } from './shadow-source';
 import { OFF_VIEW_LAYER } from './view-hidden';
@@ -128,9 +129,17 @@ export function voxelSurfaceWarm(src: VoxelSurfaceWarmSource, built: Set<string>
   return out;
 }
 
-/** The program key a kit piece's draw takes: its material and its mesh's vertex layout (a piece draw adds the same instancing to each). */
+/** The scene `o` hangs in (null: none). */
+function sceneOf(o: THREE.Object3D): THREE.Object3D | null {
+  let at: THREE.Object3D | null = o;
+  while (at !== null && (at as THREE.Scene).isScene !== true) at = at.parent;
+  return at;
+}
+
+/** The program key a kit piece's draw takes: its material (or the nodes it shares with others) and its mesh's vertex layout (a piece draw adds the same instancing to each). */
 export function pieceProgramKey(kind: { readonly geometry: THREE.BufferGeometry; readonly material: THREE.Material }): string {
-  return `${kind.material.uuid}|${Object.keys(kind.geometry.attributes).sort().join(',')}|${kind.geometry.index !== null}`;
+  const bank = graphBankOf(kind.material);
+  return `${bank === null ? kind.material.uuid : `bank ${bank}`}|${Object.keys(kind.geometry.attributes).sort().join(',')}|${kind.geometry.index !== null}`;
 }
 
 /**
@@ -163,7 +172,12 @@ export function kitPieceWarm(kinds: Iterable<{ readonly geometry: THREE.BufferGe
     wanted: () => held.length > 0,
     objects: () => held.map((d) => d.mesh),
     hold: () => {
-      for (const d of held) d.mesh.visible = true;
+      // As the pieces draw: a scene's culler adopts each at its first draw, and its copies are read another way from then.
+      const culled = sceneOf(root)?.userData[INSTANCE_CULLER_KEY] !== undefined;
+      for (const d of held) {
+        d.markCulled(culled);
+        d.mesh.visible = true;
+      }
     },
     release: () => {
       for (const d of held) d.mesh.visible = false;

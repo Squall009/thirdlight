@@ -39,7 +39,8 @@
  * through a closed wall. Probes are weighted by their validity:
  * the trilinear filter interpolates premultiplied light and weights, so a
  * probe filled from its neighbours inside a wall hardly counts next to valid
- * ones. Outside every tile the probe light fades out over one probe spacing.
+ * ones. Outside every tile the probe light fades out over one probe spacing, and where
+ * none of the probes round a surface is lit yet the flat ambient stays (`probeLitShare`).
  *
  * Lightmapped copies leave the probe light out (`withoutProbeLighting`,
  * node-materials.ts): their lightmap holds their indirect light.
@@ -49,6 +50,7 @@ import * as TSLTyped from 'three/tsl';
 import { PROBE_ATLAS_PADDING } from '@thirdlight/project-model';
 
 import type { N } from './effects-tsl';
+import { TSL_SCALAR_OPS } from './field-ops';
 import { isClusterHeatNode } from './cluster-heat';
 import { drawsClustered, isClusteredLights } from './cluster-lights';
 import { localLightsCacheKey, splitLocalLights } from './local-lights';
@@ -58,6 +60,7 @@ import { ProbeTileStore, type ResidentProbeTile } from './probe-atlas';
 import { PROBE_INDEX_WIDTH, probeRowAt } from './probe-index';
 import { texelTexture } from './texel-texture-node';
 import { PACKED_LIGHT_TEXELS, TABLE_ROW_FLOATS, TABLE_TEXELS } from './probe-pack';
+import { probeLitShare } from './probe-weights';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
@@ -398,7 +401,9 @@ class ProbeLightingNode extends (THREE.Node as unknown as new () => { updateType
     If(w.greaterThan(0), () => {
       const last = vec3(rs.x, rs.y, of.w).sub(1);
       const fp = p.mul(sc.xyz).add(of.xyz);
-      irr.assign(packedIrradiance(samplePackedProbes(t, probeSamplePoint(t, fp, normalWorld, of, rs, last), of, rs), normalWorld));
+      const s = samplePackedProbes(t, probeSamplePoint(t, fp, normalWorld, of, rs, last), of, rs);
+      irr.assign(packedIrradiance(s, normalWorld));
+      w.mulAssign(probeLitShare(TSL_SCALAR_OPS, s[0].w));
     });
     // What the probes replace: the held ambient light and the environment's diffuse light.
     const replaced = ctx.irradiance.sub(KEPT_IRRADIANCE).add(ctx.iblIrradiance);

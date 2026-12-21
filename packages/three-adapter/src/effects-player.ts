@@ -32,6 +32,7 @@ import { compileEffect, EffectInstance, type CompiledNode, type EffectMesh, type
 import { CpuParticleSource, createOutputRenderer, emitsLight, GpuParticleSource, LightPool, outputSorted, type DrawContext, type FrameInfo, type OutputRenderer } from './effects-draw';
 import { cpuSystemReasons, GPU_SORT_LIMIT, gpuUnsupportedReason } from './effects-gpu';
 import { GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
+import { EffectShapes } from './effects-share';
 import { EffectStartBudget } from './effects-start-budget';
 import { decodeTexture } from './material-library';
 import type { GlbLoaderPort } from './visual';
@@ -279,12 +280,15 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     }
     return p;
   };
+  /** The nodes (and programs) every play's draws share. */
+  const shapes = new EffectShapes();
   const drawContext = (): DrawContext => ({
     webgpu: api === 'webgpu',
     loadTexture: options.loadTexture,
     loadModel,
     projectMaterial: (id) => options.projectMaterial?.(id) ?? null,
     lights,
+    shapes,
   });
   const caps = (): EffectCaps => (api === 'webgpu' ? EFFECT_CAPS.webgpu : EFFECT_CAPS.cpu);
 
@@ -528,6 +532,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       for (const list of pool.values()) for (const rec of list) destroy(rec);
       pool.clear();
       batches.dispose(renderer);
+      shapes.release();
       batches = new GpuEffectBatches();
       waiting.drop((w) => w.component); // components start again below; scripts' waiting starts are kept
       renderer = r;
@@ -637,6 +642,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       for (const list of pool.values()) for (const rec of list) destroy(rec);
       pool.clear();
       batches.dispose(renderer);
+      shapes.dispose();
       attached.clear();
       lights.dispose();
       if (scene.userData[EFFECTS_CPU_KEY] === cpuStat) delete scene.userData[EFFECTS_CPU_KEY];

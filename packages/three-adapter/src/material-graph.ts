@@ -61,6 +61,7 @@ import { MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, MeshStandardNodeMateri
 
 import { instanceDrawnIndex } from './attribute-instancing';
 import { LIT, litMainDirectionWorld, MeshCustomLitNodeMaterial } from './custom-lit';
+import { carryGraphOnClone, type GraphReads } from './graph-share';
 import { copyRoot, normalGreenSign } from './node-materials';
 import { LOCAL_LIGHTS_KEY } from './local-lights';
 import { STEADY_SHAPE_KEY } from './shadow-casters';
@@ -384,6 +385,21 @@ function projectedModes(scope: Scope, nodeId: string, parameters: readonly Mater
   return out;
 }
 
+/** A public parameter's uniform reads the drawn object's own value: what a script set on it, else its authored override, else the default. */
+function readOverrides(u: N, p: { readonly key: string; readonly t: ValueType; readonly base: readonly number[]; readonly color: boolean }, overrideKey: string, reads: GraphReads | undefined): void {
+  u.onObjectUpdate((frame: { object: THREE.Object3D | null; material?: THREE.Material | null }) => {
+    const { object } = frame;
+    const okey = reads?.bank.tableOf(frame)?.overrideKey ?? overrideKey;
+    const all = object?.userData?.[OVERRIDES_KEY] as Record<string, Record<string, unknown>> | undefined;
+    // A value a script set on this object comes first (a colour arrives as linear [r, g, b]).
+    const o = runtimeEntry(object, okey, 'values', p.key) ?? all?.[okey]?.[p.key];
+    const vals = o === undefined ? p.base : p.color && typeof o === 'string' ? linearColor(o) : typeof o === 'number' ? [o] : Array.isArray(o) ? (o as number[]) : p.base;
+    if (p.t === 'float') return vals[0] ?? 0;
+    u.value.fromArray([vals[0] ?? 0, vals[1] ?? 0, vals[2] ?? 0, vals[3] ?? 0]);
+    return undefined;
+  });
+}
+
 /**
  * `trim`: the row table a layered material's mesh-UV layers keep their reads
  * inside (a trim material's own; a layered material's trim sheets'). Absent:
@@ -441,20 +457,7 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
       const base: number[] = p.type === 'color' ? linearColor(typeof p.default === 'string' ? p.default : '#ffffff') : typeof p.default === 'number' ? [p.default] : Array.isArray(p.default) ? [...(p.default as number[])] : [0];
       const value = t === 'float' ? (base[0] ?? 0) : t === 'vec2' ? new THREE.Vector2(base[0] ?? 0, base[1] ?? 0) : t === 'vec3' ? new THREE.Vector3(base[0] ?? 0, base[1] ?? 0, base[2] ?? 0) : new THREE.Vector4(base[0] ?? 0, base[1] ?? 0, base[2] ?? 0, base[3] ?? 0);
       const u = T.uniform(value as never);
-      if (env.overrideKey !== undefined && p.visibility !== 'private') {
-        const okey = env.overrideKey;
-        const isColor = p.type === 'color';
-        (u as N).onObjectUpdate(({ object }: { object: THREE.Object3D | null }) => {
-          const all = object?.userData?.[OVERRIDES_KEY] as Record<string, Record<string, unknown>> | undefined;
-          // A value a script set on this object comes first (a colour arrives as linear [r, g, b]).
-          const o = runtimeEntry(object, okey, 'values', key) ?? all?.[okey]?.[key];
-          const src: number[] | null = o === undefined ? null : isColor && typeof o === 'string' ? linearColor(o) : typeof o === 'number' ? [o] : Array.isArray(o) ? (o as number[]) : null;
-          const vals = src ?? base;
-          if (t === 'float') return vals[0] ?? 0;
-          (u as N).value.fromArray([vals[0] ?? 0, vals[1] ?? 0, vals[2] ?? 0, vals[3] ?? 0]);
-          return undefined;
-        });
-      }
+      if (env.overrideKey !== undefined && p.visibility !== 'private') readOverrides(u, { key, t, base, color: p.type === 'color' }, env.overrideKey, env.reads);
       // A per-layer setting on a surface that draws any number of layers: each slot reads its layer's own value.
       const extra = p.extraLayers ?? [];
       v = { t, n: t === 'vec4' && extra.length > 0 && env.surface?.perLayer !== undefined ? env.surface.perLayer(u, extra) : u };
@@ -463,6 +466,8 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
     return v;
   };
 
+  /** A texture read at a UV (through its bank's node when the compile may be shared). */
+  const textureAt = (t: THREE.Texture, uv: N): N => T.texture(env.reads?.bank.node(t) ?? t, uv);
   const texNode = (scope: Scope, nodeId: string, asset: string, sampler: SamplerLike): THREE.Texture | null => {
     if (asset === '') return null;
     textures.add(asset);
@@ -470,10 +475,12 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
     if (t === 'loading') {
       pending.add(asset);
       const s = env.standIn?.(asset, sampler) ?? null;
+      env.reads?.read(asset, sampler, s?.texture ?? t);
       if (s === null) return null;
       textures.add(s.assetId);
       return s.texture;
     }
+    env.reads?.read(asset, sampler, t ?? 'missing');
     if (t === null) {
       problem(scope, nodeId, 'error', `texture "${asset}" is not available`);
       return null;
@@ -643,7 +650,7 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
    * terrain), the layer is that slot's.
    */
   const sample = (t: THREE.Texture, uv: N, stage: Stage, layer?: N): N => {
-    let s = T.texture(t, uv);
+    let s = textureAt(t, uv);
     if (isArrayTexture(t)) {
       const last = Math.max(0, arrayLayers(t) - 1);
       const want = layer ?? T.float(0);
@@ -654,7 +661,7 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
   };
   /** A fragment read with its UV's screen derivatives given (a UV chosen per pixel keeps its mip level across the switch). */
   const sampleGrad = (t: THREE.Texture, uv: N, dx: N, dy: N, layer?: N): N => {
-    let s = T.texture(t, uv).grad(dx, dy);
+    let s = textureAt(t, uv).grad(dx, dy);
     if (isArrayTexture(t)) {
       const last = Math.max(0, arrayLayers(t) - 1);
       const want = layer ?? T.float(0);
@@ -1400,11 +1407,17 @@ export function graphNeedsPhysical(c: CompiledMaterialGraph): boolean {
 
 /** `position`, and under motion vectors the vertex's previous place moved by `previous` (object space) instead of by the steady offset. */
 function withPreviousOffset(position: N, previous: N): N {
-  return T.Fn((builder: unknown) => {
+  // One node a pair: materials that share their nodes share this one too.
+  const have = previousOffsets.get(previous);
+  if (have !== undefined) return have;
+  const node = T.Fn((builder: unknown) => {
     if (needsPreviousPlace(builder)) T.positionPrevious.assign(T.positionPrevious.add(previous));
     return position;
   })();
+  previousOffsets.set(previous, node);
+  return node;
 }
+const previousOffsets = new WeakMap<object, N>();
 
 /** A node material for a compiled graph (PBR → standard, or physical with specular; Unlit → basic, Custom-lit → `MeshCustomLitNodeMaterial`). */
 export function buildGraphMaterial(c: CompiledMaterialGraph, name: string): THREE.Material {
@@ -1412,6 +1425,7 @@ export function buildGraphMaterial(c: CompiledMaterialGraph, name: string): THRE
     c.surface === 'unlit' ? new MeshBasicNodeMaterial() : c.surface === 'customLit' ? new MeshCustomLitNodeMaterial() : graphNeedsPhysical(c) ? new MeshPhysicalNodeMaterial() : new MeshStandardNodeMaterial();
   applyGraphNodes(m, c);
   m.name = name;
+  carryGraphOnClone(m as unknown as THREE.Material);
   return m as unknown as THREE.Material;
 }
 

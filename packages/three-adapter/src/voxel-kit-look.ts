@@ -31,11 +31,12 @@ import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { KIT_MATERIAL_TEXTURE_SLOTS } from '@thirdlight/project-model';
 import { cameraRelative } from './camera-relative';
+import { carryGraphOnClone, drawThroughBank, GraphBank, textureShape } from './graph-share';
 import { TEXTURE_ASSET_KEY } from './resource-bytes';
 import { pieceWetLook, trimRunUv } from './voxel-trim-u';
 import type { N as AnyNode } from './effects-tsl';
 
-const { float, materialColor, materialNormal, materialRoughness, mix, normalView, positionView, texture, uniform, vec3 } = TSL;
+const { float, materialColor, materialNormal, materialReference, materialRoughness, mix, normalView, positionView, vec3 } = TSL;
 
 /** The parts of a GLB material a kit piece draws: its maps (null: none) and factors. */
 export interface VoxelKitLook {
@@ -144,50 +145,60 @@ export async function kitLookOfMaterial(m: VoxelKitMaterialLike, load: (assetId:
   return { look: textures.length === 0 && typeof p['color'] !== 'string' ? null : look, textures };
 }
 
-/**
- * The material a kit's pieces draw with: its look as a lit node material placed camera-relative; `trim`: every
- * map read at the world-anchored U of the pieces' run faces (the draw gives each instance its `pieceU`). Each
- * piece wears its cell's wetness as the voxel surface does: darker, smoother, its normal detail flatter.
- */
-export function kitLookMaterial(look: VoxelKitLook, trim: boolean): THREE.Material {
-  const m = new MeshStandardNodeMaterial({ color: look.color, roughness: look.roughness, metalness: look.metalness });
+/** The nodes of the looks that draw alike (by {@link lookShape}), and the bank they read each material's own textures and factors through. */
+interface KitLookNodes {
+  readonly bank: GraphBank;
+  readonly color: AnyNode;
+  readonly roughness: AnyNode;
+  readonly metalness: AnyNode | null;
+  readonly ao: AnyNode | null;
+  readonly emissive: AnyNode | null;
+  readonly normal: AnyNode | null;
+}
+
+/** A page's kit look nodes, by shape: a kit set has many looks and one shader, built once. */
+export type KitLookNodesCache = Map<string, KitLookNodes>;
+
+const glows = (look: VoxelKitLook): boolean => look.emissive.r > 0 || look.emissive.g > 0 || look.emissive.b > 0;
+
+/** What a look's shader is written from: which of its maps it has, which of them are one texture, whether it glows. */
+function lookShape(look: VoxelKitLook, trim: boolean): string {
+  const all = kitLookTextures(look);
+  const slots = [look.map, look.normalMap, look.roughnessMap, look.metalnessMap, look.aoMap].map((t) => (t === null ? -1 : all.indexOf(t)));
+  return `${trim}|${slots.join(',')}|${glows(look)}|${all.map(textureShape).join(';')}`;
+}
+
+/** A look's glow as the material's emission, masked by `mask` (the ORM's alpha where it has one); null when black. */
+function glowNode(bank: GraphBank, look: VoxelKitLook, mask: AnyNode | null): AnyNode | null {
+  if (!glows(look)) return null;
+  const e = bank.value('emissive', look.emissive);
+  return mask === null ? e : e.mul(mask);
+}
+
+function lookNodes(look: VoxelKitLook, trim: boolean): KitLookNodes {
+  const bank = new GraphBank();
+  // Every texture has its slot, in the order the materials' tables list them.
+  for (const t of kitLookTextures(look)) bank.node(t);
   const wet = pieceWetLook();
   if (!trim) {
-    if (look.map !== null) m.map = look.map;
-    if (look.normalMap !== null) {
-      m.normalMap = look.normalMap;
-      m.normalScale.copy(look.normalScale);
-    }
-    if (look.roughnessMap !== null) m.roughnessMap = look.roughnessMap;
-    if (look.metalnessMap !== null) m.metalnessMap = look.metalnessMap;
-    if (look.aoMap !== null) {
-      m.aoMap = look.aoMap;
-      m.aoMapIntensity = look.aoMapIntensity;
-    }
-    // The material's own colour, roughness and normal (its maps at the authored UV), as wetness changes them.
-    m.colorNode = materialColor.mul(wet.albedo);
-    m.roughnessNode = materialRoughness.mul(wet.roughness);
-    if (look.normalMap !== null) m.normalNode = mix(materialNormal, normalView, wet.flatten).normalize();
-    glow(m, look, look.roughnessMap === null ? null : (texture(look.roughnessMap).a as AnyNode));
-    return cameraRelative(m);
+    return {
+      bank,
+      // The material's own colour, roughness and normal (its maps at the authored UV), as wetness changes them.
+      color: materialColor.mul(wet.albedo),
+      roughness: materialRoughness.mul(wet.roughness),
+      metalness: null,
+      ao: null,
+      // The map three itself reads, by the same name: one binding.
+      emissive: glowNode(bank, look, look.roughnessMap === null ? null : (materialReference('roughnessMap', 'texture') as unknown as AnyNode).a),
+      normal: look.normalMap === null ? null : mix(materialNormal, normalView, wet.flatten).normalize(),
+    };
   }
   const st = trimRunUv();
-  // The maps stay on the material for whoever reads which textures it draws; the nodes are what sample them.
-  if (look.map !== null) m.map = look.map;
-  m.colorNode = (look.map !== null ? texture(look.map, st).mul(uniform(look.color)) : uniform(look.color)).mul(wet.albedo);
-  if (look.roughnessMap !== null) m.roughnessMap = look.roughnessMap;
-  m.roughnessNode = (look.roughnessMap !== null ? texture(look.roughnessMap, st).g.mul(look.roughness) : float(look.roughness)).mul(wet.roughness);
-  if (look.metalnessMap !== null) {
-    m.metalnessMap = look.metalnessMap;
-    m.metalnessNode = texture(look.metalnessMap, st).b.mul(look.metalness);
-  }
-  if (look.aoMap !== null) {
-    m.aoMap = look.aoMap;
-    m.aoNode = float(1).add(texture(look.aoMap, st).r.sub(1).mul(look.aoMapIntensity));
-  }
-  glow(m, look, look.roughnessMap === null ? null : (texture(look.roughnessMap, st).a as AnyNode));
+  const read = (t: THREE.Texture): AnyNode => bank.node(t).sample(st);
+  const color = bank.value('color', look.color);
+  const roughness = bank.value('roughness', look.roughness);
+  let normal: AnyNode | null = null;
   if (look.normalMap !== null) {
-    m.normalMap = look.normalMap;
     // The tangent frame from the run U's screen derivatives (three's frame for a mesh without tangents, read from
     // the U the maps are sampled at, not the authored one).
     const q0 = positionView.dFdx();
@@ -201,16 +212,53 @@ export function kitLookMaterial(look: VoxelKitLook, trim: boolean): THREE.Materi
     const b = q1perp.mul(st0.y).add(q0perp.mul(st1.y));
     const det = t.dot(t).max(b.dot(b));
     const scale = det.equal(0).select(float(0), det.inverseSqrt());
-    const tex = texture(look.normalMap, st).xyz.mul(2).sub(1);
-    const tn = vec3(tex.x.mul(look.normalScale.x), tex.y.mul(look.normalScale.y), tex.z);
-    m.normalNode = mix(t.mul(scale).mul(tn.x).add(b.mul(scale).mul(tn.y)).add(n.mul(tn.z)).normalize(), n, wet.flatten).normalize();
+    const tex = read(look.normalMap).xyz.mul(2).sub(1);
+    const strength = bank.value('normalScale', look.normalScale);
+    const tn = vec3(tex.x.mul(strength.x), tex.y.mul(strength.y), tex.z);
+    normal = mix(t.mul(scale).mul(tn.x).add(b.mul(scale).mul(tn.y)).add(n.mul(tn.z)).normalize(), n, wet.flatten).normalize();
   }
-  return cameraRelative(m);
+  return {
+    bank,
+    color: (look.map !== null ? read(look.map).mul(color) : color).mul(wet.albedo),
+    roughness: (look.roughnessMap !== null ? read(look.roughnessMap).g.mul(roughness) : roughness).mul(wet.roughness),
+    metalness: look.metalnessMap !== null ? read(look.metalnessMap).b.mul(bank.value('metalness', look.metalness)) : null,
+    ao: look.aoMap !== null ? float(1).add(read(look.aoMap).r.sub(1).mul(bank.value('aoMapIntensity', look.aoMapIntensity))) : null,
+    emissive: glowNode(bank, look, look.roughnessMap === null ? null : read(look.roughnessMap).a),
+    normal,
+  };
 }
 
-/** A look's glow as the material's emission, masked by `mask` (the ORM's alpha where it has one); none when black. */
-function glow(m: MeshStandardNodeMaterial, look: VoxelKitLook, mask: AnyNode | null): void {
-  if (look.emissive.r <= 0 && look.emissive.g <= 0 && look.emissive.b <= 0) return;
-  const e = uniform(look.emissive);
-  m.emissiveNode = mask === null ? e : (e.mul(mask) as unknown as typeof e);
+/**
+ * The material a kit's pieces draw with: its look as a lit node material placed camera-relative; `trim`: every
+ * map read at the world-anchored U of the pieces' run faces (the draw gives each instance its `pieceU`). Each
+ * piece wears its cell's wetness as the voxel surface does: darker, smoother, its normal detail flatter. Looks
+ * drawn through one `cache` share their programs.
+ */
+export function kitLookMaterial(look: VoxelKitLook, trim: boolean, cache: KitLookNodesCache = new Map()): THREE.Material {
+  const m = new MeshStandardNodeMaterial({ color: look.color, roughness: look.roughness, metalness: look.metalness });
+  // The maps stay on a trim look's material for whoever reads which textures it draws; the nodes are what sample them.
+  if (look.map !== null) m.map = look.map;
+  if (look.normalMap !== null) {
+    m.normalMap = look.normalMap;
+    if (!trim) m.normalScale.copy(look.normalScale);
+  }
+  if (look.roughnessMap !== null) m.roughnessMap = look.roughnessMap;
+  if (look.metalnessMap !== null) m.metalnessMap = look.metalnessMap;
+  if (look.aoMap !== null) {
+    m.aoMap = look.aoMap;
+    if (!trim) m.aoMapIntensity = look.aoMapIntensity;
+  }
+  const shape = lookShape(look, trim);
+  let nodes = cache.get(shape);
+  if (nodes === undefined) cache.set(shape, (nodes = lookNodes(look, trim)));
+  m.colorNode = nodes.color;
+  m.roughnessNode = nodes.roughness;
+  if (nodes.metalness !== null) m.metalnessNode = nodes.metalness;
+  if (nodes.ao !== null) m.aoNode = nodes.ao;
+  if (nodes.emissive !== null) m.emissiveNode = nodes.emissive;
+  if (nodes.normal !== null) m.normalNode = nodes.normal;
+  const { color, roughness, metalness, normalScale, aoMapIntensity, emissive } = look;
+  drawThroughBank(m, nodes.bank, kitLookTextures(look), { color, roughness, metalness, normalScale, aoMapIntensity, emissive });
+  carryGraphOnClone(m);
+  return cameraRelative(m);
 }

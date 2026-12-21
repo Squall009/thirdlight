@@ -6,6 +6,7 @@
 
 import type * as THREE from 'three';
 
+import type { GraphReads } from './graph-share';
 import type { DecalDraw } from './mesh-decals';
 import type { LocalLightMode, TrimSheet } from '@thirdlight/project-model';
 
@@ -95,6 +96,8 @@ export interface GraphCompileEnv {
    * absent = parameters are plain uniforms.
    */
   readonly overrideKey?: string;
+  /** The compile may be shared with materials reading other textures (graph-share.ts): its texture reads go through here. */
+  readonly reads?: GraphReads;
   /** A surface that makes its own vertices (a terrain): its inputs stand in for the mesh's attributes. */
   readonly surface?: GraphSurface;
   /** A fluid's draw (the fluid shader's terms): what the graph's `fluid` node reads. Absent: it reads zeros. */

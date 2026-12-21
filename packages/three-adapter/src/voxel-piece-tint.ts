@@ -32,12 +32,18 @@ const { bool, cameraPosition, int, materialColor, positionWorld, select, uniform
 /** The pieces' end while no world's is known: far past any ring, so nothing thins. */
 export const NO_PIECES_END_M = 1e9;
 
+/** A mask that keeps every pixel. */
+const WHOLE: N = bool(true);
+
 /** A surface's tinted copies of piece materials. */
 export class VoxelPieceTint {
   private readonly made = new Map<THREE.Material, THREE.Material>();
   /** Where the pieces end (metres from the eye across the ground) and the share of it they thin over. */
   private readonly endM: N = uniform(NO_PIECES_END_M);
   private readonly share: N = uniform(0);
+  private readonly keep: N = ditherKeep(piecesGone(this.endM, this.share));
+  /** Tinted colours by the colour node tinted: materials that share their nodes share their copies' too, and so a program. */
+  private readonly colours = new Map<N, N>();
   private version = 0;
   private readonly fixedTracker: FixedNodesTracker;
 
@@ -78,10 +84,31 @@ export class VoxelPieceTint {
   of(m: THREE.Material): THREE.Material {
     let t = this.made.get(m);
     if (t === undefined) {
-      t = tinted(m, this.colour, ditherKeep(piecesGone(this.endM, this.share)));
+      t = this.tinted(m);
       if (t !== m) markFixedNodes(t, this.fixedTracker);
       this.made.set(m, t);
     }
+    return t;
+  }
+
+  private tinted(m: THREE.Material): THREE.Material {
+    const own = m as THREE.NodeMaterial;
+    if (own.isNodeMaterial !== true) return m;
+    const t = own.clone();
+    // A shadow pass draws with its own mask: the material's own (or none), never the eye's distance.
+    const shadow = t as { maskNode?: N; maskShadowNode?: N };
+    if (shadow.maskShadowNode === null || shadow.maskShadowNode === undefined) shadow.maskShadowNode = shadow.maskNode ?? WHOLE;
+    andMask(t, this.keep);
+    const base = (own.colorNode as N | null) ?? materialColor;
+    let colour = this.colours.get(base);
+    if (colour === undefined) {
+      const id = pieceMaterialOf();
+      // Material 0 (no cell material: a geometry drawn without copies) keeps the piece's own colour.
+      colour = base.mul(select(id.greaterThan(0.5), this.colour(int(id)), vec3(1)));
+      this.colours.set(base, colour);
+    }
+    t.colorNode = colour;
+    t.name = `${own.name === '' ? 'kit piece' : own.name} (cell tint)`;
     return t;
   }
 
@@ -93,6 +120,7 @@ export class VoxelPieceTint {
   dispose(): void {
     for (const [m, t] of this.made) if (t !== m) t.dispose();
     this.made.clear();
+    this.colours.clear();
   }
 }
 
@@ -100,20 +128,4 @@ export class VoxelPieceTint {
 export function piecesGone(endM: N, share: N): N {
   const across = positionWorld.xz.sub(cameraPosition.xz).length();
   return endBandGone(TSL_SCALAR_OPS, across, endM, share);
-}
-
-function tinted(m: THREE.Material, colour: (m: N) => N, keep: N): THREE.Material {
-  const own = m as THREE.NodeMaterial;
-  if (own.isNodeMaterial !== true) return m;
-  const t = own.clone();
-  // A shadow pass draws with its own mask: the material's own (or none), never the eye's distance.
-  const shadow = t as { maskNode?: N; maskShadowNode?: N };
-  if (shadow.maskShadowNode === null || shadow.maskShadowNode === undefined) shadow.maskShadowNode = shadow.maskNode ?? bool(true);
-  andMask(t, keep);
-  const id = pieceMaterialOf();
-  // Material 0 (no cell material: a geometry drawn without copies) keeps the piece's own colour.
-  const tint = select(id.greaterThan(0.5), colour(int(id)), vec3(1));
-  t.colorNode = ((own.colorNode as N | null) ?? materialColor).mul(tint);
-  t.name = `${own.name === '' ? 'kit piece' : own.name} (cell tint)`;
-  return t;
 }

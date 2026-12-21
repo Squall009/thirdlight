@@ -72,7 +72,7 @@ import { underHelperNode } from './pieces';
 import { mergeLayout, mergeWorldGeometry } from './static-merge';
 import type { GlbLoaderPort } from './visual';
 import { drawGlyphs, trimDebugTexture } from './voxel-trim-debug-texture';
-import { kitLookMaterial, kitLookOf, kitLookOfMaterial, kitMaterialKey, type VoxelKitLook, type VoxelKitMaterialLike } from './voxel-kit-look';
+import { kitLookMaterial, kitLookOf, kitLookOfMaterial, kitMaterialKey, type KitLookNodesCache, type VoxelKitLook, type VoxelKitMaterialLike } from './voxel-kit-look';
 import { TEXTURE_ASSET_KEY } from './resource-bytes';
 import { pieceWetLook, trimMaterial, trimRunGeometry, trimUPerMetre } from './voxel-trim-u';
 import { materialColor } from 'three/tsl';
@@ -277,6 +277,8 @@ export class VoxelKitMeshes {
   readonly debug: boolean;
   /** Parsed GLBs whose materials' textures pieces draw with (released on dispose). */
   private readonly held: { dispose(): void }[] = [];
+  /** The nodes the look materials share. */
+  private readonly lookNodes: KitLookNodesCache = new Map();
   /** Draw materials made from a kit look, by look and whether it reads the trim U. */
   private readonly lookMaterials = new Map<VoxelKitLook, THREE.Material[]>();
   private readonly meshes = new Map<string, MeshState>();
@@ -469,7 +471,7 @@ export class VoxelKitMeshes {
         let made = this.lookMaterials.get(look);
         if (made === undefined) this.lookMaterials.set(look, (made = []));
         const k = layout !== undefined ? 1 : 0;
-        return (made[k] ??= kitLookMaterial(look, layout !== undefined));
+        return (made[k] ??= kitLookMaterial(look, layout !== undefined, this.lookNodes));
       }
       const key = `tint:${tint}`;
       let plain = this.materials.get(key);

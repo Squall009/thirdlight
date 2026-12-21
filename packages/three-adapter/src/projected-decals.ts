@@ -162,15 +162,10 @@ export class ProjectedDecals {
   readonly origin = new THREE.Vector4();
   readonly invCell = new THREE.Vector4();
   readonly layout = new THREE.Vector4(0, 1, 0, 0);
-  /**
-   * Counts the swaps of a bound texture (pages arrived, data grown) and of
-   * what the programs blend. It is part of the variants' program key: three's
-   * WebGL 2 backend binds a texture node's new texture only for a new program
-   * state.
-   */
-  generation = 0;
-  /** The channels the decals change, the page sets they read ({@link DECAL_CHANNEL_BITS}) and the layer test; all of them until the host says. */
+  /** The channels the decals change, the page sets they read ({@link DECAL_CHANNEL_BITS}) and the layer test; all of them until the host says ({@link setUses}). */
   uses = DECAL_USES_ALL;
+  /** Whether the host has said what the decals change. */
+  private said = false;
   /** Draws that wore a decal variant since the host last read it (every pass). */
   draws = 0;
   /** Draws of the scene's own passes (no override material) since the host last read, decal variant or not, and the draws the last frame that had any wore. */
@@ -216,22 +211,23 @@ export class ProjectedDecals {
     const next = t ?? this.placeholder;
     if (this.pages === next) return;
     this.pages = next;
-    this.generation += 1;
     if (this.nodes !== null) this.nodes.pages.value = next;
   }
 
-  /** What the programs blend: a change is a new generation (the variants' programs blend other channels). */
+  /**
+   * What the programs blend. Once said it only grows: every lit material in reach builds a program for what is
+   * blended (some 70 ms each, a second and more in a city), so a mark that comes and goes must not build them again
+   * both times. A channel nothing marks any more costs its pixels little: its reads sit behind the decal's own test.
+   */
   setUses(uses: number): void {
-    if (uses === this.uses) return;
-    this.uses = uses;
-    this.generation += 1;
+    this.uses = this.said ? this.uses | uses : uses;
+    this.said = true;
   }
 
   /** Swap in a new data buffer (grown); the nodes follow. */
   setData(data: THREE.StorageBufferAttribute): void {
     if (data === this.data) return;
     this.data = data;
-    this.generation += 1;
     if (this.nodes !== null) this.nodes.data.value = data;
   }
 
@@ -516,17 +512,18 @@ export function projectedDecalsOf(scene: THREE.Object3D): ProjectedDecals | null
 /** The own property of a decal variant holding the decals it blends. */
 const VARIANT_DECALS = 'tlProjectedDecals';
 
-/** Each material's decal variants by decals, made for one generation of their textures. */
+/** Each material's decal variants by decals, made for what the decals blend. */
 const variants = new MaterialVariants();
 
 /**
- * The variant of `material` that blends `decals` in (made once per
- * generation of the decals' textures; the one it replaces is disposed, so
- * three lets go of its render objects; `material-variant.ts`), its values
+ * The variant of `material` that blends `decals` in (made once for
+ * what they blend; the one it replaces is disposed, so three lets go of its
+ * render objects; `material-variant.ts`). The decals' pages and data are
+ * swapped in the nodes it reads, so they build nothing. Its values are
  * copied from the material once per render call `call` (-1: now).
  */
 export function decalVariant(material: THREE.Material, decals: ProjectedDecals, call = -1): THREE.Material {
-  return variants.find(material, decals.id, decals.generation, call) ?? variants.make(material, decals.id, decals.generation, { [VARIANT_DECALS]: decals, [NO_FIXED_NODES_KEY]: true }, `|tlDecals=${decals.id}:${decals.generation}`, call);
+  return variants.find(material, decals.id, decals.uses, call) ?? variants.make(material, decals.id, decals.uses, { [VARIANT_DECALS]: decals, [NO_FIXED_NODES_KEY]: true }, `|tlDecals=${decals.id}:${decals.uses}`, call);
 }
 
 /**

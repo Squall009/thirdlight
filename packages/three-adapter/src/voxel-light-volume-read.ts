@@ -51,6 +51,11 @@ export class VoxelVolumeLight extends THREE.Light {
   }
 }
 
+/** Whether `o` is a voxel light volume's light that the scene's lit draws read. */
+export function readVolumeLight(o: THREE.Object3D): boolean {
+  return (o as Partial<VoxelVolumeLight>).isVoxelLightVolume === true && (o as VoxelVolumeLight).read;
+}
+
 /** The light node of {@link VoxelVolumeLight}: the surfaces' read, built after every light the volume does not hold. */
 class VoxelVolumeLightNode extends (THREE.Node as unknown as new () => { updateType: string; [k: string]: unknown }) {
   static get type(): string {

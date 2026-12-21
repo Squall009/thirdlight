@@ -216,6 +216,12 @@ export class SurfaceCacheHost {
   /** The placement being made, a share of each frame (the frame arbiter's `probePlace` slice: a large scene's takes tens of ms), and its key. */
   private probeJob: { key: string; steps: Steps<boolean> } | null = null;
   private placeFrameMs = 0;
+  /**
+   * Whether something else gives every draw the light the probes would (asked when they would be placed): a voxel
+   * world's light volume. Its map can be a city of thousands of static models, whose probes would take the page
+   * minutes of updates to light and never be seen.
+   */
+  probesReplaced: () => boolean = () => false;
 
   /** `relightMs`: the GPU time a frame may spend lighting stale texels (0: none, the saved light is drawn). */
   constructor(private readonly deps: SurfaceCacheHostDeps, budgetBytes: number, private relightMs = 0) {
@@ -488,9 +494,18 @@ export class SurfaceCacheHost {
    * The probes: bricks where the static scene's surfaces are
    * (`probe-geometry.ts`: models). Placed again when a surface came, went
    * or changed, at most
-   * every `PROBE_PLACE_MS` (a scene streaming in).
+   * every `PROBE_PLACE_MS` (a scene streaming in); none while something else
+   * gives their light (`probesReplaced`).
    */
   private placeProbes(now = performance.now()): void {
+    if (this.probesReplaced()) {
+      // Placed before what replaces them came: let go (their tiles' memory, their updates' GPU time).
+      this.probeJob = null;
+      this.probesWaiting = null;
+      this.probesPlacedKey = '';
+      if (this.probes.count > 0) this.probes.place(null);
+      return;
+    }
     const key = `${this.readyVersion}`;
     const placement = { key, geometry: () => this.probeGeometry() };
     if (this.probeJob !== null) return;

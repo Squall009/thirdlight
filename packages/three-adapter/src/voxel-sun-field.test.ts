@@ -11,10 +11,15 @@
  *   are marched again, and it holds the same tops as a field that never travelled.
  */
 import * as THREE from 'three/webgpu';
+import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import { DISTANCE_BRICK_INSIDE, SkyColumns, STREAM_DETAIL_SPEED, STREAM_STOPPED_MS, type FarBricks } from '@thirdlight/voxel';
 
-import { SunField, type SunFieldRenderer } from './voxel-sun-field';
+import type { N } from './effects-tsl';
+import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
+import { registerSunField, SunField, sunFieldCover, SunFieldLight, type SunFieldRenderer } from './voxel-sun-field';
+
+const { Fn, normalWorldGeometry, positionWorld, vec3 } = TSL as N;
 
 const EDGE = 32;
 const VOXEL_M = 0.5;
@@ -140,5 +145,35 @@ describe('the sun field a frame', () => {
     expect(differ).toBe(0);
     expect(f.probe([x + 3, 30, 7]).near).toBe(g.probe([x + 3, 30, 7]).near);
     expect(f.near.topAt(x + 3, 7)).toBeGreaterThan(19);
+  });
+});
+
+describe('the roof read in a program', () => {
+  it('takes no slope between pixels in the vertex stage of a flat-shaded draw (a model without normals)', () => {
+    registerSunField();
+    const errorsOf = (flatShading: boolean): string => {
+      const scene = litScene();
+      scene.add(new SunFieldLight(new SunField(EDGE, VOXEL_M, () => [])));
+      const material = new THREE.MeshStandardNodeMaterial({ flatShading });
+      let read = false;
+      material.colorNode = Fn((builder: unknown) => {
+        const cover = sunFieldCover(builder, positionWorld, normalWorldGeometry, 64);
+        read = cover !== null;
+        return vec3(cover ?? 0);
+      })();
+      const logged: string[] = [];
+      const error = console.error;
+      console.error = (...a: unknown[]) => void logged.push(String(a[0]));
+      try {
+        const wgsl = wgslOf(wgslRenderer(), scene, new THREE.Mesh(new THREE.BoxGeometry(), material));
+        expect(wgsl).toContain('tlSunCovered');
+      } finally {
+        console.error = error;
+      }
+      expect(read).toBe(true);
+      return logged.join('\n');
+    };
+    expect(errorsOf(false)).toBe('');
+    expect(errorsOf(true)).toBe('');
   });
 });

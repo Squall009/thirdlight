@@ -8,6 +8,7 @@
  * draw that material's texture set. The programs build on both backends.
  */
 import * as THREE from 'three';
+import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import { DRAFT_TRIM_LAYOUT } from '@thirdlight/project-model';
 
@@ -16,7 +17,9 @@ import { TEXTURE_ASSET_KEY } from './resource-bytes';
 import { buildGlb } from './test-glb';
 import { fragmentWgslOf, glslRenderer, litScene, wgslRenderer } from './test-wgsl';
 import { worldPieceTable } from '@thirdlight/voxel';
-import { kitLookMaterial, kitLookOfMaterial, kitMaterialKey } from './voxel-kit-look';
+import { programRenderer } from './test-programs';
+import { kitLookMaterial, kitLookOfMaterial, kitMaterialKey, type KitLookNodesCache } from './voxel-kit-look';
+import { VoxelPieceTint } from './voxel-piece-tint';
 import { VoxelKitMeshes, type VoxelKitBytes, type VoxelKitDraw, type VoxelKitRecordLike } from './voxel-kit-pieces';
 import { PieceDraw } from './voxel-piece-draw';
 import { trimRunGeometry } from './voxel-trim-u';
@@ -175,5 +178,29 @@ describe("kit pieces wear their kit's texture set", () => {
       const textures = (w: string): number => (w.match(/\bvar\s+\w+\s*:\s*texture_/g) ?? []).length;
       expect(textures(wgsl), `trim ${trim}`).toBe(textures(none));
     }
+  });
+
+  it('looks that differ in textures and factors draw through one program, each its own, tinted or not', async () => {
+    const programOf = await programRenderer();
+    const cache: KitLookNodesCache = new Map();
+    const named = (name: string): THREE.Texture => Object.assign(sheet(), { name });
+    const lookOf = async (id: string, color: string) =>
+      (await kitLookOfMaterial({ materialId: id, textures: { map: `${id}-c`, normalMap: `${id}-n`, ormMap: `${id}-o` }, params: { color, roughness: 0.5 } }, async (t) => named(t))).look!;
+    const looks = [await lookOf('a', '#ff0000'), await lookOf('b', '#00ff00')];
+    const tint = new VoxelPieceTint(() => TSL.vec3(1));
+    for (const trim of [false, true]) {
+      const materials = looks.map((l) => kitLookMaterial(l, trim, cache));
+      for (const set of [materials, materials.map((m) => tint.of(m))]) {
+        const drawn = set.map((m) => programOf(new THREE.Mesh(trim ? trimRunGeometry(new THREE.BoxGeometry(), DRAFT_TRIM_LAYOUT) : new THREE.BoxGeometry(), m)));
+        expect(drawn[1]!.state, `trim ${trim}`).toBe(drawn[0]!.state);
+        if (!trim) continue;
+        const own = drawn.map((d) => d.textures.filter((t) => /^.-/.test(t)).sort());
+        expect(own).toEqual([['a-c', 'a-n', 'a-o'], ['b-c', 'b-n', 'b-o']]);
+      }
+    }
+    expect(cache.size).toBe(2);
+    const plain = await kitLookOfMaterial({ materialId: 'c', textures: { map: 'c-c' }, params: {} }, async (t) => named(t));
+    kitLookMaterial(plain.look!, true, cache);
+    expect(cache.size).toBe(3);
   });
 });

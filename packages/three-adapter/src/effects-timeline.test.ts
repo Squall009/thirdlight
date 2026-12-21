@@ -121,7 +121,7 @@ describe('effect timeline (CPU executor)', () => {
     const group = scene.children.find((o) => o.name === 'effect stream');
     expect(group).toBeDefined();
     const mesh = group!.children[0] as THREE.Mesh;
-    expect(mesh.count).toBe(40);
+    expect((mesh.geometry as THREE.InstancedBufferGeometry).instanceCount).toBe(40);
     tl.dispose();
     expect(scene.children.find((o) => o.name === 'effect stream')).toBeUndefined();
   });

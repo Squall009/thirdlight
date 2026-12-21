@@ -130,8 +130,8 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     expect(d.unknownEffects).toEqual(['nope']);
     expect(d.instances).toEqual([{ effectId: 'fountain', executor: 'cpu', particles: 60, systems: [{ systemId: 's', executor: 'cpu' }] }]);
     // Drawn: one billboard mesh, 60 instances.
-    const mesh = scene.getObjectByName('effect fountain')!.children[0] as THREE.Mesh & { count: number };
-    expect(mesh.count).toBe(60);
+    const mesh = scene.getObjectByName('effect fountain')!.children[0] as THREE.Mesh;
+    expect((mesh.geometry as THREE.InstancedBufferGeometry).instanceCount).toBe(60);
     // Stop: spawning ends, the particles finish (1 s lifetime), the play ends.
     p.request({ op: 'stop', effectId: '', handle: 1, entityId: null, position: [0, 0, 0], params: null, source: 'script' }, () => undefined);
     for (let k = 0; k < 45; k++) p.update(1 / 30, cam);
