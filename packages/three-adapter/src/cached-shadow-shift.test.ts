@@ -1059,6 +1059,25 @@ describe('CachedShadowNode budgeted deferral and multi-frame slicing', () => {
       expect(priv.staticNode.shadowMap).not.toBe(liveA);
       expect(priv.underlay.source.value).toBe(priv.staticNode.shadowMap.depthTexture);
 
+      // Next frame stays idle even if a caster was seen as missed while the previous map was still live.
+      const dynPriv = s.node as unknown as { dynamicNode: { missed: boolean; underlay: THREE.Mesh | null }; staticNode: { drawn: number } };
+      dynPriv.dynamicNode.missed = true;
+      const turnedMid = turned.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(1)).normalize();
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      s.frame(new THREE.Vector3(0, 0, 0), turnedMid);
+      expect(dynPriv.staticNode.drawn).toBeGreaterThan(0);
+      expect(dynPriv.dynamicNode.underlay).not.toBeNull();
+      dynPriv.dynamicNode.missed = true;
+      for (let i = 0; i < 3; i += 1) {
+        frameArbiter.beginFrame(performance.now(), 1000 / 60);
+        s.frame(new THREE.Vector3(0, 0, 0), turnedMid);
+        expect(dynPriv.dynamicNode.underlay).not.toBeNull();
+      }
+      const afterMid = s.node.diagnostics();
+      expect(afterMid.staticTotal).toBe(dDone.staticTotal + 1);
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      expect(s.frame(new THREE.Vector3(0, 0, 0), turnedMid).staticTotal).toBe(afterMid.staticTotal);
+
       // Start another sliced whole redraw, then abort via resize() mid-flight.
       const liveB = priv.staticNode.shadowMap;
       const turned2 = turned.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(1)).normalize();
@@ -1069,7 +1088,7 @@ describe('CachedShadowNode budgeted deferral and multi-frame slicing', () => {
       // After resize, lastPlacement is invalid so the next frame draws immediately whole.
       frameArbiter.beginFrame(performance.now(), 1000 / 60);
       const dResized = s.frame(new THREE.Vector3(0, 0, 0), turned2);
-      expect(dResized.staticTotal).toBe(dDone.staticTotal + 1);
+      expect(dResized.staticTotal).toBe(afterMid.staticTotal + 1);
     } finally {
       frameArbiter.endFrame();
       frameArbiter.setInterval(null);

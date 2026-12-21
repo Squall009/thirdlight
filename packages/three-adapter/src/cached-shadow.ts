@@ -653,28 +653,32 @@ class PassShadowNode extends ShadowNodeBase {
 
   renderSliceIntoSpare(frame: unknown, job: StaticSliceJob): number {
     const live = this.shadowMap!;
+    const liveDrawn = this.drawn;
     const spare = this.ensureSpareTarget();
     this.shadowMap = spare;
     this.spareTarget = live;
     if (job.kind === 'whole') this.activeDrawnWith = this.spareDrawnWith;
     else this.pendingShiftCasters ??= [];
     this.drawn = 0;
+    let sliceDrawn = 0;
     const span = STATIC_MAP_SPAN;
     threadProfiler.begin(span);
     const at = frameParts.on ? performance.now() : 0;
     this.activeSliceJob = job;
     try {
       this.updateShadow(frame);
+      sliceDrawn = this.drawn;
     } finally {
       this.activeSliceJob = null;
       this.activeDrawnWith = null;
       this.mergedDraws = null;
       this.shadowMap = live;
       this.spareTarget = spare;
+      this.drawn = liveDrawn;
       threadProfiler.end(span);
       if (frameParts.on) frameParts.nested(performance.now() - at);
     }
-    return this.drawn;
+    return sliceDrawn;
   }
 
   commitWholeSpare(drawnCount: number): DrawnCasters {
@@ -1531,6 +1535,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.pendingSlice = null;
     this.lastStaticMs = pending.elapsedMs;
     this.deferCount = 0;
+    d.missed = false;
     if (pending.kind === 'shift') {
       const plan = pending.shiftPlan!;
       s.commitShiftSpare(pending.prevDrawn, pending.drawnTotal);
