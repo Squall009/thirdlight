@@ -181,3 +181,31 @@ A replacement shell alone cannot update this code. Re-export the game.
   - An impostor pipeline vertex-output limit error (`>16` varyings) appears on `before-latest`, `after-pre-w25`, and `after-latest` (not `before-shipped`) — a separate engine regression between Dec 19 and `main`.
   - Icicle `medium` logs 4 TSL warnings (`'dFdx'/'dFdy' is not supported in the vertex stage`).
 - **Unverified on target hardware:** Windows RTX 5090 `high` @ 120 Hz and D3D12 W24 (`D880`) remain unverified on target hardware.
+
+## Startup clawback, budgeted hitches & impostor fix (`fc50a6374`–`fb4706852`, `10.0.30.111`, Intel Iris Xe, 1280×720)
+
+- **Root causes fixed:**
+  - `usesSockets` in `packages/exporter/src/content-closure.ts` matched bare `/\bsockets\b/`, triggering on item/UI socket text and bundling **674.44 MiB (533 files)** of unused `rigs` into the catalog root. Tightening to real socket API usage dropped `top-reborn@r53510` catalog root files from **554 → 21 (680.33 → 5.88 MiB, `rigs: 0`)** and export size from **1.9 GB → 1.3 GB**.
+  - Added live remaining-frame-time tracking on `FrameArbiter` (`beginFrame` / `endFrame` / `remainingMs` / `availableSliceMs`) plus a new `'instanceAttach'` slice; capped `pageSliceMs` (voxel uploads) by remaining frame headroom; queued post-startup instance-set attachments via `InstanceSetAttachQueue` (`budgetedSetAttach: true`, draining immediately before the first present and within available frame time after).
+  - Added headroom-gated deferral of change-only static shadow redraws (up to 4 frames), `alignUnderlay` anchored to `lastPlacement`, 4-frame sliced whole static shadow redraws and 2-frame diagonal shift splits into `spareTarget` with atomic swap (`6ebfb0e1e` cleared stale `missed` on slice commit and restored live caster count across empty slices; `fb4706852` aligned `reach` with `worldBoxOf` and padded whole-slice Z bounds).
+  - Packed impostor vertex outputs from 7 varyings → 5 (`<= 16` WebGPU location limit), eliminating all impostor pipeline errors (`renderPipeline_impostor`).
+- **`garner@r4058` 5-route `perf-loop` (`hitch-v3-low-60hz` vs `iter16b-verify`, `low` @ 60 Hz, `0` errors):**
+  - Cold start: `firstFrameMs` **1,909.6 ms**, `firstVoxelsMs` **1,135 ms**, `lastChangeMs` **4,892 ms**, `settledMs` **8,932 ms**, `afterFirstFrame` >100 ms **0**, `gpuPasses` **4.97 ms**.
+  - `town-walk`: `p50/p99` `16.7 / 16.8 ms` (was `16.7 / 33.4`), `over` `564 → 9`, `capOver` `3,016 → 282`, `ownMean` `26.33 → 12.72 ms`.
+  - `town-turn`: `p50/p99` `16.7 / 16.8 ms` (was `16.7 / 33.4`), `over` `284 → 2`, `capOver` `1,684 → 33`, `ownMean` `27.60 → 12.06 ms`.
+  - `town-strafe`: `p50/p99` `16.7 / 16.8 ms` (was `16.7 / 50.0`), `over` `247 → 5`, `capOver` `676 → 198`, `ownMean` `31.46 → 15.17 ms`.
+  - `edge-walk`: `p50/p99` `16.7 / 16.8 ms`, `over` `53 → 3`, `capOver` `958 → 32`, `ownMean` `14.19 → 8.66 ms`.
+  - `town-again`: `p50/p99` `16.7 / 16.8 ms` (was `16.7 / 33.4`), `over` `623 → 5`, `capOver` `3,052 → 307`, `ownMean` `27.03 → 12.81 ms`.
+  - Static shadows: `missed` `38` total (vs `28` prior baseline; `0` new misses in `town-turn`, `1` in `edge-walk`), `shift` `135 / 175` (77%). `staticShift=check` (`hitch-v1-shift-check`, `medium` @ 30 Hz, `town-walk`): `before 0/0`, `after 132/70` (exact match with prior baseline).
+- **`garner@r4058` 5-route `perf-loop` (`hitch-v3-med-30hz` vs `p2-iter5-worker-hotpaths`, `medium` @ 30 Hz, `0` errors):**
+  - `p50/p99` `33.3 / 33.4–33.5 ms` on all 5 routes; `over` `2 / 1 / 1 / 2 / 2` (down from `3 / 1 / 1 / 2 / 3`); `capOver` `4 / 2 / 3 / 5 / 3` (only 1 static-shadow frame over budget across all 5 routes); `staticTotal` `270` (vs `275`), `missed` `19` (vs `20`); `ownMean` `10.32–17.71 ms`; `Flush>16 = 0` on 3/5 routes (`Flush>cap = 0` on all 5).
+- **`top-reborn@r53510` offline comparison (`after-latest` → `after-v2`):**
+  - `scene-garner` `low` 60 Hz: `firstFrame` `8,298 → 3,122 ms` (−62.4%), heap `390/382 → 102/153 MiB` (−73.8% start), `ownMean` `7.02 → 6.62 ms`, `overCap` `0`, `fl16`/`gc4` `0/0`, `consoleErr` `1 → 0`.
+  - `scene-garner` `medium` 30 Hz: `firstFrame` `9,823 → 4,702 ms` (−52.1%), heap `693/723 → 251/302 MiB` (−63.8% start), `consoleErr` `1 → 0` (`overCap` `2`, `gc4` `6` in sample window).
+  - `scene-chars-bench` `low` / `medium`: `firstFrame` `7,662 → 1,823 ms` / `7,438 → 1,816 ms`, heap `405 → 109 MiB` / `417 → 88 MiB`, `overCap` `0`, `fl16`/`gc4` `0/0`, `consoleErr` `0`.
+  - `scene-gal-mob-1` / `boss-1` / `items`: `firstFrame` `6.6–6.8 s → 0.97–1.26 s`, heap `329–356 MiB → 32–63 MiB`, `overCap` `0`, `fl16`/`gc4` `0/0`, `consoleErr` `0`.
+- **Live `pko.turnkeydata.net` (`after-latest` → `after-v2`, throwaway deleted cleanly, `consoleErr` `2/9 → 0/0`, `pageErr` `0`):**
+  - Low 60 Hz: Argent stand heap `502/552 → 178/197 MiB` (`own` `12.07 ms`, `fps` `59.5`), walk heap `567/656 → 212/300 MiB` (`fl16` `0`, `own` `14.56 ms`); Shaitan heap `692/750 → 297/332 MiB` (`fps` `60.0`, `own` `11.10 ms`, `over` `0`, `fl16`/`gc4` `0/0`); Icicle heap `602/649 → 236/286 MiB` (`fps` `60.0`, `own` `8.79 ms`, `over` `0`, `fl16`/`gc4` `0/0`).
+  - Medium 30 Hz: Argent stand heap `1,090/1,130 → 408/503 MiB` (`fps` `29.7`, `own` `14.54 ms`, `fl16` `0`), walk end heap `1,235 → 230 MiB` (major GC fired during the 10 s sample window, briefly showing `gc4` `46`, `over` `14`, `own` `19.94 ms`); Shaitan heap `934/979 → 358/393 MiB` (`fps` `30.0`, `own` `13.27 ms`, `over` `0`, `fl16`/`gc4` `0/0`); Icicle end heap `1,316 → 239 MiB` (major GC mid-window: `gc4` `26`, `over` `3`).
+- **Visual verification:** Opened screenshots across `scene-garner`, `scene-chars-bench`, `scene-gal-boss-1`, `scene-gal-items`, live Argent/Shaitan/Icicle, and `garner@r4058` `low`/`medium` routes — shadows, distant stand-ins, batched props, characters, cities, and UI render cleanly with no missing bands, offset shadows, or pipeline errors.
+- **Unverified on target hardware:** Windows RTX 5090 `high` @ 120 Hz and D3D12 W24 (`D880`) remain unverified on target hardware.
