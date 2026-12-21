@@ -24,7 +24,7 @@
 import type { SpanCategory } from './profiler';
 
 /** The time slices the arbiter hands out. */
-export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow', 'farRecolour', 'netSpawn', 'voxelMaterialUpload'] as const;
+export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow', 'farRecolour', 'netSpawn', 'voxelMaterialUpload', 'instanceAttach'] as const;
 export type FrameSliceId = (typeof FRAME_SLICE_IDS)[number];
 
 /** One slice: a share of the frame interval, or fixed milliseconds; the budget category it is spent in, and the thread it runs on. */
@@ -85,6 +85,7 @@ export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = 
   farRecolour: Object.freeze({ category: 'voxelApply', thread: 'page', ms: 4 }),
   netSpawn: Object.freeze({ category: 'other', thread: 'sim', ms: 2 }),
   voxelMaterialUpload: Object.freeze({ category: 'voxelApply', thread: 'page', share: 0.06 }),
+  instanceAttach: Object.freeze({ category: 'props', thread: 'page', ms: 2.5 }),
 } satisfies Record<FrameSliceId, FrameSlice>);
 
 /** A slice as a reader of the arbiter gets it: its milliseconds at the interval it was asked at. */
@@ -97,6 +98,8 @@ export interface FrameSliceReading extends FrameSlice {
 export class FrameArbiter {
   private slices: Readonly<Record<FrameSliceId, FrameSlice>> = FRAME_SLICE_DEFAULTS;
   private interval: number | null = null;
+  private frameStart: number | null = null;
+  private frameBudget: number | null = null;
 
   /** A tier's slices replace the current ones (every id must be there). */
   install(slices: Readonly<Record<FrameSliceId, FrameSlice>>): void {
@@ -110,6 +113,37 @@ export class FrameArbiter {
 
   get intervalMs(): number | null {
     return this.interval;
+  }
+
+  /** Start tracking remaining time for the current frame. */
+  beginFrame(startMs: number, budgetMs?: number | null): void {
+    this.frameStart = Number.isFinite(startMs) ? startMs : null;
+    const chosen = budgetMs !== undefined && budgetMs !== null && budgetMs > 0 && Number.isFinite(budgetMs) ? budgetMs : this.interval;
+    this.frameBudget = this.frameStart !== null ? chosen : null;
+  }
+
+  /** End tracking remaining time for the current frame. */
+  endFrame(): void {
+    this.frameStart = null;
+    this.frameBudget = null;
+  }
+
+  get inFrame(): boolean {
+    return this.frameStart !== null;
+  }
+
+  /** Milliseconds left in the active frame after `reserveMs` (null outside a tracked frame or without a budget). */
+  remainingMs(nowMs: number, reserveMs = 0): number | null {
+    if (this.frameStart === null || this.frameBudget === null) return null;
+    const elapsed = Math.max(0, nowMs - this.frameStart);
+    return Math.max(0, this.frameBudget - reserveMs - elapsed);
+  }
+
+  /** Configured slice capped by the active frame's remaining headroom after `reserveMs`. */
+  availableSliceMs(id: FrameSliceId, nowMs: number, reserveMs = 0, intervalMs?: number): number {
+    const base = this.sliceMs(id, intervalMs);
+    const rem = this.remainingMs(nowMs, reserveMs);
+    return rem === null ? base : Math.min(base, rem);
   }
 
   /** The milliseconds a slice may take now; a share slice at `intervalMs`, else at the interval the host set. */

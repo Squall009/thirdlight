@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { RenderTarget, WebGPUCoordinateSystem } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import { SHELL_PAGE_FLAGS, shellPageFlag } from '@thirdlight/shared';
+import { frameArbiter, SHELL_PAGE_FLAGS, shellPageFlag } from '@thirdlight/shared';
 import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 import { chunkGrid, FloatingOrigin } from '@thirdlight/voxel';
 
@@ -24,6 +24,7 @@ import {
   createStaticPlacementSnapshot,
   diffShadowDepths,
   planStaticShift,
+  planWholeSlices,
   staticShiftFromUrl,
   unpadShadowFloatRows,
   worldBoxOf,
@@ -971,6 +972,144 @@ describe('CachedShadowNode shift behaviour in adapter frame order', () => {
       expect(underlayRendered).toBe(true);
     } finally {
       sPure.dispose();
+    }
+  });
+});
+
+describe('CachedShadowNode budgeted deferral and multi-frame slicing', () => {
+  it('partitions whole redraws into exact bands matching a full CPU rasterization texel for texel', () => {
+    const size = 64;
+    const half = 16;
+    const setup = makeShadowCam(new THREE.Vector3(), SUN, size, half, 1, 100, 40);
+    const plan = planWholeSlices(size, half, 1, 100, setup.cam.matrixWorldInverse, 4);
+    assertExactPartition(size, plan.slices);
+    const boxes = [
+      new THREE.Box3(new THREE.Vector3(-6, -2, -5), new THREE.Vector3(-1, 3, 2)),
+      new THREE.Box3(new THREE.Vector3(2, -1, -7), new THREE.Vector3(8, 4, 4)),
+    ];
+    const sliced = new Float32Array(size * size).fill(1);
+    for (let i = 0; i < plan.slices.length; i += 1) {
+      rasterizeBoxes(boxes.filter((b) => plan.boxMeetsSlice(b, i)), setup.cam, size, plan.slices[i]!, sliced);
+    }
+    const whole = rasterizeBoxes(boxes, setup.cam, size);
+    expect(diffShadowDepths(sliced, whole, size, 99, SHADOW_SHIFT_TOLERANCE_M)).toEqual({ texelsOff: 0, runOff: 0 });
+  });
+
+  it('defers change-only static redraws when headroom is tight and forces execution after the cap', () => {
+    const caster = staticBox(new THREE.Vector3(0, 0, 0));
+    const s = stageNode({ withCasters: [caster] });
+    try {
+      frameArbiter.setInterval(1000 / 60);
+      const d0 = s.frame(new THREE.Vector3(0, 0, 0));
+      const base = d0.staticTotal;
+
+      // Mark caster material dirty (change-only) and simulate almost no frame headroom left.
+      (caster.material as THREE.Material).needsUpdate = true;
+      for (let i = 0; i < 4; i += 1) {
+        frameArbiter.beginFrame(performance.now() - 15, 1000 / 60);
+        const d = s.frame(new THREE.Vector3(0, 0, 0));
+        expect(d.staticTotal).toBe(base);
+      }
+      // Fifth frame exceeds MAX_STATIC_DEFER_FRAMES (4) and proceeds even with zero headroom.
+      frameArbiter.beginFrame(performance.now() - 15, 1000 / 60);
+      const dForced = s.frame(new THREE.Vector3(0, 0, 0));
+      expect(dForced.staticTotal).toBeGreaterThanOrEqual(base);
+      // Since 60 Hz whole redraw slices across 4 frames, finish the remaining 3 slices cleanly.
+      for (let i = 0; i < 3; i += 1) {
+        frameArbiter.beginFrame(performance.now(), 1000 / 60);
+        s.frame(new THREE.Vector3(0, 0, 0));
+      }
+      expect(s.node.diagnostics().staticTotal).toBe(base + 1);
+    } finally {
+      frameArbiter.endFrame();
+      frameArbiter.setInterval(null);
+      s.dispose();
+    }
+  });
+
+  it('slices whole redraws over 4 frames at 60 Hz, keeps live target aligned, swaps atomically, and aborts cleanly on resize', () => {
+    const caster = staticBox(new THREE.Vector3(0, 0, 0));
+    const s = stageNode({ withCasters: [caster] });
+    const priv = s.node as unknown as {
+      staticNode: { shadowMap: RenderTarget; drawnWith: { has(o: THREE.Object3D): boolean } };
+      underlay: { offset: { value: THREE.Vector2 }; source: { value: THREE.DepthTexture } };
+    };
+    try {
+      frameArbiter.setInterval(1000 / 60);
+      // First draw is immediate (no lastPlacement yet).
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      const d0 = s.frame(new THREE.Vector3(0, 0, 0));
+      const liveA = priv.staticNode.shadowMap;
+      const offsetBefore = priv.underlay.offset.value.clone();
+
+      // Trigger a whole redraw (light turn past turnDegrees).
+      const turned = SUN.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(1)).normalize();
+      for (let i = 0; i < 3; i += 1) {
+        frameArbiter.beginFrame(performance.now(), 1000 / 60);
+        const d = s.frame(new THREE.Vector3(0, 0, 0), turned);
+        expect(d.staticTotal).toBe(d0.staticTotal);
+        expect(priv.staticNode.shadowMap).toBe(liveA);
+        expect(priv.underlay.source.value).toBe(liveA.depthTexture);
+        expect(priv.underlay.offset.value.equals(offsetBefore)).toBe(true);
+      }
+      // Fourth frame commits atomically into the spare target.
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      const dDone = s.frame(new THREE.Vector3(0, 0, 0), turned);
+      expect(dDone.staticTotal).toBe(d0.staticTotal + 1);
+      expect(priv.staticNode.shadowMap).not.toBe(liveA);
+      expect(priv.underlay.source.value).toBe(priv.staticNode.shadowMap.depthTexture);
+
+      // Start another sliced whole redraw, then abort via resize() mid-flight.
+      const liveB = priv.staticNode.shadowMap;
+      const turned2 = turned.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(1)).normalize();
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      s.frame(new THREE.Vector3(0, 0, 0), turned2);
+      expect(priv.staticNode.shadowMap).toBe(liveB);
+      s.node.resize(128);
+      // After resize, lastPlacement is invalid so the next frame draws immediately whole.
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      const dResized = s.frame(new THREE.Vector3(0, 0, 0), turned2);
+      expect(dResized.staticTotal).toBe(dDone.staticTotal + 1);
+    } finally {
+      frameArbiter.endFrame();
+      frameArbiter.setInterval(null);
+      s.dispose();
+    }
+  });
+
+  it('splits 2-strip diagonal shifts across 2 frames at 60 Hz before swapping targets', () => {
+    const { x, y } = lightAxes(SUN);
+    const caster = staticBox(new THREE.Vector3(0, 0, 0));
+    const s = stageNode({ withCasters: [caster] });
+    const priv = s.node as unknown as {
+      staticNode: { shadowMap: RenderTarget };
+      underlay: { source: { value: THREE.DepthTexture } };
+    };
+    try {
+      frameArbiter.setInterval(1000 / 60);
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      const d0 = s.frame(new THREE.Vector3(0, 0, 0));
+      const targetA = priv.staticNode.shadowMap;
+
+      const step = x.clone().multiplyScalar(5).addScaledVector(y, 5);
+      // Frame 1: overlap + strip 0 into spareTarget; live targetA stays active.
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      const d1 = s.frame(step);
+      expect(d1.staticBy.shift).toBe(0);
+      expect(priv.staticNode.shadowMap).toBe(targetA);
+      expect(priv.underlay.source.value).toBe(targetA.depthTexture);
+
+      // Frame 2: strip 1 + atomic swap into targetB.
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      const d2 = s.frame(step);
+      expect(d2.staticBy.shift).toBe(d0.staticBy.shift + 1);
+      expect(d2.shiftStrips).toBe(2);
+      expect(priv.staticNode.shadowMap).not.toBe(targetA);
+      expect(priv.underlay.source.value).toBe(priv.staticNode.shadowMap.depthTexture);
+    } finally {
+      frameArbiter.endFrame();
+      frameArbiter.setInterval(null);
+      s.dispose();
     }
   });
 });

@@ -17,7 +17,7 @@
  * swap is late by a few frames instead of one frame being long.
  */
 import { FRAME_RATE_CAPS } from '@thirdlight/project-model';
-import { frameSliceMs, type FrameSliceId } from '@thirdlight/shared';
+import { frameArbiter, frameSliceMs, type FrameSliceId } from '@thirdlight/shared';
 import type { ChunkDrawBatch } from '@thirdlight/voxel';
 import type { VoxelBatchApplied, VoxelChunkView, VoxelPreparedDraw } from './voxel-chunk-view';
 
@@ -33,10 +33,12 @@ export function voxelBatchFrameMs(intervalMs: number | null): number {
   return pageSliceMs('voxelBatch', intervalMs);
 }
 
-/** Milliseconds a page slice gives at a frame interval (unknown, or slower than the slowest cap: the slowest cap's). */
+/** Milliseconds a page slice gives at a frame interval (unknown, or slower than the slowest cap: the slowest cap's), capped by remaining frame headroom when tracked. */
 export function pageSliceMs(id: FrameSliceId, intervalMs: number | null): number {
   const interval = intervalMs === null || !(intervalMs > 0) ? SLOWEST_FRAME_MS : Math.min(intervalMs, SLOWEST_FRAME_MS);
-  return frameSliceMs(id, interval);
+  const base = frameSliceMs(id, interval);
+  const rem = frameArbiter.remainingMs(typeof performance !== 'undefined' ? performance.now() : 0, 4);
+  return rem === null ? base : Math.min(base, rem);
 }
 
 export class VoxelBatchStage {

@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import type { ExposureLook } from '@thirdlight/runtime';
-import { threadProfiler as P } from '@thirdlight/shared';
+import { frameArbiter, threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
 import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
@@ -317,100 +317,105 @@ export class AdapterFrame {
       this.skipped = true;
       return { ok: true };
     }
-    staticDrawsFrame(renderer);
-    materialVariantsFrame(renderer);
-    P.begin(FS.sync);
-    const worldError = this.syncWorld();
-    P.end(FS.sync);
-    if (worldError !== null) return { ok: false, error: worldError };
-    this.applyResolvedCamera();
-    this.syncEntityLooks();
-    this.stepPresentation();
-    const camera = p.state.camera!;
-    const [w, h] = this.prepareView(renderer, camera);
-    // Shadows on before the draw (and before the precompile below, so the programs are built with
-    // them); the first frame with the key light's shadow is its probe: if it throws, shadows go off
-    // (soft degradation: the `shadows`/`shadowReason` pair is the diagnostic) and it is drawn again without.
-    P.begin(FS.lights);
-    const probing = p.lights.beforeFrame(renderer);
-    p.surfaceLight?.prepare(renderer);
-    p.probes.beforeFrame(renderer as unknown as Parameters<typeof p.probes.beforeFrame>[0], camera);
-    try {
-      p.environment.beforeFrame(renderer, w, h, p.environmentFrame);
-      const view = this.rt.cameraView?.() ?? null;
-      p.environment.renderer?.setExposure(view?.exposure ?? null, view?.autoExposureLoaded === true);
-    } catch (e) {
-      return { ok: false, error: adapterError('render_failed', `render failed: ${String(e)}`) };
-    } finally {
-      P.end(FS.lights);
-    }
-    // No present that would build programs in the frame — they are built ahead
-    // (renderer.compileAsync) before the first present and after a scene attached; frames are
-    // skipped meanwhile (the last picture stays). A capture draws regardless.
-    // Held draws' shadow programs are built by the key light's shadow passes over them alone, in a held frame.
-    const shadows = (objects: readonly THREE.Object3D[]): Precompile => {
-      p.lights.warmShadowCasters(renderer, p.scene, objects);
-      return SETTLED_PRECOMPILE;
-    };
-    const chainPrecompile = this.drawn ? null : () => !this.drawn && !p.state.disposed && !p.renderer.contextLost && p.renderer.handle?.ready() === true;
-    const heldByPrecompile =
-      !force &&
-      p.precompile.holds(
-        () => !p.models.startIn || p.level.clipped?.holdsStart() === true,
-        p.state.camera === null
-          ? null
-          : (objects, reason) => {
-              const targetObjects =
-                objects === undefined && (reason === 'start' || reason === 'scene')
-                  ? (() => {
-                      const deduped = dedupedSceneDrawables(p.scene, camera);
-                      return deduped.length > 0 ? deduped : undefined;
-                    })()
-                  : objects;
-              const sync = !this.drawn && reason !== 'background';
-              const target = renderer as unknown as object;
-              if (!sync) {
-                this.syncCompileJob = null;
-                setPrecompileSyncBuild(target, false);
-                return p.compileFrame(renderer, targetObjects);
-              }
-              setPrecompileSyncBuild(target, true);
-              let job: Precompile;
-              try {
-                job = p.compileFrame(renderer, targetObjects);
-              } catch (e) {
-                this.syncCompileJob = null;
-                setPrecompileSyncBuild(target, false);
-                throw e;
-              }
-              this.syncCompileJob = job;
-              const clearSync = (): void => {
-                if (this.syncCompileJob !== job) return;
-                this.syncCompileJob = null;
-                setPrecompileSyncBuild(target, false);
-              };
-              void job.done.then(clearSync, clearSync);
-              return job;
-            },
-        shadows,
-        chainPrecompile,
-      );
-    if (!force && !heldByPrecompile && this.syncCompileJob !== null) {
-      this.syncCompileJob = null;
-      setPrecompileSyncBuild(renderer as unknown as object, false);
-    }
-    if (heldByPrecompile) {
-      if (probing) p.lights.probeAgain();
-      this.skipped = true;
-      return { ok: true };
-    }
-    P.begin(FS.draw);
-    const present = () => this.present(renderer, camera, probing, frameStart, renderStart);
+    frameArbiter.beginFrame(frameStart);
     const pending: Promise<void>[] = [];
     try {
-      return force || p.renderer.backend !== 'webgpu' ? present() : drawWithAsyncPipelines(renderer, p.scene, camera, pending, present);
+      staticDrawsFrame(renderer);
+      materialVariantsFrame(renderer);
+      P.begin(FS.sync);
+      const worldError = this.syncWorld();
+      P.end(FS.sync);
+      if (worldError !== null) return { ok: false, error: worldError };
+      this.applyResolvedCamera();
+      this.syncEntityLooks();
+      this.stepPresentation();
+      const camera = p.state.camera!;
+      const [w, h] = this.prepareView(renderer, camera);
+      // Shadows on before the draw (and before the precompile below, so the programs are built with
+      // them); the first frame with the key light's shadow is its probe: if it throws, shadows go off
+      // (soft degradation: the `shadows`/`shadowReason` pair is the diagnostic) and it is drawn again without.
+      P.begin(FS.lights);
+      const probing = p.lights.beforeFrame(renderer);
+      p.surfaceLight?.prepare(renderer);
+      p.probes.beforeFrame(renderer as unknown as Parameters<typeof p.probes.beforeFrame>[0], camera);
+      try {
+        p.environment.beforeFrame(renderer, w, h, p.environmentFrame);
+        const view = this.rt.cameraView?.() ?? null;
+        p.environment.renderer?.setExposure(view?.exposure ?? null, view?.autoExposureLoaded === true);
+      } catch (e) {
+        return { ok: false, error: adapterError('render_failed', `render failed: ${String(e)}`) };
+      } finally {
+        P.end(FS.lights);
+      }
+      // No present that would build programs in the frame — they are built ahead
+      // (renderer.compileAsync) before the first present and after a scene attached; frames are
+      // skipped meanwhile (the last picture stays). A capture draws regardless.
+      // Held draws' shadow programs are built by the key light's shadow passes over them alone, in a held frame.
+      const shadows = (objects: readonly THREE.Object3D[]): Precompile => {
+        p.lights.warmShadowCasters(renderer, p.scene, objects);
+        return SETTLED_PRECOMPILE;
+      };
+      const chainPrecompile = this.drawn ? null : () => !this.drawn && !p.state.disposed && !p.renderer.contextLost && p.renderer.handle?.ready() === true;
+      const heldByPrecompile =
+        !force &&
+        p.precompile.holds(
+          () => !p.models.startIn || p.level.clipped?.holdsStart() === true,
+          p.state.camera === null
+            ? null
+            : (objects, reason) => {
+                const targetObjects =
+                  objects === undefined && (reason === 'start' || reason === 'scene')
+                    ? (() => {
+                        const deduped = dedupedSceneDrawables(p.scene, camera);
+                        return deduped.length > 0 ? deduped : undefined;
+                      })()
+                    : objects;
+                const sync = !this.drawn && reason !== 'background';
+                const target = renderer as unknown as object;
+                if (!sync) {
+                  this.syncCompileJob = null;
+                  setPrecompileSyncBuild(target, false);
+                  return p.compileFrame(renderer, targetObjects);
+                }
+                setPrecompileSyncBuild(target, true);
+                let job: Precompile;
+                try {
+                  job = p.compileFrame(renderer, targetObjects);
+                } catch (e) {
+                  this.syncCompileJob = null;
+                  setPrecompileSyncBuild(target, false);
+                  throw e;
+                }
+                this.syncCompileJob = job;
+                const clearSync = (): void => {
+                  if (this.syncCompileJob !== job) return;
+                  this.syncCompileJob = null;
+                  setPrecompileSyncBuild(target, false);
+                };
+                void job.done.then(clearSync, clearSync);
+                return job;
+              },
+          shadows,
+          chainPrecompile,
+        );
+      if (!force && !heldByPrecompile && this.syncCompileJob !== null) {
+        this.syncCompileJob = null;
+        setPrecompileSyncBuild(renderer as unknown as object, false);
+      }
+      if (heldByPrecompile) {
+        if (probing) p.lights.probeAgain();
+        this.skipped = true;
+        return { ok: true };
+      }
+      P.begin(FS.draw);
+      const present = () => this.present(renderer, camera, probing, frameStart, renderStart);
+      try {
+        return force || p.renderer.backend !== 'webgpu' ? present() : drawWithAsyncPipelines(renderer, p.scene, camera, pending, present);
+      } finally {
+        P.end(FS.draw);
+      }
     } finally {
-      P.end(FS.draw);
+      frameArbiter.endFrame();
       this.pendingPipelines += pending.length;
       for (const pipeline of pending) {
         // An on-demand view needs another frame as each variant becomes usable.
@@ -451,6 +456,9 @@ export class AdapterFrame {
     const p = this.p;
     P.begin(FS.animation);
     p.models.focusSets(camera.position);
+    const attachNow = typeof performance !== 'undefined' ? performance.now() : 0;
+    const attachBudget = this.drawn ? frameArbiter.availableSliceMs('instanceAttach', attachNow, 4) : Number.POSITIVE_INFINITY;
+    p.models.drainPendingSets(attachBudget, () => (typeof performance !== 'undefined' ? performance.now() : 0));
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     this.poseFrustum.setFromProjectionMatrix(this.poseMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, (camera as { reversedDepth?: boolean }).reversedDepth === true);
     const occlusion = p.occlusion;

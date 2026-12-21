@@ -1231,13 +1231,19 @@ function decodersOfRecords(
   return decoders;
 }
 
+const SOCKET_API_RE = /\bsockets\s*\??\.\s*(?:attach|detach|attachedTo|nodePose|list)\b|\bctx\s*\??\.\s*sockets\b/;
+
+/** Whether a compiled script uses the `ctx.sockets` runtime API (ignoring unrelated uses like RPG item sockets). */
+export function scriptUsesSockets(source: string): boolean {
+  return SOCKET_API_RE.test(source);
+}
+
 /**
  * Whether a game poses its models in the simulation — an entity of a scene
  * or a prefab carries `socketAttach` or an animator with a look-at, or a
- * compiled script names `sockets` (the `ctx.sockets` API; a false positive
- * only ships the rigs).
+ * compiled script uses the `ctx.sockets` API.
  */
-function usesSockets(scenes: readonly unknown[] | undefined, prefabs: readonly PrefabDefinition[], behaviorArtifacts: readonly ClosureArtifact[]): boolean {
+export function usesSockets(scenes: readonly unknown[] | undefined, prefabs: readonly PrefabDefinition[], behaviorArtifacts: readonly ClosureArtifact[]): boolean {
   // An animator's look-at turns bones the runtime poses on the rig too.
   const has = (entities: unknown): boolean =>
     Array.isArray(entities) &&
@@ -1248,7 +1254,7 @@ function usesSockets(scenes: readonly unknown[] | undefined, prefabs: readonly P
   if ((scenes ?? []).some((sc) => has((sc as { entities?: unknown }).entities))) return true;
   if (prefabs.some((d) => has(d.entities))) return true;
   const decoder = new TextDecoder();
-  return behaviorArtifacts.some((b) => /\bsockets\b/.test(decoder.decode(b.bytes)));
+  return behaviorArtifacts.some((b) => scriptUsesSockets(decoder.decode(b.bytes)));
 }
 
 /**

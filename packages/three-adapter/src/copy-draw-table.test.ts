@@ -665,9 +665,9 @@ describe('per-draw table WGSL', () => {
         local: new THREE.Matrix4().elements,
         firstIndex: 0,
         baseVertex: 0,
-        nonIndexed: false,
+        indexed: true,
         placed: true,
-        staticPlaced: false,
+        staticAll: false,
         indexCount: 3,
       });
     }
@@ -704,9 +704,9 @@ describe('per-draw table WGSL', () => {
         local: new THREE.Matrix4().elements,
         firstIndex: 0,
         baseVertex: 0,
-        nonIndexed: false,
+        indexed: true,
         placed: true,
-        staticPlaced: false,
+        staticAll: false,
         indexCount: 3,
       });
     }

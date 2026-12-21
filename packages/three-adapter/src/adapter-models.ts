@@ -134,6 +134,7 @@ export class AdapterModels {
       parkShared: (mesh: THREE.Object3D, on: boolean) => graph.park(mesh, on),
       ...(host.warm !== undefined ? { warmShared: (d: WarmDraw) => host.warm!(d) } : {}),
       skinPalettes: host.skinPalettes,
+      budgetedSetAttach: true,
       ...(host.drawOf !== undefined ? { drawOf: host.drawOf } : {}),
     });
     if (result.ok === true) {
@@ -153,6 +154,11 @@ export class AdapterModels {
   /** Where the view's eye is this frame: the instance sets loaded by tile follow it. */
   focusSets(eye: THREE.Vector3): void {
     this.realization?.focusSets?.(eye.x, eye.y, eye.z, typeof performance !== 'undefined' ? performance.now() : 0);
+  }
+
+  /** Attach ready queued instance sets within `budgetMs` (use `Infinity` before first present). */
+  drainPendingSets(budgetMs: number, now?: () => number): number {
+    return this.realization?.drainPendingSets?.(budgetMs, now) ?? 0;
   }
 
   /** The parts the runtime's written slots name, put on (once a frame, before the draw). */

@@ -306,49 +306,62 @@ export function impostorMesh(atlas: ImpostorAtlas, name: string): THREE.Mesh {
   const fa = TSL.select(upper, f0.add(TSL.vec2(1, 1)), f0);
   const fb = f0.add(TSL.vec2(1, 0));
   const fc = f0.add(TSL.vec2(0, 1));
-  const weights = TSL.select(upper, TSL.vec3(fr.x.add(fr.y).sub(1), TSL.float(1).sub(fr.y), TSL.float(1).sub(fr.x)), TSL.vec3(TSL.float(1).sub(fr.x).sub(fr.y), fr.x, fr.y));
   // Where the quad's point falls in each frame (an orthographic view along the frame's direction).
   const local = toLocal(offset);
   const frameUv = (f: N): N => {
     const { right, up } = frameBasis(decodeNode(f.div(n - 1)));
     return TSL.vec2(TSL.dot(local, right), TSL.dot(local, up)).div(radius.mul(2)).add(0.5);
   };
-  const vA = TSL.varying(TSL.vec4(fa, frameUv(fa)));
-  const vB = TSL.varying(TSL.vec4(fb, frameUv(fb)));
-  const vC = TSL.varying(TSL.vec4(fc, frameUv(fc)));
-  const vW = TSL.varying(weights);
+  const uvA = frameUv(fa);
+  const uvB = frameUv(fb);
+  const uvC = frameUv(fc);
+  // Transform the copy's basis into view space in the vertex stage and pack the frame coordinates so total vertex outputs stay within WebGPU's 16-location limit.
+  const mv0 = TSL.modelViewMatrix.mul(TSL.vec4(c0, 0)).xyz;
+  const mv1 = TSL.modelViewMatrix.mul(TSL.vec4(c1, 0)).xyz;
+  const mv2 = TSL.modelViewMatrix.mul(TSL.vec4(c2, 0)).xyz;
+  const vGrid = TSL.varying(TSL.vec4(f0, fr));
+  const vUvAB = TSL.varying(TSL.vec4(uvA, uvB));
+  const vC0U = TSL.varying(TSL.vec4(mv0, uvC.x));
+  const vC1V = TSL.varying(TSL.vec4(mv1, uvC.y));
+  const vC2 = TSL.varying(mv2);
+  // Reconstruct the triangle frames and barycentric weights in the fragment stage.
+  const f0f = TSL.floor(vGrid.xy.add(0.5));
+  const frf = TSL.clamp(vGrid.zw, 0, 1);
+  const upperF = frf.x.add(frf.y).greaterThan(1);
+  const faF = TSL.select(upperF, f0f.add(TSL.vec2(1, 1)), f0f);
+  const fbF = f0f.add(TSL.vec2(1, 0));
+  const fcF = f0f.add(TSL.vec2(0, 1));
+  const wF = TSL.select(upperF, TSL.vec3(frf.x.add(frf.y).sub(1), TSL.float(1).sub(frf.y), TSL.float(1).sub(frf.x)), TSL.vec3(TSL.float(1).sub(frf.x).sub(frf.y), frf.x, frf.y));
+  const uvAf = vUvAB.xy;
+  const uvBf = vUvAB.zw;
+  const uvCf = TSL.vec2(vC0U.w, vC1V.w);
   // Each frame's texel (outside its frame: nothing), weighted by coverage, where `impostorAtlasUv` says: the frame's
   // own row of frames from the top, its v turned within it (only within it: turning the whole atlas mirrors the view).
-  const at = (v: N): N => {
-    const c = TSL.clamp(v.zw, ATLAS_EDGE, 1 - ATLAS_EDGE);
-    return TSL.vec2(v.x.add(c.x), v.y.add(1).sub(c.y)).div(n);
+  const at = (f: N, uv: N): N => {
+    const c = TSL.clamp(uv, ATLAS_EDGE, 1 - ATLAS_EDGE);
+    return TSL.vec2(f.x.add(c.x), f.y.add(1).sub(c.y)).div(n);
   };
-  const inside = (v: N): N => TSL.step(0, v.z).mul(TSL.step(v.z, 1)).mul(TSL.step(0, v.w)).mul(TSL.step(v.w, 1));
+  const inside = (uv: N): N => TSL.step(0, uv.x).mul(TSL.step(uv.x, 1)).mul(TSL.step(0, uv.y)).mul(TSL.step(uv.y, 1));
   // The atlas is drawn over a cleared (zero) background, so its mip levels hold colour and normal times
   // coverage: summed as they are and divided by the summed coverage, a small far copy keeps its colour.
-  const wa = vW.x.mul(inside(vA));
-  const wb = vW.y.mul(inside(vB));
-  const wc = vW.z.mul(inside(vC));
-  const sa = TSL.texture(albedo, at(vA));
-  const sb = TSL.texture(albedo, at(vB));
-  const sc = TSL.texture(albedo, at(vC));
+  const wa = wF.x.mul(inside(uvAf));
+  const wb = wF.y.mul(inside(uvBf));
+  const wc = wF.z.mul(inside(uvCf));
+  const sa = TSL.texture(albedo, at(faF, uvAf));
+  const sb = TSL.texture(albedo, at(fbF, uvBf));
+  const sc = TSL.texture(albedo, at(fcF, uvCf));
   const cover = sa.a.mul(wa).add(sb.a.mul(wb)).add(sc.a.mul(wc));
   const encoded = sa.rgb.mul(wa).add(sb.rgb.mul(wb)).add(sc.rgb.mul(wc)).div(cover.max(1e-4));
   material.colorNode = TSL.vec4(TSL.pow(TSL.clamp(encoded, 0, 1), TSL.vec3(2.2)), 1);
   (material as unknown as { opacityNode: N }).opacityNode = cover;
   // The normals' coverage is the albedo's (their own alpha is not cleared with them).
-  const na = TSL.texture(normals, at(vA)).rgb;
-  const nb = TSL.texture(normals, at(vB)).rgb;
-  const nc = TSL.texture(normals, at(vC)).rgb;
+  const na = TSL.texture(normals, at(faF, uvAf)).rgb;
+  const nb = TSL.texture(normals, at(fbF, uvBf)).rgb;
+  const nc = TSL.texture(normals, at(fcF, uvCf)).rgb;
   const nEncoded = na.mul(wa).add(nb.mul(wb)).add(nc.mul(wc)).div(cover.max(1e-4));
   const nLocal = TSL.normalize(nEncoded.mul(2).sub(1).add(TSL.vec3(0, 1e-4, 0)));
-  // The model-frame normal turned with the copy, into the view. The copy's columns are read in the vertex stage
-  // only (a culled draw finds them by its copy's index, which a pixel does not have): the pixel takes them passed on.
-  const vc0 = TSL.varying(c0);
-  const vc1 = TSL.varying(c1);
-  const vc2 = TSL.varying(c2);
-  const nChunk = vc0.mul(nLocal.x).add(vc1.mul(nLocal.y)).add(vc2.mul(nLocal.z));
-  (material as unknown as { normalNode: N }).normalNode = TSL.normalize(TSL.modelViewMatrix.mul(TSL.vec4(nChunk, 0)).xyz);
+  const nView = vC0U.xyz.mul(nLocal.x).add(vC1V.xyz.mul(nLocal.y)).add(vC2.mul(nLocal.z));
+  (material as unknown as { normalNode: N }).normalNode = TSL.normalize(nView);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = `impostor:${name}`;
   mesh.castShadow = false;

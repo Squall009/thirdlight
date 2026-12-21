@@ -285,6 +285,55 @@ export function planStaticShift(input: StaticShiftInput): StaticShiftResult {
   return { eligible: true, plan };
 }
 
+/** Complete geometry and reach tests for slicing a whole static shadow redraw into horizontal bands. */
+export interface StaticWholeSlicePlan {
+  readonly size: number;
+  readonly slices: readonly TexelRect[];
+  sphereMeetsSlice(sphere: THREE.Sphere, sliceIndex: number): boolean;
+  boxMeetsSlice(box: THREE.Box3, sliceIndex: number): boolean;
+}
+
+/** Partition a whole static shadow redraw into `count` non-overlapping horizontal scissor bands. */
+export function planWholeSlices(
+  size: number,
+  halfExtent: number,
+  near: number,
+  far: number,
+  viewMatrixInverse: THREE.Matrix4,
+  count: number,
+): StaticWholeSlicePlan {
+  const n = Math.max(1, Math.min(Math.floor(count), Math.max(1, size)));
+  const texel = (2 * halfExtent) / size;
+  const minZ = -far;
+  const maxZ = -near;
+  const slices: TexelRect[] = [];
+  const boxes: LightBox[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const y0 = Math.floor((i * size) / n);
+    const y1 = Math.floor(((i + 1) * size) / n);
+    const rect: TexelRect = { x: 0, y: y0, width: size, height: y1 - y0 };
+    slices.push(rect);
+    boxes.push(lightBoxOfStrip(rect, halfExtent, texel, minZ, maxZ, texel));
+  }
+  const viewInv = viewMatrixInverse.clone();
+  return {
+    size,
+    slices,
+    sphereMeetsSlice(sphere, sliceIndex) {
+      const target = boxes[sliceIndex];
+      if (target === undefined) return false;
+      const b = sphereToLightBounds(sphere, viewInv);
+      return overlapsLightBox(b.minX, b.maxX, b.minY, b.maxY, b.minZ, b.maxZ, target);
+    },
+    boxMeetsSlice(box, sliceIndex) {
+      const target = boxes[sliceIndex];
+      if (target === undefined) return false;
+      const b = boxToLightBounds(box, viewInv);
+      return overlapsLightBox(b.minX, b.maxX, b.minY, b.maxY, b.minZ, b.maxZ, target);
+    },
+  };
+}
+
 /**
  * World-space bounding box of `object` into `out`, or `null` when unavailable
  * (callers conservatively keep objects without known bounds in reach).
