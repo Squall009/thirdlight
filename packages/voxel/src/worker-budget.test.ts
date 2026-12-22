@@ -174,6 +174,28 @@ describe('the page’s voxel worker budget', () => {
     expect(w.live()).toBe(0);
   });
 
+  it('until the first picture two more threads are kept: 8 threads run 3, then 5 again; never under one, a lower limit holds', () => {
+    const w = standIns();
+    const budget = new VoxelWorkerBudget(() => 8);
+    budget.setArriving(true);
+    budget.open({ create: w.create, ...STREAM_POOL_SETTINGS });
+    expect(budget.sizes()).toEqual([3]);
+    expect(w.live()).toBe(3);
+    budget.setLimit(2);
+    expect(budget.total).toBe(2);
+    budget.setLimit(4);
+    expect(budget.total).toBe(3);
+    budget.setLimit(null);
+    budget.setArriving(false);
+    expect(budget.sizes()).toEqual([5]);
+    expect(w.live()).toBe(5);
+    for (const threads of [undefined, 1, 4, 5]) {
+      const small = new VoxelWorkerBudget(() => threads);
+      small.setArriving(true);
+      expect(small.total).toBe(1);
+    }
+  });
+
   it('the page has one budget for its pools', () => {
     expect(pageVoxelWorkers).toBeInstanceOf(VoxelWorkerBudget);
     expect(pageVoxelWorkers.total).toBeGreaterThanOrEqual(1);

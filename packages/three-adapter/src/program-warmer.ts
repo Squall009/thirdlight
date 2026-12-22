@@ -121,6 +121,20 @@ function materialKeys(obj: object): string[] {
  * only in tint, scalar values, or uuid do not trigger redundant precompiles.
  */
 function plainMaterialShaderKey(material: THREE.Material): string | null {
+  if (keysThisPass === null) return plainMaterialShaderKeyNow(material);
+  let key = keysThisPass.get(material);
+  if (key === undefined) keysThisPass.set(material, (key = plainMaterialShaderKeyNow(material)));
+  return key;
+}
+
+/**
+ * The materials' keys within one pass of the warmer (null: no pass runs). A pass changes no material and asks the
+ * same few hundreds of draws' keys over and over, each walking its material's properties and nodes: a scene coming in
+ * spent more than a tenth of its start on it.
+ */
+let keysThisPass: Map<THREE.Material, string | null> | null = null;
+
+function plainMaterialShaderKeyNow(material: THREE.Material): string | null {
   const m = material as THREE.Material & {
     isNodeMaterial?: boolean;
     clippingPlanes?: readonly unknown[] | null;
@@ -583,6 +597,15 @@ export class ProgramWarmer {
    * gate is asked whether the frame is presented.
    */
   frame(): void {
+    keysThisPass = new Map();
+    try {
+      this.pass();
+    } finally {
+      keysThisPass = null;
+    }
+  }
+
+  private pass(): void {
     const gen = this.deps.generation?.() ?? 0;
     const genChanged = gen !== this.builtGeneration;
     if (genChanged) {

@@ -21,7 +21,7 @@
  */
 import { createRecordedActionSource, DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, hiddenStepHzOf, type ActionSource, type FloorTimers, type PhysicsPort3D, type Runtime, type SimulationModuleSpec, type VoxelWorldPorts } from '@thirdlight/runtime';
 import { residentBytes, threadProfiler } from '@thirdlight/shared';
-import { chunkDrawBatchTransfer, livePoolQueues, poolWorkersEnded, type ShippedVoxelWorld } from '@thirdlight/voxel';
+import { chunkDrawBatchTransfer, livePoolQueues, pageVoxelWorkers, poolWorkersEnded, type ShippedVoxelWorld } from '@thirdlight/voxel';
 import { composeGameRuntime, linkBehaviorModules } from './host';
 import { PlayDebugger, type DebugRequest, type DebugRuntime } from './play-debug';
 import { RelayActionSource } from './relay-input';
@@ -229,6 +229,8 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
       relay.setEffectSink((effect) => post({ t: 'relay.effect', effect }));
       // Each swap's chunk draws go to the page in one message, their buffers handed over.
       for (const [id, w] of Object.entries(m.voxels?.winds?.scenes ?? {})) sceneWinds.set(id, w);
+      // The page's start comes first: the voxel workers leave it more threads until it shows a picture (`voxels.presented`).
+      if (m.voxels !== undefined) pageVoxelWorkers.setArriving(true);
       if (m.voxels !== undefined && deps.voxelPorts !== undefined) voxels = presentVoxelWorlds(deps.voxelPorts(m.voxels.root, m.voxels.worlds ?? [], (worlds) => post({ t: 'voxels.streams', worlds: [...worlds] })), (batch) => post({ t: 'voxels', batch }, chunkDrawBatchTransfer(batch)), m.voxels.kits ?? [], m.voxels.pieceSeed ?? 0, m.voxels.qualityLevels, m.voxels.materials, m.voxels.fineBricks === true, m.voxels.walkFeed ?? 0, gridPlacementsOf(m.voxels.grids), m.voxels.gridStamp, m.voxels.cover, m.voxels.stampedModels, m.voxels.detailHeld === true, m.voxels.propCellsLevel);
       const composed = composeGameRuntime({
         snapshot: m.snapshot,
@@ -434,6 +436,9 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
       case 'voxels.walk':
         voxels?.setWalkFeed(m.feed);
         return;
+      case 'voxels.presented':
+        pageVoxelWorkers.setArriving(false);
+        return;
       case 'voxels.focus':
         voxels?.setFocus(m.n, m.cells);
         return;
@@ -444,6 +449,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         hidden?.set(m.hidden, m.now);
         return;
       case 'dispose':
+        pageVoxelWorkers.setArriving(false);
         dispose();
         return;
     }

@@ -17,6 +17,10 @@
  *   the same share; turned off, the count comes back. Only the editor yields (it is the one page that holds a second
  *   realm, Play's frame, beside its own pools); a runtime, a game host and a simulation worker never do.
  *
+ * - **Arriving** ({@link VoxelWorkerBudget.setArriving}): until a page shows its first picture two more threads are
+ *   kept ({@link VOXEL_WORKERS_ARRIVING_THREADS}): the page decodes its start models and builds their programs then, and
+ *   workers on every thread only make that wait; the full count comes with the first picture, for the world round it.
+ *
  * The budget is per thread (a realm): the pools of one page (or one simulation worker) share it as a hard total; a
  * second page has its own. Exports and a standalone Play are one realm; the editor and its Play are two, which is why
  * the editor yields while Play is the view in front.
@@ -27,6 +31,8 @@ import { WorkerPool, type WorkerPoolOptions } from './worker-pool';
 export const VOXEL_WORKERS_CAP = 12;
 /** Threads left to the page, the simulation, and the browser's GPU process and texture transcoder. */
 export const VOXEL_WORKERS_KEPT_THREADS = 3;
+/** Threads left besides those until the page shows its first picture. */
+export const VOXEL_WORKERS_ARRIVING_THREADS = 2;
 /** Workers when the browser does not say how many threads the machine has. */
 export const VOXEL_WORKERS_UNKNOWN = 2;
 
@@ -60,6 +66,8 @@ export class VoxelWorkerBudget {
   private limit: number | null = null;
   /** Another realm's work is in front: the total is one meanwhile. */
   private yielded = false;
+  /** The page has not shown its first picture yet. */
+  private arriving = false;
 
   /** `threads`: the machine's (default: what the browser says; tests pass their own). */
   constructor(private readonly threads: () => number | undefined = pageThreads) {}
@@ -67,7 +75,9 @@ export class VoxelWorkerBudget {
   /** The page's count now: every open pool's size added up (while no more worlds are open than it). */
   get total(): number {
     if (this.yielded) return 1;
-    return voxelWorkerCount(this.threads(), Math.min(VOXEL_WORKERS_CAP, this.limit ?? VOXEL_WORKERS_CAP));
+    const n = voxelWorkerCount(this.threads(), Math.min(VOXEL_WORKERS_CAP, this.limit ?? VOXEL_WORKERS_CAP));
+    if (!this.arriving) return n;
+    return Math.min(n, Math.max(1, voxelWorkerCount(this.threads()) - VOXEL_WORKERS_ARRIVING_THREADS));
   }
 
   /** A project's `voxel_workers` (null: none): it lowers the count, never raises it; the open pools follow. */
@@ -83,6 +93,13 @@ export class VoxelWorkerBudget {
   setYielded(on: boolean): void {
     if (this.yielded === on) return;
     this.yielded = on;
+    this.share();
+  }
+
+  /** While `on` (the page's first picture is still to come) the total keeps more threads for the page; off, the count comes back. */
+  setArriving(on: boolean): void {
+    if (this.arriving === on) return;
+    this.arriving = on;
     this.share();
   }
 

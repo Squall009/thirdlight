@@ -248,7 +248,7 @@ export {
 export { serveJobs, type JobEndpoint, type JobHandler, type JobHandlers, type JobResult } from './job-worker';
 export { deriveNow, jobRelief, streamJobHandlers, surfaceFieldsNow, type StreamHandlerOptions } from './stream-handlers';
 export { JobQueue } from './job-queue';
-export { pageThreads, pageVoxelWorkers, VOXEL_WORKERS_CAP, VOXEL_WORKERS_KEPT_THREADS, VOXEL_WORKERS_UNKNOWN, VoxelWorkerBudget, voxelWorkerCount, workerShares } from './worker-budget';
+export { pageThreads, pageVoxelWorkers, VOXEL_WORKERS_ARRIVING_THREADS, VOXEL_WORKERS_CAP, VOXEL_WORKERS_KEPT_THREADS, VOXEL_WORKERS_UNKNOWN, VoxelWorkerBudget, voxelWorkerCount, workerShares } from './worker-budget';
 export { eventTargetWorker, livePoolQueues, LONGEST_JOBS_SHOWN, longestJobs, POOL_END_GRACE_MS, poolCounters, poolWorkersEnded, SampleRing, STREAM_POOL_SETTINGS, WORKER_START_TRIES, WorkerPool, type JobOutcome, type LongestJob, type PoolCounters, type PoolJob, type PoolQueues, type PoolStats, type PoolWorker, type WorkerPoolOptions } from './worker-pool';
 export { RegionChunkSource, type ChunkSource, type RegionChunkSourceOptions } from './region-source';
 export { chunkBoxCells, GRID_EXTENT_MARGIN_CHUNKS, GridFrame, gridBoxProblem, gridChunkExtent, gridDrawName, gridPlacementProblem, placedGridProblem, type PlacedGrid, gridPlacementsText, grownChunkBox, latticeAt, type LatticeGrid, parseGridPlacements, VOXEL_GRIDS_URL_PARAM, type ChunkBox, type GridPlacement, type GridPlaceWire } from './grid-place';

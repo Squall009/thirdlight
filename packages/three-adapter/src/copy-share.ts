@@ -391,8 +391,15 @@ export class ModelShare {
   culled(view: CullView): void {
     this.view = view;
     this.stamp = view.stamp;
+    if (this.pending.size === 0) return;
+    // Once the table draws the share, its rows may be drawn by a merged draw of several shares: a shared draw's own
+    // `onBeforeRender` is not called then, so a set joining later would never be taken there, and never be seen.
+    if (this.table !== null) {
+      this.adoptPending(this.table);
+      return;
+    }
     // Members cast into the static shadow map once the table holds their copies: taken now, not at a first draw.
-    if (this.pending.size > 0 && this.hooks.staticShadows != null) {
+    if (this.hooks.staticShadows != null) {
       let root: THREE.Object3D = this.group;
       while (root.parent !== null) root = root.parent;
       if ((root as THREE.Scene).isScene === true) this.takePending(root as THREE.Scene);
@@ -437,15 +444,20 @@ export class ModelShare {
   private takePending(scene: THREE.Scene | null): void {
     const host = scene?.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
     const table = typeof host?.adoptCopies === 'function' ? (host as InstanceOcclusion) : null;
-    for (const m of [...this.pending]) {
-      this.pending.delete(m);
-      if (table === null || (this.table !== null && this.table !== table) || !m.adoptForShare(table)) m.leaveShare();
-    }
+    this.adoptPending(table);
     if (table === null || this.table !== null || this.members.size === 0) return;
     this.table = table;
     for (const d of this.draws) {
       d.binding.row = table.copySets.sharedRowOf(this.rows, d.mesh);
       d.mesh.userData[CULLED_COPIES_KEY] = d.binding.row;
+    }
+  }
+
+  /** Every member not taken yet handed to `table`; one it cannot take (null: no table) draws its own meshes again. */
+  private adoptPending(table: InstanceOcclusion | null): void {
+    for (const m of [...this.pending]) {
+      this.pending.delete(m);
+      if (table === null || (this.table !== null && this.table !== table) || !m.adoptForShare(table)) m.leaveShare();
     }
   }
 

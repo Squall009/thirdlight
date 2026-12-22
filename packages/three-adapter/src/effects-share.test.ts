@@ -98,6 +98,24 @@ describe('effect draws that share a program', () => {
     expect(programOf(a.object).state).toBe(programOf(b.object).state);
   });
 
+  it('an ended draw still has every attribute its program reads, without its particles\' memory', async () => {
+    const ctx = context(new EffectShapes());
+    const programOf = await programRenderer();
+    for (const type of ['output.billboard', 'output.ribbon']) {
+      const r = draw(ctx, {}, type);
+      const { state } = programOf(r.object);
+      const read = (state as { nodeAttributes: { name: string }[] }).nodeAttributes.map((a) => a.name);
+      expect(read.length).toBeGreaterThan(2);
+      const geometry = r.object.geometry;
+      const before = read.map((n) => geometry.getAttribute(n));
+      r.dispose();
+      const after = read.map((n) => geometry.getAttribute(n));
+      expect(after.map((a) => a?.itemSize)).toEqual(before.map((a) => a.itemSize));
+      expect(after.map((a) => (a as THREE.InstancedBufferAttribute).isInstancedBufferAttribute)).toEqual(before.map((a) => (a as THREE.InstancedBufferAttribute).isInstancedBufferAttribute));
+      for (const [i, n] of read.entries()) if (n.startsWith('fx')) expect(after[i]).not.toBe(before[i]);
+    }
+  });
+
   it('keeps one drawn material of a look when its plays end, so the next play finds the program', () => {
     const shapes = new EffectShapes();
     let gone = 0;

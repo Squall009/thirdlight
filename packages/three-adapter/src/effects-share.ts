@@ -44,9 +44,13 @@ export function particleGeometry(shape: THREE.BufferGeometry, from: ParticleAttr
   return g;
 }
 
-/** Take them off again (a disposed geometry frees the buffers on it, and a GPU source's are its simulation's to free). */
+/**
+ * Take them off again (a disposed geometry frees the buffers on it, and a GPU source's are its simulation's to free).
+ * One empty particle stands in for each: a program is built over several frames, and one still being built for this
+ * draw when it ends would find an attribute its shader reads gone, and fail for every draw that shares it.
+ */
 export function takeParticles(geometry: THREE.BufferGeometry): void {
-  for (const k of FIELDS) geometry.deleteAttribute(ATTRIBUTE_NAMES[k]);
+  for (const k of FIELDS) geometry.setAttribute(ATTRIBUTE_NAMES[k], new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
 }
 
 /** The particles of whichever object is drawn. */

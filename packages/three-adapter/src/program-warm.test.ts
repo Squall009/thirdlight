@@ -919,6 +919,33 @@ describe('a scene\'s programs warmed at its load', () => {
     view.dispose();
   });
 
+  it('reads a material\'s program key once a pass however many draws use it, and again the next pass', async () => {
+    const p = page();
+    const material = new THREE.MeshStandardMaterial();
+    let asked = 0;
+    material.customProgramCacheKey = () => {
+      asked += 1;
+      return 'look';
+    };
+    const scene = new THREE.Scene();
+    const draw = (): THREE.Mesh => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(), material);
+      scene.add(m);
+      return m;
+    };
+    const built = new Set<string>();
+    for (let i = 0; i < 50; i += 1) p.warmer.add(meshWarmDraw('model', () => [draw()], built));
+    p.warmer.frame();
+    expect(asked).toBe(1);
+    // The material reads a texture from now on: the next pass keys it anew, so a new draw of it is built too.
+    const before = p.warmer.stats().handed.model!;
+    material.map = new THREE.Texture();
+    p.warmer.add(meshWarmDraw('model', () => [draw()], built));
+    p.warmer.frame();
+    expect(asked).toBe(2);
+    expect(p.warmer.stats().handed.model).toBe(before + 1);
+  });
+
   it('triggers relief warming on VoxelWorldDraws when quality switches from low to medium', () => {
     let quality: { id: string; voxels: 'low' | 'medium'; lighting: 'low' | 'medium' } = { id: 'low', voxels: 'low', lighting: 'low' };
     const scene = new THREE.Scene();

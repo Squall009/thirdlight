@@ -37,6 +37,8 @@ import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focu
 import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { coverTintOffFromUrl, CoverTintsHeld, type CoverTint, type CoverTintHost, drawnLevelsOf, farSolidAt, fineBricksFromUrl, propCellsFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
+import { pageVoxelWorkers } from '@thirdlight/voxel';
+
 import type { ShippedVoxelWorld } from './voxel-shipped';
 import { pagePlants, type PagePlantsRead, type PlantTilesRead } from './voxel-plants-page';
 import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './voxel-play';
@@ -968,6 +970,8 @@ export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, 
   let fineOffSent = false;
   // The page's walk feed goes to where the worlds run (the worker's start message carries the one it has then).
   let walkFeed: (feed: number) => void = () => undefined;
+  // Its first picture too: the voxel workers leave the page more threads until then.
+  let presented: () => void = () => undefined;
   // Where the see-through subjects stand goes there too: the worlds answer the rooms they are in.
   let focus: (n: number, cells: readonly number[]) => void = () => undefined;
   const rooms = new VoxelFocusRooms((n, cells) => focus(n, cells));
@@ -1058,6 +1062,12 @@ export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, 
       draws.lights.link();
       applyEarly();
     },
+    /** The page showed a picture, or goes (heard once). */
+    presented(): void {
+      const first = presented;
+      presented = () => undefined;
+      first();
+    },
     /** Batches waiting for the scene adapter (a check reads it). */
     waitingForAdapter: (): number => early.length,
     /** The rooms the see-through subjects stand in (the adapter's see-through reads them). */
@@ -1076,6 +1086,7 @@ export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, 
       farSeen = (world, seen) => h.post({ t: 'voxels.farSeen', world, seen });
       fineOff = () => h.post({ t: 'voxels.fine', on: false });
       walkFeed = (feed) => h.post({ t: 'voxels.walk', feed });
+      presented = () => h.post({ t: 'voxels.presented' });
       focus = (n, cells) => h.post({ t: 'voxels.focus', n, cells });
       return {
         ...h,
@@ -1095,6 +1106,8 @@ export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, 
       farSeen = (world, seen) => p.farSeen(world, seen);
       fineOff = () => p.setFine(false);
       walkFeed = (feed) => p.setWalkFeed(feed);
+      pageVoxelWorkers.setArriving(true);
+      presented = () => pageVoxelWorkers.setArriving(false);
       focus = (n, cells) => p.setFocus(n, cells);
       follow = (c) => p.changed(c);
       return p.ports;
@@ -1211,7 +1224,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     const adapterRef: { current: SceneAdapter | null } = { current: null };
     // The voxel worlds run with the simulation; the page draws the chunks each swap sends.
     const voxels = o.voxels !== undefined ? pageVoxelWorlds(o.voxels, () => adapterRef.current, pageVoxelKitsOf(manifest, assetReader, content.catalog, o.decoderBase, pageTextureLoader(assetReader, content.catalog, textureStreamer)), qualityLevels, voxelMaterialsOf(manifest), voxelCoverOf(manifest, content.facts), voxelStampedModelsOf(content.facts), voxelTexturesOf(manifest, assetReader, content.catalog), textureStreamer, pinnedQuality ?? manifest.environment?.quality, o.onProblem) : null;
-    if (voxels !== null) releases.push(() => (voxels.draws.dispose(), voxels.kitMeshes.dispose()));
+    if (voxels !== null) releases.push(() => (voxels.presented(), voxels.draws.dispose(), voxels.kitMeshes.dispose()));
     if (threadMode === 'worker') {
       const worker = voxels === null ? createBrowserSimWorker(o.workerUrl) : voxels.worker(createBrowserSimWorker(o.workerUrl));
       if (worker === null) {
@@ -1387,8 +1400,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           // With the setting on the mask is built at load (a script turning it off and on rebuilds nothing); off, nothing is built
           // and a script that turns it on anyway rebuilds every program then (reported).
           seeThrough: ((on, cut, st) => ({ settings: st, prebuild: st.enabled, ...(on !== null ? { pinned: on } : {}), ...(cut !== null ? { pinnedCut: cut } : {}), ...(voxels !== null ? { rooms: voxels.rooms } : {}), ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}) }))(seeThroughFromUrl(pageSearch()), seeThroughCutFromUrl(pageSearch()), seeThroughSettingsOfProject(settings)), ...(voxels !== null ? { voxelLevels: drawnLevelsOf(voxels.draws, pageCoverTints(manifest, assetReader, content.catalog)) } : {}),
-          // The first frame, slow frames and scene attaches for the start timings.
-          ...(timings !== undefined ? { onFrameDrawn: (f: FrameDrawnInfo) => timings.frame(f) } : {}),
+          // The first frame, slow frames and scene attaches for the start timings; the first ends the voxel workers' wait.
+          onFrameDrawn: (f: FrameDrawnInfo) => (voxels?.presented(), timings?.frame(f)),
           // A model's extracted images draw from their texture assets, streamed like a material's.
           ...(models !== null ? { models: { ...models, loadTexture: pageTextures }, modelsLoader: loader() } : {}),
           ...materialsOptionOf(manifest, environment, catalog0 !== null ? { start: firstStart ?? null, look: (sceneId) => sceneLooks.get(sceneId) ?? null } : null, pageTextures, textureStreamer, pageAssetBytes(assetReader, content.catalog), o.onProblem),

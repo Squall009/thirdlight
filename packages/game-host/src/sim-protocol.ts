@@ -203,6 +203,8 @@ export type MainToWorker =
   | { readonly t: 'voxels.fine'; readonly on: boolean }
   /** The page's walk feed for every voxel world (0: nothing reads the page's GPU walk; VoxelPresentation.setWalkFeed). */
   | { readonly t: 'voxels.walk'; readonly feed: number }
+  /** The page showed its first picture: the voxel workers take their full count (VoxelWorkerBudget.setArriving). */
+  | { readonly t: 'voxels.presented' }
   /** Where the page's see-through subjects stand (world cells, x y z each; its number), for the rooms they are in (VoxelPresentation.setFocus). */
   | { readonly t: 'voxels.focus'; readonly n: number; readonly cells: readonly number[] }
   /** A voxel world changed while the play runs (the editor's feed): the world's connections read what it names (VoxelPresentation.changed). */

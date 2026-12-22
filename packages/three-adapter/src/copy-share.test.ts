@@ -307,6 +307,30 @@ describe('instance sets of one model drawn through its shared rows', () => {
     shared.occ.dispose();
   });
 
+  it('a set joining a share already drawn is taken at its cull, though the shared draws themselves are never drawn again (a merged draw draws their rows)', () => {
+    const s = stage(true);
+    const first = s.add(0, scattered(-10, -40, 20, 1));
+    s.frame(benchCamera());
+    s.frame(benchCamera());
+    const listed = (): number => selectOnPage(s).emitted.length;
+    const alone = listed();
+    expect(alone).toBeGreaterThan(0);
+    // Drawn by a merged draw from now on: three never calls the shared draws' own hook again.
+    s.scene.traverse((o) => void (o.onBeforeRender = () => undefined));
+    const floats = scattered(-10, -60, 20, 2);
+    const late = buildGpuCopySet(template(0), floats, floats.length / INSTANCE_FLOATS, 'late', { chunkSize: 32, tuning: TUNING });
+    const holder = new THREE.Group();
+    holder.add(late.group);
+    s.scene.add(holder);
+    s.culler.listed(late.group);
+    expect(late.shareKey()).toBe(first.shareKey());
+    late.joinShare(s.shares.join(`m0|${late.shareKey()}`, late.member));
+    s.frame(benchCamera());
+    s.frame(benchCamera());
+    expect(s.occ.copySets.size).toBe(2);
+    expect(listed()).toBe(alone * 2);
+  });
+
   it('a painted set or one with values of its own keeps its own rows; the others of its model share', () => {
     const s = stage(true);
     const cam = benchCamera();

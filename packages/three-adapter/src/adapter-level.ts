@@ -114,7 +114,10 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
     shapeChanged: () => staticShadows?.bump(),
     ...(opts.meshWorkerUrl !== undefined ? { worker: () => createBrowserMeshWorker(opts.meshWorkerUrl!, 'thirdlight-cover'), scatterWorker: () => createBrowserMeshWorker(opts.meshWorkerUrl!, 'thirdlight-scatter') } : {}),
     tuning: graph.lodTuning, renderer: () => d.renderer(),
-    ...(materialLibrary?.texturesArriving !== undefined ? { texturesArriving: (root: THREE.Object3D) => materialLibrary.texturesArriving!(root) } : {}),
+    ...(materialLibrary?.texturesArriving !== undefined ? {
+      // While the start's models still come in nothing is drawn: a far copy's bake would only take time they need.
+      texturesArriving: (root: THREE.Object3D) => !d.startModelsIn() || materialLibrary.texturesArriving!(root),
+    } : {}),
     impostorBudgetBytes: () => memoryBudgetBytes(d.qualityLevel() ?? {}, 'impostors', d.machine()),
     ...(opts.impostorProblem !== undefined ? { impostorProblem: opts.impostorProblem } : {}),
     changed,
