@@ -106,7 +106,7 @@ class ReflectionRoughnessNode extends (THREE.Node as unknown as new (type?: stri
  */
 export function reflectionNormal(packed: boolean): N {
   const r = TSL.nodeObject(new ReflectionRoughnessNode());
-  return packed ? vec4(TSL.directionToColor(TSL.normalView), r) : vec4(TSL.normalView, r);
+  return packed ? vec4(TSL.packNormalToRGB(TSL.normalView), r) : vec4(TSL.normalView, r);
 }
 
 /** What the trace's program reads: the scene pass's targets and the passes' uniforms. */
@@ -254,7 +254,7 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: N, s
   // The view normal (and roughness in w) at `at`: as written, or packed into 8 bits a channel (`reflectionNormal`).
   const normalAt = (at: N): N => {
     const v = normalTex.sample(at);
-    return packedNormal ? vec4(TSL.colorToDirection(v.xyz), v.w) : v;
+    return packedNormal ? vec4(TSL.unpackRGBToNormal(v.xyz), v.w) : v;
   };
   const color: N = scenePass.getTextureNode('output');
   const near: N = scenePass._cameraNear;
