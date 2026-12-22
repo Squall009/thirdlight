@@ -256,12 +256,13 @@ export const WARM_GROUP_DRAWS = 16;
 
 /**
  * What a held draw is, counted by kind (diagnostics; `voxel-*`: a voxel surface in one pass; `skinned-batch`:
- * characters' parts drawn instanced from the palette pool; `copies-shadow`: a held copies draw's shadow programs).
+ * characters' parts drawn instanced from the palette pool; `copies-shadow`: a held copies draw's shadow programs;
+ * `decals`: an object's program with projected decals, drawn without them meanwhile).
  */
-export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'copies-shadow' | 'skinned-batch' | 'rebuild';
+export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'copies-shadow' | 'skinned-batch' | 'decals' | 'rebuild';
 
 /** The kinds a held draw may be, in the order diagnostics list them. */
-export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'copies-shadow', 'skinned-batch', 'rebuild']);
+export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'copies-shadow', 'skinned-batch', 'decals', 'rebuild']);
 
 /**
  * The page flag for the same-hour comparison: `?warmSetShadows=off` builds held draws' shadow programs at their first
@@ -677,7 +678,8 @@ export class ProgramWarmer {
         this.held.push(d);
         drawn.push(d);
         if (!this.waits.has(d)) this.waits.set(d, []);
-        if (d.kind === 'rebuild') {
+        // Decal programs are keyed by what reaches the object, which its own key does not say.
+        if (d.kind === 'rebuild' || d.kind === 'decals') {
           for (const o of own) behind.push({ o, d });
           handedCount = own.length;
         } else {

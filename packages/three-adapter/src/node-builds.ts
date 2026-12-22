@@ -27,6 +27,8 @@
  * Private API of the pinned three version (`_nodes`, `_pipelines`), guarded:
  * missing, nothing is installed.
  */
+import type * as THREE from 'three';
+
 import { perfMark } from './perf-marks';
 
 /** The mark of a node program built (detail: object, material, ms). */
@@ -214,6 +216,40 @@ export function drawWithAsyncPipelines<T>(
     if (previous === undefined) sceneDraws.delete(renderer);
     else sceneDraws.set(renderer, previous);
   }
+}
+
+/** Whether `renderer` is drawing the live colour pass of `scene` through `camera` now ({@link drawWithAsyncPipelines}). */
+export function drawnLive(renderer: object, scene: object, camera: object): boolean {
+  const live = sceneDraws.get(renderer);
+  return live !== undefined && live.scene === scene && live.camera === camera;
+}
+
+/** What three's `renderObject` is handed of a draw, less its material and geometry. */
+export interface DrawArgs {
+  readonly object: THREE.Object3D;
+  readonly scene: THREE.Object3D;
+  readonly camera: THREE.Camera;
+  readonly lightsNode: unknown;
+  readonly clippingContext: unknown;
+  readonly passId: unknown;
+}
+
+interface DrawingLike {
+  _objects?: { get(object: unknown, material: unknown, scene: unknown, camera: unknown, lightsNode: unknown, context: unknown, clipping: unknown, passId: unknown): RenderObjectLike & object } | null;
+  _currentRenderContext?: unknown;
+  _nodes?: NodeManagerLike | null;
+}
+
+/**
+ * The program `draw` would use with `material` in the pass `renderer` is drawing: three's key for it, and whether it
+ * is built. Null where the internals are not there. Makes the draw's render object, as the draw itself would.
+ */
+export function drawProgram(renderer: object, draw: DrawArgs, material: THREE.Material): { readonly key: unknown; readonly built: boolean } | null {
+  const r = renderer as DrawingLike;
+  const cache = r._nodes?.nodeBuilderCache;
+  if (typeof r._objects?.get !== 'function' || !(cache instanceof Map) || r._currentRenderContext == null) return null;
+  const ro = r._objects.get(draw.object, material, draw.scene, draw.camera, draw.lightsNode, r._currentRenderContext, draw.clippingContext ?? null, draw.passId ?? null);
+  return { key: ro.initialCacheKey, built: r._nodes!.get(ro).nodeBuilderState !== undefined || cache.has(ro.initialCacheKey) };
 }
 
 /** Mark the node builds and pipelines a renderer makes from now on (once per renderer). Returns whether it was installed. */

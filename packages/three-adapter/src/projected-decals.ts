@@ -52,6 +52,7 @@ import * as TSLTyped from 'three/tsl';
 import { DECAL_FADE, DECAL_LAYERS_ALL } from '@thirdlight/project-model';
 
 import { DECAL_HASH, DECAL_ROW_TEXELS, DECAL_TEXTURE_WIDTH } from './decal-index';
+import { decalProgramsOf } from './decal-programs';
 import type { N } from './effects-tsl';
 import { isLit } from './local-lights';
 import { MaterialVariants, renderCallOf } from './material-variant';
@@ -827,7 +828,8 @@ type RenderObjectFn = (object: THREE.Object3D, scene: THREE.Scene, camera: THREE
 
 /**
  * Teach a renderer projected decals: every material the decal steps, and
- * each draw a decal can reach its material's decal variant. Shadow and other
+ * each draw a decal can reach its material's decal variant (once its program
+ * is built, where the scene has them built ahead: decal-programs.ts). Shadow and other
  * override passes draw with their own material and are left alone.
  */
 export function registerProjectedDecals(renderer: { renderObject: RenderObjectFn }): void {
@@ -849,6 +851,10 @@ export function registerProjectedDecals(renderer: { renderObject: RenderObjectFn
       d.sceneDraws += 1;
       if (receivesDecals(material) && d.hits(object)) {
         const v = decalVariant(material, d, renderCallOf(this));
+        if (decalProgramsOf(scene)?.waitsFor(this as object, { object, scene, camera, lightsNode, clippingContext, passId }, v, material) === true) {
+          base.call(this, object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+          return;
+        }
         d.draws += 1;
         d.drawnObjects.set(object, (d.drawnObjects.get(object) ?? 0) + 1);
         base.call(this, object, scene, camera, geometry, v, group, lightsNode, clippingContext, passId);

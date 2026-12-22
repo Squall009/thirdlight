@@ -1218,7 +1218,9 @@ passes. While the start's content still arrives (`startWaits`) no surface light 
 arrival would pack it again and take the time the arrivals need. Graph materials that differ only in the textures they read share one set of nodes, so one program
 (`three-adapter` `graph-share.ts`: each draw's texture put in at its bind group); so do kit looks and their cell tints, and
 effect outputs of one look (`effects-share.ts`: a play's particles are attributes of its own instanced geometry). What the projected decals
-blend only grows, so a mark that comes and goes builds nothing again. If the live scene camera still encounters a new colour pipeline, the same three.js cache builds it
+blend only grows, so a mark that comes and goes builds nothing again. An object a decal comes to reach is drawn with its
+own program in live frames until the one with decals is built in the background (`decal-programs.ts`; past
+`DECAL_PROGRAM_WAIT_MS` the draw builds it). If the live scene camera still encounters a new colour pipeline, the same three.js cache builds it
 asynchronously. Draws using that pipeline appear once ready, while other draws continue. The adapter counts
 pending pipelines in `lighting.programs` and requests a redraw when each settles. Forced captures, probes and
 shadow maps keep their own draw path. A precompile draws no shadow pass, so held draws' shadow programs (a

@@ -48,6 +48,7 @@ import { createAutoBatcher, markBatchable, unitBoxGeometry } from './batching';
 import type { PoolDeviceLimits } from './occlusion-instances-rule';
 import { SkinPalettes } from './skin-palettes';
 import { AdapterClusters } from './cluster-frame';
+import { attachDecalPrograms, DecalPrograms, decalWarmDraw } from './decal-programs';
 import { compileIntoTarget, type Precompile } from './environment-nodes';
 import { chainMovesByItself, materialParamsOf } from './entity-refs';
 import { applyEntityRenderFlags } from './entity-render-flags';
@@ -216,6 +217,14 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     machine: () => qualityControl.memory.machine(),
     precompile: () => precompile, startModelsIn: () => models.startIn, interactors: () => entities.interactorsNow(), interactorWrites: () => entities.interactorOverrides,
   });
+  // An object a decal comes to reach keeps its own program until the one with decals is built.
+  attachDecalPrograms(scene, new DecalPrograms((object, done) => {
+    level.warmer.add(decalWarmDraw(object, () => {
+      done();
+      opts.onChange?.();
+    }));
+    opts.onChange?.();
+  }));
   effects.registerGpuHide(level.interactors);
   const entities = new AdapterEntities(entityDocs, {
     graph, lights, splines: level.splines, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, materials,
