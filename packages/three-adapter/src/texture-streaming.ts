@@ -346,7 +346,10 @@ function uvDensity(g: THREE.BufferGeometry, channel: number): number {
 
 /** The streamed textures a material draws with (its texture properties, and what a node graph samples). */
 function streamedOf(m: THREE.Material, out: AnyStreamed[]): void {
-  for (const v of Object.values(m)) if (isStreamedTexture(v) && v.stream !== null) out.push(v);
+  for (const k in m) {
+    const v = (m as unknown as Record<string, unknown>)[k];
+    if (typeof v === 'object' && v !== null && isStreamedTexture(v) && v.stream !== null) out.push(v);
+  }
   const sampled = (m.userData as Record<string, unknown> | undefined)?.[SAMPLED_TEXTURES_KEY];
   if (Array.isArray(sampled)) for (const v of sampled) if (isStreamedTexture(v) && v.stream !== null) out.push(v);
 }
@@ -590,14 +593,23 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       const persp = (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true ? (camera as THREE.PerspectiveCamera) : null;
       const ortho = (camera as THREE.OrthographicCamera).isOrthographicCamera === true ? (camera as THREE.OrthographicCamera) : null;
       const h = Math.max(1, heightPx);
+      // A material's textures are looked up once an update, however many meshes wear it.
+      const byMaterial = new Map<THREE.Material, { readonly found: AnyStreamed[]; readonly mapped: [AnyStreamed, number][] }>();
       const measure = (o: THREE.Object3D): void => {
         const mesh = o as THREE.Mesh;
         if (mesh.isMesh !== true || mesh.material === undefined || mesh.userData['tlBatch'] === true) return;
         found.length = 0;
         mapped.length = 0;
         for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-          streamedOf(m, found);
-          worldMappedOf(m, mapped);
+          let of = byMaterial.get(m);
+          if (of === undefined) {
+            of = { found: [], mapped: [] };
+            streamedOf(m, of.found);
+            worldMappedOf(m, of.mapped);
+            byMaterial.set(m, of);
+          }
+          for (const t of of.found) found.push(t);
+          for (const t of of.mapped) mapped.push(t);
         }
         if (found.length === 0 && mapped.length === 0) return;
         const g = mesh.geometry;

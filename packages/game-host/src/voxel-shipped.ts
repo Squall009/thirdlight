@@ -109,3 +109,8 @@ function seaComposed(w: ShippedVoxelWorld, regions: ChunkSource, pool: WorkerPoo
     },
   });
 }
+
+/** While `on` (the page's first picture is still to come) this thread's voxel workers leave more threads to the page. */
+export function voxelWorkersArriving(on: boolean): void {
+  pageVoxelWorkers.setArriving(on);
+}

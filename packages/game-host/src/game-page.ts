@@ -37,9 +37,8 @@ import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focu
 import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { coverTintOffFromUrl, CoverTintsHeld, type CoverTint, type CoverTintHost, drawnLevelsOf, farSolidAt, fineBricksFromUrl, propCellsFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
-import { pageVoxelWorkers } from '@thirdlight/voxel';
 
-import type { ShippedVoxelWorld } from './voxel-shipped';
+import { voxelWorkersArriving, type ShippedVoxelWorld } from './voxel-shipped';
 import { pagePlants, type PagePlantsRead, type PlantTilesRead } from './voxel-plants-page';
 import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './voxel-play';
 import { voxelMeter } from './voxel-meter';
@@ -400,13 +399,18 @@ function buildModelsBlock(manifest: GamePageManifest, snapshot: RuntimeSnapshot,
       throw new GamePageError('models_config_invalid', 'assets', 'the manifest media.animation row shape is invalid');
     }
   }
+  // The adapter asks for the row of every stamped object each frame: a catalog row never changes, so its answer is made once.
+  const madeRows = new WeakMap<object, SceneAdapterModels['assets'][number]>();
   return {
     assets: modelRows.map(modelRowOf),
     ...(lazy
       ? {
           rowOf: (assetId: string) => {
             const r = content.catalog.row(assetId);
-            return r !== undefined && r.kind === 'model' ? modelRowOf(r) : undefined;
+            if (r === undefined || r.kind !== 'model') return undefined;
+            let made = madeRows.get(r);
+            if (made === undefined) madeRows.set(r, (made = modelRowOf(r)));
+            return made;
           },
           findRow: (assetId: string) => content.catalog.lookup(assetId).then((r) => (r !== undefined && r.kind === 'model' ? modelRowOf(r) : undefined)),
         }
@@ -1106,8 +1110,8 @@ export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, 
       farSeen = (world, seen) => p.farSeen(world, seen);
       fineOff = () => p.setFine(false);
       walkFeed = (feed) => p.setWalkFeed(feed);
-      pageVoxelWorkers.setArriving(true);
-      presented = () => pageVoxelWorkers.setArriving(false);
+      voxelWorkersArriving(true);
+      presented = () => voxelWorkersArriving(false);
       focus = (n, cells) => p.setFocus(n, cells);
       follow = (c) => p.changed(c);
       return p.ports;

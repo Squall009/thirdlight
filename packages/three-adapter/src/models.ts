@@ -76,6 +76,7 @@ import { ModelShares } from './copy-share';
 import type { WarmDraw } from './program-warmer';
 import type { SetImpostors } from './scatter-host';
 import { INSTANCE_CHUNK_METERS, type BuiltInstanceSet, type InstanceSetPaint, type InstanceSetStats } from './instancing';
+import { SetBuffers } from './set-buffers';
 import { applyModelPaint, instancePaintDigests, instanceSetPaint, modelPaintDigests } from './vertex-paint-models';
 import { relayout, type MeshPaintPreview } from './vertex-paint-preview';
 import { PaintPreviews, type SetPaint } from './model-paint-previews';
@@ -381,6 +382,8 @@ export interface ModelsRealization {
   setParts(entityId: string, slots: Readonly<Record<string, PartSlot>> | null): void;
   /** The worn parts' counters. */
   partsCounters(): CharacterPartsCounters;
+  /** How many part files failed so far. */
+  partFailures(): number;
   /** The palette pool's frame (after the batches were grouped): the batched characters' palettes written. */
   paletteFrame(): void;
   /** The entity's attached model instance (its asset id and root), or null. */
@@ -934,7 +937,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       previews.forget(id);
       releaseHolder(setHolder(id));
       const ref = instanceEntities.get(id);
-      for (const d of ref === undefined ? [] : [ref.buffer, ...instancePaintDigests(setPaintOf(ref))]) if (!bufferInUse(d)) buffers.delete(d);
+      for (const d of ref === undefined ? [] : [ref.buffer, ...instancePaintDigests(setPaintOf(ref))]) if (!buffers.inUse(d)) buffers.delete(d);
     },
   });
   const setHolder = (id: string): string => `${tag}/set:${id}`;
@@ -970,21 +973,14 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   /** Model assets block looks use (kept loaded), their instances and the looks waiting for them. */
   const blockInstances = new Map<string, ModelInstance>();
   const blockWaiters = new Map<string, (() => void)[]>();
-  /** Instance-set buffers by digest (decoded once, dropped when unused). */
-  const buffers = new Map<string, Float32Array>();
   const bufferLoads = new Set<string>();
   /** Assets and buffers held ahead of their entities, and the holds waiting for them. */
   const holds = new Set<{ readonly assets: ReadonlySet<string>; readonly buffers: ReadonlySet<string> }>();
+  const buffers = new SetBuffers<InstanceSetRef>({ sets: instanceEntities, wants: (id) => residency.wants(id), paintOf: setPaintOf, modelPaint, holds });
   const holdWaiters = new Set<() => boolean>();
   let holdSerial = 0;
   const notifyHolds = (): void => {
     for (const check of [...holdWaiters]) if (check()) holdWaiters.delete(check);
-  };
-  const bufferInUse = (digest: string): boolean => {
-    for (const [id, r] of instanceEntities) if (residency.wants(id) && (r.buffer === digest || instancePaintDigests(setPaintOf(r)).includes(digest))) return true;
-    for (const records of modelPaint.values()) if (records.some((r) => r.paint === digest)) return true;
-    for (const h of holds) if (h.buffers.has(digest)) return true;
-    return false;
   };
   // The settle gate: the prepares started at creation (the start scenes).
   // An explicit pending count, decremented INSIDE each completion callback
@@ -1345,7 +1341,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       (bytes) => {
         bufferLoads.delete(digest);
         if (disposed) return;
-        if (bufferInUse(digest)) {
+        if (buffers.inUse(digest)) {
           buffers.set(digest, new Float32Array(bytes.slice(0)));
           for (const [entityId, ref] of instanceEntities) if (ref.buffer === digest || instancePaintDigests(setPaintOf(ref)).includes(digest)) scheduleSetAttach(entityId, ref);
         }
@@ -1471,7 +1467,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       repaintWaiting.add(entityId);
       settleRepaints();
       // The blobs the old paint read are let go (an undo reads them again).
-      for (const digest of [...buffers.keys()]) if (!bufferInUse(digest)) buffers.delete(digest);
+      buffers.dropUnused();
     },
     paintPreview(entityId, copy) {
       if (disposed || !paintOn) return null;
@@ -1494,7 +1490,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       return set.built.group;
     },
     setParts: (entityId, slots) => parts.setSlots(entityId, slots),
-    partsCounters: () => parts.counters(), paletteFrame: () => parts.paletteFrame(),
+    partsCounters: () => parts.counters(), partFailures: () => parts.failures().size, paletteFrame: () => parts.paletteFrame(),
     instanceOf: instanceOfEntity,
     clipsOf(clipAssetId: string, rigAssetId: string, entityId?: string) {
       if (disposed) return null;
@@ -1593,7 +1589,10 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
 
     removeEntities(entityIds): void {
       if (disposed) return;
+      // A spawned character read no buffer: its going frees none, and nothing is asked of the sets that stay.
+      let readBuffers = false;
       for (const id of entityIds) {
+        readBuffers ||= instanceEntities.has(id) || modelPaint.has(id);
         attachQueue.remove(id);
         const rec = attached.get(id);
         if (rec !== undefined) disposeAttached(rec);
@@ -1614,9 +1613,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         // Its file (and an animation-only file its animator played) is let go; freed once no one holds it.
         releaseHolder(entityHolder(id));
       }
-      for (const digest of [...buffers.keys()]) {
-        if (!bufferInUse(digest)) buffers.delete(digest);
-      }
+      if (readBuffers) buffers.dropUnused();
     },
 
     hold(assetIds, bufferDigests) {
@@ -1649,7 +1646,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
           released = true;
           holds.delete(h);
           releaseHolder(holder);
-          for (const digest of h.buffers) if (!bufferInUse(digest)) buffers.delete(digest);
+          for (const digest of h.buffers) if (!buffers.inUse(digest)) buffers.delete(digest);
         },
       };
     },

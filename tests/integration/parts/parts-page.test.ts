@@ -74,7 +74,7 @@ describe('written parts on the page', () => {
     const { r, holders } = realize(['c1', 'c2']);
     expect(await r.settled()).toMatchObject({ ok: true });
     const calls: string[] = [];
-    const target = { setParts: (id: string, s: Readonly<Record<string, PartSlot>> | null) => void (calls.push(id), r.setParts(id, s)), partsCounters: () => r.partsCounters(), failures: () => r.failures() };
+    const target = { setParts: (id: string, s: Readonly<Record<string, PartSlot>> | null) => void (calls.push(id), r.setParts(id, s)), partFailures: () => r.partFailures(), failures: () => r.failures() };
     const onPage = new Set(['c1', 'c2']);
     const components = (id: string): unknown => (onPage.has(id) ? { model: { asset: { assetId: RIG } }, parts: { slots: AUTHORED } } : undefined);
     const problems: [string, string][] = [];

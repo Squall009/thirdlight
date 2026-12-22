@@ -25,7 +25,8 @@ export interface PartWritesLike {
 
 export interface PartWritesTarget {
   setParts(entityId: string, slots: Readonly<Record<string, PartSlot>> | null): void;
-  partsCounters(): { readonly failed: number };
+  /** How many part files failed so far (asked every frame: a count, never a walk of the characters). */
+  partFailures(): number;
   failures(): ReadonlyMap<string, { readonly code: string; readonly message: string }>;
 }
 
@@ -107,7 +108,7 @@ export class PartWritesSync {
   /** New part failures go to the problems once each. */
   private report(target: PartWritesTarget): void {
     if (this.onProblem === null) return;
-    const failed = target.partsCounters().failed;
+    const failed = target.partFailures();
     if (failed === this.failedSeen) return;
     this.failedSeen = failed;
     for (const [assetId, f] of target.failures()) {

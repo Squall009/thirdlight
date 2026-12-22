@@ -187,8 +187,8 @@ fi
 
 build() {
   local t=$(date +%s)
-  npm run build > "$L/build.log" 2>&1
-  if ! grep -q '^build: done' "$L/build.log"; then
+  # The exit code decides: the bundles' own "done" line is printed even when another step (types, boundaries) failed.
+  if ! npm run build > "$L/build.log" 2>&1; then
     grep -E 'FAILED|error' "$L/build.log" | head -20
     fail build "the build failed (build.log)"
     [ "$mode" = check ] && : > "$STATE/unit" && : > "$STATE/boot"

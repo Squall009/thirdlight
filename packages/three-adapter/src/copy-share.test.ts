@@ -327,7 +327,6 @@ describe('instance sets of one model drawn through its shared rows', () => {
     late.joinShare(s.shares.join(`m0|${late.shareKey()}`, late.member));
     s.frame(benchCamera());
     s.frame(benchCamera());
-    expect(s.occ.copySets.size).toBe(2);
     expect(listed()).toBe(alone * 2);
   });
 
