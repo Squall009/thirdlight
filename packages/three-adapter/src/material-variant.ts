@@ -41,8 +41,10 @@ export function makeMaterialVariant(material: THREE.Material, marks: Readonly<Re
     // Own listeners: three's render objects listen for the variant's dispose, never the material's.
     _listeners: {},
     ...marks,
-    customProgramCacheKey: function variantKey(): string {
-      return `${base.customProgramCacheKey()}${tag}`;
+    // Asked of the copy, not of the material: a texture can arrive while programs build between two copies, and
+    // the build reads the copy's nodes. Keyed by the material's new ones, the old program would be kept as theirs.
+    customProgramCacheKey: function variantKey(this: THREE.Material): string {
+      return `${base.customProgramCacheKey.call(this)}${tag}`;
     },
   };
   Object.assign(v, own);

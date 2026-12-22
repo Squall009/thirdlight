@@ -278,15 +278,15 @@ export const WARM_SHADOW_GROUP_DRAWS = 4;
 export const WARM_SET_SHADOW_GROUP_DRAWS = 1;
 
 /**
- * What a casting draw's shadow program is keyed by: its shadow source (`shadow-source.ts`: one per plain sides, one
- * for cutouts read alike, or the material's own) and its vertex layout. A held draw whose key was built hands no shadow draw.
+ * What a casting draw's shadow program is keyed by: its shadow source (`shadow-source.ts`: one per plain sides, for
+ * cutouts read alike, for materials of the same nodes, or the material's own) and its vertex layout. A held draw whose key was built hands no shadow draw.
  */
 export function shadowKeyOf(m: THREE.Mesh): string {
   const merged = mergedDrawIdentity(m);
   if (merged !== null) {
-    return `merged|${shadowSourceKeyOf(m.material as THREE.Material, m.geometry, materialKeyOf)}|${merged.layoutKey}|${merged.mergedPath}`;
+    return `merged|${shadowSourceKeyOf(m.material as THREE.Material, m.geometry)}|${merged.layoutKey}|${merged.mergedPath}`;
   }
-  return `${shadowSourceKeyOf(m.material as THREE.Material, m.geometry, materialKeyOf)}|${Object.keys(m.geometry.attributes).sort().join(',')}|${m.geometry.index !== null}|${m.receiveShadow}`;
+  return `${shadowSourceKeyOf(m.material as THREE.Material, m.geometry)}|${Object.keys(m.geometry.attributes).sort().join(',')}|${m.geometry.index !== null}|${m.receiveShadow}`;
 }
 
 /** A draw (or a view's set of them) whose programs are built ahead. */

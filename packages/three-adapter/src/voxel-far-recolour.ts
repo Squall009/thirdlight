@@ -12,6 +12,32 @@ import { FocusQueue } from '@thirdlight/shared';
 /** The width of the recolour's rings of distance round the eye, in world cells: a chunk. */
 const FAR_RECOLOUR_RING_CELLS = 32;
 
+/** Each node's words, once each, by its samples' array (made once, never written). */
+const distinct = new WeakMap<Uint16Array, Uint16Array>();
+/** The words met by the node being read (a flag a word), cleared after each. */
+const met = new Uint8Array(2 ** 16);
+
+/**
+ * Whether any of a node's `looks` (a word a sample, tens of thousands holding a handful of materials) is marked in
+ * `changed`. The words are gathered once: while a town's materials arrive, every node is asked again for each few.
+ */
+export function holdsChangedLook(looks: Uint16Array, changed: ArrayLike<number>): boolean {
+  let words = distinct.get(looks);
+  if (words === undefined) {
+    const found: number[] = [];
+    for (let i = 0; i < looks.length; i++) {
+      const w = looks[i]!;
+      if (met[w] === 1) continue;
+      met[w] = 1;
+      found.push(w);
+    }
+    for (const w of found) met[w] = 0;
+    distinct.set(looks, (words = Uint16Array.from(found)));
+  }
+  for (let i = 0; i < words.length; i++) if (changed[words[i]!] === 1) return true;
+  return false;
+}
+
 export class FarRecolourQueue<K> {
   private queue: FocusQueue<K> | null = null;
   /** Steps taken and nodes visited since made. */

@@ -22,32 +22,46 @@ function readProgram(flag: string | null): string {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardNodeMaterial());
   scene.add(mesh);
   const wgsl = fragmentWgslOf(wgslRenderer(), scene, mesh);
-  // The read: from its light's first assignment to its weight's.
-  const from = wgsl.indexOf('tlVolumeLight = vec3<f32>( 0.0');
-  const to = wgsl.indexOf('tlVolumeWeight = ');
-  expect(from).toBeGreaterThan(0);
-  expect(to).toBeGreaterThan(from);
-  return wgsl.slice(from, to);
+  return wgsl;
 }
 
+/** The text of one of the program's functions. */
+function functionText(wgsl: string, name: string): string {
+  const from = wgsl.search(new RegExp(`fn ${name} ?\\(`));
+  expect(from, name).toBeGreaterThan(0);
+  return wgsl.slice(from, wgsl.indexOf('\n}\n', from));
+}
+
+const calls = (text: string, name: string): number => text.match(new RegExp(`= ${name}\\(`, 'g'))?.length ?? 0;
+const loadsOf = (text: string): { pool: number; index: number } => {
+  const loads = text.match(/textureLoad\([^;]*/g) ?? [];
+  const pool = loads.filter((l) => l.includes(`% ${VOLUME_POOL_WIDTH}u`)).length;
+  return { pool, index: loads.length - pool };
+};
+
 describe("the light volume's read in a lit program", () => {
-  it('reads every level at every distance the same way: eight cells written out, each its own index load and its three faces; no loop, no distance', () => {
-    const read = readProgram(null);
-    expect(read).not.toMatch(/\bfor\s*\(/);
-    expect(read).not.toMatch(/cameraPosition/);
-    // Per level eight cells, each an index load and its faces: the x face, then y and z each written in both arms of
-    // the normal's sign (one runs), five pool loads in the text for three run.
-    const loads = read.match(/textureLoad\([^;]*/g) ?? [];
-    const pool = loads.filter((l) => l.includes(`% ${VOLUME_POOL_WIDTH}u`));
-    expect(loads.length - pool.length).toBe(VOLUME_LEVELS * 8);
-    expect(pool.length).toBe(VOLUME_LEVELS * 8 * 5);
-    for (let level = 0; level < VOLUME_LEVELS; level++) expect(read).toContain(`tlVolume${level}Weights`);
+  it('reads every level at every distance the same way: eight calls of a cell, each its own index load and its three faces; no loop, no distance', () => {
+    const wgsl = readProgram(null);
+    const level = functionText(wgsl, 'tlVolumeLevel');
+    const cell = functionText(wgsl, 'tlVolumeCell');
+    expect(level + cell).not.toMatch(/\bfor\s*\(/);
+    expect(level + cell).not.toMatch(/cameraPosition/);
+    expect(calls(level, 'tlVolumeCell')).toBe(8);
+    expect(loadsOf(cell)).toEqual({ pool: 3, index: 1 });
+    expect(calls(wgsl.slice(wgsl.indexOf('fn main')), 'tlVolumeLevel')).toBe(VOLUME_LEVELS);
+  });
+
+  it('writes the read once a program: the cell and the level are each one function, and each returns only at its end', () => {
+    const wgsl = readProgram(null);
+    for (const name of ['tlVolumeLevel', 'tlVolumeCell']) {
+      expect(wgsl.match(new RegExp(`fn ${name} ?\\(`, 'g'))).toHaveLength(1);
+      // A branch that returned would leave the cells after it unread.
+      expect(functionText(wgsl, name).match(/\breturn\b/g)).toHaveLength(1);
+    }
+    expect(loadsOf(wgsl)).toEqual({ pool: 3, index: 1 });
   });
 
   it('its index probe loads no face', () => {
-    const read = readProgram('index');
-    const loads = read.match(/textureLoad\([^;]*/g) ?? [];
-    expect(loads.length).toBe(VOLUME_LEVELS * 8);
-    expect(loads.filter((l) => l.includes(`% ${VOLUME_POOL_WIDTH}u`))).toEqual([]);
+    expect(loadsOf(readProgram('index'))).toEqual({ pool: 0, index: 1 });
   });
 });

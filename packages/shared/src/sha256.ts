@@ -139,9 +139,9 @@ export function sha256HexOfText(text: string): string {
 export async function sha256HexAsync(bytes: Uint8Array): Promise<string> {
   const subtle = (globalThis as { crypto?: { subtle?: { digest(alg: string, data: Uint8Array): Promise<ArrayBuffer> } } }).crypto?.subtle;
   if (subtle === undefined) return sha256Hex(bytes);
-  const copy = new Uint8Array(bytes.length);
-  copy.set(bytes);
-  const digest = new Uint8Array(await subtle.digest('SHA-256', copy));
+  // Web Crypto takes its own copy of what it is given, but refuses memory shared between threads: only that is copied here.
+  const shared = typeof SharedArrayBuffer !== 'undefined' && bytes.buffer instanceof SharedArrayBuffer;
+  const digest = new Uint8Array(await subtle.digest('SHA-256', shared ? new Uint8Array(bytes) : bytes));
   let out = '';
   for (let i = 0; i < digest.length; i += 1) out += (digest[i] ?? 0).toString(16).padStart(2, '0');
   return out;

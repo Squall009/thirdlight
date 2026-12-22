@@ -941,6 +941,10 @@ page in the same commit.
   a light of the scene built where the volume's read is, present only while a voxel world is drawn and the volume is
   not the store): no pool, update, walk feed or read, rooms evenly dim, `nearSettled` true. `?voxelLight=off|volume`
   overrides the level and the tier for a comparison,
+  the volume's light and its two textures outlive it (`voxel-light-volume-seat.ts`, owned with the sun field by
+  `voxel-world-lights.ts`): they join as soon as an object names a voxel world, before the scene's programs are built,
+  and stay between worlds with their windows set where nothing reads, since every light that joins or leaves rebuilds
+  every lit program,
   `__tlVoxelPlay.light.setStore` changes it at run time, `?surfaceRead=0` lights it without reading it. WebGPU only
   (WebGL 2 never runs it): it
   keeps light in the open cells beside surfaces (a solid across a face or an edge: by a turned wall's staircase the notch cells hold light too, so a surface's read reaches four to six of its eight cells; `voxel-light-volume.ts`): six values a cell (an ambient cube), 2 m
@@ -980,8 +984,9 @@ page in the same commit.
   every lit draw (voxel surfaces, kit pieces, props, moving objects; the far shade opts out; lit particles once a
   vertex instead, below) in place of the flat ambient term (`voxel-light-volume-read.ts`): level 0, then each coarse level for what it left, a level read only
   where its window holds the point's bricks; the eight cells round the point half a cell off the surface at every
-  distance (the far four of an axis face weigh 0: never across a wall), each written out with its own index load and
-  its three faces toward the normal by n²; a surface counts only those of the eight reached from its point's cell a face
+  distance (the far four of an axis face weigh 0: never across a wall), each its own call with its own index load and
+  its three faces toward the normal by n² (a cell and a level are each one function of a program, so a lit program's
+  text stays small: written out at every cell the read was most of it); a surface counts only those of the eight reached from its point's cell a face
   step at a time through cells holding light (where that cell holds none, from the one beside it off the surface most
   toward the normal), so a thin solid whose cells touch by an edge (a roof's steps, a turned wall's staircase, a room's
   inner corner) is never read across, and a surface's level takes its share by the cells the level knows round the point
@@ -1220,7 +1225,8 @@ held draw shows once the groups it waits for are built (its own, and another's b
 gate is idle, and a set shows once both kinds are built. Both maps' passes, drawn and warm, hand three each caster's
 shadow source (`shadow-source.ts` `shadowSourceOf`, counted in `shadowMaps.shadowSources`): a plain look (nothing that
 changes a shadow's coverage or shape) a shared source per sides, a cut-out one per sides and kind of map (its texture and threshold read from the caster
-drawn), a mask that ends pieces by the eye's distance none (`WHOLE_SHADOW`), anything else its own
+drawn), a mask that ends pieces by the eye's distance none (`WHOLE_SHADOW`), a look shaped by nodes (wind, a graph's alpha,
+a mask) one per set of those nodes, so materials drawing through one graph bank share it, anything else its own
 material, so a dozen looks over hundreds of props build a dozen shadow programs, not one a material instance; builds an instance set's
 draws let go are kept past `RELEASED_BUILD_KEEP_MS` by a pin (`node-builds.ts` `pinBuilds`) until a scene is let go
 (`?warmSetShadows=off`: neither). A quality change rekeys as few programs as it can: a sun's shadow map is resized in place

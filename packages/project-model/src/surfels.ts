@@ -244,7 +244,11 @@ export function encodeSurfelSet(s: SurfelSet, dv: DataView, at: number): number 
   return o;
 }
 
-/** Reads a set written by `encodeSurfelSet` (null: cut short). */
+/**
+ * Reads a set written by `encodeSurfelSet` (null: cut short). Its surfels are read from the file's bytes when first
+ * asked for: a page that traces no light by them (the lower quality levels) never pays for reading hundreds of models'
+ * lists, nor keeps them twice.
+ */
 export function decodeSurfelSet(dv: DataView, at: number): { set: SurfelSet; end: number } | null {
   let o = at;
   const need = (k: number): boolean => o + k <= dv.byteLength;
@@ -264,23 +268,44 @@ export function decodeSurfelSet(dv: DataView, at: number): { set: SurfelSet; end
   o += 24;
   const n = levels[0] ?? 0;
   if (!need(n * 8 + (hasUv ? n * 4 : 0))) return null;
+  const surfelsAt = o;
+  const uvAt = o + n * 8;
+  let vectors: { positions: Float32Array; normals: Float32Array } | null = null;
+  let uv1: Float32Array | null = null;
+  const read = (): { positions: Float32Array; normals: Float32Array } => (vectors ??= surfelVectors(dv, surfelsAt, n, lo, ext));
+  const set: SurfelSet = {
+    spacing,
+    area,
+    levels,
+    get positions() {
+      return read().positions;
+    },
+    get normals() {
+      return read().normals;
+    },
+    get uv1() {
+      return hasUv ? (uv1 ??= surfelUvs(dv, uvAt, n)) : null;
+    },
+  };
+  return { set, end: Math.ceil((uvAt + (hasUv ? n * 4 : 0)) / 4) * 4 };
+}
+
+/** `n` surfels' positions and normals as written at `at` (their bounds' min and extent). */
+function surfelVectors(dv: DataView, at: number, n: number, lo: readonly number[], ext: readonly number[]): { positions: Float32Array; normals: Float32Array } {
   const positions = new Float32Array(n * 3);
   const normals = new Float32Array(n * 3);
-  for (let i = 0; i < n; i += 1) {
+  for (let i = 0, o = at; i < n; i += 1, o += 8) {
     for (let k = 0; k < 3; k += 1) positions[i * 3 + k] = lo[k]! + (dv.getUint16(o + k * 2, true) / 65535) * ext[k]!;
-    const nn = octDecode(dv.getInt8(o + 6), dv.getInt8(o + 7));
-    normals.set(nn, i * 3);
-    o += 8;
+    octDecode(dv.getInt8(o + 6), dv.getInt8(o + 7), normals, i * 3);
   }
-  let uv1: Float32Array | null = null;
-  if (hasUv) {
-    uv1 = new Float32Array(n * 2);
-    for (let i = 0; i < n * 2; i += 1) {
-      uv1[i] = dv.getUint16(o, true) / 65535;
-      o += 2;
-    }
-  }
-  return { set: { spacing, area, levels, positions, normals, uv1 }, end: Math.ceil(o / 4) * 4 };
+  return { positions, normals };
+}
+
+/** `n` surfels' UV1 as written at `at`. */
+function surfelUvs(dv: DataView, at: number, n: number): Float32Array {
+  const uv = new Float32Array(n * 2);
+  for (let i = 0; i < n * 2; i += 1) uv[i] = dv.getUint16(at + i * 2, true) / 65535;
+  return uv;
 }
 
 function octEncode(x: number, y: number, z: number): [number, number] {
@@ -291,11 +316,13 @@ function octEncode(x: number, y: number, z: number): [number, number] {
   return [Math.round(u * 127), Math.round(v * 127)];
 }
 
-function octDecode(qx: number, qy: number): V3 {
+function octDecode(qx: number, qy: number, out: Float32Array, at: number): void {
   let x = qx / 127;
   let y = qy / 127;
   const z = 1 - Math.abs(x) - Math.abs(y);
   if (z < 0) [x, y] = [(1 - Math.abs(y)) * (x >= 0 ? 1 : -1), (1 - Math.abs(x)) * (y >= 0 ? 1 : -1)];
   const l = Math.hypot(x, y, z) || 1;
-  return [x / l, y / l, z / l];
+  out[at] = x / l;
+  out[at + 1] = y / l;
+  out[at + 2] = z / l;
 }

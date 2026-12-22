@@ -4,6 +4,7 @@
  * repeated calls without colliding with -1 or affecting other renderers.
  */
 import * as THREE from 'three/webgpu';
+import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 
 import { makeMaterialVariant, materialVariantsFrame, renderCallOf, syncMaterialVariant } from './material-variant';
@@ -40,5 +41,36 @@ describe('materialVariantsFrame', () => {
     expect(renderCallOf(r1)).toBeLessThan(stamp1);
     syncMaterialVariant(variant, renderCallOf(r1));
     expect(variant.roughness).toBe(0.8);
+  });
+});
+
+describe('a variant\'s program key', () => {
+  it('follows the nodes the variant holds, not the ones its material got since the last copy', () => {
+    const base = new THREE.MeshStandardNodeMaterial();
+    base.colorNode = TSL.vec4(1, 1, 1, 1);
+    const variant = makeMaterialVariant(base, { _tlTest: true }, '|test') as THREE.MeshStandardNodeMaterial;
+    syncMaterialVariant(variant, 1);
+    const before = variant.customProgramCacheKey();
+    expect(before).toBe(`${base.customProgramCacheKey()}|test`);
+    // The texture arrives after this frame's copy: a build now still reads the old nodes, so its key is theirs.
+    base.colorNode = TSL.texture(new THREE.Texture());
+    base.needsUpdate = true;
+    syncMaterialVariant(variant, 1);
+    expect(variant.colorNode).not.toBe(base.colorNode);
+    expect(variant.customProgramCacheKey()).toBe(before);
+    syncMaterialVariant(variant, 2);
+    expect(variant.colorNode).toBe(base.colorNode);
+    expect(variant.customProgramCacheKey()).toBe(`${base.customProgramCacheKey()}|test`);
+    expect(variant.customProgramCacheKey()).not.toBe(before);
+  });
+
+  it('of a variant of a variant asks the nodes of the outer one', () => {
+    const base = new THREE.MeshStandardNodeMaterial();
+    base.colorNode = TSL.vec4(1, 1, 1, 1);
+    const outer = makeMaterialVariant(makeMaterialVariant(base, {}, '|a'), {}, '|b');
+    const before = outer.customProgramCacheKey();
+    base.colorNode = TSL.texture(new THREE.Texture());
+    expect(outer.customProgramCacheKey()).toBe(before);
+    expect(before.endsWith('|a|b')).toBe(true);
   });
 });

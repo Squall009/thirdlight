@@ -128,4 +128,20 @@ describe('surfels', () => {
     const g = { primitives: [{ piece: 'crate', collision: false, higherLod: false, pieceCollision: false, occluder: false, positions: crate.positions as V3[], triangles: crate.triangles as V3[], node: 'crate', primitive: 0, local: [], uv1: crate.uv1 }], skipped: [] };
     expect(buildDistanceBricks(g).sets[0]!.surfels!.uv1).not.toBeNull();
   });
+
+  it('are read from the file only when first asked for, once; a file cut short is refused at once', () => {
+    const bytes = encodeDistanceBricks({ sets: [buildDistanceBrickSet('', [crate])!] });
+    const whole = decodeDistanceBricks(bytes)!.sets[0]!.surfels!;
+    const expected = Array.from(whole.positions);
+    expect(whole.positions).toBe(whole.positions);
+    expect(whole.uv1).toBe(whole.uv1);
+    // Not read yet: what the bytes hold by then is what it gives.
+    const copy = bytes.slice();
+    const later = decodeDistanceBricks(copy)!.sets[0]!.surfels!;
+    const n = later.levels[0]!;
+    expect(n * 3).toBe(expected.length);
+    copy.fill(0, copy.length - n * 12);
+    expect(Array.from(later.positions)).not.toEqual(expected);
+    expect(decodeDistanceBricks(bytes.slice(0, bytes.length - 8))).toBeNull();
+  });
 });

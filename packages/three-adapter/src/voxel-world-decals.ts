@@ -27,6 +27,15 @@ export class VoxelWorldDecals {
   /** `surfaces`: the scene's clipped decals (null: none, `?decals=off` or turned off). */
   constructor(readonly surfaces: VoxelDecalSurfaces | null) {}
 
+  /** What the worlds' draws do before a frame's programs are built (null: no draws linked): their lights join the scene as soon as an object names a world. */
+  beforePrograms: (() => void) | null = null;
+
+  /** The world named first by an object of the scene (null: none names one). */
+  get first(): string | null {
+    for (const w of this.byWorld.keys()) return w;
+    return null;
+  }
+
   /** The decal layers world `world` is drawn in (undefined: every layer). */
   layersOf(world: string): number | undefined {
     return this.byWorld.get(world)?.[0]?.layers;

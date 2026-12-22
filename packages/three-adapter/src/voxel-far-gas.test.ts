@@ -99,6 +99,28 @@ describe('the far fog', () => {
     view.dispose();
   });
 
+  it('keeps its boxes through a table sent again for something else, and makes them again when its gas looks different', () => {
+    let look: FogSlotLook = LOOK;
+    const view = new FarGasView(grid, new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), () => look);
+    const boxes = Uint16Array.of(0, 0, 32, 32, 0, 40, 200, MIST);
+    view.frame(null, 1);
+    view.apply([{ level: 2, nx: 0, ny: 0, nz: 0, gas: boxes }], []);
+    const drawn = (): THREE.BufferGeometry => (view.root.children[0] as THREE.Mesh).geometry;
+    const first = drawn();
+    for (let t = 2; t < 6; t++) view.frame(null, t);
+    expect(drawn()).toBe(first);
+    look = { ...LOOK, glow: 3 };
+    view.frame(null, 6);
+    expect(drawn()).not.toBe(first);
+    expect(drawn().getAttribute('farGasLook').getW(0)).toBe(3);
+    // A node far off arrives with a newer look before the table's count is told: the first group follows it then.
+    look = { ...LOOK, glow: 5 };
+    view.apply([{ level: 2, nx: 40, ny: 0, nz: 0, gas: boxes }], []);
+    view.frame(null, 7);
+    for (const c of view.root.children) expect((c as THREE.Mesh).geometry.getAttribute('farGasLook').getW(0)).toBe(5);
+    view.dispose();
+  });
+
   it('draws a bank soft: thinner toward its outer columns and its top, no seam between its nodes, and shaped again when a neighbour comes', () => {
     // Two level-2 nodes side by side on x (64 m each), every column gas 0 … 10 m (eighths 0 … 40) at density 200.
     const full = Uint16Array.of(0, 0, 32, 32, 0, 40, 200, MIST);

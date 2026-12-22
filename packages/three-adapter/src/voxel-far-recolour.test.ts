@@ -1,9 +1,26 @@
 /** A far palette change's recolour steps: nodes visited a step within the caller's slice, at least one, in order. */
 import { describe, expect, it } from 'vitest';
 
-import { FAR_PALETTE_STALE_FRAMES, FarRecolourQueue, settleFarPalette, type FarPaletteState } from './voxel-far-recolour';
+import { FAR_PALETTE_STALE_FRAMES, FarRecolourQueue, holdsChangedLook, settleFarPalette, type FarPaletteState } from './voxel-far-recolour';
 
 describe('the far recolour queue', () => {
+  it('asks a node for the words it holds, the first time and after', () => {
+    const a = Uint16Array.from({ length: 5000 }, (_, i) => (i % 3 === 0 ? 7 : 65535));
+    const b = Uint16Array.of(9, 9, 7);
+    const changed = (...words: number[]): Uint8Array => {
+      const c = new Uint8Array(65536);
+      for (const w of words) c[w] = 1;
+      return c;
+    };
+    for (let round = 0; round < 2; round++) {
+      expect(holdsChangedLook(a, changed(9))).toBe(false);
+      expect(holdsChangedLook(b, changed(9))).toBe(true);
+      expect(holdsChangedLook(a, changed(65535))).toBe(true);
+      expect(holdsChangedLook(b, changed(65535))).toBe(false);
+      expect(holdsChangedLook(b, changed())).toBe(false);
+    }
+  });
+
   it('visits at least one node a step and stops where the slice ends, in order, until none is left', () => {
     const q = new FarRecolourQueue<string>();
     const seen: string[] = [];

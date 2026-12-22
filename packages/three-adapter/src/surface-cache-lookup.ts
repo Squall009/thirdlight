@@ -214,18 +214,24 @@ function surfelHashOf(tile: ModelTile, k: number): SurfelHash {
   if (had !== undefined) return had;
   const cell = s.spacing * 2 ** k;
   const n = s.levels[k] ?? 0;
-  const cells = Array.from({ length: n }, (_, i) => [0, 1, 2].map((a) => Math.floor(s.positions[i * 3 + a]! / cell)));
-  const origin = [0, 1, 2].map((a) => cells.reduce((m, c) => Math.min(m, c[a]!), Infinity) - 1);
+  const { positions, normals } = s;
+  // Each surfel's cell, x y z a surfel in one array: a model has thousands, and a town's models are hashed as it loads.
+  const cells = new Int32Array(n * 3);
+  const origin = [Infinity, Infinity, Infinity];
+  for (let i = 0; i < n * 3; i += 1) {
+    const c = Math.floor(positions[i]! / cell);
+    cells[i] = c;
+    if (c - 1 < origin[i % 3]!) origin[i % 3] = c - 1;
+  }
   // Twice the buckets until every cell sits in its home bucket or the next (two slots each).
   for (let buckets = pow2AtLeast(Math.max(1, n)); ; buckets *= 2) {
     const words = new Uint32Array(buckets * 4);
     for (let i = 0; i < buckets; i += 1) words[i * 4 + 1] = words[i * 4 + 3] = EMPTY;
     let fits = true;
     for (let i = 0; i < n && fits; i += 1) {
-      const c = cells[i]!;
-      const key = surfelKey(c[0]! - origin[0]!, c[1]! - origin[1]!, c[2]! - origin[2]!);
+      const key = surfelKey(cells[i * 3]! - origin[0]!, cells[i * 3 + 1]! - origin[1]!, cells[i * 3 + 2]! - origin[2]!);
       if (key === null) continue;
-      const facing = facingOf([s.normals[i * 3]!, s.normals[i * 3 + 1]!, s.normals[i * 3 + 2]!]);
+      const facing = facingOf([normals[i * 3]!, normals[i * 3 + 1]!, normals[i * 3 + 2]!]);
       const home = surfelBucket(key, facing, buckets);
       let at = -1;
       for (let j = 0; j < 4 && at < 0; j += 1) {

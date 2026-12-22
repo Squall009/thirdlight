@@ -1053,8 +1053,11 @@ export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, 
   return {
     draws,
     kitMeshes,
-    /** The scene adapter was made: the batches that came before it are applied now, in the order they came. */
-    adapterReady: applyEarly,
+    /** The scene adapter was made: its voxel worlds' lights join it with the objects naming them, and the batches that came before it are applied now, in the order they came. */
+    adapterReady(): void {
+      draws.lights.link();
+      applyEarly();
+    },
     /** Batches waiting for the scene adapter (a check reads it). */
     waitingForAdapter: (): number => early.length,
     /** The rooms the see-through subjects stand in (the adapter's see-through reads them). */

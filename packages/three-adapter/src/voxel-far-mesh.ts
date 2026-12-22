@@ -58,7 +58,7 @@ import { FarBrickAtlas, FarBrickMaterial, farNodeGeometry } from './voxel-far-br
 import { FarAtlasTrimmer } from './voxel-far-trim';
 import { FarNodeCopies } from './voxel-far-cull';
 import { FarBrickPalette, type FarLooks, type FarPaletteRenderer } from './voxel-far-palette';
-import { FarRecolourQueue, type FarPaletteState } from './voxel-far-recolour';
+import { FarRecolourQueue, holdsChangedLook, type FarPaletteState } from './voxel-far-recolour';
 import { FarStagedChanges, type FarStagedNode } from './voxel-far-staging';
 import { FarCover, farClipPosition } from './voxel-far-common';
 import { FarFeedback, farFeedbackMismatch, FarRegionOwners, type FarFeedbackRenderer, type FarFeedbackResult } from './voxel-far-feedback';
@@ -700,9 +700,7 @@ export class VoxelFarView {
           const b = gk === undefined ? undefined : this.groups.get(gk)?.nodes.get(key)?.bricks;
           const r = this.regions.get(key);
           if (b === undefined || r === undefined || this.atlas === null) return;
-          let hit = false;
-          for (let i = 0; i < b.looks.length && !hit; i++) hit = changed[b.looks[i]!] === 1;
-          if (!hit) return;
+          if (!holdsChangedLook(b.looks, changed)) return;
           this.atlas.recolour(this.uploader(), b, r, p.bake);
           this.recolour.bricks += r.length;
         });

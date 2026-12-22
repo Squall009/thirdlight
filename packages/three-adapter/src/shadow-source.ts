@@ -21,8 +21,14 @@
  *   the renderer. Its map's alpha is read through a node that takes the texture
  *   of the caster being drawn, its threshold from the caster too, so a forest's
  *   leaves are one program and not one a texture.
- * - **own** (anything else: wind or another vertex node, a graph's alpha, a
- *   mask, blending): the material itself, as three would.
+ * - **nodes** (its shape or coverage comes from nodes: wind or another vertex
+ *   node, a graph's alpha, a mask): one source per set of those nodes, sides
+ *   and map traits, kept with the nodes. three wraps a material's nodes anew
+ *   for each material, so materials that share theirs (`graph-share.ts`) would
+ *   still build a program each; a shared node reads what it needs of the
+ *   caster being drawn.
+ * - **own** (anything else: blending, hashed alpha, an alpha or displacement
+ *   map): the material itself, as three would.
  *
  * Only the argument three's render-object function hands on is swapped: the
  * object's own `material` is untouched (what the caster bookkeeping and the
@@ -37,12 +43,13 @@ import { bool, vec4 } from 'three/tsl';
 import { casterDrawn, enterCaster, leaveCaster, textureTraits } from './graph-share';
 
 /** How a caster's material reaches a shadow pass (counted). */
-export type ShadowSourceKind = 'plain' | 'cutout' | 'own';
+export type ShadowSourceKind = 'plain' | 'cutout' | 'nodes' | 'own';
 
-/** Shadow sources made (plain, cutout) and materials kept as their own source (own), since the page started. */
+/** Shadow sources made (plain, cutout, nodes) and materials kept as their own source (own), since the page started. */
 export interface ShadowSourceCounts {
   plain: number;
   cutout: number;
+  nodes: number;
   own: number;
 }
 
@@ -91,34 +98,46 @@ function ignoresPositionNode(m: THREE.Material, geometry?: THREE.BufferGeometry 
   return typeof attr === 'string' && geometry != null && typeof geometry.getAttribute === 'function' && geometry.getAttribute(attr) === undefined;
 }
 
-/**
- * What three's override block would take from `m` beyond its sides: anything here makes the shadow's coverage or
- * shape the material's own (a vertex node moves it, a mask or alpha cuts it, blending draws it twice).
- */
-function ownShadow(m: MaterialFields, ignorePosition: boolean): boolean {
-  return (
-    m.allowOverride === false ||
-    m.alphaHash === true ||
-    m.alphaToCoverage === true ||
-    has(m.alphaMap) ||
-    m.transparent === true ||
-    (m.transmission ?? 0) > 0 ||
-    has(m.transmissionNode) ||
-    has(m.backdropNode) ||
-    (!ignorePosition && has(m.positionNode)) ||
-    has(m.castShadowPositionNode) ||
-    has(m.depthNode) ||
-    has(m.castShadowNode) ||
-    // What three's shadow pass masks by: the shadow's own mask, else the material's.
-    has(m.maskShadowNode === WHOLE_SHADOW ? null : (m.maskShadowNode ?? m.maskNode)) ||
-    has(m.displacementMap)
-  );
+/** What three's override block would take from `m` beyond its sides, its nodes and a tested map: drawn from the material itself. */
+function ownShadow(m: MaterialFields): boolean {
+  return m.allowOverride === false || m.alphaHash === true || m.alphaToCoverage === true || has(m.alphaMap) || m.transparent === true || (m.transmission ?? 0) > 0 || has(m.transmissionNode) || has(m.backdropNode) || has(m.displacementMap);
 }
+
+/** The nodes that make a shadow's shape and coverage, by the material field three reads each from. */
+interface ShadowNodes {
+  readonly positionNode?: object;
+  readonly castShadowPositionNode?: object;
+  readonly depthNode?: object;
+  readonly castShadowNode?: object;
+  readonly maskShadowNode?: object;
+  readonly colorNode?: object;
+}
+
+/** The nodes `m`'s shadow is drawn with, the first the one that keeps their source; null: none. */
+function shadowNodes(m: MaterialFields, ignorePosition: boolean): ShadowNodes | null {
+  const out: Record<string, object> = {};
+  const put = (name: keyof ShadowNodes, v: unknown): void => {
+    if (has(v)) out[name] = v as object;
+  };
+  if (!ignorePosition) put('positionNode', m.positionNode);
+  put('castShadowPositionNode', m.castShadowPositionNode);
+  put('depthNode', m.depthNode);
+  put('castShadowNode', m.castShadowNode);
+  // What three's shadow pass masks by: the shadow's own mask, else the material's.
+  const mask = m.maskShadowNode ?? m.maskNode;
+  if (mask !== WHOLE_SHADOW) put('maskShadowNode', mask);
+  // A colour's alpha is only tested, so an opaque caster's is nothing.
+  if (m.alphaTest > 0) put('colorNode', m.colorNode);
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+const testedMap = (m: MaterialFields): THREE.Texture | null => (m.alphaTest > 0 && m.map?.isTexture === true ? m.map : null);
 
 function shadowSourceKindWithFlag(material: THREE.Material, ignorePosition: boolean): ShadowSourceKind {
   const m = material as MaterialFields;
-  if (ownShadow(m, ignorePosition)) return 'own';
-  if (m.alphaTest > 0) return m.map?.isTexture === true && !has(m.colorNode) ? 'cutout' : 'own';
+  if (ownShadow(m)) return 'own';
+  if (shadowNodes(m, ignorePosition) !== null) return 'nodes';
+  if (m.alphaTest > 0) return testedMap(m) !== null ? 'cutout' : 'own';
   return 'plain';
 }
 
@@ -127,13 +146,15 @@ export function shadowSourceKind(material: THREE.Material, geometry?: THREE.Buff
   return shadowSourceKindWithFlag(material, ignoresPositionNode(material, geometry));
 }
 
-const counts: ShadowSourceCounts = { plain: 0, cutout: 0, own: 0 };
+const counts: ShadowSourceCounts = { plain: 0, cutout: 0, nodes: 0, own: 0 };
 /** Materials counted as their own source (each once). */
 const ownSeen = new WeakSet<THREE.Material>();
 /** The plain sources of each renderer, by sides. */
 const plainOf = new WeakMap<object, Map<string, THREE.Material>>();
 /** The cutout sources of each renderer, by sides and map traits. */
 const cutoutOf = new WeakMap<object, Map<string, THREE.Material>>();
+/** The sources made of nodes, kept with the first of them (they go with the materials that wear it), by {@link nodesKey}. */
+const nodesOf = new WeakMap<object, Map<string, THREE.Material>>();
 
 interface ShadowSourceCacheEntry {
   version: number;
@@ -171,6 +192,45 @@ function source(name: string, from: THREE.Material): THREE.Material {
   return s;
 }
 
+const idOf = (node: object): string => String((node as { id?: number }).id);
+
+/** What two casters drawn with nodes share a source by: the nodes, the sides, whether alpha is tested and how its map is read. */
+function nodesKey(m: MaterialFields, nodes: ShadowNodes): string {
+  const map = testedMap(m);
+  return `${Object.entries(nodes).map(([k, n]) => `${k}:${idOf(n as object)}`).join(',')}|${sidesOf(m)}|${m.alphaTest > 0 ? 1 : 0}|${map === null ? '' : textureTraits(map)}`;
+}
+
+/** The alpha of the drawn caster's map, read as `map` is, in a colour that is nothing else. */
+function casterAlpha(map: THREE.Texture): ReturnType<typeof vec4> {
+  const alpha = new CasterMapNode(map);
+  // Two casters' maps are never bound as one because they were the same when the program was built.
+  (alpha as unknown as { mergeable: boolean }).mergeable = false;
+  return vec4(0, 0, 0, (alpha as unknown as ReturnType<typeof vec4>).a);
+}
+
+function nodesSource(m: MaterialFields, nodes: ShadowNodes): THREE.Material {
+  const by = Object.values(nodes)[0] as object;
+  let known = nodesOf.get(by);
+  if (known === undefined) nodesOf.set(by, (known = new Map()));
+  const key = nodesKey(m, nodes);
+  let s = known.get(key);
+  if (s === undefined) {
+    s = source('shadow-source-nodes', m);
+    Object.assign(s, nodes);
+    const map = testedMap(m);
+    if (map !== null) {
+      // three tests the map's alpha times the colour node's.
+      const alpha = casterAlpha(map);
+      const own = nodes.colorNode as ReturnType<typeof vec4> | undefined;
+      (s as THREE.NodeMaterial).colorNode = own === undefined ? alpha : vec4(0, 0, 0, alpha.a.mul(own.a));
+    }
+    s.alphaTest = m.alphaTest;
+    known.set(key, s);
+    counts.nodes += 1;
+  }
+  return s;
+}
+
 function resolveShadowSource(material: THREE.Material, renderer: object, ignorePosition: boolean): THREE.Material {
   const kind = shadowSourceKindWithFlag(material, ignorePosition);
   if (kind === 'own') {
@@ -180,6 +240,7 @@ function resolveShadowSource(material: THREE.Material, renderer: object, ignoreP
     }
     return material;
   }
+  if (kind === 'nodes') return nodesSource(material, shadowNodes(material, ignorePosition)!);
   const sides = sidesOf(material);
   if (kind === 'plain') {
     let byRenderer = plainOf.get(renderer);
@@ -198,10 +259,7 @@ function resolveShadowSource(material: THREE.Material, renderer: object, ignoreP
   let s = byRenderer.get(key);
   if (s === undefined) {
     s = source('shadow-source-cutout', material);
-    const alpha = new CasterMapNode(map);
-    // Two casters' maps are never bound as one because they were the same when the program was built.
-    (alpha as unknown as { mergeable: boolean }).mergeable = false;
-    (s as THREE.NodeMaterial).colorNode = vec4(0, 0, 0, (alpha as unknown as ReturnType<typeof vec4>).a);
+    (s as THREE.NodeMaterial).colorNode = casterAlpha(map);
     s.alphaTest = material.alphaTest;
     byRenderer.set(key, s);
     counts.cutout += 1;
@@ -269,7 +327,7 @@ function shadowSourceWithCache(
 }
 
 /**
- * The material `renderer`'s shadow passes build `material`'s caster from: a shared plain or cutout source, or
+ * The material `renderer`'s shadow passes build `material`'s caster from: a shared source, or
  * `material` itself.
  */
 export function shadowSourceOf(material: THREE.Material, renderer: object, geometry?: THREE.BufferGeometry | null): THREE.Material {
@@ -278,14 +336,14 @@ export function shadowSourceOf(material: THREE.Material, renderer: object, geome
 
 /**
  * What a caster drawn with `material` is keyed by in a shadow pass, beside its vertex layout: one key per plain
- * sides, per cutout sides and map traits, or per own material (`ownKey`: what tells two
- * apart). A held draw whose key was built needs no shadow warm.
+ * sides, per cutout sides and map traits, per set of nodes, or per own material. A held draw whose key was built needs no shadow warm.
  */
-export function shadowSourceKeyOf(material: THREE.Material, geometry?: THREE.BufferGeometry | null, ownKey: (m: THREE.Material) => string = (m) => m.uuid): string {
+export function shadowSourceKeyOf(material: THREE.Material, geometry?: THREE.BufferGeometry | null): string {
   const kind = shadowSourceKind(material, geometry);
   if (kind === 'plain') return `plain|${sidesOf(material)}`;
   if (kind === 'cutout') return `cutout|${sidesOf(material)}|${textureTraits((material as MaterialFields).map!)}`;
-  return `own|${ownKey(material)}`;
+  if (kind === 'nodes') return `nodes|${nodesKey(material, shadowNodes(material, ignoresPositionNode(material, geometry))!)}`;
+  return `own|${material.uuid}`;
 }
 
 /** The counts for diagnostics. */

@@ -108,7 +108,7 @@ describe('voxel worlds lit without the volume', () => {
     const residency = { level: () => level } as unknown as VoxelTextureResidency;
     const gpu = { backend: { isWebGPUBackend: true, device: {} } };
     const draws = new VoxelWorldDraws({ lighting: true, scene: () => scene, renderer: () => gpu as never, report: () => undefined, residency });
-    const frame = (): void => (draws as unknown as { volumeFrame(): void }).volumeFrame();
+    const frame = (): void => draws.lights.frame();
     const standIn = (): number => scene.children.filter((o) => (o as Partial<VoxelIndoorLight>).isVoxelIndoorLight === true).length;
     const cases: Array<[QualityLevelConfig, 'volume' | 'off']> = [
       [{ id: 'low', lighting: 'low' }, 'off'],
@@ -126,7 +126,7 @@ describe('voxel worlds lit without the volume', () => {
       expect(standIn()).toBe(0);
     }
     // A world drawn (its sun field made): the stand-in wherever the volume is not the store.
-    (draws as unknown as { sun: unknown }).sun = { dispose: () => undefined, field: null };
+    (draws.lights as { sun: unknown }).sun = { dispose: () => undefined, setTier: () => undefined, field: { frame: () => undefined } };
     for (const [l, store] of cases) {
       level = l;
       frame();

@@ -7,6 +7,7 @@
  *
  * Kept apart from the adapter so the frame's order is written in one place.
  */
+import { voxelWorldDecalsOf } from './voxel-world-decals';
 import * as THREE from 'three';
 import type { ExposureLook } from '@thirdlight/runtime';
 import { FRAME_WORK_RESERVE_MS, frameArbiter, threadProfiler as P } from '@thirdlight/shared';
@@ -356,6 +357,8 @@ export class AdapterFrame {
         return SETTLED_PRECOMPILE;
       };
       const chainPrecompile = this.drawn ? null : () => !this.drawn && !p.state.disposed && !p.renderer.contextLost && p.renderer.handle?.ready() === true;
+      // The lights a named voxel world brings join before this frame's programs are built.
+      voxelWorldDecalsOf(p.scene)?.beforePrograms?.();
       const heldByPrecompile =
         !force &&
         p.precompile.holds(

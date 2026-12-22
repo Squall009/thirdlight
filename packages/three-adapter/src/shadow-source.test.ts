@@ -3,6 +3,7 @@
  * coverage or state fields change.
  */
 import * as THREE from 'three/webgpu';
+import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 
 import { programRenderer } from './test-programs';
@@ -24,14 +25,33 @@ describe('cut-out casters', () => {
     expect(drawn.map((d) => d.alphaTest)).toEqual([0.5, 0.25, 0.75, 0.5]);
   });
 
+  it('tested by a node all of them share draw one program too, each with its own map', async () => {
+    const draw = await programRenderer();
+    const named = (name: string): THREE.Texture => Object.assign(new THREE.DataTexture(new Uint8Array(4), 1, 1), { name });
+    const holes = TSL.vec4(0, 0, 0, TSL.step(0.5, TSL.uv().x));
+    const drawn: { state: object; textures: string[] }[] = [];
+    const pass = withShadowSources((object, _s, _c, _g, material) => void drawn.push(draw(object as THREE.Mesh, material as THREE.Material)), {});
+    const caster = (name: string, node: unknown, alphaTest = 0.5): THREE.Mesh => {
+      const m = new THREE.MeshStandardNodeMaterial({ map: named(name), alphaTest });
+      m.colorNode = node as typeof m.colorNode;
+      return new THREE.Mesh(new THREE.BoxGeometry(), m);
+    };
+    for (const m of [caster('a', holes), caster('b', holes), caster('c', TSL.vec4(0, 0, 0, TSL.uv().y))]) pass(m, null, null, m.geometry, m.material);
+    expect(drawn[0]!.state).toBe(drawn[1]!.state);
+    expect(drawn[2]!.state).not.toBe(drawn[0]!.state);
+    expect(drawn.map((d) => d.textures)).toEqual([['a'], ['b'], ['c']]);
+    // Opaque: a colour's alpha is never tested.
+    expect(shadowSourceKind(caster('d', holes, 0).material as THREE.Material)).toBe('plain');
+  });
+
   it('masked for the view alone cast whole, as a plain caster', () => {
     const m = new THREE.MeshStandardNodeMaterial();
     m.maskNode = {} as never;
-    expect(shadowSourceKind(m)).toBe('own');
+    expect(shadowSourceKind(m)).toBe('nodes');
     (m as unknown as { maskShadowNode: unknown }).maskShadowNode = WHOLE_SHADOW;
     expect(shadowSourceKind(m)).toBe('plain');
     (m as unknown as { maskShadowNode: unknown }).maskShadowNode = {};
-    expect(shadowSourceKind(m)).toBe('own');
+    expect(shadowSourceKind(m)).toBe('nodes');
   });
 });
 
@@ -86,7 +106,8 @@ describe('shadowSourceOf cache', () => {
     // Changing a field outside the explicit tuple (e.g. a node override) is caught by needsUpdate.
     (mat as unknown as { colorNode?: unknown }).colorNode = {};
     mat.needsUpdate = true;
-    expect(shadowSourceOf(mat, renderer)).toBe(mat);
+    expect(shadowSourceKind(mat)).toBe('nodes');
+    expect(shadowSourceOf(mat, renderer)).not.toBe(cutoutAlpha);
   });
 
   it('forwards the cached shadow source through withShadowSources', () => {
@@ -122,15 +143,16 @@ describe('shadowSourceOf cache', () => {
     reliefGeo.setAttribute('tlCrease', new THREE.BufferAttribute(new Float32Array(3), 1));
 
     expect(shadowSourceKind(mat, plainGeo)).toBe('plain');
-    expect(shadowSourceKind(mat, reliefGeo)).toBe('own');
-    expect(shadowSourceKind(mat)).toBe('own');
+    expect(shadowSourceKind(mat, reliefGeo)).toBe('nodes');
+    expect(shadowSourceKind(mat)).toBe('nodes');
     expect(shadowSourceKeyOf(mat, plainGeo)).toBe(`plain|${THREE.FrontSide}|n`);
-    expect(shadowSourceKeyOf(mat, reliefGeo)).toBe(`own|${mat.uuid}`);
+    expect(shadowSourceKeyOf(mat, reliefGeo)).toMatch(/^nodes\|/);
 
     const plainSrc = shadowSourceOf(mat, renderer, plainGeo);
     const ownSrc = shadowSourceOf(mat, renderer, reliefGeo);
     expect(plainSrc).not.toBe(mat);
-    expect(ownSrc).toBe(mat);
+    expect(ownSrc).not.toBe(plainSrc);
+    expect((ownSrc as THREE.NodeMaterial).positionNode).toBe(mat.positionNode);
     // Alternating plain and relief geometries hits both cache slots without evicting either.
     expect(shadowSourceOf(mat, renderer, plainGeo)).toBe(plainSrc);
     expect(shadowSourceOf(mat, renderer, reliefGeo)).toBe(ownSrc);
@@ -139,6 +161,6 @@ describe('shadowSourceOf cache', () => {
     const plainDouble = shadowSourceOf(mat, renderer, plainGeo);
     expect(plainDouble).not.toBe(plainSrc);
     expect(plainDouble.side).toBe(THREE.DoubleSide);
-    expect(shadowSourceOf(mat, renderer, reliefGeo)).toBe(mat);
+    expect(shadowSourceOf(mat, renderer, reliefGeo).side).toBe(THREE.DoubleSide);
   });
 });

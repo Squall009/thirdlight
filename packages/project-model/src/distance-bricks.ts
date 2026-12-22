@@ -150,7 +150,8 @@ export function decodeDistanceBricks(bytes: Uint8Array): DistanceBricks | null {
       bricks[k] = dv.getInt32(o, true);
       o += 4;
     }
-    const samples = bytes.slice(o, o + filled * DISTANCE_BRICK_SAMPLES);
+    // A view of the file: the surfels are read from it later, so it stays, and a copy would hold the samples twice.
+    const samples = bytes.subarray(o, o + filled * DISTANCE_BRICK_SAMPLES);
     o += Math.ceil((filled * DISTANCE_BRICK_SAMPLES) / 4) * 4;
     if (!need(4)) return null;
     let surfels: SurfelSet | null = null;

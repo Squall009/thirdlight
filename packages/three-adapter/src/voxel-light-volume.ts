@@ -76,16 +76,13 @@
  *   windows, not lit yet) it keeps the flat term, faded by the weight found.
  */
 import * as THREE from 'three/webgpu';
-import * as TSLTyped from 'three/tsl';
 import { frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { gpuPassBudgetMs, gpuPassIdleBudgetMs, levelFrameBudget, MEMORY_BUDGET_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
 import { VOXEL_SIZE_M, type LiquidPart, type WalkBlockView, type WalkBlockWire, type WalkTable } from '@thirdlight/voxel';
 
-import type { N } from './effects-tsl';
 import { CameraWindow } from './camera-window';
 import { gpuPassHides } from './gpu-pass-hides';
 import { gpuTextureOf, uploadTextureRegion, type RegionTextureRenderer } from './region-texture';
-import { AmbientHold } from './voxel-indoor-light';
 import { SkyProbe } from './surface-probe-sky';
 import { BOUNCE_ALBEDO, SH_E0, SH_E1 } from './surface-probes';
 import { VolumeColourCache, volumeCellColour, volumeCellGlow, volumeColourRgb, volumeLookGlow, volumeMaterialBricks, type VolumeBounceMeans } from './voxel-light-volume-colours';
@@ -106,12 +103,11 @@ import { VolumeHistory, VolumePendingChanges, volumeWalkChange } from './voxel-l
 import { VOLUME_LIST_SEEDED, VOLUME_SCALE_WORKGROUP, VOLUME_START_BLEND, volumeScaleWgsl } from './voxel-light-volume-start';
 import { followCutUpdates, followWeight, VolumeFollow, VolumeSunSkyWatch, type VolumeLightChange } from './voxel-light-volume-follow';
 import { VolumeTuning, type VolumeSettings } from './voxel-light-volume-settings';
-import { VoxelVolumeLight } from './voxel-light-volume-read';
+import type { VoxelVolumeLight } from './voxel-light-volume-read';
+import { uintTexture, VolumeLightSeat, type VolumeSeatTextures } from './voxel-light-volume-seat';
 import { volumeFilterShare, volumeHistoryVariance, volumeRaysHeld } from './voxel-light-volume-filter';
 import { VOLUME_LIST_WORDS, VOLUME_PARAM_COARSE, VOLUME_PARAM_FLOATS, volumeUpdateWgsl } from './voxel-light-volume-wgsl';
 
-const TSL: N = TSLTyped;
-const { renderGroup, uniform } = TSL;
 
 /** Bricks an update a frame before the pass's cost is known. */
 const START_BRICKS = 32;
@@ -167,6 +163,8 @@ export interface VoxelLightVolumeDeps {
   lamps?(): ClusterLights | null;
   /** What the surfaces' read does (absent: all of it; the page's `surfaceRead` flag, a comparison of what reading costs and changes). */
   readonly readFlag?: VolumeReadFlag;
+  /** The scene's place for the volume's light, kept past this volume (absent: the volume makes and takes out its own). */
+  readonly seat?: VolumeLightSeat;
 }
 
 
@@ -343,8 +341,8 @@ export class VoxelLightVolume {
   private hidden = false;
   private readonly gpu: VolumeGpu;
   private readonly offs: Array<() => void> = [];
-  /** On a page whose voxel worlds the volume lights, the scene's ambient and hemisphere lights are held by it (its sky holds their light). */
-  private readonly ambient: AmbientHold;
+  /** The light in the scene and the hold on its ambient and hemisphere lights. */
+  private readonly seat: VolumeLightSeat;
   private disposed = false;
   /** Bricks updated a frame, by the measured cost of one. */
   private readonly pacing = new VolumePacing(START_BRICKS);
@@ -359,16 +357,16 @@ export class VoxelLightVolume {
     this.wins = VOLUME_LEVEL_WINDOWS.map((d, l) => new CameraWindow({ texels: l === 0 ? across : d[0], cellM: brickM(l) }));
     // The settle count is the tier's at the volume's start (a brick's history is counted in its updates).
     this.history = new VolumeHistory<Brick>(start.settleUpdates, CHANGES_CONTINUE_FRAMES, (b) => this.markStale(b));
-    this.gpu = new VolumeGpu(deps.device, deps.renderer, this.slotBudget(start.listEntries), start.listEntries);
+    this.seat = deps.seat ?? new VolumeLightSeat(deps.scene, deps.readFlag);
+    const seated = this.seat.take(this.slotBudget(start.listEntries));
+    this.light = seated.light;
+    this.gpu = new VolumeGpu(deps.device, deps.renderer, seated, start.listEntries);
+    // The textures may hold what the volume before this one wrote: no entry of its index is left.
+    this.gpu.writeIndex(this.index.words, Array.from({ length: VOLUME_INDEX_ROWS }, (_, y) => y));
     this.gpu.sunAim = this.tuning.sunAim;
     this.gpu.filterStops = this.tuning.filterStops;
-    this.light = new VoxelVolumeLight(this.gpu, deps.readFlag);
-    this.ambient = new AmbientHold(deps.scene);
     // What the looks give the volume now: a later record edit is held against it.
     this.looksChanged();
-    // The held lights are marked before the light joins: the programs its joining builds again take them as held.
-    if (this.light.read) this.ambient.hold(true);
-    deps.scene.add(this.light);
     this.offs.push(
       // Present while it exists, as the cache's pass: a moving eye makes bricks stale between windows, so a reading taken
       // only while some are stale at the start missed the orbit's update.
@@ -572,7 +570,7 @@ export class VoxelLightVolume {
       });
     }
     this.look(more);
-    if (this.light.read) this.ambient.hold();
+    this.seat.hold();
     const reading = this.tuning.at(this.deps.level());
     this.light.indoorShare.value = reading.indoorShare;
     this.lights();
@@ -1271,8 +1269,8 @@ export class VoxelLightVolume {
     if (this.disposed) return;
     this.disposed = true;
     for (const off of this.offs.splice(0)) off();
-    this.ambient.release();
-    this.light.removeFromParent();
+    if (this.deps.seat === undefined) this.seat.dispose();
+    else this.seat.leave();
     this.sky.dispose();
     this.gpu.dispose();
     this.bricks.clear();
@@ -1393,21 +1391,20 @@ class VolumeGpu {
   private readonly query: unknown;
   private readonly stamps: GpuBuffer | null;
   private timing = false;
-  /** The read's uniforms: each level's window corner brick (made once, given to the light's node). */
-  readonly originNodes: N[] = VOLUME_LEVEL_WINDOWS.map(() => uniform(new THREE.Vector3(0, 0, 0)).setGroup(renderGroup));
 
   constructor(
     private readonly device: VolumeDevice,
     private readonly renderer: RegionTextureRenderer,
-    budgetSlots: number,
+    /** The slots, the textures the read loads and its windows' corners: the seat's, kept past this volume. */
+    private readonly seated: VolumeSeatTextures,
     listEntries: number,
   ) {
-    this.capacity = budgetSlots;
+    this.capacity = seated.capacity;
+    this.pool = seated.pool;
+    this.indexTex = seated.indexTex;
     this.lamps = new VolumeLampLists(device, this.capacity, listEntries);
-    this.pool = uintTexture(VOLUME_POOL_WIDTH, Math.ceil(this.capacity / VOLUME_BRICKS_PER_ROW), 'voxel light volume');
     this.albedo = uintTexture(VOLUME_ALBEDO_WIDTH, Math.ceil(this.capacity / VOLUME_BRICKS_PER_ROW), 'voxel light volume colours');
     this.glow = uintTexture(VOLUME_ALBEDO_WIDTH, Math.ceil(this.capacity / VOLUME_BRICKS_PER_ROW), 'voxel light volume glows');
-    this.indexTex = uintTexture(VOLUME_INDEX_WIDTH, VOLUME_INDEX_ROWS, 'voxel light volume index');
     this.sunRecords = device.createBuffer({ size: this.capacity * VOLUME_SUN_RECORDS * VOLUME_SUN_RECORD_WORDS * 4, usage: GPU_BUFFER_USAGE.STORAGE, label: 'voxel light volume sun records' });
     this.pipelineFor(false, false);
     this.params = device.createBuffer({ size: VOLUME_PARAM_FLOATS * 4, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST, label: 'voxel light volume params' });
@@ -1446,7 +1443,7 @@ class VolumeGpu {
     own[0] = o[0]!;
     own[1] = o[1]!;
     own[2] = o[2]!;
-    (this.originNodes[level]!.value as THREE.Vector3).set(o[0]!, o[1]!, o[2]!);
+    (this.seated.originNodes[level]!.value as THREE.Vector3).set(o[0]!, o[1]!, o[2]!);
   }
 
   setSky(c: Float32Array): void {
@@ -1663,23 +1660,11 @@ class VolumeGpu {
     for (const b of [this.params, this.list, this.stamps, this.sunRecords, this.scaleParams]) b?.destroy();
     this.lamps.dispose();
     (this.query as { destroy?(): void } | null)?.destroy?.();
-    this.pool.dispose();
     this.albedo.dispose();
     this.glow.dispose();
-    this.indexTex.dispose();
   }
 }
 
 /** The index texture's width and its texels (every level's window, stacked by rows). */
 const INDEX_WIDTH = VOLUME_INDEX_WIDTH;
 const INDEX_TEXELS = INDEX_WIDTH * VOLUME_INDEX_ROWS;
-
-function uintTexture(width: number, height: number, name: string): THREE.StorageTexture {
-  const t = new THREE.StorageTexture(width, height);
-  t.format = THREE.RedIntegerFormat;
-  t.type = THREE.UnsignedIntType;
-  t.magFilter = t.minFilter = THREE.NearestFilter;
-  t.generateMipmaps = false;
-  t.name = name;
-  return t;
-}

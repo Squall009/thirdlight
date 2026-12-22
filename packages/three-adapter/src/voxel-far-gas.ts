@@ -227,6 +227,9 @@ function gasColumns(edge: number, boxes: Uint16Array): Float32Array {
 /** Levels either side of a box's own a neighbour's column is looked for at (the far field's levels meet one apart). */
 const FAR_GAS_LEVEL_REACH = 2;
 
+/** What a box's vertices take of a gas's look, comparable. */
+const lookWords = (l: FogSlotLook): string => [...l.colour, l.perMetre, l.lit, l.glow].join(' ');
+
 const columnKey = (level: number, nx: number, nz: number): string => `${level}:${nx},${nz}`;
 
 /** A node's ground footprint in level-0 columns (x0, z0, x1, z1, the ends past the last). */
@@ -269,6 +272,8 @@ export class FarGasView {
   private readonly winHi = uniform(new THREE.Vector3());
   private readonly winOn = uniform(0);
   private tableUploads = -1;
+  /** What the drawn boxes hold of each gas's look, by material ({@link lookWords}). */
+  private readonly drawnLooks = new Map<number, string>();
   private readonly offGpu: () => void;
   /** Far nodes with fog drawn, boxes drawn, and the GPU bytes of their buffers. */
   nodes = 0;
@@ -357,7 +362,8 @@ export class FarGasView {
 
   /**
    * Before a frame: the density window's box (world metres; null: no window, every box drawn whole), and the material
-   * table's upload count (a new one: the gases' looks changed, every group made again with them).
+   * table's upload count. A new one makes every group again only where a drawn gas's own look changed: a table is sent
+   * for every texture that arrives, which says nothing of the fog.
    */
   frame(win: FarGasWindowBox | null, tableUploads: number): void {
     this.winOn.value = win === null ? 0 : 1;
@@ -367,6 +373,8 @@ export class FarGasView {
     }
     if (tableUploads !== this.tableUploads) {
       this.tableUploads = tableUploads;
+      if (![...this.drawnLooks].some(([id, words]) => lookWords(this.lookOf(id)) !== words)) return;
+      this.drawnLooks.clear();
       for (const g of [...this.groups.values()]) this.rebuild(g);
     }
   }
@@ -400,6 +408,13 @@ export class FarGasView {
     return g;
   }
 
+  /** A gas's look as its boxes are given it now (the first given since every group was made stays noted: a group made with a newer look leaves the others behind). */
+  private readonly lookNow = (material: number): FogSlotLook => {
+    const look = this.lookOf(material);
+    if (!this.drawnLooks.has(material)) this.drawnLooks.set(material, lookWords(look));
+    return look;
+  };
+
   private rebuild(g: Group): void {
     g.dirty = false;
     if (g.mesh !== null) {
@@ -412,7 +427,7 @@ export class FarGasView {
       this.count();
       return;
     }
-    const mesh = new THREE.Mesh(farGasGeometry(this.grid, g, [...g.nodes.values()], this.lookOf, this.columnAt), this.farMaterial());
+    const mesh = new THREE.Mesh(farGasGeometry(this.grid, g, [...g.nodes.values()], this.lookNow, this.columnAt), this.farMaterial());
     mesh.name = `voxel-far-gas ${g.key}`;
     mesh.matrixAutoUpdate = false;
     // Three's frustum ends at the camera's far plane; far draws reach past it (their depth is their own).

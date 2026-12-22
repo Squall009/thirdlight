@@ -481,13 +481,13 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     expect(shadowBuildsOf(s.frameBuilds, 'leafC')).toBe(one);
   });
 
-  it('keeps a wind material as its own shadow source: each instance its own key and build', async () => {
-    const own = shadowSourceCounts().own;
+  it('gives materials moved by nodes of their own a shadow source each, and those sharing their nodes one key and build', async () => {
+    const made = shadowSourceCounts().nodes;
     const w1 = windy('reeds');
     const w2 = windy('reeds');
     const s = await stage();
-    expect(shadowSourceKind(w1)).toBe('own');
-    expect(shadowSourceOf(w1, s.renderer)).toBe(w1);
+    expect(shadowSourceKind(w1)).toBe('nodes');
+    expect(shadowSourceOf(w1, s.renderer)).not.toBe(shadowSourceOf(w2, s.renderer));
     const meshOf = (m: THREE.Material): THREE.Mesh => new THREE.Mesh(new THREE.BoxGeometry(), m);
     expect(shadowKeyOf(meshOf(w1))).not.toBe(shadowKeyOf(meshOf(w2)));
     s.add(w1, 0);
@@ -497,7 +497,13 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     s.add(w2, 20);
     s.frame();
     expect(shadowBuildsOf(s.frameBuilds, 'reeds')).toBe(2 * one);
-    expect(shadowSourceCounts().own - own).toBe(2);
+    expect(shadowSourceCounts().nodes - made).toBe(2);
+    const w3 = windy('rushes');
+    w3.positionNode = w1.positionNode;
+    expect(shadowKeyOf(meshOf(w3))).toBe(shadowKeyOf(meshOf(w1)));
+    s.add(w3, 40);
+    s.frame();
+    expect(shadowBuildsOf(s.frameBuilds, 'rushes')).toBe(0);
   });
 
   it('shows each set of a burst once its own groups are built: one sharing a key an earlier set builds shows with it, before the burst\'s later key is built', async () => {

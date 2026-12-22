@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three/webgpu';
+import type { QualityLevelConfig } from '@thirdlight/project-model';
+import { attachVoxelWorldDecals, VoxelWorldDecals } from './voxel-world-decals';
+import { VoxelWorldLights } from './voxel-world-lights';
+import type { VoxelWalkGpu } from './voxel-walk-gpu';
+import { VOLUME_INDEX_ROWS } from './voxel-light-volume-layout';
+import { isProbeHeld } from './probe-lighting';
+
+/** A device whose every call answers an empty object: what is asked here is which lights stand in the scene. */
+function device(uploads: { texture: unknown; y: number }[]): object {
+  const queue = { writeTexture: (dst: { texture: { of: unknown }; origin: { y: number } }) => void uploads.push({ texture: dst.texture.of, y: dst.origin.y }), writeBuffer: () => undefined, submit: () => undefined };
+  const made: object = new Proxy({}, { get: (_t, k) => k === 'queue' ? queue : (k === 'then' ? undefined : k === 'features' ? new Set() : k === 'limits' ? {} : k === 'getCompilationInfo' ? () => Promise.resolve({ messages: [] }) : () => made) });
+  return made;
+}
+
+function page(quality: 'low' | 'medium') {
+  const scene = new THREE.Scene();
+  const link = new VoxelWorldDecals(null);
+  attachVoxelWorldDecals(scene, link);
+  const drawn = new Set<string>();
+  const warmed: unknown[] = [];
+  const level: QualityLevelConfig = { id: quality, lighting: quality };
+  const uploads: { texture: unknown; y: number }[] = [];
+  const gpu = { initTexture: () => undefined, backend: { isWebGPUBackend: true, device: device(uploads), get: (of: unknown) => ({ texture: { of } }) } };
+  let store: 'off' | 'volume' = 'off';
+  const lights = new VoxelWorldLights({
+    opts: { lighting: true, scene: () => scene as never, renderer: () => gpu as never, residency: { level: () => level } as never, warm: (d) => void warmed.push(d) },
+    drawn: (n) => (n === undefined ? drawn.size > 0 : drawn.has(n)),
+    walks: new Map<string, VoxelWalkGpu>(),
+    skies: () => [],
+    look: () => ({ colour: 0x808080 }) as never,
+    ground: () => null,
+    store: (t) => (store = t.tierOn && t.webgpu ? 'volume' : 'off'),
+    volumeMade: () => undefined,
+  });
+  lights.link();
+  const volumes = (): THREE.Object3D[] => scene.children.filter((o) => o.name === 'voxel light volume');
+  return { scene, link, drawn, warmed, uploads, lights, volumes, store: () => store };
+}
+
+describe('the lights a voxel world brings to its scene', () => {
+  it('join when an object names the world, before any of it is drawn, and are warmed once', () => {
+    const p = page('medium');
+    const ambient = new THREE.AmbientLight();
+    p.scene.add(ambient);
+    p.link.beforePrograms!();
+    expect(p.volumes()).toHaveLength(0);
+    p.link.set('ground', { voxelWorld: { world: 'a' } });
+    p.link.beforePrograms!();
+    p.link.beforePrograms!();
+    expect(p.volumes()).toHaveLength(1);
+    expect(isProbeHeld(ambient)).toBe(true);
+    expect(p.warmed).toHaveLength(1);
+    // An ambient light of the scene realized after it is held before it is drawn.
+    const later = new THREE.AmbientLight();
+    p.scene.add(later);
+    p.link.beforePrograms!();
+    expect(isProbeHeld(later)).toBe(true);
+    expect(p.lights.volumeWorld).toBe('a');
+    expect(p.lights.drawsVolumeWorld()).toBe(false);
+    p.lights.dispose();
+    expect(p.volumes()).toHaveLength(0);
+    expect(isProbeHeld(ambient)).toBe(false);
+    expect(p.link.beforePrograms).toBeNull();
+  });
+
+  it('stay the same light, reading the next volume, when one world closes and another opens', () => {
+    const p = page('medium');
+    p.link.set('ground', { voxelWorld: { world: 'a' } });
+    p.link.beforePrograms!();
+    p.drawn.add('a');
+    p.lights.open('a', 32, p.scene as never);
+    const light = p.volumes()[0]!;
+    const { pool, index } = light as unknown as { pool: { value: unknown }; index: { value: unknown } };
+    const { originNodes } = light as unknown as { originNodes: { value: THREE.Vector3 }[] };
+    const [first, firstIndex] = [pool.value, index.value];
+    originNodes[0]!.value.set(1, 2, 3);
+    p.uploads.length = 0;
+    p.lights.close('a');
+    p.drawn.delete('a');
+    // Between worlds its windows stand where nothing reads: what the dropped volume wrote is no world's light.
+    expect(p.volumes()).toEqual([light]);
+    expect(originNodes[0]!.value.x).toBeGreaterThan(1e8);
+    p.link.set('ground', null);
+    p.link.set('ground2', { voxelWorld: { world: 'b' } });
+    p.link.beforePrograms!();
+    p.drawn.add('b');
+    p.lights.open('b', 32, p.scene as never);
+    expect(p.volumes()).toEqual([light]);
+    // The same textures, never exchanged under a program already drawn (three would refresh its first draw alone), and
+    // every row of the index cleared before the new world is lit.
+    expect([pool.value, index.value]).toEqual([first, firstIndex]);
+    expect(new Set(p.uploads.filter((u) => u.texture === firstIndex).map((u) => u.y)).size).toBe(VOLUME_INDEX_ROWS);
+    expect(p.lights.volumeWorld).toBe('b');
+    expect(p.warmed).toHaveLength(1);
+    p.lights.dispose();
+  });
+
+  it('light the world that opens when another was named first', () => {
+    const p = page('medium');
+    p.link.set('ground', { voxelWorld: { world: 'a' } });
+    p.link.beforePrograms!();
+    const volume = p.lights.volume;
+    p.lights.open('b', 32, p.scene as never);
+    expect(p.lights.volume).toBe(volume);
+    expect(p.lights.volumeWorld).toBe('b');
+    p.lights.dispose();
+  });
+
+  it('leave with the volume when the level draws none', () => {
+    const p = page('low');
+    p.link.set('ground', { voxelWorld: { world: 'a' } });
+    p.link.beforePrograms!();
+    expect(p.store()).toBe('off');
+    expect(p.volumes()).toHaveLength(0);
+    p.lights.dispose();
+    const q = page('medium');
+    q.link.set('ground', { voxelWorld: { world: 'a' } });
+    q.link.beforePrograms!();
+    q.lights.unseat();
+    expect(q.volumes()).toHaveLength(0);
+    q.lights.dispose();
+  });
+});
