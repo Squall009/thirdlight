@@ -339,6 +339,12 @@ export interface BehaviorStats {
   readonly occlusion: BehaviorStatsOcclusion;
   /** The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes). */
   readonly lighting: BehaviorStatsLighting;
+  /**
+   * How far the shaders the page builds ahead have come: a loading or title screen can show a bar of `done` over
+   * `total` and let the player go on before it is full; the rest are then built while the game runs, one now and
+   * then, each perhaps a late frame.
+   */
+  readonly prepared: BehaviorStatsPrepared;
   /** The window the times are measured over (ms). */
   readonly windowMs: number;
   /**

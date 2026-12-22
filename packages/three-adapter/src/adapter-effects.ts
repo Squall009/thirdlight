@@ -17,6 +17,13 @@ import { textureHolds, type TextureHolds } from './texture-holds';
 import type { SceneAdapterOptions } from './adapter-types';
 import { gpuPassHides } from './gpu-pass-hides';
 import type { InteractorView } from './interactors';
+import { hiddenWarmDraw, type WarmDraw } from './program-warmer';
+
+/**
+ * The least time between two effects made ahead (ms): each costs its frame a build (5-20 ms on the floor machine),
+ * so they come one at a time, far enough apart to read as single late frames, on a title screen for the most part.
+ */
+export const EFFECT_PREPARE_GAP_MS = 150;
 
 /** What a particle material holder wears until the project material library dresses it. */
 const EFFECT_MATERIAL_PLACEHOLDER = new THREE.MeshBasicMaterial();
@@ -38,6 +45,7 @@ export class AdapterEffects {
   /** Entities carrying an `effect` component (hidden ones stop spawning). */
   private readonly entities = new Set<string>();
   private lastNow: number | null = null;
+  private preparedAt = 0;
   private mark = '';
   private unregisterGpu: (() => void) | null = null;
 
@@ -46,6 +54,8 @@ export class AdapterEffects {
     private readonly resources: ResourceManager,
     opts: Pick<SceneAdapterOptions, 'effects' | 'materials'>,
     materialLibrary: MaterialLibrary | null,
+    /** Builds draws' programs ahead (program-warmer.ts). */
+    warm: (d: WarmDraw) => void = () => undefined,
   ) {
     const fx = opts.effects;
     this.textures = fx !== undefined ? textureHolds(resources, fx.loadTexture) : null;
@@ -72,6 +82,7 @@ export class AdapterEffects {
                 .catch(() => null),
           }
         : {}),
+      warmDraws: (draws) => warm(hiddenWarmDraw([], draws, { kind: 'effects' })),
       projectMaterial: (id: string) => {
         if (materialLibrary === null || id === '') return null;
         let holder = this.materials.get(id);
@@ -114,6 +125,15 @@ export class AdapterEffects {
       if (typeof fields !== 'object' || fields === null) continue;
       for (const v of Object.values(fields)) if (typeof v === 'string' && v !== '') player.warm(v, null);
     }
+  }
+
+  /**
+   * A drawn frame with nothing else to build or load (`quiet`): the next effect no scene names is made ahead, at most
+   * one each {@link EFFECT_PREPARE_GAP_MS}.
+   */
+  prepare(quiet: boolean, now = performance.now()): void {
+    if (!quiet || this.player === null || now - this.preparedAt < EFFECT_PREPARE_GAP_MS) return;
+    if (this.player.prepareNext()) this.preparedAt = now;
   }
 
   detach(entityId: string): void {

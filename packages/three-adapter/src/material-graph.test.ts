@@ -11,6 +11,7 @@ import { applyGraphNodes, buildGraphMaterial, COMPILER_NODES, compileMaterialGra
 import { createResourceManager } from '@thirdlight/runtime';
 
 import { createMaterialLibrary, GRAPH_SURFACE_KEY, MATERIAL_NO_SHADOW_KEY, type MaterialDefLike } from './material-library';
+import { SAMPLED_TEXTURES_KEY } from './texture-streaming';
 
 const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 const env = (fns: MaterialFunctionLike[] = [], extra: Partial<GraphCompileEnv> = {}): GraphCompileEnv => ({
@@ -437,10 +438,14 @@ describe('material library: graph materials', () => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
     lib.apply(m, { '*': 'g' });
     const first = m.material as THREE.Material & { roughnessNode: unknown };
-    const placeholder = first.roughnessNode;
+    // Compiled again it draws through the same nodes, so what it samples tells.
+    const sampled = (): number => (first.userData[SAMPLED_TEXTURES_KEY] as unknown[] | undefined)?.length ?? 0;
+    const before = first.roughnessNode;
+    expect(sampled()).toBe(0);
     for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0));
     expect(m.material).toBe(first);
-    expect(first.roughnessNode).not.toBe(placeholder);
+    expect(sampled()).toBeGreaterThan(0);
+    expect(first.roughnessNode).toBe(before);
     lib.setMaterials([graphDef('g', { ...TINT, nodes: TINT.nodes.map((n) => ({ ...n, position: [5, 5] as [number, number] })) }, PARAMS)]);
     expect(m.material).toBe(first);
     lib.setMaterials([graphDef('g', TINT, [{ key: 'tint', type: 'color', default: '#0000ff' }, PARAMS[1]!])]);

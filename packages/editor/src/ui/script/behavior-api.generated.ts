@@ -2711,6 +2711,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes)."
     },
     {
+      "name": "prepared",
+      "kind": "property",
+      "detail": "BehaviorStatsPrepared",
+      "type": "BehaviorStatsPrepared",
+      "doc": "How far the shaders the page builds ahead have come: a loading or title screen can show a bar of `done` over `total` and let the player go on before it is full; the rest are then built while the game runs, one now and then, each perhaps a l"
+    },
+    {
       "name": "windowMs",
       "kind": "property",
       "detail": "number",
@@ -2773,6 +2780,20 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number",
       "doc": "Draws left out of the view because something in front hides them."
+    }
+  ],
+  "BehaviorStatsPrepared": [
+    {
+      "name": "done",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Prepared so far."
+    },
+    {
+      "name": "total",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Asked for so far; grows as scenes load."
     }
   ],
   "BehaviorStatsTime": [

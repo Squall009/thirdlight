@@ -562,6 +562,8 @@ export interface SceneAdapter {
   underwaterEye?(): import('./fluid-underwater').UnderwaterEye | null;
   /** The frame-rate cap of the quality level drawn (its `frameRateCap`; null: none). */
   qualityFrameRateCap?(): number | null;
+  /** The programs asked for ahead of their first draw so far, the project's effects with them, and how many are built. */
+  prepared?(): { readonly done: number; readonly total: number };
   /**
    * The lighting drawn: the level's tier (`low` on WebGL 2), whether the
    * static surfaces' light runs live, and whether it has settled (live:

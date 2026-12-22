@@ -1287,6 +1287,7 @@ Fields:
 - Stats frame rate cap (`api.stats.frameRateCap`): The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate).
 - Stats occlusion (`api.stats.occlusion`): Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
 - Stats lighting (`api.stats.lighting`): The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes).
+- Stats prepared (`api.stats.prepared`): How far the shaders the page builds ahead have come: a loading or title screen can show a bar of `done` over `total` and let the player go on before it is full; the rest are then built while the game runs, one now and then, each perhaps a late frame.
 - Stats window ms (`api.stats.windowMs`): The window the times are measured over (ms).
 - Stats audio (`api.stats.audio`): Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported` without Web Audio. A title screen can say "press any key" while it is
 
@@ -1425,12 +1426,3 @@ Outputs:
 - `live` (boolean)
 - `settled` (boolean)
 - `nearSettled` "near settled" (boolean)
-
-<a id="node-behavior--api-stats-window-ms"></a>
-### Stats window ms (`api.stats.windowMs`)
-
-The window the times are measured over (ms).
-
-Outputs:
-
-- `value` (number)

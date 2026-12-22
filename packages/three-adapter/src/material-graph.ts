@@ -72,6 +72,7 @@ import { TRIM_DATA_ATTRIBUTE } from './trim-data-attribute';
 import {
   LAYER_NOT_READ,
   localLightModeOf,
+  FLAT_NORMAL_TEXEL,
   TEXTURE_ABSENT_VALUES,
   trimMaxFootprint,
   UV_SOURCES,
@@ -264,6 +265,8 @@ type Val =
   | { readonly t: 'texture'; readonly asset: string }
   /** A data parameter (key '' = none). */
   | { readonly t: 'data'; readonly key: string; readonly size: readonly [number, number]; readonly fill: readonly number[]; readonly perObject: boolean };
+/** What a normal read gives without a texture, as problems name it. */
+const FLAT_NORMAL = 'a flat normal';
 const NO_DATA: Val = { t: 'data', key: '', size: [1, 1], fill: [0, 0, 0, 0], perObject: false };
 const isValue = (x: Val | undefined): x is { t: ValueType; n: N } => x !== undefined && x.t !== 'texture' && x.t !== 'data';
 /** A port's empty value (a texture or data port without a wire, a failed node's outputs). */
@@ -468,13 +471,13 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
 
   /** A texture read at a UV (through its bank's node when the compile may be shared). */
   const textureAt = (t: THREE.Texture, uv: N): N => T.texture(env.reads?.bank.node(t) ?? t, uv);
-  const texNode = (scope: Scope, nodeId: string, asset: string, sampler: SamplerLike): THREE.Texture | null => {
+  const texNode = (scope: Scope, nodeId: string, asset: string, sampler: SamplerLike, absent: readonly number[]): THREE.Texture | null => {
     if (asset === '') return null;
     textures.add(asset);
     const t = env.texture(asset, sampler);
     if (t === 'loading') {
       pending.add(asset);
-      const s = env.standIn?.(asset, sampler) ?? null;
+      const s = env.standIn?.(asset, sampler, absent) ?? null;
       env.reads?.read(asset, sampler, s?.texture ?? t);
       if (s === null) return null;
       textures.add(s.assetId);
@@ -634,14 +637,14 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
   };
   const absentValue = (node: MaterialGraphNodeLike): N => T.vec4(...TEXTURE_ABSENT_VALUES[absentOf(node)]);
   /** The texture a sampling node reads: its texture wire, else its own field. */
-  const textureFor = (scope: Scope, node: MaterialGraphNodeLike, inp: Record<string, Val>, colour: boolean, reads = node.type === 'normalMap' ? 'a flat normal' : absentOf(node) === 'orm' ? 'unoccluded, not metal' : absentOf(node)): THREE.Texture | null => {
+  const textureFor = (scope: Scope, node: MaterialGraphNodeLike, inp: Record<string, Val>, colour: boolean, reads = node.type === 'normalMap' ? FLAT_NORMAL : absentOf(node) === 'orm' ? 'unoccluded, not metal' : absentOf(node)): THREE.Texture | null => {
     const wired = texOf(inp['tex']);
     const asset = wired !== '' ? wired : str(field(node, 'texture'), '');
     if (asset === '') {
       problem(scope, node.id, 'warning', `no texture (set its Texture field or wire a texture in); it reads ${reads}`);
       return null;
     }
-    return texNode(scope, node.id, asset, samplerOf(node, colour));
+    return texNode(scope, node.id, asset, samplerOf(node, colour), reads === FLAT_NORMAL ? FLAT_NORMAL_TEXEL : TEXTURE_ABSENT_VALUES[absentOf(node)]);
   };
   /**
    * A texture read at a UV; of a texture array, at `layer`
@@ -1025,7 +1028,7 @@ export function compileMaterialGraph(input: { graph: MaterialGraphLike; paramete
         const outputs = (c: N, normal: N): Record<string, Val> => ({ rgba: { t: 'vec4', n: c }, rgb: { t: 'vec3', n: c.xyz }, r: { t: 'float', n: c.x }, g: { t: 'float', n: c.y }, b: { t: 'float', n: c.z }, a: { t: 'float', n: c.w }, normal: { t: 'vec3', n: normal } });
         // A layer the material does not use (or a group with no texture there): no read, what it gives without one.
         if (constantOf(scope, node.id, 'layer') === LAYER_NOT_READ) return outputs(absentValue(node), T.vec3(0, 0, 1));
-        const t = textureFor(scope, node, inp, !normalMap, normalMap ? 'a flat normal' : undefined);
+        const t = textureFor(scope, node, inp, !normalMap, normalMap ? FLAT_NORMAL : undefined);
         if (t === null) return outputs(absentValue(node), T.vec3(0, 0, 1));
         // As the Normal map node: decode, scale xy by the strength; read in the mesh's own frame, the green turned
         // around where that frame comes from its texture coordinates (normalGreenSign).

@@ -257,12 +257,13 @@ export const WARM_GROUP_DRAWS = 16;
 /**
  * What a held draw is, counted by kind (diagnostics; `voxel-*`: a voxel surface in one pass; `skinned-batch`:
  * characters' parts drawn instanced from the palette pool; `copies-shadow`: a held copies draw's shadow programs;
- * `decals`: an object's program with projected decals, drawn without them meanwhile).
+ * `decals`: an object's program with projected decals, drawn without them meanwhile; `effects`: an effect's particles,
+ * before it first plays).
  */
-export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'copies-shadow' | 'skinned-batch' | 'decals' | 'rebuild';
+export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'copies-shadow' | 'skinned-batch' | 'decals' | 'effects' | 'rebuild';
 
 /** The kinds a held draw may be, in the order diagnostics list them. */
-export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'copies-shadow', 'skinned-batch', 'decals', 'rebuild']);
+export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'copies-shadow', 'skinned-batch', 'decals', 'effects', 'rebuild']);
 
 /**
  * The page flag for the same-hour comparison: `?warmSetShadows=off` builds held draws' shadow programs at their first

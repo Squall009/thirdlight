@@ -38,7 +38,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API types (from `BehaviorSaves`)](script-types-behavior-saves.md) | 41 sections |
 | [Script API types (from `CharacterState3D`)](script-types-character-state3-d.md) | 53 sections |
 | [Script API types (from `SaveStorageInfo`)](script-types-save-storage-info.md) | 87 sections |
-| [Script API types (from `VoxelSurfaceGas`)](script-types-voxel-surface-gas.md) | 14 sections |
+| [Script API types (from `VoxelSurfaceWater`)](script-types-voxel-surface-water.md) | 15 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -48,7 +48,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 3, from Overlap circle (`api.physics.overlapCircle`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Timers, Signals, Messages, Game |
 | [Graph: Visual script (part 4, from Set visible (`api.game.setVisible`))](graph-behavior-4.md) | Health, Patrol, Hitbox, Collectible, Character, Look, Audio, Effects, Decals, Save, Splines, Voxels |
 | [Graph: Visual script (part 5, from Camera)](graph-behavior-5.md) | Camera, Sockets, Materials, Parts, Saves, Assets, UI, Stats |
-| [Graph: Visual script (part 6, from Stats audio (`api.stats.audio`))](graph-behavior-6.md) | Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 6, from Stats prepared (`api.stats.prepared`))](graph-behavior-6.md) | Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 25 sections |
 | [Graph: Script function (part 3, from UI)](graph-behavior-function-3.md) | 13 sections |

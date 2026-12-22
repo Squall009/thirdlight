@@ -1,8 +1,27 @@
-# Graph: Visual script (part 6, from Stats audio (`api.stats.audio`))
+# Graph: Visual script (part 6, from Stats prepared (`api.stats.prepared`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-stats-prepared"></a>
+### Stats prepared (`api.stats.prepared`)
+
+How far the shaders the page builds ahead have come: a loading or title screen can show a bar of `done` over `total` and let the player go on before it is full; the rest are then built while the game runs, one now and then, each perhaps a late frame.
+
+Outputs:
+
+- `done` (number)
+- `total` (number)
+
+<a id="node-behavior--api-stats-window-ms"></a>
+### Stats window ms (`api.stats.windowMs`)
+
+The window the times are measured over (ms).
+
+Outputs:
+
+- `value` (number)
 
 <a id="node-behavior--api-stats-audio"></a>
 ### Stats audio (`api.stats.audio`)

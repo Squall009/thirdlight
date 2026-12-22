@@ -86,9 +86,12 @@ export interface GraphCompileEnv {
    * same parameter's previous texture) and that texture's id, drawn meanwhile
    * instead of nothing; null when there is none. The compile still waits for
    * `assetId` (it is pending) and samples the stand-in's id too, so its
-   * holder keeps the stand-in until the compile that replaces it.
+   * holder keeps the stand-in until the compile that replaces it. `absent` is
+   * the texel (RGBA, 0–1, as the shader reads it) the read gives without a
+   * texture: a stand-in of that one texel keeps the program the texture will
+   * be drawn with, where a constant would be a program of its own.
    */
-  standIn?(assetId: string, sampler: SamplerLike): { readonly assetId: string; readonly texture: THREE.Texture } | null;
+  standIn?(assetId: string, sampler: SamplerLike, absent: readonly number[]): { readonly assetId: string; readonly texture: THREE.Texture } | null;
   /** A material function by graph id, or null. */
   fn(graphId: string): MaterialFunctionLike | null;
   /**

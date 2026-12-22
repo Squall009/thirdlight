@@ -1220,7 +1220,13 @@ arrival would pack it again and take the time the arrivals need. Graph materials
 effect outputs of one look (`effects-share.ts`: a play's particles are attributes of its own instanced geometry). What the projected decals
 blend only grows, so a mark that comes and goes builds nothing again. An object a decal comes to reach is drawn with its
 own program in live frames until the one with decals is built in the background (`decal-programs.ts`; past
-`DECAL_PROGRAM_WAIT_MS` the draw builds it). If the live scene camera still encounters a new colour pipeline, the same three.js cache builds it
+`DECAL_PROGRAM_WAIT_MS` the draw builds it). A graph material whose texture is still loading reads one texel of its
+absent value with the traits the texture will have (`material-library.ts`), so the program built ahead is the one it
+keeps. Effects a script plays by id are named by no scene: once the scenes are ready and nothing else builds, the player
+makes one play of each ahead, one every `EFFECT_PREPARE_GAP_MS` (`adapter-effects.ts`; not one that fills a batch by
+itself). `ctx.stats.prepared` counts what is built ahead of what was asked for; a game draws its own bar from it.
+Generated shader text is not stored between visits: measured on the floor GPU, three's set-up of the live nodes is two
+thirds of a build and cannot be skipped, and a fifth of the texts differ from one visit to the next. If the live scene camera still encounters a new colour pipeline, the same three.js cache builds it
 asynchronously. Draws using that pipeline appear once ready, while other draws continue. The adapter counts
 pending pipelines in `lighting.programs` and requests a redraw when each settles. Forced captures, probes and
 shadow maps keep their own draw path. A precompile draws no shadow pass, so held draws' shadow programs (a

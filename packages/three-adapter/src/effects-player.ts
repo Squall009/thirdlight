@@ -31,6 +31,7 @@ import { compileEffect, EffectInstance, type CompiledNode, type EffectMesh, type
 
 import { CpuParticleSource, createOutputRenderer, emitsLight, GpuParticleSource, LightPool, outputSorted, type DrawContext, type FrameInfo, type OutputRenderer } from './effects-draw';
 import { cpuSystemReasons, GPU_SORT_LIMIT, gpuUnsupportedReason } from './effects-gpu';
+import { EffectsAhead } from './effects-ahead';
 import { GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
 import { EffectShapes } from './effects-share';
 import { EffectStartBudget } from './effects-start-budget';
@@ -135,6 +136,8 @@ export interface EffectsPlayerOptions {
   loadModel?(assetId: string): Promise<THREE.Object3D | null>;
   /** A project material's compiled material (shading `material`). */
   projectMaterial?(materialId: string): THREE.Material | null;
+  /** Build these draws' programs in the background, none of them drawn meanwhile (a play made ahead). */
+  warmDraws?(draws: readonly THREE.Mesh[]): void;
   /** The Scene view's preview: an attached component play that finished starts again (after `replayDelay` s). */
   replayFinished?: boolean;
 }
@@ -155,6 +158,14 @@ export interface EffectsPlayer {
    * nothing ahead).
    */
   warm(effectId: string, params: Readonly<Record<string, number | readonly number[] | string>> | null): void;
+  /**
+   * Make the next effect no play was made of ahead (`warm`, with no parameters of its own), on WebGPU: false when
+   * every one is. A script plays an effect by its id, which nothing in a scene names. Costs its frame a build of the
+   * effect's passes, so the caller picks a quiet one.
+   */
+  prepareNext(): boolean;
+  /** How many of the project's effects were made ahead (or could not be), of how many (none on WebGL 2). */
+  prepared(): { readonly done: number; readonly total: number };
   /** Stop spawning on an attached entity while it is hidden (collected, defeated); resume when it shows again. */
   setAttachedActive(entityId: string, active: boolean): void;
   /** A runtime presentation request (`objectOf`: an entity's object, for plays on an entity). */
@@ -198,6 +209,15 @@ interface Playing extends EffectPlayParts {
 
 function paramsKey(p: Readonly<Record<string, unknown>> | null | undefined): string {
   return p === null || p === undefined ? '' : JSON.stringify(Object.keys(p).sort().map((k) => [k, p[k]]));
+}
+
+/** Where the made-ahead plays sort from (their slots are empty: the order is moot). */
+const WARM_EYE = new THREE.Vector3();
+
+function meshesOf(root: THREE.Object3D): THREE.Mesh[] {
+  const out: THREE.Mesh[] = [];
+  root.traverse((o) => void ((o as THREE.Mesh).isMesh === true && out.push(o as THREE.Mesh)));
+  return out;
 }
 
 /** A new play's GPU read-back state: no particles read yet, no read in flight. */
@@ -284,8 +304,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
   const { load: loadModel, meshes } = modelReads((id) => options.loadModel?.(id) ?? Promise.resolve(null));
   /** The effects asked to be made ahead (by id and parameters), made again on a new renderer. */
   const warmWanted = new Map<string, { effectId: string; params: Readonly<Record<string, number | readonly number[] | string>> | null }>();
-  /** Where the made-ahead plays sort from (their slots are empty: the order is moot). */
-  const warmEye = new THREE.Vector3();
+  const ahead = new EffectsAhead();
 
   /** The nodes (and programs) every play's draws share. */
   const shapes = new EffectShapes();
@@ -402,9 +421,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     destroy(rec);
   }
 
-  function destroy(rec: Playing): void {
-    disposeEffectPlay(rec, renderer);
-  }
+  const destroy = (rec: Playing): void => disposeEffectPlay(rec, renderer);
 
   /** Make a play of an effect ahead and leave it in the pool (see `warm`); false when there is nothing to make. */
   function warmNow(effectId: string, params: Readonly<Record<string, number | readonly number[] | string>> | null): boolean {
@@ -416,14 +433,17 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     if (list.some((r) => r.params === key) || playing.some((r) => r.effectId === effectId && r.params === key) || list.length >= POOL_PER_EFFECT) return false;
     const rec = create(def, params);
     if (rec === null) return false;
-    if (rec.gpu === null) {
+    if (rec.gpu === null && options.warmDraws === undefined) {
       destroy(rec);
       return false;
     }
-    // Every pass once (the step's, then the sort and gather): three builds a compute pipeline the first time it runs one.
-    rec.gpu.resetNow(renderer);
-    rec.gpu.sort(renderer, warmEye);
-    batches.flushDraw(renderer, warmEye);
+    if (rec.gpu !== null) {
+      // Every pass once (the step's, then the sort and gather): three builds a compute pipeline the first time it runs one.
+      rec.gpu.resetNow(renderer);
+      rec.gpu.sort(renderer, WARM_EYE);
+      batches.flushDraw(renderer, WARM_EYE);
+    }
+    options.warmDraws?.(meshesOf(rec.group));
     rec.finished = true;
     list.push(rec);
     pool.set(effectId, list);
@@ -544,6 +564,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       waiting.drop((w) => w.component); // components start again below; scripts' waiting starts are kept
       renderer = r;
       api = backend;
+      ahead.forget(defs.values());
       for (const [id, a] of attached) {
         a.play = null;
         if (a.component.playOnStart !== false || a.play !== null) api_.attach(id, a.object, a.component, a.component.playOnStart !== false);
@@ -557,6 +578,8 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       if (!warmWanted.has(key)) warmWanted.set(key, { effectId, params });
       warmNow(effectId, params);
     },
+    prepareNext: () => renderer !== null && api === 'webgpu' && ahead.next(defs.values(), (id) => warmNow(id, null)),
+    prepared: () => (api === 'webgpu' ? ahead.progress(defs) : { done: 0, total: 0 }),
     setDefs(list) {
       defs = new Map(list.map((d) => [d.effectId, d]));
       if (list.some(emitsLight)) lights.reserve(list);

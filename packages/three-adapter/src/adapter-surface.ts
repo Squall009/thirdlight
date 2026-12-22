@@ -143,6 +143,11 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
       const starting = state.disposed || p.renderer.backend === null;
       return { tier: p.qualityControl.tier(), live: light?.live === true, settled: !starting && (light === null || light.settled), programs: programsStateOf(frame.pipelinesReady && p.precompile.idle(), p.level.warmer.stats()) };
     },
+    prepared: () => {
+      const w = p.level.warmer.stats();
+      const fx = p.effects.player?.prepared() ?? { done: 0, total: 0 };
+      return { done: w.warmed + fx.done, total: w.warmed + w.waiting + fx.total };
+    },
     warm: (d) => p.level.warmer.add(d),
     scenesReady: (ready) => p.afterReady.setReady(ready),
     localLights: () => p.clusters.lights,

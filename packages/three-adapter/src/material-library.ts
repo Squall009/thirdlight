@@ -78,6 +78,7 @@ import { decalPageArray, installDecalNodes, type DecalImages, type DecalPlace } 
 import { decalDrawOf, decalOrderOffsetOf, decalRenderOrder, decalSortOrder, installDecalDraw, removeDecalDraw, setDecalOrder, type DecalBlendMode } from './mesh-decals';
 import { decodeKtx2 } from './ktx2';
 import { textureHolds, type TextureHolds } from './texture-holds';
+import { absentTexel, samplerCopy } from './sampler-texture';
 import { SAMPLED_TEXTURES_KEY } from './texture-streaming';
 import { OBJECT_FRAME_KEY } from './static-merge';
 import { CHANGING_ALPHA_KEY } from './shadow-casters';
@@ -890,22 +891,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   /** A texture as a sampler reads it: a copy per colour space, wrapping and filter, made once per `key`. */
   const forSampler = (base: THREE.Texture, key: string, sampler: SamplerLike): THREE.Texture => {
     let t = samplerTextures.get(key);
-    if (t === undefined) {
-      t = base.clone();
-      t.colorSpace = sampler.colorSpace === 'srgb' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      const wrap = sampler.wrap === 'clamp' ? THREE.ClampToEdgeWrapping : sampler.wrap === 'mirror' ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
-      t.wrapS = wrap;
-      t.wrapT = wrap;
-      t.flipY = false;
-      t.channel = 0;
-      // Linear keeps the texture's own filtering (mipmaps when it has them).
-      if (sampler.filter === 'nearest') {
-        t.magFilter = THREE.NearestFilter;
-        t.minFilter = THREE.NearestFilter;
-      }
-      t.needsUpdate = true;
-      samplerTextures.set(key, t);
-    }
+    if (t === undefined) samplerTextures.set(key, (t = samplerCopy(base, sampler)));
     return t;
   };
   /** A texture's stand-in and its sampler copies taken out of use (the caller disposes them once nothing draws them). */
@@ -988,6 +974,12 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     return p === undefined ? null : forSampler(p, `${PREVIEW_KEY}${assetId}|${sampler.colorSpace}|${sampler.wrap}|${sampler.filter}`, sampler);
   };
 
+  /** The stand-in of last resort of a texture still loading: one texel reading `absent`. */
+  const blankFor = (assetId: string, sampler: SamplerLike, absent: readonly number[]): THREE.Texture => {
+    const key = `${PREVIEW_KEY}${assetId}|${sampler.colorSpace}|${sampler.wrap}|${sampler.filter}|${absent.join(',')}`;
+    return samplerTextures.get(key) ?? forSampler(absentTexel(sampler, absent), key, sampler);
+  };
+
   /** The textures each compile samples (a node graph's textures are not material properties; the texture streamer reads them). */
   const sampledBy = new WeakMap<CompiledMaterialGraph, THREE.Texture[]>();
   const banks = new GraphBanks();
@@ -1017,7 +1009,9 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       }
       return t;
     };
-    const standIn = (assetId: string, sampler: SamplerLike): { assetId: string; texture: THREE.Texture } | null => {
+    // A graph of the project's own (no surface's or fluid's terms, no data grid of its own) shares its program.
+    const reads = surface === undefined && fluid === undefined && def.parameters?.some((p) => p.type === 'data') !== true ? new GraphReads() : undefined;
+    const standIn = (assetId: string, sampler: SamplerLike, absent: readonly number[]): { assetId: string; texture: THREE.Texture } | null => {
       // The host's stand-in for this very texture first (its layers' colours, a small encode), then the one it replaces.
       const own = previewFor(assetId, sampler);
       if (own !== null) {
@@ -1026,16 +1020,17 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       }
       const slot = paramOf.get(assetId);
       const prev = slot === undefined ? undefined : drawnFor.get(slot);
-      if (prev === undefined || prev === assetId || !(loadedTextures.get(prev) instanceof THREE.Texture)) return null;
-      const t = samplerTexture(prev, sampler);
-      if (!(t instanceof THREE.Texture)) return null;
+      const t = prev === undefined || prev === assetId || !(loadedTextures.get(prev) instanceof THREE.Texture) ? null : samplerTexture(prev, sampler);
+      if (prev === undefined || !(t instanceof THREE.Texture)) {
+        // Nothing to show yet: its absent value, read as the texture will be, so the program built ahead is the one it
+        // is drawn with after it arrives (a compile that shares no program builds its own again either way).
+        return reads === undefined ? null : { assetId, texture: blankFor(assetId, sampler, absent) };
+      }
       sampledNow.push(t);
       return { assetId: prev, texture: t };
     };
     const trim = rowsOf(def);
     const input = { graph: def.graph!, ...(def.parameters !== undefined ? { parameters: def.parameters } : {}), ...(trim !== null ? { trim } : {}) };
-    // A graph of the project's own (no surface's or fluid's terms, no data grid of its own) shares its program.
-    const reads = surface === undefined && fluid === undefined && def.parameters?.some((p) => p.type === 'data') !== true ? new GraphReads() : undefined;
     const own = compileMaterialGraph(input, { globals: { ...nodeGlobals, windAt: (p: TslNode) => windField.sample(p) }, texture, standIn, fn: fnOf, overrideKey: digest, ...(reads !== undefined ? { reads } : {}), ...(surface !== undefined ? { surface } : {}), ...(fluid !== undefined ? { fluid } : {}) });
     const compiled = reads === undefined ? own : banks.share(own, reads, materialGraphCanonical(input, fnOf), digest);
     sampledBy.set(compiled, sampledNow);

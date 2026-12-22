@@ -158,7 +158,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     graph.node(entityId)?.traverse((o) => void ((o as THREE.Mesh).isMesh === true && out.push(o)));
     return out;
   });
-  const effects = new AdapterEffects(scene, resources, opts, materialLibrary);
+  const effects = new AdapterEffects(scene, resources, opts, materialLibrary, (d) => level.warmer.add(d));
   const gpuTiming = createGpuTiming();
   const gpuLoad = new GpuLoad(scene, () => environment.renderer?.drawsStack() === true);
   // AO kind, render scale and dynamic resolution, applied to the environment renderer.

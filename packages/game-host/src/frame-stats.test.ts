@@ -54,6 +54,17 @@ describe('frame stats', () => {
     expect(lines.find((l) => l.startsWith('tex'))).toBe('tex   64.0 MiB / 512.0 MiB');
   });
 
+  it('says how many programs were built ahead, of those asked for (none on a host that builds none)', () => {
+    const s = createFrameStats({ ...sources(null), prepared: () => ({ done: 12, total: 60 }) }, 100);
+    for (let t = 0; t <= 200; t += 20) s.frame(1, t);
+    const snap = s.snapshot()!;
+    expect(snap.prepared).toEqual({ done: 12, total: 60 });
+    // The simulation takes it as reported; a report without it reads as none, one that makes no sense is refused.
+    expect(engineStatsOf(snap)?.prepared).toEqual({ done: 12, total: 60 });
+    expect(engineStatsOf({ ...snap, prepared: undefined })?.prepared).toEqual({ done: 0, total: 0 });
+    expect(engineStatsOf({ ...snap, prepared: { done: 3, total: 2 } })).toBeNull();
+  });
+
   it('adds a line a connection and one for the networked objects when the simulation has them', () => {
     const s = createFrameStats(sources(null), 100);
     for (let t = 0; t <= 200; t += 20) s.frame(1, t);

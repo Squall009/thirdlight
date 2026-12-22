@@ -39,6 +39,8 @@ export interface FrameStatsSources {
   readonly occlusion?: () => BehaviorStatsOcclusion | undefined;
   /** The lighting drawn (absent: none reported). */
   readonly lighting?: () => BehaviorStatsLighting | undefined;
+  /** The programs built ahead, of those asked for (absent: none are). */
+  readonly prepared?: () => BehaviorStats['prepared'] | undefined;
   /** Whether the page's sound is on (absent: nothing said, locked). */
   readonly audio?: () => BehaviorStatsAudio;
 }
@@ -108,6 +110,7 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
         frameRateCap: sources.frameRateCap(),
         occlusion: sources.occlusion?.() ?? ENGINE_STATS_NONE.occlusion,
         lighting: sources.lighting?.() ?? ENGINE_STATS_NONE.lighting,
+        prepared: sources.prepared?.() ?? ENGINE_STATS_NONE.prepared,
         windowMs: round(elapsed),
         audio: sources.audio?.() ?? ENGINE_STATS_NONE.audio,
         // The connections' counters are the simulation's (joined where scripts read ctx.stats).
@@ -139,6 +142,7 @@ export interface HostStatsDeps {
     takeGpuTime?(): { ms: number; frames: number; worst: number } | null;
     qualityLevel?(): string;
     farGpuBudgetBytes?(): number;
+    prepared?(): { readonly done: number; readonly total: number };
     lightingState?(): Omit<BehaviorStatsLighting, 'nearSettled'> & { readonly nearSettled?: boolean; readonly programs?: ProgramsState };
   } | null;
   readonly entities: () => number;
@@ -210,6 +214,7 @@ export function createHostStats(deps: HostStatsDeps): HostStats {
     farGpuBudgetBytes: () => deps.adapter()?.farGpuBudgetBytes?.() ?? null,
     frameRateCap: deps.frameRateCap,
     lighting: () => lit,
+    prepared: () => deps.adapter()?.prepared?.(),
     audio: () => heard ?? ENGINE_STATS_NONE.audio,
   });
   let start = 0;

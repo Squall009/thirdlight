@@ -83,6 +83,12 @@ browser has no timestamp queries — never estimated), the last frame's draw
 calls and triangles, resident texture bytes against the texture budget,
 the loaded models' geometry bytes, the object count, the quality level and
 the frame-rate cap the page draws under (`frameRateCap`, null: none).
+`prepared` `{done, total}` is how far the shaders the page builds ahead have
+come: those of the scenes loading, then, once a scene is ready, of every
+effect in the project, one now and then. A title or loading screen can bind a
+bar to it (`$flow.stats.prepared.done` over `.total`), warn that going on
+early may cost a few late frames, and let the player go on all the same: the
+rest are built while the game runs. The engine draws no bar of its own.
 It is presentation like `ctx.ui.view()`: not in the digest or a save. The
 project setting **Engine → Stats overlay** (`stats_overlay`: 0 off and no
 key, 1 shown with **F3** hiding it, 2 hidden until F3) draws them top right in Play

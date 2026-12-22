@@ -444,6 +444,7 @@ export class AdapterFrame {
       // A fluid's splash rings the ripple field too (whether or not the project has the splash's effect).
       for (const r of requests) if (r.op === 'play' && r.fluid?.kind === 'splash') p.materials.library?.ripples.splash(r.position[0] ?? 0, r.position[2] ?? 0, r.fluid.strength);
       p.effects.frame(requests, (id) => p.graph.nodeFor(id), p.state.hiddenIds, rt.isPaused === true, p.state.camera, (now) => (now - p.clockStart) / 1000, p.renderer.canvas);
+      p.effects.prepare(p.afterReady.scenesReady && p.precompile.idle() && p.level.warmer.stats().waiting === 0 && rt.isPaused !== true);
       P.end(FS.effects);
     }
     const library = p.materials.library;

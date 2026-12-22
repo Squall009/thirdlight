@@ -13,7 +13,7 @@ import { EffectLights } from './effect-lights';
 import { createEffectsPlayer, EFFECT_CAPS, type EffectDefLike } from './effects-player';
 import { EFFECT_PLAY_BUILDS_PER_FRAME } from './effects-start-budget';
 import { cpuSystemReason, cpuSystemReasons, cpuSystemsOf, gpuUnsupportedReason } from './effects-gpu';
-import { batchOptionsKey, GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
+import { batchOptionsKey, GPU_BATCH_PARTICLES, GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
 
 type Block = { type: string; data?: Record<string, unknown> };
 function graph(chains: Partial<Record<'spawn' | 'initialize' | 'update' | 'output', Block[]>>): EffectDefLike['systems'][number]['graph'] {
@@ -508,5 +508,37 @@ describe('new plays built within a budget a frame', () => {
     // The pool's four restart with no build, so the two new ones fit this frame's budget.
     expect(q.diagnostics()).toMatchObject({ playing: EFFECT_PLAY_BUILDS_PER_FRAME + 2, waiting: 0 });
     q.dispose();
+  });
+
+  it('makes every effect of the project ahead, one a call, so a play a script starts builds nothing', async () => {
+    const { r, computes } = stubRenderer();
+    const warmed: string[][] = [];
+    const scene = new THREE.Scene();
+    const huge = fx('huge', { spawn: [{ type: 'spawn.rate', data: { rate: 1 } }], output: [{ type: 'output.billboard' }] }, { loop: true, maxParticles: GPU_BATCH_PARTICLES + 1 });
+    const p = createEffectsPlayer({ scene, defs: [BURST, huge, TRAIL, FOUNTAIN], loadTexture: async () => null, warmDraws: (d) => void warmed.push(d.map((m) => m.name)) });
+    expect(p.prepareNext(), 'no renderer yet').toBe(false);
+    p.setRenderer(r, 'webgpu');
+    expect(p.prepared()).toEqual({ done: 0, total: 4 });
+    expect(p.prepareNext()).toBe(true);
+    expect(p.prepared().done).toBe(1);
+    expect(computes.length).toBeGreaterThan(0);
+    // One that would fill a batch by itself is passed over; one simulated on the CPU has its draws built.
+    expect(p.prepareNext()).toBe(true);
+    expect(p.prepareNext()).toBe(true);
+    expect(p.prepareNext()).toBe(false);
+    expect(p.prepared()).toEqual({ done: 4, total: 4 });
+    expect(warmed.map((names) => names.length > 0)).toEqual([true, true, true]);
+    expect(warmed[1]![0]).toContain('ribbon');
+    expect(p.diagnostics().playing, 'none of them plays').toBe(0);
+    expect(scene.children.some((o) => o.visible && (o as THREE.Group).isGroup === true)).toBe(false);
+    // More starts in a frame than its build budget: every prepared one is taken from the pool.
+    p.request(play('burst', 1), () => undefined);
+    expect(p.diagnostics().playing).toBe(1);
+    // A changed effect is made again; a new renderer has all of them made again.
+    p.setDefs([{ ...BURST }, huge, TRAIL, FOUNTAIN]);
+    expect(p.prepared()).toEqual({ done: 3, total: 4 });
+    p.setRenderer(stubRenderer().r, 'webgpu');
+    expect(p.prepared().done).toBe(0);
+    p.dispose();
   });
 });

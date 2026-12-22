@@ -1,8 +1,23 @@
-# Script API types (from `VoxelSurfaceGas`)
+# Script API types (from `VoxelSurfaceWater`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-voxel-surface-water"></a>
+## `VoxelSurfaceWater`
+
+```ts
+/** The water standing on a surface (`surfaceAt`). */
+export interface VoxelSurfaceWater {
+  /** The water's top (world metres). */
+  readonly top: number;
+  /** The top less the surface's height (metres). */
+  readonly depth: number;
+  /** The liquid's material id. */
+  readonly material: number;
+}
+```
 
 <a id="script-type-voxel-surface-gas"></a>
 ## `VoxelSurfaceGas`

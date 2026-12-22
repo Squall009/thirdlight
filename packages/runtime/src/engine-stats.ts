@@ -8,7 +8,7 @@
 import { frameRateCapOf, LIGHTING_TIERS, QUALITY_LEVEL_ID_RE } from '@thirdlight/project-model';
 
 import { occlusionPathFrom } from './occlusion';
-import type { BehaviorLighting, BehaviorStats, BehaviorStatsAudio, BehaviorStatsLighting, BehaviorStatsOcclusion, BehaviorStatsTime } from './types-behavior-world';
+import type { BehaviorLighting, BehaviorStats, BehaviorStatsAudio, BehaviorStatsLighting, BehaviorStatsOcclusion, BehaviorStatsPrepared, BehaviorStatsTime } from './types-behavior-world';
 
 /**
  * The window the page measures frame times over (ms): the average and the
@@ -37,6 +37,7 @@ export const ENGINE_STATS_NONE: BehaviorStats = Object.freeze({
   frameRateCap: null,
   occlusion: Object.freeze({ path: 'off' as const, tested: 0, culled: 0 }),
   lighting: Object.freeze({ tier: 'medium' as const, live: false, settled: false, nearSettled: false }),
+  prepared: Object.freeze({ done: 0, total: 0 }),
   windowMs: 0,
   audio: 'locked',
   net: Object.freeze([]),
@@ -143,6 +144,14 @@ const timeOf = (v: unknown): BehaviorStatsTime | null => {
   return count(t['avg']) && count(t['worst']) ? Object.freeze({ avg: t['avg'], worst: t['worst'] }) : null;
 };
 
+/** The prepared part of reported stats; absent reads as nothing asked for (a host that builds nothing ahead). */
+const preparedOf = (v: unknown): BehaviorStatsPrepared | null => {
+  if (v === undefined) return ENGINE_STATS_NONE.prepared;
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as Record<string, unknown>;
+  return count(o['done']) && count(o['total']) && o['done'] <= o['total'] ? Object.freeze({ done: o['done'], total: o['total'] }) : null;
+};
+
 /** Reported stats, checked (null: not stats — a field missing, negative or not a number). */
 export function engineStatsOf(v: unknown): BehaviorStats | null {
   if (typeof v !== 'object' || v === null) return null;
@@ -162,6 +171,8 @@ export function engineStatsOf(v: unknown): BehaviorStats | null {
   if (occlusion === null) return null;
   const lighting = lightingOf(s['lighting']);
   if (lighting === null) return null;
+  const prepared = preparedOf(s['prepared']);
+  if (prepared === null) return null;
   // The sound's state; absent: nothing said yet (locked).
   const audio = s['audio'] === undefined ? ENGINE_STATS_NONE.audio : BEHAVIOR_STATS_AUDIO.find((a) => a === s['audio']);
   if (audio === undefined) return null;
@@ -180,6 +191,7 @@ export function engineStatsOf(v: unknown): BehaviorStats | null {
     frameRateCap,
     occlusion,
     lighting,
+    prepared,
     windowMs: s['windowMs'] as number,
     audio,
     // The connections' counters are the simulation's, joined where scripts read them.

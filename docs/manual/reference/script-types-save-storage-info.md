@@ -239,6 +239,19 @@ export interface BehaviorStatsLighting {
 }
 ```
 
+<a id="script-type-behavior-stats-prepared"></a>
+## `BehaviorStatsPrepared`
+
+```ts
+/** What the page prepares ahead of drawing it (shaders for the most part), as `ctx.stats.prepared` reports it. */
+export interface BehaviorStatsPrepared {
+  /** Prepared so far. */
+  readonly done: number;
+  /** Asked for so far; grows as scenes load. */
+  readonly total: number;
+}
+```
+
 <a id="script-type-behavior-stats-audio"></a>
 ## `BehaviorStatsAudio`
 
@@ -1344,19 +1357,4 @@ export type DebugCommandArgType = 'number' | 'string' | 'boolean';
  * `unknown` (it reaches space not loaded yet, or the world's edge: not a room, not known to be outdoors).
  */
 export type VoxelRegionKind = 'room' | 'outdoors' | 'portal' | 'unknown';
-```
-
-<a id="script-type-voxel-surface-water"></a>
-## `VoxelSurfaceWater`
-
-```ts
-/** The water standing on a surface (`surfaceAt`). */
-export interface VoxelSurfaceWater {
-  /** The water's top (world metres). */
-  readonly top: number;
-  /** The top less the surface's height (metres). */
-  readonly depth: number;
-  /** The liquid's material id. */
-  readonly material: number;
-}
 ```

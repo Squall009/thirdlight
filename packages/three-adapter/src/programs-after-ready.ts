@@ -43,6 +43,11 @@ export class ProgramsAfterReady {
     this.ready = ready;
   }
 
+  /** Whether the host said its scenes are ready now. */
+  get scenesReady(): boolean {
+    return this.ready;
+  }
+
   /** A drawn frame built a program. */
   built(b: FrameBuild): void {
     if (!this.ready) return;
