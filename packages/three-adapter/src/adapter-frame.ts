@@ -301,6 +301,9 @@ export class AdapterFrame {
     return live;
   }
 
+  /** The start's content is still on its way: the first present waits for it. */
+  private readonly startHeld = (): boolean => !this.p.models.startIn || this.p.level.clipped?.holdsStart() === true;
+
   /** One frame; `force`: drawn even while a precompile runs (a capture needs this frame's picture). */
   draw(force: boolean): FrameResult {
     const p = this.p;
@@ -362,7 +365,7 @@ export class AdapterFrame {
       const heldByPrecompile =
         !force &&
         p.precompile.holds(
-          () => !p.models.startIn || p.level.clipped?.holdsStart() === true,
+          this.startHeld,
           p.state.camera === null
             ? null
             : (objects, reason) => {
@@ -512,7 +515,7 @@ export class AdapterFrame {
     // The static surfaces' light resident round the eye (what the views above hold now), and what of it the
     // lights' changes since the last frame made stale.
     P.begin(FS.surfaceLight);
-    this.p.surfaceLight?.beforeFrame(renderer, this.p.lights, viewCull.view.eye);
+    this.p.surfaceLight?.beforeFrame(renderer, this.p.lights, viewCull.view.eye, !this.drawn && p.precompile.startWaits(this.startHeld));
     P.end(FS.surfaceLight);
     // Clipped decals follow their surfaces (chunks made, objects realized) and themselves.
     P.begin(FS.decals);

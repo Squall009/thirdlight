@@ -12,7 +12,7 @@ import { DEFAULT_PROBE_SPACING, buildDistanceBrickSet, encodeDistanceBricks } fr
 
 import { SurfaceCacheHost, markTexturesLost } from './surface-cache-host';
 import { PROBE_FLOATS, PROBE_MAX_UPDATES, PROBE_UPDATES_AT } from './surface-probes';
-import { SurfaceChanges, SUN_STEP_RADIANS, type CacheLight } from './surface-changes';
+import { SurfaceChanges, SUN_STEP_RADIANS, joinBoxes, type CacheLight } from './surface-changes';
 import { RELIGHT_MIN_TEXELS, RELIGHT_START_TEXELS, SurfaceRelight, type RelightUnit } from './surface-relight';
 import { LIGHT_RAYS, SUN_RAYS, lightFrameOf, packLightFrame, raysAtLevel } from './surface-light-pass';
 import { bounceRayMetres } from './tracer-scene';
@@ -219,5 +219,20 @@ describe('surface relight: changes as marks', () => {
     expect(stale()).toEqual(['u8', 'u9', 'u10', 'u11']);
     c.geometryChanged([61, 2, 0], [62, 3, 1]);
     expect(stale()).toEqual(['u13', 'u14', 'u15', 'u16']);
+  });
+
+  it('thousands of boxes changed at once are marked as a few that hold them, each lamp once', () => {
+    const { r, c, stale } = settledRow();
+    c.setLights([lamp({ position: [44, 2, 2], range: 10 })]);
+    stale();
+    const boxes = Array.from({ length: 3000 }, (_, i) => ({ min: [(i % 80), (i % 7), i % 90], max: [(i % 80) + 1, (i % 7) + 1, (i % 90) + 1] }));
+    const before = r.diagnostics().marks;
+    c.geometriesChanged(boxes);
+    expect(r.diagnostics().marks - before).toBeLessThanOrEqual(33);
+    expect(stale()).toHaveLength(20);
+    const joined = joinBoxes(boxes, 32);
+    for (const b of boxes) expect(joined.some((j) => [0, 1, 2].every((k) => j.min[k]! <= b.min[k]! && j.max[k]! >= b.max[k]!))).toBe(true);
+    // Few enough: as they are.
+    expect(joinBoxes(boxes.slice(0, 32), 32)).toEqual(boxes.slice(0, 32));
   });
 });

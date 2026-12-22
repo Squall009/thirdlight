@@ -20,7 +20,7 @@ import { frameSliceMs } from '@thirdlight/shared';
 import { DEFAULT_PROBE_SPACING, LIGHT_LAYERS_ALL, decodeDistanceBricks, type DistanceBricks } from '@thirdlight/project-model';
 
 import { SurfaceCache, type SurfaceCacheDiagnostics, type SurfaceTile } from './surface-cache';
-import { SurfaceChanges, SurfaceColourChanges, type CacheLight } from './surface-changes';
+import { SurfaceChanges, SurfaceColourChanges, type CacheLight, type ChangedBox } from './surface-changes';
 import { SurfaceRelight, type RelightDiagnostics, type RelightSlice, type RelightUnit } from './surface-relight';
 import type { AtlasBlock } from './surface-cache-atlas';
 import type { TileTexels } from './surface-texels';
@@ -213,6 +213,9 @@ export class SurfaceCacheHost {
   private probesPlacedAt = -Infinity;
   /** Since when (ms) a placement waits for the throttle or for changed tiles to be made again (null: none waits). */
   private probesWaiting: number | null = null;
+  /** Where geometry changed since the last marking (`markGeometry`, once a frame). */
+  private changedBoxes: ChangedBox[] = [];
+  private restedAt = -Infinity;
   /** The placement being made, a share of each frame (the frame arbiter's `probePlace` slice: a large scene's takes tens of ms), and its key. */
   private probeJob: { key: string; steps: Steps<boolean> } | null = null;
   private placeFrameMs = 0;
@@ -280,8 +283,15 @@ export class SurfaceCacheHost {
   private geometry(min: readonly number[], max: readonly number[]): void {
     this.geometryVersion += 1;
     if (this.listing === 'none') return;
-    this.changes.geometryChanged(min, max);
+    this.changedBoxes.push({ min: [...min], max: [...max] });
     this.colours.changed(min, max);
+  }
+
+  /** The frame's geometry changes, marked together (one at a time, a map's thousands of models coming in hold the page for seconds). */
+  private markGeometry(): void {
+    if (this.changedBoxes.length === 0) return;
+    this.changes.geometriesChanged(this.changedBoxes);
+    this.changedBoxes = [];
   }
 
   /**
@@ -383,13 +393,27 @@ export class SurfaceCacheHost {
     this.listedAt = -Infinity;
   }
 
+  /**
+   * Once a frame in place of `update` while nothing reads the cache: no
+   * model's distance file is read, no surface cut and no probe placed (a
+   * city's take seconds of the page's time and tens of MiB). Its objects'
+   * slots are still let go as they leave; the next `update` lists the scene.
+   */
+  rest(now = performance.now()): void {
+    this.slices = [];
+    if (now - this.restedAt < LIST_MS) return;
+    this.restedAt = now;
+    if (this.deps.modelAlive !== undefined) this.modelSlots.prune(this.deps.modelAlive);
+  }
+
   /** Once a frame, with the drawn eye (`now`: the frame's time, ms). */
-  update(eye: ArrayLike<number>, now = performance.now()): void {
+  update(eye: ArrayLike<number>, now = performance.now(), light = true): void {
     if (now - this.listedAt >= LIST_MS) {
       this.listedAt = now;
       this.list(now);
     }
     this.prepare(eye, now);
+    this.markGeometry();
     this.stepProbeJob(now);
     // A tile with nothing to light (a chunk of hidden faces only) is made once and never offered.
     if (this.changed) this.offered = [...this.ready.values()].filter((t) => t.charts().length > 0);
@@ -401,7 +425,7 @@ export class SurfaceCacheHost {
     this.changed = false;
     this.syncUnits();
     this.seeding.frame(this.live);
-    this.slices = this.relight.plan(at, now);
+    this.slices = light ? this.relight.plan(at, now) : [];
   }
 
   /**

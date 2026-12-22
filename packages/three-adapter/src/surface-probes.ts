@@ -715,7 +715,8 @@ export class LiveProbes implements ProbeLookup {
     // Newly marked probes may be nearer than the kept ordering's: order again.
     this.queue.plans = PLAN_AHEAD;
     const P = this.positions;
-    for (let i = 0; i < this.count; i += 1) {
+    const count = this.count;
+    for (let i = 0; i < count; i += 1) {
       if (min !== null && max !== null && (P[i * 3]! < min[0]! || P[i * 3]! > max[0]! || P[i * 3 + 1]! < min[1]! || P[i * 3 + 1]! > max[1]! || P[i * 3 + 2]! < min[2]! || P[i * 3 + 2]! > max[2]!)) continue;
       this.markProbe(i);
     }

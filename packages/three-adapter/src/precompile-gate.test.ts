@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Precompile } from './environment-nodes';
+import { PRECOMPILE_WAIT_MS } from './adapter-types';
 import { PrecompileGate } from './precompile-gate';
 
 /** A precompile settled by hand. */
@@ -36,6 +37,21 @@ describe('the precompile gate', () => {
     // Once presented, later content never holds a frame.
     held = true;
     expect(gate.holds(() => held, () => job().job)).toBe(false);
+  });
+
+  it('says the start waits for its content while it does, not once it came or the wait ran out', () => {
+    let now = 100;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const gate = new PrecompileGate(() => false);
+    let held = true;
+    expect(gate.startWaits(() => held)).toBe(true);
+    held = false;
+    expect(gate.startWaits(() => held)).toBe(false);
+    held = true;
+    gate.holds(() => held, () => job().job);
+    now += PRECOMPILE_WAIT_MS + 1;
+    expect(gate.startWaits(() => held)).toBe(false);
+    vi.restoreAllMocks();
   });
 
   it('chains queued held groups and non-presenting shadow groups while chain() is true, preserves the first startedAt in takeSettled(), and stops on false or restart()', async () => {

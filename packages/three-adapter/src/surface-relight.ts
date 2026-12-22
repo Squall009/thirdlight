@@ -85,7 +85,7 @@ interface UnitState {
   cursor: number;
 }
 
-function boxDistance(min: readonly number[], max: readonly number[], p: readonly number[]): number {
+export function boxDistance(min: readonly number[], max: readonly number[], p: readonly number[]): number {
   let s = 0;
   for (let a = 0; a < 3; a += 1) {
     const d = Math.max(min[a]! - p[a]!, 0, p[a]! - max[a]!);

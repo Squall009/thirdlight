@@ -185,17 +185,24 @@ export class AdapterSurfaceLight {
     this.saved.follow(sceneIds);
   }
 
-  /** Before a frame's draw: the cache's lights, its residency and stale work, then this frame's light on the GPU. */
-  beforeFrame(renderer: AnyRenderer, sceneLights: SceneLights, eye: ArrayLike<number>): void {
+  /**
+   * Before a frame's draw: the cache's lights, its residency and stale work, then this frame's light on the GPU.
+   * `arriving`: nothing was drawn yet and the start's content is still coming in: surfaces are made resident, none is
+   * lit (each arrival has the traced scene packed again, and the lighting would take the time the arrivals need).
+   */
+  beforeFrame(renderer: AnyRenderer, sceneLights: SceneLights, eye: ArrayLike<number>, arriving = false): void {
     const all = this.lights.now(sceneLights);
     this.allLights = all;
     const lights = this.part === null ? all : savedLights(all, this.part);
-    this.host.setLights(lights);
-    this.host.update(eye);
+    if (this.read()) {
+      this.host.setLights(lights);
+      this.host.update(eye, performance.now(), !arriving);
+    } else this.host.rest();
     const gpu = deviceOf(renderer);
     const device = this.failed || this.host.relightBudgetMs <= 0 ? null : gpu;
     if (device !== this.device || (device !== null && this.host.cache.budgetBytes !== this.budgetFor)) this.drop(device, renderer);
     this.off = this.runtime !== null ? null : this.failed ? 'failed' : this.host.relightBudgetMs <= 0 ? 'no-budget' : gpu === null ? 'no-webgpu' : 'starting';
+    if (arriving && this.runtime !== null) return;
     if (this.runtime !== null) this.runtime.drawnSuns = this.lights.drawnSuns;
     if (!this.gpuHidden) this.runtime?.frame(lights);
     this.syncRead(lights, renderer);
@@ -209,6 +216,12 @@ export class AdapterSurfaceLight {
     if (!this.gpuHidden) this.liveProbes?.frame(renderer, this.runtime);
     this.drawView();
     this.views.frame();
+  }
+
+  /** Whether anything reads the cache: live light (a bake runs as one), a scene's saved light, or a debug view. */
+  private read(): boolean {
+    const v = this.views.views;
+    return this.runtime !== null || this.host.relightBudgetMs > 0 || this.part !== null || this.saved.wanted || this.viewOn || v.cache || v.probes || v.rooms || v.stale;
   }
 
   /** The lighting's debug views (an editor's Scene view menu). */

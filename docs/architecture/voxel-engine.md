@@ -934,7 +934,10 @@ page in the same commit.
   the medium and high lighting tiers** on game pages (Play, exports; the tier's `voxelLightVolume.enabled`, with a
   quality level's `voxelLight: volume | off` laid over it (L1, absent the tier's), looked at each frame; not in the
   editor's Scene view). While the volume is read, the surface cache places no live probes (`SurfaceCacheHost.probesReplaced`:
-  the volume lights every draw they would), and where probes are placed but none round a surface is lit yet the flat ambient
+  the volume lights every draw they would); where nothing reads the cache (no live-light budget, as at low, no saved light
+  in the drawn scenes, no debug view) it rests: no distance file read, surface cut or probe placed
+  (`SurfaceCacheHost.rest`); a frame's geometry changes are marked together, joined into a few boxes
+  (`SurfaceChanges.geometriesChanged`); and where probes are placed but none round a surface is lit yet the flat ambient
   stays (`probeLitShare`). **Low draws no volume** (owner 2026-12-04): direct light and shadows only, and in its place
   the volume read's stand-in with no cells, the flat ambient, sky and environment term at the tier's `indoorShare`
   (0.2) where the sun field covers a point (the same cover and share as the read's, below; `voxel-indoor-light.ts`,
@@ -1210,7 +1213,8 @@ not when the camera first reaches it (a world's surfaces in the view, the shadow
 pieces one held draw a program key, its far draws as made, each model an entity shows with every LOD level, ground
 cover and stored copies), and the gate compiles them alone, in groups of at most `WARM_GROUP_DRAWS`, one
 `compileAsync` a group and a frame between, the present held until the last or the one wait (`PRECOMPILE_WAIT_MS`)
-passes. Graph materials that differ only in the textures they read share one set of nodes, so one program
+passes. While the start's content still arrives (`startWaits`) no surface light is computed or traced scene packed: each
+arrival would pack it again and take the time the arrivals need. Graph materials that differ only in the textures they read share one set of nodes, so one program
 (`three-adapter` `graph-share.ts`: each draw's texture put in at its bind group); so do kit looks and their cell tints, and
 effect outputs of one look (`effects-share.ts`: a play's particles are attributes of its own instanced geometry). What the projected decals
 blend only grows, so a mark that comes and goes builds nothing again. If the live scene camera still encounters a new colour pipeline, the same three.js cache builds it

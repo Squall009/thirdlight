@@ -18,6 +18,8 @@
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { DataTexture, RGBAFormat, type CompressedTexture, type Texture } from 'three';
 
+import { pageThreads } from '@thirdlight/voxel';
+
 /**
  * KTX2Loader picks the GPU format to transcode to from the renderer's
  * compressed-texture extensions. The loader does not own the game's renderer,
@@ -41,12 +43,27 @@ export function setKtx2DecoderBase(decoderBase: string): void {
   base = decoderBase;
 }
 
+/** Transcoder workers three's loader runs by default, and the most a page asks for. */
+const KTX2_WORKERS_MIN = 4;
+const KTX2_WORKERS_MAX = 8;
+
+/**
+ * The transcoder workers of a machine of `threads` threads (undefined: the browser does not say): all but the page's
+ * own, between three's default and {@link KTX2_WORKERS_MAX}. A start waits on them more than on anything else: its
+ * models' own textures stand in the same queue as every material's.
+ */
+export function ktx2WorkerCount(threads: number | undefined): number {
+  if (threads === undefined || !Number.isFinite(threads)) return KTX2_WORKERS_MIN;
+  return Math.max(KTX2_WORKERS_MIN, Math.min(KTX2_WORKERS_MAX, Math.floor(threads) - 1));
+}
+
 /** The page's KTX2Loader for `decoderBase` (made on first need). */
 export function sharedKtx2Loader(decoderBase: string): KTX2Loader {
   if (shared !== null && shared.base === decoderBase) return shared.loader;
   shared?.loader.dispose();
   const loader = new KTX2Loader();
   loader.setTranscoderPath(`${decoderBase}basis/`);
+  loader.setWorkerLimit(ktx2WorkerCount(pageThreads()));
   loader.detectSupport(textureSupport() as unknown as Parameters<KTX2Loader['detectSupport']>[0]);
   // Every texture the loader makes from a transcode (texture assets and model images alike) is
   // handed over uploadable: see `uploadableKtx2Texture`.

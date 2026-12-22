@@ -178,6 +178,11 @@ export class AdapterSavedLight {
     this.followed = [...sceneIds];
   }
 
+  /** Whether a followed scene has saved light to draw. */
+  get wanted(): boolean {
+    return this.followed.some((id) => this.bakes[id]?.surface !== undefined);
+  }
+
   /** Whether a followed scene's bake is still being read (or not asked for yet). */
   loading(): boolean {
     for (const id of this.followed) {

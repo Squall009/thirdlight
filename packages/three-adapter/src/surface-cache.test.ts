@@ -535,6 +535,43 @@ describe('surface cache on the page', () => {
     expect(host.probesSettled).toBe(true);
   });
 
+  it('models that arrive together are marked together', async () => {
+    const file = encodeDistanceBricks({ sets: [buildDistanceBrickSet('', [crate(false)])!] });
+    const at = (i: number): { id: string; assetId: string; version: number; piece: null; world: number[] } => ({ id: `c${i}`, assetId: 'crate', version: 3, piece: null, world: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, (i % 40) * 4, 1, Math.floor(i / 40) * 4, 1] });
+    let models = [at(0)];
+    const host = new SurfaceCacheHost({ models: () => models, bricks: () => Promise.resolve(file) }, 64 * 1024 * 1024, 1.5);
+    let now = 0;
+    const step = async (): Promise<void> => {
+      now += 500;
+      host.update([4, 2, 4], now);
+      await Promise.resolve();
+    };
+    for (let i = 0; i < 20; i += 1) await step();
+    let marks = 0;
+    host.relight.onStale(() => (marks += 1));
+    models = Array.from({ length: 1000 }, (_, i) => at(i));
+    for (let i = 0; i < 5; i += 1) await step();
+    expect(marks).toBeGreaterThan(0);
+    expect(marks).toBeLessThanOrEqual(5 * 32);
+  });
+
+  it('plans no surface light while told not to, and goes on once it may', async () => {
+    const file = encodeDistanceBricks({ sets: [buildDistanceBrickSet('', [crate(false)])!] });
+    const world = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 1, 5, 1];
+    const host = new SurfaceCacheHost({ models: () => [{ id: 'crate', assetId: 'crate', version: 3, piece: null, world }], bricks: () => Promise.resolve(file) }, 64 * 1024 * 1024, 1.5);
+    host.setLive(true);
+    let now = 0;
+    for (let i = 0; i < 20; i += 1) {
+      now += 500;
+      host.update([4, 2, 4], now, false);
+      await Promise.resolve();
+      expect(host.slicesThisFrame()).toEqual([]);
+    }
+    expect(host.diagnostics().tiles.resident).toBe(1);
+    host.update([4, 2, 4], now + 16);
+    expect(host.slicesThisFrame().length).toBeGreaterThan(0);
+  });
+
   it('static models\' slots are kept per piece of an object and used again once it leaves', () => {
     const alive = new Set(['a', 'b']);
     const host = new SurfaceCacheHost({ models: () => [], bricks: () => null, modelAlive: (id) => alive.has(id) }, 64 * 1024 * 1024);

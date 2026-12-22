@@ -20,7 +20,7 @@
  */
 import { DEFAULT_PROBE_SPACING, LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
-import type { SurfaceRelight } from './surface-relight';
+import { boxDistance, type SurfaceRelight } from './surface-relight';
 import { bounceRayMetres } from './tracer-scene';
 
 /** How far (radians) the sun turns before its light is computed again. */
@@ -238,32 +238,73 @@ export class SurfaceChanges {
     this.relight.markSphere(l.position, lightReach(l), undefined);
   }
 
-  /**
-   * Static geometry in this box changed: the box and bounced light's reach
-   * round it, every light touching it (all it reaches), and its shadow's
-   * sweep away from each sun down to `floorY`.
-   */
+  /** Static geometry in this box changed (`geometriesChanged` of one). */
   geometryChanged(min: readonly number[], max: readonly number[], floorY?: number): void {
+    this.geometriesChanged([{ min, max }], floorY);
+  }
+
+  /**
+   * Static geometry in these boxes changed: each box and bounced light's
+   * reach round it, every light touching one (all it reaches, once), and its
+   * shadow's sweep away from each sun down to `floorY`. Each mark walks every
+   * unit and probe, and a map coming in changes thousands of boxes in one
+   * frame: many boxes are first joined into a few that hold them.
+   */
+  geometriesChanged(changes: readonly ChangedBox[], floorY?: number): void {
+    const boxes = joinBoxes(changes, MARKED_BOXES);
     const r = bounceRayMetres(this.probeSpacing);
-    this.relight.markBox(min.map((v) => v - r), max.map((v) => v + r));
+    for (const { min, max } of boxes) this.relight.markBox(min.map((v) => v - r), max.map((v) => v + r));
     for (const l of this.lit.values()) {
       if (!l.on) continue;
       if (l.kind === 'directional') {
-        const floor = Math.min(floorY ?? this.relight.bounds()?.min[1] ?? min[1]!, min[1]!);
-        const sine = Math.max(SWEEP_MIN_SINE, l.direction[1] ?? 0);
-        const len = (max[1]! - floor) / sine;
-        const lo = [0, 1, 2].map((k) => Math.min(min[k]!, min[k]! - l.direction[k]! * len));
-        const hi = [0, 1, 2].map((k) => Math.max(max[k]!, max[k]! - l.direction[k]! * len));
-        this.relight.markBox(lo, hi);
+        for (const { min, max } of boxes) this.markSweep(l, min, max, floorY);
         continue;
       }
-      // A light whose reach touches the box: all it reaches (its shadows there changed).
-      const r = lightReach(l);
-      let d2 = 0;
-      for (let k = 0; k < 3; k += 1) d2 += Math.max(min[k]! - l.position[k]!, 0, l.position[k]! - max[k]!) ** 2;
-      if (d2 <= r * r) this.markLight(l);
+      // A light whose reach touches a box: all it reaches (its shadows there changed).
+      const reach = lightReach(l);
+      if (changes.some((c) => boxDistance(c.min, c.max, l.position) <= reach)) this.markLight(l);
     }
   }
+
+  private markSweep(sun: CacheLight, min: readonly number[], max: readonly number[], floorY?: number): void {
+    const floor = Math.min(floorY ?? this.relight.bounds()?.min[1] ?? min[1]!, min[1]!);
+    const sine = Math.max(SWEEP_MIN_SINE, sun.direction[1] ?? 0);
+    const len = (max[1]! - floor) / sine;
+    const lo = [0, 1, 2].map((k) => Math.min(min[k]!, min[k]! - sun.direction[k]! * len));
+    const hi = [0, 1, 2].map((k) => Math.max(max[k]!, max[k]! - sun.direction[k]! * len));
+    this.relight.markBox(lo, hi);
+  }
+}
+
+/** A box static geometry changed in. */
+export interface ChangedBox {
+  readonly min: readonly number[];
+  readonly max: readonly number[];
+}
+
+/** The most boxes one frame's geometry changes are marked as. */
+const MARKED_BOXES = 32;
+/** The side of the first cells boxes are joined in (metres). */
+const JOIN_CELL_M = 16;
+
+/** The boxes, or where more than `most`, fewer that hold them all: those whose middles share a cell, the cells growing until few enough. */
+export function joinBoxes(boxes: readonly ChangedBox[], most: number): readonly ChangedBox[] {
+  let joined = boxes;
+  for (let cell = JOIN_CELL_M; joined.length > most; cell *= 2) {
+    const cells = new Map<string, { min: number[]; max: number[] }>();
+    for (const b of joined) {
+      const key = [0, 1, 2].map((k) => Math.round((b.min[k]! + b.max[k]!) / 2 / cell)).join();
+      const had = cells.get(key);
+      if (had === undefined) cells.set(key, { min: [...b.min], max: [...b.max] });
+      else
+        for (let k = 0; k < 3; k += 1) {
+          had.min[k] = Math.min(had.min[k]!, b.min[k]!);
+          had.max[k] = Math.max(had.max[k]!, b.max[k]!);
+        }
+    }
+    joined = [...cells.values()];
+  }
+  return joined;
 }
 
 /** Where surfaces' colours changed: a box round every change, or anywhere (`true`). */

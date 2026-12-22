@@ -185,6 +185,11 @@ export class PrecompileGate {
     return this.epoch;
   }
 
+  /** The first present waits for the start's content (`startHeld`, asked as `holds` asks it) and may still wait at `now`. */
+  startWaits(startHeld: () => boolean, now = performance.now()): boolean {
+    return this.wanted === 'start' && (this.startHeldSince === null || now - this.startHeldSince < PRECOMPILE_WAIT_MS) && startHeld();
+  }
+
   /** Nothing wanted, no group waiting and nothing running. */
   idle(): boolean {
     return this.wanted === null && this.run === null && this.groups.length === 0 && this.world.length === 0 && this.background.length === 0 && this.shadows.length === 0;
