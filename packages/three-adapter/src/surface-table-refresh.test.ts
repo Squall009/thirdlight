@@ -8,7 +8,6 @@
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
-import { LOOKUP_WIDTH } from './surface-cache-lookup';
 import { SURFACE_READ_TEXTURES, SURFACE_READ_VARIANT, SurfaceCacheTextures } from './surface-cache-read';
 
 const { FULL } = THREE.RenderObjectRefreshType;
@@ -28,14 +27,15 @@ function drawOf(material: THREE.Material): () => number {
   return () => observer.needsRefresh(renderObject, { renderer, renderId: ++renderId });
 }
 
-/** Lookup words of `rows` rows (the header says no layers, terrains, architecture or models). */
-const words = (rows: number): Uint32Array => new Uint32Array(rows * LOOKUP_WIDTH * 4);
+/** Lookup words (the header says no layers, terrains, architecture or models). */
+const words = (): Uint32Array => new Uint32Array(1024);
 
 describe('a reading draw when the surface lookup outgrows its buffer', () => {
   it('is refreshed fully once when the table is made anew, never while it keeps its buffer', () => {
     const tex = new SurfaceCacheTextures(4, 0);
+    const kept = words();
+    tex.setTable({ words: kept, changed: null });
     const first = tex.table;
-    const firstRows = first.array.length / 4 / LOOKUP_WIDTH;
     const reading = new THREE.MeshStandardNodeMaterial();
     Object.assign(reading, { [SURFACE_READ_VARIANT]: 1, [SURFACE_READ_TEXTURES]: tex });
     const plain = new THREE.MeshStandardNodeMaterial();
@@ -45,15 +45,21 @@ describe('a reading draw when the surface lookup outgrows its buffer', () => {
     expect(refresh()).toBe(FULL);
     expect(plainRefresh()).toBe(FULL);
     expect([refresh(), refresh()].includes(FULL)).toBe(false);
-    // Rows within the first buffer: the same buffer, no refresh.
-    tex.setTable(words(firstRows));
+    // The same words changed in place: the same buffer, only what changed sent, no refresh.
+    const version = first.version;
+    tex.setTable({ words: kept, changed: [] });
+    expect(first.version).toBe(version);
+    tex.setTable({ words: kept, changed: [{ start: 8, count: 4 }] });
     expect(tex.table).toBe(first);
+    expect(first.version).toBe(version + 1);
+    expect(first.updateRanges).toEqual([{ start: 8, count: 4 }]);
     expect(refresh()).not.toBe(FULL);
-    // Past it (more Static props than the first rows hold): a new buffer in the lookup's node, and one full refresh.
-    tex.setTable(words(firstRows + 1));
+    // Words that outgrew their array: a new buffer in the lookup's node, and one full refresh.
+    const grown = words();
+    tex.setTable({ words: grown, changed: null });
     expect(tex.table).not.toBe(first);
     expect((tex.tableNode as unknown as { value: unknown }).value).toBe(tex.table);
-    expect(tex.table.array.length / 4 / LOOKUP_WIDTH).toBe(firstRows * 2);
+    expect(tex.table.array).toBe(grown);
     expect(refresh()).toBe(FULL);
     expect([refresh(), refresh()].includes(FULL)).toBe(false);
     // A draw that does not read the cache is left to three.

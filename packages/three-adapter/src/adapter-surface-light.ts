@@ -34,7 +34,7 @@ import type { ProbeLightingHost } from './probe-grids';
 import { PROBE_HIT_LIFT, probesIrradianceAt } from './surface-probes';
 import type { GpuBuffer, GpuTexture, TracerDevice } from './tracer-gpu';
 import { SURFACE_PAGE_BYTES } from './surface-cache-atlas';
-import { packSurfaceLookup, SURFACE_READ } from './surface-cache-lookup';
+import { SurfaceLookup, SURFACE_READ } from './surface-cache-lookup';
 import { SURFACE_READ_ALL, SURFACE_READ_LIVE_KEY, SurfaceCacheTextures } from './surface-cache-read';
 import { savedLights, type CacheLight, type ColourChanges } from './surface-changes';
 import { runSurfaceBake, type BakePart, type SurfaceBakeOptions, type SurfaceBakeOutcome } from './adapter-surface-bake';
@@ -112,6 +112,8 @@ export class AdapterSurfaceLight {
   private readonly liveProbes: AdapterLiveProbes | null;
   /** What materials read (made with the first live runtime). */
   private textures: SurfaceCacheTextures | null = null;
+  /** The lookup's words, kept between packings. */
+  private readonly lookup = new SurfaceLookup();
   private lookupFor = '';
   /** `?surfaceRead=0`: the cache is lit but no material reads it (a comparison of what reading costs and changes). */
   private readonly readOn: boolean;
@@ -246,7 +248,7 @@ export class AdapterSurfaceLight {
     const key = `${this.host.traceVersion}/${this.host.residencyVersion}/${this.host.modelSlots.version}`;
     const now = performance.now();
     if (key !== this.lookupFor && now - this.lookupAt >= LOOKUP_MS) {
-      tex.setTable(packSurfaceLookup(this.host.resolveScene().scene, this.host.cache, (tileKey) => this.host.modelSlots.peek(tileKey)));
+      tex.setTable(this.lookup.pack(this.host.resolveScene().scene, this.host.cache, (tileKey) => this.host.modelSlots.peek(tileKey)));
       this.lookupFor = key;
       this.lookupAt = now;
     }

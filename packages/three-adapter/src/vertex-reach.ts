@@ -17,6 +17,8 @@
  */
 import type * as THREE from 'three';
 
+import { SKIN_DRAW_KEY } from './skin-draw';
+
 /**
  * A material's reach for a draw: `mesh` the draw, `copyScale` the largest scale its copies are drawn at (1 for a
  * draw that is not a set of copies): a node that sizes its vertices by the copy's scale (an impostor's quad) moves
@@ -34,11 +36,12 @@ export function declareVertexReach(material: THREE.Material, reach: VertexReach)
 /**
  * How far (world metres) `mesh`'s vertices may lie past its geometry's
  * bounds when drawn (a set of copies: past its largest copy's, `copyScale`):
- * 0 when nothing moves them; null when nothing bounds it (skinned, morphed,
- * or a position node with no declared reach).
+ * 0 when nothing moves them; null when nothing bounds it (skinned, by itself
+ * or from the palette pool: its geometry's bounds are the bind pose's;
+ * morphed; or a position node with no declared reach).
  */
 export function vertexReachOf(mesh: THREE.Mesh, copyScale = 1): number | null {
-  if ((mesh as THREE.SkinnedMesh).isSkinnedMesh === true) return null;
+  if ((mesh as THREE.SkinnedMesh).isSkinnedMesh === true || mesh.userData[SKIN_DRAW_KEY] !== undefined) return null;
   const morphs = mesh.geometry?.morphAttributes;
   if (morphs !== undefined && ((morphs['position']?.length ?? 0) > 0 || (morphs['normal']?.length ?? 0) > 0)) return null;
   const mat = mesh.material;

@@ -18,7 +18,7 @@
  */
 import * as THREE from 'three';
 
-import { RangeAllocator } from './occlusion-instances-rule';
+import { RangeAllocator } from './range-allocator';
 
 /** Default vertex capacity of a standard geometry pool chunk. */
 export const COPY_POOL_CHUNK_VERTICES = 65536;

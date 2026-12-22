@@ -62,7 +62,7 @@ import { OCCLUSION_ORACLE_KEY, runOcclusionOracle, type OracleOptions } from './
 import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
 import { rebuildPrograms } from './quality-programs';
-import { meshWarmDraw, warmSetShadowsFromUrl, warmShownModels } from './program-warmer';
+import { skinnedBatchWarm, warmSetShadowsFromUrl, warmShownModels } from './program-warmer';
 import { listenBuildReleased, pinBuilds } from './node-builds';
 import { INSTANCE_SET_KEY } from './instancing';
 import { ProgramsAfterReady } from './programs-after-ready';
@@ -191,8 +191,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   const viewCull = new ViewCuller();
   /** Repeated objects drawn instanced (absent when the option turns it off). */
   /** A skinned batch's program is its own (the pool's skinning): built ahead of its first draw, once a program key. */
-  const skinnedBuilt = new Set<string>();
-  const skinnedMade = (mesh: THREE.Mesh): void => level.warmer.add(meshWarmDraw('skinned-batch', () => [mesh], skinnedBuilt, { alive: () => mesh.parent !== null }));
+  const skinnedWarm = skinnedBatchWarm(new Set<string>());
+  const skinnedMade = (mesh: THREE.Mesh): void => level.warmer.add(skinnedWarm(mesh));
   const batcher = opts.batching === false ? null : createAutoBatcher(scene, { merging: opts.merging ?? 'load', viewCull, park: (o, on) => graph.park(o, on), drawOwner: (m) => drawOwner(m, (o) => surface.entityOf?.(o) ?? null), skinnedMade, ...(staticChanged !== null ? { staticChanged } : {}) });
   /** The bone palettes characters' parts are drawn instanced from (the device's limits read when the first character comes). */
   const skinPalettes = batcher === null || opts.skinBatching === false ? null : new SkinPalettes(() => (renderer.current() as { backend?: { device?: { limits?: PoolDeviceLimits } | null } } | null)?.backend?.device?.limits);

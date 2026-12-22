@@ -76,6 +76,7 @@
  * Pure (no three.js, no device).
  */
 
+import { BlockTable, type PackedTable } from './block-table';
 import { FACE_PLANE_AXES, SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
 import type { SurfaceCache } from './surface-cache';
 import { surfelLevelFor } from './surface-cache-atlas';
@@ -118,6 +119,8 @@ export function surfelBucket(key: number, facing: number, buckets: number): numb
 export const EMPTY = 0xffffffff;
 /** The architecture hash's cells (m). */
 export const ARCH_CELL = 2;
+/** Cells of an architecture hash that holds none (the shaders mask by its size less one). */
+const ARCH_EMPTY_CELLS = 2;
 /** How far (m) off a chart's plane a pixel may lie and still read it (a render surface against its collider's face). */
 export const ARCH_PLANE_METRES = 0.05;
 /** How far (as a cosine) a pixel's normal may turn from its chart's and still read it. */
@@ -243,8 +246,13 @@ function surfelHashOf(tile: ModelTile, k: number): SurfelHash {
   }
 }
 
-/** Static models' slots and records: per slot (one placed piece) its placement and surfels or UV1 chart. */
-function packModels(t: Texels, models: readonly ModelTile[], resident: ReadonlyMap<string, Resident>, slotOf: (key: string) => number | undefined): void {
+/** The surfel level a resident piece is read at (a UV1 piece's surfels are never thinned). */
+function surfelLevelOf(tile: ModelTile, r: Resident): number {
+  return tile.chart!.kind === 'surfels' ? surfelLevelFor(tile.chart!, r.level) : 0;
+}
+
+/** The static pieces with a slot and light resident, by slot, and the highest slot. */
+function slottedModels(models: readonly ModelTile[], resident: ReadonlyMap<string, Resident>, slotOf: (key: string) => number | undefined): { bySlot: Map<number, ModelTile>; top: number } {
   const bySlot = new Map<number, ModelTile>();
   let top = 0;
   for (const tile of models) {
@@ -254,10 +262,14 @@ function packModels(t: Texels, models: readonly ModelTile[], resident: ReadonlyM
     bySlot.set(slot, tile);
     top = Math.max(top, slot);
   }
+  return { bySlot, top };
+}
+
+/** Static models' slots and records: per slot (one placed piece) its placement and surfels or UV1 chart; their hashes are `blocks`. */
+function packModels(t: Texels, blocks: BlockTable, bySlot: ReadonlyMap<number, ModelTile>, top: number, resident: ReadonlyMap<string, Resident>): void {
   const table = t.alloc((top + 1) * SLOT_TEXELS);
   t.setU(1, 2, top + 1);
   t.setU(1, 3, table);
-  const hashes = new Map<object, number>();
   for (const [slot, tile] of bySlot) {
     const rec = table + slot * SLOT_TEXELS;
     const w = tile.worldToLocal;
@@ -269,17 +281,11 @@ function packModels(t: Texels, models: readonly ModelTile[], resident: ReadonlyM
     const r = resident.get(tile.key)!;
     const s = tile.set.surfels!;
     const uv1 = tile.chart!.kind === 'area';
-    const k = tile.chart!.kind === 'surfels' ? surfelLevelFor(tile.chart!, r.level) : 0;
+    const k = surfelLevelOf(tile, r);
     const h = surfelHashOf(tile, k);
-    let at = hashes.get(h);
-    if (at === undefined) {
-      at = t.alloc(h.buckets);
-      for (let q = 0; q < h.buckets * 4; q += 1) t.w.setU(at * 4 + q, h.words[q]!);
-      hashes.set(h, at);
-    }
     const pa = rec + 6;
     t.setF(pa, 0, s.spacing * 2 ** k);
-    t.setU(pa, 1, at);
+    t.setU(pa, 1, blocks.block(h, () => h.words) / 4);
     t.setU(pa, 2, h.buckets);
     t.setU(pa, 3, uv1 ? 1 : 0);
     putChart(t, pa + 1, r, 0);
@@ -287,49 +293,42 @@ function packModels(t: Texels, models: readonly ModelTile[], resident: ReadonlyM
   }
 }
 
-/**
- * The lookup's words for `scene` with what `cache` holds resident now
- * (packed again when residency changes); `slotOf`: the slot a placed
- * model piece's drawn copies carry, by its tile key (`ModelTile.key`; none: the piece is not read).
- */
-export function packSurfaceLookup(scene: SurfaceScene, cache: SurfaceCache, slotOf: (key: string) => number | undefined = () => undefined): Uint32Array {
-  const t = new Texels();
-  t.alloc(2);
-  const view = scene.resolveView();
-  const residentOf = new Map<string, Resident>();
-  cache.forEachResident((key, level, blocks, packing, charts) => residentOf.set(key, { level, blocks, packing, charts }));
-  // Block layers: no scene kind feeds them any more; the record count stays in the header so the format and its readers are unchanged.
-  t.setU(0, 0, 0);
-  t.setU(0, 1, t.alloc(0));
-  // Terrains: no scene kind feeds them any more (heightfield terrain retired); the ring count stays in the header so the
-  // format and its readers are unchanged.
-  t.setU(0, 2, 0);
-  t.setU(0, 3, t.alloc(0));
-  // Architecture: no scene kind feeds it any more (generated architecture retired); its cell table stays, empty, so
-  // the format and its readers are unchanged.
-  const lists = new Map<string, number[]>();
-  const cap = pow2AtLeast(lists.size * 2);
-  const slots = t.alloc(cap);
-  t.setU(1, 0, cap);
-  t.setU(1, 1, slots);
-  for (const [key, list] of lists) {
-    const [x, y, z] = key.split(',').map(Number) as [number, number, number];
-    const la = t.alloc(1 + Math.ceil(list.length / 4));
-    t.setU(la, 0, list.length);
-    list.forEach((f, i) => t.w.setU(la * 4 + 1 + i, f));
-    let s = cellHash(x, y, z, cap);
-    while (t.w.getU((slots + s) * 4 + 3) !== 0) s = (s + 1) & (cap - 1);
-    t.setU(slots + s, 0, x);
-    t.setU(slots + s, 1, y);
-    t.setU(slots + s, 2, z);
-    t.setU(slots + s, 3, la);
+/** The lookup's words kept between packings (`BlockTable`): a surfel hash is written once while a resident piece reads it. */
+export class SurfaceLookup {
+  private readonly blocks = new BlockTable(LOOKUP_WIDTH * 4);
+
+  /**
+   * The lookup's words for `scene` with what `cache` holds resident now
+   * (packed again when residency changes); `slotOf`: the slot a placed
+   * model piece's drawn copies carry, by its tile key (`ModelTile.key`; none: the piece is not read).
+   */
+  pack(scene: SurfaceScene, cache: SurfaceCache, slotOf: (key: string) => number | undefined = () => undefined): PackedTable {
+    const t = new Texels();
+    t.alloc(2);
+    const view = scene.resolveView();
+    const residentOf = new Map<string, Resident>();
+    cache.forEachResident((key, level, blocks, packing, charts) => residentOf.set(key, { level, blocks, packing, charts }));
+    // Block layers: no scene kind feeds them any more; the record count stays in the header so the format and its readers are unchanged.
+    t.setU(0, 0, 0);
+    t.setU(0, 1, t.alloc(0));
+    // Terrains: no scene kind feeds them any more (heightfield terrain retired); the ring count stays in the header so the
+    // format and its readers are unchanged.
+    t.setU(0, 2, 0);
+    t.setU(0, 3, t.alloc(0));
+    // Architecture: no scene kind feeds it any more (generated architecture retired); its cell table stays, empty, so
+    // the format and its readers are unchanged.
+    t.setU(1, 0, ARCH_EMPTY_CELLS);
+    t.setU(1, 1, t.alloc(ARCH_EMPTY_CELLS));
+    const { bySlot, top } = slottedModels(view.models, residentOf, slotOf);
+    this.blocks.begin(t.w.length + (top + 1) * SLOT_TEXELS * 4);
+    packModels(t, this.blocks, bySlot, top, residentOf);
+    return this.blocks.end(t.w.done());
   }
-  packModels(t, view.models, residentOf, slotOf);
-  // Whole rows of the texture.
-  const texels = Math.max(LOOKUP_WIDTH, Math.ceil(t.w.length / 4 / LOOKUP_WIDTH) * LOOKUP_WIDTH);
-  const out = new Uint32Array(texels * 4);
-  out.set(t.w.done());
-  return out;
+}
+
+/** The lookup's words packed once, for who keeps none ({@link SurfaceLookup}). */
+export function packSurfaceLookup(scene: SurfaceScene, cache: SurfaceCache, slotOf?: (key: string) => number | undefined): Uint32Array {
+  return new SurfaceLookup().pack(scene, cache, slotOf).words;
 }
 
 /** A looked-up place: an atlas page or a ring texture layer, and continuous texel coordinates (the texel is their floor). */

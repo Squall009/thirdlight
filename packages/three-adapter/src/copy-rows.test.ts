@@ -13,7 +13,7 @@ import { COPY_FADE_FULL, COPY_LEVEL_FADE_S, COPY_STATE_LEVELS, copyFadeStep, cop
 import { CopyRowsTable, tallyCopyCounts, type CopyRow, type CopyRowsHost, type CopyRowsShare, type CopyRowsSource } from './copy-rows';
 import { NO_OUTPUT, SELECT_COVER, SELECTION_U32 } from './copy-rows-select';
 import { LodTuning } from './lod-switch';
-import { RangeAllocator } from './occlusion-instances-rule';
+import { RangeAllocator } from './range-allocator';
 import { InstanceOcclusion } from './occlusion-instances';
 import { computeWgsl, wgslRenderer } from './test-wgsl';
 import { CullView } from './view-cull';

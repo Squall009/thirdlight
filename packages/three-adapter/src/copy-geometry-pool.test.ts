@@ -14,7 +14,7 @@ import {
 } from './copy-geometry-pool';
 import { CopyRowsTable, type CopyRowsHost } from './copy-rows';
 import { COPY_ROWS_ATTRIBUTE } from './copy-rows-draw';
-import { RangeAllocator } from './occlusion-instances-rule';
+import { RangeAllocator } from './range-allocator';
 import { WIND_STILL_ATTRIBUTE } from './wind-reach';
 
 const LAYOUT = { stride: 12, argsStride: 15, argsOther: 10, flagSelected: 32, flagNonIndexed: 256, outputField: 7, baseVertexField: 9, firstInstanceField: 10 };

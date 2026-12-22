@@ -23,17 +23,15 @@ import { andMask, ditherKeep } from './dither-fade';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { DECAL_LAYERS_KEY } from './projected-decals';
+import { WHOLE_SHADOW } from './shadow-source';
 import { markFixedNodes, type FixedNodesTracker } from './static-draws';
 import { pieceMaterialOf } from './voxel-trim-u';
 
 const TSL: N = TSLTyped;
-const { bool, cameraPosition, int, materialColor, positionWorld, select, uniform, vec3 } = TSL;
+const { cameraPosition, int, materialColor, positionWorld, select, uniform, vec3 } = TSL;
 
 /** The pieces' end while no world's is known: far past any ring, so nothing thins. */
 export const NO_PIECES_END_M = 1e9;
-
-/** A mask that keeps every pixel. */
-const WHOLE: N = bool(true);
 
 /** A surface's tinted copies of piece materials. */
 export class VoxelPieceTint {
@@ -97,7 +95,7 @@ export class VoxelPieceTint {
     const t = own.clone();
     // A shadow pass draws with its own mask: the material's own (or none), never the eye's distance.
     const shadow = t as { maskNode?: N; maskShadowNode?: N };
-    if (shadow.maskShadowNode === null || shadow.maskShadowNode === undefined) shadow.maskShadowNode = shadow.maskNode ?? WHOLE;
+    if (shadow.maskShadowNode === null || shadow.maskShadowNode === undefined) shadow.maskShadowNode = shadow.maskNode ?? WHOLE_SHADOW;
     andMask(t, this.keep);
     const base = (own.colorNode as N | null) ?? materialColor;
     let colour = this.colours.get(base);

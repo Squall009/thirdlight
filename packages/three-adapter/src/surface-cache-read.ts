@@ -32,9 +32,10 @@ import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
 import { LIT } from './custom-lit';
+import type { PackedTable } from './block-table';
 import { SURFACE_CHART_METRES, SURFACE_PAGE_TEXELS } from './surface-cache-atlas';
 import { buildReadsCopyColumns, instanceColumn } from './attribute-instancing';
-import { ALBEDO_CELLS, ALBEDO_PAGE_STEP, ALBEDO_RING_STEP, albedoWords, ARCH_CELL, ARCH_FACING, ARCH_PLANE_METRES, BLOCK_INSET, BLOCK_LAYERS_HELD, EMPTY, LAYER_TEXELS, LOOKUP_WIDTH, RECT_TEXELS, SLOT_TEXELS, SURFACE_READ, SURFEL_KEY_BITS, TERRAIN_TEXELS, type SurfaceReadKind } from './surface-cache-lookup';
+import { ALBEDO_CELLS, ALBEDO_PAGE_STEP, ALBEDO_RING_STEP, albedoWords, ARCH_CELL, ARCH_FACING, ARCH_PLANE_METRES, BLOCK_INSET, BLOCK_LAYERS_HELD, EMPTY, LAYER_TEXELS, RECT_TEXELS, SLOT_TEXELS, SURFACE_READ, SURFEL_KEY_BITS, TERRAIN_TEXELS, type SurfaceReadKind } from './surface-cache-lookup';
 import { TRACE_CHUNK } from './tracer-scene';
 import { buildsHighlights, cacheVisibility } from './surface-highlights';
 import { UNCACHED_LIGHT_CONTEXT, type LightSums } from './cluster-lights';
@@ -46,8 +47,6 @@ import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
 const TSL: N = TSLTyped;
 const { Break, Fn, If, Loop, abs, attribute, bool, clamp, cross, dot, float, floor, int, max, mix, normalWorldGeometry, positionWorld, property, select, texture, uint, uintBitsToFloat, uniform, uniformArray, uv: uvOf, varying, vec2, vec3 } = TSL;
 
-/** Rows (of `LOOKUP_WIDTH` entries) the lookup buffer holds at first (it doubles when a scene's lookup outgrows it). */
-const TABLE_ROWS = 16;
 
 /** Every kind's bit (`SurfaceCacheTextures.readKinds`). */
 export const SURFACE_READ_ALL = Object.values(SURFACE_READ).reduce((bits, kind) => bits | (1 << kind), 0);
@@ -212,7 +211,8 @@ export class SurfaceCacheTextures {
       this.albedoNode = TSL.storage(this.albedo, 'uint', words).toAtomic();
     }
     this.albedoRingsAt = pages * ALBEDO_CELLS;
-    this.table = new THREE.StorageBufferAttribute(new Uint32Array(LOOKUP_WIDTH * 4 * TABLE_ROWS), 4);
+    // A stand-in until the first packing (a binding is never empty).
+    this.table = new THREE.StorageBufferAttribute(new Uint32Array(4), 4);
     this.tableNode = TSL.storage(this.table, 'uvec4', this.table.count).toReadOnly();
   }
 
@@ -222,23 +222,20 @@ export class SurfaceCacheTextures {
   }
 
   /**
-   * New lookup words (a whole number of rows, `packSurfaceLookup`). The
-   * buffer keeps its size while it holds the words; when it does not a new
-   * one twice as large takes its place in the lookup's node, and each reading
-   * draw is refreshed fully once (the `surface-table` refresh rule) so three
-   * binds it.
+   * The lookup packed again (`SurfaceLookup`, or `packSurfaceLookup`'s words
+   * whole). Words in the array bound before are uploaded where they
+   * changed; a new array (the first, or one grown) takes its place in the
+   * lookup's node, and each reading draw is refreshed fully once (the
+   * `surface-table` refresh rule) so three binds it.
    */
-  setTable(words: Uint32Array): void {
-    if (words.length > this.table.array.length) {
-      let rows = this.table.array.length / 4 / LOOKUP_WIDTH;
-      while (rows * LOOKUP_WIDTH * 4 < words.length) rows *= 2;
-      const old = this.table;
-      this.table = new THREE.StorageBufferAttribute(new Uint32Array(rows * LOOKUP_WIDTH * 4), 4);
+  setTable({ words, changed }: PackedTable): void {
+    if (words !== this.table.array) {
+      this.retired.push(this.table);
+      this.table = new THREE.StorageBufferAttribute(words, 4);
       (this.tableNode as unknown as { value: THREE.StorageBufferAttribute }).value = this.table;
-      this.retired.push(old);
+    } else if (changed !== null) {
+      for (const r of changed) this.table.addUpdateRange(r.start, r.count);
     }
-    const data = this.table.array as Uint32Array;
-    data.set(words);
     (this.head.value as THREE.Vector4).set(words[0]!, words[1]!, words[2]!, words[3]!);
     (this.arch.value as THREE.Vector4).set(words[4]!, words[5]!, words[6]!, words[7]!);
     const f = new Float32Array(words.buffer, words.byteOffset, words.length);
@@ -259,8 +256,7 @@ export class SurfaceCacheTextures {
       layers[l + 2]!.set(i32[w + 8]!, i32[w + 9]!, words[w + 10]!, words[w + 11]!);
       layers[l + 3]!.set(i32[w + 12]!, words[w + 13]!, words[w + 14]!, 0);
     }
-    data.fill(0, words.length);
-    this.table.needsUpdate = true;
+    if (changed === null || changed.length > 0) this.table.needsUpdate = true;
   }
 
   /**

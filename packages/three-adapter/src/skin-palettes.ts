@@ -26,8 +26,10 @@ import * as TSLTyped from 'three/tsl';
 import { StorageBufferAttribute } from 'three/webgpu';
 
 import type { N } from './effects-tsl';
-import { RangeAllocator, type PoolDeviceLimits } from './occlusion-instances-rule';
-import { MATRIX_FLOATS, setActiveSkinFrame, type SkinPaletteNodes } from './skin-draw';
+import { pinBuilds } from './node-builds';
+import { type PoolDeviceLimits } from './occlusion-instances-rule';
+import { RangeAllocator } from './range-allocator';
+import { MATRIX_FLOATS, setActiveSkinFrame, SKIN_DRAW_KEY, type SkinDraw, type SkinPaletteNodes } from './skin-draw';
 
 const TSL: N = TSLTyped;
 
@@ -113,6 +115,7 @@ export class SkinPalettes {
   private grownSinceUpload = false;
   private last = { written: 0, writtenBoth: 0, uploadedFloats: 0 };
   private readonly offBytes: () => void;
+  private readonly unpin: () => void;
   private disposed = false;
   readonly nodes: SkinPaletteNodes;
 
@@ -132,6 +135,8 @@ export class SkinPalettes {
     this.buffer = standInBuffer();
     this.nodes = { palettes: TSL.storage(this.buffer, 'vec4', 1).toReadOnly(), frame: TSL.uniform(0, 'uint') };
     this.offBytes = residentBytes.register('sceneObjects', () => this.bytes());
+    // A batch comes and goes with who is in view; its programs (one a material shape) stay for whoever comes next.
+    this.unpin = pinBuilds((o) => ((o as THREE.Object3D | null)?.userData?.[SKIN_DRAW_KEY] as SkinDraw | undefined)?.pool === this);
   }
 
   /**
@@ -289,6 +294,7 @@ export class SkinPalettes {
     if (this.disposed) return;
     this.disposed = true;
     this.offBytes();
+    this.unpin();
     this.characters.clear();
     this.refused.clear();
   }

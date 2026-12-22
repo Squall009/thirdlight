@@ -57,6 +57,7 @@ import { SHARED_MATERIAL_KEY } from './node-materials';
 import { AFTER_PYRAMID_KEY } from './occlusion-passes';
 import { SEE_THROUGH_KEY } from './see-through';
 import { shadowSourceKeyOf } from './shadow-source';
+import { SKIN_POOL_KEY } from './skin-palettes';
 import { SURFACE_READ_KEY } from './surface-cache-read';
 import { VOLUME_READ_KEY, VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
 
@@ -78,11 +79,14 @@ function mergedDrawIdentity(m: THREE.Mesh): { readonly layoutKey: string; readon
 export function programKeyOf(m: THREE.Mesh): string {
   const merged = mergedDrawIdentity(m);
   if (merged !== null) {
-    const mat = Array.isArray(m.material) ? m.material.map((x) => x.uuid).join(',') : m.material.uuid;
+    const mat = Array.isArray(m.material) ? m.material.map(materialKeyOf).join(',') : materialKeyOf(m.material);
     return `merged|${mat}|${merged.layoutKey}|${merged.mergedPath}`;
   }
-  return `${(m.material as THREE.Material).uuid}|${geometryLayoutKey(m.geometry)}|${m.castShadow}|${m.receiveShadow}`;
+  return `${materialKeyOf(m.material as THREE.Material)}|${geometryLayoutKey(m.geometry)}|${m.castShadow}|${m.receiveShadow}`;
 }
+
+/** A material as a program is keyed by it: what it has in common with the others drawing through its shared nodes (graph-share.ts), else itself. */
+const materialKeyOf = (m: THREE.Material): string => (graphBankOf(m) === null ? null : plainMaterialShaderKey(m)) ?? m.uuid;
 
 const MATERIAL_KEY_SKIP = /^(is[A-Z]|_)|^(visible|version|uuid|name|opacity|userData|iridescenceThicknessRange)$/;
 const MATERIAL_ENUM_PROPS = new Set(['side', 'blending', 'combine', 'normalMapType']);
@@ -274,15 +278,15 @@ export const WARM_SHADOW_GROUP_DRAWS = 4;
 export const WARM_SET_SHADOW_GROUP_DRAWS = 1;
 
 /**
- * What a casting draw's shadow program is keyed by: its shadow source (`shadow-source.ts`: one per plain sides, per
- * cutout texture, or the material's own) and its vertex layout. A held draw whose key was built hands no shadow draw.
+ * What a casting draw's shadow program is keyed by: its shadow source (`shadow-source.ts`: one per plain sides, one
+ * for cutouts read alike, or the material's own) and its vertex layout. A held draw whose key was built hands no shadow draw.
  */
 export function shadowKeyOf(m: THREE.Mesh): string {
   const merged = mergedDrawIdentity(m);
   if (merged !== null) {
-    return `merged|${shadowSourceKeyOf(m.material as THREE.Material, m.geometry)}|${merged.layoutKey}|${merged.mergedPath}`;
+    return `merged|${shadowSourceKeyOf(m.material as THREE.Material, m.geometry, materialKeyOf)}|${merged.layoutKey}|${merged.mergedPath}`;
   }
-  return `${shadowSourceKeyOf(m.material as THREE.Material, m.geometry)}|${Object.keys(m.geometry.attributes).sort().join(',')}|${m.geometry.index !== null}|${m.receiveShadow}`;
+  return `${shadowSourceKeyOf(m.material as THREE.Material, m.geometry, materialKeyOf)}|${Object.keys(m.geometry.attributes).sort().join(',')}|${m.geometry.index !== null}|${m.receiveShadow}`;
 }
 
 /** A draw (or a view's set of them) whose programs are built ahead. */
@@ -345,7 +349,7 @@ export function meshWarmDraw(kind: WarmKind, meshes: () => Iterable<THREE.Mesh>,
  * once built. Also an instance set arriving as the camera nears it: hidden until its programs are built (`built`: the
  * keys built so far, so a set sharing them shows at once).
  */
-export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly THREE.Object3D[] | (() => readonly THREE.Object3D[]), o: { readonly kind?: WarmKind; readonly built?: Set<string>; alive?(): boolean } = {}): WarmDraw {
+export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly THREE.Object3D[] | (() => readonly THREE.Object3D[]), o: { readonly kind?: WarmKind; readonly built?: Set<string>; keyOf?(m: THREE.Mesh): string; alive?(): boolean } = {}): WarmDraw {
   const was = new Map<THREE.Object3D, boolean>();
   // Asked once, when the draw is first wanted (what it draws then, its materials on).
   let held: readonly THREE.Object3D[] = typeof reps === 'function' ? [] : reps;
@@ -367,10 +371,20 @@ export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly T
       for (const [obj, v] of was) obj.visible = v;
       was.clear();
       // The programs built now need no warm for the next draw that shares them (copies: their key, `programKeyOf`).
-      if (o.built !== undefined) for (const m of held) o.built.add(programKeyOf(m as THREE.Mesh));
+      if (o.built !== undefined) for (const m of held) o.built.add((o.keyOf ?? programKeyOf)(m as THREE.Mesh));
     },
     alive: () => o.alive?.() ?? true,
   };
+}
+
+/**
+ * Characters' parts drawn from the palette pool: one whose program is not built yet (`built`: by what three keys it
+ * by, so another material of the same shape counts as built) is hidden while it is built in the background, frames
+ * presenting: a new kind of character shows a few frames late instead of stopping the page.
+ */
+export function skinnedBatchWarm(built: Set<string>): (mesh: THREE.Mesh) => WarmDraw {
+  const keyOf = (m: THREE.Mesh): string => colourKeyOf(m, 'skinned-batch') ?? programKeyOf(m);
+  return (mesh) => hiddenWarmDraw([mesh], () => (built.has(keyOf(mesh)) ? [] : [mesh]), { kind: 'skinned-batch', built, keyOf, alive: () => mesh.parent !== null });
 }
 
 /**
@@ -379,12 +393,15 @@ export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly T
  */
 export const DRAWN_ELSEWHERE_KEY = '__tlDrawnElsewhere';
 
-/** The meshes below `sub` drawn with one material (every LOD level's and hidden part's too): what it may draw. */
+/**
+ * The meshes below `sub` drawn with one material (every LOD level's and hidden part's too): what it may draw. A
+ * character's on the palette pool is drawn by its batch, never itself.
+ */
 export function meshesBelow(sub: THREE.Object3D): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
   sub.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (m.isMesh === true && !Array.isArray(m.material) && m.userData[DRAWN_ELSEWHERE_KEY] !== true) out.push(m);
+    if (m.isMesh === true && !Array.isArray(m.material) && m.userData[DRAWN_ELSEWHERE_KEY] !== true && m.userData[SKIN_POOL_KEY] === undefined) out.push(m);
   });
   return out;
 }

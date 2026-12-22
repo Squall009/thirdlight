@@ -219,6 +219,22 @@ function retunePlays(req: EffectRequestLike, playing: readonly Playing[], waitin
   }
 }
 
+/** Each model an effect asks for, read once: `meshes` holds what a read one gives a shape to sample (null: nothing). */
+function modelReads(read: (assetId: string) => Promise<THREE.Object3D | null>): { load(assetId: string): Promise<THREE.Object3D | null>; meshes: ReadonlyMap<string, EffectMesh | null> } {
+  const models = new Map<string, Promise<THREE.Object3D | null>>();
+  const meshes = new Map<string, EffectMesh | null>();
+  const load = (assetId: string): Promise<THREE.Object3D | null> => {
+    let p = models.get(assetId);
+    if (p === undefined) {
+      p = read(assetId).catch(() => null);
+      models.set(assetId, p);
+      void p.then((root) => meshes.set(assetId, root !== null ? effectMeshOf(root) : null));
+    }
+    return p;
+  };
+  return { load, meshes };
+}
+
 /** The models an effect's graphs sample on the CPU (mesh-surface shapes). */
 function shapeModels(def: EffectDefLike): string[] {
   const out = new Set<string>();
@@ -264,22 +280,13 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
   const unknown = new Set<string>();
   const problems = new Set<string>();
   let clock = 0;
-  const models = new Map<string, Promise<THREE.Object3D | null>>();
-  const meshes = new Map<string, EffectMesh | null>();
+  /** `meshes`: what the models read so far give to sample. */
+  const { load: loadModel, meshes } = modelReads((id) => options.loadModel?.(id) ?? Promise.resolve(null));
   /** The effects asked to be made ahead (by id and parameters), made again on a new renderer. */
   const warmWanted = new Map<string, { effectId: string; params: Readonly<Record<string, number | readonly number[] | string>> | null }>();
   /** Where the made-ahead plays sort from (their slots are empty: the order is moot). */
   const warmEye = new THREE.Vector3();
 
-  const loadModel = (assetId: string): Promise<THREE.Object3D | null> => {
-    let p = models.get(assetId);
-    if (p === undefined) {
-      p = (options.loadModel?.(assetId) ?? Promise.resolve(null)).catch(() => null);
-      models.set(assetId, p);
-      void p.then((root) => meshes.set(assetId, root !== null ? effectMeshOf(root) : null));
-    }
-    return p;
-  };
   /** The nodes (and programs) every play's draws share. */
   const shapes = new EffectShapes();
   const drawContext = (): DrawContext => ({

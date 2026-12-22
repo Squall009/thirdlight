@@ -336,7 +336,7 @@ export class SurfaceCacheHost {
   }
 
   /**
-   * The scene the GPU resolve's tables are packed from (`packResolveTable`),
+   * The scene the GPU resolve's tables are packed from (`SurfaceResolveTable`),
    * in the order `traceSource` packs the tracer's, with the tiles made here
    * (their charts are not made again), and the trace version it is of.
    */

@@ -95,7 +95,7 @@ import { LibraryFluids, type FluidLibrary } from './material-library-fluid';
 import type { GraphFluid } from './material-graph-types';
 
 export type { FluidLibrary };
-import { withPaint } from './vertex-paint-draw';
+import { paintTintedColour } from './vertex-paint-draw';
 import type { N as TslNode } from './effects-tsl';
 import type { ResourceManager } from '@thirdlight/runtime';
 
@@ -645,7 +645,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     else if (def.shader === 'water') installFluidNodes(m, def);
     else if (p['paintTint'] === true) {
       // Vertex paint tints the albedo: RGB the tint, A how much (unpainted: none); unpainted meshes build the plain colour.
-      (m as unknown as MeshStandardNodeMaterial).colorNode = withPaint(TSL.materialColor, (c: TslNode, paint: TslNode) => TSL.vec4(c.rgb.mul(TSL.mix(TSL.vec3(1, 1, 1), paint.rgb, paint.a)), c.a)) as MeshStandardNodeMaterial['colorNode'];
+      (m as unknown as MeshStandardNodeMaterial).colorNode = paintTintedColour() as MeshStandardNodeMaterial['colorNode'];
     }
     return m;
   };

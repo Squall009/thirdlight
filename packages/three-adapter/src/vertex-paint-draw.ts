@@ -256,6 +256,11 @@ export const withPaint = (base: N, mix: (base: N, paint: N) => N): N => Fn((buil
   return mix(base, source === 'attribute' ? attributePaint : streamPaint);
 })();
 
+let tinted: N | null = null;
+
+/** The material's colour with paint tinting it: RGB the tint, A how much (one node for every such material: one program for them all). */
+export const paintTintedColour = (): N => (tinted ??= withPaint(TSL.materialColor, (c, paint) => TSL.vec4(c.rgb.mul(TSL.mix(TSL.vec3(1, 1, 1), paint.rgb, paint.a)), c.a)));
+
 /** The page flag that draws without vertex paint (`?paint=off`: its cost, by comparison). */
 export const PAINT_URL_PARAM = 'paint';
 

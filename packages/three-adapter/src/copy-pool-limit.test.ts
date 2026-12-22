@@ -11,7 +11,8 @@ import { CopyRowsTable, type CopyRowsHost, type CopyRowsSource } from './copy-ro
 import { COPY_LEVELS_LIMIT_PROBLEM, COPY_STATE_LEVELS } from './copy-rows-rule';
 import { LodTuning } from './lod-switch';
 import { InstanceOcclusion } from './occlusion-instances';
-import { COPY_FLOATS, poolCopiesLimit, RangeAllocator } from './occlusion-instances-rule';
+import { COPY_FLOATS, poolCopiesLimit } from './occlusion-instances-rule';
+import { RangeAllocator } from './range-allocator';
 import { wgslRenderer } from './test-wgsl';
 
 const LAYOUT = { stride: 12, argsStride: 15, argsOther: 10, flagSelected: 32, flagNonIndexed: 256, outputField: 7, baseVertexField: 9, firstInstanceField: 10 };

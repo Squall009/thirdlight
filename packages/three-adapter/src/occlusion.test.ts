@@ -17,6 +17,7 @@ import { createRenderControl } from './render-control';
 import { LodTuning } from './lod-switch';
 import { AFTER_PYRAMID_KEY, liftedForSecondPass, PYRAMID_WANTED_DRAWS, twoPassFrameDrawn } from './occlusion-passes';
 import { FAR_NODE_FLOATS, FarNodeCopies } from './voxel-far-cull';
+import { SKIN_DRAW_KEY } from './skin-draw';
 import { declareVertexReach, vertexReachOf } from './vertex-reach';
 import { HIDDEN_BY_OCCLUSION, HIDDEN_BY_ROOM, hiddenFromView, hideFromView } from './view-hidden';
 
@@ -126,6 +127,8 @@ describe('what moves its vertices past its bounds', () => {
     const plain = box(2);
     expect(vertexReachOf(plain)).toBe(0);
     const skinned = new THREE.SkinnedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    const pooled = box();
+    pooled.userData[SKIN_DRAW_KEY] = {};
     const morphed = box();
     morphed.geometry.morphAttributes['position'] = [morphed.geometry.getAttribute('position').clone()];
     const offset = box();
@@ -134,8 +137,8 @@ describe('what moves its vertices past its bounds', () => {
     (windy.material as unknown as { positionNode: unknown }).positionNode = {};
     let wind = 0.25;
     declareVertexReach(windy.material as THREE.Material, () => wind);
-    expect([skinned, morphed, offset].map(vertexReachOf)).toEqual([null, null, null]);
-    expect([skinned, morphed, offset, windy].map(occludeeKindOf)).toEqual([null, null, null, 'single']);
+    expect([skinned, pooled, morphed, offset].map((m) => vertexReachOf(m))).toEqual([null, null, null, null]);
+    expect([skinned, pooled, morphed, offset, windy].map(occludeeKindOf)).toEqual([null, null, null, null, 'single']);
     // A terrain page bounds its own heights: marked, it stays one.
     const page = box();
     (page.material as unknown as { positionNode: unknown }).positionNode = {};

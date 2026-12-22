@@ -180,8 +180,20 @@ export function packArchitecture(w: Words, slot: number, arch: TraceArchitecture
   });
 }
 
+/** Makes the atlas of the sets a scene draws, in order; `blocks`: their sample blocks in all. */
+export type MakeBrickAtlas = (sets: readonly DistanceBrickSet[], blocks: number) => BrickAtlas;
+
+/** A {@link MakeBrickAtlas} that answers with its last atlas while the sets are the same: a scene whose instances moved, or that is laid out again, copies (and uploads) no samples. */
+export function keptBrickAtlas(): MakeBrickAtlas {
+  let last: { readonly sets: readonly DistanceBrickSet[]; readonly atlas: BrickAtlas } | null = null;
+  return (sets, blocks) => {
+    if (last === null || last.sets.length !== sets.length || last.sets.some((s, i) => s !== sets[i])) last = { sets: [...sets], atlas: packBrickAtlas(sets, blocks) };
+    return last.atlas;
+  };
+}
+
 /** The models section: each distinct brick set once, then the instances in their grid; the sets' samples go to the atlas. */
-export function packModelInstances(w: Words, slot: number, instances: readonly TraceModelInstance[]): BrickAtlas {
+export function packModelInstances(w: Words, slot: number, instances: readonly TraceModelInstance[], makeAtlas: MakeBrickAtlas = packBrickAtlas): BrickAtlas {
   const setAt = new Map<DistanceBrickSet, number>();
   const sets: DistanceBrickSet[] = [];
   let blocks = 0;
@@ -204,7 +216,7 @@ export function packModelInstances(w: Words, slot: number, instances: readonly T
     w.setU(at + 9, blocks);
     blocks += s.samples.length / DISTANCE_BRICK_SAMPLES;
   }
-  const atlas = packBrickAtlas(sets, blocks);
+  const atlas = makeAtlas(sets, blocks);
   const bounds = instances.map((inst) => {
     const s = inst.set;
     const size = s.voxel * DISTANCE_BRICK_CELLS;
@@ -227,9 +239,17 @@ function packBrickAtlas(sets: readonly DistanceBrickSet[], blocks: number): Bric
   const data = new Uint8Array(size[0] * size[1] * size[2]);
   let g = 0;
   for (const s of sets) {
+    const samples = s.samples;
     for (let b = 0; b < s.samples.length / DISTANCE_BRICK_SAMPLES; b += 1, g += 1) {
       const [x0, y0, z0] = brickAtlasOrigin(g, A);
-      for (let z = 0; z < S; z += 1) for (let y = 0; y < S; y += 1) data.set(s.samples.subarray(b * DISTANCE_BRICK_SAMPLES + (z * S + y) * S, b * DISTANCE_BRICK_SAMPLES + (z * S + y) * S + S), ((z0 + z) * size[1] + y0 + y) * size[0] + x0);
+      // Byte by byte: a row is nine of them, and a view made to copy each costs many times the copy.
+      let from = b * DISTANCE_BRICK_SAMPLES;
+      for (let z = 0; z < S; z += 1) {
+        for (let y = 0; y < S; y += 1) {
+          const to = ((z0 + z) * size[1] + y0 + y) * size[0] + x0;
+          for (let x = 0; x < S; x += 1) data[to + x] = samples[from++]!;
+        }
+      }
     }
   }
   return { data, size, blocksPerAxis: A };

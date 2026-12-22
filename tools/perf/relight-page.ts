@@ -289,7 +289,7 @@ async function run(input: RelightInput): Promise<Record<string, unknown>> {
   }
   const hits = await pass.tracer.trace(rays);
   const resolve = await GpuResolve.create(device as TracerDevice);
-  resolve.setTable(table.words);
+  resolve.setTable({ words: table.words, changed: null });
   const texels = await resolve.resolve(pass.tracer.hitsBuffer!, n);
   let resolved = 0;
   let mismatches = 0;

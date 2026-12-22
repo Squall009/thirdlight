@@ -5,7 +5,35 @@
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
-import { SHADOW_POSITION_ATTRIBUTE_KEY, shadowSourceKeyOf, shadowSourceKind, shadowSourceOf, withShadowSources } from './shadow-source';
+import { programRenderer } from './test-programs';
+import { SHADOW_POSITION_ATTRIBUTE_KEY, shadowSourceKeyOf, shadowSourceKind, shadowSourceOf, WHOLE_SHADOW, withShadowSources } from './shadow-source';
+
+describe('cut-out casters', () => {
+  it('draw one program, each with its own texture and threshold', async () => {
+    const draw = await programRenderer();
+    const named = (name: string): THREE.Texture => Object.assign(new THREE.DataTexture(new Uint8Array(4), 1, 1), { name });
+    const drawn: { state: object; textures: string[]; alphaTest: number }[] = [];
+    const pass = withShadowSources((object, _s, _c, _g, material) => {
+      const from = material as THREE.Material;
+      drawn.push({ ...draw(object as THREE.Mesh, from), alphaTest: from.alphaTest });
+    }, {});
+    const casters = [['leaf', 0.5], ['fence', 0.25], ['leaf2', 0.75]].map(([name, alphaTest]) => new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ map: named(name as string), alphaTest: alphaTest as number })));
+    for (const m of [...casters, casters[0]!]) pass(m, null, null, m.geometry, m.material);
+    expect(new Set(drawn.map((d) => d.state)).size).toBe(1);
+    expect(drawn.map((d) => d.textures)).toEqual([['leaf'], ['fence'], ['leaf2'], ['leaf']]);
+    expect(drawn.map((d) => d.alphaTest)).toEqual([0.5, 0.25, 0.75, 0.5]);
+  });
+
+  it('masked for the view alone cast whole, as a plain caster', () => {
+    const m = new THREE.MeshStandardNodeMaterial();
+    m.maskNode = {} as never;
+    expect(shadowSourceKind(m)).toBe('own');
+    (m as unknown as { maskShadowNode: unknown }).maskShadowNode = WHOLE_SHADOW;
+    expect(shadowSourceKind(m)).toBe('plain');
+    (m as unknown as { maskShadowNode: unknown }).maskShadowNode = {};
+    expect(shadowSourceKind(m)).toBe('own');
+  });
+});
 
 describe('shadowSourceOf cache', () => {
   it('reuses cached sources and invalidates on side, shadowSide, alphaTest, transparent, map, and needsUpdate', () => {
@@ -34,25 +62,26 @@ describe('shadowSourceOf cache', () => {
     const cutoutA = shadowSourceOf(mat, renderer);
     expect(cutoutA).not.toBe(plainBackShadow);
     expect(cutoutA).not.toBe(mat);
-    expect((cutoutA as THREE.NodeMaterial & { map: THREE.Texture | null }).map).toBe(texA);
     expect(cutoutA.alphaTest).toBe(0.5);
     expect(shadowSourceOf(mat, renderer)).toBe(cutoutA);
 
     mat.map = texB;
+    // Another texture read the same way: the same source, which reads the drawn caster's.
     const cutoutB = shadowSourceOf(mat, renderer);
-    expect(cutoutB).not.toBe(cutoutA);
-    expect((cutoutB as THREE.NodeMaterial & { map: THREE.Texture | null }).map).toBe(texB);
+    expect(cutoutB).toBe(cutoutA);
 
     mat.alphaTest = 0.25;
     const cutoutAlpha = shadowSourceOf(mat, renderer);
-    expect(cutoutAlpha).not.toBe(cutoutB);
-    expect(cutoutAlpha.alphaTest).toBe(0.25);
+    expect(cutoutAlpha).toBe(cutoutB);
 
     mat.transparent = true;
     expect(shadowSourceOf(mat, renderer)).toBe(mat);
 
     mat.transparent = false;
     expect(shadowSourceOf(mat, renderer)).toBe(cutoutAlpha);
+
+    mat.map = Object.assign(new THREE.Texture(), { magFilter: THREE.NearestFilter });
+    expect(shadowSourceOf(mat, renderer)).not.toBe(cutoutAlpha);
 
     // Changing a field outside the explicit tuple (e.g. a node override) is caught by needsUpdate.
     (mat as unknown as { colorNode?: unknown }).colorNode = {};

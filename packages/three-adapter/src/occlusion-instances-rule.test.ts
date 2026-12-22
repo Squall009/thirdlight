@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { boxMayShow, copiesWorthCulling, depthOfViewZ, firstPassList, hiddenStampOf, lateDrawnSamePass, lateTravel, levelFor, listedCopy, RangeAllocator, secondPassList, sphereMayShow, VIEW_CUT_MOVE_M, VIEW_CUT_TURN_DEG, viewCut, type CopyStep, type SphereTest, type ViewPose } from './occlusion-instances-rule';
+import { boxMayShow, copiesWorthCulling, depthOfViewZ, firstPassList, hiddenStampOf, lateDrawnSamePass, lateTravel, levelFor, listedCopy, secondPassList, sphereMayShow, VIEW_CUT_MOVE_M, VIEW_CUT_TURN_DEG, viewCut, type CopyStep, type SphereTest, type ViewPose } from './occlusion-instances-rule';
+import { RangeAllocator } from './range-allocator';
 import { FAR_DEPTH_MAX_M, FAR_DEPTH_PUSH, farNdcDepthCpu } from './far-depth';
 import { pyramidLayout, reducePyramid } from './occlusion-pyramid-rule';
 

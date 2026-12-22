@@ -26,7 +26,7 @@
  */
 import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
-import { packArchitecture, packModelInstances, type BrickAtlas, type TraceArchitecture, type TraceModelInstance } from './tracer-objects';
+import { packArchitecture, packModelInstances, type BrickAtlas, type MakeBrickAtlas, type TraceArchitecture, type TraceModelInstance } from './tracer-objects';
 import { Words, putAffine, type Affine } from './tracer-words';
 
 export { IDENTITY_AFFINE, invertAffine, worldToLocalOf, type Affine } from './tracer-words';
@@ -400,12 +400,12 @@ export function placeItem(dst: Uint32Array, kind: 'blocks' | 'terrain', item: Pa
 }
 
 /** Pack the architecture and model sections into `w` (which may start past the scene's header: `Words`'s base); returns the models' atlas. */
-export function packObjectSections(w: Words, src: Pick<TraceSceneSource, 'arch' | 'bricks'>, bytes: { arch: number; bricks: number }): BrickAtlas {
+export function packObjectSections(w: Words, src: Pick<TraceSceneSource, 'arch' | 'bricks'>, bytes: { arch: number; bricks: number }, makeAtlas?: MakeBrickAtlas): BrickAtlas {
   let start = w.end;
   packArchitecture(w, HEADER.arch, src.arch);
   bytes.arch = (w.end - start) * 4;
   start = w.end;
-  const brickAtlas = packModelInstances(w, HEADER.bricks, src.bricks ?? []);
+  const brickAtlas = packModelInstances(w, HEADER.bricks, src.bricks ?? [], makeAtlas);
   bytes.bricks = (w.end - start) * 4 + (brickAtlas.data.length > 1 ? brickAtlas.data.length : 0);
   return brickAtlas;
 }

@@ -14,7 +14,8 @@ import { grownArray, grownCapacity } from '@thirdlight/shared';
 import { IndirectStorageBufferAttribute, StorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
 
 import { releaseStorage } from './dispose';
-import { RangeAllocator, type CopyMergedPath } from './occlusion-instances-rule';
+import { type CopyMergedPath } from './occlusion-instances-rule';
+import { RangeAllocator } from './range-allocator';
 
 /** Sentinel stored in `rangeToRow` for places owned by no live row. */
 export const NO_COPY_ROW = 0xffffffff;

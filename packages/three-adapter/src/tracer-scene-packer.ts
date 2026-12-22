@@ -30,7 +30,7 @@ import {
   type TraceSceneSource,
   type TraceTerrain,
 } from './tracer-scene';
-import type { BrickAtlas } from './tracer-objects';
+import { keptBrickAtlas, type BrickAtlas } from './tracer-objects';
 import { Words } from './tracer-words';
 
 /** A storage binding's size when the device was asked for no more (WebGPU's default limit). */
@@ -71,6 +71,7 @@ export class TraceScenePacker {
   private readonly sections = new Map<SectionKind, Section>(ORDER.map((k) => [k, { base: 0, cap: 0, len: 0, inputs: null }]));
   private readonly items = new WeakMap<object, PackedItem>();
   private atlas: BrickAtlas = { size: [1, 1, 1], data: new Uint8Array(1), blocksPerAxis: 1 };
+  private readonly makeAtlas = keptBrickAtlas();
   private readonly bytes = { blocks: 0, terrain: 0, arch: 0, bricks: 0 };
   private readonly limitWords: number;
 
@@ -96,7 +97,7 @@ export class TraceScenePacker {
       const header = new Uint32Array(SCENE_HEADER_WORDS);
       const w = new Words(base, header);
       const bytes = { arch: 0, bricks: 0 };
-      const atlas = packObjectSections(w, src, bytes);
+      const atlas = packObjectSections(w, src, bytes, this.makeAtlas);
       return { words: w.done(), header, atlas, bytes };
     };
     const changed = new Set(ORDER.filter((k) => !sameList(this.sections.get(k)!.inputs, inputs[k])));
@@ -161,6 +162,6 @@ export class TraceScenePacker {
       dirty.push([s.base, s.base + s.len]);
     }
     for (const k of ORDER) this.sections.get(k)!.inputs = inputs[k];
-    return { words: this.buf, brickAtlas: this.atlas, bytes: { ...this.bytes }, dirty: relayout ? [[0, this.buf.length]] : dirty, resized, atlasChanged: atlasChanged || relayout, fits: true, neededWords };
+    return { words: this.buf, brickAtlas: this.atlas, bytes: { ...this.bytes }, dirty: relayout ? [[0, this.buf.length]] : dirty, resized, atlasChanged, fits: true, neededWords };
   }
 }

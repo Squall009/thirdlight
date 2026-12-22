@@ -297,7 +297,7 @@ export class AdapterSavedLight {
         this.exposed = false;
       }
       this.headFor = head;
-      this.textures!.setTable(words);
+      this.textures!.setTable({ words, changed: null });
       this.lookupFor = key;
       this.lookupAt = now;
     }

@@ -58,6 +58,9 @@ export function leaveCaster(before: THREE.Material | null): void {
   shadowCaster = before;
 }
 
+/** The caster a shadow pass draws now (null: none). */
+export const casterDrawn = (): THREE.Material | null => shadowCaster;
+
 let banks = 0;
 
 /** The texture nodes a set of materials share; the slot of a texture is the order the compile first read it in. */
@@ -133,7 +136,7 @@ class GraphTextureNode extends TextureNode {
 Object.defineProperty(GraphTextureNode.prototype, 'updateType', { get: () => TSL.NodeUpdateType.OBJECT, set: () => undefined, configurable: true });
 
 /** What of a texture a shader is written from (WGSL's texture type, a manual filter or wrap, a colour conversion, its last layer) or its bind group is laid out by. */
-function traitsOf(t: THREE.Texture): string {
+export function textureTraits(t: THREE.Texture): string {
   const x = t as THREE.Texture & Record<string, unknown>;
   const kind = ['isCubeTexture', 'isData3DTexture', 'is3DTexture', 'isDataArrayTexture', 'isCompressedArrayTexture', 'isArrayTexture', 'isDepthTexture', 'isVideoTexture', 'isStorageTexture', 'isRenderTargetTexture'].map((k) => (x[k] === true ? 1 : 0)).join('');
   const layers = (t.image as { depth?: number } | null | undefined)?.depth ?? 1;
@@ -161,7 +164,7 @@ export class GraphReads {
       const i = this.assets.get(JSON.parse(s) as string);
       return i === undefined ? s : `"\u0001${i}"`;
     });
-    return `${text}\u0000${this.asked.join(';')}\u0000${this.bank.textures().map(traitsOf).join(';')}`;
+    return `${text}\u0000${this.asked.join(';')}\u0000${this.bank.textures().map(textureTraits).join(';')}`;
   }
 }
 

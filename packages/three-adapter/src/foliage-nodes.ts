@@ -20,6 +20,7 @@ import * as TSL from 'three/tsl';
 import type { MeshStandardNodeMaterial, NodeBuilder } from 'three/webgpu';
 
 import type { N } from './effects-tsl';
+import { carryGraphOnClone, drawThroughBank, GraphBank } from './graph-share';
 import { OBJECT_FRAME_KEY } from './static-merge';
 import { declareVertexReach } from './vertex-reach';
 import { needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
@@ -65,29 +66,85 @@ const webglBuild = (builder: NodeBuilder): boolean => (builder as unknown as { r
 /** Whether the drawn geometry carries COLOR_0 (the wind's weights). */
 const hasVertexData = (builder: NodeBuilder): boolean => (builder as unknown as { geometry: THREE.BufferGeometry }).geometry.hasAttribute('color');
 
+/** The nodes a material library's foliage materials share, by its wind field: a set without and one with a root colour (made when first worn). */
+const nodesOf = new WeakMap<WindField, Map<boolean, FoliageNodes>>();
+
+interface FoliageNodes {
+  readonly bank: GraphBank;
+  readonly position: N;
+  readonly normal: N;
+  readonly emissive: N;
+  /** Null: the material's own colour. */
+  readonly color: N | null;
+}
+
+/** What differs between two foliage materials' programs' inputs: read from the drawn material, never written in a shader. */
+const foliageValues = (p: Readonly<Record<string, unknown>>) => ({
+  bend: num(p['windBend'], 1),
+  flutter: num(p['windFlutter'], 1),
+  flutterFreq: num(p['flutterFrequency'], 6),
+  subsurface: num(p['subsurface'], 0.3),
+  // Wind only near the camera (0: everywhere): past it a vertex skips the wind's work and stands still.
+  windDistance: num(p['windDistance'], 0),
+  rootColour: Math.min(1, Math.max(0, num(p['rootColour'], 0))),
+  rootColourHeight: Math.min(1, Math.max(0.01, num(p['rootColourHeight'], 0.4))),
+});
+
+/**
+ * Make `m` a foliage material. Every plant of one library (its clock, wind and interaction field) draws
+ * through the same nodes, its own numbers read as it is drawn, so a world of plants builds one program a pass and
+ * vertex layout instead of one a plant.
+ */
 export function installFoliage(m: THREE.MeshStandardMaterial, p: Readonly<Record<string, unknown>>, g: FoliageGlobals, windField: WindField, field: InteractionField): void {
+  const values = foliageValues(p);
+  const rooted = values.rootColour > 0;
+  let cache = nodesOf.get(windField);
+  if (cache === undefined) nodesOf.set(windField, (cache = new Map()));
+  let nodes = cache.get(rooted);
+  if (nodes === undefined) cache.set(rooted, (nodes = foliageNodes(g, windField, field, rooted)));
+  const nm = m as unknown as MeshStandardNodeMaterial;
+  // The height above the root reads the object's own frame: never merged into world space with others.
+  m.userData[OBJECT_FRAME_KEY] = true;
+  // The draws of a plant's levels read it to tell whether a level lies wholly past the reach.
+  m.userData[WIND_REACH_KEY] = values.windDistance;
+  // Motion vectors: the sway's own motion is the offset now against the offset at the last frame's clock (the wind
+  // field and the interaction field's push read as they are now: they change slowly against the sway).
+  m.userData[OWN_PREVIOUS_POSITION_KEY] = true;
+  if (rooted) m.userData[ROOT_COLOUR_KEY] = true;
+  nm.positionNode = nodes.position as unknown as MeshStandardNodeMaterial['positionNode'];
+  nm.normalNode = nodes.normal as unknown as MeshStandardNodeMaterial['normalNode'];
+  nm.emissiveNode = nodes.emissive as unknown as MeshStandardNodeMaterial['emissiveNode'];
+  if (nodes.color !== null) nm.colorNode = nodes.color as unknown as MeshStandardNodeMaterial['colorNode'];
+  drawThroughBank(m, nodes.bank, [], values);
+  carryGraphOnClone(m);
+  // The most the sway moves a vertex now (occlusion culling grows the draw's bounds by it): every factor at
+  // its largest (COLOR_0 at 1, the sway's sine at 1, the strongest wind the field holds, the wind near, the mesh's
+  // full height above its root), the sag and the flutter added. A draw past the wind's reach moves only by the field.
+  declareVertexReach(m, (mesh) => {
+    const tall = mesh === undefined ? FOLIAGE_FALLBACK_HEIGHT_M : Math.max(FOLIAGE_FALLBACK_HEIGHT_M, meshHeight(mesh));
+    if (mesh?.geometry.hasAttribute(WIND_STILL_ATTRIBUTE) === true) return field.reach(tall);
+    const wind = windField.maxAmount();
+    const sway = wind * Math.max(0, values.bend) * FOLIAGE_BEND_M * tall * Math.hypot(1, FOLIAGE_SAG);
+    return sway + Math.max(0, values.flutter) * FOLIAGE_FLUTTER_M * (wind + 0.5) + field.reach(tall);
+  });
+}
+
+/** The foliage shader's nodes, its numbers read from the material drawn. */
+function foliageNodes(g: FoliageGlobals, windField: WindField, field: InteractionField, rooted: boolean): FoliageNodes {
+  const bank = new GraphBank();
   // The bend is the wind field's strength (gusts included) times the vertex's bend weight (COLOR_0 R, squared)
   // times its height above the plant's root, so a tall plant (or a copy scaled up) bends further than a short
   // one; `windBend` / `windFlutter` scale it per material (0–4×). A mesh without COLOR_0 sways by its height
   // share of the first metre, in fixed metres.
-  const bend = TSL.uniform(num(p['windBend'], 1));
-  const flutter = TSL.uniform(num(p['windFlutter'], 1));
-  const flutterFreq = TSL.uniform(num(p['flutterFrequency'], 6));
-  const subsurface = TSL.uniform(num(p['subsurface'], 0.3));
+  const bend = bank.value('bend', 1);
+  const flutter = bank.value('flutter', 1);
+  const flutterFreq = bank.value('flutterFreq', 6);
+  const subsurface = bank.value('subsurface', 0.3);
+  const windDistance = bank.value('windDistance', 0);
   const colour = vertexData();
-  const nm = m as unknown as MeshStandardNodeMaterial;
-  // The height above the root reads the object's own frame: never merged into world space with others.
-  m.userData[OBJECT_FRAME_KEY] = true;
   // Instancing is applied before positionNode: positionLocal is already the
   // instance's, so modelWorldMatrix alone takes it to the world.
-  // Wind only near the camera (`windDistance`, 0: everywhere): past it a vertex skips the wind's work and stands still.
-  const windDistance = TSL.uniform(num(p['windDistance'], 0));
-  // The draws of a plant's levels read it to tell whether a level lies wholly past the reach.
-  m.userData[WIND_REACH_KEY] = windDistance.value as number;
-  // Motion vectors: the sway's own motion is the offset now against the offset at the last frame's clock (the wind
-  // field and the interaction field's push read as they are now: they change slowly against the sway).
-  m.userData[OWN_PREVIOUS_POSITION_KEY] = true;
-  nm.positionNode = TSL.Fn((builder: NodeBuilder) => {
+  const position = TSL.Fn((builder: NodeBuilder) => {
     const weighted = hasVertexData(builder);
     // Every vertex of this draw lies past the reach: it would stand still, so the wind is not built.
     const still = (builder as unknown as { geometry: THREE.BufferGeometry }).geometry.hasAttribute(WIND_STILL_ATTRIBUTE);
@@ -138,21 +195,15 @@ export function installFoliage(m: THREE.MeshStandardMaterial, p: Readonly<Record
     });
     if (before !== null) TSL.positionPrevious.assign(TSL.positionPrevious.add(before));
     return out;
-  })();
-  installRootColour(nm, p);
-  keepFrontNormal(nm);
+  })() as unknown as N;
   const thin = TSL.varying(colour.a);
-  nm.emissiveNode = TSL.materialEmissive.add(TSL.diffuseColor.rgb.mul(subsurface).mul(thin).mul(0.25));
-  // The most the sway above moves a vertex now (occlusion culling grows the draw's bounds by it): every factor at
-  // its largest (COLOR_0 at 1, the sway's sine at 1, the strongest wind the field holds, the wind near, the mesh's
-  // full height above its root), the sag and the flutter added. A draw past the wind's reach moves only by the field.
-  declareVertexReach(m, (mesh) => {
-    const tall = mesh === undefined ? FOLIAGE_FALLBACK_HEIGHT_M : Math.max(FOLIAGE_FALLBACK_HEIGHT_M, meshHeight(mesh));
-    if (mesh?.geometry.hasAttribute(WIND_STILL_ATTRIBUTE) === true) return field.reach(tall);
-    const wind = windField.maxAmount();
-    const sway = wind * Math.max(0, bend.value as number) * FOLIAGE_BEND_M * tall * Math.hypot(1, FOLIAGE_SAG);
-    return sway + Math.max(0, flutter.value as number) * FOLIAGE_FLUTTER_M * (wind + 0.5) + field.reach(tall);
-  });
+  return {
+    bank,
+    position,
+    normal: keepFrontNormal(),
+    emissive: TSL.materialEmissive.add(TSL.diffuseColor.rgb.mul(subsurface).mul(thin).mul(0.25)),
+    color: rooted ? rootColourNode(bank) : null,
+  };
 }
 
 /**
@@ -161,8 +212,8 @@ export function installFoliage(m: THREE.MeshStandardMaterial, p: Readonly<Record
  * it stands on, would point down on about half its blades seen from behind (dark, lit by the sky and the ground's
  * bounce, not the sun). The normal three makes, turned back on a back face, is the model's (mapped) normal on both.
  */
-function keepFrontNormal(nm: MeshStandardNodeMaterial): void {
-  nm.normalNode = TSL.negateOnBackSide(TSL.materialNormal) as unknown as MeshStandardNodeMaterial['normalNode'];
+function keepFrontNormal(): N {
+  return TSL.negateOnBackSide(TSL.materialNormal) as unknown as N;
 }
 
 /**
@@ -172,13 +223,10 @@ function keepFrontNormal(nm: MeshStandardNodeMaterial): void {
  * scatter, a block layer's points) or a mesh without COLOR_0 draws the material's colour unchanged. The blend weight and colour are worked
  * out per vertex and handed on in one varying.
  */
-function installRootColour(nm: MeshStandardNodeMaterial, p: Readonly<Record<string, unknown>>): void {
-  const amount = Math.min(1, Math.max(0, num(p['rootColour'], 0)));
-  if (amount <= 0) return;
-  (nm as unknown as THREE.Material).userData[ROOT_COLOUR_KEY] = true;
-  const strength = TSL.uniform(amount);
-  const height = TSL.uniform(Math.min(1, Math.max(0.01, num(p['rootColourHeight'], 0.4))));
-  nm.colorNode = TSL.Fn((builder: NodeBuilder) => {
+function rootColourNode(bank: GraphBank): N {
+  const strength = bank.value('rootColour', 0);
+  const height = bank.value('rootColourHeight', 0.4);
+  return TSL.Fn((builder: NodeBuilder) => {
     const surface = copySurface(builder);
     // Without COLOR_0 nothing says where the base ends: the material's colour as it is.
     if (surface === null || !hasVertexData(builder)) return TSL.materialColor;
@@ -186,7 +234,7 @@ function installRootColour(nm: MeshStandardNodeMaterial, p: Readonly<Record<stri
     // The material's colour as three makes it (its map's alpha kept for cutouts).
     const own = TSL.vec4(TSL.materialColor as unknown as N);
     return TSL.vec4(TSL.mix(own.rgb, tint.rgb, tint.a), own.a);
-  })() as MeshStandardNodeMaterial['colorNode'];
+  })() as unknown as N;
 }
 
 /** The base's blend weight toward the surface: `strength` at the root (height share 0), none from `height` up (smooth). */

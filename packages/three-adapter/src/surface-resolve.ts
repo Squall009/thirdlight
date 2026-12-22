@@ -9,7 +9,7 @@
  *
  * A resolved texel is two words: the first `RESOLVE_PAGE << 30 | page`, or
  * `RESOLVE_RING << 30 | terrain << 3 | ring` (terrain: its index in
- * `ResolveTable.terrains`), or 0 (a miss, an unfinished ray, not resident);
+ * the table's terrains), or 0 (a miss, an unfinished ray, not resident);
  * the second `x | y << 16`.
  *
  * Table layout (word offsets):
@@ -46,8 +46,9 @@
  * Pure (no three.js, no device).
  */
 import { grownCapacity } from '@thirdlight/shared';
-import { DISTANCE_BRICK_CELLS, surfelFacing, type DistanceBrickSet, type SurfelSet } from '@thirdlight/project-model';
+import { DISTANCE_BRICK_CELLS, surfelFacing, type SurfelSet } from '@thirdlight/project-model';
 
+import { BlockTable, type PackedTable } from './block-table';
 import { FACE_PLANE_AXES, SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, surfelLevelFor, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
 import type { SurfaceCache, SurfaceTexel } from './surface-cache';
 import type { SurfaceScene } from './surface-cache-scene';
@@ -68,11 +69,8 @@ export const RESOLVE_RING = 2;
 /** Words per resolved texel. */
 export const TEXEL_WORDS = 2;
 const SURFELS_FLAG = 0x80000000;
-
-/** The packed table. */
-export interface ResolveTable {
-  readonly words: Uint32Array;
-}
+/** Words the records and the surfels have room for at first. */
+const FIRST_WORDS = 16384;
 
 /** A surfel cell's slot in a hash of `cap` slots (the WGSL pass hashes alike, in u32). */
 export function surfelHash(x: number, y: number, z: number, facing: number, cap: number): number {
@@ -105,99 +103,121 @@ function putCharts(w: Words, r: Resident | undefined): number {
   return out;
 }
 
+/** A set's surfels of one level as the table holds them: `words`' parts by where each starts in it. */
 interface PackedSurfels {
   readonly cell: number;
-  readonly hash: number;
+  /** The hash's slots; it starts the words. */
   readonly cap: number;
   readonly pos: number;
-  /** 0: none. */
+  /** Where the UV1 starts (0: none). */
   readonly uv: number;
+  /** The words, made for a table that does not hold them yet. */
+  words(): Uint32Array;
 }
 
+/** Each set's packed surfels by level × 2 + UV1: the key its words are kept by. */
+const packedSurfels = new WeakMap<SurfelSet, Map<number, PackedSurfels>>();
+
 /** A set's surfels of level `k`: hashed by cell and facing, their positions and (`uv1`) their UV1. */
-function packSurfels(w: Words, s: SurfelSet, k: number, uv1: boolean): PackedSurfels {
+function surfelsOf(s: SurfelSet, k: number, uv1: boolean): PackedSurfels {
+  let byLevel = packedSurfels.get(s);
+  if (byLevel === undefined) packedSurfels.set(s, (byLevel = new Map()));
+  const key = k * 2 + (uv1 ? 1 : 0);
+  const had = byLevel.get(key);
+  if (had !== undefined) return had;
   const cell = s.spacing * 2 ** k;
   const n = s.levels[k] ?? 0;
   const cap = grownCapacity(1, n * 2);
-  const hash = w.alloc(cap * HASH_WORDS);
-  for (let i = 0; i < cap; i += 1) w.setU(hash + i * HASH_WORDS + 3, EMPTY_SLOT);
+  const pos = cap * HASH_WORDS;
+  const uv = uv1 && s.uv1 !== null ? pos + n * 3 : 0;
+  const made: PackedSurfels = { cell, cap, pos, uv, words: () => surfelWords(s, n, made) };
+  byLevel.set(key, made);
+  return made;
+}
+
+function surfelWords(s: SurfelSet, n: number, { cell, cap, pos, uv }: PackedSurfels): Uint32Array {
+  const u = new Uint32Array(pos + n * 3 + (uv > 0 ? n * 2 : 0));
+  const f = new Float32Array(u.buffer);
+  for (let i = 0; i < cap; i += 1) u[i * HASH_WORDS + 3] = EMPTY_SLOT;
   for (let i = 0; i < n; i += 1) {
     const c = [0, 1, 2].map((a) => Math.floor(s.positions[i * 3 + a]! / cell));
     const facing = surfelFacing([s.normals[i * 3]!, s.normals[i * 3 + 1]!, s.normals[i * 3 + 2]!]);
     // Open addressing; a later surfel of the same cell and facing takes the slot, as the CPU lookup's map does.
     for (let h = surfelHash(c[0]!, c[1]!, c[2]!, facing, cap); ; h = (h + 1) & (cap - 1)) {
-      const sa = hash + h * HASH_WORDS;
-      const tag = w.getU(sa + 3);
-      if (tag === EMPTY_SLOT || ((tag & 7) === facing && w.getU(sa) === c[0]! >>> 0 && w.getU(sa + 1) === c[1]! >>> 0 && w.getU(sa + 2) === c[2]! >>> 0)) {
-        for (let a = 0; a < 3; a += 1) w.setU(sa + a, c[a]!);
-        w.setU(sa + 3, facing | (i << 3));
+      const sa = h * HASH_WORDS;
+      const tag = u[sa + 3]!;
+      if (tag === EMPTY_SLOT || ((tag & 7) === facing && u[sa] === c[0]! >>> 0 && u[sa + 1] === c[1]! >>> 0 && u[sa + 2] === c[2]! >>> 0)) {
+        for (let a = 0; a < 3; a += 1) u[sa + a] = c[a]!;
+        u[sa + 3] = facing | (i << 3);
         break;
       }
     }
   }
-  const pos = w.alloc(n * 3);
-  for (let i = 0; i < n * 3; i += 1) w.setF(pos + i, s.positions[i]!);
-  let uv = 0;
-  if (uv1 && s.uv1 !== null) {
-    uv = w.alloc(n * 2);
-    for (let i = 0; i < n * 2; i += 1) w.setF(uv + i, s.uv1[i]!);
-  }
-  return { cell, hash, cap, pos, uv };
+  f.set(s.positions.subarray(0, n * 3), pos);
+  if (uv > 0) f.set(s.uv1!.subarray(0, n * 2), uv);
+  return u;
 }
 
-/** Pack the resolve table of `scene` with what `cache` holds resident now (packed again when residency changes). */
-export function packResolveTable(scene: SurfaceScene, cache: SurfaceCache): ResolveTable {
-  const w = new Words();
-  w.alloc(RESOLVE_HEADER_WORDS);
-  const view = scene.resolveView();
-  const input = scene.input;
-  const resident = new Map<string, Resident>();
-  cache.forEachResident((key, level, blocks, packing, charts) => resident.set(key, { level, blocks, packing, charts }));
-  // Block layers: no scene kind feeds them any more; the header keeps their count (none) so the table's format is unchanged.
-  w.setU(0, 0);
-  w.setU(1, w.alloc(0));
-  // Terrains: no scene kind feeds them any more (heightfield terrain retired); the count stays so the format is unchanged.
-  w.setU(2, 0);
-  w.setU(3, w.alloc(0));
-  // Architecture: no scene kind feeds it any more (generated architecture retired); its counts and offsets stay so
-  // the table's format is unchanged.
-  for (const k of [4, 6, 9]) w.setU(k, 0);
-  for (const k of [5, 7, 8, 10, 11]) w.setU(k, w.alloc(0));
-  // Model pieces: the field's box, the normal map, and the surfels of the level the cache holds them at, hashed by cell and facing.
-  const models = view.models;
-  const shared = new Map<DistanceBrickSet, Map<number, PackedSurfels>>();
-  const mrec = w.alloc(models.length * MODEL_R_WORDS);
-  w.setU(12, models.length);
-  w.setU(13, mrec);
-  models.forEach((tile, mi) => {
-    const at = mrec + mi * MODEL_R_WORDS;
-    const level = cache.levelOf(tile.key);
-    const s = tile.set.surfels;
-    if (tile.chart === null || level === null || s === null) return;
-    w.setU(at, putCharts(w, resident.get(tile.key)));
-    const size = tile.set.voxel * DISTANCE_BRICK_CELLS;
-    for (let k = 0; k < 3; k += 1) {
-      w.setF(at + 1 + k, tile.set.min[k]!);
-      w.setF(at + 4 + k, tile.set.dims[k]! * size);
-    }
-    // localNormal's map: the root → world map's linear part, transposed.
-    const m = invertAffine(tile.worldToLocal);
-    for (let r = 0; r < 3; r += 1) for (let c = 0; c < 3; c += 1) w.setF(at + 7 + r * 3 + c, m[c * 4 + r]!);
-    const k = tile.chart.kind === 'surfels' ? surfelLevelFor(tile.chart, level) : 0;
-    const uv1 = tile.chart.kind === 'area' && s.uv1 !== null;
-    // Placed copies of one model share its set: its surfels' hash, positions and UV1 are packed once per level.
-    let byLevel = shared.get(tile.set);
-    if (byLevel === undefined) shared.set(tile.set, (byLevel = new Map()));
-    const key = k * 2 + (uv1 ? 1 : 0);
-    let sl = byLevel.get(key);
-    if (sl === undefined) byLevel.set(key, (sl = packSurfels(w, s, k, uv1)));
-    w.setF(at + 16, sl.cell);
-    w.setU(at + 17, sl.hash);
-    w.setU(at + 18, sl.cap);
-    w.setU(at + 19, sl.pos);
-    w.setU(at + 20, sl.uv);
-  });
-  return { words: w.done() };
+/** The resolve table kept between packings (`BlockTable`): a set's surfels are written once while a piece reads them. */
+export class SurfaceResolveTable {
+  private readonly blocks = new BlockTable(FIRST_WORDS);
+
+  /** The table of `scene` with what `cache` holds resident now (packed again when residency changes). */
+  pack(scene: SurfaceScene, cache: SurfaceCache): PackedTable {
+    const w = new Words();
+    w.alloc(RESOLVE_HEADER_WORDS);
+    const view = scene.resolveView();
+    const resident = new Map<string, Resident>();
+    cache.forEachResident((key, level, blocks, packing, charts) => resident.set(key, { level, blocks, packing, charts }));
+    // Block layers: no scene kind feeds them any more; the header keeps their count (none) so the table's format is unchanged.
+    w.setU(0, 0);
+    w.setU(1, w.alloc(0));
+    // Terrains: no scene kind feeds them any more (heightfield terrain retired); the count stays so the format is unchanged.
+    w.setU(2, 0);
+    w.setU(3, w.alloc(0));
+    // Architecture: no scene kind feeds it any more (generated architecture retired); its counts and offsets stay so
+    // the table's format is unchanged.
+    for (const k of [4, 6, 9]) w.setU(k, 0);
+    for (const k of [5, 7, 8, 10, 11]) w.setU(k, w.alloc(0));
+    // Model pieces: the field's box, the normal map, and the surfels of the level the cache holds them at, hashed by cell and facing.
+    const models = view.models;
+    const charts = models.reduce((sum, m) => sum + Math.max(1, resident.get(m.key)?.charts.length ?? 0), 0);
+    this.blocks.begin(w.length + models.length * MODEL_R_WORDS + charts * CHART_WORDS);
+    const mrec = w.alloc(models.length * MODEL_R_WORDS);
+    w.setU(12, models.length);
+    w.setU(13, mrec);
+    models.forEach((tile, mi) => {
+      const at = mrec + mi * MODEL_R_WORDS;
+      const level = cache.levelOf(tile.key);
+      const s = tile.set.surfels;
+      if (tile.chart === null || level === null || s === null) return;
+      w.setU(at, putCharts(w, resident.get(tile.key)));
+      const size = tile.set.voxel * DISTANCE_BRICK_CELLS;
+      for (let k = 0; k < 3; k += 1) {
+        w.setF(at + 1 + k, tile.set.min[k]!);
+        w.setF(at + 4 + k, tile.set.dims[k]! * size);
+      }
+      // localNormal's map: the root → world map's linear part, transposed.
+      const m = invertAffine(tile.worldToLocal);
+      for (let r = 0; r < 3; r += 1) for (let c = 0; c < 3; c += 1) w.setF(at + 7 + r * 3 + c, m[c * 4 + r]!);
+      const k = tile.chart.kind === 'surfels' ? surfelLevelFor(tile.chart, level) : 0;
+      const uv1 = tile.chart.kind === 'area' && s.uv1 !== null;
+      // Placed copies of one model share its set: its surfels' hash, positions and UV1 are packed once per level.
+      const sl = surfelsOf(s, k, uv1);
+      const first = this.blocks.block(sl, sl.words);
+      w.setF(at + 16, sl.cell);
+      w.setU(at + 17, first);
+      w.setU(at + 18, sl.cap);
+      w.setU(at + 19, first + sl.pos);
+      w.setU(at + 20, sl.uv === 0 ? 0 : first + sl.uv);
+    });
+    return this.blocks.end(w.done());
+  }
+}
+
+/** The table packed once, for who keeps none ({@link SurfaceResolveTable}). */
+export function packResolveTable(scene: SurfaceScene, cache: SurfaceCache): PackedTable {
+  return new SurfaceResolveTable().pack(scene, cache);
 }
 
 /** A texel as the resolve pass writes it (two words; [0, 0]: none). */

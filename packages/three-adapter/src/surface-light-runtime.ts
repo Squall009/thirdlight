@@ -42,7 +42,7 @@ import { GPU_BUFFER_USAGE as USAGE, GPU_TEXTURE_USAGE as TEXTURE, RAY_COST_WEIGH
 import { DEFAULT_STORAGE_BINDING_BYTES, TraceScenePacker } from './tracer-scene-packer';
 import { SurfaceProbePass } from './surface-probe-pass';
 import { SurfaceReflectionPass } from './surface-reflection-pass';
-import { packResolveTable } from './surface-resolve';
+import { SurfaceResolveTable } from './surface-resolve';
 import { ALBEDO_CELLS, ALBEDO_PAGE_STEP, albedoWords } from './surface-cache-lookup';
 import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from './surface-cache-atlas';
 
@@ -129,6 +129,8 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
   private overWords = 0;
   private viewOn = false;
   /** The resolve tables' trace and residency versions (-1: none yet). */
+  /** The resolve tables' words, kept between packings. */
+  private readonly resolveTable = new SurfaceResolveTable();
   private resolvedFor = -1;
   private resolvedResidency = -1;
   /** The sky the probes see where nothing is hit (radiance SH: `SkyProbe`'s). */
@@ -313,7 +315,7 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
     // The tables follow the packed scene (the same version), never a newer one the pack has not caught up with.
     const version = this.host.traceVersion;
     if (version === this.sceneVersion && (version !== this.resolvedFor || this.host.residencyVersion !== this.resolvedResidency)) {
-      this.probePass.resolve.setTable(packResolveTable(this.host.resolveScene().scene, this.host.cache).words);
+      this.probePass.resolve.setTable(this.resolveTable.pack(this.host.resolveScene().scene, this.host.cache));
       this.resolvedFor = version;
       this.resolvedResidency = this.host.residencyVersion;
     }

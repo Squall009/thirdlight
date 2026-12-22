@@ -49,11 +49,11 @@ function rig() {
     },
     /** The resolve under way comes back. */
     async answer() {
-      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setTimeout(r, 0));
       const now = release;
       release = [];
       for (const done of now) done();
-      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setTimeout(r, 0));
     },
   };
 }

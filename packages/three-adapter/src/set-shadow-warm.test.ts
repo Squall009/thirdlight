@@ -47,7 +47,7 @@ function textured(name: string, side: THREE.Side = THREE.FrontSide): MeshStandar
   return m;
 }
 
-/** A cut-out material: its map's alpha tested (a shadow source per map texture). */
+/** A cut-out material: its map's alpha tested (one shadow source for every map read alike). */
 function cutout(name: string, map: THREE.Texture = new THREE.Texture()): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial({ map, alphaTest: 0.5 });
   m.name = name;
@@ -293,9 +293,9 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     s.frame();
     s.frame();
     s.frameBuilds.length = 0;
-    // Cut-outs of two textures: two shadow sources, each its own build.
+    // A cut-out and a material that moves: two shadow sources, each its own build.
     const warmed = s.add(cutout('bark'), 0);
-    const plain = s.add(cutout('stone'), 20);
+    const plain = s.add(windy('stone'), 20);
     const builtBefore = s.built.length;
     expect(s.node.warmCasters(s.renderer, s.scene, warmed.drawMeshes)).toBe(2);
     // Its first draw was the warm's: it joined the frame's scene's table then, as a drawn frame's would have.
@@ -455,29 +455,30 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     reuse.releaseAll();
   });
 
-  it('gives cut-outs one shadow source a map texture: two textures two keys and builds, the same texture on two instances one', async () => {
-    const t1 = new THREE.Texture();
-    const t2 = new THREE.Texture();
-    const a = cutout('leafA', t1);
-    const a2 = cutout('leafA', t1);
-    const b = cutout('leafB', t2);
-    expect([a, a2, b].map((m) => shadowSourceKind(m))).toEqual(['cutout', 'cutout', 'cutout']);
+  it('gives cut-outs one shadow source, key and build whatever their textures and thresholds; a map read another way its own', async () => {
+    const a = cutout('leafA');
+    const b = cutout('leafB');
+    b.alphaTest = 0.25;
+    const clamped = new THREE.Texture();
+    clamped.magFilter = THREE.NearestFilter;
+    const c = cutout('leafC', clamped);
+    expect([a, b, c].map((m) => shadowSourceKind(m))).toEqual(['cutout', 'cutout', 'cutout']);
     const s = await stage();
-    expect(shadowSourceOf(a, s.renderer)).toBe(shadowSourceOf(a2, s.renderer));
-    expect(shadowSourceOf(b, s.renderer)).not.toBe(shadowSourceOf(a, s.renderer));
+    expect(shadowSourceOf(a, s.renderer)).toBe(shadowSourceOf(b, s.renderer));
+    expect(shadowSourceOf(c, s.renderer)).not.toBe(shadowSourceOf(a, s.renderer));
     const meshOf = (m: THREE.Material): THREE.Mesh => new THREE.Mesh(new THREE.BoxGeometry(), m);
-    expect(shadowKeyOf(meshOf(a))).toBe(shadowKeyOf(meshOf(a2)));
-    expect(shadowKeyOf(meshOf(b))).not.toBe(shadowKeyOf(meshOf(a)));
+    expect(shadowKeyOf(meshOf(a))).toBe(shadowKeyOf(meshOf(b)));
+    expect(shadowKeyOf(meshOf(c))).not.toBe(shadowKeyOf(meshOf(a)));
     s.add(a, 0);
     s.frame();
     const one = s.frameBuilds.filter((x) => x.pass === 'shadow').length;
     expect(one).toBeGreaterThan(0);
-    s.add(a2, 20);
+    s.add(b, 20);
     s.frame();
-    expect(shadowBuildsOf(s.frameBuilds, 'leafA')).toBe(one);
-    s.add(b, 40);
+    expect(shadowBuildsOf(s.frameBuilds, 'leafB')).toBe(0);
+    s.add(c, 40);
     s.frame();
-    expect(shadowBuildsOf(s.frameBuilds, 'leafB')).toBe(one);
+    expect(shadowBuildsOf(s.frameBuilds, 'leafC')).toBe(one);
   });
 
   it('keeps a wind material as its own shadow source: each instance its own key and build', async () => {
@@ -521,7 +522,7 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     await Promise.resolve();
     await Promise.resolve();
     const a = make('a', cutout('fernA', t1));
-    const b = make('b', cutout('fernB'));
+    const b = make('b', windy('fernB'));
     const c = make('c', cutout('fernA', t1));
     const seen: string[] = [];
     for (let i = 0; i < 20; i += 1) {

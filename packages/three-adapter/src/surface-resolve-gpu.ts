@@ -2,8 +2,9 @@
  * The resolve pass on one device (`surface-resolve-wgsl.ts`): after a
  * tracer pass, each hit's texel, in a buffer the next pass reads (probes
  * and reflections gather the cache's light from it). The table is
- * uploaded again whenever residency changed (`packResolveTable`).
+ * packed again whenever residency changed (`SurfaceResolveTable`).
  */
+import type { PackedTable } from './block-table';
 import { RESOLVE_WGSL, RESOLVE_WORKGROUP } from './surface-resolve-wgsl';
 import { TEXEL_WORDS } from './surface-resolve';
 import { GPU_BUFFER_USAGE as USAGE, type GpuBuffer, type GpuEncoder, type TracerDevice } from './tracer-gpu';
@@ -26,8 +27,12 @@ export class GpuResolve {
     return new GpuResolve(device, device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label: 'surface resolve' }));
   }
 
-  /** Upload a packed table (replacing the last). */
-  setTable(words: Uint32Array): void {
+  /** Upload a packed table: where it changed, or whole into a buffer of its own when its words are a new array. */
+  setTable({ words, changed }: PackedTable): void {
+    if (changed !== null && this.table !== null && this.table.size === words.byteLength) {
+      for (const r of changed) this.device.queue.writeBuffer(this.table, r.start * 4, words.subarray(r.start, r.start + r.count));
+      return;
+    }
     this.table?.destroy();
     this.table = this.device.createBuffer({ size: Math.max(16, words.byteLength), usage: USAGE.STORAGE | USAGE.COPY_DST, label: 'resolve table' });
     this.device.queue.writeBuffer(this.table, 0, words);

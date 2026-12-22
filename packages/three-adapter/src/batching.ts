@@ -348,11 +348,14 @@ export function batchCapacity(n: number): number {
 export const BATCH_MIN_GROUP = 4;
 /**
  * Fewest members a skinned group (characters' parts on the palette pool)
- * needs: a skinned draw is several times a static one's cost in three, and a
- * crowd wears many parts only two or three times, so a pair already saves a
- * draw a pass for the one node build.
+ * needs: one. A skinned mesh drawn by itself has a program for its rig's bone
+ * count (three sizes the bone uniform by it, and keys the program by it) and
+ * uploads its bones again for every part and pass, so each new kind of
+ * character walking into view stopped the frame for several node builds; from
+ * the pool, every rig and part of one material shape shares one program and
+ * its character's bones are uploaded once.
  */
-export const BATCH_MIN_SKINNED_GROUP = 2;
+export const BATCH_MIN_SKINNED_GROUP = 1;
 /**
  * Side of a world cell for detailed geometry and merged static cells, m: a
  * scene is cut into a few cells a view usually sees one or two of, so the

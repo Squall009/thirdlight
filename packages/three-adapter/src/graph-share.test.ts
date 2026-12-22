@@ -138,3 +138,29 @@ describe('graph materials that share a program', () => {
     expect(groups.flat()).toHaveLength(1);
   });
 });
+
+describe('foliage materials', () => {
+  const plant = (id: string, params: MaterialDefLike['params']): MaterialDefLike => ({ materialId: id, name: id, shader: 'foliage', params, textures: {} });
+
+  it('build one program for every plant, each drawn with its own numbers', async () => {
+    const { meshes } = await library([plant('a', { windBend: 0.25, windDistance: 40 }), plant('b', { windBend: 0.5, windDistance: 60 }), plant('c', { windBend: 0.75, windDistance: 80 })]);
+    const draw = await renderer();
+    const numbers = (m: THREE.Mesh): unknown[] => {
+      const nodes = (draw(m).state as { updateNodes: { isTextureNode?: boolean; value?: unknown }[] }).updateNodes;
+      return nodes.filter((n) => n.isTextureNode !== true && typeof n.value === 'number').map((n) => n.value);
+    };
+    expect(new Set(meshes.map((m) => draw(m).state)).size).toBe(1);
+    expect(numbers(meshes[1]!)).toEqual(expect.arrayContaining([0.5, 60]));
+    expect(numbers(meshes[2]!)).toEqual(expect.arrayContaining([0.75, 80]));
+    // Drawn again after another: its own numbers, none of the last plant's.
+    expect(numbers(meshes[0]!)).toEqual(expect.arrayContaining([0.25, 40]));
+    expect(numbers(meshes[0]!)).not.toContain(80);
+  });
+
+  it('with a root colour are kept apart from those without', async () => {
+    const { meshes } = await library([plant('a', {}), plant('b', { rootColour: 0.5 }), plant('c', { rootColour: 0.9 })]);
+    const [a, b, c] = meshes.map((m) => graphBankOf(m.material as THREE.Material));
+    expect(b).toBe(c);
+    expect(a).not.toBe(b);
+  });
+});

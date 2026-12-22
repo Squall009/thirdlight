@@ -239,7 +239,7 @@ describe('characters drawn instanced from the palette pool', () => {
     w.batcher.dispose();
   });
 
-  it('a skinned key worn twice is one batch, a key worn once is alone with no partner', async () => {
+  it('a skinned key is one batch however many wear it: a key worn once draws from the pool as well', async () => {
     // Three characters: rig body ×3; legs A ×2, B ×1; chest B ×2, A ×1; helm casting ×2, not casting ×1.
     const w = await world({ pool: true, count: 3 });
     frame(w, viewCamera());
@@ -249,17 +249,17 @@ describe('characters drawn instanced from the palette pool', () => {
     const singles = [...keys.values()].filter((l) => l.length === 1);
     expect(pairs.map((l) => l.length).sort()).toEqual([2, 2, 2, 3]);
     expect(singles).toHaveLength(3);
-    expect(w.batcher.diagnostics().groups).toBe(pairs.length);
+    expect(w.batcher.diagnostics().groups).toBe(pairs.length + singles.length);
     for (const list of pairs) {
       const draws = new Set(list.map((m) => w.batcher.drawOf(m)));
       expect(draws.size).toBe(1);
       expect([...draws][0]).not.toBeNull();
     }
-    for (const [m] of singles) {
-      expect(w.batcher.drawOf(m!)).toBeNull();
-      expect(batchRefusal(m!)).toBeNull();
-    }
-    expect(w.r.partsCounters().aloneBy).toEqual({ 'no partner': 3 });
+    // A draw of its own each: one program whatever the wearer's bone count.
+    const own = singles.map(([m]) => w.batcher.drawOf(m!));
+    expect(own).not.toContain(null);
+    expect(new Set(own).size).toBe(singles.length);
+    expect(w.r.partsCounters().aloneBy).toEqual({});
     w.r.dispose();
     w.batcher.dispose();
   });
@@ -289,10 +289,10 @@ describe('characters drawn instanced from the palette pool', () => {
     expect(keysA.size).toBe(7);
     let drawing = 0;
     for (const d of batches) if (drawnFor(d, w.scene, camera) > 0) drawing += 1;
-    expect(aloneInView).toBe(1);
+    expect(aloneInView).toBe(0);
     expect(drawing + aloneInView).toBeLessThanOrEqual(keysA.size);
     expect(drawing + aloneInView).toBe(keysA.size);
-    expect(w.r.partsCounters().aloneBy).toEqual({ 'no partner': 1 });
+    expect(w.r.partsCounters().aloneBy).toEqual({});
     // Walking out of view and back regroups nothing (a skinned key has no world cell): only the view's draws change.
     const regroups = w.batcher.diagnostics().regroupsTotal;
     const walk = (dx: number): void => {

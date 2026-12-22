@@ -36,7 +36,7 @@ import { AFTER_PYRAMID_KEY } from './occlusion-passes';
 import { SEE_THROUGH_KEY } from './see-through';
 import { SURFACE_READ_KEY } from './surface-cache-read';
 import { VoxelWorldDraws } from './voxel-world-draws';
-import { dedupedSceneDrawables, DRAWN_ELSEWHERE_KEY, hiddenWarmDraw, meshWarmDraw, programKeyOf, programsStateOf, ProgramWarmer, sceneLightingWarmDraw, WARM_GROUP_DRAWS, warmShownModels, type WarmKind } from './program-warmer';
+import { dedupedSceneDrawables, DRAWN_ELSEWHERE_KEY, hiddenWarmDraw, meshWarmDraw, programKeyOf, programsStateOf, ProgramWarmer, sceneLightingWarmDraw, skinnedBatchWarm, WARM_GROUP_DRAWS, warmShownModels, type WarmKind } from './program-warmer';
 import { RenderGraph } from './render-graph';
 import { StampedDrawCut } from './stamped-draw-cut';
 import { wgslOf, wgslRenderer } from './test-wgsl';
@@ -607,6 +607,38 @@ describe('a scene\'s programs warmed at its load', () => {
     expect(handed['voxel-shadow']).toBe(1);
     expect(handed['voxel-depth']).toBeUndefined();
     view.dispose();
+  });
+
+  it('hides a character batch while its program is built in the background, and shows the next one of the same shape at once', () => {
+    const asked: { objs: THREE.Object3D[]; done: () => void }[] = [];
+    const warmer = new ProgramWarmer({
+      idle: () => false,
+      want: () => undefined,
+      wantGroups: () => undefined,
+      wantBackground: (g, done) => g.forEach((objs, i) => asked.push({ objs: [...objs], done: () => (done as unknown as (i: number) => void)?.(i) })),
+    });
+    const scene = new THREE.Scene();
+    const warm = skinnedBatchWarm(new Set());
+    const batch = (material: THREE.Material): THREE.Mesh => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(), material);
+      scene.add(m);
+      warmer.add(warm(m));
+      return m;
+    };
+    const first = batch(new THREE.MeshStandardMaterial({ color: 0x112233 }));
+    warmer.frame();
+    expect(first.visible).toBe(false);
+    expect(asked.map((a) => a.objs)).toEqual([[first]]);
+    asked[0]!.done();
+    warmer.frame();
+    expect(first.visible).toBe(true);
+    // Another character's material of the same shape: three draws it with the program just built.
+    const second = batch(new THREE.MeshStandardMaterial({ color: 0x445566 }));
+    // Another shape waits for its own.
+    const cutout = batch(new THREE.MeshStandardMaterial({ alphaTest: 0.5 }));
+    warmer.frame();
+    expect([second.visible, cutout.visible]).toEqual([true, false]);
+    expect(asked).toHaveLength(2);
   });
 
   it('re-warms hidden or parent-hidden foreground model and skinned-batch reps on rebuild while skipping detached ones', () => {

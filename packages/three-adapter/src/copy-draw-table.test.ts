@@ -27,7 +27,8 @@ import { COPY_ROW_KEY, COPY_ROW_TINT_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, 
 import { COVER_DRAW_KEY, installCoverPlacement } from './cover-gpu';
 import { LodTuning } from './lod-switch';
 import { InstanceOcclusion } from './occlusion-instances';
-import { RangeAllocator, rowMergeFromUrl, selectCopyMergedPath, type CopyMergedPath } from './occlusion-instances-rule';
+import { rowMergeFromUrl, selectCopyMergedPath, type CopyMergedPath } from './occlusion-instances-rule';
+import { RangeAllocator } from './range-allocator';
 import { computeWgsl, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 
 const LAYOUT = {
