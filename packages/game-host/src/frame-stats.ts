@@ -154,6 +154,8 @@ export interface HostStatsDeps {
   readonly worker: boolean;
   /** The frame-rate cap the page draws under (null: none). */
   readonly frameRateCap: () => number | null;
+  /** The time between drawn frames as they are paced on this display (ms; null: not known yet). */
+  readonly pacedMs?: () => number | null;
   /** Whether the page's sound is on (absent: no sound owner, locked). */
   readonly audio?: () => BehaviorStatsAudio;
   /** A new window's stats (to the simulation, the overlay). */
@@ -243,7 +245,7 @@ export function createHostStats(deps: HostStatsDeps): HostStats {
       if (published === null) return;
       deps.published(published);
       // The profile judges frames at the cap and tier drawn (told with each window, as the simulation is).
-      pageProfile.follow(published.frameRateCap, published.lighting.tier);
+      pageProfile.follow(published.frameRateCap, published.lighting.tier, deps.pacedMs?.() ?? null);
     },
     snapshot: () => stats.snapshot(),
   };

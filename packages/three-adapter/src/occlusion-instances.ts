@@ -276,7 +276,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
   /** Draws that cannot be culled one copy at a time (too few triangles, blended), by the material they were judged with. */
   private readonly passed = new WeakMap<CullableCopies, THREE.Mesh['material']>();
   /** Places of lists and state (`slots`, `visible`, `lists`), and copies (`matrices`, `spheres`). */
-  private readonly room = new PoolPlaces(POOL_COPIES, () => this.grow());
+  readonly room = new PoolPlaces(POOL_COPIES, () => this.grow());
   /** Where a draw tested whole keeps its box, by its place. */
   private readonly wholeCopies = new Map<number, number>();
   private pools: Pools;

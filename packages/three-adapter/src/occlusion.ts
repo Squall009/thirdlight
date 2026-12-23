@@ -475,6 +475,11 @@ export class OcclusionCuller implements OcclusionSwitch {
     return this.table;
   }
 
+  /** Room in the copies' pools for what a walk brings, made where the growth is not seen. */
+  spareRoom(): void {
+    this.table?.room.spare();
+  }
+
   private dropTable(): void {
     if (this.table === null) return;
     this.dropFrame();

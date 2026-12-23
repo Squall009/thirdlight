@@ -33,6 +33,9 @@
  * Game time is not paced: the simulation steps by the clock whenever a frame
  * runs, and a skipped frame's steps run in the next drawn one.
  *
+ * On a display faster than 60 Hz a page that cannot hold its rate draws every second (third) refresh instead of
+ * missing some (steady-rate.ts); a pinned cap is a measurement and is left as it is.
+ *
  * The quality level drawn may cap the frames too (its `frameRateCap`, the
  * host tells it): the lower of the game's cap and the level's paces them, so
  * a player on an integrated GPU's low level draws at its 30 whatever the
@@ -40,6 +43,7 @@
  */
 import { frameRateCapOf, type FrameRateCap } from '@thirdlight/project-model';
 
+import { SteadyRate } from './steady-rate';
 import type { BehaviorDisplay } from './types-behavior-world';
 
 /** A callback at most this share of the cap's interval early draws (and at most half a refresh early). */
@@ -76,9 +80,18 @@ export interface FramePacingStats {
   readonly skippedFrames: number;
   /** The display's refresh interval (ms; the estimate pacing uses; 0: not known yet). */
   readonly displayMs: number;
+  /** Refreshes a drawn frame is shown for because the page cannot hold more (absent: 1). */
+  readonly steadyEvery?: number;
   /** The last callbacks' intervals (ms): shortest, median and longest (absent: none yet). */
   readonly callbackMs?: { readonly least: number; readonly median: number; readonly most: number };
 }
+
+/** A callback this long after its frame time (ms) was held up by the draw before it. */
+const LATE_CALLBACK_MS = 2;
+/** A longer hold-up (ms) is a stall or a hidden page, not what drawing costs. */
+const MAX_HELD_MS = 100;
+/** How much of a longer hold-up each shorter one after it forgets. */
+const HELD_FORGET = 0.02;
 
 export class FramePacer {
   /** The game's cap (null: none). */
@@ -102,6 +115,10 @@ export class FramePacer {
   private idleAt = 0;
   private lastSkipped = false;
   private displayMs = 0;
+  private readonly steady = new SteadyRate();
+  /** How long a draw and the page's jobs behind it hold up the next callback (ms): the longest of late, forgotten over a few seconds. */
+  private heldMs = 0;
+  private drawnAt = Number.NEGATIVE_INFINITY;
 
   constructor(cap: FrameRateCap | null = null) {
     this.cap = cap;
@@ -143,6 +160,28 @@ export class FramePacer {
   /** The cap the frames are paced by now (a pinned one, else the lower of the game's and the level's). */
   get pacingCap(): FrameRateCap | null {
     return this.effective();
+  }
+
+  /** The page's own work in the frame just drawn (ms): whether a faster rate would hold. */
+  worked(ms: number): void {
+    this.held(ms);
+    this.steady.did(ms);
+  }
+
+  /** The time between drawn frames (ms) asked for now (0: every refresh). */
+  private interval(): number {
+    const cap = this.effective();
+    const capped = cap === null ? 0 : 1000 / cap;
+    const every = this.pin === undefined ? this.steady.every : 1;
+    return every > 1 ? Math.max(capped, every * this.displayMs) : capped;
+  }
+
+  /** A frame is drawn at `t`. */
+  private draws(t: number): true {
+    this.drawn += 1;
+    const cap = this.effective();
+    if (this.pin === undefined) this.steady.drew(t, this.displayMs, cap === null ? 0 : 1000 / cap);
+    return true;
   }
 
   /** The cap pacing follows now. */
@@ -188,22 +227,19 @@ export class FramePacer {
   /** The animation frame at `t` (ms): true to draw it, false to skip it (early for the cap). */
   frame(t: number): boolean {
     this.sampleDisplay(t);
-    const cap = this.effective();
-    const interval = cap === null ? 0 : 1000 / cap;
+    const interval = this.interval();
     this.lastSkipped = false;
-    if (cap === null || this.deltaCount < DISPLAY_MIN_SAMPLES || interval <= this.displayMs / DISPLAY_MATCH) {
+    if (interval === 0 || this.deltaCount < DISPLAY_MIN_SAMPLES || interval <= this.displayMs / DISPLAY_MATCH) {
       // Uncapped, the display's rate not known yet, or the display no faster than the cap: every frame draws
       // (the grid starts again when that changes).
       this.next = Number.NaN;
-      this.drawn += 1;
-      return true;
+      return this.draws(t);
     }
     const late = this.displayMs * LATE_SHARE;
     if (!Number.isFinite(this.next) || t >= this.next + late) {
       // The first capped frame, or a refresh late (a slow frame or a hitch): the grid starts here.
       this.next = t + interval;
-      this.drawn += 1;
-      return true;
+      return this.draws(t);
     }
     if (t < this.next - this.earlyMs(interval)) {
       this.skipped += 1;
@@ -211,8 +247,7 @@ export class FramePacer {
       return false;
     }
     this.next += interval;
-    this.drawn += 1;
-    return true;
+    return this.draws(t);
   }
 
   /**
@@ -222,9 +257,29 @@ export class FramePacer {
    * interval later.
    */
   drawsNext(t: number): boolean {
-    const cap = this.effective();
-    if (cap === null || !Number.isFinite(this.next)) return true;
-    return t + this.displayMs >= this.next - this.earlyMs(1000 / cap);
+    const interval = this.interval();
+    if (interval === 0 || !Number.isFinite(this.next)) return true;
+    return t + this.displayMs >= this.next - this.earlyMs(interval);
+  }
+
+  /**
+   * The frame time a worker's tick is to be sent for at the animation frame at `t` (null: none is due now): its own on
+   * the frame before a draw, and on a draw nothing `ticked` for. When the drawing begun now (`nowMs`) is expected to
+   * run past that frame before the next draw, the tick goes out ahead of the drawing, for that later frame's time: sent
+   * by a callback held up behind the drawing, its answer would miss the draw and the view stand still for a whole one.
+   */
+  ticksFor(t: number, nowMs: number, draws: boolean, ticked: boolean): number | null {
+    if (draws) this.drawnAt = nowMs;
+    else if (nowMs - t > LATE_CALLBACK_MS && nowMs - this.drawnAt < MAX_HELD_MS) this.held(nowMs - this.drawnAt);
+    if (this.drawsNext(t)) return draws || !ticked ? t : null;
+    if (!draws) return null;
+    if (!ticked) return t;
+    const before = this.next - this.displayMs;
+    return nowMs + this.heldMs > before ? before : null;
+  }
+
+  private held(ms: number): void {
+    this.heldMs = Math.max(ms, this.heldMs + (ms - this.heldMs) * HELD_FORGET);
   }
 
   /** How early a frame may come and still draw: half a refresh (the closest refresh to the grid), at most a quarter interval. */
@@ -240,6 +295,7 @@ export class FramePacer {
       drawnFrames: this.drawn,
       skippedFrames: this.skipped,
       displayMs: round3(this.displayMs),
+      ...(this.pin === undefined && this.steady.every > 1 ? { steadyEvery: this.steady.every } : {}),
       ...(this.deltaCount > 0 ? { callbackMs: this.callbackSpread() } : {}),
     };
   }
@@ -275,6 +331,13 @@ function lowerCap(a: FrameRateCap | null, b: FrameRateCap | null): FrameRateCap 
 export function pacedFrameRateCap(stats: Pick<FramePacingStats, 'frameRateCap' | 'pinned' | 'levelCap'>): FrameRateCap | null {
   if (stats.pinned !== undefined) return stats.pinned === 'none' ? null : stats.pinned;
   return lowerCap(stats.frameRateCap, stats.levelCap ?? null);
+}
+
+/** The time between drawn frames (ms) as they are paced now: the cap's, and never less than the refreshes each is shown for (null: not known yet). */
+export function pacedIntervalMs(stats: Pick<FramePacingStats, 'frameRateCap' | 'pinned' | 'levelCap' | 'displayMs' | 'steadyEvery'>): number | null {
+  const cap = pacedFrameRateCap(stats);
+  const ms = Math.max(cap === null ? 0 : 1000 / cap, stats.displayMs * (stats.steadyEvery ?? 1));
+  return ms > 0 ? ms : null;
 }
 
 /** The frame rate a frame's time is measured against when nothing caps it (and the display's rate is not known). */

@@ -337,11 +337,14 @@ export class PageProfile {
     this.gpu.cancel();
   }
 
-  /** The frame rate and tier the page draws at: the interval frames are judged by, and the slices the page's arbiter hands out. */
-  follow(frameRateCap: number | null, tier: FrameBudget['tier']): void {
+  /**
+   * The frame rate and tier the page draws at: the interval frames are judged by (`pacedMs`: as they are paced on this
+   * display; absent or null: the cap's, else the tier's), and the slices the page's arbiter hands out.
+   */
+  follow(frameRateCap: number | null, tier: FrameBudget['tier'], pacedMs: number | null = null): void {
     this.cap = frameRateCap;
     this.budget = FRAME_BUDGET_BY_TIER[tier];
-    this.intervalMs = frameRateCap !== null ? 1000 / frameRateCap : this.budget.intervalMs;
+    this.intervalMs = pacedMs ?? (frameRateCap !== null ? 1000 / frameRateCap : this.budget.intervalMs);
     frameArbiter.setInterval(this.intervalMs);
     frameArbiter.install(this.budget.slices);
   }

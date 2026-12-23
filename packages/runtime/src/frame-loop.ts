@@ -111,7 +111,10 @@ export class FrameLoop {
     if (this.floor.hidden) return; // the hidden rate's timer drives
     // A frame early for the frame-rate cap runs nothing: its steps run in the next drawn frame (game time is the clock's).
     const t = this.host.clock();
-    if (this.pacer.frame(typeof ts === 'number' ? ts : t * 1000)) this.host.runFrame(t);
+    if (this.pacer.frame(typeof ts === 'number' ? ts : t * 1000)) {
+      this.host.runFrame(t);
+      this.pacer.worked((this.host.clock() - t) * 1000);
+    }
     // The loop reschedules itself, so stop/dispose cancelling it leaves no duplicate loop.
     if (this.host.running() && !this.floor.hidden) this.rafId = globalThis.requestAnimationFrame(this.onFrame);
   };

@@ -53,6 +53,13 @@ export class PoolPlaces {
     room.base = -1;
   }
 
+  /** As much room again as is in use ({@link RangeAllocator.spare}). */
+  spare(): void {
+    this.copies.spare();
+    this.places.spare();
+    this.grown();
+  }
+
   /** Room made at once for what is about to be asked. */
   reserve(copies: number, places: number): void {
     this.copies.reserve(copies);

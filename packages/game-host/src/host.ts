@@ -47,9 +47,11 @@ import {
   createSimulationRegistry,
   instantiateRuntime,
   pacedFrameRateCap,
+  pacedIntervalMs,
   registerSimulationModule,
   type ActionSource,
   type CameraViewInfo,
+  type FramePacingStats,
   type SimulationModuleSpec,
   type GameplaySettings,
   type PhysicsPort3D,
@@ -185,6 +187,15 @@ function scenesObservation(rt: Runtime, preload: ScenePreloader | undefined): { 
       ...(ahead !== undefined && ahead.preloaded.length > 0 ? { preloaded: ahead.preloaded } : {}),
     },
   };
+}
+
+/** The cap the page's frames are drawn under and the time between them, of its pacing now (null: no runtime yet). */
+function pacingSources(pacing: () => FramePacingStats | null): { frameRateCap: () => number | null; pacedMs: () => number | null } {
+  const of = <T>(read: (s: FramePacingStats) => T) => (): T | null => {
+    const s = pacing();
+    return s === null ? null : read(s);
+  };
+  return { frameRateCap: of(pacedFrameRateCap), pacedMs: of(pacedIntervalMs) };
 }
 
 /**
@@ -532,7 +543,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     ...(config.textureStreaming !== undefined ? { textureStreaming: config.textureStreaming } : {}),
     ...(config.resources !== undefined ? { resources: config.resources } : {}),
     worker: config.runtimeFactory !== undefined,
-    frameRateCap: () => (runtime?.framePacing !== undefined ? pacedFrameRateCap(runtime.framePacing()) : null),
+    ...pacingSources(() => runtime?.framePacing?.() ?? null),
     audio: () => soundStateOf(config.audio.status()), // `ctx.stats.audio`: a title says "press any key" while locked
     published: (s) => {
       runtime?.setStats?.(s);

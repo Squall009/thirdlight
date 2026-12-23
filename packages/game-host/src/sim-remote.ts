@@ -160,6 +160,13 @@ interface CameraPoseScratch {
   letterbox: number;
 }
 
+/** A drawn answer: how long after its tick it reached the screen. */
+function countDraw(stats: { draws: number; drawSum: number; drawMax: number }, ms: number): void {
+  stats.draws += 1;
+  stats.drawSum += ms;
+  stats.drawMax = Math.max(stats.drawMax, ms);
+}
+
 /** Fills `out` from the frame's pose array at `o`. */
 function camPose(out: CameraPoseScratch, pose: readonly number[], o: number): void {
   for (let k = 0; k < 3; k += 1) out.position[k] = pose[o + k]!;
@@ -293,14 +300,14 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       if (a.tickAt !== null && undrawnSentAt === null) undrawnSentAt = a.tickAt;
     }
     // (2) The next tick, with this frame's input, unless the last one is still being computed. Under a cap
-    // only on the frame before a draw (its answer is that draw's: input a refresh old, one worker frame per
-    // draw), and on a draw no frame before it ticked for (irregular callbacks): game time never waits on it.
+    // one a draw, when the pacer says its answer makes that draw: game time never waits on it.
     let ticked = false;
-    if (pacer.drawsNext(t) || (draws && !tickedSinceDraw)) {
+    const due = pacer.ticksFor(t, startMs, draws, tickedSinceDraw);
+    if (due !== null) {
       if (inFlight === null) {
-        inFlight = { seq: sendTick(now), sentAt: performance.now() / 1000, tickAt: now, resolve: () => undefined, reject: () => undefined };
-        ticked = true;
-        tickedSinceDraw = true;
+        const tickAt = clock.at(due / 1000);
+        inFlight = { seq: sendTick(tickAt), sentAt: performance.now() / 1000, tickAt, resolve: () => undefined, reject: () => undefined };
+        ticked = tickedSinceDraw = true;
       } else stats.ticksSkipped += 1;
     }
     if (!draws) return;
@@ -308,9 +315,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     if (undrawnSentAt !== null) {
       const ms = (now - undrawnSentAt) * 1000;
       undrawnSentAt = null;
-      stats.draws += 1;
-      stats.drawSum += ms;
-      stats.drawMax = Math.max(stats.drawMax, ms);
+      countDraw(stats, ms);
     }
     // (3) Draw now, between the last two finished steps by the page's clock: nothing here waits for the worker.
     mirror.present(now);
@@ -323,6 +328,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     stats.blockedMs += held;
     stats.blockedMaxMs = Math.max(stats.blockedMaxMs, held);
     if (!disposed) onFrame?.();
+    pacer.worked(performance.now() - startMs);
     answerRelayWhenDrawn();
   };
 

@@ -54,6 +54,15 @@ export class RangeAllocator {
     this.release(from, grown - from);
   }
 
+  /** Room for as much again as is in use, where a growth costs nothing (behind a loading screen): what a walk then brings fits. */
+  spare(): void {
+    const grown = Math.min(this.limit, this.usedEnd() * 2);
+    if (!(grown > this.size)) return;
+    const from = this.size;
+    this.size = grown;
+    this.release(from, grown - from);
+  }
+
   release(start: number, n: number): void {
     const size = Math.max(1, Math.floor(n));
     let i = 0;
