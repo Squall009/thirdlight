@@ -228,3 +228,38 @@ export function copyTextureCubes(renderer: RegionTextureRenderer, from: THREE.Te
   for (const c of cubes) encoder.copyTextureToTexture({ texture: src, origin: { x: c.from.x, y: c.from.y, z: c.from.z } }, { texture: dst, origin: { x: c.to.x, y: c.to.y, z: c.to.z } }, size);
   device.queue.submit([encoder.finish()]);
 }
+
+/** What {@link takeGpuTexture} reads and writes of three's WebGPU backend: the record it keeps for a texture. */
+export interface TakeTextureRenderer extends LevelCopyRenderer {
+  readonly backend: Omit<LevelCopyRenderer['backend'], 'get'> & { has(object: object): boolean; get(object: object): { texture?: unknown; textureDescriptorGPU?: unknown; format?: unknown } };
+}
+
+/** Whether three holds a GPU texture for `t`. */
+export function isOnGpu(renderer: TakeTextureRenderer, t: THREE.Texture): boolean {
+  return renderer.backend.has(t) && renderer.backend.get(t).texture !== undefined;
+}
+
+/**
+ * Gives `texture` the GPU texture made for `next` (its size and levels too) and lets both the old one and `next` go:
+ * what draws with `texture` draws from the new one from the next frame, with nothing copied or sent. three makes a
+ * texture's storage once, so `texture` is let go (its bind groups with it) and made again one block large, and that
+ * stand-in is exchanged before anything binds it. WebGPU only; the caller gives `texture` its real image afterwards,
+ * with its source not ready (nothing on the CPU backs it).
+ */
+export function takeGpuTexture(renderer: TakeTextureRenderer, texture: THREE.CompressedArrayTexture, next: THREE.CompressedArrayTexture): void {
+  texture.dispatchEvent({ type: 'dispose' });
+  texture.source.dataReady = false;
+  texture.image = { width: 4, height: 4, depth: next.image.depth };
+  texture.mipmaps = [{ data: new Uint8Array(0), width: 4, height: 4 }] as unknown as THREE.CompressedTexture['mipmaps'];
+  texture.needsUpdate = true;
+  renderer.initTexture(texture);
+  const own = renderer.backend.get(texture);
+  const made = renderer.backend.get(next);
+  (own.texture as { destroy?(): void } | undefined)?.destroy?.();
+  own.texture = made.texture;
+  own.textureDescriptorGPU = made.textureDescriptorGPU;
+  own.format = made.format;
+  // Taken out of its record, the texture outlives `next`.
+  made.texture = undefined;
+  next.dispose();
+}

@@ -517,7 +517,7 @@ export class AdapterFrame {
     // measurement runs: a hidden pass's textures would be let go and read again, their uploads landing in the
     // measured frames.
     P.begin(FS.textures);
-    if (!p.gpuLoad.measuring) p.opts.textureStreamer?.update(p.scene, camera, h * renderer.getPixelRatio(), false, graph.parkedObjects());
+    if (!p.gpuLoad.measuring) p.opts.textureStreamer?.update(p.scene, camera, h * renderer.getPixelRatio(), false, graph.parkedObjects(), renderer);
     P.end(FS.textures);
     P.begin(FS.decals);
     this.decalsBeforeFrame(renderer);

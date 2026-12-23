@@ -5,10 +5,11 @@
  *
  * A texture streams when it has a mip chain to stream: a KTX2 (a KTX2 file,
  * or a PNG/JPEG with a KTX2 encode, which makes the chain) with levels
- * larger than the mip tail, not a texture array. The import setting
- * `streaming` on the asset's record turns it on or off; absent, it is on for
- * textures over {@link TEXTURE_STREAMING_DEFAULT_ABOVE_PX} on their longer
- * edge. A PNG, JPEG or WebP without a KTX2 encode never streams: it has no
+ * larger than the mip tail; a texture array streams a level of every layer at
+ * a time. The import setting `streaming` on the asset's record turns it on or
+ * off; absent, it is on for textures over {@link TEXTURE_STREAMING_DEFAULT_ABOVE_PX}
+ * on their longer edge, and for arrays whose layers together hold more texels
+ * than a square of that edge. A PNG, JPEG or WebP without a KTX2 encode never streams: it has no
  * stored mip chain to read level by level (the GPU makes its mips after
  * the whole image is uploaded).
  */
@@ -44,9 +45,9 @@ export const TEXTURE_BUDGET_MIN_MB = 1;
 /** The largest: more than any browser GPU process holds. */
 export const TEXTURE_BUDGET_MAX_MB = 65_536;
 
-/** Whether a texture version's facts allow streaming (a KTX2 plain texture with a chain past the tail). */
+/** Whether a texture version's facts allow streaming (a KTX2, plain or an array, with a chain past the tail). */
 export function textureHasStreamableChain(metrics: unknown): boolean {
-  if (!isPlainObject(metrics) || metrics['format'] !== 'ktx2' || metrics['layers'] !== undefined) return false;
+  if (!isPlainObject(metrics) || metrics['format'] !== 'ktx2') return false;
   const w = metrics['width'];
   const h = metrics['height'];
   const levels = metrics['levels'];
@@ -54,7 +55,7 @@ export function textureHasStreamableChain(metrics: unknown): boolean {
   return Math.max(w, h) > TEXTURE_STREAM_TAIL_PX;
 }
 
-/** A texture record's streaming as the game uses it: its own setting, else on above the default size. */
+/** A texture record's streaming as the game uses it: its own setting, else on above the default size (an array: all its layers' texels). */
 export function textureStreamingOf(record: { kind?: unknown; currentVersion?: unknown; versions?: readonly unknown[]; streaming?: unknown }): boolean {
   if (record.kind !== 'texture') return false;
   const versions = Array.isArray(record.versions) ? record.versions : [];
@@ -63,7 +64,9 @@ export function textureStreamingOf(record: { kind?: unknown; currentVersion?: un
   if (!textureHasStreamableChain(metrics)) return false;
   if (typeof record.streaming === 'boolean') return record.streaming;
   const m = metrics as Record<string, number>;
-  return Math.max(m['width']!, m['height']!) > TEXTURE_STREAMING_DEFAULT_ABOVE_PX;
+  if (Math.max(m['width']!, m['height']!) > TEXTURE_STREAMING_DEFAULT_ABOVE_PX) return true;
+  // An array is as heavy as its layers together, however small one of them is.
+  return m['layers'] !== undefined && m['width']! * m['height']! * m['layers'] > TEXTURE_STREAMING_DEFAULT_ABOVE_PX ** 2;
 }
 
 /** The record-level `streaming` setting: a boolean, textures only (absent: by size). */

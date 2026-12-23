@@ -252,9 +252,13 @@ the budget but are never dropped; the tails always stay.
 Streaming is an import setting of the texture (its `.tlasset`
 `importSettings.streaming`; the asset inspector's **stream mips**; MCP
 `setAssetOptions {assetId, streaming: true | false | null}`): on by default
-for textures over 1024 px. Only a KTX2 mip chain streams: a PNG or JPEG
-streams once it is imported with a KTX2 encoding (the encode makes the chain);
-texture arrays load whole. The build cuts each streamed KTX2 into parts by
+for textures over 1024 px, and for texture arrays whose layers together hold
+more texels than one 1024² texture. Only a KTX2 mip chain streams: a PNG or JPEG
+streams once it is imported with a KTX2 encoding (the encode makes the chain).
+A texture array streams as one: a level of every layer at a time, at the size
+the nearest object that samples it needs, so layers used in the same places
+belong in the same array. Its new level is filled in over several frames and
+drawn once whole, and the page keeps no copy of it in memory. The build cuts each streamed KTX2 into parts by
 mip level (in the import cache, keyed by the KTX2's digest), and Play and the
 export ship the parts instead of the whole file; each part is its own
 digest-addressed file, verified by the page and cached by the browser like

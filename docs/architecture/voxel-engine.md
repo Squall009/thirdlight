@@ -1272,7 +1272,8 @@ One build is begun at a time (`precompile-turns.ts`: three keeps one build state
 changed between two steps begins again under the key it has now; a draw that throws lets its program and render object go,
 so the next frame builds them anew. Model files are parsed and digested in the mesh worker (`model-file-worker.ts`). The
 occlusion pools hold copies and places apart (`pool-places.ts`), and a pool that grows is copied on the GPU, not sent
-again (`storage-growth.ts`). Fog's march and the underwater view are built into the post stack while their gas or liquid
+again (`storage-growth.ts`). A streamed texture array changes levels the same way (`texture-array-stage.ts`): the larger array is
+filled beside the drawn one over frames, then exchanged for it, and only its mip tail stays on the CPU. Fog's march and the underwater view are built into the post stack while their gas or liquid
 is in the world and rest, drawing nothing, until a view is in it. A precompile draws no shadow pass, so held draws' shadow programs (a
 world's shadow stand-ins; an arriving instance set's casting draws, one a shadow key: `shadowKeyOf`) are built by a real
 pass of the key light's two shadow maps over them alone into a one-texel stand-in of each map's target

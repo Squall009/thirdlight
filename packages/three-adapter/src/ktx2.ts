@@ -113,13 +113,18 @@ export function uploadableKtx2Texture(texture: Texture): Texture {
   return d;
 }
 
-/** Decode a KTX2 texture asset's bytes (the base set by `setKtx2DecoderBase`). */
-export function decodeKtx2(bytes: ArrayBuffer | Uint8Array): Promise<CompressedTexture | DataTexture> {
+/**
+ * Decode a KTX2 texture asset's bytes (the base set by `setKtx2DecoderBase`). `give`: the bytes are the caller's to
+ * give away (a whole buffer nothing reads again), so they go to the worker without a copy: a level of an array of
+ * many layers is tens of megabytes.
+ */
+export function decodeKtx2(bytes: ArrayBuffer | Uint8Array, give = false): Promise<CompressedTexture | DataTexture> {
   if (base === null) return Promise.reject(new Error('a KTX2 texture needs the Basis transcoder, and this page names no decoder path'));
   const loader = sharedKtx2Loader(base);
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   // A fresh buffer: the loader hands it to a worker (transferred) and caches tasks by buffer.
-  const buffer = view.slice().buffer;
+  const whole = give && view.byteLength === view.buffer.byteLength && view.buffer instanceof ArrayBuffer;
+  const buffer = whole ? (view.buffer as ArrayBuffer) : view.slice().buffer;
   return new Promise((resolve, reject) => {
     void loader.parse(buffer, (t: CompressedTexture | DataTexture) => resolve(t), (e: unknown) => reject(e instanceof Error ? e : new Error(String(e))));
   });
