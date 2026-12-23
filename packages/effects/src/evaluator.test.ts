@@ -449,7 +449,8 @@ describe('output maths', () => {
     expect(flipbookFrame(f, 1, 1)).toBe(7);
     expect(flipbookFrame({ ...f, flipbook: 'fps' }, 1, 10)).toBe(4); // 12 frames in 1 s, 8 frames
     expect(flipbookFrame({ ...f, flipbook: 'none' }, 1, 10)).toBe(0);
-    expect(flipbookRect(f, 5)).toEqual([0.25, 0, 0.5, 0.5]);
+    expect(flipbookRect(f, 5)).toEqual([0.25, 0.5, 0.5, 1]);
+    expect(flipbookRect(f, 0)).toEqual([0, 0, 0.25, 0.5]);
   });
 
   it('billboard axes face the camera, follow the velocity or turn around an axis', () => {

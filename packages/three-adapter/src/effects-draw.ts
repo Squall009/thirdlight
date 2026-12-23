@@ -313,8 +313,10 @@ function billboardNodes(o: BillboardShape, texture: THREE.Texture): EffectDrawNo
   const q = vec2(corner.x.mul(c).sub(corner.y.mul(s)), corner.x.mul(s).add(corner.y.mul(c))).mul(d.sizeRot.x);
   const position = withParticleMotion(center, velW, (at) => at.add(right.mul(q.x)).add(up.mul(q.y)));
   const normal = o.lit ? TSL.normalize(TSL.cameraViewMatrix.mul(vec4(TSL.cross(right, up), 0)).xyz) : null;
+  // A texture's first row is its picture's top (images and compressed files alike, none is flipped at the upload), and a plane's v runs up.
+  const down = vec2(TSL.uv().x, float(1).sub(TSL.uv().y));
   // Flipbook frame (over the life or at a frame rate) → the UV rectangle (frames left→right, top→bottom).
-  let uvNode: N = TSL.uv();
+  let uvNode: N = down;
   if (o.flipbook !== 'none') {
     const book = drawValue(new THREE.Vector3(1, 1, 0), (v) => v.flipbook);
     const cols = book.x;
@@ -325,7 +327,7 @@ function billboardNodes(o: BillboardShape, texture: THREE.Texture): EffectDrawNo
     const frame = o.flipbook === 'overLife' ? TSL.min(frames.sub(1), TSL.floor(TSL.clamp(select(life.greaterThan(0), age.div(life), float(1)), 0, 1).mul(frames))) : TSL.mod(TSL.floor(TSL.max(age, 0).mul(book.z)), frames);
     const col = TSL.mod(frame, cols);
     const row = TSL.mod(TSL.floor(frame.div(cols)), rows);
-    uvNode = vec2(col.div(cols), float(1).sub(row.add(1).div(rows))).add(TSL.uv().div(vec2(cols, rows)));
+    uvNode = vec2(col.div(cols), row.div(rows)).add(down.div(vec2(cols, rows)));
   }
   const vColor = varying(d.color);
   const bank = new GraphBank();

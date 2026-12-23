@@ -24,13 +24,13 @@ export function flipbookFrame(fields: Readonly<Record<string, GraphValue>>, age:
   }
 }
 
-/** The UV rectangle [u0, v0, u1, v1] of a frame (frames read left to right, top to bottom). */
+/** The UV rectangle [u0, v0, u1, v1] of a frame (frames read left to right, top to bottom; v 0 is the picture's top row). */
 export function flipbookRect(fields: Readonly<Record<string, GraphValue>>, frame: number): [number, number, number, number] {
   const cols = Math.max(1, Math.round(Number(fields['columns'] ?? 1)));
   const rows = Math.max(1, Math.round(Number(fields['rows'] ?? 1)));
   const c = frame % cols;
   const r = Math.floor(frame / cols) % rows;
-  return [c / cols, 1 - (r + 1) / rows, (c + 1) / cols, 1 - r / rows];
+  return [c / cols, r / rows, (c + 1) / cols, (r + 1) / rows];
 }
 
 /**
