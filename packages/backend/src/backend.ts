@@ -33,6 +33,7 @@ import type { VoxelSeamProblemChecker } from './voxel-seam-problems';
 import { createWsChannel } from './ws-channel';
 import { makeApiRouter } from './api-router';
 import { makeLibraryRoutes } from './library-routes';
+import { makeSkillRefresh } from './skill-refresh';
 import { makeProjectRoutes } from './project-routes';
 import { createExternalEdits } from './external-edits';
 import { makeDecalAtlasRoutes } from './decal-atlas';
@@ -279,7 +280,7 @@ export function createBackend(
     onApplied: (...args) => notifyMutationApplied(...args),
     // A full check is when a Play build is made ahead (the Play routes are made below).
     onChecked: (projectId) => {
-      missingFiles.refresh(projectId);
+      checks.missingFiles.refresh(projectId);
       warmPlay?.(projectId);
     },
   });
@@ -323,8 +324,7 @@ export function createBackend(
   // Structure objects through the commands (made below, with the voxel worlds and the undo line).
   let structureCommands: StructureCommands | undefined;
   const checks = createProjectChecks({ service, recordProblem, withdrawProblem: problemLog.withdraw, logStartup, closed: () => closed, textureEncoder, heightChecks, assetFiles, structuresDue: (projectId) => structureCommands?.outdated(projectId).length ?? 0, splinesDue: (projectId) => structureCommands?.staleSplines(projectId) ?? Promise.resolve([]) });
-  const { missingFiles } = checks;
-  const missingFilesRoute = makeMissingFilesRoute({ missingFiles, requireAuth, sendJson, sendError });
+  const missingFilesRoute = makeMissingFilesRoute({ missingFiles: checks.missingFiles, requireAuth, sendJson, sendError });
   const heightAlphaRoute = makeHeightAlphaRoute({ problems: checks.heightProblems, requireAuth, sendJson, sendError });
   // The editor's decal atlas: the pages the build plans, composed on request (decal-atlas.ts).
   const decalAtlasRoute = makeDecalAtlasRoutes({ service, port: textureSlots, requireAuth, sendJson, sendError });
@@ -438,9 +438,10 @@ export function createBackend(
       for (const m of results) if (m.ok && !m.duplicated) notifyMutationApplied(projectId, m.requestId, m.revision, (typeof origin === 'object' && origin !== null && !Array.isArray(origin) ? origin : null) as OriginDoc | null, m.change, (m as { sceneId?: string }).sceneId);
     } });
   const { serveEditorPage, dispatchPreview } = makePreviewRoutes({ config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile: (projectId, file) => service.openBlobFile(projectId, file), onFileChanged, voxels: voxels.reads });
-  const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, folderImport, textures, voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, onOwnerLost: (sessionId: string, detail?: string) => plays.onOwnerDisconnected(sessionId, detail) });
+  const refreshSkill = makeSkillRefresh({ engineRoot: config.engineRoot, service, log: logStartup });
+  const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, folderImport, textures, voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, refreshSkill: refreshSkill.project, onOwnerLost: (sessionId: string, detail?: string) => plays.onOwnerDisconnected(sessionId, detail) });
   const library = makeLibraryRoutes({ service, requireAuth });
-  const project = makeProjectRoutes({ config, service, sessions, problems: problemLog, checks, packs, requireAuth, authorized: auth.authorized, engine: async () => ({ ...engineInfo(), manual: await manualSummary(manual) }) });
+  const project = makeProjectRoutes({ config, service, sessions, problems: problemLog, checks, packs, requireAuth, authorized: auth.authorized, refreshSkill: refreshSkill.folder, engine: async () => ({ ...engineInfo(), manual: await manualSummary(manual) }) });
 
   const dispatch = makeApiRouter({
     originRejected,

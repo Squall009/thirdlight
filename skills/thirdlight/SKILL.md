@@ -213,10 +213,12 @@ it before your first build script and when something "does nothing".
 
 ## 11. This skill
 
-`tools/project.mjs` in the engine installs this folder into
-`.claude/skills/thirdlight/` (also on `create`) and its `check` warns when
-it is older than the engine; the MCP server says so too, in the first
-answer of a session. Tell the owner then, and update it with their word.
-Do not edit it here (an update would refuse until forced); keep project
-notes in the game's own `CLAUDE.md`.
+The engine keeps this folder (`.claude/skills/thirdlight/`) current: opening
+the project with a newer engine, in the editor or from an agent, replaces an
+unedited copy. The first answer of a session says when that just happened:
+read this skill again then. `tl_docs` always answers from the running engine.
+Do not edit it here: an edited copy is no longer updated, and the MCP server
+says so (tell the owner; `tools/project.mjs skill <folder> --force` in the
+engine replaces it, with their word). Keep project notes in the game's own
+`CLAUDE.md`.
 How it is installed: `getting-started/agents`.

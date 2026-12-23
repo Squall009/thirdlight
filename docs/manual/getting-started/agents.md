@@ -48,24 +48,26 @@ digest, such as `0.1.0+3fa2c1d9e0ab`, so the stamp changes whenever the
 skill does) and keeps a record of every file it wrote
 (`.thirdlight-skill.json` beside them).
 
-- The MCP server says so by itself: the first answer of a session ends with
-  a note when the project's copy is missing, was edited or is not the one
-  this engine ships. It changes nothing.
+- Opening the project brings it up to date by itself: in the editor, or when
+  an agent starts in the game's folder. A copy an older engine installed and
+  nobody edited is replaced by the one this engine ships, and the agent's
+  first answer says so. Commit the change with the game's next one.
+- A copy someone edited, or a folder without one, is left as it is. The MCP
+  server says so at the end of the first answer of a session.
 - `node tools/project.mjs check <folder>` warns when the folder has no
-  skill, when the installed copy differs from the one this engine ships, when
-  its stamp differs from the skill of the engine the project is pinned to
-  (read from the pinned commit; without that commit in the checkout, from
-  the pinned version), and when someone edited it.
+  skill, when the installed copy differs from the one this engine ships, and
+  when someone edited it.
 - The install writes only inside `.claude/skills/thirdlight/` and refuses
   (changing nothing, `--force` included) when a folder or file on that path
   is a symbolic link; a name in the record that points outside the folder is
   ignored.
-- `node tools/project.mjs skill <folder>` installs or updates it. It never
+- `node tools/project.mjs skill <folder>` installs or updates it by hand. It never
   overwrites a copy you edited: it names the edited files and changes
   nothing. `--force` replaces it with the engine's. Keep your own notes for
   agents in the game's `CLAUDE.md` instead, so updates stay automatic.
 - After an engine upgrade: rebuild and restart the backend (so `tl_docs`
-  matches it), `check --repin` once you have checked the game, and `skill`.
+  matches it), then `check --repin` once you have checked the game. The skill
+  follows when the project is next opened.
 
 A project in the data root has no game folder: set `THIRDLIGHT_PROJECT_ID`
 for the MCP server and run `project.mjs skill` on the folder the agent works

@@ -13,7 +13,7 @@ import { readMarker, type WorkspaceService } from '@thirdlight/workspace';
 
 import type { BackendConfig } from './config';
 import { comparePin, engineIdentity } from './engine';
-import { skillStatus } from './skill-install.mjs';
+import type { SkillRefresh } from './skill-refresh';
 import { DESKTOP_BUILD_DIR, listDesktopBuilds, parseDesktopBuildName } from './desktop/prune';
 import { isExportDirOf, listExports, zipDirectory } from './exports';
 import { methodNotAllowed, readBody, sendError, sendJson } from './http';
@@ -35,6 +35,8 @@ export interface ProjectRoutesDeps {
   readonly requireAuth: (req: IncomingMessage, projectId: string, adminOnly: boolean) => SessionError | null;
   /** Whether the request carries any valid credential. */
   readonly authorized: (req: IncomingMessage) => boolean;
+  /** Brings an older engine's copy of the agent skill in a folder up to date and says how the copy stands. */
+  readonly refreshSkill: SkillRefresh['folder'];
   /** The engine this process runs, with its manual's summary. */
   readonly engine: () => Promise<Record<string, unknown>>;
 }
@@ -121,24 +123,14 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
     sendJson(res, 200, { ok: true, projects, total: owner ? scan.total : projects.length, truncated: owner && scan.truncated });
   };
 
-  /** The state of a folder's agent skill, left out where it cannot be read (it never fails the resolve). */
-  const skillOf = (folder: string): { skill?: { state: string; modified: string[] } } => {
-    if (config.engineRoot === undefined) return {};
-    try {
-      const { state, modified } = skillStatus(config.engineRoot, folder);
-      return { skill: { state, modified } };
-    } catch {
-      return {};
-    }
-  };
-
   /**
    * GET /api/v1/projects/resolve?path=<absolute server path> — which folder
    * project a path belongs to. A project-scoped token (an MCP harness started
    * in its game folder) learns only that a path is in its own project:
    * anything else is refused without the reason, so the token cannot probe
-   * the server's folders. `skill` says how the folder's copy of the agent
-   * skill stands against this engine's: the harness cannot read either.
+   * the server's folders. An agent starts here, so an older engine's
+   * copy of the agent skill is brought up to date (`skill-refresh.ts`);
+   * `skill` says how the copy stands, which the harness cannot read itself.
    */
   const resolveRoute = (req: IncomingMessage, res: ServerResponse, query: Query): void => {
     if (!openGet(req, res)) return;
@@ -148,7 +140,8 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
       return;
     }
     if (r.ok) {
-      sendJson(res, 200, { ok: true, projectId: r.projectId, folder: r.folder, ...skillOf(r.folder) });
+      const skill = deps.refreshSkill(r.folder);
+      sendJson(res, 200, { ok: true, projectId: r.projectId, folder: r.folder, ...(skill !== null ? { skill } : {}) });
       return;
     }
     sendJson(res, 404, {

@@ -10,8 +10,9 @@
  * - `project.mjs skill` installs and updates it, refuses to overwrite a local
  *   edit without --force, and `check` warns about a missing, edited or older
  *   copy;
- * - the MCP server tells an agent once a session when its folder's copy is
- *   missing, edited or older;
+ * - opening a project (an editor session, an agent's harness) replaces an older
+ *   engine's untouched copy; an edited or missing one is left alone, and the MCP
+ *   server says so once a session;
  * - creating a folder project installs it, through the backend (the editor's
  *   path) and through `project.mjs create`;
  * - the install never writes or deletes outside the skill folder: names in a
@@ -21,7 +22,8 @@
  * Everything runs on scratch folders on the real filesystem; the tool runs as
  * the user runs it, in its own process.
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -37,8 +39,8 @@ import { createMcpServer } from '../packages/mcp-adapter/src/server';
 import { MUTATION_OPS } from '../packages/commands/src/validate-request';
 import { loadManual } from '../packages/backend/src/docs';
 import { SKILL_INSTALL_DIR, SKILL_RECORD, SKILL_SOURCE_DIR, engineSkill, skillOfFiles, skillStamp } from '../packages/backend/src/skill-install.mjs';
-import { api, startBackend } from '../packages/backend/src/test-helpers';
-import { engineIdentity, skillStampAt } from './project.mjs';
+import { api, mkSessionId, startBackend } from '../packages/backend/src/test-helpers';
+import { engineIdentity } from './project.mjs';
 
 const ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
 const TOOL = join(ROOT, 'tools', 'project.mjs');
@@ -54,8 +56,6 @@ const REF_TOPIC = /^(?:op|component|ctx|content|node|limit|tool|type|script-type
 const text = (name) => readFileSync(join(SKILL_DIR, name), 'utf8');
 /** A file as the install writes it (SKILL.md carries the stamp). */
 const installedText = (name) => engineSkill(ROOT).files.get(name).toString('utf8');
-/** Whether the skill in this checkout is the one its HEAD commit holds. */
-const skillCommitted = () => spawnSync('git', ['-C', ROOT, 'diff', '--quiet', 'HEAD', '--', SKILL_SOURCE_DIR]).status === 0 && spawnSync('git', ['-C', ROOT, 'ls-files', '--others', '--exclude-standard', '--', SKILL_SOURCE_DIR], { encoding: 'utf8' }).stdout === '';
 const codeSpans = (t) => [...t.matchAll(/`([^`\n]+)`/g)].map((m) => m[1].trim());
 
 function run(args, opts = {}) {
@@ -177,14 +177,12 @@ describe('project.mjs skill and check', () => {
     const oldMain = text('SKILL.md').replace(/thirdlight-engine: "[^"]+"/, 'thirdlight-engine: "0.0.1"');
     writeFileSync(join(installed, 'SKILL.md'), oldMain);
     writeFileSync(join(installed, 'retired.md'), 'gone in the newer skill\n');
-    const { createHash } = await import('node:crypto');
     const sha = (s) => createHash('sha256').update(s).digest('hex');
     writeFileSync(join(installed, SKILL_RECORD), JSON.stringify({ skill: 'thirdlight', stamp: '0.0.1', digest: 'old', files: { 'SKILL.md': sha(oldMain), 'retired.md': sha('gone in the newer skill\n') } }));
 
     let r = await run(['check', game]);
     expect(r.status).toBe(0);
     expect(r.stderr).toContain('installed for engine 0.0.1');
-    expect(r.stderr).toContain(`stamped for engine 0.0.1, the project is pinned to ${engineIdentity(ROOT).version}`);
 
     r = await run(['skill', game]);
     expect(r.status).toBe(0);
@@ -193,33 +191,6 @@ describe('project.mjs skill and check', () => {
     expect(readFileSync(join(installed, 'SKILL.md'), 'utf8')).toBe(installedText('SKILL.md'));
     r = await run(['check', game]);
     expect(r.stderr).not.toContain('warning');
-  });
-});
-
-describe('the stamp against the pinned engine', () => {
-  it('check compares the installed stamp with the skill of the pinned commit, else with the pinned version', async () => {
-    const game = join(scratch, 'pinned');
-    mkdirSync(game);
-    const version = engineIdentity(ROOT).version;
-    const pinTo = (commit) => writeFileSync(join(game, 'thirdlight.json'), `${JSON.stringify({ thirdlightProject: 1, projectId: 'scratch', name: 'Scratch', projectDir: 'thirdlight', engine: { version, ...(commit !== undefined ? { commit } : {}) } }, null, 2)}\n`);
-    pinTo(undefined);
-    expect((await run(['skill', game])).status).toBe(0);
-    // The oldest commit with a skill ships another one than this checkout: its stamp is named.
-    const commits = spawnSync('git', ['-C', ROOT, 'log', '--format=%H', '--', SKILL_SOURCE_DIR], { encoding: 'utf8' }).stdout.trim().split('\n').filter((c) => c !== '');
-    const oldest = commits.at(-1);
-    expect(oldest).toBeDefined();
-    const oldStamp = skillStampAt(ROOT, oldest);
-    expect(oldStamp).toMatch(/^\d+\.\d+\.\d+\+[0-9a-f]{12}$/);
-    expect(oldStamp).not.toBe(engineSkill(ROOT).stamp);
-    pinTo(oldest);
-    let r = await run(['check', game]);
-    expect(r.status).toBe(0);
-    expect(r.stderr).toContain(`the engine the project is pinned to (commit ${oldest.slice(0, 12)}) ships ${oldStamp}`);
-    // A commit this checkout does not have: the version decides (the same version: no warning).
-    pinTo('0123456789abcdef0123456789abcdef01234567');
-    expect(skillStampAt(ROOT, '0123456789abcdef0123456789abcdef01234567')).toBeNull();
-    r = await run(['check', game]);
-    expect(r.stderr).not.toContain('pinned');
   });
 });
 
@@ -294,17 +265,15 @@ describe('creating a folder project installs the skill', () => {
       expect(readFileSync(join(viaTool, SKILL_INSTALL_DIR, 'SKILL.md'), 'utf8')).toBe(installedText('SKILL.md'));
       const check = await run(['check', viaTool]);
       expect(check.status).toBe(0);
-      // The project is pinned to this checkout's commit: its skill is the one installed unless the skill has
-      // uncommitted changes, which check names (the installed copy is not the pinned engine's).
-      expect(check.stderr).toEqual(skillCommitted() ? '' : expect.stringContaining('the engine the project is pinned to'));
+      expect(check.stderr).toBe('');
     } finally {
       await tb.teardown();
     }
   });
 });
 
-describe('the MCP server names a stale copy', () => {
-  it('once a session, after the answer: nothing for a current copy, else what is wrong and how to update', async () => {
+describe('opening a project keeps its skill current', () => {
+  it('replaces an older copy, leaves an edited or missing one, and tells the agent once a session', async () => {
     const tb = await startBackend({ engineRoot: ROOT });
     const closers = [];
     try {
@@ -335,17 +304,32 @@ describe('the MCP server names a stale copy', () => {
       writeFileSync(join(installed, 'traps.md'), 'my own notes\n');
       expect(await session()).toEqual([[expect.stringMatching(/was edited \(traps\.md\)/)], []]);
 
-      // An older engine's copy: installed unchanged, another digest.
-      expect((await run(['skill', folder, '--force'])).status).toBe(0);
-      const record = JSON.parse(readFileSync(join(installed, SKILL_RECORD), 'utf8'));
-      writeFileSync(join(installed, SKILL_RECORD), JSON.stringify({ ...record, digest: 'old' }));
-      const [[older], second] = await session();
-      expect(older).toContain('is not the one this engine ships');
-      expect(older).toContain(`node tools/project.mjs skill ${folder}`);
-      expect(second).toEqual([]);
+      // An older engine's copy, untouched since: opening the project brings it up to date, a file it dropped goes.
+      const older = () => {
+        const oldMain = text('SKILL.md').replace(/thirdlight-engine: "[^"]+"/, 'thirdlight-engine: "0.0.1"');
+        const old = { 'SKILL.md': oldMain, 'retired.md': 'gone\n' };
+        rmSync(installed, { recursive: true });
+        mkdirSync(installed, { recursive: true });
+        for (const [f, t] of Object.entries(old)) writeFileSync(join(installed, f), t);
+        writeFileSync(join(installed, SKILL_RECORD), JSON.stringify({ skill: 'thirdlight', stamp: '0.0.1', digest: 'old', files: Object.fromEntries(Object.entries(old).map(([f, t]) => [f, createHash('sha256').update(t).digest('hex')])) }));
+      };
+      const current = () => {
+        for (const f of SKILL_FILES) expect(readFileSync(join(installed, f), 'utf8')).toBe(installedText(f));
+        expect(existsSync(join(installed, 'retired.md'))).toBe(false);
+      };
+      older();
+      expect(await session()).toEqual([[expect.stringContaining('was just updated')], []]);
+      current();
+      expect(await session()).toEqual([[], []]);
+      // The editor opening the project does the same.
+      older();
+      const opened = await api(`${tb.authUrl}/api/v1/sessions`, { body: { projectId: 'told', sessionId: mkSessionId() }, token: tb.adminToken });
+      expect(opened.status, JSON.stringify(opened.json)).toBeLessThan(300);
+      current();
 
       rmSync(installed, { recursive: true });
       expect(await session()).toEqual([[expect.stringContaining('has no Thirdlight agent skill')], []]);
+      expect(existsSync(installed)).toBe(false);
     } finally {
       for (const c of closers) await c();
       await tb.teardown();

@@ -186,8 +186,9 @@ it runs; `tl_inspect target="engine"` shows `manual.dir` and the build.
 
 **The skill.** A folder project created by `tools/project.mjs create` or the
 picker gets the engine's Claude Code skill in `.claude/skills/thirdlight/`
-(`tools/project.mjs skill <folder>` for an existing one; `check` warns when it
-is missing or stale). Setting up a game folder for an agent, step by step:
+(`tools/project.mjs skill <folder>` for an existing one). Opening the project,
+in the editor or with an agent, replaces an older engine's copy; one that was
+edited or is missing is left alone and reported (`check` reports it too). Setting up a game folder for an agent, step by step:
 [Working with an AI agent](manual/getting-started/agents.md).
 
 ### The headless editor
@@ -248,7 +249,7 @@ git pull
 NODE_ENV=development npm ci --include=dev
 npm start -- --build
 node tools/project.mjs check ~/projects/<game>    # per folder project; --repin once verified
-node tools/project.mjs skill ~/projects/<game>    # update its agent skill (refuses a locally edited copy)
+node tools/project.mjs skill ~/projects/<game>    # install its agent skill, or replace an edited copy (--force)
 ```
 
 Projects in an older layout are upgraded the first time they are opened

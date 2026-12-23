@@ -160,6 +160,8 @@ export function watchedOf(core: Core, s: ProjectSession): WatchedAssets | null {
   }
   const skipped = new Set([
     realDir(s.thirdlightDir),
+    // Watched directory by directory, where an asset's bytes are (watched-assets.ts).
+    realDir(cache),
     join(dir, 'cache', 'records'),
     join(dir, 'cache', 'voxel-flat'),
     join(dir, 'cache', 'voxel-far'),

@@ -16,6 +16,12 @@
  * file is under (a folder renamed, removed or replaced; a symlink changed) is
  * not followed file by file: it too makes the next check a full one.
  *
+ * The import cache is not watched as a whole: it holds several folders an
+ * asset (levels, bricks, stamps, thumbnails), tens of thousands in a large
+ * project, and only the ones a converted asset's bytes are in are trusted.
+ * Each of those is watched from the moment an entry names it, and given up at
+ * its first event, with everything known about it.
+ *
  * What a watch cannot see is still caught when the file is sent: Play hashes
  * every file while it serves it and refuses one whose bytes changed.
  */
@@ -64,6 +70,8 @@ export class WatchedAssets {
   private readonly entries = new Map<string, Indexed>();
   /** Real paths (files, sidecars, import-cache entries) → the assets they belong to. */
   private readonly byPath = new Map<string, Set<string>>();
+  /** Import-cache directories watched one by one → the entries in them that are relied on. */
+  private readonly cacheDirs = new Map<string, Set<string>>();
   /** Every directory an indexed file is under, by its real and its written path (a change there is structural). */
   private readonly dirs = new Set<string>();
   /** Real paths checked since the baseline with no event on them since. */
@@ -95,6 +103,16 @@ export class WatchedAssets {
   }
 
   private onChange(path: string): void {
+    const cached = this.cacheDirs.get(dirname(path));
+    if (cached !== undefined) {
+      // The directory itself may be gone, and a watch does not outlive it: the next look at these assets starts a new one.
+      this.cacheDirs.delete(dirname(path));
+      this.watch.unwatchDir(dirname(path));
+      for (const p of cached) {
+        this.verified.delete(p);
+        for (const id of this.byPath.get(p) ?? []) this.changed.add(id);
+      }
+    }
     this.verified.delete(path);
     const owners = this.byPath.get(path) ?? this.byPath.get(fileOfSidecar(path) ?? '');
     if (owners !== undefined) {
@@ -118,6 +136,7 @@ export class WatchedAssets {
     this.entries.clear();
     this.byPath.clear();
     this.dirs.clear();
+    for (const paths of this.cacheDirs.values()) paths.clear();
     this.verified.clear();
     this.changed.clear();
     this.structural = null;
@@ -149,7 +168,8 @@ export class WatchedAssets {
       this.own(p, assetId);
       for (let d = dirname(p); d.length > 1 && !this.dirs.has(d); d = dirname(d)) this.dirs.add(d);
     }
-    if (paths.imported !== null) this.own(paths.imported, assetId);
+    // An entry that is not there cannot be watched for: the asset is visited again until it is.
+    if (paths.imported !== null && this.watchCached(paths.imported, assetId) === 'absent') this.changed.add(assetId);
     if (found !== null && paths.real !== null) this.verified.add(paths.real);
   }
 
@@ -158,8 +178,20 @@ export class WatchedAssets {
     const e = this.entries.get(assetId);
     if (e === undefined || !this.trusted() || this.changed.has(assetId)) return;
     e.imported = { real, digest };
-    this.own(real, assetId);
-    this.verified.add(real);
+    // Found before its directory was watched: a change in between would go unseen, so the next look trusts it.
+    if (this.watchCached(real, assetId) === 'watched') this.verified.add(real);
+  }
+
+  /** Follow one import-cache entry's directory. */
+  private watchCached(path: string, assetId: string): 'added' | 'watched' | 'absent' {
+    this.own(path, assetId);
+    const dir = dirname(path);
+    const state = this.watch.watchDir(dir);
+    if (state === 'absent') return state;
+    let paths = this.cacheDirs.get(dir);
+    if (paths === undefined) this.cacheDirs.set(dir, (paths = new Set()));
+    paths.add(path);
+    return state;
   }
 
   private own(path: string, assetId: string): void {

@@ -89,6 +89,22 @@ export class FolderWatch {
     );
   }
 
+  /**
+   * Watch one directory the walk skips (without what is under it): `added`
+   * when it is watched from now on, `watched` when it was already, `absent`
+   * when it is not there.
+   */
+  watchDir(dir: string): 'added' | 'watched' | 'absent' {
+    if (this.mode === 'recursive' || this.watchers.has(dir)) return 'watched';
+    if (this.mode === 'directories') this.add(dir, false);
+    return this.watchers.has(dir) ? 'added' : 'absent';
+  }
+
+  /** Give up a directory watched with {@link watchDir}. */
+  unwatchDir(dir: string): void {
+    if (this.mode === 'directories') this.closeSubtree(dir);
+  }
+
   /** How many directories (or trees) are watched. */
   get watchCount(): number {
     return this.watchers.size;
@@ -223,6 +239,7 @@ export class FolderWatch {
     }
     const path = join(dir, name.toString());
     this.opts.onChange(path);
+    if (!this.watchers.has(dir) && this.mode === 'directories') return;
     if (this.mode === 'directories' && !this.opts.skip(path) && !this.pendingFollow.has(path)) void this.follow(path);
   }
 

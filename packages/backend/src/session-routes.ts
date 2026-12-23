@@ -1,3 +1,4 @@
+import type { SkillRefresh } from './skill-refresh';
 import type { FolderImport, FolderImportReport } from './folder-import';
 import type { TextureExtraction, TextureExtractionReport } from './model-textures';
 import type { HeadlessEditors } from './headless';
@@ -41,6 +42,8 @@ export interface SessionRoutesContext {
   readonly voxelApplied?: (projectId: string, r: VoxelCommandApplied, origin: unknown) => void;
   /** The backend's headless editors (the owner's browser evicts them). */
   readonly headless: HeadlessEditors;
+  /** Brings an older engine's copy of the agent skill in the project's folder up to date. */
+  readonly refreshSkill: SkillRefresh['project'];
   /** The owner of a play went away (its play is stopped after the grace period). */
   readonly onOwnerLost: (sessionId: string, detail?: string) => void;
 }
@@ -95,16 +98,11 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
     }
     const est = sessions.establish(projectId, sessionId, clientInfo, newConnId(), nowMs());
     if (est.result === 'conflict') {
-      sendError(
-        res,
-        sessionError('session_conflict', 'conflict', 'an active authoring session already exists for this project', {
-          activeSessionId: est.activeSessionId,
-          lastActivityAt: est.lastActivityAt,
-        }),
-        409,
-      );
+      const active = { activeSessionId: est.activeSessionId, lastActivityAt: est.lastActivityAt };
+      sendError(res, sessionError('session_conflict', 'conflict', 'an active authoring session already exists for this project', active), 409);
       return;
     }
+    ctx.refreshSkill(projectId);
     const wsToken = newWsToken();
     sessions.allocateWsToken(wsToken, est.session, timeouts.wsTokenTtlSeconds * 1000, nowMs());
     const state = fullState(projectId);
