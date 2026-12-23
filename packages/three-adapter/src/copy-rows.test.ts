@@ -233,6 +233,48 @@ describe('a set of copies as the table rows', () => {
     expect(rows.length).toBe(before - 4);
   });
 
+  it('lists the same rows again without going through them while nothing asked of a set changed, and anew when it did', () => {
+    const table = new CopyRowsTable({ compute: () => undefined } as never, host(), LAYOUT);
+    const a = source(100, 2, true);
+    const b = source(70, 2, false) as { drawn?: () => boolean; castsStatic?: () => boolean; shown: () => boolean } & CopyRowsSource;
+    table.adopt(a);
+    table.adopt(b);
+    let late: THREE.Object3D | null = null;
+    const list = (before = 0): { rows: CopyRow[]; statics: CopyRow[]; still: boolean } => {
+      const rows: unknown[] = Array.from({ length: before }, () => ({}));
+      const statics: CopyRow[] = [];
+      table.list(rows, (o) => o !== late, statics);
+      return { rows: rows.slice(before) as CopyRow[], statics, still: table.held.still };
+    };
+    const first = list();
+    expect(first.still).toBe(false);
+    const again = list();
+    expect(again.still).toBe(true);
+    expect(again.rows).toEqual(first.rows);
+    // A mesh drawn in the other pass now, then rows further down the table.
+    late = first.rows[0]!.mesh;
+    expect([list().still, first.rows[0]!.firstPass, list().still]).toEqual([false, false, true]);
+    const moved = list(3);
+    expect([moved.still, moved.rows[0]!.row, list(3).still]).toEqual([false, 3, true]);
+    // Wanted by the static shadow map alone: its rows leave the list and are named apart, frame after frame.
+    b.drawn = () => false;
+    b.castsStatic = () => true;
+    for (const still of [false, true]) {
+      const s = list(3);
+      expect([s.still, s.rows.length, s.statics.length]).toEqual([still, first.rows.length - 4, 2]);
+      expect(s.statics.every((r) => r.row === -1 && r.staticAll)).toBe(true);
+    }
+    // Out of the scene (its places go), back, and let go of.
+    b.shown = () => false;
+    expect([list(3).still, list(3).rows.length]).toEqual([false, first.rows.length - 4]);
+    b.shown = () => true;
+    delete b.drawn;
+    const back = list(3);
+    expect([back.still, back.rows.length, back.rows.every((r, i) => r.row === 3 + i && r.base >= 0 && r.copies >= 0)]).toEqual([false, first.rows.length, true]);
+    table.forget(b);
+    expect([list(3).still, list(3).rows.length]).toEqual([false, first.rows.length - 4]);
+  });
+
   it('keeps each set\'s selection data at places of its own for its life: a still frame writes none, a set leaving rewrites only its own, a moved holder only its parameters, a freed place is used again', () => {
     const table = new CopyRowsTable({ compute: () => undefined, getArrayBufferAsync: () => new Promise(() => undefined) } as never, host(), LAYOUT);
     const srcs = [source(100, 3, true), source(70, 2, false), source(130, 2, false)];

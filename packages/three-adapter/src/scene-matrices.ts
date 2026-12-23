@@ -29,6 +29,12 @@ function walkSceneMatrices(root: THREE.Object3D, force: boolean, ancestorChanged
     return;
   }
   const children = root.children;
+  // At rest (its place set by hand and not since, nothing above it moved): only what is below it may have.
+  if (!force && !ancestorChanged && !root.matrixAutoUpdate && !root.matrixWorldNeedsUpdate) {
+    if (children.length === 0 || root.userData[OWN_MATRICES_KEY] === true) return;
+    for (let i = 0, l = children.length; i < l; i += 1) walkSceneMatrices(children[i]!, false, false);
+    return;
+  }
   if (root.userData[OWN_MATRICES_KEY] === true) {
     const wasDirty = root.matrixWorldNeedsUpdate;
     const w = root.matrixWorld.elements;

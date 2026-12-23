@@ -1047,6 +1047,9 @@ export class InstanceOcclusion implements InstanceCullerHost {
     d.copied = vd.version;
   }
 
+  /** The table the copy sets' rows were last written to, and whether one of them was fresh then (it is written again). */
+  private writtenRows: { table: StorageBufferAttribute | null; fresh: boolean } = { table: null, fresh: false };
+
   private writeTable(): boolean {
     const rows = this.frameRows.length;
     if (rows > this.rows) {
@@ -1060,8 +1063,16 @@ export class InstanceOcclusion implements InstanceCullerHost {
     const t = this.table.array as Uint32Array;
     let dirtyMin = rows * TABLE_STRIDE;
     let dirtyMax = 0;
+    // The copy sets' rows the table holds already (listed and written as they are now, none of them fresh).
+    const written = this.writtenRows;
+    const held = this.copyRows.held.still && written.table === this.table && !written.fresh;
+    let fresh = false;
     for (let r = 0; r < rows; r += 1) {
       const d = this.frameRows[r]!;
+      if (d.copy === true) {
+        if (held) continue;
+        fresh ||= d.fresh;
+      }
       const o = r * TABLE_STRIDE;
       let v0: number;
       let v1: number;
@@ -1135,6 +1146,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
       if (t[o + ROW_BASE_VERTEX] !== v9) { t[o + ROW_BASE_VERTEX] = v9; if (o + ROW_BASE_VERTEX < dirtyMin) dirtyMin = o + ROW_BASE_VERTEX; if (o + ROW_BASE_VERTEX + 1 > dirtyMax) dirtyMax = o + ROW_BASE_VERTEX + 1; }
       if (t[o + ROW_FIRST_INSTANCE] !== v10) { t[o + ROW_FIRST_INSTANCE] = v10; if (o + ROW_FIRST_INSTANCE < dirtyMin) dirtyMin = o + ROW_FIRST_INSTANCE; if (o + ROW_FIRST_INSTANCE + 1 > dirtyMax) dirtyMax = o + ROW_FIRST_INSTANCE + 1; }
     }
+    if (!held) this.writtenRows = { table: this.table, fresh };
     this.drawCount.value = rows;
     const changed = dirtyMax > dirtyMin;
     if (changed) {

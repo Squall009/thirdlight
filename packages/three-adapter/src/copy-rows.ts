@@ -23,6 +23,7 @@
  *   state (the selection writes those). A share's lists hold its sets' counts summed, grown, never refitted a set.
  */
 import * as THREE from 'three';
+import { Asked, HeldListing } from './copy-rows-held';
 import { DECAL_LAYERS_ALL } from '@thirdlight/project-model';
 import { grownCapacity } from '@thirdlight/shared';
 import * as TSLTyped from 'three/tsl';
@@ -182,6 +183,8 @@ interface CopySet {
   readonly outputs: Output[];
   readonly selections: Selections;
   listed: boolean;
+  /** What its source said when it was last asked. */
+  asked: Asked;
   /** Its places did not fit within the pools' limit (retried each frame it is shown). */
   refused: boolean;
   /** The share it draws through (null: its own rows), its first slot in the share's lists, and what of its copies was last written there (version; NaN: nothing, or written again). */
@@ -414,12 +417,10 @@ export class CopyRowsTable {
   readonly drawTable: CopyDrawTable;
   private readonly sets = new Map<CopyRowsSource, CopySet>();
   private readonly shares = new Map<CopyRowsShare, ShareEntry>();
-  /** Frames listed (a share's lists are listed once a frame, with the first of its sets listed). */
-  private listings = 0;
   private readonly frameSets: CopySet[] = [];
-  /** Sets placed this frame for a cached static shadow map only (not listed: their copies written, no selection). */
-  private readonly staticOnly: CopySet[] = [];
   private readonly frameOutputs: Output[] = [];
+  /** The last frame's listing, taken again while it holds. */
+  readonly held = new HeldListing<CopySet>();
   private data: StorageBufferAttribute;
   private floats: StorageBufferAttribute;
   private tally: StorageBufferAttribute;
@@ -497,9 +498,10 @@ export class CopyRowsTable {
     const share = src.share ?? null;
     const entry = share === null ? null : this.shareOf(share);
     const own = entry === null ? this.makeOutputs(src.groups, src.meshes, src.count, src.cover !== undefined, src.world, false) : null;
-    const set: CopySet = { src, copies: -1, places: src.count * groups, copied: Number.NaN, outputs: own?.outputs ?? [], selections: entry?.selections ?? own!.selections, listed: false, refused: false, share: entry, shareAt: -1, composed: Number.NaN, composedWorld: new Float64Array(16), chunkAt: -1, headAt: -1, headN: 0, floatAt: -1, floatN: 0, active: false, chunksWrittenHeadAt: -1 };
+    const set: CopySet = { src, copies: -1, places: src.count * groups, copied: Number.NaN, outputs: own?.outputs ?? [], selections: entry?.selections ?? own!.selections, listed: false, asked: Asked.Gone, refused: false, share: entry, shareAt: -1, composed: Number.NaN, composedWorld: new Float64Array(16), chunkAt: -1, headAt: -1, headN: 0, floatAt: -1, floatN: 0, active: false, chunksWrittenHeadAt: -1 };
     if (entry !== null) this.join(entry, set);
     this.sets.set(src, set);
+    this.held.drop();
     // Its rows are listed from the next frame on: a host drawing on demand draws one more.
     this.onChange?.();
     return true;
@@ -625,6 +627,7 @@ export class CopyRowsTable {
     if (params.indexCount !== undefined) row.indexCount = params.indexCount;
     if (params.indexed !== undefined) row.indexed = params.indexed;
     row.tableDirty = true;
+    this.held.drop();
     syncDrawRow(this.drawTable, row);
     this.drawTable.flush();
     // Drain pending pool upload records while preserving each attribute's updateRanges/needsUpdate
@@ -641,6 +644,7 @@ export class CopyRowsTable {
     if (this.mergedPath !== 'first-instance') return false;
     const moved = relocateCopyRowLease(this.geometryPools, this.drawTable, row);
     if (!moved) return false;
+    this.held.drop();
     this.drawTable.flush();
     this.geometryPools.flushUploads(() => undefined);
     return true;
@@ -722,6 +726,7 @@ export class CopyRowsTable {
   forget(src: CopyRowsSource): void {
     const set = this.sets.get(src);
     if (set === undefined) return;
+    this.held.drop();
     this.sets.delete(src);
     this.unplace(set);
     freeOutputDrawRows(this.drawTable, set.outputs, this.host.onFreeRow);
@@ -770,13 +775,23 @@ export class CopyRowsTable {
    * moved the pools (the table then copies them again).
    */
   list(rows: unknown[], firstPass: (o: THREE.Object3D) => boolean, extraStaticRows?: CopyRow[]): void {
+    if (extraStaticRows !== undefined) extraStaticRows.length = 0;
+    this.growShares();
+    const { held } = this;
+    if (held.look(this.sets.values(), rows.length, firstPass, this.mergedPath === 'first-instance' ? windLayoutChanged : NEVER)) held.repeat(rows, extraStaticRows);
+    else this.listAnew(rows, firstPass, extraStaticRows);
+    this.drawTable.flush();
+    // Drain pending pool upload records while preserving each attribute's updateRanges/needsUpdate
+    // so three uploads only dirty sub-ranges via device.queue.writeBuffer (never re-uploading earlier chunks).
+    this.geometryPools.flushUploads(() => undefined);
+  }
+
+  private listAnew(rows: unknown[], firstPass: (o: THREE.Object3D) => boolean, extraStaticRows?: CopyRow[]): void {
+    const { held } = this;
+    held.begin(rows.length);
     this.rowsSig = 0;
     this.frameSets.length = 0;
-    this.staticOnly.length = 0;
     this.frameOutputs.length = 0;
-    this.listings += 1;
-    this.growShares();
-    if (extraStaticRows !== undefined) extraStaticRows.length = 0;
     for (const e of this.shares.values()) {
       for (const o of e.outputs) {
         o.index = -1;
@@ -784,7 +799,7 @@ export class CopyRowsTable {
       }
     }
     for (const set of this.sets.values()) {
-      set.listed = set.src.shown();
+      set.listed = set.asked !== Asked.Gone;
       const outputs = set.outputs;
       for (let i = 0; i < outputs.length; i += 1) {
         const o = outputs[i]!;
@@ -796,10 +811,10 @@ export class CopyRowsTable {
         this.unplace(set);
         continue;
       }
-      if (set.src.drawn?.() === false) {
+      if (set.asked !== Asked.Drawn) {
         set.listed = false;
-        if (set.src.castsStatic?.() === true && this.place(set)) {
-          this.staticOnly.push(set);
+        if (set.asked === Asked.Static && this.place(set)) {
+          held.staticSets.push(set);
           const copies = set.share !== null ? set.share.places : set.copies;
           for (const o of set.share?.outputs ?? set.outputs) {
             for (const r of o.rows) {
@@ -807,6 +822,7 @@ export class CopyRowsTable {
               r.copies = copies;
               r.firstPass = firstPass(r.mesh);
               syncDrawRow(this.drawTable, r);
+              held.statics.push(r);
               if (extraStaticRows !== undefined && r.staticAll) extraStaticRows.push(r);
             }
           }
@@ -821,8 +837,8 @@ export class CopyRowsTable {
       }
       this.frameSets.push(set);
       const e = set.share;
-      if (e !== null && e.listedIn === this.listings) continue;
-      if (e !== null) e.listedIn = this.listings;
+      if (e !== null && e.listedIn === held.listings) continue;
+      if (e !== null) e.listedIn = held.listings;
       const copies = e !== null ? e.places : set.copies;
       for (const o of e?.outputs ?? set.outputs) {
         if (o.slot < 0) o.slot = this.outPlaces.alloc(1);
@@ -841,16 +857,13 @@ export class CopyRowsTable {
           this.rowsSig = (Math.imul(this.rowsSig, 33) + r.row + 1) >>> 0;
           syncDrawRow(this.drawTable, r);
           rows.push(r);
+          held.rows.push(r);
         }
       }
     }
     for (const e of this.shares.values()) {
-      if (e.listedIn !== this.listings) syncOutputDrawRows(this.drawTable, e.outputs);
+      if (e.listedIn !== held.listings) syncOutputDrawRows(this.drawTable, e.outputs);
     }
-    this.drawTable.flush();
-    // Drain pending pool upload records while preserving each attribute's updateRanges/needsUpdate
-    // so three uploads only dirty sub-ranges via device.queue.writeBuffer (never re-uploading earlier chunks).
-    this.geometryPools.flushUploads(() => undefined);
   }
 
   /**
@@ -933,6 +946,8 @@ export class CopyRowsTable {
     const e = set.share;
     if (!set.refused) this.host.refused?.(set.src, set.places + (e !== null ? e.capacity * e.selections.length : 0) + (e?.outputs ?? set.outputs).reduce((n, o) => n + o.cap, 0));
     set.refused = true;
+    // Asked for again each frame, until it fits.
+    this.held.drop();
     return false;
   }
 
@@ -945,6 +960,7 @@ export class CopyRowsTable {
 
   /** The pools grew (made anew): every set's copies are written again, every list starts fresh. */
   regrown(): void {
+    this.held.drop();
     for (const set of this.sets.values()) {
       set.copied = Number.NaN;
       for (const o of set.outputs) for (const r of o.rows) r.fresh = true;
@@ -961,9 +977,9 @@ export class CopyRowsTable {
   writeCopies(): void {
     const m = this.host.matrices.array as Float32Array;
     for (let i = 0; i < this.frameSets.length; i += 1) if (writeSetCopies(this.host, this.frameSets[i]!, m)) this.changed = true;
-    for (let i = 0; i < this.staticOnly.length; i += 1) if (writeSetCopies(this.host, this.staticOnly[i]!, m)) this.changed = true;
+    for (let i = 0; i < this.held.staticSets.length; i += 1) if (writeSetCopies(this.host, this.held.staticSets[i]!, m)) this.changed = true;
     for (let i = 0; i < this.frameSets.length; i += 1) this.writeComposed(this.frameSets[i]!);
-    for (let i = 0; i < this.staticOnly.length; i += 1) this.writeComposed(this.staticOnly[i]!);
+    for (let i = 0; i < this.held.staticSets.length; i += 1) this.writeComposed(this.held.staticSets[i]!);
   }
 
   /** Whether `src`'s copies are in the pools, written (into its share's places too, when it shares): a pass drawing every copy draws them. */
@@ -991,7 +1007,10 @@ export class CopyRowsTable {
   }
 
   private unplace(set: CopySet): void {
-    if (set.copies >= 0) this.host.release(set.copies, set.places);
+    if (set.copies >= 0) {
+      this.host.release(set.copies, set.places);
+      this.held.drop();
+    }
     set.copies = -1;
     // Its copies in its share's places go with its own (it is not drawn until placed again).
     this.clearComposed(set);
@@ -1006,6 +1025,7 @@ export class CopyRowsTable {
 
   /** A list's places and its counts' slot given back. */
   private unplaceOutput(o: Output): void {
+    if (o.base >= 0 || o.slot >= 0) this.held.drop();
     if (o.base >= 0) this.host.release(o.base, o.cap);
     if (o.slot >= 0) this.outPlaces.release(o.slot, 1);
     o.base = -1;
@@ -1492,6 +1512,7 @@ export class CopyRowsTable {
 
   /** Every set let go (each draws as without the table from now on). */
   clear(): void {
+    this.held.drop();
     for (const set of [...this.sets.values()]) {
       this.sets.delete(set.src);
       this.unplace(set);
@@ -1612,6 +1633,7 @@ function freeOutputDrawRows(drawTable: CopyDrawTable, outputs: readonly Output[]
   }
 }
 
+const NEVER = (): boolean => false;
 const ZERO_DISTANCES: readonly number[] = [0];
 
 function windLayoutChanged(row: CopyRow): boolean {

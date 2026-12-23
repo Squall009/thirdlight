@@ -13,6 +13,7 @@ import type { ExposureLook } from '@thirdlight/runtime';
 import { FRAME_WORK_RESERVE_MS, frameArbiter, threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
+import { putBackOnThrow, type OwnTargetRenderer } from './own-target-draw';
 import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
 import { dedupedSceneDrawables } from './program-warmer';
 import type { AdapterParts } from './adapter-parts';
@@ -27,7 +28,7 @@ import type { PartWritesLike } from './part-writes';
 import { setEntityLook } from './node-materials';
 import type { AnyRenderer } from './renderer-factory';
 import { groundPoolsOf, type OwnDraws } from './voxel-ground-pool';
-import { decalReaches, drawsDecals } from './projected-decals';
+import { decalReaches, decalReachStamp, drawsDecals } from './projected-decals';
 import { staticDrawsFrame } from './static-draws';
 import { updateSceneMatrices } from './scene-matrices';
 import { materialVariantsFrame } from './material-variant';
@@ -135,6 +136,7 @@ export class AdapterFrame {
   private readonly ownDraws: OwnDraws = {
     any: () => this.p.level.seeThrough.fading || drawsDecals(this.p.scene),
     of: (o, camera) => (this.p.level.seeThrough.fading && this.p.level.seeThrough.bitsFor(o, camera) !== 0) || decalReaches(this.p.scene, o),
+    stamp: () => (this.p.level.seeThrough.fading ? null : decalReachStamp(this.p.scene)),
   };
   private pendingPipelines = 0;
   private syncCompileJob: Precompile | null = null;
@@ -693,8 +695,9 @@ export class AdapterFrame {
         if (e !== null) e.render(camera, p.gpuLoad.bypassesPost);
         else renderer.render(p.scene, camera);
       };
-      if (job !== null) job.aside(render);
-      else render();
+      const whole = (): void => putBackOnThrow(renderer as unknown as OwnTargetRenderer, render);
+      if (job !== null) job.aside(whole);
+      else whole();
     };
     try {
       const prevAuto = p.scene.matrixWorldAutoUpdate;

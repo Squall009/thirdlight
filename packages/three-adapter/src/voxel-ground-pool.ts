@@ -43,6 +43,8 @@ export interface OwnDraws {
   /** Whether any may (false: none is asked). */
   any(): boolean;
   of(o: THREE.Object3D, camera: THREE.Camera): boolean;
+  /** Changes whenever `of` may answer otherwise for an object that stayed as it was (null: it may every frame). */
+  stamp(): number | null;
 }
 
 interface Group {
@@ -63,6 +65,8 @@ interface Member {
   row: number;
   /** Drawn by its group now. */
   pooled: boolean;
+  /** It must draw itself, as last asked ({@link OwnDraws}). */
+  alone: boolean;
   readonly sphere: THREE.Sphere;
   distance: number;
 }
@@ -92,6 +96,8 @@ export class VoxelGroundPool {
   private rowsUsed = 0;
   /** A surface came, went or changed: every member is looked at again; the lists are then made again. */
   private changed = false;
+  /** What {@link OwnDraws.stamp} said when the members were last asked about (null: ask). */
+  private asked: number | null = null;
   private relist = false;
   private viewCamera: THREE.Camera | null = null;
   private stamp = -1;
@@ -114,7 +120,7 @@ export class VoxelGroundPool {
 
   /** A surface is drawn from now on. */
   add(mesh: THREE.Mesh): void {
-    this.members.set(mesh, { mesh, material: null, group: null, lease: null, row: -1, pooled: false, sphere: new THREE.Sphere(), distance: 0 });
+    this.members.set(mesh, { mesh, material: null, group: null, lease: null, row: -1, pooled: false, alone: false, sphere: new THREE.Sphere(), distance: 0 });
     this.changed = true;
   }
 
@@ -135,6 +141,7 @@ export class VoxelGroundPool {
   /** The draws take no decal (after a mask was put on everything below the root). */
   noDecals(): void {
     for (const g of this.groups.values()) g.mesh.userData[DECAL_LAYERS_KEY] = 0;
+    this.asked = null;
   }
 
   /** Before a frame's draw, after what hides draws from the view was decided. */
@@ -143,15 +150,21 @@ export class VoxelGroundPool {
     const { camera } = view;
     if (this.changed) {
       this.changed = false;
+      this.asked = null;
       for (const m of this.members.values()) this.follow(m);
       this.pools.flushUploads(() => undefined);
     }
     const asks = own !== null && own.any();
+    const stamp = asks ? own.stamp() : null;
+    const again = stamp === null || stamp !== this.asked;
+    this.asked = stamp;
     for (const m of this.members.values()) {
       if (m.group === null) continue;
       const { mesh } = m;
       // Hidden for another reason it is drawn by neither; one that must draw itself is the view's again.
-      const alone = asks && own.of(mesh, camera);
+      if (!asks) m.alone = false;
+      else if (again) m.alone = own.of(mesh, camera);
+      const { alone } = m;
       hideFromView(mesh, HIDDEN_BY_POOL, !alone);
       const pooled = !alone && mesh.visible && (mesh.parent?.visible ?? false) && !hiddenFromView(mesh, HIDDEN_BEFORE_OCCLUSION);
       if (pooled === m.pooled) continue;

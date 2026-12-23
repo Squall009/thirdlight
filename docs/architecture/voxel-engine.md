@@ -1190,7 +1190,15 @@ what a frame asks holds until something it reads changed:
   its tests grown by that much. A draw whose own list is what the view sees asks the exact view. A set with nothing
   to do rests: it is looked at one frame in four, at once when it moved, changed or the guard was taken again.
 - *Levels of detail* are picked again only once the camera has come far enough to reach an object's nearest switch
-  (`lodSwitchGap`): exact, nothing changes level later than it did.
+  (`lodSwitchGap`): exact, nothing changes level later than it did. All of them are gone through once every 2 m of
+  travel; between, only those that come due before the next time.
+- *The copy sets' rows* (`copy-rows-held.ts` `HeldListing`): each set is asked every frame whether it is in the scene
+  and wanted; its lists, places and table rows are gone through again only when an answer changed.
+- *Documents* (`game-host` `ui-reads.ts`): a widget knows the view model's paths it and all below it read, so an
+  output visits only the widgets it reaches. Anything else that changes a document (an asset, a glyph, `$flow`)
+  visits them all.
+- A ground surface is asked whether it draws itself when a decal or a surface changed (`decalReachStamp`); a node
+  placed by hand and at rest costs the matrix walk a look at its flags.
 - The occludees are walked when a draw came or left (`followOccludees`), else every sixth frame; the stamped models'
   cut holds 0.2 s or 0.25 m while nothing fades.
 
@@ -1247,7 +1255,9 @@ own program in live frames until the one with decals is built in the background 
 absent value with the traits the texture will have (`material-library.ts`), so the program built ahead is the one it
 keeps. Effects a script plays by id are named by no scene: once the scenes are ready and nothing else builds, the player
 makes one play of each ahead, one every `EFFECT_PREPARE_GAP_MS` (`adapter-effects.ts`; not one that fills a batch by
-itself). `ctx.stats.prepared` counts what is built ahead of what was asked for; a game draws its own bar from it.
+itself). A build whose material changed while it ran (a texture landed between its steps) is its own object's alone,
+never shared under the key it began with (`node-builds.ts` `unshareStaleBuild`); a frame that throws puts the
+renderer's target and outputs back (`own-target-draw.ts` `putBackOnThrow`). `ctx.stats.prepared` counts what is built ahead of what was asked for; a game draws its own bar from it.
 Generated shader text is not stored between visits: measured on the floor GPU, three's set-up of the live nodes is two
 thirds of a build and cannot be skipped, and a fifth of the texts differ from one visit to the next. If the live scene camera still encounters a new colour pipeline, the same three.js cache builds it
 asynchronously. Draws using that pipeline appear once ready, while other draws continue. The adapter counts

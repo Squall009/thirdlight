@@ -123,4 +123,44 @@ describe('updateSceneMatrices', () => {
     expect(camPair[1]!.matrixWorldInverse.elements).toEqual(camPair[0]!.matrixWorldInverse.elements);
     expect(skinnedPair[1]!.bindMatrixInverse.elements[12]).toBeCloseTo(-12, 6);
   });
+
+  it('leaves the same matrices as three where groups placed by hand hold nodes that move themselves', () => {
+    const build = (): { scene: THREE.Scene; rest: THREE.Group; deep: THREE.Object3D; leaf: THREE.Object3D } => {
+      const scene = new THREE.Scene();
+      const rest = new THREE.Group();
+      rest.position.set(3, 0, 0);
+      const deep = new THREE.Group();
+      deep.position.set(0, 2, 0);
+      const leaf = new THREE.Object3D();
+      leaf.position.set(0, 0, 1);
+      for (const o of [rest, leaf]) {
+        o.updateMatrix();
+        o.matrixAutoUpdate = false;
+      }
+      scene.add(rest.add(deep.add(leaf)));
+      return { scene, rest, deep, leaf };
+    };
+    const a = build();
+    const b = build();
+    const step = (change: (s: ReturnType<typeof build>) => void): void => {
+      for (const s of [a, b]) change(s);
+      a.scene.updateMatrixWorld();
+      updateSceneMatrices(b.scene);
+      for (const k of ['rest', 'deep', 'leaf'] as const) expect(b[k].matrixWorld.elements, k).toEqual(a[k].matrixWorld.elements);
+    };
+    step(() => undefined);
+    step(() => undefined);
+    step((s) => s.deep.position.setX(7));
+    // A place written by hand counts once it is said.
+    step((s) => {
+      s.rest.position.set(9, 9, 9);
+      s.rest.updateMatrix();
+      s.rest.matrixWorldNeedsUpdate = true;
+    });
+    step((s) => {
+      s.leaf.matrix.makeTranslation(1, 2, 3);
+      s.leaf.matrixWorldNeedsUpdate = true;
+    });
+    expect(b.leaf.matrixWorld.elements[12]).toBe(17);
+  });
 });

@@ -183,7 +183,7 @@ export class ProjectedDecals {
   private big = new Set<number>();
   private layerUnion = 0;
   /** Counts every change of the boxes; `base` is the revision of the last whole set, `log` the single changes since. */
-  private revision = 0;
+  revision = 0;
   private base = 0;
   private log: { readonly revision: number; readonly row: number; readonly old: DecalHitBox | undefined; readonly now: DecalHitBox | undefined }[] = [];
   /** Each object's last test (a map: a property put on three's objects would give them another shape). */
@@ -516,6 +516,12 @@ const VARIANT_DECALS = 'tlProjectedDecals';
 /** Whether `scene` draws any decal now. */
 export function drawsDecals(scene: object): boolean {
   return (attached.get(scene)?.count ?? 0) > 0;
+}
+
+/** Changes whenever {@link decalReaches} may answer otherwise for an object of `scene` that stayed as it was. */
+export function decalReachStamp(scene: object): number {
+  // Past 2^26 changes of one scene's decals it would meet the next attachment's: some ten days of one a frame.
+  return attachments * 2 ** 26 + (attached.get(scene)?.revision ?? 0);
 }
 
 /** Whether a decal of `scene` can mark `object`. */

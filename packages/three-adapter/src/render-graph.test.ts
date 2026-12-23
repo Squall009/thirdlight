@@ -267,6 +267,60 @@ describe('RenderGraph: only what moved, one LOD level, flat model files', () => 
     expect(doubled.at).toBeLessThan(2 * unitScaled.levelDistance + 0.25 + 1e-9);
   });
 
+  it('picks the levels it would pick by looking at every LOD each frame, over a walk with stops, jumps, moving and posed objects', () => {
+    let seed = 5;
+    const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const build = (): { graph: RenderGraph; drawn: () => string[] } => {
+      const scene = new THREE.Scene();
+      const graph = new RenderGraph(scene, () => false);
+      return { graph, drawn: () => scene.children.map((c) => c.name).sort() };
+    };
+    const a = build();
+    const every = build();
+    const both = [a, every];
+    const add = (id: string, at: [number, number, number], first: number): void => {
+      for (const { graph } of both) {
+        const lod = new THREE.LOD();
+        for (let l = 0; l < 3; l += 1) {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+          m.name = `${id}:${l}`;
+          lod.addLevel(m, l * first, 0.05);
+        }
+        graph.addEntity(id, null);
+        graph.world.setLocal(id, at, [0, 0, 0, 1], [1, 1, 1]);
+        graph.nodeFor(id)!.add(lod);
+      }
+    };
+    for (let i = 0; i < 60; i += 1) add(`o${i}`, [rnd() * 80 - 40, 0, rnd() * 80 - 40], 4 + rnd() * 20);
+    const camera = new THREE.PerspectiveCamera();
+    let heading = 0;
+    for (let f = 0; f < 600; f += 1) {
+      if (f % 97 === 96) camera.position.set(rnd() * 60 - 30, 0, rnd() * 60 - 30);
+      else if (f % 50 < 40) {
+        heading += rnd() - 0.5;
+        camera.position.x += Math.cos(heading) * 0.12;
+        camera.position.z += Math.sin(heading) * 0.12;
+      }
+      if (f % 41 === 40) for (const { graph } of both) graph.world.setLocal('o3', [camera.position.x + (f % 30), 0, camera.position.z], [0, 0, 0, 1], [1, 1, 1]);
+      if (f === 300) add('late', [camera.position.x, 0, camera.position.z + 6], 6);
+      (every.graph as unknown as { lodPick: { dirty: boolean } }).lodPick.dirty = true;
+      const sway = [rnd() - 0.5, rnd() - 0.5, rnd() * 6] as const;
+      for (const { graph } of both) {
+        graph.update();
+        // Two posed by an animation: one sways where it stands, one roams with the camera and changes size.
+        for (const sw of (graph as unknown as { switches: Set<{ lod: THREE.LOD; entityId: string }> }).switches) {
+          if (sw.entityId !== 'o5' && sw.entityId !== 'o6') continue;
+          const roams = sw.entityId === 'o6';
+          const at = roams ? new THREE.Vector3(camera.position.x + (f % 60) * 0.7, 0, camera.position.z) : new THREE.Vector3(sway[0] * 0.1, 0, sway[1] * 0.1);
+          sw.lod.matrixWorld.compose(at, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), sway[2]), new THREE.Vector3().setScalar(roams && f % 120 > 60 ? 2 : 1));
+          (graph as unknown as { movedSwitches: Set<unknown> }).movedSwitches.add(sw);
+        }
+        graph.updateLods(camera);
+      }
+      expect(a.drawn(), `frame ${f}`).toEqual(every.drawn());
+    }
+  });
+
   it("moves a static mesh's child nodes beside it (their offset baked) and puts them back when the model leaves", () => {
     const scene = new THREE.Scene();
     const graph = new RenderGraph(scene, () => false);

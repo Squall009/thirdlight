@@ -25,7 +25,7 @@ function setup() {
   const culler = new ViewCuller();
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
   const own = new Set<THREE.Object3D>();
-  const owns: OwnDraws = { any: () => own.size > 0, of: (o) => own.has(o) };
+  const owns: OwnDraws = { any: () => own.size > 0, of: (o) => own.has(o), stamp: () => null };
   /** A chunk's surface at (x, 0, z), in a group that holds its place. */
   const add = (x: number, z: number, slot: number): THREE.Mesh => {
     const g = new THREE.BoxGeometry();
@@ -56,7 +56,7 @@ function setup() {
         return surface.groundRows.table.array[args[4]! * 20]!;
       });
     });
-  return { surface, scene, root, pool, camera, own, add, frame, draws, slots };
+  return { surface, scene, root, pool, culler, camera, own, add, frame, draws, slots };
 }
 
 describe('the voxel ground pool', () => {
@@ -125,5 +125,35 @@ describe('the voxel ground pool', () => {
     s.frame();
     expect(s.slots(s.camera)).toEqual([1]);
     expect(relief.layers.isEnabled(0)).toBe(true);
+  });
+
+  it('asks again whether a surface draws itself only when the answer may have changed, or the surfaces did', () => {
+    const s = setup();
+    const a = s.add(0, -10, 1);
+    s.add(0, -20, 2);
+    let stamp: number | null = 1;
+    let asked = 0;
+    const own = new Set<THREE.Object3D>();
+    const owns: OwnDraws = { any: () => true, of: (o) => ((asked += 1), own.has(o)), stamp: () => stamp };
+    const frame = (): number => {
+      asked = 0;
+      s.camera.updateMatrixWorld();
+      s.culler.update(s.camera);
+      s.pool.update(s.culler.view, owns);
+      return asked;
+    };
+    expect(frame()).toBe(2);
+    expect(frame()).toBe(0);
+    own.add(a);
+    stamp = 2;
+    expect(frame()).toBe(2);
+    expect(s.slots(s.camera)).toEqual([2]);
+    expect(frame()).toBe(0);
+    expect(s.slots(s.camera)).toEqual([2]);
+    s.pool.touch();
+    expect(frame()).toBe(2);
+    // One whose answer may change every frame is asked every frame.
+    stamp = null;
+    expect([frame(), frame()]).toEqual([2, 2]);
   });
 });

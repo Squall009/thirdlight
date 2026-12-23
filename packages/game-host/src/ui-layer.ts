@@ -27,6 +27,7 @@ import type { UiEdges } from './dom';
 import type { HostDom, HostDomNode } from './dom';
 import { UI_BASE_CSS, anchorCalc, boundOffsetAxes, boundSizeAxes, childrenFlow, containerProps, placementProps, rotationOrigin, scaleBox, styleHasSlice, styleRules, tweenKeyframes } from './ui-css';
 import { orderPick, spatialPick, type NavDirection } from './ui-nav';
+import { UiReads, type UiReader } from './ui-reads';
 import { parseRichText, uiValueText, type RichToken } from './ui-text';
 import { hitUiTargets, type UiHitTarget } from './ui-hit';
 import { UiDrag, type DragGhost, type DragSpot } from './ui-drag';
@@ -189,7 +190,7 @@ interface Scope {
   index?: number;
 }
 
-interface Rec {
+interface Rec extends UiReader {
   readonly w: UiWidget;
   readonly el: UiNode;
   readonly scope: Scope;
@@ -250,6 +251,8 @@ function isBinding(v: unknown): v is { bind: string } {
   return typeof v === 'object' && v !== null && !Array.isArray(v) && typeof (v as { bind?: unknown }).bind === 'string';
 }
 const actionsOf = (a: UiAction | UiAction[] | undefined): UiAction[] => (a === undefined ? [] : Array.isArray(a) ? a : [a]);
+/** A binding's path without its negation. */
+const modelPathOf = (raw: string): string => (raw.startsWith('!') ? raw.slice(1) : raw);
 const focusableByDefault = (w: UiWidget): boolean => w.type === 'button' || w.type === 'input';
 
 /** One shown document. */
@@ -611,9 +614,11 @@ class DocView {
   }
 
   /** Apply the view model to every widget (only what changed touches the DOM). */
-  refresh(): void {
+  /** Bring the widgets up to date: `all` of them, or those that read a value set since the last time. */
+  refresh(all = true): void {
     this.lostInList = null;
-    if (this.top !== null) this.refreshRec(this.top);
+    if (this.top !== null) this.refreshRec(this.top, all);
+    this.layer.reader = null;
     if (this.focus !== null && (!this.focus.visible || !this.focus.enabled || !this.alive(this.focus))) this.focus = null;
     // The focused item left its list: the focus goes to the item now at its place (or the last), not the document's first widget.
     if (this.focus === null && this.lostInList !== null && this.wantsFocus) this.refocusList(this.lostInList);
@@ -646,7 +651,10 @@ class DocView {
     return found;
   }
 
-  private refreshRec(rec: Rec): void {
+  private refreshRec(rec: Rec, all: boolean): void {
+    const reads = this.layer.reads;
+    if (!all && !reads.touches(rec)) return;
+    this.layer.reader = rec;
     const w = rec.w;
     const s = rec.scope;
     if (w.visible !== undefined) {
@@ -677,9 +685,11 @@ class DocView {
       const e = this.resolve(w.worldAnchor.entity, s);
       rec.anchorEntity = typeof e === 'string' && e !== '' ? e : null;
     }
-    if (w.type === 'list') this.syncList(rec);
-    for (const k of rec.kids) this.refreshRec(k);
-    for (const k of rec.items ?? []) this.refreshRec(k);
+    // The items read their own values off the bound array: a new array is read again by all of them.
+    const listed = w.type === 'list' && (all || (w.items !== undefined && reads.isStale(modelPathOf(w.items.bind))));
+    if (listed) this.syncList(rec);
+    for (const k of rec.kids) this.refreshRec(k, all);
+    for (const k of rec.items ?? []) this.refreshRec(k, listed);
   }
 
   private renderText(rec: Rec): void {
@@ -1093,7 +1103,12 @@ class LayerImpl implements UiLayer {
   private hud: DocView[] = [];
   private hudKey = '';
   private idSerial = 0;
+  /** Every widget is brought up to date at the next refresh (what changed is no value of the view model alone). */
   private dirty = true;
+  /** Which widgets read which values of the view model, and the values set since the last refresh. */
+  readonly reads = new UiReads();
+  /** The widget being refreshed (its reads are noted); null: none. */
+  reader: UiReader | null = null;
   private flowKey = '';
   /** The glyph key last seen (a change redraws texts with glyphs). */
   private glyphKeyNow = '';
@@ -1226,13 +1241,14 @@ class LayerImpl implements UiLayer {
 
   resolvePath(raw: string, scope: Scope): unknown {
     const negate = raw.startsWith('!');
-    const path = negate ? raw.slice(1) : raw;
+    const path = modelPathOf(raw);
     const [head, ...rest] = path.split('.');
     let v: unknown;
     if (head === '$index') v = rest.length === 0 ? scope.index : undefined;
     else if (head === '$item') v = rest.length === 0 ? scope.item : readUiPath(scope.item, rest);
     else if (head === '$flow') v = this.flow === null ? undefined : rest.length === 0 ? this.flow : readUiPath(this.flow, rest);
     else {
+      if (this.reader !== null) this.reads.note(path, this.reader);
       const segs = uiPathSegments(path);
       v = segs === null ? undefined : readUiPath(this.model, segs);
     }
@@ -1274,7 +1290,8 @@ class LayerImpl implements UiLayer {
     if (this.disposed) return;
     if (out.set.length > 0 || out.reset === true) {
       this.model = applyUiOutputToModel(this.model, out);
-      this.dirty = true;
+      if (out.reset === true) this.dirty = true;
+      else for (const e of out.set) this.reads.set(e[0]);
     }
     if (out.shown !== undefined) this.syncShown(out.shown);
     for (const c of out.commands) {
@@ -1286,7 +1303,7 @@ class LayerImpl implements UiLayer {
       if (v === undefined) continue;
       if (c.op === 'play') v.play(c.tween, c.widget);
       else {
-        if (this.dirty) this.refreshAll();
+        this.refreshStale();
         const r = v.findById(c.widget, c.index);
         if (r === null) continue;
         if (c.op === 'focus') this.setFocus(v, r, true, true);
@@ -1376,7 +1393,7 @@ class LayerImpl implements UiLayer {
     }
     const vp = this.viewport();
     for (const v of this.views()) v.layout(vp.width, vp.height);
-    if (this.dirty) this.refreshAll();
+    this.refreshStale();
     this.osk.frame(this.keyboardLive);
     this.fields.frame();
     const slices = this.page.slices;
@@ -1427,9 +1444,12 @@ class LayerImpl implements UiLayer {
     return v !== null && f !== null && usable(v, f) ? { v, rec: f } : null;
   }
 
-  private refreshAll(): void {
+  private refreshStale(): void {
+    const all = this.dirty;
+    if (!all && !this.reads.stale) return;
     this.dirty = false;
-    for (const v of this.views()) if (!v.leaving) v.refresh();
+    for (const v of this.views()) if (!v.leaving) v.refresh(all);
+    this.reads.settled();
     this.updateMaps();
   }
 
@@ -1587,7 +1607,7 @@ class LayerImpl implements UiLayer {
     }
     const v = this.focusView();
     if (v === null) return edges;
-    if (this.dirty) this.refreshAll();
+    this.refreshStale();
     const out = { ...edges };
     const dir: NavDirection | null = edges.up ? 'up' : edges.down ? 'down' : edges.left ? 'left' : edges.right ? 'right' : null;
     if (dir !== null) {
@@ -1733,7 +1753,7 @@ class LayerImpl implements UiLayer {
 
   elements(max = 64): UiElementObservation[] {
     if (this.disposed) return [];
-    if (this.dirty) this.refreshAll();
+    this.refreshStale();
     const vp = this.viewport();
     const out: UiElementObservation[] = [];
     for (const v of this.views()) {
@@ -1766,7 +1786,7 @@ class LayerImpl implements UiLayer {
   hitTargets(): readonly UiHitTarget[] {
     if (this.targetsCache !== null) return this.targetsCache;
     if (this.disposed) return [];
-    if (this.dirty) this.refreshAll();
+    this.refreshStale();
     const vp = this.viewport();
     const out: UiHitTarget[] = [];
     const views = this.views();

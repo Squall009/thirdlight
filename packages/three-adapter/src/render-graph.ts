@@ -136,6 +136,9 @@ interface LodSwitch {
   readonly parts: Part[];
 }
 
+/** The camera's travel (m) after which every LOD is looked at again; between, only those it can reach before then. */
+const LOD_SWEEP_M = 2;
+
 /** A node moved out from below a mesh (its offset baked), put back when the subtree leaves. */
 interface Hoist {
   readonly object: THREE.Object3D;
@@ -297,7 +300,7 @@ export class RenderGraph {
   private placedNow = 0;
   private readonly camPos = new THREE.Vector3();
   /** The camera position, zoom, dirty flag, and tuning revision the LOD levels were last picked at. */
-  private readonly lodPick = { cam: new THREE.Vector3(Number.NaN, 0, 0), zoom: Number.NaN, dirty: true, revision: -1, travel: 0 };
+  private readonly lodPick = { cam: new THREE.Vector3(Number.NaN, 0, 0), zoom: Number.NaN, dirty: true, revision: -1, travel: 0, sweepAt: 0, near: new Set<LodSwitch>() };
   /** The project's LOD bias and hysteresis (the adapter's; the instance sets read the same). */
   lodTuning = new LodTuning();
   /** LODs of animated hierarchies posed since the last pick (the camera still: only they can change level). */
@@ -580,8 +583,15 @@ export class RenderGraph {
     // to its nearest switch. A still camera: only the LODs that moved (posed this frame) can change level.
     if (!still) pick.travel = all ? 0 : pick.travel + cam.distanceTo(pick.cam);
     const { travel } = pick;
-    const which: Iterable<LodSwitch> = still ? this.movedSwitches : this.switches;
     const moved = this.movedSwitches;
+    // All of them are gone through once every few metres; between, those that come due before the next time.
+    const { near } = pick;
+    const sweep = all || (!still && travel >= pick.sweepAt);
+    if (sweep) {
+      near.clear();
+      pick.sweepAt = travel + LOD_SWEEP_M;
+    } else if (!still) for (const sw of near) if (travel >= sw.due) moved.add(sw);
+    const which: Iterable<LodSwitch> = sweep ? this.switches : moved;
     pick.dirty = false;
     pick.cam.copy(cam);
     pick.zoom = zoom;
@@ -589,7 +599,10 @@ export class RenderGraph {
     // The bias divides the distance (2: every level kept twice as far).
     const scale = 1 / (zoom * tuning.bias);
     for (const sw of which) {
-      if (!all && travel < sw.due && !moved.has(sw)) continue;
+      if (!all && travel < sw.due && !moved.has(sw)) {
+        if (sw.due < pick.sweepAt) near.add(sw);
+        continue;
+      }
       const e = sw.lod.matrixWorld.elements;
       // sqrt of the sum, not Math.hypot (several times slower in V8, over every LOD each frame the camera moves).
       const dx = cam.x - e[12]!;
@@ -602,6 +615,7 @@ export class RenderGraph {
       const levels = this.levelsOf(sw);
       const level = pickLodLevel(levels, metres * perMetre, sw.active, tuning.hysteresis);
       sw.due = travel + lodSwitchGap(levels, metres * perMetre, tuning.hysteresis) / perMetre;
+      if (sw.due < pick.sweepAt) near.add(sw);
       if (level === sw.active) continue;
       if (sw.active >= 0) tuning.switches += 1;
       sw.active = level;
@@ -925,6 +939,7 @@ export class RenderGraph {
       }
       this.switches.delete(sw);
       this.movedSwitches.delete(sw);
+      this.lodPick.near.delete(sw);
       delete sw.lod.userData[LOD_LEVEL_KEY];
     }
     h.switches = keepSwitches;
