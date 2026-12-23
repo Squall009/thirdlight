@@ -32,7 +32,8 @@ const EFFECT = {
   ],
 } as unknown as ConstructorParameters<typeof EffectInstance>[0];
 
-const image = (name: string): THREE.Texture => Object.assign(new THREE.DataTexture(new Uint8Array(4), 1, 1), { name });
+/** A loaded image, filtered as images are (a data texture's own default is nearest). */
+const image = (name: string, filter: THREE.MagnificationTextureFilter = THREE.LinearFilter): THREE.Texture => Object.assign(new THREE.DataTexture(new Uint8Array(4), 1, 1), { name, magFilter: filter, minFilter: filter });
 
 function context(shapes: EffectShapes): DrawContext {
   return { webgpu: true, loadTexture: async (id) => image(id), loadModel: async () => null, projectMaterial: () => null, lights: new LightPool(new THREE.Scene()), shapes };
@@ -65,6 +66,28 @@ describe('effect draws that share a program', () => {
     expect(pb.textures).toContain('tb');
     expect(pb.textures).not.toContain('ta');
     expect(ctx.shapes.size).toBe(1);
+  });
+
+  it.each([
+    ['filtered', THREE.LinearFilter],
+    ['nearest', THREE.NearestFilter],
+  ] as const)('declares what it binds when a play with a %s image is drawn while it is built', async (_name, filter) => {
+    let steps = 1;
+    // Drawn at each step in turn: what is bound and what the shader declares are written at two of them.
+    for (let at = 0; at < steps; at += 1) {
+      const ctx = { ...context(new EffectShapes()), loadTexture: async (id: string) => image(id, filter) };
+      const programOf = await programRenderer();
+      const other = draw(ctx, { texture: 't' });
+      await loaded();
+      let step = 0;
+      const built = (await programOf.ahead(draw(ctx, {}).object, async () => {
+        if (step === at) programOf(other.object);
+        step += 1;
+      })) as { fragmentShader: string; bindings: { bindings: { isSampler?: boolean; isSampledTexture?: boolean }[] }[] };
+      steps = step;
+      const declared = built.fragmentShader.match(/_sampler : sampler;/g)?.length ?? 0;
+      expect(declared, `drawn at step ${at}`).toBe(built.bindings.flatMap((g) => g.bindings).filter((b) => b.isSampler === true && b.isSampledTexture !== true).length);
+    }
   });
 
   it('draws any number of particles through it', async () => {

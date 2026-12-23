@@ -234,12 +234,14 @@ export function drawThroughBank(material: THREE.Material, bank: GraphBank, textu
 
 /**
  * What of a texture its reads are written from: nothing for a plain 2D image, whatever its size, format or
- * wrapping, so materials keep one program over any of them.
+ * wrapping, so materials keep one program over any of them. One filtered nearest both ways is apart: three reads it by
+ * texel, with no sampler bound, and a slot of the two kinds would be written for one and bound for the other.
  */
 export function textureShape(t: THREE.Texture): string {
   const x = t as unknown as Record<string, unknown>;
   const kind = ['isCubeTexture', 'isData3DTexture', 'isDataArrayTexture', 'isCompressedArrayTexture', 'isArrayTexture', 'isDepthTexture', 'isVideoTexture', 'isRenderTargetTexture'].filter((k) => x[k] === true);
   if (t.type !== THREE.UnsignedByteType && t.type !== THREE.HalfFloatType) kind.push(String(t.type));
+  if (t.minFilter === THREE.NearestFilter && t.magFilter === THREE.NearestFilter) kind.push('texel');
   return kind.join(',');
 }
 

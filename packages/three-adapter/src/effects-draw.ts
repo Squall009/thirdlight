@@ -416,9 +416,14 @@ class BillboardRenderer implements OutputRenderer {
   }
 }
 
-/** A 1×1 white texture: an untextured particle reads white. */
+/**
+ * A 1×1 white texture: an untextured particle reads white. Filtered as images are, so what it is read by is what the
+ * image that takes its place is (`textureShape`): one program before and after it loads.
+ */
 const WHITE = (() => {
   const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearFilter;
   t.needsUpdate = true;
   return t;
 })();
