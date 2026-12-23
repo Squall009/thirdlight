@@ -110,6 +110,9 @@ export function gridPhases(cell: readonly number[], cellMetres: number, phaseCel
   slope5.set(wrapTo(cell[0]! * cellMetres, m5), wrapTo(cell[1]! * cellMetres, m5), wrapTo(cell[2]! * cellMetres, m5));
 }
 
+/** Cells after which every pattern repeats a whole number of times (the per-object texture phase is taken modulo it). */
+export const PHASE_CELLS = 1024;
+
 /** Texels along the band test texture's side (one tile). */
 export const BAND_TEXELS = 256;
 

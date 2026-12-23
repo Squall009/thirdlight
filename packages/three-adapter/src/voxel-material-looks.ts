@@ -27,7 +27,8 @@ import { isVoxelMaterial, resolveMaterialInstances, VOXEL_SURFACES, voxelGasLook
 import { VOXEL_SIZE_M } from '@thirdlight/voxel';
 import { recordGlow } from './material-glow';
 import { voxelStandInLook } from './voxel-chunk-view';
-import { PHASE_CELLS, type VoxelMaterialLook } from './voxel-surface';
+import type { VoxelMaterialLook } from './voxel-surface';
+import { PHASE_CELLS } from './voxel-surface-projection';
 
 export { recordGlow };
 

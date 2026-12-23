@@ -45,8 +45,8 @@ import { FAR_FINE_TOP_LEVEL, MATERIAL_BITS, VOXEL_SIZE_M, WETNESS_BITS, type Flo
 import type { N } from './effects-tsl';
 import type { FarBrickTextures } from './voxel-far-brick-field';
 import type { FarGlowTable } from './voxel-far-glow';
-import { PHASE_CELLS, type VoxelSurface } from './voxel-surface';
-import { gridPhases } from './voxel-surface-projection';
+import type { VoxelSurface } from './voxel-surface';
+import { gridPhases, PHASE_CELLS } from './voxel-surface-projection';
 
 const TSL: N = TSLTyped;
 const { If, abs, cameraProjectionMatrix, dot, float, floor, length, max, mix, mod, normalize, screenSize, select, smoothstep, uniform, vec3, vec4 } = TSL;

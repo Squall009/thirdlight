@@ -8,7 +8,8 @@
  * A pooled surface is hidden from the view ({@link HIDDEN_BY_POOL}) and stays what it was to everything else: the
  * shadow cameras draw it, rays hit it. It draws on its own again while something reads it as an object of its own:
  * a decal over it, a see-through subject behind it ({@link OwnDraws}). A relief surface (displaced, its own vertex
- * layout) is never pooled, nor is anything until the pooled programs are built ({@link VoxelGroundPool.ready}).
+ * layout) is never pooled, nor is anything until the pooled programs are built ({@link VoxelGroundPool.ready}), nor
+ * from when the device refuses one on: the same surfaces drawn alone need less of it.
  *
  * The lists are made for the view's guarded twin (`view-cull.ts`) and hold while the camera stays in its band.
  * Another camera (a probe's) draws every surface.
@@ -18,6 +19,7 @@ import { IndirectStorageBufferAttribute } from 'three/webgpu';
 
 import { CopyGeometryPools, type CopyGeometryPoolLease } from './copy-geometry-pool';
 import { disposeObjectTree, disposeSharingGeometry, liveRenderers, releaseStorage } from './dispose';
+import { programRefused } from './node-builds';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { SphereSide, type CullView } from './view-cull';
 import { HIDDEN_BEFORE_OCCLUSION, HIDDEN_BY_POOL, hiddenFromView, hideFromView } from './view-hidden';
@@ -147,6 +149,12 @@ export class VoxelGroundPool {
   /** Before a frame's draw, after what hides draws from the view was decided. */
   update(view: CullView, own: OwnDraws | null): void {
     if (!this.ready || view.camera === null) return;
+    for (const g of this.groups.values()) {
+      if (!programRefused(g.mesh.material as THREE.Material)) continue;
+      this.ready = false;
+      for (const m of this.members.values()) this.leave(m);
+      return;
+    }
     const { camera } = view;
     if (this.changed) {
       this.changed = false;

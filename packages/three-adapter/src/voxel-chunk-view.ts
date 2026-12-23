@@ -90,7 +90,7 @@ import { disposeWarmDraws, kitPieceWarm, pieceProgramKey, voxelGroundWarm, voxel
 import { ChunkKits, keptInstances, type KitDraw, type PieceRuns } from './voxel-chunk-kits';
 import type { FarFineTexture } from './voxel-far-fine-shade';
 import { VoxelFarView } from './voxel-far-mesh';
-import { gridPhases } from './voxel-surface-projection';
+import { gridPhases, PHASE_CELLS } from './voxel-surface-projection';
 import { AXIS_PROJECTION_LEVEL, voxelDrawPath } from './voxel-surface-path';
 import { MOVING_CASTER_KEY, STATIC_CASTER_KEY, type StaticChangeSource, type StaticShadowRevision } from './shadow-casters';
 import { disposeObjectTree } from './dispose';
@@ -103,7 +103,7 @@ import { followOccludees, markOccludee, markOccludeeGroup } from './occludees';
 import { markOwnMatrices } from './scene-matrices';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
 import { markStaticDraw } from './static-draws';
-import { FULL_PATH, PHASE_CELLS, VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelGridRenderer, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
+import { FULL_PATH, VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelGridRenderer, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
 import type { FarLooks } from './voxel-far-palette';
 import { heldDraw } from './quality-programs';
 

@@ -6,11 +6,16 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
 
+import { markRefused } from './node-builds';
+import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { ViewCuller } from './view-cull';
 import { HIDDEN_BY_POOL, HIDDEN_BY_ROOM, hiddenFromView, hideFromView } from './view-hidden';
 import { groundPoolsOf, VoxelGroundPool, type OwnDraws } from './voxel-ground-pool';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, VOXEL_SURFACE_KEY } from './voxel-surface';
+
+/** A row's words (`voxel-ground-rows.ts`): two slope phases, cell and grid phase, the slot at 8, the place at 12. */
+const ROW_WORDS = 16;
 
 type Drawn = THREE.Mesh<THREE.BufferGeometry & { indirect: { array: Uint32Array }; indirectOffset: number[] }>;
 
@@ -53,7 +58,7 @@ function setup() {
       return d.geometry.indirectOffset.map((bytes) => {
         const args = d.geometry.indirect.array.subarray(bytes / 4, bytes / 4 + 5);
         expect(args[0], 'a box\'s indices').toBe(36);
-        return surface.groundRows.table.array[args[4]! * 20]!;
+        return surface.groundRows.table.array[args[4]! * ROW_WORDS + 8]!;
       });
     });
   return { surface, scene, root, pool, culler, camera, own, add, frame, draws, slots };
@@ -73,7 +78,8 @@ describe('the voxel ground pool', () => {
     expect([far.visible, far.layers.isEnabled(0)]).toEqual([true, false]);
     // The place the vertex stage adds is the chunk's group's.
     const rows = s.surface.groundRows.table.array;
-    expect([0, 1, 2].map((row) => [rows[row * 20], rows[row * 20 + 18]])).toEqual([[1, -40], [2, -10], [3, 60]]);
+    const floats = new Float32Array(rows.buffer);
+    expect([0, 1, 2].map((row) => [rows[row * ROW_WORDS + 8], floats[row * ROW_WORDS + 14]])).toEqual([[1, -40], [2, -10], [3, 60]]);
     expect(s.pool.stats()).toMatchObject({ draws: 1, surfaces: 3, inView: 2 });
   });
 
@@ -155,5 +161,34 @@ describe('the voxel ground pool', () => {
     // One whose answer may change every frame is asked every frame.
     stamp = null;
     expect([frame(), frame()]).toEqual([2, 2]);
+  });
+
+  it('hands three values more to a pixel than a surface drawn alone does: a vertex may hand on sixteen, and a lit one takes thirteen', () => {
+    const s = setup();
+    const r = wgslRenderer();
+    const scene = litScene();
+    const handed = (material: THREE.Material): number => {
+      const m = s.add(0, -10, 1);
+      m.material = material;
+      m.removeFromParent();
+      scene.add(m);
+      const vertex = wgslOf(r, scene, m).split('@fragment')[0]!;
+      m.removeFromParent();
+      return /struct VaryingsStruct \{([^}]*)\}/.exec(vertex)![1]!.match(/@location/g)!.length;
+    };
+    expect(handed(s.surface.pooledFor(s.surface.material)!) - handed(s.surface.material)).toBe(3);
+  });
+
+  it('lets every surface draw alone again once the device refuses the shared program', () => {
+    const s = setup();
+    const a = s.add(0, -10, 1);
+    s.frame();
+    expect([s.draws().length, a.layers.isEnabled(0)]).toEqual([1, false]);
+    markRefused(s.draws()[0]!.material as THREE.Material);
+    s.frame();
+    expect([s.pool.ready, s.draws().length, a.layers.isEnabled(0)]).toEqual([false, 0, true]);
+    const b = s.add(0, -20, 2);
+    s.frame();
+    expect([s.draws().length, b.layers.isEnabled(0)]).toEqual([0, true]);
   });
 });

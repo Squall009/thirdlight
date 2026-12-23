@@ -113,6 +113,18 @@ const buildReleasedListeners = new WeakMap<object, Set<(object: unknown) => void
 
 /** Pipelines whose async failure has already been logged once. */
 const reportedFailedPipelines = new WeakSet<object>();
+/** Materials the device refused a program of: what draws with one draws nothing. */
+const refusedMaterials = new WeakSet<object>();
+
+/** Whether the device refused a program built for `material` (over one of its limits): draws with it leave a hole. */
+export function programRefused(material: object): boolean {
+  return refusedMaterials.has(material);
+}
+
+/** `material`'s program was refused ({@link programRefused}). */
+export function markRefused(material: object): void {
+  refusedMaterials.add(material);
+}
 
 /**
  * Hear when a renderer's build reuse drops a node build or releases a pipeline
@@ -450,9 +462,19 @@ export function installBuildMarks(renderer: unknown): boolean {
     const frame = sceneDraws.get(r);
     const injectedAsync = !ahead && rest[3] === null && frame !== undefined && ro.scene === frame.scene && ro.camera === frame.camera &&
         ro.scene.overrideMaterial == null && ro.material?.isShadowPassMaterial !== true;
-    const beforePending = injectedAsync ? frame!.pending.length : 0;
     if (injectedAsync) rest[3] = frame!.pending;
+    const list = Array.isArray(rest[3]) ? (rest[3] as Promise<void>[]) : null;
+    const beforePending = list?.length ?? 0;
     const out = getRenderPipeline(ro, ...rest);
+    if (list !== null && out !== null && typeof out === 'object') {
+      const { material } = ro;
+      const { backend } = r as { backend?: { get?(p: unknown): { error?: boolean } | undefined } };
+      const heed = (): void => {
+        if (material !== null && material !== undefined && backend?.get?.(out)?.error === true) markRefused(material);
+      };
+      heed();
+      for (const p of list.slice(beforePending)) void p.then(heed, heed);
+    }
     if (pipelines.caches!.size > before) perfMark(PIPELINE_MARK, detailOf(ro, perf.now() - t0, ahead));
     if (injectedAsync && out !== null && out !== undefined && typeof out === 'object' && frame!.pending.length > beforePending) {
       const pipelineObj = out as object;

@@ -32,6 +32,7 @@ import { shadowSourceKeyOf } from './shadow-source';
 import { OFF_VIEW_LAYER } from './view-hidden';
 import { PieceDraw } from './voxel-piece-draw';
 import { PIECE_RENDER_ORDER } from './voxel-piece-batches';
+import { programRefused } from './node-builds';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurfaceObject } from './voxel-surface';
 
@@ -132,7 +133,7 @@ export function voxelSurfaceWarm(src: VoxelSurfaceWarmSource, built: Set<string>
 
 /**
  * The programs of a view's surfaces drawn together, built in the background (until `ready` is told, each surface
- * draws on its own).
+ * draws on its own; it is not told when the device refused one).
  */
 export function voxelGroundWarm(root: THREE.Object3D, materials: readonly THREE.Material[], shadows: boolean, alive: () => boolean, ready: () => void): WarmDraw {
   const geometry = surfaceWarmGeometry(false);
@@ -154,7 +155,7 @@ export function voxelGroundWarm(root: THREE.Object3D, materials: readonly THREE.
     background: true,
     release: () => {
       warm.release();
-      ready();
+      if (!materials.some(programRefused)) ready();
     },
   };
 }

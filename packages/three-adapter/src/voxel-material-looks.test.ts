@@ -10,7 +10,8 @@ import { MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGrid
 import { fragmentWgslOf, wgslRenderer } from './test-wgsl';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { phaseTileMetres, voxelLooksKey, voxelRecordFaces, voxelRecordLooks, type VoxelLookRecord } from './voxel-material-looks';
-import { createVoxelSurface, PHASE_CELLS, VOXEL_SURFACE_KEY } from './voxel-surface';
+import { createVoxelSurface, VOXEL_SURFACE_KEY } from './voxel-surface';
+import { PHASE_CELLS } from './voxel-surface-projection';
 import { CRACK_TEXELS } from './voxel-crack-texture';
 
 const LAYOUT = { cellMetres: VOXEL_SIZE_M, side: shaderGridSide(32), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS };

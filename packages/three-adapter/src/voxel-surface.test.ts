@@ -13,9 +13,9 @@ import { CONSTRUCTION_TILE_METRES, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_RE
 import { fragmentWgslOf, glslRenderer, settle, wgslRenderer } from './test-wgsl';
 import { LIGHT_PATH_TEXTURE_UNITS, LIT_TEXTURE_UNITS } from './texture-units';
 import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
-import { createVoxelSurface, FULL_PATH, PHASE_CELLS, VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelGridRenderer, type VoxelSurfacePath } from './voxel-surface';
+import { createVoxelSurface, FULL_PATH, VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelGridRenderer, type VoxelSurfacePath } from './voxel-surface';
 import type { VoxelSlotValues } from './voxel-material-pool';
-import { gridPhases, gridUv, tileUv, type ProjectionOps } from './voxel-surface-projection';
+import { gridPhases, gridUv, PHASE_CELLS, tileUv, type ProjectionOps } from './voxel-surface-projection';
 import { FarFineShade } from './voxel-far-fine-shade';
 import { CRACK_TEXELS, engineCrackTexels } from './voxel-crack-texture';
 import { occludeeKindOf } from './occludees';

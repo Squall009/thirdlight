@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
 import { expect, it, vi } from 'vitest';
 
-import { drawWithAsyncPipelines, installBuildMarks, installBuildReuse } from './node-builds';
+import { drawWithAsyncPipelines, installBuildMarks, installBuildReuse, programRefused } from './node-builds';
 
 interface Draw {
   camera: THREE.Camera;
@@ -146,6 +146,7 @@ it('logs and reports once when an async live colour pipeline resolves with pipel
     expect(errSpy).toHaveBeenCalledTimes(1);
     expect(errSpy.mock.calls[0]?.[0]).toContain('broken-mesh');
     expect(failed).toEqual([{ object: 'broken-mesh', material: 'broken-mat' }]);
+    expect([programRefused(ro.material), programRefused({ name: 'broken-mat' })]).toEqual([true, false]);
 
     // A later draw referencing the same failed pipeline does not spam again.
     drawWithAsyncPipelines(renderer, scene, camera, pending, () => pipelines.updateForRender(ro), (info) => failed.push(info));

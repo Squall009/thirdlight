@@ -135,7 +135,7 @@ import type { N } from './effects-tsl';
 import { texelTexture3D } from './texel-texture-node';
 import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
 import { copyTextureCubes, copyTextureInto, freshTexture as fresh, uploadTextureRegion, type RegionMove, type RegionTextureRenderer } from './region-texture';
-import { BAND_TEXELS, bandTexels, gridUv, tileUv } from './voxel-surface-projection';
+import { BAND_TEXELS, bandTexels, gridUv, PHASE_CELLS, tileUv } from './voxel-surface-projection';
 import { declareVertexReach } from './vertex-reach';
 import { VoxelPieceTint } from './voxel-piece-tint';
 import { CoverTintNodes, type CoverTint } from './voxel-cover-tint';
@@ -202,9 +202,6 @@ export interface VoxelSurfaceObject {
   /** Metres a cell of the object's grid (its level's cells; the layout's for level 0). */
   cellMetres: number;
 }
-
-/** Cells after which every pattern repeats a whole number of times (the per-object texture phase is taken modulo it). */
-export const PHASE_CELLS = 1024;
 
 /** What the grid store uploads and copies with (three's WebGPU renderer, either backend). */
 export type VoxelGridRenderer = RegionTextureRenderer;
