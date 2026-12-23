@@ -703,12 +703,15 @@ async function roomRig(o: { world?: string; far?: PaletteStore; holdWorld: boole
     for (const go of (what === 'world' ? worldQueue : gridQueue).splice(0)) go();
   };
   const resting = (): boolean => trace.length > 30 && trace.slice(-30).every((t) => t.grounded && !t.held);
+  // Every floor, not the first: the floors round the body hand over in the order their ground comes, and the one under
+  // it can be the last.
+  const handedOverAndResting = (): boolean => (host.stats().floors?.handedOver ?? 0) > 0 && host.stats().floors!.count === 0 && trace.length > 60 && resting();
   const close = async (): Promise<void> => {
     host.dispose();
     await disk.close();
     await roomDisk.close();
   };
-  return { host, port, trace, tick, run, place, release, resting, close, streamer: () => streamer! };
+  return { host, port, trace, tick, run, place, release, resting, handedOverAndResting, close, streamer: () => streamer! };
 }
 
 /** The room's floor top and ceiling (metres over the grid's cell 0) under its middle, read from its cells. */
@@ -739,7 +742,7 @@ describe('bodies and structure grids at the hand-over and at load', () => {
     // The world's chunks come in: the floor is handed over under the body, which stays on the room's floor.
     rig.release('world');
     rig.trace.length = 0;
-    await rig.run('the hand-over and a rest', () => (rig.host.stats().floors?.handedOver ?? 0) > 0 && rig.trace.length > 60 && rig.resting());
+    await rig.run('the hand-over and a rest', rig.handedOverAndResting);
     const floors = rig.host.stats().floors!;
     expect(rig.trace.filter((t) => t.rise !== null), 'no lift').toEqual([]);
     expect(floors.lifted).toBe(0);
@@ -758,7 +761,7 @@ describe('bodies and structure grids at the hand-over and at load', () => {
     expect(rest).toBeLessThan(-1.5);
     rig.release('world');
     rig.trace.length = 0;
-    await rig.run('the hand-over and a rest', () => (rig.host.stats().floors?.handedOver ?? 0) > 0 && rig.trace.length > 60 && rig.resting());
+    await rig.run('the hand-over and a rest', rig.handedOverAndResting);
     const lifts = rig.trace.filter((t) => t.rise !== null);
     expect(lifts.length).toBeGreaterThan(0);
     // Onto the fine ground's top (y 0), not over it.
@@ -778,7 +781,7 @@ describe('bodies and structure grids at the hand-over and at load', () => {
     expect(rest).toBeGreaterThan(1.4);
     rig.release('world');
     rig.trace.length = 0;
-    await rig.run('the hand-over and a rest', () => (rig.host.stats().floors?.handedOver ?? 0) > 0 && rig.trace.length > 60 && rig.resting());
+    await rig.run('the hand-over and a rest', rig.handedOverAndResting);
     const downs = rig.trace.filter((t) => t.rise !== null);
     expect(downs).toHaveLength(1);
     // Onto the fine ground's top (y 0) by the floor's height over it, and standing from that step on: no fall.
@@ -829,7 +832,7 @@ describe('bodies and structure grids at the hand-over and at load', () => {
     expect(Math.abs(rig.trace.at(-1)!.y + 1)).toBeLessThan(0.1);
     rig.release('world');
     rig.trace.length = 0;
-    await rig.run('the hand-over and a rest', () => (rig.host.stats().floors?.handedOver ?? 0) > 0 && rig.trace.length > 60 && rig.resting());
+    await rig.run('the hand-over and a rest', rig.handedOverAndResting);
     // The fine collision's surface over the body's column: the soft ground, which the wall foot's rounding lifts over −1 m.
     const hit = rig.port.raycast?.({ x: at.x, y: 2, z: at.z }, { x: 0, y: -1, z: 0 }, 10, { accept: (id: string) => id.startsWith('voxel:w:') && !id.startsWith('voxel:w:floor:') }) ?? null;
     expect(hit).not.toBeNull();

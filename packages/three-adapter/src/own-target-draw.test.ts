@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { ExposureMeter } from './exposure-meter';
-import { drawIntoOwnTarget, pmremWithOutputsAside, type PmremLike } from './own-target-draw';
+import { drawIntoOwnTarget, pmremWithOutputsAside, putBackOnThrow, type PmremLike } from './own-target-draw';
 import { FarBrickPalette } from './voxel-far-palette';
 import type { VoxelSurface } from './voxel-surface';
 
@@ -102,6 +102,29 @@ describe('a draw into a target of its own', () => {
     ).toThrow('lost device');
     expect(drawn[1]).toEqual({ target: own, face: 0, level: 0, mrt: null });
     expect(state).toEqual({ target: before, face: 3, level: 1, mrt: 'scene outputs' });
+  });
+
+  it('puts the renderer back when a frame throws inside its scene pass, and leaves a frame that ends alone', () => {
+    const scene = scenePass();
+    const { renderer, state } = recordingRenderer(null, null);
+    const three = Object.assign(renderer, { toneMapping: THREE.ACESFilmicToneMapping as THREE.ToneMapping, outputColorSpace: THREE.SRGBColorSpace as string, contextNode: null as unknown });
+    const pass = (): void => {
+      three.toneMapping = THREE.NoToneMapping;
+      three.outputColorSpace = THREE.LinearSRGBColorSpace;
+      three.contextNode = 'the pass';
+      three.setRenderTarget(scene.target);
+      three.setMRT(scene.mrt);
+    };
+    expect(() =>
+      putBackOnThrow(three, () => {
+        pass();
+        throw new Error('a draw failed');
+      }),
+    ).toThrow('a draw failed');
+    expect(state).toEqual({ target: null, face: 0, level: 0, mrt: null });
+    expect([three.toneMapping, three.outputColorSpace, three.contextNode]).toEqual([THREE.ACESFilmicToneMapping, THREE.SRGBColorSpace, null]);
+    putBackOnThrow(three, pass);
+    expect(state.target).toBe(scene.target);
   });
 
   it("bakes a sky's PMREM with no outputs while the scene pass holds its two: three's cube camera keeps whatever is set", () => {

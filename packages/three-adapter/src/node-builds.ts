@@ -65,6 +65,8 @@ interface RenderObjectLike {
   readonly scene?: { readonly overrideMaterial?: unknown } | null;
   readonly passId?: unknown;
   readonly initialCacheKey?: unknown;
+  /** The key as the object's material, geometry and lights are now. */
+  getCacheKey?(): unknown;
 }
 
 /** A node program a drawn frame built (not a precompile): its material's name and the pass it was built for. */
@@ -252,6 +254,18 @@ export function drawProgram(renderer: object, draw: DrawArgs, material: THREE.Ma
   return { key: ro.initialCacheKey, built: r._nodes!.get(ro).nodeBuilderState !== undefined || cache.has(ro.initialCacheKey) };
 }
 
+/**
+ * Take a build made ahead out of three's shared builds when its object is no longer what it was keyed as. Three takes
+ * the key before the build and lets frames by while it builds, and the build reads the material as it goes: a texture
+ * landing meanwhile is built in under the key of the material without it, and the next material still waiting for its
+ * texture would draw through that program, which reads a texture it has not got (every frame throws). The object
+ * itself keeps the build until three finds its material changed, and builds it again.
+ */
+function unshareStaleBuild(cache: Map<unknown, unknown>, ro: RenderObjectLike, state: unknown): void {
+  const key = ro.initialCacheKey;
+  if (cache.get(key) === state && ro.getCacheKey !== undefined && ro.getCacheKey() !== key) cache.delete(key);
+}
+
 /** Mark the node builds and pipelines a renderer makes from now on (once per renderer). Returns whether it was installed. */
 export function installBuildMarks(renderer: unknown): boolean {
   const r = renderer as RendererLike;
@@ -276,7 +290,7 @@ export function installBuildMarks(renderer: unknown): boolean {
       const b = frameBuildOf(ro);
       for (const fn of heard) fn(b);
     }
-    return out;
+    return out instanceof Promise ? out.then((state: unknown) => (unshareStaleBuild(nodes.nodeBuilderCache!, ro, state), state)) : out;
   };
   const getRenderPipeline = pipelines._getRenderPipeline.bind(pipelines);
   pipelines._getRenderPipeline = (ro: RenderObjectLike, ...rest: unknown[]): unknown => {

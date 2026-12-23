@@ -58,6 +58,12 @@ const ISOLATED_KINDS: readonly { readonly why: string; readonly is: (text: strin
     is: (t) => /\b(SHADER_TYPE_WGSL|PLAIN_GRAPH_WGSL)\b/.test(t) || (/test-wgsl/.test(t) && /'[0-9a-f]{16}'/.test(t)),
   },
   {
+    // Two compiles of one file, compared whole: in a shared worker the second declared and set `ambientOcclusion` in
+    // another place than the first (three's node state, process wide, left by the files before it).
+    why: 'compares two of its own node programs, text by text',
+    is: (t) => /expect\(wgslOf\(.*\)\.(not\.)?toBe\(wgslOf\(/.test(t),
+  },
+  {
     // Free space the files before left in Rapier's WASM heap, or their buffers not yet collected, absorb or add to a measure.
     why: 'measures memory the whole process shares',
     is: (t) => /physicsMemoryBytes3D\(|process\.memoryUsage\(/.test(t),

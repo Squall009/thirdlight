@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { WebGPURenderer } from 'three/webgpu';
+import { MeshStandardNodeMaterial, WebGPURenderer } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
 import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, listenBuildReleased, listenFrameBuilds, NODE_BUILD_MARK, RELEASED_BUILD_KEEP_MS, setPrecompileSyncBuild } from './node-builds';
+import { programRenderer } from './test-programs';
 import { buildOnly } from './test-wgsl';
 
 /**
@@ -158,6 +159,32 @@ describe('installBuildReuse', () => {
     reuse.sweep();
     expect(evicted).toEqual([draw.object, draw.object]);
     unlisten();
+  });
+});
+
+describe('a build made ahead while its texture lands', () => {
+  const plant = (map: THREE.Texture | null): THREE.Mesh => new THREE.Mesh(new THREE.PlaneGeometry(), new MeshStandardNodeMaterial({ map }) as unknown as THREE.Material);
+  const leaf = (): THREE.Texture => Object.assign(new THREE.DataTexture(new Uint8Array(4), 1, 1), { name: 'leaf' });
+
+  it('is not what the next material still waiting for its texture draws through', async () => {
+    const draw = await programRenderer((r) => void installBuildMarks(r));
+    const first = plant(null);
+    const built = await draw.ahead(first, async () => {
+      const m = first.material as THREE.MeshStandardMaterial;
+      if (m.map !== null) return;
+      m.map = leaf();
+      m.needsUpdate = true;
+    });
+    const waiting = draw(plant(null));
+    expect(waiting.state).not.toBe(built);
+    expect(waiting.textures).not.toContain('leaf');
+    expect(draw(first).textures).toContain('leaf');
+  });
+
+  it('is shared as before when nothing changed under it', async () => {
+    const draw = await programRenderer((r) => void installBuildMarks(r));
+    const built = await draw.ahead(plant(null), async () => undefined);
+    expect(draw(plant(null)).state).toBe(built);
   });
 });
 

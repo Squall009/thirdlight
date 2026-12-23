@@ -50,6 +50,34 @@ export function drawIntoOwnTarget<T>(renderer: OwnTargetRenderer, target: THREE.
   }
 }
 
+/** What a frame sets on the renderer beside its target and outputs, and three puts back only when nothing throws. */
+interface FrameRenderer extends OwnTargetRenderer {
+  toneMapping?: unknown;
+  outputColorSpace?: unknown;
+  contextNode?: unknown;
+}
+
+/**
+ * Run a frame's `draw`; when it throws, the renderer is put back as it was before it. Three's passes put their target
+ * back after their render and not when it throws: every later frame would draw its picture into the scene pass's
+ * target, without tone mapping, and one bad draw would end the game's picture for good.
+ */
+export function putBackOnThrow<T>(renderer: FrameRenderer, draw: () => T): T {
+  const target0 = renderer.getRenderTarget();
+  const face0 = renderer.getActiveCubeFace?.() ?? 0;
+  const level0 = renderer.getActiveMipmapLevel?.() ?? 0;
+  const mrt0 = renderer.getMRT?.() ?? null;
+  const { toneMapping, outputColorSpace, contextNode } = renderer;
+  try {
+    return draw();
+  } catch (e) {
+    renderer.setRenderTarget(target0, face0, level0);
+    renderer.setMRT?.(mrt0);
+    Object.assign(renderer, { toneMapping, outputColorSpace, contextNode });
+    throw e;
+  }
+}
+
 /**
  * Run `draw` with the renderer's outputs (MRT) put aside and back, its target left to `draw`: for three's own helpers
  * that set their targets themselves and keep whatever outputs are set (the PMREM generator's cube camera and blur).
