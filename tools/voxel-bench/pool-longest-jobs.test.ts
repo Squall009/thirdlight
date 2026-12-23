@@ -2,7 +2,8 @@
  * The pool's longest-job table: real `worker_threads` workers (through `eventTargetWorker`, the browser's worker
  * shape) running the stream worker's `test-spin` jobs of set work. The table names the longest job by kind, lane and
  * level, counts the jobs of each, and the live queues (what the profile's digest carries) list them longest first.
- * The order is read from the jobs' own work counts (rounds 1, 10 and 100: far apart), never from a time bound.
+ * The order is checked against the times the workers themselves reported: on a busy host a short job can be held
+ * longer than one of a hundred times its work.
  */
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -74,13 +75,12 @@ describe('the worker pool keeps the longest job by kind, lane and level', () => 
     expect(t.get('test-spin/mip/2')!.jobs).toBe(6);
     expect(t.get('test-spin/far/1')!.jobs).toBe(5);
     expect(t.get('test-sleep/edit/0')!.jobs).toBe(1);
-    // The table's order follows the jobs' set work: 100 rounds, then 10, then 1.
+    // Each key's longest is the longest worker time any of its jobs reported (never a sum), and the list is in that order.
     const list = longestJobs([t]);
-    const spins = list.filter((x) => x.kind === 'test-spin').map((x) => `${x.lane}/${x.level}`);
-    expect(spins).toEqual(['near/0', 'mip/2', 'far/1']);
-    // The longest is the longest worker time any job of its key reported (never a sum).
-    const near = settled.filter((_, i) => plan[i]!.lane === 'near').map((o) => (o.status === 'done' ? o.workerUs : 0));
-    expect(t.get('test-spin/near/0')!.workerUs).toBe(Math.max(...near));
+    const longest = (key: string): number => Math.max(...settled.map((o, i) => (o.status === 'done' && `${plan[i]!.kind}/${plan[i]!.lane}/${plan[i]!.level}` === key ? o.workerUs : 0)));
+    for (const [key, row] of t) expect(row.workerUs, key).toBe(longest(key));
+    expect(list.length).toBe(4);
+    expect(list.map((x) => x.workerUs)).toEqual([...t.keys()].map(longest).sort((a, b) => b - a));
 
     // The live queues (the profile digest's) carry the same list, at most LONGEST_JOBS_SHOWN entries.
     const q = livePoolQueues()!;
