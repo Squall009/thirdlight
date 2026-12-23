@@ -29,7 +29,7 @@
  * tests/integration/sockets/rig-parity.test.ts holds the two together.
  */
 import { composeMat4, decomposeMat4, mat4, mulMat4, quatMultiply, type Mat4 } from '@thirdlight/shared';
-import type { ModelRig, ModelRigChannel } from '@thirdlight/project-model';
+import { rigClipChannels, type ModelRig, type ModelRigChannel, type ModelRigClip } from '@thirdlight/project-model';
 
 import type { AnimatorPose } from './animator';
 import { quatConj } from './look-at';
@@ -161,8 +161,8 @@ interface BoundChannel {
 export class RigPoser {
   private readonly parent: Int32Array;
   private readonly byName = new Map<string, number>();
-  /** `${assetId}\u0000${clip}` → its channels bound to this rig's nodes. */
-  private readonly clips = new Map<string, readonly BoundChannel[]>();
+  /** `${assetId}\u0000${clip}` → its channels bound to this rig's nodes, read when the clip first moves a node asked for. */
+  private readonly clips = new Map<string, readonly BoundChannel[] | ModelRigClip>();
   private readonly scratchLocal = mat4();
   private readonly scratchOut = mat4();
   private readonly tmp: number[] = [0, 0, 0, 0];
@@ -173,28 +173,32 @@ export class RigPoser {
 
   constructor(
     readonly rig: ModelRig,
-    ownAssetId: string,
+    private readonly ownAssetId: string,
   ) {
     this.parent = Int32Array.from(rig.nodes.map((n) => n.parent));
     rig.nodes.forEach((n, i) => {
       if (n.name !== '' && !this.byName.has(n.name)) this.byName.set(n.name, i);
     });
     for (const clip of rig.clips) {
-      const bound: BoundChannel[] = [];
-      for (const ch of clip.channels) {
-        let node: number | undefined;
-        if (ch.node.startsWith('#')) {
-          // An unnamed node of the same file (a clip of another file cannot name it).
-          if (clip.assetId === ownAssetId) {
-            const i = Number(ch.node.slice(1));
-            if (Number.isInteger(i) && i >= 0 && i < rig.nodes.length) node = i;
-          }
-        } else node = this.byName.get(ch.node);
-        if (node !== undefined) bound.push({ node, ch });
-      }
-      this.clips.set(`${clip.assetId}\u0000${clip.name}`, bound);
+      this.clips.set(`${clip.assetId}\u0000${clip.name}`, clip);
       if (!this.clipOrder.has(`${clip.assetId}\u0000${clip.name}`)) this.clipOrder.set(`${clip.assetId}\u0000${clip.name}`, this.clipOrder.size);
     }
+  }
+
+  private bound(clip: ModelRigClip): BoundChannel[] {
+    const bound: BoundChannel[] = [];
+    for (const ch of rigClipChannels(clip) ?? []) {
+      let node: number | undefined;
+      if (ch.node.startsWith('#')) {
+        // An unnamed node of the same file (a clip of another file cannot name it).
+        if (clip.assetId === this.ownAssetId) {
+          const i = Number(ch.node.slice(1));
+          if (Number.isInteger(i) && i >= 0 && i < this.rig.nodes.length) node = i;
+        }
+      } else node = this.byName.get(ch.node);
+      if (node !== undefined) bound.push({ node, ch });
+    }
+    return bound;
   }
 
   /** A node's index by name (−1 when the model has no such node). */
@@ -329,8 +333,11 @@ export class RigPoser {
   }
 
   private channel(assetId: string, clip: string, node: number, path: string): ModelRigChannel | null {
-    const list = this.clips.get(`${assetId}\u0000${clip}`);
-    if (list === undefined) return null;
+    const key = `${assetId}\u0000${clip}`;
+    const held = this.clips.get(key);
+    if (held === undefined) return null;
+    const list = 'nodes' in held ? this.bound(held) : held;
+    if (list !== held) this.clips.set(key, list);
     for (const b of list) if (b.node === node && b.ch.path === path) return b.ch;
     return null;
   }

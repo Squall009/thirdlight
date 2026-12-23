@@ -26,11 +26,14 @@
  *   three.js), the interpolation, and the duration (the last key time).
  *   A channel names its node (`#<index>` for an unnamed node of the same
  *   file), so clips of an animation-only file bind by name to another rig.
+ * - A clip's channels are packed ({@link ModelRigClip.keys}): a game's rigs
+ *   are all in its start files and in its simulation's memory, and few of
+ *   their clips ever move a socket. {@link rigClipChannels} reads one.
  *
  * Pure: bytes in, data out; no I/O, no three.js.
  */
 
-import { composeMat4, decomposeMat4, invertMat4, isPlainObject, mat4, mulMat4, readGlb } from '@thirdlight/shared';
+import { base64ToBytes, bytesToBase64, composeMat4, decomposeMat4, invertMat4, isPlainObject, mat4, mulMat4, readGlb } from '@thirdlight/shared';
 
 export type RigPath = 'translation' | 'rotation' | 'scale';
 export type RigInterpolation = 'LINEAR' | 'STEP' | 'CUBICSPLINE';
@@ -49,9 +52,9 @@ export interface ModelRigChannel {
   node: string;
   path: RigPath;
   interpolation: RigInterpolation;
-  times: number[];
+  times: Float32Array;
   /** 3 (translation, scale) or 4 (rotation) values per key; ×3 for CUBICSPLINE (in-tangent, value, out-tangent). */
-  values: number[];
+  values: Float32Array;
 }
 
 export interface ModelRigClip {
@@ -60,7 +63,15 @@ export interface ModelRigClip {
   name: string;
   /** Seconds (the last key time of any channel). */
   duration: number;
-  channels: ModelRigChannel[];
+  /** The nodes the channels drive, as {@link ModelRigChannel.node}. */
+  nodes: string[];
+  /**
+   * The channels as base64 of little-endian 32-bit words: how many, then four words each (the node's index in
+   * `nodes` with the path at bit 24 and the interpolation at bit 28; the keys; where the times start; where the
+   * values start), then the times and values as floats. Channels with equal times share them; a channel that stays
+   * still holds its first key only.
+   */
+  keys: string;
 }
 
 export interface ModelRig {
@@ -71,16 +82,16 @@ export interface ModelRig {
 }
 
 /**
- * Engine limits of a rig as data. Nodes and clips match the importer's caps
- * (4,096 nodes, 64 clips). Key numbers (times + values of every channel)
- * bound what one model adds to a play/export manifest: 262,144 numbers is
- * about 3 MB of JSON — a character with 60 bones × 12 clips × 3 channels of
- * 30 keys fits with room; clips past the limit are left out and the rig is
+ * Engine limits of a rig as data: a guard against a broken file, far above
+ * what a character needs (a body with 250 clips of 60 bones holds about a
+ * million numbers). Key numbers are those a clip stores once packed (times
+ * and values; 4,194,304 is 22 MB of text). Clips are per file. Clips past
+ * the limit are left out and the rig is
  * marked `truncated` (a socket on it then warns once in the play log). The
  * budget is per model (its animation-only files included), never shared
  * across the project, so a game's hundredth character is read like its first.
  */
-export const MODEL_RIG_LIMITS = Object.freeze({ nodes: 4096, clips: 64, keyNumbers: 262_144 });
+export const MODEL_RIG_LIMITS = Object.freeze({ nodes: 4096, clips: 1024, keyNumbers: 4_194_304 });
 
 type Json = Record<string, unknown>;
 
@@ -132,6 +143,93 @@ function readAccessor(json: Json, bin: DataView | null, index: unknown): { data:
     }
   }
   return { data, size };
+}
+
+const RIG_PATHS: readonly RigPath[] = ['translation', 'rotation', 'scale'];
+const INTERPOLATIONS: readonly RigInterpolation[] = ['LINEAR', 'STEP', 'CUBICSPLINE'];
+const PATH_SHIFT = 24;
+const INTERPOLATION_SHIFT = 28;
+const CHANNEL_WORDS = 4;
+
+const sameNumbers = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+};
+
+/** The part of a channel's largest number its keys may differ by and still count as one value: the rounding a tool that bakes or retargets a clip leaves (3 µm on a 30 cm bone). */
+const STILL = 1e-5;
+
+/** Whether every key holds the first one's value (exporters write a track for each bone's translation and scale, and few of those move). */
+const constant = (keys: number, values: ArrayLike<number>): boolean => {
+  const size = values.length / keys;
+  let largest = 0;
+  let moved = 0;
+  for (let i = 0; i < values.length; i += 1) {
+    largest = Math.max(largest, Math.abs(values[i]!));
+    moved = Math.max(moved, Math.abs(values[i]! - values[i % size]!));
+  }
+  return moved <= largest * STILL;
+};
+
+/** Channels as a clip holds them ({@link rigClipChannels} is the way back). */
+export function packRigChannels(channels: readonly { node: string; path: RigPath; interpolation: RigInterpolation; times: ArrayLike<number>; values: ArrayLike<number> }[]): Pick<ModelRigClip, 'nodes' | 'keys'> & { keyNumbers: number } {
+  const nodes: string[] = [];
+  const nodeAt = new Map<string, number>();
+  const head: number[] = [channels.length];
+  const runs: ArrayLike<number>[] = [];
+  const times: { run: ArrayLike<number>; at: number }[] = [];
+  let at = 1 + channels.length * CHANNEL_WORDS;
+  const put = (run: ArrayLike<number>): number => {
+    runs.push(run);
+    at += run.length;
+    return at - run.length;
+  };
+  for (const channel of channels) {
+    let c = channel;
+    if (c.interpolation !== 'CUBICSPLINE' && c.times.length > 1 && constant(c.times.length, c.values)) {
+      const size = c.values.length / c.times.length;
+      c = { ...c, times: [c.times[0]!], values: Array.from({ length: size }, (_, k) => c.values[k]!) };
+    }
+    let node = nodeAt.get(c.node);
+    if (node === undefined) {
+      nodeAt.set(c.node, (node = nodes.length));
+      nodes.push(c.node);
+    }
+    let shared = times.find((t) => sameNumbers(t.run, c.times));
+    if (shared === undefined) times.push((shared = { run: c.times, at: put(c.times) }));
+    head.push(node | (RIG_PATHS.indexOf(c.path) << PATH_SHIFT) | (INTERPOLATIONS.indexOf(c.interpolation) << INTERPOLATION_SHIFT), c.times.length, shared.at, put(c.values));
+  }
+  const words = new Uint32Array(at);
+  words.set(head);
+  const floats = new Float32Array(words.buffer);
+  let o = head.length;
+  for (const run of runs) {
+    floats.set(run, o);
+    o += run.length;
+  }
+  return { nodes, keys: bytesToBase64(new Uint8Array(words.buffer)), keyNumbers: at - head.length };
+}
+
+/** A clip's channels, read from its packed keys (their numbers are views of one buffer); null when they are not what a build packs. */
+export function rigClipChannels(clip: Pick<ModelRigClip, 'nodes' | 'keys'>): ModelRigChannel[] | null {
+  const bytes = base64ToBytes(clip.keys);
+  if (bytes === null || bytes.length < 4 || bytes.length % 4 !== 0) return null;
+  const words = new Uint32Array(bytes.buffer);
+  const n = words[0]!;
+  if (1 + n * CHANNEL_WORDS > words.length) return null;
+  const out: ModelRigChannel[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const [what, keys, times, values] = words.subarray(1 + i * CHANNEL_WORDS, 1 + (i + 1) * CHANNEL_WORDS) as unknown as [number, number, number, number];
+    const node = clip.nodes[what & ((1 << PATH_SHIFT) - 1)];
+    const path = RIG_PATHS[(what >>> PATH_SHIFT) & 15];
+    const interpolation = INTERPOLATIONS[what >>> INTERPOLATION_SHIFT];
+    if (node === undefined || path === undefined || interpolation === undefined || keys === 0) return null;
+    const count = keys * PATHS[path]!.size * (interpolation === 'CUBICSPLINE' ? 3 : 1);
+    if (times + keys > words.length || values + count > words.length) return null;
+    out.push({ node, path, interpolation, times: new Float32Array(bytes.buffer, times * 4, keys), values: new Float32Array(bytes.buffer, values * 4, count) });
+  }
+  return out;
 }
 
 const PATHS: Record<string, { path: RigPath; size: number }> = {
@@ -251,9 +349,8 @@ export function readModelRig(bytes: Uint8Array, assetId: string, keyBudget: numb
     const anim = animations[ai];
     if (!isPlainObject(anim)) continue;
     const samplers = Array.isArray(anim['samplers']) ? (anim['samplers'] as unknown[]) : [];
-    const channels: ModelRigChannel[] = [];
+    const channels: Parameters<typeof packRigChannels>[0][number][] = [];
     let duration = 0;
-    let clipNumbers = 0;
     for (const ch of Array.isArray(anim['channels']) ? (anim['channels'] as unknown[]) : []) {
       if (!isPlainObject(ch) || !isPlainObject(ch['target'])) continue;
       const target = ch['target'] as Json;
@@ -271,14 +368,15 @@ export function readModelRig(bytes: Uint8Array, assetId: string, keyBudget: numb
       const name = nodeName.get(nodeIndex) ?? '';
       channels.push({ node: name !== '' ? name : `#${rigIndex.get(nodeIndex)!}`, path: p.path, interpolation: interp, times: input.data, values: output.data });
       duration = Math.max(duration, input.data[input.data.length - 1]!);
-      clipNumbers += input.data.length + output.data.length;
     }
-    if (keyNumbers + clipNumbers > keyBudget) {
+    // A caller that wants the nodes alone gives no budget: nothing is packed for it.
+    const packed = keyBudget > 0 || channels.length === 0 ? packRigChannels(channels) : null;
+    if (packed === null || keyNumbers + packed.keyNumbers > keyBudget) {
       truncated = true;
       continue;
     }
-    keyNumbers += clipNumbers;
-    clips.push({ assetId, name: typeof anim['name'] === 'string' && anim['name'] !== '' ? anim['name'] : `animation_${ai}`, duration, channels });
+    keyNumbers += packed.keyNumbers;
+    clips.push({ assetId, name: typeof anim['name'] === 'string' && anim['name'] !== '' ? anim['name'] : `animation_${ai}`, duration, nodes: packed.nodes, keys: packed.keys });
   }
   return { ok: true, rig: { nodes, clips, ...(truncated ? { truncated: true as const } : {}) }, keyNumbers };
 }
@@ -389,19 +487,8 @@ export function validateModelRig(v: unknown): string | null {
   if (!Array.isArray(clips) || clips.length > MODEL_RIG_LIMITS.clips * 4) return 'rig clips must be a list';
   for (let i = 0; i < clips.length; i += 1) {
     const c = clips[i];
-    if (!isPlainObject(c) || typeof c['assetId'] !== 'string' || typeof c['name'] !== 'string' || typeof c['duration'] !== 'number' || !Number.isFinite(c['duration']) || !Array.isArray(c['channels'])) {
-      return `rig clip ${i} must be { assetId, name, duration, channels }`;
-    }
-    for (const ch of c['channels'] as unknown[]) {
-      if (!isPlainObject(ch) || typeof ch['node'] !== 'string' || PATHS[String(ch['path'])] === undefined || !['LINEAR', 'STEP', 'CUBICSPLINE'].includes(String(ch['interpolation']))) {
-        return `rig clip ${i} has a channel that is not { node, path, interpolation, times, values }`;
-      }
-      const times = ch['times'];
-      const values = ch['values'];
-      if (!Array.isArray(times) || !Array.isArray(values) || times.length === 0) return `rig clip ${i} has a channel without keys`;
-      const per = PATHS[String(ch['path'])]!.size * (ch['interpolation'] === 'CUBICSPLINE' ? 3 : 1);
-      if (values.length !== times.length * per) return `rig clip ${i} has a channel whose values do not match its keys`;
-      if (!times.every((x) => typeof x === 'number' && Number.isFinite(x)) || !values.every((x) => typeof x === 'number' && Number.isFinite(x))) return `rig clip ${i} has a non-finite key`;
+    if (!isPlainObject(c) || typeof c['assetId'] !== 'string' || typeof c['name'] !== 'string' || typeof c['duration'] !== 'number' || !Number.isFinite(c['duration']) || !Array.isArray(c['nodes']) || !c['nodes'].every((n) => typeof n === 'string') || typeof c['keys'] !== 'string' || c['keys'].length % 4 !== 0) {
+      return `rig clip ${i} must be { assetId, name, duration, nodes, keys (base64) }`;
     }
   }
   if (v['truncated'] !== undefined && v['truncated'] !== true) return 'truncated is true or absent';

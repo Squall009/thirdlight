@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { ModelRig } from '@thirdlight/project-model';
+import { packRigChannels, type ModelRig, type ModelRigChannel } from '@thirdlight/project-model';
 
 import { AnimatorMachine, type AnimatorControllerLike, type AnimatorPose } from './animator';
 import { decomposeMat4, mat4 } from '@thirdlight/shared';
@@ -27,8 +27,8 @@ const RIG: ModelRig = {
     { name: 'hand', parent: 1, t: [0, 0, 0.5], r: [0, 0, 0, 1], s: [1, 1, 1] },
   ],
   clips: [
-    { assetId: 'model-a', name: 'slide', duration: 4, channels: [{ node: 'arm', path: 'translation', interpolation: 'LINEAR', times: [0, 4], values: [0, 0.5, 0, 4, 0.5, 0] }] },
-    { assetId: 'model-a', name: 'spin', duration: 2, channels: [{ node: 'arm', path: 'rotation', interpolation: 'LINEAR', times: [0, 1, 2], values: [...qy(0), ...qy(90), ...qy(180)] }] },
+    { assetId: 'model-a', name: 'slide', duration: 4, ...packRigChannels([{ node: 'arm', path: 'translation', interpolation: 'LINEAR', times: [0, 4], values: [0, 0.5, 0, 4, 0.5, 0] }]) },
+    { assetId: 'model-a', name: 'spin', duration: 2, ...packRigChannels([{ node: 'arm', path: 'rotation', interpolation: 'LINEAR', times: [0, 1, 2], values: [...qy(0), ...qy(90), ...qy(180)] }]) },
   ],
 };
 
@@ -46,7 +46,8 @@ function nodeAt(poser: RigPoser, name: string, p: AnimatorPose | null): { t: num
 describe('the rig poser', () => {
   it('samples like three.js: linear, step, cubic spline, and holds the ends', () => {
     const out = [0, 0, 0, 0];
-    const lin = { node: 'a', path: 'translation' as const, interpolation: 'LINEAR' as const, times: [1, 3], values: [0, 0, 0, 2, 4, 6] };
+    const f = (c: Omit<ModelRigChannel, 'times' | 'values'> & { times: number[]; values: number[] }): ModelRigChannel => ({ ...c, times: new Float32Array(c.times), values: new Float32Array(c.values) });
+    const lin = f({ node: 'a', path: 'translation' as const, interpolation: 'LINEAR' as const, times: [1, 3], values: [0, 0, 0, 2, 4, 6] });
     sampleChannel(lin, 0, out);
     expect(out.slice(0, 3)).toEqual([0, 0, 0]);
     sampleChannel(lin, 2, out);
@@ -56,12 +57,12 @@ describe('the rig poser', () => {
     sampleChannel({ ...lin, interpolation: 'STEP' }, 2.9, out);
     expect(out.slice(0, 3)).toEqual([0, 0, 0]);
     // Hermite with zero tangents: smoothstep between the values.
-    const cubic = { node: 'a', path: 'scale' as const, interpolation: 'CUBICSPLINE' as const, times: [0, 1], values: [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 3, 3, 3, 0, 0, 0] };
+    const cubic = f({ node: 'a', path: 'scale' as const, interpolation: 'CUBICSPLINE' as const, times: [0, 1], values: [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 3, 3, 3, 0, 0, 0] });
     sampleChannel(cubic, 0.5, out);
     expect(out[0]).toBeCloseTo(2, 12);
-    const rot = { node: 'a', path: 'rotation' as const, interpolation: 'LINEAR' as const, times: [0, 1], values: [...qy(0), ...qy(90)] };
+    const rot = f({ node: 'a', path: 'rotation' as const, interpolation: 'LINEAR' as const, times: [0, 1], values: [...qy(0), ...qy(90)] });
     sampleChannel(rot, 0.5, out);
-    expect(out[1]).toBeCloseTo(Math.sin(Math.PI / 8), 12);
+    expect(out[1]).toBeCloseTo(Math.sin(Math.PI / 8), 6);
   });
 
   it('poses a node from its clip, mixes weights and the rest pose, and follows layer masks', () => {
@@ -76,8 +77,8 @@ describe('the rig poser', () => {
     expect(nodeAt(poser, 'hand', pose([{ clip: 'slide', time: 2, weight: 0.5 }])).t[0]).toBeCloseTo(1, 12);
     // A quarter turn about y carries the hand from +z to +x.
     const spun = nodeAt(poser, 'hand', pose([{ clip: 'spin', time: 1, weight: 1 }]));
-    expect(spun.t[0]).toBeCloseTo(0.5, 12);
-    expect(spun.t[2]).toBeCloseTo(0, 12);
+    expect(spun.t[0]).toBeCloseTo(0.5, 6);
+    expect(spun.t[2]).toBeCloseTo(0, 6);
     // A crossfade of the same clip into itself is one contribution timed by the heavier part.
     expect(nodeAt(poser, 'hand', pose([{ clip: 'slide', time: 1, weight: 0.3 }, { clip: 'slide', time: 3, weight: 0.7 }])).t[0]).toBeCloseTo(3, 12);
     // An override layer on `arm` at full weight replaces the base clip there; one masked elsewhere does not.

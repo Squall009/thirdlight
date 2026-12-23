@@ -268,7 +268,7 @@ warning to the play log. Visual scripts have the same nodes under
 project that uses sockets (a Socket component anywhere, or a script naming
 `ctx.sockets`) gets each model's **rig** — its nodes and the node animation
 channels of its clips — read from the GLB into the play/export build (the
-manifest's `rigs`). Engine limit: 262,144 key numbers per model, its
+manifest's `rigs`). Engine limit: 4,194,304 packed key numbers per model, its
 animation-only files included (clips past that are left out and a socket on
 them warns once); no budget is shared across the project. A project using neither sockets nor look-at ships no rigs.
 

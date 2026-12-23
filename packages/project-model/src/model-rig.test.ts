@@ -5,7 +5,7 @@
 import { glbBytes } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 
-import { MODEL_RIG_LIMITS, readModelRig, rigNodeNames, sanitizeRigNodeName, validateModelRig } from './model-rig';
+import { MODEL_RIG_LIMITS, packRigChannels, readModelRig, rigClipChannels, rigNodeNames, sanitizeRigNodeName, validateModelRig } from './model-rig';
 
 /** A GLB from a JSON document and one binary buffer (accessor data). */
 function glb(json: Record<string, unknown>, bin: Uint8Array): Uint8Array {
@@ -107,16 +107,18 @@ describe('readModelRig', () => {
     expect(move!.name).toBe('move');
     expect(move!.assetId).toBe('model-a');
     expect(move!.duration).toBe(2);
-    expect(move!.channels.map((c) => [c.node, c.path, c.interpolation])).toEqual([
+    const channels = rigClipChannels(move!)!;
+    expect(channels.map((c) => [c.node, c.path, c.interpolation])).toEqual([
       ['a', 'translation', 'LINEAR'],
       ['#1', 'rotation', 'STEP'],
       ['a', 'scale', 'CUBICSPLINE'],
     ]);
-    expect(move!.channels[1]!.values[3]).toBeCloseTo(1, 6);
-    expect(move!.channels[1]!.values[5]).toBeCloseTo(Math.SQRT1_2, 4);
-    expect(move!.channels[2]!.values).toHaveLength(18);
+    expect(channels[1]!.values[3]).toBeCloseTo(1, 6);
+    expect(channels[1]!.values[5]).toBeCloseTo(Math.SQRT1_2, 4);
+    expect(channels[2]!.values).toHaveLength(18);
     expect(unnamed!.name).toBe('animation_1');
-    expect(r.keyNumbers).toBe(3 + 9 + 2 + 8 + 2 + 18);
+    // The rotation and the scale have the same times, stored once.
+    expect(r.keyNumbers).toBe(3 + 9 + 2 + 8 + 18);
     expect(validateModelRig(r.rig)).toBeNull();
   });
 
@@ -144,6 +146,25 @@ describe('readModelRig', () => {
     expect(readModelRig(new Uint8Array(8), 'm').ok).toBe(false);
     expect(readModelRig(new TextEncoder().encode('{"asset":{"version":"2.0"}}'), 'm').ok).toBe(false);
     expect(validateModelRig({ nodes: [{ name: 'a', parent: 0, t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] }], clips: [] })).toMatch(/earlier index/);
-    expect(validateModelRig({ nodes: [], clips: [{ assetId: 'm', name: 'c', duration: 1, channels: [{ node: 'a', path: 'rotation', interpolation: 'LINEAR', times: [0], values: [0, 0, 0] }] }] })).toMatch(/do not match/);
+    expect(validateModelRig({ nodes: [], clips: [{ assetId: 'm', name: 'c', duration: 1, channels: [] }] })).toMatch(/nodes, keys/);
+  });
+
+  it('packs channels exactly: equal times once, a still channel as one key, and refuses keys cut short', () => {
+    const times = [0, 0.5, 1];
+    const packed = packRigChannels([
+      { node: 'a', path: 'translation', interpolation: 'LINEAR', times, values: [1, 2, 3, 4, 5, 6, 7, 8, 9] },
+      { node: 'b', path: 'rotation', interpolation: 'STEP', times: [...times], values: [0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1] },
+      { node: 'a', path: 'scale', interpolation: 'LINEAR', times, values: [1, 2, 1, 1, 2, 1 + 1e-6, 1, 2, 1] },
+    ]);
+    expect(packed.nodes).toEqual(['a', 'b']);
+    expect(packed.keyNumbers).toBe(3 + 9 + 12 + 1 + 3);
+    expect(rigClipChannels(packed)!.map((c) => ({ ...c, times: [...c.times], values: [...c.values] }))).toEqual([
+      { node: 'a', path: 'translation', interpolation: 'LINEAR', times, values: [1, 2, 3, 4, 5, 6, 7, 8, 9] },
+      { node: 'b', path: 'rotation', interpolation: 'STEP', times, values: [0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1] },
+      { node: 'a', path: 'scale', interpolation: 'LINEAR', times: [0], values: [1, 2, 1] },
+    ]);
+    expect(rigClipChannels({ nodes: packed.nodes, keys: packed.keys.slice(0, 80) })).toBeNull();
+    expect(rigClipChannels({ nodes: ['a'], keys: packed.keys })).toBeNull();
+    expect(rigClipChannels({ nodes: [], keys: '?' })).toBeNull();
   });
 });

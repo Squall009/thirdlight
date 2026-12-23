@@ -783,7 +783,9 @@ export { PART_BIND_TOLERANCE, bindError, partBindMismatchMessage, partBindPalett
 export {
   MODEL_RIG_LIMITS,
   glbHasSkins,
+  packRigChannels,
   readModelRig,
+  rigClipChannels,
   readModelSkins,
   rigNodeNames,
   sanitizeRigNodeName,
