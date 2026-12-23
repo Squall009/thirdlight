@@ -72,6 +72,26 @@ describe('programs built ahead between frames', () => {
     expect(p.late()).toBeLessThanOrEqual(4);
   });
 
+  it('does a step after every frame while it is hurried, and not once it no longer is', async () => {
+    const framesFor = async (hurried: boolean): Promise<number> => {
+      const p = page();
+      await p.frame(15);
+      let done = false;
+      void p.build(6, 2).then(() => (done = true));
+      let frames = 0;
+      for (; !done && frames < 60; frames += 1) {
+        // Two frames of three on time: no page that is late by itself.
+        if (hurried) p.pacer.hurry();
+        await p.frame(frames % 3 === 0 ? 16 : 13);
+      }
+      expect(done).toBe(true);
+      return frames;
+    };
+    const [slow, fast] = [await framesFor(false), await framesFor(true)];
+    expect(fast).toBeLessThanOrEqual(8);
+    expect(slow).toBeGreaterThan(fast);
+  });
+
   it('does not hold builds back on a page whose own frames are all late, nor go on once they are not', async () => {
     const p = page();
     for (let i = 0; i < 8; i += 1) await p.frame(24);

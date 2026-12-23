@@ -16,11 +16,19 @@
  */
 import type * as THREE from 'three';
 
+import { buildPacerOf } from './build-pacer';
 import { perfMark } from './perf-marks';
 import { drawnLive, drawProgram, type DrawArgs } from './node-builds';
 
-/** How long (ms) an object is left out while its program is built; past it the draw builds the program itself. */
-export const FIRST_DRAW_WAIT_MS = 2_000;
+/** How long (ms) an object is left out before its program is hurried: built a step a frame, whether the frame has room or not. */
+export const FIRST_DRAW_HURRY_MS = 2_000;
+/** How long (ms) it is left out at all; past it the draw builds the program itself. */
+export const FIRST_DRAW_WAIT_MS = 10_000;
+/**
+ * The least time (ms) between two programs built by their draws. What was asked for together runs out of time together:
+ * a frame that built all of it would stand for as long as every one of them takes.
+ */
+export const LATE_BUILD_GAP_MS = 250;
 
 /** How often a program is asked for: a draw that changed while it was built has another by the time that is there. */
 const FIRST_DRAW_ASKS = 3;
@@ -44,8 +52,10 @@ export class FirstDraws {
   private readonly drawn = new WeakMap<THREE.Object3D, THREE.Material>();
   /** As `drawn`, of an object with several materials: drawn a group at a time, each with its own program. */
   private readonly drawnGroups = new WeakMap<THREE.Object3D, WeakSet<THREE.Material>>();
-  /** Programs asked for, by three's key: until when their draws wait, how often asked, and whether one is being built. */
-  private readonly waits = new Map<unknown, { readonly until: number; asks: number; building: boolean }>();
+  /** Programs asked for, by three's key: since when their draws wait, how often asked, and whether one is being built. */
+  private readonly waits = new Map<unknown, { readonly since: number; asks: number; building: boolean }>();
+  /** When a draw last built its program itself. */
+  private lateAt = Number.NEGATIVE_INFINITY;
   /** Drawing what a draw left out stands for. */
   private standing = false;
   /** Draws left out so far, and programs asked for (diagnostics). */
@@ -84,17 +94,20 @@ export class FirstDraws {
     }
     const now = this.now();
     let wait = this.waits.get(missing);
-    if (wait !== undefined && (wait.building ? wait.until <= now : wait.asks >= FIRST_DRAW_ASKS)) {
+    const waited = wait === undefined ? 0 : now - wait.since;
+    if (wait !== undefined && (wait.building ? waited >= FIRST_DRAW_WAIT_MS : wait.asks >= FIRST_DRAW_ASKS) && now - this.lateAt >= LATE_BUILD_GAP_MS) {
       // Built under another key, or never: built by the draw, as without this.
       this.waits.delete(missing);
+      this.lateAt = now;
       if (wait.building) this.counts.late += 1;
       perfMark(LATE_FIRST_DRAW_MARK, { object: object.name, material: material.name, asked: wait.building });
       this.noteDrawn(object, material);
       return false;
     }
-    if (wait === undefined || !wait.building) {
+    if (wait?.building === true && waited >= FIRST_DRAW_HURRY_MS) buildPacerOf(renderer).hurry();
+    if (wait === undefined || (!wait.building && wait.asks < FIRST_DRAW_ASKS)) {
       // One from long ago says nothing: its program was there and has been let go since.
-      if (wait === undefined || wait.until <= now) this.waits.set(missing, (wait = { until: now + FIRST_DRAW_WAIT_MS, asks: 0, building: false }));
+      if (wait === undefined || waited >= FIRST_DRAW_WAIT_MS) this.waits.set(missing, (wait = { since: now, asks: 0, building: false }));
       const asked = wait;
       asked.building = true;
       asked.asks += 1;
@@ -140,7 +153,7 @@ export class FirstDraws {
       if (p === null || p.built) {
         // Built while others waited for it: its pipeline may still be on the way, waited for to the end.
         const wait = p === null ? undefined : this.waits.get(p.key);
-        return wait !== undefined && wait.building && wait.until > this.now() ? p!.key : undefined;
+        return wait !== undefined && wait.building && this.now() - wait.since < FIRST_DRAW_WAIT_MS ? p!.key : undefined;
       }
       return p.key;
     };

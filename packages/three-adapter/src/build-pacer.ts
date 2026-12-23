@@ -17,6 +17,8 @@ const RESERVE_MS = 1.5;
 const FIRST_STEP_MS = 3;
 /** Frames a build waits for room before it takes a step all the same (a page with no room at all still builds). */
 const MOST_FRAMES_WAITED = 6;
+/** How long (ms) builds are hurried once asked to be: asked again each frame for as long as they are. */
+const HURRY_MS = 100;
 /**
  * Frames in a row that were late by themselves before builds stop waiting for room: a page that cannot keep its rate
  * (a world filling in under a loading screen) has no smooth picture to protect, and the builds are what it waits for.
@@ -48,6 +50,7 @@ export class BuildPacer {
   private lastStart = 0;
   /** A build did a step since the last frame. */
   private stepped = false;
+  private hurried = Number.NEGATIVE_INFINITY;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -78,6 +81,11 @@ export class BuildPacer {
       if (this.granted >= CROWDED_GRANTS) this.crowded = this.granted = 0;
     } else this.granted = 0;
     if (this.waiting.length > 0) this.later(() => this.wake());
+  }
+
+  /** Something has been waited for too long: a step is done after every frame for now, with room or without. */
+  hurry(): void {
+    this.hurried = this.now() + HURRY_MS;
   }
 
   /** No frame is drawn now (the present is held for a build): what waits goes on. */
@@ -135,7 +143,7 @@ export class BuildPacer {
     if (first === undefined) return;
     first.frames += 1;
     if (this.next()) return;
-    if (first.frames < MOST_FRAMES_WAITED) return;
+    if (first.frames < MOST_FRAMES_WAITED && this.now() > this.hurried) return;
     // No room as steps go: a dearer one was measured than most are.
     this.stepMs[first.kind] = Math.max(FIRST_STEP_MS, this.stepMs[first.kind] * 0.5);
     this.give(0);

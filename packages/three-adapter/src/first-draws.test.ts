@@ -190,6 +190,17 @@ describe('what a live frame draws for the first time', () => {
     expect(s.draw(m)).toEqual({ drawn: [m], builds: 0 });
   });
 
+  it('builds one at a time of what ran out of time together', () => {
+    const all = [new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial({ alphaTest: 0.5 }), new THREE.MeshNormalMaterial(), new THREE.MeshLambertMaterial(), new THREE.MeshBasicMaterial({ map: new THREE.Texture() })].map((m) => s.mesh(m));
+    const frame = (): number => all.reduce((n, m) => n + s.draw(m).builds, 0);
+    expect(frame()).toBe(0);
+    now += FIRST_DRAW_WAIT_MS;
+    const built: number[] = [];
+    for (let i = 0; i < 100 && built.reduce((a, b) => a + b, 0) < all.length; i += 1, now += 16) built.push(frame());
+    expect(Math.max(...built)).toBe(1);
+    expect(built.reduce((a, b) => a + b, 0)).toBe(all.length);
+  });
+
   it('is drawn anyway once the wait is over, and in any picture that is not a live frame', () => {
     const m = s.mesh();
     expect(s.draw(m).drawn).toEqual([]);

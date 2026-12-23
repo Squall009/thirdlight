@@ -1264,8 +1264,8 @@ asynchronously. Draws using that pipeline appear once ready, while other draws c
 pending pipelines in `lighting.programs` and requests a redraw when each settles. Forced captures, probes and
 shadow maps keep their own draw path. Live frames build nothing themselves and take no long task
 (`first-draws.ts`): a draw whose program is not there is left out of the frame, what it stands in for (a batch's or a
-merged cell's members, `STAND_INS_KEY`) drawn in its place, and its program built in the background; past
-`FIRST_DRAW_WAIT_MS` the draw builds it. The page's share of such a build, a model file's assembly, an arriving model's
+merged cell's members, `STAND_INS_KEY`) drawn in its place, and its program built in the background (hurried
+past `FIRST_DRAW_HURRY_MS`; past `FIRST_DRAW_WAIT_MS` the draw builds it, one at a time). The page's share of such a build, a model file's assembly, an arriving model's
 attachment and an effect's compute passes (`effects-passes.ts`: the play starts once it has them) run in steps after a
 drawn frame, as far as the time to the next one lets them (`build-pacer.ts`); while no frame is drawn nothing waits.
 One build is begun at a time (`precompile-turns.ts`: three keeps one build state a renderer), and one whose material
