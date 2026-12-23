@@ -22,6 +22,51 @@ A voxel world's own budgets (its rings, far field and memory) are in
 
 Use the same numbers for your own game unless you target something else.
 
+## Build it cheap from the start
+
+Most of a frame's cost is decided when a level is planned, not when it is
+tuned. In order of what they usually bring:
+
+1. **Know which side is slow.** The stats overlay shows CPU and GPU time.
+   Fewer objects, materials and draws help the CPU; fewer pixels, lights,
+   shadows and see-through layers help the GPU. Work on the wrong side
+   changes nothing.
+2. **Level geometry is a voxel world**, not boxes or models laid side by
+   side: its near ground is drawn as one.
+3. **Repeats are repeats.** Many copies of one model are an
+   [instance set](instance-sets.md) or [scatter](../features/voxel/scatter.md).
+   Placed objects group by themselves when they share the model, the
+   material and the shadow flags (four or more of them), so do not give them
+   looks of their own without need.
+4. **Few materials, shared widely.** Objects marked **Static** that share a
+   material merge into one draw per area even when their models differ.
+   Texture arrays and trim sheets make that possible
+   ([Plan and make a game's assets](game-assets.md)).
+5. **Characters: share parts and sheets.** A character's worn parts are a
+   draw each per pass, and are drawn together only where several characters
+   wear the same part. Fewer slots, shared parts and no shadow from small
+   ones are what a crowd needs
+   ([Character parts](../features/animation.md#character-parts)).
+6. **Shadows are drawn again for each light.** Few shadowed lamps, a range
+   on every light, no shadows from small things. Things that stand still
+   are cheap in the sun's shadow; things that move are drawn every frame.
+7. **See-through is dear.** Smoke, glass and glow stacked over the screen
+   cost their pixels once a layer. Large, few and short-lived beats many.
+8. **Scripts**: react to events instead of asking every step, and keep
+   searches over all objects out of `step`.
+
+**Fewer draws are a means, not the goal.** In a large, crowded city measured
+on the floor GPU, leaving out *every* prop saved about half a millisecond
+of an 11 ms frame; its characters cost about twice that and its ground four
+times. Before merging or atlasing anything that already works, hide it and
+measure: what that saves is the most the work can bring.
+
+**A smooth game is about its worst frames.** An average of 60 hides a stall
+of a tenth of a second. Look at late frames while walking, turning, fighting
+and changing areas; load ahead what the next moment needs
+([`ctx.assets`](../reference/script-api.md#ctx-assets)); compare several runs,
+old and new in turn, because two runs of one build differ too.
+
 ## Look at it while you play
 
 - **The stats overlay:** **Project Settings → Gameplay → Engine → Stats overlay**

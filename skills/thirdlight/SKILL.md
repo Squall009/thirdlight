@@ -1,6 +1,6 @@
 ---
 name: thirdlight
-description: How to build and play-test a game made with the Thirdlight engine through its MCP tools (tl_docs, tl_command, tl_script_publish, tl_playtest) - the workflow, where game rules go, game flow, determinism, performance habits and common traps. Use whenever you work on a Thirdlight project (a folder holding thirdlight.json): its scenes, objects, scripts, UI, levels, saves or play-tests.
+description: How to build and play-test a game made with the Thirdlight engine through its MCP tools (tl_docs, tl_command, tl_script_publish, tl_playtest) - the workflow, where game rules go, game flow, determinism, performance habits, making assets with Thirdlight Studio and common traps. Use whenever you work on a Thirdlight project (a folder holding thirdlight.json): its scenes, objects, scripts, UI, levels, models, materials, textures, effects, sound, saves, speed or play-tests.
 metadata:
   thirdlight-engine: "stamped when installed"
 ---
@@ -61,8 +61,9 @@ registers it (`deployment#mcp-coding-harness`).
   of single ones.
 - Read whole documents before you change them: several ops replace the
   whole document or list they name (see [traps.md](traps.md)).
-- Files you bring in (models, textures, sounds, fonts): `tool.tl_content_upload`
-  and `concepts/assets`. Commit asset files with their `.tlasset` sidecars;
+- Files you bring in (models, textures, sounds, fonts): how to make them is
+  [assets.md](assets.md); how they come in, `tool.tl_content_upload` and
+  `concepts/assets`. Commit asset files with their `.tlasset` sidecars;
   never commit `cache/`.
 
 ## 4. Build scripts, the editor, and the owner
@@ -112,6 +113,11 @@ order, what an item is worth - is this project's code.
   `behavior_trust_unacknowledged`: acknowledge its `sourceDigest` once
   (`op.acknowledgeBehaviorTrust`) and publish again. Then attach the
   script to an object. Play runs only the published script.
+- Before you script a system, check that the engine has none: online play
+  (`features/online`), local co-op (`guides/co-op`), swappable character
+  parts (`features/animation#character-parts`), worlds built from layers
+  and biomes (`features/voxel/layers`, `features/voxel/biomes`), dialogue,
+  timelines, saves. Desktop builds: `guides/desktop-export`.
 - Missing a **generic** capability? Do not work around it in engine files
   and do not ask for a game rule in the engine. Write the request down in
   this game's own docs for the engine owner, with what a game in another
@@ -173,13 +179,18 @@ must agree). `guides/playtesting`, `features/play-tools`.
 
 ## 8. Performance habits
 
+How to plan for speed and what to do when something is slow:
+[performance.md](performance.md). In short:
+
 - Design for the floor GPU, an integrated one (`guides/performance`).
   Measure Play or the export at the display's cap (never uncapped: an
   uncapped frame reads the host's load), on a real GPU, on WebGPU; the
   headless editor renders in software and the Scene view draws everything,
   so neither says much about speed.
-- Many copies of one thing: instance sets or a material's dressing, not
+- Many copies of one thing: instance sets or a material's scatter, not
   objects. Level geometry: a voxel world, not piles of boxes.
+- Few materials, shared widely: texture arrays and trim sheets, planned
+  before the props are made (`guides/game-assets`).
 - Lights: give lamps a range, shadows to few; cheap fill lights per vertex
   (`guides/lighting`).
 - Big worlds stream: a voxel world streams round the camera; split a game
@@ -188,15 +199,24 @@ must agree). `guides/playtesting`, `features/play-tools`.
   (`guides/limits`). Meeting one means split the thing, not raise it.
 - `ctx.stats` is for a debug HUD only, never for game rules.
 
-## 9. Traps
+## 9. Assets come from Thirdlight Studio
+
+Materials, trim sheets, effects, characters, pictures and sound the game
+lacks are made with Thirdlight Studio's tools, not improvised. When, how and
+what to do when it cannot: [assets.md](assets.md). Read it before you make,
+order or download any asset.
+
+## 10. Traps
 
 The common mistakes, collected from the guides: [traps.md](traps.md). Read
 it before your first build script and when something "does nothing".
 
-## 10. This skill
+## 11. This skill
 
 `tools/project.mjs` in the engine installs this folder into
 `.claude/skills/thirdlight/` (also on `create`) and its `check` warns when
-it is older than the engine. Do not edit it here (an update would refuse
-until forced); keep project notes in the game's own `CLAUDE.md`.
+it is older than the engine; the MCP server says so too, in the first
+answer of a session. Tell the owner then, and update it with their word.
+Do not edit it here (an update would refuse until forced); keep project
+notes in the game's own `CLAUDE.md`.
 How it is installed: `getting-started/agents`.

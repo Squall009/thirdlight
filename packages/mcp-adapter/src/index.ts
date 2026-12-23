@@ -53,6 +53,16 @@ export interface McpEntryOptions {
   readonly timeoutMs?: number;
 }
 
+/** What to tell the agent about its folder's copy of the agent skill (nothing when it is this engine's). */
+export function skillNotice(skill: { state?: string; modified?: readonly string[] } | undefined, folder: string): string | undefined {
+  const update = `node tools/project.mjs skill ${folder} (in the engine's checkout)`;
+  const ask = 'Tell the owner; change it only with their word.';
+  if (skill?.state === 'missing') return `Note: this project has no Thirdlight agent skill (how to work with the engine, performance, making assets). Install it with: ${update}. ${ask}`;
+  if (skill?.state === 'outdated') return `Note: this project's Thirdlight agent skill is not the one this engine ships; where they disagree, trust tl_docs. Update it with: ${update}. ${ask}`;
+  if (skill?.state === 'modified') return `Note: this project's Thirdlight agent skill was edited (${(skill.modified ?? []).join(', ')}), so it is not updated by itself; where it disagrees with tl_docs, trust tl_docs. ${update} --force replaces it. ${ask}`;
+  return undefined;
+}
+
 /**
  * The project of the folder the harness runs in, worked out on the first call
  * that needs it (or the given id). A failure keeps the client, so the calls
@@ -64,19 +74,22 @@ export function folderContextProvider(
 ): McpContextProvider {
   const { origin, cwd, clientId, projectId } = where;
   let resolved: McpContext | null = projectId !== undefined ? { client, projectId, clientId } : null;
+  let notice: string | undefined;
+  const answer = (ctx: McpContext): Awaited<ReturnType<McpContextProvider>> => ({ ok: true, ctx, ...(notice !== undefined ? { notice } : {}) });
   const provider: McpContextProvider = async () => {
-    if (resolved !== null) return { ok: true, ctx: resolved };
+    if (resolved !== null) return answer(resolved);
     let res;
     try {
       res = await client.resolveFolder(cwd);
     } catch (e) {
       return { ok: false, client, message: `the Thirdlight backend at ${origin} is not reachable (${e instanceof Error ? e.message : String(e)})` };
     }
-    const body = res.body as { ok?: boolean; projectId?: string; error?: { code?: string; message?: string; reason?: string; folder?: string; markerProjectId?: string } } | null;
+    const body = res.body as { ok?: boolean; projectId?: string; folder?: string; skill?: { state?: string; modified?: string[] }; error?: { code?: string; message?: string; reason?: string; folder?: string; markerProjectId?: string } } | null;
     if (body?.ok === true && typeof body.projectId === 'string') {
       resolved = { client, projectId: body.projectId, clientId };
+      notice = skillNotice(body.skill, body.folder ?? cwd);
       log(`project ${body.projectId} (from ${cwd})`);
-      return { ok: true, ctx: resolved };
+      return answer(resolved);
     }
     const e = body?.error;
     if (e?.code === 'unauthorized') {

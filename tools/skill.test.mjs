@@ -10,6 +10,8 @@
  * - `project.mjs skill` installs and updates it, refuses to overwrite a local
  *   edit without --force, and `check` warns about a missing, edited or older
  *   copy;
+ * - the MCP server tells an agent once a session when its folder's copy is
+ *   missing, edited or older;
  * - creating a folder project installs it, through the backend (the editor's
  *   path) and through `project.mjs create`;
  * - the install never writes or deletes outside the skill folder: names in a
@@ -26,6 +28,12 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+
+import { BackendClient } from '../packages/mcp-adapter/src/backend-client';
+import { folderContextProvider } from '../packages/mcp-adapter/src/index';
+import { createMcpServer } from '../packages/mcp-adapter/src/server';
 import { MUTATION_OPS } from '../packages/commands/src/validate-request';
 import { loadManual } from '../packages/backend/src/docs';
 import { SKILL_INSTALL_DIR, SKILL_RECORD, SKILL_SOURCE_DIR, engineSkill, skillOfFiles, skillStamp } from '../packages/backend/src/skill-install.mjs';
@@ -35,7 +43,7 @@ import { engineIdentity, skillStampAt } from './project.mjs';
 const ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
 const TOOL = join(ROOT, 'tools', 'project.mjs');
 const SKILL_DIR = join(ROOT, SKILL_SOURCE_DIR);
-const SKILL_FILES = ['SKILL.md', 'traps.md'];
+const SKILL_FILES = ['SKILL.md', 'assets.md', 'performance.md', 'traps.md'];
 
 /** Ops the skill may name: the workflow steps it describes, never a catalogue. */
 const ALLOWED_OPS = new Set(['createEntities', 'publishBehavior', 'acknowledgeBehaviorTrust']);
@@ -290,6 +298,56 @@ describe('creating a folder project installs the skill', () => {
       // uncommitted changes, which check names (the installed copy is not the pinned engine's).
       expect(check.stderr).toEqual(skillCommitted() ? '' : expect.stringContaining('the engine the project is pinned to'));
     } finally {
+      await tb.teardown();
+    }
+  });
+});
+
+describe('the MCP server names a stale copy', () => {
+  it('once a session, after the answer: nothing for a current copy, else what is wrong and how to update', async () => {
+    const tb = await startBackend({ engineRoot: ROOT });
+    const closers = [];
+    try {
+      const folder = join(scratch, 'told');
+      const res = await api(`${tb.authUrl}/api/v1/admin/projects`, { body: { projectId: 'told', name: 'Told', template: 'starter', folder }, token: tb.adminToken, origin: null });
+      expect(res.status).toBe(201);
+      const installed = join(folder, SKILL_INSTALL_DIR);
+      /** The text blocks of a new session's first two answers. */
+      const session = async () => {
+        const client = new BackendClient({ authoringOrigin: tb.authUrl, token: tb.adminToken });
+        const server = createMcpServer(folderContextProvider(client, { origin: tb.authUrl, cwd: join(folder, 'thirdlight'), clientId: 'told-test' }));
+        const [ct, st] = InMemoryTransport.createLinkedPair();
+        await server.connect(st);
+        const mcp = new Client({ name: 'told', version: '0.0.0' });
+        await mcp.connect(ct);
+        closers.push(() => ct.close(), () => server.close());
+        const answers = [];
+        for (let i = 0; i < 2; i += 1) {
+          const r = await mcp.callTool({ name: 'tl_inspect', arguments: { target: 'project' } });
+          expect(r.isError, JSON.stringify(r.content)).not.toBe(true);
+          expect(JSON.parse(r.content[0].text).ok).toBe(true);
+          answers.push(r.content.slice(1).map((c) => c.text));
+        }
+        return answers;
+      };
+      expect(await session()).toEqual([[], []]);
+
+      writeFileSync(join(installed, 'traps.md'), 'my own notes\n');
+      expect(await session()).toEqual([[expect.stringMatching(/was edited \(traps\.md\)/)], []]);
+
+      // An older engine's copy: installed unchanged, another digest.
+      expect((await run(['skill', folder, '--force'])).status).toBe(0);
+      const record = JSON.parse(readFileSync(join(installed, SKILL_RECORD), 'utf8'));
+      writeFileSync(join(installed, SKILL_RECORD), JSON.stringify({ ...record, digest: 'old' }));
+      const [[older], second] = await session();
+      expect(older).toContain('is not the one this engine ships');
+      expect(older).toContain(`node tools/project.mjs skill ${folder}`);
+      expect(second).toEqual([]);
+
+      rmSync(installed, { recursive: true });
+      expect(await session()).toEqual([[expect.stringContaining('has no Thirdlight agent skill')], []]);
+    } finally {
+      for (const c of closers) await c();
       await tb.teardown();
     }
   });

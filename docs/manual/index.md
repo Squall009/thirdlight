@@ -56,6 +56,7 @@ use and why.
   - [Lighting and baking](guides/lighting.md)
   - [Sky, fog and environment presets](guides/environment.md)
 - Objects and look
+  - [Plan and make a game's assets](guides/game-assets.md)
   - [Make and spawn a prefab](guides/prefabs.md)
   - [Material graphs](guides/material-graphs.md)
   - [Trim sheet spec: authoring a sheet for models](guides/trim-sheet-spec.md)

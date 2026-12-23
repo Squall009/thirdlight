@@ -45,7 +45,8 @@ export interface McpServerInfo {
 /** Resolves the project context lazily (the project is worked out from the harness's folder). */
 export type McpContextProvider = () => Promise<
   // An unresolved project still carries the backend client: the manual and the build answer without a project.
-  { ok: true; ctx: McpContext } | { ok: false; message: string; client?: BackendClient }
+  // `notice`: something about the folder the agent should know, told once a session.
+  { ok: true; ctx: McpContext; notice?: string } | { ok: false; message: string; client?: BackendClient }
 >;
 
 /**
@@ -64,6 +65,7 @@ export function createMcpServer(ctx: McpContext | McpContextProvider, info?: Mcp
     tools: TOOL_DEFINITIONS.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
   }));
 
+  let noticed = false;
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const name = req.params?.name;
     const args = req.params?.arguments;
@@ -74,7 +76,11 @@ export function createMcpServer(ctx: McpContext | McpContextProvider, info?: Mcp
       if (free !== null) return free;
       return { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: { code: 'project_not_resolved', message: resolved.message } }) }] };
     }
-    return handleToolCall(resolved.ctx, name, args);
+    const result = await handleToolCall(resolved.ctx, name, args);
+    if (resolved.notice === undefined || noticed) return result;
+    noticed = true;
+    // Last, so a client that reads an answer's blocks by place finds them where they always are.
+    return { ...result, content: [...result.content, { type: 'text' as const, text: resolved.notice }] };
   });
 
   return server;

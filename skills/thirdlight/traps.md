@@ -6,7 +6,7 @@ the exact fields and ops are in `tl_docs`.
 ## Commands
 
 - **Whole documents and lists are replaced, not merged.** The environment
-  document you name, the input actions, a dressing's species: read them
+  document you name, the input actions, a scatter's species: read them
   first, change your part, send them back whole (`guides/environment`,
   `guides/input`, `features/voxel/scatter`).
 - **A new object needs a scene** (or a parent); without one it is refused.
@@ -129,6 +129,11 @@ the exact fields and ops are in `tl_docs`.
   (`guides/material-graphs`).
 - **Particles pass through the floor** without a collide block, and effects
   never change the game (`guides/effects`).
+- **A per-object tint, fade or material parameter** takes that object out of
+  its shared draw. Rare is fine; on every crate it is not
+  (`guides/performance`).
+- **A PNG texture does not stream** and is uncompressed on the GPU: import
+  with a KTX2 encoding, except UI images (`features/assets#ktx2-textures`).
 - **Instance sets cast no shadow and have no colliders** unless told
   (`guides/instance-sets`).
 

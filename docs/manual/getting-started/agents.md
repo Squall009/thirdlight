@@ -10,6 +10,11 @@ the engine from the engine itself, never from reading Thirdlight's source:
 - **The Thirdlight skill** answers *how to work*: the workflow, where game
   rules go, game flow, play-testing, performance habits and common traps.
   It keeps no list of ops or fields; it points into `tl_docs`.
+- **Thirdlight Studio's tools**, where they are connected, make the assets
+  (materials, effects, characters, pictures, sound). They are an MCP server
+  of their own, set up from the Studio; the skill says when to use them, the
+  Studio's own guide how
+  ([Plan and make a game's assets](../guides/game-assets.md)).
 
 ## Set up a game folder for an agent
 
@@ -43,6 +48,9 @@ digest, such as `0.1.0+3fa2c1d9e0ab`, so the stamp changes whenever the
 skill does) and keeps a record of every file it wrote
 (`.thirdlight-skill.json` beside them).
 
+- The MCP server says so by itself: the first answer of a session ends with
+  a note when the project's copy is missing, was edited or is not the one
+  this engine ships. It changes nothing.
 - `node tools/project.mjs check <folder>` warns when the folder has no
   skill, when the installed copy differs from the one this engine ships, when
   its stamp differs from the skill of the engine the project is pinned to

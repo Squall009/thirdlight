@@ -419,8 +419,9 @@ page needs no extra headers for this (no SharedArrayBuffer is used).
   picking, the gizmo, bounds, bakes and per-object looks (the selection
   tint, a look override, a fade, a lightmap, per-object graph material
   parameters) work as for any object; an object with its own look is drawn on its
-  own. A group needs at least four members; transparent, skinned and morphed
-  objects are always drawn on their own; detailed geometry (256 triangles
+  own. A group needs at least four members; transparent and morphed objects are
+  always drawn on their own, and skinned ones too unless they are parts
+  several characters wear ([Character parts](animation.md#character-parts)); detailed geometry (256 triangles
   and up) is grouped per 64 m cell so off-screen parts are still culled.
   `?batching=off` on the editor, Play or export URL draws one object per
   draw call (for comparisons).
