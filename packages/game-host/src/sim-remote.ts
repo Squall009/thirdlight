@@ -28,6 +28,7 @@
  * worker computes one frame per drawn frame. With `driver: 'manual'` (Node,
  * tests) `tick(now)` resolves once the frame is applied and `onFrame` ran.
  */
+import { DrawClock } from './draw-clock';
 import { debugCallRefusal, ENGINE_DEBUG_COMMANDS, FramePacer, frameRateCapOf, projectFrameRateCap, validateAssetAnswers, validateDebugCommandCall, validateSaveEvents, type AssetHandleAnswer, type SaveEvent, type SplineSimData } from '@thirdlight/runtime';
 import { cameraBlendOf, engineStatsReportOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type NetMessageLogView, type VoxelWorldObservation } from '@thirdlight/runtime';
 import type {
@@ -188,9 +189,10 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
   let disposed = false;
   let failure: { code: string; message: string } | null = null;
   let seq = 0;
-  let inFlight: { seq: number; sentAt: number; resolve: (s: FrameState) => void; reject: (e: Error) => void } | null = null;
+  let inFlight: { seq: number; /** Performance clock; `tickAt` is the frame time asked for (seconds). */ sentAt: number; tickAt: number; resolve: (s: FrameState) => void; reject: (e: Error) => void } | null = null;
   /** Frames of the worker that arrived since the last animation frame (applied, in order, at the next one). */
-  const arrived: { state: FrameState; sentAt: number | null }[] = [];
+  const arrived: { state: FrameState; tickAt: number | null }[] = [];
+  const clock = new DrawClock();
   const stats = { frames: 0, blockedMs: 0, blockedMaxMs: 0, framesWithoutStep: 0, framesWithoutWorkerFrame: 0, ticksSkipped: 0, trips: 0, tripSum: 0, tripMax: 0, draws: 0, drawSum: 0, drawMax: 0 };
   let drawnStep = -1;
   /** The page's pacing under the game's frame-rate cap (the worker's runtime holds the cap scripts read). */
@@ -280,15 +282,15 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     if (!running || disposed) return;
     rafId = requestAnimationFrame(rafLoop);
     const startMs = performance.now();
-    const now = startMs / 1000;
     // Whether this animation frame draws (not early for the frame-rate cap), and whether the next one will.
     const t = typeof frameTime === 'number' ? frameTime : startMs;
     const draws = pacer.frame(t);
+    const now = clock.at(t / 1000);
     // (1) The newest finished frame of the worker, if one arrived.
     if (arrived.length > 0) freshSinceDraw = true;
     for (const a of arrived.splice(0)) {
-      applyFrame(a.state, now);
-      if (a.sentAt !== null && undrawnSentAt === null) undrawnSentAt = a.sentAt;
+      applyFrame(a.state, a.tickAt !== null ? clock.stand(a.tickAt, now) : now);
+      if (a.tickAt !== null && undrawnSentAt === null) undrawnSentAt = a.tickAt;
     }
     // (2) The next tick, with this frame's input, unless the last one is still being computed. Under a cap
     // only on the frame before a draw (its answer is that draw's: input a refresh old, one worker frame per
@@ -296,7 +298,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     let ticked = false;
     if (pacer.drawsNext(t) || (draws && !tickedSinceDraw)) {
       if (inFlight === null) {
-        inFlight = { seq: sendTick(now), sentAt: now, resolve: () => undefined, reject: () => undefined };
+        inFlight = { seq: sendTick(now), sentAt: performance.now() / 1000, tickAt: now, resolve: () => undefined, reject: () => undefined };
         ticked = true;
         tickedSinceDraw = true;
       } else stats.ticksSkipped += 1;
@@ -360,7 +362,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
             return;
           }
           // Drawn from the next animation frame on (the frame driver applies it there).
-          arrived.push({ state: m.state, sentAt: answers ? f.sentAt : null });
+          arrived.push({ state: m.state, tickAt: answers ? f.tickAt : null });
           return;
         }
         const now = performance.now() / 1000;
@@ -767,15 +769,14 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     running = true;
     if (opts.driver === 'raf' && typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(rafLoop);
     // A hidden page runs no animation frame: the worker then drives itself at the hidden rate.
-    if (opts.driver === 'raf') unwatchPage = watchPageVisibility((hidden) => post({ t: 'visibility', hidden, now: performance.now() / 1000 }));
+    if (opts.driver === 'raf') unwatchPage = watchPageVisibility((hidden) => post({ t: 'visibility', hidden, now: clock.at(performance.now() / 1000) }));
   };
 
   const tick = (now: number): Promise<FrameState> => {
     const run = (): Promise<FrameState> => {
       if (disposed) return Promise.reject(new Error('the simulation was disposed'));
       return new Promise<FrameState>((resolve, reject) => {
-        const s = sendTick(now);
-        inFlight = { seq: s, sentAt: performance.now() / 1000, resolve, reject };
+        inFlight = { seq: sendTick(now), sentAt: performance.now() / 1000, tickAt: now, resolve, reject };
       });
     };
     const next = manualChain.then(run, run);

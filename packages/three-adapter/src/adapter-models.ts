@@ -6,6 +6,7 @@
  *
  * Kept apart from the adapter so the model path is wired in one place.
  */
+import { frameTimeMs } from './frame-time';
 import type { SetImpostors } from './scatter-host';
 import type * as THREE from 'three';
 import type { ResourceManager } from '@thirdlight/runtime';
@@ -76,7 +77,7 @@ export class AdapterModels {
   private readonly animatorPlayers = new Map<string, { instance: unknown; root: THREE.Object3D; player: AnimatorPlayer }>();
   /** The parts the running game wrote on its characters, worn through the realization. */
   private readonly partWrites: PartWritesSync;
-  /** The previous frame's `performance.now()` for the clamped role-controller delta (null: a fresh anchor). */
+  /** The previous frame's time (ms) for the clamped role-controller delta (null: a fresh anchor). */
   private lastFrameNow: number | null = null;
   /** Which characters a frame draws, asked before their poses (null: `?poseSkip=off`, every one posed every frame). */
   private readonly seen: PoseSeen | null;
@@ -198,14 +199,9 @@ export class AdapterModels {
     if (realization === null) return;
     this.graph = graph;
     let delta = 0;
-    const perf = globalThis.performance;
-    if (perf !== undefined && typeof perf.now === 'function') {
-      const now = perf.now();
-      if (this.lastFrameNow !== null && Number.isFinite(now) && Number.isFinite(this.lastFrameNow) && now >= this.lastFrameNow) {
-        delta = (now - this.lastFrameNow) / 1000;
-      }
-      this.lastFrameNow = now;
-    }
+    const now = frameTimeMs();
+    if (this.lastFrameNow !== null) delta = (now - this.lastFrameNow) / 1000;
+    this.lastFrameNow = now;
     if (!Number.isFinite(delta) || delta < 0) delta = 0;
     if (delta > ANIMATION_MAX_DELTA_SECONDS) delta = ANIMATION_MAX_DELTA_SECONDS;
     // The role controllers integrate time: they step every frame, seen or not.

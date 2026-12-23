@@ -135,6 +135,7 @@ import { WorldSettle } from './voxel-world-settle';
 import { gridStats, streamerCollisionFeed, VoxelGridHost, type VoxelGridConnection } from './voxel-grid-host';
 import { floorColumns, VoxelFloors } from './voxel-floor';
 import { noPathAnswer, noReachAnswer, walkCellAt, walkOptionsOf } from './voxel-paths';
+import { stitchRound } from './voxel-stream-rounds';
 import { WorldPaths } from './voxel-world-paths';
 import { surfaceAt } from './voxel-surface-read';
 import type { ObservedWorld } from './voxel-observe';
@@ -180,10 +181,6 @@ import {
 
 /** A script's ray walks, as a span of the simulation's frame (what its rays cost). */
 const RAYCAST_SPAN = threadProfiler.span('voxel rays', 'scripts');
-/** Stitching the chunks' open regions into the world's (open-region-stitch.ts), as streaming work of this thread. */
-const REGIONS_SPAN = threadProfiler.span('open regions stitched', 'voxelStream');
-/** Keeping the walk graph (walk-graph.ts) as chunks arrive, change and leave, in the derive slice after the regions. */
-const WALK_GRAPH_SPAN = threadProfiler.span('walk graph stitched', 'voxelStream');
 /** Keeping the far nodes' bricks for the walk where the world runs (copied as their draws leave for the page). */
 const FAR_WALK_SPAN = threadProfiler.span('far walk nodes kept', 'voxelStream');
 /** A world's stats for the diagnostics: the streamer's, the open regions' and the far field's counts. */
@@ -312,6 +309,11 @@ export interface VoxelWorldPorts {
    * breeze): what the fluids' waves read while it is the active scene. The host fills it as it reads the scenes.
    */
   sceneWind?(sceneId: string): WindConfig | null | undefined;
+  /**
+   * The host runs the worlds' streaming work itself, given here once: at most about `ms` of it at a time, when a
+   * frame's answer is out (a worker's page draws the answer and waits for nothing else). Absent: every step runs its own.
+   */
+  streamWork?(run: (ms: number) => void): void;
 }
 
 /** Materials as the build ships them, the voxel ones read by voxel id. */
@@ -779,8 +781,11 @@ export class VoxelWorldHost {
     } else if (e.type === 'swap') this.changes.swap(0, e.report, (cx, cy, cz) => chunkBoxOf(this.conn!.grid, cx, cy, cz));
   }
 
-  /** The step's start: the foci move, streaming plans, bodies enter and leave the ring, waits whose cells arrived resolve. */
-  step(foci: VoxelFoci): void {
+  /**
+   * The step's start: the foci move, streaming plans, bodies enter and leave the ring, waits whose cells arrived resolve.
+   * With `later`, the streaming work (what to load and derive, then the stitching) is handed over to run after the step.
+   */
+  step(foci: VoxelFoci, later?: (round: () => void) => void): void {
     const s = this.streamer;
     if (s === null || this.disposed) return;
     // One Problems line a far cache build, in the backend's words: nothing is drawn past the rings until it lands.
@@ -814,37 +819,14 @@ export class VoxelWorldHost {
     });
     const collide = [...(s.detail.fast ? [] : [f]), ...bodies, ...ahead];
     s.collision?.setFoci(collide);
-    s.update();
-    this.props.step();
-    const sliceMs = frameSliceMs('voxelDerive');
-    const stitchT0 = performance.now();
-    if (this.regions?.pending === true) {
-      // The derive slice: stitching follows the chunks the derives let through, a share of the same streaming work.
-      threadProfiler.begin(REGIONS_SPAN);
-      try {
-        this.regions.update(sliceMs);
-      } finally {
-        threadProfiler.end(REGIONS_SPAN);
-      }
-    }
-    if (this.walk?.pending === true) {
-      // The walk graph takes what the regions left of the same slice (at least one chunk an update).
-      threadProfiler.begin(WALK_GRAPH_SPAN);
-      try {
-        this.walk.update(sliceMs - (performance.now() - stitchT0));
-      } finally {
-        threadProfiler.end(WALK_GRAPH_SPAN);
-      }
-    }
-    if (this.paths?.pending === true) {
-      // The structure grids' own walk graphs and their links, in what the slice leaves.
-      threadProfiler.begin(WALK_GRAPH_SPAN);
-      try {
-        this.paths.update(sliceMs - (performance.now() - stitchT0));
-      } finally {
-        threadProfiler.end(WALK_GRAPH_SPAN);
-      }
-    }
+    const round = (): void => {
+      if (this.disposed || this.streamer !== s) return;
+      s.update();
+      this.props.step();
+      stitchRound(this.regions, this.walk, this.paths);
+    };
+    if (later !== undefined) later(round);
+    else round();
     if (this.ring !== null) {
       this.ring.setFoci(collide);
       this.ring.update();

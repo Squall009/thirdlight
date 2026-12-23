@@ -42,6 +42,8 @@ import { gridPlacementsOf, presentVoxelWorlds, type FollowedVoxelPorts, type Vox
 const STATE_SPAN = threadProfiler.span('frame state encoded', 'other');
 const SCENE_REQUESTS_SPAN = threadProfiler.span('scene requests', 'other');
 
+/** The streaming work a tick does after its answer (ms, about): with the steps it leaves a 60 Hz frame room before the next tick. */
+const STREAM_AFTER_MS = 6;
 /** The longest a tick may be slowed by a debugging delay. */
 const MAX_TICK_DELAY_MS = 1000;
 
@@ -119,6 +121,8 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
   let voxels: VoxelPresentation | null = null;
   /** The scenes' own winds the page sent (its looks' as read; see SceneWinds). */
   const sceneWinds = new Map<string, unknown>();
+  /** The voxel worlds' streaming work, run once a tick's answer is out (`afterAnswer`). */
+  let streamWork: ((ms: number) => void) | null = null;
   const waiting: MainToWorker[] = [];
 
   const installWatcher = (): void => {
@@ -190,6 +194,14 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
     post({ t: 'frame', state, resident, ...(profile !== null ? { profile } : {}), ...(queues !== null ? { queues } : {}) }, profile !== null ? [...transfer, profile.data.buffer as ArrayBuffer] : transfer);
   };
 
+  /**
+   * What a tick leaves for after its answer: the page draws the answer on its next frame, and one that comes a frame
+   * late stands the view still for that frame. The diagnostics' tick streams nothing (the next one does).
+   */
+  const afterAnswer = (rt: Runtime): void => {
+    if (encoder?.gatherDiagnostics(rt) !== true) streamWork?.(STREAM_AFTER_MS);
+  };
+
   const init = async (m: SimInitMessage): Promise<void> => {
     phase = 'starting';
     stepHz = fixedStepHzOf(m.settings);
@@ -250,7 +262,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         // a replay's carry no socket (its frames hold what arrived).
         ...(m.net !== undefined ? { net: new NetHost(m.net, deps.netTransport !== undefined ? linkTransport(deps.netTransport, m.net.link, deps.linkClock) : m.replay !== undefined ? recordedTransport() : linkTransport(socketTransport(), m.net.link), workerNetClock(deps.clock)) } : {}),
         // The waves read the active scene's wind (its look's as the page read it, else the project's).
-        ...(voxels !== null ? { voxels: { ...voxels.ports, sceneWind: (id: string) => (sceneWinds.get(id) ?? m.voxels?.winds?.project ?? null) as ReturnType<NonNullable<VoxelWorldPorts['sceneWind']>> } } : {}),
+        ...(voxels !== null ? { voxels: { ...voxels.ports, sceneWind: (id: string) => (sceneWinds.get(id) ?? m.voxels?.winds?.project ?? null) as ReturnType<NonNullable<VoxelWorldPorts['sceneWind']>>, streamWork: (run: (ms: number) => void) => void (streamWork = run) } } : {}),
       });
       if (!composed.ok) {
         port?.dispose?.();
@@ -283,6 +295,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
     if (runtime === null || memoryStopped) return;
     runtime.tick(now, catchUpSeconds);
     for (const req of runtime.takeSceneRequests?.() ?? []) post({ t: 'scene.request', sceneId: req.sceneId });
+    streamWork?.(STREAM_AFTER_MS);
   };
 
   const command = (c: SimCommand): void => {
@@ -381,6 +394,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         // A slowed simulation (debugging, tests): the worker is busy this long before it answers.
         if (m.delayMs !== undefined && m.delayMs > 0) busyFor(Math.min(m.delayMs, MAX_TICK_DELAY_MS));
         sendFrame(m.seq, tickError);
+        afterAnswer(rt);
         return;
       }
       case 'cmd':

@@ -267,3 +267,41 @@ describe('FrameEncoder: the diagnostics a frame reads', () => {
     expect(builds.n).toBe(sent.length + 2);
   });
 });
+
+describe('FrameEncoder: the diagnostics are gathered after an answer', () => {
+  const rig = () => {
+    const seen = { reads: 0, errorCount: 0 };
+    const rt = {
+      diagnosticsHead: () => ({ state: 'running', errorCount: seen.errorCount }),
+      getDiagnostics: () => ({ ok: true, diagnostics: { state: 'running', errorCount: seen.errorCount, read: (seen.reads += 1) } }),
+      interpolationAlpha: 0,
+      forEachInterpolated: () => true,
+      writtenVisuals: () => ({ fogVolumes: new Map(), interactors: new Map() }),
+    } as never;
+    return { seen, rt, enc: new FrameEncoder({ shared: false }) };
+  };
+
+  it('no answer of a steady game reads them itself; they still go out now and then', () => {
+    const { seen, rt, enc } = rig();
+    enc.encode(rt, 1, {});
+    let sent = 0;
+    let readInAnswer = 0;
+    for (let seq = 2; seq <= 301; seq += 1) {
+      const before = seen.reads;
+      if (enc.encode(rt, seq, {}).state.diag !== undefined) sent += 1;
+      readInAnswer += seen.reads - before;
+      enc.gatherDiagnostics(rt);
+    }
+    expect(readInAnswer).toBe(0);
+    expect(sent).toBe(5);
+  });
+
+  it('a new error is read at once, not taken from what was gathered before it', () => {
+    const { seen, rt, enc } = rig();
+    enc.encode(rt, 1, {});
+    let seq = 2;
+    while (!enc.gatherDiagnostics(rt)) enc.encode(rt, seq++, {});
+    seen.errorCount = 1;
+    expect(enc.encode(rt, seq, {}).state.diag).toMatchObject({ errorCount: 1 });
+  });
+});

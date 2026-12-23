@@ -35,6 +35,13 @@ type MutableFrame = { -readonly [K in keyof FrameState]: FrameState[K] };
 
 type SharedGlobal = { SharedArrayBuffer?: new (n: number) => SharedArrayBuffer };
 
+function readDiagnostics(rt: Runtime): RuntimeDiagnostics | null {
+  threadProfiler.begin(DIAGNOSTICS_SPAN);
+  const d = rt.getDiagnostics();
+  threadProfiler.end(DIAGNOSTICS_SPAN);
+  return d.ok ? d.diagnostics : null;
+}
+
 /** Worker side: builds one `FrameState` per frame from the real runtime. */
 export class FrameEncoder {
   private ids: string[] = [];
@@ -83,6 +90,8 @@ export class FrameEncoder {
   private readonly spawnTokens = new WeakMap<object, number>();
   private nextToken = 0;
   private framesSinceDiag = DIAG_EVERY;
+  /** The diagnostics gathered after the last answer, for the next. */
+  private diagReady: RuntimeDiagnostics | null = null;
   private diagState = '';
   private diagErrors = -1;
   private diagWanted = true;
@@ -142,16 +151,21 @@ export class FrameEncoder {
     return this.useShared ? 'shared' : 'message';
   }
 
+  /**
+   * After an answer went out: gathers the diagnostics the next one carries now and then (every voxel world's
+   * statistics, milliseconds of work the page's frame must not wait for). Whether it did.
+   */
+  gatherDiagnostics(rt: Runtime): boolean {
+    if (this.framesSinceDiag < DIAG_EVERY - 1 || this.diagReady !== null) return false;
+    this.diagReady = readDiagnostics(rt);
+    return true;
+  }
+
   encode(rt: Runtime, seq: number, extra: { digests?: string[]; tickError?: { code: string; message: string }; memoryBytes?: number | null }): { state: FrameState; transfer: ArrayBuffer[] } {
     const transfer: ArrayBuffer[] = [];
     // Every frame reads only the head; the full diagnostics (every voxel world's stats among them) are built on
     // the frames that send them.
-    const full = (): RuntimeDiagnostics | null => {
-      threadProfiler.begin(DIAGNOSTICS_SPAN);
-      const d = rt.getDiagnostics();
-      threadProfiler.end(DIAGNOSTICS_SPAN);
-      return d.ok ? d.diagnostics : null;
-    };
+    const full = (): RuntimeDiagnostics | null => readDiagnostics(rt);
     let diag: RuntimeDiagnostics | null = null;
     const head: RuntimeDiagnosticsHead | null = rt.diagnosticsHead !== undefined ? rt.diagnosticsHead() : (diag = full());
     const out: MutableFrame = {
@@ -442,7 +456,9 @@ export class FrameEncoder {
     // Diagnostics: on a change of state or error count, on request, and now and then.
     this.framesSinceDiag += 1;
     if (head !== null && (this.diagWanted || head.state !== this.diagState || head.errorCount !== this.diagErrors || this.framesSinceDiag >= DIAG_EVERY)) {
-      diag ??= full();
+      const ready = this.diagReady;
+      this.diagReady = null;
+      diag ??= !this.diagWanted && ready !== null && ready.state === head.state && ready.errorCount === head.errorCount ? ready : full();
       if (diag !== null) {
         this.diagWanted = false;
         this.diagState = diag.state;
@@ -531,7 +547,7 @@ export class FrameMirror {
   alpha = 0;
   /** The fixed step's length (seconds): how far a wall second moves the alpha. */
   stepSeconds = 1 / DEFAULT_FIXED_STEP_HZ;
-  /** The applied frame's tick alpha and rate, and the page time (seconds) it was applied at. */
+  /** The applied frame's tick alpha and rate, and the page time (seconds) it stands at. */
   private tickAlpha = 0;
   private rate = 0;
   private appliedAt = 0;
@@ -634,14 +650,14 @@ export class FrameMirror {
   private readonly scratchCurr = { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] };
 
   /**
-   * Draw at page time `now` (seconds): the alpha moves on from the applied
-   * frame's by the wall time since it was applied, at its rate, and stops at
+   * Draw at page time `now` (seconds): the alpha moves from the applied
+   * frame's by the wall time from where it stands, at its rate, and stops at
    * the last finished step (the page never draws a step the worker has not
    * finished: the alpha stays below 1, the runtime's invariant). At the
    * frame's own time it is the worker's alpha exactly.
    */
   present(now: number): void {
-    const moved = this.rate > 0 && now > this.appliedAt ? ((now - this.appliedAt) * this.rate) / this.stepSeconds : 0;
+    const moved = this.rate > 0 ? ((now - this.appliedAt) * this.rate) / this.stepSeconds : 0;
     this.alpha = clampAlpha(this.tickAlpha + moved);
   }
 
@@ -749,7 +765,7 @@ export class FrameMirror {
     }
   }
 
-  /** Apply one frame of the worker at page time `now` (seconds; the draw clock starts there). */
+  /** Apply one frame of the worker; its own alpha is drawn at page time `now` (seconds). */
   apply(s: FrameState, now = 0): void {
     this.seq = s.seq;
     this.stepIndex = s.stepIndex;

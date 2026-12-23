@@ -41,6 +41,7 @@ import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, Vo
 import { noPathAnswer, noReachAnswer } from './voxel-paths';
 import { PROGRAMS_WAIT, programsWait, type NearLightReport } from './engine-stats';
 import { worldWaitAround } from './voxel-ready';
+import { StreamRounds } from './voxel-stream-rounds';
 import { VoxelWorldHost, type VoxelWorldPorts } from './voxel-world-host';
 import type { PortalProp } from './voxel-portals';
 import type { WorldTransform } from './world-transform';
@@ -135,6 +136,13 @@ function shapeReach(s: PropShape | null): number {
 /** Serving the worlds' path and reach queries (walk-graph-queries.ts) within the step's path-finding budget. */
 const PATH_SPAN = threadProfiler.span('path finding', 'pathfinding');
 
+/** Whether an object is stamped into the worlds' prop overlay: its model's row names stamp materials (`models`). */
+function stampedInto(models: ReadonlySet<string>, e: EntityV3): boolean {
+  if (models.size === 0 || !isStampedObject(e as unknown as Parameters<typeof isStampedObject>[0])) return false;
+  const assetId = (e.components as { model?: { asset?: { assetId?: string } } }).model?.asset?.assetId;
+  return assetId !== undefined && models.has(assetId);
+}
+
 const NO_WORLD: VoxelRefused = Object.freeze({ ok: false, reason: 'no_world', message: 'no loaded scene has a voxel world' });
 /** What `rings()` reads without a world: nothing streams. */
 const NO_RINGS: VoxelRings = Object.freeze({ ring: Object.freeze({ loadRadius: 0, unloadRadius: 0, loadHeight: 0, unloadHeight: 0 }), collision: Object.freeze({ radius: 0, height: 0 }), levels: Object.freeze({ level0: 0, level1: 0, relief: 0 }), quality: null, budgetBytes: null, reliefSteps: 0 });
@@ -159,6 +167,8 @@ export class RuntimeVoxels {
   /** The newest path answers a world, for a game observation. */
   private readonly recentPaths = new RecentPaths();
   private querySeq = 0;
+  /** The streaming work the host runs between steps (`VoxelWorldPorts.streamWork`); null: each step runs its own. */
+  private readonly rounds: StreamRounds | null;
   /** Ms the worlds' queries have taken in this frame (a host's tick): its steps share the frame's budget. */
   private pathFrameMs = 0;
   /** Props marked `affectsLighting`, by object, in arrival order. */
@@ -227,6 +237,9 @@ export class RuntimeVoxels {
   ) {
     const first = (): BehaviorVoxelWorld | null => this.worlds.values().next().value?.host.api ?? null;
     this.materials = new Map([...voxelMaterialInfos(ports?.materials ?? [])].map(([id, m]) => [id, deepFreeze(m)]));
+    const rounds = ports?.streamWork !== undefined ? new StreamRounds() : null;
+    this.rounds = rounds;
+    if (rounds !== null) ports!.streamWork!((ms) => rounds.run(ms));
     this.growsCover = (ports?.cover?.dressings.length ?? 0) > 0;
     this.stampedModels = new Set(ports?.stampedModels ?? []);
     this.settleRates = fluidSettleRates((ports?.materials ?? []) as Parameters<typeof fluidSettleRates>[0]);
@@ -350,7 +363,7 @@ export class RuntimeVoxels {
       const model = (e.components as { model?: { affectsLighting?: boolean; asset?: { assetId?: string } } }).model;
       const portal = voxelPortalOf(e.components as unknown as Readonly<Record<string, unknown>>);
       // Its cells in the overlay stop light and keep the cover off: neither its light shape nor its box is added.
-      const stamped = this.isStamped(e);
+      const stamped = stampedInto(this.stampedModels, e);
       if (stamped && !this.passes.has(e.id) && stampCellsPass(e as unknown as Parameters<typeof stampCellsPass>[0])) {
         this.passes.set(e.id, { components: e.components as unknown as Readonly<Record<string, unknown>>, box: null });
         this.passesDirty = true;
@@ -429,13 +442,6 @@ export class RuntimeVoxels {
         this.scripted.track(e.id);
       }
     }
-  }
-
-  /** Whether an object is stamped into the worlds' prop overlay: its model's row naming stamp materials. */
-  private isStamped(e: EntityV3): boolean {
-    if (this.stampedModels.size === 0 || !isStampedObject(e as unknown as Parameters<typeof isStampedObject>[0])) return false;
-    const assetId = (e.components as { model?: { asset?: { assetId?: string } } }).model?.asset?.assetId;
-    return assetId !== undefined && this.stampedModels.has(assetId);
   }
 
   /** Objects left (a scene unloaded): a world no object names any more is disposed. */
@@ -553,9 +559,12 @@ export class RuntimeVoxels {
     this.feedFlow();
     this.feedWater();
     const camera = v.camera();
+    const rounds = this.rounds;
+    rounds?.step();
+    const later = rounds === null ? undefined : (round: () => void): void => rounds.add(round);
     for (const held of this.worlds.values()) {
       const at = camera ?? v.positionOf(held.objects[0]!) ?? [0, 0, 0];
-      held.host.step({ stream: [at[0]!, at[1]!, at[2]!], collide: characters, collideVelocity: velocities });
+      held.host.step({ stream: [at[0]!, at[1]!, at[2]!], collide: characters, collideVelocity: velocities }, later);
     }
   }
 

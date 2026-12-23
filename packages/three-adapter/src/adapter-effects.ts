@@ -6,6 +6,7 @@
  *
  * Kept apart from the adapter so the effects' wiring grows in one place.
  */
+import { frameTimeMs } from './frame-time';
 import * as THREE from 'three';
 import type { ResourceManager } from '@thirdlight/runtime';
 
@@ -159,8 +160,7 @@ export class AdapterEffects {
     if (effects === null) return;
     for (const req of requests) effects.request(req, nodeFor);
     for (const id of this.entities) effects.setAttachedActive(id, !hidden.has(id));
-    const perf = globalThis.performance;
-    const now = perf !== undefined ? perf.now() : 0;
+    const now = frameTimeMs();
     const frameSeconds = this.lastNow === null || paused ? 0 : Math.max(0, (now - this.lastNow) / 1000);
     this.lastNow = now;
     if (camera !== null) effects.update(frameSeconds, camera, worldTime(now));

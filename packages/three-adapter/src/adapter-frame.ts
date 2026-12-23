@@ -7,6 +7,7 @@
  *
  * Kept apart from the adapter so the frame's order is written in one place.
  */
+import { frameTimeMs } from './frame-time';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import * as THREE from 'three';
 import type { ExposureLook } from '@thirdlight/runtime';
@@ -467,7 +468,7 @@ export class AdapterFrame {
       P.end(FS.effects);
     }
     const library = p.materials.library;
-    const seconds = ((typeof performance !== 'undefined' ? performance.now() : 0) - p.clockStart) / 1000;
+    const seconds = (frameTimeMs() - p.clockStart) / 1000;
     if (library !== null && library.animated()) library.tick(seconds);
     // The sky's clouds on the same clock, along the global wind (still air without materials).
     p.environment.renderer?.driftClouds(seconds, library?.globalWind() ?? STILL_AIR);
@@ -675,7 +676,7 @@ export class AdapterFrame {
     this.fluidEye[0] = viewCull.view.eye[0]!;
     this.fluidEye[1] = viewCull.view.eye[1]!;
     this.fluidEye[2] = viewCull.view.eye[2]!;
-    p.materials.library?.fluidFrame(renderer as never, this.fluidEye, (typeof performance !== 'undefined' ? performance.now() : 0) / 1000);
+    p.materials.library?.fluidFrame(renderer as never, this.fluidEye, frameTimeMs() / 1000);
     P.end(FS.interaction);
     // Draws made hidden this frame are shown to the precompile below (after every view wrote its draws).
     level.warmer.frame();
