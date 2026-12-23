@@ -47,6 +47,20 @@ export function pickLodLevel(levels: readonly LodSwitch[], distance: number, cur
   return acc.level;
 }
 
+/**
+ * How far `distance` lies from the nearest distance at which {@link pickLodLevel} could answer otherwise, whatever
+ * level is drawn: each switch, and each switch less a margin it may be taken back by.
+ */
+export function lodSwitchGap(levels: readonly LodSwitch[], distance: number, hysteresis = 0): number {
+  let gap = Number.POSITIVE_INFINITY;
+  for (let i = 1; i < levels.length; i += 1) {
+    const { distance: at, hysteresis: own } = levels[i]!;
+    gap = Math.min(gap, Math.abs(distance - at), Math.abs(distance - at * (1 - own)), Math.abs(distance - at * (1 - hysteresis)));
+  }
+  // A hair short, so that rounding never puts a switch past it.
+  return gap - 1e-6 * distance;
+}
+
 /** One level's switch as {@link pickLodLevel} reads it. */
 export interface LodSwitch {
   readonly distance: number;

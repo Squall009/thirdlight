@@ -22,7 +22,7 @@ import { InstanceOcclusion } from './occlusion-instances';
 import { hiddenWarmDraw, meshesBelow, oneByProgramKey, ProgramWarmer, programKeyOf, type WarmDraw } from './program-warmer';
 import { RenderGraph } from './render-graph';
 import { wgslRenderer } from './test-wgsl';
-import { ViewCuller } from './view-cull';
+import { VIEW_REST_TURNS, ViewCuller } from './view-cull';
 import type { ModelInstance } from './visual';
 import { WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
 
@@ -344,11 +344,9 @@ describe('instance sets of one model drawn through its shared rows', () => {
     expect(d.rows).toBe(8);
     expect(painted.meshes.some((m) => m.visible)).toBe(true);
     expect(plain.every((p) => p.meshes.every((m) => !m.visible))).toBe(true);
-    // A script's run-time values on one of them: it leaves the share and draws its own rows from the next frame.
+    // A script's run-time values on one of them: it leaves the share and draws its own rows once its turn has come.
     plain[1]!.meshes[0]!.userData['__tlMaterialRuntime'] = {};
-    s.frame(cam);
-    s.frame(cam);
-    s.frame(cam);
+    for (let k = 0; k < VIEW_REST_TURNS + 2; k += 1) s.frame(cam);
     const e = s.occ.diagnostics().copies;
     expect([e.shared, e.rows]).toEqual([2, 12]);
     s.occ.dispose();
@@ -672,10 +670,12 @@ describe('a set\'s cull as the view moves (its share of the page\'s work)', () =
       cam.position.x += 3;
       expect(frame()).toBe(0);
     }
-    // Two sets' scenes changed (their stamps): those two ask again.
+    // Two sets' scenes changed (their stamps): those two ask again, each in its turn.
     stamps[3] = 2;
     stamps[5] = 7;
-    expect(frame()).toBe(2);
+    let again = 0;
+    for (let k = 0; k < VIEW_REST_TURNS; k += 1) again += frame();
+    expect(again).toBe(2);
     expect(frame()).toBe(0);
     s.occ.dispose();
   });
@@ -687,10 +687,11 @@ describe('a set\'s cull as the view moves (its share of the page\'s work)', () =
     const wide = s.add(10, scattered(-600, -100, 1200, 99));
     const cam = benchCamera();
     s.frame(cam);
-    const side = vi.spyOn(s.culler.view, 'side');
+    const side = vi.spyOn(s.culler.view.guard!, 'side');
     const counts: number[] = [];
+    // Each step past the band the view is guarded by.
     for (let k = 0; k < 4; k += 1) {
-      cam.position.x += 0.5;
+      cam.position.x += 1;
       side.mockClear();
       s.frame(cam);
       counts.push(side.mock.calls.length);
@@ -699,6 +700,14 @@ describe('a set\'s cull as the view moves (its share of the page\'s work)', () =
     expect(blocks).toBeGreaterThan(1);
     // Each set one test of its sphere a frame; only the wide one tests its blocks.
     for (const n of counts) expect(n).toBe(11 + blocks);
+    // Within the band nothing is tested again; the eye the copies' programs read still follows the camera.
+    side.mockClear();
+    cam.position.x += 0.5;
+    s.frame(cam);
+    expect(side).not.toHaveBeenCalled();
+    cam.position.x += 0.5;
+    s.frame(cam);
+    expect(side.mock.calls.length).toBe(11 + blocks);
     // Every set in view is listed (two levels of two meshes: four rows each).
     expect(s.occ.diagnostics().copies.rows).toBe(4 * 11);
     side.mockRestore();

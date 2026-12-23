@@ -37,7 +37,7 @@ import { occlusionPathFrom, occlusionPathOf, type OccludeeKind, type OccluderRol
 import { type OcclusionCulling } from '@thirdlight/project-model';
 import { threadProfiler as P } from '@thirdlight/shared';
 
-import { occludeeCandidates, OccludeeRegistry, occludeeWorldBounds, type Occludee } from './occludees';
+import { followOccludees, occludeeCandidates, occludeeTreeRevision, OccludeeRegistry, occludeeWorldBounds, type Occludee } from './occludees';
 import { isOccluderStandin, STANDIN_VIEW_KEY, standinFollowsSurfaces, standinMaterialOf } from './occluders';
 import { pyramidPathWanted, TwoPassFrame, type ScenePasses } from './occlusion-passes';
 import { InstanceOcclusion, type InstanceOcclusionDiagnostics } from './occlusion-instances';
@@ -166,10 +166,15 @@ export interface OcclusionCullerDeps {
   readonly rowMerge?: boolean;
 }
 
+/** Frames between two walks of a scene nothing came to or left. */
+const WALK_FRAMES = 6;
+
 export class OcclusionCuller implements OcclusionSwitch {
   readonly registry = new OccludeeRegistry();
   /** What the registry follows this frame (reused). */
   private readonly candidates: THREE.Object3D[] = [];
+  /** The tree as last walked, and the frames since. */
+  private readonly walked = { tree: -1, frames: 0 };
   private pinned: OcclusionPath | null;
   /** The path the last frame culled on (what is hidden belongs to it). */
   private applied: OcclusionPath = 'off';
@@ -208,6 +213,7 @@ export class OcclusionCuller implements OcclusionSwitch {
     this.shownLevel = deps.showPyramid ?? null;
     this.kept = deps.keep !== undefined ? new OcclusionKeep(deps.keep) : null;
     this.overlay = new OcclusionOverlay(deps.scene);
+    followOccludees(deps.scene);
     deps.scene.userData[OCCLUSION_SWITCH_KEY] = this;
     deps.scene.userData[STANDIN_VIEW_KEY] = (camera: THREE.Camera, standin: THREE.Mesh): boolean => this.drawsStandins(camera, standin);
   }
@@ -294,6 +300,7 @@ export class OcclusionCuller implements OcclusionSwitch {
     this.kept?.update(path !== 'off');
     if (path === 'off') {
       if (this.registry.size > 0) this.registry.clear();
+      this.walked.tree = -1;
       this.instancedDraws = null;
       this.wholeDraws = [];
     } else if (this.walk() || this.instancedDraws === null) {
@@ -339,6 +346,11 @@ export class OcclusionCuller implements OcclusionSwitch {
 
   /** The registry follows the scene's drawables; true when they changed. */
   private walk(): boolean {
+    // What came or went is followed at once; what only changed in place (shown, hidden, another material) a few frames on.
+    const tree = occludeeTreeRevision();
+    if (tree === this.walked.tree && (this.walked.frames += 1) < WALK_FRAMES) return false;
+    this.walked.tree = tree;
+    this.walked.frames = 0;
     P.begin(OCCLUDEE_WALK_SPAN);
     const changed = this.registry.sync(occludeeCandidates(this.deps.scene.children, this.candidates));
     P.end(OCCLUDEE_WALK_SPAN);

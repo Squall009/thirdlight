@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Occludee } from './occludees';
 import type { InstanceOcclusion, WholeRow } from './occlusion-instances';
-import { culledWhole, viewRangeOf, WholeOcclusion } from './occlusion-whole';
+import { culledWhole, TestView, viewRangeOf, WholeOcclusion, wholeTestOf } from './occlusion-whole';
 
 /** The part of the instanced copies' culler a draw culled whole uses, on the CPU. */
 class FakeHost {
@@ -161,5 +161,26 @@ describe('draws culled whole', () => {
 
     wholes.clear();
     expect(wholes.second(m)).toBe(false);
+  });
+});
+
+describe('a draw\'s world box', () => {
+  it('follows its place, its geometry and its geometry\'s box', () => {
+    const m = meshAt(-10);
+    const c = camera();
+    const o: Occludee = { object: m, kind: 'single' } as unknown as Occludee;
+    const view = new TestView();
+    view.set(c);
+    const corners = new Float64Array(6);
+    const box = (): number[] | null => (wholeTestOf(o, c, view, corners) === null ? null : [...corners]);
+    expect(box()).toEqual([-1, -0.5, -10.25, 1, 0.5, -9.75]);
+    expect(box()).toEqual([-1, -0.5, -10.25, 1, 0.5, -9.75]);
+    m.position.x = 1;
+    m.updateMatrixWorld();
+    expect(box()).toEqual([0, -0.5, -10.25, 2, 0.5, -9.75]);
+    m.geometry.boundingBox = new THREE.Box3(new THREE.Vector3(-2, -0.5, -0.25), new THREE.Vector3(1, 0.5, 0.25));
+    expect(box()).toEqual([-1, -0.5, -10.25, 2, 0.5, -9.75]);
+    m.geometry = meshAt(0).geometry;
+    expect(box()).toEqual([0, -0.5, -10.25, 2, 0.5, -9.75]);
   });
 });

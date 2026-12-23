@@ -393,7 +393,8 @@ describe('instance sets in the cached static shadow map', () => {
     const s = stage({ statics: true });
     // Place sets at z=-12 inside view frustum at deg=0 and inside shadowCover (halfExtent=60).
     const staticSet = s.add(scattered(0, -12, 4, 41));
-    const nearSet = s.add(scattered(0, -10, 4, 42), { shadowDistance: 40 });
+    // Both far enough behind the turned camera to be past the band its view is guarded by.
+    const nearSet = s.add(scattered(0, -14, 4, 42), { shadowDistance: 40 });
     for (const m of nearSet.nearShadows) m.castShadow = true;
     for (let i = 0; i < 40; i += 1) s.frame(0, false);
 

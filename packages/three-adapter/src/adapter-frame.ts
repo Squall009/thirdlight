@@ -26,6 +26,8 @@ import type { MaterialMappingLike } from './material-swaps';
 import type { PartWritesLike } from './part-writes';
 import { setEntityLook } from './node-materials';
 import type { AnyRenderer } from './renderer-factory';
+import { groundPoolsOf, type OwnDraws } from './voxel-ground-pool';
+import { decalReaches, drawsDecals } from './projected-decals';
 import { staticDrawsFrame } from './static-draws';
 import { updateSceneMatrices } from './scene-matrices';
 import { materialVariantsFrame } from './material-variant';
@@ -130,6 +132,10 @@ export class AdapterFrame {
     this.p.graph.world.setLocal(id, position, rotation, scale);
   };
 
+  private readonly ownDraws: OwnDraws = {
+    any: () => this.p.level.seeThrough.fading || drawsDecals(this.p.scene),
+    of: (o, camera) => (this.p.level.seeThrough.fading && this.p.level.seeThrough.bitsFor(o, camera) !== 0) || decalReaches(this.p.scene, o),
+  };
   private pendingPipelines = 0;
   private syncCompileJob: Precompile | null = null;
 
@@ -646,6 +652,8 @@ export class AdapterFrame {
     // the cover chosen for this view).
     p.occlusion.update();
     level.seeThrough.update(renderer, camera);
+    // The voxel worlds' surfaces drawn together, all but those a decal or a see-through subject has to find on their own.
+    for (const pool of groundPoolsOf(p.scene)) pool.update(viewCull.view, this.ownDraws);
     // What presses into the interaction field, and its pass (after see-through has followed the scripts' subject list).
     P.begin(FS.interaction);
     level.interactors.update(renderer as never, camera);

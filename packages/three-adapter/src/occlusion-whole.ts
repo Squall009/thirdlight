@@ -91,6 +91,44 @@ export class TestView {
 const _sphere = new THREE.Sphere();
 const _box = new THREE.Box3();
 const _corners = new Float64Array(6);
+
+/** A mesh's world box and its sphere, with the geometry, its box and the matrix they were made from. */
+interface WorldBox {
+  geometry: THREE.BufferGeometry;
+  box: THREE.Box3;
+  readonly at: Float64Array;
+  readonly corners: Float64Array;
+  readonly sphere: THREE.Sphere;
+  empty: boolean;
+}
+const worldBoxes = new WeakMap<THREE.Mesh, WorldBox>();
+
+/** `m`'s world box, made again only when it moved or its geometry changed: most of what is tested whole never moves (null: it is empty). */
+function worldBoxOf(m: THREE.Mesh): WorldBox | null {
+  const g = m.geometry;
+  if (g.boundingBox === null) g.computeBoundingBox();
+  const box = g.boundingBox!;
+  const e = m.matrixWorld.elements;
+  let w = worldBoxes.get(m);
+  if (w !== undefined && w.geometry === g && w.box === box) {
+    let same = true;
+    for (let k = 0; k < 16 && same; k += 1) same = w.at[k] === e[k];
+    if (same) return w.empty ? null : w;
+  } else if (w === undefined) {
+    w = { geometry: g, box, at: new Float64Array(16), corners: new Float64Array(6), sphere: new THREE.Sphere(), empty: true };
+    worldBoxes.set(m, w);
+  }
+  w.geometry = g;
+  w.box = box;
+  w.at.set(e);
+  _box.copy(box).applyMatrix4(m.matrixWorld);
+  w.empty = _box.isEmpty();
+  if (w.empty) return null;
+  _box.getBoundingSphere(w.sphere);
+  w.corners.set([_box.min.x, _box.min.y, _box.min.z, _box.max.x, _box.max.y, _box.max.z]);
+  return w;
+}
+
 const _m = new THREE.Matrix4();
 const _view = new TestView();
 
@@ -118,17 +156,10 @@ export function wholeTestOf(o: Occludee, camera: THREE.Camera, view: TestView, c
     corners.set(merged.box);
     _sphere.set(_sphere.center.set(merged.sphere[0]!, merged.sphere[1]!, merged.sphere[2]!), merged.sphere[3]!);
   } else {
-    const g = m.geometry;
-    if (g.boundingBox === null) g.computeBoundingBox();
-    _box.copy(g.boundingBox!).applyMatrix4(m.matrixWorld);
-    if (_box.isEmpty()) return null;
-    _box.getBoundingSphere(_sphere);
-    corners[0] = _box.min.x;
-    corners[1] = _box.min.y;
-    corners[2] = _box.min.z;
-    corners[3] = _box.max.x;
-    corners[4] = _box.max.y;
-    corners[5] = _box.max.z;
+    const w = worldBoxOf(m);
+    if (w === null) return null;
+    corners.set(w.corners);
+    _sphere.copy(w.sphere);
   }
   if (reach > 0) {
     for (let a = 0; a < 3; a += 1) {

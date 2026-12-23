@@ -75,6 +75,7 @@ import { farGlowPalette } from './voxel-far-glow';
 import type { WarmDraw } from './program-warmer';
 import type { FarLooks } from './voxel-far-palette';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
+import type { VoxelGroundPool } from './voxel-ground-pool';
 import type { FluidEyeAnswer } from './fluid-underwater';
 import { VoxelFluidLooks } from './voxel-liquid-draw';
 import type { FluidLibrary } from './material-library';
@@ -241,6 +242,8 @@ export interface VoxelWorldDrawStats {
   /** Of them, as the view last drew: the draws it drew some of and the instances it drew. */
   readonly pieceDrawsInView: number;
   readonly piecesInView: number;
+  /** The near surfaces drawn together (null: each draws alone; `voxel-ground-pool.ts`). */
+  readonly ground: ReturnType<VoxelGroundPool['stats']> | null;
   readonly meshBuilds: number;
   readonly shaderSets: number;
   /** Surface draws by their program's path (`materials-projection`, voxel-surface-path.ts). */
@@ -914,6 +917,7 @@ export class VoxelWorldDraws {
       };
     view.root.name = `voxel-world ${name}`;
     scene.add(view.root);
+    view.ground?.drawIn(scene);
     view.root.updateMatrixWorld(true);
     const warm = this.opts.warm;
     if (warm !== undefined) view.warm((d) => warm(d));
@@ -1123,7 +1127,7 @@ export class VoxelWorldDraws {
   /** What is drawn (diagnostics and tests). */
   stats(): { worlds: Record<string, VoxelWorldDrawStats>; batches: number; applied: number; replaced: number; waiting: number; staging: VoxelWorldDraws['staging'] } {
     const worlds: Record<string, VoxelWorldDrawStats> = {};
-    for (const [name, { view, surface, relief }] of this.worlds) worlds[name] = { chunks: view.count, levels: view.levelCounts(), seams: view.seamCount, triangles: view.triangles, seamTriangles: view.seamTriangles, gas: { eyeInside: view.gases.eyeRun !== null, overlay: view.gases.overlay, window: view.gases.window === null ? null : { texelM: view.gases.window.texelM, size: view.gases.window.size, gasChunks: view.gases.window.gasChunks, gpuBytes: view.gases.window.bytes(), boxMin: (view.gases.window.box.value as THREE.Vector4).toArray().slice(0, 3), eye: [...view.gases.window.eyeM], gasBounds: view.gases.window.gasBounds(), known: [...view.gases.window.known()].map((c) => c.join(',')), ...view.gases.window.stats } }, liquid: { triangles: view.liquids.triangles, quads: view.liquids.quads }, instances: view.instances, kitInstances: view.piecesDrawn.kit, shutCasters: this.worlds.get(name)?.casters?.count ?? 0, pieceDraws: view.pieceDraws, pieceDrawsInView: view.pieceDraws === 0 ? 0 : view.pieces.drawsInView, piecesInView: view.pieceDraws === 0 ? 0 : view.pieces.instancesInView, meshBuilds: view.meshBuilds, shaderSets: view.shaderSets, paths: view.pathCounts(), tableUploads: surface.tableUploads, tableMs: surface.tableMs, blendM: surface.blendMetres, textured: surface.textured, materialPool: this.looks.stats(), texelDensity: this.looks.density, relief: relief === null ? null : { n: relief.n, radiusM: relief.radius * VOXEL_SIZE_M, displace: this.shown.displace, vertices: view.reliefVertices }, far: { nodes: view.far.nodes, bricks: view.far.bricks, water: view.far.media.liquid === null ? null : { nodes: view.far.media.liquid.nodes, quads: view.far.media.liquid.quads }, fog: view.far.media.gas === null ? null : { nodes: view.far.media.gas.nodes, boxes: view.far.media.gas.boxes, gpuBytes: view.far.media.gas.bytes }, triangles: view.far.triangles, draws: view.far.draws, gpuBytes: view.far.bytes, trims: view.far.trimmer.trims, moved: { ...view.far.trimmer.moved }, covered: view.far.coveredNodes, cover: { hidden: view.far.coverState.covered, edge: view.far.coverState.edge }, pass: view.far.brickPass, visibilityBytes: view.far.visibilityBytes, feedback: view.far.feedbackStats, fine: view.far.fineState, fineBaked: { drawn: [...view.far.fineDrawn], read: view.far.fineBakedIn } } };
+    for (const [name, { view, surface, relief }] of this.worlds) worlds[name] = { chunks: view.count, levels: view.levelCounts(), seams: view.seamCount, triangles: view.triangles, seamTriangles: view.seamTriangles, gas: { eyeInside: view.gases.eyeRun !== null, overlay: view.gases.overlay, window: view.gases.window === null ? null : { texelM: view.gases.window.texelM, size: view.gases.window.size, gasChunks: view.gases.window.gasChunks, gpuBytes: view.gases.window.bytes(), boxMin: (view.gases.window.box.value as THREE.Vector4).toArray().slice(0, 3), eye: [...view.gases.window.eyeM], gasBounds: view.gases.window.gasBounds(), known: [...view.gases.window.known()].map((c) => c.join(',')), ...view.gases.window.stats } }, liquid: { triangles: view.liquids.triangles, quads: view.liquids.quads }, instances: view.instances, kitInstances: view.piecesDrawn.kit, shutCasters: this.worlds.get(name)?.casters?.count ?? 0, pieceDraws: view.pieceDraws, pieceDrawsInView: view.pieceDraws === 0 ? 0 : view.pieces.drawsInView, piecesInView: view.pieceDraws === 0 ? 0 : view.pieces.instancesInView, ground: view.ground?.stats() ?? null, meshBuilds: view.meshBuilds, shaderSets: view.shaderSets, paths: view.pathCounts(), tableUploads: surface.tableUploads, tableMs: surface.tableMs, blendM: surface.blendMetres, textured: surface.textured, materialPool: this.looks.stats(), texelDensity: this.looks.density, relief: relief === null ? null : { n: relief.n, radiusM: relief.radius * VOXEL_SIZE_M, displace: this.shown.displace, vertices: view.reliefVertices }, far: { nodes: view.far.nodes, bricks: view.far.bricks, water: view.far.media.liquid === null ? null : { nodes: view.far.media.liquid.nodes, quads: view.far.media.liquid.quads }, fog: view.far.media.gas === null ? null : { nodes: view.far.media.gas.nodes, boxes: view.far.media.gas.boxes, gpuBytes: view.far.media.gas.bytes }, triangles: view.far.triangles, draws: view.far.draws, gpuBytes: view.far.bytes, trims: view.far.trimmer.trims, moved: { ...view.far.trimmer.moved }, covered: view.far.coveredNodes, cover: { hidden: view.far.coverState.covered, edge: view.far.coverState.edge }, pass: view.far.brickPass, visibilityBytes: view.far.visibilityBytes, feedback: view.far.feedbackStats, fine: view.far.fineState, fineBaked: { drawn: [...view.far.fineDrawn], read: view.far.fineBakedIn } } };
     return { worlds, batches: this.batches, applied: this.applied, replaced: this.replaced, waiting: this.waiting.length, staging: { ...this.staging } };
   }
 

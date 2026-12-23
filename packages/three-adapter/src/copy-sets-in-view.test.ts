@@ -12,7 +12,7 @@ import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 import { buildGpuCopySet, type CopyBandEnd, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
 import { InstanceOcclusion } from './occlusion-instances';
 import { wgslRenderer } from './test-wgsl';
-import { ViewCuller, type ShadowCover } from './view-cull';
+import { VIEW_REST_TURNS, ViewCuller, type ShadowCover } from './view-cull';
 import type { ModelInstance } from './visual';
 
 const TILE = 256;
@@ -175,8 +175,8 @@ describe('copy sets end by their size', () => {
     f = s.frame(cam);
     expect(asked.meshes.some((m) => f.view.includes(m))).toBe(false);
     end = { ...band, metresPerSize: 200, max: 1000 };
-    cam.position.x += 0.01;
-    f = s.frame(cam);
+    // A set at rest is looked at in its turn.
+    for (let k = 0; k < VIEW_REST_TURNS; k += 1) f = s.frame(cam);
     expect(asked.meshes.some((m) => f.view.includes(m))).toBe(true);
     s.occ.dispose();
   });

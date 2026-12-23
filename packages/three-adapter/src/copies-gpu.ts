@@ -70,7 +70,7 @@ import { lodSwitchesOf, LodTuning, pickLodLevel, type LodSwitch } from './lod-sw
 import { KEEP_MATERIAL_KEY } from './material-keys';
 import { setCopyBend, setCopyRoot } from './node-materials';
 import { PAINT_COPIES_KEY, PAINT_MESH_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
-import { acrossLight, maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable } from './view-cull';
+import { acrossLight, maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable, type ViewCullRest } from './view-cull';
 import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
 import { texelTexture } from './texel-texture-node';
 import type { ModelInstance } from './visual';
@@ -429,6 +429,23 @@ const scratchS = new THREE.Vector3();
 const scratchP = new THREE.Vector3();
 const scratchSphere = new THREE.Sphere();
 
+/** Whether a set may be left to rest by the view's culler: never while something of it changed. */
+class SetRest implements ViewCullRest {
+  still = false;
+  visited = false;
+  private changed = true;
+
+  /** Something of the set changed: its lists are made again at the next cull. */
+  get dirty(): boolean {
+    return this.changed;
+  }
+
+  set dirty(on: boolean) {
+    this.changed = on;
+    if (on) this.still = false;
+  }
+}
+
 /** Copies drawn on the GPU (see the module's header). */
 export class GpuCopySet {
   readonly group = new THREE.Group();
@@ -459,8 +476,6 @@ export class GpuCopySet {
    */
   private table: InstanceOcclusion | null = null;
   private adoptTried = false;
-  /** The view culler culled the set since the table last asked whether it is shown (it is in the scene). */
-  private culledSinceAsked = false;
   /** What the table reads of this set (its source). */
   private readonly rowsSource: CopyRowsSource;
   /** The farthest a model's point lies from its origin at scale 1 (most detailed level). */
@@ -476,9 +491,10 @@ export class GpuCopySet {
   private readonly tuning: LodTuning;
   private view: CullView | null = null;
   private stamp = -1;
+  /** The frame's exact view as last culled for ({@link view}: that one, or its guarded twin). */
+  private exact: CullView | null = null;
   private tuningRevision = -1;
   private readonly world = new Float64Array(16).fill(Number.NaN);
-  private dirty = true;
   private disposed = false;
   private statsCache: { key: string; stats: InstanceSetStats } | null = null;
   /** Culls that worked the lists out again (the diagnostics' counts follow them), whether none were needed, the last static-map state seen, and how many draws are currently wanted. */
@@ -486,7 +502,16 @@ export class GpuCopySet {
   /** Its blocks as the cull reads them between frames (copies-cull.ts). */
   private readonly blocksCull: CopyBlocksCull;
   /** What the view culler calls once a frame for all of the set's draws. */
-  private readonly culler: ViewCullable = { cull: (view) => this.cull(view) };
+  private readonly rest = new SetRest();
+  private readonly culler: ViewCullable = {
+    cull: (view) => {
+      const changed = this.cull(view);
+      // As the table's rows alone: a draw whose own list is what the view sees is listed again with every view.
+      this.rest.still = this.table !== null && !this.rest.dirty;
+      return changed;
+    },
+    rest: this.rest,
+  };
   /** The model's shared draws it draws through (null: its own). */
   private share: ModelShare | null = null;
   /** Whether it casts into the cached static shadow map now (null: no such map in its scene, or not asked). */
@@ -500,7 +525,7 @@ export class GpuCopySet {
       this.adoptTried = true;
       if (!table.adoptCopies(this.rowsSource)) return false;
       this.table = table;
-      this.dirty = true;
+      this.rest.dirty = true;
       return true;
     },
     leaveShare: () => this.leaveShare(),
@@ -772,8 +797,8 @@ export class GpuCopySet {
       },
       // In the scene this frame: the view culler (which hears what the render graph attaches) culled it since asked.
       shown: () => {
-        const was = set.culledSinceAsked;
-        set.culledSinceAsked = false;
+        const was = set.rest.visited;
+        set.rest.visited = false;
         // Out of the scene: what it wanted of its share is withdrawn (its own meshes left with it).
         if (!was && set.share !== null) for (const d of set.draws) set.setWanted(d, false);
         return !set.disposed && was;
@@ -801,7 +826,7 @@ export class GpuCopySet {
       d.mesh.userData[COPY_ROW_KEY] = d.row;
       d.mesh.userData[CULLED_COPIES_KEY] = d.binding.row;
     }
-    this.dirty = true;
+    this.rest.dirty = true;
   }
 
   /** The table let the set go (disposed): its draws draw from its lists again (their programs built again). */
@@ -823,7 +848,7 @@ export class GpuCopySet {
       delete d.mesh.userData[CULLED_COPIES_KEY];
       for (const m of Array.isArray(d.mesh.material) ? d.mesh.material : [d.mesh.material]) m.needsUpdate = true;
     }
-    this.dirty = true;
+    this.rest.dirty = true;
   }
 
   /** Where the copies end from now on (`band`: by the model's size; null: no end); unchanged bands change nothing. */
@@ -832,7 +857,7 @@ export class GpuCopySet {
     if (was === band || (was !== null && band !== null && was.metresPerSize === band.metresPerSize && was.min === band.min && was.max === band.max && was.share === band.share && was.fadeS === band.fadeS)) return;
     this.drawEnd.band = band;
     this.drawEnd.end = band === null || this.size <= 0 ? null : { perScale: this.size * band.metresPerSize, min: band.min, max: band.max, share: band.share, fadeS: band.fadeS };
-    this.dirty = true;
+    this.rest.dirty = true;
   }
 
   /** Which kind of camera a pass draws a row with: a cached static shadow map's, the view's (as culled), another's. */
@@ -911,8 +936,8 @@ export class GpuCopySet {
       release: () => {
         for (const m of held) built.add(keyOf(m));
         held = [];
-        this.dirty = true;
-        if (this.view !== null) this.cull(this.view);
+        this.rest.dirty = true;
+        if (this.exact !== null) this.cull(this.exact);
       },
       alive: () => !this.disposed,
     };
@@ -925,10 +950,17 @@ export class GpuCopySet {
     return this.view !== null && this.view.is(camera) ? list.nView : list.nCand;
   }
 
-  /** List each draw's blocks for `view` (when the view, the set's place, the tuning or a copy changed). */
-  cull(view: CullView): boolean {
+  /**
+   * List each draw's blocks for `exact` (when the view, the set's place, the tuning or a copy changed). As the
+   * table's rows the lists only say which draws may be needed (the GPU picks the copies), so they are made for the
+   * view's guarded twin and hold while the camera stays in its band.
+   */
+  cull(exact: CullView): boolean {
     if (this.disposed) return false;
-    this.culledSinceAsked = true;
+    const view = this.table !== null ? (exact.guard ?? exact) : exact;
+    this.exact = exact;
+    const grow = view.guardM;
+    this.rest.visited = true;
     if (this.options.endOf !== undefined) {
       const stamp = this.options.endStamp?.() ?? Number.NaN;
       if (stamp !== this.drawEnd.seen || Number.isNaN(stamp)) {
@@ -947,7 +979,7 @@ export class GpuCopySet {
       if (ownValuesOf(this.draws, this.share) || (moved && rigidUniformScale(w) === null)) this.leaveShare();
       else if (moved) this.share.touched();
     }
-    if (moved || this.dirty) this.blocksCull.forget();
+    if (moved || this.rest.dirty) this.blocksCull.forget();
     if (this.cast !== null) {
       // Taken by the table now, not at its first draw: a static caster no pass of the view needs is still drawn by
       // the static shadow map's pass, from the table's pools.
@@ -967,7 +999,7 @@ export class GpuCopySet {
         atX = whole[0]!;
         atY = whole[1]!;
         atZ = whole[2]!;
-        atR = whole[3]!;
+        atR = whole[3]! + grow;
         hasAt = true;
       } else {
         const at = this.member.worldSphere(scratchSphere);
@@ -975,7 +1007,7 @@ export class GpuCopySet {
           atX = at.center.x;
           atY = at.center.y;
           atZ = at.center.z;
-          atR = at.radius;
+          atR = at.radius + grow;
           hasAt = true;
         }
       }
@@ -989,7 +1021,7 @@ export class GpuCopySet {
         (litLimit >= 0 && adx * adx + ady * ady + adz * adz <= litLimit * litLimit) ||
         acrossLight(lit, atX, atY, atZ) - atR <= lit.across;
       if (this.cast.sync(moved, placed, reached, this.member.worldSphere)) {
-        this.dirty = true;
+        this.rest.dirty = true;
         this.share?.memberCastChanged();
         for (let i = 0; i < this.draws.length; i += 1) {
           const d = this.draws[i]!;
@@ -1003,9 +1035,12 @@ export class GpuCopySet {
     const staticStamp = this.share !== null ? this.share.staticDrawnStamp() : (this.cast?.drawnStamp ?? 0);
     const shareStatic = this.share !== null && this.share.castsStaticNow();
     const castStatic = this.cast?.static === true;
+    // The eye the programs read is this frame's, whichever view the lists were made for.
+    this.eye.set(exact.eye[0]!, exact.eye[1]!, exact.eye[2]!, 1 / (exact.zoom * this.tuning.bias));
+    viewEye.copy(this.eye);
     const same =
       !moved &&
-      !this.dirty &&
+      !this.rest.dirty &&
       view === this.view &&
       view.stamp === this.stamp &&
       this.tuning.revision === this.tuningRevision &&
@@ -1015,7 +1050,7 @@ export class GpuCopySet {
       castStatic === this.culled.castStatic;
     if (same) return false;
     const wasUnneeded = this.culled.unneeded;
-    const wasDirty = this.dirty;
+    const wasDirty = this.rest.dirty;
     const staticStateChanged =
       rows !== this.culled.rows ||
       staticStamp !== this.culled.staticStamp ||
@@ -1030,13 +1065,11 @@ export class GpuCopySet {
     this.stamp = view.stamp;
     this.tuningRevision = this.tuning.revision;
     // A copy written in place moves its block (the set is marked dirty): the blocks' spheres are worked out again.
-    this.dirty = false;
+    this.rest.dirty = false;
     for (let k = 0; k < 16; k += 1) this.world[k] = w[k]!;
     const ws = this.cast !== null && !this.bounds.isEmpty() ? this.blocksCull.wholeScale : maxScaleOf(w);
     const toDistance = 1 / (view.zoom * this.tuning.bias);
     const ex = view.eye[0]!, ey = view.eye[1]!, ez = view.eye[2]!;
-    this.eye.set(ex, ey, ez, toDistance);
-    viewEye.copy(this.eye);
     const bl = this.prepared.blocks;
     const nb = bl.length / BLOCK_FLOATS;
     const groups = this.plan.groups;
@@ -1066,7 +1099,7 @@ export class GpuCopySet {
     const cover = view.shadowCover;
     const bs = this.blocksCull.spheresFor(w, ws);
     const whole = this.blocksCull.whole;
-    const sx = whole[0]! - ex, sy = whole[1]! - ey, sz = whole[2]! - ez, sr = whole[3]!;
+    const sx = whole[0]! - ex, sy = whole[1]! - ey, sz = whole[2]! - ez, sr = whole[3]! + grow;
     const allSeen = view.camera === null || side === SphereSide.Inside;
     const allLit = cover === null || (cover.across >= sr && sx * sx + sy * sy + sz * sz <= (cover.across - sr) * (cover.across - sr));
     const endMin = end === null ? 0 : Math.min(end.max, end.min);
@@ -1096,8 +1129,8 @@ export class GpuCopySet {
         const o = b * BLOCK_FLOATS;
         const maxScale = bl[o + 5]!;
         if (maxScale <= 0) continue;
-        const wx = bs[b * 4]!, wy = bs[b * 4 + 1]!, wz = bs[b * 4 + 2]!, r = bs[b * 4 + 3]!;
-        const seen = allSeen || view.side(wx, wy, wz, r) !== SphereSide.Outside;
+        const wx = bs[b * 4]!, wy = bs[b * 4 + 1]!, wz = bs[b * 4 + 2]!, own = bs[b * 4 + 3]!, r = own + grow;
+        const seen = allSeen || view.side(wx, wy, wz, own) !== SphereSide.Outside;
         if (!seen && !needLit) continue;
         const dx = wx - ex, dy = wy - ey, dz = wz - ez;
         const across = dx * dx + dz * dz;
@@ -1144,8 +1177,8 @@ export class GpuCopySet {
       // Square roots, not `Math.hypot` (several times slower, and this runs for every block of every set a moving frame).
       for (let b = 0; b < nb; b += 1) {
         const o = b * BLOCK_FLOATS;
-        const wx = bs[b * 4]!, wy = bs[b * 4 + 1]!, wz = bs[b * 4 + 2]!, r = bs[b * 4 + 3]!;
-        const seen = allSeen || view.side(wx, wy, wz, r) !== SphereSide.Outside ? 1 : 0;
+        const wx = bs[b * 4]!, wy = bs[b * 4 + 1]!, wz = bs[b * 4 + 2]!, own = bs[b * 4 + 3]!, r = own + grow;
+        const seen = allSeen || view.side(wx, wy, wz, own) !== SphereSide.Outside ? 1 : 0;
         sc.seen[b] = seen;
         if (rows && seen === 0 && !anyListNeedsLit) {
           sc.lit[b] = 0;
@@ -1323,7 +1356,7 @@ export class GpuCopySet {
       d.mesh.userData[DRAWN_ELSEWHERE_KEY] = true;
       this.setWanted(d, d.wanted, true);
     }
-    this.dirty = true;
+    this.rest.dirty = true;
   }
 
   /** It leaves its share and draws its own meshes (taken as rows of its own at its next draw); `forget`: the table still holds it. */
@@ -1339,7 +1372,7 @@ export class GpuCopySet {
       d.mesh.visible = d.wanted;
       showForStaticPass(d.mesh, !d.wanted && this.cast?.castsNow(d) === true);
     }
-    this.dirty = true;
+    this.rest.dirty = true;
     s.remove(this.member);
   }
 
@@ -1357,7 +1390,7 @@ export class GpuCopySet {
    */
   private wholeUnneeded(view: CullView, side: SphereSide, rows: boolean): boolean {
     const whole = this.blocksCull.whole;
-    const cx = whole[0]!, cy = whole[1]!, cz = whole[2]!, r = whole[3]!;
+    const cx = whole[0]!, cy = whole[1]!, cz = whole[2]!, r = whole[3]! + view.guardM;
     const e = this.drawEnd.end;
     const ex = view.eye[0]!, ey = view.eye[1]!, ez = view.eye[2]!;
     const dx = cx - ex, dz = cz - ez;
@@ -1447,7 +1480,7 @@ export class GpuCopySet {
     for (let o = 5; o < p.blocks.length; o += BLOCK_FLOATS) largest = Math.max(largest, p.blocks[o]!);
     p.largestScale = largest;
     this.texture.needsUpdate = true;
-    this.dirty = true;
+    this.rest.dirty = true;
     this.revision += 1;
     // A copy's new scale may bring a level nearer than the wind's reach.
     for (const d of this.draws) d.windKey = '';
@@ -1591,7 +1624,10 @@ export class GpuCopySet {
    * set is culled again (taken by the table, moved, its end changed).
    */
   stats(): InstanceSetStats {
-    const key = `${this.culled.count}|${this.revision}|${this.texture.version}|${this.tuningRevision}`;
+    const from = this.exact;
+    if (from !== null) this.eye.set(from.eye[0]!, from.eye[1]!, from.eye[2]!, 1 / (from.zoom * this.tuning.bias));
+    const at = this.eye;
+    const key = `${this.culled.count}|${this.revision}|${this.texture.version}|${this.tuningRevision}|${at.x},${at.y},${at.z},${at.w}|${this.exact?.stamp ?? 0}`;
     if (this.statsCache !== null && this.statsCache.key === key) return this.statsCache.stats;
     const p = this.prepared;
     const g0 = this.plan.groups[0];
@@ -1612,11 +1648,18 @@ export class GpuCopySet {
     const last = dist.length - 1;
     const cullsAt = g0?.culls === true ? last : -1;
     const seen = new Uint8Array(p.blocks.length / BLOCK_FLOATS);
-    // The blocks the view saw: as listed, or (drawn as the table's rows) as the last cull found them, those past
-    // their end or of copies shrunk to nothing left out as the lists leave them out.
-    const sc = this.blocksCull.scratch;
+    // The blocks the view saw: as listed, or (drawn as the table's rows, whose lists
+    // are made for the guarded view) tested against the exact one, those past their end or of copies shrunk to nothing left out.
     if (this.table !== null) {
-      if (sc !== null && !this.culled.unneeded) for (let b = 0; b < seen.length; b += 1) seen[b] = sc.seen[b] === 1 && sc.ended[b] !== 1 && p.blocks[b * BLOCK_FLOATS + 5]! > 0 ? 1 : 0;
+      const view = this.exact!;
+      const e = this.drawEnd.end;
+      const bs = this.blocksCull.spheresFor(w, ws);
+      for (let b = 0; b < seen.length; b += 1) {
+        const size = p.blocks[b * BLOCK_FLOATS + 5]!;
+        const x = bs[b * 4]!, y = bs[b * 4 + 1]!, z = bs[b * 4 + 2]!, r = bs[b * 4 + 3]!;
+        const ended = e !== null && e.perScale > 0 && Math.hypot(x - at.x, z - at.z) - r > Math.min(e.max, Math.max(e.min, e.perScale * size * ws));
+        seen[b] = size > 0 && !ended && (view.camera === null || view.side(x, y, z, r) !== SphereSide.Outside) ? 1 : 0;
+      }
     } else
       for (const list of this.lists) {
         if (list.reach !== Number.POSITIVE_INFINITY) continue;

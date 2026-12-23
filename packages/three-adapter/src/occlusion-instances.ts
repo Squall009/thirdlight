@@ -51,7 +51,7 @@ import { readbackOwner } from './frame-parts';
 import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import { drawTrianglesOf, OCCLUDEE_KIND_KEY } from './occludees';
-import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulling, HIDDEN_ANY, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, KEPT_VISIBLE, poolCopiesLimit, PoolRefusals, selectCopyMergedPath, type CopyMergedPath, type PoolDeviceLimits } from './occlusion-instances-rule';
+import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulling, HIDDEN_ANY, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, KEPT_VISIBLE, poolCopiesLimit, PoolRefusals, drawsFirstInstance, selectCopyMergedPath, type CopyMergedPath, type PoolDeviceLimits } from './occlusion-instances-rule';
 import { RangeAllocator } from './range-allocator';
 import { LateCopiesFrame, type LateCopiesCount } from './occlusion-late';
 import { farNdcDepthOf } from './far-depth';
@@ -328,8 +328,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     rowMerge = true,
   ) {
     const device = (renderer as { backend?: { device?: { features?: { has?(name: string): boolean }; limits?: PoolDeviceLimits } | null } }).backend?.device;
-    const hasFirstInstance = device?.features?.has?.('indirect-first-instance') === true;
-    this.mergedPath = selectCopyMergedPath(hasFirstInstance, rowMerge);
+    this.mergedPath = selectCopyMergedPath(drawsFirstInstance(renderer), rowMerge);
     this.refusals = new PoolRefusals(this.alloc, onProblem);
     // The view's draws of first-pass rows tested as spheres (a set's near-shadow rows are no view draws).
     this.lateCopies = new LateCopiesFrame((out) => {

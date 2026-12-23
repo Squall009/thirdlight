@@ -42,6 +42,7 @@ import type * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { threadProfiler as P } from '@thirdlight/shared';
 
+import { PassDrawList } from './pass-draw-list';
 import type { N } from './effects-tsl';
 import { frameParts } from './frame-parts';
 import type { Occludee, OccludeeRegistry } from './occludees';
@@ -132,6 +133,11 @@ function hasTransparentMaterial(o: THREE.Object3D): boolean {
   return false;
 }
 
+function onlyTransparent(o: THREE.Object3D): boolean {
+  const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+  return m !== undefined && !Array.isArray(m) && drawnAsTransparent(m);
+}
+
 /**
  * Whether the second render may hide `o` while three walks the scene for it: a draw the first pass drew whole
  * (an occluder, not drawn by the second pass too nor moved to it) with nothing below it. Hiding hides a subtree:
@@ -158,6 +164,8 @@ export class TwoPassFrame implements ScenePasses {
   frames = 0;
   private camera: THREE.Camera | null = null;
   private readonly r: PassRenderer;
+  /** Each render's draws, handed to three in place of the whole scene. */
+  private readonly list = new PassDrawList();
   /** The first pass's draws, hidden while the second render looks for its draws (and shown before it draws anything). */
   private readonly lifted: THREE.Object3D[] = [];
   /** The rows whose late copies wait for the next frame (reused). */
@@ -183,6 +191,7 @@ export class TwoPassFrame implements ScenePasses {
   }
 
   private readonly first: RenderObjectFunction = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
+    this.list.end();
     if (this.lifted.length > 0) this.showLifted();
     if (camera !== this.camera) {
       this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
@@ -201,6 +210,7 @@ export class TwoPassFrame implements ScenePasses {
   };
 
   private readonly second: RenderObjectFunction = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
+    this.list.end();
     if (this.lifted.length > 0) this.showLifted();
     if (camera !== this.camera) {
       this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
@@ -263,8 +273,11 @@ export class TwoPassFrame implements ScenePasses {
     const saved = { autoClear: r.autoClear, fn: r.getRenderObjectFunction(), background: s.background, matrixWorldAutoUpdate: s.matrixWorldAutoUpdate };
     this.camera = camera;
     twoPassFrameDrawn(scene);
+    // Three brings the matrices up to date by walking the scene, which needs the scene whole.
+    const listed = !s.matrixWorldAutoUpdate;
     try {
       P.begin(FIRST_RENDER_SPAN);
+      if (listed) this.list.collect(scene, camera);
       this.instances.runEarly();
       if (this.instances.mergedPath === 'first-instance') {
         this.instances.mergedDraws.beginPass('first');
@@ -273,7 +286,9 @@ export class TwoPassFrame implements ScenePasses {
       this.drawing = 1;
       r.setRenderObjectFunction(measure ? this.measured[1] : this.first);
       if (measure) frameParts.passRendered(1);
+      if (listed) this.list.beginView(this.inFirst);
       render(scene, camera);
+      this.list.end();
       if (this.lifted.length > 0) this.showLifted();
       this.drawing = 0;
       P.end(FIRST_RENDER_SPAN);
@@ -294,7 +309,7 @@ export class TwoPassFrame implements ScenePasses {
       // The second render finds its few draws among every object of the scene: the first pass's are hidden while
       // three walks the scene, and shown again at its first draw (before anything it draws can render a shadow
       // map, which must see every caster).
-      for (const o of this.registry.values()) {
+      if (!listed) for (const o of this.registry.values()) {
         if (o.role !== 'none' && o.object.visible && o.object.children.length === 0 && !this.instances.bothPasses(o.object) && !this.wholes.second(o.object)) {
           o.object.visible = false;
           this.lifted.push(o.object);
@@ -315,10 +330,13 @@ export class TwoPassFrame implements ScenePasses {
         this.instances.mergedDraws.beginPass('second');
         this.instances.mergedDraws.hideSuppressedForPass('second', this.lifted);
       }
+      if (listed) this.list.beginView(this.inSecond);
       render(scene, camera);
+      this.list.end();
       P.end(SECOND_RENDER_SPAN);
       this.frames += 1;
     } finally {
+      this.list.clear();
       this.showLifted();
       this.drawing = 0;
       this.camera = null;
@@ -328,6 +346,10 @@ export class TwoPassFrame implements ScenePasses {
       r.setRenderObjectFunction(saved.fn);
     }
   }
+
+  /** What each render's object function may draw (an object with several materials: by each, so it is asked there). */
+  private readonly inFirst = (o: THREE.Object3D): boolean => !this.secondPass(o) && !onlyTransparent(o);
+  private readonly inSecond = (o: THREE.Object3D): boolean => hasTransparentMaterial(o) || this.secondPass(o) || this.instances.bothPasses(o);
 
   private showLifted(): void {
     for (const o of this.lifted) o.visible = true;

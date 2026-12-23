@@ -169,6 +169,31 @@ const _v2 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 
+/** The visible meshes below a subject's root as last walked, and how often they were read since. */
+const sizing = new WeakMap<THREE.Object3D, { readonly meshes: THREE.Mesh[]; reads: number }>();
+/** Reads of a subject's meshes before its nodes are walked again (what it puts on or hides sizes it that much later). */
+const SIZING_READS = 15;
+
+/**
+ * The meshes that size a subject: every visible one below `root` (what is hidden, and what is no mesh, does not).
+ * A character is a hundred nodes of bones round a handful of meshes, so the walk's answer is kept for a few reads.
+ */
+function sizingMeshes(root: THREE.Object3D): readonly THREE.Mesh[] {
+  let s = sizing.get(root);
+  if (s === undefined) sizing.set(root, (s = { meshes: [], reads: SIZING_READS }));
+  if (s.meshes.length > 0 && s.reads < SIZING_READS) {
+    s.reads += 1;
+    return s.meshes;
+  }
+  s.reads = 0;
+  const meshes = s.meshes;
+  meshes.length = 0;
+  root.traverseVisible((o) => {
+    if ((o as THREE.Mesh).isMesh === true && (o as THREE.Mesh).geometry !== undefined) meshes.push(o as THREE.Mesh);
+  });
+  return meshes;
+}
+
 /**
  * A subject's extent: a character's controller capsule (its height, its
  * feet at the capsule's bottom; `matrix` is the entity's world matrix),
@@ -189,13 +214,11 @@ export function subjectExtent(matrix: THREE.Matrix4, drawn: readonly THREE.Objec
   }
   _box.makeEmpty();
   for (const root of drawn) {
-    // What is hidden (an invisible node and all under it) and what is not a mesh (a line, a helper) does not size it.
-    root.traverseVisible((o) => {
-      const g = (o as THREE.Mesh).isMesh === true ? (o as THREE.Mesh).geometry : undefined;
-      if (g === undefined) return;
+    for (const o of sizingMeshes(root)) {
+      const g = o.geometry;
       if (g.boundingBox === null) g.computeBoundingBox();
       if (g.boundingBox !== null && !g.boundingBox.isEmpty()) _box.union(_part.copy(g.boundingBox).applyMatrix4(o.matrixWorld));
-    });
+    }
   }
   if (_box.isEmpty()) {
     out.centre.setFromMatrixPosition(matrix);
@@ -1310,6 +1333,11 @@ export class SeeThroughView implements SeeThroughControl {
     if (mine === 0) return 0;
     if (camera === undefined || camera !== this.camera) return mine;
     return this.drawState(object, mine).bits;
+  }
+
+  /** Whether some subject may be seen through a draw now ({@link bitsFor} is 0 for every one otherwise). */
+  get fading(): boolean {
+    return this.live !== 0;
   }
 
   /** A draw's bits and whole-draw fades, worked out once a frame for the view's camera (the fades eased then). */

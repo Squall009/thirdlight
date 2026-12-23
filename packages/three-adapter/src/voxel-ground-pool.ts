@@ -1,0 +1,291 @@
+/**
+ * A voxel world's near surfaces (chunks, mip nodes, seams) drawn together. Each is a mesh of its own, for picking,
+ * decals, shadows and occlusion; drawn so, each costs the processor a render object a frame, and a city's ground is
+ * over a hundred. Here their geometry stands in shared buffers (`copy-geometry-pool.ts`) and what their shader reads
+ * per object in rows (`voxel-ground-rows.ts`), so all the surfaces of one program and one buffer are one draw: a
+ * list of indirect draws, one a surface in view, nearest first.
+ *
+ * A pooled surface is hidden from the view ({@link HIDDEN_BY_POOL}) and stays what it was to everything else: the
+ * shadow cameras draw it, rays hit it. It draws on its own again while something reads it as an object of its own:
+ * a decal over it, a see-through subject behind it ({@link OwnDraws}). A relief surface (displaced, its own vertex
+ * layout) is never pooled, nor is anything until the pooled programs are built ({@link VoxelGroundPool.ready}).
+ *
+ * The lists are made for the view's guarded twin (`view-cull.ts`) and hold while the camera stays in its band.
+ * Another camera (a probe's) draws every surface.
+ */
+import * as THREE from 'three';
+import { IndirectStorageBufferAttribute } from 'three/webgpu';
+
+import { CopyGeometryPools, type CopyGeometryPoolLease } from './copy-geometry-pool';
+import { disposeObjectTree, disposeSharingGeometry, liveRenderers, releaseStorage } from './dispose';
+import { DECAL_LAYERS_KEY } from './projected-decals';
+import { SphereSide, type CullView } from './view-cull';
+import { HIDDEN_BEFORE_OCCLUSION, HIDDEN_BY_POOL, hiddenFromView, hideFromView } from './view-hidden';
+import { GROUND_ROWS } from './voxel-ground-rows';
+import { PIECE_RENDER_ORDER } from './voxel-piece-batches';
+import { VOXEL_CREASE_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
+
+/** A shared buffer's room: a few hold a world's near field, so its draws are a few. */
+const CHUNK_VERTICES = 1 << 18;
+const CHUNK_INDICES = 1 << 19;
+/** An indexed indirect draw's arguments (index count, instances, first index, base vertex, first instance). */
+const ARGS = 5;
+
+/**
+ * After every other opaque draw but the kit pieces (`PIECE_RENDER_ORDER`). One draw holds near and far surfaces, so it
+ * has no place of its own in the order by distance; its shader costs more than most of what stands on the ground, so
+ * it goes where the depth test leaves unshaded what the props hide.
+ */
+const GROUND_RENDER_ORDER = PIECE_RENDER_ORDER / 2;
+
+/** Which draws must be drawn as objects of their own this frame. */
+export interface OwnDraws {
+  /** Whether any may (false: none is asked). */
+  any(): boolean;
+  of(o: THREE.Object3D, camera: THREE.Camera): boolean;
+}
+
+interface Group {
+  readonly key: string;
+  readonly mesh: THREE.Mesh;
+  readonly members: Set<Member>;
+  /** The byte offsets of the arguments drawn for the view, and for any other camera. */
+  readonly view: number[];
+  readonly all: number[];
+}
+
+interface Member {
+  readonly mesh: THREE.Mesh;
+  /** Its material as pooled (a surface given another program changes group). */
+  material: THREE.Material | null;
+  group: Group | null;
+  lease: CopyGeometryPoolLease | null;
+  row: number;
+  /** Drawn by its group now. */
+  pooled: boolean;
+  readonly sphere: THREE.Sphere;
+  distance: number;
+}
+
+/** The pools of the voxel worlds a scene draws (its frame brings them up to date). */
+const drawnIn = new WeakMap<THREE.Object3D, Set<VoxelGroundPool>>();
+
+const NONE: ReadonlySet<VoxelGroundPool> = new Set();
+
+export function groundPoolsOf(scene: THREE.Object3D): ReadonlySet<VoxelGroundPool> {
+  return drawnIn.get(scene) ?? NONE;
+}
+
+type IndirectGeometry = THREE.BufferGeometry & { indirect: IndirectStorageBufferAttribute | null; indirectOffset: number | number[] };
+
+const _place = new THREE.Vector3();
+const nearFirst = (a: Member, b: Member): number => a.distance - b.distance;
+
+export class VoxelGroundPool {
+  /** The pooled programs are built and the device draws them: surfaces are pooled from the next frame on. */
+  ready = false;
+  private readonly pools = new CopyGeometryPools({ chunkVertices: CHUNK_VERTICES, chunkIndices: CHUNK_INDICES });
+  private readonly args = new IndirectStorageBufferAttribute(new Uint32Array(GROUND_ROWS * ARGS), 1);
+  private readonly members = new Map<THREE.Mesh, Member>();
+  private readonly groups = new Map<string, Group>();
+  private readonly freeRows: number[] = [];
+  private rowsUsed = 0;
+  /** A surface came, went or changed: every member is looked at again; the lists are then made again. */
+  private changed = false;
+  private relist = false;
+  private viewCamera: THREE.Camera | null = null;
+  private stamp = -1;
+  private readonly inView: Member[] = [];
+  private scene: THREE.Object3D | null = null;
+
+  constructor(
+    /** What the surfaces hang below (their places are within it). */
+    private readonly root: THREE.Object3D,
+    private readonly surface: VoxelSurface,
+  ) {}
+
+  /** `scene`'s frames bring it up to date from now on (until it is disposed). */
+  drawIn(scene: THREE.Object3D): void {
+    let s = drawnIn.get(scene);
+    if (s === undefined) drawnIn.set(scene, (s = new Set()));
+    s.add(this);
+    this.scene = scene;
+  }
+
+  /** A surface is drawn from now on. */
+  add(mesh: THREE.Mesh): void {
+    this.members.set(mesh, { mesh, material: null, group: null, lease: null, row: -1, pooled: false, sphere: new THREE.Sphere(), distance: 0 });
+    this.changed = true;
+  }
+
+  /** A surface went (before its geometry is let go). */
+  remove(mesh: THREE.Mesh): void {
+    const m = this.members.get(mesh);
+    if (m === undefined) return;
+    this.members.delete(mesh);
+    this.leave(m);
+    this.changed = true;
+  }
+
+  /** A surface's place, program or values changed (a seam's follow its node's). */
+  touch(): void {
+    this.changed = true;
+  }
+
+  /** The draws take no decal (after a mask was put on everything below the root). */
+  noDecals(): void {
+    for (const g of this.groups.values()) g.mesh.userData[DECAL_LAYERS_KEY] = 0;
+  }
+
+  /** Before a frame's draw, after what hides draws from the view was decided. */
+  update(view: CullView, own: OwnDraws | null): void {
+    if (!this.ready || view.camera === null) return;
+    const { camera } = view;
+    if (this.changed) {
+      this.changed = false;
+      for (const m of this.members.values()) this.follow(m);
+      this.pools.flushUploads(() => undefined);
+    }
+    const asks = own !== null && own.any();
+    for (const m of this.members.values()) {
+      if (m.group === null) continue;
+      const { mesh } = m;
+      // Hidden for another reason it is drawn by neither; one that must draw itself is the view's again.
+      const alone = asks && own.of(mesh, camera);
+      hideFromView(mesh, HIDDEN_BY_POOL, !alone);
+      const pooled = !alone && mesh.visible && (mesh.parent?.visible ?? false) && !hiddenFromView(mesh, HIDDEN_BEFORE_OCCLUSION);
+      if (pooled === m.pooled) continue;
+      m.pooled = pooled;
+      this.relist = true;
+    }
+    const seen = view.guard ?? view;
+    if (!this.relist && seen.stamp === this.stamp && camera === this.viewCamera) return;
+    this.relist = false;
+    this.stamp = seen.stamp;
+    this.viewCamera = camera;
+    for (const g of this.groups.values()) this.list(g, seen);
+  }
+
+  /** The draws made now, the surfaces in them and in view, and the shared buffers' bytes (diagnostics). */
+  stats(): { readonly draws: number; readonly surfaces: number; readonly inView: number; readonly bytes: number } {
+    let surfaces = 0;
+    let inView = 0;
+    for (const g of this.groups.values()) {
+      surfaces += g.all.length;
+      inView += g.view.length;
+    }
+    return { draws: this.groups.size, surfaces, inView, bytes: this.pools.stats().poolBytes };
+  }
+
+  dispose(): void {
+    this.ready = false;
+    if (this.scene !== null) drawnIn.get(this.scene)?.delete(this);
+    for (const m of this.members.values()) this.leave(m);
+    this.members.clear();
+    this.pools.dispose();
+    // three frees a geometry's own buffers with it, never the arguments it draws by.
+    for (const r of liveRenderers()) releaseStorage(r, [this.args]);
+  }
+
+  /** A member's group, row and arguments as its mesh stands now. */
+  private follow(m: Member): void {
+    const { mesh } = m;
+    const material = mesh.material as THREE.Material;
+    if (m.group !== null && m.material !== material) this.leave(m);
+    if (m.group === null) {
+      const pooled = this.surface.pooledFor(material);
+      const g = mesh.geometry;
+      if (pooled === null || g.index === null || g.getAttribute(VOXEL_CREASE_ATTRIBUTE) !== undefined) return;
+      const row = this.freeRows.pop() ?? (this.rowsUsed < GROUND_ROWS ? this.rowsUsed++ : -1);
+      if (row < 0) return;
+      const lease = this.pools.acquire(g);
+      m.material = material;
+      m.row = row;
+      m.lease = lease;
+      m.group = this.groupOf(pooled, lease, mesh);
+      m.group.members.add(m);
+      (this.args.array as Uint32Array).set([lease.indexCount, 1, lease.firstIndex, lease.baseVertex, row], row * ARGS);
+      this.args.addUpdateRange(row * ARGS, ARGS);
+      this.args.needsUpdate = true;
+    }
+    // A chunk's mesh lies in its group, which holds the place; a seam's holds its own.
+    _place.copy(mesh.position);
+    if (mesh.parent !== null && mesh.parent !== this.root) _place.add(mesh.parent.position);
+    this.surface.groundRows.write(m.row, mesh.userData[VOXEL_SURFACE_KEY] as VoxelSurfaceObject, _place);
+    const g = mesh.geometry;
+    if (g.boundingSphere === null) g.computeBoundingSphere();
+    m.sphere.copy(g.boundingSphere!).applyMatrix4(mesh.matrixWorld);
+    this.relist = true;
+  }
+
+  private leave(m: Member): void {
+    const g = m.group;
+    if (g === null) return;
+    hideFromView(m.mesh, HIDDEN_BY_POOL, false);
+    g.members.delete(m);
+    m.lease?.release();
+    this.freeRows.push(m.row);
+    m.group = null;
+    m.lease = null;
+    m.row = -1;
+    m.pooled = false;
+    this.relist = true;
+    if (g.members.size > 0) return;
+    this.groups.delete(g.key);
+    g.mesh.removeFromParent();
+    disposeObjectTree(g.mesh);
+    disposeSharingGeometry(g.mesh.geometry, []);
+  }
+
+  private groupOf(material: THREE.Material, lease: CopyGeometryPoolLease, like: THREE.Mesh): Group {
+    const key = `${material.uuid}|${lease.chunk.id}`;
+    const known = this.groups.get(key);
+    if (known !== undefined) return known;
+    const from = lease.chunk.geometry;
+    const geometry = new THREE.BufferGeometry() as IndirectGeometry;
+    for (const [name, a] of Object.entries(from.attributes)) geometry.setAttribute(name, a);
+    geometry.setIndex(from.index);
+    geometry.boundingSphere = new THREE.Sphere();
+    geometry.indirect = this.args;
+    const view: number[] = [];
+    const all: number[] = [];
+    geometry.indirectOffset = view;
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'voxel ground';
+    mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.receiveShadow = like.receiveShadow;
+    mesh.renderOrder = GROUND_RENDER_ORDER;
+    // A surface a decal reaches draws on its own: nothing drawn here takes one.
+    mesh.userData[DECAL_LAYERS_KEY] = 0;
+    // Picking runs against the surfaces themselves.
+    mesh.raycast = () => undefined;
+    mesh.onBeforeRender = (_r, _s, camera) => {
+      geometry.indirectOffset = camera === this.viewCamera ? view : all;
+    };
+    this.root.add(mesh);
+    mesh.updateMatrixWorld(true);
+    const g: Group = { key, mesh, members: new Set(), view, all };
+    this.groups.set(key, g);
+    return g;
+  }
+
+  private list(g: Group, view: CullView): void {
+    const { inView } = this;
+    inView.length = 0;
+    g.all.length = 0;
+    const [ex, ey, ez] = view.eye as unknown as [number, number, number];
+    for (const m of g.members) {
+      if (!m.pooled) continue;
+      g.all.push(m.row * ARGS * Uint32Array.BYTES_PER_ELEMENT);
+      const { center: c, radius } = m.sphere;
+      if (view.side(c.x, c.y, c.z, radius) === SphereSide.Outside) continue;
+      m.distance = Math.hypot(c.x - ex, c.y - ey, c.z - ez) - radius;
+      inView.push(m);
+    }
+    inView.sort(nearFirst);
+    g.view.length = inView.length;
+    for (let i = 0; i < inView.length; i += 1) g.view[i] = inView[i]!.row * ARGS * Uint32Array.BYTES_PER_ELEMENT;
+    g.mesh.visible = g.all.length > 0;
+  }
+}

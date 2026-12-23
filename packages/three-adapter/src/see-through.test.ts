@@ -228,6 +228,17 @@ describe('a subject\'s extent', () => {
     o.updateMatrixWorld(true);
     subjectExtent(o.matrixWorld, [o], {}, out);
     expect([out.feet, out.height, out.radius]).toEqual([5, 2, 0.5]);
+    // A mesh it moves sizes it at once, one it puts on a few reads later.
+    box.scale.y = 2;
+    o.updateMatrixWorld(true);
+    subjectExtent(o.matrixWorld, [o], {}, out);
+    expect(out.height).toBe(4);
+    const hat = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1, 0.1));
+    hat.position.y = 3.5;
+    o.add(hat);
+    o.updateMatrixWorld(true);
+    for (let i = 0; i < 20; i += 1) subjectExtent(o.matrixWorld, [o], {}, out);
+    expect(out.height).toBe(5);
   });
 });
 

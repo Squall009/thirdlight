@@ -85,7 +85,7 @@ import type { SurfaceListener } from './render-graph';
 import type { VoxelKitSet } from './voxel-kit-pieces';
 import { VoxelPieceBatches } from './voxel-piece-batches';
 import type { WarmDraw } from './program-warmer';
-import { disposeWarmDraws, kitPieceWarm, pieceProgramKey, voxelSurfaceWarm } from './voxel-warm';
+import { disposeWarmDraws, kitPieceWarm, pieceProgramKey, voxelGroundWarm, voxelSurfaceWarm } from './voxel-warm';
 import { ChunkKits, keptInstances, type KitDraw, type PieceRuns } from './voxel-chunk-kits';
 import type { FarFineTexture } from './voxel-far-fine-shade';
 import { VoxelFarView } from './voxel-far-mesh';
@@ -96,7 +96,9 @@ import { disposeObjectTree } from './dispose';
 import { VoxelGasDraws } from './voxel-gas-draw';
 import { VOXEL_LIQUID_KEY, VoxelLiquidDraws, type VoxelFluidLooks } from './voxel-liquid-draw';
 import { geometryBytes } from './voxel-medium-geometry';
-import { markOccludee, markOccludeeGroup } from './occludees';
+import { drawsFirstInstance } from './occlusion-instances-rule';
+import { VoxelGroundPool } from './voxel-ground-pool';
+import { followOccludees, markOccludee, markOccludeeGroup } from './occludees';
 import { markOwnMatrices } from './scene-matrices';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
 import { markStaticDraw } from './static-draws';
@@ -407,6 +409,12 @@ export interface VoxelChunkViewOptions {
 const FAR_GAS_LO = new THREE.Vector3();
 const FAR_GAS_HI = new THREE.Vector3();
 
+/** The level-0 cell at the lowest corner of node (nx, ny, nz) of a level. */
+function levelZeroCell(grid: ChunkGrid, level: number, nx: number, ny: number, nz: number): [number, number, number] {
+  const s = 2 ** level;
+  return [chunkOrigin(grid, nx) * s, chunkOrigin(grid, ny) * s, chunkOrigin(grid, nz) * s];
+}
+
 /** Every drawn chunk, mip node and seam of a voxel world, in one scene group. */
 export class VoxelChunkView {
   /** Held for a quality change's programs (quality-programs.ts): every draw below is built before the present. */
@@ -423,6 +431,8 @@ export class VoxelChunkView {
   readonly pieces: VoxelPieceBatches;
   /** The far field's draws (voxel-far-mesh.ts): past the near rings, under them. */
   readonly far: VoxelFarView;
+  /** The near surfaces drawn together (null: a structure grid's view, or a device that cannot: each draws alone). */
+  readonly ground: VoxelGroundPool | null;
   /** Stops the far water following the liquid records (null: no fluid looks). */
   private readonly offFarLooks: (() => void) | null;
   /** Whether the near field (everything under {@link root} but the far field) is drawn; draws added while hidden come hidden. */
@@ -493,7 +503,9 @@ export class VoxelChunkView {
     }
     // Its chunk, node and seam surfaces are occlusion culling's draws, though they sit below this root.
     markOccludeeGroup(this.root);
+    followOccludees(this.pieces.root);
     markOwnMatrices(this.root);
+    this.ground = opts.sharedPieces === undefined && drawsFirstInstance(opts.renderer) ? new VoxelGroundPool(this.root, opts.surface) : null;
     this.far = new VoxelFarView({ warm: () => this.warming.far, grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.farLooks !== undefined ? { looks: opts.farLooks } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquidLook: (id: number) => opts.fluids!.farLook(id) } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
     this.root.add(this.far.root);
     this.offFarLooks = opts.fluids?.onRecords(() => this.far.media.liquid?.relook()) ?? null;
@@ -569,6 +581,8 @@ export class VoxelChunkView {
     const caster = this.shadows && this.plainCasters && relief ? (this.caster ??= casterMaterial()) : null;
     const alive = (): boolean => !w.disposed;
     for (const d of voxelSurfaceWarm({ root: this.root, materials, relief, shadows: this.shadows, caster, surface: s.objectValues() }, w.built, alive)) sink(d);
+    const { ground } = this;
+    if (ground !== null) sink(voxelGroundWarm(this.root, materials.map((m) => s.pooledFor(m)!), this.shadows, alive, () => (ground.ready = true)));
     w.far = { sink, built: new Set() };
     this.warmKits();
   }
@@ -603,6 +617,8 @@ export class VoxelChunkView {
     if (mask === this.decals.layers) return;
     this.decals.layers = mask;
     applyObjectDecalLayers(this.root, mask);
+    // What is drawn together takes no decal, whatever its surfaces take.
+    this.ground?.noDecals();
     this.pieces.setDecalLayers(mask);
     // A clipped decal reads its surfaces' layers when it cuts: each surface comes again, so the decals over it look again.
     for (const m of levelZeroSurfaces(this.levels)) {
@@ -687,11 +703,6 @@ export class VoxelChunkView {
     return this.levels[level]?.has(chunkKey(this.grid, cx, cy, cz)) ?? false;
   }
 
-  private at0(level: number, nx: number, ny: number, nz: number): [number, number, number] {
-    const s = 2 ** level;
-    return [chunkOrigin(this.grid, nx) * s, chunkOrigin(this.grid, ny) * s, chunkOrigin(this.grid, nz) * s];
-  }
-
   private place(o3: THREE.Object3D, cell: readonly number[]): void {
     const o = this.origin.origin;
     o3.position.set((cell[0]! - o.x) * VOXEL_SIZE_M, (cell[1]! - o.y) * VOXEL_SIZE_M, (cell[2]! - o.z) * VOXEL_SIZE_M);
@@ -716,6 +727,7 @@ export class VoxelChunkView {
   rebase(): void {
     for (const m of this.levels) if (m !== undefined) for (const d of m.values()) this.place(d.group, d.cell);
     for (const s of this.seams.values()) this.place(s.mesh, s.cell);
+    this.ground?.touch();
     this.pieces.rebase();
     this.far.rebase();
     for (const m of levelZeroSurfaces(this.levels)) {
@@ -755,7 +767,7 @@ export class VoxelChunkView {
     let bytes = 0;
     const cellM = mipCellMetres(level);
     const surface = this.shading.objectValues(cellM);
-    const cell = this.at0(level, cx, cy, cz);
+    const cell = levelZeroCell(this.grid, level, cx, cy, cz);
     gridPhases(cell, VOXEL_SIZE_M, PHASE_CELLS, surface.phase, surface.slopePhase, surface.slope5Phase);
     const geo = voxelSurfaceGeometry([d.ground, d.base], cellM, this.shading.reliefDepthM);
     let decalSurface: THREE.Mesh | null = null;
@@ -828,6 +840,7 @@ export class VoxelChunkView {
     m.group.updateMatrixWorld(true);
     // A draw it replaced was reported as it went (the same box); a new one is reported here.
     this.statics?.changed(m.cell, m.level, undefined, m.group);
+    if (m.mesh !== null) this.ground?.add(m.mesh);
     if (m.decalSurface !== null) tellDecalSurfaceAdded(this.decals.surfaces, m.decalSurface);
     let map = this.levels[p.level];
     if (map === undefined) {
@@ -946,6 +959,7 @@ export class VoxelChunkView {
 
   private applyShader(m: ChunkDraw, solid: number): void {
     this.shaderSets++;
+    this.ground?.touch();
     const grids = this.shading.grids;
     if (m.mesh !== null) {
       const path = this.fastPaths ? voxelDrawPath(solid >= 0 ? null : this.cells, solid, m.level) : FULL_PATH;
@@ -983,6 +997,7 @@ export class VoxelChunkView {
   }
 
   private removeDraw(m: ChunkDraw): void {
+    if (m.mesh !== null) this.ground?.remove(m.mesh);
     this.root.remove(m.group);
     this.statics?.changed(m.cell, m.level, undefined, m.group);
     this.pieces.remove(m);
@@ -1019,7 +1034,7 @@ export class VoxelChunkView {
   setSeam(level: number, nx: number, ny: number, nz: number, face: number, pieces: readonly VoxelSeamPiece[] | null): number {
     this.removeSeam(level, nx, ny, nz, face);
     if (pieces === null || pieces.length === 0 || level < 1) return 0;
-    const cell = this.at0(level, nx, ny, nz);
+    const cell = levelZeroCell(this.grid, level, nx, ny, nz);
     const fineM = mipCellMetres(level - 1);
     const step = fineM / POSITION_STEPS_PER_CELL;
     // Placed at the coarse node's corner (its grid's frame): each piece's origin moved into it.
@@ -1048,6 +1063,7 @@ export class VoxelChunkView {
     mesh.visible = this.levelShown(level);
     this.root.add(mesh);
     mesh.updateMatrixWorld(true);
+    this.ground?.add(mesh);
     const triangles = (geo.index?.count ?? 0) / 3;
     const bytes = geometryBytes(geo);
     this.seams.set(seamId(level, nx, ny, nz, face), { mesh, cell, level, node: [nx, ny, nz, face], triangles, bytes });
@@ -1056,7 +1072,7 @@ export class VoxelChunkView {
     return bytes;
   }
 
-  /** The near field's draws: chunks, mip nodes, seams and the kit pieces (every child of {@link root} but the far field's). */
+  /** The near field's draws: chunks, mip nodes, seams, what draws them together and the kit pieces (every child of {@link root} but the far field's). */
   nearObjects(): THREE.Object3D[] {
     return this.root.children.filter((c) => c !== this.far.root);
   }
@@ -1100,6 +1116,7 @@ export class VoxelChunkView {
     const s = this.seams.get(id);
     if (s === undefined) return;
     this.seams.delete(id);
+    this.ground?.remove(s.mesh);
     this.root.remove(s.mesh);
     this.statics?.changed(s.cell, s.level, 'voxel seam', s.mesh);
     s.mesh.geometry.dispose();
@@ -1137,6 +1154,7 @@ export class VoxelChunkView {
       m.clear();
     }
     for (const s of [...this.seams.values()]) this.removeSeam(s.level, ...s.node);
+    this.ground?.dispose();
     if (this.pieces.root.parent === this.root) this.pieces.dispose();
     else this.pieces.flush();
     this.offFarLooks?.();

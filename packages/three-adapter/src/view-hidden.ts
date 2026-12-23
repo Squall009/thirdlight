@@ -25,6 +25,8 @@ export const HIDDEN_BY_ROOM = 2;
 export const HIDDEN_BY_ISOLATION = 4;
 /** Hidden behind what is drawn in front of it (the occlusion oracle's ideal culling). */
 export const HIDDEN_BY_OCCLUSION = 8;
+/** A voxel surface drawn with others as one (voxel-ground-pool.ts). */
+export const HIDDEN_BY_POOL = 16;
 
 /**
  * The reasons decided before occlusion culling runs, each frame: a cut-away,

@@ -60,7 +60,7 @@ import * as THREE from 'three';
 import { WorldMatrices } from '@thirdlight/runtime';
 
 import type { BatchMembership } from './batching';
-import { LOD_CULL_LEVEL_KEY, LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY, LOD_OWNER_KEY, LodTuning, pickLodLevel } from './lod-switch';
+import { LOD_CULL_LEVEL_KEY, LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY, LOD_OWNER_KEY, LodTuning, lodSwitchGap, pickLodLevel } from './lod-switch';
 import { maxScaleOf } from './view-cull';
 import { castsAnyShadow, isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
 import { DRAWN_ELSEWHERE_KEY } from './program-warmer';
@@ -131,6 +131,8 @@ interface LodSwitch {
   kept: THREE.LOD['levels'] | null;
   /** The level drawn (-1: none picked yet). */
   active: number;
+  /** The camera's travel ({@link RenderGraph} `lodPick`) up to which its level cannot change while it stands still. */
+  due: number;
   readonly parts: Part[];
 }
 
@@ -295,7 +297,7 @@ export class RenderGraph {
   private placedNow = 0;
   private readonly camPos = new THREE.Vector3();
   /** The camera position, zoom, dirty flag, and tuning revision the LOD levels were last picked at. */
-  private readonly lodPick = { cam: new THREE.Vector3(Number.NaN, 0, 0), zoom: Number.NaN, dirty: true, revision: -1 };
+  private readonly lodPick = { cam: new THREE.Vector3(Number.NaN, 0, 0), zoom: Number.NaN, dirty: true, revision: -1, travel: 0 };
   /** The project's LOD bias and hysteresis (the adapter's; the instance sets read the same). */
   lodTuning = new LodTuning();
   /** LODs of animated hierarchies posed since the last pick (the camera still: only they can change level). */
@@ -570,17 +572,24 @@ export class RenderGraph {
     camera.updateMatrixWorld();
     const cam = this.camPos.setFromMatrixPosition(camera.matrixWorld);
     const zoom = (camera as THREE.PerspectiveCamera).zoom ?? 1;
-    // A still camera: only the LODs that moved (posed this frame) can change level; the others stay.
+    const pick = this.lodPick;
     const tuning = this.lodTuning;
-    const still = !this.lodPick.dirty && cam.equals(this.lodPick.cam) && zoom === this.lodPick.zoom && tuning.revision === this.lodPick.revision;
+    const all = pick.dirty || zoom !== pick.zoom || tuning.revision !== pick.revision;
+    const still = !all && cam.equals(pick.cam);
+    // How far the camera has come in all: a LOD that stands still is looked at again once that could have brought it
+    // to its nearest switch. A still camera: only the LODs that moved (posed this frame) can change level.
+    if (!still) pick.travel = all ? 0 : pick.travel + cam.distanceTo(pick.cam);
+    const { travel } = pick;
     const which: Iterable<LodSwitch> = still ? this.movedSwitches : this.switches;
-    this.lodPick.dirty = false;
-    this.lodPick.cam.copy(cam);
-    this.lodPick.zoom = zoom;
-    this.lodPick.revision = tuning.revision;
+    const moved = this.movedSwitches;
+    pick.dirty = false;
+    pick.cam.copy(cam);
+    pick.zoom = zoom;
+    pick.revision = tuning.revision;
     // The bias divides the distance (2: every level kept twice as far).
     const scale = 1 / (zoom * tuning.bias);
     for (const sw of which) {
+      if (!all && travel < sw.due && !moved.has(sw)) continue;
       const e = sw.lod.matrixWorld.elements;
       // sqrt of the sum, not Math.hypot (several times slower in V8, over every LOD each frame the camera moves).
       const dx = cam.x - e[12]!;
@@ -588,8 +597,11 @@ export class RenderGraph {
       const dz = cam.z - e[14]!;
       // A scaled object covers more of the screen: its switch points move out with its scale (screen sizes, as
       // instance-set copies pick them). The model's own node scales are in its switch distances already.
-      const distance = (Math.sqrt(dx * dx + dy * dy + dz * dz) * scale) / (maxScaleOf(e) / sw.modelScale || 1);
-      const level = pickLodLevel(this.levelsOf(sw), distance, sw.active, tuning.hysteresis);
+      const metres = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const perMetre = scale / (maxScaleOf(e) / sw.modelScale || 1);
+      const levels = this.levelsOf(sw);
+      const level = pickLodLevel(levels, metres * perMetre, sw.active, tuning.hysteresis);
+      sw.due = travel + lodSwitchGap(levels, metres * perMetre, tuning.hysteresis) / perMetre;
       if (level === sw.active) continue;
       if (sw.active >= 0) tuning.switches += 1;
       sw.active = level;
@@ -794,7 +806,7 @@ export class RenderGraph {
       const lod = o as THREE.LOD;
       if (lod.isLOD === true) {
         const ms = lod.userData[LOD_MODEL_SCALE_KEY] as unknown;
-        const sw: LodSwitch = { lod, owner: sub, root, offset: baked ? offsetOf(lod) : null, modelScale: typeof ms === 'number' && ms > 0 ? ms : 1, entityId: node?.entityId ?? null, kept: null, active: -1, parts: [] };
+        const sw: LodSwitch = { lod, owner: sub, root, offset: baked ? offsetOf(lod) : null, modelScale: typeof ms === 'number' && ms > 0 ? ms : 1, entityId: node?.entityId ?? null, kept: null, active: -1, due: 0, parts: [] };
         h.switches.push(sw);
         this.switches.add(sw);
         this.lodPick.dirty = true;

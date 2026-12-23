@@ -122,6 +122,33 @@ function culler(setting: { value: OcclusionCulling }, renderer: { value: 'webgpu
   return { scene, c, marks, changes: () => changes };
 }
 
+describe('the walk for occludees', () => {
+  it('finds what comes and goes in the same frame, at the scene and below a followed group, and a change in place within a few', () => {
+    const { scene, c } = culler({ value: 'on' }, { value: 'webgpu' });
+    const group = new THREE.Group();
+    markOccludeeGroup(group);
+    const a = box();
+    scene.add(a, group);
+    c.update();
+    expect(c.registry.size).toBe(1);
+    const b = box();
+    markOccludee(b, 'blocks');
+    group.add(b);
+    c.update();
+    expect(c.registry.get(b)).toBeDefined();
+    group.remove(b);
+    c.update();
+    expect(c.registry.get(b)).toBeUndefined();
+    a.material = new THREE.MeshBasicMaterial({ transparent: true });
+    let frames = 0;
+    while (c.registry.get(a)?.kind !== 'transparent' && frames < 20) {
+      c.update();
+      frames += 1;
+    }
+    expect(frames).toBeLessThanOrEqual(6);
+  });
+});
+
 describe('what moves its vertices past its bounds', () => {
   it('is no occludee unless it says how far (wind does); its bounds grow by that reach', () => {
     const plain = box(2);

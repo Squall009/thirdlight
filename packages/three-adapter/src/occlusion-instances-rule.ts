@@ -158,6 +158,12 @@ export function rowMergeFromUrl(search: string): boolean {
   return pageFlagOn(search, ROW_MERGE_URL_PARAM);
 }
 
+/** Whether `renderer`'s device draws an indirect draw's instances from a first one (a shared draw's rows are found by it). */
+export function drawsFirstInstance(renderer: unknown): boolean {
+  const device = (renderer as { backend?: { device?: { features?: { has?(name: string): boolean } } | null } } | null)?.backend?.device;
+  return device?.features?.has?.('indirect-first-instance') === true;
+}
+
 /** Choose the copy-row lookup path once from the device feature and page flag. */
 export function selectCopyMergedPath(deviceHasFirstInstance: boolean, allowMerge: boolean): CopyMergedPath {
   return deviceHasFirstInstance && allowMerge ? 'first-instance' : 'per-row';

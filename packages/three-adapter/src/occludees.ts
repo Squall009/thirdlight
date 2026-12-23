@@ -73,6 +73,25 @@ const OCCLUDEE_GROUP_KEY = '__tlOccludeeGroup';
  */
 export function markOccludeeGroup(root: THREE.Object3D): void {
   root.userData[OCCLUDEE_GROUP_KEY] = true;
+  followOccludees(root);
+}
+
+/** Counts what came under or left a followed object, on this page. */
+let treeRevision = 0;
+const treeChanged = (): void => {
+  treeRevision += 1;
+};
+
+/** Children coming and going directly below `o` count as a change of the occludees (`occludeeTreeRevision`). */
+export function followOccludees(o: THREE.Object3D): void {
+  // three keeps one listener of a function an object, however often it is added.
+  o.addEventListener('childadded', treeChanged);
+  o.addEventListener('childremoved', treeChanged);
+}
+
+/** A number that changes when an object comes under, or leaves, anything {@link followOccludees} follows. */
+export function occludeeTreeRevision(): number {
+  return treeRevision;
 }
 
 function pushMarkedVisible(parent: THREE.Object3D, out: THREE.Object3D[]): void {

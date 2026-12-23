@@ -145,6 +145,7 @@ import type { VoxelSlotValues } from './voxel-material-pool';
 import { seamBlendMetres, type BlendCell } from './voxel-surface-blend';
 import { heightBlend, WET_DARKEN, WET_WATER_ROUGHNESS, wetLook } from './voxel-surface-wetness';
 import { STEADY_SHAPE_KEY } from './shadow-casters';
+import { GroundPrograms, type GroundRowNodes, type GroundRows } from './voxel-ground-rows';
 import { VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { markFixedNodes, type FixedNodesTracker } from './static-draws';
@@ -746,6 +747,9 @@ export interface VoxelSurface {
   readonly material: THREE.MeshStandardNodeMaterial;
   /** The program for a draw's path (made on the first ask, then shared; the same grids, table, arrays and uniforms). */
   materialFor(path: VoxelSurfacePath): THREE.MeshStandardNodeMaterial;
+  /** The program of `own` (one of this surface's) for many surfaces drawn as one, their values from {@link groundRows} (null: not one of them). */
+  pooledFor(own: THREE.Material): THREE.MeshStandardNodeMaterial | null;
+  readonly groundRows: GroundRows;
   /** Programs made so far (diagnostics). */
   readonly variants: number;
   readonly grids: VoxelShaderGrids;
@@ -1321,8 +1325,12 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   markFixedNodes(fallback, fixedTracker);
   const reliefUniforms: ReliefUniforms = { reliefN, displaceU, bumpU, fadeStartU, fadeEndU, reliefFocus };
 
-  /** Builds the surface's program for a draw's path into `material` (every path reads the same grids, table and arrays). */
-  const program = (material: THREE.MeshStandardNodeMaterial, path: VoxelSurfacePath): void => {
+  /**
+   * Builds the surface's program for a draw's path into `material` (every path reads the same grids, table and
+   * arrays); `rows`: for many surfaces drawn as one, each reading its own values from its row.
+   */
+  const program = (material: THREE.MeshStandardNodeMaterial, path: VoxelSurfacePath, rows: GroundRowNodes | null = null): void => {
+    const inputs: BlendInputs = rows === null ? blendCtx : { ...blendCtx, cellU: rows.cell, slotU: rows.slot, phaseU: rows.phase, slopePhaseU: rows.slopePhase, slope5PhaseU: rows.slope5Phase };
     // A voxel solid casts the sun's shadow with its faces toward the sun: with three's default (back faces cast) a
     // wall's inner face shades the floor at its foot from within the shadow's bias, a sliver of sun along the foot of
     // every wall facing away from the sun, inside a shut room (the normal bias keeps lit faces clear of themselves).
@@ -1331,7 +1339,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       material.colorNode = vec4(0.55, 0.52, 0.47, 1);
       material.roughnessNode = float(0.85);
     } else {
-      const blendAt = (pos: N, n: N): Blend => surfaceBlend(blendCtx, pos, n);
+      const blendAt = (pos: N, n: N): Blend => surfaceBlend(inputs, pos, n);
       /** A point's materials as the texture sets read them (the projection's inputs from the blend). */
       const setPoint = (b: Blend, n: N) => ({ n, p: b.p, gu: b.gu, gv: b.gv, bn: b.bn });
       /** A material's height depth (metres: where its height 0 lies below its surface). */
@@ -1373,7 +1381,8 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       const glowOut = property('vec3', 'tlVoxelGlow');
       const shade = Fn(() => {
         const n = normalLocal.normalize();
-        const b = blendAt(positionLocal, n);
+        // A surface's own place is in its row: the grid is read where the vertex lies in the surface.
+        const b = blendAt(rows !== null ? positionGeometry : positionLocal, n);
         const { mA, mB, share, wetness, seen, p, gu, gv, bn } = b;
         // The relief texels (b's height depth in y; its glow's g in w).
         const rA = look(mod(mA, matMask), 2).toVar();
@@ -1461,7 +1470,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
         // The texture sets' normal (object space: world directions), flattened toward the surface's own by the wetness.
         material.normalNode = transformNormalToView(mix(normalOut, normalLocal.normalize(), flattenOut).normalize()).normalize();
       }
-      if (opts.relief === true && (textured || heights !== null)) {
+      if (rows === null && opts.relief === true && (textured || heights !== null)) {
         material.userData[SHADOW_POSITION_ATTRIBUTE_KEY] = VOXEL_CREASE_ATTRIBUTE;
         // The vertex stage: a relief vertex moves inward along its normal by the blended recess, its crease weight and
         // the ring's fade; heights are read at the mip whose texels are as wide as the vertex spacing, never sharper.
@@ -1515,6 +1524,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   declareVertexReach(material, () => 0);
   /** The programs of the other paths, made when a draw first asks (the flat program has one). */
   const variants = new Map<string, THREE.MeshStandardNodeMaterial>([[pathKey(FULL_PATH), material]]);
+  const ground = new GroundPrograms<VoxelSurfacePath>(material, FULL_PATH, (m, path, rows) => program(m, path, rows));
   const materialFor = (path: VoxelSurfacePath): THREE.MeshStandardNodeMaterial => {
     const key = opts.shading === 'flat' ? pathKey(FULL_PATH) : pathKey(path);
     let m = variants.get(key);
@@ -1526,6 +1536,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       program(m, path);
       declareVertexReach(m, () => 0);
       variants.set(key, m);
+      ground.add(m, path);
     }
     return m;
   };
@@ -1533,6 +1544,8 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   return {
     material,
     materialFor,
+    pooledFor: (own) => ground.of(own),
+    groundRows: ground.rows,
     pieceTint,
     get variants() {
       return variants.size;
@@ -1609,6 +1622,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       bands?.dispose();
       heights?.dispose();
       for (const m of variants.values()) m.dispose();
+      ground.dispose();
       fallback.dispose();
       pieceTint.dispose();
     },

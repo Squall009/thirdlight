@@ -513,6 +513,16 @@ export function projectedDecalsOf(scene: THREE.Object3D): ProjectedDecals | null
 /** The own property of a decal variant holding the decals it blends. */
 const VARIANT_DECALS = 'tlProjectedDecals';
 
+/** Whether `scene` draws any decal now. */
+export function drawsDecals(scene: object): boolean {
+  return (attached.get(scene)?.count ?? 0) > 0;
+}
+
+/** Whether a decal of `scene` can mark `object`. */
+export function decalReaches(scene: object, object: THREE.Object3D): boolean {
+  return attached.get(scene)?.hits(object) === true;
+}
+
 /** Each material's decal variants by decals, made for what the decals blend. */
 const variants = new MaterialVariants();
 

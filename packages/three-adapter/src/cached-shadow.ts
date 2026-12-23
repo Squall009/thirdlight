@@ -43,6 +43,7 @@ import * as TSLTyped from 'three/tsl';
 import type { N } from './effects-tsl';
 import { frameParts } from './frame-parts';
 import { castsShadowFor, isLayeredLight } from './light-layers';
+import { passDrawListOf, type PassDrawList } from './pass-draw-list';
 import { casterMeetsRegion, casterSphereOf, DrawnCasters, isPreCompiling, isStaticCaster, type ChangeReach, type StaticChangeSource, type StaticShadowRevision } from './shadow-casters';
 import { MERGE_QUIET_MS } from './static-merge';
 import { withEmptyInstanceDraws } from './attribute-instancing';
@@ -230,6 +231,8 @@ class PassShadowNode extends ShadowNodeBase {
   drawn = 0;
   /** Drawn before the first caster of each pass (the dynamic map's copy of the static one); null: none. */
   underlay: THREE.Mesh | null = null;
+  /** The frame's list whose casters three looks through for this pass (null: the scene). */
+  private list: PassDrawList | null = null;
   private underlaid = false;
   /** The static pass: what each caster was drawn with (a change made in place draws the map again). */
   drawnWith = new DrawnCasters();
@@ -299,6 +302,7 @@ class PassShadowNode extends ShadowNodeBase {
       const want = this.staticPass;
       this.base = base;
       this.filtered = (object, ...rest) => {
+        this.list?.end();
         // The pass's render objects come in draw order: the underlay goes in before the first of them.
         const u = this.underlay;
         if (!this.underlaid && u !== null) {
@@ -375,8 +379,12 @@ class PassShadowNode extends ShadowNodeBase {
     if (this.staticOutside !== null) {
       for (const o of this.staticOutside) hideLeaf(o);
     }
+    const list = passDrawListOf((frame as { scene: THREE.Object3D }).scene);
+    list?.beginCasters();
+    this.list = list;
     try {
       super.renderShadow(frame);
+      list?.end();
       // If every caster was hidden, the object filter never ran to emit the underlay; copy the static depths now.
       if (!this.underlaid && this.underlay !== null) {
         this.underlaid = true;
@@ -408,6 +416,8 @@ class PassShadowNode extends ShadowNodeBase {
         }
       }
     } finally {
+      list?.end();
+      this.list = null;
       for (let i = 0; i < hidden.length; i += 1) hidden[i]!.visible = true;
       hidden.length = 0;
     }

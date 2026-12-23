@@ -32,6 +32,7 @@ import { shadowSourceKeyOf } from './shadow-source';
 import { OFF_VIEW_LAYER } from './view-hidden';
 import { PieceDraw } from './voxel-piece-draw';
 import { PIECE_RENDER_ORDER } from './voxel-piece-batches';
+import { DECAL_LAYERS_KEY } from './projected-decals';
 import { VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurfaceObject } from './voxel-surface';
 
 /** `mesh.userData[WARM_ONLY_KEY]`: a draw made only for its programs (disposed with its view: {@link disposeWarmDraws}). */
@@ -127,6 +128,35 @@ export function voxelSurfaceWarm(src: VoxelSurfaceWarmSource, built: Set<string>
     out.push(meshWarmDraw('voxel-depth', () => depth, built, { inScene: true, alive }));
   }
   return out;
+}
+
+/**
+ * The programs of a view's surfaces drawn together, built in the background (until `ready` is told, each surface
+ * draws on its own).
+ */
+export function voxelGroundWarm(root: THREE.Object3D, materials: readonly THREE.Material[], shadows: boolean, alive: () => boolean, ready: () => void): WarmDraw {
+  const geometry = surfaceWarmGeometry(false);
+  const meshes = materials.map((material) => {
+    const m = new THREE.Mesh(geometry, material);
+    m.name = 'voxel warm ground';
+    m.userData[WARM_ONLY_KEY] = true;
+    m.userData[DECAL_LAYERS_KEY] = 0;
+    m.visible = false;
+    m.matrixAutoUpdate = false;
+    m.frustumCulled = false;
+    m.receiveShadow = shadows;
+    root.add(m);
+    return m;
+  });
+  const warm = meshWarmDraw('voxel-ground', () => meshes, new Set(), { alive });
+  return {
+    ...warm,
+    background: true,
+    release: () => {
+      warm.release();
+      ready();
+    },
+  };
 }
 
 /** The scene `o` hangs in (null: none). */

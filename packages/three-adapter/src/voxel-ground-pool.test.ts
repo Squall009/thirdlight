@@ -1,0 +1,129 @@
+/**
+ * Near voxel surfaces drawn as one: what the pool's draws hold for the view and for another camera, what each
+ * surface's row says, and when a surface draws on its own again.
+ */
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
+
+import { ViewCuller } from './view-cull';
+import { HIDDEN_BY_POOL, HIDDEN_BY_ROOM, hiddenFromView, hideFromView } from './view-hidden';
+import { groundPoolsOf, VoxelGroundPool, type OwnDraws } from './voxel-ground-pool';
+import { voxelStandInLook } from './voxel-chunk-view';
+import { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, VOXEL_SURFACE_KEY } from './voxel-surface';
+
+type Drawn = THREE.Mesh<THREE.BufferGeometry & { indirect: { array: Uint32Array }; indirectOffset: number[] }>;
+
+function setup() {
+  const surface = createVoxelSurface({ cellMetres: VOXEL_SIZE_M, side: 34, border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS }, { look: voxelStandInLook, blendMetres: 0.25 });
+  const scene = new THREE.Scene();
+  const root = new THREE.Group();
+  scene.add(root);
+  const pool = new VoxelGroundPool(root, surface);
+  pool.drawIn(scene);
+  pool.ready = true;
+  const culler = new ViewCuller();
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+  const own = new Set<THREE.Object3D>();
+  const owns: OwnDraws = { any: () => own.size > 0, of: (o) => own.has(o) };
+  /** A chunk's surface at (x, 0, z), in a group that holds its place. */
+  const add = (x: number, z: number, slot: number): THREE.Mesh => {
+    const g = new THREE.BoxGeometry();
+    g.deleteAttribute('uv');
+    const m = new THREE.Mesh(g, surface.material);
+    m.userData[VOXEL_SURFACE_KEY] = { ...surface.objectValues(), slot: new THREE.Vector4(slot, 0, 0, 0) };
+    const at = new THREE.Group();
+    at.position.set(x, 0, z);
+    at.add(m);
+    root.add(at);
+    at.updateMatrixWorld(true);
+    pool.add(m);
+    return m;
+  };
+  const frame = (): void => {
+    camera.updateMatrixWorld();
+    culler.update(camera);
+    pool.update(culler.view, owns);
+  };
+  const draws = (): Drawn[] => root.children.filter((o) => o.name === 'voxel ground') as Drawn[];
+  /** The slots of the surfaces drawn for `c`, in order. */
+  const slots = (c: THREE.Camera): number[] =>
+    draws().filter((d) => d.visible).flatMap((d) => {
+      d.onBeforeRender(null as never, scene, c, d.geometry, d.material as THREE.Material, null as never);
+      return d.geometry.indirectOffset.map((bytes) => {
+        const args = d.geometry.indirect.array.subarray(bytes / 4, bytes / 4 + 5);
+        expect(args[0], 'a box\'s indices').toBe(36);
+        return surface.groundRows.table.array[args[4]! * 20]!;
+      });
+    });
+  return { surface, scene, root, pool, camera, own, add, frame, draws, slots };
+}
+
+describe('the voxel ground pool', () => {
+  it('draws the surfaces in view as one, nearest first; another camera gets them all; each is hidden from the view alone', () => {
+    const s = setup();
+    const far = s.add(0, -40, 1);
+    s.add(0, -10, 2);
+    s.add(0, 60, 3);
+    s.frame();
+    expect(s.draws().length).toBe(1);
+    expect(s.slots(s.camera)).toEqual([2, 1]);
+    expect(s.slots(new THREE.OrthographicCamera()).sort()).toEqual([1, 2, 3]);
+    expect(hiddenFromView(far, HIDDEN_BY_POOL)).toBe(true);
+    expect([far.visible, far.layers.isEnabled(0)]).toEqual([true, false]);
+    // The place the vertex stage adds is the chunk's group's.
+    const rows = s.surface.groundRows.table.array;
+    expect([0, 1, 2].map((row) => [rows[row * 20], rows[row * 20 + 18]])).toEqual([[1, -40], [2, -10], [3, 60]]);
+    expect(s.pool.stats()).toMatchObject({ draws: 1, surfaces: 3, inView: 2 });
+  });
+
+  it('a surface something reads as its own draws alone, one hidden for another reason not at all; both come back', () => {
+    const s = setup();
+    const a = s.add(0, -10, 1);
+    const b = s.add(0, -20, 2);
+    s.add(0, -30, 3);
+    s.own.add(a);
+    hideFromView(b, HIDDEN_BY_ROOM, true);
+    s.frame();
+    expect(s.slots(s.camera)).toEqual([3]);
+    expect([hiddenFromView(a, HIDDEN_BY_POOL), a.layers.isEnabled(0), b.layers.isEnabled(0)]).toEqual([false, true, false]);
+    s.own.clear();
+    hideFromView(b, HIDDEN_BY_ROOM, false);
+    s.frame();
+    expect(s.slots(s.camera)).toEqual([1, 2, 3]);
+  });
+
+  it('follows surfaces that move, leave and come, and lets everything go when disposed', () => {
+    const s = setup();
+    const a = s.add(0, -10, 1);
+    s.add(0, -20, 2);
+    s.frame();
+    a.parent!.position.z = -30;
+    a.parent!.updateMatrixWorld(true);
+    s.pool.touch();
+    s.frame();
+    expect(s.slots(s.camera)).toEqual([2, 1]);
+    s.pool.remove(a);
+    expect(a.layers.isEnabled(0)).toBe(true);
+    s.add(0, -5, 4);
+    s.frame();
+    expect(s.slots(s.camera)).toEqual([4, 2]);
+    expect(groundPoolsOf(s.scene).size).toBe(1);
+    s.pool.dispose();
+    expect([s.draws().length, groundPoolsOf(s.scene).size, s.pool.stats().bytes]).toEqual([0, 0, 0]);
+  });
+
+  it('pools nothing before its programs are built, nor a relief surface ever', () => {
+    const s = setup();
+    s.pool.ready = false;
+    const a = s.add(0, -10, 1);
+    s.frame();
+    expect([s.draws().length, a.layers.isEnabled(0)]).toEqual([0, true]);
+    s.pool.ready = true;
+    const relief = s.add(0, -12, 2);
+    relief.geometry.setAttribute(VOXEL_CREASE_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(24), 1));
+    s.frame();
+    expect(s.slots(s.camera)).toEqual([1]);
+    expect(relief.layers.isEnabled(0)).toBe(true);
+  });
+});

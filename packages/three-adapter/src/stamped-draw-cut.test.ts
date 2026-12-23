@@ -144,3 +144,24 @@ describe('a stamped object\'s model drawn to its world\'s detail reach', () => {
     expect(cut.setDrawRevision('set')).not.toBe(r2);
   });
 });
+
+describe('an answer of the cut', () => {
+  it('stands for a camera that hardly moves, for a short while, until something it reads changes', () => {
+    const cut = new StampedDrawCut();
+    cut.realized({ id: 'w', components: { voxelWorld: WORLD } }, 'main');
+    const holds = (x: number, at: number, level: (typeof DEFAULT_QUALITY_LEVELS)[number] | null = null): boolean => cut.holds(x, 0, level, null, at);
+    expect(holds(0, 10)).toBe(false);
+    expect(holds(0.1, 10.05)).toBe(true);
+    // Measured from where it was asked, not from the last frame.
+    expect(holds(0.2, 10.1)).toBe(true);
+    expect(holds(0.3, 10.12)).toBe(false);
+    expect(holds(0.3, 10.13)).toBe(true);
+    expect(holds(0.3, 10.5)).toBe(false);
+    expect(holds(0.3, 10.51, DEFAULT_QUALITY_LEVELS[0]!)).toBe(false);
+    expect(holds(0.3, 10.52, DEFAULT_QUALITY_LEVELS[0]!)).toBe(true);
+    cut.realized({ id: 'rock', static: true, components: { model: { asset: { assetId: 'rock' } } } }, 'main');
+    expect(holds(0.3, 10.53, DEFAULT_QUALITY_LEVELS[0]!)).toBe(false);
+    cut.released('rock');
+    expect(holds(0.3, 10.54, DEFAULT_QUALITY_LEVELS[0]!)).toBe(false);
+  });
+});

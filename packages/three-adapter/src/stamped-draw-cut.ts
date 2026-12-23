@@ -143,6 +143,10 @@ export function stampedGone(p: Presence, level: number | null, distM: number, en
   return copyGoneSteps(CPU_SCALAR_OPS, p.word, nowS, draw.fadeS, distM, 1, end, end, end, draw.fadeBandShare);
 }
 
+/** How long (seconds) and over what way of the camera (metres, across the ground) an answer of the cut stands. */
+const HOLD_S = 0.2;
+const HOLD_STEP_M = 0.25;
+
 export class StampedDrawCut {
   /**
    * `levelZeroCut`: the cut as before the mask (the page's `?propCells=level0` bench switch): every stamped model past
@@ -189,6 +193,7 @@ export class StampedDrawCut {
 
   /** Cuts every stamped object from the next update on (true), or only those past their reach again (false). */
   hide(hidden: boolean): void {
+    this.objects += 1;
     this.hidden = hidden;
   }
 
@@ -276,6 +281,7 @@ export class StampedDrawCut {
 
   /** An object went. */
   released(id: string): void {
+    this.objects += 1;
     this.candidates.delete(id);
     if (this.sets.delete(id)) this.drawCounter += 1;
     this.sizes.delete(id);
@@ -285,6 +291,34 @@ export class StampedDrawCut {
       this.drawRevisions.set(scene, (this.drawCounter += 1));
       if (m.size === 0) this.worlds.delete(scene);
     }
+  }
+
+  /** What {@link holds} last let through: the eye, when, the level, the levels' version and the objects'. */
+  private readonly asked = { x: Number.NaN, z: Number.NaN, at: Number.NaN, level: null as QualityLevelConfig | null, levels: null as VoxelDrawnLevels | null, drawn: 0, objects: -1 };
+  /** Counts what changes who is stamped, or hides them. */
+  private objects = 0;
+
+  /**
+   * Whether the last update's answer still stands for a camera at (x, z): no fade runs, the levels drawn are the same
+   * and the camera is within a step of where it was asked. Asked again a few times a second at least (a model's size
+   * or its row may have arrived). False: update now.
+   */
+  holds(camX: number, camZ: number, level: QualityLevelConfig | null, levels: VoxelDrawnLevels | null, nowS: number): boolean {
+    const a = this.asked;
+    let drawn = 0;
+    if (levels !== null) for (const m of this.worlds.values()) for (const c of m.values()) drawn = (Math.imul(drawn, 31) + (levels.version(c.world) ?? -1)) | 0;
+    const dx = camX - a.x;
+    const dz = camZ - a.z;
+    const same = a.objects === this.objects && a.level === level && a.levels === levels && a.drawn === drawn && this.fades.size === 0 && !this.fadesChanged && nowS >= a.at && nowS - a.at < HOLD_S && dx * dx + dz * dz <= HOLD_STEP_M * HOLD_STEP_M && !this.animating;
+    if (same) return true;
+    a.x = camX;
+    a.z = camZ;
+    a.at = nowS;
+    a.level = level;
+    a.levels = levels;
+    a.drawn = drawn;
+    a.objects = this.objects;
+    return false;
   }
 
   /**
@@ -396,6 +430,7 @@ export function applyStampedCut(cut: StampedDrawCut, graph: Pick<RenderGraph, 'w
   const world = graph.world;
   camera.updateMatrixWorld();
   const eye = camera.matrixWorld.elements;
+  if (cut.holds(eye[12]!, eye[14]!, level, levels, nowS)) return;
   const next = cut.update(eye[12]!, eye[14]!, level, stamped, (id) => {
     const i = world.indexOf(id);
     return i === undefined ? null : [world.world[i * 16 + 12]!, world.world[i * 16 + 13]!, world.world[i * 16 + 14]!];

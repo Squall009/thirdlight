@@ -47,7 +47,23 @@ export interface ViewCullable {
    * all of them while neither the view nor the chunk changed).
    */
   readonly group?: ViewCullable;
+  /**
+   * Kept by a draw culled for the guarded view alone: once it says it is `still`, it is asked again only in its turn
+   * (one frame in {@link VIEW_REST_TURNS}), when the guarded view was taken again, or when it moved.
+   */
+  readonly rest?: ViewCullRest;
 }
+
+/** See {@link ViewCullable.rest}. */
+export interface ViewCullRest {
+  /** Nothing of it changed when it was last culled (it says otherwise itself the moment something does). */
+  still: boolean;
+  /** Set each frame it is in the scene, culled or left to rest (its owner takes it back). */
+  visited: boolean;
+}
+
+/** A resting draw is looked at once in this many frames: what changes on it without a word (another material) is seen then. */
+export const VIEW_REST_TURNS = 4;
 
 /** Where a sphere stands against the view: outside, crossing a plane, or wholly inside. */
 export const SphereSide = { Outside: 0, Crossing: 1, Inside: 2 } as const;
@@ -87,7 +103,7 @@ export class CullView {
   /** The frustum's six planes (normal xyz, constant), pointing inwards (a compute pass tests copies against them too). */
   readonly planes = new Float64Array(24);
   /** The camera's matrices as culled (view and projection). */
-  private readonly snap = new Float64Array(32);
+  protected readonly snap = new Float64Array(32);
   /** The camera's world position and zoom as culled (levels of detail are picked from them). */
   readonly eye = new Float64Array(3);
   zoom = 1;
@@ -97,6 +113,15 @@ export class CullView {
   hasLocalShadows = false;
   /** Timestamp captured once per {@link ViewCuller.update} call (0 when unset). */
   now = 0;
+
+  /**
+   * The same view held still while the camera stays near where it was taken ({@link GuardedView}; null: none is
+   * kept). What only decides whether something may be needed reads it, so it decides again when the camera left the
+   * guard band and not on every frame it moves.
+   */
+  guard: GuardedView | null = null;
+  /** How far (metres) the eye may have moved since this view was taken: what is measured from its eye is grown by it. */
+  readonly guardM: number = 0;
 
   /** The key light's cover and local-shadow presence for this frame; a change makes every draw cull again (a new stamp). */
   setShadowCover(cover: ShadowCover | null, hasLocalShadows = false): void {
@@ -154,12 +179,18 @@ export class CullView {
    */
   private same(camera: THREE.Camera): boolean {
     const v = camera.matrixWorldInverse.elements;
+    const s = this.snap;
+    for (let k = 0; k < 16; k += 1) if (Math.abs(s[k]! - v[k]!) > VIEW_SAME_TOLERANCE * (1 + Math.abs(v[k]!))) return false;
+    return this.sameLens(camera);
+  }
+
+  /** The same projection as culled, within the same tolerance. */
+  protected sameLens(camera: THREE.Camera): boolean {
     const p = camera.projectionMatrix.elements;
     const s = this.snap;
     // A view offset's shift (the temporal upscale's sub-pixel jitter, set only while the frame draws) is not a new view.
     const shifted = (camera as THREE.PerspectiveCamera).view?.enabled === true;
     for (let k = 0; k < 16; k += 1) {
-      if (Math.abs(s[k]! - v[k]!) > VIEW_SAME_TOLERANCE * (1 + Math.abs(v[k]!))) return false;
       if (shifted && (k === 8 || k === 9)) continue;
       if (Math.abs(s[16 + k]! - p[k]!) > VIEW_SAME_TOLERANCE * (1 + Math.abs(p[k]!))) return false;
     }
@@ -185,6 +216,74 @@ export class CullView {
   }
 }
 
+/** How far the eye may move (metres), and the view turn (radians), before what is decided for a guarded view is decided again. */
+const GUARD_M = 0.75;
+const GUARD_RAD = 0.06;
+/** The part of the guard's metres the key light's cover may move by (its point, or its direction at its reach). */
+const GUARD_COVER_M = GUARD_M / 2;
+
+/**
+ * The frame's view as it was when the camera last left the guard band round it: {@link side} is asked of spheres
+ * grown by what the camera may have moved and turned since, so nothing the view now sees is ever called outside, and
+ * nothing it does not see wholly is called inside. For decisions that may err towards drawing (a table row the GPU
+ * culls exactly); a draw whose own list is what the view sees reads the exact view.
+ */
+export class GuardedView extends CullView {
+  override readonly guardM = GUARD_M;
+
+  constructor(private readonly exact: CullView) {
+    super();
+  }
+
+  /** After the exact view was set for the frame: taken again when it left the guard band. */
+  follow(): void {
+    const e = this.exact;
+    this.now = e.now;
+    if (e.camera === null) {
+      this.clear();
+      return;
+    }
+    if (!this.held()) {
+      this.set(e.camera);
+      this.setShadowCover(e.shadowCover, e.hasLocalShadows);
+    }
+  }
+
+  override is(camera: THREE.Camera): boolean {
+    return this.exact.is(camera);
+  }
+
+  override side(x: number, y: number, z: number, r: number): SphereSide {
+    const dx = x - this.eye[0]!, dy = y - this.eye[1]!, dz = z - this.eye[2]!;
+    return super.side(x, y, z, r + GUARD_M + GUARD_RAD * Math.sqrt(dx * dx + dy * dy + dz * dz));
+  }
+
+  /** Whether the exact view is still within the band round this one (the same lens, the key light's cover too). */
+  private held(): boolean {
+    const e = this.exact;
+    const camera = e.camera!;
+    if (camera !== this.camera || e.hasLocalShadows !== this.hasLocalShadows) return false;
+    const dx = e.eye[0]! - this.eye[0]!, dy = e.eye[1]! - this.eye[1]!, dz = e.eye[2]! - this.eye[2]!;
+    if (dx * dx + dy * dy + dz * dz > GUARD_M * GUARD_M) return false;
+    const v = camera.matrixWorldInverse.elements;
+    const s = this.snap;
+    // The angle between two turns, from the trace of one by the other's inverse (1 + 2 cos).
+    let trace = 0;
+    for (let c = 0; c < 12; c += 4) trace += s[c]! * v[c]! + s[c + 1]! * v[c + 1]! + s[c + 2]! * v[c + 2]!;
+    if (!((trace - 1) / 2 >= Math.cos(GUARD_RAD))) return false;
+    return this.sameLens(camera) && coverHeld(this.shadowCover, e.shadowCover);
+  }
+}
+
+/** Whether the key light takes casters where it did, within the guard's part for it. */
+function coverHeld(was: ShadowCover | null, now: ShadowCover | null): boolean {
+  if (was === null || now === null || was === now) return was === now;
+  if (was.across !== now.across || was.moving !== now.moving) return false;
+  const p = Math.hypot(was.point[0] - now.point[0], was.point[1] - now.point[1], was.point[2] - now.point[2]);
+  const d = Math.hypot(was.direction[0] - now.direction[0], was.direction[1] - now.direction[1], was.direction[2] - now.direction[2]);
+  return p <= GUARD_COVER_M && d * was.across <= GUARD_COVER_M;
+}
+
 /** The largest axis scale of a column-major 4×4 matrix (three's bound for a transformed sphere). */
 export function maxScaleOf(e: ArrayLike<number>, o = 0): number {
   const sx = e[o]! * e[o]! + e[o + 1]! * e[o + 1]! + e[o + 2]! * e[o + 2]!;
@@ -200,6 +299,8 @@ export interface ViewCullDiagnostics {
   readonly reorders: number;
 }
 
+const NONE: readonly ViewCullable[] = [];
+
 /**
  * The draws culled inside, and the frame's view. It hears from the render
  * graph what enters and leaves the scene (an instance set's chunks); the
@@ -207,7 +308,11 @@ export interface ViewCullDiagnostics {
  */
 export class ViewCuller implements BatchMembership {
   readonly view = new CullView();
+  private readonly guarded = new GuardedView(this.view);
   private readonly items = new Set<ViewCullable>();
+  /** The guarded view's stamp at the last frame, and whose turn it is among the draws at rest. */
+  private restedAt = -1;
+  private turn = 0;
   private readonly byRoot = new Map<THREE.Object3D, ViewCullable[]>();
   /** How many listed objects hold each cullable found below them (a chunk's group: one per draw). */
   private readonly listings = new Map<ViewCullable, number>();
@@ -252,8 +357,9 @@ export class ViewCuller implements BatchMembership {
     }
   }
 
-  moved(): void {
-    // Each draw compares its own world matrix when it is culled.
+  moved(o: THREE.Object3D): void {
+    // Each draw compares its own world matrix when it is culled: one at rest is not left to its turn.
+    for (const c of this.byRoot.get(o) ?? NONE) if (c.rest !== undefined) c.rest.still = false;
   }
 
   dropped(): void {
@@ -265,7 +371,22 @@ export class ViewCuller implements BatchMembership {
     this.reorders = 0;
     this.view.now = performance.now();
     this.view.set(camera);
-    for (const c of this.items) if (c.cull(this.view)) this.reorders += 1;
+    this.view.guard = this.guarded;
+    this.guarded.follow();
+    const taken = this.guarded.stamp;
+    const rests = this.view.guard !== null && taken === this.restedAt;
+    this.restedAt = taken;
+    this.turn = (this.turn + 1) % VIEW_REST_TURNS;
+    let turn = this.turn;
+    for (const c of this.items) {
+      const { rest } = c;
+      if (rest !== undefined) {
+        rest.visited = true;
+        turn = turn === 0 ? VIEW_REST_TURNS - 1 : turn - 1;
+        if (rests && rest.still && turn !== 0) continue;
+      }
+      if (c.cull(this.view)) this.reorders += 1;
+    }
     this.lastReorders = this.reorders;
   }
 
