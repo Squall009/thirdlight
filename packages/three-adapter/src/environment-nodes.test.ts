@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WebGPURenderer } from 'three/webgpu';
 
 import type { FogVolumeBox, PostPlan } from './environment-nodes';
+import { VoxelIndoorLight } from './voxel-indoor-light';
 
 /** Each PMREM scene bake — into a new target or the one given. */
 const pmremBakes: ('new' | 'reused')[] = [];
@@ -395,6 +396,30 @@ describe('environment renderer on WebGPURenderer', () => {
     expect(built[1]!.plan).toMatchObject({ aa: 'taau', ao: null, contactShadows: false, reflections: null, bloom: null, dof: null, underwater: null });
     env.dispose();
     expect(gpuPassHides.presentStages()).toEqual({});
+  });
+
+  it('a march at rest builds no stack again for a lamp that comes or goes, and one drawing fog does', () => {
+    const webgpu = Object.assign(nodeRenderer(), { backend: { isWebGPUBackend: true } });
+    const lights: THREE.Object3D[] = [];
+    Object.assign(webgpu, { lighting: { getNode: () => ({ getLights: () => lights }) } });
+    let near = false;
+    const env = createEnvironmentRenderer(webgpu, new THREE.Scene(), { loadTexture: async () => null, fogMarch: (expected) => (near || expected === true ? ({ key: 'low' } as never) : null) });
+    const camera = new THREE.PerspectiveCamera();
+    env.set({ quality: 'low', post: {} });
+    env.setRender({ temporal: true, scale: 0.667, dynamic: true });
+    env.render(camera);
+    expect(built).toHaveLength(1);
+    for (let i = 0; i < 3; i += 1) {
+      if (lights.length > 0) lights.pop();
+      else lights.push(new VoxelIndoorLight());
+      env.render(camera);
+    }
+    expect(built).toHaveLength(1);
+    // The fog it draws now is lit by what lights the scene.
+    near = true;
+    env.render(camera);
+    expect(built).toHaveLength(2);
+    env.dispose();
   });
 
   it('fog volumes go to the pipeline as world boxes every frame (height falloff included)', () => {

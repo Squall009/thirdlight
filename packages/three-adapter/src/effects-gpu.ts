@@ -990,8 +990,13 @@ export class GpuSystem {
     return [this.sortFill, ...this.sortSteps];
   }
 
+  /** Every pass the system can run (its draws' gathers aside). */
+  passes(): N[] {
+    return [this.updatePass, this.spawnPass, ...(this.sortFill !== null ? [this.sortFill, ...this.sortSteps] : [])];
+  }
+
   dispose(renderer?: THREE.WebGPURenderer | null): void {
-    for (const n of [this.updatePass, this.spawnPass, this.sortFill, ...this.sortSteps]) n?.dispose?.();
+    for (const n of this.passes()) n.dispose?.();
     const buffers = [this.buffers.state, this.buffers.serial, this.buffers.dead, this.buffers.deadCount, this.sortKeys, this.sortIdx].map((b) => (b as N | null)?.value ?? null);
     for (const b of buffers) b?.dispose?.();
     releaseStorage(renderer, buffers);

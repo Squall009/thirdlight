@@ -1131,6 +1131,11 @@ export class VoxelWorldDraws {
     return { worlds, batches: this.batches, applied: this.applied, replaced: this.replaced, waiting: this.waiting.length, staging: { ...this.staging } };
   }
 
+  /** Whether a world shown may come to hold a liquid or a gas: its records have one. */
+  private expects(use: 'liquid' | 'gas'): boolean {
+    return this.worlds.size > 0 && this.fluidRecords.some((m) => m.voxel?.use === use);
+  }
+
   /** The page's liquid programs, made with the first view (the material library is the adapter's, there by then). */
   private fluids(): VoxelFluidLooks {
     if (this.fluidLooks === null) {
@@ -1138,14 +1143,14 @@ export class VoxelWorldDraws {
       this.fluidLooks = new VoxelFluidLooks(library, (id) => voxelStandInLook(id).colour, this.opts.fluidAnimated !== false);
       this.fluidLooks.setRecords(this.fluidRecords);
       // The underwater view and the listener ask these worlds where the eye stands in their liquid.
-      if (library !== null) this.unregister.push(library.underwater.watch((at) => this.liquidEye(at), () => this.fluidLooks?.built === true));
+      if (library !== null) this.unregister.push(library.underwater.watch((at) => this.liquidEye(at), () => this.fluidLooks?.built === true, () => this.expects('liquid')));
       // Fog's march draws the gas of these worlds' views (a structure grid's gas is drawn in its world's window).
       const worlds = this.worlds;
       if (library !== null)
         this.unregister.push(
           library.fogMarch.watch(function* () {
             for (const w of worlds.values()) if (!w.shared) yield w.view.gases;
-          }),
+          }, () => this.expects('gas')),
         );
     }
     return this.fluidLooks;

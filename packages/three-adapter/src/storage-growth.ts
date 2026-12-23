@@ -1,0 +1,61 @@
+/**
+ * Growing a storage buffer the renderer owns without sending it again.
+ *
+ * three makes the GPU buffer of a new attribute by copying the attribute's whole array into it, so a pool that grows
+ * by a larger attribute uploads everything it held: tens of megabytes in the frame a world's copies outgrow it. Here
+ * the larger buffer is made empty and the GPU copies the old one's contents into it; what only the GPU wrote is kept
+ * too. Nothing is read from the new array: the caller keeps it equal to what the old one held (zeros past it).
+ */
+import type * as THREE from 'three';
+
+/** three's `AttributeType.STORAGE`. */
+const STORAGE = 3;
+
+interface GpuBufferLike {
+  readonly size: number;
+  readonly usage: number;
+}
+
+interface GrowingRenderer {
+  readonly _attributes?: { has(a: object): boolean; get(a: object): { version?: number }; update(a: object, type: number): void } | null;
+  readonly backend?: {
+    readonly isWebGPUBackend?: boolean;
+    readonly device?: {
+      createBuffer(d: { label?: string; size: number; usage: number }): GpuBufferLike;
+      createCommandEncoder(): { copyBufferToBuffer(from: unknown, fromAt: number, to: unknown, toAt: number, bytes: number): void; finish(): unknown };
+      readonly queue: { submit(work: unknown[]): void };
+    } | null;
+    has(a: object): boolean;
+    get(a: object): { buffer?: GpuBufferLike };
+  } | null;
+}
+
+/**
+ * Make the GPU buffers of each pair's larger attribute (`[old, larger]`) from the old one's, copied on the GPU; writes
+ * of the old one still to be sent are left for the larger one to send. The old ones are not freed. False: nothing was
+ * done (no WebGPU device, a buffer never made yet, or one waiting to be sent whole): three makes and fills them.
+ */
+export function growStorageByCopy(renderer: unknown, pairs: readonly (readonly [THREE.BufferAttribute, THREE.BufferAttribute])[]): boolean {
+  const r = renderer as GrowingRenderer | null | undefined;
+  const { _attributes: attributes, backend } = r ?? {};
+  const device = backend?.device;
+  if (attributes == null || typeof attributes.update !== 'function' || backend?.isWebGPUBackend !== true || device == null) return false;
+  for (const [old] of pairs) {
+    if (!attributes.has(old) || !backend.has(old) || backend.get(old).buffer === undefined) return false;
+    if (attributes.get(old).version !== old.version && old.updateRanges.length === 0) return false;
+  }
+  const encoder = device.createCommandEncoder();
+  for (const [old, larger] of pairs) {
+    const from = backend.get(old).buffer!;
+    const to = device.createBuffer({ label: larger.name, size: larger.array.byteLength, usage: from.usage });
+    encoder.copyBufferToBuffer(from, 0, to, 0, Math.min(from.size, larger.array.byteLength));
+    // Found there, three takes it as the attribute's and fills nothing.
+    backend.get(larger).buffer = to;
+    attributes.update(larger, STORAGE);
+    if (old.updateRanges.length === 0) continue;
+    for (const u of old.updateRanges) larger.addUpdateRange(u.start, u.count);
+    larger.needsUpdate = true;
+  }
+  device.queue.submit([encoder.finish()]);
+  return true;
+}

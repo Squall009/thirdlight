@@ -30,6 +30,7 @@ import { EffectLights, EffectLightSlot } from './effect-lights';
 import type { GpuPlaySystem } from './effects-gpu-batch';
 import { dressEffect, drawValue, EffectDrawValues, particleNodes, particleGeometry, setDrawValues, takeParticles, type EffectDrawNodes, type EffectShapes, type ParticleAttributes } from './effects-share';
 import type { N } from './effects-tsl';
+import { drawnAnew } from './first-draws';
 import { GraphBank, textureShape } from './graph-share';
 import { motionFrameSeconds, needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
 import { VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
@@ -386,7 +387,7 @@ class BillboardRenderer implements OutputRenderer {
       dressEffect(material, nodes, t);
     };
     dress(WHITE);
-    loadInto(ctx, String(f['texture'] ?? ''), () => this.disposed, material, dress);
+    loadInto(ctx, String(f['texture'] ?? ''), () => this.disposed, () => this.object, material, dress);
     applyBlend(material, shape.blend);
     this.geometry = particleGeometry(new THREE.PlaneGeometry(1, 1), src.attributes());
     this.object = new THREE.Mesh(this.geometry, material);
@@ -423,13 +424,14 @@ const WHITE = (() => {
 })();
 
 /** Read a block's texture asset, then dress its material in it (nothing when it has none, or its draw ended first). */
-function loadInto(ctx: DrawContext, assetId: string, ended: () => boolean, material: THREE.Material, dress: (t: THREE.Texture) => void): void {
+function loadInto(ctx: DrawContext, assetId: string, ended: () => boolean, draw: () => THREE.Object3D, material: THREE.Material, dress: (t: THREE.Texture) => void): void {
   if (assetId === '') return;
   void ctx.loadTexture(assetId).then((t) => {
     if (t === null || ended()) return;
     t.colorSpace = THREE.SRGBColorSpace;
     dress(t);
     material.needsUpdate = true;
+    drawnAnew(draw());
   });
 }
 
@@ -613,7 +615,7 @@ class RibbonRenderer implements OutputRenderer {
       dressEffect(material, nodes, t);
     };
     dress(WHITE);
-    loadInto(ctx, String(block.fields['texture'] ?? ''), () => this.disposed, material, dress);
+    loadInto(ctx, String(block.fields['texture'] ?? ''), () => this.disposed, () => this.object, material, dress);
     particleRead(material);
     applyBlend(material, blend);
     this.object = new THREE.Mesh(this.geometry, material);

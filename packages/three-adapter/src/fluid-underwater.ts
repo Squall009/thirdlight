@@ -139,7 +139,7 @@ class UnderwaterUniforms {
  * post stack builds the stage ({@link stage}), the page's sound reads {@link eye}.
  */
 export class Underwater {
-  private readonly sources = new Map<FluidEyeSource, () => boolean>();
+  private readonly sources = new Map<FluidEyeSource, { readonly drawing: () => boolean; readonly expects: () => boolean }>();
   /** The eye as the last frame found it (null: in no fluid and over none). */
   eye: UnderwaterEye | null = null;
   readonly u = new UnderwaterUniforms();
@@ -165,15 +165,25 @@ export class Underwater {
     private readonly allowed = true,
   ) {}
 
-  /** A view answers the eye from now on, `drawing` saying whether it draws any liquid; returns the release. */
-  watch(source: FluidEyeSource, drawing: () => boolean): () => void {
-    this.sources.set(source, drawing);
+  /**
+   * A view answers the eye from now on, `drawing` saying whether it draws any liquid, `expects` whether it may come to
+   * (its world has liquid materials); returns the release.
+   */
+  watch(source: FluidEyeSource, drawing: () => boolean, expects: () => boolean = () => false): () => void {
+    this.sources.set(source, { drawing, expects });
     return () => void this.sources.delete(source);
   }
 
   /** Some view draws liquid (the post stack keeps the pass; a world with none draws as before). */
   get present(): boolean {
-    for (const drawing of this.sources.values()) if (drawing()) return true;
+    for (const { drawing } of this.sources.values()) if (drawing()) return true;
+    return false;
+  }
+
+  /** Some view may come to draw liquid: a stack drawn anyway holds the stage from the start, not built again when the first water arrives. */
+  get expected(): boolean {
+    if (!this.allowed) return false;
+    for (const { expects } of this.sources.values()) if (expects()) return true;
     return false;
   }
 

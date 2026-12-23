@@ -14,6 +14,7 @@ import { FRAME_WORK_RESERVE_MS, frameArbiter, threadProfiler as P } from '@third
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
 import { putBackOnThrow, type OwnTargetRenderer } from './own-target-draw';
+import { buildPacerOf } from './build-pacer';
 import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
 import { dedupedSceneDrawables } from './program-warmer';
 import type { AdapterParts } from './adapter-parts';
@@ -65,6 +66,8 @@ type LookLike = { readonly emissive?: string; readonly emissiveIntensity?: numbe
 type FrameResult = { ok: true } | { ok: false; error: AdapterError };
 
 /** No wind: the clouds stay where their start puts them. */
+/** Kinds of thrown frames reported at most. */
+const THROWN_KEPT = 8;
 const STILL_AIR = Object.freeze({ dirX: 1, dirZ: 0, speed: 0 });
 const sameLook = (a: LookLike, b: LookLike): boolean => a.emissive === b.emissive && a.emissiveIntensity === b.emissiveIntensity && a.tint === b.tint;
 const meshCount = (root: THREE.Object3D): number => {
@@ -107,6 +110,8 @@ export class AdapterFrame {
   private drawsMark = -1;
   /** The exposure last stamped on the canvas (two decimals). */
   private exposureMark = '';
+  /** What frames threw, already reported. */
+  private readonly thrown = new Set<string>();
   /** The last drawn frame's counts. */
   readonly counts = { drawCalls: 0, triangles: 0 };
   /** When the first render call began (for `onFrameDrawn`). */
@@ -325,8 +330,10 @@ export class AdapterFrame {
     p.afterReady.follow(renderer as unknown as object);
     // While a precompile runs, a skipped frame does none of the frame's work (the transform
     // sync, the batches): the compile gets the main thread, and the frame after it starts from now.
+    const pacer = buildPacerOf(renderer as unknown as object);
     if (!force && p.precompile.running(performance.now())) {
       this.skipped = true;
+      pacer.quiet();
       return { ok: true };
     }
     frameArbiter.beginFrame(frameStart);
@@ -419,14 +426,18 @@ export class AdapterFrame {
       if (heldByPrecompile) {
         if (probing) p.lights.probeAgain();
         this.skipped = true;
+        pacer.quiet();
         return { ok: true };
       }
       P.begin(FS.draw);
+      if (!force) p.precompile.presented();
       const present = () => this.present(renderer, camera, probing, frameStart, renderStart);
       try {
         return force || p.renderer.backend !== 'webgpu' ? present() : drawWithAsyncPipelines(renderer, p.scene, camera, pending, present);
       } finally {
         P.end(FS.draw);
+        // Programs being built ahead go on in what this frame leaves.
+        if (!force) pacer.frameDrawn(frameStart, frameArbiter.intervalMs ?? 1000 / 60);
       }
     } finally {
       frameArbiter.endFrame();
@@ -719,6 +730,7 @@ export class AdapterFrame {
         p.gpuLoad.afterDraw(renderer as never, p.scene, camera, w, h);
       }
     } catch (e) {
+      this.reportThrown(e);
       return { ok: false, error: adapterError('render_failed', `render failed: ${String(e)}`) };
     }
     this.drawn = true;
@@ -741,6 +753,14 @@ export class AdapterFrame {
       }
     }
     return { ok: true };
+  }
+
+  /** A frame that throws leaves the picture black or old, and a page may show nothing of the result: each kind once in the console, with where it came from. */
+  private reportThrown(e: unknown): void {
+    const text = String(e);
+    if (this.thrown.has(text) || this.thrown.size >= THROWN_KEPT) return;
+    this.thrown.add(text);
+    console.error(`[thirdlight] a frame could not be drawn: ${text}`, e);
   }
 
   /** The MSAA samples and this frame's draw calls on the canvas (the export's only diagnostics surface). */

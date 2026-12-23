@@ -77,6 +77,8 @@ export interface AssetReaderIo {
   /** Read one manifest-declared relative path. */
   readonly read: (path: string) => Promise<ArrayBuffer>;
   readonly sha256Hex: (bytes: Uint8Array) => Promise<string>;
+  /** The digest of a buffer `read` gave, off the page: handed over and back (null: lost on the way; absent: `sha256Hex`). */
+  readonly digestFile?: (bytes: ArrayBuffer) => Promise<{ readonly hex: string; readonly bytes: ArrayBuffer } | null>;
 }
 
 /**
@@ -169,17 +171,29 @@ export function createVerifiedAssetReader(rows: readonly DeclaredAssetRow[], io:
     started += 1;
     await slot();
     try {
-      let buf: ArrayBuffer;
-      try {
-        buf = await io.read(path);
-      } catch (e) {
-        throw new AssetReadError(assetId, `${assetId}: ${e instanceof Error ? e.message : String(e)}`);
+      const read = async (): Promise<ArrayBuffer> => {
+        let got: ArrayBuffer;
+        try {
+          got = await io.read(path);
+        } catch (e) {
+          throw new AssetReadError(assetId, `${assetId}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        if (got.byteLength !== byteLength) throw new AssetReadError(assetId, `${assetId}: byte length ${got.byteLength} !== manifest ${byteLength}`);
+        return got;
+      };
+      let buf = await read();
+      let digest: string;
+      const away = io.digestFile !== undefined ? await io.digestFile(buf) : null;
+      if (away !== null) {
+        buf = away.bytes;
+        digest = away.hex;
+      } else {
+        // Handed over and never handed back: read once more.
+        if (io.digestFile !== undefined) buf = await read();
+        digest = await io.sha256Hex(new Uint8Array(buf));
       }
-      const raw = new Uint8Array(buf);
-      if (raw.byteLength !== byteLength) throw new AssetReadError(assetId, `${assetId}: byte length ${raw.byteLength} !== manifest ${byteLength}`);
-      const digest = await io.sha256Hex(raw);
       if (digest !== expected) throw new AssetReadError(assetId, `${assetId}: digest ${digest} !== manifest ${expected}`);
-      verifiedBytes += raw.byteLength;
+      verifiedBytes += buf.byteLength;
       return buf;
     } finally {
       release();
@@ -194,9 +208,10 @@ export function createVerifiedAssetReader(rows: readonly DeclaredAssetRow[], io:
     // A streamed texture ships as its parts only: the whole file is their concatenation, checked again as one.
     const whole = new Uint8Array(row.sourceByteLength);
     for (const p of parts) whole.set(new Uint8Array(await verifiedFile(row.assetId, p.path, p.byteLength, p.digest)), p.offset);
-    const digest = await io.sha256Hex(whole);
-    if (digest !== row.sourceDigest) throw new AssetReadError(row.assetId, `${row.assetId}: digest ${digest} !== manifest ${row.sourceDigest}`);
-    return { value: whole.buffer, bytes: whole.byteLength };
+    const away = io.digestFile !== undefined ? await io.digestFile(whole.buffer) : { hex: await io.sha256Hex(whole), bytes: whole.buffer };
+    if (away === null) throw new AssetReadError(row.assetId, `${row.assetId}: lost while it was checked`);
+    if (away.hex !== row.sourceDigest) throw new AssetReadError(row.assetId, `${row.assetId}: digest ${away.hex} !== manifest ${row.sourceDigest}`);
+    return { value: away.bytes, bytes: away.bytes.byteLength };
   };
   /** A streamed texture's part, held by digest (two textures with the same file share it). */
   const readPart = (row: DeclaredAssetRow, index: number, holder: string | undefined): Promise<Uint8Array> => {

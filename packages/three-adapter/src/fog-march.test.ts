@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
+import { texture, uniform, vec4 } from 'three/tsl';
 import { CPU_SCALAR_OPS } from '@thirdlight/shared';
 import { LIGHTING_TIER_SETTINGS } from '@thirdlight/project-model';
 import { fogBodySpec, fogDensityAt } from '@thirdlight/voxel';
@@ -203,6 +204,21 @@ describe('the march in the post stack', () => {
     const withGas = buildPostPipeline(r, new THREE.Scene(), new THREE.PerspectiveCamera(), plan(stage));
     expect(withGas.passes.slice(0, 2)).toEqual(['render', 'fogMarch']);
     withGas.dispose();
+    march.dispose();
+  });
+
+  it('is held at rest where gas may come: its pass is drawn a few times for its programs, then not until gas is near', () => {
+    const march = new FogMarch(() => LIGHTING_TIER_SETTINGS.medium.fog);
+    let gas = false;
+    march.watch(() => [], () => gas);
+    expect([march.included, march.expected]).toEqual([false, false]);
+    gas = true;
+    expect([march.included, march.expected]).toEqual([false, true]);
+    const built = march.stage().build({ color: vec4(0), depth: texture(new THREE.Texture()), invProjection: uniform(new THREE.Matrix4()), cameraWorld: uniform(new THREE.Matrix4()), lights: () => [], scale: 1, temporal: false });
+    const drawn = Array.from({ length: 8 }, () => (march.update(new THREE.PerspectiveCamera(), null), built.target.autoUpdate as boolean));
+    expect(drawn[0]).toBe(true);
+    expect(drawn.at(-1)).toBe(false);
+    built.dispose();
     march.dispose();
   });
 

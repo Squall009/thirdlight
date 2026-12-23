@@ -51,8 +51,9 @@ import { readbackOwner } from './frame-parts';
 import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import { drawTrianglesOf, OCCLUDEE_KIND_KEY } from './occludees';
-import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulling, HIDDEN_ANY, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, KEPT_VISIBLE, poolCopiesLimit, PoolRefusals, drawsFirstInstance, selectCopyMergedPath, type CopyMergedPath, type PoolDeviceLimits } from './occlusion-instances-rule';
-import { RangeAllocator } from './range-allocator';
+import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulling, HIDDEN_ANY, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, KEPT_VISIBLE, LIST_WORDS, poolCopiesLimit, poolPlacesLimit, PoolRefusals, drawsFirstInstance, selectCopyMergedPath, type CopyMergedPath, type PoolDeviceLimits } from './occlusion-instances-rule';
+import { PoolPlaces } from './pool-places';
+import { growStorageByCopy } from './storage-growth';
 import { LateCopiesFrame, type LateCopiesCount } from './occlusion-late';
 import { farNdcDepthOf } from './far-depth';
 import { depthOfViewZNode, type DepthPyramid } from './occlusion-pyramid';
@@ -73,7 +74,7 @@ const WORKGROUP = 64;
 const DISPATCH_ROW = 65535;
 /**
  * u32 a draw's row of the table holds: range start, copies tested, capacity, flags, vertex or index count, first
- * vertex or index, where its copies' spheres are (a copy set's own place; else its range start), the list a
+ * vertex or index, where its copies' floats and spheres are, the list a
  * copy set's selection fills (its counts' index), and the rows after it that share its list.
  */
 const TABLE_STRIDE = 12;
@@ -108,7 +109,7 @@ const FLAG_SELECTED = 32;
 const FLAG_SHARER = 64;
 const FLAG_OTHER_ONLY = 128;
 const FLAG_NON_INDEXED = 256;
-/** Copies the pools hold at first (they grow as draws come). */
+/** Copies, and places of lists and state, the pools hold at first (each grows as draws come). */
 const POOL_COPIES = 4096;
 /** Frames between read-backs of the drawn counts (diagnostics only). */
 const READBACK_FRAMES = 60;
@@ -122,6 +123,7 @@ const READBACK_FRAMES = 60;
 export interface WholeRow {
   readonly whole: true;
   readonly copy?: undefined;
+  /** Its place in the pools' lists (its box is kept with the copies: {@link InstanceOcclusion.wholeBox}). */
   readonly base: number;
   /** Encoded in the first pass (drawn whole there); else in the second, as the test says. */
   readonly firstPass: boolean;
@@ -143,6 +145,7 @@ interface Draw extends CulledCopies {
   /** Triangles one copy draws. */
   readonly triangles: number;
   base: number;
+  copies: number;
   list: number;
   /** The drawn buffer's version (its order) copied into the pools, and its slots' version (NaN: none yet). */
   copied: number;
@@ -166,6 +169,8 @@ export interface InstanceOcclusionDiagnostics {
   /** Draws culled in the last frame, and copies their pools hold. */
   readonly draws: number;
   readonly poolCopies: number;
+  /** Places of lists and state the pools hold (a list has one for every copy of its set). */
+  readonly poolPlaces: number;
   /** The most copies the pools may hold on this device (its storage binding limit; null: no bound known). */
   readonly poolLimit: number | null;
   /** What asked for places past that limit and was refused (named; each also a `copy_pool_limit` Problem). */
@@ -215,8 +220,10 @@ export interface CopyRowBinding {
   row: CopyRow | null;
 }
 
+/** The pools: the copies' own floats (`matrices`, `spheres`) in one space, their lists and state in another. */
 interface Pools {
   readonly copies: number;
+  readonly places: number;
   readonly matrices: StorageBufferAttribute;
   readonly spheres: StorageBufferAttribute;
   readonly slots: StorageBufferAttribute;
@@ -268,7 +275,10 @@ export class InstanceOcclusion implements InstanceCullerHost {
   private readonly draws = new Map<CullableCopies, Draw>();
   /** Draws that cannot be culled one copy at a time (too few triangles, blended), by the material they were judged with. */
   private readonly passed = new WeakMap<CullableCopies, THREE.Mesh['material']>();
-  private readonly alloc = new RangeAllocator(POOL_COPIES);
+  /** Places of lists and state (`slots`, `visible`, `lists`), and copies (`matrices`, `spheres`). */
+  private readonly room = new PoolPlaces(POOL_COPIES, () => this.grow());
+  /** Where a draw tested whole keeps its box, by its place. */
+  private readonly wholeCopies = new Map<number, number>();
   private pools: Pools;
   private generation = 0;
   private table: StorageBufferAttribute;
@@ -292,10 +302,10 @@ export class InstanceOcclusion implements InstanceCullerHost {
   private readonly near = TSL.uniform(0.1);
   private readonly far = TSL.uniform(1000);
   private readonly source = { width: TSL.uniform(1, 'uint'), height: TSL.uniform(1, 'uint'), levels: TSL.uniform(1, 'uint') };
-  private early: N = null;
-  private late: N = null;
-  private earlyKey = '';
-  private lateKey = '';
+  private early: TableKernel | null = null;
+  /** The pyramid's dispatches by what they are built for (a frame with no boxes to test runs the lighter one). */
+  private readonly lates = new Map<string, TableKernel>();
+  private late: TableKernel | null = null;
   /** This frame's dispatches ran (a pass draws indirect only after its list was written). */
   private ranEarly = false;
   private ranLate = false;
@@ -329,7 +339,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
   ) {
     const device = (renderer as { backend?: { device?: { features?: { has?(name: string): boolean }; limits?: PoolDeviceLimits } | null } }).backend?.device;
     this.mergedPath = selectCopyMergedPath(drawsFirstInstance(renderer), rowMerge);
-    this.refusals = new PoolRefusals(this.alloc, onProblem);
+    this.refusals = new PoolRefusals(this.room.copies, this.room.places, onProblem);
     // The view's draws of first-pass rows tested as spheres (a set's near-shadow rows are no view draws).
     this.lateCopies = new LateCopiesFrame((out) => {
       for (const d of this.frameRows) {
@@ -346,11 +356,12 @@ export class InstanceOcclusion implements InstanceCullerHost {
       toldLevels.add(name);
       onProblem?.(COPY_LEVELS_LIMIT_PROBLEM, `copy set "${name}" has ${levels} levels of detail; copies draw at most ${COPY_STATE_LEVELS}, so its first ${COPY_STATE_LEVELS} are drawn and the last of them stands in for the rest (fewer \`_LOD<n>\` levels in its model)`);
     };
-    this.alloc.limit = poolLimit ?? poolCopiesLimit((renderer as { backend?: { device?: { limits?: PoolDeviceLimits } | null } }).backend?.device?.limits);
+    this.room.copies.limit = poolLimit ?? poolCopiesLimit(device?.limits);
+    this.room.places.limit = poolLimit ?? poolPlacesLimit(device?.limits);
     // A three without the observer hook the culled draws' refresh wraps: nothing is culled on the GPU (every draw
     // drawn as without culling), reported in the diagnostics' error.
     if (!culledCopiesSupported()) this.failed = 'three has no NodeMaterial.setupObserver to refresh culled draws by';
-    this.pools = makeOcclusionPools(this.alloc.size, null);
+    this.pools = makeOcclusionPools(this.room.copies.size, this.room.places.size, null);
     this.rows = 64;
     this.table = makeTableAttr(this.rows);
     this.args = makeArgsAttr(this.rows);
@@ -358,10 +369,13 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.copyRows = new CopyRowsTable(
       renderer,
       {
-        alloc: (n) => this.allocRange(n),
+        alloc: (n) => this.room.takePlaces(n),
         refused: (src, places) => this.refusals.tell(src.cover !== undefined ? `ground cover "${src.name ?? '?'}"` : `copy set "${src.name ?? '?'}"`, places),
         tooManyLevels: (src, levels) => tooManyLevels(src.name ?? '?', levels),
-        release: (base, n) => this.alloc.release(base, n),
+        release: (base, n) => this.room.places.release(base, n),
+        allocCopies: (n) => this.room.takeCopies(n),
+        releaseCopies: (base, n) => this.room.copies.release(base, n),
+        reserve: (copies, places) => this.room.reserve(copies, places),
         get matrices() {
           return self.pools.matrices;
         },
@@ -459,16 +473,6 @@ export class InstanceOcclusion implements InstanceCullerHost {
       (row, r, g, b) => setCopyRowColor(self.copyRows.drawTable, row, r, g, b),
     );
   }
-
-  /** A range of `n` places in the pools (they grow when it does not fit; -1: not within the device's binding limit). */
-  private allocRange(n: number): number {
-    const before = this.alloc.size;
-    const base = this.alloc.alloc(n);
-    if (this.alloc.size !== before) this.grow();
-    return base;
-  }
-
-
 
   /** Whether every instanced draw is adopted (the pyramid's path) or only copy sets' rows are (off it: their draws were let go). */
   setAllDraws(on: boolean): void {
@@ -578,21 +582,24 @@ export class InstanceOcclusion implements InstanceCullerHost {
 
   /** One place in the pools for a draw tested whole (the pools may grow; -1: not within their limit). */
   placeWhole(): number {
-    const base = this.allocRange(1);
-    if (base < 0) return -1;
+    const at = { base: -1, copies: -1 };
+    if (!this.room.take(at, 1)) return -1;
+    const { base } = at;
+    this.wholeCopies.set(base, at.copies);
     (this.pools.slots.array as Uint32Array)[base] = 0;
     this.dirty.slots.add(base, base + 1);
     return base;
   }
 
   releaseWhole(base: number): void {
-    this.alloc.release(base, 1);
+    this.room.give({ base, copies: this.wholeCopies.get(base) ?? -1 }, 1);
+    this.wholeCopies.delete(base);
   }
 
   /** A draw tested whole: its world box (min xyz, max xyz) at its place, which it is tested as (written only when it changed). */
   wholeBox(base: number, box: ArrayLike<number>): void {
     const m = this.pools.matrices.array as Float32Array;
-    const at = base * COPY_FLOATS + COPY_BOX_FLOAT;
+    const at = (this.wholeCopies.get(base) ?? 0) * COPY_FLOATS + COPY_BOX_FLOAT;
     let same = true;
     for (let a = 0; a < 3; a += 1) same &&= m[at + a] === Math.fround(box[a]!) && m[at + 4 + a] === Math.fround(box[3 + a]!);
     if (same) return;
@@ -632,6 +639,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
       box: handle.boxes === true,
       reach: 0,
       base: -1,
+      copies: -1,
       list: 0,
       copied: Number.NaN,
       copiedSlots: Number.NaN,
@@ -695,8 +703,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     // Draws gone from the scene give their ranges back (their marks stay: they may come back).
     for (const d of this.draws.values()) {
       if (d.seen === this.lateCopies.stamp || d.base < 0) continue;
-      this.alloc.release(d.base, d.cap);
-      d.base = -1;
+      this.room.give(d, d.cap);
       d.row = -1;
     }
     // Copy sets' rows (every frame they are shown, on every path), before the draws tested whole.
@@ -809,7 +816,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     if (!this.freshLate) return;
     this.freshLate = false;
     this.guard(() => {
-      void this.renderer.compute(this.late);
+      void this.renderer.compute(this.late!.node);
     });
   }
 
@@ -830,14 +837,10 @@ export class InstanceOcclusion implements InstanceCullerHost {
   private early_(): void {
     // Only draws the first pass draws have a first list (cut-out scatter and cover are drawn in the second only).
     if (this.disposed || !this.frameRows.some((d) => d.firstPass && d.whole !== true && !(d.copy === true && d.otherOnly))) return;
-    const earlyKey = String(this.generation);
-    if (this.earlyKey !== earlyKey) {
-      this.early?.dispose?.();
-      this.early = this.kernel('early', null, false, false, true);
-      this.earlyKey = earlyKey;
-    }
-    this.early.dispatchSize = this.dispatchSize();
-    void this.renderer.compute(this.early);
+    this.early ??= this.kernel('early', null, false, false, true);
+    this.early.bind(null);
+    this.early.node.dispatchSize = this.dispatchSize();
+    void this.renderer.compute(this.early.node);
     this.ranEarly = true;
   }
 
@@ -852,15 +855,16 @@ export class InstanceOcclusion implements InstanceCullerHost {
     const boxes = this.frameRows.some((d) => d.whole === true || (d.copy !== true && d.box));
     // The far draws' depth mapping only where a row needs it (far field boxes).
     const farDepth = boxes && this.frameRows.some((d) => d.whole !== true && d.copy !== true && d.box && d.handle.farDepth === true);
-    // The pyramid's buffer by identity too: the table outlives a two-pass frame, and a new frame's pyramid counts its
-    // generations from the start again.
-    const key = `${this.generation}|${pyramid.storage()!.id}|${pyramid.generation}|${reversed}|${logarithmic}|${perspective}|${boxes}|${farDepth}`;
-    const fresh = key !== this.lateKey;
-    if (fresh) {
-      this.late?.dispose?.();
-      this.late = this.kernel('late', pyramid, reversed, logarithmic, perspective, boxes, farDepth);
-      this.lateKey = key;
+    // Built by what its code is; the buffers it reads (the pools as they grow, a resized frame's pyramid) are bound.
+    const key = `${reversed}|${logarithmic}|${perspective}|${boxes}|${farDepth}`;
+    let late = this.lates.get(key);
+    const fresh = late === undefined;
+    if (late === undefined) {
+      late = this.kernel('late', pyramid, reversed, logarithmic, perspective, boxes, farDepth);
+      this.lates.set(key, late);
     }
+    late.bind(pyramid);
+    this.late = late;
     const c = camera as THREE.PerspectiveCamera;
     this.viewMatrix.value.copy(camera.matrixWorldInverse);
     this.projection.value.copy(camera.projectionMatrix);
@@ -874,7 +878,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     const fd = this.frameDepth;
     // One object while it holds (a culled draw's refresh compares it), a new one when the pyramid changes.
     if (fd === null || fd.storage !== storage || fd.width !== level.width || fd.height !== level.height || fd.reversed !== reversed) this.frameDepth = { storage, width: level.width, height: level.height, reversed };
-    this.late.dispatchSize = this.dispatchSize();
+    late.node.dispatchSize = this.dispatchSize();
     this.freshLate = fresh;
     this.ranLate = true;
     this.lateCopies.lateRan();
@@ -884,12 +888,12 @@ export class InstanceOcclusion implements InstanceCullerHost {
     // tested whole wait for their answers (they pick their pass by it), else now and then for the diagnostics.
     const wholes = this.frameRows.length > 0 && this.frameRows.at(-1)!.whole === true;
     if (!this.reading && (wholes || this.frames % READBACK_FRAMES === 0)) queueMicrotask(() => this.readBack());
-    return fresh ? null : this.late;
+    return fresh ? null : late.node;
   }
 
   diagnostics(): InstanceOcclusionDiagnostics {
     const p = this.pools;
-    const bytes = p.copies * (COPY_FLOATS * 4 + 16 + 4 + 4 + 8) + this.rows * (TABLE_STRIDE + ARGS_STRIDE) * 4 + (this.readback?.maxByteLength ?? 0);
+    const bytes = p.copies * (COPY_FLOATS * 4 + 16) + p.places * (4 + 4 + LIST_WORDS * 4) + this.rows * (TABLE_STRIDE + ARGS_STRIDE) * 4 + (this.readback?.maxByteLength ?? 0);
     let draws = 0;
     for (const d of this.frameRows) if (d.whole !== true && d.copy !== true) draws += 1;
     const c = this.copyRows.diagnostics();
@@ -901,7 +905,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
     return {
       draws,
       poolCopies: p.copies,
-      poolLimit: Number.isFinite(this.alloc.limit) ? this.alloc.limit : null,
+      poolPlaces: p.places,
+      poolLimit: Number.isFinite(this.room.copies.limit) ? this.room.copies.limit : null,
       poolRefused: this.refusals.names(),
       bytes: bytes + c.bytes,
       ...this.read,
@@ -940,8 +945,9 @@ export class InstanceOcclusion implements InstanceCullerHost {
     if (this.disposed) return;
     this.clear();
     this.disposed = true;
-    this.early?.dispose?.();
-    this.late?.dispose?.();
+    this.early?.node.dispose?.();
+    for (const k of this.lates.values()) k.node.dispose?.();
+    this.lates.clear();
     this.early = null;
     this.late = null;
     this.mergedDraws.dispose();
@@ -954,8 +960,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
   private forget(d: Draw): void {
     if (this.draws.get(d.handle) !== d) return;
     this.draws.delete(d.handle);
-    if (d.base >= 0) this.alloc.release(d.base, d.cap);
-    d.base = -1;
+    this.room.give(d, d.cap);
     d.row = -1;
     d.list = 0;
     d.depth = null;
@@ -980,25 +985,35 @@ export class InstanceOcclusion implements InstanceCullerHost {
   }
 
   private place(d: Draw): boolean {
-    const base = this.allocRange(d.cap);
-    if (base < 0) {
+    if (!this.room.take(d, d.cap)) {
       this.refusals.tell(d.handle.mesh.name !== '' ? `instanced draw "${d.handle.mesh.name}"` : 'an instanced draw', d.cap);
       return false;
     }
-    d.base = base;
     d.fresh = true;
     d.copied = Number.NaN;
     d.copiedSlots = Number.NaN;
     return true;
   }
 
-  /** The pools at their new size: what the CPU wrote is kept, what only the GPU holds starts again (every draw fresh). */
+  /**
+   * The pools at their allocators' sizes (nothing when they hold that already): what the CPU wrote is kept; when the
+   * places grew and the GPU could not copy them over, what only it holds of them starts again (every draw fresh).
+   */
   private grow(): void {
     const old = this.pools;
-    this.pools = makeOcclusionPools(this.alloc.size, old);
-    releaseStorage(this.renderer, [old.matrices, old.spheres, old.slots, old.visible, old.lists]);
-    for (const d of this.draws.values()) d.fresh = true;
-    this.copyRows.regrown();
+    const now = makeOcclusionPools(this.room.copies.size, this.room.places.size, old);
+    if (now === old) return;
+    this.pools = now;
+    if (now.matrices !== old.matrices) {
+      growStorageByCopy(this.renderer, [[old.matrices, now.matrices], [old.spheres, now.spheres]]);
+      releaseStorage(this.renderer, [old.matrices, old.spheres]);
+    }
+    if (now.lists !== old.lists) {
+      const kept = growStorageByCopy(this.renderer, [[old.slots, now.slots], [old.visible, now.visible], [old.lists, now.lists]]);
+      releaseStorage(this.renderer, [old.slots, old.visible, old.lists]);
+      if (!kept) for (const d of this.draws.values()) d.fresh = true;
+      this.copyRows.regrown(kept);
+    }
     this.generation += 1;
   }
 
@@ -1016,11 +1031,11 @@ export class InstanceOcclusion implements InstanceCullerHost {
     if (bySlot !== undefined) {
       if (d.copiedSlots !== bySlot.version) {
         const k = Math.min(bySlot.count, d.cap);
-        bySlot.write(m, d.base);
-        s.set(spheres.subarray(0, k * 4), d.base * 4);
-        if (d.reach > 0) for (let i = 0; i < k; i += 1) s[(d.base + i) * 4 + 3] = s[(d.base + i) * 4 + 3]! + d.reach;
-        this.dirty.matrices.add(d.base * COPY_FLOATS, (d.base + k) * COPY_FLOATS);
-        this.dirty.spheres.add(d.base * 4, (d.base + k) * 4);
+        bySlot.write(m, d.copies);
+        s.set(spheres.subarray(0, k * 4), d.copies * 4);
+        if (d.reach > 0) for (let i = 0; i < k; i += 1) s[(d.copies + i) * 4 + 3] = s[(d.copies + i) * 4 + 3]! + d.reach;
+        this.dirty.matrices.add(d.copies * COPY_FLOATS, (d.copies + k) * COPY_FLOATS);
+        this.dirty.spheres.add(d.copies * 4, (d.copies + k) * 4);
         d.copiedSlots = bySlot.version;
       }
       if (d.copied !== vd.version) {
@@ -1033,7 +1048,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     if (d.copied === vd.version) return;
     for (let at = 0; at < n; at += 1) {
       const slot = order[at]!;
-      const to = d.base + slot;
+      const to = d.copies + slot;
       m.set(drawn.subarray(at * COPY_FLOATS, (at + 1) * COPY_FLOATS), to * COPY_FLOATS);
       s[to * 4] = spheres[slot * 4]!;
       s[to * 4 + 1] = spheres[slot * 4 + 1]!;
@@ -1092,7 +1107,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
         v3 = FLAG_WHOLE | FLAG_BOX | (d.firstPass ? FLAG_FIRST_PASS : 0);
         v4 = d.count;
         v5 = d.first;
-        v6 = d.base;
+        v6 = this.wholeCopies.get(d.base) ?? 0;
         v7 = 0;
         v8 = 0;
         v9 = 0;
@@ -1128,7 +1143,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
         v3 = (d.firstPass ? FLAG_FIRST_PASS : 0) | (d.fresh ? FLAG_FRESH : 0) | (d.box ? FLAG_BOX : 0) | (d.box && d.handle.farDepth === true ? FLAG_FAR_DEPTH : 0) | (indexed ? 0 : FLAG_NON_INDEXED);
         v4 = count;
         v5 = first;
-        v6 = d.base;
+        v6 = d.copies;
         v7 = 0;
         v8 = 0;
         v9 = 0;
@@ -1161,7 +1176,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     return [Math.min(rows, DISPATCH_ROW), Math.ceil(rows / DISPATCH_ROW), 1];
   }
 
-  private kernel(phase: 'early' | 'late', pyramid: DepthPyramid | null, reversed: boolean, logarithmic: boolean, perspective: boolean, boxes = false, farDepth = false): N {
+  private kernel(phase: 'early' | 'late', pyramid: DepthPyramid | null, reversed: boolean, logarithmic: boolean, perspective: boolean, boxes = false, farDepth = false): TableKernel {
     const p = this.pools;
     const table: N = TSL.storage(this.table, 'uint', this.table.count).toReadOnly();
     const args: N = TSL.storage(this.args, 'uint', this.args.count);
@@ -1177,7 +1192,19 @@ export class InstanceOcclusion implements InstanceCullerHost {
     const { drawCount } = this;
     const { hiddenAt, stampNow } = this.lateCopies;
     const bounds = phase === 'late' ? this.boundsTests(levels, reversed, logarithmic, perspective) : null;
-    return TSL.Fn(() => {
+    const bind = (pyramidNow: DepthPyramid | null): void => {
+      const now = this.pools;
+      table.value = this.table;
+      args.value = this.args;
+      slots.value = now.slots;
+      visible.value = now.visible;
+      lists.value = now.lists;
+      if (spheres !== null) spheres.value = now.spheres;
+      if (copies !== null) copies.value = now.matrices;
+      const depth = pyramidNow?.storage() ?? null;
+      if (levels !== null && depth !== null) levels.value = depth;
+    };
+    const node = TSL.Fn(() => {
       const d = TSL.workgroupId.x.add(TSL.workgroupId.y.mul(DISPATCH_ROW));
       const lid = TSL.localId.x;
       // Uniform for the whole workgroup (a uniform and a read-only table): the barriers below stay in uniform control flow.
@@ -1219,7 +1246,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
               const off = TSL.bool(false).toVar();
               if (boxes) {
                 TSL.If(boxed, () => {
-                  const v = base.add(slot).mul(COPY_FLOATS / 4).add(COPY_BOX_FLOAT / 4);
+                  const v = spheresAt.add(slot).mul(COPY_FLOATS / 4).add(COPY_BOX_FLOAT / 4);
                   now.assign(bounds!.box(copies.element(v).xyz, copies.element(v.add(1)).xyz, farRow, off));
                 }).Else(() => {
                   now.assign(bounds!.sphere(spheres.element(spheresAt.add(slot)), off));
@@ -1269,6 +1296,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
         });
       });
     })().compute([1, 1, 1], [WORKGROUP]);
+    return { node, bind };
   }
 
   /** Whether a world sphere (vec4: centre, radius) or box (min, max) may show a pixel against the pyramid (the rule's `sphereMayShow` and `boxMayShow`, in TSL). */
@@ -1441,6 +1469,15 @@ export class InstanceOcclusion implements InstanceCullerHost {
   }
 }
 
+/**
+ * A dispatch over the table, and the buffers it reads bound as they are now (a buffer made larger is swapped into the
+ * program as it stands: building it again would hold up the frame the pools grew or the view was resized in).
+ */
+interface TableKernel {
+  readonly node: N;
+  bind(pyramid: DepthPyramid | null): void;
+}
+
 /** Whether `o` is drawn at all: it and every parent shown, up to a scene. */
 function shownInScene(o: THREE.Object3D): boolean {
   for (let x: THREE.Object3D | null = o; x !== null; x = x.parent) {
@@ -1453,23 +1490,28 @@ function shownInScene(o: THREE.Object3D): boolean {
 const scratchCopyRows: CopyRow[] = [];
 const scratchExtraStatic: CopyRow[] = [];
 
-function makeOcclusionPools(copies: number, from: Pools | null): Pools {
-  // What the CPU wrote is kept by copy; the GPU-only pools start again.
-  const matrices = from === null ? new Float32Array(copies * COPY_FLOATS) : grownArray(from.matrices.array as Float32Array<ArrayBuffer>, copies * COPY_FLOATS);
-  const spheres = from === null ? new Float32Array(copies * 4) : grownArray(from.spheres.array as Float32Array<ArrayBuffer>, copies * 4);
-  const slots = from === null ? new Uint32Array(copies) : grownArray(from.slots.array as Uint32Array<ArrayBuffer>, copies);
-  const named = <T extends { name: string }>(a: T, name: string): T => {
-    a.name = `tl-occlusion-${name}`;
-    return a;
+/** The pools at `copies` and `places` (`from` itself when it holds that already; a half that holds enough is kept as it is). */
+function makeOcclusionPools(copies: number, places: number, from: Pools | null): Pools {
+  if (from !== null && from.copies === copies && from.places === places) return from;
+  const attr = (a: Float32Array | Uint32Array, itemSize: number, name: string): StorageBufferAttribute => {
+    const b = new StorageBufferAttribute(a, itemSize);
+    b.name = `tl-occlusion-${name}`;
+    return b;
   };
+  // What the CPU wrote is kept; the GPU-only pools start again.
+  const f32 = (was: StorageBufferAttribute | undefined, n: number): Float32Array => (was === undefined ? new Float32Array(n) : grownArray(was.array as Float32Array<ArrayBuffer>, n));
+  const u32 = (was: StorageBufferAttribute | undefined, n: number): Uint32Array => (was === undefined ? new Uint32Array(n) : grownArray(was.array as Uint32Array<ArrayBuffer>, n));
+  const keepCopies = from !== null && from.copies === copies;
+  const keepPlaces = from !== null && from.places === places;
   return {
     copies,
-    matrices: named(new StorageBufferAttribute(matrices, 4), 'matrices'),
-    spheres: named(new StorageBufferAttribute(spheres, 4), 'spheres'),
-    slots: named(new StorageBufferAttribute(slots, 1), 'slots'),
-    visible: named(new StorageBufferAttribute(new Uint32Array(copies), 1), 'visible'),
-    // The pass flag first, then two lists a copy.
-    lists: named(new StorageBufferAttribute(new Uint32Array(1 + copies * 2), 1), 'lists'),
+    places,
+    matrices: keepCopies ? from.matrices : attr(f32(from?.matrices, copies * COPY_FLOATS), 4, 'matrices'),
+    spheres: keepCopies ? from.spheres : attr(f32(from?.spheres, copies * 4), 4, 'spheres'),
+    slots: keepPlaces ? from.slots : attr(u32(from?.slots, places), 1, 'slots'),
+    visible: keepPlaces ? from.visible : attr(new Uint32Array(places), 1, 'visible'),
+    // The pass flag first, then two lists a place.
+    lists: keepPlaces ? from.lists : attr(new Uint32Array(1 + places * LIST_WORDS), 1, 'lists'),
   };
 }
 

@@ -189,7 +189,7 @@ function fromCommandError(e: {
 // ---------------------------------------------------------------------------
 
 /** The MIME type of one declared asset artifact by kind. */
-const ASSET_CONTENT_TYPE: Record<'model' | 'audio' | 'texture' | 'font', string> = {
+export const ASSET_CONTENT_TYPE: Record<'model' | 'audio' | 'texture' | 'font', string> = {
   model: 'model/gltf-binary',
   // Ogg Vorbis/Opus, MP3, WAV or FLAC; the browser decodes it.
   audio: 'audio/x-audio',

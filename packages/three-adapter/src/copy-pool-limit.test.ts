@@ -62,15 +62,36 @@ describe('the instance pools within the device binding limit', () => {
     expect(a.alloc(201)).toBe(-1);
   });
 
+  it('room reserved at once grows the pool one time, and leaves the ranges in use where they are', () => {
+    const a = new RangeAllocator(4096);
+    expect(a.alloc(4000)).toBe(0);
+    a.reserve(50);
+    expect(a.size).toBe(4096);
+    a.reserve(100_000);
+    const { size } = a;
+    expect(size).toBeGreaterThanOrEqual(104_000);
+    const at = Array.from({ length: 100 }, () => a.alloc(1000));
+    expect(a.size).toBe(size);
+    expect(new Set(at).size).toBe(100);
+    expect(Math.min(...at)).toBeGreaterThanOrEqual(4000);
+    a.limit = size;
+    a.reserve(1_000_000);
+    expect(a.size).toBe(size);
+  });
+
   it('a copy set asked past the limit is refused (not listed, its places given back, the host told once); the others are listed', () => {
     const alloc = new RangeAllocator(4096);
     alloc.limit = 20_000;
+    const copies = new RangeAllocator(4096);
+    copies.limit = 20_000;
     const told: string[] = [];
     const u32 = (n: number): StorageBufferAttribute => new StorageBufferAttribute(new Uint32Array(n), 1);
     const host: CopyRowsHost = {
       alloc: (n) => alloc.alloc(n),
       refused: (src, places) => void told.push(`${src.name}:${places}`),
       release: (b, n) => alloc.release(b, n),
+      allocCopies: (n) => copies.alloc(n),
+      releaseCopies: (b, n) => copies.release(b, n),
       matrices: new StorageBufferAttribute(new Float32Array(16), 4),
       spheres: new StorageBufferAttribute(new Float32Array(4), 4),
       visible: u32(1),
@@ -109,13 +130,64 @@ describe('the instance pools within the device binding limit', () => {
     const occ = new InstanceOcclusion(renderer, { drawing: 0, firstPass: () => true }, undefined, (code, message) => problems.push(`${code}|${message}`));
     expect(occ.diagnostics().poolLimit).toBe(16_384);
     expect(occ.adoptCopies(cover('village:nettles', 4096))).toBe(true);
-    expect(occ.adoptCopies(cover('village:thistle', 8192))).toBe(true);
+    expect(occ.adoptCopies(cover('village:thistle', 13_000))).toBe(true);
     for (let frame = 0; frame < 3; frame += 1) occ.update([], null);
     const d = occ.diagnostics();
     expect(d.poolCopies).toBeLessThanOrEqual(16_384);
     expect(d.poolRefused).toEqual(['ground cover "village:thistle"']);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/^copy_pool_limit\|ground cover "village:thistle" was refused 16384 places .* of the 16384 copies the GPU's storage binding limit allows/);
+    expect(problems[0]).toMatch(/^copy_pool_limit\|ground cover "village:thistle" was refused 26000 places .* of the 16384 copies the GPU's storage binding limit allows/);
+    occ.dispose();
+  });
+
+  it('makes room once for every set that waits, keeps what was written as it grows, and builds no pass again', () => {
+    const occ = new InstanceOcclusion(wgslRenderer(), { drawing: 0, firstPass: () => true });
+    const inner = occ as unknown as { pools: { copies: number; places: number; matrices: StorageBufferAttribute; lists: StorageBufferAttribute }; generation: number };
+    let writes = 0;
+    const set = (name: string, count: number): CopyRowsSource => ({
+      ...cover(name, count),
+      writeCopies: (target, at) => {
+        writes += 1;
+        target.fill(count, at * COPY_FLOATS, (at + count) * COPY_FLOATS);
+        return null;
+      },
+    });
+    const first = set('first', 1000);
+    occ.adoptCopies(first);
+    occ.update([], null);
+    const before = inner.pools;
+    const generation = inner.generation;
+    expect(writes).toBe(1);
+    // Many sets at once, well past several doublings of the pools: grown one time.
+    for (let i = 0; i < 40; i += 1) occ.adoptCopies(set(`set ${i}`, 3000 + i));
+    occ.update([], null);
+    expect(inner.generation).toBe(generation + 1);
+    expect(inner.pools.copies).toBeGreaterThanOrEqual(121_000);
+    expect(inner.pools.matrices).not.toBe(before.matrices);
+    // The first set's copies came along as they were: only the new ones were written.
+    expect(writes).toBe(41);
+    const at = occ.copySets.rowOf(first, first.meshes[0]!.mesh)!.copies;
+    expect(Array.from((inner.pools.matrices.array as Float32Array).subarray(at * COPY_FLOATS, at * COPY_FLOATS + 3))).toEqual([1000, 1000, 1000]);
+    // Nothing more to place: nothing grows.
+    occ.update([], null);
+    expect(inner.generation).toBe(generation + 1);
+    occ.dispose();
+  });
+
+  it('keeps the copies a set has once however many lists it is in', () => {
+    const occ = new InstanceOcclusion(wgslRenderer(), { drawing: 0, firstPass: () => true });
+    const levels = 6;
+    const many = {
+      ...cover('leaves', 30_000),
+      groups: [{ distances: Array.from({ length: levels }, (_, l) => l * 10), culls: false }],
+      meshes: Array.from({ length: levels }, (_, l) => ({ mesh: new THREE.Mesh(new THREE.BoxGeometry()), group: 0, level: l, near: false, staticAll: false })),
+    };
+    occ.adoptCopies(many);
+    occ.update([], null);
+    const d = occ.diagnostics();
+    // Once, and the room the pool keeps ahead of its growth: not once a list.
+    expect(d.poolCopies).toBeLessThanOrEqual(2 * 30_000);
+    expect(d.poolPlaces).toBeGreaterThanOrEqual((levels + 1) * 30_000);
     occ.dispose();
   });
 

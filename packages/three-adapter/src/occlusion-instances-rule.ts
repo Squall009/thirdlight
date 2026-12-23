@@ -92,6 +92,15 @@ export function poolCopiesLimit(limits: PoolDeviceLimits | null | undefined): nu
   return Number.isFinite(bytes) ? Math.floor(bytes / (COPY_FLOATS * 4)) : Number.POSITIVE_INFINITY;
 }
 
+/** u32 a place of a pool's lists takes (its place in each of a draw's two passes' lists): the largest buffer kept by place. */
+export const LIST_WORDS = 2;
+
+/** As {@link poolCopiesLimit}, for the pool of places (lists, their order, the copies' state). */
+export function poolPlacesLimit(limits: PoolDeviceLimits | null | undefined): number {
+  // One word ahead of the lists says which pass reads them.
+  return Math.floor((poolCopiesLimit(limits) * COPY_FLOATS - 1) / LIST_WORDS);
+}
+
 /**
  * A copy is hidden only when its nearest depth is past the pyramid's
  * farthest by more than this (in depth units): a 24-bit depth buffer
@@ -111,15 +120,18 @@ export class PoolRefusals {
   private readonly refused = new Set<string>();
 
   constructor(
-    private readonly alloc: RangeAllocator,
+    private readonly copies: RangeAllocator,
+    private readonly places: RangeAllocator,
     private readonly onProblem?: (code: string, message: string) => void,
   ) {}
 
   tell(what: string, places: number): void {
     if (this.refused.has(what)) return;
     this.refused.add(what);
-    const a = this.alloc;
-    this.onProblem?.('copy_pool_limit', `${what} was refused ${places} places in the instance pools: they hold ${a.size} of the ${a.limit} copies the GPU's storage binding limit allows (${a.freeCopies()} free); it is not drawn by the culled table`);
+    // The pool nearer its limit is the one that refused.
+    const full = this.places.size / this.places.limit > this.copies.size / this.copies.limit;
+    const a = full ? this.places : this.copies;
+    this.onProblem?.('copy_pool_limit', `${what} was refused ${places} places in the instance pools: they hold ${a.size} of the ${a.limit} ${full ? 'list places' : 'copies'} the GPU's storage binding limit allows (${a.freeCopies()} free); it is not drawn by the culled table`);
   }
 
   names(): string[] {

@@ -39,6 +39,21 @@ export class RangeAllocator {
     return this.alloc(want);
   }
 
+  /**
+   * Room for `n` more copies, grown to at once: what is about to be asked in many ranges then grows the pool one time,
+   * not at each doubling on the way (as far as `limit` lets it; ranges in use keep their places). It grows to twice
+   * what is needed then: a pool's growth is a late frame (all of it is uploaded again), and a world coming in asks
+   * where such a frame costs least.
+   */
+  reserve(n: number): void {
+    if (this.freeCopies() >= n) return;
+    const grown = Math.min(this.limit, Math.max(this.size, (this.usedEnd() + n) * 2));
+    if (!(grown > this.size)) return;
+    const from = this.size;
+    this.size = grown;
+    this.release(from, grown - from);
+  }
+
   release(start: number, n: number): void {
     const size = Math.max(1, Math.floor(n));
     let i = 0;

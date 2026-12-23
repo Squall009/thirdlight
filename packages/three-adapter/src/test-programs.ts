@@ -13,6 +13,8 @@ interface RenderObjectLike {
 /** A mesh's program and what is bound for it, as a frame draws it. */
 export interface ProgramRenderer {
   (mesh: THREE.Mesh, material?: THREE.Material): { state: object; textures: string[] };
+  /** Have a mesh's draw keyed, nothing built. */
+  keyed(mesh: THREE.Mesh): void;
   /** Build a mesh's program as a precompile does: `between` runs each time the build lets frames by. */
   ahead(mesh: THREE.Mesh, between: () => Promise<void>): Promise<object>;
 }
@@ -43,5 +45,5 @@ export async function programRenderer(install?: (renderer: WebGPURenderer) => vo
     for (const b of bindings) if (b.isSampledTexture === true) b.update();
     return { state, textures: bindings.filter((b) => b.isSampledTexture === true).map((b) => b.texture!.name) };
   };
-  return Object.assign(drawn, { ahead: async (mesh: THREE.Mesh, between: () => Promise<void>) => inner._nodes.getForRender(objectOf(mesh, mesh.material as THREE.Material), between) });
+  return Object.assign(drawn, { keyed: (mesh: THREE.Mesh) => void objectOf(mesh, mesh.material as THREE.Material), ahead: async (mesh: THREE.Mesh, between: () => Promise<void>) => inner._nodes.getForRender(objectOf(mesh, mesh.material as THREE.Material), between) });
 }

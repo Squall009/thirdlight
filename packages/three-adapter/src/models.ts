@@ -324,6 +324,11 @@ export interface ModelsRealizationContext {
   readonly staticShadows?: StaticShadowRevision | null;
   /** The page's impostors, for sets with `impostorSize` (absent: those sets keep their meshes). */
   readonly impostors?: SetImpostors;
+  /**
+   * The page's time between frames (build-pacer.ts): `turn` when a load's next step may run, `between` a step done
+   * there (false: no frames are drawn, do it now). Absent: a model that arrives is put together and attached at once.
+   */
+  readonly arrivals?: { turn(): Promise<void>; between(run: () => void): boolean };
   /** Defer post-startup instance-set attachments to `drainPendingSets` so bulk arrivals spread across frames. */
   readonly budgetedSetAttach?: boolean;
   /**
@@ -851,6 +856,17 @@ function configErrorOf(ctx: ModelsRealizationContext): ReturnType<typeof validat
   });
 }
 
+/**
+ * Show a model that arrived in the page's time between frames, or at once where there is none. It is held while it
+ * waits: let go of and asked for again meanwhile, it is still this one.
+ */
+function arriveInTurn(arrivals: ModelsRealizationContext['arrivals'], arrived: () => void, hold: () => void, release: () => void): void {
+  if (arrivals === undefined) return arrived();
+  hold();
+  const now = (): void => (arrived(), release());
+  if (!arrivals.between(now)) now();
+}
+
 export function createModelsRealization(ctx: ModelsRealizationContext): {
   readonly ok: true;
   readonly realization: ModelsRealization;
@@ -991,8 +1007,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   let pendingCount = 0;
   let initial = true;
   const initialAssets = new Set<string>();
-  const failedCodes = new Map<string, string>(); // assetId → first hard code
-  const failedMessages = new Map<string, string>(); // assetId → why (for the editor's Problems)
+  const failures = new Map<string, { code: string; message: string }>(); // assetId → its first hard failure, and why (for the editor's Problems)
   let disposed = false;
 
   // --- settle promise -------------------------------------------------------
@@ -1024,10 +1039,10 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   function settleIfComplete(): void {
     if (settled || disposed) return;
     if (pendingCount > 0) return; // a completion has not attached yet
-    if (failedCodes.size > 0) {
-      const first = failedCodes.entries().next().value;
+    if (failures.size > 0) {
+      const first = failures.entries().next().value;
       if (first === undefined) return;
-      const [assetId, code] = first;
+      const [assetId, { code }] = first;
       settle({
         ok: false,
         code,
@@ -1066,7 +1081,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   /** The parts objects wear (character-parts.ts). */
   const parts = createCharacterParts({ hold: holdAsset, release: (h) => void (resources.releaseHolder(h), ownHolders.delete(h)), holderOf: entityHolder, readyResource, partForOf: (a) => rowsByAsset.get(a)?.partFor,
     cloneMaterial: cloneOf, releaseMaterial: releaseClone, applyMaterials, attached: (id, root) => ctx.onAttached?.(id, root), instanceOf: instanceOfEntity,
-    lodOf: (id) => modelLods.get(id) ?? rowsByAsset.get(modelEntities.get(id) ?? '')?.lod, ...(ctx.skinPalettes !== undefined ? { palettes: ctx.skinPalettes } : {}), ...(ctx.drawOf !== undefined ? { drawOf: ctx.drawOf } : {}) });
+    lodOf: (id) => modelLods.get(id) ?? rowsByAsset.get(modelEntities.get(id) ?? '')?.lod, ...(ctx.arrivals !== undefined ? { between: (run: () => void) => ctx.arrivals!.between(run) } : {}), ...(ctx.skinPalettes !== undefined ? { palettes: ctx.skinPalettes } : {}), ...(ctx.drawOf !== undefined ? { drawOf: ctx.drawOf } : {}) });
 
   /** The texture assets models' extracted images are drawn from, held per file. */
   const imageHolds = ctx.models.loadTexture !== undefined ? textureHolds(resources, ctx.models.loadTexture) : null;
@@ -1085,7 +1100,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     // The file's extracted images are texture assets, held while the file is.
     const imageHolder = `model:${keyOf(row)}`;
     const images = row.textures !== undefined && imageHolds !== null ? { map: row.textures, load: (id: string) => imageHolds.get(id, imageHolder) } : undefined;
-    const handle = store.load({ kind: 'bytes', descriptor, bytes: new Uint8Array(bytes) }, { loader, ...(images !== undefined ? { images } : {}) });
+    const handle = store.load({ kind: 'bytes', descriptor, bytes: new Uint8Array(bytes) }, { loader, ...(images !== undefined ? { images } : {}), ...(ctx.arrivals !== undefined ? { turn: () => ctx.arrivals!.turn() } : {}) });
     pendingHandles.set(row.assetId, handle);
     const res = await handle.result;
     if (pendingHandles.get(row.assetId) === handle) pendingHandles.delete(row.assetId);
@@ -1142,32 +1157,32 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       loading.delete(assetId);
       if (gates) pendingCount -= 1;
     };
+    const show = (resource: PreparedVisualResource): void => {
+      // Rows that change (an editing host's reimport): a version that loads clears the failure of one before.
+      if (ctx.models.liveRows === true) failures.delete(assetId);
+      if (kind !== 'clip') {
+        attachForAsset(assetId, resource);
+        const waiting = blockWaiters.get(assetId);
+        blockWaiters.delete(assetId);
+        for (const cb of waiting ?? []) cb();
+      }
+      settleIfComplete();
+      notifyHolds();
+    };
     p.then(
       (resource) => {
-        done();
-        if (disposed) return;
-        // Rows that change (an editing host's reimport): a version that loads clears the failure of one before.
-        if (ctx.models.liveRows === true) {
-          failedCodes.delete(assetId);
-          failedMessages.delete(assetId);
-        }
-        if (kind !== 'clip') {
-          attachForAsset(assetId, resource);
-          const waiting = blockWaiters.get(assetId);
-          blockWaiters.delete(assetId);
-          for (const cb of waiting ?? []) cb();
-        }
-        settleIfComplete();
-        notifyHolds();
+        const arrived = (): void => (done(), disposed ? undefined : show(resource));
+        if (kind === 'clip') return arrived();
+        const arriving = `${tag}/arriving:${key}`;
+        arriveInTurn(ctx.arrivals, arrived, () => (ownHolders.add(arriving), void resources.acquire(kind, key, arriving, loadFile(row))), () => releaseHolder(arriving));
       },
       (e: unknown) => {
         done();
         if (disposed) return;
         const code = e instanceof ModelFileError ? e.code : 'asset_corrupt';
         // Cancellation/stale are not errors.
-        if (code !== 'asset_load_cancelled' && code !== 'asset_load_stale' && !failedCodes.has(assetId)) {
-          failedCodes.set(assetId, code);
-          failedMessages.set(assetId, e instanceof Error ? e.message : String(e));
+        if (code !== 'asset_load_cancelled' && code !== 'asset_load_stale' && !failures.has(assetId)) {
+          failures.set(assetId, { code, message: e instanceof Error ? e.message : String(e) });
         }
         notifyHolds();
         // The wrapper's resolver rejected for a declared row: a hard assets-phase failure.
@@ -1192,9 +1207,8 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       if (created.ok === false) {
         // Defensive residual (the loader already validated the hierarchy):
         // count as a hard failure of this entity's realization, keep going.
-        if (!failedCodes.has(assetId)) {
-          failedCodes.set(assetId, created.error.code);
-          failedMessages.set(assetId, created.error.message);
+        if (!failures.has(assetId)) {
+          failures.set(assetId, { code: created.error.code, message: created.error.message });
         }
         continue;
       }
@@ -1531,7 +1545,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     setBytes,
     failures(): ReadonlyMap<string, { readonly code: string; readonly message: string }> {
       const out = new Map<string, { code: string; message: string }>();
-      for (const [assetId, code] of failedCodes) out.set(assetId, { code, message: failedMessages.get(assetId) ?? code });
+      for (const [assetId, failure] of failures) out.set(assetId, { ...failure });
       for (const [assetId, f] of parts.failures()) if (!out.has(assetId)) out.set(assetId, f);
       return out;
     },
@@ -1560,7 +1574,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         instances: liveInstanceCount(),
         pending,
         animations: liveControllers.size,
-        failed: failedCodes.size,
+        failed: failures.size,
       };
     },
 

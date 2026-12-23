@@ -157,10 +157,10 @@ describe('late copies', () => {
 
   it('builds its tests on the kept stamp: the first list leaves out only the stamp it is told, the late test keeps this frame\'s stamp and grows each sphere by the travel', () => {
     const occ = new InstanceOcclusion(wgslRenderer(), { drawing: 0, firstPass: () => true });
-    const kernel = (occ as unknown as { kernel(...a: unknown[]): unknown }).kernel.bind(occ);
+    const kernel = (occ as unknown as { kernel(...a: unknown[]): { node: unknown } }).kernel.bind(occ);
     const pyramid = { storage: () => new StorageBufferAttribute(new Float32Array(16), 1), generation: 0 };
-    const early = computeWgsl(kernel('early', null, false, false, true));
-    const late = computeWgsl(kernel('late', pyramid, false, false, true, false, false));
+    const early = computeWgsl(kernel('early', null, false, false, true).node);
+    const late = computeWgsl(kernel('late', pyramid, false, false, true, false, false).node);
     // Both lists ask the same of a kept answer: non-zero and equal to the stamp the pass hides, or any under `same`.
     const hides = /!= 0u \) && \( \( \w+ == object\.(\w+) \) \|\| \( object\.\1 == 4294967295u \)/;
     expect(early).toMatch(hides);

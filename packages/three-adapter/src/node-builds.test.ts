@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { MeshStandardNodeMaterial, WebGPURenderer } from 'three/webgpu';
+import { mrt, output } from 'three/tsl';
+import { MeshStandardNodeMaterial, type MRTNode, WebGPURenderer } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
-import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, listenBuildReleased, listenFrameBuilds, NODE_BUILD_MARK, RELEASED_BUILD_KEEP_MS, setPrecompileSyncBuild } from './node-builds';
+import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, installProgramKeys, listenBuildReleased, listenFrameBuilds, NODE_BUILD_MARK, RELEASED_BUILD_KEEP_MS, setPrecompileSyncBuild } from './node-builds';
 import { programRenderer } from './test-programs';
 import { buildOnly } from './test-wgsl';
 
@@ -181,10 +182,46 @@ describe('a build made ahead while its texture lands', () => {
     expect(draw(first).textures).toContain('leaf');
   });
 
+  it('nor when a draw asked for its program before the texture came, and a frame built it after', async () => {
+    const draw = await programRenderer((r) => void installBuildMarks(r));
+    const first = plant(null);
+    draw.keyed(first);
+    // Without a new version three keeps what it keyed.
+    (first.material as THREE.MeshStandardMaterial).map = leaf();
+    expect(draw(first).textures).toContain('leaf');
+    expect(draw(plant(null)).textures).not.toContain('leaf');
+  });
+
+  it('a draw that throws names itself and is built again', async () => {
+    const draw = await programRenderer((r) => void installBuildMarks(r));
+    const first = plant(leaf());
+    first.name = 'fern';
+    draw(first);
+    (first.material as THREE.MeshStandardMaterial).map = null;
+    expect(() => draw(first)).toThrow(/at "fern"/);
+    expect(draw(first).textures).not.toContain('leaf');
+  });
+
   it('is shared as before when nothing changed under it', async () => {
     const draw = await programRenderer((r) => void installBuildMarks(r));
     const built = await draw.ahead(plant(null), async () => undefined);
     expect(draw(plant(null)).state).toBe(built);
+  });
+});
+
+describe('a program built for a pass with other outputs', () => {
+  it('is not shared with the colour pass that writes velocity too, and is with the passes that write the same', () => {
+    const nodes = { nodeBuilderCache: new Map(), get: () => ({}), delete: () => undefined, getForRender: () => null, getForRenderCacheKey: (ro: { initialCacheKey: number }): unknown => ro.initialCacheKey };
+    const r = { _nodes: nodes, _pipelines: { caches: new Map(), _getRenderPipeline: () => null, _releasePipeline: () => null, _releaseProgram: () => null } };
+    expect(installProgramKeys(r)).toBe(true);
+    expect(installProgramKeys(r)).toBe(false);
+    const key = (mrt: MRTNode | null) => nodes.getForRenderCacheKey({ initialCacheKey: 7, context: { mrt } } as never);
+    const velocity = (): MRTNode => mrt({ output, velocity: output });
+    expect(key(null)).toBe(7);
+    expect(key(velocity())).not.toBe(key(null));
+    // A rebuilt post stack writes the same through a node of its own.
+    expect(key(velocity())).toBe(key(velocity()));
+    expect(key(mrt({ output, normal: output }))).not.toBe(key(velocity()));
   });
 });
 
@@ -243,6 +280,31 @@ describe('installPrecompileTargets', () => {
     expect(r.getRenderTarget()).toBe(other);
     bake.dispose();
     other.dispose();
+  });
+});
+
+describe('a target that changed while a program waited for its turn', () => {
+  it('gives the build up when its attachments are others, and takes the new textures when only the size changed', () => {
+    const canvas = { style: {}, width: 1, height: 1, addEventListener() {}, removeEventListener() {}, getContext: () => null };
+    const r = buildOnly(new WebGPURenderer({ canvas: canvas as unknown as HTMLCanvasElement, forceWebGL: true })) as unknown as { _textures: unknown; _beginPreCompile(s: object): void; _finishPreCompile(): void; _precompilationState: unknown; getRenderTarget(): unknown };
+    const old = [new THREE.Texture()];
+    let now = [new THREE.Texture()];
+    r._textures = { updateRenderTarget() {}, get: () => ({ textures: now, width: 8, height: 8 }) };
+    expect(installPrecompileTargets(r)).toBe(true);
+    const target = new THREE.RenderTarget(8, 8);
+    const context: { textures: unknown } = { textures: old };
+    const state = { useFrameBufferTarget: true, renderTarget: target, outputRenderTarget: null, activeCubeFace: 0, activeMipmapLevel: 0, item: null, materialSide: null, mrt: null, outputMRT: null, renderContext: context };
+    r._beginPreCompile(state);
+    r._finishPreCompile();
+    expect(context.textures).toBe(now);
+    const kept = now;
+    now = [new THREE.Texture(), new THREE.Texture()];
+    expect(() => r._beginPreCompile(state)).toThrow(/other attachments/);
+    // Nothing of the renderer was touched, so the frame after draws as before.
+    expect(context.textures).toBe(kept);
+    expect(r._precompilationState).toBe(null);
+    expect(r.getRenderTarget()).toBe(null);
+    target.dispose();
   });
 });
 

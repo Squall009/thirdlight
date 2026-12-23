@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { attachDecalPrograms, DECAL_PROGRAM_WAIT_MS, DecalPrograms, decalWarmDraw } from './decal-programs';
+import { attachDecalPrograms, DECAL_PROGRAM_WAIT_MS, DecalPrograms, awaitedWarmDraw } from './decal-programs';
 import { drawWithAsyncPipelines } from './node-builds';
 import { ProgramWarmer } from './program-warmer';
 import { attachProjectedDecals, ProjectedDecals, registerProjectedDecals } from './projected-decals';
@@ -73,7 +73,7 @@ async function stage() {
 
 describe('an object a decal comes to reach', () => {
   let s: Awaited<ReturnType<typeof stage>>;
-  let asked: { object: THREE.Object3D; done: () => void }[];
+  let asked: { object: THREE.Object3D; done: (tried: boolean) => void }[];
   let now: number;
   beforeEach(async () => {
     s = await stage();
@@ -92,7 +92,7 @@ describe('an object a decal comes to reach', () => {
     expect(s.draw(m, false)).toEqual({ builds: 1, decals: true });
     // Its pipeline may still be on the way: not shown before the build says it is done.
     expect(s.draw(m)).toEqual({ builds: 0, decals: false });
-    asked[0]!.done();
+    asked[0]!.done(true);
     expect(s.draw(m)).toEqual({ builds: 0, decals: true });
     expect(asked).toHaveLength(1);
   });
@@ -109,7 +109,7 @@ describe('an object a decal comes to reach', () => {
     s.draw(b);
     expect(asked).toHaveLength(1);
     s.draw(a, false);
-    asked[0]!.done();
+    asked[0]!.done(true);
     expect([s.draw(a), s.draw(b)]).toEqual([{ builds: 0, decals: true }, { builds: 0, decals: true }]);
   });
 
@@ -137,7 +137,7 @@ describe('an object a decal comes to reach', () => {
     s.draw(missed);
     s.reach(missed);
     s.draw(missed);
-    asked[1]!.done();
+    asked[1]!.done(true);
     expect(s.draw(missed)).toEqual({ builds: 1, decals: true });
     expect(asked).toHaveLength(2);
   });
@@ -168,7 +168,7 @@ describe('the draw that builds a decal program', () => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
     scene.add(m);
     let done = 0;
-    w.warmer.add(decalWarmDraw(m, () => void (done += 1)));
+    w.warmer.add(awaitedWarmDraw('decals', m, () => void (done += 1)));
     w.warmer.frame();
     expect([w.groups, m.visible, done]).toEqual([[[m]], true, 0]);
     w.built();
@@ -180,7 +180,7 @@ describe('the draw that builds a decal program', () => {
     const w = warmer();
     const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
     let done = 0;
-    w.warmer.add(decalWarmDraw(m, () => void (done += 1)));
+    w.warmer.add(awaitedWarmDraw('decals', m, () => void (done += 1)));
     w.warmer.frame();
     expect(w.groups).toEqual([]);
     expect(done).toBeGreaterThan(0);

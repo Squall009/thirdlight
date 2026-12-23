@@ -28,6 +28,7 @@
  * This is the composition root: each subsystem has its own module
  * (adapter-*.ts) and is made here in the order the scene depends on.
  */
+import { buildPacerOf, type BuildPacer } from './build-pacer';
 import * as THREE from 'three';
 import { resolveVoxelWorld, type QualityLevelConfig, type VoxelWorldComponent } from '@thirdlight/project-model';
 import { pageFlagOn } from '@thirdlight/shared';
@@ -48,7 +49,8 @@ import { createAutoBatcher, markBatchable, unitBoxGeometry } from './batching';
 import type { PoolDeviceLimits } from './occlusion-instances-rule';
 import { SkinPalettes } from './skin-palettes';
 import { AdapterClusters } from './cluster-frame';
-import { attachDecalPrograms, DecalPrograms, decalWarmDraw } from './decal-programs';
+import { attachDecalPrograms, awaitedWarmDraw, DecalPrograms } from './decal-programs';
+import { attachFirstDraws, FirstDraws } from './first-draws';
 import { compileIntoTarget, type Precompile } from './environment-nodes';
 import { chainMovesByItself, materialParamsOf } from './entity-refs';
 import { applyEntityRenderFlags } from './entity-render-flags';
@@ -88,6 +90,11 @@ import type { SceneAdapter, SceneAdapterOptions } from './adapter-types';
 
 export type { ScreenshotResult } from './capture';
 export { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS, QUALITY_HOLD_MS, type FrameDrawnInfo, type SceneAdapter, type SceneAdapterDiagnostics, type SceneAdapterOptions } from './adapter-types';
+
+/** A fluid stage for the post stack: while its views draw something for it (`expected`: or may come to; it rests until then). */
+function stageOf<S>(of: { readonly included: boolean; readonly expected: boolean; stage(): S } | undefined, expected?: boolean): S | null {
+  return of !== undefined && (of.included || (expected === true && of.expected)) ? of.stage() : null;
+}
 
 /** Each voxel world object's end band at the level last asked (an instance set asks when its scene's worlds or the level changed). */
 const setEnds = new WeakMap<VoxelWorldComponent, { readonly level: QualityLevelConfig | null; readonly band: CopyBandEnd }>();
@@ -218,13 +225,16 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     precompile: () => precompile, startModelsIn: () => models.startIn, interactors: () => entities.interactorsNow(), interactorWrites: () => entities.interactorOverrides,
   });
   // An object a decal comes to reach keeps its own program until the one with decals is built.
-  attachDecalPrograms(scene, new DecalPrograms((object, done) => {
-    level.warmer.add(decalWarmDraw(object, () => {
-      done();
+  const buildAwaited = (kind: 'decals' | 'first-draw') => (object: THREE.Object3D, done: (tried: boolean) => void): void => {
+    level.warmer.add(awaitedWarmDraw(kind, object, (tried) => {
+      done(tried);
       opts.onChange?.();
     }));
     opts.onChange?.();
-  }));
+  };
+  attachDecalPrograms(scene, new DecalPrograms(buildAwaited('decals')));
+  // And what is drawn for the first time waits for its program, out of the picture (or its members drawn for it).
+  attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw')));
   effects.registerGpuHide(level.interactors);
   const entities = new AdapterEntities(entityDocs, {
     graph, lights, splines: level.splines, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, materials,
@@ -372,10 +382,16 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     },
     { project: environment.look.value, ...(opts.lod !== undefined ? { lod: opts.lod } : {}), pinned: opts.qualityPinned ?? null, memory: (changed) => new PageMemory(pageMemoryOptions(pageSearch(), changed)) },
   );
+  /** The pacer of the renderer that draws now (null: none yet, so nothing waits for its frames). */
+  const pacer = (): BuildPacer | null => {
+    const r = renderer.handle?.current() ?? null;
+    return r === null ? null : buildPacerOf(r as unknown as object);
+  };
   // The models are made once the quality level is: their realization starts at once, and an instance set asks its
   // end at that level as it is realized.
   const models = new AdapterModels(opts, {
     graph, materialLibrary, resources, skinPalettes,
+    arrivals: { turn: () => pacer()?.turn('arrival') ?? Promise.resolve(), between: (run) => pacer()?.between(run) ?? false },
     ...(batcher !== null ? { drawOf: (m: THREE.Mesh) => batcher.drawOf(m) } : {}),
     entityMaterials: (entityId) => materials.effective(entityId, (entityDocs.get(entityId)?.components as { materials?: Record<string, string> } | undefined)?.materials) ?? null,
     entityMaterialParams: (entityId) => materialParamsOf(entityDocs.get(entityId)?.components),
@@ -440,8 +456,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       apply: (env) => renderControl.apply(env),
       keyDirection: () => lights.keyDirection(),
       fogVolumes: () => entities.fogVolumesNow(),
-      underwater: () => (materialLibrary?.fluid.underwater.included === true ? materialLibrary.fluid.underwater.stage() : null),
-      fogMarch: () => (materialLibrary?.fluid.fogMarch.included === true ? materialLibrary.fluid.fogMarch.stage() : null),
+      underwater: (expected) => stageOf(materialLibrary?.fluid.underwater, expected),
+      fogMarch: (expected) => stageOf(materialLibrary?.fluid.fogMarch, expected),
     },
     // The scene as the frame would draw it, compiled: the environment renderer's scene pass, or the canvas.
     compileFrame: (r: AnyRenderer, objects?: readonly THREE.Object3D[]): Precompile => (environment.renderer !== null ? environment.renderer.compileAsync(state.camera!, objects) : compileIntoTarget(r, scene, state.camera!, r.getRenderTarget(), r.getMRT(), objects)),

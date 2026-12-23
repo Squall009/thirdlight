@@ -69,6 +69,7 @@ import { grownCapacity } from '@thirdlight/shared';
 import { createAttributeInstancedMesh, type AttributeInstancedMesh } from './attribute-instancing';
 import { updateSceneMatrices } from './scene-matrices';
 import { CUTAWAY_MESH_KEY } from './cutaway-layer';
+import { STAND_INS_KEY } from './first-draws';
 import { LIGHT_LAYERS_KEY, objectLightLayers, ROOM_KEY, ROOM_VERTEX_KEYS, roomKeyOf } from './light-layers';
 import { objectSeeThrough, SEE_THROUGH_KEY, SUBJECT_DRAW_KEY } from './see-through';
 import { LOCAL_LIGHTS_KEY, objectLocalLights } from './local-lights';
@@ -553,6 +554,12 @@ function leastOf(g: Group, minGroup: number): number {
   return g.sphere !== null ? BATCH_MIN_SKINNED_GROUP : minGroup;
 }
 
+/** A batch's draw, and the members drawn in its place until its program is built (first-draws.ts). */
+function markBatch(mesh: THREE.Object3D, members: () => readonly { readonly mesh: THREE.Object3D }[]): void {
+  mesh.userData['tlBatch'] = true;
+  mesh.userData[STAND_INS_KEY] = () => members().map((m) => m.mesh);
+}
+
 export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOptions = {}): AutoBatcher {
   const minGroup = Math.max(2, options.minGroup ?? BATCH_MIN_GROUP);
   const cellSize = options.cellSize ?? BATCH_CELL_SIZE_M;
@@ -846,7 +853,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       mesh.castShadow = g.parts.castShadow;
       mesh.receiveShadow = g.parts.receiveShadow;
       markGroupDraw(mesh, g.parts);
-      mesh.userData['tlBatch'] = true;
+      markBatch(mesh, () => g.members);
       if (g.sphere !== null) markSkinnedDraw(g, mesh, options.skinnedMade);
       // A decal group draws in its decal order (its material's and its members' own; mesh-decals.ts).
       mesh.renderOrder = g.parts.decalOrder ?? 0;

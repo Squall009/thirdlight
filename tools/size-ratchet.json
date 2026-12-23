@@ -21,12 +21,12 @@
     {"file":"packages/three-adapter/src/attribute-instancing.ts","kind":"function","unit":"createAttributeInstancedMesh","size":409},
     {"file":"packages/three-adapter/src/batching.ts","kind":"function","unit":"createAutoBatcher","size":540},
     {"file":"packages/three-adapter/src/decal-projectors.ts","kind":"function","unit":"createDecalProjectors","size":504},
-    {"file":"packages/three-adapter/src/environment.ts","kind":"function","unit":"createEnvironmentRenderer","size":680},
+    {"file":"packages/three-adapter/src/environment.ts","kind":"function","unit":"createEnvironmentRenderer","size":679},
     {"file":"packages/three-adapter/src/lights-shadows.ts","kind":"function","unit":"createSceneLights","size":428},
     {"file":"packages/three-adapter/src/material-graph.ts","kind":"function","unit":"compileMaterialGraph","size":964},
     {"file":"packages/three-adapter/src/material-graph.ts","kind":"function","unit":"compileMaterialGraph > compileNode","size":509},
     {"file":"packages/three-adapter/src/material-library.ts","kind":"function","unit":"createMaterialLibrary","size":983},
-    {"file":"packages/three-adapter/src/models.ts","kind":"function","unit":"createModelsRealization","size":843},
+    {"file":"packages/three-adapter/src/models.ts","kind":"function","unit":"createModelsRealization","size":841},
     {"file":"packages/workspace/src/service.ts","kind":"function","unit":"buildService","size":485}
   ]
 }

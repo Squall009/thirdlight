@@ -119,8 +119,9 @@ export interface CulledCopies {
   readonly matrices: StorageBufferAttribute;
   readonly slots: StorageBufferAttribute;
   readonly lists: StorageBufferAttribute;
-  /** The draw's first copy in `matrices`, and its capacity (the length of each of its two lists). */
+  /** The draw's first place in `slots`, its first copy in `matrices`, and its capacity (the length of each of its two lists). */
   readonly base: number;
+  readonly copies: number;
   readonly cap: number;
   /**
    * Where this draw's first pass list starts in `lists` (never 0); its second follows `cap` later. 0: the copies
@@ -161,6 +162,7 @@ const culledList = uniform(0, 'uint').onObjectUpdate(({ object }) => {
   return c?.list ?? 0;
 });
 const culledBase = uniform(0, 'uint').onObjectUpdate(({ object }) => (object?.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.base ?? 0);
+const culledFirstCopy = uniform(0, 'uint').onObjectUpdate(({ object }) => (object?.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.copies ?? 0);
 const culledCap = uniform(0, 'uint').onObjectUpdate(({ object }) => (object?.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.cap ?? 0);
 const NO_DEPTH = new StorageBufferAttribute(new Float32Array(4), 1);
 const culledDepthLevel = storage(NO_DEPTH, 'float', 1).toReadOnly();
@@ -208,7 +210,7 @@ export function culledCopyVec4(name: string, i: number): ReturnType<typeof attri
     // The pools hold copies by slot (written only when one changes); the draw's order says which slot a place holds.
     const base = culledBase as unknown as U;
     const slot = culledSlots.element(base.add(culledPlace())) as unknown as U;
-    const fromPool = culledMatrices.element(base.add(slot).mul(4).add(i));
+    const fromPool = culledMatrices.element((culledFirstCopy as unknown as U).add(slot).mul(4).add(i));
     return (culledList as unknown as U).greaterThan(0).select(fromPool, own);
   })() as unknown as ReturnType<typeof attribute<'vec4'>>;
 }
@@ -344,7 +346,7 @@ const applyColumns = Fn((builder: NodeBuilder) => {
 }, 'void');
 
 /** What a culled draw's vertex stage last read, per render object (each camera's draw has its own). */
-const culledSeen = new WeakMap<object, { list: number; base: number; cap: number; matrices: unknown; slots: unknown; lists: unknown; depth: unknown }>();
+const culledSeen = new WeakMap<object, { list: number; base: number; copies: number; cap: number; matrices: unknown; slots: unknown; lists: unknown; depth: unknown }>();
 
 /** A full refresh whenever what the render object's culled draw reads changed since its last draw, else three's own answer. */
 function refreshOnCulledChange(base: NeedsRefresh): NeedsRefresh {
@@ -353,15 +355,16 @@ function refreshOnCulledChange(base: NeedsRefresh): NeedsRefresh {
     const c = renderObject.object.userData[CULLED_COPIES_KEY] as CulledCopies | undefined;
     const list = c?.list ?? 0;
     const base0 = c?.base ?? 0;
+    const copies = c?.copies ?? 0;
     const cap = c?.cap ?? 0;
     const matrices = c?.matrices ?? NO_MATRICES;
     const slots = c?.slots ?? NO_SLOTS;
     const lists = c?.lists ?? NO_LISTS;
     const depth = c?.depth ?? null;
     const was = culledSeen.get(renderObject);
-    if (was !== undefined && was.list === list && was.base === base0 && was.cap === cap && was.matrices === matrices && was.slots === slots && was.lists === lists && was.depth === depth) return refresh;
-    if (was === undefined) culledSeen.set(renderObject, { list, base: base0, cap, matrices, slots, lists, depth });
-    else Object.assign(was, { list, base: base0, cap, matrices, slots, lists, depth });
+    if (was !== undefined && was.list === list && was.base === base0 && was.copies === copies && was.cap === cap && was.matrices === matrices && was.slots === slots && was.lists === lists && was.depth === depth) return refresh;
+    if (was === undefined) culledSeen.set(renderObject, { list, base: base0, copies, cap, matrices, slots, lists, depth });
+    else Object.assign(was, { list, base: base0, copies, cap, matrices, slots, lists, depth });
     return RenderObjectRefreshType.FULL;
   };
 }

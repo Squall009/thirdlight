@@ -44,10 +44,13 @@ const LAYOUT = {
 
 function makeHost(initial = 4096): CopyRowsHost {
   const alloc = new RangeAllocator(initial);
+  const copies = new RangeAllocator(initial);
   const u32 = (n: number): StorageBufferAttribute => new StorageBufferAttribute(new Uint32Array(n), 1);
   return {
     alloc: (n) => alloc.alloc(n),
     release: (b, n) => alloc.release(b, n),
+    allocCopies: (n) => copies.alloc(n),
+    releaseCopies: (b, n) => copies.release(b, n),
     matrices: new StorageBufferAttribute(new Float32Array(initial * 16), 4),
     spheres: new StorageBufferAttribute(new Float32Array(initial * 4), 4),
     visible: u32(initial),
@@ -588,14 +591,14 @@ describe('per-draw table WGSL', () => {
     camera.updateMatrixWorld(true);
     occ.update([], camera, undefined, null);
 
-    const kernel = (occ as unknown as { kernel(...a: unknown[]): unknown }).kernel.bind(occ);
-    const early = computeWgsl(kernel('early', null, false, false, true));
+    const kernel = (occ as unknown as { kernel(...a: unknown[]): { node: unknown } }).kernel.bind(occ);
+    const early = computeWgsl(kernel('early', null, false, false, true).node);
     expect(early).toMatch(/min\( \w+, \w+ \)/);
     const storages = (wgsl: string): number => (wgsl.match(/var<storage/g) ?? []).length;
     expect(storages(early)).toBeLessThanOrEqual(8);
 
     const pyramid = { storage: () => new StorageBufferAttribute(new Float32Array(16), 1), generation: 0 };
-    const late = computeWgsl(kernel('late', pyramid, false, false, true, true, true));
+    const late = computeWgsl(kernel('late', pyramid, false, false, true, true, true).node);
     expect(late).toMatch(/min\( \w+, \w+ \)/);
     expect(storages(late)).toBeLessThanOrEqual(8);
 

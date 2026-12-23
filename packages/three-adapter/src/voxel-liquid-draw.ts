@@ -441,6 +441,7 @@ export class VoxelLiquidDraws {
   readonly looks: VoxelFluidLooks;
   private readonly own: boolean;
   private readonly live = new Set<THREE.Mesh>();
+  private readonly seen = new WeakSet<THREE.Material>();
   private readonly offChanged: () => void;
   /** Hidden for a GPU measurement (the `fluids` category): the meshes kept, none drawn, new ones made hidden. */
   private hidden = false;
@@ -450,6 +451,8 @@ export class VoxelLiquidDraws {
     private readonly shadows: boolean,
     private readonly drawn: boolean,
     private readonly find: (cx: number, cy: number, cz: number) => LiquidHolder | undefined,
+    /** Told of a mesh drawing with a material no mesh of this view drew with before: its programs are built ahead of the turn that brings it into view. */
+    private readonly fresh?: (mesh: THREE.Mesh) => void,
   ) {
     this.own = looks === null;
     this.looks = looks ?? new VoxelFluidLooks(null, () => 0x2a5fc0);
@@ -489,6 +492,11 @@ export class VoxelLiquidDraws {
     this.triangles += (mesh.geometry.index?.count ?? 0) / 3;
     this.quads += (mesh.userData['quads'] as number | undefined) ?? 0;
     this.live.add(mesh);
+    if (this.fresh === undefined) return;
+    const materials = mesh.material as THREE.Material[];
+    if (materials.every((m) => this.seen.has(m))) return;
+    for (const m of materials) this.seen.add(m);
+    this.fresh(mesh);
   }
 
   /** A liquid mesh is no longer drawn: its geometry goes (its render objects with it when `whole`, else its draw's tree takes them). */

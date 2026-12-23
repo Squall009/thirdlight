@@ -33,6 +33,7 @@ import { CpuParticleSource, createOutputRenderer, emitsLight, GpuParticleSource,
 import { cpuSystemReasons, GPU_SORT_LIMIT, gpuUnsupportedReason } from './effects-gpu';
 import { EffectsAhead } from './effects-ahead';
 import { GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
+import { EffectPassBuilds } from './effects-passes';
 import { EffectShapes } from './effects-share';
 import { EffectStartBudget } from './effects-start-budget';
 import { decodeTexture } from './material-library';
@@ -204,7 +205,11 @@ interface Playing extends EffectPlayParts {
   finished: boolean;
   /** Waiting for model assets its graphs need (mesh shapes). */
   pending: boolean;
+  /** Its passes' programs are being built (effects-passes.ts): it starts when they are there. */
+  building: boolean;
   hidden: boolean;
+  /** Disposed: nothing more is built for it. */
+  gone?: true;
 }
 
 function paramsKey(p: Readonly<Record<string, unknown>> | null | undefined): string {
@@ -281,6 +286,26 @@ function originOf(rec: Pick<Playing, 'object' | 'offset' | 'position'>, out: THR
   return { position: [pos.x, pos.y, pos.z], rotation: [quat.x, quat.y, quat.z, quat.w], scale: [scl.x, scl.y, scl.z] };
 }
 
+/** A play as it is made: of no object yet, placed at the origin. */
+const playOf = (def: EffectDefLike, params: Playing['overrides'], parts: EffectPlayParts, pending: boolean): Playing => ({
+  ...parts,
+  effectId: def.effectId,
+  def,
+  object: null,
+  offset: new THREE.Vector3(),
+  position: new THREE.Vector3(),
+  handle: 0,
+  entityId: null,
+  component: false,
+  overrides: params,
+  params: paramsKey(params),
+  ...NOT_READ,
+  finished: false,
+  pending,
+  building: false,
+  hidden: false,
+});
+
 export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlayer {
   const scene = options.scene;
   let defs = new Map(options.defs.map((d) => [d.effectId, d]));
@@ -305,6 +330,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
   /** The effects asked to be made ahead (by id and parameters), made again on a new renderer. */
   const warmWanted = new Map<string, { effectId: string; params: Readonly<Record<string, number | readonly number[] | string>> | null }>();
   const ahead = new EffectsAhead();
+  const passBuilds = new EffectPassBuilds();
 
   /** The nodes (and programs) every play's draws share. */
   const shapes = new EffectShapes();
@@ -335,23 +361,9 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     for (const m of needs) void loadModel(m);
     const pending = needs.some((m) => !meshes.has(m));
     const parts = buildEffectPlay(def, params, choice, drawContext(), { ...(options.wind ? { wind: options.wind } : {}), mesh: (id) => meshes.get(id) ?? null, batches });
-    return {
-      ...parts,
-      effectId: def.effectId,
-      def,
-      object: null,
-      offset: new THREE.Vector3(),
-      position: new THREE.Vector3(),
-      handle: 0,
-      entityId: null,
-      component: false,
-      overrides: params,
-      params: paramsKey(params),
-      ...NOT_READ,
-      finished: false,
-      pending,
-      hidden: false,
-    };
+    const rec = playOf(def, params, parts, pending);
+    passBuilds.begin(rec, renderer);
+    return rec;
   }
 
   /** A play of an effect (from the pool when a finished one with the same parameters waits there). */
@@ -421,7 +433,10 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     destroy(rec);
   }
 
-  const destroy = (rec: Playing): void => disposeEffectPlay(rec, renderer);
+  const destroy = (rec: Playing): void => {
+    rec.gone = true;
+    disposeEffectPlay(rec, renderer);
+  };
 
   /** Make a play of an effect ahead and leave it in the pool (see `warm`); false when there is nothing to make. */
   function warmNow(effectId: string, params: Readonly<Record<string, number | readonly number[] | string>> | null): boolean {
@@ -437,7 +452,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       destroy(rec);
       return false;
     }
-    if (rec.gpu !== null) {
+    if (rec.gpu !== null && !rec.building) {
       // Every pass once (the step's, then the sort and gather): three builds a compute pipeline the first time it runs one.
       rec.gpu.resetNow(renderer);
       rec.gpu.sort(renderer, WARM_EYE);
@@ -490,6 +505,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
         rec.pending = shapeModels(rec.def).some((m) => !meshes.has(m));
         if (rec.pending) continue;
       }
+      if (rec.building) continue;
       const matrix = (originMatrices[ready.length] ??= new THREE.Matrix4());
       ready.push({ rec, origin: originOf(rec, matrix), matrix });
     }

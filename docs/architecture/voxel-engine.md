@@ -1262,7 +1262,18 @@ Generated shader text is not stored between visits: measured on the floor GPU, t
 thirds of a build and cannot be skipped, and a fifth of the texts differ from one visit to the next. If the live scene camera still encounters a new colour pipeline, the same three.js cache builds it
 asynchronously. Draws using that pipeline appear once ready, while other draws continue. The adapter counts
 pending pipelines in `lighting.programs` and requests a redraw when each settles. Forced captures, probes and
-shadow maps keep their own draw path. A precompile draws no shadow pass, so held draws' shadow programs (a
+shadow maps keep their own draw path. Live frames build nothing themselves and take no long task
+(`first-draws.ts`): a draw whose program is not there is left out of the frame, what it stands in for (a batch's or a
+merged cell's members, `STAND_INS_KEY`) drawn in its place, and its program built in the background; past
+`FIRST_DRAW_WAIT_MS` the draw builds it. The page's share of such a build, a model file's assembly, an arriving model's
+attachment and an effect's compute passes (`effects-passes.ts`: the play starts once it has them) run in steps after a
+drawn frame, as far as the time to the next one lets them (`build-pacer.ts`); while no frame is drawn nothing waits.
+One build is begun at a time (`precompile-turns.ts`: three keeps one build state a renderer), and one whose material
+changed between two steps begins again under the key it has now; a draw that throws lets its program and render object go,
+so the next frame builds them anew. Model files are parsed and digested in the mesh worker (`model-file-worker.ts`). The
+occlusion pools hold copies and places apart (`pool-places.ts`), and a pool that grows is copied on the GPU, not sent
+again (`storage-growth.ts`). Fog's march and the underwater view are built into the post stack while their gas or liquid
+is in the world and rest, drawing nothing, until a view is in it. A precompile draws no shadow pass, so held draws' shadow programs (a
 world's shadow stand-ins; an arriving instance set's casting draws, one a shadow key: `shadowKeyOf`) are built by a real
 pass of the key light's two shadow maps over them alone into a one-texel stand-in of each map's target
 (`CachedShadowNode.warmCasters`), a group of `WARM_SHADOW_GROUP_DRAWS` stand-ins a held frame, or of

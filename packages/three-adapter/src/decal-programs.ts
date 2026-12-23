@@ -15,13 +15,14 @@
 import type * as THREE from 'three';
 
 import { drawnLive, drawProgram, type DrawArgs } from './node-builds';
+import { STAND_INS_KEY } from './first-draws';
 import type { WarmDraw } from './program-warmer';
 
 /** How long (ms) an object is drawn without its decals while their program is built; past it the draw builds the program itself. */
 export const DECAL_PROGRAM_WAIT_MS = 2_000;
 
-/** Build the program `object` draws its decals with, in the background; `done` once it is built (or given up on). */
-export type DecalProgramRequest = (object: THREE.Object3D, done: () => void) => void;
+/** Build the program `object` draws its decals with, in the background; `done` once it is built or given up on (`true`), or once `object` went first (`false`). */
+export type DecalProgramRequest = (object: THREE.Object3D, done: (tried: boolean) => void) => void;
 
 const DOUBLE_SIDE = 2 satisfies typeof THREE.DoubleSide;
 
@@ -56,24 +57,35 @@ export class DecalPrograms {
     if (until === undefined) {
       this.waits.set(program.key, this.now() + DECAL_PROGRAM_WAIT_MS);
       // Kept as over rather than forgotten: a program the build did not make is then built by the draw, not asked for again.
-      this.request(object, () => void this.waits.set(program.key, 0));
+      this.request(object, (tried) => void (tried ? this.waits.set(program.key, 0) : this.waits.delete(program.key)));
     }
     return true;
   }
 }
 
-/** The held draw that builds `object`'s decal program: nothing is hidden for it, `done` once it is built or `object` left the scene. */
-export function decalWarmDraw(object: THREE.Object3D, done: () => void): WarmDraw {
+/**
+ * The held draw that builds the program `object` is waiting for as it is drawn now: nothing is hidden for it, `done`
+ * once (`true`: it is built, or was given up on; `false`: `object` left the scene first, and what else waits for the
+ * program has to ask for it itself).
+ */
+export function awaitedWarmDraw(kind: 'decals' | 'first-draw', object: THREE.Object3D, done: (tried: boolean) => void): WarmDraw {
+  let told = false;
+  const tell = (tried: boolean): void => {
+    if (told) return;
+    told = true;
+    done(tried);
+  };
   return {
-    kind: 'decals',
+    kind,
     background: true,
     wanted: () => true,
     objects: () => [object],
     hold: () => undefined,
-    release: done,
+    release: () => tell(true),
     alive: () => {
-      if (object.parent !== null) return true;
-      done();
+      // A merged draw is never in the scene: it names what it stands for as long as it is one.
+      if (object.parent !== null || object.userData[STAND_INS_KEY] !== undefined) return true;
+      tell(false);
       return false;
     },
   };

@@ -260,10 +260,10 @@ export const WARM_GROUP_DRAWS = 16;
  * `decals`: an object's program with projected decals, drawn without them meanwhile; `effects`: an effect's particles,
  * before it first plays).
  */
-export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-ground' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'copies-shadow' | 'skinned-batch' | 'decals' | 'effects' | 'rebuild';
+export type WarmKind = 'kit-piece' | 'model' | 'stamped-model' | 'voxel-colour' | 'voxel-ground' | 'voxel-shadow' | 'voxel-depth' | 'cover' | 'far' | 'copies' | 'copies-shadow' | 'skinned-batch' | 'decals' | 'first-draw' | 'effects' | 'rebuild';
 
 /** The kinds a held draw may be, in the order diagnostics list them. */
-export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-ground', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'copies-shadow', 'skinned-batch', 'decals', 'effects', 'rebuild']);
+export const WARM_KINDS: readonly WarmKind[] = Object.freeze(['kit-piece', 'model', 'stamped-model', 'voxel-colour', 'voxel-ground', 'voxel-shadow', 'voxel-depth', 'cover', 'far', 'copies', 'copies-shadow', 'skinned-batch', 'decals', 'first-draw', 'effects', 'rebuild']);
 
 /**
  * The page flag for the same-hour comparison: `?warmSetShadows=off` builds held draws' shadow programs at their first
@@ -445,8 +445,8 @@ export interface ProgramWarmerDeps {
   want(): void;
   /** Ask for precompiles of these objects alone, one a group, before the next present (absent: `want`). */
   wantGroups?(groups: readonly (readonly THREE.Object3D[])[]): void;
-  /** Ask for precompiles of these objects alone, one a group, while frames present (absent: as `wantGroups`). */
-  wantBackground?(groups: readonly (readonly THREE.Object3D[])[], done?: (ok?: boolean) => void): void;
+  /** Ask for precompiles of these objects alone, one a group, while frames present, `first` ahead of those that wait (absent: as `wantGroups`). */
+  wantBackground?(groups: readonly (readonly THREE.Object3D[])[], done?: (ok?: boolean) => void, first?: boolean): void;
   /**
    * Ask for these objects' shadow programs, one group a frame; `presents`: the objects stay hidden while held, so
    * those frames present (absent: shadow programs are built at their first draw).
@@ -653,6 +653,8 @@ export class ProgramWarmer {
     const objects: THREE.Object3D[] = [];
     // Each group's objects with the draw they came from (a group may hold several draws' objects).
     const behind: Owned[] = [];
+    // What is missing from the picture until it is built: ahead of what is only on its way into it.
+    const awaited: Owned[] = [];
     const bgByKey = new Map<string, Owned>();
     // Shown while held (voxel stand-ins: their frames are held), and the hidden sets' casting draws (frames present).
     const shadows: Owned[] = [];
@@ -679,9 +681,9 @@ export class ProgramWarmer {
         this.held.push(d);
         drawn.push(d);
         if (!this.waits.has(d)) this.waits.set(d, []);
-        // Decal programs are keyed by what reaches the object, which its own key does not say.
-        if (d.kind === 'rebuild' || d.kind === 'decals') {
-          for (const o of own) behind.push({ o, d });
+        // A program awaited by a draw is keyed by what reaches the object, which its own key does not say.
+        if (d.kind === 'rebuild' || d.kind === 'decals' || d.kind === 'first-draw') {
+          for (const o of own) (d.kind === 'first-draw' ? awaited : behind).push({ o, d });
           handedCount = own.length;
         } else {
           for (const o of own) {
@@ -822,6 +824,9 @@ export class ProgramWarmer {
     }
     // Colour first, then the sets' shadow groups: the gate builds in this order, so a set whose key comes early shows
     // before the burst's later keys are built.
+    hand(awaited, 1, (g, done) => {
+      for (let i = g.length - 1; i >= 0; i -= 1) this.deps.wantBackground!([g[i]!], (ok) => done(i, ok), true);
+    });
     hand(behind, WARM_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantBackground!([x], (ok) => done(i, ok))), { map: this.bgColourPending });
     hand([...setShadows.values()], WARM_SET_SHADOW_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantShadows!([x], true, (ok) => done(i, ok))), { map: this.shadowPending, built: this.shadowBuilt });
   }

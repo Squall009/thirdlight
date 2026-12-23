@@ -29,7 +29,9 @@
  */
 import type * as THREE from 'three';
 
+import { buildPacerOf } from './build-pacer';
 import { perfMark } from './perf-marks';
+import { resumePreCompile } from './precompile-turns';
 
 /** The mark of a node program built (detail: object, material, ms). */
 export const NODE_BUILD_MARK = 'tl:node-build';
@@ -58,15 +60,26 @@ export function buildKeepFromUrl(search: string): number {
 }
 
 interface RenderObjectLike {
+  dispose?(): void;
   readonly isRenderObject?: boolean;
   readonly object?: { readonly name?: string; readonly material?: unknown } | null;
-  readonly material?: { readonly name?: string; readonly type?: string; readonly isShadowPassMaterial?: boolean } | null;
+  readonly material?: { readonly name?: string; readonly type?: string; readonly isShadowPassMaterial?: boolean; readonly version?: number } | null;
+  /** The material's version when it was last looked at. */
+  version?: number | undefined;
   readonly camera?: object;
   readonly scene?: { readonly overrideMaterial?: unknown } | null;
   readonly passId?: unknown;
-  readonly initialCacheKey?: unknown;
+  /** The pass it is drawn in; `mrt`: what that writes besides its colour. */
+  readonly context?: { readonly mrt?: { readonly outputNodes?: object } | null } | null;
+  initialCacheKey?: unknown;
+  initialNodesCacheKey?: unknown;
+  getDynamicCacheKey?(): unknown;
   /** The key as the object's material, geometry and lights are now. */
   getCacheKey?(): unknown;
+  getMaterialCacheKey?(): unknown;
+  readonly initialGeometryCacheKey?: unknown;
+  getGeometryCacheKey?(): unknown;
+  readonly lightsNode?: unknown;
 }
 
 /** A node program a drawn frame built (not a precompile): its material's name and the pass it was built for. */
@@ -139,8 +152,10 @@ interface BuildStateLike {
 }
 
 interface NodeManagerLike {
+  updateForRender?(ro: RenderObjectLike): void;
   getForRender(ro: RenderObjectLike, yieldFn?: unknown): unknown;
   getForRenderCacheKey?(ro: RenderObjectLike): unknown;
+  getCacheKey?(scene: unknown, lightsNode: unknown): unknown;
   nodeBuilderCache?: Map<unknown, unknown>;
   get(o: object): { nodeBuilderState?: BuildStateLike };
   delete(o: object): unknown;
@@ -166,6 +181,12 @@ type RendererLike = { _nodes?: NodeManagerLike | null; _pipelines?: PipelinesLik
 /** A mark's detail; `ahead`: made by a precompile (three's asynchronous build), not by a frame drawing the object. */
 const detailOf = (ro: RenderObjectLike, ms: number, ahead: boolean): { object: string; material: string; ms: number; ahead?: true } => ({ object: ro.object?.name ?? '', material: ro.material?.name || ro.material?.type || '', ms: Math.round(ms * 100) / 100, ...(ahead ? { ahead: true as const } : {}) });
 
+/** What the key of a program a frame built is made of: which part changed tells a scene's change from an object's. */
+const keyPartsOf = (nodes: NodeManagerLike, ro: RenderObjectLike): { sceneKey?: unknown; materialKey?: unknown } => ({
+  sceneKey: nodes.getCacheKey?.(ro.scene, ro.lightsNode),
+  materialKey: ro.getMaterialCacheKey?.(),
+});
+
 const internalsOf = (renderer: unknown): { nodes: NodeManagerLike; pipelines: PipelinesLike } | null => {
   const r = renderer as RendererLike;
   const nodes = r?._nodes;
@@ -174,6 +195,32 @@ const internalsOf = (renderer: unknown): { nodes: NodeManagerLike; pipelines: Pi
   if (pipelines === null || pipelines === undefined || typeof pipelines._getRenderPipeline !== 'function' || typeof pipelines._releasePipeline !== 'function' || typeof pipelines._releaseProgram !== 'function' || !(pipelines.caches instanceof Map)) return null;
   return { nodes, pipelines };
 };
+
+/** What `ro`'s program is shared by ({@link installProgramKeys}). */
+const programKey = (nodes: NodeManagerLike, ro: RenderObjectLike): unknown => nodes.getForRenderCacheKey?.(ro) ?? ro.initialCacheKey;
+
+/**
+ * Tell a program by the outputs of the pass it is built for as well (once per renderer). Three keys it by the object,
+ * its material and the scene's lights alone, though a build writes the pass's outputs: what a capture without a
+ * velocity output (the reflections' baked cube) built first was then shared with the colour pass, whose pipeline
+ * fails for want of its second output, and the object never drew. Returns whether it was installed.
+ */
+export function installProgramKeys(renderer: unknown): boolean {
+  const nodes = internalsOf(renderer)?.nodes;
+  if (nodes === undefined || keyed.has(nodes)) return false;
+  keyed.add(nodes);
+  const own = nodes.getForRenderCacheKey!.bind(nodes);
+  const outputs = new WeakMap<object, string>();
+  nodes.getForRenderCacheKey = (ro) => {
+    const mrt = ro.context?.mrt;
+    if (mrt?.outputNodes === undefined) return own(ro);
+    let names = outputs.get(mrt);
+    if (names === undefined) outputs.set(mrt, (names = Object.keys(mrt.outputNodes).sort().join()));
+    return `${String(own(ro))}|${names}`;
+  };
+  return true;
+}
+const keyed = new WeakSet<object>();
 
 interface SceneDraw {
   scene: object;
@@ -251,7 +298,8 @@ export function drawProgram(renderer: object, draw: DrawArgs, material: THREE.Ma
   const cache = r._nodes?.nodeBuilderCache;
   if (typeof r._objects?.get !== 'function' || !(cache instanceof Map) || r._currentRenderContext == null) return null;
   const ro = r._objects.get(draw.object, material, draw.scene, draw.camera, draw.lightsNode, r._currentRenderContext, draw.clippingContext ?? null, draw.passId ?? null);
-  return { key: ro.initialCacheKey, built: r._nodes!.get(ro).nodeBuilderState !== undefined || cache.has(ro.initialCacheKey) };
+  const key = programKey(r._nodes!, ro);
+  return { key, built: r._nodes!.get(ro).nodeBuilderState !== undefined || cache.has(key) };
 }
 
 /**
@@ -259,11 +307,95 @@ export function drawProgram(renderer: object, draw: DrawArgs, material: THREE.Ma
  * the key before the build and lets frames by while it builds, and the build reads the material as it goes: a texture
  * landing meanwhile is built in under the key of the material without it, and the next material still waiting for its
  * texture would draw through that program, which reads a texture it has not got (every frame throws). The object
- * itself keeps the build until three finds its material changed, and builds it again.
+ * itself keeps the build until three finds its material changed, and builds it again. A draw asked for its program
+ * before it was drawn (first-draws.ts) is keyed then and built in a later frame: the same holds for it.
  */
-function unshareStaleBuild(cache: Map<unknown, unknown>, ro: RenderObjectLike, state: unknown): void {
-  const key = ro.initialCacheKey;
-  if (cache.get(key) === state && ro.getCacheKey !== undefined && ro.getCacheKey() !== key) cache.delete(key);
+function unshareStaleBuild(nodes: NodeManagerLike, ro: RenderObjectLike, state: unknown): void {
+  const key = programKey(nodes, ro);
+  if (nodes.nodeBuilderCache!.get(key) === state && ro.getCacheKey !== undefined && ro.getCacheKey() !== ro.initialCacheKey) nodes.nodeBuilderCache!.delete(key);
+}
+
+interface PausableLike {
+  _precompilationState?: object | null;
+  _beginPreCompile?(state: object): void;
+  _finishPreCompile?(): void;
+}
+
+const pausable = (r: object): boolean => typeof (r as PausableLike)._beginPreCompile === 'function' && typeof (r as PausableLike)._finishPreCompile === 'function' && (r as PausableLike)._precompilationState != null;
+
+/** Times a program is begun again because its draw's material changed under it (a texture landing, then another). */
+const BUILDS_BEGUN = 4;
+
+/** One user of a build less: at none it goes, as three lets it go. */
+function dropBuild(nodes: NodeManagerLike, key: unknown, state: BuildStateLike): boolean {
+  state.usedTimes -= 1;
+  if (state.usedTimes > 0 || nodes.nodeBuilderCache!.get(key) !== state) return false;
+  nodes.nodeBuilderCache!.delete(key);
+  return true;
+}
+
+/** Key a render object as its material is now, as three does when it makes one. */
+function keyAsNow(ro: RenderObjectLike): void {
+  ro.initialNodesCacheKey = ro.getDynamicCacheKey?.();
+  ro.initialCacheKey = ro.getCacheKey!();
+  ro.version = ro.material?.version;
+}
+
+/**
+ * A program a precompile builds, its steps run in what the drawn frames leave (build-pacer.ts) in place of three's
+ * own pauses: the first one too, which three runs in the task that asked, inside a frame. The renderer's own state is
+ * put back round every wait, as three's pauses do.
+ *
+ * Frames change things meanwhile. A program begun on one look of its material and ended on another is neither's (the
+ * pipeline is refused, or draws what nobody made): it is begun again from the look there is now. A draw let go has
+ * no program at all. Three takes a build that throws for a material at fault and builds a plain one in its place, one
+ * step at a time as well: so every step from then on throws, and it gives up at its first.
+ */
+async function buildPaced(r: object, ro: RenderObjectLike, build: NodeManagerLike['getForRender'], nodes: NodeManagerLike): Promise<unknown> {
+  const pacer = buildPacerOf(r);
+  const p = r as Required<PausableLike>;
+  /** Why this build is of no use any more. */
+  let stale: Error | null = null;
+  // Its own steps' time: what the frames between them take is not the build's.
+  let ms = 0;
+  let from = performance.now();
+  const wait = async (): Promise<void> => {
+    const state = p._precompilationState!;
+    ms += performance.now() - from;
+    p._finishPreCompile();
+    await pacer.turn();
+    await resumePreCompile(r, state);
+    from = performance.now();
+    if (ro.getGeometryCacheKey !== undefined && ro.getGeometryCacheKey() !== ro.initialGeometryCacheKey) stale = new Error('the geometry a program is built ahead for is another now');
+    else if (ro.getCacheKey !== undefined && ro.getCacheKey() !== ro.initialCacheKey) stale = new Error('the material a program is built ahead for is another now');
+  };
+  const step = async (): Promise<void> => {
+    if (stale === null && pacer.stepDone()) await wait();
+    if (stale !== null) throw stale;
+  };
+  await wait();
+  for (let begun = 1; ; begun += 1) {
+    if (stale !== null) {
+      if (begun > BUILDS_BEGUN || ro.getGeometryCacheKey?.() !== ro.initialGeometryCacheKey) throw stale;
+      keyAsNow(ro);
+      stale = null;
+    }
+    let state: unknown;
+    try {
+      state = await build(ro, step);
+    } catch (e) {
+      if (stale === null) throw e;
+      continue;
+    }
+    perfMark(NODE_BUILD_MARK, detailOf(ro, ms + performance.now() - from, true));
+    unshareStaleBuild(nodes, ro, state);
+    // What follows (its buffers, its pipeline) is a step of its own.
+    if (pacer.stepDone()) await wait();
+    if (stale === null) return state;
+    // Right for the look it was built from, and no longer this draw's.
+    dropBuild(nodes, programKey(nodes, ro), state as BuildStateLike);
+    delete nodes.get(ro as object).nodeBuilderState;
+  }
 }
 
 /** Mark the node builds and pipelines a renderer makes from now on (once per renderer). Returns whether it was installed. */
@@ -276,22 +408,39 @@ export function installBuildMarks(renderer: unknown): boolean {
   r.__tlBuildMarks = true;
   const getForRender = nodes.getForRender.bind(nodes);
   nodes.getForRender = (ro: RenderObjectLike, useAsync?: unknown): unknown => {
-    const miss = nodes.get(ro as object).nodeBuilderState === undefined && !nodes.nodeBuilderCache!.has(ro.initialCacheKey);
+    const miss = nodes.get(ro as object).nodeBuilderState === undefined && !nodes.nodeBuilderCache!.has(programKey(nodes, ro));
     if (!miss) return getForRender(ro, useAsync);
     // A precompile builds through three's asynchronous path (it passes a yield); a warm pass marks itself; a drawn
     // frame builds without either.
     const ahead = typeof useAsync === 'function' || aheadDepth > 0;
-    const effectiveYield = typeof useAsync === 'function' && syncPrecompiles.has(renderer as object) ? null : useAsync;
+    const inOne = typeof useAsync === 'function' && syncPrecompiles.has(renderer as object);
+    if (ahead && !inOne && typeof useAsync === 'function' && pausable(r)) return buildPaced(r, ro, getForRender, nodes);
     const t0 = perf.now();
-    const out = getForRender(ro, effectiveYield);
-    perfMark(NODE_BUILD_MARK, detailOf(ro, perf.now() - t0, ahead));
+    const out = getForRender(ro, inOne ? null : useAsync);
+    perfMark(NODE_BUILD_MARK, ahead ? detailOf(ro, perf.now() - t0, true) : { ...detailOf(ro, perf.now() - t0, false), ...keyPartsOf(nodes, ro) });
     const heard = ahead ? undefined : frameBuildListeners.get(renderer as object);
     if (heard !== undefined && heard.size > 0) {
       const b = frameBuildOf(ro);
       for (const fn of heard) fn(b);
     }
-    return out instanceof Promise ? out.then((state: unknown) => (unshareStaleBuild(nodes.nodeBuilderCache!, ro, state), state)) : out;
+    if (out instanceof Promise) return out.then((state: unknown) => (unshareStaleBuild(nodes, ro, state), state));
+    unshareStaleBuild(nodes, ro, out);
+    return out;
   };
+  // What a frame threw at is told with the draw it was at: the error names only three's own steps.
+  const updateForRender = nodes.updateForRender?.bind(nodes);
+  if (updateForRender !== undefined)
+    nodes.updateForRender = (ro: RenderObjectLike): void => {
+      try {
+        updateForRender(ro);
+      } catch (e) {
+        // Nobody draws through that program again: one bad draw costs its frame, not every frame after it.
+        if (nodes.nodeBuilderCache!.get(programKey(nodes, ro)) === nodes.get(ro as object).nodeBuilderState) nodes.nodeBuilderCache!.delete(programKey(nodes, ro));
+        if (e instanceof Error) e.message += ` (at "${ro.object?.name ?? ''}", material "${ro.material?.name ?? ''}")`;
+        ro.dispose?.();
+        throw e;
+      }
+    };
   const getRenderPipeline = pipelines._getRenderPipeline.bind(pipelines);
   pipelines._getRenderPipeline = (ro: RenderObjectLike, ...rest: unknown[]): unknown => {
     const before = pipelines.caches!.size;
@@ -414,13 +563,6 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
       schedule();
     }, Math.max(250, keepMs / 4));
   };
-  const dropBuild = (state: BuildStateLike, key: unknown, object: unknown): void => {
-    state.usedTimes -= 1;
-    if (state.usedTimes <= 0 && nodes.nodeBuilderCache!.get(key) === state) {
-      nodes.nodeBuilderCache!.delete(key);
-      notifyReleased(object);
-    }
-  };
   /** Kept now: within its hold, or by a pin in force. */
   const kept = (h: Held, now: number): boolean => h.until > now || (h.pin !== null && pins.has(h.pin));
 
@@ -493,7 +635,7 @@ export function installBuildReuse(renderer: unknown, keepMs: number = RELEASED_B
         // Used again meanwhile: the users keep it; the hold ends when it would have.
         if (kept(h, now)) continue;
         builds.delete(state);
-        dropBuild(state, h.key, h.object);
+        if (dropBuild(nodes, h.key, state)) notifyReleased(h.object);
       }
       // Pipelines before programs (a pipeline's programs are released after it, as three does).
       for (const [p, h] of heldPipelines) {
@@ -544,6 +686,8 @@ interface PrecompileState {
   item?: { renderContext?: PrecompileState['renderContext'] } | null;
 }
 
+const attachments = (textures: unknown): number | null => (Array.isArray(textures) ? textures.length : null);
+
 /**
  * three's `compileAsync` collects a scene's draws at once but builds them one by one later, each for the render
  * context it was collected in. A target resized meanwhile (the post stack's scene pass follows the canvas and the
@@ -552,6 +696,10 @@ interface PrecompileState {
  * depth while the draw builds (a material reading the scene depth) copies the canvas's depth buffer instead, at
  * the target's size: an invalid copy, and the canvas's buffer remade under the frame being drawn (every later
  * frame fails). Before each draw is built its context is given the target and its textures as they are now.
+ *
+ * A target given another attachment meanwhile (the velocity, with the upscaler) is past that: the program writes the
+ * outputs it was collected with, so its pipeline would be refused and its object never drawn. That compile is given
+ * up on, and what it was for is asked again for the target as it is.
  *
  * Each build ends by binding the target that was current when `compileAsync` was called, not the one current when
  * the build began. A caller that compiles into its own target and puts the renderer's target back at once (the
@@ -604,6 +752,7 @@ export function installPrecompileTargets(renderer: unknown): boolean {
     if (target !== null && context !== null) {
       textures.updateRenderTarget(target, state.activeMipmapLevel ?? 0);
       const now = textures.get(target);
+      if (attachments(context.textures) !== attachments(now.textures)) throw new Error('the target a program is built ahead for has other attachments now');
       context.textures = now.textures;
       context.depthTexture = now.depthTexture;
       context.width = now.width;

@@ -8,12 +8,13 @@
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { Backend, Renderer } from 'three/webgpu';
+import { Backend, MeshBasicNodeMaterial, Renderer } from 'three/webgpu';
 
 import { createAutoBatcher, markBatchable } from './batching';
-import { disposeObjectTree, installBindingRelease, liveRenderers, releaseMrtContexts, releaseNodeAttributes, trackRenderer } from './dispose';
+import { disposeObjectTree, installBindingRelease, installUnbuiltRelease, liveRenderers, releaseMrtContexts, releaseNodeAttributes, trackRenderer } from './dispose';
 import { createMaterialLibrary, type MaterialDefLike } from './material-library';
 import { releaseEmissiveLooks, setEntityLook, SHARED_MATERIAL_KEY } from './node-materials';
+import { programRenderer } from './test-programs';
 
 const disposals = (o: THREE.Object3D): { n: number } => {
   const c = { n: 0 };
@@ -310,5 +311,32 @@ describe('installBindingRelease, over three\'s own Bindings', () => {
     renderer._bindings.getForRender(drawn);
     renderer._bindings.deleteForRender(compiling);
     expect(destroyed).toEqual([buffer]);
+  });
+});
+
+describe('a geometry let go while its draw waits for its program', () => {
+  /** How many programs three's own node builder begins for one mesh whose geometry goes while it is built ahead. */
+  const begun = async (install: boolean): Promise<number> => {
+    let n = 0;
+    const renderer = await programRenderer((r) => {
+      const nodes = (r as unknown as { _nodes: { _createNodeBuilder(...a: unknown[]): unknown } })._nodes;
+      const create = nodes._createNodeBuilder.bind(nodes);
+      nodes._createNodeBuilder = (...a) => ((n += 1), create(...a));
+      if (install) expect(installUnbuiltRelease(r)).toBe(true);
+    });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new MeshBasicNodeMaterial());
+    let gone = false;
+    await renderer.ahead(mesh, async () => {
+      if (!gone) mesh.geometry.dispose();
+      gone = true;
+    });
+    expect(gone).toBe(true);
+    return n;
+  };
+
+  it('has no second program built to list what it never had', async () => {
+    expect(await begun(true)).toBe(1);
+    // Three alone builds one (the failure it fixes, in the pinned release).
+    expect(await begun(false)).toBe(2);
   });
 });

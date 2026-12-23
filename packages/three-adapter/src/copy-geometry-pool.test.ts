@@ -63,10 +63,13 @@ function makeIndexedGeo(
 
 function makeHost(): CopyRowsHost {
   const alloc = new RangeAllocator(256);
+  const copies = new RangeAllocator(256);
   const u32 = (n: number): StorageBufferAttribute => new StorageBufferAttribute(new Uint32Array(n), 1);
   return {
     alloc: (n) => alloc.alloc(n),
     release: (b, n) => alloc.release(b, n),
+    allocCopies: (n) => copies.alloc(n),
+    releaseCopies: (b, n) => copies.release(b, n),
     matrices: new StorageBufferAttribute(new Float32Array(256 * 16), 4),
     spheres: new StorageBufferAttribute(new Float32Array(256 * 4), 4),
     visible: u32(256),

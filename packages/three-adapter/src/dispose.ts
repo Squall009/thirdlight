@@ -54,7 +54,14 @@ interface RenderObjectLike {
   object?: unknown;
   geometry?: { attributes?: Record<string, unknown>; index?: unknown } | null;
   getAttributes?: () => readonly unknown[];
+  _nodeBuilderState?: unknown;
 }
+
+/**
+ * Whether a render object never had a program: it has no buffers of its nodes, and three would build the program to
+ * list them (its attributes are its program's).
+ */
+const neverBuilt = (ro: RenderObjectLike): boolean => ro._nodeBuilderState === null;
 
 const live = new Set<unknown>();
 
@@ -88,7 +95,7 @@ export function releaseNodeAttributes(objects: ReadonlySet<unknown>, renderers: 
     if (set === undefined || attributes === undefined || attributes === null || typeof attributes.delete !== 'function') continue;
     const done = new Set<unknown>();
     for (const ro of set) {
-      if (!objects.has(ro.object) || typeof ro.getAttributes !== 'function') continue;
+      if (!objects.has(ro.object) || typeof ro.getAttributes !== 'function' || neverBuilt(ro)) continue;
       const own = new Set<unknown>(Object.values(ro.geometry?.attributes ?? {}).map(bufferOf));
       if (ro.geometry?.index !== undefined && ro.geometry.index !== null) own.add(ro.geometry.index);
       let list: readonly unknown[];
@@ -292,6 +299,24 @@ export function installBindingRelease(renderer: unknown): boolean {
       return;
     }
     this.delete(renderObject);
+  };
+  return true;
+}
+
+/**
+ * A draw let go before its program was there is let go without one.
+ *
+ * A geometry disposed has three free what its draws' nodes added to it, and a draw still waiting for its program has
+ * the program built there and then to list that: milliseconds in whatever frame lets the piece go, outside any pass,
+ * so without the pass's outputs, and kept as the program of every draw alike: their pipelines are refused and they
+ * are never drawn. Such a draw has nothing to free. Returns whether it was installed.
+ */
+export function installUnbuiltRelease(renderer: unknown): boolean {
+  const g = (renderer as { _geometries?: { deleteNodeAttributes?(ro: RenderObjectLike): void } | null } | null)?._geometries;
+  if (g === undefined || g === null || typeof g.deleteNodeAttributes !== 'function') return false;
+  const release = g.deleteNodeAttributes;
+  g.deleteNodeAttributes = function deleteBuiltNodeAttributes(ro: RenderObjectLike): void {
+    if (!neverBuilt(ro)) release.call(this, ro);
   };
   return true;
 }

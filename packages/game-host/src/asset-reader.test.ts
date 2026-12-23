@@ -79,6 +79,23 @@ describe('verified asset reader', () => {
     expect(reader.bytesAt('content/sha256/unknown')).toBeNull();
   });
 
+  it('checks files off the page where it can, takes the buffer that comes back, and reads again one that was lost', async () => {
+    const bytes = new TextEncoder().encode('a model file');
+    const row = await rowFor('m', 'model', bytes);
+    let reads = 0;
+    let lose = false;
+    const digestFile = async (given: ArrayBuffer): Promise<{ hex: string; bytes: ArrayBuffer } | null> => {
+      const moved = structuredClone(given, { transfer: [given] });
+      return lose ? null : { hex: await hex(new Uint8Array(moved)), bytes: moved };
+    };
+    const make = () => createVerifiedAssetReader([row], { read: async () => ((reads += 1), bytes.slice().buffer), sha256Hex: hex, digestFile });
+    expect(new Uint8Array(await make().bytes('m', 1))).toEqual(bytes);
+    expect(reads).toBe(1);
+    lose = true;
+    expect(new Uint8Array(await make().bytes('m', 1))).toEqual(bytes);
+    expect(reads).toBe(3);
+  });
+
   it('bytes are held by their holders and freed when the last one lets go (read again when asked again)', async () => {
     const b = new TextEncoder().encode('scene file');
     const row = await rowFor('m-1', 'model', b);

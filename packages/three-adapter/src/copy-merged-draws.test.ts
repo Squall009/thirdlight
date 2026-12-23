@@ -55,10 +55,13 @@ function rendererWithFeature(hasFirstInstance: boolean) {
 
 function makeHost(initial = 8192): CopyRowsHost {
   const alloc = new RangeAllocator(initial);
+  const copies = new RangeAllocator(initial);
   const u32 = (n: number): StorageBufferAttribute => new StorageBufferAttribute(new Uint32Array(n), 1);
   return {
     alloc: (n) => alloc.alloc(n),
     release: (b, n) => alloc.release(b, n),
+    allocCopies: (n) => copies.alloc(n),
+    releaseCopies: (b, n) => copies.release(b, n),
     matrices: new StorageBufferAttribute(new Float32Array(initial * 16), 4),
     spheres: new StorageBufferAttribute(new Float32Array(initial * 4), 4),
     visible: u32(initial),

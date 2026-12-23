@@ -33,10 +33,10 @@ export interface EnvironmentFrameHost {
   apply(renderer: EnvironmentRenderer): void;
   keyDirection(): readonly [number, number, number] | undefined;
   fogVolumes(): FogVolumeLike[];
-  /** The view under a fluid's surface (null: no view draws liquid). */
-  underwater?(): UnderwaterStage | null;
-  /** Fog's march (null: no view's density window holds gas). */
-  fogMarch?(): FogMarchStage | null;
+  /** The view under a fluid's surface (null: no view draws liquid; `expected`: nor may come to). */
+  underwater?(expected?: boolean): UnderwaterStage | null;
+  /** Fog's march (null: no view's density window holds gas; `expected`: nor may come to). */
+  fogMarch?(expected?: boolean): FogMarchStage | null;
 }
 
 export class AdapterEnvironment {
@@ -111,7 +111,7 @@ export class AdapterEnvironment {
       const envTextures = textureHolds(this.resources, this.opts.environment?.loadTexture ?? (async () => null));
       const onChange = this.opts.onChange;
       // A sky image that arrives later is drawn by the next frame (a host drawing on demand is told).
-      this.renderer = createEnvironmentRenderer(renderer, this.scene, { loadTexture: (id) => envTextures.get(id, 'environment'), scenePasses: () => host.scenePasses(), underwater: () => host.underwater?.() ?? null, fogMarch: () => host.fogMarch?.() ?? null, ...(onChange !== undefined ? { onChange } : {}) });
+      this.renderer = createEnvironmentRenderer(renderer, this.scene, { loadTexture: (id) => envTextures.get(id, 'environment'), scenePasses: () => host.scenePasses(), underwater: (expected) => host.underwater?.(expected) ?? null, fogMarch: (expected) => host.fogMarch?.(expected) ?? null, ...(onChange !== undefined ? { onChange } : {}) });
       this.holds = envTextures;
       this.renderer.set(this.effective());
       host.created(this.renderer);

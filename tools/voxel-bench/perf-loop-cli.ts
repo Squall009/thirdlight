@@ -2,7 +2,7 @@
  * Unified repeatable multi-route 60 Hz perf-loop harness for exported voxel worlds:
  *
  *   rebuild --manifest FILE --out DIR
- *       Bundles `js/main.js`, `js/sim-worker.js`, and `js/voxel-worker.js` (plus `.map`)
+ *       Bundles `js/main.js`, `js/sim-worker.js`, `js/voxel-worker.js` and `js/mesh-worker.js` (plus `.map`)
  *       from the current working tree using `@thirdlight/exporter`'s official bundler.
  *
  *   run --dir DIR [--out-dir DIR] [--routes LIST] [--quality low] [--cap 60]
@@ -233,6 +233,7 @@ async function rebuild(): Promise<void> {
   const mainEntry = join(repo, 'packages', 'exporter', 'src', 'export-bootstrap.ts');
   const simEntry = join(repo, 'packages', 'exporter', 'src', 'export-sim-worker.ts');
   const voxelEntry = join(repo, 'packages', 'exporter', 'src', 'export-voxel-worker.ts');
+  const viewEntry = join(repo, 'packages', 'exporter', 'src', 'export-mesh-worker.ts');
 
   const main = await buildM3Bundle({ bootstrapEntry: mainEntry, closure: { moduleIds } });
   if (!main.ok) throw new Error(`main.js build failed: ${main.message}`);
@@ -240,6 +241,8 @@ async function rebuild(): Promise<void> {
   if (!sim.ok) throw new Error(`sim-worker.js build failed: ${sim.message}`);
   const voxel = await buildSimWorkerBundle(voxelEntry, undefined, { name: 'js/voxel-worker.js' });
   if (!voxel.ok) throw new Error(`voxel-worker.js build failed: ${voxel.message}`);
+  const view = await buildSimWorkerBundle(viewEntry, undefined, { name: 'js/mesh-worker.js' });
+  if (!view.ok) throw new Error(`mesh-worker.js build failed: ${view.message}`);
 
   const files: Array<readonly [string, Uint8Array]> = [
     ['main.js', main.bytes],
@@ -248,9 +251,11 @@ async function rebuild(): Promise<void> {
     ['sim-worker.js.map', sim.map],
     ['voxel-worker.js', voxel.bytes],
     ['voxel-worker.js.map', voxel.map],
+    ['mesh-worker.js', view.bytes],
+    ['mesh-worker.js.map', view.map],
   ];
   for (const [name, bytes] of files) atomicWrite(join(outDir, name), bytes);
-  say(`rebuilt 6 files into ${outDir} in ${((Date.now() - t0) / 1000).toFixed(2)}s`);
+  say(`rebuilt ${files.length} files into ${outDir} in ${((Date.now() - t0) / 1000).toFixed(2)}s`);
   for (const [name, bytes] of files) say(`  ${name}: ${(bytes.length / 1024).toFixed(1)} KiB`);
 }
 

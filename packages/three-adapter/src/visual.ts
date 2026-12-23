@@ -42,6 +42,7 @@ import { applyModelOccluders } from './occluders';
 import { markFileDecals } from './mesh-decals';
 import { disposeObjectTree } from './dispose';
 import { objectResidentBytes, type ObjectResidentBytes } from './resource-bytes';
+import type { ClipFacts } from './model-clips';
 import { shareRigSkeleton } from './model-parts';
 
 /**
@@ -146,9 +147,12 @@ const REASON_TO_CODE: Readonly<Record<VisualLoadFailureReason, AdapterErrorCode>
 export interface GlbLoaderPort {
   load(
     bytes: Uint8Array,
-    options: { readonly signal: AbortSignal; readonly descriptor: AssetVersionDescriptor; readonly images?: ExtractedImages },
+    options: { readonly signal: AbortSignal; readonly descriptor: AssetVersionDescriptor; readonly images?: ExtractedImages; readonly turn?: LoadTurn },
   ): Promise<LoadedGlb>;
 }
+
+/** Resolves when the page has room for the load's next step (a mesh or a material made); a load without one does all at once. */
+export type LoadTurn = () => Promise<void>;
 
 /**
  * The images of a model file that were extracted into texture assets: the
@@ -173,6 +177,8 @@ export interface LoadedGlb {
   /** The single internal hierarchy, preserved verbatim (never flattened). */
   readonly root: THREE.Object3D;
   readonly animations: readonly THREE.AnimationClip[];
+  /** What `animations` hold, where the loader checked their key times itself (asking a clip for its tracks may make them). */
+  readonly clipFacts?: readonly ClipFacts[];
   /** A fresh instance of `root` (shared geometry/material/texture allowed). */
   createInstance(): THREE.Object3D;
   /** A file with bones and no skinned mesh: its skins (or bare skeleton) as read from the bytes. */
@@ -202,6 +208,8 @@ export interface PrepareVisualOptions {
   readonly loader: GlbLoaderPort;
   /** The file's extracted images (absent: none). */
   readonly images?: ExtractedImages;
+  /** When the load's steps may run (absent: at once). */
+  readonly turn?: LoadTurn;
 }
 
 /** Lifecycle of one load handle. */
@@ -457,7 +465,7 @@ function timesOf(track: unknown): ArrayLike<number> | null {
 }
 
 /** Validate the clips of one loaded GLB (bounded; first failure only). */
-function validateClips(animations: readonly THREE.AnimationClip[]): AdapterError | null {
+function validateClips(animations: readonly THREE.AnimationClip[], facts?: readonly ClipFacts[]): AdapterError | null {
   if (!Array.isArray(animations)) {
     return adapterError('asset_corrupt', 'the loader result carries no animation clip list');
   }
@@ -467,16 +475,24 @@ function validateClips(animations: readonly THREE.AnimationClip[]): AdapterError
   let totalTimes = 0;
   for (const [index, clip] of animations.entries()) {
     const clipLike = clip as Partial<THREE.AnimationClip> | undefined;
-    if (typeof clipLike !== 'object' || clipLike === null || !Array.isArray(clipLike.tracks)) {
+    const known = facts?.[index];
+    if (typeof clipLike !== 'object' || clipLike === null || (known === undefined && !Array.isArray(clipLike.tracks))) {
       return adapterError('asset_clip_invalid', `clip ${index} has no track list`);
     }
     if (typeof clipLike.duration !== 'number' || !Number.isFinite(clipLike.duration) || clipLike.duration < 0) {
       return adapterError('asset_clip_invalid', `clip ${index} has a non-finite duration`);
     }
-    if (clipLike.tracks.length > CLIP_TRACK_LIMIT) {
-      return adapterError('asset_clip_invalid', `clip ${index} carries ${clipLike.tracks.length} tracks (max ${CLIP_TRACK_LIMIT})`);
+    const count = known?.tracks ?? clipLike.tracks!.length;
+    if (count > CLIP_TRACK_LIMIT) {
+      return adapterError('asset_clip_invalid', `clip ${index} carries ${count} tracks (max ${CLIP_TRACK_LIMIT})`);
     }
-    for (const track of clipLike.tracks) {
+    if (known !== undefined) {
+      if (known.longest > CLIP_TRACK_TIMES_LIMIT) return adapterError('asset_clip_invalid', `clip ${index} carries a track with ${known.longest} key times`);
+      totalTimes += known.keyTimes;
+      if (totalTimes > CLIP_TOTAL_TIMES_LIMIT) return adapterError('asset_clip_invalid', 'the loaded model carries too many animation key times');
+      continue;
+    }
+    for (const track of clipLike.tracks!) {
       const times = timesOf(track);
       if (times === null) {
         return adapterError('asset_clip_invalid', `clip ${index} carries a track without a time array`);
@@ -501,12 +517,12 @@ function validateClips(animations: readonly THREE.AnimationClip[]): AdapterError
   return null;
 }
 
-function clipInfos(animations: readonly THREE.AnimationClip[]): readonly VisualClipInfo[] {
+function clipInfos(animations: readonly THREE.AnimationClip[], facts?: readonly ClipFacts[]): readonly VisualClipInfo[] {
   return animations.map((clip, index) => ({
     index,
     name: typeof clip.name === 'string' ? clip.name.slice(0, 128) : '',
     durationSeconds: clip.duration,
-    trackCount: clip.tracks.length,
+    trackCount: facts?.[index]?.tracks ?? clip.tracks.length,
   }));
 }
 
@@ -815,7 +831,7 @@ function createResource(descriptor: AssetVersionDescriptor, loaded: LoadedGlb, l
   ledger.allocate('listener', declared.listener);
   ledger.allocate('objectUrl', declared.objectUrl);
 
-  const clipInfo = clipInfos(loaded.animations);
+  const clipInfo = clipInfos(loaded.animations, loaded.clipFacts);
   let disposed = false;
   let sharedReleased = false;
   let liveInstances = 0;
@@ -1073,7 +1089,7 @@ function startVisualLoad(source: AssetByteSource, options: PrepareVisualOptions,
     // --- step 2: the injected loader port ------------------------------------
     let loaded: LoadedGlb;
     try {
-      loaded = await loader.load(bytes, { signal: abort.signal, descriptor, ...(options.images !== undefined ? { images: options.images } : {}) });
+      loaded = await loader.load(bytes, { signal: abort.signal, descriptor, ...(options.images !== undefined ? { images: options.images } : {}), ...(options.turn !== undefined ? { turn: options.turn } : {}) });
     } catch (e) {
       if (isAbort(e) || abort.signal.aborted) {
         state = cancelReason === 'stale' ? 'stale' : 'cancelled';
@@ -1123,7 +1139,7 @@ function validateLoaded(loaded: LoadedGlb | null | undefined): AdapterError | nu
   if (typeof loaded.createInstance !== 'function' || typeof loaded.dispose !== 'function') {
     return adapterError('asset_corrupt', 'the loader port result is missing createInstance()/dispose()');
   }
-  return validateClips(loaded.animations);
+  return validateClips(loaded.animations, loaded.clipFacts);
 }
 
 function disposeQuietly(loaded: LoadedGlb): void {

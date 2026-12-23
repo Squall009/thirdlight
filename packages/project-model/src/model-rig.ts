@@ -304,8 +304,11 @@ export interface ModelSkinBones {
 export function readModelSkins(bytes: Uint8Array): { ok: true; skins: ModelSkinBones[]; fromNodes: boolean } | { ok: false; message: string } {
   const chunks = readGlb(bytes);
   if (typeof chunks === 'string') return { ok: false, message: chunks };
-  const json = chunks.json;
-  const bin = chunks.bin === null ? null : new DataView(chunks.bin.buffer, chunks.bin.byteOffset, chunks.bin.byteLength);
+  return readSkinsOf(chunks.json, chunks.bin === null ? null : new DataView(chunks.bin.buffer, chunks.bin.byteOffset, chunks.bin.byteLength));
+}
+
+/** {@link readModelSkins} of a container already read. */
+export function readSkinsOf(json: Json, bin: DataView | null): ReturnType<typeof readModelSkins> {
   const nodesDef = Array.isArray(json['nodes']) ? (json['nodes'] as unknown[]) : [];
   const names = loaderNodeNames(json);
   const nameOf = (i: number): string => {

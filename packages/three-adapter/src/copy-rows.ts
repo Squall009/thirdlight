@@ -32,7 +32,7 @@ import { ReadbackBuffer, StorageBufferAttribute, type WebGPURenderer } from 'thr
 import type { CulledCopies, CulledDepth } from './attribute-instancing';
 import { readbackOwner } from './frame-parts';
 import { COPY_LEVEL_FADE_S, COPY_ROW_FLOATS, COPY_STATE_LEVELS, copyFadeStep, type CopyDrawEnd } from './copy-rows-rule';
-import { copySelectKernels, NO_OUTPUT, SELECT_COVER, SELECT_DISPATCH_ROW, SELECT_THINS, SELECT_CULLS, SELECT_WORKGROUP, SELECTION_F32, SELECTION_U32, type SelectTableLayout } from './copy-rows-select';
+import { copySelectKernels, NO_OUTPUT, SELECT_COVER, SELECT_DISPATCH_ROW, SELECT_THINS, SELECT_CULLS, SELECT_WORKGROUP, SELECTION_F32, SELECTION_U32, type SelectKernels, type SelectTableLayout } from './copy-rows-select';
 import type { CoverThinning } from './cover-placement';
 import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
@@ -175,8 +175,9 @@ type Selections = { readonly group: number; readonly levels: (Output | null)[]; 
 /** A set's entry. */
 interface CopySet {
   readonly src: CopyRowsSource;
-  /** Its copies' first place, and its places (copies × groups, for the state). */
+  /** Its copies' first place, its state's, and the places its state takes (copies × groups). */
   copies: number;
+  state: number;
   readonly places: number;
   copied: number;
   /** Its own outputs (none when it draws through a share). */
@@ -214,8 +215,9 @@ interface ShareEntry {
   readonly members: Set<CopySet>;
   /** Copies its lists and places hold (its members' summed at least). */
   capacity: number;
-  /** Its places' first (-1: none now). */
-  places: number;
+  /** Its copies' first place, and its state's (-1: none now). */
+  copies: number;
+  state: number;
   /** The frame its lists were last listed in. */
   listedIn: number;
 }
@@ -324,8 +326,16 @@ export function tallyCopyCounts(outputs: ReadonlyArray<{ readonly key: string; r
 
 /** The pools and the allocator the table lends its copy sets. */
 export interface CopyRowsHost {
-  /** A range of `n` places (-1: the pools cannot grow to it within the device's binding limit). */
+  /**
+   * A range of `n` places of lists and state: a few bytes each, and many (a list holds every copy of its set, and a
+   * set has a list a level); -1: the pools cannot grow to it within the device's binding limit.
+   */
   alloc(n: number): number;
+  /** A range of `n` copies (their floats and spheres: most of the pools' bytes, so only what is stored takes one); -1 as above. */
+  allocCopies(n: number): number;
+  releaseCopies(base: number, n: number): void;
+  /** Room made at once for what is about to be asked. */
+  reserve?(copies: number, places: number): void;
   /** A set's places were refused (`places` in all): it is not drawn while they do not fit. */
   refused?(src: CopyRowsSource, places: number): void;
   /** A set's level group has more levels (`levels`) than a copy's state holds: only its first ones are drawn. */
@@ -425,12 +435,11 @@ export class CopyRowsTable {
   private floats: StorageBufferAttribute;
   private tally: StorageBufferAttribute;
   private counts: StorageBufferAttribute;
-  /** Their generation: a kernel is built again when a buffer is made anew. */
+  /** Their generation: a pick runs again when a buffer is made anew. */
   private generation = 0;
-  private kernels: { select: N; outputs: N; rows: N } | null = null;
-  private readonly kernelIds = { gen: -1, tableGen: -1, mat: -1, slots: -1, vis: -1, sph: -1 };
-  /** The passes' uniforms (made with each build of the passes, set every run). */
-  private uniforms = selectUniforms();
+  private kernels: SelectKernels | null = null;
+  /** The passes' uniforms (set every run). */
+  private readonly uniforms = selectUniforms();
   /**
    * The selection data's places, each set's (and each list's counts slot) kept for its life and used again once let
    * go: chunks (pairs of u32), lists' slots, the sets' headers (from a first, empty one), their parameters.
@@ -498,7 +507,7 @@ export class CopyRowsTable {
     const share = src.share ?? null;
     const entry = share === null ? null : this.shareOf(share);
     const own = entry === null ? this.makeOutputs(src.groups, src.meshes, src.count, src.cover !== undefined, src.world, false) : null;
-    const set: CopySet = { src, copies: -1, places: src.count * groups, copied: Number.NaN, outputs: own?.outputs ?? [], selections: entry?.selections ?? own!.selections, listed: false, asked: Asked.Gone, refused: false, share: entry, shareAt: -1, composed: Number.NaN, composedWorld: new Float64Array(16), chunkAt: -1, headAt: -1, headN: 0, floatAt: -1, floatN: 0, active: false, chunksWrittenHeadAt: -1 };
+    const set: CopySet = { src, copies: -1, state: -1, places: src.count * groups, copied: Number.NaN, outputs: own?.outputs ?? [], selections: entry?.selections ?? own!.selections, listed: false, asked: Asked.Gone, refused: false, share: entry, shareAt: -1, composed: Number.NaN, composedWorld: new Float64Array(16), chunkAt: -1, headAt: -1, headN: 0, floatAt: -1, floatN: 0, active: false, chunksWrittenHeadAt: -1 };
     if (entry !== null) this.join(entry, set);
     this.sets.set(src, set);
     this.held.drop();
@@ -655,7 +664,7 @@ export class CopyRowsTable {
     let e = this.shares.get(share);
     if (e === undefined) {
       const made = this.makeOutputs(share.groups, share.meshes, 0, false, share.world, true);
-      e = { share, outputs: made.outputs, selections: made.selections, slots: new ShareSlots(), members: new Set(), capacity: 0, places: -1, listedIn: -1 };
+      e = { share, outputs: made.outputs, selections: made.selections, slots: new ShareSlots(), members: new Set(), capacity: 0, copies: -1, state: -1, listedIn: -1 };
       this.shares.set(share, e);
     }
     return e;
@@ -697,10 +706,34 @@ export class CopyRowsTable {
     this.shares.delete(e.share);
   }
 
+  /**
+   * Room for every set without places, asked for before the first of them is placed: a world's sets come many at a
+   * time, and pools that doubled on the way to them would be made and uploaded over and over in the frames they come.
+   */
+  private reservePlaces(): void {
+    let copies = 0;
+    let places = 0;
+    const lists = (outputs: readonly Output[]): void => {
+      for (const o of outputs) if (o.base < 0) places += o.cap;
+    };
+    for (const set of this.sets.values()) {
+      if (set.copies >= 0 || set.refused) continue;
+      copies += set.src.count;
+      places += set.places;
+      if (set.share === null) lists(set.outputs);
+    }
+    for (const e of this.shares.values()) {
+      if (e.copies >= 0) continue;
+      copies += e.capacity;
+      places += e.capacity * e.selections.length;
+      lists(e.outputs);
+    }
+    if (copies > 0 || places > 0) this.host.reserve?.(copies, places);
+  }
+
   /** The share's places and lists given back (made again when one of its sets is next placed). */
   private unplaceShare(e: ShareEntry): void {
-    if (e.places >= 0) this.host.release(e.places, e.capacity * e.selections.length);
-    e.places = -1;
+    givePlaces(this.host, e, e.capacity, e.capacity * e.selections.length);
     for (const o of e.outputs) {
       for (const r of o.rows) {
         r.copies = -1;
@@ -714,8 +747,8 @@ export class CopyRowsTable {
   /** A set's copies in its share's places zeroed (drawn as nothing by a draw of every place, a cached static shadow map's). */
   private clearComposed(set: CopySet): void {
     const e = set.share;
-    if (e === null || e.places < 0 || Number.isNaN(set.composed)) return;
-    const from = (e.places + set.shareAt) * COPY_ROW_FLOATS;
+    if (e === null || e.copies < 0 || Number.isNaN(set.composed)) return;
+    const from = (e.copies + set.shareAt) * COPY_ROW_FLOATS;
     const to = from + set.src.count * COPY_ROW_FLOATS;
     (this.host.matrices.array as Float32Array).fill(0, from, to);
     this.host.dirtyMatrices(from, to);
@@ -789,6 +822,7 @@ export class CopyRowsTable {
   private listAnew(rows: unknown[], firstPass: (o: THREE.Object3D) => boolean, extraStaticRows?: CopyRow[]): void {
     const { held } = this;
     held.begin(rows.length);
+    this.reservePlaces();
     this.rowsSig = 0;
     this.frameSets.length = 0;
     this.frameOutputs.length = 0;
@@ -815,7 +849,7 @@ export class CopyRowsTable {
         set.listed = false;
         if (set.asked === Asked.Static && this.place(set)) {
           held.staticSets.push(set);
-          const copies = set.share !== null ? set.share.places : set.copies;
+          const copies = set.share !== null ? set.share.copies : set.copies;
           for (const o of set.share?.outputs ?? set.outputs) {
             for (const r of o.rows) {
               if (this.mergedPath === 'first-instance' && windLayoutChanged(r)) relocateCopyRowLease(this.geometryPools, this.drawTable, r);
@@ -839,7 +873,7 @@ export class CopyRowsTable {
       const e = set.share;
       if (e !== null && e.listedIn === held.listings) continue;
       if (e !== null) e.listedIn = held.listings;
-      const copies = e !== null ? e.places : set.copies;
+      const copies = e !== null ? e.copies : set.copies;
       for (const o of e?.outputs ?? set.outputs) {
         if (o.slot < 0) o.slot = this.outPlaces.alloc(1);
         o.index = o.slot;
@@ -874,22 +908,17 @@ export class CopyRowsTable {
     const h = this.host;
     let placedNew = set.refused;
     if (set.copies < 0) {
-      const at = h.alloc(set.places);
-      if (at < 0) return this.refuse(set);
-      set.copies = at;
-      h.zeroVisible(set.copies, set.copies + set.places);
+      if (!takePlaces(this.host, set, set.src.count, set.places)) return this.refuse(set);
       set.copied = Number.NaN;
       placedNew = true;
     }
     const e = set.share;
-    if (e !== null && e.places < 0) {
-      const at = h.alloc(e.capacity * e.selections.length);
-      if (at < 0) {
+    if (e !== null && e.copies < 0) {
+      if (!takePlaces(this.host, e, e.capacity, e.capacity * e.selections.length)) {
         this.unplace(set);
         return this.refuse(set);
       }
-      e.places = at;
-      h.zeroVisible(at, at + e.capacity * e.selections.length);
+      const at = e.copies;
       // Slots no set holds draw as nothing where every place is drawn (a cached static shadow map).
       (h.matrices.array as Float32Array).fill(0, at * COPY_ROW_FLOATS, (at + e.capacity) * COPY_ROW_FLOATS);
       h.dirtyMatrices(at * COPY_ROW_FLOATS, (at + e.capacity) * COPY_ROW_FLOATS);
@@ -909,11 +938,11 @@ export class CopyRowsTable {
     }
     set.refused = false;
     if (!placedNew) return true;
-    const copies = e !== null ? e.places : set.copies;
+    const copies = e !== null ? e.copies : set.copies;
     const sels = set.selections;
     for (let i = 0; i < sels.length; i += 1) {
       const sel = sels[i]!;
-      const stateAt = e !== null ? e.places + i * e.capacity : set.copies + i * set.src.count;
+      const stateAt = e !== null ? e.state + i * e.capacity : set.state + i * set.src.count;
       const levels = sel.levels;
       for (let k = 0; k < levels.length; k += 1) {
         const out = levels[k];
@@ -958,19 +987,15 @@ export class CopyRowsTable {
     return out;
   }
 
-  /** The pools grew (made anew): every set's copies are written again, every list starts fresh. */
-  regrown(): void {
+  /**
+   * The pools of lists and state grew: made anew and zeroed, every list starts fresh; `kept`: what they held came with
+   * them. The copies the pools hold are kept as they grow, so none is written again.
+   */
+  regrown(kept = false): void {
     this.held.drop();
-    for (const set of this.sets.values()) {
-      set.copied = Number.NaN;
-      for (const o of set.outputs) for (const r of o.rows) r.fresh = true;
-      if (set.copies >= 0) this.host.zeroVisible(set.copies, set.copies + set.places);
-    }
-    for (const e of this.shares.values()) {
-      for (const o of e.outputs) for (const r of o.rows) r.fresh = true;
-      if (e.places >= 0) this.host.zeroVisible(e.places, e.places + e.capacity * e.selections.length);
-      for (const m of e.members) m.composed = Number.NaN;
-    }
+    if (kept) return;
+    for (const set of this.sets.values()) for (const o of set.outputs) for (const r of o.rows) r.fresh = true;
+    for (const e of this.shares.values()) for (const o of e.outputs) for (const r of o.rows) r.fresh = true;
   }
 
   /** Write the listed sets' copies where they changed (after any growth of the pools this frame). */
@@ -991,13 +1016,13 @@ export class CopyRowsTable {
   /** A shared set's copies composed with its world into its share's places, when they, its world or the places changed. */
   private writeComposed(set: CopySet): void {
     const e = set.share;
-    if (e === null || e.places < 0) return;
+    if (e === null || e.copies < 0) return;
     const w = set.src.world.elements;
     let same = set.composed === set.src.copiesVersion;
     for (let k = 0; k < 16 && same; k += 1) if (set.composedWorld[k] !== w[k]) same = false;
     if (same) return;
     const m = this.host.matrices.array as Float32Array;
-    const to = e.places + set.shareAt;
+    const to = e.copies + set.shareAt;
     // A world no longer rigid with one scale draws nothing here until its set is taken again without the share.
     if (!writeComposedCopies(m, set.copies, set.src.count, set.src.world, e.share.world, m, to, set.shareAt)) m.fill(0, to * COPY_ROW_FLOATS, (to + set.src.count) * COPY_ROW_FLOATS);
     this.host.dirtyMatrices(to * COPY_ROW_FLOATS, (to + set.src.count) * COPY_ROW_FLOATS);
@@ -1007,11 +1032,8 @@ export class CopyRowsTable {
   }
 
   private unplace(set: CopySet): void {
-    if (set.copies >= 0) {
-      this.host.release(set.copies, set.places);
-      this.held.drop();
-    }
-    set.copies = -1;
+    if (set.copies >= 0) this.held.drop();
+    givePlaces(this.host, set, set.src.count, set.places);
     // Its copies in its share's places go with its own (it is not drawn until placed again).
     this.clearComposed(set);
     for (const o of set.outputs) {
@@ -1089,27 +1111,9 @@ export class CopyRowsTable {
     this.onChange?.();
     this.ensureCounters(this.outPlaces.size * 2);
     const h = this.host;
-    const kids = this.kernelIds;
-    if (
-      this.kernels === null ||
-      kids.gen !== this.generation ||
-      kids.tableGen !== tableGeneration ||
-      kids.mat !== h.matrices.id ||
-      kids.slots !== h.slots.id ||
-      kids.vis !== h.visible.id ||
-      kids.sph !== h.spheres.id
-    ) {
-      disposeCopyKernels(this.kernels);
-      this.kernels = null;
-      this.uniforms = selectUniforms();
-      this.kernels = copySelectKernels({ matrices: h.matrices, spheres: h.spheres, visible: h.visible, slots: h.slots, data: this.data, floats: this.floats, tally: this.tally, counts: this.counts, table: buffers.table, args: buffers.args }, this.uniforms, this.layout);
-      kids.gen = this.generation;
-      kids.tableGen = tableGeneration;
-      kids.mat = h.matrices.id;
-      kids.slots = h.slots.id;
-      kids.vis = h.visible.id;
-      kids.sph = h.spheres.id;
-    }
+    const bound = { matrices: h.matrices, spheres: h.spheres, visible: h.visible, slots: h.slots, data: this.data, floats: this.floats, tally: this.tally, counts: this.counts, table: buffers.table, args: buffers.args };
+    this.kernels ??= copySelectKernels(bound, this.uniforms, this.layout);
+    this.kernels.bind(bound);
     const u = this.uniforms;
     u.eye.value.set(view.eye[0]!, view.eye[1]!, view.eye[2]!);
     const planes = view.planes;
@@ -1190,7 +1194,7 @@ export class CopyRowsTable {
         if (d[h] !== v) { d[h] = v; spans.mark(h); }
         v = set.src.count;
         if (d[h + 1] !== v) { d[h + 1] = v; spans.mark(h + 1); }
-        v = set.copies + g * set.src.count;
+        v = set.state + g * set.src.count;
         if (d[h + 2] !== v) { d[h + 2] = v; spans.mark(h + 2); }
         v = selLevels.length;
         if (d[h + 3] !== v) { d[h + 3] = v; spans.mark(h + 3); }
@@ -1204,9 +1208,9 @@ export class CopyRowsTable {
         v = byBlock === null ? NO_OUTPUT : bi + g;
         if (d[h + 9] !== v) { d[h + 9] = v; spans.mark(h + 9); }
         // Its copies in its share's lists: their spheres and state written again in the share's places, their slots past its range's start.
-        v = e === null ? NO_OUTPUT : e.places + set.shareAt;
+        v = e === null ? NO_OUTPUT : e.copies + set.shareAt;
         if (d[h + 10] !== v) { d[h + 10] = v; spans.mark(h + 10); }
-        v = e === null ? NO_OUTPUT : e.places + g * e.capacity + set.shareAt;
+        v = e === null ? NO_OUTPUT : e.state + g * e.capacity + set.shareAt;
         if (d[h + 11] !== v) { d[h + 11] = v; spans.mark(h + 11); }
         v = e === null ? 0 : set.shareAt;
         if (d[h + 12] !== v) { d[h + 12] = v; spans.mark(h + 12); }
@@ -1534,9 +1538,29 @@ export class CopyRowsTable {
   }
 }
 
-function disposeCopyKernels(k: { select: N; outputs: N; rows: N } | null): void {
+function disposeCopyKernels(k: SelectKernels | null): void {
   if (k === null) return;
   for (const n of [k.select, k.outputs, k.rows]) (n as { dispose?: () => void }).dispose?.();
+}
+
+/** The copies and the state of a set or a share given back. */
+function givePlaces(host: CopyRowsHost, of: { copies: number; state: number }, copies: number, places: number): void {
+  if (of.copies >= 0) host.releaseCopies(of.copies, copies);
+  if (of.state >= 0) host.release(of.state, places);
+  of.copies = -1;
+  of.state = -1;
+}
+
+/** Both taken; false: they do not fit. */
+function takePlaces(host: CopyRowsHost, of: { copies: number; state: number }, copies: number, places: number): boolean {
+  of.copies = host.allocCopies(copies);
+  of.state = of.copies < 0 ? -1 : host.alloc(places);
+  if (of.state < 0) {
+    givePlaces(host, of, copies, places);
+    return false;
+  }
+  host.zeroVisible(of.state, of.state + places);
+  return true;
 }
 
 function writeSetCopies(host: CopyRowsHost, set: CopySet, m: Float32Array): boolean {

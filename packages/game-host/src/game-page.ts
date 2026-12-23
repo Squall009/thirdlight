@@ -34,7 +34,7 @@ import { pageFlagOn, sha256HexAsync, type SystemFamilies } from '@thirdlight/sha
 import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PadStyle, type ModelColliderTable, type SaveSchema, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, voxelCoverTable, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
 import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
-import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
+import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, createModelFileReader, type ModelFileReader, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { coverTintOffFromUrl, CoverTintsHeld, type CoverTint, type CoverTintHost, drawnLevelsOf, farSolidAt, fineBricksFromUrl, propCellsFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
 
@@ -649,7 +649,7 @@ function voxelKitsOf(manifest: GamePageManifest): VoxelKitRecordLike[] {
  * texture assets its images were extracted into), the page's GLB loader and its texture loader (a kit sheet streams
  * like a model's texture).
  */
-function pageVoxelKitsOf(manifest: GamePageManifest, reader: VerifiedAssetReader, catalog: RuntimeCatalog, decoderBase: string, texture: VoxelKitTextures): PageVoxelKits {
+function pageVoxelKitsOf(manifest: GamePageManifest, reader: VerifiedAssetReader, catalog: RuntimeCatalog, loader: PageVoxelKits['loader'], texture: VoxelKitTextures): PageVoxelKits {
   return {
     records: voxelKitsOf(manifest),
     seed: voxelPieceSeedOf(manifest.settings),
@@ -659,7 +659,7 @@ function pageVoxelKitsOf(manifest: GamePageManifest, reader: VerifiedAssetReader
       const textures = row['textures'] as Record<string, string> | undefined;
       return { bytes: new Uint8Array(await reader.bytes(row.assetId, row.version)), version: row.version, ...(textures !== undefined ? { textures } : {}) };
     },
-    loader: () => createGltfLoaderPort({ decoderBase }),
+    loader,
     texture,
     materials: (manifest.materials ?? []) as readonly VoxelKitMaterialLike[],
   };
@@ -1142,6 +1142,12 @@ function timedScenePreloader(read: Parameters<typeof createScenePreloader>[0]['r
   });
 }
 
+/** The page's one model file reader (the kits', the scene's and the effects' models), which digests files too: off the frame where the view's worker runs. */
+function pageModelLoader(o: GamePageOptions): { readonly files: ModelFileReader; loader(): GlbLoaderPort } {
+  const files = createModelFileReader(o.meshWorkerUrl !== undefined ? () => createBrowserMeshWorker(o.meshWorkerUrl!, 'thirdlight-models') : undefined);
+  return { files, loader: () => createGltfLoaderPort({ decoderBase: o.decoderBase, files }) };
+}
+
 export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle> {
   const { content, timings } = o;
   const manifest = content.manifest;
@@ -1179,8 +1185,9 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   // Everything this page loads from assets is held in one resource manager (the host settles it after
   // each frame): the reader's bytes, the adapter's models and textures, the decoded sounds, the UI's images.
   const resources = createResourceManager();
+  const { files: modelFiles, loader } = pageModelLoader(o);
   // Every declared asset is read through this reader, checked against its catalog row.
-  const assetReader = createVerifiedAssetReader(manifest.assets, io, { catalog: content.catalog, resources });
+  const assetReader = createVerifiedAssetReader(manifest.assets, { ...io, digestFile: (bytes) => modelFiles.digest(bytes) }, { catalog: content.catalog, resources });
   // Streamed textures load the mips their size on screen needs, inside the project's texture budget
   // (the manager's texture entries follow their resident size). The images model files carry inside
   // them are textures on the GPU like any other: the budget counts them, so they press on the streamed ones.
@@ -1202,7 +1209,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   const browserInput = attachBrowserInput(o.canvas, { inputConfig: inputConfigNow });
   // What this composition attaches to the page is released with it and on every failure path
   // (a new start composes again on the same canvas).
-  const releases: (() => void)[] = [() => resources.dispose(), () => textureStreamer.dispose(), () => browserInput.dispose(), focusGameSurface(o.canvas), ...(scenes !== null ? [() => scenes.dispose()] : [])];
+  const releases: (() => void)[] = [() => resources.dispose(), () => modelFiles.dispose(), () => textureStreamer.dispose(), () => browserInput.dispose(), focusGameSurface(o.canvas), ...(scenes !== null ? [() => scenes.dispose()] : [])];
   const releaseAll = (): void => {
     for (const r of releases.splice(0).reverse()) {
       try {
@@ -1227,7 +1234,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     // The adapter the factory creates in `mount()`; declared before the voxel worlds, whose first batches ask for it.
     const adapterRef: { current: SceneAdapter | null } = { current: null };
     // The voxel worlds run with the simulation; the page draws the chunks each swap sends.
-    const voxels = o.voxels !== undefined ? pageVoxelWorlds(o.voxels, () => adapterRef.current, pageVoxelKitsOf(manifest, assetReader, content.catalog, o.decoderBase, pageTextureLoader(assetReader, content.catalog, textureStreamer)), qualityLevels, voxelMaterialsOf(manifest), voxelCoverOf(manifest, content.facts), voxelStampedModelsOf(content.facts), voxelTexturesOf(manifest, assetReader, content.catalog), textureStreamer, pinnedQuality ?? manifest.environment?.quality, o.onProblem) : null;
+    const voxels = o.voxels !== undefined ? pageVoxelWorlds(o.voxels, () => adapterRef.current, pageVoxelKitsOf(manifest, assetReader, content.catalog, loader, pageTextureLoader(assetReader, content.catalog, textureStreamer)), qualityLevels, voxelMaterialsOf(manifest), voxelCoverOf(manifest, content.facts), voxelStampedModelsOf(content.facts), voxelTexturesOf(manifest, assetReader, content.catalog), textureStreamer, pinnedQuality ?? manifest.environment?.quality, o.onProblem) : null;
     if (voxels !== null) releases.push(() => (voxels.presented(), voxels.draws.dispose(), voxels.kitMeshes.dispose()));
     if (threadMode === 'worker') {
       const worker = voxels === null ? createBrowserSimWorker(o.workerUrl) : voxels.worker(createBrowserSimWorker(o.workerUrl));
@@ -1352,7 +1359,6 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     if (remote === null && behaviorRows.length > 0) timings?.begin('behaviors');
     const behaviorModules = remote !== null ? [] : await linkBehaviorModules(behaviorRows, enginePins, (path) => import(/* @vite-ignore */ o.scriptUrl(path)));
     if (remote === null && behaviorRows.length > 0) timings?.end('behaviors');
-    const loader = (): ReturnType<typeof createGltfLoaderPort> => createGltfLoaderPort({ decoderBase: o.decoderBase });
     const pageTextures = pageTextureLoader(assetReader, content.catalog, textureStreamer);
     const config: GameHostConfig = {
       snapshot,

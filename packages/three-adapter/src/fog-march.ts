@@ -446,6 +446,9 @@ class FogMarchUniforms {
   readonly lights: N = uniformArray(Array.from({ length: GAS_WINDOW_SLOTS + 1 }, () => new THREE.Vector4()), 'vec4');
 }
 
+/** Frames a stage built with no gas near draws its pass for all the same: what makes its programs (three makes some a frame later). */
+const IDLE_DRAWS = 4;
+
 /** A 1-texel window in the stage's texture until a window's texture is there (its format and kind are the window's). */
 function blankWindow(): THREE.Data3DTexture {
   const t = new THREE.Data3DTexture(new Uint8Array(2), 1, 1, 1);
@@ -465,7 +468,11 @@ function blankWindow(): THREE.Data3DTexture {
  * (a page draws one voxel world's gas).
  */
 export class FogMarch {
-  private readonly sources = new Set<() => Iterable<FogMarchSource>>();
+  private readonly sources = new Map<() => Iterable<FogMarchSource>, () => boolean>();
+  /** Frames the stage was updated for at rest since its nodes were made: past {@link IDLE_DRAWS} its target is not drawn. */
+  private idleFrames = 0;
+  /** The targets of the stages built and not disposed. */
+  private readonly targets = new Set<N>();
   readonly u = new FogMarchUniforms();
   private readonly blank = blankWindow();
   /** The texture node every read of the window derives from (its value the drawn window's texture). */
@@ -507,15 +514,18 @@ export class FogMarch {
     });
   }
 
-  /** A page's views hand their gas to the march from now on (`views`: those drawing now); returns the release. */
-  watch(views: () => Iterable<FogMarchSource>): () => void {
-    this.sources.add(views);
+  /**
+   * A page's views hand their gas to the march from now on (`views`: those drawing now; `expects`: whether they may
+   * come to hold any, their world having gas materials); returns the release.
+   */
+  watch(views: () => Iterable<FogMarchSource>, expects: () => boolean = () => false): () => void {
+    this.sources.set(views, expects);
     return () => void this.sources.delete(views);
   }
 
   /** The source drawn: the first whose window holds gas and has its texture. */
   current(): FogMarchSource | null {
-    for (const views of this.sources)
+    for (const views of this.sources.keys())
       for (const s of views()) {
         const w = s.window;
         if (w !== null && w.texture !== null && w.gasChunks > 0) return s;
@@ -526,6 +536,15 @@ export class FogMarch {
   /** The post stack takes the stage: some view's window holds gas. */
   get included(): boolean {
     return this.current() !== null;
+  }
+
+  /**
+   * Some view may come to hold gas: a stack drawn anyway holds the stage from the start, at rest, so walking up to the
+   * first fog builds no stack again in that frame.
+   */
+  get expected(): boolean {
+    for (const expects of this.sources.values()) if (expects()) return true;
+    return false;
   }
 
   /** The stage the post stack draws (its key the tier's march row, and whether it reads the presence field). */
@@ -593,10 +612,14 @@ export class FogMarch {
     const w = s?.window ?? null;
     if (s === null || w === null) {
       u.active.value = 0;
+      // At rest the march's pass is not drawn once its programs were made: the picture's composite does not read it.
+      this.idleFrames += 1;
+      this.setDrawn(this.idleFrames <= IDLE_DRAWS);
       // The window's texture is disposed with it: a program still in the stack reads the blank one.
       if (this.windowTex.value !== this.blank) this.windowTex.value = this.blank;
       return;
     }
+    this.setDrawn(true);
     s.frame?.(camera);
     u.active.value = this.hidden ? 0 : 1;
     u.overlay.value = s.overlay ? 1 : 0;
@@ -627,12 +650,18 @@ export class FogMarch {
     }
   }
 
+  private setDrawn(on: boolean): void {
+    for (const t of this.targets) t.autoUpdate = on;
+  }
+
   /** The march's target and its composite over `input.color`. */
   private build(input: FogMarchInput, t: FogTierSettings, presence: FogPresence | null): FogMarchBuilt {
     const { depth, invProjection, cameraWorld } = input;
     const eye = cameraWorld.mul(vec4(0, 0, 0, 1)).xyz;
     const march = fogLitNode(eye, input.lights, 'vec4', (terms) => this.marchNode(terms, input, t, presence));
     const target: N = rtt(march, null, null, { type: THREE.HalfFloatType, resolutionScale: input.scale * t.marchScale });
+    this.targets.add(target);
+    this.idleFrames = 0;
     const u = this.u;
     const base = input.color;
     const node = Fn(() => {
@@ -670,7 +699,10 @@ export class FogMarch {
       node,
       target,
       setScale: (scale) => target.setResolutionScale(scale * t.marchScale),
-      dispose: () => target.dispose(),
+      dispose: () => {
+        this.targets.delete(target);
+        target.dispose();
+      },
     };
   }
 

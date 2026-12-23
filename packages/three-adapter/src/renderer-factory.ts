@@ -40,12 +40,14 @@ import { registerReflections } from './post-reflections';
 import { registerProbeLighting } from './probe-lighting';
 import { registerClusterHeat } from './cluster-heat';
 import { registerClusteredLights } from './cluster-lights';
+import { registerFirstDraws } from './first-draws';
 import { registerProjectedDecals } from './projected-decals';
 import { installLocalLightModes } from './local-lights';
 import { installTextureUnitGuard } from './texture-unit-guard';
-import { installBindingRelease, trackRenderer } from './dispose';
+import { installBindingRelease, installUnbuiltRelease, trackRenderer } from './dispose';
 import { listenGpuErrors, type GpuErrorSource } from './gpu-errors';
-import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, type BuildReuse } from './node-builds';
+import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, installProgramKeys, type BuildReuse } from './node-builds';
+import { installPrecompileTurns } from './precompile-turns';
 import { installTexelReads } from './texel-reads';
 import { setPaintStreamDevice } from './vertex-paint-draw';
 import { installFrameParts } from './frame-parts';
@@ -375,6 +377,8 @@ const BROWSER_DEPS: RendererFactoryDeps = {
     // And the clustered point and spot lights, and their heat map (a lighting debug view).
     registerClusteredLights();
     registerClusterHeat();
+    // First of the steps round a draw, so asked last: a draw never drawn waits for its program.
+    registerFirstDraws(r as never);
     // And projected decals (each draw a decal can reach wears its material's decal variant).
     registerProjectedDecals(r as never);
     // And the screen-space ambient occlusion, a light every lit material takes into its indirect light.
@@ -557,11 +561,14 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
         if (disposed || node !== r) return;
         initialised = true;
         // Node programs and pipelines made from now on, as marks (what a changing scene still builds).
+        installProgramKeys(r);
         installBuildMarks(r);
         // A precompile's draws are built for their target as it is when they are built (see node-builds.ts).
         installPrecompileTargets(r);
+        installPrecompileTurns(r);
         // Bindings a render object never made are not released (see dispose.ts).
         installBindingRelease(r);
+        installUnbuiltRelease(r);
         // A re-bake's new objects reuse the builds of the ones they replace.
         buildReuse = installBuildReuse(r, buildKeepFromUrl(pageSearch()));
         // Vertex paint streams are as tall as this device's textures can be (see vertex-paint-draw.ts).

@@ -79,6 +79,7 @@ import {
   type FarGlowPalette,
 } from '@thirdlight/voxel';
 import { cameraRelative } from './camera-relative';
+import { awaitedWarmDraw } from './decal-programs';
 import { applyObjectDecalLayers, DECAL_LAYERS_KEY, DECAL_SURFACE_KEY } from './projected-decals';
 import { OFF_VIEW_LAYER } from './view-hidden';
 import type { SurfaceListener } from './render-graph';
@@ -493,7 +494,7 @@ export class VoxelChunkView {
       const key = chunkKeyOrNone(this.grid, cx, cy, cz);
       return key < 0 ? undefined : this.levels[0]?.get(key);
     };
-    this.liquids = new VoxelLiquidDraws(opts.fluids ?? null, this.shadows, opts.liquid !== false, levelZeroAt);
+    this.liquids = new VoxelLiquidDraws(opts.fluids ?? null, this.shadows, opts.liquid !== false, levelZeroAt, (mesh) => this.warming.sink?.(awaitedWarmDraw('first-draw', mesh, () => undefined)));
     this.gases = new VoxelGasDraws({ surface: opts.surface, grid: opts.grid, origin: opts.origin, root: this.root, drawn: opts.gas !== false, find: levelZeroAt, ...(opts.gasChanged !== undefined ? { onChanged: opts.gasChanged } : {}) });
     this.cells = new Uint16Array(opts.surface.grids.layout.side ** 3);
     if (opts.sharedPieces !== undefined) this.pieces = opts.sharedPieces;

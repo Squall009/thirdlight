@@ -44,6 +44,7 @@ import { LIGHT_LAYERS_ALL, type LocalLightMode } from '@thirdlight/project-model
 import { frameSliceMs } from '@thirdlight/shared';
 
 import type { BatchKeyParts } from './batching';
+import { STAND_INS_KEY } from './first-draws';
 import { LIGHT_LAYERS_KEY, ROOM_KEY } from './light-layers';
 import { SEE_THROUGH_KEY } from './see-through';
 import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-occluders';
@@ -788,6 +789,7 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
     mesh.matrixWorldAutoUpdate = false;
     // Drawn only: picking goes to the members (they keep their entities); the batcher and the scene dump skip it.
     mesh.userData['tlBatch'] = true;
+    mesh.userData[STAND_INS_KEY] = () => built.drawnSlots.map((s) => s.mesh);
     // Its members never move while they are drawn through it. A cell built, dropped or drawing other members
     // changes no shadow: a member is drawn through it or alone at the same place, and entering or leaving the
     // scene, or moving, is reported by the host.

@@ -52,13 +52,17 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { M2_GLTF_EXTENSION_ALLOWLIST, MODEL_JSON_CHUNK_BYTES_MAX, modelNodePaths, readModelSkins, type ModelSkinBones } from '@thirdlight/project-model';
+import { M2_GLTF_EXTENSION_ALLOWLIST, MODEL_JSON_CHUNK_BYTES_MAX, modelNodePaths, type ModelSkinBones } from '@thirdlight/project-model';
+import type { ModelFile } from '@thirdlight/project-model/model-file';
+import { animatedNodes, animationClipsOf } from './model-clips';
+import { createModelFileReader, type ModelFileReader } from './model-file-worker';
 import { SKIN_INDEX_KEY } from './model-parts';
 import { sharedKtx2Loader } from './ktx2';
 import {
   visualLoadFailure,
   type AssetVersionDescriptor,
   type ExtractedImages,
+  type LoadTurn,
   type GlbLoaderPort,
   type LoadedGlb,
 } from './visual';
@@ -132,6 +136,8 @@ export interface GltfLoaderPortOptions {
    * them fails with `unsupported_extension` (meshopt needs no files).
    */
   readonly decoderBase?: string;
+  /** What reads files into their document and packed clips (absent: this page does, in the load's own task). */
+  readonly files?: ModelFileReader;
 }
 
 /** Extensions whose payload needs decoder files at load time. */
@@ -146,10 +152,8 @@ function messageOf(e: unknown): string {
   return 'unknown loader error';
 }
 
-/** A bounded read of the GLB header + JSON-chunk extension/image declarations. */
-type ContainerGuard =
-  | { readonly ok: true; readonly used: readonly string[]; readonly required: readonly string[]; readonly images: number; readonly json: Readonly<Record<string, unknown>> }
-  | { readonly ok: false; readonly failure: ReturnType<typeof visualLoadFailure> };
+/** The extension and image declarations of a file's document, bounded. */
+type DocumentGuard = { readonly used: readonly string[]; readonly required: readonly string[]; readonly images: number };
 
 function stringList(value: unknown): readonly string[] | null {
   if (!Array.isArray(value)) return [];
@@ -162,33 +166,59 @@ function stringList(value: unknown): readonly string[] | null {
   return out;
 }
 
-function readContainerGuard(bytes: Uint8Array): ContainerGuard {
-  const corrupt = (message: string): ContainerGuard => ({ ok: false, failure: visualLoadFailure('corrupt', message) });
-  if (bytes.byteLength < 20) return corrupt('the GLB container is shorter than a header plus one chunk');
+const corrupt = (message: string): ReturnType<typeof visualLoadFailure> => visualLoadFailure('corrupt', message);
+
+/** The container's framing, before anything parses it; throws what is wrong. */
+function guardContainer(bytes: Uint8Array): void {
+  if (bytes.byteLength < 20) throw corrupt('the GLB container is shorter than a header plus one chunk');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, true) !== GLB_MAGIC) return corrupt('the GLB magic is not "glTF"');
-  if (view.getUint32(4, true) !== 2) return corrupt('the GLB container version is not 2');
-  if (view.getUint32(8, true) !== bytes.byteLength) return corrupt('the declared GLB length does not match the supplied bytes');
-  if (view.getUint32(16, true) !== GLB_CHUNK_JSON) return corrupt('the first GLB chunk is not the JSON chunk');
+  if (view.getUint32(0, true) !== GLB_MAGIC) throw corrupt('the GLB magic is not "glTF"');
+  if (view.getUint32(4, true) !== 2) throw corrupt('the GLB container version is not 2');
+  if (view.getUint32(8, true) !== bytes.byteLength) throw corrupt('the declared GLB length does not match the supplied bytes');
+  if (view.getUint32(16, true) !== GLB_CHUNK_JSON) throw corrupt('the first GLB chunk is not the JSON chunk');
   const jsonLength = view.getUint32(12, true);
-  if (jsonLength === 0 || jsonLength % 4 !== 0 || 20 + jsonLength > bytes.byteLength) {
-    return corrupt('the JSON chunk framing is invalid');
-  }
-  if (jsonLength > GLB_JSON_CHUNK_BYTES_MAX) return corrupt('the JSON chunk exceeds the profile bound');
-  let json: unknown;
-  try {
-    json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength)));
-  } catch {
-    return corrupt('the JSON chunk is not parseable');
-  }
-  if (typeof json !== 'object' || json === null) return corrupt('the GLB JSON root is not an object');
-  const root = json as { extensionsUsed?: unknown; extensionsRequired?: unknown; images?: unknown };
-  const used = stringList(root.extensionsUsed);
-  const required = stringList(root.extensionsRequired);
-  if (used === null || required === null) return corrupt('the extension lists are not bounded string arrays');
-  const images = Array.isArray(root.images) ? root.images.length : 0;
-  if (images > GLB_IMAGE_ENTRY_LIMIT) return corrupt('the image list exceeds the profile bound');
-  return { ok: true, used, required, images, json: root as Readonly<Record<string, unknown>> };
+  if (jsonLength === 0 || jsonLength % 4 !== 0 || 20 + jsonLength > bytes.byteLength) throw corrupt('the JSON chunk framing is invalid');
+  if (jsonLength > GLB_JSON_CHUNK_BYTES_MAX) throw corrupt('the JSON chunk exceeds the profile bound');
+}
+
+/** The document's declarations; throws what is wrong. */
+function guardDocument(json: Readonly<Record<string, unknown>>): DocumentGuard {
+  const used = stringList(json['extensionsUsed']);
+  const required = stringList(json['extensionsRequired']);
+  if (used === null || required === null) throw corrupt('the extension lists are not bounded string arrays');
+  const images = Array.isArray(json['images']) ? json['images'].length : 0;
+  if (images > GLB_IMAGE_ENTRY_LIMIT) throw corrupt('the image list exceeds the profile bound');
+  return { used, required, images };
+}
+
+/**
+ * The loader plugin that hands three's parser a file already read: the
+ * document goes to the parser as an object (never parsed again), and its one
+ * buffer is these bytes.
+ */
+function readBufferPlugin(bin: ArrayBuffer | null): (parser: GLTFParser) => GLTFLoaderPlugin {
+  return (parser) => ({
+    name: 'thirdlight_read_buffer',
+    beforeRoot() {
+      const buffers = (parser.json as { buffers?: { uri?: string }[] }).buffers;
+      if (bin === null || buffers?.[0] === undefined || buffers[0].uri !== undefined) return null;
+      // The binary container's own entry is where the parser looks for a buffer without an address.
+      (parser.extensions as Record<string, unknown>)['KHR_binary_glTF'] = { name: 'KHR_binary_glTF', body: bin };
+      return null;
+    },
+  });
+}
+
+/**
+ * The loader plugin that makes a file's meshes and materials each in its turn: three's parser asks for all of them at
+ * once and makes them in one task, tens of ms for a character's file.
+ */
+function turnsPlugin(turn: LoadTurn): (parser: GLTFParser) => GLTFLoaderPlugin {
+  return (parser) => ({
+    name: 'thirdlight_turns',
+    loadMesh: (index) => turn().then(() => parser.loadMesh(index)),
+    loadMaterial: (index) => turn().then(() => parser.loadMaterial(index)),
+  });
 }
 
 type OwnedSets = {
@@ -226,8 +256,8 @@ function nameMeshesForPaint(gltf: GLTF, json: Readonly<Record<string, unknown>>)
  * skeleton orders its palette by skin), and read a file's skins when it has
  * bones but no skinned mesh (three builds no skeleton for a skeleton file).
  */
-function skinsOf(gltf: GLTF, json: Readonly<Record<string, unknown>>, bytes: Uint8Array): readonly ModelSkinBones[] | undefined {
-  const nodes = Array.isArray(json['nodes']) ? (json['nodes'] as { skin?: unknown }[]) : [];
+function skinsOf(gltf: GLTF, file: ModelFile): readonly ModelSkinBones[] | undefined {
+  const nodes = Array.isArray(file.json['nodes']) ? (file.json['nodes'] as { skin?: unknown }[]) : [];
   let skinned = false;
   try {
     const assoc = gltf.parser.associations as Map<Object3D, { nodes?: number } | undefined>;
@@ -241,9 +271,21 @@ function skinsOf(gltf: GLTF, json: Readonly<Record<string, unknown>>, bytes: Uin
   } catch {
     /* the association map is the loader's own record: without it the meshes keep the hierarchy's order */
   }
-  if (skinned) return undefined;
-  const read = readModelSkins(bytes);
-  return read.ok && read.skins.length > 0 ? read.skins : undefined;
+  return skinned ? undefined : file.skins;
+}
+
+/** The nodes the file's clips move, as the loader made them (one outside the scene is made here, as the loader would for its clip). */
+async function nodesOf(gltf: GLTF, file: ModelFile): Promise<Map<number, Object3D>> {
+  const out = new Map<number, Object3D>();
+  await Promise.all(
+    [...animatedNodes(file)].map(async (i) => {
+      const node = (await gltf.parser.getDependency('node', i)) as Object3D | undefined;
+      if (node === undefined) return;
+      node.updateMatrix();
+      out.set(i, node);
+    }),
+  );
+  return out;
 }
 
 /** Collect every GPU resource this load owns (scene graph + parser cache). */
@@ -280,13 +322,16 @@ export function createGltfLoaderPort(options: GltfLoaderPortOptions = {}): GlbLo
   const allowed = new Set(options.allowedExtensions ?? GLTF_LOADER_ALLOWED_EXTENSIONS);
   // The Draco/KTX2 loaders start decoder workers: created on first need, then shared.
   let draco: DRACOLoader | null = null;
+  const files = options.files ?? createModelFileReader();
   return {
     async load(
       bytes: Uint8Array,
-      loadOptions: { readonly signal: AbortSignal; readonly descriptor: AssetVersionDescriptor; readonly images?: ExtractedImages },
+      loadOptions: { readonly signal: AbortSignal; readonly descriptor: AssetVersionDescriptor; readonly images?: ExtractedImages; readonly turn?: LoadTurn },
     ): Promise<LoadedGlb> {
-      const guard = readContainerGuard(bytes);
-      if (!guard.ok) throw guard.failure;
+      guardContainer(bytes);
+      const file = await files.read(bytes);
+      if (typeof file === 'string') throw corrupt(file);
+      const guard = guardDocument(file.json);
       const unsupported = [...guard.used, ...guard.required].find((name) => !allowed.has(name));
       if (unsupported !== undefined) {
         throw visualLoadFailure('unsupported_extension', `the GLB declares extension '${unsupported}', which this visual path cannot honor`);
@@ -297,12 +342,13 @@ export function createGltfLoaderPort(options: GltfLoaderPortOptions = {}): GlbLo
         throw visualLoadFailure('unsupported_extension', `the GLB needs the ${[...needs].join(' and ')} decoder, which is not available here`);
       }
 
-      const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
       const loader = new GLTFLoader();
       loader.setMeshoptDecoder(MeshoptDecoder);
+      loader.register(readBufferPlugin(file.bin));
       // Copies of texture assets this load draws extracted images with (and the loader's copies of those).
       const assetCopies = new Set<Texture>();
       if (loadOptions.images !== undefined) loader.register(extractedImagesPlugin(loadOptions.images, assetCopies));
+      if (loadOptions.turn !== undefined) loader.register(turnsPlugin(loadOptions.turn));
       if (needs.has('draco')) {
         if (draco === null) {
           draco = new DRACOLoader();
@@ -316,13 +362,15 @@ export function createGltfLoaderPort(options: GltfLoaderPortOptions = {}): GlbLo
       }
       let gltf: GLTF;
       try {
-        gltf = await loader.parseAsync(arrayBuffer, '');
+        // A document as an object is what the parser takes when it has no container to open (its types name only the latter).
+        gltf = await loader.parseAsync(file.json as unknown as string, '');
       } catch (e) {
         throw classify(e, guard.images > 0);
       }
 
-      nameMeshesForPaint(gltf, guard.json);
-      const skins = skinsOf(gltf, guard.json, bytes);
+      nameMeshesForPaint(gltf, file.json);
+      const skins = skinsOf(gltf, file);
+      const packed = file.clips !== null && file.clips.length > 0 ? animationClipsOf(file, await nodesOf(gltf, file)) : null;
       const owned = collectOwned(gltf);
       // A material's copy of an asset's texture (a UV set or transform of its own) belongs to this load too.
       gltf.scene.traverse((o) => {
@@ -369,10 +417,11 @@ export function createGltfLoaderPort(options: GltfLoaderPortOptions = {}): GlbLo
         throw abort;
       }
 
-      const animations: readonly AnimationClip[] = gltf.animations;
+      const animations: readonly AnimationClip[] = packed?.clips ?? gltf.animations;
       return {
         root: gltf.scene,
         animations,
+        ...(packed !== null ? { clipFacts: packed.facts } : {}),
         // SkeletonUtils.clone rebinds skinned meshes to the clone's own bones
         // (Object3D.clone would leave them driven by the original skeleton).
         createInstance: () => cloneSkinned(gltf.scene),

@@ -9,6 +9,7 @@ import * as THREE from 'three/webgpu';
 
 import { compileEffect, EffectInstance } from '@thirdlight/effects';
 
+import { buildPacerOf } from './build-pacer';
 import { EffectLights } from './effect-lights';
 import { createEffectsPlayer, EFFECT_CAPS, type EffectDefLike } from './effects-player';
 import { EFFECT_PLAY_BUILDS_PER_FRAME } from './effects-start-budget';
@@ -539,6 +540,78 @@ describe('new plays built within a budget a frame', () => {
     expect(p.prepared()).toEqual({ done: 3, total: 4 });
     p.setRenderer(stubRenderer().r, 'webgpu');
     expect(p.prepared().done).toBe(0);
+    p.dispose();
+  });
+
+  it('has a prepared play\'s passes built one a turn while frames are drawn, and no more of them once it is gone', async () => {
+    const { r, computes } = stubRenderer();
+    const built: unknown[] = [];
+    (r as unknown as { compileComputeAsync(n: unknown): Promise<void> }).compileComputeAsync = async (n) => void built.push(n);
+    const pacer = buildPacerOf(r);
+    const turns: (() => void)[] = [];
+    pacer.turn = () => new Promise((go) => void turns.push(go));
+    const p = createEffectsPlayer({ scene: new THREE.Scene(), defs: [BURST, FOUNTAIN], loadTexture: async () => null, warmDraws: () => undefined });
+    p.setRenderer(r, 'webgpu');
+    pacer.frameDrawn(performance.now(), 1000);
+    const turn = async (): Promise<void> => {
+      turns.shift()?.();
+      await new Promise((go) => setTimeout(go, 0));
+    };
+    expect(p.prepareNext()).toBe(true);
+    expect(computes.length, 'nothing runs in the frame that prepares it').toBe(0);
+    for (let n = 1; n <= 3; n += 1) {
+      await turn();
+      expect(built.length).toBe(n);
+    }
+    while (turns.length > 0) await turn();
+    // A step's two passes, the sort's, and the gather, each once.
+    expect(built.length).toBeGreaterThan(3);
+    expect(new Set(built).size).toBe(built.length);
+    const before = built.length;
+    pacer.frameDrawn(performance.now(), 1000);
+    expect(p.prepareNext()).toBe(true);
+    await turn();
+    expect(built.length).toBe(before + 1);
+    p.setDefs([BURST]);
+    while (turns.length > 0) await turn();
+    expect(built.length).toBe(before + 1);
+    p.dispose();
+  });
+
+  it('a play whose passes have no programs starts once they are built, and runs none in a frame before that', async () => {
+    const { r, computes } = stubRenderer();
+    let built = 0;
+    (r as unknown as { compileComputeAsync(): Promise<void> }).compileComputeAsync = async () => void (built += 1);
+    const pacer = buildPacerOf(r);
+    const turns: (() => void)[] = [];
+    pacer.turn = () => new Promise((go) => void turns.push(go));
+    const p = createEffectsPlayer({ scene: new THREE.Scene(), defs: [BURST], loadTexture: async () => null });
+    p.setRenderer(r, 'webgpu');
+    const frame = (): void => {
+      pacer.frameDrawn(performance.now(), 1000);
+      p.update(1 / 60, camera());
+    };
+    frame();
+    p.request(play('burst', 1), () => undefined);
+    frame();
+    expect(p.diagnostics().playing).toBe(1);
+    while (turns.length > 0) {
+      expect(computes.length).toBe(0);
+      turns.shift()!();
+      await new Promise((go) => setTimeout(go, 0));
+      if (turns.length > 0) frame();
+    }
+    expect(built).toBeGreaterThan(2);
+    frame();
+    expect(computes.length).toBeGreaterThan(0);
+    // The next one shares the batch: only its own gather is left to build.
+    const first = built;
+    p.request(play('burst', 2), () => undefined);
+    while (turns.length > 0) {
+      turns.shift()!();
+      await new Promise((go) => setTimeout(go, 0));
+    }
+    expect(built).toBe(first + 1);
     p.dispose();
   });
 });

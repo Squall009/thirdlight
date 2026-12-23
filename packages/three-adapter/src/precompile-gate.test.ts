@@ -21,6 +21,63 @@ afterEach(() => {
 });
 
 describe('the precompile gate', () => {
+  it('builds each group of a run alone when one of them fails the run', async () => {
+    const gate = new PrecompileGate(() => false);
+    const start = job();
+    gate.holds(() => false, () => start.job);
+    start.settle();
+    await flush();
+    gate.holds(() => false, null);
+    gate.presented();
+    const [good, bad] = [[{ n: 1 }], [{ n: 2 }]];
+    const ran: unknown[][] = [];
+    const compile = (objects: unknown[]): Precompile => {
+      ran.push(objects);
+      return { ...job().job, done: objects.includes(bad[0]) ? Promise.reject(new Error('gone')) : Promise.resolve() };
+    };
+    const told: unknown[] = [];
+    gate.wantBackground([good] as never, (ok) => void told.push(['good', ok]));
+    gate.wantBackground([bad] as never, (ok) => void told.push(['bad', ok]));
+    for (let i = 0; i < 12 && !gate.idle(); i += 1) {
+      gate.holds(() => false, compile as never);
+      await flush();
+    }
+    expect(gate.idle()).toBe(true);
+    expect(ran[0]).toHaveLength(2);
+    expect(ran.slice(1).every((g) => g.length === 1)).toBe(true);
+    expect(told).toContainEqual(['good', true]);
+    expect(told).toContainEqual(['bad', false]);
+    expect(told).toHaveLength(2);
+  });
+
+  it('holds no frame for what arrives once frames are presented: built meanwhile, what a draw waits for first', async () => {
+    const gate = new PrecompileGate(() => false);
+    const start = job();
+    gate.holds(() => false, () => start.job);
+    start.settle();
+    await flush();
+    expect(gate.holds(() => false, null)).toBe(false);
+    gate.presented();
+    const [arriving, awaited] = [[{ n: 1 }], [{ n: 2 }]];
+    const ran: unknown[] = [];
+    const jobs = [job(), job()];
+    const compile = (objects: unknown): Precompile => jobs[ran.push(objects) - 1]!.job;
+    const built: unknown[] = [];
+    gate.wantGroups([arriving] as never);
+    gate.wantBackground([awaited] as never, () => void built.push(awaited), true);
+    expect(gate.idle()).toBe(false);
+    expect(gate.holds(() => false, compile as never)).toBe(false);
+    expect(ran).toEqual([awaited]);
+    jobs[0]!.settle();
+    await flush();
+    expect(built).toEqual([awaited]);
+    expect(gate.holds(() => false, compile as never)).toBe(false);
+    expect(ran).toEqual([awaited, arriving]);
+    jobs[1]!.settle();
+    await flush();
+    expect(gate.idle()).toBe(true);
+  });
+
   it('holds the first present for start content that arrives while the start compile runs', async () => {
     const gate = new PrecompileGate(() => false);
     const j = job();

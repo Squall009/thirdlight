@@ -54,6 +54,8 @@ export interface AdapterModelsHost {
   sharedChanged?(root: THREE.Object3D): void;
   /** Build a draw's programs ahead of its first draw (program-warmer.ts). */
   warm?(d: WarmDraw): void;
+  /** The page's time between frames, for models that arrive (absent: attached at once). */
+  readonly arrivals?: { turn(): Promise<void>; between(run: () => void): boolean };
   /** The palette pool characters may be drawn instanced from (null: none). */
   readonly skinPalettes: SkinPalettes | null;
   /** The batch a mesh is drawn through now (absent: no batching). */
@@ -135,6 +137,7 @@ export class AdapterModels {
       ...(host.warm !== undefined ? { warmShared: (d: WarmDraw) => host.warm!(d) } : {}),
       skinPalettes: host.skinPalettes,
       budgetedSetAttach: true,
+      ...(host.arrivals !== undefined ? { arrivals: host.arrivals } : {}),
       ...(host.drawOf !== undefined ? { drawOf: host.drawOf } : {}),
     });
     if (result.ok === true) {

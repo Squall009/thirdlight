@@ -1,0 +1,201 @@
+/**
+ * What a live frame draws for the first time waits for its program: left out, what it stands for drawn instead, and
+ * no program built in the frame. three's own renderer, node builder and `renderObject`, with only the GPU device
+ * absent.
+ */
+import * as THREE from 'three';
+import { WebGPURenderer } from 'three/webgpu';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { awaitedWarmDraw } from './decal-programs';
+import { attachFirstDraws, drawnAnew, FIRST_DRAW_WAIT_MS, FirstDraws, registerFirstDraws, STAND_INS_KEY } from './first-draws';
+import { drawWithAsyncPipelines } from './node-builds';
+
+interface Inner {
+  _objects: { get(...a: unknown[]): object };
+  _nodes: { getForRender(ro: object): object; nodeBuilderCache: Map<unknown, unknown> };
+  _renderContexts: { get(t: null): object };
+  _currentRenderContext: object | null;
+  _handleObjectFunction: (...a: never[]) => void;
+  lighting: { getNode(s: THREE.Scene): object };
+  renderObject(...a: unknown[]): void;
+}
+
+async function stage() {
+  (globalThis as { ImageBitmap?: unknown }).ImageBitmap ??= class {};
+  const canvas = { width: 1, height: 1, style: {}, getContext: () => null, addEventListener() {}, removeEventListener() {} };
+  const r = new WebGPURenderer({ canvas: canvas as unknown as HTMLCanvasElement });
+  Object.assign(r.backend, { init: async () => undefined, renderer: r, hasFeature: () => false, hasCompatibility: () => true, device: { limits: { maxUniformBufferBindingSize: 65536 } } });
+  await r.init();
+  registerFirstDraws(r as never);
+  const inner = r as unknown as Inner;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  const lights = inner.lighting.getNode(scene);
+  inner._currentRenderContext = Object.assign(inner._renderContexts.get(null), { width: 1, height: 1, camera });
+  let drawn: THREE.Object3D[] = [];
+  let builds = 0;
+  inner._handleObjectFunction = ((object: THREE.Object3D, material: THREE.Material, s: THREE.Scene, c: THREE.Camera, l: object, _g: unknown, clip: unknown, pass: unknown) => {
+    const before = inner._nodes.nodeBuilderCache.size;
+    inner._nodes.getForRender(inner._objects.get(object, material, s, c, l, inner._currentRenderContext, clip, pass));
+    builds += inner._nodes.nodeBuilderCache.size - before;
+    drawn.push(object);
+  }) as never;
+  /** What a frame that draws `m` drew, and the programs it built. */
+  const draw = (m: THREE.Mesh, live = true): { drawn: THREE.Object3D[]; builds: number } => drawAs(m, m.material as THREE.Material, live);
+  const drawAs = (m: THREE.Mesh, material: THREE.Material, live: boolean): { drawn: THREE.Object3D[]; builds: number } => {
+    drawn = [];
+    builds = 0;
+    const pass = (): void => inner.renderObject(m, scene, camera, m.geometry, material, null, lights);
+    if (live) drawWithAsyncPipelines(r, scene, camera, [], pass);
+    else pass();
+    return { drawn, builds };
+  };
+  const mesh = (material: THREE.Material = new THREE.MeshBasicMaterial()): THREE.Mesh => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+    scene.add(m);
+    return m;
+  };
+  return { scene, draw, drawAs, mesh };
+}
+
+describe('what a live frame draws for the first time', () => {
+  let s: Awaited<ReturnType<typeof stage>>;
+  let asked: { object: THREE.Object3D; done: (tried: boolean) => void }[];
+  let now: number;
+  beforeEach(async () => {
+    s = await stage();
+    asked = [];
+    now = 1000;
+    attachFirstDraws(s.scene, new FirstDraws((object, done) => void asked.push({ object, done }), () => now));
+  });
+
+  it('leaves out each group of an object with several materials until that group\'s program is there', () => {
+    const [a, b] = [new THREE.MeshBasicMaterial(), new THREE.MeshNormalMaterial()];
+    const m = s.mesh();
+    m.material = [a, b];
+    const group = (material: THREE.Material, live: boolean) => s.drawAs(m, material, live);
+    expect(group(a, true)).toEqual({ drawn: [], builds: 0 });
+    // Built in the background (no live frame), and handed back.
+    expect(group(a, false).builds).toBe(1);
+    asked[0]!.done(true);
+    expect(group(a, true)).toEqual({ drawn: [m], builds: 0 });
+    expect(group(b, true)).toEqual({ drawn: [], builds: 0 });
+    group(b, false);
+    asked[1]!.done(true);
+    expect(group(b, true)).toEqual({ drawn: [m], builds: 0 });
+  });
+
+  it('is left out until its program is built and usable, and the frame builds none', () => {
+    const m = s.mesh();
+    for (let i = 0; i < 3; i += 1) expect(s.draw(m)).toEqual({ drawn: [], builds: 0 });
+    expect(asked.map((a) => a.object)).toEqual([m]);
+    // The background build is no live frame.
+    expect(s.draw(m, false)).toEqual({ drawn: [m], builds: 1 });
+    // Its pipeline may still be on the way.
+    expect(s.draw(m).drawn).toEqual([]);
+    asked[0]!.done(true);
+    expect(s.draw(m)).toEqual({ drawn: [m], builds: 0 });
+  });
+
+  it('is drawn at once when another draw has the program already', () => {
+    const a = s.mesh();
+    s.draw(a, false);
+    const b = s.mesh(a.material as THREE.Material);
+    expect(s.draw(b)).toEqual({ drawn: [b], builds: 0 });
+    expect(asked).toEqual([]);
+  });
+
+  it('waits for both of a glass pane\'s programs (its back faces\' and its front ones\'), its side left as it was', () => {
+    const glass = new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide });
+    glass.forceSinglePass = false;
+    const m = s.mesh(glass);
+    expect(s.draw(m)).toEqual({ drawn: [], builds: 0 });
+    expect(glass.side).toBe(THREE.DoubleSide);
+    s.draw(m, false);
+    asked[0]!.done(true);
+    expect(s.draw(m).drawn).toEqual([m, m]);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('has what it stands for drawn in its place, but for those that have no program either', () => {
+    const [a, b] = [s.mesh(), s.mesh(new THREE.MeshNormalMaterial())];
+    s.draw(a, false);
+    const batch = s.mesh(new THREE.MeshLambertMaterial());
+    batch.userData[STAND_INS_KEY] = () => [a, b];
+    expect(s.draw(batch)).toEqual({ drawn: [a], builds: 0 });
+    expect(asked.map((x) => x.object)).toEqual([batch]);
+    s.draw(batch, false);
+    asked[0]!.done(true);
+    expect(s.draw(batch)).toEqual({ drawn: [batch], builds: 0 });
+  });
+
+  it('waits too when it is never in the scene but names what it stands for (a merged draw), unlike the background', () => {
+    const member = s.mesh();
+    s.draw(member, false);
+    const merged = s.mesh(new THREE.MeshLambertMaterial());
+    merged.removeFromParent();
+    merged.userData[STAND_INS_KEY] = () => [member];
+    expect(s.draw(merged)).toEqual({ drawn: [member], builds: 0 });
+    expect(awaitedWarmDraw('first-draw', merged, () => undefined).alive()).toBe(true);
+    const background = s.mesh(new THREE.MeshNormalMaterial());
+    background.removeFromParent();
+    expect(s.draw(background)).toEqual({ drawn: [background], builds: 1 });
+  });
+
+  it('never leaves out what was on the screen: given another material it keeps the one it had until that has a program', () => {
+    const m = s.mesh();
+    s.draw(m, false);
+    expect(s.draw(m).drawn).toEqual([m]);
+    m.material = new THREE.MeshNormalMaterial();
+    for (let i = 0; i < 3; i += 1) expect(s.draw(m)).toEqual({ drawn: [m], builds: 0 });
+    expect(asked.map((a) => a.object)).toEqual([m]);
+    expect(s.draw(m, false).builds).toBe(1);
+    asked[0]!.done(true);
+    expect(s.draw(m)).toEqual({ drawn: [m], builds: 0 });
+  });
+
+  it('asks for a program again when the draw that asked for it went before it was built', () => {
+    const [a, b] = [s.mesh(), s.mesh()];
+    b.material = a.material;
+    s.draw(a);
+    s.draw(b);
+    expect(asked.map((x) => x.object)).toEqual([a]);
+    asked[0]!.done(false);
+    expect(s.draw(b)).toEqual({ drawn: [], builds: 0 });
+    expect(asked.map((x) => x.object)).toEqual([a, b]);
+  });
+
+  it('is asked for again when the program built was another\'s, and built by the draw when that goes on', () => {
+    const m = s.mesh();
+    for (let n = 1; n <= 3; n += 1) {
+      expect(s.draw(m)).toEqual({ drawn: [], builds: 0 });
+      expect(asked.length).toBe(n);
+      asked[n - 1]!.done(true);
+    }
+    expect(s.draw(m)).toEqual({ drawn: [m], builds: 1 });
+    expect(asked.length).toBe(3);
+  });
+
+  it('waits again when its own material was given other nodes and says so (an effect whose texture came)', () => {
+    const m = s.mesh();
+    s.draw(m, false);
+    expect(s.draw(m).drawn).toEqual([m]);
+    (m.material as THREE.MeshBasicMaterial).map = new THREE.Texture();
+    m.material = Object.assign(m.material, { needsUpdate: true });
+    drawnAnew(m);
+    expect(s.draw(m)).toEqual({ drawn: [], builds: 0 });
+    expect(s.draw(m, false).builds).toBe(1);
+    asked[0]!.done(true);
+    expect(s.draw(m)).toEqual({ drawn: [m], builds: 0 });
+  });
+
+  it('is drawn anyway once the wait is over, and in any picture that is not a live frame', () => {
+    const m = s.mesh();
+    expect(s.draw(m).drawn).toEqual([]);
+    now += FIRST_DRAW_WAIT_MS;
+    expect(s.draw(m)).toEqual({ drawn: [m], builds: 1 });
+    const captured = s.mesh(new THREE.MeshNormalMaterial());
+    expect(s.draw(captured, false).drawn).toEqual([captured]);
+  });
+});

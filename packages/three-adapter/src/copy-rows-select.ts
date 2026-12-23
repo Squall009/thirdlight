@@ -121,8 +121,19 @@ export interface SelectTableLayout {
   readonly firstInstanceField: number;
 }
 
+/**
+ * The dispatches, and the buffers they read bound anew: a buffer made larger is swapped into the passes as they are
+ * (their programs know its kind, not its length), where building them again would hold up the frame it grew in.
+ */
+export interface SelectKernels {
+  readonly select: N;
+  readonly outputs: N;
+  readonly rows: N;
+  bind(b: SelectBuffers): void;
+}
+
 /** The three dispatches (see the module's header). */
-export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTableLayout): { select: N; outputs: N; rows: N } {
+export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTableLayout): SelectKernels {
   const matrices: N = TSL.storage(b.matrices, 'vec4', b.matrices.count).toReadOnly();
   const spheres: N = TSL.storage(b.spheres, 'vec4', b.spheres.count);
   const state: N = TSL.storage(b.visible, 'uint', b.visible.count);
@@ -300,5 +311,13 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
     });
   })().compute([1, 1, 1], [SELECT_WORKGROUP]);
 
-  return { select, outputs, rows };
+  const nodes: Record<keyof SelectBuffers, N> = { matrices, spheres, visible: state, slots, data, floats, tally, counts, table, args };
+  return {
+    select,
+    outputs,
+    rows,
+    bind: (now) => {
+      for (const k in nodes) nodes[k as keyof SelectBuffers].value = now[k as keyof SelectBuffers];
+    },
+  };
 }

@@ -47,6 +47,7 @@ import { pageSearch } from './renderer-factory';
 import type { UpscaleFilter } from './post-upscale';
 import { taauFlag, type TaauFlag } from './post-taau';
 import type { ScenePasses } from './occlusion-passes';
+import { perfMark } from './perf-marks';
 import { applySkyRotation, skyRotationRadians } from './sky-rotation';
 import { createHeightFog, type HeightFogLike } from './height-fog';
 import { fogLightKey, fogLightSources } from './fog-light';
@@ -258,9 +259,9 @@ export interface EnvironmentRendererOptions {
    */
   scenePasses?: () => ScenePasses | null;
   /** The view under a fluid's surface (null: no view draws liquid): drawn through the post stack while some view does. */
-  underwater?: () => UnderwaterStage | null;
+  underwater?: (expected?: boolean) => UnderwaterStage | null;
   /** Fog's march (null: no view's density window holds gas): drawn through the post stack while some view's does. */
-  fogMarch?: () => FogMarchStage | null;
+  fogMarch?: (expected?: boolean) => FogMarchStage | null;
 }
 
 export interface EnvironmentRenderer {
@@ -494,7 +495,40 @@ function drawnAntialias(aa: NonNullable<PostLike['antialias']>, own: PostLike['a
  */
 interface PostWanted { bloom: boolean; ssao: boolean; dof: boolean; fogVolumes: string | null; fogMarch: string | null; underwater: boolean; grading: boolean; aa: 'none' | 'fxaa' | 'smaa' | 'taau'; contact: boolean; reflections: 'medium' | 'high' | null; traced: boolean; meter: boolean }
 
+/** The mark of a post stack built (again), with what it is built from: what changed is told by the one before. */
+const POST_STACK_MARK = 'tl:post-stack';
+
 const anyPost = (w: PostWanted): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes !== null || w.fogMarch !== null || w.underwater || w.grading || w.aa !== 'none';
+
+/** The effects a look asks for by itself, whatever the level and the world hold. */
+function lookEffects(p: PostLike | undefined, ao: boolean): Pick<PostWanted, 'bloom' | 'ssao' | 'dof' | 'grading'> {
+  const g = p?.grading;
+  return {
+    bloom: p?.bloom?.enabled === true,
+    ssao: p?.ssao?.enabled === true && ao,
+    dof: p?.dof?.enabled === true,
+    grading: (g !== undefined && (g.brightness !== undefined || g.contrast !== undefined || g.saturation !== undefined || g.tint !== undefined || g.lut !== undefined || g.lift !== undefined || g.gamma !== undefined || g.gain !== undefined)) || p?.vignette?.enabled === true,
+  };
+}
+
+/**
+ * The stages a stack drawn anyway holds besides what the look and the level want: a stage expected (its water or its
+ * fog is in the world, though no view is in it now) is built with the rest and rests, so walking into it builds nothing.
+ */
+function createStagesAtRest(options: EnvironmentRendererOptions, lightKey: () => string): { held(w: PostWanted): PostWanted; marchKey(m: FogMarchStage | null): string | null; built(march: string | null, key: string): void } {
+  let builtMarch: string | null = null;
+  const marchKey = (m: FogMarchStage | null): string | null => (m === null ? null : `${m.key}/${lightKey()}`);
+  // A march at rest stays as it was built: it draws nothing, so a lamp coming and going builds no stack again for it.
+  const resting = (m: FogMarchStage | null): string | null => (m !== null && builtMarch?.startsWith(`${m.key}/`) === true ? builtMarch : marchKey(m));
+  return {
+    marchKey,
+    held: (w) => (anyPost(w) ? { ...w, underwater: w.underwater || options.underwater?.(true) != null, fogMarch: w.fogMarch ?? resting(options.fogMarch?.(true) ?? null) } : w),
+    built: (march, key) => {
+      builtMarch = march;
+      perfMark(POST_STACK_MARK, { key });
+    },
+  };
+}
 
 /**
  * Whether the look itself post-processes: the temporal upscale a level lays on
@@ -1035,15 +1069,13 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
   };
 
   // ---- post ----------------------------------------------------------------------
-  const wanted = (): PostWanted => {
+  const resting = createStagesAtRest(options, () => fogLightKey(fogLightSources(postSceneLights(renderer, scene))));
+  const wanted = (): PostWanted => resting.held(wantedNow());
+  const wantedNow = (): PostWanted => {
     const p = postNow();
-    const g = p?.grading;
     return {
-      bloom: p?.bloom?.enabled === true,
-      ssao: p?.ssao?.enabled === true && render.ao !== 'off',
-      dof: p?.dof?.enabled === true,
-      fogVolumes: volumes.length > 0 ? `${levelLighting(level()).fog.volumeLampPoints}/${fogLightKey(fogLightSources(postSceneLights(renderer, scene)))}` : null, underwater: options.underwater?.() != null, fogMarch: ((m) => (m === null ? null : `${m.key}/${fogLightKey(fogLightSources(postSceneLights(renderer, scene)))}`))(options.fogMarch?.() ?? null),
-      grading: (g !== undefined && (g.brightness !== undefined || g.contrast !== undefined || g.saturation !== undefined || g.tint !== undefined || g.lut !== undefined || g.lift !== undefined || g.gamma !== undefined || g.gain !== undefined)) || p?.vignette?.enabled === true,
+      ...lookEffects(p, render.ao !== 'off'),
+      fogVolumes: volumes.length > 0 ? `${levelLighting(level()).fog.volumeLampPoints}/${fogLightKey(fogLightSources(postSceneLights(renderer, scene)))}` : null, underwater: options.underwater?.() != null, fogMarch: resting.marchKey(options.fogMarch?.() ?? null),
       aa: drawnAntialias(p?.antialias ?? 'none', env?.post?.antialias, renderer, render, level()),
       // Not a post effect of its own: drawn with the look's post effects (it needs the scene pass's depth).
       contact: !contactShadowsOff() && levelLighting(level()).contactShadows,
@@ -1088,6 +1120,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     const key = JSON.stringify({ w, stages: stages.key(), structure, cam: camera.uuid, noMsaa, displayBackground, ao: w.ssao ? render.ao : null, upscale: upscaling ? render.upscale : null, twoPass: scenePasses !== null, view: pyramidView?.key ?? null });
     if (key === composerKey) return;
     composerKey = key;
+    resting.built(w.fogMarch, key);
     const prevPipeline = takePipeline();
     samplesNow = renderer.samples;
     const perspective = camera instanceof THREE.PerspectiveCamera;
@@ -1101,7 +1134,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       ao: w.ssao && perspective && render.ao !== 'off' ? { kind: render.ao, radius: post?.ssao?.radius ?? 0.5, intensity: post?.ssao?.intensity ?? 1 } : null,
       contactShadows: contact,
       reflections: reflections === null ? null : { quality: reflections, traced: w.traced, view: reflectionsFromUrl() === 'view' },
-      fogVolumes: w.fogVolumes !== null, fogVolumeLampPoints: levelLighting(level()).fog.volumeLampPoints, underwater: w.underwater ? (options.underwater?.() ?? null) : null, fogMarch: w.fogMarch !== null ? (options.fogMarch?.() ?? null) : null,
+      fogVolumes: w.fogVolumes !== null, fogVolumeLampPoints: levelLighting(level()).fog.volumeLampPoints, underwater: w.underwater ? (options.underwater?.(true) ?? null) : null, fogMarch: w.fogMarch !== null ? (options.fogMarch?.(true) ?? null) : null,
       dof: w.dof && perspective ? { focus: post?.dof?.focus ?? 10, aperture: post?.dof?.aperture ?? 0.002, maxBlur: post?.dof?.maxBlur ?? 0.01 } : null,
       ...postNumbers(post, w),
       aa: w.aa,

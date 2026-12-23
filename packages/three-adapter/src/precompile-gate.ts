@@ -44,6 +44,9 @@ import type * as THREE from 'three';
 import { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS, QUALITY_HOLD_MS } from './adapter-types';
 import type { Precompile } from './environment-nodes';
 
+/** Draws of waiting background groups built in one run. */
+const BACKGROUND_RUN_DRAWS = 6;
+
 /**
  * Why a precompile runs: the first present, a scene (or the shading) that changed since, a group of held draws, a
  * group of the voxel worlds' draws after a quality change (held), or a group built in the background (not held).
@@ -87,6 +90,8 @@ export class PrecompileGate {
   /** Groups of held draws still to compile, one a run, and when the first of the current ones started (null: none yet). */
   private groups: (readonly THREE.Object3D[])[] = [];
   private groupsSince: number | null = null;
+  /** A live frame was presented since the start (or since a lost device). */
+  private presenting = false;
   /** A quality change's world groups still to compile (held), and when its hold began (null: not begun). */
   private world: (readonly THREE.Object3D[])[] = [];
   private qualitySince: number | null = null;
@@ -97,6 +102,8 @@ export class PrecompileGate {
   /** The order shadow and background groups were handed in: built in that order, so draws handed first show first. */
   private readonly seqOf = new WeakMap<readonly THREE.Object3D[], number>();
   private seq = 0;
+  /** Background groups built alone: a run of several they were in failed. */
+  private readonly alone = new WeakSet<readonly THREE.Object3D[]>();
   /** Shadow groups still to build, one a held frame. */
   private shadows: { readonly group: readonly THREE.Object3D[]; readonly presents: boolean }[] = [];
   /** Queued next held group run before the first present without sleeping for a frame-rate cap tick. */
@@ -114,8 +121,21 @@ export class PrecompileGate {
     this.wanted ??= 'scene';
   }
 
-  /** Compile these groups of objects, each alone, before the next present (after any compile wanted of the scene). */
+  /** Frames are presented from now on. */
+  presented(): void {
+    this.presenting = true;
+  }
+
+  /**
+   * Compile these groups of objects, each alone, before the next present (after any compile wanted of the scene).
+   * Once frames present they are built meanwhile: a picture that stops for what arrives is worse than an arrival
+   * shown when its program is there (first-draws.ts).
+   */
   wantGroups(groups: readonly (readonly THREE.Object3D[])[]): void {
+    if (this.presenting) {
+      this.wantBackground(groups);
+      return;
+    }
     // A new batch of groups waits its own wait (none of the last batch is left or running).
     if (this.groups.length === 0 && this.run?.reason !== 'group') this.groupsSince = null;
     for (const g of groups) if (g.length > 0) this.groups.push(g);
@@ -135,10 +155,16 @@ export class PrecompileGate {
 
   /**
    * Compile these groups one at a time while frames present (their draws are kept hidden by the caller meanwhile);
-   * `done` is called as each has been built (or failed).
+   * `done` is called as each has been built (or failed). `first`: ahead of the groups that wait.
    */
-  wantBackground(groups: readonly (readonly THREE.Object3D[])[], done?: (ok: boolean) => void): void {
-    for (const g of groups) if (g.length > 0) this.queue(this.background, g, done);
+  wantBackground(groups: readonly (readonly THREE.Object3D[])[], done?: (ok: boolean) => void, first = false): void {
+    for (const g of groups) {
+      if (g.length === 0) continue;
+      this.queue(this.background, g, done);
+      if (!first) continue;
+      this.background.unshift(this.background.pop()!);
+      this.seqOf.set(g, 0);
+    }
   }
 
   private queue<T>(to: T[], g: readonly THREE.Object3D[], done: ((ok: boolean) => void) | undefined, entry: T = g as T): void {
@@ -153,6 +179,32 @@ export class PrecompileGate {
    */
   wantShadows(groups: readonly (readonly THREE.Object3D[])[], presents = false, done?: (ok: boolean) => void): void {
     for (const g of groups) if (g.length > 0) this.queue(this.shadows, g, done, { group: g, presents });
+  }
+
+  /**
+   * The next background groups as one compile: a run costs a frame and a walk of the scene of its own, and most of
+   * a burst's groups need no more than a look at programs already there. Those handed as awaited stay alone (nothing
+   * is to delay them), and none of a later turn than a waiting shadow group's is taken.
+   */
+  private takeBackground(): readonly THREE.Object3D[] {
+    const first = this.background.shift()!;
+    if (this.seqOf.get(first) === 0 || this.alone.has(first)) return first;
+    const before = this.shadows.length > 0 ? (this.seqOf.get(this.shadows[0]!.group) ?? 0) : Infinity;
+    const taken = [first];
+    let draws = first.length;
+    while (this.background.length > 0 && !this.alone.has(this.background[0]!) && draws + this.background[0]!.length <= BACKGROUND_RUN_DRAWS && (this.seqOf.get(this.background[0]!) ?? 0) < before) {
+      const next = this.background.shift()!;
+      draws += next.length;
+      taken.push(next);
+    }
+    if (taken.length === 1) return first;
+    const run = taken.flat();
+    this.doneOf.set(run, (ok) => {
+      if (ok) for (const g of taken) this.doneOf.get(g)?.(true);
+      // One that cannot be built takes the run with it: each again, alone.
+      else this.background.unshift(...taken.map((g) => (this.alone.add(g), g)));
+    });
+    return run;
   }
 
   private clearChain(): void {
@@ -174,6 +226,7 @@ export class PrecompileGate {
     this.run?.job.release();
     this.run = null;
     this.wanted = 'start';
+    this.presenting = false;
     this.world = [];
     this.qualitySince = null;
     this.background = [];
@@ -279,7 +332,7 @@ export class PrecompileGate {
     } else if (this.groups.length === 0) {
       if (this.background.length === 0) return false;
       reason = 'background';
-      group = this.background.shift()!;
+      group = this.takeBackground();
       this.counts.background += 1;
     } else {
       // The groups wanted together share one wait: past it, what is left builds at its first draw.

@@ -25,6 +25,7 @@ import { COPY_MERGED_GROUP_KEY, COPY_ROW_KEY, COPY_ROW_TINT_KEY, COPY_ROWS_ATTRI
 import { SHARED_ROWS_KEY } from './copy-share';
 import { COVER_DRAW_KEY } from './cover-gpu';
 import { disposeSharingGeometry } from './dispose';
+import { STAND_INS_KEY } from './first-draws';
 import { INSTANCE_SET_KEY } from './instancing';
 import { SHARED_MATERIAL_KEY } from './node-materials';
 import type { CopyRowBinding } from './occlusion-instances';
@@ -729,6 +730,8 @@ export class CopyMergedGroup {
     this.mesh.userData[SHARED_ROWS_KEY] = true;
     this.mesh.userData[INSTANCE_SET_KEY] = true;
     this.mesh.userData[COPY_MERGED_GROUP_KEY] = this;
+    // Its rows draw themselves until its program is there.
+    this.mesh.userData[STAND_INS_KEY] = () => this.memberList.map((r) => r.mesh);
     // Picking always runs against the owning copy sets or shares, never the pool buffer.
     this.mesh.raycast = () => undefined;
   }
@@ -819,6 +822,7 @@ export class CopyMergedGroup {
     this.resetOffsets();
     this.binding.row = null;
     delete this.mesh.userData[COPY_MERGED_GROUP_KEY];
+    delete this.mesh.userData[STAND_INS_KEY];
     delete this.mesh.userData[COPY_ROW_KEY];
     delete this.mesh.userData[COVER_DRAW_KEY];
     delete this.mesh.userData[SHARED_ROWS_KEY];

@@ -502,6 +502,11 @@ export class GpuEffectExecutor {
     this.needsReset = true;
   }
 
+  /** Every pass this play can run: its batch's, and its own gathers. */
+  passes(): N[] {
+    return [...this.batch.systems.flatMap((s) => s.passes()), ...this.systems.map((s) => s.gather)];
+  }
+
   /** Apply a pending restart now (clears the slot without a step: the Effect tab's preview seeking to time 0). */
   resetNow(renderer: THREE.WebGPURenderer): void {
     if (!this.needsReset) return;

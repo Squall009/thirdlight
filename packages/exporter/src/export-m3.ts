@@ -48,7 +48,7 @@ import {
 
 import { canonicalDocument } from './canonical';
 import type { ContentClosureCompilerPort } from './content-closure';
-import { buildContentClosureM3, type ContentClosureM3 } from './content-closure';
+import { ASSET_CONTENT_TYPE, buildContentClosureM3, type ContentClosureM3 } from './content-closure';
 import { buildM3Bundle, buildSimWorkerBundle, EXPORT_BUILD_OPTIONS, THREE_WEBGPU_ONLY_PLUGIN, type M2BundleResult } from './export-bundle';
 import { assertRelativeClosure, scanAssetContainer, scanWasmContainer, socketNameProblem, textPatternCounts, type ScanPatterns } from './export-content-scan';
 import { openStaging, resolveExportTarget, type ExportStaging } from './export-io';
@@ -61,7 +61,7 @@ const M3_SCHEMA_VERSION = 2;
 const BUNDLE_NAME = 'js/main.js';
 /** The simulation worker (runtime + physics + scripts off the page's main thread). */
 const WORKER_BUNDLE_NAME = 'js/sim-worker.js';
-/** The block mesh worker (block chunks meshed off the frame), shipped when the game has block layers. */
+/** The view's worker (cover, scatter, decals and model files prepared off the frame), shipped when the game has models or block layers. */
 const MESH_WORKER_BUNDLE_NAME = 'js/mesh-worker.js';
 /** The physics backend (rapier3d), emitted only for a game that needs physics. */
 const PHYSICS_BUNDLE_NAME = 'js/physics-3d.js';
@@ -259,18 +259,19 @@ export async function exportProjectM3(
   const here = ctx.fs.join(m3BootstrapEntry, '..');
   const engineDir = ctx.fs.join(here, '..', '..', '..');
   const read = (path: string): Uint8Array => ctx.fs.read(path);
-  // The view's worker (ground cover, scatter sets, clipped decals), shipped as before for a game whose scenes or prefabs
-  // name a block layer or terrain; without it that work is done on the page.
+  // The view's worker (ground cover, scatter sets, clipped decals, model files read), shipped for a game with models, or
+  // whose scenes or prefabs name a block layer or terrain; without it that work is done on the page, in the frame.
   const decoder = new TextDecoder();
   const hasBlockLayers = [closure.sceneBytes, ...closure.sceneArtifacts.map((a) => a.bytes), ...closure.contentFileArtifacts.map((a) => a.bytes)].some((b) => {
     const text = decoder.decode(b);
     return text.includes('"blockLayer"') || text.includes('"tileSamples"');
   });
+  const hasModels = [...closure.assetFiles, ...closure.assetArtifacts].some((a) => a.contentType === ASSET_CONTENT_TYPE.model);
   // The physics engine ships only with a game that needs it.
   const withPhysics = closure.moduleIds.includes(PHYSICS_3D_MODULE_ID);
   const planned: { name: string; entry: string; what: string; moduleIds?: readonly string[]; wasm?: true }[] = [
     { name: WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-sim-worker.ts'), what: 'simulation worker', moduleIds: closure.moduleIds },
-    ...(hasBlockLayers ? [{ name: MESH_WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-mesh-worker.ts'), what: 'view worker' }] : []),
+    ...(hasBlockLayers || hasModels ? [{ name: MESH_WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-mesh-worker.ts'), what: 'view worker' }] : []),
     ...(withPhysics ? [{ name: PHYSICS_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-physics-3d.ts'), what: 'physics', wasm: true as const }] : []),
     ...(voxels.worlds.length > 0 ? [{ name: VOXEL_WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, VOXEL_WORKER_ENTRY_FILE), what: 'voxel worker' }] : []),
   ];

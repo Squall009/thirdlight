@@ -68,6 +68,8 @@ export interface CharacterPartsContext {
   instanceOf(entityId: string): { readonly assetId: string; readonly instance: ModelInstance } | null;
   /** The palette pool characters may be drawn instanced from (absent: every skinned mesh draws alone). */
   readonly palettes?: SkinPalettes | null;
+  /** Have `run` done between frames, once there is room; false when no frames are drawn (absent: likewise): done now. */
+  between?(run: () => void): boolean;
   /** The batch a mesh is drawn through now (null: alone; absent: no batching). */
   drawOf?(mesh: THREE.Mesh): THREE.Object3D | null;
 }
@@ -338,8 +340,25 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
     const c: Character = { entityId, rigAssetId, instance, rig, rigBounds, worn: new Map(), rigMeshes: takeRigMeshes(instance.glbRoot), lod: null };
     characters.set(entityId, c);
     ctx.palettes?.attach(rig.skeleton);
-    layout(c);
+    // Laid out once with the parts already here; by itself when none is.
     sync(entityId);
+    if (c.lod === null) layout(c);
+  }
+
+  /** Objects whose parts are put on when their turn comes. */
+  const dressing = new Set<string>();
+
+  /**
+   * Put on what arrived between frames: a part changes the whole character (its levels, materials and bounds), so the
+   * parts that arrive together go on together, a character a step.
+   */
+  function dress(entityId: string): void {
+    if (dressing.has(entityId)) return;
+    const later = ctx.between?.(() => {
+      if (dressing.delete(entityId) && !disposed) sync(entityId);
+    });
+    if (later === true) dressing.add(entityId);
+    else sync(entityId);
   }
 
   function rigDetached(entityId: string): void {
@@ -372,7 +391,7 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
       for (const [entityId, slots] of slotsOf) {
         for (const s of slots.values()) {
           if (s.asset !== assetId) continue;
-          sync(entityId);
+          dress(entityId);
           break;
         }
       }
@@ -383,6 +402,7 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
       for (const w of c.worn.values()) w.undos = w.meshes.flatMap((m) => ctx.applyMaterials(entityId, w.assetId, m) ?? []);
     },
     remove(entityId) {
+      dressing.delete(entityId);
       rigDetached(entityId);
       slotsOf.delete(entityId);
       updateHolds(entityId);
