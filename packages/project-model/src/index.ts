@@ -398,6 +398,8 @@ export {
   type ProjectManifestV2,
   type ProjectV4,
 } from './project-v4';
+// What objects name that no rule checks (a prefab's objects, what copies change): a delete asks it.
+export { uncheckedReferenceErrors } from './unchecked-references';
 // The project.json schemaVersion this build writes, upgrades (6, 7) and refuses (older).
 export {
   PROJECT_SCHEMA_VERSION,

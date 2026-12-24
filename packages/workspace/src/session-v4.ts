@@ -683,11 +683,22 @@ function resourceWrites(before: V4State, next: V4State['content'], writes: FileW
   if (before.content.assets !== next.assets) {
     const prev = new Map((before.content.assets as unknown as RecordLike[]).map((a) => [a.assetId, a]));
     const kept = new Set<string>();
+    // Where each file's write is in the list: a command may write or remove thousands of sidecars.
+    const listed = new Map(writes.map((w, i) => [w.rel, i]));
+    const write = (w: FileWrite): void => {
+      const at = listed.get(w.rel);
+      if (at !== undefined) {
+        writes[at] = w;
+        return;
+      }
+      listed.set(w.rel, writes.length);
+      writes.push(w);
+    };
     const removeAt = (file: string | null): void => {
       if (file === null) return;
       const rel = gameRel(sidecarPath(file));
-      if (!files.has(rel) || writes.some((w) => w.rel === rel)) return;
-      writes.push({ rel, bytes: null });
+      if (!files.has(rel) || listed.has(rel)) return;
+      write({ rel, bytes: null });
       files.delete(rel);
     };
     for (const a of next.assets as unknown as RecordLike[]) {
@@ -700,9 +711,7 @@ function resourceWrites(before: V4State, next: V4State['content'], writes: FileW
       if (w === null) continue;
       const hash = sha256HexNative(w.bytes as Uint8Array);
       if (files.get(w.rel)?.hash === hash) continue;
-      const at = writes.findIndex((x) => x.rel === w.rel);
-      if (at >= 0) writes.splice(at, 1);
-      writes.push(w);
+      write(w);
       files.set(w.rel, { bytes: w.bytes as Uint8Array, hash });
     }
     for (const [id, a] of prev) if (!kept.has(id)) removeAt(fileOfRecord(a));

@@ -85,6 +85,7 @@ import { validatePaintInstancesArgs, type PaintInstancesArgs } from './instance-
 import { validatePaintVerticesArgs, type PaintVerticesArgs } from './vertex-paint-ops';
 import { validateColliderFromModelArgs, type ColliderFromModelArgs } from './collider-model-ops';
 import { validateCreateFolderArgs, validateMoveResourcesArgs, validateRenameFolderArgs, type CreateFolderArgs, type MoveResourcesArgs, type RenameFolderArgs } from './move-ops';
+import { validateDeleteResourcesArgs, type DeleteResourcesArgs } from './delete-resources';
 import {
   validateCreatePrefabArgs,
   validateCreatePrefabVariantArgs,
@@ -513,6 +514,7 @@ export type ValidatedOpArgs =
   | { op: 'moveResources'; args: MoveResourcesArgs }
   | { op: 'renameFolder'; args: RenameFolderArgs }
   | { op: 'createFolder'; args: CreateFolderArgs }
+  | { op: 'deleteResources'; args: DeleteResourcesArgs }
   | { op: 'paintInstances'; args: PaintInstancesArgs }
   | { op: 'paintVertices'; args: PaintVerticesArgs }
   | { op: 'colliderFromModel'; args: ColliderFromModelArgs }
@@ -647,6 +649,11 @@ export function validateOpArgs(
       const r = validateCreateFolderArgs(args);
       if (!r.ok) return r;
       return { ok: true, validated: { op: 'createFolder', args: r.args } };
+    }
+    case 'deleteResources': {
+      const r = validateDeleteResourcesArgs(args);
+      if (!r.ok) return r;
+      return { ok: true, validated: { op: 'deleteResources', args: r.args } };
     }
     case 'paintInstances': {
       const r = validatePaintInstancesArgs(args);

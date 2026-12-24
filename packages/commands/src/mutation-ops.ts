@@ -134,6 +134,8 @@ export const V3_MUTATION_OPS = [
   'moveResources',
   'renameFolder',
   'createFolder',
+  // Many assets, resources and folders deleted at once
+  'deleteResources',
   // The instance brush (one stroke)
   'paintInstances',
   // The vertex paint brush (one stroke)

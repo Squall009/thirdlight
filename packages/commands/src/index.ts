@@ -140,6 +140,11 @@ export type {
   MoveResourcesArgs,
   MoveResourcesChange,
   PreparedMoves,
+  DeleteResourcesArgs,
+  DeleteResourcesChange,
+  KindIds,
+  KeptItem,
+  PreparedDelete,
   RenameFolderArgs,
   PreparedResourceImport,
   PreparedResourceRecord,
@@ -277,6 +282,8 @@ export { validatePublishAssetArgs } from './validate-content-args';
 export { withLoadingValues } from './loadable-ops';
 // The project window's file operations: the ops, and a change the other way (the host moves files by it).
 export { FILE_MOVE_OPS, reversedMoves, validateCreateFolderArgs, validateMoveResourcesArgs, validateRenameFolderArgs } from './move-ops';
+// Many items deleted at once: the args' check, and the content without a set of records (the host tries which ones can go).
+export { validateDeleteResourcesArgs, withoutRecords } from './delete-resources';
 // What an object of a linked copy is (its copy, linked prefab, part and the copy's overrides), for readers.
 export { describePrefabCopy, type PrefabCopyInfo } from './prefab-copy-info';
 // The bone check of a part against its rig (a folder import leaves out each file that fails it).

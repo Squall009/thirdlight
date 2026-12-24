@@ -814,6 +814,12 @@ function stampsOf(ctx: ContentContext): FileStamps {
 }
 let unsessionedStamps: FileStamps | undefined;
 
+/** Keep a file's digest under its stamp when the bytes are known without reading it (a file renamed with its bytes). */
+export function rememberDigest(ctx: ContentContext, real: string, digest: string): void {
+  const stamp = FileStamps.stat(real);
+  if (stamp !== null) stampsOf(ctx).remember(real, stamp, digest);
+}
+
 /** What a whole read of a file hashed to, kept under the file's stamp when the read saw all of it. */
 function rememberRead(ctx: ContentContext, real: string, length: number, digest: string): void {
   const stamp = FileStamps.stat(real);

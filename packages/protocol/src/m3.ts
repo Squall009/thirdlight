@@ -147,6 +147,8 @@ export const CHANGE_TYPES = [
   'setAddress',
   // Files and folders moved (also a folder renamed or made).
   'moveResources',
+  // Many items and folders deleted at once (or, undone, put back).
+  'deleteResources',
 ] as const;
 
 // ---- structural helpers -------------------------------------------------------

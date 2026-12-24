@@ -54,6 +54,8 @@ export type { ImportAssetsArgs, ImportAssetsChange, ImportAssetsInverse, Prepare
 import type { ImportResourcesArgs, PreparedResourceImport } from './import-resources';
 import type { SetAddressArgs, SetLabelsArgs } from './loadable-ops';
 import type { PreparedMoves } from './move-ops';
+import type { PreparedDelete } from './delete-resources';
+export type { DeleteResourcesArgs, DeleteResourcesChange, DeleteResourcesInverse, KeptItem, KindIds, PreparedDelete } from './delete-resources';
 export type { CreateFolderArgs, FileMove, FolderMove, MoveItemRef, MoveResourcesArgs, MoveResourcesChange, MoveResourcesInverse, PreparedMoves, RenameFolderArgs } from './move-ops';
 export type { LoadableItemRef, LoadingItemChange, LoadingValue, SetAddressArgs, SetLabelsArgs, SetLoadingChange, SetLoadingInverse } from './loadable-ops';
 export type { SetCollisionLayersChange, SetCollisionLayersInverse, SetLightLayersChange, SetLightLayersInverse } from './layer-types';
@@ -319,6 +321,8 @@ export interface CommandState<S extends SceneDocument = SceneDocument> {
   preparedResourceImport?: PreparedResourceImport;
   /** The host's prepared file and folder moves (`moveResources`, `renameFolder`, `createFolder` read only these). */
   preparedMoves?: PreparedMoves;
+  /** The host's prepared delete: what goes, what stays and why (`deleteResources` reads only this). */
+  preparedDelete?: PreparedDelete;
   /** The host's planned and published stroke (`paintInstances` reads only this). */
   preparedInstanceStroke?: import('./instance-stroke-ops').PreparedInstanceStroke;
   /** The host's planned and published vertex paint (`paintVertices` reads only this). */
