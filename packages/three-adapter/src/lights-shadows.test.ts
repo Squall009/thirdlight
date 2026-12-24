@@ -84,7 +84,7 @@ describe('the level applied before any sun exists', () => {
         schedule.drawn();
       }
     }
-    // The first draw, then one every third frame (a turn of more than 0.25°), not one every frame (medium's 0.05°).
+    // The first draw, then one every third frame (a turn of more than 0.25°), not one every frame.
     expect(draws).toBe(1 + frames / 3);
     lights.dispose();
   });

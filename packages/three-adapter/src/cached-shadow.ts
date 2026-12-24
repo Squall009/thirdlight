@@ -1303,17 +1303,25 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
    * Place the maps for this frame: the dynamic one on `dynamicCentre` (the
    * followed square, whole texels), the static one on `point` snapped to its
    * step. `direction` is normalized.
+   *
+   * A static map being drawn in slices keeps the place and the direction it was
+   * begun with until it is done; the next frame then follows the light and the
+   * view to where they are by then. Begun again at each step instead, a map
+   * whose light or view steps more often than its slices take is never done,
+   * and every slice is lost. Only a jump that leaves the map behind altogether
+   * drops it: nothing it holds would be read.
    */
   follow(point: THREE.Vector3, dynamicCentre: THREE.Vector3, direction: THREE.Vector3): void {
     this.dynamicLight.place(dynamicCentre, direction, this.params.distance);
+    const sc = this.schedule;
+    if (this.pendingSlice !== null) {
+      if (point.distanceTo(sc.centre) < this.staticSize.halfExtent) return;
+      this.cancelPendingSlice();
+    }
     const step = this.params.halfExtent * STATIC_SHADOW_STEP;
     // A whole number of texels, so the static grid lines up with the dynamic one.
     const texelStep = Math.max(1, Math.round(step / this.staticSize.texel)) * this.staticSize.texel;
-    const sc = this.schedule;
-    if (sc.follow(point, direction, texelStep, this.reachMode === 'sphere')) {
-      this.cancelPendingSlice();
-      this.staticLight.place(sc.centre, sc.direction, this.params.distance + this.depthPad);
-    }
+    if (sc.follow(point, direction, texelStep, this.reachMode === 'sphere')) this.staticLight.place(sc.centre, sc.direction, this.params.distance + this.depthPad);
   }
 
   private cancelPendingSlice(): void {
@@ -1368,8 +1376,9 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.schedule.setTurnDegrees(degrees);
   }
 
-  /** Draw the static map again on the next frame (a new renderer, settings changed). */
+  /** Draw the static map again on the next frame (a new renderer, settings changed), one in slices from its start: those drawn hold what was before. */
   invalidate(): void {
+    this.cancelPendingSlice();
     this.schedule.due('other');
   }
 

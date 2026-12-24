@@ -1,0 +1,24 @@
+# Brief: no late frames at low, medium and high
+
+What the frame review of 2026-12-24 found, what was changed for it and what still has to be measured. The owner asked
+for all ten causes to be fixed (`docs/decisions/owner-decisions.md`, 2026-12-24). The review ran without a GPU and
+without the test machine: its figures are simulations with the engine's own code, or page times in Chrome with software
+graphics. **No frame time on real hardware is claimed here.**
+
+| # | Cause | State |
+|---|---|---|
+| 1 | Shadow and lighting programs stop the GPU while they are built | open |
+| 2 | Zone crossings and new kinds of lamp hold the picture | open |
+| 3 | Lamp shadows are limited by area, not by the number of views | open |
+| 4 | The frame-rate control accepts a steady judder; high cannot lower its resolution | open |
+| 5 | The sun's cached shadow map is thrown away half-drawn (D1900) | fixed |
+| 6 | Sky light is rebuilt in one frame | open |
+| 7 | Page work is limited per job, not per frame | open |
+| 8 | Big stores are copied whole when they grow | open |
+| 9 | A step of dynamic resolution is itself a hitch | open |
+| 10 | High's fog does twelve times medium's work | open |
+
+## To measure on hardware
+
+- **5, the sun's shadows** (medium, high): stand still while a 20-minute day runs, then a 2-minute one. GPU `shadows`,
+  late frames, and whether the shadows' steps show (0.25° at medium, 0.1° at high).

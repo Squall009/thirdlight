@@ -1254,3 +1254,102 @@ describe('CachedShadowNode budgeted deferral and multi-frame slicing', () => {
     }
   });
 });
+
+describe('a static map drawn in slices is finished where it was begun', () => {
+  /** A stage at 60 Hz whose map is drawn once: each `next` is a frame, answering how many of the four slices it drew and how many maps are done since. */
+  function sliced() {
+    const s = stageNode({ withCasters: [staticBox(new THREE.Vector3(0, 0, 0))] });
+    const priv = s.node as unknown as { lastPlacement: { direction: THREE.Vector3 }; staticNode: { shadowMap: RenderTarget; spareTarget: RenderTarget | null } };
+    frameArbiter.setInterval(1000 / 60);
+    const run = (point: THREE.Vector3, dir: THREE.Vector3): number => {
+      frameArbiter.beginFrame(performance.now(), 1000 / 60);
+      const own = new Set<unknown>([priv.staticNode.shadowMap, priv.staticNode.spareTarget]);
+      const d = s.frame(point, dir);
+      own.add(priv.staticNode.spareTarget);
+      return (void d, s.renders.filter((r) => own.has(r.target)).length);
+    };
+    run(new THREE.Vector3(), SUN);
+    const first = s.node.diagnostics();
+    return {
+      node: s.node,
+      next: (point: THREE.Vector3, dir: THREE.Vector3) => ({ slices: run(point, dir), done: s.node.diagnostics().staticTotal - first.staticTotal }),
+      by: () => s.node.diagnostics().staticBy,
+      drawnAlong: () => priv.lastPlacement.direction,
+      end(): void {
+        frameArbiter.endFrame();
+        frameArbiter.setInterval(null);
+        s.dispose();
+      },
+    };
+  }
+  const HERE = new THREE.Vector3();
+  const sunAt = (degrees: number): THREE.Vector3 => SUN.clone().applyAxisAngle(new THREE.Vector3(0, 0, 1), THREE.MathUtils.degToRad(degrees)).normalize();
+
+  it('under a sun that steps every frame: a map every four frames, never more than two redraws behind it', () => {
+    const s = sliced();
+    try {
+      const perFrame = 0.3;
+      let done = 0;
+      let behind = 0;
+      for (let i = 1; i <= 48; i += 1) {
+        const dir = sunAt(i * perFrame);
+        const f = s.next(HERE, dir);
+        expect(f.slices).toBe(1);
+        done = f.done;
+        if (done > 0) behind = Math.max(behind, THREE.MathUtils.radToDeg(s.drawnAlong().angleTo(dir)));
+      }
+      expect(done).toBe(12);
+      expect(behind).toBeLessThan(8 * perFrame);
+    } finally {
+      s.end();
+    }
+  });
+
+  it('a step of the view while the slices are drawn waits for them, and is drawn next as a shift', () => {
+    const s = sliced();
+    try {
+      const turned = sunAt(1);
+      const { x } = lightAxes(turned);
+      const stepped = x.clone().multiplyScalar(5);
+      expect(s.next(HERE, turned)).toEqual({ slices: 1, done: 0 });
+      expect(s.next(stepped, turned)).toEqual({ slices: 1, done: 0 });
+      expect(s.next(stepped, turned)).toEqual({ slices: 1, done: 0 });
+      expect(s.next(stepped, turned)).toEqual({ slices: 1, done: 1 });
+      expect(s.next(stepped, turned).done).toBe(2);
+      expect(s.by().shift).toBe(1);
+      expect(s.next(stepped, turned)).toEqual({ slices: 0, done: 2 });
+    } finally {
+      s.end();
+    }
+  });
+
+  it('a jump that leaves the map behind begins it again at once, at the new place', () => {
+    const s = sliced();
+    try {
+      const turned = sunAt(1);
+      const there = new THREE.Vector3(200, 0, -120);
+      s.next(HERE, turned);
+      s.next(HERE, turned);
+      for (let i = 0; i < 3; i += 1) expect(s.next(there, turned)).toEqual({ slices: 1, done: 0 });
+      expect(s.next(there, turned)).toEqual({ slices: 1, done: 1 });
+      expect(s.next(there, turned)).toEqual({ slices: 0, done: 1 });
+    } finally {
+      s.end();
+    }
+  });
+
+  it('settings changed while the slices are drawn begin it again: the ones before hold other casters', () => {
+    const s = sliced();
+    try {
+      const turned = sunAt(1);
+      s.next(HERE, turned);
+      s.next(HERE, turned);
+      s.node.invalidate();
+      for (let i = 0; i < 3; i += 1) expect(s.next(HERE, turned)).toEqual({ slices: 1, done: 0 });
+      expect(s.next(HERE, turned)).toEqual({ slices: 1, done: 1 });
+      expect(s.next(HERE, turned)).toEqual({ slices: 0, done: 1 });
+    } finally {
+      s.end();
+    }
+  });
+});

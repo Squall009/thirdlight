@@ -278,8 +278,9 @@ export interface LightingTierSettings {
   readonly voxelSunSteps: number;
   /**
    * How far the sun turns (degrees) before the key light's cached static shadow map is drawn again: a moving sun
-   * redraws it at every such step, so its far shadows move in steps this large. 0.25° at low (about a texel's shift
-   * of a 10 m caster's edge: a fast day's every third frame at 30 Hz instead of every frame), 0.05° at medium and high.
+   * redraws it at every such step, so its far shadows move in steps this large, and each redraw takes a slice of four
+   * frames: at 60 Hz and a 20-minute day a step of 0.05° had one in 36 % of frames. 0.25° at low and medium (about a
+   * texel's shift of a 10 m caster's edge; a slice in 8 % of frames), 0.1° at high (under half a texel; in 19 %).
    */
   readonly staticShadowTurnDeg: number;
   /** The voxel light volume's update. */
@@ -345,8 +346,8 @@ const FOG_BY_TIER: Readonly<Record<LightingTier, Readonly<FogTierSettings>>> = O
 /** Each tier's settings: the one place they are defined (a level may lay its own surface-cache, live-light, contact-shadow and reflection values over them). */
 export const LIGHTING_TIER_SETTINGS: Readonly<Record<LightingTier, Readonly<LightingTierSettings>>> = Object.freeze({
   low: Object.freeze({ surfaceCacheMiB: 32, surfaceLightMs: 0, contactShadows: false, reflections: 'off' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 2048, voxelSunSteps: 12, staticShadowTurnDeg: 0.25, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.low, fluid: FLUID_BY_TIER.low, fog: FOG_BY_TIER.low }),
-  medium: Object.freeze({ surfaceCacheMiB: 64, surfaceLightMs: 1.5, contactShadows: true, reflections: 'medium' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 4096, voxelSunSteps: 16, staticShadowTurnDeg: 0.05, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.medium, fluid: FLUID_BY_TIER.medium, fog: FOG_BY_TIER.medium }),
-  high: Object.freeze({ surfaceCacheMiB: 128, surfaceLightMs: 3, contactShadows: true, reflections: 'high' as const, surfaceRays: 2, surfaceReach: 2, shadowAtlas: 8192, voxelSunSteps: 24, staticShadowTurnDeg: 0.05, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.high, fluid: FLUID_BY_TIER.high, fog: FOG_BY_TIER.high }),
+  medium: Object.freeze({ surfaceCacheMiB: 64, surfaceLightMs: 1.5, contactShadows: true, reflections: 'medium' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 4096, voxelSunSteps: 16, staticShadowTurnDeg: 0.25, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.medium, fluid: FLUID_BY_TIER.medium, fog: FOG_BY_TIER.medium }),
+  high: Object.freeze({ surfaceCacheMiB: 128, surfaceLightMs: 3, contactShadows: true, reflections: 'high' as const, surfaceRays: 2, surfaceReach: 2, shadowAtlas: 8192, voxelSunSteps: 24, staticShadowTurnDeg: 0.1, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.high, fluid: FLUID_BY_TIER.high, fog: FOG_BY_TIER.high }),
 });
 
 /**
