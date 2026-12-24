@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { FrameArbiter } from '@thirdlight/shared';
 import { FRAME_BUDGET_BY_TIER, gpuPassBudgetMs } from '@thirdlight/project-model';
 
-import { VolumePacing, volumeBricksFor, volumeDispatchFit } from './voxel-light-volume-pacing';
+import { VOLUME_UNDRAWN_MS, VolumePacing, VolumeTurns, volumeBricksFor, volumeDispatchFit } from './voxel-light-volume-pacing';
 
 /** A small deterministic generator (the readings' noise). */
 function rng(seed: number): () => number {
@@ -155,5 +156,40 @@ describe('the light volume update pacing', () => {
     // A reading of the dispatch alone, 1.5 × short of what the frame pays: the frame's cost settles at 1.5 × the budget.
     const short = run([{ fixed: 0, perBrick: 0.03, frames: 400 }], { budget, noise: 0.05, read: (c) => c / 1.5 });
     expect(mean(short.cost.slice(200)) / budget).toBeGreaterThan(1.4);
+  });
+});
+
+describe('the light volume update beside the drawing', () => {
+  it('says what a dispatch costs once two sizes were read, and nothing before', () => {
+    const pacing = new VolumePacing(32);
+    expect(pacing.ms(32)).toBe(0);
+    pacing.read(20, 1 + 20 * 0.1);
+    pacing.read(40, 1 + 40 * 0.1);
+    expect(pacing.ms(30)).toBeCloseTo(4, 6);
+  });
+
+  it.each([1, 2, 3])('takes one turn a drawn frame when a picture is held for %i refreshes', (held) => {
+    const arbiter = new FrameArbiter();
+    const turns = new VolumeTurns();
+    let taken = 0;
+    for (let refresh = 0; refresh < 120; refresh++) {
+      const now = refresh * (1000 / 60);
+      if (refresh % held === 0) {
+        arbiter.beginFrame(now);
+        arbiter.endFrame();
+      }
+      if (turns.due(arbiter.frames, now)) taken++;
+    }
+    expect(taken).toBe(arbiter.frames);
+    expect(taken).toBe(120 / held);
+  });
+
+  it('still takes turns where nothing is drawn, and the next drawn frame has its own at once', () => {
+    const turns = new VolumeTurns();
+    expect(turns.due(5, 0)).toBe(true);
+    expect(turns.due(5, VOLUME_UNDRAWN_MS - 1)).toBe(false);
+    expect(turns.due(5, VOLUME_UNDRAWN_MS)).toBe(true);
+    expect(turns.due(5, VOLUME_UNDRAWN_MS + 1)).toBe(false);
+    expect(turns.due(6, VOLUME_UNDRAWN_MS + 2)).toBe(true);
   });
 });

@@ -231,13 +231,14 @@ player may change:
   `?frameRateCap=` pin over the game's; no cap: 60 fps), never shorter than
   the refreshes a frame is shown for (a level held at an even 30, a 50 Hz display, or a
   cap of 120 on a 60 Hz one). It reads the GPU's time from timestamp
-  queries (turned on for it); where the browser has none it reads the time
-  between frames and only acts when the page's own work is well inside the
+  queries (turned on for it), the voxel light volume's update with it; where
+  the browser has none it reads the time between frames and only acts when the page's own work is well inside the
   frame (fewer pixels do not help a frame slow on the CPU). Decisions are
   made every 250 ms, a step down needs two slow windows in a row, a step up
-  six fast ones predicted to stay fast at the higher scale, and a step up
-  that does not hold doubles the wait for the next one, so the scale does not
-  flicker.
+  six fast ones (twelve at an even 30: as many frames) predicted to stay fast
+  at the higher scale, and a step up that does not hold doubles the wait for
+  the next one, so the scale does not flicker. A step up leaves the same few
+  milliseconds free at an even 30 as at 60.
 
 A player's setting: a field of the save schema's settings document bound to
 the engine with `engine: 'ambientOcclusion'` (an enum of `off`, `ssao`,

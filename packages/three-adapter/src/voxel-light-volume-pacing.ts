@@ -110,6 +110,11 @@ export class VolumePacing {
     return this.model?.floorMs ?? null;
   }
 
+  /** What a dispatch of `bricks` costs by the model (ms; 0 before it is known). */
+  ms(bricks: number): number {
+    return this.model === null ? 0 : this.model.floorMs + this.model.msPerBrick * bricks;
+  }
+
   /** A dispatch of `bricks` read at `ms` (its wide stamps). */
   read(bricks: number, ms: number): void {
     if (!(ms > 0) || bricks <= 0) return;
@@ -137,5 +142,26 @@ export class VolumePacing {
     let least = 0;
     for (const [b, ms] of this.seen) if (least === 0 || ms / b < least) least = ms / b;
     return least;
+  }
+}
+
+/** Without a drawn frame for this long the update runs all the same (a view drawn only when something changes). */
+export const VOLUME_UNDRAWN_MS = 100;
+
+/**
+ * Whether the light volume's update has its turn: once a drawn frame. The worlds tick at every refresh of the display,
+ * and a level held at every second one drew half as often as it updated: each picture paid for two updates, a share meant
+ * for one. Where nothing is drawn the light still has to arrive, so after {@link VOLUME_UNDRAWN_MS} it has a turn anyway.
+ */
+export class VolumeTurns {
+  private frame = -1;
+  private at = -Infinity;
+
+  /** `frames`: the frames drawn so far (`FrameArbiter.frames`); a turn answered with true is taken. */
+  due(frames: number, now: number): boolean {
+    if (frames === this.frame && now - this.at < VOLUME_UNDRAWN_MS) return false;
+    this.frame = frames;
+    this.at = now;
+    return true;
   }
 }

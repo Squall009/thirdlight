@@ -2,17 +2,17 @@ import { describe, expect, it } from 'vitest';
 
 import { frameTargetMs } from '@thirdlight/runtime';
 
-import { DRS_HOLD_MS, DRS_UP_WINDOWS, DRS_WINDOW_MS, DynamicResolution, slowFramesFromUrl } from './dynamic-resolution';
+import { DRS_HOLD_MS, DRS_UP_WINDOWS, DRS_DOWN_TARGET, DRS_UP_TARGET, DRS_WINDOW_MS, DynamicResolution, slowFramesFromUrl, upTarget } from './dynamic-resolution';
 
 const BUDGET = 1000 / 60;
 
 /** Frames 16 ms apart for `ms`, each with `gpu(scale)` ms of GPU time (null: not measured). */
-function run(d: DynamicResolution, from: number, ms: number, gpu: ((scale: number) => number) | null, extra: { interval?: number; cpu?: number; budget?: number } = {}): { now: number; scales: number[] } {
+function run(d: DynamicResolution, from: number, ms: number, gpu: ((scale: number) => number) | null, extra: { interval?: number; cpu?: number; budget?: number; beside?: number } = {}): { now: number; scales: number[] } {
   const scales: number[] = [];
   let now = from;
   const interval = extra.interval ?? 16;
   for (; now < from + ms; now += interval) {
-    const s = d.frame({ now, gpuMs: gpu === null ? null : gpu(d.current()), measuresGpu: gpu !== null, intervalMs: interval, cpuMs: extra.cpu ?? 2, budgetMs: extra.budget ?? BUDGET });
+    const s = d.frame({ now, gpuMs: gpu === null ? null : gpu(d.current()), measuresGpu: gpu !== null, intervalMs: interval, cpuMs: extra.cpu ?? 2, budgetMs: extra.budget ?? BUDGET, besideMs: extra.beside ?? 0 });
     if (scales.at(-1) !== s) scales.push(s);
   }
   return { now, scales };
@@ -106,6 +106,85 @@ describe('dynamic resolution', () => {
     expect(d.current()).toBe(1);
     expect(DRS_WINDOW_MS).toBeGreaterThan(100);
     expect(DRS_HOLD_MS).toBeGreaterThan(DRS_WINDOW_MS * DRS_UP_WINDOWS);
+  });
+
+  describe('a level held at every second refresh', () => {
+    const HELD = 2 * BUDGET;
+    const held = { interval: HELD, budget: HELD };
+    /** A frame of 14 ms that no resolution changes and 22 ms that follows the pixels. */
+    const plaza = (s: number) => 14 + 22 * s * s;
+
+    it('holds still under a steady load that fits', () => {
+      const d = new DynamicResolution(0.5, 0.7);
+      expect(run(d, 0, 30_000, plaza, held).scales).toEqual([0.7]);
+    });
+
+    it('leaves room for the passes beside the renderer\'s, and settles', () => {
+      const alone = new DynamicResolution(0.5, 0.85);
+      run(alone, 0, 30_000, plaza, held);
+      const d = new DynamicResolution(0.5, 0.85);
+      const { scales } = run(d, 0, 30_000, plaza, { ...held, beside: 5 });
+      expect(d.current()).toBeLessThan(alone.current());
+      expect(plaza(d.current()) + 5).toBeLessThan(HELD * 0.9);
+      expect(d.state().loadMs).toBeCloseTo(plaza(d.current()) + 5, 6);
+      expect(scales.length).toBeLessThanOrEqual(4);
+    });
+
+    it('takes a lone spike without a step, and a rising load in steps that never turn back', () => {
+      const d = new DynamicResolution(0.5, 0.85);
+      let now = 0;
+      for (let i = 0; i < 300; i++, now += HELD) d.frame({ now, gpuMs: i % 60 === 30 ? 45 : 20, measuresGpu: true, intervalMs: HELD, cpuMs: 10, budgetMs: HELD });
+      expect(d.current()).toBe(0.85);
+      let rise = 0;
+      const { scales } = run(d, now, 20_000, (s) => 14 + (22 + (rise += 0.02)) * s * s, held);
+      expect(scales.length).toBeGreaterThan(1);
+      for (let i = 1; i < scales.length; i++) expect(scales[i]!).toBeLessThan(scales[i - 1]!);
+    });
+
+    it('stops at the floor under a load nothing relieves, and at the most when it is gone', () => {
+      const d = new DynamicResolution(0.5, 0.85);
+      const over = run(d, 0, 5000, plaza, { ...held, beside: 40 });
+      expect(d.current()).toBe(0.5);
+      run(d, over.now, 60_000, () => 6, held);
+      expect(d.current()).toBe(0.85);
+    });
+
+    it('comes back from a busy moment once it is a little calmer, though much of the load does not follow the pixels', () => {
+      const d = new DynamicResolution(0.5, 0.65);
+      const settled = run(d, 0, 10_000, plaza, held);
+      expect(d.current()).toBe(0.65);
+      const busy = run(d, settled.now, 2000, (s) => plaza(s) + 12, held);
+      expect(d.current()).toBeLessThan(0.6);
+      const { scales } = run(d, busy.now, 30_000, (s) => plaza(s) + 0.5, held);
+      expect(scales.at(-1)).toBe(0.65);
+      for (let i = 1; i < scales.length; i++) expect(scales[i]!).toBeGreaterThan(scales[i - 1]!);
+    });
+
+    it('leaves a step up the same milliseconds as at 60, never more of the frame than a step down aims at', () => {
+      expect(upTarget(BUDGET)).toBeCloseTo(DRS_UP_TARGET, 9);
+      expect(upTarget(BUDGET / 2)).toBe(DRS_UP_TARGET);
+      expect(upTarget(20)).toBeCloseTo(1 - (0.3 * BUDGET) / 20, 9);
+      expect(upTarget(HELD)).toBe(DRS_DOWN_TARGET);
+    });
+
+    it('waits as many frames for a step up as at 60, and follows the interval when it changes', () => {
+      const framesToUp = (interval: number): number => {
+        const d = new DynamicResolution(0.5, 1);
+        const slow = run(d, 0, 2000, () => interval * 3, { interval, budget: interval });
+        const from = d.current();
+        let frames = 0;
+        for (let now = slow.now; d.current() === from; now += interval, frames++) d.frame({ now, gpuMs: interval * 0.1, measuresGpu: true, intervalMs: interval, cpuMs: 2, budgetMs: interval });
+        return frames;
+      };
+      const at60 = framesToUp(BUDGET);
+      expect(Math.abs(framesToUp(HELD) / at60 - 1)).toBeLessThan(0.1);
+      // 20 ms fits the held interval and not a 60 Hz one: the same controller steps down when the hold ends.
+      const d = new DynamicResolution(0.5, 1);
+      const first = run(d, 0, 5000, pixels(20), held);
+      expect(d.current()).toBe(1);
+      run(d, first.now, 5000, pixels(20));
+      expect(20 * d.current() ** 2).toBeLessThan(BUDGET * 0.9);
+    });
   });
 
   it('reads the page flag', () => {

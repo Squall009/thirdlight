@@ -975,7 +975,9 @@ page in the same commit.
   face: the cells holding light listed, a face's rays dealt round four lanes of each and summed in the workgroup,
   `voxel-light-volume-lanes.ts` and its CPU twin) and paced to the live light's share of the GPU frame
   (`gpuPassBudgetMs`) by a fixed time a dispatch plus a cost a brick fitted to its own timestamps, never shrunk below
-  the floor's worth, batches' work in its frame slice, stale bricks nearest the eye first but those stale for half the
+  the floor's worth, one dispatch a drawn frame however many refreshes the picture is held for (`VolumeTurns`), its time
+  counted into dynamic resolution's load (`gpu-pass-times.ts`: its encoder is outside the renderer's timed passes),
+  batches' work in its frame slice, stale bricks nearest the eye first but those stale for half the
   tier's history count take up to half of each dispatch first, the longest waiting first (never starved while a moving
   eye's windows bring new rows, and the room round the eye not starved after a start or a jump, when the whole window
   waits that long within a second); round a moving eye (its

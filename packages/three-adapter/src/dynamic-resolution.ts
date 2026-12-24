@@ -5,7 +5,10 @@
  * it answers.
  *
  * What it reads: the GPU's time per frame (timestamp queries, `gpu-timing.ts`)
- * where the renderer measures it — the only load a lower resolution relieves.
+ * where the renderer measures it (the only load a lower resolution relieves),
+ * plus what passes in encoders of their own cost by their own timestamps
+ * (`gpu-pass-times.ts`): they take from the same frame, so the scale has to
+ * leave them room though it cannot make them cheaper.
  * Without GPU timing (WebGL 2 without the disjoint timer extension) it reads
  * the time between frames, and only counts a slow frame as the GPU's when
  * the page's own work was well inside the budget (a frame slow on the CPU
@@ -27,11 +30,14 @@ export const DRS_STEP = 0.05;
 export const DRS_OVER = 0.9;
 /** A step down aims at this share of the budget. */
 export const DRS_DOWN_TARGET = 0.8;
-/** A step up is taken only when the load at the higher scale is predicted under this share of the budget. */
+/** A step up is taken only when the load at the higher scale is predicted under this share of a 60 Hz frame's budget (`upTarget`). */
 export const DRS_UP_TARGET = 0.7;
 /** Slow windows in a row before a step down. */
 export const DRS_DOWN_WINDOWS = 2;
-/** Fast windows in a row before a step up (doubled after an up step that did not hold, up to `DRS_UP_WINDOWS_MAX`). */
+/**
+ * Fast windows in a row before a step up (doubled after an up step that did not hold, up to `DRS_UP_WINDOWS_MAX`),
+ * each worth the frames a 60 Hz page draws in it: a page held at 30 waits twice as long, for as many frames.
+ */
 export const DRS_UP_WINDOWS = 6;
 export const DRS_UP_WINDOWS_MAX = 48;
 /** An up step followed by a down step within this time did not hold. */
@@ -40,6 +46,18 @@ export const DRS_HOLD_MS = 4000;
 export const DRS_SETTLE_MS = 20000;
 /** The largest single up step (a big jump from a short sample could overshoot). */
 export const DRS_MAX_UP = 0.25;
+/** The frame time a window's worth in frames is counted at (ms). */
+const DRS_FRAME_60_MS = 1000 / 60;
+
+/**
+ * The share of the budget a step up may be predicted to fill. The room it leaves is the milliseconds a 60 Hz frame leaves:
+ * as a share of a frame shown for two refreshes it would be twice that, and since a part of the load does not follow the
+ * pixels, a scale once lowered for a busy moment then had no way back though a third of the frame stood empty. Never past
+ * what a step down aims at.
+ */
+export function upTarget(budget: number): number {
+  return Math.max(DRS_UP_TARGET, Math.min(DRS_DOWN_TARGET, 1 - ((1 - DRS_UP_TARGET) * DRS_FRAME_60_MS) / budget));
+}
 /** Without GPU timing: a frame interval past this share of the budget is a missed frame. */
 export const DRS_FRAME_SLOW = 1.2;
 /** Without GPU timing: the page's work under this share of the budget leaves the slow frame to the GPU. */
@@ -52,6 +70,8 @@ export interface DynamicResolutionFrame {
   readonly now: number;
   /** GPU ms per frame resolved since the last call (null: none resolved). */
   readonly gpuMs: number | null;
+  /** GPU ms sent for this frame in passes the renderer does not time (they time themselves: `gpu-pass-times.ts`). */
+  readonly besideMs?: number;
   /** Whether the renderer measures GPU time at all (else the frame interval stands in). */
   readonly measuresGpu: boolean;
   /** Time since the last drawn frame (null: the first). */
@@ -85,6 +105,7 @@ export class DynamicResolution {
   private windowStart: number | null = null;
   private gpuSum = 0;
   private gpuN = 0;
+  private besideSum = 0;
   private intervalSum = 0;
   private intervalN = 0;
   private cpuSum = 0;
@@ -163,6 +184,7 @@ export class DynamicResolution {
       this.intervalSum += f.intervalMs + stress;
       this.intervalN += 1;
     }
+    this.besideSum += f.besideMs ?? 0;
     this.cpuSum += f.cpuMs;
     this.cpuN += 1;
     if (f.now - this.windowStart < DRS_WINDOW_MS) return this.scale;
@@ -175,6 +197,7 @@ export class DynamicResolution {
   private clearWindow(): void {
     this.gpuSum = 0;
     this.gpuN = 0;
+    this.besideSum = 0;
     this.intervalSum = 0;
     this.intervalN = 0;
     this.cpuSum = 0;
@@ -186,7 +209,7 @@ export class DynamicResolution {
     if (this.measuresGpu) {
       // A window without a resolved GPU time (resolves lag a few frames) decides nothing.
       if (this.gpuN === 0) return;
-      const load = this.gpuSum / this.gpuN;
+      const load = this.gpuSum / this.gpuN + this.besideSum / this.cpuN;
       this.source = 'gpu';
       this.loadMs = load;
       if (load > budget * DRS_OVER) {
@@ -199,12 +222,12 @@ export class DynamicResolution {
       }
       this.slow = 0;
       if (this.scale >= this.max) return;
-      const up = Math.min(this.max, this.scale + DRS_MAX_UP, floorStep(this.scale * Math.sqrt((budget * DRS_UP_TARGET) / load)));
+      const up = Math.min(this.max, this.scale + DRS_MAX_UP, floorStep(this.scale * Math.sqrt((budget * upTarget(budget)) / load)));
       if (up <= this.scale + 1e-6) {
         this.fast = 0;
         return;
       }
-      if (++this.fast < this.upWait) return;
+      if ((this.fast += Math.min(1, DRS_FRAME_60_MS / budget)) < this.upWait - 1e-6) return;
       this.up(now, up);
       return;
     }

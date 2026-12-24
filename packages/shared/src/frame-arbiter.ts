@@ -105,6 +105,7 @@ export class FrameArbiter {
   private interval: number | null = null;
   private frameStart: number | null = null;
   private frameBudget: number | null = null;
+  private begun = 0;
 
   /** A tier's slices replace the current ones (every id must be there). */
   install(slices: Readonly<Record<FrameSliceId, FrameSlice>>): void {
@@ -122,6 +123,7 @@ export class FrameArbiter {
 
   /** Start tracking remaining time for the current frame. */
   beginFrame(startMs: number, budgetMs?: number | null): void {
+    this.begun += 1;
     this.frameStart = Number.isFinite(startMs) ? startMs : null;
     const chosen = budgetMs !== undefined && budgetMs !== null && budgetMs > 0 && Number.isFinite(budgetMs) ? budgetMs : this.interval;
     this.frameBudget = this.frameStart !== null ? chosen : null;
@@ -131,6 +133,11 @@ export class FrameArbiter {
   endFrame(): void {
     this.frameStart = null;
     this.frameBudget = null;
+  }
+
+  /** Frames begun so far: work beside the drawing (in an animation-frame loop of its own) tells by it whether one was drawn since it last ran. */
+  get frames(): number {
+    return this.begun;
   }
 
   get inFrame(): boolean {

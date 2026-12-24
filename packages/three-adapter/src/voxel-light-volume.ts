@@ -76,12 +76,13 @@
  *   windows, not lit yet) it keeps the flat term, faded by the weight found.
  */
 import * as THREE from 'three/webgpu';
-import { frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
+import { frameArbiter, frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { gpuPassBudgetMs, gpuPassIdleBudgetMs, levelFrameBudget, MEMORY_BUDGET_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
 import { VOXEL_SIZE_M, type LiquidPart, type WalkBlockView, type WalkBlockWire, type WalkTable } from '@thirdlight/voxel';
 
 import { CameraWindow } from './camera-window';
 import { gpuPassHides } from './gpu-pass-hides';
+import { gpuPassTimes } from './gpu-pass-times';
 import { gpuTextureOf, uploadTextureRegion, type RegionTextureRenderer } from './region-texture';
 import { SkyProbe } from './surface-probe-sky';
 import { BOUNCE_ALBEDO, SH_E0, SH_E1 } from './surface-probes';
@@ -95,7 +96,7 @@ import type { ClusterLights } from './cluster-build';
 import { VOLUME_SUN_RECORD_WORDS, VOLUME_SUN_RECORDS } from './voxel-light-volume-sun';
 import { NO_VOLUME_LAMPS, VolumeLampLists, volumeLampSet, volumeLampSetWithGlow, type VolumeLampListCounts, type VolumeLampListJob, type VolumeLampSet } from './voxel-light-volume-lamps';
 import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BLOCK_BRICKS_SHIFT, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumePoolTexel, volumeMarkBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
-import { VolumePacing } from './voxel-light-volume-pacing';
+import { VolumePacing, VolumeTurns } from './voxel-light-volume-pacing';
 import { VolumeIndexRows, VolumeRefiner } from './voxel-light-volume-refine';
 import { volumeEyeRound, volumeNearSettled } from './voxel-light-volume-eye-round';
 import { volumeFollowingOnly, volumeStaleOrder, volumeStaleWaits } from './voxel-light-volume-following';
@@ -346,6 +347,7 @@ export class VoxelLightVolume {
   private disposed = false;
   /** Bricks updated a frame, by the measured cost of one. */
   private readonly pacing = new VolumePacing(START_BRICKS);
+  private readonly turns = new VolumeTurns();
   /** The last dispatches timed: bricks of each level listed, the pass's ms and the wide reading's (diagnostics). */
   private readonly timings: number[][] = [];
   readonly stats = { updates: 0, bricksUpdated: 0, idleUpdated: 0, lastIdle: 0, texelsWritten: 0, marks: 0, lookedBlocks: 0, lookedCoarse: 0, frameMs: 0, lastBricks: 0, lastMs: 0, timedBricks: 0, timedMs: 0, shrunk: 0, followUpdated: 0, jumpScales: 0, newBricks: 0, newCoarse: 0, staleAdds: 0, windowMoved: -Infinity, followingOnly: false, settledAt: null as number | null, staleSince: performance.now() };
@@ -590,7 +592,7 @@ export class VoxelLightVolume {
     this.index.publish();
     this.index.flush((words, rows) => this.gpu.writeIndex(words, rows));
     if (!this.hidden) this.buildLampLists();
-    if (!this.hidden && (this.stale.size > 0 || !this.refiner.refined || this.lightFollow.following)) this.update(walk, eye);
+    if (!this.hidden && (this.stale.size > 0 || !this.refiner.refined || this.lightFollow.following) && this.turns.due(frameArbiter.frames, performance.now())) this.update(walk, eye);
     // Round a moving eye the new rows its windows take in keep it stale: settled once only they are (voxel-light-volume-following.ts).
     if (this.stale.size > 0) {
       const scratch = getVolumeScratch(this);
@@ -1060,6 +1062,8 @@ export class VoxelLightVolume {
       this.stats.timedBricks += count;
       this.pacing.read(count, ms);
     });
+    // Its encoder is its own, so the renderer's GPU time of the frame leaves it out.
+    gpuPassTimes.add(this.pacing.ms(count));
     for (const b of list) {
       if (b.updates === 0) this.index.firstUpdate(b);
       b.updates++;

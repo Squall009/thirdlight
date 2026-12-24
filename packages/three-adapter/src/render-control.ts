@@ -15,6 +15,7 @@ import { AMBIENT_OCCLUSION_DEFAULT, OCCLUSION_CULLING_DEFAULT, type OcclusionCul
 
 import { DynamicResolution, type DynamicResolutionState } from './dynamic-resolution';
 import type { EnvironmentRenderer } from './environment';
+import { gpuPassTimes } from './gpu-pass-times';
 import type { GpuTiming } from './gpu-timing';
 import type { UpscaleFilter } from './post-upscale';
 
@@ -177,9 +178,11 @@ export function createRenderControl(opts: RenderControlOptions = {}): RenderCont
     frameDrawn(env, now, cpuMs, gpu) {
       const interval = lastFrameAt === null ? null : now - lastFrameAt;
       lastFrameAt = now;
+      // Taken with dynamic resolution off too: turned on later it starts from its own frame, not from all that was sent since the start.
+      const besideMs = gpuPassTimes.take();
       if (!dynamic || env === null) return;
       const before = drs.current();
-      const s = drs.frame({ now, gpuMs: gpu.recent(), measuresGpu: gpu.measuring(), intervalMs: interval, cpuMs, budgetMs: opts.frameBudgetMs?.() ?? frameTargetMs(null) });
+      const s = drs.frame({ now, gpuMs: gpu.recent(), besideMs, measuresGpu: gpu.measuring(), intervalMs: interval, cpuMs, budgetMs: opts.frameBudgetMs?.() ?? frameTargetMs(null) });
       if (s !== before) env.setRender({ scale: s });
     },
     diagnostics: () => ({ ambientOcclusion: ao, renderScale, dynamicResolution: dynamic, occlusionCulling: resolved().occlusionCulling ?? OCCLUSION_CULLING_DEFAULT, scale: scaleNow(), upscale, dynamic: dynamic ? drs.state() : null }),
