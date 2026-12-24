@@ -1,6 +1,7 @@
 import type { SkillRefresh } from './skill-refresh';
 import type { FolderImport, FolderImportReport } from './folder-import';
-import type { TextureExtraction, TextureExtractionReport } from './model-textures';
+import { prepareFolderMaterials } from './glb-import-settings';
+import type { ExtractionCommandResult, TextureExtraction, TextureExtractionReport } from './model-textures';
 import type { HeadlessEditors } from './headless';
 import { randomBytes } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse } from 'node:http';
@@ -11,6 +12,23 @@ import { SessionRegistry, type SessionRecord } from './sessions';
 import { SESSION_LIST_MAX, newConnId, newWsToken, type OriginDoc } from './util';
 
 import type { Problem, SessionView } from './backend';
+
+/** Commands an import needs ahead of its own (its textures, its foliage materials): each told to the project's clients, and the last refusal kept as it is. */
+function commandsAhead(service: WorkspaceService, applied: (r: Extract<MutationResult, { ok: true }>) => void): { run: (request: Record<string, unknown>) => ExtractionCommandResult; refused: () => CommandError | null } {
+  let refused: CommandError | null = null;
+  return {
+    run: (request) => {
+      const r = service.runCommand(request);
+      if (!r.ok) {
+        refused = r.error;
+        return { ok: false, code: r.error.code, message: r.error.message ?? r.error.code };
+      }
+      if (r.duplicated === false) applied(r);
+      return { ok: true, revision: r.revision, change: r.change };
+    },
+    refused: () => refused,
+  };
+}
 
 export interface SessionRoutesContext {
   readonly timeouts: { readonly wsTokenTtlSeconds: 60; readonly silentDropSeconds: 60; readonly presentTimeoutSeconds: 15; readonly inactivityTtlSeconds: number; readonly relayTimeoutSeconds: 10; readonly stopAckTimeoutSeconds: 5; readonly protocolErrorWindowSeconds: 60; readonly protocolErrorLimit: 10; };
@@ -262,6 +280,8 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
         }
         if (prep.ok) stagePrep = { dependents: prep.dependents, compiled: prep.compiled };
       }
+      // A command an import needs ahead of its own (its textures, its foliage materials).
+      const first = commandsAhead(service, (r) => notifyMutationApplied(projectId, r.requestId, r.revision, envOrigin, r.change, (r as { sceneId?: string }).sceneId));
       // A folder import: the backend inspects the folder's files first (the command reads only those facts).
       let folderReport: FolderImportReport | null = null;
       if (envelope.op === 'importAssets' && folderImport !== undefined) {
@@ -273,24 +293,22 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
           return;
         }
         folderReport = prep.report;
+        // Foliage materials the new models' files ask for come first (their own commands), the import after them.
+        const made = prepareFolderMaterials(service, projectId, env, prep.settings ?? [], first.run);
+        if (!made.ok) {
+          recordProblem(projectId, 'import', made.code, `importAssets: ${made.message}`);
+          sendJson(res, first.refused() !== null ? statusFor(first.refused()!.cls) : 400, { ok: false, error: first.refused() ?? { code: made.code, cls: 'validation', message: made.message } });
+          return;
+        }
       }
       // A model publish with "extract textures" on: its images become texture assets first (their own command).
       let extraction: TextureExtractionReport | null = null;
       if (envelope.op === 'publishAsset' && textures !== undefined) {
-        let refused: CommandError | null = null;
-        const prep = await textures.beforePublish(projectId, env, (request) => {
-          const r = service.runCommand(request);
-          if (!r.ok) {
-            refused = r.error;
-            return { ok: false, code: r.error.code, message: r.error.message ?? r.error.code };
-          }
-          if (r.duplicated === false) notifyMutationApplied(projectId, r.requestId, r.revision, envOrigin, r.change, (r as { sceneId?: string }).sceneId);
-          return { ok: true, revision: r.revision, change: r.change };
-        });
+        const prep = await textures.beforePublish(projectId, env, first.run);
         if (prep !== null && !prep.ok) {
           recordProblem(projectId, 'import', prep.code, `publishAsset: ${prep.message}`);
           // The textures' own command's refusal as it is (a stale revision is the publish's too).
-          const error = refused as CommandError | null;
+          const error = first.refused();
           sendJson(res, error !== null ? statusFor(error.cls) : 400, { ok: false, error: error !== null ? { ...error, message: prep.message } : { code: prep.code, cls: 'validation', message: prep.message } });
           return;
         }
@@ -310,7 +328,7 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
       // A folder's files already imported that changed come in again after it (also when nothing in it was new).
       if (folderReport !== null && folderImport !== undefined && (result.ok ? result.duplicated === false : result.error.code === 'no_change')) await folderImport.reimportKnown(projectId, folderReport, env.args);
       // What was prepared for it is used once (a refused or replayed publish leaves nothing behind).
-      if (envelope.op === 'publishAsset' && typeof env['requestId'] === 'string') service.preparePublish(projectId, env['requestId'], null);
+      if ((envelope.op === 'publishAsset' || envelope.op === 'importAssets') && typeof env['requestId'] === 'string') service.preparePublish(projectId, env['requestId'], null);
       if (result.ok && extraction !== null && result.duplicated === false) {
         if (session) sessions.record(session, 'command', result.requestId, result.revision, nowMs());
         notifyMutationApplied(projectId, result.requestId, result.revision, envOrigin, result.change, (result as { sceneId?: string }).sceneId);

@@ -1,0 +1,90 @@
+/**
+ * The import settings a model file brings itself, so that nothing has to be set by hand after its import:
+ *
+ *     extras.thirdlight.import = {
+ *       version: 1,
+ *       lod: { screenSizes: [0.5, 0.25, 0.12], cullSize: 0.01 },
+ *       materials: { bark: { shader: "foliage", windDistance: 40 } }
+ *     }
+ *
+ * in the glTF document's own `extras`. `lod` is what `setAssetOptions` `lod` takes. `materials` names materials of the
+ * file that are drawn as foliage (moved by the wind out to `windDistance` metres) with the file's own textures; the
+ * models of a project share one project material per distance, made when the first of them comes in.
+ *
+ * They are the settings of a new asset only: afterwards the asset's record holds them, to be changed like any other, and
+ * a re-import leaves the record as it is. A setting that is not valid is left out and reported, never a reason to
+ * refuse the file.
+ */
+import { MATERIAL_PARAMS, canonicalModelLod, modelLodProblems, type ModelLodSettings } from '@thirdlight/project-model';
+import { isPlainObject, readGlb } from '@thirdlight/shared';
+
+export const GLB_IMPORT_SETTINGS_VERSION = 1;
+
+/** What a model file asks for. */
+export interface GlbImportSettings {
+  lod?: ModelLodSettings;
+  /** Material name in the file → how far the wind moves it (metres). */
+  foliage: Record<string, number>;
+  /** Settings of the file that were not taken, and why. */
+  ignored: string[];
+}
+
+/** A project material foliage models share. */
+export interface FoliageMaterial {
+  materialId: string;
+  name: string;
+  shader: 'foliage';
+  params: { windDistance: number };
+  textures: Record<string, never>;
+}
+
+/** Whether the engine's foliage takes this wind distance. */
+function inRange(windDistance: number): boolean {
+  const spec = MATERIAL_PARAMS.foliage['windDistance'];
+  return spec?.kind === 'number' && windDistance >= spec.min && windDistance <= spec.max;
+}
+
+/** The file's own import settings (null: it has none, or is no readable GLB). */
+export function readGlbImportSettings(glb: Uint8Array): GlbImportSettings | null {
+  const parts = readGlb(glb);
+  if (typeof parts === 'string') return null;
+  const extras = parts.json['extras'];
+  const own = isPlainObject(extras) && isPlainObject(extras['thirdlight']) ? extras['thirdlight']['import'] : undefined;
+  if (own === undefined) return null;
+  const out: GlbImportSettings = { foliage: {}, ignored: [] };
+  if (!isPlainObject(own) || own['version'] !== GLB_IMPORT_SETTINGS_VERSION) {
+    out.ignored.push(`thirdlight.import: version ${GLB_IMPORT_SETTINGS_VERSION} is read`);
+    return out;
+  }
+  if (own['lod'] !== undefined) {
+    const problem = modelLodProblems(own['lod'], 'lod')[0];
+    const lod = problem === undefined ? canonicalModelLod(own['lod'] as ModelLodSettings) : undefined;
+    if (problem !== undefined) out.ignored.push(`lod: ${problem.message}`);
+    else if (lod !== undefined) out.lod = lod;
+  }
+  if (own['materials'] === undefined) return out;
+  if (!isPlainObject(own['materials'])) {
+    out.ignored.push('materials: an object {<material name>: {shader, windDistance}} is read');
+    return out;
+  }
+  const list = parts.json['materials'];
+  const names = new Set((Array.isArray(list) ? list : []).map((m) => (isPlainObject(m) ? m['name'] : undefined)));
+  for (const [name, m] of Object.entries(own['materials'])) {
+    const far = isPlainObject(m) ? m['windDistance'] : undefined;
+    if (!names.has(name)) out.ignored.push(`materials: the file has no material "${name}"`);
+    else if (!isPlainObject(m) || m['shader'] !== 'foliage' || typeof far !== 'number' || !inRange(far)) out.ignored.push(`materials: "${name}" is not {shader: "foliage", windDistance: metres}`);
+    else out.foliage[name] = far;
+  }
+  return out;
+}
+
+/** The project material of a wind distance: one id for every file that asks for it. */
+export function foliageMaterialOf(windDistance: number): FoliageMaterial {
+  return { materialId: `foliage-wind-${String(windDistance).replace('.', '-')}`, name: `Foliage, wind to ${windDistance} m`, shader: 'foliage', params: { windDistance }, textures: {} };
+}
+
+/** The publish fields a file's settings give a new model's record. */
+export function recordFieldsOf(settings: GlbImportSettings): { lod?: ModelLodSettings; materials?: Record<string, string> } {
+  const bound = Object.entries(settings.foliage).map(([name, far]) => [name, foliageMaterialOf(far).materialId]);
+  return { ...(settings.lod !== undefined ? { lod: settings.lod } : {}), ...(bound.length > 0 ? { materials: Object.fromEntries(bound) as Record<string, string> } : {}) };
+}

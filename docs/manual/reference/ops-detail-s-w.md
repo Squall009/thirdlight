@@ -1,8 +1,21 @@
-# Command op arguments (setAssetOptions to writeKitTestScene)
+# Command op arguments (setAnimator to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-setAnimator"></a>
+## setAnimator
+
+Writes: [`content.animators`](content-blocks-animators.md#content-animators).
+
+Arguments (`args`):
+
+```ts
+{ controller: AnimatorController }
+```
+
+Types: [`AnimatorController`](types-a-f.md#type-animator-controller).
 
 <a id="op-setAssetOptions"></a>
 ## setAssetOptions

@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to setAnimator)
+# Command op arguments (acknowledgeBehaviorTrust to setAddress)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -809,6 +809,10 @@ interface PublishAssetArgs {
   importedAt: string;
   /** Model only: the joint names of each skin of the file (absent: not skinned, or not read). */
   skin?: ModelSkinJoints[];
+  /** Model create only: the new record's LOD group settings (`setAssetOptions` `lod`), as the backend reads them from the file. */
+  lod?: ModelLodSettings;
+  /** Model create only: the new record's material mapping (`setAssetOptions` `materials`), as the backend reads it from the file. */
+  materials?: Record<string, string>;
   /** Atomic version-local role mapping. */
   animation?: PublishAssetAnimation;
   /**
@@ -986,16 +990,3 @@ interface SetAddressArgs {
   address: string | null;
 }
 ```
-
-<a id="op-setAnimator"></a>
-## setAnimator
-
-Writes: [`content.animators`](content-blocks-animators.md#content-animators).
-
-Arguments (`args`):
-
-```ts
-{ controller: AnimatorController }
-```
-
-Types: [`AnimatorController`](types-a-f.md#type-animator-controller).

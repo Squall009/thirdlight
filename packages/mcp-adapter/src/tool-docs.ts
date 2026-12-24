@@ -253,7 +253,9 @@ export const TOOL_DETAILS = {
     'importAssets {folder, labels?: [label], ktx2?: "color"|"normal"|"data", extractTextures?: bool, generateLods?: bool, partFor?: rigAssetId} imports every supported file of a game-folder folder, subfolders ' +
     'included, in one command and one undo: each becomes an asset named after its file (assets/audio/voice/line-001.ogg → "line-001"; the id is the ' +
     'name made id-safe, -2, -3 … when taken; a file whose sidecar names an unused id keeps it), with the labels on every one (a label: a letter or ' +
-    'digit, then letters, digits, _ - . /). Files already imported are skipped, and the result\'s ' +
+    'digit, then letters, digits, _ - . /). A new GLB brings its own settings when its document extras hold thirdlight.import {version: 1, lod?: {screenSizes?, cullSize?}, ' +
+    'materials?: {<material name in the file>: {shader: "foliage", windDistance: m}}}: they become the asset\'s lod and materials (one shared project material foliage-wind-<m> per distance), so do not set them again; ' +
+    'folderImport.settingsIgnored says what of them was not valid. Files already imported are skipped, and the result\'s ' +
     'folderImport lists them (skipped), files no importer takes (unsupported) and files an importer refused (rejected); undo forgets the assets, the files stay. ' +
     'With partFor (a model asset, the rig) every new model is a part of that rig from its first version (with generateLods its skinned meshes get their levels at this import); a model whose bones the rig lacks is rejected alone (part_bones_missing) and not imported; a file already imported keeps its record\'s partFor, and one whose record names another rig is rejected unchanged (part_for_differs; change it with setAssetOptions partFor). ' +
     'Asset records and tl_content_query assets carry their labels. Addresses and labels are the names scripts load by: ' +

@@ -177,6 +177,10 @@ interface PublishAssetArgs {
   importedAt: string;
   /** Model only: the joint names of each skin of the file (absent: not skinned, or not read). */
   skin?: ModelSkinJoints[];
+  /** Model create only: the new record's LOD group settings (`setAssetOptions` `lod`), as the backend reads them from the file. */
+  lod?: ModelLodSettings;
+  /** Model create only: the new record's material mapping (`setAssetOptions` `materials`), as the backend reads it from the file. */
+  materials?: Record<string, string>;
   /** Atomic version-local role mapping. */
   animation?: PublishAssetAnimation;
   /**

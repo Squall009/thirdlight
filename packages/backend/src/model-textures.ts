@@ -34,11 +34,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-import { DEFAULT_ASSET_FOLDER, assetNameOfFile, fileStem, importKeyOfConverted, type PreparedImportFile, type StageInspector, type WorkspaceService } from '@thirdlight/workspace';
+import { DEFAULT_ASSET_FOLDER, assetNameOfFile, fileStem, importKeyOfConverted, readGlbImportSettings, recordFieldsOf, type GlbImportSettings, type PreparedImportFile, type StageInspector, type WorkspaceService } from '@thirdlight/workspace';
 import { imageDimensions, loadMeshSimplifier, type ImportJobPort } from '@thirdlight/asset-pipeline';
 import { MESH_LOD_RATIOS_DEFAULT, extractTexturesEverywhere } from '@thirdlight/project-model/limits';
 
 import { readGlbImages, stripGlbImages, type GlbImage } from './glb-images';
+import { makeFoliageMaterials } from './glb-import-settings';
 import { generateGlbLods, type GlbLodReport } from './glb-lods';
 import { KTX2_ENCODER, type Ktx2Mode, type TextureEncoder } from './texture-encode';
 
@@ -74,6 +75,8 @@ export interface TextureExtractionReport {
   created: string[];
   /** The levels of detail generated (the "generate LODs" setting), or why none were. */
   lods?: GlbLodReport | { error: string };
+  /** Settings the new model's own file asks for that were not taken, and why (`GlbImportSettings`). */
+  settingsIgnored?: string[];
 }
 
 /** The facts the model's publish records. */
@@ -531,9 +534,28 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
       if (r.ok) expected = r.revision;
       return r;
     });
-    if (prepared === null || !prepared.ok) return prepared;
-    service.preparePublish(projectId, requestId, { args: prepared.args, expectedRevision: expected });
-    return { ok: true, report: prepared.report };
+    if (prepared !== null && !prepared.ok) return prepared;
+    const settings = fileSettings(projectId, args as Record<string, unknown>);
+    if (prepared === null && settings === null) return null;
+    if (settings !== null) {
+      const made = makeFoliageMaterials(service, projectId, envelope, [settings], expected, run);
+      if (!made.ok) return made;
+      expected = made.expectedRevision;
+    }
+    // What the request itself says goes before what the file asks for.
+    service.preparePublish(projectId, requestId, { args: { ...(settings !== null ? recordFieldsOf(settings) : {}), ...(prepared?.args ?? (args as Record<string, unknown>)) }, expectedRevision: expected });
+    const report = prepared?.report ?? null;
+    if (settings === null || settings.ignored.length === 0) return { ok: true, report };
+    return { ok: true, report: { ...(report ?? { images: [], created: [] }), settingsIgnored: settings.ignored } };
+  }
+
+  /** The import settings in the file of a model published for the first time (null: none, or not such a publish). */
+  function fileSettings(projectId: string, args: Record<string, unknown>): GlbImportSettings | null {
+    if (args['mode'] !== 'create' || (args['kind'] ?? 'model') !== 'model' || args['convertedFrom'] !== undefined) return null;
+    const digest = args['sourceDigest'];
+    if (typeof digest !== 'string') return null;
+    const glb = typeof args['sourcePath'] === 'string' ? readModelFile(projectId, args['sourcePath'], digest) : service.readHeldBytes(projectId, digest);
+    return glb === null ? null : readGlbImportSettings(glb);
   }
 
   return { plan, readModelFile, extractForPublish, beforePublish };
