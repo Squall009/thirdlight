@@ -13,12 +13,15 @@
  * Only a live colour pass leaves anything out: a capture, a probe or a cached map draws once and must hold everything,
  * and a precompile is what builds the program. An object drawn before is never left out: given another material, it is drawn
  * with the one it had until the new one's program is there; where its own material changed, the draw builds as it did.
+ * The same when the scene's lights change ({@link LightingTurns}): drawn under the ones it was drawn under until the
+ * programs for the new ones are there, then turned to them, a few draws a frame (each is made again for them).
  */
 import type * as THREE from 'three';
 
 import { buildPacerOf } from './build-pacer';
+import type { LightingTurns } from './lighting-turns';
 import { perfMark } from './perf-marks';
-import { drawnLive, drawProgram, type DrawArgs } from './node-builds';
+import { collectsDraws, drawnLive, drawProgram, type DrawArgs } from './node-builds';
 
 /** How long (ms) an object is left out before its program is hurried: built a step a frame, whether the frame has room or not. */
 export const FIRST_DRAW_HURRY_MS = 2_000;
@@ -46,52 +49,126 @@ const DOUBLE_SIDE = 2 satisfies typeof THREE.DoubleSide;
 /** Build the program `object` is drawn with, in the background; `done` once it is built or given up on (`true`), or once `object` went first (`false`). */
 export type FirstDrawRequest = (object: THREE.Object3D, done: (tried: boolean) => void) => void;
 
-/** One scene's draws still to be drawn for the first time. */
+/** What a draw is drawn with: its material, and the lights (three's node of them) it is drawn under. */
+export interface Worn {
+  readonly material: THREE.Material;
+  readonly lightsNode: unknown;
+}
+
+/** What a live frame last drew something with, and the material's version then. */
+interface Drawn {
+  material: THREE.Material;
+  lightsNode: unknown;
+  version: number;
+}
+
+/** One scene's draws still to be drawn for the first time, or under the lights as they are now. */
 export class FirstDraws {
-  /** The material a live frame last drew each with: asked every draw, so nothing else is looked up for them. */
-  private readonly drawn = new WeakMap<THREE.Object3D, THREE.Material>();
+  /** What a live frame last drew each with: asked every draw, so nothing else is looked up for them. */
+  private readonly drawn = new WeakMap<THREE.Object3D, Drawn>();
   /** As `drawn`, of an object with several materials: drawn a group at a time, each with its own program. */
-  private readonly drawnGroups = new WeakMap<THREE.Object3D, WeakSet<THREE.Material>>();
+  private readonly drawnGroups = new WeakMap<THREE.Object3D, WeakMap<THREE.Material, Drawn>>();
   /** Programs asked for, by three's key: since when their draws wait, how often asked, and whether one is being built. */
   private readonly waits = new Map<unknown, { readonly since: number; asks: number; building: boolean }>();
   /** When a draw last built its program itself. */
   private lateAt = Number.NEGATIVE_INFINITY;
   /** Drawing what a draw left out stands for. */
   private standing = false;
+  /** The draw answered last turned to the lights as they are now ({@link make}). */
+  private turning = false;
   /** Draws left out so far, and programs asked for (diagnostics). */
   readonly counts = { leftOut: 0, asked: 0, late: 0, asBefore: 0 };
 
+  /** @param turns the scene's lights as they change (null: a change of them builds in the frame that first draws under them). */
   constructor(
     private readonly request: FirstDrawRequest,
     private readonly now: () => number = () => performance.now(),
+    private readonly turns: LightingTurns | null = null,
   ) {}
 
   /**
-   * What a live frame draws this with: `material`, or while that has no program the one it was drawn with before
-   * (null: it never was, and is left out for now).
+   * {@link drawnWith} for what is drawn as the frame before drew it (undefined: anything else). Nearly every draw is:
+   * asked first, and nothing is made for the answer.
    */
-  drawnWith(renderer: object, draw: DrawArgs, material: THREE.Material): THREE.Material | null {
+  asBefore(renderer: object, lightsNode: unknown, object: THREE.Object3D, material: THREE.Material): Worn | undefined {
+    const under = this.turns === null ? lightsNode : this.turns.takes(renderer, lightsNode);
+    if (under === undefined) return undefined;
+    const before = this.recordOf(object, material);
+    return before !== undefined && before.material === material && before.lightsNode === under && before.version === material.version ? before : undefined;
+  }
+
+  /**
+   * What `draw` is drawn with: `material` under the scene's lights as they are now, or while a live frame has no
+   * program for that, what it was drawn with before (null: it never was, and is left out for now).
+   */
+  drawnWith(renderer: object, draw: DrawArgs, material: THREE.Material): Worn | null {
     const { object } = draw;
-    const before = this.drawn.get(object);
-    if (before === material || !this.waitsFor(renderer, draw, material)) return material;
-    if (before === undefined || this.standing || this.missing(renderer, draw, before) !== undefined) return null;
+    const live = drawnLive(renderer, draw.scene, draw.camera);
+    const taking = !live && collectsDraws(renderer);
+    const lightsNode = this.turns === null ? draw.lightsNode : this.turns.nodeFor(renderer, draw.scene, draw.lightsNode, live || taking);
+    const before = this.recordOf(object, material);
+    const same = before !== undefined && before.material === material;
+    const changed = same && before.version !== material.version;
+    if (same && before.lightsNode === lightsNode) {
+      if (live) before.version = material.version;
+      return before;
+    }
+    // Drawn before, under lights that are kept for it.
+    const kept = same && !changed && this.turns?.usable(before.lightsNode) === true;
+    if (!live) {
+      // A capture shows what the screen shows; a precompile takes what it will. Lights of the capture's own are its own.
+      return kept && !taking && this.turns!.usable(lightsNode) ? before : { material, lightsNode };
+    }
+    const at = lightsNode === draw.lightsNode ? draw : { ...draw, lightsNode };
+    if (kept) return this.turned(renderer, at, material, before);
+    if (changed || !this.waitsFor(renderer, at, material)) return this.standing ? { material, lightsNode } : this.noteDrawn(object, material, lightsNode);
+    if (before === undefined || this.standing) return null;
+    // What it had, where that still has a program: under the lights it was drawn under, else the ones there are now.
+    const under = this.turns?.usable(before.lightsNode) === true ? before.lightsNode : lightsNode;
+    if (this.missing(renderer, under === lightsNode ? at : { ...draw, lightsNode: under }, before.material) !== undefined) return null;
+    if (under !== lightsNode) this.turns!.stays();
     this.counts.asBefore += 1;
+    return before.lightsNode === under ? before : { material: before.material, lightsNode: under };
+  }
+
+  /** What is drawn under lights gone turns to the ones there are now, once its program is there and the frame has the time; `before` until then. */
+  private turned(renderer: object, draw: DrawArgs, material: THREE.Material, before: Drawn): Worn {
+    const turns = this.turns!;
+    if (turns.mayTurn() && !this.standing) {
+      const t0 = this.now();
+      const waits = this.waitsFor(renderer, draw, material);
+      turns.spent(this.now() - t0);
+      if (!waits) {
+        this.turning = true;
+        return this.noteDrawn(draw.object, material, draw.lightsNode);
+      }
+    }
+    turns.stays();
     return before;
+  }
+
+  /** Whether the draw just answered turned to the lights as they are now (once: it is made anew, on the turn's time). */
+  takeTurn(): boolean {
+    const t = this.turning;
+    this.turning = false;
+    return t;
+  }
+
+  /** `draw`, a draw that turned: its time is the turn's. */
+  makeAnew(draw: () => void): void {
+    const t0 = this.now();
+    draw();
+    this.turns!.spent(this.now() - t0, true);
   }
 
   private waitsFor(renderer: object, draw: DrawArgs, material: THREE.Material): boolean {
     const { object } = draw;
     // A stand-in without its program is no help: left out, and none is built for it.
     if (this.standing) return this.missing(renderer, draw, material) !== undefined;
-    if (this.drawnGroups.get(object)?.has(material) === true) return false;
-    if (!drawnLive(renderer, draw.scene, draw.camera)) return false;
     // Of what has no parent only a draw that names what it stands for is a scene's draw (the background is not).
     if (object.parent === null && object.userData[STAND_INS_KEY] === undefined) return false;
     const missing = this.missing(renderer, draw, material);
-    if (missing === undefined) {
-      this.noteDrawn(object, material);
-      return false;
-    }
+    if (missing === undefined) return false;
     const now = this.now();
     let wait = this.waits.get(missing);
     const waited = wait === undefined ? 0 : now - wait.since;
@@ -101,7 +178,6 @@ export class FirstDraws {
       this.lateAt = now;
       if (wait.building) this.counts.late += 1;
       perfMark(LATE_FIRST_DRAW_MARK, { object: object.name, material: material.name, asked: wait.building });
-      this.noteDrawn(object, material);
       return false;
     }
     if (wait?.building === true && waited >= FIRST_DRAW_HURRY_MS) buildPacerOf(renderer).hurry();
@@ -127,11 +203,27 @@ export class FirstDraws {
     this.drawnGroups.delete(object);
   }
 
-  private noteDrawn(object: THREE.Object3D, material: THREE.Material): void {
-    if (!Array.isArray((object as THREE.Mesh).material)) return void this.drawn.set(object, material);
-    let of = this.drawnGroups.get(object);
-    if (of === undefined) this.drawnGroups.set(object, (of = new WeakSet()));
-    of.add(material);
+  /** What a live frame last drew `object` with (of an object with several materials: its group of `material`). */
+  private recordOf(object: THREE.Object3D, material: THREE.Material): Drawn | undefined {
+    return Array.isArray((object as THREE.Mesh).material) ? this.drawnGroups.get(object)?.get(material) : this.drawn.get(object);
+  }
+
+  private noteDrawn(object: THREE.Object3D, material: THREE.Material, lightsNode: unknown): Drawn {
+    const had = this.recordOf(object, material);
+    if (had !== undefined) {
+      had.material = material;
+      had.lightsNode = lightsNode;
+      had.version = material.version;
+      return had;
+    }
+    const drawn: Drawn = { material, lightsNode, version: material.version };
+    if (!Array.isArray((object as THREE.Mesh).material)) this.drawn.set(object, drawn);
+    else {
+      let of = this.drawnGroups.get(object);
+      if (of === undefined) this.drawnGroups.set(object, (of = new WeakMap()));
+      of.set(material, drawn);
+    }
+    return drawn;
   }
 
   /** `draw` for each mesh `object` stands for (none when it names none): those without a program are left out. */
@@ -197,11 +289,23 @@ export function registerFirstDraws(renderer: { renderObject: RenderObjectFn }): 
   const base = renderer.renderObject;
   renderer.renderObject = function renderObjectOnceBuilt(this: unknown, object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) {
     const first = scene.overrideMaterial === null ? byScene.get(scene) : undefined;
-    const wears = first === undefined ? material : first.drawnWith(this as object, { object, scene, camera, lightsNode, clippingContext, passId }, material);
-    if (wears === null) {
-      first!.drawStandIns(object, (m, own) => (this as { renderObject: RenderObjectFn }).renderObject(m, scene, camera, m.geometry, own, null, lightsNode, clippingContext, passId));
+    if (first === undefined) {
+      base.call(this, object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
       return;
     }
-    base.call(this, object, scene, camera, geometry, wears, group, lightsNode, clippingContext, passId);
+    let worn: Worn | null | undefined = first.asBefore(this as object, lightsNode, object, material);
+    if (worn === undefined) {
+      worn = first.drawnWith(this as object, { object, scene, camera, lightsNode, clippingContext, passId }, material);
+      if (worn === null) {
+        first.drawStandIns(object, (m, own) => (this as { renderObject: RenderObjectFn }).renderObject(m, scene, camera, m.geometry, own, null, lightsNode, clippingContext, passId));
+        return;
+      }
+      if (first.takeTurn()) {
+        const { material: own, lightsNode: under } = worn;
+        first.makeAnew(() => base.call(this, object, scene, camera, geometry, own, group, under, clippingContext, passId));
+        return;
+      }
+    }
+    base.call(this, object, scene, camera, geometry, worn.material, group, worn.lightsNode, clippingContext, passId);
   };
 }

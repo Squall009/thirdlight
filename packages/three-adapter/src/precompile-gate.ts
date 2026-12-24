@@ -1,9 +1,11 @@
 /**
  * Pipelines precompiled ahead of a present: no frame builds programs while it
- * is drawn. Before the first present, after a scene attached, after a change
- * of the shading (a light switched on or off) and with a new renderer, the
- * scene is compiled as the frame would draw it (`compileAsync`); frames are
- * skipped meanwhile, so the last picture stays.
+ * is drawn. Before the first present, after a scene took another's place and
+ * with a new renderer, the scene is compiled as the frame would draw it
+ * (`compileAsync`); frames are skipped meanwhile, so the last picture stays.
+ * A change of the shading alone (a light switched on or off) holds nothing
+ * once frames present: they go on with the programs they have while the others
+ * are built (`turned`, lighting-turns.ts).
  *
  * A compile that runs too long (PRECOMPILE_WAIT_MS) or stops moving
  * (PRECOMPILE_STALL_MS: a device that never answers, a pipeline that failed)
@@ -116,13 +118,28 @@ export class PrecompileGate {
   private epoch = 0;
   private readonly counts: PrecompileStats = { runs: 0, failed: 0, gaveUp: 0, lastMs: 0, groups: 0, qualityHolds: 0, qualityHoldMs: 0, qualityHoldsOver: 0, background: 0, shadowGroups: 0, shadowMs: 0 };
 
-  /** @param disposed whether the adapter is gone (a compile settling after that counts nothing). */
-  constructor(private readonly disposed: () => boolean) {}
+  /**
+   * @param disposed whether the adapter is gone (a compile settling after that counts nothing).
+   * @param turns whether what is on the screen can go on with the programs it has while others are built for it.
+   */
+  constructor(
+    private readonly disposed: () => boolean,
+    private readonly turns: () => boolean = () => false,
+  ) {}
 
-  /** Something changed the programs: compile before the next present (the first present's wait stays the first's). */
+  /** Something changed the programs and the picture with them: compile before the next present (the first present's wait stays the first's). */
   want(): void {
     this.epoch += 1;
     this.wanted ??= 'scene';
+  }
+
+  /**
+   * The scene's lit programs are other ones now. Frames that present go on with those they have while the others are
+   * built in the background; before the first present, or where they cannot, the next present waits for them.
+   */
+  turned(): void {
+    if (this.presenting && this.turns()) this.epoch += 1;
+    else this.want();
   }
 
   /** Frames are presented from now on. */

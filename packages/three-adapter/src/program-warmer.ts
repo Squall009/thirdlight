@@ -875,6 +875,11 @@ export class ProgramWarmer {
     if (fresh > 0) this.handed['copies-shadow'] = (this.handed['copies-shadow'] ?? 0) + fresh;
   }
 
+  /** A draw in the scene for each program built ahead for models that came: drawn now or not (a level of detail out of use). */
+  representatives(): THREE.Object3D[] {
+    return [...this.fgColourReps.values()].filter(isAttachedToScene);
+  }
+
   stats(): ProgramWarmerStats {
     let far = 0;
     for (const d of this.held) if (d.kind === 'far') far += 1;
@@ -947,5 +952,25 @@ export function sceneLightingWarmDraw(scene: THREE.Object3D, alive: () => boolea
       held = [];
     },
     alive,
+  };
+}
+
+/**
+ * The programs of what `objects` answers (asked as it is handed over), built in the background as the scene is lit
+ * from now on: nothing is hidden for them, `done` once they are there or given up on.
+ */
+export function relitWarmDraw(objects: () => readonly THREE.Object3D[], done: () => void): WarmDraw {
+  let held: readonly THREE.Object3D[] = [];
+  return {
+    kind: 'rebuild',
+    background: true,
+    wanted: () => {
+      held = objects();
+      return true;
+    },
+    objects: () => held,
+    hold: () => undefined,
+    release: done,
+    alive: () => true,
   };
 }

@@ -209,7 +209,7 @@ export class AdapterFrame {
     // A light object hidden or switched off (or back) changes which lights are on.
     if (lightsTouched) {
       this.p.selectLights();
-      this.p.precompile.want();
+      this.p.precompile.turned();
     }
   }
 
@@ -370,8 +370,8 @@ export class AdapterFrame {
         P.end(FS.lights);
       }
       // No present that would build programs in the frame — they are built ahead
-      // (renderer.compileAsync) before the first present and after a scene attached; frames are
-      // skipped meanwhile (the last picture stays). A capture draws regardless.
+      // (renderer.compileAsync) before the first present and after a scene took another's place; frames
+      // are skipped meanwhile (the last picture stays). A capture draws regardless.
       // Held draws' shadow programs are built by the key light's and the lamps' shadow passes over them alone. Before
       // the first picture their pipelines are made at once: nothing is seen to stand still, and it has its shadows.
       const shadows = (objects: readonly THREE.Object3D[]): Precompile => {
@@ -390,6 +390,11 @@ export class AdapterFrame {
           p.state.camera === null
             ? null
             : (objects, reason) => {
+                // The next picture has all its programs: nothing goes on under lights gone, or with what no lamp needs now.
+                if (reason === 'start' || reason === 'scene' || reason === 'quality') {
+                  p.turns.cut();
+                  p.clusters.syncLight(true);
+                }
                 const targetObjects =
                   objects === undefined && (reason === 'start' || reason === 'scene')
                     ? (() => {
@@ -442,8 +447,11 @@ export class AdapterFrame {
         return force || !webgpu ? present() : drawWithAsyncPipelines(renderer, p.scene, camera, pending, present, { shadows: this.drawn });
       } finally {
         P.end(FS.draw);
-        // Programs being built ahead go on in what this frame leaves.
-        if (!force) pacer.frameDrawn(frameStart, frameArbiter.intervalMs ?? 1000 / 60);
+        if (!force) {
+          p.turns.frameDrawn();
+          // Programs being built ahead go on in what this frame leaves.
+          pacer.frameDrawn(frameStart, frameArbiter.intervalMs ?? 1000 / 60);
+        }
       }
     } finally {
       frameArbiter.endFrame();

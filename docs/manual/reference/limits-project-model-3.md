@@ -1,8 +1,16 @@
-# Limits and defaults: project-model (part 3, from `sockets.ts`)
+# Limits and defaults: project-model (part 3, from `shape-2d-3d.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--shape-2d-3d"></a>
+## `shape-2d-3d.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-default-collider-depth"></a>`DEFAULT_COLLIDER_DEPTH` | `1` | The depth (m) a 2D shape gets when its collider names none: a side-scroller's tile is about a metre deep. |
+| <a id="limit-max-collider-depth"></a>`MAX_COLLIDER_DEPTH` | `128` | The deepest a 2D shape is made (m): the collider extent either side of its plane. |
 
 <a id="limits-project-model--sockets"></a>
 ## `sockets.ts`

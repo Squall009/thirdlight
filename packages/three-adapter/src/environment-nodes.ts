@@ -70,6 +70,7 @@ import { buildAmbientOcclusion, type AmbientOcclusionStage, type AoKind, type Sc
 import { buildContactShadows, type ContactShadowsLight, type ContactShadowsStage } from './post-contact-shadows';
 import { REFLECTION_LAYER, REFLECTION_LEVELS, type ReflectionsLight } from './post-reflections';
 import { buildReflections, type ReflectionsStage } from './post-reflections-pass';
+import { collectingDraws } from './node-builds';
 import type { ScenePasses } from './occlusion-passes';
 import { atScale, buildUpscale, scaledTexture, type ScaledTexture, type UpscaleFilter, type UpscaleStage } from './post-upscale';
 import { installMotionVectors, MOTION_TARGET } from './motion-vectors';
@@ -1029,9 +1030,12 @@ export function compileIntoTarget(renderer: WebGPURenderer, scene: THREE.Scene, 
     // changed computes a fresh lighting cache key instead of reusing the prior compile's key.
     const info = (renderer as unknown as { info?: { calls?: number } }).info;
     if (typeof info?.calls === 'number') info.calls += 1;
-    job = r.compileAsync(root, camera, objects === undefined ? null : scene, () => {
-      last = performance.now();
-    });
+    // Its draws are collected before it first waits: as the next frames draw them, whatever the screen shows now.
+    job = collectingDraws(renderer, () =>
+      r.compileAsync(root, camera, objects === undefined ? null : scene, () => {
+        last = performance.now();
+      }),
+    );
   } catch (e) {
     release();
     throw e;

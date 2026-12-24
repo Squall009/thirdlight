@@ -223,16 +223,27 @@ const internalsOf = (renderer: unknown): { nodes: NodeManagerLike; pipelines: Pi
 /** What `ro`'s program is shared by ({@link installProgramKeys}). */
 const programKey = (nodes: NodeManagerLike, ro: RenderObjectLike): unknown => nodes.getForRenderCacheKey?.(ro) ?? ro.initialCacheKey;
 
+/** A lights node whose programs' share of the key is kept as it was when they were built (`lighting-turns.ts`). */
+export interface KeptLights {
+  /** three's key of the scene's lights, sky and fog then (absent: as they are now). */
+  keptKey?: unknown;
+  /** The scene is lit by others now: a program still being built for these is nobody's. */
+  past?: boolean;
+}
+
 /**
  * Tell a program by the outputs of the pass it is built for as well (once per renderer). Three keys it by the object,
  * its material and the scene's lights alone, though a build writes the pass's outputs: what a capture without a
  * velocity output (the reflections' baked cube) built first was then shared with the colour pass, whose pipeline
- * fails for want of its second output, and the object never drew. Returns whether it was installed.
+ * fails for want of its second output, and the object never drew. And a draw under lights that are kept
+ * ({@link KeptLights}) keeps their key, whatever the scene's are now. Returns whether it was installed.
  */
 export function installProgramKeys(renderer: unknown): boolean {
   const nodes = internalsOf(renderer)?.nodes;
   if (nodes === undefined || keyed.has(nodes)) return false;
   keyed.add(nodes);
+  const sceneKey = nodes.getCacheKey?.bind(nodes);
+  if (sceneKey !== undefined) nodes.getCacheKey = (scene, lightsNode) => (lightsNode as KeptLights | null)?.keptKey ?? sceneKey(scene, lightsNode);
   const own = nodes.getForRenderCacheKey!.bind(nodes);
   const outputs = new WeakMap<object, string>();
   nodes.getForRenderCacheKey = (ro) => {
@@ -299,6 +310,25 @@ export function drawWithAsyncPipelines<T>(
   }
 }
 
+/** Renderers taking a scene's draws to build their programs now ({@link collectingDraws}). */
+const collecting = new WeakSet<object>();
+
+/** Run `collect`, a precompile's walk of the scene (`compileAsync` up to its first wait): its draws are taken as the next frames will draw them. */
+export function collectingDraws<T>(renderer: object, collect: () => T): T {
+  if (collecting.has(renderer)) return collect();
+  collecting.add(renderer);
+  try {
+    return collect();
+  } finally {
+    collecting.delete(renderer);
+  }
+}
+
+/** Whether a precompile is taking the scene's draws from `renderer` now. */
+export function collectsDraws(renderer: object): boolean {
+  return collecting.has(renderer);
+}
+
 /** Whether `renderer` is drawing the live colour pass of `scene` through `camera` now ({@link drawWithAsyncPipelines}). */
 export function drawnLive(renderer: object, scene: object, camera: object): boolean {
   const live = sceneDraws.get(renderer);
@@ -316,7 +346,11 @@ export interface DrawArgs {
 }
 
 interface DrawingLike {
-  _objects?: { get(object: unknown, material: unknown, scene: unknown, camera: unknown, lightsNode: unknown, context: unknown, clipping: unknown, passId: unknown): RenderObjectLike & object } | null;
+  _objects?: {
+    get(object: unknown, material: unknown, scene: unknown, camera: unknown, lightsNode: unknown, context: unknown, clipping: unknown, passId: unknown): RenderObjectLike & object;
+    /** Every render object made and not disposed. */
+    readonly _renderObjects?: Iterable<RenderObjectLike>;
+  } | null;
   _currentRenderContext?: unknown;
   _nodes?: NodeManagerLike | null;
 }
@@ -332,6 +366,13 @@ export function drawProgram(renderer: object, draw: DrawArgs, material: THREE.Ma
   const ro = r._objects.get(draw.object, material, draw.scene, draw.camera, draw.lightsNode, r._currentRenderContext, draw.clippingContext ?? null, draw.passId ?? null);
   const key = programKey(r._nodes!, ro);
   return { key, built: r._nodes!.get(ro).nodeBuilderState !== undefined || cache.has(key) };
+}
+
+/** What `renderer` made to draw under lights `gone` says are gone (each to be disposed; none where the internals are not there). */
+export function drawsUnder(renderer: object, gone: (lightsNode: unknown) => boolean): { dispose(): void }[] {
+  const out: { dispose(): void }[] = [];
+  for (const ro of (renderer as DrawingLike)._objects?._renderObjects ?? []) if (typeof ro.dispose === 'function' && gone(ro.lightsNode)) out.push(ro as { dispose(): void });
+  return out;
 }
 
 /**
@@ -380,14 +421,16 @@ function keyAsNow(ro: RenderObjectLike): void {
  *
  * Frames change things meanwhile. A program begun on one look of its material and ended on another is neither's (the
  * pipeline is refused, or draws what nobody made): it is begun again from the look there is now. A draw let go has
- * no program at all. Three takes a build that throws for a material at fault and builds a plain one in its place, one
- * step at a time as well: so every step from then on throws, and it gives up at its first.
+ * no program at all, and neither has one under lights that are gone (its other half would be of the ones there are
+ * now, and shared under the key of the first). Three takes a build that throws for a material at fault and builds a
+ * plain one in its place, one step at a time as well: so every step from then on throws, and it gives up at its first.
  */
 async function buildPaced(r: object, ro: RenderObjectLike, build: NodeManagerLike['getForRender'], nodes: NodeManagerLike): Promise<unknown> {
   const pacer = buildPacerOf(r);
   const p = r as Required<PausableLike>;
   /** Why this build is of no use any more. */
   let stale: Error | null = null;
+  const past = (): boolean => (ro.lightsNode as KeptLights | null | undefined)?.past === true;
   // Its own steps' time: what the frames between them take is not the build's.
   let ms = 0;
   let from = performance.now();
@@ -399,6 +442,7 @@ async function buildPaced(r: object, ro: RenderObjectLike, build: NodeManagerLik
     await resumePreCompile(r, state);
     from = performance.now();
     if (ro.getGeometryCacheKey !== undefined && ro.getGeometryCacheKey() !== ro.initialGeometryCacheKey) stale = new Error('the geometry a program is built ahead for is another now');
+    else if (past()) stale = new Error('the lights a program is built ahead for are others now');
     else if (ro.getCacheKey !== undefined && ro.getCacheKey() !== ro.initialCacheKey) stale = new Error('the material a program is built ahead for is another now');
   };
   const step = async (): Promise<void> => {
@@ -408,7 +452,7 @@ async function buildPaced(r: object, ro: RenderObjectLike, build: NodeManagerLik
   await wait();
   for (let begun = 1; ; begun += 1) {
     if (stale !== null) {
-      if (begun > BUILDS_BEGUN || ro.getGeometryCacheKey?.() !== ro.initialGeometryCacheKey) throw stale;
+      if (begun > BUILDS_BEGUN || past() || ro.getGeometryCacheKey?.() !== ro.initialGeometryCacheKey) throw stale;
       keyAsNow(ro);
       stale = null;
     }

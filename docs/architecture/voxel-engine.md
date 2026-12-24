@@ -1279,7 +1279,17 @@ work for the frames until it is, and where a larger program is on the way the sm
 nothing themselves and take no long task
 (`first-draws.ts`): a draw whose program is not there is left out of the frame, what it stands in for (a batch's or a
 merged cell's members, `STAND_INS_KEY`) drawn in its place, and its program built in the background (hurried
-past `FIRST_DRAW_HURRY_MS`; past `FIRST_DRAW_WAIT_MS` the draw builds it, one at a time). The page's share of such a build, a model file's assembly, an arriving model's
+past `FIRST_DRAW_HURRY_MS`; past `FIRST_DRAW_WAIT_MS` the draw builds it, one at a time). Three keys every lit program
+by the scene's lights, fog and sky, so a lamp of a new kind or a light that begins to cast makes all of them others. No
+frame waits for that either (`lighting-turns.ts`): what is on the screen goes on being drawn under the lights node it was
+made with, whose key is kept, while the warmer builds the scene's programs for the lights as they are now in the
+background; then each draw turns to them, as many a frame as the arbiter's `drawTurn` slice takes (making a draw again is
+a tenth of a millisecond of the page), and what the old programs read (a sun's maps) is let go once nothing is drawn with
+them (`retire`; a light that goes without it ends the turn, and the next picture waits as it did). New values reach both
+sides alike; what only the new programs draw waits until the turn is over (`over`): the clusters hand out a lamp of a new
+kind, a lamp's shadow and its cookie then (`cluster-abilities.ts`: what the lamps' code can do grows as a lamp asks for
+it, and is dropped `ABILITY_KEPT_MS` after the last one that needs it left, so a zone crossed back and forth builds
+nothing again). The page's share of such a build, a model file's assembly, an arriving model's
 attachment and an effect's compute passes (`effects-passes.ts`: the play starts once it has them) run in steps after a
 drawn frame, as far as the time to the next one lets them (`build-pacer.ts`); while no frame is drawn nothing waits.
 One build is begun at a time (`precompile-turns.ts`: three keeps one build state a renderer), and one whose material

@@ -272,7 +272,11 @@ most; the diagnostics' `programsAfterReady` names any shader still built
 after ready, by material and pass: the aim is none). A shader the load did not
 foresee is compiled beside the frames, by the graphics driver's own threads:
 what needs it appears a few frames later, and a shadow map drawn without it is
-drawn again; no frame waits. A quality change while
+drawn again; no frame waits. A lamp of a kind the scene did not have (its first
+area light, its first lamp with a shadow, a cookie or its own light layers)
+makes every lit shader another one: the game goes on with the ones it has while
+the others are built, then the objects change over a few a frame, and the new
+lamp, or its shadow, appears when all of them have. A quality change while
 playing builds only what it changes: a
 larger or smaller shadow map is resized without new shaders; a level that
 changes shaders (another lighting tier, post effects, ambient occlusion)

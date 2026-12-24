@@ -85,6 +85,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     p.environment.dispose();
     p.lights.dispose();
     p.clusters.dispose();
+    p.turns.dispose();
     level.seeThrough.dispose();
     // The model realization first of what holds assets: every in-flight prepare cancelled, a late completion released.
     models.dispose();

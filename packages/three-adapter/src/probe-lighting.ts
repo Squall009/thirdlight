@@ -433,10 +433,14 @@ class ProbeOrderedLightsNode extends (THREE.LightsNode as unknown as new () => {
   static get type(): string {
     return 'LightsNode';
   }
-  /** three's lights but those the clusters draw (a scene without the clustered lights' object keeps three's own). */
+  /**
+   * three's lights but those the clusters draw (a scene without the clustered lights' object keeps three's own), in an
+   * order of their own: three keys the programs by the lights as they are listed, and a light put back into the scene
+   * is found in another place without a program changing for it.
+   */
   override getBuiltinLights(): THREE.Light[] {
     const all = this.getLights();
-    return all.some(isClusteredLights) ? all.filter((l) => !drawsClustered(l)) : all;
+    return (all.some(isClusteredLights) ? all.filter((l) => !drawsClustered(l)) : [...all]).sort((a, b) => a.id - b.id);
   }
   /** The effect light pool's abilities shape the lit programs: a change rebuilds them. */
   override customCacheKey(): number {

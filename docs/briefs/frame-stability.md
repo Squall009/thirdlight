@@ -8,7 +8,7 @@ graphics. **No frame time on real hardware is claimed here.**
 | # | Cause | State |
 |---|---|---|
 | 1 | Shadow and lighting programs stop the GPU while they are built (D1902) | fixed |
-| 2 | Zone crossings and new kinds of lamp hold the picture | open |
+| 2 | Zone crossings and new kinds of lamp hold the picture (D1904: lamps) | in part |
 | 3 | Lamp shadows are limited by area, not by the number of views (D1903) | fixed |
 | 4 | The frame-rate control accepts a steady judder; high cannot lower its resolution (D1901) | fixed |
 | 5 | The sun's cached shadow map is thrown away half-drawn (D1900) | fixed |

@@ -58,6 +58,7 @@ import { createGpuTiming } from './gpu-timing';
 import { GpuLoad } from './gpu-headroom';
 import { drawOwner, IsolationView } from './isolation-view';
 import { addBoxLightmapUv, createLightmapSet, type LightingBakeLike, type LightmapSet } from './lightmaps';
+import { sceneTurns } from './lighting-turns';
 import { createSceneLights } from './lights-shadows';
 import { LOD_TUNING_KEY } from './lod-switch';
 import { OcclusionCuller } from './occlusion';
@@ -188,7 +189,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     bakedLight: (id) => state.lightmaps?.isBakedLight(id) === true,
     place: (id, light) => graph.nodeFor(id)?.add(light),
     shadingChanged: () => {
-      precompile.want();
+      precompile.turned();
       opts.onChange?.();
     },
     tagBits: environment.look.tagBits,
@@ -233,8 +234,10 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     opts.onChange?.();
   };
   attachDecalPrograms(scene, new DecalPrograms(buildAwaited('decals')));
-  // And what is drawn for the first time waits for its program, out of the picture (or its members drawn for it).
-  attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw')));
+  // What is drawn for the first time waits for its program, out of the picture (or its members drawn for it); what is
+  // on the screen when the scene's lights change keeps the programs it has until the new ones are there.
+  const turns = sceneTurns({ scene, gate: () => precompile, warmer: () => level.warmer, camera: () => state.camera, drawAgain: () => opts.onChange?.() });
+  attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw'), undefined, turns));
   effects.registerGpuHide(level.interactors);
   const entities = new AdapterEntities(entityDocs, {
     graph, lights, splines: level.splines, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, materials,
@@ -348,9 +351,10 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     sceneNames: () => (followed.length > 0 ? followed : [(opts.snapshot.scene as { sceneId?: string }).sceneId ?? '']),
     canvas: renderer.canvas as { setAttribute?(name: string, value: string): void } | null,
     shadingChanged: () => {
-      precompile.want();
+      precompile.turned();
       opts.onChange?.();
     },
+    turns,
     movers: (lamps) => level.movers.movers(lamps),
     staticRevision: () => staticShadows?.value ?? 0,
     staticChanges: () => staticShadows?.takeLocal() ?? null,
@@ -440,12 +444,12 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   tiledSet.of = (id) => models.realization?.isTiledSet?.(id) === true;
   scenes.followProbes();
   // Pipelines precompiled ahead of a present (precompile-gate.ts).
-  const precompile = new PrecompileGate(() => state.disposed);
+  const precompile = new PrecompileGate(() => state.disposed, () => renderer.backend === 'webgpu');
   // The clustered lights' object for the lights realized so far (its shading change asks for the precompile).
   clustersNow = clusters;
   clusters.syncLight();
   const parts: AdapterParts = {
-    opts, scene, state, graph, materials, effects, entities, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, occlusion, precompile, qualityControl, renderControl, gpuTiming, gpuLoad,
+    opts, scene, state, graph, materials, effects, entities, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, occlusion, precompile, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
     afterReady: new ProgramsAfterReady(),
     clockStart, selectLights, regroupEntity,
     environmentFrame: {
