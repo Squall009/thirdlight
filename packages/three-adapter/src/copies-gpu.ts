@@ -446,6 +446,14 @@ class SetRest implements ViewCullRest {
   }
 }
 
+/**
+ * Whether a set's lists only say which of its draws may be needed: it draws as the table's rows, or through a share the
+ * table has not taken yet (its own meshes draw nothing). Else its lists are what the view sees, made with every view.
+ */
+function listsMayHoldTooMuch(table: InstanceOcclusion | null, share: ModelShare | null): boolean {
+  return table !== null || share !== null;
+}
+
 /** Copies drawn on the GPU (see the module's header). */
 export class GpuCopySet {
   readonly group = new THREE.Group();
@@ -506,8 +514,7 @@ export class GpuCopySet {
   private readonly culler: ViewCullable = {
     cull: (view) => {
       const changed = this.cull(view);
-      // As the table's rows alone: a draw whose own list is what the view sees is listed again with every view.
-      this.rest.still = this.table !== null && !this.rest.dirty;
+      this.rest.still = listsMayHoldTooMuch(this.table, this.share) && !this.rest.dirty;
       return changed;
     },
     rest: this.rest,
@@ -783,6 +790,10 @@ export class GpuCopySet {
         return set.drawEnd.end;
       },
       blockLevels: () => (set.perCopy ? null : set.blockLevels),
+      // Its levels are picked, and its end taken, by a cull that lists its blocks anew; its falloff never changes.
+      get changes() {
+        return set.culled.count;
+      },
       tuning: this.tuning,
       vertexReach: () => {
         // The largest copy (its block's), for a draw whose vertices move by the copy's size (an impostor's quad).
@@ -957,7 +968,7 @@ export class GpuCopySet {
    */
   cull(exact: CullView): boolean {
     if (this.disposed) return false;
-    const view = this.table !== null ? (exact.guard ?? exact) : exact;
+    const view = listsMayHoldTooMuch(this.table, this.share) ? (exact.guard ?? exact) : exact;
     this.exact = exact;
     const grow = view.guardM;
     this.rest.visited = true;
@@ -1648,9 +1659,9 @@ export class GpuCopySet {
     const last = dist.length - 1;
     const cullsAt = g0?.culls === true ? last : -1;
     const seen = new Uint8Array(p.blocks.length / BLOCK_FLOATS);
-    // The blocks the view saw: as listed, or (drawn as the table's rows, whose lists
-    // are made for the guarded view) tested against the exact one, those past their end or of copies shrunk to nothing left out.
-    if (this.table !== null) {
+    // The blocks the view saw: as listed, or (drawn as the table's rows or waiting for them, its lists
+    // made for the guarded view) tested against the exact one, those past their end or of copies shrunk to nothing left out.
+    if (listsMayHoldTooMuch(this.table, this.share)) {
       const view = this.exact!;
       const e = this.drawEnd.end;
       const bs = this.blocksCull.spheresFor(w, ws);

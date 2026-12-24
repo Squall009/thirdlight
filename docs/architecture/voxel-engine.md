@@ -1189,18 +1189,21 @@ what a frame asks holds until something it reads changed:
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,
   its tests grown by that much; the far plane, which follows the near field's reach with every step, has its own part
   of the band and does not end the hold. A draw whose own list is what the view sees asks the exact view. A set with nothing
-  to do rests: it is looked at one frame in four, at once when it moved, changed or the guard was taken again.
+  to do rests (one waiting for the shared table too): it is looked at one frame in four, at once when it moved, changed
+  or the guard was taken again.
 - *Levels of detail* are picked again only once the camera has come far enough to reach an object's nearest switch
   (`lodSwitchGap`): exact, nothing changes level later than it did. All of them are gone through once every 2 m of
   travel; between, only those that come due before the next time.
 - *The copy sets' rows* (`copy-rows-held.ts` `HeldListing`): each set is asked every frame whether it is in the scene
-  and wanted; its lists, places and table rows are gone through again only when an answer changed.
+  and wanted; its lists, places and table rows are gone through again only when an answer changed, and its selection
+  data only when what it is made from did (`CopyRowsSource.changes`, its world, the tuning, the zoom, its vertices' reach).
 - *Documents* (`game-host` `ui-reads.ts`): a widget knows the view model's paths it and all below it read, so an
   output visits only the widgets it reaches. Anything else that changes a document (an asset, a glyph, `$flow`)
   visits them all.
-- A ground surface is asked whether it draws itself when a decal or a surface changed (`decalReachStamp`); a node
-  placed by hand and at rest costs the matrix walk a look at its flags.
-- The occludees are walked when a draw came or left (`followOccludees`), else every sixth frame; the stamped models'
+- A ground surface is asked whether it draws itself when a surface changed (then all are) or a decal's box came to it or
+  left it (`decalBoxesSince`); a node placed by hand and at rest costs the matrix walk a look at its flags.
+- The occludees are walked when a draw came or left (`followOccludees`), else every sixth frame; a surface the ground
+  pool draws is none (the view makes no draw of it to leave out); the stamped models'
   cut holds 0.2 s or 0.25 m while nothing fades.
 
 Also shared already and to be reused, not rebuilt: the editor's brush settings, cursor, keys and panel; the

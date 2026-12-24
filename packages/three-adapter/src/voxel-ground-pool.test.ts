@@ -6,7 +6,9 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
 
+import { markOccludee, markOccludeeGroup, occludeeCandidates } from './occludees';
 import { markRefused } from './node-builds';
+import { attachProjectedDecals, decalBoxesSince, decalReaches, decalReachStamp, drawsDecals, ProjectedDecals, type DecalHitBox } from './projected-decals';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { ViewCuller } from './view-cull';
 import { HIDDEN_BY_POOL, HIDDEN_BY_ROOM, hiddenFromView, hideFromView } from './view-hidden';
@@ -30,7 +32,7 @@ function setup() {
   const culler = new ViewCuller();
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
   const own = new Set<THREE.Object3D>();
-  const owns: OwnDraws = { any: () => own.size > 0, of: (o) => own.has(o), stamp: () => null };
+  const owns: OwnDraws = { any: () => own.size > 0, of: (o) => own.has(o), stamp: () => null, changedSince: () => null };
   /** A chunk's surface at (x, 0, z), in a group that holds its place. */
   const add = (x: number, z: number, slot: number): THREE.Mesh => {
     const g = new THREE.BoxGeometry();
@@ -140,7 +142,7 @@ describe('the voxel ground pool', () => {
     let stamp: number | null = 1;
     let asked = 0;
     const own = new Set<THREE.Object3D>();
-    const owns: OwnDraws = { any: () => true, of: (o) => ((asked += 1), own.has(o)), stamp: () => stamp };
+    const owns: OwnDraws = { any: () => true, of: (o) => ((asked += 1), own.has(o)), stamp: () => stamp, changedSince: () => null };
     const frame = (): number => {
       asked = 0;
       s.camera.updateMatrixWorld();
@@ -190,5 +192,152 @@ describe('the voxel ground pool', () => {
     const b = s.add(0, -20, 2);
     s.frame();
     expect([s.draws().length, b.layers.isEnabled(0)]).toEqual([0, true]);
+  });
+});
+
+describe('ground under decals that come, move and go', () => {
+  /** A row of surfaces 10 m apart (each reaching 0.87 m from its middle) and the scene's real decals; `frame` returns how many surfaces were asked. */
+  function ground(count: number) {
+    const s = setup();
+    const meshes = Array.from({ length: count }, (_, i) => s.add(i * 10, -10, i + 1));
+    let decals = new ProjectedDecals();
+    attachProjectedDecals(s.scene, decals);
+    let asked = 0;
+    const owns: OwnDraws = {
+      any: () => drawsDecals(s.scene),
+      of: (o) => ((asked += 1), decalReaches(s.scene, o)),
+      stamp: () => decalReachStamp(s.scene),
+      changedSince: (stamp) => decalBoxesSince(s.scene, stamp),
+    };
+    /** The surfaces drawing alone; each must be just what the decals' own test says now, asked of every surface. */
+    const alone = (): number[] => {
+      const out = meshes.map((m, i) => (hiddenFromView(m, HIDDEN_BY_POOL) ? -1 : i)).filter((i) => i >= 0);
+      expect(out).toEqual(meshes.map((m, i) => (decalReaches(s.scene, m) ? i : -1)).filter((i) => i >= 0));
+      return out;
+    };
+    return {
+      ...s,
+      meshes,
+      alone,
+      decals: () => decals,
+      attach: (d: ProjectedDecals) => attachProjectedDecals(s.scene, (decals = d)),
+      frame: (): number => {
+        asked = 0;
+        s.camera.updateMatrixWorld();
+        s.culler.update(s.camera);
+        s.pool.update(s.culler.view, owns);
+        return asked;
+      },
+    };
+  }
+  const box = (x: number, half = 1, layerMask = 255): DecalHitBox => ({ min: [x - half, -1, -11], max: [x + half, 1, -9], layerMask });
+
+  it('asks only the surfaces a changed decal lay on or lies on now: added, moved, resized, put in other layers, removed', () => {
+    const g = ground(40);
+    g.decals().setBox(0, box(0));
+    expect([g.frame(), g.alone()]).toEqual([40, [0]]);
+    expect(g.frame()).toBe(0);
+    g.decals().setBox(1, box(50));
+    expect([g.frame(), g.alone()]).toEqual([1, [0, 5]]);
+    g.decals().setBox(0, box(20));
+    expect([g.frame(), g.alone()]).toEqual([2, [2, 5]]);
+    g.decals().setBox(1, box(50, 12));
+    expect([g.frame(), g.alone()]).toEqual([3, [2, 4, 5, 6]]);
+    g.meshes[5]!.userData['__tlDecalLayers'] = 0b10;
+    g.decals().setBox(1, box(50, 12, 0b01));
+    expect([g.frame(), g.alone()]).toEqual([3, [2, 4, 6]]);
+    g.decals().setBox(1, undefined);
+    expect([g.frame(), g.alone()]).toEqual([3, [2]]);
+    // The last one gone: nothing is asked, every surface is drawn with the others again.
+    g.decals().setBox(0, undefined);
+    expect([g.frame(), g.alone()]).toEqual([0, []]);
+    g.decals().setBox(0, box(30));
+    expect([g.frame(), g.alone()]).toEqual([40, [3]]);
+  });
+
+  it('a decal that crossed several surfaces between two frames leaves none of them behind', () => {
+    const g = ground(12);
+    g.decals().setBox(0, box(0));
+    g.frame();
+    for (const x of [10, 20, 30]) g.decals().setBox(0, box(x));
+    expect([g.frame(), g.alone()]).toEqual([4, [3]]);
+  });
+
+  it('a surface meshed anew, or swapped for another level\'s, under a decal at rest draws alone from its first frame', () => {
+    const g = ground(6);
+    g.decals().setBox(0, box(20));
+    g.frame();
+    expect(g.alone()).toEqual([2]);
+    g.pool.remove(g.meshes[2]!);
+    g.meshes[2]!.parent!.removeFromParent();
+    g.meshes[2] = g.add(20, -10, 9);
+    g.frame();
+    expect(g.alone()).toEqual([2]);
+    // Two surfaces of a finer level stand where a coarse one stood.
+    g.pool.remove(g.meshes[2]!);
+    g.meshes.splice(2, 1, g.add(19.5, -10, 10), g.add(20.5, -10, 11));
+    g.frame();
+    expect(g.alone()).toEqual([2, 3]);
+    // One moved away under it (a seam following its node, a re-base).
+    g.meshes[3]!.parent!.position.x = 200;
+    g.meshes[3]!.parent!.updateMatrixWorld(true);
+    g.pool.touch();
+    g.frame();
+    expect(g.alone()).toEqual([2]);
+  });
+
+  it('asks every surface when the changes are not known: the boxes set at once, more changes than are kept, other decals attached', () => {
+    const g = ground(8);
+    g.decals().setBox(0, box(0));
+    g.frame();
+    g.decals().setBoxes([box(10), box(70)]);
+    expect([g.frame(), g.alone()]).toEqual([8, [1, 7]]);
+    for (let k = 0; k < 400; k += 1) g.decals().setBox(0, box((k % 5) * 10));
+    expect([g.frame(), g.alone()]).toEqual([8, [4, 7]]);
+    const other = new ProjectedDecals();
+    other.setBoxes([box(30)]);
+    g.attach(other);
+    expect([g.frame(), g.alone()]).toEqual([8, [3]]);
+  });
+
+  it('through any run of changes every surface draws as if it had been asked every frame, most of them never asked', () => {
+    const g = ground(60);
+    let seed = 11;
+    const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 6; i += 1) g.decals().setBox(i, box(rnd() * 600));
+    g.frame();
+    let asked = 0;
+    for (let f = 0; f < 200; f += 1) {
+      for (let n = Math.floor(rnd() * 4); n > 0; n -= 1) {
+        const i = Math.floor(rnd() * 6);
+        g.decals().setBox(i, rnd() < 0.15 ? undefined : box(rnd() * 600, 0.5 + rnd() * 8));
+      }
+      asked += g.frame();
+      g.alone();
+    }
+    expect(asked).toBeLessThan((200 * 60) / 5);
+  });
+});
+
+describe('pooled ground and occlusion culling', () => {
+  it('is no occludee while the pool draws it, and one again once it draws on its own', () => {
+    const s = setup();
+    markOccludeeGroup(s.root);
+    const a = s.add(0, -10, 1);
+    const b = s.add(0, -20, 2);
+    for (const m of [a, b]) markOccludee(m, 'blocks');
+    const followed = (): THREE.Object3D[] => occludeeCandidates(s.scene.children, []).filter((o) => o !== s.root);
+    expect(followed()).toEqual([a, b]);
+    s.frame();
+    expect(followed()).toEqual([]);
+    s.own.add(a);
+    s.frame();
+    expect(followed()).toEqual([a]);
+    // Hidden by its room as well as pooled, then by its room alone: followed, as any draw a room hides.
+    s.own.clear();
+    s.frame();
+    s.pool.remove(b);
+    hideFromView(b, HIDDEN_BY_ROOM, true);
+    expect(followed()).toEqual([b]);
   });
 });

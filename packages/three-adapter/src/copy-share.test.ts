@@ -804,3 +804,96 @@ describe('a set\'s cull as the view moves (its share of the page\'s work)', () =
     s.occ.dispose();
   });
 });
+
+describe('sets of a share the table has not taken yet', () => {
+  /** Sets whose shares wait (their programs are not built), and how many blocks were tested against the view in a frame. */
+  function waiting() {
+    const s = stage(true, () => undefined);
+    const sets = Array.from({ length: 6 }, (_, i) => s.add(i % 3, scattered(-30 + i * 10, -40, 8, i)));
+    const cam = benchCamera();
+    s.frame(cam);
+    const side = vi.spyOn(s.culler.view.guard!, 'side');
+    const exact = vi.spyOn(s.culler.view, 'side');
+    const frame = (): number => {
+      side.mockClear();
+      exact.mockClear();
+      s.frame(cam);
+      return side.mock.calls.length + exact.mock.calls.length;
+    };
+    const wanted = (model: number): boolean => {
+      const shares = [...(s.shares as unknown as { byKey: Map<string, { draws: { wants: number }[] }> }).byKey];
+      return shares.some(([key, share]) => key.startsWith(`m${model}|`) && share.draws.some((d) => d.wants > 0));
+    };
+    return { s, sets, cam, frame, wanted };
+  }
+
+  it('rest while the camera stays in the held view\'s band, and are listed again past it, at a jump and at another lens', () => {
+    const { s, cam, frame, wanted } = waiting();
+    expect(frame()).toBe(0);
+    let tested = 0;
+    for (let k = 0; k < 7; k += 1) {
+      cam.position.x += 0.1;
+      tested += frame();
+    }
+    expect(tested).toBe(0);
+    cam.position.x += 0.2;
+    expect(frame()).toBe(6);
+    expect(wanted(0)).toBe(true);
+    // Far away (nothing of them in view) and back: decided in the frame it happens.
+    cam.position.x += 5000;
+    expect(frame()).toBeGreaterThan(0);
+    expect([0, 1, 2].map(wanted)).toEqual([false, false, false]);
+    cam.position.x -= 5000;
+    expect(frame()).toBeGreaterThan(0);
+    expect([0, 1, 2].map(wanted)).toEqual([true, true, true]);
+    // The window resized.
+    (cam as THREE.PerspectiveCamera).aspect *= 1.5;
+    (cam as THREE.PerspectiveCamera).updateProjectionMatrix();
+    expect(frame()).toBeGreaterThan(0);
+    s.occ.dispose();
+  });
+
+  it('one whose copies changed, that moved, came, went or left its share is listed at once while the view is held', () => {
+    const { s, sets, frame, wanted } = waiting();
+    frame();
+    const far = scattered(-10, 9000, 8, 1);
+    const away = (set: GpuCopySetHandle): void => set.setCopies!(Array.from({ length: COPIES }, (_, index) => ({ index, transform: Array.from(far.subarray(index * INSTANCE_FLOATS, (index + 1) * INSTANCE_FLOATS)) })));
+    // Both sets of model 0 out of view, by their copies and by their holder.
+    away(sets[0]!);
+    expect([frame(), wanted(0)]).toEqual([1, true]);
+    const holder = sets[3]!.group.parent!;
+    holder.position.z = 9000;
+    s.culler.moved(sets[3]!.group);
+    expect([frame(), wanted(0)]).toEqual([1, false]);
+    // One more of the model, in view: listed in its first frame.
+    const more = s.add(0, scattered(0, -40, 8, 7));
+    expect(frame()).toBeGreaterThan(0);
+    expect(wanted(0)).toBe(true);
+    s.remove(more);
+    expect([frame(), wanted(0)]).toEqual([0, false]);
+    // On its own meshes again its list is what the view sees: made for the exact view, every frame it moves.
+    sets[1]!.member.leaveShare();
+    expect(frame()).toBeGreaterThan(0);
+    expect(sets[1]!.meshes.some((m) => m.visible)).toBe(true);
+    s.occ.dispose();
+  });
+
+  it('are taken as they were once their share is drawn: the rows listed are those of sets never held', () => {
+    const held: WarmDraw[] = [];
+    const s = stage(true, (d) => held.push(d));
+    const plain = stage(true);
+    const cam = benchCamera();
+    for (const x of [s, plain]) for (let i = 0; i < 6; i += 1) x.add(i % 3, scattered(-30 + i * 10, -40, 8, i));
+    for (let k = 0; k < 5; k += 1) s.frame(cam);
+    for (const d of held) {
+      d.wanted();
+      d.release();
+    }
+    for (let k = 0; k < VIEW_REST_TURNS + 1; k += 1) for (const x of [s, plain]) x.frame(cam);
+    const lists = (x: Stage): string[] => selectOnPage(x).emitted.map((e) => `${e.world.toArray().map((v) => v.toFixed(3)).join()} ${e.front}`).sort();
+    expect(lists(s)).toEqual(lists(plain));
+    expect(s.occ.diagnostics().copies.rows).toBe(plain.occ.diagnostics().copies.rows);
+    s.occ.dispose();
+    plain.occ.dispose();
+  });
+});

@@ -387,6 +387,7 @@ export class CoverRows {
       cover: o.plan.thinning,
       nearReach: null,
       blockLevels: () => null,
+      changes: 0,
       tuning: o.tuning,
       vertexReach: () => {
         let r = 0;

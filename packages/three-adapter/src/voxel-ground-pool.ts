@@ -47,6 +47,23 @@ export interface OwnDraws {
   of(o: THREE.Object3D, camera: THREE.Camera): boolean;
   /** Changes whenever `of` may answer otherwise for an object that stayed as it was (null: it may every frame). */
   stamp(): number | null;
+  /** The world boxes outside which `of` answers as it did at `stamp` (null: it may answer otherwise anywhere). */
+  changedSince(stamp: number): readonly WorldBox[] | null;
+}
+
+interface WorldBox {
+  readonly min: readonly number[];
+  readonly max: readonly number[];
+}
+
+function meetsAny(s: THREE.Sphere, boxes: readonly WorldBox[]): boolean {
+  const { x, y, z } = s.center;
+  const r = s.radius;
+  for (let i = 0; i < boxes.length; i += 1) {
+    const { min, max } = boxes[i]!;
+    if (min[0]! <= x + r && max[0]! >= x - r && min[1]! <= y + r && max[1]! >= y - r && min[2]! <= z + r && max[2]! >= z - r) return true;
+  }
+  return false;
 }
 
 interface Group {
@@ -165,13 +182,15 @@ export class VoxelGroundPool {
     const asks = own !== null && own.any();
     const stamp = asks ? own.stamp() : null;
     const again = stamp === null || stamp !== this.asked;
+    // Decals move in most frames, most surfaces lie nowhere near them: those keep their answer.
+    const near = again && stamp !== null && this.asked !== null ? own!.changedSince(this.asked) : null;
     this.asked = stamp;
     for (const m of this.members.values()) {
       if (m.group === null) continue;
       const { mesh } = m;
       // Hidden for another reason it is drawn by neither; one that must draw itself is the view's again.
       if (!asks) m.alone = false;
-      else if (again) m.alone = own.of(mesh, camera);
+      else if (again && (near === null || meetsAny(m.sphere, near))) m.alone = own.of(mesh, camera);
       const { alone } = m;
       hideFromView(mesh, HIDDEN_BY_POOL, !alone);
       const pooled = !alone && mesh.visible && (mesh.parent?.visible ?? false) && !hiddenFromView(mesh, HIDDEN_BEFORE_OCCLUSION);

@@ -30,7 +30,7 @@ import type { PartWritesLike } from './part-writes';
 import { setEntityLook } from './node-materials';
 import type { AnyRenderer } from './renderer-factory';
 import { groundPoolsOf, type OwnDraws } from './voxel-ground-pool';
-import { decalReaches, decalReachStamp, drawsDecals } from './projected-decals';
+import { decalBoxesSince, decalReaches, decalReachStamp, drawsDecals } from './projected-decals';
 import { staticDrawsFrame } from './static-draws';
 import { updateSceneMatrices } from './scene-matrices';
 import { materialVariantsFrame } from './material-variant';
@@ -143,6 +143,7 @@ export class AdapterFrame {
     any: () => this.p.level.seeThrough.fading || drawsDecals(this.p.scene),
     of: (o, camera) => (this.p.level.seeThrough.fading && this.p.level.seeThrough.bitsFor(o, camera) !== 0) || decalReaches(this.p.scene, o),
     stamp: () => (this.p.level.seeThrough.fading ? null : decalReachStamp(this.p.scene)),
+    changedSince: (stamp) => decalBoxesSince(this.p.scene, stamp),
   };
   private pendingPipelines = 0;
   private syncCompileJob: Precompile | null = null;

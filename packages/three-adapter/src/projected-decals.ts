@@ -258,6 +258,21 @@ export class ProjectedDecals {
     }
   }
 
+  /** Every box a decal left or came to after `revision` (null: the changes since are not kept, or too many to go through). */
+  boxesSince(revision: number): readonly DecalHitBox[] | null {
+    if (revision < this.base) return null;
+    let from = this.log.length;
+    while (from > 0 && this.log[from - 1]!.revision > revision) from -= 1;
+    if (this.log.length - from > HIT_CHANGES_MAX) return null;
+    const boxes: DecalHitBox[] = [];
+    for (let k = from; k < this.log.length; k += 1) {
+      const { old, now } = this.log[k]!;
+      if (old !== undefined) boxes.push(old);
+      if (now !== undefined) boxes.push(now);
+    }
+    return boxes;
+  }
+
   /** The box of table row `row` (undefined: a row not in use). */
   boxAt(row: number): DecalHitBox | undefined {
     return this.boxes[row];
@@ -522,6 +537,15 @@ export function drawsDecals(scene: object): boolean {
 export function decalReachStamp(scene: object): number {
   // Past 2^26 changes of one scene's decals it would meet the next attachment's: some ten days of one a frame.
   return attachments * 2 ** 26 + (attached.get(scene)?.revision ?? 0);
+}
+
+/**
+ * The world boxes decals of `scene` left or came to since it stood at `stamp` ({@link decalReachStamp}): only an object
+ * meeting one may be answered otherwise now (null: not known, ask for every object).
+ */
+export function decalBoxesSince(scene: object, stamp: number): readonly DecalHitBox[] | null {
+  const first = attachments * 2 ** 26;
+  return stamp < first ? null : (attached.get(scene)?.boxesSince(stamp - first) ?? null);
 }
 
 /** Whether a decal of `scene` can mark `object`. */

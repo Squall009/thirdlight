@@ -33,6 +33,7 @@ import { occludeeScreenShare, OCCLUDEE_KINDS, OCCLUDER_ROLES, type OccludeeFacts
 import { isOccluderStandin, NOT_OCCLUDER_KEY, OCCLUDER_EARLY_RENDER_ORDER, occluderRoleOfDraw } from './occluders';
 import { mergedMembersOf } from './static-merge';
 import { vertexReachOf } from './vertex-reach';
+import { HIDDEN_BY_POOL, hiddenFromView } from './view-hidden';
 
 /** `object.userData[OCCLUDEE_KIND_KEY]`: the kind an owner gave its draw (else it is told from its type). */
 export const OCCLUDEE_KIND_KEY = '__tlOccludeeKind';
@@ -99,7 +100,8 @@ function pushMarkedVisible(parent: THREE.Object3D, out: THREE.Object3D[]): void 
   for (let i = 0; i < kids.length; i += 1) {
     const o = kids[i]!;
     if (!o.visible) continue;
-    if (o.userData[OCCLUDEE_KIND_KEY] !== undefined && (o as THREE.Mesh).isMesh === true) out.push(o);
+    // One a pool draws with others makes no draw of the view's: there is nothing to leave out while it does.
+    if (o.userData[OCCLUDEE_KIND_KEY] !== undefined && (o as THREE.Mesh).isMesh === true && !hiddenFromView(o, HIDDEN_BY_POOL)) out.push(o);
     if (o.children.length > 0) pushMarkedVisible(o, out);
   }
 }

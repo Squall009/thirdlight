@@ -124,6 +124,11 @@ export interface CopyRowsSource {
    * each copy's block index rides in its floats. Null: each copy picks its own level.
    */
   blockLevels(): Int16Array | null;
+  /**
+   * Changes whenever its blocks' levels, its falloff or its end may have (absent: they may every frame). What else its
+   * selection reads (its copies, world, tuning, vertices' reach) is asked on its own.
+   */
+  readonly changes?: number;
   readonly tuning: LodTuning;
   /** How far the draws' vertices move past their copies' spheres now (m; null: no known bound). */
   vertexReach(): number | null;
@@ -192,7 +197,10 @@ interface CopySet {
   share: ShareEntry | null;
   shareAt: number;
   composed: number;
-  readonly composedWorld: Float64Array;
+  /** Its world as this frame has it, how often it has changed, and the change its composed copies were written at. */
+  readonly world: Float64Array;
+  moves: number;
+  composedAt: number;
   /**
    * Its selection data's places, kept for its life (-1: none yet): its chunks (pairs), its headers with its level
    * outputs and blocks' levels after them, its parameters (floats); and whether its chunks name its headers now.
@@ -204,6 +212,9 @@ interface CopySet {
   floatN: number;
   active: boolean;
   chunksWrittenHeadAt: number;
+  /** What its headers and its parameters were last written from ({@link CopyRowsSource.changes}; NaN: write them). */
+  dataAt: number;
+  readonly given: { changes: number; moves: number; tuning: number; invZoom: number; reach: number };
 }
 
 /** A share's entry: its lists and rows, its places (copies × groups, as a set's), its sets. */
@@ -448,8 +459,8 @@ export class CopyRowsTable {
   private readonly outPlaces = new RangeAllocator(FIRST_OUTPUTS);
   private readonly headPlaces = new RangeAllocator(FIRST_HEADS);
   private readonly floatPlaces = new RangeAllocator(FIRST_FLOATS);
-  /** The places the data is laid out for (made anew when one of them grew), and where its parts start. */
-  private readonly laidOut = { chunks: 0, outs: 0, heads: 0 };
+  /** The places the data is laid out for (made anew when one of them grew) and the listing it was last written for, and where its parts start. */
+  private readonly laidOut = { chunks: 0, outs: 0, heads: 0, listing: -1 };
   private readonly layoutAt = { headers: 0, outs: 0 };
   /** What of the data and the parameters was written since their last upload. */
   private readonly dataSpans = new WrittenSpans();
@@ -507,7 +518,7 @@ export class CopyRowsTable {
     const share = src.share ?? null;
     const entry = share === null ? null : this.shareOf(share);
     const own = entry === null ? this.makeOutputs(src.groups, src.meshes, src.count, src.cover !== undefined, src.world, false) : null;
-    const set: CopySet = { src, copies: -1, state: -1, places: src.count * groups, copied: Number.NaN, outputs: own?.outputs ?? [], selections: entry?.selections ?? own!.selections, listed: false, asked: Asked.Gone, refused: false, share: entry, shareAt: -1, composed: Number.NaN, composedWorld: new Float64Array(16), chunkAt: -1, headAt: -1, headN: 0, floatAt: -1, floatN: 0, active: false, chunksWrittenHeadAt: -1 };
+    const set: CopySet = { src, copies: -1, state: -1, places: src.count * groups, copied: Number.NaN, outputs: own?.outputs ?? [], selections: entry?.selections ?? own!.selections, listed: false, asked: Asked.Gone, refused: false, share: entry, shareAt: -1, composed: Number.NaN, world: new Float64Array(16).fill(Number.NaN), moves: 0, composedAt: -1, chunkAt: -1, headAt: -1, headN: 0, floatAt: -1, floatN: 0, active: false, chunksWrittenHeadAt: -1, dataAt: Number.NaN, given: { changes: Number.NaN, moves: -1, tuning: -1, invZoom: Number.NaN, reach: Number.NaN } };
     if (entry !== null) this.join(entry, set);
     this.sets.set(src, set);
     this.held.drop();
@@ -1001,6 +1012,8 @@ export class CopyRowsTable {
   /** Write the listed sets' copies where they changed (after any growth of the pools this frame). */
   writeCopies(): void {
     const m = this.host.matrices.array as Float32Array;
+    for (let i = 0; i < this.frameSets.length; i += 1) followWorld(this.frameSets[i]!);
+    for (let i = 0; i < this.held.staticSets.length; i += 1) followWorld(this.held.staticSets[i]!);
     for (let i = 0; i < this.frameSets.length; i += 1) if (writeSetCopies(this.host, this.frameSets[i]!, m)) this.changed = true;
     for (let i = 0; i < this.held.staticSets.length; i += 1) if (writeSetCopies(this.host, this.held.staticSets[i]!, m)) this.changed = true;
     for (let i = 0; i < this.frameSets.length; i += 1) this.writeComposed(this.frameSets[i]!);
@@ -1017,17 +1030,14 @@ export class CopyRowsTable {
   private writeComposed(set: CopySet): void {
     const e = set.share;
     if (e === null || e.copies < 0) return;
-    const w = set.src.world.elements;
-    let same = set.composed === set.src.copiesVersion;
-    for (let k = 0; k < 16 && same; k += 1) if (set.composedWorld[k] !== w[k]) same = false;
-    if (same) return;
+    if (set.composedAt === set.moves && set.composed === set.src.copiesVersion) return;
     const m = this.host.matrices.array as Float32Array;
     const to = e.copies + set.shareAt;
     // A world no longer rigid with one scale draws nothing here until its set is taken again without the share.
     if (!writeComposedCopies(m, set.copies, set.src.count, set.src.world, e.share.world, m, to, set.shareAt)) m.fill(0, to * COPY_ROW_FLOATS, (to + set.src.count) * COPY_ROW_FLOATS);
     this.host.dirtyMatrices(to * COPY_ROW_FLOATS, (to + set.src.count) * COPY_ROW_FLOATS);
     set.composed = set.src.copiesVersion;
-    set.composedWorld.set(w);
+    set.composedAt = set.moves;
     this.changed = true;
   }
 
@@ -1149,94 +1159,42 @@ export class CopyRowsTable {
    * the empty header. Written where a value changed (a still frame writes nothing). Returns the chunks to dispatch.
    */
   private writeData(): number {
-    const frameSets = this.frameSets;
-    for (let i = 0; i < frameSets.length; i += 1) this.placeSelection(frameSets[i]!);
-    this.layOutData();
-    const d = this.data.array as Uint32Array;
-    const spans = this.dataSpans;
-    for (const set of this.sets.values()) {
-      const on = set.listed && set.headAt >= 0;
-      if (set.chunkAt < 0 || (!on && !set.active) || (on && set.active && set.chunksWrittenHeadAt === set.headAt)) continue;
-      set.active = on;
-      set.chunksWrittenHeadAt = on ? set.headAt : -1;
-      let at = set.chunkAt * 2;
-      const selsLen = set.selections.length;
-      const count = set.src.count;
-      for (let g = 0; g < selsLen; g += 1) {
-        const hv = on ? set.headAt + g * SELECTION_U32 : 0;
-        for (let c = 0; c < count; c += SELECT_WORKGROUP, at += 2) {
-          if (d[at] !== hv) { d[at] = hv; spans.mark(at); }
-          const cv = on ? c : 0;
-          if (d[at + 1] !== cv) { d[at + 1] = cv; spans.mark(at + 1); }
+    const { frameSets, laidOut, dataSpans: spans } = this;
+    // The same sets with the same places: only the levels a set picked for its blocks can differ.
+    if (laidOut.listing === this.held.listings) {
+      const d = this.data.array as Uint32Array;
+      for (let i = 0; i < frameSets.length; i += 1) if (frameSets[i]!.src.changes !== frameSets[i]!.dataAt) writeSelection(frameSets[i]!, d, this.layoutAt.headers, spans);
+    } else {
+      laidOut.listing = this.held.listings;
+      for (let i = 0; i < frameSets.length; i += 1) this.placeSelection(frameSets[i]!);
+      this.layOutData();
+      const d = this.data.array as Uint32Array;
+      for (const set of this.sets.values()) {
+        const on = set.listed && set.headAt >= 0;
+        if (set.chunkAt < 0 || (!on && !set.active) || (on && set.active && set.chunksWrittenHeadAt === set.headAt)) continue;
+        set.active = on;
+        set.chunksWrittenHeadAt = on ? set.headAt : -1;
+        let at = set.chunkAt * 2;
+        const selsLen = set.selections.length;
+        const count = set.src.count;
+        for (let g = 0; g < selsLen; g += 1) {
+          const hv = on ? set.headAt + g * SELECTION_U32 : 0;
+          for (let c = 0; c < count; c += SELECT_WORKGROUP, at += 2) {
+            if (d[at] !== hv) { d[at] = hv; spans.mark(at); }
+            const cv = on ? c : 0;
+            if (d[at + 1] !== cv) { d[at + 1] = cv; spans.mark(at + 1); }
+          }
         }
       }
-    }
-    const headers = this.layoutAt.headers;
-    for (let si = 0; si < frameSets.length; si += 1) {
-      const set = frameSets[si]!;
-      const sels = set.selections;
-      let h = headers + set.headAt;
-      let li = h + sels.length * SELECTION_U32;
-      let levels = 0;
-      for (let g = 0; g < sels.length; g += 1) levels += sels[g]!.levels.length;
-      const bi = li + levels;
-      let fi = set.floatAt;
-      const thins = set.src.density !== null;
-      const hasCover = set.src.cover !== undefined && set.src.cover !== null;
-      const byBlock = set.src.blockLevels();
-      const e = set.share;
-      const srcGroups = set.src.groups;
-      for (let g = 0; g < sels.length; g += 1) {
-        const sel = sels[g]!;
-        const selLevels = sel.levels;
-        const flags = (srcGroups[g]?.culls === true ? SELECT_CULLS : 0) | (hasCover ? SELECT_COVER : thins ? SELECT_THINS : 0);
-        let v = set.copies;
-        if (d[h] !== v) { d[h] = v; spans.mark(h); }
-        v = set.src.count;
-        if (d[h + 1] !== v) { d[h + 1] = v; spans.mark(h + 1); }
-        v = set.state + g * set.src.count;
-        if (d[h + 2] !== v) { d[h + 2] = v; spans.mark(h + 2); }
-        v = selLevels.length;
-        if (d[h + 3] !== v) { d[h + 3] = v; spans.mark(h + 3); }
-        if (d[h + 4] !== flags) { d[h + 4] = flags; spans.mark(h + 4); }
-        if (d[h + 5] !== fi) { d[h + 5] = fi; spans.mark(h + 5); }
-        if (d[h + 6] !== li) { d[h + 6] = li; spans.mark(h + 6); }
-        v = sel.ungrouped?.index ?? NO_OUTPUT;
-        if (d[h + 7] !== v) { d[h + 7] = v; spans.mark(h + 7); }
-        v = sel.near?.index ?? NO_OUTPUT;
-        if (d[h + 8] !== v) { d[h + 8] = v; spans.mark(h + 8); }
-        v = byBlock === null ? NO_OUTPUT : bi + g;
-        if (d[h + 9] !== v) { d[h + 9] = v; spans.mark(h + 9); }
-        // Its copies in its share's lists: their spheres and state written again in the share's places, their slots past its range's start.
-        v = e === null ? NO_OUTPUT : e.copies + set.shareAt;
-        if (d[h + 10] !== v) { d[h + 10] = v; spans.mark(h + 10); }
-        v = e === null ? NO_OUTPUT : e.state + g * e.capacity + set.shareAt;
-        if (d[h + 11] !== v) { d[h + 11] = v; spans.mark(h + 11); }
-        v = e === null ? 0 : set.shareAt;
-        if (d[h + 12] !== v) { d[h + 12] = v; spans.mark(h + 12); }
-        for (let k = 0; k < selLevels.length; k += 1) {
-          v = selLevels[k]?.index ?? NO_OUTPUT;
-          if (d[li + k] !== v) { d[li + k] = v; spans.mark(li + k); }
-        }
-        h += SELECTION_U32;
-        li += selLevels.length;
-        fi += SELECTION_F32 + selLevels.length;
+      for (let i = 0; i < frameSets.length; i += 1) writeSelection(frameSets[i]!, d, this.layoutAt.headers, spans);
+      const outs = this.layoutAt.outs;
+      const frameOutputs = this.frameOutputs;
+      for (let i = 0; i < frameOutputs.length; i += 1) {
+        const o = frameOutputs[i]!;
+        const at = outs + o.index * 2;
+        if (d[at] !== o.base) { d[at] = o.base; spans.mark(at); }
+        if (d[at + 1] !== o.cap) { d[at + 1] = o.cap; spans.mark(at + 1); }
       }
-      // Each block's level, block-major: a selection reads `[its start + block × groups]` (its start: the set's + its group).
-      if (byBlock !== null) {
-        for (let k = 0; k < byBlock.length; k += 1) {
-          const bv = Math.max(0, byBlock[k]!);
-          if (d[bi + k] !== bv) { d[bi + k] = bv; spans.mark(bi + k); }
-        }
-      }
-    }
-    const outs = this.layoutAt.outs;
-    const frameOutputs = this.frameOutputs;
-    for (let i = 0; i < frameOutputs.length; i += 1) {
-      const o = frameOutputs[i]!;
-      const at = outs + o.index * 2;
-      if (d[at] !== o.base) { d[at] = o.base; spans.mark(at); }
-      if (d[at + 1] !== o.cap) { d[at + 1] = o.cap; spans.mark(at + 1); }
     }
     this.lastWrites.data = spans.count;
     spans.count = 0;
@@ -1260,6 +1218,7 @@ export class CopyRowsTable {
     if (set.floatN !== floatN) {
       if (set.floatAt >= 0) this.floatPlaces.release(set.floatAt, set.floatN);
       set.floatAt = this.floatPlaces.alloc(floatN);
+      set.given.changes = Number.NaN;
       set.floatN = floatN;
     }
   }
@@ -1280,6 +1239,7 @@ export class CopyRowsTable {
     if (set.floatAt >= 0) this.floatPlaces.release(set.floatAt, set.floatN);
     set.chunkAt = set.headAt = set.floatAt = -1;
     set.headN = set.floatN = 0;
+    set.given.changes = Number.NaN;
     set.active = false;
     set.chunksWrittenHeadAt = -1;
   }
@@ -1330,11 +1290,19 @@ export class CopyRowsTable {
     for (let si = 0; si < frameSets.length; si += 1) {
       const set = frameSets[si]!;
       const src = set.src;
+      const r = src.vertexReach() ?? UNBOUNDED_REACH_M;
+      const { given } = set;
+      if (given.changes === src.changes && given.moves === set.moves && given.tuning === src.tuning.revision && given.invZoom === invZoom && r <= given.reach && r >= given.reach * 0.5) continue;
+      given.changes = src.changes ?? Number.NaN;
+      given.moves = set.moves;
+      given.tuning = src.tuning.revision;
+      given.invZoom = invZoom;
+      // The vertices' reach (the wind's sway) is taken when it grows, or falls to under half, for every group alike: a
+      // sphere kept larger never leaves out a copy, and a sway that breathes does not make a still view pick again.
+      if (!(r <= given.reach && r >= given.reach * 0.5)) given.reach = r;
       const w = src.world.elements;
       const ws = maxScaleOf(w);
       const toDistance = invZoom / src.tuning.bias;
-      const reach = src.vertexReach();
-      const r = reach ?? UNBOUNDED_REACH_M;
       const d = src.density;
       const c = src.cover ?? null;
       const cFull = c?.full ?? d?.from ?? 0;
@@ -1369,12 +1337,8 @@ export class CopyRowsTable {
         x = Math.fround(src.modelReach);
         if (f[at] !== x) { f[at] = x; spans.mark(at); }
         at += 1;
-        // The vertices' reach (the wind's sway) is written when it grows, or falls to under half: a sphere kept larger
-        // never leaves out a copy, and a sway that breathes does not make a still view pick again every frame.
-        if (r > f[at]! || r < f[at]! * 0.5) {
-          x = Math.fround(r);
-          if (f[at] !== x) { f[at] = x; spans.mark(at); }
-        }
+        x = Math.fround(given.reach);
+        if (f[at] !== x) { f[at] = x; spans.mark(at); }
         at += 1;
         x = Math.fround(src.nearReach ?? -1);
         if (f[at] !== x) { f[at] = x; spans.mark(at); }
@@ -1561,6 +1525,77 @@ function takePlaces(host: CopyRowsHost, of: { copies: number; state: number }, c
   }
   host.zeroVisible(of.state, of.state + places);
   return true;
+}
+
+/** `set.world` brought up to its source's world. */
+function followWorld(set: CopySet): void {
+  const e = set.src.world.elements;
+  const w = set.world;
+  let same = true;
+  for (let k = 0; k < 16 && same; k += 1) same = w[k] === e[k];
+  if (same) return;
+  w.set(e);
+  set.moves += 1;
+}
+
+/** A listed set's headers, its level outputs and its blocks' levels in `d`, its headers `headers` in, written where they changed. */
+function writeSelection(set: CopySet, d: Uint32Array, headers: number, spans: WrittenSpans): void {
+  set.dataAt = set.src.changes ?? Number.NaN;
+  const sels = set.selections;
+  let h = headers + set.headAt;
+  let li = h + sels.length * SELECTION_U32;
+  let levels = 0;
+  for (let g = 0; g < sels.length; g += 1) levels += sels[g]!.levels.length;
+  const bi = li + levels;
+  let fi = set.floatAt;
+  const thins = set.src.density !== null;
+  const hasCover = set.src.cover !== undefined && set.src.cover !== null;
+  const byBlock = set.src.blockLevels();
+  const e = set.share;
+  const srcGroups = set.src.groups;
+  for (let g = 0; g < sels.length; g += 1) {
+    const sel = sels[g]!;
+    const selLevels = sel.levels;
+    const flags = (srcGroups[g]?.culls === true ? SELECT_CULLS : 0) | (hasCover ? SELECT_COVER : thins ? SELECT_THINS : 0);
+    let v = set.copies;
+    if (d[h] !== v) { d[h] = v; spans.mark(h); }
+    v = set.src.count;
+    if (d[h + 1] !== v) { d[h + 1] = v; spans.mark(h + 1); }
+    v = set.state + g * set.src.count;
+    if (d[h + 2] !== v) { d[h + 2] = v; spans.mark(h + 2); }
+    v = selLevels.length;
+    if (d[h + 3] !== v) { d[h + 3] = v; spans.mark(h + 3); }
+    if (d[h + 4] !== flags) { d[h + 4] = flags; spans.mark(h + 4); }
+    if (d[h + 5] !== fi) { d[h + 5] = fi; spans.mark(h + 5); }
+    if (d[h + 6] !== li) { d[h + 6] = li; spans.mark(h + 6); }
+    v = sel.ungrouped?.index ?? NO_OUTPUT;
+    if (d[h + 7] !== v) { d[h + 7] = v; spans.mark(h + 7); }
+    v = sel.near?.index ?? NO_OUTPUT;
+    if (d[h + 8] !== v) { d[h + 8] = v; spans.mark(h + 8); }
+    v = byBlock === null ? NO_OUTPUT : bi + g;
+    if (d[h + 9] !== v) { d[h + 9] = v; spans.mark(h + 9); }
+    // Its copies in its share's lists: their spheres and state written again in the share's places, their slots past its range's start.
+    v = e === null ? NO_OUTPUT : e.copies + set.shareAt;
+    if (d[h + 10] !== v) { d[h + 10] = v; spans.mark(h + 10); }
+    v = e === null ? NO_OUTPUT : e.state + g * e.capacity + set.shareAt;
+    if (d[h + 11] !== v) { d[h + 11] = v; spans.mark(h + 11); }
+    v = e === null ? 0 : set.shareAt;
+    if (d[h + 12] !== v) { d[h + 12] = v; spans.mark(h + 12); }
+    for (let k = 0; k < selLevels.length; k += 1) {
+      v = selLevels[k]?.index ?? NO_OUTPUT;
+      if (d[li + k] !== v) { d[li + k] = v; spans.mark(li + k); }
+    }
+    h += SELECTION_U32;
+    li += selLevels.length;
+    fi += SELECTION_F32 + selLevels.length;
+  }
+  // Each block's level, block-major: a selection reads `[its start + block × groups]` (its start: the set's + its group).
+  if (byBlock !== null) {
+    for (let k = 0; k < byBlock.length; k += 1) {
+      const bv = Math.max(0, byBlock[k]!);
+      if (d[bi + k] !== bv) { d[bi + k] = bv; spans.mark(bi + k); }
+    }
+  }
 }
 
 function writeSetCopies(host: CopyRowsHost, set: CopySet, m: Float32Array): boolean {
