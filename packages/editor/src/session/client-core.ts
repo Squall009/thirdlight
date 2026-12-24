@@ -98,7 +98,7 @@ export interface IntegrityEntryView {
 export interface FileCheckView {
   relocated: { assetId: string; from: string | null; to: string }[];
   /** With the file's digest before and after (the Problems log says the same in a line each). */
-  reimported: { assetId: string; file: string; version: number; reason: 'file_changed' | 'converted_again'; oldDigest: string; newDigest: string }[];
+  reimported: { assetId: string; file: string; version: number; reason: 'file_changed' | 'converted_again' | 'settings_changed'; oldDigest: string; newDigest: string }[];
   rebuilt: { assetId: string; file: string }[];
   failed: { assetId: string; file: string | null; code: string; message: string }[];
   sidecarProblems: string[];

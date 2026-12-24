@@ -57,6 +57,26 @@ export type ExtractionCommandResult = { ok: true; revision: number; change: unkn
 
 type Refusal = { ok: false; code: string; message: string };
 
+/** What a model's import converts: its images taken out, its levels generated at these triangle shares (null: none). */
+export interface ModelConversion {
+  readonly extract: boolean;
+  readonly lods: readonly number[] | null;
+}
+
+/**
+ * What a model is converted to when it is imported: as the request asks
+ * (levels at the engine's shares), else as its record has it (`had`; levels
+ * again at the shares of its current version). An older model keeps its
+ * images on a re-import unless the project extracts every model's; a new one
+ * (`had` null) has no levels unless asked.
+ */
+export function modelConversion(asked: { extractTextures?: unknown; generateLods?: unknown }, had: ModelConversion | null, projectSettings: unknown): ModelConversion {
+  return {
+    extract: typeof asked.extractTextures === 'boolean' ? asked.extractTextures : had === null ? EXTRACT_TEXTURES_ON_NEW_IMPORT : had.extract || extractTexturesEverywhere(projectSettings),
+    lods: typeof asked.generateLods === 'boolean' ? (asked.generateLods ? MESH_LOD_RATIOS_DEFAULT : null) : (had?.lods ?? null),
+  };
+}
+
 /** The project content a model's publish is planned by. */
 interface PublishContent {
   assets?: (TextureRecordLike & { displayName?: string; extractTextures?: true; partFor?: string })[];
@@ -85,14 +105,9 @@ function modelPublish(content: PublishContent | null, args: Record<string, unkno
   const isModel = create ? (args['kind'] ?? 'model') === 'model' && record === undefined : record?.kind === 'model';
   if (!isModel) return null;
   const current = record?.versions.find((v) => v.version === record.currentVersion);
-  // An older model keeps its images on a re-import unless the project extracts every model's.
-  const on = typeof args['extractTextures'] === 'boolean' ? args['extractTextures'] : create ? EXTRACT_TEXTURES_ON_NEW_IMPORT : record?.extractTextures === true || extractTexturesEverywhere(content?.settings);
-  // Generated levels: as the args say (at the engine's shares), else a re-import makes them again at the shares its
-  // current version has them; a new model has none unless asked (an absent setting keeps the model as authored).
-  const asked = args['generateLods'];
-  const lods = typeof asked === 'boolean' ? (asked ? MESH_LOD_RATIOS_DEFAULT : null) : create ? null : (current?.convertedFrom?.lods ?? null);
-  // The command layer never sees the setting: what it asks for is in the facts sent on.
-  const { generateLods: _lods, ...sent } = args;
+  const { extract: on, lods } = modelConversion(args, create ? null : { extract: record?.extractTextures === true, lods: current?.convertedFrom?.lods ?? null }, content?.settings);
+  // The command layer never sees the levels' setting: what it asks for is in the facts sent on.
+  const { generateLods: asked, ...sent } = args;
   if (!on && lods === null) return asked === undefined ? null : { input: null, args: sent };
   // A model converted from another format (an FBX) keeps its images and gets no levels: its stored GLB is the converter's.
   if (args['convertedFrom'] !== undefined) {

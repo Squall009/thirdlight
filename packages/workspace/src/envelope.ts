@@ -763,6 +763,8 @@ const V2_CHANGE_TYPES: readonly string[] = [
   'removeAsset',
   // A folder's files imported as assets.
   'importAssets',
+  // Many assets' changed and moved files.
+  'updateAssets',
   // Resource and scene files the file check found.
   'importResources',
   // A staged commit of several script libraries.
@@ -832,6 +834,7 @@ const V2_CHANGE_KEYS: Record<string, readonly string[]> = {
   setTimeline: ['type', 'timelineId', 'previous', 'next'],
   removeAsset: ['type', 'assetId', 'previous'],
   importAssets: ['type', 'folder', 'added', 'removed'],
+  updateAssets: ['type', 'updated', 'replaced', 'added', 'removed', 'refused'],
   importResources: ['type', 'records', 'scenesAdded', 'scenesRemoved'],
   setScriptLibraries: ['type', 'libraries', 'behaviors'],
   setLabels: ['type', 'items'],
@@ -935,6 +938,7 @@ const M2_CHANGE_TYPE_BY_OP: Record<string, string> = {
   deleteBehavior: 'publishBehavior',
   revokeBehaviorTrust: 'acknowledgeBehaviorTrust',
   importAssets: 'importAssets',
+  updateAssets: 'updateAssets',
   importResources: 'importResources',
   createEntities: 'pasteEntities',
   commitScriptLibraryStage: 'setScriptLibraries',

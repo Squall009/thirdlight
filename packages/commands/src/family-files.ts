@@ -13,6 +13,7 @@ import { applyImportAssets, redoImportAssets, undoImportAssets } from './import-
 import { applyImportResources, redoImportResources, undoImportResources } from './import-resources';
 import { applyMoveResources, redoMoveResources, undoMoveResources } from './move-ops';
 import { applyDeleteResources, redoDeleteResources, undoDeleteResources } from './delete-resources';
+import { applyUpdateAssets, redoUpdateAssets, undoUpdateAssets } from './update-assets';
 import { applySetAddress, applySetLabels, loadingItemsExist, redoSetLoading, undoSetLoading } from './loadable-ops';
 import { bumped, finish, sceneIndexOf } from './history-steps';
 import { deepClone } from './ops';
@@ -35,6 +36,8 @@ export const fileFamily = {
     setStartScenes: { apply: (input, args, state) => applySceneIndexOp(input, args, state.sceneEnvironments), records: [['setSceneIndex', 'setSceneIndex']] },
     // A folder's files, prepared by the host, as assets in one transaction.
     importAssets: { apply: (input, args, state) => applyImportAssets(input, args, state.preparedAssetImport), records: [['importAssets', 'importAssets']] },
+    // Changed and moved files of many assets, prepared by the host, in one transaction.
+    updateAssets: { apply: (input, _args, state) => applyUpdateAssets(input, state.preparedAssetUpdate, state.projectErrors), records: [['updateAssets', 'updateAssets']] },
     // Resource and scene files the file check read, into the project in one transaction.
     importResources: { apply: (input, _args, state) => applyImportResources(input, state.preparedResourceImport), records: [['importResources', 'importResources']] },
     // Files and folders moved as the host prepared them, in one transaction (one undo).
@@ -99,6 +102,11 @@ export const fileFamily = {
       if (r === null) return { ok: false, error: historyInvalid(entry.requestId) };
       return finish(state, r.scene, r.content, r.change, entry.requestId);
     },
+    updateAssets: (state, entry, inv) => {
+      const r = undoUpdateAssets(state.scene, contentOf(state.content), inv);
+      if (r === null) return { ok: false, error: historyInvalid(entry.requestId) };
+      return finish(state, r.scene, r.content, r.change, entry.requestId);
+    },
   },
   redo: {
     setSceneIndex: (state, entry, f) => {
@@ -139,6 +147,11 @@ export const fileFamily = {
       const scene = state.scene;
       const content = contentOf(state.content);
       const r = redoImportAssets(scene, content, f);
+      if (r === null) return { ok: false, error: historyInvalid(entry.requestId) };
+      return finish(state, r.scene, r.content, r.change, entry.requestId);
+    },
+    updateAssets: (state, entry, f) => {
+      const r = redoUpdateAssets(state.scene, contentOf(state.content), f);
       if (r === null) return { ok: false, error: historyInvalid(entry.requestId) };
       return finish(state, r.scene, r.content, r.change, entry.requestId);
     },

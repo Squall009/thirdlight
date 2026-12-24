@@ -81,7 +81,7 @@ export class FileStamps {
   private readonly entries = new Map<string, Entry>();
   private loaded = false;
   private dirty = false;
-  /** Files hashed (tests and the bench read it). */
+  /** Files hashed, here or on a thread (tests and the bench read it). */
   hashes = 0;
 
   /** `file`: where the stamps are kept between runs (null: memory only). */
@@ -131,6 +131,14 @@ export class FileStamps {
     this.load();
     this.entries.set(real, { ...stamp, digest, checkedAtMs: atMs });
     this.dirty = true;
+  }
+
+  /** Remember a file a thread hashed (one that several jobs read as it is counts once). */
+  rememberHashed(f: HashedFile): void {
+    this.load();
+    const e = this.entries.get(f.real);
+    if (e === undefined || !sameStamp(e, f.stamp)) this.hashes += 1;
+    this.remember(f.real, f.stamp, f.digest, f.atMs);
   }
 
   /**

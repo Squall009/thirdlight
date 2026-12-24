@@ -691,10 +691,11 @@ export class Projection {
       case 'createPrefab':
       case 'updatePrefab':
       case 'removePrefab':
-      // A deleted asset record, many items deleted at once; a folder's files imported (or, undone, forgotten).
+      // A deleted asset record, many items deleted at once; a folder's files imported (or, undone, forgotten); files imported again.
       case 'removeAsset':
       case 'deleteResources':
       case 'importAssets':
+      case 'updateAssets':
         return true;
       // A declared-property edit converges the projection
       // without a reload — an MCP-origin change is applied exactly like a

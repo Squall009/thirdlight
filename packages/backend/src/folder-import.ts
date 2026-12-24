@@ -8,11 +8,11 @@
  * The command itself is the only write of project state; the files stay where
  * the user put them.
  *
- * After the command, a file already imported is imported again when it
- * changed (its digest against its version's, as the file check does) and
- * skipped when not. What the import skipped, what no importer takes and what
- * an importer refused is reported next to the command's result, never a
- * reason to refuse the rest.
+ * After the command, the files already imported that changed (their digests
+ * against their versions', as the file check does) are imported again, all in
+ * a command of their own, and the others are skipped. What the import skipped,
+ * what no importer takes and what an importer refused is reported next to the
+ * command's result, never a reason to refuse the rest.
  *
  * With `partFor` (a rig), every new model is a part of that rig from its
  * first version, so its skinned meshes get their generated levels at this
@@ -37,7 +37,7 @@ export interface FolderImportReport {
   prepared: number;
   /** Files the catalog already imports, unchanged (not imported again). */
   skipped: { path: string; assetId: string }[];
-  /** Files the catalog already imports that changed: imported again (their assets' new versions), each its own undo step. */
+  /** Files the catalog already imports that changed: imported again (their assets' new versions), all in one undo step of their own. */
   reimported?: { path: string; assetId: string; version: number }[];
   /** Files no importer takes. */
   unsupported: { path: string; reason: string }[];
@@ -192,8 +192,8 @@ export function createFolderImport(deps: FolderImportDeps) {
   }
 
   /**
-   * After the `importAssets` command (its own revision, as sent): the folder's files already imported, each changed
-   * one imported again by the file check's re-import (its own command and undo step), the rest left in `skipped`.
+   * After the `importAssets` command: the folder's files already imported, the changed ones imported again by the
+   * file check's re-import (one command and undo step of their own), the rest left in `skipped`.
    */
   async function reimportKnown(projectId: string, report: FolderImportReport, args: unknown): Promise<void> {
     if (report.skipped.length === 0) return;

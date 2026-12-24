@@ -9,6 +9,7 @@
  */
 import type { WorkspaceService } from '@thirdlight/workspace';
 
+import { IMPORT_CHANGES } from './asset-changes';
 import { audioPlaybackProblems } from './audio-gaps';
 import type { AssetFileCheck } from './asset-files';
 import { createPrefabProblemChecker } from './prefab-problems';
@@ -117,26 +118,11 @@ export interface ProjectChecksDeps {
  * assets a graph samples. A scene edit or any other content edit cannot,
  * and the check reads the whole project.
  */
-const changeReachesMaterials = (change: unknown): boolean => {
-  const type = (change as { type?: unknown } | null)?.type;
-  return (
-    type === 'setMaterial' ||
-    type === 'setMaterials' ||
-    type === 'setGraph' ||
-    type === 'graphEdit' ||
-    type === 'publishAsset' ||
-    type === 'removeAsset' ||
-    type === 'importAssets' ||
-    type === 'importResources' ||
-    type === 'deleteResources' ||
-    type === 'setAssetOptions'
-  );
-};
+const changeReachesMaterials = (change: unknown): boolean => MATERIAL_CHANGES.has((change as { type?: unknown } | null)?.type) || changesAssetRecords(change);
+const MATERIAL_CHANGES: ReadonlySet<unknown> = new Set(['setMaterial', 'setMaterials', 'setGraph', 'graphEdit']);
 /** Whether a change adds, removes, moves or re-imports an asset record (what the missing-file walk reads). */
-const changesAssetRecords = (change: unknown): boolean => {
-  const type = (change as { type?: unknown } | null)?.type;
-  return type === 'publishAsset' || type === 'removeAsset' || type === 'importAssets' || type === 'importResources' || type === 'deleteResources' || type === 'setAssetOptions';
-};
+const changesAssetRecords = (change: unknown): boolean => RECORD_CHANGES.has((change as { type?: unknown } | null)?.type);
+const RECORD_CHANGES: ReadonlySet<unknown> = new Set([...IMPORT_CHANGES, 'removeAsset', 'importResources', 'deleteResources', 'setAssetOptions']);
 
 export function createProjectChecks(deps: ProjectChecksDeps) {
   const { service, recordProblem, logStartup, closed } = deps;

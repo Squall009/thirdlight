@@ -13,21 +13,17 @@ import { ensureModelBricks } from '@thirdlight/exporter';
 import { parseAssetByteParams, sessionError, type SessionError } from '@thirdlight/protocol';
 import { ensurePropStamp, type CommandError, type StampImageDecode, type WorkspaceService } from '@thirdlight/workspace';
 
+import { importedRecords } from './asset-changes';
 import { decodeTextureRgba, KTX2_IMAGE_PIXELS_MAX } from './texture-encode';
 
 /** A model's texture texels for its stamp's alphas, decoded in this thread (the importer's caps bound its images). */
 export const stampImageDecode: StampImageDecode = (bytes) => decodeTextureRgba(bytes, KTX2_IMAGE_PIXELS_MAX);
 
-type RecordLike = { assetId?: unknown; kind?: unknown; currentVersion?: unknown; versions?: readonly { version?: unknown; sourceDigest?: unknown }[] };
-
 /** The model files a change added or re-imported (asset, version, file digest). */
 export function importedModelFiles(change: unknown): { assetId: string; version: number; sourceDigest: string }[] {
-  if (typeof change !== 'object' || change === null) return [];
-  const c = change as { type?: unknown; next?: unknown; added?: unknown };
-  const records = (c.type === 'publishAsset' ? [c.next] : c.type === 'importAssets' && Array.isArray(c.added) ? c.added : []) as RecordLike[];
   const out: { assetId: string; version: number; sourceDigest: string }[] = [];
-  for (const r of records) {
-    if (typeof r !== 'object' || r === null || r.kind !== 'model' || typeof r.assetId !== 'string') continue;
+  for (const r of importedRecords(change)) {
+    if (r.kind !== 'model' || typeof r.assetId !== 'string') continue;
     const v = r.versions?.find((x) => x.version === r.currentVersion);
     if (typeof v?.version === 'number' && typeof v.sourceDigest === 'string') out.push({ assetId: r.assetId, version: v.version, sourceDigest: v.sourceDigest });
   }

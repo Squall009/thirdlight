@@ -14,6 +14,7 @@ import type { WorkspaceService } from '@thirdlight/workspace';
 
 import { createAssetFileCheck, reimportProblemLines } from './asset-files';
 import { createAssetImport } from './asset-import';
+import { createAssetUpdate } from './asset-update';
 import { createAssetWorkers } from './asset-workers';
 import type { BackendConfig } from './config';
 import { ContentRoutes } from './content';
@@ -74,8 +75,7 @@ export function createContentServices(deps: ContentServicesDeps) {
   const assetFiles = createAssetFileCheck({
     service,
     imports,
-    textures,
-    now: nowMs,
+    updates: createAssetUpdate({ service, imports, extraction, now: nowMs }),
     onApplied: (projectId, r) => deps.onApplied(projectId, r.requestId, r.revision, { kind: 'admin', clientId: 'file-check' }, r.change, (r as { sceneId?: string }).sceneId),
     onChecked: deps.onChecked,
     onReimported: (projectId, reimported) => {

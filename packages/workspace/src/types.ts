@@ -14,7 +14,7 @@
  *   `acceptExternalState`, `discardExternalState`).
  */
 
-import type { FolderImportScan, PreparedImportFile } from './folder-import';
+import type { FolderImportScan, PreparedImportFile, PreparedUpdateFiles } from './folder-import';
 import type {
   CommandError,
   HistoryDepths,
@@ -494,6 +494,8 @@ export interface WorkspaceService {
   scanAssetFolder(projectId: string, folder: string): { ok: true; scan: FolderImportScan } | { ok: false; error: CommandError };
   /** Keep a folder's inspected files for the next `importAssets` of that folder (the command reads only these). */
   prepareAssetImport(projectId: string, folder: string, files: readonly PreparedImportFile[]): { ok: true } | { ok: false; error: CommandError };
+  /** Keep assets' prepared changed and moved files for the next `updateAssets` (the command reads only these). */
+  prepareAssetUpdate(projectId: string, files: PreparedUpdateFiles): { ok: true } | { ok: false; error: CommandError };
   /** Write one uploaded file into a folder of the game folder (never over another file). */
   writeUploadedFile(projectId: string, path: string, bytes: Uint8Array): { ok: true; written: boolean } | { ok: false; error: CommandError };
   /**

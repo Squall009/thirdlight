@@ -14,7 +14,7 @@ import { composeV4, INSTANCE_FLOATS, keptPartIds, prefabStageRootOf, RESOURCE_CR
 import type { RetryRecord } from './envelope';
 import { readBlob, readSourceBlob, verifyConvertedOriginal, verifyImported, verifyReferencedBlob } from './content-store';
 import { checkAssetFolder, planPlacement, syncAssetFiles, type ConvertedLike } from './asset-files';
-import { mintImportItems } from './folder-import';
+import { mintImportItems, mintUpdateItems } from './folder-import';
 import { applyFileMoves, checkReplayedMoves, movedFileKeys, prepareFileMoves } from './file-moves';
 import { applyFolderDeletes, prepareFileDeletes, usesUnchecked } from './file-deletes';
 import { contentCtx } from './service-content';
@@ -59,7 +59,9 @@ function publishedBlobRefs(
     return [{ digest: src.sourceDigest, byteLength: src.sourceByteLength }];
   }
   if (result.op === 'undo' || result.op === 'redo') return [];
-  const records = ch.type === 'publishAsset' ? (ch.next === null ? [] : [ch.next]) : ch.type === 'importAssets' ? ch.added : [];
+  // Of an update's records the ones published by it: a record that only names its moved file has the version it had.
+  const updated = ch.type === 'updateAssets' ? ch.updated.filter((r) => r.versions.at(-1)?.publishedRevision === result.revision) : [];
+  const records = ch.type === 'publishAsset' ? (ch.next === null ? [] : [ch.next]) : ch.type === 'importAssets' ? ch.added : ch.type === 'updateAssets' ? [...updated, ...ch.added] : [];
   const out: { digest: string; byteLength: number; sourcePath?: string; convertedFrom?: ConvertedLike }[] = [];
   for (const record of records) {
     const last = record.versions[record.versions.length - 1];
@@ -221,6 +223,17 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
     const files = s.preparedImports?.get(args['folder']);
     s.preparedImports?.delete(args['folder']);
     if (files !== undefined) commandState.preparedAssetImport = { folder: args['folder'], items: mintImportItems(state.content, files) };
+  }
+  // An update reads the changed and moved files the backend prepared for it (once).
+  if (op === 'updateAssets') {
+    const files = s.preparedUpdate;
+    s.preparedUpdate = undefined;
+    if (files !== undefined) commandState.preparedAssetUpdate = mintUpdateItems(state.content, files);
+    commandState.projectErrors = (content) => {
+      const errors: ModelErrorV3[] = [];
+      composeV4([...state.scenes.values()], catalogV4Of(content), errors, state.revision + 1);
+      return errors;
+    };
   }
   // A move names items and folders; the files they are and where they go are found here.
   if (FILE_MOVE_OPS.includes(op)) {

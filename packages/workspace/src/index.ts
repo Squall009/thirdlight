@@ -19,9 +19,11 @@ export { ERROR_CODES } from './errors';
 // commands' MutationResult/CommandError and the model's document types.
 // (commands' own `QueryResult` is intentionally NOT re-exported — the
 // workspace's own `QueryResult` owns that name on this surface.)
-export type { CommandError, MutationResult, MutationSuccess } from '@thirdlight/commands';
+export type { CommandError, MutationResult, MutationSuccess, UpdateAssetsChange } from '@thirdlight/commands';
 // The bone check of a part against its rig, for the backend's folder import (it imports no command code itself).
 export { partBonesRefusal } from '@thirdlight/commands';
+// The args of an `updateAssets`: the backend imports the files they name before the command runs.
+export { validateUpdateAssetsArgs } from '@thirdlight/commands';
 export type { WriteOps } from './write';
 export { defaultOps as defaultWriteOps, writeAtomic, type WriteAtomicOptions, type WriteOutcome } from './write';
 export type { EntityV3, SceneV4, Manifest, ModelError } from '@thirdlight/project-model';
@@ -88,7 +90,7 @@ export type { ImportPlace } from './import-files';
 export type { WatchedAssetsStats } from './watched-assets';
 export { BlobChangedError, type BlobFile, type LocateBlobResult, type OpenBlobResult, type OpenedBlob } from './blob-files';
 export { MIP_PARTS_IMPORTER, MIP_PARTS_VERSION, type MipPartFile } from './mip-parts';
-export { assetNameOfFile, importKindOf, type FolderImportFile, type FolderImportScan, type ImportKind, type PreparedImportFile } from './folder-import';
+export { assetNameOfFile, importKindOf, type FolderImportFile, type FolderImportScan, type ImportKind, type PreparedImportFile, type PreparedUpdateFile, type PreparedUpdateFiles } from './folder-import';
 // Project resources as files (prefabs, materials, … one file each in the game folder) and the content file's format.
 export { RESOURCE_FORMAT, RESOURCE_KINDS, defaultResourcePath, resourceFileBytes, resourceKindOfName, SCENE_SUFFIX, type ResourceKind } from './resource-files';
 export { CONTENT_STORAGE_VERSION } from './store-v4';

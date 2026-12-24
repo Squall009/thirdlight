@@ -52,7 +52,7 @@ import {
   resolveProjectFile,
   resolveStage,
   stageContent,
-  fileDigest,
+  committedDigest,
   type BlobPublishRequest,
   type BlobPublishResult,
   type BlobReadRequest,
@@ -74,7 +74,7 @@ import {
 } from './content-store';
 import { contentPublishFailed, pathRejected, projectNotFound, projectUnavailable } from './errors';
 import { locateMipParts, type MipPartFile } from './mip-parts';
-import { scanAssetFolder, writeImportFolder, writeUploadedFile, type FolderImportScan, type PreparedImportFile } from './folder-import';
+import { scanAssetFolder, writeImportFolder, writeUploadedFile, type FolderImportScan, type PreparedImportFile, type PreparedUpdateFiles } from './folder-import';
 import { deepFreezeExceptViews } from '@thirdlight/shared';
 import { sha256HexNative } from './digest';
 import { rememberPublishedStage } from './behavior';
@@ -356,15 +356,15 @@ export function contentOps(core: Core) {
   function rememberHashedFiles(projectId: string, files: readonly HashedFile[]): void {
     withOpenSession(projectId, (s) => {
       const stamps = stampsOfSession(s);
-      for (const f of files) stamps.remember(f.real, f.stamp, f.digest, f.atMs);
+      for (const f of files) stamps.rememberHashed(f);
     }, () => undefined);
   }
 
-  /** What a game-folder file holds now (null: no file there, or one that cannot be read). */
+  /** What a game-folder file holds now (null: no file there, or one that cannot be read); one an import has just read is not read again. */
   function gameFileDigest(projectId: string, path: string): string | null {
     return withOpenSession<string | null>(projectId, (s) => {
       const r = resolveProjectFile(contentCtx(s), path);
-      return r.ok ? fileDigest(contentCtx(s), r.real) : null;
+      return r.ok ? committedDigest(contentCtx(s), r.real) : null;
     }, () => null);
   }
 
@@ -399,6 +399,18 @@ export function contentOps(core: Core) {
       (s) => {
         s.preparedImports ??= new Map();
         s.preparedImports.set(folder, [...files]);
+        return { ok: true };
+      },
+      (error) => ({ ok: false, error }),
+    );
+  }
+
+  /** Keep assets' prepared files for the `updateAssets` run next (the latest preparation wins). */
+  function prepareAssetUpdate(projectId: string, files: PreparedUpdateFiles): { ok: true } | { ok: false; error: CommandError } {
+    return withOpenSession<{ ok: true } | { ok: false; error: CommandError }>(
+      projectId,
+      (s) => {
+        s.preparedUpdate = files;
         return { ok: true };
       },
       (error) => ({ ok: false, error }),
@@ -519,6 +531,7 @@ export function contentOps(core: Core) {
     writeAssetFolder,
     scanAssetFolder: scanFolder,
     prepareAssetImport,
+    prepareAssetUpdate,
     takeUpgradeNotes,
     takeOpenProblems,
     writeUploadedFile: (projectId: string, path: string, bytes: Uint8Array) => run(projectId, (s) => writeUploadedFile(core, contentCtx(s), path, bytes)),

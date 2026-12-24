@@ -17,10 +17,11 @@ import type { MaterialDef, VoxelKit, VoxelKitMesh } from '@thirdlight/project-mo
 import { KIT_MATERIAL_TEXTURE_SLOTS, kitCheckMaterials, namedVoxelIds, voxelKitMeshFacts, voxelKitMeshKey, worldVoxelKitCheck, type VoxelKitCheckReport, type VoxelKitCheckRow, type VoxelKitMeshFacts } from '@thirdlight/project-model/voxel-kit-check';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
+import { IMPORT_CHANGES } from './asset-changes';
 import { sourceFormat } from './image-decode';
 
 /** The change types that can change a voxel kit's answer. */
-const RELEVANT = new Set(['setVoxelKit', 'deleteVoxelKit', 'publishAsset', 'removeAsset', 'importAssets', 'importResources', 'setAssetOptions', 'setMaterial', 'deleteMaterial', 'deleteResources']);
+const RELEVANT = new Set([...IMPORT_CHANGES, 'setVoxelKit', 'deleteVoxelKit', 'removeAsset', 'importResources', 'setAssetOptions', 'setMaterial', 'deleteMaterial', 'deleteResources']);
 const MIMES = new Set<string>(['image/png', 'image/jpeg', 'image/webp', 'image/ktx2']);
 /** The problems log code of a voxel kit's check lines. */
 export const VOXEL_KIT_CHECK_CODE = 'voxel_kit_check';

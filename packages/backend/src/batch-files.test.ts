@@ -8,15 +8,19 @@
  *   brings every byte back;
  * - a command may name more items than the bound of other requests holds;
  * - a file saved while its folder is imported is reported and left for the
- *   next import, and every other file comes in.
+ *   next import, and every other file comes in;
+ * - files changed and moved outside come in with one command, but for the one
+ *   that is no picture any more, and so does an import setting for many
+ *   assets, but for the picture an interface draws.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { pngBytes } from '@thirdlight/shared';
 
+import type { AssetFileCheckReport, AssetUpdateReport } from './asset-files';
 import { createAssetImport } from './asset-import';
 import { createAssetWorkers } from './asset-workers';
 import { createFolderImport } from './folder-import';
@@ -43,7 +47,13 @@ describe('many files in one command over HTTP', () => {
   };
   const command = async (op: string, args: Record<string, unknown>) => {
     const r = await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body: { op, projectId: PID, expectedRevision: revision(), requestId: mkRequestId(), origin: { kind: 'mcp', clientId: 'batch-files-test' }, args }, token: tb.adminToken, origin: null });
-    return { status: r.status, json: r.json as { ok: boolean; revision: number; change: Record<string, unknown>; error?: { code: string; message: string } } };
+    return { status: r.status, json: r.json as { ok: boolean; revision: number; change: Record<string, unknown>; assetUpdate?: AssetUpdateReport; error?: { code: string; message: string } } };
+  };
+  const checkFiles = async (): Promise<AssetFileCheckReport> => ((await api(`${tb.authUrl}/api/v1/projects/${PID}/content/files/check`, { body: {}, token: tb.adminToken, origin: null })).json as { check: AssetFileCheckReport }).check;
+  type AssetRecordLike = { assetId: string; currentVersion: number; versions: { sourceDigest: string; sourcePath?: string; convertedFrom?: { sourcePath: string; encoding: string } }[] };
+  const records = (): Map<string, AssetRecordLike> => {
+    const r = tb.backend._test.service.readCapturedV3(PID);
+    return new Map((r.ok ? (r.read.content as unknown as { assets: AssetRecordLike[] }).assets : []).map((a) => [a.assetId, a]));
   };
   /** Every file of the pile by name, with its bytes as text. */
   const pile = (): Map<string, string> => new Map((existsSync(join(dir(), 'assets', 'pile')) ? readdirSync(join(dir(), 'assets', 'pile')) : []).map((f) => [f, readFileSync(join(dir(), 'assets', 'pile', f), 'base64')]));
@@ -122,5 +132,59 @@ describe('many files in one command over HTTP', () => {
     // The next import of the folder takes the saved file.
     const next = await command('importAssets', { folder: 'assets/late' });
     expect((next.json.change as { added: { assetId: string }[] }).added.map((a) => a.assetId)).toEqual(['l-2']);
+  });
+
+  it('files changed and moved outside come in with one command, one bad file aside; one undo puts every record back', async () => {
+    const at = (name: string): string => join(dir(), 'assets', 'pile', name);
+    await checkFiles();
+    const [before, start] = [records(), revision()];
+    // Thirty pictures drawn again, ten moved with their sidecars (one of them drawn again too), one no picture any more.
+    for (let i = 0; i < 30; i++) writeFileSync(at(`t-${i}.png`), png(3000 + i));
+    mkdirSync(join(dir(), 'assets', 'moved'));
+    for (let i = 30; i < 40; i++) for (const name of [`t-${i}.png`, `t-${i}.png.tlasset`]) renameSync(at(name), join(dir(), 'assets', 'moved', name));
+    writeFileSync(join(dir(), 'assets', 'moved', 't-39.png'), png(3039));
+    writeFileSync(at('t-50.png'), 'a note, not a picture');
+    const report = await checkFiles();
+    expect(revision()).toBe(start + 1);
+    const names = (from: number, to: number): string[] => Array.from({ length: to - from }, (_, i) => `t-${from + i}`).sort();
+    expect(report.reimported.map((r) => r.assetId).sort()).toEqual([...names(0, 30), 't-39'].sort());
+    expect(report.relocated.map((r) => r.assetId).sort()).toEqual(names(30, 40));
+    expect(report.failed.map((f) => [f.assetId, f.code])).toEqual([['t-50', 'import_rejected']]);
+    const after = records();
+    expect([after.get('t-7')!.currentVersion, after.get('t-39')!.currentVersion, after.get('t-39')!.versions[0]!.sourcePath]).toEqual([2, 2, 'assets/moved/t-39.png']);
+    expect([after.get('t-31')!.currentVersion, after.get('t-31')!.versions[0]!.sourcePath]).toEqual([1, 'assets/moved/t-31.png']);
+    expect(after.get('t-50')).toEqual(before.get('t-50'));
+
+    expect((await command('undo', {})).json.error).toBeUndefined();
+    expect(records()).toEqual(before);
+    expect((await command('redo', {})).json.error).toBeUndefined();
+    expect(records()).toEqual(after);
+    // Nothing is left to take in but the bad file.
+    const again = await checkFiles();
+    expect([again.reimported, again.relocated, again.failed.map((f) => f.assetId)]).toEqual([[], [], ['t-50']]);
+    writeFileSync(at('t-50.png'), png(50));
+  });
+
+  it('an import setting for many assets is one command; what it does not suit stays as it was and is named', async () => {
+    expect((await command('setUiDocument', { document: { uiDocumentId: 'hud', name: 'HUD', root: { type: 'image', image: 't-60' } } })).json.error).toBeUndefined();
+    const start = revision();
+    const r = await command('updateAssets', { assetIds: ['t-60', 't-61', 't-62', 'crate', 'nobody'], ktx2: 'color' });
+    expect(r.json.error).toBeUndefined();
+    expect(r.json.revision).toBe(start + 1);
+    const report = r.json.assetUpdate!;
+    expect(report.reimported.map((x) => [x.assetId, x.reason, x.version])).toEqual([['t-61', 'settings_changed', 2], ['t-62', 'settings_changed', 2]]);
+    expect(report.failed.map((f) => [f.assetId, f.code])).toEqual([['t-60', 'field_value'], ['nobody', 'asset_not_found']]);
+    // A model has no picture encoding of its own.
+    expect(report.unchanged).toBe(1);
+    expect(records().get('t-61')!.versions[0]!.convertedFrom).toMatchObject({ sourcePath: 'assets/pile/t-61.png', encoding: 'color' });
+    // Asked again, nothing is left to do; back to the pictures as they are, the undo of the one brings the other back.
+    const none = await command('updateAssets', { assetIds: ['t-61', 't-62'], ktx2: 'color' });
+    expect([none.status, none.json.error?.code, none.json.assetUpdate?.unchanged]).toEqual([400, 'no_change', 2]);
+    const plain = await command('updateAssets', { assetIds: ['t-61', 't-62'], ktx2: 'none' });
+    expect((plain.json.change as { updated: AssetRecordLike[] }).updated.map((a) => [a.assetId, a.versions[0]!.convertedFrom])).toEqual([['t-61', undefined], ['t-62', undefined]]);
+    expect((await command('undo', {})).json.error).toBeUndefined();
+    expect(records().get('t-62')!.versions[0]!.convertedFrom?.encoding).toBe('color');
+    // A setting without assets is never the whole project's.
+    expect((await command('updateAssets', { ktx2: 'color' })).json.error?.code).toBe('field_missing');
   });
 });

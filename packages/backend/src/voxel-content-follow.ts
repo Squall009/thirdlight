@@ -7,8 +7,9 @@
 import type { VoxelWorlds } from '@thirdlight/workspace';
 
 export function followVoxelContent(voxelWorlds: Pick<VoxelWorlds, 'scenesChanged' | 'layers'>, projectId: string, change: unknown, log: (line: string) => void): void {
-  if (JSON.stringify(change ?? null).includes('voxelWorld')) voxelWorlds.scenesChanged(projectId);
   const c = change as { type?: unknown; biomeId?: unknown } | null;
+  // These hold asset records only, thousands of them: no world is named there.
+  if (c?.type !== 'importAssets' && c?.type !== 'updateAssets' && JSON.stringify(change ?? null).includes('voxelWorld')) voxelWorlds.scenesChanged(projectId);
   if (c?.type !== 'setBiome' || typeof c.biomeId !== 'string') return;
   void voxelWorlds.layers.biomesChanged(projectId, [c.biomeId]).catch((e: unknown) => log(`biome layers after a biome change: ${e instanceof Error ? e.message : String(e)}`));
 }

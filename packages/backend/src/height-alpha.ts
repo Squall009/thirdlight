@@ -34,6 +34,7 @@ import { heightSlotKeys, isTextureSlots } from '@thirdlight/project-model/textur
 import { sessionError, type SessionError } from '@thirdlight/protocol';
 import type { ImportKey, WorkspaceService } from '@thirdlight/workspace';
 
+import { IMPORT_CHANGES } from './asset-changes';
 import { FLAT_ALPHA_SPREAD, heightAlphaOf, type HeightAlpha } from './height-pixels';
 import { readKtx2 } from './ktx2-container';
 import { KTX2_IMAGE_PIXELS_MAX, type TextureEncoder } from './texture-encode';
@@ -195,7 +196,7 @@ export function heightProblemLine(textureId: string, uses: readonly HeightSlotUs
 }
 
 /** The change types that can put a texture into a height slot or change one there. */
-const RELEVANT = new Set(['setMaterial', 'setMaterials', 'publishAsset', 'importAssets', 'importResources', 'setAssetOptions', 'deleteResources']);
+const RELEVANT = new Set([...IMPORT_CHANGES, 'setMaterial', 'setMaterials', 'importResources', 'setAssetOptions', 'deleteResources']);
 /** How long after the last relevant change the check runs (a burst of slot edits settles first). */
 const SETTLE_MS = 250;
 

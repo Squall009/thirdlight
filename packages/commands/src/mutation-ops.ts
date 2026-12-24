@@ -121,6 +121,7 @@ export const V3_MUTATION_OPS = [
   'updatePrefab',
   // A folder's files as assets
   'importAssets',
+  'updateAssets',
   // Resource and scene files the file check found
   'importResources',
   // Bulk creation

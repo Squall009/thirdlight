@@ -820,6 +820,16 @@ function assetChangesOf(change: ChangeData, before: ContentCatalogV4 | null, aft
     };
     return [...named(change.removed, before).map((r) => ({ previous: r, next: null, removed: true })), ...named(change.restored, after).map((r) => ({ previous: null, next: r, removed: false }))];
   }
+  // An update of many assets: each against its record before, its added textures' files left where they are by an undo.
+  if (change.type === 'updateAssets') {
+    const ids = new Set([...change.updated.map((r) => r.assetId), ...change.removed]);
+    const was = new Map(((before?.assets ?? []) as unknown as RecordLike[]).filter((a) => ids.has(a.assetId)).map((a) => [a.assetId, a]));
+    return [
+      ...change.updated.map((r) => ({ previous: was.get(r.assetId) ?? null, next: r as unknown as RecordLike, removed: false })),
+      ...change.added.map((r) => ({ previous: null, next: r as unknown as RecordLike, removed: false })),
+      ...change.removed.map((id) => ({ previous: was.get(id) ?? null, next: null, removed: false })),
+    ];
+  }
   const c = change as unknown as { type: string; previous?: RecordLike | null; next?: RecordLike | null; added?: RecordLike[]; removed?: RecordLike[] };
   if (c.type === 'publishAsset' || c.type === 'setAssetOptions') return [{ previous: c.previous ?? null, next: c.next ?? null, removed: false }];
   if (c.type === 'removeAsset') return [{ previous: c.previous ?? null, next: null, removed: true }];

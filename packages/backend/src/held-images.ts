@@ -6,8 +6,8 @@
  * carries it; extracted, it is one compressed KTX2 texture asset the models
  * share and the texture budget streams. With the setting on, the backend
  * extracts each such model where its GLB file is (the same step as a changed
- * file's re-import: one `publishAsset` each, so it is on the change feed and
- * can be undone), once per file version, and Problems lists the models left
+ * file's re-import: all of them in one `updateAssets`, on the change feed and
+ * undone in one step), once per file version, and Problems lists the models left
  * and why: no file in the game folder, converted from another format, or the
  * extraction's own reason.
  *
@@ -18,8 +18,10 @@
 import { extractTexturesEverywhere } from '@thirdlight/project-model/limits';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
+import { IMPORT_CHANGES } from './asset-changes';
+
 /** The change types that can change which models hold images or whether they should not. */
-const RELEVANT = new Set(['setSettings', 'publishAsset', 'importAssets', 'removeAsset', 'setAssetOptions', 'deleteResources']);
+const RELEVANT = new Set([...IMPORT_CHANGES, 'setSettings', 'removeAsset', 'setAssetOptions', 'deleteResources']);
 
 /** Models named in one Problem line (the count says how many). */
 const NAMED_PER_LINE = 6;

@@ -403,16 +403,21 @@ export class StructureCommands {
   }
 
   /**
-   * A model re-imported (a `publishAsset` change of a model's record, by any path: the Inspector, a files check, MCP):
-   * the prop overlays written again from the records, the records before it being the records now with the model's
-   * record as the change found it. An undo or redo that came through {@link step} wrote them already: nothing differs.
+   * Models re-imported (a `publishAsset` or `updateAssets` change of their records, by any path: the Inspector, a files
+   * check, MCP): the prop overlays written again from the records, the records before it being the records now with the
+   * models as the change found them. An undo or redo that came through {@link step} wrote them already: nothing differs.
    */
   async assetChanged(projectId: string, change: unknown): Promise<VoxelCommandApplied[]> {
-    const c = change as { type?: unknown; assetId?: unknown; previous?: { kind?: unknown } | null; next?: { kind?: unknown } | null } | null;
-    if (this.props === null || c?.type !== 'publishAsset' || typeof c.assetId !== 'string' || c.previous?.kind !== 'model') return [];
+    if (this.props === null) return [];
+    const c = change as { type?: unknown; assetId?: unknown; previous?: { kind?: unknown } | null; replaced?: { assetId: string; version: number; sourceDigest: string }[] } | null;
+    const was = new Map<unknown, (now: object) => unknown>();
+    if (c?.type === 'publishAsset' && c.previous?.kind === 'model') was.set(c.assetId, () => c.previous);
+    // Of a version the overlays read only which file it was.
+    if (c?.type === 'updateAssets') for (const { assetId, version, sourceDigest } of c.replaced ?? []) was.set(assetId, (now) => ({ ...now, currentVersion: version, versions: [{ version, sourceDigest }] }));
+    if (was.size === 0) return [];
     const now = this.records(projectId);
     if (now === null || !scenesHoldStampedObjects(now.scenes)) return [];
-    const assets = ((now.content as { assets?: unknown[] } | null)?.assets ?? []).map((a) => ((a as { assetId?: unknown }).assetId === c.assetId ? c.previous : a));
+    const assets = ((now.content as { assets?: { assetId?: unknown }[] } | null)?.assets ?? []).map((a) => was.get(a.assetId)?.(a) ?? a);
     const before = { scenes: now.scenes, content: { ...(now.content as Record<string, unknown>), assets } };
     return (await this.writeProps(projectId, before))?.voxels ?? [];
   }
