@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to setAnimator)
+# Command op arguments (acknowledgeBehaviorTrust to setAddress)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -391,6 +391,21 @@ Arguments (`args`):
 
 ```ts
 { prefabId: string }
+```
+
+<a id="op-deleteResources"></a>
+## deleteResources
+
+Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
+
+Arguments (`args`):
+
+```ts
+/** `deleteResources` args: the items, and the folders with everything the project holds in them. */
+interface DeleteResourcesArgs {
+  items?: MoveItemRef[];
+  folders?: string[];
+}
 ```
 
 <a id="op-deleteScene"></a>
@@ -986,16 +1001,3 @@ interface SetAddressArgs {
   address: string | null;
 }
 ```
-
-<a id="op-setAnimator"></a>
-## setAnimator
-
-Writes: [`content.animators`](content-blocks-animators.md#content-animators).
-
-Arguments (`args`):
-
-```ts
-{ controller: AnimatorController }
-```
-
-Types: [`AnimatorController`](types-a-f.md#type-animator-controller).

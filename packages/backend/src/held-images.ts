@@ -19,7 +19,7 @@ import { extractTexturesEverywhere } from '@thirdlight/project-model/limits';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
 /** The change types that can change which models hold images or whether they should not. */
-const RELEVANT = new Set(['setSettings', 'publishAsset', 'importAssets', 'removeAsset', 'setAssetOptions']);
+const RELEVANT = new Set(['setSettings', 'publishAsset', 'importAssets', 'removeAsset', 'setAssetOptions', 'deleteResources']);
 
 /** Models named in one Problem line (the count says how many). */
 const NAMED_PER_LINE = 6;

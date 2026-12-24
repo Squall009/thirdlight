@@ -28,7 +28,7 @@ export interface VoxelSetProblemChecker {
 }
 
 /** Changes that can bind or unbind a voxel set (a material's), and those that can change a bound texture (an asset's). */
-const MATERIAL_CHANGES = new Set(['setMaterial', 'setMaterials', 'deleteMaterial']);
+const MATERIAL_CHANGES = new Set(['setMaterial', 'setMaterials', 'deleteMaterial', 'deleteResources']);
 const ASSET_CHANGES = new Set(['publishAsset', 'removeAsset', 'importAssets', 'importResources', 'setAssetOptions']);
 
 export function createVoxelSetProblemChecker(deps: {

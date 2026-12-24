@@ -4,6 +4,7 @@ import type { TextureExtraction, TextureExtractionReport } from './model-texture
 import type { HeadlessEditors } from './headless';
 import { randomBytes } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse } from 'node:http';
+import { MAX_SELECTION_REQUEST_BYTES } from '@thirdlight/project-model/limits';
 import { parseCommandEnvelope, parseEstablishRequest, parseStrictJsonBytes, sessionError, statusFor, isMutationOp, isStructureOp, isVoxelWorldOp, withBoundedAssembled, type SessionError } from '@thirdlight/protocol';
 import { VOXEL_QUERY_OP, type CommandError, type MutationResult, type QueryResult, type StructureCommandOutcome, type StructureCommands, type UndoTimeline, type VoxelCommandApplied, type WorkspaceService } from '@thirdlight/workspace';
 import { SessionRegistry, type SessionRecord } from './sessions';
@@ -22,7 +23,7 @@ export interface SessionRoutesContext {
   readonly bearerToken: (req: IncomingMessage) => string | null;
   readonly tokenScope: (token: string | null, req?: IncomingMessage) => string | null;
   readonly requireAuth: (req: IncomingMessage, projectId: string, adminOnly: boolean) => SessionError | null;
-  readonly readBody: (req: IncomingMessage) => Promise<{ ok: true; bytes: Uint8Array; } | { ok: false; error: SessionError; }>;
+  readonly readBody: (req: IncomingMessage, max?: number) => Promise<{ ok: true; bytes: Uint8Array; } | { ok: false; error: SessionError; }>;
   readonly fullState: (projectId: string) => { ok: true; revision: number; manifest: Record<string, unknown>; scene: Record<string, unknown>; history: Record<string, unknown>; workspace: Record<string, unknown>; content?: Record<string, unknown>; } | { ok: false; error: SessionError; status: number; };
   readonly workspaceError: (e: CommandError) => SessionError;
   readonly sessionView: (s: SessionRecord) => SessionView;
@@ -167,7 +168,7 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
       sendError(res, authError);
       return;
     }
-    const body = await readBody(req);
+    const body = await readBody(req, MAX_SELECTION_REQUEST_BYTES);
     if (!body.ok) {
       sendError(res, body.error);
       return;

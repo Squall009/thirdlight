@@ -4,10 +4,11 @@
  * folder's real folders, read a level at a time as they are opened and again
  * when the project changes. A folder is chosen with a click, opened with its
  * arrow, and is a drop target: items and folders dropped on it move into it.
+ * Delete, or a right-click, on a folder is about that folder.
  *
  * Browser-only (React).
  */
-import { useEffect, useState, type DragEvent, type JSX } from 'react';
+import { useEffect, useState, type DragEvent, type JSX, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 
 import type { FolderView } from '../../session/catalog';
 import { folderTrail } from '../../session/project-items';
@@ -23,6 +24,10 @@ interface Props {
   onDragOver: (ev: DragEvent<HTMLElement>, folder: string) => void;
   onDragLeave: () => void;
   onDrop: (ev: DragEvent<HTMLElement>, folder: string) => void;
+  /** Delete pressed on a folder (never the game folder itself). */
+  onDelete: (folder: string) => void;
+  /** A right-click on a folder (never the game folder itself). */
+  onMenu: (folder: string, at: { x: number; y: number }) => void;
 }
 
 /** The subfolders of the folders asked for, read again when the project changes. */
@@ -88,8 +93,24 @@ export function FolderTree(p: Props): JSX.Element {
     );
   };
 
+  const folderAt = (ev: { target: EventTarget }): string => (ev.target as HTMLElement).closest('[data-tree-folder]')?.getAttribute('data-tree-folder') ?? '';
+  const onKeyDown = (ev: KeyboardEvent<HTMLElement>): void => {
+    if (ev.key !== 'Delete' && ev.key !== 'Backspace') return;
+    // Never the scene's delete: the folder has the focus.
+    ev.preventDefault();
+    ev.stopPropagation();
+    const folder = folderAt(ev);
+    if (folder !== '') p.onDelete(folder);
+  };
+  const onContextMenu = (ev: ReactMouseEvent<HTMLElement>): void => {
+    const folder = folderAt(ev);
+    if (folder === '') return;
+    ev.preventDefault();
+    p.onMenu(folder, { x: ev.clientX, y: ev.clientY });
+  };
+
   return (
-    <ul className="tl-project__tree" role="tree" aria-label="project folders">
+    <ul className="tl-project__tree" role="tree" aria-label="project folders" onKeyDown={onKeyDown} onContextMenu={onContextMenu}>
       <li role="treeitem" aria-selected={p.folder === null}>
         <div className={`tl-project__node${p.folder === null ? ' is-selected' : ''}`} style={{ paddingLeft: 4 }}>
           <span className="tl-project__twist" />

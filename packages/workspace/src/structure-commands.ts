@@ -64,7 +64,7 @@ import type { FarCacheJobs } from './voxel-far-jobs';
 import type { StampImageDecode } from './prop-stamps';
 
 /** The ops that can change what a voxel material grows: its dressing, or a dressing's species. */
-const DRESSING_OPS: ReadonlySet<string> = new Set(['setDressing', 'deleteDressing', 'setMaterial', 'deleteMaterial']);
+const DRESSING_OPS: ReadonlySet<string> = new Set(['setDressing', 'deleteDressing', 'setMaterial', 'deleteMaterial', 'deleteResources']);
 
 /** The ops whose arguments can bring a structure into a scene. */
 const BRINGING_OPS: ReadonlySet<string> = new Set(['createEntity', 'createEntities', 'pasteEntities', 'setComponent']);

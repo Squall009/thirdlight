@@ -26,10 +26,10 @@ What the engine offers, generated from its source: the objects, components and c
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to setAnimator)](ops-detail-a-s.md) | 70 sections |
-| [Command op arguments (setAssetOptions to writeKitTestScene)](ops-detail-s-w.md) | 44 sections |
-| [Types (AcknowledgeBehaviorTrustArgs to FluidGroup)](types-a-f.md) | 96 sections |
-| [Types (FogConfig to PrefabPartRemoval)](types-f-p.md) | 100 sections |
+| [Command op arguments (acknowledgeBehaviorTrust to setAddress)](ops-detail-a-s.md) | 70 sections |
+| [Command op arguments (setAnimator to writeKitTestScene)](ops-detail-s-w.md) | 45 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to FluidField)](types-a-f.md) | 96 sections |
+| [Types (FluidGroup to PrefabPartRemoval)](types-f-p.md) | 101 sections |
 | [Types (ProbeBake to UiEasing)](types-p-u.md) | 83 sections |
 | [Types (UiEngineAction to WindOctave)](types-u-w.md) | 44 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |

@@ -452,7 +452,7 @@ export function useEditorModel() {
     workspaceDispatch,
     inspect,
     openDocument,
-    onDeleted: (item) => setInspectedItem((cur) => (cur !== null && cur.kind === item.kind && cur.id === item.id ? null : cur)),
+    onDeleted: (isGone) => setInspectedItem((cur) => (cur !== null && isGone(cur) ? null : cur)),
     chosenModel: () => {
       const id = assets.selectedAssetIdRef.current;
       return id !== null && clientRef.current?.content.getAsset(id)?.kind === 'model' ? id : null;

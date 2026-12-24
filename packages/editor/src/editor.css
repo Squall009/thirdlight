@@ -1192,6 +1192,13 @@ canvas.tl-viewport[data-lent="look"] { pointer-events: none; }
 .tl-project__size { width: 90px; }
 .tl-project__count, .tl-project__where { font-size: 11px; color: var(--muted); }
 .tl-project__naming { display: inline-flex; gap: 4px; }
+.tl-project__delete { flex: none; padding: 4px 6px; border-bottom: 1px solid var(--line); background: var(--warn-bg); font-size: 12px; }
+.tl-project__delete-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.tl-project__delete-line span { color: var(--muted); }
+.tl-project__kept { list-style: none; margin: 4px 0 0; padding: 0; max-height: 132px; overflow: auto; }
+.tl-project__kept li { display: flex; gap: 8px; padding: 1px 0; font-size: 11px; color: var(--muted); }
+.tl-project__kept button { flex: none; border: 0; padding: 0; background: none; color: var(--text); font: inherit; text-decoration: underline; cursor: pointer; }
+.tl-project__kept span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-project__list.tl-tiles { grid-template-columns: repeat(auto-fill, minmax(var(--tile-size, 112px), 1fr)); }
 .tl-project__list.tl-tiles--virtual .tl-tile { height: var(--tile-size, 112px); }
 .tl-project__list .tl-tile .tl-tile__icon { width: calc(var(--tile-size, 112px) * .46); height: calc(var(--tile-size, 112px) * .46); }

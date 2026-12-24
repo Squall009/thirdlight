@@ -4,7 +4,10 @@
  *
  * Pure: no DOM.
  */
+import type { DeleteResourcesChange } from '@thirdlight/commands';
 import { ASSET_KINDS } from '@thirdlight/project-model/limits';
+
+import { docKey } from './editor-window';
 
 /** Items and folders dragged inside the project window (a move when dropped on a folder). */
 export const PROJECT_DRAG_TYPE = 'application/x-thirdlight-project-items';
@@ -43,6 +46,48 @@ export function selectionOf(keys: Iterable<string>): ProjectSelection {
     }
   }
   return { items, folders };
+}
+
+/** A selection in words: `1 item`, `5,000 items and 2 folders`. */
+export function countOf(sel: ProjectSelection): string {
+  return countText(sel.items.length, sel.folders.length);
+}
+function countText(items: number, folders: number): string {
+  const one = (n: number, what: string): string => `${n.toLocaleString('en-US')} ${what}${n === 1 ? '' : 's'}`;
+  if (folders === 0) return one(items, 'item');
+  return items === 0 ? one(folders, 'folder') : `${one(items, 'item')} and ${one(folders, 'folder')}`;
+}
+
+/** What a batch delete took out, asked by item and by folder (its change names every asset kind `asset`). */
+export function goneIn(change: DeleteResourcesChange): { item(i: ProjectItem): boolean; folder(path: string): boolean } {
+  const ids = new Map(change.removed.map((r) => [r.kind, new Set(r.ids)]));
+  const folders = change.folders.flatMap((f) => (f.to === null && f.from !== null ? [f.from] : []));
+  return {
+    item: (i) => ids.get(isAssetKind(i.kind) ? 'asset' : i.kind)?.has(i.id) === true,
+    folder: (path) => folders.some((f) => isWithin(path, f)),
+  };
+}
+
+/** The selection keys a batch delete left: what was kept. */
+export function keysLeft(keys: Iterable<string>, change: DeleteResourcesChange): string[] {
+  const gone = goneIn(change);
+  const { items, folders } = selectionOf(keys);
+  return [...items.filter((i) => !gone.item(i)).map(itemKey), ...folders.filter((f) => !gone.folder(f)).map(folderKey)];
+}
+
+/** The question: what is about to go, with how many items the folders hold. */
+export function deleteQuestion(sel: ProjectSelection, inside: number | null): string {
+  if (sel.folders.length === 0) return `Delete ${countOf(sel)}?`;
+  const one = sel.folders.length === 1;
+  const held = inside === null ? 'everything' : `the ${countText(inside, 0)}`;
+  const what = one && sel.items.length === 0 ? `the folder “${sel.folders[0]!}”` : countOf(sel);
+  return inside === 0 ? `Delete ${what}?` : `Delete ${what} and ${held} in ${one ? 'it' : 'them'}?`;
+}
+
+/** What a delete did, in a sentence. */
+export function deleteResult(change: DeleteResourcesChange): string {
+  const items = change.removed.reduce((n, r) => n + r.ids.length, 0);
+  return `Deleted ${countText(items, change.folders.length)}. One undo brings ${items + change.folders.length === 1 ? 'it' : 'them'} back.`;
 }
 
 /** A project drag's payload (null: not one). */
@@ -119,6 +164,11 @@ export const ITEM_KIND_OF_DOCUMENT: Readonly<Record<string, string>> = {
   ...Object.fromEntries(Object.entries(DOCUMENT_KIND_OF).map(([item, doc]) => [doc, item])),
   'visual-script': 'behavior',
 };
+
+/** The tab keys an item's editors have (a behavior's: as a script and as a graph), open or not. */
+export function docKeysOfItem(item: ProjectItem): string[] {
+  return Object.entries(ITEM_KIND_OF_DOCUMENT).flatMap(([kind, of]) => (of === item.kind ? [docKey({ kind, id: item.id })] : []));
+}
 
 /** The picture kind of a document (its item's kind; a visual script has its own). */
 export function iconKindOfDocument(docKind: string): string {

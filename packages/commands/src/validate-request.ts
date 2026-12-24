@@ -55,6 +55,7 @@ import {
 import {
   ID_RE,
   MAX_REQUEST_BYTES,
+  MAX_SELECTION_REQUEST_BYTES,
   REQUEST_ID_RE,
   fieldType,
   fieldMissing,
@@ -232,22 +233,18 @@ export function canonicalRequestByteLength(request: unknown): number {
   return bytes;
 }
 
+/** The commands that name project items: however many are selected, it is one command. */
+const SELECTION_OPS: ReadonlySet<string> = new Set(['deleteResources', 'moveResources', 'setLabels']);
+
 /**
- * The request's canonical bytes must be ≤ 65 536
+ * The request's canonical bytes must be within the op's bound
  * (`limits_exceeded` `request_bytes`), checked before argument validation and
  * after the revision check. Returns the limit error, or null.
  */
-export function checkRequestBytes(request: unknown): CommandError | null {
+export function checkRequestBytes(op: string, request: unknown): CommandError | null {
+  const max = SELECTION_OPS.has(op) ? MAX_SELECTION_REQUEST_BYTES : MAX_REQUEST_BYTES;
   const bytes = canonicalRequestByteLength(request);
-  if (bytes > MAX_REQUEST_BYTES) {
-    return limitsExceeded(
-      'request_bytes',
-      bytes,
-      MAX_REQUEST_BYTES,
-      `the canonical request exceeds the ${MAX_REQUEST_BYTES}-byte cap (${bytes})`,
-    );
-  }
-  return null;
+  return bytes > max ? limitsExceeded('request_bytes', bytes, max, `the canonical request exceeds the ${max}-byte cap (${bytes})`) : null;
 }
 
 // ---- envelope level (invalid_request) ------------------------------------------
@@ -582,6 +579,38 @@ const RECORD_OP_ARGS: Readonly<Record<string, readonly [string, string | null]>>
   deleteMaterialProfile: ['profileId', null],
 };
 
+type FileOp = 'moveResources' | 'renameFolder' | 'createFolder' | 'deleteResources' | 'importAssets' | 'importResources';
+
+/** The arguments of the commands about the project's files and folders. */
+function validateFileOpArgs(op: FileOp, args: Record<string, unknown>): ArgsValidation {
+  switch (op) {
+    case 'moveResources': {
+      const r = validateMoveResourcesArgs(args);
+      return r.ok ? { ok: true, validated: { op, args: r.args } } : r;
+    }
+    case 'renameFolder': {
+      const r = validateRenameFolderArgs(args);
+      return r.ok ? { ok: true, validated: { op, args: r.args } } : r;
+    }
+    case 'createFolder': {
+      const r = validateCreateFolderArgs(args);
+      return r.ok ? { ok: true, validated: { op, args: r.args } } : r;
+    }
+    case 'deleteResources': {
+      const r = validateDeleteResourcesArgs(args);
+      return r.ok ? { ok: true, validated: { op, args: r.args } } : r;
+    }
+    case 'importAssets': {
+      const r = validateImportAssetsArgs(args);
+      return r.ok ? { ok: true, validated: { op, args: r.args } } : r;
+    }
+    case 'importResources': {
+      const r = validateImportResourcesArgs(args);
+      return r.ok ? { ok: true, validated: { op, args: r.args } } : r;
+    }
+  }
+}
+
 /**
  * Per-op `args` schema pass: failures are the `field_*`
  * codes. In `applyMutation` this runs AFTER the revision check and the
@@ -635,26 +664,13 @@ export function validateOpArgs(
       if (!r.ok) return r;
       return { ok: true, validated: { op: 'setAddress', args: r.args } };
     }
-    case 'moveResources': {
-      const r = validateMoveResourcesArgs(args);
-      if (!r.ok) return r;
-      return { ok: true, validated: { op: 'moveResources', args: r.args } };
-    }
-    case 'renameFolder': {
-      const r = validateRenameFolderArgs(args);
-      if (!r.ok) return r;
-      return { ok: true, validated: { op: 'renameFolder', args: r.args } };
-    }
-    case 'createFolder': {
-      const r = validateCreateFolderArgs(args);
-      if (!r.ok) return r;
-      return { ok: true, validated: { op: 'createFolder', args: r.args } };
-    }
-    case 'deleteResources': {
-      const r = validateDeleteResourcesArgs(args);
-      if (!r.ok) return r;
-      return { ok: true, validated: { op: 'deleteResources', args: r.args } };
-    }
+    case 'moveResources':
+    case 'renameFolder':
+    case 'createFolder':
+    case 'deleteResources':
+    case 'importAssets':
+    case 'importResources':
+      return validateFileOpArgs(op, args);
     case 'paintInstances': {
       const r = validatePaintInstancesArgs(args);
       if (!r.ok) return r;
@@ -673,16 +689,6 @@ export function validateOpArgs(
     case 'editTerrain':
       // Retired heightfield terrain (kept as stored; nothing edits it).
       return { ok: false, error: retiredOpRefusal('a terrain edit (editTerrain)') };
-    case 'importAssets': {
-      const r = validateImportAssetsArgs(args);
-      if (!r.ok) return r;
-      return { ok: true, validated: { op: 'importAssets', args: r.args } };
-    }
-    case 'importResources': {
-      const r = validateImportResourcesArgs(args);
-      if (!r.ok) return r;
-      return { ok: true, validated: { op: 'importResources', args: r.args } };
-    }
     case 'deleteAsset':
     case 'deletePrefab':
     case 'deleteBehavior':

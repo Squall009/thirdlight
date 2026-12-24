@@ -195,7 +195,7 @@ export function heightProblemLine(textureId: string, uses: readonly HeightSlotUs
 }
 
 /** The change types that can put a texture into a height slot or change one there. */
-const RELEVANT = new Set(['setMaterial', 'setMaterials', 'publishAsset', 'importAssets', 'importResources', 'setAssetOptions']);
+const RELEVANT = new Set(['setMaterial', 'setMaterials', 'publishAsset', 'importAssets', 'importResources', 'setAssetOptions', 'deleteResources']);
 /** How long after the last relevant change the check runs (a burst of slot edits settles first). */
 const SETTLE_MS = 250;
 

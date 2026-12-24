@@ -128,13 +128,14 @@ const changeReachesMaterials = (change: unknown): boolean => {
     type === 'removeAsset' ||
     type === 'importAssets' ||
     type === 'importResources' ||
+    type === 'deleteResources' ||
     type === 'setAssetOptions'
   );
 };
 /** Whether a change adds, removes, moves or re-imports an asset record (what the missing-file walk reads). */
 const changesAssetRecords = (change: unknown): boolean => {
   const type = (change as { type?: unknown } | null)?.type;
-  return type === 'publishAsset' || type === 'removeAsset' || type === 'importAssets' || type === 'importResources' || type === 'setAssetOptions';
+  return type === 'publishAsset' || type === 'removeAsset' || type === 'importAssets' || type === 'importResources' || type === 'deleteResources' || type === 'setAssetOptions';
 };
 
 export function createProjectChecks(deps: ProjectChecksDeps) {

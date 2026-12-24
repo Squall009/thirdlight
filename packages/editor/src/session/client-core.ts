@@ -681,8 +681,9 @@ export class SessionClientCore extends SessionProjectState {
   }
 
   private applyMutationApplied(ev: { requestId: string; revision: number; change: unknown; sceneId?: string }): void {
-    // Files the file check took in may be of any kind and bring whole scenes: read the project again.
-    if ((ev.change as { type?: unknown } | null)?.type === 'importResources') {
+    // Files the file check took in may be of any kind and bring whole scenes, and the undo of a batch delete
+    // names what it brought back by id only: read the project again.
+    if (bringsUnread(ev.change)) {
       void this.fullResync().then(() => this.cb.onSceneChanged());
       return;
     }
@@ -729,7 +730,8 @@ export class SessionClientCore extends SessionProjectState {
       }
       // A material's voxel id, use or kit binds it to a kit's pieces: the piece table changes with them.
       // And a dressing, or which one a material names, changes what grows on the worlds' ground (read with the kits).
-      if (change.type === 'setVoxelKit' || change.type === 'setSettings' || change.type === 'setDressing' || (change.type === 'setMaterial' && voxelBindingKey(change.previous) !== voxelBindingKey(change.next))) this.cb.onVoxelKitsChanged?.();
+      const kitsLeft = change.type === 'deleteResources' && change.removed.some((r) => r.kind === 'voxelkit' || r.kind === 'dressing' || r.kind === 'material');
+      if (kitsLeft || change.type === 'setVoxelKit' || change.type === 'setSettings' || change.type === 'setDressing' || (change.type === 'setMaterial' && voxelBindingKey(change.previous) !== voxelBindingKey(change.next))) this.cb.onVoxelKitsChanged?.();
       this.ensureSceneRecords();
       this.save = 'saved';
       this.cb.onSceneChanged();
@@ -1060,6 +1062,12 @@ function headlessEditor(): boolean {
   } catch {
     return false;
   }
+}
+
+/** Whether a change brings in records or scenes it does not carry (the project is read again). */
+function bringsUnread(change: unknown): boolean {
+  const c = change as { type?: unknown; restored?: readonly unknown[] } | null;
+  return c?.type === 'importResources' || (c?.type === 'deleteResources' && (c.restored ?? []).length > 0);
 }
 
 /** What of a material binds voxel pieces (its voxel id, use and kit; '' for none). */

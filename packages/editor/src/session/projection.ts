@@ -691,8 +691,9 @@ export class Projection {
       case 'createPrefab':
       case 'updatePrefab':
       case 'removePrefab':
-      // A deleted asset record; a folder's files imported (or, undone, forgotten).
+      // A deleted asset record, many items deleted at once; a folder's files imported (or, undone, forgotten).
       case 'removeAsset':
+      case 'deleteResources':
       case 'importAssets':
         return true;
       // A declared-property edit converges the projection

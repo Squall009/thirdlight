@@ -16,7 +16,7 @@
 import { scriptNamedAssets, type WorkspaceService } from '@thirdlight/workspace';
 
 /** The change types that can change which assets scripts name or which are loadable. */
-const RELEVANT = new Set(['publishBehavior', 'setScriptLibrary', 'setScriptLibraries', 'setLabels', 'setAddress', 'publishAsset', 'importAssets', 'removeAsset', 'importResources']);
+const RELEVANT = new Set(['publishBehavior', 'setScriptLibrary', 'setScriptLibraries', 'setLabels', 'setAddress', 'publishAsset', 'importAssets', 'removeAsset', 'importResources', 'deleteResources']);
 
 /** Assets named in one Problem line (the count says how many). */
 const NAMED_PER_LINE = 6;

@@ -88,6 +88,12 @@ export class ContentProjection {
       // `deleteAsset` (and its redo) removes the record.
       case 'removeAsset':
         return this.assets.delete(change.assetId);
+      // A batch delete names its assets by id (the client reads the project again after its undo).
+      case 'deleteResources': {
+        let changed = false;
+        for (const { kind, ids } of change.removed) if (kind === 'asset') for (const id of ids) changed = this.assets.delete(id) || changed;
+        return changed;
+      }
       // A folder import adds its records; its undo names the ones it forgets.
       case 'importAssets': {
         let changed = false;

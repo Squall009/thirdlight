@@ -126,6 +126,13 @@ pieces load when it is chosen, not to draw its tile).
   command and one undo (`moveResources`, `renameFolder`, `createFolder`,
   also over MCP): an asset moves with its sidecar, and ids never change, so
   no reference and no built file changes. A taken target is refused.
+- **Deleting**: **Delete** (or **delete** in the bar, or a right-click)
+  deletes everything chosen, folders with everything in them, in one command
+  and one undo however many files go. To clean up thousands of files: search
+  for them (`t:texture old_`) or open their folder, Ctrl/Cmd-A, Delete. More
+  than one item, or a folder, is asked about first. What something else still
+  uses stays and is listed with what uses it
+  ([deleting](#deleting-assets-prefabs-and-scripts)).
 - **Opening**: a double-click opens a folder, or the item's editor (a
   material, animator, graph, effect, script or visual script, library, UI
   document or theme, dialogue, timeline) in the editor window; a scene opens
@@ -562,11 +569,28 @@ document, dialogue, a timeline, the shell, or a script whose source names
 the id as a string literal (`ctx.spawn("crate")`). The refusal is
 `reference_in_use` and lists the uses (scene, path); the editor shows it under
 the button. Remove those first (a placed copy is deleted like any object).
-A deleted record's stored bytes stay in the project's content store, so one
-undo brings it back as it was; a file referenced in a game folder is never
-touched.
+An asset's file and its `.tlasset` leave the game folder with it. Their bytes
+are kept aside while the project stays open, so one undo brings it back as it
+was.
 
-A script is deleted the same way: project window → choose the script →
+**Many at once.** `deleteResources {items?: [{kind, id}], folders?:
+["assets/old"]}` deletes any number of assets and resources, and folders with
+everything the project holds in them: one command, one revision, one undo.
+In the project window it is Delete with several items or a folder chosen.
+
+- What something outside the selection still uses stays, and the answer says
+  what uses it (`kept`: kind, id and why). Items used only by others of the
+  selection go with them, so a level's prefab, its materials and their
+  textures go together.
+- A scene is not deleted this way (delete it on its own, once it is empty).
+- A folder goes when nothing is left in it. A file the project does not track
+  (notes, a `.blend`) is never deleted, so its folder stays with it.
+- The command is refused (`reference_in_use`) only when nothing of the
+  selection can go.
+- One undo brings every record, file and folder back as it was, while the
+  project stays open.
+
+A script is deleted the same way as an asset: project window → choose the script →
 **delete** in its Inspector (or Delete in its context menu; MCP:
 `deleteBehavior {behaviorId}`). It is refused while an object in any scene
 or a prefab carries it; the script's resource

@@ -179,7 +179,7 @@ function completeForward<S extends SceneDocument>(
  *   reported as stale, not validated) ⇒ `revision_conflict`;
  * - `revision_exhausted` when the current revision is 2^53−1 (state-level,
  *   so it also precedes argument validation);
- * - the canonical request byte bound (`limits_exceeded` `request_bytes`,
+ * - the op's canonical request byte bound (`limits_exceeded` `request_bytes`,
  *   before argument validation);
  * - per-op `args` schema validation (`field_*`);
  * - per-op preconditions and pure application on an in-memory copy, with
@@ -221,9 +221,9 @@ export function applyMutation<S extends SceneDocument>(
     };
   }
 
-  // Request-byte bound: canonical request bytes ≤ 65 536, checked
-  // before argument validation (pipeline step 5's first clause).
-  const tooBig = checkRequestBytes(request);
+  // The op's request-byte bound, checked before argument validation
+  // (pipeline step 5's first clause).
+  const tooBig = checkRequestBytes(envelope.op, request);
   if (tooBig !== null) return { ok: false, result: failure(request, tooBig) };
 
   // Step 5, args schema: per-op `field_*` validation —

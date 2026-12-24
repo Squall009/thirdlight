@@ -20,7 +20,7 @@ import type { WorkspaceService } from '@thirdlight/workspace';
 import { sourceFormat } from './image-decode';
 
 /** The change types that can change a voxel kit's answer. */
-const RELEVANT = new Set(['setVoxelKit', 'deleteVoxelKit', 'publishAsset', 'removeAsset', 'importAssets', 'importResources', 'setAssetOptions', 'setMaterial', 'deleteMaterial']);
+const RELEVANT = new Set(['setVoxelKit', 'deleteVoxelKit', 'publishAsset', 'removeAsset', 'importAssets', 'importResources', 'setAssetOptions', 'setMaterial', 'deleteMaterial', 'deleteResources']);
 const MIMES = new Set<string>(['image/png', 'image/jpeg', 'image/webp', 'image/ktx2']);
 /** The problems log code of a voxel kit's check lines. */
 export const VOXEL_KIT_CHECK_CODE = 'voxel_kit_check';

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { freeItemId, idFromName } from './project-items';
+import type { DeleteResourcesChange } from '@thirdlight/commands';
+
+import { deleteQuestion, deleteResult, docKeysOfItem, freeItemId, goneIn, idFromName, keysLeft } from './project-items';
 
 describe('a new item\'s id', () => {
   it('comes from its name in the id syntax, or the fallback when the name has none', () => {
@@ -21,5 +23,40 @@ describe('a new item\'s id', () => {
     // Two batches of candidates, never one lookup per candidate.
     expect(asked).toEqual([64, 64]);
     expect(await freeItemId('Fresh', 'fx', async () => new Set())).toBe('fresh');
+  });
+});
+
+describe('a batch delete', () => {
+  const change: DeleteResourcesChange = {
+    type: 'deleteResources',
+    removed: [{ kind: 'asset', ids: ['rock', 'step'] }, { kind: 'behavior', ids: ['door'] }],
+    restored: [],
+    folders: [{ from: 'assets/old', to: null }, { from: 'assets/old/sub', to: null }],
+    kept: [{ kind: 'asset', id: 'crate', why: 'used' }],
+    keptCount: 1,
+  };
+
+  it('leaves chosen what it kept: an asset by any of its kinds, a folder by any above it', () => {
+    expect(keysLeft(['model:rock', 'audio:step', 'model:crate', 'behavior:door', 'material:rock', 'folder:assets/old', 'folder:assets/old/sub', 'folder:assets/older'], change)).toEqual(['model:crate', 'material:rock', 'folder:assets/older']);
+    expect(goneIn(change).item({ kind: 'asset', id: 'step' })).toBe(true);
+  });
+
+  it('closes a script\'s tab as a script and as a graph', () => {
+    expect(docKeysOfItem({ kind: 'behavior', id: 'door' }).sort()).toEqual(['script:door', 'visual-script:door']);
+    expect(docKeysOfItem({ kind: 'asset', id: 'rock' })).toEqual([]);
+  });
+
+  it('asks with what goes, a folder with the number of items in it once that is known', () => {
+    const items = Array.from({ length: 5000 }, (_, i) => ({ kind: 'texture', id: `t${i}` }));
+    expect(deleteQuestion({ items, folders: [] }, 0)).toBe('Delete 5,000 items?');
+    expect(deleteQuestion({ items: [], folders: ['assets/old'] }, null)).toBe('Delete the folder “assets/old” and everything in it?');
+    expect(deleteQuestion({ items: [], folders: ['assets/old'] }, 1)).toBe('Delete the folder “assets/old” and the 1 item in it?');
+    expect(deleteQuestion({ items: [], folders: ['assets/old'] }, 0)).toBe('Delete the folder “assets/old”?');
+    expect(deleteQuestion({ items: items.slice(0, 1), folders: ['a', 'b'] }, 1204)).toBe('Delete 1 item and 2 folders and the 1,204 items in them?');
+  });
+
+  it('says how much went', () => {
+    expect(deleteResult(change)).toBe('Deleted 3 items and 2 folders. One undo brings them back.');
+    expect(deleteResult({ ...change, removed: [{ kind: 'asset', ids: ['rock'] }], folders: [] })).toBe('Deleted 1 item. One undo brings it back.');
   });
 });

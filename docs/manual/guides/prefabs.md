@@ -157,7 +157,8 @@ always a script's job.
   `reference_in_use` while a copy links it (placed, nested in another
   prefab, or as a variant's base), a block look uses it, or a script names
   its id as a string (`ctx.spawn("barrel")`); the refusal lists the uses.
-  Unpacked copies no longer count.
+  Unpacked copies no longer count. Deleting a selection or a folder
+  (`deleteResources`) leaves such a prefab where it is and says why.
 - **Projects from before schema 8** open with their copies linked and
   their differences kept as overrides; Problems names, per prefab, the
   copies that came out with overrides
