@@ -182,6 +182,8 @@ export class AdapterEntities {
     const mapping = materials.effective(e.id, c.materials);
     // With the object's values for its graph materials' public parameters.
     if (boxMesh !== null && node !== undefined && materials.library !== null && mapping !== undefined) materials.undo.set(e.id, materials.library.apply(node, mapping, materialParamsOf(e.components)));
+    // What scripts set before it was there (an object of a scene that comes a few a frame).
+    if (boxMesh !== null) materials.runtime?.reapply(e.id);
     if (boxMesh !== null && node !== undefined) this.deps.lightmaps()?.apply(e.id, node);
     if (own.geometries.length > 0) this.resources.set(e.id, own);
     // An effect component plays from the object (on start unless it waits for a signal or a script).

@@ -260,10 +260,11 @@ chunk and far node drawn, stage by stage).
 ## How a Play loads
 
 A Play (and an exported game) builds its shaders before it shows the first
-picture and before it shows a scene loaded later: the
+picture and before it shows a scene that takes another's place: the
 `precompile` stage above, and `renderer.precompile` in the diagnostics
 (runs, failed, gave up, the last one's ms). Meanwhile the previous picture
-stays. A scene's load hands everything it will draw to that build (the
+stays. A scene that joins the loaded ones stops nothing: its objects come a
+few a frame, each when its shaders are there. A scene's load hands everything it will draw to that build (the
 world's surfaces in every pass, its kit pieces, far draws, models, ground
 cover), and `ctx.scenes.ready` waits until none is still building, so a
 loading screen held on ready covers the builds and the first frames after it

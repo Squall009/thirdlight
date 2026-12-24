@@ -6,7 +6,7 @@
  * placing probes, preparing a loaded scene, making stored scatter's sets,
  * reading far fine nodes' blocks, putting voxel ground cover's point sets
  * where their rows are drawn from, drawing a model's impostor atlas, filling fog's density window from the gas
- * parts, writing the voxel material pool's levels, making draws again under lights that changed) asks the arbiter how many
+ * parts, writing the voxel material pool's levels, making draws again under lights that changed, making a joining scene's objects) asks the arbiter how many
  * milliseconds it may spend in this frame or update, instead of keeping a
  * constant of its own; the profiler's budget table shows them beside the
  * categories they are spent in.
@@ -24,7 +24,7 @@
 import type { SpanCategory } from './profiler';
 
 /** The time slices the arbiter hands out. */
-export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow', 'farRecolour', 'netSpawn', 'voxelMaterialUpload', 'instanceAttach', 'drawTurn'] as const;
+export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow', 'farRecolour', 'netSpawn', 'voxelMaterialUpload', 'instanceAttach', 'drawTurn', 'sceneRealize'] as const;
 export type FrameSliceId = (typeof FRAME_SLICE_IDS)[number];
 
 /** Frame headroom (ms) kept for draw and present when slicing incremental page work. */
@@ -71,7 +71,9 @@ export interface FrameSlice {
  * frames, never 16 MiB in one. Draws made again under lights that changed take
  * 8 % of the interval (about a dozen of a tenth of a millisecond each at 60 Hz:
  * a view's few hundred turn within half a second, where all of them in one
- * frame were two or three frames' time).
+ * frame were two or three frames' time). The objects of a scene that joins or
+ * leaves the loaded ones take 12 % (2 ms at 60 Hz: twenty to forty objects
+ * made, about a second for a scene of a thousand).
  */
 export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = Object.freeze({
   voxelBatch: Object.freeze({ category: 'voxelApply', thread: 'page', share: 0.25 }),
@@ -95,6 +97,7 @@ export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = 
   voxelMaterialUpload: Object.freeze({ category: 'voxelApply', thread: 'page', share: 0.06 }),
   instanceAttach: Object.freeze({ category: 'props', thread: 'page', ms: 2.5 }),
   drawTurn: Object.freeze({ category: 'render', thread: 'page', share: 0.08 }),
+  sceneRealize: Object.freeze({ category: 'props', thread: 'page', share: 0.12 }),
 } satisfies Record<FrameSliceId, FrameSlice>);
 
 /** A slice as a reader of the arbiter gets it: its milliseconds at the interval it was asked at. */

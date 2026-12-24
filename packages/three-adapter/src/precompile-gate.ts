@@ -138,8 +138,21 @@ export class PrecompileGate {
    * built in the background; before the first present, or where they cannot, the next present waits for them.
    */
   turned(): void {
-    if (this.presenting && this.turns()) this.epoch += 1;
+    if (this.goesOn()) this.epoch += 1;
     else this.want();
+  }
+
+  /**
+   * Something came into the scene. Frames that present leave its draws out until their programs are there
+   * (first-draws.ts); before the first present, or where they cannot, the next present waits for them.
+   */
+  arrived(): void {
+    if (!this.goesOn()) this.want();
+  }
+
+  /** Whether frames present and need not stop for a program. */
+  goesOn(): boolean {
+    return this.presenting && this.turns();
   }
 
   /** Frames are presented from now on. */

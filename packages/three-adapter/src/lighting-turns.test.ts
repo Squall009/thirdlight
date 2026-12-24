@@ -160,8 +160,9 @@ describe('the scene\'s lights change while frames are drawn', () => {
     const stamp = s.turns.stamp;
     expect(s.turns.over(stamp)).toBe(false);
     s.scene.add(new THREE.AmbientLight());
+    expect(s.turns.underway).toBe(false);
     s.frame();
-    expect(s.turns.over(stamp)).toBe(false);
+    expect([s.turns.over(stamp), s.turns.underway]).toEqual([false, true]);
     s.compile();
     s.asked[0]!();
     const made = (): number => s.inner._objects._renderObjects.size;
@@ -171,7 +172,7 @@ describe('the scene\'s lights change while frames are drawn', () => {
       s.frame();
       frames += 1;
     }
-    expect(s.turns.over(stamp)).toBe(true);
+    expect([s.turns.over(stamp), s.turns.underway]).toEqual([true, false]);
     expect(s.turns.counts.turned).toBe(40);
     // What the frame that ended the turn freed is gone, the rest in the frames after it.
     expect(made()).toBeGreaterThanOrEqual(both - TURN_FREED_A_FRAME);

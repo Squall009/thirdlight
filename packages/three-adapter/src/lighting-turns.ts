@@ -166,6 +166,11 @@ export class LightingTurns {
     this.olderDrawn = true;
   }
 
+  /** Whether something on the screen is still drawn under lights that left. */
+  get underway(): boolean {
+    return this.older.length > 0;
+  }
+
   /** The stamp of now, for {@link over}. */
   get stamp(): number {
     return this.frames;

@@ -21,8 +21,9 @@
  *   put for {@link MERGE_QUIET_MS} its vertices are written again where they
  *   were and it rejoins.
  * - **Built when:** at load in Play and the export (all at once, before the
- *   frame is drawn); in the editor in the background, a cell per frame
- *   within a time budget, the members drawn alone until it is ready.
+ *   frame is drawn); after that, and in the editor, in the background, a cell
+ *   per frame within a time budget, the members drawn alone until it is
+ *   ready. While members keep coming to a cell it is copied ever more rarely.
  * - **Scenes:** the scope a host marks (its scene) is part of the key, so a
  *   scene unload or reload drops or rebuilds only its own cells; a host marks
  *   no object kept loaded across scenes.
@@ -84,6 +85,12 @@ export const MERGE_QUIET_MS = 500;
 /** Fewest members wanting a cell before it is built (one alone draws the same either way). */
 export const MIN_MERGE = 2;
 
+/**
+ * A build copies all of a cell. Where members keep coming (a scene that joins the loaded ones), the cell is built again
+ * after twice as long a rest each time, up to this many updates; one calm for {@link CALM_UPDATES} starts anew.
+ */
+const MAX_REST_UPDATES = 32;
+const CALM_UPDATES = 600;
 
 /** Mark every plain mesh under `root` as static within `scope` (the host's scene); its instanced meshes cast into the static shadow map. */
 export function markStatic(root: THREE.Object3D, scope: string): void {
@@ -292,8 +299,11 @@ interface Cell {
   /** Vertices of dropped slots still in the build. */
   dead: number;
   wanted: number;
-  /** The update a slot was last added in (the editor waits a frame for more to arrive). */
+  /** The update a slot was last added in, and how many without one a build in the background waits for (more may arrive). */
   addedAt: number;
+  rest: number;
+  /** The update it was last built in. */
+  builtAt: number;
   unlisten: () => void;
 }
 
@@ -663,7 +673,7 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
   const cellFor = (key: string, parts: BatchKeyParts): Cell => {
     let cell = cells.get(key);
     if (cell !== undefined) return cell;
-    const c: Cell = { key, material: parts.material, castShadow: parts.castShadow, receiveShadow: parts.receiveShadow, lightLayers: parts.lightLayers, localLights: parts.localLights, room: parts.room, decalLayers: parts.decalLayers, decalOrder: parts.decalOrder, occluder: parts.occluder, seeThrough: parts.seeThrough, surfaceRead: parts.surfaceRead, slots: new Set(), built: null, needsBuild: false, dead: 0, wanted: 0, addedAt: frame, unlisten: () => undefined };
+    const c: Cell = { key, material: parts.material, castShadow: parts.castShadow, receiveShadow: parts.receiveShadow, lightLayers: parts.lightLayers, localLights: parts.localLights, room: parts.room, decalLayers: parts.decalLayers, decalOrder: parts.decalOrder, occluder: parts.occluder, seeThrough: parts.seeThrough, surfaceRead: parts.surfaceRead, slots: new Set(), built: null, needsBuild: false, dead: 0, wanted: 0, addedAt: frame, rest: 1, builtAt: Number.NEGATIVE_INFINITY, unlisten: () => undefined };
     // A material disposed (its last wearer went) takes its cells with it; the objects are drawn alone again.
     const onDispose = (): void => {
       if (cells.get(key) !== c) return;
@@ -923,10 +933,12 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
         }
         if (budgetMs !== Infinity) {
           // In the background: slots may still be arriving (a model's meshes over a few frames), and a frame's budget.
-          if (cell.addedAt === frame) continue;
+          if (frame - cell.addedAt < cell.rest) continue;
           if (builds > 0 && now() - t0 > budgetMs) break;
         }
         build(cell);
+        cell.rest = frame - cell.builtAt < CALM_UPDATES ? Math.min(2 * cell.rest, MAX_REST_UPDATES) : 1;
+        cell.builtAt = frame;
         queue.delete(cell);
         builds += 1;
       }

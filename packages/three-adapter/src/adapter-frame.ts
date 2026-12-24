@@ -18,7 +18,9 @@ import { putBackOnThrow, type OwnTargetRenderer } from './own-target-draw';
 import { buildPacerOf } from './build-pacer';
 import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
 import { dedupedSceneDrawables } from './program-warmer';
+import type { AdapterEffects } from './adapter-effects';
 import type { AdapterParts } from './adapter-parts';
+import { WaitingRequests } from './adapter-scenes';
 import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
 import { ViewFarPlane } from './far-depth';
@@ -98,8 +100,11 @@ type FrameRuntime = {
 export class AdapterFrame {
   /** The hidden set last derived from (the runtime hands out the same set while nothing changes). */
   private hiddenSeen: { set: ReadonlySet<string> | null; size: number; revision: number } = { set: null, size: 0, revision: -1 };
-  /** The graph's revision at the last transform sync (a change: every transform is read again). */
-  private syncedRevision = -1;
+  /** The scene set's `placed` at the last transform sync (a change: every transform is read again). */
+  private syncedPlaces = -1;
+  /** What scripts asked of objects that are still on their way. */
+  private readonly waitingEffects = new WaitingRequests<Parameters<AdapterEffects['frame']>[0][number]>((id) => this.p.scenes.comes(id));
+  private readonly waitingDecals = new WaitingRequests<DecalRequestLike>((id) => this.p.scenes.comes(id));
   /** The last frame was skipped (WebGPURenderer still initialising, or a precompile holds the present). */
   skipped = false;
   /** A frame was drawn (the renderer info holds its counts). */
@@ -172,11 +177,12 @@ export class AdapterFrame {
     // A runtime that hands out its interpolated transforms in reused arrays is read without a per-frame copy.
     if (opts.runtime.forEachInterpolated !== undefined) {
       scenes.sync();
-      // Only the entities that moved (a runtime that tracks them); every one when entities came or went,
-      // as a newly realized entity starts from its authored transform. Unchanged values change nothing.
+      // Only the entities that moved (a runtime that tracks them); every one when entities came, as a newly
+      // realized entity starts from its authored transform (a scene that comes a few objects a frame: once all of
+      // it is there). Unchanged values change nothing.
       const moved = opts.runtime.forEachMoved?.(this.applyInterpolated);
-      const all = moved === undefined || graph.revision !== this.syncedRevision;
-      this.syncedRevision = graph.revision;
+      const all = moved === undefined || scenes.placed !== this.syncedPlaces;
+      this.syncedPlaces = scenes.placed;
       if (moved === false || (all && !opts.runtime.forEachInterpolated(this.applyInterpolated))) {
         return adapterError('render_failed', 'runtime state unavailable: runtime is disposed');
       }
@@ -471,7 +477,7 @@ export class AdapterFrame {
     if (p.effects.player !== null) {
       const rt = this.rt as FrameRuntime & { takeEffectRequests?: () => Parameters<typeof p.effects.frame>[0] };
       P.begin(FS.effects);
-      const requests = rt.takeEffectRequests?.() ?? [];
+      const requests = this.waitingEffects.ready(rt.takeEffectRequests?.() ?? []);
       // A fluid's splash rings the ripple field too (whether or not the project has the splash's effect).
       for (const r of requests) if (r.op === 'play' && r.fluid?.kind === 'splash') p.materials.library?.ripples.splash(r.position[0] ?? 0, r.position[2] ?? 0, r.fluid.strength);
       p.effects.frame(requests, (id) => p.graph.nodeFor(id), p.state.hiddenIds, rt.isPaused === true, p.state.camera, (now) => (now - p.clockStart) / 1000, p.renderer.canvas);
@@ -593,7 +599,7 @@ export class AdapterFrame {
       p.renderer.canvas.setAttribute('data-tl-decal-pages', `${o.pages}|${o.layers}|${o.bytes}|${o.onGpu}`);
     }
     // Moved, added, spawned by scripts, their images arrived.
-    p.materials.projectors?.beforeFrame(renderer as never, this.rt.takeDecalRequests?.() ?? [], (id) => p.graph.node(id) ?? null, this.rt.isPaused === true);
+    p.materials.projectors?.beforeFrame(renderer as never, this.waitingDecals.ready(this.rt.takeDecalRequests?.() ?? []), (id) => p.graph.node(id) ?? null, this.rt.isPaused === true);
   }
 
   /** Material swaps whose materials have loaded, then the parameters scripts changed (before regrouping). */
@@ -754,7 +760,9 @@ export class AdapterFrame {
     p.gpuLoad.presented(drawnAt, renderer);
     p.renderControl.frameDrawn(env(), drawnAt, drawnAt - frameStart, p.gpuTiming);
     const scenes = p.scenes;
-    scenes.presentedRevision = scenes.realizedRevision;
+    scenes.presented();
+    // The rest of a scene on its way comes with the frames after this one.
+    if (scenes.underway) p.opts.onChange?.();
     if (p.opts.onFrameDrawn !== undefined) {
       const realized = scenes.frameRealized.splice(0);
       try {
