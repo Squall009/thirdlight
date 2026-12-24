@@ -130,7 +130,7 @@ export function collectAssetRefsV3(
     // An audio source's sound.
     const source = (e.components as { audioSource?: { assetId: string } }).audioSource;
     if (source) setRef(source.assetId);
-    // A spot light's cookie texture.
+    // A light's cookie texture.
     const cookie = (e.components as { light?: { cookie?: string } }).light?.cookie;
     if (cookie !== undefined) setRef(cookie);
   };

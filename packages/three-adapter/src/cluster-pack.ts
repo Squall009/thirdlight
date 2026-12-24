@@ -14,11 +14,14 @@
  *     {@link CLUSTER_KIND_STEP} × round(decay × {@link CLUSTER_DECAY_STEPS})
  *     (kind: the two low bits, {@link CLUSTER_TWO_SIDED} or
  *     {@link CLUSTER_UNBOUNDED} above them, then {@link CLUSTER_UNCACHED});
- *   - t2: a spot's view axis or an area light's half width `u` (view) xyz,
+ *   - t2: a spot's view axis, an area light's half width `u` (view) or the
+ *     turn (light to view, a quaternion's xyz, its w ≥ 0) of a point light
+ *     projecting a cookie, xyz;
  *     the layer word: the light-layer mask in the low
  *     {@link CLUSTER_ROOM_SHIFT} bits and the room key it lights alone + 1
  *     above them (0: every room), as a float (exact below 2^24);
- *   - t3: a spot's cos outer, cos inner, cookie tile, or an area light's half
+ *   - t3: a spot's cos outer, cos inner, cookie tile, a point light's 0, 0,
+ *     cookie tile (-1: none), or an area light's half
  *     height `v` (view; `u × v` along its facing) xyz; the shadow record's
  *     first texel (-1: none).
  *   Positions and axes are written in view space: the CPU rewrites the
@@ -60,7 +63,7 @@ import { LIGHT_LAYER_COUNT } from '@thirdlight/project-model';
 import { grownArray, grownCapacity } from '@thirdlight/shared';
 
 
-import { CLUSTER_COUNT_BITS, CLUSTER_LONG_LIST, CLUSTER_SPOT, CLUSTER_TWO_SIDED, CLUSTER_UNBOUNDED, CLUSTER_UNCACHED, clusterIndex, clusterSliceOf, type ClusterBuild, type ClusterGrid, type ClusterLights } from './cluster-build';
+import { CLUSTER_COUNT_BITS, CLUSTER_LONG_LIST, CLUSTER_POINT, CLUSTER_SPOT, CLUSTER_TWO_SIDED, CLUSTER_UNBOUNDED, CLUSTER_UNCACHED, clusterIndex, clusterSliceOf, type ClusterBuild, type ClusterGrid, type ClusterLights } from './cluster-build';
 
 /** The layer word's room key starts above the light-layer bits. */
 export const CLUSTER_ROOM_SHIFT = LIGHT_LAYER_COUNT;
@@ -308,10 +311,12 @@ export class ClusterTextures {
   }
 
   private readonly inverse = new Float64Array(16);
+  private readonly viewTurn = new Float64Array(4);
 
   private writeRecords(build: ClusterBuild, lights: ClusterLights, shadowTexel: number): void {
     const V = build.view;
     const out = this.floats;
+    const viewTurn = turnOf(V, this.viewTurn);
     for (let s = 0; s < build.packed; s += 1) {
       const i = build.order[s]!;
       const o = s * RECORD_WORDS;
@@ -334,6 +339,11 @@ export class ClusterTextures {
         out[o + 12] = lights.cone[i * 2]!;
         out[o + 13] = lights.cone[i * 2 + 1]!;
         out[o + 14] = lights.cookie[i]!;
+      } else if ((kind & 3) === CLUSTER_POINT) {
+        out[o + 12] = 0;
+        out[o + 13] = 0;
+        out[o + 14] = lights.cookie[i]!;
+        if (lights.cookie[i]! >= 0) turnInto(viewTurn, lights.turn, i, out, o + 8);
       } else {
         rotateInto(V, lights.v, i, out, o + 12);
       }
@@ -364,6 +374,32 @@ function rotateInto(V: ArrayLike<number>, src: Float32Array, i: number, out: Flo
   out[at] = V[0]! * sx + V[4]! * sy + V[8]! * sz;
   out[at + 1] = V[1]! * sx + V[5]! * sy + V[9]! * sz;
   out[at + 2] = V[2]! * sx + V[6]! * sy + V[10]! * sz;
+}
+
+/** The turn of a rigid matrix's rotation (column-major, 4 × 4) as a unit quaternion xyzw. */
+function turnOf(m: ArrayLike<number>, out: Float64Array): Float64Array {
+  const w = Math.sqrt(Math.max(0, 1 + m[0]! + m[5]! + m[10]!));
+  const x = Math.sqrt(Math.max(0, 1 + m[0]! - m[5]! - m[10]!));
+  const y = Math.sqrt(Math.max(0, 1 - m[0]! + m[5]! - m[10]!));
+  const z = Math.sqrt(Math.max(0, 1 - m[0]! - m[5]! + m[10]!));
+  // The largest of the four is exact; the others follow from the off-diagonal terms (no sign guessed near a half turn).
+  if (w >= x && w >= y && w >= z) out.set([(m[6]! - m[9]!) / w, (m[8]! - m[2]!) / w, (m[1]! - m[4]!) / w, w]);
+  else if (x >= y && x >= z) out.set([x, (m[1]! + m[4]!) / x, (m[8]! + m[2]!) / x, (m[6]! - m[9]!) / x]);
+  else if (y >= z) out.set([(m[1]! + m[4]!) / y, y, (m[6]! + m[9]!) / y, (m[8]! - m[2]!) / y]);
+  else out.set([(m[8]! + m[2]!) / z, (m[6]! + m[9]!) / z, z, (m[1]! - m[4]!) / z]);
+  for (let k = 0; k < 4; k += 1) out[k]! /= 2;
+  return out;
+}
+
+/** `view` × turn `i` of `src`: the light's frame to view space, its xyz with w ≥ 0 (the shader takes w back from them). */
+function turnInto(view: ArrayLike<number>, src: Float32Array, i: number, out: Float32Array, at: number): void {
+  const [ax, ay, az, aw] = [view[0]!, view[1]!, view[2]!, view[3]!];
+  const o = i * 4;
+  const [bx, by, bz, bw] = [src[o]!, src[o + 1]!, src[o + 2]!, src[o + 3]!];
+  const s = aw * bw - ax * bx - ay * by - az * bz < 0 ? -1 : 1;
+  out[at] = s * (aw * bx + ax * bw + ay * bz - az * by);
+  out[at + 1] = s * (aw * by - ax * bz + ay * bw + az * bx);
+  out[at + 2] = s * (aw * bz + ax * by - ay * bx + az * bw);
 }
 
 /**
@@ -408,11 +444,12 @@ export interface DecodedClusterLight {
   /** The room it lights alone (-1: every room). */
   room: number;
   shadow: number;
-  /** Spot: axis, cos outer, cos inner, cookie. */
+  /** Spot: axis, cos outer, cos inner. Point or spot: cookie. Point with a cookie: its turn (view, xyzw). */
   axis?: [number, number, number];
   cosOuter?: number;
   cosInner?: number;
   cookie?: number;
+  turn?: [number, number, number, number];
   /** Area: half sides. */
   u?: [number, number, number];
   v?: [number, number, number];
@@ -447,7 +484,9 @@ export function decodeClusterLight(data: Uint32Array, index: number): DecodedClu
   };
   if (kind === CLUSTER_SPOT) return { ...base, axis: [t(8), t(9), t(10)], cosOuter: t(12), cosInner: t(13), cookie: Math.trunc(t(14)) };
   if (kind >= 2) return { ...base, u: [t(8), t(9), t(10)], v: [t(12), t(13), t(14)] };
-  return base;
+  const cookie = Math.trunc(t(14));
+  if (cookie < 0) return { ...base, cookie };
+  return { ...base, cookie, turn: [t(8), t(9), t(10), Math.sqrt(Math.max(0, 1 - t(8) ** 2 - t(9) ** 2 - t(10) ** 2))] };
 }
 
 /** The shadow record of a light seen through faces, read back as the shader does. */

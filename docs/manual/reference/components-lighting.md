@@ -39,7 +39,7 @@ A light: directional (the sun), ambient, point, spot, hemisphere (sky and ground
 | `decay` | number | `2` | 0 – 4, step 0.1 | **Decay.** How fast it fades with distance (2: physically correct). (applies when `type` is `point` or `spot`; scripts read) |
 | `angle` | number | `30` | 1 – 89, step 1, deg | **Angle.** Half-angle of the spot cone. (applies when `type` is `spot`; Scene handle: cone; scripts read) |
 | `penumbra` | number | `0.2` | 0 – 1, step 0.05 | **Soft edge.** How soft the cone edge is (0: hard). (applies when `type` is `spot`; scripts read) |
-| `cookie` | asset id (texture) |  |  | **Cookie.** A texture projected through the cone (the light is tinted and masked by it: a window frame, leaves, a logo). (applies when `type` is `spot`; scripts read) |
+| `cookie` | asset id (texture) |  |  | **Cookie.** A texture the light is tinted and masked by. A spot projects it through its cone (a window frame, leaves, a logo). A point light projects it all round itself and turns it with its object: an octahedral picture, straight down in its middle, +X to its right, +Z to its bottom, straight up in its corners (a lantern, a chandelier). (applies when `type` is `spot` or `point`; scripts read) |
 | `groundColor` | color | `"#444444"` |  | **Ground colour.** The colour from below. (applies when `type` is `hemisphere`; scripts read) |
 | `shape` | enum: `rect`, `line` | `"rect"` |  | **Shape.** A rect (a panel in the object's local XZ plane, centred on it) or a line (a strip along its local X). (applies when `type` is `area`; scripts read) |
 | `width` | number | `1` | > 0, ≤ 50, step 0.05, m | **Width.** The rect's side along the object's local X, or the line's length. (applies when `type` is `area`; scripts read) |
