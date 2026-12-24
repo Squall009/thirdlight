@@ -39,7 +39,7 @@ The project's content: one block per kind of document. Each block lists the ops 
 | [`settings`](content-blocks-dialogue-settings.md#content-settings) | Gameplay settings | `setSettings` |
 | [`scenes`](content-blocks-dialogue-settings.md#content-scenes) | Scenes | `createScene`, `renameScene`, `deleteScene` |
 | [`startScenes`](content-blocks-dialogue-settings.md#content-startScenes) | Start scenes | `setStartScenes` |
-| [`assets`](content-blocks-dialogue-settings.md#content-assets) | Assets | `publishAsset`, `setAssetOptions`, `deleteAsset`, `deleteResources`, `importAssets`, `setLabels`, `setAddress` |
+| [`assets`](content-blocks-dialogue-settings.md#content-assets) | Assets | `publishAsset`, `setAssetOptions`, `deleteAsset`, `deleteResources`, `importAssets`, `updateAssets`, `setLabels`, `setAddress` |
 | [`prefabs`](content-blocks-dialogue-settings.md#content-prefabs) | Prefabs | `createPrefab`, `updatePrefab`, `instantiatePrefab`, `deletePrefab`, `createPrefabVariant`, `applyPrefabOverrides` |
 | [`behaviors`](content-blocks-dialogue-settings.md#content-behaviors) | Behaviors | `publishBehavior`, `deleteBehavior` |
 | [`behaviorTrust`](content-blocks-dialogue-settings.md#content-behaviorTrust) | Script trust | `acknowledgeBehaviorTrust`, `revokeBehaviorTrust` |

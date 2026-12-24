@@ -26,6 +26,7 @@ import { assetNameOfFile, partBonesRefusal, type FolderImportFile, type Prepared
 
 import type { AssetFileCheck } from './asset-files';
 import { factsArgs, type AssetImport } from './asset-import';
+import type { FileProgress } from './file-progress';
 import type { ModelExtraction, TextureExtractionReport } from './model-extraction';
 import { EXTRACT_TEXTURES_ON_NEW_IMPORT } from './model-textures';
 import type { Ktx2Mode } from './texture-encode';
@@ -54,6 +55,8 @@ export interface FolderImportDeps {
   assetFiles: Pick<AssetFileCheck, 'reimportChanged'>;
   /** New models' images become texture assets ("extract textures": the request's `extractTextures`, else the default for new imports). */
   extraction?: ModelExtraction;
+  /** Told how far the import is. */
+  progress?: FileProgress;
   now: () => number;
 }
 
@@ -107,7 +110,9 @@ export function createFolderImport(deps: FolderImportDeps) {
     if (!scanned.ok) return { ok: false, code: scanned.error.code, message: scanned.error.message ?? scanned.error.code, path: '/args/folder' };
     const scan = scanned.scan;
     const report: FolderImportReport = { folder, prepared: 0, skipped: scan.known, unsupported: scan.unsupported, rejected: [] };
-    const files = await unchanged(projectId, await importFiles(projectId, scan.files, settings, rig, report), report);
+    const job = deps.progress?.(projectId, scan.files.length);
+    const imported = await importFiles(projectId, scan.files, settings, rig, report, () => job?.done()).finally(() => job?.end());
+    const files = await unchanged(projectId, imported, report);
     const kept = service.prepareAssetImport(projectId, folder, files);
     if (!kept.ok) return { ok: false, code: kept.error.code, message: kept.error.message ?? kept.error.code };
     report.prepared = files.length;
@@ -117,9 +122,9 @@ export function createFolderImport(deps: FolderImportDeps) {
   /**
    * Every file of a scan imported where it is, side by side; what comes back
    * is in the scan's order, each model's new textures just before it. What an
-   * importer refuses goes into the report.
+   * importer refuses goes into the report. `onDone` is called for each file.
    */
-  async function importFiles(projectId: string, scan: readonly FolderImportFile[], settings: ImportSettings, rig: KnownRecord | undefined, report: FolderImportReport): Promise<PreparedImportFile[]> {
+  async function importFiles(projectId: string, scan: readonly FolderImportFile[], settings: ImportSettings, rig: KnownRecord | undefined, report: FolderImportReport, onDone: () => void): Promise<PreparedImportFile[]> {
     const { imports } = deps;
     const importedAt = new Date(deps.now()).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const prepared = (f: FolderImportFile, item: Record<string, unknown>, texturePaths?: Record<string, string>): PreparedImportFile => ({
@@ -144,13 +149,13 @@ export function createFolderImport(deps: FolderImportDeps) {
     );
     const importOne = (f: FolderImportFile): Promise<Imported> => {
       const had = inspected.get(f.path);
-      return had !== undefined ? Promise.resolve(had) : imports.importFile(projectId, f.path, f.kind, { byteLength: f.byteLength, ...(settings.ktx2 !== undefined ? { ktx2: settings.ktx2 } : {}) });
+      return (had !== undefined ? Promise.resolve(had) : imports.importFile(projectId, f.path, f.kind, { byteLength: f.byteLength, ...(settings.ktx2 !== undefined ? { ktx2: settings.ktx2 } : {}) })).finally(onDone);
     };
     // A texture file a model's extraction makes a texture of is that one, not the folder's own again.
     const own = new Map<string, Promise<Imported>>();
     const asked = new Set(models.map((f) => f.path));
     for (const f of scan) if (!asked.has(f.path) && batch?.claimed.has(f.path.toLowerCase()) !== true) own.set(f.path, importOne(f));
-    const plans = new Map((await batch?.finish() ?? []).map((r, i) => [models[i]!.path, r] as const));
+    const plans = new Map((await batch?.finish(onDone) ?? []).map((r, i) => [models[i]!.path, r] as const));
     const listed = new Set([...plans.values()].flatMap((r) => (r.ok ? r.plan.files.map((t) => t.path.toLowerCase()) : [])));
     // What no conversion took after all is imported as it is.
     for (const f of scan) {

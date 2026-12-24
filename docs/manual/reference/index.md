@@ -27,11 +27,11 @@ What the engine offers, generated from its source: the objects, components and c
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
 | [Command op arguments (acknowledgeBehaviorTrust to setAddress)](ops-detail-a-s.md) | 70 sections |
-| [Command op arguments (setAnimator to writeKitTestScene)](ops-detail-s-w.md) | 45 sections |
+| [Command op arguments (setAnimator to writeKitTestScene)](ops-detail-s-w.md) | 46 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FluidField)](types-a-f.md) | 96 sections |
 | [Types (FluidGroup to PrefabPartRemoval)](types-f-p.md) | 101 sections |
 | [Types (ProbeBake to UiEasing)](types-p-u.md) | 83 sections |
-| [Types (UiEngineAction to WindOctave)](types-u-w.md) | 44 sections |
+| [Types (UiEngineAction to WindOctave)](types-u-w.md) | 45 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
 | [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 29 sections |

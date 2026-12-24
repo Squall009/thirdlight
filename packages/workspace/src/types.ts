@@ -343,6 +343,18 @@ export interface WorkspaceService {
    * mutation at a time, FIFO arrival order).
    */
   runCommand(request: unknown): MutationResult;
+  /**
+   * The answer a request has without running it (a retry's recorded result, a
+   * paused project, a stale revision, bad arguments), or null: it is to be
+   * run. Asked before the host starts minutes of work for a request.
+   */
+  answerNow(request: unknown): MutationResult | null;
+  /**
+   * `runCommand` for a request `answerNow` let through before the host worked
+   * for it: it runs at the revision the project has now, so an edit made
+   * meanwhile does not refuse it. The request is recorded as sent.
+   */
+  runPreparedCommand(request: unknown): MutationResult;
 
   /** Make the last `count` history entries one undo/redo step (see service.ts). */
   groupHistory(projectId: string, count: number): boolean;

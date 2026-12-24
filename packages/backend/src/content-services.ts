@@ -20,6 +20,8 @@ import type { BackendConfig } from './config';
 import { ContentRoutes } from './content';
 import { createDecalPageAssembler } from './decal-page-assembly';
 import { createFbxConverter } from './fbx';
+import { createFileCommands } from './file-commands';
+import { createFileProgress } from './file-progress';
 import { createFolderImport } from './folder-import';
 import { createHeightAlphaChecks } from './height-alpha';
 import { sendError, sendJson } from './http';
@@ -45,6 +47,8 @@ export interface ContentServicesDeps {
   readonly nowMs: () => number;
   readonly logStartup: (message: string) => void;
   readonly recordProblem: RecordProblem;
+  /** Send a frame to the project's connected editors. */
+  readonly sendToProject: (projectId: string, frame: Record<string, unknown>) => void;
   readonly requireAuth: (req: IncomingMessage, projectId: string, adminOnly: boolean) => SessionError | null;
   /** A command the content side ran was applied (the file check's, a pack's). */
   readonly onApplied: (projectId: string, requestId: string, revision: number, origin: OriginDoc | null, change: unknown, sceneId?: string) => void;
@@ -71,11 +75,12 @@ export function createContentServices(deps: ContentServicesDeps) {
   // A model's "extract textures" import setting: its images become texture assets.
   const extraction = createModelExtraction({ service, imports, now: nowMs });
   const textures = createTextureExtraction({ service, extraction });
+  const progress = createFileProgress({ sendToProject: deps.sendToProject, nowMs });
   // The game folder is the truth for assets: moved and changed files, the import cache.
   const assetFiles = createAssetFileCheck({
     service,
     imports,
-    updates: createAssetUpdate({ service, imports, extraction, now: nowMs }),
+    updates: createAssetUpdate({ service, imports, extraction, progress, now: nowMs }),
     onApplied: (projectId, r) => deps.onApplied(projectId, r.requestId, r.revision, { kind: 'admin', clientId: 'file-check' }, r.change, (r as { sceneId?: string }).sceneId),
     onChecked: deps.onChecked,
     onReimported: (projectId, reimported) => {
@@ -84,8 +89,9 @@ export function createContentServices(deps: ContentServicesDeps) {
   });
   // Engine content packs (the Basic Kit) added to a project as ordinary items, one command at a time.
   const packs = createPackInstaller({ service, engineRoot: config.engineRoot, now: nowMs, textures, onApplied: (projectId, r, origin) => deps.onApplied(projectId, r.requestId, r.revision, origin, r.change, (r as { sceneId?: string }).sceneId) });
-  // A folder's files are inspected before its importAssets command.
-  const folderImport = createFolderImport({ service, imports, assetFiles, extraction, now: nowMs });
+  // The commands that take files in: a folder's, inspected before its importAssets, and assets' files imported again.
+  const folderImport = createFolderImport({ service, imports, assetFiles, extraction, progress, now: nowMs });
+  const fileCommands = createFileCommands({ service, folderImport, assetFiles });
   const contentRoutes = new ContentRoutes({
     service,
     now: nowMs,
@@ -100,5 +106,5 @@ export function createContentServices(deps: ContentServicesDeps) {
     assetFiles,
     thumbnails: createThumbnailCache((projectId) => service.importCacheDir(projectId)),
   });
-  return { textureEncoder, assetWorkers, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, folderImport, contentRoutes };
+  return { textureEncoder, assetWorkers, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, fileCommands, contentRoutes };
 }

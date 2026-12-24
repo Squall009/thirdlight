@@ -16,6 +16,9 @@
  * - Deleting: Delete, or a right-click, deletes what is chosen — thousands of
  *   items or whole folders in one command and one undo — and lists what stays
  *   because something still uses it.
+ * - Importing again: a right-click imports what is chosen again with other
+ *   settings (pictures encoded to KTX2, textures taken out of models), one
+ *   command and one undo for all of it.
  * - Opening: a double-click opens a folder, or the item's editor; a click
  *   shows the item in the Inspector.
  * - Making: the Create menu (the "create" button, or a right-click) makes a
@@ -33,7 +36,7 @@ import { INDEX_PAGE_DEFAULT, INDEX_PAGE_MAX } from '@thirdlight/project-model/li
 import type { FolderView, IndexEntryView, IndexQuery } from '../../session/catalog';
 import { ASSET_DRAG_TYPE, PREFAB_DRAG_TYPE } from '../../session/placement';
 import { isSearching, PROJECT_KINDS, parseSearch, searchQuery, shownKind, typeOf, withType } from '../../session/project-search';
-import { countOf, folderKey, folderOfPath, folderTrail, goneIn, isAssetKind, isWithin, itemKey, keysLeft, parseProjectDrag, PROJECT_DRAG_TYPE, selectionOf, type ProjectItem, type ProjectSelection } from '../../session/project-items';
+import { folderKey, folderOfPath, folderTrail, goneIn, isAssetKind, isWithin, itemKey, keysLeft, parseProjectDrag, PROJECT_DRAG_TYPE, selectionOf, type ProjectItem, type ProjectSelection } from '../../session/project-items';
 import type { TileThumbnails } from '../../viewport/thumbnails';
 import { useCatalog } from '../catalog/catalog-context';
 import { useIndexList } from '../catalog/useIndexList';
@@ -43,11 +46,12 @@ import { NewMaterialDialog } from '../material/NewMaterialDialog';
 import { LabelsBar } from '../LoadableFields';
 import type { LoadingNameActions } from '../useLoadingNames';
 import { ContextMenu } from '../ContextMenu';
-import type { MenuEntry } from '../MenuBar';
 import type { ItemActions } from './useItemActions';
 import { FolderTree } from './FolderTree';
 import { AssetTile, FolderTile, ItemTile, PieceTile, type ChooseEvent, type ProjectView } from './ProjectTiles';
+import { projectMenus } from './project-menus';
 import { useDeleteChosen } from './useDeleteChosen';
+import { useImportAgain } from './useImportAgain';
 import { useNaming } from './useNaming';
 import type { ProjectCommands } from './useProjectCommands';
 
@@ -281,12 +285,14 @@ export function ProjectWindow(p: Props): JSX.Element {
       while (shown !== '' && gone.folder(shown)) shown = folderOfPath(shown);
       if (shown !== folder) p.onFolder(shown);
     },
-    onShow: (item) => {
-      if (item.kind === 'folder') return p.onFolder(item.id);
-      if (item.kind === 'asset') p.onSelectAsset(item.id);
-      p.onInspect(item);
-    },
+    onShow: (item) => showItem(item),
   });
+  const importing = useImportAgain({ actions: p.actions, onShow: (item) => showItem(item), onError: setError });
+  const showItem = (item: ProjectItem): void => {
+    if (item.kind === 'folder') return p.onFolder(item.id);
+    if (item.kind === 'asset') p.onSelectAsset(item.id);
+    p.onInspect(item);
+  };
   const deleteChosen = (): void => deleting.start(selectionOf(chosen));
 
   /** Start naming a new item of a kind (it is made in the folder shown when the name is confirmed). */
@@ -299,41 +305,7 @@ export function ProjectWindow(p: Props): JSX.Element {
     }
     naming.create(key, label, defaultName);
   };
-  /** The Create menu: each kind, grouped into submenus where a kind has variants (graph material templates, graph kinds). */
-  const createEntries = (): MenuEntry[] => {
-    const out: MenuEntry[] = [{ label: 'Folder', disabled: folder === null, reason: 'Choose a folder of the game folder first', onSelect: naming.newFolder }];
-    const groups = new Map<string, MenuEntry[]>();
-    for (const k of p.actions?.createKinds ?? []) {
-      const entry = { label: k.label, onSelect: () => (k.immediate === true ? void run(p.actions!.create(k.key, k.defaultName)) : startCreate(k.key, k.group !== undefined ? `${k.group}: ${k.label}` : k.label, k.defaultName)) };
-      if (k.group === undefined) {
-        out.push(entry);
-        continue;
-      }
-      let g = groups.get(k.group);
-      if (g === undefined) {
-        g = [];
-        groups.set(k.group, g);
-        out.push({ label: k.group, items: g });
-      }
-      g.push(entry);
-    }
-    return out;
-  };
-  /** Delete in a right-click menu: what is chosen when the menu is on one of several, else what it is on. */
-  const deleteEntry = (key: string): MenuEntry => (chosen.size > 1 && chosen.has(key) ? { label: `Delete ${countOf(selectionOf(chosen))}`, shortcut: 'Del', onSelect: deleteChosen } : { label: 'Delete', shortcut: 'Del', onSelect: () => deleting.start(selectionOf([key])) });
-  const menuEntries = (item: ProjectItem | null, on: string | undefined): MenuEntry[] => {
-    const create: MenuEntry = { label: 'Create', items: createEntries() };
-    if (on !== undefined) return [{ label: 'Open', onSelect: () => p.onFolder(on) }, { label: 'Rename', onSelect: () => naming.renameFolder(on) }, deleteEntry(folderKey(on)), 'separator', create];
-    if (item === null) return [create];
-    return [
-      { label: 'Open', onSelect: () => p.onOpen(item) },
-      ...(item.kind === 'prefab' && p.actions !== undefined ? [{ label: 'Create variant', onSelect: () => void run(p.actions!.createVariant(item.id)) }] : []),
-      // A scene is deleted from the Hierarchy, once it is empty.
-      ...(item.kind !== 'scene' || (chosen.size > 1 && chosen.has(itemKey(item))) ? [deleteEntry(itemKey(item))] : []),
-      'separator',
-      create,
-    ];
-  };
+  const menus = projectMenus({ folder, chosen, actions: p.actions, naming, deleting, importing, run, startCreate, onOpen: p.onOpen, onFolder: p.onFolder });
   /** A right-click on an item or a folder chooses it (when it is not chosen) and offers it; elsewhere in the list, the Create menu. */
   const onContextMenu = (ev: ReactMouseEvent<HTMLDivElement>): void => {
     if (p.actions === undefined) return;
@@ -365,7 +337,7 @@ export function ProjectWindow(p: Props): JSX.Element {
     const mod = ev.ctrlKey || ev.metaKey;
     const key = ev.key.toLowerCase();
     // The window's scene shortcuts are not meant here; undo, redo and an Escape with nothing here to clear are (it closes the editor window).
-    if (!(mod && (key === 'z' || key === 'y')) && !(ev.key === 'Escape' && chosen.size === 0 && clip === null && !deleting.open)) ev.stopPropagation();
+    if (!(mod && (key === 'z' || key === 'y')) && !(ev.key === 'Escape' && chosen.size === 0 && clip === null && !deleting.open && !importing.open)) ev.stopPropagation();
     if (mod && key === 'x') {
       ev.preventDefault();
       cut();
@@ -383,6 +355,7 @@ export function ProjectWindow(p: Props): JSX.Element {
       deleteChosen();
     } else if (ev.key === 'Escape') {
       if (deleting.open) return deleting.close();
+      if (importing.open) return importing.close();
       setChosen(new Set());
       setClip(null);
     }
@@ -491,6 +464,7 @@ export function ProjectWindow(p: Props): JSX.Element {
           </div>
         )}
         {deleting.panel}
+        {importing.panel}
         {p.loading !== undefined && labelItems.length > 1 && <LabelsBar items={labelItems} actions={p.loading} onClear={() => setChosen(new Set())} />}
         <VirtualList
           key={listKey}
@@ -562,7 +536,7 @@ export function ProjectWindow(p: Props): JSX.Element {
             );
           }}
         />
-        {menuAt !== null && <ContextMenu at={{ x: menuAt.x, y: menuAt.y }} items={menuAt.createOnly === true ? createEntries() : menuEntries(menuAt.item, menuAt.folder)} label={menuAt.createOnly === true ? 'create menu' : 'project window menu'} onClose={() => setMenuAt(null)} />}
+        {menuAt !== null && <ContextMenu at={{ x: menuAt.x, y: menuAt.y }} items={menuAt.createOnly === true ? menus.create() : menus.of(menuAt.item, menuAt.folder)} label={menuAt.createOnly === true ? 'create menu' : 'project window menu'} onClose={() => setMenuAt(null)} />}
         <div className="tl-assets__paging" data-total={list.total ?? ''}>
           {folderCount > 0 ? `${folderCount} folder(s) · ` : ''}
           {list.total ?? '…'} item(s)

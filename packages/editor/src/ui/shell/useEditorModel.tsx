@@ -92,7 +92,7 @@ export function useEditorModel() {
   const [selection, setSelection] = useState<{ ids: string[]; primary: string | null }>({ ids: [], primary: null });
   const selectedId = selection.primary;
   const setSelectedId = useCallback((id: string | null) => setSelection({ ids: id === null ? [] : [id], primary: id }), []);
-  const [ui, setUi] = useState<ClientUiState>({ connection: 'idle', save: 'idle', error: null, conflict: null, revision: 0, undoDepth: 0, redoDepth: 0, external: null, problems: [] });
+  const [ui, setUi] = useState<ClientUiState>({ connection: 'idle', save: 'idle', error: null, conflict: null, revision: 0, undoDepth: 0, redoDepth: 0, external: null, problems: [], filesProgress: null });
   /** A prefab opened on its own: its objects are drawn, picked and inspected beside the scenes' while its editor is open. */
   const prefabStage = usePrefabStage(clientRef, ui.revision);
   const openPrefabRef = useRef(prefabStage.stage);

@@ -21,11 +21,11 @@
  * delete of thousands stay small. A client reads the project again after an
  * undo, as it does when files made outside are adopted.
  */
-import { ENV_PRESETS_LIST, isValidSourcePath, resourceKindDef } from '@thirdlight/project-model';
+import { ENV_PRESETS_LIST, resourceKindDef } from '@thirdlight/project-model';
 
 import { contentOf, type OpInput } from './content-ops';
-import { fieldType, fieldUnexpected, fieldValue, isPlainObjectStrict, noChangeContent, type CommandError } from './errors';
-import type { FolderMove, MoveItemRef } from './move-ops';
+import { fieldUnexpected, fieldValue, noChangeContent, type CommandError } from './errors';
+import { validateFolderList, validateItemList, type FolderMove, type MoveItemRef } from './move-ops';
 import { gateResultState, type OpOutcome } from './ops';
 import type { ContentDocument, SceneDocument } from './types';
 
@@ -91,27 +91,14 @@ export function validateDeleteResourcesArgs(args: Record<string, unknown>): { ok
   for (const k of Object.keys(args)) if (k !== 'items' && k !== 'folders') return { ok: false, error: fieldUnexpected(`/args/${k}`, k, 'items, folders') };
   const out: DeleteResourcesArgs = {};
   if (args['items'] !== undefined) {
-    if (!Array.isArray(args['items'])) return { ok: false, error: fieldType('/args/items', args['items'], 'array of { kind, id }') };
-    const items: MoveItemRef[] = [];
-    for (let i = 0; i < args['items'].length; i++) {
-      const v: unknown = args['items'][i];
-      if (!isPlainObjectStrict(v)) return { ok: false, error: fieldType(`/args/items/${i}`, v, 'object { kind, id }') };
-      for (const k of Object.keys(v)) if (k !== 'kind' && k !== 'id') return { ok: false, error: fieldUnexpected(`/args/items/${i}/${k}`, k, 'kind, id') };
-      if (typeof v['kind'] !== 'string' || v['kind'] === '') return { ok: false, error: fieldType(`/args/items/${i}/kind`, v['kind'], 'string (asset, an asset kind or a resource kind)') };
-      if (typeof v['id'] !== 'string' || v['id'] === '') return { ok: false, error: fieldType(`/args/items/${i}/id`, v['id'], 'string (an id)') };
-      items.push({ kind: v['kind'], id: v['id'] });
-    }
-    out.items = items;
+    const items = validateItemList(args['items'], 'asset, an asset kind or a resource kind');
+    if (!items.ok) return items;
+    out.items = items.items;
   }
   if (args['folders'] !== undefined) {
-    if (!Array.isArray(args['folders'])) return { ok: false, error: fieldType('/args/folders', args['folders'], 'array of folder paths') };
-    const folders: string[] = [];
-    for (let i = 0; i < args['folders'].length; i++) {
-      const f: unknown = args['folders'][i];
-      if (typeof f !== 'string' || !isValidSourcePath(f)) return { ok: false, error: fieldValue(`/args/folders/${i}`, f, 'a folder of the game folder, relative, with forward slashes (e.g. assets/props)', 'folders names folders deleted with everything the project holds in them') };
-      folders.push(f);
-    }
-    out.folders = folders;
+    const folders = validateFolderList(args['folders'], 'folders names folders deleted with everything the project holds in them');
+    if (!folders.ok) return folders;
+    out.folders = folders.folders;
   }
   if ((out.items ?? []).length === 0 && (out.folders ?? []).length === 0) return { ok: false, error: fieldValue('/args', args, 'items or folders with at least one entry', 'deleteResources deletes items or folders') };
   return { ok: true, args: out };

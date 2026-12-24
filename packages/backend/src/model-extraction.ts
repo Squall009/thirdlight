@@ -87,8 +87,8 @@ export type ExtractionResult = { ok: true; plan: ExtractionPlan } | Refused;
 export interface Extraction {
   /** The files the new textures are made from (lower case): the folder's own import leaves them to this. */
   readonly claimed: ReadonlySet<string>;
-  /** Write, encode and convert: each model's plan, in the order they were given. */
-  finish(): Promise<ExtractionResult[]>;
+  /** Write, encode and convert: each model's plan, in the order they were given (`onModel`: called as each is done). */
+  finish(onModel?: () => void): Promise<ExtractionResult[]>;
 }
 
 export interface TextureRecordLike {
@@ -197,7 +197,7 @@ export function createModelExtraction(deps: ModelExtractionDeps) {
       const r = reads[i]!;
       return r.ok ? r.pictures.map((p) => decide(i, input, p)) : [];
     });
-    return { claimed: new Set(byPath.keys()), finish: () => finish(projectId, inputs, reads, uses, [...byPath.values()]) };
+    return { claimed: new Set(byPath.keys()), finish: (onModel) => finish(projectId, inputs, reads, uses, [...byPath.values()], onModel) };
   }
 
   async function finish(
@@ -206,6 +206,7 @@ export function createModelExtraction(deps: ModelExtractionDeps) {
     reads: readonly ({ ok: true; digest: string; byteLength: number } | Refused)[],
     uses: readonly (readonly PictureUse[])[],
     tasks: readonly PictureTask[],
+    onModel: (() => void) | undefined,
   ): Promise<ExtractionResult[]> {
     const importedAt = new Date(deps.now()).toISOString().replace(/\.\d{3}Z$/, 'Z');
     // Each model writes the pictures that are first found in it, in one job.
@@ -237,55 +238,54 @@ export function createModelExtraction(deps: ModelExtractionDeps) {
     };
     const made = new Map(tasks.map((t) => [t, make(t)] as const));
 
-    const converted = await Promise.all(
-      inputs.map(async (input, i) => {
-        const r = reads[i]!;
-        if (!r.ok) return r;
-        const images: ExtractedImage[] = [];
-        const imagePaths: Record<string, string> = {};
-        const from = new Map<PictureTask, MadePicture>();
-        for (const { picture, becomes, reused } of uses[i]!) {
-          const entry: ExtractedImage = { image: picture.index, name: picture.name, ...(picture.lossless !== null ? { from: picture.lossless } : {}) };
-          images.push(entry);
-          if ('why' in becomes) {
-            entry.note = becomes.why;
+    const convertOne = async (input: ExtractionInput, i: number) => {
+      const r = reads[i]!;
+      if (!r.ok) return r;
+      const images: ExtractedImage[] = [];
+      const imagePaths: Record<string, string> = {};
+      const from = new Map<PictureTask, MadePicture>();
+      for (const { picture, becomes, reused } of uses[i]!) {
+        const entry: ExtractedImage = { image: picture.index, name: picture.name, ...(picture.lossless !== null ? { from: picture.lossless } : {}) };
+        images.push(entry);
+        if ('why' in becomes) {
+          entry.note = becomes.why;
+          continue;
+        }
+        let encoding = picture.mode;
+        if ('digest' in becomes) {
+          const m = await made.get(becomes)!;
+          if (!m.ok) {
+            entry.note = m.why;
             continue;
           }
-          let encoding = picture.mode;
-          if ('digest' in becomes) {
-            const m = await made.get(becomes)!;
-            if (!m.ok) {
-              entry.note = m.why;
-              continue;
-            }
-            from.set(becomes, m);
-            encoding = m.encoding;
-            if (m.note !== undefined) entry.note = m.note;
-          }
-          entry.file = becomes.path;
-          if (reused) entry.reused = true;
-          if (encoding !== null) entry.encoding = encoding;
-          imagePaths[String(picture.index)] = becomes.path;
+          from.set(becomes, m);
+          encoding = m.encoding;
+          if (m.note !== undefined) entry.note = m.note;
         }
-        const report: TextureExtractionReport = { images, created: [] };
-        const taken = Object.keys(imagePaths).map(Number);
-        if (taken.length === 0 && input.lods === null) return { ok: true as const, model: null, report, imagePaths: {}, from: new Map<PictureTask, MadePicture>() };
-        const c = await imports.run(projectId, 'convertModel', { source: input.source, digest: r.digest, taken, lods: input.lods, skinned: input.skinned }, { holds: r.byteLength });
-        if (c.ok && c.lods !== undefined) report.lods = c.lods;
-        if (c.ok && c.model !== null) return { ok: true as const, model: c.model, report, imagePaths, from };
-        // The model comes in as it is, its pictures inside.
-        if (!c.ok) {
-          for (const e of images) {
-            delete e.file;
-            delete e.reused;
-            delete e.encoding;
-            e.note = c.message;
-          }
-          if (images.length === 0) report.lods = { error: c.message };
+        entry.file = becomes.path;
+        if (reused) entry.reused = true;
+        if (encoding !== null) entry.encoding = encoding;
+        imagePaths[String(picture.index)] = becomes.path;
+      }
+      const report: TextureExtractionReport = { images, created: [] };
+      const taken = Object.keys(imagePaths).map(Number);
+      if (taken.length === 0 && input.lods === null) return { ok: true as const, model: null, report, imagePaths: {}, from: new Map<PictureTask, MadePicture>() };
+      const c = await imports.run(projectId, 'convertModel', { source: input.source, digest: r.digest, taken, lods: input.lods, skinned: input.skinned }, { holds: r.byteLength });
+      if (c.ok && c.lods !== undefined) report.lods = c.lods;
+      if (c.ok && c.model !== null) return { ok: true as const, model: c.model, report, imagePaths, from };
+      // The model comes in as it is, its pictures inside.
+      if (!c.ok) {
+        for (const e of images) {
+          delete e.file;
+          delete e.reused;
+          delete e.encoding;
+          e.note = c.message;
         }
-        return { ok: true as const, model: null, report, imagePaths: {}, from: new Map<PictureTask, MadePicture>() };
-      }),
-    );
+        if (images.length === 0) report.lods = { error: c.message };
+      }
+      return { ok: true as const, model: null, report, imagePaths: {}, from: new Map<PictureTask, MadePicture>() };
+    };
+    const converted = await Promise.all(inputs.map((input, i) => convertOne(input, i).finally(onModel)));
 
     // A texture several models draw with is listed with the first of them; one no model draws with after all is taken back.
     const listed = new Set<PictureTask>();

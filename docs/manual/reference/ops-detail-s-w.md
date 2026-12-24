@@ -591,6 +591,29 @@ interface UnpackPrefabArgs {
 }
 ```
 
+<a id="op-updateAssets"></a>
+## updateAssets
+
+Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
+
+Arguments (`args`):
+
+```ts
+/** `updateAssets` args. */
+interface UpdateAssetsArgs {
+  /** The assets to look at (absent, and no folders either: every asset whose file changed). */
+  assetIds?: string[];
+  /** Folders of the game folder: the assets whose files are in them, at any depth. */
+  folders?: string[];
+  /** How the named PNG, JPEG and WebP textures are imported from now on: encoded to KTX2 with this encoding, or `none` (as they are). */
+  ktx2?: 'none' | 'color' | 'normal' | 'data';
+  /** Whether the named models' images are texture assets from now on. */
+  extractTextures?: boolean;
+  /** Whether the named GLB models get generated levels of detail from now on. */
+  generateLods?: boolean;
+}
+```
+
 <a id="op-updateEntity"></a>
 ## updateEntity
 

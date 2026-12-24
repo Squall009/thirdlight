@@ -25,7 +25,7 @@ import { randomBytes } from 'node:crypto';
 import { validateUpdateAssetsArgs, type AssetFileEntry, type AssetFilesResult, type CommandError, type MutationResult, type MutationSuccess, type ResourceCheckReport, type WorkspaceService } from '@thirdlight/workspace';
 
 import type { AssetImport } from './asset-import';
-import { convertsGlb, settingsChange, type AssetReimport, type AssetUpdate, type CommandOutcome, type UpdateFailure, type UpdateItem, type UpdateOutcome, type UpdateSettings } from './asset-update';
+import { convertsGlb, recordedFile, settingsChange, type AssetReimport, type AssetUpdate, type CommandOutcome, type RecordWithFile, type UpdateFailure, type UpdateItem, type UpdateOutcome, type UpdateSettings } from './asset-update';
 
 export type { AssetReimport } from './asset-update';
 
@@ -130,6 +130,14 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
         await Promise.all(jobs);
       },
     });
+
+  /** The assets whose files are in these folders, at any depth. */
+  const assetsIn = (projectId: string, folders: readonly string[]): string[] => {
+    if (folders.length === 0) return [];
+    const captured = service.readCapturedV3(projectId);
+    const assets = captured.ok ? (((captured.read.content as { assets?: RecordWithFile[] } | null)?.assets ?? []) as RecordWithFile[]) : [];
+    return assets.filter((a) => folders.some((f) => recordedFile(a)?.startsWith(`${f}/`) === true)).map((a) => a.assetId);
+  };
 
   /** What there is to do about the files looked at (`follow`: the missing ones are looked for where their sidecars are now). */
   async function toUpdate(projectId: string, entries: readonly AssetFileEntry[], follow: boolean, settings: UpdateSettings = {}): Promise<UpdateItem[]> {
@@ -252,17 +260,19 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
     reimportChanged: (projectId: string, assetIds: readonly string[]): Promise<Checked> => checked(projectId, { relocate: false, assetIds }),
     /**
      * An `updateAssets` an editor or an agent sent, after any check running:
-     * the files of the assets it names (every changed one without a list)
-     * are imported, then its command runs (`run`) and reads what was
-     * prepared. The report says what became of each asset.
+     * the files of the assets it names, by id or by their folder (every
+     * changed one without either), are imported, then its command runs
+     * (`run`) and reads what was prepared. The report says what became of
+     * each asset.
      */
     update: (projectId: string, args: unknown, run: () => MutationResult): Promise<{ result: MutationResult; report: AssetUpdateReport | null }> =>
       queued(projectId, async () => {
         const parsed = validateUpdateAssetsArgs((args ?? {}) as Record<string, unknown>);
         // Malformed args are the command's to refuse.
         if (!parsed.ok) return { result: run(), report: null };
-        const { assetIds, ...settings } = parsed.args;
-        const files = await look(projectId, assetIds !== undefined ? { assetIds } : { changedOnly: true });
+        const { assetIds, folders, ...settings } = parsed.args;
+        const named = assetIds !== undefined || folders !== undefined ? [...new Set([...(assetIds ?? []), ...assetsIn(projectId, folders ?? [])])] : undefined;
+        const files = await look(projectId, named !== undefined ? { assetIds: named } : { changedOnly: true });
         if (!files.ok) return { result: run(), report: null };
         const items = await toUpdate(projectId, files.entries, true, settings);
         const update = await updates.prepare(projectId, items, settings);

@@ -19,6 +19,7 @@ import { defaultTrimSheet } from '@thirdlight/project-model/trim-sheet';
 import { materialBadges } from '@thirdlight/project-model/voxel-materials';
 import { resolveMaterialInstancesLike, type MaterialDefLike } from '@thirdlight/three-adapter';
 
+import { reimportArgs, type AssetUpdateView, type ReimportSettings } from '../../session/asset-reimport';
 import type { WorkspaceAction } from '../../session/editor-window';
 import { biomeGroundOptions, newBiome } from '../../session/biome-edits';
 import { newEffect } from '../../session/effect-edit';
@@ -117,6 +118,8 @@ export interface ItemActions {
   remove(item: ProjectItem): Promise<string | null>;
   /** Delete many items, and folders with everything in them: one command and one undo. What something else still uses stays, named in the change. */
   removeAll(sel: ProjectSelection): Promise<{ ok: true; change: DeleteResourcesChange } | { ok: false; message: string }>;
+  /** Import many assets' files again, folders with everything in them, with these settings from now on: one command and one undo. What could not be done is named in the report. */
+  importAgain(sel: ProjectSelection, settings: ReimportSettings): Promise<{ ok: true; report: AssetUpdateView } | { ok: false; message: string }>;
   /** The last refused delete (the Inspector shows it under the item). */
   readonly deleteError: { item: ProjectItem; message: string } | null;
   /** A prefab's variant: a new prefab made of one copy of it, shown in the Inspector after. */
@@ -332,6 +335,18 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
     [clientRef, workspaceDispatch, onDeleted],
   );
 
+  const importAgain = useCallback(
+    async (sel: ProjectSelection, settings: ReimportSettings): Promise<{ ok: true; report: AssetUpdateView } | { ok: false; message: string }> => {
+      const c = clientRef.current;
+      if (c === null) return { ok: false, message: 'not connected' };
+      const res = await c.command('updateAssets', reimportArgs(sel, settings), c.projection.revision);
+      // With nothing to do, or nothing that could be done, the command is refused and the report says which.
+      const report = res.ok ? res.assetUpdate : res.response.assetUpdate;
+      return report !== undefined ? { ok: true, report } : { ok: false, message: refusal(res) ?? 'the files were not imported again' };
+    },
+    [clientRef],
+  );
+
   const createVariant = useCallback(
     async (basePrefabId: string): Promise<string | null> => {
       const c = clientRef.current;
@@ -351,5 +366,5 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
   const badgeMap = useMemo(() => new Map(resolveMaterialInstancesLike(materials as unknown as MaterialDefLike[]).map((m) => [m.materialId, materialBadges(m as unknown as MaterialDef)] as const)), [materials]);
   const badges = useCallback((kind: string, id: string): readonly string[] => (kind === 'material' ? (badgeMap.get(id) ?? []) : []), [badgeMap]);
 
-  return useMemo(() => ({ createKinds, create, canRename, rename, canDelete, remove, removeAll, deleteError, createVariant, badges }), [createKinds, create, canRename, rename, canDelete, remove, removeAll, deleteError, createVariant, badges]);
+  return useMemo(() => ({ createKinds, create, canRename, rename, canDelete, remove, removeAll, importAgain, deleteError, createVariant, badges }), [createKinds, create, canRename, rename, canDelete, remove, removeAll, importAgain, deleteError, createVariant, badges]);
 }

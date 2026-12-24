@@ -85,6 +85,8 @@ export interface FolderImportView {
   folder: string;
   prepared: number;
   skipped: { path: string; assetId: string }[];
+  /** Files imported before that changed since: imported again. */
+  reimported?: { path: string; assetId: string; version: number }[];
   unsupported: { path: string; reason: string }[];
   rejected: { path: string; code: string; message: string }[];
 }
@@ -92,6 +94,7 @@ export interface FolderImportView {
 /** One line for the Assets tab. */
 export function describeFolderImport(added: number, report: FolderImportView | undefined): string {
   const parts = [`imported ${added} asset${added === 1 ? '' : 's'}`];
+  if (report?.reimported !== undefined && report.reimported.length > 0) parts.push(`${report.reimported.length} changed and imported again`);
   if (report !== undefined && report.skipped.length > 0) parts.push(`${report.skipped.length} already imported`);
   const notImported = [...(report?.unsupported ?? []).map((u) => `${u.path.split('/').pop()} (${u.reason})`), ...(report?.rejected ?? []).map((r) => `${r.path.split('/').pop()} (${r.message})`)];
   if (notImported.length > 0) parts.push(`not imported: ${notImported.slice(0, 8).join('; ')}${notImported.length > 8 ? ` and ${notImported.length - 8} more` : ''}`);

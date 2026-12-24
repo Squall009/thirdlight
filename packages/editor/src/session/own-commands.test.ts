@@ -117,7 +117,10 @@ function makeClient(onState: (s: { conflict: unknown }) => void = () => undefine
 }
 
 describe('SessionClient — own commands made before the previous result arrived', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it('applies the HTTP ack at once and sends the next edit against the acked revision', async () => {
     const be = fakeBackend();
@@ -202,6 +205,30 @@ describe('SessionClient — own commands made before the previous result arrived
     expect(await b).toMatchObject({ ok: true, revision: 3 });
     expect(be.sent.map((x) => x.expectedRevision)).toEqual([1, 2]);
     expect(be.state.settings).toEqual({ render_scale: 0.75, dynamic_resolution: 1 });
+  });
+
+  it('edits do not wait for an import made before them, and an import whose answer something on the way gave up on is asked for again until it is done', async () => {
+    const be = fakeBackend();
+    let clock = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    const imports: string[] = [];
+    let answer: (r: Response) => void = () => undefined;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body?: string }) => {
+      const env = JSON.parse(init.body ?? '{}') as { op: string; requestId: string };
+      if (env.op !== 'importAssets') return be.fetchStub(url, init);
+      imports.push(env.requestId);
+      if (imports.length === 4) return new Promise<Response>((r) => (answer = r));
+      clock += 60_000;
+      throw new TypeError('the connection was closed');
+    }));
+    const c = makeClient();
+    const imported = c.command('importAssets', { folder: 'assets/pile' }, c.projection.revision);
+    const edit = c.command('setComponent', { entityId: 'crate', component: 'box', value: { roughness: 0.2 } }, c.projection.revision);
+    expect(await edit).toMatchObject({ ok: true, revision: 2 });
+    await vi.waitFor(() => expect(imports).toHaveLength(4));
+    expect(new Set(imports).size).toBe(1);
+    answer(new Response(JSON.stringify({ ok: true, op: 'importAssets', requestId: imports[0], revision: 3, duplicated: false, change: { type: 'importAssets', added: [], removed: [] }, folderImport: { prepared: 0 } }), { status: 200 }));
+    expect(await imported).toMatchObject({ ok: true, revision: 3, folderImport: { prepared: 0 } });
   });
 
   it('does not resend a whole-document edit built from the old view', async () => {

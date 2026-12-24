@@ -30,6 +30,7 @@ import {
   RESOURCE_CREATING_OPS,
 } from '@thirdlight/protocol';
 import { CONTENT_CONVERT_WAIT_MS } from './backend-client';
+import { LISTED_MAX } from './short-lists';
 import {
   ENGINE_MATERIAL_PROFILES,
   PHYSICAL_LIMITS,
@@ -256,8 +257,14 @@ export const TOOL_DETAILS = {
     'importAssets {folder, labels?: [label], ktx2?: "color"|"normal"|"data", extractTextures?: bool, generateLods?: bool, partFor?: rigAssetId} imports every supported file of a game-folder folder, subfolders ' +
     'included, in one command and one undo: each becomes an asset named after its file (assets/audio/voice/line-001.ogg → "line-001"; the id is the ' +
     'name made id-safe, -2, -3 … when taken; a file whose sidecar names an unused id keeps it), with the labels on every one (a label: a letter or ' +
-    'digit, then letters, digits, _ - . /). Files already imported are skipped, and the result\'s ' +
-    'folderImport lists them (skipped), files no importer takes (unsupported) and files an importer refused (rejected); undo forgets the assets, the files stay. ' +
+    'digit, then letters, digits, _ - . /). Files already imported are skipped, or imported again when they changed (all in one more command and undo), and the result\'s ' +
+    'folderImport lists them (skipped, reimported), files no importer takes (unsupported) and files an importer refused (rejected); undo forgets the assets, the files stay. ' +
+    'updateAssets {assetIds?: [id], folders?: ["assets/walls"], ktx2?: "none"|"color"|"normal"|"data", extractTextures?: bool, generateLods?: bool} imports files again, any number in one command and one undo: ' +
+    'the named assets\' and the folders\', or without either every file that changed or moved on disk (what the file check does by itself when an editor opens or gets focus); with a setting (assetIds or folders then required) the PNG, JPEG and WebP textures ' +
+    'among them are imported that way from now on (ktx2 "none": as they are), the GLB models get their images taken out or their levels generated, whether their files changed or not. An asset that cannot be taken in stays as it was; ' +
+    'the result\'s assetUpdate lists reimported, moved, rebuilt, failed [{assetId, code, message}] and the number unchanged (no_change: nothing was to do). ' +
+    'Both work on their files first (many at once, on every core; thousands of pictures to encode take minutes): edits sent meanwhile are applied and do not refuse the import, and a call that stops waiting answers still_working with the requestId to send the same command again with, which waits for the same work. ' +
+    `An answer about many files lists the first ${LISTED_MAX} of each list, with the count beside it (addedCount, idsCount …); tl_content_query target="index" pages through the assets. ` +
     'With partFor (a model asset, the rig) every new model is a part of that rig from its first version (with generateLods its skinned meshes get their levels at this import); a model whose bones the rig lacks is rejected alone (part_bones_missing) and not imported; a file already imported keeps its record\'s partFor, and one whose record names another rig is rejected unchanged (part_for_differs; change it with setAssetOptions partFor). ' +
     'Asset records and tl_content_query assets carry their labels. Addresses and labels are the names scripts load by: ' +
     'setLabels {items: [{kind, id}], add?: [label], remove?: [label]} labels any number of assets (kind "asset" or the asset kind) and resources ' +
@@ -641,7 +648,7 @@ export const TOOL_DETAILS = {
     'net - where each named endpoint connects for this play: {endpointId: {source: "live"} (its Play address) | {source: "recording", file (a recorded run, JSON, in the game folder: each connection receives what that run\'s connection received, at the same times after it opened), connection? (the run\'s connection number; absent: the first)} | {source: "mock", script (a Node module in the game folder: export default {open?(link), message?(link, bytes), close?(link, code, reason)}, link {id, send(bytes), close(code?, reason?)}; it runs on a thread of its own while the play lasts)}}; the backend serves a recording or a mock on 127.0.0.1 for the play, so no game server is needed. ' +
     'The result echoes the resolved start; tl_game_observe reports start {ok, applied | reason}. ' +
     'Before building, the file check imports again every asset file changed on disk (as Unity refreshes before Play, without asking); the result\'s check is that check\'s report ' +
-    '(as the file check\'s check): check.reimported [{assetId, file, version, reason file_changed|converted_again, oldDigest, newDigest}], check.failed, check.rebuilt; ' +
+    '(as the file check\'s check): check.reimported [{assetId, file, version, reason file_changed|converted_again|settings_changed, oldDigest, newDigest}], check.failed, check.rebuilt; ' +
     'each re-import is also a Problems line (code asset_reimported, tl_diagnostics). ' +
     'A missing asset file a start scene draws refuses the start, naming every missing file at once in error.missingFiles [{assetId, kind, path, inStart, code}]; ' +
     'missing files no start scene draws are stood in for (magenta box, checker texture, silence) and listed in the result\'s placeholders. ' +

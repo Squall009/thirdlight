@@ -157,6 +157,18 @@ export type MutationOp = M1MutationOp | ContentMutationOp | PrefabMutationOp | V
 export const MUTATION_OPS: readonly MutationOp[] = [...M1_MUTATION_OPS, ...CONTENT_MUTATION_OPS, ...PREFAB_MUTATION_OPS, ...V3_MUTATION_OPS];
 
 /**
+ * The commands that take files in (a folder's, or assets' files imported
+ * again): the backend reads, converts and encodes the files first, minutes
+ * for thousands of pictures, and runs the command once that is done. The
+ * same request sent again meanwhile waits for the same work.
+ */
+export const FILE_WORK_OPS = ['importAssets', 'updateAssets'] as const satisfies readonly MutationOp[];
+
+export function isFileWorkOp(op: unknown): op is (typeof FILE_WORK_OPS)[number] {
+  return typeof op === 'string' && (FILE_WORK_OPS as readonly string[]).includes(op);
+}
+
+/**
  * The voxel world ops: a new world made, one stroke edit, the engine's kit test scene
  * written into a box, a layer added to a world's stack, or a column stroke on a layer's grid. They ride the command route and envelope like every op (so the
  * editor and MCP send them the same way), but a voxel world keeps its own

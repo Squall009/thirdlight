@@ -270,12 +270,10 @@ export function createBackend(
   const { tokenScope, requireAuth, originRejected, trustedRequest } = auth;
 
   // The content side: imports, the game folder's file check, texture slots and decal pages, packs, the content transport.
-  const { textureEncoder, assetWorkers, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, folderImport, contentRoutes } = createContentServices({
-    config,
-    service,
-    nowMs,
-    logStartup,
+  const { textureEncoder, assetWorkers, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, fileCommands, contentRoutes } = createContentServices({
+    config, service, nowMs, logStartup,
     recordProblem: (projectId, source, code, message) => recordProblem(projectId, source, code, message),
+    sendToProject: (projectId, frame) => channel.sendToProject(projectId, frame),
     requireAuth,
     onApplied: (...args) => notifyMutationApplied(...args),
     // A full check is when a Play build is made ahead (the Play routes are made below).
@@ -439,7 +437,7 @@ export function createBackend(
     } });
   const { serveEditorPage, dispatchPreview } = makePreviewRoutes({ config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile: (projectId, file) => service.openBlobFile(projectId, file), onFileChanged, voxels: voxels.reads });
   const refreshSkill = makeSkillRefresh({ engineRoot: config.engineRoot, service, log: logStartup });
-  const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, folderImport, assetFiles, textures, voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, refreshSkill: refreshSkill.project, onOwnerLost: (sessionId: string, detail?: string) => plays.onOwnerDisconnected(sessionId, detail) });
+  const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, fileCommands, textures, voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, refreshSkill: refreshSkill.project, onOwnerLost: (sessionId: string, detail?: string) => plays.onOwnerDisconnected(sessionId, detail) });
   const library = makeLibraryRoutes({ service, requireAuth });
   const project = makeProjectRoutes({ config, service, sessions, problems: problemLog, checks, packs, requireAuth, authorized: auth.authorized, refreshSkill: refreshSkill.folder, engine: async () => ({ ...engineInfo(), manual: await manualSummary(manual) }) });
 

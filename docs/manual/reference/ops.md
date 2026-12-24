@@ -181,6 +181,7 @@ interface MutationFailure {
 | [`setVoxelLayer`](ops-detail-s-w.md#op-setVoxelLayer) | { world: string; layer: number; on?: boolean; name?: string; biomes?: string[] } |  |
 | [`undo`](ops-detail-s-w.md#op-undo) | EmptyArgs |  |
 | [`unpackPrefab`](ops-detail-s-w.md#op-unpackPrefab) | UnpackPrefabArgs |  |
+| [`updateAssets`](ops-detail-s-w.md#op-updateAssets) | UpdateAssetsArgs | `assets` |
 | [`updateEntity`](ops-detail-s-w.md#op-updateEntity) | UpdateEntityArgs |  |
 | [`updatePrefab`](ops-detail-s-w.md#op-updatePrefab) | UpdatePrefabArgs | `prefabs` |
 | [`writeKitTestScene`](ops-detail-s-w.md#op-writeKitTestScene) | { world: string; origin: [number, number, number]; material: number } |  |

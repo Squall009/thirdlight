@@ -187,4 +187,16 @@ describe('many files in one command over HTTP', () => {
     // A setting without assets is never the whole project's.
     expect((await command('updateAssets', { ktx2: 'color' })).json.error?.code).toBe('field_missing');
   });
+
+  it('a folder named instead of its assets is every asset in it, at any depth', async () => {
+    const inside = [...records().values()].filter((a) => a.versions[0]!.sourcePath?.startsWith('assets/moved/')).map((a) => a.assetId).sort();
+    expect(inside).toHaveLength(10);
+    const r = await command('updateAssets', { folders: ['assets/moved'], assetIds: ['t-31', 't-70'], ktx2: 'data' });
+    expect(r.json.error).toBeUndefined();
+    expect(r.json.assetUpdate!.reimported.map((x) => x.assetId).sort()).toEqual([...inside, 't-70'].sort());
+    expect((await command('undo', {})).json.error).toBeUndefined();
+    expect(records().get('t-31')!.versions[0]!.convertedFrom).toBeUndefined();
+    // A folder without assets, and one that is not there, leave nothing to do.
+    expect((await command('updateAssets', { folders: ['assets/nowhere'], ktx2: 'data' })).json.error?.code).toBe('no_change');
+  });
 });

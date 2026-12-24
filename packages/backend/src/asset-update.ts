@@ -18,6 +18,7 @@ import { DEFAULT_ASSET_FOLDER, fileStem, type AssetFileEntry, type CommandError,
 
 import { factsArgs, type AssetImport } from './asset-import';
 import type { AssetKind, Refused } from './asset-jobs';
+import type { FileProgress } from './file-progress';
 import type { ExtractionInput, ExtractionPlan, ModelExtraction } from './model-extraction';
 import { modelConversion, type ModelConversion } from './model-textures';
 import type { Ktx2Mode } from './texture-encode';
@@ -89,6 +90,8 @@ export interface AssetUpdateDeps {
   readonly imports: AssetImport;
   /** Models' images taken out and levels generated (absent: models are imported as they are). */
   readonly extraction?: ModelExtraction;
+  /** Told how far the work is. */
+  readonly progress?: FileProgress;
   readonly now: () => number;
 }
 
@@ -163,7 +166,8 @@ export function createAssetUpdate(deps: AssetUpdateDeps) {
       const c = modelConversion(settings, conversionOf(i.entry), project);
       if (c.extract || c.lods !== null) models.set(i, { ...c, at: models.size });
     }
-    const planned = models.size === 0 ? Promise.resolve([]) : (await deps.extraction!.begin(projectId, [...models].map(([i, c]) => modelInput(i, c)))).finish();
+    const job = deps.progress?.(projectId, todo.length);
+    const planned = models.size === 0 ? Promise.resolve([]) : (await deps.extraction!.begin(projectId, [...models].map(([i, c]) => modelInput(i, c)))).finish(() => job?.done());
     const plans = new Map<UpdateItem, ExtractionPlan>();
     const importModel = async (i: UpdateItem, c: ModelConversion & { at: number }): Promise<Imported> => {
       const r = (await planned)[c.at]!;
@@ -179,11 +183,11 @@ export function createAssetUpdate(deps: AssetUpdateDeps) {
     };
     const imported = await Promise.all(
       todo.map((i): Promise<Imported | null> => {
-        if (i.why === 'moved') return Promise.resolve(null);
         const c = models.get(i);
-        return i.why === 'lost' ? convertAgain(projectId, i) : c !== undefined ? importModel(i, c) : importFile(projectId, i, settings);
+        if (c !== undefined) return importModel(i, c);
+        return (i.why === 'moved' ? Promise.resolve(null) : i.why === 'lost' ? convertAgain(projectId, i) : importFile(projectId, i, settings)).finally(() => job?.done());
       }),
-    );
+    ).finally(() => job?.end());
 
     const changed: (PreparedUpdateFile & { reported: Omit<AssetReimport, 'version'> })[] = [];
     const moved: { assetId: string; from: string | null; to: string }[] = [];
@@ -236,7 +240,7 @@ export function createAssetUpdate(deps: AssetUpdateDeps) {
     const r = run();
     const change = r.ok ? (r.result.change as UpdateAssetsChange) : null;
     // A texture file whose model stays as it was goes again; one that is an asset now stays.
-    const inUse = new Set((change?.added ?? []).map((a) => pathOf(a)?.toLowerCase()));
+    const inUse = new Set((change?.added ?? []).map((a) => recordedFile(a)?.toLowerCase()));
     for (const w of update.written) if (!inUse.has(w.path.toLowerCase())) service.removeWrittenFile(projectId, w.path, w.digest);
     const why = new Map<unknown, { code: string; message: string }>(r.ok ? change!.refused.map((x) => [x.assetId, x]) : (r.error?.details ?? []).map((d) => [d.found, { code: d.code, message: d.message ?? d.code }]));
     const versions = new Map((change?.updated ?? []).map((a) => [a.assetId, a.currentVersion]));
@@ -259,9 +263,16 @@ export function createAssetUpdate(deps: AssetUpdateDeps) {
   return { prepare, apply };
 }
 
-/** The file a new texture's record names. */
-function pathOf(a: UpdateAssetsChange['added'][number]): string | undefined {
-  const v = a.versions[0] as { sourcePath?: string; convertedFrom?: { sourcePath?: string } } | undefined;
+/** An asset record as far as its file goes. */
+export interface RecordWithFile {
+  readonly assetId: string;
+  readonly currentVersion: number;
+  readonly versions: readonly { readonly version: number; readonly sourcePath?: string; readonly convertedFrom?: { readonly sourcePath?: string } }[];
+}
+
+/** The file an asset's current version was imported from (a converted one's original). */
+export function recordedFile(a: RecordWithFile): string | undefined {
+  const v = a.versions.find((x) => x.version === a.currentVersion);
   return v?.convertedFrom?.sourcePath ?? v?.sourcePath;
 }
 

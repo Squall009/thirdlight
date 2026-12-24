@@ -11,9 +11,9 @@
  * the project does not have yet. This op reads only that, never facts a
  * caller sends.
  *
- * The request names what to look at: some assets, or every asset whose file
- * changed; and optionally an import setting to import those assets with from
- * now on, whether their files changed or not.
+ * The request names what to look at: some assets, whole folders, or every
+ * asset whose file changed; and optionally an import setting to import those
+ * assets with from now on, whether their files changed or not.
  *
  * An asset the project cannot take as it is now stays as it was, and the
  * change says why (a KTX2 texture an interface draws as an image): one such
@@ -25,14 +25,17 @@ import type { ModelErrorV3 } from '@thirdlight/project-model';
 import { contentOf, reimportedAssetRecord, type OpInput } from './content-ops';
 import { assetNotFound, fieldMissing, fieldType, fieldUnexpected, fieldValue, noChangeContent, resultSceneError, type CommandError } from './errors';
 import { atPreparedItem, preparedAssetRecords, withAssets, type PreparedAssetImportItem } from './import-assets';
+import { validateFolderList } from './move-ops';
 import { gateResultState, type OpOutcome } from './ops';
 import type { CommandAssetRecord, ContentDocument, PublishAssetArgs, SceneDocument } from './types';
 import { validatePublishAssetArgs } from './validate-content-args';
 
 /** `updateAssets` args. */
 export interface UpdateAssetsArgs {
-  /** The assets to look at (absent: every asset whose file changed). */
+  /** The assets to look at (absent, and no folders either: every asset whose file changed). */
   assetIds?: string[];
+  /** Folders of the game folder: the assets whose files are in them, at any depth. */
+  folders?: string[];
   /** How the named PNG, JPEG and WebP textures are imported from now on: encoded to KTX2 with this encoding, or `none` (as they are). */
   ktx2?: 'none' | 'color' | 'normal' | 'data';
   /** Whether the named models' images are texture assets from now on. */
@@ -82,11 +85,11 @@ export interface UpdateAssetsInverse {
   added: string[];
 }
 
-const KNOWN = 'assetIds (optional), ktx2 (optional), extractTextures (optional), generateLods (optional)';
+const KNOWN = 'assetIds (optional), folders (optional), ktx2 (optional), extractTextures (optional), generateLods (optional)';
 const SETTINGS = ['ktx2', 'extractTextures', 'generateLods'] as const;
 
 export function validateUpdateAssetsArgs(args: Record<string, unknown>): { ok: true; args: UpdateAssetsArgs } | { ok: false; error: CommandError } {
-  for (const k of Object.keys(args)) if (k !== 'assetIds' && !(SETTINGS as readonly string[]).includes(k)) return { ok: false, error: fieldUnexpected(`/args/${k}`, k, KNOWN) };
+  for (const k of Object.keys(args)) if (k !== 'assetIds' && k !== 'folders' && !(SETTINGS as readonly string[]).includes(k)) return { ok: false, error: fieldUnexpected(`/args/${k}`, k, KNOWN) };
   const out: UpdateAssetsArgs = {};
   const ids = args['assetIds'];
   if (ids !== undefined) {
@@ -96,9 +99,14 @@ export function validateUpdateAssetsArgs(args: Record<string, unknown>): { ok: t
     if (ids.length === 0) return { ok: false, error: fieldValue('/args/assetIds', 0, 'at least one asset id', 'name the assets, or leave assetIds out for every asset whose file changed') };
     out.assetIds = [...new Set(ids as string[])];
   }
+  if (args['folders'] !== undefined) {
+    const folders = validateFolderList(args['folders'], 'folders names folders whose assets are imported again');
+    if (!folders.ok) return folders;
+    if (folders.folders.length > 0) out.folders = folders.folders;
+  }
   // A setting changes every asset it is given for: never the whole project by leaving the list out.
   const setting = SETTINGS.find((k) => args[k] !== undefined);
-  if (setting !== undefined && ids === undefined) return { ok: false, error: fieldMissing('/args/assetIds', 'assetIds') };
+  if (setting !== undefined && ids === undefined && out.folders === undefined) return { ok: false, error: fieldMissing('/args/assetIds', 'assetIds') };
   const k = args['ktx2'];
   if (k !== undefined) {
     if (k !== 'none' && k !== 'color' && k !== 'normal' && k !== 'data') return { ok: false, error: fieldValue('/args/ktx2', k, '"none", "color", "normal" or "data"', 'ktx2 names the KTX2 encoding of the PNG, JPEG and WebP textures') };

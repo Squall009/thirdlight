@@ -73,6 +73,8 @@ export interface ClientUiState {
   external: { valid: boolean | null; errorCount: number | null } | null;
   /** Recent project problems (failed commands, Play/export failures, external edits), oldest first. */
   problems: readonly ProblemView[];
+  /** Files the backend is importing now, whoever asked for it (null: none, or not for long enough to say). */
+  filesProgress: { done: number; total: number } | null;
 }
 
 /** One folder of the game folder, as the import-from-project-folder picker shows it. */
@@ -255,6 +257,7 @@ export class SessionClientCore extends SessionProjectState {
   private history = { undoDepth: 0, redoDepth: 0 };
   private external: ClientUiState['external'] = null;
   private problems: ProblemView[] = [];
+  private filesProgress: ClientUiState['filesProgress'] = null;
   private selection: string[] = [];
   private historyRefreshQueued = false;
   private reconnectTimer: number | null = null;
@@ -326,6 +329,7 @@ export class SessionClientCore extends SessionProjectState {
       redoDepth: this.history.redoDepth,
       external: this.external,
       problems: this.problems,
+      filesProgress: this.filesProgress,
     });
   }
 
@@ -670,6 +674,12 @@ export class SessionClientCore extends SessionProjectState {
           this.problems = kept;
           this.emit();
         }
+        break;
+      }
+      case 'files.progress': {
+        const total = Number(m.total);
+        this.filesProgress = total > 0 ? { done: Number(m.done), total } : null;
+        this.emit();
         break;
       }
       case 'workspace.resync':

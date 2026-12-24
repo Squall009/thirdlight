@@ -76,9 +76,9 @@ export function useDeleteChosen(d: DeleteDeps): DeleteChosen {
   };
 
   const panel = step !== null && (
-    <div className="tl-project__delete" role="group" aria-label="delete" data-testid="project-delete">
+    <div className="tl-project__batch tl-project__batch--delete" role="group" aria-label="delete" data-testid="project-delete">
       {step.at === 'ask' && (
-        <div className="tl-project__delete-line">
+        <div className="tl-project__batch-line">
           <strong>{deleteQuestion(step.sel, step.inside)}</strong>
           <span>What something else still uses stays, and is listed. One undo brings everything back.</span>
           <button className="tl-btn tl-btn--small tl-btn--danger" autoFocus onClick={() => void confirm(step.sel)}>
@@ -89,10 +89,10 @@ export function useDeleteChosen(d: DeleteDeps): DeleteChosen {
           </button>
         </div>
       )}
-      {step.at === 'busy' && <div className="tl-project__delete-line">Deleting {step.what}…</div>}
+      {step.at === 'busy' && <div className="tl-project__batch-line">Deleting {step.what}…</div>}
       {step.at === 'done' && (
         <>
-          <div className="tl-project__delete-line">
+          <div className="tl-project__batch-line">
             <strong>{deleteResult(step.change)}</strong>
             {step.change.keptCount > 0 && <span>{step.change.keptCount.toLocaleString('en-US')} of what was chosen stay{step.change.keptCount === 1 ? 's' : ''}:</span>}
             <button className="tl-btn tl-btn--small" onClick={() => setStep(null)}>

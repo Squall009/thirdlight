@@ -27,7 +27,7 @@
 // Entry points (the ONLY mutation path into command state — the workspace
 // service's runCommand calls `applyMutation` and nothing else; AGENTS.md:
 // no duplicate scene mutation paths).
-export { applyMutation, createCommandState } from './apply';
+export { admitRequest, applyMutation, createCommandState } from './apply';
 
 // Bounded content queries (read-only), including `queryGameConfig` and the
 // `queryEntities` component filter helper.

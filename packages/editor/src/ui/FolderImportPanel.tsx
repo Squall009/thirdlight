@@ -27,6 +27,8 @@ interface Props {
   onImported: () => void;
 }
 
+const importingText = (folder: string): string => `importing ${folder}… You can keep working; the status bar counts the files.`;
+
 export function FolderImportPanel(p: Props): JSX.Element {
   const [open, setOpen] = useState(false);
   const [folder, setFolder] = useState(p.uploadFolder);
@@ -54,7 +56,7 @@ export function FolderImportPanel(p: Props): JSX.Element {
   };
 
   const importNow = async (target: string): Promise<void> => {
-    setBusy(`importing ${target}…`);
+    setBusy(importingText(target));
     setResult(null);
     try {
       finish(await p.importFolder(target, labels.labels));
@@ -83,7 +85,7 @@ export function FolderImportPanel(p: Props): JSX.Element {
         return;
       }
       setFolder(plan.folder);
-      setBusy(`importing ${plan.folder}…`);
+      setBusy(importingText(plan.folder));
       finish(await p.importFolder(plan.folder, labels.labels), failed);
     } finally {
       setBusy(null);
