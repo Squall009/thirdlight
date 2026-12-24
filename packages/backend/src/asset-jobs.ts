@@ -1,8 +1,9 @@
 /**
  * The file work of an import, a job per file or model: read and hash a file
  * and inspect it, list a model's pictures, write them as files, take them out
- * of the model and make its levels, keep an encoded picture. Each result goes
- * into the import cache where the project looks for it.
+ * of the model and make its levels, keep an encoded picture, make a model's
+ * lighting shape and its stamp. Each result goes into the import cache where
+ * the project looks for it.
  *
  * A job is plain data in and out and touches only the files it names
  * (`@thirdlight/workspace/import-files`), so any number of them run side by
@@ -15,12 +16,12 @@ import { randomBytes } from 'node:crypto';
 
 import { AUDIO_TOOLCHAIN, FONT_TOOLCHAIN, IMAGE_TOOLCHAIN, M2_GLTF_TOOLCHAIN, imageDimensions, loadMeshSimplifier, type ImportJobPort } from '@thirdlight/asset-pipeline';
 import { MAX_CONVERTED_SOURCE_BYTES, MAX_IMPORT_BYTES } from '@thirdlight/project-model/limits';
-import { importKeyOfConverted, keepHeader, keepImported, keptHeader, keptImported, readGameFolderFile, readWholeFile, sha256HexNative, writeNewGameFile, type HashedFile, type ImportKey, type ImportPlace, type ReadFile } from '@thirdlight/workspace/import-files';
+import { holdsImported, importKeyOfConverted, keepHeader, keepImported, keptHeader, keptImported, modelBricksBlob, modelBricksKey, propStampBlob, propStampKey, readGameFolderFile, readWholeFile, sha256HexNative, writeNewGameFile, type HashedFile, type ImportKey, type ImportPlace, type ReadFile, type StampImageDecode } from '@thirdlight/workspace/import-files';
 
 import { createAssetInspector } from './asset-inspector';
 import { readGlbImages, stripGlbImages, type GlbImage } from './glb-images';
 import { generateGlbLods, type GlbLodReport } from './glb-lods';
-import type { Ktx2Mode } from './texture-encode';
+import { decodeTextureRgba, KTX2_IMAGE_PIXELS_MAX, type Ktx2Mode } from './texture-encode';
 
 export type AssetKind = 'model' | 'audio' | 'texture' | 'font';
 
@@ -305,8 +306,39 @@ export function keptMade(job: { place: ImportPlace; key: ImportKey; kind: AssetK
   return { ok: true, facts: 'code' in facts ? null : facts, files: kept([found.hashed]) };
 }
 
+// ---- what a model's import also makes ------------------------------------------
+
+/** A model file as it is played, located by the session: the game folder's, or the import cache's when it was converted. */
+interface LocatedModel {
+  place: ImportPlace;
+  real: string;
+  digest: string;
+}
+
+/** A model's texture texels for its stamp's alphas (the importer's caps bound its images). */
+export const stampImageDecode: StampImageDecode = (bytes) => decodeTextureRgba(bytes, KTX2_IMAGE_PIXELS_MAX);
+
+/** Keep what `make` makes of a model file in the import cache, unless it is there; `made` false: the model has nothing to make it of. */
+async function productOf<R extends { ok: true; bytes: Uint8Array | null; notes?: string[] }>(job: LocatedModel, key: ImportKey, make: (glb: Uint8Array) => R | { ok: false; message: string } | Promise<R | { ok: false; message: string }>): Promise<{ ok: true; made: boolean; notes: string[]; files: HashedFile[] } | Refused> {
+  if (holdsImported(job.place, key)) return { ok: true, made: true, notes: [], files: [] };
+  const file = readWholeFile(job.real);
+  if (file === null) return refused('asset_source_missing', 'the model file could not be read');
+  if (file.digest !== job.digest) return refused('asset_source_changed', 'the model file changed meanwhile');
+  const made = await make(file.bytes);
+  if (!made.ok) return refused('conversion_failed', made.message);
+  const notes = made.notes ?? [];
+  if (made.bytes === null) return { ok: true, made: false, notes, files: [] };
+  const w = keepImported(job.place, key, made.bytes);
+  return w.ok ? { ok: true, made: true, notes, files: kept([w.file]) } : refused(w.error.code, w.error.message ?? w.error.code);
+}
+
+/** A model file's distance-field bricks, the lighting tracer's shape of it. */
+export const modelBricks = (job: LocatedModel) => productOf(job, modelBricksKey(job.digest), modelBricksBlob);
+/** A model file's prop stamp, the cells its static objects write into a voxel world. */
+export const modelStamp = (job: LocatedModel) => productOf(job, propStampKey(job.digest), (glb) => propStampBlob(glb, stampImageDecode));
+
 /** Every job a thread runs, by name. */
-export const ASSET_JOBS = { inspectFile, readSource, hashFiles, readModel, writePictures, convertModel, keepMade, keptMade } as const;
+export const ASSET_JOBS = { inspectFile, readSource, hashFiles, readModel, writePictures, convertModel, keepMade, keptMade, modelBricks, modelStamp } as const;
 export type AssetJobs = typeof ASSET_JOBS;
 export type AssetJobName = keyof AssetJobs;
 export type AssetJobInput<K extends AssetJobName> = Parameters<AssetJobs[K]>[0];

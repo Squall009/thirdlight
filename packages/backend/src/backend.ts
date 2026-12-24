@@ -97,7 +97,8 @@ import { makeHeightAlphaRoute } from './height-alpha';
 
 import { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING, utf8Len, type OriginDoc } from './util';
 export { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING };
-import { createModelBrickImports, stampImageDecode, type ModelBrickImports } from './model-bricks';
+import { stampImageDecode } from './asset-jobs';
+import type { ModelBrickImports } from './model-bricks';
 import { followVoxelContent } from './voxel-content-follow';
 import { openHeightmap } from './heightmap-readers';
 import { LAYER_BASE_MISFITS_PROBLEM, layerBaseMisfitsLine } from './spline-problems';
@@ -270,7 +271,7 @@ export function createBackend(
   const { tokenScope, requireAuth, originRejected, trustedRequest } = auth;
 
   // The content side: imports, the game folder's file check, texture slots and decal pages, packs, the content transport.
-  const { textureEncoder, assetWorkers, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, fileCommands, contentRoutes } = createContentServices({
+  const { textureEncoder, assetWorkers, modelBricks, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, fileCommands, contentRoutes } = createContentServices({
     config, service, nowMs, logStartup,
     recordProblem: (projectId, source, code, message) => recordProblem(projectId, source, code, message),
     sendToProject: (projectId, frame) => channel.sendToProject(projectId, frame),
@@ -333,9 +334,6 @@ export function createBackend(
   // The manual of the build this process runs: read once now (dist/docs/ the build copied; else the checkout's docs/).
   const manual = loadManual([join(dirname(config.editorStaticDir), 'docs'), ...(config.engineRoot !== undefined ? [join(config.engineRoot, 'docs')] : [])]);
   const docsRoute = makeDocsRoute({ manual, authorized: (req) => tokenScope(bearerToken(req), req) !== null, sendJson });
-
-  // Imported models get their distance-field bricks made right after the import (the lighting tracer's shape of them).
-  const modelBricks = createModelBrickImports({ service, log: logStartup });
 
   const notifyMutationApplied = (
     projectId: string,

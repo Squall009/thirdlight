@@ -26,6 +26,8 @@ import { defaultOps, type WriteOps } from './write';
 export { importKeyOfConverted, type ImportKey } from './asset-files';
 export { sha256HexNative } from './digest';
 export type { HashedFile } from './file-stamps';
+export { propStampBlob, type StampImageDecode } from './prop-stamps';
+export { modelBricksBlob, modelBricksKey, propStampKey } from '@thirdlight/project-model';
 
 /** Where a project's files are (absolute folders; `gameFolder` null: the project folder is its own). */
 export interface ImportPlace {
@@ -120,6 +122,11 @@ export function keepImported(place: ImportPlace, key: ImportKey, bytes: Uint8Arr
   const w = writeImported(coreOf(place), contextOf(place), key, bytes);
   if (!w.ok) return w;
   return { ok: true, digest: w.digest, file: writtenFile(importedArtifactFile(place.dir, key, w.digest), w.digest) };
+}
+
+/** Whether the import cache holds something under a key (by name; a read checks its bytes). */
+export function holdsImported(place: ImportPlace, key: ImportKey): boolean {
+  return locateImportedByKey(contextOf(place), key) !== null;
 }
 
 /** What the import cache already holds under a key, its bytes checked against its name (null: nothing, or damaged). */

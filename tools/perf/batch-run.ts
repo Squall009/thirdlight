@@ -7,8 +7,9 @@
  *   --texture-size N             edge of the project's textures, px (256: about 140 KB a file)
  *   --batch N                    files each batch step touches (5000)
  *   --sample N                   files the one-at-a-time steps touch; their whole-batch time is worked out from these (30)
- *   --steps open,delete-one,delete,undo,redo,import,update,move   (default: all)
+ *   --steps open,delete-one,delete,undo,redo,import,update,move,encode   (default: all)
  *   --changed N --moved N        files the update and move steps touch when other than --batch
+ *   --encode N --encode-size PX  pictures the encode step imports as KTX2, and their edge (60 of 512)
  *   --profile DIR                write the backend's CPU profile there
  *   --seed N --keep --out FILE
  *
@@ -16,7 +17,9 @@
  * ~/.cache/thirdlight-perf/batch/<name>/pristine and copied for each run.
  * While a step runs, another client asks the backend for the project's
  * revision ten times a second: `longestWaitMs` is the longest it waited, what
- * an open editor feels as a freeze.
+ * an open editor feels as a freeze. After a step the backend may go on with
+ * work of its own (`busyAfterMs`: until it is quiet); then one object is moved
+ * twenty times (`nextEditMs`: one move), what every edit costs from then on.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,8 +33,8 @@ import { sphereGlb } from './assets';
 import { generateScaleProject, SCALE_DEFAULT_SEED, SCALE_FULL, SCALE_GENERATOR_VERSION, type ScaleResult, type ScaleSpec } from './scale-generate';
 import { opusVoice, pcmWav, scalePng } from './scale-media';
 
-export type BatchStep = 'open' | 'delete-one' | 'delete' | 'undo' | 'redo' | 'import' | 'update' | 'move';
-export const BATCH_STEPS: readonly BatchStep[] = ['open', 'delete-one', 'delete', 'undo', 'redo', 'import', 'update', 'move'];
+export type BatchStep = 'open' | 'delete-one' | 'delete' | 'undo' | 'redo' | 'import' | 'update' | 'move' | 'encode';
+export const BATCH_STEPS: readonly BatchStep[] = ['open', 'delete-one', 'delete', 'undo', 'redo', 'import', 'update', 'move', 'encode'];
 
 /** What one step cost. */
 export interface BatchStepReport {
@@ -45,6 +48,10 @@ export interface BatchStepReport {
   longestWaitMs: number;
   /** The backend's resident set after the step (MiB). */
   rssMiB: number | null;
+  /** How long the backend went on working after the step (null where /proc has no CPU times). */
+  busyAfterMs?: number | null;
+  /** One small scene edit, once it was quiet. */
+  nextEditMs?: number;
   note?: string;
 }
 
@@ -122,6 +129,32 @@ function rssMiB(pid: number): number | null {
   }
 }
 
+/** The CPU time a process has used (ms), null where /proc has none. */
+function cpuMs(pid: number): number | null {
+  try {
+    // After the name in brackets: state is field 3, utime and stime fields 14 and 15, in ticks of 10 ms.
+    const fields = readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.split(' ');
+    return (Number(fields[11]) + Number(fields[12])) * 10;
+  } catch {
+    return null;
+  }
+}
+
+/** Wait until a process has been quiet for half a second (at most `maxMs`); how long it went on working. */
+async function quiet(pid: number, maxMs = 300_000): Promise<number | null> {
+  const t0 = performance.now();
+  let busyUntil = t0;
+  for (let before = cpuMs(pid); performance.now() - t0 < maxMs; ) {
+    await new Promise((ok) => setTimeout(ok, 100));
+    const now = cpuMs(pid);
+    if (before === null || now === null) return null;
+    if (now - before >= 30) busyUntil = performance.now();
+    else if (performance.now() - busyUntil >= 500) break;
+    before = now;
+  }
+  return Math.round(busyUntil - t0);
+}
+
 /** Run `work` while another client asks for the project's revision ten times a second; the longest it waited. */
 async function watched<T>(p: ProjectClient, work: () => Promise<T>): Promise<{ value: T; ms: number; longestWaitMs: number }> {
   let stop = false;
@@ -164,6 +197,8 @@ export async function runBatchCli(argv: readonly string[]): Promise<void> {
   const sample = Number(get('sample') ?? 30);
   const changed = Number(get('changed') ?? batch);
   const moved = Number(get('moved') ?? batch);
+  const encode = Number(get('encode') ?? 60);
+  const encodeSize = Number(get('encode-size') ?? 512);
   const seed = Number(get('seed') ?? SCALE_DEFAULT_SEED);
   const steps = (get('steps')?.split(',') ?? [...BATCH_STEPS]) as BatchStep[];
   for (const s of steps) if (!BATCH_STEPS.includes(s)) throw new Error(`--steps: unknown ${s}`);
@@ -205,12 +240,25 @@ export async function runBatchCli(argv: readonly string[]): Promise<void> {
   const other = backend.project(PROJECT);
   const record = (step: BatchStep, r: { ms: number; longestWaitMs: number }, count: number, extra: Partial<BatchStepReport> = {}): void => {
     report[step] = { files: count, ms: Math.round(r.ms), msPerFile: Math.round((r.ms / Math.max(1, count)) * 100) / 100, longestWaitMs: Math.round(r.longestWaitMs), rssMiB: rssMiB(backend.pid), ...extra };
-    log(`batch: ${step}: ${JSON.stringify(report[step])}`);
+  };
+  const EDITS = 20;
+  let edits = 0;
+  /** One object moved a little, twenty times: the mean time of one move. */
+  const singleEdits = async (): Promise<number> => {
+    await p.revision();
+    const t0 = performance.now();
+    for (let i = 0; i < EDITS; i++) await p.command('setTransform', { entityId: 'floor', transform: { position: [0, -0.25 - 0.001 * (1 + (edits++ % 50)), 0] } });
+    return Math.round(((performance.now() - t0) / EDITS) * 10) / 10;
   };
   const attempt = async (step: BatchStep, run: () => Promise<void>): Promise<void> => {
     if (!want(step)) return;
     try {
       await run();
+      const row = report[step];
+      if (row === undefined) return;
+      row.busyAfterMs = await quiet(backend.pid);
+      row.nextEditMs = await singleEdits();
+      log(`batch: ${step}: ${JSON.stringify(row)}`);
     } catch (e) {
       refused[step] = e instanceof Error ? e.message.slice(0, 600) : String(e);
       log(`batch: ${step} did not finish: ${refused[step]}`);
@@ -226,7 +274,7 @@ export async function runBatchCli(argv: readonly string[]): Promise<void> {
     await p.revision();
     const openMs = performance.now() - tStart;
     const checked = await watched(other, check);
-    if (want('open')) record('open', { ms: openMs, longestWaitMs: checked.longestWaitMs }, gameFiles, { note: `the first file check then took ${Math.round(checked.ms)} ms` });
+    await attempt('open', async () => record('open', { ms: openMs, longestWaitMs: checked.longestWaitMs }, gameFiles, { note: `the first file check then took ${Math.round(checked.ms)} ms` }));
     const unused = unusedAssets(spec);
 
     await attempt('delete-one', async () => {
@@ -286,6 +334,12 @@ export async function runBatchCli(argv: readonly string[]): Promise<void> {
       await new Promise((ok) => setTimeout(ok, 1500));
       const r = await watched(other, check);
       record('move', r, picked.length, { ...(picked.length < batch ? { batchMs: Math.round((r.ms / picked.length) * batch) } : {}), note: `${r.value.relocated.length} followed, ${r.value.failed.length} failed` });
+    });
+    await attempt('encode', async () => {
+      const to = join(dir, 'assets', 'encode');
+      mkdirSync(to, { recursive: true });
+      for (let i = 0; i < encode; i++) writeFileSync(join(to, `encode-${pad(i)}.png`), scalePng(seed * 7 + i, encodeSize));
+      record('encode', await watched(other, () => p.command('importAssets', { folder: 'assets/encode', ktx2: 'color' })), encode, { note: `${encodeSize} px each, colour` });
     });
   } finally {
     await backend.stop();

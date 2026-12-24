@@ -25,6 +25,7 @@ import { createFileProgress } from './file-progress';
 import { createFolderImport } from './folder-import';
 import { createHeightAlphaChecks } from './height-alpha';
 import { sendError, sendJson } from './http';
+import { createModelBrickImports } from './model-bricks';
 import { createModelExtraction } from './model-extraction';
 import { createTextureExtraction } from './model-textures';
 import { createPackInstaller } from './packs';
@@ -57,13 +58,15 @@ export interface ContentServicesDeps {
 }
 
 export function createContentServices(deps: ContentServicesDeps) {
-  const { config, service, nowMs, recordProblem } = deps;
+  const { config, service, nowMs, logStartup, recordProblem } = deps;
   const fbx = createFbxConverter({ blender: config.blenderPath ?? 'blender', workRoot: join(config.dataRoot, '.convert') });
   // KTX2 encoding, and the import's file work (reading, hashing, inspecting, models converted), on threads of their own.
   const ktx2Worker = bundledWorker('./ktx2-worker.mjs');
   const textureEncoder = ktx2Worker !== null ? createWorkerTextureEncoder(ktx2Worker) : createInlineTextureEncoder();
   const assetWorkers = createAssetWorkers(bundledWorker('./asset-worker.mjs'));
   const imports = createAssetImport({ service, workers: assetWorkers, fbx, textureEncoder });
+  // Imported models get their lighting shape and stamp made right after the import.
+  const modelBricks = createModelBrickImports({ service, workers: assetWorkers, log: logStartup });
   // Per-layer texture slots' arrays (Play, the export and the editor's views), cached in the import cache.
   // Decal pages ride on the same port: the builds that assemble slot arrays make the pages too.
   const decalPages = createDecalPageAssembler({ service, encoder: textureEncoder, now: nowMs });
@@ -94,11 +97,12 @@ export function createContentServices(deps: ContentServicesDeps) {
   const fileCommands = createFileCommands({ service, folderImport, assetFiles });
   const contentRoutes = new ContentRoutes({
     service,
+    modelBricks,
     now: nowMs,
     sendJson,
     sendError,
     requireAuth: deps.requireAuth,
-    log: deps.logStartup,
+    log: logStartup,
     onJobFailed: (projectId, kind, code, message) => recordProblem(projectId, 'import', code, `Import ${kind} failed: ${message}`),
     fbx,
     textureEncoder,
@@ -106,5 +110,5 @@ export function createContentServices(deps: ContentServicesDeps) {
     assetFiles,
     thumbnails: createThumbnailCache((projectId) => service.importCacheDir(projectId)),
   });
-  return { textureEncoder, assetWorkers, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, fileCommands, contentRoutes };
+  return { textureEncoder, assetWorkers, modelBricks, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, fileCommands, contentRoutes };
 }

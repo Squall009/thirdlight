@@ -2,7 +2,8 @@
  * The import threads (the built `dist/backend/asset-worker.mjs`): files read,
  * hashed and inspected on several threads give what one thread gives, one
  * the importer refuses is answered for itself, and one that is not there
- * does not stop the others.
+ * does not stop the others. A model's lighting shape and stamp are made there
+ * too.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -10,9 +11,10 @@ import { deflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { pngBytes } from '@thirdlight/shared';
+import { modelBricksBlob, modelBricksKey, propStampBlob, propStampKey, sha256HexNative } from '@thirdlight/workspace/import-files';
 
 import { createAssetImport } from './asset-import';
-import { factsOfBytes } from './asset-jobs';
+import { factsOfBytes, stampImageDecode } from './asset-jobs';
 import { createAssetWorkers } from './asset-workers';
 import { startBackend, type TestBackend } from './test-helpers';
 
@@ -61,6 +63,25 @@ describe('import threads', () => {
       const [gone, box] = await Promise.all([imports.importFile(PID, 'assets/many/gone.png', 'texture'), imports.importFile(PID, 'assets/many/box.glb', 'model')]);
       expect(gone).toMatchObject({ ok: false, code: 'path_rejected' });
       expect(box!.ok).toBe(true);
+    } finally {
+      workers.dispose();
+    }
+  });
+
+  it("make a model's lighting shape and stamp once, as this thread would", async () => {
+    const service = tb.backend._test.service;
+    const workers = createAssetWorkers(WORKER, { threads: 2 });
+    try {
+      const real = join(tb.root, 'data', 'projects', PID, 'assets', 'many', 'box.glb');
+      const job = { place: service.importPlace(PID)!, real, digest: sha256HexNative(GLB) };
+      const [bricks, stamp] = await Promise.all([workers.run('modelBricks', job), workers.run('modelStamp', job)]);
+      expect([bricks, stamp]).toMatchObject([{ ok: true, made: true }, { ok: true, made: true }]);
+      const kept = (key: Parameters<typeof service.locateImportedArtifact>[1]): Uint8Array => new Uint8Array(readFileSync(service.locateImportedArtifact(PID, key)!.real));
+      const here = [modelBricksBlob(GLB), await propStampBlob(GLB, stampImageDecode)].map((r) => (r.ok ? r.bytes : r.message));
+      expect([kept(modelBricksKey(job.digest)), kept(propStampKey(job.digest))]).toEqual(here);
+      // Asked again, the kept ones are left alone; another file under that name is not taken for it.
+      expect(await workers.run('modelBricks', job)).toMatchObject({ ok: true, made: true, files: [] });
+      expect(await workers.run('modelBricks', { ...job, digest: '0'.repeat(64) })).toMatchObject({ ok: false, code: 'asset_source_changed' });
     } finally {
       workers.dispose();
     }

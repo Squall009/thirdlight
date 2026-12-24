@@ -9,7 +9,7 @@
 
 export * from './types';
 export { openWorkspaceService } from './service';
-export { ensurePropStamp, propStampBlob, type StampImageDecode } from './prop-stamps';
+export { propStampBlob, type StampImageDecode } from './prop-stamps';
 // One way a Problems line names its objects ("a, b and 3 more"), shared with the upgrade's lines.
 export { MIGRATED_2D_PROBLEM, migrated2DProblemLines, namedList } from '@thirdlight/project-model';
 export { RETIRED_FORMAT_CODE, RETIRED_SYSTEMS_PROBLEM, retiredSystemsProblemLines } from '@thirdlight/project-model';

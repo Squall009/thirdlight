@@ -359,7 +359,7 @@ if (existsSync(join(root, BACKEND_ENTRY))) {
     treeShaking: true,
     sourcemap: false,
     minify: false,
-    external: ['jpeg-js', '@jsquash/webp'],
+    external: ['ktx2-encoder', 'jpeg-js', '@jsquash/webp'],
     banner: {
       js: 'import { createRequire as __tl_createRequire } from "node:module"; const require = __tl_createRequire(import.meta.url);',
     },

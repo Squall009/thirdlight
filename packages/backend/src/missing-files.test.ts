@@ -16,6 +16,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { testTempBase } from './testing';
 
+import { createMissingFiles } from './missing-files';
 import { FakeEditor } from './test-editor';
 import { api, establish, mkRequestId, mkSessionId, playContentOf, startBackend, upgrade, type TestBackend } from './test-helpers';
 
@@ -223,4 +224,34 @@ describe('missing asset files', () => {
       await tb.teardown();
     }
   }, 120_000);
+});
+
+describe('the walk over the asset files', () => {
+  it('takes at most a tenth of the time however fast the changes come, and still runs after the last one', () => {
+    vi.useFakeTimers();
+    try {
+      // A project so large that looking at every asset takes 30 ms.
+      let [now, walks] = [0, 0];
+      const service = {
+        missingAssetFiles: () => {
+          now += 30;
+          walks += 1;
+          return { ok: true, files: [] };
+        },
+      };
+      const missing = createMissingFiles({ service: service as never, recordProblem: () => undefined, logStartup: () => undefined, closed: () => false, nowMs: () => now });
+      missing.refresh('big');
+      for (let i = 0; i < 100; i++) {
+        missing.schedule('big');
+        vi.advanceTimersByTime(30);
+      }
+      expect(walks - 1).toBeLessThanOrEqual(10);
+      const before = walks;
+      missing.schedule('big');
+      vi.advanceTimersByTime(300);
+      expect(walks).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
