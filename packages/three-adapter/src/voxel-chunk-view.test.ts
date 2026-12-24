@@ -61,9 +61,8 @@ import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
 import { observerOf, wgslOf, wgslRenderer } from './test-wgsl';
 import { createVoxelSurface, VOXEL_SURFACE_KEY, type VoxelGridRenderer, type VoxelSurfaceObject } from './voxel-surface';
 import { isStaticCaster, StaticShadowRevision } from './shadow-casters';
-import { FaceRedraws } from './shadow-atlas';
-import { moverFaces, spheresReach } from './shadow-atlas-draw';
-import { CUBE_FACES, placeCubeFace } from './shadow-cube';
+import { viewsHolding } from './shadow-atlas-draw';
+import { placeCubeFace } from './shadow-cube';
 
 const grid = chunkGrid(32);
 const R = jobRadius(PLACEHOLDER_RULES);
@@ -762,32 +761,24 @@ describe('the voxel chunk view', () => {
     view.set(0, 0, 0, drawOf(0, 0, 0));
     expect(revision.drain((sp) => sp.center.distanceTo(new THREE.Vector3(8, 8, 8)) < sp.radius)).toBe(true);
     // A lamp (range 14 m) 12 m out along +x from the edited chunk's side: its view reaches the chunk, and of its six
-    // faces only those whose frustum holds the chunk's sphere are drawn again; once drawn, no face waits on it.
+    // faces only those whose frustum holds the chunk's sphere are drawn again.
     const reported = revision.takeLocal().spheres;
-    const lamp = new THREE.Vector3(28, 3, 8);
-    const cameras = Array.from({ length: CUBE_FACES }, (_, f) => {
-      const c = new THREE.PerspectiveCamera(90, 1, 0.5, 14);
-      c.updateProjectionMatrix();
-      placeCubeFace(c, f, lamp, null);
-      return c;
-    });
     const faces = [0, 1, 2, 3, 4, 5];
-    expect(spheresReach(reported, lamp, 14)).toBe(true);
-    const hit = moverFaces(cameras, faces, reported);
-    const count = (bits: number): number => faces.filter((f) => (bits & (1 << f)) !== 0).length;
-    expect(count(hit)).toBeGreaterThan(0);
-    expect(count(hit)).toBeLessThan(6);
-    const redraws = new FaceRedraws();
-    const tiles = [{ x: 0, y: 0, size: 64 }];
-    redraws.note(true, 0);
-    expect(redraws.draw(tiles, 0b111111)).toBe(0b111111);
-    expect(redraws.note(false, 0, hit)).toBe(false);
-    expect(redraws.draw(tiles, 0b111111)).toBe(hit);
-    // Nothing moved in them: the next frame draws no face again.
-    expect(redraws.note(false, 0, 0)).toBe(false);
-    expect(redraws.draw(tiles, 0b111111)).toBe(0);
+    const hitOf = (lamp: THREE.Vector3): number => {
+      const frusta = faces.map((f) => {
+        const c = new THREE.PerspectiveCamera(90, 1, 0.5, 14);
+        c.updateProjectionMatrix();
+        placeCubeFace(c, f, lamp, null);
+        return new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse));
+      });
+      return viewsHolding({ frusta, reach: new THREE.Sphere(lamp, 14) }, faces, reported);
+    };
+    const hit = hitOf(new THREE.Vector3(28, 3, 8));
+    const count = faces.filter((f) => (hit & (1 << f)) !== 0).length;
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThan(6);
     // A lamp 40 m off: its view never reaches the chunk.
-    expect(spheresReach(reported, new THREE.Vector3(56, 3, 8), 14)).toBe(false);
+    expect(hitOf(new THREE.Vector3(56, 3, 8))).toBe(0);
     // Taking a chunk away reports it; hiding the near field (a measurement) is a change everywhere.
     const before = revision.value;
     view.remove(0, 0, 0);

@@ -165,7 +165,7 @@ async function lamplit() {
   const live = await deviceRenderer();
   const scene = new THREE.Scene();
   let revision = 0;
-  const atlas = new AdapterShadowAtlas({ movers: () => [], staticRevision: () => revision }, 2048);
+  const atlas = new AdapterShadowAtlas({ movers: () => ({ moved: [], still: [] }), staticRevision: () => revision }, 2048);
   const view = new THREE.PerspectiveCamera(70, 1, 0.1, 200);
   view.position.set(8, 6, 20);
   view.updateMatrixWorld(true);

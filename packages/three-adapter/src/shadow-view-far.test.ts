@@ -13,71 +13,8 @@ import { ClusterLights } from './cluster-build';
 import { createSceneLights } from './lights-shadows';
 import { AdapterShadowAtlas, type AtlasLight } from './shadow-atlas-draw';
 import { StaticShadowRevision } from './shadow-casters';
+import { recordingRenderer } from './shadow-renderer-fixture';
 import { STATIC_KEY } from './static-merge';
-
-type RenderObjectFn = (object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group: unknown) => void;
-
-/** A renderer that frustum-culls each render against the camera it is given and records the objects drawn per target. */
-function recordingRenderer() {
-  let target: THREE.RenderTarget | null = null;
-  let fn: RenderObjectFn | null = null;
-  let mrt: unknown = null;
-  const clear = new THREE.Color();
-  let clearAlpha = 1;
-  let scissor = false;
-  const drawn = new Map<THREE.RenderTarget | null, THREE.Object3D[]>();
-  const frustum = new THREE.Frustum();
-  const pv = new THREE.Matrix4();
-  const renderer = {
-    coordinateSystem: THREE.WebGPUCoordinateSystem,
-    reversedDepthBuffer: false,
-    shadowMap: { enabled: true, type: THREE.PCFShadowMap },
-    toneMapping: THREE.NoToneMapping,
-    toneMappingExposure: 1,
-    outputColorSpace: THREE.SRGBColorSpace,
-    autoClear: true,
-    autoClearColor: true,
-    autoClearDepth: true,
-    autoClearStencil: true,
-    opaque: true,
-    transparent: true,
-    getRenderTarget: () => target,
-    setRenderTarget: (t: THREE.RenderTarget | null) => void (target = t),
-    getActiveCubeFace: () => 0,
-    getActiveMipmapLevel: () => 0,
-    getRenderObjectFunction: () => fn,
-    setRenderObjectFunction: (f: RenderObjectFn | null) => void (fn = f),
-    getPixelRatio: () => 1,
-    setPixelRatio: () => undefined,
-    getMRT: () => mrt,
-    setMRT: (m: unknown) => void (mrt = m),
-    getClearColor: (c: THREE.Color) => c.copy(clear),
-    getClearAlpha: () => clearAlpha,
-    setClearColor: (c: THREE.ColorRepresentation, a = 1) => {
-      clear.set(c);
-      clearAlpha = a;
-    },
-    getScissorTest: () => scissor,
-    setScissorTest: (s: boolean) => void (scissor = s),
-    render(scene: THREE.Scene, camera: THREE.Camera): void {
-      pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      frustum.setFromProjectionMatrix(pv, camera.coordinateSystem);
-      scene.traverseVisible((o) => {
-        const mesh = o as THREE.Mesh;
-        if (mesh.isMesh !== true || !camera.layers.test(o.layers)) return;
-        if (o.frustumCulled && !frustum.intersectsObject(o)) return;
-        if (fn !== null) fn(o, scene, camera, mesh.geometry, mesh.material as THREE.Material, null);
-        else renderer.renderObject(o);
-      });
-    },
-    renderObject(object: THREE.Object3D): void {
-      let list = drawn.get(target);
-      if (list === undefined) drawn.set(target, (list = []));
-      list.push(object);
-    },
-  };
-  return { renderer, drawn };
-}
 
 const EYE = new THREE.Vector3(0, 2, 0);
 const SUN = { id: 'sun', components: { light: { type: 'directional', color: '#ffffff', intensity: 1, direction: [0.5, -1, 0.4], castShadow: true } } };
@@ -156,7 +93,7 @@ function keyLightFrame(far: number) {
 function atlasFrames(far: number) {
   let now = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000 / 30));
-  const atlas = new AdapterShadowAtlas({ movers: () => [], staticRevision: () => 0 }, 2048);
+  const atlas = new AdapterShadowAtlas({ movers: () => ({ moved: [], still: [] }), staticRevision: () => 0 }, 2048);
   const input = new ClusterLights();
   const camera = viewCamera(far);
   const lamp = (distance: number): AtlasLight => {
@@ -170,7 +107,7 @@ function atlasFrames(far: number) {
   const frames: unknown[] = [];
   for (let f = 0; f < 12; f += 1) {
     atlas.prepare(renderer as never, gpu as never, camera, lamps, input);
-    const a = atlas as unknown as { requests: { key: { distance: number }; rank: number; fade: number; dirty: boolean; faces: number }[]; draws: { tile: { x: number; y: number; size: number } }[]; drawCount: number };
+    const a = atlas as unknown as { requests: { key: { distance: number }; rank: number; fade: number; dirty: number; faces: number }[]; draws: { tile: { x: number; y: number; size: number } }[]; drawCount: number };
     frames.push({
       requests: a.requests.map((r) => ({ light: r.key.distance, rank: r.rank, fade: r.fade, dirty: r.dirty, faces: r.faces })),
       tiles: a.draws.slice(0, a.drawCount).map((d) => ({ ...d.tile })),

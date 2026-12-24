@@ -351,7 +351,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       precompile.want();
       opts.onChange?.();
     },
-    movers: () => level.movers.movers(),
+    movers: (lamps) => level.movers.movers(lamps),
     staticRevision: () => staticShadows?.value ?? 0,
     staticChanges: () => staticShadows?.takeLocal() ?? null,
     drawAgain: () => opts.onChange?.(),
@@ -422,9 +422,9 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       if (scope !== undefined) {
         markStatic(root, scope);
         markStaticModelRead(surfaceCache, opts, entityDocs, entityId, root);
-        // Marked after its meshes came into the scene: the static shadow map takes them now (a set reports where it arrives).
-        if (!staticSets || !isGpuCopySetGroup(root)) staticShadows?.bump();
-      }
+        // Marked after its meshes came into the scene: the static shadows take them now (a set reports where it arrives).
+        if (!staticSets || !isGpuCopySetGroup(root)) staticShadows?.arrivedUnder(root);
+      } else level.movers.castsNow(root);
       state.lightmaps?.apply(entityId, root);
       opts.onChange?.();
     },

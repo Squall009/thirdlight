@@ -420,10 +420,11 @@ scene has a light; **light: editor** is a fixed rig).
   draw as usual; objects set to take no local light draw black
   (`?clusterView=1`).
   Diagnostics `renderer.clusters` give the lists' counts and costs, and
-  `atlas` the shadow atlas's: its side, the shadowed lights, those with a
-  tile and those waiting for one, tiles and texels drawn the last frame, the
-  share of the atlas in tiles, the frames the longest-waiting tile waited
-  for its redraw (`longestWait`) and its memory (MiB); `cookies` the spots
+  `atlas` the shadow atlas's: its side, the shadowed lights, those in view
+  with a tile, those waiting for one and those out of view whose tiles are
+  kept (`unseen`), views and texels drawn the last frame, the share of the
+  atlas in tiles, the frames the longest-waiting lamp waited for its turn
+  (`longestWait`) and its memory (MiB); `cookies` the spots
   projecting a cookie and `cookiesDropped` those past the cookie atlas.
 - **Lighting pass times** — an overlay in the view's corner: the level and
   tier drawn, live or saved (and why), the cache's re-lighting GPU time a
@@ -475,14 +476,24 @@ The engine follows these rules, and games should too:
 - **Fade with distance.** Atlas shadows fade out between 30 and 40 m
   (`LOCAL_SHADOW_DISTANCE`), and in or out over a quarter second when a
   lamp gains or loses its tiles, so nothing pops.
-- **Cached tiles.** A lamp's tiles are drawn when it gets them, when it
-  moves, when the static casters change, and while something that moves is
-  within its reach; a lamp in a still room draws its tiles once. The sun's
-  shadow keeps its cached static map and dynamic map; held instance sets
-  that do not move are static casters of the cached map, with every one in
-  its reach drawn into it whether the view shows it or not.
+- **Cached tiles.** A lamp's tiles are drawn when it gets them and when it
+  moves, and one view of it alone when something moves in that view, has just
+  left it, or a static caster changed there; a lamp in a still room draws its
+  tiles once. A figure that only stands counts as still until a joint has gone
+  5 mm. A lamp out of view, switched off or in a room that is not seen keeps
+  its tiles until another lamp needs their room, so looking away and back draws
+  nothing again. The sun's shadow keeps its cached static map and dynamic map;
+  held instance sets that do not move are static casters of the cached map,
+  with every one in its reach drawn into it whether the view shows it or not.
+- **A budget of views per frame.** Each view of a lamp is a pass of its own
+  over what casts near it, so a frame draws 4 at low, 6 at medium and 10 at
+  high (by the atlas's side). The lamp largest on screen goes first, every
+  frame; the others take turns, and with many people walking by many lamps
+  the smaller lamps' shadows follow a few frames behind. A lamp that moves has
+  its views drawn together and keeps its last shadow until then: a lamp that is
+  carried about costs all its views each time, so keep those few.
 - Diagnostics: `renderer.clusters.atlas` {side, lights, tiled, waiting,
-  drawn, drawnTexels, used, mib}.
+  unseen, drawn, drawnTexels, used, longestWait, mib}.
 
 ## Contact shadows
 
@@ -627,10 +638,10 @@ The design's limits, and what is not built yet:
   level's `shadowAtlas` (texels; absent: the tier's, low 2,048, medium
   4,096, high 8,192: 16-bit depth plus an unwritten 8-bit colour
   attachment three's render targets need, 12, 48 and 192 MiB). A lamp's
-  tiles are drawn when it gets them, moves, or something moves within its
-  reach (a point or area light then draws only the faces the mover is in
-  or has just left), and at most a quarter of the atlas a frame, a tile
-  kept waiting three frames first; a still lamp's tiles are drawn once. A spot's cookie
+  tiles are drawn when it gets them or moves, and a view of it when something
+  moves in that view or has just left it, 4, 6 or 10 views a frame at most by
+  the atlas's side, a lamp kept waiting three frames first; a still lamp's
+  tiles are drawn once. A spot's cookie
   is a 256² tile of the cookie atlas, which is the area lights' tables
   texture grown to 2,048² half floats (32 MiB) while any spot projects one:
   63 cookie images at once (spots sharing an image share its tile), the

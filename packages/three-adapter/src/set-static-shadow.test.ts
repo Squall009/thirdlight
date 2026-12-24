@@ -264,6 +264,41 @@ describe('instance sets in the cached static shadow map', () => {
     s.dispose();
   });
 
+  it('static models attached one after another draw the static map once, not once each: each casts from its first frame, and the lamps hear where it stands', () => {
+    const s = stage({ statics: true });
+    ring(s, 12);
+    for (let i = 0; i < 40; i += 1) s.frame(0);
+    const before = s.frame(0).shadow.staticTotal;
+    s.revision.takeLocal();
+    const revision = s.revision.value;
+    for (let n = 0; n < 8; n += 1) {
+      const model = new THREE.Group();
+      model.position.set(n - 4, 0, -6);
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), MATERIAL);
+      wall.position.y = 1;
+      wall.castShadow = true;
+      wall.userData[STATIC_KEY] = 'main';
+      // A pane of it casts nothing: it is no change of any shadow.
+      const pane = new THREE.Mesh(wall.geometry, MATERIAL);
+      pane.userData[STATIC_KEY] = 'main';
+      model.add(wall, pane);
+      s.scene.add(model);
+      model.updateMatrixWorld(true);
+      s.revision.arrivedUnder(model);
+      const f = s.frame(0);
+      expect(f.draws.dynamic.some((d) => d.mesh === wall), `model ${n}'s first frame`).toBe(true);
+      expect(f.shadow.staticTotal).toBe(before);
+      const { spheres, all } = s.revision.takeLocal();
+      expect([all, spheres.length / 4]).toEqual([false, 1]);
+      expect(Array.from(spheres).slice(0, 3)).toEqual([n - 4, 1, -6]);
+    }
+    expect(s.revision.value, 'none of them a change anywhere').toBe(revision);
+    for (let i = 0; i < 40; i += 1) s.frame(0);
+    expect(s.frame(0).shadow.staticTotal - before).toBe(1);
+    expect(s.frame(0).draws.dynamic.some((d) => d.mesh.userData[STATIC_KEY] === 'main')).toBe(false);
+    s.dispose();
+  });
+
   it('a set let go within reach draws the static map once; one let go past its reach draws nothing', () => {
     const s = stage({ statics: true });
     const sets = ring(s, 12);

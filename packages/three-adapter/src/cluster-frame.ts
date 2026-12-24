@@ -55,6 +55,7 @@ import { CLUSTER_INDEX_MIB, CLUSTER_INDEX_WORDS, ClusterTextures } from './clust
 import { ltcTablesTexture } from './cluster-area';
 import { isLayeredLight, roomKeyOf } from './light-layers';
 import type { SceneLights } from './lights-shadows';
+import type { FrameMovers } from './scene-movers';
 import { AdapterShadowAtlas, type AtlasLight, type AtlasRenderer } from './shadow-atlas-draw';
 import { shadowRank, type ShadowAtlasDiagnostics } from './shadow-atlas';
 import { lightReachOf } from './surface-changes';
@@ -103,8 +104,8 @@ export interface AdapterClustersDeps {
   readonly canvas: { setAttribute?(name: string, value: string): void } | null;
   /** The view's programs changed (the heat map went on or off): built ahead, and drawn again. */
   readonly shadingChanged: () => void;
-  /** What moved this frame (spheres x, y, z, r) and the static casters' revision: a shadow tile they can reach is drawn again. */
-  readonly movers: () => ArrayLike<number>;
+  /** What moved near the shadowed lights (spheres x, y, z, r) and what stands still there, and the static casters' revision: a shadow view a mover is in is drawn again. */
+  readonly movers: (lamps: ArrayLike<number>) => FrameMovers;
   readonly staticRevision: () => number;
   /** The static casters' changes reported where they happened since the last frame (null: none kept): a tile whose view one reaches is drawn again. */
   readonly staticChanges?: () => LocalShadowChanges | null;
@@ -534,7 +535,7 @@ export class AdapterClusters {
       if (map !== null) this.anyCookie = true;
       const cookie = v.visible ? map : null;
       if (cookie !== null) this.cookieSpots.push({ slot, texture: cookie });
-      if ((light.castShadow && v.visible) || cookie !== null) {
+      if (light.castShadow || cookie !== null) {
         const a = this.nextShadowed();
         a.slot = slot;
         a.key = light;
@@ -546,7 +547,7 @@ export class AdapterClusters {
         a.range = point.distance > 0 ? point.distance : 0;
         a.seen = v.visible;
         a.casterMask = isLayeredLight(light) ? light.shadowCasterMask : LIGHT_LAYERS_ALL;
-        a.shadowed = light.castShadow && v.visible;
+        a.shadowed = light.castShadow;
         a.cookie = cookie !== null;
         a.twoSided = false;
       }
@@ -629,7 +630,7 @@ export class AdapterClusters {
     const node = this.d.graph.node(a.id);
     v.visible = !hidden.has(a.id) && this.d.roomSeen(node === undefined ? undefined : roomKeyOf(node));
     const slot = this.input.add(v);
-    if (!areaCasts(a) || !v.visible) return;
+    if (!areaCasts(a)) return;
     // Its faces from its rectangle's middle, turned with it (scale left out).
     const s = this.nextShadowed();
     this.m.decompose(s.position, s.rotation, _scale);
@@ -640,7 +641,7 @@ export class AdapterClusters {
     s.turn = s.rotation;
     s.reach = v.reach;
     s.range = l.range ?? 0;
-    s.seen = true;
+    s.seen = v.visible;
     s.casterMask = lightLayerMaskOf(l.shadowCasterMask);
     s.shadowed = true;
     s.cookie = false;

@@ -9,7 +9,7 @@ graphics. **No frame time on real hardware is claimed here.**
 |---|---|---|
 | 1 | Shadow and lighting programs stop the GPU while they are built (D1902) | fixed |
 | 2 | Zone crossings and new kinds of lamp hold the picture | open |
-| 3 | Lamp shadows are limited by area, not by the number of views | open |
+| 3 | Lamp shadows are limited by area, not by the number of views (D1903) | fixed |
 | 4 | The frame-rate control accepts a steady judder; high cannot lower its resolution (D1901) | fixed |
 | 5 | The sun's cached shadow map is thrown away half-drawn (D1900) | fixed |
 | 6 | Sky light is rebuilt in one frame | open |
@@ -23,6 +23,9 @@ graphics. **No frame time on real hardware is claimed here.**
 - **1, programs built beside the frames** (all tiers): the first walk through a town after a cold start, and the first
   lamp, reflection, ripple and step into fog. The longest gap between two frames, `programsAfterReady`, and whether a
   shadow or a light is seen to come late (a few frames is what the change allows).
+- **3, the lamps' shadows** (all tiers): a street or a room with many shadowed lamps and people walking by them. The
+  shadow passes' page time, `renderer.clusters.atlas` (`drawn` at most 4, 6 and 10, `longestWait`), and whether a
+  shadow in a lesser lamp is seen to lag the one who casts it, or a carried lamp's to step.
 - **5, the sun's shadows** (medium, high): stand still while a 20-minute day runs, then a 2-minute one. GPU `shadows`,
   late frames, and whether the shadows' steps show (0.25° at medium, 0.1° at high).
 - **4, the frame rate** (medium, high; 60, 120 and 144 Hz): stand where the GPU is just over a refresh. The pacing's
