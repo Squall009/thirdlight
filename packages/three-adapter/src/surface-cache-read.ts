@@ -579,7 +579,7 @@ const copySlot = Fn((builder: N) => {
  * kind. A pixel then reads only its surfel buckets (a UV1 piece nothing
  * before the sample): no texel a pixel reads waits on another. A UV1 piece
  * is read at the pixel's UV1; a piece on surfels at the surfel of the
- * pixel's cell and facing: its home bucket and the next (two texels), then,
+ * pixel's cell and facing: its two buckets (two texels), then,
  * on a miss, the cell across the nearer boundary along its normal. No loop:
  * on the Iris Xe a hash walked in a loop of the texels' count stalled the
  * GPU (a draw without side effects kept looping where the same program with
@@ -635,9 +635,11 @@ function modelLookup(builder: N, tex: SurfaceCacheTextures, texel: (t: N) => N, 
         const key = uint(cc.x).bitOr(uint(cc.y).shiftLeft(uint(SURFEL_KEY_BITS))).bitOr(uint(cc.z).shiftLeft(uint(2 * SURFEL_KEY_BITS)));
         const h0 = key.mul(uint(0x9e3779b1)).bitXor(facing.add(uint(1)).mul(uint(0x85ebca6b))).toVar();
         h0.assign(h0.bitXor(h0.shiftRight(uint(16))).mul(uint(0x7feb352d)));
-        const home = h0.bitXor(h0.shiftRight(uint(15))).bitAnd(piece.y.sub(uint(1)));
-        const b0 = texel(piece.x.add(home));
-        const b1 = texel(piece.x.add(home.add(uint(1)).bitAnd(piece.y.sub(uint(1)))));
+        h0.assign(h0.bitXor(h0.shiftRight(uint(15))));
+        const h1 = h0.mul(uint(0x85ebca6b)).toVar();
+        const mask = piece.y.sub(uint(1));
+        const b0 = texel(piece.x.add(h0.bitAnd(mask)));
+        const b1 = texel(piece.x.add(h1.bitXor(h1.shiftRight(uint(16))).bitAnd(mask)));
         const hit = (k: N, v: N): void => {
           If(index.lessThan(int(0)).and(v.notEqual(uint(EMPTY))).and(k.equal(key)).and(v.bitAnd(uint(7)).equal(facing)), () => {
             index.assign(int(v.shiftRight(uint(3))));

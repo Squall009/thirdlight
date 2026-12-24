@@ -63,4 +63,20 @@ describe('a table whose blocks keep their places', () => {
     // It settles: the room doubles, so few packings are whole ones.
     expect(wholes).toBeLessThan(12);
   });
+
+  it('never grows past what the device binds: a block with no room is refused, and finds room once others go', () => {
+    const t = new BlockTable(8);
+    t.limit = 64;
+    const keys = Array.from({ length: 10 }, (_, v) => ({ v, n: 8 }));
+    t.begin(8);
+    const at = keys.map((k) => t.block(k, () => block(k.n, k.v)));
+    const p = t.end(new Uint32Array(8));
+    expect(p.words.length).toBeLessThanOrEqual(64);
+    expect(at.filter((a) => a >= 0)).toHaveLength(7);
+    for (const [i, a] of at.entries()) if (a >= 0) expect([...p.words.subarray(a, a + 8)]).toEqual([...block(8, i)]);
+    t.begin(8);
+    t.end(new Uint32Array(8));
+    t.begin(8);
+    expect(t.block(keys[9]!, () => block(8, 9))).toBeGreaterThanOrEqual(0);
+  });
 });

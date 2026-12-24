@@ -44,6 +44,8 @@ export class BlockTable {
   private pack = 0;
   private changed: { start: number; count: number }[] = [];
   private whole = true;
+  /** The most words the table may hold (what the device binds as one buffer): a block that fits only past it is refused. */
+  limit = Number.POSITIVE_INFINITY;
 
   /** `least`: words the front and the blocks have room for at first (a multiple of four keeps both whole texels). */
   constructor(private readonly least: number) {
@@ -58,12 +60,12 @@ export class BlockTable {
     if (front <= this.front && !this.whole) return;
     this.front = grownCapacity(this.front, front, this.least);
     this.blocks.clear();
-    this.heap = new RangeAllocator(this.heap.size);
+    this.heap = new RangeAllocator(Math.min(this.heap.size, Math.max(1, this.limit - this.front)));
     this.words = new Uint32Array(this.front + this.heap.size);
     this.whole = true;
   }
 
-  /** Where `key`'s block starts in the table; `make` gives its words the first time (the same number of them for a key). */
+  /** Where `key`'s block starts in the table; `make` gives its words the first time (the same number of them for a key); -1: no room within `limit`. */
   block(key: object, make: () => Uint32Array): number {
     const had = this.blocks.get(key);
     if (had !== undefined) {
@@ -71,7 +73,9 @@ export class BlockTable {
       return this.front + had.at;
     }
     const made = make();
+    this.heap.limit = this.limit - this.front;
     const at = this.heap.alloc(made.length);
+    if (at < 0) return -1;
     if (this.front + this.heap.size > this.words.length) {
       this.words = grownArray(this.words, this.front + this.heap.size);
       this.whole = true;

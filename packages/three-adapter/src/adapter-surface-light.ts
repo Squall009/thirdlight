@@ -321,6 +321,7 @@ export class AdapterSurfaceLight {
     delete this.scene.userData[SURFACE_READ_LIVE_KEY];
     delete this.scene.userData[REFLECTION_TRACER_KEY];
     this.lookupFor = '';
+    this.lookup.bound(device?.limits?.maxStorageBufferBindingSize);
     this.textures?.dispose();
     this.textures = null;
     this.device = device;
