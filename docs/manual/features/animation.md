@@ -346,9 +346,11 @@ object needs an `animator`; nothing else has to be set.
   `version: 1`, `colliders` (capsules: `bone`, `a`, `b`, `ra`, `rb`),
   `chains` (`kind` hair, cloth or body; `joints` from the top down; `end`;
   `from` rest or clip; `upright`; `stiffness` in swings a second; `damping`;
-  `gravity`; `air`; `radius`; `limit` in degrees; `colliders`) and `rings`
-  (chains side by side that keep their distance, `closed` for a skirt). A
-  part that does not hold is left out and the model still loads.
+  `gravity`; `air`; `radius`; `limit` in degrees; `colliders`; `out`, a skirt's way outwards in
+  its parent's frame: the strip then goes round its colliders, so a striding
+  leg ends up under the cloth) and `rings` (chains side by side that keep
+  their distance, `closed` for a skirt). A part that does not hold is left
+  out and the model still loads.
 
 **Observing.** `tl_game_observe` (and `window.__thirdlightObserve()` in an
 export) reports `sockets: [{ entityId, target, node, position }]` (the
