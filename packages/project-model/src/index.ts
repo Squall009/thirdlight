@@ -779,6 +779,7 @@ export {
   type PartSlot,
   type PartsComponent,
 } from './parts';
+export { SPRING_WIND_MAX, validateModelSprings, type ModelSprings } from './springs';
 export { PART_BIND_TOLERANCE, bindError, partBindMismatchMessage, partBindPaletteOf, partBindProblem, partBonesMissingMessage, solvePartBind, type PartBindFit, type PartBindPalette, type PartBindProblem, type PartSkinBinds } from './part-binds';
 export {
   MODEL_RIG_LIMITS,
