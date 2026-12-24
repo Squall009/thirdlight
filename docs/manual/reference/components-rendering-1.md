@@ -36,6 +36,11 @@ Shows an imported 3D model (a whole file or one named piece of it).
 | `lod.screenSizes` | list of number, 1–8 items |  |  | **Switch sizes.** Below each screen size (the share of the view's height the piece covers) the next level takes over; decreasing, each in (0, 1], 1-8. |
 | `lod.cullSize` | number |  | > 0, < 1, step 0.001 | **Cull size.** Below this screen size the object is not drawn (absent: always drawn; less than 1). |
 | `skeleton` | enum: `shared` |  |  | **Skeleton.** Shared: its skinned meshes draw from one bone palette (one skeleton for the whole model) instead of a copy each. A model wearing parts always shares one. (scripts read) |
+| `springs` | object |  |  | **Swinging parts.** How much the model's spring joints swing here, when its file has any (a character's hair, cloak, skirt): 0 is off, 1 is as the file says. They need an animator on the object. (scripts read) |
+| `springs.hair` | number | `1` | 0 – 1, step 0.05 | **Hair.** How much hair swings (0: only as the clips move it). |
+| `springs.cloth` | number | `1` | 0 – 1, step 0.05 | **Cloth.** How much cloaks and skirts swing (0: only as the clips move them). |
+| `springs.body` | number | `1` | 0 – 1, step 0.05 | **Body.** How much soft tissue moves, where the file has it (0: not at all). |
+| `springs.wind` | number | `1` | 0 – 3, step 0.1 | **Wind.** How much of the scene's wind and wind zones reaches them (1: as it blows; 0: only their own movement). |
 
 <a id="component-box"></a>
 ## box — Box

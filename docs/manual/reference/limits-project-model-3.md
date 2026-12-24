@@ -26,6 +26,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-spline-water-foam-default"></a>`SPLINE_WATER_FOAM_DEFAULT` | `1.5` |  |
 | <a id="limit-spline-width-default"></a>`SPLINE_WIDTH_DEFAULT` | `4` | A point without a width of its own, and a spline without `width`, is this wide (m): a lane and its verges. |
 
+<a id="limits-project-model--springs"></a>
+## `springs.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-spring-wind-max"></a>`SPRING_WIND_MAX` | `3` | The most of the wind that may reach an object's springs (1: as it blows). |
+
 <a id="limits-project-model--streaming-limits"></a>
 ## `streaming-limits.ts`
 
