@@ -1397,10 +1397,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           ...(readBuffer !== undefined ? { resolveBuffer: readBuffer } : {}),
           // The project's LOD bias and hysteresis.
           lod: lodTuningOf(settings),
-          // Static objects merged at load unless the page says ?merging=off (a diagnostic comparison).
-          merging: pageFlagOn(pageSearch(), MERGING_URL_PARAM) ? 'load' : 'off',
-          // A scene that joins or leaves the loaded ones does so over frames.
-          slicedScenes: true,
+          // Static objects merged at load unless the page says ?merging=off (a diagnostic comparison); a scene that joins or leaves the loaded ones does so over frames.
+          merging: pageFlagOn(pageSearch(), MERGING_URL_PARAM) ? 'load' : 'off', slicedScenes: true,
           // The sun's static casters cached in their own shadow map unless the page says ?shadowcache=off (a diagnostic comparison).
           shadowCache: pageFlagOn(pageSearch(), SHADOW_CACHE_URL_PARAM), staticShift: staticShiftFromUrl(pageSearch()),
           // Projected decals drawn unless the page says ?decals=off (a diagnostic comparison).
