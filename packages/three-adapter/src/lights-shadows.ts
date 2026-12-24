@@ -34,6 +34,7 @@ import { shadow } from 'three/tsl';
 import { DEFAULT_STATIC_SHADOW_TURN_DEG } from '@thirdlight/project-model';
 import { blendLight, type EnvironmentBlendView, type EnvironmentLightValues, type ResourceManager } from '@thirdlight/runtime';
 
+import { shadowViewFromUrl } from './shadow-view-footprint';
 import { CachedShadowNode, snapToLightGrid, staticReachFromUrl, staticShiftFromUrl, type CachedShadowCounts, type StaticShiftMode } from './cached-shadow';
 import { pageSearch } from './renderer-factory';
 import { withContactShadows } from './post-contact-shadows';
@@ -406,7 +407,7 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
       // What a block layer cuts away from the view still casts.
       shadowSeesCutaways(light.shadow.camera);
       if (o.staticShadows !== null) {
-        cached = new CachedShadowNode(light, o.staticShadows, { mapSize: settings.mapSize, halfExtent: plan.halfExtent, near: plan.camera.near, far: plan.camera.far, distance: SHADOW_PROFILE.distance, bias: settings.bias, normalBias: settings.normalBias, turnDegrees: staticTurnDeg }, { reach: staticReachFromUrl(pageSearch()), shift: o.staticShift ?? staticShiftFromUrl(pageSearch()) });
+        cached = new CachedShadowNode(light, o.staticShadows, { mapSize: settings.mapSize, halfExtent: plan.halfExtent, near: plan.camera.near, far: plan.camera.far, distance: SHADOW_PROFILE.distance, bias: settings.bias, normalBias: settings.normalBias, turnDegrees: staticTurnDeg }, { reach: staticReachFromUrl(pageSearch()), shift: o.staticShift ?? staticShiftFromUrl(pageSearch()), view: shadowViewFromUrl(pageSearch()) });
       }
       // Past the map (and toward the sun past its casters) a voxel world's sun heights shade it, where a build has them.
       sun = sunShadowed(withContactShadows(cached ?? shadow(light, light.shadow)));

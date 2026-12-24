@@ -494,7 +494,8 @@ describe('CachedShadowNode shift behaviour in adapter frame order', () => {
     const caster = staticBox(new THREE.Vector3(0, 0, 0));
     const s = stageNode({ withCasters: [caster] });
     const size = staticShadowSize(PARAMS).mapSize;
-    const oneTargetBytes = size * size * 4;
+    // Depth alone, two bytes a texel.
+    const oneTargetBytes = size * size * 2;
 
     // First draw: whole map, single target allocated.
     const d0 = s.frame(new THREE.Vector3(0, 0, 0));

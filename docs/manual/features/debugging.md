@@ -329,9 +329,9 @@ One table in the engine (`LIGHTING_TIER_SETTINGS`) says what each tier sets:
 
 | Tier | Surface cache | Live light a frame | Contact shadows | Reflections | Rays a texel | Finest texels reach | Shadow atlas |
 |---|---|---|---|---|---|---|---|
-| low | 32 MiB | 0 (saved light and probes, the sun's shadow map) | off | off | — | — | 2,048² (12 MiB) |
-| medium | 64 MiB | 1.5 ms | on | medium (screen-space, traced where the screen has no answer, probes on rough surfaces) | the engine's counts | 12 m | 4,096² (48 MiB) |
-| high | 128 MiB | 3 ms | on | high (more steps, more traced rays) | twice | 24 m | 8,192² (192 MiB) |
+| low | 32 MiB | 0 (saved light and probes, the sun's shadow map) | off | off | — | — | 2,048² (8 MiB) |
+| medium | 64 MiB | 1.5 ms | on | medium (screen-space, traced where the screen has no answer, probes on rough surfaces) | the engine's counts | 12 m | 4,096² (32 MiB) |
+| high | 128 MiB | 3 ms | on | high (more steps, more traced rays) | twice | 24 m | 8,192² (128 MiB) |
 
 Voxel worlds are lit by the [voxel light volume](voxel/world.md#light-in-a-voxel-world)
 on WebGPU at medium and high; the tier's `voxelLightVolume` settings say how

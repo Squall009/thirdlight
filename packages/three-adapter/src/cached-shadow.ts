@@ -14,8 +14,11 @@
  *   step, not every frame: {@link StaticMapSchedule}), or a new renderer
  *   draws it;
  * - the **dynamic map** is drawn every frame: first the static map's depths
- *   copied in (one full-map quad, `ShadowUnderlay`), then every other caster
- *   on top, so the map holds the nearer of the two at each texel;
+ *   copied in (`ShadowUnderlay`), then every other caster on top, so the map
+ *   holds the nearer of the two at each texel. Both only where the view the
+ *   frame draws reads the map (`shadow-view-footprint.ts`: about a third of
+ *   it in a street view; the copy alone is a write to every texel), so the
+ *   map holds one view's part and is drawn again for each view;
  * - the receiver samples the dynamic map only, as it would the single map:
  *   the same filter taps per pixel as an uncached shadow (sampling both maps
  *   and taking the darker cost the village class 0.35 ms a frame of GPU time).
@@ -36,6 +39,12 @@
  * line up with the dynamic map's (same texel size, whole-texel grids), and
  * its depth is moved into the dynamic map's range (both are orthographic:
  * depth is linear in the distance along the light).
+ *
+ * The targets are depth alone, in 16 bits: three's own shadow targets carry a
+ * colour buffer that only coloured shadows read (none are drawn here), as
+ * large as the depth and cleared, written and stored with it; and a light's
+ * depth range is at most some 120 m, 2 mm a step, a twentieth of the default
+ * bias.
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -55,6 +64,8 @@ import { shadowSeesCutaways } from './cutaway-layer';
 import { perfMark } from './perf-marks';
 import { buildingAhead } from './node-builds';
 import { shadowSourceCounts, withShadowSources, type ShadowSourceCounts } from './shadow-source';
+import { FOOTPRINT_MAX_CORNERS, FOOTPRINT_PAD_M, FOOTPRINT_PAD_TEXELS, ViewFootprint } from './shadow-view-footprint';
+import { depthOnlyTarget, sizeDepthOnly } from './depth-only-target';
 import { FRAME_SHADOW_RESERVE_MS, frameArbiter, threadProfiler } from '@thirdlight/shared';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import {
@@ -231,6 +242,8 @@ class PassShadowNode extends ShadowNodeBase {
   drawn = 0;
   /** Drawn before the first caster of each pass (the dynamic map's copy of the static one); null: none. */
   underlay: THREE.Mesh | null = null;
+  /** The dynamic pass: what the view drawn now reads of the map (a moving caster that cannot shade it is left out); null: all of it. */
+  view: ViewFootprint | null = null;
   /** The frame's list whose casters three looks through for this pass (null: the scene). */
   private list: PassDrawList | null = null;
   private underlaid = false;
@@ -272,6 +285,10 @@ class PassShadowNode extends ShadowNodeBase {
   private activeSliceJob: StaticSliceJob | null = null;
   /** Reusable scene holding only the shift overlap quad during the first render of a shift. */
   private shiftScene: THREE.Scene | null = null;
+  private readonly viewSphere = new THREE.Sphere();
+  private readonly meetsView = (sp: THREE.Sphere): boolean => this.view!.meetsSphere(sp);
+  /** The casters three walks for the dynamic map: a static one is the filter's to judge (the map it is missing from is told). */
+  private readonly walked = (o: THREE.Object3D): boolean => isStaticCaster(o) || this.shadesView(o);
   /** Scratch bounds for per-strip reach tests during a shift. */
   private readonly shiftSphere = new THREE.Sphere();
   private readonly shiftBox = new THREE.Box3();
@@ -324,7 +341,7 @@ class PassShadowNode extends ShadowNodeBase {
           }
         } else if (want && this.staticReach !== null && !this.staticReach(object)) {
           return;
-        }
+        } else if (!want && !this.shadesView(object)) return;
         const merged = this.mergedDraws;
         if (merged !== null && merged.mergedPath === 'first-instance') {
           if (want && !this.checkPass) this.recordDrawn(object);
@@ -344,9 +361,43 @@ class PassShadowNode extends ShadowNodeBase {
     }
     return this.filtered!;
   }
+  /** Whether a moving caster's shadow may fall where the view reads the map (its bounds not known: yes). */
+  private shadesView(o: THREE.Object3D): boolean {
+    const view = this.view;
+    if (view === null) return true;
+    const region = casterMeetsRegion(o, this.meetsView, this.viewSphere);
+    if (region !== null) return region;
+    if (casterSphereOf(o, this.viewSphere) !== null) return view.meetsSphere(this.viewSphere);
+    // The sphere three's own frustum test of the draw takes.
+    const m = o as THREE.SkinnedMesh;
+    if (m.isMesh !== true || !m.frustumCulled) return true;
+    let sphere = m.boundingSphere as THREE.Sphere | null | undefined;
+    if (sphere === null) {
+      m.computeBoundingSphere();
+      sphere = m.boundingSphere;
+    } else if (sphere === undefined) {
+      if (m.geometry.boundingSphere === null) m.geometry.computeBoundingSphere();
+      sphere = m.geometry.boundingSphere;
+    }
+    return view.meetsSphere(this.viewSphere.copy(sphere!).applyMatrix4(m.matrixWorld));
+  }
+
   private recordDrawn(object: THREE.Object3D): void {
     if (this.pendingShiftCasters !== null) this.pendingShiftCasters.push(object);
     else (this.activeDrawnWith ?? this.drawnWith).add(object);
+  }
+
+  /** Three's own target for a shadow map, of depth alone. */
+  setupRenderTarget(shadow: THREE.LightShadow, builder: N): { shadowMap: THREE.RenderTarget; depthTexture: THREE.DepthTexture } {
+    const shadowMap = depthOnlyTarget(shadow.mapSize.width, 'ShadowDepthTexture');
+    const depthTexture = shadowMap.depthTexture!;
+    depthTexture.compareFunction = builder.renderer.reversedDepthBuffer === true ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
+    return { shadowMap, depthTexture };
+  }
+
+  override updateShadow(frame: unknown): void {
+    if (this.shadowMap !== null) sizeDepthOnly(this.shadowMap, this.shadow.mapSize.width);
+    super.updateShadow(frame);
   }
 
   override renderShadow(frame: unknown): void {
@@ -380,7 +431,7 @@ class PassShadowNode extends ShadowNodeBase {
       for (const o of this.staticOutside) hideLeaf(o);
     }
     const list = passDrawListOf((frame as { scene: THREE.Object3D }).scene);
-    list?.beginCasters();
+    list?.beginCasters(this.view === null ? null : this.walked);
     this.list = list;
     try {
       super.renderShadow(frame);
@@ -427,30 +478,12 @@ class PassShadowNode extends ShadowNodeBase {
   private ensureSpareTarget(): THREE.RenderTarget {
     const map = this.shadowMap!;
     if (this.spareTarget === null) {
-      const t = new THREE.RenderTarget(map.width, map.height, {
-        type: map.texture.type,
-        format: map.texture.format as THREE.PixelFormat,
-        samples: map.samples,
-        depthBuffer: map.depthBuffer,
-        stencilBuffer: map.stencilBuffer,
-        count: map.textures.length,
-      });
-      t.texture.name = map.texture.name;
-      const depth = map.depthTexture;
-      if (depth !== null) {
-        const d = new THREE.DepthTexture(map.width, map.height);
-        d.name = depth.name;
-        d.type = depth.type;
-        d.format = depth.format;
-        d.compareFunction = null;
-        d.minFilter = THREE.NearestFilter;
-        d.magFilter = THREE.NearestFilter;
-        t.depthTexture = d;
-      }
+      const t = depthOnlyTarget(map.width, map.depthTexture!.name);
+      const d = t.depthTexture!;
+      d.minFilter = THREE.NearestFilter;
+      d.magFilter = THREE.NearestFilter;
       this.spareTarget = t;
-    } else if (this.spareTarget.width !== map.width || this.spareTarget.height !== map.height) {
-      this.spareTarget.setSize(map.width, map.height, this.spareTarget.depth);
-    }
+    } else sizeDepthOnly(this.spareTarget, map.width);
     return this.spareTarget;
   }
 
@@ -806,17 +839,7 @@ class PassShadowNode extends ShadowNodeBase {
   warm(renderer: unknown, scene: THREE.Scene, camera: THREE.Camera): boolean {
     const map = this.shadowMap;
     if (map === null) return false;
-    if (this.warmTarget === null) {
-      const t = new THREE.RenderTarget(1, 1, { type: map.texture.type, format: map.texture.format as THREE.PixelFormat, samples: map.samples, depthBuffer: map.depthBuffer, stencilBuffer: map.stencilBuffer, count: map.textures.length });
-      const depth = map.depthTexture;
-      if (depth !== null) {
-        const d = new THREE.DepthTexture(1, 1);
-        d.type = depth.type;
-        d.format = depth.format;
-        t.depthTexture = d;
-      }
-      this.warmTarget = t;
-    }
+    this.warmTarget ??= depthOnlyTarget(1, 'ShadowDepthTexture');
     this.warming = true;
     try {
       this.updateShadow({ renderer, scene, camera });
@@ -900,8 +923,7 @@ class PassShadowNode extends ShadowNodeBase {
    */
   ensureTarget(builder: N): THREE.RenderTarget {
     if (this.shadowMap === null) {
-      const self = this as unknown as { setupRenderTarget(shadow: THREE.LightShadow, builder: unknown): { shadowMap: THREE.RenderTarget; depthTexture: THREE.DepthTexture } };
-      const { shadowMap, depthTexture } = self.setupRenderTarget(this.shadow, builder);
+      const { shadowMap, depthTexture } = this.setupRenderTarget(this.shadow, builder);
       depthTexture.compareFunction = null;
       depthTexture.minFilter = THREE.NearestFilter;
       depthTexture.magFilter = THREE.NearestFilter;
@@ -913,11 +935,14 @@ class PassShadowNode extends ShadowNodeBase {
   }
 }
 
+/** The corners of the whole map in its clip space, in a fan's order. */
+const WHOLE_MAP = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0];
+
 /**
- * The static map's depths drawn into the dynamic map: a quad over the whole
- * map, each texel reading the static texel at the same place (`offset`
- * texels away) and writing its depth moved into the dynamic range
- * (`depth × scale + shift`). Texels where the static map holds nothing, or a
+ * The static map's depths drawn into the dynamic map: a polygon over the part
+ * the view reads (or the whole map), each texel reading the static texel at
+ * the same place (`offset` texels away) and writing its depth moved into the
+ * dynamic range (`depth × scale + shift`). Texels where the static map holds nothing, or a
  * caster outside the dynamic map's depth range (the single map would have
  * clipped it), are left as they are.
  */
@@ -926,6 +951,9 @@ class ShadowUnderlay {
   readonly offset = uniform(new THREE.Vector2());
   readonly scale = uniform(1);
   readonly shift = uniform(0);
+  /** The polygon's corners in the map's clip space, and whether they are the whole map's. */
+  private readonly corners: THREE.BufferAttribute;
+  private whole = false;
   /** The source depth texture node (swapped on ping-pong target flips with no new program). */
   private readonly source: N;
   /** The static map's last texel (a uniform: a resized map builds no program). */
@@ -956,10 +984,28 @@ class ShadowUnderlay {
       });
       return reversed ? float(1).sub(moved) : moved;
     })();
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
+    // A fan over a convex polygon's corners: its triangles share their edges, so no texel is drawn twice or missed.
+    this.corners = new THREE.BufferAttribute(new Float32Array(FOOTPRINT_MAX_CORNERS * 3), 3);
+    this.corners.setUsage(THREE.DynamicDrawUsage);
+    const fan: number[] = [];
+    for (let i = 1; i < FOOTPRINT_MAX_CORNERS - 1; i += 1) fan.push(0, i, i + 1);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', this.corners);
+    g.setIndex(fan);
+    this.mesh = new THREE.Mesh(g, m);
+    this.cover(null);
     this.mesh.name = 'static shadow underlay';
     this.mesh.castShadow = true;
     this.mesh.frustumCulled = false;
+  }
+  /** Draw over what a view reads of the map (null: the whole map). */
+  cover(view: ViewFootprint | null): void {
+    if (view === null && this.whole) return;
+    this.whole = view === null;
+    const out = this.corners.array as Float32Array;
+    if (view === null) out.set(WHOLE_MAP);
+    this.mesh.geometry.setDrawRange(0, ((view === null ? 4 : view.clipCorners(out)) - 2) * 3);
+    this.corners.needsUpdate = true;
   }
   /** Swap the depth texture read by the underlay without rebuilding its program. */
   setSource(depth: THREE.DepthTexture): void {
@@ -1054,6 +1100,8 @@ export interface CachedShadowCounts {
   readonly staticBy: StaticRedrawCauses;
   /** The shadow sources casters were drawn from (`shadow-source.ts`): plain and cutout sources made, own materials met. */
   readonly shadowSources: ShadowSourceCounts;
+  /** The share of the dynamic map the last draw covered: what its view reads (1: the whole map). */
+  readonly viewShare: number;
   /** GPU bytes held by the static shadow target(s) (doubles on the first shift). */
   readonly bytes: number;
   /** Total uncovered strips drawn across shifts. */
@@ -1256,6 +1304,9 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   private drawnRevision = -1;
   private drawnBy: unknown = null;
   private readonly cameraFrame = new WeakMap<object, number>();
+  /** What the view drawn now reads of the dynamic map (null: it is always drawn whole), and the view the map was last drawn for. */
+  private readonly footprint: ViewFootprint | null;
+  private drawnFor: object | null = null;
   private counts = { static: 0, dynamic: 0 };
   private last = { static: 0, dynamic: 0 };
   private totals = { static: 0, dynamic: 0 };
@@ -1280,7 +1331,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   private warmScene: THREE.Scene | null = null;
   private warmCamera: THREE.Camera | null = null;
 
-  constructor(light: THREE.DirectionalLight, revision: StaticShadowRevision, params: ShadowParams, opts: { readonly reach?: StaticReachMode; readonly shift?: StaticShiftMode } = {}) {
+  constructor(light: THREE.DirectionalLight, revision: StaticShadowRevision, params: ShadowParams, opts: { readonly reach?: StaticReachMode; readonly shift?: StaticShiftMode; readonly view?: boolean } = {}) {
     super(light);
     this.light = light;
     this.revision = revision;
@@ -1289,6 +1340,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.schedule = new StaticMapSchedule(params.turnDegrees);
     this.reachMode = opts.reach ?? 'square';
     this.shiftMode = opts.shift ?? 'on';
+    this.footprint = opts.view === false ? null : new ViewFootprint();
     this.depthPad = params.halfExtent * (STATIC_SHADOW_STEP / 2) + this.staticSize.texel;
     this.updateBeforeType = NodeUpdateType.RENDER;
     this.dynamicLight = new ShadowStandIn('dynamic shadow');
@@ -1454,6 +1506,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       dynamicTotal: this.totals.dynamic,
       staticBy: this.schedule.drawsBy(),
       shadowSources: shadowSourceCounts(),
+      viewShare: this.dynamicNode?.view?.share ?? 1,
       bytes: this.staticNode?.targetBytes() ?? 0,
       shiftStrips: this.shiftStrips,
       shiftCasters: this.shiftCasters,
@@ -1595,8 +1648,12 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     const s = this.staticNode;
     const d = this.dynamicNode;
     if (s === null || d === null || s.shadowMap === null || d.shadowMap === null) return;
-    // Once per frame and view camera (three's own shadow node does the same).
-    if (this.cameraFrame.get(frame.camera) === frame.frameId) return;
+    // Once per frame and view camera (three's own shadow node does the same). The dynamic map holds what one view reads
+    // of it: a view whose render goes on after another's was drawn within it has its own part drawn again.
+    if (this.cameraFrame.get(frame.camera) === frame.frameId) {
+      if (this.footprint !== null && this.drawnFor !== frame.camera) this.drawDynamic(frame, s, d);
+      return;
+    }
     this.cameraFrame.set(frame.camera, frame.frameId);
     const intensity = this.light.shadow.intensity;
     this.staticLight.shadow.intensity = intensity;
@@ -1750,10 +1807,21 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
         }
       }
     }
+    this.drawDynamic(frame, s, d);
+  }
+
+  /** Draw the dynamic map for the view `frame` draws. */
+  private drawDynamic(frame: N, s: PassShadowNode, d: PassShadowNode): void {
+    this.drawnFor = frame.camera;
+    const { mapSize, halfExtent, normalBias } = this.params;
+    const pad = FOOTPRINT_PAD_M + Math.abs(normalBias) + (FOOTPRINT_PAD_TEXELS * 2 * halfExtent) / mapSize;
+    const view = this.footprint !== null && this.footprint.place(frame.camera, this.dynamicLight.shadow.camera as THREE.OrthographicCamera, pad) ? this.footprint : null;
+    d.view = view;
     // An empty static map has nothing to copy (a scene with no static casters draws the dynamic map alone).
     const u = this.underlay;
-    if (u !== null && s.drawn > 0) {
+    if (u !== null && s.drawn > 0 && view?.count !== 0) {
       this.alignUnderlay(u);
+      u.cover(view);
       d.underlay = u.mesh;
     } else d.underlay = null;
     const os = this.outsideState;

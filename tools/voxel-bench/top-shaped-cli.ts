@@ -3,7 +3,7 @@
  * garner bench's 4 × 4 km island world (`garner-import --keep`, its project put on staging) dressed the way an
  * open-world game dresses one, exported, and walked at a character's pace with the game's camera at the display cap.
  *
- *   compose [--project garner] [--sets-dir DIR] [--heights FILE]
+ *   compose [--project garner] [--size N] [--sets-dir DIR] [--heights FILE]   (`--size` as the import's, default 8192)
  *       on a running staging backend: the ten terrain materials given generated KTX2 texture sets (a wall and a floor
  *       set each, `many-sets generate` files), two construction materials on the placeholder kits (`kits --project
  *       garner` first) and sixteen houses of them in the town; 130 prop models of 2–28 primitives, each with its own
@@ -72,8 +72,9 @@ const PROJECT = opt('project', 'garner');
 const PROJECT_DIR = join(DATA_ROOT, 'projects', PROJECT);
 const WORLD = 'garner';
 const CACHE = join(homedir(), '.cache', 'thirdlight-voxel-bench', 'perf-hitches');
-const HEIGHTS = opt('heights', join(CACHE, 'heights-8192.r16'));
-const SIZE_PX = 8192;
+/** The world's side in heightmap samples (`garner-import --size`): a smaller world builds on a small host. */
+const SIZE_PX = Number(opt('size', '8192'));
+const HEIGHTS = opt('heights', join(CACHE, `heights-${SIZE_PX}.r16`));
 const MPP = 0.5;
 const SETS_DIR = opt('sets-dir', join(CACHE, 'sets'));
 /** The terrain ids garner-import-cli's materials image holds. */

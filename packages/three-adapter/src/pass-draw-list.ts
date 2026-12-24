@@ -90,9 +90,9 @@ export class PassDrawList {
     this.begin(this.inView, drawn);
   }
 
-  /** The next render of the scene (a shadow map's) looks through the casters, until {@link end}. */
-  beginCasters(): void {
-    this.begin(this.casters, null);
+  /** The next render of the scene (a shadow map's) looks through the casters `drawn` takes (null: all), until {@link end}. */
+  beginCasters(drawn: ((o: THREE.Object3D) => boolean) | null = null): void {
+    this.begin(this.casters, drawn);
   }
 
   /** The scene is its own again. */
