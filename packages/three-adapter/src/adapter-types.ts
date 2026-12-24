@@ -75,6 +75,8 @@ export interface SceneAdapterOptions {
   rowMerge?: boolean;
   /** Skip the poses of characters no view or shadow draws this frame (default true; `?poseSkip=off`: false, a diagnostic comparison). */
   poseSkip?: boolean;
+  /** Swing the spring joints of posed characters (default true; `?springs=off`: false, a diagnostic comparison). */
+  springs?: boolean;
   /** A problem for the game's author from occlusion culling (its setting on a renderer that cannot cull), once. */
   occlusionProblem?: (code: string, message: string) => void;
   /** A problem for the game's author from the GPU: work it refused (an uncaptured WebGPU error), once a message. */
@@ -397,6 +399,9 @@ export interface SceneAdapterDiagnostics {
     readonly posed?: number;
     readonly poseSkipped?: number;
     readonly poseOccluded?: number;
+    /** Of those posed, the characters whose spring joints swung in the last frame, and their joints (spring-bones.ts; absent: none). */
+    readonly springs?: number;
+    readonly springJoints?: number;
   };
   /** The renderer's live GPU resources (three's `renderer.info`); ABSENT
    *  until a renderer exists. Flat counts while a scene runs — growth means
