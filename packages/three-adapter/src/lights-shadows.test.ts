@@ -1,8 +1,6 @@
 /**
- * The key light's cached shadow when the key light changes: only the key
- * light's map hears of the static casters' changes, so a sun that becomes the
- * key light again (an additive scene with its own sun unloaded, its sun
- * hidden) draws its static map again instead of reusing what it held.
+ * The sun's turn past which its cached shadow map is drawn again, set before
+ * there is a sun.
  *
  * Point and spot lights on a page whose rooms come and go: realized as
  * layered lights once, when the first rooms arrive, and kept so when the
@@ -17,56 +15,17 @@ import { isLayeredLight } from './light-layers';
 import { createSceneLights } from './lights-shadows';
 import { StaticShadowRevision } from './shadow-casters';
 
-describe('the key light', () => {
-  it('a sun becoming the key light again draws its static shadow map again', () => {
-    const scene = new THREE.Scene();
-    const lights = createSceneLights({
-      scene,
-      startView: [0, 2, 6],
-      resources: {} as never,
-      loadCookie: null,
-      bakedLight: () => false,
-      place: () => undefined,
-      shadingChanged: () => undefined,
-      tagBits: new Map(),
-      staticShadows: new StaticShadowRevision(),
-    });
-    const sun = (id: string) => ({ id, components: { light: { type: 'directional', color: '#ffffff', intensity: 1, direction: [0.5, -1, 0.4], castShadow: true } } });
-    lights.realize(sun('sun-a'));
-    lights.realize(sun('sun-b'));
-    // The cached shadow node under the wrappers (the sun field's, the contact shadows').
-    const nodeOf = (light: THREE.Object3D): StaticMapSchedule => {
-      let n = (light as THREE.DirectionalLight).shadow.shadowNode as unknown as { inner?: unknown; schedule?: StaticMapSchedule };
-      while (n.schedule === undefined && n.inner !== undefined) n = n.inner as typeof n;
-      return n.schedule!;
-    };
-    const [a] = scene.children.filter((c): c is THREE.DirectionalLight => (c as THREE.DirectionalLight).isDirectionalLight === true);
-    expect(nodeOf(a!)).toBeDefined();
-    // Sun A is key (B's scene ranks below it); its map was drawn.
-    const rank = (top: string) => (id: string) => (id === top ? 1 : 0);
-    lights.select(rank('sun-a'), new Set());
-    expect(lights.keyDirection()).toBeDefined();
-    // Drawn: nothing pending.
-    nodeOf(a!).drawn();
-    // B's scene comes in above: B is key; then it unloads (B hidden) and A is key again.
-    lights.select(rank('sun-b'), new Set());
-    expect(a!.visible).toBe(false);
-    lights.select(rank('sun-a'), new Set(['sun-b']));
-    expect(a!.visible).toBe(true);
-    expect(nodeOf(a!).pending, "A's map saw none of the changes made while B was key").toBe(true);
-    lights.dispose();
-  });
-});
-
 describe('the level applied before any sun exists', () => {
   it("a sun realized later redraws its static map at the level's turn step (every third 0.1° frame at low)", () => {
     const scene = new THREE.Scene();
-    const lights = createSceneLights({ scene, startView: [0, 2, 6], resources: {} as never, loadCookie: null, bakedLight: () => false, place: () => undefined, shadingChanged: () => undefined, tagBits: new Map(), staticShadows: new StaticShadowRevision() });
+    const lights = createSceneLights({ scene, resources: {} as never, loadCookie: null, bakedLight: () => false, place: () => undefined, shadingChanged: () => undefined, tagBits: new Map(), staticShadows: new StaticShadowRevision() });
     const low = levelLighting(DEFAULT_QUALITY_LEVELS.find((l) => l.id === 'low')!);
     expect(low.staticShadowTurnDeg).toBe(0.25);
     // The level first, with no light in the scene; then the scene's sun.
     lights.setLimits({ shadowMapSize: null, staticShadowTurnDeg: low.staticShadowTurnDeg });
     lights.realize({ id: 'sun', components: { light: { type: 'directional', color: '#ffffff', intensity: 1, direction: [0.5, -1, 0.4], castShadow: true } } });
+    lights.select(() => 0, new Set());
+    lights.followCamera(new THREE.PerspectiveCamera());
     const [light] = scene.children.filter((c): c is THREE.DirectionalLight => (c as THREE.DirectionalLight).isDirectionalLight === true);
     let n = light!.shadow.shadowNode as unknown as { inner?: unknown; schedule?: StaticMapSchedule };
     while (n.schedule === undefined && n.inner !== undefined) n = n.inner as typeof n;
@@ -95,7 +54,6 @@ describe('room-bound lights', () => {
     const placed = new Map<string, THREE.Light>();
     const lights = createSceneLights({
       scene: new THREE.Scene(),
-      startView: [0, 2, 6],
       resources: {} as never,
       loadCookie: null,
       bakedLight: () => false,

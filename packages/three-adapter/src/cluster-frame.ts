@@ -20,7 +20,7 @@
  * - **The light that draws them** (`ClusteredLights`, cluster-lights.ts) is
  *   in the scene while any point, spot or area light is realized or an
  *   effect light pool is there, and what its programs can do follows the
- *   lights each frame (`cluster-abilities.ts`), so the first lamp builds the
+ *   lights each frame (`light-abilities.ts`), so the first lamp builds the
  *   lit programs once and later ones build nothing; the first area light,
  *   the first shadow, cookie or layer and the first effect light pool build
  *   them once more (their code is left out of scenes without them), beside
@@ -48,7 +48,6 @@ import { DEFAULT_SHADOW_ATLAS, LIGHT_LAYERS_ALL, lightLayerMaskOf } from '@third
 
 import type { EntityDoc } from './adapter-entities';
 import { DOC_LIGHTS_MS } from './adapter-surface-cache';
-import { ClusterAbilities, NO_TURNS, type ClusterNeeds, type TurnsLike } from './cluster-abilities';
 import { ClusterBuilder, ClusterLights, CLUSTER_SLICES, CLUSTER_TILES_X, clusterTilesY, type ClusterLightValue } from './cluster-build';
 import { ClusterGpu, type ClusterUploadRenderer } from './cluster-gpu';
 import { ClusterHeatLight } from './cluster-heat';
@@ -57,6 +56,7 @@ import { CookieAtlas, COOKIE_LTC_SHARE, type CookieRequest } from './cookie-atla
 import { effectLightPoolsIn, type EffectLights } from './effect-lights';
 import { CLUSTER_INDEX_MIB, CLUSTER_INDEX_WORDS, ClusterTextures } from './cluster-pack';
 import { ltcTablesTexture } from './cluster-area';
+import { LightAbilities, NO_TURNS, type TurnsLike } from './light-abilities';
 import { isLayeredLight, roomKeyOf } from './light-layers';
 import type { SceneLights } from './lights-shadows';
 import type { FrameMovers } from './scene-movers';
@@ -68,6 +68,11 @@ import type { LocalShadowChanges } from './shadow-casters';
 
 /** Frames the diagnostics' means are taken over. */
 export const CLUSTER_STATS_FRAMES = 60;
+
+/** What the lit programs hold of the lamps: the clustered light at all (`light`), and what its loop can do. */
+const CLUSTER_ABILITIES = ['light', 'layered', 'areas', 'uncached', 'shadows', 'cookies'] as const;
+type ClusterAbility = (typeof CLUSTER_ABILITIES)[number];
+type ClusterNeeds = Record<ClusterAbility, boolean>;
 
 /** What the clusters did, as the diagnostics report it (means over the last `CLUSTER_STATS_FRAMES` frames). */
 export interface ClusterDiagnostics {
@@ -157,7 +162,7 @@ export class AdapterClusters {
   /** The light whose node draws the clustered lights (null: none was needed yet; in the scene while its abilities say so). */
   private light: ClusteredLights | null = null;
   /** What its programs can do, those asked for and those on the screen. */
-  private readonly abilities: ClusterAbilities;
+  private readonly abilities: LightAbilities<ClusterAbility>;
   private readonly need: ClusterNeeds = { light: false, layered: false, areas: false, uncached: false, shadows: false, cookies: false };
   /** The lamps listed last (their entities), and those that go on without their layers' test while its programs are built. */
   private readonly listed: string[] = [];
@@ -199,7 +204,7 @@ export class AdapterClusters {
 
   constructor(private readonly d: AdapterClustersDeps, heatView = false) {
     this.heat.wanted = heatView;
-    this.abilities = new ClusterAbilities(d.turns ?? NO_TURNS);
+    this.abilities = new LightAbilities(CLUSTER_ABILITIES, d.turns ?? NO_TURNS);
     this.atlas = new AdapterShadowAtlas({ movers: d.movers, staticRevision: d.staticRevision, ...(d.staticChanges !== undefined ? { staticChanges: d.staticChanges } : {}) }, DEFAULT_SHADOW_ATLAS);
     this.cookieAtlas = new CookieAtlas(() => d.drawAgain());
   }

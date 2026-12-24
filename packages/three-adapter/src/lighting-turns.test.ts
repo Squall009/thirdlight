@@ -10,8 +10,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { attachFirstDraws, FirstDraws, registerFirstDraws } from './first-draws';
 import { LightingTurns, TURN_FREED_A_FRAME, TURN_LEFT_MS } from './lighting-turns';
+import { createSceneLights } from './lights-shadows';
 import { collectingDraws, drawWithAsyncPipelines, installProgramKeys, type KeptLights } from './node-builds';
-import { registerProbeLighting } from './probe-lighting';
+import { markProbeHeld, registerProbeLighting } from './probe-lighting';
+import { VoxelIndoorLight } from './voxel-indoor-light';
 
 interface Inner {
   _objects: { get(...a: unknown[]): object; _renderObjects: Set<{ readonly lightsNode: unknown }> };
@@ -191,6 +193,57 @@ describe('the scene\'s lights change while frames are drawn', () => {
     expect(builds).toBe(0);
     expect(s.turns.counts.turns).toBe(turns);
     expect(under.get(s.meshes[0]!)).toEqual([lamp, day]);
+  });
+
+  it('takes what is held out of the programs\' key where nothing holds it, and into it where something does', () => {
+    const own = s.inner.lighting.getNode(s.scene) as unknown as { setLights(l: THREE.Light[]): void; customCacheKey(): number };
+    const ambient = new THREE.AmbientLight();
+    const key = (held: boolean, ...lights: THREE.Light[]): number => {
+      markProbeHeld(ambient, held);
+      own.setLights([day, ambient, ...lights]);
+      return own.customCacheKey();
+    };
+    expect(key(true)).toBe(key(false));
+    const indoors = new VoxelIndoorLight();
+    expect(key(true, indoors)).not.toBe(key(false, indoors));
+  });
+
+  it('is no turn at a border between two scenes: another sun, ambient and sky light are other numbers in the same programs', async () => {
+    const p = await stage();
+    let border = false;
+    const lights = createSceneLights({
+      scene: p.scene, resources: {} as never, loadCookie: null, bakedLight: () => false, place: () => undefined, tagBits: new Map(),
+      turns: p.turns, staticShadows: null, shadingChanged: () => expect(border).toBe(false),
+    });
+    const light = (id: string, l: Record<string, unknown>): void => void lights.realize({ id, components: { light: l } });
+    light('town sun', { type: 'directional', color: '#ffffff', intensity: 3, direction: [0.2, -1, 0.1], castShadow: true });
+    light('town ambient', { type: 'ambient', color: '#8090a8', intensity: 0.6 });
+    light('town sky', { type: 'hemisphere', color: '#ffffff', groundColor: '#202020', intensity: 1 });
+    light('wood sun', { type: 'directional', color: '#ff8040', intensity: 1, direction: [1, -0.2, 0], castShadow: false });
+    light('wood ambient', { type: 'ambient', color: '#304030', intensity: 0.2 });
+    const camera = new THREE.PerspectiveCamera();
+    const enter = (scene: string): void => lights.select((id) => (id.startsWith(scene) ? 1 : 0), new Set());
+    enter('town');
+    lights.followCamera(camera);
+    for (let i = 0; i < 40; i += 1) p.add();
+    p.compile();
+    p.turns.cut();
+    lights.followCamera(camera);
+    const { under } = p.frame();
+    const shown = under.get(p.meshes[0]!) as THREE.DirectionalLight[];
+    expect(shown.map((l) => l.intensity)).toEqual([3, 0.6, 1]);
+    border = true;
+    // The wood has no sky light of its own: the town's, still loaded, stays on.
+    for (const [scene, values] of [['wood', [1, 0.2, 1]], ['town', [3, 0.6, 1]]] as const) {
+      enter(scene);
+      lights.followCamera(camera);
+      const next = p.frame();
+      expect(next.builds).toBe(0);
+      for (const l of next.under.values()) expect(l).toEqual(shown);
+      expect(shown.map((l) => l.intensity)).toEqual(values);
+    }
+    expect([p.turns.counts.turns, p.asked.length]).toEqual([0, 0]);
+    lights.dispose();
   });
 
   it('draws what is new under the new lights alone, once its program is there', () => {

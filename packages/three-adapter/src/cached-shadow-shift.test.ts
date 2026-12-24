@@ -33,6 +33,7 @@ import {
 } from './cached-shadow-shift';
 import { buildGpuCopySet } from './copies-gpu';
 import { ModelShares } from './copy-share';
+import { applyObjectLightLayers } from './light-layers';
 import type { ModelInstance } from './visual';
 import { casterMeetsRegion, setCasterBoundsTest, STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
 import { wgslRenderer } from './test-wgsl';
@@ -1078,14 +1079,14 @@ describe('CachedShadowNode budgeted deferral and multi-frame slicing', () => {
       frameArbiter.beginFrame(performance.now(), 1000 / 60);
       expect(s.frame(new THREE.Vector3(0, 0, 0), turnedMid).staticTotal).toBe(afterMid.staticTotal);
 
-      // Start another sliced whole redraw, then abort via resize() mid-flight.
+      // Start another sliced whole redraw, then another size that is not waited for in the middle of it.
       const liveB = priv.staticNode.shadowMap;
       const turned2 = turned.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(1)).normalize();
       frameArbiter.beginFrame(performance.now(), 1000 / 60);
       s.frame(new THREE.Vector3(0, 0, 0), turned2);
       expect(priv.staticNode.shadowMap).toBe(liveB);
-      s.node.resize(128);
-      // After resize, lastPlacement is invalid so the next frame draws immediately whole.
+      expect(s.node.takes({ ...PARAMS, mapSize: 128 }, turned2, true, true), 'another size, not waited for').toBe(true);
+      // Neither map is as it was: the next frame draws both whole.
       frameArbiter.beginFrame(performance.now(), 1000 / 60);
       const dResized = s.frame(new THREE.Vector3(0, 0, 0), turned2);
       expect(dResized.staticTotal).toBe(afterMid.staticTotal + 1);
@@ -1255,36 +1256,41 @@ describe('CachedShadowNode budgeted deferral and multi-frame slicing', () => {
   });
 });
 
-describe('a static map drawn in slices is finished where it was begun', () => {
-  /** A stage at 60 Hz whose map is drawn once: each `next` is a frame, answering how many of the four slices it drew and how many maps are done since. */
-  function sliced() {
-    const s = stageNode({ withCasters: [staticBox(new THREE.Vector3(0, 0, 0))] });
-    const priv = s.node as unknown as { lastPlacement: { direction: THREE.Vector3 }; staticNode: { shadowMap: RenderTarget; spareTarget: RenderTarget | null } };
-    frameArbiter.setInterval(1000 / 60);
-    const run = (point: THREE.Vector3, dir: THREE.Vector3): number => {
-      frameArbiter.beginFrame(performance.now(), 1000 / 60);
-      const own = new Set<unknown>([priv.staticNode.shadowMap, priv.staticNode.spareTarget]);
-      const d = s.frame(point, dir);
-      own.add(priv.staticNode.spareTarget);
-      return (void d, s.renders.filter((r) => own.has(r.target)).length);
-    };
-    run(new THREE.Vector3(), SUN);
-    const first = s.node.diagnostics();
-    return {
-      node: s.node,
-      next: (point: THREE.Vector3, dir: THREE.Vector3) => ({ slices: run(point, dir), done: s.node.diagnostics().staticTotal - first.staticTotal }),
-      by: () => s.node.diagnostics().staticBy,
-      drawnAlong: () => priv.lastPlacement.direction,
-      end(): void {
-        frameArbiter.endFrame();
-        frameArbiter.setInterval(null);
-        s.dispose();
-      },
-    };
-  }
-  const HERE = new THREE.Vector3();
-  const sunAt = (degrees: number): THREE.Vector3 => SUN.clone().applyAxisAngle(new THREE.Vector3(0, 0, 1), THREE.MathUtils.degToRad(degrees)).normalize();
+/** A stage at 60 Hz whose map is drawn once: each `next` is a frame, answering how many of the four slices it drew and how many maps are done since. */
+function sliced(casters: THREE.Mesh[] = [staticBox(new THREE.Vector3(0, 0, 0))]) {
+  const s = stageNode({ withCasters: casters });
+  const priv = s.node as unknown as { lastPlacement: { direction: THREE.Vector3 }; staticNode: { shadowMap: RenderTarget; spareTarget: RenderTarget | null; drawnWith: { has(o: THREE.Object3D): boolean } }; underlay: { source: { value: THREE.DepthTexture } } };
+  frameArbiter.setInterval(1000 / 60);
+  const run = (point: THREE.Vector3, dir: THREE.Vector3): number => {
+    frameArbiter.beginFrame(performance.now(), 1000 / 60);
+    const own = new Set<unknown>([priv.staticNode.shadowMap, priv.staticNode.spareTarget]);
+    s.frame(point, dir);
+    own.add(priv.staticNode.spareTarget);
+    return s.renders.filter((r) => own.has(r.target)).length;
+  };
+  run(new THREE.Vector3(), SUN);
+  const first = s.node.diagnostics();
+  return {
+    node: s.node,
+    next: (point: THREE.Vector3, dir: THREE.Vector3) => ({ slices: run(point, dir), done: s.node.diagnostics().staticTotal - first.staticTotal }),
+    by: () => s.node.diagnostics().staticBy,
+    dynamic: () => s.node.diagnostics().dynamicTotal - first.dynamicTotal,
+    drawnAlong: () => priv.lastPlacement.direction,
+    /** The static map receivers' own is drawn over, and whether it holds `o`. */
+    map: () => priv.staticNode.shadowMap,
+    read: () => priv.underlay.source.value,
+    holds: (o: THREE.Object3D) => priv.staticNode.drawnWith.has(o),
+    end(): void {
+      frameArbiter.endFrame();
+      frameArbiter.setInterval(null);
+      s.dispose();
+    },
+  };
+}
+const HERE = new THREE.Vector3();
+const sunAt = (degrees: number): THREE.Vector3 => SUN.clone().applyAxisAngle(new THREE.Vector3(0, 0, 1), THREE.MathUtils.degToRad(degrees)).normalize();
 
+describe('a static map drawn in slices is finished where it was begun', () => {
   it('under a sun that steps every frame: a map every four frames, never more than two redraws behind it', () => {
     const s = sliced();
     try {
@@ -1348,6 +1354,161 @@ describe('a static map drawn in slices is finished where it was begun', () => {
       for (let i = 0; i < 3; i += 1) expect(s.next(HERE, turned)).toEqual({ slices: 1, done: 0 });
       expect(s.next(HERE, turned)).toEqual({ slices: 1, done: 1 });
       expect(s.next(HERE, turned)).toEqual({ slices: 0, done: 1 });
+    } finally {
+      s.end();
+    }
+  });
+});
+
+describe('the light becomes another', () => {
+  const other = sunAt(70);
+
+  it('one that jumped has its static map drawn beside the shown one, a slice a frame, and both maps change in one frame', () => {
+    const s = sliced();
+    try {
+      const was = s.map();
+      for (let i = 1; i <= 4; i += 1) {
+        expect(s.node.takes(PARAMS, other, true, false), 'not there yet').toBe(false);
+        expect(s.node.changing).toBe(true);
+        // The light goes on shining as it did, and what moves in its shadows is drawn.
+        expect(s.next(HERE, SUN)).toEqual({ slices: 1, done: 0 });
+        expect(s.dynamic()).toBe(i);
+        expect(s.map()).toBe(was);
+        expect(s.read()).toBe(was.depthTexture);
+        expect(s.drawnAlong().angleTo(SUN)).toBeLessThan(1e-6);
+      }
+      expect(s.node.takes(PARAMS, other, true, false)).toBe(true);
+      expect(s.node.changing).toBe(false);
+      expect(s.map()).not.toBe(was);
+      expect(s.read()).toBe(s.map().depthTexture);
+      expect(s.drawnAlong().angleTo(other)).toBeLessThan(1e-6);
+      // Drawn already: the frame that shows it draws the moving casters alone, and so does the next.
+      expect(s.next(HERE, other)).toEqual({ slices: 0, done: 1 });
+      expect(s.node.takes(PARAMS, other, true, false)).toBe(true);
+      expect(s.next(HERE, other)).toEqual({ slices: 0, done: 1 });
+    } finally {
+      s.end();
+    }
+  });
+
+  it('one that moves with the time of day is taken every frame', () => {
+    const s = sliced();
+    try {
+      for (let i = 1; i <= 12; i += 1) {
+        expect(s.node.takes(PARAMS, sunAt(i * 0.6), true, false)).toBe(true);
+        expect(s.next(HERE, sunAt(i * 0.6)).slices).toBe(1);
+      }
+    } finally {
+      s.end();
+    }
+  });
+
+  it('one that jumps on every frame steps with its shadows: each map is finished as it was begun', () => {
+    const s = sliced();
+    const dir = new THREE.Vector3();
+    try {
+      let shown = SUN;
+      const steps: number[] = [];
+      for (let i = 1; i <= 20; i += 1) {
+        if (s.node.takes(PARAMS, dir.copy(sunAt(-10 * i)), true, false)) {
+          shown = dir.clone();
+          steps.push(Math.round(THREE.MathUtils.radToDeg(SUN.angleTo(shown))));
+          expect(s.drawnAlong().angleTo(shown)).toBeLessThan(1e-6);
+        }
+        expect(s.next(HERE, shown).slices).toBeLessThanOrEqual(1);
+      }
+      expect(s.next(HERE, shown).done).toBe(steps.length);
+      // A map is asked for in one frame and shown in the fifth after it; the next one is begun in the frame after that.
+      expect(steps).toHaveLength(4);
+      expect(steps[1]! - steps[0]!).toBeGreaterThan(20);
+    } finally {
+      s.end();
+    }
+  });
+
+  it('maps of another size wait the same way', () => {
+    const s = sliced();
+    const big = { ...PARAMS, mapSize: 128 };
+    try {
+      const side = s.map().width;
+      for (let i = 0; i < 4; i += 1) {
+        expect(s.node.takes(big, SUN, true, false)).toBe(false);
+        expect(s.next(HERE, SUN)).toEqual({ slices: 1, done: 0 });
+        expect([s.map().width, s.node.mapSize]).toEqual([side, 64]);
+      }
+      expect(s.node.takes(big, SUN, true, false)).toBe(true);
+      expect(s.next(HERE, SUN)).toEqual({ slices: 0, done: 1 });
+      expect([s.map().width, s.node.mapSize]).toEqual([staticShadowSize(big).mapSize, 128]);
+    } finally {
+      s.end();
+    }
+  });
+
+  it('one that goes back before the other map is there keeps the map it has', () => {
+    const s = sliced();
+    try {
+      const was = s.map();
+      for (let i = 0; i < 2; i += 1) {
+        s.node.takes(PARAMS, other, true, false);
+        s.next(HERE, SUN);
+      }
+      expect(s.node.takes(PARAMS, SUN, true, false)).toBe(true);
+      expect(s.node.changing).toBe(false);
+      expect(s.map()).toBe(was);
+      expect(s.drawnAlong().angleTo(SUN)).toBeLessThan(1e-6);
+    } finally {
+      s.end();
+    }
+  });
+
+  it('one whose shadows other layers cast has those casters in its map, and the shown one keeps its own', () => {
+    const everywhere = staticBox(new THREE.Vector3(0, 0, 0));
+    const first = staticBox(new THREE.Vector3(2, 0, 0));
+    applyObjectLightLayers(first, 1);
+    const s = sliced([everywhere, first]);
+    const second = { ...PARAMS, casters: 2 };
+    try {
+      expect([s.holds(everywhere), s.holds(first)]).toEqual([true, true]);
+      for (let i = 0; i < 4; i += 1) {
+        expect(s.node.takes(second, SUN, true, false)).toBe(false);
+        s.next(HERE, SUN);
+        expect(s.holds(first)).toBe(true);
+      }
+      expect(s.node.takes(second, SUN, true, false)).toBe(true);
+      expect([s.holds(everywhere), s.holds(first)]).toEqual([true, false]);
+    } finally {
+      s.end();
+    }
+  });
+
+  it('one that gives no light draws no map; when it gives some again its map is drawn first, in slices', () => {
+    const s = sliced();
+    try {
+      s.node.rest();
+      for (let i = 0; i < 3; i += 1) expect(s.next(HERE, SUN)).toEqual({ slices: 0, done: 0 });
+      expect(s.dynamic()).toBe(0);
+      for (let i = 0; i < 4; i += 1) {
+        expect(s.node.takes(PARAMS, SUN, false, false), 'dark until its map is there').toBe(false);
+        expect(s.next(HERE, SUN)).toEqual({ slices: 1, done: 0 });
+        expect(s.dynamic(), 'nothing in the picture is shaded by it').toBe(0);
+      }
+      expect(s.node.takes(PARAMS, SUN, false, false)).toBe(true);
+      expect(s.next(HERE, SUN)).toEqual({ slices: 0, done: 1 });
+      expect(s.dynamic()).toBe(1);
+    } finally {
+      s.end();
+    }
+  });
+
+  it('where nothing waits for it (`atOnce`), the next frame draws both maps whole', () => {
+    const s = sliced();
+    try {
+      s.node.rest();
+      s.next(HERE, SUN);
+      expect(s.node.takes(PARAMS, other, false, true)).toBe(true);
+      expect(s.next(HERE, other)).toEqual({ slices: 1, done: 1 });
+      expect(s.dynamic()).toBe(1);
+      expect(s.drawnAlong().angleTo(other)).toBeLessThan(1e-6);
     } finally {
       s.end();
     }

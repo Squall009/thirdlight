@@ -17,7 +17,7 @@ import { ClusterTextures } from './cluster-pack';
 import { buildPostPipeline, type PostPlan } from './environment-nodes';
 import { stageTexturesOfMesh, wgslOf, wgslRenderer } from './test-wgsl';
 import { fogClusterNodes, fogLampsNode } from './fog-lamps';
-import { FOG_LAMBERT, fogFlatAmbient, fogLightKey, fogLightOf, fogLightSources, fogSunColour, gasLitColourOf, type FogPointLight } from './fog-light';
+import { FOG_LAMBERT, fogFlatAmbient, fogLightKey, fogLightOf, fogLightSources, fogLightTerms, fogSunColour, gasLitColourOf, type FogPointLight } from './fog-light';
 import { VoxelIndoorLight } from './voxel-indoor-light';
 import { volumeReadFlag } from './voxel-light-volume-layout';
 import { VoxelVolumeLight } from './voxel-light-volume-read';
@@ -76,6 +76,27 @@ describe('the fog\'s lit term', () => {
     // A hemisphere light gives the mean of its sky and ground.
     const hemi = new THREE.HemisphereLight('#ffffff', '#000000', 2);
     expect(fogFlatAmbient(fogLightSources([hemi]), new THREE.Color()).toArray()).toEqual([1, 1, 1]);
+  });
+
+  it('a post pass follows the light objects the scene has now, looked for once a render; an in-scene draw keeps its build\'s', () => {
+    const uniforms = (t: ReturnType<typeof fogLightTerms>) => [t.sun, t.toSun] as Array<{ value: { toArray(): number[] }; update(frame: { renderId: number }): void }>;
+    let shining = look(false);
+    let asked = 0;
+    const live = uniforms(fogLightTerms(fogLightSources(shining), TSL.vec3(0), true, null, () => ((asked += 1), shining)));
+    const kept = uniforms(fogLightTerms(fogLightSources(shining), TSL.vec3(0), true));
+    const read = (of: typeof live, renderId: number): number[][] => of.map((u) => (u.update({ renderId }), u.value.toArray()));
+    expect(read(live, 1)).toEqual([[1.2, 1.2, 1.2], [0, 1, 0]]);
+    expect(asked).toBe(1);
+    // Another sun object takes the place of the first (a turn of the lit programs): the pass is not built again for it.
+    const evening = new THREE.DirectionalLight('#ff0000', 2);
+    evening.position.set(3, 4, 0);
+    evening.updateMatrixWorld();
+    shining = [evening];
+    expect(read(live, 1)[0]).toEqual([1.2, 1.2, 1.2]);
+    expect(read(live, 2)[0]).toEqual([2, 0, 0]);
+    read(live, 2)[1]!.forEach((v, i) => expect(v).toBeCloseTo([0.6, 0.8, 0][i]!, 9));
+    expect(asked).toBe(2);
+    expect(read(kept, 2)[0]).toEqual([1.2, 1.2, 1.2]);
   });
 
   it('a point in the sun field\'s shade (east of a tower, the field\'s own march) is darker than one in the open', () => {

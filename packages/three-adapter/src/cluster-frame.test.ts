@@ -8,7 +8,7 @@ import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EntityDoc } from './adapter-entities';
-import { ABILITY_KEPT_MS } from './cluster-abilities';
+import { ABILITY_KEPT_MS } from './light-abilities';
 import { AdapterClusters } from './cluster-frame';
 import { isClusteredLights, type ClusteredLights } from './cluster-lights';
 import { createSceneLights } from './lights-shadows';
@@ -28,7 +28,7 @@ function stage() {
   const camera = new THREE.PerspectiveCamera(70, 16 / 9, 0.1, 200);
   camera.position.set(0, 2, 10);
   camera.updateMatrixWorld(true);
-  const lights = createSceneLights({ scene, startView: [0, 2, 6], resources: {} as never, loadCookie: null, bakedLight: () => false, place: (_id, l) => void scene.add(l), shadingChanged: () => undefined, tagBits: new Map(), staticShadows: null });
+  const lights = createSceneLights({ scene, resources: {} as never, loadCookie: null, bakedLight: () => false, place: (_id, l) => void scene.add(l), shadingChanged: () => undefined, tagBits: new Map(), staticShadows: null });
   const docs = new Map<string, EntityDoc>();
   const hidden = new Set<string>();
   const told = { changed: 0, again: 0 };

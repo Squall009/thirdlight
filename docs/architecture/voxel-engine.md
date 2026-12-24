@@ -1287,9 +1287,14 @@ background; then each draw turns to them, as many a frame as the arbiter's `draw
 a tenth of a millisecond of the page), and what the old programs read (a sun's maps) is let go once nothing is drawn with
 them (`retire`; a light that goes without it ends the turn, and the next picture waits as it did). New values reach both
 sides alike; what only the new programs draw waits until the turn is over (`over`): the clusters hand out a lamp of a new
-kind, a lamp's shadow and its cookie then (`cluster-abilities.ts`: what the lamps' code can do grows as a lamp asks for
+kind, a lamp's shadow and its cookie then (`light-abilities.ts`: what the lamps' code can do grows as a lamp asks for
 it, and is dropped `ABILITY_KEPT_MS` after the last one that needs it left, so a zone crossed back and forth builds
-nothing again). The page's share of such a build, a model file's assembly, an arriving model's
+nothing again). The loaded scenes' suns, ambient and sky lights are values, and the scene holds one light of each kind
+that shines as the ones that are on (`shown-lights.ts`), so a border between two scenes, a hidden sun, a preset or an
+edit builds nothing. The sun and its shadow change in one frame: a sun that jumps shines on as it was while the static
+map for the next one is drawn beside the shown one, a slice a frame (`CachedShadowNode.takes`; at most
+`SUN_WAIT_FRAMES`), and one that gives no light draws no map. The fog's post passes look for these lights in every
+render (`fog-light.ts`). The page's share of such a build, a model file's assembly, an arriving model's
 attachment and an effect's compute passes (`effects-passes.ts`: the play starts once it has them) run in steps after a
 drawn frame, as far as the time to the next one lets them (`build-pacer.ts`); while no frame is drawn nothing waits.
 One build is begun at a time (`precompile-turns.ts`: three keeps one build state a renderer), and one whose material
@@ -1316,8 +1321,8 @@ drawn), a mask that ends pieces by the eye's distance none (`WHOLE_SHADOW`), a l
 a mask) one per set of those nodes, so materials drawing through one graph bank share it, anything else its own
 material, so a dozen looks over hundreds of props build a dozen shadow programs, not one a material instance; builds an instance set's
 draws let go are kept past `RELEASED_BUILD_KEEP_MS` by a pin (`node-builds.ts` `pinBuilds`) until a scene is let go
-(`?warmSetShadows=off`: neither). A quality change rekeys as few programs as it can: a sun's shadow map is resized in place
-(`CachedShadowNode.resize`, the light and its id kept: three keys every lit program by its lights' ids), and a
+(`?warmSetShadows=off`: neither). A quality change rekeys as few programs as it can: a sun's shadow maps of another size are drawn beside the shown ones
+(`CachedShadowNode.takes`, the light and its id kept: three keys every lit program by its lights' ids), and a
 precompile is asked only when the level changes what programs are built with (`qualityProgramsKey`: lighting tier,
 post, MSAA, AO, contact shadows, reflections, voxel light, occlusion culling, the upscale stage; never a shadow map
 size, render scale or budget). Then (`quality-programs.ts`) the draws below a `HELD_DRAW_KEY` root (the voxel worlds'

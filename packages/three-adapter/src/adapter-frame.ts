@@ -207,10 +207,7 @@ export class AdapterFrame {
     for (const id of before) if (!hidden.has(id) && lights.has(id)) lightsTouched = true;
     for (const id of hidden) if (!before.has(id) && lights.has(id)) lightsTouched = true;
     // A light object hidden or switched off (or back) changes which lights are on.
-    if (lightsTouched) {
-      this.p.selectLights();
-      this.p.precompile.turned();
-    }
+    if (lightsTouched) this.p.selectLights();
   }
 
   /** The view as the runtime's camera brain resolved it (the engine owns the view), interpolated like every transform. */
@@ -393,6 +390,7 @@ export class AdapterFrame {
                 // The next picture has all its programs: nothing goes on under lights gone, or with what no lamp needs now.
                 if (reason === 'start' || reason === 'scene' || reason === 'quality') {
                   p.turns.cut();
+                  p.lights.followCamera(camera);
                   p.clusters.syncLight(true);
                 }
                 const targetObjects =

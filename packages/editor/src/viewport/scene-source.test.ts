@@ -113,11 +113,16 @@ describe('SceneSource through the scene adapter', () => {
   it('editor lighting replaces the scenes’ lights with the rig', () => {
     const sun = entity('sun', { kind: 'light', components: { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, light: { type: 'directional', color: '#ffffff', intensity: 2, direction: [0, -1, 0] } } });
     const { source, adapter } = setup([sun]);
-    const lights = (): THREE.Light[] => adapter.threeScene!().children.filter((o): o is THREE.Light => (o as THREE.Light).isLight === true);
-    expect(lights().map((l) => l.intensity)).toEqual([2]);
+    const on = (): unknown => {
+      const seen = adapter.diagnostics();
+      return seen.ok ? seen.diagnostics.lights : seen.error;
+    };
+    expect(on()).toMatchObject({ directional: 'sun', ambient: null });
     source.setRig(true, [sun]);
     adapter.sync!();
-    expect(lights().map((l) => l.type).sort()).toEqual(['AmbientLight', 'DirectionalLight']);
-    expect(lights().some((l) => l.intensity === 2)).toBe(false);
+    expect(on()).toMatchObject({ directional: expect.stringContaining('editor-rig:key'), ambient: expect.stringContaining('editor-rig:fill') });
+    source.setRig(false, [sun]);
+    adapter.sync!();
+    expect(on()).toMatchObject({ directional: 'sun', ambient: null });
   });
 });

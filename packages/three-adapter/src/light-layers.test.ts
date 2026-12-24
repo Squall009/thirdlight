@@ -20,7 +20,6 @@ function sceneLights(scene: THREE.Scene) {
   const placed = new Map<string, THREE.Object3D>();
   const lights = createSceneLights({
     scene,
-    startView: [0, 2, 6],
     resources: {} as never,
     loadCookie: null,
     bakedLight: () => false,

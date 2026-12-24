@@ -144,11 +144,11 @@ export interface ContactShadowsStage {
   dispose(): void;
 }
 
-/** The scene's key light: its first shadow-casting directional light that shows (null: none). */
+/** The scene's key light: its first shadow-casting directional light that shines (null: none). */
 function keyLightOf(scene: THREE.Object3D): THREE.DirectionalLight | null {
   for (const o of scene.children) {
     const l = o as THREE.DirectionalLight;
-    if (l.isDirectionalLight === true && l.castShadow && l.visible) return l;
+    if (l.isDirectionalLight === true && l.castShadow && l.visible && l.intensity > 0) return l;
   }
   return null;
 }

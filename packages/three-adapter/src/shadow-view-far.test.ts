@@ -68,11 +68,12 @@ function keyNode(light: THREE.DirectionalLight): KeyNode {
 function keyLightFrame(far: number) {
   const scene = new THREE.Scene();
   casters(scene);
-  const lights = createSceneLights({ scene, startView: [0, 2, 0], resources: {} as never, loadCookie: null, bakedLight: () => false, place: () => undefined, shadingChanged: () => undefined, tagBits: new Map(), staticShadows: new StaticShadowRevision() });
+  const lights = createSceneLights({ scene, resources: {} as never, loadCookie: null, bakedLight: () => false, place: () => undefined, shadingChanged: () => undefined, tagBits: new Map(), staticShadows: new StaticShadowRevision() });
   lights.realize(SUN);
   lights.select(() => 1, new Set());
-  const light = scene.children.find((c): c is THREE.DirectionalLight => (c as THREE.DirectionalLight).isDirectionalLight === true)!;
   const camera = viewCamera(far);
+  lights.followCamera(camera);
+  const light = scene.children.find((c): c is THREE.DirectionalLight => (c as THREE.DirectionalLight).isDirectionalLight === true)!;
   const { renderer, drawn } = recordingRenderer();
   const node = keyNode(light);
   const builder = { renderer, camera, createRenderTarget: (w: number, h: number) => new THREE.RenderTarget(w, h) };

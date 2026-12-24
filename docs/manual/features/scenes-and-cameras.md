@@ -123,7 +123,9 @@ unique across the whole project. One command edits one scene.
   scene's directional light is on and the others are off; the same for
   ambient and hemisphere lights, each kind on its own (a scene with only a
   sun keeps the fill light below it). When that scene unloads, the previous
-  one's light comes back. Point, spot and area lights of every loaded
+  one's light comes back. Such a change only sets values: no program is
+  built for it, and the sun changes together with its shadows once those are
+  drawn, a few frames later. Point, spot and area lights of every loaded
   scene are all on (no count; each pixel loops over the lights of its light
   cluster). The Scene view applies the same rule to the open scenes, in
   hierarchy order. Play diagnostics (`renderer.lights`) name the

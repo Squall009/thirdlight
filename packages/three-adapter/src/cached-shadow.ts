@@ -36,13 +36,20 @@
  * line up with the dynamic map's (same texel size, whole-texel grids), and
  * its depth is moved into the dynamic map's range (both are orthographic:
  * depth is linear in the distance along the light).
+ *
+ * The scene's sun may be another from one frame to the next (another scene's
+ * takes over, a preset is cut to): its static map is drawn beside the shown
+ * one over a few frames, and both maps are the new sun's from the frame that
+ * shows it ({@link CachedShadowNode.takes}). A sun that gives no light draws
+ * none ({@link CachedShadowNode.rest}).
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
+import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
 import type { N } from './effects-tsl';
 import { frameParts } from './frame-parts';
-import { castsShadowFor, isLayeredLight } from './light-layers';
+import { objectLightLayers } from './light-layers';
 import { passDrawListOf, type PassDrawList } from './pass-draw-list';
 import { casterMeetsRegion, casterSphereOf, DrawnCasters, isPreCompiling, isStaticCaster, type ChangeReach, type StaticChangeSource, type StaticShadowRevision } from './shadow-casters';
 import { MERGE_QUIET_MS } from './static-merge';
@@ -80,6 +87,9 @@ const STATIC_SLICE_CONTINUE_MAX_STEPS = 2;
 const STATIC_SHIFT_SLICE_HEADROOM_MS = 4;
 const STATIC_WHOLE_SLICE_COST_MS = 3.5;
 const STATIC_DEFER_MIN_COST_MS = 2;
+
+/** The turn between two frames (its cosine) past which a light jumped, and did not move. */
+const JUMP_COS = Math.cos(THREE.MathUtils.degToRad(4));
 
 type StaticSliceJob =
   | { readonly kind: 'whole'; readonly plan: StaticWholeSlicePlan; readonly sliceIndex: number; readonly clear: boolean }
@@ -159,8 +169,8 @@ export function meetsSquare(frustum: THREE.Frustum, sphere: THREE.Sphere, box: T
 const STATIC_SHADOW_PAD_TEXELS = 4;
 
 
-/** The shadow parameters the light realization planned (lighting.ts). */
-export interface ShadowParams {
+/** What a light's shadow maps are drawn with, as its realization planned them (lighting.ts). */
+export interface ShadowMaps {
   /** Square map side, texels, and half the side of the followed square, metres. */
   readonly mapSize: number;
   readonly halfExtent: number;
@@ -170,12 +180,27 @@ export interface ShadowParams {
   readonly distance: number;
   readonly bias: number;
   readonly normalBias: number;
+  /** The light layers whose casters the maps hold (the light's `shadowCasterMask`; absent: every layer). */
+  readonly casters?: number;
+}
+
+export interface ShadowParams extends ShadowMaps {
   /** The sun's turn (degrees) past which the static map is drawn again (the quality tier's `staticShadowTurnDeg`). */
   readonly turnDegrees: number;
 }
 
+const castersOf = (p: ShadowMaps): number => p.casters ?? LIGHT_LAYERS_ALL;
+/** What casts into maps of `p` (null: every caster). */
+const castFilter = (p: ShadowMaps): ((o: THREE.Object3D) => boolean) | null => {
+  const layers = castersOf(p);
+  return layers === LIGHT_LAYERS_ALL ? null : (o) => (objectLightLayers(o) & layers) !== 0;
+};
+
+/** Whether maps of `a` and `b` have the same texels over the same square and depths. */
+const sameMaps = (a: ShadowMaps, b: ShadowMaps): boolean => a.mapSize === b.mapSize && a.halfExtent === b.halfExtent && a.near === b.near && a.far === b.far && a.distance === b.distance && castersOf(a) === castersOf(b);
+
 /** The static map's side in texels and half side in metres for `p` (same texel size as the dynamic map). */
-export function staticShadowSize(p: Pick<ShadowParams, 'mapSize' | 'halfExtent'>): { mapSize: number; halfExtent: number; texel: number } {
+export function staticShadowSize(p: Pick<ShadowMaps, 'mapSize' | 'halfExtent'>): { mapSize: number; halfExtent: number; texel: number } {
   const texel = (2 * p.halfExtent) / p.mapSize;
   // Half the dynamic side, plus the camera's reach within a step, plus the pad (whole texels).
   const halfTexels = Math.ceil(p.mapSize / 2 + (p.mapSize / 2) * (STATIC_SHADOW_STEP / 2)) + STATIC_SHADOW_PAD_TEXELS;
@@ -442,8 +467,10 @@ class PassShadowNode extends ShadowNodeBase {
   /** Allocate (or resize) the spare ping-pong target matching `shadowMap`. */
   private ensureSpareTarget(): THREE.RenderTarget {
     const map = this.shadowMap!;
+    // As large as the map is to be drawn: the drawn one may still be the last light's ({@link CachedShadowNode.takes}).
+    const { width, height } = this.shadow.mapSize;
     if (this.spareTarget === null) {
-      const t = new THREE.RenderTarget(map.width, map.height, {
+      const t = new THREE.RenderTarget(width, height, {
         type: map.texture.type,
         format: map.texture.format as THREE.PixelFormat,
         samples: map.samples,
@@ -454,7 +481,7 @@ class PassShadowNode extends ShadowNodeBase {
       t.texture.name = map.texture.name;
       const depth = map.depthTexture;
       if (depth !== null) {
-        const d = new THREE.DepthTexture(map.width, map.height);
+        const d = new THREE.DepthTexture(width, height);
         d.name = depth.name;
         d.type = depth.type;
         d.format = depth.format;
@@ -464,8 +491,8 @@ class PassShadowNode extends ShadowNodeBase {
         t.depthTexture = d;
       }
       this.spareTarget = t;
-    } else if (this.spareTarget.width !== map.width || this.spareTarget.height !== map.height) {
-      this.spareTarget.setSize(map.width, map.height, this.spareTarget.depth);
+    } else if (this.spareTarget.width !== width || this.spareTarget.height !== height) {
+      this.spareTarget.setSize(width, height, this.spareTarget.depth);
     }
     return this.spareTarget;
   }
@@ -1248,8 +1275,8 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   }
   private readonly light: THREE.DirectionalLight;
   private readonly revision: StaticShadowRevision;
-  /** The planned parameters (the map side changes with {@link resize}), and the static map's size and depth reach from them. */
-  private params: ShadowParams;
+  /** What both maps are shown with ({@link takes} changes it), and the static map's size and depth reach as it is drawn next. */
+  private params: ShadowMaps;
   private staticSize: { mapSize: number; halfExtent: number; texel: number };
   /** The static map's depth reach beyond the dynamic one's (its centre is up to half a step off along the light). */
   private depthPad: number;
@@ -1285,6 +1312,16 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   /** Whether a step across the light shifts the previous static target (`on`, `off`, or bench-only `check`). */
   private readonly shiftMode: StaticShiftMode;
   private pendingSlice: PendingStaticSlice | null = null;
+  /** The light another static map is being drawn for beside the shown one, and its slices once all are drawn ({@link takes}). */
+  private ahead: { readonly params: ShadowMaps; readonly direction: THREE.Vector3; drawn: PendingStaticSlice | null } | null = null;
+  /** Along what the maps were last followed: where the light is seen to shine. */
+  private readonly shone = new THREE.Vector3(Number.NaN, 0, 0);
+  /** Its light gives nothing: no map is drawn ({@link rest}). */
+  private resting = false;
+  /** Nothing in the picture is shaded by these maps yet: the dynamic one waits for the static one. */
+  private unseen = false;
+  /** The drawn static map's reach, while {@link ahead} moves the stand-in that has it. */
+  private readonly drawnFrustum = new THREE.Frustum();
   private lastStaticMs = 0;
   private deferCount = 0;
   /** The held draws' warm passes (none yet: null). */
@@ -1299,14 +1336,81 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.schedule = new StaticMapSchedule(params.turnDegrees);
     this.reachMode = opts.reach ?? 'square';
     this.shiftMode = opts.shift ?? 'on';
-    this.depthPad = params.halfExtent * (STATIC_SHADOW_STEP / 2) + this.staticSize.texel;
+    this.depthPad = 0;
     this.updateBeforeType = NodeUpdateType.RENDER;
     this.dynamicLight = new ShadowStandIn('dynamic shadow');
     this.staticLight = new ShadowStandIn('static shadow');
-    this.sizeMaps();
-    // Receivers compare against the dynamic map only (the static depths are copied into it): its bias is the light's.
-    this.dynamicLight.shadow.bias = params.bias;
-    this.dynamicLight.shadow.normalBias = params.normalBias;
+    this.sizeStatic(params);
+    this.sizeDynamic();
+  }
+
+  /**
+   * Whether these maps can show a light of `params` that shines along `direction` (normalized) in this frame; then they
+   * do from here on. A light that moves always can. One that jumped (another scene's sun takes over, a preset is cut
+   * to), that was dark, or whose maps have another size needs another static map: it is drawn beside the shown one, a
+   * slice a frame, and until it is done the answer is no. The light stays as it is then (with its shadow in the picture,
+   * `shown`) or dark, so its light and both maps change in one frame, and none draws the whole map. `atOnce`: it does
+   * not wait, the next frame draws both maps whole.
+   *
+   * A light that jumps on meanwhile (a preset blended in within a few frames) is not waited for again and again: its
+   * map is finished as it was begun and `direction` set to it, so the light steps with its shadows.
+   */
+  takes(params: ShadowMaps, direction: THREE.Vector3, shown: boolean, atOnce: boolean): boolean {
+    this.resting = false;
+    this.unseen = false;
+    const holds = this.lastPlacement.valid;
+    const beside = !atOnce && (holds || !shown) && this.staticNode?.shadowMap != null && frameArbiter.inFrame && frameArbiter.intervalMs !== null && this.shiftMode !== 'check';
+    if (sameMaps(params, this.params) && (holds ? this.shone.dot(direction) >= JUMP_COS : !beside)) {
+      // Back to the shown one before the next was there.
+      if (this.ahead !== null) this.placeStatic(null);
+      // Read as they are by every pass: no map is another for them.
+      if (params.bias !== this.params.bias || params.normalBias !== this.params.normalBias) {
+        this.params = params;
+        this.sizeDynamic();
+      }
+      return true;
+    }
+    if (!beside) {
+      this.retune(params);
+      return true;
+    }
+    const a = this.ahead;
+    if (a === null || !sameMaps(a.params, params)) this.placeStatic({ params, direction: direction.clone(), drawn: null });
+    else if (a.drawn !== null) {
+      if (a.direction.dot(direction) < JUMP_COS) direction.copy(a.direction);
+      this.ahead = null;
+      this.params = params;
+      this.sizeDynamic();
+      this.sizeUnderlays();
+      this.filterCasters();
+      // What the last frame's dynamic pass met without a place in the static map was looked for in the one before.
+      this.dynamicNode!.missed = false;
+      this.commitSlices(a.drawn, this.staticNode!, this.dynamicNode!);
+      return true;
+    }
+    this.unseen = !shown;
+    return false;
+  }
+
+  /** The static map drawn from here on is `ahead`'s (null: the shown light's again), placed at the next follow. */
+  private placeStatic(ahead: CachedShadowNode['ahead']): void {
+    this.cancelPendingSlice();
+    this.ahead = ahead;
+    this.sizeStatic(ahead?.params ?? this.params);
+    this.filterCasters();
+    this.schedule.forget();
+  }
+
+  /** Whether another static map is being drawn beside the shown one: casters of both are drawn from. */
+  get changing(): boolean {
+    return this.ahead !== null;
+  }
+
+  /** Its light gives nothing: no map is drawn until {@link takes} is asked again, and none is as it was then. */
+  rest(): void {
+    if (this.resting) return;
+    this.resting = true;
+    this.retune(this.params);
   }
 
   /**
@@ -1322,16 +1426,21 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
    * drops it: nothing it holds would be read.
    */
   follow(point: THREE.Vector3, dynamicCentre: THREE.Vector3, direction: THREE.Vector3): void {
+    this.shone.copy(direction);
     this.dynamicLight.place(dynamicCentre, direction, this.params.distance);
+    const a = this.ahead;
+    // Drawn for another light, and not shown before the next frame: it stays where it was drawn.
+    if (a !== null && a.drawn !== null) return;
+    const p = a?.params ?? this.params;
     const sc = this.schedule;
     if (this.pendingSlice !== null) {
       if (point.distanceTo(sc.centre) < this.staticSize.halfExtent) return;
       this.cancelPendingSlice();
     }
-    const step = this.params.halfExtent * STATIC_SHADOW_STEP;
+    const step = p.halfExtent * STATIC_SHADOW_STEP;
     // A whole number of texels, so the static grid lines up with the dynamic one.
     const texelStep = Math.max(1, Math.round(step / this.staticSize.texel)) * this.staticSize.texel;
-    if (sc.follow(point, direction, texelStep, this.reachMode === 'sphere')) this.staticLight.place(sc.centre, sc.direction, this.params.distance + this.depthPad);
+    if (sc.follow(point, a?.direction ?? direction, texelStep, this.reachMode === 'sphere')) this.staticLight.place(sc.centre, sc.direction, p.distance + this.depthPad);
   }
 
   private cancelPendingSlice(): void {
@@ -1348,32 +1457,46 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     return Math.max(this.params.halfExtent, this.staticSize.halfExtent + this.params.halfExtent * STATIC_SHADOW_STEP);
   }
 
-  /** The stand-ins' maps at the planned sizes. */
-  private sizeMaps(): void {
-    const p = this.params;
-    this.dynamicLight.size(p.mapSize, p.halfExtent, p.near, p.far);
+  /** The static map's stand-in, sized for `p`. */
+  private sizeStatic(p: ShadowMaps): void {
+    this.staticSize = staticShadowSize(p);
+    this.depthPad = p.halfExtent * (STATIC_SHADOW_STEP / 2) + this.staticSize.texel;
     this.staticLight.size(this.staticSize.mapSize, this.staticSize.halfExtent, p.near, p.far + 2 * this.depthPad);
   }
 
-  /**
-   * Both maps at another side (a quality level's largest shadow map), the light, its node and the receivers' programs
-   * kept: three keys a lit program by its lights' ids, so a light made again would build every lit program again.
-   * Three reallocates a shadow map whose `mapSize` changed at its next draw (its pass sets the target's size, which
-   * lets the old texture go), the receivers read the size as a uniform, and the static map is placed and drawn again.
-   */
-  resize(mapSize: number): void {
-    if (mapSize === this.params.mapSize) return;
-    this.params = { ...this.params, mapSize };
-    this.staticSize = staticShadowSize(this.params);
-    this.depthPad = this.params.halfExtent * (STATIC_SHADOW_STEP / 2) + this.staticSize.texel;
-    this.sizeMaps();
+  /** The dynamic map's stand-in as {@link params} has it. Receivers compare against this map alone (the static depths are copied into it): its bias is the light's. */
+  private sizeDynamic(): void {
+    const p = this.params;
+    this.dynamicLight.size(p.mapSize, p.halfExtent, p.near, p.far);
+    this.dynamicLight.shadow.bias = p.bias;
+    this.dynamicLight.shadow.normalBias = p.normalBias;
+  }
+
+  /** What each map takes casters of: the static one those of the light it is drawn for next. */
+  private filterCasters(): void {
+    if (this.staticNode !== null) this.staticNode.casts = castFilter(this.ahead?.params ?? this.params);
+    if (this.dynamicNode !== null) this.dynamicNode.casts = castFilter(this.params);
+  }
+
+  private sizeUnderlays(): void {
     this.underlay?.setSize(this.staticSize.mapSize);
     this.shiftUnderlay?.setSize(this.staticSize.mapSize);
+  }
+
+  /**
+   * Both maps are `params`' from here on, the light, its node and the receivers' programs kept: three keys a lit
+   * program by its lights' ids, so a light made again would build every lit program again. Three reallocates a shadow
+   * map whose `mapSize` changed at its next draw (its pass sets the target's size, which lets the old texture go), the
+   * receivers read the size as a uniform, and the static map is placed and drawn again, whole.
+   */
+  private retune(params: ShadowMaps): void {
+    this.params = params;
+    this.placeStatic(null);
+    this.sizeDynamic();
+    this.sizeUnderlays();
     this.lastPlacement.valid = false;
-    this.cancelPendingSlice();
     this.staticDrawCount += 1;
     this.revision.markDrawnUpdated();
-    this.schedule.forget();
   }
 
   /** The dynamic map's side now (texels). */
@@ -1389,6 +1512,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   /** Draw the static map again on the next frame (a new renderer, settings changed), one in slices from its start: those drawn hold what was before. */
   invalidate(): void {
     this.cancelPendingSlice();
+    if (this.ahead !== null) this.ahead.drawn = null;
     this.schedule.due('other');
   }
 
@@ -1403,6 +1527,8 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   roll(): void {
     this.last = this.counts;
     this.counts = { static: 0, dynamic: 0 };
+    // Nothing is drawn: what changes is in the map that is drawn once its light gives any.
+    if (this.resting) return void this.revision.drain(null);
     if (this.pendingSlice !== null) return;
     const frustum = this.staticLight.shadow.getFrustum();
     const mode = this.reachMode;
@@ -1479,10 +1605,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       };
       s.staticReach = reach;
       this.dynamicNode.staticReach = reach;
-      const light = this.light;
-      const casts = isLayeredLight(light) ? (o: THREE.Object3D) => castsShadowFor(light, o) : null;
-      s.casts = casts;
-      this.dynamicNode.casts = casts;
+      this.filterCasters();
       this.schedule.due('other');
     }
     if (this.underlay === null) {
@@ -1553,6 +1676,13 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.lastStaticMs = pending.elapsedMs;
     this.deferCount = 0;
     d.missed = false;
+    // Drawn for a light that jumped: it takes the map with the next frame ({@link takes}), not amid this one's draws.
+    if (this.ahead !== null) this.ahead.drawn = pending;
+    else this.commitSlices(pending, s, d);
+  }
+
+  /** The spare target `pending`'s slices were drawn into is the static map from here on. */
+  private commitSlices(pending: PendingStaticSlice, s: PassShadowNode, d: PassShadowNode): void {
     if (pending.kind === 'shift') {
       const plan = pending.shiftPlan!;
       s.commitShiftSpare(pending.prevDrawn, pending.drawnTotal);
@@ -1575,7 +1705,6 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       const clean = this.revision.value === pending.startRevision && this.revision.changeCount === pending.startChangeCount;
       if (clean) this.revision.mapDrawn();
       this.drawnRevision = pending.startRevision;
-      this.drawnBy = frame.renderer;
       captureStaticPlacement(this.lastPlacement, this.staticLight.target.position, this.staticLight.position, this.schedule.direction, this.staticSize.mapSize, this.staticLight.shadow.camera);
       this.counts.static += 1;
       this.totals.static += 1;
@@ -1585,7 +1714,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
 
   updateBefore(frame: N): void {
     const renderer = frame.renderer;
-    if (isPreCompiling(renderer)) return;
+    if (isPreCompiling(renderer) || this.resting) return;
     const s = this.staticNode;
     const d = this.dynamicNode;
     if (s === null || d === null || s.shadowMap === null || d.shadowMap === null) return;
@@ -1598,10 +1727,12 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     if (renderer !== this.drawnBy) {
       this.cancelPendingSlice();
       this.schedule.due('other');
+      // Its first map is drawn beside the frames: there is none to wait for.
+      if (this.ahead !== null && this.drawnBy === null) this.drawnBy = renderer;
     }
     if (this.pendingSlice !== null) {
       this.advancePendingSlice(frame, s, d, this.pendingSlice);
-    } else {
+    } else if (this.ahead?.drawn == null) {
       // A static caster the map misses is drawn by the dynamic pass meanwhile; while changes are held it waits for their one redraw.
       threadProfiler.begin(STATIC_CHECK_SPAN);
       let shiftPlan: StaticShiftPlan | null = null;
@@ -1647,7 +1778,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
         } else {
           this.deferCount = 0;
           const interval = frameArbiter.intervalMs;
-          const canSlice = frameArbiter.inFrame && interval !== null && this.lastPlacement.valid && this.shiftMode !== 'check' && renderer === this.drawnBy;
+          const canSlice = frameArbiter.inFrame && interval !== null && (this.lastPlacement.valid || this.ahead !== null) && this.shiftMode !== 'check' && renderer === this.drawnBy;
           if (shiftPlan !== null && this.schedule.canShift) {
             if (canSlice && shiftPlan.strips.length > 1 && (interval <= STATIC_SLICE_FAST_INTERVAL_MS || (rem ?? Number.POSITIVE_INFINITY) < STATIC_SHIFT_SLICE_HEADROOM_MS)) {
               const prevDepth = s.shadowMap.depthTexture as THREE.DepthTexture;
@@ -1709,9 +1840,9 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
             }
           } else {
             if (this.reachMode !== 'sphere' && this.schedule.recenterAlong()) {
-              this.staticLight.place(this.schedule.centre, this.schedule.direction, this.params.distance + this.depthPad);
+              this.staticLight.place(this.schedule.centre, this.schedule.direction, (this.ahead?.params ?? this.params).distance + this.depthPad);
             }
-            if (canSlice && (interval <= STATIC_SLICE_FAST_INTERVAL_MS || this.lastStaticMs > STATIC_WHOLE_SLICE_COST_MS)) {
+            if (canSlice && (this.ahead !== null || interval <= STATIC_SLICE_FAST_INTERVAL_MS || this.lastStaticMs > STATIC_WHOLE_SLICE_COST_MS)) {
               const sc = this.staticLight.shadow.camera;
               s.resetSpareSlice();
               const wholePlan = planWholeSlices(this.staticSize.mapSize, this.staticSize.halfExtent, sc.near, sc.far, sc.matrixWorldInverse, WHOLE_STATIC_SLICES);
@@ -1749,6 +1880,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
         }
       }
     }
+    if (this.unseen) return;
     // An empty static map has nothing to copy (a scene with no static casters draws the dynamic map alone).
     const u = this.underlay;
     if (u !== null && s.drawn > 0) {
@@ -1762,8 +1894,10 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       os.changes = this.revision.changeCount;
       os.draws = this.staticDrawCount;
     }
-    d.staticOutside = this.pendingSlice === null ? this.staticOutside : null;
-    this.reachFrustum = this.staticLight.shadow.getFrustum();
+    d.staticOutside = this.pendingSlice === null && this.ahead === null ? this.staticOutside : null;
+    // A static caster the map lacks is asked for where the shown map lies, not where the next is being drawn.
+    const camera = this.staticLight.shadow.camera as THREE.OrthographicCamera & { reversedDepth?: boolean };
+    this.reachFrustum = this.ahead === null ? this.staticLight.shadow.getFrustum() : this.drawnFrustum.setFromProjectionMatrix(this.lastPlacement.viewProjection, camera.coordinateSystem, camera.reversedDepth === true);
     d.draw(frame);
     this.counts.dynamic += 1;
     this.totals.dynamic += 1;
@@ -1771,6 +1905,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
 
   override dispose(): void {
     this.cancelPendingSlice();
+    this.ahead = null;
     this.staticNode?.dispose();
     this.dynamicNode?.dispose();
     this.staticNode = null;

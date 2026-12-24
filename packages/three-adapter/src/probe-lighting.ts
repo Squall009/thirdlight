@@ -69,18 +69,22 @@ const { Break, If, Loop, NodeUpdateType, float, int, ivec2, luminance, max, mix,
 /** How far off a surface (a share of the spacing, along its normal) the side of a wall is decided. */
 const SIDE_BIAS = 0.05;
 
-/** `light.userData[PROBE_HELD_KEY]`: an ambient or hemisphere light whose light the probes hold (baked or mixed). */
-const PROBE_HELD_KEY = '__tlProbeHeld';
+/**
+ * `light.userData[…]`: who holds an ambient or hemisphere light's light, in place of the light itself. The probes, whose
+ * bake it is in (its mode is baked or mixed), or a store of voxel light that replaces every flat term (whatever the
+ * mode of the light that is on).
+ */
+const HELD_KEYS = { bake: '__tlProbeHeld', store: '__tlStoreHeld' } as const;
 
-/** Whether an ambient or hemisphere light's light is held by the probes (baked or mixed). */
+/** Whether an ambient or hemisphere light's light is held by the probes (baked or mixed), or by a store of voxel light. */
 export function isProbeHeld(light: THREE.Object3D): boolean {
-  return light.userData[PROBE_HELD_KEY] === true;
+  return light.userData[HELD_KEYS.bake] === true || light.userData[HELD_KEYS.store] === true;
 }
 
-/** Mark an ambient or hemisphere light as held by probes (its light is in a probe bake) or not. */
-export function markProbeHeld(light: THREE.Light, held: boolean): void {
-  if (held) light.userData[PROBE_HELD_KEY] = true;
-  else delete light.userData[PROBE_HELD_KEY];
+/** Mark an ambient or hemisphere light as held (`by` a probe bake its light is in, or a store of voxel light) or not. */
+export function markProbeHeld(light: THREE.Light, held: boolean, by: keyof typeof HELD_KEYS = 'bake'): void {
+  if (held) light.userData[HELD_KEYS[by]] = true;
+  else delete light.userData[HELD_KEYS[by]];
 }
 
 /**
@@ -416,7 +420,10 @@ class ProbeLightingNode extends (THREE.Node as unknown as new () => { updateType
 
 type LightNodeLike = { readonly isProbeLightingNode?: boolean; readonly isVoxelLightVolumeNode?: boolean; readonly light?: THREE.Light; build(builder: unknown): unknown };
 
-const isHeld = (n: LightNodeLike): boolean => n.light?.userData[PROBE_HELD_KEY] === true;
+const isHeld = (n: LightNodeLike): boolean => n.light !== undefined && isProbeHeld(n.light);
+
+/** Whether `l` holds others' light: the programs that have it build the lights it holds after the rest. */
+const holdsLight = (l: THREE.Light): boolean => isProbeLighting(l) || (l as { isVoxelLightVolume?: boolean }).isVoxelLightVolume === true || (l as { isVoxelIndoorLight?: boolean }).isVoxelIndoorLight === true;
 
 /** The lights the surface cache holds of those drawn: point and spot lights, three's or the clusters' (the clusters' loop keeps the effects' lights, which it does not hold, apart). */
 const isCacheLight = (l: THREE.Light | undefined): boolean => (l as { isPointLight?: boolean } | undefined)?.isPointLight === true || (l as { isSpotLight?: boolean } | undefined)?.isSpotLight === true || isClusteredLights(l);
@@ -442,10 +449,15 @@ class ProbeOrderedLightsNode extends (THREE.LightsNode as unknown as new () => {
     const all = this.getLights();
     return (all.some(isClusteredLights) ? all.filter((l) => !drawsClustered(l)) : [...all]).sort((a, b) => a.id - b.id);
   }
-  /** The effect light pool's abilities shape the lit programs: a change rebuilds them. */
+  /** What the clustered light can do shapes the lit programs, and so do the lights that are held where one holds them: a change rebuilds them. */
   override customCacheKey(): number {
-    const own = localLightsCacheKey(this.getLights());
-    return own === 0 ? super.customCacheKey() : (Math.imul(super.customCacheKey(), 31) + own) | 0;
+    const lights = this.getLights();
+    let key = super.customCacheKey();
+    const own = localLightsCacheKey(lights);
+    if (own !== 0) key = (Math.imul(key, 31) + own) | 0;
+    if (!lights.some(holdsLight)) return key;
+    for (const l of this.getBuiltinLights()) if (isProbeHeld(l)) key = (Math.imul(key, 31) + l.id) | 0;
+    return key;
   }
   override setupLights(builder: N, all: LightNodeLike[]): void {
     // The reflections replace part of the environment's radiance: built after everything that puts radiance in.

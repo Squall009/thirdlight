@@ -181,9 +181,11 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   graph.onStaticChange(staticChanged);
   // Draws under the scene outside the graph (voxel worlds) report their static casters' changes and the ground here.
   attachSceneShadows(scene, { revision: staticShadows, ground: null });
-  /** The loaded scenes' lights and the key light's shadow (lights-shadows.ts): a point or spot light hangs on its entity's node; the others off the scene. */
+  // What is on the screen when the scene's lights change keeps the programs it has until the new ones are there.
+  const turns = sceneTurns({ scene, gate: () => precompile, warmer: () => level.warmer, camera: () => state.camera, drawAgain: () => opts.onChange?.() });
+  /** The loaded scenes' lights and the key light's shadow (lights-shadows.ts): a point or spot light hangs on its entity's node; the scene has one of each other kind. */
   const lights = createSceneLights({
-    scene, staticShadows, startView, resources,
+    scene, staticShadows, turns, resources,
     ...(opts.staticShift !== undefined ? { staticShift: opts.staticShift } : {}),
     loadCookie: opts.lights?.loadTexture ?? opts.materials?.loadTexture ?? opts.environment?.loadTexture ?? null,
     bakedLight: (id) => state.lightmaps?.isBakedLight(id) === true,
@@ -234,9 +236,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     opts.onChange?.();
   };
   attachDecalPrograms(scene, new DecalPrograms(buildAwaited('decals')));
-  // What is drawn for the first time waits for its program, out of the picture (or its members drawn for it); what is
-  // on the screen when the scene's lights change keeps the programs it has until the new ones are there.
-  const turns = sceneTurns({ scene, gate: () => precompile, warmer: () => level.warmer, camera: () => state.camera, drawAgain: () => opts.onChange?.() });
+  // What is drawn for the first time waits for its program, out of the picture (or its members drawn for it).
   attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw'), undefined, turns));
   effects.registerGpuHide(level.interactors);
   const entities = new AdapterEntities(entityDocs, {

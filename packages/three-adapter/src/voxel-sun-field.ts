@@ -609,6 +609,8 @@ class SunShadowedNode extends (THREE.Node as unknown as new (type?: string | nul
   readonly up: N = uniform(new THREE.Vector3(0, 0, 1)).setGroup(renderGroup);
   /** 0 until the square is known: the march alone then. */
   readonly half: N = uniform(0).setGroup(renderGroup);
+  /** How much of its shade the light has (0: it shines as if it cast none). */
+  readonly amount: N = uniform(1).setGroup(renderGroup);
 
   constructor(readonly inner: N) {
     super();
@@ -620,6 +622,10 @@ class SunShadowedNode extends (THREE.Node as unknown as new (type?: string | nul
   }
 
   setup(builder: N): N {
+    return mix(float(1), this.shade(builder), this.amount);
+  }
+
+  private shade(builder: N): N {
     const field = sunFieldOf(builder);
     if (field === null || builder.renderer?.backend?.isWebGPUBackend !== true) return this.inner;
     const m = builder.material ?? {};
@@ -701,16 +707,17 @@ export interface SunFieldRenderer {
 const lightAt = new THREE.Vector3();
 const worldUp = new THREE.Vector3(0, 1, 0);
 
-/** What the key light's shadow becomes: the node to give `light.shadow.shadowNode` and its square's follow. */
+/** What the key light's shadow becomes: the node to give `light.shadow.shadowNode`, its square's follow, and how much of its shade the light has (0 … 1). */
 export interface SunShadowed {
   readonly node: N;
   follow(centre: THREE.Vector3, dir: THREE.Vector3, half: number, distance: number): void;
+  setAmount(amount: number): void;
 }
 
 /** The key light's shadow node `inner` with the sun field's march where a build's lights hold a field. */
 export function sunShadowed(inner: N): SunShadowed {
   const s = new SunShadowedNode(TSL.nodeObject(inner));
-  return { node: TSL.nodeObject(s), follow: (c, d, h, dist) => s.follow(c, d, h, dist) };
+  return { node: TSL.nodeObject(s), follow: (c, d, h, dist) => s.follow(c, d, h, dist), setAmount: (amount) => void (s.amount.value = amount) };
 }
 
 /** What the key light's follow tells the field each frame (the scene's shadow link holds it). */
