@@ -1173,6 +1173,9 @@ canvas.tl-viewport[data-lent="look"] { pointer-events: none; }
 
 /* The project window: the folder tree beside the chosen folder's contents. */
 .tl-project { flex: 1 0 auto; height: 190px; display: flex; min-height: 190px; min-width: 0; }
+/* Taller while a delete is asked about or reported, so its rows never cover what is under the window. */
+.tl-project:has(.tl-project__delete) { min-height: 230px; }
+.tl-project:has(.tl-project__kept) { min-height: 330px; }
 .tl-assets__main:has(> .tl-project) { overflow-y: auto; }
 .tl-project__tree { list-style: none; margin: 0; padding: 4px 0; width: 190px; flex: none; overflow: auto; border-right: 1px solid var(--line); font-size: 12px; }
 .tl-project__tree ul { list-style: none; margin: 0; padding: 0; }
@@ -1195,7 +1198,7 @@ canvas.tl-viewport[data-lent="look"] { pointer-events: none; }
 .tl-project__delete { flex: none; padding: 4px 6px; border-bottom: 1px solid var(--line); background: var(--warn-bg); font-size: 12px; }
 .tl-project__delete-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .tl-project__delete-line span { color: var(--muted); }
-.tl-project__kept { list-style: none; margin: 4px 0 0; padding: 0; max-height: 132px; overflow: auto; }
+.tl-project__kept { list-style: none; margin: 4px 0 0; padding: 0; max-height: 100px; overflow: auto; }
 .tl-project__kept li { display: flex; gap: 8px; padding: 1px 0; font-size: 11px; color: var(--muted); }
 .tl-project__kept button { flex: none; border: 0; padding: 0; background: none; color: var(--text); font: inherit; text-decoration: underline; cursor: pointer; }
 .tl-project__kept span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

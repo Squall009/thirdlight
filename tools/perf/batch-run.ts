@@ -137,11 +137,19 @@ async function watched<T>(p: ProjectClient, work: () => Promise<T>): Promise<{ v
   const t0 = performance.now();
   try {
     const value = await work();
-    return { value, ms: performance.now() - t0, longestWaitMs: longest };
-  } finally {
+    const ms = performance.now() - t0;
+    // The query still under way counts: it waited for the end of the work.
     stop = true;
     await probe;
+    return { value, ms, longestWaitMs: longest };
+  } finally {
+    stop = true;
   }
+}
+
+/** How many files a folder holds, its subfolders' too (sidecars count). */
+function filesUnder(dir: string): number {
+  return readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length;
 }
 
 export async function runBatchCli(argv: readonly string[]): Promise<void> {
@@ -230,12 +238,19 @@ export async function runBatchCli(argv: readonly string[]): Promise<void> {
     });
     await attempt('delete', async () => {
       const items = unused.splice(0, batch).map((id) => ({ kind: 'asset', id }));
+      const before = filesUnder(join(dir, 'assets'));
       const r = await watched(other, () => p.command('deleteResources', { items }));
+      const gone = before - filesUnder(join(dir, 'assets'));
+      if (gone !== items.length * 2) throw new Error(`${gone} files went, not ${items.length * 2} (each with its sidecar)`);
       record('delete', r, items.length);
     });
     await attempt('undo', async () => {
       if (report.delete === undefined) throw new Error('needs the delete step');
-      record('undo', await watched(other, () => p.command('undo', {})), report.delete.files);
+      const before = filesUnder(join(dir, 'assets'));
+      const r = await watched(other, () => p.command('undo', {}));
+      const back = filesUnder(join(dir, 'assets')) - before;
+      if (back !== report.delete.files * 2) throw new Error(`${back} files came back, not ${report.delete.files * 2}`);
+      record('undo', r, report.delete.files);
     });
     await attempt('redo', async () => {
       if (report.undo === undefined) throw new Error('needs the undo step');
