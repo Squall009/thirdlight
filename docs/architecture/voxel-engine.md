@@ -1296,7 +1296,9 @@ that shines as the ones that are on (`shown-lights.ts`), so a border between two
 edit builds nothing. The sun and its shadow change in one frame: a sun that jumps shines on as it was while the static
 map for the next one is drawn beside the shown one, a slice a frame (`CachedShadowNode.takes`; at most
 `SUN_WAIT_FRAMES`), and one that gives no light draws no map. The fog's post passes look for these lights in every
-render (`fog-light.ts`). The page's share of such a build, a model file's assembly, an arriving model's
+render (`fog-light.ts`). The scene's fog is one node with the kinds of fog the looks need, and the project's presets,
+as such abilities (`height-fog.ts`): they only grow while something is on the screen, one a look draws nothing of costs a
+branch on a uniform, and one that comes rises once the turn is over. The page's share of such a build, a model file's assembly, an arriving model's
 attachment and an effect's compute passes (`effects-passes.ts`: the play starts once it has them) run in steps after a
 drawn frame, as far as the time to the next one lets them (`build-pacer.ts`); while no frame is drawn nothing waits.
 One build is begun at a time (`precompile-turns.ts`: three keeps one build state a renderer), and one whose material

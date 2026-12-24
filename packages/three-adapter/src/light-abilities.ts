@@ -7,7 +7,8 @@
  * some light needs it: a light of a new kind changes every lit program there is, and the last one of its kind going
  * changes them back. The frames go on with the programs they have while the others are built (`lighting-turns.ts`),
  * which is work all the same, so an ability is dropped only once nothing needed it for a while, and one that came back
- * is kept longer each time.
+ * is kept longer each time. (The scene's fog, a part of every program that takes fog, has its kinds the same way:
+ * `height-fog.ts`.)
  *
  * Until a turn is over some of what is drawn has the ability and some has not. What only the ability can draw is kept
  * out meanwhile ({@link LightAbilities.shown}), or it would come up one object after another.

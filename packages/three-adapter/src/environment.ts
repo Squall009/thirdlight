@@ -49,7 +49,7 @@ import { taauFlag, type TaauFlag } from './post-taau';
 import type { ScenePasses } from './occlusion-passes';
 import { perfMark } from './perf-marks';
 import { applySkyRotation, skyRotationRadians } from './sky-rotation';
-import { createHeightFog, type HeightFogLike } from './height-fog';
+import { createSceneFog, type HeightFogLike, type SceneFogOptions } from './height-fog';
 import { fogLightKey, fogLightSources } from './fog-light';
 import { PostStageHides } from './post-stage-hides';
 import { buildPostPipeline, postSceneLights, cloudDriftUniform, compileIntoTarget, createSkyMesh, followCamera, SETTLED_PRECOMPILE as settledPrecompile, type Precompile, gradientSkyMaterial, gradientSkyUniforms, imageSkyMaterial, MAX_FOG_VOLUMES, type FogVolumeBox, type PostPipeline, type PostPlan, type SkyParams } from './environment-nodes';
@@ -262,6 +262,8 @@ export interface EnvironmentRendererOptions {
   underwater?: (expected?: boolean) => UnderwaterStage | null;
   /** Fog's march (null: no view's density window holds gas): drawn through the post stack while some view's does. */
   fogMarch?: (expected?: boolean) => FogMarchStage | null;
+  /** When the programs of all that takes fog may change, and the looks to have them ready for. */
+  fog?: SceneFogOptions;
 }
 
 export interface EnvironmentRenderer {
@@ -692,7 +694,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
   let disposed = false;
   /** The scene's own background, put back when a sky goes (a look without a sky after one with a colour sky). */
   const baseBackground = scene.background;
-  const heightFog = createHeightFog(scene);
+  const sceneFog = createSceneFog(scene, options.fog);
   const exposure = new EnvironmentExposure();
   const stages = new PostStageHides(() => pipeline?.passes ?? [], () => exposure.metering, () => (composerKey = ''));
 
@@ -1043,31 +1045,11 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     scene.background = baseBackground;
   };
 
-  // ---- fog -----------------------------------------------------------------------
+  /** The drawn look's fogs, and the sun its height fog glows towards: the key light's, else a physical sky's. */
   const applyFog = (): void => {
-    const f = env?.fog;
-    // The height fog (with the classic one in its node when both are on); its sun: the key light's, else a physical sky's.
     const sky = env?.sky;
-    heightFog.setSun(keyLight !== null ? [-keyLight[0], -keyLight[1], -keyLight[2]] : sky?.mode === 'procedural' ? sunDirection(sky).toArray() : null);
-    heightFog.apply(f, env?.heightFog);
-    if (f === undefined || f.mode === 'none') {
-      scene.fog = null;
-      return;
-    }
-    // The same kind of fog changes in place (a new fog object would mean new programs).
-    const cur = scene.fog as THREE.Fog | THREE.FogExp2 | null;
-    if (f.mode === 'linear' && cur instanceof THREE.Fog) {
-      cur.color.set(f.color);
-      cur.near = f.near ?? 10;
-      cur.far = f.far ?? 120;
-      return;
-    }
-    if (f.mode === 'exp2' && cur instanceof THREE.FogExp2) {
-      cur.color.set(f.color);
-      cur.density = f.density ?? 0.01;
-      return;
-    }
-    scene.fog = f.mode === 'linear' ? new THREE.Fog(f.color, f.near ?? 10, f.far ?? 120) : new THREE.FogExp2(f.color, f.density ?? 0.01);
+    sceneFog.setSun(keyLight !== null ? [-keyLight[0], -keyLight[1], -keyLight[2]] : sky?.mode === 'procedural' ? sunDirection(sky).toArray() : null);
+    sceneFog.apply(env);
   };
 
   // ---- post ----------------------------------------------------------------------
@@ -1255,6 +1237,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       // Only once the sky moved past SKY_REBAKE_THRESHOLD from the last bake.
       framesSinceBake += 1;
       if (iblDirty && framesSinceBake >= 30) rebakeIbl();
+      if (sceneFog.frame(performance.now())) options.onChange?.();
       buildPipeline(camera);
       pipeline?.setParams(postParams());
       exposure.apply(renderer, postNow()?.exposure ?? 1, performance.now());
@@ -1270,6 +1253,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     looksPost: () => lookPost(wanted(), postNow()),
     compileAsync(camera, objects) {
       if (disposed) return settledPrecompile;
+      sceneFog.frame(performance.now());
       buildPipeline(camera);
       pipeline?.setParams(postParams());
       if (pipeline === null) return compileIntoTarget(renderer, scene, camera, renderer.getRenderTarget(), renderer.getMRT(), objects);
@@ -1306,7 +1290,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       screenLights.keep(false, false, false, false);
       disposeLayers();
       clearSky();
-      for (const d of [heightFog, stages]) d.dispose();
+      for (const d of [sceneFog, stages]) d.dispose();
       exposure.dispose();
       pmrem.dispose();
     },

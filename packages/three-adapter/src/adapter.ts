@@ -467,6 +467,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       fogVolumes: () => entities.fogVolumesNow(),
       underwater: (expected) => stageOf(materialLibrary?.fluid.underwater, expected),
       fogMarch: (expected) => stageOf(materialLibrary?.fluid.fogMarch, expected),
+      turns,
     },
     // The scene as the frame would draw it, compiled: the environment renderer's scene pass, or the canvas.
     compileFrame: (r: AnyRenderer, objects?: readonly THREE.Object3D[]): Precompile => (environment.renderer !== null ? environment.renderer.compileAsync(state.camera!, objects) : compileIntoTarget(r, scene, state.camera!, r.getRenderTarget(), r.getMRT(), objects)),
