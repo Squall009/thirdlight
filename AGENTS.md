@@ -150,9 +150,9 @@ long tool output. So the main session leads and stays small; sub-agents do the w
 - Keeps its own output small: a command prints at most about 60 lines (send the rest to a log and read the part
   needed), never a whole log, trace, diff or recording. It opens a picture only as the last look before telling the
   owner something is ready: one or two a piece of work.
-- Ends the session at a finished piece, not when it is full: once about three pieces are done, or the chat's file is
-  over 10 MB (`ls -lhS ~/.claude/projects/-home-dadmin-projects-thirdlight/*.jsonl | head -3`), it updates the brief,
-  pushes, and gives the owner a prompt for a new session. It does not carry on because there is more to do.
+- Keeps going through the brief's list: there is no stop after a number of pieces or at a file size (owner 2026-12-24: a
+  lead that hands the noisy work to sub-agents does not fill the memory). It updates the brief and pushes after each
+  piece, so a cut loses nothing.
 
 **A sub-agent**
 
