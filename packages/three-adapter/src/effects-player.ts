@@ -505,7 +505,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
         rec.pending = shapeModels(rec.def).some((m) => !meshes.has(m));
         if (rec.pending) continue;
       }
-      if (rec.building) continue;
+      if (passBuilds.holds(rec, renderer)) continue;
       const matrix = (originMatrices[ready.length] ??= new THREE.Matrix4());
       ready.push({ rec, origin: originOf(rec, matrix), matrix });
     }
