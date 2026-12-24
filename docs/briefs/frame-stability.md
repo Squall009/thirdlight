@@ -8,7 +8,7 @@ graphics. **No frame time on real hardware is claimed here.**
 | # | Cause | State |
 |---|---|---|
 | 1 | Shadow and lighting programs stop the GPU while they are built (D1902) | fixed |
-| 2 | Zone crossings and new kinds of lamp hold the picture (D1904: lamps; D1905: sun, ambient and sky light; D1906: objects; D1907: fog) | in part |
+| 2 | Zone crossings and new kinds of lamp hold the picture (D1904: lamps; D1905: sun, ambient and sky light; D1906: objects; D1907: fog; D1908: block worlds; D1909: picture effects) | fixed |
 | 3 | Lamp shadows are limited by area, not by the number of views (D1903) | fixed |
 | 4 | The frame-rate control accepts a steady judder; high cannot lower its resolution (D1901) | fixed |
 | 5 | The sun's cached shadow map is thrown away half-drawn (D1900) | fixed |
@@ -23,6 +23,11 @@ graphics. **No frame time on real hardware is claimed here.**
 - **1, programs built beside the frames** (all tiers): the first walk through a town after a cold start, and the first
   lamp, reflection, ripple and step into fog. The longest gap between two frames, `programsAfterReady`, and whether a
   shadow or a light is seen to come late (a few frames is what the change allows).
+- **2, crossing between zones** (all tiers): walk from one scene into the next and back, the next one loaded without
+  `unload` and the old one unloaded behind, with a new kind of lamp, a look with other fog and other picture effects in
+  it. The longest gap between two frames, `programsAfterReady`, the marks `tl:post-stack` (none after the first
+  picture where the looks share anti-aliasing, tone mapping and ambient occlusion), and whether the lamps are seen to
+  come late. A scene that takes another's place still holds the picture, on purpose.
 - **3, the lamps' shadows** (all tiers): a street or a room with many shadowed lamps and people walking by them. The
   shadow passes' page time, `renderer.clusters.atlas` (`drawn` at most 4, 6 and 10, `longestWait`), and whether a
   shadow in a lesser lamp is seen to lag the one who casts it, or a carried lamp's to step.

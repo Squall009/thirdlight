@@ -19,7 +19,7 @@ import { ClusterGpu } from './cluster-gpu';
 import { ClusteredLights } from './cluster-lights';
 import { CLUSTER_INDEX_WORDS, ClusterShadows, ClusterTextures, decodeClusterCell } from './cluster-pack';
 import { FOG_LIGHT_LAYERS, fogClusterNodes, fogLampsOf, type FogLampPack } from './fog-lamps';
-import { FOG_LAMBERT, fogLightKey, fogLightOf, fogLightSources, gasLitColourOf } from './fog-light';
+import { FOG_LAMBERT, fogLightHolds, fogLightKey, fogLightOf, fogLightSources, gasLitColourOf } from './fog-light';
 import { CPU_FOG_OPS, FogMarch, fogLampPhase, fogLampReadAt, fogLampStep, fogMarchReference, type FogMarchCase, type FogSlotLook, type FogWindowBytes } from './fog-march';
 import { fogVolumesAlong, type FogVolumeShape } from './fog-volume-ray';
 import { FAR_GAS_FLAT, farGasPixel } from './voxel-far-gas';
@@ -260,19 +260,15 @@ describe('the lamps in fog\'s term and march', () => {
     at.slice(8).forEach((x, k) => expect(x).toBeCloseTo(1 + (4 * k + 0.5) * dt, 9));
   });
 
-  it('fog programs key on the clusters\' shadows and areas flags alone, the march also on its row\'s lamp stride', () => {
+  it('a post pass\'s fog programs key on whether there are lamps, the march also on its row\'s lamp stride', () => {
     const clustered = new ClusteredLights(new ClusterGpu(new ClusterTextures()));
     const key = (): string => fogLightKey(fogLightSources([clustered]));
     expect(fogLightKey(fogLightSources([]))).toBe('---');
-    expect(key()).toBe('---/c--');
-    clustered.layered = true;
-    clustered.cookies = true;
-    clustered.uncached = true;
-    expect(key()).toBe('---/c--');
-    clustered.shadows = true;
-    expect(key()).toBe('---/cs-');
-    clustered.areas = true;
-    expect(key()).toBe('---/csa');
+    expect(key()).toBe('---/c');
+    clustered.shadows = clustered.areas = clustered.layered = clustered.cookies = clustered.uncached = true;
+    expect(key()).toBe('---/c');
+    // One built with lamps goes on without them, not the other way round; any other light is another program.
+    expect([fogLightHolds('---/c', '---'), fogLightHolds('---', '---/c'), fogLightHolds('f--/c', 'fv-'), fogLightHolds('fv-', 'fv-')]).toEqual([true, false, false, true]);
     const row = LIGHTING_TIER_SETTINGS.low.fog;
     const march = new FogMarch(() => row);
     expect(march.stage().key).toBe(`${row.marchSteps}/${row.marchScale}/${row.sunSamples}/${row.lampStride}`);

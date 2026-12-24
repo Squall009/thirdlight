@@ -33,26 +33,20 @@
 import * as THREE from 'three';
 import { PMREMGenerator as NodePMREMGenerator, type WebGPURenderer } from 'three/webgpu';
 import { SKY_DEFAULTS } from '@thirdlight/runtime';
-import { AMBIENT_OCCLUSION_DEFAULT, BLOOM_DEFAULTS, levelLighting, levelPost, qualityLevelOf, qualityLevelsOf, type QualityLevelConfig } from '@thirdlight/project-model';
+import { AMBIENT_OCCLUSION_DEFAULT, levelPost, qualityLevelOf, qualityLevelsOf, type QualityLevelConfig } from '@thirdlight/project-model';
 
 import { CloudDrift, type CloudWind } from './cloud-drift';
 
-import { ScreenSpaceOcclusion } from './post-ao';
-
 /** The PMREM calls the environment renderer uses (`three/webgpu`'s generator). */
 import { pmremWithOutputsAside, type OwnTargetRenderer, type PmremLike } from './own-target-draw';
-import { ContactShadowsLight } from './post-contact-shadows';
-import { ReflectionsLight, reflectionsFlag, type ReflectionStats } from './post-reflections';
-import { pageSearch } from './renderer-factory';
+import type { ReflectionStats } from './post-reflections';
 import type { UpscaleFilter } from './post-upscale';
-import { taauFlag, type TaauFlag } from './post-taau';
 import type { ScenePasses } from './occlusion-passes';
-import { perfMark } from './perf-marks';
 import { applySkyRotation, skyRotationRadians } from './sky-rotation';
-import { createSceneFog, type HeightFogLike, type SceneFogOptions } from './height-fog';
-import { fogLightKey, fogLightSources } from './fog-light';
-import { PostStageHides } from './post-stage-hides';
-import { buildPostPipeline, postSceneLights, cloudDriftUniform, compileIntoTarget, createSkyMesh, followCamera, SETTLED_PRECOMPILE as settledPrecompile, type Precompile, gradientSkyMaterial, gradientSkyUniforms, imageSkyMaterial, MAX_FOG_VOLUMES, type FogVolumeBox, type PostPipeline, type PostPlan, type SkyParams } from './environment-nodes';
+import { createSceneFog, type HeightFogLike } from './height-fog';
+import type { TurnsLike } from './light-abilities';
+import { EnvironmentPost } from './environment-post';
+import { cloudDriftUniform, compileIntoTarget, createSkyMesh, followCamera, SETTLED_PRECOMPILE as settledPrecompile, type Precompile, gradientSkyMaterial, gradientSkyUniforms, imageSkyMaterial, type SkyParams } from './environment-nodes';
 import type { UnderwaterStage } from './fluid-underwater';
 import type { FogMarchStage } from './fog-march';
 import type { PhysicalSky } from './physical-sky';
@@ -262,8 +256,11 @@ export interface EnvironmentRendererOptions {
   underwater?: (expected?: boolean) => UnderwaterStage | null;
   /** Fog's march (null: no view's density window holds gas): drawn through the post stack while some view's does. */
   fogMarch?: (expected?: boolean) => FogMarchStage | null;
-  /** When the programs of all that takes fog may change, and the looks to have them ready for. */
-  fog?: SceneFogOptions;
+  /**
+   * When the programs of what is on the screen may change, and the looks the game may go to as it stands: what they
+   * need of the fog and the post stack is there when they come (absent: it is built where it is first drawn).
+   */
+  ahead?: { readonly turns: TurnsLike; toCome(): Iterable<Pick<EnvironmentLayerLike, 'fog' | 'heightFog' | 'post'>> };
 }
 
 export interface EnvironmentRenderer {
@@ -320,18 +317,6 @@ export interface EnvironmentRenderer {
   dispose(): void;
 }
 
-/** The fog volumes as world-space boxes (min/max corners) for the post stack. */
-function fogVolumeBoxes(volumes: readonly FogVolumeLike[]): FogVolumeBox[] {
-  return volumes.map((v) => ({
-    min: [v.center[0] - v.size[0] / 2, v.center[1] - v.size[1] / 2, v.center[2] - v.size[2] / 2],
-    max: [v.center[0] + v.size[0] / 2, v.center[1] + v.size[1] / 2, v.center[2] + v.size[2] / 2],
-    color: v.color,
-    density: v.density,
-    falloff: v.falloff ?? 0.5,
-    heightFalloff: v.heightFalloff ?? 0,
-  }));
-}
-
 /** The gradient (or a cross-fading colour) sky's dome: never culled, round the camera. */
 function gradientDome(material: THREE.Material): THREE.Mesh {
   const dome = followCamera(new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16), material));
@@ -363,11 +348,6 @@ const TONE: Record<string, THREE.ToneMapping> = {
   agx: THREE.AgXToneMapping,
   neutral: THREE.NeutralToneMapping,
 };
-
-/** A tone curve (not `none`): the no-post background is then laid under the frame; under `none` (linear: exposed, no curve) the renderer's own output already draws it so. */
-function hasCurve(t: THREE.ToneMapping): boolean {
-  return t !== THREE.NoToneMapping && t !== THREE.LinearToneMapping;
-}
 
 /**
  * How far a blended sky's inputs must move from the ones the
@@ -434,188 +414,6 @@ function skyInputs(sky: SkyLike, out: number[], params?: SkyParams): void {
   }
 }
 
-let reflectionsUrl: ReturnType<typeof reflectionsFlag> | undefined;
-/** `?reflections=0` (none) or `?reflections=screen` (no traced rays): comparisons of what they cost and change. */
-function reflectionsFromUrl(): ReturnType<typeof reflectionsFlag> {
-  if (reflectionsUrl === undefined) reflectionsUrl = reflectionsFlag(pageSearch());
-  return reflectionsUrl;
-}
-
-/** A grading LUT strip as the post stack samples it: data, not colour; one level, filtered. */
-function lutTexture(t: THREE.Texture): THREE.Texture {
-  const lut = t.clone();
-  lut.colorSpace = THREE.NoColorSpace;
-  lut.flipY = false;
-  lut.generateMipmaps = false;
-  lut.minFilter = THREE.LinearFilter;
-  lut.needsUpdate = true;
-  return lut;
-}
-
-/** The reflections a level draws on this renderer (null: none; WebGL 2 keeps the environment and probes). */
-function reflectionsWanted(renderer: WebGPURenderer, level: QualityLevelConfig): 'medium' | 'high' | null {
-  const q = levelLighting(level).reflections;
-  const webgpu = (renderer as unknown as { backend?: { isWebGPUBackend?: boolean } }).backend?.isWebGPUBackend === true;
-  return q === 'off' || !webgpu || reflectionsFromUrl() === 'off' ? null : q;
-}
-
-/** Whether a stack drawn with `o` has the upscale stage (below scale 1, or under dynamic resolution). */
-const upscaled = (o: RenderOptions): boolean => o.scale < 1 || o.dynamic;
-
-let taauUrl: TaauFlag | undefined;
-/** `?taau=0` (the look's own FXAA or SMAA in its place) or `?taau=motion` (the motion vectors shown). */
-function taauFromUrl(): TaauFlag {
-  if (taauUrl === undefined) taauUrl = taauFlag(pageSearch());
-  return taauUrl;
-}
-
-/**
- * The anti-aliasing a kind draws as on this renderer: the temporal upscale
- * only on WebGPU and in a view drawn frame after frame. Elsewhere the look's
- * own kind (`own`: what the look names before its level laid TAAU over it),
- * so WebGL 2 and the Scene view keep the look's FXAA or SMAA; SMAA for a look
- * that names TAAU itself.
- *
- * A level that draws below the full resolution and names TAAU upscales by it
- * even where the look has no anti-aliasing (`aa` none): the spatial upscale
- * in its place sharpens the far field's fine contour bands and rims every
- * edge, where the temporal one resolves them. Where TAAU cannot draw such a
- * frame keeps the spatial upscale over MSAA it had (no FXAA or SMAA added).
- */
-function drawnAntialias(aa: NonNullable<PostLike['antialias']>, own: PostLike['antialias'], renderer: WebGPURenderer, render: RenderOptions, level: QualityLevelConfig): 'none' | 'fxaa' | 'smaa' | 'taau' {
-  const upscaleTaau = aa === 'none' && level.post?.antialias === 'taau' && upscaled(render);
-  if (aa !== 'taau' && !upscaleTaau) return aa;
-  const webgpu = (renderer as unknown as { backend?: { isWebGPUBackend?: boolean } }).backend?.isWebGPUBackend === true;
-  if (webgpu && render.temporal && taauFromUrl() !== 'off') return 'taau';
-  if (upscaleTaau) return 'none';
-  return own === 'fxaa' ? 'fxaa' : 'smaa';
-}
-
-/** The passes and effects a look at a level wants drawn (the post stack's key). */
-/**
- * `fogVolumes`: the tier's lamp points and what the fog volumes' light reads of the scene's lights (fog-light.ts
- * `fogLightKey`), null with no volume;
- * `fogMarch`: the march's tier row and what its light reads, null while no density window holds gas.
- */
-interface PostWanted { bloom: boolean; ssao: boolean; dof: boolean; fogVolumes: string | null; fogMarch: string | null; underwater: boolean; grading: boolean; aa: 'none' | 'fxaa' | 'smaa' | 'taau'; contact: boolean; reflections: 'medium' | 'high' | null; traced: boolean; meter: boolean }
-
-/** The mark of a post stack built (again), with what it is built from: what changed is told by the one before. */
-const POST_STACK_MARK = 'tl:post-stack';
-
-const anyPost = (w: PostWanted): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes !== null || w.fogMarch !== null || w.underwater || w.grading || w.aa !== 'none';
-
-/** The effects a look asks for by itself, whatever the level and the world hold. */
-function lookEffects(p: PostLike | undefined, ao: boolean): Pick<PostWanted, 'bloom' | 'ssao' | 'dof' | 'grading'> {
-  const g = p?.grading;
-  return {
-    bloom: p?.bloom?.enabled === true,
-    ssao: p?.ssao?.enabled === true && ao,
-    dof: p?.dof?.enabled === true,
-    grading: (g !== undefined && (g.brightness !== undefined || g.contrast !== undefined || g.saturation !== undefined || g.tint !== undefined || g.lut !== undefined || g.lift !== undefined || g.gamma !== undefined || g.gain !== undefined)) || p?.vignette?.enabled === true,
-  };
-}
-
-/**
- * The stages a stack drawn anyway holds besides what the look and the level want: a stage expected (its water or its
- * fog is in the world, though no view is in it now) is built with the rest and rests, so walking into it builds nothing.
- */
-function createStagesAtRest(options: EnvironmentRendererOptions, lightKey: () => string): { held(w: PostWanted): PostWanted; marchKey(m: FogMarchStage | null): string | null; built(march: string | null, key: string): void } {
-  let builtMarch: string | null = null;
-  const marchKey = (m: FogMarchStage | null): string | null => (m === null ? null : `${m.key}/${lightKey()}`);
-  // A march at rest stays as it was built: it draws nothing, so a lamp coming and going builds no stack again for it.
-  const resting = (m: FogMarchStage | null): string | null => (m !== null && builtMarch?.startsWith(`${m.key}/`) === true ? builtMarch : marchKey(m));
-  return {
-    marchKey,
-    held: (w) => (anyPost(w) ? { ...w, underwater: w.underwater || options.underwater?.(true) != null, fogMarch: w.fogMarch ?? resting(options.fogMarch?.(true) ?? null) } : w),
-    built: (march, key) => {
-      builtMarch = march;
-      perfMark(POST_STACK_MARK, { key });
-    },
-  };
-}
-
-/**
- * Whether the look itself post-processes: the temporal upscale a level lays on
- * a look without anti-aliasing draws through the stack but is no look effect,
- * so it brings no contact shadows or reflections the look would not draw.
- */
-const lookPost = (w: PostWanted, post: PostLike | undefined): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes !== null || w.grading || (w.aa !== 'none' && (post?.antialias ?? 'none') !== 'none');
-
-let contactOff: boolean | null = null;
-/** `?contactShadows=0`: none at any level (a comparison of what they cost and change). */
-function contactShadowsOff(): boolean {
-  contactOff ??= new URLSearchParams(pageSearch()).get('contactShadows') === '0';
-  return contactOff;
-}
-
-/**
- * The scene's screen-history lights (`screen-history.ts`): the occlusion
- * light (post-ao.ts), the contact shadows' (post-contact-shadows.ts) and the
- * reflections' (post-reflections.ts), each
- * in the scene only while a stack draws it, so lit programs sample no
- * history nobody writes. Their coming and going changes the lights' program
- * key: the lit programs build again on the next frame, as for a shadow map
- * size change.
- */
-class ScreenLights {
-  ao: ScreenSpaceOcclusion | null = null;
-  contact: ContactShadowsLight | null = null;
-  reflections: ReflectionsLight | null = null;
-
-  constructor(private readonly scene: THREE.Scene) {}
-
-  /**
-   * The lights the next stack draws are in the scene, the others gone; `carried`: the occlusion's history carries
-   * the contact shadows (its stage draws). With the reflections the occlusion's row is the reflections' history's
-   * first layer (one texture for all three in a lit program).
-   */
-  keep(ao: boolean, contact: boolean, reflections: boolean, carried: boolean): void {
-    this.reflections = this.hold(this.reflections, reflections, () => new ReflectionsLight());
-    const host = ao ? this.reflections : null;
-    // A light for each other way of keeping them (the lit programs read another texture: a new program key).
-    if (this.ao !== null && this.ao.host !== host) this.ao = this.hold(this.ao, false, () => new ScreenSpaceOcclusion());
-    this.ao = this.hold(this.ao, ao, () => new ScreenSpaceOcclusion(host));
-    const carrier = carried ? this.ao : null;
-    if (this.contact !== null && this.contact.carrier !== carrier) this.contact = this.hold(this.contact, false, () => new ContactShadowsLight());
-    this.contact = this.hold(this.contact, contact, () => new ContactShadowsLight(carrier));
-  }
-
-  private hold<T extends THREE.Light>(light: T | null, wanted: boolean, make: () => T): T | null {
-    if (wanted) {
-      if (light !== null) return light;
-      const made = make();
-      this.scene.add(made);
-      return made;
-    }
-    if (light !== null) {
-      this.scene.remove(light);
-      light.dispose();
-    }
-    return null;
-  }
-}
-
-/** The post stack's uniform numbers (grading, vignette, bloom) of a look's post, for the passes `w` draws. */
-function postNumbers(post: PostLike | undefined, w: { bloom: boolean; grading: boolean }): Pick<PostPlan, 'grading' | 'bloom'> {
-  const g = post?.grading;
-  return {
-    grading: w.grading
-      ? {
-          brightness: g?.brightness ?? 0,
-          contrast: g?.contrast ?? 0,
-          saturation: g?.saturation ?? 0,
-          tint: g?.tint ?? '#ffffff',
-          lift: g?.lift ?? 0,
-          gamma: g?.gamma ?? 1,
-          gain: g?.gain ?? 1,
-          vignette: post?.vignette?.enabled === true ? (post.vignette.darkness ?? 0.5) : 0,
-          vignetteOffset: post?.vignette?.offset ?? 1,
-        }
-      : null,
-    bloom: w.bloom ? { strength: post?.bloom?.strength ?? BLOOM_DEFAULTS.strength, radius: post?.bloom?.radius ?? BLOOM_DEFAULTS.radius, threshold: post?.bloom?.threshold ?? BLOOM_DEFAULTS.threshold } : null,
-  };
-}
-
 /** The physical sky's uniforms (`PhysicalSky`). */
 function setSkyUniforms(mesh: THREE.Mesh, p: SkyParams): void {
   const m = mesh as PhysicalSky;
@@ -637,8 +435,6 @@ function sunDirectionOf(sky: SkyLike, keyLight: readonly [number, number, number
 }
 
 export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE.Scene, options: EnvironmentRendererOptions): EnvironmentRenderer {
-  /** The post stack (a RenderPipeline). */
-  let pipeline: PostPipeline | null = null;
   let env: EnvironmentLike | null = null;
   /** The environment `set` gave (a blend draws over it; `setBlend(null)` goes back). */
   let baseEnv: EnvironmentLike | null = null;
@@ -666,18 +462,8 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
   /** The cross-fade layers by sky structure (a mesh per sky; null: the background). */
   const layers = new Map<string, SkyLayer>();
   let qualityOverride: QualityLevel | null = null;
-  let render: RenderOptions = RENDER_OPTIONS_DEFAULT;
   let animating = false;
-  const screenLights = new ScreenLights(scene);
   let keyLight: [number, number, number] | null = null;
-  let volumes: readonly FogVolumeLike[] = [];
-  let width = 1;
-  let height = 1;
-  let composerKey = '';
-  let fallback: string | null = null;
-  let passNames: string[] = [];
-  /** The MSAA samples of the last built frame path. */
-  let samplesNow = renderer.samples;
   // three's PMREM is a cube with a mip chain per roughness: lit surfaces read it with one lookup per term.
   const pmrem = pmremWithOutputsAside(renderer as unknown as OwnTargetRenderer, new NodePMREMGenerator(renderer) as unknown as PmremLike);
   let skyMesh: THREE.Mesh | null = null;
@@ -694,9 +480,8 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
   let disposed = false;
   /** The scene's own background, put back when a sky goes (a look without a sky after one with a colour sky). */
   const baseBackground = scene.background;
-  const sceneFog = createSceneFog(scene, options.fog);
+  const sceneFog = createSceneFog(scene, options.ahead);
   const exposure = new EnvironmentExposure();
-  const stages = new PostStageHides(() => pipeline?.passes ?? [], () => exposure.metering, () => (composerKey = ''));
 
   const texture = (id: string): Promise<THREE.Texture | null> => {
     let p = textures.get(id);
@@ -722,6 +507,8 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     if (postMemo === null || postMemo.post !== p || postMemo.level !== l) postMemo = { post: p, level: l, out: levelPost(p as Parameters<typeof levelPost>[0], l.post) as PostLike | undefined };
     return postMemo.out;
   };
+  /** The post stack. */
+  const post = new EnvironmentPost({ renderer, scene, options, exposure, level, post: postNow, authoredPost: () => env?.post, texture }, RENDER_OPTIONS_DEFAULT);
 
   // ---- sky ---------------------------------------------------------------------
   /**
@@ -1052,109 +839,6 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     sceneFog.apply(env);
   };
 
-  // ---- post ----------------------------------------------------------------------
-  const resting = createStagesAtRest(options, () => fogLightKey(fogLightSources(postSceneLights(renderer, scene))));
-  const wanted = (): PostWanted => resting.held(wantedNow());
-  const wantedNow = (): PostWanted => {
-    const p = postNow();
-    return {
-      ...lookEffects(p, render.ao !== 'off'),
-      fogVolumes: volumes.length > 0 ? `${levelLighting(level()).fog.volumeLampPoints}/${fogLightKey(fogLightSources(postSceneLights(renderer, scene)))}` : null, underwater: options.underwater?.() != null, fogMarch: resting.marchKey(options.fogMarch?.() ?? null),
-      aa: drawnAntialias(p?.antialias ?? 'none', env?.post?.antialias, renderer, render, level()),
-      // Not a post effect of its own: drawn with the look's post effects (it needs the scene pass's depth).
-      contact: !contactShadowsOff() && levelLighting(level()).contactShadows,
-      // As contact shadows: drawn with the look's post effects. WebGL 2 keeps the environment and probes.
-      reflections: reflectionsWanted(renderer, level()),
-      traced: reflectionsFromUrl() !== 'screen',
-      // Not a post effect: the scene drawn into the stack's texture for the auto-exposure meter (the picture as without).
-      meter: exposure.wanted(),
-    };
-  };
-
-  const takePipeline = (): PostPipeline | null => { const p = pipeline; pipeline = null; passNames = []; return p; };
-  const disposePipeline = (): void => { takePipeline()?.dispose(); };
-  const buildPipeline = (camera: THREE.Camera): void => {
-    const w = wanted();
-    // A level without MSAA (the engine's low) draws through a plain scene pass (no samples) even
-    // without post effects: WebGPURenderer's own canvas pass always multisamples when it was made to.
-    const noMsaa = level().msaa === 0;
-    const isPost = anyPost(w);
-    // A render scale below 1 (or one dynamic resolution may lower) draws through the pipeline's upscale.
-    const upscaling = render.scale < 1 || render.dynamic;
-    const scenePasses = options.scenePasses?.() ?? null;
-    const pyramidView = scenePasses?.view() ?? null;
-    // Without a post stack a colour or sRGB image background is exposed (fixed or adapted) but not tone mapped,
-    // as the archived WebGL renderer drew it at exposure 1; WebGPURenderer tone maps the whole frame, so the
-    // background is laid under the picture (and metered so, `meterSource`): a colour as a uniform (at any render
-    // scale, so Play under a render scale or dynamic resolution shows the sky the Scene view does), an image in
-    // its own pass (before a level's TAAU, no look effect). Not yet an image under a render scale (no pixel test
-    // of it there): an upscaled frame draws an image background as a post stack does (tone mapped).
-    const bg = scene.background as (THREE.Color | THREE.Texture | null) & { isColor?: boolean; isTexture?: boolean };
-    const bgKind = bg === null ? null : bg.isColor === true ? 'color' : bg.isTexture === true && (bg as THREE.Texture).colorSpace === THREE.SRGBColorSpace ? 'image' : null;
-    const displayBackground = !lookPost(w, postNow()) && hasCurve(renderer.toneMapping) && bgKind !== null && !(bgKind === 'image' && upscaling) ? bgKind : null;
-    const post = postNow();
-    // The numbers the passes take as uniforms (grading, vignette, bloom) are not part of
-    // the key (nor the exposure, a renderer setting): a blend or an edit of them updates the built stack
-    // (postParams) instead of rebuilding it.
-    const structure = [post?.toneMapping ?? null, post?.grading?.lut ?? null, post?.ssao ?? null, post?.dof ?? null, post?.antialias ?? null];
-    // The scale itself is not in the key: the built stack follows it in place.
-    // The level is not in the key: what it changes (the wanted passes, the post, MSAA) is, so a level that draws the
-    // same stack rebuilds nothing.
-    const key = JSON.stringify({ w, stages: stages.key(), structure, cam: camera.uuid, noMsaa, displayBackground, ao: w.ssao ? render.ao : null, upscale: upscaling ? render.upscale : null, twoPass: scenePasses !== null, view: pyramidView?.key ?? null });
-    if (key === composerKey) return;
-    composerKey = key;
-    resting.built(w.fogMarch, key);
-    const prevPipeline = takePipeline();
-    samplesNow = renderer.samples;
-    const perspective = camera instanceof THREE.PerspectiveCamera;
-    // With a post effect only: a frame through the stack for another reason (render scale, culling, no MSAA) looks as without.
-    const contact = w.contact && perspective && lookPost(w, post);
-    const reflections = w.reflections !== null && perspective && lookPost(w, post) ? w.reflections : null;
-    screenLights.keep(w.ssao && perspective, contact, reflections !== null, contact && w.ssao && render.ao !== 'off');
-    if (!isPost && !noMsaa && displayBackground === null && !upscaling && scenePasses === null && !w.meter) return void prevPipeline?.dispose();
-    const g = post?.grading;
-    const plan: PostPlan = {
-      ao: w.ssao && perspective && render.ao !== 'off' ? { kind: render.ao, radius: post?.ssao?.radius ?? 0.5, intensity: post?.ssao?.intensity ?? 1 } : null,
-      contactShadows: contact,
-      reflections: reflections === null ? null : { quality: reflections, traced: w.traced, view: reflectionsFromUrl() === 'view' },
-      fogVolumes: w.fogVolumes !== null, fogVolumeLampPoints: levelLighting(level()).fog.volumeLampPoints, underwater: w.underwater ? (options.underwater?.(true) ?? null) : null, fogMarch: w.fogMarch !== null ? (options.fogMarch?.(true) ?? null) : null,
-      dof: w.dof && perspective ? { focus: post?.dof?.focus ?? 10, aperture: post?.dof?.aperture ?? 0.002, maxBlur: post?.dof?.maxBlur ?? 0.01 } : null,
-      ...postNumbers(post, w),
-      aa: w.aa,
-      motionView: taauFromUrl() === 'motion',
-      displayBackground,
-      // The post stack renders without MSAA (as the archived EffectComposer did); a plain frame keeps the renderer's.
-      samples: isPost || noMsaa ? 0 : renderer.samples,
-      upscale: upscaling ? { filter: render.upscale, scale: render.scale } : null,
-      scenePasses,
-      pyramidView,
-    };
-    try {
-      const p = buildPostPipeline(renderer, scene, camera, stages.plan(plan), { aoLight: screenLights.ao, contactLight: screenLights.contact, reflectionsLight: screenLights.reflections });
-      p.setSize(width, height, renderer.getPixelRatio());
-      pipeline = p;
-      samplesNow = plan.samples;
-      // A plain frame (the background pass, no MSAA at low quality, or only the upscale) is not post-processing.
-      passNames = isPost ? [...p.passes] : [];
-      fallback = null;
-      if (plan.grading !== null && g?.lut !== undefined) {
-        void texture(g.lut).then((t) => {
-          if (t === null || disposed || pipeline !== p) return;
-          p.setLut(lutTexture(t));
-          options.onChange?.();
-        });
-      }
-    } catch (e) {
-      disposePipeline();
-      fallback = `post-processing is off: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
-    } finally {
-      prevPipeline?.dispose();
-    }
-  };
-  /** The uniform numbers of the post stack from the drawn environment. */
-  const postParams = (): Pick<PostPlan, 'grading' | 'bloom'> => postNumbers(postNow(), wanted());
-  const volumeBoxes = (): FogVolumeBox[] => fogVolumeBoxes(volumes);
-
   const self: EnvironmentRenderer = {
     setBlend(next) {
       if (next === null) {
@@ -1215,22 +899,16 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       cloudDrift.value.set(driftNow[0], driftNow[1]);
     },
     setFogVolumes(list) {
-      const changedCount = (list.length > 0) !== (volumes.length > 0);
-      volumes = list.slice(0, MAX_FOG_VOLUMES);
-      if (changedCount) composerKey = '';
+      post.setFogVolumes(list);
     },
     setQuality(id) {
       // The next frame's key says whether the stack changes.
       qualityOverride = id;
     },
     setRender(next) {
-      const was = render;
-      render = { ...render, ...next };
-      // What the stack is built with: the AO kind, the upscale stage, the temporal upscale's view kind.
-      if (render.ao !== was.ao || upscaled(render) !== upscaled(was) || render.upscale !== was.upscale || render.temporal !== was.temporal) composerKey = '';
-      else if (render.scale !== was.scale) pipeline?.setScale(render.scale);
+      post.setRender(next);
     },
-    needsPipeline: () => render.scale < 1 || render.dynamic || (options.scenePasses?.() ?? null) !== null,
+    needsPipeline: () => post.scales || (options.scenePasses?.() ?? null) !== null,
     render(camera, withoutStack = false) {
       if (disposed) return;
       // The lighting of a sky a blend changed, at most every 30th frame (a PMREM bake is not free: a cube render and blur passes);
@@ -1238,59 +916,54 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       framesSinceBake += 1;
       if (iblDirty && framesSinceBake >= 30) rebakeIbl();
       if (sceneFog.frame(performance.now())) options.onChange?.();
-      buildPipeline(camera);
-      pipeline?.setParams(postParams());
+      post.follow(camera);
       exposure.apply(renderer, postNow()?.exposure ?? 1, performance.now());
-      if (pipeline === null) return inPartSpan(PLAIN_RENDER_SPAN, () => renderer.render(scene, camera));
-      const stack = pipeline;
-      stack.update(camera, volumeBoxes(), keyLight);
+      const { stack } = post;
+      if (stack === null) return inPartSpan(PLAIN_RENDER_SPAN, () => renderer.render(scene, camera));
+      post.update(camera, keyLight);
       stack.setTemporalHold(!animating);
       if (withoutStack) return inPartSpan(PLAIN_RENDER_SPAN, () => stack.renderPlain());
       inPartSpan(POST_STACK_SPAN, () => stack.render());
-      if (stages.metered) exposure.afterFrame(renderer, () => pipeline?.meterSource() ?? null);
+      post.drawn();
+      if (post.stages.metered) exposure.afterFrame(renderer, () => stack.meterSource());
     },
-    drawsStack: () => !disposed && pipeline !== null,
-    looksPost: () => lookPost(wanted(), postNow()),
+    drawsStack: () => !disposed && post.stack !== null,
+    looksPost: () => post.looksPost(),
     compileAsync(camera, objects) {
       if (disposed) return settledPrecompile;
       sceneFog.frame(performance.now());
-      buildPipeline(camera);
-      pipeline?.setParams(postParams());
-      if (pipeline === null) return compileIntoTarget(renderer, scene, camera, renderer.getRenderTarget(), renderer.getMRT(), objects);
-      pipeline.update(camera, volumeBoxes(), keyLight);
-      return pipeline.compileAsync(camera, objects);
+      post.follow(camera);
+      if (post.stack === null) return compileIntoTarget(renderer, scene, camera, renderer.getRenderTarget(), renderer.getMRT(), objects);
+      post.update(camera, keyLight);
+      return post.stack.compileAsync(camera, objects);
     },
     setExposure: (look, loaded) => exposure.set(look, loaded),
     resize(w, h) {
-      const nw = Math.max(1, Math.floor(w));
-      const nh = Math.max(1, Math.floor(h));
-      if (nw === width && nh === height) return; // a same-size resize must not rebuild the post stack
-      [width, height] = [nw, nh];
-      // The node passes follow the canvas size themselves (only the depth of field's pixel blur needs it).
-      pipeline?.setSize(width, height, renderer.getPixelRatio());
+      post.resize(Math.max(1, Math.floor(w)), Math.max(1, Math.floor(h)));
     },
-    samples: () => samplesNow,
+    samples: () => post.samples,
     diagnostics() {
-      const upscaled = pipeline !== null && (render.scale < 1 || render.dynamic);
+      const { stack, render } = post;
+      const passes = post.passes();
+      const upscaled = stack !== null && post.scales;
       return {
-        post: passNames.length > 0,
-        passes: [...passNames],
-        fallback,
+        post: passes.length > 0,
+        passes,
+        fallback: post.fallback,
         quality: level().id,
-        samples: samplesNow,
+        samples: post.samples,
         iblRebakes,
-        render: { ao: render.ao, scale: render.scale, dynamic: render.dynamic, upscale: upscaled ? (passNames.includes('taau') ? 'taau' : render.upscale) : null, internal: pipeline?.internalSize() ?? null, taauHolding: pipeline?.temporalHolding() ?? null },
-        reflections: screenLights.reflections?.stats ?? null,
+        render: { ao: render.ao, scale: render.scale, dynamic: render.dynamic, upscale: upscaled ? (passes.includes('taau') ? 'taau' : render.upscale) : null, internal: stack?.internalSize() ?? null, taauHolding: stack?.temporalHolding() ?? null },
+        reflections: post.reflectionStats(),
         exposure: exposure.diagnostics(renderer.toneMappingExposure),
       };
     },
     dispose() {
       disposed = true;
-      disposePipeline();
-      screenLights.keep(false, false, false, false);
+      post.dispose();
       disposeLayers();
       clearSky();
-      for (const d of [sceneFog, stages]) d.dispose();
+      sceneFog.dispose();
       exposure.dispose();
       pmrem.dispose();
     },

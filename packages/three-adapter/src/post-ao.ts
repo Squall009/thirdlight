@@ -78,11 +78,19 @@ export function registerScreenSpaceOcclusion(): void {
   ScreenSpaceOcclusion.registerNode(ScreenSpaceOcclusionNode as never);
 }
 
+/** A look's occlusion: how far (metres) surfaces darken each other, and how much of it is mixed in (1: as computed). */
+export interface OcclusionNumbers {
+  readonly radius: number;
+  readonly intensity: number;
+}
+
 export interface AmbientOcclusionStage {
   /** The node that runs the AO and history passes each frame (built into the pipeline's output). */
   readonly passes: N;
   /** The scene pass's resolution scale (the AO follows it at its own share). */
   setScale(sceneScale: number): void;
+  /** Other numbers (uniforms: nothing is built). */
+  setNumbers(numbers: OcclusionNumbers): void;
   /** Before a frame is drawn with `camera`: the light reads the last frame's history, seen from the last frame's camera. */
   beforeFrame(camera: THREE.Camera): void;
   /** After a frame is drawn with `camera`: its occlusion is the next frame's history. */
@@ -92,13 +100,17 @@ export interface AmbientOcclusionStage {
 
 /**
  * The AO of a scene pass drawn with an MRT holding `normal` (view-space
- * normals), fed to `light`. `intensity` 0–n mixes the occlusion in (1: as computed).
+ * normals), fed to `light`.
  */
-export function buildAmbientOcclusion(renderer: THREE.WebGPURenderer, kind: AoKind, scenePass: N, camera: THREE.Camera, light: ScreenSpaceOcclusion, params: { radius: number; intensity: number }, carried: N | null = null): AmbientOcclusionStage {
+export function buildAmbientOcclusion(renderer: THREE.WebGPURenderer, kind: AoKind, scenePass: N, camera: THREE.Camera, light: ScreenSpaceOcclusion, numbers: OcclusionNumbers, carried: N | null = null): AmbientOcclusionStage {
   const depth: N = scenePass.getTextureNode('depth');
   const normal: N = scenePass.getTextureNode('normal');
   const node: N = kind === 'gtao' ? gtao(depth, normal, camera) : ssao(depth, normal, camera);
-  node.radius.value = params.radius;
+  const setNumbers = (n: OcclusionNumbers): void => {
+    numbers = n;
+    node.radius.value = n.radius;
+  };
+  setNumbers(numbers);
   // SSAO's obscurance is much fainter than GTAO's for the same crease: scaled so the two kinds darken alike.
   if (kind === 'ssao') node.intensity.value = SSAO_STRENGTH;
   node.resolutionScale = AO_RESOLUTION_SCALE;
@@ -112,8 +124,9 @@ export function buildAmbientOcclusion(renderer: THREE.WebGPURenderer, kind: AoKi
       node.resolutionScale = share;
       history.setShare(share);
     },
+    setNumbers,
     beforeFrame(cam) {
-      light.intensity.value = params.intensity;
+      light.intensity.value = numbers.intensity;
       history.beforeFrame(cam);
     },
     afterFrame(cam) {

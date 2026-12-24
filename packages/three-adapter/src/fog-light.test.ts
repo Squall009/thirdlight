@@ -178,7 +178,11 @@ describe('the fog\'s lit term', () => {
       (r.lighting.getNode(scene as never) as unknown as { setLights(l: unknown[]): void }).setLights(lights);
       let quad: THREE.Mesh | null = null;
       (r as unknown as { render(o: THREE.Object3D): void }).render = (o) => void (quad ??= o as THREE.Mesh);
-      const p = buildPostPipeline(r, scene, new THREE.PerspectiveCamera(), plan);
+      const camera = new THREE.PerspectiveCamera();
+      const p = buildPostPipeline(r, scene, camera, plan);
+      // With no volume there it rests.
+      expect(p.passes).not.toContain('fogVolumes');
+      p.update(camera, [{ min: [0, 0, 0], max: [1, 1, 1], color: '#ffffff', density: 1, falloff: 0.5, heightFalloff: 0 }]);
       expect(p.passes).toContain('fogVolumes');
       p.render();
       const c = stageTexturesOfMesh(r, new THREE.Scene(), quad!);
@@ -202,11 +206,12 @@ describe('the fog\'s lit term', () => {
     expect(medium.fragment - low.fragment).toBe(2);
     expect(medium.names.filter((n) => n.includes('DataTexture 2×2'))).toHaveLength(2);
     // With the local lights (fog-lamps.ts, read once a pixel at the same point): their lists a storage buffer, and the
-    // shadow atlas while a listed lamp casts; never the light tables (areas by their centre, no cookies).
+    // shadow atlas whether a listed lamp casts or not (the stack is not built again when one does); never the light
+    // tables (areas by their centre, no cookies).
     const lamps = counts(true, { shadows: false, areas: false });
     const shadowed = counts(true, { shadows: true, areas: true });
     console.log(`fog volumes' post program (fragment textures, storage buffers): low ${low.fragment}, ${low.fragmentBuffers}; medium ${medium.fragment}, ${medium.fragmentBuffers}; + lamps ${lamps.fragment}, ${lamps.fragmentBuffers}; + shadowed and area lamps ${shadowed.fragment}, ${shadowed.fragmentBuffers}`);
-    expect([lamps.fragment - medium.fragment, lamps.fragmentBuffers - medium.fragmentBuffers]).toEqual([0, 1]);
+    expect(shadowed).toEqual(lamps);
     expect([shadowed.fragment - medium.fragment, shadowed.fragmentBuffers - medium.fragmentBuffers]).toEqual([1, 1]);
     expect(shadowed.fragment).toBeLessThanOrEqual(16);
   });

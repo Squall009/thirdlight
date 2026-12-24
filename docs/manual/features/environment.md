@@ -163,9 +163,16 @@ document includes it when the save schema lists the `environment` section.
 **How it draws.** Numbers blend linearly, colours in linear light, light
 directions are normalized, the sun's azimuth goes the short way round. The
 renderer changes them in place every frame — sky colours and parameters,
-fog colour and distances, exposure, grading, vignette and bloom are
-uniforms, so a blend compiles no new shaders (a change of tone-mapping mode
-or fog kind does). Two presets with **different skies** (another mode, or
+fog colour and distances, exposure, grading, vignette, bloom, depth of field
+and ambient occlusion are uniforms, so a blend compiles no new shaders.
+Switching bloom, grading (with the vignette and the LUT) or depth of field on
+and off compiles none either once a look had them, and none at all for what
+the project's look, its presets and the loaded scenes' looks have: that is
+built with the first picture and draws nothing until a look asks for it. A
+fog volume stays built in the same way once a scene had one. Another
+tone-mapping mode or anti-aliasing, and ambient occlusion switched on or off,
+do compile, in the frame they come: let the looks of one game share them.
+Two presets with **different skies** (another mode, or
 another sky image) **cross-fade**: each sky is drawn as a dome over the
 background with its share as opacity; the image-based lighting is the
 heavier sky's. A sky that only changes its numbers re-bakes its image-based

@@ -11,12 +11,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { WebGPURenderer } from 'three/webgpu';
 
-import type { FogVolumeBox, PostPlan } from './environment-nodes';
+import type { FogVolumeBox, PostNumbers, PostPlan } from './environment-nodes';
 import { VoxelIndoorLight } from './voxel-indoor-light';
 
 /** Each PMREM scene bake — into a new target or the one given. */
 const pmremBakes: ('new' | 'reused')[] = [];
-const built: { plan: PostPlan; updates: FogVolumeBox[][]; renders: number; plainRenders: number; meterAsks: number; disposed: boolean; luts: (THREE.Texture | null)[]; params: Pick<PostPlan, 'grading' | 'bloom'>[]; scales: number[] }[] = [];
+const built: { plan: PostPlan; updates: FogVolumeBox[][]; renders: number; plainRenders: number; meterAsks: number; disposed: boolean; luts: (THREE.Texture | null)[]; params: PostNumbers[]; scales: number[] }[] = [];
 const pipelineEvents: string[] = [];
 
 vi.mock('three/webgpu', async (importOriginal) => {
@@ -43,7 +43,7 @@ vi.mock('./environment-nodes', async (importOriginal) => {
     buildPostPipeline: (_renderer: unknown, _scene: unknown, _camera: unknown, plan: PostPlan) => {
       const idx = built.length;
       pipelineEvents.push(`build:${idx}`);
-      const rec = { plan, updates: [] as FogVolumeBox[][], renders: 0, plainRenders: 0, meterAsks: 0, disposed: false, luts: [] as (THREE.Texture | null)[], params: [] as Pick<PostPlan, 'grading' | 'bloom'>[], scales: [] as number[] };
+      const rec = { plan, updates: [] as FogVolumeBox[][], renders: 0, plainRenders: 0, meterAsks: 0, disposed: false, luts: [] as (THREE.Texture | null)[], params: [] as PostNumbers[], scales: [] as number[] };
       built.push(rec);
       const passes = ['render', ...(plan.ao ? [plan.ao.kind] : []), ...(plan.fogMarch ? ['fogMarch'] : []), ...(plan.fogVolumes ? ['fogVolumes'] : []), ...(plan.dof ? ['dof'] : []), ...(plan.bloom ? ['bloom'] : []), 'output', ...(plan.grading ? ['grading'] : []), ...(plan.aa !== 'none' ? [plan.aa] : []), ...(plan.upscale ? [plan.upscale.filter] : [])];
       return {
@@ -56,8 +56,11 @@ vi.mock('./environment-nodes', async (importOriginal) => {
         temporalHolding: () => (plan.aa === 'taau' ? false : null),
         setTemporalHold: () => undefined,
         meterSource: () => (rec.meterAsks += 1, null),
-        setParams: (p: Pick<PostPlan, 'grading' | 'bloom'>) => rec.params.push(p),
-        render: () => (rec.renders += 1),
+        setParams: (p: PostNumbers) => rec.params.push(p),
+        render: () => {
+          rec.renders += 1;
+          pipelineEvents.push(`draw:${idx}`);
+        },
         renderPlain: () => (rec.plainRenders += 1),
         dispose: () => {
           rec.disposed = true;
@@ -398,7 +401,7 @@ describe('environment renderer on WebGPURenderer', () => {
     expect(gpuPassHides.presentStages()).toEqual({});
   });
 
-  it('a march at rest builds no stack again for a lamp that comes or goes, and one drawing fog does', () => {
+  it('a march at rest builds no stack again for what lights the scene, and one drawing fog does', () => {
     const webgpu = Object.assign(nodeRenderer(), { backend: { isWebGPUBackend: true } });
     const lights: THREE.Object3D[] = [];
     Object.assign(webgpu, { lighting: { getNode: () => ({ getLights: () => lights }) } });
@@ -434,12 +437,12 @@ describe('environment renderer on WebGPURenderer', () => {
     env.dispose();
   });
 
-  it('the fog volumes\' stack is built again when the clustered lights\' shadows or areas change, not each frame and not for their other flags', async () => {
+  it('the fog volumes\' stack is built again when the first lamps come, and not for what they do nor when they go', async () => {
     const { ClusteredLights } = await import('./cluster-lights');
     const { ClusterGpu } = await import('./cluster-gpu');
     const { ClusterTextures } = await import('./cluster-pack');
     const clustered = new ClusteredLights(new ClusterGpu(new ClusterTextures()));
-    const lights: THREE.Object3D[] = [new THREE.AmbientLight(), clustered];
+    const lights: THREE.Object3D[] = [new THREE.AmbientLight()];
     // The scene's lights as its last render left them (environment-nodes.ts postSceneLights).
     const renderer = Object.assign(nodeRenderer(), { lighting: { getNode: () => ({ getLights: () => lights }) } });
     const env = createEnvironmentRenderer(renderer, new THREE.Scene(), { loadTexture: async () => null });
@@ -451,17 +454,18 @@ describe('environment renderer on WebGPURenderer', () => {
     };
     frames(5);
     expect(built).toHaveLength(1);
-    // Flags no fog program reads: nothing built.
-    clustered.layered = clustered.cookies = clustered.uncached = true;
-    frames(3);
-    expect(built).toHaveLength(1);
-    clustered.shadows = true;
+    lights.push(clustered);
     frames(5);
     expect(built).toHaveLength(2);
-    clustered.areas = true;
-    frames(5);
-    expect(built).toHaveLength(3);
-    expect(built.map((b) => b.disposed)).toEqual([true, true, false]);
+    // Its programs read all that lamps may be; once they are gone their lists are empty.
+    clustered.layered = clustered.cookies = clustered.uncached = clustered.shadows = clustered.areas = true;
+    frames(3);
+    lights.pop();
+    frames(3);
+    lights.push(clustered);
+    frames(3);
+    expect(built).toHaveLength(2);
+    expect(built.map((b) => b.disposed)).toEqual([true, false]);
     env.dispose();
     clustered.gpu.dispose();
   });
@@ -556,18 +560,22 @@ describe('environment renderer on WebGPURenderer', () => {
     expect(env.drawsStack()).toBe(false);
   });
 
-  it('builds the replacement post pipeline before disposing the previous one, and disposes when switching to no pipeline', () => {
+  it('a stack goes once the one in its place has drawn (they share programs), and at once when none takes it', () => {
     const renderer = nodeRenderer();
     const scene = new THREE.Scene();
     const env = createEnvironmentRenderer(renderer, scene, { loadTexture: async () => null });
     const camera = new THREE.PerspectiveCamera();
     env.set({ sky: { mode: 'color', color: '#7ec8ff' }, post: { exposure: 1, bloom: { enabled: true, strength: 0.4, radius: 0.5, threshold: 0.8 } } });
     env.render(camera);
-    expect(pipelineEvents).toEqual(['build:0']);
-    // Enabling auto-exposure metering rebuilds the stack: build:1 must run before dispose:0 so shared MRT refcount never drops to 0.
+    expect(pipelineEvents).toEqual(['build:0', 'draw:0']);
+    // The exposure meter reads the stack there is.
     env.setExposure({ auto: 1, min: 0.125, max: 2, brighten: 1, darken: 3, center: 1, compensation: 0 }, true);
     env.render(camera);
-    expect(pipelineEvents).toEqual(['build:0', 'build:1', 'dispose:0']);
+    expect(pipelineEvents).toEqual(['build:0', 'draw:0', 'draw:0']);
+    pipelineEvents.length = 0;
+    env.set({ sky: { mode: 'color', color: '#7ec8ff' }, post: { exposure: 1, antialias: 'fxaa', bloom: { enabled: true, strength: 0.4, radius: 0.5, threshold: 0.8 } } });
+    env.render(camera);
+    expect(pipelineEvents).toEqual(['build:1', 'draw:1', 'dispose:0']);
     expect(built[0]!.disposed).toBe(true);
     expect(built[1]!.disposed).toBe(false);
     // Turning off bloom, tone mapping, and metering switches to no pipeline and disposes the previous one.
@@ -575,7 +583,97 @@ describe('environment renderer on WebGPURenderer', () => {
     env.set({ sky: { mode: 'color', color: '#7ec8ff' }, post: { exposure: 1, toneMapping: 'none' } });
     env.render(camera);
     expect(env.drawsStack()).toBe(false);
-    expect(pipelineEvents).toEqual(['build:0', 'build:1', 'dispose:0', 'dispose:1']);
+    expect(pipelineEvents).toEqual(['build:1', 'draw:1', 'dispose:0', 'dispose:1']);
     env.dispose();
+  });
+
+  describe('a look that switches its effects while frames are drawn', () => {
+    const bloom = { enabled: true, strength: 0.4, radius: 0.4, threshold: 0.9 };
+    const dof = { enabled: true, focus: 12, aperture: 0.002, maxBlur: 0.01 };
+    /** A renderer of the environment past its first picture, with `toCome` the looks the game may go to. */
+    const playing = (toCome: { post?: object }[] = [], textures: Record<string, THREE.Texture | null> = {}) => {
+      let onScreen = false;
+      const ahead = { turns: { stamp: 0, over: (n: number) => n !== Number.POSITIVE_INFINITY || !onScreen }, toCome: () => toCome as never[] };
+      const env = createEnvironmentRenderer(nodeRenderer(), new THREE.Scene(), { loadTexture: async (id) => textures[id] ?? null, ahead });
+      const camera = new THREE.PerspectiveCamera();
+      const draw = (post?: object): void => {
+        if (post !== undefined) env.set({ quality: 'high', post });
+        env.render(camera);
+        onScreen = true;
+      };
+      return { env, draw, leave: () => void (onScreen = false) };
+    };
+
+    it('is drawn by the stack there is once that had them; with nothing on the screen a stack holds what is drawn', () => {
+      const { env, draw, leave } = playing();
+      draw({ antialias: 'fxaa' });
+      expect(built[0]!.plan).toMatchObject({ bloom: null, dof: null, grading: null });
+      draw({ antialias: 'fxaa', bloom, grading: { contrast: 0.1 } });
+      expect(built).toHaveLength(2);
+      draw({ antialias: 'fxaa' });
+      expect(built[1]!.params.at(-1)).toMatchObject({ bloom: null, dof: null, grading: null });
+      draw({ antialias: 'fxaa', bloom: { ...bloom, strength: 0.9 } });
+      expect(built[1]!.params.at(-1)).toMatchObject({ bloom: { strength: 0.9 }, grading: null });
+      // One more than it had: another stack, with all of them.
+      draw({ antialias: 'fxaa', dof });
+      expect(built).toHaveLength(3);
+      expect(built[2]!.plan).toMatchObject({ bloom: { radius: 0.4 }, dof: { focus: 12 }, grading: { contrast: 0 } });
+      expect(built[2]!.params.at(-1)).toMatchObject({ bloom: null, dof: { focus: 12 }, grading: null });
+      leave();
+      draw({ antialias: 'fxaa', bloom });
+      expect(built).toHaveLength(4);
+      expect(built[3]!.plan).toMatchObject({ bloom: { strength: 0.4 }, dof: null, grading: null });
+      env.dispose();
+    });
+
+    it('is drawn by the stack there is from the first time where the game may go to it as it stands', () => {
+      const { env, draw } = playing([{ post: { bloom } }, {}, { post: { dof, vignette: { enabled: true } } }]);
+      draw({ antialias: 'fxaa' });
+      expect(built[0]!.params.at(-1)).toMatchObject({ bloom: null, dof: null, grading: null });
+      draw({ antialias: 'fxaa', bloom });
+      draw({ antialias: 'fxaa', dof, vignette: { enabled: true, darkness: 0.3 } });
+      expect(built).toHaveLength(1);
+      expect(built[0]!.params.at(-1)).toMatchObject({ bloom: null, dof: { focus: 12 }, grading: { vignette: 0.3 } });
+      env.dispose();
+    });
+
+    it('puts its numbers and its colour table into the stack there is; the table there stays until the next is read', async () => {
+      const [a, b] = [new THREE.Texture(), new THREE.Texture()];
+      const { env, draw } = playing([], { a, b });
+      const settle = (): Promise<void> => new Promise((r) => setTimeout(r));
+      const look = (lut: string | undefined, radius: number, focus: number): object => ({ grading: { contrast: 0.1, ...(lut !== undefined ? { lut } : {}) }, ssao: { enabled: true, radius }, dof: { ...dof, focus } });
+      draw(look('a', 0.5, 12));
+      expect(built[0]!.luts).toEqual([]);
+      await settle();
+      expect(built[0]!.luts.map((t) => t?.source)).toEqual([a.source]);
+      draw(look('b', 0.9, 30));
+      expect(built[0]!.luts).toHaveLength(1);
+      expect(built[0]!.params.at(-1)).toMatchObject({ ao: { radius: 0.9 }, dof: { focus: 30 } });
+      await settle();
+      expect(built[0]!.luts.map((t) => t?.source)).toEqual([a.source, b.source]);
+      // None, and one that cannot be read: no table.
+      draw(look(undefined, 0.9, 30));
+      draw(look('gone', 0.9, 30));
+      await settle();
+      expect(built[0]!.luts.slice(2)).toEqual([null, null]);
+      expect(built).toHaveLength(1);
+      env.dispose();
+    });
+
+    it('fog volumes that leave with their scene and come with another are drawn by the stack there is', () => {
+      const { env, draw } = playing();
+      const mist = [{ center: [0, 0, 0] as const, size: [2, 2, 2] as const, density: 0.5, color: '#ffffff' }];
+      draw({ antialias: 'fxaa', bloom });
+      env.setFogVolumes(mist);
+      draw();
+      expect(built).toHaveLength(2);
+      env.setFogVolumes([]);
+      draw();
+      expect(built[1]!.updates.at(-1)).toEqual([]);
+      env.setFogVolumes(mist);
+      draw();
+      expect(built).toHaveLength(2);
+      env.dispose();
+    });
   });
 });

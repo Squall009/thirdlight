@@ -656,22 +656,23 @@ page in the same commit.
   by one compare in the shadow atlas at the point (bias only), no cookie, no room test, a light whose mask leaves out
   layer 1 none; an unshadowed lamp lights fog through walls, as surfaces. Read every `lampStride`-th step (the tier's
   fog row: 4 at low, 1 at medium and high; 0 none): the read steps' weighed mean stands for the ray, the same steps for
-  every pixel of a frame (a pixel's own would keep its thread group reading at every step), moved by the frame. The programs
-  key on the clusters' `shadows` and `areas` flags alone and never bind the light tables. The far fog and the fog
+  every pixel of a frame (a pixel's own would keep its thread group reading at every step), moved by the frame. A draw's
+  program keys on the clusters' `shadows` and `areas` flags alone, a post pass's (the march, the fog volumes) on whether
+  there are lamps: it reads all that lamps may be, so it is not built again for one. None binds the light tables. The far fog and the fog
   volumes read the sun and ambient once a pixel (the far fog an optical metre in, the fog volumes at the middle of the
   ray's fog weighed by each volume's share) and gather the same lamps along the ray, each point by its share of what
   the eye sees (`fogStepShare`): the far fog at its 8 density steps, a fog volume at the tier's `volumeLampPoints`
   (4 at low, 8 at medium and high) along each box's span, moved per pixel and frame (`fogPixelJitter`, the march's);
-  one read a pixel drew a lamp-lit box's faces (D1250). The volumes' stack is built again when those two flags or the
-  tier's points change (`fog-volume-ray.ts`). A ray crossing two gases
+  one read a pixel drew a lamp-lit box's faces (D1250). The volumes' stack is built again when the first lamps come or
+  the tier's points change (`fog-volume-ray.ts`). A ray crossing two gases
   takes their weighed mean colour, lit share and glow. **Resolution**: drawn into its own target at the tier's `marchScale` (0.5 / 0.5 / 1) of
   the scene pass's size (half float: the colour premultiplied, what is let through), then laid over the picture by a
   four-texel upsample weighed by how near each texel's depth is to the pixel's. The look's numbers per window slot
   (colour, extinction a metre, lit, glow, noise size) are uniform arrays set each frame from the surface's material
   table (`VoxelSurface.tableEntry`: `gas`, `gasLight` with the noise size in its third value), so a record's change
   reaches the fog with no part read again. **Cost and absence**: the stage is in the stack only while a view's window
-  holds gas (`FogMarch.included`; the stack is built again when gas arrives or leaves and when the tier's fog row or
-  what its light reads changes): a world without gas builds no program. GPU pass category `fog` (`voxel fog march`:
+  holds gas (`FogMarch.included`; the stack is built again when gas arrives or leaves the world and when the tier's fog row
+  or, with gas in view, the kinds of light it reads change): a world without gas builds no program. GPU pass category `fog` (`voxel fog march`:
   its hide skips the stage's body). Texture units (`voxel-texture-units.test.ts`): the march 0 / 6 at medium and
   high (window, depth, shade lines, the volume's pool and index, the lamps' shadow atlas) and two storage buffers (the
   sun field's cover, the light lists), 0 / 4 at low (no volume) with the same two buffers; its composite 0 / 3. **Order**: over
@@ -1309,7 +1310,11 @@ and digest with the catalog's row, and reads a file itself only when that worker
 occlusion pools hold copies and places apart (`pool-places.ts`), and a pool that grows is copied on the GPU, not sent
 again (`storage-growth.ts`). A streamed texture array changes levels the same way (`texture-array-stage.ts`): the larger array is
 filled beside the drawn one over frames, then exchanged for it, and only its mip tail stays on the CPU. Fog's march and the underwater view are built into the post stack while their gas or liquid
-is in the world and rest, drawing nothing, until a view is in it. A precompile draws no shadow pass, so held draws' shadow programs (a
+is in the world and rest, drawing nothing, until a view is in it. The stack (`environment-post.ts`) is built for what it
+holds, never for a number or a colour table: bloom, the grading, the depth of field and the fog volumes rest in it too,
+those of the project's look, the presets and the loaded scenes' looks from the first picture, others from when a look or a
+scene first had them until nothing is on the screen. A stack that goes is freed once the one in its place has drawn, so
+passes of the same code share their programs. A precompile draws no shadow pass, so held draws' shadow programs (a
 world's shadow stand-ins; an arriving instance set's casting draws, one a shadow key: `shadowKeyOf`) are built by a real
 pass of the key light's two shadow maps, and of the lamps' atlas where a light has tiles in it, over them alone into a
 one-texel stand-in of each target (`CachedShadowNode.warmCasters`, `AdapterShadowAtlas.warmCasters`; a pipeline is made

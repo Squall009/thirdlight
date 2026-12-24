@@ -18,8 +18,9 @@
  *   unit), no room test (a point of fog is in no room).
  * - **Layers.** Fog is in light layer 1: a lamp whose mask leaves it out lights no fog.
  *
- * A program's shape follows the clusters' `shadows` and `areas` flags alone (the atlas's compares, the area branch);
- * it never binds the light tables. {@link fogLampsOf} is the CPU twin of the read, over a pack's words.
+ * A program's shape follows the clusters' `shadows` and `areas` flags alone (the atlas's compares, the area branch), a
+ * post pass's not even those: it is not built again when lamps come, so it reads whatever they may be. No program
+ * binds the light tables. {@link fogLampsOf} is the CPU twin of the read, over a pack's words.
  */
 import { distanceAttenuation, smoothstep } from '@thirdlight/shared';
 import * as TSLTyped from 'three/tsl';
@@ -51,11 +52,12 @@ const fogLampSeq = new WeakMap<object, number>();
 
 /**
  * The local lights' irradiance (vec3) at world point `p`, read through `t` (the lists `light` keeps) in a program
- * built by `builder`: summed over the cell's list as fog takes them.
+ * built by `builder`: summed over the cell's list as fog takes them. `any`: whatever lamps come later too, not only
+ * those the lights hold now.
  */
-export function fogLampsNode(builder: N, light: ClusteredLights, t: ClusterNodes, p: N): N {
-  const shadows = light.shadows;
-  const areas = light.areas;
+export function fogLampsNode(builder: N, light: ClusteredLights, t: ClusterNodes, p: N, any = false): N {
+  const shadows = any || light.shadows;
+  const areas = any || light.areas;
   const keyed = builder !== null && typeof builder === 'object';
   const n = keyed ? (fogLampSeq.get(builder) ?? 0) : 0;
   if (keyed) fogLampSeq.set(builder, n + 1);
