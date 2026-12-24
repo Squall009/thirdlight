@@ -53,6 +53,8 @@ function reflectionsWanted(renderer: WebGPURenderer, level: QualityLevelConfig):
 
 /** Whether a stack drawn with `o` has the upscale stage (below scale 1, or under dynamic resolution). */
 const upscaled = (o: RenderOptions): boolean => o.scale < 1 || o.dynamic;
+/** The largest scale a stack drawn with `o` steps to. */
+const mostOf = (o: RenderOptions): number => Math.max(o.scale, o.most ?? o.scale);
 
 let taauUrl: TaauFlag | undefined;
 /** `?taau=0` (the look's own FXAA or SMAA in its place) or `?taau=motion` (the motion vectors shown). */
@@ -281,7 +283,7 @@ export class EnvironmentPost {
   setRender(next: Partial<RenderOptions>): void {
     const was = this.render;
     this.render = { ...was, ...next };
-    if (this.render.scale !== was.scale) this.stack?.setScale(this.render.scale);
+    if (this.render.scale !== was.scale || mostOf(this.render) !== mostOf(was)) this.stack?.setScale(this.render.scale, mostOf(this.render));
   }
 
   /** Whether a frame goes through a stack for its scale, or may come to. */
@@ -462,7 +464,7 @@ export class EnvironmentPost {
       displayBackground,
       // The post stack renders without MSAA (as the archived EffectComposer did); a plain frame keeps the renderer's.
       samples: isPost || noMsaa ? 0 : renderer.samples,
-      upscale: upscaling ? { filter: render.upscale, scale: render.scale } : null,
+      upscale: upscaling ? { filter: render.upscale, scale: render.scale, most: mostOf(render) } : null,
       scenePasses,
       pyramidView,
     };

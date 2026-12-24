@@ -30,6 +30,7 @@ import * as TSLTyped from 'three/tsl';
 import type { N } from './effects-tsl';
 import { releaseStorage } from './dispose';
 import { drawIntoOwnTarget } from './own-target-draw';
+import { drawInPart, partTexture, type PictureRooms, type ScenePicture, type TargetRoom } from './picture-part';
 import { HISTORY_DEPTH_TOLERANCE } from './screen-history';
 import {
   REFLECTION_HISTORY_BLEND,
@@ -247,8 +248,9 @@ type Renderer = THREE.WebGPURenderer & { backend: { get(o: unknown): { buffer?: 
 /**
  * Light of `traced` over `level`, drawn from `scenePass` (MRT `normal`: view normal and roughness) into `light`;
  * `scene` may hold the tracer. `writesRow`: the history's row is the reflections' own (no occlusion stage draws it).
+ * `rooms`: the sizes its textures are made at (null: the trace's own, made again when it changes).
  */
-export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: N, scene: THREE.Scene, light: ReflectionsLight, level: ReflectionLevel, traced: boolean, packedNormal: boolean, motion: N | null, writesRow: boolean): ReflectionsStage {
+export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: ScenePicture, scene: THREE.Scene, light: ReflectionsLight, level: ReflectionLevel, traced: boolean, packedNormal: boolean, motion: N | null, writesRow: boolean, rooms: PictureRooms | null = null): ReflectionsStage {
   const depth: N = scenePass.getTextureNode('depth');
   const normalTex: N = scenePass.getTextureNode('normal');
   // The view normal (and roughness in w) at `at`: as written, or packed into 8 bits a channel (`reflectionNormal`).
@@ -275,10 +277,14 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: N, s
   const tracedNow = uniform(0);
   // A new frame's share: while the rays hold still a new frame repeats the last, so the history only smooths a change.
   const blend = uniform(REFLECTION_HISTORY_BLEND);
+  /** This frame's trace, and what its textures are made for. */
+  const picture: TargetRoom = { width: 1, height: 1 };
+  const room = rooms?.at(REFLECTION_RESOLUTION_SCALE) ?? picture;
   const traceTarget = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   // The resolve and the view depth beside it (copied into the light's depth: the next frame's reads test it).
   const resolveTarget = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, count: 2 });
-  const traceTex: N = texture(traceTarget.texture);
+  const traceTex: N = partTexture(traceTarget.texture, drawInPart(traceTarget, room));
+  drawInPart(resolveTarget, room);
   const viewZAt = (at: N): N => perspectiveDepthToViewZ(depth.sample(at).x, near, far);
   const toUv = (c: N): N => {
     const ndc = c.xy.div(c.w);
@@ -406,6 +412,7 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: N, s
   // Where the resolve's two outputs go in the history: the reflection's layer, and the row (layer 0).
   const reflectionLayerAt = new THREE.Vector3(0, 0, REFLECTION_LAYER);
   const rowLayerAt = new THREE.Vector3(0, 0, 0);
+  const copied = new THREE.Box2(new THREE.Vector2(0, 0), new THREE.Vector2());
   const lastView = new THREE.Matrix4();
   const lastViewProjection = new THREE.Matrix4();
   const buf = new THREE.Vector2();
@@ -428,9 +435,8 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: N, s
 
     updateBefore(frame: { renderer: Renderer; camera?: THREE.Camera }): void {
       const r = frame.renderer;
-      const w = light.historyTarget.width;
-      const h = light.historyTarget.height;
-      if (!light.initialized || w < 2 || h < 2) return;
+      const { width: w, height: h } = picture;
+      if (w < 2 || h < 2) return;
       const cam = camera;
       proj.value.copy(cam.projectionMatrix);
       invProj.value.copy(cam.projectionMatrixInverse);
@@ -496,10 +502,12 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: N, s
         tracedNow.value = held && tracer !== null ? 1 : 0;
         quad.material = resolveMat!;
         drawIntoOwnTarget(r, resolveTarget, () => quad.render(r));
-        r.copyTextureToTexture(resolveTarget.textures[0]!, light.historyTarget.texture, null, reflectionLayerAt);
-        r.copyTextureToTexture(resolveTarget.textures[1]!, light.depthTarget.texture);
+        copied.max.set(w, h);
+        light.historyTarget.setSize(w, h);
+        r.copyTextureToTexture(resolveTarget.textures[0]!, light.historyTarget.texture, copied, reflectionLayerAt);
+        r.copyTextureToTexture(resolveTarget.textures[1]!, light.depthTarget.texture, copied);
         // The row the lit programs test the reflection's depth in (the occlusion's history pass draws it when it shares the target).
-        if (writesRow) r.copyTextureToTexture(resolveTarget.textures[1]!, light.historyTarget.texture, null, rowLayerAt);
+        if (writesRow) r.copyTextureToTexture(resolveTarget.textures[1]!, light.historyTarget.texture, copied, rowLayerAt);
         drawn = true;
         const last = tracer?.last();
         light.stats = { width: w, height: h, spacing: held ? heldSpacing.value : 0, rays: held ? heldRays : 0, every: interval, traceMs: held ? (last?.ms ?? null) : null };
@@ -518,26 +526,16 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: N, s
     },
     beforeFrame(cam) {
       camera = cam;
-      // The history at this frame's size before the scene pass binds it.
       renderer.getDrawingBufferSize(buf);
-      const w = Math.max(1, Math.floor(buf.x * share));
-      const h = Math.max(1, Math.floor(buf.y * share));
-      // The occlusion's stage may have sized the history already (it shares it): the resolve's depth follows it.
-      if (light.historyTarget.width !== w || light.historyTarget.height !== h || !light.initialized) {
-        light.historyTarget.setSize(w, h);
-        light.shadow.mapSize.set(w, h);
-        // Made as render targets now, before the lit programs bind them (see `buildScreenHistory`).
-        renderer.initRenderTarget(light.historyTarget);
-        light.initialized = true;
-        light.made += 1;
-      }
-      if (light.depthTarget.width !== w || light.depthTarget.height !== h) {
-        light.depthTarget.setSize(w, h);
-        renderer.initRenderTarget(light.depthTarget);
-      }
-      // Made again (here or by the occlusion's stage, which shares it): no frame of the reflection in it yet.
+      picture.width = Math.max(1, Math.floor(buf.x * share));
+      picture.height = Math.max(1, Math.floor(buf.y * share));
+      // The history before the scene pass binds it (the occlusion's stage, which shares it, may have made it already).
+      light.ready(renderer, room);
+      // Made again: no frame of the reflection in it yet, and the resolve's depth follows it.
       if (made !== light.made) {
         made = light.made;
+        light.depthTarget.setSize(room.width, room.height);
+        renderer.initRenderTarget(light.depthTarget);
         drawn = false;
       }
       light.toLastView.value.multiplyMatrices(lastView, cam.matrixWorld);
@@ -546,6 +544,7 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: N, s
     },
     afterFrame(cam) {
       light.active.value = 0;
+      light.keep();
       lastView.copy(cam.matrixWorldInverse);
       lastViewProjection.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     },

@@ -73,6 +73,7 @@ import { fogLight, fogLitNode, gasLitColour, type FogLightTerms } from './fog-li
 import { FogPresence } from './fog-presence';
 import { gpuPassHides } from './gpu-pass-hides';
 import type { InteractionField } from './interaction-field';
+import { drawInPart, partTexture, type PictureRooms } from './picture-part';
 
 const TSL: N = TSLTyped;
 const { Break, Fn, If, Loop, clamp, float, floor, getViewPosition, int, interleavedGradientNoise, ivec3, length, max, min, mix, mod, mx_noise_float, round, rtt, screenCoordinate, select, texture3D, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL;
@@ -408,11 +409,13 @@ export interface FogMarchInput {
   readonly lights: () => readonly THREE.Object3D[];
   /** The scene pass's render scale now. */
   readonly scale: number;
+  /** The sizes textures drawn at a share of the scene pass's are made at (absent or null: the picture's own, made again when it changes). */
+  readonly rooms?: PictureRooms | null;
   /** Whether the stack resolves frames over time (the start offset changes every frame). */
   readonly temporal: boolean;
 }
 
-/** The stage's nodes as built: the composite over the picture, and the march's own target (its program is the target's quad's). */
+/** The stage's nodes as built: the composite over the picture, and the node that draws the march into its own target (its program is that quad's). */
 export interface FogMarchBuilt {
   readonly node: N;
   readonly target: N;
@@ -662,6 +665,8 @@ export class FogMarch {
     const eye = cameraWorld.mul(vec4(0, 0, 0, 1)).xyz;
     const march = fogLitNode(eye, input.lights, 'vec4', (terms) => this.marchNode(terms, input, t, presence));
     const target: N = rtt(march, null, null, { type: THREE.HalfFloatType, resolutionScale: input.scale * t.marchScale });
+    const drawnInto = target.renderTarget as THREE.RenderTarget;
+    const marched: N = input.rooms != null ? partTexture(drawnInto.texture, drawInPart(drawnInto, input.rooms.at(t.marchScale)), target) : target;
     this.targets.add(target);
     this.idleFrames = 0;
     const u = this.u;
@@ -673,7 +678,7 @@ export class FogMarch {
         const coord = uv();
         const viewZ = (c: N): N => getViewPosition(c, depth.sample(c).x, invProjection).z;
         const z = viewZ(coord).negate().toVar();
-        const lowSize = vec2(target.size(int(0)));
+        const lowSize = vec2(marched.size(int(0)));
         const p = coord.mul(lowSize).sub(0.5);
         const i = floor(p);
         const f = p.sub(i);
@@ -689,7 +694,7 @@ export class FogMarch {
           const bil = (cx === 1 ? f.x : f.x.oneMinus()).mul(cy === 1 ? f.y : f.y.oneMinus());
           const off = viewZ(at).negate().sub(z).abs().div(max(z, 1e-3));
           const k = bil.div(off.mul(UPSAMPLE_DEPTH_SHARPNESS).add(1)).add(1e-5);
-          sum.addAssign(target.sample(at).mul(k));
+          sum.addAssign(marched.sample(at).mul(k));
           weight.addAssign(k);
         }
         const fog = sum.div(weight);

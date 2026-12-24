@@ -11,12 +11,18 @@
  * The upscale is the last step, as in Unity URP's final pass.
  *
  * The scale changes in place (dynamic resolution): every target follows it
- * at its next frame, no node is rebuilt and no program compiled. At scale 1
- * the FSR passes are skipped and the scaled picture is put out as it is.
+ * at its next frame, no node is rebuilt and no program compiled. Under
+ * dynamic resolution the textures stay too, the picture taking part of them
+ * (`picture-part.ts`), but for what three's display nodes size by the
+ * texture they read (SMAA, FXAA, FSR 1): that is made again at a step. At
+ * scale 1 the FSR passes are skipped and the scaled picture is put out as it
+ * is.
  */
 import * as THREE from 'three';
 import { rtt, select, uniform } from 'three/tsl';
 import { fsr1 } from 'three/examples/jsm/tsl/display/FSR1Node.js';
+
+import { drawInPart, partTexture, type TargetRoom } from './picture-part';
 
 /** TSL nodes are loosely typed here (three's node typings are generic-heavy). */
 type N = any;
@@ -38,16 +44,23 @@ export function upscaleFilterFromUrl(search: string): UpscaleFilter {
 /** A node drawn into a target at the scale (its own pass), as a texture node later passes sample. */
 export interface ScaledTexture {
   readonly node: N;
+  /** The node that draws it, each frame its `updateBefore` runs. */
+  readonly drawn: N;
+  readonly target: THREE.RenderTarget;
   setScale(scale: number): void;
   dispose(): void;
 }
 
-export function scaledTexture(color: N, scale: number): ScaledTexture {
-  const node: N = rtt(color, null, null, { type: THREE.HalfFloatType, resolutionScale: scale });
+/** `color` at `scale` of the screen; `room`: what its texture is made for (null: the picture's own size, made again when that changes). */
+export function scaledTexture(color: N, scale: number, room: Readonly<TargetRoom> | null = null): ScaledTexture {
+  const drawn: N = rtt(color, null, null, { type: THREE.HalfFloatType, resolutionScale: scale });
+  const target = drawn.renderTarget as THREE.RenderTarget;
   return {
-    node,
-    setScale: (s) => node.setResolutionScale(s),
-    dispose: () => node.dispose(),
+    node: room === null ? drawn : partTexture(target.texture, drawInPart(target, room), drawn),
+    drawn,
+    target,
+    setScale: (s) => drawn.setResolutionScale(s),
+    dispose: () => drawn.dispose(),
   };
 }
 

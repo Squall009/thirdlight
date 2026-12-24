@@ -28,7 +28,7 @@
 
 /** The decision window: long enough to average a resolve's frames, short enough to react within half a second. */
 export const DRS_WINDOW_MS = 250;
-/** Scales are multiples of this (a target resize per step, never per frame). */
+/** Scales are multiples of this, and the ends of the range (a step per decision, never per frame). */
 export const DRS_STEP = 0.05;
 /** A window is over budget past this share of it (the rest is headroom for spikes). */
 export const DRS_OVER = 0.9;
@@ -271,7 +271,8 @@ export class DynamicResolution {
       }
       this.slow = 0;
       if (this.scale >= this.max) return;
-      const up = Math.min(this.max, this.scale + DRS_MAX_UP, floorStep(this.scale * Math.sqrt((budget * upTarget(budget)) / load)));
+      const fits = this.scale * Math.sqrt((budget * upTarget(budget)) / load);
+      const up = Math.min(this.scale + DRS_MAX_UP, fits >= this.max ? this.max : floorStep(fits));
       if (up <= this.scale + 1e-6) {
         this.fast = 0;
         return;
@@ -341,7 +342,8 @@ export class DynamicResolution {
   }
 
   private up(now: number, to: number): void {
-    const next = Math.min(this.max, quantize(to));
+    // The most need not be a multiple of the step (two thirds of the screen is not): it is reached all the same.
+    const next = to >= this.max ? this.max : quantize(to);
     this.fast = 0;
     if (next <= this.scale) return;
     this.scale = next;

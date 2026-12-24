@@ -245,7 +245,10 @@ player may change:
   them (in 4 of the last 16 windows) count as a GPU at its limit whatever the
   timestamps add up to, until half a minute has passed without one
   (`unseenMs`: what was added). When frames are to come faster again the scale
-  that fits the shorter time is taken at once.
+  that fits the shorter time is taken at once. On WebGPU a step costs no more
+  than any frame: the pictures' textures keep the size of the highest scale and
+  a smaller picture uses a part of them (so GPU memory does not shrink with the
+  scale); SMAA, FXAA and FSR 1 still make theirs again.
 
 A player's setting: a field of the save schema's settings document bound to
 the engine with `engine: 'ambientOcclusion'` (an enum of `off`, `ssao`,

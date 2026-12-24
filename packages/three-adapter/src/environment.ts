@@ -231,6 +231,8 @@ export interface RenderOptions {
   readonly ao: 'off' | 'ssao' | 'gtao';
   readonly scale: number;
   readonly dynamic: boolean;
+  /** The largest scale the stack is drawn at while its scale steps (absent: `scale`): its textures are made for that one and stay. */
+  readonly most?: number;
   readonly upscale: UpscaleFilter;
   /**
    * The view draws frame after frame (Play, an export), so the temporal

@@ -43,8 +43,8 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
+import { partTexture } from './picture-part';
 import { historyRow, ScreenHistoryLight, takesScreenHistory, HISTORY_DEPTH_SLACK_M, HISTORY_DEPTH_TOLERANCE } from './screen-history';
-import { untransformedTexture } from './texel-texture-node';
 
 const TSL: N = TSLTyped;
 const { If, abs, float, Fn, int, mix, positionView, roughness, select, smoothstep, vec2, vec4 } = TSL;
@@ -169,7 +169,8 @@ export interface ReflectionStats {
 export class ReflectionsLight extends ScreenHistoryLight {
   readonly isReflections = true;
   readonly depthTarget = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
-  readonly depth: N = untransformedTexture(this.depthTarget.texture);
+  /** Read where the history is: the last frame's picture in both. */
+  readonly depth: N = partTexture(this.depthTarget.texture, this.part);
   stats: ReflectionStats = { width: 0, height: 0, spacing: 0, rays: 0, every: 1, traceMs: null };
 
   constructor() {

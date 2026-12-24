@@ -195,7 +195,7 @@ export function createRenderControl(opts: RenderControlOptions = {}): RenderCont
       applied = env;
       dirty = false;
       // The editor's Scene view draws on demand: no temporal upscale there (it needs frame after frame).
-      env.setRender({ ao, scale: scaleNow(), dynamic, upscale, temporal: opts.fixedScale !== true });
+      env.setRender({ ao, scale: scaleNow(), most: renderScale, dynamic, upscale, temporal: opts.fixedScale !== true });
     },
     occlusionCulling: () => resolved().occlusionCulling ?? OCCLUSION_CULLING_DEFAULT,
     frameDrawn(env, now, cpuMs, gpu) {

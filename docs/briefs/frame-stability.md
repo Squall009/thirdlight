@@ -15,7 +15,7 @@ graphics. **No frame time on real hardware is claimed here.**
 | 6 | Sky light is rebuilt in one frame | open |
 | 7 | Page work is limited per job, not per frame (D1910) | fixed |
 | 8 | Big stores are copied whole when they grow | open |
-| 9 | A step of dynamic resolution is itself a hitch | open |
+| 9 | A step of dynamic resolution is itself a hitch (D1911) | fixed |
 | 10 | High's fog does twelve times medium's work | open |
 
 ## To measure on hardware
@@ -34,6 +34,9 @@ graphics. **No frame time on real hardware is claimed here.**
 - **7, what arrives beside the drawing** (all tiers; 60, 120 and 144 Hz): walk fast into land and props not seen
   yet, and across a zone border. The page's own time a frame (Profiler, page lane), late frames, the time the page's
   slices share (Budget), how long the last of a zone takes to come, and whether holes in the land are seen.
+- **9, steps of the render scale** (all tiers): `?slowFrames=5`, then on, in a view with many objects, water and
+  far terrain. The frame at a step against its neighbours (page and GPU), GPU memory (it holds the largest scale's
+  textures throughout), and whether a step is seen.
 - **5, the sun's shadows** (medium, high): stand still while a 20-minute day runs, then a 2-minute one. GPU `shadows`,
   late frames, and whether the shadows' steps show (0.25° at medium, 0.1° at high).
 - **4, the frame rate** (medium, high; 60, 120 and 144 Hz): stand where the GPU is just over a refresh. The pacing's

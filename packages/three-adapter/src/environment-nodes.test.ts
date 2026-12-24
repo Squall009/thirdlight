@@ -16,7 +16,7 @@ import { VoxelIndoorLight } from './voxel-indoor-light';
 
 /** Each PMREM scene bake — into a new target or the one given. */
 const pmremBakes: ('new' | 'reused')[] = [];
-const built: { plan: PostPlan; updates: FogVolumeBox[][]; renders: number; plainRenders: number; meterAsks: number; disposed: boolean; luts: (THREE.Texture | null)[]; params: PostNumbers[]; scales: number[] }[] = [];
+const built: { plan: PostPlan; updates: FogVolumeBox[][]; renders: number; plainRenders: number; meterAsks: number; disposed: boolean; luts: (THREE.Texture | null)[]; params: PostNumbers[]; scales: number[]; most: (number | undefined)[] }[] = [];
 const pipelineEvents: string[] = [];
 
 vi.mock('three/webgpu', async (importOriginal) => {
@@ -43,7 +43,7 @@ vi.mock('./environment-nodes', async (importOriginal) => {
     buildPostPipeline: (_renderer: unknown, _scene: unknown, _camera: unknown, plan: PostPlan) => {
       const idx = built.length;
       pipelineEvents.push(`build:${idx}`);
-      const rec = { plan, updates: [] as FogVolumeBox[][], renders: 0, plainRenders: 0, meterAsks: 0, disposed: false, luts: [] as (THREE.Texture | null)[], params: [] as PostNumbers[], scales: [] as number[] };
+      const rec = { plan, updates: [] as FogVolumeBox[][], renders: 0, plainRenders: 0, meterAsks: 0, disposed: false, luts: [] as (THREE.Texture | null)[], params: [] as PostNumbers[], scales: [] as number[], most: [] as (number | undefined)[] };
       built.push(rec);
       const passes = ['render', ...(plan.ao ? [plan.ao.kind] : []), ...(plan.fogMarch ? ['fogMarch'] : []), ...(plan.fogVolumes ? ['fogVolumes'] : []), ...(plan.dof ? ['dof'] : []), ...(plan.bloom ? ['bloom'] : []), 'output', ...(plan.grading ? ['grading'] : []), ...(plan.aa !== 'none' ? [plan.aa] : []), ...(plan.upscale ? [plan.upscale.filter] : [])];
       return {
@@ -51,7 +51,10 @@ vi.mock('./environment-nodes', async (importOriginal) => {
         update: (_c: unknown, v: FogVolumeBox[]) => rec.updates.push(v),
         setLut: (t: THREE.Texture | null) => rec.luts.push(t),
         setSize: () => undefined,
-        setScale: (s: number) => rec.scales.push(s),
+        setScale: (s: number, most?: number) => {
+          rec.scales.push(s);
+          rec.most.push(most);
+        },
         internalSize: () => null,
         temporalHolding: () => (plan.aa === 'taau' ? false : null),
         setTemporalHold: () => undefined,
@@ -240,7 +243,7 @@ describe('environment renderer on WebGPURenderer', () => {
     // A render scale below 1 draws through a stack that upscales (no effects: not counted as post).
     env.setRender({ scale: 0.75 });
     env.render(camera);
-    expect(built.at(-1)!.plan.upscale).toEqual({ filter: 'fsr1', scale: 0.75 });
+    expect(built.at(-1)!.plan.upscale).toEqual({ filter: 'fsr1', scale: 0.75, most: 0.75 });
     expect(env.diagnostics()).toMatchObject({ post: false, render: { scale: 0.75, upscale: 'fsr1' } });
     // Another scale below 1 without dynamic resolution moves the built stack too (the key holds only "below 1").
     const built1 = built.length;
@@ -255,6 +258,11 @@ describe('environment renderer on WebGPURenderer', () => {
     env.render(camera);
     expect(built).toHaveLength(built1);
     expect(built.at(-1)!.scales).toEqual([0.5, 1, 0.6, 0.9]);
+    // The largest scale it may step to goes with it: the stack's textures are made for that one.
+    env.setRender({ scale: 0.6, most: 0.9 });
+    env.setRender({ scale: 0.7 });
+    expect(built.at(-1)!.scales).toEqual([0.5, 1, 0.6, 0.9, 0.6, 0.7]);
+    expect(built.at(-1)!.most).toEqual([0.5, 1, 0.6, 0.9, 0.9, 0.9]);
     // Dynamic resolution off at scale 1: the stack goes (nothing else needs it).
     env.setRender({ scale: 1, dynamic: false });
     env.render(camera);
@@ -262,7 +270,7 @@ describe('environment renderer on WebGPURenderer', () => {
     expect(env.needsPipeline()).toBe(false);
     env.setRender({ dynamic: true });
     env.render(camera);
-    expect(built.at(-1)!.plan.upscale).toEqual({ filter: 'fsr1', scale: 1 });
+    expect(built.at(-1)!.plan.upscale).toEqual({ filter: 'fsr1', scale: 1, most: 1 });
     expect(env.needsPipeline()).toBe(true);
     env.dispose();
     expect(built[1]!.disposed).toBe(true);

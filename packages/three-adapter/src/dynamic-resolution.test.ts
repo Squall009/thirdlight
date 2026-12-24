@@ -45,6 +45,17 @@ describe('dynamic resolution', () => {
     for (let i = 1; i < light.scales.length; i++) expect(light.scales[i]! - light.scales[i - 1]!).toBeLessThanOrEqual(0.25 + 1e-9);
   });
 
+  it('comes back to a most that is no multiple of the step (two thirds of the screen)', () => {
+    for (const gpu of [pixels(4), null]) {
+      const d = new DynamicResolution(0.5, 0.667);
+      d.stress(2000);
+      const slow = run(d, 0, 2500, gpu);
+      expect(Math.min(...slow.scales)).toBeLessThan(0.65);
+      const light = run(d, slow.now, 20_000, gpu);
+      expect(light.scales.at(-1)).toBe(0.667);
+    }
+  });
+
   it('does not thrash at the edge: an up step that does not hold doubles the wait for the next', () => {
     const d = new DynamicResolution(0.5, 1);
     // A load the pixel model mispredicts: cheap up to 0.8, over budget above (an effect that only fits at lower

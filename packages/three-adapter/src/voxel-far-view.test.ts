@@ -16,6 +16,7 @@ import { CULLED_COPIES_ATTRIBUTE, CULLED_COPIES_KEY, type CulledCopies } from '.
 import { OccludeeRegistry } from './occludees';
 import { COPY_BOX_FLOAT } from './occlusion-instances-rule';
 import { TwoPassFrame } from './occlusion-passes';
+import { drawInPart } from './picture-part';
 import { fragmentWgslOf, glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { FAR_NODE_ATTRIBUTE } from './voxel-far-bricks';
@@ -462,6 +463,38 @@ describe('the far view', () => {
     shade.onBeforeRender(fake as never, scene, cam, shade.geometry, shade.material as THREE.Material, null as never);
     expect(new THREE.Vector3(10, 20, 30).applyMatrix4(m).toArray()).toEqual([10, 20, 30]);
     frameTarget.dispose();
+    v.dispose();
+  });
+
+  it('a frame drawn into part of its textures (a lower render scale) keeps the visibility target\'s texture: only the picture in it is smaller', () => {
+    const v = view(gpuRecorder());
+    v.apply({ added: [brickNode(0)], removed: [] }, undefined);
+    const shade = v.root.children[0] as THREE.Mesh;
+    const scene = new THREE.Scene();
+    scene.add(v.root);
+    const frameTarget = new THREE.RenderTarget(1, 1);
+    drawInPart(frameTarget, { width: 1280, height: 720 });
+    let target: THREE.RenderTarget | null = frameTarget;
+    const into: THREE.RenderTarget[] = [];
+    const fake = {
+      autoClear: false, autoClearColor: true, autoClearDepth: true, autoClearStencil: true,
+      getRenderTarget: () => target, setRenderTarget: (t: THREE.RenderTarget | null) => void (target = t),
+      getMRT: () => null, setMRT: () => undefined, getDrawingBufferSize: (s: THREE.Vector2) => s.set(1280, 720),
+      getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor: () => undefined,
+      render: () => void into.push(target!),
+    };
+    const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 400);
+    let made = 0;
+    for (const [w, h] of [[1280, 720], [853, 480], [640, 360], [1280, 720]] as const) {
+      frameTarget.setSize(w, h);
+      shade.onBeforeRender(fake as never, scene, cam, shade.geometry, shade.material as THREE.Material, null as never);
+      const own = into.at(-1)!;
+      if (into.length === 1) own.addEventListener('dispose', () => (made += 1));
+      expect([own.width, own.height]).toEqual([w, h]);
+      expect(own.texture.image).toMatchObject({ width: 1280, height: 720 });
+      expect(v.visibilityBytes).toBe(1280 * 720 * 20);
+    }
+    expect(made).toBe(0);
     v.dispose();
   });
 
