@@ -127,11 +127,22 @@ describe('spring joints', () => {
       return tip(f).y;
     };
     expect(lift({})).toBeLessThan(0.4);
-    expect(lift({ out: [0, 0, -1] })).toBeGreaterThan(0.6);
+    expect(lift({ out: [[0, 0, -1]] })).toBeGreaterThan(0.6);
     // Standing, with the leg under the strip, it hangs as it did.
-    const f = figure({ from: 'clip', out: [0, 0, -1] });
+    const f = figure({ from: 'clip', out: [[0, 0, -1]] });
     run(f, 2, 60);
     expect(tip(f).y).toBeCloseTo(0.25, 2);
+  });
+
+  it('lie on the ground rather than in it when told which way is out', () => {
+    const sunk = (chain: Record<string, unknown>): number => {
+      const f = figure(chain);
+      f.root.children[0]!.position.y = 0.4;
+      run(f, 2, 60);
+      return tip(f).y;
+    };
+    expect(sunk({})).toBeLessThan(-0.3);
+    expect(sunk({ out: [[0, 0, -1]] })).toBeGreaterThan(-0.02);
   });
 
   it('keep their lengths and their largest angle in a violent move', () => {

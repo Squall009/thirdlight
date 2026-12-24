@@ -89,11 +89,11 @@ export interface SpringChain {
   /** The colliders it is kept out of, by index. */
   readonly colliders: readonly number[];
   /**
-   * Which way is outwards for it, in its parent's frame (a skirt's strip; null: no such side). It then goes round its
+   * Which ways are outwards for it, in its parent's frame (a skirt's strip; none: no such side). It then goes round its
    * colliders rather than only out of them: a joint swings outwards until none lies outside it, so a leg that strides
-   * past a strip between two steps, or that the clip put before it, still ends up under the cloth.
+   * past a strip between two steps, or that the clip put before it, still ends up under the cloth; and until it is not under the ground the model stands on.
    */
-  readonly out: readonly [number, number, number] | null;
+  readonly out: readonly (readonly [number, number, number])[];
 }
 
 export interface SpringSet {
@@ -155,7 +155,10 @@ export function parseSprings(value: unknown): SpringSet | null {
       radius: num(c['radius'], 0, 10, 0),
       limit: num(c['limit'], 0, 180, 60),
       colliders: (Array.isArray(c['colliders']) ? (c['colliders'] as unknown[]) : []).flatMap((k) => (typeof k === 'number' && colliderAt.has(k) ? [colliderAt.get(k)!] : [])),
-      out: vec(c['out']),
+      out: (Array.isArray(c['out']) ? (c['out'] as unknown[]) : []).slice(0, 4).flatMap((v) => {
+        const way = vec(v);
+        return way === null ? [] : [way];
+      }),
     });
   });
   const rings = (Array.isArray(value['rings']) ? (value['rings'] as unknown[]) : []).flatMap((r) => {
@@ -241,6 +244,7 @@ const _u = new THREE.Vector3();
 const _qr = new THREE.Quaternion();
 const _out = new THREE.Vector3();
 const _up = new THREE.Vector3();
+const _m0 = new THREE.Vector3();
 
 /** The springs of one drawn character. */
 export class SpringBones {
@@ -301,7 +305,7 @@ export class SpringBones {
         sinLimit: Math.sin(limit),
         length: new Float64Array(own.length),
         room: new Float64Array(own.length * chain.colliders.length).fill(1),
-        led: new Float64Array(own.length),
+        led: new Float64Array(own.length * chain.out.length),
         phase: i * 2.399,
       });
       at += own.length + 1;
@@ -594,10 +598,10 @@ export class SpringBones {
     }
     if (this.links.length > 0) this.hold();
     for (const b of this.bound) {
-      if (b.chain.out === null || (amounts[b.chain.kind] ?? 1) <= 0) continue;
+      if (b.chain.out.length === 0 || (amounts[b.chain.kind] ?? 1) <= 0) continue;
       for (let k = 0; k < b.bones.length; k += 1) {
         this.right(b, k, (b.at + k + 1) * 3, (b.at + k) * 3);
-        this.around(b, k, (b.at + k + 1) * 3, (b.at + k) * 3, b.chain.out, h);
+        for (let w = 0; w < b.chain.out.length; w += 1) this.around(b, k, (b.at + k + 1) * 3, (b.at + k) * 3, w, h);
       }
     }
   }
@@ -637,9 +641,10 @@ export class SpringBones {
   }
 
   /** A joint swung outwards, in the upright plane through its outward way, until none of its colliders lies outside it. */
-  private around(b: Bound, k: number, i: number, o: number, way: readonly [number, number, number], h: number): void {
+  private around(b: Bound, k: number, i: number, o: number, w: number, h: number): void {
     const { x, cap } = this;
     const c = b.chain;
+    const way = c.out[w]!;
     const len = b.length[k]!;
     const scale = this.root.matrixWorld.getMaxScaleOnAxis();
     _up.set(0, 1, 0).applyQuaternion(_qr);
@@ -653,6 +658,7 @@ export class SpringBones {
     const down = -(dx * _up.x + dy * _up.y + dz * _up.z);
     const angle = Math.atan2(outward, down);
     const beside = AROUND_BESIDE * scale;
+    _m0.setFromMatrixPosition(this.root.matrixWorld);
     let more = 0;
     for (const j of c.colliders) {
       const e = j * 8;
@@ -673,11 +679,14 @@ export class SpringBones {
         more = Math.max(more, (Math.min(AROUND_MOST, Math.atan2(u, v) + Math.asin(Math.min(1, r / far))) - angle) * near);
       }
     }
-    // Led on and let go in a few frames, never at once.
-    const last = b.led[k]!;
-    more = b.led[k] = Math.min(last + AROUND_PACE * h, Math.max(last - AROUND_PACE * h, more));
-    if (more <= 0) return;
     const flat = Math.hypot(outward, down);
+    const high = (x[o]! - _m0.x) * _up.x + (x[o + 1]! - _m0.y) * _up.y + (x[o + 2]! - _m0.z) * _up.z;
+    if (w === 0 && high < flat) more = Math.max(more, Math.acos(Math.max(0, high / flat)) - angle);
+    // Led on and let go in a few frames, never at once.
+    const at = w * b.bones.length + k;
+    const last = b.led[at]!;
+    more = b.led[at] = Math.min(last + AROUND_PACE * h, Math.max(last - AROUND_PACE * h, more));
+    if (more <= 0) return;
     const go = Math.sin(angle + more) * flat - outward, fall = Math.cos(angle + more) * flat - down;
     x[i]! += _out.x * go - _up.x * fall; x[i + 1]! += _out.y * go - _up.y * fall; x[i + 2]! += _out.z * go - _up.z * fall;
   }

@@ -346,9 +346,10 @@ object needs an `animator`; nothing else has to be set.
   `version: 1`, `colliders` (capsules: `bone`, `a`, `b`, `ra`, `rb`),
   `chains` (`kind` hair, cloth or body; `joints` from the top down; `end`;
   `from` rest or clip; `upright`; `stiffness` in swings a second; `damping`;
-  `gravity`; `air`; `radius`; `limit` in degrees; `colliders`; `out`, a skirt's way outwards in
-  its parent's frame: the strip then goes round its colliders, so a striding
-  leg ends up under the cloth) and `rings` (chains side by side that keep
+  `gravity`; `air`; `radius`; `limit` in degrees; `colliders`; `out`, a skirt's ways outwards in
+  its parent's frame, at most four: the strip then goes round its colliders,
+  so a striding leg ends up under the cloth, and stays above the ground the
+  model stands on) and `rings` (chains side by side that keep
   their distance, `closed` for a skirt). A part that does not hold is left
   out and the model still loads.
 
