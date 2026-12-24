@@ -61,6 +61,8 @@ cannot hold 60. Phase 65 waits for this.
 - Baseline, engine 73c9df3a4, 132 laps: median 12.1 ms, mean 13.7, p95 23.4, late 13.2 per 1,000 frames.
 - On main since that baseline (not deployed): the held culling view survives a walk (6a09b3c9e), median -0.47 +- 0.15 ms;
   listings and decal questions are asked only when something changed (83e3e1ab9), whole render frame -0.19 +- 0.13.
+- Also on main, not deployed: an effect waits for passes another play is still building (D1850, e6e7f6be6). **Deploy waits**:
+  on 2026-12-24 12:12 another project had a live play open (see `~/thirdlight/.live-plays.json`); build before restarting.
 - **Before each session look at the test machine's load and temperature with nothing of ours running**: another
   tenant of its computer (not this one: a different machine) can slow it (load 4 when idle; 13.7 to 15.6 ms for old and new builds alike). Wait, or note it.
 - The processor sits at 84 to 85 degrees there; sessions differ by up to 1 ms.
