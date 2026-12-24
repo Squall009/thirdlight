@@ -212,7 +212,8 @@ export {
   type RigPalette,
   type RigSkeleton,
 } from './model-parts';
-export { CHARACTER_PART_KEY, CHARACTER_SPHERE_MARGIN, type CharacterPartsCounters } from './character-parts';
+export { CHARACTER_PART_KEY, type CharacterPartsCounters } from './character-parts';
+export { CHARACTER_SPHERE_MARGIN } from './skinned-spheres';
 export { groupBindOf, noteGroupBind, paletteMatricesLimit, SKIN_POOL_KEY, SkinPalettes, type SkinPaletteCounts } from './skin-palettes';
 export { paletteMatrix, SKIN_DRAW_KEY, skinnedFromPool, type SkinDraw, type SkinPaletteNodes } from './skin-draw';
 export { PartWritesSync, partsOnlyChange, type PartWritesLike, type PartWritesTarget } from './part-writes';

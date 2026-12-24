@@ -39,6 +39,7 @@ import { imageDimensions, loadMeshSimplifier, type ImportJobPort } from '@thirdl
 import { MESH_LOD_RATIOS_DEFAULT, extractTexturesEverywhere } from '@thirdlight/project-model/limits';
 
 import { readGlbImages, stripGlbImages, type GlbImage } from './glb-images';
+import { followImages, graphBindings, type GraphBinding } from './glb-graph-materials';
 import { makeFoliageMaterials } from './glb-import-settings';
 import { generateGlbLods, type GlbLodReport } from './glb-lods';
 import { KTX2_ENCODER, type Ktx2Mode, type TextureEncoder } from './texture-encode';
@@ -163,6 +164,21 @@ function texturesByFile(assets: readonly TextureRecordLike[]): Map<string, { ass
     else if (c === undefined && v.sourcePath !== undefined) out.set(`${v.sourceDigest}|plain`, { assetId: a.assetId, path: v.sourcePath });
   }
   return out;
+}
+
+/** The import settings in the file of a model published for the first time (null: none, or not such a publish). */
+function fileSettings(
+  service: WorkspaceService,
+  readModelFile: (projectId: string, path: string, digest: string) => Uint8Array | null,
+  projectId: string,
+  args: Record<string, unknown>,
+): { settings: GlbImportSettings; graphs: GraphBinding[] } | null {
+  if (args['mode'] !== 'create' || (args['kind'] ?? 'model') !== 'model' || args['convertedFrom'] !== undefined) return null;
+  const digest = args['sourceDigest'];
+  if (typeof digest !== 'string') return null;
+  const glb = typeof args['sourcePath'] === 'string' ? readModelFile(projectId, args['sourcePath'], digest) : service.readHeldBytes(projectId, digest);
+  const settings = glb === null ? null : readGlbImportSettings(glb);
+  return settings === null ? null : { settings, graphs: graphBindings(glb!, settings) };
 }
 
 export function createTextureExtraction(deps: TextureExtractionDeps) {
@@ -439,7 +455,7 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
    * extracted images (its `textures` come with the commit). Null: not a
    * model publish to extract (the command runs as sent).
    */
-  async function preparePublish(projectId: string, args: Record<string, unknown>): Promise<{ ok: true; plan: ExtractionPlan | null; args: Record<string, unknown> } | { ok: false; code: string; message: string } | null> {
+  async function preparePublish(projectId: string, args: Record<string, unknown>): Promise<{ ok: true; plan: ExtractionPlan | null; args: Record<string, unknown>; graphs?: GraphBinding[] } | { ok: false; code: string; message: string } | null> {
     const assetId = args['assetId'];
     if (typeof assetId !== 'string' || args['textures'] !== undefined) return null;
     const captured = service.readCapturedV3(projectId);
@@ -482,9 +498,11 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
     const setting = on ? { extractTextures: true } : {};
     if (p.model === null) return { ok: true, plan: p, args: { ...sent, ...setting } };
     const { sourcePath: _path, ...rest } = sent;
+    const own = create ? null : readGlbImportSettings(glb);
     return {
       ok: true,
       plan: p,
+      ...(own !== null ? { graphs: graphBindings(glb, own) } : {}),
       args: { ...rest, sourceDigest: p.model.sourceDigest, sourceByteLength: p.model.sourceByteLength, importRecipe: p.model.importRecipe, metrics: p.model.metrics, ...(p.model.skin !== undefined ? { skin: p.model.skin } : {}), convertedFrom: p.model.convertedFrom, ...setting },
     };
   }
@@ -508,6 +526,10 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
     if (p === null || p.model === null) return { ok: true, args: prep.args, report: p?.report ?? null };
     const committed = commit(projectId, p, run);
     if (!committed.ok) return committed;
+    if (prep.graphs !== undefined) {
+      const followed = followImages(service, projectId, String(args['assetId']), prep.graphs, committed.textures, (op, a) => run(op, a));
+      if (followed?.ok === false) return followed;
+    }
     return { ok: true, args: { ...prep.args, ...(Object.keys(committed.textures).length > 0 ? { textures: committed.textures } : {}) }, report: p.report };
   }
 
@@ -523,19 +545,21 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
     projectId: string,
     envelope: Record<string, unknown>,
     run: (request: Record<string, unknown>) => ExtractionCommandResult,
-  ): Promise<{ ok: true; report: TextureExtractionReport | null } | { ok: false; code: string; message: string } | null> {
+  ): Promise<{ ok: true; report: TextureExtractionReport | null; graphs?: GraphBinding[] } | { ok: false; code: string; message: string } | null> {
     const args = envelope['args'];
     const requestId = envelope['requestId'];
     const expectedRevision = envelope['expectedRevision'];
     if (typeof args !== 'object' || args === null || Array.isArray(args) || typeof requestId !== 'string' || typeof expectedRevision !== 'number') return null;
     let expected = expectedRevision;
     const prepared = await extractForPublish(projectId, args as Record<string, unknown>, (op, a) => {
-      const r = run({ ...envelope, op, args: a, requestId: `req-${sha256(new TextEncoder().encode(`${requestId}:textures`)).slice(0, 32)}` });
+      const what = op === 'importAssets' ? 'textures' : `${op}:${JSON.stringify(a)}`;
+      const r = run({ ...envelope, op, args: a, requestId: `req-${sha256(new TextEncoder().encode(`${requestId}:${what}`)).slice(0, 32)}`, expectedRevision: expected });
       if (r.ok) expected = r.revision;
       return r;
     });
     if (prepared !== null && !prepared.ok) return prepared;
-    const settings = fileSettings(projectId, args as Record<string, unknown>);
+    const own = fileSettings(service, readModelFile, projectId, args as Record<string, unknown>);
+    const settings = own?.settings ?? null;
     if (prepared === null && settings === null) return null;
     if (settings !== null) {
       const made = makeFoliageMaterials(service, projectId, envelope, [settings], expected, run);
@@ -545,17 +569,9 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
     // What the request itself says goes before what the file asks for.
     service.preparePublish(projectId, requestId, { args: { ...(settings !== null ? recordFieldsOf(settings) : {}), ...(prepared?.args ?? (args as Record<string, unknown>)) }, expectedRevision: expected });
     const report = prepared?.report ?? null;
-    if (settings === null || settings.ignored.length === 0) return { ok: true, report };
-    return { ok: true, report: { ...(report ?? { images: [], created: [] }), settingsIgnored: settings.ignored } };
-  }
-
-  /** The import settings in the file of a model published for the first time (null: none, or not such a publish). */
-  function fileSettings(projectId: string, args: Record<string, unknown>): GlbImportSettings | null {
-    if (args['mode'] !== 'create' || (args['kind'] ?? 'model') !== 'model' || args['convertedFrom'] !== undefined) return null;
-    const digest = args['sourceDigest'];
-    if (typeof digest !== 'string') return null;
-    const glb = typeof args['sourcePath'] === 'string' ? readModelFile(projectId, args['sourcePath'], digest) : service.readHeldBytes(projectId, digest);
-    return glb === null ? null : readGlbImportSettings(glb);
+    if (settings === null || (settings.ignored.length === 0 && own!.graphs.length === 0)) return { ok: true, report };
+    // Its graph materials are bound after the publish (`bindGraphMaterials`), which adds what it could not do.
+    return { ok: true, report: { ...(report ?? { images: [], created: [] }), ...(settings.ignored.length > 0 ? { settingsIgnored: settings.ignored } : {}) }, graphs: own!.graphs };
   }
 
   return { plan, readModelFile, extractForPublish, beforePublish };

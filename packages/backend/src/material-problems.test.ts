@@ -49,6 +49,15 @@ describe('material problems on the backend', () => {
     expect(unset!.problems).toEqual([{ nodeId: 'sa', severity: 'warning', message: 'no texture (set its Texture field or wire a texture in); it reads white' }]);
   });
 
+  it('a texture parameter the instances fill is not a missing texture; one no instance fills is', () => {
+    const root = material(['rock_n'], '');
+    const instance = (values: Record<string, unknown>) => ({ materialId: 'i', name: 'I', shader: 'standard', params: {}, textures: {}, instanceOf: root.materialId, values });
+    const problems = (values: Record<string, unknown>) => createMaterialProblemChecker().check({ materials: [root, instance(values)], assets })[0]!.problems;
+    expect(problems({ albedo: 'rock' })).toEqual([]);
+    expect(problems({ albedo: 'gone' }).map((p) => p.nodeId)).toEqual(['sa']);
+    expect(problems({}).map((p) => p.severity)).toEqual(['warning']);
+  });
+
   it('a trim sheet of a layer may be an instance of a trim material (its root\'s rows); a plain material is not one', () => {
     const sheet = { materialId: 'sheet', name: 'Sheet', shader: 'trim', params: {}, textures: {}, trim: defaultTrimSheet() };
     const variant = { materialId: 'sheet-dark', name: 'Sheet dark', shader: 'trim', params: {}, textures: { map: 'rock' }, instanceOf: 'sheet' };

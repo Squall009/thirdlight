@@ -26,6 +26,7 @@ import { MESH_LOD_RATIOS_DEFAULT } from '@thirdlight/project-model/limits';
 import { assetNameOfFile, partBonesRefusal, readGlbImportSettings, recordFieldsOf, type GlbImportSettings, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
 
 import type { AssetFileCheck } from './asset-files';
+import { graphBindings, type GraphBinding } from './glb-graph-materials';
 import { EXTRACT_TEXTURES_ON_NEW_IMPORT, type TextureExtraction, type TextureExtractionReport } from './model-textures';
 import type { Ktx2Mode } from './texture-encode';
 
@@ -70,7 +71,7 @@ export function createFolderImport(deps: FolderImportDeps) {
   const { service } = deps;
 
   /** Inspect a folder's new files and hand them to the workspace for the coming `importAssets`. */
-  async function prepare(projectId: string, args: unknown): Promise<{ ok: true; report: FolderImportReport; settings?: GlbImportSettings[] } | { ok: false; code: string; message: string; path?: string }> {
+  async function prepare(projectId: string, args: unknown): Promise<{ ok: true; report: FolderImportReport; settings?: GlbImportSettings[]; graphs?: { path: string; bindings: GraphBinding[] }[] } | { ok: false; code: string; message: string; path?: string }> {
     const a = typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     const folder = a['folder'];
     // Malformed args are the command's to refuse (field errors with their paths).
@@ -124,9 +125,13 @@ export function createFolderImport(deps: FolderImportDeps) {
       });
     }
     const settings: GlbImportSettings[] = [];
+    const graphs: { path: string; bindings: GraphBinding[] }[] = [];
     for (const f of files) {
-      const own = f.item.kind === 'model' ? fileSettings(projectId, f.path) : null;
+      const glb = f.item.kind === 'model' ? fileBytes(projectId, f.path) : null;
+      const own = glb === null ? null : readGlbImportSettings(glb);
       if (own === null) continue;
+      const bindings = graphBindings(glb!, own);
+      if (bindings.length > 0) graphs.push({ path: f.path, bindings });
       settings.push(own);
       f.item = { ...f.item, ...recordFieldsOf(own) };
       if (own.ignored.length > 0) (report.settingsIgnored ??= []).push({ path: f.path, settings: own.ignored });
@@ -134,7 +139,7 @@ export function createFolderImport(deps: FolderImportDeps) {
     const kept = service.prepareAssetImport(projectId, folder, files);
     if (!kept.ok) return { ok: false, code: kept.error.code, message: kept.error.message ?? kept.error.code };
     report.prepared = files.length;
-    return { ok: true, report, settings };
+    return { ok: true, report, settings, graphs };
   }
 
   /**
@@ -215,11 +220,11 @@ export function createFolderImport(deps: FolderImportDeps) {
     return true;
   }
 
-  /** The import settings a model file brings itself (null: none). */
-  function fileSettings(projectId: string, path: string): GlbImportSettings | null {
+  /** The bytes of a GLB in the game folder (null: another format, or not there). */
+  function fileBytes(projectId: string, path: string): Uint8Array | null {
     if (!/\.glb$/i.test(path)) return null;
     const src = service.conversionSource(projectId, path);
-    return src.ok ? readGlbImportSettings(new Uint8Array(readFileSync(src.real))) : null;
+    return src.ok ? new Uint8Array(readFileSync(src.real)) : null;
   }
 
   /** The catalog's asset records as the folder import reads them (none when the project cannot be read). */

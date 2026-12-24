@@ -4,12 +4,18 @@
  *     extras.thirdlight.import = {
  *       version: 1,
  *       lod: { screenSizes: [0.5, 0.25, 0.12], cullSize: 0.01 },
- *       materials: { bark: { shader: "foliage", windDistance: 40 } }
+ *       materials: {
+ *         bark: { shader: "foliage", windDistance: 40 },
+ *         hair: { shader: "graph", name: "Hair", graph: {nodes, edges}, parameters: [{key: "colour", type: "texture", default: ""}],
+ *                 textures: { colour: "baseColorTexture" } }
+ *       }
  *     }
  *
  * in the glTF document's own `extras`. `lod` is what `setAssetOptions` `lod` takes. `materials` names materials of the
  * file that are drawn as foliage (moved by the wind out to `windDistance` metres) with the file's own textures; the
- * models of a project share one project material per distance, made when the first of them comes in.
+ * models of a project share one project material per distance, made when the first of them comes in. A material drawn by a
+ * `graph` becomes one project material too, shared by every file that brings the same graph, and an instance of it for the
+ * model, whose texture parameters are the file's own images (`textures`: parameter → the slot of the file's material).
  *
  * They are the settings of a new asset only: afterwards the asset's record holds them, to be changed like any other, and
  * a re-import leaves the record as it is. A setting that is not valid is left out and reported, never a reason to
@@ -25,8 +31,19 @@ export interface GlbImportSettings {
   lod?: ModelLodSettings;
   /** Material name in the file → how far the wind moves it (metres). */
   foliage: Record<string, number>;
+  /** Material name in the file → the graph that draws it. */
+  graphs: Record<string, GraphMaterialAsk>;
   /** Settings of the file that were not taken, and why. */
   ignored: string[];
+}
+
+/** A material of the file drawn by a graph the file brings (its graph and parameters are checked by `setMaterial`). */
+export interface GraphMaterialAsk {
+  name: string;
+  graph: Record<string, unknown>;
+  parameters: Record<string, unknown>[];
+  /** Texture parameter → the texture slot of the file's material whose image it takes (`baseColorTexture`, …). */
+  textures: Record<string, string>;
 }
 
 /** A project material foliage models share. */
@@ -44,6 +61,15 @@ function inRange(windDistance: number): boolean {
   return spec?.kind === 'number' && windDistance >= spec.min && windDistance <= spec.max;
 }
 
+/** A graph material as the file gives it (null: not one). */
+function graphOf(m: Record<string, unknown>): GraphMaterialAsk | null {
+  const { name = 'Graph', graph, parameters = [], textures = {} } = m;
+  if (typeof name !== 'string' || !isPlainObject(graph) || !Array.isArray(parameters) || !parameters.every(isPlainObject) || !isPlainObject(textures)) return null;
+  const pictured = new Set(parameters.filter((p) => p['type'] === 'texture').map((p) => p['key']));
+  if (!Object.entries(textures).every(([key, slot]) => pictured.has(key) && typeof slot === 'string')) return null;
+  return { name, graph, parameters, textures: textures as Record<string, string> };
+}
+
 /** The file's own import settings (null: it has none, or is no readable GLB). */
 export function readGlbImportSettings(glb: Uint8Array): GlbImportSettings | null {
   const parts = readGlb(glb);
@@ -51,7 +77,7 @@ export function readGlbImportSettings(glb: Uint8Array): GlbImportSettings | null
   const extras = parts.json['extras'];
   const own = isPlainObject(extras) && isPlainObject(extras['thirdlight']) ? extras['thirdlight']['import'] : undefined;
   if (own === undefined) return null;
-  const out: GlbImportSettings = { foliage: {}, ignored: [] };
+  const out: GlbImportSettings = { foliage: {}, graphs: {}, ignored: [] };
   if (!isPlainObject(own) || own['version'] !== GLB_IMPORT_SETTINGS_VERSION) {
     out.ignored.push(`thirdlight.import: version ${GLB_IMPORT_SETTINGS_VERSION} is read`);
     return out;
@@ -64,14 +90,17 @@ export function readGlbImportSettings(glb: Uint8Array): GlbImportSettings | null
   }
   if (own['materials'] === undefined) return out;
   if (!isPlainObject(own['materials'])) {
-    out.ignored.push('materials: an object {<material name>: {shader, windDistance}} is read');
+    out.ignored.push('materials: an object {<material name>: {shader, …}} is read');
     return out;
   }
   const list = parts.json['materials'];
   const names = new Set((Array.isArray(list) ? list : []).map((m) => (isPlainObject(m) ? m['name'] : undefined)));
   for (const [name, m] of Object.entries(own['materials'])) {
     const far = isPlainObject(m) ? m['windDistance'] : undefined;
+    const drawn = isPlainObject(m) && m['shader'] === 'graph' ? graphOf(m) : undefined;
     if (!names.has(name)) out.ignored.push(`materials: the file has no material "${name}"`);
+    else if (drawn === null) out.ignored.push(`materials: "${name}" is not {shader: "graph", graph: {nodes, edges}, parameters: [{key, type, default}], textures: {<texture parameter>: <slot>}}`);
+    else if (drawn !== undefined) out.graphs[name] = drawn;
     else if (!isPlainObject(m) || m['shader'] !== 'foliage' || typeof far !== 'number' || !inRange(far)) out.ignored.push(`materials: "${name}" is not {shader: "foliage", windDistance: metres}`);
     else out.foliage[name] = far;
   }

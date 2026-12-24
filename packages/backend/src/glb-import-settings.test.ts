@@ -5,6 +5,8 @@
  *   material, made once for every file that asks for the same wind distance; undo takes the models back;
  * - a `publishAsset` create does the same, and what the request says itself goes first;
  * - a re-import leaves the record's settings as they are;
+ * - a graph material becomes one project material and an instance a model, with the file's own images, bound after the
+ *   import; the instance follows the images of a file imported again;
  * - settings that are not valid are left out and reported, and the file still comes in.
  */
 import { createHash } from 'node:crypto';
@@ -14,12 +16,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { glbBytes, readGlb } from '@thirdlight/shared';
 
+import { encodeRgbaPng } from './image-thumbnail';
 import { api, mkRequestId, startBackend, type TestBackend } from './test-helpers';
 
 const GLB = new Uint8Array(readFileSync(join(resolve(import.meta.dirname, '..', '..', '..'), 'fixtures', 'm2', 'assets', 'tiny-v1.glb')));
 const PID = 'demo-0001';
 
-type Row = { assetId: string; lod?: unknown; materials?: Record<string, string>; currentVersion: number };
+type Row = { assetId: string; textures?: Record<string, string>; lod?: unknown; materials?: Record<string, string>; currentVersion: number };
 
 /** The fixture with a named material and these import settings (`mark`: other bytes, the same model). */
 function model(settings: unknown, mark = ''): Uint8Array {
@@ -36,6 +39,47 @@ function model(settings: unknown, mark = ''): Uint8Array {
 
 const TREE = { version: 1, lod: { screenSizes: [0.5, 0.25], cullSize: 0.01 }, materials: { leaves: { shader: 'foliage', windDistance: 40 } } };
 
+/** A hair graph as the Studio writes one: a texture parameter sampled into the surface. */
+const HAIR = {
+  shader: 'graph',
+  name: 'Hair',
+  graph: {
+    nodes: [
+      { id: 'p', type: 'parameter', position: [0, 0], data: { key: 'colour' } },
+      { id: 's', type: 'sampleTexture', position: [200, 0] },
+      { id: 'out', type: 'unlit', position: [400, 0] },
+    ],
+    edges: [
+      { id: 'e0', from: { node: 'p', port: 'value' }, to: { node: 's', port: 'tex' } },
+      { id: 'e1', from: { node: 's', port: 'rgb' }, to: { node: 'out', port: 'color' } },
+    ],
+  },
+  parameters: [{ key: 'colour', type: 'texture', default: '' }],
+  textures: { colour: 'baseColorTexture' },
+};
+
+/** The fixture with a picture of one colour on its first material, and `ask` for that material. */
+function pictured(rgb: [number, number, number], ask: unknown = HAIR): Uint8Array {
+  const parts = readGlb(model({ version: 1, materials: { leaves: ask } }));
+  if (typeof parts === 'string' || parts.bin === null) throw new Error('no fixture');
+  const png = encodeRgbaPng(new Uint8Array(Array.from({ length: 16 }, () => [...rgb, 255]).flat()), 4, 4);
+  const at = (parts.bin.length + 3) & ~3;
+  const bin = new Uint8Array(at + ((png.length + 3) & ~3));
+  bin.set(parts.bin);
+  bin.set(png, at);
+  const views = parts.json['bufferViews'] as unknown[];
+  const [first, ...others] = parts.json['materials'] as Record<string, unknown>[];
+  const json = {
+    ...parts.json,
+    buffers: [{ byteLength: bin.length }],
+    bufferViews: [...views, { buffer: 0, byteOffset: at, byteLength: png.length }],
+    images: [{ name: 'hair colour', mimeType: 'image/png', bufferView: views.length }],
+    textures: [{ source: 0 }],
+    materials: [{ ...first, pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }, ...others],
+  };
+  return glbBytes(JSON.stringify(json), bin);
+}
+
 describe('import settings a model file brings', () => {
   let tb: TestBackend;
   const dir = (): string => join(tb.root, 'data', 'projects', PID);
@@ -46,7 +90,7 @@ describe('import settings a model file brings', () => {
   const read = () => {
     const r = tb.backend._test.service.readCapturedV3(PID);
     if (!r.ok) throw new Error(r.error.code);
-    return r.read as unknown as { revision: number; content: { assets: Row[]; materials?: { materialId: string; shader: string; params: Record<string, unknown> }[] } };
+    return r.read as unknown as { revision: number; content: { assets: Row[]; materials?: { materialId: string; shader: string; params: Record<string, unknown>; graph?: unknown; instanceOf?: string; values?: Record<string, unknown> }[] } };
   };
   const row = (id: string): Row | undefined => read().content.assets.find((a) => a.assetId === id);
   const foliage = () => (read().content.materials ?? []).filter((m) => m.shader === 'foliage');
@@ -106,6 +150,60 @@ describe('import settings a model file brings', () => {
     // Only a new model takes them from a request.
     const again = await command('publishAsset', { ...args, mode: 'reimport', assetId: 'fern', lod: { screenSizes: [0.1] } });
     expect(again.status).toBe(400);
+  });
+
+  const material = (id: string | undefined) => (read().content.materials ?? []).find((m) => m.materialId === id);
+
+  it('binds a graph material with the file\'s own images, shared by the files that bring the same graph', async () => {
+    put('assets/people/anna.glb', pictured([200, 40, 40]));
+    put('assets/people/bert.glb', pictured([40, 40, 200]));
+    const r = await command('importAssets', { folder: 'assets/people' });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect((r.json as { folderImport: Record<string, unknown> }).folderImport).not.toHaveProperty('settingsIgnored');
+    const [anna, bert] = ['anna', 'bert'].map((id) => material(row(id)?.materials?.['leaves']));
+    expect(anna?.values).toEqual({ colour: row('anna')!.textures!['0'] });
+    expect(bert?.values).toEqual({ colour: row('bert')!.textures!['0'] });
+    expect(anna?.values).not.toEqual(bert?.values);
+    expect(anna?.instanceOf).toBe(bert?.instanceOf);
+    expect((read().content.materials ?? []).filter((m) => m.graph !== undefined)).toHaveLength(1);
+  });
+
+  it('lets the instance follow the images of a file imported again, unless its texture was changed by hand', async () => {
+    const was = { ...row('anna')! };
+    put('assets/people/anna.glb', pictured([40, 200, 40]));
+    expect(JSON.stringify((await command('importAssets', { folder: 'assets/people' })).json)).toContain('"reimported"');
+    const now = row('anna')!;
+    expect(now.materials).toEqual(was.materials);
+    expect(now.textures!['0']).not.toBe(was.textures!['0']);
+    expect(material(now.materials!['leaves'])?.values).toEqual({ colour: now.textures!['0'] });
+
+    const own = material(now.materials!['leaves'])!;
+    const other = row('bert')!.textures!['0'];
+    expect((await command('setMaterial', { material: { ...own, values: { colour: other } } })).status).toBe(200);
+    put('assets/people/anna.glb', pictured([90, 90, 10]));
+    await command('importAssets', { folder: 'assets/people' });
+    expect(material(row('anna')!.materials!['leaves'])?.values).toEqual({ colour: other });
+  });
+
+  it('binds it on a single publish, and says why where it cannot', async () => {
+    const publish = async (id: string, bytes: Uint8Array, more: Record<string, unknown> = {}) => {
+      put(`assets/one/${id}.glb`, bytes);
+      const seen = tb.backend._test.service.inspectProjectFile(PID, `assets/one/${id}.glb`, { kind: 'model' });
+      if (!seen.ok) throw new Error(seen.error.code);
+      const p = seen.proposal as unknown as { importRecipe: unknown; metrics: unknown };
+      const r = await command('publishAsset', {
+        mode: 'create', kind: 'model', assetId: id, sourcePath: `assets/one/${id}.glb`, sourceDigest: createHash('sha256').update(bytes).digest('hex'), sourceByteLength: bytes.length,
+        importRecipe: p.importRecipe, metrics: p.metrics, importedAt: '2026-01-01T00:00:00Z', ...more,
+      });
+      expect(r.status, JSON.stringify(r.json)).toBe(200);
+      return (r.json as { textureExtraction?: { settingsIgnored?: string[] } }).textureExtraction?.settingsIgnored;
+    };
+    expect(await publish('carl', pictured([1, 2, 3]))).toBeUndefined();
+    expect(material(row('carl')?.materials?.['leaves'])?.values).toEqual({ colour: row('carl')!.textures!['0'] });
+    expect(await publish('dora', pictured([4, 5, 6]), { extractTextures: false })).toEqual([expect.stringContaining('extractTextures')]);
+    expect(await publish('emil', pictured([7, 8, 9], { ...HAIR, textures: { colour: 'normalTexture' } }))).toEqual([expect.stringContaining('normalTexture')]);
+    expect(await publish('fred', pictured([10, 11, 12], { ...HAIR, graph: { nodes: [{ id: 'x', type: 'nonsense', position: [0, 0] }], edges: [] } }))).toEqual([expect.stringContaining('plain material')]);
+    for (const id of ['dora', 'emil', 'fred']) expect(row(id)).not.toHaveProperty('materials');
   });
 
   it('leaves out what is not valid, says so, and still imports the file', async () => {

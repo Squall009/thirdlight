@@ -308,13 +308,25 @@ document's top-level `extras`:
   `foliage-wind-<metres>`, made when the first model asks for it and shared by
   every later one; the file's own textures stay. Change that material and all
   of those plants follow.
+- A material of the file may be drawn by a **material graph** the file brings
+  (`{"shader": "graph", "name": "Hair", "graph": {nodes, edges}, "parameters":
+  [{"key": "colour", "type": "texture", "default": ""}], "textures": {"colour":
+  "baseColorTexture"}}`). The graph becomes one project material
+  (`graph-<digest>`), shared by every file that brings the same graph, and the
+  model gets an [instance](material-graphs.md) of it whose texture parameters
+  are the file's own images: `textures` names, for each, the texture slot of the
+  file's material. The model must be imported with **extract textures** on (the
+  default). When a changed file comes in again, the instance takes its new
+  images, unless its textures were changed by hand.
 
 Only a **new** asset takes them (an upload, a file in the game folder, a folder
 import). From then on they are the asset's settings like any other, and a
 re-import of a changed file leaves them as they are. A setting that is not
 valid is left out and reported (`folderImport.settingsIgnored`,
 `textureExtraction.settingsIgnored`); the file still comes in. The foliage
-material is its own undo step, before the import's.
+material is its own undo step, before the import's; a graph material, its
+instance and their binding are steps after it, so the project's revision then
+is past the one the import answers.
 
 ## Packed textures and texture arrays
 

@@ -1,5 +1,6 @@
 import type { SkillRefresh } from './skill-refresh';
 import type { FolderImport, FolderImportReport } from './folder-import';
+import { bindAfterImport, type GraphBinding } from './glb-graph-materials';
 import { prepareFolderMaterials } from './glb-import-settings';
 import type { ExtractionCommandResult, TextureExtraction, TextureExtractionReport } from './model-textures';
 import type { HeadlessEditors } from './headless';
@@ -282,8 +283,9 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
       }
       // A command an import needs ahead of its own (its textures, its foliage materials).
       const first = commandsAhead(service, (r) => notifyMutationApplied(projectId, r.requestId, r.revision, envOrigin, r.change, (r as { sceneId?: string }).sceneId));
-      // A folder import: the backend inspects the folder's files first (the command reads only those facts).
+      // A folder import: the backend inspects the folder's files first (the command reads only those facts); the graph materials they bring are bound after it.
       let folderReport: FolderImportReport | null = null;
+      let graphs: { path?: string; bindings: GraphBinding[] }[] = [];
       if (envelope.op === 'importAssets' && folderImport !== undefined) {
         const prep = await folderImport.prepare(projectId, env.args);
         if (!prep.ok) {
@@ -293,6 +295,7 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
           return;
         }
         folderReport = prep.report;
+        graphs = prep.graphs ?? [];
         // Foliage materials the new models' files ask for come first (their own commands), the import after them.
         const made = prepareFolderMaterials(service, projectId, env, prep.settings ?? [], first.run);
         if (!made.ok) {
@@ -313,6 +316,7 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
           return;
         }
         if (prep !== null) extraction = prep.report;
+        if (prep?.graphs !== undefined) graphs = [{ bindings: prep.graphs }];
       }
       if (envelope.op === 'undo' || envelope.op === 'redo') {
         await stepRoute(res, projectId, envelope.op, env, envOrigin, session);
@@ -332,6 +336,7 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
       if (result.ok && extraction !== null && result.duplicated === false) {
         if (session) sessions.record(session, 'command', result.requestId, result.revision, nowMs());
         notifyMutationApplied(projectId, result.requestId, result.revision, envOrigin, result.change, (result as { sceneId?: string }).sceneId);
+        bindAfterImport(service, projectId, env, result.revision, graphs, first.run, extraction);
         sendJson(res, 200, withBoundedAssembled({ ...result, textureExtraction: extraction }));
         return;
       }
@@ -343,6 +348,7 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
       if (result.ok && folderReport !== null && result.duplicated === false) {
         if (session) sessions.record(session, 'command', result.requestId, result.revision, nowMs());
         notifyMutationApplied(projectId, result.requestId, result.revision, envOrigin, result.change, (result as { sceneId?: string }).sceneId);
+        bindAfterImport(service, projectId, env, result.revision, graphs, first.run, folderReport);
         sendJson(res, 200, withBoundedAssembled({ ...result, folderImport: folderReport }));
         return;
       }
