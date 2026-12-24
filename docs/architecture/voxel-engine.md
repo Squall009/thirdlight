@@ -1296,8 +1296,8 @@ that shines as the ones that are on (`shown-lights.ts`), so a border between two
 edit builds nothing. The sun and its shadow change in one frame: a sun that jumps shines on as it was while the static
 map for the next one is drawn beside the shown one, a slice a frame (`CachedShadowNode.takes`; at most
 `SUN_WAIT_FRAMES`), and one that gives no light draws no map. The fog's post passes look for these lights in every
-render (`fog-light.ts`). The scene's fog is one node with the kinds of fog the looks need, and the project's presets,
-as such abilities (`height-fog.ts`): they only grow while something is on the screen, one a look draws nothing of costs a
+render (`fog-light.ts`). The scene's fog is one node with the kinds of fog the loaded scenes' looks and the project's
+presets have as such abilities (`height-fog.ts`): they only grow while something is on the screen, one a look draws nothing of costs a
 branch on a uniform, and one that comes rises once the turn is over. The page's share of such a build, a model file's assembly, an arriving model's
 attachment and an effect's compute passes (`effects-passes.ts`: the play starts once it has them) run in steps after a
 drawn frame, as far as the time to the next one lets them (`build-pacer.ts`); while no frame is drawn nothing waits.
@@ -1314,8 +1314,8 @@ world's shadow stand-ins; an arriving instance set's casting draws, one a shadow
 pass of the key light's two shadow maps, and of the lamps' atlas where a light has tiles in it, over them alone into a
 one-texel stand-in of each target (`CachedShadowNode.warmCasters`, `AdapterShadowAtlas.warmCasters`; a pipeline is made
 for a target's formats, so a lamp's is not the sun's), their pipelines on the driver's threads once a picture was drawn
-(the gate reports a group when they are there and builds the next one meanwhile), a group of `WARM_SHADOW_GROUP_DRAWS` stand-ins a held frame, or of
-`WARM_SET_SHADOW_GROUP_DRAWS` (one) set draw a presented frame, shadow and background groups in the order handed; each
+(the gate reports a group when they are there and builds the next one meanwhile), a group of `WARM_SHADOW_GROUP_DRAWS` stand-ins a held frame before the
+first picture, or of `WARM_SET_SHADOW_GROUP_DRAWS` (one) draw a presented frame, a set's or a later stand-in's, shadow and background groups in the order handed; each
 held draw shows once the groups it waits for are built (its own, and another's building a key it skipped), not when the
 gate is idle, and a set shows once both kinds are built. Both maps' and the atlas's passes, drawn and warm, hand three
 each caster's shadow source (`shadow-source.ts` `shadowSourceOf`, counted in `shadowMaps.shadowSources`), and every

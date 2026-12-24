@@ -15,7 +15,7 @@
  *
  * Everything a look sets is a uniform, but the node is part of every program that takes fog, so what it can draw (its
  * parts: the classic fog, the height fog, its glow) is an ability of those programs as the lights' are
- * (`light-abilities.ts`). A part is in once a look needs it, or a preset the game may blend to has it, and stays while
+ * (`light-abilities.ts`). A part is in once a look needs it, or one the game may go to has it, and stays while
  * anything is on the screen: with nothing to draw it costs a branch on a uniform, taking it out would cost all the
  * programs again. One that comes while frames are drawn rises once all of them have it.
  */

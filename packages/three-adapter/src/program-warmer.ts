@@ -32,11 +32,12 @@
  * of the lamps' atlas over those draws alone, one group a frame
  * (`wantShadows`; the driver makes their pipelines on its own threads once a
  * picture was drawn, and a group is built when they are there): a voxel
- * world's shadow stand-ins (`voxel-shadow`, `voxel-depth`; shown while held,
- * so their frames are held), and the casting draws of an arriving instance set
- * or shared model draw (`copies-shadow`, one a shadow key not built yet:
- * `shadowKeyOf`; hidden while held, so their frames present, one draw a
- * group). Such a draw is shown once its colour and its shadow programs are
+ * world's shadow stand-ins (`voxel-shadow`, `voxel-depth`), and the casting
+ * draws of an arriving instance set or shared model draw (`copies-shadow`,
+ * one a shadow key not built yet: `shadowKeyOf`). Both stay hidden while
+ * held, so their frames present, one draw a group; a world's before the first
+ * picture hold it, several a group: the picture waits for its shadows.
+ * A set's draw is shown once its colour and its shadow programs are
  * built: each held draw shows once the groups it waits for are built (its own,
  * and another draw's that builds a key it skipped), whatever the draws handed
  * before it wait for, without waiting for the gate to be idle.
@@ -282,16 +283,16 @@ export function warmSetShadowsFromUrl(search: string): boolean {
 const SHADOW_KINDS: ReadonlySet<WarmKind> = new Set<WarmKind>(['voxel-shadow', 'voxel-depth']);
 
 /**
- * The most draws one shadow group of shown stand-ins builds (a voxel world's): their frame is held, never presented,
+ * The most draws one shadow group of a voxel world's stand-ins builds before the first picture: no frame presents then,
  * so a group may take longer than an interval; four (about 4 ms a draw) clear a world's stand-ins four times as fast
  * as one a frame.
  */
 export const WARM_SHADOW_GROUP_DRAWS = 4;
 
 /**
- * The draws one shadow group of a hidden instance set builds: its frame presents while the group builds on the main
- * thread (about 4 ms a draw measured), so one draw keeps that frame within its interval at 30 Hz; four made a 12-17 ms
- * frame. Few groups are wanted: sets of one look share a key (`shadowKeyOf`).
+ * The draws one shadow group builds in a frame that presents (an instance set's, a voxel world's later on): the group
+ * builds on the main thread (about 4 ms a draw measured), so one draw keeps that frame within its interval at 30 Hz;
+ * four made a 12-17 ms frame. Few groups are wanted: sets of one look share a key (`shadowKeyOf`).
  */
 export const WARM_SET_SHADOW_GROUP_DRAWS = 1;
 
@@ -334,10 +335,9 @@ export interface WarmDraw {
 
 /**
  * A held draw of `meshes` made for their programs, one a program key not in `built` (a key is added once its
- * precompile has run). `inScene`: shown in the scene while held (a shadow pass inside the precompile draws the
- * scene's casters), hidden again after; otherwise compiled alone, never shown.
+ * precompile, or its shadow pass, has run). They are built alone, never shown.
  */
-export function meshWarmDraw(kind: WarmKind, meshes: () => Iterable<THREE.Mesh>, built: Set<string>, o: { readonly inScene?: boolean; alive?(): boolean } = {}): WarmDraw {
+export function meshWarmDraw(kind: WarmKind, meshes: () => Iterable<THREE.Mesh>, built: Set<string>, o: { alive?(): boolean } = {}): WarmDraw {
   let held: THREE.Mesh[] = [];
   return {
     kind,
@@ -346,14 +346,9 @@ export function meshWarmDraw(kind: WarmKind, meshes: () => Iterable<THREE.Mesh>,
       return held.length > 0;
     },
     objects: () => held,
-    hold: () => {
-      if (o.inScene === true) for (const m of held) m.visible = true;
-    },
+    hold: () => undefined,
     release: () => {
-      for (const m of held) {
-        built.add(programKeyOf(m));
-        if (o.inScene === true) m.visible = false;
-      }
+      for (const m of held) built.add(programKeyOf(m));
       held = [];
     },
     alive: () => o.alive?.() ?? true,
@@ -449,9 +444,11 @@ export interface ProgramWarmerDeps {
   wantGroups?(groups: readonly (readonly THREE.Object3D[])[]): void;
   /** Ask for precompiles of these objects alone, one a group, while frames present, `first` ahead of those that wait (absent: as `wantGroups`). */
   wantBackground?(groups: readonly (readonly THREE.Object3D[])[], done?: (ok?: boolean) => void, first?: boolean): void;
+  /** Whether frames present and go on without what is being built (absent: the picture may wait for it). */
+  goesOn?(): boolean;
   /**
-   * Ask for these objects' shadow programs, one group a frame; `presents`: the objects stay hidden while held, so
-   * those frames present (absent: shadow programs are built at their first draw).
+   * Ask for these objects' shadow programs, one group a frame; `presents`: those frames present
+   * (absent: shadow programs are built at their first draw).
    */
   wantShadows?(groups: readonly (readonly THREE.Object3D[])[], presents: boolean, done?: (ok?: boolean) => void): void;
 }
@@ -658,7 +655,7 @@ export class ProgramWarmer {
     // What is missing from the picture until it is built: ahead of what is only on its way into it.
     const awaited: Owned[] = [];
     const bgByKey = new Map<string, Owned>();
-    // Shown while held (voxel stand-ins: their frames are held), and the hidden sets' casting draws (frames present).
+    // The voxel stand-ins' (the first picture waits for them, a later one does not), and the arriving sets' casting draws.
     const shadows: Owned[] = [];
     const setShadows = new Map<string, Owned>();
     const drawn: WarmDraw[] = [];
@@ -816,7 +813,8 @@ export class ProgramWarmer {
         },
       );
     };
-    hand(shadows, WARM_SHADOW_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantShadows!([x], false, (ok) => done(i, ok))));
+    const live = this.deps.goesOn?.() === true;
+    hand(shadows, live ? WARM_SET_SHADOW_GROUP_DRAWS : WARM_SHADOW_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantShadows!([x], live, (ok) => done(i, ok))));
     // A precompile holds the present while it runs: asked for only when something needs it.
     if (whole) this.deps.want();
     if (objects.length > 0) {

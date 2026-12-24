@@ -144,6 +144,11 @@ export class AdapterScenes {
   /** Whether `id` is of a scene on its way and not there yet: what is asked of it waits for it. */
   readonly comes = (id: string): boolean => this.comingIds.has(id);
 
+  /** The loaded scenes, those still on their way too. */
+  get ids(): Iterable<string> {
+    return this.realized.keys();
+  }
+
   /** Whether every loaded scene is realized: nothing of one is still on its way. */
   get whole(): boolean {
     return this.coming.length === 0;

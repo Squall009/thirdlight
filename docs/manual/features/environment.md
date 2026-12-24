@@ -43,11 +43,11 @@ like the rest of the look (a look without one thins it). Absent: no height fog.
   falloff 0–10, start 0–10,000 m.
 - Set the camera's far plane (`camera_far_m`) to where the level should end:
   the sky takes the fog's colour at that distance.
-- Fog is part of every shader that takes it. The fogs of the first look and
-  of the project's presets are built in from the first picture. A fog another
-  scene's look or a script's override brings in while the game runs is built
-  beside the frames, and rises over half a second once it is there; from then
-  on it comes and goes with the look.
+- Fog is part of every shader that takes it. The kinds of fog the project's
+  presets and the loaded scenes' looks have are built in from the first
+  picture. One that comes while the game runs (with a scene loaded then, or a
+  script's override) is built beside the frames, and rises over half a second
+  once it is there; from then on it comes and goes with the look.
 - Cost (this host's Iris Xe, 1080p, the landscape class with a valley haze
   and sun glow over its exp2 fog, WebGPU): the scene pass +0.3–0.45 ms GPU,
   +1 draw; the uncapped frame +0.4–0.6 ms on both renderers (about the added GPU

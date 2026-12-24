@@ -103,6 +103,7 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   const warmer = new ProgramWarmer({
     idle: () => d.precompile().idle(),
     generation: () => d.precompile().generation(),
+    goesOn: () => d.precompile().goesOn(),
     want: () => d.precompile().want(),
     wantGroups: (g) => d.precompile().wantGroups(g),
     wantBackground: (g, done, first) => d.precompile().wantBackground(g, done, first),

@@ -20,11 +20,9 @@
  * Held draws' shadow programs come as shadow groups: each is built by a real
  * pass of the key light's shadow maps over the group alone, before the
  * frame's own passes (a precompile cannot draw a shadow pass), one group a
- * frame. A group of draws kept hidden while held (an instance set) lets its
- * frame present: the hidden draws are in no pass of it. A group of draws
- * shown while held (a voxel stand-in, drawing nothing) holds the present,
- * and no frame presents between two such groups: a stand-in shown would
- * build its shadow program in that frame. The pass's pipelines are left to
+ * frame. The held draws are hidden, so in no pass of that frame, and it
+ * presents; what the first picture waits for (a voxel world's stand-ins)
+ * holds it, and no frame presents between two such groups. The pass's pipelines are left to
  * the device's own threads once frames present: the group's draws wait for
  * them, the frames and the groups after it do not.
  * Shadow and background groups are built in the order they were handed, and
@@ -208,8 +206,8 @@ export class PrecompileGate {
   }
 
   /**
-   * Build these groups' shadow programs, each by a real shadow pass over it alone; `presents`: its draws stay hidden
-   * while held, so its frame presents (otherwise the frame is held); `done` as for `wantBackground`.
+   * Build these groups' shadow programs, each by a real shadow pass over it alone; `presents`: its frame presents
+   * (otherwise it is held: the picture waits for the group); `done` as for `wantBackground`.
    */
   wantShadows(groups: readonly (readonly THREE.Object3D[])[], presents = false, done?: (ok: boolean) => void): void {
     for (const g of groups) if (g.length > 0) this.queue(this.shadows, g, done, { group: g, presents });

@@ -39,7 +39,9 @@ export interface EnvironmentFrameHost {
   /** Fog's march (null: no view's density window holds gas; `expected`: nor may come to). */
   fogMarch?(expected?: boolean): FogMarchStage | null;
   /** The scene's turns: a fog of another kind changes every program that takes fog. */
-  readonly turns?: TurnsLike;
+  readonly turns: TurnsLike;
+  /** The loaded scenes (one of them may be the next to give the look). */
+  scenes(): Iterable<string>;
 }
 
 export class AdapterEnvironment {
@@ -114,7 +116,7 @@ export class AdapterEnvironment {
       const envTextures = textureHolds(this.resources, this.opts.environment?.loadTexture ?? (async () => null));
       const onChange = this.opts.onChange;
       // A sky image that arrives later is drawn by the next frame (a host drawing on demand is told).
-      this.renderer = createEnvironmentRenderer(renderer, this.scene, { loadTexture: (id) => envTextures.get(id, 'environment'), scenePasses: () => host.scenePasses(), underwater: (expected) => host.underwater?.(expected) ?? null, fogMarch: (expected) => host.fogMarch?.(expected) ?? null, fog: { ...(host.turns !== undefined ? { turns: host.turns } : {}), toCome: () => look.presets.values() }, ...(onChange !== undefined ? { onChange } : {}) });
+      this.renderer = createEnvironmentRenderer(renderer, this.scene, { loadTexture: (id) => envTextures.get(id, 'environment'), scenePasses: () => host.scenePasses(), underwater: (expected) => host.underwater?.(expected) ?? null, fogMarch: (expected) => host.fogMarch?.(expected) ?? null, fog: { turns: host.turns, toCome: () => look.toCome(host.scenes()) }, ...(onChange !== undefined ? { onChange } : {}) });
       this.holds = envTextures;
       this.renderer.set(this.effective());
       host.created(this.renderer);
