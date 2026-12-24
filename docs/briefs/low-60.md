@@ -26,20 +26,24 @@ cannot hold 60. Phase 65 waits for this.
   for a core and not blocked.
 - Every step takes about 1.6 to 2 times as long at once; no one step explains it. Memory clean-up and shader
   building are the main cause of only a few.
-- During late frames **the game's own other threads are about twice as busy** (fast cores 62-83 % against 43-55 %,
-  slow cores 52-65 % against 25-30 %). Other programs on that computer are not: ruled out.
-- The page core's clock is about 20 % lower in them (3.2 against 4.1 GHz). Cause or effect is not known.
-- Frames on the slow cores were late 9 to 10 % of the time, on fast ones 0.3 to 1.5 %. Few frames land there, and
-  holding the page to fast cores did not remove the late frames.
-- Not explained: 15 to 20 ms of a late frame lies outside every named step (2 ms in a normal one).
+- **The threads that burst** (3 walks, 370 late of 12,857 frames; 100 = one core; normal / late / the 50 ms before):
+  voxel workers 11 / 55 / 57, V8's background compiler 13 / 57 / 48, texture transcoders 2 / 42 / 13, simulation
+  35 / 43 / 50. Before the first late frame 74 % had a burst, against 20 % of frames on time.
+- **Partly the cause**: holding the voxel, transcoder and model workers on one slow core every other 3 s gave 24 late
+  of 5,293 frames, against 64 of 5,223 free. It flatters the gain a little (held work may spill into the free spells).
+- The work: ground cover points 36 %, chunk derive 28 %, sea compose 10 %; up to 5 jobs at once. Whole-texture decodes
+  come in packs of 6 to 7 with no limit (streamed ones: 2). About half the compiles are asked for by the voxel workers.
+- New content is a shared cause: 58 % of late frames had some on the page, against 21 % of all.
+- A late frame is usually two overruns in a row (about 21, then 25 ms of work): most of the "15 to 20 ms outside the
+  steps" is waiting for the previous frame. About 5 ms a frame is still unnamed.
+- The test container has 8 CPUs (4 fast, 4 slow). A 16-thread PC gets 12 voxel workers and 8 transcoders.
 
 ## Next, in this order
 
-1. **Name the threads that burst.** Per-thread CPU time beside a walk (voxel workers, simulation, texture decoding,
-   the GPU process, shader compiling), lined up with the late frames, and what work they were given.
-2. **Spread or lower that work** while the page is busy (fewer at once, smaller pieces, lower priority), and measure
-   by alternation within a walk.
-3. Name the 15 to 20 ms outside the steps.
+1. **Fewer background jobs at once while the page is busy**: voxel jobs first, then whole-texture decodes (2 at once
+   after the start). Never at the cost of coverage at speed. Measure each alone, by alternation within a walk.
+2. Pages' own work for new content: what it is in the late frames that had it.
+3. Name the 5 ms outside the steps (mostly between the fog window's fill and the scene requests).
 4. Medium: more spare GPU time when the resolution is chosen; then the cost of each effect, one at a time.
 5. The average on Low (page ms at the plaza with a profiler): drawing about 6, view culling 3, poses and matrices 1.4.
 6. Fights, zone travel, the biggest maps, a truly empty project, Windows, a real 120 Hz display. None measured yet.
