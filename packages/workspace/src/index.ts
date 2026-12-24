@@ -82,6 +82,9 @@ export { DEFAULT_ASSET_FOLDER, SIDECAR_FORMAT, SIDECAR_SUFFIX, fileStem, importK
 /** The voxel undo's scratch folder under a project (emptied when a world opens). */
 export { traceVoxelQueues, UNDO_SPILL_SEGMENTS, type VoxelQueueTrace } from './voxel-world-open';
 export type { AssetFileEntry, AssetFilesResult } from './service-content';
+// Files a worker thread read or wrote, and where a project's files are for it (the functions: `@thirdlight/workspace/import-files`).
+export type { HashedFile } from './file-stamps';
+export type { ImportPlace } from './import-files';
 export type { WatchedAssetsStats } from './watched-assets';
 export { BlobChangedError, type BlobFile, type LocateBlobResult, type OpenBlobResult, type OpenedBlob } from './blob-files';
 export { MIP_PARTS_IMPORTER, MIP_PARTS_VERSION, type MipPartFile } from './mip-parts';

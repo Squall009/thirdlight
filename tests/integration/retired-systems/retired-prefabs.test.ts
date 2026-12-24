@@ -17,7 +17,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { testTempBase } from '@thirdlight/backend/testing';
-import { createAssetInspector } from '../../../packages/backend/src/content';
+import { createAssetInspector } from '../../../packages/backend/src/asset-inspector';
 import { createPackInstaller, type Pack } from '../../../packages/backend/src/packs';
 import { api, exportContentOf, mkSessionId, startBackend, type TestBackend } from '../../../packages/backend/src/test-helpers';
 import { sendCommand, type CommandRoute } from '../../support/commands';

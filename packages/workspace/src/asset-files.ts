@@ -32,7 +32,7 @@ import { sha256HexNative } from './digest';
 import { contentPublishFailed, contentQuotaExceeded, pathRejected } from './errors';
 import { writeAtomic, type WriteOps } from './write';
 import type { ContentConfig, ContentContext } from './content-store';
-import { fileDigest, readBlobBytes, rememberDigest, resolveProjectFile } from './content-store';
+import { committedDigest, fileDigest, readBlobBytes, rememberDigest, resolveProjectFile } from './content-store';
 import { STAMP_RACY_MS } from './file-stamps';
 import { layoutProjectJson } from './project-json';
 import { isSkippedFolderName, SIDECAR_SUFFIX } from './resource-files';
@@ -883,7 +883,7 @@ export function syncAssetFiles(core: Core, ctx: ContentContext, change: ChangeDa
 /** What a game-folder file's bytes hash to (null: no file, or one that cannot be read). */
 function digestOfGameFile(ctx: ContentContext, rel: string): string | null {
   const r = resolveProjectFile(ctx, rel);
-  return r.ok ? fileDigest(ctx, r.real) : null;
+  return r.ok ? committedDigest(ctx, r.real) : null;
 }
 
 function syncOne(core: Core, ctx: ContentContext, c: AssetRecordChange, named: ReadonlySet<string>, withDigest: (digest: string) => readonly string[], problems: string[]): void {

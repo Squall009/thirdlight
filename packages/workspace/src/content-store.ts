@@ -71,7 +71,7 @@ import type { CommandError } from '@thirdlight/commands';
 import { writeAtomic, type WriteOps } from './write';
 import { FileStamps } from './file-stamps';
 import { assetRecordOf } from './catalog-lookup';
-import { assetRoot, hasImported, importKeyOfConverted, isProjectOwnTop, PROJECT_OWN_ENTRIES, readImported, type ConvertedLike } from './asset-files';
+import { assetRoot, hasImported, importedArtifactFile, importKeyOfConverted, isProjectOwnTop, PROJECT_OWN_ENTRIES, readImported, type ConvertedLike } from './asset-files';
 import { resolveStage, stageLimitError } from './content-stage';
 export { cleanupStages, discardStage, markStagePublished, resolveStage, stageContent } from './content-stage';
 export type {
@@ -831,6 +831,24 @@ export function fileDigest(ctx: ContentContext, real: string): string | null {
   return stampsOf(ctx).digestOf(real)?.digest ?? null;
 }
 
+/**
+ * What a file holds as a command commits it: what its preparation hashed a
+ * moment ago while nobody wrote it since, else hashed now.
+ */
+export function committedDigest(ctx: ContentContext, real: string): string | null {
+  return stampsOf(ctx).heldDigest(real) ?? fileDigest(ctx, real);
+}
+
+/** Commit-time check of a game-folder file: present with the recorded bytes (its stamp answers when they were hashed already). */
+function verifyGameFile(ctx: ContentContext, sourcePath: string, digest: string, byteLength: number, maxBytes: number): { ok: true } | { ok: false; error: CommandError } {
+  const r = resolveProjectFile(ctx, sourcePath);
+  if (!r.ok) return { ok: false, error: r.missing === true ? assetSourceMissing(digest, sourcePath) : r.error };
+  if (r.size > maxBytes) return { ok: false, error: stageLimitError('stage_bytes', r.size, maxBytes) };
+  const found = committedDigest(ctx, r.real);
+  if (found === null) return { ok: false, error: pathRejected(sourcePath, `${sourcePath} could not be read`) };
+  return found === digest && r.size === byteLength ? { ok: true } : { ok: false, error: assetSourceChanged(digest, sourcePath, found) };
+}
+
 function referencedStatus(ctx: ContentContext, sourcePath: string, digest: string, byteLength: number): ContentIntegrityEntry['status'] {
   const res = resolveProjectFile(ctx, sourcePath);
   if (!res.ok) return res.missing === true ? 'missing' : 'unreadable';
@@ -930,13 +948,7 @@ export interface ConvertedOriginal {
 /** Commit-time check of a converted version's original: present with the recorded bytes. */
 export function verifyConvertedOriginal(ctx: ContentContext, original: ConvertedOriginal): { ok: true } | { ok: false; error: CommandError } {
   if (original.sourcePath === undefined) return verifyReferencedBlob(ctx, original.sourceDigest, original.sourceByteLength);
-  const r = readProjectFileBytes(ctx, original.sourcePath);
-  if (!r.ok) return { ok: false, error: r.missing === true ? assetSourceMissing(original.sourceDigest, original.sourcePath) : r.error };
-  const h = sha256HexNative(r.bytes);
-  if (h !== original.sourceDigest || r.bytes.length !== original.sourceByteLength) {
-    return { ok: false, error: assetSourceChanged(original.sourceDigest, original.sourcePath, h) };
-  }
-  return { ok: true };
+  return verifyGameFile(ctx, original.sourcePath, original.sourceDigest, original.sourceByteLength, MAX_CONVERTED_SOURCE_BYTES);
 }
 
 export type InspectProjectFileResult =
@@ -975,6 +987,7 @@ export function inspectProjectFile(
     expiresAt: () => expiresAt,
     timeoutMs: core.content.inspectTimeoutMs ?? INSPECT_TIMEOUT_MS,
     suggestedDisplayName: options.displayName ?? basename(path).replace(/\.[^.]+$/, ''),
+    digest: sha256HexNative,
   };
   const proposal = inspector(read.bytes, job, {
     ...(options.kind !== undefined ? { kind: options.kind } : {}),
@@ -1094,6 +1107,7 @@ export function inspectStage(
     expiresAt: () => expiresAt,
     timeoutMs: core.content.inspectTimeoutMs ?? INSPECT_TIMEOUT_MS,
     ...(options.displayName !== undefined ? { suggestedDisplayName: options.displayName } : {}),
+    digest: sha256HexNative,
   };
   const proposal = inspector(stage.bytes, job, {
     ...(options.kind !== undefined ? { kind: options.kind } : {}),
@@ -1216,10 +1230,7 @@ export function verifyReferencedBlob(
   byteLength: number,
   sourcePath?: string,
 ): { ok: true } | { ok: false; error: CommandError } {
-  if (sourcePath !== undefined) {
-    const ref = readReferencedSource(ctx, sourcePath, digest, byteLength);
-    return ref.ok ? { ok: true } : ref;
-  }
+  if (sourcePath !== undefined) return verifyGameFile(ctx, sourcePath, digest, byteLength, MAX_IMPORT_BYTES);
   const dirRes = verifyArtifactDir(ctx.dir, ['sources', 'sha256'], false);
   if (!dirRes.ok) {
     try {
@@ -1247,7 +1258,8 @@ export function verifyReferencedBlob(
  * before the cache, in the blob store.
  */
 export function verifyImported(ctx: ContentContext, conv: ConvertedLike, digest: string): { ok: true } | { ok: false; error: CommandError } {
-  if (readImported(ctx, importKeyOfConverted(conv), digest) !== null) return { ok: true };
+  const kept = importedArtifactFile(ctx.dir, importKeyOfConverted(conv), digest);
+  if (kept !== null && committedDigest(ctx, kept) === digest) return { ok: true };
   const r = readBlobBytes(join(ctx.dir, 'sources', 'sha256', digest));
   if (r.ok && sha256HexNative(r.bytes) === digest) return { ok: true };
   return { ok: false, error: blobMissing(digest, `cache/imported/${conv.sourceDigest}/`) };

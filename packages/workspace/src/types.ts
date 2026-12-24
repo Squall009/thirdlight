@@ -49,6 +49,8 @@ import type {
 import type { AssetFilesResult } from './service-content';
 import type { BlobFile, LocateBlobResult, OpenBlobResult } from './blob-files';
 import type { ImportHeader, ImportKey } from './asset-files';
+import type { ImportPlace } from './import-files';
+import type { HashedFile } from './file-stamps';
 import type {
   PrepareBehaviorSourceRequest,
   PrepareBehaviorSourceResult,
@@ -476,6 +478,12 @@ export interface WorkspaceService {
   /** The cached inspection of a file's bytes, or null. */
   readImportHeader(projectId: string, sourceDigest: string, kind: string, toolchain: string): ImportHeader | null;
   writeImportHeader(projectId: string, header: ImportHeader, toolchain: string): void;
+  /** Where the project's files are, for the import work a thread does without the session (null: it cannot be opened). */
+  importPlace(projectId: string): ImportPlace | null;
+  /** Keep what threads read or wrote: the command that follows, and the file checks after it, do not read these files again. */
+  rememberHashedFiles(projectId: string, files: readonly HashedFile[]): void;
+  /** What a game-folder file holds now (null: no file there, or one that cannot be read). */
+  gameFileDigest(projectId: string, path: string): string | null;
   /** The project's import cache folder (null when the project cannot be opened). */
   importCacheDir(projectId: string): string | null;
   /** The project's folder (its voxel worlds' region files live there; null when the project cannot be opened). */

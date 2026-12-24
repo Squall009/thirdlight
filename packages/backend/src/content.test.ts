@@ -9,7 +9,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ImportJobPort } from '@thirdlight/asset-pipeline';
-import { ContentJobs, ContentUploads, commandErrorToSession, createAssetInspector } from './content';
+import { createAssetInspector } from './asset-inspector';
+import { ContentJobs, ContentUploads, commandErrorToSession } from './content';
 
 function fakeJobPort(stageId: string): ImportJobPort {
   return {

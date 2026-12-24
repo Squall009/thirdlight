@@ -14,7 +14,8 @@ import type { WorkspaceService } from '@thirdlight/workspace';
 
 import { createAssetFileCheck, reimportProblemLines } from './asset-files';
 import type { BackendConfig } from './config';
-import { ContentRoutes, type createAssetInspector } from './content';
+import { ContentRoutes } from './content';
+import type { createAssetInspector } from './asset-inspector';
 import { createDecalPageAssembler } from './decal-page-assembly';
 import { createFbxConverter } from './fbx';
 import { createFolderImport } from './folder-import';

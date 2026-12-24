@@ -13,7 +13,7 @@ import { ktx2Info } from '@thirdlight/asset-pipeline';
 import { decodePngRgba } from '@thirdlight/project-model/png';
 
 import { encodeUastcStriped } from './ktx2-striped';
-import { createWorkerTextureEncoder, encodeKtx2, uastcEncodeOf, KTX2_ENCODER, KTX2_ENCODER_THREADS_MAX, KTX2_WORKER_MEMORY_BYTES, ktx2EncoderThreads, packKtx2 } from './texture-encode';
+import { createWorkerTextureEncoder, encodeKtx2, uastcEncodeOf, KTX2_ENCODER, KTX2_ENCODER_THREADS_MAX, KTX2_SOURCE_PIXELS_MAX, ktx2EncoderBudget, ktx2EncoderThreads, ktx2JobMemory, packKtx2 } from './texture-encode';
 import { webp } from './test-helpers';
 
 /** A PNG from raw scanlines (each row: filter byte 0 + the packed samples). */
@@ -262,13 +262,18 @@ describe('the encoder worker', () => {
     }
   }, 120_000);
 
-  it('the pool is small: the spare cores, a quarter of memory at a worker\'s peak, at most its cap', () => {
+  it('the pool takes the spare cores and at most a quarter of memory: many small images, few of the largest', () => {
     const GiB = 1024 ** 3;
-    expect(ktx2EncoderThreads(10, 16 * GiB)).toBe(Math.min(KTX2_ENCODER_THREADS_MAX, Math.floor((16 * GiB) / 4 / KTX2_WORKER_MEMORY_BYTES)));
+    expect(ktx2EncoderThreads(10, 16 * GiB)).toBe(8);
     expect(ktx2EncoderThreads(64, 512 * GiB)).toBe(KTX2_ENCODER_THREADS_MAX);
-    expect(ktx2EncoderThreads(10, 4 * GiB)).toBe(1);
     expect(ktx2EncoderThreads(2, 64 * GiB)).toBe(1);
     expect(ktx2EncoderThreads(4, 64 * GiB)).toBe(2);
+    // A small host: as many threads as hold the least, the largest arrays still one at a time.
+    expect(ktx2EncoderThreads(10, 4 * GiB)).toBe(5);
+    expect(Math.floor(ktx2EncoderBudget(4 * GiB) / ktx2JobMemory(KTX2_SOURCE_PIXELS_MAX))).toBe(0);
+    // 16 GiB: every one of ten threads' 1024² images fits, three of the largest arrays do.
+    expect(Math.floor(ktx2EncoderBudget(16 * GiB) / ktx2JobMemory(1024 * 1024))).toBeGreaterThan(ktx2EncoderThreads(10, 16 * GiB));
+    expect(Math.floor(ktx2EncoderBudget(16 * GiB) / ktx2JobMemory(KTX2_SOURCE_PIXELS_MAX))).toBe(3);
   });
 
   it('a job that arrives while an idle worker is ending gets a new worker and its answer', async () => {

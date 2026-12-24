@@ -83,7 +83,8 @@ import { ensureSession, type Core, type ProjectSession } from './session';
 import { restoreSidecars } from './session-v4';
 import { checkResourceFiles } from './resource-check';
 import { locateBlob, locateSourceBlob, openBlobFile, type BlobFile, type LocateBlobResult, type OpenBlobResult } from './blob-files';
-import { FileStamps, FILE_STAMPS_NAME } from './file-stamps';
+import { FileStamps, FILE_STAMPS_NAME, type HashedFile } from './file-stamps';
+import type { ImportPlace } from './import-files';
 import { assetRecordOf } from './catalog-lookup';
 import { isWithin } from './registry';
 import { WatchedAssets, type WatchedAssetsStats } from './watched-assets';
@@ -476,6 +477,27 @@ export function contentOps(core: Core) {
     });
   }
 
+  /** Where the project's files are, for the import work a thread does without the session (null: it cannot be opened). */
+  function importPlace(projectId: string): ImportPlace | null {
+    return withOpenSession<ImportPlace | null>(projectId, (s) => ({ projectId, dir: s.dir, thirdlightDir: s.thirdlightDir, gameFolder: s.gameFolder ?? null, spaceReserveBytes: core.content.deviceSpaceReserveBytes }), () => null);
+  }
+
+  /** Keep what threads read or wrote: the command that follows, and the file checks after it, do not read these files again. */
+  function rememberHashedFiles(projectId: string, files: readonly HashedFile[]): void {
+    withOpenSession(projectId, (s) => {
+      const stamps = stampsOfSession(s);
+      for (const f of files) stamps.remember(f.real, f.stamp, f.digest, f.atMs);
+    }, () => undefined);
+  }
+
+  /** What a game-folder file holds now (null: no file there, or one that cannot be read). */
+  function gameFileDigest(projectId: string, path: string): string | null {
+    return withOpenSession<string | null>(projectId, (s) => {
+      const r = resolveProjectFile(contentCtx(s), path);
+      return r.ok ? fileDigest(contentCtx(s), r.real) : null;
+    }, () => null);
+  }
+
   /** Put what an importer made from a file into the import cache. */
   function writeImportedArtifact(projectId: string, key: ImportKey, bytes: Uint8Array): { ok: true; digest: string } | { ok: false; error: CommandError } {
     return run(projectId, (s) => writeImported(core, contentCtx(s), key, bytes));
@@ -613,6 +635,9 @@ export function contentOps(core: Core) {
     assetFilesYielding,
     missingAssetFiles,
     findMovedAssets,
+    importPlace,
+    rememberHashedFiles,
+    gameFileDigest,
     holdAssetBytes,
     writeImportedArtifact,
     locateImportedArtifact: (projectId: string, key: ImportKey): BlobFile | null => withOpenSession(projectId, (s) => locateImportedByKey(contentCtx(s), key), () => null),

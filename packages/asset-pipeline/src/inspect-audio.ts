@@ -237,7 +237,7 @@ export function inspectAudio(bytes: Uint8Array, options: AudioImportOptions): Au
     throw new TypeError(`inspectAudio: the toolchain must be exactly { "${AUDIO_PIPELINE_NAME}": "${AUDIO_PIPELINE_VERSION}" }`);
   }
   const recipe: AudioRecipe = { profile: 'audio', recipeVersion: 1, toolchain: { ...AUDIO_TOOLCHAIN } };
-  const sourceDigest = sha256Hex(bytes);
+  const sourceDigest = options.job?.digest?.(bytes) ?? sha256Hex(bytes);
   const job = resolveImportJob(options.job, options, sourceDigest);
   let result: AudioMetrics | ImportDiagnostic[];
   const startedAt = job.now();

@@ -15,7 +15,7 @@ import type { DressingDef, EffectDef, MaterialDef } from '@thirdlight/project-mo
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { runCommandNow } from './asset-files';
-import { createAssetInspector } from './content';
+import { createAssetInspector } from './asset-inspector';
 import { createPackInstaller, loadPack, type Pack } from './packs';
 import { api, startBackend, type TestBackend } from './test-helpers';
 

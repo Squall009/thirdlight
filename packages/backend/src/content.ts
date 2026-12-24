@@ -52,16 +52,6 @@ import {
   INSTANCE_BUFFER_INLINE_MAX,
 } from '@thirdlight/protocol';
 import { ID_RE, INSTANCE_FLOATS, MAX_INSTANCES } from '@thirdlight/project-model/limits';
-import {
-  inspectAudio,
-  inspectFont,
-  inspectGlb,
-  inspectImage,
-  AUDIO_TOOLCHAIN,
-  FONT_TOOLCHAIN,
-  IMAGE_TOOLCHAIN,
-  M2_GLTF_TOOLCHAIN,
-} from '@thirdlight/asset-pipeline';
 import { createBehaviorCompiler } from '@thirdlight/behavior-build';
 import type { BehaviorCompiler } from '@thirdlight/behavior-build';
 import {
@@ -147,39 +137,7 @@ export function commandErrorToSession(e: CommandError): SessionError {
   return err;
 }
 
-// ---- the injected inspector ---------------------------------------------------
-
-/**
- * Build the workspace-injected inspector: asset-pipeline's
- * `inspectGlb`/`inspectAudio` bound to the pinned profile/recipe/toolchain.
- * The workspace supplies the job port (clock, cancellation, proposal identity) and forwards
- * the caller's typed request; the importer never reads a clock, PRNG or
- * environment variable itself.
- *
- * `request.kind === 'audio'` selects the audio header inspector;
- * `request.animation` requests the role-aware animated GLB profile.
- * Without either, the static model proposal is byte-unchanged.
- */
-export function createAssetInspector(): StageInspector {
-  return (bytes, job, request) => {
-    if (request?.kind === 'font') {
-      return inspectFont(bytes, { profile: 'font', recipeVersion: 1, toolchain: FONT_TOOLCHAIN, job });
-    }
-    if (request?.kind === 'texture') {
-      return inspectImage(bytes, { profile: 'image', recipeVersion: 1, toolchain: IMAGE_TOOLCHAIN, job });
-    }
-    if (request?.kind === 'audio') {
-      return inspectAudio(bytes, { profile: 'audio', recipeVersion: 1, toolchain: AUDIO_TOOLCHAIN, job });
-    }
-    return inspectGlb(bytes, {
-      profile: 'gltf-glb',
-      recipeVersion: 1,
-      toolchain: M2_GLTF_TOOLCHAIN,
-      job,
-      ...(request?.animation !== undefined ? { animation: request.animation } : {}),
-    });
-  };
-}
+// ---- the injected compiler ----------------------------------------------------
 
 /**
  * Build the workspace-injected behavior-source compiler (`backend`
