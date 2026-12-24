@@ -9,8 +9,8 @@
  * every byte read goes through the injected `WorkspaceService`, and the
  * immutable blob publication is the workspace's non-authoritative preparation
  * step, performed only after a *successful* inspection. The pure asset inspector
- * (`@thirdlight/asset-pipeline`) is constructed here and injected into the
- * workspace, which owns the staged-byte read.
+ * (`asset-inspector.ts`) is injected into the workspace, which owns the
+ * staged-byte read.
  *
  * Behavior-build jobs/publication are structurally unavailable:
  * this module has no behavior-build kind, and the command pipeline already
@@ -58,7 +58,6 @@ import {
   importKeyOfConverted,
   type CommandError,
   type IntegrityPage,
-  type StageInspector,
   type WorkspaceService,
 } from '@thirdlight/workspace';
 import { isFbx, type FbxConverter } from './fbx';
