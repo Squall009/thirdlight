@@ -38,19 +38,29 @@ cannot hold 60. Phase 65 waits for this.
   seconds in which the character moved.
 - The work: ground cover points 36 %, chunk derive 28 %, sea compose 10 %; up to 5 jobs at once. Whole-texture decodes
   come in packs of 6 to 7 with no limit (streamed ones: 2). About half the compiles are asked for by the voxel workers.
-- New content is a shared cause: 58 % of late frames had some on the page, against 21 % of all.
+- **The page's own work for new content is not the lever** (2 profiled walks, 1 traced): in late frames the draw takes 21 to
+  24 ms against 11, and an even slowdown explains 9 to 10 of the extra 10 to 13. Removing all one-off content work
+  would save at most 14 of 126 late frames. Largest pieces, extra ms per late frame: static shadow slices 0.9, voxel
+  draws made 0.9, texture streaming 0.6.
+- **Tried, not kept: budgets counted from the display's frame time**, slices and draws waiting for room. Late 1.45 %
+  before (6 walks), 1.49 % after (9); new batches showed after 32 ms instead of 0.2.
 - A late frame is usually two overruns in a row (about 21, then 25 ms of work): most of the "15 to 20 ms outside the
-  steps" is waiting for the previous frame. About 5 ms a frame is still unnamed.
+  steps" is waiting for the previous frame. The unnamed 5 ms of a normal frame: 2.3 idle, 1.8 small scripts, 0.5 browser.
+- What would help, by a queue model fed with the recorded frames (not tested live): 1 ms less page work in **every**
+  frame, 126 late frames to 88; no file bodies read on the page, 104.
+- **Walks vary up to tenfold** (0.2 to 2.5 % late at the plaza): four against four cannot show a gain under about half.
 - The test container has 8 CPUs (4 fast, 4 slow). A 16-thread PC gets 12 voxel workers and 8 transcoders.
 
 ## Next, in this order
 
-1. **The page's own work for new content**: what it is in the late frames that had it, and make it smaller or spread it.
-2. Whole-texture decodes at most 2 at once after the start (6 to 7 now, no limit). Judge it by whole walks.
-3. Name the 5 ms outside the steps (mostly between the fog window's fill and the scene requests).
+1. **A repeatable measure first**: the same start spot, a path with no walls to jam on, late frames per moving second, and
+   page ms a frame as the main number (it varies far less). Without it no small gain can be proved.
+2. **Less page work in every frame** at the plaza (ms with a profiler): drawing about 6, view culling 3, poses and
+   matrices 1.4. Work that is removed, not delayed; alternation within a walk is a fair test for that.
+3. File bodies read off the page's thread (about 2 ms in a late frame), with the needless copy of each texture file.
+   Then whole-texture decodes at most 2 at once after the start (6 to 7 now, no limit). Judge both by whole walks.
 4. Medium: more spare GPU time when the resolution is chosen; then the cost of each effect, one at a time.
-5. The average on Low (page ms at the plaza with a profiler): drawing about 6, view culling 3, poses and matrices 1.4.
-6. Fights, zone travel, the biggest maps, a truly empty project, Windows, a real 120 Hz display. None measured yet.
+5. Fights, zone travel, the biggest maps, a truly empty project, Windows, a real 120 Hz display. None measured yet.
 
 ## Rules of this work
 
