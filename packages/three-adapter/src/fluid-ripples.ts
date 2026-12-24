@@ -44,10 +44,10 @@ import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 
 import { CameraWindow, windowEdgeSteps, windowUvSteps, WindowTargets } from './camera-window';
-import { releaseStorage } from './dispose';
+import { GrowingPass } from './compute-passes';
 import type { N } from './effects-tsl';
 import { DEFAULT_LIGHTING_TIER, LIGHTING_TIER_SETTINGS } from '@thirdlight/project-model';
-import { grownCapacity, type ScalarOps } from '@thirdlight/shared';
+import type { ScalarOps } from '@thirdlight/shared';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { fallSteps, INTERACTION_TEXELS, PRESSED_EPSILON, type InteractionField } from './interaction-field';
 import { untransformedTexture } from './texel-texture-node';
@@ -178,13 +178,10 @@ export class RippleField {
     press: TSL.uniform(new THREE.Vector4()),
     origin: TSL.uniform(new THREE.Vector2()),
   };
-  private ringBuffer: N = null;
-  private ringCapacity = 0;
-  private pass: N = null;
+  private readonly work = new GrowingPass(RING_FLOATS, RING_CAPACITY_START, (rings) => this.makePass(rings));
   private pending: RippleRing[] = [];
   private quietUntil = -Infinity;
   private lastNow: number | null = null;
-  private renderer: FieldRenderer | null = null;
   /** Passes run so far (diagnostics, tests). */
   passes = 0;
   /** Held still for a GPU measurement (the `fluids` category's hide): no pass runs, the ripples it holds stay. */
@@ -212,8 +209,7 @@ export class RippleField {
    */
   resize(texels: number): void {
     if (texels === this.texels) return;
-    this.pass?.dispose?.();
-    this.pass = null;
+    this.work.dispose();
     this.targets.dispose();
     this.texels = texels;
     this.window = new CameraWindow({ texels, cellM: RIPPLE_CELL_M });
@@ -254,6 +250,9 @@ export class RippleField {
       }
       return false;
     }
+    const work = this.work.fit(renderer, this.pending.length);
+    // Its program is on the way: the ripples stay as they are, and the splashes wait for it.
+    if (work === null) return true;
     this.window.follow(eye[0], eye[2]);
     const moved = this.window.moved;
     (this.u.moved.value as THREE.Vector2).set(clampMove(moved[0], this.texels), clampMove(moved[1], this.texels));
@@ -264,10 +263,8 @@ export class RippleField {
     this.u.dt.value = c.dt;
     const iw = this.interaction.window;
     (this.u.press.value as THREE.Vector4).set(iw.originX, iw.originZ, 1 / iw.side, this.interaction.isLive() ? 1 : 0);
-    this.upload(this.pending);
-    this.pending = [];
-    this.renderer = renderer;
-    void renderer.compute(this.pass);
+    this.upload(work.storage.value, this.pending.splice(0, work.capacity));
+    void renderer.compute(work.pass);
     this.targets.commit(renderer);
     this.passes += 1;
     this.live.value = 1;
@@ -305,7 +302,7 @@ export class RippleField {
 
   /** GPU bytes the field holds (0 until its first pass). */
   bytes(): number {
-    return this.targets.bytes() + this.ringCapacity * RING_FLOATS * 4;
+    return this.targets.bytes() + this.work.bytes;
   }
 
   /** What the field holds now (diagnostics). */
@@ -314,26 +311,12 @@ export class RippleField {
   }
 
   dispose(): void {
-    this.pass?.dispose?.();
-    this.pass = null;
-    if (this.ringBuffer !== null) releaseStorage(this.renderer, [this.ringBuffer.value]);
-    this.ringBuffer = null;
-    this.ringCapacity = 0;
-    this.renderer = null;
+    this.work.dispose();
     this.targets.dispose();
   }
 
-  /** The frame's rings into the buffer (grown, and the pass made again, when they do not fit). */
-  private upload(rings: readonly RippleRing[]): void {
-    if (this.pass === null || rings.length > this.ringCapacity) {
-      const cap = grownCapacity(this.ringCapacity, Math.max(rings.length, 1), RING_CAPACITY_START);
-      this.pass?.dispose?.();
-      if (this.ringBuffer !== null) releaseStorage(this.renderer, [this.ringBuffer.value]);
-      this.ringCapacity = cap;
-      this.ringBuffer = TSL.instancedArray(new Float32Array(cap * RING_FLOATS), 'vec4');
-      this.pass = this.makePass();
-    }
-    const attr = this.ringBuffer.value as THREE.BufferAttribute;
+  /** The frame's rings into the pass's storage. */
+  private upload(attr: THREE.BufferAttribute, rings: readonly RippleRing[]): void {
     const dst = attr.array as Float32Array;
     rings.forEach((r, k) => dst.set([r.x, r.z, RIPPLE_RING_DEPTH_M * r.strength, 0], k * RING_FLOATS));
     this.u.rings.value = rings.length;
@@ -344,12 +327,11 @@ export class RippleField {
     }
   }
 
-  private makePass(): N {
+  private makePass(rings: N): N {
     const T = this.texels;
     const read = untransformedTexture(this.targets.read[0]!);
     const write = this.targets.write[0]!;
     const motion = untransformedTexture(this.interaction.motionTexture());
-    const rings = this.ringBuffer;
     const { moved, courant, keep, dt, press, origin } = this.u;
     const count = this.u.rings;
     return TSL.Fn(() => {

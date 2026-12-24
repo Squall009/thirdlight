@@ -12,6 +12,7 @@ import * as TSLTyped from 'three/tsl';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
+import { computeTestRenderer } from './compute-device-fixture';
 import type { N } from './effects-tsl';
 import { RIPPLE_QUIET_S, RippleField } from './fluid-ripples';
 import { applyFluidShader, fluidGraphInputs, FluidUniforms } from './fluid-shader';
@@ -94,12 +95,27 @@ describe('the ripple field', () => {
     press.dispose();
   });
 
+  it('keeps the splashes for its program while that is built between frames', async () => {
+    const field = new RippleField(new InteractionField());
+    const r = computeTestRenderer();
+    field.splash(1, 2, 0.7);
+    expect(field.update(r as never, EYE, 1)).toBe(true);
+    field.splash(3, 4, 0.5);
+    expect(field.update(r as never, EYE, 1.1)).toBe(true);
+    expect([r.ran.length, field.isLive()]).toEqual([0, false]);
+    await r.built();
+    field.update(r as never, EYE, 1.2);
+    expect([r.ran.length, field.isLive()]).toEqual([1, true]);
+    expect((field as unknown as { u: { rings: { value: number } } }).u.rings.value).toBe(2);
+    field.dispose();
+  });
+
   it('steps in one compute program: the state scrolled with its four neighbours, the interaction field read, the rings in a loop', () => {
     const press = new InteractionField();
     const field = new RippleField(press);
     field.splash(0, 0, 1);
     field.update(fakeRenderer() as never, EYE, 0);
-    const wgsl = computeWgsl((field as unknown as { pass: N }).pass);
+    const wgsl = computeWgsl((field as unknown as { work: { pass: N } }).work.pass);
     expect((wgsl.match(/textureStore/g) ?? []).length).toBe(1);
     // The texel and its four neighbours, each from where it stood before the window moved.
     expect((wgsl.match(/textureLoad/g) ?? []).length).toBeGreaterThanOrEqual(5);

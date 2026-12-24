@@ -28,16 +28,18 @@
  * names none asks for the whole scene's precompile.
  *
  * Shadow programs: a precompile draws no shadow pass, so the shadow programs
- * of what is held are built by a real pass of the key light's shadow maps over
- * those draws alone, one group a frame (`wantShadows`): a voxel world's shadow
- * stand-ins (`voxel-shadow`, `voxel-depth`; shown while held, so their frames
- * are held), and the casting draws of an arriving instance set or shared
- * model draw (`copies-shadow`, one a shadow key not built yet: `shadowKeyOf`;
- * hidden while held, so their frames present, one draw a group). Such a draw is
- * shown once its colour and its shadow programs are built: each held draw
- * shows once the groups it waits for are built (its own, and another draw's
- * that builds a key it skipped), whatever the draws handed before it wait for,
- * without waiting for the gate to be idle.
+ * of what is held are built by a real pass of the key light's shadow maps and
+ * of the lamps' atlas over those draws alone, one group a frame
+ * (`wantShadows`; the driver makes their pipelines on its own threads once a
+ * picture was drawn, and a group is built when they are there): a voxel
+ * world's shadow stand-ins (`voxel-shadow`, `voxel-depth`; shown while held,
+ * so their frames are held), and the casting draws of an arriving instance set
+ * or shared model draw (`copies-shadow`, one a shadow key not built yet:
+ * `shadowKeyOf`; hidden while held, so their frames present, one draw a
+ * group). Such a draw is shown once its colour and its shadow programs are
+ * built: each held draw shows once the groups it waits for are built (its own,
+ * and another draw's that builds a key it skipped), whatever the draws handed
+ * before it wait for, without waiting for the gate to be idle.
  *
  * After a quality change that changed programs, the scene's other draws
  * (props, cover, effects: the voxel worlds' are compiled first, holding the

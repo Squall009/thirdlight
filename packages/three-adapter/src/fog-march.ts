@@ -48,13 +48,13 @@
  * - **Interactive fog** (a gas whose material is `interactive`, at a tier
  *   whose row runs it): a density is thinned where fog's presence field
  *   (fog-presence.ts) says a mover passed, within the band it passed in,
- *   filling back over the material's `regrowSeconds`. The field is made, and
- *   the march's program reads it, only once something pressed into a window
- *   holding such a gas.
+ *   filling back over the material's `regrowSeconds`. The field runs only
+ *   once something pressed into a window holding such a gas; where a world's
+ *   records have one, the march's program reads it from the start (a uniform
+ *   tested a step in such gas), so the first step into it builds no program.
  * - **Cost**: nothing while no view's window holds gas: the stage is not in
  *   the post stack (no program built), which is built again when gas
- *   arrives or leaves, when the tier's row changes and when the presence
- *   field is first read.
+ *   arrives or leaves and when the tier's row changes.
  *
  * The arithmetic is written once over {@link FogOps} (`ScalarOps` with an
  * exponential): the shader runs it on nodes and {@link fogMarchReference}
@@ -377,6 +377,12 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
   return { colour, through: T, span: [tNear, tFar] };
 }
 
+/** What a page's views may come to hold, as their worlds' material records say: gas, and gas that movers clear. */
+export interface FogExpects {
+  gas(): boolean;
+  interactive(): boolean;
+}
+
 /** A view whose gas the march draws: its density window and the frame it is placed in. */
 export interface FogMarchSource {
   /** The density window (null: none: no gas). */
@@ -468,7 +474,7 @@ function blankWindow(): THREE.Data3DTexture {
  * (a page draws one voxel world's gas).
  */
 export class FogMarch {
-  private readonly sources = new Map<() => Iterable<FogMarchSource>, () => boolean>();
+  private readonly sources = new Map<() => Iterable<FogMarchSource>, FogExpects>();
   /** Frames the stage was updated for at rest since its nodes were made: past {@link IDLE_DRAWS} its target is not drawn. */
   private idleFrames = 0;
   /** The targets of the stages built and not disposed. */
@@ -514,11 +520,8 @@ export class FogMarch {
     });
   }
 
-  /**
-   * A page's views hand their gas to the march from now on (`views`: those drawing now; `expects`: whether they may
-   * come to hold any, their world having gas materials); returns the release.
-   */
-  watch(views: () => Iterable<FogMarchSource>, expects: () => boolean = () => false): () => void {
+  /** A page's views hand their gas to the march from now on (`views`: those drawing now); returns the release. */
+  watch(views: () => Iterable<FogMarchSource>, expects: FogExpects = { gas: () => false, interactive: () => false }): () => void {
     this.sources.set(views, expects);
     return () => void this.sources.delete(views);
   }
@@ -543,7 +546,7 @@ export class FogMarch {
    * first fog builds no stack again in that frame.
    */
   get expected(): boolean {
-    for (const expects of this.sources.values()) if (expects()) return true;
+    for (const expects of this.sources.values()) if (expects.gas()) return true;
     return false;
   }
 
@@ -575,9 +578,11 @@ export class FogMarch {
     return most;
   }
 
-  /** Whether the march's program reads the presence field: it was made, and the drawn window holds interactive gas at a tier that runs it. */
+  /** Whether the march's program reads the presence field: a view may come to hold interactive gas, at a tier that runs it. */
   private presenceRead(t: FogTierSettings): boolean {
-    return this.presence?.made === true && this.longestRegrow(t) > 0;
+    if (this.presence === null || !t.interactive) return false;
+    for (const expects of this.sources.values()) if (expects.interactive()) return true;
+    return false;
   }
 
   /**
@@ -588,11 +593,8 @@ export class FogMarch {
     const p = this.presence;
     if (p === null) return;
     const longest = this.longestRegrow();
-    const was = p.made;
     if (longest <= 0) p.rest();
     else if (p.update(renderer, eye, now, wind, longest)) this.changed();
-    // The first pass made the field: the stack is built again to read it.
-    if (!was && p.made) this.changed();
   }
 
   /** The regrow rate (1/s; 0: none or not interactive) of the gas the drawn window holds at a world point (vec3), in a shader. */

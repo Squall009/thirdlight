@@ -5,6 +5,7 @@
  * packed again whenever residency changed (`SurfaceResolveTable`).
  */
 import type { PackedTable } from './block-table';
+import { compileCompute, type ComputePipeline } from './compute-pipelines';
 import { RESOLVE_WGSL, RESOLVE_WORKGROUP } from './surface-resolve-wgsl';
 import { TEXEL_WORDS } from './surface-resolve';
 import { GPU_BUFFER_USAGE as USAGE, type GpuBuffer, type GpuEncoder, type TracerDevice } from './tracer-gpu';
@@ -15,16 +16,12 @@ export class GpuResolve {
   private table: GpuBuffer | null = null;
   private out: GpuBuffer | null = null;
 
-  private constructor(private readonly device: TracerDevice, private readonly pipeline: { getBindGroupLayout(i: number): unknown }) {
+  private constructor(private readonly device: TracerDevice, private readonly pipeline: ComputePipeline) {
     this.params = device.createBuffer({ size: 16, usage: USAGE.UNIFORM | USAGE.COPY_DST, label: 'resolve params' });
   }
 
   static async create(device: TracerDevice): Promise<GpuResolve> {
-    const module = device.createShaderModule({ code: RESOLVE_WGSL, label: 'surface resolve' });
-    const info = await module.getCompilationInfo?.();
-    const errors = info?.messages.filter((m) => m.type === 'error') ?? [];
-    if (errors.length > 0) throw new Error(`surface resolve WGSL: ${errors.map((m) => `${m.lineNum}: ${m.message}`).join('; ')}`);
-    return new GpuResolve(device, device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label: 'surface resolve' }));
+    return new GpuResolve(device, await compileCompute(device, RESOLVE_WGSL, 'surface resolve'));
   }
 
   /** Upload a packed table: where it changed, or whole into a buffer of its own when its words are a new array. */

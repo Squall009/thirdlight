@@ -691,9 +691,10 @@ page in the same commit.
   read from the density window at three heights up it (no interactive gas there: nothing cleared). No pressure solve,
   no drag: the fog is thinned where the mover went. The march thins an interactive gas's density by the field's
   filtered share within the band, fading out over 0.5 m past its feet and top (`FOG_WAKE_FADE_M`): one simulated
-  layer, so fog on another storey is untouched. Nothing is made until a drawn window holds an interactive gas and
-  something presses; the march's program reads the field (key `/presence`) only from the field's first pass while
-  the window holds an interactive gas, and the pass stops the window's longest regrow after the last press. The
+  layer, so fog on another storey is untouched. No pass is made until a drawn window holds an interactive gas and
+  something presses; the march's program reads the field (key `/presence`) from the start in a world whose material
+  records hold such a gas, by a uniform that is off while nothing was cleared, so a first step into it builds no
+  program in a frame; the pass stops the window's longest regrow after the last press. The
   tier row's `interactive` runs it (medium and high; low off: its pass read about 0.36 ms stand-alone on this host);
   `?fogInteractive=on|off` sets it at any tier. Memory `fogPresence` (1 MiB where it runs); texture units, the march
   with it 0 / 6 (0 / 4 at low with the flag); GPU pass hide `fog presence field` (category `fog`). A CPU reference
@@ -1266,9 +1267,16 @@ never shared under the key it began with (`node-builds.ts` `unshareStaleBuild`);
 renderer's target and outputs back (`own-target-draw.ts` `putBackOnThrow`). `ctx.stats.prepared` counts what is built ahead of what was asked for; a game draws its own bar from it.
 Generated shader text is not stored between visits: measured on the floor GPU, three's set-up of the live nodes is two
 thirds of a build and cannot be skipped, and a fifth of the texts differ from one visit to the next. If the live scene camera still encounters a new colour pipeline, the same three.js cache builds it
-asynchronously. Draws using that pipeline appear once ready, while other draws continue. The adapter counts
-pending pipelines in `lighting.programs` and requests a redraw when each settles. Forced captures, probes and
-shadow maps keep their own draw path. Live frames build nothing themselves and take no long task
+asynchronously, on the driver's threads: one made where it is asked for is compiled in the GPU process, and every
+frame waits for it. Draws using that pipeline appear once ready, while other draws continue. The adapter counts
+pending pipelines in `lighting.programs` and requests a redraw when each settles. From the first picture on the shadow
+passes do the same: a map that is kept (the sun's static one, a lamp's tiles) notes which pipelines it was drawn without
+(`left-out-draws.ts`) and is drawn again once they are there. Forced captures and probes make theirs at once. The
+engine's compute passes are compiled beside the frames too, those written in WGSL (`compute-pipelines.ts`: the light
+volume, the surface light, probes and reflections, the traced structure) and those in nodes (`compute-passes.ts`: the
+interaction field, ripples, fog's presence field, the voxel page copies): a pass whose program is not there keeps its
+work for the frames until it is, and where a larger program is on the way the smaller one runs on. Live frames build
+nothing themselves and take no long task
 (`first-draws.ts`): a draw whose program is not there is left out of the frame, what it stands in for (a batch's or a
 merged cell's members, `STAND_INS_KEY`) drawn in its place, and its program built in the background (hurried
 past `FIRST_DRAW_HURRY_MS`; past `FIRST_DRAW_WAIT_MS` the draw builds it, one at a time). The page's share of such a build, a model file's assembly, an arriving model's
@@ -1284,12 +1292,15 @@ again (`storage-growth.ts`). A streamed texture array changes levels the same wa
 filled beside the drawn one over frames, then exchanged for it, and only its mip tail stays on the CPU. Fog's march and the underwater view are built into the post stack while their gas or liquid
 is in the world and rest, drawing nothing, until a view is in it. A precompile draws no shadow pass, so held draws' shadow programs (a
 world's shadow stand-ins; an arriving instance set's casting draws, one a shadow key: `shadowKeyOf`) are built by a real
-pass of the key light's two shadow maps over them alone into a one-texel stand-in of each map's target
-(`CachedShadowNode.warmCasters`), a group of `WARM_SHADOW_GROUP_DRAWS` stand-ins a held frame, or of
+pass of the key light's two shadow maps, and of the lamps' atlas where a light has tiles in it, over them alone into a
+one-texel stand-in of each target (`CachedShadowNode.warmCasters`, `AdapterShadowAtlas.warmCasters`; a pipeline is made
+for a target's formats, so a lamp's is not the sun's), their pipelines on the driver's threads once a picture was drawn
+(the gate reports a group when they are there and builds the next one meanwhile), a group of `WARM_SHADOW_GROUP_DRAWS` stand-ins a held frame, or of
 `WARM_SET_SHADOW_GROUP_DRAWS` (one) set draw a presented frame, shadow and background groups in the order handed; each
 held draw shows once the groups it waits for are built (its own, and another's building a key it skipped), not when the
-gate is idle, and a set shows once both kinds are built. Both maps' passes, drawn and warm, hand three each caster's
-shadow source (`shadow-source.ts` `shadowSourceOf`, counted in `shadowMaps.shadowSources`): a plain look (nothing that
+gate is idle, and a set shows once both kinds are built. Both maps' and the atlas's passes, drawn and warm, hand three
+each caster's shadow source (`shadow-source.ts` `shadowSourceOf`, counted in `shadowMaps.shadowSources`), and every
+light's shadow material has the one plain colour (`withPlainShadow`), so the sun's two maps share a program: a plain look (nothing that
 changes a shadow's coverage or shape) a shared source per sides, a cut-out one per sides and kind of map (its texture and threshold read from the caster
 drawn), a mask that ends pieces by the eye's distance none (`WHOLE_SHADOW`), a look shaped by nodes (wind, a graph's alpha,
 a mask) one per set of those nodes, so materials drawing through one graph bank share it, anything else its own

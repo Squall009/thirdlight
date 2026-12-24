@@ -1131,9 +1131,9 @@ export class VoxelWorldDraws {
     return { worlds, batches: this.batches, applied: this.applied, replaced: this.replaced, waiting: this.waiting.length, staging: { ...this.staging } };
   }
 
-  /** Whether a world shown may come to hold a liquid or a gas: its records have one. */
-  private expects(use: 'liquid' | 'gas'): boolean {
-    return this.worlds.size > 0 && this.fluidRecords.some((m) => m.voxel?.use === use);
+  /** Whether a world shown may come to hold a liquid or a gas (`interactive`: one that movers clear): its records have one. */
+  private expects(use: 'liquid' | 'gas' | 'interactive'): boolean {
+    return this.worlds.size > 0 && this.fluidRecords.some((m) => (use === 'interactive' ? m.voxel?.gas?.interactive === true : m.voxel?.use === use));
   }
 
   /** The page's liquid programs, made with the first view (the material library is the adapter's, there by then). */
@@ -1150,7 +1150,7 @@ export class VoxelWorldDraws {
         this.unregister.push(
           library.fogMarch.watch(function* () {
             for (const w of worlds.values()) if (!w.shared) yield w.view.gases;
-          }, () => this.expects('gas')),
+          }, { gas: () => this.expects('gas'), interactive: () => this.expects('interactive') }),
         );
     }
     return this.fluidLooks;

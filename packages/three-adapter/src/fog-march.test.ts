@@ -210,7 +210,7 @@ describe('the march in the post stack', () => {
   it('is held at rest where gas may come: its pass is drawn a few times for its programs, then not until gas is near', () => {
     const march = new FogMarch(() => LIGHTING_TIER_SETTINGS.medium.fog);
     let gas = false;
-    march.watch(() => [], () => gas);
+    march.watch(() => [], { gas: () => gas, interactive: () => false });
     expect([march.included, march.expected]).toEqual([false, false]);
     gas = true;
     expect([march.included, march.expected]).toEqual([false, true]);

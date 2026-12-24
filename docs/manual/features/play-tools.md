@@ -269,7 +269,10 @@ cover), and `ctx.scenes.ready` waits until none is still building, so a
 loading screen held on ready covers the builds and the first frames after it
 do not stall on a new shader (the first entry in a browser session pays the
 most; the diagnostics' `programsAfterReady` names any shader still built
-after ready, by material and pass: the aim is none). A quality change while
+after ready, by material and pass: the aim is none). A shader the load did not
+foresee is compiled beside the frames, by the graphics driver's own threads:
+what needs it appears a few frames later, and a shadow map drawn without it is
+drawn again; no frame waits. A quality change while
 playing builds only what it changes: a
 larger or smaller shadow map is resized without new shaders; a level that
 changes shaders (another lighting tier, post effects, ambient occlusion)

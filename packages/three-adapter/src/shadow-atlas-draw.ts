@@ -18,7 +18,9 @@
  *   render-object function (a stand-in light's `ShadowNode` gives both), so
  *   alpha-masked, see-through, bending and instanced casters draw into a
  *   tile exactly as into a light's own shadow map; a layered light's
- *   shadow-caster mask filters the casters. The render target's viewport is
+ *   shadow-caster mask filters the casters. Each is drawn from its shadow
+ *   source (`shadow-source.ts`), as in the key light's maps, so casters
+ *   that cast alike share a program. The render target's viewport is
  *   the tile, with no clear (the other tiles stay): the tile's old depth is
  *   wiped by a quad drawn first at the far depth with the depth test off.
  * - **A spot's camera** is three's spot shadow camera (its cone's angle,
@@ -39,6 +41,8 @@
  *   static object listed), or something moved within its reach (the frame's
  *   movers). A light seen through faces then draws only the faces a mover is
  *   in or was last drawn in, and those a static change reaches (`FaceRedraws`).
+ *   A tile drawn before the pipeline of one of its casters was there is drawn
+ *   again once it is (`left-out-draws.ts`).
  *
  * Diagnostics: `renderer.shadowAtlas` (side, lights, tiled, waiting, tiles
  * and texels drawn a frame, the share of the atlas in tiles, MiB).
@@ -56,11 +60,15 @@ import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import type { CopyMergedDraws } from './copy-merged-draws';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { objectLightLayers } from './light-layers';
+import { LeftOutDraws, notingLeftOut } from './left-out-draws';
+import { buildingAhead } from './node-builds';
 import type { InstanceOcclusion } from './occlusion-instances';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { FaceRedraws, ShadowAtlasPlan, shadowRank, type AtlasRequest, type AtlasTile, type ShadowAtlasDiagnostics } from './shadow-atlas';
 import { AREA_BACK_FACE, CUBE_FACES, cubeDepthTerms, placeCubeFace } from './shadow-cube';
 import { isPreCompiling, type LocalShadowChanges } from './shadow-casters';
+import { withPlainShadow, withShadowSources, type ShadowRenderObjectFn } from './shadow-source';
+import { CastersAlone } from './shadow-warm';
 
 const TSL: N = TSLTyped;
 const { float, positionGeometry, vec4 } = TSL;
@@ -89,6 +97,18 @@ export interface AtlasRenderer extends OwnTargetRenderer {
 
 type RenderObjectFn = (object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group: unknown, ...rest: unknown[]) => void;
 
+/** A square target of the atlas's formats (a pipeline is made for those): a 16-bit depth texture and the smallest colour three's target needs. */
+function atlasTarget(side: number, reversed: boolean): THREE.RenderTarget & { depthTexture: THREE.DepthTexture } {
+  const depth = new THREE.DepthTexture(side, side, THREE.UnsignedShortType);
+  depth.name = 'ShadowAtlasDepth';
+  depth.compareFunction = reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
+  depth.minFilter = THREE.LinearFilter;
+  depth.magFilter = THREE.LinearFilter;
+  const target = new THREE.RenderTarget(side, side, { format: THREE.RedFormat, type: THREE.UnsignedByteType, depthBuffer: true, depthTexture: depth, generateMipmaps: false });
+  target.texture.name = 'ShadowAtlas';
+  return target as THREE.RenderTarget & { depthTexture: THREE.DepthTexture };
+}
+
 /** One renderer's atlas: the render target, three's shadow material and render-object function, the wiping quad. */
 class AtlasTarget {
   readonly target: THREE.RenderTarget;
@@ -98,8 +118,12 @@ class AtlasTarget {
   private readonly shadowNode: { getShadowMaterial(): THREE.Material; getShadowRenderObjectFunction(renderer: unknown, shadow?: unknown): RenderObjectFn; dispose(): void };
   private readonly wipe: THREE.Mesh;
   private readonly wipeScene = new THREE.Scene();
-  private base: RenderObjectFn | null = null;
+  /** Three's own function, it with each caster drawn from its shadow source, and that with the tile's wipe and filter. */
+  private three: RenderObjectFn | null = null;
+  private sourced: RenderObjectFn | null = null;
   private filtered: RenderObjectFn | null = null;
+  /** One texel of the atlas's formats, for the passes that only build programs (made at the first). */
+  private warmTarget: ReturnType<typeof atlasTarget> | null = null;
   /** The layers casting into the tile drawn now, and whether its tile was wiped yet. */
   private mask = LIGHT_LAYERS_ALL;
   private wiped = false;
@@ -117,14 +141,9 @@ class AtlasTarget {
     readonly side: number,
     readonly reversed: boolean,
   ) {
-    const depth = new THREE.DepthTexture(side, side, THREE.UnsignedShortType);
-    depth.name = 'ShadowAtlasDepth';
-    depth.compareFunction = reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
-    depth.minFilter = THREE.LinearFilter;
-    depth.magFilter = THREE.LinearFilter;
-    this.target = new THREE.RenderTarget(side, side, { format: THREE.RedFormat, type: THREE.UnsignedByteType, depthBuffer: true, depthTexture: depth, generateMipmaps: false });
-    this.target.texture.name = 'ShadowAtlas';
-    this.depth = depth;
+    const target = atlasTarget(side, reversed);
+    this.target = target;
+    this.depth = target.depthTexture;
     this.shadowNode = new (THREE.ShadowNode as unknown as new (l: THREE.Light, s: THREE.LightShadow) => AtlasTarget['shadowNode'])(this.standIn, this.standIn.shadow);
     const m = new THREE.MeshBasicNodeMaterial();
     m.name = 'shadow atlas wipe';
@@ -146,12 +165,38 @@ class AtlasTarget {
     this.wipe.updateMatrixWorld();
   }
 
-  /** Draw the first `count` of `tiles` (their views' cameras placed) of `scene` into the atlas. */
-  draw(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, tiles: readonly { tile: AtlasTile; camera: THREE.PerspectiveCamera; mask: number }[], count: number): void {
+  /** Three's shadow render-object function, each caster drawn from its shadow source. */
+  private casters(renderer: AtlasRenderer): RenderObjectFn {
+    const three = this.shadowNode.getShadowRenderObjectFunction(renderer, this.standIn.shadow);
+    if (three !== this.three) {
+      this.three = three;
+      this.sourced = withShadowSources(three as ShadowRenderObjectFn, renderer) as RenderObjectFn;
+      this.filtered = null;
+    }
+    return this.sourced!;
+  }
+
+  /**
+   * The programs and pipelines the draws of `scene` (held ones alone) take in a tile, built by a pass over them into
+   * one texel of the atlas's formats: no tile is touched.
+   */
+  warm(renderer: AtlasRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
     const state = RendererUtils.resetRendererAndSceneState(renderer, scene, {});
-    const base = this.shadowNode.getShadowRenderObjectFunction(renderer, this.standIn.shadow);
-    if (base !== this.base) {
-      this.base = base;
+    try {
+      scene.overrideMaterial = withPlainShadow(this.shadowNode.getShadowMaterial());
+      renderer.setRenderObjectFunction(this.casters(renderer));
+      this.standIn.shadow.camera = camera;
+      drawIntoOwnTarget(renderer, (this.warmTarget ??= atlasTarget(1, this.reversed)), () => renderer.render(scene, camera));
+    } finally {
+      RendererUtils.restoreRendererAndSceneState(renderer, scene, state);
+    }
+  }
+
+  /** Draw the first `count` of `tiles` (their views' cameras placed) of `scene` into the atlas. */
+  draw(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, tiles: readonly Draw[], count: number): void {
+    const state = RendererUtils.resetRendererAndSceneState(renderer, scene, {});
+    const base = this.casters(renderer);
+    if (this.filtered === null) {
       this.filtered = (object, s, camera, geometry, material, group, ...rest) => {
         // The tile's old depth wiped first (the render-object calls come in draw order).
         if (!this.wiped) {
@@ -177,7 +222,7 @@ class AtlasTarget {
     scene.name = 'Shadow atlas';
     try {
       renderer.autoClear = false;
-      scene.overrideMaterial = this.shadowNode.getShadowMaterial();
+      scene.overrideMaterial = withPlainShadow(this.shadowNode.getShadowMaterial());
       renderer.setRenderObjectFunction(this.filtered);
       drawIntoOwnTarget(renderer, this.target, () => {
         if (this.needsWipe) {
@@ -186,7 +231,7 @@ class AtlasTarget {
           renderer.render(this.wipeScene, view);
         }
         for (let i = 0; i < count; i += 1) {
-          const { tile, camera, mask } = tiles[i]!;
+          const { tile, camera, mask, leftOut } = tiles[i]!;
           this.target.viewport.set(tile.x, tile.y, tile.size, tile.size);
           this.target.scissor.set(tile.x, tile.y, tile.size, tile.size);
           // The view's layers, and what is drawn off the view (a cut-away roof, a room no portal shows, a voxel relief
@@ -202,8 +247,9 @@ class AtlasTarget {
             merged.beginPass('other', (row) => row.mesh.castShadow && (mask === LIGHT_LAYERS_ALL || (objectLightLayers(row.mesh) & mask) !== 0));
             this.mergedDraws = merged;
           }
+          leftOut.clear();
           try {
-            renderer.render(scene, camera);
+            notingLeftOut(renderer, leftOut, () => renderer.render(scene, camera));
           } finally {
             this.mergedDraws = null;
           }
@@ -223,6 +269,8 @@ class AtlasTarget {
   dispose(): void {
     this.target.dispose();
     this.depth.dispose();
+    this.warmTarget?.depthTexture.dispose();
+    this.warmTarget?.dispose();
     this.shadowNode.dispose();
     this.wipe.geometry.dispose();
     (this.wipe.material as THREE.Material).dispose();
@@ -272,6 +320,8 @@ export interface AtlasFrameDeps {
 interface Kept {
   /** One camera a view: a spot's one, a light seen through faces six (face order). */
   readonly cameras: THREE.PerspectiveCamera[];
+  /** What each view's tile was drawn without (its caster's pipeline was not there yet). */
+  readonly leftOut: readonly LeftOutDraws[];
   /** The first camera's projection × view the tiles were drawn with, and the static revision. */
   readonly drawnWith: THREE.Matrix4;
   revision: number;
@@ -285,11 +335,12 @@ interface Kept {
 const POSE_NUMBERS = 10;
 const _pose = new Float64Array(POSE_NUMBERS);
 
-/** A tile drawn this frame: the view's camera and the layers that cast into it. */
+/** A tile drawn this frame: the view's camera, the layers that cast into it, and where what it lacks is noted. */
 interface Draw {
   tile: AtlasTile;
   camera: THREE.PerspectiveCamera;
   mask: number;
+  leftOut: LeftOutDraws;
 }
 
 const _frustum = new THREE.Frustum();
@@ -322,6 +373,9 @@ export class AdapterShadowAtlas {
   private readonly draws: Draw[] = [];
   private drawCount = 0;
   private lastAt = -1;
+  /** The held draws' warm passes and the camera they are drawn through (none yet: null). */
+  private castersAlone: CastersAlone | null = null;
+  private warmCamera: THREE.PerspectiveCamera | null = null;
 
   constructor(
     private readonly d: AtlasFrameDeps,
@@ -385,8 +439,9 @@ export class AdapterShadowAtlas {
       const changed = k.revision !== revision || staticAll || !k.drawnWith.equals(_place);
       const near = spheresReach(movers, p, a.reach);
       const touched = spheresReach(placed, p, a.reach);
-      let dirty = changed || near || touched;
-      if (a.kind !== 'spot') dirty = k.faces.note(changed, near ? moverFaces(k.cameras, this.facesOf(a), movers) : 0, touched ? moverFaces(k.cameras, this.facesOf(a), placed) : 0) || dirty;
+      const late = lateViews(k);
+      let dirty = changed || near || touched || late !== 0;
+      if (a.kind !== 'spot') dirty = k.faces.note(changed, near ? moverFaces(k.cameras, this.facesOf(a), movers) : 0, late | (touched ? moverFaces(k.cameras, this.facesOf(a), placed) : 0)) || dirty;
       // A light seen through faces ranks at half weight: its faces cost six views.
       const faces = a.kind === 'spot' ? 1 : this.facesOf(a).length;
       requests.push({ key: a.key, rank: faces > 1 ? rank / 2 : rank, fade, dirty, faces });
@@ -403,7 +458,7 @@ export class AdapterShadowAtlas {
       const faces = a.kind === 'spot' ? [0] : this.facesOf(a);
       if (g !== undefined && g.draw !== null) {
         const want = a.kind === 'spot' ? 1 : k.faces.draw(g.draw, faceBits(faces));
-        for (let i = 0; i < g.draw.length; i += 1) if (a.kind === 'spot' || (want & (1 << faces[i]!)) !== 0) this.addDraw(g.draw[i]!, k.cameras[faces[i]!]!, a.casterMask);
+        for (let i = 0; i < g.draw.length; i += 1) if (a.kind === 'spot' || (want & (1 << faces[i]!)) !== 0) this.addDraw(g.draw[i]!, k, faces[i]!, a.casterMask);
         k.revision = revision;
         k.drawnWith.multiplyMatrices(k.cameras[0]!.projectionMatrix, k.cameras[0]!.matrixWorldInverse);
       }
@@ -462,6 +517,20 @@ export class AdapterShadowAtlas {
     this.drawCount = 0;
   }
 
+  /**
+   * Build the programs `objects` (held draws of `frameScene`) take in the atlas's tiles before a frame draws them
+   * there, as the key light's maps do ({@link CachedShadowNode.warmCasters}). Returns the passes drawn (0: no light has
+   * a tile, so there is nothing to match).
+   */
+  warmCasters(renderer: AtlasRenderer, frameScene: THREE.Scene, objects: readonly THREE.Object3D[], pipelines: Promise<void>[] | null = null): number {
+    const gpu = this.gpu;
+    if (gpu === null || this.gpuRenderer !== renderer || objects.length === 0) return 0;
+    const view = (this.warmCamera ??= new THREE.PerspectiveCamera(90, 1, SHADOW_CAMERA_NEAR, 500));
+    view.layers.enableAll();
+    (this.castersAlone ??= new CastersAlone()).draw(frameScene, objects, (scene) => buildingAhead(() => gpu.warm(renderer, scene, view), pipelines));
+    return 1;
+  }
+
   /** Whether the next frames draw something else (a host drawing on demand must draw them). */
   moving(): boolean {
     return this.plan.moving();
@@ -478,13 +547,16 @@ export class AdapterShadowAtlas {
     this.dropGpu();
   }
 
-  private addDraw(tile: AtlasTile, camera: THREE.PerspectiveCamera, mask: number): void {
+  private addDraw(tile: AtlasTile, k: Kept, view: number, mask: number): void {
+    const camera = k.cameras[view]!;
+    const leftOut = k.leftOut[view]!;
     const d = this.draws[this.drawCount];
-    if (d === undefined) this.draws.push({ tile, camera, mask });
+    if (d === undefined) this.draws.push({ tile, camera, mask, leftOut });
     else {
       d.tile = tile;
       d.camera = camera;
       d.mask = mask;
+      d.leftOut = leftOut;
     }
     this.drawCount += 1;
   }
@@ -504,7 +576,7 @@ export class AdapterShadowAtlas {
         shadowSeesCutaways(camera);
         return camera;
       });
-      this.kept.set(a.key, (k = { cameras, drawnWith: new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), revision: -1, pose: new Float64Array(POSE_NUMBERS).fill(Number.NaN), faces: new FaceRedraws() }));
+      this.kept.set(a.key, (k = { cameras, leftOut: cameras.map(() => new LeftOutDraws()), drawnWith: new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), revision: -1, pose: new Float64Array(POSE_NUMBERS).fill(Number.NaN), faces: new FaceRedraws() }));
     }
     return k;
   }
@@ -579,6 +651,13 @@ const NO_SPHERES: ArrayLike<number> = [];
 export function spheresReach(spheres: ArrayLike<number>, p: THREE.Vector3, reach: number): boolean {
   for (let m = 0; m + 3 < spheres.length; m += 4) if (Math.hypot(spheres[m]! - p.x, spheres[m + 1]! - p.y, spheres[m + 2]! - p.z) < reach + spheres[m + 3]!) return true;
   return false;
+}
+
+/** The views (bits) of a light whose tiles lack a caster that can be drawn now. */
+function lateViews(k: Kept): number {
+  let bits = 0;
+  for (let v = 0; v < k.leftOut.length; v += 1) if (k.leftOut[v]!.ready()) bits |= 1 << v;
+  return bits;
 }
 
 /** The bits of `faces`. */

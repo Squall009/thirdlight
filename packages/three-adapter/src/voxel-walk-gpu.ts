@@ -19,6 +19,7 @@
  */
 import { applyWalkWires, WALK_ENTRY_WORDS, WALK_PAGE_WORDS, WalkTable, walkVoxels, type WalkBatchRay, type WalkBlockWire } from '@thirdlight/voxel';
 
+import { reportWgslErrors, type ComputePipeline, type ComputePipelineDevice } from './compute-pipelines';
 import { gpuPassHides } from './gpu-pass-hides';
 import { GPU_BUFFER_USAGE, GPU_MAP_READ, grownGpuBuffer, type GpuBuffer, type GpuEncoder } from './tracer-gpu';
 import { voxelWalkWgsl, WALK_GPU_MAX_STEPS } from './voxel-walk-wgsl';
@@ -31,10 +32,9 @@ export interface VoxelWalkBuffers {
 }
 
 /** The part of a `GPUDevice` the walk calls. */
-interface WalkDevice {
+interface WalkDevice extends ComputePipelineDevice {
   createBuffer(desc: { size: number; usage: number; label?: string }): GpuBuffer;
   createShaderModule(desc: { code: string; label?: string }): unknown;
-  createComputePipeline(desc: Record<string, unknown>): { getBindGroupLayout(i: number): unknown };
   createBindGroup(desc: Record<string, unknown>): unknown;
   createCommandEncoder(): GpuEncoder;
   readonly queue: { writeBuffer(b: GpuBuffer, offset: number, data: ArrayBufferView, dataOffset?: number, size?: number): void; submit(list: unknown[]): void; onSubmittedWorkDone(): Promise<void> };
@@ -135,7 +135,8 @@ export class VoxelWalkGpu {
   readonly table = new WalkTable();
   private tableBuf: GpuBuffer | null = null;
   private pagesBuf: GpuBuffer | null = null;
-  private readonly pipeline: { getBindGroupLayout(i: number): unknown };
+  /** The trace pass's pipeline, made for the first rays walked here (a check's or the bench's: a game's rays are walked by the passes that bind {@link buffers}). */
+  private tracePipeline: ComputePipeline | null = null;
   private readonly params: GpuBuffer;
   private bench: { readonly rays: GpuBuffer; readonly hits: GpuBuffer; readonly count: number; bind: unknown; bindFor: GpuBuffer | null } | null = null;
   private benchHidden = false;
@@ -145,12 +146,6 @@ export class VoxelWalkGpu {
   readonly counters = { uploads: 0, uploadBytes: 0, wholeUploads: 0, benchFrames: 0 };
 
   constructor(private readonly device: WalkDevice) {
-    const module = device.createShaderModule({ code: TRACE_WGSL, label: 'occupancy walk' }) as { getCompilationInfo?(): Promise<{ messages: ReadonlyArray<{ type: string; lineNum: number; message: string }> }> };
-    // A program that does not compile only fails its dispatches later (a read back never answers): said at once instead.
-    void module.getCompilationInfo?.().then((info) => {
-      for (const m of info.messages) if (m.type === 'error') console.error(`occupancy walk WGSL, line ${m.lineNum}: ${m.message}`);
-    });
-    this.pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label: 'occupancy walk' });
     this.params = device.createBuffer({ size: 16, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST, label: 'occupancy walk params' });
     this.unregister = gpuPassHides.register({ category: 'lighting', name: 'occupancy walk bench', present: () => this.bench !== null, hide: (h) => (this.benchHidden = h) });
   }
@@ -213,10 +208,19 @@ export class VoxelWalkGpu {
     this.counters.uploads++;
   }
 
+  private pipeline(): ComputePipeline {
+    if (this.tracePipeline !== null) return this.tracePipeline;
+    const label = 'occupancy walk';
+    const module = this.device.createShaderModule({ code: TRACE_WGSL, label });
+    // A program that does not compile would leave the read back unanswered: said at once instead.
+    reportWgslErrors(module, label);
+    return (this.tracePipeline = this.device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label }));
+  }
+
   private bindGroup(rays: GpuBuffer, hits: GpuBuffer): unknown {
     if (this.tableBuf === null) this.upload();
     return this.device.createBindGroup({
-      layout: this.pipeline.getBindGroupLayout(0),
+      layout: this.pipeline().getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: this.params } },
         { binding: 1, resource: { buffer: rays } },
@@ -230,7 +234,7 @@ export class VoxelWalkGpu {
   private dispatch(enc: GpuEncoder, bind: unknown, count: number): void {
     this.device.queue.writeBuffer(this.params, 0, new Uint32Array([count, this.table.maxLevel, 0, 0]));
     const pass = enc.beginComputePass({ label: 'occupancy walk' });
-    pass.setPipeline(this.pipeline);
+    pass.setPipeline(this.pipeline());
     pass.setBindGroup(0, bind);
     pass.dispatchWorkgroups(Math.ceil(count / WALK_WORKGROUP));
     pass.end();

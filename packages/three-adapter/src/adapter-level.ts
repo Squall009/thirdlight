@@ -106,7 +106,10 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
     want: () => d.precompile().want(),
     wantGroups: (g) => d.precompile().wantGroups(g),
     wantBackground: (g, done, first) => d.precompile().wantBackground(g, done, first),
-    ...(warmSetShadowsFromUrl(pageSearch()) ? { wantShadows: (g: readonly (readonly THREE.Object3D[])[], presents: boolean, done?: () => void) => d.precompile().wantShadows(g, presents, done) } : {}),
+    ...(warmSetShadowsFromUrl(pageSearch()) ? {
+      // The device's part of a group ends between frames: a host drawing on demand is asked for the one that shows its draws.
+      wantShadows: (g: readonly (readonly THREE.Object3D[])[], presents: boolean, done?: (ok?: boolean) => void) => d.precompile().wantShadows(g, presents, (ok) => (done?.(ok), changed())),
+    } : {}),
   });
   // Rule scatter: stored copies and ground cover (scatter-host.ts).
   const scatter = createScatterHost({

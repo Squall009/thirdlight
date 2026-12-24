@@ -339,6 +339,7 @@ export class AdapterFrame {
       return { ok: true };
     }
     frameArbiter.beginFrame(frameStart);
+    const webgpu = p.renderer.backend === 'webgpu';
     const pending: Promise<void>[] = [];
     try {
       staticDrawsFrame(renderer);
@@ -371,10 +372,13 @@ export class AdapterFrame {
       // No present that would build programs in the frame — they are built ahead
       // (renderer.compileAsync) before the first present and after a scene attached; frames are
       // skipped meanwhile (the last picture stays). A capture draws regardless.
-      // Held draws' shadow programs are built by the key light's shadow passes over them alone, in a held frame.
+      // Held draws' shadow programs are built by the key light's and the lamps' shadow passes over them alone. Before
+      // the first picture their pipelines are made at once: nothing is seen to stand still, and it has its shadows.
       const shadows = (objects: readonly THREE.Object3D[]): Precompile => {
-        p.lights.warmShadowCasters(renderer, p.scene, objects);
-        return SETTLED_PRECOMPILE;
+        const pipelines: Promise<void>[] | null = this.drawn && webgpu ? [] : null;
+        p.lights.warmShadowCasters(renderer, p.scene, objects, pipelines);
+        p.clusters.warmShadowCasters(renderer, objects, pipelines);
+        return pipelines === null || pipelines.length === 0 ? SETTLED_PRECOMPILE : { ...SETTLED_PRECOMPILE, pipelines: Promise.allSettled(pipelines) };
       };
       const chainPrecompile = this.drawn ? null : () => !this.drawn && !p.state.disposed && !p.renderer.contextLost && p.renderer.handle?.ready() === true;
       // The lights a named voxel world brings join before this frame's programs are built.
@@ -435,7 +439,7 @@ export class AdapterFrame {
       if (!force) p.precompile.presented();
       const present = () => this.present(renderer, camera, probing, frameStart, renderStart);
       try {
-        return force || p.renderer.backend !== 'webgpu' ? present() : drawWithAsyncPipelines(renderer, p.scene, camera, pending, present);
+        return force || !webgpu ? present() : drawWithAsyncPipelines(renderer, p.scene, camera, pending, present, { shadows: this.drawn });
       } finally {
         P.end(FS.draw);
         // Programs being built ahead go on in what this frame leaves.

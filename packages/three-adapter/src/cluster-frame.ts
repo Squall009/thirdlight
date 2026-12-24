@@ -295,6 +295,14 @@ export class AdapterClusters {
     return out;
   }
 
+  /**
+   * Build the programs `objects` (held draws) take in the lamps' shadows before a frame draws them there; with
+   * `pipelines` they are there once the promises added settle. Returns the passes drawn (0: no lamp casts a shadow).
+   */
+  warmShadowCasters(renderer: unknown, objects: readonly THREE.Object3D[], pipelines: Promise<void>[] | null): number {
+    return this.atlas.warmCasters(renderer as AtlasRenderer, this.d.scene, objects, pipelines);
+  }
+
   /** Lights the heat map draws the lists of (0 while it is off). */
   heatLights(): number {
     return this.heat.light !== null ? this.last.packed : 0;

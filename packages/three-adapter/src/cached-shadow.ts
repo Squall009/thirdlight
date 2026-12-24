@@ -53,8 +53,10 @@ import type { InstanceOcclusion } from './occlusion-instances';
 import { STATIC_SHADOW_CAMERA_KEY } from './view-cull';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { perfMark } from './perf-marks';
+import { LeftOutDraws, notingLeftOut } from './left-out-draws';
 import { buildingAhead } from './node-builds';
-import { shadowSourceCounts, withShadowSources, type ShadowSourceCounts } from './shadow-source';
+import { withPlainShadow, shadowSourceCounts, withShadowSources, type ShadowSourceCounts } from './shadow-source';
+import { CastersAlone } from './shadow-warm';
 import { FRAME_SHADOW_RESERVE_MS, frameArbiter, threadProfiler } from '@thirdlight/shared';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import {
@@ -214,6 +216,7 @@ interface ShadowNodeLike {
   updateBeforeType: string;
   updateShadow(frame: unknown): void;
   renderShadow(frame: unknown): void;
+  getShadowMaterial(): THREE.Material;
   getShadowRenderObjectFunction(renderer: unknown, shadow?: unknown): RenderObjectFn;
   dispose(): void;
 }
@@ -279,6 +282,9 @@ class PassShadowNode extends ShadowNodeBase {
   private checkPass = false;
   /** Static caster submissions drawn across the strips of the last shift. */
   shiftCasters = 0;
+  /** The static pass: what its map lacks for want of a pipeline, and what the map being drawn in slices does. */
+  readonly leftOut = new LeftOutDraws();
+  private readonly spareLeftOut = new LeftOutDraws();
   constructor(
     light: THREE.Object3D,
     shadow: THREE.LightShadow,
@@ -289,6 +295,10 @@ class PassShadowNode extends ShadowNodeBase {
     // Drawn by the cached node (which decides when), never by the frame on its own.
     this.updateBeforeType = NodeUpdateType.NONE;
   }
+  override getShadowMaterial(): THREE.Material {
+    return withPlainShadow(super.getShadowMaterial());
+  }
+
   override getShadowRenderObjectFunction(renderer: unknown, shadow?: unknown): RenderObjectFn {
     const three = super.getShadowRenderObjectFunction(renderer, shadow);
     // The drawn pass and the warm pass both hand three each caster's shadow source: their build keys stay one.
@@ -350,6 +360,12 @@ class PassShadowNode extends ShadowNodeBase {
   }
 
   override renderShadow(frame: unknown): void {
+    // The static map is kept: what it is drawn without is noted (the dynamic one is drawn again next frame).
+    if (!this.staticPass || this.warming || this.checkPass) this.renderMap(frame);
+    else notingLeftOut((frame as { renderer: object }).renderer, this.activeSliceJob !== null ? this.spareLeftOut : this.leftOut, () => this.renderMap(frame));
+  }
+
+  private renderMap(frame: unknown): void {
     if (this.activeSliceJob !== null) {
       this.renderSlice(frame, this.activeSliceJob);
       return;
@@ -704,6 +720,8 @@ class PassShadowNode extends ShadowNodeBase {
     this.drawnWith = this.spareDrawnWith;
     this.spareDrawnWith = prevDrawnWith;
     this.spareDrawnWith.clear();
+    this.leftOut.clear();
+    this.leftOut.take(this.spareLeftOut);
     this.drawn = drawnCount;
     this.underlaid = false;
     return this.drawnWith;
@@ -716,6 +734,8 @@ class PassShadowNode extends ShadowNodeBase {
     const casters = this.pendingShiftCasters;
     this.pendingShiftCasters = null;
     if (casters !== null) for (let i = 0; i < casters.length; i += 1) this.drawnWith.add(casters[i]!);
+    // What the map lacked it lacks in the part it keeps.
+    this.leftOut.take(this.spareLeftOut);
     this.shiftCasters = shiftCasters;
     this.drawn = prevDrawn + shiftCasters;
     this.underlaid = false;
@@ -723,6 +743,7 @@ class PassShadowNode extends ShadowNodeBase {
 
   resetSpareSlice(): void {
     this.spareDrawnWith.clear();
+    this.spareLeftOut.clear();
     this.pendingShiftCasters = null;
   }
 
@@ -832,6 +853,7 @@ class PassShadowNode extends ShadowNodeBase {
     this.waiting = 0;
     this.underlaid = false;
     this.drawnWith.clear();
+    this.leftOut.clear();
     const span = this.staticPass ? STATIC_MAP_SPAN : DYNAMIC_MAP_SPAN;
     threadProfiler.begin(span);
     const at = frameParts.on ? performance.now() : 0;
@@ -1219,17 +1241,6 @@ const ShadowBaseNodeBase = THREE.ShadowBaseNode as unknown as new (light: THREE.
   dispose(): void;
 };
 
-/**
- * A scene for warm passes: it lists draws as its children without taking them from their parents, and moves none of
- * their matrices (three walks a pass's scene by its children).
- */
-function warmSceneOf(): THREE.Scene {
-  const scene = new THREE.Scene();
-  scene.name = 'shadow warm';
-  scene.matrixWorldAutoUpdate = false;
-  return scene;
-}
-
 /** The key light's shadow node (`light.shadow.shadowNode`): a cached static map and a dynamic map, combined. */
 export class CachedShadowNode extends ShadowBaseNodeBase {
   static get type(): string {
@@ -1276,9 +1287,8 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   private pendingSlice: PendingStaticSlice | null = null;
   private lastStaticMs = 0;
   private deferCount = 0;
-  /** The warm passes' scene (the held draws listed as its children, their parents kept) and camera (every layer). */
-  private warmScene: THREE.Scene | null = null;
-  private warmCamera: THREE.Camera | null = null;
+  /** The held draws' warm passes (none yet: null). */
+  private castersAlone: CastersAlone | null = null;
 
   constructor(light: THREE.DirectionalLight, revision: StaticShadowRevision, params: ShadowParams, opts: { readonly reach?: StaticReachMode; readonly shift?: StaticShiftMode } = {}) {
     super(light);
@@ -1411,46 +1421,21 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
 
   /**
    * Build the programs `objects` (held draws of `frameScene`: a set arriving, a voxel world's shadow stand-ins) take in this
-   * light's shadow passes before a frame draws them: each map's pass drawn over them alone ({@link PassShadowNode.warm}),
-   * shown for it whatever their own `visible` and frustum test say, their matrices as they are. Run in a frame whose
-   * present is held (the precompile gate's shadow group); what it builds is marked ahead. Returns the passes drawn
-   * (0: the maps are not made yet: the first precompile and frame build them).
+   * light's shadow passes before a frame draws them: each map's pass drawn over them alone ({@link PassShadowNode.warm}).
+   * What it builds is marked ahead, and with `pipelines` it is there once the promises added settle ({@link buildingAhead}).
+   * Returns the passes drawn (0: the maps are not made yet: the first precompile and frame build them).
    */
-  warmCasters(renderer: unknown, frameScene: THREE.Scene, objects: readonly THREE.Object3D[]): number {
+  warmCasters(renderer: unknown, frameScene: THREE.Scene, objects: readonly THREE.Object3D[], pipelines: Promise<void>[] | null = null): number {
     const s = this.staticNode;
     const d = this.dynamicNode;
     if (s === null || d === null || objects.length === 0) return 0;
-    const scene = (this.warmScene ??= warmSceneOf());
-    // What a draw finds on its scene before its first draw (the culled-instance table a copy set joins, which gives
-    // its geometry the layout its program is keyed by) is the frame's scene's.
-    scene.userData = frameScene.userData;
-    const camera = (this.warmCamera ??= new THREE.Camera());
-    camera.layers.enableAll();
-    (scene as unknown as { children: THREE.Object3D[] }).children = [...objects];
-    const shown: THREE.Object3D[] = [];
-    const framed: THREE.Object3D[] = [];
-    for (const o of objects) {
-      if (!o.visible) {
-        o.visible = true;
-        shown.push(o);
-      }
-      if (o.frustumCulled) {
-        o.frustumCulled = false;
-        framed.push(o);
-      }
-    }
     let passes = 0;
-    try {
+    (this.castersAlone ??= new CastersAlone()).draw(frameScene, objects, (scene, camera) =>
       buildingAhead(() => {
         if (s.warm(renderer, scene, camera)) passes += 1;
         if (d.warm(renderer, scene, camera)) passes += 1;
-      });
-    } finally {
-      for (const o of shown) o.visible = false;
-      for (const o of framed) o.frustumCulled = true;
-      (scene as unknown as { children: THREE.Object3D[] }).children = [];
-      scene.userData = {};
-    }
+      }, pipelines),
+    );
     return passes;
   }
 
@@ -1638,6 +1623,11 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
         }
         if (this.reachMode === 'square' && !this.revision.holding) this.squareTakes(shiftPlan);
         checkStaticCasters(this.schedule, this.revision, this.drawnRevision, d.missed, s.drawnWith);
+        // The casters it was drawn without can be drawn now; the dynamic map leaves them to it, so nothing else shows them.
+        if (s.leftOut.ready()) {
+          s.leftOut.clear();
+          this.schedule.due('missed');
+        }
       }
       threadProfiler.end(STATIC_CHECK_SPAN);
       d.missed = false;

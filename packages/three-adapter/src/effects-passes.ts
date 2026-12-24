@@ -13,26 +13,13 @@
 import type * as THREE from 'three/webgpu';
 
 import { buildPacerOf } from './build-pacer';
-
-type Pass = Parameters<THREE.WebGPURenderer['compileComputeAsync']>[0] & { dispose(): void };
+import { refusedPass, type ComputePass as Pass } from './compute-passes';
 
 /** What is built for: a play, held back (`building`) until its passes have programs, and given up on once `gone`. */
 export interface PassesFor {
   readonly gpu: { passes(): Pass[] } | null;
   building: boolean;
   gone?: true;
-}
-
-/** three's record of a pass's pipeline, empty where the GPU refused it (three logs why and tells the compile's caller nothing). */
-interface PipelinesLike {
-  _pipelines?: { has(pass: object): boolean; get(pass: object): { pipeline?: object } };
-  backend?: { get(pipeline: object): { pipeline?: object } };
-}
-
-function refused(renderer: THREE.WebGPURenderer, pass: Pass): boolean {
-  const { _pipelines: pipelines, backend } = renderer as unknown as PipelinesLike;
-  const record = pipelines?.has(pass) === true ? pipelines.get(pass).pipeline : undefined;
-  return record !== undefined && backend !== undefined && backend.get(record).pipeline === undefined;
 }
 
 export class EffectPassBuilds {
@@ -81,7 +68,7 @@ export class EffectPassBuilds {
       .compileComputeAsync(pass)
       .then(() => {
         // three keeps a refused pipeline and would run the pass with none: let go, the step that runs it builds it again.
-        if (refused(renderer, pass)) pass.dispose();
+        if (refusedPass(renderer, pass)) pass.dispose();
         else this.built.add(pass);
       })
       .finally(() => void this.underway.delete(pass));

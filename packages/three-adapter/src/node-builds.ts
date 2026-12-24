@@ -30,6 +30,7 @@
 import type * as THREE from 'three';
 
 import { buildPacerOf } from './build-pacer';
+import { noteLeftOut, type PipelineRecord } from './left-out-draws';
 import { perfMark } from './perf-marks';
 import { resumePreCompile } from './precompile-turns';
 
@@ -62,6 +63,8 @@ export function buildKeepFromUrl(search: string): number {
 interface RenderObjectLike {
   dispose?(): void;
   readonly isRenderObject?: boolean;
+  /** Its pipeline, once one was asked for. */
+  readonly pipeline?: object | null;
   readonly object?: { readonly name?: string; readonly material?: unknown } | null;
   readonly material?: { readonly name?: string; readonly type?: string; readonly isShadowPassMaterial?: boolean; readonly version?: number } | null;
   /** The material's version when it was last looked at. */
@@ -89,19 +92,26 @@ export interface FrameBuild {
   readonly pass: string;
 }
 
-/** Warm passes running now ({@link buildingAhead}): what they build is built ahead, in a frame that presents nothing. */
+/** Warm passes running now ({@link buildingAhead}): what they build is built ahead, not by a frame that draws it. */
 let aheadDepth = 0;
+/** Where the warm pass running now hands the pipelines it asks for (null: each is made before the pass goes on). */
+let aheadPipelines: Promise<void>[] | null = null;
 
 /**
- * Run `pass`, a real pass drawn only to build its draws' programs in a frame whose present is held (a shadow pass over
- * held draws alone): what it builds is marked ahead, not as a drawn frame's build.
+ * Run `pass`, a real pass drawn only to build its draws' programs (a shadow pass over held draws alone): what it builds
+ * is marked ahead, not as a drawn frame's build. With `pipelines` the driver makes the render pipelines on its own
+ * threads, each there once its promise in the list settles; without, the GPU process makes them where the pass asks,
+ * and every frame waits for it meanwhile.
  */
-export function buildingAhead<T>(pass: () => T): T {
+export function buildingAhead<T>(pass: () => T, pipelines: Promise<void>[] | null = null): T {
+  const outer = aheadPipelines;
   aheadDepth += 1;
+  aheadPipelines = pipelines;
   try {
     return pass();
   } finally {
     aheadDepth -= 1;
+    aheadPipelines = outer;
   }
 }
 
@@ -182,6 +192,8 @@ interface UsedLike {
 
 interface PipelinesLike {
   _getRenderPipeline(ro: RenderObjectLike, ...rest: unknown[]): unknown;
+  /** Asked of each draw: one whose pipeline is not there is left out of the pass. */
+  isReady?(ro: RenderObjectLike): boolean;
   _releasePipeline(pipeline: UsedLike): unknown;
   _releaseProgram(program: UsedLike): unknown;
   caches?: Map<unknown, unknown>;
@@ -234,11 +246,18 @@ export function installProgramKeys(renderer: unknown): boolean {
 }
 const keyed = new WeakSet<object>();
 
-interface SceneDraw {
-  scene: object;
-  camera: object;
-  pending: Promise<void>[];
-  onFailed?: (info: { readonly object: string; readonly material: string }) => void;
+/** How a live frame's draws get the pipelines they lack ({@link drawWithAsyncPipelines}). */
+export interface AsyncPipelineOptions {
+  /** The frame's shadow passes too: what one leaves out of a picture that is kept is noted (left-out-draws.ts). */
+  readonly shadows?: boolean;
+  /** Told of each pipeline the device refused. */
+  readonly onFailed?: (info: { readonly object: string; readonly material: string }) => void;
+}
+
+interface SceneDraw extends AsyncPipelineOptions {
+  readonly scene: object;
+  readonly camera: object;
+  readonly pending: Promise<void>[];
 }
 
 const sceneDraws = new WeakMap<object, SceneDraw>();
@@ -258,8 +277,9 @@ export function setPrecompileSyncBuild(renderer: object, on: boolean): void {
  * A variant missed by the warmer can otherwise stop the GPU process while the
  * driver compiles it. Use the same promise list as compileAsync on cache misses.
  * Three owns the pipeline and skips just its users until Pipelines.isReady.
- * Only the live colour pass can retry next frame. A cached shadow, a probe
- * or a one-shot capture could otherwise keep an incomplete picture.
+ * The live colour pass draws them the next frame, and so does a shadow map drawn
+ * every frame; a cached one is told what it lacks and drawn again. A probe or a
+ * one-shot capture could otherwise keep an incomplete picture: made at once.
  */
 export function drawWithAsyncPipelines<T>(
   renderer: object,
@@ -267,10 +287,10 @@ export function drawWithAsyncPipelines<T>(
   camera: object,
   pending: Promise<void>[],
   draw: () => T,
-  onFailed?: (info: { readonly object: string; readonly material: string }) => void,
+  options: AsyncPipelineOptions = {},
 ): T {
   const previous = sceneDraws.get(renderer);
-  sceneDraws.set(renderer, { scene, camera, pending, ...(onFailed !== undefined ? { onFailed } : {}) });
+  sceneDraws.set(renderer, { ...options, scene, camera, pending });
   try {
     return draw();
   } finally {
@@ -410,6 +430,12 @@ async function buildPaced(r: object, ro: RenderObjectLike, build: NodeManagerLik
   }
 }
 
+/** Whether what `ro` leaves out of `frame` for now is drawn by a later frame: the colour pass's draws, and a shadow pass's where the frame says so. */
+function drawnAgain(ro: RenderObjectLike, frame: SceneDraw): boolean {
+  if (ro.material?.isShadowPassMaterial === true) return frame.shadows === true;
+  return ro.scene === frame.scene && ro.camera === frame.camera && ro.scene?.overrideMaterial == null;
+}
+
 /** Mark the node builds and pipelines a renderer makes from now on (once per renderer). Returns whether it was installed. */
 export function installBuildMarks(renderer: unknown): boolean {
   const r = renderer as RendererLike;
@@ -460,9 +486,9 @@ export function installBuildMarks(renderer: unknown): boolean {
     // After the render object, three passes vertex, fragment, cache key and the compile promise list.
     const ahead = Array.isArray(rest[3]) || aheadDepth > 0;
     const frame = sceneDraws.get(r);
-    const injectedAsync = !ahead && rest[3] === null && frame !== undefined && ro.scene === frame.scene && ro.camera === frame.camera &&
-        ro.scene.overrideMaterial == null && ro.material?.isShadowPassMaterial !== true;
+    const injectedAsync = !ahead && rest[3] === null && frame !== undefined && drawnAgain(ro, frame);
     if (injectedAsync) rest[3] = frame!.pending;
+    else if (rest[3] === null && aheadDepth > 0 && aheadPipelines !== null) rest[3] = aheadPipelines;
     const list = Array.isArray(rest[3]) ? (rest[3] as Promise<void>[]) : null;
     const beforePending = list?.length ?? 0;
     const out = getRenderPipeline(ro, ...rest);
@@ -495,6 +521,15 @@ export function installBuildMarks(renderer: unknown): boolean {
     }
     return out;
   };
+  const isReady = pipelines.isReady?.bind(pipelines);
+  if (isReady !== undefined)
+    pipelines.isReady = (ro: RenderObjectLike): boolean => {
+      if (isReady(ro)) return true;
+      const { backend } = r as { backend?: { get?(p: object): PipelineRecord | undefined } };
+      const made = ro.pipeline === undefined || ro.pipeline === null ? undefined : backend?.get?.(ro.pipeline);
+      if (made !== undefined) noteLeftOut(r, made);
+      return false;
+    };
   return true;
 }
 

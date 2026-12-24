@@ -957,6 +957,8 @@ export interface Precompile {
   aside<T>(draw: () => T): T;
   /** Give the renderer its own target and outputs back now (the holder stopped waiting; what is left builds at its first draw). */
   release(): void;
+  /** What it left to the device's own threads when `done` settled: what it built is there once this settles too (absent: nothing). */
+  readonly pipelines?: Promise<unknown>;
 }
 
 /** Nothing to compile (a disposed renderer). */

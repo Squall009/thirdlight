@@ -16,6 +16,7 @@
  *
  * Only the WebGPU calls this uses are typed (`tracer-gpu.ts`'s types).
  */
+import { compileCompute, type ComputePipeline } from './compute-pipelines';
 import { EXACT_TRACE } from './tracer-cpu-math';
 import { GPU_BUFFER_USAGE as USAGE, RAY_COST_WEIGHT, type GpuBuffer, type GpuTracer, type GpuTexture, type TracerDevice } from './tracer-gpu';
 import type { GpuResolve } from './surface-resolve-gpu';
@@ -75,8 +76,6 @@ export interface ReflectionTraceInput {
   readonly resolve: GpuResolve;
 }
 
-type Pipeline = { getBindGroupLayout(i: number): unknown };
-
 interface QueryDevice extends TracerDevice {
   readonly features?: { has(f: string): boolean };
   createQuerySet?(desc: { type: 'timestamp'; count: number }): unknown;
@@ -95,7 +94,7 @@ export class SurfaceReflectionPass {
   lastMs: number | null = null;
   lastRays = 0;
 
-  private constructor(private readonly device: QueryDevice, private readonly tracer: GpuTracer, private readonly gather: Pipeline) {
+  private constructor(private readonly device: QueryDevice, private readonly tracer: GpuTracer, private readonly gather: ComputePipeline) {
     this.params = device.createBuffer({ size: 64, usage: USAGE.UNIFORM | USAGE.COPY_DST, label: 'reflection params' });
     this.words = new ProbeWordsBuffer(device, 'reflection words');
     this.noRecords = device.createBuffer({ size: 96, usage: USAGE.STORAGE, label: 'reflection no probes' });
@@ -105,11 +104,7 @@ export class SurfaceReflectionPass {
   }
 
   static async create(device: TracerDevice, tracer: GpuTracer): Promise<SurfaceReflectionPass> {
-    const module = device.createShaderModule({ code: REFLECTION_GATHER_WGSL, label: 'reflection gather' });
-    const info = await module.getCompilationInfo?.();
-    const errors = info?.messages.filter((m) => m.type === 'error') ?? [];
-    if (errors.length > 0) throw new Error(`reflection gather WGSL: ${errors.map((m) => `${m.lineNum}: ${m.message}`).join('; ')}`);
-    return new SurfaceReflectionPass(device as QueryDevice, tracer, device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label: 'reflection gather' }));
+    return new SurfaceReflectionPass(device as QueryDevice, tracer, await compileCompute(device, REFLECTION_GATHER_WGSL, 'reflection gather'));
   }
 
   /** Trace the rays, resolve their hits' texels and gather their light, in one submit. */
