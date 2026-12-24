@@ -259,19 +259,19 @@ export async function exportProjectM3(
   const here = ctx.fs.join(m3BootstrapEntry, '..');
   const engineDir = ctx.fs.join(here, '..', '..', '..');
   const read = (path: string): Uint8Array => ctx.fs.read(path);
-  // The view's worker (ground cover, scatter sets, clipped decals, model files read), shipped for a game with models, or
+  // The view's worker (the assets' files read, ground cover, scatter sets, clipped decals), shipped for a game with assets, or
   // whose scenes or prefabs name a block layer or terrain; without it that work is done on the page, in the frame.
   const decoder = new TextDecoder();
   const hasBlockLayers = [closure.sceneBytes, ...closure.sceneArtifacts.map((a) => a.bytes), ...closure.contentFileArtifacts.map((a) => a.bytes)].some((b) => {
     const text = decoder.decode(b);
     return text.includes('"blockLayer"') || text.includes('"tileSamples"');
   });
-  const hasModels = [...closure.assetFiles, ...closure.assetArtifacts].some((a) => a.contentType === ASSET_CONTENT_TYPE.model);
+  const hasAssets = closure.assetFiles.length + closure.assetArtifacts.length + closure.streamedTextures.length > 0;
   // The physics engine ships only with a game that needs it.
   const withPhysics = closure.moduleIds.includes(PHYSICS_3D_MODULE_ID);
   const planned: { name: string; entry: string; what: string; moduleIds?: readonly string[]; wasm?: true }[] = [
     { name: WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-sim-worker.ts'), what: 'simulation worker', moduleIds: closure.moduleIds },
-    ...(hasBlockLayers || hasModels ? [{ name: MESH_WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-mesh-worker.ts'), what: 'view worker' }] : []),
+    ...(hasBlockLayers || hasAssets ? [{ name: MESH_WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-mesh-worker.ts'), what: 'view worker' }] : []),
     ...(withPhysics ? [{ name: PHYSICS_BUNDLE_NAME, entry: ctx.fs.join(here, 'export-physics-3d.ts'), what: 'physics', wasm: true as const }] : []),
     ...(voxels.worlds.length > 0 ? [{ name: VOXEL_WORKER_BUNDLE_NAME, entry: ctx.fs.join(here, VOXEL_WORKER_ENTRY_FILE), what: 'voxel worker' }] : []),
   ];

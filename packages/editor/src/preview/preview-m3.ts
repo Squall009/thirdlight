@@ -233,6 +233,8 @@ export async function startM3Preview(cfg: M3PreviewConfig): Promise<M3PreviewHan
     // Play's rules for a typed address (ws:// to this machine too, as its policy allows).
     ...(cfg.net != null ? { net: { addresses: cfg.net.addresses, player: cfg.net.player, inPlay: true, ...(startBlock?.link !== undefined ? { link: startBlock.link } : {}) } } : {}),
     meshWorkerUrl: new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_MESH_WORKER_FILE}`, location.href).href,
+    // Every asset's file is named by its digest, so it is read where `artifactUrls` finds such files.
+    filesRoot: new URL(cfg.cacheRoot ?? cfg.contentRoot, location.href).href,
     physics3dUrl: new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_PHYSICS_3D_FILE}`, location.href).href,
     decoderBase: PREVIEW_DECODER_BASE,
     moduleSpecs: PREVIEW_MODULE_SPECS,

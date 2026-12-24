@@ -10,4 +10,4 @@ export { meshWorkerGlobalEndpoint } from './worker-port';
 export { runCoverWorker } from './cover-worker';
 export { runScatterWorker } from './scatter-worker';
 export { runDecalClipWorker } from './decal-clip-worker';
-export { runModelFileWorker } from './model-file-worker';
+export { runModelFileWorker, type BuildFileReader } from './model-file-worker';

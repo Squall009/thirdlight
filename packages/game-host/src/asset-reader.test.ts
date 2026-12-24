@@ -79,21 +79,49 @@ describe('verified asset reader', () => {
     expect(reader.bytesAt('content/sha256/unknown')).toBeNull();
   });
 
-  it('checks files off the page where it can, takes the buffer that comes back, and reads again one that was lost', async () => {
+  it('takes a file read and digested off the page, still checked against its row; reads it here when nothing off the page can', async () => {
     const bytes = new TextEncoder().encode('a model file');
     const row = await rowFor('m', 'model', bytes);
-    let reads = 0;
-    let lose = false;
-    const digestFile = async (given: ArrayBuffer): Promise<{ hex: string; bytes: ArrayBuffer } | null> => {
-      const moved = structuredClone(given, { transfer: [given] });
-      return lose ? null : { hex: await hex(new Uint8Array(moved)), bytes: moved };
-    };
-    const make = () => createVerifiedAssetReader([row], { read: async () => ((reads += 1), bytes.slice().buffer), sha256Hex: hex, digestFile });
-    expect(new Uint8Array(await make().bytes('m', 1))).toEqual(bytes);
-    expect(reads).toBe(1);
-    lose = true;
-    expect(new Uint8Array(await make().bytes('m', 1))).toEqual(bytes);
-    expect(reads).toBe(3);
+    let onPage = 0;
+    const make = (readDigested: (path: string) => Promise<{ hex: string; bytes: ArrayBuffer } | null>) =>
+      createVerifiedAssetReader([row], { read: async () => ((onPage += 1), bytes.slice().buffer), sha256Hex: hex, readDigested });
+    const asked: string[] = [];
+    const given = async (path: string, b = bytes): Promise<{ hex: string; bytes: ArrayBuffer }> => (asked.push(path), { hex: await hex(b), bytes: b.slice().buffer });
+    expect(new Uint8Array(await make((p) => given(p)).bytes('m', 1))).toEqual(bytes);
+    expect(asked).toEqual([row.path]);
+    expect(onPage).toBe(0);
+    // Other bytes of the same length, fewer bytes, a failed read: refused, naming the asset, and not read again here.
+    const other = new TextEncoder().encode('b model file');
+    await expect(make((p) => given(p, other)).bytes('m', 1)).rejects.toThrow(/m: digest/);
+    await expect(make((p) => given(p, bytes.slice(1))).bytes('m', 1)).rejects.toThrow(/m: byte length 11/);
+    await expect(make(() => Promise.reject(new Error('HTTP 404'))).bytes('m', 1)).rejects.toThrow(/^m: HTTP 404$/);
+    expect(onPage).toBe(0);
+    expect(new Uint8Array(await make(async () => null).bytes('m', 1))).toEqual(bytes);
+    expect(onPage).toBe(1);
+  });
+
+  it('takes bytes for one caller alone: read for it, or copied from what is held', async () => {
+    const bytes = new TextEncoder().encode('a texture');
+    const row = await rowFor('t', 'texture', bytes);
+    const resources = createResourceManager();
+    const reader = createVerifiedAssetReader([row], { read: async () => bytes.slice().buffer, sha256Hex: hex }, { resources });
+    const first = await reader.take('t', 1);
+    // Given away (as to a decoder's worker): the next caller still gets the file.
+    structuredClone(first, { transfer: [first] });
+    expect(first.byteLength).toBe(0);
+    const held = await reader.bytes('t', 1, 'scene:a');
+    expect(new Uint8Array(held)).toEqual(bytes);
+    const second = await reader.take('t', 1);
+    structuredClone(second, { transfer: [second] });
+    expect(new Uint8Array(held)).toEqual(bytes);
+    // One read still running for someone else is shared, and so copied.
+    reader.release('scene:a');
+    resources.settle();
+    const [shared, own] = await Promise.all([reader.bytes('t', 1), reader.take('t', 1)]);
+    expect(own).not.toBe(shared);
+    structuredClone(own, { transfer: [own] });
+    expect(new Uint8Array(shared)).toEqual(bytes);
+    await expect(reader.take('nope', 1)).rejects.toThrow(/not declared/);
   });
 
   it('bytes are held by their holders and freed when the last one lets go (read again when asked again)', async () => {

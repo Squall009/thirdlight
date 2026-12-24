@@ -1,8 +1,8 @@
 /**
  * How an exported game reads its own files: by the manifest's or catalog's
  * relative path under the export's folder, never a URL, an absolute path or
- * a step out of the export, with no credentials. The page and the
- * simulation worker read with the same rules; what comes back is checked
+ * a step out of the export, with no credentials. The page, the
+ * simulation worker and the view worker read with the same rules; what comes back is checked
  * by its reader against the row that names it.
  */
 

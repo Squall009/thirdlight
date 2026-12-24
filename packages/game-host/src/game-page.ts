@@ -231,6 +231,8 @@ export interface GamePageOptions {
   readonly physics3dUrl: string;
   /** The block mesh worker's script (absent: block chunks mesh on the page). */
   readonly meshWorkerUrl?: string;
+  /** The absolute address of the folder the build's content files are in: that worker reads them from it (absent: the page reads them). */
+  readonly filesRoot?: string;
   /** Where three's Draco and Basis decoders are served (ends in `/`). */
   readonly decoderBase: string;
   /** The simulation module specs this page links. */
@@ -527,7 +529,7 @@ function pageTextureLoader(reader: VerifiedAssetReader, catalog: RuntimeCatalog,
         if (row === undefined || row.kind !== 'texture') return null;
         const parts = mipPartsOf(row);
         if (parts !== null) return streamer.open(row.assetId, { parts, read: (index) => reader.part(row, index) }).catch(() => null);
-        return reader.bytes(row.assetId, row.version).then((buf) => decodeTexture(buf), () => null);
+        return reader.take(row.assetId, row.version).then((buf) => decodeTexture(buf, true), () => null);
       },
       () => null,
     );
@@ -1142,9 +1144,9 @@ function timedScenePreloader(read: Parameters<typeof createScenePreloader>[0]['r
   });
 }
 
-/** The page's one model file reader (the kits', the scene's and the effects' models), which digests files too: off the frame where the view's worker runs. */
+/** The page's one file reader: the assets' files read and digested, and model files (the kits', the scene's and the effects') read, off the frame where the view's worker runs. */
 function pageModelLoader(o: GamePageOptions): { readonly files: ModelFileReader; loader(): GlbLoaderPort } {
-  const files = createModelFileReader(o.meshWorkerUrl !== undefined ? () => createBrowserMeshWorker(o.meshWorkerUrl!, 'thirdlight-models') : undefined);
+  const files = createModelFileReader(o.meshWorkerUrl !== undefined ? () => createBrowserMeshWorker(o.meshWorkerUrl!, 'thirdlight-models') : undefined, o.filesRoot);
   return { files, loader: () => createGltfLoaderPort({ decoderBase: o.decoderBase, files }) };
 }
 
@@ -1187,7 +1189,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   const resources = createResourceManager();
   const { files: modelFiles, loader } = pageModelLoader(o);
   // Every declared asset is read through this reader, checked against its catalog row.
-  const assetReader = createVerifiedAssetReader(manifest.assets, { ...io, digestFile: (bytes) => modelFiles.digest(bytes) }, { catalog: content.catalog, resources });
+  const assetReader = createVerifiedAssetReader(manifest.assets, { ...io, readDigested: (path) => modelFiles.file(path), digestFile: (bytes) => modelFiles.digest(bytes) }, { catalog: content.catalog, resources });
   // Streamed textures load the mips their size on screen needs, inside the project's texture budget
   // (the manager's texture entries follow their resident size). The images model files carry inside
   // them are textures on the GPU like any other: the budget counts them, so they press on the streamed ones.

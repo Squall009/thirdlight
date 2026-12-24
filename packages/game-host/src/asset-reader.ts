@@ -77,7 +77,12 @@ export interface AssetReaderIo {
   /** Read one manifest-declared relative path. */
   readonly read: (path: string) => Promise<ArrayBuffer>;
   readonly sha256Hex: (bytes: Uint8Array) => Promise<string>;
-  /** The digest of a buffer `read` gave, off the page: handed over and back (null: lost on the way; absent: `sha256Hex`). */
+  /**
+   * Read one declared path and digest it, both off the page (null: nothing off the page can, so it is `read` and
+   * `sha256Hex` here; absent: the same). The bytes are the caller's alone.
+   */
+  readonly readDigested?: (path: string) => Promise<{ readonly hex: string; readonly bytes: ArrayBuffer } | null>;
+  /** The digest of a buffer, off the page: handed over and back (null: lost on the way; absent: `sha256Hex`). */
   readonly digestFile?: (bytes: ArrayBuffer) => Promise<{ readonly hex: string; readonly bytes: ArrayBuffer } | null>;
 }
 
@@ -111,6 +116,11 @@ export interface VerifiedAssetReader {
    * read once while anyone holds them; without a `holder` handed over.
    */
   part(row: DeclaredAssetRow, index: number, holder?: string): Promise<Uint8Array>;
+  /**
+   * The verified bytes of one declared asset for the caller alone, to change or give away (a decoder's worker takes
+   * them without a copy): read for it, or copied from what someone holds.
+   */
+  take(assetId: string, version: number): Promise<ArrayBuffer>;
   /** The verified bytes of a model's distance-field bricks (`modelBricksOf`), handed over. */
   bricks(row: DeclaredAssetRow): Promise<Uint8Array>;
   /** The same by artifact path; null when the path is not a declared asset. */
@@ -171,27 +181,16 @@ export function createVerifiedAssetReader(rows: readonly DeclaredAssetRow[], io:
     started += 1;
     await slot();
     try {
-      const read = async (): Promise<ArrayBuffer> => {
-        let got: ArrayBuffer;
-        try {
-          got = await io.read(path);
-        } catch (e) {
-          throw new AssetReadError(assetId, `${assetId}: ${e instanceof Error ? e.message : String(e)}`);
-        }
-        if (got.byteLength !== byteLength) throw new AssetReadError(assetId, `${assetId}: byte length ${got.byteLength} !== manifest ${byteLength}`);
-        return got;
-      };
-      let buf = await read();
-      let digest: string;
-      const away = io.digestFile !== undefined ? await io.digestFile(buf) : null;
-      if (away !== null) {
-        buf = away.bytes;
-        digest = away.hex;
-      } else {
-        // Handed over and never handed back: read once more.
-        if (io.digestFile !== undefined) buf = await read();
-        digest = await io.sha256Hex(new Uint8Array(buf));
+      let away: { readonly hex: string; readonly bytes: ArrayBuffer } | null;
+      let buf: ArrayBuffer;
+      try {
+        away = (await io.readDigested?.(path)) ?? null;
+        buf = away?.bytes ?? (await io.read(path));
+      } catch (e) {
+        throw new AssetReadError(assetId, `${assetId}: ${e instanceof Error ? e.message : String(e)}`);
       }
+      if (buf.byteLength !== byteLength) throw new AssetReadError(assetId, `${assetId}: byte length ${buf.byteLength} !== manifest ${byteLength}`);
+      const digest = away?.hex ?? (await io.sha256Hex(new Uint8Array(buf)));
       if (digest !== expected) throw new AssetReadError(assetId, `${assetId}: digest ${digest} !== manifest ${expected}`);
       verifiedBytes += buf.byteLength;
       return buf;
@@ -240,18 +239,28 @@ export function createVerifiedAssetReader(rows: readonly DeclaredAssetRow[], io:
     const p = resources.acquire('bytes', key, h, verifiedRead(row));
     return p.finally(() => resources.release('bytes', key, h));
   };
+  /** The row of one asset version: known, or named by its catalog shard (else the build does not have it). */
+  const rowOf = (assetId: string, version: number): DeclaredAssetRow | Promise<DeclaredAssetRow> => {
+    const row = byKey.get(`${assetId}@${version}`) ?? catalog?.row(assetId, version);
+    if (row !== undefined) return row;
+    const missing = (): AssetReadError => new AssetReadError(assetId, `${assetId} v${version} is not declared in this build`);
+    if (catalog === undefined) return Promise.reject(missing());
+    return catalog.lookup(assetId).then(() => {
+      const found = catalog.row(assetId, version);
+      if (found === undefined) throw missing();
+      return found;
+    });
+  };
   return {
     bytes(assetId, version, holder) {
-      const row = byKey.get(`${assetId}@${version}`) ?? catalog?.row(assetId, version);
-      if (row !== undefined) return readRow(row, holder);
-      const missing = (): AssetReadError => new AssetReadError(assetId, `${assetId} v${version} is not declared in this build`);
-      if (catalog === undefined) return Promise.reject(missing());
-      // A row no read so far had: its catalog shard names it (or the build does not have it).
-      return catalog.lookup(assetId).then(() => {
-        const found = catalog.row(assetId, version);
-        if (found === undefined) throw missing();
-        return readRow(found, holder);
-      });
+      const row = rowOf(assetId, version);
+      return row instanceof Promise ? row.then((r) => readRow(r, holder)) : readRow(row, holder);
+    },
+    async take(assetId, version) {
+      const row = await rowOf(assetId, version);
+      // Bytes the manager has may be read by whoever was handed them, whatever its holders say now.
+      if (resources.has('bytes', assetVersionKey(assetId, version))) return (await readRow(row, undefined)).slice(0);
+      return (await verifiedRead(row)()).value;
     },
     part(row, index, holder) {
       return readPart(row, index, holder);

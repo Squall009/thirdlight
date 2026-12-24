@@ -1435,11 +1435,12 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
 /**
  * Decode a texture asset's verified bytes (PNG/JPEG/WebP) into a texture
  * (browser only). A KTX2 becomes a compressed texture with its
- * mip levels through the page's Basis transcoder (`setKtx2DecoderBase`).
+ * mip levels through the page's Basis transcoder (`setKtx2DecoderBase`), which
+ * takes the bytes without a copy when they are the caller's to `give` away.
  */
-export async function decodeTexture(bytes: ArrayBuffer | Uint8Array): Promise<THREE.Texture> {
+export async function decodeTexture(bytes: ArrayBuffer | Uint8Array, give = false): Promise<THREE.Texture> {
   if (isKtx2(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))) {
-    const t = await decodeKtx2(bytes);
+    const t = await decodeKtx2(bytes, give);
     t.flipY = false;
     t.needsUpdate = true;
     return t;

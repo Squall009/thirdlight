@@ -119,7 +119,7 @@ describe('a model file read into packed clips', () => {
   it('digests a file on the other end, the buffer handed over and back; a broken worker says the file is lost', async () => {
     const { port1, port2 } = new MessageChannel();
     let served = 0;
-    runModelFileWorker({ post: (m, t) => (served++, port2.postMessage(m, t === undefined ? [] : [...t])), listen: (on) => void (port2.onmessage = (e) => on(e.data)) });
+    runModelFileWorker({ post: (m, t) => (served++, port2.postMessage(m, t === undefined ? [] : [...t])), listen: (on) => void (port2.onmessage = (e) => on(e.data)) }, () => () => Promise.reject(new Error('no files here')));
     let broke: (m: string) => void = () => undefined;
     let deaf = false;
     const port: MeshWorkerPort = { post: (m, t) => void (deaf || port1.postMessage(m, t === undefined ? [] : [...t])), listen: (on) => void (port1.onmessage = (e) => on(e.data)), onError: (h) => void (broke = h), terminate: () => undefined };
@@ -150,7 +150,7 @@ describe('a model file read into packed clips', () => {
   it('reads on the other end of a worker channel, and on the page when the worker breaks', async () => {
     const { port1, port2 } = new MessageChannel();
     let served = 0;
-    runModelFileWorker({ post: (m, t) => (served++, port2.postMessage(m, t === undefined ? [] : [...t])), listen: (on) => void (port2.onmessage = (e) => on(e.data)) });
+    runModelFileWorker({ post: (m, t) => (served++, port2.postMessage(m, t === undefined ? [] : [...t])), listen: (on) => void (port2.onmessage = (e) => on(e.data)) }, () => () => Promise.reject(new Error('no files here')));
     let broke: (m: string) => void = () => undefined;
     let deaf = false;
     const port: MeshWorkerPort = { post: (m, t) => void (deaf || port1.postMessage(m, t === undefined ? [] : [...t])), listen: (on) => void (port1.onmessage = (e) => on(e.data)), onError: (h) => void (broke = h), terminate: () => undefined };

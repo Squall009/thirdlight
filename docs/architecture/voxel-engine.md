@@ -1274,7 +1274,9 @@ attachment and an effect's compute passes (`effects-passes.ts`: the play starts 
 drawn frame, as far as the time to the next one lets them (`build-pacer.ts`); while no frame is drawn nothing waits.
 One build is begun at a time (`precompile-turns.ts`: three keeps one build state a renderer), and one whose material
 changed between two steps begins again under the key it has now; a draw that throws lets its program and render object go,
-so the next frame builds them anew. Model files are parsed and digested in the mesh worker (`model-file-worker.ts`). The
+so the next frame builds them anew. A game's asset files are read and digested, and
+its model files parsed, in the mesh worker (`model-file-worker.ts`), which hands the bytes over: the page compares length
+and digest with the catalog's row, and reads a file itself only when that worker cannot run. The
 occlusion pools hold copies and places apart (`pool-places.ts`), and a pool that grows is copied on the GPU, not sent
 again (`storage-growth.ts`). A streamed texture array changes levels the same way (`texture-array-stage.ts`): the larger array is
 filled beside the drawn one over frames, then exchanged for it, and only its mip tail stays on the CPU. Fog's march and the underwater view are built into the post stack while their gas or liquid
