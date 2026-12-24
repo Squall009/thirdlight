@@ -235,7 +235,7 @@ its material's colour and full density, lit by the light that reaches it:
   light as a soft lamp at its centre, brighter in front of it (behind it
   only when it lights both sides). A lamp that **casts shadows** does not
   light fog behind a wall from it; one that casts none lights fog through
-  walls, as it lights the ground through them. A spot's cookie image does
+  walls, as it lights the ground through them. A light's cookie image does
   not pattern fog. A light whose light layers leave out layer 1 does not
   light fog. On the low quality level the march reads lamps at every 4th of
   its steps (medium and high at each), so a small lamp's glow is a little

@@ -70,7 +70,7 @@ import type { N } from './effects-tsl';
 import { objectLightLayers, ROOM_ATTRIBUTE, ROOM_KEY, SURFACE_ANCHOR } from './light-layers';
 
 const TSL: N = TSLTyped;
-const { If, Loop, NodeUpdateType, abs, attribute, clamp, dot, float, getDistanceAttenuation, int, mix, normalView, positionView, round, select, smoothstep, uniform, vec2, vec3, vec4, viewZToLogarithmicDepth } = TSL;
+const { If, Loop, NodeUpdateType, abs, attribute, clamp, cross, dot, float, getDistanceAttenuation, int, mix, normalView, positionView, round, select, smoothstep, sqrt, uniform, vec2, vec3, vec4, viewZToLogarithmicDepth } = TSL;
 
 /**
  * `builder.context[UNCACHED_LIGHT_CONTEXT]`: set by a build reading the
@@ -104,7 +104,7 @@ export class ClusteredLights extends THREE.Light {
   uncached = false;
   /** Some listed light casts a shadow: the loop reads the shadow atlas (part of the key; one texture unit). */
   shadows = false;
-  /** Some spot projects a cookie: the loop reads the cookie atlas (part of the key; the light tables' unit). */
+  /** Some spot or point light projects a cookie: the loop reads the cookie atlas (part of the key; the light tables' unit). */
   cookies = false;
 
   constructor(public gpu: ClusterGpu) {
@@ -235,11 +235,33 @@ function spotCookie(t: ClusterNodes, at: N, tile: N, surface: N): N {
   const c = spotProject(t, at, vec4(surface, 1));
   const local = c.xy.div(c.w.max(1e-6)).sub(rect.xy).div(rect.z).toVar();
   const inside = local.x.greaterThanEqual(0).and(local.y.greaterThanEqual(0)).and(local.x.lessThanEqual(1)).and(local.y.lessThanEqual(1)).and(c.w.greaterThanEqual(params.x)).and(c.w.lessThanEqual(params.y));
+  return select(inside, cookieTile(t, tile, local), vec3(1));
+}
+
+/**
+ * A point light's cookie at view `direction` toward it: tile `tile` (an int node) of the cookie atlas where the
+ * direction away from the light, in the light's own frame, falls on its octahedral picture (`pointCookieUv` in
+ * `cookie-atlas.ts`, line for line). `turn`: the light's frame to view space, a quaternion's xyz (w ≥ 0).
+ */
+function pointCookie(t: ClusterNodes, tile: N, turn: N, direction: N): N {
+  const w = sqrt(float(1).sub(dot(turn, turn)).max(0));
+  const away = direction.negate();
+  // Turned back: v + 2 q × (q × v − w v).
+  const d = away.add(cross(turn, cross(turn, away).sub(away.mul(w))).mul(2)).toVar();
+  const p = d.xz.div(abs(d.x).add(abs(d.y)).add(abs(d.z))).toVar();
+  const side = select(p.greaterThanEqual(vec2(0)), vec2(1), vec2(-1));
+  const folded = select(d.y.greaterThan(0), vec2(1).sub(abs(p.yx)).mul(side), p);
+  const at = folded.mul(0.5).add(0.5).toVar();
+  // A tile holds a page's texture with its picture's last row first (`rasterPixels`).
+  return cookieTile(t, tile, vec2(at.x, at.y.oneMinus()));
+}
+
+/** Tile `tile` of the cookie atlas at `local` (0..1, from its top left), its colour never mixed with a neighbour's. */
+function cookieTile(t: ClusterNodes, tile: N, local: N): N {
   const share = COOKIE_TILE / COOKIE_ATLAS_SIDE;
   const half = 0.5 / COOKIE_TILE;
   const origin = vec2(float(tile.mod(COOKIE_COLUMNS)), float(tile.div(COOKIE_COLUMNS))).mul(share);
-  const colour = t.tables.sample(origin.add(clamp(local, vec2(half), vec2(1 - half)).mul(share))).level(float(0)).rgb;
-  return select(inside, colour, vec3(1));
+  return t.tables.sample(origin.add(clamp(local, vec2(half), vec2(1 - half)).mul(share))).level(float(0)).rgb;
 }
 
 /**
@@ -360,11 +382,16 @@ class ClusterLightsNode extends (THREE.Node as unknown as new () => { updateType
                     });
                 });
             }).Else(() => {
-              if (shadows) {
-                const record = clusterLightTexel(t, index, 3).w.toVar();
-                If(record.greaterThanEqual(0), () => {
-                  colour.mulAssign(cubeShadow(builder, t, int(record), surface, distance));
-                });
+              if (cookies || shadows) {
+                const r3 = clusterLightTexel(t, index, 3).toVar();
+                if (cookies)
+                  If(r3.z.greaterThanEqual(0), () => {
+                    colour.mulAssign(pointCookie(t, int(r3.z), clusterLightTexel(t, index, 2).xyz.toVar(), direction));
+                  });
+                if (shadows)
+                  If(r3.w.greaterThanEqual(0), () => {
+                    colour.mulAssign(cubeShadow(builder, t, int(r3.w), surface, distance));
+                  });
               }
             });
             If(colour.x.add(colour.y).add(colour.z).greaterThan(0), () => {

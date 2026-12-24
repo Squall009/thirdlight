@@ -135,6 +135,18 @@ unique across the whole project. One command edits one scene.
   the cookie atlas ([Lighting](lighting.md)). A GPU-compressed (KTX2)
   texture is read back on the GPU first, so its cookie shows a frame or
   two after the others. Directional lights take no cookie.
+- **Point light cookies**: the same field on a point light patterns its
+  light all round (a lantern's bars, a chandelier's arms) for the price of
+  one texture read, without shadow tiles. The picture is octahedral, one
+  square holding every direction: straight down in its middle, the
+  object's +X to the right and +Z to the bottom, the horizon the inner
+  square standing on its corner, straight up in the four corners. It turns
+  with the light's object. A lamp's own model should not also cast its
+  shadow: leave the model out of the light's `shadowCasterMask`, or turn
+  its shadow off.
+- **What no cookie patterns**: fog, bounced light, and the diffuse light of
+  static models that read the surface cache (medium and high quality;
+  voxel walls, moving objects and everything at low quality take it).
 - **In the editor.** Each open scene is a header in the hierarchy.
   - Click a header to make that scene active. New root objects go into the
     active scene; a child goes into its parent's scene.
