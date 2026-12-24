@@ -61,6 +61,8 @@ cannot hold 60. Phase 65 waits for this.
 - Baseline, engine 73c9df3a4, 132 laps: median 12.1 ms, mean 13.7, p95 23.4, late 13.2 per 1,000 frames.
 - On main since that baseline (not deployed): the held culling view survives a walk (6a09b3c9e), median -0.47 +- 0.15 ms;
   listings and decal questions are asked only when something changed (83e3e1ab9), whole render frame -0.19 +- 0.13.
+- Also on main: the page's worker reads and hashes asset files (e5b44252b): page file work 7.4 to 0.27 ms a second, a file is
+  there 37 ms sooner; late frames 16.7 to 13.4 per 1,000, not proven (+- 7.6, 7 walks each way).
 - Also on main, not deployed: an effect waits for passes another play is still building (D1850, e6e7f6be6). **Deploy waits**:
   on 2026-12-24 12:12 another project had a live play open (see `~/thirdlight/.live-plays.json`); build before restarting.
 - **Before each session look at the test machine's load and temperature with nothing of ours running**: another
@@ -74,8 +76,9 @@ cannot hold 60. Phase 65 waits for this.
    small: held static casters walked for the moving-shadow map (at most 0.3), HUD scroll boxes read layout every frame
    (0.14), the hit-target walk (0.1). No use: poses (17 of 24 are skipped already), submits (at most 0.05), shadow
    casters outside the map, culling far draws.
-2. File bodies read off the page's thread (about 2 ms in a late frame), with the needless copy of each texture file.
-   Then whole-texture decodes at most 2 at once after the start (6 to 7 now, no limit). Judge both by whole walks.
+2. Work for new content still on the page: worker messages 18 ms a second, about 3 ms per late pair, not split by kind yet;
+   large streamed texture levels copied together (about 6 a walk, 4 ms each). Then whole-texture decodes at most 2 at once
+   after the start (6 to 7 now, no limit). Judge by direct page cost and whole walks.
 3. Medium: more spare GPU time when the resolution is chosen; then the cost of each effect, one at a time.
 4. Fights, zone travel, the biggest maps, a truly empty project, Windows, a real 120 Hz display. None measured yet.
 
