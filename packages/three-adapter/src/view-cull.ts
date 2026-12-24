@@ -26,6 +26,8 @@
  */
 import * as THREE from 'three';
 
+import { FAR_DEPTH_SPLIT } from './far-depth';
+
 import type { BatchMembership } from './batching';
 
 /**
@@ -184,14 +186,14 @@ export class CullView {
     return this.sameLens(camera);
   }
 
-  /** The same projection as culled, within the same tolerance. */
-  protected sameLens(camera: THREE.Camera): boolean {
+  /** The same projection as culled, within the same tolerance (`but`: the elements left out). */
+  protected sameLens(camera: THREE.Camera, but: readonly number[] = []): boolean {
     const p = camera.projectionMatrix.elements;
     const s = this.snap;
     // A view offset's shift (the temporal upscale's sub-pixel jitter, set only while the frame draws) is not a new view.
     const shifted = (camera as THREE.PerspectiveCamera).view?.enabled === true;
     for (let k = 0; k < 16; k += 1) {
-      if (shifted && (k === 8 || k === 9)) continue;
+      if ((shifted && (k === 8 || k === 9)) || but.includes(k)) continue;
       if (Math.abs(s[16 + k]! - p[k]!) > VIEW_SAME_TOLERANCE * (1 + Math.abs(p[k]!))) return false;
     }
     return true;
@@ -219,8 +221,14 @@ export class CullView {
 /** How far the eye may move (metres), and the view turn (radians), before what is decided for a guarded view is decided again. */
 const GUARD_M = 0.75;
 const GUARD_RAD = 0.06;
-/** The part of the guard's metres the key light's cover may move by (its point, or its direction at its reach). */
-const GUARD_COVER_M = GUARD_M / 2;
+/**
+ * How far the far plane may move (metres) meanwhile: over a voxel world it follows the near field's reach from the eye
+ * (`far-depth.ts`), so it moves with every step, by up to this within the guard's own metres.
+ */
+const GUARD_FAR_M = GUARD_M / FAR_DEPTH_SPLIT;
+/** Where a view's planes hold the far plane's constant, and where a projection holds what the depth range alone decides. */
+const FAR_PLANE = 16;
+const DEPTH_TERMS = [10, 14] as const;
 
 /**
  * The frame's view as it was when the camera last left the guard band round it: {@link side} is asked of spheres
@@ -230,6 +238,9 @@ const GUARD_COVER_M = GUARD_M / 2;
  */
 export class GuardedView extends CullView {
   override readonly guardM = GUARD_M;
+  /** The camera's depth range when the view was taken. */
+  private near = Number.NaN;
+  private far = Number.NaN;
 
   constructor(private readonly exact: CullView) {
     super();
@@ -249,13 +260,34 @@ export class GuardedView extends CullView {
     }
   }
 
+  override set(camera: THREE.Camera): boolean {
+    if (!super.set(camera)) return false;
+    const { near, far } = camera as THREE.PerspectiveCamera;
+    this.near = near;
+    this.far = far;
+    this.planes[FAR_PLANE + 3]! += GUARD_FAR_M;
+    return true;
+  }
+
   override is(camera: THREE.Camera): boolean {
     return this.exact.is(camera);
   }
 
   override side(x: number, y: number, z: number, r: number): SphereSide {
     const dx = x - this.eye[0]!, dy = y - this.eye[1]!, dz = z - this.eye[2]!;
-    return super.side(x, y, z, r + GUARD_M + GUARD_RAD * Math.sqrt(dx * dx + dy * dy + dz * dz));
+    const grown = r + GUARD_M + GUARD_RAD * Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const side = super.side(x, y, z, grown);
+    if (side !== SphereSide.Inside) return side;
+    // The far plane is kept moved out by its part of the band; it may as well have come in by it.
+    const pl = this.planes;
+    const beforeFar = pl[FAR_PLANE]! * x + pl[FAR_PLANE + 1]! * y + pl[FAR_PLANE + 2]! * z + pl[FAR_PLANE + 3]!;
+    return beforeFar < grown + 2 * GUARD_FAR_M ? SphereSide.Crossing : side;
+  }
+
+  /** The same lens but for a far plane within its part of the band. */
+  private lensHeld(camera: THREE.Camera): boolean {
+    const { near, far } = camera as THREE.PerspectiveCamera;
+    return near === this.near && Math.abs(far - this.far) <= GUARD_FAR_M ? this.sameLens(camera, DEPTH_TERMS) : this.sameLens(camera);
   }
 
   /** Whether the exact view is still within the band round this one (the same lens, the key light's cover too). */
@@ -271,17 +303,17 @@ export class GuardedView extends CullView {
     let trace = 0;
     for (let c = 0; c < 12; c += 4) trace += s[c]! * v[c]! + s[c + 1]! * v[c + 1]! + s[c + 2]! * v[c + 2]!;
     if (!((trace - 1) / 2 >= Math.cos(GUARD_RAD))) return false;
-    return this.sameLens(camera) && coverHeld(this.shadowCover, e.shadowCover);
+    return this.lensHeld(camera) && coverHeld(this.shadowCover, e.shadowCover);
   }
 }
 
-/** Whether the key light takes casters where it did, within the guard's part for it. */
+/** Whether the key light takes casters where it did, within the guard's metres (its point's shift and its direction's, at its reach). */
 function coverHeld(was: ShadowCover | null, now: ShadowCover | null): boolean {
   if (was === null || now === null || was === now) return was === now;
   if (was.across !== now.across || was.moving !== now.moving) return false;
   const p = Math.hypot(was.point[0] - now.point[0], was.point[1] - now.point[1], was.point[2] - now.point[2]);
   const d = Math.hypot(was.direction[0] - now.direction[0], was.direction[1] - now.direction[1], was.direction[2] - now.direction[2]);
-  return p <= GUARD_COVER_M && d * was.across <= GUARD_COVER_M;
+  return p + d * was.across <= GUARD_M;
 }
 
 /** The largest axis scale of a column-major 4×4 matrix (three's bound for a transformed sphere). */

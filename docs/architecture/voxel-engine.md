@@ -1187,7 +1187,8 @@ what a frame asks holds until something it reads changed:
   sorts what it is handed, so a list may hold too much, never too little.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,
-  its tests grown by that much. A draw whose own list is what the view sees asks the exact view. A set with nothing
+  its tests grown by that much; the far plane, which follows the near field's reach with every step, has its own part
+  of the band and does not end the hold. A draw whose own list is what the view sees asks the exact view. A set with nothing
   to do rests: it is looked at one frame in four, at once when it moved, changed or the guard was taken again.
 - *Levels of detail* are picked again only once the camera has come far enough to reach an object's nearest switch
   (`lodSwitchGap`): exact, nothing changes level later than it did. All of them are gone through once every 2 m of

@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { createAttributeInstancedMesh } from './attribute-instancing';
 import { BATCH_KEY, createAutoBatcher } from './batching';
 import { STATIC_KEY } from './static-merge';
-import { SphereSide, VIEW_REST_TURNS, ViewCuller, type CullView, type ViewCullable } from './view-cull';
+import { SphereSide, VIEW_CULL_KEY, VIEW_REST_TURNS, ViewCuller, type CullView, type ShadowCover, type ViewCullable } from './view-cull';
 
 /** A camera at the origin looking down −Z. */
 const viewCamera = (): THREE.PerspectiveCamera => {
@@ -148,6 +148,88 @@ describe('the guarded view', () => {
       culler.update(cam);
       expect(guard.stamp).not.toBe(was);
     }
+  });
+
+  it('is held while the far plane follows the near field round a walking eye, and is taken again when it jumps', () => {
+    const culler = new ViewCuller();
+    const cam = viewCamera();
+    cam.far = 120;
+    const at = (x: number, far: number): void => {
+      cam.position.set(x, 0, 0);
+      cam.far = far;
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+      culler.update(cam);
+    };
+    at(0, 120);
+    const guard = culler.view.guard!;
+    const taken = guard.stamp;
+    let exactStamp = culler.view.stamp;
+    let near = 0;
+    let outside = 0;
+    for (const x of [0.1, -0.2, 0.4, -0.5, 0.7, -0.7]) {
+      at(x, 120 + 2 * x);
+      expect(culler.view.stamp, 'the exact view is each frame its own').not.toBe(exactStamp);
+      exactStamp = culler.view.stamp;
+      expect(guard.stamp).toBe(taken);
+      // Straight ahead, round the far plane: the one plane that moved by itself.
+      for (let z = -100; z >= -160; z -= 0.25) {
+        const exact = culler.view.side(x, 0, z, 0.5);
+        const held = guard.side(x, 0, z, 0.5);
+        if (exact !== SphereSide.Outside) expect(held).not.toBe(SphereSide.Outside);
+        if (held === SphereSide.Inside) expect(exact).toBe(SphereSide.Inside);
+        if (held === SphereSide.Inside) near += 1;
+        if (held === SphereSide.Outside) outside += 1;
+      }
+    }
+    expect(near).toBeGreaterThan(20);
+    expect(outside, 'the far plane still culls').toBeGreaterThan(20);
+    for (const far of [130, 100]) {
+      const was = guard.stamp;
+      at(0, far);
+      expect(guard.stamp).not.toBe(was);
+      expect(guard.side(0, 0, -(far - 1), 0.1)).not.toBe(SphereSide.Outside);
+    }
+    const was = guard.stamp;
+    cam.near = 0.5;
+    at(0, 100);
+    expect(guard.stamp, 'another near plane is another lens').not.toBe(was);
+  });
+
+  it("is taken again once the key light's cover moved past the band, its point and its direction together", () => {
+    const culler = new ViewCuller();
+    const cam = viewCamera();
+    const cover = (x: number, tilt: number): ShadowCover => ({ point: [x, 0, 0], direction: [Math.sin(tilt), -Math.cos(tilt), 0], across: 50 });
+    const frame = (c: ShadowCover): number => {
+      culler.view.setShadowCover(c);
+      culler.update(cam);
+      return culler.view.guard!.stamp;
+    };
+    const taken = frame(cover(0, 0));
+    expect(frame(cover(0.7, 0))).toBe(taken);
+    expect(frame(cover(0.3, 0.008))).toBe(taken);
+    expect(frame(cover(0.7, 0.008))).not.toBe(taken);
+  });
+
+  it('leaves a draw at rest to its turn while the camera walks within the band', () => {
+    const culler = new ViewCuller();
+    const o = new THREE.Object3D();
+    let culls = 0;
+    const draw: ViewCullable = { cull: () => ((culls += 1), (draw.rest!.still = true), false), rest: { still: false, visited: false } };
+    o.userData[VIEW_CULL_KEY] = draw;
+    culler.listed(o);
+    const cam = viewCamera();
+    const frames = 60;
+    for (let i = 0; i < frames; i += 1) {
+      cam.position.x = i * 0.08;
+      cam.far = 120 + 2 * cam.position.x;
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+      culler.update(cam);
+    }
+    // Six bands of 0.75 m walked through, and one frame in VIEW_REST_TURNS between.
+    expect(culls).toBeGreaterThanOrEqual(6);
+    expect(culls).toBeLessThan(frames / 2);
   });
 
   it('leaves a draw at rest to its turn, and culls it at once when it moved or the band was left', () => {
