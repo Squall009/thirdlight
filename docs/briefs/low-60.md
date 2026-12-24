@@ -31,6 +31,11 @@ cannot hold 60. Phase 65 waits for this.
   35 / 43 / 50. Before the first late frame 74 % had a burst, against 20 % of frames on time.
 - **Partly the cause**: holding the voxel, transcoder and model workers on one slow core every other 3 s gave 24 late
   of 5,293 frames, against 64 of 5,223 free. It flatters the gain a little (held work may spill into the free spells).
+- **Tried, not kept: at most 1 or 2 non-urgent voxel jobs at once.** Short alternation looked good (50 late against 19),
+  whole walks showed no gain (plaza 1.21 % free, 2.04 % limited; the way there 1.80 and 1.90 %). The work only spreads
+  over more frames: a frame with any voxel job is late 3 % of the time either way, one with none 0.3 to 0.5 %.
+- So alternation of a few seconds flatters anything that delays work: judge such a change by whole walks, counting only
+  seconds in which the character moved.
 - The work: ground cover points 36 %, chunk derive 28 %, sea compose 10 %; up to 5 jobs at once. Whole-texture decodes
   come in packs of 6 to 7 with no limit (streamed ones: 2). About half the compiles are asked for by the voxel workers.
 - New content is a shared cause: 58 % of late frames had some on the page, against 21 % of all.
@@ -40,9 +45,8 @@ cannot hold 60. Phase 65 waits for this.
 
 ## Next, in this order
 
-1. **Fewer background jobs at once while the page is busy**: voxel jobs first, then whole-texture decodes (2 at once
-   after the start). Never at the cost of coverage at speed. Measure each alone, by alternation within a walk.
-2. Pages' own work for new content: what it is in the late frames that had it.
+1. **The page's own work for new content**: what it is in the late frames that had it, and make it smaller or spread it.
+2. Whole-texture decodes at most 2 at once after the start (6 to 7 now, no limit). Judge it by whole walks.
 3. Name the 5 ms outside the steps (mostly between the fog window's fill and the scene requests).
 4. Medium: more spare GPU time when the resolution is chosen; then the cost of each effect, one at a time.
 5. The average on Low (page ms at the plaza with a profiler): drawing about 6, view culling 3, poses and matrices 1.4.
