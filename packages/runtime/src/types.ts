@@ -166,8 +166,8 @@ export interface Runtime {
    * measurement), or follow the game's again (undefined); false for another value.
    */
   pinFrameRateCap?(fps: unknown): boolean;
-  /** How the animation frames were paced under the cap. */
-  framePacing?(): import('./frame-pacing').FramePacingStats;
+  /** How the animation frames were paced under the cap. With `gpu` the pacing is told first what the GPU needs for a frame, and takes a rate that fits it. */
+  framePacing?(gpu?: import('./steady-rate').GpuNeeds): import('./frame-pacing').FramePacingStats;
   /** The objects riding on sockets now (entity, target, node; a stable array while nothing changes). */
   socketAttachments?(): readonly { readonly entityId: string; readonly target: string; readonly node: string }[];
   /**

@@ -146,6 +146,20 @@ describe('quality control', () => {
     expect(g.lodTuning.bias).toBe(3);
   });
 
+  it('the engine\'s high level, or a project\'s copy of it, lowers a look with post effects a little; the project\'s own setting wins', () => {
+    const drawn = (project: QualityProjectLike | null, render: Parameters<typeof createRenderControl>[0], post: boolean): unknown => {
+      const h = harness(project, { render });
+      h.q.choose('high');
+      h.renderControl.apply({ looksPost: () => post, setRender: () => undefined } as unknown as EnvironmentRenderer);
+      return h.renderControl.diagnostics().dynamicResolution;
+    };
+    expect(drawn(null, {}, true)).toBe(true);
+    expect(drawn(null, {}, false)).toBe(false);
+    expect(drawn(null, { dynamicResolution: false }, true)).toBe(false);
+    expect(drawn({ qualityLevels: [{ id: 'low' }, { id: 'high', lighting: 'high', lodBias: 2 }] }, {}, true)).toBe(true);
+    expect(drawn({ qualityLevels: [{ id: 'low' }, { id: 'high', lighting: 'high', dynamicResolution: false }] }, {}, true)).toBe(false);
+  });
+
   it('a fixed-scale view (the editor\'s Scene view) draws at full resolution whatever the level says', () => {
     const h = harness(LEVELS, { render: { fixedScale: true } });
     h.q.choose('potato');

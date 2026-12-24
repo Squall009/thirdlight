@@ -292,6 +292,8 @@ export interface EnvironmentRenderer {
   render(camera: THREE.Camera, withoutStack?: boolean): void;
   /** Whether frames draw through a post stack now (what a `withoutStack` frame leaves out). */
   drawsStack(): boolean;
+  /** Whether the look drawn now has post effects (its frames go through the stack whatever the render scale). */
+  looksPost(): boolean;
   /**
    * Build the node programs and pipelines the next `render`
    * draws the scene with (its post stack's scene pass, or the canvas), ahead
@@ -1087,7 +1089,6 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     };
   };
 
-
   const takePipeline = (): PostPipeline | null => { const p = pipeline; pipeline = null; passNames = []; return p; };
   const disposePipeline = (): void => { takePipeline()?.dispose(); };
   const buildPipeline = (camera: THREE.Camera): void => {
@@ -1266,6 +1267,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       if (stages.metered) exposure.afterFrame(renderer, () => pipeline?.meterSource() ?? null);
     },
     drawsStack: () => !disposed && pipeline !== null,
+    looksPost: () => lookPost(wanted(), postNow()),
     compileAsync(camera, objects) {
       if (disposed) return settledPrecompile;
       buildPipeline(camera);

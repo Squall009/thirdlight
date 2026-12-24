@@ -71,7 +71,6 @@ import {
   type VoxelMaterialSources,
   type VoxelWorldPorts,
   frameRateCapFromUrl,
-  frameTargetMs,
 } from '@thirdlight/runtime';
 import {
   AssetReadError,
@@ -1381,9 +1380,9 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           renderer: { ...resolveRendererPreference({ url: pageSearch(), setting: settings.render_backend }), depthBuffer: depthBufferOf(settings), trackTimestamp: o.measureGpu === true || statsOverlayModeOf(settings) !== 'off' || renderSettings.dynamicResolution || pinnedRender.dynamicResolution === true || qualityLevels.some((l) => l.dynamicResolution === true) || manifest.saveSchema?.settings?.some((f) => f.engine === 'dynamicResolution') === true },
           // The project's AO kind, render scale and dynamic resolution (the quality level's, then a player's settings
           // fields apply over them), the page's ?ao=, ?renderScale=, ?dynamicResolution= (over all of them),
-          // ?upscale=bilinear and ?slowFrames= diagnostics, and the frame budget from the pacing (the cap the frames
-          // are paced by, a page pin included, never under the display's refresh).
-          render: { ...ownRenderSettingsOf(settings), pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), frameBudgetMs: () => frameTargetMs(host.runtime?.framePacing?.()) },
+          // ?upscale=bilinear and ?slowFrames= diagnostics, and the pacing both ways: the frame budget from the cap the
+          // frames are paced by (a page pin included, never under the display's refresh), what the GPU needs back to it.
+          render: { ...ownRenderSettingsOf(settings), pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(gpu) },
           // The page's ?quality= pins a level (a diagnostic comparison).
           qualityPinned: pinnedQuality,
           // Repeated objects, characters' parts from the palette pool and instance sets of one model drawn shared, sets in the static shadow map, unless the page says ?batching=off, ?skinBatching=off, ?shareRows=off or ?setShadows=dynamic (diagnostic comparisons).

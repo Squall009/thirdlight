@@ -115,6 +115,73 @@ describe('the rate a page holds on a fast display', () => {
     expect(new Set(gaps(play(p, 60, 3, () => 10, 10_000)))).toEqual(new Set([17]));
   });
 
+  /** Every `nth` frame a refresh late while each refresh is asked for (a GPU's: the page is ready for them all), told what the GPU needs. */
+  function judder(p: FramePacer, hz: number, seconds: number, nth: number, gpu: { nowMs: number; leastMs: number } | null): void {
+    let t = 0;
+    for (let i = 0; t < seconds * 1000; i += 1) {
+      if (gpu !== null) p.gpuNeeds(gpu);
+      const drew = p.frame(t);
+      if (drew) p.worked(3);
+      t += drew && (p.stats().steadyEvery ?? 1) === 1 && i % nth === 0 ? 2000 / hz : 1000 / hz;
+    }
+  }
+
+  it('a few late frames in every hundred that never end are a judder too: a fast display gives them up for an even 60', () => {
+    const p = new FramePacer();
+    judder(p, 120, 12, 30, null);
+    expect(p.stats().steadyEvery).toBe(2);
+    // One in a hundred is a hitch now and then.
+    const seldom = new FramePacer();
+    judder(seldom, 120, 12, 100, null);
+    expect(seldom.stats().steadyEvery).toBeUndefined();
+  });
+
+  it('60 is halved for them only where the GPU needs longer than a refresh at its lowest resolution', () => {
+    const page = new FramePacer();
+    page.setLevelCap(null);
+    judder(page, 60, 30, 30, { nowMs: 9, leastMs: 7 });
+    expect(page.stats().steadyEvery).toBeUndefined();
+    const gpu = new FramePacer();
+    gpu.setLevelCap(null);
+    judder(gpu, 60, 30, 30, { nowMs: 17.2, leastMs: 17.2 });
+    expect(gpu.stats().steadyEvery).toBe(2);
+    expect(gpu.stats().waitedFrames).toBeGreaterThan(10);
+  });
+
+  it('gives a lower resolution time to end the late frames, and not for ever', () => {
+    const p = new FramePacer();
+    p.setLevelCap(null);
+    const lowers = { nowMs: 20, leastMs: 13 };
+    judder(p, 60, 5, 3, lowers);
+    expect(p.stats().steadyEvery).toBeUndefined();
+    judder(p, 60, 12, 3, lowers);
+    expect(p.stats().steadyEvery).toBe(2);
+    // A GPU that no resolution helps: the rate is given up at once.
+    const none = new FramePacer();
+    none.setLevelCap(null);
+    judder(none, 60, 5, 3, { nowMs: 20, leastMs: 18 });
+    expect(none.stats().steadyEvery).toBe(2);
+  });
+
+  it('a late frame is the GPU\'s only when the page was done in time and its callback ran at its frame time', () => {
+    const waits = (workMs: number, lateBy: number): number => {
+      const p = new FramePacer();
+      for (let i = 0; i < 60; i += 1) {
+        p.frame((i * 1000) / 60);
+        p.worked(5);
+      }
+      const last = (59 * 1000) / 60;
+      p.worked(workMs);
+      const t = last + 2000 / 60;
+      p.frame(t, t + lateBy);
+      return p.stats().waitedFrames;
+    };
+    expect(waits(5, 0.3)).toBe(1);
+    // The page's own work ran past the refresh the frame was due at, or held its callback up.
+    expect(waits(24, 0.3)).toBe(0);
+    expect(waits(5, 6)).toBe(0);
+  });
+
   it('a pinned cap is a measurement: every refresh it asks for is drawn', () => {
     const p = new FramePacer();
     p.pinCap(null);

@@ -60,6 +60,7 @@ import { blockControls, saveStoreControl, socketControlOf, timelineControlOf } f
 import { UiState, type UiEventRecord, type UiOutput, type UiStateView } from './ui';
 import { EngineStatsHolder } from './engine-stats';
 import type { FramePacingStats } from './frame-pacing';
+import type { GpuNeeds } from './steady-rate';
 import { FrameLoop } from './frame-loop';
 import { hiddenCatchUpSeconds } from './hidden-floor';
 import { ModeState, type ModeView } from './modes';
@@ -1485,7 +1486,8 @@ export class RuntimeInstance implements Runtime {
     return this.sim.stateName !== 'disposed' && this.loop.pacer.pinCap(fps);
   }
 
-  framePacing(): FramePacingStats {
+  framePacing(gpu?: GpuNeeds): FramePacingStats {
+    if (gpu !== undefined) this.loop.pacer.gpuNeeds(gpu);
     return this.loop.pacer.stats();
   }
 

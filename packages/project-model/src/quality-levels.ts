@@ -517,6 +517,19 @@ export const SAVED_SURFACE_CACHE_MIB = LIGHTING_TIER_SETTINGS.low.surfaceCacheMi
 export const UPSCALED_RENDER_SCALE = 0.667;
 
 /**
+ * The least share of its render scale an engine level's dynamic resolution draws at, by lighting tier (low and medium:
+ * down to the least scale there is, `RENDER_SCALE_MIN`). High is chosen for its look and keeps most of it: at 0.8 a
+ * frame has 64 % of the pixels, room enough for a GPU a quarter over its budget. Without it high had no answer to such
+ * a GPU but late frames or half the rate.
+ */
+const LEAST_SCALE_SHARE_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({ low: 0, medium: 0, high: 0.8 });
+
+/** The least share of the render scale the engine's level of this level's tier lowers it to. */
+export function levelLeastScaleShare(level: Pick<QualityLevelConfig, 'lighting'>): number {
+  return LEAST_SCALE_SHARE_BY_TIER[level.lighting ?? DEFAULT_LIGHTING_TIER];
+}
+
+/**
  * The engine's low level's frame-rate cap: the rate low is made to hold on the integrated-GPU target (an Iris Xe at
  * 720p upscaled). A level with a cap keeps to it; it is not halved when frames come late.
  */
@@ -553,14 +566,16 @@ export const LOW_MEMORY_BUDGET_MIB: Readonly<{ readonly total: number; readonly 
  * dynamic resolution (the scale and dynamic resolution are defaults under the
  * project's own `render_scale` and `dynamic_resolution`, where it sets them:
  * the adapter's quality control); high draws the look as authored at the
- * project's render scale. Every level anti-aliases with temporal upscaling
- * where the look anti-aliases (`ANTIALIAS_KINDS`: the look's own FXAA or
- * SMAA in its place on WebGL 2 and in the editor's Scene view).
+ * project's render scale, which dynamic resolution lowers only while the GPU
+ * is over its budget and only so far (`levelLeastScaleShare`). Every level
+ * anti-aliases with temporal upscaling where the look anti-aliases
+ * (`ANTIALIAS_KINDS`: the look's own FXAA or SMAA in its place on WebGL 2 and
+ * in the editor's Scene view).
  */
 export const DEFAULT_QUALITY_LEVELS: readonly Readonly<QualityLevelConfig>[] = Object.freeze([
   Object.freeze({ id: 'low', name: 'Low', lighting: 'low' as const, post: { bloom: { enabled: false }, ssao: { enabled: false }, dof: { enabled: false }, antialias: 'taau' as const }, renderScale: UPSCALED_RENDER_SCALE, dynamicResolution: true, shadowMapSize: 2048, frameRateCap: LOW_FRAME_RATE_CAP }),
   Object.freeze({ id: 'medium', name: 'Medium', lighting: 'medium' as const, post: { ssao: { enabled: false }, dof: { enabled: false }, antialias: 'taau' as const }, renderScale: UPSCALED_RENDER_SCALE, dynamicResolution: true }),
-  Object.freeze({ id: 'high', name: 'High', lighting: 'high' as const, post: { antialias: 'taau' as const } }),
+  Object.freeze({ id: 'high', name: 'High', lighting: 'high' as const, post: { antialias: 'taau' as const }, dynamicResolution: true }),
 ]);
 
 /**
@@ -568,11 +583,14 @@ export const DEFAULT_QUALITY_LEVELS: readonly Readonly<QualityLevelConfig>[] = O
  * level's of the same id. They are then defaults under the project's own
  * `render_scale` and `dynamic_resolution`: a project that copied the engine's
  * levels to change another field (the editor's Lighting window does) keeps
- * its own scale, as with the engine's levels themselves.
+ * its own scale, as with the engine's levels themselves. A copy of a level
+ * the engine draws at the project's scale (high) may say nothing of either: it
+ * was made when the engine's said nothing, and takes the engine's too.
  */
 export function levelScalingIsEngineDefault(level: QualityLevelConfig): boolean {
   const engine = DEFAULT_QUALITY_LEVELS.find((l) => l.id === level.id);
-  return engine !== undefined && engine.renderScale === level.renderScale && engine.dynamicResolution === level.dynamicResolution;
+  if (engine === undefined || engine.renderScale !== level.renderScale) return false;
+  return engine.dynamicResolution === level.dynamicResolution || (engine.renderScale === undefined && level.dynamicResolution === undefined);
 }
 
 /** The project's levels (the engine's when it lists none). */
