@@ -10,7 +10,7 @@
  * workspace: `publishAsset` takes digest-addressed facts only, and behavior
  * **source** publication is refused before any stage/digest work.
  */
-import { ID_RE, canonicalModelLod, sceneObjectsAssembled } from '@thirdlight/project-model';
+import { ID_RE, sceneObjectsAssembled } from '@thirdlight/project-model';
 import type { ComponentFollow } from './follow-ops';
 
 import {
@@ -172,9 +172,7 @@ export function createdAssetRecord(args: PublishAssetArgs, revision: number): Co
     currentVersion: 1,
     versions: [assetVersionRecord(args, 1, revision)],
     ...extractedFieldsOf(args, null),
-    ...(canonicalModelLod(args.lod) !== undefined ? { lod: canonicalModelLod(args.lod) } : {}),
-    ...(args.materials !== undefined && Object.keys(args.materials).length > 0 ? { materials: { ...args.materials } } : {}),
-  } as CommandAssetRecord;
+  };
 }
 
 /**

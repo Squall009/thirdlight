@@ -288,34 +288,6 @@ holding images and why (`models_hold_images`: no file in the game folder,
 converted from FBX, the extraction's own reason). With 0 a model may keep
 its images on purpose (`extractTextures: false`).
 
-## Settings a model file brings itself
-
-A GLB can carry its own import settings, so nothing has to be set by hand
-after its import (Thirdlight Studio writes them). They are in the glTF
-document's top-level `extras`:
-
-```json
-{"extras": {"thirdlight": {"import": {
-  "version": 1,
-  "lod": {"screenSizes": [0.5, 0.25, 0.12], "cullSize": 0.01},
-  "materials": {"leaves": {"shader": "foliage", "windDistance": 40}}
-}}}}
-```
-
-- `lod` becomes the asset's levels-of-detail settings (below).
-- `materials` names materials of the file that move in the wind, out to
-  `windDistance` metres. Each is bound to the project material
-  `foliage-wind-<metres>`, made when the first model asks for it and shared by
-  every later one; the file's own textures stay. Change that material and all
-  of those plants follow.
-
-Only a **new** asset takes them (an upload, a file in the game folder, a folder
-import). From then on they are the asset's settings like any other, and a
-re-import of a changed file leaves them as they are. A setting that is not
-valid is left out and reported (`folderImport.settingsIgnored`,
-`textureExtraction.settingsIgnored`); the file still comes in. The foliage
-material is its own undo step, before the import's.
-
 ## Packed textures and texture arrays
 
 The project window's **pack texture…** makes one KTX2 from texture assets

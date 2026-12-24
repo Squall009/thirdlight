@@ -20,10 +20,8 @@
  * file already imported keeps its record's `partFor`; one whose record names
  * another rig is rejected and left as it is.
  */
-import { readFileSync } from 'node:fs';
-
 import { MESH_LOD_RATIOS_DEFAULT } from '@thirdlight/project-model/limits';
-import { assetNameOfFile, partBonesRefusal, readGlbImportSettings, recordFieldsOf, type GlbImportSettings, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
+import { assetNameOfFile, partBonesRefusal, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
 
 import type { AssetFileCheck } from './asset-files';
 import { EXTRACT_TEXTURES_ON_NEW_IMPORT, type TextureExtraction, type TextureExtractionReport } from './model-textures';
@@ -42,8 +40,6 @@ export interface FolderImportReport {
   unsupported: { path: string; reason: string }[];
   /** Supported files an importer refused (why). */
   rejected: { path: string; code: string; message: string }[];
-  /** Settings new models' own files ask for that were not taken, and why (`GlbImportSettings`). */
-  settingsIgnored?: { path: string; settings: string[] }[];
   /** Models converted at import: each model's file, what became of its images, and its generated levels (the "generate LODs" setting). */
   extracted?: { path: string; images: TextureExtractionReport['images']; lods?: TextureExtractionReport['lods'] }[];
 }
@@ -70,7 +66,7 @@ export function createFolderImport(deps: FolderImportDeps) {
   const { service } = deps;
 
   /** Inspect a folder's new files and hand them to the workspace for the coming `importAssets`. */
-  async function prepare(projectId: string, args: unknown): Promise<{ ok: true; report: FolderImportReport; settings?: GlbImportSettings[] } | { ok: false; code: string; message: string; path?: string }> {
+  async function prepare(projectId: string, args: unknown): Promise<{ ok: true; report: FolderImportReport } | { ok: false; code: string; message: string; path?: string }> {
     const a = typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     const folder = a['folder'];
     // Malformed args are the command's to refuse (field errors with their paths).
@@ -123,18 +119,10 @@ export function createFolderImport(deps: FolderImportDeps) {
         item: { kind: r.kind, displayName: assetNameOfFile(f.path), importedAt, ...(r.args as Omit<PreparedImportFile['item'], 'kind' | 'displayName' | 'importedAt'>) },
       });
     }
-    const settings: GlbImportSettings[] = [];
-    for (const f of files) {
-      const own = f.item.kind === 'model' ? fileSettings(projectId, f.path) : null;
-      if (own === null) continue;
-      settings.push(own);
-      f.item = { ...f.item, ...recordFieldsOf(own) };
-      if (own.ignored.length > 0) (report.settingsIgnored ??= []).push({ path: f.path, settings: own.ignored });
-    }
     const kept = service.prepareAssetImport(projectId, folder, files);
     if (!kept.ok) return { ok: false, code: kept.error.code, message: kept.error.message ?? kept.error.code };
     report.prepared = files.length;
-    return { ok: true, report, settings };
+    return { ok: true, report };
   }
 
   /**
@@ -213,13 +201,6 @@ export function createFolderImport(deps: FolderImportDeps) {
     });
     (report.extracted ??= []).push({ path: f.path, images: p.report.images, ...(p.report.lods !== undefined ? { lods: p.report.lods } : {}) });
     return true;
-  }
-
-  /** The import settings a model file brings itself (null: none). */
-  function fileSettings(projectId: string, path: string): GlbImportSettings | null {
-    if (!/\.glb$/i.test(path)) return null;
-    const src = service.conversionSource(projectId, path);
-    return src.ok ? readGlbImportSettings(new Uint8Array(readFileSync(src.real))) : null;
   }
 
   /** The catalog's asset records as the folder import reads them (none when the project cannot be read). */

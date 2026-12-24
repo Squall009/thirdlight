@@ -26,8 +26,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to setAddress)](ops-detail-a-s.md) | 69 sections |
-| [Command op arguments (setAnimator to writeKitTestScene)](ops-detail-s-w.md) | 45 sections |
+| [Command op arguments (acknowledgeBehaviorTrust to setAnimator)](ops-detail-a-s.md) | 70 sections |
+| [Command op arguments (setAssetOptions to writeKitTestScene)](ops-detail-s-w.md) | 44 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FluidGroup)](types-a-f.md) | 96 sections |
 | [Types (FogConfig to PrefabPartRemoval)](types-f-p.md) | 100 sections |
 | [Types (ProbeBake to UiEasing)](types-p-u.md) | 83 sections |

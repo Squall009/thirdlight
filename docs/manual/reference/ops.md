@@ -138,7 +138,7 @@ interface MutationFailure {
 | [`revokeBehaviorTrust`](ops-detail-a-s.md#op-revokeBehaviorTrust) | { sourceDigest: string } | `behaviorTrust` |
 | [`rewriteSplines`](ops-detail-a-s.md#op-rewriteSplines) | { world: string } |  |
 | [`setAddress`](ops-detail-a-s.md#op-setAddress) | SetAddressArgs | `loadable`, `assets` |
-| [`setAnimator`](ops-detail-s-w.md#op-setAnimator) | { controller: AnimatorController } | `animators` |
+| [`setAnimator`](ops-detail-a-s.md#op-setAnimator) | { controller: AnimatorController } | `animators` |
 | [`setAssetOptions`](ops-detail-s-w.md#op-setAssetOptions) | SetAssetOptionsArgs | `assets` |
 | [`setBehaviorGroups`](ops-detail-s-w.md#op-setBehaviorGroups) | { groups: string[] } | `behaviorGroups` |
 | [`setBehaviorProperties`](ops-detail-s-w.md#op-setBehaviorProperties) | SetBehaviorPropertiesArgs |  |
