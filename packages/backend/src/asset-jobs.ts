@@ -311,3 +311,12 @@ export type AssetJobs = typeof ASSET_JOBS;
 export type AssetJobName = keyof AssetJobs;
 export type AssetJobInput<K extends AssetJobName> = Parameters<AssetJobs[K]>[0];
 export type AssetJobResult<K extends AssetJobName> = Awaited<ReturnType<AssetJobs[K]>>;
+
+/** Run a job by name; one that throws answers a refusal, so one unreadable file never stops the others. */
+export async function runAssetJob<K extends AssetJobName>(job: K, input: AssetJobInput<K>): Promise<AssetJobResult<K> | Refused> {
+  try {
+    return (await ASSET_JOBS[job](input as never)) as AssetJobResult<K>;
+  } catch (e) {
+    return refused('import_failed', e instanceof Error ? e.message : String(e));
+  }
+}

@@ -18,16 +18,13 @@
  * can be undone. Nothing here writes project state itself.
  */
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 
-import { AUDIO_TOOLCHAIN, FONT_TOOLCHAIN, IMAGE_TOOLCHAIN, M2_GLTF_TOOLCHAIN, loadMeshSimplifier, type ImportJobPort } from '@thirdlight/asset-pipeline';
-import { importKeyOfConverted, type AssetFileEntry, type ImportHeader, type MutationSuccess, type ResourceCheckReport, type StageInspector, type WorkspaceService } from '@thirdlight/workspace';
+import type { AssetFileEntry, MutationSuccess, ResourceCheckReport, WorkspaceService } from '@thirdlight/workspace';
 
-import type { FbxConverter } from './fbx';
-import { readGlbImages, stripGlbImages } from './glb-images';
-import { generateGlbLods } from './glb-lods';
+import { factsArgs, type AssetImport } from './asset-import';
+import type { AssetKind, Facts } from './asset-jobs';
 import type { TextureExtraction } from './model-textures';
-import { KTX2_ENCODER, type Ktx2Mode, type TextureEncoder } from './texture-encode';
+import type { Ktx2Mode } from './texture-encode';
 
 /** What one check did. */
 export interface AssetFileCheckReport {
@@ -87,9 +84,7 @@ export function reimportProblemLines(reimported: readonly AssetReimport[]): stri
 
 export interface AssetFileCheckDeps {
   service: WorkspaceService;
-  inspector: StageInspector;
-  fbx?: FbxConverter;
-  textureEncoder?: TextureEncoder;
+  imports: AssetImport;
   /** A model with "extract textures" on is extracted again when its file changes (absent: re-imported as it is). */
   textures?: TextureExtraction;
   now: () => number;
@@ -101,42 +96,12 @@ export interface AssetFileCheckDeps {
   onReimported?: (projectId: string, reimported: readonly AssetReimport[]) => void;
 }
 
-export type Kind = 'model' | 'audio' | 'texture' | 'font';
-
-/** The inspector's toolchain per kind, as an import-cache version tag. */
-function toolchainTag(kind: string): string {
-  const t: Readonly<Record<string, string>> =
-    kind === 'audio' ? AUDIO_TOOLCHAIN : kind === 'texture' ? IMAGE_TOOLCHAIN : kind === 'font' ? FONT_TOOLCHAIN : M2_GLTF_TOOLCHAIN;
-  return Object.entries(t)
-    .map(([k, v]) => `${k}-${v}`)
-    .join('-')
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]/g, '-')
-    .slice(0, 64);
-}
-
 function hex(n: number): string {
   return randomBytes(n).toString('hex');
 }
 
 function utcSecond(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
-/** What a publish records of inspected bytes; `skin`: the joint names of a model's skins (absent: none). */
-export type Facts = { sourceDigest: string; sourceByteLength: number; importRecipe: unknown; metrics: unknown; skin?: unknown[] };
-
-/** A host-side import's job port (no stage, no cancel): what the importer needs to inspect bytes the backend holds. */
-export function importJobPort(now: () => number, stageId: string, displayName?: string): ImportJobPort {
-  const expires = utcSecond(now() + 3_600_000);
-  return {
-    now,
-    isCancelled: () => false,
-    proposalId: () => `p-${hex(16)}`,
-    stageId: () => stageId,
-    expiresAt: () => expires,
-    ...(displayName !== undefined ? { suggestedDisplayName: displayName } : {}),
-  };
 }
 
 export type CommandRun = { ok: true; result: MutationSuccess } | { ok: false; code: string; message: string };
@@ -150,90 +115,16 @@ export function runCommandNow(service: WorkspaceService, projectId: string, op: 
   return { ok: true, result: r };
 }
 
-/** Inspect bytes the backend holds or made (a pack's file, a converter's output): the facts a publish records. */
-export function inspectAssetBytes(inspector: StageInspector, job: ImportJobPort, bytes: Uint8Array, kind: Kind): Facts | { code: string; message: string } {
-  const p = inspector(bytes, job, { kind }) as unknown as { status: string; sourceDigest: string; sourceByteLength: number; importRecipe?: unknown; metrics?: unknown; skin?: unknown[]; diagnostics?: { message?: string }[] };
-  if (p.status !== 'ok') return { code: 'import_rejected', message: p.diagnostics?.[0]?.message ?? 'the imported data was not accepted' };
-  return { sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, ...(p.skin !== undefined ? { skin: p.skin } : {}) };
-}
-
 export function createAssetFileCheck(deps: AssetFileCheckDeps) {
-  const { service } = deps;
+  const { service, imports } = deps;
   /** One check at a time per project (a focus during a long conversion waits for it). */
   const running = new Map<string, Promise<{ ok: true; report: AssetFileCheckReport } | { ok: false; code: string; message: string }>>();
-
-  const job = (displayName?: string): ImportJobPort => importJobPort(deps.now, 'file-check', displayName);
 
   /** Run one command at the current revision; the result goes out on the change feed. */
   const command = (projectId: string, op: string, args: Record<string, unknown>): CommandRun => {
     const r = runCommandNow(service, projectId, op, args, { kind: 'admin', clientId: 'file-check' });
     if (r.ok) deps.onApplied(projectId, r.result);
     return r;
-  };
-
-  /** Inspect bytes an importer made (a GLB, a KTX2): the facts a publish records. */
-  const inspectBytes = (bytes: Uint8Array, kind: Kind): Facts | { code: string; message: string } => inspectAssetBytes(deps.inspector, job(), bytes, kind);
-
-  /** Inspect a file where it is (the header cache first: the same bytes were seen before). */
-  const inspectFile = (projectId: string, file: string, kind: Kind, digest: string | null): Facts | { code: string; message: string } => {
-    const tag = toolchainTag(kind);
-    if (digest !== null) {
-      const h = service.readImportHeader(projectId, digest, kind, tag);
-      // A model's header written before skins were recorded has no `skin` list: the file is inspected again.
-      if (h !== null && (kind !== 'model' || Array.isArray(h.skin))) return { sourceDigest: h.sourceDigest, sourceByteLength: h.sourceByteLength, importRecipe: h.importRecipe, metrics: h.metrics, ...(h.skin !== undefined && h.skin.length > 0 ? { skin: [...h.skin] } : {}) };
-    }
-    const r = service.inspectProjectFile(projectId, file, { kind });
-    if (!r.ok) return { code: r.error.code, message: r.error.message ?? r.error.code };
-    const p = r.proposal as unknown as { status: string; sourceDigest: string; sourceByteLength: number; importRecipe?: unknown; metrics?: unknown; skin?: unknown[] };
-    if (p.status !== 'ok') return { code: 'import_rejected', message: `${file} was not accepted by the importer` };
-    const header: ImportHeader = { kind, sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, ...(kind === 'model' ? { skin: p.skin ?? [] } : {}) };
-    service.writeImportHeader(projectId, header, tag);
-    return { sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, ...(p.skin !== undefined ? { skin: p.skin } : {}) };
-  };
-
-  /**
-   * Convert a file again (FBX to GLB, PNG/JPEG to KTX2 as its sidecar says);
-   * what the importer made goes into the import cache. Returns the new
-   * `convertedFrom` and the facts of the made bytes.
-   */
-  const convertFile = async (projectId: string, file: string, conv: { format: string; encoding?: string }, kind: Kind): Promise<{ convertedFrom: Record<string, unknown>; facts: Facts } | { code: string; message: string }> => {
-    const src = service.conversionSource(projectId, file);
-    if (!src.ok) return { code: src.error.code, message: src.error.message ?? src.error.code };
-    let made: Uint8Array;
-    let converter: { name: string; version: string };
-    // A model's extracted images are made again by the extraction (`reextract`, `restrip`), not here.
-    if (conv.format === 'glb') return { code: 'converter_unavailable', message: `${file}: its images were extracted, and the extraction is not available here` };
-    if (conv.encoding !== undefined) {
-      const encoder = deps.textureEncoder;
-      if (encoder === undefined) return { code: 'converter_unavailable', message: 'KTX2 encoding is not available on this server' };
-      const encoded = await encoder.encode(new Uint8Array(readFileSync(src.real)), conv.encoding as Ktx2Mode);
-      if (!encoded.ok) return { code: 'conversion_failed', message: encoded.message };
-      made = encoded.ktx2;
-      conv = { ...conv, format: encoded.source.format };
-      converter = { name: KTX2_ENCODER.name, version: KTX2_ENCODER.version };
-    } else {
-      const fbx = deps.fbx;
-      if (fbx === undefined) return { code: 'converter_unavailable', message: 'FBX import needs Blender on the server (THIRDLIGHT_BLENDER)' };
-      const converted = await fbx.convert({ path: src.real });
-      if (!converted.ok) return { code: converted.code, message: converted.message };
-      made = converted.glb;
-      converter = { name: 'blender', version: converted.blenderVersion };
-    }
-    const again = service.conversionSource(projectId, file);
-    if (!again.ok || again.digest !== src.digest) return { code: 'asset_source_changed', message: `${file} changed while it was converted; the next check imports it` };
-    const convertedFrom = {
-      format: conv.format,
-      sourceDigest: src.digest,
-      sourceByteLength: src.byteLength,
-      sourcePath: file,
-      converter,
-      ...(conv.encoding !== undefined ? { encoding: conv.encoding } : {}),
-    };
-    const stored = service.writeImportedArtifact(projectId, importKeyOfConverted(convertedFrom as Parameters<typeof importKeyOfConverted>[0]), made);
-    if (!stored.ok) return { code: stored.error.code, message: stored.error.message ?? stored.error.code };
-    const facts = inspectBytes(made, kind);
-    if ('code' in facts) return facts;
-    return { convertedFrom, facts };
   };
 
   /**
@@ -245,18 +136,16 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
   const modelPublishArgs = async (projectId: string, e: { assetId: string; kind: string; converted?: { format: string } }, file: string, extra: Record<string, unknown> = {}): Promise<{ args: Record<string, unknown>; newDigest: string } | { code: string; message: string } | null> => {
     const textures = deps.textures;
     if (textures === undefined || e.kind !== 'model' || (e.converted === undefined ? !/\.glb$/i.test(file) : e.converted.format !== 'glb')) return null;
-    const src = service.conversionSource(projectId, file);
-    if (!src.ok) return { code: src.error.code, message: src.error.message ?? src.error.code };
-    const f = inspectFile(projectId, file, 'model', src.digest);
-    if ('code' in f) return f;
-    const plain: Record<string, unknown> = { sourcePath: file, ...factsArgs(f), ...extra };
+    const f = await imports.importFile(projectId, file, 'model');
+    if (!f.ok) return f;
+    const plain: Record<string, unknown> = { ...f.args, ...extra };
     const prepared = await textures.extractForPublish(projectId, { mode: 'reimport', assetId: e.assetId, ...plain }, (op, a) => {
       const r = command(projectId, op, a);
       return r.ok ? { ok: true, revision: r.result.revision, change: r.result.change } : r;
     });
     if (prepared !== null && !prepared.ok) return prepared;
     const { mode: _mode, assetId: _assetId, ...args } = prepared?.args ?? plain;
-    return { args, newDigest: f.sourceDigest };
+    return { args, newDigest: f.facts.sourceDigest };
   };
 
   /**
@@ -280,28 +169,21 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
     return out;
   }
 
-  /** The model file converted again: without its extracted images, with its generated levels (the cache lost it; the file is unchanged). */
-  const restrip = async (projectId: string, e: AssetFileEntry): Promise<{ convertedFrom: Record<string, unknown>; facts: Facts } | { code: string; message: string }> => {
+  /** A converted file made again as its record says (FBX to GLB, PNG/JPEG to KTX2, a GLB without its extracted images and with its levels). */
+  const convertAgain = async (projectId: string, e: AssetFileEntry): Promise<{ convertedFrom: Record<string, unknown> & { sourceDigest: string }; facts: Facts } | { code: string; message: string }> => {
     const file = e.file!;
-    const src = service.conversionSource(projectId, file);
-    if (!src.ok) return { code: src.error.code, message: src.error.message ?? src.error.code };
-    const glb = new Uint8Array(readFileSync(src.real));
-    const read = readGlbImages(glb);
-    if (!read.ok) return { code: 'conversion_failed', message: read.message };
-    const extracted = new Set(Object.keys(e.extract?.textures ?? {}).map(Number));
-    let stripped = extracted.size > 0 ? stripGlbImages(glb, read.images, extracted) : glb;
-    if (stripped === null) return { code: 'conversion_failed', message: `${file}: its images could not be taken out again` };
-    const lods = e.converted!.lods;
-    if (lods !== undefined) {
-      const made = generateGlbLods(stripped, await loadMeshSimplifier(), lods, { skinned: e.part === true });
-      if (made.glb === null) return { code: 'conversion_failed', message: `${file}: its levels of detail could not be made again${'error' in made.report ? ` (${made.report.error})` : ''}` };
-      stripped = made.glb;
+    const conv = e.converted!;
+    if (conv.format !== 'glb') {
+      const c = conv.encoding !== undefined ? await imports.encodePicture(projectId, file, conv.encoding as Ktx2Mode) : await imports.convertFbx(projectId, file);
+      return c.ok ? { convertedFrom: { ...c.convertedFrom }, facts: c.facts } : c;
     }
-    const convertedFrom = { format: 'glb', sourceDigest: src.digest, sourceByteLength: src.byteLength, sourcePath: file, converter: { ...e.converted!.converter }, ...(lods !== undefined ? { lods: [...lods] } : {}) };
-    const stored = service.writeImportedArtifact(projectId, importKeyOfConverted(convertedFrom), stripped);
-    if (!stored.ok) return { code: stored.error.code, message: stored.error.message ?? stored.error.code };
-    const facts = inspectBytes(stripped, 'model');
-    return 'code' in facts ? facts : { convertedFrom, facts };
+    const src = await imports.run(projectId, 'readSource', { path: file });
+    if (!src.ok) return src;
+    const c = await imports.run(projectId, 'convertModel', { source: { path: file }, digest: src.digest, taken: Object.keys(e.extract?.textures ?? {}).map(Number), lods: conv.lods ?? null, skinned: e.part === true, exact: true, converter: conv.converter }, { holds: src.byteLength });
+    if (!c.ok) return { code: c.code, message: `${file}: ${c.message}` };
+    if (c.model === null) return { code: 'conversion_failed', message: `${file}: its images could not be taken out again` };
+    const { convertedFrom, ...facts } = c.model;
+    return { convertedFrom, facts };
   };
 
   /** Import a changed file again: one `publishAsset` reimport with the file's new facts. */
@@ -317,15 +199,15 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
       args = extracted.args;
       newDigest = extracted.newDigest;
     } else if (e.converted !== undefined) {
-      const c = await convertFile(projectId, file, e.converted, e.kind as Kind);
+      const c = await convertAgain(projectId, e);
       if ('code' in c) return fail(c.code, c.message);
       args = { convertedFrom: c.convertedFrom, ...factsArgs(c.facts) };
-      newDigest = c.convertedFrom.sourceDigest as string;
+      newDigest = c.convertedFrom.sourceDigest;
     } else {
-      const f = inspectFile(projectId, file, e.kind as Kind, e.foundDigest ?? null);
-      if ('code' in f) return fail(f.code, f.message);
-      args = { sourcePath: file, ...factsArgs(f) };
-      newDigest = f.sourceDigest;
+      const f = await imports.importFile(projectId, file, e.kind as AssetKind);
+      if (!f.ok) return fail(f.code, f.message);
+      args = f.args;
+      newDigest = f.facts.sourceDigest;
     }
     const r = command(projectId, 'publishAsset', { mode: 'reimport', assetId: e.assetId, ...args, importedAt: utcSecond(deps.now()) });
     if (!r.ok) return fail(r.code, r.message);
@@ -335,7 +217,7 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
 
   /** Make a converted asset's cached data again; bytes that differ from the recorded ones are a re-import. */
   const rebuild = async (projectId: string, e: AssetFileEntry, report: AssetFileCheckReport): Promise<void> => {
-    const c = e.converted!.format === 'glb' ? await restrip(projectId, e) : await convertFile(projectId, e.file!, e.converted!, e.kind as Kind);
+    const c = await convertAgain(projectId, e);
     if ('code' in c) {
       report.failed.push({ assetId: e.assetId, file: e.file, code: c.code, message: `the imported data could not be made again: ${c.message}` });
       return;
@@ -352,7 +234,7 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
       return;
     }
     const next = (r.result.change as { next?: { currentVersion?: number } }).next;
-    report.reimported.push({ assetId: e.assetId, file: e.file!, version: next?.currentVersion ?? e.version + 1, reason: 'converted_again', oldDigest: e.digest, newDigest: c.convertedFrom.sourceDigest as string });
+    report.reimported.push({ assetId: e.assetId, file: e.file!, version: next?.currentVersion ?? e.version + 1, reason: 'converted_again', oldDigest: e.digest, newDigest: c.convertedFrom.sourceDigest });
   };
 
   async function runCheck(projectId: string, options: { reimport: boolean; relocate: boolean; assetIds?: readonly string[] }): Promise<{ ok: true; report: AssetFileCheckReport } | { ok: false; code: string; message: string }> {
@@ -424,28 +306,7 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
     return before.then(() => extractModels(projectId, models), () => extractModels(projectId, models));
   };
 
-  /**
-   * Import a new file where it is: the facts a `publishAsset` create (or a
-   * folder import) records. An FBX is converted to GLB first, a PNG/JPEG with
-   * a KTX2 setting encoded; what the importer made goes into the import
-   * cache.
-   */
-  const importFile = async (projectId: string, file: string, kind: Kind, options: { ktx2?: Ktx2Mode } = {}): Promise<{ kind: Kind; args: Record<string, unknown> } | { code: string; message: string }> => {
-    if (kind === 'model' && /\.fbx$/i.test(file)) {
-      const c = await convertFile(projectId, file, { format: 'fbx' }, 'model');
-      return 'code' in c ? c : { kind, args: { convertedFrom: c.convertedFrom, ...factsArgs(c.facts) } };
-    }
-    if (kind === 'texture' && options.ktx2 !== undefined && /\.(png|jpe?g|webp)$/i.test(file)) {
-      const c = await convertFile(projectId, file, { format: /\.png$/i.test(file) ? 'png' : /\.webp$/i.test(file) ? 'webp' : 'jpeg', encoding: options.ktx2 }, 'texture');
-      return 'code' in c ? c : { kind, args: { convertedFrom: c.convertedFrom, ...factsArgs(c.facts) } };
-    }
-    const f = inspectFile(projectId, file, kind, null);
-    if ('code' in f) return f;
-    return { kind, args: { sourcePath: file, ...factsArgs(f) } };
-  };
-
   return {
-    importFile,
     /** Extract the images of models still holding them (their GLB files in the game folder), after any running check. */
     extractModels: extractQueued,
     /** The whole check: resource files taken in, moved files found by their sidecars, changed files imported again, the import cache made whole. */
@@ -481,10 +342,6 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
       return await (running.get(projectId) ?? serialized(projectId, { reimport: true, relocate: false }));
     },
   };
-}
-
-function factsArgs(f: Facts): Record<string, unknown> {
-  return { sourceDigest: f.sourceDigest, sourceByteLength: f.sourceByteLength, importRecipe: f.importRecipe, metrics: f.metrics, ...(f.skin !== undefined ? { skin: f.skin } : {}) };
 }
 
 export type AssetFileCheck = ReturnType<typeof createAssetFileCheck>;

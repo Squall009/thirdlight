@@ -270,10 +270,9 @@ export function createBackend(
   const { tokenScope, requireAuth, originRejected, trustedRequest } = auth;
 
   // The content side: imports, the game folder's file check, texture slots and decal pages, packs, the content transport.
-  const { textureEncoder, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, folderImport, contentRoutes } = createContentServices({
+  const { textureEncoder, assetWorkers, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, folderImport, contentRoutes } = createContentServices({
     config,
     service,
-    assetInspector,
     nowMs,
     logStartup,
     recordProblem: (projectId, source, code, message) => recordProblem(projectId, source, code, message),
@@ -529,6 +528,7 @@ export function createBackend(
         netSources.dispose();
         lightingBake.dispose();
         contentRoutes.dispose();
+        assetWorkers.dispose();
         playContent.dispose();
         voxelWorlds.close();
         farJobs.close();

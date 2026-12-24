@@ -120,6 +120,12 @@ export class FileStamps {
     return e.digest;
   }
 
+  /** Whether a file's bytes are known without reading it: hashed before, and its stamp has not changed since. */
+  isKnown(real: string): boolean {
+    const stamp = FileStamps.stat(real);
+    return stamp !== null && this.known(real, stamp) !== null;
+  }
+
   /** Remember what a file with this stamp hashed to (`atMs`: when it was hashed; absent: now). */
   remember(real: string, stamp: Stamp, digest: string, atMs = this.now()): void {
     this.load();

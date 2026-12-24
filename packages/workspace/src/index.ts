@@ -81,7 +81,7 @@ export { MARKER_FILE, DEFAULT_PROJECT_SUBDIR, REGISTRY_FILE, readMarker, type En
 export { DEFAULT_ASSET_FOLDER, SIDECAR_FORMAT, SIDECAR_SUFFIX, fileStem, importKeyOfConverted, parseSidecar, type ImportHeader, type ImportKey, type SidecarDoc } from './asset-files';
 /** The voxel undo's scratch folder under a project (emptied when a world opens). */
 export { traceVoxelQueues, UNDO_SPILL_SEGMENTS, type VoxelQueueTrace } from './voxel-world-open';
-export type { AssetFileEntry, AssetFilesResult } from './service-content';
+export type { AssetFileEntry, AssetFilesResult } from './asset-walk';
 // Files a worker thread read or wrote, and where a project's files are for it (the functions: `@thirdlight/workspace/import-files`).
 export type { HashedFile } from './file-stamps';
 export type { ImportPlace } from './import-files';

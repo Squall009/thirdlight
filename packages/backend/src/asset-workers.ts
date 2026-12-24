@@ -6,14 +6,14 @@
  */
 import { availableParallelism, totalmem } from 'node:os';
 
-import { ASSET_JOBS, type AssetJobInput, type AssetJobName, type AssetJobResult } from './asset-jobs';
+import { runAssetJob, type AssetJobInput, type AssetJobName, type AssetJobResult, type Refused } from './asset-jobs';
 import { createWorkerPool } from './worker-pool';
 
 export interface AssetWorkers {
   /** How many jobs run at once (a caller with many keeps a few more than this waiting). */
   readonly parallelism: number;
   /** Run a job; `holds`: the size of the file it reads, counted against the memory the threads may hold together; `transfer`: buffers of the input moved to the thread. */
-  run<K extends AssetJobName>(job: K, input: AssetJobInput<K>, options?: { holds?: number; transfer?: ArrayBuffer[] }): Promise<AssetJobResult<K>>;
+  run<K extends AssetJobName>(job: K, input: AssetJobInput<K>, options?: { holds?: number; transfer?: ArrayBuffer[] }): Promise<AssetJobResult<K> | Refused>;
   dispose(): void;
 }
 
@@ -33,13 +33,7 @@ export function assetThreads(cores = availableParallelism()): number {
 
 /** Threads of the worker script at `url` (null: the jobs run in this thread). */
 export function createAssetWorkers(url: URL | null, options: { threads?: number; idleMs?: number } = {}): AssetWorkers {
-  if (url === null) {
-    return {
-      parallelism: 1,
-      run: async <K extends AssetJobName>(job: K, input: AssetJobInput<K>): Promise<AssetJobResult<K>> => (await ASSET_JOBS[job](input as never)) as AssetJobResult<K>,
-      dispose: () => undefined,
-    };
-  }
+  if (url === null) return { parallelism: 1, run: (job, input) => runAssetJob(job, input), dispose: () => undefined };
   const threads = options.threads ?? assetThreads();
   const pool = createWorkerPool<unknown>(url, {
     threads,

@@ -56,6 +56,8 @@ export interface ExtractionInput {
   readonly source: ModelSource;
   /** The bytes the caller saw (absent: whatever the file holds now). */
   readonly digest?: string;
+  /** The file's size, when the caller knows it. */
+  readonly byteLength?: number;
   /** The folder its texture folder `<stem>_textures/` goes into (a lossless original is looked for here too). */
   readonly folder: string;
   readonly stem: string;
@@ -151,7 +153,7 @@ export function createModelExtraction(deps: ModelExtractionDeps) {
   async function begin(projectId: string, inputs: readonly ExtractionInput[]): Promise<Extraction> {
     const reads = await Promise.all(
       inputs.map(async (input) => {
-        const r = await imports.run(projectId, 'readModel', { source: input.source, folder: input.folder, pictures: input.extract });
+        const r = await imports.run(projectId, 'readModel', { source: input.source, folder: input.folder, pictures: input.extract }, input.byteLength !== undefined ? { holds: input.byteLength } : {});
         return r.ok && input.digest !== undefined && r.digest !== input.digest ? ({ ok: false, code: 'asset_source_changed', message: 'the model file changed since it was looked at' } satisfies Refused) : r;
       }),
     );

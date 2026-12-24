@@ -6,7 +6,9 @@
  *   with its files and sidecars, except what a scene still uses, which stays
  *   with its reason; nothing deleted is reported as a missing file; undo
  *   brings every byte back;
- * - a command may name more items than the bound of other requests holds.
+ * - a command may name more items than the bound of other requests holds;
+ * - a file saved while its folder is imported is reported and left for the
+ *   next import, and every other file comes in.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -15,6 +17,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { pngBytes } from '@thirdlight/shared';
 
+import { createAssetImport } from './asset-import';
+import { createAssetWorkers } from './asset-workers';
+import { createFolderImport } from './folder-import';
 import { api, mkRequestId, startBackend, type TestBackend } from './test-helpers';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..');
@@ -88,5 +93,34 @@ describe('many files in one command over HTTP', () => {
     expect(gone.json.error).toBeUndefined();
     expect((gone.json.change as { removed: { ids: string[] }[] }).removed[0]!.ids).toHaveLength(COUNT);
     expect((await command('undo', {})).json.error).toBeUndefined();
+  });
+
+  it('a file saved while its folder is imported is reported, and every other file comes in', async () => {
+    const { service } = tb.backend._test;
+    mkdirSync(join(dir(), 'assets', 'late'), { recursive: true });
+    for (const n of [1, 2, 3]) writeFileSync(join(dir(), 'assets', 'late', `l-${n}.png`), png(1000 + n));
+    const imports = createAssetImport({ service, workers: createAssetWorkers(null) });
+    const folderImport = createFolderImport({
+      service,
+      assetFiles: { reimportChanged: () => Promise.reject(new Error('not used')) },
+      now: Date.now,
+      // The picture program saves the second file just after it was read.
+      imports: {
+        ...imports,
+        importFile: async (...args) => {
+          const r = await imports.importFile(...args);
+          if (args[1].endsWith('l-2.png')) writeFileSync(join(dir(), ...args[1].split('/')), png(2000));
+          return r;
+        },
+      },
+    });
+    const prepared = await folderImport.prepare(PID, { folder: 'assets/late' });
+    expect(prepared.ok && prepared.report.prepared).toBe(2);
+    expect(prepared.ok && prepared.report.rejected.map((r) => [r.path, r.code])).toEqual([['assets/late/l-2.png', 'asset_source_changed']]);
+    const run = service.runCommand({ op: 'importAssets', projectId: PID, expectedRevision: revision(), requestId: mkRequestId(), origin: { kind: 'mcp', clientId: 'batch-files-test' }, args: { folder: 'assets/late' } });
+    expect(run.ok && (run.change as unknown as { added: { assetId: string }[] }).added.map((a) => a.assetId)).toEqual(['l-1', 'l-3']);
+    // The next import of the folder takes the saved file.
+    const next = await command('importAssets', { folder: 'assets/late' });
+    expect((next.json.change as { added: { assetId: string }[] }).added.map((a) => a.assetId)).toEqual(['l-2']);
   });
 });

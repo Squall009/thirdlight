@@ -181,7 +181,7 @@ describe('adding the Basic Kit to a project over HTTP', () => {
   it('adds a pack whole or not at all: a command refused partway takes back what ran, a bad ref or a taken id runs nothing', async () => {
     const service = tb.backend._test.service;
     const applied: string[] = [];
-    const installer = createPackInstaller({ service, inspector: createAssetInspector(), engineRoot: REPO, now: () => Date.now(), onApplied: (_p, r) => applied.push(r.requestId) });
+    const installer = createPackInstaller({ service, engineRoot: REPO, now: () => Date.now(), onApplied: (_p, r) => applied.push(r.requestId) });
     const origin = { kind: 'admin' as const, clientId: 'packs-test' };
     const contentOf = (id: string): Record<string, any> => {
       const read = service.readCapturedV3(id);
