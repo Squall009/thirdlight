@@ -17,8 +17,12 @@ cannot hold 60. Phase 65 waits for this.
 - Low, busy plaza, no profiler: 0 to 7 late frames in 15 to 36 s walks before the frame-rate commit; the same evening's
   later walks had 3 to 37 in 30 s, and 74 to 104 on the 63 s way to the plaza. It varies a lot between walks: compare
   within one walk (`--alt`) or over several.
-- Medium, plaza: 27.6 a second held at 30; 114 of 828 frames late, 3 of them by the page's own work. The GPU took
-  28 of 33 ms.
+- **Medium, plaza: an even 30** (9089b6ee6, on main): long frames 77 to 7 per 1,000, 28.7 to 29.9 a second (4 switched
+  sessions; interval -109 to -33). The light volume was updated at every refresh, twice a held picture, and its time was
+  not counted when the resolution was chosen. Render scale .667 to .640. Other areas, High and fights not measured.
+- Medium also lost its main pass after some walking (a lookup buffer over the GPU's limit, D1851): fixed, 2952c8c42.
+- Medium's GPU cost, ms standing at scale .85: near surfaces 14, shadows 4.3 or more, antialiasing and upscaling 3.3,
+  lighting 3, plants 1.8, reflections 1.7, far 1.5, fog 2.1, water 1.1. About 10 ms a frame lies outside the timed passes.
 
 ## What the late frames on Low are (measured 2026-12-24)
 
@@ -79,7 +83,7 @@ cannot hold 60. Phase 65 waits for this.
 2. Work for new content still on the page: worker messages 18 ms a second, about 3 ms per late pair, not split by kind yet;
    large streamed texture levels copied together (about 6 a walk, 4 ms each). Then whole-texture decodes at most 2 at once
    after the start (6 to 7 now, no limit). Judge by direct page cost and whole walks.
-3. Medium: more spare GPU time when the resolution is chosen; then the cost of each effect, one at a time.
+3. Medium: what the 10 ms of GPU time outside the timed passes is; then near surfaces (14 ms) with the same picture.
 4. Fights, zone travel, the biggest maps, a truly empty project, Windows, a real 120 Hz display. None measured yet.
 
 ## Rules of this work
