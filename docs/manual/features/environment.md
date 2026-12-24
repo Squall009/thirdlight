@@ -312,6 +312,6 @@ read the same field.
   then about 2 MiB of GPU memory, one compute pass a frame while anything in
   it still moves or stands up again (none while everything pressing stands
   still), and a vertex-stage read that skips vertices which cannot lean. On
-  the meadow perf class at the low tier's 30 Hz cap: 0.03–0.14 ms of page
+  the meadow perf class at the low tier, drawn at 30 Hz: 0.03–0.14 ms of page
   time a frame, the pass 0.1 ms of GPU time with one mover and 0.8 ms with
   eight at the cap's ~520 MHz (about 0.3 ms at full clock), no missed frame.

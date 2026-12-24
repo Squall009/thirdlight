@@ -83,9 +83,9 @@ describe('the GPU measurement', () => {
     // Loaded past the cap (about 1.5 intervals) and the frame's own GPU ms from the line.
     expect(m.ballast.frameMs).toBeGreaterThan(45);
     expect(m.frameMs).toBeCloseTo(18, 0);
-    // Lighting's row holds lighting and shadows: 20 % of low's 33.3 ms frame.
+    // Lighting's row holds lighting and shadows: 20 % of low's 16.7 ms frame.
     const lighting = m.budget.rows.find((r) => r.budget === 'lighting')!;
-    expect(lighting.budgetMs).toBeCloseTo(6.67, 2);
+    expect(lighting.budgetMs).toBeCloseTo(3.33, 2);
     expect(lighting.categories).toEqual(['shadows', 'lighting']);
     expect(lighting.ms).toBeCloseTo(by['lighting']!.ms!, 5);
     expect(m.budget.rows.find((r) => r.budget === 'render')!.ms).toBeCloseTo(by['near']!.ms! + by['far']!.ms!, 5);

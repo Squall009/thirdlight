@@ -122,10 +122,10 @@ describe('quality levels', () => {
     expect(paths({ qualityLevels: [{ id: 'a', frameRateCap: '30' }] })).toEqual(['/qualityLevels/0/frameRateCap']);
   });
 
-  it('the engine\'s low level is the integrated-GPU target: capped at 30 fps, its budgets inside its memory budget; no tier holds less than low', () => {
+  it('the engine\'s low level is the integrated-GPU target: capped at 60 fps, its budgets inside its memory budget; no tier holds less than low', () => {
     const [low, medium, high] = DEFAULT_QUALITY_LEVELS;
-    expect(LOW_FRAME_RATE_CAP).toBe(30);
-    expect([low!.frameRateCap, medium!.frameRateCap, high!.frameRateCap]).toEqual([30, undefined, undefined]);
+    expect(LOW_FRAME_RATE_CAP).toBe(60);
+    expect([low!.frameRateCap, medium!.frameRateCap, high!.frameRateCap]).toEqual([60, undefined, undefined]);
     // Medium and high are not measured on their own hardware: whatever low keeps, they keep at least as much.
     for (const l of [medium!, high!]) {
       expect(levelVoxels(l).farGpuBudget).toBeGreaterThanOrEqual(levelVoxels(low!).farGpuBudget);
@@ -172,13 +172,13 @@ describe('quality levels', () => {
 });
 
 describe('the frame budget per tier', () => {
-  it('plans every tier at its hardware target: low at its 30 Hz cap (33.3 ms), medium and high at 60', () => {
+  it('plans every tier for a 60 Hz frame, low at its cap', () => {
     expect(FRAME_BUDGET_BY_TIER.low.hz).toBe(LOW_FRAME_RATE_CAP);
-    expect(FRAME_BUDGET_BY_TIER.low.intervalMs).toBeCloseTo(33.333, 3);
+    expect(FRAME_BUDGET_BY_TIER.low.intervalMs).toBeCloseTo(16.667, 3);
     expect(FRAME_BUDGET_BY_TIER.medium.intervalMs).toBeCloseTo(16.667, 3);
     expect(FRAME_BUDGET_BY_TIER.high.intervalMs).toBeCloseTo(16.667, 3);
-    expect(frameBudgetMs(FRAME_BUDGET_BY_TIER.low, 'page', 'render')).toBeCloseTo(8.333, 3);
-    expect(frameBudgetMs(FRAME_BUDGET_BY_TIER.low, 'sim', 'scripts')).toBeCloseTo(8.333, 3);
+    expect(frameBudgetMs(FRAME_BUDGET_BY_TIER.low, 'page', 'render')).toBeCloseTo(4.167, 3);
+    expect(frameBudgetMs(FRAME_BUDGET_BY_TIER.low, 'sim', 'scripts')).toBeCloseTo(4.167, 3);
     expect(frameBudgetMs(FRAME_BUDGET_BY_TIER.low, 'page', 'pathfinding')).toBe(0);
   });
 
@@ -211,21 +211,19 @@ describe('the frame budget per tier', () => {
         expect(planned).toBeLessThanOrEqual(frameBudgetMs(b, 'gpu', row as never) + 1e-9);
       }
     }
-    // The low tier's live light: 3.5 ms, which its measured 1.2–1.5 × over its own stamps keeps with the shadow maps'
-    // 0.67 ms inside the lighting row (6.67 ms).
+    // The live light keeps the 3 ms a frame it needs to settle, the shadow maps the rest of the lighting row (3.33 ms).
     const low = FRAME_BUDGET_BY_TIER.low;
-    expect(gpuPassBudgetMs(low, 'shadows')).toBeCloseTo(0.667, 3);
-    expect(gpuPassBudgetMs(low, 'lighting')).toBeCloseTo(3.5, 6);
-    expect(1.5 * gpuPassBudgetMs(low, 'lighting') + gpuPassBudgetMs(low, 'shadows')).toBeLessThanOrEqual(frameBudgetMs(low, 'gpu', 'lighting'));
+    expect(gpuPassBudgetMs(low, 'shadows')).toBeCloseTo(0.333, 3);
+    expect(gpuPassBudgetMs(low, 'lighting')).toBeCloseTo(3, 6);
     expect(gpuPassBudgetMs(low, 'near')).toBe(0);
   });
 
-  it("gives a pass that refines while idle less than its own share (the live light's: 1.75 ms at the low tier)", () => {
+  it("gives a pass that refines while idle less than its own share (the live light's: 1.5 ms at the low tier)", () => {
     for (const tier of LIGHTING_TIERS) {
       const b = FRAME_BUDGET_BY_TIER[tier];
       for (const p of GPU_PASS_CATEGORIES) expect(gpuPassIdleBudgetMs(b, p)).toBeLessThanOrEqual(gpuPassBudgetMs(b, p));
     }
-    expect(gpuPassIdleBudgetMs(FRAME_BUDGET_BY_TIER.low, 'lighting')).toBeCloseTo(1.75, 6);
+    expect(gpuPassIdleBudgetMs(FRAME_BUDGET_BY_TIER.low, 'lighting')).toBeCloseTo(1.5, 6);
     expect(gpuPassIdleBudgetMs(FRAME_BUDGET_BY_TIER.low, 'near')).toBe(0);
   });
 });

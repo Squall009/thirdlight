@@ -3,11 +3,15 @@
  * device, the log's count, newest message, frames and once-a-message Problems, and a screenshot refused after GPU
  * errors or on a blank picture (a fake canvas and pixel read; the real capture runs in the boot check).
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
 import { blankPictureReason, BLANK_SAMPLE_SIDE, createFrameCapture } from './capture';
 import { GPU_ERROR_CAPTURE_FRAMES, GpuErrorLog, listenGpuErrors, type GpuErrorSource } from './gpu-errors';
+import { setInputRefresh } from './node-inputs';
 import { createRenderer, type GpuDeviceLike, type NodeRendererLike, type RendererFactoryDeps } from './renderer-factory';
+
+// A renderer made here installs the page's refresh rules; the files run after this one build with three's own.
+afterAll(() => setInputRefresh(false));
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 10; i++) await Promise.resolve();

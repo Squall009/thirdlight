@@ -229,7 +229,8 @@ player may change:
   frame and raises it again, up to the render scale, when it has room. A
   frame is the interval of the cap the frames are paced by (a page's
   `?frameRateCap=` pin over the game's; no cap: 60 fps), never shorter than
-  the display's refresh (a 50 Hz display, or a cap of 120 on a 60 Hz one). It reads the GPU's time from timestamp
+  the refreshes a frame is shown for (a level held at an even 30, a 50 Hz display, or a
+  cap of 120 on a 60 Hz one). It reads the GPU's time from timestamp
   queries (turned on for it); where the browser has none it reads the time
   between frames and only acts when the page's own work is well inside the
   frame (fewer pixels do not help a frame slow on the CPU). Decisions are
@@ -264,7 +265,7 @@ lists none has the engine's three, one per [lighting tier](#lighting-tiers):
 low (the integrated-GPU target: no bloom, ambient occlusion or depth of
 field; drawn at render scale 0.667 with dynamic resolution, a 720p screen
 from 853 × 480, anti-aliased as medium is — temporal upscaling where the look
-anti-aliases, else MSAA and FSR 1; capped at 30 frames a second
+anti-aliases, else MSAA and FSR 1; capped at 60 frames a second
 (`frameRateCap`); voxel worlds at the tier's smaller rings, far detail and
 budgets; largest shadow map 2048), medium (no ambient occlusion or depth of
 field; drawn at render scale 0.667, a 1080p screen from 1280 × 720, with
@@ -272,7 +273,9 @@ dynamic resolution — for low and medium both only where the project sets no
 `render_scale` or `dynamic_resolution` of its own) and high (the look as
 authored, at the project's render scale). A level's `frameRateCap` (30, 60
 or 120) paces the frames with the game's own cap: the lower one holds, and
-dynamic resolution budgets from it. Low is designed to a memory budget
+dynamic resolution budgets from it. A level with a cap keeps to it, a late frame
+now and then included; one without draws every display refresh it can, and where it
+keeps missing them every second or third, evenly, down to 30 a second. Low is designed to a memory budget
 (`LOW_MEMORY_BUDGET_MIB`: about 4 GB of an 8 GB minimum-spec machine, page
 heap 1.5 GiB and GPU memory 2.5 GiB), which the voxel headroom and coverage
 benches report against; the other levels have none of their own yet, and none

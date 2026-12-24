@@ -17,14 +17,14 @@ every thread, as the page does. Nothing is read while the tab is closed.
   host work, scene sync, culling, draw submission, voxel draws made), the **simulation** worker (its ticks that
   started in that frame: scripts, physics, voxel streaming, animation) and the **job workers** (each voxel job's
   time on its worker, shown per worker). Each bar is stacked by category, one colour a category (the legend under
-  the timeline). The dashed amber line half way up a lane is the frame interval at the cap (33.3 ms at 30 Hz):
+  the timeline). The dashed amber line half way up a lane is the frame interval at the cap (16.7 ms at 60 Hz):
   a bar past it took longer than a frame. A red tick over a column marks a long frame (a missed frame, or a
   thread's own work past the interval). Under the lanes, the **GPU** as the render and compute passes' shares
   of its last timestamp read; never milliseconds at a frame-rate cap (the GPU's clock follows its load there),
   and "not measured" where the renderer has no timestamps. Hover a column for its numbers; click it to select it.
 - **Frame.** The selected frame (the newest until you click one): the page's spans as a tree (name, category, ms,
   own ms without what ran inside), the simulation's ticks in it each with its spans, and each job by worker.
-- **Budget.** The tier's budget per thread and category (low 30 Hz, medium and high 60 Hz), beside the mean and
+- **Budget.** The tier's budget per thread and category (every tier 60 Hz), beside the mean and
   worst own time a frame over the kept frames and the use; a category over its budget is marked red. Under it the
   GPU's planned shares and the frame arbiter's time slices (what the streaming and upload steps may each spend a
   frame: a table of limits, not a scheduler; they are not summed against the frame).

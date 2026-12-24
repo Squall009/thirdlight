@@ -14,7 +14,7 @@ page in the same commit.
   the source and its world grid the compiled result every reader reads; in an export voxels stay the one source.
 - **WebGPU is the renderer.** WebGL 2 is no longer checked or kept working (owner, 2026-11-25).
 - **Targets.** The floor GPU (Intel Iris Xe) runs the low tier at 720p with a temporal upscale (render scale
-  about 0.667), capped at 30 Hz, in about 4 GB (page 1,536 MiB + GPU 2,560 MiB) of an 8 GB machine. Medium and
+  about 0.667), held at 60 Hz, in about 4 GB (page 1,536 MiB + GPU 2,560 MiB) of an 8 GB machine. Medium and
   high are unverified on target hardware. Travel up to 150 m/s is judged by hitches and by the settle after a
   stop; nothing falls through.
 - **Generic capability only.** A game's behaviour lives in the game's repo.

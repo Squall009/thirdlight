@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { WebGPURenderer } from 'three/webgpu';
+import { RenderObjectRefreshType, WebGPURenderer } from 'three/webgpu';
 
 interface NodesLike {
   getForRender(ro: object, between?: () => Promise<void>): object;
   updateForRender(ro: object): void;
+  needsRefresh(ro: object): number;
+  nodeFrame: { renderId: number };
 }
 interface RenderObjectLike {
   getNodeBuilderState(): { fragmentShader: string; updateNodes: unknown[] };
@@ -15,6 +17,8 @@ export interface ProgramRenderer {
   (mesh: THREE.Mesh, material?: THREE.Material): { state: object; textures: string[] };
   /** Have a mesh's draw keyed, nothing built. */
   keyed(mesh: THREE.Mesh): void;
+  /** Draw a mesh in a render of its own as three does: what its observer answers, the refresh then done. */
+  refreshed(mesh: THREE.Mesh): number;
   /** Build a mesh's program as a precompile does: `between` runs each time the build lets frames by. */
   ahead(mesh: THREE.Mesh, between: () => Promise<void>): Promise<object>;
 }
@@ -45,5 +49,12 @@ export async function programRenderer(install?: (renderer: WebGPURenderer) => vo
     for (const b of bindings) if (b.isSampledTexture === true) b.update();
     return { state, textures: bindings.filter((b) => b.isSampledTexture === true).map((b) => b.texture!.name) };
   };
-  return Object.assign(drawn, { keyed: (mesh: THREE.Mesh) => void objectOf(mesh, mesh.material as THREE.Material), ahead: async (mesh: THREE.Mesh, between: () => Promise<void>) => inner._nodes.getForRender(objectOf(mesh, mesh.material as THREE.Material), between) });
+  const refreshed = (mesh: THREE.Mesh): number => {
+    const ro = objectOf(mesh, mesh.material as THREE.Material);
+    inner._nodes.nodeFrame.renderId += 1;
+    const answer = inner._nodes.needsRefresh(ro);
+    if (answer === RenderObjectRefreshType.FULL) inner._nodes.updateForRender(ro);
+    return answer;
+  };
+  return Object.assign(drawn, { refreshed, keyed: (mesh: THREE.Mesh) => void objectOf(mesh, mesh.material as THREE.Material), ahead: async (mesh: THREE.Mesh, between: () => Promise<void>) => inner._nodes.getForRender(objectOf(mesh, mesh.material as THREE.Material), between) });
 }

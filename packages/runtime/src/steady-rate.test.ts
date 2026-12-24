@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FramePacer, pacedIntervalMs } from './frame-pacing';
+import { FramePacer, frameTargetMs, pacedIntervalMs } from './frame-pacing';
 
 /** A page on a display of `hz` whose frames take `workMs(t)`: refreshes it works through give no callback. Drawn times. */
 function play(p: FramePacer, hz: number, seconds: number, workMs: (t: number) => number, from: number): number[] {
@@ -25,6 +25,11 @@ const gaps = (ts: number[]): number[] => ts.slice(1).map((t, i) => Math.round(t 
 const uneven = (): (() => number) => {
   let i = 0;
   return () => (i++ % 2 === 0 ? 7 : 10);
+};
+/** Work that is over a 60 Hz refresh every other frame. */
+const uneven60 = (): (() => number) => {
+  let i = 0;
+  return () => (i++ % 2 === 0 ? 12 : 20);
 };
 
 describe('the rate a page holds on a fast display', () => {
@@ -70,21 +75,44 @@ describe('the rate a page holds on a fast display', () => {
     expect(tries).toBeLessThan(8);
   });
 
-  it('60 Hz is never halved, a 144 Hz display goes to 72, and a cap of 60 on 120 Hz stays 60', () => {
+  it('a level capped at 60 is never halved, a 144 Hz display goes to 72, and a cap of 60 on 120 Hz stays 60', () => {
     const at60 = new FramePacer();
+    at60.setLevelCap(60);
     play(at60, 60, 10, (t) => (Math.round(t / 17) % 2 === 0 ? 12 : 20), 0);
     expect(at60.stats().steadyEvery).toBeUndefined();
     const at144 = new FramePacer();
     let i = 0;
     play(at144, 144, 10, () => (i++ % 2 === 0 ? 5 : 9), 0);
     expect(at144.stats().steadyEvery).toBe(2);
-    const capped = new FramePacer(60);
+    const capped = new FramePacer();
+    capped.setLevelCap(60);
     play(capped, 120, 10, uneven(), 0);
     expect(capped.stats().steadyEvery).toBeUndefined();
     // 60 on 144 Hz alternates two and three refreshes: that is the cap, not a miss.
     const between = new FramePacer(60);
     play(between, 144, 10, () => 5, 0);
     expect(between.stats().steadyEvery).toBeUndefined();
+  });
+
+  it('a level without a cap that cannot hold 60 becomes an even 30, no slower, and its frames are budgeted for 30', () => {
+    const p = new FramePacer();
+    p.setLevelCap(null);
+    const drawn = play(p, 60, 10, uneven60(), 0);
+    expect(new Set(gaps(drawn.filter((t) => t > 5000)))).toEqual(new Set([33]));
+    expect(frameTargetMs(p.stats())).toBeCloseTo(1000 / 30, 1);
+    // Work past a 30 Hz frame as well: 20 would be worse than 30 with misses.
+    play(p, 60, 30, () => 40, 10_000);
+    expect(p.stats().steadyEvery).toBe(2);
+  });
+
+  it('a level that promises a rate takes it back at once from one that was held lower', () => {
+    const p = new FramePacer();
+    p.setLevelCap(null);
+    play(p, 60, 10, uneven60(), 0);
+    expect(p.stats().steadyEvery).toBe(2);
+    p.setLevelCap(60);
+    expect(p.stats().steadyEvery).toBeUndefined();
+    expect(new Set(gaps(play(p, 60, 3, () => 10, 10_000)))).toEqual(new Set([17]));
   });
 
   it('a pinned cap is a measurement: every refresh it asks for is drawn', () => {

@@ -22,7 +22,7 @@ Thirdlight is a self-hosted browser game editor and engine built on three.js, be
 - Pace: prefer the quick, reversible route over ceremony. No compatibility shims, migration safety nets or
   extra review steps unless the owner asks (the voxel formats' versioned, add-only steps are the approved spec,
   not a shim). Honest reporting is not ceremony: it stays.
-- Targets on the floor GPU (Intel Iris Xe): the low tier at 720p with upscaling, capped at 30 Hz. Medium and
+- Targets on the floor GPU (Intel Iris Xe): the low tier at 720p with upscaling, a steady 60 Hz (its cap). Medium and
   high cannot be judged on this host: report pass shares and scaling, and call their frame times "unverified on
   target hardware". Streaming keeps a world around the camera at 150 m/s: coverage first, detail when it
   catches up. Measure at the display cap, never uncapped.

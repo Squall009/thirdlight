@@ -95,7 +95,7 @@ describe('the profile views', () => {
     const d = profileDigest(r);
     expect(JSON.stringify(d).length).toBeLessThanOrEqual(PROFILE_DIGEST_MAX_BYTES);
     expect(d.tier).toBe('low');
-    expect(d.threads.page.categories.find((x) => x.category === 'render')?.budgetMs).toBeCloseTo(0.25 * (1000 / 30), 2);
+    expect(d.threads.page.categories.find((x) => x.category === 'render')?.budgetMs).toBeCloseTo(1000 / 60 / 4, 2);
     expect(d.threads.sim.meanMs).toBeGreaterThan(0);
     expect(d.counters.drawCalls).toBe(12);
     expect(d.spikes.kept).toBeGreaterThan(0);
@@ -111,7 +111,7 @@ describe('the profile views', () => {
     const { p } = profile();
     const lines = profileOverlayLines(p.read());
     expect(lines[0]).toMatch(/^profile +low tier, cap 30 fps, frame 33\.3 ms$/);
-    expect(lines.find((l) => l.startsWith('page'))).toMatch(/page +\d+\.\d\d ms +render \d+\.\d\d\/8\.3/);
+    expect(lines.find((l) => l.startsWith('page'))).toMatch(/page +\d+\.\d\d ms +render \d+\.\d\d\/4\.2/);
     expect(lines.find((l) => l.startsWith('sim'))).toMatch(/scripts 2\.00\//);
     expect(lines.find((l) => l.startsWith('jobs'))).toMatch(/voxel meshing/);
     expect(lines.find((l) => l.startsWith('gpu '))).toMatch(/no timestamps/);

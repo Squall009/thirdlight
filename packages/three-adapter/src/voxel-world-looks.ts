@@ -42,7 +42,7 @@ export interface VoxelTextureResidency {
   memory?(): PageMemory | null;
 }
 
-/** Bytes of levels the pool wrote a frame before its writes took a frame slice: the low tier's at its 30 Hz cap. */
+/** Bytes of levels the pool wrote a frame before its writes took a frame slice: the low tier's in a 30 Hz frame. */
 export const VOXEL_POOL_UPLOAD_BYTES = 4 * 1024 * 1024;
 /**
  * Bytes the pool's level writes may send a millisecond of their `voxelMaterialUpload` slice, by tier: one constant a

@@ -51,10 +51,9 @@ const mean = (v: readonly number[]): number => v.reduce((a, b) => a + b, 0) / v.
 
 describe('the light volume update pacing', () => {
   const budget = gpuPassBudgetMs(FRAME_BUDGET_BY_TIER.low, 'lighting');
-  const sixty = gpuPassBudgetMs(FRAME_BUDGET_BY_TIER.medium, 'lighting');
 
-  it('takes the live light share of the low tier (3.5 ms: its measured cost and the shadow maps within the lighting row)', () => {
-    expect(budget).toBeCloseTo(3.5, 2);
+  it('takes the live light share of the low tier (3 ms: less would not let it settle)', () => {
+    expect(budget).toBeCloseTo(3, 2);
   });
 
   it('fits a fixed time a dispatch and a cost a brick through readings of different sizes', () => {
@@ -73,7 +72,7 @@ describe('the light volume update pacing', () => {
   it('gives neighbouring floors neighbouring bricks: no step where the fitted floor crosses the share', () => {
     // The fit's floor wanders by about a third from reading to reading (below): a step in the bricks where it crosses
     // the share (3.4 of 3.5 ms gave 2 bricks, 3.6 gave 70) swung dispatches between a few bricks and many.
-    for (const share of [budget, sixty]) {
+    for (const share of [budget, 3.5]) {
       for (const perBrick of [0.02, 0.05, 0.1]) {
         let last = volumeBricksFor({ floorMs: 0, msPerBrick: perBrick }, share);
         let least = last;
@@ -103,12 +102,12 @@ describe('the light volume update pacing', () => {
     }
   });
 
-  it('holds the share over a floor: 1.5 ms a dispatch and 0.05 ms a brick take about (share − floor) / cost bricks, even after a dear spell', () => {
+  it('holds the share over a floor under half of it: 1.2 ms a dispatch and 0.05 ms a brick take about (share − floor) / cost bricks, even after a dear spell', () => {
     // A spell where bricks cost twelve times as much (many lamps in reach) first: a pacing that divides a dispatch's ms
     // by its bricks sinks to one brick there and stays at a few, the floor read as each brick's cost.
-    const { bricks, cost } = run([{ fixed: 1.5, perBrick: 0.6, frames: 100 }, { fixed: 1.5, perBrick: 0.05, frames: 300 }], { budget, noise: 0.1 });
+    const { bricks, cost } = run([{ fixed: 1.2, perBrick: 0.6, frames: 100 }, { fixed: 1.2, perBrick: 0.05, frames: 300 }], { budget, noise: 0.1 });
     const late = bricks.slice(250);
-    const want = (budget - 1.5) / 0.05;
+    const want = (budget - 1.2) / 0.05;
     expect(Math.abs(mean(late) / want - 1)).toBeLessThan(0.2);
     expect(Math.min(...late)).toBeGreaterThan(4);
     expect(Math.abs(mean(cost.slice(250)) / budget - 1)).toBeLessThan(0.05);
@@ -128,11 +127,10 @@ describe('the light volume update pacing', () => {
   });
 
   it('fills a dispatch whose floor alone takes the share (60 Hz) with the share\'s own bricks, not one', () => {
-    expect(sixty).toBeCloseTo(3, 2);
-    const { bricks } = run([{ fixed: 3.2, perBrick: 0.05, frames: 400 }], { budget: sixty, noise: 0.1 });
+    const { bricks } = run([{ fixed: 3.2, perBrick: 0.05, frames: 400 }], { budget, noise: 0.1 });
     const late = mean(bricks.slice(200));
-    expect(late).toBeGreaterThan(0.8 * (sixty / 0.05));
-    expect(late).toBeLessThan(1.2 * (sixty / 0.05));
+    expect(late).toBeGreaterThan(0.8 * (budget / 0.05));
+    expect(late).toBeLessThan(1.2 * (budget / 0.05));
   });
 
   it('is not cut down by stalled readings (a reading holding the frame before it)', () => {

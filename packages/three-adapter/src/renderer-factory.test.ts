@@ -3,7 +3,7 @@
  * loss handling, with stubbed renderers and a stubbed `navigator.gpu` (Node
  * has no WebGPU; the real backend is drawn by the boot check and the phase's pictures).
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   createSimulationRegistry,
   instantiateRuntime,
@@ -32,7 +32,11 @@ import {
 } from './renderer-factory';
 import { createSceneAdapter } from './index';
 import { liveRenderers } from './dispose';
+import { setInputRefresh } from './node-inputs';
 import { baseScene, cloneJson, snapshotOf } from './test-scene';
+
+// A renderer made here installs the page's refresh rules; the files run after this one build with three's own.
+afterAll(() => setInputRefresh(false));
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 10; i++) await Promise.resolve();

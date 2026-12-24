@@ -108,6 +108,11 @@ class ObjectMotionNode extends (THREE.Node as unknown as new (type: string) => {
 /** The motion of the draw being built. */
 export const objectMotion: N = TSL.nodeObject(new ObjectMotionNode());
 
+/** The node of `nodes` that keeps the drawn object's last matrix: run once a refresh, or that matrix is this frame's (undefined: none). */
+export function motionNodeOf(nodes: readonly unknown[]): { readonly lastModel: N } | undefined {
+  return nodes.find((n): n is ObjectMotionNode => n instanceof ObjectMotionNode);
+}
+
 /**
  * `material.userData[OWN_MOTION_KEY] = node`: the material knows each pixel's motion itself (a vec2, NDC, this frame's
  * place minus the last's), where its vertices are not its surface (a full-screen draw shading hits it read from a

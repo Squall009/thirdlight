@@ -41,7 +41,7 @@ describe('the page profile', () => {
     // The budget rows: the job workers' use is a frame's sum over the workers, against one worker's budget.
     const jobsRow = r.budget.rows.find((x) => x.thread === 'jobs' && x.category === 'voxelMesh')!;
     expect(jobsRow.worstMs).toBe(10);
-    expect(jobsRow.budgetMs).toBeCloseTo(0.8 * (1000 / 30), 6);
+    expect(jobsRow.budgetMs).toBeCloseTo(0.8 * (1000 / 60), 6);
     expect(r.budget.tier).toBe('low');
     expect(r.counters.queues?.queued).toBe(3);
     expect(r.counters.frames.at(-1)).toMatchObject({ drawCalls: 10, triangles: 1000 });

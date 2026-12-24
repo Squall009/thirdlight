@@ -33,15 +33,15 @@
  * Game time is not paced: the simulation steps by the clock whenever a frame
  * runs, and a skipped frame's steps run in the next drawn one.
  *
- * On a display faster than 60 Hz a page that cannot hold its rate draws every second (third) refresh instead of
- * missing some (steady-rate.ts); a pinned cap is a measurement and is left as it is.
+ * A page that cannot hold its rate draws every second (third) refresh instead of missing some (steady-rate.ts), down
+ * to the level's own cap or 30 a second; a pinned cap is a measurement and is left as it is.
  *
  * The quality level drawn may cap the frames too (its `frameRateCap`, the
  * host tells it): the lower of the game's cap and the level's paces them, so
- * a player on an integrated GPU's low level draws at its 30 whatever the
+ * a player on an integrated GPU's low level draws at its 60 whatever the
  * game asks, and a game capped lower keeps its own.
  */
-import { frameRateCapOf, type FrameRateCap } from '@thirdlight/project-model';
+import { frameRateCapOf, HELD_FRAME_RATE, type FrameRateCap } from '@thirdlight/project-model';
 
 import { SteadyRate } from './steady-rate';
 import type { BehaviorDisplay } from './types-behavior-world';
@@ -154,6 +154,9 @@ export class FramePacer {
     const cap = frameRateCapOf(fps);
     if (cap === undefined) return false;
     this.level = cap;
+    // A level's own cap is the rate it is made to hold: a miss now and then is better than half of it.
+    this.steady.least = Math.min(cap ?? HELD_FRAME_RATE, UNCAPPED_TARGET_FPS);
+    if (this.steady.every > 1 && cap !== null) this.steady.every = 1;
     return true;
   }
 
@@ -347,14 +350,14 @@ export const UNCAPPED_TARGET_FPS = 60;
  * The time a drawn frame has (ms) under the pacing: the interval of the cap
  * the frames are paced by (a pinned one, else the lower of the game's and the
  * level's; none: 60 fps), and
- * never less than the display's refresh (a 50 Hz display, or a cap of 120 on
+ * never less than the refreshes a frame is shown for (a page held at every second one, a 50 Hz display, or a cap of 120 on
  * a 60 Hz one, draws no faster than the display). Dynamic resolution budgets
  * from it: measured against a shorter one, every frame of a capped or slower
  * display would look slow.
  */
-export function frameTargetMs(stats: Pick<FramePacingStats, 'frameRateCap' | 'pinned' | 'levelCap' | 'displayMs'> | null | undefined): number {
+export function frameTargetMs(stats: Pick<FramePacingStats, 'frameRateCap' | 'pinned' | 'levelCap' | 'displayMs' | 'steadyEvery'> | null | undefined): number {
   const cap = stats === null || stats === undefined ? null : pacedFrameRateCap(stats);
-  return Math.max(1000 / (cap ?? UNCAPPED_TARGET_FPS), stats?.displayMs ?? 0);
+  return Math.max(1000 / (cap ?? UNCAPPED_TARGET_FPS), (stats?.displayMs ?? 0) * (stats?.steadyEvery ?? 1));
 }
 
 /**

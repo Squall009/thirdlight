@@ -23,8 +23,10 @@ import * as THREE from 'three';
 import { RenderObjectRefreshType, type NodeBuilder } from 'three/webgpu';
 
 import { MOTION_TARGET } from './motion-vectors';
-import { addRefreshRule, FIXED_NODES_KEY, type FixedNodesTracker, type NeedsRefresh, type RefreshDraw } from './observer-refresh';
+import { NODE_INPUTS_URL_PARAM, refreshOnInputChange, setInputRefresh } from './node-inputs';
+import { addRefreshRule, asksInputs, FIXED_NODES_KEY, type FixedNodesTracker, type NeedsRefresh, type RefreshDraw } from './observer-refresh';
 import { pageSearch } from './renderer-factory';
+import { textureDisposals, type DisposalCounter } from './texture-disposals';
 
 export { FIXED_NODES_KEY, type FixedNodesTracker };
 
@@ -70,6 +72,15 @@ export function markFixedNodes(material: THREE.Material, tracker: FixedNodesTrac
   if (fixedNodesScopeInstalled) return;
   fixedNodesScopeInstalled = true;
   addStaticDrawScope((_builder, m) => m.userData[FIXED_NODES_KEY] !== undefined);
+}
+
+/** Refresh the draws of materials with nodes by what they read (`node-inputs.ts`), and compare their static ones here. */
+export function installInputRefresh(): void {
+  if (new URLSearchParams(pageSearch()).get(NODE_INPUTS_URL_PARAM) === 'off') return;
+  // A material fixed by its own tracker, and a build whose draws are three's to refresh, keep their rule.
+  if (!addRefreshRule('node-inputs', (needs, builder) => (asksInputs(builder) ? refreshOnInputChange(needs) : null))) return;
+  setInputRefresh(true);
+  addStaticDrawScope(asksInputs);
 }
 
 /** What the rule reads of a render object beyond {@link RefreshDraw} (three's `RenderObject` fields, all public). */
@@ -118,32 +129,11 @@ const pollMark = (renderer: object, renderId: number): number => {
 
 // ---- materials
 
-/** A texture's look as three compares it: identity, version, disposals, offset, repeat, centre, rotation, matrix. */
-interface DisposalCounter {
-  count: number;
-}
-
-const disposals = new WeakMap<THREE.Texture, DisposalCounter>();
-
-function disposalCounterOf(t: THREE.Texture): DisposalCounter {
-  let c = disposals.get(t);
-  if (c !== undefined) return c;
-  c = { count: 0 };
-  disposals.set(t, c);
-  const target = (t as { renderTarget?: THREE.EventDispatcher<{ dispose: object }> | null }).renderTarget ?? null;
-  const counter = c;
-  const bump = (): void => {
-    counter.count += 1;
-  };
-  if (target !== null) target.addEventListener('dispose', bump);
-  else t.addEventListener('dispose', bump);
-  return c;
-}
-
 function disposalsOf(t: THREE.Texture): number {
-  return disposalCounterOf(t).count;
+  return textureDisposals(t).count;
 }
 
+/** A texture's look as three compares it: identity, version, disposals, offset, repeat, centre, rotation, matrix. */
 interface TextureSlot {
   tex: THREE.Texture;
   dispCounter: DisposalCounter;
@@ -168,7 +158,7 @@ interface TextureSlot {
 }
 
 function makeTextureSlot(t: THREE.Texture): TextureSlot {
-  const dispCounter = disposalCounterOf(t);
+  const dispCounter = textureDisposals(t);
   const e = t.matrix.elements;
   return {
     tex: t,
@@ -199,7 +189,7 @@ function pollTextureSlot(slot: TextureSlot, t: THREE.Texture): boolean {
   const sameTex = slot.tex === t;
   if (!sameTex) {
     slot.tex = t;
-    counter = disposalCounterOf(t);
+    counter = textureDisposals(t);
     slot.dispCounter = counter;
   }
   const disp = counter.count;

@@ -18,6 +18,7 @@
 import type * as THREE from 'three';
 import { NodeMaterial, type NodeBuilder } from 'three/webgpu';
 import { cameraRelativeModelView } from './camera-relative';
+import { readsByInputs } from './node-inputs';
 
 /** `material.userData[FIXED_NODES_KEY]`: static node material whose custom node inputs are tracked per draw. */
 export const FIXED_NODES_KEY = '__tlFixedNodes';
@@ -44,7 +45,7 @@ export type NeedsRefresh = (renderObject: RefreshDraw, frame: unknown) => number
 export type RefreshRule = (needs: NeedsRefresh, builder: NodeBuilder, material: THREE.Material) => NeedsRefresh | null;
 
 /** The rules' order, innermost first. */
-const RULE_ORDER = ['static-draws', 'culled-copies', 'skin-palettes', 'gpu-copies', 'copy-rows', 'surface-table', 'see-through'] as const;
+const RULE_ORDER = ['static-draws', 'node-inputs', 'culled-copies', 'skin-palettes', 'gpu-copies', 'copy-rows', 'surface-table', 'see-through'] as const;
 
 const rules: (RefreshRule | undefined)[] = RULE_ORDER.map(() => undefined);
 /** Whether three's observer step was there to hook (null: not looked yet). */
@@ -93,6 +94,14 @@ function isFixedNodeMaterial(material: THREE.Material, builder: NodeBuilder): bo
   return true;
 }
 
+/** The builds whose draws are asked what they read (`node-inputs.ts`), where three would refresh them fully every pass. */
+const asked = new WeakSet<NodeBuilder>();
+
+/** Whether the draws of `builder` are refreshed by what its program reads. */
+export function asksInputs(builder: NodeBuilder): boolean {
+  return asked.has(builder);
+}
+
 function hookObserver(): boolean {
   if (hooked !== null) return hooked;
   const proto = NodeMaterial.prototype as unknown as { setupObserver?: (this: THREE.Material, builder: NodeBuilder) => unknown };
@@ -102,7 +111,13 @@ function hookObserver(): boolean {
   proto.setupObserver = function setupObserverWithRules(builder) {
     const observer = observe.call(this, builder) as { hasNode?: boolean; needsRefresh?: NeedsRefresh } | null;
     if (observer === null || typeof observer !== 'object' || typeof observer.needsRefresh !== 'function') return observer;
-    if (observer.hasNode === true && (isPlainShadowMaterial(this, builder) || isFixedNodeMaterial(this, builder))) observer.hasNode = false;
+    if (observer.hasNode === true) {
+      if (isPlainShadowMaterial(this, builder) || isFixedNodeMaterial(this, builder)) observer.hasNode = false;
+      else if (readsByInputs(builder)) {
+        observer.hasNode = false;
+        asked.add(builder);
+      }
+    }
     let needs: NeedsRefresh = observer.needsRefresh.bind(observer);
     let wrapped = false;
     for (const rule of rules) {

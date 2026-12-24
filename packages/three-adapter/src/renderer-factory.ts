@@ -48,6 +48,7 @@ import { installBindingRelease, installUnbuiltRelease, trackRenderer } from './d
 import { listenGpuErrors, type GpuErrorSource } from './gpu-errors';
 import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, installProgramKeys, type BuildReuse } from './node-builds';
 import { installPrecompileTurns } from './precompile-turns';
+import { installInputRefresh } from './static-draws';
 import { installTexelReads } from './texel-reads';
 import { setPaintStreamDevice } from './vertex-paint-draw';
 import { installFrameParts } from './frame-parts';
@@ -370,6 +371,7 @@ const BROWSER_DEPS: RendererFactoryDeps = {
     } as unknown as ConstructorParameters<typeof WebGPURenderer>[0]);
     // Data textures read as given on WebGL 2 too (no flip uniform to set for every draw).
     installTexelReads();
+    installInputRefresh();
     // Every renderer can draw lights whose layer masks leave some objects unlit or unshadowed.
     registerLayeredLights();
     // And the probe lighting (its light, and the lights node that lets it replace the ambient light).

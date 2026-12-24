@@ -14,7 +14,7 @@
  * camera may come while a level it left still fades out ({@link LEVEL_FADE_APPROACH_M}).
  */
 import type * as THREE from 'three';
-import { FRAME_BUDGET_BY_TIER } from '@thirdlight/project-model';
+import { HELD_FRAME_RATE } from '@thirdlight/project-model';
 
 import { COPY_LEVEL_FADE_S } from './copy-rows-rule';
 
@@ -27,10 +27,10 @@ export const LEVEL_FADE_APPROACH_SPEED_M_S = 150;
 
 /**
  * Metres nearer than its switch a level is still drawn: a copy picks once a frame, so it sees its switch up to a
- * frame late (the slowest tier's frame), then cross-fades out of the level over {@link COPY_LEVEL_FADE_S}, while the
+ * frame late (at the slowest rate a page is held at), then cross-fades out of the level over {@link COPY_LEVEL_FADE_S}, while the
  * camera keeps closing in at up to {@link LEVEL_FADE_APPROACH_SPEED_M_S}.
  */
-export const LEVEL_FADE_APPROACH_M = (COPY_LEVEL_FADE_S + FRAME_BUDGET_BY_TIER.low.intervalMs / 1000) * LEVEL_FADE_APPROACH_SPEED_M_S;
+export const LEVEL_FADE_APPROACH_M = (COPY_LEVEL_FADE_S + 1 / HELD_FRAME_RATE) * LEVEL_FADE_APPROACH_SPEED_M_S;
 
 /**
  * A draw's geometry attribute (its name only is read; it holds the position) saying every vertex it draws lies past

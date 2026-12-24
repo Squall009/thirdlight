@@ -1,17 +1,19 @@
 /**
- * The rate a page can hold on a fast display: every refresh, or every second, third, ... one.
+ * The rate a page can hold: every refresh, or every second, third, ... one.
  *
  * On a 120 Hz display a page that needs 9 ms a frame draws some frames after one refresh and some after two; the
  * picture moves unevenly though it averages 100 frames a second, and 60 even ones look smoother. So a page that keeps
- * missing refreshes draws every second one (then every third) for as long as it needs to, never fewer than
- * {@link LEAST_HZ} a second: at or below that a miss now and then is better than half the rate.
+ * missing refreshes draws every second one (then every third) for as long as it needs to, never fewer a second than it
+ * is told: a quality level that promises a rate keeps to it, late frames and all, and any other goes down to
+ * {@link HELD_FRAME_RATE}.
  *
  * It goes back up when the page's own work would fit the shorter time, after a while that doubles each time the
  * faster rate did not hold (what the GPU needs is not known here, only that the rate was missed).
  */
+import { HELD_FRAME_RATE } from '@thirdlight/project-model';
 
-/** No display is divided below this (a little under 60: displays run at 59.94). */
-const LEAST_HZ = 59;
+/** The rate a page is kept at least at counts as met this far under it (displays run at 59.94). */
+const LEAST_SHARE = 0.98;
 /** Drawn frames the rate is judged over. */
 const WINDOW = 120;
 /** The share of a window's frames that may come late. */
@@ -28,6 +30,8 @@ const HOLD_MS = 10_000;
 const HOLD_MAX_MS = 320_000;
 
 export class SteadyRate {
+  /** The fewest frames a second it goes down to. */
+  least: number = HELD_FRAME_RATE;
   /** Refreshes a drawn frame is shown for. */
   every = 1;
   private last = Number.NaN;
@@ -65,7 +69,7 @@ export class SteadyRate {
   private slower(t: number, displayMs: number, intervalMs: number): void {
     // From the rate drawn now: one a cap already holds below the display's is divided further.
     const next = Math.max(this.every, Math.round(intervalMs / displayMs)) + 1;
-    if (1000 / (next * displayMs) < LEAST_HZ) return;
+    if (1000 / (next * displayMs) < this.least * LEAST_SHARE) return;
     // Missed again soon after it was tried: longer until the next try.
     this.hold = t - this.since < this.hold ? Math.min(HOLD_MAX_MS, this.hold * 2) : HOLD_MS;
     this.every = next;
