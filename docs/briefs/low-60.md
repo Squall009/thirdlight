@@ -59,12 +59,17 @@ cannot hold 60. Phase 65 waits for this.
   needs about 6 sessions. Two builds against each other only show 0.7 ms or more. New content needs whole walks: the loop
   runs over loaded ground.
 - Baseline, engine 73c9df3a4, 132 laps: median 12.1 ms, mean 13.7, p95 23.4, late 13.2 per 1,000 frames.
+- On main since that baseline (not deployed): the held culling view survives a walk (6a09b3c9e), median -0.47 +- 0.15 ms.
+- **Before each session look at the test machine's load and temperature with nothing of ours running**: a neighbour on the
+  same hardware can slow it (load 4 when idle; 13.7 to 15.6 ms for old and new builds alike). Wait, or note it.
 - The processor sits at 84 to 85 degrees there; sessions differ by up to 1 ms.
 
 ## Next, in this order
 
-1. **Less page work in every frame** at the plaza (ms with a profiler): drawing about 6, view culling 3, poses and
-   matrices 1.4. Work that is removed, not delayed; alternation within a walk is a fair test for that.
+1. **Less page work in every frame** at the plaza. Map (ms, profiler on, 11.2 a frame): first render 2.8, second 1.3,
+   shadows 0.8, draw lists 0.9, occlusion table 0.9, view cull 0.8, poses 0.6. Left to try: the occlusion table and
+   poses; the decal, copy-row and static-draw checks asked every frame (-0.32 together in a crude trial); 22 submits a
+   frame (at most 0.15). No use: shadow casters outside the map, culling far draws.
 2. File bodies read off the page's thread (about 2 ms in a late frame), with the needless copy of each texture file.
    Then whole-texture decodes at most 2 at once after the start (6 to 7 now, no limit). Judge both by whole walks.
 3. Medium: more spare GPU time when the resolution is chosen; then the cost of each effect, one at a time.
