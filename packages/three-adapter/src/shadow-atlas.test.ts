@@ -287,7 +287,13 @@ describe('the shadow atlas plan', () => {
   });
 
   it('draws no more views a frame than its limit, however many lights are dirty, and every view within its turn', () => {
-    expect([512, 1024, 2048, 4096, 8192].map(atlasViewsAFrame)).toEqual([2, 3, 4, 6, 10]);
+    const views = (hz: number | null): number[] => [512, 1024, 2048, 4096, 8192].map((side) => atlasViewsAFrame(side, hz === null ? null : 1000 / hz));
+    expect(views(null)).toEqual([2, 3, 4, 6, 10]);
+    expect(views(30)).toEqual(views(null));
+    expect(views(60)).toEqual(views(null));
+    // As many a second on a faster display, not as many a frame.
+    expect(views(120)).toEqual([2, 2, 2, 3, 5]);
+    expect(views(144)).toEqual([2, 2, 2, 3, 4]);
     for (const side of [512, 1024, 2048, 4096, 8192]) {
       const plan = new ShadowAtlasPlan(side);
       const limit = atlasViewsAFrame(side);

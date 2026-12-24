@@ -54,7 +54,7 @@
  *   it outranks it by {@link ATLAS_EVICT_MARGIN}: two lights of about the
  *   same rank would otherwise take the tile from each other in turn.
  */
-import { smoothstep } from '@thirdlight/shared';
+import { frameArbiter, smoothstep } from '@thirdlight/shared';
 
 /** Metres from the eye at which a local light's shadow has faded out (from 3/4 of it on). */
 export const LOCAL_SHADOW_DISTANCE = 40;
@@ -79,9 +79,15 @@ export const ATLAS_FADE_STEP_MAX = 1 / 30;
  * tiles only, elsewhere the views do.
  */
 export const ATLAS_REDRAW_SHARE = 0.5;
-/** Views drawn a frame at most into an atlas of `side`: two, and one more for each 1,024 texels of its side. */
-export function atlasViewsAFrame(side: number): number {
-  return 2 + Math.floor(side / 1024);
+/** The longest frame interval the views a frame are cut for (ms): a faster display's frames are shorter, and there are more of them. */
+const WHOLE_VIEWS_INTERVAL_MS = 1000 / 60;
+/**
+ * Views drawn a frame at most into an atlas of `side`: two, and one more for each 1,024 texels of its side; on a
+ * display faster than 60 Hz as many a second (two a frame at least).
+ */
+export function atlasViewsAFrame(side: number, intervalMs: number | null = null): number {
+  const views = 2 + Math.floor(side / 1024);
+  return intervalMs === null ? views : Math.max(2, Math.round(views * Math.min(1, intervalMs / WHOLE_VIEWS_INTERVAL_MS)));
 }
 /**
  * Frames a light waiting for its redraw lets better-ranked ones go first; then it goes ahead of them. Small, so a
@@ -389,7 +395,7 @@ export class ShadowAtlasPlan {
     for (const r of wanted.values()) ranked.push(r);
     ranked.sort(byRank);
     for (const r of ranked) this.tilesFor(r, side);
-    this.scheduleRedraws(ranked, atlasViewsAFrame(side), side * side * ATLAS_REDRAW_SHARE);
+    this.scheduleRedraws(ranked, atlasViewsAFrame(side, frameArbiter.intervalMs), side * side * ATLAS_REDRAW_SHARE);
     this.grants.clear();
     let tiled = 0;
     let waiting = 0;

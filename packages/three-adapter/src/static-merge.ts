@@ -42,7 +42,7 @@
 import * as THREE from 'three';
 
 import { LIGHT_LAYERS_ALL, type LocalLightMode } from '@thirdlight/project-model';
-import { frameSliceMs } from '@thirdlight/shared';
+import { frameArbiter } from '@thirdlight/shared';
 
 import type { BatchKeyParts } from './batching';
 import { STAND_INS_KEY } from './first-draws';
@@ -182,7 +182,7 @@ export interface StaticMergerOptions {
   readonly cellSize: number;
   /**
    * Build time per frame (ms; Infinity: every pending cell before the frame is drawn; absent: the frame arbiter's
-   * `staticMerge` slice, the editor's and Play's background budget; at least one cell is built a frame).
+   * `staticMerge` slice, the editor's and Play's background budget; at least one cell is built where a frame has any).
    */
   readonly budgetMs?: number;
   /**
@@ -919,8 +919,9 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
     update() {
       if (disposed) return;
       builds = 0;
+      const own = settled ? options.settledBudgetMs : options.budgetMs;
+      let slice: number | null = null;
       const t0 = now();
-      const budgetMs = (settled ? options.settledBudgetMs : options.budgetMs) ?? frameSliceMs('staticMerge');
       for (const cell of queue) {
         if (!cell.needsBuild || cells.get(cell.key) !== cell) {
           queue.delete(cell);
@@ -931,10 +932,11 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
           queue.delete(cell);
           continue;
         }
-        if (budgetMs !== Infinity) {
+        if (own !== Infinity) {
           // In the background: slots may still be arriving (a model's meshes over a few frames), and a frame's budget.
           if (frame - cell.addedAt < cell.rest) continue;
-          if (builds > 0 && now() - t0 > budgetMs) break;
+          slice ??= own ?? frameArbiter.grant('staticMerge');
+          if (builds > 0 ? now() - t0 > slice : own === undefined && slice <= 0) break;
         }
         build(cell);
         cell.rest = frame - cell.builtAt < CALM_UPDATES ? Math.min(2 * cell.rest, MAX_REST_UPDATES) : 1;
@@ -942,6 +944,7 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
         queue.delete(cell);
         builds += 1;
       }
+      if (own === undefined && builds > 0) frameArbiter.took('staticMerge', now() - t0);
       if (buildsTotal + builds > 0 && queue.size === 0) settled = true;
       buildsTotal += builds;
       buildMs = builds > 0 ? Math.round((now() - t0) * 100) / 100 : 0;

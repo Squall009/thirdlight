@@ -31,7 +31,7 @@
 import { buildPacerOf, type BuildPacer } from './build-pacer';
 import * as THREE from 'three';
 import { resolveVoxelWorld, type QualityLevelConfig, type VoxelWorldComponent } from '@thirdlight/project-model';
-import { frameArbiter, frameSliceMs, pageFlagOn } from '@thirdlight/shared';
+import { frameArbiter, pageFlagOn } from '@thirdlight/shared';
 import { createResourceManager, type ResourceManager } from '@thirdlight/runtime';
 
 import { AdapterEffects } from './adapter-effects';
@@ -308,7 +308,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   const scenes: AdapterScenes = new AdapterScenes({
     runtime: opts.runtime, entities, realization: () => models.realization, lightmaps: () => state.lightmaps, forgetLook: (id) => frame.forgetLook(id), preparations,
     requestPrecompile: () => precompile.want(), arrived: () => precompile.arrived(),
-    realizeMs: () => (opts.slicedScenes === true && precompile.goesOn() ? frameSliceMs('sceneRealize', frameArbiter.intervalMs ?? 1000 / 60) : Infinity),
+    realizeMs: () => (opts.slicedScenes === true && precompile.goesOn() ? frameArbiter.grant('sceneRealize', frameArbiter.intervalMs ?? 1000 / 60) : Infinity),
     releaseLights: (ids) => {
       for (const id of ids) lights.release(id);
     },

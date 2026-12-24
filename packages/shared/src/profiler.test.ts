@@ -174,19 +174,15 @@ describe('the frame arbiter', () => {
     expect(a.sliceMs('staticMerge')).toBe(6);
   });
 
-  it('tracks live remaining frame budget and caps slices by headroom', () => {
+  it('tracks live remaining frame budget', () => {
     const a = new FrameArbiter();
     expect(a.inFrame).toBe(false);
     expect(a.remainingMs(10)).toBeNull();
-    expect(a.availableSliceMs('instanceAttach', 10, 4)).toBe(2.5);
 
     a.setInterval(1000 / 60);
     a.beginFrame(100);
     expect(a.inFrame).toBe(true);
     expect(a.remainingMs(105, 4)).toBeCloseTo(1000 / 60 - 9, 5);
-    expect(a.availableSliceMs('instanceAttach', 105, 4)).toBe(2.5);
-    expect(a.availableSliceMs('instanceAttach', 111.5, 4)).toBeCloseTo(1000 / 60 - 15.5, 5);
-    expect(a.availableSliceMs('instanceAttach', 120, 4)).toBe(0);
 
     a.beginFrame(200, 30);
     expect(a.remainingMs(205, 5)).toBe(20);

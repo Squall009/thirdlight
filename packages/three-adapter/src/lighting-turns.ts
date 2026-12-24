@@ -91,7 +91,8 @@ export class LightingTurns {
   private builtAt: number | null = null;
   /** Something was drawn under older lights in this frame. */
   private olderDrawn = false;
-  /** ms this frame spent on draws that turned. */
+  /** ms this frame has for draws that turn (null: none asked yet), and spent on them. */
+  private slice: number | null = null;
   private spentMs = 0;
   /** Frames drawn, and the last one that drew nothing under older lights. */
   private frames = 0;
@@ -152,7 +153,8 @@ export class LightingTurns {
   /** Whether one more draw may turn to the lights as they are now in this frame: their programs are there, and its slice is not spent. */
   mayTurn(): boolean {
     if (this.builtAt === null) return false;
-    return this.spentMs < frameArbiter.sliceMs('drawTurn', frameArbiter.intervalMs ?? FRAME_MS);
+    this.slice ??= frameArbiter.grant('drawTurn', frameArbiter.intervalMs ?? FRAME_MS);
+    return this.spentMs < this.slice;
   }
 
   /** A draw turned (or was looked at for it) in `ms`. */
@@ -203,6 +205,8 @@ export class LightingTurns {
   frameDrawn(): void {
     this.frames += 1;
     this.shown = this.age !== null;
+    if (this.slice !== null) frameArbiter.took('drawTurn', this.spentMs);
+    this.slice = null;
     this.spentMs = 0;
     if (this.older.length > 0) {
       const left = this.builtAt !== null && this.now() - this.builtAt >= TURN_LEFT_MS;

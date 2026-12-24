@@ -640,7 +640,8 @@ The design's limits, and what is not built yet:
   attachment three's render targets need, 12, 48 and 192 MiB). A lamp's
   tiles are drawn when it gets them or moves, and a view of it when something
   moves in that view or has just left it, 4, 6 or 10 views a frame at most by
-  the atlas's side, a lamp kept waiting three frames first; a still lamp's
+  the atlas's side (above 60 Hz as many a second, two a frame at least), a
+  lamp kept waiting three frames first; a still lamp's
   tiles are drawn once. A spot's cookie
   is a 256² tile of the cookie atlas, which is the area lights' tables
   texture grown to 2,048² half floats (32 MiB) while any spot projects one:

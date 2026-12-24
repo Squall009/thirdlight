@@ -1,26 +1,16 @@
+import { FRAME_RATE_CAPS } from '@thirdlight/project-model';
 import { describe, expect, it } from 'vitest';
-import { frameArbiter } from '@thirdlight/shared';
 
-import { pageSliceMs } from './voxel-batch-stage';
+import { pageGrantMs, voxelBatchFrameMs } from './voxel-batch-stage';
 
-describe('pageSliceMs', () => {
-  it('caps slice by active frame headroom and restores when the frame ends', () => {
-    try {
-      const interval = 1000 / 60;
-      frameArbiter.setInterval(interval);
-      expect(pageSliceMs('voxelBatch', interval)).toBeCloseTo(0.25 * interval, 5);
-
-      frameArbiter.beginFrame(performance.now() - 12, interval);
-      expect(pageSliceMs('voxelBatch', interval)).toBeLessThan(0.25 * interval);
-
-      frameArbiter.beginFrame(performance.now() - 20, interval);
-      expect(pageSliceMs('voxelBatch', interval)).toBe(0);
-
-      frameArbiter.endFrame();
-      expect(pageSliceMs('voxelBatch', interval)).toBeCloseTo(0.25 * interval, 5);
-    } finally {
-      frameArbiter.endFrame();
-      frameArbiter.setInterval(null);
-    }
+describe('the voxel page work\'s slices', () => {
+  it('are taken from the frame interval, the slowest cap\'s at most', () => {
+    expect(voxelBatchFrameMs(1000 / 60)).toBeCloseTo(0.25 * (1000 / 60), 5);
+    const slowest = voxelBatchFrameMs(1000 / Math.min(...FRAME_RATE_CAPS));
+    // No interval known yet, and a hidden page's frames, seconds apart.
+    expect(voxelBatchFrameMs(null)).toBe(slowest);
+    expect(voxelBatchFrameMs(5000)).toBe(slowest);
+    // Off a game's page nothing else is counted against them.
+    expect(pageGrantMs('voxelBatch', 1000 / 60)).toBe(voxelBatchFrameMs(1000 / 60));
   });
 });

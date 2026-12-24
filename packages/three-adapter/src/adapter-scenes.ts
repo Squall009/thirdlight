@@ -15,6 +15,8 @@
  *
  * Kept apart from the adapter so scene loading is followed in one place.
  */
+import { frameArbiter } from '@thirdlight/shared';
+
 import type { AdapterEntities, EntityDoc } from './adapter-entities';
 import type { SceneRuntime } from './adapter-types';
 import { modelRefsOf } from './entity-refs';
@@ -83,8 +85,8 @@ export interface AdapterScenesHost {
   /** Something came into the scene: its draws wait for their programs, or the next present does. */
   arrived(): void;
   /**
-   * How long (ms) a frame may take to realize what comes and to let go what leaves (Infinity: all of it at once, before
-   * the first picture and wherever nothing can wait).
+   * How long (ms) this frame may take to realize what comes and to let go what leaves (0: nothing of it now; Infinity:
+   * all of it at once, before the first picture and wherever nothing can wait).
    */
   realizeMs(): number;
   /** The loaded scenes' lights are picked again. */
@@ -223,17 +225,17 @@ export class AdapterScenes {
   private advance(ms: number): void {
     const t0 = performance.now();
     const n = ms === Infinity ? Infinity : SLICE_OBJECTS;
-    const more = (): boolean => performance.now() - t0 < ms;
-    while (this.coming.length > 0) {
-      const c = this.coming[0]!;
-      this.realizeOf(c, c.entities.slice(c.at, c.at + n));
-      if (c.at >= c.entities.length) this.arrivedWhole(c);
-      if (!more()) return;
+    let took = 0;
+    while (took < ms && (this.coming.length > 0 || this.leaving.length > 0)) {
+      const c = this.coming[0];
+      if (c === undefined) this.letGo(n);
+      else {
+        this.realizeOf(c, c.entities.slice(c.at, c.at + n));
+        if (c.at >= c.entities.length) this.arrivedWhole(c);
+      }
+      took = performance.now() - t0;
     }
-    while (this.leaving.length > 0) {
-      this.letGo(n);
-      if (!more()) return;
-    }
+    if (took > 0 && ms !== Infinity) frameArbiter.took('sceneRealize', took);
   }
 
   /** All of a scene on its way is realized. */

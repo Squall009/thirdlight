@@ -12,10 +12,23 @@
  * categories they are spent in.
  *
  * A slice is a share of the frame interval (the frame-rate cap's) or a fixed
- * number of milliseconds. The defaults are what each system used before it
- * asked the arbiter, so asking changes no pacing; a quality tier's table
+ * number of milliseconds: what one system may take. The defaults are what
+ * each system used before it asked the arbiter; a quality tier's table
  * (project-model's frame budgets) is installed over them where a host knows
  * its tier.
+ *
+ * On a game's page, while its frames are shown, the systems share what a
+ * frame has for them ({@link FrameArbiter.grant}): the interval less what the
+ * page's own work needs of it and a reserve, at least
+ * {@link PAGE_WORK_SHARE} of it. One alone has its slice as ever; several
+ * with much to do have each a part in proportion to it, so a zone that
+ * arrives (its draws, props, decals, cover, lights and copies at once) takes
+ * more frames, not a longer one, and on a faster display all of it takes
+ * less of each. A step cannot be cut, so a system that went beyond its part
+ * waits until its next ones make up for it, and one whose steps are longer
+ * than what is left of a frame waits for the next. Nothing is shared where no
+ * frame is shown (the start, a picture held for its programs), in an editor's
+ * views, or on a worker.
  *
  * One arbiter per thread (each page and worker has its own copy of this
  * module): the page's host installs its tier's slices on the page, the
@@ -31,6 +44,29 @@ export type FrameSliceId = (typeof FRAME_SLICE_IDS)[number];
 export const FRAME_WORK_RESERVE_MS = 4;
 /** Frame headroom (ms) kept for the colour pass and present when deciding whether to run static shadow slices. */
 export const FRAME_SHADOW_RESERVE_MS = 6;
+
+/** The share of the interval the page's systems may take together however full its frames are: what arrives still arrives, more slowly. */
+export const PAGE_WORK_SHARE = 0.15;
+/** The most of the interval kept for draw and present: a fast display's whole frame is hardly longer than {@link FRAME_WORK_RESERVE_MS}. */
+const RESERVE_SHARE = 0.25;
+/** A new frame begins once this much of the interval passed since the last: a game drawn at half its display's rate has work in the refreshes between. */
+const NEXT_FRAME_SHARE = 0.75;
+/** The interval taken where none is known (ms). */
+const USUAL_INTERVAL_MS = 1000 / 60;
+/** A part under this share of a system's own slice is no use to it: it waits for a frame with more. */
+const LEAST_PART = 1 / 16;
+/** Frames after which a system waits no longer for what it went beyond before to be made up for. */
+const MOST_WAITS = 8;
+/** How fast what a frame's own work needs is taken to have fallen from its last peak, a frame. */
+const PEAK_FALL = 0.1;
+/** The same for the length of a system's steps, each time it worked: a long one among short ones comes again. */
+const STEP_FALL = 0.02;
+
+/** When this frame began (ms, the same for everything that runs until the next one; null: no page's thread). */
+const pageFrameAt = (): number | null => {
+  const at = (globalThis as { document?: { timeline?: { currentTime?: unknown } } }).document?.timeline?.currentTime;
+  return typeof at === 'number' ? at : null;
+};
 
 /** One slice: a share of the frame interval, or fixed milliseconds; the budget category it is spent in, and the thread it runs on. */
 export interface FrameSlice {
@@ -107,12 +143,117 @@ export interface FrameSliceReading extends FrameSlice {
   readonly msNow: number | null;
 }
 
+/** A system that takes slices of the page's frames. */
+interface Taker {
+  /** Its own slice as it asked last, and the part it has now (ms; null: none it did not report yet). */
+  own: number;
+  part: number | null;
+  /** What it took beyond its parts and did not make up for yet (ms). */
+  owed: number;
+  /** How long a step of it is, from how far it went beyond its parts (ms). */
+  step: number;
+  /** Frames in a row without a part. */
+  waited: number;
+  /** It asked in this frame. */
+  asked: boolean;
+  /** It had more to do than its part allowed, in this frame and in the last one. */
+  more: boolean;
+  hadMore: boolean;
+}
+
+/** What a page's frame has for the systems that spread their work over frames, shared by those with work to do. */
+class PageWork {
+  /** When the frame began. */
+  at: number | null = null;
+  /** What the systems may take of it together, and what they took (ms). */
+  room = 0;
+  private taken = 0;
+  private interval = USUAL_INTERVAL_MS;
+  /** What a frame needs beside them (ms). */
+  private drawing = 0;
+  private readonly takers = new Map<FrameSliceId, Taker>();
+  /** The one that waited longest for a frame with room for a step of it: this one is kept for that. */
+  private next: Taker | null = null;
+
+  open(at: number, intervalMs: number): void {
+    this.at = at;
+    this.interval = intervalMs;
+    this.taken = 0;
+    this.room = Math.max(PAGE_WORK_SHARE * intervalMs, intervalMs - this.drawing - Math.min(FRAME_WORK_RESERVE_MS, RESERVE_SHARE * intervalMs));
+    this.next = null;
+    for (const t of this.takers.values()) {
+      t.asked = false;
+      t.hadMore = t.more;
+      t.more = false;
+      if (t.hadMore && (t.owed <= 0 || t.waited >= MOST_WAITS) && t.waited > (this.next?.waited ?? 0)) this.next = t;
+    }
+    if (this.next !== null) this.next.owed = 0;
+  }
+
+  /** The part of its own slice `id` has now (ms; 0: it waits for the next frame). */
+  part(id: FrameSliceId, own: number): number {
+    const t = this.takers.get(id) ?? { own, part: null, owed: 0, step: 0, waited: 0, asked: false, more: false, hadMore: false };
+    this.takers.set(id, t);
+    t.own = own;
+    const first = !t.asked;
+    t.asked = true;
+    const left = this.room - this.taken - (this.next !== null && this.next !== t && !this.next.asked ? this.next.step : 0);
+    // Those that had more to do in the last frame, and did not have their turn in this one yet, have their parts too.
+    let all = own;
+    for (const o of this.takers.values()) if (o !== t && o.hadMore && !o.asked && o.owed <= 0) all += o.own;
+    let part = Math.min(own, (left * own) / all);
+    if (first && part > 0) {
+      const makesUp = Math.min(t.owed, part);
+      t.owed -= makesUp;
+      part -= makesUp;
+    }
+    const least = own * LEAST_PART;
+    // A step longer than what is left is the first of a frame, or waits for one kept for it.
+    if (t === this.next) part = Math.max(part, least);
+    else if (this.taken > 0) part = t.step > left ? 0 : Math.min(part, Math.max(left - t.step, least));
+    if (part >= least) t.waited = 0;
+    else {
+      part = 0;
+      t.more = true;
+      if (first) t.waited += 1;
+    }
+    t.part = part;
+    return part;
+  }
+
+  took(id: FrameSliceId, ms: number): void {
+    this.taken += ms;
+    const t = this.takers.get(id);
+    if (t === undefined || t.part === null) return;
+    const beyond = ms - t.part;
+    if (beyond >= 0) {
+      t.more = true;
+      t.owed += beyond;
+    }
+    // Longer beyond its part than the part was: the first step already was.
+    t.step = Math.max(beyond > t.part ? ms : beyond, t.step * (1 - STEP_FALL));
+    t.part = null;
+  }
+
+  /** The frame was drawn at `nowMs`: what it took beside the systems is kept free in the next ones. */
+  drawn(nowMs: number): void {
+    const own = Math.min(this.interval, Math.max(0, nowMs - this.at! - this.taken));
+    this.drawing = Math.max(own, this.drawing + (own - this.drawing) * PEAK_FALL);
+  }
+}
+
 export class FrameArbiter {
   private slices: Readonly<Record<FrameSliceId, FrameSlice>> = FRAME_SLICE_DEFAULTS;
   private interval: number | null = null;
   private frameStart: number | null = null;
   private frameBudget: number | null = null;
   private begun = 0;
+  private readonly page = new PageWork();
+  /** A game's frames are shown, one after the other. */
+  private showing = false;
+
+  /** `frameAt`: when the page's frame began ({@link pageFrameAt}). */
+  constructor(private readonly frameAt: () => number | null = pageFrameAt) {}
 
   /** A tier's slices replace the current ones (every id must be there). */
   install(slices: Readonly<Record<FrameSliceId, FrameSlice>>): void {
@@ -134,6 +275,9 @@ export class FrameArbiter {
     this.frameStart = Number.isFinite(startMs) ? startMs : null;
     const chosen = budgetMs !== undefined && budgetMs !== null && budgetMs > 0 && Number.isFinite(budgetMs) ? budgetMs : this.interval;
     this.frameBudget = this.frameStart !== null ? chosen : null;
+    // What the systems share is a drawn frame's, not a display refresh's between two of them.
+    const at = this.showing ? this.frameAt() : null;
+    if (at !== null && at !== this.page.at) this.page.open(at, this.interval ?? USUAL_INTERVAL_MS);
   }
 
   /** End tracking remaining time for the current frame. */
@@ -158,11 +302,44 @@ export class FrameArbiter {
     return Math.max(0, this.frameBudget - reserveMs - elapsed);
   }
 
-  /** Configured slice capped by the active frame's remaining headroom after `reserveMs`. */
-  availableSliceMs(id: FrameSliceId, nowMs: number, reserveMs = 0, intervalMs?: number): number {
-    const base = this.sliceMs(id, intervalMs);
-    const rem = this.remainingMs(nowMs, reserveMs);
-    return rem === null ? base : Math.min(base, rem);
+  /**
+   * The milliseconds the page's system `id` may take from here on in this frame: its slice, or while a game's frames
+   * are shown its part of what the frame has for all of them (0: nothing in this one). A system asks once there is
+   * something to do, where it does it, and reports what it {@link took}.
+   */
+  grant(id: FrameSliceId, intervalMs?: number): number {
+    const own = this.sliceMs(id, intervalMs);
+    return this.shares() ? this.page.part(id, own) : own;
+  }
+
+  /** `id` took `ms` of this frame: on what it was granted last, or without asking (work that must not wait). */
+  took(id: FrameSliceId, ms: number): void {
+    if (this.shares()) this.page.took(id, ms);
+  }
+
+  /** A game's frame was drawn, at `nowMs` (the page's clock): the page's systems share the ones that follow. */
+  shown(nowMs: number): void {
+    this.showing = true;
+    if (this.shares()) this.page.drawn(nowMs);
+  }
+
+  /** The picture stands still for now: no frame waits for the page's systems. */
+  held(): void {
+    this.showing = false;
+  }
+
+  /** What the page's systems may take of this frame together (ms; null: each has its slice, whatever the others take). */
+  get sharedMs(): number | null {
+    return this.showing && this.page.at !== null ? this.page.room : null;
+  }
+
+  /** Whether the page's systems share its frames, the one they are in begun. */
+  private shares(): boolean {
+    const at = this.showing ? this.frameAt() : null;
+    if (at === null) return false;
+    const interval = this.interval ?? USUAL_INTERVAL_MS;
+    if (this.page.at === null || at < this.page.at || at - this.page.at >= NEXT_FRAME_SHARE * interval) this.page.open(at, interval);
+    return true;
   }
 
   /** The milliseconds a slice may take now; a share slice at `intervalMs`, else at the interval the host set. */
@@ -187,7 +364,7 @@ export class FrameArbiter {
 /** This thread's arbiter. */
 export const frameArbiter = new FrameArbiter();
 
-/** The milliseconds slice `id` may take now on this thread (`intervalMs`: the interval a share slice is taken from). */
+/** The milliseconds of slice `id` on this thread, whatever else its frame holds (`intervalMs`: the interval a share slice is taken from). */
 export function frameSliceMs(id: FrameSliceId, intervalMs?: number): number {
   return frameArbiter.sliceMs(id, intervalMs);
 }

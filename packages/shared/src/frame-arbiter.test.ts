@@ -1,0 +1,228 @@
+/** The page's systems that spread work over frames share what each frame has for them (frame-arbiter.ts). */
+import { describe, expect, it } from 'vitest';
+
+import { FRAME_WORK_RESERVE_MS, FrameArbiter, PAGE_WORK_SHARE, type FrameSliceId } from './frame-arbiter';
+
+const FRAME_MS = 1000 / 60;
+
+/** A system's work: `ms` in all, `step` at least at a time. */
+interface Work {
+  readonly id: FrameSliceId;
+  readonly ms: number;
+  readonly step: number;
+}
+
+/** What a zone brings when it comes, all at once: the land's draws and cover, its light, fog and textures, its objects, copies and plants, the draws made again under its lamps. */
+const ZONE: readonly Work[] = [
+  { id: 'voxelBatch', ms: 120, step: 0.3 },
+  { id: 'voxelCover', ms: 10, step: 0.1 },
+  { id: 'surfacePrepare', ms: 20, step: 0.2 },
+  { id: 'fogWindow', ms: 10, step: 0.25 },
+  { id: 'voxelMaterialUpload', ms: 20, step: 0.25 },
+  { id: 'sceneRealize', ms: 100, step: 0.25 },
+  { id: 'instanceAttach', ms: 30, step: 0.8 },
+  { id: 'impostorBake', ms: 40, step: 1.5 },
+  { id: 'scatterBuild', ms: 60, step: 1.5 },
+  { id: 'drawTurn', ms: 30, step: 0.1 },
+];
+
+interface Page {
+  readonly hz: number;
+  /** What drawing takes of a frame (ms). */
+  readonly drawMs: number;
+  readonly work: readonly Work[];
+  /** Display refreshes a frame (a game drawn below its display's rate). */
+  readonly refreshes?: number;
+  readonly shares?: boolean;
+}
+
+/** Frames of a game page until all of `work` is done: how long each frame's work took, and each system's time in it. */
+function play(p: Page): { frames: number[]; took: Map<FrameSliceId, number>[]; late: number; doneMs: number } {
+  const refresh = 1000 / p.hz;
+  const interval = refresh * (p.refreshes ?? 1);
+  let at = 0;
+  let now = 0;
+  const a = new FrameArbiter(() => at);
+  a.setInterval(interval);
+  const left = new Map(p.work.map((w) => [w.id, w.ms]));
+  const draw = (): void => {
+    a.beginFrame(now);
+    now += p.drawMs;
+    if (p.shares !== false) a.shown(now);
+    a.endFrame();
+  };
+  // Calm frames first: what drawing takes is known by then.
+  for (let i = 0; i < 40; i += 1) {
+    at = now = i * interval;
+    draw();
+  }
+  const start = (at += interval);
+  const frames: number[] = [];
+  const took: Map<FrameSliceId, number>[] = [];
+  let late = 0;
+  while ([...left.values()].some((ms) => ms > 1e-9)) {
+    now = at;
+    const mine = new Map<FrameSliceId, number>();
+    for (const w of p.work) {
+      let rest = left.get(w.id)!;
+      if (rest <= 1e-9) continue;
+      const slice = a.grant(w.id, interval);
+      let ms = 0;
+      while (ms < slice && rest > 1e-9) {
+        ms += w.step;
+        rest -= w.step;
+      }
+      left.set(w.id, rest);
+      now += ms;
+      mine.set(w.id, ms);
+      a.took(w.id, ms);
+    }
+    draw();
+    frames.push(now - at);
+    took.push(mine);
+    // The next frame begins with the first refresh after this one's work.
+    const over = Math.max(0, Math.ceil((now - at - interval) / refresh - 1e-9));
+    late += over > 0 ? 1 : 0;
+    at += interval + over * refresh;
+  }
+  return { frames, took, late, doneMs: at - start };
+}
+
+/** A page at 60 Hz past its calm start, whose drawing takes `drawMs`; `draw`: the frame is drawn after `tookMs` of other work, and the next one begins. */
+function calm(drawMs: number): { a: FrameArbiter; draw: (tookMs?: number) => void } {
+  let at = 0;
+  const a = new FrameArbiter(() => at);
+  a.setInterval(FRAME_MS);
+  const draw = (tookMs = 0): void => {
+    a.beginFrame(at);
+    a.shown(at + tookMs + drawMs);
+    a.endFrame();
+    at += FRAME_MS;
+  };
+  for (let i = 0; i < 40; i += 1) draw();
+  return { a, draw };
+}
+
+describe('the page\'s systems share what a frame has for them', () => {
+  it.each([
+    { hz: 60, drawMs: 7, late: 14 },
+    { hz: 60, drawMs: 12, late: 28 },
+    { hz: 120, drawMs: 3.5, late: 20 },
+    { hz: 144, drawMs: 3, late: 20 },
+    { hz: 60, drawMs: 14, refreshes: 2, late: 13 },
+  ])('a zone that arrives makes no frame late ($hz Hz, $drawMs ms of drawing)', ({ late, ...p }) => {
+    const each = play({ ...p, work: ZONE, shares: false });
+    expect(each.late).toBe(late);
+    const shared = play({ ...p, work: ZONE });
+    expect(shared.late).toBe(0);
+    // All of it comes, in at most twice the time.
+    expect(shared.doneMs).toBeLessThan(2 * each.doneMs);
+    // The land first: it has the largest slice.
+    expect(shared.took.filter((m) => (m.get('voxelBatch') ?? 0) > 0).length).toBeLessThan(shared.frames.length * 0.6);
+  });
+
+  it('leaves a system alone its slice while the frame has room, and a share of the frame whatever drawing takes', () => {
+    const alone = calm(7);
+    expect(alone.a.sharedMs).toBeCloseTo(FRAME_MS - 7 - FRAME_WORK_RESERVE_MS, 5);
+    expect(alone.a.grant('voxelBatch')).toBeCloseTo(FRAME_MS / 4, 5);
+    const full = calm(16);
+    expect(full.a.grant('staticMerge')).toBeCloseTo(PAGE_WORK_SHARE * FRAME_MS, 5);
+  });
+
+  it('shares in proportion to the slices, and passes on what a system leaves', () => {
+    const { a, draw } = calm(FRAME_MS - FRAME_WORK_RESERVE_MS - 4);
+    // Both used up what they had in the last frame: 4 ms, for slices of 4 and 1.
+    a.took('staticMerge', a.grant('staticMerge'));
+    expect(a.grant('surfacePrepare')).toBe(0);
+    draw(4);
+    const large = a.grant('staticMerge');
+    expect(large).toBeCloseTo((4 * 4) / 5, 5);
+    a.took('staticMerge', large - 1);
+    expect(a.grant('surfacePrepare')).toBe(1);
+  });
+
+  it('lets a system that went beyond its part make up for it, and keeps a frame for a step longer than its room', () => {
+    // Steps of 6 ms in a slice of 4, alone.
+    const alone = play({ hz: 60, drawMs: 7, work: [{ id: 'staticMerge', ms: 60, step: 6 }] });
+    expect(alone.late).toBe(0);
+    expect(alone.frames.length).toBeGreaterThanOrEqual(60 / 4 - 1);
+    // Beside systems with much to do and a frame that is nearly full: the step has its frame nearly to itself.
+    const step = 4;
+    const beside = play({ hz: 60, drawMs: 12, work: [{ id: 'voxelBatch', ms: 200, step: 0.3 }, { id: 'sceneRealize', ms: 200, step: 0.25 }, { id: 'staticMerge', ms: 12, step }] });
+    const whole = beside.took.filter((m) => (m.get('staticMerge') ?? 0) > 0);
+    expect(whole.map((m) => m.get('staticMerge'))).toEqual([step, step, step]);
+    // (Once it is known to be so long.)
+    for (const m of whole.slice(1)) expect([...m.values()].reduce((x, y) => x + y, 0)).toBeLessThan(step + 1);
+  });
+
+  it('keeps nobody waiting for ever', () => {
+    const r = play({ hz: 144, drawMs: 6, work: ZONE });
+    for (const w of ZONE) {
+      const at = r.took.flatMap((m, i) => ((m.get(w.id) ?? 0) > 0 ? [i] : []));
+      expect(at.length).toBeGreaterThan(0);
+      for (let i = 1; i < at.length; i += 1) expect(at[i]! - at[i - 1]!).toBeLessThan(40);
+    }
+  });
+
+  it('counts what must not wait against the frame, and nothing against the system', () => {
+    const { a, draw } = calm(7);
+    const room = a.grant('voxelBatch');
+    a.took('voxelBatch', 0);
+    // An edit's draws, without asking.
+    a.took('voxelBatch', 5);
+    expect(a.grant('staticMerge')).toBeLessThan(1);
+    draw(5);
+    expect(a.grant('voxelBatch')).toBeCloseTo(room, 5);
+  });
+
+  it('is one frame until the next one drawn, however often the display refreshes in between', () => {
+    let at = 0;
+    const a = new FrameArbiter(() => at);
+    const interval = 1000 / 30;
+    a.setInterval(interval);
+    for (let i = 0; i < 40; i += 1) {
+      at = i * interval;
+      a.beginFrame(at);
+      a.shown(at + 10);
+    }
+    const room = a.sharedMs!;
+    const work = (): void => a.took('staticMerge', a.grant('staticMerge'));
+    work();
+    at += interval / 2;
+    // A refresh without a frame of the game's: the same frame's room.
+    expect(a.sharedMs).toBe(room);
+    let more = 0;
+    for (let ms = a.grant('voxelBatch'); ms > 0; ms = a.grant('voxelBatch')) {
+      a.took('voxelBatch', ms);
+      more += ms;
+    }
+    expect(more + 4).toBeLessThanOrEqual(room + 1e-9);
+    at += interval / 2;
+    expect(a.grant('voxelBatch')).toBeGreaterThan(0);
+  });
+
+  it('holds nothing back while no frame is shown, or off a page', () => {
+    let at: number | null = 0;
+    const a = new FrameArbiter(() => at);
+    a.setInterval(FRAME_MS);
+    const all = (): number[] => (['voxelBatch', 'staticMerge', 'scatterBuild', 'decalClip', 'farRecolour'] as const).map((id) => {
+      const ms = a.grant(id);
+      a.took(id, ms);
+      return ms;
+    });
+    const own = [FRAME_MS / 4, 4, 4, 4, 4];
+    // The start.
+    expect(all()).toEqual(own);
+    expect(a.sharedMs).toBeNull();
+    a.beginFrame(0);
+    a.shown(12);
+    at = FRAME_MS;
+    expect(all().reduce((x, y) => x + y, 0)).toBeLessThan(own.reduce((x, y) => x + y, 0) / 2);
+    // The picture is held for its programs.
+    a.held();
+    expect(all()).toEqual(own);
+    a.shown(FRAME_MS + 12);
+    at = null;
+    expect(all()).toEqual(own);
+  });
+});

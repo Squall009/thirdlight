@@ -24,7 +24,7 @@ function makeBuffer(count = 1): ArrayBuffer {
 }
 
 describe('InstanceSetAttachQueue', () => {
-  it('drains FIFO within budget, defers on zero budget up to maxDeferFrames, and skips removed or not-ready entries', () => {
+  it('drains FIFO within budget, waits without one, and skips removed or not-ready entries', () => {
     const q = new InstanceSetAttachQueue();
     let clock = 0;
     const order: string[] = [];
@@ -38,10 +38,9 @@ describe('InstanceSetAttachQueue', () => {
     expect(q.size).toBe(4);
     expect(q.has('removed')).toBe(false);
 
-    // Zero budget defers up to maxDeferFrames (2), then attaches one for forward progress.
-    expect(q.drain(0, () => clock, (id) => (order.push(id), true), 2)).toBe(0);
-    expect(q.drain(0, () => clock, (id) => (order.push(id), true), 2)).toBe(0);
-    expect(q.drain(0, () => clock, (id) => (order.push(id), true), 2)).toBe(1);
+    // A frame with nothing for it attaches none; the least is good for one.
+    expect(q.drain(0, () => clock, (id) => (order.push(id), true))).toBe(0);
+    expect(q.drain(1e-3, () => (clock += 1), (id) => (order.push(id), true))).toBe(1);
     expect(order).toEqual(['a']);
 
     // Skipped entry returning false does not consume the frame's slot; budget stops after 'b' finishes past 2 ms.

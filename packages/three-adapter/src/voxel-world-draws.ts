@@ -68,7 +68,7 @@
  */
 import type { ClusterLights } from './cluster-build';
 import * as THREE from 'three';
-import { residentBytes, threadProfiler, wallClock } from '@thirdlight/shared';
+import { frameArbiter, residentBytes, threadProfiler, wallClock } from '@thirdlight/shared';
 import type { FogWindowGrid, FogWindowRenderer, FogWindowStats } from './fog-density-window';
 import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, reliefFade, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkDrawWire, type ChunkEdge, type ChunkReliefWire, type FarSeenWire, type GridPlaceWire, type LiquidPart, type CellBox, GridFrame } from '@thirdlight/voxel';
 import { farGlowPalette } from './voxel-far-glow';
@@ -85,7 +85,7 @@ import type { VoxelMaterialPoolStats } from './voxel-material-pool';
 import type { ResidencyUse } from './voxel-material-residency';
 import type { LevelCopyRenderer } from './region-texture';
 import type { VoxelMapFile } from './voxel-slot-files';
-import { VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
+import { pageGrantMs, VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
 import { DEFAULT_QUALITY_LEVELS, levelLighting, levelVoxels, memoryBudgetBytes, qualityLevelOf, voxelWorldBlendMetres, type QualityLevelConfig, type ResolvedVoxelDraw, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
 import type { VoxelLookRecord } from './voxel-material-looks';
 import type { VoxelKitSet } from './voxel-kit-pieces';
@@ -657,8 +657,9 @@ export class VoxelWorldDraws {
   }
 
   /**
-   * Makes and shows waiting batches in order within what is left of this frame's budget (at least one draw a frame,
-   * so a batch always moves on). Without animation frames (a test, a worker) every batch is shown whole at once.
+   * Makes and shows waiting batches in order within what is left of this frame's budget (at least one draw where it
+   * has any), and of what the frame has beside the page's other work unless an edit waits among them: the player
+   * looks at that. Without animation frames (a test, a worker) every batch is shown whole at once.
    */
   private pump(): void {
     if (this.waiting.length === 0) return;
@@ -669,19 +670,23 @@ export class VoxelWorldDraws {
 
   private pumpWithin(): void {
     const frames = typeof requestAnimationFrame === 'function';
-    const budget = voxelBatchFrameMs(frameInterval(this.tickState.frameTimes));
-    while (this.waiting.length > 0) {
-      // Past the budget nothing more is made until the next frame (which begins with none spent, so it makes at least one draw).
-      if (frames && this.spent >= budget) return;
+    const interval = frameInterval(this.tickState.frameTimes);
+    let left = frames ? voxelBatchFrameMs(interval) - this.spent : Infinity;
+    if (left <= 0) return;
+    if (frames && !this.waiting.some((w) => w.b.swaps.length > 0)) left = Math.min(left, pageGrantMs('voxelBatch', interval));
+    const from = performance.now();
+    let at = from;
+    while (this.waiting.length > 0 && at - from < left) {
       const w = this.waiting[0]!;
-      const t0 = performance.now();
-      const shown = this.step(w, frames ? () => this.spent + (performance.now() - t0) < budget : () => true);
-      const ms = performance.now() - t0;
-      this.spent += ms;
-      w.ms += ms;
-      if (!shown) return;
+      const shown = this.step(w, () => performance.now() - from < left);
+      const now = performance.now();
+      w.ms += now - at;
+      at = now;
+      if (!shown) break;
       this.waiting.shift();
     }
+    this.spent += at - from;
+    if (frames) frameArbiter.took('voxelBatch', at - from);
   }
 
   /** The median of the page's newest frame intervals (null: too few frames yet). */

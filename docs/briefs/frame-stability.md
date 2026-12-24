@@ -13,7 +13,7 @@ graphics. **No frame time on real hardware is claimed here.**
 | 4 | The frame-rate control accepts a steady judder; high cannot lower its resolution (D1901) | fixed |
 | 5 | The sun's cached shadow map is thrown away half-drawn (D1900) | fixed |
 | 6 | Sky light is rebuilt in one frame | open |
-| 7 | Page work is limited per job, not per frame | open |
+| 7 | Page work is limited per job, not per frame (D1910) | fixed |
 | 8 | Big stores are copied whole when they grow | open |
 | 9 | A step of dynamic resolution is itself a hitch | open |
 | 10 | High's fog does twelve times medium's work | open |
@@ -31,6 +31,9 @@ graphics. **No frame time on real hardware is claimed here.**
 - **3, the lamps' shadows** (all tiers): a street or a room with many shadowed lamps and people walking by them. The
   shadow passes' page time, `renderer.clusters.atlas` (`drawn` at most 4, 6 and 10, `longestWait`), and whether a
   shadow in a lesser lamp is seen to lag the one who casts it, or a carried lamp's to step.
+- **7, what arrives beside the drawing** (all tiers; 60, 120 and 144 Hz): walk fast into land and props not seen
+  yet, and across a zone border. The page's own time a frame (Profiler, page lane), late frames, the time the page's
+  slices share (Budget), how long the last of a zone takes to come, and whether holes in the land are seen.
 - **5, the sun's shadows** (medium, high): stand still while a 20-minute day runs, then a 2-minute one. GPU `shadows`,
   late frames, and whether the shadows' steps show (0.25° at medium, 0.1° at high).
 - **4, the frame rate** (medium, high; 60, 120 and 144 Hz): stand where the GPU is just over a refresh. The pacing's

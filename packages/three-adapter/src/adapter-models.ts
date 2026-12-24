@@ -6,10 +6,12 @@
  *
  * Kept apart from the adapter so the model path is wired in one place.
  */
+import type { ResourceManager } from '@thirdlight/runtime';
+import { frameArbiter } from '@thirdlight/shared';
+import type * as THREE from 'three';
+
 import { frameTimeMs } from './frame-time';
 import type { SetImpostors } from './scatter-host';
-import type * as THREE from 'three';
-import type { ResourceManager } from '@thirdlight/runtime';
 
 import type { SceneAdapterOptions } from './adapter-types';
 import { ANIMATION_MAX_DELTA_SECONDS, type AnimationRoleView } from './animation';
@@ -160,9 +162,15 @@ export class AdapterModels {
     this.realization?.focusSets?.(eye.x, eye.y, eye.z, typeof performance !== 'undefined' ? performance.now() : 0);
   }
 
-  /** Attach ready queued instance sets within `budgetMs` (use `Infinity` before first present). */
-  drainPendingSets(budgetMs: number, now?: () => number): number {
-    return this.realization?.drainPendingSets?.(budgetMs, now) ?? 0;
+  /** Instance sets whose models arrived are attached: all of them before the first picture (`drawn`: it was), then as frames have time for it. */
+  attachSets(drawn: boolean): void {
+    const r = this.realization;
+    if ((r?.pendingSetCount?.() ?? 0) === 0) return;
+    const slice = drawn ? frameArbiter.grant('instanceAttach') : Infinity;
+    if (slice <= 0) return;
+    const t0 = performance.now();
+    r!.drainPendingSets!(slice);
+    if (drawn) frameArbiter.took('instanceAttach', performance.now() - t0);
   }
 
   /** The parts the runtime's written slots name, put on (once a frame, before the draw). */

@@ -47,7 +47,7 @@ import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, MATERIAL_BITS, farFineOctants, FAR_POSITION_ORIGIN_CELLS, FAR_SEEN_STRIDE, FAR_VERTEX_BYTES, farBrickCount, farBricksInside, mipNodeKey, POSITION_STEPS_PER_CELL, VOXEL_SIZE_M, type ChunkGrid, type FarDrawKind, type FarDrawWire, type FarBricks, type FarGlowPalette, type FarNodeDraw, type FarSeenWire, type FloatingOrigin, type MipNode, type NearCoverWire } from '@thirdlight/voxel';
-import { frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
+import { frameArbiter, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { cameraRelative } from './camera-relative';
 import { markOwnMatrices } from './scene-matrices';
 import { markStaticDraw } from './static-draws';
@@ -692,9 +692,9 @@ export class VoxelFarView {
       let ms = 0;
       for (;;) {
         const t0 = performance.now();
-        const slice = frameSliceMs('farRecolour');
+        const slice = frameArbiter.grant('farRecolour');
         threadProfiler.begin(RECOLOUR_SPAN);
-        const done = this.recolour.step(() => performance.now() - t0 < slice, (key) => {
+        const done = slice > 0 && this.recolour.step(() => performance.now() - t0 < slice, (key) => {
           // A node gone since the list was taken, or holding no word whose colour changed, is passed over.
           const gk = this.groupOf.get(key);
           const b = gk === undefined ? undefined : this.groups.get(gk)?.nodes.get(key)?.bricks;
@@ -705,7 +705,9 @@ export class VoxelFarView {
           this.recolour.bricks += r.length;
         });
         threadProfiler.end(RECOLOUR_SPAN);
-        ms += performance.now() - t0;
+        const took = performance.now() - t0;
+        if (slice > 0) frameArbiter.took('farRecolour', took);
+        ms += took;
         if (done) break;
         await nextFrame();
         if (p !== this.palette) {

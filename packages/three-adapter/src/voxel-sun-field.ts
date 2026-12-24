@@ -260,6 +260,11 @@ export class SunField {
     this.far.remove(key);
   }
 
+  /** Whether a row or a tile waits for a frame. */
+  get due(): boolean {
+    return this.rowsLeft > 0 || this.near.waiting > 0 || this.far.window.waiting > 0;
+  }
+
   /** Tiles waiting (near, far). */
   get waiting(): readonly [number, number] {
     return [this.near.waiting, this.far.window.waiting];

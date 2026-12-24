@@ -76,7 +76,7 @@
  *   windows, not lit yet) it keeps the flat term, faded by the weight found.
  */
 import * as THREE from 'three/webgpu';
-import { frameArbiter, frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
+import { frameArbiter, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { gpuPassBudgetMs, gpuPassIdleBudgetMs, levelFrameBudget, MEMORY_BUDGET_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
 import { VOXEL_SIZE_M, type LiquidPart, type WalkBlockView, type WalkBlockWire, type WalkTable } from '@thirdlight/voxel';
 
@@ -556,22 +556,11 @@ export class VoxelLightVolume {
     const t0 = performance.now();
     this.frames++;
     for (let level = 0; level < VOLUME_LEVELS; level++) this.follow(level, eye);
-    const slice = frameSliceMs('surfacePrepare');
-    const more = (): boolean => performance.now() - t0 < slice;
-    // What batches changed first (it may queue blocks to look at), then the looks.
-    if (this.walkChanges.size > 0) this.walkChanged(walk.table, more);
-    if (this.gridChanges.size > 0) this.gridChanges.drain(more, (key, was) => this.gridChanged(key, was));
-    if (this.looks.waiting > 0) {
-      // The bricks beside a material a record edit changed: written again, and what their light reaches marked.
-      this.looks.drain(more, (lo, hi) => {
-        for (let x = lo[0]!; x <= hi[0]!; x++) for (let y = lo[1]!; y <= hi[1]!; y++) for (let z = lo[2]!; z <= hi[2]!; z++) {
-          const b = this.bricks.get(volumeBrickKey(x, y, z, 0));
-          if (b !== undefined && b.slot >= 0) this.albedoDirty.add(b);
-        }
-        this.markBoxes([[lo, hi]]);
-      });
+    const slice = this.lookWaiting() > 0 ? frameArbiter.grant('surfacePrepare') : 0;
+    if (slice > 0) {
+      this.look(walk.table, () => performance.now() - t0 < slice);
+      frameArbiter.took('surfacePrepare', performance.now() - t0);
     }
-    this.look(more);
     this.seat.hold();
     const reading = this.tuning.at(this.deps.level());
     this.light.indoorShare.value = reading.indoorShare;
@@ -712,8 +701,21 @@ export class VoxelLightVolume {
     if (b.published) this.index.set(b, 0);
   }
 
-  /** Blocks and coarse bricks queued are looked at while `more()` says so (one at least): their bricks kept or dropped. */
-  private look(more: () => boolean): void {
+  /** What batches changed, then the blocks and coarse bricks queued (their bricks kept or dropped), while `more()` says so (one of each at least). */
+  private look(table: WalkTable, more: () => boolean): void {
+    // (These may queue blocks to look at.)
+    if (this.walkChanges.size > 0) this.walkChanged(table, more);
+    if (this.gridChanges.size > 0) this.gridChanges.drain(more, (key, was) => this.gridChanged(key, was));
+    if (this.looks.waiting > 0) {
+      // The bricks beside a material a record edit changed: written again, and what their light reaches marked.
+      this.looks.drain(more, (lo, hi) => {
+        for (let x = lo[0]!; x <= hi[0]!; x++) for (let y = lo[1]!; y <= hi[1]!; y++) for (let z = lo[2]!; z <= hi[2]!; z++) {
+          const b = this.bricks.get(volumeBrickKey(x, y, z, 0));
+          if (b !== undefined && b.slot >= 0) this.albedoDirty.add(b);
+        }
+        this.markBoxes([[lo, hi]]);
+      });
+    }
     let first = true;
     for (const [key, [bx, by, bz]] of this.toLook) {
       if (!first && !more()) return;

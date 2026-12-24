@@ -11,7 +11,7 @@ import { frameTimeMs } from './frame-time';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import * as THREE from 'three';
 import type { ExposureLook } from '@thirdlight/runtime';
-import { FRAME_WORK_RESERVE_MS, frameArbiter, threadProfiler as P } from '@thirdlight/shared';
+import { frameArbiter, threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
 import { putBackOnThrow, type OwnTargetRenderer } from './own-target-draw';
@@ -338,6 +338,7 @@ export class AdapterFrame {
     const pacer = buildPacerOf(renderer as unknown as object);
     if (!force && p.precompile.running(performance.now())) {
       this.skipped = true;
+      frameArbiter.held();
       pacer.quiet();
       return { ok: true };
     }
@@ -441,6 +442,7 @@ export class AdapterFrame {
       if (heldByPrecompile) {
         if (probing) p.lights.probeAgain();
         this.skipped = true;
+        frameArbiter.held();
         pacer.quiet();
         return { ok: true };
       }
@@ -453,6 +455,8 @@ export class AdapterFrame {
         P.end(FS.draw);
         if (!force) {
           p.turns.frameDrawn();
+          // A running game: what works beside the drawing shares what the next frames have left.
+          if (p.opts.slicedScenes === true) frameArbiter.shown(performance.now());
           // Programs being built ahead go on in what this frame leaves.
           pacer.frameDrawn(frameStart, frameArbiter.intervalMs ?? 1000 / 60);
         }
@@ -500,9 +504,7 @@ export class AdapterFrame {
     const p = this.p;
     P.begin(FS.animation);
     p.models.focusSets(camera.position);
-    const attachNow = typeof performance !== 'undefined' ? performance.now() : 0;
-    const attachBudget = this.drawn ? frameArbiter.availableSliceMs('instanceAttach', attachNow, FRAME_WORK_RESERVE_MS) : Number.POSITIVE_INFINITY;
-    p.models.drainPendingSets(attachBudget, () => (typeof performance !== 'undefined' ? performance.now() : 0));
+    p.models.attachSets(this.drawn);
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     this.poseFrustum.setFromProjectionMatrix(this.poseMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, (camera as { reversedDepth?: boolean }).reversedDepth === true);
     const occlusion = p.occlusion;
