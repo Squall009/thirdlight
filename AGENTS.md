@@ -137,26 +137,43 @@ Thirdlight is a self-hosted browser game editor and engine built on three.js, be
 
 ## Sessions and sub-agents
 
-Sessions run through the chat server (CloudCLI). After the lead's turn ends, it holds the session open for
-background work behind a 30-minute ceiling (`BG_WAIT_CEILING_MS` in
-`~/claudecodeui/server/modules/providers/list/claude/claude-runtime.provider.ts`, also handed to the CLI). Traced
-2026-11-24: a background agent was cut twice by an interrupt at exactly 30 and 60 minutes after the lead's turn
-ended ("[Request interrupted by user for tool use]"); no out-of-memory kill, reboot or restart was involved. The
-cut agent had started background shells of its own, and the second cut followed a resume by message; background
-agents that did neither ran over two hours uncut. Which of the two trips the ceiling was not proven. Agents run
-in the foreground afterwards ran 1.5 to 6.7 hours each without a cut.
+Files are the memory; the chat is disposable. The chat server keeps every open chat in memory, and on 2026-12-24 very
+long ones ran it out and ended all of the owner's sessions. Pictures were two thirds of the largest chat (204 MB), then
+long tool output. So the main session leads and stays small; sub-agents do the work that makes output.
 
-- Run a code-writing or measuring sub-agent in the **foreground** (`run_in_background: false`), one at a time, so
-  the lead's turn stays open while it works. Background only what is short and independent.
-- A sub-agent never uses `run_in_background` and never lets a command pass its tool timeout (the harness then
-  moves it to the background): every command is one blocking call bounded under 10 minutes (`timeout 540 …` with
-  the tool's timeout raised to match): `tools/gate.sh check` is one such call; the phase run is `tools/gate.sh start
-  phase` then repeated bounded `tools/gate.sh wait`.
-- Do not resume a stopped agent by message and then end the turn: start a fresh foreground agent with the state
-  found (git status, its `progress.txt`, the gate logs, running processes).
-- No keep-alive timers or crons (owner 2026-11-23): a tick that runs a turn makes the session too heavy.
-- Every agent keeps a `progress.txt` in its work folder and commits and pushes each green part at once, so a cut
-  loses nothing. If an agent is found stopped, check that state first; detached scripts may have finished.
+**The lead** (the session the owner talks to)
+
+- Reads the brief, picks the next piece, briefs one sub-agent, checks its result, commits, records it, tells the owner.
+  A small edit or a lookup it does itself: an agent costs usage too, and the owner's is limited.
+- Gives to a sub-agent whatever would flood it: live walks and their analysis, profiles, reading many files, builds
+  and gates being fixed, looking at sets of pictures.
+- Keeps its own output small: a command prints at most about 60 lines (send the rest to a log and read the part
+  needed), never a whole log, trace, diff or recording. It opens a picture only as the last look before telling the
+  owner something is ready: one or two a piece of work.
+- Ends the session at a finished piece, not when it is full: once about three pieces are done, or the chat's file is
+  over 10 MB (`ls -lhS ~/.claude/projects/-home-dadmin-projects-thirdlight/*.jsonl | head -3`), it updates the brief,
+  pushes, and gives the owner a prompt for a new session. It does not carry on because there is more to do.
+
+**A sub-agent**
+
+- One at a time, never a fan-out unless the owner asks. Fresh for each piece (not a fork: that copies the whole chat),
+  in the **foreground** (`run_in_background: false`): the chat server cuts background work about 30 minutes after the
+  lead's turn ends. A stopped one is not resumed by message; a fresh one starts from the state found.
+- Its brief says: the goal, the files to read, what is ruled out, what it may change, a time limit, and the exact
+  result wanted. It starts no sub-agents, no background jobs and no keep-alive timers, and does not restart services.
+- It returns at most 25 lines: what it found or changed, the numbers, how it was checked, what it could not check,
+  what it left behind. No logs, no code listings, no pictures. Details go in the brief or the ledger.
+- It writes progress to a `progress.txt` in its work folder and commits and pushes each green part, so a cut loses
+  nothing. The lead checks the claim itself (the diff's size, the test result, the one number that matters).
+
+**Long runs and the shared machine**
+
+- Every command is one blocking call under 10 minutes (`timeout 540 …`). Longer jobs run detached with a log and are
+  waited for in bounded steps: `tools/gate.sh start check`, then `wait`. A measuring script takes about a minute.
+- Two workers by default, four at most counting everything running, one heavy job at a time, 10 GB of memory left free.
+- Never restart the chat server (CloudCLI): it ends every session. Stop only processes you know you started.
+- After an interruption look first: `git status`, `progress.txt`, the logs, processes left running (here and on the
+  test machine), test characters not deleted. Clean up before starting again, and when a piece is done.
 
 ## Traps
 
