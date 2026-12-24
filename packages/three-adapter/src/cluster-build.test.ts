@@ -18,7 +18,7 @@ import { mulberry32 } from '@thirdlight/shared';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { areaHitsBox, CLUSTER_SLICES, CLUSTER_SPOT, ClusterBuilder, ClusterLights, sphereHitsBox, spotHitsBox, type ClusterCamera, type ClusterLightValue } from './cluster-build';
+import { areaHitsBox, CLUSTER_POINT, CLUSTER_SLICES, CLUSTER_SPOT, ClusterBuilder, ClusterLights, sphereHitsBox, spotHitsBox, type ClusterCamera, type ClusterLightValue } from './cluster-build';
 import { CLUSTER_INDEX_WORDS, CLUSTER_LIGHT_TEXELS, CLUSTER_LONG_LIST, CLUSTER_CUBE_SHADOW_TEXELS, CLUSTER_SHADOW_TEXELS, ClusterShadows, ClusterTextures, decodeClusterCell, decodeClusterCubeShadow, decodeClusterLight, decodeClusterList, decodeClusterShadow } from './cluster-pack';
 
 type V3 = [number, number, number];
@@ -299,7 +299,8 @@ describe('cluster lists', () => {
         p.shadow = shadows.addCube({ matrix: m.elements, near: 0.5, far: 9, bias: -0.0002, normalBias: 0.004, depth: [1.05, -0.5], intensity: 0.75, size: 1 / 32, faces });
         shadowMatrices.set(p.shadow, { cube: true, m });
       } else p.shadow = -1;
-      p.cookie = p.kind === 'spot' && i % 3 === 0 ? i : -1;
+      p.cookie = (p.kind === 'spot' || p.kind === 'point') && i % 3 === 0 ? i : -1;
+      if (p.kind === 'point') p.turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(i, i * 0.7, i * 1.3)).toArray();
       p.decay = [2, 1, 0, 1.5][i % 4]!;
       // Room keys up to the layer word's float precision (2^24 / 256 rooms), and unbounded point and spot lights.
       p.room = i % 4 === 0 ? -1 : (i * 211) % 65535;
@@ -359,6 +360,16 @@ describe('cluster lists', () => {
           expect(c.faces[2]).toBeNull();
           expect(c.faces[5]![0]).toBeCloseTo(5 / 8, 6);
           expect(c.faces[5]![1]).toBeCloseTo(build.order[s]! / 512, 6);
+        }
+      }
+      if (d.kind === CLUSTER_POINT) {
+        expect(d.cookie).toBe(v.cookie ?? -1);
+        if ((v.cookie ?? -1) >= 0) {
+          // The packed turn takes the light's own direction to where the light's world turn and the view take it.
+          const own = new THREE.Vector3(0.3, -0.8, 0.52).normalize();
+          const want = own.clone().applyQuaternion(new THREE.Quaternion().fromArray(v.turn as number[])).transformDirection(view);
+          const got = own.clone().applyQuaternion(new THREE.Quaternion(...d.turn!));
+          expect(got.distanceTo(want)).toBeLessThan(2e-3);
         }
       }
       if (d.kind === CLUSTER_SPOT) {

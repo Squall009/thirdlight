@@ -1,9 +1,11 @@
 /**
- * The spot lights' cookies in ONE texture with the area lights' tables: the
+ * The spot and point lights' cookies in ONE texture with the area lights' tables: the
  * cookie atlas. A cookie used to be three's `SpotLight.map`, a texture (and
  * a texture unit, and a light node of its own) per spot; here every spot
  * that projects one reads its tile of the atlas through the light loop
- * (`cluster-lights.ts`), the way its shadow is a tile of the shadow atlas.
+ * (`cluster-lights.ts`), the way its shadow is a tile of the shadow atlas. A
+ * point light's is one tile too: its whole surroundings as an octahedral
+ * picture ({@link pointCookieUv}).
  *
  * - **One unit.** The lit programs' budget (`texture-units.ts`) has no room
  *   for a fourth texture of the light path, so the atlas IS the light
@@ -47,7 +49,21 @@ export const COOKIE_TILES = COOKIE_COLUMNS * COOKIE_COLUMNS - 1;
 /** The share of the atlas the LTC tables take (across, down). */
 export const COOKIE_LTC_SHARE: readonly [number, number] = [(2 * LTC_SIZE) / COOKIE_ATLAS_SIDE, LTC_SIZE / COOKIE_ATLAS_SIDE];
 
-/** A spot's cookie this frame: its image (the texture's `source`: copies of one decoded texture share it) and the spot's rank. */
+/**
+ * Where a point light's cookie holds `direction` (away from the light, in its own frame, any length): its texture
+ * coordinates from the picture's top left. An octahedral picture: straight down (−Y) in its middle, +X to its right,
+ * +Z to its bottom, the horizon the square standing on its corner, straight up in the four corners. The light loop's
+ * `pointCookie` follows it line for line.
+ */
+export function pointCookieUv(direction: readonly [number, number, number]): [number, number] {
+  const n = Math.abs(direction[0]) + Math.abs(direction[1]) + Math.abs(direction[2]) || 1;
+  let x = direction[0] / n;
+  let z = direction[2] / n;
+  if (direction[1] > 0) [x, z] = [(1 - Math.abs(z)) * (x >= 0 ? 1 : -1), (1 - Math.abs(x)) * (z >= 0 ? 1 : -1)];
+  return [x * 0.5 + 0.5, z * 0.5 + 0.5];
+}
+
+/** A light's cookie this frame: its image (the texture's `source`: copies of one decoded texture share it) and the spot's rank. */
 export interface CookieRequest {
   readonly texture: THREE.Texture;
   readonly rank: number;

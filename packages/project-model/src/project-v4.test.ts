@@ -143,6 +143,12 @@ describe('project v4', () => {
     expect(ok.ok, JSON.stringify(!ok.ok && ok.errors)).toBe(true);
     expect(JSON.stringify(validateProjectV4(MANIFEST, content(), [core, spot('tex-cookie')]))).toContain('/components/light/cookie');
     expect(JSON.stringify(validateProjectV4(MANIFEST, withTex, [core, spot('Not An Id')]))).toContain('a cookie names a texture asset');
+    // A point light projects one all round itself, under the same rules.
+    const point = (cookie: string) => scene('scene-level', [{ id: 'light-0017', components: { transform: T, light: { type: 'point', color: '#ffffff', intensity: 80, cookie } } }]);
+    const kept = validateProjectV4(MANIFEST, withTex, [core, point('tex-cookie')]);
+    expect(kept.ok).toBe(true);
+    expect(JSON.stringify(kept)).toContain('"cookie":"tex-cookie"');
+    expect(JSON.stringify(validateProjectV4(MANIFEST, content(), [core, point('tex-cookie')]))).toContain('/components/light/cookie');
     // Directional lights get no cookie.
     const sunCookie = scene('scene-level', [{ id: 'light-0016', components: { transform: T, light: { type: 'directional', color: '#ffffff', intensity: 1, direction: [0, -1, 0], cookie: 'tex-cookie' } } }]);
     expect(JSON.stringify(validateProjectV4(MANIFEST, withTex, [core, sunCookie]))).toContain('field_unexpected');

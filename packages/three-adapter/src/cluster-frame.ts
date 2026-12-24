@@ -53,13 +53,14 @@ import { CookieAtlas, COOKIE_LTC_SHARE, type CookieRequest } from './cookie-atla
 import { effectLightPoolsIn, type EffectLights } from './effect-lights';
 import { CLUSTER_INDEX_MIB, CLUSTER_INDEX_WORDS, ClusterTextures } from './cluster-pack';
 import { ltcTablesTexture } from './cluster-area';
-import { isLayeredLight, roomKeyOf } from './light-layers';
+import { isLayeredLight, lightCookieOf, roomKeyOf } from './light-layers';
 import type { SceneLights } from './lights-shadows';
 import { AdapterShadowAtlas, type AtlasLight, type AtlasRenderer } from './shadow-atlas-draw';
 import { shadowRank, type ShadowAtlasDiagnostics } from './shadow-atlas';
 import { lightReachOf } from './surface-changes';
 import { maxScaleOf } from './view-cull';
 import type { LocalShadowChanges } from './shadow-casters';
+import { sendStorage } from './storage-growth';
 
 /** Frames the diagnostics' means are taken over. */
 export const CLUSTER_STATS_FRAMES = 60;
@@ -129,7 +130,7 @@ interface AreaDoc {
 
 /** A light value written in place for each light (nothing allocated per light and frame). */
 function scratchValue(): ClusterLightValue & { position: Float64Array; color: Float64Array; direction: Float64Array; u: Float64Array; v: Float64Array } {
-  return { kind: 'point', position: new Float64Array(3), reach: 0, color: new Float64Array(3), direction: new Float64Array(3), u: new Float64Array(3), v: new Float64Array(3), decay: 2, cosOuter: -1, cosInner: -1, mask: LIGHT_LAYERS_ALL, room: -1, shadow: -1, cookie: -1, visible: true, twoSided: false, unbounded: false, uncached: false };
+  return { kind: 'point', position: new Float64Array(3), reach: 0, color: new Float64Array(3), direction: new Float64Array(3), u: new Float64Array(3), v: new Float64Array(3), turn: new Float64Array([0, 0, 0, 1]), decay: 2, cosOuter: -1, cosInner: -1, mask: LIGHT_LAYERS_ALL, room: -1, shadow: -1, cookie: -1, visible: true, twoSided: false, unbounded: false, uncached: false };
 }
 
 /** Whether an area light casts shadows (they do unless told not to, as the surface cache traces them). */
@@ -137,6 +138,8 @@ const areaCasts = (a: AreaDoc): boolean => a.light.castShadow !== false;
 
 /** A shadowed light's entry, written in place each frame, with the quaternion an area light's turn is kept in. */
 type ShadowEntry = { -readonly [K in keyof AtlasLight]: AtlasLight[K] } & { readonly rotation: THREE.Quaternion };
+const _at = new THREE.Vector3();
+const _turn = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
 
 export class AdapterClusters {
@@ -225,7 +228,7 @@ export class AdapterClusters {
       any = true;
       if (isLayeredLight(light)) layered = true;
       if (light.castShadow) shadows = true;
-      if (kind === 'spot' && (light as THREE.SpotLight).map !== null) cookies = true;
+      if (lightCookieOf(light) !== null) cookies = true;
     });
     const pools = this.poolState();
     any ||= pools.any;
@@ -341,6 +344,7 @@ export class AdapterClusters {
       view.packed = build.packed;
       t1 = performance.now();
       bytes = gpu.upload(build.grid, view.textures, packed, camera.projectionMatrix.elements, this.viewInverse.elements);
+      sendStorage(renderer, gpu.lists.attribute);
       const l = this.last;
       l.lights = build.lights;
       l.packed = build.packed;
@@ -521,12 +525,17 @@ export class AdapterClusters {
         v.cosOuter = -1;
         v.cosInner = -1;
       }
+      if (kind === 'point' && lightCookieOf(light) !== null) {
+        light.matrixWorld.decompose(_at, _turn, _scale);
+        _turn.toArray(v.turn as unknown as number[]);
+      }
       const slot = input.add(v);
-      const map = kind === 'spot' ? ((light as THREE.SpotLight).map ?? null) : null;
+      const map = lightCookieOf(light);
       if (map !== null) this.anyCookie = true;
       const cookie = v.visible ? map : null;
       if (cookie !== null) this.cookieSpots.push({ slot, texture: cookie });
-      if ((light.castShadow && v.visible) || cookie !== null) {
+      // A spot's cookie needs its shadow record (its projection); a point light's is found by its turn alone.
+      if ((light.castShadow && v.visible) || (cookie !== null && kind === 'spot')) {
         const a = this.nextShadowed();
         a.slot = slot;
         a.key = light;

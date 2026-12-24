@@ -301,10 +301,10 @@ export function sceneReferenceRules(s: SceneV4, content: ContentCatalogV4): read
   const controllerIds = animatorIds(content);
   const materialIds = materialIdsOf(content);
   s.entities.forEach((e, i) => {
-    // A spot light's cookie is a texture asset of this project.
+    // A light's cookie is a texture asset of this project.
     const cookie = (e.components as { light?: { cookie?: string } }).light?.cookie;
     if (cookie !== undefined && soundKinds.get(cookie) !== 'texture') {
-      sounds.push(sceneError(s.sceneId, withFound({ code: 'asset_reference_missing', path: `/entities/${i}/components/light/cookie`, message: 'a spot light\'s cookie is a texture asset of this project', expected: 'a texture assetId' }, cookie)));
+      sounds.push(sceneError(s.sceneId, withFound({ code: 'asset_reference_missing', path: `/entities/${i}/components/light/cookie`, message: 'a light\'s cookie is a texture asset of this project', expected: 'a texture assetId' }, cookie)));
     }
     const src = (e.components as { audioSource?: { assetId: string } }).audioSource;
     if (src !== undefined && soundKinds.get(src.assetId) !== 'audio') {

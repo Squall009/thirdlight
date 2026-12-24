@@ -211,7 +211,7 @@ export const DIRECTIONAL_SHADOW_LIMITS = {
 export const DIRECTIONAL_SHADOW_DEFAULTS = Object.freeze({ mapSize: 1024, bias: -0.0005, normalBias: 0.02, extent: 24 } as const);
 /** v4: the local light fields. */
 const KNOWN_LIGHT_FIELDS_V4 = new Set(['type', 'color', 'intensity', 'direction', 'castShadow', 'range', 'decay', 'angle', 'penumbra', 'groundColor', 'mode', 'cookie']);
-/** A spot light's cookie names a texture asset (the id pattern of every asset). */
+/** A point or spot light's cookie names a texture asset (the id pattern of every asset). */
 const COOKIE_ID_RE = ID_RE;
 /** point/spot/area intensity is in candela (three's physical units). */
 export const MAX_LOCAL_INTENSITY = 1000;
@@ -476,7 +476,7 @@ function validateLocalLight(c: Record<string, unknown>, type: 'point' | 'spot' |
   if (c['color'] === undefined) errors.push(fieldMissing(`${path}/color`, 'color'));
   if (c['intensity'] === undefined) errors.push(fieldMissing(`${path}/intensity`, 'intensity'));
   else checkFiniteNumber(c['intensity'], `${path}/intensity`, { min: 0, absMax: type === 'hemisphere' ? MAX_INTENSITY : MAX_LOCAL_INTENSITY }, `0 <= v <= ${type === 'hemisphere' ? MAX_INTENSITY : MAX_LOCAL_INTENSITY}`, errors);
-  const allowed = type === 'hemisphere' ? ['type', 'color', 'intensity', 'groundColor', 'mode', 'lightMask'] : type === 'area' ? ['type', 'color', 'intensity', 'range', 'castShadow', ...AREA_LIGHT_FIELDS, 'mode', 'lightMask', 'shadowCasterMask'] : type === 'point' ? ['type', 'color', 'intensity', 'range', 'decay', 'castShadow', 'mode', 'lightMask', 'shadowCasterMask'] : ['type', 'color', 'intensity', 'range', 'decay', 'castShadow', 'direction', 'angle', 'penumbra', 'mode', 'cookie', 'lightMask', 'shadowCasterMask'];
+  const allowed = type === 'hemisphere' ? ['type', 'color', 'intensity', 'groundColor', 'mode', 'lightMask'] : type === 'area' ? ['type', 'color', 'intensity', 'range', 'castShadow', ...AREA_LIGHT_FIELDS, 'mode', 'lightMask', 'shadowCasterMask'] : type === 'point' ? ['type', 'color', 'intensity', 'range', 'decay', 'castShadow', 'mode', 'cookie', 'lightMask', 'shadowCasterMask'] : ['type', 'color', 'intensity', 'range', 'decay', 'castShadow', 'direction', 'angle', 'penumbra', 'mode', 'cookie', 'lightMask', 'shadowCasterMask'];
   validateLightMasks(c, type !== 'hemisphere', path, errors);
   for (const k of Object.keys(c)) {
     if (!allowed.includes(k)) errors.push(unexpectedField(`${path}/${pointerSegment(k)}`, k, allowed.join(', ')));
@@ -496,8 +496,8 @@ function validateLocalLight(c: Record<string, unknown>, type: 'point' | 'spot' |
   if (c['mode'] !== undefined && c['mode'] !== 'realtime' && c['mode'] !== 'baked' && c['mode'] !== 'mixed') {
     errors.push(fieldValue(`${path}/mode`, c['mode'], '"realtime" | "baked" | "mixed"', 'mode is realtime, baked or mixed'));
   }
-  // A spot light's cookie (a texture projected through the cone; which texture: a project-level rule).
-  if (type === 'spot' && c['cookie'] !== undefined && (typeof c['cookie'] !== 'string' || !COOKIE_ID_RE.test(c['cookie']))) {
+  // A cookie (a texture projected through a spot's cone or all round a point light; which texture: a project-level rule).
+  if ((type === 'spot' || type === 'point') && c['cookie'] !== undefined && (typeof c['cookie'] !== 'string' || !COOKIE_ID_RE.test(c['cookie']))) {
     errors.push(fieldValue(`${path}/cookie`, c['cookie'], 'a texture assetId', 'a cookie names a texture asset'));
   }
   if (type === 'spot') {
@@ -1049,7 +1049,7 @@ function canonicalLight(c: unknown): LightComponent {
   for (const k of ['range', 'decay', 'angle', 'penumbra'] as const) if (typeof o[k] === 'number') out[k] = canonNum(o[k]);
   if (typeof o['groundColor'] === 'string') out.groundColor = o['groundColor'].toLowerCase();
   if (o['mode'] === 'baked' || o['mode'] === 'mixed') out.mode = o['mode'];
-  if (out.type === 'spot' && typeof o['cookie'] === 'string') out.cookie = o['cookie'];
+  if ((out.type === 'spot' || out.type === 'point') && typeof o['cookie'] === 'string') out.cookie = o['cookie'];
   // The light layer masks, kept when set (an existing light keeps its exact canonical bytes).
   if (typeof o['lightMask'] === 'number') out.lightMask = o['lightMask'];
   if (typeof o['shadowCasterMask'] === 'number') out.shadowCasterMask = o['shadowCasterMask'];

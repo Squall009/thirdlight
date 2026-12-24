@@ -179,6 +179,22 @@ export class LayeredHemisphereLight extends THREE.HemisphereLight implements Lay
   shadowCasterMask = LIGHT_LAYERS_ALL;
 }
 
+/** `light.userData[POINT_COOKIE_KEY]`: the texture a point light projects all round itself (three has no such map; a spot's is its `map`). */
+export const POINT_COOKIE_KEY = '__tlPointCookie';
+
+/** The cookie a point or spot light projects (null: none, or not decoded yet). */
+export function lightCookieOf(light: THREE.Light): THREE.Texture | null {
+  if ((light as THREE.SpotLight).isSpotLight === true) return (light as THREE.SpotLight).map ?? null;
+  return (light.userData[POINT_COOKIE_KEY] as THREE.Texture | undefined) ?? null;
+}
+
+/** Give a point or spot light its cookie (null: take it away): the cookie atlas draws it, the light loop projects it. */
+export function setLightCookie(light: THREE.Light, cookie: THREE.Texture | null): void {
+  if ((light as THREE.SpotLight).isSpotLight === true) (light as THREE.SpotLight).map = cookie;
+  else if (cookie !== null) light.userData[POINT_COOKIE_KEY] = cookie;
+  else delete light.userData[POINT_COOKIE_KEY];
+}
+
 /** Set a layered light's masks (a plain light has none to set). */
 export function setLightMasks(light: THREE.Light, m: LightMasks): void {
   if (!isLayeredLight(light)) return;

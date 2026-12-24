@@ -423,8 +423,8 @@ scene has a light; **light: editor** is a fixed rig).
   `atlas` the shadow atlas's: its side, the shadowed lights, those with a
   tile and those waiting for one, tiles and texels drawn the last frame, the
   share of the atlas in tiles, the frames the longest-waiting tile waited
-  for its redraw (`longestWait`) and its memory (MiB); `cookies` the spots
-  projecting a cookie and `cookiesDropped` those past the cookie atlas.
+  for its redraw (`longestWait`) and its memory (MiB); `cookies` the point
+  and spot lights projecting a cookie and `cookiesDropped` those past the cookie atlas.
 - **Lighting pass times** — an overlay in the view's corner: the level and
   tier drawn, live or saved (and why), the cache's re-lighting GPU time a
   frame against its budget and the stale pages, the probes' update time and
@@ -630,11 +630,11 @@ The design's limits, and what is not built yet:
   tiles are drawn when it gets them, moves, or something moves within its
   reach (a point or area light then draws only the faces the mover is in
   or has just left), and at most a quarter of the atlas a frame, a tile
-  kept waiting three frames first; a still lamp's tiles are drawn once. A spot's cookie
+  kept waiting three frames first; a still lamp's tiles are drawn once. A light's cookie
   is a 256² tile of the cookie atlas, which is the area lights' tables
-  texture grown to 2,048² half floats (32 MiB) while any spot projects one:
-  63 cookie images at once (spots sharing an image share its tile), the
-  spots largest on screen first; past that a spot draws no cookie. A
+  texture grown to 2,048² half floats (32 MiB) while any light projects one:
+  63 cookie images at once (lights sharing an image share its tile), the
+  lights largest on screen first; past that a light draws no cookie. A
   GPU-compressed (KTX2) cookie is read back on the GPU first and shows a
   frame or two later. No light has a shadow map, cookie texture or program
   of its own: adding, moving or switching a light builds no shader.
