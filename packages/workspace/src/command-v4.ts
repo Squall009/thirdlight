@@ -91,10 +91,10 @@ const DELETES: Readonly<Record<string, { kind: DeletedKind; key: string }>> = {
 
 export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: string): MutationResult {
   const state = s.v4 as V4State;
-  // A publish the host prepared runs with its prepared args and revision (`D` stays the sent request's).
+  // A publish (or a folder import) the host prepared runs with its prepared args and revision (`D` stays the sent request's).
   let request = sent;
   const rid = (sent as { requestId?: unknown }).requestId;
-  const prepared = (sent as { op?: unknown }).op === 'publishAsset' && typeof rid === 'string' ? s.preparedPublishes?.get(rid) : undefined;
+  const prepared = ['publishAsset', 'importAssets'].includes((sent as { op?: string }).op ?? '') && typeof rid === 'string' ? s.preparedPublishes?.get(rid) : undefined;
   if (prepared !== undefined) {
     s.preparedPublishes!.delete(rid as string);
     request = { ...(sent as object), expectedRevision: prepared.expectedRevision, args: prepared.args };

@@ -86,6 +86,7 @@ export type { WatchedAssetsStats } from './watched-assets';
 export { BlobChangedError, type BlobFile, type LocateBlobResult, type OpenBlobResult, type OpenedBlob } from './blob-files';
 export { MIP_PARTS_IMPORTER, MIP_PARTS_VERSION, type MipPartFile } from './mip-parts';
 export { assetNameOfFile, importKindOf, type FolderImportFile, type FolderImportScan, type ImportKind, type PreparedImportFile } from './folder-import';
+export { foliageMaterialOf, readGlbImportSettings, recordFieldsOf, type FoliageMaterial, type GlbImportSettings } from './glb-import-settings';
 // Project resources as files (prefabs, materials, … one file each in the game folder) and the content file's format.
 export { RESOURCE_FORMAT, RESOURCE_KINDS, defaultResourcePath, resourceFileBytes, resourceKindOfName, SCENE_SUFFIX, type ResourceKind } from './resource-files';
 export { CONTENT_STORAGE_VERSION } from './store-v4';
