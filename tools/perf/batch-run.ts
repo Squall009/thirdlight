@@ -19,7 +19,8 @@
  * revision ten times a second: `longestWaitMs` is the longest it waited, what
  * an open editor feels as a freeze. After a step the backend may go on with
  * work of its own (`busyAfterMs`: until it is quiet); then one object is moved
- * twenty times (`nextEditMs`: one move), what every edit costs from then on.
+ * and one asset labelled twenty times (`nextEditMs`, `nextAssetEditMs`: one of
+ * them), what every small edit costs from then on.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -50,8 +51,9 @@ export interface BatchStepReport {
   rssMiB: number | null;
   /** How long the backend went on working after the step (null where /proc has no CPU times). */
   busyAfterMs?: number | null;
-  /** One small scene edit, once it was quiet. */
+  /** One small scene edit, and one small edit of an asset, once it was quiet. */
   nextEditMs?: number;
+  nextAssetEditMs?: number;
   note?: string;
 }
 
@@ -243,11 +245,11 @@ export async function runBatchCli(argv: readonly string[]): Promise<void> {
   };
   const EDITS = 20;
   let edits = 0;
-  /** One object moved a little, twenty times: the mean time of one move. */
-  const singleEdits = async (): Promise<number> => {
+  /** The mean time of one of twenty small edits, one after another. */
+  const smallEdits = async (edit: (n: number) => Promise<unknown>): Promise<number> => {
     await p.revision();
     const t0 = performance.now();
-    for (let i = 0; i < EDITS; i++) await p.command('setTransform', { entityId: 'floor', transform: { position: [0, -0.25 - 0.001 * (1 + (edits++ % 50)), 0] } });
+    for (let i = 0; i < EDITS; i++) await edit(edits++);
     return Math.round(((performance.now() - t0) / EDITS) * 10) / 10;
   };
   const attempt = async (step: BatchStep, run: () => Promise<void>): Promise<void> => {
@@ -257,7 +259,10 @@ export async function runBatchCli(argv: readonly string[]): Promise<void> {
       const row = report[step];
       if (row === undefined) return;
       row.busyAfterMs = await quiet(backend.pid);
-      row.nextEditMs = await singleEdits();
+      // An edit in between would be what the undo step takes back.
+      if ((step === 'delete' && want('undo')) || (step === 'undo' && want('redo'))) return log(`batch: ${step}: ${JSON.stringify(row)}`);
+      row.nextEditMs = await smallEdits((n) => p.command('setTransform', { entityId: 'floor', transform: { position: [0, -0.25 - 0.001 * (1 + (n % 50)), 0] } }));
+      row.nextAssetEditMs = await smallEdits((n) => p.command('setLabels', { items: [{ kind: 'asset', id: 'texture-00000' }], add: [`bench-${n}`] }));
       log(`batch: ${step}: ${JSON.stringify(row)}`);
     } catch (e) {
       refused[step] = e instanceof Error ? e.message.slice(0, 600) : String(e);

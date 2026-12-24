@@ -52,15 +52,14 @@ function held(pool: WorkerPool<Answer>): { add: (name: string, o?: { cost?: numb
 }
 
 describe('the worker pool', () => {
-  it('runs as many jobs side by side as it has threads, the rest in order; an urgent one goes first on a thread of its own', async () => {
+  it('runs as many jobs side by side as it has threads, the rest in order; an urgent one goes first on a thread the others leave free', async () => {
     const pool = createWorkerPool<Answer>(url, { threads: 2, idleMs: 50, lost });
     try {
       const jobs = held(pool);
       const all = ['a', 'b', 'c', 'd'].map((n) => jobs.add(n));
       expect(pool.running).toBe(2);
-      // Both threads are held: the urgent job does not wait for them.
-      const urgent = await pool.run({ name: 'view' }, { urgent: true });
-      expect(nameOf(urgent)).toBe('view');
+      // Both threads are held: no urgent job waits for them, and a waiting job does not take the thread between two.
+      for (const name of ['view', 'the next view']) expect(nameOf(await pool.run({ name }, { urgent: true }))).toBe(name);
       expect(jobs.came).toEqual([]);
       jobs.open();
       await Promise.all(all);

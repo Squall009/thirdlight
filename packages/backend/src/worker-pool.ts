@@ -16,7 +16,7 @@
 import { Worker, type ResourceLimits } from 'node:worker_threads';
 
 export interface WorkerPoolOptions<A> {
-  /** Threads at most at once (an urgent job may start one more). */
+  /** Threads at most at once. An urgent job that finds none free may start one more; that one waits for the next urgent job, the others never use it beside all of them. */
   readonly threads: number;
   /** How long a thread is kept after its last job. */
   readonly idleMs: number;
@@ -109,6 +109,8 @@ export function createWorkerPool<A>(url: URL, options: WorkerPoolOptions<A>): Wo
   const threadFor = (job: Job<A>): Thread<A> | null => {
     // Of the free threads, the one the job makes grow least.
     const free = pool.filter((t) => t.job === null).sort((a, b) => Math.max(0, job.cost - a.held) - Math.max(0, job.cost - b.held));
+    // The thread an urgent job started is kept for the next one: with a long job on it, a second view would wait.
+    if (!job.urgent && pool.length - free.length >= threads) return null;
     if (free.length > 0 && fits(job, free[0])) return free[0]!;
     if (pool.length < threads && fits(job)) return start();
     if (job.urgent && pool.length <= threads) return free[0] ?? start();
