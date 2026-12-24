@@ -10,7 +10,7 @@ The project's content blocks and their fields. Paths with `[]` are list items an
 State machines for model animation.
 
 - In every project: no
-- Written by: [`setAnimator`](ops-detail-a-s.md#op-setAnimator), [`deleteAnimator`](ops-detail-a-s.md#op-deleteAnimator)
+- Written by: [`setAnimator`](ops-detail-s-w.md#op-setAnimator), [`deleteAnimator`](ops-detail-a-s.md#op-deleteAnimator)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
