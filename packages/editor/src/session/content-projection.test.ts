@@ -160,7 +160,7 @@ describe('content projection', () => {
   it('files imported again in one command replace, add and (undone) remove the records it names', () => {
     const c = new ContentProjection();
     c.hydrate({ assets: [summary(record(1, DIGEST_V1))] });
-    const extracted = { ...record(1, DIGEST_V2), assetId: 'asset-0002', kind: 'texture' } as AssetRecord;
+    const extracted = { ...record(1, DIGEST_V2), assetId: 'asset-0002', kind: 'texture' } as unknown as AssetRecord;
     const change = { type: 'updateAssets' as const, updated: [record(2, DIGEST_V2)], replaced: [], added: [extracted], removed: [], refused: [] };
     expect(c.applyChange(change as never)).toBe(true);
     expect([c.size, c.getAsset('asset-0001')?.currentVersion, c.getAsset('asset-0002')?.kind]).toEqual([2, 2, 'texture']);

@@ -16,7 +16,7 @@ import { countOf, deleteQuestion, deleteResult, type ProjectItem, type ProjectSe
 import { useCatalog } from '../catalog/catalog-context';
 import type { ItemActions } from './useItemActions';
 
-interface DeleteDeps {
+export interface DeleteDeps {
   readonly actions: ItemActions | undefined;
   /** Runs a command and shows its refusal; whether it was applied. */
   readonly run: (what: Promise<string | null>) => Promise<boolean>;

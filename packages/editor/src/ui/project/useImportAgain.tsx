@@ -8,13 +8,13 @@
  *
  * Browser-only (React).
  */
-import { useState, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
 
 import { describeReimport, reimportChoices, type AssetUpdateView, type ReimportSettings } from '../../session/asset-reimport';
 import { countOf, type ProjectItem, type ProjectSelection } from '../../session/project-items';
 import type { ItemActions } from './useItemActions';
 
-interface ImportAgainDeps {
+export interface ImportAgainDeps {
   readonly actions: ItemActions | undefined;
   /** Show an asset that stayed as it was. */
   readonly onShow: (item: ProjectItem) => void;
@@ -42,6 +42,15 @@ const yes = (v: Yes): boolean | undefined => (v === '' ? undefined : v === 'yes'
 
 export function useImportAgain(d: ImportAgainDeps): ImportAgain {
   const [step, setStep] = useState<Step | null>(null);
+  /** What shows now, for an import that ends while something else does. */
+  const shown = useRef<Step | null>(null);
+  /** Results of imports that ended meanwhile: each shows once what is open is closed. */
+  const waiting = useRef<Step[]>([]);
+  const show = (s: Step | null): void => {
+    shown.current = s;
+    setStep(s);
+  };
+  const close = (): void => show(waiting.current.shift() ?? null);
   const [ktx2, setKtx2] = useState<'' | NonNullable<ReimportSettings['ktx2']>>('');
   const [extract, setExtract] = useState<Yes>('');
   const [levels, setLevels] = useState<Yes>('');
@@ -51,7 +60,7 @@ export function useImportAgain(d: ImportAgainDeps): ImportAgain {
     setKtx2('');
     setExtract('');
     setLevels('');
-    setStep({ at: 'ask', sel });
+    show({ at: 'ask', sel });
   };
 
   const importNow = async (sel: ProjectSelection): Promise<void> => {
@@ -59,14 +68,16 @@ export function useImportAgain(d: ImportAgainDeps): ImportAgain {
     const { textures, models } = reimportChoices(sel);
     const [extractTextures, generateLods] = [yes(extract), yes(levels)];
     d.onError(null);
-    setStep({ at: 'busy', what: countOf(sel) });
+    const working: Step = { at: 'busy', what: countOf(sel) };
+    show(working);
     const r = await d.actions.importAgain(sel, {
       ...(textures && ktx2 !== '' ? { ktx2 } : {}),
       ...(models && extractTextures !== undefined ? { extractTextures } : {}),
       ...(models && generateLods !== undefined ? { generateLods } : {}),
     });
-    setStep(r.ok ? { at: 'done', report: r.report } : null);
-    if (!r.ok) d.onError(r.message);
+    if (r.ok) waiting.current.push({ at: 'done', report: r.report });
+    else d.onError(r.message);
+    if (shown.current === working || shown.current === null) close();
   };
 
   const yesNo = (label: string, hint: string, value: Yes, set: (v: Yes) => void): JSX.Element => (
@@ -102,7 +113,7 @@ export function useImportAgain(d: ImportAgainDeps): ImportAgain {
         <button className="tl-btn tl-btn--small" onClick={() => void importNow(sel)}>
           import again
         </button>
-        <button className="tl-btn tl-btn--small" onClick={() => setStep(null)}>
+        <button className="tl-btn tl-btn--small" onClick={close}>
           cancel
         </button>
         <span>With nothing changed here, only files that changed on disk are read again.</span>
@@ -119,7 +130,7 @@ export function useImportAgain(d: ImportAgainDeps): ImportAgain {
           <div className="tl-project__batch-line">
             <strong>{describeReimport(step.report)}</strong>
             {step.report.failed.length > 0 && <span>{step.report.failed.length.toLocaleString('en-US')} stay{step.report.failed.length === 1 ? 's' : ''} as {step.report.failed.length === 1 ? 'it was' : 'they were'}:</span>}
-            <button className="tl-btn tl-btn--small" onClick={() => setStep(null)}>
+            <button className="tl-btn tl-btn--small" onClick={close}>
               close
             </button>
           </div>
@@ -140,5 +151,5 @@ export function useImportAgain(d: ImportAgainDeps): ImportAgain {
       )}
     </div>
   );
-  return { start, open: step !== null && step.at !== 'busy', close: () => setStep((s) => (s?.at === 'busy' ? s : null)), panel: panel === false ? null : panel };
+  return { start, open: step !== null && step.at !== 'busy', close: () => void (shown.current?.at !== 'busy' && close()), panel: panel === false ? null : panel };
 }

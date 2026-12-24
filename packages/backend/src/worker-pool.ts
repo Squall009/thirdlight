@@ -7,7 +7,7 @@
  *
  * What the threads hold together can be bounded (`budget`): a job says what
  * it may hold (`cost`), and a thread counts as the most expensive job it has
- * run, because WebAssembly memory never shrinks while its thread lives. A job
+ * run, because WebAssembly memory never shrinks before its thread ends. A job
  * that does not fit beside the others waits (idle threads are ended to make
  * room first); one larger than the budget runs alone.
  *

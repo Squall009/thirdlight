@@ -218,8 +218,8 @@ export class CommandSender {
         return { ok: false, response: r };
       }
       // A refusal is an answer: nothing was lost and the project is as saved as before
-      // (the error badge says why the edit was refused).
-      this.host.report({ save: 'saved', error: { code: r.code, message: r.message ?? r.code } });
+      // (the error badge says why the edit was refused; files that needed nothing are no error).
+      this.host.report({ save: 'saved', error: isFileWorkOp(op) && r.code === 'no_change' ? null : { code: r.code, message: r.message ?? r.code } });
       return { ok: false, response: r };
     }
     const message = 'the command response was lost after the single retry';

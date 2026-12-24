@@ -50,8 +50,7 @@ import type { ItemActions } from './useItemActions';
 import { FolderTree } from './FolderTree';
 import { AssetTile, FolderTile, ItemTile, PieceTile, type ChooseEvent, type ProjectView } from './ProjectTiles';
 import { projectMenus } from './project-menus';
-import { useDeleteChosen } from './useDeleteChosen';
-import { useImportAgain } from './useImportAgain';
+import { useBatchPanels } from './useBatchPanels';
 import { useNaming } from './useNaming';
 import type { ProjectCommands } from './useProjectCommands';
 
@@ -273,9 +272,10 @@ export function ProjectWindow(p: Props): JSX.Element {
   const startRename = (): void => {
     if (renameTarget !== null) naming.renameFolder(renameTarget);
   };
-  const deleting = useDeleteChosen({
+  const batch = useBatchPanels({
     actions: p.actions,
     run,
+    onError: setError,
     onDeleted: (change) => {
       setChosen(new Set(change === null ? [] : keysLeft(chosen, change)));
       // The folder shown went too: its parent shows.
@@ -287,13 +287,11 @@ export function ProjectWindow(p: Props): JSX.Element {
     },
     onShow: (item) => showItem(item),
   });
-  const importing = useImportAgain({ actions: p.actions, onShow: (item) => showItem(item), onError: setError });
   const showItem = (item: ProjectItem): void => {
     if (item.kind === 'folder') return p.onFolder(item.id);
     if (item.kind === 'asset') p.onSelectAsset(item.id);
     p.onInspect(item);
   };
-  const deleteChosen = (): void => deleting.start(selectionOf(chosen));
 
   /** Start naming a new item of a kind (it is made in the folder shown when the name is confirmed). */
   const startCreate = (key: string, label: string, defaultName: string): void => {
@@ -305,7 +303,7 @@ export function ProjectWindow(p: Props): JSX.Element {
     }
     naming.create(key, label, defaultName);
   };
-  const menus = projectMenus({ folder, chosen, actions: p.actions, naming, deleting, importing, run, startCreate, onOpen: p.onOpen, onFolder: p.onFolder });
+  const menus = projectMenus({ folder, chosen, actions: p.actions, naming, batch, run, startCreate, onOpen: p.onOpen, onFolder: p.onFolder });
   /** A right-click on an item or a folder chooses it (when it is not chosen) and offers it; elsewhere in the list, the Create menu. */
   const onContextMenu = (ev: ReactMouseEvent<HTMLDivElement>): void => {
     if (p.actions === undefined) return;
@@ -337,7 +335,7 @@ export function ProjectWindow(p: Props): JSX.Element {
     const mod = ev.ctrlKey || ev.metaKey;
     const key = ev.key.toLowerCase();
     // The window's scene shortcuts are not meant here; undo, redo and an Escape with nothing here to clear are (it closes the editor window).
-    if (!(mod && (key === 'z' || key === 'y')) && !(ev.key === 'Escape' && chosen.size === 0 && clip === null && !deleting.open && !importing.open)) ev.stopPropagation();
+    if (!(mod && (key === 'z' || key === 'y')) && !(ev.key === 'Escape' && chosen.size === 0 && clip === null && !batch.open)) ev.stopPropagation();
     if (mod && key === 'x') {
       ev.preventDefault();
       cut();
@@ -352,10 +350,9 @@ export function ProjectWindow(p: Props): JSX.Element {
       startRename();
     } else if (ev.key === 'Delete' || ev.key === 'Backspace') {
       ev.preventDefault();
-      deleteChosen();
+      batch.askDelete(selectionOf(chosen));
     } else if (ev.key === 'Escape') {
-      if (deleting.open) return deleting.close();
-      if (importing.open) return importing.close();
+      if (batch.open) return batch.close();
       setChosen(new Set());
       setClip(null);
     }
@@ -371,7 +368,7 @@ export function ProjectWindow(p: Props): JSX.Element {
   return (
     <div className="tl-project" data-folder={folder ?? ''}>
       {newMaterial !== null && p.actions !== undefined && <NewMaterialDialog defaultName={newMaterial} onCreate={(key, name) => p.actions!.create(`material:${key}`, name)} onClose={() => setNewMaterial(null)} />}
-      <FolderTree folder={folder} onFolder={(f) => p.onFolder(f)} dropping={dropping} onDragOver={dragOver} onDragLeave={() => setDropping(null)} onDrop={drop} onDelete={(f) => deleting.start(selectionOf([folderKey(f)]))} onMenu={(f, at) => setMenuAt({ ...at, item: null, folder: f })} />
+      <FolderTree folder={folder} onFolder={(f) => p.onFolder(f)} dropping={dropping} onDragOver={dragOver} onDragLeave={() => setDropping(null)} onDrop={drop} onDelete={(f) => batch.askDelete(selectionOf([folderKey(f)]))} onMenu={(f, at) => setMenuAt({ ...at, item: null, folder: f })} />
       <div className="tl-project__main" ref={listRef} tabIndex={-1} onKeyDown={onKeyDown} onContextMenu={onContextMenu}>
         <div className="tl-project__bar">
           <nav className="tl-project__crumbs" aria-label="folder path">
@@ -448,7 +445,7 @@ export function ProjectWindow(p: Props): JSX.Element {
           <button className="tl-btn tl-btn--small" disabled={clip === null || folder === null || busy} onClick={() => void paste()} title={folder === null ? 'Open a folder to paste into' : `Move what was cut into ${folder === '' ? 'the game folder' : folder} (Ctrl+V; one undo)`}>
             paste{clip !== null ? ` (${clip.items.length + clip.folders.length})` : ''}
           </button>
-          <button className="tl-btn tl-btn--small" disabled={chosen.size === 0 || busy || p.actions === undefined} onClick={deleteChosen} title="Delete the chosen items, and folders with everything in them (Del; one undo); what something else still uses stays">
+          <button className="tl-btn tl-btn--small" disabled={chosen.size === 0 || busy || p.actions === undefined} onClick={() => batch.askDelete(selectionOf(chosen))} title="Delete the chosen items, and folders with everything in them (Del; one undo); what something else still uses stays">
             delete
           </button>
           {chosen.size > 0 && (
@@ -463,8 +460,7 @@ export function ProjectWindow(p: Props): JSX.Element {
             {error}
           </div>
         )}
-        {deleting.panel}
-        {importing.panel}
+        {batch.panels}
         {p.loading !== undefined && labelItems.length > 1 && <LabelsBar items={labelItems} actions={p.loading} onClear={() => setChosen(new Set())} />}
         <VirtualList
           key={listKey}

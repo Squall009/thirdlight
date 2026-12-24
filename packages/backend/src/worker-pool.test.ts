@@ -2,7 +2,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -27,7 +26,7 @@ parentPort.on('message', (m) => {
 });
 `,
   );
-  url = pathToFileURL(file);
+  url = new URL(`file://${file}`);
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 

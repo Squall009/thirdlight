@@ -3,8 +3,9 @@
  * folder or a selection of them, and the Create menu.
  */
 import { reimportChoices } from '../../session/asset-reimport';
-import { countOf, folderKey, itemKey, selectionOf, type ProjectItem, type ProjectSelection } from '../../session/project-items';
+import { countOf, folderKey, itemKey, selectionOf, type ProjectItem } from '../../session/project-items';
 import type { MenuEntry } from '../MenuBar';
+import type { BatchPanels } from './useBatchPanels';
 import type { ItemActions } from './useItemActions';
 
 export interface ProjectMenuDeps {
@@ -14,8 +15,7 @@ export interface ProjectMenuDeps {
   readonly chosen: ReadonlySet<string>;
   readonly actions: ItemActions | undefined;
   readonly naming: { newFolder(): void; renameFolder(folder: string): void };
-  readonly deleting: { start(sel: ProjectSelection): void; close(): void };
-  readonly importing: { start(sel: ProjectSelection): void; close(): void };
+  readonly batch: Pick<BatchPanels, 'askDelete' | 'askImportAgain'>;
   /** Runs a command and shows its refusal. */
   readonly run: (what: Promise<string | null>) => Promise<boolean>;
   /** Start naming a new item of a kind. */
@@ -50,17 +50,9 @@ export function projectMenus(d: ProjectMenuDeps): { create(): MenuEntry[]; of(it
   const many = (key: string, deletes: boolean): MenuEntry[] => {
     const all = d.chosen.size > 1 && d.chosen.has(key);
     const sel = selectionOf(all ? d.chosen : [key]);
-    const importAgain = (): void => {
-      d.deleting.close();
-      d.importing.start(sel);
-    };
-    const remove = (): void => {
-      d.importing.close();
-      d.deleting.start(sel);
-    };
     return [
-      ...(reimportChoices(sel).any ? [{ label: all ? `Import ${countOf(sel)} again…` : 'Import again…', onSelect: importAgain }] : []),
-      ...(all || deletes ? [{ label: all ? `Delete ${countOf(sel)}` : 'Delete', shortcut: 'Del', onSelect: remove }] : []),
+      ...(reimportChoices(sel).any ? [{ label: all ? `Import ${countOf(sel)} again…` : 'Import again…', onSelect: () => d.batch.askImportAgain(sel) }] : []),
+      ...(all || deletes ? [{ label: all ? `Delete ${countOf(sel)}` : 'Delete', shortcut: 'Del', onSelect: () => d.batch.askDelete(sel) }] : []),
     ];
   };
 
