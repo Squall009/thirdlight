@@ -78,6 +78,13 @@ describe('spring joints', () => {
     expect(Math.abs(f.root.position.z - 0.2 - tip(f).z)).toBeLessThan(0.01);
   });
 
+  it('are not thrown forward by a steady walk in still air that does not reach them', () => {
+    const f = figure({ air: 0, end: [0, -0.1, 0] });
+    run(f, 6, 60, (t) => f.root.position.set(0, 0, 5 * t));
+    f.scene.updateMatrixWorld(true);
+    for (const b of f.bones) expect(b.quaternion.angleTo(new THREE.Quaternion())).toBeLessThan(0.01);
+  });
+
   it('lean with the wind, and less of it reaches them when told', () => {
     const lean = (amounts: SpringAmounts): number => {
       const f = figure();
