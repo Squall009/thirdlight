@@ -30,8 +30,12 @@ export const onPrefabStage = (e: { sceneId?: string } | null | undefined): boole
 
 export function usePrefabStage(clientRef: ClientRef, revision: number) {
   const [stage, setStage] = useState<PrefabStage | null>(null);
-  const stageRef = useRef(stage);
-  stageRef.current = stage;
+  /** The stage as last read, also before it is rendered. */
+  const stageRef = useRef<PrefabStage | null>(null);
+  const show = useCallback((next: PrefabStage | null): void => {
+    stageRef.current = next;
+    setStage(next);
+  }, []);
   /** The read last asked for: an older answer arriving late is dropped. */
   const asked = useRef(0);
 
@@ -44,7 +48,7 @@ export function usePrefabStage(clientRef: ClientRef, revision: number) {
       if (n !== asked.current) return stageRef.current;
       const got = r?.stage;
       if (got === undefined) {
-        setStage(null);
+        show(null);
         return null;
       }
       const was = new Map((stageRef.current?.prefabId === prefabId ? stageRef.current.entities : []).map((e) => [e.id, e]));
@@ -55,18 +59,18 @@ export function usePrefabStage(clientRef: ClientRef, revision: number) {
       });
       const same = stageRef.current !== null && stageRef.current.prefabId === prefabId && entities.length === stageRef.current.entities.length && entities.every((e, i) => e === stageRef.current!.entities[i]);
       const next = same ? stageRef.current! : { prefabId, rootId: got.rootId, entities };
-      setStage(next);
+      show(next);
       return next;
     },
-    [clientRef],
+    [clientRef, show],
   );
 
   /** Open a prefab's stage; its root's id once read (null: no such prefab). */
   const open = useCallback(async (prefabId: string): Promise<string | null> => (await read(prefabId))?.rootId ?? null, [read]);
   const close = useCallback(() => {
     asked.current++;
-    setStage(null);
-  }, []);
+    show(null);
+  }, [show]);
 
   /** Read the open stage again now: an object a command just made in it is there once this resolves. */
   const refresh = useCallback(async (): Promise<void> => {
@@ -80,7 +84,7 @@ export function usePrefabStage(clientRef: ClientRef, revision: number) {
     if (prefabId !== null) void read(prefabId);
   }, [prefabId, revision, read]);
 
-  return { stage, open, close, refresh };
+  return { stage, stageRef, open, close, refresh };
 }
 
 export type PrefabStageHost = ReturnType<typeof usePrefabStage>;

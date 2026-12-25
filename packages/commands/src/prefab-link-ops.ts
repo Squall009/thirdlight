@@ -15,7 +15,7 @@ import {
   ID_RE,
   applyPartField,
   isPrefabLink,
-  mapRefsInValue,
+  mapOverrideRefs,
   prefabNestingCycles,
   ENTITY_ID_MAX,
   MAX_ENTITY_DEPTH as MAX_SCENE_DEPTH,
@@ -51,7 +51,7 @@ import {
 } from './errors';
 import { contentOf, type OpInput } from './content-ops';
 import { deepClone, gateResultState, type OpOutcome } from './ops';
-import { catalogAssembler, expandCopies, locateCopies, storeLinkEdit, type CopyLocator } from './prefab-copy-edit';
+import { catalogAssembler, expandCopies, locateCopies, objectPropertyKeys, storeLinkEdit, type CopyLocator } from './prefab-copy-edit';
 import {
   applyCreatePrefab,
   applyInstantiatePrefab,
@@ -285,21 +285,11 @@ function applyToDefinition(def: PrefabDefinition, o: PrefabOverride, catalog: Co
  * of the same name is its own).
  */
 function localRefs(o: PrefabOverride, keyOfId: ReadonlyMap<string, string>, refKeys: ReadonlySet<string>): PrefabOverride {
-  if (!('value' in o)) return o;
-  const local = (v: unknown): unknown => (typeof v === 'string' && keyOfId.has(v) && !(keyOfId.get(v) as string).includes('/') ? keyOfId.get(v) : v);
-  // A component reference (a camera's target) naming one of the copy's parts names it in the prefab too.
-  if (!o.path.startsWith('components/behavior')) return o.path.startsWith('components/') ? { ...o, value: mapRefsInValue(o.path.slice('components/'.length), o.value, (id) => local(id) as string) } : o;
-  const segs = o.path.split('/');
-  if (segs.length === 4 && segs[2] === 'values') return refKeys.has(segs[3] as string) ? { ...o, value: local(o.value) } : o;
-  const mapValues = (values: unknown): unknown => {
-    if (values === null || typeof values !== 'object') return values;
-    const out: Obj = { ...(values as Obj) };
-    for (const k of Object.keys(out)) if (refKeys.has(k)) out[k] = local(out[k]);
-    return out;
+  const local = (id: string): string | undefined => {
+    const key = keyOfId.get(id);
+    return key === undefined || key.includes('/') ? undefined : key;
   };
-  if (segs.length === 3 && segs[2] === 'values') return { ...o, value: mapValues(o.value) };
-  if (segs.length === 2 && o.value !== null && typeof o.value === 'object') return { ...o, value: { ...(o.value as Obj), values: mapValues((o.value as Obj)['values']) } };
-  return o;
+  return mapOverrideRefs(o, local, refKeys);
 }
 
 /**
@@ -325,7 +315,7 @@ export function applyApplyPrefabOverrides(input: OpInput, args: PrefabOverrideTa
   const def = deepClone(original);
   const made = t.loc.made(t.copyId);
   const keyOfId = new Map([...made.partIds].map(([k, id]) => [id, k]));
-  const refKeys = new Set(catalog.behaviors.flatMap((b) => b.declaration.properties.filter((p) => p.type === 'entityRef').map((p) => p.key)));
+  const refKeys = objectPropertyKeys(catalog);
   // Objects added to the copy that become parts: with `all`, every object hanging from the copy; or the one named.
   const tops = applyingAdded ? [stored as EntityV3] : t.key === undefined ? (scene.entities.filter((e) => e.parentId === t.copyId) as EntityV3[]) : [];
   const partIds: Record<string, string> = { ...(t.link.partIds ?? {}) };

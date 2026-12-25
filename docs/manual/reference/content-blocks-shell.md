@@ -393,7 +393,7 @@ Published scripts and their declared properties.
 Which script sources the owner acknowledged.
 
 - In every project: yes
-- Written by: [`acknowledgeBehaviorTrust`](ops-detail-a-r.md#op-acknowledgeBehaviorTrust), [`revokeBehaviorTrust`](ops-detail-a-r.md#op-revokeBehaviorTrust)
+- Written by: [`acknowledgeBehaviorTrust`](ops-detail-a-r.md#op-acknowledgeBehaviorTrust), [`revokeBehaviorTrust`](ops-detail-r-w.md#op-revokeBehaviorTrust)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

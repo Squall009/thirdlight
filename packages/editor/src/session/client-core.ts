@@ -794,6 +794,11 @@ export class SessionClientCore extends SessionProjectState {
     return this.commands.issue(op, args, expectedRevision, requestId, origin, false);
   }
 
+  /** Resolves once every edit made so far has its answer, and is in the projection. */
+  settled(): Promise<void> {
+    return this.commands.settled();
+  }
+
   /**
    * Start an isolated play. `start` — Play
    * from a scene, with script variables or a project save (slot 1-99; the same body
@@ -801,7 +806,7 @@ export class SessionClientCore extends SessionProjectState {
    */
   async playStart(demo = false, start?: PlayStartOptions): Promise<PlayStartResult> {
     // An edit made just before is in the play.
-    await this.commands.settled();
+    await this.settled();
     const r = await this.api<PlayStartResult>('/projects/' + this.cfg.projectId + '/play', { options: { demo, ...(start ?? {}) } });
     this.play.begin(r);
     return r;

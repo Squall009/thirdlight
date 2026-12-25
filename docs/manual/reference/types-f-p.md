@@ -1,4 +1,4 @@
-# Types (FluidField to PrefabFieldRemoval)
+# Types (FluidField to PostConfig)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1444,6 +1444,21 @@ interface PartialTransformArgs {
 }
 ```
 
+<a id="type-pasted-object"></a>
+### PastedObject
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/** An object's value as a paste takes it: what it is stored as, or read as (`queryEntities {copyOf}`). */
+interface PastedObject {
+  id: string;
+  parentId?: string;
+  components: Record<string, unknown>;
+  [field: string]: unknown;
+}
+```
+
 <a id="type-paste-entities-args"></a>
 ### PasteEntitiesArgs
 
@@ -1451,14 +1466,23 @@ Declared in `packages/commands/src/types.ts`.
 
 ```ts
 /**
- * `pasteEntities`: create copies of full entity values in one transaction
- * (Duplicate, Copy/Paste — also across scenes). See `paste-ops.ts`.
+ * `pasteEntities`: create copies of objects in one transaction (Duplicate,
+ * Copy/Paste — also across scenes). The objects are named (`entityIds`) or
+ * their values given (`entities`): one of the two. See `paste-ops.ts`.
  */
 interface PasteEntitiesArgs {
-  entities: { id: string; parentId?: string; components: Record<string, unknown> }[];
-  /** The parent of the pasted roots (null = scene root); absent = each root's own parentId. */
+  /** Copies of these values, each with a new id. A root without a place of its own in the scene stands where its transform says. */
+  entities?: PastedObject[];
+  /**
+   * Copies of these objects and everything under them, in document order,
+   * each under its original's parent, at its original's place, and named a copy
+   * of it ("Crate copy"). In another scene (`sceneId`) they stand at the same
+   * place in the world.
+   */
+  entityIds?: string[];
+  /** The parent of the pasted roots (null = scene root), where they stay where they are in the world; absent = each root's own parentId. */
   parentId?: string | null;
-  /** Added to the positions of the copies placed in world space. */
+  /** Moves the copies by this much in the world. */
   offset?: [number, number, number];
 }
 ```
@@ -1595,39 +1619,5 @@ interface PostConfig {
   dof?: { enabled: boolean; focus?: number; followTarget?: boolean; aperture?: number; maxBlur?: number };
   /** `taau`: temporal upscaling (WebGPU in Play and exports; SMAA in its place elsewhere). */
   antialias?: AntialiasKind;
-}
-```
-
-<a id="type-prefab-field-override"></a>
-### PrefabFieldOverride
-
-Declared in `packages/project-model/src/prefab-links.ts`.
-
-```ts
-/**
- * A changed or added field: `path` is `/`-separated from the part —
- * `name`, `tags`, `components/<component>` (an added or replaced component),
- * or deeper, `components/<component>/<field>/…` (one changed field; arrays
- * are replaced whole). The copy root's transform is the copy's own and is
- * never an override.
- */
-interface PrefabFieldOverride {
-  part: string;
-  path: string;
-  value: unknown;
-}
-```
-
-<a id="type-prefab-field-removal"></a>
-### PrefabFieldRemoval
-
-Declared in `packages/project-model/src/prefab-links.ts`.
-
-```ts
-/** A removed component or field (`path` as above). */
-interface PrefabFieldRemoval {
-  part: string;
-  path: string;
-  remove: true;
 }
 ```

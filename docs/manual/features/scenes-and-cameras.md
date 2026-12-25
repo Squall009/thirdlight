@@ -110,7 +110,11 @@ unique across the whole project. One command edits one scene.
 - **New objects** go into the scene the editor has active (or their
   parent's). Over the API `createEntity`, `createEntities`,
   `instantiatePrefab` and `pasteEntities` need a `sceneId` or a `parentId`:
-  there is no default scene.
+  there is no default scene (copies of objects named by `entityIds` stay in
+  the originals' scene without either).
+- **Copying into another scene**: copy the objects, make the other scene the
+  active one and paste ([Duplicate, copy and paste](editor.md#duplicate-copy-and-paste)),
+  or `pasteEntities {entityIds, sceneId}`: they stand where the originals do.
 - **Moving between scenes**: drag objects onto another scene's header or
   rows in the hierarchy, or `moveEntities {entityIds, parentId, beforeId?,
   sceneId}`: they move with their children into that scene, ids (and so

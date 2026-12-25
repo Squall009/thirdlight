@@ -357,6 +357,12 @@ export interface WorkspaceService {
    * meanwhile does not refuse it. The request is recorded as sent.
    */
   runPreparedCommand(request: unknown): MutationResult;
+  /**
+   * The arguments of a `pasteEntities` naming objects (`entityIds`) as those
+   * of the paste of their values, the scene named: for a host that changes
+   * what is pasted. Any other arguments are given back as they are.
+   */
+  pasteByValues(projectId: string, args: Record<string, unknown>): { ok: true; args: Record<string, unknown> } | { ok: false; error: CommandError };
 
   /** Make the last `count` history entries one undo/redo step (see service.ts). */
   groupHistory(projectId: string, count: number): boolean;

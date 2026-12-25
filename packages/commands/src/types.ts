@@ -383,15 +383,32 @@ export interface PreparedBehaviorSourceFact {
  * `tint` (the glTF default) or `trim` (COLOR_0 was authored as trim data:
  * R occlusion, B wetness; it is moved into the trim data as the model loads).
  */
+/** An object's value as a paste takes it: what it is stored as, or read as (`queryEntities {copyOf}`). */
+export interface PastedObject {
+  id: string;
+  parentId?: string;
+  components: Record<string, unknown>;
+  [field: string]: unknown;
+}
+
 /**
- * `pasteEntities`: create copies of full entity values in one transaction
- * (Duplicate, Copy/Paste — also across scenes). See `paste-ops.ts`.
+ * `pasteEntities`: create copies of objects in one transaction (Duplicate,
+ * Copy/Paste — also across scenes). The objects are named (`entityIds`) or
+ * their values given (`entities`): one of the two. See `paste-ops.ts`.
  */
 export interface PasteEntitiesArgs {
-  entities: { id: string; parentId?: string; components: Record<string, unknown> }[];
-  /** The parent of the pasted roots (null = scene root); absent = each root's own parentId. */
+  /** Copies of these values, each with a new id. A root without a place of its own in the scene stands where its transform says. */
+  entities?: PastedObject[];
+  /**
+   * Copies of these objects and everything under them, in document order,
+   * each under its original's parent, at its original's place, and named a copy
+   * of it ("Crate copy"). In another scene (`sceneId`) they stand at the same
+   * place in the world.
+   */
+  entityIds?: string[];
+  /** The parent of the pasted roots (null = scene root), where they stay where they are in the world; absent = each root's own parentId. */
   parentId?: string | null;
-  /** Added to the positions of the copies placed in world space. */
+  /** Moves the copies by this much in the world. */
   offset?: [number, number, number];
 }
 
@@ -905,8 +922,10 @@ export interface MutationSuccess {
   revision: number;
   /** Always `false` from the pure layer; workspace replays set `true`. */
   duplicated: false;
-  /** createEntity only. */
+  /** The object a create or a paste made (its first). */
   createdId?: string;
+  /** pasteEntities: each copied object's copy (what is under one comes with it and is not named), in the order the objects have in the scene. */
+  copies?: ObjectCopy[];
   /** v4 projects: the scene the command edited (absent for scene-index changes). */
   sceneId?: string;
   change: ChangeData;
@@ -917,6 +936,12 @@ export interface MutationSuccess {
   history: HistoryDepths;
   /** What the command did otherwise than written, though it was applied (e.g. an opening's prop it named, dropped). */
   warnings?: readonly CommandWarning[];
+}
+
+/** An object a paste copied, and its copy. */
+export interface ObjectCopy {
+  from: string;
+  id: string;
 }
 
 /** A note in a command's answer: something it wrote was not kept as written (a code's own fields beside these). */
@@ -948,4 +973,4 @@ export type ApplyOutcome<S extends SceneDocument = SceneDocument> =
   | { ok: true; result: MutationSuccess; state: CommandState<S> }
   | { ok: false; result: MutationFailure };
 // ---- content queries (their own module) -----------
-export type { AssetSummary, BehaviorQueryEntry, BehaviorSummary, PrefabSummary, PrefabQueryEntry, QueryResult, ContentCounts, GameConfigQueryResult, EntitiesQueryResult } from './types-queries';
+export type { AssetSummary, BehaviorQueryEntry, BehaviorSummary, PrefabSummary, PrefabQueryEntry, QueryResult, ContentCounts, GameConfigQueryResult, EntitiesQueryResult, CopiedObjectsResult } from './types-queries';

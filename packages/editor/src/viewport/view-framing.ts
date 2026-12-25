@@ -284,4 +284,12 @@ export class ViewFraming {
     const box = localBox !== undefined ? box3(localBox).applyMatrix4(world) : queries.boundsOf(queries.subtreeIds(id), () => true);
     return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
   }
+
+  /** The box in world metres of all that these objects and those under them draw (null: nothing). */
+  worldBoxOfAll(ids: readonly string[]): { min: number[]; max: number[] } | null {
+    const { adapter, queries } = this.host;
+    adapter().sync?.();
+    const box = queries.boundsOf(queries.subtreesOf(ids).flat(), () => true);
+    return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
+  }
 }

@@ -40,6 +40,13 @@ export {
   queryPrefabs,
 } from './queries';
 
+// Objects copied by id, read as a paste takes them: what the workspace gives
+// the paste of copies that go into another scene, and a client that copies.
+export { copiedObjects, pasteBeside, pasteElsewhere } from './copy-values';
+export type { CopiedRoot, CopySource } from './copy-values';
+export { validatePasteArgs } from './paste-ops';
+export { prefabStage, stageScene } from './prefab-stage-edit';
+
 // Error model and constants.
 export { ERROR_CODES, MAX_REQUEST_BYTES, MAX_REVISION } from './errors';
 export type { CommandErrorCode } from './errors';
@@ -53,6 +60,7 @@ export type {
   CommandAssetRecord,
   CommandAssetVersion,
   ContentDocument,
+  CopiedObjectsResult,
   EntitiesQueryResult,
   GameConfigQueryResult,
   ModelAnimationRolesValue,
@@ -188,6 +196,8 @@ export type {
   SetSaveSchemaChange,
   SetAssetOptionsArgs,
   SetAssetOptionsChange,
+  ObjectCopy,
+  PastedObject,
   PasteEntitiesArgs,
   PasteEntitiesChange,
   SetMaterialChange,

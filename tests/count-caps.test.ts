@@ -247,6 +247,7 @@ describe('no count on a selection one command names', () => {
       ['setComponent', { entityId: ids[0], component: 'playerSpawn', value: {}, entityIds: ids.slice(1) }],
       ['createEntities', { entities: ids.map((_, i) => ({ kind: 'group', name: `g${i}` })) }],
       ['moveEntities', { entityIds: ids, parentId: null }],
+      ['pasteEntities', { entityIds: ids }],
       ['pasteEntities', { entities: ids.map((id) => ({ id, name: 'g', components: {} })) }],
     ];
     for (const [op, args] of requests) {

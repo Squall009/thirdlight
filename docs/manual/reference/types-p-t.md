@@ -1,8 +1,42 @@
-# Types (PrefabOverride to TimelineValue)
+# Types (PrefabFieldOverride to TimelineSlot)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-prefab-field-override"></a>
+### PrefabFieldOverride
+
+Declared in `packages/project-model/src/prefab-links.ts`.
+
+```ts
+/**
+ * A changed or added field: `path` is `/`-separated from the part —
+ * `name`, `tags`, `components/<component>` (an added or replaced component),
+ * or deeper, `components/<component>/<field>/…` (one changed field; arrays
+ * are replaced whole). The copy root's transform is the copy's own and is
+ * never an override.
+ */
+interface PrefabFieldOverride {
+  part: string;
+  path: string;
+  value: unknown;
+}
+```
+
+<a id="type-prefab-field-removal"></a>
+### PrefabFieldRemoval
+
+Declared in `packages/project-model/src/prefab-links.ts`.
+
+```ts
+/** A removed component or field (`path` as above). */
+interface PrefabFieldRemoval {
+  part: string;
+  path: string;
+  remove: true;
+}
+```
 
 <a id="type-prefab-override"></a>
 ### PrefabOverride
@@ -1499,54 +1533,4 @@ interface TimelineSlot {
   /** The default binding (an entity id); a play call may bind another. */
   entity?: string;
 }
-```
-
-<a id="type-timeline-track"></a>
-### TimelineTrack
-
-Declared in `packages/project-model/src/timelines.ts`.
-
-```ts
-interface TimelineTrack {
-  /** Unique in the timeline. */
-  trackId: string;
-  type: TimelineTrackType;
-  name?: string;
-  /** A muted track does nothing (editing aid). */
-  muted?: boolean;
-  /** The bound object (a slot name) of the tracks in {@link TIMELINE_TARGET_TRACKS}. */
-  target?: string;
-  keys: TimelineKey[];
-  /** camera: what happens at the end (absent: release). */
-  end?: 'release' | 'keep';
-  endBlend?: 'cut' | 'linear' | 'eased';
-  endBlendTime?: number;
-  /** fade / letterbox: keep the last value after the timeline ends (absent: cleared). */
-  hold?: boolean;
-  /** audio: give the music back to the game flow when the timeline ends. */
-  releaseMusic?: boolean;
-  /** material: the parameter key and, optionally, the one material. */
-  param?: string;
-  material?: string;
-  /** character: the player's input still moves the character while the track plays (absent: the track holds it). */
-  playerInput?: boolean;
-}
-```
-
-<a id="type-timeline-track-type"></a>
-### TimelineTrackType
-
-Declared in `packages/project-model/src/timelines.ts`.
-
-```ts
-type TimelineTrackType = (typeof TIMELINE_TRACK_TYPES)[number];
-```
-
-<a id="type-timeline-value"></a>
-### TimelineValue
-
-Declared in `packages/project-model/src/timelines.ts`.
-
-```ts
-type TimelineValue = number | number[] | string;
 ```

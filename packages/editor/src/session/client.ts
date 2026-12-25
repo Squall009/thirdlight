@@ -41,6 +41,7 @@ import {
   planPublishSource,
   type CompileDiagnosticView,
 } from './behavior-publication';
+import type { CopiedObjectsResult } from '@thirdlight/commands';
 import type { ContentJobView } from '@thirdlight/protocol';
 import type { MissingAssetFile, PropertyDeclaration, TrimPaddingProblem, TrimSheet } from '@thirdlight/project-model';
 
@@ -151,6 +152,15 @@ export class SessionClient extends SessionClientCore {
         { op: 'queryEntity', projectId: this.cfg.projectId, args: { entityId } },
       );
       return { ok: true, entity: r.entity, parentChain: r.parentChain, prefabCopy: r.prefabCopy ?? null };
+    } catch (e) {
+      return { ok: false, error: this.describeError(e) };
+    }
+  }
+
+  /** These objects and all under them as a paste takes them, whatever scenes or open prefab they are in (read-only): what Copy keeps. */
+  async queryCopies(ids: readonly string[]): Promise<Pick<CopiedObjectsResult, 'ok' | 'entities' | 'roots'> | { ok: false; error: { code: string; message: string } }> {
+    try {
+      return await this.api<CopiedObjectsResult>(`/projects/${this.cfg.projectId}/commands`, { op: 'queryEntities', projectId: this.cfg.projectId, args: { copyOf: ids } });
     } catch (e) {
       return { ok: false, error: this.describeError(e) };
     }

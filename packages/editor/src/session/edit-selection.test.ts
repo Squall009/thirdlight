@@ -1,7 +1,7 @@
 /** One edit of every chosen object: what each gets, and one command per scene as one undo step. */
 import { describe, expect, it } from 'vitest';
 
-import { byScene, chosenObjects, componentEdits, editArgs, editScenes, mapEdits, sameArgs, takenTransform, withEntry } from './edit-selection';
+import { byScene, chosenObjects, componentEdits, editArgs, editScenes, mapEdits, rootsOf, sameArgs, takenTransform, withEntry } from './edit-selection';
 import type { ProjectedEntity } from './projection';
 
 const object = (id: string, sceneId?: string): ProjectedEntity => ({ id, name: id, parentId: null, ...(sceneId !== undefined ? { sceneId } : {}), components: {} }) as unknown as ProjectedEntity;
@@ -23,6 +23,16 @@ describe('the chosen objects', () => {
   it('are told apart by scene', () => {
     const over = [object('a', 's1'), object('b', 's2'), object('c', 's1')];
     expect(byScene(over).map((s) => s.map((e) => e.id))).toEqual([['a', 'c'], ['b']]);
+  });
+});
+
+describe('the chosen objects that others go with', () => {
+  it('are those no other chosen one is above, however far up', () => {
+    const all = new Map([object('a'), { ...object('b'), parentId: 'a' }, { ...object('c'), parentId: 'b' }, object('d')].map((e) => [e.id, e]));
+    const roots = (...ids: string[]): string[] => rootsOf(ids, (id) => all.get(id)).map((e) => e.id);
+    expect(roots('c', 'a', 'd')).toEqual(['a', 'd']);
+    expect(roots('c', 'b')).toEqual(['b']);
+    expect(roots('d', 'gone', 'c')).toEqual(['d', 'c']);
   });
 });
 

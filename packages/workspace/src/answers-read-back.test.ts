@@ -2,10 +2,10 @@
  * Every answer a file keeps is read back when the project opens again: one
  * the loader refuses keeps the whole project shut. Each edit below answers
  * with something the plain edits of a scene do not (an id beside a change of
- * a prefab, a move into another scene, a warning, …); after it, and after
- * its undo and redo, the project opens again and the same requests sent
- * again are answered as the first time. An answer the loader would not read
- * back is left out of the file.
+ * a prefab, the ids of copies, a move into another scene, a warning, …);
+ * after it, and after its undo and redo, the project opens again and the
+ * same requests sent again are answered as the first time. An answer the
+ * loader would not read back is left out of the file.
  */
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -94,6 +94,13 @@ describe('an answer is read back when the project opens again', () => {
     const answer = readsBack('instantiatePrefab', { prefabId: 'stand', parentId: stand().part });
     expect(answer.change.type).toBe('prefabLinkEdit');
     expect(answer.createdId).toEqual(expect.any(String));
+  });
+
+  it('of copies of a scene\'s objects, and of an open prefab\'s', () => {
+    const { stageRoot, part } = stand();
+    expect(readsBack('pasteEntities', { entityIds: [part] }).copies).toEqual([{ from: part, id: expect.any(String) }]);
+    const top = query<{ stage: { entities: { id: string; parentId?: string }[] } }>('queryPrefabs', { prefabId: 'stand', stage: true }).stage.entities.find((e) => e.parentId === stageRoot)!.id;
+    expect(readsBack('pasteEntities', { entityIds: [top], offset: [1, 0, 0] }).copies).toEqual([{ from: top, id: expect.any(String) }]);
   });
 
   it('of objects moved into another scene', () => {
