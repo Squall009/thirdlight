@@ -726,7 +726,7 @@ export class AdapterFrame {
         if (e !== null) e.render(camera, p.gpuLoad.bypassesPost);
         else renderer.render(p.scene, camera);
       };
-      const whole = (): void => putBackOnThrow(renderer as unknown as OwnTargetRenderer, render);
+      const whole = (): void => putBackOnThrow(renderer as unknown as OwnTargetRenderer, p.scene, render);
       if (job !== null) job.aside(whole);
       else whole();
     };

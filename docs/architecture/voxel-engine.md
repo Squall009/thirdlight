@@ -1267,7 +1267,7 @@ keeps. Effects a script plays by id are named by no scene: once the scenes are r
 makes one play of each ahead, one every `EFFECT_PREPARE_GAP_MS` (`adapter-effects.ts`; not one that fills a batch by
 itself). A build whose material changed while it ran (a texture landed between its steps) is its own object's alone,
 never shared under the key it began with (`node-builds.ts` `unshareStaleBuild`); a frame that throws puts the
-renderer's target and outputs back (`own-target-draw.ts` `putBackOnThrow`). `ctx.stats.prepared` counts what is built ahead of what was asked for; a game draws its own bar from it.
+renderer and the scene back as they were (`own-target-draw.ts` `putBackOnThrow`). `ctx.stats.prepared` counts what is built ahead of what was asked for; a game draws its own bar from it.
 Generated shader text is not stored between visits: measured on the floor GPU, three's set-up of the live nodes is two
 thirds of a build and cannot be skipped, and a fifth of the texts differ from one visit to the next. If the live scene camera still encounters a new colour pipeline, the same three.js cache builds it
 asynchronously, on the driver's threads: one made where it is asked for is compiled in the GPU process, and every

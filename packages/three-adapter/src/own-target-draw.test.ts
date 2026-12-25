@@ -106,6 +106,7 @@ describe('a draw into a target of its own', () => {
 
   it('puts the renderer back when a frame throws inside its scene pass, and leaves a frame that ends alone', () => {
     const scene = scenePass();
+    const drawn = new THREE.Scene();
     const { renderer, state } = recordingRenderer(null, null);
     const three = Object.assign(renderer, { toneMapping: THREE.ACESFilmicToneMapping as THREE.ToneMapping, outputColorSpace: THREE.SRGBColorSpace as string, contextNode: null as unknown });
     const pass = (): void => {
@@ -116,15 +117,43 @@ describe('a draw into a target of its own', () => {
       three.setMRT(scene.mrt);
     };
     expect(() =>
-      putBackOnThrow(three, () => {
+      putBackOnThrow(three, drawn, () => {
         pass();
         throw new Error('a draw failed');
       }),
     ).toThrow('a draw failed');
     expect(state).toEqual({ target: null, face: 0, level: 0, mrt: null });
     expect([three.toneMapping, three.outputColorSpace, three.contextNode]).toEqual([THREE.ACESFilmicToneMapping, THREE.SRGBColorSpace, null]);
-    putBackOnThrow(three, pass);
+    putBackOnThrow(three, drawn, pass);
     expect(state.target).toBe(scene.target);
+  });
+
+  it('puts the scene and the way it is drawn back when a frame throws inside a shadow pass, which draws everything black', () => {
+    const { renderer } = recordingRenderer(null, null);
+    const clear = { color: new THREE.Color('#204060'), alpha: 1 };
+    let way: unknown = null;
+    const three = Object.assign(renderer, {
+      getRenderObjectFunction: () => way,
+      setRenderObjectFunction: (fn: unknown) => void (way = fn),
+      getClearColor: (into: THREE.Color) => into.copy(clear.color),
+      getClearAlpha: () => clear.alpha,
+      setClearColor: (color: THREE.Color, alpha: number) => void ((clear.color = color.clone()), (clear.alpha = alpha)),
+    });
+    const drawn = new THREE.Scene();
+    drawn.name = 'the level';
+    const sky = (drawn.background = new THREE.Color('#88aaff'));
+    expect(() =>
+      putBackOnThrow(three, drawn, () => {
+        three.setRenderObjectFunction('as shadows');
+        three.setClearColor(new THREE.Color(0), 0);
+        drawn.name = 'Shadow Map';
+        drawn.background = null;
+        drawn.overrideMaterial = new THREE.MeshBasicMaterial();
+        throw new Error('a caster failed');
+      }),
+    ).toThrow('a caster failed');
+    expect([drawn.name, drawn.background, drawn.overrideMaterial, way]).toEqual(['the level', sky, null, null]);
+    expect([clear.color.getHexString(), clear.alpha]).toEqual(['204060', 1]);
   });
 
   it("bakes a sky's PMREM with no outputs while the scene pass holds its two: three's cube camera keeps whatever is set", () => {

@@ -14,6 +14,7 @@
  * awaited after this returns.
  */
 import type * as THREE from 'three/webgpu';
+import { Color } from 'three';
 
 /** What the helper reads and sets on the renderer (three's WebGPURenderer; tests give a recording stand-in). */
 export interface OwnTargetRenderer {
@@ -55,25 +56,44 @@ interface FrameRenderer extends OwnTargetRenderer {
   toneMapping?: unknown;
   outputColorSpace?: unknown;
   contextNode?: unknown;
+  /** How a pass draws its objects (a shadow pass has its own way). */
+  getRenderObjectFunction?(): unknown;
+  setRenderObjectFunction?(fn: unknown): void;
+  getClearColor?(into: THREE.Color): THREE.Color;
+  getClearAlpha?(): number;
+  setClearColor?(color: THREE.Color, alpha: number): void;
 }
 
+/** What a shadow pass sets on the scene it draws: every object in its one black material, no background, its own name. */
+type FrameScene = Pick<THREE.Scene, 'name' | 'background' | 'overrideMaterial'> & { backgroundNode?: unknown };
+
+const clear0 = new Color();
+
 /**
- * Run a frame's `draw`; when it throws, the renderer is put back as it was before it. Three's passes put their target
- * back after their render and not when it throws: every later frame would draw its picture into the scene pass's
- * target, without tone mapping, and one bad draw would end the game's picture for good.
+ * Run a frame's `draw` of `scene`; when it throws, the renderer and the scene are put back as they were before it.
+ * Three's passes put back what they set after their render and not when it throws: every later frame would draw its
+ * picture into the scene pass's target, without tone mapping, or everything in a shadow pass's black, and one bad draw
+ * would end the game's picture for good.
  */
-export function putBackOnThrow<T>(renderer: FrameRenderer, draw: () => T): T {
+export function putBackOnThrow<T>(renderer: FrameRenderer, scene: FrameScene, draw: () => T): T {
   const target0 = renderer.getRenderTarget();
   const face0 = renderer.getActiveCubeFace?.() ?? 0;
   const level0 = renderer.getActiveMipmapLevel?.() ?? 0;
   const mrt0 = renderer.getMRT?.() ?? null;
+  const drawn0 = renderer.getRenderObjectFunction?.() ?? null;
+  renderer.getClearColor?.(clear0);
+  const alpha0 = renderer.getClearAlpha?.() ?? 1;
   const { toneMapping, outputColorSpace, contextNode } = renderer;
+  const { name, background, backgroundNode, overrideMaterial } = scene;
   try {
     return draw();
   } catch (e) {
     renderer.setRenderTarget(target0, face0, level0);
     renderer.setMRT?.(mrt0);
+    renderer.setRenderObjectFunction?.(drawn0);
+    renderer.setClearColor?.(clear0, alpha0);
     Object.assign(renderer, { toneMapping, outputColorSpace, contextNode });
+    Object.assign(scene, { name, background, overrideMaterial, ...(backgroundNode !== undefined ? { backgroundNode } : {}) });
     throw e;
   }
 }
