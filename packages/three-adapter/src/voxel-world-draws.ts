@@ -61,6 +61,12 @@
  * (`relief`: its steps, where it displaces now, its centre) sets the
  * world's fade, so the displacement ends before any section drawn plain.
  *
+ * A lost graphics device takes with it what the worlds keep only there (the
+ * shader grids, the far bricks, the light volume, the sun heights, the
+ * material pool). So every draw goes at the loss ({@link VoxelWorldDraws.lost})
+ * and once another device draws the worlds are asked for again
+ * ({@link VoxelWorldDraws.restored}); the simulation never notices.
+ *
  * While a world is drawn, an animation-frame loop retires replaced grid
  * textures and records frame times, so an edit's way to the screen can be
  * measured: from the edit (the simulation's swap less its edit-to-swap ms)
@@ -145,6 +151,8 @@ export interface VoxelWorldDrawsOptions {
    * blocks for this feed (every block known first), or none (0: nothing on the page reads the GPU walk).
    */
   walkFeed?(feed: number): void;
+  /** Every world's draws are to be sent again from the start ({@link VoxelWorldDraws.restored}); answered with {@link VoxelWorldDraws.anew} and the same number. */
+  again?(n: number): void;
   /** A batch was applied (a view drawing on demand draws a frame). */
   applied?(): void;
   /**
@@ -471,6 +479,8 @@ export class VoxelWorldDraws {
   private walkReaders = 0;
   private readonly walkFed = { now: 0, made: 0 };
   private storeRead: (() => void) | null = null;
+  /** The worlds lost with a graphics device: how often they were asked for again, and whether that answer is still to come. */
+  private readonly again = { asked: 0, owed: false };
 
   constructor(private readonly opts: VoxelWorldDrawsOptions) {
     const worlds = this.worlds;
@@ -646,7 +656,8 @@ export class VoxelWorldDraws {
    * made over the next frames and shown whole in one; later batches wait for it.
    */
   receive(b: ChunkDrawBatch): void {
-    if (this.disposed) return;
+    // Between a lost device and the worlds sent again a batch holds a change of draws no longer there.
+    if (this.disposed || this.again.owed) return;
     this.batches++;
     // The see-through subjects' rooms are taken at once: they draw nothing of their own.
     if (b.rooms !== undefined) this.opts.rooms?.answer(b.world, b.rooms);
@@ -654,6 +665,32 @@ export class VoxelWorldDraws {
     this.waiting.push({ b, at: wallClock(), stage: null, ms: 0 });
     this.pump();
     this.loop();
+  }
+
+  /**
+   * The graphics device was lost: every world's draws go, with all they kept on it alone, and what still comes is
+   * dropped until the worlds are sent again ({@link restored}).
+   */
+  lost(): void {
+    if (this.disposed) return;
+    this.again.asked++;
+    this.again.owed = true;
+    this.closeAll();
+    this.lights.lost();
+  }
+
+  /** Another device draws from now on: the worlds lost with the last one are asked for again, then the walk's blocks. */
+  restored(): void {
+    if (!this.again.owed || this.disposed) return;
+    this.opts.again?.(this.again.asked);
+    if (this.walkReaders === 0) return;
+    this.walkFed.now = ++this.walkFed.made;
+    this.opts.walkFeed?.(this.walkFed.now);
+  }
+
+  /** The batches from here on hold the worlds from the start: the answer to asking `n` (of an older one, the device lost again since, nothing is taken). */
+  anew(n: number): void {
+    if (n === this.again.asked) this.again.owed = false;
   }
 
   /**
@@ -1168,6 +1205,18 @@ export class VoxelWorldDraws {
     return best === null || this.fluidLooks === null ? null : { ...best, fluid: this.fluidLooks.fluidOf(best.material) };
   }
 
+  /** Every world's draws, what waits to be shown and the material pool go. */
+  private closeAll(): void {
+    for (const name of [...this.worlds.keys()]) this.close(name);
+    // Walks and sky heights of worlds whose draws never came (a batch's blocks arrive before its first draw).
+    for (const g of this.walks.values()) g.dispose();
+    this.walks.clear();
+    this.skies.clear();
+    for (const q of this.waiting) q.stage?.discard();
+    this.waiting.length = 0;
+    this.looks.dispose();
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -1178,14 +1227,7 @@ export class VoxelWorldDraws {
     if (this.raf !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.raf);
     this.kitLoaded?.();
     this.kitLoaded = null;
-    for (const name of [...this.worlds.keys()]) this.close(name);
-    // Walks and sky heights of worlds whose draws never came (a batch's blocks arrive before its first draw).
-    for (const g of this.walks.values()) g.dispose();
-    this.walks.clear();
-    this.skies.clear();
-    for (const q of this.waiting) q.stage?.discard();
-    this.waiting.length = 0;
-    this.looks.dispose();
+    this.closeAll();
     this.fluidLooks?.dispose();
     this.fluidLooks = null;
   }

@@ -44,7 +44,7 @@ import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './
 import { voxelMeter } from './voxel-meter';
 import { withNearLight } from './frame-stats';
 import { startAudioUnlock, type AudioUnlockTarget, type AutoplayPolicy } from './audio-unlock';
-import type { EffectDefLike, EnvironmentLike, FrameDrawnInfo, TextureStreamer, LightingBakeLike, MaterialDefLike, MaterialFunctionLike, SceneAdapter, SceneAdapterModels, SceneAdapterOptions, WindLike } from '@thirdlight/three-adapter';
+import type { EffectDefLike, EnvironmentLike, FrameDrawnInfo, RendererInfo, TextureStreamer, LightingBakeLike, MaterialDefLike, MaterialFunctionLike, SceneAdapter, SceneAdapterModels, SceneAdapterOptions, WindLike } from '@thirdlight/three-adapter';
 import {
   modesForRuntime,
   audioDurationsFromAssetRows,
@@ -127,9 +127,11 @@ import {
   type StartTimings,
   type VerifiedAssetReader,
 } from './index';
+import type { HostDom } from './dom';
 import { pageAudio } from './page-audio';
 import { mipPartsOf, modelBricksOf } from './asset-reader';
 import { composeOverlay } from './overlay-capture';
+import { createRunNotice, type RunNotice } from './run-notice';
 import { statsOverlayModeOf } from './stats-overlay';
 import { pageProfile } from './page-profile';
 import { PageSplineBlobs } from './spline-blobs';
@@ -277,6 +279,8 @@ export interface GamePageOptions {
   readonly waitForModels?: boolean;
   /** A background model settle failed (the game plays on without the failed model). */
   readonly onModelsFailed?: (code: string) => void;
+  /** Starts the game anew once its run ended on an error or its picture is gone (the player's notice has a button for it); absent in Play, where the editor starts it. */
+  readonly restart?: () => void;
   /** Truthful load progress. */
   readonly onProgress?: (phase: string, loadedBytes: number, totalBytes: number) => void;
   /** A problem the game reports for its author, once per kind (Play: a Problems line; the export has no one to tell). */
@@ -978,6 +982,8 @@ export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, 
   let walkFeed: (feed: number) => void = () => undefined;
   // Its first picture too: the voxel workers leave the page more threads until then.
   let presented: () => void = () => undefined;
+  // The worlds asked for again once another graphics device draws in place of a lost one.
+  let again: (n: number) => void = () => undefined;
   // Where the see-through subjects stand goes there too: the worlds answer the rooms they are in.
   let focus: (n: number, cells: readonly number[]) => void = () => undefined;
   const rooms = new VoxelFocusRooms((n, cells) => focus(n, cells));
@@ -1035,6 +1041,7 @@ export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, 
       fineOff();
     },
     walkFeed: (feed) => walkFeed(feed),
+    again: (n) => again(n),
     rooms,
     // The liquid draws with the scene's material library (its clock, the waves' wind, the tier's terms, graphs).
     fluid: () => adapter()?.materialLibrary?.()?.fluid ?? null,
@@ -1074,6 +1081,11 @@ export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, 
       presented = () => undefined;
       first();
     },
+    /** The page's renderer changed: the worlds' draws go with a lost graphics device and are sent again for the next. */
+    renderer(state: RendererInfo['state']): void {
+      if (state === 'ready') draws.restored();
+      else if (state !== 'initialising') draws.lost();
+    },
     /** Batches waiting for the scene adapter (a check reads it). */
     waitingForAdapter: (): number => early.length,
     /** The rooms the see-through subjects stand in (the adapter's see-through reads them). */
@@ -1094,12 +1106,14 @@ export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, 
       walkFeed = (feed) => h.post({ t: 'voxels.walk', feed });
       presented = () => h.post({ t: 'voxels.presented' });
       focus = (n, cells) => h.post({ t: 'voxels.focus', n, cells });
+      again = (n) => h.post({ t: 'voxels.again', n });
       return {
         ...h,
         listen: (onMessage) =>
           h.listen((m) => {
             const t = typeof m === 'object' && m !== null ? (m as { t?: unknown }).t : undefined;
             if (t === 'voxels') receive((m as { batch: Parameters<VoxelWorldDraws['receive']>[0] }).batch);
+            else if (t === 'voxels.again') draws.anew((m as { n: number }).n);
             else if (t === 'voxels.streams') voxels.streams?.((m as { worlds: readonly string[] }).worlds);
             else onMessage(m);
           }),
@@ -1115,6 +1129,7 @@ export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, 
       voxelWorkersArriving(true);
       presented = () => voxelWorkersArriving(false);
       focus = (n, cells) => p.setFocus(n, cells);
+      again = (n) => (draws.anew(n), p.again());
       follow = (c) => p.changed(c);
       return p.ports;
     },
@@ -1148,6 +1163,19 @@ function timedScenePreloader(read: Parameters<typeof createScenePreloader>[0]['r
 function pageModelLoader(o: GamePageOptions): { readonly files: ModelFileReader; loader(): GlbLoaderPort } {
   const files = createModelFileReader(o.meshWorkerUrl !== undefined ? () => createBrowserMeshWorker(o.meshWorkerUrl!, 'thirdlight-models') : undefined, o.filesRoot);
   return { files, loader: () => createGltfLoaderPort({ decoderBase: o.decoderBase, files }) };
+}
+
+/** The player's notice over this page's game (`host`: none until it is made). */
+function pageNotice(o: GamePageOptions, host: { readonly current: GameHost | null }, releases: (() => void)[]): RunNotice {
+  const failure = (): string | null => {
+    if (host.current?.playState?.() !== 'failed') return null;
+    const r = host.current.observe();
+    const e = r.ok ? r.observation.error : undefined;
+    return e !== undefined ? `${e.code}: ${e.message}` : '';
+  };
+  const notice = createRunNotice({ dom: document as unknown as HostDom, container: o.container, failure, ...(o.restart !== undefined ? { restart: o.restart } : {}) });
+  releases.push(() => notice.dispose());
+  return notice;
 }
 
 export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle> {
@@ -1340,6 +1368,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     const relayEdges = new RelayUiEdges();
     const relayActs: RelayPageAct[] = [];
     const hostRef: { current: GameHost | null } = { current: null };
+    const notice = pageNotice(o, hostRef, releases);
     const accessRef: { current: SimAccess | null } = { current: null };
     const input: GameHostConfig['input'] = relay === null ? browserInput : relayedInput(relay, browserInput, { acts: relayActs, edges: relayEdges, host: hostRef, access: accessRef, problem: o.onProblem, configured: (c) => (inputConfigNow = c) });
     // The project's sound voice count (absent: 8).
@@ -1378,7 +1407,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           resources,
           // The page's ?renderer= flag, else the project's render_backend setting.
           // GPU timestamps for the perf harness, the stats overlay and dynamic resolution (a project's, or a player's field that may turn it on).
-          renderer: { ...resolveRendererPreference({ url: pageSearch(), setting: settings.render_backend }), depthBuffer: depthBufferOf(settings), trackTimestamp: o.measureGpu === true || statsOverlayModeOf(settings) !== 'off' || renderSettings.dynamicResolution || pinnedRender.dynamicResolution === true || qualityLevels.some((l) => l.dynamicResolution === true) || manifest.saveSchema?.settings?.some((f) => f.engine === 'dynamicResolution') === true },
+          renderer: { ...resolveRendererPreference({ url: pageSearch(), setting: settings.render_backend }), onChange: (info) => (notice.renderer(info), voxels?.renderer(info.state)), depthBuffer: depthBufferOf(settings), trackTimestamp: o.measureGpu === true || statsOverlayModeOf(settings) !== 'off' || renderSettings.dynamicResolution || pinnedRender.dynamicResolution === true || qualityLevels.some((l) => l.dynamicResolution === true) || manifest.saveSchema?.settings?.some((f) => f.engine === 'dynamicResolution') === true },
           // The project's AO kind, render scale and dynamic resolution (the quality level's, then a player's settings
           // fields apply over them), the page's ?ao=, ?renderScale=, ?dynamicResolution= (over all of them),
           // ?upscale=bilinear and ?slowFrames= diagnostics, and the frame budget from the pacing (the cap the frames
@@ -1413,7 +1442,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           // and a script that turns it on anyway rebuilds every program then (reported).
           seeThrough: ((on, cut, st) => ({ settings: st, prebuild: st.enabled, ...(on !== null ? { pinned: on } : {}), ...(cut !== null ? { pinnedCut: cut } : {}), ...(voxels !== null ? { rooms: voxels.rooms } : {}), ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}) }))(seeThroughFromUrl(pageSearch()), seeThroughCutFromUrl(pageSearch()), seeThroughSettingsOfProject(settings)), ...(voxels !== null ? { voxelLevels: drawnLevelsOf(voxels.draws, pageCoverTints(manifest, assetReader, content.catalog)) } : {}),
           // The first frame, slow frames and scene attaches for the start timings; the first ends the voxel workers' wait.
-          onFrameDrawn: (f: FrameDrawnInfo) => (voxels?.presented(), timings?.frame(f)),
+          onFrameDrawn: (f: FrameDrawnInfo) => (notice.drawn(), voxels?.presented(), timings?.frame(f)),
           // A model's extracted images draw from their texture assets, streamed like a material's.
           ...(models !== null ? { models: { ...models, loadTexture: pageTextures }, modelsLoader: loader() } : {}),
           ...materialsOptionOf(manifest, environment, catalog0 !== null ? { start: firstStart ?? null, look: (sceneId) => sceneLooks.get(sceneId) ?? null } : null, pageTextures, textureStreamer, pageAssetBytes(assetReader, content.catalog), o.onProblem),
@@ -1462,7 +1491,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       // The project UI documents and themes (the host draws them).
       ...(uiDocs !== undefined && uiDocs.length > 0 ? { ui: { documents: uiDocs, ...(manifest.uiThemes !== undefined ? { themes: manifest.uiThemes } : {}) } } : {}),
     };
-    const host = createGameHost(config);
+    const host = (hostRef.current = createGameHost(config));
     // Sound starts at the game's start where the browser allows it (the editor's Play click), else on the player's
     // first click, tap or key that it accepts.
     const autoplay = (globalThis.navigator as { getAutoplayPolicy?: (kind: 'audiocontext') => AutoplayPolicy } | undefined)?.getAutoplayPolicy;
@@ -1545,7 +1574,6 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     let access: SimAccess | null = null;
     if (relay !== null) {
       access = remote !== null ? remote.access : createLocalSimAccess({ runtime: host.runtime, relay, ...(physics !== undefined ? { physics: physics as never } : {}), stepHz });
-      hostRef.current = host;
       accessRef.current = access;
       access.relayPadStyle(relay.padStyle);
       // The input exercise's page side: the UI hit targets and where its UI edges and clicks go.

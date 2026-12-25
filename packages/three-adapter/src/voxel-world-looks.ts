@@ -284,7 +284,7 @@ export class WorldLooks {
     surface.setTextures(arrays === null || Object.keys(arrays).length === 0 ? null : arrays, (m) => p?.values(m) ?? null, materials);
   }
 
-  /** The page's draws went: the pool's arrays are released. */
+  /** The page's draws went: the pool's arrays are released (a frame after it makes a new pool). */
   dispose(): void {
     this.switch.dispose();
   }

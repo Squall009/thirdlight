@@ -172,6 +172,16 @@ export class VoxelWorldLights {
     this.sun?.field.far.removePrefixed(`${name}|`);
   }
 
+  /**
+   * The graphics device was lost: the sun heights and the volume, kept on it alone, go. The next world named or drawn
+   * makes both again; the volume's light keeps its seat in the scene.
+   */
+  lost(): void {
+    this.sun?.dispose();
+    this.sun = null;
+    this.dropVolume();
+  }
+
   /** The volume is no longer the store: it goes, and its light with it. */
   unseat(): void {
     this.dropVolume();

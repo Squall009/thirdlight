@@ -9,7 +9,9 @@
  * is touched. The texture itself is allocated on the GPU only (no CPU copy
  * of it); when it has to grow, the old one is copied into the new one on the
  * GPU. The table and the index are small (16 bytes a texel; a few per tile)
- * and are rebuilt whole when the set changes.
+ * and are rebuilt whole when the set changes. Another renderer (the graphics
+ * device was lost) has none of it: the texture starts again and every tile
+ * is uploaded once more.
  */
 import * as THREE from 'three/webgpu';
 import type { ProbeGridRecord } from '@thirdlight/project-model';
@@ -123,6 +125,8 @@ export class ProbeTileStore {
   private readonly resident = new Map<string, ResidentProbeTile>();
   private freeRows: number[] = [];
   private rows = 0;
+  /** The renderer the tiles were uploaded with (null: none yet). */
+  private by: ProbeUploadRenderer | null = null;
   /** Textures replaced, disposed once no frame can still bind them. */
   private retired: { texture: THREE.Texture; frames: number }[] = [];
 
@@ -141,7 +145,7 @@ export class ProbeTileStore {
    * tile not in `keep` (tiles still wanted stay while their replacement
    * loads). Uploads only what arrived. `shape`: the widest and deepest tile
    * that may come (the followed scenes' tiles), so a later one does not start
-   * the texture again.
+   * the texture again; another renderer than the last one does.
    */
   sync(ready: readonly ProbeTileForGpu[], keep: ReadonlySet<string>, renderer: ProbeUploadRenderer, budget: number, shape?: { columnWidth: number; depth: number }, maxEdge = PROBE_PACK_MAX_EDGE): ProbeSyncResult {
     let changed = false;
@@ -159,13 +163,14 @@ export class ProbeTileStore {
       columnWidth = Math.max(columnWidth, t.packed.nx);
       depth = Math.max(depth, t.packed.depth);
     }
-    if (this.layout === null || columnWidth > this.layout.columnWidth || depth > this.layout.depth) {
+    if (this.layout === null || columnWidth > this.layout.columnWidth || depth > this.layout.depth || renderer !== this.by) {
       this.layout = new ProbeAtlasLayout(columnWidth, depth, maxEdge);
       this.retire(this.atlas);
       this.atlas = placeholderAtlas();
       this.revision++;
       for (const t of this.resident.values()) this.freeRows.push(t.row);
       this.resident.clear();
+      this.by = renderer;
       changed = true;
     }
     const layout = this.layout;

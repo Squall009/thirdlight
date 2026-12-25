@@ -469,6 +469,12 @@ describe('fine far bricks: the far field', () => {
     const edited = gatherFarCells(grid, host(store).cells, [target.nx, target.ny, target.nz], 1, true);
     expect(sameBytes(unpackFarFine(sent!.fine!).density.buffer, edited.density.buffer)).toBe(true);
     for (const a of again) expect(isFarFine(a), mipNodeKey(a)).toBe(true);
+    // The page lost every node with its graphics device: each one drawn is sent again, the same nodes as before.
+    const held = [...shown.keys()].sort();
+    shown.clear();
+    far.again();
+    await far.settle();
+    expect([...shown.keys()].sort()).toEqual(held);
     // Off: the fine nodes close back into the kept level 2.
     far.setView({ fine: false });
     await far.settle();

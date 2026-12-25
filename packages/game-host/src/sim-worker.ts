@@ -456,6 +456,10 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
       case 'voxels.focus':
         voxels?.setFocus(m.n, m.cells);
         return;
+      case 'voxels.again':
+        post({ t: 'voxels.again', n: m.n });
+        voxels?.again();
+        return;
       case 'voxels.changed':
         voxels?.changed(m.change);
         return;

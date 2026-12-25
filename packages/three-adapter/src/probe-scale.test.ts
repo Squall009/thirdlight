@@ -7,7 +7,7 @@
 import { createResourceManager } from '@thirdlight/runtime';
 import { placeProbeGrids, type ProbeGridRecord } from '@thirdlight/project-model';
 import * as THREE from 'three/webgpu';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { encodePng16, packProbeTexels } from './probe-artifact';
 import { ProbeTileStore, type ProbeTileForGpu, type ProbeUploadRenderer } from './probe-atlas';
@@ -178,6 +178,41 @@ describe('probe tile store', () => {
       store.dispose();
     });
   }
+
+  it('another renderer (the graphics device was lost) gets every tile once more, at the next frame', async () => {
+    const [grid] = worldTiles(16, 10);
+    const n = grid!.resolution[0] * grid!.resolution[1] * grid!.resolution[2];
+    const packed = packProbeTexels(new Float32Array(n * 27).fill(0.2), new Float32Array(n).fill(1));
+    const file = await encodePng16(packed.width, packed.height, packed.samples);
+    const host = createProbeLightingHost(new THREE.Scene(), createResourceManager({ schedule: (f) => queueMicrotask(f) }), async () => file);
+    host.setBakes({ world: { probes: { grids: [grid!], createdAt: '2026-10-07T00:00:00.000Z' } } });
+    host.follow(['world']);
+    const camera = new THREE.Object3D();
+    const first = recordingRenderer(false);
+    host.beforeFrame(first, camera);
+    await vi.waitFor(() => expect(host.observe()!.loaded).toBe(1));
+    host.beforeFrame(first, camera);
+    host.beforeFrame(first, camera);
+    expect(first.writes).toHaveLength(1);
+    // Nothing moved and no tile arrived: the renderer alone is another.
+    const second = recordingRenderer(false);
+    const revision = host.light()!.store.revision;
+    host.beforeFrame(second, camera);
+    host.beforeFrame(second, camera);
+    expect(second.writes).toEqual(first.writes);
+    expect(host.light()!.store.revision).toBeGreaterThan(revision);
+    expect(host.observe()).toMatchObject({ sampled: 1, unplaced: 0 });
+    // A live probe tile changing on yet another renderer is there with its new probes.
+    const store = new ProbeTileStore();
+    const live = tileFor('live', grid!);
+    store.sync([live], new Set(['live']), first, Infinity);
+    const third = recordingRenderer(false);
+    store.sync([live], new Set(['live']), third, Infinity);
+    expect(third.writes).toHaveLength(1);
+    expect(store.count).toBe(1);
+    store.dispose();
+    host.dispose();
+  });
 });
 
 describe('a 2 km world of probe tiles (synthetic)', () => {

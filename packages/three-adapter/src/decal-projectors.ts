@@ -639,10 +639,10 @@ export function createDecalProjectors(o: {
         }
         if (e.material !== null) materialsNow.add(e.material);
       }
-      // The few materials in use, not each decal: their images arrive or change.
+      // The few materials in use, not each decal: their images arrive or change, or this view's pages went with a lost device.
       let sources = '';
       for (const m of materialsNow) sources += sourceKey(decalSourceOf(m));
-      if (sources !== sourcesSeen) {
+      if (sources !== sourcesSeen || view?.drawnOn(renderer) === false) {
         sourcesSeen = sources;
         dirty = true;
       }

@@ -256,6 +256,8 @@ export function createProbeLightingHost(scene: THREE.Scene, resources: ResourceM
   let shape = { columnWidth: 1, depth: 1, step: 1, hysteresis: 0 };
   let beyond = 0;
   let tilesChanged = true;
+  /** The renderer of the last frame: another one (the graphics device was lost) has no tile yet. */
+  let drawnBy: ProbeUploadRenderer | null = null;
   let uploads = 0;
   let uploadedBytes = 0;
   let markedResident = false;
@@ -376,8 +378,9 @@ export function createProbeLightingHost(scene: THREE.Scene, resources: ResourceM
         if (beyond > 0) tell('probe_budget', `${beyond} of ${entries.length} probe tiles do not fit the probe memory budget (${Math.round(budget / 1048576)} MB): the ones farthest from the camera get the flat ambient light until the camera comes near`);
         tilesChanged = true;
       }
-      if (!tilesChanged) return;
+      if (!tilesChanged && renderer === drawnBy) return;
       tilesChanged = false;
+      drawnBy = renderer;
       try {
         const r = light.store.sync(set.tiles(), set.wanted(), renderer, budget * PROBE_ATLAS_SLACK, shape);
         uploads += r.uploaded;

@@ -262,7 +262,27 @@ export function releaseMrtContexts(renderer: unknown, mrt: unknown): number {
 export function releaseStorage(renderer: unknown, buffers: readonly unknown[]): void {
   const map = (renderer as RendererInternals | null | undefined)?._attributes;
   if (map === null || map === undefined || typeof map.delete !== 'function') return;
-  for (const b of buffers) if (b !== null && b !== undefined) map.delete(b);
+  for (const b of buffers) {
+    if (b === null || b === undefined) continue;
+    try {
+      map.delete(b);
+    } catch {
+      // A lost device refused to make it: three booked it all the same and throws for what the record lacks. Nothing
+      // of it is on the GPU, and what is released with it goes on.
+    }
+  }
+}
+
+/**
+ * Frees a read-back buffer. A renderer disposed first (its device was lost, or Play stopped while a read was in
+ * flight) freed it already and reset its memory book: three's dispose then throws for a buffer it no longer lists.
+ */
+export function releaseReadback(buffer: { dispose(): void }): void {
+  try {
+    buffer.dispose();
+  } catch {
+    // Nothing is left to free.
+  }
 }
 
 /** three's bindings component, as `installBindingRelease` reads it (r187; guarded). */

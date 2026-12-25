@@ -106,6 +106,11 @@ first. The on-screen keyboard is Steam's.
   export and in Play, `ctx.app.canQuit` is `false`, `ctx.app.quit()` returns
   `{ ok: false, code: 'cannot_quit' }`, and the `quit` UI action logs one
   line and counts `app.quitRefused` without closing the page.
+- **A game that dies**: when the page's process ends (a crash, or no memory
+  left) the program starts the game again, once, from its start with its
+  saves. When it dies again within a minute the program says so in a message
+  and quits. A graphics process that ends takes only the picture, which comes
+  back: [when the game cannot go on](../features/play-tools.md#when-the-game-cannot-go-on).
 - **Saves** live in a folder per game, the same for every revision of it:
   `%APPDATA%\Thirdlight\<project id>` on Windows and
   `~/.config/Thirdlight/<project id>` on Linux and the Deck. Deleting it

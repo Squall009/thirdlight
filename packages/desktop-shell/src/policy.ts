@@ -66,6 +66,22 @@ export function denyRequest(url: string): boolean {
 /** A new window: always refused. */
 export const WINDOW_OPEN_ANSWER = Object.freeze({ action: 'deny' as const });
 
+/** A page that dies again this soon after it was started again (ms) would only go on dying. */
+export const PAGE_DIES_AGAIN_MS = 60_000;
+
+/**
+ * What the shell does when the page's process is gone: start the page again, once; with a second death
+ * {@link PAGE_DIES_AGAIN_MS} or less after that (`sinceRestart`, null: it was not started again yet), say so and quit.
+ * The window would otherwise stay up with nothing in it. A process that ended by itself needs nothing.
+ */
+export function pageGoneAction(reason: string, sinceRestart: number | null): 'none' | 'restart' | 'quit' {
+  if (reason === 'clean-exit') return 'none';
+  return sinceRestart !== null && sinceRestart <= PAGE_DIES_AGAIN_MS ? 'quit' : 'restart';
+}
+
+/** What the player is told before the shell quits over a page that will not stay up. */
+export const PAGE_GONE_MESSAGE = 'The game stopped twice in a row and could not go on. Please start it again.';
+
 /** A key the shell acts on before the page sees it, or null (the page gets it; Esc always does). */
 export function shellKeyAction(input: { type: string; key: string; alt: boolean; control: boolean; meta: boolean; shift: boolean }, debug: boolean): 'toggle-fullscreen' | 'devtools' | null {
   if (input.type !== 'keyDown') return null;

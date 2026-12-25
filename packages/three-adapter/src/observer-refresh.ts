@@ -16,7 +16,7 @@
  * which stops at an inner full refresh, asks last.
  */
 import type * as THREE from 'three';
-import { NodeMaterial, type NodeBuilder } from 'three/webgpu';
+import { NodeMaterial, NodeMaterialObserver, type NodeBuilder } from 'three/webgpu';
 import { cameraRelativeModelView } from './camera-relative';
 import { readsByInputs } from './node-inputs';
 
@@ -59,6 +59,33 @@ let hooked: boolean | null = null;
 export function addRefreshRule(feature: (typeof RULE_ORDER)[number], rule: RefreshRule): boolean {
   rules[RULE_ORDER.indexOf(feature)] = rule;
   return hookObserver();
+}
+
+/** What three's compare reads of a draw's lights: those with a map or a shadow, noted when it first saw the draw, and those now. */
+interface LightsCompare {
+  getRenderObjectData(renderObject: object): { lights?: object[] };
+  equals(renderObject: object, lights: readonly object[], renderId: number): boolean;
+}
+
+let lightsCounted = false;
+
+/**
+ * Teach three's compare a draw whose lights are no longer as many as when it first saw it (idempotent): it is
+ * refreshed, and its lights noted anew. three makes a draw anew when its lights change, except in a shadow pass, whose
+ * draws are not keyed by them: there a light more (a lamp with a shadow lit while the game runs) had the compare read
+ * past the end of what it noted and throw, and with it every frame from then on.
+ */
+export function installLightsCompare(): void {
+  if (lightsCounted) return;
+  lightsCounted = true;
+  const proto = NodeMaterialObserver.prototype as unknown as LightsCompare;
+  const equals = proto.equals;
+  proto.equals = function equalsWithLights(this: LightsCompare, renderObject, lights, renderId) {
+    const noted = this.getRenderObjectData(renderObject);
+    if (noted.lights === undefined || noted.lights.length === lights.length) return equals.call(this, renderObject, lights, renderId);
+    noted.lights = lights.map((l) => ({ ...l }));
+    return false;
+  };
 }
 
 function isPlainShadowMaterial(material: THREE.Material, builder: NodeBuilder): boolean {

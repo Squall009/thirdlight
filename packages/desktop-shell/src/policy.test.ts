@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { machineMemoryFromQuery } from '@thirdlight/shared';
-import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_SCHEME_PRIVILEGES, GAME_URL, gameUrlFor, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
+import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_SCHEME_PRIVILEGES, GAME_URL, gameUrlFor, PAGE_DIES_AGAIN_MS, pageGoneAction, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
 
 const key = (k: string, mods: Partial<{ alt: boolean; control: boolean; meta: boolean; shift: boolean }> = {}, type = 'keyDown') => ({ type, key: k, alt: false, control: false, meta: false, shift: false, ...mods });
 
@@ -41,6 +41,18 @@ describe('policy: what the desktop window lets through', () => {
     expect(shellKeyAction(key('F12'), false)).toBeNull();
     expect(shellKeyAction(key('F12'), true)).toBe('devtools');
     expect(shellKeyAction(key('Escape'), true)).toBeNull();
+  });
+
+  it('starts a page whose process died again, and quits when it dies again soon after', () => {
+    for (const reason of ['crashed', 'oom', 'killed', 'abnormal-exit', 'launch-failed']) {
+      expect(pageGoneAction(reason, null)).toBe('restart');
+      expect(pageGoneAction(reason, 200)).toBe('quit');
+      expect(pageGoneAction(reason, PAGE_DIES_AGAIN_MS)).toBe('quit');
+      // It ran well in between: that is another crash, not the same one going on.
+      expect(pageGoneAction(reason, PAGE_DIES_AGAIN_MS + 1)).toBe('restart');
+    }
+    expect(pageGoneAction('clean-exit', null)).toBe('none');
+    expect(pageGoneAction('clean-exit', 200)).toBe('none');
   });
 });
 

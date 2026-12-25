@@ -143,6 +143,7 @@ async function main(): Promise<void> {
       // A running game's problems go to the console (an export has no Problems list): each different script
       // error once per run (copies on many objects are one), as an error; the rest (a deprecated call, a busy voice) warnings.
       onProblem: (code, message) => (code.startsWith(SCRIPT_ERROR_PROBLEM) ? console.error : console.warn)(`[thirdlight] ${message}`),
+      restart: () => location.reload(),
       onModelsFailed: (code) => hud(`export error: the model prepare hard-failed (${code}); the game continues without the failed model`, true),
     });
     timings.end('ready');

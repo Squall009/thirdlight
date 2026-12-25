@@ -34,17 +34,21 @@ describe('a storage buffer that grows by a copy on the GPU', () => {
   let renderer: WebGPURenderer;
   /** Bytes sent from the page: whole buffers made filled, and writes. */
   let sent: number;
+  /** The device is lost: it makes no buffer any more. */
+  let lost: boolean;
   let attributes: { update(a: object, type: number): void; get(a: object): object };
   const bufferOf = (a: StorageBufferAttribute): FakeBuffer => (renderer as unknown as { backend: { get(a: object): { buffer: FakeBuffer } } }).backend.get(a).buffer;
   const words = (a: StorageBufferAttribute): number[] => [...new Uint32Array(bufferOf(a).bytes.buffer)];
 
   beforeEach(async () => {
     sent = 0;
+    lost = false;
     (globalThis as { GPUBufferUsage?: unknown }).GPUBufferUsage ??= { STORAGE: 128, VERTEX: 32, COPY_SRC: 4, COPY_DST: 8 };
     const canvas = { width: 1, height: 1, style: {}, getContext: () => null, addEventListener() {}, removeEventListener() {} };
     renderer = new WebGPURenderer({ canvas: canvas as unknown as HTMLCanvasElement });
     const device = {
       createBuffer: (d: { size: number; usage: number; mappedAtCreation?: boolean }) => {
+        if (lost) throw new Error('the device is lost');
         if (d.mappedAtCreation === true) sent += d.size;
         return new FakeBuffer(d);
       },
@@ -117,6 +121,17 @@ describe('a storage buffer that grows by a copy on the GPU', () => {
     // Once: the draws after it find nothing to send.
     attributes.update(lists, STORAGE);
     expect(sent).toBe(4);
+  });
+
+  it('frees the buffers beside one a lost device never made', () => {
+    const [first, never, last] = [pool([1]), pool([2]), pool([3])];
+    attributes.update(first, STORAGE);
+    attributes.update(last, STORAGE);
+    lost = true;
+    expect(() => attributes.update(never, STORAGE)).toThrow('lost');
+    const made = [bufferOf(first), bufferOf(last)];
+    releaseStorage(renderer, [first, never, last]);
+    expect(made.map((b) => b.destroyed)).toEqual([true, true]);
   });
 
   it('leaves it to three where there is nothing to copy or all of it waits to be sent', () => {

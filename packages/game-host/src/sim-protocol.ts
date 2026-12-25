@@ -207,6 +207,8 @@ export type MainToWorker =
   | { readonly t: 'voxels.presented' }
   /** Where the page's see-through subjects stand (world cells, x y z each; its number), for the rooms they are in (VoxelPresentation.setFocus). */
   | { readonly t: 'voxels.focus'; readonly n: number; readonly cells: readonly number[] }
+  /** The page's graphics device was lost and another draws now: every voxel world's draws are sent again (VoxelPresentation.again), after an answer with the same number `n`. */
+  | { readonly t: 'voxels.again'; readonly n: number }
   /** A voxel world changed while the play runs (the editor's feed): the world's connections read what it names (VoxelPresentation.changed). */
   | { readonly t: 'voxels.changed'; readonly change: import('./voxel-play').PlayVoxelChange }
   /** The page was hidden or shown (`now`: the page's clock, seconds): hidden, the worker drives its own frames at the hidden rate. */
@@ -347,6 +349,8 @@ export type WorkerToMain =
   | { readonly t: 'log'; readonly level: 'info' | 'warn' | 'error'; readonly message: string }
   /** A voxel world's chunk draws of one streamer task (its buffers transferred): the page replaces them at once. */
   | { readonly t: 'voxels'; readonly batch: import('@thirdlight/voxel').ChunkDrawBatch }
+  /** The page's asking `n` is answered: the batches from here on hold every voxel world's draws from the start. */
+  | { readonly t: 'voxels.again'; readonly n: number }
   /** The voxel worlds the simulation's ports stream now (opened or opening): the only ones whose changes are sent. */
   | { readonly t: 'voxels.streams'; readonly worlds: readonly string[] }
   | { readonly t: 'disposed' };

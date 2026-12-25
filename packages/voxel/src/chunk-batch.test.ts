@@ -11,6 +11,7 @@ import { ALL_DERIVED_PARTS } from './record';
 import type { StreamEvent } from './voxel-streamer';
 import type { FarEvent } from './far-field';
 import { packSeeThroughFocus } from './see-through-cells';
+import type { GridPlaceWire } from './grid-place';
 
 function feed(): { feed: ChunkDrawFeed; emit(e: StreamEvent): void; parts: Map<string, number>; joins: Map<string, JoinedDraw | null> } {
   const grid = chunkGrid(32);
@@ -242,5 +243,107 @@ describe('ChunkDrawBatcher', () => {
     b.setShut([]);
     flush();
     expect(sent.length).toBe(2);
+  });
+});
+
+describe('a page that lost its graphics device', () => {
+  /** A world with mip levels, a far field and sky heights, its batches flushed by hand. */
+  function world(place?: GridPlaceWire): { f: ReturnType<typeof feed>; b: ChunkDrawBatcher; sent: ChunkDrawBatch[]; flush(): void; waiting(): boolean; drawn: Set<string>; log: string[] } {
+    const f = feed();
+    const drawn = new Set<string>();
+    const log: string[] = [];
+    const node = { ground: surface, base: surface, instances: { count: 0, data: new Uint32Array(0) }, shader: { palette: new Uint16Array([0]), bits: 0, data: new Uint32Array(0) } };
+    const seam = { pieces: [{ origin: [0, 0, 0], ground: surface, base: surface }] };
+    const levels = {
+      lod: {
+        drawn: {
+          drawn: (l: number, x: number, y: number, z: number) => drawn.has(`${l},${x},${y},${z}`),
+          nodes: () => [...drawn].map((k) => k.split(',').map(Number)).map(([level, nx, ny, nz]) => ({ level: level!, nx: nx!, ny: ny!, nz: nz! })),
+        },
+      },
+      derivedOf: () => node,
+      seams: { seamOf: () => seam },
+      gpuBytes: 0,
+    } as unknown as NonNullable<ChunkDrawFeed['mips']>;
+    const sent: ChunkDrawBatch[] = [];
+    let due: (() => void) | null = null;
+    const b = new ChunkDrawBatcher('w', { ...f.feed, mips: levels, far: { on: () => undefined, gpuBytes: 0, again: () => log.push('far') } }, 16, (x) => sent.push(x), {
+      schedule: (fn) => (due = fn),
+      sky: { onSky: () => undefined, takeSky: () => (log.splice(0).includes('sky') ? [{ cx: 1, cz: 2 }] : []), skyAgain: () => void log.push('sky') },
+      cover: { drawn: (cx, cy, cz) => void log.push(`+${cx},${cy},${cz}`), removed: (cx, cy, cz) => void log.push(`-${cx},${cy},${cz}`) },
+      ...(place !== undefined ? { place } : {}),
+    });
+    return {
+      f, b, sent, drawn, log,
+      waiting: () => due !== null,
+      flush: () => {
+        const fn = due;
+        due = null;
+        fn?.();
+      },
+    };
+  }
+  const show = (w: ReturnType<typeof world>, nodes: readonly (readonly [number, number, number, number])[]): void => {
+    for (const [level, nx, ny, nz] of nodes) {
+      w.drawn.add(`${level},${nx},${ny},${nz}`);
+      if (level === 0) w.f.joins.set(`${nx},${ny},${nz}`, draw);
+    }
+    w.f.emit({ type: 'levels', reason: 'swap', added: nodes.map(([level, nx, ny, nz]) => ({ level, nx, ny, nz })), removed: [] });
+  };
+  const keys = (list: readonly ChunkDrawBatch[]): string[] => list.flatMap((x) => x.chunks.map((c) => `${c.kind} ${c.level ?? 0},${c.cx},${c.cy},${c.cz}`)).sort();
+
+  it('is sent every draw again as it stands: chunks, nodes, seams, the ring, the shut doors, the sky, and the cover of the near field last', () => {
+    const place = { world: 'w', grid: 1, position: [0, 0, 0], yawRad: 0, box: { minX: 0, minY: 0, minZ: 0, maxX: 1, maxY: 1, maxZ: 1 } } as const;
+    const w = world(place);
+    show(w, [[0, 0, 0, 0], [0, 1, 0, 0], [1, 1, 0, 0]]);
+    w.f.emit({ type: 'seams', built: [{ level: 1, nx: 1, ny: 0, nz: 0, face: 3 }], removed: [] } as unknown as StreamEvent);
+    w.f.emit({ type: 'relief', n: 2, radius: 40, x: 1, y: 2, z: 3 } as unknown as StreamEvent);
+    w.b.setShut([{ id: 'door', cells: [1, 1, 0] }]);
+    w.flush();
+    const first = w.sent.splice(0);
+    expect(keys(first)).toEqual(['draw 0,0,0,0', 'draw 0,1,0,0', 'draw 1,1,0,0']);
+    w.b.drawn([0, 0, 0, 10, 1, 0, 0, 10], 0);
+    expect(w.b.pageDrew(0, 0, 0)).toBe(true);
+    w.log.length = 0;
+
+    w.b.again();
+    // Its ground cover is grown again with it, and nothing counts as drawn until the page says so again.
+    expect(w.log).toEqual(['-0,0,0', '-1,0,0', 'sky', 'far']);
+    while (w.waiting()) w.flush();
+    const again = w.sent.splice(0);
+    expect(keys(again)).toEqual(keys(first));
+    expect(again.flatMap((x) => x.seams ?? []).map((s) => [s.kind, s.level, s.nx, s.face])).toEqual([['draw', 1, 1, 3]]);
+    expect(again.flatMap((x) => (x.relief === undefined ? [] : [x.relief]))).toEqual([{ n: 2, radius: 40, focus: [1, 2, 3] }]);
+    expect(again.flatMap((x) => (x.shut === undefined ? [] : [x.shut]))).toEqual([[{ id: 'door', cells: [1, 1, 0] }]]);
+    expect(again.flatMap((x) => x.sky ?? [])).toEqual([{ cx: 1, cz: 2 }]);
+    expect(again.every((x) => x.place === place)).toBe(true);
+    const covers = again.map((x) => x.nearCover !== undefined);
+    expect(covers.indexOf(true)).toBe(covers.length - 1);
+    expect(w.b.pageDrew(0, 0, 0)).toBe(false);
+  });
+
+  it('is sent nothing twice and nothing gone meanwhile, and a second loss before the end begins again with all of it', () => {
+    const w = world();
+    show(w, [[0, 0, 0, 0], [0, 1, 0, 0], [0, 2, 0, 0], [1, 5, 0, 0]]);
+    w.flush();
+    w.b.drawn([0, 0, 0, 10, 1, 0, 0, 10, 2, 0, 0, 10], 0);
+    w.sent.length = 0;
+    w.b.again();
+    // Before its turn: one chunk changed (sent for that), one is no longer drawn, and the node went.
+    w.f.emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: true, reliefOnly: false, parts: ALL_DERIVED_PARTS });
+    for (const k of ['0,1,0,0', '1,5,0,0']) w.drawn.delete(k);
+    w.f.emit({ type: 'levels', reason: 'swap', added: [], removed: [{ level: 0, nx: 1, ny: 0, nz: 0 }, { level: 1, nx: 5, ny: 0, nz: 0 }] });
+    while (w.waiting()) w.flush();
+    // A whole draw of the changed one (the page holds none its shader data could go to), and no part left of the other.
+    expect(keys(w.sent.splice(0))).toEqual(['draw 0,0,0,0', 'draw 0,2,0,0']);
+    expect(w.f.parts.has(`1,0,0:${MESH_PART}`)).toBe(false);
+    // Lost again with nothing of the last asking sent yet.
+    w.b.again();
+    w.b.again();
+    while (w.waiting()) w.flush();
+    expect(keys(w.sent.splice(0))).toEqual(['draw 0,0,0,0', 'draw 0,2,0,0']);
+    w.b.close();
+    w.b.again();
+    expect(w.sent.map((x) => x.closed)).toEqual([true]);
   });
 });
