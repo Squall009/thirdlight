@@ -448,6 +448,8 @@ export class AdapterFrame {
       }
       P.begin(FS.draw);
       if (!force) p.precompile.presented();
+      // A capture shows the look as it is now, not the one the frames go on with until the next is ready.
+      else p.environment.renderer?.atOnce();
       const present = () => this.present(renderer, camera, probing, frameStart, renderStart);
       try {
         return force || !webgpu ? present() : drawWithAsyncPipelines(renderer, p.scene, camera, pending, present, { shadows: this.drawn });

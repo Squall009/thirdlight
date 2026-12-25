@@ -78,6 +78,32 @@ describe('the precompile gate', () => {
     expect(gate.idle()).toBe(true);
   });
 
+  it('compiles a group handed alone by itself, as it was handed, among those that share a run', async () => {
+    const gate = new PrecompileGate(() => false);
+    const start = job();
+    gate.holds(() => false, () => start.job);
+    start.settle();
+    await flush();
+    gate.holds(() => false, null);
+    gate.presented();
+    const groups = [[{ n: 1 }], [{ n: 2 }], [{ n: 3 }], [{ n: 4 }], [{ n: 5 }]];
+    const [a, b, alone, c, d] = groups;
+    const ran: unknown[] = [];
+    const compile = (objects: unknown): Precompile => (ran.push(objects), { ...job().job, done: Promise.resolve() });
+    const done: unknown[] = [];
+    gate.wantBackground([a, b] as never, () => void done.push('others'));
+    gate.wantBackground([alone] as never, () => void done.push('alone'), false, true);
+    gate.wantBackground([c, d] as never, () => void done.push('others'));
+    for (let i = 0; i < 12 && !gate.idle(); i += 1) {
+      gate.holds(() => false, compile as never);
+      await flush();
+    }
+    expect(ran).toEqual([[...a!, ...b!], alone, [...c!, ...d!]]);
+    // The very list that was handed: whoever asked for it knows it by that.
+    expect(ran[1]).toBe(alone);
+    expect(done).toEqual(['others', 'others', 'alone', 'others', 'others']);
+  });
+
   it('reports a shadow group once the pipelines it left to the device are there: meanwhile frames present and the next group is built', async () => {
     let now = 100;
     vi.spyOn(performance, 'now').mockImplementation(() => now);

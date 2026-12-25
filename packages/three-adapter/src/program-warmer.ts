@@ -893,37 +893,30 @@ function isAttachedToScene(o: THREE.Object3D): boolean {
 }
 
 /**
- * Collect visible drawables below `scene` (excluding draws rendered elsewhere or
- * after the pyramid whose `onBeforeRender` performs a nested render),
- * deduplicating single-material meshes by colour program key.
+ * The visible drawables below `scene` that a frame of `camera` may draw (none rendered elsewhere, nor after the pyramid,
+ * whose `onBeforeRender` performs a nested render), in or out of its view. `first`: none before it has its colour
+ * program (always so where the program cannot be told by a key).
  */
-export function dedupedSceneDrawables(scene: THREE.Object3D, camera?: THREE.Camera): THREE.Object3D[] {
+export function eachSceneDrawable(scene: THREE.Object3D, camera: THREE.Camera | undefined, visit: (o: THREE.Object3D, first: boolean) => void): void {
   const seen = new Set<string>();
-  const out: THREE.Object3D[] = [];
   const walk = (o: THREE.Object3D): void => {
     if (!o.visible) return;
     const d = o as THREE.Object3D & { isMesh?: boolean; isLine?: boolean; isPoints?: boolean; isSprite?: boolean };
     const isDrawable = d.isMesh === true || d.isLine === true || d.isPoints === true || d.isSprite === true;
-    if (
-      isDrawable &&
-      o.userData[DRAWN_ELSEWHERE_KEY] !== true &&
-      o.userData[AFTER_PYRAMID_KEY] !== true &&
-      (camera === undefined || o.layers.test(camera.layers))
-    ) {
-      const m = o as THREE.Mesh;
-      if (m.isMesh === true && !Array.isArray(m.material) && m.material !== undefined && m.geometry !== undefined) {
-        const key = colourKeyOf(m, 'model');
-        if (key === null || !seen.has(key)) {
-          if (key !== null) seen.add(key);
-          out.push(m);
-        }
-      } else {
-        out.push(o);
-      }
+    if (isDrawable && o.userData[DRAWN_ELSEWHERE_KEY] !== true && o.userData[AFTER_PYRAMID_KEY] !== true && (camera === undefined || o.layers.test(camera.layers))) {
+      const key = colourKeyOf(o, 'model');
+      visit(o, key === null || !seen.has(key));
+      if (key !== null) seen.add(key);
     }
     for (const c of o.children) walk(c);
   };
   walk(scene);
+}
+
+/** One drawable of `scene` for each colour program ({@link eachSceneDrawable}). */
+export function dedupedSceneDrawables(scene: THREE.Object3D, camera?: THREE.Camera): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  eachSceneDrawable(scene, camera, (o, first) => void (first && out.push(o)));
   return out;
 }
 

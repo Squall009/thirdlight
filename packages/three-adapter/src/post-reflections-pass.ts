@@ -32,6 +32,7 @@ import { releaseStorage } from './dispose';
 import { drawIntoOwnTarget } from './own-target-draw';
 import { drawInPart, partTexture, type PictureRooms, type ScenePicture, type TargetRoom } from './picture-part';
 import { HISTORY_DEPTH_TOLERANCE } from './screen-history';
+import { inRehearsal } from './stack-rehearsal';
 import {
   REFLECTION_HISTORY_BLEND,
   REFLECTION_LAYER,
@@ -484,7 +485,7 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: Scen
         quad.material = traceMat!;
         drawIntoOwnTarget(r, traceTarget, () => quad.render(r));
         let didTrace = false;
-        if (tracing) {
+        if (tracing && !inRehearsal()) {
           const raysBuf = r.backend.get(rays!)?.buffer;
           const outBuf = r.backend.get(out!)?.buffer;
           // The light's buffer exists once the resolve bound it (the frame after the storage was made).
@@ -508,6 +509,7 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: Scen
         r.copyTextureToTexture(resolveTarget.textures[1]!, light.depthTarget.texture, copied);
         // The row the lit programs test the reflection's depth in (the occlusion's history pass draws it when it shares the target).
         if (writesRow) r.copyTextureToTexture(resolveTarget.textures[1]!, light.historyTarget.texture, copied, rowLayerAt);
+        if (inRehearsal()) return;
         drawn = true;
         const last = tracer?.last();
         light.stats = { width: w, height: h, spacing: held ? heldSpacing.value : 0, rays: held ? heldRays : 0, every: interval, traceMs: held ? (last?.ms ?? null) : null };

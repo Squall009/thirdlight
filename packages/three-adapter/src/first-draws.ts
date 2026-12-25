@@ -39,8 +39,14 @@ const FIRST_DRAW_ASKS = 3;
 /** The mark of a draw that built its program in a frame after all, though it waited (`asked`: its time ran out). */
 const LATE_FIRST_DRAW_MARK = 'tl:first-draw-late';
 
-/** `mesh.userData[STAND_INS_KEY]`: the meshes a draw is drawn for (a function: asked while it waits for its program). */
+/**
+ * `mesh.userData[STAND_INS_KEY]`: the meshes a draw is drawn for (a function: asked while it waits for its program); a
+ * scene's own, those its background is drawn for (three draws that with a mesh of its own, which is in no scene).
+ */
 export const STAND_INS_KEY = '__tlStandIns';
+
+type StandIns = () => Iterable<THREE.Mesh>;
+const standInsOf = (object: THREE.Object3D, scene: THREE.Object3D): StandIns | undefined => (object.userData[STAND_INS_KEY] ?? (object.parent === null ? scene.userData[STAND_INS_KEY] : undefined)) as StandIns | undefined;
 
 const BACK_SIDE = 1 satisfies typeof THREE.BackSide;
 const FRONT_SIDE = 0 satisfies typeof THREE.FrontSide;
@@ -165,8 +171,8 @@ export class FirstDraws {
     const { object } = draw;
     // A stand-in without its program is no help: left out, and none is built for it.
     if (this.standing) return this.missing(renderer, draw, material) !== undefined;
-    // Of what has no parent only a draw that names what it stands for is a scene's draw (the background is not).
-    if (object.parent === null && object.userData[STAND_INS_KEY] === undefined) return false;
+    // What has no parent is no draw of the scene's own, unless it is told what it stands for.
+    if (object.parent === null && standInsOf(object, draw.scene) === undefined) return false;
     const missing = this.missing(renderer, draw, material);
     if (missing === undefined) return false;
     const now = this.now();
@@ -226,9 +232,9 @@ export class FirstDraws {
     return drawn;
   }
 
-  /** `draw` for each mesh `object` stands for (none when it names none): those without a program are left out. */
-  drawStandIns(object: THREE.Object3D, draw: (m: THREE.Mesh, material: THREE.Material) => void): void {
-    const of = object.userData[STAND_INS_KEY] as (() => Iterable<THREE.Mesh>) | undefined;
+  /** `draw` for each mesh `object`, a draw of `scene`, stands for (none when it names none): those without a program are left out. */
+  drawStandIns(object: THREE.Object3D, scene: THREE.Object3D, draw: (m: THREE.Mesh, material: THREE.Material) => void): void {
+    const of = standInsOf(object, scene);
     if (of === undefined || this.standing) return;
     this.standing = true;
     try {
@@ -297,7 +303,7 @@ export function registerFirstDraws(renderer: { renderObject: RenderObjectFn }): 
     if (worn === undefined) {
       worn = first.drawnWith(this as object, { object, scene, camera, lightsNode, clippingContext, passId }, material);
       if (worn === null) {
-        first.drawStandIns(object, (m, own) => (this as { renderObject: RenderObjectFn }).renderObject(m, scene, camera, m.geometry, own, null, lightsNode, clippingContext, passId));
+        first.drawStandIns(object, scene, (m, own) => (this as { renderObject: RenderObjectFn }).renderObject(m, scene, camera, m.geometry, own, null, lightsNode, clippingContext, passId));
         return;
       }
       if (first.takeTurn()) {

@@ -77,7 +77,7 @@ export class EnvironmentLook {
   }
 
   /** The looks the game may go to as it stands, nothing loaded for them: the project's, the presets and those of the scenes that are there. */
-  *toCome(scenes: Iterable<string>): Generator<Pick<EnvironmentLayerLike, 'fog' | 'heightFog' | 'post'>> {
+  *toCome(scenes: Iterable<string>): Generator<Pick<EnvironmentLayerLike, 'sky' | 'fog' | 'heightFog' | 'post'>> {
     if (this.value !== null) yield this.value;
     yield* this.presets.values();
     for (const id of scenes) yield this.deps.sceneLooks?.look(id) ?? {};

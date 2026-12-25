@@ -25,7 +25,6 @@ import { CachedShadowNode, snapToLightGrid, staticReachFromUrl, staticShiftFromU
 import { shadowSeesCutaways } from './cutaway-layer';
 import { LightAbilities, NO_TURNS, type TurnsLike } from './light-abilities';
 import { LayeredAmbientLight, LayeredDirectionalLight, LayeredHemisphereLight, needsLayeredLight, setLightMasks, type LightMasks } from './light-layers';
-import type { LightingTurns } from './lighting-turns';
 import { withContactShadows } from './post-contact-shadows';
 import { isProbeHeld, markProbeHeld } from './probe-lighting';
 import { pageSearch } from './renderer-factory';
@@ -46,11 +45,6 @@ const KEPT_ABILITIES: ReadonlySet<ShownLightAbility> = new Set<ShownLightAbility
 
 /** Frames the sun stays as it was while its next shadow maps are drawn, at most: maps nothing on the screen reads are never done. */
 export const SUN_WAIT_FRAMES = 12;
-
-/** The scene's turns as the shown lights use them. */
-export type ShownLightTurns = TurnsLike & Pick<LightingTurns, 'retire'>;
-/** A stage without turns: what leaves is let go at once. */
-const AT_ONCE: ShownLightTurns = { ...NO_TURNS, retire: (dispose) => dispose() };
 
 /** The sun of a loaded scene, as the shown one is to shine while it is on. */
 export interface SunValues {
@@ -87,7 +81,7 @@ export function shownLightNeeds(lights: Iterable<{ readonly kind: SceneLightKind
 
 export interface ShownLightsDeps {
   readonly scene: THREE.Scene;
-  readonly turns?: ShownLightTurns;
+  readonly turns?: TurnsLike;
   /** The static casters' revision: the sun's shadow is a cached static map with a dynamic one on top. Null: one map of every caster, drawn every frame. */
   readonly staticShadows: StaticShadowRevision | null;
   readonly staticShift?: StaticShiftMode;
@@ -112,7 +106,7 @@ class Seat<S extends ShownLight> {
 
   constructor(
     private readonly scene: THREE.Scene,
-    private readonly turns: ShownLightTurns,
+    private readonly turns: TurnsLike,
     private readonly gone: (s: S) => void,
   ) {}
 
@@ -170,7 +164,7 @@ export class ShownLights {
   readonly abilities: LightAbilities<ShownLightAbility>;
   /** Where the sun's shadow maps take casters from since the last {@link follow} (null: it shades nothing). */
   cover: ShadowCover | null = null;
-  private readonly turns: ShownLightTurns;
+  private readonly turns: TurnsLike;
   private readonly sun: Seat<ShownSun>;
   private readonly ambient: Seat<ShownLight<THREE.AmbientLight>>;
   private readonly hemisphere: Seat<ShownLight<THREE.HemisphereLight>>;
@@ -185,7 +179,7 @@ export class ShownLights {
   private unsupported = false;
 
   constructor(private readonly d: ShownLightsDeps) {
-    this.turns = d.turns ?? AT_ONCE;
+    this.turns = d.turns ?? NO_TURNS;
     this.abilities = new LightAbilities(SHOWN_LIGHT_ABILITIES, this.turns, KEPT_ABILITIES);
     this.sun = new Seat(d.scene, this.turns, (s) => this.sunGone(s));
     this.ambient = new Seat(d.scene, this.turns, (s) => s.light.dispose());

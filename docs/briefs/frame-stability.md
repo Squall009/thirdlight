@@ -8,18 +8,20 @@ graphics. **No frame time on real hardware is claimed here.**
 | # | Cause | State |
 |---|---|---|
 | 1 | Shadow and lighting programs stop the GPU while they are built (D1902) | fixed |
-| 2 | Zone crossings and new kinds of lamp hold the picture (D1904: lamps; D1905: sun, ambient and sky light; D1906: objects; D1907: fog; D1908: block worlds; D1909: picture effects) | fixed |
+| 2 | Zone crossings and new kinds of lamp hold the picture (D1904: lamps; D1905: sun, ambient and sky light; D1906: objects; D1907: fog; D1908: block worlds; D1909, D1916: picture effects) | fixed |
 | 3 | Lamp shadows are limited by area, not by the number of views (D1903) | fixed |
 | 4 | The frame-rate control accepts a steady judder; high cannot lower its resolution (D1901) | fixed |
 | 5 | The sun's cached shadow map is thrown away half-drawn (D1900) | fixed |
-| 6 | Sky light is rebuilt in one frame | open |
+| 6 | Sky light is rebuilt in one frame (D1915) | fixed |
 | 7 | Page work is limited per job, not per frame (D1910) | fixed |
 | 8 | Big stores are copied whole when they grow | open |
 | 9 | A step of dynamic resolution is itself a hitch (D1911) | fixed |
 | 10 | High's fog does twelve times medium's work (D1914) | fixed |
 
-Found on the way, both fixed: a light that casts shadows, coming into a scene that draws shadows, ended the picture
-(D1912), and lamps lit from another frame's place where nothing lit moved (D1913).
+Found on the way and fixed: a light that casts shadows, coming into a scene that draws shadows, ended the picture
+(D1912); lamps lit from another frame's place where nothing lit moved (D1913); and coming into a look with ambient
+occlusion from one without it ended the picture (D1916). Left open: a sky picture's colours step at both ends of a fade
+in a look without effects (D1917).
 
 ## To measure on hardware
 
@@ -31,6 +33,12 @@ Found on the way, both fixed: a light that casts shadows, coming into a scene th
   it. The longest gap between two frames, `programsAfterReady`, the marks `tl:post-stack` (none after the first
   picture where the looks share anti-aliasing, tone mapping and ambient occlusion), and whether the lamps are seen to
   come late. A scene that takes another's place still holds the picture, on purpose.
+- **2, looks with other picture effects** (medium, high): cross into a zone whose look has ambient occlusion, another
+  anti-aliasing or another tone mapping, and back. The longest gap between two frames, how long after the crossing the
+  new look comes in (the programs of everything in view are built first), and whether that is seen.
+- **6, the sky's light** (all tiers): a day that runs in 20 minutes and in 2, and fades between a physical sky, a
+  gradient and pictures 4,096 and 8,192 wide. GPU `lighting` and the page's time while a light is made, late frames,
+  whether the light is seen to step as it comes, and a picture's upload (one frame, as before).
 - **3, the lamps' shadows** (all tiers): a street or a room with many shadowed lamps and people walking by them. The
   shadow passes' page time, `renderer.clusters.atlas` (`drawn` at most 4, 6 and 10, `longestWait`), and whether a
   shadow in a lesser lamp is seen to lag the one who casts it, or a carried lamp's to step.

@@ -23,6 +23,7 @@ import { rtt, select, uniform } from 'three/tsl';
 import { fsr1 } from 'three/examples/jsm/tsl/display/FSR1Node.js';
 
 import { drawInPart, partTexture, type TargetRoom } from './picture-part';
+import { inRehearsal } from './stack-rehearsal';
 
 /** TSL nodes are loosely typed here (three's node typings are generic-heavy). */
 type N = any;
@@ -79,7 +80,7 @@ export function buildUpscale(low: N, filter: UpscaleFilter, scale: number): Upsc
   // At scale 1 nothing is upscaled: its two passes are skipped (the output takes the picture as it is).
   const run = node.updateBefore.bind(node) as (frame: unknown) => void;
   node.updateBefore = (frame: unknown): void => {
-    if (active.value > 0.5) run(frame);
+    if (active.value > 0.5 || inRehearsal()) run(frame);
   };
   return {
     output: select(active.greaterThan(0.5), node, low),

@@ -19,10 +19,10 @@ import type { LightingTurns } from './lighting-turns';
 export const ABILITY_KEPT_MS = 20_000;
 
 /** The scene's turns as the abilities read them. */
-export type TurnsLike = Pick<LightingTurns, 'stamp' | 'over'>;
+export type TurnsLike = Pick<LightingTurns, 'stamp' | 'over' | 'retire'>;
 
 /** A stage without turns: its programs are built where they are first drawn. */
-export const NO_TURNS: TurnsLike = { stamp: 0, over: () => true };
+export const NO_TURNS: TurnsLike = { stamp: 0, over: () => true, retire: (dispose) => dispose() };
 
 const noneOf = <A extends string>(names: readonly A[]): Record<A, boolean> => Object.fromEntries(names.map((a) => [a, false])) as Record<A, boolean>;
 

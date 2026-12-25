@@ -40,8 +40,10 @@ import TAAUNode from 'three/examples/jsm/tsl/display/TAAUNode.js';
 
 import type { N } from './effects-tsl';
 import { motionFrameSeconds, setMotionCamera } from './motion-vectors';
+import { drawIntoOwnTarget } from './own-target-draw';
 import { drawInPart, type TargetRoom } from './picture-part';
 import type { ScaledTexture } from './post-upscale';
+import { inRehearsal } from './stack-rehearsal';
 
 const TSL: N = TSLTyped;
 const { Fn, If, abs, clamp, exp, float, ivec2, luminance, max, min, mix, select, texture, uniform, uv, vec2, vec3, vec4 } = TSL;
@@ -188,6 +190,8 @@ class TemporalUpscaleNode extends Base {
   private readonly lastProjection = new THREE.Matrix4();
   private lastTime = -1;
   private warmed = false;
+  private rehearsed = false;
+  private readonly seedQuad = new THREE.QuadMesh(this._seedMaterial);
   /** The resolve while the camera moves (three's node's own material), and while holding. */
   private readonly movingMaterial: THREE.NodeMaterial;
   private readonly heldMaterial = new THREE.NodeMaterial();
@@ -203,6 +207,8 @@ class TemporalUpscaleNode extends Base {
   }
 
   override setViewOffset(w: number, h: number): void {
+    // The frame drawn meanwhile moves the camera itself.
+    if (inRehearsal()) return;
     // The camera before this frame's jitter (the last frame's was cleared): has it moved?
     const cam = this.camera as THREE.PerspectiveCamera;
     // This frame's pose (three updates it inside its render, after this hook).
@@ -221,12 +227,17 @@ class TemporalUpscaleNode extends Base {
   }
 
   override clearViewOffset(): void {
+    if (inRehearsal()) return;
     // Three's clear (the motion vectors are this engine's: `motion-vectors.ts`), but holding the jitter stays where it is.
     (this.camera as THREE.PerspectiveCamera).clearViewOffset();
     if (!this.holding) this._jitterIndex = (this._jitterIndex + 1) % JITTER_PHASES;
   }
 
   override updateBefore(frame: Frame): void {
+    if (inRehearsal()) return this.rehearse(frame);
+    // No frame is in the history yet: three seeds it at a new size.
+    if (this.rehearsed) this._historyRenderTarget.setSize(1, 1);
+    this.rehearsed = false;
     // Everything the hold draws with is made on the first frame the input has a size, or the frame the camera first
     // stands still long enough would make it (a hitch, and GPU resources that appear while the game runs): the last
     // frame's input target at the input's size, and the held resolve drawn once through three's own resolve, so its
@@ -260,6 +271,17 @@ class TemporalUpscaleNode extends Base {
     this.copied.max.set(w, h);
     r.copyTextureToTexture(this.inputs.beauty.target.texture, this.previous.texture, this.copied);
     this.previousValid.value = resized ? 0 : 1;
+  }
+
+  /** Every pass it may draw, for its program: both resolves, and the seed three draws after a new size alone. */
+  private rehearse(frame: Frame): void {
+    const { renderer } = frame;
+    for (const m of [this.heldMaterial, this.movingMaterial]) {
+      this._resolveMaterial = m;
+      super.updateBefore(frame);
+    }
+    drawIntoOwnTarget(renderer, this._historyRenderTarget, () => this.seedQuad.render(renderer));
+    this.rehearsed = true;
   }
 
   setup(builder: Builder): N {

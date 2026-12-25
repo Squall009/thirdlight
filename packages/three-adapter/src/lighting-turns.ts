@@ -81,6 +81,9 @@ export class LightingTurns {
   private age: Age | null = null;
   /** Lights gone that some draws are still made for. */
   private older: Age[] = [];
+  /** The lights of a picture made ahead ({@link ahead}): nothing on the screen is drawn under them yet. */
+  private next: Age | null = null;
+  private taking = false;
   /** A frame was drawn under `age` since it began (or since the last {@link cut}): what is on the screen was drawn so. */
   private shown = false;
   /** The render call looked at last, the node it was handed and the one its draws take. */
@@ -131,12 +134,60 @@ export class LightingTurns {
     }
     const own = lightsNode as LightsNode;
     const key = r._nodes.getCacheKey(scene, own);
-    if (this.age !== null && key === this.age.key) this.follow(this.age, own.getLights());
+    if (this.taking) this.takeAhead(r, own, key);
+    else if (this.age !== null && key === this.age.key) this.follow(this.age, own.getLights());
     else if (turning) this.turn(r, own, key);
     else return own;
     c.id = id;
     c.handed = lightsNode;
-    return (c.takes = this.age!.node);
+    return (c.takes = (this.taking ? this.next : this.age)!.node);
+  }
+
+  /**
+   * `take`, whose draws are made for a picture to come (`next-picture.ts`), under the scene's lights as they are while
+   * it runs. What is on the screen has nothing to turn to: its lights are another list.
+   */
+  ahead<T>(take: () => T): T {
+    this.taking = true;
+    try {
+      return take();
+    } finally {
+      this.taking = false;
+    }
+  }
+
+  /** Whether the draws made ahead are made for the lights `scene` has now. */
+  aheadHolds(scene: THREE.Object3D, camera: THREE.Camera): boolean {
+    const r = this.renderer as RendererLike | null;
+    if (this.next === null || r === null) return false;
+    const lights: THREE.Light[] = [];
+    scene.traverseVisible((o) => {
+      if ((o as THREE.Light).isLight === true && o.layers.test(camera.layers)) lights.push(o as THREE.Light);
+    });
+    return r._nodes!.getCacheKey!(scene, r.lighting!.createNode(lights)) === this.next.key;
+  }
+
+  /** The next frame is the picture made ahead, all of it: nothing is drawn under the lights before it any more. */
+  land(): void {
+    for (const a of this.older) this.drop(a);
+    this.older = [];
+    if (this.age !== null) this.drop(this.age);
+    this.age = this.next;
+    this.next = null;
+    for (const l of this.age?.lights ?? []) this.watch(l);
+    this.unwatch();
+    this.turns += 1;
+    this.asked = true;
+    this.builtAt = null;
+    this.freeGone();
+  }
+
+  /** The picture made ahead is not drawn after all. */
+  noneAhead(): void {
+    if (this.next === null) return;
+    this.drop(this.next);
+    this.next = null;
+    this.freeGone();
   }
 
   /** {@link nodeFor} as this render call was answered already (undefined: it was not asked yet). */
@@ -237,18 +288,39 @@ export class LightingTurns {
     had.length = 0;
     for (const l of now) {
       had.push(l);
-      if (numbersOnly(l) || this.watched.has(l)) continue;
-      this.watched.add(l);
-      (l as unknown as Disposing).addEventListener('dispose', this.onDispose);
+      if (age !== this.next) this.watch(l);
     }
   }
 
-  private begin(r: RendererLike, own: LightsNode, key: unknown): Age {
+  private watch(l: THREE.Light): void {
+    if (numbersOnly(l) || this.watched.has(l)) return;
+    this.watched.add(l);
+    (l as unknown as Disposing).addEventListener('dispose', this.onDispose);
+  }
+
+  /** Lights that are not among those now are not listened to any more. */
+  private unwatch(): void {
+    for (const l of this.watched) {
+      if (this.age?.lights.includes(l) === true) continue;
+      this.watched.delete(l);
+      (l as unknown as Disposing).removeEventListener('dispose', this.onDispose);
+    }
+  }
+
+  private takeAhead(r: RendererLike, own: LightsNode, key: unknown): void {
+    if (this.next?.key !== key) {
+      this.noneAhead();
+      this.next = this.begin(r, own, key, true);
+    } else this.follow(this.next!, own.getLights());
+  }
+
+  private begin(r: RendererLike, own: LightsNode, key: unknown, ahead = false): Age {
     const node = r.lighting!.createNode([]);
     node.keptKey = key;
     const age: Age = { node, key, lights: [] };
     node.setLights(age.lights);
-    this.follow(age, own.getLights());
+    if (ahead) age.lights.push(...own.getLights());
+    else this.follow(age, own.getLights());
     return age;
   }
 
@@ -292,6 +364,11 @@ export class LightingTurns {
     if (this.older.length === 0) return;
     for (const a of this.older) this.drop(a);
     this.older = [];
+    this.freeGone();
+  }
+
+  /** What was made to draw under lights gone goes, a little a frame. */
+  private freeGone(): void {
     if (this.renderer !== null) this.freeing = drawsUnder(this.renderer, (n) => typeof n === 'object' && n !== null && this.gone.has(n));
   }
 
@@ -303,11 +380,7 @@ export class LightingTurns {
 
   /** What waited goes: nothing reads it. */
   private letGo(): void {
-    for (const l of this.watched) {
-      if (this.age?.lights.includes(l) === true) continue;
-      this.watched.delete(l);
-      (l as unknown as Disposing).removeEventListener('dispose', this.onDispose);
-    }
+    this.unwatch();
     if (this.retired.length === 0) return;
     const now = this.retired;
     this.retired = [];
@@ -330,6 +403,7 @@ export class LightingTurns {
 
   private reset(renderer: object | null): void {
     this.dropOlder();
+    this.noneAhead();
     if (this.age !== null) this.drop(this.age);
     this.age = null;
     this.shown = false;

@@ -33,7 +33,7 @@ function stage() {
   const hidden = new Set<string>();
   const told = { changed: 0, again: 0 };
   /** As `LightingTurns`: `stamp` counts the frames; something is on the screen (`shown`), and a turn is on its way. */
-  const turns = { stamp: 0, shown: false, turning: false, overAt: -1, over: (at: number): boolean => turns.overAt > at || (!turns.shown && !turns.turning) };
+  const turns = { stamp: 0, shown: false, turning: false, overAt: -1, over: (at: number): boolean => turns.overAt > at || (!turns.shown && !turns.turning), retire: (dispose: () => void): void => dispose() };
   const clusters = new AdapterClusters({
     scene, lights, docs, hidden: () => hidden, roomSeen: () => true, bakedLight: () => false, sceneNames: () => ['test'], canvas: null, turns,
     graph: { worldMatrixOf: (_id, out) => (out.makeTranslation(0, 3, 0), true), node: () => undefined },

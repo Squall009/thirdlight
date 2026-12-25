@@ -104,7 +104,7 @@ export class PrecompileGate {
   /** The order shadow and background groups were handed in: built in that order, so draws handed first show first. */
   private readonly seqOf = new WeakMap<readonly THREE.Object3D[], number>();
   private seq = 0;
-  /** Background groups built alone: a run of several they were in failed. */
+  /** Background groups built alone: asked to be, or a run of several they were in failed. */
   private readonly alone = new WeakSet<readonly THREE.Object3D[]>();
   /** Groups built but for the pipelines the device still makes, and since when. */
   private readonly making = new Set<{ readonly since: number; readonly told: ((ok: boolean) => void) | undefined }>();
@@ -187,12 +187,14 @@ export class PrecompileGate {
 
   /**
    * Compile these groups one at a time while frames present (their draws are kept hidden by the caller meanwhile);
-   * `done` is called as each has been built (or failed). `first`: ahead of the groups that wait.
+   * `done` is called as each has been built (or failed). `first`: ahead of the groups that wait. `alone`: each compiled
+   * as it is handed, never with others.
    */
-  wantBackground(groups: readonly (readonly THREE.Object3D[])[], done?: (ok: boolean) => void, first = false): void {
+  wantBackground(groups: readonly (readonly THREE.Object3D[])[], done?: (ok: boolean) => void, first = false, alone = false): void {
     for (const g of groups) {
       if (g.length === 0) continue;
       this.queue(this.background, g, done);
+      if (alone) this.alone.add(g);
       if (!first) continue;
       this.background.unshift(this.background.pop()!);
       this.seqOf.set(g, 0);

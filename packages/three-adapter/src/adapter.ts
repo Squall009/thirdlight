@@ -67,6 +67,7 @@ import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
 import { rebuildPrograms } from './quality-programs';
 import { skinnedBatchWarm, warmSetShadowsFromUrl, warmShownModels } from './program-warmer';
+import { NextPicture } from './next-picture';
 import { listenBuildReleased, pinBuilds } from './node-builds';
 import { INSTANCE_SET_KEY } from './instancing';
 import { ProgramsAfterReady } from './programs-after-ready';
@@ -183,6 +184,13 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   attachSceneShadows(scene, { revision: staticShadows, ground: null });
   // What is on the screen when the scene's lights change keeps the programs it has until the new ones are there.
   const turns = sceneTurns({ scene, gate: () => precompile, warmer: () => level.warmer, camera: () => state.camera, drawAgain: () => opts.onChange?.() });
+  const nextPicture = new NextPicture({
+    turns,
+    build: (groups, done) => precompile.wantBackground(groups, done, false, true),
+    besides: () => level.warmer.representatives(),
+    landed: () => precompile.turned(),
+    drawAgain: () => opts.onChange?.(),
+  });
   /** The loaded scenes' lights and the key light's shadow (lights-shadows.ts): a point or spot light hangs on its entity's node; the scene has one of each other kind. */
   const lights = createSceneLights({
     scene, staticShadows, turns, resources,
@@ -468,6 +476,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       underwater: (expected) => stageOf(materialLibrary?.fluid.underwater, expected),
       fogMarch: (expected) => stageOf(materialLibrary?.fluid.fogMarch, expected),
       turns,
+      // Only there do frames go on with the programs they have.
+      next: () => (renderer.backend === 'webgpu' ? nextPicture : undefined),
       scenes: () => scenes.ids,
     },
     // The scene as the frame would draw it, compiled: the environment renderer's scene pass, or the canvas.

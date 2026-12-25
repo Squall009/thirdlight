@@ -170,18 +170,25 @@ and off compiles none either once a look had them, and none at all for what
 the project's look, its presets and the loaded scenes' looks have: that is
 built with the first picture and draws nothing until a look asks for it. A
 fog volume stays built in the same way once a scene had one. Another
-tone-mapping mode or anti-aliasing, and ambient occlusion switched on or off,
-do compile, in the frame they come: let the looks of one game share them.
+tone-mapping mode or anti-aliasing, ambient occlusion switched on or off and the
+first fog volume are another set of passes: it is made ready beside the frames,
+with the programs of everything in view where they differ, and takes over in one
+frame. The first time that can be a few seconds after the look was asked for, and
+the look before it is drawn until then; let the looks of one game share them.
 Two presets with **different skies** (another mode, or
-another sky image) **cross-fade**: each sky is drawn as a dome over the
-background with its share as opacity; the image-based lighting is the
-heavier sky's. A sky that only changes its numbers re-bakes its image-based
-lighting at most every 30th frame, and only once it has moved past a
-threshold from the last bake (a colour channel by more than
-0.01, a procedural sky number by more than 1 %, the sun by more than 0.5°);
-the bake reuses its target, so the scene's environment texture never
-changes during a blend. A blend that only changes fog, exposure, grading or
-lights never re-bakes. A script may give `blend(a, b, t)` a new t every step:
+another sky image) **cross-fade**: one of them stays below, the others are drawn
+over it as domes, each with its share as opacity; the image-based lighting is the
+heavier sky's. A sky that is not ready yet (its image is loading, its program is
+being built) leaves the one before it on the screen until it is. The light of a
+sky is made a few draws a frame, over a quarter of a second to a second or two (a
+large image's), and the scene is lit as it was meanwhile; the sky that gains in a fade
+has its light made ahead. A sky that only changes its numbers has it made again
+at most every 30th frame, and only once it has moved past a
+threshold from the last one (a colour channel by more than
+0.01, a procedural sky number by more than 1 %, the sun by more than 0.5°). All
+of them go into one map, so the scene's environment texture stays the same
+(but between images of different sizes). A blend that only changes fog, exposure, grading or
+lights makes no light again. A script may give `blend(a, b, t)` a new t every step:
 measured on the GPU host (Iris Xe), no step is dropped once loaded
 (a measurement, not a check). Fog of different kinds converts (linear
 ↔ exp2 by density = 2 / far); a look without fog thins it. Tone mapping,

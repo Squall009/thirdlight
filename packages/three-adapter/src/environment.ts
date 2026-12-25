@@ -31,28 +31,23 @@
  * Pure three.js + examples; textures come from the injected loader.
  */
 import * as THREE from 'three';
-import { PMREMGenerator as NodePMREMGenerator, type WebGPURenderer } from 'three/webgpu';
+import type { WebGPURenderer } from 'three/webgpu';
 import { SKY_DEFAULTS } from '@thirdlight/runtime';
 import { AMBIENT_OCCLUSION_DEFAULT, levelPost, qualityLevelOf, qualityLevelsOf, type QualityLevelConfig } from '@thirdlight/project-model';
 
 import { CloudDrift, type CloudWind } from './cloud-drift';
 
-/** The PMREM calls the environment renderer uses (`three/webgpu`'s generator). */
-import { pmremWithOutputsAside, type OwnTargetRenderer, type PmremLike } from './own-target-draw';
 import type { ReflectionStats } from './post-reflections';
 import type { UpscaleFilter } from './post-upscale';
 import type { ScenePasses } from './occlusion-passes';
-import { applySkyRotation, skyRotationRadians } from './sky-rotation';
 import { createSceneFog, type HeightFogLike } from './height-fog';
 import type { TurnsLike } from './light-abilities';
-import { EnvironmentPost } from './environment-post';
-import { cloudDriftUniform, compileIntoTarget, createSkyMesh, followCamera, SETTLED_PRECOMPILE as settledPrecompile, type Precompile, gradientSkyMaterial, gradientSkyUniforms, imageSkyMaterial, type SkyParams } from './environment-nodes';
+import { EnvironmentPost, type NextPictureLike } from './environment-post';
+import { cloudDriftUniform, compileIntoTarget, SETTLED_PRECOMPILE as settledPrecompile, type Precompile } from './environment-nodes';
+import { EnvironmentSky } from './environment-sky';
 import type { UnderwaterStage } from './fluid-underwater';
 import type { FogMarchStage } from './fog-march';
-import type { PhysicalSky } from './physical-sky';
 import { EnvironmentExposure, type ExposureDiagnostics } from './environment-exposure';
-import { countEnvironmentBake } from './surface-probe-sky';
-import { heldDraw } from './quality-programs';
 import { frameParts } from './frame-parts';
 import { threadProfiler as P, type SpanId } from '@thirdlight/shared';
 
@@ -260,9 +255,11 @@ export interface EnvironmentRendererOptions {
   fogMarch?: (expected?: boolean) => FogMarchStage | null;
   /**
    * When the programs of what is on the screen may change, and the looks the game may go to as it stands: what they
-   * need of the fog and the post stack is there when they come (absent: it is built where it is first drawn).
+   * need of the sky's light, the fog and the post stack is there when they come (absent: it is built where it is first
+   * drawn). `next` makes everything in view ready for another stack while the frames go on with the one there is
+   * (absent: the first frame through it makes it).
    */
-  ahead?: { readonly turns: TurnsLike; toCome(): Iterable<Pick<EnvironmentLayerLike, 'fog' | 'heightFog' | 'post'>> };
+  ahead?: { readonly turns: TurnsLike; readonly next?: NextPictureLike; toCome(): Iterable<Pick<EnvironmentLayerLike, 'sky' | 'fog' | 'heightFog' | 'post'>> };
 }
 
 export interface EnvironmentRenderer {
@@ -303,6 +300,8 @@ export interface EnvironmentRenderer {
   compileAsync(camera: THREE.Camera, objects?: readonly THREE.Object3D[]): Precompile;
   /** Move the physical sky's clouds to the presentation clock `seconds` under the scene's global wind (one uniform write). */
   driftClouds(seconds: number, wind: CloudWind): void;
+  /** The next frame shows the look as it is, whatever has to be made for it (a capture). */
+  atOnce(): void;
   /** Something in view moves by itself this frame (animated materials): the temporal upscale keeps its jitter. */
   setAnimating(on: boolean): void;
   /**
@@ -319,26 +318,6 @@ export interface EnvironmentRenderer {
   dispose(): void;
 }
 
-/** The gradient (or a cross-fading colour) sky's dome: never culled, round the camera. */
-function gradientDome(material: THREE.Material): THREE.Mesh {
-  const dome = followCamera(new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 16), material));
-  dome.frustumCulled = false;
-  return dome;
-}
-
-/** A sky's structure (its mode and images): skies with the same one blend field by field. */
-function skyStruct(sky: SkyLike): string {
-  return sky.mode === 'texture' ? `texture|${sky.texture ?? ''}|${(sky.cube ?? []).join(',')}` : sky.mode;
-}
-
-/** One cross-fade sky layer (null mesh: the background, or an image still loading). */
-interface SkyLayer {
-  mesh: THREE.Mesh | null;
-  material: THREE.Material | null;
-  env: { texture: THREE.Texture; dispose(): void } | null;
-  image: THREE.Texture | null;
-}
-
 /**
  * `none` is three's linear tone mapping (the colour times the exposure, clamped to the display), not its
  * NoToneMapping: three skips the exposure without a tone mapping, and the exposure (fixed or adapted, which
@@ -351,137 +330,20 @@ const TONE: Record<string, THREE.ToneMapping> = {
   neutral: THREE.NeutralToneMapping,
 };
 
-/**
- * How far a blended sky's inputs must move from the ones the
- * image-based lighting was last baked from before it is baked again: a
- * colour channel (0–1, sRGB) by more than `color`, a procedural sky number
- * by more than `relative` of itself, the sun by more than `sunDegrees`.
- * Smaller changes are not visible in diffuse and blurred reflections, and a
- * bake (a cube render and blur passes) is the only costly part of a blend.
- */
-export const SKY_REBAKE_THRESHOLD = Object.freeze({ color: 0.01, relative: 0.01, sunDegrees: 0.5 });
-
-/** "#rrggbb" → sRGB 0–1 channels into `out` at `at` (an invalid colour counts as white). */
-function srgbInto(hex: string, out: number[], at: number): void {
-  const v = /^#[0-9a-fA-F]{6}$/.test(hex) ? parseInt(hex.slice(1), 16) : 0xffffff;
-  out[at] = ((v >> 16) & 255) / 255;
-  out[at + 1] = ((v >> 8) & 255) / 255;
-  out[at + 2] = (v & 255) / 255;
-}
-
-/**
- * Whether two skies' bake inputs differ past `SKY_REBAKE_THRESHOLD`
- * (gradient: the three colours as sRGB channels; procedural: turbidity,
- * rayleigh, Mie coefficient and direction, the unit sun direction, then the
- * clouds' coverage and density).
- */
-export function skyInputsDiffer(mode: 'gradient' | 'procedural', a: readonly number[], b: readonly number[]): boolean {
-  if (a.length !== b.length) return true;
-  if (mode === 'gradient') {
-    for (let i = 0; i < a.length; i += 1) if (Math.abs(a[i]! - b[i]!) > SKY_REBAKE_THRESHOLD.color) return true;
-    return false;
-  }
-  for (let i = 0; i < 4; i += 1) {
-    const scale = Math.max(Math.abs(a[i]!), Math.abs(b[i]!), 1e-6);
-    if (Math.abs(a[i]! - b[i]!) > SKY_REBAKE_THRESHOLD.relative * scale) return true;
-  }
-  // The clouds' coverage and density (shares, 0–1) as a colour channel is.
-  for (let i = 7; i < a.length; i += 1) if (Math.abs(a[i]! - b[i]!) > SKY_REBAKE_THRESHOLD.color) return true;
-  const dot = a[4]! * b[4]! + a[5]! * b[5]! + a[6]! * b[6]!;
-  return dot < Math.cos(THREE.MathUtils.degToRad(SKY_REBAKE_THRESHOLD.sunDegrees));
-}
-
-/** A physical sky's numbers, its sun given (the key light's or its own angles). */
-function physicalSkyParams(sky: SkyLike, sun: THREE.Vector3): SkyParams {
-  return {
-    turbidity: sky.turbidity ?? 6,
-    rayleigh: sky.rayleigh ?? 1.5,
-    mieCoefficient: sky.mieCoefficient ?? 0.005,
-    mieDirectionalG: sky.mieDirectionalG ?? 0.8,
-    sun,
-    cloudCoverage: sky.cloudCoverage ?? SKY_DEFAULTS.cloudCoverage,
-    cloudDensity: sky.cloudDensity ?? SKY_DEFAULTS.cloudDensity,
-  };
-}
-
-/** A gradient or procedural sky's bake inputs into `out` (see `skyInputsDiffer`; a procedural sky's from its `params`). */
-function skyInputs(sky: SkyLike, out: number[], params?: SkyParams): void {
-  out.length = 0;
-  if (sky.mode === 'gradient') {
-    srgbInto(sky.topColor ?? '#3d7cd6', out, 0);
-    srgbInto(sky.horizonColor ?? '#bfe3ff', out, 3);
-    srgbInto(sky.bottomColor ?? '#757575', out, 6);
-  } else if (sky.mode === 'procedural' && params !== undefined) {
-    out.push(params.turbidity, params.rayleigh, params.mieCoefficient, params.mieDirectionalG, params.sun.x, params.sun.y, params.sun.z, params.cloudCoverage, params.cloudDensity);
-  }
-}
-
-/** The physical sky's uniforms (`PhysicalSky`). */
-function setSkyUniforms(mesh: THREE.Mesh, p: SkyParams): void {
-  const m = mesh as PhysicalSky;
-  m.turbidity.value = p.turbidity;
-  m.rayleigh.value = p.rayleigh;
-  m.mieCoefficient.value = p.mieCoefficient;
-  m.mieDirectionalG.value = p.mieDirectionalG;
-  (m.sunPosition.value as THREE.Vector3).copy(p.sun);
-  m.cloudCoverage.value = p.cloudCoverage;
-  m.cloudDensity.value = p.cloudDensity;
-}
-
-/** Toward the sun: away from the key light when the sky follows it, else the sky's own elevation and azimuth. */
-function sunDirectionOf(sky: SkyLike, keyLight: readonly [number, number, number] | null): THREE.Vector3 {
-  if (sky.sunFromLight !== false && keyLight !== null) return new THREE.Vector3(-keyLight[0], -keyLight[1], -keyLight[2]).normalize();
-  const phi = THREE.MathUtils.degToRad(90 - (sky.sunElevation ?? 35));
-  const theta = THREE.MathUtils.degToRad(sky.sunAzimuth ?? 160);
-  return new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
-}
-
 export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE.Scene, options: EnvironmentRendererOptions): EnvironmentRenderer {
   let env: EnvironmentLike | null = null;
   /** The environment `set` gave (a blend draws over it; `setBlend(null)` goes back). */
   let baseEnv: EnvironmentLike | null = null;
   let blending = false;
-  /** The built sky's structure (mode and images): a sky with the same one changes in place. */
-  let builtStruct = '';
-  /** The gradient dome's material (its colour uniforms; the image-based lighting is re-baked from it). */
-  let gradientMat: THREE.Material | null = null;
-  /** Image-based lighting to re-bake (a blend moved the sky past the threshold); frames since the last bake. */
-  let iblDirty = false;
-  /**
-   * The scene the image-based lighting of a gradient or procedural
-   * sky is baked from, kept while the sky is: a re-bake renders the same
-   * objects (their uniforms updated) into the same target, so the scene's
-   * environment texture stays the same object (a new one would rebuild every
-   * lit material's nodes) and nothing is allocated or compiled per bake.
-   */
-  let bake: { scene: THREE.Scene; mesh: THREE.Mesh; mode: 'gradient' | 'procedural' } | null = null;
-  /** The sky inputs of the last bake, and the sky's inputs now (`skyInputsDiffer`). */
-  let bakedInputs: number[] = [];
-  const inputsNow: number[] = [];
-  let framesSinceBake = 0;
-  /** Image-based lighting re-bakes of a sky changed in place (a blend, a moved sun light; diagnostics). */
-  let iblRebakes = 0;
-  /** The cross-fade layers by sky structure (a mesh per sky; null: the background). */
-  const layers = new Map<string, SkyLayer>();
   let qualityOverride: QualityLevel | null = null;
   let animating = false;
   let keyLight: [number, number, number] | null = null;
-  // three's PMREM is a cube with a mip chain per roughness: lit surfaces read it with one lookup per term.
-  const pmrem = pmremWithOutputsAside(renderer as unknown as OwnTargetRenderer, new NodePMREMGenerator(renderer) as unknown as PmremLike);
-  let skyMesh: THREE.Mesh | null = null;
-  /** The clouds' travel every physical sky here reads (the live one, cross-fade layers, the lighting bake's copy). */
+  /** The clouds' travel every physical sky here reads (the ones on the screen, and the one its light is made from). */
   const cloudDrift = cloudDriftUniform() as { value: THREE.Vector2 };
   const drift = new CloudDrift();
   const driftNow: [number, number] = [0, 0];
-  let skyDome: THREE.Mesh | null = null;
-  let envMap: { texture: THREE.Texture; dispose(): void } | null = null;
-  /** The cube/equirect background built from a sky texture (freed with the sky). */
-  let skyTexture: THREE.Texture | null = null;
-  let skyKey = '';
   const textures = new Map<string, Promise<THREE.Texture | null>>();
   let disposed = false;
-  /** The scene's own background, put back when a sky goes (a look without a sky after one with a colour sky). */
-  const baseBackground = scene.background;
   const sceneFog = createSceneFog(scene, options.ahead);
   const exposure = new EnvironmentExposure();
 
@@ -512,332 +374,11 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
   /** The post stack. */
   const post = new EnvironmentPost({ renderer, scene, options, exposure, level, post: postNow, authoredPost: () => env?.post, texture }, RENDER_OPTIONS_DEFAULT);
 
-  // ---- sky ---------------------------------------------------------------------
-  /**
-   * What the built sky is built from: its fields but the turn (a turn is two
-   * rotation uniforms, never a new sky, image upload or PMREM bake) and the
-   * clouds' start (the drift uniform each frame reads it), and, for a
-   * sun that follows it, the key light.
-   */
-  const skyKeyOf = (sky: SkyLike | undefined): string => {
-    if (sky === undefined) return 'null';
-    return JSON.stringify(sky, (k, v: unknown) => (k === 'rotation' || k === 'cloudTime' ? undefined : v)) + (sky.sunFromLight !== false ? JSON.stringify(keyLight) : '');
-  };
-  const sunDirection = (sky: SkyLike): THREE.Vector3 => sunDirectionOf(sky, keyLight);
-  const clearSky = (): void => {
-    if (skyMesh !== null) {
-      scene.remove(skyMesh);
-      skyMesh.geometry.dispose();
-      (skyMesh.material as THREE.Material).dispose();
-      skyMesh = null;
-    }
-    if (skyDome !== null) {
-      scene.remove(skyDome);
-      skyDome.geometry.dispose();
-      (skyDome.material as THREE.Material).dispose();
-      skyDome = null;
-    }
-    envMap?.dispose();
-    envMap = null;
-    if (bake !== null) {
-      bake.mesh.geometry.dispose();
-      // The gradient probe shares the dome's material (disposed with the dome); the procedural bake has its own sky.
-      if (bake.mode === 'procedural') (bake.mesh.material as THREE.Material).dispose();
-      bake = null;
-    }
-    bakedInputs = [];
-    if (skyTexture !== null) {
-      if (scene.background === skyTexture) scene.background = null;
-      skyTexture.dispose();
-      skyTexture = null;
-    }
-    scene.environment = null;
-    scene.background = baseBackground;
-    const s = scene as THREE.Scene & { environmentIntensity?: number; backgroundIntensity?: number };
-    s.environmentIntensity = 1;
-    s.backgroundIntensity = 1;
-    gradientMat = null;
-    builtStruct = '';
-    iblDirty = false;
-  };
-  const applyEnvIntensity = (sky: SkyLike): void => {
-    const s = scene as THREE.Scene & { environmentIntensity?: number; backgroundIntensity?: number };
-    s.environmentIntensity = sky.environmentIntensity ?? 1;
-    s.backgroundIntensity = sky.intensity ?? 1;
-  };
-  const buildSky = (): void => {
-    const sky = env?.sky;
-    applySkyRotation(scene, skyRotationRadians(sky));
-    const key = skyKeyOf(sky);
-    if (key === skyKey) return;
-    skyKey = key;
-    clearSky();
-    if (sky === undefined) return;
-    builtStruct = skyStruct(sky);
-    applyEnvIntensity(sky);
-    if (sky.mode === 'color') {
-      scene.background = new THREE.Color(sky.color ?? '#7ec8ff');
-      return;
-    }
-    if (sky.mode === 'procedural') {
-      // three's TSL sky, and image-based lighting from a copy of it.
-      const params = procParams(sky);
-      skyMesh = createSkyMesh(params, cloudDrift);
-      scene.background = null;
-      scene.add(heldDraw(skyMesh));
-      const tmp = new THREE.Scene();
-      const clone = createSkyMesh(params, cloudDrift);
-      tmp.add(clone);
-      bake = { scene: tmp, mesh: clone, mode: 'procedural' };
-      bakeIbl(sky);
-      return;
-    }
-    if (sky.mode === 'gradient') {
-      const top = new THREE.Color(sky.topColor ?? '#3d7cd6');
-      const horizon = new THREE.Color(sky.horizonColor ?? '#bfe3ff');
-      const bottom = new THREE.Color(sky.bottomColor ?? '#757575'); // neutral grey below the horizon: no ground colour is assumed
-      // On the far plane: a camera whose far plane is nearer than the dome still sees the sky.
-      const mat = gradientSkyMaterial(top, horizon, bottom);
-      gradientMat = mat;
-      skyDome = gradientDome(mat);
-      scene.background = null;
-      scene.add(heldDraw(skyDome));
-      const tmp = new THREE.Scene();
-      const probe = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), mat);
-      tmp.add(probe);
-      bake = { scene: tmp, mesh: probe, mode: 'gradient' };
-      bakeIbl(sky);
-      return;
-    }
-    // texture: an equirect image or six faces.
-    if (sky.cube !== undefined && sky.cube.length === 6) {
-      void Promise.all(sky.cube.map((id) => texture(id))).then((faces) => {
-        if (disposed || key !== skyKey || faces.some((f) => f === null)) return;
-        const cube = new THREE.CubeTexture(faces.map((f) => (f as THREE.Texture).image));
-        cube.colorSpace = THREE.SRGBColorSpace;
-        cube.needsUpdate = true;
-        skyTexture = cube;
-        scene.background = cube;
-        envMap = pmrem.fromCubemap(cube);
-        scene.environment = envMap.texture;
-        options.onChange?.();
-      });
-    } else if (sky.texture !== undefined) {
-      void texture(sky.texture).then((t) => {
-        if (t === null || disposed || key !== skyKey) return;
-        // The sky image goes through a canvas: WebGL ignores flipY for an
-        // ImageBitmap but applies it to a canvas, and the equirect lookup
-        // wants the image flipped (v = 1 at the top row) like any three
-        // texture.
-        let image: unknown = t.image;
-        const src = image as { width?: number; height?: number };
-        if (typeof document !== 'undefined' && src.width !== undefined && src.height !== undefined && typeof HTMLCanvasElement !== 'undefined' && !(image instanceof HTMLCanvasElement)) {
-          const c = document.createElement('canvas');
-          c.width = src.width;
-          c.height = src.height;
-          const g = c.getContext('2d');
-          if (g !== null) {
-            g.drawImage(image as CanvasImageSource, 0, 0);
-            image = c;
-          }
-        }
-        const eq = new THREE.Texture(image as HTMLImageElement);
-        eq.mapping = THREE.EquirectangularReflectionMapping;
-        eq.colorSpace = THREE.SRGBColorSpace;
-        eq.flipY = true;
-        eq.needsUpdate = true;
-        skyTexture = eq;
-        scene.background = eq;
-        envMap = pmrem.fromEquirectangular(eq);
-        scene.environment = envMap.texture;
-        options.onChange?.();
-      });
-    }
-  };
-
-  // ---- Blends (the sky in place, cross-fade layers) ----------------------------
-  const procParams = (sky: SkyLike): SkyParams => physicalSkyParams(sky, sunDirection(sky));
-  /**
-   * Bake the image-based lighting from the bake scene (its sky as `sky` is
-   * now): into the target of the last bake when there is one.
-   */
-  const bakeIbl = (sky: SkyLike): void => {
-    if (bake === null) return;
-    const params = bake.mode === 'procedural' ? procParams(sky) : undefined;
-    if (params !== undefined) setSkyUniforms(bake.mesh, params);
-    envMap = pmrem.fromScene(bake.scene, 0, 0.1, bake.mode === 'procedural' ? 10000 : 100, envMap !== null ? { renderTarget: envMap } : {});
-    scene.environment = countEnvironmentBake(envMap.texture);
-    skyInputs(sky, bakedInputs, params);
-  };
-  /** Re-bake the image-based lighting from the sky as it is now (a blend moved it past the threshold). */
-  const rebakeIbl = (): void => {
-    iblDirty = false;
-    framesSinceBake = 0;
-    const sky = env?.sky;
-    if (sky === undefined || layers.size > 0 || bake === null || bake.mode !== sky.mode) return;
-    iblRebakes += 1;
-    bakeIbl(sky);
-  };
-  /** The built sky takes this sky's numbers (same structure): uniforms, a background colour, intensities. */
-  const updateSkyInPlace = (sky: SkyLike): void => {
-    applyEnvIntensity(sky);
-    if (sky.mode === 'gradient' && gradientMat !== null) {
-      const u = gradientSkyUniforms(gradientMat);
-      u?.top.value.set(sky.topColor ?? '#3d7cd6');
-      u?.horizon.value.set(sky.horizonColor ?? '#bfe3ff');
-      u?.bottom.value.set(sky.bottomColor ?? '#757575');
-      skyInputs(sky, inputsNow);
-      iblDirty = skyInputsDiffer('gradient', inputsNow, bakedInputs);
-    } else if (sky.mode === 'procedural' && skyMesh !== null) {
-      const p = procParams(sky);
-      setSkyUniforms(skyMesh, p);
-      skyInputs(sky, inputsNow, p);
-      iblDirty = skyInputsDiffer('procedural', inputsNow, bakedInputs);
-    } else if (sky.mode === 'color' && (scene.background as THREE.Color | null)?.isColor === true) {
-      (scene.background as THREE.Color).set(sky.color ?? '#7ec8ff');
-    }
-    applySkyRotation(scene, skyRotationRadians(sky));
-    // The static path's key follows (a later `set` with this sky changes nothing).
-    skyKey = skyKeyOf(sky);
-  };
-  const disposeLayer = (l: SkyLayer): void => {
-    if (l.mesh !== null) {
-      scene.remove(l.mesh);
-      l.mesh.geometry.dispose();
-    }
-    l.material?.dispose();
-    l.env?.dispose();
-    l.image?.dispose();
-  };
-  const disposeLayers = (): void => {
-    for (const l of layers.values()) disposeLayer(l);
-    layers.clear();
-  };
-  /** One cross-fade layer's mesh (built once per sky structure; its numbers updated per frame). */
-  const layerFor = (key: string, sky: SkyLike | null): SkyLayer => {
-    const had = layers.get(key);
-    if (had !== undefined) return had;
-    const rec: SkyLayer = { mesh: null, material: null, env: null, image: null };
-    layers.set(key, rec);
-    if (sky === null) return rec;
-    const addDome = (material: THREE.Material): void => {
-      material.transparent = true;
-      material.opacity = 0;
-      rec.material = material;
-      rec.mesh = gradientDome(material);
-      scene.add(heldDraw(rec.mesh));
-    };
-    if (sky.mode === 'gradient') {
-      const mat = gradientSkyMaterial(new THREE.Color(sky.topColor ?? '#3d7cd6'), new THREE.Color(sky.horizonColor ?? '#bfe3ff'), new THREE.Color(sky.bottomColor ?? '#757575'));
-      addDome(mat);
-      const tmp = new THREE.Scene();
-      const probe = new THREE.SphereGeometry(10, 32, 16);
-      tmp.add(new THREE.Mesh(probe, mat));
-      rec.env = pmrem.fromScene(tmp, 0, 0.1, 100);
-      probe.dispose();
-    } else if (sky.mode === 'color') {
-      addDome(imageSkyMaterial({ color: new THREE.Color(sky.color ?? '#7ec8ff') }));
-    } else if (sky.mode === 'procedural') {
-      const params = procParams(sky);
-      const mesh = createSkyMesh(params, cloudDrift);
-      const material = mesh.material as THREE.Material;
-      material.transparent = true;
-      material.opacity = 0;
-      rec.material = material;
-      rec.mesh = mesh;
-      scene.add(heldDraw(mesh));
-      const tmp = new THREE.Scene();
-      const clone = createSkyMesh(params, cloudDrift);
-      tmp.add(clone);
-      rec.env = pmrem.fromScene(tmp, 0, 0.1, 10000);
-      clone.geometry.dispose();
-      (clone.material as THREE.Material).dispose();
-    } else if (sky.cube !== undefined && sky.cube.length === 6) {
-      void Promise.all(sky.cube.map((id) => texture(id))).then((faces) => {
-        if (disposed || layers.get(key) !== rec || faces.some((f) => f === null)) return;
-        const cube = new THREE.CubeTexture(faces.map((f) => (f as THREE.Texture).image));
-        cube.colorSpace = THREE.SRGBColorSpace;
-        cube.needsUpdate = true;
-        rec.image = cube;
-        addDome(imageSkyMaterial({ cube }));
-        rec.env = pmrem.fromCubemap(cube);
-        options.onChange?.();
-      });
-    } else if (sky.texture !== undefined) {
-      void texture(sky.texture).then((t) => {
-        if (t === null || disposed || layers.get(key) !== rec) return;
-        const eq = new THREE.Texture(t.image as HTMLImageElement);
-        eq.colorSpace = THREE.SRGBColorSpace;
-        eq.flipY = true;
-        eq.needsUpdate = true;
-        rec.image = eq;
-        addDome(imageSkyMaterial({ equirect: eq }));
-        const refl = eq.clone();
-        refl.mapping = THREE.EquirectangularReflectionMapping;
-        refl.needsUpdate = true;
-        rec.env = pmrem.fromEquirectangular(refl);
-        options.onChange?.();
-      });
-    }
-    return rec;
-  };
-  /**
-   * Cross-fade: every sky a dome over the background, drawn in order with
-   * opacity = its weight over the weights drawn so far (so the picture is the
-   * weighted mix); the image-based lighting is the heaviest sky's.
-   */
-  const applyLayers = (list: readonly { readonly sky: SkyLike | null; readonly weight: number }[]): void => {
-    if (builtStruct !== '' || skyMesh !== null || skyDome !== null || envMap !== null || skyTexture !== null) {
-      clearSky();
-      skyKey = '';
-    }
-    const wantedKeys = new Set<string>();
-    let drawn = 0;
-    let heaviest: { key: string; weight: number; sky: SkyLike | null } = { key: '-', weight: -1, sky: null };
-    list.forEach((entry, i) => {
-      const key = entry.sky === null ? '-' : skyStruct(entry.sky);
-      wantedKeys.add(key);
-      const l = layerFor(key, entry.sky);
-      if (entry.weight > heaviest.weight) heaviest = { key, weight: entry.weight, sky: entry.sky };
-      drawn += entry.weight;
-      if (entry.sky === null) return;
-      const opacity = drawn <= 0 ? 0 : entry.weight / drawn;
-      if (l.material !== null) {
-        l.material.opacity = opacity;
-        if (entry.sky.mode === 'gradient') {
-          const u = gradientSkyUniforms(l.material);
-          u?.top.value.set(entry.sky.topColor ?? '#3d7cd6');
-          u?.horizon.value.set(entry.sky.horizonColor ?? '#bfe3ff');
-          u?.bottom.value.set(entry.sky.bottomColor ?? '#757575');
-        } else if (entry.sky.mode === 'color') (l.material as THREE.Material & { color: THREE.Color }).color.set(entry.sky.color ?? '#7ec8ff');
-      }
-      if (l.mesh !== null) {
-        l.mesh.renderOrder = -1000 + i;
-        l.mesh.visible = opacity > 0;
-        // A dome samples by its local direction: turning the mesh turns the image as the background's rotation does.
-        const turn = skyRotationRadians(entry.sky);
-        if (l.mesh.rotation.y !== turn) {
-          l.mesh.rotation.y = turn;
-          l.mesh.updateMatrixWorld(true);
-        }
-      }
-    });
-    for (const [key, l] of [...layers.entries()]) {
-      if (wantedKeys.has(key)) continue;
-      disposeLayer(l);
-      layers.delete(key);
-    }
-    scene.environment = layers.get(heaviest.key)?.env?.texture ?? null;
-    applySkyRotation(scene, skyRotationRadians(heaviest.sky));
-    const s = scene as THREE.Scene & { environmentIntensity?: number };
-    s.environmentIntensity = heaviest.sky?.environmentIntensity ?? 1;
-    scene.background = baseBackground;
-  };
+  const sky = new EnvironmentSky({ renderer: renderer as unknown as ConstructorParameters<typeof EnvironmentSky>[0]['renderer'], scene, drift: cloudDrift, loadTexture: texture, ...(options.onChange !== undefined ? { onChange: options.onChange } : {}), ...(options.ahead !== undefined ? { ahead: options.ahead } : {}) });
 
   /** The drawn look's fogs, and the sun its height fog glows towards: the key light's, else a physical sky's. */
   const applyFog = (): void => {
-    const sky = env?.sky;
-    sceneFog.setSun(keyLight !== null ? [-keyLight[0], -keyLight[1], -keyLight[2]] : sky?.mode === 'procedural' ? sunDirection(sky).toArray() : null);
+    sceneFog.setSun(sky.towardSun()?.toArray() ?? null);
     sceneFog.apply(env);
   };
 
@@ -846,9 +387,6 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       if (next === null) {
         if (!blending) return;
         blending = false;
-        disposeLayers();
-        clearSky();
-        skyKey = '';
         self.set(baseEnv);
         return;
       }
@@ -858,14 +396,8 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       const tone = TONE[p?.toneMapping ?? 'agx'] ?? THREE.NoToneMapping;
       if (renderer.toneMapping !== tone) renderer.toneMapping = tone;
       renderer.toneMappingExposure = p?.exposure ?? 1;
+      sky.show(next.skyLayers !== undefined && next.skyLayers.length > 0 ? next.skyLayers : [{ sky: next.sky ?? null, weight: 1 }]);
       applyFog();
-      if (next.skyLayers !== undefined && next.skyLayers.length > 1) applyLayers(next.skyLayers);
-      else {
-        if (layers.size > 0) disposeLayers();
-        const sky = next.sky;
-        if (sky !== undefined && builtStruct !== '' && builtStruct === skyStruct(sky)) updateSkyInPlace(sky);
-        else buildSky();
-      }
       options.onChange?.();
     },
     set(next) {
@@ -875,7 +407,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       const p = next?.post;
       renderer.toneMapping = TONE[p?.toneMapping ?? (next === null ? 'none' : 'agx')] ?? THREE.NoToneMapping;
       renderer.toneMappingExposure = p?.exposure ?? 1;
-      buildSky();
+      sky.show([{ sky: next?.sky ?? null, weight: 1 }]);
       applyFog();
       // The pipeline's key holds everything it is built from (a sky colour edit
       // does not rebuild and recompile it).
@@ -885,27 +417,28 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       const same = JSON.stringify(direction) === JSON.stringify(keyLight);
       keyLight = direction === null ? null : [direction[0], direction[1], direction[2]];
       if (same) return;
+      // A sun that follows the light moves in place (no new sky; its light is made again a little later).
+      sky.setKeyLight(keyLight);
       applyFog();
-      // A sun that follows the light moves in place (no new sky; the lighting is re-baked a little later).
-      const sky = env?.sky;
-      if (sky !== undefined && sky.mode === 'procedural' && sky.sunFromLight !== false && skyMesh !== null && layers.size === 0) updateSkyInPlace(sky);
-      else if (layers.size === 0) buildSky();
     },
+    atOnce: () => post.atOnce(),
     setAnimating(on) {
       animating = on;
     },
     driftClouds(seconds, wind) {
-      const sky = env?.sky;
-      if (sky === undefined || sky.mode !== 'procedural') return;
-      drift.at(seconds, wind, sky.cloudTime ?? SKY_DEFAULTS.cloudTime, driftNow);
+      const { physical } = sky;
+      if (physical === null) return;
+      drift.at(seconds, wind, physical.cloudTime ?? SKY_DEFAULTS.cloudTime, driftNow);
       cloudDrift.value.set(driftNow[0], driftNow[1]);
     },
     setFogVolumes(list) {
       post.setFogVolumes(list);
     },
     setQuality(id) {
-      // The next frame's key says whether the stack changes.
+      if (id === qualityOverride) return;
+      // The next frame's key says whether the stack changes: at once, with the scene's programs (quality-control.ts).
       qualityOverride = id;
+      post.atOnce();
     },
     setRender(next) {
       post.setRender(next);
@@ -913,27 +446,35 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     needsPipeline: () => post.scales || (options.scenePasses?.() ?? null) !== null,
     render(camera, withoutStack = false) {
       if (disposed) return;
-      // The lighting of a sky a blend changed, at most every 30th frame (a PMREM bake is not free: a cube render and blur passes);
-      // Only once the sky moved past SKY_REBAKE_THRESHOLD from the last bake.
-      framesSinceBake += 1;
-      if (iblDirty && framesSinceBake >= 30) rebakeIbl();
-      if (sceneFog.frame(performance.now())) options.onChange?.();
+      const now = performance.now();
+      const skyComes = sky.frame(now);
+      if (sceneFog.frame(now) || skyComes) options.onChange?.();
       post.follow(camera);
-      exposure.apply(renderer, postNow()?.exposure ?? 1, performance.now());
+      exposure.apply(renderer, postNow()?.exposure ?? 1, now);
       const { stack } = post;
-      if (stack === null) return inPartSpan(PLAIN_RENDER_SPAN, () => renderer.render(scene, camera));
-      post.update(camera, keyLight);
-      stack.setTemporalHold(!animating);
-      if (withoutStack) return inPartSpan(PLAIN_RENDER_SPAN, () => stack.renderPlain());
-      inPartSpan(POST_STACK_SPAN, () => stack.render());
-      post.drawn();
-      if (post.stages.metered) exposure.afterFrame(renderer, () => stack.meterSource());
+      if (stack === null) inPartSpan(PLAIN_RENDER_SPAN, () => renderer.render(scene, camera));
+      else {
+        post.update(camera, keyLight);
+        stack.setTemporalHold(!animating);
+        if (withoutStack) inPartSpan(PLAIN_RENDER_SPAN, () => post.draw(true));
+        else {
+          inPartSpan(POST_STACK_SPAN, () => post.draw(false));
+          post.drawn();
+          if (post.stages.metered) exposure.afterFrame(renderer, () => stack.meterSource());
+        }
+      }
+      sky.frameDrawn();
     },
     drawsStack: () => !disposed && post.stack !== null,
     looksPost: () => post.looksPost(),
     compileAsync(camera, objects) {
       if (disposed) return settledPrecompile;
-      sceneFog.frame(performance.now());
+      const ahead = objects === undefined ? null : (options.ahead?.next?.take(objects) ?? null);
+      if (ahead !== null) return ahead;
+      const now = performance.now();
+      // Programs of a few objects are built beside the frames; for the whole scene the picture waits.
+      if (objects === undefined) sky.settle(now);
+      sceneFog.frame(now);
       post.follow(camera);
       if (post.stack === null) return compileIntoTarget(renderer, scene, camera, renderer.getRenderTarget(), renderer.getMRT(), objects);
       post.update(camera, keyLight);
@@ -954,7 +495,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
         fallback: post.fallback,
         quality: level().id,
         samples: post.samples,
-        iblRebakes,
+        iblRebakes: sky.remadeLights,
         render: { ao: render.ao, scale: render.scale, dynamic: render.dynamic, upscale: upscaled ? (passes.includes('taau') ? 'taau' : render.upscale) : null, internal: stack?.internalSize() ?? null, taauHolding: stack?.temporalHolding() ?? null },
         reflections: post.reflectionStats(),
         exposure: exposure.diagnostics(renderer.toneMappingExposure),
@@ -963,11 +504,9 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     dispose() {
       disposed = true;
       post.dispose();
-      disposeLayers();
-      clearSky();
+      sky.dispose();
       sceneFog.dispose();
       exposure.dispose();
-      pmrem.dispose();
     },
   };
   return self;

@@ -101,12 +101,19 @@ export function putBackOnThrow<T>(renderer: FrameRenderer, scene: FrameScene, dr
 /**
  * Run `draw` with the renderer's outputs (MRT) put aside and back, its target left to `draw`: for three's own helpers
  * that set their targets themselves and keep whatever outputs are set (the PMREM generator's cube camera and blur).
+ * They put the target back only when nothing throws, so it is put back here when something does.
  */
 export function withOutputsAside<T>(renderer: OwnTargetRenderer, draw: () => T): T {
+  const target0 = renderer.getRenderTarget();
+  const face0 = renderer.getActiveCubeFace?.() ?? 0;
+  const level0 = renderer.getActiveMipmapLevel?.() ?? 0;
   const mrt0 = renderer.getMRT?.() ?? null;
   renderer.setMRT?.(null);
   try {
     return draw();
+  } catch (e) {
+    renderer.setRenderTarget(target0, face0, level0);
+    throw e;
   } finally {
     renderer.setMRT?.(mrt0);
   }
@@ -115,17 +122,7 @@ export function withOutputsAside<T>(renderer: OwnTargetRenderer, draw: () => T):
 /** What the environment asks of three's PMREM generator. */
 export interface PmremLike {
   fromScene(scene: THREE.Scene, sigma?: number, near?: number, far?: number, options?: { renderTarget?: unknown }): { texture: THREE.Texture; dispose(): void };
-  fromEquirectangular(texture: THREE.Texture): { texture: THREE.Texture; dispose(): void };
-  fromCubemap(texture: THREE.CubeTexture): { texture: THREE.Texture; dispose(): void };
+  fromEquirectangular(texture: THREE.Texture, target?: unknown): { texture: THREE.Texture; dispose(): void };
+  fromCubemap(texture: THREE.CubeTexture, target?: unknown): { texture: THREE.Texture; dispose(): void };
   dispose(): void;
-}
-
-/** A PMREM generator whose every bake draws with the renderer's outputs put aside (a bake made while a precompile holds the scene pass's). */
-export function pmremWithOutputsAside(renderer: OwnTargetRenderer, pmrem: PmremLike): PmremLike {
-  return {
-    fromScene: (scene, sigma, near, far, options) => withOutputsAside(renderer, () => pmrem.fromScene(scene, sigma, near, far, options)),
-    fromEquirectangular: (texture) => withOutputsAside(renderer, () => pmrem.fromEquirectangular(texture)),
-    fromCubemap: (texture) => withOutputsAside(renderer, () => pmrem.fromCubemap(texture)),
-    dispose: () => pmrem.dispose(),
-  };
 }

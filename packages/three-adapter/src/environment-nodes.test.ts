@@ -14,8 +14,8 @@ import type { WebGPURenderer } from 'three/webgpu';
 import type { FogVolumeBox, PostNumbers, PostPlan } from './environment-nodes';
 import { VoxelIndoorLight } from './voxel-indoor-light';
 
-/** Each PMREM scene bake — into a new target or the one given. */
-const pmremBakes: ('new' | 'reused')[] = [];
+/** Each use of three's PMREM generator for a sky: a map handed out (none of its draws made), or a light made into one. */
+const pmremBakes: ('map' | 'light')[] = [];
 const built: { plan: PostPlan; updates: FogVolumeBox[][]; renders: number; plainRenders: number; meterAsks: number; disposed: boolean; luts: (THREE.Texture | null)[]; params: PostNumbers[]; scales: number[]; most: (number | undefined)[] }[] = [];
 const pipelineEvents: string[] = [];
 
@@ -23,7 +23,7 @@ vi.mock('three/webgpu', async (importOriginal) => {
   const real = await importOriginal<typeof import('three/webgpu')>();
   class PMREMGenerator {
     fromScene(_s: unknown, _sigma?: number, _near?: number, _far?: number, options?: { renderTarget?: { texture: THREE.Texture; dispose(): void } }): { texture: THREE.Texture; dispose(): void } {
-      pmremBakes.push(options?.renderTarget !== undefined ? 'reused' : 'new');
+      pmremBakes.push(options?.renderTarget !== undefined ? 'light' : 'map');
       return options?.renderTarget ?? { texture: new THREE.Texture(), dispose: () => undefined };
     }
     fromEquirectangular(): { texture: THREE.Texture; dispose(): void } {
@@ -74,10 +74,11 @@ vi.mock('./environment-nodes', async (importOriginal) => {
   };
 });
 
-const { createEnvironmentRenderer, skyInputsDiffer, SKY_REBAKE_THRESHOLD } = await import('./environment');
+const { createEnvironmentRenderer } = await import('./environment');
+const { skyInputsDiffer, SKY_REBAKE_THRESHOLD } = await import('./sky-numbers');
 
 function nodeRenderer(): WebGPURenderer & { render: ReturnType<typeof vi.fn> } {
-  return { isWebGPURenderer: true, toneMapping: THREE.NoToneMapping, toneMappingExposure: 1, samples: 4, getPixelRatio: () => 1, render: vi.fn() } as unknown as WebGPURenderer & { render: ReturnType<typeof vi.fn> };
+  return { isWebGPURenderer: true, toneMapping: THREE.NoToneMapping, toneMappingExposure: 1, samples: 4, getPixelRatio: () => 1, getRenderTarget: () => null, setRenderTarget: () => undefined, render: vi.fn() } as unknown as WebGPURenderer & { render: ReturnType<typeof vi.fn> };
 }
 
 afterEach(() => {
@@ -100,7 +101,9 @@ describe('environment renderer on WebGPURenderer', () => {
     env.driftClouds(3, { dirX: 1, dirZ: 0, speed: 0 });
     expect(sky.cloudDrift.value.toArray()).toEqual([0, 0]);
     expect(sky.sunPosition.value.toArray().map((v) => Math.round(v * 1000) / 1000 + 0)).toEqual([0, 0.707, 0.707]);
-    expect(scene.environment).not.toBeNull();
+    // Its light is made with the next frame.
+    env.render(new THREE.PerspectiveCamera());
+    expect([scene.environment !== null, scene.environmentIntensity]).toEqual([true, 1]);
     // The clouds' own fields, and the drift along the global wind from the sky's start (a new sky starts its clock afresh).
     const cloudScene = new THREE.Scene();
     const fresh = createEnvironmentRenderer(nodeRenderer(), cloudScene, { loadTexture: async () => null });
@@ -123,9 +126,11 @@ describe('environment renderer on WebGPURenderer', () => {
     expect(m.fog).toBe(false);
     expect(m.vertexNode).not.toBeNull(); // on the far plane
     expect(m.colorNode).not.toBeNull();
-    expect(scene.environment).not.toBeNull();
+    env.render(new THREE.PerspectiveCamera());
+    expect([scene.environment !== null, scene.environmentIntensity]).toEqual([true, 1]);
     env.dispose();
     expect(scene.children).toHaveLength(0);
+    expect(scene.environment).toBeNull();
   });
 
   it('plans the post stack per quality level and rebuilds only on a change (not on same-size frames)', () => {
@@ -298,12 +303,13 @@ describe('environment renderer on WebGPURenderer', () => {
     expect(renderer.toneMappingExposure).toBe(0.5);
     expect(built).toHaveLength(1);
     expect(built[0]!.params.at(-1)!.grading).toMatchObject({ contrast: 0.3 });
-    // Two different skies: layers over the background, opacity = share.
+    // Two different skies: the one there stays below, the other over it, its opacity its share.
     env.setBlend({ skyLayers: [{ sky: { mode: 'gradient', topColor: '#102040' }, weight: 0.75 }, { sky: { mode: 'color', color: '#ff0000' }, weight: 0.25 }] });
     const layers = scene.children.filter((o) => (o as THREE.Mesh).isMesh === true) as THREE.Mesh[];
     expect(layers).toHaveLength(2);
     expect(layers.map((l) => (l.material as THREE.Material).opacity)).toEqual([1, 0.25]);
-    expect(layers.every((l) => (l.material as THREE.Material).transparent)).toBe(true);
+    expect(layers.map((l) => (l.material as THREE.Material).transparent)).toEqual([false, true]);
+    expect(layers[0]).toBe(dome);
     // Back to the environment: one dome with the base colours, the base fog and exposure.
     env.setBlend(null);
     const back = scene.children.filter((o) => (o as THREE.Mesh).isMesh === true) as THREE.Mesh[];
@@ -315,7 +321,7 @@ describe('environment renderer on WebGPURenderer', () => {
     expect(scene.children).toHaveLength(0);
   });
 
-  it('a blended sky re-bakes its lighting into the same target, only past the threshold, at most every 30th frame', () => {
+  it('a blended sky has its light made again into the same map, only past the threshold, at most every 30th frame', () => {
     const renderer = nodeRenderer();
     const scene = new THREE.Scene();
     const env = createEnvironmentRenderer(renderer, scene, { loadTexture: async () => null });
@@ -325,31 +331,33 @@ describe('environment renderer on WebGPURenderer', () => {
     };
     pmremBakes.length = 0;
     env.set({ sky: { mode: 'procedural', turbidity: 6, sunFromLight: false, sunElevation: 30 } });
-    expect(pmremBakes).toEqual(['new']);
+    expect(pmremBakes).toEqual([]);
+    frames(1);
+    expect(pmremBakes).toEqual(['map', 'light']);
     const texture = scene.environment;
     frames(40);
-    // Under the threshold (turbidity 0.5 %, the sun 0.3°): no re-bake, however many frames pass.
+    // Under the threshold (turbidity 0.5 %, the sun 0.3°): not made again, however many frames pass.
     env.setBlend({ sky: { mode: 'procedural', turbidity: 6.03, sunFromLight: false, sunElevation: 30.3 } });
     frames(60);
-    expect(pmremBakes).toEqual(['new']);
+    expect(pmremBakes).toHaveLength(2);
     expect(env.diagnostics().iblRebakes).toBe(0);
-    // Past it: one re-bake after at most 30 frames, into the same target (the scene keeps the same texture).
+    // Past it: once, after at most 30 frames, into the same map (the scene keeps the same texture).
     env.setBlend({ sky: { mode: 'procedural', turbidity: 7, sunFromLight: false, sunElevation: 30.3 } });
     frames(30);
-    expect(pmremBakes).toEqual(['new', 'reused']);
+    expect(pmremBakes).toEqual(['map', 'light', 'light']);
     expect(scene.environment).toBe(texture);
     expect(env.diagnostics().iblRebakes).toBe(1);
-    // A new t every frame, each change small but adding up: re-baked against the last bake, not the last frame.
+    // A new t every frame, each change small but adding up: against the numbers it was last made with, not the last frame's.
     for (let i = 1; i <= 90; i += 1) {
       env.setBlend({ sky: { mode: 'procedural', turbidity: 7 + i * 0.01, sunFromLight: false, sunElevation: 30.3 } });
       frames(1);
     }
-    frames(30); // the ramp's last bake lands
-    const rebakes = env.diagnostics().iblRebakes - 1;
-    expect(rebakes).toBeGreaterThanOrEqual(2);
-    expect(rebakes).toBeLessThanOrEqual(4);
-    expect(pmremBakes.slice(1).every((b) => b === 'reused')).toBe(true);
-    // Only fog and exposure change: nothing to re-bake.
+    frames(30); // the ramp's last one lands
+    const again = env.diagnostics().iblRebakes - 1;
+    expect(again).toBeGreaterThanOrEqual(2);
+    expect(again).toBeLessThanOrEqual(4);
+    expect(pmremBakes.filter((b) => b === 'map')).toHaveLength(1);
+    // Only fog and exposure change: nothing to make again.
     const before = pmremBakes.length;
     for (let i = 0; i < 60; i += 1) {
       env.setBlend({ sky: { mode: 'procedural', turbidity: 7.9, sunFromLight: false, sunElevation: 30.3 }, fog: { mode: 'exp2', color: '#808080', density: 0.01 + i * 0.001 }, post: { exposure: 1 - i * 0.01 } });
@@ -359,13 +367,15 @@ describe('environment renderer on WebGPURenderer', () => {
     // A gradient sky: the colours count in sRGB channels.
     env.setBlend(null);
     env.set({ sky: { mode: 'gradient', topColor: '#4080ff' } });
+    frames(1);
     pmremBakes.length = 0;
     env.setBlend({ sky: { mode: 'gradient', topColor: '#4081ff' } });
     frames(40);
     expect(pmremBakes).toEqual([]);
     env.setBlend({ sky: { mode: 'gradient', topColor: '#4090ff' } });
     frames(30);
-    expect(pmremBakes).toEqual(['reused']);
+    expect(pmremBakes).toEqual(['light']);
+    expect(scene.environment).toBe(texture);
     env.dispose();
   });
 
@@ -601,7 +611,7 @@ describe('environment renderer on WebGPURenderer', () => {
     /** A renderer of the environment past its first picture, with `toCome` the looks the game may go to. */
     const playing = (toCome: { post?: object }[] = [], textures: Record<string, THREE.Texture | null> = {}) => {
       let onScreen = false;
-      const ahead = { turns: { stamp: 0, over: (n: number) => n !== Number.POSITIVE_INFINITY || !onScreen }, toCome: () => toCome as never[] };
+      const ahead = { turns: { stamp: 0, over: (n: number) => n !== Number.POSITIVE_INFINITY || !onScreen, retire: (dispose: () => void) => dispose() }, toCome: () => toCome as never[] };
       const env = createEnvironmentRenderer(nodeRenderer(), new THREE.Scene(), { loadTexture: async (id) => textures[id] ?? null, ahead });
       const camera = new THREE.PerspectiveCamera();
       const draw = (post?: object): void => {

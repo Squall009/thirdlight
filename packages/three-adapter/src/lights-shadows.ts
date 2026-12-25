@@ -35,10 +35,11 @@ import * as THREE from 'three';
 import { blendLight, type EnvironmentBlendView, type EnvironmentLightValues, type ResourceManager } from '@thirdlight/runtime';
 
 import type { CachedShadowCounts, ShadowMaps, StaticShiftMode } from './cached-shadow';
+import type { TurnsLike } from './light-abilities';
 import { decideShadows, deriveShadowCamera, directionalShadowSettings, SHADOW_PROFILE, type AuthoredLight, type ShadowOutcome, type ShadowReason, type ShadowRegion } from './lighting';
 import { selectSceneLights, type SceneLightEntry, type SceneLightKind, type SceneLightSelection } from './scene-lights';
 import type { StaticShadowRevision } from './shadow-casters';
-import { shownLightNeeds, ShownLights, type ShownLightTurns, type SunValues } from './shown-lights';
+import { shownLightNeeds, ShownLights, type SunValues } from './shown-lights';
 import { textureHolds } from './texture-holds';
 import type { ShadowCover } from './view-cull';
 import { markProbeHeld } from './probe-lighting';
@@ -84,7 +85,7 @@ export interface LightEntityLike {
 export interface SceneLightsOptions {
   readonly scene: THREE.Scene;
   /** How the scene's draws come to other lights while frames go on (absent: at once, their programs built where they are first drawn). */
-  readonly turns?: ShownLightTurns;
+  readonly turns?: TurnsLike;
   /** Where cookies are decoded and held, and the decoder (null: cookies are not drawn). */
   readonly resources: ResourceManager;
   readonly loadCookie: ((assetId: string) => Promise<THREE.Texture | null>) | null;

@@ -377,6 +377,95 @@ describe('the scene\'s lights change while frames are drawn', () => {
     expect(s.turns.over(s.turns.stamp - 1)).toBe(true);
   });
 
+  describe('and a picture under other lights is made ahead', () => {
+    /** A light of the screen's own that only the other picture has. */
+    let own: THREE.DirectionalLight;
+    const camera = new THREE.PerspectiveCamera();
+    const lit = <T>(take: () => T): T => {
+      own.visible = true;
+      try {
+        return take();
+      } finally {
+        own.visible = false;
+      }
+    };
+    beforeEach(() => {
+      own = Object.assign(sun(), { visible: false });
+      s.scene.add(own);
+      s.frame();
+    });
+
+    it('under its lights, and nothing on the screen turns to them', () => {
+      const { under, builds } = lit(() => s.turns.ahead(() => s.compile()));
+      expect(builds).toBe(40);
+      for (const lights of under.values()) expect(lights).toEqual([day, own]);
+      for (let i = 0; i < 5; i += 1) {
+        const f = s.frame();
+        expect(f.builds).toBe(0);
+        for (const lights of f.under.values()) expect(lights).toEqual([day]);
+      }
+      expect([s.turns.underway, s.asked.length, s.turns.counts.turns]).toEqual([false, 0, 0]);
+      expect(lit(() => s.turns.aheadHolds(s.scene, camera))).toBe(true);
+      // It takes over: every draw in the next frame, each with the program it was given.
+      own.visible = true;
+      s.turns.land();
+      const f = s.frame();
+      expect(f.builds).toBe(0);
+      expect(f.under.size).toBe(40);
+      for (const lights of f.under.values()) expect(lights).toEqual([day, own]);
+      expect([s.turns.underway, s.asked.length, s.alone.length]).toEqual([false, 0, 0]);
+      expect(s.turns.over(s.turns.stamp - 1)).toBe(true);
+    });
+
+    it('for the lights of that time: it is told when the scene has others since', () => {
+      lit(() => s.turns.ahead(() => s.compile()));
+      const lamp = new THREE.AmbientLight();
+      s.scene.add(lamp);
+      expect(lit(() => s.turns.aheadHolds(s.scene, camera))).toBe(false);
+      // Made again for them, it is all there.
+      expect(lit(() => s.turns.ahead(() => s.compile())).builds).toBe(40);
+      expect(lit(() => s.turns.aheadHolds(s.scene, camera))).toBe(true);
+      // One in another layer than the camera draws is no light of it.
+      const elsewhere = new THREE.HemisphereLight();
+      elsewhere.layers.set(5);
+      s.scene.add(elsewhere);
+      expect(lit(() => s.turns.aheadHolds(s.scene, camera))).toBe(true);
+    });
+
+    it('and is not drawn after all: the programs on the screen stay, and it has to be made again', () => {
+      lit(() => s.turns.ahead(() => s.compile()));
+      s.turns.noneAhead();
+      expect(lit(() => s.turns.aheadHolds(s.scene, camera))).toBe(false);
+      const f = s.frame();
+      expect(f.builds).toBe(0);
+      for (const lights of f.under.values()) expect(lights).toEqual([day]);
+    });
+
+    it('and takes over: a light only the picture before it had goes without the next one waiting for anything', () => {
+      // One with textures of its own, as the screen's lights have.
+      const before = Object.assign(sun(), { castShadow: true });
+      s.scene.add(before);
+      s.compile();
+      s.turns.cut();
+      s.frame();
+      before.visible = false;
+      own.visible = true;
+      s.turns.ahead(() => s.compile());
+      before.visible = true;
+      own.visible = false;
+      s.frame();
+      before.visible = false;
+      own.visible = true;
+      s.turns.land();
+      before.removeFromParent();
+      before.dispose();
+      expect(s.told.lost).toBe(0);
+      const f = s.frame();
+      expect(f.builds).toBe(0);
+      for (const lights of f.under.values()) expect(lights).toEqual([day, own]);
+    });
+  });
+
   it('starts anew with another renderer', async () => {
     const other = await stage();
     s.scene.add(new THREE.AmbientLight());

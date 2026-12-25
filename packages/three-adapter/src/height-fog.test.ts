@@ -21,6 +21,7 @@ function stage(options: Omit<SceneFogOptions, 'turns'> = {}) {
       return at.frames;
     },
     over: (stamp: number) => at.overAt > stamp || !at.shown,
+    retire: (dispose: () => void) => dispose(),
   };
   const fog = createSceneFog(scene, { ...options, turns });
   return {
