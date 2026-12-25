@@ -654,9 +654,11 @@ page in the same commit.
   point and spot lights by three's falloff and cone, rect and line lights by their centre (colour × the cosine from
   their facing over d², both sides where two-sided, d² not below the half diagonal's square; no LTC), a shadowed light
   by one compare in the shadow atlas at the point (bias only), no cookie, no room test, a light whose mask leaves out
-  layer 1 none; an unshadowed lamp lights fog through walls, as surfaces. Read every `lampStride`-th step (the tier's
-  fog row: 4 at low, 1 at medium and high; 0 none): the read steps' weighed mean stands for the ray, the same steps for
-  every pixel of a frame (a pixel's own would keep its thread group reading at every step), moved by the frame. A draw's
+  layer 1 none; an unshadowed lamp lights fog through walls, as surfaces. Read once for every run of `lampStride` steps
+  (the tier's fog row: 4 at low, 2 at medium and high; 0 none), at the run's end, the same step for every pixel (a
+  pixel's own would keep its thread group reading at every step): where the pixel's offset falls in the fog the run holds
+  (`fogLampReadAt`), and that light stands for the run's fog. A thin sheet is lit where it stands, a thick bank at its
+  front, and over pixels and frames the reads mean what one in every step gives (D1914). A draw's
   program keys on the clusters' `shadows` and `areas` flags alone, a post pass's (the march, the fog volumes) on whether
   there are lamps: it reads all that lamps may be, so it is not built again for one. None binds the light tables. The far fog and the fog
   volumes read the sun and ambient once a pixel (the far fog an optical metre in, the fog volumes at the middle of the
@@ -665,9 +667,12 @@ page in the same commit.
   (4 at low, 8 at medium and high) along each box's span, moved per pixel and frame (`fogPixelJitter`, the march's);
   one read a pixel drew a lamp-lit box's faces (D1250). The volumes' stack is built again when the first lamps come or
   the tier's points change (`fog-volume-ray.ts`). A ray crossing two gases
-  takes their weighed mean colour, lit share and glow. **Resolution**: drawn into its own target at the tier's `marchScale` (0.5 / 0.5 / 1) of
-  the scene pass's size (half float: the colour premultiplied, what is let through), then laid over the picture by a
-  four-texel upsample weighed by how near each texel's depth is to the pixel's. The look's numbers per window slot
+  takes their weighed mean colour, lit share and glow. **Resolution**: drawn into its own target at the tier's `marchScale` (0.5 at every tier) of
+  the scene pass's size (half float: the colour premultiplied, what is let through; beside it how far the texel
+  marched), then laid over the picture by a four-texel upsample weighed by how near that is to the pixel's depth. A texel
+  marches to the nearest of the four pixels it covers and the next one to the farthest, as on a chessboard
+  (`fogTexelDepth`), so a branch or a post thinner than a texel, and what is seen past it, each find a texel that ended
+  there; with each texel's middle alone every other railing in fog was drawn as the fog behind it (D1914). The look's numbers per window slot
   (colour, extinction a metre, lit, glow, noise size) are uniform arrays set each frame from the surface's material
   table (`VoxelSurface.tableEntry`: `gas`, `gasLight` with the noise size in its third value), so a record's change
   reaches the fog with no part read again. **Cost and absence**: the stage is in the stack only while a view's window
@@ -675,7 +680,7 @@ page in the same commit.
   or, with gas in view, the kinds of light it reads change): a world without gas builds no program. GPU pass category `fog` (`voxel fog march`:
   its hide skips the stage's body). Texture units (`voxel-texture-units.test.ts`): the march 0 / 6 at medium and
   high (window, depth, shade lines, the volume's pool and index, the lamps' shadow atlas) and two storage buffers (the
-  sun field's cover, the light lists), 0 / 4 at low (no volume) with the same two buffers; its composite 0 / 3. **Order**: over
+  sun field's cover, the light lists), 0 / 4 at low (no volume) with the same two buffers; its composite 0 / 4. **Order**: over
   everything the scene pass drew, transparent draws too (none writes depth, so fog behind a pane is laid over the
   pane); liquid is opaque and in the depth, so fog over water is exact. One window is drawn a page (the first world
   whose window holds gas). **The density overlay** (`VoxelWorldDraws.setGasOverlay`, the world mode's fog view

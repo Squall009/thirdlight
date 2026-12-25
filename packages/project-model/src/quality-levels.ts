@@ -245,8 +245,8 @@ export interface FogTierSettings {
   /** Whether the interactive ground fog runs. */
   readonly interactive: boolean;
   /**
-   * Which march steps read the local lights: every `lampStride`-th (1: each step; 2 or 4: the read steps' weighed mean
-   * stands for the ray, the per-frame jitter moving which steps are read), 0: none.
+   * How many march steps share one read of the local lights (1: each step has its own; up to 4: read where the pixel's
+   * offset falls in the fog they hold, for all of them), 0: none are read.
    */
   readonly lampStride: number;
   /**
@@ -331,16 +331,17 @@ const FLUID_BY_TIER: Readonly<Record<LightingTier, Readonly<FluidTierSettings>>>
  * The fog by tier. Low (the Iris Xe at 720p, 30 Hz) marches at half the render size a side with 32 steps (a
  * half-resolution march of 64 steps over the whole view read about 0.5 ms there), no sun samples, a 1 m window over
  * 64 × 32 × 64 m, and no interactive fog (its presence field's pass alone read about 0.36 ms there, a cost the
- * 30 Hz frame is not given; `?fogInteractive=on` shows what it would draw); it reads the local lights every fourth
- * step (16 lamps, half shadowed, every one listed at every step: 3.6 ms over the whole view read at every step there,
+ * 30 Hz frame is not given; `?fogInteractive=on` shows what it would draw); it reads the local lights once every four
+ * steps (16 lamps, half shadowed, every one listed at every step: 3.6 ms over the whole view read at every step there,
  * 1.9 at every second, 1.1 at every fourth). Medium and high (unverified on target hardware): 0.5 m cells, more
- * steps, sun samples for shafts, the lamps at every step, high at the full render size over a window twice as wide,
- * and interactive fog.
+ * steps, sun samples for shafts, the lamps once every two steps, high over a window twice as wide, and interactive
+ * fog. High marches at half the render size a side as the others do: at the full size it took 133 million steps a
+ * frame at 1080p, medium 11, for a picture all but the same (the march's near and far texels keep thin things' edges).
  */
 const FOG_BY_TIER: Readonly<Record<LightingTier, Readonly<FogTierSettings>>> = Object.freeze({
   low: Object.freeze({ marchScale: 0.5, marchSteps: 32, sunSamples: 0, windowCellM: 1, windowCells: Object.freeze([64, 32, 64] as const), interactive: false, lampStride: 4, volumeLampPoints: 4 }),
-  medium: Object.freeze({ marchScale: 0.5, marchSteps: 48, sunSamples: 2, windowCellM: 0.5, windowCells: Object.freeze([128, 64, 128] as const), interactive: true, lampStride: 1, volumeLampPoints: 8 }),
-  high: Object.freeze({ marchScale: 1, marchSteps: 64, sunSamples: 4, windowCellM: 0.5, windowCells: Object.freeze([256, 64, 256] as const), interactive: true, lampStride: 1, volumeLampPoints: 8 }),
+  medium: Object.freeze({ marchScale: 0.5, marchSteps: 48, sunSamples: 2, windowCellM: 0.5, windowCells: Object.freeze([128, 64, 128] as const), interactive: true, lampStride: 2, volumeLampPoints: 8 }),
+  high: Object.freeze({ marchScale: 0.5, marchSteps: 64, sunSamples: 4, windowCellM: 0.5, windowCells: Object.freeze([256, 64, 256] as const), interactive: true, lampStride: 2, volumeLampPoints: 8 }),
 });
 
 /** Each tier's settings: the one place they are defined (a level may lay its own surface-cache, live-light, contact-shadow and reflection values over them). */

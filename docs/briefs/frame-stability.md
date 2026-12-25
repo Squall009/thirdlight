@@ -16,7 +16,7 @@ graphics. **No frame time on real hardware is claimed here.**
 | 7 | Page work is limited per job, not per frame (D1910) | fixed |
 | 8 | Big stores are copied whole when they grow | open |
 | 9 | A step of dynamic resolution is itself a hitch (D1911) | fixed |
-| 10 | High's fog does twelve times medium's work | open |
+| 10 | High's fog does twelve times medium's work (D1914) | fixed |
 
 Found on the way, both fixed: a light that casts shadows, coming into a scene that draws shadows, ended the picture
 (D1912), and lamps lit from another frame's place where nothing lit moved (D1913).
@@ -37,6 +37,8 @@ Found on the way, both fixed: a light that casts shadows, coming into a scene th
 - **7, what arrives beside the drawing** (all tiers; 60, 120 and 144 Hz): walk fast into land and props not seen
   yet, and across a zone border. The page's own time a frame (Profiler, page lane), late frames, the time the page's
   slices share (Budget), how long the last of a zone takes to come, and whether holes in the land are seen.
+- **10, fog** (all tiers): a street in mist with several shadowed lamps, by night and by day. GPU `fog` at high and
+  medium, and the look close to: railings and branches before a lamp, the light round a lamp while standing still.
 - **9, steps of the render scale** (all tiers): `?slowFrames=5`, then on, in a view with many objects, water and
   far terrain. The frame at a step against its neighbours (page and GPU), GPU memory (it holds the largest scale's
   textures throughout), and whether a step is seen.

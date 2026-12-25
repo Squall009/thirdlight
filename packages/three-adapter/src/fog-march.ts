@@ -25,19 +25,25 @@
  *   last), so fog in a building's shadow and behind thicker fog is dark and
  *   the sun falls through gaps in shafts. At low the shade is read once a
  *   ray, at the middle of the fog it crossed (no shafts). The ambient is read
- *   once a ray there. The local lights (fog-lamps.ts) every `lampStride`-th
- *   step, the frame moving which ({@link fogLampStep}; the same steps for
- *   every pixel of a frame, so a GPU's thread group skips them together):
- *   the read steps' weighed mean stands for the ray (a lamp's light changes
- *   over metres, a step's span or a few), so a stride of 2 or 4 halves or
+ *   once a ray there. The local lights (fog-lamps.ts) are read once for every
+ *   run of `lampStride` steps, where the pixel's offset falls in the fog the
+ *   run holds ({@link fogLampReadAt}), and that light stands for the run's
+ *   fog: neither a thin sheet nor the front of a thick bank goes unlit or is
+ *   lit from beside it, and over the frames the reads mean what one in every
+ *   step would. Every pixel reads at the same steps, so a GPU's thread group
+ *   makes the reads together: a run of 2 or 4 steps halves or
  *   quarters their cost. A ray crossing two gases takes their weighed mean
  *   colour, lit share and glow ({@link fogResolve}).
  * - **Resolution**: drawn into its own target at the tier's `marchScale` of
  *   the scene pass's size, colour premultiplied and the light let through,
  *   then laid over the picture at full size by a four-texel upsample weighed
- *   by how near each texel's depth is to the pixel's (fog does not bleed
- *   across a wall's silhouette). It reads the scene pass's own depth target:
- *   no copy of the depth buffer.
+ *   by how near the depth each texel marched to is to the pixel's (fog does
+ *   not bleed across a wall's silhouette). Below full size a texel marches to
+ *   the nearest of the four pixels it covers and the next one to the farthest,
+ *   as on a chessboard ({@link fogTexelDepth}), so a pixel of a thing thinner
+ *   than a texel (a branch, a post) finds a texel that ended at it, and the
+ *   pixel beside it one that went past. It reads the scene pass's own depth
+ *   target: no copy of the depth buffer.
  * - **Order**: over everything the scene pass drew, transparent draws
  *   included (none writes depth, so the fog behind a pane is laid over the
  *   pane too); liquid is opaque and in the depth, so fog over water is exact.
@@ -76,7 +82,7 @@ import type { InteractionField } from './interaction-field';
 import { drawInPart, partTexture, type PictureRooms } from './picture-part';
 
 const TSL: N = TSLTyped;
-const { Break, Fn, If, Loop, clamp, float, floor, getViewPosition, int, interleavedGradientNoise, ivec3, length, max, min, mix, mod, mx_noise_float, round, rtt, screenCoordinate, select, texture3D, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL;
+const { Break, Fn, If, Loop, clamp, float, floor, getViewPosition, int, interleavedGradientNoise, ivec2, ivec3, length, max, min, mix, mod, mx_noise_float, outputStruct, round, rtt, screenCoordinate, select, texture, texture3D, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL;
 
 /** How far a gas's detail noise moves its density either way (a share of it): the engine's one strength. */
 export const FOG_NOISE_STRENGTH = 0.7;
@@ -92,8 +98,11 @@ const FOG_OVERLAY_RAMP: ReadonlyArray<readonly [number, number, number]> = [
   [1, 0.9, 0.1],
 ];
 
-/** How sharply the upsample prefers texels at the pixel's depth: a texel 1/k of the pixel's distance off weighs half. */
+/** How sharply the upsample prefers texels at the pixel's depth: a texel 1/k of the distance off weighs half. */
 const UPSAMPLE_DEPTH_SHARPNESS = 40;
+
+/** The farthest a texel's march is written down as going to (metres; what a half float holds). */
+const FARTHEST_END_M = 60_000;
 
 /** `ScalarOps` with the exponential the march's light falloff takes. */
 export interface FogOps<F, B> extends ScalarOps<F, B> {
@@ -131,6 +140,28 @@ export function fogStepShare<F, B>(o: FogOps<F, B>, seen: F, od: F): { readonly 
   return { w: o.mul(seen, o.sub(o.n(1), pass)), seen: o.mul(seen, pass) };
 }
 
+/**
+ * The depth a texel of a march below full size goes to, of the `four` pixels it covers: the least, or on every other
+ * square of a chessboard (`other`) the greatest. A post, a rail or a gap thinner than a texel is then in every second
+ * texel along it and so is what is beside it, and through leaves both are always near. A line along the squares' own
+ * diagonal can lie on the wrong ones alone: the temporal upscale's shifts put it on both from frame to frame. (Taking
+ * whichever fewer of the four are at finds that line, and loses what is behind leaves.)
+ */
+export function fogTexelDepth<F, B>(o: FogOps<F, B>, four: readonly [F, F, F, F], other: B): F {
+  const [a, b, c, d] = four;
+  return o.select(other, o.max(o.max(a, b), o.max(c, d)), o.min(o.min(a, b), o.min(c, d)));
+}
+
+/**
+ * What a texel that marched to `end` metres counts for in the fog of a pixel at `z` metres, `near` its share by place
+ * alone: less by how far the two are apart against the nearer, so a wrong one counts as little behind a thin thing as
+ * on it.
+ */
+export function fogTexelWeight<F, B>(o: FogOps<F, B>, near: F, end: F, z: F): F {
+  const off = o.div(o.max(o.sub(end, z), o.sub(z, end)), o.max(o.min(end, z), o.n(1e-3)));
+  return o.add(o.div(near, o.add(o.mul(off, o.n(UPSAMPLE_DEPTH_SHARPNESS)), o.n(1))), o.n(1e-5));
+}
+
 /** Smoothstep of `x` over 0 … 1 (clamped). */
 export function fogSmoothstep<F, B>(o: FogOps<F, B>, x: F): F {
   const c = o.min(o.max(x, o.n(0)), o.n(1));
@@ -165,31 +196,30 @@ export function fogResolve<F, B>(o: FogOps<F, B>, W: F, sc: F, slit: F, sglow: F
   return o.mul(gasLitColour(o, o.mul(sc, k), light, o.mul(slit, k), o.mul(sglow, k)), W);
 }
 
-/**
- * Whether step `i` reads the local lights at stride `stride` (1: every step; 0: none), the read steps moved by `phase`
- * (0 … stride − 1: the frame's, {@link fogLampPhase}).
- */
-export function fogLampStep(i: number, stride: number, phase: number): boolean {
-  return stride > 0 && (i + phase) % stride === 0;
-}
+/** The most steps a run between two reads of the local lights holds: what one vector keeps the fog of. */
+const FOG_LAMP_RUN = 4;
 
 /**
- * How far along the ray a read step reads the lamps at stride `stride` > 1: its own point moved by the pixel's jitter across the stride
- * (`t + dt·(stride − 1)·(jitter − ½)`), so neighbouring pixels' reads cover the whole stride and its steps become noise
- * the frames' resolve averages, not bands at the same depths in every pixel. Centred on the step, so the reads over the
- * jitter stand for the steps around it without leaning deeper. Which steps read is unchanged.
+ * Where a run of steps reads the local lights that stand for all of it, in steps from its start: where `x` (0 … 1, the
+ * pixel's offset) of its fog lies before, `held` what the eye sees of the fog of each step. So a step is read as often
+ * as its fog counts, and pixels' and frames' offsets, evenly spread, read evenly over an even fog. A run without fog
+ * has nothing to light.
  */
-export function fogLampReadAt<F, B>(o: FogOps<F, B>, t: F, dt: F, stride: number, jitter: F): F {
-  return o.add(t, o.mul(o.mul(dt, o.n(stride - 1)), o.sub(jitter, o.n(0.5))));
+export function fogLampReadAt<F, B>(o: FogOps<F, B>, held: readonly F[], x: F): F {
+  const before: F[] = [o.n(0)];
+  for (const w of held) before.push(o.add(before.at(-1)!, w));
+  const share = o.mul(x, before.at(-1)!);
+  let at = o.n(held.length);
+  for (let k = held.length - 1; k >= 0; k--) {
+    const into = o.div(o.sub(share, before[k]!), o.max(held[k]!, o.n(1e-9)));
+    at = o.select(o.lt(share, before[k + 1]!), o.add(o.n(k), o.min(into, o.n(1))), at);
+  }
+  return at;
 }
 
-/**
- * Which steps of a stride frame `frame` reads: the same for every pixel (a pixel's own phase would leave some pixel of a
- * GPU's thread group reading at every step, and the group with it: the bench's stride 4 cost what stride 1 did), moved
- * each frame where the stack resolves frames over time, so the steps between are read in the next frames.
- */
-export function fogLampPhase(frame: number, stride: number): number {
-  return stride > 1 ? frame % stride : 0;
+/** Whether step `i` of `steps` ends a run of `stride` steps, for which the local lights are read once (0: they are not read). */
+export function fogLampRunEnds(i: number, stride: number, steps: number): boolean {
+  return stride > 0 && ((i + 1) % stride === 0 || i + 1 === steps);
 }
 
 /** Toward the sun, read `k` (0 …): its middle and its length in window texels (lengths 2, 4, 8, 16: each twice the last). */
@@ -277,10 +307,9 @@ export interface FogMarchCase {
   readonly noise?: (p: readonly number[]) => number;
   /** How much the presence field thins interactive gas at a point (0 … 1; absent: none). */
   readonly thin?: (p: readonly number[]) => number;
-  /** The local lights' irradiance at a point (absent: none), read every `lampStride`-th step (absent: 1) from the frame `frame`'s phase (absent: 0). */
+  /** The local lights' irradiance at a point (absent: none), read once for every `lampStride` steps (absent: 1). */
   readonly lamps?: (p: readonly number[]) => readonly number[];
   readonly lampStride?: number;
-  readonly frame?: number;
 }
 
 /** A reference ray's result: its colour premultiplied, what it lets through, the span it marched (metres; null: none). */
@@ -315,11 +344,10 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
   let sglow = 0;
   let sshade = 0;
   const sp = [0, 0, 0];
-  // The lamps' weighed sum over the steps that read them, and those steps' weights.
+  // The lamps' weighed sum, and the fog of each step of the run they are read for next.
   const sl = [0, 0, 0];
-  let wl = 0;
-  const stride = c.lamps === undefined ? 0 : (c.lampStride ?? 1);
-  const phase = fogLampPhase(c.frame ?? 0, stride);
+  const stride = c.lamps === undefined ? 0 : Math.min(c.lampStride ?? 1, FOG_LAMP_RUN);
+  const held = Array.from({ length: stride }, () => 0);
   for (let i = 0; i < c.steps; i++) {
     const t = o.add(tNear, o.mul(o.add(o.n(i), o.n(c.jitter)), dt));
     const p = [0, 1, 2].map((a) => c.eye[a]! + c.dir[a]! * t);
@@ -350,31 +378,26 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
         slit = o.add(slit, o.mul(s.w, look.lit));
         sglow = o.add(sglow, o.mul(s.w, look.glow));
         sshade = o.add(sshade, o.mul(s.w, shade));
-        if (fogLampStep(i, stride, phase)) {
-          const at = stride > 1 ? fogLampReadAt(o, t, dt, stride, o.n(c.jitter)) : t;
-          const lamp = c.lamps!([0, 1, 2].map((a) => c.eye[a]! + c.dir[a]! * at));
-          for (let a = 0; a < 3; a++) sl[a] = o.add(sl[a]!, o.mul(s.w, lamp[a]!));
-          wl = o.add(wl, s.w);
-        }
+        if (stride > 0) held[i % stride] = s.w;
       }
     }
-    if (T < FOG_MARCH_CLEAR) break;
+    const ends = fogLampRunEnds(i, stride, c.steps);
+    if (ends) {
+      const fog = held.reduce((x, w) => o.add(x, w));
+      if (fog > 0) {
+        const at = o.add(tNear, o.mul(o.add(o.n(i - (i % stride)), fogLampReadAt(o, held, o.n(c.jitter))), dt));
+        const lamp = c.lamps!([0, 1, 2].map((a) => c.eye[a]! + c.dir[a]! * at));
+        for (let a = 0; a < 3; a++) sl[a] = o.add(sl[a]!, o.mul(fog, lamp[a]!));
+        held.fill(0);
+      }
+    }
+    if ((ends || stride === 0) && T < FOG_MARCH_CLEAR) break;
   }
   if (c.sunSamples === 0) {
     const mid = sp.map((v) => v / Math.max(W, 1e-6));
     sshade = o.mul(W, c.shadeAt?.(mid) ?? 1);
   }
-  // Thin fog no read step met (a sheet crossed in fewer steps than the stride) reads the lamps once at its weighed
-  // middle, as low reads the sun's shade, so it is not left unlit in some frames and lit in others.
-  if (stride > 1 && W > 0 && !(wl > 0)) {
-    const mid = sp.map((v) => v / Math.max(W, 1e-6));
-    const lamp = c.lamps!(mid);
-    for (let a = 0; a < 3; a++) sl[a] = o.mul(W, lamp[a]!);
-    wl = W;
-  }
-  // The read steps' weighed mean stands for the ray's.
-  const lampScale = o.div(W, o.max(wl, o.n(1e-6)));
-  const colour = [0, 1, 2].map((a) => fogResolve(o, W, sc[a]!, slit, sglow, sshade, c.sun[a]!, c.ambient[a]!, o.mul(sl[a]!, lampScale))) as [number, number, number];
+  const colour = [0, 1, 2].map((a) => fogResolve(o, W, sc[a]!, slit, sglow, sshade, c.sun[a]!, c.ambient[a]!, sl[a]!)) as [number, number, number];
   return { colour, through: T, span: [tNear, tFar] };
 }
 
@@ -453,6 +476,17 @@ class FogMarchUniforms {
   /** Each slot's colour and extinction a metre, and its lit share, glow and noise size. */
   readonly looks: N = uniformArray(Array.from({ length: GAS_WINDOW_SLOTS + 1 }, () => new THREE.Vector4()), 'vec4');
   readonly lights: N = uniformArray(Array.from({ length: GAS_WINDOW_SLOTS + 1 }, () => new THREE.Vector4()), 'vec4');
+}
+
+/** The scene's depth a pixel of the march's target (`share` of the scene pass's size) goes to: its own, or below full size {@link fogTexelDepth}. */
+function texelDepth(depth: N, share: number): N {
+  if (share >= 1) return depth.sample(uv()).x;
+  const size = ivec2(depth.size(int(0))).toVar();
+  // The four pixels round the texel's middle, which at half size is the corner between them.
+  const first = ivec2(floor(uv().mul(vec2(size)).sub(0.5))).toVar();
+  const at = (x: number, y: number): N => depth.load(min(first.add(ivec2(x, y)), size.sub(1))).x;
+  const texel = ivec2(screenCoordinate.xy);
+  return fogTexelDepth(TSL_FOG_OPS, [at(0, 0), at(1, 0), at(0, 1), at(1, 1)], texel.x.add(texel.y).bitAnd(1).equal(1));
 }
 
 /** Frames a stage built with no gas near draws its pass for all the same: what makes its programs (three makes some a frame later). */
@@ -664,9 +698,16 @@ export class FogMarch {
     const { depth, invProjection, cameraWorld } = input;
     const eye = cameraWorld.mul(vec4(0, 0, 0, 1)).xyz;
     const march = fogLitNode(eye, input.lights, 'vec4', (terms) => this.marchNode(terms, input, t, presence));
-    const target: N = rtt(march, null, null, { type: THREE.HalfFloatType, resolutionScale: input.scale * t.marchScale });
+    // Beside the fog, how far its texel marched: what the composite weighs it by.
+    const endM = min(getViewPosition(uv(), texelDepth(depth, t.marchScale), invProjection).z.negate(), FARTHEST_END_M);
+    const target: N = rtt(outputStruct(march, vec4(endM, 0, 0, 1)), null, null, { type: THREE.HalfFloatType, count: 2, resolutionScale: input.scale * t.marchScale });
     const drawnInto = target.renderTarget as THREE.RenderTarget;
-    const marched: N = input.rooms != null ? partTexture(drawnInto.texture, drawInPart(drawnInto, input.rooms.at(t.marchScale)), target) : target;
+    const endTexture = drawnInto.textures[1]!;
+    endTexture.format = THREE.RedFormat;
+    endTexture.minFilter = endTexture.magFilter = THREE.NearestFilter;
+    const part = input.rooms != null ? drawInPart(drawnInto, input.rooms.at(t.marchScale)) : null;
+    const marched: N = part !== null ? partTexture(drawnInto.texture, part, target) : target;
+    const ends: N = part !== null ? partTexture(endTexture, part, target) : texture(endTexture);
     this.targets.add(target);
     this.idleFrames = 0;
     const u = this.u;
@@ -676,8 +717,7 @@ export class FogMarch {
       const out = src.toVar();
       If(u.active.greaterThan(0.5), () => {
         const coord = uv();
-        const viewZ = (c: N): N => getViewPosition(c, depth.sample(c).x, invProjection).z;
-        const z = viewZ(coord).negate().toVar();
+        const z = getViewPosition(coord, depth.sample(coord).x, invProjection).z.negate().toVar();
         const lowSize = vec2(marched.size(int(0)));
         const p = coord.mul(lowSize).sub(0.5);
         const i = floor(p);
@@ -692,8 +732,7 @@ export class FogMarch {
         ] as const) {
           const at = i.add(vec2(cx, cy)).add(0.5).div(lowSize);
           const bil = (cx === 1 ? f.x : f.x.oneMinus()).mul(cy === 1 ? f.y : f.y.oneMinus());
-          const off = viewZ(at).negate().sub(z).abs().div(max(z, 1e-3));
-          const k = bil.div(off.mul(UPSAMPLE_DEPTH_SHARPNESS).add(1)).add(1e-5);
+          const k = fogTexelWeight(TSL_FOG_OPS, bil, ends.sample(at).x, z);
           sum.addAssign(marched.sample(at).mul(k));
           weight.addAssign(k);
         }
@@ -723,7 +762,7 @@ export class FogMarch {
       const out = vec4(0, 0, 0, 1).toVar();
       If(u.active.greaterThan(0.5), () => {
         const coord = uv();
-        const view = getViewPosition(coord, depth.sample(coord).x, invProjection);
+        const view = getViewPosition(coord, texelDepth(depth, t.marchScale), invProjection);
         const eye = cameraWorld.mul(vec4(0, 0, 0, 1)).xyz.toVar();
         const toScene = cameraWorld.mul(vec4(view, 1)).xyz.sub(eye);
         const sceneM = length(toScene).toVar();
@@ -754,11 +793,10 @@ export class FogMarch {
           const sshade = float(0).toVar();
           const sp = vec3(0).toVar();
           const most = float(0).toVar();
-          // The local lights, every `lampStride`-th step: their weighed sum over those steps and those steps' weights.
-          const stride = terms.lamps ? t.lampStride : 0;
+          // The local lights: their weighed sum, and the fog of each step of the run they are read for next.
+          const stride = terms.lamps ? Math.min(t.lampStride, FOG_LAMP_RUN) : 0;
           const sl = vec3(0).toVar();
-          const wl = float(0).toVar();
-          const lampPhase = stride > 1 ? (input.temporal ? int(u.frame).mod(stride) : int(0)).toVar() : null;
+          const held = vec4(0).toVar();
           Loop(t.marchSteps, ({ i }: { i: N }) => {
             const tt = tNear.add(float(i).add(jitter).mul(dt));
             const pL = eyeL.add(dirL.mul(tt)).toVar();
@@ -800,31 +838,33 @@ export class FogMarch {
               sshade.addAssign(shade.mul(sw));
               sp.addAssign(p.mul(sw));
               most.assign(max(most, d));
+              if (stride > 0) held.element(int(i).mod(stride)).assign(sw);
+            });
+            const runEnds = (): void => {
               if (stride > 0) {
-                const read = (): void => {
-                  sl.addAssign(terms.lampsAt(stride > 1 ? eye.add(dir.mul(fogLampReadAt(o, tt, dt, stride, jitter))) : p).mul(sw));
-                  wl.addAssign(sw);
-                };
-                if (lampPhase === null) read();
-                else If(int(i).add(lampPhase).mod(stride).equal(0), read);
+                const fogs = [held.x, held.y, held.z, held.w].slice(0, stride);
+                const fog = fogs.reduce((x, w) => x.add(w)).toVar();
+                If(fog.greaterThan(0), () => {
+                  const first = int(i).div(stride).mul(stride);
+                  const at = tNear.add(float(first).add(fogLampReadAt(o, fogs, jitter)).mul(dt));
+                  sl.addAssign(terms.lampsAt(eye.add(dir.mul(at))).mul(fog));
+                  held.assign(vec4(0));
+                });
               }
-            });
-            If(T.lessThan(FOG_MARCH_CLEAR), () => {
-              Break();
-            });
+              If(T.lessThan(FOG_MARCH_CLEAR), () => {
+                Break();
+              });
+            };
+            if (stride <= 1) runEnds();
+            else {
+              const steps = int(i).add(1);
+              const whole = steps.mod(stride).equal(0);
+              If(t.marchSteps % stride === 0 ? whole : whole.or(steps.equal(t.marchSteps)), runEnds);
+            }
           });
           const mid = sp.div(max(W, 1e-6)).toVar();
           if (t.sunSamples === 0) sshade.assign(W.mul(terms.shadeAt(mid)));
-          // Thin fog no read step met reads the lamps once at its weighed middle (as low reads the sun's shade).
-          if (stride > 1) {
-            If(W.greaterThan(0).and(wl.lessThanEqual(0)), () => {
-              sl.assign(terms.lampsAt(mid).mul(W));
-              wl.assign(W);
-            });
-          }
-          // The read steps' weighed mean stands for the ray's.
-          const slamp = stride > 0 ? sl.mul(W.div(max(wl, 1e-6))) : vec3(0);
-          const colour = fogResolve(o, W, sc, slit, sglow, sshade, terms.sun, terms.ambientAt(mid), slamp);
+          const colour = fogResolve(o, W, sc, slit, sglow, sshade, terms.sun, terms.ambientAt(mid), sl);
           const [thin, half, full] = FOG_OVERLAY_RAMP.map((c) => vec3(...c));
           const ramp = mix(mix(thin, half, min(most.mul(2), 1)), full, max(most.mul(2).sub(1), 0));
           const shown = select(most.greaterThan(0), float(FOG_OVERLAY_ALPHA), float(0));
