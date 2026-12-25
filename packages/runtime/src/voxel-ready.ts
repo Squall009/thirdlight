@@ -5,7 +5,8 @@
  * - **Drawn round the focus**: every chunk of the world's box within `SCENE_READY_NEAR_M` of the focus (the focus's
  *   chunk and those beside it), inside the load ring, is drawn at level 0 by the near field (the level-0 ring, never
  *   past its radius; while level 0 is held back at speed, any drawn level), and shown by the page: its draw reported
- *   drawn back (a chunk with nothing to draw has none to wait for). A world no page answers for (no `pageDrew`)
+ *   drawn back (a chunk with nothing to draw has none to wait for, nor one whose file cannot be read: it stays
+ *   missing, and Problems says so). A world no page answers for (no `pageDrew`)
  *   counts a draw sent as drawn. Only chunks of the world's box are ever drawn: a focus outside it asks the box's
  *   chunk nearest to it, and nothing when even that lies past the load ring round the focus (the far field is the
  *   view).
@@ -79,7 +80,7 @@ export function nearDrawnAround(s: VoxelStreamer, focus: readonly number[], page
   const level0 = lod !== null && lod.detailShown;
   const reach = Math.min(SCENE_READY_NEAR_M / VOXEL_SIZE_M, lod !== null ? lod.levelRings.radii[0]! : Infinity);
   const shown = (cx: number, cy: number, cz: number): boolean => {
-    if (!inLoadRing(g, s.ring, at, cx, cy, cz)) return true;
+    if (!inLoadRing(g, s.ring, at, cx, cy, cz) || s.isUnreadable(cx, cy, cz)) return true;
     const drawn = level0 ? lod.drawn.drawn(0, cx, cy, cz) : nearFieldDraws(s, cx, cy, cz);
     return drawn && (pageDrew === null || pageDrew(cx, cy, cz));
   };

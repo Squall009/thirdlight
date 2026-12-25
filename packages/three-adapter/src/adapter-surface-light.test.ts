@@ -72,6 +72,30 @@ describe('the surface cache on a page', () => {
   });
 });
 
+describe('the live light on a graphics device that was lost while it started', () => {
+  it('stays off there, and starts on the one that takes its place', async () => {
+    const said = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const p = page();
+    p.host.setRelightBudget(1.5);
+    const gpu = computeTestDevice();
+    const rendererOn = (device: object) => ({ backend: { isWebGPUBackend: true, device, get: () => ({ texture: { createView: () => ({}) }, buffer: {} }) }, initTexture: () => undefined });
+    const frame = (renderer: object): void => p.light.beforeFrame(renderer as never, { forEachLight: () => undefined } as never, [0, 0, 0]);
+    const lost = rendererOn(Object.assign(Object.create(gpu.device) as object, { createShaderModule: () => { throw new Error('the instance is gone'); } }));
+    frame(lost);
+    expect(p.light.offReason).toBe('starting');
+    for (let i = 0; i < 5; i += 1) await gpu.give();
+    frame(lost);
+    expect([p.light.offReason, p.light.live, said.mock.calls.length]).toEqual(['failed', false, 1]);
+    const next = rendererOn(gpu.device);
+    frame(next);
+    expect(p.light.offReason).toBe('starting');
+    for (let i = 0; i < 20 && !p.light.live; i += 1) await gpu.give();
+    expect(p.light.live).toBe(true);
+    p.light.dispose();
+    said.mockRestore();
+  });
+});
+
 describe('the live light of a view drawn on demand', () => {
   afterEach(() => void vi.restoreAllMocks());
 

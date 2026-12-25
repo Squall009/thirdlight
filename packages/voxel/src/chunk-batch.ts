@@ -26,6 +26,11 @@
  * the old level is drawn until the new one is complete. A node's new result
  * and the seams rebuilt from it come in one task too, and the nodes an edit
  * changes on screen come in its swap's task, with its chunks.
+ *
+ * A page that lost its graphics device lost with it all it kept only there
+ * (the shader grids, the far bricks, the light): it lets go of every draw and
+ * asks for them again ({@link ChunkDrawBatcher.again}). What is drawn then is
+ * sent anew, a slice a task, and the world itself never notices.
  */
 import { crc32, frameSliceMs, threadProfiler, wallClock } from '@thirdlight/shared';
 import { SEE_THROUGH_FOCUS_STRIDE, seeThroughCells, seeThroughFocusAt, seeThroughReadBox, type SeeThroughCut } from './see-through-cells';
@@ -200,7 +205,7 @@ export interface ChunkDrawBatch {
   readonly walkFeed?: number;
   /** Chunk columns' sky heights changed or gone (sky-columns.ts), for lighting on the page. */
   readonly sky?: readonly SkyColumnWire[];
-  /** Where the near field draws changed (with a far field only). */
+  /** Where the near field draws changed (with the last of its draws, where they come in more than one batch). */
   readonly nearCover?: NearCoverWire;
   /** The rooms the page's focus points stand in, when they changed ({@link ChunkDrawBatcher.setFocus}). */
   readonly rooms?: FocusRoomsWire;
@@ -281,7 +286,7 @@ export interface ChunkDrawFeed {
   /** The kit pieces (`VoxelStreamer.pieces`): the page's GPU bytes of the kit meshes and textures they draw from, counted in the budget. */
   readonly pieces?: { gpuBytes: number };
   /** The far field (`VoxelStreamer.far`; null or absent: none). */
-  readonly far?: { on(listener: (e: FarEvent) => void): void; gpuBytes: number; feedback?(fb: FarSeenWire): void; sea?(): FarSeaSource | null } | null;
+  readonly far?: { on(listener: (e: FarEvent) => void): void; gpuBytes: number; feedback?(fb: FarSeenWire): void; sea?(): FarSeaSource | null; again?(): void } | null;
 }
 
 export interface ChunkDrawBatcherOptions {
@@ -310,7 +315,7 @@ export interface ChunkDrawBatcherOptions {
   /** The page's walk feed to start with (0, the default: off; see {@link ChunkDrawBatcher.setWalkFeed}). */
   readonly walkFeed?: number;
   /** The world's open regions where it runs (open-region-stitch.ts): with them the batches carry the sky heights that changed. */
-  readonly sky?: Pick<OpenRegionStitch, 'onSky' | 'takeSky'>;
+  readonly sky?: Pick<OpenRegionStitch, 'onSky' | 'takeSky' | 'skyAgain'>;
   /** The same regions read for the rooms of the page's focus points ({@link ChunkDrawBatcher.setFocus}; absent: none answered). */
   readonly rooms?: Pick<OpenRegionStitch, 'regionAt' | 'boxesOf' | 'changes' | 'onUpdate' | 'solidAt' | 'regionIdAt' | 'region' | 'changedIn'>;
   /** A structure grid's batcher: where its draws stand, sent with every batch (absent: the world grid's). */
@@ -404,6 +409,8 @@ export class ChunkDrawBatcher {
   /** Mip nodes and seams whose draw was sent and not removed since ("level,nx,ny,nz", "…,face"). */
   private readonly nodesSent = new Set<string>();
   private readonly seamsSent = new Set<string>();
+  /** The chunks, nodes and seams {@link again} has still to send. */
+  private readonly owed = { chunks: new Set<number>(), nodes: new Set<string>(), seams: new Set<string>() };
   private readonly opts: ChunkDrawBatcherOptions;
   private chunks: ChunkDrawWire[] = [];
   /** Chunk columns' cover due with the next batch, the newest a column. */
@@ -411,6 +418,8 @@ export class ChunkDrawBatcher {
   private seams: SeamDrawWire[] = [];
   private swaps: ChunkSwapWire[] = [];
   private relief: ChunkReliefWire | null = null;
+  /** The relief ring as last told (null: not yet). */
+  private reliefNow: ChunkReliefWire | null = null;
   private farAdded: FarNodeDraw[] = [];
   private farRemoved: MipNode[] = [];
   private farSeq = 0;
@@ -535,7 +544,7 @@ export class ChunkDrawBatcher {
     } else if (e.type === 'chunk') this.chunk(e.cx, e.cy, e.cz, e.shaderOnly, e.reliefOnly, e.parts);
     else if (e.type === 'swap') this.swap(e.report);
     else if (e.type === 'relief') {
-      this.relief = { n: e.n, radius: e.radius, focus: [e.x, e.y, e.z] };
+      this.relief = this.reliefNow = { n: e.n, radius: e.radius, focus: [e.x, e.y, e.z] };
       this.queue();
     }
     else if (e.type === 'levels') {
@@ -819,9 +828,14 @@ export class ChunkDrawBatcher {
   }
 
   private flush(): void {
+    // Still queued meanwhile: what is sent again leaves with this batch, the rest in a later task.
+    this.resend();
     this.queued = false;
-    const cover = this.coverDirty ? this.nearCover() : null;
-    this.coverDirty = false;
+    const owing = this.owing;
+    if (owing) this.queueLater();
+    // The near field's cover waits for the last of its draws sent again: until then the far field draws there too.
+    const cover = this.coverDirty && !owing ? this.nearCover() : null;
+    if (!owing) this.coverDirty = false;
     const sea = this.seaDue;
     this.seaDue = undefined;
     const far = this.farAdded.length > 0 || this.farRemoved.length > 0 || sea !== undefined ? { added: this.farAdded, removed: this.farRemoved, seq: this.farSeq, ...(this.farFade !== null ? { fineFade: this.farFade } : {}), ...(sea !== undefined ? { sea } : {}) } : null;
@@ -958,10 +972,8 @@ export class ChunkDrawBatcher {
     this.feed.far?.feedback?.(fb);
   }
 
-  /** The world closed: what was not sent is dropped and the page lets go of every draw. */
-  close(): void {
-    if (this.closed) return;
-    this.closed = true;
+  /** What was not sent is dropped, and nothing counts as drawn on the page any more. */
+  private forget(): void {
     this.relief = null;
     this.chunks = [];
     this.covers.clear();
@@ -972,9 +984,89 @@ export class ChunkDrawBatcher {
     this.sent.clear();
     this.bare.clear();
     this.unseen.clear();
-    this.reliefSent.clear();
     this.nodesSent.clear();
     this.seamsSent.clear();
+  }
+
+  /**
+   * The page let go of every draw (its graphics device was lost): all that is drawn now is sent again, the chunks,
+   * nodes and seams a slice a task, the far field as its nodes are made again. The walk's blocks go with the page's
+   * next walk feed ({@link setWalkFeed}).
+   */
+  again(): void {
+    if (this.closed) return;
+    const { chunks, nodes, seams } = this.owed;
+    for (const key of this.sent) chunks.add(key);
+    for (const id of this.nodesSent) nodes.add(id);
+    for (const id of this.seamsSent) seams.add(id);
+    this.forget();
+    const cover = this.opts.cover;
+    if (cover !== undefined) {
+      const c = { cx: 0, cy: 0, cz: 0 };
+      for (const key of chunks) {
+        chunkOfKey(this.grid, key, c);
+        cover.removed(c.cx, c.cy, c.cz);
+      }
+    }
+    this.relief = this.reliefNow;
+    this.placeDue = this.place !== undefined;
+    this.shutDue = this.shutSent === '[]' ? null : (JSON.parse(this.shutSent) as ShutOpeningWire[]);
+    this.coverSent = '';
+    this.coverDirty = true;
+    this.roomsSent = '';
+    this.roomsAt = -1;
+    this.roomsDue = null;
+    this.opts.sky?.skyAgain();
+    const far = this.feed.far;
+    if (far != null) {
+      this.seaFrom = far.sea?.() ?? null;
+      this.seaDue = this.seaFrom === null ? undefined : farSeaWire(this.seaFrom);
+      far.again?.();
+    }
+    this.queue();
+  }
+
+  private get owing(): boolean {
+    return this.owed.chunks.size + this.owed.nodes.size + this.owed.seams.size > 0;
+  }
+
+  /** A slice of what {@link again} owes: each draw as it is now, none sent since for a reason of its own. */
+  private resend(): void {
+    if (!this.owing || this.closed) return;
+    const { chunks, nodes, seams } = this.owed;
+    const t0 = performance.now();
+    const ms = frameSliceMs('voxelDerive');
+    const over = (): boolean => performance.now() - t0 >= ms;
+    const c = { cx: 0, cy: 0, cz: 0 };
+    for (const key of chunks) {
+      chunks.delete(key);
+      if (this.sent.has(key)) continue;
+      chunkOfKey(this.grid, key, c);
+      this.chunk(c.cx, c.cy, c.cz, false, false, ALL_DERIVED_PARTS);
+      // No longer drawn: the page holds nothing of it.
+      if (!this.sent.has(key)) this.dropParts(c.cx, c.cy, c.cz, key);
+      if (over()) return;
+    }
+    for (const id of nodes) {
+      nodes.delete(id);
+      const [level, nx, ny, nz] = id.split(',').map(Number) as [number, number, number, number];
+      if (!this.nodesSent.has(id) && this.feed.mips?.lod.drawn.drawn(level, nx, ny, nz) === true) this.node(level, nx, ny, nz);
+      if (over()) return;
+    }
+    for (const id of seams) {
+      seams.delete(id);
+      const [level, nx, ny, nz, face] = id.split(',').map(Number) as [number, number, number, number, NodeFace];
+      if (!this.seamsSent.has(id)) this.seam(level, nx, ny, nz, face);
+      if (over()) return;
+    }
+  }
+
+  /** The world closed: what was not sent is dropped and the page lets go of every draw. */
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.forget();
+    this.reliefSent.clear();
     this.send({ world: this.world, edge: this.grid.edge, ...(this.place !== undefined ? { place: this.place } : {}), closed: true, chunks: [], swaps: [], sentAt: wallClock(), joinMs: 0 });
   }
 }

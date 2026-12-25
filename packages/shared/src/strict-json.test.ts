@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseStrictJsonText } from './strict-json';
+import { JSON_DEPTH_LIMIT, parseStrictJsonText } from './strict-json';
 
 const fail = (text: string, options = {}) => {
   const r = parseStrictJsonText(text, options);
@@ -21,6 +21,18 @@ describe('parseStrictJsonText', () => {
     expect(fail('{"a":1,"a":2,]').kind).toBe('duplicate');
     expect(fail('{"a":1,"a":2,]', { duplicates: 'after-syntax' })).toMatchObject({ kind: 'syntax', pos: 13 });
     expect(parseStrictJsonText('{"a":1,"a":2}', { duplicates: false })).toEqual({ ok: true, value: { a: 2 } });
+  });
+
+  it('refuses a text nested past the limit instead of ending the process that reads it', () => {
+    const lists = (n: number): string => '['.repeat(n) + ']'.repeat(n);
+    const objects = (n: number): string => '{"a":'.repeat(n) + '0' + '}'.repeat(n);
+    expect(parseStrictJsonText(lists(JSON_DEPTH_LIMIT)).ok).toBe(true);
+    // Side by side is not deep.
+    expect(parseStrictJsonText(`[${Array(JSON_DEPTH_LIMIT * 4).fill('[]').join(',')}]`).ok).toBe(true);
+    for (const text of [lists(JSON_DEPTH_LIMIT + 1), lists(200_000), objects(200_000), '['.repeat(200_000)]) {
+      expect(fail(text)).toMatchObject({ kind: 'syntax', message: `nested more than ${JSON_DEPTH_LIMIT} levels deep` });
+    }
+    expect(fail(lists(JSON_DEPTH_LIMIT + 1)).kind === 'syntax' && fail(lists(JSON_DEPTH_LIMIT + 1))).toMatchObject({ pos: JSON_DEPTH_LIMIT });
   });
 
   it('keeps each caller rule apart: overflow, raw control characters, lone surrogates, null prototypes', () => {

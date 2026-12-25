@@ -16,6 +16,7 @@ import { IndirectStorageBufferAttribute, StorageBufferAttribute, type WebGPURend
 import { releaseStorage } from './dispose';
 import { type CopyMergedPath } from './occlusion-instances-rule';
 import { RangeAllocator } from './range-allocator';
+import { sendStorage } from './storage-growth';
 
 /** Sentinel stored in `rangeToRow` for places owned by no live row. */
 export const NO_COPY_ROW = 0xffffffff;
@@ -416,11 +417,15 @@ export class CopyDrawTable {
     return this.ranges[index] ?? null;
   }
 
-  /** Push dirty sub-ranges of all three GPU buffers to three.js. */
+  /**
+   * Send what was written since to the three GPU buffers. No compute pass reads them, only the rows' draws, and those
+   * are not refreshed for a row that came, went or moved: a scene of plain, still objects would go on drawing by the
+   * entries the row's slot held before (another set's copies, or none).
+   */
   flush(): void {
-    this.drawSpans.flush(this.drawsAttr);
-    this.rangeSpans.flush(this.rangeAttr);
-    this.staticSpans.flush(this.staticAttr);
+    if (this.drawSpans.flush(this.drawsAttr)) sendStorage(this.renderer, this.drawsAttr);
+    if (this.rangeSpans.flush(this.rangeAttr)) sendStorage(this.renderer, this.rangeAttr);
+    if (this.staticSpans.flush(this.staticAttr)) sendStorage(this.renderer, this.staticAttr);
   }
 
   /** GPU bytes allocated by the per-draw table, range-to-row lookup and static args. */

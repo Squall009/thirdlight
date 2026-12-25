@@ -49,6 +49,38 @@ describe('the level applied before any sun exists', () => {
   });
 });
 
+describe('shadows on a renderer made for a lost one', () => {
+  const lit = (): ReturnType<typeof createSceneLights> => {
+    const lights = createSceneLights({ scene: new THREE.Scene(), resources: {} as never, loadCookie: null, bakedLight: () => false, place: () => undefined, shadingChanged: () => undefined, tagBits: new Map(), staticShadows: new StaticShadowRevision() });
+    lights.realize({ id: 'sun', components: { light: { type: 'directional', color: '#ffffff', intensity: 1, direction: [0.5, -1, 0.4], castShadow: true } } });
+    lights.select(() => 0, new Set());
+    lights.followCamera(new THREE.PerspectiveCamera());
+    return lights;
+  };
+  const renderer = (): THREE.WebGPURenderer => ({ shadowMap: { enabled: false, type: 0 } }) as unknown as THREE.WebGPURenderer;
+
+  it('are turned on without a probe once they were drawn, so a first frame that fails there does not take them away', () => {
+    const lights = lit();
+    const first = renderer();
+    expect(lights.beforeFrame(first), 'the first frame is the probe').toBe(true);
+    expect(lights.beforeFrame(first)).toBe(false);
+    lights.rendererReplaced();
+    const second = renderer();
+    expect(lights.beforeFrame(second)).toBe(false);
+    expect(second.shadowMap.enabled).toBe(true);
+    lights.dispose();
+  });
+
+  it('are probed there when they were never drawn', () => {
+    const lights = lit();
+    expect(lights.beforeFrame(renderer())).toBe(true);
+    // Its device was lost before the probe frame was drawn.
+    lights.rendererReplaced();
+    expect(lights.beforeFrame(renderer())).toBe(true);
+    lights.dispose();
+  });
+});
+
 describe('room-bound lights', () => {
   it('stay the same layered lights when the rooms go and come back', () => {
     const placed = new Map<string, THREE.Light>();

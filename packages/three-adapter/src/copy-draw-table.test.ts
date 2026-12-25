@@ -675,6 +675,49 @@ describe('per-draw table WGSL', () => {
     firstInst.dispose();
   });
 
+  it('sends what was written to buffers that are made, without a draw asking', () => {
+    const made = new Set<unknown>();
+    const sent: unknown[] = [];
+    const renderer = { _attributes: { has: (a: unknown) => made.has(a), update: (a: unknown) => void sent.push(a), delete: () => null } };
+    const dt = new CopyDrawTable(renderer as never, 'first-instance');
+    const row = dt.allocRow();
+    const entry = {
+      listBase: 0,
+      cap: 32,
+      copiesFirst: 0,
+      state: 0,
+      output: 0,
+      level: 0,
+      bend: 1,
+      shrinkReach: 0,
+      local: new THREE.Matrix4().elements,
+      firstIndex: 0,
+      baseVertex: 0,
+      indexed: true,
+      placed: true,
+      staticAll: true,
+      indexCount: 3,
+    };
+    dt.writeRow(row, entry);
+    dt.flush();
+    // Never drawn: their first draw makes them, whole, and no range waits for it.
+    expect(sent).toEqual([]);
+    expect([dt.draws, dt.rangeToRow, dt.staticArgs].map((a) => a.updateRanges.length)).toEqual([0, 0, 0]);
+
+    for (const a of [dt.draws, dt.rangeToRow, dt.staticArgs]) made.add(a);
+    dt.writeRow(row, { ...entry, copiesFirst: 40 });
+    dt.flush();
+    expect(sent).toEqual([dt.draws]);
+    sent.length = 0;
+    dt.flush();
+    expect(sent).toEqual([]);
+
+    dt.freeRow(row);
+    dt.flush();
+    expect(sent).toEqual([dt.draws, dt.rangeToRow, dt.staticArgs]);
+    dt.dispose();
+  });
+
   it('defers releasing replaced storage buffers until retireOldBuffers or dispose runs', () => {
     const renderer = wgslRenderer();
     const deleted: unknown[] = [];

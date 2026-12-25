@@ -259,6 +259,8 @@ export function createProbeLightingHost(scene: THREE.Scene, resources: ResourceM
   let shape = { columnWidth: 1, depth: 1, step: 1, hysteresis: 0 };
   let beyond = 0;
   let tilesChanged = true;
+  /** The renderer of the last frame: another one (the graphics device was lost) has no tile yet. */
+  let drawnBy: ProbeUploadRenderer | null = null;
   let uploads = 0;
   let uploadedBytes = 0;
   let markedResident = false;
@@ -355,6 +357,15 @@ export function createProbeLightingHost(scene: THREE.Scene, resources: ResourceM
       set?.follow(following);
     },
     beforeFrame(renderer, camera) {
+      if (renderer !== drawnBy) {
+        // The tiles go to this one as they went to the first.
+        if (drawnBy !== null) {
+          light?.store.anew();
+          bricks = null;
+          tilesChanged = true;
+        }
+        drawnBy = renderer;
+      }
       if (live !== null) {
         sendBricks(live, renderer);
         return;

@@ -30,6 +30,8 @@ import { createSpriteProblemChecker } from './sprite-problems';
 import type { VoxelKitCheckReport } from '@thirdlight/project-model/voxel-kit-check';
 import { createVoxelKitProblemChecker } from './voxel-kit-problems';
 import { createVoxelSetProblemChecker } from './voxel-set-problems';
+import { createVoxelFileProblems } from './voxel-file-problems';
+import { PROBLEM_LINE_CHARS } from './problem-line';
 import { createVoxelSeamProblemChecker, type SeamVoxelEdit } from './voxel-seam-problems';
 import type { TextureEncoder } from './texture-encode';
 
@@ -69,7 +71,7 @@ export function createProblemLog(deps: { nowMs: () => number; sendToProject: (pr
   let problemSeq = 0;
   const record: RecordProblem = (projectId, source, code, message) => {
     problemSeq += 1;
-    const entry: Problem = { seq: problemSeq, at: new Date(deps.nowMs()).toISOString(), source, code, message: message.slice(0, 256) };
+    const entry: Problem = { seq: problemSeq, at: new Date(deps.nowMs()).toISOString(), source, code, message: message.slice(0, PROBLEM_LINE_CHARS) };
     const list = problems.get(projectId) ?? [];
     list.push(entry);
     if (list.length > PROBLEMS_PER_PROJECT) list.splice(0, list.length - PROBLEMS_PER_PROJECT);
@@ -79,7 +81,7 @@ export function createProblemLog(deps: { nowMs: () => number; sendToProject: (pr
   };
   const withdraw: WithdrawProblem = (projectId, code, message) => {
     const list = problems.get(projectId);
-    const text = message.slice(0, 256);
+    const text = message.slice(0, PROBLEM_LINE_CHARS);
     const gone = (list ?? []).filter((p) => p.code === code && p.message === text).map((p) => p.seq);
     if (list === undefined || gone.length === 0) return;
     problems.set(projectId, list.filter((p) => !gone.includes(p.seq)));
@@ -146,6 +148,8 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
   const retiredSystems = createRetiredSystemsProblemChecker({ service, recordProblem: as('retired-systems'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Voxel sets naming a texture that is not a single-image KTX2 with its whole chain (drawn flat; checked on load and after changes).
   const voxelSets = createVoxelSetProblemChecker({ service, recordProblem: as('import'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
+  // Voxel world files that cannot be read (told each time a page opens a world).
+  const voxelFiles = createVoxelFileProblems({ recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem });
   // Biomes naming a material the project no longer has as ground (checked on load and after biome and material changes).
   const biomeProblems = createBiomeProblemChecker({ service, recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Vertex paint a reimport left without its mesh (checked on load and after changes that can matter).
@@ -232,6 +236,8 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
     },
     /** A voxel edit landed: the seams both kits dress are looked for again (only while a pair of seam kits exists). */
     voxelsChanged: (projectId: string, edit: SeamVoxelEdit): void => seamProblems.voxelsChanged(projectId, edit),
+    /** A page opened a voxel world: its files that cannot be read, a line each. */
+    voxelFilesRead: voxelFiles.read,
     /** The seam overlap check (tests read what its passes read, and wait for them). */
     seams: seamProblems,
     /** A `rewriteSplines` ran: the splines' lines checked again. */
@@ -241,7 +247,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
      * Problems query, editor load or change that matters to it) records again what still holds. Nothing runs now.
      */
     cleared(projectId: string): void {
-      for (const c of [missingFiles, scriptNames, voxelKitProblems, seamProblems, heldImages, prefabProblems, migrated2D, retiredSystems, voxelSets, biomeProblems, paintProblems, heightProblems, occluderProblems, stampPasses, dressingModels, spriteProblems, splineProblems]) c.forget(projectId);
+      for (const c of [missingFiles, scriptNames, voxelKitProblems, seamProblems, heldImages, prefabProblems, migrated2D, retiredSystems, voxelSets, biomeProblems, paintProblems, heightProblems, occluderProblems, stampPasses, dressingModels, spriteProblems, splineProblems, voxelFiles]) c.forget(projectId);
       materialChecker.forget(projectId);
     },
     /** An editor loading the project: its materials are checked (once; after that, after each change). */

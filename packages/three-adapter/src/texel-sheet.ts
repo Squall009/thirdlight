@@ -58,6 +58,12 @@ export class TexelSheet implements WordSink {
     this.runs.push({ from: Math.floor(at / TEXEL), to: Math.ceil((at + count) / TEXEL) });
   }
 
+  /** The GPU has none of the words (another renderer): all of them go there with the next {@link flush}. */
+  anew(): void {
+    this.onGpu = false;
+    this.runs = [{ from: 0, to: this.words.length / TEXEL }];
+  }
+
   /** What changed goes to the GPU; the texture it was in before, where it is another one now (its draws are yet to take the new one). */
   flush(renderer: RegionTextureRenderer): THREE.DataTexture | null {
     const { line } = this;

@@ -8,7 +8,9 @@
  * `texSubImage3D`) and its row and places written, a tile that goes gives
  * them back, and nothing else is touched. The texture itself is allocated on
  * the GPU only (no CPU copy of it); when it has to grow, the old one is
- * copied into the new one on the GPU.
+ * copied into the new one on the GPU. Another renderer (the graphics device
+ * was lost) has none of it: {@link ProbeTileStore.anew}, and every tile is
+ * uploaded once more.
  */
 import * as THREE from 'three/webgpu';
 import type { ProbeGridRecord } from '@thirdlight/project-model';
@@ -177,6 +179,14 @@ export class ProbeTileStore {
   /** How large (m) the coarsest bricks to come are. */
   setCoarsest(side: number): void {
     this.tables.setCoarsest(side, this.tiles.filter((t) => t.brick));
+  }
+
+  /** Another renderer draws from now on, which has nothing of this: every tile goes, and the tables are sent whole. */
+  anew(): void {
+    for (const t of this.resident.values()) this.drop(t);
+    this.relist([]);
+    this.close();
+    this.tables.anew();
   }
 
   /** Nothing is resident: the texture is given back ({@link open} begins another). */

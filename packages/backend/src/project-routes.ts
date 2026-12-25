@@ -116,6 +116,7 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
           ...(e.code !== undefined ? { code: e.code } : {}),
           ...(e.folder !== undefined ? { folder: e.folder } : {}),
           ...(e.loadable !== true && e.note !== undefined ? { note: e.note } : {}),
+          ...(e.problem !== undefined ? { problem: e.problem } : {}),
           ...(pin !== undefined && !pin.matches ? { enginePin: pin } : {}),
           connected: session !== undefined && session.connected,
         };

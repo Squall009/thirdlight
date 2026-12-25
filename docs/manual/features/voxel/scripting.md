@@ -234,7 +234,9 @@ A path's answer has its `status`: `found`, `partial` (its `maxNodes` was
 spent: the way to where it got closest), `unreachable` (every way out of the
 start is known and none reaches the end) or `unknown` (the way runs into
 ground not loaded yet: the answer is the way to where the known world ends,
-nearest the end; never `unreachable` for that). `points` are waypoints in
+nearest the end; never `unreachable` for that). A query the engine itself
+fails on is answered `unknown` too, with one Problems line saying why
+(`voxel_path_failed`), and the game goes on. `points` are waypoints in
 world metres, on the floor in the middle of each cell where the way turns
 (corners are kept, not cut tight), `length` in metres, and what it cost
 (`searched` places, `steps` it took, `ms`). A long path is searched over the

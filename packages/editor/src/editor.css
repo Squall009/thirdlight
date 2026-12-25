@@ -520,7 +520,8 @@ input.tl-inspector__name:hover, input.tl-inspector__name:focus { border-color: v
 .tl-projects h1, .tl-connect h1 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 10px; }
 .tl-projects h2 { margin: 0 0 8px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .tl-projects ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.tl-projects__row { display: flex; align-items: center; gap: 10px; }
+.tl-projects__row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.tl-projects__why { flex-basis: 100%; margin: 0 0 4px; color: var(--warn); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .tl-projects__open { flex: 1; display: flex; gap: 10px; align-items: baseline; text-align: left; padding: 8px 10px;
   background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
 .tl-projects__open:hover:not(:disabled) { border-color: var(--select-line); background: var(--surface-3); }

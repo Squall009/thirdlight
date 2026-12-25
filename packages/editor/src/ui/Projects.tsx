@@ -21,8 +21,20 @@ export interface ProjectRow {
   folder?: string;
   /** Why an unloadable project cannot be opened. */
   note?: string;
+  /** Its first problem alone, which names the file. */
+  problem?: string;
   /** Set when the project's pinned engine differs from this one. */
   enginePin?: { matches: boolean; differences: string[] };
+}
+
+/** The codes of a project with a file that does not read: its problem names the file. */
+const DAMAGED_CODES: ReadonlySet<string> = new Set(['envelope_invalid', 'manifest_invalid', 'content_invalid', 'scene_invalid']);
+
+/** What keeps a project from opening, in the picker's words (null: it opens, or nothing is known). */
+function whyNot(p: ProjectRow): string | null {
+  if (p.loadable) return null;
+  if (p.problem === undefined || !DAMAGED_CODES.has(p.code ?? '')) return p.note ?? null;
+  return `${p.problem.replace(/\.$/, '')}. Nothing in the project was changed. Put back a good copy of this file, or correct it, then reload this page.`;
 }
 
 interface TemplateRow {
@@ -188,7 +200,9 @@ export function ProjectsScreen(props: { token: string; message?: string }): JSX.
                   {!p.loadable
                     ? p.code === 'folder_unavailable'
                       ? 'folder unavailable'
-                      : `not loadable (${p.code ?? 'unknown'})`
+                      : p.problem !== undefined && DAMAGED_CODES.has(p.code ?? '')
+                        ? 'damaged file'
+                        : `not loadable (${p.code ?? 'unknown'})`
                     : p.enginePin !== undefined
                       ? 'pinned to another engine'
                       : p.connected
@@ -203,6 +217,7 @@ export function ProjectsScreen(props: { token: string; message?: string }): JSX.
                     remove
                   </button>
                 ) : null}
+                {whyNot(p) !== null ? <p className="tl-projects__why">{whyNot(p)}</p> : null}
               </li>
             ))}
           </ul>

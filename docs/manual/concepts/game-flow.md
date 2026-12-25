@@ -40,7 +40,9 @@ few engine tools. This keeps the engine usable for any kind of game.
   Only what can be drawn is waited for: a camera outside a world's box waits
   for the box's nearest chunk only while it is within the world's load ring,
   a character outside the world waits for nothing, and a world that could not
-  be opened (a warning says why) holds nothing up.
+  be opened (a warning says why) or ground whose file cannot be read
+  ([Problems names it](../features/voxel/creating.md#a-damaged-world-file))
+  holds nothing up.
   The light farther off may still be settling (`ctx.lighting.settled`).
   Once a scene was ready after its load (or reload), the near field, the far
   field and the light are not waited for again: an edit or a lamp change

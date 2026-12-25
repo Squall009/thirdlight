@@ -176,6 +176,23 @@ describe('the draw that builds a decal program', () => {
     expect([m.visible, done]).toEqual([true, 1]);
   });
 
+  it('leaves nothing behind for an object let go while its program was built', () => {
+    const w = warmer();
+    const scene = new THREE.Scene();
+    const [stays, goes] = [new THREE.Mesh(), new THREE.Mesh()];
+    scene.add(stays, goes);
+    const told: THREE.Object3D[] = [];
+    for (const m of [stays, goes]) {
+      m.addEventListener('dispose', () => void told.push(m));
+      w.warmer.add(awaitedWarmDraw('first-draw', m, () => undefined));
+    }
+    w.warmer.frame();
+    goes.removeFromParent();
+    // The build made render objects for both: the renderer keeps them until an object says it is gone.
+    w.built();
+    expect(told).toEqual([goes]);
+  });
+
   it('is let go, and reported, when its object leaves the scene first', () => {
     const w = warmer();
     const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());

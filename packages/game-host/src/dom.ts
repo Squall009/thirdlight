@@ -15,6 +15,13 @@ export interface HostDomNode {
   removeEventListener?(type: string, handler: () => void): void;
 }
 
+/** A node's own style, through the CSSOM (Play's content security policy refuses style attributes and inline style elements). */
+export function styleNode(node: HostDomNode, css: string): void {
+  const style = (node as { style?: { cssText?: string } }).style;
+  if (style !== undefined) style.cssText = css;
+  else node.setAttribute?.('style', css);
+}
+
 /** The structural document surface the host reads. */
 export interface HostDom {
   createElement(tag: string): HostDomNode;

@@ -153,6 +153,18 @@ An edit writes only the files it changed. An edit that touches several files
 next open. `.thirdlight/` is process state (ownership, recovery, staging,
 derived caches, the journal); it is not part of a backup.
 
+**A damaged file** (cut short by a full disk or a crash of the machine, a
+merge left half done) keeps only its own project from opening: the server
+starts, and every other project opens. The project list and every command on
+that project name the file and the line (`scenes/scene-main.json: not strict
+JSON at line 36: unterminated string`), and nothing in the project is
+changed. Put back a good copy, from git or from a
+[backup](../../deployment.md#backup-and-restore), or correct the file, then
+reload the page; the server needs no restart. JSON nested more than 512
+levels deep is refused in the same way: no document of a project comes near
+it. A voxel world's files are [damaged on their
+own](voxel/creating.md#a-damaged-world-file): the project opens round them.
+
 **Older projects upgrade automatically** the first time the backend opens
 them. A v3 project (one `scenes/main.json` envelope) becomes one scene,
 "Main" (`scenes/scene-main.json`); the old envelope is kept as

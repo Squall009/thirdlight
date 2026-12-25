@@ -17,7 +17,7 @@ import { farCacheDir } from './voxel-far-cache';
 import { dropPlantLists } from './voxel-plants';
 import { listedSplineRecords, splineRecordFile, SPLINE_RECORDS_FOLDER } from './voxel-spline-writes';
 import { gridFolder, liftManifest, parseVoxelWorldManifest, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelWorldManifest } from './voxel-world-manifest';
-import { fileStamp, refuse, type OpenWorld, type VoxelWorldError, type VoxelWorldsOptions, type WorldState } from './voxel-world-answers';
+import { fileStamp, refuse, type OpenWorld, type UnreadableVoxelFile, type VoxelWorldError, type VoxelWorldsOptions, type WorldState } from './voxel-world-answers';
 
 /** Where a world's undo records spill in its project (`<segments>/<world>`): emptied whenever the world is opened. */
 export const UNDO_SPILL_SEGMENTS = ['cache', 'voxel-undo'] as const;
@@ -250,6 +250,12 @@ export function queued<T>(w: OpenWorld, fn: () => Promise<T>, holder = 'command'
   );
   w.queue = run.catch(() => undefined);
   return run;
+}
+
+/** A world's listed files that cannot be read (cut short, damaged, of another world, gone). */
+export function unreadableFiles(w: OpenWorld): UnreadableVoxelFile[] {
+  const of = (g: RegionWorld, folder: string): UnreadableVoxelFile[] => [...g.damagedRegions].map(([file, why]) => ({ file: `${VOXEL_WORLDS_FOLDER}/${w.name}/${folder}/${file}`, why }));
+  return [...of(w.world, gridFolder(WORLD_GRID_ID)), ...[...w.grids].flatMap(([id, g]) => of(g, gridFolder(id))), ...[...w.props].flatMap(([id, g]) => of(g, propsFolder(id)))];
 }
 
 /** The refusal of a command that met files someone else changed: the world is read again first. */

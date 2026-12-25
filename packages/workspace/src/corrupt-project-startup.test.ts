@@ -1,13 +1,17 @@
 /**
- * Deeply nested corruption blocks one project, never the service.
+ * A damaged file blocks one project, never the service.
  *
  * - One corrupted *envelope* (valid JSON with `scene.entities` replaced by a
- *   4000-level nested array) must not make `openWorkspaceService` throw
+ *   deeply nested array) must not make `openWorkspaceService` throw
  *   `RangeError: Maximum call stack size exceeded` during the startup scan:
  *   that would abort service startup for EVERY project in the root, healthy
  *   ones included. The scan reports the project and continues.
+ * - A file nested by the ten thousand is no JSON to the engine (the parser's
+ *   `JSON_DEPTH_LIMIT`), so the parser says so instead of running out of
+ *   stack; and whatever one project's scan may still throw is that project's
+ *   answer.
  * - On-demand open on a corrupted *manifest* (the v1 `scenes[0].path`; the
- *   v4 manifest's `name`: a 4000-level chain, valid JSON) returns the
+ *   v4 manifest's `name`: a nested chain, valid JSON) returns the
  *   structured `project_unavailable { reason: 'manifest_invalid' }` ("the
  *   project is blocked: commands return project_unavailable … queries fail
  *   the same way"; `manifest_invalid` is a permitted
@@ -24,8 +28,8 @@
  * The on-disk shapes are the canonical fixture bytes (the storage-v4 project
  * fixtures/commands/envelope/valid/demo-0001-rev0: the corrupt envelope is
  * the scene file, the corrupt manifest field the manifest's `name`), with the
- * project id substituted; the corruption is written as JSON text (4000-level
- * nested array as JSON text, persisted).
+ * project id substituted; the corruption is written as JSON text (a nested
+ * array as JSON text, persisted).
  */
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,7 +37,9 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 
+import { JSON_DEPTH_LIMIT } from '@thirdlight/shared';
 import { openWorkspaceService } from '@thirdlight/workspace';
+import { defaultOps } from './write';
 
 // Self-contained (the src test plane is typechecked against the package's
 // ambient node declarations — packages/workspace/tests/ is excluded from
@@ -49,9 +55,11 @@ function mkRoot(tag: string): string {
   return mkdtempSync(join(tmpdir(), `tl07-gateb-${tag}-`));
 }
 
-/** A 4000-level length-1 nested array, as JSON TEXT (never parsed here —
+/** A length-1 nested array, `levels` deep, as JSON TEXT (never parsed here —
  * only the service's strict byte parser materializes it). */
-const DEEP = '['.repeat(4000) + '0' + ']'.repeat(4000);
+const nested = (levels: number): string => '['.repeat(levels) + '0' + ']'.repeat(levels);
+/** Nested as deep as the parser reads beside the levels around it: valid JSON the model has to refuse. */
+const DEEP = nested(JSON_DEPTH_LIMIT - 8);
 
 /** Seed a project by raw file writes: the corpus' new v4 project
  * (fixtures/commands/envelope/valid/demo-0001-rev0: project.json,
@@ -67,9 +75,9 @@ function seedProjectRaw(root: string, projectId: string): { dir: string } {
   return { dir };
 }
 
-/** The same valid scene file, but `scene.entities` is the 4000-level chain
+/** The same valid scene file, but `scene.entities` is the nested chain
  * (written as JSON text; the file is otherwise valid). */
-function corruptEnvelopeEntities(root: string, projectId: string): string {
+function corruptEnvelopeEntities(root: string, projectId: string, chain = DEEP): string {
   const dir = join(root, 'projects', projectId);
   const text = [
     '{',
@@ -80,7 +88,7 @@ function corruptEnvelopeEntities(root: string, projectId: string): string {
     '    "schemaVersion": 4,',
     '    "sceneId": "scene-main",',
     '    "revision": 0,',
-    `    "entities": ${DEEP}`,
+    `    "entities": ${chain}`,
     '  },',
     '  "retry": { "retention": 128, "records": [] }',
     '}',
@@ -89,7 +97,7 @@ function corruptEnvelopeEntities(root: string, projectId: string): string {
   return text;
 }
 
-/** The same valid manifest, but `name` is the 4000-level chain
+/** The same valid manifest, but `name` is the nested chain
  * (written as JSON text; the other project files stay healthy). */
 function corruptManifestPath(root: string, projectId: string): string {
   const dir = join(root, 'projects', projectId);
@@ -111,7 +119,7 @@ function unavailableOf(r: { ok: false; error: { code: string; reason?: string; d
 }
 
 describe('Gate B repair G1: one corrupt envelope must not abort startup', () => {
-  it('startup scan survives a 4000-level deep entities; the healthy project is served and mutated; the corrupt project is blocked, reported, retained', () => {
+  it('startup scan survives deeply nested entities; the healthy project is served and mutated; the corrupt project is blocked, reported, retained', () => {
     const root = mkRoot('g1');
     try {
       // Both projects seeded by raw file writes BEFORE any service open;
@@ -191,7 +199,7 @@ describe('Gate B repair G1: one corrupt envelope must not abort startup', () => 
 });
 
 describe('Gate B repair G2: on-demand open on a corrupt manifest blocks, never throws', () => {
-  it('a 4000-level deep manifest name ⇒ project_unavailable { reason: "manifest_invalid" } on query AND command; bytes retained', () => {
+  it('a deeply nested manifest name ⇒ project_unavailable { reason: "manifest_invalid" } on query AND command; bytes retained', () => {
     const root = mkRoot('g2');
     try {
       seedProjectRaw(root, 'corrupt-2');
@@ -231,6 +239,76 @@ describe('Gate B repair G2: on-demand open on a corrupt manifest blocks, never t
 
         // Retained byte-identically (no auto-repair).
         expect(readFileSync(join(root, 'projects', 'corrupt-2', 'project.json'), 'utf8')).toBe(manText);
+      } finally {
+        svc.dispose();
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a damaged file is told by its name, and the other projects are served', () => {
+  /** A project's error on a query, and what the scan's list says of it. */
+  const told = (svc: ReturnType<typeof openWorkspaceService>, projectId: string) => {
+    const q = svc.query({ op: 'queryProject', projectId });
+    const e = q.ok ? null : (q.error as { code: string; reason?: string; message?: string });
+    return { reason: e?.reason, message: e?.message ?? '', entry: svc.scan().entries.find((x) => x.projectId === projectId) };
+  };
+
+  it('a file nested by the ten thousand, or cut short, in any project file', () => {
+    const root = mkRoot('files');
+    try {
+      const ids = ['deep-scene', 'cut-scene', 'cut-content', 'cut-manifest', 'healthy-1'];
+      for (const id of ids) seedProjectRaw(root, id);
+      corruptEnvelopeEntities(root, 'deep-scene', nested(20_000));
+      const cut = (id: string, rel: string): void => {
+        const p = join(root, 'projects', id, rel);
+        const text = readFileSync(p, 'utf8');
+        writeFileSync(p, text.slice(0, text.length >> 1));
+      };
+      cut('cut-scene', SCENE_FILE);
+      cut('cut-content', 'content.json');
+      cut('cut-manifest', 'project.json');
+      const svc = openWorkspaceService({ root });
+      try {
+        const cases: [string, string, RegExp][] = [
+          ['deep-scene', 'envelope_invalid', /scenes\/scene-main\.json: not strict JSON at line 9: nested more than 512 levels deep/],
+          ['cut-scene', 'envelope_invalid', /scenes\/scene-main\.json: not strict JSON at line \d+/],
+          ['cut-content', 'envelope_invalid', /content\.json: not strict JSON at line \d+/],
+          ['cut-manifest', 'manifest_invalid', /project\.json: not strict JSON at line \d+/],
+        ];
+        for (const [id, reason, names] of cases) {
+          const t = told(svc, id);
+          expect([id, t.reason]).toEqual([id, reason]);
+          expect(t.message).toMatch(names);
+          expect(t.entry).toMatchObject({ kind: 'project', loadable: false, code: reason });
+          expect(t.entry?.note).toMatch(names);
+          expect(t.entry?.problem).toMatch(names);
+        }
+        expect(svc.query({ op: 'queryProject', projectId: 'healthy-1' }).ok).toBe(true);
+      } finally {
+        svc.dispose();
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('a project whose scan throws is reported, and the start goes on', () => {
+    const root = mkRoot('throws');
+    try {
+      for (const id of ['broken-1', 'healthy-1']) seedProjectRaw(root, id);
+      const refuse = (p: string): void => {
+        if (p.includes('broken-1') && p.endsWith('scenes')) throw new Error('EACCES: permission denied');
+      };
+      const ops = { ...defaultOps, listDir: (p: string) => (refuse(p), defaultOps.listDir(p)) };
+      const svc = openWorkspaceService({ root, ops });
+      try {
+        const entry = svc.lastScan.entries.find((e) => e.projectId === 'broken-1');
+        expect(entry).toMatchObject({ kind: 'project', loadable: false, code: 'envelope_invalid' });
+        expect(entry?.note).toContain('EACCES: permission denied');
+        expect(svc.query({ op: 'queryProject', projectId: 'healthy-1' }).ok).toBe(true);
       } finally {
         svc.dispose();
       }

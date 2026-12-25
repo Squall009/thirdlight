@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { Backend, MeshBasicNodeMaterial, Renderer } from 'three/webgpu';
 
 import { createAutoBatcher, markBatchable } from './batching';
-import { disposeObjectTree, installBindingRelease, installUnbuiltRelease, liveRenderers, releaseMrtContexts, releaseNodeAttributes, trackRenderer } from './dispose';
+import { disposeObjectTree, installAttributeRelease, installBindingRelease, installUnbuiltRelease, liveRenderers, releaseMrtContexts, releaseNodeAttributes, trackRenderer } from './dispose';
 import { createMaterialLibrary, type MaterialDefLike } from './material-library';
 import { releaseEmissiveLooks, setEntityLook, SHARED_MATERIAL_KEY } from './node-materials';
 import { programRenderer } from './test-programs';
@@ -338,5 +338,44 @@ describe('a geometry let go while its draw waits for its program', () => {
     expect(await begun(true)).toBe(1);
     // Three alone builds one (the failure it fixes, in the pinned release).
     expect(await begun(false)).toBe(2);
+  });
+});
+
+describe('a renderer let go of after its lost device refused to make a buffer', () => {
+  /** Which of the renderer's own `dispose` and of a geometry let go after it throws. */
+  const thrown = async (install: boolean): Promise<{ renderer: boolean; geometry: boolean }> => {
+    class Losing extends (Backend as unknown as new () => object) {
+      getDomElement(): unknown {
+        return { style: {}, width: 1, height: 1, addEventListener: () => undefined, removeEventListener: () => undefined };
+      }
+      async init(renderer: unknown): Promise<void> {
+        (this as unknown as { renderer: unknown }).renderer = renderer;
+      }
+      createAttribute(): void {
+        throw new RangeError('the device is lost');
+      }
+      destroyAttribute(): void {
+        throw new TypeError('no buffer to destroy');
+      }
+      dispose(): void {}
+    }
+    const renderer = new (Renderer as unknown as new (b: object) => { init(): Promise<unknown>; dispose(): Promise<void>; _geometries: { updateForRender(ro: unknown): void } })(new Losing());
+    await renderer.init();
+    if (install) expect(installAttributeRelease(renderer)).toBe(true);
+    const geometries = [0, 1].map(() => new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)));
+    for (const geometry of geometries) expect(() => renderer._geometries.updateForRender({ geometry, material: {}, getAttributes: () => Object.values(geometry.attributes) })).toThrow('lost');
+    const ended = await renderer.dispose().then(() => false, () => true);
+    try {
+      for (const geometry of geometries) geometry.dispose();
+    } catch {
+      return { renderer: ended, geometry: true };
+    }
+    return { renderer: ended, geometry: false };
+  };
+
+  it('is freed to its end, and hears of no geometry any more', async () => {
+    expect(await thrown(true)).toEqual({ renderer: false, geometry: false });
+    // Three alone stops half way (the failure it fixes, in the pinned release).
+    expect(await thrown(false)).toEqual({ renderer: true, geometry: true });
   });
 });

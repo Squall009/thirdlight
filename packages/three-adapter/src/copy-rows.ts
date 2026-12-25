@@ -34,7 +34,7 @@ import { readbackOwner } from './frame-parts';
 import { COPY_LEVEL_FADE_S, COPY_ROW_FLOATS, COPY_STATE_LEVELS, copyFadeStep, type CopyDrawEnd } from './copy-rows-rule';
 import { copySelectKernels, NO_OUTPUT, SELECT_COVER, SELECT_DISPATCH_ROW, SELECT_THINS, SELECT_CULLS, SELECT_WORKGROUP, SELECTION_F32, SELECTION_U32, type SelectKernels, type SelectTableLayout } from './copy-rows-select';
 import type { CoverThinning } from './cover-placement';
-import { releaseStorage } from './dispose';
+import { releaseReadback, releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import type { LodTuning } from './lod-switch';
 import { ShareSlots, writeComposedCopies } from './copy-rows-share';
@@ -1487,7 +1487,7 @@ export class CopyRowsTable {
   private dropReadback(): void {
     const r = this.readback;
     this.readback = null;
-    if (r !== null && !this.reading) r.dispose();
+    if (r !== null && !this.reading) releaseReadback(r);
   }
 
   /** Every set let go (each draws as without the table from now on). */

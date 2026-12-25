@@ -466,20 +466,28 @@ describe('voxel worlds in the runtime (ctx.voxels)', () => {
     const pit = { center: [0.25, surfaceM - 1, 0.25] as [number, number, number], radius: 2 };
     await h.stepUntil((v) => (v.isResident(pit) ? true : undefined), 'the pit region to load');
     await h.until(() => groundBelow(h.port, 0.25, 0.25)?.id.startsWith('voxel:a:') === true, 'a body under the focus');
-    // Until the ring is filled: the streamer settled, then no batch for 40 steps.
-    await stream!.settle();
-    let quiet = 0;
-    let seenBatches = -1;
-    await h.until(() => {
-      quiet = batches.length === seenBatches ? quiet + 1 : 0;
-      seenBatches = batches.length;
-      return quiet >= 40;
-    }, 'the ring to fill');
+    // Until everything is sent: the streamer settled, then no batch for 40 steps.
+    const allSent = async (what: string): Promise<void> => {
+      await stream!.settle();
+      let quiet = 0;
+      let seenBatches = -1;
+      await h.until(() => {
+        quiet = batches.length === seenBatches ? quiet + 1 : 0;
+        seenBatches = batches.length;
+        return quiet >= 40;
+      }, what);
+    };
+    await allSent('the ring to fill');
     const s = stream! as VoxelStreamer;
     // What the page holds after applying every batch in order.
     const drawn = new Map<string, ChunkDrawWire>();
+    const sky = new Map<string, string>();
     const apply = (b: ChunkDrawBatch): void => {
       expect(b.world).toBe('a');
+      for (const w of b.sky ?? []) {
+        if (w.heights === undefined) sky.delete(`${w.cx},${w.cz}`);
+        else sky.set(`${w.cx},${w.cz}`, w.heights.join(','));
+      }
       for (const c of b.chunks) {
         const k = `${c.cx},${c.cy},${c.cz}`;
         if (c.kind === 'remove') drawn.delete(k);
@@ -539,6 +547,22 @@ describe('voxel worlds in the runtime (ctx.voxels)', () => {
     presentation!.drawn('a', [], 10_000, 20_000);
     expect(s.metrics().bytes.mips - before.mips).toBe(10_000);
     expect(s.metrics().bytes.kits - before.kits).toBe(20_000);
+
+    // The page's graphics device is lost and every draw with it: asked again, the world sends the same draws, from
+    // where it stands, and its sky heights with them (those the dig changed follow its swap some steps later).
+    await allSent("the dig's sky heights");
+    for (const b of batches.splice(0)) apply(b);
+    const held = [...drawn.keys()].sort();
+    const heights = new Map(sky);
+    drawn.clear();
+    sky.clear();
+    presentation!.again();
+    await h.until(() => batches.some((b) => b.nearCover !== undefined), 'the last of the draws sent again');
+    for (const b of batches.splice(0)) apply(b);
+    expect([...drawn.keys()].sort()).toEqual(held);
+    expect(sameAsFresh()).toBeGreaterThan(10);
+    expect(heights.size).toBeGreaterThan(0);
+    expect(Object.fromEntries(sky)).toEqual(Object.fromEntries(heights));
     expect(h.rt.dispose().ok).toBe(true);
     // The world closed: the page is told to let go of its draws.
     expect(batches.at(-1)).toMatchObject({ world: 'a', closed: true, chunks: [] });

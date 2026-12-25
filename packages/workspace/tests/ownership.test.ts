@@ -111,6 +111,63 @@ describe('ownership (workspace.md §6)', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it('a dead owner\'s project with a damaged file says which file, not that its owner is dead; repaired, it opens', () => {
+    const root = makeRoot('own-damaged');
+    const dir = seedT7(root);
+    const scene = join(dir, 'scenes', 'scene-main.json');
+    const whole = readFileSync(scene, 'utf8');
+    const half = whole.slice(0, whole.length >> 1);
+    writeFileSync(scene, half);
+    // The owner (pid 5000) died without letting go.
+    const b = openWorkspaceService({ root, backendId: 'tb-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', pid: 5150, procRoot: buildFakeProc(root, {}) });
+    for (let i = 0; i < 2; i += 1) {
+      const e = queryErr(b) as { code: string; reason?: string; message?: string; details?: { path: string }[] } | null;
+      expect(e).toMatchObject({ code: 'project_unavailable', reason: 'envelope_invalid' });
+      expect(e?.message).toContain(`scenes/scene-main.json: not strict JSON at line ${half.split('\n').length}`);
+      expect(e?.details?.[0]?.path).toBe('/scenes/scene-main.json');
+    }
+    expect(readFileSync(scene, 'utf8')).toBe(half);
+    writeFileSync(scene, whole);
+    expect(queryErr(b)).toBeNull();
+    b.dispose();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('a takeover that died before it wrote its record is taken over in turn', () => {
+    const root = makeRoot('own-twice');
+    const dir = seedT7(root);
+    // Pid 5100 took the dead owner's project over as far as its claim file, and died there.
+    const orphan = join(dir, '.thirdlight', 'claim-1');
+    writeFileSync(orphan, JSON.stringify({ backendId: 'tb-cccccccccccccccccccccccccccccccc', pid: 5100, openedAt: '2026-09-17T09:30:00Z' }));
+    const open = (procRoot: string) => openWorkspaceService({ root, backendId: 'tb-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', pid: 5150, procRoot });
+    const recordOf = () => JSON.parse(readFileSync(join(dir, '.thirdlight', 'ownership.json'), 'utf8')) as { pid: number; lockEpoch: number };
+    // While that one may be running its file stays, and the answer names it.
+    const early = open(buildFakeProc(root, { 5100: 'live' }));
+    expect(queryErr(early)).toMatchObject({ code: 'project_unavailable', reason: 'claim_inconsistent' });
+    expect(recordOf()).toMatchObject({ pid: 5000, lockEpoch: 0 });
+    early.dispose();
+    rmSync(join(root, 'proc'), { recursive: true, force: true });
+    const b = open(buildFakeProc(root, {}));
+    expect(queryErr(b)).toBeNull();
+    expect(recordOf()).toMatchObject({ pid: 5150, lockEpoch: 1 });
+    b.dispose();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('a dead owner\'s project that cannot be claimed says why: the claim file in the way', () => {
+    const root = makeRoot('own-stuck');
+    const dir = seedT7(root);
+    // The next epoch's claim file is there already and holds nothing readable.
+    const stuck = join(dir, '.thirdlight', 'claim-1');
+    writeFileSync(stuck, '');
+    const b = openWorkspaceService({ root, backendId: 'tb-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', pid: 5150, procRoot: buildFakeProc(root, {}) });
+    const e = queryErr(b) as { code: string; reason?: string; message?: string; details?: { path: string }[] } | null;
+    expect(e).toMatchObject({ code: 'project_unavailable', reason: 'claim_inconsistent' });
+    expect(e?.details?.[0]?.path).toBe(stuck);
+    b.dispose();
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it('release keeps the record (state released); the next open re-claims it', () => {
     const root = makeRoot('own-release');
     const dir = seedT7(root);

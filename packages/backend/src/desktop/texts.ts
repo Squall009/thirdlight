@@ -28,9 +28,10 @@ export function flagsText(platform: DesktopPlatform): string {
     '# Chromium switches this game starts with, one per line: --switch or --switch=value.',
     '# Lines starting with # are ignored. A line naming a switch the game sets by default replaces that default.',
     '#',
-    '# Two switches of the game itself:',
+    '# Three switches of the game itself:',
     '#   --tl-gpu-info              opens Chromium\'s GPU report instead of the game (why WebGPU does or does not start)',
     '#   --tl-no-default-gpu-flags  starts without the GPU switches the game adds on Linux',
+    '#   --tl-gpu-fallback          lets Chromium go on in a lesser graphics mode after three crashes of its graphics',
   ];
   if (platform === 'linux-x64') {
     lines.push(

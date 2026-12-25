@@ -523,6 +523,47 @@ describe('walk graph against the brute force', () => {
       expect(cellsOf(a).map((p) => p.join(',')).sort()).toEqual(want);
     }
   });
+
+  it('reaches from several places, each at the cost walked to it, with search arrays no larger than the graph\'s cells need', () => {
+    const w = scrap(21);
+    const g = loadAll(w, [0, 0, 0], [1, 0, 1]);
+    const b = new Brute(w, [0, 0, 0], [1, 0, 1]);
+    const seeds = [{ at: standAt(b, 30, 30)!, cost: 0 }, { at: standAt(b, 9, 50)!, cost: 2.5 }];
+    const limit = 8;
+    const truth = new Map<string, number>();
+    for (const s of seeds) for (const [k, d] of b.dijkstra(s.at)) truth.set(k, Math.min(truth.get(k) ?? Infinity, s.cost + d));
+    const q = new WalkQueries(g);
+    let a: WalkReachAnswer | null = null;
+    q.reach(seeds, limit, { cells: true }, (x) => (a = x));
+    while (a === null) q.serve(Infinity);
+    const got = a as WalkReachAnswer;
+    expect(got.status).toBe('found');
+    const want = [...truth].filter(([, d]) => d <= limit + 1e-9).map(([k]) => k).sort();
+    expect(cellsOf(got).map((p) => p.join(',')).sort()).toEqual(want);
+    // A page or a worker has no room for more: the node the seeds start from is one more id beside the cells'.
+    let cells = 0;
+    for (const c of g.parts()) cells += c.ys.length;
+    expect(q.bytes / (cells + 1)).toBeLessThan(200);
+  });
+
+  it('a question whose search throws is answered unknown and leaves the line: the ones behind it are served', () => {
+    const w = scrap(21);
+    const g = loadAll(w, [0, 0, 0], [1, 0, 1]);
+    const b = new Brute(w, [0, 0, 0], [1, 0, 1]);
+    const s = standAt(b, 30, 30)!;
+    const q = new WalkQueries(g);
+    const answers: string[] = [];
+    const broken = vi.spyOn(g, 'lookup').mockImplementation(() => {
+      throw new RangeError('no memory left');
+    });
+    q.reach(s, 5, {}, (x) => answers.push(`reach ${x.status}`));
+    q.path(s, s, {}, (x) => answers.push(`path ${x.status}`));
+    expect(() => q.serve(Infinity)).toThrow('no memory left');
+    expect(answers).toEqual(['reach unknown']);
+    broken.mockRestore();
+    for (let k = 0; q.queued > 0 && k < 100; k++) q.serve(Infinity);
+    expect(answers).toEqual(['reach unknown', 'path found']);
+  });
 });
 
 describe('walk graph: stitching', () => {

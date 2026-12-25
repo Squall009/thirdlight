@@ -35,7 +35,7 @@ export { fadeRangeAt, type FadeRange } from './fade-range';
 export { distanceAttenuation, smoothstep, smoothstepSteps } from './falloff';
 export { LruCache } from './lru';
 export { mapLimited, taskLimiter } from './limited';
-export { escapePointer, hasUtf8Bom, parseStrictJsonText, type StrictJsonFailure, type StrictJsonOptions, type StrictJsonResult } from './strict-json';
+export { escapePointer, hasUtf8Bom, JSON_DEPTH_LIMIT, parseStrictJsonText, type StrictJsonFailure, type StrictJsonOptions, type StrictJsonResult } from './strict-json';
 export { pageFlagOn } from './page-flags';
 export { wallClock } from './clock';
 export { PROFILE_FRAMES, PROFILE_SPANS_PER_FRAME, PROFILER_THREADS, SPAN_CATEGORIES, SpanRecorder, threadProfiler, type PackedProfile, type ProfileFrame, type ProfileSpan, type ProfilerThread, type SpanCategory, type SpanId } from './profiler';

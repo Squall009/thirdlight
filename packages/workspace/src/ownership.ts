@@ -552,7 +552,8 @@ function verifyClaimedFiles(
  *      no retry loop — re-read the record and re-evaluate per the evaluation
  *      table rows: owned+live ⇒ `ownership_conflict` (the holder); owned+
  *      dead ⇒ `stale_ownership` (the holder; the takeover path —
- *      explicit only); absent/released/older-epoch/unreadable ⇒ the
+ *      explicit only); absent/released/older-epoch/unreadable, and
+ *      owned+dead at e-1 (this claim is its takeover) ⇒ the
  *      orphan-recovery rule (reclaim a proven-dead holder's file, or
  *      `claim_inconsistent`); a non-ENOENT record read failure is never
  *      treated as absence;
@@ -669,9 +670,15 @@ export function claimOwnership(opts: ClaimOptions): ClaimOutcome {
           // automatic takeover, ever); unknown ⇒ treated as live (reject;
           // the operator investigates).
           const lv = liveness(rec.pid, rec.openedAt);
-          return { ok: false, eval: { action: lv === 'dead' ? 'stale' : 'conflict', holder } };
+          // dead@k and this claim is that takeover (its target is k+1): the
+          // EEXIST is an earlier takeover's file, one that ended before it
+          // wrote its record. Answering `stale` would send every later
+          // takeover here again, so the orphan-recovery rule decides below.
+          if (lv !== 'dead' || rec.lockEpoch + 1 !== lockEpoch) {
+            return { ok: false, eval: { action: lv === 'dead' ? 'stale' : 'conflict', holder } };
+          }
         }
-        // released@k:
+        // released@k (or dead@k):
         if (rec.lockEpoch + 1 === lockEpoch) {
           // The record supports our target epoch: the EEXIST means a rival
           // holds claim-(k+1) — the orphan-recovery rule decides (reclaim
