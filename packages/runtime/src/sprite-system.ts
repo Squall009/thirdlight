@@ -90,7 +90,7 @@ function headingOf(x: number, z: number): number {
 }
 
 export class SpriteSystem {
-  private readonly timings: ReadonlyMap<string, SpriteTiming>;
+  private readonly timings: Map<string, SpriteTiming>;
   private readonly playing = new Map<string, Playing>();
   private readonly shown = new Map<string, SpritePicture>();
   /** Records of a restored save whose objects are not loaded yet. */
@@ -127,6 +127,16 @@ export class SpriteSystem {
 
   get size(): number {
     return this.playing.size;
+  }
+
+  /** A sheet as it is from now on (an editor's, changed while its sprites play): each goes on in the same place of it. */
+  setSheet(timing: SpriteTiming): void {
+    this.timings.set(timing.sheetId, timing);
+    for (const s of this.playing.values()) {
+      if (s.sheet !== timing.sheetId) continue;
+      this.wear(s, timing);
+      this.show(s);
+    }
   }
 
   /** What every loaded sprite shows (a new record only where a picture changed). */

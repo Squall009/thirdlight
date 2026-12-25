@@ -17,6 +17,7 @@ import { PreviewRenderer } from '../../viewport/preview-renderer';
 import { AnimatorPreview } from './AnimatorPreview';
 import { EffectPreview } from './EffectPreview';
 import { MaterialPreview } from './MaterialPreview';
+import { SpritePreview } from './SpritePreview';
 import { DialoguePreview, TimelinePreview, UiDocumentPreview } from './ScenePreview';
 import { previewKey, type PreviewRequest } from './preview-request';
 import type { PreviewDeps } from './use-subject';
@@ -27,10 +28,12 @@ const TITLE: Record<PreviewRequest['kind'], string> = {
   material: 'material on a shape',
   effect: 'effect',
   animator: 'model with its animator',
+  sprite: 'sprite',
   timeline: 'timeline on its scene',
   dialogue: 'conversation on its scene',
   ui: 'UI document on its scene',
 };
+const titleOf = (r: PreviewRequest): string => (r.kind === 'animator' && r.sheet !== undefined ? 'sprite with its animator' : TITLE[r.kind]);
 
 /** Kinds shown on their scene (the Scene view's canvas, not the pane's own). */
 const ON_SCENE: ReadonlySet<PreviewRequest['kind']> = new Set(['timeline', 'dialogue', 'ui']);
@@ -57,7 +60,7 @@ export function PreviewPane({ request, deps }: { request: PreviewRequest | null;
     <section className="tl-preview" aria-label="preview pane" hidden={request === null} data-kind={request?.kind ?? ''}>
       <div className="tl-subhead">
         Preview
-        {request !== null && <span className="tl-hint">{TITLE[request.kind]}</span>}
+        {request !== null && <span className="tl-hint">{titleOf(request)}</span>}
       </div>
       <canvas ref={canvasRef} className="tl-preview__canvas" aria-label="preview canvas" hidden={request !== null && ON_SCENE.has(request.kind)} />
       {renderer !== null && request !== null && (
@@ -65,6 +68,7 @@ export function PreviewPane({ request, deps }: { request: PreviewRequest | null;
           {request.kind === 'material' && <MaterialPreview renderer={renderer} request={request} deps={deps} />}
           {request.kind === 'effect' && <EffectPreview renderer={renderer} request={request} deps={deps} />}
           {request.kind === 'animator' && <AnimatorPreview renderer={renderer} request={request} deps={deps} />}
+          {request.kind === 'sprite' && <SpritePreview renderer={renderer} request={request} deps={deps} />}
           {request.kind === 'timeline' && <TimelinePreview renderer={renderer} request={request} deps={deps} />}
           {request.kind === 'dialogue' && <DialoguePreview renderer={renderer} request={request} deps={deps} />}
           {request.kind === 'ui' && <UiDocumentPreview renderer={renderer} request={request} deps={deps} />}

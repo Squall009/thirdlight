@@ -34,7 +34,7 @@ function entity(id: string, over: Partial<ProjectedEntity> = {}): ProjectedEntit
 }
 
 function setup(entities: ProjectedEntity[]): { source: SceneSource; adapter: SceneAdapter } {
-  const source = new SceneSource({ assetKey: () => '', sheetKey: () => '', instanceChunkSize: () => undefined });
+  const source = new SceneSource({ assetKey: () => '', sheetKey: () => '', sheet: () => undefined, instanceChunkSize: () => undefined });
   source.setCamera(new THREE.PerspectiveCamera());
   source.sync(entities, null);
   const adapter = createSceneAdapter(null, { runtime: source, snapshot: { scene: { schemaVersion: 4, entities: [] }, scenes: [] } as never });
@@ -80,7 +80,7 @@ describe('SceneSource through the scene adapter', () => {
 
   it('a sprite sheet that was read or edited makes its sprites again, and nothing else', () => {
     const version = { hero: '' };
-    const source = new SceneSource({ assetKey: () => '', sheetKey: (id) => version[id as 'hero'], instanceChunkSize: () => undefined });
+    const source = new SceneSource({ assetKey: () => '', sheetKey: (id) => version[id as 'hero'], sheet: () => undefined, instanceChunkSize: () => undefined });
     const transform = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
     const entities = [entity('a'), entity('s', { kind: 'entity', components: { transform, sprite: { sheet: 'hero' } } })];
     const docs = (): readonly unknown[] => {

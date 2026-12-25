@@ -19,14 +19,19 @@
  * - Objects that never move (their own or a folder's Static flag) say so in
  *   their documents, as a game's resolved scene does: the adapter merges
  *   them (static batching).
+ * - What the sprites show is the game's own word (`scene-sprites.ts`), which
+ *   alone plays here when it is asked to.
  *
  * Browser-safe and three.js-free except for the camera it reads.
  */
+import type { SpriteSheet } from '@thirdlight/project-model';
 import type { SceneRuntime } from '@thirdlight/three-adapter';
-import type { InterpolatedVisitor, SceneSetView } from '@thirdlight/runtime';
+import type { InterpolatedVisitor, SceneSetView, WrittenVisuals } from '@thirdlight/runtime';
+import { composeMat4, mat4, mulMat4, type Mat4 } from '@thirdlight/shared';
 import type * as THREE from 'three';
 
 import type { ProjectedEntity } from '../session/projection';
+import { SceneSprites } from './scene-sprites';
 
 type Trs = { position: readonly number[]; rotation: readonly number[]; scale: readonly number[] };
 type Doc = { readonly id: string; readonly parentId?: string; readonly tags?: number; readonly static?: true; readonly components: Readonly<Record<string, unknown>> };
@@ -51,9 +56,14 @@ export interface SceneSourceFacts {
   assetKey(assetId: string): string;
   /** The same for a sprite sheet's sprites (its record and its images' versions). */
   sheetKey(sheetId: string): string;
+  /** A sprite sheet as last edited (undefined: there is none of that name, or it is being read). */
+  sheet(sheetId: string): SpriteSheet | undefined;
   /** The project's instance-set chunk size (m), applied to sets without their own. */
   instanceChunkSize(): number | undefined;
 }
+
+/** What scripts write, while there are none. */
+const UNWRITTEN: WrittenVisuals = { fogVolumes: new Map(), interactors: new Map() };
 
 const sameTrs = (a: Trs, b: Trs): boolean => {
   for (let i = 0; i < 3; i += 1) if (a.position[i] !== b.position[i] || a.scale[i] !== b.scale[i]) return false;
@@ -80,6 +90,13 @@ export class SceneSource implements SceneRuntime {
   /** The project's entities as last synced, and the one drawn besides them (`setExtra`). */
   private last: readonly ProjectedEntity[] = [];
   private extra: ProjectedEntity | null = null;
+  /** What the sprites show and play. */
+  readonly sprites = new SceneSprites({
+    sheet: (id) => this.facts.sheet(id),
+    hidden: () => this.hidden,
+    object: (id) => this.docs.get(id)?.doc,
+    worldMatrix: (id, out) => this.worldMatrix(id, out),
+  });
 
   constructor(facts: SceneSourceFacts) {
     this.facts = facts;
@@ -144,7 +161,9 @@ export class SceneSource implements SceneRuntime {
       const sceneId = e.sceneId ?? NO_SCENE;
       const had = this.docs.get(e.id);
       if (had !== undefined && had.key === key && had.sceneId === sceneId) continue;
-      this.docs.set(e.id, { key, doc: this.docOf(e, t), sceneId });
+      const doc = this.docOf(e, t);
+      this.docs.set(e.id, { key, doc, sceneId });
+      this.sprites.put(doc);
       structure = true;
     }
     // The order and the entities that left (every sync: an entity may leave in a sync that names none).
@@ -155,6 +174,7 @@ export class SceneSource implements SceneRuntime {
       for (const id of [...this.docs.keys()]) {
         if (live.has(id)) continue;
         this.docs.delete(id);
+        this.sprites.drop(id);
         this.authored.delete(id);
         this.overrides.delete(id);
         this.moved.delete(id);
@@ -203,6 +223,19 @@ export class SceneSource implements SceneRuntime {
     return this.overrides.get(id) ?? this.authored.get(id) ?? null;
   }
 
+  /** Where an object is drawn in the world (false: it is not in the view). */
+  private worldMatrix(id: string, out: Mat4): boolean {
+    const own = this.localOf(id);
+    if (own === null) return false;
+    const up = mat4();
+    composeMat4(out, own.position, own.rotation, own.scale);
+    for (let above = this.docs.get(id)?.doc.parentId; above !== undefined; above = this.docs.get(above)?.doc.parentId) {
+      const t = this.localOf(above);
+      if (t !== null) out.set(mulMat4(mat4(), composeMat4(up, t.position, t.rotation, t.scale), out));
+    }
+    return true;
+  }
+
   // ---- What the scene adapter reads ------------------------------------------
 
   sceneSet(): SceneSetView {
@@ -237,6 +270,10 @@ export class SceneSource implements SceneRuntime {
 
   hiddenEntities(): ReadonlySet<string> {
     return this.hidden;
+  }
+
+  writtenVisuals(): WrittenVisuals {
+    return { ...UNWRITTEN, pictures: this.sprites.pictures() };
   }
 
   readCameraView(position: number[], rotation: number[]): { fovY: number; near: number; far: number; letterbox: number } | null {

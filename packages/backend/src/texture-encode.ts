@@ -101,8 +101,8 @@ export interface TextureEncoder {
   /** How many jobs it runs at once (a caller with many independent jobs keeps this many in flight). */
   readonly parallelism?: number;
   encode(bytes: Uint8Array, mode: Ktx2Mode): Promise<Ktx2EncodeResult>;
-  /** A tile thumbnail (PNG) of a PNG, JPEG or WebP image; null when the image cannot be read. */
-  thumbnail(bytes: Uint8Array): Promise<Uint8Array | null>;
+  /** An image (PNG, JPEG, WebP or KTX2) as a PNG no larger than `edge` pixels (absent: a tile's thumbnail; Infinity: texel for texel); null when it cannot be read. */
+  thumbnail(bytes: Uint8Array, edge?: number): Promise<Uint8Array | null>;
   /**
    * Pack the layers' channels from the source images (PNG/JPEG/WebP/KTX2 bytes) into one KTX2 (an
    * array with several layers). `lossless[i]`: source i's lossless original (a PNG), read in place of
@@ -635,7 +635,7 @@ export const KTX2_WORKER_LIMITS = { maxOldGenerationSizeMb: 512, maxYoungGenerat
 
 /** In this thread (tests; a busy encode holds the event loop). */
 export function createInlineTextureEncoder(): TextureEncoder {
-  return { parallelism: 1, encode: encodeKtx2, pack: (sources, layers, mode, lossless, effort, uastc) => packKtx2(sources, layers, mode, lossless, effort, uastc), compose: (sources, layer, size, mode, lossless, effort) => composeKtx2(sources, layer, size, mode, lossless, effort), thumbnail: (bytes) => makeImageThumbnail(bytes), decode: decodeTextureRgba };
+  return { parallelism: 1, encode: encodeKtx2, pack: (sources, layers, mode, lossless, effort, uastc) => packKtx2(sources, layers, mode, lossless, effort, uastc), compose: (sources, layer, size, mode, lossless, effort) => composeKtx2(sources, layer, size, mode, lossless, effort), thumbnail: makeImageThumbnail, decode: decodeTextureRgba };
 }
 
 /**
@@ -827,9 +827,9 @@ export function createWorkerTextureEncoder(workerUrl: URL, options: { idleMs?: n
       const l = copied(lossless);
       return (await run({ compose: { sources: s.copies, layer, size, lossless: l.copies, ...(effort !== undefined ? { effort } : {}) }, mode }, [...s.moved, ...l.moved], effort === 'preview')) as Ktx2ComposeResult;
     },
-    async thumbnail(bytes) {
+    async thumbnail(bytes, edge) {
       const { copies, moved } = copied([bytes]);
-      const r = await run({ thumbnail: copies[0] }, moved);
+      const r = await run({ thumbnail: { bytes: copies[0], edge } }, moved);
       return 'thumbnail' in r ? r.thumbnail : null;
     },
     async decode(bytes, maxPixels) {

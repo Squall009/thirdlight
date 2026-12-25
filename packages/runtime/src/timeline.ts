@@ -219,6 +219,20 @@ export function evaluateTimelineAt(tl: TimelineAsset, time: number, bindings: Re
   return { transforms, camera, fade, letterbox, markers };
 }
 
+/** What the keys of an animator track act on. */
+export interface TimelineAnimator {
+  set(name: string, value: number | boolean): boolean;
+  trigger(name: string): boolean;
+  play(state: string, fade: number, layer: number): boolean;
+}
+
+/** Do what an animator track's key says (`skipping`: without a crossfade, and no trigger: that is a moment, not a state). */
+export function cueAnimator(a: TimelineAnimator, k: TimelineKey, skipping = false): void {
+  if (k.kind === 'set' && k.value !== undefined) a.set(k.name ?? '', k.value as number | boolean);
+  else if (k.kind === 'trigger' && !skipping) a.trigger(k.name ?? '');
+  else if (k.kind === 'play') a.play(k.name ?? '', skipping ? 0 : (k.fade ?? 0), k.layer ?? 0);
+}
+
 // ---------------------------------------------------------------------------
 // The runtime system
 // ---------------------------------------------------------------------------
@@ -231,7 +245,7 @@ export interface TimelineHost {
   cameraOverride(id: string | null, blend: { blend: 'cut' | 'linear' | 'eased'; time: number } | null): void;
   cameraProgress(id: string, progress: number): void;
   cameraActivate(id: string): void;
-  animator(id: string): { set(name: string, value: number | boolean): boolean; trigger(name: string): boolean; play(state: string, fade: number, layer: number): boolean } | null;
+  animator(id: string): TimelineAnimator | null;
   audio: {
     music(assetId: string | null, fade: number): void;
     releaseMusic(fade: number): void;
@@ -642,9 +656,7 @@ export class TimelineSystem {
             if (id !== null) this.warnOnce(`anim:${id}`, `timeline "${inst.tl.timelineId}": "${id}" has no animator`);
             break;
           }
-          if (k.kind === 'set' && k.value !== undefined) a.set(k.name ?? '', k.value as number | boolean);
-          else if (k.kind === 'trigger' && !skipping) a.trigger(k.name ?? '');
-          else if (k.kind === 'play') a.play(k.name ?? '', skipping ? 0 : (k.fade ?? 0), k.layer ?? 0);
+          cueAnimator(a, k, skipping);
           break;
         }
         case 'sprite':

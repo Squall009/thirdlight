@@ -1,6 +1,6 @@
 /**
  * Pickers of what a sprite sheet holds, for every panel that names one of its
- * animations or frames (an animator's state, a timeline's key).
+ * animations or frames (an animator's state, a timeline's key, the sprite itself).
  *
  * The sheet may lack the name stored: a costume that is still to be drawn, an
  * animation renamed in the sheet. It is shown as stored and stays until
@@ -11,6 +11,7 @@
 import { useId, type JSX } from 'react';
 import type { SpriteAnimation, SpriteSheet } from '@thirdlight/project-model';
 
+import { useSpriteSheet } from '../catalog/catalog-context';
 import { CommitField } from '../CommitField';
 
 /** How long an animation takes from its start to its last picture's end, once (back and forth: there and back). */
@@ -73,4 +74,12 @@ export function SpriteFrameField({ sheet, value, label, className, onCommit }: {
       </datalist>
     </>
   );
+}
+
+/** What a component shows of the sheet it names: one of its animations, or one of its frames (`onPick` null: none is named). */
+export function SpriteShownField({ of, sheetId, value, label, onPick }: { of: 'animation' | 'frame'; sheetId: string | null; value: string; label: string; onPick: (name: string | null) => void }): JSX.Element {
+  const sheet = useSpriteSheet(sheetId);
+  if (of === 'frame') return <SpriteFrameField sheet={sheet} value={value} label={label} onCommit={(frame) => onPick(frame === '' ? null : frame)} />;
+  const first = sheet?.animations[0]?.name;
+  return <SpriteAnimationSelect sheet={sheet} value={value} label={label} none={first === undefined ? 'none' : `the first: ${first}`} onPick={(a) => onPick(a?.name ?? null)} />;
 }

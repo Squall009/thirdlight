@@ -110,6 +110,7 @@ const DOCUMENT_KIND_OF: Readonly<Record<string, string>> = {
   uitheme: 'ui-theme',
   dialogue: 'dialogue',
   timeline: 'timeline',
+  spritesheet: 'sprite-sheet',
   behavior: 'script',
   kit: 'kit',
 };

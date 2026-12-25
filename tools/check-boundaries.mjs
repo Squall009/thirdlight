@@ -464,6 +464,7 @@ export const NODE_SIDE_ALLOWED = {
         'graph', // the graph editor's projection is the backend's own op code
         'animator-graph', // the Animator tab shows the graph the backend applies its edits to
         'sprite-sheet-edit', // an edited sprite sheet is worked out by the patch code the backend applies, and its images are the ones a build lists
+        'sprite-sheet-check', // the sheet editor marks on the page what Problems says of the sheet
         'voxel-cover', // the voxel workers serve the ground cover job Play and an export serve (the Scene view grows what a game grows)
         'effects', // a new effect is built from the defaults the backend accepts
         'effect-graph-kinds', // effect graph ports resolve as the backend resolves them

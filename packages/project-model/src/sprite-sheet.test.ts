@@ -211,7 +211,7 @@ describe('sheets against the project\'s textures', () => {
   });
 
   it('counts frames that are too near, and none that share their pixels', () => {
-    expect(closeSpriteFrames([['a', 0, 0, 0, 16, 16], ['b', 0, 18, 0, 16, 16], ['c', 0, 0, 19, 16, 16], ['d', 0, 40, 40, 8, 8], ['e', 1, 0, 0, 16, 16]], 0, 4)).toEqual({ pairs: 3, first: ['a', 'b', 2] });
-    expect(closeSpriteFrames([['a', 0, 0, 0, 16, 16], ['same', 0, 0, 0, 16, 16], ['part', 0, 8, 8, 16, 16]], 0, 4)).toEqual({ pairs: 0, first: null });
+    expect(closeSpriteFrames([['a', 0, 0, 0, 16, 16], ['b', 0, 18, 0, 16, 16], ['c', 0, 0, 19, 16, 16], ['d', 0, 40, 40, 8, 8], ['e', 1, 0, 0, 16, 16]], 0, 4)).toEqual({ pairs: 3, first: ['a', 'b', 2], ids: new Set(['a', 'b', 'c']) });
+    expect(closeSpriteFrames([['a', 0, 0, 0, 16, 16], ['same', 0, 0, 0, 16, 16], ['part', 0, 8, 8, 16, 16]], 0, 4)).toEqual({ pairs: 0, first: null, ids: new Set() });
   });
 });

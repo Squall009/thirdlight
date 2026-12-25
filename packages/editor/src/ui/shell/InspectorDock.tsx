@@ -311,6 +311,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
           checkTrim: async (texture, trim) => props.clientRef.current?.checkTrimSheet(texture, trim) ?? { ok: false, error: { code: 'network', message: 'not connected' } },
         }}
         biomes={{ list: props.content.biomes, command: dressingCommand }}
+        onPlaceSprite={(id) => void props.scene.createSprite(id)}
         prefab={{
           definitions: props.content.prefabSummaries,
           targets: props.prefab.overrideTargets,

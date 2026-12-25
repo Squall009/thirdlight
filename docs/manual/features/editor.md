@@ -106,7 +106,7 @@ window), **Console** and **Problems** (Window menu lists just those).
 
 The centre of the editor shows the **Scene** or the **Game** view, nothing
 else. An item — a material, effect, graph, timeline, animator controller,
-dialogue, script, script library, UI document or theme — opens in the
+sprite sheet, dialogue, script, script library, UI document or theme — opens in the
 **editor window**, a full window over the editor: double-click it in the
 project window, or press **Open** beside a
 reference to it in the Inspector. The item's editor is on the left and the
@@ -385,7 +385,9 @@ copies"). The **Gizmos** menu turns the helpers on and off: icons,
 light ranges (point spheres, spot cones, area light outlines), **collider outlines** (off until
 turned on: every collider — a kit piece's `_COL` shape too; one-way
 platforms in a softer green; the selected object's own colliders, every
-shape of a compound and its children's, are always drawn), and gameplay paths and areas (a patrol's waypoints, hitboxes, collect areas). A
+shape of a compound and its children's, are always drawn), and gameplay paths and areas (a patrol's waypoints, hitboxes, collect areas).
+It also has the view play what stands still in it otherwise: the selected
+object's effect, and the [sprites](sprites.md). A
 selected camera shows its frustum where its rig puts it (its field of view,
 near and far — its own lens or the project's — at the game view's aspect:
 the Game preview while it plays, else the window).

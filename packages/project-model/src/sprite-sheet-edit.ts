@@ -13,7 +13,8 @@ import type { ModelErrorV2 } from './errors';
 import { type SpriteAnimation, type SpriteFrameRow, type SpritePage, type SpriteSheet } from './sprite-sheet';
 import { isPlainObject, isValidName } from './validate';
 
-export { canonicalSpriteSheet, spriteSheetTextures } from './sprite-sheet';
+export { canonicalSpriteSheet, SPRITE_DIRECTION_SETS, SPRITE_DIRECTIONS, SPRITE_LIMITS, SPRITE_PAGE_MAPS, spriteDirectionFrames, spriteFrame, spriteSheetTextures, validateSpriteSheet } from './sprite-sheet';
+export { spriteTimings } from './sprite-timing';
 
 export interface SpriteSheetPatch {
   name?: string;

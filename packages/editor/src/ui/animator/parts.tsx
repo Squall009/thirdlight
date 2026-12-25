@@ -11,6 +11,7 @@ import { useEffect, useState, type JSX } from 'react';
 import type * as THREE from 'three';
 import type { AnimatorClipRef, AnimatorController, AnimatorLayer, AnimatorParameter, AnimatorState, AnimatorTransition, SpriteSheet } from '@thirdlight/project-model';
 import { MAX_ANIMATOR_LAYERS } from '@thirdlight/project-model/limits';
+import type { PreviewObject } from '../../viewport/preview-subjects';
 
 import { useAssetSummaries, useCatalog, useSpriteSheet } from '../catalog/catalog-context';
 import { MODEL_KINDS, SPRITE_SHEET_KINDS } from '../catalog/RefPicker';
@@ -49,8 +50,7 @@ export interface AnimatorControllersProps {
 }
 
 /** A running live preview of one controller: its model under the preview pane's stage, stepped by the pane's frames. */
-export interface AnimatorPreview {
-  readonly root: THREE.Object3D;
+export interface AnimatorPreview extends PreviewObject {
   /** Step the controller and pose the model (seconds, before the speed). */
   step(dtSeconds: number): void;
   set(name: string, value: number | boolean): void;
@@ -65,7 +65,6 @@ export interface AnimatorPreview {
   clipTime?(): number;
   /** Seconds the preview has stepped (before the speed; the clip time runs at speed × this). */
   elapsed?(): number;
-  dispose(): void;
 }
 
 /** Realize `controller`'s model under `parent` with the controller running, or say why not. */

@@ -366,7 +366,8 @@ Two fresh agents that had not seen the plan's preferences read the code; questio
 | 65.4 | done 2026-12-25: whole shadows from the sun and from lamps, thrown and received on a card turned to each light; no bands; light wrap; kept maps drawn again only for another outline; block worlds and WebGL 2 as well. Pictures `shadows` and `lamp` of `sprite-room` |
 | 65.5 | done 2026-12-25: `sharp_pixels` in Project Settings, a level's settings and the player's; every level at full scale with nothing smoothed over time, whole display pixels, SMAA that leaves sprites alone; the Scene view too. Pictures `sharp-*` of `sprite-room`. Its frame rate stays unverified on target hardware |
 | 65.15 | done 2026-12-25: the manual's page on sprites; the boot check's scene has a walking sprite, so the editor, Play, the headless play and an export with the backend stopped all start with one |
-| 65b: 65.6, 65.14, 65.13 | not started |
+| 65.6 | done 2026-12-25: the sheet's tab (cut by a grid or by the picture, animations, times, events, sides, mirrors, maps, notes on compressed pages), a preview that plays as the game does, a sheet dragged into the scene, sprites that play in the Scene view and stand at a timeline's playhead as in the game, the animator's preview with a figure |
+| 65b: 65.14, 65.13 | not started |
 
 **three.js (checked 2026-12-25).** 0.188.0 came out on 2026-12-21; the engine pins 0.187.0. Assessed against
 `docs/three-upgrade-checklist.md` by comparing the two packages' sources: none of the 63 members our hooks use is gone by
@@ -427,3 +428,15 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
   and a timeline could name only a frame whose id is written like a project id, though a sheet's frames may have any
   name (a drawing program's `Walk 01.png`). They can now. How to make a sheet is written for commands and files; the
   sheet editor's part comes with 65.6.
+- **2026-12-25, the check of 65a** (`tools/gate.sh check` in the container, `TL_GATE_CAPPED=1`, 1,183 s): build, lint and
+  the five boot tests green; of 1,403 files of tests 11 failed. Nine of them fail there on an untouched `main` too, for
+  want of a graphics card, a sound device or time (`world-host-grids`, `walk-graph-links`, `memory3d`, `media-inspect`,
+  `staging`, `voxel-props`, `external-change-read-errors`, `ownership-liveness`, `recovery-snapshots`). The two others
+  were lists that did not know sprites yet (the script catalogue, the checklist of three.js hooks) and were mended.
+- **2026-12-25, building 65.6**: a page is cut on what the browser shows of it, so what a cut finds is what is seen; a
+  compressed page comes as a picture the backend decodes. The first cut asks how high the figure is, not how many pixels
+  a metre has: that is the number a person knows. Frames with names in lines are read as the sheets of drawing programs
+  are laid out: a line for a side, or a line for an animation. The Scene view shows sprites at rest, for a scene that
+  moves is hard to work in; **Gizmos → Play sprites** has them play. A timeline's playhead runs the game's own playback
+  up to it, so what is seen there is what the game shows, and a test compares the two at every step. The outline tree
+  takes no sheet that is dropped on it, as it takes no prefab.

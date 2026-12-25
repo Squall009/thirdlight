@@ -159,6 +159,7 @@ export class Viewport {
     requestRender: () => this.requestRender(),
     selected: () => this.selectedId,
     projected: () => this.projected,
+    sprites: () => this.source.sprites,
     map: {
       orbit: () => this.orbit,
       voxels: () => this.voxels,
@@ -240,6 +241,7 @@ export class Viewport {
     this.source = new SceneSource({
       assetKey: (assetId) => this.assets.assetKey(assetId),
       sheetKey: (sheetId) => this.assets.sheetKey(sheetId),
+      sheet: (sheetId) => this.assets.sprites.sheet(sheetId),
       instanceChunkSize: () => this.instanceChunk,
     });
     this.source.setCamera(this.camera);
@@ -713,6 +715,7 @@ export class Viewport {
     const renderer = adapter.currentRenderer?.() ?? null;
     // The effect preview steps before the frame and keeps the view drawing while it plays.
     const playing = this.views.effects.step(renderer);
+    const spritesPlay = this.source.sprites.step(performance.now());
     // Animated materials (wind, water) tick with the frame (the adapter ticks them) and keep the view drawing;
     // nothing else draws unless something asked for a frame (render on demand).
     const animated = this.assets.materialLibrary.animated();
@@ -744,7 +747,7 @@ export class Viewport {
     this.marks.failures(adapter, this.cb.onModelFailures);
     // The live light settles over frames (a lamp switched, a bake's light restored): drawn again until it has. A
     // moving fluid alone keeps drawing without holding the view unsettled.
-    const busy = playing || this.views.occlusion.animating || this.sceneLighting.animating || adapter.lightSettling?.() === true;
+    const busy = playing || spritesPlay || this.views.occlusion.animating || this.sceneLighting.animating || adapter.lightSettling?.() === true;
     if (busy || animated) this.requestRender(!busy && !this.assets.materialLibrary.animated(true));
     if (!playing) this.views.effects.idle();
   }

@@ -34,6 +34,7 @@ import { DialogueDocument, type DialogueDocumentProps } from '../dialogue/Dialog
 import { TimelineDocument, type TimelineDocumentProps } from '../timeline/TimelineDocument';
 import type { ScriptLibrary } from '@thirdlight/project-model';
 import type { UiDocument, UiTheme } from '@thirdlight/project-model';
+import { SpriteSheetDocument, type SpriteSheetDocumentProps } from '../sprite/SpriteSheetDocument';
 import { UiDocumentEditor, type UiDocumentEditorProps } from '../uidoc/UiDocumentEditor';
 import { UiThemeDocument, type UiThemeDocumentProps } from '../uidoc/UiThemeDocument';
 
@@ -72,6 +73,8 @@ export interface WorkspaceHost {
   dialogue: Omit<DialogueDocumentProps, 'dialogueId'>;
   /** The props of one timeline's tab (all timelines share them). */
   timeline: Omit<TimelineDocumentProps, 'timelineId'>;
+  /** The props of one sprite sheet's tab (all sheets share them), and a sheet's name once it is read. */
+  spriteSheet: Omit<SpriteSheetDocumentProps, 'sheetId'> & { nameOf: (sheetId: string) => string | undefined };
   /** The project UI documents and themes, and the props of one document's / theme's tab. */
   ui: {
     documents: readonly UiDocument[];
@@ -209,6 +212,17 @@ const timelineKind: DocumentKind = {
   render: (id, host) => <TimelineDocument key={id} {...host.timeline} timelineId={id} />,
 };
 
+/** A sprite sheet's pages, frames and animations ("Sprite sheet: <name>"). */
+const spriteSheetKind: DocumentKind = {
+  kind: 'sprite-sheet',
+  label: 'Sprite sheet',
+  name: (id, host) => host.spriteSheet.nameOf(id) ?? id,
+  render: (id, host) => {
+    const { nameOf: _name, ...rest } = host.spriteSheet;
+    return <SpriteSheetDocument key={id} {...rest} sheetId={id} />;
+  },
+};
+
 /** A UI document's visual editor ("UI: <name>"). */
 const uiDocumentKind: DocumentKind = {
   kind: 'ui-document',
@@ -226,7 +240,7 @@ const uiThemeKind: DocumentKind = {
 };
 
 /** Every document kind the editor window can open, in no particular order. */
-export const DOCUMENT_KINDS: readonly DocumentKind[] = [animatorKind, scriptKind, graphKind, materialKind, visualScriptKind, effectKind, libraryKind, uiDocumentKind, uiThemeKind, timelineKind, dialogueKind];
+export const DOCUMENT_KINDS: readonly DocumentKind[] = [animatorKind, scriptKind, graphKind, materialKind, visualScriptKind, effectKind, libraryKind, uiDocumentKind, uiThemeKind, timelineKind, spriteSheetKind, dialogueKind];
 
 const BY_KIND = new Map(DOCUMENT_KINDS.map((k) => [k.kind, k]));
 export const KNOWN_DOCUMENT_KINDS: ReadonlySet<string> = new Set(BY_KIND.keys());

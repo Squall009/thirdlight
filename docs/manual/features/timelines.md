@@ -117,8 +117,9 @@ dragged along the ruler (one command per drag), a key inspector for the
 selected key, **Add key at playhead**. Clicking or dragging the ruler scrubs:
 the Scene view stays visible above the timeline and shows the bound objects
 where the timeline puts them and the live camera's frustum at that time;
-animator tracks show the state their keys lead to (sprites play in Play
-only); a character track shows
+animator tracks show the state their keys lead to; a sprite that the timeline
+moves or cues shows the picture and the side it has in the game at that time;
+a character track shows
 the character on its keys' marks (a walk slides it there by the next key;
 Play walks it at its own speed); sound, effects, signals and dialogue play in
 Play only. A character key starts where the character stands (**Capture the

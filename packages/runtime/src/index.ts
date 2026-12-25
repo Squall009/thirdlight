@@ -247,7 +247,8 @@ export { audioDurationsFromAssetRows, capsuleHalfTotal, colliderSpecs3D, modelBo
 export type { ModelBounds } from './types';
 // Animators and ctx.input.
 export { AnimatorMachine, ANIMATOR_SPEED_LIMITS, MAX_SCRIPT_MORPHS, type AnimatorControllerLike, type AnimatorLayerLike, type AnimatorPose, type AnimatorPoseLayer } from './animator';
-// A sprite's playback (the sheet editor's preview plays exactly what the game does) and what a sprite shows.
+// The animators and sprites of a game's objects, and one sprite's playback: the editor's previews and its Scene view play them as the game does.
+export { AnimatorSystem, type AnimatorSystemHost } from './animator-system';
 export { SpritePlayer, type SpritePlayState } from './sprite-player';
 export type { SpritePicture, SpriteSave, SpritesSave } from './sprite-system';
 // Sockets and the rig poser (model nodes posed by an animator pose, as three.js poses them).
@@ -488,6 +489,7 @@ export type { GameMode } from '@thirdlight/project-model';
 export {
   TimelineSystem,
   TIMELINE_MAX_PLAYING,
+  cueAnimator,
   evaluateTimelineAt,
   timelineBindings,
   timelineEase,

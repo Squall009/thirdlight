@@ -20,7 +20,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type JSX, type PointerEvent as ReactPointerEvent } from 'react';
 import type { AnimatorController, TimelineAsset, TimelineKey, TimelineTrack, TimelineTrackType } from '@thirdlight/project-model';
-import { AnimatorMachine, evaluateTimelineAt, previewFrameSeconds, TIMELINE_EASINGS, TIMELINE_TARGET_TRACKS, TIMELINE_TRACK_TYPES, type AnimatorControllerLike } from '@thirdlight/runtime';
+import { AnimatorMachine, cueAnimator, evaluateTimelineAt, previewFrameSeconds, TIMELINE_EASINGS, TIMELINE_TARGET_TRACKS, TIMELINE_TRACK_TYPES, type AnimatorControllerLike } from '@thirdlight/runtime';
 import { useSpriteSheets } from '../catalog/catalog-context';
 import { AUDIO_KINDS, MATERIAL_KINDS, RefPicker, useFirstEntry } from '../catalog/RefPicker';
 import { usePreview } from '../preview/preview-request';
@@ -38,6 +38,7 @@ export interface TimelineEntityLike {
 }
 
 export interface TimelinePreviewValue {
+  timeline: TimelineAsset;
   time: number;
   transforms: ReadonlyMap<string, { position?: readonly number[]; rotation?: readonly number[]; scale?: readonly number[] }>;
   camera: { entityId: string; progress: number | null } | null;
@@ -137,9 +138,7 @@ function animatorAt(controller: AnimatorController | undefined, track: TimelineT
     for (let s = 0; s <= steps; s += 1) {
       for (const { k, s: ks } of keys) {
         if (ks !== s) continue;
-        if (k.kind === 'set' && k.value !== undefined) m.set(k.name ?? '', k.value as number | boolean);
-        else if (k.kind === 'trigger') m.trigger(k.name ?? '');
-        else if (k.kind === 'play') m.play(k.name ?? '', k.fade ?? 0, k.layer ?? 0);
+        cueAnimator(m, k);
       }
       if (s < steps) m.step(1 / SNAP);
     }
@@ -174,7 +173,7 @@ export function TimelineDocument(props: TimelineDocumentProps): JSX.Element {
   useEffect(() => {
     if (tl === null) return;
     const p = evaluateTimelineAt(tl, Math.min(time, tl.duration));
-    onPreview({ time, transforms: p.transforms, camera: p.camera });
+    onPreview({ timeline: tl, time, transforms: p.transforms, camera: p.camera });
   }, [tl, time, onPreview]);
   useEffect(() => () => onPreview(null), [onPreview]);
 

@@ -25,6 +25,7 @@ import { materialDefault } from '../../session/material-defaults';
 import { newMaterialGraph, templateMaterial } from '../../session/material-graph';
 import { documentOfItem, freeItemId, isAssetKind, type ProjectItem } from '../../session/project-items';
 import { newLibraryFiles } from '../../session/script-sources';
+import { newSpriteSheet } from '../../session/sprite-sheet-edit';
 import { newUiDocument, newUiTheme } from '../../session/ui-edit';
 import { modelMotions, newAnimatorController, spriteMotions, type ClipInfo } from '../animator/parts';
 import { newTimeline } from '../timeline/TimelineDocument';
@@ -142,6 +143,7 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
       { key: 'animator-sprite', label: 'Animator controller of a sprite', defaultName: 'New sprite animator' },
       { key: 'animator-sprite-locomotion', label: 'Animator controller of a sprite: character locomotion', defaultName: 'Sprite locomotion' },
       ...graphKindIds.map((k) => ({ key: `graph:${k}`, label: graphKinds[k]!.label, defaultName: `New ${graphKinds[k]!.label.toLowerCase()}`, group: 'Graph' })),
+      { key: 'spritesheet', label: 'Sprite sheet', defaultName: 'New sprite sheet' },
       { key: 'effect', label: 'Effect', defaultName: 'New effect' },
       { key: 'dialogue', label: 'Dialogue', defaultName: 'New conversation' },
       { key: 'timeline', label: 'Timeline', defaultName: 'New timeline' },
@@ -212,6 +214,12 @@ export function useItemActions(deps: ItemActionsDeps): ItemActions {
           if (graphKinds[arg] === undefined) return `no graph kind ${arg}`;
           err = await run('setGraph', { graph: { graphId: id, kind: arg, name, graph: { nodes: [], edges: [] } } });
           break;
+        case 'spritesheet': {
+          // The image chosen in the project window is its first page; without one its tab asks for it.
+          const asset = chosenAsset.current;
+          err = await run('setSpriteSheet', { sheet: newSpriteSheet(id, name, asset !== null && c.content.getAsset(asset)?.kind === 'texture' ? asset : null) });
+          break;
+        }
         case 'effect':
           err = await run('setEffect', { effect: newEffect(id, name) });
           break;

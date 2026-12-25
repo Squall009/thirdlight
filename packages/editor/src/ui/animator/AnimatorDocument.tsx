@@ -92,7 +92,8 @@ export function AnimatorDocument(p: AnimatorDocumentProps): JSX.Element {
     };
   }, [model]); // eslint-disable-line react-hooks/exhaustive-deps -- bones reload when the model changes; skeletonOf is a new closure each render
   const [previewStates, setPreviewStates] = useState<readonly string[]>([]);
-  usePreview(useMemo(() => (controller !== null ? { kind: 'animator' as const, controller, onStates: setPreviewStates } : null), [controller]));
+  const figure = sprites ? (sheet ?? null) : undefined;
+  usePreview(useMemo(() => (controller !== null ? { kind: 'animator' as const, controller, ...(figure !== undefined ? { sheet: figure } : {}), onStates: setPreviewStates } : null), [controller, figure]));
 
   const target = controller !== null ? resolveTarget(controller, p.target) : null;
   const ownerId = target !== null ? animatorOwnerId(target) : '';

@@ -13,10 +13,13 @@
  *   picture, and it goes on from there; a restart starts every sprite again;
  * - an animator plays a sprite by its states, a timeline plays another by its
  *   keys, and a save brings the animator back into the state it was in, at
- *   the picture it showed.
+ *   the picture it showed;
+ * - the editor's Scene view shows at a timeline's playhead what a game shows
+ *   when the timeline is there.
  */
 import { describe, expect, it } from 'vitest';
 
+import { SceneSprites } from '../../../packages/editor/src/viewport/scene-sprites';
 import { FakeNode, behaviorModule, startHarness, type Harness, type Mode } from '../m22-worker/harness';
 
 type Any = any;
@@ -157,6 +160,29 @@ export default {
   },
 };
 `;
+
+/** Somebody comes in along a bend and stops, while the hero is told what to do and the actor bows. */
+const OPENING = {
+  ...BOW,
+  timelineId: 'opening',
+  slots: [...BOW.slots, { name: 'hero', entity: 'hero-0001' }, { name: 'guest', entity: 'guest-0001' }],
+  tracks: [
+    ...BOW.tracks,
+    { trackId: 'orders', type: 'animator', target: 'hero', keys: [{ time: 0.1, kind: 'set', name: 'speed', value: 0.7 }, { time: 0.6, kind: 'trigger', name: 'hit' }] },
+    { trackId: 'steps', type: 'sprite', target: 'guest', keys: [{ time: 0, animation: 'walk' }] },
+    { trackId: 'way', type: 'transform', target: 'guest', keys: [{ time: 0, position: [-3, 0, 1] }, { time: 0.3, position: [-2, 0, 1], easing: 'linear' }, { time: 0.7, position: [-1.4, 0, 0.2], easing: 'easeInOut' }] },
+  ],
+};
+const opened = (): Any => ({
+  ...snapshot([
+    { id: 'hero-0001', components: { transform: T([-2, 0, 0]), sprite: { sheet: 'sheet-hero' }, animator: { controller: 'moves' } } },
+    { id: 'actor-0001', components: { transform: T([2, 0, 0]), sprite: { sheet: 'sheet-hero', animation: 'idle' } } },
+    { id: 'guest-0001', components: { transform: T([5, 0, 5]), sprite: { sheet: 'sheet-hero', animation: 'idle', direction: 'movement' } } },
+    { id: 'director-0001', components: { transform: T([0, -5, 0]), behavior: { behaviorId: 'director', values: {} } } },
+  ]),
+  animators: [MOVES],
+  timelines: [OPENING],
+});
 
 function snapshot(figures?: Any[]): Any {
   const entities: Any[] = [
@@ -321,5 +347,29 @@ describe('sprites are simulation state (page and worker)', () => {
     } finally {
       for (const r of [a, w]) await r.h.dispose();
     }
+  }, 120_000);
+
+  it('are at the playhead of a timeline in the Scene view what they are in the game when it is there', async () => {
+    const r = await run('single', `export default { step(state, ctx) { if (ctx.phase === 'intent' && ctx.stepIndex === 2) ctx.timeline.play('opening'); } };`, 140, Infinity, opened());
+    await r.h.dispose();
+    const objects = new Map<string, Any>(opened().scene.entities.map((e: Any) => [e.id, e]));
+    // What a sheet is played by; its pictures are never looked at here.
+    const sheets = SPRITES.map((x) => ({ ...x, pages: [], frames: [] }));
+    const sprites = new SceneSprites({ sheet: (id) => sheets.find((x) => x.sheetId === id) as Any, hidden: () => new Set(), object: (id) => objects.get(id), worldMatrix: () => false });
+    for (const o of objects.values()) sprites.put(o);
+    sprites.set(false, [MOVES as Any]);
+    // Its first step is the one after the script asked for it.
+    const steps = [...r.pictures.keys()].filter((s) => s >= 3 && s <= 3 + 120);
+    expect(steps.length).toBeGreaterThan(50);
+    const heroSince = 3 + 12;
+    for (const s of [...steps, ...steps.reverse()]) {
+      sprites.look(OPENING as Any, (s - 3) / 120);
+      const [game, view] = [r.pictures.get(s)!, sprites.pictures()];
+      // The hero had stood for a while before the timeline began: its first key brings it in step.
+      for (const id of ['actor-0001', 'guest-0001', ...(s > heroSince ? ['hero-0001'] : [])]) expect(view.get(id), `${id} at step ${s - 3} of the timeline`).toEqual(game.get(id));
+    }
+    // The guest went to the right and then up the stage.
+    const ways = new Set(steps.map((s) => r.pictures.get(s)!.get('guest-0001').direction));
+    expect([ways.has(Math.PI / 2), ways.size]).toEqual([true, 2]);
   }, 120_000);
 });

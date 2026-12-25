@@ -41,13 +41,14 @@ export interface SpriteSheetProblem {
   readonly line: string;
 }
 
-interface TextureFacts {
+/** What a sheet's check asks of an image. */
+export interface SheetImageFacts {
   readonly width: number;
   readonly height: number;
   readonly compressed: boolean;
 }
 
-function textureFacts(record: AssetRecordV3 | undefined): TextureFacts | null {
+function textureFacts(record: AssetRecordV3 | undefined): SheetImageFacts | null {
   if (record?.kind !== 'texture') return null;
   const m = record.versions.find((v) => v.version === record.currentVersion)?.metrics as { format?: unknown; width?: unknown; height?: unknown; layers?: unknown } | undefined;
   if (typeof m?.width !== 'number' || typeof m.height !== 'number' || m.layers !== undefined) return null;
@@ -56,11 +57,12 @@ function textureFacts(record: AssetRecordV3 | undefined): TextureFacts | null {
 
 /**
  * The frames of one page with less than `gap` pixels between them: how many
- * pairs, and the first. Frames that share pixels are not counted: they show
- * the same part of the page on purpose.
+ * pairs, the first, and all of those frames. Frames that share pixels are not
+ * counted: they show the same part of the page on purpose.
  */
-export function closeSpriteFrames(frames: readonly SpriteFrameRow[], page: number, gap: number): { readonly pairs: number; readonly first: readonly [string, string, number] | null } {
+export function closeSpriteFrames(frames: readonly SpriteFrameRow[], page: number, gap: number): { readonly pairs: number; readonly first: readonly [string, string, number] | null; readonly ids: ReadonlySet<string> } {
   const list = frames.filter((r) => r[1] === page).map((r) => spriteFrame(r)).sort((a, b) => a.y - b.y || a.x - b.x);
+  const ids = new Set<string>();
   let pairs = 0;
   let first: readonly [string, string, number] | null = null;
   for (let i = 0; i < list.length; i++) {
@@ -73,9 +75,10 @@ export function closeSpriteFrames(frames: readonly SpriteFrameRow[], page: numbe
       if (apart < 0 || apart >= gap) continue;
       pairs++;
       first ??= [a.id, b.id, apart];
+      ids.add(a.id).add(b.id);
     }
   }
-  return { pairs, first };
+  return { pairs, first, ids };
 }
 
 const nameOf = (s: SpriteSheet): string => `Sprite sheet "${s.name}" (${s.sheetId})`;
@@ -156,41 +159,43 @@ export function spriteUseProblems(content: SpriteUses | null | undefined, scenes
   }));
 }
 
+/** What one sheet's images lack or changed to, each as its Problems line says it after the sheet's name (`imageOf` answers null for an id that is no image of the project). */
+export function sheetImageProblems(s: SpriteSheet, imageOf: (assetId: string) => SheetImageFacts | null): { readonly code: SpriteSheetProblem['code']; readonly text: string }[] {
+  const out: { readonly code: SpriteSheetProblem['code']; readonly text: string }[] = [];
+  const add = (code: SpriteSheetProblem['code'], text: string): void => void out.push({ code, text });
+  const facts = (id: string, what: string): SheetImageFacts | null => {
+    const f = imageOf(id);
+    if (f === null) add(SPRITE_TEXTURE_MISSING, `${what} "${id}" is not an image of the project: import it again or name another`);
+    return f;
+  };
+  s.pages.forEach((p, i) => {
+    const color = facts(p.color, `the image of page ${i},`);
+    const [w, h] = p.size;
+    if (color !== null) {
+      if (color.width * h !== color.height * w) add(SPRITE_PAGE_CHANGED, `page ${i} was cut at ${w} × ${h} pixels and its image "${p.color}" is now ${color.width} × ${color.height}: its frames show other parts of it. Cut the page again`);
+      if (color.compressed) {
+        const close = closeSpriteFrames(s.frames, i, COMPRESSED_BLOCK_PX);
+        if (close.first !== null) {
+          const [a, b, apart] = close.first;
+          add(SPRITE_FRAMES_CLOSE, `the image "${p.color}" is compressed and frames "${a}" and "${b}" are ${apart} pixels apart${close.pairs > 1 ? ` (${close.pairs} such pairs)` : ''}: each shows at the other's edge. Leave ${COMPRESSED_BLOCK_PX}, or import it uncompressed`);
+        }
+      }
+    }
+    for (const k of SPRITE_PAGE_MAPS) {
+      const id = p[k];
+      if (id === undefined) continue;
+      const map = facts(id, `the ${k} map of page ${i},`);
+      if (map !== null && color !== null && (map.width !== color.width || map.height !== color.height)) add(SPRITE_MAP_SIZE, `the ${k} map of page ${i} is ${map.width} × ${map.height} pixels, its image ${color.width} × ${color.height}: make them the same size`);
+    }
+  });
+  if (s.palette !== undefined) facts(s.palette, 'the palette');
+  return out;
+}
+
 /** The lines of every sheet, in the sheets' order. */
 export function spriteSheetProblems(content: { readonly spriteSheets?: readonly SpriteSheet[]; readonly assets?: readonly AssetRecordV3[] } | null | undefined): SpriteSheetProblem[] {
   const sheets = content?.spriteSheets ?? [];
   if (sheets.length === 0) return [];
   const records = new Map((content?.assets ?? []).map((a) => [a.assetId, a]));
-  const out: SpriteSheetProblem[] = [];
-  for (const s of sheets) {
-    const named = nameOf(s);
-    const add = (code: SpriteSheetProblem['code'], text: string): void => void out.push({ code, sheetId: s.sheetId, line: `${named}: ${text}` });
-    const facts = (id: string, what: string): TextureFacts | null => {
-      const f = textureFacts(records.get(id));
-      if (f === null) add(SPRITE_TEXTURE_MISSING, `${what} "${id}" is not an image of the project: import it again or name another`);
-      return f;
-    };
-    s.pages.forEach((p, i) => {
-      const color = facts(p.color, `the image of page ${i},`);
-      const [w, h] = p.size;
-      if (color !== null) {
-        if (color.width * h !== color.height * w) add(SPRITE_PAGE_CHANGED, `page ${i} was cut at ${w} × ${h} pixels and its image "${p.color}" is now ${color.width} × ${color.height}: its frames show other parts of it. Cut the page again`);
-        if (color.compressed) {
-          const close = closeSpriteFrames(s.frames, i, COMPRESSED_BLOCK_PX);
-          if (close.first !== null) {
-            const [a, b, apart] = close.first;
-            add(SPRITE_FRAMES_CLOSE, `the image "${p.color}" is compressed and frames "${a}" and "${b}" are ${apart} pixels apart${close.pairs > 1 ? ` (${close.pairs} such pairs)` : ''}: each shows at the other's edge. Leave ${COMPRESSED_BLOCK_PX}, or import it uncompressed`);
-          }
-        }
-      }
-      for (const k of SPRITE_PAGE_MAPS) {
-        const id = p[k];
-        if (id === undefined) continue;
-        const map = facts(id, `the ${k} map of page ${i},`);
-        if (map !== null && color !== null && (map.width !== color.width || map.height !== color.height)) add(SPRITE_MAP_SIZE, `the ${k} map of page ${i} is ${map.width} × ${map.height} pixels, its image ${color.width} × ${color.height}: make them the same size`);
-      }
-    });
-    if (s.palette !== undefined) facts(s.palette, 'the palette');
-  }
-  return out;
+  return sheets.flatMap((s) => sheetImageProblems(s, (id) => textureFacts(records.get(id))).map(({ code, text }) => ({ code, sheetId: s.sheetId, line: `${nameOf(s)}: ${text}` })));
 }

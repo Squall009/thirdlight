@@ -101,6 +101,26 @@ describe('what a sprite shows', () => {
     expect(shown(2)).not.toEqual(shown(1));
   });
 
+  it('goes on in the same place of a sheet that was edited, whoever wears it', () => {
+    const w = world([object('a', { sheet: 'hero', animation: 'walk' }), object('b', { sheet: 'cape' }), object('c', { sheet: 'hero', animation: 'idle' })]);
+    w.sprite('b').setSheet('hero');
+    w.sprite('b').play('walk');
+    w.steps(30);
+    const [hero, cape] = SHEETS;
+    const slower = { ...hero!, animations: hero!.animations.map((a) => (a.name === 'walk' ? { ...a, steps: a.steps.map(() => [400] as [number]) } : a)).filter((a) => a.name !== 'idle') };
+    w.system.setSheet(slower);
+    expect(['a', 'b', 'c'].map((id) => w.picture(id))).toMatchObject([{ animation: 'walk', step: 2 }, { animation: 'walk', step: 2 }, { animation: 'attack', step: 0 }]);
+    w.steps(40);
+    expect(w.picture('a')).toMatchObject({ step: 2 });
+    // Another sheet's edit is none of theirs, and who comes in later wears the edited one.
+    const before = w.picture('a');
+    w.system.setSheet({ ...cape!, animations: [] });
+    expect(w.picture('a')).toBe(before);
+    w.system.add([object('d', { sheet: 'hero', animation: 'walk' })]);
+    w.steps(20);
+    expect(w.picture('d')).toMatchObject({ animation: 'walk', step: 0 });
+  });
+
   it('stays while its object is switched off, and is gone with it', () => {
     const w = world([object('a', { sheet: 'hero', animation: 'walk' })]);
     w.steps(20);

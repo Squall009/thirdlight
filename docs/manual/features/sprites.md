@@ -20,11 +20,16 @@ The fields one by one: [the Sprite component](../reference/components-rendering-
    **textures** on *keep the image*. A compressed image (KTX2) works too, but
    it is stored in blocks of 4 × 4 pixels, which blurs pixel art and lets
    frames that share a block show at each other's edge.
-2. **Make the sheet**: [by a command, or as a file](#making-a-sheet).
-3. **Place the figure**: make an empty object where its feet stand
-   (**Create empty**), and add the component **Sprite** in the Inspector. Pick the
-   sheet, and name the animation it starts with. Its size comes from the
-   sheet; the object's scale makes it larger.
+2. **Make the sheet**: right click the image in the Project tab, **Create** →
+   **Sprite sheet**, and [cut it into frames](#in-the-editor). A command or a
+   file [makes one too](#by-commands-or-as-a-file).
+3. **Place the figure**: drag the sheet from the Project tab into the Scene
+   view, or press **place** in its Inspector. An object with the component
+   **Sprite** stands there, its feet on the ground under the pointer, in the
+   sheet's animation of rest. The Inspector picks another **Animation**, or one
+   **Frame**. Its size comes from the sheet; the object's scale makes it
+   larger. An object that is there already takes the component from **Add
+   component**.
 
 ## Sprite sheets
 
@@ -61,7 +66,38 @@ A sheet holds, in this order:
   red of a page's pixel (0–255) names the column, the sprite's **Palette row**
   the row, so ten uniforms are one sheet.
 
-### Making a sheet
+### In the editor
+
+Double-click a sheet in the Project tab. Its tab shows the page with its
+frames, the fields beside it and the animations below; the preview pane plays
+the animation as the game does, and turning its view shows the figure's other
+sides.
+
+1. **Cut the page.** *Even cells* cuts it into rows and columns: they are
+   guessed from the picture, and the page shows the frames while you change
+   the numbers. *By the picture* makes a frame of each part that stands apart
+   (**Join within** keeps a spark with its sword). **Trim the clear room** cuts
+   every frame down to what is drawn on it, which costs less to draw; the
+   figure stands where it stood. For the first cut, **Figure height** says how
+   high the figure is in the game, and so how many pixels a metre has. A page
+   that is cut again loses no animation, as long as its frames keep their names.
+2. **Make an animation.** Drag over its frames on the page and press **New
+   animation**. Frames in several lines are taken as sheets are drawn: each
+   line a side of the figure, each line an animation of its own, or all of
+   them one after another.
+3. **Give it its time.** The strip below has a column for each step: how long
+   it shows, the events it sends, and the frame each side shows then. **a
+   second** sets all steps at once; **Loop** and **There and back** say how it
+   goes round. Click a step to look at it, drag it to another place, or take it
+   out with Delete. A side with **mirror** on is the one across from it, flipped.
+4. **Change single frames** on the page: click one (Ctrl: one more), then drag
+   it or its grips, move it by a pixel with the arrows, or type its numbers.
+   The mark at its feet is its pivot. **Draw a frame** makes one by hand.
+
+Each of these is one step to undo, and what somebody changes over MCP or in
+the file shows at once.
+
+### By commands, or as a file
 
 **By commands**, as an agent does over MCP: `setSpriteSheet` makes the sheet
 with its pages, and `editSpriteSheet` with a `grid` cuts a page into even
@@ -178,6 +214,11 @@ starts it alike.
 Pictures change in the simulation's fixed steps, and never by the drawn frame.
 So a level plays back the same everywhere, a fight can be timed by a
 sprite's steps, and a slow machine skips pictures, not time.
+
+**In the Scene view** a sprite stands as the game shows it first. **Gizmos →
+Play sprites** has them play there, those with an animator in the state it
+starts in; nothing else runs. While a timeline is open, the figures it moves
+or cues are shown as the game shows them when it is at the playhead.
 
 **From a script**, `ctx.sprite(id)`:
 

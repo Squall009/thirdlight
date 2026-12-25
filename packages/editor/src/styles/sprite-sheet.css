@@ -1,0 +1,73 @@
+/* ---- The sprite sheet editor (an editor-window document, ui/sprite): the page with its frames, the column of fields
+   beside it, the animations below; the preview pane beside the tab plays them. ---- */
+.tl-sheet { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.tl-sheet__top { flex: 1; display: flex; min-height: 0; background: var(--viewport-bg); }
+.tl-sheet__top > .tl-empty-state { flex: 1; }
+.tl-sheet__column { flex: none; width: 292px; overflow-y: auto; background: var(--surface-1); border-left: 1px solid var(--line); }
+.tl-sheet__column .tl-frow > .tl-input { flex: 1; min-width: 0; width: auto; }
+.tl-sheet__column .tl-frow > .tl-ref { flex: 1; min-width: 0; }
+.tl-sheet__row { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.tl-sheet__problem { margin: 0; font-size: var(--text-sm); color: var(--warn); }
+.tl-sheet > .tl-sheet__problem { padding: var(--space-2) var(--space-4); background: var(--err-bg); color: var(--err); }
+
+/* The page: its zoom in a corner, over the canvas. */
+.tl-sheet-page { position: relative; flex: 1; min-width: 0; min-height: 160px; }
+.tl-sheet-page__canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: default; }
+.tl-sheet-page__canvas:focus { outline: none; }
+.tl-sheet-page__canvas:focus-visible { outline: 1px solid var(--select-line); outline-offset: -1px; }
+.tl-sheet-page__canvas.is-drawing { cursor: crosshair; }
+.tl-sheet-page__note { position: absolute; left: 50%; top: var(--space-5); transform: translateX(-50%); margin: 0; padding: var(--space-3) var(--space-4); max-width: 80%;
+  font-size: var(--text-sm); color: var(--warn); background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.tl-sheet-page__zoom { position: absolute; right: var(--space-3); bottom: var(--space-3); display: flex; gap: var(--space-1); font-variant-numeric: tabular-nums; }
+.tl-sheet-page__zoom .tl-btn:nth-child(2) { min-width: 58px; }
+
+/* The animations: their list, then the one worked on. */
+.tl-sheet-anim { flex: none; display: flex; height: clamp(180px, 42%, 384px); background: var(--surface-1); border-top: 1px solid var(--line); }
+.tl-sheet-anim__list { flex: none; width: 184px; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-right: 1px solid var(--line); }
+.tl-sheet-anim__list .tl-subhead { margin: 0; }
+.tl-sheet-anim__list ul { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0; }
+.tl-sheet-anim__list li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); font-size: var(--text-sm); border-radius: var(--radius-sm); cursor: pointer; }
+.tl-sheet-anim__list li:hover { background: var(--surface-2); }
+.tl-sheet-anim__list li.is-selected { background: var(--select-bg); }
+.tl-sheet-anim__list li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-sheet-anim__list li > small { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.tl-sheet-anim__one { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.tl-sheet-anim__head, .tl-sheet-anim__step { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); padding: var(--space-3) var(--space-4); }
+.tl-sheet-anim__head > .tl-input { width: 128px; }
+.tl-sheet-anim__field { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-dim); }
+.tl-sheet-anim__field input[type='number'] { width: 58px; }
+.tl-sheet-anim__field input:not([type='number']) { width: 132px; }
+.tl-sheet-anim__step { border-top: 1px solid var(--line); min-height: 40px; }
+.tl-sheet-anim__step > .tl-hint { min-width: 64px; }
+.tl-sheet-anim__none { margin: var(--space-5); }
+
+/* The steps in a strip: a column a step, a line a side. The sides' names stay while the strip scrolls. */
+.tl-sheet-steps { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-4) var(--space-3) 0; border-top: 1px solid var(--line); }
+.tl-sheet-steps__line { display: flex; width: max-content; min-width: 100%; }
+.tl-sheet-steps__side { position: sticky; left: 0; z-index: 1; flex: none; width: 116px; display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); padding: 0 var(--space-3) 0 var(--space-4);
+  font-size: var(--text-xs); background: var(--surface-1); }
+.tl-sheet-steps__line.is-active .tl-sheet-steps__side { background: linear-gradient(var(--select-bg), var(--select-bg)), var(--surface-1); }
+.tl-sheet-steps__side .tl-toggle { font-size: var(--text-xs); }
+.tl-sheet-steps__name { padding: 0; font: inherit; font-size: var(--text-sm); text-align: left; color: var(--text); background: none; border: 0; cursor: pointer; }
+.tl-sheet-steps__time, .tl-sheet-steps__cell { flex: none; width: 58px; padding: 0; font: inherit; color: var(--text-dim); background: none; border: 1px solid transparent; border-radius: var(--radius-sm); cursor: pointer; }
+.tl-sheet-steps__time { position: relative; height: 20px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.tl-sheet-steps__cell { height: 56px; display: flex; align-items: center; justify-content: center; background: var(--surface-0); border-color: var(--line); }
+.tl-sheet-steps__time:hover, .tl-sheet-steps__cell:hover { border-color: var(--line-strong); }
+.tl-sheet-steps__time.is-playing, .tl-sheet-steps__cell.is-playing { color: var(--text); background: var(--surface-3); }
+.tl-sheet-steps__time.is-selected, .tl-sheet-steps__cell.is-selected { color: var(--text); background: var(--select-bg); border-color: var(--select-line); }
+/* Where a dragged step would go. */
+.tl-sheet-steps .is-before { box-shadow: -2px 0 0 var(--brand); }
+.tl-sheet-steps .is-after { box-shadow: 2px 0 0 var(--brand); }
+.tl-sheet-steps__event { position: absolute; top: 3px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
+.tl-sheet-thumb { width: 48px; height: 48px; pointer-events: none; }
+
+/* An animation made from the chosen frames. */
+.tl-sheet-new { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5); max-width: 620px; }
+.tl-sheet-new .tl-frow > .tl-input { flex: none; width: 160px; }
+.tl-sheet-new .tl-seg { align-self: flex-start; }
+.tl-sheet-new__sides { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); }
+.tl-sheet-new__side { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-dim); }
+.tl-sheet-new__side .tl-input { width: 110px; }
+
+/* The preview pane's sprite. */
+.tl-sprite-preview { display: flex; flex-direction: column; gap: var(--space-2); }

@@ -8,7 +8,6 @@ import { useCallback, useRef, useState } from 'react';
 import { AnimatorMachine, type AnimatorControllerLike } from '@thirdlight/runtime';
 import { createAnimatorPlayer } from '@thirdlight/three-adapter';
 import type { AnimatorController } from '@thirdlight/project-model';
-import { animatorFamily } from '@thirdlight/project-model/animator-graph';
 import type { AnimatorControllersProps, AnimatorPreview } from '../animator/parts';
 import type { GraphOp } from '../../graph/model';
 import { refusal, type ClientRef, type ModelsRef, type ReportFailure } from './commands';
@@ -27,12 +26,12 @@ export function useAnimatorTools(deps: AnimatorToolsDeps) {
   const { clientRef, modelFilesRef, reportFailure, animators, openDocument, sendGraphEdit } = deps;
   const [animatorError, setAnimatorError] = useState<string | null>(null);
   // The Animator's live preview — the controller's model realized under the
-  // preview pane's stage, posed every pane frame by the runtime's state machine.
+  // preview pane's stage, posed every pane frame by the runtime's state machine
+  // (a sprite's controller needs no file: its pane starts it itself).
   const previewAnimator = useCallback(async (controller: AnimatorController, parent: THREE.Object3D): Promise<AnimatorPreview | string> => {
     const c = clientRef.current;
     const m = modelFilesRef.current;
     if (!c || !m) return 'the editor is not ready';
-    if (animatorFamily(controller) === 'sprite') return 'a sprite\'s animations do not play here: press Play to see them';
     // The model the clips are for: the first clip's asset, or the rig of an animation-only asset.
     const clipAssets = new Set<string>();
     for (const g of [controller, ...(controller.layers ?? [])]) {

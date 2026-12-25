@@ -125,7 +125,8 @@ clip events (a sheet's steps name their own events, and scripts hear them in
   `show` and `setSpeed` then change nothing (a warning once), while turning
   the figure (`setDirection`, `face`) and changing its sheet work as before.
 - The sprite's own speed multiplies the states'.
-- The preview pane does not play sprites: press Play to see them.
+- The preview pane runs the controller on a figure of that sheet: set its
+  parameters and fire its triggers there.
 
 MCP: `setAnimator` with `motion: {kind: "sprite", animation}` in every state;
 the graph's kind is `animator-sprite`.
