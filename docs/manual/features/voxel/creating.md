@@ -248,4 +248,19 @@ one load. A field out of range refuses the whole change (`reason:
 - **A world that cannot be opened** (no such folder, a damaged manifest)
   warns once in the Console and reads as not loaded; it holds nothing up.
 
+### A damaged world file
+
+A region file that is cut short, changed by a disk fault or gone while the
+world lists it is never read as air and never written over. The world opens
+round it: its ground is missing in the Scene view and in Play (past the load
+ring the far cache may still show it), nothing stands on it, and an edit that
+reaches it is refused. Problems names each such file with its folder and why
+(`voxel_file_unreadable`), `world.json` included; one damaged chunk in a file
+that otherwise reads is found when Play reads it (`voxel_chunk_unreadable`,
+with the file's name). A scene's `ready` does not wait for ground that cannot
+come. Put back a good copy of the file, from git or from a
+[backup](../../../deployment.md#backup-and-restore), and reload the page: the
+line goes with it. An export is refused until then
+([Exports](exports.md)).
+
 Next: [The world editor](world-editor.md).

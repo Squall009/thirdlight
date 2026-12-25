@@ -161,6 +161,48 @@ describe('an impostor bake waits for its materials\' textures (white impostors w
   });
 });
 
+describe('impostors after the graphics device was lost', () => {
+  it('draws every atlas again on the next renderer, into the target the sets\' quads read; the sets are not made again, and it needs no more room', () => {
+    const clock = { t: 0 };
+    const [first, second] = [fakeRenderer(clock, 0.1), fakeRenderer(clock, 0.1)];
+    let now: ImpostorRenderer | null = first.renderer;
+    const t = tree();
+    const problems: string[] = [];
+    // Room for two atlases and no more.
+    const store = new ImpostorStore({ renderer: () => now, template: () => t, budgetBytes: () => 2 * impostorAtlasBytes(), now: () => clock.t, onProblem: (c) => void problems.push(c) });
+    const bakeAll = (): void => { for (let k = 0; k < 3 * VIEWS && store.update(); k++); };
+    try {
+      const ready = { a: 0, b: 0 };
+      store.get('a', undefined, () => (ready.a += 1));
+      bakeAll();
+      const quad = store.get('a', undefined, () => (ready.a += 1))!;
+      store.hold(quad);
+      const worn = quad.material;
+      expect(first.seen.renders).toBe(VIEWS);
+      // The second model's bake is under way when the device goes.
+      store.get('b', undefined, () => (ready.b += 1));
+      store.update();
+      expect(store.diagnostics()).toMatchObject({ baked: 1, waiting: 1 });
+      now = null;
+      expect(store.update()).toBe(false);
+      now = second.renderer;
+      bakeAll();
+      // Both from their first view, on the renderer that draws now; the mips made once each.
+      expect(second.seen.renders).toBe(2 * VIEWS);
+      expect(second.seen.clears).toBe(2);
+      expect(second.seen.mipsMade.filter(Boolean)).toHaveLength(2);
+      expect(store.diagnostics()).toMatchObject({ baked: 2, waiting: 0, overBudget: 0, bytes: 2 * impostorAtlasBytes(), held: 1 });
+      expect(problems).toEqual([]);
+      // The same quad and material, its set not told to make itself again; the second model's waiter told as ever.
+      expect(store.get('a', undefined, () => undefined)).toBe(quad);
+      expect(quad.material).toBe(worn);
+      expect(ready).toEqual({ a: 1, b: 1 });
+    } finally {
+      store.dispose();
+    }
+  });
+});
+
 describe('the impostors\' atlases held to the tier\'s memory budget', () => {
   beforeEach(() => void vi.spyOn(console, 'warn').mockImplementation(() => undefined));
   afterEach(() => vi.restoreAllMocks());

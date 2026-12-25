@@ -106,14 +106,14 @@ import { fillTableDug, tableGround } from './voxel-water-table';
 import { worldSplineChanges } from './spline-commands';
 import { applySplineChanges, listedSplineRecords, readSplineRecord, staleSplines, splineRecordFile, SPLINE_RECORDS_FOLDER, type HeldRecord, type SplineChange, type SplineChangeReport } from './voxel-spline-writes';
 
-import { gridFolder, manifestBytes, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
+import { gridFolder, manifestBytes, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
 import { applyPropWrites, chunksBox, flattenedFiles, PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
 import { listedPropRegions } from './voxel-world-props';
 import { propsRowShown, strokeLayerTarget } from './voxel-world-layers';
 import { VoxelWorldLayers } from './voxel-world-layer-ops';
 import type { LayerStoreSave } from './voxel-layer-strokes';
 import { ANSWERS_KEPT, fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SEA_CHANGE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
-import { changedRefusal, fileName, fileTag, FLAT_CACHE_SEGMENTS, OpenWorlds, queued, regionNamed } from './voxel-world-open';
+import { changedRefusal, fileName, fileTag, FLAT_CACHE_SEGMENTS, OpenWorlds, queued, regionNamed, unreadableFiles } from './voxel-world-open';
 import { writeKitTestScene } from './voxel-kit-scene-write';
 import { plantCellSource, PLANT_OVERRIDES_FILE, readPlantOverrideBytes, worldPlants } from './voxel-plants';
 import { isPlantOp, PLANT_OP_FIELDS, plantOpFlip, plantOverridesDir, plantOverridesHash, type PlantOverridesFlip } from './voxel-plant-ops';
@@ -300,10 +300,15 @@ export class VoxelWorlds {
   /** The world's manifest and its region files with their entity tags. */
   async info(projectId: string, name: string): Promise<VoxelWorldInfo> {
     const w = await this.worlds.load(projectId, name);
-    if ('ok' in w) return w;
+    const refused = (r: { ok: false; error: VoxelWorldError }): typeof r => {
+      if (r.error.code === 'world_unreadable') this.opts.onFilesRead?.(projectId, name, [{ file: `${VOXEL_WORLDS_FOLDER}/${name}/${VOXEL_WORLD_MANIFEST}`, why: r.error.message }]);
+      return r;
+    };
+    if ('ok' in w) return refused(w);
     return queued(w, async (): Promise<VoxelWorldInfo> => {
       const fresh = await this.refresh(w);
-      if (!Array.isArray(fresh)) return fresh;
+      if (!Array.isArray(fresh)) return refused(fresh);
+      this.opts.onFilesRead?.(projectId, name, unreadableFiles(w));
       const tags = (g: RegionWorld): Array<{ name: string; etag: string | null }> => g.listedRegions().map((file) => ({ name: file, etag: g.files.get(file)?.hash ?? null }));
       const places = placedOf(this.opts, w, this.generator);
       const host = this.gridHost(w);

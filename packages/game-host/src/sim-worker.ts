@@ -28,7 +28,7 @@ import { RelayActionSource } from './relay-input';
 import { RunProbe, runNowOf } from './run-probe';
 import { hitUiTargets, type UiHitTarget } from './ui-hit';
 import { FrameEncoder } from './sim-state';
-import { PHYSICS_MEMORY_CAP_BYTES, type MainToWorker, type SimCommand, type SimEndpoint, type SimInitMessage, type SimQuery, type WorkerToMain } from './sim-protocol';
+import { PHYSICS_MEMORY_CAP_BYTES, type FrameState, type MainToWorker, type SimCommand, type SimEndpoint, type SimInitMessage, type SimQuery, type WorkerToMain } from './sim-protocol';
 import { stepDigest } from './step-digest';
 import { NetHost, recordedTransport, type NetTransport } from './net-host';
 import { linkTransport, type LinkClock } from './net-link';
@@ -170,14 +170,14 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
     }
   };
 
-  const sendFrame = (seq: number, tickError?: { code: string; message: string }): void => {
+  const sendFrame = (seq: number, tickError?: FrameState['tickError']): void => {
     if (runtime === null || encoder === null) return;
     const memory = memoryNow();
     if (memory !== null && memory > memoryCap && !memoryStopped) {
       // A physics memory past the cap stops the simulation (it never grows without bound).
       memoryStopped = true;
       runtime.stop();
-      tickError = { code: 'physics_memory_limit', message: `the physics memory grew to ${Math.round(memory / 1048576)} MiB, past the ${Math.round(memoryCap / 1048576)} MiB limit: the simulation stopped` };
+      tickError = { code: 'physics_memory_limit', message: `the physics memory grew to ${Math.round(memory / 1048576)} MiB, past the ${Math.round(memoryCap / 1048576)} MiB limit: the simulation stopped`, ended: true };
       post({ t: 'log', level: 'error', message: `[sim-worker] ${tickError.message}` });
     }
     const out = digests;
@@ -456,6 +456,10 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
       case 'voxels.focus':
         voxels?.setFocus(m.n, m.cells);
         return;
+      case 'voxels.again':
+        post({ t: 'voxels.again', n: m.n });
+        voxels?.again();
+        return;
       case 'voxels.changed':
         voxels?.changed(m.change);
         return;
@@ -475,7 +479,10 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
     try {
       handle(m);
     } catch (e) {
-      post({ t: 'log', level: 'error', message: `[sim-worker] ${m.t} failed: ${e instanceof Error ? e.message : String(e)}` });
+      const message = e instanceof Error ? e.message : String(e);
+      // The page sends no tick before the last one is answered: one that threw ends the simulation, and the page is told.
+      if (m.t === 'tick') post({ t: 'failed', error: { code: 'sim_tick_failed', message } });
+      else post({ t: 'log', level: 'error', message: `[sim-worker] ${m.t} failed: ${message}` });
     }
   });
 }

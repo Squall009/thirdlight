@@ -61,6 +61,12 @@
  * (`relief`: its steps, where it displaces now, its centre) sets the
  * world's fade, so the displacement ends before any section drawn plain.
  *
+ * A lost graphics device takes with it what the worlds keep only there (the
+ * shader grids, the far bricks, the light volume, the sun heights, the
+ * material pool). So every draw goes at the loss ({@link VoxelWorldDraws.lost})
+ * and once another device draws the worlds are asked for again
+ * ({@link VoxelWorldDraws.restored}); the simulation never notices.
+ *
  * While a world is drawn, an animation-frame loop retires replaced grid
  * textures and records frame times, so an edit's way to the screen can be
  * measured: from the edit (the simulation's swap less its edit-to-swap ms)
@@ -146,6 +152,8 @@ export interface VoxelWorldDrawsOptions {
    * blocks for this feed (every block known first), or none (0: nothing on the page reads the GPU walk).
    */
   walkFeed?(feed: number): void;
+  /** Every world's draws are to be sent again from the start ({@link VoxelWorldDraws.restored}); answered with {@link VoxelWorldDraws.anew} and the same number. */
+  again?(n: number): void;
   /** A batch was applied (a view drawing on demand draws a frame). */
   applied?(): void;
   /**
@@ -442,17 +450,18 @@ export class VoxelWorldDraws {
   /** Batches applied and level-0 chunk draws replaced (shader-only included). */
   applied = 0;
   replaced = 0;
-  private kitSet: VoxelKitSet | null = null;
-  private kitLoaded: (() => void) | null = null;
+  /** The kits' meshes, and what stops hearing that more of them are there. */
+  private readonly kits: { set: VoxelKitSet | null; unlisten: (() => void) | null } = { set: null, unlisten: null };
   /** The material tables and texture arrays every world draws with (voxel-world-looks.ts). */
   private readonly looks: WorldLooks;
   /** The liquid programs every world draws with (made with the first view; the records kept for it). */
   private fluidLooks: VoxelFluidLooks | null = null;
-  /** The liquid hidden by a GPU measurement's `fluids` hide. */
-  private liquidHidden = false;
   private fluidRecords: readonly VoxelLookRecord[] = [];
-  /** A view's switches: whether relief vertices move (false: the relief meshes draw flat), and whether gas draws as the density overlay. */
-  private readonly shown = { displace: true, gasOverlay: false };
+  /**
+   * A view's switches: whether relief vertices move (false: the relief meshes draw flat), whether gas draws as the
+   * density overlay, and whether liquid is hidden (a GPU measurement's `fluids` hide).
+   */
+  private readonly shown = { displace: true, gasOverlay: false, noLiquid: false };
   private readonly focus = new THREE.Vector3();
 
   /** The near and far draws' entries in the page's GPU measurement (taken out on dispose). */
@@ -469,9 +478,10 @@ export class VoxelWorldDraws {
   /** The lights these worlds bring to the scene: their sun heights, and the light volume or its stand-in. */
   readonly lights: VoxelWorldLights;
   /** Readers of the GPU walk ({@link readWalk}), the feed they get (0: none), the store's own read (the volume). */
-  private walkReaders = 0;
-  private readonly walkFed = { now: 0, made: 0 };
+  private readonly walkFed = { readers: 0, now: 0, made: 0 };
   private storeRead: (() => void) | null = null;
+  /** The worlds lost with a graphics device: how often they were asked for again, whether that answer is still to come, and which they are. */
+  private readonly again = { asked: 0, owed: false, worlds: [] as readonly string[] };
 
   constructor(private readonly opts: VoxelWorldDrawsOptions) {
     const worlds = this.worlds;
@@ -616,8 +626,8 @@ export class VoxelWorldDraws {
 
   /** Hides or shows every world's liquid, near and far (a GPU measurement's `fluids` hide; nothing is rebuilt). */
   hideLiquid(hidden: boolean): void {
-    this.liquidHidden = hidden;
-    for (const w of this.worlds.values()) liquidHiddenIn(w.view, this.liquidHidden);
+    this.shown.noLiquid = hidden;
+    for (const w of this.worlds.values()) liquidHiddenIn(w.view, hidden);
     this.opts.applied?.();
   }
 
@@ -633,10 +643,10 @@ export class VoxelWorldDraws {
 
   /** Every world draws its kit pieces from `set` from now on (each view as {@link VoxelChunkView.setKits}); meshes arriving later draw a frame. */
   setKits(set: VoxelKitSet | null): void {
-    this.kitLoaded?.();
-    this.kitSet = set;
+    this.kits.unlisten?.();
+    this.kits.set = set;
     // The views build their waiting pieces first (they subscribed before this): then a view drawing on demand draws them.
-    this.kitLoaded = set === null ? null : set.meshes.onLoaded(() => this.opts.applied?.());
+    this.kits.unlisten = set === null ? null : set.meshes.onLoaded(() => this.opts.applied?.());
     for (const w of this.worlds.values()) w.view.setKits(set);
     this.opts.applied?.();
   }
@@ -647,7 +657,7 @@ export class VoxelWorldDraws {
     const w = this.worlds.get(name);
     if (w === undefined) return;
     w.coarse = w.view.coarseBytes();
-    w.kits = this.kitSet?.meshes.gpuBytes() ?? 0;
+    w.kits = this.kits.set?.meshes.gpuBytes() ?? 0;
     this.opts.report(name, w.view.chunkBytes(), w.coarse, w.kits);
   }
 
@@ -656,7 +666,8 @@ export class VoxelWorldDraws {
    * made over the next frames and shown whole in one; later batches wait for it.
    */
   receive(b: ChunkDrawBatch): void {
-    if (this.disposed) return;
+    // Between a lost device and the worlds sent again a batch holds a change of draws no longer there.
+    if (this.disposed || this.again.owed) return;
     this.batches++;
     // The see-through subjects' rooms are taken at once: they draw nothing of their own.
     if (b.rooms !== undefined) this.opts.rooms?.answer(b.world, b.rooms);
@@ -664,6 +675,42 @@ export class VoxelWorldDraws {
     this.waiting.push({ b, at: wallClock(), stage: null, ms: 0 });
     this.pump();
     this.loop();
+  }
+
+  /**
+   * The graphics device was lost: every world's draws go, with all they kept on it alone, and what still comes is
+   * dropped until the worlds are sent again ({@link restored}).
+   */
+  lost(): void {
+    if (this.disposed) return;
+    this.again.asked++;
+    // Lost again before they were back: the same ones.
+    if (this.worlds.size > 0) this.again.worlds = [...this.worlds.keys()];
+    this.again.owed = true;
+    this.closeAll();
+    this.lights.lost();
+  }
+
+  /** Another device draws from now on: the worlds lost with the last one are asked for again, then the walk's blocks. */
+  restored(): void {
+    if (!this.again.owed || this.disposed) return;
+    this.opts.again?.(this.again.asked);
+    if (this.walkFed.readers === 0) return;
+    this.walkFed.now = ++this.walkFed.made;
+    this.opts.walkFeed?.(this.walkFed.now);
+  }
+
+  /** The batches from here on hold the worlds from the start: the answer to asking `n` (of an older one, the device lost again since, nothing is taken). */
+  anew(n: number): void {
+    if (n === this.again.asked) this.again.owed = false;
+  }
+
+  /**
+   * Whether the worlds lost with a graphics device are as they were round the camera: each with its near field whole
+   * (its cover comes with the last of it), and all settled there ({@link nearSettled}).
+   */
+  whole(): boolean {
+    return !this.again.owed && this.again.worlds.every((name) => this.worlds.get(name)?.view.far.cover.sent === true) && this.nearSettled();
   }
 
   /**
@@ -891,9 +938,9 @@ export class VoxelWorldDraws {
       const link = shadows ? sceneShadowsOf(scene) : null;
       const grid = chunkGrid(edge as ChunkEdge);
       const origin = new FloatingOrigin({ grid });
-      const view = new VoxelChunkView({ grid, origin, surface: base.surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, sharedPieces: base.view.pieces, gasChanged: () => this.worlds.get(place.world)?.view.gases.gridChanged(place.grid) });
+      const view = new VoxelChunkView({ grid, origin, surface: base.surface, renderer, kits: this.kits.set, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, sharedPieces: base.view.pieces, gasChanged: () => this.worlds.get(place.world)?.view.gases.gridChanged(place.grid) });
       view.rebuilt = () => this.rebuilt(name);
-      liquidHiddenIn(view, this.liquidHidden);
+      liquidHiddenIn(view, this.shown.noLiquid);
       view.gases.setOverlay(this.shown.gasOverlay);
       view.root.name = `voxel-world ${name}`;
       const at = this.places.get(name) ?? place;
@@ -931,9 +978,9 @@ export class VoxelWorldDraws {
     const origin = new FloatingOrigin({ grid });
     const qualityLevel = this.opts.residency?.level() ?? null;
     const warmRelief = qualityLevel === null ? true : levelVoxels(qualityLevel).relief > 0;
-    const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, warmRelief, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
+    const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kits.set, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, warmRelief, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
     view.rebuilt = () => this.rebuilt(name);
-    liquidHiddenIn(view, this.liquidHidden);
+    liquidHiddenIn(view, this.shown.noLiquid);
     view.gases.setOverlay(this.shown.gasOverlay);
     const sunField = this.lights.open(name, edge, scene);
     if (sunField !== null)
@@ -1024,7 +1071,7 @@ export class VoxelWorldDraws {
    * goes, every world's walk is released and the batches carry none.
    */
   readWalk(): () => void {
-    if (this.walkReaders++ === 0) {
+    if (this.walkFed.readers++ === 0) {
       this.walkFed.now = ++this.walkFed.made;
       this.opts.walkFeed?.(this.walkFed.now);
     }
@@ -1032,7 +1079,7 @@ export class VoxelWorldDraws {
     return () => {
       if (done || this.disposed) return;
       done = true;
-      if (--this.walkReaders > 0) return;
+      if (--this.walkFed.readers > 0) return;
       this.walkFed.now = 0;
       for (const g of this.walks.values()) g.dispose();
       this.walks.clear();
@@ -1139,7 +1186,7 @@ export class VoxelWorldDraws {
     this.applied++;
     const was = [w.coarse, w.kits];
     w.coarse = done.coarseBytes;
-    w.kits = this.kitSet?.meshes.gpuBytes() ?? 0;
+    w.kits = this.kits.set?.meshes.gpuBytes() ?? 0;
     if (done.chunkBytes.length > 0 || was[0] !== w.coarse || was[1] !== w.kits) this.opts.report(b.world, done.chunkBytes, w.coarse, w.kits);
     this.opts.applied?.();
     const applyMs = q.ms + performance.now() - t0;
@@ -1194,16 +1241,8 @@ export class VoxelWorldDraws {
     return best === null || this.fluidLooks === null ? null : { ...best, fluid: this.fluidLooks.fluidOf(best.material) };
   }
 
-  dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-    for (const off of this.unregister.splice(0)) off();
-    if (this.groundLink?.ground === this.ground) this.groundLink.ground = null;
-    this.groundLink = null;
-    this.lights.dispose();
-    if (this.raf !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.raf);
-    this.kitLoaded?.();
-    this.kitLoaded = null;
+  /** Every world's draws, what waits to be shown and the material pool go. */
+  private closeAll(): void {
     for (const name of [...this.worlds.keys()]) this.close(name);
     // Walks and sky heights of worlds whose draws never came (a batch's blocks arrive before its first draw).
     for (const g of this.walks.values()) g.dispose();
@@ -1212,6 +1251,19 @@ export class VoxelWorldDraws {
     for (const q of this.waiting) q.stage?.discard();
     this.waiting.length = 0;
     this.looks.dispose();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const off of this.unregister.splice(0)) off();
+    if (this.groundLink?.ground === this.ground) this.groundLink.ground = null;
+    this.groundLink = null;
+    this.lights.dispose();
+    if (this.raf !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.raf);
+    this.kits.unlisten?.();
+    this.kits.unlisten = null;
+    this.closeAll();
     this.fluidLooks?.dispose();
     this.fluidLooks = null;
   }

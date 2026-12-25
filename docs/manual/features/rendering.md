@@ -39,10 +39,18 @@ where the choice came from, the backend that draws, its state and the
 reason), in `tl_game_observe` (`renderer`) and on every render canvas
 (`data-tl-renderer`, `data-tl-renderer-state`, `data-tl-renderer-reason`).
 
-If the GPU device is lost the
-renderer is rebuilt on a new one (at most 3 times, then it reports `failed`:
-reload the page); a lost WebGL context is rebuilt when the browser restores
-it.
+If the GPU device is lost (a driver reset, the browser's graphics process
+ending, the browser taking the device away) the renderer is rebuilt on a new
+one and draws the scene as before:
+the voxel worlds' draws are sent to it again, and what was drawn on the lost
+device alone (shadow maps, reflections, far pictures of models) is drawn
+anew. While the browser has no device to give, it is asked again for 160 s:
+Chromium gives a page none for two minutes after its graphics process ended
+twice. The renderer reports `failed` (reload the page) when none came by
+then, or when the third rebuild in a row is lost too; a device that drew for
+5 minutes held, and the count starts again. A lost WebGL context is rebuilt
+when the browser restores it. What the player sees meanwhile:
+[When the game cannot go on](play-tools.md#when-the-game-cannot-go-on).
 
 Project materials draw the same on both backends: the material library
 builds node materials (TSL) for each shader type —

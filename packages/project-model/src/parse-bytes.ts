@@ -82,6 +82,13 @@ function firstInvalidUtf8Byte(bytes: Uint8Array): number | null {
   return null;
 }
 
+/** The line of `text` the character at `pos` stands on, counted from 1. */
+function lineAt(text: string, pos: number): number {
+  let line = 1;
+  for (let i = text.indexOf('\n'); i !== -1 && i < pos; i = text.indexOf('\n', i + 1)) line += 1;
+  return line;
+}
+
 /**
  * Result of pass 1: the decoded value, or the single pass-1 error
  * (`encoding_invalid` / `json_parse_error` / `duplicate_key`).
@@ -136,11 +143,9 @@ export function parseDocumentBytes(bytes: Uint8Array): ByteParse {
       error: {
         code: 'json_parse_error',
         path: '',
-        message:
-          'document is not strict JSON (RFC 8259: no NaN/Infinity/undefined tokens, ' +
-          'no trailing garbage, no trailing commas)',
+        message: `not strict JSON at line ${lineAt(text, parsed.pos)}: ${parsed.message}`,
         found: text.slice(parsed.pos, parsed.pos + 32),
-        expected: 'strict JSON text',
+        expected: 'strict JSON text (RFC 8259: no NaN/Infinity/undefined tokens, no trailing garbage, no trailing commas)',
       },
     };
   }

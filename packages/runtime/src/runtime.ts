@@ -224,19 +224,24 @@ export class RuntimeInstance implements Runtime {
       this.sim.stateName = 'failed';
       this.frame.clock.alpha = 0;
     });
+    // A step isolates the scripts' errors itself. One the engine throws round them would leave every later tick the
+    // same way, the game standing still with nothing said: it fails the run too, with its reason.
+    const guarded = (step: () => boolean): boolean => {
+      P.begin(S.step);
+      this.sim.currentPhase = undefined;
+      this.sim.currentModuleId = undefined;
+      try {
+        return step();
+      } catch (e) {
+        this.faults.failStopFromError(e, this.sim.stepIndex);
+        return false;
+      } finally {
+        P.end(S.step);
+      }
+    };
     this.frame = new FrameDriver(this.sim, {
-      step: () => {
-        P.begin(S.step);
-        const ok = this.isM2 ? this.stepOnceM2() : this.stepOnce();
-        P.end(S.step);
-        return ok;
-      },
-      prerollStep: () => {
-        P.begin(S.step);
-        const ok = this.stepOnceM2(neutralFrame(this.sim.stepIndex));
-        P.end(S.step);
-        return ok;
-      },
+      step: () => guarded(() => (this.isM2 ? this.stepOnceM2() : this.stepOnce())),
+      prerollStep: () => guarded(() => this.stepOnceM2(neutralFrame(this.sim.stepIndex))),
       pausedBoundary: () => this.scenes.applyOps(false),
       timeScale: () => (this.modes.active ? this.modes.timeScale() : null),
       frameDone: () => this.run.onFrame?.(),
@@ -1404,6 +1409,9 @@ export class RuntimeInstance implements Runtime {
       this.faults.failStopFromError(e, stepIndex);
       return false;
     }
+    // What throws from here on is no script's.
+    this.sim.currentPhase = undefined;
+    this.sim.currentModuleId = undefined;
     // The component writes scripts queued in this step, in script order.
     this.entityAccess.applyQueued();
     if (this.sim.stateName === 'failed') return false;

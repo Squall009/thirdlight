@@ -641,6 +641,14 @@ export class FarField {
     this.todo = null;
   }
 
+  /** The page let go of every node it drew (its graphics device was lost): all are made and sent again. */
+  again(): void {
+    if (this.closed) return;
+    this.remakeAll();
+    this.look.due = true;
+    this.update();
+  }
+
   /** What nodes are made as now. */
   get draw(): FarDrawKind {
     return this.opts.draw ?? 'mesh';

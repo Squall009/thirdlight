@@ -203,7 +203,7 @@ export interface SceneLights {
   disableShadows(renderer: { shadowMap: { enabled: boolean } }): void;
   /** The probe frame was not drawn (a precompile held it): it is the next one. */
   probeAgain(): void;
-  /** A new renderer: the probe runs again on it. */
+  /** A new renderer (its first one's device was lost): shadows are turned on there too, with no probe once they were drawn. */
   rendererReplaced(): void;
   /** Bumped when the set of lights presets may change changes. */
   readonly revision: number;
@@ -247,6 +247,34 @@ function authoredValues(l: LightLike): EnvironmentLightValues {
     ...(d !== undefined && type !== 'ambient' ? { direction: [d[0] ?? 0, d[1] ?? -1, d[2] ?? 0] as [number, number, number] } : {}),
     ...(type === 'hemisphere' ? { groundColor: l.groundColor ?? '#444444' } : {}),
   };
+}
+
+/**
+ * Shadows turned on for the renderer that draws, and tried: the first frame drawn with them is the probe (one that
+ * fails takes them away). A renderer made for a lost one has them turned on too, but with no probe once they were
+ * drawn: a frame that fails there says nothing against shadows.
+ */
+class ShadowProbe {
+  private on = false;
+  private drawn = false;
+
+  /** Before a frame with shadows: whether it is the probe. */
+  frame(renderer: Parameters<SceneLights['beforeFrame']>[0]): boolean {
+    if (this.on) {
+      this.drawn = true;
+      return false;
+    }
+    this.on = true;
+    renderer.shadowMap.enabled = true;
+    // three's `THREE.PCFShadowMap` (the frozen profile row).
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    return !this.drawn;
+  }
+
+  /** The next frame turns them on again (the last one was not drawn, or another renderer draws). */
+  again(): void {
+    this.on = false;
+  }
 }
 
 export function createSceneLights(o: SceneLightsOptions): SceneLights {
@@ -342,7 +370,7 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
   let shadowsUnsupported = false;
   /** The shadow state (the key light's), recorded when the key light changes (never per frame). */
   let shadowState: { shadows: 'on' | 'off'; reason?: ShadowReason } = { shadows: 'off', reason: 'cast_shadow_false' };
-  let shadowProbeDone = false;
+  const shadowProbe = new ShadowProbe();
   /** The shadow state follows the key light (a scene with a shadow-casting sun turns shadows on; the probe runs for it). */
   const applyKeyShadow = (): void => {
     const out = on.sun?.outcome;
@@ -483,13 +511,9 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
       // The first frame of a scene with shadows is the probe: shadows go on before it (and before a
       // precompile, so the programs are built with them). A scene with no shadow-casting light never
       // enables `shadowMap`.
-      if (!shown.casts || shadowProbeDone) return false;
-      shadowProbeDone = true;
+      if (!shown.casts) return false;
       try {
-        renderer.shadowMap.enabled = true;
-        // three's `THREE.PCFShadowMap` (the frozen profile row).
-        renderer.shadowMap.type = THREE.PCFShadowMap;
-        return true;
+        return shadowProbe.frame(renderer);
       } catch {
         disableShadows(renderer);
         return false;
@@ -499,12 +523,10 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
     disableShadows,
     warmShadowCasters: (renderer, scene, objects, pipelines = null) => shown.warmCasters(renderer, scene, objects, pipelines),
 
-    probeAgain(): void {
-      shadowProbeDone = false;
-    },
+    probeAgain: () => shadowProbe.again(),
 
     rendererReplaced(): void {
-      if (shown.casts) shadowProbeDone = false;
+      shadowProbe.again();
       shown.invalidate();
     },
 

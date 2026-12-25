@@ -265,6 +265,18 @@ export function releaseStorage(renderer: unknown, buffers: readonly unknown[]): 
   for (const b of buffers) if (b !== null && b !== undefined) map.delete(b);
 }
 
+/**
+ * Frees a read-back buffer. A renderer disposed first (its device was lost, or Play stopped while a read was in
+ * flight) freed it already and reset its memory book: three's dispose then throws for a buffer it no longer lists.
+ */
+export function releaseReadback(buffer: { dispose(): void }): void {
+  try {
+    buffer.dispose();
+  } catch {
+    // Nothing is left to free.
+  }
+}
+
 /** three's bindings component, as `installBindingRelease` reads it (r187; guarded). */
 interface BindingsInternals {
   has(key: unknown): boolean;
@@ -317,6 +329,34 @@ export function installUnbuiltRelease(renderer: unknown): boolean {
   const release = g.deleteNodeAttributes;
   g.deleteNodeAttributes = function deleteBuiltNodeAttributes(ro: RenderObjectLike): void {
     if (!neverBuilt(ro)) release.call(this, ro);
+  };
+  return true;
+}
+
+/** three's attribute component, as `installAttributeRelease` reads it (r187; guarded). */
+interface AttributesInternals {
+  data: WeakMap<object, { version?: number }>;
+  delete(attribute: object): unknown;
+}
+
+/**
+ * An attribute whose buffer was never made is let go without one.
+ *
+ * A device about to be lost refuses to make buffers. three books an attribute before it asks for its buffer, and
+ * throws for what such a record lacks once the attribute is let go. A lost renderer's own `dispose` ended there: it
+ * went on listening to every geometry and texture still in use, and each of those let go later threw in the frame
+ * that did it. Nothing of such an attribute is on the GPU. Returns whether it was installed.
+ */
+export function installAttributeRelease(renderer: unknown): boolean {
+  const a = (renderer as { _attributes?: Partial<AttributesInternals> | null } | null)?._attributes;
+  if (a === undefined || a === null || !(a.data instanceof WeakMap) || typeof a.delete !== 'function') return false;
+  const attributes = a as AttributesInternals;
+  const release = attributes.delete;
+  attributes.delete = function deleteMadeAttribute(this: AttributesInternals, attribute: object): unknown {
+    const record = this.data.get(attribute);
+    if (record === undefined || record.version !== undefined) return release.call(this, attribute);
+    this.data.delete(attribute);
+    return null;
   };
   return true;
 }

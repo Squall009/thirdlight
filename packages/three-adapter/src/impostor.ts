@@ -82,6 +82,7 @@ export type ImpostorRenderer = Pick<THREE.WebGPURenderer, 'setClearColor' | 'cle
  * them over its frames ({@link step}) instead of drawing all of them in one.
  * The target is cleared at the first step; its mips are made once, with the
  * last view (made with every view, they would be made again for each).
+ * `into`: an atlas's own target, drawn again on another renderer.
  */
 export class ImpostorBake {
   readonly target: THREE.RenderTarget;
@@ -99,13 +100,13 @@ export class ImpostorBake {
   private readonly outputs: N;
   private released = false;
 
-  constructor(private readonly source: THREE.Object3D, readonly frames = IMPOSTOR_FRAMES, private readonly framePixels = IMPOSTOR_FRAME_PIXELS) {
+  constructor(private readonly source: THREE.Object3D, readonly frames = IMPOSTOR_FRAMES, private readonly framePixels = IMPOSTOR_FRAME_PIXELS, into: THREE.RenderTarget | null = null) {
     source.updateMatrixWorld(true);
     this.sphere = new THREE.Box3().setFromObject(source).getBoundingSphere(new THREE.Sphere());
     this.radius = Math.max(this.sphere.radius, 1e-3);
     this.center = this.sphere.center.clone();
     const size = frames * framePixels;
-    this.target = new THREE.RenderTarget(size, size, { count: 2, type: THREE.UnsignedByteType, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+    this.target = into ?? new THREE.RenderTarget(size, size, { count: 2, type: THREE.UnsignedByteType, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
     this.target.textures[0]!.name = 'output';
     this.target.textures[1]!.name = 'normal';
     for (const t of this.target.textures) {
@@ -452,7 +453,9 @@ const nameOf = (e: { assetId: string; piece: string | undefined }): string => `$
  * atlas. The atlases are held to the tier's memory budget: a model whose
  * atlas would pass it is not baked, and its far copies keep the model's last
  * level (a Problems line says so, once); it is tried again whenever one more
- * atlas fits (an atlas let go, a tier with more room).
+ * atlas fits (an atlas let go, a tier with more room). Another renderer (the
+ * graphics device was lost) has none of the atlases: each is drawn again
+ * into its own target, which the quads the sets hold go on reading.
  */
 export class ImpostorStore {
   private readonly entries = new Map<string, Entry>();
@@ -460,6 +463,8 @@ export class ImpostorStore {
   private stepMsMax = 0;
   private readonly steps: Record<string, number> = {};
   private texturesWaited = 0;
+  /** The renderer the atlases are drawn on (null: none yet). */
+  private by: ImpostorRenderer | null = null;
   private readonly unregister: () => void;
 
   constructor(private readonly deps: ImpostorStoreDeps) {
@@ -471,7 +476,7 @@ export class ImpostorStore {
     const key = `${assetId}\u0000${piece ?? ''}`;
     let e = this.entries.get(key);
     if (e === undefined) this.entries.set(key, (e = { assetId, piece, state: 'waiting', source: null, undress: null, bake: null, atlas: null, mesh: null, waiters: new Set(), users: 0, told: false }));
-    if (e.state === 'waiting' || e.state === 'baking' || e.state === 'over') e.waiters.add(onReady);
+    if (e.mesh === null && e.state !== 'failed') e.waiters.add(onReady);
     return e.mesh;
   }
 
@@ -502,6 +507,7 @@ export class ImpostorStore {
     if (wanted !== undefined) this.letGo(wanted);
     const renderer = this.deps.renderer();
     if (renderer === null) return false;
+    if (renderer !== this.by) this.drawAgain(renderer);
     let e = [...this.entries.values()].find((x) => x.state === 'baking');
     if (e === undefined) {
       // Atlases the page no longer asks for, still drawn by sets about to be made again (a species' model swapped):
@@ -509,8 +515,9 @@ export class ImpostorStore {
       const leaving = wanted === undefined ? 0 : this.bytes((x) => !wanted(x.assetId, x.piece));
       for (const x of this.entries.values()) {
         if (x.state !== 'waiting' && x.state !== 'over') continue;
-        // Room first: a model refused for it is tried again (dressed again) only once one more atlas fits.
-        if (this.bytes() + impostorAtlasBytes() > this.deps.budgetBytes()) {
+        // Room first: a model refused for it is tried again (dressed again) only once one more atlas fits. One drawn
+        // again has its own.
+        if (x.atlas === null && this.bytes() + impostorAtlasBytes() > this.deps.budgetBytes()) {
           if (x.state === 'waiting' && this.bytes() - leaving + impostorAtlasBytes() > this.deps.budgetBytes()) this.refuse(x);
           continue;
         }
@@ -525,7 +532,7 @@ export class ImpostorStore {
       }
       if (e === undefined) return false;
       try {
-        e.bake = new ImpostorBake(e.source!);
+        e.bake = new ImpostorBake(e.source!, undefined, undefined, e.atlas?.target);
         e.state = 'baking';
       } catch (err) {
         this.fail(e, err);
@@ -542,8 +549,10 @@ export class ImpostorStore {
       frameArbiter.took('impostorBake', now() - t0);
       this.stepMsMax = Math.max(this.stepMsMax, bake.stepMsMax);
       if (!done) return true;
-      e.atlas = bake.atlas();
-      e.mesh = impostorMesh(e.atlas, nameOf(e));
+      if (e.atlas === null) {
+        e.atlas = bake.atlas();
+        e.mesh = impostorMesh(e.atlas, nameOf(e));
+      }
       e.state = 'ready';
       this.bakeMsMax = Math.max(this.bakeMsMax, bake.ms);
       this.steps[nameOf(e)] = bake.steps;
@@ -585,6 +594,17 @@ export class ImpostorStore {
       this.undress(e);
     }
     this.entries.clear();
+  }
+
+  /** The atlases are blank on `renderer`: each waits to be drawn again, a bake under way from its first view. */
+  private drawAgain(renderer: ImpostorRenderer): void {
+    this.by = renderer;
+    for (const e of this.entries.values()) {
+      if (e.state !== 'ready' && e.state !== 'baking') continue;
+      if (e.bake !== null && e.atlas === null) e.bake.target.dispose();
+      e.bake = null;
+      e.state = 'waiting';
+    }
   }
 
   /**
@@ -662,7 +682,7 @@ export class ImpostorStore {
     e.state = 'failed';
     if (e.bake !== null) {
       e.bake.release(this.deps.renderer());
-      e.bake.target.dispose();
+      if (e.atlas === null) e.bake.target.dispose();
       e.bake = null;
     }
     this.undress(e);

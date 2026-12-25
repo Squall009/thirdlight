@@ -41,6 +41,8 @@ export type DecalViewLayers = readonly [number, number, number];
 export interface DecalViewPages {
   /** Bring the layers up to date for `sources` (the materials in use) and draw what changed; returns each source's layers. */
   update(renderer: THREE.Renderer, sources: ReadonlySet<DecalSource>): Map<DecalSource, DecalViewLayers>;
+  /** Whether the layers were drawn on `renderer` (another one, made for a lost graphics device, has none of them). */
+  drawnOn(renderer: THREE.Renderer): boolean;
   /** The array (null: no material has an image). */
   readonly array: THREE.Texture | null;
   /** Its GPU bytes (every level of every layer). */
@@ -60,6 +62,7 @@ export function createDecalViewPages(): DecalViewPages {
   const layersOf = new Map<DecalSource, [number, number, number]>();
   const drawn = new Map<number, string>();
   let capacity = 0;
+  let by: THREE.Renderer | null = null;
 
   // One quad per set, each reading its source through texture nodes whose textures are swapped per draw.
   const rect = uniform(new THREE.Vector4(0, 0, 1, 1));
@@ -114,10 +117,13 @@ export function createDecalViewPages(): DecalViewPages {
   };
 
   return {
+    drawnOn: (renderer) => renderer === by,
     get array() {
       return target?.texture ?? null;
     },
     update(renderer, sources) {
+      if (renderer !== by) drawn.clear();
+      by = renderer;
       for (const s of [...layersOf.keys()]) if (!sources.has(s)) layersOf.delete(s);
       // Each source's layers: kept while it keeps the image, the first free one for a new image.
       const used = new Set<number>();

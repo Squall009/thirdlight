@@ -97,6 +97,29 @@ source line), one Problems line per different error, and in a play-test the
 run's `errors`. Read `tl_diagnostics` after every play: a game that "runs"
 may have a script switched off.
 
+## When the game cannot go on
+
+A run that failed keeps its last frame for good, and a page without a
+graphics device shows black while the simulation goes on behind it. The page
+says so itself, in a box over the whole game, in Play and in an exported
+game:
+
+| Box | When | What it offers |
+| --- | --- | --- |
+| **The game stopped** | the run failed (`state: "failed"`), with the error in small type | **Start again** |
+| **Bringing the picture back** | the graphics device is gone for more than a second and is asked for again ([the renderer](rendering.md#renderer-backends)) | nothing to do: the box goes once the scene is drawn again with its voxel ground round the camera, or 30 s after the first frame |
+| **No picture** | no device came back (the renderer's state is `failed`), or every frame has failed for 5 s, with the reason in small type | **Start again**; over frames that fail the box goes by itself when one is drawn |
+
+**Start again** reloads the page of an exported game: it begins as at a
+start, with its saves. Play has no button there; the box says to stop Play
+and start it again. A game that held the mouse pointer gives it back when a
+box with a button opens. The box carries `data-tl-run-notice` (`run_ended`,
+`picture_lost`, `picture_gone` or `picture_fails`), which a page test can
+wait for.
+
+A desktop build has one more way to end, its page's process: see
+[Playing a build](../guides/desktop-export.md#playing-a-build).
+
 ## Diagnostics and observations that fit
 
 `tl_diagnostics` with a play id and `tl_game_observe` answer at most

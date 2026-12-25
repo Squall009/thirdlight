@@ -331,6 +331,8 @@ export interface GameHostConfig {
   readonly settings: GameplaySettings;
   /** A problem for the author (Play's Problems; one per kind and Play). */
   readonly onProblem?: (code: string, message: string) => void;
+  /** A frame's picture could not be drawn (the last one stays; told with every frame it goes on). */
+  readonly onPictureFailed?: (reason: string) => void;
   /** The injected physics port (physics-rapier in the preview; a fake in
    * tests). Absent: a game without physics. */
   readonly physics?: PhysicsPort3D;

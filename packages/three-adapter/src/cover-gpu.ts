@@ -785,7 +785,11 @@ export class CoverGpu {
     if (pp.count > 0 || pp.held) this.deps.place(pp.root, false);
     pp.undress?.();
     pp.texture.dispose();
-    for (const m of pp.meshes) m.removeFromParent();
+    for (const m of pp.meshes) {
+      m.removeFromParent();
+      // The render objects go with the draw: its material may outlive it, and would keep them.
+      m.dispose();
+    }
     pp.meshes = [];
   }
 

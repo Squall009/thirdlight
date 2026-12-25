@@ -6,6 +6,11 @@
  * `flags.txt` lets a player change that without a rebuild: a line naming a default replaces it. Every
  * `enable-features` value becomes one comma list, because a second `appendSwitch` of a name replaces the first. A
  * switch the command line already sets is left to the command line.
+ *
+ * On every platform Chromium is kept in its graphics mode ({@link KEEP_GRAPHICS_MODE}): by itself it goes on in a
+ * lesser one after three crashes of its graphics process within minutes, and WebGPU may show nothing there, while the
+ * game brings its picture back after each. `--tl-gpu-fallback` leaves the choice to Chromium: the shell starts itself
+ * again with it where the first mode never worked (policy.ts `graphicsGoneAction`).
  */
 
 import { profileCaptureSeconds, shellPageFlag } from '@thirdlight/shared';
@@ -18,6 +23,10 @@ export interface ShellSwitch {
 
 /** Drops the platform's GPU defaults (`flags.txt` or the command line). */
 export const FLAG_NO_DEFAULT_GPU = 'tl-no-default-gpu-flags';
+/** Leaves Chromium its lesser graphics modes ({@link KEEP_GRAPHICS_MODE} is not set). */
+export const FLAG_GPU_FALLBACK = 'tl-gpu-fallback';
+/** Chromium's switch against a lesser graphics mode after crashes of the graphics process. */
+export const KEEP_GRAPHICS_MODE = 'disable-gpu-process-crash-limit';
 /** Opens Chromium's GPU report instead of the game. */
 export const FLAG_GPU_INFO = 'tl-gpu-info';
 /** `--tl-capture=<seconds>`: the game writes a profile capture every window into the captures folder. */
@@ -31,7 +40,7 @@ export const FLAG_PAGE = 'tl-page';
 /** The trace window's shortest and longest length (s): long enough to hold many frames, short enough to stay a few MB. */
 export const TRACE_MIN_SECONDS = 10;
 export const TRACE_MAX_SECONDS = 30;
-const SHELL_FLAGS = [FLAG_NO_DEFAULT_GPU, FLAG_GPU_INFO, FLAG_CAPTURE, FLAG_CPU_PROFILE, FLAG_TRACE, FLAG_PAGE];
+const SHELL_FLAGS = [FLAG_NO_DEFAULT_GPU, FLAG_GPU_FALLBACK, FLAG_GPU_INFO, FLAG_CAPTURE, FLAG_CPU_PROFILE, FLAG_TRACE, FLAG_PAGE];
 const FEATURES = 'enable-features';
 
 /** The defaults for a platform (`process.platform`). */
@@ -62,6 +71,8 @@ export interface SwitchPlan {
   readonly append: ShellSwitch[];
   /** Load `chrome://gpu` instead of the game. */
   readonly gpuInfo: boolean;
+  /** Chromium may go on in a lesser graphics mode. */
+  readonly gpuFallback: boolean;
   /** `--tl-capture`'s window in seconds (null: no captures). */
   readonly capture: number | null;
   /** `--tl-cpu-profile` with captures on: one window by default. */
@@ -83,6 +94,7 @@ export function planSwitches(platform: string, flagsText: string, hasSwitch: (na
   const problems = [...flags.problems];
   const isShellFlag = (name: string): boolean => flags.switches.some((s) => s.name === name) || hasSwitch(name);
   const gpuInfo = isShellFlag(FLAG_GPU_INFO);
+  const gpuFallback = isShellFlag(FLAG_GPU_FALLBACK);
   const capture = captureOf(flags.switches, hasSwitch, switchValue, problems);
   const cpuValue = valuesOf(FLAG_CPU_PROFILE, flags.switches, hasSwitch, switchValue).at(-1);
   const cpuProfile = capture !== null && (cpuValue === 'repeat' ? 'repeat' : cpuValue === '');
@@ -90,7 +102,7 @@ export function planSwitches(platform: string, flagsText: string, hasSwitch: (na
   if (isShellFlag(FLAG_CPU_PROFILE) && capture === null) problems.push(`--${FLAG_CPU_PROFILE} needs --${FLAG_CAPTURE}; no CPU profile`);
   const trace = traceOf(flags.switches, hasSwitch, switchValue, problems);
   const page = pageFlagsOf(flags.switches, hasSwitch, switchValue, problems);
-  const defaults = isShellFlag(FLAG_NO_DEFAULT_GPU) ? [] : defaultSwitches(platform);
+  const defaults = [...(isShellFlag(FLAG_NO_DEFAULT_GPU) ? [] : defaultSwitches(platform)), ...(gpuFallback ? [] : [{ name: KEEP_GRAPHICS_MODE }])];
   for (const s of flags.switches) if (s.name.startsWith('tl-') && !SHELL_FLAGS.includes(s.name)) problems.push(`flags.txt: --${s.name} is not a shell flag, ignored`);
   const fromFile = flags.switches.filter((s) => !s.name.startsWith('tl-'));
   const merged = new Map<string, ShellSwitch>();
@@ -108,7 +120,7 @@ export function planSwitches(platform: string, flagsText: string, hasSwitch: (na
     merged.delete(s.name);
     merged.set(s.name, s);
   }
-  return { append: [...merged.values()], gpuInfo, capture, cpuProfile, trace, page, problems };
+  return { append: [...merged.values()], gpuInfo, gpuFallback, capture, cpuProfile, trace, page, problems };
 }
 
 /** `--tl-capture`'s seconds: the command line's value, else the last `flags.txt` line's; a bad value is a problem line and no capture. */

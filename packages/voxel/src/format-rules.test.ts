@@ -415,6 +415,11 @@ describe('region file: a reader checks the tile it expects', () => {
     const bad = await source(other).read([{ cx: 17, cy: 2, cz: -15 }, { cx: 16, cy: 0, cz: -16 }, { cx: 0, cy: 0, cz: 0 }]);
     expect(bad.map((r) => r.kind)).toEqual(['damaged', 'damaged', 'air']);
     expect(bad[0]!.kind === 'damaged' && bad[0]!.reason).toMatch(/region r\.1\.0\.-1\.vxr: region file: world id .*, expected/);
+    // One stored chunk's bytes changed on disk: that chunk alone, by its file's name.
+    const flipped = bytes.slice();
+    flipped[flipped.length - 1]! ^= 0xff;
+    const one = await source(flipped).read([{ cx: 17, cy: 2, cz: -15 }, { cx: 16, cy: 0, cz: -16 }, { cx: 20, cy: 3, cz: -9 }]);
+    expect(one.map((r) => (r.kind === 'damaged' ? r.reason : r.kind))).toEqual(['stored', 'uniform', 'region r.1.0.-1.vxr: stored bytes checksum mismatch']);
   });
 });
 

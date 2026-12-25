@@ -567,7 +567,14 @@ function runScan(core: Core): ScanReport {
   for (const id of core.registry.keys()) names.add(id);
   for (const name of [...names].sort()) {
     total += 1;
-    const entry = scanEntry(core, name);
+    let entry: ScanEntry;
+    try {
+      entry = scanEntry(core, name);
+    } catch (e) {
+      // One project that cannot even be read (a folder without rights, a file no check foresaw) keeps neither the
+      // others nor the server's start waiting.
+      entry = { projectId: name, kind: 'project', loadable: false, code: 'envelope_invalid', note: `the project could not be read (${String(e instanceof Error ? e.message : e).slice(0, 160)}); retained until operator repair` };
+    }
     if (entries.length < 100) entries.push(entry);
   }
   // The report is also published through the `lastScan` getter and
@@ -661,6 +668,7 @@ function scanEntry(core: Core, name: string): ScanEntry {
       entry.code = l.reason;
       // The first problem says why (a removed game component names itself).
       const first = l.errors[0]?.message;
+      if (first !== undefined) entry.problem = first.slice(0, 240);
       entry.note = `v4 project does not load (${l.reason}${first !== undefined ? `: ${first.slice(0, 160)}` : ''}); retained until operator repair`;
     }
     return entry;

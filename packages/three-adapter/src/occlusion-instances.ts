@@ -48,7 +48,7 @@ import { IndirectStorageBufferAttribute, ReadbackBuffer, StorageBufferAttribute,
 
 import { CULLABLE_COPIES_KEY, CULLED_COPIES_KEY, culledCopiesSupported, INSTANCE_CULLER_KEY, type CullableCopies, type CulledCopies, type CulledDepth, type InstanceCullerHost, type InstanceViewDraw } from './attribute-instancing';
 import { readbackOwner } from './frame-parts';
-import { releaseStorage } from './dispose';
+import { releaseReadback, releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import { drawTrianglesOf, OCCLUDEE_KIND_KEY } from './occludees';
 import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulling, HIDDEN_ANY, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, KEPT_VISIBLE, LIST_WORDS, poolCopiesLimit, poolPlacesLimit, PoolRefusals, drawsFirstInstance, selectCopyMergedPath, type CopyMergedPath, type PoolDeviceLimits } from './occlusion-instances-rule';
@@ -1466,7 +1466,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     // One being read is freed once its read lands (readBack).
     const r = this.readback;
     this.readback = null;
-    if (r !== null && !this.reading) r.dispose();
+    if (r !== null && !this.reading) releaseReadback(r);
   }
 }
 

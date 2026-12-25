@@ -396,6 +396,32 @@ describe('the surface constants', () => {
   });
 });
 
+describe('a frame whose picture cannot be drawn', () => {
+  it('is told to the page with its reason, each time it happens; the game goes on', () => {
+    const { config } = harness();
+    const failed: string[] = [];
+    let error: unknown = null;
+    const adapter = { ...fakeAdapter(), renderFrame: () => (error === null ? { ok: true as const } : { ok: false as const, error }) };
+    const host = createGameHost({ ...config, input: fakeInput(), adapter: () => adapter, onPictureFailed: (reason) => void failed.push(reason) });
+    expect(host.mount()).toEqual({ ok: true });
+    host.runtime.start();
+    host.runtime.tick(0);
+    expect(failed).toEqual([]);
+    error = { code: 'render_failed', message: 'render failed: no colour' };
+    host.runtime.tick(1 / 60);
+    host.runtime.tick(2 / 60);
+    expect(failed).toEqual(['render failed: no colour', 'render failed: no colour']);
+    // The renderer is gone: its state says so, and what comes of it.
+    error = { code: 'render_context_lost', message: 'the frame was not rendered: device lost' };
+    host.runtime.tick(3 / 60);
+    error = null;
+    host.runtime.tick(4 / 60);
+    expect(failed).toHaveLength(2);
+    expect(observed(host).state).toBe('running');
+    host.dispose();
+  });
+});
+
 describe('mount (B04/B15)', () => {
   it('mounts the runtime; a game without project UI adds no overlay and writes no markup', () => {
     const { host, container } = harness();

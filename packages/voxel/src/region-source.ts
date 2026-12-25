@@ -164,7 +164,9 @@ export class RegionChunkSource implements ChunkSource {
     if (r.error !== null) return asked.map((c) => ({ cx: c.cx, cy: c.cy, cz: c.cz, kind: 'damaged', reason: r.error! }));
     if (index === null || r.source === null) return asked.map((c) => ({ cx: c.cx, cy: c.cy, cz: c.cz, kind: 'air' }));
     try {
-      return await readRegionChunks(r.source, index, asked, this.opts.maxGap);
+      const reads = await readRegionChunks(r.source, index, asked, this.opts.maxGap);
+      // Each names its file: it is what gets put back.
+      return reads.map((c) => (c.kind === 'damaged' ? { ...c, reason: `region ${name}: ${c.reason}` } : c));
     } catch (e) {
       // A failed range read is not air: report the chunks so they are retried or repaired.
       const reason = `region ${name}: ${e instanceof Error ? e.message : String(e)}`;

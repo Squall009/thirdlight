@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { machineMemoryFromQuery } from '@thirdlight/shared';
-import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_SCHEME_PRIVILEGES, GAME_URL, gameUrlFor, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
+import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_SCHEME_PRIVILEGES, GAME_URL, gameUrlFor, GRAPHICS_START_MS, GRAPHICS_STARTS_MAX, graphicsGoneAction, PAGE_DIES_AGAIN_MS, pageGoneAction, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
 
 const key = (k: string, mods: Partial<{ alt: boolean; control: boolean; meta: boolean; shift: boolean }> = {}, type = 'keyDown') => ({ type, key: k, alt: false, control: false, meta: false, shift: false, ...mods });
 
@@ -41,6 +41,29 @@ describe('policy: what the desktop window lets through', () => {
     expect(shellKeyAction(key('F12'), false)).toBeNull();
     expect(shellKeyAction(key('F12'), true)).toBe('devtools');
     expect(shellKeyAction(key('Escape'), true)).toBeNull();
+  });
+
+  it('starts a page whose process died again, and quits when it dies again soon after', () => {
+    for (const reason of ['crashed', 'oom', 'killed', 'abnormal-exit', 'launch-failed']) {
+      expect(pageGoneAction(reason, null)).toBe('restart');
+      expect(pageGoneAction(reason, 200)).toBe('quit');
+      expect(pageGoneAction(reason, PAGE_DIES_AGAIN_MS)).toBe('quit');
+      // It ran well in between: that is another crash, not the same one going on.
+      expect(pageGoneAction(reason, PAGE_DIES_AGAIN_MS + 1)).toBe('restart');
+    }
+    expect(pageGoneAction('clean-exit', null)).toBe('none');
+    expect(pageGoneAction('clean-exit', 200)).toBe('none');
+  });
+
+  it('leaves a lost graphics process to the game, but starts again with the lesser modes where the first never came up', () => {
+    // Chromium starts another each time: the game brings its picture back, or says that it cannot.
+    expect(graphicsGoneAction(1, 500, false)).toBe('none');
+    expect(graphicsGoneAction(GRAPHICS_STARTS_MAX - 1, 900, false)).toBe('none');
+    for (const gone of [1, 3, 20]) expect(graphicsGoneAction(gone, GRAPHICS_START_MS + 1, false)).toBe('none');
+    expect(graphicsGoneAction(GRAPHICS_STARTS_MAX, 1500, false)).toBe('fallback');
+    expect(graphicsGoneAction(GRAPHICS_STARTS_MAX, GRAPHICS_START_MS, false)).toBe('fallback');
+    // Started again already: Chromium chooses, and the shell starts nothing a second time.
+    expect(graphicsGoneAction(GRAPHICS_STARTS_MAX, 1500, true)).toBe('none');
   });
 });
 

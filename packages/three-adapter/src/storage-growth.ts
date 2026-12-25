@@ -34,11 +34,14 @@ interface GrowingRenderer {
 /**
  * Send what was written into a storage buffer now (its ranges, or whole). three sends it only while it refreshes some
  * draw that reads it, and a view of plain, still objects refreshes none: a buffer written every frame would keep its
- * first contents there. One the renderer has not made yet is left to its first draw.
+ * first contents there. One the renderer has not made yet is left to its first draw, which sends all of it: the ranges
+ * written before that are let go, or they would pile up where that draw never comes.
  */
 export function sendStorage(renderer: unknown, attribute: THREE.BufferAttribute): void {
   const attributes = (renderer as GrowingRenderer | null | undefined)?._attributes;
-  if (attributes != null && typeof attributes.update === 'function' && attributes.has(attribute)) attributes.update(attribute, STORAGE);
+  if (attributes == null || typeof attributes.update !== 'function') return;
+  if (attributes.has(attribute)) attributes.update(attribute, STORAGE);
+  else attribute.clearUpdateRanges();
 }
 
 /**

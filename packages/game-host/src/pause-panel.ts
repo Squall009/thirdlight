@@ -11,7 +11,7 @@
  * style elements). Only Resume: what a restart or a new game is belongs to
  * the game, so no engine screen offers one.
  */
-import type { HostDom, HostDomNode } from './dom';
+import { styleNode, type HostDom, type HostDomNode } from './dom';
 
 export interface PausePanel {
   show(): void;
@@ -26,14 +26,6 @@ export interface PausePanel {
   /** A click on one of its targets ('resume'; 'backdrop' does nothing). */
   click(which: string): boolean;
   dispose(): void;
-}
-
-type Styled = HostDomNode & { style?: { cssText?: string } };
-
-function css(node: HostDomNode, text: string): void {
-  const s = node as Styled;
-  if (s.style !== undefined) s.style.cssText = text;
-  else node.setAttribute?.('style', text);
 }
 
 export function createPausePanel(dom: HostDom, container: HostDomNode, actions: { resume(): void }): PausePanel {
@@ -63,11 +55,11 @@ export function createPausePanel(dom: HostDom, container: HostDomNode, actions: 
     return h;
   });
   const paint = (): void => {
-    css(root, `position:fixed;inset:0;display:${shown ? 'flex' : 'none'};align-items:center;justify-content:center;background:#0008;z-index:6;font-family:system-ui,sans-serif`);
-    css(box, 'min-width:220px;padding:20px 24px;border-radius:12px;background:#1b2330;color:#f4f1e8;display:flex;flex-direction:column;gap:8px;text-align:center;box-shadow:0 10px 40px #0008');
-    css(title, 'font-size:22px;margin-bottom:6px');
+    styleNode(root, `position:fixed;inset:0;display:${shown ? 'flex' : 'none'};align-items:center;justify-content:center;background:#0008;z-index:6;font-family:system-ui,sans-serif`);
+    styleNode(box, 'min-width:220px;padding:20px 24px;border-radius:12px;background:#1b2330;color:#f4f1e8;display:flex;flex-direction:column;gap:8px;text-align:center;box-shadow:0 10px 40px #0008');
+    styleNode(title, 'font-size:22px;margin-bottom:6px');
     items.forEach((it, i) => {
-      css(it.el, `font:inherit;font-size:16px;padding:8px 14px;border-radius:8px;cursor:pointer;color:inherit;background:${i === index ? '#ffffff26' : '#ffffff10'};border:2px solid ${i === index ? '#f4f1e8' : 'transparent'}`);
+      styleNode(it.el, `font:inherit;font-size:16px;padding:8px 14px;border-radius:8px;cursor:pointer;color:inherit;background:${i === index ? '#ffffff26' : '#ffffff10'};border:2px solid ${i === index ? '#f4f1e8' : 'transparent'}`);
       it.el.setAttribute?.('aria-selected', i === index ? 'true' : 'false');
     });
   };

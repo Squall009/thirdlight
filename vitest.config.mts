@@ -88,10 +88,6 @@ const ISOLATED_FILES: string[] = [
   'packages/game-host/src/profile-view.test.ts',
   // Failed only when sharing a worker (no unit marked, no bounce); old probe lighting, cause not traced.
   'packages/three-adapter/src/surface-relight.test.ts',
-  // Parses a document nested 4,000 deep, two frames a level: the strict JSON parser reads about 4,100 levels before the
-  // stack ends while it is not yet compiled and about 8,400 once it is, so in a shared worker the answer was the
-  // files before it. A process of its own starts the same way every run.
-  'packages/workspace/src/corrupt-project-startup.test.ts',
   // A real backend and an MCP client over loopback HTTP in the test's own process: in a shared worker, after the
   // backend's far-cache and play files, one step's request ended "fetch failed" (no answer from the backend, nothing
   // refused); alone it passes. Not seen again in three shared runs (the files before it in one worker, those beside it

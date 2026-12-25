@@ -193,7 +193,9 @@ export function projectUnavailable(
     e['details'] = details.slice(0, 10);
     e['detailCount'] = details.length;
   }
-  e['message'] = `project cannot be used right now: ${reason}`;
+  // The first problem names the file that does not load.
+  const first = details[0]?.message;
+  e['message'] = `project cannot be used right now: ${reason}${first === undefined ? '' : ` (${first.slice(0, 240)})`}`;
   e['hint'] = reasonHint(reason);
   return e as unknown as CommandError;
 }

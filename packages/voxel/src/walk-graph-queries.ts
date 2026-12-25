@@ -162,12 +162,20 @@ interface Spot {
   readonly cell: number;
 }
 
+/**
+ * The node a search from several cells starts at: an id no part is given. The lowest one, as a search's arrays are as
+ * long as its highest id.
+ */
+const VIRTUAL_START = 0;
+/** The first id given to a part's cells. */
+const FIRST_CELL_ID = VIRTUAL_START + 1;
+
 /** Cells of the parts a search touched, as ids: each part a range, given out as the search reaches it. */
 class CellSpace implements SearchGraph {
   private readonly bases = new Map<WalkChunk, number>();
   readonly list: WalkChunk[] = [];
   private readonly starts: number[] = [];
-  private next = 0;
+  private next = FIRST_CELL_ID;
   private relay: ((to: number, cost: number) => void) | null = null;
   private readonly sink: (t: WalkChunk, j: number, cost: number) => void;
   /** Pieces it may enter (null: any cell). */
@@ -181,10 +189,8 @@ class CellSpace implements SearchGraph {
   /** The most cost a frontier node counts at (a reach's limit). */
   frontierCost = Infinity;
   costOf: ((node: number) => number) | null = null;
-  /** A reach from several cells: their ids and costs, stepped to from {@link virtualStart} (null: one start). */
+  /** A reach from several cells: their ids and costs, stepped to from {@link VIRTUAL_START} (null: one start). */
   seeds: (readonly [number, number])[] | null = null;
-  /** The node a search from several cells starts at (an id no part is given). */
-  readonly virtualStart = 0x7ffffffe;
 
   private readonly cellM: number;
   /** The graph's lookup, noting chunks read whose parts are not current ({@link WalkQueries.saw}). */
@@ -211,7 +217,7 @@ class CellSpace implements SearchGraph {
     this.bases.clear();
     this.list.length = 0;
     this.starts.length = 0;
-    this.next = 0;
+    this.next = FIRST_CELL_ID;
     this.corridor = null;
     this.frontier = -1;
     this.frontierD = Infinity;
@@ -261,7 +267,7 @@ class CellSpace implements SearchGraph {
   };
 
   steps(node: number, step: (to: number, cost: number) => void): void {
-    if (node === this.virtualStart && this.seeds !== null) {
+    if (node === VIRTUAL_START && this.seeds !== null) {
       for (const [id, cost] of this.seeds) step(id, cost);
       return;
     }
@@ -412,7 +418,8 @@ export class WalkQueries {
   /**
    * Serves the queue in order within `ms`: the clock is read before each unit after the first ({@link SERVE_NODES}
    * nodes, or a piece's walk between exits), so a call passes the slice by at most one unit. Returns the queries
-   * answered.
+   * answered. A query whose work throws is answered as not known and leaves the queue before the error goes on: left at
+   * its head, it would throw again at every serve and nothing behind it would be answered.
    */
   serve(ms: number): number {
     if (this.queue.length === 0) return 0;
@@ -434,7 +441,14 @@ export class WalkQueries {
       }
       units++;
       const u0 = performance.now();
-      const done = head.step(SERVE_NODES);
+      let done: boolean;
+      try {
+        done = head.step(SERVE_NODES);
+      } catch (e) {
+        this.queue.splice(at, 1);
+        head.abandon();
+        throw e;
+      }
       const u = performance.now() - u0;
       if (u > this.longestUnit) this.longestUnit = u;
       if (done) {
@@ -947,8 +961,6 @@ class ReachJob extends WaitingJob {
   private started = false;
   private readonly agent: WalkAgent;
   private restarts = 0;
-  /** The seeds' ids in the search (after the virtual start, node 0, whose steps go to them). */
-  private seedIds: number[] = [];
 
   constructor(
     q: WalkQueries,
@@ -983,13 +995,11 @@ class ReachJob extends WaitingJob {
       cells.frontierCost = this.maxCost;
       cells.costOf = (n) => q.cellSearch.cost(n);
       if (seeds.length === 1 && seeds[0]!.cost === 0) {
-        this.seedIds = [];
         q.cellSearch.start(cells, { from: cells.idOf(seeds[0]!.spot.chunk, seeds[0]!.spot.cell), maxCost: this.maxCost });
       } else {
         // Several starts at their costs: one virtual node before them, stepping to each at its cost.
         cells.seeds = seeds.map((s) => [cells.idOf(s.spot.chunk, s.spot.cell), s.cost] as const);
-        this.seedIds = cells.seeds.map((s) => s[0]);
-        q.cellSearch.start(cells, { from: cells.virtualStart, maxCost: this.maxCost });
+        q.cellSearch.start(cells, { from: VIRTUAL_START, maxCost: this.maxCost });
       }
       this.started = true;
       return this.holdForStale() && false;
@@ -1031,7 +1041,7 @@ class ReachJob extends WaitingJob {
     const costs: number[] | null = this.options.cells === true ? [] : null;
     if (!none) {
       q.cellSearch.forEachSettled((n, cost) => {
-        if (n === q.cells.virtualStart && this.seedIds.length > 0) return;
+        if (n === VIRTUAL_START) return;
         const sp = q.cells.spotOf(n);
         const e = sp.chunk.edge;
         const colI = sp.chunk.col[sp.cell]!;

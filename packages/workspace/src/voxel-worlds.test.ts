@@ -261,7 +261,7 @@ describe('structure grids in the world manifest (format 3)', () => {
     return s;
   }
   /** A world folder with grids 3 and 7 written (their files under grid-<id>/) and listed. */
-  function withGrids(): { worlds: VoxelWorlds; worldDir: string } {
+  function withGrids(told?: string[][]): { worlds: VoxelWorlds; worldDir: string } {
     const projectDir = join(root, `g${++worldCount}`);
     const worldDir = join(projectDir, 'voxels', 'w');
     mkdirSync(worldDir, { recursive: true });
@@ -269,7 +269,7 @@ describe('structure grids in the world manifest (format 3)', () => {
     const listed = [3, 7].map((id) => ({ id, regions: RegionWorld.create(join(worldDir, `grid-${id}`), opts(id), houseStore()).listedRegions() }));
     const m = JSON.parse(readFileSync(join(worldDir, 'world.json'), 'utf8')) as Record<string, unknown>;
     writeFileSync(join(worldDir, 'world.json'), `${JSON.stringify({ ...m, grids: listed }, null, 2)}\n`);
-    return { worlds: new VoxelWorlds({ projectDir: (id) => (id === 'p' ? projectDir : null) }), worldDir };
+    return { worlds: new VoxelWorlds({ projectDir: (id) => (id === 'p' ? projectDir : null), onFilesRead: (_p, _w, unreadable) => void told?.push(unreadable.map((f) => f.file)) }), worldDir };
   }
 
   it('writes format 3 with no grids; reads format 2 as a world with none; lists and serves each grid with tags', async () => {
@@ -300,7 +300,8 @@ describe('structure grids in the world manifest (format 3)', () => {
   });
 
   it("reports a listed grid region that is missing or of another grid as damaged, never air, and a grid file changed on disk", async () => {
-    const { worlds, worldDir } = withGrids();
+    const told: string[][] = [];
+    const { worlds, worldDir } = withGrids(told);
     rmSync(join(worldDir, 'grid-3', 'r.0.0.0.vxr'));
     // The world grid's file copied into grid 7's folder: its header names grid 0, so it is not grid 7's.
     writeFileSync(join(worldDir, 'grid-7', 'r.0.0.0.vxr'), readFileSync(join(worldDir, 'grid-0', 'r.0.0.0.vxr')));
@@ -311,6 +312,8 @@ describe('structure grids in the world manifest (format 3)', () => {
       const r = await worlds.regionFile('p', 'w', 'r.0.0.0.vxr', id);
       expect(!r.ok && r.error.code, `grid ${id}`).toBe('region_damaged');
     }
+    // The page that opened the world has them named, from the project's folder.
+    expect(told).toEqual([['voxels/w/grid-3/r.0.0.0.vxr', 'voxels/w/grid-7/r.0.0.0.vxr']]);
     // The world grid is untouched by its grids' damage.
     expect((await worlds.regionFile('p', 'w', 'r.0.0.0.vxr')).ok).toBe(true);
     // Written back sound: found by its stamp before the next read, the world read again.
@@ -318,6 +321,17 @@ describe('structure grids in the world manifest (format 3)', () => {
     writeFileSync(join(worldDir, 'grid-7', 'r.0.0.0.vxr'), readFileSync(join(worldDir, 'grid-9', 'r.0.0.0.vxr')));
     const again = await worlds.regionFile('p', 'w', 'r.0.0.0.vxr', 7);
     expect(again.ok && again.etag).toBe(sha256HexNative(readFileSync(join(worldDir, 'grid-7', 'r.0.0.0.vxr'))));
+    // The next page is told of the one still gone; the world's own description cut short, of that alone.
+    await worlds.info('p', 'w');
+    expect(told.at(-1)).toEqual(['voxels/w/grid-3/r.0.0.0.vxr']);
+    const whole = readFileSync(join(worldDir, 'world.json'));
+    writeFileSync(join(worldDir, 'world.json'), whole.subarray(0, whole.length / 2));
+    const cut = await worlds.info('p', 'w');
+    expect(!cut.ok && cut.error.code).toBe('world_unreadable');
+    expect(told.at(-1)).toEqual(['voxels/w/world.json']);
+    writeFileSync(join(worldDir, 'world.json'), whole);
+    expect((await worlds.info('p', 'w')).ok).toBe(true);
+    expect(told.at(-1)).toEqual(['voxels/w/grid-3/r.0.0.0.vxr']);
   });
 
   it('refuses unknown fields, unsorted or repeated grids, grid 0 and malformed entries', () => {

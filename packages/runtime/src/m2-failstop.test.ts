@@ -8,10 +8,11 @@
  * resume, and disposal is idempotent and releases modules + port exactly
  * once. Safe restart = dispose + a fresh instance.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SimulationModuleSpec } from './index';
 import { makeFakePort, makeM2Runtime, probeSpec, recordingSource } from './m2-helpers';
 import { v2Snapshot } from './m2-helpers';
+import { RuntimeVoxels } from './voxel-worlds';
 
 const DT = 1 / 120;
 
@@ -131,6 +132,30 @@ describe('M2 fail-stop', () => {
     expect(d.state).toBe('failed');
     expect(d.errors[0]).toMatchObject({ code: 'module_error', reason: 'phase_violation', phase: 'transform' });
     h.rt.dispose();
+  });
+
+  it('an error the engine throws round the scripts fails the run with its reason, in the step that threw', () => {
+    const h = makeM2Runtime({ modules: ['thirdlight.test:char-controller'], specs: [controllerSpec(() => undefined)], physics: makeFakePort(), actions: recordingSource() });
+    h.boot();
+    h.tick(DT);
+    const before = h.diag();
+    expect(before.state).toBe('running');
+    const broken = vi.spyOn(RuntimeVoxels.prototype, 'beginStep').mockImplementation(() => {
+      throw new RangeError('no memory left');
+    });
+    try {
+      // Thrown out of the tick instead, the host would hear nothing of the tick it waits for.
+      expect(() => h.tick(2 * DT)).not.toThrow();
+    } finally {
+      broken.mockRestore();
+    }
+    const d = h.diag();
+    expect(d.state).toBe('failed');
+    expect(d.stepIndex).toBe(before.stepIndex);
+    expect(d.errors.at(-1)).toMatchObject({ code: 'module_error', reason: 'module_threw', stepIndex: before.stepIndex, message: 'the engine\'s step threw: no memory left' });
+    // No script is named for it.
+    expect(d.failedModuleId).toBeUndefined();
+    expect(d.failedPhase).toBeUndefined();
   });
 
   it('dispose from failed calls module and port dispose exactly once; repeated teardown is idempotent', () => {

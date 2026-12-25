@@ -282,7 +282,12 @@ describe('stored copies on the GPU', () => {
     expect(listedNow.length).toBeLessThan(4000);
     // Whole blocks (up to ~24 m across on this 3 m grid) round the falloff's end.
     expect(listedNow.every((i) => Math.hypot(f[i * 10]!, 5, f[i * 10 + 2]!) < to + 50)).toBe(true);
+    let told = 0;
+    for (const m of gone.meshes) m.addEventListener('dispose', () => void (told += 1));
+    const draws = gone.meshes.length;
     gone.dispose();
+    // The renderer lets go of what it made for the set's draws.
+    expect(told).toBe(draws);
   });
 
   it('a copy written in place moves in its block (where it was and is told); a ray picks a copy by its index', () => {

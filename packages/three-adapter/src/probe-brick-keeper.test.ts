@@ -62,9 +62,8 @@ class Numbers implements BrickSource {
 }
 
 /** A keeper on a store whose textures can be looked at. */
-function page(budget = Infinity) {
+function page(budget = Infinity, store = new ProbeTileStore()) {
   const gpu = probeRenderer();
-  const store = new ProbeTileStore();
   const keeper = new ProbeBrickKeeper(store, budget);
   /** The light the shader reads at `p` (null: no brick there). */
   const read = (p: readonly number[]): number | null => {
@@ -282,6 +281,26 @@ describe('bricks of probes put where materials read them, a part a frame', () =>
     source.bricks = [];
     finish();
     expect([store.count, (store.atlas.image as { width: number }).width]).toEqual([0, 1]);
+  });
+
+  it('another renderer (the graphics device was lost) has every brick and room again, each with its light', () => {
+    const lost = page();
+    const { store } = lost;
+    const source = new Numbers();
+    source.bricks = Array.from({ length: 40 }, (_, i) => brickAt(0, i % 20, 0, Math.floor(i / 20)));
+    source.bricks.forEach((b, i) => source.give(b, i + 1));
+    const resolution: [number, number, number] = [3, 3, 5];
+    source.others = [{ key: 'room', sceneId: 's', grid: { min: [0, 0, 100], max: [4, 4, 108], resolution, asset: '' }, packed: emptyPackedProbeTile(resolution), validity: new Float32Array(45) }];
+    lost.keeper.follow(source);
+    lost.finish();
+    store.anew();
+    expect([store.count, store.indexOf.cells]).toEqual([0, 0]);
+    const next = page(Infinity, store);
+    next.keeper.follow(source);
+    next.finish();
+    expect(source.bricks.map((b) => next.read(middle(b)))).toEqual(source.bricks.map((_, i) => i + 1));
+    const room = store.tiles.find((t) => t.key === 'room')!;
+    expect(placeOfRow(store, tableNumbers(next.gpu, store.tables.texture), room.row).size).toEqual([3, 3, 5]);
   });
 
   it('keeps within its memory: bricks past it are left out, and come once others go', () => {

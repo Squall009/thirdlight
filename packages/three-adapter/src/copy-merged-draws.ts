@@ -823,11 +823,10 @@ export class CopyMergedGroup {
     this.binding.row = null;
     delete this.mesh.userData[COPY_MERGED_GROUP_KEY];
     delete this.mesh.userData[STAND_INS_KEY];
-    delete this.mesh.userData[COPY_ROW_KEY];
-    delete this.mesh.userData[COVER_DRAW_KEY];
-    delete this.mesh.userData[SHARED_ROWS_KEY];
-    delete this.mesh.userData[INSTANCE_SET_KEY];
-    delete this.mesh.userData[FIXED_ORIGIN_WORLD_KEY];
+    // What a build reads stays on the mesh: its program may still be waiting its turn, and three draws every later
+    // group of this material and layout with it. Built without them it places no copy: each stands at the origin.
+    // The renderer keeps what it made for a draw (its uniforms and bindings, a set a pass) until the draw says it is gone.
+    this.mesh.dispose();
     disposeSharingGeometry(this.geometry, []);
     if (this.ownsMaterial) this.material.dispose();
   }
