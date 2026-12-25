@@ -71,6 +71,16 @@ export function draftsOf(declaration: PropertyDeclaration): PropertyDraft[] {
   }));
 }
 
+/** The fields that are plain text. */
+const TEXT_FIELDS = ['key', 'label', 'default', 'group', 'header', 'tooltip', 'min', 'max', 'step', 'maxLength', 'values', 'boundsMin', 'boundsMax'] as const satisfies readonly (keyof PropertyDraft)[];
+
+/** Drafts as they were kept (null: something else). */
+export function readPropertyDrafts(raw: unknown): PropertyDraft[] | null {
+  const isDraft = (v: Partial<Record<keyof PropertyDraft, unknown>> | null): boolean =>
+    typeof v === 'object' && v !== null && TEXT_FIELDS.every((f) => typeof v[f] === 'string') && PROPERTY_TYPES.some((t) => t === v.type) && (v.visibility === 'public' || v.visibility === 'private');
+  return Array.isArray(raw) && raw.every(isDraft) ? (raw as PropertyDraft[]) : null;
+}
+
 /** A fresh number property with an unused key (`value`, `value_2`, …). */
 export function newPropertyDraft(existing: readonly PropertyDraft[]): PropertyDraft {
   const keys = new Set(existing.map((d) => d.key));

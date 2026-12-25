@@ -5,11 +5,11 @@ import { hierarchyContextMenu, sceneContextMenu } from './menus';
 import type { EditorModel } from './useEditorModel';
 
 export function SceneMenu({ m }: { m: EditorModel }): JSX.Element | null {
-  const { sceneMenuAt: at, setSceneMenuAt, viewportRef, selection, playHere, sceneEditing, prefab } = m;
+  const { sceneMenuAt: at, setSceneMenuAt, viewportRef, selection, playControls, sceneEditing, prefab } = m;
   const close = useCallback(() => setSceneMenuAt(null), [setSceneMenuAt]);
   if (at === null) return null;
   const items = sceneContextMenu({
-    playHere: () => void playHere(at),
+    playHere: () => void playControls.here(at),
     goToChosen: () => viewportRef.current?.framing.goTo(selection.ids),
     goToLevel: () => viewportRef.current?.framing.goToLevel(),
     chosen: selection.ids.length === 0 ? null : hierarchyContextMenu(sceneEditing, () => void prefab.createPrefabFromSelection()),

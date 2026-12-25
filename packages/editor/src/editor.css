@@ -303,6 +303,8 @@ button, input, select, textarea { font-family: inherit; }
 .tl-statusbar__spacer { flex: 1; }
 .tl-statusbar__rev { font-variant-numeric: tabular-nums; }
 .tl-statusbar__files { font-variant-numeric: tabular-nums; color: var(--text); }
+.tl-statusbar__unpublished { display: flex; align-items: center; gap: 6px; color: var(--warn); }
+.tl-statusbar__unpublished .tl-btn--link { color: inherit; font-size: inherit; }
 .tl-statusbar__error { color: var(--err); }
 .tl-statusbar__conflict { color: var(--warn); }
 .tl-badge { padding: 2px 8px; border-radius: 10px; font-size: 10px; }
@@ -865,6 +867,8 @@ canvas.tl-viewport[data-lent="look"] { pointer-events: none; }
 .tl-tab--doc { display: flex; align-items: center; gap: 6px; padding-right: 26px; max-width: 260px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tl-tab__icon { width: 14px; height: 14px; flex: none; }
+.tl-tab--back { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.tl-tab__edited { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--warn); }
 .tl-wtab__close { margin-left: -24px; position: relative; top: 1px; z-index: 1; width: 20px; height: 20px;
   border: 0; border-radius: 4px; background: none; color: var(--text-dim); cursor: pointer; font-size: 14px; line-height: 1; }
 .tl-wtab__close:hover { background: var(--surface-3); color: var(--text); }

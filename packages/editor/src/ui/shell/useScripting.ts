@@ -1,28 +1,32 @@
 /**
  * Scripts: the Behaviors panel (the list, declarations, new scripts),
  * the script and visual-script tabs (check, publish, new visual scripts) and
- * the shared script libraries (drafts, staged saves committed once, "Save
- * all"). A digest not acknowledged yet asks first or is acknowledged with
- * the ordinary command.
+ * the shared script libraries (staged saves committed once, "Save all"). A
+ * digest not acknowledged yet asks first or is acknowledged with the ordinary
+ * command.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch } from 'react';
+import { useCallback, useEffect, useState, type Dispatch } from 'react';
 import type { BehaviorDeclarationView } from '../../session/prefab-projection';
 import type { ScriptLibrary, PropertyDeclaration } from '@thirdlight/project-model';
 import type { BehaviorPanelProps } from '../BehaviorPanel';
-import type { ScriptCheckResult, ScriptDraft, ScriptPublishOutcome } from '../script/ScriptDocument';
-import { publishScriptSource } from '../../session/script-publish';
+import type { ScriptCheckResult, ScriptProperties } from '../script/ScriptDocument';
+import { libraryOnto, librarySaved, type LibraryDraft } from '../../session/script-drafts';
+import { publishScriptSource, type ScriptPublishOutcome } from '../../session/script-publish';
 import { activeDoc, type WorkspaceAction, type WorkspaceState } from '../../session/editor-window';
 import type { DeclarationSave } from '../DeclarationEditor';
 import type { SourceFocus, SourceLocation } from '../../session/source-location';
-import { savedDraft, type LibraryDraft, type LibrarySaveOutcome } from '../script/LibraryDocument';
+import type { LibrarySaveOutcome } from '../script/LibraryDocument';
 import { fitsOneRequest, libraryFilePatch, libraryStagePatches, type LibraryStagePatch } from '../../session/script-sources';
 import type { VisualScriptCheckResult } from '../script/VisualScriptDocument';
 import { newBehaviorGraph } from '../../session/behavior-graph';
 import type { PlayInfo } from './usePlaySession';
+import { useUnpublished } from './useUnpublished';
 import { refusal, type ClientRef, type UiError } from './commands';
 
 export interface ScriptingDeps {
   clientRef: ClientRef;
+  /** The project whose edits this browser keeps (null: none is open). */
+  projectId: string | null;
   behaviorViews: BehaviorDeclarationView[];
   scriptLibraries: readonly ScriptLibrary[];
   refreshEntities: () => void;
@@ -33,7 +37,7 @@ export interface ScriptingDeps {
 }
 
 export function useScripting(deps: ScriptingDeps) {
-  const { clientRef, behaviorViews, scriptLibraries, refreshEntities, workspace, workspaceDispatch, openDocument, playInfo } = deps;
+  const { clientRef, projectId, behaviorViews, scriptLibraries, refreshEntities, workspace, workspaceDispatch, openDocument, playInfo } = deps;
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [selectedBehaviorId, setSelectedBehaviorId] = useState<string | null>(null);
   const [behaviorError, setBehaviorError] = useState<UiError | null>(null);
@@ -50,10 +54,9 @@ export function useScripting(deps: ScriptingDeps) {
     [clientRef],
   );
 
-  // ---- The script editor tab ------------------------------------
+  const { scriptDrafts, libraryDrafts, draftsVersion, memoryOf, unpublished } = useUnpublished(projectId, behaviorViews, scriptLibraries);
 
-  /** Unpublished script edits per behavior (survive tab switches; not project data). */
-  const scriptDrafts = useRef(new Map<string, ScriptDraft>()).current;
+  // ---- The script editor tab ------------------------------------
 
   const checkScript = useCallback(async (behaviorId: string, bytes: Uint8Array, declaration: PropertyDeclaration | null): Promise<ScriptCheckResult> => {
     const c = clientRef.current;
@@ -65,24 +68,21 @@ export function useScripting(deps: ScriptingDeps) {
    * Publish a script: stage the container, then — when its digest is not
    * acknowledged yet — ask first (`needs-ack`) or acknowledge it (the
    * ordinary `acknowledgeBehaviorTrust` command), then the ordinary source
-   * route (compile + one `publishBehavior` command).
+   * route (compile + one `publishBehavior` command, the properties with it).
    */
   const publishScript = useCallback(
-    async (behaviorId: string, bytes: Uint8Array, acknowledge: boolean): Promise<ScriptPublishOutcome> => {
+    async (behaviorId: string, bytes: Uint8Array, acknowledge: boolean, properties: ScriptProperties): Promise<ScriptPublishOutcome> => {
       const c = clientRef.current;
-      const view = behaviorViews.find((b) => b.behaviorId === behaviorId);
-      if (!c || !view) return { kind: 'failed', message: 'the behavior is not available' };
-      const out = await publishScriptSource(c, view, bytes, acknowledge);
+      if (!c) return { kind: 'failed', message: 'not connected' };
+      const out = await publishScriptSource(c, { behaviorId, ...properties }, bytes, acknowledge);
       if (out.kind === 'published') refreshEntities();
       return out;
     },
-    [behaviorViews, clientRef, refreshEntities],
+    [clientRef, refreshEntities],
   );
 
   // ---- Shared script libraries --------------------------------------
 
-  /** Unsaved library edits per library (survive tab switches; not project data). */
-  const libraryDrafts = useRef(new Map<string, LibraryDraft>()).current;
   /** The published scripts that import a library (their source pins it). */
   const libraryDependents = useCallback((libraryId: string): string[] => behaviorViews.filter((b) => b.source?.libraries?.some((p) => p.libraryId === libraryId) === true).map((b) => b.behaviorId), [behaviorViews]);
   const libraryCommand = useCallback(async (op: 'setScriptLibrary' | 'deleteScriptLibrary', args: Record<string, unknown>): Promise<boolean> => {
@@ -92,13 +92,6 @@ export function useScripting(deps: ScriptingDeps) {
     setLibraryError(err);
     return err === null;
   }, [clientRef]);
-  /**
-   * Save a library's changed files: one setScriptLibrary command (the backend
-   * recompiles the scripts that import it in the same command). A library
-   * digest those scripts would link that is not acknowledged yet asks first
-   * (`needs-ack`) or is acknowledged (the ordinary acknowledgeBehaviorTrust
-   * command) and the save retried.
-   */
   /**
    * Stage these patches (several requests, nothing changes yet)
    * and commit them as one change: one revision, one undo, each script that
@@ -149,6 +142,13 @@ export function useScripting(deps: ScriptingDeps) {
     [clientRef, refreshEntities],
   );
 
+  /**
+   * Save a library's changed files: one setScriptLibrary command (the backend
+   * recompiles the scripts that import it in the same command). A library
+   * digest those scripts would link that is not acknowledged yet asks first
+   * (`needs-ack`) or is acknowledged (the ordinary acknowledgeBehaviorTrust
+   * command) and the save retried.
+   */
   const saveLibrary = useCallback(
     async (libraryId: string, files: { path: string; text: string | null }[], acknowledge: boolean): Promise<LibrarySaveOutcome> => {
       const c = clientRef.current;
@@ -183,16 +183,7 @@ export function useScripting(deps: ScriptingDeps) {
 
   /** A source position to show in a script or library tab (the Console's locations). */
   const [sourceFocus, setSourceFocus] = useState<SourceFocus | null>(null);
-  /** Bumped when a library draft becomes dirty or clean (the Libraries panel's "Save all"). */
-  const [libraryDraftsVersion, setLibraryDraftsVersion] = useState(0);
-  const onLibraryDraftChange = useCallback(() => setLibraryDraftsVersion((v) => v + 1), []);
   const [saveAllOutcome, setSaveAllOutcome] = useState<LibrarySaveOutcome | { kind: 'working' } | null>(null);
-  /** The libraries with unsaved edits (their drafts differ from the stored files). */
-  const dirtyLibraries = useMemo(
-    () => scriptLibraries.filter((l) => libraryDrafts.get(l.libraryId)?.dirty === true).map((l) => l.libraryId),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- libraryDrafts is a mutable map; libraryDraftsVersion signals its changes
-    [scriptLibraries, libraryDraftsVersion],
-  );
   /**
    * "Save all" — every library with unsaved edits staged in one
    * stage (several patches) and committed once: one revision, one undo, the
@@ -203,8 +194,10 @@ export function useScripting(deps: ScriptingDeps) {
       const patches: LibraryStagePatch[] = [];
       const saved: { libraryId: string; draft: LibraryDraft }[] = [];
       for (const lib of scriptLibraries) {
-        const draft = libraryDrafts.get(lib.libraryId);
-        if (draft?.dirty !== true) continue;
+        const kept = libraryDrafts.get(lib.libraryId);
+        if (kept === undefined || !libraryDrafts.edited(lib.libraryId)) continue;
+        // Its tab may not have been open since the library changed elsewhere.
+        const draft = libraryOnto(kept, lib.files);
         const files = libraryFilePatch(lib.files, draft.files);
         if (files.length === 0) continue;
         patches.push(...libraryStagePatches(lib.libraryId, files));
@@ -213,14 +206,12 @@ export function useScripting(deps: ScriptingDeps) {
       if (patches.length === 0) return;
       setSaveAllOutcome({ kind: 'working' });
       const r = await commitLibraryPatches(patches, acknowledge);
-      if (r.kind === 'saved') {
-        for (const x of saved) libraryDrafts.set(x.libraryId, savedDraft(x.draft));
-        setLibraryDraftsVersion((v) => v + 1);
-      }
+      if (r.kind === 'saved') for (const x of saved) libraryDrafts.set(x.libraryId, librarySaved(libraryDrafts.get(x.libraryId) ?? x.draft, x.draft));
       setSaveAllOutcome(r);
     },
     [scriptLibraries, libraryDrafts, commitLibraryPatches],
   );
+  const clearSaveAll = useCallback(() => setSaveAllOutcome((o) => (o?.kind === 'working' ? o : null)), []);
 
   /** The declaration editor's save — one ordinary publishBehavior command. */
   const saveDeclaration = useCallback(
@@ -264,6 +255,8 @@ export function useScripting(deps: ScriptingDeps) {
       if (!checked.ok) return { kind: 'failed', message: `${checked.error.code}: ${checked.error.message}` };
       if (!checked.compiled) return { kind: 'failed', message: checked.diagnostics[0]?.message ?? checked.code };
       let revision = c.projection.revision;
+      // What Play runs already is this very source: there is nothing to store.
+      if (view.source?.kind === 'graph' && view.source.sourceDigest === checked.sourceDigest) return { kind: 'published', revision, digest: checked.sourceDigest };
       if (!c.acknowledgedDigests().includes(checked.sourceDigest)) {
         if (!acknowledge) return { kind: 'needs-ack', digest: checked.sourceDigest };
         const ack = await c.acknowledgeBehaviorTrust(checked.sourceDigest, revision);
@@ -343,8 +336,8 @@ export function useScripting(deps: ScriptingDeps) {
   const activePlay = playInfo ? { snapshotId: playInfo.snapshotId, revision: playInfo.revision } : null;
 
   return {
-    selectedBehaviorId, behaviorError, behaviorProps, activePlay, scriptDrafts, checkScript, publishScript, libraryDrafts, libraryDependents, libraryCommand, libraryError,
-    saveLibrary, sourceFocus, openSource, libraryDraftsVersion, onLibraryDraftChange, saveAllOutcome, dirtyLibraries, saveAllLibraries, saveDeclaration,
+    selectedBehaviorId, behaviorError, behaviorProps, activePlay, scriptDrafts, checkScript, publishScript, libraryDrafts, draftsVersion, memoryOf, unpublished, libraryDependents, libraryCommand, libraryError,
+    saveLibrary, sourceFocus, openSource, saveAllOutcome, saveAllLibraries, clearSaveAll, saveDeclaration,
     checkVisualScript, publishVisualScript, createVisualScript, revokeTrust, trustError,
   };
 }

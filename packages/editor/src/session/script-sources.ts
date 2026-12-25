@@ -41,7 +41,8 @@ export interface ScriptContainer {
   files: ScriptFile[];
 }
 
-function byPath(a: ScriptFile, b: ScriptFile): number {
+/** The order files are listed and stored in. */
+export function byPath(a: ScriptFile, b: ScriptFile): number {
   return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
 }
 
@@ -61,29 +62,38 @@ export function containerBytes(c: ScriptContainer): Uint8Array {
   return new TextEncoder().encode(containerText(c));
 }
 
+/** Files as they were stored (null: something else). */
+export function readFiles(raw: unknown): ScriptFile[] | null {
+  if (!Array.isArray(raw)) return null;
+  const files: ScriptFile[] = [];
+  for (const f of raw as { path?: unknown; text?: unknown }[]) {
+    if (typeof f?.path !== 'string' || typeof f.text !== 'string') return null;
+    files.push({ path: f.path, text: f.text });
+  }
+  return files.sort(byPath);
+}
+
+type Read = { ok: true; container: ScriptContainer } | { ok: false; message: string };
+
 /** Read a stored container (the published source text). */
-export function parseContainer(text: string): { ok: true; container: ScriptContainer } | { ok: false; message: string } {
-  let raw: unknown;
+export function parseContainer(text: string): Read {
   try {
-    raw = JSON.parse(text);
+    return readContainer(JSON.parse(text));
   } catch (e) {
     return { ok: false, message: `the stored source is not JSON: ${String((e as Error).message).slice(0, 120)}` };
   }
+}
+
+/** The same from its parsed JSON. */
+export function readContainer(raw: unknown): Read {
   const r = raw as Partial<Record<keyof ScriptContainer, unknown>>;
   if (typeof raw !== 'object' || raw === null || r.graphVersion !== 1 || typeof r.entryPath !== 'string' || !Array.isArray(r.files)) {
     return { ok: false, message: 'the stored source is not a source-graph container' };
   }
   const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-  const files: ScriptFile[] = [];
-  for (const f of r.files as unknown[]) {
-    const ff = f as { path?: unknown; text?: unknown };
-    if (typeof ff?.path !== 'string' || typeof ff.text !== 'string') return { ok: false, message: 'a file entry needs a path and a text' };
-    files.push({ path: ff.path, text: ff.text });
-  }
-  return {
-    ok: true,
-    container: { graphVersion: 1, entryPath: r.entryPath, requiredModules: strings(r.requiredModules), ownedTransforms: strings(r.ownedTransforms), files: files.sort(byPath) },
-  };
+  const files = readFiles(r.files);
+  if (files === null) return { ok: false, message: 'a file entry needs a path and a text' };
+  return { ok: true, container: { graphVersion: 1, entryPath: r.entryPath, requiredModules: strings(r.requiredModules), ownedTransforms: strings(r.ownedTransforms), files } };
 }
 
 /**

@@ -54,7 +54,8 @@ export type { BehaviorPrepareResult } from './prepare';
 export { compileBehaviorGraph, diagnosticsWithNodes, generateGraphSource, graphProblemsFailure, GRAPH_SOURCE_BANNER } from './graph';
 export type { BehaviorGraphCompileResult, GraphSourceOptions, GraphSourceResult } from './graph';
 // The script type check (the pinned TypeScript against the generated API typings).
-export { createScriptTypeChecker, SCRIPT_GLOBALS_DTS, TYPE_ERROR_CODE } from './type-check';
+export { createScriptTypeChecker, SCRIPT_GLOBALS_DTS } from './type-check';
+export { TYPE_ERROR_CODE } from './type-error';
 export type { ScriptTypeChecker, ScriptTypeCheckInput, ScriptTypeCheckResult } from './type-check';
 export type {
   BehaviorCompileFailure,

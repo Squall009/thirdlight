@@ -24,6 +24,7 @@ import {
   type PropertyDraft,
 } from '../session/declaration-draft';
 import type { BehaviorDeclarationView } from '../session/prefab-projection';
+import type { PropertiesDraft } from '../session/script-drafts';
 
 export interface DeclarationSave {
   mode: 'declaration-create' | 'declaration-update';
@@ -62,32 +63,35 @@ export function DeclarationEditor({
   behavior,
   error,
   onSave,
+  kept,
+  onEdited,
 }: {
   /** The behavior being edited; `null` = a new behavior. */
   behavior: BehaviorDeclarationView | null;
   error: { code: string; message: string } | null;
   onSave: (save: DeclarationSave) => Promise<boolean>;
+  /** The form's edits as they were left (absent: it starts from what is published). */
+  kept?: PropertiesDraft | undefined;
+  /** The form was edited. */
+  onEdited?: (edit: PropertiesDraft) => void;
 }): JSX.Element {
   const [behaviorId, setBehaviorId] = useState('');
-  const [displayName, setDisplayName] = useState(behavior?.displayName ?? '');
-  const [drafts, setDrafts] = useState<PropertyDraft[]>(() => (behavior !== null ? draftsOf(behavior.declaration) : [newPropertyDraft([])]));
+  const [form, setForm] = useState<PropertiesDraft>(() => kept ?? { displayName: behavior?.displayName ?? '', drafts: behavior !== null ? draftsOf(behavior.declaration) : [newPropertyDraft([])] });
+  const { displayName, drafts } = form;
   const [problem, setProblem] = useState<DraftProblem | null>(null);
   const [saved, setSaved] = useState(false);
   const inCode = behavior?.source?.declaredInCode === true;
 
-  const update = (i: number, patch: Partial<PropertyDraft>): void => {
+  const edit = (next: Partial<PropertiesDraft>): void => {
     setSaved(false);
-    setDrafts((ds) => ds.map((d, j) => (j === i ? { ...d, ...patch } : d)));
+    setForm({ ...form, ...next });
+    onEdited?.({ ...form, ...next });
   };
+  const update = (i: number, patch: Partial<PropertyDraft>): void => edit({ drafts: drafts.map((d, j) => (j === i ? { ...d, ...patch } : d)) });
   const move = (i: number, by: -1 | 1): void => {
-    setSaved(false);
-    setDrafts((ds) => {
-      const j = i + by;
-      if (j < 0 || j >= ds.length) return ds;
-      const next = [...ds];
-      [next[i], next[j]] = [next[j] as PropertyDraft, next[i] as PropertyDraft];
-      return next;
-    });
+    const next = [...drafts];
+    [next[i], next[i + by]] = [next[i + by] as PropertyDraft, next[i] as PropertyDraft];
+    edit({ drafts: next });
   };
   const at = (i: number, field: keyof PropertyDraft): string | undefined => (problem !== null && problem.index === i && problem.field === field ? problem.message : undefined);
 
@@ -118,7 +122,7 @@ export function DeclarationEditor({
       )}
       <div className="tl-decl__row">
         {behavior === null && <Field label="behavior id" value={behaviorId} placeholder="patrol" onChange={setBehaviorId} />}
-        <Field label="display name" value={displayName} placeholder="Patrol" onChange={setDisplayName} />
+        <Field label="display name" value={displayName} placeholder="Patrol" onChange={(v) => edit({ displayName: v })} />
       </div>
       <fieldset className="tl-decl__props" disabled={inCode}>
         {drafts.map((d, i) => {
@@ -156,10 +160,7 @@ export function DeclarationEditor({
                     className="tl-btn tl-btn--small"
                     title="Remove the property"
                     aria-label={`${n} remove`}
-                    onClick={() => {
-                      setSaved(false);
-                      setDrafts((ds) => ds.filter((_, j) => j !== i));
-                    }}
+                    onClick={() => edit({ drafts: drafts.filter((_, j) => j !== i) })}
                   >
                     ✕
                   </button>
@@ -212,10 +213,7 @@ export function DeclarationEditor({
         <div className="tl-decl__row">
           <button
             className="tl-btn tl-btn--small"
-            onClick={() => {
-              setSaved(false);
-              setDrafts((ds) => [...ds, newPropertyDraft(ds)]);
-            }}
+            onClick={() => edit({ drafts: [...drafts, newPropertyDraft(drafts)] })}
           >
             + Add property
           </button>

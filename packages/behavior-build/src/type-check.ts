@@ -28,12 +28,10 @@ import { parseSourceGraphContainer } from './container';
 import { GRAPH_SOURCE_BANNER } from './graph-banner';
 import { COMPILER_LIMITS, ENTRY_PATH, TYPE_CHECK_TIMEOUT_MS, TYPESCRIPT_PIN } from './limits';
 import { LIBRARY_SPECIFIER_RE, resolveRelativeTarget } from './scan';
+import { TYPE_ERROR_CODE } from './type-error';
 import type { CompileDiagnostic, ScriptLibraryInput } from './types';
 
 type Ts = typeof TS;
-
-/** The diagnostic code of a type error (its `reason` is the TypeScript error number, `ts2353`). */
-export const TYPE_ERROR_CODE = 'behavior_type_error' as const;
 
 /**
  * The `property` helpers a code declaration calls (`export const properties

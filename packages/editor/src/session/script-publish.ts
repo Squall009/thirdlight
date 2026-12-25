@@ -1,7 +1,9 @@
 /**
- * Publishing a script's source from its Script tab: stage the container, get
- * every digest the published output runs acknowledged, then the ordinary
- * source route (compile + one `publishBehavior` command).
+ * Publishing a script's source from its Script tab: get every digest the
+ * published output runs acknowledged, stage the container, then the ordinary
+ * source route (compile + one `publishBehavior` command). A question is
+ * asked before anything is uploaded, and an upload that is not published is
+ * given back: a project has room for a few only.
  *
  * The output runs the script's own source and every script library it links,
  * and the command refuses any of those digests that has no trust
@@ -15,6 +17,7 @@
  * Browser-safe (no DOM): the client is passed in.
  */
 import type { PropertyDeclaration } from '@thirdlight/project-model';
+import { sha256HexAsync } from '@thirdlight/shared';
 
 import type { MutationResponse } from './envelope';
 
@@ -27,6 +30,7 @@ export type ScriptPublishOutcome =
 export interface ScriptPublishClient {
   readonly projection: { readonly revision: number };
   stageBehaviorSource(bytes: Uint8Array): Promise<{ ok: true; stageId: string; digest: string; byteLength: number } | { ok: false; error: { code: string; message: string } }>;
+  discardStage(stageId: string): Promise<void>;
   acknowledgedDigests(): readonly string[];
   acknowledgeBehaviorTrust(sourceDigest: string, expectedRevision: number): Promise<{ ok: true; revision: number } | { ok: false; response: MutationResponse }>;
   publishBehaviorSource(
@@ -41,11 +45,10 @@ export async function publishScriptSource(
   bytes: Uint8Array,
   acknowledge: boolean,
 ): Promise<ScriptPublishOutcome> {
-  const staged = await c.stageBehaviorSource(bytes);
-  if (!staged.ok) return { kind: 'failed', message: `${staged.error.code}: ${staged.error.message}` };
+  const digest = await sha256HexAsync(bytes);
   let revision = c.projection.revision;
-  const ack = async (digest: string): Promise<ScriptPublishOutcome | null> => {
-    const r = await c.acknowledgeBehaviorTrust(digest, revision);
+  const ack = async (sourceDigest: string): Promise<ScriptPublishOutcome | null> => {
+    const r = await c.acknowledgeBehaviorTrust(sourceDigest, revision);
     if (!r.ok) {
       const e = r.response;
       return { kind: 'failed', message: e.ok ? 'the acknowledgment was not recorded' : `${e.code}: ${e.message ?? e.code}` };
@@ -56,25 +59,29 @@ export async function publishScriptSource(
   // Each refusal names a digest not acknowledged yet; one named again after this
   // call acknowledged it means the acknowledgment does not take, so stop there.
   const done = new Set<string>();
-  if (!c.acknowledgedDigests().includes(staged.digest)) {
-    if (!acknowledge) return { kind: 'needs-ack', digest: staged.digest };
-    const failed = await ack(staged.digest);
+  if (!c.acknowledgedDigests().includes(digest)) {
+    if (!acknowledge) return { kind: 'needs-ack', digest };
+    const failed = await ack(digest);
     if (failed !== null) return failed;
-    done.add(staged.digest);
+    done.add(digest);
   }
-  for (;;) {
-    const res = await c.publishBehaviorSource(
-      { behaviorId: behavior.behaviorId, displayName: behavior.displayName, declaration: behavior.declaration, sourceDigest: staged.digest, sourceByteLength: staged.byteLength, stageId: staged.stageId },
-      revision,
-    );
-    if (res.ok) return { kind: 'published', revision: res.revision, digest: staged.digest };
-    const r = res.response;
-    if (r.ok) return { kind: 'failed', message: 'the source was not published' };
-    if (r.code !== 'behavior_trust_unacknowledged' || r.sourceDigest === undefined) return { kind: 'failed', message: `${r.code}: ${r.message ?? r.code}` };
-    if (!acknowledge) return { kind: 'needs-ack', digest: r.sourceDigest };
-    if (done.has(r.sourceDigest)) return { kind: 'failed', message: `${r.code}: ${r.message ?? r.code}` };
-    done.add(r.sourceDigest);
-    const failed = await ack(r.sourceDigest);
-    if (failed !== null) return failed;
-  }
+  const staged = await c.stageBehaviorSource(bytes);
+  if (!staged.ok) return { kind: 'failed', message: `${staged.error.code}: ${staged.error.message}` };
+  const publish = async (): Promise<ScriptPublishOutcome> => {
+    for (;;) {
+      const res = await c.publishBehaviorSource({ ...behavior, sourceDigest: digest, sourceByteLength: staged.byteLength, stageId: staged.stageId }, revision);
+      if (res.ok) return { kind: 'published', revision: res.revision, digest };
+      const r = res.response;
+      if (r.ok) return { kind: 'failed', message: 'the source was not published' };
+      if (r.code !== 'behavior_trust_unacknowledged' || r.sourceDigest === undefined) return { kind: 'failed', message: `${r.code}: ${r.message ?? r.code}` };
+      if (!acknowledge) return { kind: 'needs-ack', digest: r.sourceDigest };
+      if (done.has(r.sourceDigest)) return { kind: 'failed', message: `${r.code}: ${r.message ?? r.code}` };
+      done.add(r.sourceDigest);
+      const failed = await ack(r.sourceDigest);
+      if (failed !== null) return failed;
+    }
+  };
+  const out = await publish();
+  if (out.kind !== 'published') await c.discardStage(staged.stageId).catch(() => undefined);
+  return out;
 }

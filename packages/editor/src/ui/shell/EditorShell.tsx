@@ -214,6 +214,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     docState,
     docCmds,
     scripting,
+    play: m.playControls,
     animator: animatorTools,
     debugPlay: playSession.debugPlay,
     entities,
@@ -379,8 +380,8 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
           const plane = active !== undefined ? content.scenePlanes.get(active.sceneId) : undefined;
           return plane !== undefined ? { onSideView: () => viewportRef.current?.framing.sideView(plane) } : {};
         })()}
-        onPlay={() => void play()}
-        onPlayHere={() => void m.playHere()}
+        onPlay={() => m.playControls.press('play')}
+        onPlayHere={() => m.playControls.press('playHere')}
         onPlayFrom={() => {
           dialogs.setPlayFromForm((f) => ({ ...f, busy: false, error: null }));
           dialogs.setDialog('playFrom');
@@ -424,7 +425,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
             </div>
             <div className="tl-splitter tl-splitter--v" onPointerDown={splitter('left')} role="separator" aria-orientation="vertical" aria-label="Resize the hierarchy" />
             <div className="tl-app__center">
-              <CentreTabs state={workspace} dispatch={workspaceDispatch} />
+              <CentreTabs state={workspace} dispatch={workspaceDispatch} host={workspaceHost} />
         {renderSceneStage(m)}
             </div>
           </div>
@@ -504,7 +505,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
         groupUsage={groupUsage}
       />
       </div>
-      <StatusBar state={ui} onResync={resync} renderer={sceneRenderer} />
+      <StatusBar state={ui} onResync={resync} renderer={sceneRenderer} unpublished={scripting.unpublished} onOpen={(u) => openDocument(u.kind, u.id)} />
       {filePicker !== null && (
         <ProjectFilePicker
           title={filePicker === 'create' ? 'Import from project folder' : 'Reimport from project folder'}
