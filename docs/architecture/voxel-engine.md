@@ -959,7 +959,8 @@ page in the same commit.
   slice a frame for all of it: a ray finds a whole scene
   in every frame, the one before until the new one is on the GPU (`surface-scene-gpu.ts`), and light waits for that one
   `SCENE_WAIT_MS` at most. The probes a change marks are looked through a part a frame, for all changes that wait at
-  once (`ProbeMarksSweep`); until all are, the light is not settled. A lit texel holds the light of everything but the suns materials draw, and how much of those
+  once (`ProbeMarksSweep`); until all are, the light is not settled. Placed again, probes take the memory of the
+  placement before (`ProbeRecords`, `LatticeIndex.of`), and their records are copied a part a step. A lit texel holds the light of everything but the suns materials draw, and how much of those
   gets there (`SURFACE_TEXEL_LIT`, `sunLight`): a sun that only changes colour lights no texel again. A draw writes its
   surface's colour for the bounce in one frame of `COLOUR_TURNS`, each in its own. The probes' bricks, live or saved,
   are kept on the GPU the same way (`ProbeBrickKeeper`, out of the slice `probeTiles`): only those whose light changed

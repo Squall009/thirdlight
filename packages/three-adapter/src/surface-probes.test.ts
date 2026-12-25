@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest';
 import { LatticeIndex, ProbeMarks, brickSide, latticeKey } from './probe-bricks';
 import { packProbeWords } from './surface-probe-pass';
 import { PROBE_SLOT_WORDS, SKY_WORDS } from './surface-probe-wgsl';
-import { LiveProbes, PROBE_FLOATS, PROBE_MIN_UPDATES, PROBE_UPDATES_AT, liveProbeTileKey, type ProbePlacement, type SavedProbeGrid } from './surface-probes';
+import { LiveProbes, PROBE_AXES_AT, PROBE_FLOATS, PROBE_MIN_UPDATES, PROBE_MOVED_AT, PROBE_UPDATES_AT, liveProbeTileKey, type ProbePlacement, type SavedProbeGrid } from './surface-probes';
+import type { Steps } from './steps';
 
 const SPACING = 1;
 const SIDE = brickSide(SPACING, 0);
@@ -77,6 +78,12 @@ describe('the live probes as their scene changes', () => {
     const asked = [...keys, ...Array.from({ length: 30_000 }, (_, i) => key(i))];
     expect(asked.filter((k) => index.get(k) !== (map.get(k) ?? -1))).toEqual([]);
     expect(asked.some((k) => !map.has(k))).toBe(true);
+    // Its memory used again: as a new one is. Not for more than it has room for, and not kept for a few.
+    const again = LatticeIndex.of(keys.length - 100, index);
+    expect(again).toBe(index);
+    expect(keys.filter((k) => again.get(k) !== -1)).toEqual([]);
+    expect(LatticeIndex.of(keys.length * 4, index)).not.toBe(index);
+    expect(LatticeIndex.of(100, index)).not.toBe(index);
   });
 
   it('a probe a wall stood round is lit once the wall is gone; those that stood free keep their light', () => {
@@ -101,6 +108,92 @@ describe('the live probes as their scene changes', () => {
     // The wall built again: none of what is inside waits for light.
     live.place(floor('walled again', 4, 4, wall));
     expect(live.isSettled).toBe(true);
+  });
+
+  it('placed again and again while they are lit and seeded: each keeps what it holds by then, and is what one placed there from the start is', () => {
+    const rnd = random(5);
+    const live = new LiveProbes(SPACING, 1);
+    /** Floors of bricks, a wall in each, on ground that reaches over their lowest points here and there: those are lifted, those in the wall dropped. */
+    const scene = (k: number): ProbePlacement => {
+      const nx = 14 + ((k * 5) % 9);
+      const wall = 3 + ((k * 7) % 20);
+      const ground = (p: readonly number[]): number => [-0.5, 0.1, 0.3][(Math.floor(p[0]! / 5) + 30 + k) % 3]!;
+      const inWall = (p: readonly number[]): boolean => p[0]! > wall && p[0]! < wall + 1.6;
+      const marks = new ProbeMarks(SPACING);
+      for (let z = 0; z < 22; z += 1) for (let x = 0; x < nx; x += 1) marks.mark([(x + 0.5) * SIDE, 0.5 * SIDE, (z + 0.5) * SIDE], [(x + 0.5) * SIDE, 0.5 * SIDE, (z + 0.5) * SIDE], 0);
+      return { key: `${k}`, geometry: () => ({ marks: marks.finish(), solid: { solid: (p) => inWall(p) || p[1]! < ground(p), ground: (p) => (inWall(p) ? null : ground(p)) } }) };
+    };
+    /** Each probe by its brick's point: one lifted has the name it had. */
+    const namesOf = (of: LiveProbes): string[] => {
+      const out: string[] = [];
+      for (const g of of.grids) for (let l = 0; l < 4 ** 3; l += 1) out[of.lattice[g.at + l]!] = [l % 4, (l >> 2) % 4, l >> 4].map((n, a) => g.min[a]! + (n * (g.max[a]! - g.min[a]!)) / 3).join();
+      return out;
+    };
+    /** Some probes take light of their own. */
+    let light = 0;
+    const lit = (): void => {
+      const probes = Uint32Array.from({ length: 6 }, () => Math.floor(rnd() * live.count)).filter((i) => live.probeLit(i));
+      const values = new Float32Array(probes.length * PROBE_FLOATS);
+      probes.forEach((p, n) => {
+        values.fill((light += 1), n * PROBE_FLOATS, (n + 1) * PROBE_FLOATS);
+        values[n * PROBE_FLOATS + PROBE_MOVED_AT] = live.state[p * PROBE_FLOATS + PROBE_MOVED_AT]!;
+      });
+      live.accept(probes, values, false, 0);
+    };
+    /** A bake's light for every grid, with walls between its points here and there. */
+    const seeding = (): Steps<void> => {
+      const by = new Map(live.grids.map((g) => [liveProbeTileKey(g), g]));
+      const read = (_l: number, of: Float32Array, walls: Float32Array): { filled: boolean } => {
+        of.fill(0.25);
+        for (let a = 0; a < 3; a += 1) walls.set([rnd() < 0.3 ? 1 : 0, rnd()], a * 2);
+        return { filled: false };
+      };
+      return live.seedSteps((key) => {
+        const g = by.get(key);
+        return g === undefined ? null : { min: g.min, max: g.max, resolution: g.resolution, read };
+      });
+    };
+    let names: string[] = [];
+    let during = 0;
+    for (let k = 0; k < 9; k += 1) {
+      const { layout } = live;
+      // The array they are in until the placement is put in: it holds then what they held last.
+      const before = live.state;
+      const wasLit = names.map((_, i) => live.probeLit(i));
+      const had = new Map(names.map((name, i) => [name, i]));
+      const seed = seeding();
+      for (const steps = live.placeSteps(scene(k)); steps.next().done !== true; during += 1) {
+        expect(live.layout).toBe(layout);
+        if (live.count > 0) lit();
+        // Two probes in three have no light of their own yet: the bake's comes a few grids at a time.
+        if (during % 5 === 0) seed.next();
+      }
+      const fresh = new LiveProbes(SPACING, 1);
+      fresh.place(scene(k));
+      names = namesOf(live);
+      expect(names).toEqual(namesOf(fresh));
+      const count = { wrong: [] as string[], kept: 0, walls: 0, lifted: 0, dropped: 0 };
+      for (let i = 0; i < live.count; i += 1) {
+        if (live.probeLit(i) !== fresh.probeLit(i) || live.probeMoved(i) !== fresh.probeMoved(i)) count.wrong.push(`${names[i]!} is not what it would be`);
+        if (live.probeMoved(i)) count.lifted += 1;
+        if (!live.probeLit(i)) count.dropped += 1;
+        const o = had.get(names[i]!);
+        // One that was in a wall had no light to keep, one in a wall now needs none.
+        const keeps = o !== undefined && wasLit[o]! && live.probeLit(i);
+        const now = live.state.subarray(i * PROBE_FLOATS, (i + 1) * PROBE_FLOATS);
+        const was = keeps ? before.subarray(o * PROBE_FLOATS, (o + 1) * PROBE_FLOATS) : new Float32Array(PROBE_FLOATS);
+        if (now.some((v, c) => c !== PROBE_MOVED_AT && v !== was[c])) count.wrong.push(`${names[i]!} has ${now.join(' ')} for ${was.join(' ')}`);
+        if (keeps && was[0] !== 0) count.kept += 1;
+        if (keeps && was[0] === 0.25 && was.subarray(PROBE_AXES_AT, PROBE_AXES_AT + 6).some((v) => v > 0)) count.walls += 1;
+      }
+      expect(count.wrong.slice(0, 5)).toEqual([]);
+      expect(count.lifted).toBeGreaterThan(100);
+      expect(count.dropped).toBeGreaterThan(100);
+      if (k > 0) expect(count.kept).toBeGreaterThan(1000);
+      if (k > 0) expect(count.walls).toBeGreaterThan(300);
+      for (let n = 0; n < 200; n += 1) lit();
+    }
+    expect(during).toBeGreaterThan(300);
   });
 
   it('many boxes mark at once the probes a test of each probe finds in one of them, and none twice', () => {
