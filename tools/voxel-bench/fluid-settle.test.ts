@@ -6,7 +6,7 @@
  * tick's cell bound holds; a world at rest stays as it is; a cave opened to the sea fills to its level; a cell dug
  * under the water table fills while a dry basin the world ships stays dry. Counts, never times.
  */
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { VoxelWorldHost, type VoxelHostEvents } from '@thirdlight/runtime';
 import {
@@ -59,6 +59,7 @@ afterAll(() => {
 
 /** A store's region files on disk (a folder of the test's). */
 function onDisk(store: PaletteStore): string {
+  mkdirSync(join(REPO, 'dist', 'voxel-bench'), { recursive: true });
   const dir = mkdtempSync(join(REPO, 'dist', 'voxel-bench', 'fluid-settle-'));
   dirs.push(dir);
   const set = new RegionSet(store, 'stacked', 512, TEST_WORLD_ID);
