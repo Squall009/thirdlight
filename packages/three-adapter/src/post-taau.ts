@@ -31,8 +31,11 @@
  * (a moving object, a light switched, the surface light settling) resolves
  * as before; a moving camera starts the jitter again. A view where
  * something moves by itself (wind, water, an animated material) never holds:
- * its moving pixels would lose the jitter's anti-aliasing. Without the hold
- * the jitter would keep a still frame changing in its last bit for ever.
+ * its moving pixels would lose the jitter's anti-aliasing. Nor does one whose
+ * sky, sun or look changes, and the wait starts over once that has ended: its
+ * edges would step, and keep some of the light before for as long as the
+ * camera stands. Without the hold the jitter would keep a still frame
+ * changing in its last bit for ever.
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -95,7 +98,7 @@ export interface TaauStage {
   readonly output: N;
   /** Whether the last frame held its picture (diagnostics). */
   holding(): boolean;
-  /** Whether a still camera may stop the jitter and hold the picture (not while something in view moves by itself). */
+  /** Whether a still camera may stop the jitter and hold the picture (not while something in view moves by itself, or the look changes). */
   setHoldAllowed(allowed: boolean): void;
   dispose(): void;
 }
@@ -221,8 +224,9 @@ class TemporalUpscaleNode extends Base {
       this.lastProjection.copy(cam.projectionMatrix);
     }
     setMotionCamera(cam.projectionMatrix, cam.matrixWorldInverse);
-    this.still = moved ? 0 : this.still + 1;
-    this.holding = this.holdAllowed && this.still >= TAAU_HOLD_FRAMES;
+    // What forbids the hold has the picture drawn anew: the history fills with that first, as after a move.
+    this.still = moved || !this.holdAllowed ? 0 : this.still + 1;
+    this.holding = this.still >= TAAU_HOLD_FRAMES;
     jitterKeepingAspect(cam, () => super.setViewOffset(w, h));
   }
 

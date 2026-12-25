@@ -337,6 +337,8 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
   let blending = false;
   let qualityOverride: QualityLevel | null = null;
   let animating = false;
+  /** The sky, the sun or the look changed since the last frame drawn (a still view may not hold its picture: `post-taau.ts`). */
+  let changing = false;
   let keyLight: [number, number, number] | null = null;
   /** The clouds' travel every physical sky here reads (the ones on the screen, and the one its light is made from). */
   const cloudDrift = cloudDriftUniform() as { value: THREE.Vector2 };
@@ -390,6 +392,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
         self.set(baseEnv);
         return;
       }
+      changing = true;
       blending = true;
       env = next;
       const p = next.post;
@@ -403,6 +406,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     set(next) {
       baseEnv = next;
       if (blending) return; // a blend draws over it; `setBlend(null)` goes back to it
+      changing = true;
       env = next;
       const p = next?.post;
       renderer.toneMapping = TONE[p?.toneMapping ?? (next === null ? 'none' : 'agx')] ?? THREE.NoToneMapping;
@@ -417,6 +421,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       const same = JSON.stringify(direction) === JSON.stringify(keyLight);
       keyLight = direction === null ? null : [direction[0], direction[1], direction[2]];
       if (same) return;
+      changing = true;
       // A sun that follows the light moves in place (no new sky; its light is made again a little later).
       sky.setKeyLight(keyLight);
       applyFog();
@@ -455,7 +460,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       if (stack === null) inPartSpan(PLAIN_RENDER_SPAN, () => renderer.render(scene, camera));
       else {
         post.update(camera, keyLight);
-        stack.setTemporalHold(!animating);
+        stack.setTemporalHold(!(animating || changing || skyComes));
         if (withoutStack) inPartSpan(PLAIN_RENDER_SPAN, () => post.draw(true));
         else {
           inPartSpan(POST_STACK_SPAN, () => post.draw(false));
@@ -463,6 +468,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
           if (post.stages.metered) exposure.afterFrame(renderer, () => stack.meterSource());
         }
       }
+      changing = false;
       sky.frameDrawn();
     },
     drawsStack: () => !disposed && post.stack !== null,

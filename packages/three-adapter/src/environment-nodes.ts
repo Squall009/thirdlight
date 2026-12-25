@@ -299,7 +299,7 @@ export interface PostPipeline {
   internalSize(): [number, number] | null;
   /** Whether the temporal upscale held a still picture on the last frame (null: none in this stack). */
   temporalHolding(): boolean | null;
-  /** Whether the temporal upscale may hold a still view's picture (not while something in view moves by itself). */
+  /** Whether the temporal upscale may hold a still view's picture (not while something in view moves by itself, or the look changes). */
   setTemporalHold(allowed: boolean): void;
   /** What the auto-exposure meters: the scene pass's colour as last drawn (linear, before bloom, exposure and tone mapping) and the background laid under it. */
   meterSource(): MeterSource;
