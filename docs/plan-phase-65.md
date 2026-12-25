@@ -1,9 +1,10 @@
 # Plan — phase 65: sprites in a 3D world (HD-2D / 2.5D)
 
-**Status: IN WORK since 2026-12-25.** Proposed 2026-12-22, split 2026-12-24 into a proof (65.0), 65a (a working sprite)
-and 65b (the workflow), done without direct access to the owner's hardware (§6). On 2026-12-25 the owner said to work
-through all the parts to the end: no stop after the proof, and it no longer waits for Low 60. The proof is done and an
-independent reviewer has answered §10; §3 is written as those answers have it.
+**Status: BUILT 2026-12-25, waiting for the owner's merge** (pull request 5, after pull request 7). Proposed 2026-12-22,
+split 2026-12-24 into a proof (65.0), 65a (a working sprite) and 65b (the workflow); all of their parts are done, as the
+owner asked on 2026-12-25: in a row, without a stop after the proof and without waiting for Low 60. It was done without
+direct access to the owner's hardware: what §6 lists as owed is still to be measured there. An independent reviewer has
+answered §10; §3 is written as those answers have it.
 
 Written from a read of `main` at `1430c8968` and `c1c10ab13`. A statement about looks or cost names its source: §6's
 pictures, or a figure recorded elsewhere. Sizes are S / M / L, not days.
@@ -471,3 +472,8 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
   A sprite stands on its object's place, so a player's capsule is lifted by half its height; the manual says so. The
   scene's tone mapping is `neutral`: the default one pales the colours of pixel art. Run from an export with the backend
   stopped (21.6 MiB), the figure walks and jumps by the keys, nothing is asked for outside the export and nothing fails.
+- **2026-12-25, the check of 65b** (`tools/gate.sh check` in the container, `TL_GATE_CAPPED=1`, 1,137 s): build, lint and
+  the five boot tests green; of 1,415 files of tests that ran 10 failed. Nine of them are those that fail there on an
+  untouched `main` too (named under 65a's check). The tenth flies past sets of rocks and gave up waiting for its files
+  after a number of turns, however long a file took: a busy processor was enough (run on one beside busy loops, the old
+  wait fails and the new one passes). It counts only turns in which no file is on its way now.
