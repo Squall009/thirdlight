@@ -181,6 +181,52 @@ describe('SessionClient.grouped', () => {
   });
 });
 
+describe('SessionClient problems', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows what the backend found between the full state and the socket, and what the socket brought meanwhile', async () => {
+    vi.stubGlobal('window', globalThis);
+    const problem = (seq: number) => ({ seq, at: '', source: 'workspace', code: 'c', message: `line ${seq}` });
+    const log = [problem(1)];
+    let onList: () => void = () => undefined;
+    const answers: Record<string, () => unknown> = {
+      '/sessions': () => ({ ok: true, sessionId: 's', connId: 'c', wsToken: 'w', revision: 1 }),
+      '/problems': () => {
+        const listed = [...log];
+        onList();
+        return { ok: true, problems: listed };
+      },
+    };
+    vi.stubGlobal('fetch', async (url: string) => new Response(JSON.stringify(Object.entries(answers).find(([path]) => url.endsWith(path))?.[1]() ?? { ok: false }), { status: 200 }));
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        onopen: () => void = () => undefined;
+        onmessage: (ev: { data: string }) => void = () => undefined;
+        constructor() {
+          setTimeout(() => {
+            // A check ends while there is no socket yet; another while the list asked for once it is open is on its way.
+            log.push(problem(2));
+            onList = () => {
+              log.push(problem(3));
+              this.onmessage({ data: JSON.stringify({ type: 'problems.added', problem: problem(3) }) });
+            };
+            this.onopen();
+          }, 0);
+        }
+        send(): void {}
+        close(): void {}
+      },
+    );
+    const c = makeClient();
+    let shown: number[] = [];
+    (c as unknown as { cb: { onState(s: { problems: { seq: number }[] }): void } }).cb.onState = (s) => (shown = s.problems.map((p) => p.seq));
+    await c.connect();
+    await vi.waitFor(() => expect(shown).toEqual([1, 2, 3]));
+    c.dispose();
+  });
+});
+
 describe('SessionClient reconnect', () => {
   afterEach(() => {
     vi.useRealTimers();

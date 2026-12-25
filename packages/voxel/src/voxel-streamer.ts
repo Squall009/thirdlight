@@ -905,6 +905,12 @@ export class VoxelStreamer {
     return k >= 0 && this.chunks.get(k)?.phase === 'resident';
   }
 
+  /** Whether a chunk was read and could not be: it stays missing while it is held, so nothing waits for it. */
+  isUnreadable(cx: number, cy: number, cz: number): boolean {
+    const k = chunkKeyOrNone(this.grid, cx, cy, cz);
+    return k >= 0 && this.chunks.get(k)?.phase === 'damaged';
+  }
+
   /**
    * A derive section's current result, in section coordinates (null: none
    * yet, or a rebuild pending); `drawn`: the newest committed result, the

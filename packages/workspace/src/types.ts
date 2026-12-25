@@ -315,6 +315,8 @@ export interface ScanEntry {
   leftoverTemps?: number;
   /** Bounded human note (safe for logs). */
   note?: string;
+  /** A project that does not load: the first problem alone, which names the file (`note` says it among what the scan did). */
+  problem?: string;
   /** Projects with a valid manifest: the display name and creation time. */
   name?: string;
   createdAt?: string;

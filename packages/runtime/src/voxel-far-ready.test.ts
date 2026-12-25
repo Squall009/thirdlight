@@ -14,7 +14,7 @@ import { ENGINE_STATS_NONE, EngineStatsHolder, engineStatsReportOf, farGpuBytesO
 import { worldWaitAround } from './voxel-ready';
 import { createBehaviorModuleSpec, createSimulationRegistry, instantiateRuntime, neutralFrame, registerSimulationModule, SCENE_READY_WAIT_S, type BehaviorArtifact } from './index';
 import { RuntimeVoxels, type VoxelWorldsView } from './voxel-worlds';
-import { VoxelWorldHost, type VoxelHostEvents } from './voxel-world-host';
+import { VOXEL_CHUNK_UNREADABLE, VoxelWorldHost, type VoxelHostEvents } from './voxel-world-host';
 
 const grid = chunkGrid(32);
 const LEVEL = 1;
@@ -108,12 +108,12 @@ function drivenFar(o: { empty?: boolean; coarser?: boolean } = {}): DrivenFar {
   return d;
 }
 
-/** The runtime's world host over air near and `far` past it; its Problems lines and a stepper. */
-function rig(far: FarNodeSource, level: Record<string, unknown> | null = null) {
+/** The runtime's world host over `near` (air) and `far` past it; its Problems lines and a stepper. */
+function rig(far: FarNodeSource, level: Record<string, unknown> | null = null, near: ChunkSource = air) {
   const problems: { code: string; message: string }[] = [];
   const events: VoxelHostEvents = { changed: () => undefined, answered: () => undefined, nextWait: () => 0, saved: () => undefined, nextSave: () => 0, mismatch: () => undefined, pathAnswered: () => undefined, reachAnswered: () => undefined, nextQuery: () => 0, warn: () => undefined, problem: (code, message) => void problems.push({ code, message }) };
   const pool = new WorkerPool({ size: 2, create: inThreadWorker, timeoutMs: 60_000, maxQueued: 256 });
-  const host = new VoxelWorldHost({ world: 'w', ring: { loadRadius: 16, loadHeight: 16 } } as never, level as never, { open: async () => ({ grid, worldId: WORLD_ID, source: air, pool, far }) }, undefined, events, () => 0);
+  const host = new VoxelWorldHost({ world: 'w', ring: { loadRadius: 16, loadHeight: 16 } } as never, level as never, { open: async () => ({ grid, worldId: WORLD_ID, source: near, pool, far }) }, undefined, events, () => 0);
   const step = (): void => host.step({ stream: FOCUS, collide: [] });
   /** Steps (letting jobs answer) until `ok`, at most `n` rounds; answers whether it came. */
   const until = async (ok: () => boolean, n = 2000): Promise<boolean> => {
@@ -133,6 +133,22 @@ function rig(far: FarNodeSource, level: Record<string, unknown> | null = null) {
 }
 
 describe('a scene’s ready while the far cache is being built', () => {
+  it('ground round the focus that cannot be read holds no ready: it stays missing, and Problems names its file', async () => {
+    const far = drivenFar();
+    far.refuse('no far cache');
+    const hurt = (c: { cx: number; cy: number; cz: number }): boolean => c.cx === 0 && c.cz === 0;
+    const near: ChunkSource = { read: async (cs) => cs.map((c): RegionChunkRead => ({ cx: c.cx, cy: c.cy, cz: c.cz, ...(hurt(c) ? { kind: 'damaged', reason: 'region r.0.0.0.vxr: stored bytes checksum mismatch' } : { kind: 'air' }) })), memoryBytes: () => 0 };
+    const r = rig(far.source, null, near);
+    try {
+      expect(await r.until(() => r.host.stream !== null && r.wait() === null)).toBe(true);
+      expect(r.host.stream!.metrics().damaged).toBeGreaterThan(0);
+      const lines = r.problems.filter((p) => p.code === VOXEL_CHUNK_UNREADABLE).map((p) => p.message);
+      expect(new Set(lines)).toEqual(new Set(['voxel world "w": ground that could not be read is missing (region r.0.0.0.vxr: stored bytes checksum mismatch)']));
+    } finally {
+      r.close();
+    }
+  });
+
   it('building and pending: ready once the near field is, no wait on the far field, one Problem in the backend’s words; it lands: drawn, building cleared, ready never dropped', async () => {
     const far = drivenFar();
     far.building = true;

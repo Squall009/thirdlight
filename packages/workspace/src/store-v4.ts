@@ -394,18 +394,19 @@ function blocked(reason: UnavailableReason, errors: LoadDetail[]): LoadV4Outcome
   return { kind: 'blocked', reason, errors: errors.slice(0, 10), count: errors.length };
 }
 
-function readJson(ops: WriteOps, path: string): { ok: true; value: Record<string, unknown>; bytes: Uint8Array } | { ok: false; missing: boolean; error: LoadDetail } {
+/** One project file as a JSON object; what is wrong with it is told under its `name` (its path from the project's or the game's folder). */
+function readJson(ops: WriteOps, path: string, name: string): { ok: true; value: Record<string, unknown>; bytes: Uint8Array } | { ok: false; missing: boolean; error: LoadDetail } {
   let bytes: Uint8Array;
   try {
     bytes = ops.readFile(path);
   } catch (e) {
     const missing = (e as { code?: string }).code === 'ENOENT' || !ops.fileExists(path);
-    return { ok: false, missing, error: { code: 'envelope_invalid', path: '', message: `${path} is ${missing ? 'missing' : 'unreadable'}`, expected: 'a readable project file' } };
+    return { ok: false, missing, error: { code: 'envelope_invalid', path: '', message: `${name} is ${missing ? 'missing' : 'unreadable'}`, expected: 'a readable project file' } };
   }
   const parsed = parseDocumentBytes(bytes);
-  if (!parsed.ok) return { ok: false, missing: false, error: parsed.error as LoadDetail };
+  if (!parsed.ok) return { ok: false, missing: false, error: { ...(parsed.error as LoadDetail), message: `${name}: ${parsed.error.message}` } };
   if (typeof parsed.value !== 'object' || parsed.value === null || Array.isArray(parsed.value)) {
-    return { ok: false, missing: false, error: { code: 'envelope_invalid', path: '', message: `${path} is not a JSON object`, expected: 'object' } };
+    return { ok: false, missing: false, error: { code: 'envelope_invalid', path: '', message: `${name} is not a JSON object`, expected: 'object' } };
   }
   return { ok: true, value: parsed.value as Record<string, unknown>, bytes };
 }
@@ -430,13 +431,13 @@ const manifestUpgrades = (doc: Record<string, unknown>): string[] | undefined =>
  * (dangling-textures.ts) instead of blocking the load.
  */
 export function loadV4(ops: WriteOps, dir: string, projectId: string, gameRoot: string, options: { missingTextures?: 'block' | 'clear' } = {}): LoadV4Outcome {
-  const man = readJson(ops, join(dir, MANIFEST_REL_V4));
+  const man = readJson(ops, join(dir, MANIFEST_REL_V4), MANIFEST_REL_V4);
   if (!man.ok) return blocked('manifest_invalid', [man.error]);
   const fromVersion = man.value['schemaVersion'];
   if (isRefusedProjectSchemaVersion(fromVersion)) {
     return blocked('storage_version_unsupported', [{ code: 'storage_version_unsupported', path: '/schemaVersion', document: 'manifest', message: refusedProjectSchemaMessage(fromVersion), expected: `${PROJECT_SCHEMA_VERSION_SCENE_CAMERA} to ${PROJECT_SCHEMA_VERSION}` }]);
   }
-  const content = readJson(ops, join(dir, CONTENT_REL));
+  const content = readJson(ops, join(dir, CONTENT_REL), CONTENT_REL);
   if (!content.ok) return blocked('envelope_invalid', [content.error]);
   const ce = checkFileKeys(content.value, CONTENT_FILE_KEYS, 'project-content', projectId, CONTENT_REL);
   if (ce !== null) return blocked(ce.code as UnavailableReason, [ce]);
@@ -462,7 +463,7 @@ export function loadV4(ops: WriteOps, dir: string, projectId: string, gameRoot: 
     const game = ops.fileExists(join(dir, own)) ? undefined : gameScenes.get(id);
     const rel = game === undefined ? own : gameRel(game.path);
     const label = displayPathOf(rel);
-    const f = game === undefined ? readJson(ops, join(dir, rel)) : ({ ok: true, value: game.value, bytes: game.bytes } as const);
+    const f = game === undefined ? readJson(ops, join(dir, rel), label) : ({ ok: true, value: game.value, bytes: game.bytes } as const);
     if (!f.ok) return blocked('envelope_invalid', [{ ...f.error, path: `/${label}`, ...(f.missing ? { message: `scene "${id}" has no file: neither ${own} nor a .scene.json in the game folder holds it` } : {}) }]);
     const se = checkFileKeys(f.value, SCENE_FILE_KEYS, 'scene', projectId, label, SCENE_FILE_OPTIONAL_KEYS);
     if (se !== null) return blocked(se.code as UnavailableReason, [se]);
@@ -642,7 +643,7 @@ export function readGameScenes(ops: WriteOps, gameRoot: string, paths: readonly 
   const copies: GameSceneFile[] = [];
   const unreadable: { path: string; message: string }[] = [];
   for (const path of paths) {
-    const f = readJson(ops, join(gameRoot, ...path.split('/')));
+    const f = readJson(ops, join(gameRoot, ...path.split('/')), path);
     if (!f.ok) {
       unreadable.push({ path, message: f.error.message });
       continue;
@@ -823,7 +824,7 @@ export function joinChunkFiles(
       }
       if (chunk.cx !== e.cx || chunk.cz !== e.cz) return bad(`/${rel}`, `${rel} holds a different chunk than its name and the index say`);
     } else {
-      const f = readJson(ops, join(dir, rel));
+      const f = readJson(ops, join(dir, rel), rel);
       if (!f.ok) return { ok: false, error: { ...f.error, path: `/${rel}` } };
       const ce = checkFileKeys(f.value, CHUNK_FILE_KEYS, 'block-chunk', projectId, rel, CHUNK_FILE_OPTIONAL_KEYS);
       if (ce !== null) return { ok: false, error: ce };
@@ -1049,7 +1050,7 @@ export function rollForwardJournal(ops: WriteOps, dir: string, thirdlightDir: st
 function rollForwardOne(ops: WriteOps, dir: string, thirdlightDir: string, projectId: string, gameRoot: string, name: string): { ok: true; applied: number } | { ok: false; error: LoadDetail } {
   const path = join(thirdlightDir, name);
   const at = `/.thirdlight/${name}`;
-  const read = readJson(ops, path);
+  const read = readJson(ops, path, name);
   if (!read.ok) return { ok: false, error: { code: 'envelope_invalid', path: at, message: 'an interrupted transaction journal is unreadable', expected: 'a readable journal (restore from backup, or remove it to drop the transaction)' } };
   const doc = read.value as unknown as JournalDoc;
   const bad = (message: string): { ok: false; error: LoadDetail } => ({ ok: false, error: { code: 'envelope_invalid', path: at, message, expected: 'a valid transaction journal' } });

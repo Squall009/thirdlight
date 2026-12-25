@@ -403,6 +403,8 @@ export class SessionClientCore extends SessionProjectState {
       this.connection = 'connected';
       this.error = null;
       this.emit();
+      // What the project's checks found while the full state was read had no socket to arrive over.
+      void this.readProblems();
     } catch (e) {
       this.connection = 'disconnected';
       this.error = this.describeError(e);
@@ -433,6 +435,20 @@ export class SessionClientCore extends SessionProjectState {
       this.reconnectTimer = null;
       void this.connect();
     }, 2000);
+  }
+
+  /** The project's problems as the backend lists them now, with those the socket brings while it answers. */
+  private async readProblems(): Promise<void> {
+    const before = new Set(this.problems);
+    try {
+      const pr = await this.api<{ ok: boolean; problems?: ProblemView[] }>(`/projects/${this.cfg.projectId}/problems`);
+      if (!pr.ok || !Array.isArray(pr.problems)) return;
+      const listed = new Set(pr.problems.map((p) => p.seq));
+      this.problems = [...pr.problems, ...this.problems.filter((p) => !before.has(p) && !listed.has(p.seq))];
+      this.emit();
+    } catch {
+      // the log is advisory; live entries still arrive over the socket
+    }
   }
 
   /** A full-state resync (queryEntities is the authoritative scene source). */
@@ -477,15 +493,7 @@ export class SessionClientCore extends SessionProjectState {
       this.scenes.reconcile();
     }
     await this.refreshHistory();
-    try {
-      const pr = await this.api<{ ok: boolean; problems?: ProblemView[] }>(`/projects/${this.cfg.projectId}/problems`);
-      if (pr.ok && Array.isArray(pr.problems)) {
-        this.problems = pr.problems;
-        this.emit();
-      }
-    } catch {
-      // the log is advisory; live entries still arrive over the socket
-    }
+    await this.readProblems();
     // The project content re-reads on every full state
     // (reopening the editor retains what was authored).
     try {

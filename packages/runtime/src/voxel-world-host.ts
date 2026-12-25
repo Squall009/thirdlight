@@ -426,6 +426,8 @@ export interface VoxelHostEvents {
 export const VOXEL_WORKERS_FAILED = 'voxel_workers_failed';
 /** The Problems code of a path or reach question the engine could not work out: its script was answered `unknown`. */
 export const VOXEL_PATH_FAILED = 'voxel_path_failed';
+/** The Problems code of a voxel world with chunks that could not be read: their ground is missing. */
+export const VOXEL_CHUNK_UNREADABLE = 'voxel_chunk_unreadable';
 
 /** What a world's host holds and does (diagnostics): its stream, its pool and its far field. */
 export interface VoxelHostStats {
@@ -679,6 +681,7 @@ export class VoxelWorldHost {
           this.changes.swap(id, e.report, (cx, cy, cz) => gridChunkBox(host, cx, cy, cz));
         }
         else if (e.type === 'mismatch') this.events.mismatch(Object.freeze({ world: this.name, grid: id, chunk: gridChunkBox(host, e.cx, e.cy, e.cz), kept: e.applied }));
+        else if (e.type === 'damaged') this.unread(e.reason);
       });
     }
     // The lower grid id wins where structures overlap: the grids are kept in that order.
@@ -780,7 +783,13 @@ export class VoxelWorldHost {
       this.ring?.changed(e.cx, e.cy, e.cz);
     } else if (e.type === 'mismatch') {
       this.events.mismatch(Object.freeze({ world: this.name, grid: 0, chunk: chunkBoxOf(this.conn!.grid, e.cx, e.cy, e.cz), kept: e.applied }));
-    } else if (e.type === 'swap') this.changes.swap(0, e.report, (cx, cy, cz) => chunkBoxOf(this.conn!.grid, cx, cy, cz));
+    } else if (e.type === 'damaged') this.unread(e.reason);
+    else if (e.type === 'swap') this.changes.swap(0, e.report, (cx, cy, cz) => chunkBoxOf(this.conn!.grid, cx, cy, cz));
+  }
+
+  /** A chunk could not be read: nothing is drawn or stood on there, and the author is told (one line, with the first one's file). */
+  private unread(reason: string): void {
+    this.events.problem?.(VOXEL_CHUNK_UNREADABLE, `voxel world "${this.name}": ground that could not be read is missing (${reason})`);
   }
 
   /**

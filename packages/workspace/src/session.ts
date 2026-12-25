@@ -420,7 +420,7 @@ export function loadManifest(
     };
   }
   const parsed = parseDocumentBytes(bytes);
-  if (!parsed.ok) return { ok: false, errors: [parsed.error] };
+  if (!parsed.ok) return { ok: false, errors: [{ ...parsed.error, message: `project.json: ${parsed.error.message}` }] };
   return validateAnyManifest(parsed.value);
 }
 
@@ -619,14 +619,23 @@ export function ensureSession(
   caller: 'command' | 'query' = 'command',
 ): OpenOutcome {
   const first = ensureSessionOnce(core, projectId, caller);
-  if (first.kind === 'unavailable' && first.reason === 'stale_ownership') {
-    // The previous owner is PROVEN dead (same-host liveness check), so
-    // reclaim the project instead of demanding a manual takeover after every
-    // crash or restart. A live or unknown holder still conflicts.
-    const t = takeover(core, projectId);
-    if (t.ok) return ensureSessionOnce(core, projectId, caller);
-  }
-  return first;
+  if (first.kind !== 'unavailable' || first.reason !== 'stale_ownership') return first;
+  // The previous owner is PROVEN dead (same-host liveness check), so
+  // reclaim the project instead of demanding a manual takeover after every
+  // crash or restart. A live or unknown holder still conflicts.
+  const t = takeover(core, projectId);
+  // The project is ours now, whether it loads or not: its session says which
+  // (a file that does not load is why it cannot be used, not the dead owner).
+  if (t.ok || core.sessions.has(projectId)) return ensureSessionOnce(core, projectId, caller);
+  return refusedReclaim(t.error, first);
+}
+
+/** Why the reclaim of a dead owner's project was refused (`stale`: the record is a dead owner's still). */
+function refusedReclaim(error: CommandError, stale: OpenOutcome): OpenOutcome {
+  const e = error as unknown as { code: string; message: string; holder?: Holder | null; claimFile?: string; holderContent?: unknown };
+  if (e.code === 'ownership_conflict') return { kind: 'unavailable', reason: 'ownership_conflict', holder: e.holder ?? null };
+  if (e.code !== 'claim_inconsistent') return stale;
+  return { kind: 'unavailable', reason: 'claim_inconsistent', holder: null, errors: [{ code: 'claim_inconsistent', path: e.claimFile ?? '', message: e.message, found: e.holderContent }], count: 1 };
 }
 
 function ensureSessionOnce(
