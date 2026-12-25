@@ -7,6 +7,7 @@ import { AdapterSprites } from './adapter-sprites';
 import { BATCHED_LAYER, createAutoBatcher } from './batching';
 import { RenderGraph } from './render-graph';
 import type { CpuRenderer } from './region-renderer-fixture';
+import { SUBJECT_DRAW_KEY } from './see-through';
 import { isStaticCaster } from './shadow-casters';
 import { SPRITE_ROW_KEY, type SpriteRows } from './sprite-rows';
 import { rowOf, rowsRenderer } from './sprite-rows-fixture';
@@ -76,6 +77,13 @@ function stage(o: { load?: SpritesOption['loadTexture']; textureKey?: SpritesOpt
     place(id, x);
     sprites.realize(id, { sheet: 'hero', ...component }, { sprite: component }, still);
   };
+  /** See-through is for it, or no longer (see-through.ts marks what it draws). */
+  const subject = (id: string, on: boolean): void => {
+    const mesh = sprites.meshOf(id)!;
+    if (on) mesh.userData[SUBJECT_DRAW_KEY] = true;
+    else delete mesh.userData[SUBJECT_DRAW_KEY];
+    batcher.touch(mesh);
+  };
   const remove = (id: string): void => {
     graph.removeEntity(id);
     sprites.release(id);
@@ -105,7 +113,7 @@ function stage(o: { load?: SpritesOption['loadTexture']; textureKey?: SpritesOpt
   const heard = (): string[] => told.splice(0).sort();
   /** Row `id` holds. */
   const row = (id: string): number[][] => rowOf(rows, renderer, sprites.meshOf(id)!.userData[SPRITE_ROW_KEY] as number);
-  return { scene, sprites, graph, camera, written, hidden, sheets, problems, loads, time, add, remove, place, frame, batches, copies, drawn, heard, row, rows };
+  return { scene, sprites, graph, camera, written, hidden, sheets, problems, loads, time, add, subject, remove, place, frame, batches, copies, drawn, heard, row, rows };
 }
 
 /** The frame a row shows (its place on the page), mirrored or not, and the drawn frames its picture changed and it moved in. */
@@ -359,6 +367,43 @@ describe('sprites as they are drawn', () => {
     s.written.pictures.set('a', picture('idle'));
     s.frame();
     expect([s.batches(), first!.visible, second!.visible]).toEqual([[first, second], true, false]);
+  });
+
+  it('are drawn by the same program while see-through is for one of them: through a batch it has to itself, one a page', async () => {
+    const s = stage();
+    s.add('a', { animation: 'idle' });
+    s.add('b', { animation: 'idle' }, 2);
+    s.frame();
+    await settle();
+    s.frame();
+    const [shared] = s.batches();
+    s.subject('a', true);
+    s.frame();
+    expect(s.drawn()).toEqual([[1], [0]]);
+    const own = s.batches()[1]!;
+    expect([own.material, own.geometry.index]).toEqual([shared!.material, shared!.geometry.index]);
+    // A picture on another page has its own as well, and the first is there when it comes back.
+    s.written.pictures.set('a', picture('fall'));
+    s.frame();
+    await settle();
+    s.frame();
+    expect(s.drawn()).toEqual([[1], [0]]);
+    s.written.pictures.set('a', picture('idle'));
+    s.frame();
+    expect(s.drawn()).toEqual([[1], [0]]);
+    expect(s.batches()).toHaveLength(3);
+    expect(own.visible).toBe(true);
+    // Neither is left once it shares again, nor once it is gone.
+    s.subject('a', false);
+    s.frame();
+    expect(s.batches()).toEqual([shared]);
+    expect(s.drawn()).toEqual([[0, 1]]);
+    s.subject('a', true);
+    s.frame();
+    s.remove('a');
+    s.frame();
+    expect(s.batches()).toEqual([shared]);
+    expect(s.drawn()).toEqual([[1]]);
   });
 
   it('look as their component says, then as a script does; a blink is new at once, a fade is not', async () => {

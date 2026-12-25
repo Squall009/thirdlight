@@ -1028,9 +1028,9 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     markChanged(known) {
       const n = Math.max(0, Math.min(capacity, handle.count));
       geometry.instanceCount = n;
-      drawnCount = n;
+      drawnCount = inView = n;
       slotsVersion += 1;
-      // Matrices or the count changed: drawn in slot order (all of them) until the view culls them again.
+      // Matrices or the count changed: drawn in slot order (all of them) until the view culls them again; one left empty is not culled.
       copySlotOrder();
       culledFor = null;
       spheresStale = true;

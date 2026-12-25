@@ -25,8 +25,8 @@
  * wearing its own material copy), morphed, several materials, a custom `onBeforeRender`, a render
  * order, other layers, per-object material parameters (a graph material's
  * `materialParams` are per-object uniforms, as are the values scripts set
- * while the game runs), a see-through subject's (`see-through.ts`), or no
- * partner. A per-object
+ * while the game runs), a see-through subject's (`see-through.ts`; a sprite's
+ * has a batch to itself), or no partner. A per-object
  * override that gives a mesh its own material copy (the selection highlight,
  * a look override, a lightmap) takes it out of its group by
  * itself — the material is part of the key.
@@ -153,7 +153,19 @@ export interface BatchKeyParts {
    * One draw casts into one of the sun's maps, and a figure that walks must not take the trees' shadows out of theirs.
    */
   readonly sprite: 'still' | 'live' | null;
+  /**
+   * The mesh this draw is for and no other (null: whatever shares the rest): a sprite that is a see-through subject
+   * ({@link drawnForItself}).
+   */
+  readonly own: THREE.Mesh | null;
 }
+
+/**
+ * Whether `mesh` is a sprite nobody may share a draw with: a see-through subject never fades itself, which only a draw
+ * of its own can tell. It gets a batch to itself: drawn as a plain mesh it would need another program than the one that
+ * drew it so far, and be missing from the picture until that is built.
+ */
+const drawnForItself = (mesh: THREE.Mesh): boolean => mesh.userData[SUBJECT_DRAW_KEY] === true && mesh.userData[SPRITE_ROW_KEY] !== undefined;
 
 /**
  * What a batch's draw takes from its members as they are now: whether it casts into the static shadow map, (a batch
@@ -260,7 +272,7 @@ export function batchRefusal(mesh: THREE.Mesh): string | null {
   // Batches and merged cells draw for several objects: isolation hides them whole.
   if (mesh.userData[ISOLATED_DRAW_KEY] === true) return 'isolated';
   // A see-through subject never fades itself, which only a draw of its own can tell.
-  if (mesh.userData[SUBJECT_DRAW_KEY] === true) return 'see-through subject';
+  if (mesh.userData[SUBJECT_DRAW_KEY] === true && !drawnForItself(mesh)) return 'see-through subject';
   // Lit per vertex by the rooms its faces look into (a block chunk across rooms): one draw has one room.
   if (mesh.userData[ROOM_VERTEX_KEYS] !== undefined) return 'spans rooms';
   // A cut-away hides it from the view by its layers, which a merged cell drawing it would not follow.
@@ -295,6 +307,7 @@ export function batchKeyParts(mesh: THREE.Mesh): BatchKeyParts | null {
     surfaceRead: mesh.userData[SURFACE_READ_KEY] as number | undefined,
     skinned: (mesh as THREE.SkinnedMesh).isSkinnedMesh === true,
     sprite: mesh.userData[SPRITE_ROW_KEY] === undefined ? null : isStaticCaster(mesh) ? 'still' : 'live',
+    own: drawnForItself(mesh) ? mesh : null,
   };
 }
 
@@ -328,7 +341,7 @@ export function splitsByCell(parts: BatchKeyParts, triangles: number, detailedTr
 
 /** The group key of a batchable mesh: geometry, material, shadow flags, light layers and (detailed geometry not skinned only) the world cell. */
 export function batchKey(parts: BatchKeyParts, worldPosition: readonly [number, number, number] | null, cellSize: number): string {
-  const flags = `${parts.skinned ? 'K' : ''}${parts.sprite === 'still' ? 'T' : ''}${parts.castShadow ? 1 : 0}${parts.receiveShadow ? 1 : 0}${parts.lightLayers === LIGHT_LAYERS_ALL ? '' : `L${parts.lightLayers}`}${parts.localLights === undefined ? '' : `M${parts.localLights}`}${parts.room === undefined ? '' : `R${parts.room}`}${parts.decalLayers === undefined ? '' : `X${parts.decalLayers}`}${parts.decalOrder === null ? '' : `D${parts.decalOrder}`}${parts.occluder === '' ? '' : `O${parts.occluder}`}${parts.seeThrough ? '' : 'S0'}${parts.surfaceRead === undefined ? '' : `C${parts.surfaceRead}`}`;
+  const flags = `${parts.skinned ? 'K' : ''}${parts.sprite === 'still' ? 'T' : ''}${parts.castShadow ? 1 : 0}${parts.receiveShadow ? 1 : 0}${parts.lightLayers === LIGHT_LAYERS_ALL ? '' : `L${parts.lightLayers}`}${parts.localLights === undefined ? '' : `M${parts.localLights}`}${parts.room === undefined ? '' : `R${parts.room}`}${parts.decalLayers === undefined ? '' : `X${parts.decalLayers}`}${parts.decalOrder === null ? '' : `D${parts.decalOrder}`}${parts.occluder === '' ? '' : `O${parts.occluder}`}${parts.seeThrough ? '' : 'S0'}${parts.surfaceRead === undefined ? '' : `C${parts.surfaceRead}`}${parts.own === null ? '' : `A${keyIdOf(parts.own)}`}`;
   const base = `${keyIdOf(parts.geometry)}|${keyIdOf(parts.material)}|${flags}`;
   if (worldPosition === null || parts.skinned) return base;
   return `${base}|${Math.floor(worldPosition[0] / cellSize)},${Math.floor(worldPosition[1] / cellSize)},${Math.floor(worldPosition[2] / cellSize)}`;
@@ -589,6 +602,16 @@ function restsEmpty(g: Group): boolean {
   return true;
 }
 
+/** The batches a sprite had to itself ({@link drawnForItself}) go once it shares its draws again, or is no member any more: also those that rested for its other pages. */
+function endOwnBatches(groups: Map<string, Group>, isMember: (mesh: THREE.Mesh) => boolean, release: (g: Group) => void): void {
+  for (const [key, g] of groups) {
+    const { own } = g.parts;
+    if (own === null || g.members.length > 0 || (isMember(own) && drawnForItself(own))) continue;
+    release(g);
+    groups.delete(key);
+  }
+}
+
 /** A batch's draw, and the members drawn in its place until its program is built (first-draws.ts; a sprite drawn by itself has another program to wait for). */
 function markBatch(g: Group, mesh: THREE.Object3D): void {
   mesh.userData['tlBatch'] = true;
@@ -628,7 +651,6 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     }
     return n;
   };
-  const pos: [number, number, number] = [0, 0, 0];
   const now = options.now ?? (() => performance.now());
   const mergeMode = options.merging ?? 'load';
   /** Members to check against their merged cell after this frame's regroups, and moved ones waiting to rejoin. */
@@ -835,13 +857,9 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       return;
     }
     const detailed = splitsByCell(parts, trianglesOf(parts.geometry), detailedTriangles);
-    if (detailed) {
-      cellOf(m);
-      pos[0] = m.mesh.matrixWorld.elements[12]!;
-      pos[1] = m.mesh.matrixWorld.elements[13]!;
-      pos[2] = m.mesh.matrixWorld.elements[14]!;
-    }
-    const key = batchKey(parts, detailed ? pos : null, cellSize);
+    if (detailed) cellOf(m);
+    const e = m.mesh.matrixWorld.elements;
+    const key = batchKey(parts, detailed ? [e[12]!, e[13]!, e[14]!] : null, cellSize);
     const current = m.group;
     if (current !== null && current.key === key) {
       // Painted again (or no more): the batch's stream is made again.
@@ -1054,7 +1072,10 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       for (const m of dirty) regroup(m);
       dirty.clear();
       for (const g of changedGroups) settle(g);
-      if (changedGroups.size > 0) counts = countGroups(groups.values());
+      if (changedGroups.size > 0) {
+        endOwnBatches(groups, (mesh) => members.has(mesh), release);
+        counts = countGroups(groups.values());
+      }
       changedGroups.clear();
       if (merger !== null) {
         for (const m of waiting) {
