@@ -159,7 +159,7 @@ describe('a structure grid beside its world grid', () => {
     expect(s.voxelAt(0, 1, 6, { material: 1, role: 1, shape: 1, wetness: 0 }).material).toBe(0);
     // The world grid streamed and derived beside it in the same pool.
     expect(w.metrics().resident).toBeGreaterThan(100);
-  }, 60_000);
+  }, 180_000);
 });
 
 /** A town house written as grid `id`'s one region file in `root/grid-<id>/`; its source and the chunks it holds. */

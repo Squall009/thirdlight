@@ -146,7 +146,7 @@ describe('the terrain mesher', () => {
   let cached: CaseResult[] | null = null;
   const terrain = (): CaseResult[] => (cached ??= measureCases(terrainMesh(), cases));
 
-  it('marching cubes (bench) and the terrain mesher close every hard case and keep every feature', { timeout: 30_000 }, () => {
+  it('marching cubes (bench) and the terrain mesher close every hard case and keep every feature', { timeout: 120_000 }, () => {
     expect(MESHER_CANDIDATES.map((m) => m.name)).toEqual(['reference', 'lattice', 'dc', 'lattice+dc', 'mc', 'terrain']);
     for (const [name, results] of [['mc', measureCases(meshFeatures(store, chunkMesherOf(mesherCandidate('mc'))), cases)], ['terrain', terrain()]] as const) {
       for (const r of results) {

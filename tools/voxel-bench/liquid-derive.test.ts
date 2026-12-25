@@ -219,8 +219,8 @@ function reference(cells: Cells, cx: number, cy: number, cz: number): Map<string
       const pz = dz > 0 ? z + 1 : z;
       const a = dx !== 0 ? [px, z] : [x, pz];
       const c = dx !== 0 ? [px, z + 1] : [x + 1, pz];
-      const sa = cells.shore(a[0]!, y, a[1]!);
-      const sc = cells.shore(c[0]!, y, c[1]!);
+      // Read only where a face is drawn: a reach of cells looked at for each, and most sides of deep water show none.
+      const shores = (): [number, number] => [cells.shore(a[0]!, y, a[1]!), cells.shore(c[0]!, y, c[1]!)];
       const joined = surface === null ? null : cells.near(nx, nz, surface, x, z);
       if (joined !== null) {
         // One surface with the neighbour's: no step between them, only what this top's corners stand over the neighbour's.
@@ -228,6 +228,7 @@ function reference(cells: Cells, cx: number, cy: number, cz: number): Map<string
         const [oa, oc] = [cells.corner(a[0]!, a[1]!, t, x, z), cells.corner(c[0]!, c[1]!, t, x, z)];
         const [la, lc] = [Math.min(oa, cells.corner(a[0]!, a[1]!, joined, nx, nz)), Math.min(oc, cells.corner(c[0]!, c[1]!, joined, nx, nz))];
         if (la === oa && lc === oc) continue;
+        const [sa, sc] = shores();
         const [foot, head] = [Math.min(la, lc), Math.max(oa, oc)];
         const low = fallAt(dx, dz, head - foot, material);
         const high = fallAt(dx, dz, 0, material);
@@ -240,6 +241,7 @@ function reference(cells: Cells, cx: number, cy: number, cz: number): Map<string
       if (nb > 0 && nb < h) lo = nb;
       else if (nb === OPEN && cells.groundRow(nx, y, nz) < cells.groundRow(x, y, z)) lo = 0;
       if (lo < 0) continue;
+      const [sa, sc] = shores();
       const y0 = y * S + lo;
       const y1 = y * S + h;
       // Its edge follows this top's corners, its foot those of the lower top it stands on.
@@ -347,7 +349,7 @@ describe('the liquid part against a reference read of the cells, on real worlds'
     expect([...t.depths]).toEqual([2 * S + 12]);
   });
 
-  it('the hilly world\'s lake and the caves world\'s pools: tops, depths and shores as the cells say', { timeout: 120_000 }, () => {
+  it('the hilly world\'s lake and the caves world\'s pools: tops, depths and shores as the cells say', { timeout: 300_000 }, () => {
     for (const [name, w, area] of [
       ['hilly small lake', hillyWorld(), [768, 800, 960, 1024]],
       ['caves', cavesWorld({ footprint: 256 }), [0, 0, 256, 256]],

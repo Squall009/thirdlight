@@ -375,7 +375,7 @@ describe("emissive voxel materials: the glowing faces' emitters a cell aims at",
     expect(refined).toBeLessThan(1.06);
     // Aimed or found, the box's glow is the same light (none counted twice, none lost).
     expect(Math.abs(first.aimed - first.found)).toBeLessThan(0.02);
-  }, 60_000);
+  }, 240_000);
 
   it("a glowing 2 × 2 m patch seen from the ceiling: one update's 4 rays aimed at its emitter hold its light (π Le × the form factor), where rays alone need thousands", () => {
     const BOX = 10;

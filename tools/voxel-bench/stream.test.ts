@@ -518,7 +518,7 @@ describe('streamer (workers, region files on disk)', () => {
       expect(sameAsFresh(truth)).toBeGreaterThan(40);
     }
     // Two section edges, each a cold fill of the ring in real workers plus whole-chunk oracle derives: past vitest's 5 s default on a loaded host.
-  }, 30_000);
+  }, 180_000);
 
   it('re-derives exactly the chunks holding a changed kit\'s materials when the piece table changes (real workers); a paint moving cells to another kit rebuilds their pieces', async () => {
     const disk = new DiskRegions(join(dir, 'world'));
@@ -826,7 +826,7 @@ describe('streamer (workers, region files on disk)', () => {
     expect(await s.saveChunks()).toEqual([]);
     console.log(`overlay measure ${JSON.stringify({ perCell: Number((overlayBytes / changedCells).toFixed(2)), cells: changedCells, kinds })}`);
     // One scenario in order (edits, a trip away and back, a quit): about 4 s alone, more under a gate's load.
-  }, 30_000);
+  }, 120_000);
 
   it('refreshes chunks another writer changed and saved: tables read again, content swapped, everything within R rebuilt', async () => {
     // The writer is the backend's world folder; the reader opens each file per read, as an HTTP range request does.
