@@ -20,8 +20,10 @@ import * as THREE from 'three/webgpu';
 import { PROBE_ARTIFACT_ROW_PROBES, PROBE_ATLAS_PADDING, PROBE_GPU_TEXELS, PROBE_SH_TEXELS, PROBE_TEXELS, probeArtifactSize, type ProbeGridRecord } from '@thirdlight/project-model';
 
 import { PROBE_BRICK_SIDE } from './probe-bricks';
+import { packedProbeDepth, packedProbeHalves } from './probe-pack-size';
 import { probeWeight } from './probe-weights';
 
+export { packedProbeDepth } from './probe-pack-size';
 export { PROBE_WEIGHT_FILLED, PROBE_WEIGHT_MOVED, PROBE_WEIGHT_VALID, probeWeight } from './probe-weights';
 
 /**
@@ -49,13 +51,8 @@ if (PACKED.length !== PROBE_GPU_TEXELS) throw new Error(`probe texels packed: ${
 /** Bytes of a packed texel (RGBA half floats). */
 export const PROBE_TEXEL_BYTES = 8;
 
-/** A tile's depth in the packed texture (texels along z). */
-export function packedProbeDepth(resolution: readonly number[]): number {
-  return PROBE_GPU_TEXELS * (resolution[2]! + 2 * PROBE_ATLAS_PADDING);
-}
-
 /** Half floats of a packed brick (`probe-bricks.ts`). */
-export const PROBE_BRICK_HALVES = PROBE_BRICK_SIDE * PROBE_BRICK_SIDE * 4 * packedProbeDepth([PROBE_BRICK_SIDE, PROBE_BRICK_SIDE, PROBE_BRICK_SIDE]);
+export const PROBE_BRICK_HALVES = packedProbeHalves([PROBE_BRICK_SIDE, PROBE_BRICK_SIDE, PROBE_BRICK_SIDE]);
 
 export interface PackedProbeTile {
   /** RGBA half floats, nx × ny × depth (x fastest). */
@@ -88,9 +85,7 @@ export function packProbeTile(grid: Pick<ProbeGridRecord, 'resolution'>, samples
 
 /** A tile's GPU layout, all zero (`writePackedProbe` fills it a probe at a time). */
 export function emptyPackedProbeTile(resolution: readonly number[]): PackedProbeTile {
-  const [nx, ny, nz] = resolution as [number, number, number];
-  const depth = PROBE_GPU_TEXELS * (nz + 2 * PROBE_ATLAS_PADDING);
-  return { data: new Uint16Array(nx * ny * 4 * depth), nx, ny, depth };
+  return { data: new Uint16Array(packedProbeHalves(resolution)), nx: resolution[0]!, ny: resolution[1]!, depth: packedProbeDepth(resolution) };
 }
 
 /**

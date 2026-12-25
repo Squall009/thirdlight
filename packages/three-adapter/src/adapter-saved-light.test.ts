@@ -3,19 +3,24 @@
  * by and in the texture they have bound. Each prop's light is a number of its own, saved by a bake in real files.
  */
 import * as THREE from 'three/webgpu';
-import { buildDistanceBrickSet, encodeDistanceBricks } from '@thirdlight/project-model';
+import { buildDistanceBrickSet, DEFAULT_PROBE_SPACING, encodeDistanceBricks } from '@thirdlight/project-model';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdapterSurfaceLight } from './adapter-surface-light';
 import { computeTestDevice, settled } from './compute-device-fixture';
+import { brickSide, PROBE_BRICK_SIDE } from './probe-bricks';
+import { PROBE_BRICK_HALVES } from './probe-pack';
 import { unchangedDraw } from './reading-draw-fixture';
 import { cpuRenderer, type CpuRenderer } from './region-renderer-fixture';
+import { runSavedLightWorker } from './saved-light-worker';
 import { SURFACE_PAGE_HALVES } from './saved-pages';
 import { encodeSavedSurface, savedSurfaceFiles, type SavedSurfaceLight } from './surface-bake-file';
 import { SURFACE_TEXEL_BYTES } from './surface-cache-atlas';
 import { SurfaceCacheHost } from './surface-cache-host';
 import { SURFACE_READ, lookupSurfaceCpu } from './surface-cache-lookup';
 import { SURFACE_READ_LIVE_KEY, SURFACE_READ_TEXTURES, SURFACE_READ_VARIANT, type SurfaceCacheTextures } from './surface-cache-read';
+import type { MeshWorkerFactory } from './worker-port';
+import { workerPair } from './worker-pair-fixture';
 
 /** A model file of a metre-wide box standing on the origin. */
 function crateFile(): Uint8Array {
@@ -56,6 +61,15 @@ async function bakeOf(name: string, more = 0, beside = 0): Promise<Uint8Array[]>
   return savedSurfaceFiles(encodeSavedSurface(saved));
 }
 
+/** The files of a bake without crates: one brick of bounce points, their red light `half` (every fourth number is a weight, one). */
+const PROBES = 'live:b0:0,0,0';
+function probesOf(half: number): Promise<Uint8Array[]> {
+  const side = brickSide(DEFAULT_PROBE_SPACING, 0);
+  const n = PROBE_BRICK_SIDE;
+  const brick = { key: PROBES, min: [0, 0, 0], max: [side, side, side], resolution: [n, n, n], brick: true, validity: new Float32Array(n ** 3).fill(1), data: Uint16Array.from({ length: PROBE_BRICK_HALVES }, (_, i) => (i % 4 === 3 ? 0x3c00 : half)) } as const;
+  return savedSurfaceFiles(encodeSavedSurface({ level: 0, pages: 0, texels: new Uint16Array(0), tiles: [], probes: [brick] }));
+}
+
 const files = new Map<string, Uint8Array[]>();
 let now = 0;
 /** How far the clock goes each time it is looked at (ms). */
@@ -67,13 +81,17 @@ beforeEach(async () => {
   if (!files.has('x')) files.set('x', await bakeOf('a', 700));
   // One whose file names a page past its last.
   if (!files.has('w')) files.set('w', await bakeOf('a', 700, 1));
+  // Two with bounce points at one place: 2 and 3 as half floats.
+  if (!files.has('p')) files.set('p', await probesOf(0x4000));
+  if (!files.has('q')) files.set('q', await probesOf(0x4200));
   now = 0;
   tick = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => (now += tick));
 });
 afterEach(() => void vi.restoreAllMocks());
 
-function page() {
+/** `worker` starts what reads the files (absent: the page does). */
+function page(worker?: MeshWorkerFactory) {
   let shown: readonly string[] = [];
   let reads = 0;
   const host = new SurfaceCacheHost({ models: () => modelsOf(shown), bricks: () => Promise.resolve(CRATE), modelAlive: (id) => shown.includes(id[0]!) }, 16 * 1024 * 1024);
@@ -83,7 +101,7 @@ function page() {
     return files.get(id[0]!)![Number(id.slice(1))]!;
   };
   const bakes = Object.fromEntries([...files].map(([name, of]) => [name, { surface: { files: of.map((_, i) => `${name}${i}`), createdAt: 'then' } }]));
-  const light = new AdapterSurfaceLight(host, scene, new Map(), { worldMatrixOf: () => false } as never, null, { bakes, loadBytes });
+  const light = new AdapterSurfaceLight(host, scene, new Map(), { worldMatrixOf: () => false } as never, null, { bakes, loadBytes, worker });
   const p = {
     host,
     light,
@@ -165,6 +183,26 @@ describe('saved light where no light is made', () => {
     p.light.dispose();
   });
 
+  it('is read by a worker where there is one, ahead of its scene where that is being prepared, and is the same', async () => {
+    const pair = workerPair((endpoint) => runSavedLightWorker(endpoint, () => Promise.resolve()));
+    const p = page(() => pair.port);
+    p.show(['a']);
+    await p.drawOn();
+    expect(p.found('a')).toEqual(lightOf(ZONES['a']!));
+    const files = (): number => pair.sent.filter(({ message }) => (message as { t: string }).t === 'savedLightFile').length;
+    expect([p.reads(), files()]).toEqual([1, 1]);
+    const { ready, release } = p.light.expectScene('b');
+    await ready;
+    expect([p.reads(), files(), p.light.settled]).toEqual([2, 2, true]);
+    p.show(['a', 'b']);
+    release();
+    await p.drawOn();
+    expect([...p.found('a'), ...p.found('b')]).toEqual([...lightOf(ZONES['a']!), ...lightOf(ZONES['b']!)]);
+    expect([p.reads(), files(), pair.ended]).toEqual([2, 2, false]);
+    p.light.dispose();
+    expect(pair.ended).toBe(true);
+  });
+
   it('is never another scene\'s, though one\'s pages go where another\'s were', async () => {
     const p = page();
     p.show(['a', 'b']);
@@ -193,6 +231,21 @@ describe('saved light where no light is made', () => {
     p.show(['a']);
     await p.drawOn();
     expect(p.found('a')).toEqual(lightOf(ZONES['a']!));
+    p.light.dispose();
+  });
+
+  it('starts the live light with the later scene\'s of two that have bounce points at one place', async () => {
+    const p = page();
+    const given = vi.spyOn(p.host.seeding, 'set');
+    p.host.setRelightBudget(1.5);
+    const redWith = async (...zones: string[]): Promise<number> => {
+      p.show(zones);
+      for (let i = 0; i < 50 && given.mock.lastCall?.[0]?.parts.length !== zones.length; i += 1) await p.frame();
+      const light = new Float32Array(12);
+      expect(given.mock.lastCall![0]!.probes(PROBES)!.read(0, light, new Float32Array(6))).toEqual({ filled: false });
+      return light[0]!;
+    };
+    expect([await redWith('p', 'q'), await redWith('p'), await redWith('q', 'p')]).toEqual([3, 2, 2]);
     p.light.dispose();
   });
 

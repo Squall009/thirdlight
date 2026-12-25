@@ -39,7 +39,7 @@ import { SurfaceLookup, SURFACE_READ } from './surface-cache-lookup';
 import { COLOUR_TURNS, SURFACE_READ_ALL, SURFACE_READ_LIVE_KEY, SurfaceCacheTextures } from './surface-cache-read';
 import { savedLights, sunLight, type CacheLight } from './surface-changes';
 import { runSurfaceBake, type BakePart, type SurfaceBakeOptions, type SurfaceBakeOutcome } from './adapter-surface-bake';
-import { AdapterSavedLight, LOOKUP_MS, lookupKey, packLookup, type SavedLightDiagnostics } from './adapter-saved-light';
+import { AdapterSavedLight, LOOKUP_MS, lookupKey, packLookup, type SavedLightDiagnostics, type SavedLightFiles } from './adapter-saved-light';
 import type { SceneBakes } from './saved-bakes';
 import { WornTextures } from './worn-textures';
 import { REFLECTION_TRACER_KEY, type ReflectionTracer } from './post-reflections';
@@ -151,12 +151,12 @@ export class AdapterSurfaceLight {
   private gpuHidden = false;
   private readonly unregister: () => void;
 
-  constructor(private readonly host: SurfaceCacheHost, private readonly scene: THREE.Scene, docs: ReadonlyMap<string, EntityDoc>, graph: RenderGraph, probes: ProbeLightingHost | null = null, lighting: { bakes: SceneBakes | null; loadBytes?: ((assetId: string) => Promise<Uint8Array>) | undefined; changed?: () => void } = { bakes: null }) {
+  constructor(private readonly host: SurfaceCacheHost, private readonly scene: THREE.Scene, docs: ReadonlyMap<string, EntityDoc>, graph: RenderGraph, probes: ProbeLightingHost | null = null, lighting: SavedLightFiles & { readonly bakes: SceneBakes | null; readonly changed?: () => void } = { bakes: null }) {
     this.lights = new SurfaceLights(docs, graph);
     host.probesReplaced = () => scene.children.some((o) => readVolumeLight(o));
     this.liveProbes = probes === null ? null : new AdapterLiveProbes(host, probes, scene);
     this.changed = lighting.changed ?? (() => undefined);
-    this.saved = new AdapterSavedLight(host, scene, probes, this.worn, lighting.loadBytes, this.changed);
+    this.saved = new AdapterSavedLight(host, scene, probes, this.worn, lighting, this.changed);
     this.saved.setBakes(lighting.bakes);
     const q = new URLSearchParams(pageSearch());
     this.viewOn = q.get('surfaceCacheView') === '1';
@@ -182,6 +182,11 @@ export class AdapterSurfaceLight {
   /** The realized scenes (their saved lighting is drawn). */
   followScenes(sceneIds: readonly string[]): void {
     this.saved.follow(sceneIds);
+  }
+
+  /** A scene is being prepared: its saved lighting is read, and kept until `release`. */
+  expectScene(sceneId: string): { readonly ready: Promise<void>; release(): void } {
+    return this.saved.expect(sceneId);
   }
 
   /**

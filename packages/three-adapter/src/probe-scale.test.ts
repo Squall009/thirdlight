@@ -9,7 +9,8 @@ import { placeProbeGrids, type ProbeGridRecord } from '@thirdlight/project-model
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
-import { encodePng16, packProbeTexels } from './probe-artifact';
+import { encodePng16 } from './png16';
+import { packProbeTexels } from './probe-artifact';
 import { ProbeTileStore, type ProbeTileForGpu, type ProbeUploadRenderer } from './probe-atlas';
 import { createProbeLightingHost } from './probe-grids';
 import { buildProbeIndex, PROBE_INDEX_MAX_CELLS, probeRowAt, type ProbeIndexTile } from './probe-index';

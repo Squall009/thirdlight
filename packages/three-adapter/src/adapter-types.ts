@@ -47,9 +47,9 @@ export type SceneRuntime = Pick<Runtime, 'getInterpolatedState'> & Partial<Pick<
 export interface SceneAdapterOptions {
   runtime: SceneRuntime;
   /**
-   * The block mesh worker's script (`block-mesh-worker.ts` bundled): block
-   * chunks are meshed off the frame. Absent (or it fails to load): they mesh
-   * on the page.
+   * The view's worker script (`mesh-worker-script.ts` bundled): ground cover,
+   * scatter sets and clipped decals are made and saved lighting is read off
+   * the frame. Absent (or it fails to load): on the page.
    */
   meshWorkerUrl?: string;
   /**
@@ -613,9 +613,10 @@ export interface SceneAdapter {
   cameraEye?(): readonly number[] | null;
   /**
    * Prepare a scene before it loads — its model files read
-   * and parsed, instance buffers decoded and the textures `textures` names
-   * decoded — and keep them until the scene is realized (or `release`), so
-   * the frame that attaches it draws it whole. `ready` never rejects.
+   * and parsed, instance buffers decoded, the textures `textures` names
+   * decoded and its saved lighting read — and keep them until the scene is
+   * realized (or `release`), so the frame that attaches it draws it whole.
+   * `ready` never rejects.
    */
   prepareScene?(sceneId: string, entities: readonly { readonly id: string; readonly components: unknown }[], textures?: readonly string[]): { readonly ready: Promise<void>; release(): void };
   /**

@@ -71,4 +71,21 @@ describe("the bricks of the followed scenes' bakes", () => {
     expect(s.others.map((t) => [t.key, t.packed.nx, t.packed.ny, t.packed.depth * t.packed.nx * t.packed.ny * 4])).toEqual([['saved:a:live:room', 5, 3, room.data.length], ['saved:a:live:b0:4,0,0', 4, 4, PROBE_BRICK_HALVES]]);
     expect(s.count).toBe(3);
   });
+
+  it('are another list with every scene that comes or goes, though none of its bricks is another', () => {
+    const s = new SavedBricks();
+    const a = scene(brick(0, 1));
+    const { key, ...room } = brick(9, 4);
+    const b = scene({ ...room, key: `${key} of a room`, brick: false });
+    s.set([['a', a]]);
+    expect(told(s)).toEqual(['b0:0,0,0']);
+    const before = s.bricks;
+    // What draws them looks at the other tiles only when it takes a list over.
+    s.set([['a', a], ['b', b]]);
+    expect(s.bricks).not.toBe(before);
+    expect([s.bricks.length, s.others.length, told(s)]).toEqual([1, 1, []]);
+    s.set([['a', a], ['b', scene()]]);
+    expect(s.bricks).not.toBe(before);
+    expect([s.bricks.length, s.others.length, told(s)]).toEqual([1, 0, []]);
+  });
 });

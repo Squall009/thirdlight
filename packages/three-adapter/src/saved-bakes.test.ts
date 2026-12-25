@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { settled } from './compute-device-fixture';
 import { SavedBakes, type SceneBakes } from './saved-bakes';
 import { SURFACE_PAGE_HALVES } from './saved-pages';
-import { SURFACE_BAKE_FILE_WIDTH, encodeSavedSurface, savedSurfaceFiles } from './surface-bake-file';
+import { RING_HALVES, SURFACE_BAKE_FILE_WIDTH, encodeSavedSurface, savedSurfaceFiles, savedSurfaceFromFiles, type SavedSurfaceLight } from './surface-bake-file';
 
-/** A bake of one page, every texel `value`, in its files. */
-const filesOf = (value: number): Promise<Uint8Array[]> =>
-  savedSurfaceFiles(encodeSavedSurface({ level: 0, pages: 1, texels: new Uint16Array(SURFACE_PAGE_HALVES).fill(value), tiles: [], probes: [] }));
+/** A bake of one page, every texel `value`, in its files (`more`: what else it holds). */
+const filesOf = (value: number, more: Partial<SavedSurfaceLight> = {}): Promise<Uint8Array[]> =>
+  savedSurfaceFiles(encodeSavedSurface({ level: 0, pages: 1, texels: new Uint16Array(SURFACE_PAGE_HALVES).fill(value), tiles: [], probes: [], ...more }));
 
 /** The bytes of such a bake: its page and its header's row. */
 const BAKE_BYTES = SURFACE_PAGE_HALVES * 2 + SURFACE_BAKE_FILE_WIDTH * 8;
@@ -17,20 +17,26 @@ const BAKE_BYTES = SURFACE_PAGE_HALVES * 2 + SURFACE_BAKE_FILE_WIDTH * 8;
 async function scenes(names: string, kept?: number) {
   const disk = new Map(await Promise.all([...names].map(async (n, i) => [n, await filesOf(i + 1)] as const)));
   const asked: string[] = [];
+  /** Scenes whose files take until these are done. */
+  const slow = new Map<string, Promise<void>>();
   let told = 0;
   const bakes: Record<string, { surface: { files: string[]; createdAt: string } }> = {};
   for (const [n, files] of disk) bakes[n] = { surface: { files: files.map((_, i) => `${n}${i}`), createdAt: 'then' } };
-  const loadBytes = (id: string): Promise<Uint8Array> => {
+  const loadBytes = async (id: string): Promise<Uint8Array> => {
     asked.push(id);
+    await slow.get(id[0]!);
     const file = disk.get(id[0]!)?.[Number(id.slice(1))];
-    return file === undefined ? Promise.reject(new Error(`no file ${id}`)) : Promise.resolve(file);
+    if (file === undefined) throw new Error(`no file ${id}`);
+    return file;
   };
-  const saved = new SavedBakes(loadBytes, () => (told += 1), kept === undefined ? undefined : kept * BAKE_BYTES);
+  const readBake = async (files: readonly string[]) => savedSurfaceFromFiles(await Promise.all(files.map(loadBytes)));
+  const saved = new SavedBakes(readBake, () => (told += 1), kept === undefined ? undefined : kept * BAKE_BYTES);
   saved.setBakes(bakes);
   return {
     saved,
     bakes,
     disk,
+    slow,
     asked,
     told: () => told,
     /** Follow these scenes and wait until their bakes are read. */
@@ -108,6 +114,82 @@ describe('the scenes\' bakes', () => {
     none.follow(['a']);
     expect(none.read()).toMatchObject({ ready: [], error: expect.stringMatching(/reads no/) as string });
     expect(none.loading).toBe(false);
+  });
+
+  it('count as all their files hold, not their pages alone', async () => {
+    const s = await scenes('ab', 1);
+    s.disk.set('a', await filesOf(1, { rings: [{ terrain: 'hills', first: 0, centres: [[0, 0]], texels: new Uint16Array(RING_HALVES) }] }));
+    for (const id of 'aba') await s.read(id);
+    expect(s.asked).toEqual(['a0', 'b0', 'a0']);
+  });
+
+  it('are not asked for again where their scene is left and entered again while they are being read', async () => {
+    const s = await scenes('ab', 0);
+    let come = (): void => undefined;
+    s.slow.set('a', new Promise((done) => (come = done)));
+    s.saved.follow(['a']);
+    s.saved.read();
+    await s.read('b');
+    s.saved.follow([]);
+    s.saved.follow(['a']);
+    expect([s.saved.read().ready, s.saved.loading]).toEqual([[], true]);
+    come();
+    for (let i = 0; i < 200 && s.saved.loading; i += 1) await settled();
+    expect(s.saved.read().ready.map(([id]) => id)).toEqual(['a']);
+    expect(s.asked).toEqual(['a0', 'b0']);
+  });
+
+  it('of scenes that are being prepared are read ahead, change nothing until those come, and are there then', async () => {
+    // Nothing is kept of scenes left.
+    const s = await scenes('ab', 0);
+    await s.read('a');
+    const [now, told] = [s.saved.read(), s.told()];
+    const ahead = s.saved.prepare('b');
+    expect(s.saved.loading).toBe(false);
+    await ahead.ready;
+    expect([s.saved.news, s.told()]).toEqual([false, told]);
+    expect(s.saved.read()).toBe(now);
+    // The scenes that are followed change meanwhile.
+    s.saved.follow([]);
+    s.saved.follow(['b']);
+    ahead.release();
+    expect(s.saved.loading).toBe(false);
+    expect(s.saved.read().ready.map(([, bake]) => bake.texels[0])).toEqual([2]);
+    expect(s.asked).toEqual(['a0', 'b0']);
+    // One that is let go before its scene came goes with the next change.
+    expect(await s.read('a')).toEqual([1]);
+    const unused = s.saved.prepare('b');
+    await unused.ready;
+    unused.release();
+    s.saved.follow(['a']);
+    expect(await s.read('a', 'b')).toEqual([1, 2]);
+    expect(s.asked).toEqual(['a0', 'b0', 'a0', 'b0', 'b0']);
+  });
+
+  it('are read once where a scene is prepared and followed at the same time, and never hold a preparation up for good', async () => {
+    const s = await scenes('abc');
+    s.disk.delete('c');
+    // Followed first, prepared first.
+    s.saved.follow(['a']);
+    s.saved.read();
+    await s.saved.prepare('a').ready;
+    expect(s.saved.read().ready.map(([id]) => id)).toEqual(['a']);
+    const b = s.saved.prepare('b');
+    s.saved.follow(['a', 'b']);
+    expect([s.saved.loading, s.saved.read().ready.length]).toEqual([true, 1]);
+    const told = s.told();
+    await b.ready;
+    expect([s.saved.loading, s.saved.news, s.told() - told, s.saved.read().ready.length]).toEqual([false, true, 1, 2]);
+    expect(s.asked).toEqual(['a0', 'b0']);
+    // One without a file says why once its scene is followed; one without a bake, and a page that reads none.
+    await s.saved.prepare('c').ready;
+    s.saved.follow(['c']);
+    expect(s.saved.read().error).toMatch(/no file c0/);
+    expect(s.asked).toEqual(['a0', 'b0', 'c0']);
+    await s.saved.prepare('none').ready;
+    const reads = new SavedBakes(undefined, () => undefined);
+    reads.setBakes(s.bakes);
+    await reads.prepare('a').ready;
   });
 
   it('made again are read again', async () => {

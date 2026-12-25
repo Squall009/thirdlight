@@ -25,12 +25,13 @@ lists made anew at each change (D1921), light read where it lay before (D1922), 
 mix of two (D1923), bounce points left dark (D1924) and every surface's colour written in one frame (D1925). So is what
 the shading reads the bounce points from, made and sent in one frame after each placement in scenes without a block
 world (D1927), and a wall a bake saved between two bounce points, at times not sent (D1931). In zones with baked light:
-all of it copied and sent again at low whenever a zone came or went (D1928), and lamps lit live going out for some
-frames at medium and high (D1934). Faults that came with the fix of cause 1 and are gone: props that had just joined
-vanished for a frame (D1926), or for some where two waited for one program (D1932); at low the first zone's props lost
-their baked light when another zone came or went (D1933); frames refused where the live light's textures are made anew
-(D1935). Left open: a sky picture's colours step at both ends of a fade in a look without effects (D1917); a zone's
-saved light is written tile by tile at medium and high (D1929); three smaller single steps (D1930).
+all of it copied and sent again at low whenever a zone came or went (D1928), lamps lit live going out for some frames
+at medium and high (D1934), and a zone's bake read on the page (D1936). Faults that came with the fix of cause 1 and
+are gone: props that had just joined vanished for a frame (D1926), or for some where two waited for one program
+(D1932); at low the first zone's props lost their baked light when another zone came or went (D1933); frames refused
+where the live light's textures are made anew (D1935). Left open: a sky picture's colours step at both ends of a fade
+in a look without effects (D1917); a zone's saved light is written tile by tile at medium and high (D1929); three
+smaller single steps (D1930).
 
 ## To measure on hardware
 
@@ -65,6 +66,9 @@ saved light is written tile by tile at medium and high (D1929); three smaller si
   leave, switch the sun from dim to bright. Page time a frame (`lighting`), GPU `lighting` and `near`, late frames,
   how long new props stand without their light (a second is what the change allows), and whether the sun's change is
   seen as one. In a scene without a block world also the frame in which its bounce points are placed again.
+- **Zones with baked light** (all tiers; D1928, D1933 to D1936): walk from one baked zone into the next and back, with
+  lamps lit live in both. The longest gap between two frames, page time (`lighting`), how long after its objects a
+  zone's light stands, and whether anything in either zone goes dark or bright meanwhile.
 - **9, steps of the render scale** (all tiers): `?slowFrames=5`, then on, in a view with many objects, water and
   far terrain. The frame at a step against its neighbours (page and GPU), GPU memory (it holds the largest scale's
   textures throughout), and whether a step is seen.
