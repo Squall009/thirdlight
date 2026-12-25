@@ -1189,14 +1189,14 @@ function pageModelLoader(o: GamePageOptions): { readonly files: ModelFileReader;
 }
 
 /** The player's notice over this page's game (`host`: none until it is made). */
-function pageNotice(o: GamePageOptions, host: { readonly current: GameHost | null }, releases: (() => void)[]): RunNotice {
+function pageNotice(o: GamePageOptions, host: { readonly current: GameHost | null }, voxels: Pick<VoxelWorldDraws, 'whole'> | undefined, releases: (() => void)[]): RunNotice {
   const failure = (): string | null => {
     if (host.current?.playState?.() !== 'failed') return null;
     const r = host.current.observe();
     const e = r.ok ? r.observation.error : undefined;
     return e !== undefined ? `${e.code}: ${e.message}` : '';
   };
-  const notice = createRunNotice({ dom: document as unknown as HostDom, container: o.container, failure, ...(o.restart !== undefined ? { restart: o.restart } : {}) });
+  const notice = createRunNotice({ dom: document as unknown as HostDom, container: o.container, failure, ...(voxels !== undefined ? { whole: () => voxels.whole() } : {}), ...(o.restart !== undefined ? { restart: o.restart } : {}) });
   releases.push(() => notice.dispose());
   return notice;
 }
@@ -1387,7 +1387,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     const relayEdges = new RelayUiEdges();
     const relayActs: RelayPageAct[] = [];
     const hostRef: { current: GameHost | null } = { current: null };
-    const notice = pageNotice(o, hostRef, releases);
+    const notice = pageNotice(o, hostRef, voxels?.draws, releases);
     const accessRef: { current: SimAccess | null } = { current: null };
     const input: GameHostConfig['input'] = relay === null ? browserInput : relayedInput(relay, browserInput, { acts: relayActs, edges: relayEdges, host: hostRef, access: accessRef, problem: o.onProblem, configured: (c) => (inputConfigNow = c) });
     // The project's sound voice count (absent: 8).
@@ -1503,7 +1503,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       projectAudio: () => audioFiles.projectAudio(),
       // How audio sources are heard (the audio_spatial setting; unset: by the side-view distance when the game starts on a scene's plane, else panned).
       audioSpatial: audioSpatialOf(settings, startPlaneOf(manifest.scenes)),
-      ...(o.debugConsole ? { debugConsole: true } : {}), focusGame: () => o.canvas.focus(),
+      ...(o.debugConsole ? { debugConsole: true } : {}), focusGame: () => o.canvas.focus(), onPictureFailed: (reason) => notice.failed(reason),
       ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}),
       ...(startVariables !== undefined ? { variables: startVariables } : {}),
       ...(o.start?.options !== undefined ? { start: o.start.options } : {}),

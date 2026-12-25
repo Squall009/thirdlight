@@ -40,7 +40,8 @@ reason), in `tl_game_observe` (`renderer`) and on every render canvas
 (`data-tl-renderer`, `data-tl-renderer-state`, `data-tl-renderer-reason`).
 
 If the GPU device is lost (a driver reset, the browser's graphics process
-ending) the renderer is rebuilt on a new one and draws the scene as before:
+ending, the browser taking the device away) the renderer is rebuilt on a new
+one and draws the scene as before:
 the voxel worlds' draws are sent to it again, and what was drawn on the lost
 device alone (shadow maps, reflections, far pictures of models) is drawn
 anew. While the browser has no device to give, it is asked again for 160 s:

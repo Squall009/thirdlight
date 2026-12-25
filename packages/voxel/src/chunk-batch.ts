@@ -205,7 +205,7 @@ export interface ChunkDrawBatch {
   readonly walkFeed?: number;
   /** Chunk columns' sky heights changed or gone (sky-columns.ts), for lighting on the page. */
   readonly sky?: readonly SkyColumnWire[];
-  /** Where the near field draws changed (with a far field only). */
+  /** Where the near field draws changed (with the last of its draws, where they come in more than one batch). */
   readonly nearCover?: NearCoverWire;
   /** The rooms the page's focus points stand in, when they changed ({@link ChunkDrawBatcher.setFocus}). */
   readonly rooms?: FocusRoomsWire;

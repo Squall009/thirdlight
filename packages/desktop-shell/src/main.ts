@@ -7,13 +7,13 @@ import { readFileSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { app, BrowserWindow, contentTracing, dialog, Menu, protocol, session } from 'electron';
-import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_HOST, GAME_SCHEME, GAME_SCHEME_PRIVILEGES, gameUrlFor, PAGE_GONE_MESSAGE, pageGoneAction, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
+import { allowNavigation, allowPermission, DENIED_URL_PATTERNS, denyRequest, GAME_HOST, GAME_SCHEME, GAME_SCHEME_PRIVILEGES, gameUrlFor, graphicsGoneAction, PAGE_GONE_MESSAGE, pageGoneAction, shellKeyAction, WINDOW_OPEN_ANSWER } from './policy';
 import { installCaptureSaves } from './captures';
 import { startCpuProfiles, type CpuProfiles } from './cpu-profile';
 import { traceOnce } from './trace';
 import { nodeServeFs, serveRequest } from './serve';
 import { parseShellConfig, shellUserDataDir, type ShellConfig } from './shell-config';
-import { planSwitches } from './switches';
+import { FLAG_GPU_FALLBACK, planSwitches } from './switches';
 
 function readText(path: string): string {
   try {
@@ -44,6 +44,15 @@ function start(cfg: ShellConfig): void {
   // After two crashes of the graphics process Chromium refuses a page 3D graphics for minutes, to keep one bad site from
   // the others. The game is the only page here, and it starts its graphics again by itself.
   app.disableDomainBlockingFor3DAPIs();
+  let graphicsGone = 0;
+  app.on('child-process-gone', (_e, { type, reason, exitCode }) => {
+    if (type !== 'GPU' || reason === 'clean-exit') return;
+    const action = graphicsGoneAction(++graphicsGone, performance.now(), plan.gpuFallback);
+    log(`the graphics process is gone (${reason}, exit code ${exitCode}): ${action}`);
+    if (action === 'none') return;
+    app.relaunch({ args: [...process.argv.slice(1), `--${FLAG_GPU_FALLBACK}`] });
+    app.exit(0);
+  });
   protocol.registerSchemesAsPrivileged([{ scheme: GAME_SCHEME, privileges: { ...GAME_SCHEME_PRIVILEGES } }]);
 
   if (!app.requestSingleInstanceLock()) {

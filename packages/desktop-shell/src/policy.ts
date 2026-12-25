@@ -82,6 +82,20 @@ export function pageGoneAction(reason: string, sinceRestart: number | null): 'no
 /** What the player is told before the shell quits over a page that will not stay up. */
 export const PAGE_GONE_MESSAGE = 'The game stopped twice in a row and could not go on. Please start it again.';
 
+/** Graphics processes that end this soon after the start (ms), {@link GRAPHICS_STARTS_MAX} of them: the graphics mode does not work on this machine. */
+export const GRAPHICS_START_MS = 60_000;
+export const GRAPHICS_STARTS_MAX = 3;
+
+/**
+ * What the shell does when the graphics process is gone (`gone`: the how manieth, `sinceStart` ms after the start).
+ * Chromium starts another and the game draws again on it, in the same graphics mode (switches.ts). A mode that never
+ * came up would go on dying behind a black window: there the program starts again and leaves Chromium its lesser modes
+ * (`fallback`: it was started so).
+ */
+export function graphicsGoneAction(gone: number, sinceStart: number, fallback: boolean): 'none' | 'fallback' {
+  return !fallback && gone >= GRAPHICS_STARTS_MAX && sinceStart <= GRAPHICS_START_MS ? 'fallback' : 'none';
+}
+
 /** A key the shell acts on before the page sees it, or null (the page gets it; Esc always does). */
 export function shellKeyAction(input: { type: string; key: string; alt: boolean; control: boolean; meta: boolean; shift: boolean }, debug: boolean): 'toggle-fullscreen' | 'devtools' | null {
   if (input.type !== 'keyDown') return null;

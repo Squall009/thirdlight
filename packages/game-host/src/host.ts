@@ -198,6 +198,13 @@ function pacingSources(pacing: () => FramePacingStats | null): { frameRateCap: (
   return { frameRateCap: of(pacedFrameRateCap), pacedMs: of(pacedIntervalMs) };
 }
 
+/** The frame's picture (a hidden page's frames draw nothing); one that could not be drawn is told to the page. */
+function drawPicture(adapter: HostRenderAdapter | null, failed: GameHostConfig['onPictureFailed']): void {
+  if (adapter === null || globalThis.document?.hidden === true) return;
+  const drawn = adapter.renderFrame();
+  if (!drawn.ok) failed?.((drawn.error as { message?: string } | null)?.message ?? String(drawn.error));
+}
+
 /**
  * The scene loading view, the adapter told whether the scenes are ready from it (no transition waiting, none
  * loading): it counts the programs frames build from then on (`programsAfterReady`).
@@ -951,7 +958,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     P.lap(HS.audio);
     hostAudio.frame(runtime);
     P.lap(HS.render);
-    if (globalThis.document?.hidden !== true) adapter?.renderFrame(); // a hidden page's frames draw nothing
+    drawPicture(adapter, config.onPictureFailed);
     P.lapEnd();
     hostStats.end();
     P.lap(HS.anchors);

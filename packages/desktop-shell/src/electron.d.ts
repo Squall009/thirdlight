@@ -40,6 +40,20 @@ declare module 'electron' {
     hasSwitch(the_switch: string): boolean;
   }
 
+  interface Details {
+    type: 'Utility' | 'Zygote' | 'Sandbox helper' | 'GPU' | 'Pepper Plugin' | 'Pepper Plugin Broker' | 'Unknown';
+    reason: 'clean-exit' | 'abnormal-exit' | 'killed' | 'crashed' | 'oom' | 'launch-failed' | 'integrity-failure' | 'memory-eviction';
+    exitCode: number;
+    systemErrorCode?: number;
+    serviceName?: string;
+    name?: string;
+  }
+
+  interface RelaunchOptions {
+    args?: string[];
+    execPath?: string;
+  }
+
   interface App {
     readonly commandLine: CommandLine;
     disableDomainBlockingFor3DAPIs(): void;
@@ -47,11 +61,13 @@ declare module 'electron' {
     getAppPath(): string;
     getPath(name: 'home' | 'appData' | 'userData' | 'sessionData' | 'temp' | 'exe'): string;
     quit(): void;
+    relaunch(options?: RelaunchOptions): void;
     requestSingleInstanceLock(additionalData?: Record<any, any>): boolean;
     setName(name: string): void;
     setPath(name: string, path: string): void;
     whenReady(): Promise<void>;
     on(event: 'before-quit', listener: (event: Event) => void): this;
+    on(event: 'child-process-gone', listener: (event: Event, details: Details) => void): this;
     on(event: 'second-instance', listener: (event: Event, argv: string[], workingDirectory: string, additionalData: unknown) => void): this;
     on(event: 'web-contents-created', listener: (event: Event, webContents: WebContents) => void): this;
     on(event: 'window-all-closed', listener: () => void): this;

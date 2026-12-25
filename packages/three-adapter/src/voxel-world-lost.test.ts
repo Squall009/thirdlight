@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { chunkGrid, type ChunkDrawBatch } from '@thirdlight/voxel';
+import { chunkGrid, type ChunkDrawBatch, type NearCoverWire } from '@thirdlight/voxel';
 import type { VoxelGridRenderer } from './voxel-grid-store';
 import { VoxelWorldDraws } from './voxel-world-draws';
 
@@ -63,6 +63,29 @@ describe('voxel worlds on a page whose graphics device is lost', () => {
     p.draws.anew(2);
     p.give('town');
     expect(p.roots()).toEqual(['voxel-world town']);
+    p.draws.dispose();
+  });
+
+  it('are whole once each is drawn with its near field complete: its cover comes with the last of it', () => {
+    const p = page();
+    const nearCover: NearCoverWire = { min: [0, 0, 0], size: [1, 1, 1], cells: new Uint8Array(1), levels: new Uint8Array(1) };
+    // Nothing was lost.
+    expect(p.draws.whole()).toBe(true);
+    p.give('town', { nearCover });
+    p.give('mine', { nearCover });
+    expect(p.draws.whole()).toBe(true);
+    p.draws.lost();
+    expect(p.draws.whole()).toBe(false);
+    // Lost again with nothing drawn yet: still those two.
+    p.draws.lost();
+    p.draws.restored();
+    p.draws.anew(2);
+    expect(p.draws.whole()).toBe(false);
+    p.give('town');
+    p.give('mine', { nearCover });
+    expect(p.draws.whole()).toBe(false);
+    p.give('town', { nearCover });
+    expect(p.draws.whole()).toBe(true);
     p.draws.dispose();
   });
 

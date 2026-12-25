@@ -329,8 +329,19 @@ export class AdapterFrame {
   /** The start's content is still on its way: the first present waits for it. */
   private readonly startHeld = (): boolean => !this.p.models.startIn || this.p.level.clipped?.holdsStart() === true || this.p.sprites?.holdsStart === true;
 
-  /** One frame; `force`: drawn even while a precompile runs (a capture needs this frame's picture). */
+  /**
+   * One frame; `force`: drawn even while a precompile runs (a capture needs this frame's picture). Whatever throws in
+   * it is its failed result: the last picture stays, and the page's own frame goes on.
+   */
   draw(force: boolean): FrameResult {
+    try {
+      return this.drawNow(force);
+    } catch (e) {
+      return this.failed(e);
+    }
+  }
+
+  private drawNow(force: boolean): FrameResult {
     const p = this.p;
     if (p.state.disposed) return { ok: false, error: adapterError('adapter_disposed', 'adapter is disposed') };
     const frameStart = performance.now();
@@ -376,8 +387,6 @@ export class AdapterFrame {
         p.environment.renderer?.setFocus(view?.focus ?? null);
         p.environment.beforeFrame(renderer, p.environmentFrame);
         p.environment.renderer?.setExposure(view?.exposure ?? null, view?.autoExposureLoaded === true);
-      } catch (e) {
-        return { ok: false, error: adapterError('render_failed', `render failed: ${String(e)}`) };
       } finally {
         P.end(FS.lights);
       }
@@ -773,8 +782,7 @@ export class AdapterFrame {
         p.gpuLoad.afterDraw(renderer as never, p.scene, camera, w, h);
       }
     } catch (e) {
-      this.reportThrown(e);
-      return { ok: false, error: adapterError('render_failed', `render failed: ${String(e)}`) };
+      return this.failed(e);
     }
     this.drawn = true;
     this.frames += 1;
@@ -802,11 +810,13 @@ export class AdapterFrame {
   }
 
   /** A frame that throws leaves the picture black or old, and a page may show nothing of the result: each kind once in the console, with where it came from. */
-  private reportThrown(e: unknown): void {
+  private failed(e: unknown): FrameResult {
     const text = String(e);
-    if (this.thrown.has(text) || this.thrown.size >= THROWN_KEPT) return;
-    this.thrown.add(text);
-    console.error(`[thirdlight] a frame could not be drawn: ${text}`, e);
+    if (!this.thrown.has(text) && this.thrown.size < THROWN_KEPT) {
+      this.thrown.add(text);
+      console.error(`[thirdlight] a frame could not be drawn: ${text}`, e);
+    }
+    return { ok: false, error: adapterError('render_failed', `render failed: ${text}`) };
   }
 
   /** The MSAA samples and this frame's draw calls on the canvas (the export's only diagnostics surface). */

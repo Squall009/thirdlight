@@ -5,7 +5,7 @@
 import { StorageBufferAttribute, WebGPURenderer } from 'three/webgpu';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { releaseStorage } from './dispose';
+import { installAttributeRelease, releaseStorage } from './dispose';
 import { growStorageByCopy, sendStorage } from './storage-growth';
 
 const STORAGE = 3;
@@ -124,6 +124,7 @@ describe('a storage buffer that grows by a copy on the GPU', () => {
   });
 
   it('frees the buffers beside one a lost device never made', () => {
+    expect(installAttributeRelease(renderer)).toBe(true);
     const [first, never, last] = [pool([1]), pool([2]), pool([3])];
     attributes.update(first, STORAGE);
     attributes.update(last, STORAGE);

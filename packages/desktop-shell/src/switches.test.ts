@@ -1,15 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_URL, gameUrlFor } from './policy';
-import { defaultSwitches, parseFlags, planSwitches } from './switches';
+import { defaultSwitches, KEEP_GRAPHICS_MODE, parseFlags, planSwitches } from './switches';
 
 const none = (): boolean => false;
 const line = (s: { name: string; value?: string }): string => (s.value === undefined ? `--${s.name}` : `--${s.name}=${s.value}`);
+const keep = `--${KEEP_GRAPHICS_MODE}`;
 
 describe('switches: the Chromium switches a desktop build starts with', () => {
-  it('lists none for Windows and the GPU defaults for Linux', () => {
-    expect(planSwitches('win32', '', none).append).toEqual([]);
-    expect(planSwitches('linux', '', none).append.map(line)).toEqual(['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-features=Vulkan', '--ozone-platform=x11']);
+  it('lists none for Windows and the GPU defaults for Linux; both stay in their graphics mode', () => {
+    expect(planSwitches('win32', '', none).append.map(line)).toEqual([keep]);
+    expect(planSwitches('linux', '', none).append.map(line)).toEqual(['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-features=Vulkan', '--ozone-platform=x11', keep]);
     expect(defaultSwitches('linux').some((s) => s.name === 'use-angle')).toBe(false);
+  });
+
+  it('--tl-gpu-fallback leaves Chromium its lesser graphics modes, the platform keeps its defaults', () => {
+    const plan = planSwitches('linux', '', (n) => n === 'tl-gpu-fallback');
+    expect(plan.gpuFallback).toBe(true);
+    expect(plan.append).toEqual(defaultSwitches('linux'));
+    expect(plan.problems).toEqual([]);
+    expect(planSwitches('win32', '--tl-gpu-fallback\n', none)).toMatchObject({ gpuFallback: true, append: [], problems: [] });
+    expect(planSwitches('win32', '', none).gpuFallback).toBe(false);
   });
 
   it('merges every enable-features value into one switch and lets flags.txt override a default', () => {
@@ -19,23 +29,23 @@ describe('switches: the Chromium switches a desktop build starts with', () => {
     expect(lines.filter((l) => l.startsWith('--enable-features'))).toEqual(['--enable-features=Vulkan,WebGPUDeveloperFeatures']);
     expect(lines.filter((l) => l.startsWith('--ozone-platform'))).toEqual(['--ozone-platform=wayland']);
     expect(lines).toContain('--use-angle=vulkan');
-    expect(plan.append).toHaveLength(5);
+    expect(plan.append).toHaveLength(6);
     expect(plan.problems).toEqual(['flags.txt line 6: not a --switch[=value] line, ignored']);
-    expect(planSwitches('win32', '--enable-features=A\n--enable-features=B,A', none).append.map(line)).toEqual(['--enable-features=A,B']);
+    expect(planSwitches('win32', '--enable-features=A\n--enable-features=B,A', none).append.map(line)).toEqual([keep, '--enable-features=A,B']);
   });
 
   it('--tl-no-default-gpu-flags leaves no defaults; --tl-gpu-info is read, neither reaches Chromium', () => {
     const plan = planSwitches('linux', '--tl-no-default-gpu-flags\n--tl-gpu-info\n', none);
-    expect(plan.append).toEqual([]);
+    expect(plan.append.map(line)).toEqual([keep]);
     expect(plan.gpuInfo).toBe(true);
-    expect(planSwitches('linux', '--tl-no-default-gpu-flags\n--enable-features=Vulkan', none).append.map(line)).toEqual(['--enable-features=Vulkan']);
+    expect(planSwitches('linux', '--tl-no-default-gpu-flags\n--enable-features=Vulkan', none).append.map(line)).toEqual([keep, '--enable-features=Vulkan']);
     expect(planSwitches('linux', '', (n) => n === 'tl-gpu-info').gpuInfo).toBe(true);
     expect(planSwitches('linux', '--tl-typo', none).problems).toHaveLength(1);
   });
 
   it('skips a switch the command line already sets', () => {
     const plan = planSwitches('linux', '--ozone-platform=x11', (n) => n === 'ozone-platform' || n === 'enable-features');
-    expect(plan.append.map((s) => s.name)).toEqual(['enable-unsafe-webgpu', 'ignore-gpu-blocklist']);
+    expect(plan.append.map((s) => s.name)).toEqual(['enable-unsafe-webgpu', 'ignore-gpu-blocklist', KEEP_GRAPHICS_MODE]);
     expect(plan.problems).toHaveLength(3);
   });
 

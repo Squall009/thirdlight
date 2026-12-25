@@ -111,6 +111,11 @@ first. The on-screen keyboard is Steam's.
   saves. When it dies again within a minute the program says so in a message
   and quits. A graphics process that ends takes only the picture, which comes
   back: [when the game cannot go on](../features/play-tools.md#when-the-game-cannot-go-on).
+  Chromium would go on in a lesser graphics mode after three such crashes
+  within minutes, where WebGPU may show nothing; the program keeps it from
+  that. Only when the graphics process ends three times within the first
+  minute (a mode that does not work on this machine) does the program start
+  again, once, and leave the mode to Chromium (`--tl-gpu-fallback`).
 - **Saves** live in a folder per game, the same for every revision of it:
   `%APPDATA%\Thirdlight\<project id>` on Windows and
   `~/.config/Thirdlight/<project id>` on Linux and the Deck. Deleting it
@@ -144,6 +149,9 @@ These switches belong to the game itself:
   the game: it says why WebGPU does or does not start.
 - `--tl-no-default-gpu-flags` starts without the GPU switches the game
   adds on Linux.
+- `--tl-gpu-fallback` lets Chromium go on in a lesser graphics mode when its
+  graphics process crashed three times within minutes (the program adds it
+  itself where that happens at the start).
 - `--tl-capture=60` writes a profile capture every 60 seconds
   ([Taking a capture](#taking-a-capture)).
 - `--tl-cpu-profile` (with `--tl-capture` only) writes a CPU profile of
@@ -209,8 +217,10 @@ before.
 
 On Linux and the Deck the game starts WebGPU on Vulkan with
 `--enable-unsafe-webgpu --ignore-gpu-blocklist --enable-features=Vulkan
---ozone-platform=x11`. On Windows it adds none (WebGPU runs on D3D12 by
-default). When the game says WebGPU did not start, try one at a time:
+--ozone-platform=x11`. On Windows it adds none of these (WebGPU runs on
+D3D12 by default). On both it adds `--disable-gpu-process-crash-limit`,
+unless `--tl-gpu-fallback` is set. When the game says WebGPU did not start,
+try one at a time:
 
 1. **Without Vulkan**: the lines `--tl-no-default-gpu-flags`,
    `--enable-unsafe-webgpu`, `--ignore-gpu-blocklist` and

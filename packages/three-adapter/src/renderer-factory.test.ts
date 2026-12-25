@@ -425,6 +425,33 @@ describe('createRenderer', () => {
     expect(changes).toHaveBeenCalled();
   });
 
+  it('a device the browser destroys under its renderer is a lost one (three says nothing of it); one this handle let go of is not', async () => {
+    const ends: ((l: { reason: string; message: string }) => void)[] = [];
+    const s = stubDeps(() => Promise.resolve({ ok: true, device: { ...device(), lost: new Promise((r) => void ends.push(r)) }, adapterName: 'GPU' }));
+    const h = createRenderer({ canvas: null, preference: 'webgpu', source: 'default', clearColor: 0, clearAlpha: 1, deps: s.deps });
+    await flush();
+    s.made[0]!.resolveInit();
+    await flush();
+    ends[0]!({ reason: 'destroyed', message: 'Device was destroyed.' });
+    await flush();
+    expect(s.made[0]!.disposed).toBe(true);
+    expect(s.probes).toBe(2);
+    s.made[1]!.resolveInit();
+    await flush();
+    expect(h.info()).toMatchObject({ state: 'ready', recoveries: 1 });
+    // A loss three tells of as well is one loss.
+    ends[1]!({ reason: 'unknown', message: 'gpu reset' });
+    s.made[1]!.onDeviceLost({ api: 'WebGPU', message: 'gpu reset', reason: 'unknown' });
+    await flush();
+    s.made[2]!.resolveInit();
+    await flush();
+    expect(h.info()).toMatchObject({ state: 'ready', recoveries: 2 });
+    h.dispose();
+    ends[2]!({ reason: 'destroyed', message: 'Device was destroyed.' });
+    await flush();
+    expect(s.probes).toBe(3);
+  });
+
   it('a device lost after the last one held is counted from one again: a long play is not given up for a loss now and then', async () => {
     let now = 0;
     const s = stubDeps(() => Promise.resolve({ ok: true, device: device(), adapterName: 'GPU' }));
@@ -594,6 +621,33 @@ describe('scene adapter on the factory (stubbed WebGPURenderer)', () => {
     if (!res.ok) expect(res.error.code).toBe('render_unsupported');
     failing.dispose();
     r2.runtime.dispose();
+  });
+
+  it('whatever throws in a frame is its failed result, each kind said once in the console: the page goes on', async () => {
+    const { runtime, snapshot } = makeRuntime();
+    const s = stubDeps({ ok: false, reason: 'no adapter' });
+    const adapter = createSceneAdapter(canvas, { runtime, snapshot, renderer: { preference: 'auto', source: 'default', deps: s.deps } });
+    adapter.renderFrame();
+    await flush();
+    s.made[0]!.resolveInit();
+    await flush();
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      // The stub is ready but no renderer: nothing a frame asks of it is there (the first fails taking it over, the rest later on).
+      for (let i = 0; i < 4; i++) {
+        const frame = adapter.renderFrame();
+        expect(frame.ok).toBe(false);
+        if (!frame.ok) expect(frame.error.code).toBe('render_failed');
+      }
+      const lines = said.mock.calls.map((c) => String(c[0]));
+      expect(lines.every((l) => l.startsWith('[thirdlight] a frame could not be drawn: '))).toBe(true);
+      expect(new Set(lines).size).toBe(lines.length);
+      expect(lines).toHaveLength(2);
+    } finally {
+      said.mockRestore();
+    }
+    adapter.dispose();
+    runtime.dispose();
   });
 
   it('a canvas without WebGL 2 (and no navigator.gpu) is render_unsupported on the first frame, sticky, with the reason', () => {

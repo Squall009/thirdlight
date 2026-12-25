@@ -107,14 +107,15 @@ game:
 | Box | When | What it offers |
 | --- | --- | --- |
 | **The game stopped** | the run failed (`state: "failed"`), with the error in small type | **Start again** |
-| **Bringing the picture back** | the graphics device is gone for more than a second and is asked for again ([the renderer](rendering.md#renderer-backends)) | nothing to do: the box goes with the first frame drawn |
-| **No picture** | no device came back (the renderer's state is `failed`), with the reason in small type | **Start again** |
+| **Bringing the picture back** | the graphics device is gone for more than a second and is asked for again ([the renderer](rendering.md#renderer-backends)) | nothing to do: the box goes once the scene is drawn again with its voxel ground round the camera, or 30 s after the first frame |
+| **No picture** | no device came back (the renderer's state is `failed`), or every frame has failed for 5 s, with the reason in small type | **Start again**; over frames that fail the box goes by itself when one is drawn |
 
 **Start again** reloads the page of an exported game: it begins as at a
 start, with its saves. Play has no button there; the box says to stop Play
 and start it again. A game that held the mouse pointer gives it back when a
 box with a button opens. The box carries `data-tl-run-notice` (`run_ended`,
-`picture_lost` or `picture_gone`), which a page test can wait for.
+`picture_lost`, `picture_gone` or `picture_fails`), which a page test can
+wait for.
 
 A desktop build has one more way to end, its page's process: see
 [Playing a build](../guides/desktop-export.md#playing-a-build).

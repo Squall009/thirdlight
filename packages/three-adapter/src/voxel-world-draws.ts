@@ -478,11 +478,10 @@ export class VoxelWorldDraws {
   /** The lights these worlds bring to the scene: their sun heights, and the light volume or its stand-in. */
   readonly lights: VoxelWorldLights;
   /** Readers of the GPU walk ({@link readWalk}), the feed they get (0: none), the store's own read (the volume). */
-  private walkReaders = 0;
-  private readonly walkFed = { now: 0, made: 0 };
+  private readonly walkFed = { readers: 0, now: 0, made: 0 };
   private storeRead: (() => void) | null = null;
-  /** The worlds lost with a graphics device: how often they were asked for again, and whether that answer is still to come. */
-  private readonly again = { asked: 0, owed: false };
+  /** The worlds lost with a graphics device: how often they were asked for again, whether that answer is still to come, and which they are. */
+  private readonly again = { asked: 0, owed: false, worlds: [] as readonly string[] };
 
   constructor(private readonly opts: VoxelWorldDrawsOptions) {
     const worlds = this.worlds;
@@ -676,6 +675,8 @@ export class VoxelWorldDraws {
   lost(): void {
     if (this.disposed) return;
     this.again.asked++;
+    // Lost again before they were back: the same ones.
+    if (this.worlds.size > 0) this.again.worlds = [...this.worlds.keys()];
     this.again.owed = true;
     this.closeAll();
     this.lights.lost();
@@ -685,7 +686,7 @@ export class VoxelWorldDraws {
   restored(): void {
     if (!this.again.owed || this.disposed) return;
     this.opts.again?.(this.again.asked);
-    if (this.walkReaders === 0) return;
+    if (this.walkFed.readers === 0) return;
     this.walkFed.now = ++this.walkFed.made;
     this.opts.walkFeed?.(this.walkFed.now);
   }
@@ -693,6 +694,14 @@ export class VoxelWorldDraws {
   /** The batches from here on hold the worlds from the start: the answer to asking `n` (of an older one, the device lost again since, nothing is taken). */
   anew(n: number): void {
     if (n === this.again.asked) this.again.owed = false;
+  }
+
+  /**
+   * Whether the worlds lost with a graphics device are as they were round the camera: each with its near field whole
+   * (its cover comes with the last of it), and all settled there ({@link nearSettled}).
+   */
+  whole(): boolean {
+    return !this.again.owed && this.again.worlds.every((name) => this.worlds.get(name)?.view.far.cover.sent === true) && this.nearSettled();
   }
 
   /**
@@ -1053,7 +1062,7 @@ export class VoxelWorldDraws {
    * goes, every world's walk is released and the batches carry none.
    */
   readWalk(): () => void {
-    if (this.walkReaders++ === 0) {
+    if (this.walkFed.readers++ === 0) {
       this.walkFed.now = ++this.walkFed.made;
       this.opts.walkFeed?.(this.walkFed.now);
     }
@@ -1061,7 +1070,7 @@ export class VoxelWorldDraws {
     return () => {
       if (done || this.disposed) return;
       done = true;
-      if (--this.walkReaders > 0) return;
+      if (--this.walkFed.readers > 0) return;
       this.walkFed.now = 0;
       for (const g of this.walks.values()) g.dispose();
       this.walks.clear();
