@@ -261,7 +261,9 @@ type AnimatorMotion =
       layout?: AnimatorLayout;
     }
   /** Override layers only: nothing plays (the layers under it show through). */
-  | { kind: 'empty' };
+  | { kind: 'empty' }
+  /** A sprite's controller: an animation of the sheet its object shows, by its name. */
+  | { kind: 'sprite'; animation: string };
 ```
 
 <a id="type-animator-parameter"></a>

@@ -8,7 +8,7 @@ Every declaration the script API reaches, as the runtime declares it (doc commen
 ## `BehaviorAnimatorHandle`
 
 ```ts
-/** One entity's animator, as a script sees it. */
+/** One entity's animator, as a script sees it: the states of its model's clips, or of its sprite's animations. */
 export interface BehaviorAnimatorHandle {
   /**
    * Set a float/int/bool parameter; false for an unknown name or a wrong type.
@@ -36,7 +36,7 @@ export interface BehaviorAnimatorHandle {
    */
   state(layer?: number): string;
   /**
-   * Go to a state by name over `fade` seconds (0: at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its beginning). False for an unknown state or layer, or a time below 0.
+   * Go to a state by name over `fade` seconds (0: at once; a sprite's states always change at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its beginning). False for an unknown state or layer, or a time below 0.
    * @graphNode Play animator state
    * @graphLabel state state
    */
@@ -93,7 +93,10 @@ export interface BehaviorAnimatorHandle {
 /**
  * A sprite's playback (`ctx.sprite(id)`): the animations of its sprite sheet,
  * which way the figure faces, and the sheet itself. Its colours are fields of
- * its component (`ctx.entity(id).set('sprite', { tint })`).
+ * its component (`ctx.entity(id).set('sprite', { tint })`). Where the object
+ * has an animator, its states say what plays (`ctx.animator(id)`): `play`,
+ * `queue`, `stop`, `show` and `setSpeed` then change nothing (a warning once,
+ * false); turning the figure and changing its sheet stay.
  */
 export interface BehaviorSpriteHandle {
   /**

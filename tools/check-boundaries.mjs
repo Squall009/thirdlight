@@ -463,6 +463,7 @@ export const NODE_SIDE_ALLOWED = {
         'material-schema', // the inspector is built from the table the model validates against
         'graph', // the graph editor's projection is the backend's own op code
         'animator-graph', // the Animator tab shows the graph the backend applies its edits to
+        'sprite-sheet-edit', // an edited sprite sheet is worked out by the patch code the backend applies
         'voxel-cover', // the voxel workers serve the ground cover job Play and an export serve (the Scene view grows what a game grows)
         'effects', // a new effect is built from the defaults the backend accepts
         'effect-graph-kinds', // effect graph ports resolve as the backend resolves them

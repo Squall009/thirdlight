@@ -83,7 +83,7 @@ export { EFFECT_LIMITS } from './effects';
 export { GRAPH_LIMITS } from './graph';
 export { PAINT_BRUSH_LIMITS } from './paint-brush';
 export { SCRIPT_LIBRARY_LIMITS } from './script-libraries';
-export { TIMELINE_LIMITS } from './timelines';
+export { TIMELINE_LIMITS, TIMELINE_TARGET_TRACKS } from './timelines';
 export { UI_INPUT_KEY_CODES, UI_INPUT_MAX_CHARS, UI_INPUT_MAX_KEYS, UI_LIMITS } from './ui-documents';
 export { MAX_LIGHTMAP_ATLASES, MAX_LIGHTMAP_ENTRIES } from './lighting';
 export { DIALOGUE_LIMITS } from './dialogue';

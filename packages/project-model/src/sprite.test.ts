@@ -50,6 +50,21 @@ describe('what objects show and their sheet lacks', () => {
     ]);
   });
 
+  it('includes what the states of an animator and the keys of a timeline have an object show', () => {
+    const state = (animation: string): unknown => ({ id: animation.toLowerCase(), name: animation, motion: { kind: 'sprite', animation }, speed: 1, loop: true });
+    const animators = [{ controllerId: 'moves', name: 'Hero moves', parameters: [], states: [state('Idle'), state('Walk'), state('Dash')], transitions: [], entry: 'idle', events: [] }] as never;
+    const timelines = [
+      { timelineId: 'intro', name: 'Intro', duration: 2, slots: [{ name: 'hero', entity: 'a' }, { name: 'guest' }], tracks: [{ trackId: 's', type: 'sprite', target: 'hero', keys: [{ time: 0, animation: 'Bow' }, { time: 1, frame: 'hero-1' }, { time: 1.5, frame: 'hero-7' }] }, { trackId: 'g', type: 'sprite', target: 'guest', keys: [{ time: 0, animation: 'Wave' }] }] },
+    ] as never;
+    const mover = (id: string): unknown => ({ id, components: { sprite: { sheet: 'hero' }, animator: { controller: 'moves' } } });
+    expect(spriteUseProblems({ spriteSheets: [SHEET], animators, timelines }, [scene('town', [mover('a'), mover('b')])]).map((p) => p.line)).toEqual([
+      'Sprite sheet "Hero" (hero): it has no animation "Walk", which the animator "Hero moves" of "a" in the scene "town" shows (and 1 more object): name one the sheet has',
+      'Sprite sheet "Hero" (hero): it has no animation "Dash", which the animator "Hero moves" of "a" in the scene "town" shows (and 1 more object): name one the sheet has',
+      'Sprite sheet "Hero" (hero): it has no animation "Bow", which the timeline "Intro" with "a" in the scene "town" shows: name one the sheet has',
+      'Sprite sheet "Hero" (hero): it has no frame "hero-7", which the timeline "Intro" with "a" in the scene "town" shows: name one the sheet has',
+    ]);
+  });
+
   it('counts the parts of prefabs, and what a linked copy changes in its part', () => {
     const T = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
     const prefabs = [{ prefabId: 'guard', displayName: 'Guard', createdRevision: 1, entityCount: 1, depth: 1, entities: [{ localId: 'root', components: { transform: T, sprite: { sheet: 'hero', animation: 'Idle' } } }] }];

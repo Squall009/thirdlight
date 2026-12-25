@@ -931,7 +931,10 @@ export function validateEntityComponentsV3(
   }
   if (comps['animator'] !== undefined) {
     validateAnimatorComponent(comps['animator'], `${path}/animator`, errors);
-    if (comps['model'] === undefined) errors.push(componentMissing(`${path}/animator`, 'model', 'an animator sits only on an entity with a model'));
+    if (comps['model'] === undefined && comps['sprite'] === undefined) errors.push(componentMissing(`${path}/animator`, 'model|sprite', 'an animator sits only on an entity with a model or a sprite'));
+    if (comps['sprite'] !== undefined && isPlainObject(comps['animator']) && comps['animator']['lookAt'] !== undefined) {
+      errors.push(collisionConflict(`${path}/animator/lookAt`, 'a look-at turns the bones of a model: a sprite has none (its direction says where it faces)', ['sprite', 'lookAt']));
+    }
   }
   if (comps['surface'] !== undefined) validateSurfaceComponent(comps['surface'], `${path}/surface`, errors);
   if (comps['modelAnimation'] !== undefined) validateModelAnimationComponent(comps['modelAnimation'], `${path}/modelAnimation`, errors);

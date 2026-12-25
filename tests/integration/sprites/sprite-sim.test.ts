@@ -10,7 +10,10 @@
  *   page of a worker run has every sprite's picture and look;
  * - a script hears a sprite's events, also in the object's own hook;
  * - a save made in the middle of an animation brings the sprite back to that
- *   picture, and it goes on from there; a restart starts every sprite again.
+ *   picture, and it goes on from there; a restart starts every sprite again;
+ * - an animator plays a sprite by its states, a timeline plays another by its
+ *   keys, and a save brings the animator back into the state it was in, at
+ *   the picture it showed.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -97,13 +100,73 @@ export default {
 };
 `;
 
-function snapshot(): Any {
+const plays = (id: string, animation: string, more: Any = {}) => ({ id, name: id, motion: { kind: 'sprite', animation }, speed: 1, loop: true, ...more });
+const MOVES = {
+  controllerId: 'moves',
+  name: 'Moves',
+  parameters: [{ name: 'speed', type: 'float', default: 0 }, { name: 'hit', type: 'trigger' }],
+  states: [plays('idle', 'idle'), plays('walk', 'walk', { speedParameter: 'speed' }), plays('attack', 'attack', { loop: false })],
+  transitions: [
+    { from: 'idle', to: 'walk', conditions: [{ parameter: 'speed', op: 'greater', value: 0.1 }], duration: 0 },
+    { from: '*', to: 'attack', conditions: [{ parameter: 'hit', op: 'trigger' }], duration: 0 },
+    { from: 'attack', to: 'idle', conditions: [], duration: 0, exitTime: 1 },
+  ],
+  entry: 'idle',
+  events: [],
+};
+const BOW = {
+  timelineId: 'bow',
+  name: 'Bow',
+  duration: 1,
+  slots: [{ name: 'actor', entity: 'actor-0001' }],
+  tracks: [{ trackId: 'figure', type: 'sprite', target: 'actor', keys: [{ time: 0, animation: 'attack', direction: 'right' }, { time: 0.5, frame: 'hero-bow' }, { time: 0.8, animation: 'walk', speed: 2, direction: 'left' }] }],
+};
+
+/** The hero is played by an animator, the actor by a timeline. */
+const animated = (): Any => ({
+  ...snapshot([
+    { id: 'hero-0001', components: { transform: T([-2, 0, 0]), sprite: { sheet: 'sheet-hero' }, animator: { controller: 'moves' } } },
+    { id: 'actor-0001', components: { transform: T([2, 0, 0]), sprite: { sheet: 'sheet-hero', animation: 'idle' } } },
+    { id: 'director-0001', components: { transform: T([0, -5, 0]), behavior: { behaviorId: 'director', values: {} } } },
+  ]),
+  animators: [MOVES],
+  timelines: [BOW],
+});
+
+const STAGE = `
+export default {
+  step(state, ctx) {
+    if (ctx.phase !== 'intent') return;
+    const s = ctx.stepIndex;
+    const mark = (name, ok) => { if (ok) ctx.game.add(name, 1); };
+    const hero = ctx.animator('hero-0001');
+    for (const e of ctx.events) mark(e.entityId.slice(0, 4) + '_' + e.name, true);
+    // What the animator plays is not a script's to change; where the figure faces is.
+    if (s === 2) mark('owned', !ctx.sprite('hero-0001').play('walk') && !ctx.sprite('hero-0001').stop() && ctx.sprite('hero-0001').setDirection('front'));
+    if (s === 30) hero.set('speed', 1);
+    if (s === 32) mark('walks', hero.state() === 'walk' && ctx.sprite('hero-0001').animation() === 'walk');
+    if (s === 40) ctx.timeline.play('bow');
+    if (s === 80) hero.trigger('hit');
+    if (s === 82) mark('attacks', hero.state() === 'attack');
+    // The attack's second picture came a step ago.
+    if (s === 88) ctx.saves.save(1, { title: 'mid-attack' });
+    if (s === 120) { hero.set('speed', 0); hero.play('idle'); }
+    if (s === 170) ctx.saves.load(1);
+    if (s > 120 && s <= 170 && hero.state() !== 'idle') throw new Error('the state set at step 120 did not hold');
+    if (s > 170) mark('goes_on', hero.state() === 'attack');
+  },
+};
+`;
+
+function snapshot(figures?: Any[]): Any {
   const entities: Any[] = [
     { id: 'cam-main', components: { transform: T([0, 3, 12]), camera: { type: 'perspective', fovY: 50, near: 0.1, far: 200 } } },
-    { id: 'hero-0001', components: { transform: T([-2, 0, 0]), sprite: { sheet: 'sheet-hero', animation: 'idle' }, behavior: { behaviorId: 'ear', values: {} } } },
-    { id: 'director-0001', components: { transform: T([0, -5, 0]), behavior: { behaviorId: 'director', values: {} } } },
+    ...(figures ?? [
+      { id: 'hero-0001', components: { transform: T([-2, 0, 0]), sprite: { sheet: 'sheet-hero', animation: 'idle' }, behavior: { behaviorId: 'ear', values: {} } } },
+      { id: 'director-0001', components: { transform: T([0, -5, 0]), behavior: { behaviorId: 'director', values: {} } } },
+    ]),
   ];
-  for (let i = 0; i < CROWD; i += 1) {
+  for (let i = 0; i < (figures === undefined ? CROWD : 0); i += 1) {
     entities.push({ id: crowdId(i), components: { transform: T([Math.cos(i), 0, Math.sin(i)]), sprite: { sheet: 'sheet-hero', animation: 'walk', direction: 'movement', randomStart: true }, behavior: { behaviorId: 'walker', values: {} } } });
   }
   return {
@@ -128,9 +191,9 @@ interface Run {
   looks: Map<number, Any>;
 }
 
-async function run(mode: Mode, script: string, steps: number, stopAt = Infinity): Promise<Run> {
+async function run(mode: Mode, script: string, steps: number, stopAt = Infinity, scene: Any = snapshot()): Promise<Run> {
   const h = await startHarness(mode, {
-    snapshot: snapshot(),
+    snapshot: scene,
     settings: { gravity_y: -20, run_speed: 5, jump_velocity: 8, max_fall_speed: -20, max_slope_climb_deg: 45, min_slope_slide_deg: 30 },
     physics: null,
     behaviors: [behaviorModule('director', script), behaviorModule('walker', WALKER), behaviorModule('ear', EAR)],
@@ -218,6 +281,45 @@ describe('sprites are simulation state (page and worker)', () => {
       } finally {
         await r.h.dispose();
       }
+    }
+  }, 120_000);
+
+  it('are played by an animator and by a timeline, alike in the page and in the worker, and a save keeps the state and its picture', async () => {
+    const STEPS = 240;
+    const [a, w] = [await run('single', STAGE, STEPS, Infinity, animated()), await run('worker', STAGE, STEPS, Infinity, animated())];
+    try {
+      // Up to the save: it holds the time of day.
+      expect(firstDiff(a.digests.slice(0, 50), w.digests), 'first differing step (page vs worker)').toBe(-1);
+      for (const [mode, r] of [['page', a], ['worker', w]] as const) {
+        for (const m of ['owned', 'walks', 'attacks']) expect(r.counters[m], `${mode}: ${m}`).toBe(1);
+        const hero = (s: number): Any => r.pictures.get(s)?.get('hero-0001');
+        const actor = (s: number): Any => r.pictures.get(s)?.get('actor-0001');
+        const steps = [...r.pictures.keys()];
+        const between = (from: number, to: number): number[] => {
+          const some = steps.filter((s) => s >= from && s <= to);
+          expect(some.length, `${mode}: a step between ${from} and ${to}`).toBeGreaterThan(0);
+          return some;
+        };
+        for (const s of between(14, 28)) expect(hero(s), `step ${s}`).toMatchObject({ animation: 'idle', direction: 'front' });
+        for (const s of between(34, 78)) expect(hero(s).animation, `step ${s}`).toBe('walk');
+        // The attack: 24 steps from step 81, then its exit; the actor's sheet names its own events.
+        for (const s of between(83, 102)) expect(hero(s).animation, `step ${s}`).toBe('attack');
+        for (const s of between(106, 118)) expect(hero(s).animation, `step ${s}`).not.toBe('attack');
+        expect(r.counters['acto_strike'], mode).toBe(1);
+        for (const s of between(43, 60)) expect(actor(s), `step ${s}`).toMatchObject({ animation: 'attack', direction: 'right' });
+        for (const s of between(104, 132)) expect(actor(s), `step ${s}`).toMatchObject({ frame: 'hero-bow', direction: 'right' });
+        for (const s of between(140, 168)) expect(actor(s), `step ${s}`).toMatchObject({ animation: 'walk', direction: 'left' });
+        // Loaded at step 170, saved at 88: the attack goes on in its second picture, for the 16 steps it had left.
+        const again = steps.filter((s) => s > 170 && hero(s).animation === 'attack').map((s) => hero(s).step as number);
+        expect(again[0], mode).toBe(1);
+        expect(new Set(again), mode).toEqual(new Set([1, 2]));
+        expect(r.counters['goes_on'], mode).toBe(16);
+        expect(r.counters['hero_strike'], mode).toBe(1);
+      }
+      // Up to the load, which each finishes in a step of its own (the slots are read outside the steps).
+      for (const s of [...a.pictures.keys()].filter((x) => x <= 170 && w.pictures.has(x))) expect(show(w, s), `pictures at step ${s}`).toBe(show(a, s));
+    } finally {
+      for (const r of [a, w]) await r.h.dispose();
     }
   }, 120_000);
 });

@@ -48,7 +48,11 @@ function world(entities: readonly EntityV3[], seed = 1) {
     }
     return fired;
   };
-  return { system, warnings, off, places, steps, picture: (id: string) => system.pictures.get(id), sprite: (id: string) => system.handle(id)! };
+  const load = (saved: Parameters<SpriteSystem['restoreState']>[0]): void => {
+    system.restoreState(saved);
+    system.resume(system.pictures.keys());
+  };
+  return { system, warnings, off, places, steps, load, picture: (id: string) => system.pictures.get(id), sprite: (id: string) => system.handle(id)! };
 }
 
 describe('what a sprite shows', () => {
@@ -215,7 +219,7 @@ describe('saves', () => {
     other.places.set('c', [1, 0]);
     expect(other.system.checkState(saved)).toBeNull();
     const held = other.sprite('a');
-    other.system.restoreState(saved);
+    other.load(saved);
     expect(JSON.stringify([...other.system.pictures])).toBe(at);
     other.steps(31);
     expect(JSON.stringify([...other.system.pictures])).toBe(later);
@@ -223,7 +227,7 @@ describe('saves', () => {
     expect(held.sheet()).toBe('cape');
 
     // A sprite a save does not name goes back to its component's start.
-    w.system.restoreState(undefined);
+    w.load(undefined);
     expect(JSON.stringify([...w.system.pictures])).toBe(JSON.stringify([...world(scene).system.pictures]));
   });
 
@@ -233,9 +237,10 @@ describe('saves', () => {
     w.steps(1);
     const saved = w.system.saveState();
     const other = world([]);
-    other.system.restoreState(saved);
+    other.load(saved);
     expect(other.system.saveState()).toEqual(saved);
     other.system.add([object('a', { sheet: 'hero', animation: 'walk' })]);
+    other.system.resume(['a']);
     expect(other.picture('a')).toMatchObject({ frame: 'barrel' });
   });
 

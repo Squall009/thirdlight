@@ -186,7 +186,7 @@ its merge, no close review, acceptance page or phase run.
 
 **Order.** The owner said on 2026-12-25 to work through all of it, so nothing waits for Low 60 or for a look at the
 pictures. 65.3, 65.4, 65.5 and 65.14 change renderer files that the branch `claude/project-thread-dja2ra` (late frames)
-is changing too: they are built on top of that branch, and the other items first.
+is changing too: they are built on top of that branch, and what does not need them first (65.7).
 
 ## 6. Proof and checks without the owner's hardware
 
@@ -332,8 +332,9 @@ Two fresh agents that had not seen the plan's preferences read the code; questio
 | 65.0 | done 2026-12-25: §6's pictures, §10's answers, R1–R6 rewritten to them; the picture tool is `sprite-room` |
 | 65.1 | done 2026-12-25: sheets as files, `setSpriteSheet`, `editSpriteSheet` (patches both ways, grid), `deleteSpriteSheet`; Problems; shipped when an object, a prefab or a script's address uses them; read through the project index |
 | 65.2 | done 2026-12-25: `sprite` component; playback in the steps, page and worker alike; `ctx.sprite`; looks scripts write; events; saves in mid-animation; Problems for a missing animation or frame; a sheet an object shows or a script names isn't deleted. Drawn from 65.3 on |
+| 65.7 | done 2026-12-25: states that play a sprite's animations, their graph, Create from a sheet, the animator and timeline tabs, the timeline's sprite track, Problems for the names they use, and project saves that keep every animator's state, a model's too |
 | 65a: 65.3–65.5, 65.15 | in work: 65.3 next |
-| 65b: 65.6, 65.7, 65.14, 65.13 | not started |
+| 65b: 65.6, 65.14, 65.13 | not started |
 
 **three.js (checked 2026-12-25).** 0.188.0 came out on 2026-12-21; the engine pins 0.187.0. Assessed against
 `docs/three-upgrade-checklist.md` by comparing the two packages' sources: none of the 63 members our hooks use is gone by
@@ -362,3 +363,10 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
   keeps a sprite only when something else than its component brought it where it is. A heading taken from movement needs
   a centimetre of it, and more than 2 m in one step is a change of place, not a walk. A script that names a sheet by id
   needs it loadable, like an asset: the same Problems line.
+- **2026-12-25, building 65.7**: taken before 65.3, which waits for the late-frames branch. A controller's first state
+  says whether it plays a model or a sprite; one of the other sort is refused on an object. An exit time counts how
+  often the animation has gone through, and a state's loop wins over the sheet's. Where an animator plays a sprite,
+  scripts and timelines still turn the figure and change its sheet, and nothing else: two hands on one picture would
+  fight. A skipped cutscene leaves a sprite exactly where watching it would have. Saves keep every animator from now on
+  (states, crossfades, parameters, look-at); one made before leaves them as they are when it is loaded. The preview pane
+  and the timeline's scrubbing play no sprites yet: that comes with 65.6's picture preview.

@@ -453,10 +453,7 @@ export function useEditorModel() {
     inspect,
     openDocument,
     onDeleted: (item) => setInspectedItem((cur) => (cur !== null && cur.kind === item.kind && cur.id === item.id ? null : cur)),
-    chosenModel: () => {
-      const id = assets.selectedAssetIdRef.current;
-      return id !== null && clientRef.current?.content.getAsset(id)?.kind === 'model' ? id : null;
-    },
+    chosen: { asset: assets.selectedAssetIdRef, item: inspectedItem },
     clipsOf: animatorTools.clipsOf,
   });
 

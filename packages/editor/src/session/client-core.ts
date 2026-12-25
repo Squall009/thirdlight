@@ -34,7 +34,7 @@ import { planAssetQuery } from './asset-browser';
 import { type Transform } from './gesture';
 import { type CompileDiagnosticView } from './behavior-publication';
 import { fromWireChange, type PlayStartProgress, type VoxelsChangedPayload } from '@thirdlight/protocol';
-import type { BehaviorRecord, DialogueDocument, EntityV3, PrefabDefinition, TrustEntry } from '@thirdlight/project-model';
+import type { BehaviorRecord, EntityV3, PrefabDefinition, TrustEntry } from '@thirdlight/project-model';
 import { ASSET_QUERY_PAGE_MAX } from '@thirdlight/project-model/limits';
 import { SessionProjectState } from './project-state';
 import { SessionSocket } from './session-socket';
@@ -221,20 +221,12 @@ export class SessionClientCore extends SessionProjectState {
   /**
    * The project catalog at any size: index pages for lists, pickers and
    * search, and the records read by id into `content`, `prefabs` and the
-   * conversations (catalog.ts).
+   * conversations and sprite sheets of this copy (catalog.ts).
    */
   readonly catalog: Catalog = new Catalog((op, args) => this.api<Record<string, unknown>>(`/projects/${this.cfg.projectId}/commands`, { op, projectId: this.cfg.projectId, args }), {
     assets: this.content,
     prefabs: this.prefabs,
-    resources: {
-      has: (kind, id) => kind === 'dialogue' && this.dialogues.some((d) => d.dialogueId === id),
-      put: (kind, records) => {
-        if (kind !== 'dialogue') return;
-        const byId = new Map(this.dialogues.map((d) => [d.dialogueId, d] as const));
-        for (const r of records) byId.set(String(r['dialogueId']), structuredClone(r) as unknown as DialogueDocument);
-        this.dialogues = [...byId.values()].sort((a, b) => (a.dialogueId < b.dialogueId ? -1 : 1));
-      },
-    },
+    resources: { get: (kind, id) => this.heldRecord(kind, id), put: (kind, records) => this.holdRecords(kind, records) },
   });
   protected readonly cfg: ClientConfig;
   private readonly cb: ClientCallbacks;
@@ -487,10 +479,12 @@ export class SessionClientCore extends SessionProjectState {
     try {
       const g = await this.queryGameConfig({ descriptors: this.descriptors === null, omit: ['dialogues'] });
       if (g.ok) {
-        // Dialogue content: the conversations are read by id when they are opened or played.
+        // The conversations and sprite sheets are read by id when something shows them: the ones held are read again.
         const openDialogues = this.dialogues.map((d) => d.dialogueId);
+        const heldSheets = [...this.spriteSheets.keys()];
         this.hydrateContent(g);
         void this.catalog.ensureResources('dialogue', openDialogues);
+        void this.catalog.ensureResources('spritesheet', heldSheets);
       }
     } catch {
       // A missing game page is resolved by the next full state; it never

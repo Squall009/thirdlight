@@ -33,6 +33,13 @@
  * parameter, clamped to 0–1); an `empty` state plays no clip, and a layer
  * at weight 0 fires no clip events. A controller without layers steps and
  * poses exactly as before.
+ *
+ * A sprite's controller has the same states and transitions, and its states
+ * name animations of a sprite sheet. The sprite plays them itself and counts
+ * its time in whole numbers ({@link AnimatorSpriteStage}): the machine tells it
+ * what to play and how fast, and reads there how far it has come, so a
+ * transition at the end of an animation leaves its last picture all of its
+ * time. A picture is changed at once, never mixed with the next.
  */
 
 import type { LookPose } from './look-at';
@@ -48,7 +55,17 @@ export interface AnimatorClipLike {
 type MotionLike =
   | { readonly kind: 'clip'; readonly clip: AnimatorClipLike }
   | { readonly kind: 'blend1d'; readonly parameter: string; readonly children: readonly { readonly threshold: number; readonly clip: AnimatorClipLike; readonly speed?: number }[] }
-  | { readonly kind: 'empty' };
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'sprite'; readonly animation: string };
+
+/** The sprite a controller plays on. Without one (an object without a sprite, a preview) its states last a second, as an `empty` one does. */
+export interface AnimatorSpriteStage {
+  /** Play an animation from its start (`start`: as if it had gone through so many times already). */
+  play(animation: string, loop: boolean, start: number): void;
+  setRate(rate: number): void;
+  /** How often the animation will have gone through with the step to come (1: once). */
+  progress(): number;
+}
 
 interface StateLike {
   readonly id: string;
@@ -144,8 +161,46 @@ export interface AnimatorEventFired {
 
 interface Playing {
   state: StateLike;
-  /** Normalized time (1 = one length of the state's motion). */
+  /** Normalized time (1 = one length of the state's motion; a sprite on a stage counts its own). */
   nt: number;
+}
+
+/** A layer's place in its states, as a save keeps it. */
+export interface AnimatorLayerSave {
+  readonly state: string;
+  /** Normalized time in the state (absent: 0). */
+  readonly time?: number;
+  /** The crossfade under way: into which state, at which time in it, how far it is (seconds) and the transition it follows (its place in the layer's list; absent: a script's or a timeline's). */
+  readonly into?: { readonly state: string; readonly time: number; readonly elapsed: number; readonly duration: number; readonly transition?: number };
+}
+
+/** Where an animator stands, as a save keeps it: what is left out is as at the start. */
+export interface AnimatorMachineSave {
+  readonly parameters?: Readonly<Record<string, AnimatorValue>>;
+  /** The layers in their order, the base layer first. */
+  readonly layers: readonly AnimatorLayerSave[];
+  readonly speed?: number;
+  readonly morphs?: Readonly<Record<string, number>>;
+}
+
+/** Why a saved animator cannot be read (null: it can). Names its controller lacks are no reason: that may have changed since. */
+export function animatorSaveProblem(v: unknown): string | null {
+  const record = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+  const from0 = (x: unknown): boolean => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+  const numbers = (x: unknown): boolean => x === undefined || (record(x) && Object.values(x).every((n) => Number.isFinite(n)));
+  if (!record(v)) return 'is not an object';
+  const { parameters, layers, speed, morphs } = v;
+  if (parameters !== undefined && !(record(parameters) && Object.values(parameters).every((p) => typeof p === 'boolean' || Number.isFinite(p)))) return 'maps parameters to numbers and booleans';
+  if (!Array.isArray(layers)) return 'lists its layers';
+  for (const l of layers as unknown[]) {
+    if (!record(l) || typeof l['state'] !== 'string' || (l['time'] !== undefined && !from0(l['time']))) return 'has a state and a time from 0 in each layer';
+    const into = l['into'];
+    if (into === undefined) continue;
+    if (!record(into) || typeof into['state'] !== 'string' || !from0(into['time']) || !from0(into['elapsed']) || !from0(into['duration']) || into['duration'] === 0) return 'has a crossfade with a state, its time, and how far of how long it is';
+    if (into['transition'] !== undefined && !Number.isSafeInteger(into['transition'])) return 'names a transition by its place';
+  }
+  if (speed !== undefined && !from0(speed)) return 'has a speed from 0';
+  return numbers(morphs) ? null : 'maps morph targets to weights';
 }
 
 /** The parameter store a layer reads (the machine's). */
@@ -160,16 +215,31 @@ class LayerGraph {
   private readonly states = new Map<string, StateLike>();
   private current: Playing;
   private next: { to: Playing; elapsed: number; duration: number; transition: TransitionLike } | null = null;
+  /** A transition has fired, or a script or a timeline has played a state: it is no longer where it started. */
+  private moved = false;
 
   constructor(
     private readonly graph: GraphLike,
     private readonly params: Params,
     private readonly events: AnimatorControllerLike['events'],
     start: number,
+    private readonly stage: AnimatorSpriteStage | null,
   ) {
     for (const s of graph.states) this.states.set(s.id, s);
     const entry = this.states.get(graph.entry) ?? graph.states[0]!;
     this.current = { state: entry, nt: start };
+    this.stageCurrent();
+  }
+
+  /** The current state's animation starts on the sprite. */
+  private stageCurrent(): void {
+    const { state, nt } = this.current;
+    if (state.motion.kind === 'sprite') this.stage?.play(state.motion.animation, state.loop, nt);
+  }
+
+  /** How often the state's motion has gone through. */
+  private timeOf(p: Playing): number {
+    return this.stage !== null && p.state.motion.kind === 'sprite' ? this.stage.progress() : p.nt;
   }
 
   stateName(): string {
@@ -177,7 +247,7 @@ class LayerGraph {
   }
 
   private holds(t: TransitionLike, from: Playing): boolean {
-    if (t.exitTime !== undefined && from.nt < t.exitTime) return false;
+    if (t.exitTime !== undefined && this.timeOf(from) < t.exitTime) return false;
     const p = this.params;
     for (const c of t.conditions) {
       const v = p.value(c.parameter);
@@ -213,9 +283,11 @@ class LayerGraph {
     const to = this.states.get(t.to);
     if (to === undefined) return;
     const target: Playing = { state: to, nt: startAt };
-    if (t.duration <= 0) {
+    this.moved = true;
+    if (t.duration <= 0 || to.motion.kind === 'sprite') {
       this.current = target;
       this.next = null;
+      this.stageCurrent();
     } else {
       // Interrupting a crossfade: its target becomes the source.
       if (this.next !== null) this.current = this.next.to;
@@ -275,12 +347,17 @@ class LayerGraph {
   }
 
   private length(state: StateLike): number {
-    // An empty state runs on one-second lengths (its exit times are seconds).
-    if (state.motion.kind === 'empty') return 1;
+    // An empty state, and a sprite's without a stage, runs on one-second lengths (its exit times are seconds).
+    if (state.motion.kind === 'empty' || state.motion.kind === 'sprite') return 1;
     const ws = this.weights(state);
     let len = 0;
     for (const w of ws) len += w.clip.duration * w.weight;
     return Math.max(1e-4, len);
+  }
+
+  /** How fast the current state plays. */
+  rateNow(): number {
+    return this.rate(this.current.state);
   }
 
   private rate(state: StateLike): number {
@@ -315,6 +392,7 @@ class LayerGraph {
   /** Advance by `dt` (after this step's transition fired); collects clip events when `withEvents`. */
   advance(dt: number, events: AnimatorEventFired[], withEvents: boolean): void {
     const go = (p: Playing): void => {
+      if (this.stage !== null && p.state.motion.kind === 'sprite') return;
       const before = p.nt;
       p.nt += (dt * this.rate(p.state)) / this.length(p.state);
       if (!p.state.loop) p.nt = Math.min(p.nt, Math.max(1, before));
@@ -360,6 +438,39 @@ class LayerGraph {
     if (this.next !== null) add(this.next.to, f);
     return { state: (f >= 1 && this.next !== null ? this.next.to : this.current).state.name, clips };
   }
+
+  // ---- saves -------------------------------------------------------------------
+
+  /** Whether it stands elsewhere than a fresh start comes to by itself: one that loops in its first state does not. */
+  kept(): boolean {
+    return this.moved || !this.current.state.loop;
+  }
+
+  save(): AnimatorLayerSave {
+    const { current, next } = this;
+    const at = next === null ? -1 : this.graph.transitions.indexOf(next.transition);
+    return {
+      state: current.state.id,
+      ...(current.nt !== 0 ? { time: current.nt } : {}),
+      ...(next !== null ? { into: { state: next.to.state.id, time: next.to.nt, elapsed: next.elapsed, duration: next.duration, ...(at >= 0 ? { transition: at } : {}) } } : {}),
+    };
+  }
+
+  /** Go on where a save stood. A state the controller no longer has leaves it at its start. */
+  restore(s: AnimatorLayerSave): void {
+    const state = this.states.get(s.state);
+    if (state === undefined) return;
+    this.current = { state, nt: s.time ?? 0 };
+    this.moved = true;
+    this.next = null;
+    this.stageCurrent();
+    const to = s.into === undefined ? undefined : this.states.get(s.into.state);
+    if (s.into === undefined || to === undefined) return;
+    const { time, elapsed, duration, transition: at } = s.into;
+    const listed = at === undefined ? undefined : this.graph.transitions[at];
+    const transition = listed !== undefined && listed.to === to.id ? listed : { from: state.id, to: to.id, conditions: [], duration };
+    this.next = { to: { state: to, nt: time }, elapsed, duration, transition };
+  }
 }
 
 export class AnimatorMachine {
@@ -372,14 +483,17 @@ export class AnimatorMachine {
   private speedMul = 1;
   private readonly morphBindings: readonly { readonly target: string; readonly parameter: string }[];
   private readonly scriptMorphs = new Map<string, number>();
+  /** The parameters it started with. */
+  private readonly authored: ReadonlyMap<string, AnimatorValue>;
 
-  /** `start`: the normalized time every layer's entry state starts at (0: its beginning). */
-  constructor(controller: AnimatorControllerLike, overrides: Readonly<Record<string, AnimatorValue>> = {}, start = 0) {
+  /** `start`: the normalized time every layer's entry state starts at (0: its beginning); `stage`: the sprite it plays on. */
+  constructor(controller: AnimatorControllerLike, overrides: Readonly<Record<string, AnimatorValue>> = {}, start = 0, private readonly stage: AnimatorSpriteStage | null = null) {
     for (const p of controller.parameters) {
       this.types.set(p.name, p.type);
       this.params.set(p.name, p.type === 'trigger' ? false : (p.default ?? (p.type === 'bool' ? false : 0)));
     }
     for (const [k, v] of Object.entries(overrides)) if (this.types.has(k)) this.set(k, v);
+    this.authored = new Map(this.params);
     const store: Params = {
       num: (name) => this.num(name),
       value: (name) => this.params.get(name),
@@ -387,7 +501,8 @@ export class AnimatorMachine {
     };
     this.layers = controller.layers ?? [];
     const at = Number.isFinite(start) && start > 0 ? start : 0;
-    this.graphs = [controller, ...this.layers].map((g) => new LayerGraph(g, store, controller.events, at));
+    this.graphs = [controller, ...this.layers].map((g, i) => new LayerGraph(g, store, controller.events, at, i === 0 ? stage : null));
+    this.stage?.setRate(this.graphs[0]!.rateNow());
     this.morphBindings = controller.morphs ?? [];
   }
 
@@ -507,6 +622,7 @@ export class AnimatorMachine {
     // The playback speed scales the time every layer advances by (×1 keeps dt exact).
     const d = this.speedMul === 1 ? dt : dt * this.speedMul;
     this.graphs.forEach((g, i) => g.advance(d, events, i === 0 || this.layerWeight(this.layers[i - 1]!) > 0));
+    this.stage?.setRate(this.speedMul * this.graphs[0]!.rateNow());
     return events;
   }
 
@@ -522,6 +638,38 @@ export class AnimatorMachine {
       }),
       ...(morphs !== null ? { morphs } : {}),
     };
+  }
+
+  /** The parameters that stand elsewhere than at the start. */
+  private changed(): [string, AnimatorValue][] {
+    return [...this.params].filter(([k, v]) => v !== this.authored.get(k));
+  }
+
+  /** Whether it stands elsewhere than a fresh start comes to by itself. */
+  kept(): boolean {
+    return this.speedMul !== 1 || this.scriptMorphs.size > 0 || this.graphs.some((g) => g.kept()) || this.changed().length > 0;
+  }
+
+  save(): AnimatorMachineSave {
+    const parameters = this.changed();
+    return {
+      ...(parameters.length > 0 ? { parameters: Object.fromEntries(parameters) } : {}),
+      layers: this.graphs.map((g) => g.save()),
+      ...(this.speedMul !== 1 ? { speed: this.speedMul } : {}),
+      ...(this.scriptMorphs.size > 0 ? { morphs: Object.fromEntries(this.scriptMorphs) } : {}),
+    };
+  }
+
+  /** Go on where a save stood (on a machine that has just been started). What the controller no longer has is left out. */
+  restore(s: AnimatorMachineSave): void {
+    for (const [k, v] of Object.entries(s.parameters ?? {})) this.set(k, v);
+    if (s.speed !== undefined) this.setSpeed(s.speed);
+    for (const [k, v] of Object.entries(s.morphs ?? {})) this.setMorph(k, v);
+    this.graphs.forEach((g, i) => {
+      const row = s.layers[i];
+      if (row !== undefined) g.restore(row);
+    });
+    this.stage?.setRate(this.speedMul * this.graphs[0]!.rateNow());
   }
 
   /** The morph weights (bindings, then script values over them), or null when there are none. */

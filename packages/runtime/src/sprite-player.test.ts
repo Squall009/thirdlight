@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SpriteTiming } from '@thirdlight/project-model';
 
-import { SpritePlayer } from './sprite-player';
+import { SpritePlayer, spritePlayStateProblem } from './sprite-player';
 
 const SHEET: SpriteTiming = {
   sheetId: 'hero',
@@ -208,5 +208,91 @@ describe('a random start', () => {
     expect(p.time()).toBeCloseTo(0.24, 5);
     p.startAt(0.999999999);
     expect(p.shown()).toBe(3);
+  });
+});
+
+describe('played by an animator', () => {
+  /** The step at which `progress` first says it has gone through `times`, as a machine reads it before each step. */
+  const reaches = (p: SpritePlayer, times: number): number => {
+    for (let i = 0; i < 1000; i += 1) {
+      if (p.progress() >= times) return i;
+      p.step();
+    }
+    return -1;
+  };
+
+  it('says it is through just as its last picture has had all of its time', () => {
+    const p = player('idle');
+    expect(p.perform('hit', false)).toBe(true);
+    // 100 + 50 + 200 ms are 42 steps: whoever changes the animation at 1 does so in the 43rd.
+    expect(reaches(p, 1)).toBe(42);
+    expect(p.shown()).toBe(2);
+    p.step();
+    expect([p.playing(), p.progress()]).toEqual([false, 1]);
+    p.perform('hit', false);
+    p.setSpeed(2);
+    expect(reaches(p, 1)).toBe(21);
+  });
+
+  it('goes round again as the state says, whatever the sheet says, and counts its rounds', () => {
+    const p = player('idle');
+    p.perform('hit', true);
+    expect(reaches(p, 3)).toBe(126);
+    expect(p.playing()).toBe(true);
+    // Back and forth, once: the way back ends on the first picture.
+    p.perform('sway', false);
+    expect(runs(p, 70)).toEqual([[0, 12], [1, 12], [2, 12], [1, 12], [0, 22]]);
+    expect(p.playing()).toBe(false);
+    // A script that plays it later has the sheet's setting again.
+    p.play('sway');
+    expect(p.ends()).toBe(false);
+  });
+
+  it('starts as if it had gone through a number of times', () => {
+    const p = player('idle');
+    p.perform('walk', true, 2.5);
+    expect(p.shown()).toBe(2);
+    expect(p.progress()).toBeCloseTo(2.5, 1);
+    p.perform('hit', false, 5);
+    expect(p.shown()).toBe(2);
+    p.step();
+    expect(p.playing()).toBe(false);
+    expect(p.perform('dance', true)).toBe(false);
+    expect(p.animation()).toBe('hit');
+  });
+
+  it('goes on from a save with its rounds and with the state\'s way of looping', () => {
+    const p = player('idle');
+    p.perform('hit', true);
+    for (let i = 0; i < 100; i += 1) p.step();
+    const saved = JSON.parse(JSON.stringify(p.save())) as ReturnType<SpritePlayer['save']>;
+    expect(spritePlayStateProblem(saved)).toBeNull();
+    const q = new SpritePlayer(SHEET, 120);
+    q.restore(saved);
+    expect(q.progress()).toBe(p.progress());
+    expect(runs(q, 90)).toEqual(runs(p, 90));
+  });
+});
+
+describe('time that passes at once', () => {
+  it('ends where playing it step by step ends', () => {
+    for (const [name, speed] of [['walk', 1], ['blink', 0.7], ['hit', 1], ['nod', 2.3], ['sway', 1.1]] as const) {
+      for (const steps of [0, 1, 5, 40, 333, 1000]) {
+        const [slow, fast] = [player(name), player(name)];
+        for (const p of [slow, fast]) p.setSpeed(speed);
+        for (let i = 0; i < steps; i += 1) slow.step();
+        fast.pass(steps);
+        expect(fast.save(), `${name}, ${steps} steps`).toEqual(slow.save());
+      }
+    }
+  });
+
+  it('goes on into what waits behind it', () => {
+    const [slow, fast] = [player('hit'), player('hit')];
+    for (const p of [slow, fast]) p.queue('walk');
+    for (let i = 0; i < 200; i += 1) slow.step();
+    fast.pass(200);
+    expect(fast.save()).toEqual(slow.save());
+    expect(fast.animation()).toBe('walk');
   });
 });

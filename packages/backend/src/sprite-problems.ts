@@ -5,7 +5,8 @@
  * withdrawn.
  *
  * Checked when the project loads and a moment after a change to a sheet, an
- * asset or an object. The check reads the captured content only, never a file.
+ * asset, an animator, a timeline or an object. The check reads the captured content only,
+ * never a file.
  */
 import { spriteSheetProblems, spriteUseProblems } from '@thirdlight/project-model/sprite-sheet-check';
 import type { WorkspaceService } from '@thirdlight/workspace';
@@ -16,6 +17,8 @@ const SETTLE_MS = 100;
 /** The changes that can make or cure a line. */
 const CHANGES = new Set([
   ...['setSpriteSheet', 'editSpriteSheet', 'publishAsset', 'removeAsset', 'importAssets', 'importResources', 'setAssetOptions'],
+  // A controller's states and a timeline's keys name a sheet's animations.
+  ...['setAnimator', 'setTimeline'],
   // An object that shows a sheet: placed, changed, gone, or in another scene.
   ...['setComponent', 'createEntity', 'pasteEntities', 'updateEntity', 'deleteEntity', 'restoreSubtree', 'moveEntitiesScene', 'setSceneIndex', 'createPrefab', 'updatePrefab', 'removePrefab', 'instantiatePrefab'],
 ]);

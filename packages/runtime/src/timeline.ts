@@ -22,7 +22,7 @@
  *      pause/resume;
  *   2. a new play fires the keys at step 0; a playing one advances one step
  *      and fires the discrete keys it crossed (camera cuts, animator
- *      set/trigger/play, audio, dialogue, effects, activation, material swaps, signals,
+ *      set/trigger/play, sprites, audio, dialogue, effects, activation, material swaps, signals,
  *      environment presets, character keys); a wait key stops it until its action is pressed
  *      (or its timeout); a dialogue key with `wait` stops it until the
  *      dialogue ends;
@@ -255,7 +255,17 @@ export interface TimelineHost {
   environment?: TimelineEnvironmentPort;
   /** The player characters (optional): the character track. */
   character?: TimelineCharacterPort;
+  /** The sprites (optional): the sprite track. */
+  sprite?: TimelineSpritePort;
   warn(message: string): void;
+}
+
+/** The small interface the sprite track needs (the runtime's sprite system implements it). */
+export interface TimelineSpritePort {
+  /** Do what a key says; false: the object shows no sprite. */
+  cue(id: string, key: Pick<TimelineKey, 'animation' | 'frame' | 'speed' | 'direction'>): boolean;
+  /** Let so many steps pass at once. */
+  pass(id: string, steps: number): void;
 }
 
 /** The small interface the dialogue track needs (the runtime's dialogue system implements it). */
@@ -637,6 +647,10 @@ export class TimelineSystem {
           else if (k.kind === 'play') a.play(k.name ?? '', skipping ? 0 : (k.fade ?? 0), k.layer ?? 0);
           break;
         }
+        case 'sprite':
+          // A skip lets the time between the keys pass too (see skipSprites).
+          if (!skipping) this.cueSprite(inst, this.bound(inst, t.target, 'sprite'), k);
+          break;
         case 'audio': {
           if (k.kind === 'music') this.host.audio.music(k.asset ?? null, k.fade ?? 1);
           else if (k.kind === 'release') this.host.audio.releaseMusic(k.fade ?? 1);
@@ -734,6 +748,30 @@ export class TimelineSystem {
     }
   }
 
+  private cueSprite(inst: Instance, id: string | null, k: TimelineKey): void {
+    if (id !== null && this.host.sprite?.cue(id, k) !== true) this.warnOnce(`sprite:${id}`, `timeline "${inst.tl.timelineId}": "${id}" has no sprite`);
+  }
+
+  /** The sprites of a skipped timeline, as if it had been watched. */
+  private skipSprites(inst: Instance, from: number): void {
+    // The step each sprite has yet to go through: a step moves the timelines first and then the sprites, so they have been through `from`.
+    const at = new Map<string, number>();
+    const pass = (id: string, to: number): void => {
+      this.host.sprite?.pass(id, to - (at.get(id) ?? from + 1));
+      at.set(id, to);
+    };
+    for (const { t, k, s } of this.keysIn(inst, from, inst.durationSteps)) {
+      const id = t.type === 'sprite' ? this.bound(inst, t.target, 'sprite') : null;
+      if (id === null) continue;
+      pass(id, s);
+      this.cueSprite(inst, id, k);
+    }
+    for (const t of inst.tl.tracks) {
+      const id = t.type === 'sprite' && t.muted !== true && t.keys.length > 0 ? this.bound(inst, t.target, 'sprite') : null;
+      if (id !== null) pass(id, inst.durationSteps);
+    }
+  }
+
   /** Timed stops (an sfx or effect clip's end). */
   private runTimed(inst: Instance): void {
     if (inst.timed.length === 0) return;
@@ -808,6 +846,8 @@ export class TimelineSystem {
    * - transform, material, fade, letterbox: their values at the end;
    * - animator: remaining `set` keys applied in order, `play` keys without a
    *   crossfade, `trigger` keys dropped (a trigger is a moment, not a state);
+   * - sprite: remaining keys applied in order with the time between them
+   *   passed, so it stands where it would have stood (its events are dropped);
    * - audio: remaining music / release keys applied in order (the music owner
    *   and track end as if played); stingers and sfx not played; the sounds
    *   the timeline started stop (0.1 s fade);
@@ -824,6 +864,7 @@ export class TimelineSystem {
     if (inst.status === 'new') this.event('started', inst, '', '');
     const from = inst.status === 'new' ? -1 : inst.step;
     this.fireRange(inst, from, inst.durationSteps, true);
+    this.skipSprites(inst, from);
     for (const h of inst.sounds) if (this.host.audio.playing(h)) this.host.audio.stop(h, 0.1);
     for (const h of inst.effects) this.host.effects.stop(h);
     for (const h of inst.dialogues) this.host.dialogue?.stop(h);

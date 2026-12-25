@@ -889,14 +889,14 @@ const LOOK_BONE = (key: string, label: string, tooltip: string, required: boolea
 export const animator: ComponentDescriptor = {
   name: 'animator',
   label: 'Animator',
-  tooltip: 'Plays the model\'s animations with an animator controller (a state machine).',
+  tooltip: 'Plays the animations of the object\'s model or sprite with an animator controller (a state machine).',
   category: 'Animation',
   value: obj('animator', 'Animator', 'The controller and this object\'s starting parameter values.', [
-    ref('controller', 'Controller', 'The animator controller.', 'animator', { required: true }),
+    ref('controller', 'Controller', 'The animator controller: one whose states play a model\'s clips on a model, one whose states play a sprite\'s animations on a sprite.', 'animator', { required: true }),
     map('parameters', 'Parameters', 'Starting values for the controller\'s parameters (absent: the controller\'s defaults).', 'Parameter', json('*', 'Value', 'A number or true/false.', { typedBy: 'animatorParameter' }), { keyRef: 'animatorParameter', maxEntries: MAX_ANIMATOR_PARAMETERS }),
     num('startTime', 'Start time', 'Where the entry states start, in normalized time (0–1 of their length).', { min: 0, max: 1, step: 0.05, when: when('randomStart', false) }),
     bool('randomStart', 'Random start', 'Start at a random time from the game\'s seeded random numbers (the project\'s random seed and this object\'s id), so copies do not move in step and a replay starts them alike.', { default: false }),
-    obj('lookAt', 'Look at', 'Turns the head (and the neck and chest) toward a target after the clips pose them; scripts set the target and the weight (ctx.animator(id)?.setLookTarget / setLookWeight).', [
+    obj('lookAt', 'Look at', 'On a model: turns the head (and the neck and chest) toward a target after the clips pose them; scripts set the target and the weight (ctx.animator(id)?.setLookTarget / setLookWeight).', [
       LOOK_BONE('head', 'Head', 'The head bone: it ends facing the target (within the limits).', true),
       LOOK_BONE('neck', 'Neck', 'An optional neck bone that takes part of the turn.', false),
       LOOK_BONE('chest', 'Chest', 'An optional chest bone that takes part of the turn.', false),
@@ -909,7 +909,7 @@ export const animator: ComponentDescriptor = {
   ]),
   add: { kind: 'pick', value: {}, pick: ['controller'] },
   handles: [],
-  requiresAnyOf: { components: ['model'], reason: 'an animator plays the object\'s model' },
+  requiresAnyOf: { components: ['model', 'sprite'], reason: 'an animator plays the object\'s model or sprite' },
   excludes: [],
   prefab: true,
 };

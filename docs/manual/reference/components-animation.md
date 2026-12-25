@@ -7,20 +7,20 @@ The Animation components. Fields list the stored keys; paths with `[]` are list 
 <a id="component-animator"></a>
 ## animator — Animator
 
-Plays the model's animations with an animator controller (a state machine).
+Plays the animations of the object's model or sprite with an animator controller (a state machine).
 
 - Category: Animation
 - Added: from "+ Add component" after picking `controller` (the rest starts as `{}`)
 - On prefab objects: yes
-- Needs one of [`model`](components-rendering-1.md#component-model) on the same object: an animator plays the object's model
+- Needs one of [`model`](components-rendering-1.md#component-model), [`sprite`](components-rendering-1.md#component-sprite) on the same object: an animator plays the object's model or sprite
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `controller` | animator id |  |  | **Controller.** The animator controller. (required; scripts read) |
+| `controller` | animator id |  |  | **Controller.** The animator controller: one whose states play a model's clips on a model, one whose states play a sprite's animations on a sprite. (required; scripts read) |
 | `parameters` | map animatorParameter id → JSON (typed by animatorParameter), ≤ 32 entries |  |  | **Parameters.** Starting values for the controller's parameters (absent: the controller's defaults). (scripts read) |
 | `startTime` | number |  | 0 – 1, step 0.05 | **Start time.** Where the entry states start, in normalized time (0–1 of their length). (applies when `randomStart` is `false`; scripts read) |
 | `randomStart` | bool | `false` |  | **Random start.** Start at a random time from the game's seeded random numbers (the project's random seed and this object's id), so copies do not move in step and a replay starts them alike. (scripts read) |
-| `lookAt` | object |  |  | **Look at.** Turns the head (and the neck and chest) toward a target after the clips pose them; scripts set the target and the weight (ctx.animator(id)?.setLookTarget / setLookWeight). (scripts read) |
+| `lookAt` | object |  |  | **Look at.** On a model: turns the head (and the neck and chest) toward a target after the clips pose them; scripts set the target and the weight (ctx.animator(id)?.setLookTarget / setLookWeight). (scripts read) |
 | `lookAt.head` | object |  |  | **Head.** The head bone: it ends facing the target (within the limits). (required) |
 | `lookAt.head.bone` | string, ownBone, 1–128 chars |  |  | **Bone.** A bone (node) of this object's model (the list shows its nodes). (required; format ownBone) |
 | `lookAt.head.yaw` | number | `45` | 0 – 180, step 5, deg | **Yaw limit.** How far it turns left or right. (required) |

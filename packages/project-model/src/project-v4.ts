@@ -45,6 +45,7 @@ import { materialOverrideErrors, resolveMaterial } from './materials';
 import { resolvedVoxelParts, type BindableMaterial } from './voxel-materials';
 import { behaviorGroupErrors } from './modes';
 import { effectComponentErrors } from './effects';
+import { animatorFamily } from './animator';
 import { PROJECT_SCHEMA_VERSION, isRefusedProjectSchemaVersion, isUpgradedProjectSchemaVersion, refusedProjectSchemaMessage } from './project-schema';
 import { nextFreeEntityIdOf } from './entity-ids';
 import { upgradeSceneModel } from './upgrade-scene-model';
@@ -290,7 +291,7 @@ const referenceRules = new WeakMap<SceneV4, { key: readonly unknown[]; byRule: r
 function sceneReferenceRules(s: SceneV4, content: ContentCatalogV4): readonly ModelErrorV3[][] {
   // A material mapping reads the material ids; only an override reads a material's parameters, only an effect component the effects.
   const uses = sceneUses(s);
-  const key = [content.assets, animatorIds(content), materialIdsOf(content), spriteSheetIds(content), uses.params ? content.materials : null, uses.effects ? content.effects : null];
+  const key = [content.assets, animatorIds(content), spriteAnimatorIds(content), materialIdsOf(content), spriteSheetIds(content), uses.params ? content.materials : null, uses.effects ? content.effects : null];
   const hit = referenceRules.get(s);
   if (hit !== undefined && hit.key.every((v, i) => v === key[i])) return hit.byRule;
   const byRule: ModelErrorV3[][] = Array.from({ length: SCENE_REFERENCE_RULES }, () => []);
@@ -299,6 +300,7 @@ function sceneReferenceRules(s: SceneV4, content: ContentCatalogV4): readonly Mo
   // A cookie is one plain texture (a texture array is read by graph materials only).
   const soundKinds = plainAssetKinds(content);
   const controllerIds = animatorIds(content);
+  const spriteAnimators = spriteAnimatorIds(content);
   const materialIds = materialIdsOf(content);
   const sheetIds = spriteSheetIds(content);
   s.entities.forEach((e, i) => {
@@ -321,6 +323,9 @@ function sceneReferenceRules(s: SceneV4, content: ContentCatalogV4): readonly Mo
     if (a !== undefined && !controllerIds.has(a.controller)) {
       animators.push(sceneError(s.sceneId, withFound({ code: 'reference_missing', path: `/entities/${i}/components/animator/controller`, message: 'the animator names no controller of this project', expected: 'a controllerId in content.animators' }, a.controller)));
     }
+    // Its controller plays what the object shows.
+    const misfit = a !== undefined && controllerIds.has(a.controller) ? animatorMisfit(e.components, spriteAnimators) : null;
+    if (misfit !== null) animators.push(sceneError(s.sceneId, withFound({ code: 'component_conflict', path: `/entities/${i}/components/animator/controller`, message: misfit, expected: ANIMATOR_FITS }, a!.controller)));
     // A sprite shows a sheet of this project.
     const sprite = e.components.sprite;
     if (sprite !== undefined && !sheetIds.has(sprite.sheet)) {
@@ -416,6 +421,21 @@ function animatorIds(content: ContentCatalogV4): ReadonlySet<string> {
   return internIds('animators', content.animators, (c) => c.controllerId);
 }
 
+/** The controllers that play a sprite's animations (the others play a model's clips). */
+function spriteAnimatorIds(content: ContentCatalogV4): ReadonlySet<string> {
+  return internIds('sprite-animators', content.animators, (c) => (animatorFamily(c) === 'sprite' ? c.controllerId : null));
+}
+
+/** Why an object's animator does not fit what the object shows (null: it does, or the object shows nothing it could play). */
+function animatorMisfit(c: { readonly animator?: { readonly controller: string }; readonly model?: unknown; readonly sprite?: unknown }, spriteAnimators: ReadonlySet<string>): string | null {
+  if (c.animator === undefined) return null;
+  const forSprites = spriteAnimators.has(c.animator.controller);
+  if (forSprites && c.model !== undefined) return "this controller plays a sprite's animations, and the object shows a model";
+  if (!forSprites && c.sprite !== undefined) return "this controller plays a model's clips, and the object shows a sprite";
+  return null;
+}
+const ANIMATOR_FITS = "a controller whose states play what the object shows: a sprite's animations or a model's clips";
+
 /** Why a sprite is refused whose sheet is not in the project. */
 const SPRITE_SHEET_GONE = 'the sprite names no sprite sheet of this project';
 
@@ -434,10 +454,10 @@ function materialIdsOf(content: ContentCatalogV4): ReadonlySet<string> {
  */
 const lastIds = new Map<string, ReadonlySet<string>>();
 const EMPTY_IDS: ReadonlySet<string> = new Set();
-function internIds<T>(role: string, list: readonly T[] | undefined, idOf: (r: T) => string): ReadonlySet<string> {
+function internIds<T>(role: string, list: readonly T[] | undefined, idOf: (r: T) => string | null): ReadonlySet<string> {
   if (list === undefined || list.length === 0) return EMPTY_IDS;
   return derivedOf(list, `interned-ids:${role}`, () => {
-    const ids = new Set(list.map(idOf));
+    const ids = new Set(list.map(idOf).filter((id) => id !== null));
     const last = lastIds.get(role);
     if (last !== undefined && last.size === ids.size && [...ids].every((id) => last.has(id))) return last;
     lastIds.set(role, ids);
@@ -451,12 +471,13 @@ const prefabRefRules = new WeakMap<object, { key: readonly unknown[]; errors: re
 function prefabReferenceRules(content: ContentCatalogV4): readonly ModelErrorV3[] {
   const prefabs = content.prefabs ?? [];
   const uses = derivedOf(prefabs, 'uses', () => ({ params: prefabs.some((d) => d.entities.some((e) => e.components.materialParams !== undefined || e.components.decal !== undefined)), effects: prefabs.some((d) => d.entities.some((e) => e.components.effect !== undefined)) }));
-  const key = [content.assets, animatorIds(content), materialIdsOf(content), spriteSheetIds(content), uses.params ? content.materials : null, uses.effects ? content.effects : null];
+  const key = [content.assets, animatorIds(content), spriteAnimatorIds(content), materialIdsOf(content), spriteSheetIds(content), uses.params ? content.materials : null, uses.effects ? content.effects : null];
   const hit = prefabRefRules.get(prefabs);
   if (hit !== undefined && hit.key.every((v, i) => v === key[i])) return hit.errors;
   const errors: ModelErrorV3[] = [];
   const soundKinds = plainAssetKinds(content);
   const controllerIds = animatorIds(content);
+  const spriteAnimators = spriteAnimatorIds(content);
   const materialIds = materialIdsOf(content);
   const sheetIds = spriteSheetIds(content);
   prefabs.forEach((d, di) => {
@@ -467,6 +488,8 @@ function prefabReferenceRules(content: ContentCatalogV4): readonly ModelErrorV3[
         errors.push(projectError(`${p}/${path}`, code as ModelErrorV3['code'], message, expected, { document: 'content' } as never, found));
       };
       if (c.animator !== undefined && !controllerIds.has(c.animator.controller)) bad('animator/controller', 'reference_missing', 'the animator names no controller of this project', 'a controllerId in content.animators', c.animator.controller);
+      const misfit = c.animator !== undefined && controllerIds.has(c.animator.controller) ? animatorMisfit(c, spriteAnimators) : null;
+      if (misfit !== null) bad('animator/controller', 'component_conflict', misfit, ANIMATOR_FITS, c.animator!.controller);
       if (c.sprite !== undefined && !sheetIds.has(c.sprite.sheet)) bad('sprite/sheet', 'reference_missing', SPRITE_SHEET_GONE, 'a sheetId in content.spriteSheets', c.sprite.sheet);
       for (const [slot, id] of Object.entries(c.materials ?? {})) if (!materialIds.has(id)) bad(`materials/${slot}`, 'reference_missing', 'the material mapping names no material of this project', 'a materialId in content.materials', id);
       if (c.materialParams !== undefined) for (const x of materialOverrideErrors(c.materialParams, content.materials ?? [])) bad(`materialParams${x.path}`, x.code, x.message, 'a public parameter of a graph material, with a value that fits it', x.found);

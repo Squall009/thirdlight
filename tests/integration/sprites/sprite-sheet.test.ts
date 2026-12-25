@@ -11,6 +11,9 @@
  *   shape, and lets go of both once they are mended;
  * - an object shows it by its `sprite` component; a sheet an object shows or
  *   a script names is not deleted;
+ * - an animator's states play its animations on an object that shows it (and
+ *   on no model), its graph is edited like a model's, and what the states and
+ *   a timeline's keys name and the sheet lacks is a line in Problems;
  * - a build holds the sheet a script may load, with its image as it was
  *   imported, and leaves one nothing uses at home.
  */
@@ -26,6 +29,7 @@ import { openWorkspaceService } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { api, startBackend, type TestBackend } from '../../../packages/backend/src/test-helpers';
+import { newAnimatorController, spriteMotions } from '../../../packages/editor/src/ui/animator/parts';
 import { commandEnvelope } from '../../support/commands';
 import { makePng } from '../../support/png-make';
 
@@ -201,6 +205,45 @@ describe('sprite sheets over HTTP', () => {
     // The object is what ships it (below, an address does).
     expect(shippedSpriteSheets(captured().content, captured().scene.entities).map((s) => s.sheetId)).toEqual(['hero']);
     await ok('deleteEntity', { entityId: guard().id });
+  });
+
+  it('is played by an animator and by a timeline: each on the objects it fits, their names checked against the sheet', async () => {
+    const plays = (id: string, animation: string) => ({ id, name: id, motion: { kind: 'sprite', animation }, speed: 1, loop: true });
+    const moves = { controllerId: 'moves', name: 'Moves', parameters: [{ name: 'speed', type: 'float', default: 0 }], states: [plays('go', 'walk'), plays('rest', 'sleep')], transitions: [{ from: 'go', to: 'rest', conditions: [{ parameter: 'speed', op: 'less', value: 0.1 }], duration: 0 }], entry: 'go', events: [] };
+    const faded = await send('setAnimator', { controller: { ...moves, transitions: [{ ...moves.transitions[0]!, duration: 0.2 }] } });
+    expect(faded.json).toMatchObject({ ok: false, error: { message: expect.stringContaining('duration') } });
+    // What the editor's Create makes of the sheet, too.
+    const made = newAnimatorController(false, 'made', 'Made', spriteMotions((await sheets())['hero']!));
+    await ok('setAnimator', { controller: made as unknown as Record<string, unknown> });
+    await ok('deleteAnimator', { controllerId: 'made' });
+    await ok('setAnimator', { controller: moves });
+    const place = (name: string, components: Record<string, unknown>) => send('createEntity', { kind: 'group', name, sceneId: captured().scene.sceneId, components });
+    const animator = { controller: 'moves' };
+    expect((await place('Guard', { sprite: { sheet: 'hero' }, animator })).status).toBe(200);
+    const guard = captured().scene.entities.find((e) => e.name === 'Guard')!.id;
+    // A controller of a sprite has nothing to play on an object without one, and a model's none on a sprite.
+    expect((await place('Bare', { animator })).json).toMatchObject({ ok: false, error: { code: 'component_missing' } });
+    const clip = { ...moves, states: [{ ...plays('go', ''), motion: { kind: 'clip', clip: { assetId: 'hero-image', clip: 'run', duration: 1 } } }], transitions: [] };
+    expect((await send('setAnimator', { controller: clip })).json).toMatchObject({ ok: false });
+
+    // The graph: a new state and a wire to it, one undo.
+    const kinds = (await post('commands', { op: 'queryGameConfig', projectId: PID, args: { descriptors: true } })).json['graphKinds'] as Record<string, unknown>;
+    expect(kinds).toHaveProperty('animator-sprite');
+    await ok('graphEdit', { owner: { kind: 'animator', id: 'moves' }, ops: [{ op: 'addNodes', nodes: [{ id: 'dance', type: 'sprite', position: [600, 0], data: { animation: 'dance', loop: false } }] }, { op: 'connect', edges: [{ id: 'e1', from: { node: 'go', port: 'out' }, to: { node: 'dance', port: 'in' } }] }] });
+    const stored = () => captured().content!.animators!.find((c) => c.controllerId === 'moves')!;
+    expect(stored().states.map((s) => s.motion)).toContainEqual({ kind: 'sprite', animation: 'dance' });
+    expect(stored().transitions).toContainEqual({ from: 'go', to: 'dance', conditions: [], duration: 0, exitTime: 1 });
+
+    // What the sheet lacks: the states' animations at once, a timeline's when it is made.
+    const lacks = await problems((r) => r.length >= 2);
+    expect(lacks).toEqual([expect.stringMatching(/no animation "sleep", which the animator "Moves" of "Guard"/), expect.stringMatching(/no animation "dance", which the animator "Moves" of "Guard"/)]);
+    await ok('setTimeline', { timeline: { timelineId: 'intro', name: 'Intro', duration: 2, slots: [{ name: 'hero', entity: guard }], tracks: [{ trackId: 'figure', type: 'sprite', target: 'hero', keys: [{ time: 0, direction: 'left' }, { time: 1, animation: 'bow' }] }] } });
+    expect((await problems((r) => r.length >= 3)).filter((m) => m.includes('timeline'))).toEqual([expect.stringMatching(/no animation "bow", which the timeline "Intro" with "Guard"/)]);
+    for (const back of ['setTimeline', 'graphEdit']) await ok('undo', { }).then((r) => expect(r, back).toHaveProperty('change'));
+    await ok('setAnimator', { controller: { ...moves, states: [plays('go', 'walk'), plays('rest', 'walk')] } });
+    expect(await problems((r) => r.length === 0)).toEqual([]);
+    await ok('deleteEntity', { entityId: guard });
+    await ok('deleteAnimator', { controllerId: 'moves' });
   });
 
   it('is not deleted while a script names it, and a script naming one that would not ship is a line in Problems', async () => {

@@ -10,9 +10,11 @@
  * the copy. It sends nothing itself.
  */
 
+import { applySpriteSheetPatch, canonicalSpriteSheet } from '@thirdlight/project-model/sprite-sheet-edit';
+
 import { applyGraphOpsLocal } from '../graph/model';
 import type { BiomeDef, DressingDef, NetEndpoint, PlaneLock, SaveSchema } from '@thirdlight/project-model';
-import type { DialogueDocument, DialogueSettings, DialogueSpeaker } from '@thirdlight/project-model';
+import type { DialogueDocument, DialogueSettings, DialogueSpeaker, SpriteSheet } from '@thirdlight/project-model';
 import type { AnimatorController, DescriptorRegistry, GraphDocument, GraphKindDef, EnvironmentConfig, SceneEnvironment, InputConfig, LightingBake, MaterialDef, EffectDef, ScriptLibrary, UiDocument, UiTheme, TimelineAsset, GameMode, EventCue, GameShell, LoadableEntry } from '@thirdlight/project-model';
 import type { ChangeData } from '@thirdlight/commands';
 
@@ -68,6 +70,8 @@ export class SessionProjectState {
   protected dialogues: DialogueDocument[] = [];
   private speakers: DialogueSpeaker[] = [];
   private dialogueSettings: DialogueSettings | null = null;
+  /** The sprite sheets read so far (by id, from the index: a sheet lists its frames, and a game holds many), then the changes to them. */
+  protected spriteSheets = new Map<string, SpriteSheet>();
   /** The timelines (from queryGameConfig, then setTimeline changes). */
   private timelines: TimelineAsset[] = [];
   /** The project's input actions (null = the defaults). */
@@ -156,6 +160,7 @@ export class SessionProjectState {
     const uiThemes = (g as { uiThemes?: UiTheme[] }).uiThemes;
     this.uiThemes = Array.isArray(uiThemes) ? structuredClone(uiThemes) : [];
     this.dialogues = [];
+    this.spriteSheets = new Map();
     const speakers = (g as { speakers?: DialogueSpeaker[] }).speakers;
     this.speakers = Array.isArray(speakers) ? structuredClone(speakers) : [];
     const ds = (g as { dialogueSettings?: DialogueSettings | null }).dialogueSettings;
@@ -252,6 +257,14 @@ export class SessionProjectState {
       if (change.dialogueKind === 'dialogue') this.dialogues = replaced(this.dialogues, (d) => d.dialogueId, change.id, change.next as DialogueDocument | null);
       else if (change.dialogueKind === 'speaker') this.speakers = replaced(this.speakers, (x) => x.speakerId, change.id, change.next as DialogueSpeaker | null);
       else this.dialogueSettings = change.next === null ? null : structuredClone(change.next as DialogueSettings);
+    } else if (change.type === 'setSpriteSheet') {
+      // One sheet before/after (null = none).
+      if (change.next === null) this.spriteSheets.delete(change.sheetId);
+      else this.spriteSheets.set(change.sheetId, structuredClone(change.next));
+    } else if (change.type === 'editSpriteSheet') {
+      // What the edit made different (a sheet this editor has not read is read when something shows it).
+      const held = this.spriteSheets.get(change.sheetId);
+      if (held !== undefined) this.spriteSheets.set(change.sheetId, canonicalSpriteSheet(applySpriteSheetPatch(held, change.patch)));
     } else if (change.type === 'setDressing') {
       // One dressing before/after (null = none).
       this.dressings = replaced(this.dressings, (d) => d.dressingId, change.dressingId, change.next);
@@ -441,6 +454,24 @@ export class SessionProjectState {
   /** The conversations read so far (read-only values; `catalog.ensureResources('dialogue', ids)` reads more). */
   getDialogues(): readonly DialogueDocument[] {
     return this.dialogues;
+  }
+
+  /** A record this copy holds of the ones read by id from the index: a conversation or a sprite sheet (undefined: not read yet, or none). */
+  protected heldRecord(kind: string, id: string): DialogueDocument | SpriteSheet | undefined {
+    if (kind === 'dialogue') return this.dialogues.find((d) => d.dialogueId === id);
+    return kind === 'spritesheet' ? this.spriteSheets.get(id) : undefined;
+  }
+
+  /** Take in records read by id. */
+  protected holdRecords(kind: string, records: readonly Record<string, unknown>[]): void {
+    const copies = structuredClone(records);
+    if (kind === 'spritesheet') {
+      for (const s of copies as unknown as SpriteSheet[]) this.spriteSheets.set(s.sheetId, s);
+    } else if (kind === 'dialogue') {
+      const byId = new Map(this.dialogues.map((d) => [d.dialogueId, d] as const));
+      for (const d of copies as unknown as DialogueDocument[]) byId.set(d.dialogueId, d);
+      this.dialogues = [...byId.values()].sort((a, b) => (a.dialogueId < b.dialogueId ? -1 : 1));
+    }
   }
 
   /** The speaker registry. */

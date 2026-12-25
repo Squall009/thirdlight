@@ -1,6 +1,6 @@
 /**
- * Animator controllers (state machines for model animation) and
- * the `animator` component that puts one on a model entity.
+ * Animator controllers (state machines for the animation of a model or a
+ * sprite) and the `animator` component that puts one on such an entity.
  *
  * A controller (`content.animators[]`) has parameters (float, int, bool,
  * trigger), states — each plays one clip or a 1D blend tree of clips —,
@@ -16,6 +16,14 @@
  * `mask` (empty = every bone), with a weight (0–1, optionally times a float
  * parameter). A layer state may be `empty` (the layers under it show
  * through).
+ *
+ * A controller plays either a model's clips or a sprite's animations, never
+ * both ({@link animatorFamily}). A sprite's state names an animation of the
+ * sheet that the object's sprite shows, and nothing of its length: that is the
+ * sheet's, so a step made longer there is longer here. Pictures cannot be
+ * mixed, so what blends a model's clips has no place in such a controller: no
+ * crossfades, blend trees, layers or morph targets. What a picture sends as it
+ * comes is written in the sheet.
  */
 import { ID_RE } from './validate';
 import type { ModelErrorV2 } from './errors';
@@ -78,7 +86,9 @@ export type AnimatorMotion =
       layout?: AnimatorLayout;
     }
   /** Override layers only: nothing plays (the layers under it show through). */
-  | { kind: 'empty' };
+  | { kind: 'empty' }
+  /** A sprite's controller: an animation of the sheet its object shows, by its name. */
+  | { kind: 'sprite'; animation: string };
 
 /** One clip of a 1D blend tree. */
 export interface AnimatorBlendChild {
@@ -166,6 +176,14 @@ export interface AnimatorController {
   morphs?: AnimatorMorphBinding[];
   /** The base layer's graph layout (editor-only). */
   layout?: AnimatorLayout;
+}
+
+/** What a controller plays: the clips of a model, or the animations of a sprite. */
+export type AnimatorFamily = 'model' | 'sprite';
+
+/** A controller's family, as its first state has it (every other state is held to it). */
+export function animatorFamily(c: { readonly states: readonly { readonly motion: { readonly kind: string } }[] }): AnimatorFamily {
+  return c.states[0]?.motion.kind === 'sprite' ? 'sprite' : 'model';
 }
 
 /** One morph target driven by a parameter. */
@@ -331,8 +349,55 @@ function checkClip(v: unknown, path: string, errors: ModelErrorV2[]): void {
   if (!num(v['duration'], 0.001, 600)) err(errors, 'field_value', `${path}/duration`, 'duration is the clip length in seconds (0–600)', v['duration']);
 }
 
+/** What a state plays (`kinds`: the kinds its layer may have). */
+function checkMotion(m: unknown, path: string, params: ReadonlyMap<string, AnimatorParameterType>, kinds: readonly AnimatorMotion['kind'][], errors: ModelErrorV2[]): void {
+  if (!isPlainObject(m)) return err(errors, 'field_type', path, kinds.includes('sprite') ? 'motion is an animation of the sprite' : 'motion is a clip or a 1D blend tree', m);
+  const kind = m['kind'] as AnimatorMotion['kind'];
+  if (!kinds.includes(kind)) {
+    const why = kinds.includes('sprite') ? ' (its first state plays a sprite\'s animation: so do all of them)' : kind === 'sprite' ? ' (its first state plays a model\'s clip: so do all of them)' : kinds.includes('empty') ? '' : ' (empty is for override layers)';
+    return err(errors, 'field_value', `${path}/kind`, `motion kind is ${kinds.join(' or ')}${why}`, m['kind']);
+  }
+  switch (kind) {
+    case 'clip':
+      onlyKeys(m, ['kind', 'clip'], path, errors);
+      return checkClip(m['clip'], `${path}/clip`, errors);
+    case 'empty':
+      return onlyKeys(m, ['kind'], path, errors);
+    case 'sprite':
+      onlyKeys(m, ['kind', 'animation'], path, errors);
+      if (!isName(m['animation'])) err(errors, 'field_value', `${path}/animation`, 'animation is the name of one of the sheet\'s animations (1–128 characters)', m['animation']);
+      return;
+    case 'blend1d': {
+      onlyKeys(m, ['kind', 'parameter', 'children', 'layout'], path, errors);
+      const bp = params.get(m['parameter'] as string);
+      if (bp !== 'float' && bp !== 'int') err(errors, 'reference_missing', `${path}/parameter`, 'a blend tree reads a float or int parameter', m['parameter']);
+      const kids = m['children'];
+      if (!Array.isArray(kids) || kids.length < 2 || kids.length > MAX_BLEND_CHILDREN) return err(errors, 'field_value', `${path}/children`, `a blend tree has 2–${MAX_BLEND_CHILDREN} clips`, kids);
+      let last = -Infinity;
+      kids.forEach((k, j) => {
+        const kp = `${path}/children/${j}`;
+        if (!isPlainObject(k)) return err(errors, 'field_type', kp, 'a blend child is { threshold, clip }', k);
+        onlyKeys(k, ['threshold', 'clip', 'speed', 'position'], kp, errors);
+        if (k['position'] !== undefined && !pos2(k['position'])) err(errors, 'field_value', `${kp}/position`, 'position is [x, y]', k['position']);
+        if (k['speed'] !== undefined && !num(k['speed'], 0, MAX_BLEND_GROUND_SPEED)) err(errors, 'field_value', `${kp}/speed`, `speed is the clip's ground speed in m/s [0, ${MAX_BLEND_GROUND_SPEED}]`, k['speed']);
+        if (!num(k['threshold'], -1e6, 1e6) || k['threshold'] <= last) err(errors, 'field_value', `${kp}/threshold`, 'thresholds are numbers in increasing order', k['threshold']);
+        else last = k['threshold'];
+        checkClip(k['clip'], `${kp}/clip`, errors);
+      });
+      checkLayout(m['layout'], `${path}/layout`, new Set(kids.map((_, j) => `C${j}`)), errors);
+    }
+  }
+}
+
+/** The motions a layer's states may have. */
+const LAYER_KINDS = {
+  base: ['clip', 'blend1d'],
+  override: ['clip', 'blend1d', 'empty'],
+  sprite: ['sprite'],
+} as const satisfies Record<string, readonly AnimatorMotion['kind'][]>;
+
 /** One layer's states, entry and transitions (the base layer or an override layer). */
-function checkGraph(v: Record<string, unknown>, path: string, params: ReadonlyMap<string, AnimatorParameterType>, stateIds: Set<string>, allowEmpty: boolean, errors: ModelErrorV2[]): void {
+function checkGraph(v: Record<string, unknown>, path: string, params: ReadonlyMap<string, AnimatorParameterType>, stateIds: Set<string>, kinds: readonly AnimatorMotion['kind'][], errors: ModelErrorV2[]): void {
   const own = new Set<string>();
   const slist = v['states'];
   if (!Array.isArray(slist) || slist.length < 1 || slist.length > MAX_ANIMATOR_STATES) err(errors, 'field_value', `${path}/states`, `states is a list of 1–${MAX_ANIMATOR_STATES}`, Array.isArray(slist) ? slist.length : slist);
@@ -354,34 +419,7 @@ function checkGraph(v: Record<string, unknown>, path: string, params: ReadonlyMa
       if (s['speedParameter'] !== undefined && params.get(s['speedParameter'] as string) !== 'float') err(errors, 'reference_missing', `${sp}/speedParameter`, 'speedParameter names a float parameter', s['speedParameter']);
       const pos = s['position'];
       if (pos !== undefined && !pos2(pos)) err(errors, 'field_value', `${sp}/position`, 'position is [x, y]', pos);
-      const m = s['motion'];
-      if (!isPlainObject(m)) return err(errors, 'field_type', `${sp}/motion`, 'motion is a clip or a 1D blend tree', m);
-      if (m['kind'] === 'clip') {
-        onlyKeys(m, ['kind', 'clip'], `${sp}/motion`, errors);
-        checkClip(m['clip'], `${sp}/motion/clip`, errors);
-      } else if (m['kind'] === 'blend1d') {
-        onlyKeys(m, ['kind', 'parameter', 'children', 'layout'], `${sp}/motion`, errors);
-        const bp = params.get(m['parameter'] as string);
-        if (bp !== 'float' && bp !== 'int') err(errors, 'reference_missing', `${sp}/motion/parameter`, 'a blend tree reads a float or int parameter', m['parameter']);
-        const kids = m['children'];
-        if (!Array.isArray(kids) || kids.length < 2 || kids.length > MAX_BLEND_CHILDREN) err(errors, 'field_value', `${sp}/motion/children`, `a blend tree has 2–${MAX_BLEND_CHILDREN} clips`, kids);
-        else {
-          let last = -Infinity;
-          kids.forEach((k, j) => {
-            const kp = `${sp}/motion/children/${j}`;
-            if (!isPlainObject(k)) return err(errors, 'field_type', kp, 'a blend child is { threshold, clip }', k);
-            onlyKeys(k, ['threshold', 'clip', 'speed', 'position'], kp, errors);
-            if (k['position'] !== undefined && !pos2(k['position'])) err(errors, 'field_value', `${kp}/position`, 'position is [x, y]', k['position']);
-            if (k['speed'] !== undefined && !num(k['speed'], 0, MAX_BLEND_GROUND_SPEED)) err(errors, 'field_value', `${kp}/speed`, `speed is the clip's ground speed in m/s [0, ${MAX_BLEND_GROUND_SPEED}]`, k['speed']);
-            if (!num(k['threshold'], -1e6, 1e6) || k['threshold'] <= last) err(errors, 'field_value', `${kp}/threshold`, 'thresholds are numbers in increasing order', k['threshold']);
-            else last = k['threshold'];
-            checkClip(k['clip'], `${kp}/clip`, errors);
-          });
-          checkLayout(m['layout'], `${sp}/motion/layout`, new Set(kids.map((_, j) => `C${j}`)), errors);
-        }
-      } else if (m['kind'] === 'empty' && allowEmpty) {
-        onlyKeys(m, ['kind'], `${sp}/motion`, errors);
-      } else err(errors, 'field_value', `${sp}/motion/kind`, allowEmpty ? 'motion kind is clip, blend1d or empty' : 'motion kind is clip or blend1d (empty is for override layers)', m['kind']);
+      checkMotion(s['motion'], `${sp}/motion`, params, kinds, errors);
     });
 
   if (typeof v['entry'] !== 'string' || !own.has(v['entry'])) err(errors, 'reference_missing', `${path}/entry`, 'entry names a state of this layer', v['entry']);
@@ -399,6 +437,8 @@ function checkGraph(v: Record<string, unknown>, path: string, params: ReadonlyMa
       if (!num(t['duration'], 0, 10)) err(errors, 'field_value', `${tp}/duration`, 'duration is the crossfade in seconds [0, 10]', t['duration']);
       if (t['exitTime'] !== undefined && !num(t['exitTime'], 0, 100)) err(errors, 'field_value', `${tp}/exitTime`, 'exitTime is a normalized time [0, 100]', t['exitTime']);
       if (t['interruption'] !== undefined && t['interruption'] !== 'none' && t['interruption'] !== 'source') err(errors, 'field_value', `${tp}/interruption`, 'interruption is none or source', t['interruption']);
+      if (kinds.includes('sprite') && t['duration'] !== 0) err(errors, 'field_value', `${tp}/duration`, 'pictures are not mixed: a transition between a sprite\'s states has the duration 0', t['duration']);
+      if (kinds.includes('sprite') && t['interruption'] !== undefined) err(errors, 'field_unexpected', `${tp}/interruption`, 'a sprite\'s controller has no crossfade to interrupt', t['interruption']);
       const conds = t['conditions'];
       if (!Array.isArray(conds) || conds.length > MAX_ANIMATOR_CONDITIONS) return err(errors, 'field_value', `${tp}/conditions`, `conditions is a list of at most ${MAX_ANIMATOR_CONDITIONS}`, conds);
       if (conds.length === 0 && t['exitTime'] === undefined) err(errors, 'field_value', `${tp}/conditions`, 'a transition needs a condition or an exit time', conds);
@@ -416,7 +456,6 @@ function checkGraph(v: Record<string, unknown>, path: string, params: ReadonlyMa
         if (!numeric && c['value'] !== undefined) err(errors, 'field_unexpected', `${cp}/value`, 'only number conditions have a value', c['value']);
       });
     });
-
 }
 
 /** One controller (structure, ranges and its internal references). */
@@ -448,9 +487,16 @@ export function validateAnimatorController(value: unknown, path: string, errors:
     });
 
   const stateIds = new Set<string>();
-  checkGraph(v, path, params, stateIds, false, errors);
+  const first = (Array.isArray(v['states']) ? v['states'][0] : undefined) as { motion?: { kind?: unknown } } | null | undefined;
+  const sprite = first?.motion?.kind === 'sprite';
+  checkGraph(v, path, params, stateIds, sprite ? LAYER_KINDS.sprite : LAYER_KINDS.base, errors);
+  if (sprite) {
+    if (v['layers'] !== undefined) err(errors, 'field_unexpected', `${path}/layers`, 'a sprite\'s controller has no override layers: a sprite shows one picture at a time', v['layers']);
+    if (Array.isArray(v['morphs']) && v['morphs'].length > 0) err(errors, 'field_unexpected', `${path}/morphs`, 'a sprite has no morph targets', v['morphs']);
+    if (Array.isArray(v['events']) && v['events'].length > 0) err(errors, 'field_unexpected', `${path}/events`, 'what a sprite\'s picture sends as it comes is written in its sheet\'s steps', v['events']);
+  }
 
-  const layers = v['layers'];
+  const layers = sprite ? undefined : v['layers'];
   if (layers !== undefined) {
     if (!Array.isArray(layers) || layers.length < 1 || layers.length > MAX_ANIMATOR_LAYERS) err(errors, 'field_value', `${path}/layers`, `layers is a list of 1–${MAX_ANIMATOR_LAYERS} override layers (absent = the base layer only)`, Array.isArray(layers) ? layers.length : layers);
     else
@@ -471,7 +517,7 @@ export function validateAnimatorController(value: unknown, path: string, errors:
         }
         if (!num(l['weight'], 0, 1)) err(errors, 'field_value', `${lp}/weight`, 'weight is a number in [0, 1]', l['weight']);
         if (l['weightParameter'] !== undefined && params.get(l['weightParameter'] as string) !== 'float') err(errors, 'reference_missing', `${lp}/weightParameter`, 'weightParameter names a float parameter', l['weightParameter']);
-        checkGraph(l, lp, params, stateIds, true, errors);
+        checkGraph(l, lp, params, stateIds, LAYER_KINDS.override, errors);
       });
   }
 
@@ -603,12 +649,23 @@ const withLayout = (l: AnimatorLayout | undefined): { layout?: AnimatorLayout } 
   return c !== undefined ? { layout: c } : {};
 };
 
-const canonicalMotion = (m: AnimatorMotion): AnimatorMotion =>
-  m.kind === 'clip'
-    ? { kind: 'clip', clip: clipOf(m.clip) }
-    : m.kind === 'blend1d'
-      ? { kind: 'blend1d', parameter: m.parameter, children: m.children.map((k) => ({ threshold: k.threshold, clip: clipOf(k.clip), ...(k.speed !== undefined ? { speed: k.speed } : {}), ...(k.position !== undefined ? { position: p2(k.position) } : {}) })), ...withLayout(m.layout) }
-      : { kind: 'empty' };
+function canonicalMotion(m: AnimatorMotion): AnimatorMotion {
+  switch (m.kind) {
+    case 'clip':
+      return { kind: 'clip', clip: clipOf(m.clip) };
+    case 'blend1d':
+      return {
+        kind: 'blend1d',
+        parameter: m.parameter,
+        children: m.children.map((k) => ({ threshold: k.threshold, clip: clipOf(k.clip), ...(k.speed !== undefined ? { speed: k.speed } : {}), ...(k.position !== undefined ? { position: p2(k.position) } : {}) })),
+        ...withLayout(m.layout),
+      };
+    case 'sprite':
+      return { kind: 'sprite', animation: m.animation };
+    case 'empty':
+      return { kind: 'empty' };
+  }
+}
 const canonicalStates = (list: readonly AnimatorState[]): AnimatorState[] =>
   list.map((s) => ({
     id: s.id,

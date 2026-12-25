@@ -30,6 +30,10 @@ export interface SpritePlayState {
   readonly at?: number;
   /** The time in this step, in the player's units. */
   readonly spent?: number;
+  /** How often it has gone round since it was started. */
+  readonly rounds?: number;
+  /** Goes round, or does not, as an animator's state says (absent: as the sheet does). */
+  readonly loop?: boolean;
   readonly held?: true;
   readonly ended?: true;
   readonly speed?: number;
@@ -37,12 +41,6 @@ export interface SpritePlayState {
 }
 
 const NOTHING: readonly string[] = Object.freeze([]);
-
-/** How many steps a round has: back and forth shows the last once, and the first once when it goes round again. */
-function roundLength(a: SpriteAnimationTiming): number {
-  const n = a.steps.length;
-  return a.pingPong !== true || n < 2 ? n : a.loop === true ? 2 * n - 2 : 2 * n - 1;
-}
 
 /** The step a place in the round shows. */
 function stepAt(a: SpriteAnimationTiming, at: number): number {
@@ -54,6 +52,9 @@ export class SpritePlayer {
   private now: SpriteAnimationTiming | null = null;
   private at = 0;
   private spent = NOT_BEGUN;
+  private rounds = 0;
+  /** What an animator's state says of going round (null: the sheet's own setting holds). */
+  private loop: boolean | null = null;
   private held = false;
   private ended = false;
   private units = SPEED_UNITS;
@@ -74,10 +75,29 @@ export class SpritePlayer {
     return a.steps[stepAt(a, at)]![0] * this.hz;
   }
 
-  private begin(a: SpriteAnimationTiming | null): void {
+  private loops(a: SpriteAnimationTiming): boolean {
+    return this.loop ?? a.loop === true;
+  }
+
+  /** How many steps a round has: back and forth shows the last once, and the first once when it goes round again. */
+  private roundSteps(a: SpriteAnimationTiming): number {
+    const n = a.steps.length;
+    return a.pingPong !== true || n < 2 ? n : this.loops(a) ? 2 * n - 2 : 2 * n - 1;
+  }
+
+  /** The time of the steps of a round before the one at `to`. */
+  private unitsTo(a: SpriteAnimationTiming, to: number): number {
+    let units = 0;
+    for (let i = 0; i < to; i += 1) units += this.lengthAt(a, i);
+    return units;
+  }
+
+  private begin(a: SpriteAnimationTiming | null, loop: boolean | null = null): void {
     this.now = a;
     this.at = 0;
     this.spent = NOT_BEGUN;
+    this.rounds = 0;
+    this.loop = loop;
     this.held = false;
     this.ended = false;
     this.single = null;
@@ -96,6 +116,17 @@ export class SpritePlayer {
     if (a === undefined) return false;
     this.waiting = [];
     if (a !== this.now || !this.playing() || restart) this.begin(a);
+    return true;
+  }
+
+  /** Play as an animator's state says: from the start, or as if it had gone through `start` times already. False: the sheet lacks it, and nothing changed. */
+  perform(name: string, loop: boolean, start = 0): boolean {
+    const a = this.find(name);
+    if (a === undefined) return false;
+    this.waiting = [];
+    this.begin(a, loop);
+    if (start > 0) this.startAt(loop ? start % 1 : Math.min(1, start));
+    if (loop) this.rounds = Math.floor(start);
     return true;
   }
 
@@ -139,9 +170,9 @@ export class SpritePlayer {
 
   /** Stand at a place of an animation that may have changed since: past its end is its start, and one that had ended stands at its end. */
   private place(a: SpriteAnimationTiming, at: number, spent: number, ended: boolean): void {
-    const round = roundLength(a);
+    const round = this.roundSteps(a);
     this.now = a;
-    this.ended = ended && a.loop !== true;
+    this.ended = ended && !this.loops(a);
     this.at = this.ended ? round - 1 : at < round ? at : 0;
     const length = this.lengthAt(a, this.at);
     this.spent = this.ended ? length : Math.min(spent, length - 1);
@@ -151,9 +182,7 @@ export class SpritePlayer {
   startAt(share: number): void {
     const a = this.now;
     if (a === null) return;
-    const round = roundLength(a);
-    let left = 0;
-    for (let i = 0; i < round; i += 1) left += this.lengthAt(a, i);
+    let left = this.unitsTo(a, this.roundSteps(a));
     left = Math.min(left - 1, Math.floor(left * share));
     this.at = 0;
     for (; left >= this.lengthAt(a, this.at); this.at += 1) left -= this.lengthAt(a, this.at);
@@ -162,17 +191,34 @@ export class SpritePlayer {
 
   /** One simulation step: the events of the steps that started in it. */
   step(): readonly string[] {
-    let a = this.now;
-    if (a === null || !this.playing()) return NOTHING;
-    if (this.spent === NOT_BEGUN) {
-      this.spent = 0;
-      return a.steps[0]!.slice(1) as string[];
+    if (this.now === null || !this.playing()) return NOTHING;
+    if (this.spent !== NOT_BEGUN) return this.move(this.now, this.units);
+    this.spent = 0;
+    return this.now.steps[0]!.slice(1) as string[];
+  }
+
+  /** Many simulation steps at once that send nothing: a cutscene that is skipped ends as if it had been watched. */
+  pass(steps: number): void {
+    const a = this.now;
+    if (a === null || steps < 1 || !this.playing()) return;
+    let units = (this.spent === NOT_BEGUN ? steps - 1 : steps) * this.units;
+    this.spent = Math.max(0, this.spent);
+    if (this.loops(a) && this.waiting.length === 0) {
+      // Whole rounds change nothing but their number.
+      const round = this.unitsTo(a, this.roundSteps(a));
+      this.rounds += Math.floor(units / round);
+      units %= round;
     }
-    this.spent += this.units;
+    this.move(a, units);
+  }
+
+  /** Go on by a time: the events of the steps that started in it. */
+  private move(a: SpriteAnimationTiming, units: number): readonly string[] {
+    this.spent += units;
     let sent: string[] | null = null;
     for (let end = this.lengthAt(a, this.at); this.spent >= end; end = this.lengthAt(a, this.at)) {
-      const last = this.at + 1 >= roundLength(a);
-      if (last && this.waiting.length === 0 && a.loop !== true) {
+      const last = this.at + 1 >= this.roundSteps(a);
+      if (last && this.waiting.length === 0 && !this.loops(a)) {
         // Played once: the last picture stays, its time at its end.
         this.ended = true;
         this.spent = end;
@@ -182,7 +228,11 @@ export class SpritePlayer {
       if (!last) this.at += 1;
       else {
         this.at = 0;
-        if (this.waiting.length > 0) this.now = a = this.find(this.waiting.shift()!)!;
+        this.rounds += 1;
+        if (this.waiting.length > 0) {
+          this.now = a = this.find(this.waiting.shift()!)!;
+          this.rounds = 0;
+        }
       }
       const row = a.steps[stepAt(a, this.at)]!;
       if (row.length > 1) (sent ??= []).push(...(row.slice(1) as string[]));
@@ -192,7 +242,7 @@ export class SpritePlayer {
 
   /** Whether it comes to an end by itself, or has. */
   ends(): boolean {
-    return this.now !== null && this.single === null && this.now.loop !== true;
+    return this.now !== null && this.single === null && !this.loops(this.now);
   }
 
   /** Whether an animation plays (one at speed 0 does): not once it has reached its end, is held, or one frame shows. */
@@ -216,10 +266,19 @@ export class SpritePlayer {
   /** Seconds into the round, as at speed 1. */
   time(): number {
     const a = this.now;
-    if (a === null) return 0;
-    let units = Math.max(0, this.spent);
-    for (let i = 0; i < this.at; i += 1) units += this.lengthAt(a, i);
-    return units / (SPEED_UNITS * this.hz);
+    return a === null ? 0 : (this.unitsTo(a, this.at) + Math.max(0, this.spent)) / (SPEED_UNITS * this.hz);
+  }
+
+  /**
+   * How often it will have gone through with the simulation step to come: 1 is
+   * once, and going round again counts on. Who changes the animation at 1 does
+   * so just as its last picture has been shown for all of its time.
+   */
+  progress(): number {
+    const a = this.now;
+    if (a === null || this.ended) return 1;
+    if (this.spent === NOT_BEGUN) return 0;
+    return this.rounds + (this.unitsTo(a, this.at) + this.spent + this.units) / this.unitsTo(a, this.roundSteps(a));
   }
 
   save(): SpritePlayState {
@@ -228,6 +287,8 @@ export class SpritePlayer {
       ...(this.single !== null ? { frame: this.single } : {}),
       ...(this.at !== 0 ? { at: this.at } : {}),
       ...(this.spent !== NOT_BEGUN ? { spent: this.spent } : {}),
+      ...(this.rounds !== 0 ? { rounds: this.rounds } : {}),
+      ...(this.loop !== null ? { loop: this.loop } : {}),
       ...(this.held ? { held: true as const } : {}),
       ...(this.ended ? { ended: true as const } : {}),
       ...(this.units !== SPEED_UNITS ? { speed: this.speed() } : {}),
@@ -245,6 +306,8 @@ export class SpritePlayer {
     this.held = s.held === true;
     if (a === undefined) return;
     this.waiting = (s.queue ?? []).filter((n) => this.find(n) !== undefined);
+    this.loop = s.loop ?? null;
+    this.rounds = s.rounds ?? 0;
     this.place(a, s.at ?? 0, s.spent ?? NOT_BEGUN, s.ended === true);
   }
 }
@@ -256,7 +319,8 @@ export function spritePlayStateProblem(v: unknown): string | null {
   const text = (x: unknown): boolean => x === undefined || typeof x === 'string';
   const whole = (x: unknown, min: number): boolean => x === undefined || (Number.isSafeInteger(x) && (x as number) >= min);
   if (!text(s['animation']) || !text(s['frame'])) return 'names an animation and a frame by their names';
-  if (!whole(s['at'], 0) || !whole(s['spent'], 0)) return 'counts its time in whole numbers';
+  if (!whole(s['at'], 0) || !whole(s['spent'], 0) || !whole(s['rounds'], 0)) return 'counts its time in whole numbers';
+  if (s['loop'] !== undefined && typeof s['loop'] !== 'boolean') return 'goes round again or does not';
   if (s['speed'] !== undefined && (typeof s['speed'] !== 'number' || !Number.isFinite(s['speed']) || s['speed'] < 0)) return 'has a speed from 0';
   if ((s['held'] !== undefined && s['held'] !== true) || (s['ended'] !== undefined && s['ended'] !== true)) return 'holds or has ended, or says neither';
   if (s['queue'] !== undefined && !(Array.isArray(s['queue']) && s['queue'].every((x) => typeof x === 'string'))) return 'queues animations by their names';

@@ -57,7 +57,7 @@ export function workspaceHostOf(input: WorkspaceHostInput): WorkspaceHost {
   const { dialogueCommand, dialogueError, effectCommand, effectError, graphDocCommand, materialError, onTimelinePreview, saveMaterial, sendGraphEdit, setUiError, showGraph, timelineCommand, timelineError, uiCommand, uiError } = input.docCmds;
   const { activePlay, behaviorError, behaviorProps, checkScript, checkVisualScript, libraryDrafts, libraryDraftsVersion, onLibraryDraftChange, publishScript, publishVisualScript, saveDeclaration, saveLibrary, scriptDrafts, sourceFocus } = input.scripting;
   const { animatorError, animatorGraphEdit, animatorProps, deleteAnimator, previewAnimator, saveAnimator } = input.animator;
-  const { clipsOf, skeletonOf } = input.animator;
+  const { animatorSheet, clipsOf, pickAnimatorSheet, skeletonOf } = input.animator;
   const workspaceHost: WorkspaceHost = {
     animator: animatorProps,
     animatorDocument: (controllerId) => ({
@@ -78,6 +78,8 @@ export function workspaceHostOf(input: WorkspaceHostInput): WorkspaceHost {
       onGraphEdit: animatorGraphEdit,
       onSelection: (ownerId, ids) => setAnimatorSelection({ ownerId, ids }),
       focus: animatorFocus,
+      sheet: animatorSheet(controllerId),
+      onSheet: (sheetId) => pickAnimatorSheet(controllerId, sheetId),
     }),
     behavior: behaviorProps,
     script: {

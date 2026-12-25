@@ -96,6 +96,7 @@ export function timelineHostOf(p: TimelineParts): TimelineHost {
     // The dialogue track runs a node through the dialogue runner and waits while it runs.
     ...(p.dialogue.enabled ? { dialogue: p.dialogue.timelinePort() } : {}),
     character: chars.director.timelinePort,
+    sprite: animators.sprites.timelinePort,
     warn,
   };
 }

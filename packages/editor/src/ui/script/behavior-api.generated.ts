@@ -175,7 +175,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "play",
       "kind": "method",
       "detail": "(state: string, fade?: number | undefined, layer?: number | undefined, time?: number | undefined): boolean",
-      "doc": "Go to a state by name over `fade` seconds (0: at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its beginning). False for an unknown state or laye"
+      "doc": "Go to a state by name over `fade` seconds (0: at once; a sprite's states always change at once), on layer `layer` (0: the base layer, 1 the first override layer), the state starting at normalized time `time` (0–1 of its length; 0: its begin"
     },
     {
       "name": "setLookTarget",

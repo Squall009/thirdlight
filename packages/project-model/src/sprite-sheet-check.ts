@@ -14,13 +14,17 @@
  *   pixel outside a frame, so an uncompressed sheet needs no room between
  *   its frames; compression works on blocks of 4 × 4 pixels, and a block on a
  *   frame's edge mixes the two frames it covers;
- * - an object shows an animation or a frame its sheet does not have
- *   (`spriteUseProblems`): one line a name, however many objects ask for it.
+ * - an object shows an animation or a frame its sheet does not have, by its
+ *   own settings, by a state of its animator or by a key of a timeline that is
+ *   made for it (`spriteUseProblems`): one line a name, however many objects
+ *   ask for it.
  */
+import { animatorStates, type AnimatorController } from './animator';
 import type { AssetRecordV3 } from './types-v3';
 import { sceneObjectsAssembled } from './prefab-assembly';
 import type { SpriteComponent } from './sprite';
 import { SPRITE_PAGE_MAPS, spriteFrame, type SpriteFrameRow, type SpriteSheet } from './sprite-sheet';
+import type { TimelineAsset } from './timelines';
 
 export const SPRITE_TEXTURE_MISSING = 'sprite_texture_missing';
 export const SPRITE_PAGE_CHANGED = 'sprite_page_changed';
@@ -81,35 +85,74 @@ interface SpriteHolder {
   readonly id?: string;
   readonly localId?: string;
   readonly name?: string;
-  readonly components: { readonly sprite?: SpriteComponent };
+  readonly components: { readonly sprite?: SpriteComponent; readonly animator?: { readonly controller: string } };
+}
+
+interface SpriteUses {
+  readonly spriteSheets?: readonly SpriteSheet[];
+  readonly animators?: readonly AnimatorController[];
+  readonly timelines?: readonly TimelineAsset[];
+  readonly prefabs?: readonly unknown[];
+}
+
+/** Something that has objects show pictures, and what it asks their sheets for. */
+interface SpriteAsker {
+  readonly by: string;
+  readonly animations: ReadonlySet<string>;
+  readonly frames: ReadonlySet<string>;
+}
+
+/** Per object: the timelines whose sprite tracks are bound to it unless a script binds another. */
+function timelineAskers(timelines: readonly TimelineAsset[]): Map<string, SpriteAsker[]> {
+  const out = new Map<string, SpriteAsker[]>();
+  for (const tl of timelines) {
+    for (const slot of tl.slots ?? []) {
+      const keys = tl.tracks.flatMap((t) => (t.type === 'sprite' && t.target === slot.name ? t.keys : []));
+      if (slot.entity === undefined || keys.length === 0) continue;
+      const named = (of: 'animation' | 'frame'): ReadonlySet<string> => new Set(keys.flatMap((k) => k[of] ?? []));
+      out.set(slot.entity, [...(out.get(slot.entity) ?? []), { by: `the timeline "${tl.name}" with `, animations: named('animation'), frames: named('frame') }]);
+    }
+  }
+  return out;
 }
 
 /** What the objects of a project's scenes and prefabs show that their sheets do not have. */
-export function spriteUseProblems(content: { readonly spriteSheets?: readonly SpriteSheet[]; readonly prefabs?: readonly unknown[] } | null | undefined, scenes: readonly unknown[]): SpriteSheetProblem[] {
+export function spriteUseProblems(content: SpriteUses | null | undefined, scenes: readonly unknown[]): SpriteSheetProblem[] {
   const sheets = new Map((content?.spriteSheets ?? []).map((s) => [s.sheetId, { sheet: s, animations: new Set(s.animations.map((a) => a.name)), frames: new Set(s.frames.map((f) => f[0])) }]));
   if (sheets.size === 0) return [];
-  /** Per line: its sheet and what it lacks, the first object that asks for it, and how many do. */
-  const lacks = new Map<string, { readonly sheet: SpriteSheet; readonly what: string; readonly first: string; count: number }>();
+  const none: ReadonlySet<string> = new Set();
+  const controllers = new Map(
+    (content?.animators ?? []).map((c): [string, SpriteAsker] => [c.controllerId, { by: `the animator "${c.name}" of `, animations: new Set(animatorStates(c).flatMap((s) => (s.motion.kind === 'sprite' ? [s.motion.animation] : []))), frames: none }]),
+  );
+  const timelines = timelineAskers(content?.timelines ?? []);
+  /** Per line: its sheet, what it lacks and who shows it, the first object that asks for it, and how many do. */
+  const lacks = new Map<string, { readonly sheet: SpriteSheet; readonly what: string; readonly by: string; readonly first: string; count: number }>();
   const note = (e: SpriteHolder, where: string): void => {
     const c = e.components.sprite;
     const known = c === undefined ? undefined : sheets.get(c.sheet);
     if (c === undefined || known === undefined) return;
-    const what = c.frame !== undefined ? (known.frames.has(c.frame) ? null : `frame "${c.frame}"`) : c.animation === undefined || known.animations.has(c.animation) ? null : `animation "${c.animation}"`;
-    if (what === null) return;
-    const key = JSON.stringify([c.sheet, what]);
-    const line = lacks.get(key);
-    if (line !== undefined) line.count += 1;
-    else lacks.set(key, { sheet: known.sheet, what, first: `"${e.name ?? e.id ?? e.localId ?? ''}" in ${where}`, count: 1 });
+    const lack = (what: string, by: string): void => {
+      const key = JSON.stringify([c.sheet, what, by]);
+      const line = lacks.get(key);
+      if (line !== undefined) line.count += 1;
+      else lacks.set(key, { sheet: known.sheet, what, by, first: `"${e.name ?? e.id ?? e.localId ?? ''}" in ${where}`, count: 1 });
+    };
+    const animator = e.components.animator === undefined ? undefined : controllers.get(e.components.animator.controller);
+    const own: SpriteAsker = { by: '', animations: new Set(c.frame === undefined && c.animation !== undefined ? [c.animation] : []), frames: new Set(c.frame !== undefined ? [c.frame] : []) };
+    for (const { by, animations, frames } of [own, ...(animator !== undefined ? [animator] : []), ...(timelines.get(e.id ?? '') ?? [])]) {
+      for (const name of animations) if (!known.animations.has(name)) lack(`animation "${name}"`, by);
+      for (const name of frames) if (!known.frames.has(name)) lack(`frame "${name}"`, by);
+    }
   };
   const prefabs = (content?.prefabs ?? []) as readonly { readonly prefabId: string; readonly displayName?: string; readonly entities: readonly SpriteHolder[] }[];
   for (const sc of scenes as readonly { readonly sceneId: string; readonly entities: readonly SpriteHolder[] }[]) {
     for (const e of sceneObjectsAssembled(sc.entities as never, prefabs as never) as readonly SpriteHolder[]) note(e, `the scene "${sc.sceneId}"`);
   }
   for (const d of prefabs) for (const e of d.entities) note(e, `the prefab "${d.displayName ?? d.prefabId}"`);
-  return [...lacks.values()].map(({ sheet, what, first, count }) => ({
+  return [...lacks.values()].map(({ sheet, what, by, first, count }) => ({
     code: SPRITE_PICTURE_MISSING,
     sheetId: sheet.sheetId,
-    line: `${nameOf(sheet)}: it has no ${what}, which ${first} shows${count > 1 ? ` (and ${count - 1} more object${count > 2 ? 's' : ''})` : ''}: name one the sheet has`,
+    line: `${nameOf(sheet)}: it has no ${what}, which ${by}${first} shows${count > 1 ? ` (and ${count - 1} more object${count > 2 ? 's' : ''})` : ''}: name one the sheet has`,
   }));
 }
 

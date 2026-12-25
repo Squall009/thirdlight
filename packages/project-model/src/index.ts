@@ -548,7 +548,7 @@ export {
   type GraphPortType,
   type GraphValue,
 } from './graph';
-export { ANIMATOR_BLEND_GRAPH_KIND, ANIMATOR_GRAPH_KIND, ANIMATOR_LAYER_GRAPH_KIND, GRAPH_KINDS, TEST_GRAPH_KIND } from './graph-kinds';
+export { ANIMATOR_BLEND_GRAPH_KIND, ANIMATOR_GRAPH_KIND, ANIMATOR_LAYER_GRAPH_KIND, ANIMATOR_SPRITE_GRAPH_KIND, GRAPH_KINDS, TEST_GRAPH_KIND } from './graph-kinds';
 // Visual scripts (the `behavior` graph kinds, their node catalogue and compile checks).
 export {
   BEHAVIOR_API_NODES,
@@ -899,6 +899,7 @@ export {
   ANIMATOR_PARAMETER_TYPES,
   ANIMATOR_RESERVED_GRAPH_ID_RE,
   animatorAssetIds,
+  animatorFamily,
   animatorsForRuntime,
   animatorStates,
   canonicalAnimatorController,
@@ -917,6 +918,7 @@ export {
   type AnimatorConditionOp,
   type AnimatorController,
   type AnimatorEvent,
+  type AnimatorFamily,
   type AnimatorLayer,
   type AnimatorLayout,
   type AnimatorLookAt,

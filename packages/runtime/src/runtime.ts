@@ -684,7 +684,7 @@ export class RuntimeInstance implements Runtime {
       get environment() { return rt.environment; },
       sceneLoaded: (sceneId) => rt.scenes.isLoaded(sceneId),
       get entityAccess() { return rt.entityAccess; },
-      get sprites() { return rt.animators.sprites; },
+      get animators() { return rt.animators; },
       blocks: () => rt.blocks,
       spawnedCopies: () => rt.entities.spawnRequests.savedCopies(),
       spawnedCopiesProblem: (value) => rt.entities.spawnRequests.savedCopiesProblem(value),

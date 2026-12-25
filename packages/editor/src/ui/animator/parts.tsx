@@ -2,18 +2,19 @@
  * Pieces shared by the Animator's views — the bottom-dock
  * controller list, the "Animator: <controller>" tab (graph, layers,
  * parameters) and its Inspector extension: clip choices of a controller's
- * model, the clip picker, layer settings (weight, bone mask) and the
- * parameter list. The live preview runs in the editor window's preview pane.
+ * model, the clip picker, the sheet of a sprite's controller, layer settings
+ * (weight, bone mask), the parameter list and what a new controller is made of. The live preview runs in the editor window's preview pane.
  *
  * Browser-only (React).
  */
 import { useEffect, useState, type JSX } from 'react';
 import type * as THREE from 'three';
-import type { AnimatorClipRef, AnimatorController, AnimatorLayer, AnimatorParameter, AnimatorState, AnimatorTransition } from '@thirdlight/project-model';
+import type { AnimatorClipRef, AnimatorController, AnimatorLayer, AnimatorParameter, AnimatorState, AnimatorTransition, SpriteSheet } from '@thirdlight/project-model';
 import { MAX_ANIMATOR_LAYERS } from '@thirdlight/project-model/limits';
 
-import { useAssetSummaries, useCatalog } from '../catalog/catalog-context';
-import { MODEL_KINDS } from '../catalog/RefPicker';
+import { useAssetSummaries, useCatalog, useSpriteSheet } from '../catalog/catalog-context';
+import { MODEL_KINDS, SPRITE_SHEET_KINDS } from '../catalog/RefPicker';
+import { useIndexList } from '../catalog/useIndexList';
 
 export interface ClipInfo {
   name: string;
@@ -100,6 +101,18 @@ export function useRigOf(c: AnimatorController | null): string | undefined {
 }
 
 /**
+ * The sheet whose animations the editors of a sprite's controller offer: a
+ * controller names animations, not a sheet, so that figures drawn alike share
+ * it. `chosen`: the one picked in its tab, or an object's that plays it; the
+ * project's first without either (none for a model's controller).
+ */
+export function useSheetOf(sprites: boolean, chosen: string | null): { sheetId: string | null; sheet: SpriteSheet | undefined } {
+  const first = useIndexList({ kinds: SPRITE_SHEET_KINDS }, sprites).entry(0)?.id ?? null;
+  const sheetId = sprites ? (chosen ?? first) : null;
+  return { sheetId, sheet: useSpriteSheet(sheetId) };
+}
+
+/**
  * The clips of `model` and of every animation-only asset marked "clips for"
  * it (the models whose index entry names it, checked on their summaries;
  * loaded asynchronously).
@@ -180,52 +193,81 @@ export function paramOptions(c: AnimatorController, types: readonly string[]): J
     ));
 }
 
+/** What a new controller's states can play: a model's clips, or a sprite sheet's animations. */
+export interface MotionSource {
+  readonly motions: readonly { readonly name: string; readonly motion: AnimatorState['motion']; readonly loop: boolean }[];
+  /** Pictures do not mix: a sprite's transitions cut. */
+  readonly cuts: boolean;
+  /** Why no controller can be made: nothing to play, no idle or run among them. */
+  readonly nothing: string;
+  readonly noLocomotion: string;
+}
+
+export function modelMotions(assetId: string, clips: readonly ClipInfo[]): MotionSource {
+  return {
+    motions: clips.map((c) => ({ name: c.name, motion: { kind: 'clip', clip: { assetId, clip: c.name, duration: Math.max(0.001, c.duration) } }, loop: true })),
+    cuts: false,
+    nothing: 'the chosen model has no animation clips (choose one that has in the project window)',
+    noLocomotion: 'the model needs at least an idle and a run (or walk) clip',
+  };
+}
+
+export function spriteMotions(sheet: SpriteSheet): MotionSource {
+  return {
+    motions: sheet.animations.map((a) => ({ name: a.name, motion: { kind: 'sprite', animation: a.name }, loop: a.loop === true })),
+    cuts: true,
+    nothing: 'the chosen sprite sheet has no animations (choose one that has in the project window)',
+    noLocomotion: 'the sprite sheet needs at least an idle and a run (or walk) animation',
+  };
+}
+
 /**
- * A character locomotion controller from clips named like
+ * A character locomotion controller from clips or animations named like
  * idle/run (or walk)/jump/fall/land. An opt-in preset driven by the parameters
  * the engine's character controller sets on its animators (speed, grounded,
  * velocityY and landed: the motion's names, no genre), not a default. Thresholds (genre-neutral
  * reasons): run above 0.2 m/s — 5 % of the default 4 m/s run speed, clearly moving
  * rather than drifting at any character scale; jump/fall beyond ±0.5 m/s vertical —
  * above the small vertical motion of ground snap and slopes, far below a 7 m/s jump;
- * crossfades 0.05–0.15 s — quick enough to follow input, long enough to hide the cut.
+ * crossfades 0.05–0.15 s — quick enough to follow input, long enough to hide the cut (a sprite's states cut).
  */
-export function locomotionController(controllerId: string, assetId: string, clips: readonly ClipInfo[]): AnimatorController | string {
-  const find = (...names: string[]): ClipInfo | undefined => clips.find((c) => names.some((n) => c.name.toLowerCase() === n)) ?? clips.find((c) => names.some((n) => c.name.toLowerCase().includes(n)));
+export function locomotionController(controllerId: string, from: MotionSource): AnimatorController | string {
+  const find = (...names: string[]): AnimatorState['motion'] | undefined =>
+    (from.motions.find((c) => names.some((n) => c.name.toLowerCase() === n)) ?? from.motions.find((c) => names.some((n) => c.name.toLowerCase().includes(n))))?.motion;
   const idle = find('idle');
   const run = find('run', 'walk');
-  if (idle === undefined || run === undefined) return 'the model needs at least an idle and a run (or walk) clip';
+  if (idle === undefined || run === undefined) return from.noLocomotion;
   const jump = find('jump');
   const fall = find('fall', 'airborne');
   const land = find('land');
-  const ref = (c: ClipInfo): AnimatorClipRef => ({ assetId, clip: c.name, duration: c.duration });
+  const fade = (seconds: number): number => (from.cuts ? 0 : seconds);
   const states: AnimatorState[] = [
-    { id: 'idle', name: 'Idle', motion: { kind: 'clip', clip: ref(idle) }, speed: 1, loop: true, position: [180, 30] },
-    { id: 'run', name: 'Run', motion: { kind: 'clip', clip: ref(run) }, speed: 1, loop: true, position: [440, 30] },
+    { id: 'idle', name: 'Idle', motion: idle, speed: 1, loop: true, position: [180, 30] },
+    { id: 'run', name: 'Run', motion: run, speed: 1, loop: true, position: [440, 30] },
   ];
   const transitions: AnimatorTransition[] = [
-    { from: 'idle', to: 'run', conditions: [{ parameter: 'speed', op: 'greater', value: 0.2 }], duration: 0.12 },
-    { from: 'run', to: 'idle', conditions: [{ parameter: 'speed', op: 'less', value: 0.2 }], duration: 0.15 },
+    { from: 'idle', to: 'run', conditions: [{ parameter: 'speed', op: 'greater', value: 0.2 }], duration: fade(0.12) },
+    { from: 'run', to: 'idle', conditions: [{ parameter: 'speed', op: 'less', value: 0.2 }], duration: fade(0.15) },
   ];
   const air = fall ?? jump;
   if (jump !== undefined) {
-    states.push({ id: 'jump', name: 'Jump', motion: { kind: 'clip', clip: ref(jump) }, speed: 1, loop: false, position: [180, 190] });
-    transitions.push({ from: '*', to: 'jump', conditions: [{ parameter: 'grounded', op: 'false' }, { parameter: 'velocityY', op: 'greater', value: 0.5 }], duration: 0.05 });
+    states.push({ id: 'jump', name: 'Jump', motion: jump, speed: 1, loop: false, position: [180, 190] });
+    transitions.push({ from: '*', to: 'jump', conditions: [{ parameter: 'grounded', op: 'false' }, { parameter: 'velocityY', op: 'greater', value: 0.5 }], duration: fade(0.05) });
   }
   if (air !== undefined && air !== jump) {
-    states.push({ id: 'fall', name: 'Fall', motion: { kind: 'clip', clip: ref(air) }, speed: 1, loop: true, position: [440, 190] });
-    if (jump !== undefined) transitions.push({ from: 'jump', to: 'fall', conditions: [], duration: 0.1, exitTime: 1 });
-    transitions.push({ from: 'idle', to: 'fall', conditions: [{ parameter: 'grounded', op: 'false' }, { parameter: 'velocityY', op: 'less', value: -0.5 }], duration: 0.1 });
-    transitions.push({ from: 'run', to: 'fall', conditions: [{ parameter: 'grounded', op: 'false' }, { parameter: 'velocityY', op: 'less', value: -0.5 }], duration: 0.1 });
+    states.push({ id: 'fall', name: 'Fall', motion: air, speed: 1, loop: true, position: [440, 190] });
+    if (jump !== undefined) transitions.push({ from: 'jump', to: 'fall', conditions: [], duration: fade(0.1), exitTime: 1 });
+    transitions.push({ from: 'idle', to: 'fall', conditions: [{ parameter: 'grounded', op: 'false' }, { parameter: 'velocityY', op: 'less', value: -0.5 }], duration: fade(0.1) });
+    transitions.push({ from: 'run', to: 'fall', conditions: [{ parameter: 'grounded', op: 'false' }, { parameter: 'velocityY', op: 'less', value: -0.5 }], duration: fade(0.1) });
   }
   const airIds = states.filter((s) => s.id === 'jump' || s.id === 'fall').map((s) => s.id);
   if (land !== undefined) {
-    states.push({ id: 'land', name: 'Land', motion: { kind: 'clip', clip: ref(land) }, speed: 1, loop: false, position: [700, 190] });
-    for (const id of airIds) transitions.push({ from: id, to: 'land', conditions: [{ parameter: 'grounded', op: 'true' }], duration: 0.05 });
-    transitions.push({ from: 'land', to: 'run', conditions: [{ parameter: 'speed', op: 'greater', value: 0.2 }], duration: 0.1 });
-    transitions.push({ from: 'land', to: 'idle', conditions: [], duration: 0.1, exitTime: 1 });
+    states.push({ id: 'land', name: 'Land', motion: land, speed: 1, loop: false, position: [700, 190] });
+    for (const id of airIds) transitions.push({ from: id, to: 'land', conditions: [{ parameter: 'grounded', op: 'true' }], duration: fade(0.05) });
+    transitions.push({ from: 'land', to: 'run', conditions: [{ parameter: 'speed', op: 'greater', value: 0.2 }], duration: fade(0.1) });
+    transitions.push({ from: 'land', to: 'idle', conditions: [], duration: fade(0.1), exitTime: 1 });
   } else {
-    for (const id of airIds) transitions.push({ from: id, to: 'idle', conditions: [{ parameter: 'grounded', op: 'true' }], duration: 0.1 });
+    for (const id of airIds) transitions.push({ from: id, to: 'idle', conditions: [{ parameter: 'grounded', op: 'true' }], duration: fade(0.1) });
   }
   return {
     controllerId,
@@ -244,19 +286,20 @@ export function locomotionController(controllerId: string, assetId: string, clip
 }
 
 /**
- * The controller the project window's Create makes for a model's clips (its `name` given): character locomotion
- * from the clips' names, else one looping state playing the first clip, with a `speed` parameter to drive later.
+ * The controller the project window's Create makes for a model's clips or a sheet's animations (its `name` given):
+ * character locomotion from their names, else one state playing the first, with a `speed` parameter to drive later.
  * A string says why none can be made.
  */
-export function newAnimatorController(locomotion: boolean, controllerId: string, name: string, assetId: string, clips: readonly ClipInfo[]): AnimatorController | string {
-  if (clips.length === 0) return 'the chosen model has no animation clips (choose one that has in the project window)';
+export function newAnimatorController(locomotion: boolean, controllerId: string, name: string, from: MotionSource): AnimatorController | string {
+  const first = from.motions[0];
+  if (first === undefined) return from.nothing;
   const made: AnimatorController | string = locomotion
-    ? locomotionController(controllerId, assetId, clips)
+    ? locomotionController(controllerId, from)
     : {
         controllerId,
         name,
         parameters: [{ name: 'speed', type: 'float', default: 0 }],
-        states: [{ id: 'state-01', name: clips[0]!.name, motion: { kind: 'clip', clip: { assetId, clip: clips[0]!.name, duration: Math.max(0.001, clips[0]!.duration) } }, speed: 1, loop: true, position: [180, 40] }],
+        states: [{ id: 'state-01', name: first.name, motion: first.motion, speed: 1, loop: first.loop, position: [180, 40] }],
         transitions: [],
         entry: 'state-01',
         events: [],

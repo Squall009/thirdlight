@@ -30,8 +30,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command op arguments (setAddress to writeKitTestScene)](ops-detail-s-w.md) | 47 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FLUID_FIELDS)](types-a-f.md) | 95 sections |
 | [Types (FluidField to PrefabOverride)](types-f-p.md) | 102 sections |
-| [Types (PrefabOverrideTargetArgs to TrimRow)](types-p-t.md) | 88 sections |
-| [Types (TrimSheet to WindOctave)](types-t-w.md) | 52 sections |
+| [Types (PrefabOverrideTargetArgs to TrimRegion)](types-p-t.md) | 89 sections |
+| [Types (TrimRow to WindOctave)](types-t-w.md) | 53 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 14 sections |
 | [Script API types (from `BehaviorAnimatorHandle`)](script-types-behavior-animator-handle.md) | 29 sections |
@@ -42,6 +42,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
+| [Graph: Animator of a sprite](graph-animator-sprite.md) | Animator of a sprite, States |
 | [Graph: Blend tree](graph-animator-blend.md) | Blend tree, Blend |
 | [Graph: Visual script (part 1, from Visual script)](graph-behavior-1.md) | Visual script, Events, Flow, Variables, Functions, Constants, Maths, Logic, Text, Vectors, Lists |
 | [Graph: Visual script (part 2, from Index of (`list.indexOf`))](graph-behavior-2.md) | Maps, Random, Debug, Script, Action, Intents, Settings, Physics |

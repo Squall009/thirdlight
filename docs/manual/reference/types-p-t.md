@@ -1,4 +1,4 @@
-# Types (PrefabOverrideTargetArgs to TrimRow)
+# Types (PrefabOverrideTargetArgs to TrimRegion)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -998,6 +998,16 @@ Declared in `packages/project-model/src/sprite-sheet.ts`.
 const SPRITE_SHEET_FORMAT: 1;
 ```
 
+<a id="type-sprite-turns"></a>
+### SPRITE_TURNS
+
+Declared in `packages/project-model/src/sprite.ts`.
+
+```ts
+/** Where a figure faces when it is not one side fixed to every view. */
+const SPRITE_TURNS: readonly ["object", "movement"];
+```
+
 <a id="type-sprite-animation"></a>
 ### SpriteAnimation
 
@@ -1135,6 +1145,15 @@ Declared in `packages/project-model/src/sprite-sheet.ts`.
 ```ts
 /** A step as stored: its milliseconds, then the names of the events it sends as it starts. */
 type SpriteStepRow = [ms: number, ...events: string[]];
+```
+
+<a id="type-sprite-turn"></a>
+### SpriteTurn
+
+Declared in `packages/project-model/src/sprite.ts`.
+
+```ts
+type SpriteTurn = (typeof SPRITE_TURNS)[number];
 ```
 
 <a id="type-stair-facing"></a>
@@ -1314,7 +1333,7 @@ const TIMELINE_EASINGS: readonly ["linear", "step", "easeIn", "easeOut", "easeIn
 Declared in `packages/project-model/src/timelines.ts`.
 
 ```ts
-const TIMELINE_TRACK_TYPES: readonly ["camera", "transform", "animator", "audio", "dialogue", "effect", "activation", "signal", "fade", "letterbox", "wait", "material", "materialSwap", "environment", "mode", "character"];
+const TIMELINE_TRACK_TYPES: readonly ["camera", "transform", "animator", "sprite", "audio", "dialogue", "effect", "activation", "signal", "fade", "letterbox", "wait", "material", "materialSwap", "environment", "mode", "character"];
 ```
 
 <a id="type-timeline-asset"></a>
@@ -1370,12 +1389,21 @@ interface TimelineKey {
   position?: [number, number, number];
   rotation?: [number, number, number, number];
   scale?: [number, number, number];
-  // animator / audio
+  // animator, audio
   kind?: 'set' | 'trigger' | 'play' | 'music' | 'release' | 'stinger' | 'sfx';
   name?: string;
   value?: TimelineValue | boolean;
   fade?: number;
   layer?: number;
+  // sprite
+  /** An animation of the sheet, played from its start. */
+  animation?: string;
+  /** One frame of the sheet, held. */
+  frame?: string;
+  /** How fast its animations play from here on (1: as the sheet has them). */
+  speed?: number;
+  direction?: SpriteTurn | SpriteDirection;
+  // audio
   asset?: string;
   volume?: number;
   loop?: boolean;
@@ -1453,7 +1481,7 @@ interface TimelineTrack {
   name?: string;
   /** A muted track does nothing (editing aid). */
   muted?: boolean;
-  /** The bound object (a slot name): transform, animator, activation, material. */
+  /** The bound object (a slot name) of the tracks in {@link TIMELINE_TARGET_TRACKS}. */
   target?: string;
   keys: TimelineKey[];
   /** camera: what happens at the end (absent: release). */
@@ -1532,24 +1560,5 @@ interface TrimRegion {
   readonly y: readonly [number, number];
   /** Usable pixel columns of a cap cell (absent: tiles in u). */
   readonly x?: readonly [number, number];
-}
-```
-
-<a id="type-trim-row"></a>
-### TrimRow
-
-Declared in `packages/project-model/src/trim-sheet.ts`.
-
-```ts
-/** A row's place on the sheet: pixel rows `top` (inclusive) to `bottom` (exclusive), counted from the image's top. */
-interface TrimRow {
-  /** The semantic slot the row fills (an id: `floor`, `lower_wall`, …); unique on the sheet. */
-  slot: string;
-  top: number;
-  bottom: number;
-  /** Pixels per metre along u for this row (absent: the sheet's). */
-  texelDensity?: number;
-  /** The row tiles in v too (its padding continues its wrap, and strips may stack it up a wall). */
-  tileV?: boolean;
 }
 ```

@@ -12,13 +12,19 @@
  * view sees. A heading taken from movement needs a centimetre of it and stays
  * while the figure stands, so nobody turns by trembling on the spot.
  *
+ * One hand at a time says what a sprite plays and how fast: its object's
+ * animator when it has one ({@link SpriteSystem.stage}), else scripts and
+ * timelines. Where it faces, its sheet and its look stay with scripts.
+ *
  * Pure and deterministic (no clock, no `Math.random`).
  */
 import { SPRITE_COMPONENT_LIMITS, SPRITE_DIRECTIONS, SPRITE_TURNS, type EntityV3, type SpriteComponent, type SpriteDirection, type SpriteTiming, type SpriteTurn } from '@thirdlight/project-model';
 import { mat4, type Mat4 } from '@thirdlight/shared';
 
+import type { AnimatorSpriteStage } from './animator';
 import { seededUnit } from './random';
 import { SpritePlayer, spritePlayStateProblem, type SpritePlayState } from './sprite-player';
+import type { TimelineSpritePort } from './timeline';
 import type { AnimatorEventRecord, BehaviorSpriteHandle } from './types-behavior-world';
 
 /** How far a figure goes on the ground before its heading is taken again, metres. */
@@ -68,9 +74,12 @@ interface Playing {
   readonly from: { x: number; z: number; known: boolean };
   /** Something other than its component has played it: a save keeps where it stands. */
   driven: boolean;
+  /** What the state of its object's animator has it play (null: no animator plays it). */
+  state: { readonly animation: string; readonly loop: boolean; readonly lacking: boolean } | null;
   handle: BehaviorSpriteHandle | null;
 }
 
+const NOBODY: ReadonlySet<string> = new Set();
 const DIRECTIONS: readonly unknown[] = [...SPRITE_TURNS, ...SPRITE_DIRECTIONS];
 const isDirection = (v: unknown): v is SpriteTurn | SpriteDirection => DIRECTIONS.includes(v);
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
@@ -88,6 +97,26 @@ export class SpriteSystem {
   private readonly waiting = new Map<string, SpriteSave>();
   private readonly warned = new Set<string>();
   private readonly world = mat4();
+  /** What the timelines' sprite tracks drive. */
+  readonly timelinePort: TimelineSpritePort = {
+    cue: (id, key) => {
+      const s = this.playing.get(id);
+      if (s === undefined) return false;
+      const h = this.handle(id)!;
+      if (key.direction !== undefined) h.setDirection(key.direction);
+      if (key.speed !== undefined) h.setSpeed(key.speed);
+      if (key.animation !== undefined) h.play(key.animation, true);
+      if (key.frame !== undefined) h.show(key.frame);
+      this.show(s);
+      return true;
+    },
+    pass: (id, steps) => {
+      const s = this.playing.get(id);
+      if (s === undefined || s.state !== null) return;
+      s.player.pass(steps);
+      this.show(s);
+    },
+  };
 
   constructor(
     sheets: readonly SpriteTiming[],
@@ -122,16 +151,40 @@ export class SpriteSystem {
         this.warnOnce(`sprite "${e.id}": the sprite sheet "${c.sheet}" is not in the game`);
         continue;
       }
-      const s: Playing = { id: e.id, component: c, player: new SpritePlayer(timing, this.host.hz), sheet: c.sheet, direction: 'object', heading: null, from: { x: 0, z: 0, known: false }, driven: false, handle: null };
+      const s: Playing = { id: e.id, component: c, player: new SpritePlayer(timing, this.host.hz), sheet: c.sheet, direction: 'object', heading: null, from: { x: 0, z: 0, known: false }, driven: false, state: null, handle: null };
       this.start(s);
       this.playing.set(e.id, s);
-      const saved = this.waiting.get(e.id);
-      if (saved !== undefined) {
-        this.waiting.delete(e.id);
-        this.resume(s, saved);
-      }
       this.show(s);
     }
+  }
+
+  /** An object's sprite, started over, for its animator, which alone says from now on what plays and how fast (null: the object has no sprite). */
+  stage(id: string): AnimatorSpriteStage | null {
+    const s = this.playing.get(id);
+    if (s === undefined) return null;
+    this.start(s);
+    const { min, max } = SPRITE_COMPONENT_LIMITS.speed;
+    const own = s.component.speed ?? 1;
+    return {
+      play: (animation, loop, start) => {
+        // Its first state starts it, every later one moves it on.
+        if (s.state !== null) s.driven = true;
+        this.perform(s, animation, loop, start);
+        this.show(s);
+      },
+      setRate: (rate) => s.player.setSpeed(Math.min(max, Math.max(min, Number.isFinite(rate) ? rate * own : 0))),
+      // What cannot be shown is over at once: a state must not wait for its end.
+      progress: () => (s.state?.lacking === true ? 1 : s.player.progress()),
+    };
+  }
+
+  /** Play a state's animation; one the sheet lacks leaves the picture, held. */
+  private perform(s: Playing, animation: string, loop: boolean, start: number): void {
+    const lacking = !s.player.perform(animation, loop, start);
+    s.state = { animation, loop, lacking };
+    if (!lacking) return;
+    this.lacks(s.id, s.sheet, animation);
+    s.player.stop();
   }
 
   remove(ids: ReadonlySet<string>): void {
@@ -181,6 +234,7 @@ export class SpriteSystem {
     s.heading = null;
     s.from.known = false;
     s.driven = false;
+    s.state = null;
   }
 
   /** Note what a sprite shows now, when it is something else than before. */
@@ -217,12 +271,24 @@ export class SpriteSystem {
     this.warnOnce(`sprite "${id}": its sprite sheet "${sheet}" has no animation "${animation.slice(0, 64)}"; its picture stays`);
   }
 
+  /** Go on from another sheet. An animator's state whose animation the last sheet lacked, or this one does, starts here. */
+  private wear(s: Playing, timing: SpriteTiming): void {
+    s.player.setSheet(timing);
+    s.sheet = timing.sheetId;
+    if (s.state !== null && (s.state.lacking || s.player.animation() !== s.state.animation)) this.perform(s, s.state.animation, s.state.loop, 0);
+  }
+
   private handleOf(s: Playing): BehaviorSpriteHandle {
     const { id, player: p } = s;
     /** What a script asked for and got: from now on a save keeps this sprite. */
     const did = (ok: boolean): boolean => {
       if (ok) s.driven = true;
       return ok;
+    };
+    const free = (): boolean => {
+      if (s.state === null) return true;
+      this.warnOnce(`sprite "${id}": its animator says what it plays: set the animator's parameters or play one of its states`);
+      return false;
     };
     const named = (name: unknown, ask: (name: string) => boolean): boolean => {
       if (!isText(name)) return false;
@@ -231,20 +297,21 @@ export class SpriteSystem {
       return did(ok);
     };
     return Object.freeze({
-      play: (name?: string, restart?: boolean) => (name === undefined || name === '' ? did(p.play(undefined, restart === true)) : named(name, (n) => p.play(n, restart === true))),
-      queue: (name: string) => named(name, (n) => p.queue(n)),
+      play: (name?: string, restart?: boolean) => free() && (name === undefined || name === '' ? did(p.play(undefined, restart === true)) : named(name, (n) => p.play(n, restart === true))),
+      queue: (name: string) => free() && named(name, (n) => p.queue(n)),
       stop: () => {
+        if (!free()) return;
         did(true);
         p.stop();
       },
       show: (frame: string) => {
-        if (!isText(frame)) return false;
+        if (!isText(frame) || !free()) return false;
         p.show(frame);
         return did(true);
       },
       setSpeed: (speed: number) => {
         const { min, max } = SPRITE_COMPONENT_LIMITS.speed;
-        if (typeof speed !== 'number' || !(speed >= min && speed <= max)) return false;
+        if (typeof speed !== 'number' || !(speed >= min && speed <= max) || !free()) return false;
         p.setSpeed(speed);
         return did(true);
       },
@@ -265,8 +332,7 @@ export class SpriteSystem {
           this.warnOnce(`sprite "${id}": the sprite sheet "${String(sheetId).slice(0, 64)}" is not in the game; its picture stays`);
           return false;
         }
-        p.setSheet(timing);
-        s.sheet = timing.sheetId;
+        this.wear(s, timing);
         return did(true);
       },
       sheet: () => s.sheet,
@@ -284,10 +350,11 @@ export class SpriteSystem {
     return s.driven || s.heading !== null || s.player.ends();
   }
 
-  saveState(): SpritesSave {
+  /** `animated`: the objects whose animators the save keeps: their sprites stand where those say. */
+  saveState(animated: { has(id: string): boolean } = NOBODY): SpritesSave {
     const out: Record<string, SpriteSave> = Object.fromEntries(this.waiting);
     for (const [id, s] of this.playing) {
-      if (!this.kept(s)) continue;
+      if (!this.kept(s) && !(s.state !== null && animated.has(id))) continue;
       const c = s.component;
       out[id] = {
         ...s.player.save(),
@@ -314,28 +381,39 @@ export class SpriteSystem {
     return null;
   }
 
-  /** Every sprite where the save left it; one it does not name as its component starts it. */
+  /**
+   * A save's sprites are to come back: every one starts over as its component
+   * has it, and the records wait for {@link resume}. A sprite that an animator
+   * plays is left to it.
+   */
   restoreState(v: SpritesSave | undefined): void {
-    const rows = new Map(Object.entries(v ?? {}));
     this.waiting.clear();
-    for (const [id, s] of this.playing) {
-      const row = rows.get(id);
-      rows.delete(id);
-      if (row === undefined && !this.kept(s)) continue;
+    for (const [id, row] of Object.entries(v ?? {})) this.waiting.set(id, row);
+    for (const s of this.playing.values()) {
+      if (s.state !== null) continue;
       this.start(s);
-      if (row !== undefined) this.resume(s, row);
       this.show(s);
     }
-    for (const [id, row] of rows) this.waiting.set(id, row);
   }
 
-  private resume(s: Playing, row: SpriteSave): void {
-    const timing = row.sheet === undefined ? undefined : this.timings.get(row.sheet);
-    if (timing !== undefined) {
-      s.player.setSheet(timing);
-      s.sheet = timing.sheetId;
+  /** The loaded sprites of `ids` where the restored save left them. */
+  resume(ids: Iterable<string>): void {
+    if (this.waiting.size === 0) return;
+    for (const id of ids) {
+      const s = this.playing.get(id);
+      const row = this.waiting.get(id);
+      if (s === undefined || row === undefined) continue;
+      this.waiting.delete(id);
+      const timing = row.sheet === undefined ? undefined : this.timings.get(row.sheet);
+      if (timing !== undefined) this.wear(s, timing);
+      this.place(s, row);
+      this.show(s);
     }
-    s.player.restore(row);
+  }
+
+  private place(s: Playing, row: SpriteSave): void {
+    // An animator that has gone on to another state since the save plays that one: the animation's place is not its.
+    if (s.state === null || (row.animation === s.state.animation && !s.state.lacking)) s.player.restore(row);
     if (row.direction !== undefined) s.direction = row.direction;
     s.heading = row.heading ?? null;
     s.driven = true;
