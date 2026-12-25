@@ -608,11 +608,12 @@ Project window → choose an asset or a prefab → **delete** in its Inspector
 same commands). A delete is refused while anything uses the record: an
 object in any scene (a model, an instance set, an audio source, a pickup
 sound, a script property of type asset, a placed prefab copy, a block look),
-a prefab, another asset (clips for a rig), a material's texture, a UI
-document, dialogue, a timeline, the shell, or a script whose source names
-the id as a string literal (`ctx.spawn("crate")`). The refusal is
-`reference_in_use` and lists the uses (scene, path); the editor shows it under
-the button. Remove those first (a placed copy is deleted like any object).
+a prefab, another asset (clips for a rig), a material's texture, a sprite
+sheet's image, a UI document, dialogue, a timeline, the shell, or a script
+whose source names the id as a string literal (`ctx.spawn("crate")`). The
+refusal is `reference_in_use` and lists the uses (scene, path); the editor
+shows it under the button. Remove those first (a placed copy is deleted like
+any object).
 An asset's file and its `.tlasset` leave the game folder with it. Their bytes
 are kept aside while the project stays open, so one undo brings it back as it
 was.

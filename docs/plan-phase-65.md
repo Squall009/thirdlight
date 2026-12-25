@@ -483,3 +483,7 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
   opens with took in boxes and models only, so the starter opened on its lamp; it takes in sprites too now.
   The starter itself got an evening sky: its daylight one glowed through the bloom behind a figure and washed out the
   preview of its sheet. And its sun's shadow offset is 5 cm, for faint stripes lay on the paving (D1957).
+- **2026-12-25, joined with main** (pull request 6, the files in bulk): a delete of many items keeps a sheet that a
+  script names, and an image that a sheet names stays now, for the single delete as well: its loss was only a line in
+  Problems before. The editor lets go of a sheet deleted among other things. Both branches had reserved the same block of
+  defect numbers; pull request 6's four rows are D1958–D1961.
