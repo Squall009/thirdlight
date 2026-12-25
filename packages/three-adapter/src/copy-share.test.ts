@@ -455,7 +455,8 @@ describe('instance sets of one model drawn through its shared rows', () => {
   it('shared draws are held hidden until their programs are built in the background; the members\' own meshes are not built', () => {
     let idle = true;
     const asked: THREE.Object3D[][] = [];
-    const warmer = new ProgramWarmer({ idle: () => idle, want: () => undefined, wantGroups: (g) => void asked.push(...g.map((x) => [...x])), wantBackground: (g) => void asked.push(...g.map((x) => [...x])) });
+    const shown: THREE.Object3D[] = [];
+    const warmer = new ProgramWarmer({ idle: () => idle, want: () => undefined, wantGroups: (g) => void asked.push(...g.map((x) => [...x])), wantBackground: (g) => void asked.push(...g.map((x) => [...x])), shown: (o) => void shown.push(...o) });
     const s = stage(true, (d) => warmer.add(d));
     const cam = benchCamera();
     const sets = [0, 1, 2].map((i) => s.add(4, scattered(-15 + i * 10, -40, 8, i)));
@@ -473,9 +474,12 @@ describe('instance sets of one model drawn through its shared rows', () => {
     expect(asked.flat().every((m) => sharedOf(4).includes(m as THREE.Mesh) || sharedOf(5).includes(m as THREE.Mesh))).toBe(true);
     expect([...sets, other].every((set) => meshesBelow(set.group).length === 0)).toBe(true);
     expect(drawsShared(s.frame(cam))).toBe(false);
+    expect(shown).toEqual([]);
     idle = true;
     warmer.frame();
     expect(warmer.stats().waiting).toBe(0);
+    // Each told of once it is shown (a lamp's view drawn meanwhile lacks its shadow).
+    expect(new Set(shown)).toEqual(new Set([...sharedOf(4), ...sharedOf(5)]));
     const view = s.frame(cam);
     expect(sharedOf(4).some((m) => view.includes(m)) && sharedOf(5).some((m) => view.includes(m))).toBe(true);
     // A set leaving its share draws its own meshes again: they are what its programs are built for from then on.

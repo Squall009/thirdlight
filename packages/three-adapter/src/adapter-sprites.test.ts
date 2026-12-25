@@ -57,7 +57,6 @@ function stage(o: { load?: SpritesOption['loadTexture']; textureKey?: SpritesOpt
     resources: createResourceManager({ schedule: (run) => queueMicrotask(run) }),
     nodeFor: (id) => graph.nodeFor(id),
     regroup: (x) => batcher.touch(x),
-    drawOf: (m) => batcher.drawOf(m),
     changed: () => undefined,
     shadowChanged: (mesh) => told.push(`${ids.find((id) => sprites.meshOf(id) === mesh)}${isStaticCaster(mesh) ? ' kept' : ''}`),
     now: () => time.ms,
@@ -222,9 +221,6 @@ describe('sprites as they are drawn', () => {
     s.written.sprites.set('a', { cutoff: 0.9 });
     s.frame();
     expect(s.heard()).toEqual(['a']);
-    // The draw all of them waited in for its program: no map holds any of them yet.
-    s.sprites.shown(s.batches()[0]!);
-    expect(s.heard()).toEqual(['a', 'b']);
   });
 
   it('of an object that never moves keep their shadow while they show one picture, and cast as what moves does until it has lasted', async () => {

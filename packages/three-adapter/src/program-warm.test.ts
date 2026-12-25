@@ -684,6 +684,7 @@ describe('a scene\'s programs warmed at its load', () => {
   it('hands a batch of sprites over with its shadow\'s program, and says when it is drawn from then on', () => {
     const waits: (() => void)[] = [];
     const shadows: THREE.Object3D[][] = [];
+    const shown: THREE.Object3D[] = [];
     const warmer = new ProgramWarmer({
       idle: () => false,
       want: () => undefined,
@@ -693,10 +694,10 @@ describe('a scene\'s programs warmed at its load', () => {
         shadows.push(...g.map((objs) => [...objs]));
         waits.push(() => done?.(true));
       },
+      shown: (objects) => void shown.push(...objects),
     });
     const scene = new THREE.Scene();
-    const shown: THREE.Object3D[] = [];
-    const warm = kindBatchWarm('sprites', new Set(), (mesh) => shown.push(mesh));
+    const warm = kindBatchWarm('sprites', new Set());
     const batch = (castShadow: boolean): THREE.Mesh => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial());
       m.castShadow = castShadow;

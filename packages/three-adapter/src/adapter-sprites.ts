@@ -62,8 +62,6 @@ export interface AdapterSpritesHost {
   nodeFor(entityId: string): THREE.Object3D | undefined;
   /** A sprite's page, sheet or visibility changed: it is grouped again. */
   regroup(mesh: THREE.Object3D): void;
-  /** The draw `mesh` is drawn through (null: it draws itself). */
-  drawOf(mesh: THREE.Mesh): THREE.Object3D | null;
   /** Keep an image at full size where images stream (absent: none does). */
   whole?(image: THREE.Texture): void;
   /** Images arrived, or a sprite came into the scene with them: a view that draws on demand draws again. */
@@ -200,11 +198,6 @@ export class AdapterSprites {
   meshOf(entityId: string): THREE.Mesh | null {
     const s = this.drawnOnes.get(entityId);
     return s === undefined || s.mesh.parent === null ? null : s.mesh;
-  }
-
-  /** `draw`, which waited for its program, is drawn from now on: the shadow maps hold nothing of its sprites yet. */
-  shown(draw: THREE.Object3D): void {
-    for (const s of this.drawnOnes.values()) if (s.mesh.castShadow && this.host.drawOf(s.mesh) === draw) this.host.shadowChanged(s.mesh, this.around(s));
   }
 
   /** The first picture waits for the images of the sprites it shows. */

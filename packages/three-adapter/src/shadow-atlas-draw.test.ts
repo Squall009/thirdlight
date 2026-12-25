@@ -16,7 +16,7 @@ import { recordingRenderer } from './shadow-renderer-fixture';
 
 const SIDE = 2048;
 const FACES = [0, 1, 2, 3, 4, 5];
-const NO_ONE = { moved: [], still: [] };
+const NO_ONE = { changed: [], moved: [], still: [] };
 const count = (bits: number): number => FACES.filter((f) => (bits & (1 << f)) !== 0).length;
 
 /** What a point light at `at` sees through its six faces, as far as `far`. */
@@ -53,7 +53,7 @@ function street(): THREE.Scene {
 /** The atlas over `scene`, seen from (0, 2, 20), a frame at a time. */
 function lamps(scene: THREE.Scene) {
   const { renderer, renders } = recordingRenderer();
-  const changes = { movers: NO_ONE as { moved: number[]; still: number[] } };
+  const changes = { movers: NO_ONE as { changed: number[]; moved: number[]; still: number[] } };
   const atlas = new AdapterShadowAtlas({ movers: () => changes.movers, staticRevision: () => 0 }, SIDE);
   const input = new ClusterLights();
   const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 200);
@@ -181,7 +181,7 @@ describe('the shadow atlas drawn over frames', () => {
     s.point(0, 12);
     const carried = s.point(4, -6);
     s.settle();
-    s.changes.movers = { moved: [0, 0.5, 12, 0.3], still: [] };
+    s.changes.movers = { changed: [], moved: [0, 0.5, 12, 0.3], still: [] };
     let drawnAt = s.drawnFrom(carried);
     let turns = 0;
     let waits = 0;

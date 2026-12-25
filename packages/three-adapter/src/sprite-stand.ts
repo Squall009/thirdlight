@@ -40,7 +40,6 @@ export class SpriteStand {
       nodeFor: () => this.node,
       // Nothing is joined with it, and no kept shadow map holds it.
       regroup: () => undefined,
-      drawOf: () => null,
       shadowChanged: () => undefined,
       changed: () => undefined,
       now: () => performance.now(),

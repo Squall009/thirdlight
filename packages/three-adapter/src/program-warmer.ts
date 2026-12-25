@@ -315,6 +315,8 @@ export interface WarmDraw {
   readonly kind?: WarmKind;
   /** Compiled in the background while frames present (its `hold` keeps it from being drawn meanwhile). */
   readonly background?: boolean;
+  /** What its `hold` keeps from the frames, in them again once it is released (absent: nothing). */
+  readonly keeps?: readonly THREE.Object3D[];
   /**
    * The objects to compile, asked after `wanted` answered true: compiled with these alone (shown for the compile
    * whatever their own `visible` says), in groups. Absent: the whole scene is precompiled with it held.
@@ -363,13 +365,14 @@ export function meshWarmDraw(kind: WarmKind, meshes: () => Iterable<THREE.Mesh>,
  * once built. Also an instance set arriving as the camera nears it: hidden until its programs are built (`built`: the
  * keys built so far, so a set sharing them shows at once).
  */
-export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly THREE.Object3D[] | (() => readonly THREE.Object3D[]), o: { readonly kind?: WarmKind; readonly built?: Set<string>; keyOf?(m: THREE.Mesh): string; alive?(): boolean; shown?(): void } = {}): WarmDraw {
+export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly THREE.Object3D[] | (() => readonly THREE.Object3D[]), o: { readonly kind?: WarmKind; readonly built?: Set<string>; keyOf?(m: THREE.Mesh): string; alive?(): boolean } = {}): WarmDraw {
   const was = new Map<THREE.Object3D, boolean>();
   // Asked once, when the draw is first wanted (what it draws then, its materials on).
   let held: readonly THREE.Object3D[] = typeof reps === 'function' ? [] : reps;
   return {
     kind: o.kind ?? 'rebuild',
     background: true,
+    keeps: hide,
     wanted: () => {
       if (typeof reps === 'function') held = reps();
       return held.length > 0;
@@ -386,7 +389,6 @@ export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly T
       was.clear();
       // The programs built now need no warm for the next draw that shares them (copies: their key, `programKeyOf`).
       if (o.built !== undefined) for (const m of held) o.built.add((o.keyOf ?? programKeyOf)(m as THREE.Mesh));
-      o.shown?.();
     },
     alive: () => o.alive?.() ?? true,
   };
@@ -396,12 +398,11 @@ export function hiddenWarmDraw(hide: readonly THREE.Object3D[], reps: readonly T
  * Batches with a program of their own kind (characters' parts drawn from the palette pool, sprites drawn by their
  * rows): one whose program is not built yet (`built`: by what three keys it by, so another material of the same shape
  * counts as built) is hidden while it is built in the background, frames presenting: a new kind of character shows a
- * few frames late instead of stopping the page. `shown`: it is drawn from now on (its shadow too, in maps that may be
- * kept while nothing in them moves).
+ * few frames late instead of stopping the page.
  */
-export function kindBatchWarm(kind: 'skinned-batch' | 'sprites', built: Set<string>, shown?: (mesh: THREE.Mesh) => void): (mesh: THREE.Mesh) => WarmDraw {
+export function kindBatchWarm(kind: 'skinned-batch' | 'sprites', built: Set<string>): (mesh: THREE.Mesh) => WarmDraw {
   const keyOf = (m: THREE.Mesh): string => colourKeyOf(m, kind) ?? programKeyOf(m);
-  return (mesh) => hiddenWarmDraw([mesh], () => (built.has(keyOf(mesh)) ? [] : [mesh]), { kind, built, keyOf, alive: () => mesh.parent !== null, shown: () => shown?.(mesh) });
+  return (mesh) => hiddenWarmDraw([mesh], () => (built.has(keyOf(mesh)) ? [] : [mesh]), { kind, built, keyOf, alive: () => mesh.parent !== null });
 }
 
 /**
@@ -450,6 +451,8 @@ export interface ProgramWarmerDeps {
   wantBackground?(groups: readonly (readonly THREE.Object3D[])[], done?: (ok?: boolean) => void, first?: boolean): void;
   /** Whether frames present and go on without what is being built (absent: the picture may wait for it). */
   goesOn?(): boolean;
+  /** These are in the frames again, which a held draw kept from them until now ({@link WarmDraw.keeps}). */
+  shown?(objects: readonly THREE.Object3D[]): void;
   /**
    * Ask for these objects' shadow programs, one group a frame; `presents`: those frames present
    * (absent: shadow programs are built at their first draw).
@@ -839,6 +842,7 @@ export class ProgramWarmer {
   private release(d: WarmDraw): void {
     if (!d.alive()) return;
     d.release();
+    if (d.keeps !== undefined && d.keeps.length > 0) this.deps.shown?.(d.keeps);
     this.warmed += 1;
     const t0 = this.since.get(d);
     if (t0 === undefined) return;

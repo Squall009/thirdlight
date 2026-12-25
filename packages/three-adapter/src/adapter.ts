@@ -215,7 +215,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   /** Repeated objects drawn instanced (absent when the option turns it off). */
   /** A skinned batch's program is its own (the pool's skinning), and so is a batch of sprites': built ahead of its first draw, once a program key. */
   const warmed = (warm: ReturnType<typeof kindBatchWarm>) => (mesh: THREE.Mesh): void => level.warmer.add(warm(mesh));
-  const [skinnedMade, spritesMade] = [warmed(kindBatchWarm('skinned-batch', new Set())), warmed(kindBatchWarm('sprites', new Set(), (mesh) => sprites?.shown(mesh)))];
+  const [skinnedMade, spritesMade] = [warmed(kindBatchWarm('skinned-batch', new Set())), warmed(kindBatchWarm('sprites', new Set()))];
   const batcher = opts.batching === false ? null : createAutoBatcher(scene, { merging: opts.merging ?? 'load', viewCull, park: (o, on) => graph.park(o, on), drawOwner: (m) => drawOwner(m, (o) => surface.entityOf?.(o) ?? null), skinnedMade, spritesMade, ...(staticChanged !== null ? { staticChanged } : {}) });
   /** The bone palettes characters' parts are drawn instanced from (the device's limits read when the first character comes). */
   const skinPalettes = batcher === null || opts.skinBatching === false ? null : new SkinPalettes(() => (renderer.current() as { backend?: { device?: { limits?: PoolDeviceLimits } | null } } | null)?.backend?.device?.limits);
@@ -252,7 +252,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw'), undefined, turns, colourWriteMissed));
   effects.registerGpuHide(level.interactors);
   const sprites = opts.sprites === undefined ? null : new AdapterSprites({
-    option: opts.sprites, resources, nodeFor: (id) => graph.nodeFor(id), regroup: (o) => batcher?.touch(o), drawOf: (m) => batcher?.drawOf(m) ?? null, whole: (t) => opts.textureStreamer?.pin(t), changed: () => opts.onChange?.(), now: () => performance.now(),
+    option: opts.sprites, resources, nodeFor: (id) => graph.nodeFor(id), regroup: (o) => batcher?.touch(o), whole: (t) => opts.textureStreamer?.pin(t), changed: () => opts.onChange?.(), now: () => performance.now(),
     // The lamps hear of what never moves with the sun's kept map, and of the rest with what moves.
     shadowChanged: (mesh, { center: c, radius }) => (staticChanged !== null && isStaticCaster(mesh) ? staticChanged(mesh) : level.movers.noteMoved([c.x, c.y, c.z, radius])),
   });
