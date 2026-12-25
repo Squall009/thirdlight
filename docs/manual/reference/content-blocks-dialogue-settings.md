@@ -22,7 +22,7 @@ Text speed, auto-advance and its delay, the music/SFX duck under a voice, the ba
 Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals and fades on a time ruler, played by scripts or signals.
 
 - In every project: no
-- Written by: [`setTimeline`](ops-detail-s-w.md#op-setTimeline), [`deleteTimeline`](ops-detail-a-s.md#op-deleteTimeline)
+- Written by: [`setTimeline`](ops-detail-s-w.md#op-setTimeline), [`deleteTimeline`](ops-detail-a-r.md#op-deleteTimeline)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -34,7 +34,7 @@ Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals an
 Standalone node graphs, edited in the graph editor.
 
 - In every project: no
-- Written by: [`setGraph`](ops-detail-s-w.md#op-setGraph), [`deleteGraph`](ops-detail-a-s.md#op-deleteGraph), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
+- Written by: [`setGraph`](ops-detail-s-w.md#op-setGraph), [`deleteGraph`](ops-detail-a-r.md#op-deleteGraph), [`graphEdit`](ops-detail-a-r.md#op-graphEdit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -60,7 +60,7 @@ Named tag bits objects carry.
 The resources (prefabs, materials, dialogue, …) a script may load by address or label; Play and export ship them even when no scene uses them.
 
 - In every project: no
-- Written by: [`setLabels`](ops-detail-s-w.md#op-setLabels), [`setAddress`](ops-detail-a-s.md#op-setAddress)
+- Written by: [`setLabels`](ops-detail-s-w.md#op-setLabels), [`setAddress`](ops-detail-s-w.md#op-setAddress)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -192,7 +192,7 @@ Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voic
 The project's scenes.
 
 - In every project: yes
-- Written by: [`createScene`](ops-detail-a-s.md#op-createScene), [`renameScene`](ops-detail-a-s.md#op-renameScene), [`deleteScene`](ops-detail-a-s.md#op-deleteScene)
+- Written by: [`createScene`](ops-detail-a-r.md#op-createScene), [`renameScene`](ops-detail-a-r.md#op-renameScene), [`deleteScene`](ops-detail-a-r.md#op-deleteScene)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -218,7 +218,7 @@ The scenes loaded when the game starts (without a flow).
 Imported models, audio, textures and fonts (their versions are written by the importer).
 
 - In every project: yes
-- Written by: [`publishAsset`](ops-detail-a-s.md#op-publishAsset), [`setAssetOptions`](ops-detail-s-w.md#op-setAssetOptions), [`deleteAsset`](ops-detail-a-s.md#op-deleteAsset), [`importAssets`](ops-detail-a-s.md#op-importAssets), [`setLabels`](ops-detail-s-w.md#op-setLabels), [`setAddress`](ops-detail-a-s.md#op-setAddress)
+- Written by: [`publishAsset`](ops-detail-a-r.md#op-publishAsset), [`setAssetOptions`](ops-detail-s-w.md#op-setAssetOptions), [`deleteAsset`](ops-detail-a-r.md#op-deleteAsset), [`importAssets`](ops-detail-a-r.md#op-importAssets), [`setLabels`](ops-detail-s-w.md#op-setLabels), [`setAddress`](ops-detail-s-w.md#op-setAddress)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -244,7 +244,7 @@ Imported models, audio, textures and fonts (their versions are written by the im
 Captured object groups placed as linked copies: a copy follows its prefab except what it overrides.
 
 - In every project: yes
-- Written by: [`createPrefab`](ops-detail-a-s.md#op-createPrefab), [`updatePrefab`](ops-detail-s-w.md#op-updatePrefab), [`instantiatePrefab`](ops-detail-a-s.md#op-instantiatePrefab), [`deletePrefab`](ops-detail-a-s.md#op-deletePrefab), [`createPrefabVariant`](ops-detail-a-s.md#op-createPrefabVariant), [`applyPrefabOverrides`](ops-detail-a-s.md#op-applyPrefabOverrides)
+- Written by: [`createPrefab`](ops-detail-a-r.md#op-createPrefab), [`updatePrefab`](ops-detail-s-w.md#op-updatePrefab), [`instantiatePrefab`](ops-detail-a-r.md#op-instantiatePrefab), [`deletePrefab`](ops-detail-a-r.md#op-deletePrefab), [`createPrefabVariant`](ops-detail-a-r.md#op-createPrefabVariant), [`applyPrefabOverrides`](ops-detail-a-r.md#op-applyPrefabOverrides)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -269,7 +269,7 @@ Captured object groups placed as linked copies: a copy follows its prefab except
 Published scripts and their declared properties.
 
 - In every project: yes
-- Written by: [`publishBehavior`](ops-detail-a-s.md#op-publishBehavior), [`deleteBehavior`](ops-detail-a-s.md#op-deleteBehavior)
+- Written by: [`publishBehavior`](ops-detail-a-r.md#op-publishBehavior), [`deleteBehavior`](ops-detail-a-r.md#op-deleteBehavior)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -304,7 +304,7 @@ Published scripts and their declared properties.
 Which script sources the owner acknowledged.
 
 - In every project: yes
-- Written by: [`acknowledgeBehaviorTrust`](ops-detail-a-s.md#op-acknowledgeBehaviorTrust), [`revokeBehaviorTrust`](ops-detail-a-s.md#op-revokeBehaviorTrust)
+- Written by: [`acknowledgeBehaviorTrust`](ops-detail-a-r.md#op-acknowledgeBehaviorTrust), [`revokeBehaviorTrust`](ops-detail-a-r.md#op-revokeBehaviorTrust)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

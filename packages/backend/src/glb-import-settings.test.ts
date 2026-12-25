@@ -206,6 +206,40 @@ describe('import settings a model file brings', () => {
     for (const id of ['dora', 'emil', 'fred']) expect(row(id)).not.toHaveProperty('materials');
   });
 
+  it('gives a player made from a character the capsule its file brings, until it has one of its own', async () => {
+    const capsule = { radius: 0.4, height: 1.7, offset: [0, 0.85, 0] };
+    put('assets/people/walker.glb', model({ version: 1, capsule }, 'walker'));
+    await command('importAssets', { folder: 'assets/people' });
+    expect(row('walker')).toMatchObject({ capsule });
+    const sceneId = 'scene-main';
+    const controllerOf = (id: string): unknown => {
+      const r = tb.backend._test.service.readCapturedV3(PID);
+      const find = (v: unknown): Record<string, unknown> | undefined => {
+        if (typeof v !== 'object' || v === null) return undefined;
+        if ((v as { id?: unknown }).id === id && 'components' in v) return v.components as Record<string, unknown>;
+        for (const x of Object.values(v)) {
+          const found = find(x);
+          if (found !== undefined) return found;
+        }
+        return undefined;
+      };
+      return find(r)?.['controller'];
+    };
+    const made = await command('createEntity', { sceneId, kind: 'model', model: { asset: { assetId: 'walker' } }, components: { controller: {} } });
+    expect(controllerOf((made.json as { createdId: string }).createdId)).toEqual({ capsule });
+    // The usual player: a group with the character below it, off its origin and scaled.
+    const player = ((await command('createEntity', { sceneId, kind: 'group' })).json as { createdId: string }).createdId;
+    await command('createEntity', { sceneId, kind: 'model', parentId: player, model: { asset: { assetId: 'walker' } }, transform: { position: [0, 0.1, 0], scale: [2, 2, 2] } });
+    const set = await command('setComponent', { entityId: player, component: 'controller', value: {} });
+    expect(set.status, JSON.stringify(set.json)).toBe(200);
+    expect(controllerOf(player)).toEqual({ capsule: { radius: 0.8, height: 3.4, offset: [0, 1.8, 0] } });
+    await command('setComponent', { entityId: player, component: 'controller', value: { capsule: null } });
+    expect(controllerOf(player)).toEqual({});
+    expect((await command('setAssetOptions', { assetId: 'walker', capsule: { radius: 1, height: 1 } })).status).not.toBe(200);
+    await command('setAssetOptions', { assetId: 'walker', capsule: null });
+    expect(row('walker')).not.toHaveProperty('capsule');
+  });
+
   it('leaves out what is not valid, says so, and still imports the file', async () => {
     put('assets/odd/a.glb', model({ version: 1, lod: { screenSizes: [0.1, 0.5] }, materials: { nothing: { shader: 'foliage', windDistance: 40 }, leaves: { shader: 'foliage', windDistance: -1 } } }, 'a'));
     put('assets/odd/b.glb', model({ version: 99 }, 'b'));

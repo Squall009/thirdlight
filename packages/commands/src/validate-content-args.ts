@@ -27,7 +27,7 @@ import {
   limitsExceeded,
   settingUnknown,
 } from './errors';
-import { COLLIDER_SHAPE_TYPES, MAX_BEHAVIOR_SOURCE_BYTES, MAX_IMPORT_BYTES, isValidSourcePath, modelLodProblems, type ModelLodSettings, type PropertyValue, type SettingsKeySpec, DIGEST_RE } from '@thirdlight/project-model';
+import { COLLIDER_SHAPE_TYPES, MAX_BEHAVIOR_SOURCE_BYTES, MAX_IMPORT_BYTES, isValidSourcePath, modelCapsuleProblems, modelLodProblems, type ModelCapsule, type ModelLodSettings, type PropertyValue, type SettingsKeySpec, DIGEST_RE } from '@thirdlight/project-model';
 import { COMPONENT_FIELD_ORDER } from './v3';
 import { RETIRED_COMPONENTS, SURFACE_PRESET_NAMES } from '@thirdlight/project-model';
 import { retiredOpRefusal } from './retired-format-check';
@@ -57,9 +57,9 @@ export function validatePublishAssetArgs(
   args: Record<string, unknown>,
 ): ArgsOk<PublishAssetArgs> | { ok: false; error: CommandError } {
   const KNOWN =
-    'mode, assetId, kind (required on create), displayName (optional), sourceDigest, sourceByteLength, sourcePath (optional), convertedFrom (optional), packedFrom (optional), importRecipe, metrics, importedAt, skin (model, optional), lod (model create, optional), materials (model create, optional), animation (reimport only), extractTextures (model, optional), generateLods (model, optional), textures (model, optional), bakeDecal (model create, optional)';
+    'mode, assetId, kind (required on create), displayName (optional), sourceDigest, sourceByteLength, sourcePath (optional), convertedFrom (optional), packedFrom (optional), importRecipe, metrics, importedAt, skin (model, optional), lod (model create, optional), capsule (model create, optional), materials (model create, optional), animation (reimport only), extractTextures (model, optional), generateLods (model, optional), textures (model, optional), bakeDecal (model create, optional)';
   for (const key of Object.keys(args)) {
-    if (!['mode', 'assetId', 'kind', 'displayName', 'sourceDigest', 'sourceByteLength', 'sourcePath', 'convertedFrom', 'packedFrom', 'importRecipe', 'metrics', 'importedAt', 'skin', 'lod', 'materials', 'animation', 'extractTextures', 'generateLods', 'textures', 'bakeDecal'].includes(key)) {
+    if (!['mode', 'assetId', 'kind', 'displayName', 'sourceDigest', 'sourceByteLength', 'sourcePath', 'convertedFrom', 'packedFrom', 'importRecipe', 'metrics', 'importedAt', 'skin', 'lod', 'capsule', 'materials', 'animation', 'extractTextures', 'generateLods', 'textures', 'bakeDecal'].includes(key)) {
       return { ok: false, error: fieldUnexpected(`/args/${key}`, key, KNOWN) };
     }
   }
@@ -235,7 +235,7 @@ export function validatePublishAssetArgs(
     out.skin = args['skin'] as PublishAssetArgs['skin'];
   }
   // What a new model's own file asks for (a re-import leaves the record's settings as they are).
-  for (const key of ['lod', 'materials'] as const) {
+  for (const key of ['lod', 'capsule', 'materials'] as const) {
     if (args[key] === undefined) continue;
     if (nonModel || args['mode'] !== 'create') return { ok: false, error: fieldUnexpected(`/args/${key}`, key, KNOWN, 'only a new model is published with it; setAssetOptions changes an existing one') };
   }
@@ -243,6 +243,11 @@ export function validatePublishAssetArgs(
     const problem = modelLodProblems(args['lod'], '/args/lod')[0];
     if (problem !== undefined) return { ok: false, error: { ...(problem as unknown as CommandError), cls: 'validation' } };
     out.lod = args['lod'] as ModelLodSettings;
+  }
+  if (args['capsule'] !== undefined) {
+    const problem = modelCapsuleProblems(args['capsule'], '/args/capsule')[0];
+    if (problem !== undefined) return { ok: false, error: { ...(problem as unknown as CommandError), cls: 'validation' } };
+    out.capsule = args['capsule'] as ModelCapsule;
   }
   if (args['materials'] !== undefined) {
     if (!isPlainObjectStrict(args['materials'])) return { ok: false, error: fieldType('/args/materials', args['materials'], 'object { <material name or "*">: materialId }') };

@@ -298,10 +298,16 @@ document's top-level `extras`:
 {"extras": {"thirdlight": {"import": {
   "version": 1,
   "lod": {"screenSizes": [0.5, 0.25, 0.12], "cullSize": 0.01},
+  "capsule": {"radius": 0.3, "height": 1.8, "offset": [0, 0.9, 0]},
   "materials": {"leaves": {"shader": "foliage", "windDistance": 40}}
 }}}}
 ```
 
+- `capsule: {radius, height, offset?}` (metres, from the model's origin) is the
+  collision size a player made from the model starts with: a `controller` added
+  without a capsule to an object that draws the model, itself or by a direct
+  child, takes a copy (at the child's place and scale). `setAssetOptions
+  {assetId, capsule | null}` changes it; players that have one keep theirs.
 - `lod` becomes the asset's levels-of-detail settings (below).
 - `materials` names materials of the file that move in the wind, out to
   `windDistance` metres. Each is bound to the project material

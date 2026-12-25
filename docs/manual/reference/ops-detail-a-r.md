@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to setAddress)
+# Command op arguments (acknowledgeBehaviorTrust to rewriteSplines)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -811,6 +811,8 @@ interface PublishAssetArgs {
   skin?: ModelSkinJoints[];
   /** Model create only: the new record's LOD group settings (`setAssetOptions` `lod`), as the backend reads them from the file. */
   lod?: ModelLodSettings;
+  /** Model create only: the new record's capsule (`setAssetOptions` `capsule`), likewise. */
+  capsule?: ModelCapsule;
   /** Model create only: the new record's material mapping (`setAssetOptions` `materials`), as the backend reads it from the file. */
   materials?: Record<string, string>;
   /** Atomic version-local role mapping. */
@@ -973,20 +975,4 @@ Arguments (`args`):
 
 ```ts
 { world: string }
-```
-
-<a id="op-setAddress"></a>
-## setAddress
-
-Writes: [`content.loadable`](content-blocks-dialogue-settings.md#content-loadable), [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
-
-Arguments (`args`):
-
-```ts
-/** `setAddress` args: one item's address (null: none). */
-interface SetAddressArgs {
-  kind: string;
-  id: string;
-  address: string | null;
-}
 ```

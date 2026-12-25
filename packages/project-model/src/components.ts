@@ -791,9 +791,11 @@ export function validateControllerComponent(c: unknown, path: string, errors: Mo
     const v = c[key];
     if (v !== undefined && (typeof v !== 'string' || !CONTROLLER_ACTION_RE.test(v))) errors.push(fieldValue(`${path}/${key}`, v, 'an input action name (a letter or _, then up to 31 letters, digits or _)', `controller ${key} names an input action`));
   }
-  const capsule = c['capsule'];
-  if (capsule === undefined) return;
-  const cp = `${path}/capsule`;
+  if (c['capsule'] !== undefined) validateCapsule(c['capsule'], `${path}/capsule`, errors);
+}
+
+/** A character's capsule {radius, height, offset?} (a controller's own, or what a model asset brings for one). */
+export function validateCapsule(capsule: unknown, cp: string, errors: ModelErrorV2[]): void {
   if (!isPlainObject(capsule)) {
     errors.push(fieldType(cp, capsule, 'object { radius, height, offset? }'));
     return;

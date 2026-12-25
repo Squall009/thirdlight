@@ -1,8 +1,17 @@
-# Types (UiEngineAction to WindOctave)
+# Types (UiEasing to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-ui-easing"></a>
+### UiEasing
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+type UiEasing = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'back';
+```
 
 <a id="type-ui-engine-action"></a>
 ### UiEngineAction

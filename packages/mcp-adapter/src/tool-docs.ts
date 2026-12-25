@@ -253,7 +253,7 @@ export const TOOL_DETAILS = {
     'importAssets {folder, labels?: [label], ktx2?: "color"|"normal"|"data", extractTextures?: bool, generateLods?: bool, partFor?: rigAssetId} imports every supported file of a game-folder folder, subfolders ' +
     'included, in one command and one undo: each becomes an asset named after its file (assets/audio/voice/line-001.ogg → "line-001"; the id is the ' +
     'name made id-safe, -2, -3 … when taken; a file whose sidecar names an unused id keeps it), with the labels on every one (a label: a letter or ' +
-    'digit, then letters, digits, _ - . /). A new GLB brings its own settings when its document extras hold thirdlight.import {version: 1, lod?: {screenSizes?, cullSize?}, ' +
+    'digit, then letters, digits, _ - . /). A new GLB brings its own settings when its document extras hold thirdlight.import {version: 1, lod?: {screenSizes?, cullSize?}, capsule?: {radius, height, offset?} (a player made from the model starts with it: a controller added without a capsule; setAssetOptions capsule changes it), ' +
     'materials?: {<material name in the file>: {shader: "foliage", windDistance: m} | {shader: "graph", name, graph, parameters, textures: {<texture parameter>: <slot of the file\'s material>}}}}: they become the asset\'s lod and materials ' +
     '(one shared project material foliage-wind-<m> per distance; one graph-<digest> per graph and an instance of it per model, bound by commands after the import, so read the revision again), so do not set them again; ' +
     'folderImport.settingsIgnored says what of them was not valid. Files already imported are skipped, and the result\'s ' +

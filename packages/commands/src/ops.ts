@@ -87,6 +87,7 @@ import {
 } from './v3';
 import { worldKeepingLocal, type HierarchyNode } from './world-transform';
 import { withoutLayersOf } from './retired-block-ops';
+import { startCapsule } from './start-capsule';
 
 /** A scene entity: an object entity or a v3/v4 folder. */
 export type AnyEntity = EntityV3 | FolderEntityV3;
@@ -695,6 +696,12 @@ function stageCreate(
   };
   for (const [component, value] of Object.entries(provided)) {
     candidateComponents[component] = deepClone(value);
+  }
+  // A player made from a model starts with the capsule the model brings.
+  const controller = candidateComponents['controller'] as { capsule?: unknown } | undefined;
+  if (controller !== undefined && controller.capsule === undefined) {
+    const capsule = startCapsule(content?.assets, { components: candidateComponents }, []);
+    if (capsule !== undefined) controller.capsule = capsule;
   }
   // `surfacePreset` copies the frozen row; `components.surface` is
   // mutually excluded (args validation), so this is the only writer.

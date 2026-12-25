@@ -10,7 +10,7 @@
  * workspace: `publishAsset` takes digest-addressed facts only, and behavior
  * **source** publication is refused before any stage/digest work.
  */
-import { ID_RE, canonicalModelLod, sceneObjectsAssembled } from '@thirdlight/project-model';
+import { ID_RE, canonicalModelCapsule, canonicalModelLod, sceneObjectsAssembled } from '@thirdlight/project-model';
 import type { ComponentFollow } from './follow-ops';
 
 import {
@@ -100,6 +100,7 @@ import type {
   SetSettingsChange,
   V3OwnedComponent,
 } from './types';
+import { startCapsule } from './start-capsule';
 
 /** The per-op input: current state blocks + the resulting revision. */
 export interface OpInput {
@@ -173,6 +174,7 @@ export function createdAssetRecord(args: PublishAssetArgs, revision: number): Co
     versions: [assetVersionRecord(args, 1, revision)],
     ...extractedFieldsOf(args, null),
     ...(canonicalModelLod(args.lod) !== undefined ? { lod: canonicalModelLod(args.lod) } : {}),
+    ...(args.capsule !== undefined ? { capsule: canonicalModelCapsule(args.capsule) } : {}),
     ...(args.materials !== undefined && Object.keys(args.materials).length > 0 ? { materials: { ...args.materials } } : {}),
   } as CommandAssetRecord;
 }
@@ -813,6 +815,14 @@ function planComponentWrite(input: OpInput, catalog: ContentDocument, entityId: 
       if (value[f] === null && (isV3Component(component) || (component === 'collider' && (f === 'oneWay' || f === 'layers' || f === 'plane' || f === 'depth')) || component === 'controller' || (component === 'model' && (f === 'piece' || f === 'affectsLighting' || f === 'stamp' || f === 'stampNoCollide')) || ((component === 'box' || component === 'model') && (f === 'castShadow' || f === 'receiveShadow' || f === 'lightLayers' || f === 'localLights' || f === 'decalLayers' || f === 'occluder' || f === 'seeThrough')))) delete candidate[f];
       else candidate[f] = deepClone(value[f]);
       changedFields.push(f);
+    }
+  }
+  // A new player starts with the capsule its model brings (`capsule: null` asks for the default one).
+  if (component === 'controller' && currentComponent === undefined && value['capsule'] === undefined) {
+    const capsule = startCapsule(catalog.assets, entity, input.scene.entities.filter((e) => e.parentId === entityId));
+    if (capsule !== undefined) {
+      candidate['capsule'] = capsule;
+      changedFields.push('capsule');
     }
   }
   // The six v3 components are validated before application —

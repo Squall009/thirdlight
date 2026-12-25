@@ -1,4 +1,4 @@
-# Types (FogConfig to PrefabPartRemoval)
+# Types (FogConfig to PrefabOverrideTargetArgs)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1052,6 +1052,20 @@ interface ModelArgs {
 }
 ```
 
+<a id="type-model-capsule"></a>
+### ModelCapsule
+
+Declared in `packages/project-model/src/model-capsule.ts`.
+
+```ts
+interface ModelCapsule {
+  radius: number;
+  height: number;
+  /** The capsule's centre from the model's origin (absent: at the origin). */
+  offset?: [number, number, number];
+}
+```
+
 <a id="type-model-collider-kind"></a>
 ### ModelColliderKind
 
@@ -1604,18 +1618,5 @@ interface PrefabOverrideTargetArgs {
   part?: string;
   path?: string;
   all?: boolean;
-}
-```
-
-<a id="type-prefab-part-removal"></a>
-### PrefabPartRemoval
-
-Declared in `packages/project-model/src/prefab-links.ts`.
-
-```ts
-/** A removed part, with every part under it. Never the root. */
-interface PrefabPartRemoval {
-  part: string;
-  remove: true;
 }
 ```

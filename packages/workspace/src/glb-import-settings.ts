@@ -4,6 +4,7 @@
  *     extras.thirdlight.import = {
  *       version: 1,
  *       lod: { screenSizes: [0.5, 0.25, 0.12], cullSize: 0.01 },
+ *       capsule: { radius: 0.3, height: 1.8, offset: [0, 0.9, 0] },
  *       materials: {
  *         bark: { shader: "foliage", windDistance: 40 },
  *         hair: { shader: "graph", name: "Hair", graph: {nodes, edges}, parameters: [{key: "colour", type: "texture", default: ""}],
@@ -11,7 +12,7 @@
  *       }
  *     }
  *
- * in the glTF document's own `extras`. `lod` is what `setAssetOptions` `lod` takes. `materials` names materials of the
+ * in the glTF document's own `extras`. `lod` and `capsule` are what `setAssetOptions` takes. `materials` names materials of the
  * file that are drawn as foliage (moved by the wind out to `windDistance` metres) with the file's own textures; the
  * models of a project share one project material per distance, made when the first of them comes in. A material drawn by a
  * `graph` becomes one project material too, shared by every file that brings the same graph, and an instance of it for the
@@ -21,7 +22,7 @@
  * a re-import leaves the record as it is. A setting that is not valid is left out and reported, never a reason to
  * refuse the file.
  */
-import { MATERIAL_PARAMS, canonicalModelLod, modelLodProblems, type ModelLodSettings } from '@thirdlight/project-model';
+import { MATERIAL_PARAMS, canonicalModelCapsule, canonicalModelLod, modelCapsuleProblems, modelLodProblems, type ModelCapsule, type ModelLodSettings } from '@thirdlight/project-model';
 import { isPlainObject, readGlb } from '@thirdlight/shared';
 
 export const GLB_IMPORT_SETTINGS_VERSION = 1;
@@ -29,6 +30,8 @@ export const GLB_IMPORT_SETTINGS_VERSION = 1;
 /** What a model file asks for. */
 export interface GlbImportSettings {
   lod?: ModelLodSettings;
+  /** The collision capsule of a character. */
+  capsule?: ModelCapsule;
   /** Material name in the file → how far the wind moves it (metres). */
   foliage: Record<string, number>;
   /** Material name in the file → the graph that draws it. */
@@ -88,6 +91,11 @@ export function readGlbImportSettings(glb: Uint8Array): GlbImportSettings | null
     if (problem !== undefined) out.ignored.push(`lod: ${problem.message}`);
     else if (lod !== undefined) out.lod = lod;
   }
+  if (own['capsule'] !== undefined) {
+    const problem = modelCapsuleProblems(own['capsule'], 'capsule')[0];
+    if (problem !== undefined) out.ignored.push(`capsule: ${problem.message}`);
+    else out.capsule = canonicalModelCapsule(own['capsule'] as ModelCapsule);
+  }
   if (own['materials'] === undefined) return out;
   if (!isPlainObject(own['materials'])) {
     out.ignored.push('materials: an object {<material name>: {shader, …}} is read');
@@ -113,7 +121,7 @@ export function foliageMaterialOf(windDistance: number): FoliageMaterial {
 }
 
 /** The publish fields a file's settings give a new model's record. */
-export function recordFieldsOf(settings: GlbImportSettings): { lod?: ModelLodSettings; materials?: Record<string, string> } {
+export function recordFieldsOf(settings: GlbImportSettings): { lod?: ModelLodSettings; capsule?: ModelCapsule; materials?: Record<string, string> } {
   const bound = Object.entries(settings.foliage).map(([name, far]) => [name, foliageMaterialOf(far).materialId]);
-  return { ...(settings.lod !== undefined ? { lod: settings.lod } : {}), ...(bound.length > 0 ? { materials: Object.fromEntries(bound) as Record<string, string> } : {}) };
+  return { ...(settings.lod !== undefined ? { lod: settings.lod } : {}), ...(settings.capsule !== undefined ? { capsule: settings.capsule } : {}), ...(bound.length > 0 ? { materials: Object.fromEntries(bound) as Record<string, string> } : {}) };
 }
