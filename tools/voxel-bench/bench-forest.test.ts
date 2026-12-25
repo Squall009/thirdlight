@@ -4,7 +4,7 @@
  * heights grid of the whole square (each within one edit's undo budget by the engine's count, every column's top cell
  * painted once, steep ground left), the heights reads that cover the square, and the cameras that look at it.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { canonicalDressing, decodePlantTile, dressingSpeciesRule, SCATTER_LIMITS, validateDressing, type LargePlant, type ModelErrorV2, type VoxelCoverTable } from '@thirdlight/project-model';
@@ -36,6 +36,7 @@ function grown(seed: number, density?: number): LargePlant[] {
 }
 
 beforeAll(() => {
+  mkdirSync(join(REPO, 'dist', 'voxel-bench'), { recursive: true });
   base = mkdtempSync(join(REPO, 'dist', 'voxel-bench', 'bench-forest-'));
   worldDir = join(base, 'world');
   const store = createWorldStore(grid);

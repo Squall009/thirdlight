@@ -24,7 +24,7 @@ import {
   validateSceneV3,
   validateSceneV4,
 } from '@thirdlight/project-model';
-import { MUTATION_OPS, type MutationSuccess } from '@thirdlight/commands';
+import { MUTATION_OPS, type ChangeData, type MutationOp, type MutationSuccess } from '@thirdlight/commands';
 
 import { isPlainObjectStrict, isSafeInt, pointerSegment } from './errors';
 
@@ -317,6 +317,32 @@ export interface DroppedRetryRecord {
 /** The details `validateHistoricalEntities` gives (a record gone stale under a later model, not a corrupt one), with the scene rule's own words. */
 const STALE_HISTORY = new WeakMap<LoadDetail, string>();
 
+/** What every answer holds. */
+const ANSWER_FIELDS = ['ok', 'op', 'projectId', 'requestId', 'revision', 'duplicated', 'change', 'history'] as const;
+
+/**
+ * What else an answer may hold, with the ops that answer it (`null`: any).
+ * Typed over the answer: a field added to it does not compile until it is
+ * listed here, so the loader never meets one it does not know.
+ */
+const FURTHER_ANSWER_FIELDS: Readonly<Record<Exclude<keyof MutationSuccess, (typeof ANSWER_FIELDS)[number]> | 'terrain', ReadonlySet<string> | null>> = {
+  createdId: new Set(['createEntity', 'createEntities', 'pasteEntities', 'instantiatePrefab']),
+  appliedOf: new Set(['undo', 'redo']),
+  originOfApplied: new Set(['undo', 'redo']),
+  terrain: new Set(['editTerrain']),
+  warnings: null,
+  sceneId: null,
+};
+
+/**
+ * Whether the loader reads a record back as a file of storage v4 holds it.
+ * One it refuses keeps the whole project shut, for an answer only a request
+ * sent again needs: such a record is never written (`store-v4.ts`).
+ */
+export function readsBack(record: unknown, appliedRevision: number, projectId: string): boolean {
+  return validateRetryBlock({ recordVersion: RETRY_RECORD_VERSION, retention: RETRY_RETENTION, records: [record] }, appliedRevision, projectId, 4).ok;
+}
+
 /**
  * Validate the retry block: `retention === 128`; `records` an array of
  * well-formed records (fields, types, digest shape, success-payload result
@@ -478,7 +504,6 @@ function validateRecordResult(
 ): LoadDetail | null {
   if (!isPlainObjectStrict(result)) return rerr('record result must be an object', undefined, '/result');
   const keys = Object.keys(result);
-  const base = ['ok', 'op', 'projectId', 'requestId', 'revision', 'duplicated', 'change', 'history'];
   // A v3 envelope and a v4 file accept the same ops (the scene-index ops were never refused in a v3 record).
   const acceptedOps: readonly string[] = MUTATION_OPS;
   // The op discriminator must be a primitive string BEFORE any
@@ -489,19 +514,20 @@ function validateRecordResult(
     return rerr('recorded result op is not a known mutation op', opRaw, '/result/op');
   }
   const op = opRaw;
-  let allowed: string[];
-  if (op === 'createEntity' || op === 'pasteEntities' || op === 'createEntities') allowed = [...base, 'createdId'];
-  else if (op === 'undo' || op === 'redo') allowed = [...base, 'appliedOf', 'originOfApplied'];
-  else if (op === 'editTerrain') allowed = [...base, 'terrain'];
-  else allowed = base;
-  // Record version 2 also stores the acked scene id.
-  if (recordVersion >= 2) allowed = [...allowed, 'sceneId'];
+  const known = (k: string): boolean => {
+    if ((ANSWER_FIELDS as readonly string[]).includes(k)) return true;
+    if (!Object.hasOwn(FURTHER_ANSWER_FIELDS, k)) return false;
+    // Record version 2 also stores the acked scene id.
+    if (k === 'sceneId') return recordVersion >= 2;
+    const ops = FURTHER_ANSWER_FIELDS[k as keyof typeof FURTHER_ANSWER_FIELDS];
+    return ops === null || ops.has(op);
+  };
   for (const k of keys) {
-    if (!allowed.includes(k)) {
+    if (!known(k)) {
       return rerr('unknown field in recorded result', k, `${k}`, `/result/${pointerSegment(k)}`);
     }
   }
-  for (const k of base) {
+  for (const k of ANSWER_FIELDS) {
     if (!(k in result)) return rerr(`recorded result is missing required field '${k}'`, undefined, k, `/result/${k}`);
   }
   if (result['ok'] !== true) return rerr('recorded result ok must be true', result['ok'], '/result/ok');
@@ -555,9 +581,17 @@ function validateRecordResult(
       return rerr('recorded result terrain must be {tiles, added, changed, clamped?, scatter?}', undefined, '/result/terrain');
     }
   }
-  if (op === 'createEntity') {
-    if (typeof result['createdId'] !== 'string' || result['createdId'] !== (result['change'] as { id: string })['id']) {
-      return rerr('createdId must equal the change id (createEntity only)', result['createdId'], '/result/createdId');
+  if (op === 'createEntity' || 'createdId' in result) {
+    const id = result['createdId'];
+    if (typeof id !== 'string' || !ID_RE.test(id)) return rerr('createdId must use the project-model ID syntax', id, '/result/createdId');
+    // A new object of a scene is the change's own; one made inside a prefab is a part of the copies (or the prefab) the change names.
+    const change = result['change'] as { type?: unknown; id?: unknown };
+    if (change.type === 'createEntity' && change.id !== id) return rerr('createdId must equal the change id', id, '/result/createdId');
+  }
+  if ('warnings' in result) {
+    const list = result['warnings'];
+    if (!Array.isArray(list) || !list.every((w) => isPlainObjectStrict(w) && typeof w['code'] === 'string' && typeof w['message'] === 'string')) {
+      return rerr('recorded result warnings must be a list of {code, message}', undefined, '/result/warnings');
     }
   }
   if (op === 'undo' || op === 'redo') {
@@ -623,50 +657,39 @@ function rerr(
 function validateChangeShape(change: unknown, op: string, storageVersion: 3 | 4): LoadDetail | null {
   if (!isPlainObjectStrict(change)) return rerr('recorded change must be an object', undefined, '/result/change');
   const t = change['type'];
-  if (typeof t !== 'string' || !V2_CHANGE_TYPES.includes(t)) {
+  if (typeof t !== 'string' || !Object.hasOwn(V2_CHANGE_KEYS, t)) {
     return rerr('recorded change type is not a known change type', t, '/result/change/type');
   }
   // op ↔ change.type correspondence; undo/redo carry any inverse change type.
   if (op !== 'undo' && op !== 'redo') {
-    const expected = M2_CHANGE_TYPE_BY_OP[op];
+    const expected = CHANGE_TYPE_BY_OP[op as keyof typeof CHANGE_TYPE_BY_OP];
     // A graphEdit on an owner that stores its graph as its own data
     // (an animator controller) records that owner's change.
     // Records written before each material and controller became its own file carry the whole list.
     // A command naming a linked copy's part records the copy's change; so do the linked-copy commands.
     const alsoOk =
       t === 'prefabLinkEdit' ||
+      (op === 'moveEntities' && t === 'moveEntitiesScene') ||
       (op === 'graphEdit' && (t === 'setAnimator' || t === 'setAnimators')) ||
       ((op === 'setMaterial' || op === 'deleteMaterial') && t === 'setMaterials') ||
       ((op === 'setAnimator' || op === 'deleteAnimator') && t === 'setAnimators');
-    if (expected !== undefined && expected !== t && !alsoOk) {
+    if (expected !== t && !alsoOk) {
       return rerr(`recorded change type does not match the recorded op '${op}'`, t, '/result/change/type');
-    }
-    if (expected === undefined && !alsoOk) {
-      // The entity and history ops keep their exact correspondence (createEntity/setTransform/
-      // deleteEntity); any other op/type pair is corrupt shape.
-      const m1Expected: Record<string, string> = {
-        createEntity: 'createEntity',
-        setTransform: 'setTransform',
-        deleteEntity: 'deleteEntity',
-      };
-      if (m1Expected[op] !== t) {
-        return rerr(`recorded change type does not match the recorded op '${op}'`, t, '/result/change/type');
-      }
     }
   }
   const keys = Object.keys(change);
-  const required = V2_CHANGE_KEYS[t];
-  if (required !== undefined) {
+  const required: readonly string[] | null = V2_CHANGE_KEYS[t as keyof typeof V2_CHANGE_KEYS];
+  if (required !== null) {
     for (const k of required) {
       if (!(k in change)) {
         return rerr(`recorded ${t} change is missing required field '${k}'`, undefined, `/result/change/${k}`);
       }
     }
-    const optional = V2_CHANGE_OPTIONAL_KEYS[t] ?? [];
+    const sometimes = (V2_CHANGE_OPTIONAL_KEYS as Readonly<Record<string, Readonly<Record<string, true>>>>)[t] ?? {};
     for (const k of keys) {
       // Any entity change may carry the block chunks its props' footprints were written to, and the components the host wrote with it.
       if (k === 'footprints' || k === 'follows') continue;
-      if (!required.includes(k) && !optional.includes(k)) return rerr(`unknown field in recorded ${t} change`, k, `/result/change/${pointerSegment(k)}`);
+      if (!required.includes(k) && !Object.hasOwn(sometimes, k)) return rerr(`unknown field in recorded ${t} change`, k, `/result/change/${pointerSegment(k)}`);
     }
   }
   if (t === 'createEntity') {
@@ -692,96 +715,24 @@ function validateChangeShape(change: unknown, op: string, storageVersion: 3 | 4)
       }
     }
   }
-  if (t === 'pasteEntities') {
+  if (t === 'pasteEntities' || t === 'moveEntitiesScene') {
     const ents = change['entities'];
-    if (!Array.isArray(ents) || ents.length === 0) return rerr('pasteEntities change entities must be a non-empty array', undefined, '/result/change/entities');
+    if (!Array.isArray(ents) || ents.length === 0) return rerr(`${t} change entities must be a non-empty array`, undefined, '/result/change/entities');
     const entErr = validateHistoricalEntities(ents, '/result/change/entities', storageVersion);
     if (entErr !== null) return entErr;
   }
   return null;
 }
 
-/** All change types a record may carry. */
-const V2_CHANGE_TYPES: readonly string[] = [
-  'prefabLinkEdit',
-  'createEntity',
-  'setTransform',
-  'deleteEntity',
-  'restoreSubtree',
-  'publishAsset',
-  'publishBehavior',
-  'setBehaviorProperties',
-  'setComponent',
-  'setSettings',
-  'acknowledgeBehaviorTrust',
-  'createPrefab',
-  'updatePrefab',
-  'removePrefab',
-  'instantiatePrefab',
-  'applySurfacePreset',
-  'updateEntity',
-  'moveEntities',
-  'setTags',
-  'setSceneIndex',
-  'setAssetOptions',
-  'pasteEntities',
-  'setMaterial',
-  'setMaterials',
-  'setEnvironment',
-  'setScenePlane',
-  'setLighting',
-  'setAnimator',
-  'setAnimators',
-  'setInput',
-  'setCollisionLayers',
-  'setLightLayers',
-  'setNetEndpoints',
-  'setSaveSchema',
-  'graphEdit',
-  'setGraph',
-  'setEffect',
-  'setScriptLibrary',
-  // Block layers.
-  'editBlocks',
-  'setBlockType',
-  'setCellFields',
-  'setBlockStamp',
-  'setKit',
-  'setVoxelKit',
-  'setDressing',
-  'setSpriteSheet',
-  'editSpriteSheet',
-  'setBiome',
-  'setMaterialProfile',
-  'setUi',
-  // dialogue.
-  'setDialogue',
-  'setModes',
-  'setBehaviorGroups',
-  'setEventCues',
-  'setShell',
-  'setTimeline',
-  // A deleted asset record.
-  'removeAsset',
-  // A folder's files imported as assets.
-  'importAssets',
-  // Many assets' changed and moved files.
-  'updateAssets',
-  // Resource and scene files the file check found.
-  'importResources',
-  // A staged commit of several script libraries.
-  'setScriptLibraries',
-  // Labels and addresses.
-  'setLabels',
-  'setAddress',
-  // Files and folders moved.
-  'moveResources',
-  // Many items and folders deleted at once.
-  'deleteResources',
-];
+/** The kinds of changes no command makes any more: a record written before may hold one. */
+type RetiredChange = 'setMaterials' | 'setAnimators' | 'editBlocks';
 
-/** Required field names per change type (structural well-formedness). */
-const V2_CHANGE_KEYS: Record<string, readonly string[]> = {
+/**
+ * Every kind of change a record may carry, with the fields it always has
+ * (structural well-formedness; `null`: not checked). Typed over the changes,
+ * as `FURTHER_ANSWER_FIELDS` is over the answer: a new kind does not compile until it is listed.
+ */
+const V2_CHANGE_KEYS = {
   prefabLinkEdit: ['type', 'copyIds', 'previous', 'next', 'removedIds'],
   createEntity: ['type', 'id', 'entity'],
   setTransform: ['type', 'id', 'previous', 'next', 'changedFields'],
@@ -800,14 +751,17 @@ const V2_CHANGE_KEYS: Record<string, readonly string[]> = {
   applySurfacePreset: ['type', 'id', 'preset', 'previous', 'next', 'changedFields'],
   updateEntity: ['type', 'id', 'previous', 'next', 'changedFields', 'order'],
   moveEntities: ['type', 'parentId', 'beforeId', 'entities', 'order'],
+  moveEntitiesScene: ['type', 'fromSceneId', 'toSceneId', 'parentId', 'entities', 'toOrder'],
   setTags: ['type', 'previous', 'next'],
   setSceneIndex: ['type', 'previous', 'next'],
   setAssetOptions: ['type', 'assetId', 'previous', 'next'],
   pasteEntities: ['type', 'entities'],
+  setMaterial: null,
   setMaterials: ['type', 'previous', 'next'],
   setEnvironment: ['type', 'previous', 'next'],
   setLighting: ['type', 'sceneId', 'previous', 'next'],
   setScenePlane: ['type', 'sceneId', 'previous', 'next'],
+  setAnimator: null,
   setAnimators: ['type', 'previous', 'next'],
   setInput: ['type', 'previous', 'next'],
   setCollisionLayers: ['type', 'previous', 'next'],
@@ -845,25 +799,36 @@ const V2_CHANGE_KEYS: Record<string, readonly string[]> = {
   setAddress: ['type', 'items'],
   moveResources: ['type', 'moves', 'folders'],
   deleteResources: ['type', 'removed', 'restored', 'folders', 'kept', 'keptCount'],
-};
+} as const satisfies Record<ChangeData['type'] | RetiredChange, readonly string[] | null>;
 
-/** Optional field names per change type. */
-const V2_CHANGE_OPTIONAL_KEYS: Record<string, readonly string[]> = {
+
+/** A change's field names, whichever of its forms it has. */
+type FieldsOf<C> = C extends unknown ? keyof C : never;
+/** The fields a kind of change has only sometimes: those `V2_CHANGE_KEYS` leaves out. */
+type SometimesOf<T extends ChangeData['type']> = (typeof V2_CHANGE_KEYS)[T] extends readonly string[] ? Exclude<FieldsOf<Extract<ChangeData, { type: T }>>, (typeof V2_CHANGE_KEYS)[T][number]> : never;
+
+/** The fields a change has only sometimes, by its kind (all of them, or this does not compile). */
+const V2_CHANGE_OPTIONAL_KEYS: { readonly [T in ChangeData['type'] as [SometimesOf<T>] extends [never] ? never : T]: Readonly<Record<SometimesOf<T>, true>> } & { readonly editBlocks: { readonly rebased: true } } = {
   // The prefabs an apply changed.
-  prefabLinkEdit: ['prefabs', 'placed'],
+  prefabLinkEdit: { prefabs: true, placed: true },
+  // An animated model's reimport also moves its object to the new version.
+  publishAsset: { animation: true },
   // A world-keeping reparent's transform; the further objects of an edit of several.
-  updateEntity: ['transform', 'others'],
+  updateEntity: { transform: true, others: true },
   // A folder created with its children in one transaction (a multi-piece model drop).
-  createEntity: ['children'],
+  createEntity: { children: true },
   // A scene's look (with sceneId), and the looks of the scenes a scene-index change adds or removes.
-  setEnvironment: ['sceneId'],
-  setSceneIndex: ['environments'],
+  setEnvironment: { sceneId: true },
+  setSceneIndex: { environments: true },
   // Columns re-based by surface and sculpt edits.
-  editBlocks: ['rebased'],
+  editBlocks: { rebased: true },
 };
 
-/** Forward-op → change-type correspondence for the content and prefab ops. */
-const M2_CHANGE_TYPE_BY_OP: Record<string, string> = {
+/** The kind of change each op makes (`alsoOk` above names the ones an op makes besides). */
+const CHANGE_TYPE_BY_OP: Readonly<Record<Exclude<MutationOp, 'undo' | 'redo'>, ChangeData['type'] | RetiredChange>> = {
+  createEntity: 'createEntity',
+  setTransform: 'setTransform',
+  deleteEntity: 'deleteEntity',
   publishAsset: 'publishAsset',
   publishBehavior: 'publishBehavior',
   setBehaviorProperties: 'setBehaviorProperties',
