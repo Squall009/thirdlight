@@ -45,7 +45,7 @@ import type { ModelInstance } from './visual';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
-const { Fn, If, abs, acos, atan, clamp, cos, cross, dot, float, floor, instanceIndex, int, ivec2, length, max, min, normalLocal, normalize, positionLocal, positionPrevious, select, sin, smoothstep, sqrt, texture, textureLoad, uint, uniform, vec2, vec3, vec4 } = TSL;
+const { Fn, If, abs, acos, atan, clamp, cos, cross, dot, float, floor, instanceIndex, int, ivec2, length, max, min, normalLocal, normalize, positionLocal, positionPrevious, select, sin, smoothstep, sqrt, tangentLocal, texture, textureLoad, uint, uniform, vec2, vec3, vec4 } = TSL;
 
 /**
  * A texture as a node the draws read through: a node made once and handed in
@@ -157,6 +157,8 @@ export function coverPointsPlacement(d: CoverPointDrawInputs): CoverPlacement {
       positionLocal.assign(select(kept, rotateNode(quat, placed).add(ground), vec3(x, DROPPED_Y, z)));
       if (needsPreviousPlace(builder)) positionPrevious.assign(positionLocal);
       normalLocal.assign(rotateNode(quat, normalize(local.mul(vec4(normalLocal, 0)).xyz)));
+      // A normal map's own frame turns with the copy.
+      if ((builder as unknown as { hasGeometryAttribute?: (name: string) => boolean }).hasGeometryAttribute?.('tangent') === true) tangentLocal.assign(rotateNode(quat, local.mul(vec4(tangentLocal, 0)).xyz));
     }, 'void') as unknown as () => void,
   };
 }
