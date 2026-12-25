@@ -119,10 +119,13 @@ export class PrecompileGate {
   /**
    * @param disposed whether the adapter is gone (a compile settling after that counts nothing).
    * @param turns whether what is on the screen can go on with the programs it has while others are built for it.
+   * @param drawAgain something was built while frames present (or could not be): what waited for it shows in the next
+   *   frame, and the next group starts in one. A host that draws only when asked has to be asked for it.
    */
   constructor(
     private readonly disposed: () => boolean,
     private readonly turns: () => boolean = () => false,
+    private readonly drawAgain: () => void = () => undefined,
   ) {}
 
   /** Something changed the programs and the picture with them: compile before the next present (the first present's wait stays the first's). */
@@ -324,7 +327,9 @@ export class PrecompileGate {
 
   /** The device made (or refused) what `m` waited for, or is waited for no longer. */
   private made(m: { readonly told: ((ok: boolean) => void) | undefined } & { readonly since: number }): void {
-    if (this.making.delete(m)) m.told?.(true);
+    if (!this.making.delete(m)) return;
+    m.told?.(true);
+    if (!this.disposed()) this.drawAgain();
   }
 
   /** A quality change's hold ended (`gaveUp`: its world groups left are built in the background instead). */
@@ -407,6 +412,7 @@ export class PrecompileGate {
       this.epoch += 1;
       this.counts.failed += 1;
       if (group !== undefined) this.doneOf.get(group)?.(false);
+      this.drawAgain();
       return false;
     }
     const run = { startedAt: now, reason, job };
@@ -430,6 +436,7 @@ export class PrecompileGate {
       if (this.groups.length === 0) this.groupsSince = null;
       // The last world group built: the hold ends and frames present (the rest builds in the background).
       if (run.reason === 'quality' && this.world.length === 0) this.endHold(endedAt, false);
+      if (reason === 'background' || presents) this.drawAgain();
       if (chain !== null && chain() && this.hasHeldWork(shadows !== null)) {
         this.clearChain();
         this.chainTimer = setTimeout(() => {

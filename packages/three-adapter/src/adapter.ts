@@ -472,7 +472,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   tiledSet.of = (id) => models.realization?.isTiledSet?.(id) === true;
   scenes.followProbes();
   // Pipelines precompiled ahead of a present (precompile-gate.ts).
-  const precompile = new PrecompileGate(() => state.disposed, () => renderer.backend === 'webgpu');
+  const precompile = new PrecompileGate(() => state.disposed, () => renderer.backend === 'webgpu', () => opts.onChange?.());
   // The clustered lights' object for the lights realized so far (its shading change asks for the precompile).
   clustersNow = clusters;
   clusters.syncLight();
