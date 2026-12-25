@@ -35,6 +35,8 @@ interface Props {
   onPlay: () => void;
   /** Open the "Play from…" dialog (a scene, variables, a save slot). */
   onPlayFrom?: () => void;
+  /** Start the game where the Scene view looks. */
+  onPlayHere?: () => void;
   onStop: () => void;
   /** The running Play's game mode (a project with modes). */
   playMode?: { current: string; name: string };
@@ -118,19 +120,24 @@ export function Toolbar(p: Props): JSX.Element {
                 mode: {p.playMode.name !== '' ? p.playMode.name : p.playMode.current}
               </span>
             )}
-            <button className="tl-btn tl-btn--stop" onClick={p.onStop} title="Stop the play preview">
+            <button className="tl-btn tl-btn--stop" onClick={p.onStop} title="Stop the play preview (Ctrl+Enter, in the game too)">
               ■ stop
             </button>
           </>
         ) : (
           <>
-            <button className="tl-btn tl-btn--play" onClick={p.onPlay} disabled={p.playStarting != null} title="Start an isolated play preview">
+            <button className="tl-btn tl-btn--play" onClick={p.onPlay} disabled={p.playStarting != null} title="Start an isolated play preview (Ctrl+Enter)">
               ▶ play
             </button>
             {p.playStarting != null && (
               <span className="tl-toolbar__mode" data-play-starting="" title="The Play start the backend is preparing">
                 {p.playStarting.what} ({p.playStarting.seconds} s)
               </span>
+            )}
+            {p.onPlayHere !== undefined && (
+              <button className="tl-btn" onClick={p.onPlayHere} disabled={p.playStarting != null} title="Play from where the Scene view looks (Ctrl+Shift+Enter: from the pointer; or right-click a place in the Scene view)">
+                play here
+              </button>
             )}
             {p.onPlayFrom !== undefined && (
               <button className="tl-btn" onClick={p.onPlayFrom} title="Play from a scene, with script variables or from a save slot">

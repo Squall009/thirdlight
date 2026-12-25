@@ -9,8 +9,9 @@ measuring: [Performance](performance.md).
 <a id="test-and-debug-entry-points"></a>
 ## Play from…
 
-**Play from…** (the toolbar button next to *play*) starts Play somewhere
-other than the game's start:
+To start where you are working, use *Play from here*
+([Playing](editor.md#playing)). **Play from…** (the toolbar button next to
+it) starts Play somewhere other than the game's start:
 
 - **Scene** — loads the scene together with its start scenes (they hold the
   camera and the player), skipping the title, and the player starts at the
@@ -21,7 +22,10 @@ other than the game's start:
 - **Save slot** — continue from one of the project's save slots of the Play
   page (a project with a save schema).
 
-MCP's `tl_play_start` takes the same options — `sceneId`, `variables`,
+MCP's `tl_play_start` takes the same options — `sceneId`, `place`
+(`{position: [x, y, z], yaw?}`: the player stands with its feet at that point
+instead of at a spawn, facing `yaw` degrees about +Y, 0 towards +Z; with
+`sceneId`, once that scene is loaded), `variables`,
 `save` (a project save document, `format: "thirdlight.save"`, at most 1 MiB;
 loaded at the first step, an older version migrated) or `saveSlot` (`1`–`99`,
 within the schema's slots), and `mode` (a game-mode id: checked when the

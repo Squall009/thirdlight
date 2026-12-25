@@ -189,13 +189,13 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         loadable: { type: 'boolean', description: 'target="index": true = only entries with an address or a label (what scripts may load by name); false = only those without' },
         referencing: { type: 'string', description: 'target="index": only the entries that reference this id (what uses it)' },
         partFor: { type: 'string', description: 'target="index": only the parts made for this rig (model assets whose partFor names it)' },
-        text: { type: 'string', description: 'target="index": only the entries whose name, id or file contains this text (any case)' },
+        text: { type: 'string', description: 'target="index": only the entries with every word of this text in the name, id or file (any case and order)' },
         labels: { type: 'array', items: { type: 'string' }, description: 'target="index": only entries with every one of these labels' },
         badges: { type: 'array', items: { type: 'string', enum: ['mesh', 'voxel', 'kit', 'liquid', 'decal', 'graph'] }, description: 'target="index": only the materials with every one of these badges (what a material can be used for: voxel = it has a voxel use, kit = its voxel edges draw a kit, graph = its own shader)' },
         folder: { type: 'string', description: 'target="index": only entries whose file is in this folder of the game folder ("" its top)' },
         recursive: { type: 'boolean', description: 'target="index": with folder, its subfolders too' },
         folders: { type: 'boolean', description: 'target="index": also list the subfolders of folder (the folder tree)' },
-        sort: { type: 'string', enum: ['name', 'kind', 'path'], description: 'target="index": the order (default kind:id)' },
+        sort: { type: 'string', enum: ['name', 'kind', 'path', 'match'], description: 'target="index": the order (default kind:id); match: with text, the closest names first' },
         descending: { type: 'boolean', description: 'target="index": the other way' },
         records: { type: 'boolean', description: 'target="index" with kind and id: that resource\'s whole record (a sprite sheet, a graph, …)' },
         materialId: { type: 'string', description: 'target="materials": one material' },
@@ -433,6 +433,16 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         demo: { type: 'boolean' },
         sessionId: { type: 'string', pattern: '^sess-[0-9a-f]{32}$' },
         sceneId: { type: 'string', description: 'start Play at this scene' },
+        place: {
+          type: 'object',
+          description: 'start the player character standing at this place instead of at a spawn (with sceneId: in that scene)',
+          properties: {
+            position: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' }, description: 'the point under its feet (world metres)' },
+            yaw: { type: 'number', minimum: -360, maximum: 360, description: 'the way it faces (degrees about +Y; 0: +Z)' },
+          },
+          required: ['position'],
+          additionalProperties: false,
+        },
         mode: { type: 'string', description: 'a game mode id (applies once the project has game modes)' },
         variables: { type: 'object', description: 'script variables: what ctx.save holds from step 0' },
         save: { type: 'object', description: 'a project save document (format "thirdlight.save") to continue from' },
@@ -830,7 +840,7 @@ async function playStart(ctx: McpContext, a: Record<string, unknown>): Promise<C
     options.demo = a.demo;
   }
   // The start options and the threading mode go in `options` too (the backend validates and resolves them).
-  for (const k of ['sceneId', 'mode', 'variables', 'save', 'saveSlot', 'threads', 'link', 'net'] as const) if (a[k] !== undefined) options[k] = a[k];
+  for (const k of ['sceneId', 'place', 'mode', 'variables', 'save', 'saveSlot', 'threads', 'link', 'net'] as const) if (a[k] !== undefined) options[k] = a[k];
   if (Object.keys(options).length > 0) body.options = options;
   if (a.sessionId !== undefined) {
     if (typeof a.sessionId !== 'string') return toolError('sessionId must be a string');

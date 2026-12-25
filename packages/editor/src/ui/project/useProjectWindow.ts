@@ -39,7 +39,8 @@ export interface ProjectWindowState {
   readonly folder: string | null;
   setFolder(folder: string | null): void;
   readonly commands: ProjectCommands;
-  open(item: ProjectItem): void;
+  /** What a double-click does; false: the item has no editor, the Inspector shows it. */
+  open(item: ProjectItem): boolean;
 }
 
 export function useProjectWindow(clientRef: MutableRefObject<SessionClient | null>, onUploadFolder: (folder: string) => void, openers: ProjectOpeners): ProjectWindowState {
@@ -54,20 +55,19 @@ export function useProjectWindow(clientRef: MutableRefObject<SessionClient | nul
     },
     [clientRef, onUploadFolder],
   );
-  const open = (item: ProjectItem): void => {
-    if (isAssetKind(item.kind)) {
-      openers.inspect(item);
-      return openers.previewAsset(item.id);
-    }
-    if (item.kind === 'scene') return openers.openScene(item.id);
-    // A prefab opens in the prefab editor; a shader material but a trim sheet has no editor (its values are its Inspector).
-    if (item.kind === 'prefab') return openers.openPrefab(item.id);
-    if (item.kind === 'material' && !openers.opensMaterialTab(item.id)) return openers.inspect(item);
-    if (item.kind === 'envpreset') return openers.showEnvironment();
+  const open = (item: ProjectItem): boolean => {
     const doc = documentOfItem(item);
-    // A kind without an editor of its own (a kit) is shown in the Inspector.
-    if (doc === null) return openers.inspect(item);
-    openers.openDocument(item.kind === 'behavior' && openers.isVisualScript(item.id) ? 'visual-script' : doc.kind, doc.id);
+    // A prefab opens in the prefab editor; a shader material but a trim sheet has no editor (its values are its Inspector).
+    if (item.kind === 'scene') openers.openScene(item.id);
+    else if (item.kind === 'prefab') openers.openPrefab(item.id);
+    else if (item.kind === 'envpreset') openers.showEnvironment();
+    else if (doc !== null && (item.kind !== 'material' || openers.opensMaterialTab(item.id))) openers.openDocument(item.kind === 'behavior' && openers.isVisualScript(item.id) ? 'visual-script' : doc.kind, doc.id);
+    else {
+      openers.inspect(item);
+      if (isAssetKind(item.kind)) openers.previewAsset(item.id);
+      return false;
+    }
+    return true;
   };
   return { folder, setFolder, commands, open };
 }

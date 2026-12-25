@@ -14,6 +14,7 @@ import type {
   ActionFrame,
   AudioCommand,
   AnimatorPose,
+  ArrivalTarget,
   CameraViewInfo,
   DebugCommandCall,
   DebugCommandState,
@@ -137,7 +138,7 @@ export interface SimTickMessage {
 export type SimCommand =
   | { readonly op: 'setPaused'; readonly paused: boolean }
   | { readonly op: 'requestScene'; readonly sceneOp: 'load' | 'unload'; readonly sceneId: string }
-  | { readonly op: 'requestArrival'; readonly sceneId: string; readonly spawnId: string }
+  | { readonly op: 'requestArrival'; readonly sceneId: string; readonly to: ArrivalTarget }
   /** The viewport the view is drawn in (screen↔world projection's aspect). */
   | { readonly op: 'setCameraViewport'; readonly width: number; readonly height: number }
   /** The view the UI is drawn over (`ctx.ui.view()`). */

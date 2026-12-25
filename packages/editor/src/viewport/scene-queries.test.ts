@@ -112,6 +112,16 @@ describe('the Scene view\'s click pick', () => {
     expect(queries.pickedAt).toBe(Infinity);
   });
 
+  it('casts a ray from anywhere before the pointer aimed one, sprites in its way included', () => {
+    const { queries, meshes } = view(['near'], { near: shown });
+    const sprite = new THREE.Sprite();
+    sprite.position.set(0, 3, -5);
+    meshes.get('near')!.parent!.add(sprite);
+    sprite.updateMatrixWorld(true);
+    const hits = queries.castRay([0, 10, -5], [0, -1, 0], 20);
+    expect(hits.at(-1)?.object).toBe(meshes.get('near'));
+  });
+
   it('skips a locked entity and a hidden (inactive) one in front, and picks what is behind them', () => {
     const { queries } = view(['locked', 'hidden', 'behind'], { locked: { active: true, locked: true }, hidden: { active: false, locked: false }, behind: shown });
     expect(queries.pick(...middle)).toBe('behind');

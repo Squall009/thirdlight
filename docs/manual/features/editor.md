@@ -1,9 +1,10 @@
 # The editor
 
-The editor's layout and its shared tools: the editor window and its tabs,
-the script editor, the Inspector, the Hierarchy's folders and flags, tags,
-icons and gizmos, the Scene view's handles and the node graph editor. How
-editor and API relate: [the editor and the API](../concepts/editor-and-api.md).
+The editor's layout and its shared tools: the find box, the editor window
+and its tabs, the script editor, the Inspector, the Hierarchy's folders and
+flags, tags, icons and gizmos, the Scene view's handles and the node graph
+editor. How editor and API relate:
+[the editor and the API](../concepts/editor-and-api.md).
 The dock's windows for lighting and the environment are in
 [Lighting](lighting.md) and [Environment](environment.md).
 
@@ -102,6 +103,32 @@ window), **Console** and **Problems** (Window menu lists just those).
   (a whole-document edit built from the older view is still refused and
   shown, so nothing is undone silently).
 
+## Finding things
+
+**Ctrl+K** (Cmd+K on a Mac), **Edit → Find…** or **Find** at the right of the
+menu bar opens one search box over whatever you are doing: code, an item's
+window, Project Settings, an edit mode. It finds the objects of every scene,
+also of scenes that are not open, and every item of the project: scenes,
+prefabs, materials, scripts, models, sounds and the rest.
+
+- **Type** words of the name, in any order: `wall old` finds *Old stone
+  wall*. The closest names come first: the name itself, then names that
+  start with what you typed. An id finds its object or item too, and a file
+  name its item. The
+  [search words of the project window](assets.md#the-project-window) work
+  here as well (`t:material`, `l:voice`), and `t:object` leaves only objects.
+- **Enter** goes there. An object is chosen, framed in the Scene view and
+  shown in the Hierarchy; its scene is opened first when it is not open. An
+  item opens as with a double-click in the project window. One without an
+  editor, such as a model or a sound, is shown in its folder and in the
+  Inspector.
+- **Shift+Enter** shows it in its list instead: an object in the Hierarchy,
+  without moving the view, and an item in its folder.
+- **The last row** under a heading leads to everything found there, when
+  there is more: the Hierarchy, filtered, or the project window, searched.
+- **Esc** or **Ctrl+K** closes the box, and the keyboard is back where it
+  was.
+
 ## Editor window
 
 The centre of the editor shows the **Scene** or the **Game** view, nothing
@@ -126,9 +153,11 @@ own tabs in a normal window; the Window menu entries always work.
 
 **Esc** or the window's **×** (top right) return to the default view with
 the selection it had when the window opened; the window's tabs stay, so the
-next item you open joins them, and Window → Editor window shows them again.
-Closing the last tab closes the window. Starting Play or choosing a tool
-window from the Window menu also sets the window aside. The open tabs, the
+next item you open joins them. The item that was in front stays as a tab
+beside Scene and Game: a click there (or Window → Editor window) shows the
+window again. Closing the last tab closes the window. Choosing a tool
+window from the Window menu also sets the window aside, and so does Play: when
+the game stops, the window is back as it was. The open tabs, the
 one in front, whether the window shows and the Inspector's width are
 remembered per project in the browser's layout storage (Window → Reset
 layout forgets them). The **⤢** button at the right of the Scene/Game tabs
@@ -173,17 +202,32 @@ The "Script: <behavior>" tab edits a behavior's TypeScript source.
   never stops a publish) and publishes the source through the ordinary
   source route — one `publishBehavior` command, one undo step. A source
   digest that was never acknowledged first shows the trust notice and asks
-  for the acknowledgment of that exact digest (its own command). Play then
-  runs the new code (a running Play keeps the code it started with).
+  for the acknowledgment of that exact digest (its own command): **Enter**
+  gives it, **Esc** goes back to the code. Play then runs the new code (a
+  running Play keeps the code it started with).
+- **Publish and play** or **Ctrl+Enter**: publishes the edits, asking for
+  the trust when it is needed, and starts the game; a running game starts
+  again with the new code. **Ctrl+Shift+Enter** and *play here* do the same
+  [from where the Scene view looks](#playing). Without edits they only start
+  the game. **Ctrl+Enter** in the game stops it and brings you back to the
+  same line of the code.
 - **Beside the code**: **Moves (owned transforms)** — the objects this
   script may move (`@self` = the object carrying it, or object ids) — and
   the declaration editor (properties, visibility, groups; read-only when
-  the code declares `export const properties`).
+  the code declares `export const properties`). **Save declaration** stores
+  the properties alone; publishing takes them along with the code.
 
-Unpublished edits are kept while the page is open (switching tabs keeps
-them) and are lost on a reload; the tab shows "unpublished edits" until
-they are published. When another client publishes the same behavior, an
-unedited tab follows; an edited one says so and publishing replaces it.
+**Edits not published yet** are kept in this browser: a reload or a closed
+tab brings them back, on this computer only and not for other people. An
+edited script has a dot on its tab, and the status bar names every script and
+library whose edits are not in Play yet (a click opens it). **Discard** takes
+the edits back to the published script; Ctrl+Z in the code undoes that. When
+the browser has no room left to keep them, it asks before the page closes.
+
+When the script is published from elsewhere meanwhile, an unedited tab
+follows. In an edited one the files you did not touch take the new text and
+yours stay; the tab names a file both changed, because publishing replaces
+that change.
 
 ## The Inspector
 
@@ -305,8 +349,12 @@ also when the objects are in different scenes.
   transform. Delete removes every selected subtree in one undo step.
 - **Long lists.** Above 400 rows the list is windowed: only the rows in view
   (and a margin) are in the page, with a fixed row height, so thousands of
-  objects scroll, select and rename as fast as a few. Selecting an object in
-  the Scene view scrolls its row into view. The filter works on every row.
+  objects scroll, select and rename as fast as a few.
+- **What is chosen shows.** An object chosen somewhere else, by a click in the
+  Scene view or in the [find box](#finding-things), comes into view in the
+  list: what it is collapsed under opens, once, so you can collapse it again.
+- **The filter** lists every object with the words you type in its name or
+  id, in any order, also under collapsed rows.
 - **Flags** (inspector: Active, Locked, Static; `updateEntity {active,
   locked, static}`) are stored on the entity in the scene, only when they
   differ from the default.
@@ -384,22 +432,60 @@ inactive entities are removed, and each entity gets its effective `static`.
 
 ## Moving around the Scene view
 
-The Scene view's camera turns around a point in front of it:
-
-- **Left drag** on empty space turns the view around that point; **right
-  drag** pans; the **wheel** and the **middle drag** move closer or further.
-  Shift with a left drag pans too; Ctrl with a left drag draws a box
+- **Turn around something.** A **left drag** on empty space turns the view
+  around the point in front of it; the **wheel** goes closer or further; a
+  **middle drag** slides the view, and so does Shift with a left drag. Ctrl
+  with a left drag draws a box
   ([Several objects at once](#several-objects-at-once)).
-- **F** moves the point to the selected object's origin and keeps the
-  distance; when that would put the camera inside the object (a building's
-  walls), it frames the object from outside instead.
+- **Look around and fly.** Hold the **right button** and move the mouse to
+  look around from where you are. With it held, **W A S D** fly the way you
+  look, **E** goes up, **Q** down, **Shift** is faster, and the **wheel**
+  sets the speed (0.25 to 500 metres a second; it is remembered). The
+  letters are the keys at those places of a US keyboard, whatever is printed
+  on yours. A **side view** (the toolbar's button in a scene with a default
+  plane) stays one: there the right button slides it along the plane.
+- **Go somewhere.** **F** goes to what is chosen, near enough that all of it
+  fills the view, however small or large, and keeps the view's heading.
+  **Home** goes back far enough to see the whole level. Of a landscape both
+  take the part drawn near the point the view looks at, which is all of a
+  small one.
+- **A right click** opens a menu for that place: *Play from here*
+  ([Playing](#playing)), going to the selection or to the whole level, and
+  what the Hierarchy offers for the object there, which it chooses first
+  unless it is chosen already.
+- **Coming back.** The editor opens a project at the view it last had there,
+  in this browser. An edit mode on a stage of its own does not change it.
 - In a level editor ([Level editors](../guides/level-editors.md)) with no
   tool (**Navigate**) a left drag turns the view and a click selects; with
   a tool armed the left button is the tool's and **Alt + left drag** turns
-  the view; a right drag pans either way. **Home** frames the selection
-  beside the open panels.
+  the view. The right and middle buttons do the same as elsewhere, without
+  the menu. **Home** frames the selection beside the open panels.
 - A larger browser window gives the Scene view more room; the Project /
   Console / Problems dock and the side panels take the rest.
+
+## Playing
+
+- **▶ play** or **Ctrl+Enter** (Cmd on a Mac) starts the game in the Game
+  tab, where the game starts for a player. The same key stops it, also while
+  the game has the keyboard. An edit you were still typing in a field is
+  stored first, so the game has it. In a text of several lines and in an open
+  dialog the key does nothing. With a script, a library or a visual script in
+  front it [publishes the edits first](#script-editor).
+- **Play from here** starts it with the player standing where you are
+  working, facing the way the Scene view looks:
+  - **Ctrl+Shift+Enter**: at the place under the pointer or, with the
+    pointer elsewhere, in the middle of the view;
+  - a right click in the Scene view → *Play from here*: at that place;
+  - **play here** in the toolbar: in the middle of the view.
+
+  The player stands on the ground there: the first surface in the way that is
+  not too steep, or the floor in front of the wall you point at. It is what
+  you see that counts, so on an object without a collider the player falls
+  through to what is solid under it. In a scene with a default plane (a side
+  view) it starts at the place itself and drops. The scene of that place is
+  loaded with the start scenes. A later respawn uses the game's own spawns.
+- **play from…** starts it from a scene's spawn, a save or a game mode, with
+  variables you set: see [Testing and debugging](debugging.md#test-and-debug-entry-points).
 
 ## The world map, cut-aways and voxel views
 

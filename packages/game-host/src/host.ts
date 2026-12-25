@@ -70,6 +70,7 @@ import type { HostDom, HostDomNode } from './dom';
 import { actionPrompts, resolveCursorMode, type InputConfigLike } from './bindings';
 import { createInputBindings, createPadStyleHolder, type InputBindingsController, type PadStyleHolder } from './rebind';
 import { createSettingsStore } from './storage';
+import { startWhere } from './start-where';
 import { readProjectSettings, type ProjectSaveService } from './project-saves';
 import { savesObservation as savesObservationOf, shellSaves, slotPictures, startHostSaves, type ProjectSavesObservation } from './host-saves';
 import { createDebugConsole, type DebugConsole } from './debug-console';
@@ -1014,26 +1015,13 @@ export function createGameHost(config: GameHostConfig): GameHost {
 
   /**
    * Apply the start options — the start scenes plus the chosen
-   * one (loaded) and the spawn the character arrives at, a project save, a
-   * game mode.
+   * one (loaded) and the spawn or the place the character starts at, a
+   * project save, a game mode.
    */
   const applyStart = (rt: Runtime, start: GameStartOptions): GameStartOutcome => {
-    const applied: string[] = [];
-    if (start.scenes !== undefined && start.scenes.length > 0) {
-      const loaded = new Set(rt.sceneSet?.().batches.map((b) => b.sceneId) ?? []);
-      for (const id of start.scenes) {
-        if (loaded.has(id)) continue;
-        const r = rt.requestScene?.('load', id);
-        if (r === undefined || !r.ok) return { ok: false, reason: r === undefined ? 'this game has no scenes to load' : r.error.message };
-      }
-      // The character starts at the chosen scene's spawn (arriving once that scene is loaded).
-      if (start.spawnId !== undefined) {
-        const r = rt.requestArrival?.(start.scenes[start.scenes.length - 1]!, start.spawnId);
-        if (r === undefined || !r.ok) return { ok: false, reason: r === undefined ? 'this game cannot place the character' : r.error.message };
-        applied.push(`spawn ${start.spawnId}`);
-      }
-      applied.push(`scenes ${start.scenes.join(', ')}`);
-    }
+    const where = startWhere(rt, start);
+    if (!where.ok) return where;
+    const applied = [...where.applied];
     // A project save document or slot (loaded at the first step).
     if (start.projectSave !== undefined || start.projectSaveSlot !== undefined) {
       if (projectSaves === null) return { ok: false, reason: 'a project save needs a project save schema' };

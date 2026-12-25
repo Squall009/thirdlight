@@ -36,6 +36,8 @@ export interface WorkspaceState {
   view: CentreView;
   /** The default view's centre fills the editor (docks hidden). */
   maximized: boolean;
+  /** The window stepped aside for the running game: it is back when the game stops. */
+  returns: boolean;
 }
 
 export type WorkspaceAction =
@@ -54,10 +56,14 @@ export type WorkspaceAction =
   | { type: 'show'; on?: boolean }
   /** Show the Scene or the Game view in the default view's centre (the window stays as it is). */
   | { type: 'view'; view: CentreView }
+  /** The game starts: it is in front, the window steps aside. */
+  | { type: 'play' }
+  /** The game stopped: from the (now empty) Game view back to where it was started, the window or the Scene. */
+  | { type: 'played' }
   | { type: 'maximize'; on?: boolean }
   | { type: 'load'; state: WorkspaceState };
 
-export const INITIAL_WORKSPACE: WorkspaceState = { docs: [], active: null, open: false, view: 'scene', maximized: false };
+export const INITIAL_WORKSPACE: WorkspaceState = { docs: [], active: null, open: false, view: 'scene', maximized: false, returns: false };
 
 /** Engine limit protecting the layout storage and the window's tab strip (not a design value). */
 export const MAX_DOCUMENT_TABS = 64;
@@ -93,7 +99,7 @@ export function reduceWorkspace(s: WorkspaceState, a: WorkspaceAction): Workspac
       const at = keys.indexOf(a.key);
       if (at < 0) return s;
       const docs = s.docs.filter((d) => docKey(d) !== a.key);
-      if (docs.length === 0) return { ...s, docs, active: null, open: false };
+      if (docs.length === 0) return { ...s, docs, active: null, open: false, returns: false };
       if (s.active !== a.key) return { ...s, docs };
       // The closed tab was in front: its right neighbour takes over, else its left one.
       const rest = keys.filter((k) => k !== a.key);
@@ -114,7 +120,7 @@ export function reduceWorkspace(s: WorkspaceState, a: WorkspaceAction): Workspac
       return { ...s, docs };
     }
     case 'cycle': {
-      if (!s.open || s.docs.length === 0) return { ...s, view: s.view === 'scene' ? 'game' : 'scene' };
+      if (!s.open || s.docs.length === 0) return reduceWorkspace(s, { type: 'view', view: s.view === 'scene' ? 'game' : 'scene' });
       const keys = tabKeys(s);
       const at = Math.max(0, keys.indexOf(s.active ?? ''));
       const next = keys[(at + a.dir + keys.length) % keys.length]!;
@@ -122,10 +128,14 @@ export function reduceWorkspace(s: WorkspaceState, a: WorkspaceAction): Workspac
     }
     case 'show': {
       const on = (a.on ?? !s.open) && s.docs.length > 0;
-      return on === s.open ? s : { ...s, open: on };
+      return on === s.open && !s.returns ? s : { ...s, open: on, returns: false };
     }
     case 'view':
-      return s.view === a.view ? s : { ...s, view: a.view };
+      return s.view === a.view ? s : { ...s, view: a.view, returns: false };
+    case 'play':
+      return { ...s, view: 'game', open: false, returns: s.open || s.returns };
+    case 'played':
+      return s.view === 'game' ? { ...s, view: 'scene', open: s.open || s.returns, returns: false } : s;
     case 'maximize': {
       const on = a.on ?? !s.maximized;
       return on === s.maximized ? s : { ...s, maximized: on };
@@ -175,10 +185,10 @@ export function parseWorkspace(raw: string | null, knownKinds: ReadonlySet<strin
   const stored = typeof o['active'] === 'string' ? o['active'] : null;
   const front = stored !== null && keys.includes(stored);
   const open = typeof o['open'] === 'boolean' ? o['open'] && front : front;
-  return { docs, active: front ? stored : keys[0]!, open, view: 'scene', maximized };
+  return { ...INITIAL_WORKSPACE, docs, active: front ? stored : keys[0]!, open, maximized };
 }
 
-/** The stored form. The Game view is not restored: it is empty until Play runs. */
+/** The stored form. The Game view is not restored (it is empty until Play runs), so a window set aside for it is back. */
 export function serializeWorkspace(s: WorkspaceState): string {
-  return JSON.stringify({ docs: s.docs, active: s.active, open: s.open, maximized: s.maximized });
+  return JSON.stringify({ docs: s.docs, active: s.active, open: s.open || s.returns, maximized: s.maximized });
 }

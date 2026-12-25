@@ -4,19 +4,20 @@
  * completion, inline diagnostics (squiggles + gutter markers) and Ctrl+S.
  *
  * One `EditorView` per mounted component; each file keeps its own
- * `EditorState` (text, selection, undo history) while the component exists,
- * so switching files in the list does not lose a file's undo steps.
+ * `EditorState` (text, selection, undo history) and its scroll in the tab's
+ * `CodeMemory`, so another file, another tab or a play in between does not
+ * lose the place or the undo steps.
  *
  * Browser-only (React + DOM).
  */
-import { useEffect, useRef, type JSX } from 'react';
+import { useEffect, useLayoutEffect, useRef, type JSX } from 'react';
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands';
 import { javascript, typescriptLanguage } from '@codemirror/lang-javascript';
 import { bracketMatching, foldGutter, HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language';
 import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
-import { EditorState, type Extension } from '@codemirror/state';
+import { EditorState, type Extension, type StateEffect, type TransactionSpec } from '@codemirror/state';
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { BEHAVIOR_API_DTS } from '@thirdlight/behavior-build/api-typings';
@@ -32,7 +33,19 @@ export interface InlineDiagnostic {
   message: string;
 }
 
+/** What a code tab keeps while it is not shown. */
+export interface CodeMemory {
+  readonly files: Map<string, { readonly state: EditorState; readonly scroll: StateEffect<unknown> | null }>;
+  /** The code takes the keyboard when it shows next (a play was started from it). */
+  focus: boolean;
+  /** Where the code's edits and its save key go: the tab, while it shows. */
+  calls: Pick<CodeEditorProps, 'onChange' | 'onSave'>;
+}
+
+export const newCodeMemory = (): CodeMemory => ({ files: new Map(), focus: false, calls: { onChange: () => undefined, onSave: () => undefined } });
+
 export interface CodeEditorProps {
+  memory: CodeMemory;
   /** The open file's path (a new path swaps in that file's state). */
   path: string;
   text: string;
@@ -174,30 +187,51 @@ function toCm(state: EditorState, d: InlineDiagnostic): Diagnostic {
   return { from, to, severity: d.severity, message: d.message };
 }
 
+/**
+ * A text the tab was given (edits taken back, or laid on a version published
+ * elsewhere): only the part that differs changes, so the cursor stays where
+ * it was, and it is an undo step of its own.
+ */
+function replacedBy(state: EditorState, text: string): TransactionSpec {
+  const was = state.doc.toString();
+  const most = Math.min(was.length, text.length);
+  let start = 0;
+  while (start < most && was[start] === text[start]) start += 1;
+  let end = 0;
+  while (end < most - start && was[was.length - 1 - end] === text[text.length - 1 - end]) end += 1;
+  return { changes: { from: start, to: was.length - end, insert: text.slice(start, text.length - end) }, annotations: isolateHistory.of('full') };
+}
+
 export function CodeEditor(p: CodeEditorProps): JSX.Element {
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
-  const states = useRef(new Map<string, EditorState>());
   const current = useRef<string>(p.path);
-  // The latest callbacks (the extensions are built once per file state).
-  const cb = useRef({ onChange: p.onChange, onSave: p.onSave });
-  cb.current = { onChange: p.onChange, onSave: p.onSave };
+  const { memory } = p;
+  // The states in the memory outlive this component: they call whichever shows the tab now.
+  useLayoutEffect(() => {
+    memory.calls = { onChange: p.onChange, onSave: p.onSave };
+  });
 
-  const makeState = (path: string, text: string): EditorState =>
-    EditorState.create({
-      doc: text,
-      extensions: baseExtensions((t) => cb.current.onChange(path, t), () => cb.current.onSave(), p.readOnly === true, p.label),
-    });
+  /** A file as it was left, with the text it has now. */
+  const opened = (path: string, text: string): { state: EditorState; scroll: StateEffect<unknown> | null } => {
+    const kept = memory.files.get(path);
+    if (kept === undefined) return { state: EditorState.create({ doc: text, extensions: baseExtensions((t) => memory.calls.onChange(path, t), () => memory.calls.onSave(), p.readOnly === true, p.label) }), scroll: null };
+    if (kept.state.doc.toString() === text) return kept;
+    return { state: kept.state.update(replacedBy(kept.state, text)).state, scroll: kept.scroll };
+  };
+  const leave = (v: EditorView): void => void memory.files.set(current.current, { state: v.state, scroll: v.scrollSnapshot() });
 
-  // Create the view once.
-  useEffect(() => {
+  // Create the view once. A layout effect: its cleanup reads the scroll before the page drops the view.
+  useLayoutEffect(() => {
     if (host.current === null) return;
-    const state = makeState(p.path, p.text);
-    states.current.set(p.path, state);
+    const first = opened(p.path, p.text);
     current.current = p.path;
-    const v = new EditorView({ state, parent: host.current });
+    const v = new EditorView({ state: first.state, parent: host.current, ...(first.scroll !== null ? { scrollTo: first.scroll } : {}) });
     view.current = v;
+    if (memory.focus) v.focus();
+    memory.focus = false;
     return () => {
+      leave(v);
       v.destroy();
       view.current = null;
     };
@@ -209,13 +243,13 @@ export function CodeEditor(p: CodeEditorProps): JSX.Element {
     const v = view.current;
     if (v === null) return;
     if (current.current !== p.path) {
-      states.current.set(current.current, v.state);
-      let next = states.current.get(p.path);
-      if (next === undefined || next.doc.toString() !== p.text) next = makeState(p.path, p.text);
+      leave(v);
+      const next = opened(p.path, p.text);
       current.current = p.path;
-      v.setState(next);
+      v.setState(next.state);
+      if (next.scroll !== null) v.dispatch({ effects: next.scroll });
     } else if (v.state.doc.toString() !== p.text) {
-      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: p.text } });
+      v.dispatch(replacedBy(v.state, p.text));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- syncs the view on path or text changes only; the rest is read from refs
   }, [p.path, p.text]);

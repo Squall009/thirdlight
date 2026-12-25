@@ -11,8 +11,8 @@
  * Several open items are tabs of the window: closable, reorderable by drag,
  * middle-click closes, Ctrl+Tab / Ctrl+Shift+Tab cycle them. Esc or the
  * window's × return to the default view with the selection it had; the tabs
- * stay for the next item opened. The default view's centre keeps the Scene
- * and Game views only.
+ * stay for the next item opened. The default view's centre has the Scene and
+ * Game views, and the item in front of the window as the way back to it.
  *
  * Browser-only (React).
  */
@@ -102,6 +102,13 @@ export function useWorkspace(projectId: string | null): [WorkspaceState, Dispatc
 /** Wraps a selection made when a command answers so it applies only if the window neither opened nor closed meanwhile. */
 export type SameWindowTurn = <T>(apply: (value: T) => void) => (value: T) => void;
 
+/** The default view's selection while the window is open. */
+export interface SelectionAcrossWindow {
+  readonly sameWindowTurn: SameWindowTurn;
+  /** What was selected before the window opened is not put back when it closes (something else is chosen as it does). */
+  readonly forget: () => void;
+}
+
 /**
  * The default view's selection survives the window: what was selected when
  * the window opened is selected again when it closes (the objects that still
@@ -112,7 +119,7 @@ export type SameWindowTurn = <T>(apply: (value: T) => void) => (value: T) => voi
  * and answered after it closed would replace the selection just restored, so
  * it is dropped (the returned wrapper).
  */
-export function useSelectionAcrossWindow<S extends { ids: string[]; primary: string | null }>(open: boolean, selection: S, restore: (s: { ids: string[]; primary: string | null }) => void, exists: (id: string) => boolean): SameWindowTurn {
+export function useSelectionAcrossWindow<S extends { ids: string[]; primary: string | null }>(open: boolean, selection: S, restore: (s: { ids: string[]; primary: string | null }) => void, exists: (id: string) => boolean): SelectionAcrossWindow {
   const saved = useRef<{ ids: string[]; primary: string | null } | null>(null);
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
@@ -132,12 +139,16 @@ export function useSelectionAcrossWindow<S extends { ids: string[]; primary: str
     if (now.primary === primary && now.ids.length === ids.length && now.ids.every((id, i) => id === ids[i])) return;
     restore({ ids, primary });
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- runs on the window opening or closing only; the selection and the existence check are read when it does
-  return useCallback(<T,>(apply: (value: T) => void) => {
+  const sameWindowTurn = useCallback(<T,>(apply: (value: T) => void) => {
     const at = turn.current;
     return (value: T) => {
       if (turn.current === at) apply(value);
     };
   }, []);
+  const forget = useCallback(() => {
+    saved.current = null;
+  }, []);
+  return { sameWindowTurn, forget };
 }
 
 /** Forget every project's remembered editor window tabs (Window → Reset layout). */
@@ -154,8 +165,9 @@ export function resetWorkspaces(): void {
   }
 }
 
-/** The default view's centre tabs: the Scene and Game views and the maximize toggle. */
-export function CentreTabs({ state, dispatch }: { state: WorkspaceState; dispatch: Dispatch<WorkspaceAction> }): JSX.Element {
+/** The default view's centre tabs: the Scene and Game views, the way back to the window's open items, and the maximize toggle. */
+export function CentreTabs({ state, dispatch, host }: Pick<EditorWindowProps, 'state' | 'dispatch' | 'host'>): JSX.Element {
+  const front = state.docs.find((d) => docKey(d) === state.active);
   const view = (key: 'scene' | 'game', label: string): JSX.Element => (
     <button role="tab" aria-selected={state.view === key} className={`tl-tab${state.view === key ? ' is-active' : ''}`} onClick={() => dispatch({ type: 'view', view: key })}>
       {label}
@@ -165,6 +177,13 @@ export function CentreTabs({ state, dispatch }: { state: WorkspaceState; dispatc
     <div className="tl-tabs tl-tabs--center" role="tablist" aria-label="centre workspace">
       {view('scene', 'Scene')}
       {view('game', 'Game')}
+      {front !== undefined && (
+        <button type="button" className="tl-tab tl-tab--back" title="Back to the open items" onClick={() => dispatch({ type: 'show', on: true })}>
+          <img className="tl-tab__icon" src={documentIcon(front.kind)} alt="" aria-hidden="true" />
+          {documentTitle(front, host)}
+          {state.docs.length > 1 && ` +${state.docs.length - 1}`}
+        </button>
+      )}
       <button
         type="button"
         className={`tl-tabs__maximize${state.maximized ? ' is-active' : ''}`}
@@ -250,6 +269,7 @@ function WindowTabs({ state, dispatch, host }: { state: WorkspaceState; dispatch
         const key = docKey(d);
         const title = documentTitle(d, host);
         const active = state.active === key;
+        const edited = host.unpublished.some((u) => docKey(u) === key);
         return (
           <div
             key={key}
@@ -275,7 +295,7 @@ function WindowTabs({ state, dispatch, host }: { state: WorkspaceState; dispatch
               role="tab"
               aria-selected={active}
               className={`tl-tab tl-tab--doc${active ? ' is-active' : ''}`}
-              title={`${title} — drag to reorder, middle-click to close`}
+              title={`${title}${edited ? ' (edits not in Play yet)' : ''} — drag to reorder, middle-click to close`}
               draggable
               onDragStart={(e) => {
                 e.dataTransfer.setData(TAB_DRAG_TYPE, key);
@@ -290,6 +310,7 @@ function WindowTabs({ state, dispatch, host }: { state: WorkspaceState; dispatch
               }}
             >
               <img className="tl-tab__icon" src={documentIcon(d.kind)} alt="" aria-hidden="true" />
+              {edited && <span className="tl-tab__edited" role="img" aria-label="edits not in Play yet" />}
               {title}
             </button>
             <button type="button" className="tl-wtab__close" aria-label={`Close ${title}`} title="Close" onClick={() => dispatch({ type: 'close', key })}>

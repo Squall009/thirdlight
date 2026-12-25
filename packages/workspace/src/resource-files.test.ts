@@ -324,6 +324,18 @@ describe('project resources as files', () => {
       expect(stones.entries.map((e) => e.id)).toEqual(['stone', 'stone-dark']);
       expect(stones.entries[0]!.refs).toBeUndefined();
       expect(q({ kinds: ['material', 'model'] }).entries.map((e) => `${e.kind}:${e.id}`)).toEqual(['material:moss', 'material:stone', 'material:stone-dark', 'model:crate']);
+      // Every word typed, in any order; the closest name first, a page of it as of any order, and the other way round.
+      expect(q({ text: 'dark stone' }).entries.map((e) => e.id)).toEqual(['stone-dark']);
+      ok(s, 'setMaterial', { material: { ...mat('a-stone', '#808080'), name: 'Sandstone' } });
+      const closest = ['stone', 'stone-dark', 'a-stone'];
+      expect(q({ text: 'stone' }).entries.map((e) => e.id)).toEqual(['a-stone', 'stone', 'stone-dark']);
+      expect(q({ text: 'stone', sort: 'match' }).entries.map((e) => e.id)).toEqual(closest);
+      const second = q({ text: 'stone', sort: 'match', limit: 1, offset: 1 });
+      expect([second.total, second.entries.map((e) => e.id)]).toEqual([3, ['stone-dark']]);
+      expect(q({ text: 'stone', sort: 'match', descending: true }).entries.map((e) => e.id)).toEqual([...closest].reverse());
+      // With nothing typed every name is as close: by name.
+      expect(q({ kinds: ['material'], sort: 'match' }).entries.map((e) => e.id)).toEqual(['moss', 'a-stone', 'stone', 'stone-dark']);
+      ok(s, 'deleteMaterial', { materialId: 'a-stone' });
       // By id with the records (resources only), an unknown id left out.
       const byId = q({ kind: 'material', ids: ['stone-dark', 'nope', 'moss'], records: true });
       expect(byId.total).toBe(2);

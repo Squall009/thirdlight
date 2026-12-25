@@ -9,6 +9,7 @@ import { AssetFolders } from '../AssetFolders';
 import type { ClientRef } from './commands';
 import type { ProjectItem } from '../../session/project-items';
 import type { ItemActions } from '../project/useItemActions';
+import type { ProjectAsk } from '../project/useProjectAsk';
 import type { AssetsWindow } from './useAssetsWindow';
 import type { AssetActions } from './useAssetActions';
 
@@ -23,8 +24,9 @@ export interface AssetsTabProps {
   inspect: (item: ProjectItem) => void;
   /** The Create menu, deletes. */
   items: ItemActions;
-  /** A search the project window is asked to show. */
-  search: { text: string; n: number } | null;
+  /** What the project window is asked to show, and that it took it. */
+  ask: ProjectAsk | null;
+  onAsked: () => void;
 }
 
 export function AssetsTab(props: AssetsTabProps): JSX.Element {
@@ -42,7 +44,8 @@ export function AssetsTab(props: AssetsTabProps): JSX.Element {
         setAssetDeleteError(null);
       }}
       onInspect={props.inspect}
-      search={props.search}
+      ask={props.ask}
+      onAsked={props.onAsked}
       actions={props.items}
       onImport={(f) => void importFile(f, 'create')}
       importSettings={importSettings}

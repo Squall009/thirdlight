@@ -7,6 +7,8 @@
  * - a scene is loaded with the start scenes (they hold the camera and the
  *   character), and the character starts at the scene's first player spawn
  *   when it has one;
+ * - a place in it (without a scene: in the start scenes) is where the
+ *   character starts standing instead of the spawn, which respawns still use;
  * - a project save document (`format: "thirdlight.save"`), or a
  *   save slot 1–99, in a project with a save schema (`content.saveSchema`) —
  *   loaded at the first step (the game migrates an older version); a
@@ -62,6 +64,7 @@ export function resolvePlayStart(options: PlayStartOptions, project: PlayStartPr
       if (spawn !== undefined) out.spawnId = spawn.id;
     }
   }
+  if (options.place !== undefined) out.place = options.place;
 
   const schema = project.content['saveSchema'] as { version?: number; slots?: number } | undefined;
   if (options.save !== undefined || options.saveSlot !== undefined) {

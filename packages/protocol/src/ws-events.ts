@@ -22,7 +22,7 @@ import {
 } from './strict';
 import { validateGameControlResult, validateGameObservation } from './m3';
 import type { SessionError } from './errors';
-import { SCREENSHOT_DATA_URL_MAX, SCREENSHOT_STALE_MAX } from './http';
+import { SCREENSHOT_DATA_URL_MAX, SCREENSHOT_STALE_MAX, type PlayStartPlace } from './http';
 import { PLAY_DIAGNOSTICS_MAX_BYTES, playDiagnosticsBytes } from './diagnostics-bound';
 import { PLAY_PROBLEM_MESSAGE_MAX, playProblemProblem } from './play-problems';
 
@@ -117,6 +117,8 @@ export interface PlayStartResolved {
   /** The scenes the game starts with, and the spawn the character starts at. */
   scenes?: string[];
   spawnId?: string;
+  /** Where the character starts standing, in place of a spawn. */
+  place?: PlayStartPlace;
   variables?: Record<string, unknown>;
   /** A project save document to load at the first step, or a project save slot (1–99) of the page. */
   projectSave?: Record<string, unknown>;

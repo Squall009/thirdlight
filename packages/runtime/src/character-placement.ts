@@ -12,7 +12,7 @@
  * (a script placing the character that step wins). The physics port calls stay in the runtime (they fail-stop
  * the run); this module decides what is placed where.
  */
-import type { EntityV3 } from '@thirdlight/project-model';
+import { controllerCapsuleOf, controllerCapsuleOffsetZ, type EntityV3 } from '@thirdlight/project-model';
 
 import type { SavedCharacter, WorldSave } from './project-saves';
 import type { MutableControllerChannels } from './mutable-intents';
@@ -20,6 +20,27 @@ import type { TransformState } from './types-simulation';
 
 /** The largest impulse component a script may give the character (m/s; a safety limit, far above a jump). */
 export const CHARACTER_IMPULSE_MAX = 100;
+
+/**
+ * How far over a place its character starts (metres): a capsule whose lowest point is on a slope is inside the slope
+ * (by about this much at 40 degrees with a 0.35 m radius). It settles onto the ground in the first steps.
+ */
+const STANDING_CLEARANCE_M = 0.1;
+
+/** A place a character stands at: the point under its feet (world metres) and the way it faces (degrees about +Y; absent: as it is). */
+export interface StandingPlace {
+  readonly position: readonly [number, number, number];
+  readonly yaw?: number;
+}
+
+/**
+ * Where an arrival puts the character: at a player spawn, which respawns use from then on, or standing at a place (a
+ * test start's; with a spawn, respawns still use that).
+ */
+export interface ArrivalTarget {
+  readonly spawnId?: string;
+  readonly place?: StandingPlace;
+}
 
 type Vec3 = [number, number, number];
 
@@ -63,8 +84,8 @@ export class CharacterPlacement {
   private stepYaw: number | null = null;
   /** The facing (radians about +Y) a script's character_place of this step asked for. */
   private placeYaw: number | null = null;
-  /** A scene transition's arrival waiting for its scene (then the character moves to the spawn). */
-  private arrival: { spawnId: string; waitFor: string } | null = null;
+  /** An arrival (a scene transition's, a start's) waiting for its scene (then the character moves there). */
+  private arrival: { to: ArrivalTarget; waitFor: string } | null = null;
   /** A loaded save's character placement, once the scenes it waits for are in. */
   private restore: { position: readonly [number, number, number]; velocity: readonly [number, number, number]; facing?: number; waitFor: readonly string[] } | null = null;
 
@@ -85,14 +106,15 @@ export class CharacterPlacement {
     this.placeYaw = degrees !== undefined ? (degrees * Math.PI) / 180 : null;
   }
 
-  /** The character arrives at a spawn once a scene is loaded. */
-  arriveAt(spawnId: string, waitFor: string): void {
-    this.arrival = { spawnId, waitFor };
+  /** The character arrives at a spawn or a place once a scene is loaded. */
+  arriveAt(to: ArrivalTarget, waitFor: string): void {
+    this.arrival = { to, waitFor };
   }
 
-  /** A pending arrival at one of these (unloaded) objects is dropped. */
+  /** A pending arrival at one of these (unloaded) spawns is dropped (one at a place needs no spawn). */
   dropArrivalAt(ids: ReadonlySet<string>): void {
-    if (this.arrival !== null && ids.has(this.arrival.spawnId)) this.arrival = null;
+    const to = this.arrival?.to;
+    if (to?.spawnId !== undefined && to.place === undefined && ids.has(to.spawnId)) this.arrival = null;
   }
 
   /**
@@ -104,7 +126,7 @@ export class CharacterPlacement {
     const player = this.host.controllerId();
     if (player === undefined || !this.host.isKept(player) || this.arrival !== null || this.restore !== null) return;
     const spawn = this.host.listedSpawnOf(sceneId);
-    if (spawn !== undefined) this.arrival = { spawnId: spawn, waitFor: sceneId };
+    if (spawn !== undefined) this.arrival = { to: { spawnId: spawn }, waitFor: sceneId };
   }
 
   /**
@@ -233,23 +255,38 @@ export class CharacterPlacement {
     t.rotation[3] = Math.cos(yaw / 2);
   }
 
-  /** The arrival of a scene transition, once its scene is loaded. */
+  /** The arrival of a scene transition or a start, once its scene is loaded. */
   private runArrival(): void {
     const a = this.arrival;
     if (a === null || this.host.sceneLoading(a.waitFor)) return;
     this.arrival = null;
-    const t = this.host.transform(a.spawnId);
-    const spawn = this.host.entityDocument(a.spawnId);
-    const marker = (spawn?.components as { playerSpawn?: { yaw?: unknown } } | undefined)?.playerSpawn;
-    if (t === undefined || marker === undefined) {
-      this.host.arrivalMissed(`scene transition spawn "${a.spawnId}" is not loaded; the character stays`);
+    const { spawnId, place } = a.to;
+    const spawn = spawnId !== undefined ? this.spawnOf(spawnId) : null;
+    if (spawn === null && place === undefined) {
+      this.host.arrivalMissed(`scene transition spawn "${spawnId}" is not loaded; the character stays`);
       return;
     }
     // The spawn becomes the one respawns use (ctx.lifecycle).
-    this.host.setActiveSpawn(a.spawnId);
-    const yaw = typeof marker.yaw === 'number' && Number.isFinite(marker.yaw) ? (marker.yaw * Math.PI) / 180 : null;
-    this.respawn = [t.position[0], t.position[1], t.position[2]];
-    this.pendingYaw = yaw;
+    if (spawn !== null) this.host.setActiveSpawn(spawnId!);
+    this.respawn = place !== undefined ? this.originOver(place.position) : spawn!.position;
+    const yaw = place !== undefined ? place.yaw : spawn!.yaw;
+    this.pendingYaw = yaw !== undefined ? (yaw * Math.PI) / 180 : null;
+  }
+
+  /** A loaded player spawn's position and the way it faces (degrees; undefined: any); null: it is not loaded. */
+  private spawnOf(id: string): { position: Vec3; yaw: number | undefined } | null {
+    const t = this.host.transform(id);
+    const marker = (this.host.entityDocument(id)?.components as { playerSpawn?: { yaw?: unknown } } | undefined)?.playerSpawn;
+    if (t === undefined || marker === undefined) return null;
+    return { position: [t.position[0], t.position[1], t.position[2]], yaw: typeof marker.yaw === 'number' && Number.isFinite(marker.yaw) ? marker.yaw : undefined };
+  }
+
+  /** The character's origin when its capsule stands just over a point. */
+  private originOver(p: readonly [number, number, number]): Vec3 {
+    const id = this.host.controllerId();
+    const controller = id !== undefined ? this.host.entityDocument(id)?.components.controller : undefined;
+    const capsule = controllerCapsuleOf(controller);
+    return [p[0] - capsule.offset[0], p[1] + capsule.height / 2 - capsule.offset[1] + STANDING_CLEARANCE_M, p[2] - controllerCapsuleOffsetZ(controller)];
   }
 
   /** A loaded save's placement once no scene it waits for is loading. */
@@ -283,6 +320,8 @@ export class ControllerPlacements {
   private readonly list: { readonly id: string; readonly placement: CharacterPlacement }[];
   /** A loaded save while a scene it waits for is still loading (a player arriving with one is placed by it). */
   private waitingSave: WorldSave | null = null;
+  /** A start's place while the game has no player (one of its scenes or scripts brings it): the first that comes starts there. */
+  private waitingStart: { to: ArrivalTarget; waitFor: string } | null = null;
 
   constructor(
     ids: readonly string[],
@@ -297,6 +336,8 @@ export class ControllerPlacements {
     const placement = this.make(id);
     this.list.push({ id, placement });
     if (this.waitingSave !== null) placement.restoreFrom(this.waitingSave, this.savedOf(this.waitingSave, this.list.length - 1, id));
+    if (this.waitingStart !== null) placement.arriveAt(this.waitingStart.to, this.waitingStart.waitFor);
+    this.waitingStart = null;
   }
 
   /** A controller that left the game for good. */
@@ -342,6 +383,7 @@ export class ControllerPlacements {
 
   restartRun(): void {
     this.waitingSave = null;
+    this.waitingStart = null;
     for (const x of this.list) x.placement.restartRun();
   }
 
@@ -356,7 +398,13 @@ export class ControllerPlacements {
 
   /** Every controller arrives at a spawn once a scene is loaded (a transition, the scene list). */
   arriveAt(spawnId: string, waitFor: string): void {
-    for (const x of this.list) x.placement.arriveAt(spawnId, waitFor);
+    for (const x of this.list) x.placement.arriveAt({ spawnId }, waitFor);
+  }
+
+  /** A test start: every controller begins at a spawn or a place once a scene is loaded; with none in the game yet, the first that comes starts at the place. */
+  startAt(to: ArrivalTarget, waitFor: string): void {
+    if (this.list.length === 0 && to.place !== undefined) this.waitingStart = { to, waitFor };
+    for (const x of this.list) x.placement.arriveAt(to, waitFor);
   }
 
   /** Every kept controller arrives at a listed scene's spawn when it loads. */

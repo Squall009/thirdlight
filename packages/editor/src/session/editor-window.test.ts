@@ -52,6 +52,28 @@ describe('editor window', () => {
     expect(reduceWorkspace(s, { type: 'view', view: 'game' })).toBe(s);
   });
 
+  it('Play shows the game in the window’s place, and the window is back when the game stops', () => {
+    const working = run({ type: 'open', doc: a }, { type: 'open', doc: b });
+    const playing = reduceWorkspace(working, { type: 'play' });
+    expect(playing).toMatchObject({ open: false, view: 'game', active: 'script:mover' });
+    // Started again while it runs.
+    expect(reduceWorkspace(reduceWorkspace(playing, { type: 'play' }), { type: 'played' })).toEqual(working);
+    // The page closed meanwhile: the Game view is empty then, the window is not.
+    expect(parseWorkspace(serializeWorkspace(playing), new Set(['animator', 'script']))).toEqual(working);
+    // From the Scene view it is the Scene view that comes back.
+    expect(run({ type: 'play' }, { type: 'played' })).toEqual(INITIAL_WORKSPACE);
+  });
+
+  it('who went elsewhere while the game ran stays there when it stops', () => {
+    const playing = run({ type: 'open', doc: b }, { type: 'play' });
+    const scene = reduceWorkspace(playing, { type: 'view', view: 'scene' });
+    expect(reduceWorkspace(scene, { type: 'played' })).toBe(scene);
+    expect(scene.open).toBe(false);
+    // The window opened over the running game stays open.
+    expect(reduceWorkspace(reduceWorkspace(playing, { type: 'show', on: true }), { type: 'played' }).open).toBe(true);
+    expect(reduceWorkspace(reduceWorkspace(playing, { type: 'close', key: 'script:mover' }), { type: 'played' })).toMatchObject({ open: false, docs: [] });
+  });
+
   it('closing the tab in front hands over to its right neighbour, else its left one; the last closes the window', () => {
     const s = run({ type: 'open', doc: a }, { type: 'open', doc: b }, { type: 'open', doc: c }, { type: 'activate', key: 'script:mover' });
     const t = reduceWorkspace(s, { type: 'close', key: 'script:mover' });
@@ -119,12 +141,12 @@ describe('editor window', () => {
     expect(parseWorkspace(null, kinds)).toBe(INITIAL_WORKSPACE);
     expect(parseWorkspace('{not json', kinds)).toBe(INITIAL_WORKSPACE);
     const odd = JSON.stringify({ docs: [a, a, { kind: 'unknown', id: 'x' }, { kind: 'script', id: '' }, { kind: 'script' }, 7], active: 'unknown:x', open: true, maximized: 'yes' });
-    expect(parseWorkspace(odd, kinds)).toEqual({ docs: [a], active: 'animator:animator-01', open: false, view: 'scene', maximized: false });
+    expect(parseWorkspace(odd, kinds)).toEqual({ docs: [a], active: 'animator:animator-01', open: false, view: 'scene', maximized: false, returns: false });
   });
 
   it('reads an entry stored before the window: its front document opens the window', () => {
     const kinds = new Set(['animator', 'script']);
-    expect(parseWorkspace(JSON.stringify({ docs: [a, b], active: 'script:mover', maximized: false }), kinds)).toEqual({ docs: [a, b], active: 'script:mover', open: true, view: 'scene', maximized: false });
+    expect(parseWorkspace(JSON.stringify({ docs: [a, b], active: 'script:mover', maximized: false }), kinds)).toEqual({ docs: [a, b], active: 'script:mover', open: true, view: 'scene', maximized: false, returns: false });
     expect(parseWorkspace(JSON.stringify({ docs: [a, b], active: 'scene', maximized: false }), kinds).open).toBe(false);
   });
 });

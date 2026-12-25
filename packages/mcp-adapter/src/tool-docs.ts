@@ -547,9 +547,9 @@ export const TOOL_DETAILS = {
     '(materialId: one; withProblems: only broken ones; total, withProblems counts). target="voxelKits" pages each voxel kit\'s whole check (voxelKitId: one): {voxelKitId, name, state, rows [{id (T1…T10 as trim:T<n>), state ok|info|warn|err, title, detail}], pieces [{caseId, mesh, triangles, textures {count, bytes, sizes}}], totals} - the same check whose warnings and errors reach Problems. target="index" pages the project index: every asset, ' +
     'resource (prefab, material, behavior, library, graph, ui, uitheme, dialogue, timeline, effect, animator, envpreset, kit, voxelkit, spritesheet — each its own file in the game folder) and scene ' +
     'as {kind, id, path, name, labels, address?, refs} (kind, id, label, address filter; loadable: true = only those with an address or a label; ' +
-    'referencing: what names that id; text: a part of the name, id or file, any case; labels: [every one]; badges: [every one] the materials with those badges ' +
+    'referencing: what names that id; text: every word of it in the name, id or file, any case and order; labels: [every one]; badges: [every one] the materials with those badges ' +
     '(mesh, voxel, kit, liquid, decal, graph: derived from the records); partFor: a rig model id, only the parts made for it; folder: "assets/props" the entries whose file is in that ' +
-    'folder of the game folder ("" its top), recursive: true also in its subfolders; sort: name|kind|path, descending; folders: true adds folders: [{path, name, hasFolders}] ' +
+    'folder of the game folder ("" its top), recursive: true also in its subfolders; sort: name|kind|path|match (the names closest to text first), descending; folders: true adds folders: [{path, name, hasFolders}] ' +
     'the subfolders of folder; records: true with kind and id: that resource\'s whole record). Never returns bytes.',
   tl_content_upload:
     'Stage and inspect a source file over the real backend content routes (no filesystem bypass): creates a ' +
@@ -787,7 +787,7 @@ export const TOOL_SUMMARIES: Readonly<Record<ToolName, string>> = {
     'resources and more; entityId adds that object\'s script properties and animator pose; sections picks parts (["player", "mode", "scenes"]); uiValues returns UI view model keys by name (["battle"]) whatever the model\'s size. Over the bound it is trimmed (copies folded, oldest rows, then whole parts), with a trimmed note. waitFor/timeoutMs wait for a step.',
   tl_sessions: TOOL_DETAILS.tl_sessions,
   tl_play_start:
-    'Start a play session from the current revision (in the connected editor, else a headless one). Optional start: sceneId, mode, variables, a save or ' +
+    'Start a play session from the current revision (in the connected editor, else a headless one). Optional start: sceneId, place, mode, variables, a save or ' +
     'saveSlot, threads. Returns playSessionId and the frozen snapshot.',
   tl_play_stop: TOOL_DETAILS.tl_play_stop,
   tl_diagnostics:

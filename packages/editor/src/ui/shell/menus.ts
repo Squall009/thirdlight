@@ -62,6 +62,8 @@ export interface EditorMenuInput {
   setBottomTab: (tab: BottomTab) => void;
   /** Show the project window searching for something (`t:prefab`: every prefab). */
   showProject: (search: string) => void;
+  /** Open the find box. */
+  openFind: () => void;
   /** Open the Project Settings window (at the sub-tab last shown). */
   openProjectSettings: () => void;
   /** Open a floating tool window over the Scene view (or bring it to the front). */
@@ -152,6 +154,8 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
         { label: 'Copy', shortcut: 'Ctrl+C', disabled: noSelection, reason: need, onSelect: () => void copySelection() },
         { label: 'Paste', shortcut: 'Ctrl+V', disabled: clipboardRef.current === null, reason: 'copy something first', onSelect: () => void paste() },
         { label: 'Delete', shortcut: 'Del', disabled: noSelection, reason: need, onSelect: () => void del() },
+        'separator',
+        { label: 'Find…', shortcut: 'Ctrl+K', onSelect: input.openFind },
         'separator',
         { label: `Snapping: ${snapping ? 'on' : 'off'}`, onSelect: () => setSnapping((v) => !v) },
         { label: 'Snapping settings…', onSelect: () => { setSnapDraft({ translateM: String(snapSettings.translateM), rotateDeg: String(snapSettings.rotateDeg), scale: String(snapSettings.scale) }); setDialog('snapping'); } },
@@ -310,6 +314,17 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
     },
   ];
   return menus;
+}
+
+/** The Scene view's right-click menu: playing from that place, going to things, and what the chosen objects' rows offer (null: none is chosen). */
+export function sceneContextMenu(p: { playHere: () => void; goToChosen: () => void; goToLevel: () => void; chosen: MenuEntry[] | null }): MenuEntry[] {
+  return [
+    { label: 'Play from here', shortcut: 'Ctrl+Shift+Enter', onSelect: p.playHere },
+    'separator',
+    { label: 'Go to the selection', shortcut: 'F', disabled: p.chosen === null, reason: 'nothing is chosen', onSelect: p.goToChosen },
+    { label: 'Go to the whole level', shortcut: 'Home', onSelect: p.goToLevel },
+    ...(p.chosen === null ? [] : (['separator', ...p.chosen] as MenuEntry[])),
+  ];
 }
 
 /** The Hierarchy's context menu (right-click a row): what the menu bar does to the selection. */

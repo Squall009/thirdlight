@@ -50,6 +50,7 @@ import { RuntimeSim, cloneCurr, messageOf } from './runtime-sim';
 import { RuntimeFaults, behaviorDebugOf, behaviorPropertiesOf } from './runtime-faults';
 import { RuntimeScenes } from './runtime-scenes';
 import { RuntimeEntities } from './runtime-entities';
+import type { ArrivalTarget } from './character-placement';
 import { RuntimeCharacters } from './runtime-characters';
 import { FrameDriver } from './runtime-frame';
 import { playEventCues, timelineHostOf } from './runtime-bindings';
@@ -1100,15 +1101,15 @@ export class RuntimeInstance implements Runtime {
   }
 
   /**
-   * A test or debug start's spawn in a game without the game
-   * session (Play from a scene, `tl_play_start sceneId`): the character
-   * arrives at `spawnId` once `sceneId` is loaded, as a scene transition's
-   * arrival (the spawn becomes the active one).
+   * Where a test or debug start puts the character (Play from a scene or
+   * from a place, `tl_play_start`): at a spawn, as a scene transition's
+   * arrival (the spawn becomes the active one), or standing at a place,
+   * once `sceneId` is loaded.
    */
-  requestArrival(sceneId: string, spawnId: string): { ok: true } | { ok: false; error: RuntimeError } {
+  requestArrival(sceneId: string, to: ArrivalTarget): { ok: true } | { ok: false; error: RuntimeError } {
     if (this.sim.stateName === 'disposed') return { ok: false, error: fail('runtime_disposed', 'runtime is disposed') };
     if (!this.scenes.known(sceneId)) return { ok: false, error: fail('scene_invalid', `unknown scene ${JSON.stringify(String(sceneId).slice(0, 64))}`, { reason: 'transfer' }) };
-    this.chars.placement.arriveAt(spawnId, sceneId);
+    this.chars.placement.startAt(to, sceneId);
     return { ok: true };
   }
 

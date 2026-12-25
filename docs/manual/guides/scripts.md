@@ -44,12 +44,16 @@ Everything a script can do: [Scripting](../features/scripting.md) and the
    Ctrl+S compiles and type-checks without publishing; problems are
    underlined.
    **Publish**: the first time a source is published, the trust notice
-   asks you to acknowledge it.
+   asks you to acknowledge it. Until then your edits are kept in this
+   browser only.
 3. Select an object, **+ Add component → Script**, pick the script under
    **Behavior** and press **Add**. Its properties show in the Inspector;
    set **Kind** to `gem`.
 4. **▶ play**. The **Console** tab shows `ctx.log` lines and errors at
    their source lines.
+5. To change it: edit the code and press **Ctrl+Enter**. It publishes the
+   edits (**Enter** gives the trust it asks for) and starts the game with
+   them; **Ctrl+Enter** in the game brings you back to the same line.
 
 ## Through the API
 
@@ -134,7 +138,9 @@ to see as a graph; both publish the same kind of script.
   never refused for stages. A source sent as `files` (or `container`) uses
   no stage.
 - **Unpublished edits are not played.** Play runs the published script;
-  a running Play keeps the code it started with.
+  a running Play keeps the code it started with. The status bar names the
+  scripts and libraries with edits that are not in Play yet; Ctrl+Enter
+  publishes those of the tab in front.
 
 Related: [visual scripts](visual-scripts.md), [prefabs](prefabs.md),
 [the trust panel](../features/assets.md#deleting-assets-prefabs-and-scripts).

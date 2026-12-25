@@ -8,6 +8,7 @@
  */
 
 import { effectiveEntityFlags, type EffectiveEntityFlags } from '@thirdlight/runtime';
+import { hasEveryWord, searchText } from '@thirdlight/shared';
 
 import type { ProjectedEntity } from './projection';
 
@@ -48,20 +49,40 @@ export function childrenByParent(entities: readonly ProjectedEntity[]): Map<stri
   return byParent;
 }
 
+/** A scene's header among the rows that can be closed (an object is there by its id). */
+export function sceneKey(sceneId: string): string {
+  return `scene:${sceneId}`;
+}
+
+/** What of `closed` has to open for an object's row to show: objects above it, and its scene's header. */
+export function closedAbove(get: (id: string) => ProjectedEntity | undefined, closed: ReadonlySet<string>, id: string): string[] {
+  const e = get(id);
+  if (e === undefined) return [];
+  const above: string[] = e.sceneId === undefined ? [] : [sceneKey(e.sceneId)];
+  for (let up = e.parentId; up !== null; up = get(up)?.parentId ?? null) above.push(up);
+  return above.filter((key) => closed.has(key));
+}
+
+/** What an object is found by: its name and its id, lower-cased. */
+export function objectWords(e: Pick<ProjectedEntity, 'name' | 'id'>): string {
+  return `${e.name}\u0000${e.id}`.toLowerCase();
+}
+
 /**
  * The rows the tree shows: depth-first in document order, children of a
- * collapsed row hidden. With a filter, every matching entity is shown (with
- * its ancestors, so it keeps its place in the tree) regardless of collapse.
+ * collapsed row hidden. With a filter, every entity with all its words in
+ * the name or id is shown (with its ancestors, so it keeps its place in the
+ * tree) regardless of collapse.
  */
 export function visibleRows(entities: readonly ProjectedEntity[], collapsed: ReadonlySet<string>, filter = ''): TreeRow[] {
   const byParent = childrenByParent(entities);
-  const needle = filter.trim().toLowerCase();
+  const text = searchText(filter);
   let keep: Set<string> | null = null;
-  if (needle !== '') {
+  if (text !== null) {
     keep = new Set<string>();
     const byId = new Map(entities.map((e) => [e.id, e]));
     for (const e of entities) {
-      if (!e.name.toLowerCase().includes(needle) && !e.id.toLowerCase().includes(needle)) continue;
+      if (!hasEveryWord(text, objectWords(e))) continue;
       let cur: ProjectedEntity | undefined = e;
       while (cur !== undefined && !keep.has(cur.id)) {
         keep.add(cur.id);

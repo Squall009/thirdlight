@@ -154,11 +154,11 @@ interface SelectPress {
 }
 
 /**
- * The first surface among a ray's hits (nearest first) a decal is placed on, and its normal turned to face
- * the ray: decals' own marks and the preview are passed over (a decal is placed on the surface under them).
+ * The first surface among a ray's hits (nearest first) a decal is placed on, its normal turned to face the
+ * ray, and the object it is of: decals' own marks and the preview are passed over (a decal is placed on the surface under them).
  * A hit with no triangle asks `heightNormal` for the ground's normal (null: straight up).
  */
-export function decalSurfaceOf(hits: readonly THREE.Intersection[], ray: THREE.Ray, owner: (o: THREE.Object3D) => string | null, heightNormal: (entityId: string, x: number, z: number) => readonly number[] | null): { point: V3; normal: V3 } | null {
+export function decalSurfaceOf(hits: readonly THREE.Intersection[], ray: THREE.Ray, owner: (o: THREE.Object3D) => string | null, heightNormal: (entityId: string, x: number, z: number) => readonly number[] | null): { point: V3; normal: V3; owner: string | null } | null {
   for (const h of hits) {
     const o = h.object as THREE.Mesh;
     if (o.isMesh !== true || isDecalMark(o)) continue;
@@ -179,7 +179,7 @@ export function decalSurfaceOf(hits: readonly THREE.Intersection[], ray: THREE.R
     if (n.lengthSq() < 1e-12) continue;
     n.normalize();
     if (n.dot(ray.direction) > 0) n.negate();
-    return { point: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z] };
+    return { point: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z], owner: id };
   }
   return null;
 }

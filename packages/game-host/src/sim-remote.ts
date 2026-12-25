@@ -37,6 +37,7 @@ import type {
   UiStateView,
   ActionFrame,
   AnimatorPose,
+  ArrivalTarget,
   CameraInfo,
   DebugCommandCall,
   DebugCommandState,
@@ -773,11 +774,11 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       command({ op: 'requestScene', sceneOp: op, sceneId });
       return { ok: true };
     },
-    requestArrival: (sceneId: string, spawnId: string) => {
+    requestArrival: (sceneId: string, to: ArrivalTarget) => {
       if (gone()) return { ok: false, error: rtError('runtime_disposed', 'runtime is disposed') };
       const status = mirror.sceneSet?.status;
       if (!hasScenes || (status !== undefined && !(sceneId in status))) return { ok: false, error: rtError('scene_invalid', `unknown scene ${JSON.stringify(String(sceneId))}`, { reason: 'transfer' }) };
-      command({ op: 'requestArrival', sceneId, spawnId });
+      command({ op: 'requestArrival', sceneId, to });
       return { ok: true };
     },
   };

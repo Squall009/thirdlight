@@ -31,6 +31,7 @@ export interface IndexEntryView {
 /** What a list or picker asks the index for (every field optional: all entries). */
 export interface IndexQuery {
   readonly kinds?: readonly string[];
+  /** Every word of it is in the name, the id or the file. */
   readonly text?: string;
   readonly label?: string;
   readonly loadable?: boolean;
@@ -46,8 +47,8 @@ export interface IndexQuery {
   readonly folder?: string;
   /** With `folder`: its subfolders too. */
   readonly recursive?: boolean;
-  /** The order (absent: kind, then id). */
-  readonly sort?: 'name' | 'kind' | 'path';
+  /** The order (absent: kind, then id; `match`: the names closest to `text` first). */
+  readonly sort?: 'name' | 'kind' | 'path' | 'match';
   readonly descending?: boolean;
 }
 
@@ -278,6 +279,17 @@ export class Catalog {
       const page = await this.page(q, out.length, INDEX_PAGE_MAX);
       out.push(...page.entries);
       if (page.entries.length === 0 || out.length >= page.total) return out;
+    }
+  }
+
+  /** Where an entry is among a query's (its place in the query's order), or null when the query does not have it. */
+  async placeOf(q: IndexQuery, kind: string, id: string): Promise<number | null> {
+    for (let from = 0; ; ) {
+      const page = await this.page(q, from, INDEX_PAGE_MAX);
+      const at = page.entries.findIndex((e) => e.kind === kind && e.id === id);
+      if (at >= 0) return from + at;
+      from += page.entries.length;
+      if (page.entries.length === 0 || from >= page.total) return null;
     }
   }
 

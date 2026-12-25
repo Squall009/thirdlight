@@ -410,8 +410,9 @@ export const NODE_SIDE_ALLOWED = {
   editor: {
     // + game-host, its `./ui-layer` subpath only — the UI
     // document preview draws with the very layer Play and exports use.
-    // + behavior-build, its `./api-typings` subpath only (a generated string
-    // constant): the script editor shows the typings the compiler checks against.
+    // + behavior-build, its `./api-typings` subpath (a generated string
+    // constant): the script editor shows the typings the compiler checks against,
+    // and `./type-error` (one code): the problems that do not stop a publish.
     // + voxel — the voxel world page streams region files, decodes and
     // derives them in its workers with the very code the backend and an
     // export use, and sends its edits as commands.
@@ -421,7 +422,7 @@ export const NODE_SIDE_ALLOWED = {
     // layer and audio owner (the same code as Play), outside Play.
     // + its `./profile-view` subpath — the profiler panel lays out, saves and
     // opens a frame profile with the code the Play/export overlay uses (pure).
-    subpaths: { 'game-host': ['ui-layer', 'dialogue-preview', 'profile-view'], 'behavior-build': ['api-typings'] },
+    subpaths: { 'game-host': ['ui-layer', 'dialogue-preview', 'profile-view'], 'behavior-build': ['api-typings', 'type-error'] },
     external: [
       'three',
       'react',

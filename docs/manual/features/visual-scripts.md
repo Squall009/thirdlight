@@ -128,10 +128,11 @@ warning"; a click opens the script's Graph tab at the node).
   to frame it) — e.g. an empty counter name, a Get naming no variable, a
   Move object reached from an intent event, a node no event reaches (a
   warning). **Publish** shows the trust notice for a new digest, then
-  publishes (one `publishBehavior`, one undo step); Play and exports run the
+  publishes (one `publishBehavior`, one undo step); **Publish and play**
+  (**Ctrl+Enter**) also starts the game. Play and exports run the
   published script, which the stored source record marks `kind: "graph"`.
-  Editing the graph (or a shared function) never changes the published
-  script until you publish again.
+  Every edit to the graph (or a shared function) is stored at once, but never
+  changes the published script until you publish again.
 - **Errors in Play:** a script error from a visual script names the node
   that was running (`nodeId` in the play diagnostics and `tl_diagnostics`;
   `fn:<function>/<node>` or `lib:<graph>/<node>` inside a function).

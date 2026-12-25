@@ -98,6 +98,11 @@ export class SceneQueries {
 
   /** An entity and the ones below it (bounds and outlines of a model built from parts). */
   subtreeIds(rootId: string): string[] {
+    return this.subtreesOf([rootId])[0]!;
+  }
+
+  /** The same for each of several entities, in one pass over the scene. */
+  subtreesOf(rootIds: readonly string[]): string[][] {
     const kids = new Map<string, string[]>();
     for (const e of this.host.projected()) {
       if (e.parentId === null) continue;
@@ -105,13 +110,12 @@ export class SceneQueries {
       if (list === undefined) kids.set(e.parentId, (list = []));
       list.push(e.id);
     }
-    const out: string[] = [];
-    const walk = (id: string, depth: number): void => {
+    const walk = (id: string, depth: number, out: string[]): string[] => {
       out.push(id);
-      if (depth < 64) for (const c of kids.get(id) ?? []) walk(c, depth + 1);
+      if (depth < 64) for (const c of kids.get(id) ?? []) walk(c, depth + 1, out);
+      return out;
     };
-    walk(rootId, 0);
-    return out;
+    return rootIds.map((id) => walk(id, 0, []));
   }
 
   /** Every mesh an entity's node draws (not its overlays, not its children's), with current world matrices. */
@@ -235,6 +239,8 @@ export class SceneQueries {
   castRay(origin: readonly number[], dir: readonly number[], far: number): THREE.Intersection[] {
     this.raycaster.set(new THREE.Vector3(origin[0], origin[1], origin[2]), new THREE.Vector3(dir[0], dir[1], dir[2]).normalize());
     this.raycaster.far = far;
+    // A sprite is hit as it faces the view, whichever way the ray goes.
+    this.raycaster.camera = this.host.camera;
     const hits = this.castTargets();
     this.raycaster.far = Infinity;
     return hits;

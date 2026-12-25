@@ -80,7 +80,7 @@ import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, reliefFa
 import { farGlowPalette } from './voxel-far-glow';
 import type { WarmDraw } from './program-warmer';
 import type { FarLooks } from './voxel-far-palette';
-import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
+import { landTopsBox, VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import type { VoxelGroundPool } from './voxel-ground-pool';
 import type { FluidEyeAnswer } from './fluid-underwater';
 import { VoxelFluidLooks } from './voxel-liquid-draw';
@@ -450,8 +450,8 @@ export class VoxelWorldDraws {
   /** Batches applied and level-0 chunk draws replaced (shader-only included). */
   applied = 0;
   replaced = 0;
-  private kitSet: VoxelKitSet | null = null;
-  private kitLoaded: (() => void) | null = null;
+  /** The kits' meshes, and what stops hearing that more of them are there. */
+  private readonly kits: { set: VoxelKitSet | null; unlisten: (() => void) | null } = { set: null, unlisten: null };
   /** The material tables and texture arrays every world draws with (voxel-world-looks.ts). */
   private readonly looks: WorldLooks;
   /** The liquid programs every world draws with (made with the first view; the records kept for it). */
@@ -603,6 +603,15 @@ export class VoxelWorldDraws {
     return [...this.worlds.values()].map((w) => w.view.far);
   }
 
+  /**
+   * The box (metres, the page's) round the land `world`'s near field draws now, by its tops (null: it draws none): all
+   * of a small world, and what lies round the focus of one that reaches past its near field.
+   */
+  landBox(world: string): THREE.Box3 | null {
+    const box = landTopsBox(this.worlds.get(world)?.view.nearObjects() ?? []);
+    return box.isEmpty() ? null : box;
+  }
+
   /** Every world's near field and far field draws now (a measuring run draws them again, gpu-headroom.ts). */
   roots(): { readonly near: THREE.Object3D[]; readonly far: THREE.Object3D[] } {
     const worlds = [...this.worlds.values()];
@@ -634,10 +643,10 @@ export class VoxelWorldDraws {
 
   /** Every world draws its kit pieces from `set` from now on (each view as {@link VoxelChunkView.setKits}); meshes arriving later draw a frame. */
   setKits(set: VoxelKitSet | null): void {
-    this.kitLoaded?.();
-    this.kitSet = set;
+    this.kits.unlisten?.();
+    this.kits.set = set;
     // The views build their waiting pieces first (they subscribed before this): then a view drawing on demand draws them.
-    this.kitLoaded = set === null ? null : set.meshes.onLoaded(() => this.opts.applied?.());
+    this.kits.unlisten = set === null ? null : set.meshes.onLoaded(() => this.opts.applied?.());
     for (const w of this.worlds.values()) w.view.setKits(set);
     this.opts.applied?.();
   }
@@ -648,7 +657,7 @@ export class VoxelWorldDraws {
     const w = this.worlds.get(name);
     if (w === undefined) return;
     w.coarse = w.view.coarseBytes();
-    w.kits = this.kitSet?.meshes.gpuBytes() ?? 0;
+    w.kits = this.kits.set?.meshes.gpuBytes() ?? 0;
     this.opts.report(name, w.view.chunkBytes(), w.coarse, w.kits);
   }
 
@@ -929,7 +938,7 @@ export class VoxelWorldDraws {
       const link = shadows ? sceneShadowsOf(scene) : null;
       const grid = chunkGrid(edge as ChunkEdge);
       const origin = new FloatingOrigin({ grid });
-      const view = new VoxelChunkView({ grid, origin, surface: base.surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, sharedPieces: base.view.pieces, gasChanged: () => this.worlds.get(place.world)?.view.gases.gridChanged(place.grid) });
+      const view = new VoxelChunkView({ grid, origin, surface: base.surface, renderer, kits: this.kits.set, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, sharedPieces: base.view.pieces, gasChanged: () => this.worlds.get(place.world)?.view.gases.gridChanged(place.grid) });
       view.rebuilt = () => this.rebuilt(name);
       liquidHiddenIn(view, this.shown.noLiquid);
       view.gases.setOverlay(this.shown.gasOverlay);
@@ -969,7 +978,7 @@ export class VoxelWorldDraws {
     const origin = new FloatingOrigin({ grid });
     const qualityLevel = this.opts.residency?.level() ?? null;
     const warmRelief = qualityLevel === null ? true : levelVoxels(qualityLevel).relief > 0;
-    const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, warmRelief, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
+    const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kits.set, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, warmRelief, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
     view.rebuilt = () => this.rebuilt(name);
     liquidHiddenIn(view, this.shown.noLiquid);
     view.gases.setOverlay(this.shown.gasOverlay);
@@ -1177,7 +1186,7 @@ export class VoxelWorldDraws {
     this.applied++;
     const was = [w.coarse, w.kits];
     w.coarse = done.coarseBytes;
-    w.kits = this.kitSet?.meshes.gpuBytes() ?? 0;
+    w.kits = this.kits.set?.meshes.gpuBytes() ?? 0;
     if (done.chunkBytes.length > 0 || was[0] !== w.coarse || was[1] !== w.kits) this.opts.report(b.world, done.chunkBytes, w.coarse, w.kits);
     this.opts.applied?.();
     const applyMs = q.ms + performance.now() - t0;
@@ -1252,8 +1261,8 @@ export class VoxelWorldDraws {
     this.groundLink = null;
     this.lights.dispose();
     if (this.raf !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.raf);
-    this.kitLoaded?.();
-    this.kitLoaded = null;
+    this.kits.unlisten?.();
+    this.kits.unlisten = null;
     this.closeAll();
     this.fluidLooks?.dispose();
     this.fluidLooks = null;

@@ -25,6 +25,8 @@ of script as TypeScript: same compiler, same trust, same Play and export.
    trust notice asks once for a new digest).
 6. Select the player, **+ Add component → Script**, pick the script, set
    **Per jump** to 2. **▶ play** and jump.
+7. After a change to the graph, **Publish and play** (**Ctrl+Enter**)
+   publishes it and starts the game with it.
 
 While Play runs, the tab's **Debug (Play)** panel lights the nodes that ran,
 shows wire values on hover and stops at breakpoints (**F9** on a node).

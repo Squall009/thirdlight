@@ -31,7 +31,8 @@ Scripts are listed in **File → Project Settings… → Scripts** (**+ New
 behavior**, **+ Visual script**, and each one's properties) and their code
 is edited and published only in their own tab. **Publish**
 compiles the source with the backend's pinned compiler and stores it as one
-command. Each new source is acknowledged once before it is published:
+command. Edits not published yet are not part of the project: the browser
+they were made in keeps them. Each new source is acknowledged once before it is published:
 scripts are trusted code with full access to the page they run in, not
 sandboxed.
 API: [`publishBehavior`](../reference/ops-detail-a-r.md#op-publishBehavior),

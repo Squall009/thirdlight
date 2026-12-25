@@ -32,6 +32,7 @@ import { editModeFor, editModeVia, isSceneMode, type EditModeHost } from '../edi
 import { SceneToolWindows } from '../tools/SceneToolWindows';
 import { EditorDialogs } from './EditorDialogs';
 import { editorMenus, hierarchyContextMenu } from './menus';
+import { SceneMenu } from './SceneMenu';
 import { AssetsTab, type AssetsTabProps } from './AssetsTab';
 import { BottomDock } from './BottomDock';
 import { InspectorDock } from './InspectorDock';
@@ -40,6 +41,7 @@ import type { BottomTab } from './dock-tabs';
 import type { EditorModel } from './useEditorModel';
 import { waitFor } from '../wait-for';
 import { WorldMapPanel } from '../map/WorldMapPanel';
+import { FindBox } from '../find/FindBox';
 
 /** What the edit modes read from the app. */
 function makeEditModeHost(m: EditorModel): Omit<EditModeHost, 'prefab'> {
@@ -135,8 +137,9 @@ function renderSceneStage(m: EditorModel): JSX.Element {
     >
       <div ref={viewportHostRef} className="tl-viewport-host" />
       {centerTab === 'scene' && <WorldMapPanel map={m.worldMap} />}
+      {centerTab === 'scene' && <SceneMenu m={m} />}
       {centerTab === 'game' && !playing && (
-        <div className="tl-app__game-empty">Press ▶ play to run the game here.</div>
+        <div className="tl-app__game-empty">Press ▶ play (Ctrl+Enter) to run the game here.</div>
       )}
       {ui.external !== null && (
         <div className="tl-notice tl-notice--external" role="alert">
@@ -194,7 +197,7 @@ function renderSceneStage(m: EditorModel): JSX.Element {
 
 /** The editor's shell for a project (`projectId`: the page's project). */
 export function renderEditorShell(m: EditorModel, projectId: string): JSX.Element {
-  const { animatorTools, assetActions, assetSummary, assets, bake, bottomTab, centerTab, cfg, chosen, clientRef, closeSettings, closedScenes, content, cue, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, layerUsage, lightingMode, loadTextureRef, modelFilesRef, modes, move, notice, noticeTone, occlusionView, openDocument, play, playMode, playSession, playStarting, playing, prefab, previewTextureRef, problems, projectSearch, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setProjectSearch, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stop, structureKey, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, viewFailures, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch } = m;
+  const { animatorTools, assetActions, assetSummary, assets, bake, bottomTab, centerTab, cfg, chosen, clientRef, closeSettings, closedScenes, content, cue, dialogs, docCmds, docState, dropAsset, editMode, effectPreview, entities, entityEditing, fieldContext, fileCheck, filePicker, find, gizmoMode, gizmos, groupUsage, hierarchyFlags, iconTable, inspect, inspectedItem, instanceBrush, instanceChunks, items, layerUsage, lightingMode, loadTextureRef, modelFilesRef, modes, move, notice, noticeTone, occlusionView, openDocument, play, playMode, playSession, playStarting, playing, prefab, previewTextureRef, problems, projectSettings, registry, rename, reportFailure, resync, saveSchema, sceneAction, sceneEditing, sceneHeaders, sceneRenderer, sceneView, scripting, seeThroughPreview, selectedCopy, selectedEntity, selectedId, selection, sessionClient, setBottomTab, setCenterTab, setEffectPreview, setFilePicker, setGizmoMode, setGizmos, setLightingMode, setNotice, setOcclusionView, setSeeThroughPreview, setSelectedCopy, setSelectedId, setSelection, setSnapSettingsState, setSnapping, setWindPreview, settings, settingsWindow, showToolWindow, sizes, snapSettings, snapping, splitter, stop, structureKey, tagUsage, tileThumbnails, toolWindows, ui, uiPreviewAssets, viewFailures, viewportRef, windPreview, windowOpen, workareaRef, workspace, workspaceDispatch } = m;
   const selected = selectedEntity;
   /** The selection's edit mode (the Inspector's Edit button). */
   const selectedEditMode = editModeFor(selected);
@@ -212,6 +215,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     docState,
     docCmds,
     scripting,
+    play: m.playControls,
     animator: animatorTools,
     debugPlay: playSession.debugPlay,
     entities,
@@ -257,12 +261,8 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
       closeSettings();
       setBottomTab(tab);
     },
-    showProject: (text: string) => {
-      closeSettings();
-      workspaceDispatch({ type: 'show', on: false });
-      setBottomTab('assets');
-      setProjectSearch((cur) => ({ text, n: (cur?.n ?? 0) + 1 }));
-    },
+    showProject: find.searchProject,
+    openFind: find.show,
     openProjectSettings: () => settingsWindow.show(),
     showToolWindow,
     openDecals: () => void editMode.open('decals'),
@@ -343,13 +343,13 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
     },
   };
   // The project window, in the bottom dock and in an edit mode's Project panel (assets are dragged in from either).
-  const assetsTab: AssetsTabProps = { clientRef, assets, actions: assetActions, folderImport: fileCheck.checkable, tileThumbnails, inspect, items, search: projectSearch };
+  const assetsTab: AssetsTabProps = { clientRef, assets, actions: assetActions, folderImport: fileCheck.checkable, tileThumbnails, inspect, items, ask: find.projectAsk, onAsked: find.projectAsked };
 
   return (
     <CatalogProvider catalog={sessionClient?.catalog ?? null} asset={assetSummary}>
     <ItemOpenerProvider opener={assets.itemOpener}>
     <div className="tl-app">
-      <MenuBar menus={menus} />
+      <MenuBar menus={menus} onFind={find.show} />
       <Toolbar
         projectId={projectId}
         onProjects={() => { window.location.search = ''; }}
@@ -377,7 +377,8 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
           const plane = active !== undefined ? content.scenePlanes.get(active.sceneId) : undefined;
           return plane !== undefined ? { onSideView: () => viewportRef.current?.framing.sideView(plane) } : {};
         })()}
-        onPlay={() => void play()}
+        onPlay={() => m.playControls.press('play')}
+        onPlayHere={() => m.playControls.press('playHere')}
         onPlayFrom={() => {
           dialogs.setPlayFromForm((f) => ({ ...f, busy: false, error: null }));
           dialogs.setDialog('playFrom');
@@ -399,6 +400,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
           projectId={projectId}
           selectedIds={selection.ids}
           primaryId={selection.primary}
+          ask={find.hierarchyAsk}
           onSelect={(ids, primary) => setSelection({ ids, primary })}
           onActivate={(id) => m.activate(id, undefined, true)}
           onRename={(id, name) => void rename(id, name)}
@@ -421,7 +423,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
             </div>
             <div className="tl-splitter tl-splitter--v" onPointerDown={splitter('left')} role="separator" aria-orientation="vertical" aria-label="Resize the hierarchy" />
             <div className="tl-app__center">
-              <CentreTabs state={workspace} dispatch={workspaceDispatch} />
+              <CentreTabs state={workspace} dispatch={workspaceDispatch} host={workspaceHost} />
         {renderSceneStage(m)}
             </div>
           </div>
@@ -501,7 +503,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
         groupUsage={groupUsage}
       />
       </div>
-      <StatusBar state={ui} onResync={resync} renderer={sceneRenderer} />
+      <StatusBar state={ui} onResync={resync} renderer={sceneRenderer} unpublished={scripting.unpublished} onOpen={(u) => openDocument(u.kind, u.id)} />
       {filePicker !== null && (
         <ProjectFilePicker
           title={filePicker === 'create' ? 'Import from project folder' : 'Reimport from project folder'}
@@ -515,6 +517,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
           }}
         />
       )}
+      {find.shown && sessionClient !== null && <FindBox client={sessionClient} find={find.actions} icons={iconTable} itemsFirst={windowOpen} />}
       <EditorDialogs
         dialogs={dialogs}
         cfg={cfg}

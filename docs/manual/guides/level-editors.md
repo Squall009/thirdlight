@@ -28,8 +28,9 @@ kit](../features/voxel/make-a-kit.md)).
 Every editor opens with no tool armed: **Navigate**, the lit first tile of
 each tool grid.
 
-- A **drag** orbits the view; Shift + drag or a right drag pans; the wheel
-  zooms.
+- A **drag** orbits the view; Shift + drag or a middle drag slides it; the
+  wheel zooms; the right button held looks around and flies
+  ([Moving around the Scene view](../features/editor.md#moving-around-the-scene-view)).
 - With no tool (**Navigate**), a **click** selects what the editor edits: a
   decal, a large plant, a spline. What a
   click would select is outlined under the pointer; the selection's settings
@@ -92,9 +93,8 @@ view. Each editor's guide lists which are where.
 
 - **Home** frames the selection (the selected cells, decals) or, with nothing selected, the whole object. The camera goes
   outside it, looking down at it, and keeps its heading.
-- **F** in the Scene view keeps the distance and turns around the selected
-  object; when that would put the camera inside the object (a building's
-  walls) it frames the object instead.
+- **F** in the Scene view goes to what is chosen, near enough that it fills
+  the view.
 - A frame fits the object into the part of the view the open panels leave
   free, so a wide building is never half under a panel. Collapsed panels
   don't count.
@@ -139,6 +139,8 @@ atlas** panel says "Preview in … ms · composing the pages…" meanwhile, and
 | `X` | Switch the tool and its opposite (paint / erase, raise / lower, cut / fill) |
 | `Ctrl` held | The opposite for one stroke |
 | drag (Navigate) / Alt + drag (a tool armed) | Orbit the view |
+| right button held, with `W` `A` `S` `D`, `E`, `Q` | Look around, fly |
+| middle drag / Shift + drag | Slide the view |
 | `Home` | Frame the selection, else the edited object |
 | `C` | Context |
 | Ctrl + `Z` | Undo |
