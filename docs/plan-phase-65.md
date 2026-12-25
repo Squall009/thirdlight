@@ -1,12 +1,12 @@
 # Plan — phase 65: sprites in a 3D world (HD-2D / 2.5D)
 
-**Status: PROPOSED 2026-12-22, SPLIT 2026-12-24 by the owner** into a proof (65.0) that ends with a stop, 65a (a
-working sprite) and 65b (the workflow), to be done without direct access to the owner's hardware (§6). The design is
-not reviewed and nothing is built. The phase waits for Low 60 (`docs/briefs/low-60.md`).
+**Status: IN WORK since 2026-12-25.** Proposed 2026-12-22, split 2026-12-24 into a proof (65.0), 65a (a working sprite)
+and 65b (the workflow), done without direct access to the owner's hardware (§6). On 2026-12-25 the owner said to work
+through all the parts to the end: no stop after the proof, and it no longer waits for Low 60. The proof is done and an
+independent reviewer has answered §10; §3 is written as those answers have it.
 
-Written from a read of `main` at `1430c8968`; the split from a read at `c1c10ab13` and a first trial without a
-graphics card (§6). A statement about looks or cost below is a question for 65.0 unless it names a source. Sizes are
-S / M / L, not days.
+Written from a read of `main` at `1430c8968` and `c1c10ab13`. A statement about looks or cost names its source: §6's
+pictures, or a figure recorded elsewhere. Sizes are S / M / L, not days.
 
 ## 1. Where this comes from
 
@@ -49,50 +49,72 @@ import, the simulation's fixed step, the existing post stack. No new instance pa
 
 ### R1. Sprite sheet (content)
 
-- Names one colour texture and optional normal, packed (occlusion, roughness, metalness) and emissive textures of the
-  same layout.
-- **Frames**: rectangle, trim offset, untrimmed size. **Pivot**: per sheet, overridable per frame (the feet).
+A **content record in a file of its own** that names texture assets, like a dressing; not a new asset kind (§10, 1).
+
+- Names one or more colour textures (**pages**, so frames are not bound to one texture's edge limit) and optional normal,
+  packed (occlusion, roughness, metalness) and emissive textures of the same layout, page by page.
+- **Frames**: page, rectangle, trim offset, untrimmed size. **Pivot**: per sheet, overridable per frame (the feet).
   **Pixels per metre**: per sheet.
-- **Animations**: named; ordered frames each with its own duration; loop, once or ping-pong; events on a frame.
-- **Directions**: an animation holds 1, 2, 4 or 8, each its own frames or a mirror of another. A mirrored direction
-  flips the normal map's X too.
-- Import from an image plus a documented JSON layout, or by grid slicing in the editor. The JSON is the engine's own
-  and versioned; converters from other tools live in game repos.
-- Lossless by default. Import warns about frames without enough padding, rectangles outside the image and maps of a
-  different size. No cap on sheets, frames or animations; the texture edge limit applies.
+- **Animations**: named; ordered steps, each a frame and its own duration; loop, once or ping-pong; events on a step.
+- **Directions**: an animation holds 1, 2, 4 or 8, each its own frames or a mirror of another. All directions share the
+  steps' durations and events, so turning the camera changes neither timing nor events. A mirrored direction flips the
+  normal map's X too.
+- Frames and steps are stored as short rows, not named fields: a sheet of 2,000 frames is then about 116 KiB (381 KiB
+  with names; the reviewer's arithmetic). Edits are small commands (`editSpriteSheet` with ops and their inverses), a
+  grid is sliced by one small command the backend expands, and a whole sheet comes in from a `<name>.spritesheet.json`
+  in the game's folder through the resource import that exists. That JSON is the record itself, versioned; converters
+  from other tools live in game repos.
+- Lossless by default. Import warns about frames without enough padding and maps of a different size. No cap on sheets,
+  frames or animations. A bad record is refused; a texture that is missing or has changed is a Problems row, never a
+  refusal to open the project.
 
 ### R2. Sprite component (object)
 
 - Fields: sheet, animation, direction (fixed, from movement, or from script), speed, tint, flash colour and amount,
-  opacity cut-off, casts and receives shadows, facing mode, focus exemption (R6).
+  opacity cut-off, light wrap, casts and receives shadows, light layers, facing mode, focus exemption (R6).
 - **Facing modes**: upright and turned to the camera about Y (default), fully to the camera, fixed in the world.
-- Direction from movement is chosen relative to the camera's heading, with hysteresis at the borders.
+- The simulation keeps the figure's heading in world terms; which direction's frames that shows is worked out per view
+  from the camera's heading, with hysteresis at the borders.
 - Stands on its pivot; needs no collider, model or animator. Works on prefabs, with `controller`, sockets, timelines,
   save sections and as a see-through subject.
 - **Recolour**: an optional palette row (indexed colour sheet plus palette texture), so variants share one sheet.
 
 ### R3. Playback (simulation)
 
-- Runs on the fixed step, in the worker and the page alike; in the digest, replays and saves.
+- Runs on the fixed step, in the worker and the page alike, in whole numbers (milliseconds times steps a second), so a
+  frame of 100 ms lasts exactly the same steps every time; in the digest, replays and saves.
 - Scripts: play, queue, stop, set direction and speed, read animation, frame and time. Frame events arrive in
   `ctx.events` like clip events. Matching visual-script nodes and a timeline track.
-- State machines: extend the animator so a state may name a sprite animation, rather than write a second one.
+- State machines (65.7): one animator controller kind with a new kind of state that names a sprite animation; a
+  controller is all model clips or all sprite animations. Changes of state are cuts. Frame and time stay in the sprite's
+  own playback; the animator sets the animation and its speed and is its owner where an object has both.
+- An animation or direction the sheet lacks is a Problems row and one warning; the last picture stays.
+- The page gets only the sprites whose picture changed in a step.
 
 ### R4. Drawing
 
-- Sprites sharing a material and sheet draw together as rows of the culled-instance table; per-row values are frame
-  rectangle, trim, tint, flash, palette row and mirror. A frame change writes a row and compiles nothing.
-- **A row that moves or changes its frame leaves no old picture behind.** Where the level draws with temporal
-  upscaling, the row reports where it was, and the pixels whose frame changed take the new picture. Copies that stand
-  still must pay nothing for it. The reviewer says how (§10, 2) before 65.3 starts.
+- A sprite is one quad mesh that the automatic batches join as a third kind of member, built like the skinned one
+  (§10, 2): its matrix stays in the instance columns, a row number rides beside it, and its own values (frame rectangle,
+  trim, tint, flash, palette row, mirror, cut-off) live in one storage buffer of sprite rows. Sheets share one program.
+  A frame change writes a row and compiles nothing; a sprite that stands still writes nothing.
+- The quad turns to the camera in the vertex stage, so a turning camera writes no row either.
+- **A sprite that moves or changes its frame leaves no old picture behind.** Its row holds where it was drawn last, so
+  it reports its motion. Beside the motion, in a value of the motion target nothing uses today, it says how fresh its
+  picture is: 1 on the frame it changed, 1/(n + 1) on the n-th frame after. The temporal upscale takes the new picture
+  by the larger of that and its own share, so the pixel is a running mean of the new frames only. A view with a sprite
+  that changed in the last 40 frames does not count as still.
 - Cut-out, depth-tested and depth-writing, so walls and other sprites sort by depth. Soft edges are out (§9).
 - Sampling is sharp when enlarged (even texels, edges smoothed within one screen pixel) and stable when made small,
   never reading past the frame's rectangle.
 
 ### R5. Shadows and light
 
-- The shadow pass turns the quad to the light about Y, so side light casts the full silhouette. It uses the frame shown.
-- The figure must not shadow itself in bands or lose contact at its feet.
+- In a shadow pass the same vertex stage turns the quad to that pass's camera (the lamp, or the sun's axis) about Y, so
+  side light casts the full silhouette of the frame shown. The program warmer builds that way ahead too.
+- The figure looks its shadow up at the same texel of the caster, moved one texel toward the light, so it is not
+  banded by the half of its own caster that stands before it. The caster's lower edge stays on the pivot.
+- A figure that animates or moves is a moving caster; one that stands still in a static object casts into the cached
+  map. Lamps redraw for it only when its outline changed, not for a tint.
 - Lit by the sun, lamps, probes and the light volume as a cut-out surface; normal map optional. A **light wrap** value
   softens the hard flip a flat quad shows as a lamp passes behind it.
 
@@ -103,11 +125,12 @@ import, the simulation's fixed step, the existing post stack. No new instance pa
   not sharpness. It is one name for settings that exist, plus the two things they leave out (§2):
   - *The display's own pixels*: one drawn pixel covers a whole number of them, enlarged without smoothing, so a
     display scaled to 125 or 150 % is sharp too.
-  - *The 3D world's edges*: smoothed without touching the sprites, or left as stair steps. The owner sees both in
-    65.0's pictures (§8, 6); the reviewer says what smoothing them takes (§10, 6).
+  - *The 3D world's edges*: smoothed by the existing SMAA stage with the sprites' pixels left as they are (§10, 6);
+    a look without any post effect keeps its multisampling.
 - Without the setting a sprite is as soft as the world around it, and still shows no torn edge and no old frame (R4).
-- **Focus** (65.14): depth of field may follow the live camera's target, and marked sprites stay sharp with no halo.
-  Allowed at low and medium where the project turns it on, its cost reported.
+- **Focus** (65.14): depth of field may follow the live camera's target, and marked sprites stay sharp with no halo: a
+  sprite marks its pixels in the scene colour's alpha, and an own depth of field stage takes no marked pixel into its
+  blur (§10, 5). Allowed at low and medium where the project turns it on, its cost reported.
 - **Camera step** (65.14): optional snapping to whole texels at the target's distance, for `track` and `fixed` cameras.
 
 ### R7. Editor
@@ -126,17 +149,17 @@ test. No converters; nothing existing changes meaning.
 
 ## 5. Items (the contract)
 
-### The proof, then a stop
+### The proof
 
 | # | Item | Needs | Size | Done when |
 |---|---|---|---|---|
-| 65.0 | Proof with today's features, in a scratch project, drawn without a graphics card | – | S | §6's pictures and counts are recorded, R4–R6 are confirmed or changed by them, and the reviewer has answered §10, 2 and 6. **Then stop**: the owner looks at the pictures and says go |
+| 65.0 | Proof with today's features, in a scratch project, drawn without a graphics card | – | S | §6's pictures and counts are recorded, R4–R6 are confirmed or changed by them, and the reviewer has answered §10. **Done 2026-12-25** |
 
 ### 65a. A working sprite: import, place, animate, light, export
 
 | # | Item | Needs | Size | Done when |
 |---|---|---|---|---|
-| 65.1 | R1 sheet: format, commands, import, checks | 65.0 and the owner's go | M | A trimmed, padded, multi-direction sheet round-trips; each bad sheet is refused or warned by name |
+| 65.1 | R1 sheet: format, commands, import, checks | 65.0 | M | A trimmed, padded, multi-direction sheet round-trips; each bad sheet is refused or warned by name |
 | 65.2 | R2, R3 component and playback, page and worker | 65.1 | L | Exact step counts per frame; same digest in both; a save restores mid-animation; events fire once |
 | 65.3 | R4 drawing as table rows | 65.2, renderer free | L | First, by itself: one row that walks and changes frame under temporal upscaling, with the camera still and moving, shows no torn edge and no old frame in a strip of frames. Then: frame changes compile nothing; sprites of one sheet share draws; culling and sorting correct |
 | 65.4 | R5 shadows and light | 65.3 | M | Silhouette holds with the sun at 0°, 45° and 90° to the view; no banding |
@@ -148,7 +171,7 @@ test. No converters; nothing existing changes meaning.
 | # | Item | Needs | Size | Done when |
 |---|---|---|---|---|
 | 65.6 | R7 editor | 65.3 | L | A sheet becomes a walking character with no script or material graph |
-| 65.7 | Animator states and timeline track | 65.2 | M | Idle, walk and action run from one controller; a cutscene plays a sprite |
+| 65.7 | Animator states and timeline track | 65.2 | M | Idle, walk and action run from one controller; a cutscene plays a sprite; a save holds the animator's state and parameters |
 | 65.14 | R6 focus and camera step | 65.3, renderer free | M | A marked sprite is sharp in front of blur with no halo; a slow pan moves the picture by whole texels at the target's distance |
 | 65.13 | Manual, starter scene, export check | 65.6, 65.7, 65.14, 65.15 | S | The starter runs from an export with the backend stopped |
 
@@ -156,9 +179,9 @@ test. No converters; nothing existing changes meaning.
 65.8–65.12 left the phase (§9). Each part closes by the lean rules (owner, 2026-12-10): one `tools/gate.sh check` before
 its merge, no close review, acceptance page or phase run.
 
-**Start condition.** The phase waits for Low 60 (owner, 2026-12-24). 65.3, 65.4, 65.5 and 65.14 change renderer files
-that other sessions are changing too (frame, culling table, shadows, render graph); "renderer free" means that work is
-merged. 65.0 changes no engine file and measures no speed, so it could run earlier if the owner says so.
+**Order.** The owner said on 2026-12-25 to work through all of it, so nothing waits for Low 60 or for a look at the
+pictures. 65.3, 65.4, 65.5 and 65.14 change renderer files that the branch `claude/project-thread-dja2ra` (late frames)
+is changing too: they are built on top of that branch, and the other items first.
 
 ## 6. Proof and checks without the owner's hardware
 
@@ -188,32 +211,27 @@ far too slowly to time (59 to 104 ms a frame for a nearly empty scene at 1280 ×
   systemd), and `voxel-props`, `external-change-read-errors`, `ownership-liveness` and `recovery-snapshots` (they take
   away file permissions, which root ignores). Any other red is a new fault.
 
-**What 65.0 records.** One test room, made by a script so that anyone can take the pictures again: ground, a wall with a
-doorway, stairs, a lamp, the sun, barrier cells round props; pattern sprites on flat models with a Flipbook material.
+**The tool.** `node tools/voxel-bench/run.mjs sprite-room` builds the room by commands (ground, a wall with a doorway,
+stairs, a lamp, the sun; barrier cells were left out: nothing below asks about them), exports it, opens the export with
+the clock held and writes one picture a question, with the mixed pixels counted. Every later item is checked with it.
 
-1. A sprite standing, walking and changing frame at 8 a second, with the camera still and moving: strips of frames at
-   low, medium and high as they are, against the sharp settings.
-2. The same with no motion reported, which is what a table row does today.
-3. Camera pan at walking speed: shimmer near and far.
-4. The 3D world's edges beside a sprite with the sharp settings, with and without a post effect.
-5. The sharp settings on a display scaled to 150 %.
-6. Sun at 0°, 45° and 90° to the view: shadow shape, contact and banding.
-7. 1, 50 and 200 sprites on one sheet, then 50 on 10 sheets: draws, programs and texture memory.
-8. Depth of field with a sprite before and behind the focus distance: blur and halo.
+**What 65.0 found** (2026-12-25, software rendering, exports at 1280 × 720; the pictures are in the project's files
+under `phase-65/`). Figures are flat boxes with a checked pattern.
 
-**First readings** (2026-12-24, software rendering, an export at low, 1280 × 720, a checked pattern at 3 screen pixels a
-texel). Share of the pixels inside the figure that are blended from two texels:
+| Question | Answer |
+|---|---|
+| Standing | Low and medium: soft texel edges, 23 % of the pixels mixed at 7 pixels a texel. High and the sharp settings: 0 % |
+| Walking, motion reported | Low and medium: whole and as soft as when standing. High, sharp: even |
+| Walking, no motion reported | Low and medium: texels bent and torn. This is what a row of the stored copies' table, and a moving member of an automatic batch, draws today |
+| Changing frame 8 times a second | Low and medium: the old colours stay at the texel edges for 6 to 8 drawn frames. High and sharp: gone in the first new frame |
+| Edges of the 3D world, sharp settings | Smooth without a post effect; stair steps on a thin post with a colour grade; SMAA over the whole picture smooths them and rounds the sprites' texel corners |
+| Sharp settings, display at 150 % | 17 % mixed at 7 pixels a texel |
+| Shadow, sun at 0°, 45°, 90° | Full, narrow, none: the shadow quad must turn to the light |
+| 1, 50, 200 figures of one pattern | The same 8 draws and one set of programs: the automatic batches join them |
+| Depth of field | A halo of the figure in focus in the blurred background round it; figures off the focus distance blur |
 
-| Figure | Low as it is | Sharp settings |
-|---|---|---|
-| Standing | 41–53 % | 0 % |
-| Walking at 1.5 m/s as an ordinary object | 56–66 %, soft but regular | 0 % |
-| Walking with no motion reported | 46–64 %, torn edges | 0 % |
-
-- After a frame change at low the old colours stay at the texel edges for 6 to 8 drawn frames; an animation of 8 frames
-  a second changes every 7.5. With the sharp settings nothing is left of them in the first new frame.
-- The sharp settings on a display scaled to 150 %: 37 % blended.
-- The sharp settings and the 3D world's edges: smoothed in a look without post effects, stair steps with a colour grade.
+The first trial (2026-12-24, 3 pixels a texel) counted more, as smaller texels have more edge: 41–53 % mixed standing,
+56–66 % walking as an ordinary object, 46–64 % walking with no motion reported, 37 % on the display at 150 %.
 
 **What the sharp picture may cost: an estimate, not a measurement.** GPU times recorded on the Iris Xe, times the pixels
 full scale adds (2.25 times those of 0.667, 1.38 times those of 0.85), as if all of the time grew with them. Shadows do
@@ -245,8 +263,8 @@ a file every minute (manual, profiler), so whoever runs one on such a machine ca
 
 - **The sharp picture may miss its frame rate**, and nobody will have measured it when it is built. So it is off unless
   a game turns it on, the manual gives the estimate as an estimate, and the measurement stays owed (§6).
-- **Rows that move**: a row has no room for a previous place or a frame. Widening every row would cost every copy in
-  every world; the answer to §10, 2 must not.
+- **Batched things that move**: a moving member of an automatic batch reports no motion today (§6). Sprites bring their
+  own last place; other moving batches keep the fault, which is a defect of its own.
 - **Software pictures** can differ from a graphics card's in filtering and rounding. They settle which way is right, not
   the last look.
 - **Turning the shadow quad** differs from the drawn quad: wrong contact shadows, and cached static shadows cannot hold
@@ -266,7 +284,7 @@ a file every minute (manual, profiler), so whoever runs one on such a machine ca
 | 3 | Blurred backgrounds at low, if the frame time allows? | Off at low, a project may turn it on |
 | 4 | Build 65.8–65.12 now, or after a first game scene exists? | **Decided 2026-12-24**: they left the phase; small batches when a game needs them |
 | 5 | Turn-based rules, party and inventory: a shared script kit in its own repo? | Yes, outside the engine |
-| 6 | Beside sharp sprites, are the 3D world's edges smooth or stair steps? | Smooth, unless 65.0's pictures or the reviewer's answer say otherwise |
+| 6 | Beside sharp sprites, are the 3D world's edges smooth or stair steps? | Smooth: 65.0's pictures show stair steps as soon as a look has a post effect, and the reviewer found a way that leaves sprites alone |
 
 ## 9. Left out
 
@@ -279,26 +297,43 @@ it, §6).
 after the merge": music loop points and pixel UI (was 65.8), screen transitions (65.9), string tables (65.10),
 coverage-keeping mips, D1300 (65.11), moving bodies on paths (65.12).
 
-## 10. Questions for the independent reviewer (architecture)
+## 10. The independent reviewer's answers (architecture, 2026-12-25)
 
-1. Is a sheet a content record naming texture assets, or a new asset kind?
-2. Do sprite rows fit the culled-instance table as it stands after the current renderer work, given that they move and
-   change values often, that a row's 16 values are all in use, and that a row tells temporal upscaling it stands still?
-   What makes a row that walks or changes frame leave no old picture (a previous place per moving row, a mark on the
-   changed pixels, or both), at no cost to rows that stand still? **65.3 waits for this answer.**
-3. Extending the animator to sprite states: one controller kind with two state kinds, or a controller per kind?
-4. Is the shadow quad's turn a vertex stage chosen per pass, and does the program warmer build it ahead?
-5. Can focus exemption use an existing scene-pass target, or does it need a new one, and at what cost at low?
-6. With the sharp picture, what can smooth the 3D world's edges once a look has post effects: multisampling kept under
-   the post stack, or another way that leaves sprites alone? What would it cost at low? **65.5 waits for this answer.**
+Two fresh agents that had not seen the plan's preferences read the code; questions 2 and 4 to 6 against the renderer as
+`claude/project-thread-dja2ra` has it. Binding; what each asks for in files and tests is in the items' notes (§11).
+
+1. *Is a sheet a content record or an asset kind?* A content record in its own file, as `dressing` is. As an asset every
+   change of a frame's time would be a new version, and a texture keeps eight. Ops and inverse ops, never whole records
+   in the history (it keeps up to 128). Ship what is used or loadable. Keyed by kind and id where kinds share a map.
+2. *How are sprites drawn, and what leaves no old picture?* One quad mesh a sprite in the automatic batches, values in
+   one storage buffer of rows (R4). Refused: rows of the stored copies' table (16 values taken, seven of eight storage
+   buffers bound, always "stood still"), the effects' draw (copies every particle each frame, never culled), a hand-made
+   instanced mesh a sheet (the batch again without its keys). The upscale's one change: it reads the freshness value.
+3. *Sprite states in the animator?* One controller kind, a new state kind, never mixed with clips (R3). Refused: clips and
+   sprite states in one controller, blend trees, layers, fades and own events in a sprite controller.
+4. *The shadow quad's turn?* The same vertex stage built a second way for shadow passes; the pass's camera is the light.
+   Not `castShadowPositionNode`: it makes every sprite a moving caster. The program warmer needs the new kind.
+5. *Focus exemption?* No new target: a sprite writes 2, a kept-sharp one 3, into the scene colour's alpha, read by an own
+   depth of field stage. It costs no memory and changes no other program; the stage is as many passes as today's.
+6. *Smoothing 3D edges with sharp pixels?* The existing SMAA stage, its result kept off pixels that are or touch a sprite
+   (the same alpha). Refused: multisampling under the post stack (fog, water, focus and occlusion read single samples;
+   about 4.8 ms with ground cover on the Iris Xe, `docs/audit-closed.md`), the temporal upscale at full scale (texels
+   soften and shift). Cost: SMAA's three passes, only with the sharp setting and only when the look has a post effect.
 
 ## 11. Progress
 
 | Item | State |
 |---|---|
-| 65.0 | not started (a first trial of its method is in §6); waits for Low 60 |
-| 65a: 65.1–65.5, 65.15 | not started; waits for 65.0 and the owner's go |
-| 65b: 65.6, 65.7, 65.14, 65.13 | not started; waits for 65a |
+| 65.0 | done 2026-12-25: §6's pictures, §10's answers, R1–R6 rewritten to them; the picture tool is `sprite-room` |
+| 65a: 65.1–65.5, 65.15 | in work: 65.1 next |
+| 65b: 65.6, 65.7, 65.14, 65.13 | not started |
+
+**three.js (checked 2026-12-25).** 0.188.0 came out on 2026-12-21; the engine pins 0.187.0. Assessed against
+`docs/three-upgrade-checklist.md` by comparing the two packages' sources: none of the 63 members our hooks use is gone by
+name, but the files they live in changed a lot (lines changed: `Renderer` 621, `NodeBuilder` 558, `NodeManager` 337,
+`TAAUNode` 266, `TextureNode` 196, `NodeMaterialObserver` 194, `ShadowNode` 115). One is sure to need work: the temporal
+upscale now has one history texture, not two, and jitters the projection matrix itself, where `post-taau.ts` reads
+the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0. Not taken; only the owner may ask for it.
 
 ## 12. Decision log
 
@@ -308,3 +343,8 @@ coverage-keeping mips, D1300 (65.11), moving bodies on paths (65.12).
   show whether the sharp picture holds its frame rate, and without the hardware it can't. So the setting is built in
   65a but off by default, with its frame rate owed (§6). 65.5 keeps the sharp picture; focus and the camera step became
   65.14. 65.6 now follows 65.3, not 65.2: its Scene view draws sprites as Play does.
+- **2026-12-25, owner**: work through all the parts until they are complete. Read as: no stop after the proof, no waiting
+  for Low 60, 65a and 65b in order, without the owner's hardware as before. 65.8–65.12 stay out.
+- **2026-12-25, the independent reviewer**: §10. It changed the plan in four places: sheets have pages; frames and steps
+  are rows and edits are ops; sprites are batch members and not rows of the stored copies' table; all directions of an
+  animation share their timing.

@@ -1,0 +1,179 @@
+/**
+ * The shots of sprite-room-cli.ts: what stands in the room, how it is drawn and which part of the picture is kept.
+ * Each shot asks one question about how a sprite looks.
+ */
+import { camera, figure, SLIDE_WIDTH, sun, walking, type Run } from './sprite-room';
+import type { Box } from './texel-count';
+
+export interface SpriteVariant {
+  name: string;
+  /** What is different about it, for the picture. */
+  note: string;
+  /** The page's flags. */
+  query: string;
+  /** The look's post settings. */
+  post?: Record<string, unknown>;
+  /** Project settings set before it (they stay for the variants after it). */
+  settings?: Record<string, unknown>;
+  /** More changes before it (they stay too). */
+  change?: (run: Run) => Promise<unknown>;
+  /** The display's scale (2 on a phone or a laptop at 200 %). */
+  displayScale?: number;
+  view?: { width: number; height: number };
+  /** Wall time before the clock is held (ms). */
+  waitMs?: number;
+}
+
+export interface SpriteShot {
+  name: string;
+  question: string;
+  build(run: Run): Promise<unknown>;
+  variants: SpriteVariant[];
+  /** Pictures kept, and every how many drawn frames one is. */
+  frames: number;
+  every?: number;
+  /** The part of the picture kept (CSS pixels). */
+  crop(view: { width: number; height: number }): Box;
+  /** Where, in the kept part, only the pattern shows: its mixed pixels are counted. */
+  pattern?(kept: { width: number; height: number }): Box;
+  /** How much the sheet enlarges it. */
+  zoom?: number;
+}
+
+const FIXED = 'dynamicResolution=off';
+/** The levels as they are, and the settings that draw every pixel itself. */
+const LOW: SpriteVariant = { name: 'low', note: 'as it is: drawn at 0.667, upscaled over time', query: `quality=low&renderScale=0.667&${FIXED}` };
+const MEDIUM: SpriteVariant = { name: 'medium', note: 'as it is', query: `quality=medium&renderScale=0.667&${FIXED}` };
+const HIGH: SpriteVariant = { name: 'high', note: 'as it is: full scale, smoothed over time', query: `quality=high&${FIXED}` };
+const SHARP: SpriteVariant = { name: 'sharp', note: 'low with full scale and no smoothing over time', query: 'quality=low', post: { antialias: 'none' }, settings: { render_scale: 1, dynamic_resolution: 0 } };
+
+const centred = (w: number, h: number, dx = 0, dy = 0) => (v: { width: number; height: number }): Box => ({ x: Math.round((v.width - w) / 2 + dx), y: Math.round((v.height - h) / 2 + dy), width: w, height: h });
+
+export const SPRITE_SHOTS: readonly SpriteShot[] = [
+  {
+    name: 'stands',
+    question: 'A figure that stands still: are its texels even?',
+    build: async (run) => {
+      await figure(run, 'Stands', [0, 0, 1], 'room-stands');
+      await camera(run, [0, 0.5, 8]);
+    },
+    variants: [LOW, MEDIUM, HIGH, SHARP],
+    frames: 4,
+    crop: centred(150, 130),
+    pattern: (k) => ({ x: Math.round(k.width / 2) - 24, y: Math.round(k.height / 2) - 24, width: 48, height: 48 }),
+    zoom: 2,
+  },
+  {
+    name: 'walks',
+    question: 'A figure that walks as an ordinary object, which reports its motion',
+    build: async (run) => {
+      await figure(run, 'Walks', [-1.4, 0, 1], 'room-stands', walking(2.8));
+      await camera(run, [0, 0.5, 8]);
+    },
+    variants: [LOW, MEDIUM, HIGH, SHARP],
+    frames: 7,
+    crop: centred(420, 130),
+  },
+  {
+    name: 'slides',
+    question: 'The same walk with no motion reported, as a row of the culled-instance table draws today',
+    build: async (run) => {
+      await figure(run, 'Slides', [0, 0, 1], 'room-slides', {}, SLIDE_WIDTH);
+      await camera(run, [0, 0.5, 8]);
+    },
+    variants: [LOW, MEDIUM, HIGH, SHARP],
+    frames: 7,
+    crop: centred(420, 130),
+  },
+  {
+    name: 'changes',
+    question: 'A figure that changes its frame 8 times a second: how long does the old frame stay?',
+    build: async (run) => {
+      await figure(run, 'Changes', [0, 0, 1], 'room-changes');
+      await camera(run, [0, 0.5, 8]);
+    },
+    variants: [LOW, MEDIUM, HIGH, SHARP],
+    frames: 12,
+    crop: centred(120, 120),
+  },
+  {
+    name: 'pans',
+    question: 'A camera that moves at walking speed past figures near and far',
+    build: async (run) => {
+      for (let i = -3; i <= 3; i += 1) await figure(run, `Near ${i}`, [i * 1.6, 0, 3], 'room-stands');
+      for (let i = -3; i <= 3; i += 1) await figure(run, `Far ${i}`, [i * 1.6 + 0.8, 0, -2], 'room-stands');
+      await camera(run, [-1.2, 1.1, 9], 4, walking(2.4));
+    },
+    variants: [LOW, HIGH, SHARP],
+    frames: 5,
+    crop: centred(420, 260),
+  },
+  {
+    name: 'edges',
+    question: "The 3D world's edges beside a sprite, with and without a post effect",
+    build: async (run) => {
+      await figure(run, 'Stands', [1.6, 0, 0.4], 'room-stands');
+      await camera(run, [2.4, 1, 5.5]);
+    },
+    variants: [LOW, SHARP, { ...SHARP, name: 'sharp-graded', note: 'the same with a colour grade', post: { antialias: 'none', grading: { contrast: 0.05 } } }, { ...SHARP, name: 'smaa-graded', note: 'full scale, graded, with SMAA over the whole picture', post: { antialias: 'smaa', grading: { contrast: 0.05 } }, query: 'quality=low&taau=0' }],
+    frames: 1,
+    crop: centred(420, 300, 30, 20),
+    zoom: 2,
+  },
+  {
+    name: 'display',
+    question: 'The sharp settings on a display scaled to 150 %',
+    build: async (run) => {
+      await figure(run, 'Stands', [0, 0, 1], 'room-stands');
+      await camera(run, [0, 0.5, 8]);
+    },
+    variants: [{ ...SHARP, name: 'sharp-100', note: 'one display pixel a drawn pixel', displayScale: 1 }, { ...SHARP, name: 'sharp-150', note: 'the display at 150 %', displayScale: 1.5 }],
+    frames: 1,
+    crop: centred(130, 120),
+    pattern: (k) => ({ x: Math.round(k.width * 0.32), y: Math.round(k.height * 0.32), width: Math.round(k.width * 0.36), height: Math.round(k.height * 0.36) }),
+    zoom: 2,
+  },
+  {
+    name: 'shadows',
+    question: 'The shadow with the sun behind the camera, half to the side and straight from the side',
+    build: async (run) => {
+      await figure(run, 'Stands', [-1.2, 0, 1], 'room-stands');
+      await figure(run, 'Stands too', [1.2, 0, 0], 'room-stands');
+      await camera(run, [0, 2.2, 6.5], 16);
+    },
+    variants: [0, 45, 90].map((yaw) => ({ ...SHARP, name: `sun-${yaw}`, note: `the sun ${yaw}° round from straight behind the camera`, change: (run: Run) => sun(run, yaw, 40) })),
+    frames: 1,
+    crop: centred(760, 420, 0, 40),
+  },
+  {
+    name: 'crowd',
+    question: 'What 1, 50 and 200 figures take: draws, programs, textures',
+    build: async (run) => {
+      await figure(run, 'Figure 0', [-4, 0, 3], 'room-stands');
+      await camera(run, [0, 2.4, 11], 10);
+    },
+    variants: [1, 50, 200].map((n, i, all) => ({
+      ...LOW,
+      name: `${n}`,
+      note: n === 1 ? 'figure' : 'figures with one pattern',
+      change: async (run: Run) => {
+        for (let k = i === 0 ? 1 : all[i - 1]!; k < n; k += 1) await figure(run, `Figure ${k}`, [-4 + (k % 20) * 0.42, 0, 3 - Math.floor(k / 20) * 0.5], 'room-stands');
+      },
+    })),
+    frames: 1,
+    crop: centred(900, 420),
+  },
+  {
+    name: 'focus',
+    question: 'A blurred background with a figure at the focus distance and one before and behind it',
+    build: async (run) => {
+      await figure(run, 'At', [0, 0, 1], 'room-stands');
+      await figure(run, 'Before', [-1.1, 0, 3], 'room-stands');
+      await figure(run, 'Behind', [1.7, 0, -2], 'room-stands');
+      await camera(run, [0, 1, 7]);
+    },
+    variants: [{ ...SHARP, name: 'none', note: 'without blur' }, { ...SHARP, name: 'blurred', note: 'depth of field focused on the middle figure', post: { antialias: 'none', dof: { enabled: true, focus: 6, aperture: 0.02, maxBlur: 0.02 } }, query: 'quality=high' }],
+    frames: 1,
+    crop: centred(820, 420),
+  },
+];
