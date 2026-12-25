@@ -642,6 +642,7 @@ export class EnvironmentPost {
       grading: n.grading,
       aa: w.aa,
       motionView: taauFromUrl() === 'motion',
+      pictures: options.pictures === true,
       displayBackground: need.displayBackground,
       // The post stack renders without MSAA (as the archived EffectComposer did); a plain frame keeps the renderer's.
       samples: anyPost(w) || need.noMsaa ? 0 : renderer.samples,

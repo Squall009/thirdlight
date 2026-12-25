@@ -101,9 +101,10 @@ export function decalLayersField(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= DECAL_LAYERS_ALL ? v : undefined;
 }
 
-/** The `decalLayers` an entity's drawables carry: its box, model, instance set or terrain's (undefined: absent). */
+/** The `decalLayers` an entity's drawables carry: its box, model, instance set or terrain's (undefined: absent). A sprite is in none: a mark on the ground does not run up the figure that stands in it. */
 export function decalLayersOfComponents(components: unknown): number | undefined {
   const c = components as Record<string, { decalLayers?: unknown } | undefined> | undefined;
+  if (c?.['sprite'] !== undefined) return 0;
   return decalLayersField((c?.['box'] ?? c?.['model'] ?? c?.['instances'] ?? c?.['terrain'])?.decalLayers);
 }
 

@@ -74,6 +74,7 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   if (liveRenderer !== null) d.gpu = rendererMemory(liveRenderer);
   const fx = disposed ? null : p.effects.diagnostics();
   if (fx !== null) d.effects = fx;
+  if (!disposed && p.sprites !== null) d.sprites = p.sprites.diagnostics();
   const occlusion = disposed ? null : p.occlusion.diagnostics();
   if (!disposed && frame.drawn) drawnDiagnostics(p, d, liveRenderer, occlusion?.copies ?? null);
   const clusters = disposed ? null : p.clusters.diagnostics();

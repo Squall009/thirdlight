@@ -1,12 +1,14 @@
 /**
  * Mover signals (`stopOn`, `toggleOn`, `reverseOn`, next to
- * `startOn`) and the `gravity` easing (constant acceleration from each point,
- * each stretch taking as long as at its speed).
+ * `startOn`), the `gravity` easing (constant acceleration from each point,
+ * each stretch taking as long as at its speed), and a mover in a game with
+ * nothing to collide with.
  */
 import { describe, expect, it } from 'vitest';
 import type { EntityV3 } from '@thirdlight/project-model';
 
 import { GameplayBlocks, type BlocksHost } from './blocks';
+import { createSimulationRegistry, instantiateRuntime } from './index';
 import type { TransformState } from './types';
 
 const HZ = 120;
@@ -137,5 +139,27 @@ describe('gravity easing', () => {
     expect(at - h.x()).toBeLessThan(0.02);
     steps(h, 200);
     expect(h.x()).toBeCloseTo(0, 9);
+  });
+});
+
+describe('a mover in a game without scripts, a player or a collider', () => {
+  it('follows its path', () => {
+    const now = { t: 0 };
+    const res = instantiateRuntime({
+      snapshot: { snapshotId: 'lift@r1', projectId: 'lift', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-main', revision: 1, entities: [ent('lift-000001', { waypoints: [[10, 0, 0]], speed: 1.2, mode: 'once' })] } } as never,
+      registry: createSimulationRegistry(),
+      modules: [],
+      settings: {},
+      clock: () => now.t,
+      driver: { kind: 'manual' },
+    });
+    if (!res.ok) throw new Error(JSON.stringify(res.error));
+    res.runtime.start();
+    res.runtime.tick(now.t);
+    for (let i = 0; i < 12; i += 1) res.runtime.tick((now.t += 1 / HZ + 1e-9));
+    const seen = res.runtime.getInterpolatedState();
+    expect(seen.ok && seen.state.stepIndex).toBe(12);
+    // 12 steps of 0.01 m, drawn between the last two.
+    expect(seen.ok && seen.state.transforms[0]!.position[0]).toBeGreaterThan(0.1);
   });
 });

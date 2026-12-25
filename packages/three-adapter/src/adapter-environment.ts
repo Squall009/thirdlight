@@ -120,7 +120,7 @@ export class AdapterEnvironment {
       const onChange = this.opts.onChange;
       const next = host.next?.();
       // A sky image that arrives later is drawn by the next frame (a host drawing on demand is told).
-      this.renderer = createEnvironmentRenderer(renderer, this.scene, { loadTexture: (id) => envTextures.get(id, 'environment'), scenePasses: () => host.scenePasses(), underwater: (expected) => host.underwater?.(expected) ?? null, fogMarch: (expected) => host.fogMarch?.(expected) ?? null, ahead: { turns: host.turns, ...(next !== undefined ? { next } : {}), toCome: () => look.toCome(host.scenes()) }, ...(onChange !== undefined ? { onChange } : {}) });
+      this.renderer = createEnvironmentRenderer(renderer, this.scene, { loadTexture: (id) => envTextures.get(id, 'environment'), pictures: this.opts.sprites !== undefined, scenePasses: () => host.scenePasses(), underwater: (expected) => host.underwater?.(expected) ?? null, fogMarch: (expected) => host.fogMarch?.(expected) ?? null, ahead: { turns: host.turns, ...(next !== undefined ? { next } : {}), toCome: () => look.toCome(host.scenes()) }, ...(onChange !== undefined ? { onChange } : {}) });
       this.holds = envTextures;
       this.renderer.set(this.effective());
       host.created(this.renderer);

@@ -186,6 +186,8 @@ export interface SceneAdapterOptions {
     /** Told on every renderer state change (initialising, ready, lost, rebuilt, failed): a host showing it. */
     readonly onChange?: (info: RendererInfo) => void;
   };
+  /** The project's sprite sheets and their images (absent: sprites are not drawn). */
+  sprites?: import('./sprite-sheets').SpritesOption;
   /**
    * The game's visual effects (the manifest's `effects`). The
    * adapter plays `effect` components (play on start; their signals) and the
@@ -412,6 +414,8 @@ export interface SceneAdapterDiagnostics {
   gpu?: RendererMemoryCounts;
   /** The effect player — the executor (webgpu | cpu) and its caps, what plays; ABSENT without the `effects` option. */
   effects?: EffectsDiagnostics;
+  /** The sprites of the loaded scenes; ABSENT when the host has no sprite sheets. */
+  sprites?: import('./adapter-sprites').SpriteDrawDiagnostics;
   /**
    * The automatic instancing of the last frame (groups, objects drawn through them, objects drawn alone); ABSENT when off or before the first drawn frame.
    * `programs` — the node programs the batches are drawn with (every pass; groups of one material and vertex layout share one).

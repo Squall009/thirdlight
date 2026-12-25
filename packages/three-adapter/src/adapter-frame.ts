@@ -20,6 +20,7 @@ import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
 import { dedupedSceneDrawables } from './program-warmer';
 import type { AdapterEffects } from './adapter-effects';
 import type { AdapterParts } from './adapter-parts';
+import type { AdapterSprites, SpritesWritten } from './adapter-sprites';
 import { WaitingRequests } from './adapter-scenes';
 import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
@@ -43,6 +44,7 @@ const FS = Object.freeze({
   sync: P.span('scene sync', 'render'),
   effects: P.span('effects', 'effects'),
   animation: P.span('animation poses', 'characters'),
+  sprites: P.span('sprites', 'characters'),
   textures: P.span('texture streaming', 'props'),
   decals: P.span('decals', 'props'),
   level: P.span('level views', 'render'),
@@ -86,7 +88,7 @@ type FrameRuntime = {
   hiddenEntities?: () => ReadonlySet<string>;
   entityLooks?: () => ReadonlyMap<string, LookLike>;
   lightOverrides?: () => ReadonlyMap<string, LightValueOverride>;
-  writtenVisuals?: () => { readonly fogVolumes: ReadonlyMap<string, FogVolumeOverride>; readonly interactors: ReadonlyMap<string, InteractorOverride>; readonly parts?: PartWritesLike };
+  writtenVisuals?: () => SpritesWritten & { readonly fogVolumes: ReadonlyMap<string, FogVolumeOverride>; readonly interactors: ReadonlyMap<string, InteractorOverride>; readonly parts?: PartWritesLike };
   readCameraView?: (p: number[], r: number[]) => { fovY: number; near: number; far: number } | null;
   setCameraViewport?: (w: number, h: number) => boolean;
   takeDecalRequests?: () => DecalRequestLike[];
@@ -320,7 +322,7 @@ export class AdapterFrame {
   }
 
   /** The start's content is still on its way: the first present waits for it. */
-  private readonly startHeld = (): boolean => !this.p.models.startIn || this.p.level.clipped?.holdsStart() === true;
+  private readonly startHeld = (): boolean => !this.p.models.startIn || this.p.level.clipped?.holdsStart() === true || this.p.sprites?.holdsStart === true;
 
   /** One frame; `force`: drawn even while a precompile runs (a capture needs this frame's picture). */
   draw(force: boolean): FrameResult {
@@ -495,7 +497,6 @@ export class AdapterFrame {
     if (library !== null && library.animated()) library.tick(seconds);
     // The sky's clouds on the same clock, along the global wind (still air without materials).
     p.environment.renderer?.driftClouds(seconds, library?.globalWind() ?? STILL_AIR);
-    p.environment.renderer?.setAnimating(library !== null && library.animated());
   }
 
   /**
@@ -580,6 +581,11 @@ export class AdapterFrame {
     p.models.syncParts(written?.parts, (id) => p.entities.docs.get(id)?.components);
     p.environment.applyBlend();
     P.end(FS.lights);
+    // The sprites' pictures for this view (before the batches: another picture may be another group).
+    P.begin(FS.sprites);
+    p.sprites?.frame(renderer as unknown as Parameters<AdapterSprites['frame']>[0], { camera, frustum: this.poseFrustum, hidden: p.state.hiddenIds }, written);
+    p.environment.renderer?.setAnimating(p.materials.library?.animated() === true || p.sprites?.animating() === true);
+    P.end(FS.sprites);
     P.begin(FS.materials);
     this.materialsBeforeFrame();
     P.end(FS.materials);
@@ -757,6 +763,7 @@ export class AdapterFrame {
     }
     this.drawn = true;
     this.frames += 1;
+    p.sprites?.drawn();
     p.renderer.gpuErrors.frameDrawn(this.frames);
     p.probes.frameDrawn();
     p.gpuTiming.afterFrame(renderer);

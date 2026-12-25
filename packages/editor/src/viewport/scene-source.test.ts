@@ -34,7 +34,7 @@ function entity(id: string, over: Partial<ProjectedEntity> = {}): ProjectedEntit
 }
 
 function setup(entities: ProjectedEntity[]): { source: SceneSource; adapter: SceneAdapter } {
-  const source = new SceneSource({ assetKey: () => '', instanceChunkSize: () => undefined });
+  const source = new SceneSource({ assetKey: () => '', sheetKey: () => '', instanceChunkSize: () => undefined });
   source.setCamera(new THREE.PerspectiveCamera());
   source.sync(entities, null);
   const adapter = createSceneAdapter(null, { runtime: source, snapshot: { scene: { schemaVersion: 4, entities: [] }, scenes: [] } as never });
@@ -76,6 +76,23 @@ describe('SceneSource through the scene adapter', () => {
     adapter.sync!();
     expect(adapter.entityObject!('a')).not.toBe(node);
     expect(at(adapter, 'a')).toEqual([3, 0, 0]);
+  });
+
+  it('a sprite sheet that was read or edited makes its sprites again, and nothing else', () => {
+    const version = { hero: '' };
+    const source = new SceneSource({ assetKey: () => '', sheetKey: (id) => version[id as 'hero'], instanceChunkSize: () => undefined });
+    const transform = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+    const entities = [entity('a'), entity('s', { kind: 'entity', components: { transform, sprite: { sheet: 'hero' } } })];
+    const docs = (): readonly unknown[] => {
+      source.sync(entities, null);
+      return source.sceneSet().batches.flatMap((b) => b.entities);
+    };
+    const [box, sprite] = docs();
+    expect(docs()).toEqual([box, sprite]);
+    version.hero = '1';
+    const after = docs();
+    expect([after[0] === box, after[1] === sprite]).toEqual([true, false]);
+    expect(docs()[1]).toBe(after[1]);
   });
 
   it('a gizmo override draws the entity there until it is cleared', () => {

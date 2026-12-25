@@ -245,6 +245,8 @@ export interface PostPlan {
    * measurement's reading of what the target costs; a still camera's picture is the same). Absent: drawn.
    */
   motionTarget?: boolean;
+  /** With `taau`: the scene draws sprites (`TaauInputs.pictures`). */
+  pictures?: boolean;
   /**
    * The scene's background (a colour or an sRGB sky image) is shown as a
    * display colour, not tone mapped — what the WebGL renderer does when it
@@ -719,9 +721,9 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   let taau: TaauStage | null = null;
   if (temporal) {
     const room = rooms?.at() ?? null;
-    taau = buildTaau({ beauty: scaledBy(color, room), depth, motion: motionDrawn ? picture.getTextureNode(MOTION_TARGET) : noMotion(disposables), camera, size: drawnSize, room });
+    taau = buildTaau({ beauty: scaledBy(color, room), depth, motion: motionDrawn ? picture.getTextureNode(MOTION_TARGET) : noMotion(disposables), camera, pictures: plan.pictures === true, size: drawnSize, room });
     disposables.push(taau);
-    color = taau.output;
+    color = plan.pictures === true ? vec4(taau.output.rgb, 1) : taau.output;
     passes.push('taau');
   } else if (plan.aa === 'smaa') {
     const n: N = upscaling ? atScale(smaa(atRenderScale(color)), () => scale) : smaa(asTexture(color));

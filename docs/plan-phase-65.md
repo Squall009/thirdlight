@@ -100,17 +100,18 @@ A **content record in a file of its own** that names texture assets, like a dres
 
 - A sprite is one quad mesh that the automatic batches join as a third kind of member, built like the skinned one
   (§10, 2): its matrix stays in the instance columns, a row number rides beside it, and its own values (frame rectangle,
-  trim, tint, flash, palette row, mirror, cut-off) live in one storage buffer of sprite rows. Sheets share one program.
+  trim, tint, flash, palette row, mirror, cut-off) live in one texture of sprite rows. Sheets share one program.
   A frame change writes a row and compiles nothing; a sprite that stands still writes nothing.
 - The quad turns to the camera in the vertex stage, so a turning camera writes no row either.
 - **A sprite that moves or changes its frame leaves no old picture behind.** Its row holds where it was drawn last, so
   it reports its motion. Beside the motion, in a value of the motion target nothing uses today, it says how fresh its
   picture is: 1 on the frame it changed, 1/(n + 1) on the n-th frame after. The temporal upscale takes the new picture
   by the larger of that and its own share, so the pixel is a running mean of the new frames only. A view with a sprite
-  that changed in the last 40 frames does not count as still.
+  that changed in the last 40 frames does not count as still. The pixels beside a sprite that moves start over when it
+  has left them, for what they hold may be the sprite's.
 - Cut-out, depth-tested and depth-writing, so walls and other sprites sort by depth. Soft edges are out (§9).
-- Sampling is sharp when enlarged (even texels, edges smoothed within one screen pixel) and stable when made small,
-  never reading past the frame's rectangle.
+- Sampling is sharp when enlarged (even texels, edges smoothed within one pixel of the screen, also where fewer pixels
+  are drawn than shown) and stable when made small, never reading past the frame's rectangle.
 
 ### R5. Shadows and light
 
@@ -226,7 +227,7 @@ under `phase-65/`). Figures are flat boxes with a checked pattern.
 | Question | Answer |
 |---|---|
 | Standing | Low and medium: soft texel edges, 23 % of the pixels mixed at 7 pixels a texel. High and the sharp settings: 0 % |
-| Walking, motion reported | Low and medium: whole and as soft as when standing. High, sharp: even |
+| Walking, motion reported | Taken again in 65.3, below: the figures of this picture stood still, as a mover did in any scene without physics (D1950) |
 | Walking, no motion reported | Low and medium: texels bent and torn. This is what a row of the stored copies' table, and a moving member of an automatic batch, draws today |
 | Changing frame 8 times a second | Low and medium: the old colours stay at the texel edges for 6 to 8 drawn frames. High and sharp: gone in the first new frame |
 | Edges of the 3D world, sharp settings | Smooth without a post effect; stair steps on a thin post with a colour grade; SMAA over the whole picture smooths them and rounds the sprites' texel corners |
@@ -234,6 +235,16 @@ under `phase-65/`). Figures are flat boxes with a checked pattern.
 | Shadow, sun at 0°, 45°, 90° | Full, narrow, none: the shadow quad must turn to the light |
 | 1, 50, 200 figures of one pattern | The same 8 draws and one set of programs: the automatic batches join them |
 | Depth of field | A halo of the figure in focus in the blurred background round it; figures off the focus distance blur |
+
+**What 65.3 found** (2026-12-25, the same room and way, the figures now real sprites of one sheet):
+
+| Question | Answer |
+|---|---|
+| Standing | Low and medium: 24 % of the pixels mixed, one soft pixel at a texel's edge; high and sharp: 4 % |
+| Walking and changing 8 times a second, camera still and moving at half its speed | Every level: texels whole, the new picture there at once, none of the old one's colours in it. At low a thin line of the last place stayed on the ground's edge behind the figure and under its feet; gone since the upscale looks after what lies beside a sprite |
+| A camera moving past figures near and far | Whole at every level (65.0's picture of it had figures that stood still in front of it; it holds) |
+| 1, 50, 200 sprites | The same 8 draws, 32 programs and 23 textures at low (6, 21 and 18 at high) |
+| Before a camera's target | Only the part in front of the target thins out, as with any object |
 
 The first trial (2026-12-24, 3 pixels a texel) counted more, as smaller texels have more edge: 41–53 % mixed standing,
 56–66 % walking as an ordinary object, 46–64 % walking with no motion reported, 37 % on the display at 150 %.
@@ -333,7 +344,8 @@ Two fresh agents that had not seen the plan's preferences read the code; questio
 | 65.1 | done 2026-12-25: sheets as files, `setSpriteSheet`, `editSpriteSheet` (patches both ways, grid), `deleteSpriteSheet`; Problems; shipped when an object, a prefab or a script's address uses them; read through the project index |
 | 65.2 | done 2026-12-25: `sprite` component; playback in the steps, page and worker alike; `ctx.sprite`; looks scripts write; events; saves in mid-animation; Problems for a missing animation or frame; a sheet an object shows or a script names isn't deleted. Drawn from 65.3 on |
 | 65.7 | done 2026-12-25: states that play a sprite's animations, their graph, Create from a sheet, the animator and timeline tabs, the timeline's sprite track, Problems for the names they use, and project saves that keep every animator's state, a model's too |
-| 65a: 65.3–65.5, 65.15 | in work: 65.3 next |
+| 65.3 | done 2026-12-25: sprites drawn in Play, exports and the Scene view, together through the automatic batches from the first one on; whole texels and no old frame under the temporal upscale; sharper texel edges at low and medium; picking, outline and see-through. Built on the late-frames branch (pull request 7) |
+| 65a: 65.4, 65.5, 65.15 | in work: 65.4 next |
 | 65b: 65.6, 65.14, 65.13 | not started |
 
 **three.js (checked 2026-12-25).** 0.188.0 came out on 2026-12-21; the engine pins 0.187.0. Assessed against
@@ -370,3 +382,9 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
   fight. A skipped cutscene leaves a sprite exactly where watching it would have. Saves keep every animator from now on
   (states, crossfades, parameters, look-at); one made before leaves them as they are when it is loaded. The preview pane
   and the timeline's scrubbing play no sprites yet: that comes with 65.6's picture preview.
+- **2026-12-25, building 65.3**: the sprites' values are a texture of rows, not a storage buffer: the vertex stage finds
+  its row by a number, and WebGL 2, which the Scene view runs on where there is no WebGPU, reads nothing but textures by
+  a number there. A batch of sprites forms from one member, so one program draws every sprite however many there are. A
+  sprite keeps the picture it shows until the images of its next one are here. The upscale's four extra reads a pixel
+  are paid only by a game that ships a sheet. The figures of 65.0's walking pictures stood still, which hid the line a
+  walking sprite left; found and mended here (§6). In the Scene view a sprite has no icon, as a model has none.

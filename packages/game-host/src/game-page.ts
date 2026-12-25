@@ -127,7 +127,7 @@ import {
   type VerifiedAssetReader,
 } from './index';
 import { pageAudio } from './page-audio';
-import { mipPartsOf, modelBricksOf } from './asset-reader';
+import { mipPartsOf, modelBricksOf, type StartAssetSources } from './asset-reader';
 import { composeOverlay } from './overlay-capture';
 import { statsOverlayModeOf } from './stats-overlay';
 import { pageProfile } from './page-profile';
@@ -693,18 +693,37 @@ function materialTexturesOf(manifest: GamePageManifest): (materialId: string) =>
   };
 }
 
-/** The adapter's materials, environment, lighting and light options (textures from the verified bytes). */
-function materialsOptionOf(manifest: GamePageManifest, env: GamePageManifest['environment'], scenes: { start: string | null; look(sceneId: string): SceneLookLike | null } | null, loadTexture: NonNullable<SceneAdapterOptions['materials']>['loadTexture'], streamer: TextureStreamer, loadBytes: (assetId: string) => Promise<Uint8Array>, onProblem?: (code: string, message: string) => void): { materials?: SceneAdapterOptions['materials']; environment?: SceneAdapterOptions['environment']; lighting?: SceneAdapterOptions['lighting']; lights: NonNullable<SceneAdapterOptions['lights']> } {
+/** The build's files, and its records that name some (what a scene's own files are found with). */
+function assetSourcesOf(m: GamePageManifest): Omit<StartAssetSources, 'entities' | 'startSceneIds' | 'environment'> {
+  return {
+    assets: m.assets,
+    ...(m.materials !== undefined ? { materials: m.materials } : {}),
+    ...(m.materialFunctions !== undefined ? { materialFunctions: m.materialFunctions } : {}),
+    ...(m.effects !== undefined ? { effects: m.effects } : {}),
+    ...(m.spriteSheets !== undefined ? { spriteSheets: m.spriteSheets } : {}),
+    ...(m.lighting !== undefined ? { lighting: m.lighting } : {}),
+  };
+}
+
+/** The project's sprite sheets and their images (none: the build ships no sheet). */
+function spritesOptionOf(manifest: GamePageManifest, loadTexture: NonNullable<SceneAdapterOptions['sprites']>['loadTexture'], onProblem?: (code: string, message: string) => void): Pick<SceneAdapterOptions, 'sprites'> {
+  if (manifest.spriteSheets === undefined || manifest.spriteSheets.length === 0) return {};
+  const byId = new Map(manifest.spriteSheets.map((s) => [s.sheetId, s]));
+  return { sprites: { sheet: (id) => byId.get(id), loadTexture, ...(onProblem !== undefined ? { onProblem } : {}) } };
+}
+
+/** The adapter's materials, sprites, environment, lighting and light options (textures from the verified bytes). */
+function materialsOptionOf(manifest: GamePageManifest, env: GamePageManifest['environment'], scenes: { start: string | null; look(sceneId: string): SceneLookLike | null } | null, loadTexture: NonNullable<SceneAdapterOptions['materials']>['loadTexture'], streamer: TextureStreamer, loadBytes: (assetId: string) => Promise<Uint8Array>, onProblem?: (code: string, message: string) => void): Pick<SceneAdapterOptions, 'materials' | 'sprites' | 'environment' | 'lighting' | 'lights'> {
   // A sky, a cookie or a lightmap is not a mesh's surface whose size on screen says what it needs: a streamed texture they draw is kept at full size.
   const loadWhole: typeof loadTexture = (assetId) =>
     loadTexture(assetId).then((t) => {
       if (t !== null) streamer.pin(t);
       return t;
     });
-  const lights = { loadTexture: loadWhole };
-  if (manifest.materials === undefined && env === undefined && manifest.lighting === undefined && scenes === null) return { lights };
+  const plain = { lights: { loadTexture: loadWhole }, ...spritesOptionOf(manifest, loadTexture, onProblem) };
+  if (manifest.materials === undefined && env === undefined && manifest.lighting === undefined && scenes === null) return plain;
   return {
-    lights,
+    ...plain,
     // The scenes' looks: the active scene's is drawn (the adapter draws nothing until there is a look, presets or a blend).
     ...(scenes !== null
       ? { environment: { value: manifest.environment ?? {}, loadTexture: loadWhole, scenes: scenes as NonNullable<NonNullable<SceneAdapterOptions['environment']>['scenes']> } }
@@ -1286,14 +1305,10 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     // game composes (the adapter never receives unverified bytes); the others when they are asked for.
     try {
       const startRows = startSceneAssets({
-        assets: manifest.assets,
+        ...assetSourcesOf(manifest),
         entities: snapshot.scene.entities,
         ...(manifest.scenes !== undefined ? { startSceneIds: manifest.scenes.filter((r) => r.start).map((r) => r.sceneId) } : {}),
-        ...(manifest.materials !== undefined ? { materials: manifest.materials } : {}),
-        ...(manifest.materialFunctions !== undefined ? { materialFunctions: manifest.materialFunctions } : {}),
-        ...(manifest.effects !== undefined ? { effects: manifest.effects } : {}),
         ...(environment !== undefined ? { environment } : {}),
-        ...(manifest.lighting !== undefined ? { lighting: manifest.lighting } : {}),
       });
       timings?.begin('assets');
       // Held until the start scenes' models, textures and sounds took what they need (below).
@@ -1490,13 +1505,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
         reader: assetReader,
         catalog: content.catalog,
         resources,
-        sources: {
-          assets: manifest.assets,
-          ...(manifest.materials !== undefined ? { materials: manifest.materials } : {}),
-          ...(manifest.materialFunctions !== undefined ? { materialFunctions: manifest.materialFunctions } : {}),
-          ...(manifest.effects !== undefined ? { effects: manifest.effects } : {}),
-          ...(manifest.lighting !== undefined ? { lighting: manifest.lighting } : {}),
-        },
+        sources: assetSourcesOf(manifest),
       }),
     );
     // A project save slot's picture (a data URL) for the page — a game's load screen, tests.

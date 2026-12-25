@@ -30,7 +30,7 @@ export function evaluate(node: N, round: (v: number) => number, memo = new Map<u
     case 'OperatorNode': {
       const a = e('aNode');
       const b = e('bNode');
-      const ops: Record<string, () => number | boolean> = { '+': () => r(a + b), '-': () => r(a - b), '*': () => r(a * b), '/': () => r(a / b), '>': () => a > b, '<': () => a < b, '==': () => a === b };
+      const ops: Record<string, () => number | boolean> = { '+': () => r(a + b), '-': () => r(a - b), '*': () => r(a * b), '/': () => r(a / b), '>': () => a > b, '<': () => a < b, '==': () => a === b, '>=': () => a >= b, '<=': () => a <= b, '||': () => Boolean(a) || Boolean(b) };
       if (ops[node.op] === undefined) throw new Error(`operator ${node.op}`);
       out = ops[node.op]!();
       break;
@@ -38,7 +38,7 @@ export function evaluate(node: N, round: (v: number) => number, memo = new Map<u
     case 'MathNode': {
       const a = e('aNode');
       const b = node.bNode != null ? e('bNode') : 0;
-      const m: Record<string, () => number> = { negate: () => -a, sin: () => Math.sin(a), cos: () => Math.cos(a), sqrt: () => Math.sqrt(a), floor: () => Math.floor(a), min: () => Math.min(a, b), max: () => Math.max(a, b), pow: () => Math.pow(a, b) };
+      const m: Record<string, () => number> = { negate: () => -a, sin: () => Math.sin(a), cos: () => Math.cos(a), sqrt: () => Math.sqrt(a), floor: () => Math.floor(a), min: () => Math.min(a, b), max: () => Math.max(a, b), pow: () => Math.pow(a, b), abs: () => Math.abs(a), ceil: () => Math.ceil(a), clamp: () => Math.min(Math.max(a, b), e('cNode')) };
       if (m[node.method] === undefined) throw new Error(`math ${node.method}`);
       out = r(m[node.method]!());
       break;

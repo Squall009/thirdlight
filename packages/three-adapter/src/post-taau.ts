@@ -17,6 +17,13 @@
  * left to the neighbourhood clip, as Unreal's TAA does (Karis 2014): a
  * surface just uncovered takes its own colours within a frame or two.
  *
+ * Pictures that change where they stand and are full of edges (sprites) leave
+ * more behind than that clip takes away: a line of the old picture at their
+ * border, and a trail wherever what they uncover has an edge too. In a game
+ * that has them ({@link TaauInputs.pictures}) a pixel beside one is as new as
+ * the picture, and one it has left starts over, told by what the history's
+ * alpha carries from the last frame.
+ *
  * It resolves the display picture (after tone mapping and grading), where
  * the upscale stood before: every pass up to it keeps running at the scale,
  * and the clip works on the colours the player sees, which keeps bright
@@ -39,7 +46,7 @@ import * as TSLTyped from 'three/tsl';
 import TAAUNode from 'three/examples/jsm/tsl/display/TAAUNode.js';
 
 import type { N } from './effects-tsl';
-import { motionFrameSeconds, setMotionCamera } from './motion-vectors';
+import { isPicture, motionFrameSeconds, pictureFreshness, pictureMoves, setMotionCamera, shownPixel } from './motion-vectors';
 import { drawIntoOwnTarget } from './own-target-draw';
 import { drawInPart, type TargetRoom } from './picture-part';
 import type { ScaledTexture } from './post-upscale';
@@ -84,6 +91,8 @@ export interface TaauInputs {
   readonly depth: N;
   readonly motion: N;
   readonly camera: THREE.Camera;
+  /** The scene draws pictures that change where they stand (`OWN_FRESHNESS_KEY`): what lies beside them is looked after (four motion reads a pixel more). */
+  readonly pictures?: boolean;
   /** The picture's size in pixels in the frame about to be drawn (the jitter is a share of its pixels). */
   size(): Readonly<TargetRoom>;
   /** What the textures of the picture's size are made for (null: its own, made again when it changes). */
@@ -91,7 +100,7 @@ export interface TaauInputs {
 }
 
 export interface TaauStage {
-  /** The picture at the screen's resolution. */
+  /** The picture at the screen's resolution (its alpha is the stage's own with `pictures`). */
   readonly output: N;
   /** Whether the last frame held its picture (diagnostics). */
   holding(): boolean;
@@ -172,6 +181,22 @@ const blendFrames = (current: N, history: N, weight: N): N => {
   return current.mul(wc).add(history.mul(wh)).div(max(wc.add(wh), 1e-5));
 };
 
+/**
+ * The share of this frame in a pixel: all of it where the pixel was off the last frame's screen, else the more the
+ * faster it moved (`moved`: 0-1), and no less than what the surface itself says is new (`fresh`: motion-vectors.ts).
+ */
+export const currentShare = (onScreen: N, moved: N, fresh: N): N => select(onScreen, clamp(max(moved.add(TAAU_CURRENT_WEIGHT), fresh), 0, 1), float(1));
+
+/**
+ * The least share of this frame in a pixel by what the last frame left it (`carried`): all of it where a moving picture
+ * stood beside it a frame ago and none does now, for what is held there may be that picture's, then the mean of the
+ * frames since. A picture (`picture`), and what lies beside one that still moves (`moves`), keep what they hold.
+ */
+export const shareLeft = (carried: N, picture: N, moves: N): N => select(picture.or(moves), float(0), carried);
+
+/** What the pixel leaves the next frame, whose share by the last one was `left`. */
+export const shareToLeave = (left: N, moves: N): N => select(moves, float(1), select(left.greaterThan(TAAU_CURRENT_WEIGHT), left.div(left.add(1)), float(0)));
+
 /** Three's TAAU node with this module's resolve and the still view's hold. */
 class TemporalUpscaleNode extends Base {
   /** The camera has stood still long enough (the jitter stopped). */
@@ -223,6 +248,8 @@ class TemporalUpscaleNode extends Base {
     setMotionCamera(cam.projectionMatrix, cam.matrixWorldInverse);
     this.still = moved ? 0 : this.still + 1;
     this.holding = this.holdAllowed && this.still >= TAAU_HOLD_FRAMES;
+    // Set for this frame's passes (the history has the screen's size once a frame was drawn).
+    shownPixel.value = Math.min(1, w / Math.max(1, this._historyRenderTarget.width));
     jitterKeepingAspect(cam, () => super.setViewOffset(w, h));
   }
 
@@ -230,6 +257,7 @@ class TemporalUpscaleNode extends Base {
     if (inRehearsal()) return;
     // Three's clear (the motion vectors are this engine's: `motion-vectors.ts`), but holding the jitter stays where it is.
     (this.camera as THREE.PerspectiveCamera).clearViewOffset();
+    shownPixel.value = 1;
     if (!this.holding) this._jitterIndex = (this._jitterIndex + 1) % JITTER_PHASES;
   }
 
@@ -361,6 +389,7 @@ class TemporalUpscaleNode extends Base {
     const motion = this.velocityNode;
     const history: N = texture(this._historyRenderTarget.textures[0]!);
     const jitter = this._jitterOffset;
+    const pictures = this.inputs.pictures === true;
     const taps: (readonly [number, number])[] = [];
     for (let y = -1; y <= 1; y += 1) for (let x = -1; x <= 1; x += 1) taps.push([x, y]);
     return Fn(() => {
@@ -381,7 +410,10 @@ class TemporalUpscaleNode extends Base {
         nearest.assign(select(nearer, t, nearest));
         nearestDepth.assign(select(nearer, d, nearestDepth));
       }
-      const was = at.sub(motion.load(nearest).xy.mul(vec2(0.5, -0.5))).toVar();
+      const moving = motion.load(nearest).toVar();
+      const mark = moving.z.toVar();
+      if (pictures) for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) mark.assign(max(mark, motion.load(tapAt(x, y)).z));
+      const was = at.sub(moving.xy.mul(vec2(0.5, -0.5))).toVar();
       // The new frame here: the taps weighed by a Gaussian fit of Blackman-Harris at their jittered places, and their
       // colours' mean and spread for the clip (rgb: the picture's alpha is the nearest sample's).
       const sum = vec3(0).toVar();
@@ -403,10 +435,13 @@ class TemporalUpscaleNode extends Base {
       const moved = clamp(at.sub(was).mul(size).length().div(MAX_MOTION_PX), 0, 1).toVar();
       const gamma = mix(float(0.5), float(1), float(1).sub(moved).pow2());
       const spread = max(m2.div(taps.length).sub(mean.mul(mean)), vec3(0)).sqrt().mul(gamma).toVar();
-      const kept = clipToBox(mean.sub(spread), mean.add(spread), history.sample(was).rgb);
+      const held = history.sample(was).toVar();
+      const kept = clipToBox(mean.sub(spread), mean.add(spread), held.rgb);
       const onScreen = was.x.greaterThanEqual(0).and(was.y.greaterThanEqual(0)).and(was.x.lessThanEqual(1)).and(was.y.lessThanEqual(1));
-      const weight = select(onScreen, clamp(moved.add(TAAU_CURRENT_WEIGHT), 0, 1), float(1));
-      return vec4(blendFrames(current, kept, weight), beauty.load(tapAt(0, 0)).a);
+      if (!pictures) return vec4(blendFrames(current, kept, currentShare(onScreen, moved, float(0))), beauty.load(tapAt(0, 0)).a);
+      const moves = pictureMoves(mark).toVar();
+      const left = shareLeft(held.a, isPicture(moving.z), moves).toVar();
+      return vec4(blendFrames(current, kept, currentShare(onScreen, moved, max(pictureFreshness(mark), left))), shareToLeave(left, moves));
     })();
   }
 

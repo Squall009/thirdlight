@@ -49,6 +49,8 @@ const RIG: readonly Doc[] = Object.freeze([
 export interface SceneSourceFacts {
   /** What decides how an asset's objects are drawn (its version, vertex colours, default materials): a change realizes them again. */
   assetKey(assetId: string): string;
+  /** The same for a sprite sheet's sprites (its record and its images' versions). */
+  sheetKey(sheetId: string): string;
   /** The project's instance-set chunk size (m), applied to sets without their own. */
   instanceChunkSize(): number | undefined;
 }
@@ -260,6 +262,8 @@ export class SceneSource implements SceneRuntime {
     const comps: Record<string, unknown> = rest;
     if (this.rig) delete comps['light'];
     const assets = [e.assetId, e.instances?.assetId].filter((a): a is string => a !== undefined).map((a) => [a, this.facts.assetKey(a)]);
+    const sheet = (comps['sprite'] as { sheet: string } | undefined)?.sheet;
+    if (sheet !== undefined) assets.push([sheet, this.facts.sheetKey(sheet)]);
     return JSON.stringify([e.parentId, e.tags, this.statics.has(e.id), comps, assets, e.instances !== undefined && e.instances.chunkSize === undefined ? (this.facts.instanceChunkSize() ?? null) : null]);
   }
 

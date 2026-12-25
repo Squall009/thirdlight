@@ -239,6 +239,7 @@ export class Viewport {
     this.rendererInfoNow = { requested: this.rendererChoice.preference, source: this.rendererChoice.source, backend: null, api: null, state: 'initialising', reason: 'choosing a backend', recoveries: 0 };
     this.source = new SceneSource({
       assetKey: (assetId) => this.assets.assetKey(assetId),
+      sheetKey: (sheetId) => this.assets.sheetKey(sheetId),
       instanceChunkSize: () => this.instanceChunk,
     });
     this.source.setCamera(this.camera);
@@ -459,6 +460,7 @@ export class Viewport {
       materials: { library: assets.materialLibrary, defs: [], wind: null, loadTexture: assets.loadTexture },
       environment: { value: {}, loadTexture: assets.loadTexture },
       lights: { loadTexture: assets.loadTexture },
+      sprites: assets.sprites,
       lighting: { bakes: {}, loadTexture: assets.loadTexture, loadBytes: assets.loadBytes },
     });
     adapter.threeScene?.().add(this.overlay);

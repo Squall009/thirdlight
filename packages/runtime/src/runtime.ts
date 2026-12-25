@@ -1225,10 +1225,10 @@ export class RuntimeInstance implements Runtime {
       return true;
     }
     // Signals, events and messages turn over every step (a step with physics turns them over in beforeStep below);
-    // a plain step without a physics world runs the generic primitives (patrols walk; no world for their probes).
+    // a plain step without a physics world runs the movers and the generic primitives (patrols walk; no world for their probes).
     const held = this.modes.physicsHeld;
     if (this.sim.physics3d === undefined || held) this.blocks?.turnover(stepOrdinal);
-    if (this.sim.physics3d === undefined && !held) this.blocks?.stepPrimitivesOnly();
+    if (this.sim.physics3d === undefined && !held) this.blocks?.stepWithoutPhysics();
     // A respawn places the character (a plain step has no intent phase).
     try {
       this.chars.placement.respawn3DNow();

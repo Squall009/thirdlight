@@ -1,15 +1,16 @@
 /**
  * The adapter's realized entities: what each loaded entity's components make
- * (a box, a light, a spline, a fog volume, decals, an effect) and what a host hangs on it,
+ * (a box, a sprite, a light, a spline, a fog volume, decals, an effect) and what a host hangs on it,
  * realized from its document and released when its scene unloads.
  *
  * Kept apart from the adapter so the component table grows in one place.
  */
 import * as THREE from 'three';
-import type { PartSlot, SplineComponent } from '@thirdlight/project-model';
+import type { PartSlot, SplineComponent, SpriteComponent } from '@thirdlight/project-model';
 
 import type { AdapterEffects } from './adapter-effects';
 import type { AdapterMaterials } from './adapter-materials';
+import type { AdapterSprites } from './adapter-sprites';
 import type { SceneAdapterOptions } from './adapter-types';
 import { BATCH_KEY } from './batching';
 import type { ClippedDecals } from './clipped-decals';
@@ -54,6 +55,8 @@ export interface AdapterEntitiesDeps {
   /** A `voxelWorld` object's decal layers go to its world's draws. */
   readonly voxelDecals: VoxelWorldDecals;
   readonly effects: AdapterEffects;
+  /** Null: the host has no sprite sheets. */
+  readonly sprites: AdapterSprites | null;
   readonly materials: AdapterMaterials;
   lightmaps(): LightmapSet | null;
   realization(): ModelsRealization | null;
@@ -198,11 +201,12 @@ export class AdapterEntities {
     }
   }
 
-  /** The level views an entity's components feed: a spline. */
+  /** The views an entity's components feed: a sprite, a spline, ground cover. */
   private realizeViews(e: EntityDoc): void {
     const { splines } = this.deps;
     const t = e.components.transform;
-    const c = e.components as { spline?: SplineComponent; materials?: Record<string, string>; model?: CoverModelLike };
+    const c = e.components as { spline?: SplineComponent; materials?: Record<string, string>; model?: CoverModelLike; sprite?: SpriteComponent };
+    if (c.sprite !== undefined) this.deps.sprites?.realize(e.id, c.sprite, e.components);
     if (c.spline !== undefined) splines.set(e.id, c.spline, t.position, this.deps.vertexPaint ? pathPaintOf(e.components) : undefined);
     // A model's ground cover (its faces read once it has loaded and stands still).
     if (c.model?.scatter !== undefined) this.deps.cover?.setModel(e.id, c.model);
@@ -255,6 +259,7 @@ export class AdapterEntities {
     materials.swaps?.removed(id);
     // Its drawables leave the scene first (the node's tree is all its own: children have nodes of their own).
     graph.removeEntity(id);
+    this.deps.sprites?.release(id);
     // Its render objects (a material that outlives it — a project material, a shared box
     // material — would keep them) and a light's shadow map.
     if (obj !== undefined) disposeObjectTree(obj);

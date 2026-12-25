@@ -249,6 +249,8 @@ export interface EnvironmentRendererOptions {
    * effects: its depth is the pyramid's source.
    */
   scenePasses?: () => ScenePasses | null;
+  /** The game has sprites: the temporal upscale looks after what lies beside them. */
+  pictures?: boolean;
   /** The view under a fluid's surface (null: no view draws liquid): drawn through the post stack while some view does. */
   underwater?: (expected?: boolean) => UnderwaterStage | null;
   /** Fog's march (null: no view's density window holds gas): drawn through the post stack while some view's does. */

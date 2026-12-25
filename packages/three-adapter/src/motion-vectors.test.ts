@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { applyBlend } from './effects-draw';
 import { installDecalDraw } from './mesh-decals';
-import { blendsOver, installMotionVectors, keepValueOf, MOTION_TARGET } from './motion-vectors';
+import { blendsOver, installMotionVectors, keepValueOf, lastCameraRight, lastCameraUp, MOTION_TARGET, setMotionCamera } from './motion-vectors';
 
 type Factor = string;
 type Blend = { color: { srcFactor: Factor; dstFactor: Factor; operation: string }; alpha: { srcFactor: Factor; dstFactor: Factor; operation: string } };
@@ -86,6 +86,26 @@ function blendedMaterials(): [string, THREE.Material][] {
   }
   return out;
 }
+
+describe('the last frame of the camera', () => {
+  it('keeps how the camera stood: where its right and its up went', () => {
+    const at = (yaw: number, pitch: number): THREE.PerspectiveCamera => {
+      const c = new THREE.PerspectiveCamera();
+      c.position.set(3, 2, 1);
+      c.rotation.set(pitch, yaw, 0, 'YXZ');
+      c.updateMatrixWorld();
+      return c;
+    };
+    const show = (c: THREE.PerspectiveCamera): void => setMotionCamera(c.projectionMatrix, c.matrixWorldInverse);
+    const kept = (): number[][] => [lastCameraRight, lastCameraUp].map((n) => (n.value as THREE.Vector3).toArray().map((v) => Math.round(v * 1e6) / 1e6 + 0));
+    const [a, b] = [at(Math.PI / 2, 0), at(0, -Math.PI / 6)];
+    show(a);
+    show(b);
+    expect(kept()).toEqual([[0, 0, -1], [0, 1, 0]]);
+    show(b);
+    expect(kept()).toEqual([[1, 0, 0], [0, 0.866025, -0.5]]);
+  });
+});
 
 describe('motion vectors under blended draws', () => {
   it('a blended draw leaves the motion behind it as it was', () => {

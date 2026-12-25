@@ -27,6 +27,10 @@
  * its last world matrix, and both clip positions are worked out per vertex
  * from the vertex stage's final places.
  *
+ * Beside its motion a draw may say that it is a picture and how new it is
+ * ({@link OWN_FRESHNESS_KEY}): a surface that changed what it shows where it
+ * stands has no motion that tells of it.
+ *
  * A blended draw (glass, particles, decals) writes no motion of its own: it
  * outputs the one value its blend leaves the target unchanged with, so the
  * surface behind it keeps its motion (Unreal's default for translucency). A
@@ -39,7 +43,7 @@ import * as TSLTyped from 'three/tsl';
 import type { N } from './effects-tsl';
 
 const TSL: N = TSLTyped;
-const { modelWorldMatrix, positionLocal, positionPrevious, renderGroup, subBuild, uniform, varying, vec4 } = TSL;
+const { abs, max, modelWorldMatrix, positionLocal, positionPrevious, renderGroup, select, subBuild, uniform, varying, vec4 } = TSL;
 
 /**
  * `material.userData[OWN_PREVIOUS_POSITION_KEY] = true`: the material's
@@ -54,18 +58,44 @@ export const MOTION_TARGET = 'velocity';
 /** Seconds between the last two frames drawn with motion vectors (one write a frame): what a moving particle's last place is worked out with. */
 export const motionFrameSeconds: N = uniform(1 / 60).setGroup(renderGroup);
 
+/**
+ * How much of a drawn pixel one of the screen is (across): under 1 while the temporal upscale puts the picture together
+ * from several frames of fewer pixels, 1 without it. A surface that filters its own picture is no softer than this.
+ */
+export const shownPixel: N = uniform(1).setGroup(renderGroup);
+
 /** The camera's view-projection this frame and the last (unjittered; set once a frame by {@link setMotionCamera}). */
 const viewProjection: N = uniform(new THREE.Matrix4()).setGroup(renderGroup);
 const lastViewProjection: N = uniform(new THREE.Matrix4()).setGroup(renderGroup);
+/** The last frame's camera's right and up in the world: how a picture that turns to the view stood then. */
+export const lastCameraRight: N = uniform(new THREE.Vector3(1, 0, 0)).setGroup(renderGroup);
+export const lastCameraUp: N = uniform(new THREE.Vector3(0, 1, 0)).setGroup(renderGroup);
+const cameraAxes = { right: new THREE.Vector3(), up: new THREE.Vector3() };
 let cameraSeen = false;
 
 /** Before a frame drawn with motion vectors: the camera's unjittered projection and view (the last frame's kept). */
 export function setMotionCamera(projection: THREE.Matrix4, viewInverse: THREE.Matrix4): void {
   const now = viewProjection.value as THREE.Matrix4;
-  (lastViewProjection.value as THREE.Matrix4).copy(cameraSeen ? now : now.multiplyMatrices(projection, viewInverse));
-  now.multiplyMatrices(projection, viewInverse);
+  const { right, up } = cameraAxes;
+  const roll = (): void => {
+    now.multiplyMatrices(projection, viewInverse);
+    // A view matrix is a camera's turned back: its rows are the camera's axes.
+    const e = viewInverse.elements;
+    right.set(e[0]!, e[4]!, e[8]!);
+    up.set(e[1]!, e[5]!, e[9]!);
+  };
+  if (!cameraSeen) roll();
+  (lastViewProjection.value as THREE.Matrix4).copy(now);
+  (lastCameraRight.value as THREE.Vector3).copy(right);
+  (lastCameraUp.value as THREE.Vector3).copy(up);
+  roll();
   cameraSeen = true;
 }
+
+/** Where a world place is on this frame's screen and on the last frame's (clip space), and the motion between the two (NDC). */
+export const clipNow = (world: N): N => viewProjection.mul(vec4(world, 1));
+export const clipLast = (world: N): N => lastViewProjection.mul(vec4(world, 1));
+export const clipMotion = (now: N, was: N): N => now.xy.div(now.w).sub(was.xy.div(was.w));
 
 /** Each drawn object's world matrix as it was drawn on the last frame. */
 const lastWorld = new WeakMap<THREE.Object3D, THREE.Matrix4>();
@@ -101,7 +131,7 @@ class ObjectMotionNode extends (THREE.Node as unknown as new (type: string) => {
   setup(): N {
     const now = varying(viewProjection.mul(modelWorldMatrix.mul(vec4(positionLocal, 1))));
     const was = varying(lastViewProjection.mul(this.lastModel.mul(vec4(positionPrevious, 1))));
-    return now.xy.div(now.w).sub(was.xy.div(was.w));
+    return clipMotion(now, was);
   }
 }
 
@@ -122,10 +152,28 @@ export const OWN_MOTION_KEY = '__tlOwnMotion';
 
 /** A point's motion on screen (NDC, this frame's place minus the last's) from its world place now and as it was on the last frame (fragment or vertex stage). */
 export function worldMotion(now: N, was: N): N {
-  const a = viewProjection.mul(vec4(now, 1));
-  const b = lastViewProjection.mul(vec4(was, 1));
-  return a.xy.div(a.w).sub(b.xy.div(b.w));
+  return clipMotion(clipNow(now), clipLast(was));
 }
+
+/**
+ * `material.userData[OWN_FRESHNESS_KEY] = node`: the surface is a picture that changes what it shows without moving (a
+ * sprite), and how new it is: the least share of it the temporal upscale takes from this frame. 1 forgets all it held
+ * there; 1, 1/2, 1/3 … over the frames after a change is the mean of the frames since. 0: as old as any other surface.
+ */
+export const OWN_FRESHNESS_KEY = '__tlOwnFreshness';
+
+/** What the target's third channel holds more of for a picture, whatever its age, and for one that moves over the screen. */
+const PICTURE = 1 / 1024;
+const PICTURE_MOVES = 2;
+/** Motion (NDC) up to which a picture stands: a hundredth of a pixel on a large screen. */
+const STANDS = 5e-6;
+
+/** The third channel for a picture `fresh` new that moved by `x`, `y` (NDC). */
+export const pictureMark = (fresh: N, x: N, y: N): N => fresh.add(PICTURE).add(select(max(abs(x), abs(y)).greaterThan(STANDS), PICTURE_MOVES, 0));
+/** What a mark says: a picture is drawn there; it moves; how new it is. */
+export const isPicture = (mark: N): N => mark.greaterThan(PICTURE / 2);
+export const pictureMoves = (mark: N): N => mark.greaterThan(PICTURE_MOVES - 0.5);
+export const pictureFreshness = (mark: N): N => mark.sub(select(pictureMoves(mark), PICTURE_MOVES, PICTURE));
 
 /** Whether a build draws into a target holding motion vectors (three's own test: its MRT has `velocity`). */
 export function needsPreviousPlace(builder: unknown): boolean {
@@ -147,7 +195,7 @@ export function keepValueOf(m: Pick<THREE.Material, 'blending' | 'blendDst'>): 0
   return m.blending === THREE.CustomBlending && m.blendDst === THREE.SrcColorFactor ? 1 : 0;
 }
 
-/** The motion target's value for the material being built: its motion (NDC, this frame minus last; alpha 1), or the value its blend keeps the target with. */
+/** The motion target's value for the material being built: its motion (NDC, this frame minus last) and its mark as a picture (alpha 1), or the value its blend keeps the target with. */
 class MotionVectorNode extends (THREE.Node as unknown as new (type?: string) => { [k: string]: unknown }) {
   static get type(): string {
     return 'MotionVectorNode';
@@ -160,8 +208,9 @@ class MotionVectorNode extends (THREE.Node as unknown as new (type?: string) => 
   setup(builder: N): N {
     const m = builder.material as THREE.Material | null;
     if (m !== null && blendsOver(m)) return vec4(keepValueOf(m));
-    const own = m?.userData[OWN_MOTION_KEY] as N | undefined;
-    return vec4(own ?? objectMotion, 0, 1);
+    const moved = (m?.userData[OWN_MOTION_KEY] as N | undefined) ?? objectMotion;
+    const fresh = m?.userData[OWN_FRESHNESS_KEY] as N | undefined;
+    return vec4(moved, fresh === undefined ? 0 : pictureMark(fresh, moved.x, moved.y), 1);
   }
 }
 

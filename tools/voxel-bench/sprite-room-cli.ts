@@ -9,9 +9,10 @@
  * and the draws, programs and textures a scene takes. It answers **nothing about speed**: every picture is marked as
  * software rendering, and its colours stand for no product look.
  *
- *   --only LIST   shots by name (default: all; `--list` prints them)
- *   --out DIR     where the pictures and report.json go (default ~/.cache/thirdlight-voxel-bench/sprite-room/<time>)
- *   --keep        keeps every frame's picture beside the sheets
+ *   --only LIST       shots by name (default: all; `--list` prints them)
+ *   --variants LIST   how they are drawn, by name (default: every way a shot has)
+ *   --out DIR         where the pictures and report.json go (default ~/.cache/thirdlight-voxel-bench/sprite-room/<time>)
+ *   --keep            keeps every frame's picture beside the sheets
  *
  * Needs the built backend and export engine (`npm run build`). Not part of `npm test`.
  */
@@ -35,7 +36,9 @@ const arg = (name: string, fallback: string): string => {
   const i = argv.indexOf(`--${name}`);
   return i >= 0 && i + 1 < argv.length ? argv[i + 1]! : fallback;
 };
-const ONLY = arg('only', '').split(',').filter((x) => x !== '');
+const list = (name: string): string[] => arg(name, '').split(',').filter((x) => x !== '');
+const ONLY = list('only');
+const VARIANTS = list('variants');
 const KEEP = argv.includes('--keep');
 const OUT = resolve(arg('out', benchDir('sprite-room', new Date().toISOString().slice(0, 16).replace(/[:T]/g, ''))));
 /** The picture's size, unless a variant says otherwise. */
@@ -99,6 +102,7 @@ async function shoot(browser: Browser, shot: SpriteShot): Promise<{ rows: Row[];
     await makeRoom(run);
     await shot.build(run);
     for (const v of shot.variants) {
+      if (VARIANTS.length > 0 && !VARIANTS.includes(v.name)) continue;
       await run('setEnvironment', { sceneId: 'scene-main', environment: { sky: { mode: 'procedural', environmentIntensity: 0.1 }, post: v.post ?? {} } });
       if (v.settings !== undefined) await run('setSettings', { settings: v.settings });
       if (v.change !== undefined) await v.change(run);

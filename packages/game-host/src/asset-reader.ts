@@ -310,6 +310,7 @@ export interface StartAssetSources {
   readonly materials?: readonly unknown[];
   readonly materialFunctions?: readonly unknown[];
   readonly effects?: readonly unknown[];
+  readonly spriteSheets?: readonly unknown[];
   readonly environment?: unknown;
   readonly lighting?: Readonly<Record<string, unknown>>;
 }
@@ -317,8 +318,8 @@ export interface StartAssetSources {
 /**
  * The assets the start scenes need before the first frame —
  * every declared asset id their objects name, directly or through the
- * materials (a model's own material map too), material functions and effects
- * they use; the environment's (sky, presets); and the start scenes' bakes.
+ * materials (a model's own material map too), material functions, effects and
+ * sprite sheets they use; the environment's (sky, presets); and the start scenes' bakes.
  * Sounds are left to the host, which reads them when it plays them. A name
  * this misses is not an error: that asset is read when it is asked for.
  */
@@ -328,21 +329,15 @@ export function startSceneAssets(src: StartAssetSources): DeclaredAssetRow[] {
     const id = (v as Record<string, unknown> | null)?.[key];
     return typeof id === 'string' ? id : undefined;
   };
-  const materials = new Map<string, unknown>();
-  for (const m of src.materials ?? []) {
-    const id = idOf(m, 'materialId');
-    if (id !== undefined) materials.set(id, m);
-  }
-  const functions = new Map<string, unknown>();
-  for (const f of src.materialFunctions ?? []) {
-    const id = idOf(f, 'graphId');
-    if (id !== undefined) functions.set(id, f);
-  }
-  const effects = new Map<string, unknown>();
-  for (const f of src.effects ?? []) {
-    const id = idOf(f, 'effectId');
-    if (id !== undefined) effects.set(id, f);
-  }
+  const tableOf = (records: readonly unknown[] | undefined, key: string): Map<string, unknown> => {
+    const table = new Map<string, unknown>();
+    for (const r of records ?? []) {
+      const id = idOf(r, key);
+      if (id !== undefined) table.set(id, r);
+    }
+    return table;
+  };
+  const tables = [tableOf(src.materials, 'materialId'), tableOf(src.materialFunctions, 'graphId'), tableOf(src.effects, 'effectId'), tableOf(src.spriteSheets, 'sheetId')];
   const found = new Set<string>();
   const queued = new Set<unknown>();
   const queue: unknown[] = [];
@@ -350,7 +345,7 @@ export function startSceneAssets(src: StartAssetSources): DeclaredAssetRow[] {
     if (depth > 64) return;
     if (typeof value === 'string') {
       if (assetIds.has(value)) found.add(value);
-      for (const table of [materials, functions, effects]) {
+      for (const table of tables) {
         const def = table.get(value);
         if (def !== undefined && !queued.has(def)) {
           queued.add(def);

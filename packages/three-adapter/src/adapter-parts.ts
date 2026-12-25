@@ -15,6 +15,7 @@ import type { AdapterMaterials } from './adapter-materials';
 import type { AdapterModels } from './adapter-models';
 import type { AdapterRenderer } from './adapter-renderer';
 import type { AdapterScenes } from './adapter-scenes';
+import type { AdapterSprites } from './adapter-sprites';
 import type { SceneAdapterOptions } from './adapter-types';
 import type { AutoBatcher } from './batching';
 import type { Precompile } from './environment-nodes';
@@ -56,6 +57,8 @@ export interface AdapterParts {
   readonly materials: AdapterMaterials;
   readonly effects: AdapterEffects;
   readonly entities: AdapterEntities;
+  /** The sprites as they are drawn (null: the host has no sprite sheets). */
+  readonly sprites: AdapterSprites | null;
   readonly scenes: AdapterScenes;
   readonly models: AdapterModels;
   readonly renderer: AdapterRenderer;

@@ -1,0 +1,369 @@
+import { type SpriteComponent, type SpriteSheet } from '@thirdlight/project-model';
+import { createResourceManager, type SpritePicture } from '@thirdlight/runtime';
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+
+import { AdapterSprites } from './adapter-sprites';
+import { BATCHED_LAYER, createAutoBatcher } from './batching';
+import { RenderGraph } from './render-graph';
+import type { CpuRenderer } from './region-renderer-fixture';
+import { SPRITE_ROW_KEY, type SpriteRows } from './sprite-rows';
+import { rowOf, rowsRenderer } from './sprite-rows-fixture';
+import { SHEET_KEEP_MS, type SpritesOption } from './sprite-sheets';
+import { settle } from './test-wgsl';
+
+/** Four frames of a square metre each: three on the first page, one on the second. The walk has a side and its mirror. */
+const HERO: SpriteSheet = {
+  spriteSheetFormat: 1,
+  sheetId: 'hero',
+  name: 'Hero',
+  pixelsPerMetre: 16,
+  pages: [{ color: 'hero-a', size: [64, 16] }, { color: 'hero-b', size: [16, 16] }],
+  frames: [['stand', 0, 0, 0, 16, 16], ['walk-1', 0, 16, 0, 16, 16], ['walk-2', 0, 32, 0, 16, 16], ['fall', 1, 0, 0, 16, 16]],
+  animations: [
+    { name: 'fall', steps: [[100]], directions: { front: ['fall'] } },
+    { name: 'idle', steps: [[100]], directions: { front: ['stand'] } },
+    { name: 'walk', steps: [[100], [100]], directions: { right: ['walk-1', 'walk-2'], left: { mirror: 'right' } } },
+  ],
+};
+
+const picture = (animation: string, step = 0, direction: SpritePicture['direction'] = 'object'): SpritePicture => ({ sheet: 'hero', animation, step, frame: null, direction });
+
+/** A scene with sprites as the adapter draws it: the render graph, the batches, and frames prepared and drawn. */
+function stage(o: { load?: SpritesOption['loadTexture']; textureKey?: SpritesOption['textureKey'] } = {}) {
+  const scene = new THREE.Scene();
+  const graph = new RenderGraph(scene, () => false);
+  const batcher = createAutoBatcher(scene, { park: (x, on) => graph.park(x, on) });
+  graph.setMembership(batcher);
+  const sheets = new Map([['hero', HERO]]);
+  const problems: string[] = [];
+  const loads: string[] = [];
+  const time = { ms: 0 };
+  const sprites = new AdapterSprites({
+    option: {
+      sheet: (id) => sheets.get(id),
+      loadTexture: async (id) => {
+        loads.push(id);
+        return o.load !== undefined ? o.load(id) : new THREE.Texture({ width: 4, height: 4 } as never);
+      },
+      ...(o.textureKey !== undefined ? { textureKey: o.textureKey } : {}),
+      onProblem: (code) => problems.push(code),
+    },
+    resources: createResourceManager({ schedule: (run) => queueMicrotask(run) }),
+    nodeFor: (id) => graph.nodeFor(id),
+    regroup: (x) => batcher.touch(x),
+    changed: () => undefined,
+    now: () => time.ms,
+  });
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.set(0, 1, 20);
+  const renderer: CpuRenderer = rowsRenderer(false);
+  const written = { pictures: new Map<string, SpritePicture>(), sprites: new Map<string, Record<string, unknown>>() };
+  const hidden = new Set<string>();
+  const place = (id: string, x: number, z = 0, turn = 0): void => {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, turn, 0));
+    graph.world.setLocal(id, [x, 0, z], q.toArray(), [1, 1, 1]);
+  };
+  const add = (id: string, component: Partial<SpriteComponent> = {}, x = 0): void => {
+    graph.addEntity(id, null);
+    place(id, x);
+    sprites.realize(id, { sheet: 'hero', ...component }, {});
+  };
+  const remove = (id: string): void => {
+    graph.removeEntity(id);
+    sprites.release(id);
+  };
+  /** A frame prepared (`draw: false`: held back after that); the bytes of rows it sent. */
+  const frame = (draw = true): number => {
+    graph.update();
+    graph.setHidden(hidden);
+    camera.updateMatrixWorld();
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    sprites.frame(renderer, { camera, frustum, hidden }, written);
+    batcher.update(camera);
+    if (draw) sprites.drawn();
+    return sprites.diagnostics().rowBytes;
+  };
+  const rows = (sprites as unknown as { rows: SpriteRows }).rows;
+  const batches = (): THREE.Mesh[] => scene.children.filter((x): x is THREE.Mesh => x.userData['tlBatch'] === true);
+  /** The copies each batch draws: a sprite's row, and where it stands. */
+  const copies = (): { row: number; at: number[] }[][] => batches().filter((b) => b.visible).map((b) => {
+    const g = b.geometry as THREE.InstancedBufferGeometry;
+    const { array, stride } = (Object.values(g.attributes).find((a) => (a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) as THREE.InterleavedBufferAttribute).data;
+    return Array.from({ length: g.instanceCount }, (_, i) => ({ row: array[i * stride + 7]!, at: [12, 13, 14].map((k) => array[i * stride + k]!) }));
+  });
+  /** The sprites each batch draws, by the row its copies carry. */
+  const drawn = (): number[][] => copies().map((b) => b.map((c) => c.row).sort((x, y) => x - y));
+  /** Row `id` holds. */
+  const row = (id: string): number[][] => rowOf(rows, renderer, sprites.meshOf(id)!.userData[SPRITE_ROW_KEY] as number);
+  return { scene, sprites, graph, camera, written, hidden, sheets, problems, loads, time, add, remove, place, frame, batches, copies, drawn, row, rows };
+}
+
+/** The frame a row shows (its place on the page), mirrored or not, and the drawn frames its picture changed and it moved in. */
+const shown = (r: number[][]): { x: number; mirrored: boolean; changed: number; moved: number } => ({ x: r[0]![2]! < 0 ? r[0]![0]! + r[0]![2]! : r[0]![0]!, mirrored: r[0]![2]! < 0, changed: r[3]![3]!, moved: r[4]![3]! });
+
+describe('sprites as they are drawn', () => {
+  it('come in once their images are here, all of a page in one draw, and write nothing while they stand still', async () => {
+    const s = stage();
+    for (let i = 0; i < 5; i += 1) s.add(`e${i}`, { animation: 'idle' }, i);
+    s.frame();
+    expect([s.sprites.holdsStart, s.sprites.diagnostics().waiting, s.batches().length]).toEqual([true, 5, 0]);
+    await settle();
+    expect(s.sprites.holdsStart).toBe(false);
+    s.frame();
+    expect(s.drawn()).toEqual([[0, 1, 2, 3, 4]]);
+    expect(s.loads.sort()).toEqual(['hero-a', 'hero-b']);
+    expect([s.frame(), s.frame()]).toEqual([0, 0]);
+    s.remove('e1');
+    s.frame();
+    expect(s.drawn()).toEqual([[0, 2, 3, 4]]);
+    // One alone is drawn the same way.
+    for (const i of [2, 3, 4]) s.remove(`e${i}`);
+    s.frame();
+    expect(s.drawn()).toEqual([[0]]);
+  });
+
+  it('show what the simulation says: a new picture writes one row, and no draw is made for it', async () => {
+    const s = stage();
+    s.add('a');
+    s.add('b', {}, 2);
+    s.written.pictures.set('a', picture('idle')).set('b', picture('idle'));
+    s.frame();
+    await settle();
+    s.frame();
+    const [batch] = s.batches();
+    s.frame();
+    s.written.pictures.set('b', picture('walk', 1, 'right'));
+    expect(s.frame()).toBe(4 * 16);
+    expect(shown(s.row('b'))).toMatchObject({ x: 0.5, mirrored: false, changed: 4 });
+    expect(shown(s.row('a'))).toMatchObject({ x: 0, changed: 2 });
+    expect(s.batches()).toEqual([batch]);
+    expect(s.frame()).toBe(0);
+  });
+
+  it('turn another side to a camera that goes round them, and only those write that show one', async () => {
+    const s = stage();
+    s.add('walks');
+    s.add('stands', {}, 2);
+    s.written.pictures.set('walks', picture('walk')).set('stands', picture('idle'));
+    s.place('walks', 0, 0, Math.PI / 2);
+    s.frame();
+    await settle();
+    s.frame();
+    // It walks along +X: to the right for a camera at +Z.
+    expect(shown(s.row('walks'))).toMatchObject({ x: 0.25, mirrored: false });
+    s.camera.position.set(2, 1, 20);
+    s.camera.lookAt(0, 0, 0);
+    expect(s.frame()).toBe(0);
+    s.camera.position.set(0, 1, -20);
+    s.camera.lookAt(0, 0, 0);
+    expect(s.frame()).toBe(4 * 16);
+    expect(shown(s.row('walks'))).toMatchObject({ x: 0.25, mirrored: true });
+  });
+
+  it('show the side the view has of them in the frame they come in, their images here already', async () => {
+    const s = stage();
+    s.add('a', { animation: 'walk' });
+    s.frame();
+    await settle();
+    s.frame();
+    s.add('b', { animation: 'walk' }, 2);
+    // Turned to -X, away from where it faces when nobody turned it: its left for a camera at +Z.
+    s.place('b', 2, 0, -Math.PI / 2);
+    s.frame();
+    expect(shown(s.row('b'))).toMatchObject({ x: 0.25, mirrored: true });
+  });
+
+  it('keep the picture they show until the one of another sheet is here', async () => {
+    const waits: (() => void)[] = [];
+    const s = stage({ load: (id) => new Promise((r) => (id.startsWith('armed') ? waits.push(() => r(new THREE.Texture({ width: 4, height: 4 } as never))) : r(new THREE.Texture({ width: 4, height: 4 } as never)))) });
+    s.sheets.set('armed', { ...HERO, sheetId: 'armed', name: 'Armed', pages: [{ color: 'armed-a', size: [32, 16] }, HERO.pages[1]!], frames: [['stand', 0, 16, 0, 16, 16], ['fall', 1, 0, 0, 16, 16]], animations: HERO.animations.slice(0, 2) });
+    s.add('a');
+    s.written.pictures.set('a', picture('idle'));
+    s.frame();
+    await settle();
+    s.frame();
+    const [first] = s.batches();
+    const before = s.row('a');
+    s.written.pictures.set('a', { ...picture('idle'), sheet: 'armed' });
+    s.frame();
+    await settle();
+    s.frame();
+    expect([s.sprites.diagnostics().waiting, s.drawn(), first!.visible, s.row('a')[0]]).toEqual([1, [[0]], true, before[0]]);
+    for (const w of waits) w();
+    await settle();
+    s.frame();
+    expect([s.sprites.diagnostics().waiting, s.drawn(), first!.visible, shown(s.row('a')).x]).toEqual([0, [[0]], false, 0.5]);
+    // Nobody shows the first sheet any more.
+    s.time.ms = SHEET_KEEP_MS;
+    s.frame();
+    expect(s.sprites.diagnostics().sheets).toBe(1);
+  });
+
+  it('say where they were drawn last, also when a frame was prepared and never shown', async () => {
+    const s = stage();
+    s.add('a', { animation: 'idle' });
+    s.frame();
+    await settle();
+    s.frame();
+    s.frame();
+    const now = s.rows.now;
+    s.place('a', 1);
+    s.frame(false);
+    s.place('a', 2);
+    s.frame(false);
+    // Two frames held back: the last one on the screen had it at 0.
+    expect([shown(s.row('a')).moved, s.row('a')[5]!.slice(0, 3)]).toEqual([now, [0, 0, 0]]);
+    s.frame();
+    s.place('a', 3);
+    s.frame();
+    expect([shown(s.row('a')).moved, s.row('a')[5]!.slice(0, 3)]).toEqual([now + 1, [2, 0, 0]]);
+    expect(s.copies()).toEqual([[{ row: 0, at: [3, 0, 0] }]]);
+    // It stands: the frame it moved in is another one, and nothing is written.
+    expect(s.frame()).toBe(0);
+  });
+
+  it('are new again after they were hidden, wherever they stood before', async () => {
+    const s = stage();
+    s.add('a', { animation: 'idle' });
+    s.frame();
+    await settle();
+    s.frame();
+    s.hidden.add('a');
+    s.frame();
+    s.place('a', 9);
+    s.frame();
+    s.hidden.clear();
+    const now = s.rows.now;
+    s.frame();
+    expect(shown(s.row('a'))).toMatchObject({ changed: now });
+    expect(shown(s.row('a')).moved).toBeLessThan(0);
+  });
+
+  it('go to another draw with a picture on another page, and find the first one there when they come back', async () => {
+    const s = stage();
+    s.add('a');
+    s.written.pictures.set('a', picture('idle'));
+    s.frame();
+    await settle();
+    s.frame();
+    const [first] = s.batches();
+    s.written.pictures.set('a', picture('fall'));
+    s.frame();
+    const [, second] = s.batches();
+    expect([first!.visible, second!.visible, s.drawn()]).toEqual([false, true, [[0]]]);
+    s.written.pictures.set('a', picture('idle'));
+    s.frame();
+    expect([s.batches(), first!.visible, second!.visible]).toEqual([[first, second], true, false]);
+  });
+
+  it('look as their component says, then as a script does; a blink is new at once, a fade is not', async () => {
+    const s = stage();
+    s.add('a', { animation: 'idle', tint: '#ff8000', facing: 'camera' });
+    s.frame();
+    await settle();
+    s.frame();
+    expect(s.row('a')[2]).toEqual([0xff8000, 0xffffff, 128 * 256 + 128, 1]);
+    const at = shown(s.row('a')).changed;
+    s.written.sprites.set('a', { flashAmount: 0.1, tint: '#0000ff' });
+    s.frame();
+    expect(s.row('a')[2]!.slice(0, 3)).toEqual([0x0000ff, 0xffffff, 26 * 65536 + 128 * 256 + 128]);
+    expect(shown(s.row('a')).changed).toBe(at);
+    s.written.sprites.set('a', { flashAmount: 1 });
+    const now = s.rows.now;
+    s.frame();
+    expect(shown(s.row('a')).changed).toBe(now);
+  });
+
+  it('take an edited sheet from the next sprite on, and an image imported again with it', async () => {
+    const version = { of: 1 };
+    const s = stage({ textureKey: (id) => `${id}@${version.of}` });
+    s.add('a', { animation: 'idle' });
+    s.frame();
+    await settle();
+    s.frame();
+    const before = s.sprites.meshOf('a')!.geometry;
+    expect(before.boundingSphere!.radius).toBeCloseTo(Math.hypot(0.5, 1), 5);
+    s.sheets.set('hero', { ...HERO, pixelsPerMetre: 8 });
+    version.of = 2;
+    s.remove('a');
+    s.add('a', { animation: 'idle' });
+    await settle();
+    s.frame();
+    const after = s.sprites.meshOf('a')!.geometry;
+    expect(after.boundingSphere!.radius).toBeCloseTo(2 * Math.hypot(0.5, 1), 5);
+    expect([s.loads.length, s.sprites.diagnostics().sheets, s.drawn()]).toEqual([4, 1, [[0]]]);
+  });
+
+  it('keep a sheet a while after its last sprite, then let it go', async () => {
+    const s = stage();
+    s.add('a', { animation: 'idle' });
+    s.frame();
+    await settle();
+    s.frame();
+    s.remove('a');
+    s.time.ms = SHEET_KEEP_MS - 1;
+    s.frame();
+    s.add('b', { animation: 'idle' });
+    // Its images are still here: it is drawn in the frame it comes in.
+    s.frame();
+    expect([s.drawn(), s.loads.length]).toEqual([[[0]], 2]);
+    s.remove('b');
+    s.time.ms += SHEET_KEEP_MS;
+    s.frame();
+    expect([s.sprites.diagnostics().sheets, s.batches()]).toEqual([0, []]);
+  });
+
+  it('are plain rectangles where an image is missing, and nothing for a sheet the project lacks; the author is told once', async () => {
+    const s = stage({ load: async () => null });
+    s.add('a', { animation: 'idle' });
+    s.add('b', { animation: 'idle' });
+    s.add('c', { sheet: 'gone' });
+    s.add('d', { frame: 'nobody' });
+    s.frame();
+    await settle();
+    s.frame();
+    expect(s.drawn().flat()).toHaveLength(3);
+    expect(s.sprites.meshOf('c')).toBeNull();
+    expect(s.problems.sort()).toEqual(['sprite_frame_missing', 'sprite_image_missing', 'sprite_image_missing', 'sprite_sheet_missing']);
+  });
+
+  it('are picked where their picture stands, turned to the view', async () => {
+    const s = stage();
+    s.add('a', { animation: 'walk', direction: 'right' });
+    s.camera.position.set(20, 1, 0);
+    s.camera.lookAt(0, 1, 0);
+    s.frame();
+    await settle();
+    s.frame();
+    const ray = (y: number, z: number): THREE.Intersection[] => {
+      const r = new THREE.Raycaster(new THREE.Vector3(20, y, z), new THREE.Vector3(-1, 0, 0));
+      r.layers.enable(BATCHED_LAYER);
+      return r.intersectObjects(s.graph.pickables(), false);
+    };
+    const [hit] = ray(0.9, 0.4);
+    expect([hit!.distance, hit!.point.toArray(), hit!.object]).toEqual([20, [0, 0.9, 0.4], s.sprites.meshOf('a')]);
+    expect(hit!.face!.normal.toArray().map((v) => Math.round(v * 1000) / 1000 + 0)).toEqual([1, 0, 0]);
+    expect([ray(1.1, 0), ray(-0.1, 0), ray(0.5, 0.6)]).toEqual([[], [], []]);
+  });
+
+  it('keep the view from counting as still while a picture in it is new', async () => {
+    const s = stage();
+    s.add('a');
+    s.written.pictures.set('a', picture('idle'));
+    s.frame();
+    await settle();
+    for (let i = 0; i < 45; i += 1) s.frame();
+    expect(s.sprites.animating()).toBe(false);
+    s.written.pictures.set('a', picture('walk', 0, 'right'));
+    s.frame();
+    expect(s.sprites.animating()).toBe(true);
+    for (let i = 0; i < 40; i += 1) s.frame();
+    expect(s.sprites.animating()).toBe(false);
+    // Behind the camera nothing of it is seen.
+    s.place('a', 0, 60);
+    s.written.pictures.set('a', picture('idle'));
+    s.frame();
+    expect(s.sprites.animating()).toBe(false);
+  });
+});
