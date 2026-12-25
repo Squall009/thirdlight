@@ -20,10 +20,10 @@ that, and copy its files back. A template may also hold `template.json`
 (`name`, `description`, `picture` — a small image the picker shows on the
 template's card —, `packs` — engine packs a new project gets, such as
 `basic-kit` — and `requiredModules`) and `setup/pack.json`: a pack of asset
-files and commands run once the project exists (materials, a voxel world,
-the scene's look). A project made from a template starts with
-nothing to undo.
-Two ship, neither with game rules:
+files and commands run once the project exists (materials, sprite sheets, a
+voxel world and the buildings on it, the scene's look). A project made from a
+template starts with nothing to undo.
+Three ship, none with game rules:
 
 - `templates/starter` ("2D starter"): a side-on level — a ground, three
   boxes, a character with the controller (the arcade movement profile), a
@@ -42,8 +42,20 @@ Two ship, neither with game rules:
   whose grass material grows the Basic Kit's Meadow (the kit added from
   `packs/basic-kit` when the project is made), with a gravel material to
   paint paths with ([Voxel worlds](voxel/index.md)). Its setup is written
-  by `templates/starter-3d/tools/build-template.mts`. The engine ships no sample
-games: games live in their own repositories.
+  by `templates/starter-3d/tools/build-template.mts`.
+- `templates/starter-sprites` ("Sprite starter"): pixel-art figures in a lit
+  3D world ([Sprites](sprites.md)). A walker with the character controller,
+  whose sprite is played by an animator (standing, walking, in the air) and
+  faces the way it moves; two people who stand about; trees, bushes, a door
+  and windows, a sprite each. The square under them is a voxel world with
+  pixel-art textures: a wall with a gateway, a terrace with steps, a house
+  (`voxelStructure`). The camera follows at a steady angle and sees through
+  what hides the walker; the focus stays on the walker (at high), and sharp
+  pixels are on. How it is put together:
+  [A scene in this look](sprites.md#a-scene-in-this-look). Its pictures and
+  its setup are written by `templates/starter-sprites/tools/build-template.mts`.
+
+The engine ships no sample games: games live in their own repositories.
 
 A project directory holds:
 

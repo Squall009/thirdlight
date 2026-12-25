@@ -1,0 +1,2980 @@
+{
+ "format": 1,
+ "packId": "starter-sprites",
+ "name": "Sprite starter setup",
+ "description": "What the sprite starter makes by commands once a project exists: three people and some props as sprite sheets, their animator, five block materials with pixel-art textures, a square of blocks with a wall, a terrace and a house, the walker and the camera that follows it, two people, a lamp, plants, and the look.",
+ "folder": "assets/square",
+ "assets": [
+  {
+   "assetId": "walker-image",
+   "kind": "texture",
+   "displayName": "Walker image",
+   "file": "walker.png",
+   "sha256": "516df6dd3692ff53f0f3698158734119fbd64cb27389e5c1e57b68babbc138f5",
+   "bytes": 1889
+  },
+  {
+   "assetId": "keeper-image",
+   "kind": "texture",
+   "displayName": "Keeper image",
+   "file": "keeper.png",
+   "sha256": "8104683e5f3df1fb8f265dd891a285eeaffc20e91677e8dd50b48f4fc3e9403c",
+   "bytes": 1707
+  },
+  {
+   "assetId": "gardener-image",
+   "kind": "texture",
+   "displayName": "Gardener image",
+   "file": "gardener.png",
+   "sha256": "786984a7cad0bdbc9f4278fa1a61bcc7e5d0063d95a6d68bd8280a47f0387d31",
+   "bytes": 1696
+  },
+  {
+   "assetId": "props-image",
+   "kind": "texture",
+   "displayName": "Props image",
+   "file": "props.png",
+   "sha256": "1283252686f9c5d13e473eaf90d069dd30645e3645d1b21a2d3f740f3e31d729",
+   "bytes": 1495
+  },
+  {
+   "assetId": "props-glow",
+   "kind": "texture",
+   "displayName": "Props glow",
+   "file": "props-glow.png",
+   "sha256": "4f667b41fa559a496a4fc24dfb69ce44c290a687447bf203fea4a79edee95aac",
+   "bytes": 279
+  },
+  {
+   "assetId": "grass-texture",
+   "kind": "texture",
+   "displayName": "Grass texture",
+   "file": "grass.ktx2",
+   "sha256": "6e2ae80fdf96a2a7bbe6d7fee5baec09fde9c9b507f5a43f9a4bc24fe155db5e",
+   "bytes": 2615
+  },
+  {
+   "assetId": "paving-texture",
+   "kind": "texture",
+   "displayName": "Paving texture",
+   "file": "paving.ktx2",
+   "sha256": "0c750555e6a3b1276e4630219418273da58db43c083285fe443224ed9250ed82",
+   "bytes": 4113
+  },
+  {
+   "assetId": "stone-texture",
+   "kind": "texture",
+   "displayName": "Stone wall texture",
+   "file": "stone.ktx2",
+   "sha256": "5a7aef6ca0648fb39c306ad556563cbd3cdfd7ef74d53c48897dd31af189b543",
+   "bytes": 3180
+  },
+  {
+   "assetId": "framed-texture",
+   "kind": "texture",
+   "displayName": "Timber frame texture",
+   "file": "framed.ktx2",
+   "sha256": "a263ea1856dd90af2171c7f7f92465afc9bfb73a3d294927c9d59e802a45b5c6",
+   "bytes": 6271
+  },
+  {
+   "assetId": "roof-texture",
+   "kind": "texture",
+   "displayName": "Roof tiles texture",
+   "file": "roof.ktx2",
+   "sha256": "4e762cf8c028d20419e9bdb6d6dfa64e8ce1988050ca3c0f641c45e414c3186a",
+   "bytes": 3981
+  }
+ ],
+ "commands": [
+  {
+   "op": "setSpriteSheet",
+   "args": {
+    "sheet": {
+     "spriteSheetFormat": 1,
+     "sheetId": "walker",
+     "name": "Walker",
+     "pixelsPerMetre": 16,
+     "pages": [
+      {
+       "color": "walker-image",
+       "size": [
+        168,
+        96
+       ]
+      }
+     ],
+     "frames": [
+      [
+       "front-stand-1",
+       0,
+       0,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-stand-2",
+       0,
+       24,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-walk-1",
+       0,
+       48,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-walk-2",
+       0,
+       72,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-walk-3",
+       0,
+       96,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-walk-4",
+       0,
+       120,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-air",
+       0,
+       144,
+       0,
+       24,
+       32
+      ],
+      [
+       "right-stand-1",
+       0,
+       0,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-stand-2",
+       0,
+       24,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-walk-1",
+       0,
+       48,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-walk-2",
+       0,
+       72,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-walk-3",
+       0,
+       96,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-walk-4",
+       0,
+       120,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-air",
+       0,
+       144,
+       32,
+       24,
+       32
+      ],
+      [
+       "back-stand-1",
+       0,
+       0,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-stand-2",
+       0,
+       24,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-walk-1",
+       0,
+       48,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-walk-2",
+       0,
+       72,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-walk-3",
+       0,
+       96,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-walk-4",
+       0,
+       120,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-air",
+       0,
+       144,
+       64,
+       24,
+       32
+      ]
+     ],
+     "animations": [
+      {
+       "name": "Idle",
+       "loop": true,
+       "steps": [
+        [
+         900
+        ],
+        [
+         700
+        ]
+       ],
+       "directions": {
+        "front": [
+         "front-stand-1",
+         "front-stand-2"
+        ],
+        "right": [
+         "right-stand-1",
+         "right-stand-2"
+        ],
+        "back": [
+         "back-stand-1",
+         "back-stand-2"
+        ],
+        "left": {
+         "mirror": "right"
+        }
+       }
+      },
+      {
+       "name": "Walk",
+       "loop": true,
+       "steps": [
+        [
+         140,
+         "step"
+        ],
+        [
+         140
+        ],
+        [
+         140,
+         "step"
+        ],
+        [
+         140
+        ]
+       ],
+       "directions": {
+        "front": [
+         "front-walk-1",
+         "front-walk-2",
+         "front-walk-3",
+         "front-walk-4"
+        ],
+        "right": [
+         "right-walk-1",
+         "right-walk-2",
+         "right-walk-3",
+         "right-walk-4"
+        ],
+        "back": [
+         "back-walk-1",
+         "back-walk-2",
+         "back-walk-3",
+         "back-walk-4"
+        ],
+        "left": {
+         "mirror": "right"
+        }
+       }
+      },
+      {
+       "name": "Jump",
+       "steps": [
+        [
+         1000
+        ]
+       ],
+       "directions": {
+        "front": [
+         "front-air"
+        ],
+        "right": [
+         "right-air"
+        ],
+        "back": [
+         "back-air"
+        ],
+        "left": {
+         "mirror": "right"
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "setSpriteSheet",
+   "args": {
+    "sheet": {
+     "spriteSheetFormat": 1,
+     "sheetId": "keeper",
+     "name": "Keeper",
+     "pixelsPerMetre": 16,
+     "pages": [
+      {
+       "color": "keeper-image",
+       "size": [
+        168,
+        96
+       ]
+      }
+     ],
+     "frames": [
+      [
+       "front-stand-1",
+       0,
+       0,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-stand-2",
+       0,
+       24,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-walk-1",
+       0,
+       48,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-walk-2",
+       0,
+       72,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-walk-3",
+       0,
+       96,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-walk-4",
+       0,
+       120,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-air",
+       0,
+       144,
+       0,
+       24,
+       32
+      ],
+      [
+       "right-stand-1",
+       0,
+       0,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-stand-2",
+       0,
+       24,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-walk-1",
+       0,
+       48,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-walk-2",
+       0,
+       72,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-walk-3",
+       0,
+       96,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-walk-4",
+       0,
+       120,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-air",
+       0,
+       144,
+       32,
+       24,
+       32
+      ],
+      [
+       "back-stand-1",
+       0,
+       0,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-stand-2",
+       0,
+       24,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-walk-1",
+       0,
+       48,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-walk-2",
+       0,
+       72,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-walk-3",
+       0,
+       96,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-walk-4",
+       0,
+       120,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-air",
+       0,
+       144,
+       64,
+       24,
+       32
+      ]
+     ],
+     "animations": [
+      {
+       "name": "Idle",
+       "loop": true,
+       "steps": [
+        [
+         900
+        ],
+        [
+         700
+        ]
+       ],
+       "directions": {
+        "front": [
+         "front-stand-1",
+         "front-stand-2"
+        ],
+        "right": [
+         "right-stand-1",
+         "right-stand-2"
+        ],
+        "back": [
+         "back-stand-1",
+         "back-stand-2"
+        ],
+        "left": {
+         "mirror": "right"
+        }
+       }
+      },
+      {
+       "name": "Walk",
+       "loop": true,
+       "steps": [
+        [
+         140,
+         "step"
+        ],
+        [
+         140
+        ],
+        [
+         140,
+         "step"
+        ],
+        [
+         140
+        ]
+       ],
+       "directions": {
+        "front": [
+         "front-walk-1",
+         "front-walk-2",
+         "front-walk-3",
+         "front-walk-4"
+        ],
+        "right": [
+         "right-walk-1",
+         "right-walk-2",
+         "right-walk-3",
+         "right-walk-4"
+        ],
+        "back": [
+         "back-walk-1",
+         "back-walk-2",
+         "back-walk-3",
+         "back-walk-4"
+        ],
+        "left": {
+         "mirror": "right"
+        }
+       }
+      },
+      {
+       "name": "Jump",
+       "steps": [
+        [
+         1000
+        ]
+       ],
+       "directions": {
+        "front": [
+         "front-air"
+        ],
+        "right": [
+         "right-air"
+        ],
+        "back": [
+         "back-air"
+        ],
+        "left": {
+         "mirror": "right"
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "setSpriteSheet",
+   "args": {
+    "sheet": {
+     "spriteSheetFormat": 1,
+     "sheetId": "gardener",
+     "name": "Gardener",
+     "pixelsPerMetre": 16,
+     "pages": [
+      {
+       "color": "gardener-image",
+       "size": [
+        168,
+        96
+       ]
+      }
+     ],
+     "frames": [
+      [
+       "front-stand-1",
+       0,
+       0,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-stand-2",
+       0,
+       24,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-walk-1",
+       0,
+       48,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-walk-2",
+       0,
+       72,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-walk-3",
+       0,
+       96,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-walk-4",
+       0,
+       120,
+       0,
+       24,
+       32
+      ],
+      [
+       "front-air",
+       0,
+       144,
+       0,
+       24,
+       32
+      ],
+      [
+       "right-stand-1",
+       0,
+       0,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-stand-2",
+       0,
+       24,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-walk-1",
+       0,
+       48,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-walk-2",
+       0,
+       72,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-walk-3",
+       0,
+       96,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-walk-4",
+       0,
+       120,
+       32,
+       24,
+       32
+      ],
+      [
+       "right-air",
+       0,
+       144,
+       32,
+       24,
+       32
+      ],
+      [
+       "back-stand-1",
+       0,
+       0,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-stand-2",
+       0,
+       24,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-walk-1",
+       0,
+       48,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-walk-2",
+       0,
+       72,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-walk-3",
+       0,
+       96,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-walk-4",
+       0,
+       120,
+       64,
+       24,
+       32
+      ],
+      [
+       "back-air",
+       0,
+       144,
+       64,
+       24,
+       32
+      ]
+     ],
+     "animations": [
+      {
+       "name": "Idle",
+       "loop": true,
+       "steps": [
+        [
+         900
+        ],
+        [
+         700
+        ]
+       ],
+       "directions": {
+        "front": [
+         "front-stand-1",
+         "front-stand-2"
+        ],
+        "right": [
+         "right-stand-1",
+         "right-stand-2"
+        ],
+        "back": [
+         "back-stand-1",
+         "back-stand-2"
+        ],
+        "left": {
+         "mirror": "right"
+        }
+       }
+      },
+      {
+       "name": "Walk",
+       "loop": true,
+       "steps": [
+        [
+         140,
+         "step"
+        ],
+        [
+         140
+        ],
+        [
+         140,
+         "step"
+        ],
+        [
+         140
+        ]
+       ],
+       "directions": {
+        "front": [
+         "front-walk-1",
+         "front-walk-2",
+         "front-walk-3",
+         "front-walk-4"
+        ],
+        "right": [
+         "right-walk-1",
+         "right-walk-2",
+         "right-walk-3",
+         "right-walk-4"
+        ],
+        "back": [
+         "back-walk-1",
+         "back-walk-2",
+         "back-walk-3",
+         "back-walk-4"
+        ],
+        "left": {
+         "mirror": "right"
+        }
+       }
+      },
+      {
+       "name": "Jump",
+       "steps": [
+        [
+         1000
+        ]
+       ],
+       "directions": {
+        "front": [
+         "front-air"
+        ],
+        "right": [
+         "right-air"
+        ],
+        "back": [
+         "back-air"
+        ],
+        "left": {
+         "mirror": "right"
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "setSpriteSheet",
+   "args": {
+    "sheet": {
+     "spriteSheetFormat": 1,
+     "sheetId": "props",
+     "name": "Props",
+     "pixelsPerMetre": 16,
+     "pages": [
+      {
+       "color": "props-image",
+       "emissive": "props-glow",
+       "size": [
+        104,
+        74
+       ]
+      }
+     ],
+     "frames": [
+      [
+       "tree",
+       0,
+       0,
+       0,
+       64,
+       74
+      ],
+      [
+       "bush",
+       0,
+       64,
+       0,
+       28,
+       18
+      ],
+      [
+       "long-grass",
+       0,
+       64,
+       18,
+       20,
+       13
+      ],
+      [
+       "door",
+       0,
+       64,
+       32,
+       20,
+       36
+      ],
+      [
+       "window",
+       0,
+       84,
+       32,
+       20,
+       20
+      ]
+     ],
+     "animations": []
+    }
+   }
+  },
+  {
+   "op": "setAnimator",
+   "args": {
+    "controller": {
+     "controllerId": "person",
+     "name": "Person",
+     "parameters": [
+      {
+       "name": "speed",
+       "type": "float",
+       "default": 0
+      },
+      {
+       "name": "grounded",
+       "type": "bool",
+       "default": true
+      }
+     ],
+     "states": [
+      {
+       "id": "idle",
+       "name": "Idle",
+       "motion": {
+        "kind": "sprite",
+        "animation": "Idle"
+       },
+       "speed": 1,
+       "loop": true,
+       "position": [
+        180,
+        40
+       ]
+      },
+      {
+       "id": "walk",
+       "name": "Walk",
+       "motion": {
+        "kind": "sprite",
+        "animation": "Walk"
+       },
+       "speed": 0.45,
+       "speedParameter": "speed",
+       "loop": true,
+       "position": [
+        420,
+        40
+       ]
+      },
+      {
+       "id": "jump",
+       "name": "Jump",
+       "motion": {
+        "kind": "sprite",
+        "animation": "Jump"
+       },
+       "speed": 1,
+       "loop": false,
+       "position": [
+        300,
+        170
+       ]
+      }
+     ],
+     "transitions": [
+      {
+       "from": "*",
+       "to": "jump",
+       "conditions": [
+        {
+         "parameter": "grounded",
+         "op": "false"
+        }
+       ],
+       "duration": 0
+      },
+      {
+       "from": "jump",
+       "to": "walk",
+       "conditions": [
+        {
+         "parameter": "grounded",
+         "op": "true"
+        },
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.2
+        }
+       ],
+       "duration": 0
+      },
+      {
+       "from": "jump",
+       "to": "idle",
+       "conditions": [
+        {
+         "parameter": "grounded",
+         "op": "true"
+        }
+       ],
+       "duration": 0
+      },
+      {
+       "from": "idle",
+       "to": "walk",
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "greater",
+         "value": 0.2
+        }
+       ],
+       "duration": 0
+      },
+      {
+       "from": "walk",
+       "to": "idle",
+       "conditions": [
+        {
+         "parameter": "speed",
+         "op": "less",
+         "value": 0.2
+        }
+       ],
+       "duration": 0
+      }
+     ],
+     "entry": "idle",
+     "events": []
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "block-grass",
+     "name": "Grass",
+     "shader": "standard",
+     "params": {
+      "roughness": 1
+     },
+     "textures": {},
+     "voxel": {
+      "id": 1,
+      "use": "terrain",
+      "tileMetres": 2,
+      "blendMetres": 0,
+      "surfaces": {
+       "wall": {
+        "albedo": "grass-texture"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "block-paving",
+     "name": "Paving",
+     "shader": "standard",
+     "params": {
+      "roughness": 1
+     },
+     "textures": {},
+     "voxel": {
+      "id": 2,
+      "use": "terrain",
+      "tileMetres": 2,
+      "blendMetres": 0,
+      "surfaces": {
+       "wall": {
+        "albedo": "paving-texture"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "block-stone",
+     "name": "Stone wall",
+     "shader": "standard",
+     "params": {
+      "roughness": 1
+     },
+     "textures": {},
+     "voxel": {
+      "id": 3,
+      "use": "construction",
+      "tileMetres": 2,
+      "blendMetres": 0,
+      "surfaces": {
+       "wall": {
+        "albedo": "stone-texture"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "block-framed",
+     "name": "Timber frame",
+     "shader": "standard",
+     "params": {
+      "roughness": 1
+     },
+     "textures": {},
+     "voxel": {
+      "id": 4,
+      "use": "construction",
+      "tileMetres": 4,
+      "blendMetres": 0,
+      "surfaces": {
+       "wall": {
+        "albedo": "framed-texture"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "block-roof",
+     "name": "Roof tiles",
+     "shader": "standard",
+     "params": {
+      "roughness": 1
+     },
+     "textures": {},
+     "voxel": {
+      "id": 5,
+      "use": "construction",
+      "tileMetres": 2,
+      "blendMetres": 0,
+      "surfaces": {
+       "wall": {
+        "albedo": "roof-texture"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "iron",
+     "name": "Iron",
+     "shader": "standard",
+     "params": {
+      "color": "#2f2a33",
+      "roughness": 0.8
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "setMaterial",
+   "args": {
+    "material": {
+     "materialId": "lamp-glass",
+     "name": "Lamp glass",
+     "shader": "standard",
+     "params": {
+      "color": "#ffd9a0",
+      "emissive": "#ffb45a",
+      "emissiveIntensity": 1.6
+     },
+     "textures": {}
+    }
+   }
+  },
+  {
+   "op": "createVoxelWorld",
+   "args": {
+    "world": "square",
+    "start": {
+     "kind": "flat",
+     "height": 0,
+     "material": 1,
+     "min": [
+      -48,
+      -48
+     ],
+     "max": [
+      48,
+      48
+     ]
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -13,
+      -1,
+      -10
+     ],
+     "max": [
+      13,
+      -1,
+      8
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 2,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -3,
+      -1,
+      -60
+     ],
+     "max": [
+      2,
+      -1,
+      -11
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 2,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      14,
+      -1,
+      0
+     ],
+     "max": [
+      59,
+      -1,
+      5
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 2,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -15,
+      -1,
+      -7
+     ],
+     "max": [
+      -14,
+      -1,
+      -5
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 2,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -14,
+      -1,
+      1
+     ],
+     "max": [
+      -14,
+      -1,
+      5
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 2,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -9,
+      -1,
+      9
+     ],
+     "max": [
+      -5,
+      -1,
+      9
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 2,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      2,
+      -1,
+      9
+     ],
+     "max": [
+      8,
+      -1,
+      9
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 2,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      4,
+      -1,
+      10
+     ],
+     "max": [
+      6,
+      -1,
+      10
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 2,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      14,
+      -1,
+      -3
+     ],
+     "max": [
+      15,
+      -1,
+      -1
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 2,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      14,
+      -1,
+      6
+     ],
+     "max": [
+      14,
+      -1,
+      7
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 2,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -13,
+      -1,
+      7
+     ],
+     "max": [
+      -12,
+      -1,
+      8
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 1,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -13,
+      -1,
+      6
+     ],
+     "max": [
+      -13,
+      -1,
+      6
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 1,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      12,
+      -1,
+      8
+     ],
+     "max": [
+      13,
+      -1,
+      8
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 1,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      13,
+      -1,
+      7
+     ],
+     "max": [
+      13,
+      -1,
+      7
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 1,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -13,
+      -1,
+      -2
+     ],
+     "max": [
+      -13,
+      -1,
+      -2
+     ],
+     "mode": "paint",
+     "voxel": {
+      "material": 1,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -44,
+      0,
+      -13
+     ],
+     "max": [
+      -6,
+      4,
+      -13
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 3,
+      "role": 3,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -40,
+      0,
+      -14
+     ],
+     "max": [
+      -39,
+      5,
+      -12
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 3,
+      "role": 3,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -32,
+      0,
+      -14
+     ],
+     "max": [
+      -31,
+      5,
+      -12
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 3,
+      "role": 3,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -24,
+      0,
+      -14
+     ],
+     "max": [
+      -23,
+      5,
+      -12
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 3,
+      "role": 3,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -16,
+      0,
+      -14
+     ],
+     "max": [
+      -15,
+      5,
+      -12
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 3,
+      "role": 3,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      5,
+      0,
+      -13
+     ],
+     "max": [
+      8,
+      4,
+      -13
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 3,
+      "role": 3,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -6,
+      0,
+      -14
+     ],
+     "max": [
+      -4,
+      6,
+      -12
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 3,
+      "role": 3,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      3,
+      0,
+      -14
+     ],
+     "max": [
+      5,
+      6,
+      -12
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 3,
+      "role": 3,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -6,
+      7,
+      -13
+     ],
+     "max": [
+      5,
+      7,
+      -13
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 3,
+      "role": 3,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -24,
+      0,
+      -12
+     ],
+     "max": [
+      -15,
+      1,
+      -1
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 3,
+      "role": 6,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -23,
+      0,
+      -11
+     ],
+     "max": [
+      -16,
+      1,
+      -2
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 1,
+      "role": 1,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -14,
+      0,
+      -8
+     ],
+     "max": [
+      -13,
+      0,
+      -4
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 3,
+      "role": 6,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -58,
+      0,
+      -58
+     ],
+     "max": [
+      57,
+      5,
+      -58
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 1,
+      "role": 12,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -58,
+      0,
+      57
+     ],
+     "max": [
+      57,
+      5,
+      57
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 1,
+      "role": 12,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      -58,
+      0,
+      -58
+     ],
+     "max": [
+      -58,
+      5,
+      57
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 1,
+      "role": 12,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "editVoxels",
+   "args": {
+    "world": "square",
+    "command": {
+     "v": 3,
+     "grid": 0,
+     "kind": "fill",
+     "min": [
+      57,
+      0,
+      -58
+     ],
+     "max": [
+      57,
+      5,
+      57
+     ],
+     "mode": "place",
+     "voxel": {
+      "material": 1,
+      "role": 12,
+      "wetness": 0
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Square",
+    "transform": {
+     "position": [
+      0,
+      0,
+      0
+     ]
+    },
+    "components": {
+     "voxelWorld": {
+      "world": "square"
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "House",
+    "transform": {
+     "position": [
+      4.5,
+      0,
+      -10
+     ]
+    },
+    "components": {
+     "voxelStructure": {
+      "world": "square",
+      "footprint": [
+       {
+        "id": "main",
+        "points": [
+         [
+          0,
+          0
+         ],
+         [
+          14,
+          0
+         ],
+         [
+          14,
+          10
+         ],
+         [
+          0,
+          10
+         ]
+        ]
+       }
+      ],
+      "storeys": 1,
+      "storeyHeight": 6,
+      "foundationDepth": 1,
+      "roof": {
+       "shape": "gable",
+       "overhang": 1,
+       "axis": "x"
+      },
+      "materials": {
+       "wall": 4,
+       "floor": 3,
+       "roof": 5,
+       "foundation": 3,
+       "stair": 3
+      },
+      "openings": [],
+      "stairs": []
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Door",
+    "transform": {
+     "position": [
+      8.05,
+      0,
+      -4.47
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "door",
+      "facing": "fixed",
+      "castShadow": false
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Window left",
+    "transform": {
+     "position": [
+      6.15,
+      1,
+      -4.47
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "window",
+      "facing": "fixed",
+      "castShadow": false
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Window right",
+    "transform": {
+     "position": [
+      10.15,
+      1,
+      -4.47
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "window",
+      "facing": "fixed",
+      "castShadow": false
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Player",
+    "transform": {
+     "position": [
+      -0.5,
+      0,
+      0.5
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "walker",
+      "direction": "movement"
+     },
+     "animator": {
+      "controller": "person"
+     },
+     "controller": {
+      "capsule": {
+       "radius": 0.3,
+       "height": 1.8,
+       "offset": [
+        0,
+        0.9
+       ]
+      },
+      "walkSpeed": 2.6,
+      "runSpeed": 4.4,
+      "stepHeight": 0.55
+     }
+    },
+    "keepLoaded": true
+   },
+   "ref": "player"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Spawn",
+    "transform": {
+     "position": [
+      -0.5,
+      0,
+      0.5
+     ]
+    },
+    "components": {
+     "playerSpawn": {}
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Follow camera",
+    "transform": {
+     "position": [
+      0,
+      7,
+      13
+     ]
+    },
+    "components": {
+     "virtualCamera": {
+      "rig": "follow",
+      "target": "$ref:player",
+      "targetOffset": [
+       0,
+       1.4,
+       0
+      ],
+      "distance": 14,
+      "pitch": 24,
+      "fovY": 30,
+      "damping": 0.12,
+      "occlusion": "seeThrough",
+      "priority": 10
+     }
+    },
+    "keepLoaded": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Keeper",
+    "transform": {
+     "position": [
+      2.9,
+      0,
+      -3.4
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "keeper",
+      "animation": "Idle",
+      "direction": "left",
+      "randomStart": true,
+      "inFocus": true
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Gardener",
+    "transform": {
+     "position": [
+      -4.2,
+      0,
+      -4.2
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "gardener",
+      "animation": "Idle",
+      "direction": "left",
+      "randomStart": true,
+      "inFocus": true
+     }
+    }
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Lamp",
+    "transform": {
+     "position": [
+      4.1,
+      0,
+      -3.6
+     ]
+    },
+    "components": {}
+   },
+   "ref": "lamp"
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Lamp post",
+    "transform": {
+     "position": [
+      0,
+      1.1,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "iron"
+     }
+    },
+    "box": {
+     "size": [
+      0.125,
+      2.2,
+      0.125
+     ]
+    },
+    "parentId": "$ref:lamp"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Lamp glass",
+    "transform": {
+     "position": [
+      0,
+      2.4,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "lamp-glass"
+     }
+    },
+    "box": {
+     "size": [
+      0.3,
+      0.4,
+      0.3
+     ]
+    },
+    "parentId": "$ref:lamp"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "box",
+    "name": "Lamp cap",
+    "transform": {
+     "position": [
+      0,
+      2.65,
+      0
+     ]
+    },
+    "components": {
+     "materials": {
+      "*": "iron"
+     }
+    },
+    "box": {
+     "size": [
+      0.5,
+      0.1,
+      0.5
+     ]
+    },
+    "parentId": "$ref:lamp"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Lamp light",
+    "transform": {
+     "position": [
+      0,
+      2.4,
+      0.3
+     ]
+    },
+    "components": {
+     "light": {
+      "type": "point",
+      "color": "#ffb562",
+      "intensity": 14,
+      "range": 9,
+      "castShadow": true
+     }
+    },
+    "parentId": "$ref:lamp"
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Tree on the terrace",
+    "transform": {
+     "position": [
+      -9.5,
+      1,
+      -3.4
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "tree"
+     },
+     "collider": {
+      "shape": {
+       "type": "cylinder",
+       "radius": 0.35,
+       "height": 2,
+       "center": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Tree by the gate",
+    "transform": {
+     "position": [
+      -5.5,
+      0,
+      -9.4
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "tree",
+      "tint": "#d8e6c8"
+     },
+     "collider": {
+      "shape": {
+       "type": "cylinder",
+       "radius": 0.35,
+       "height": 2,
+       "center": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Tree behind the house",
+    "transform": {
+     "position": [
+      14.2,
+      0,
+      -8.6
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "tree"
+     },
+     "collider": {
+      "shape": {
+       "type": "cylinder",
+       "radius": 0.35,
+       "height": 2,
+       "center": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Tree far left",
+    "transform": {
+     "position": [
+      -15.5,
+      0,
+      -11.5
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "tree",
+      "tint": "#cfdcc4"
+     },
+     "collider": {
+      "shape": {
+       "type": "cylinder",
+       "radius": 0.35,
+       "height": 2,
+       "center": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Tree far right",
+    "transform": {
+     "position": [
+      3.4,
+      0,
+      -15.2
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "tree",
+      "tint": "#c8d8c4"
+     },
+     "collider": {
+      "shape": {
+       "type": "cylinder",
+       "radius": 0.35,
+       "height": 2,
+       "center": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Tree in front, left",
+    "transform": {
+     "position": [
+      -8.6,
+      0,
+      5.6
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "tree"
+     },
+     "collider": {
+      "shape": {
+       "type": "cylinder",
+       "radius": 0.35,
+       "height": 2,
+       "center": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Bush by the wall",
+    "transform": {
+     "position": [
+      -5.6,
+      0,
+      -5
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "bush"
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Bush by the house",
+    "transform": {
+     "position": [
+      11.2,
+      0,
+      -3.7
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "bush"
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Bush in front, left",
+    "transform": {
+     "position": [
+      -4.4,
+      0,
+      5
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "bush"
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Bush in front, right",
+    "transform": {
+     "position": [
+      4.7,
+      0,
+      5.1
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "bush"
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Long grass 1",
+    "transform": {
+     "position": [
+      -7.6,
+      0,
+      3
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "long-grass"
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Long grass 2",
+    "transform": {
+     "position": [
+      -3.1,
+      0,
+      4.9
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "long-grass"
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Long grass 3",
+    "transform": {
+     "position": [
+      3.5,
+      0,
+      5
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "long-grass"
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "createEntity",
+   "args": {
+    "sceneId": "scene-main",
+    "kind": "group",
+    "name": "Long grass 4",
+    "transform": {
+     "position": [
+      -11,
+      1,
+      -0.9
+     ]
+    },
+    "components": {
+     "sprite": {
+      "sheet": "props",
+      "frame": "long-grass"
+     }
+    },
+    "static": true
+   }
+  },
+  {
+   "op": "setEnvironment",
+   "args": {
+    "sceneId": "scene-main",
+    "environment": {
+     "sky": {
+      "mode": "procedural",
+      "environmentIntensity": 0.25
+     },
+     "fog": {
+      "mode": "exp2",
+      "color": "#c9a7a0",
+      "density": 0.006
+     },
+     "post": {
+      "toneMapping": "neutral",
+      "antialias": "smaa",
+      "bloom": {
+       "enabled": true,
+       "strength": 0.2,
+       "radius": 0.4,
+       "threshold": 1
+      },
+      "dof": {
+       "enabled": true,
+       "focus": 14,
+       "followTarget": true,
+       "aperture": 0.0008,
+       "maxBlur": 0.006
+      },
+      "vignette": {
+       "enabled": true,
+       "darkness": 0.35,
+       "offset": 0.9
+      }
+     }
+    }
+   }
+  }
+ ]
+}

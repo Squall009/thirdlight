@@ -11,6 +11,9 @@ timeline. It is lit by the same sun, lamps and bounce light as the world round
 it, throws and receives shadows, is hidden by what stands in front of it, and
 can be clicked in the Scene view.
 
+The **Sprite starter** on the Projects page is a small square to walk about in,
+made of what this page describes: [A scene in this look](#a-scene-in-this-look).
+
 The fields one by one: [the Sprite component](../reference/components-rendering-1.md#component-sprite),
 [the sheet](../reference/content-blocks-animators.md#content-spriteSheets).
 
@@ -30,6 +33,13 @@ The fields one by one: [the Sprite component](../reference/components-rendering-
    **Frame**. Its size comes from the sheet; the object's scale makes it
    larger. An object that is there already takes the component from **Add
    component**.
+4. **Let the player steer it**: give the object a **Player controller** and an
+   [animator](animation.md) with a state for each animation, and set
+   **Direction** to *The way it moves*. A picture stands on its object's place,
+   so set the capsule's [**Offset**](physics.md#the-players-collision-capsule)
+   to half its height (0 and 0.9 for one of 1.8 m). Left at 0 the object is in
+   the middle of the capsule, and the figure floats that much above the
+   ground.
 
 ## Sprite sheets
 
@@ -319,6 +329,31 @@ it. The focus can be a distance, or the camera's target wherever that goes.
 row of people in the depth of a scene stays readable in a blurred street. None
 of its colours run into the blur round it, and something blurred that stands
 before it still lies over it. A script can switch it (`inFocus`).
+
+## A scene in this look
+
+Flat figures in a deep, lit world with a soft far end: what the Sprite starter
+sets for it, each a setting of its own to change.
+
+- **The camera** stands far off and sees little: 14 m away, a field of view of
+  30°, looking down at 24°. A figure keeps nearly the same size across the
+  scene. Its **Occlusion** is *See through*, so a tree or a wall in front of
+  the walker thins round it.
+- **The focus** follows the camera's target ([Environment → Depth of
+  field](environment.md#depth-of-field)); the two people who stand about are
+  always in focus. The low and medium levels leave the blur out.
+- **Colours** stay as they were drawn with the tone mapping *neutral*; the
+  other curves pale them.
+- **The light** comes from one side and low, so that every figure throws a
+  long shadow; the sky's own light is weak and blue. A lamp and the windows
+  glow through the look's bloom.
+- **Sharp pixels** is on.
+- **The blocks** wear the same pixels as the figures: 16 a metre. A block's
+  texture is drawn at eight times that size (a texel is 8 × 8 pixels of the
+  image), so that its edges stay sharp close by, with its smaller sizes for far
+  away ([what such a texture needs](voxel/materials.md)).
+- **Doors and windows** are *Fixed* sprites a few centimetres before the wall,
+  the panes shining by the sheet's emissive map.
 
 ## What they cost
 

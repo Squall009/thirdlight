@@ -380,7 +380,7 @@ Two fresh agents that had not seen the plan's preferences read the code; questio
 | 65.15 | done 2026-12-25: the manual's page on sprites; the boot check's scene has a walking sprite, so the editor, Play, the headless play and an export with the backend stopped all start with one |
 | 65.6 | done 2026-12-25: the sheet's tab (cut by a grid or by the picture, animations, times, events, sides, mirrors, maps, notes on compressed pages), a preview that plays as the game does, a sheet dragged into the scene, sprites that play in the Scene view and stand at a timeline's playhead as in the game, the animator's preview with a figure |
 | 65.14 | done 2026-12-25: a depth of field of the engine's own that no sharp colour runs out of; focus on the camera's target, through blends too; sprites that always stay in focus, by a script as well; cameras that move by whole pixels of the art. Pictures `focus`, `slides`, `catches`. What it takes on a graphics card stays unmeasured |
-| 65.13 | next |
+| 65.13 | done 2026-12-25: the **Sprite starter** on the Projects page: an evening square built of blocks with a house, a terrace and a tree, a walker the player steers and two people who stand about; the manual says how to make a scene in this look. A template's setup can make buildings, water and roads now. It runs from an export with the backend stopped |
 
 **three.js (checked 2026-12-25).** 0.188.0 came out on 2026-12-21; the engine pins 0.187.0. Assessed against
 `docs/three-upgrade-checklist.md` by comparing the two packages' sources: none of the 63 members our hooks use is gone by
@@ -462,3 +462,12 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
   size path the post stack kept for three's stage alone is gone. A camera's steps are the page's: the simulation's camera,
   replays and scripts know nothing of them. They are offered for every rig, not for `track` and `fixed` alone: what
   counts is not the rig but whether the camera moves by itself or along with its target.
+- **2026-12-25, building 65.13**: the starter's scene is made by its setup, with commands anyone can give, so it is an
+  example to read as well as to play. For that a template's setup can build with blocks, water and roads; one that stops
+  is named by its world or its object. Every image in it was drawn for it by a script that ships beside it. Playing it
+  brought two faults of 65.3's drawing to light, both mended with a test: a sprite that left its batch while the batch's
+  program was still being built left a copy of itself standing where it was, and a figure was gone for a moment the first
+  time the view was opened for it. Such a figure has a batch to itself now, drawn by the program that draws the others.
+  A sprite stands on its object's place, so a player's capsule is lifted by half its height; the manual says so. The
+  scene's tone mapping is `neutral`: the default one pales the colours of pixel art. Run from an export with the backend
+  stopped (21.6 MiB), the figure walks and jumps by the keys, nothing is asked for outside the export and nothing fails.

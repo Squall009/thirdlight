@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 8,
+  "engineVersion": "0.1.0",
+  "id": "starter-sprites",
+  "name": "Sprite starter",
+  "createdAt": "2026-12-25T00:00:00Z",
+  "upgrades": [
+    "bloom-exposure",
+    "dressing",
+    "interactor",
+    "light-counts",
+    "planes"
+  ]
+}

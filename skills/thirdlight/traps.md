@@ -105,6 +105,10 @@ the exact fields and ops are in `tl_docs`.
 
 ## Cutscenes and characters
 
+- **A sprite stands on its object's place**: with a player controller on the
+  object, lift the capsule by half its height (`capsule.offset: [0, 0.9]`),
+  or the figure floats that much above the ground (`features/sprites`; the
+  `starter-sprites` template is set up so).
 - **Walk a character with a Character track** (or `ctx.character` `walkTo`),
   not a Transform track: a transform key teleports the body; a walk uses
   its controller, collisions and animation (`guides/timelines`).
