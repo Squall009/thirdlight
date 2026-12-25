@@ -49,7 +49,7 @@ In full, by area:
 - [Visual effects](mcp-tools-2.md#tool-tl_command-effects) (`tool.tl_command.effects`)
 - [Script libraries and staged library edits](mcp-tools-2.md#tool-tl_command-script-libraries) (`tool.tl_command.script-libraries`)
 - [Voxel kits and scatters](mcp-tools-2.md#tool-tl_command-voxel-kits) (`tool.tl_command.voxel-kits`)
-- [Sprite sheets](mcp-tools-2.md#tool-tl_command-sprites) (`tool.tl_command.sprites`)
+- [Sprites and sprite sheets](mcp-tools-2.md#tool-tl_command-sprites) (`tool.tl_command.sprites`)
 - [Project UI: documents, widgets, styles, actions](mcp-tools-3.md#tool-tl_command-ui) (`tool.tl_command.ui`)
 - [The game shell](mcp-tools-3.md#tool-tl_command-shell) (`tool.tl_command.shell`)
 - [Dialogue](mcp-tools-3.md#tool-tl_command-dialogue) (`tool.tl_command.dialogue`)

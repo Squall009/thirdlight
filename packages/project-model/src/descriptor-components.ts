@@ -101,7 +101,8 @@ export const model: ComponentDescriptor = {
   handles: [],
   icon: 'model',
   excludes: [
-    { component: 'box', reason: 'an object shows one model or box' },
+    { component: 'box', reason: 'an object shows a model, a box or a sprite' },
+    { component: 'sprite', reason: 'an object shows a model, a box or a sprite' },
     { component: 'instances', reason: 'an instance set places its own model many times' },
   ],
   prefab: true,
@@ -128,7 +129,8 @@ export const box: ComponentDescriptor = {
   handles: [{ kind: 'box3', label: 'Size', bind: { size: 'size' }, space: 'local', follows: 'transform' }],
   icon: 'box',
   excludes: [
-    { component: 'model', reason: 'an object shows one model or box' },
+    { component: 'model', reason: 'an object shows a model, a box or a sprite' },
+    { component: 'sprite', reason: 'an object shows a model, a box or a sprite' },
     { component: 'instances', reason: 'an instance set places its own model many times' },
   ],
   prefab: true,
@@ -737,7 +739,7 @@ export const instances: ComponentDescriptor = {
   icon: 'instances',
   iconCount: { path: 'count', one: 'copy', many: 'copies' },
   excludes: [
-    ...['box', 'model', 'collider', 'controller', 'modelAnimation', 'playerSpawn', 'light'].map((c) => ({ component: c, reason: 'an instance set is one model placed many times, with nothing of its own' })),
+    ...['box', 'model', 'sprite', 'collider', 'controller', 'modelAnimation', 'playerSpawn', 'light'].map((c) => ({ component: c, reason: 'an instance set is one model placed many times, with nothing of its own' })),
   ],
   prefab: false,
 };

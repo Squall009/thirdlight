@@ -44,6 +44,8 @@ export interface BehaviorContext {
   readonly input: BehaviorInputView;
   /** An entity's animator (`ctx.animator(id)?.set('speed', 1)`), or null when it has none. */
   readonly animator?: (entityId: string) => BehaviorAnimatorHandle | null;
+  /** An entity's sprite (`ctx.sprite(id)?.play('walk')`), or null when it has none. */
+  readonly sprite?: (entityId: string) => BehaviorSpriteHandle | null;
   /**
    * Last step's clip events, the enter/exit events of the triggers this instance owns, and
    * the health, collect, patrol and contact events of the objects it owns (its own, those below it, and

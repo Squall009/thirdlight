@@ -1254,14 +1254,106 @@ export interface BehaviorAnimatorHandle {
 export interface BehaviorAnimatorControl {
   /** The entity's animator, or null when it has none (or is not loaded). */
   of(entityId: string): BehaviorAnimatorHandle | null;
+  /** The entity's sprite, or null when it has none (or is not loaded). */
+  sprite(entityId: string): BehaviorSpriteHandle | null;
 }
 
-/** A clip event an animator passed. */
+/**
+ * A sprite's playback (`ctx.sprite(id)`): the animations of its sprite sheet,
+ * which way the figure faces, and the sheet itself. Its colours are fields of
+ * its component (`ctx.entity(id).set('sprite', { tint })`).
+ */
+export interface BehaviorSpriteHandle {
+  /**
+   * Play an animation of its sheet from the start. The one that plays already goes on, unless `restart` starts it again. Without a name it goes on where it was held, or starts again when it had ended. What waited in the queue goes. False when the sheet has no such animation: the picture stays.
+   * @graphNode Play sprite animation
+   * @graphLabel name animation
+   */
+  play(name?: string, restart?: boolean): boolean;
+  /**
+   * Play an animation when the one that plays now reaches its end (a looping one: the end of this round), after those that wait already; at once while nothing plays. False when the sheet has no such animation.
+   * @graphNode Queue sprite animation
+   * @graphLabel name animation
+   */
+  queue(name: string): boolean;
+  /**
+   * Hold the picture it shows. `play()` goes on from there.
+   * @graphNode Hold sprite picture
+   */
+  stop(): void;
+  /**
+   * Show one frame of its sheet instead of an animation, until one is played (an item's picture, a lever's other side).
+   * @graphNode Show sprite frame
+   * @graphLabel frame frame
+   */
+  show(frame: string): boolean;
+  /**
+   * Set the playback speed: 1 as the sheet has it, 0 holds the picture. False for a value outside 0–10.
+   * @graphNode Set sprite speed
+   * @graphDefault speed 1
+   */
+  setSpeed(speed: number): boolean;
+  /**
+   * The playback speed.
+   * @graphPure
+   * @graphNode Sprite speed
+   */
+  speed(): number;
+  /**
+   * Where the figure faces: `object` (as its object is turned), `movement` (the way it last moved), or one side every view sees: `front`, `front-right`, `right`, `back-right`, `back`, `back-left`, `left`, `front-left`. False for another word.
+   * @graphNode Set sprite direction
+   */
+  setDirection(direction: string): boolean;
+  /**
+   * Turn the figure to a direction on the ground (world x and z, any length), until `setDirection` says otherwise. Every view shows the side it then sees. False for 0, 0.
+   * @graphNode Turn sprite to
+   */
+  face(x: number, z: number): boolean;
+  /**
+   * Show another sprite sheet (another costume): it goes on in the animation of the same name, else at the start of that sheet's first. False when the game has no such sheet.
+   * @graphNode Set sprite sheet
+   * @graphLabel sheetId sheet
+   */
+  setSheet(sheetId: string): boolean;
+  /**
+   * The id of the sprite sheet it shows.
+   * @graphPure
+   * @graphNode Sprite sheet
+   */
+  sheet(): string;
+  /**
+   * The name of its animation ("" while it shows one frame).
+   * @graphPure
+   * @graphNode Sprite animation
+   */
+  animation(): string;
+  /**
+   * Which step of its animation shows, from 0.
+   * @graphPure
+   * @graphNode Sprite step
+   */
+  step(): number;
+  /**
+   * Seconds into its animation, as at speed 1.
+   * @graphPure
+   * @graphNode Sprite time
+   */
+  time(): number;
+  /**
+   * Whether its animation plays: false once one that does not loop has reached its end, while it is held, and while one frame shows.
+   * @graphPure
+   * @graphNode Sprite playing
+   */
+  playing(): boolean;
+}
+
+/** An event an animator's clip or a sprite's animation passed. */
 export interface AnimatorEventRecord {
   readonly entityId: string;
   readonly name: string;
+  /** The clip's name, or the sprite's animation. */
   readonly clip: string;
-  /** The step in which the clip passed the event. */
+  /** The step in which it was passed. */
   readonly stepIndex: number;
 }
 

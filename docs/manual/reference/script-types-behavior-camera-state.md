@@ -1,8 +1,98 @@
-# Script API types (from `SaveStorageInfo`)
+# Script API types (from `BehaviorCameraState`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-camera-state"></a>
+## `BehaviorCameraState`
+
+```ts
+/** A virtual camera's live rig values (`ctx.camera.get`). */
+export interface BehaviorCameraState {
+  readonly rig: 'follow' | 'orbitPoint' | 'topDown' | 'fixed' | 'rail';
+  readonly enabled: boolean;
+  readonly priority: number;
+  /** It is the live camera. */
+  readonly live: boolean;
+  /** The target entity ('' for none). */
+  readonly target: string;
+  readonly distance: number;
+  /** Degrees (a snapped rig: the step it turns to). */
+  readonly yaw: number;
+  readonly pitch: number;
+  /** A rail camera's place along its path (0–1). */
+  readonly progress: number;
+  readonly railSpeed: number;
+  readonly fovY: number;
+  readonly letterbox: number;
+}
+```
+
+<a id="script-type-save-meta"></a>
+## `SaveMeta`
+
+```ts
+/** What a save shows in the slot list (`ctx.saves.save(slot, meta)`). */
+export interface SaveMeta {
+  /** A title for the slot (up to 128 characters). */
+  title?: string;
+  /** The chapter (up to 128 characters). */
+  chapter?: string;
+  /** The location (up to 128 characters). */
+  location?: string;
+  /** Keep a small picture of the view with the slot. */
+  thumbnail?: boolean;
+  /** The game's own fields for the slot card (at most 8 names → texts of up to 128 characters), returned by `slots()`. */
+  meta?: Readonly<Record<string, string>>;
+}
+```
+
+<a id="script-type-save-slot-info"></a>
+## `SaveSlotInfo`
+
+```ts
+/** One used slot as the slot list shows it (`ctx.saves.slots()`). */
+export interface SaveSlotInfo {
+  /** The slot number (1 – the project's slot count). */
+  readonly slot: number;
+  /** The texts the game gave when it saved (empty when none). */
+  readonly title: string;
+  readonly chapter: string;
+  readonly location: string;
+  /** Play time in seconds when it was saved. */
+  readonly playSeconds: number;
+  /** When it was saved (ISO 8601, the player's clock). */
+  readonly savedAt: string;
+  /** The save document's schema version. */
+  readonly version: number;
+  /** The size of the stored document (bytes of JSON). */
+  readonly bytes: number;
+  /** Whether the slot has a picture of the view. */
+  readonly thumbnail: boolean;
+  /** The game's own fields the save gave (`meta`: names → texts within `SAVE_LIMITS.metaBytes`; {} when none). */
+  readonly meta: Readonly<Record<string, string>>;
+  /** Set when the stored slot cannot be read (it is never loaded). */
+  readonly damaged?: string;
+}
+```
+
+<a id="script-type-save-result"></a>
+## `SaveResult`
+
+```ts
+/** The outcome of one save, load or delete, or a settings document storage refused (`ctx.saves.results()`). */
+export interface SaveResult {
+  readonly op: 'save' | 'load' | 'delete' | 'settings';
+  /** The slot (0: a document given at the start, e.g. by `tl_play_start`, and the settings document). */
+  readonly slot: number;
+  readonly ok: boolean;
+  /** Why it failed. */
+  readonly reason?: string;
+  /** Set when the player's storage refused it. */
+  readonly code?: SaveStorageCode;
+}
+```
 
 <a id="script-type-save-storage-info"></a>
 ## `SaveStorageInfo`
@@ -1263,98 +1353,4 @@ export interface PropertyBounds {
   min: Vec3;
   max: Vec3;
 }
-```
-
-<a id="script-type-property-visibility"></a>
-## `PropertyVisibility`
-
-```ts
-/** Declared-property visibility (Unity-like public/private). */
-export type PropertyVisibility = 'public' | 'private';
-```
-
-<a id="script-type-save-storage-codes"></a>
-## `SAVE_STORAGE_CODES`
-
-```ts
-/**
- * Why the player's storage refused a write, for the game's own message
- * (the browser's text is the result's `reason`): the disk or the site's
- * quota is full, the page has no storage (IndexedDB off, a private window
- * that refuses it), or any other refusal.
- */
-export const SAVE_STORAGE_CODES: readonly ["storage_full", "storage_unavailable", "storage_failed"];
-```
-
-<a id="script-type-save-section"></a>
-## `SaveSection`
-
-```ts
-export type SaveSection = (typeof SAVE_SECTIONS)[number];
-```
-
-<a id="script-type-world-save"></a>
-## `WorldSave`
-
-```ts
-/**
- * Where the play stands in a save — the scenes loaded (in load
- * order), the spawn respawns use, the game shell's scene list entry (-1:
- * none) and the character (the controller's object) with its velocity (m/s)
- * and the way it faces (degrees about +Y, as
- * `characterState().facing` reads it; older saves have none), or null
- * without a character. With several player controllers `character` is the
- * first's and `characters` holds the others by their object (absent: a save
- * of one player, or an older one — the others stay where they are).
- */
-export interface WorldSave {
-  readonly scenes: readonly string[];
-  readonly activeSpawn: string | null;
-  readonly listedScene: number;
-  readonly character: SavedCharacter | null;
-  readonly characters?: Readonly<Record<string, SavedCharacter>>;
-}
-```
-
-<a id="script-type-plane-axis"></a>
-## `PlaneAxis`
-
-```ts
-export type PlaneAxis = (typeof PLANE_AXES)[number];
-```
-
-<a id="script-type-gamepad-families"></a>
-## `GAMEPAD_FAMILIES`
-
-```ts
-/** The gamepad families glyphs distinguish (detected from the pad's id). */
-export const GAMEPAD_FAMILIES: readonly ["xbox", "playstation", "switch", "generic"];
-```
-
-<a id="script-type-input-binding-device"></a>
-## `InputBindingDevice`
-
-```ts
-/** Where a binding comes from. */
-export type InputBindingDevice = 'keyboard' | 'mouse' | 'gamepad';
-```
-
-<a id="script-type-debug-command-arg-type"></a>
-## `DebugCommandArgType`
-
-```ts
-/** The type of a debug command argument. */
-export type DebugCommandArgType = 'number' | 'string' | 'boolean';
-```
-
-<a id="script-type-voxel-region-kind"></a>
-## `VoxelRegionKind`
-
-```ts
-/**
- * What a region is to a game: a `room` (enclosed: complete, nothing of it under open sky, not at the world's edge),
- * the `outdoors` (some cell of it under open sky), a `portal` (a door or window opening between regions), or
- * `unknown` (it reaches space not loaded yet, or the world's edge: not a room, not known to be outdoors).
- */
-export type VoxelRegionKind = 'room' | 'outdoors' | 'portal' | 'unknown';
 ```

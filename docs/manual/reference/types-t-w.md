@@ -632,7 +632,9 @@ type V3OwnedComponent =
   /** v4 scenes only: a box of fog's definition, its gas voxels written by the backend. */
   | 'fogBody'
   /** v4 scenes only: the parts a model wears, by slot. */
-  | 'parts';
+  | 'parts'
+  /** v4 scenes only: a flat figure from a sprite sheet. */
+  | 'sprite';
 ```
 
 <a id="type-vec3"></a>

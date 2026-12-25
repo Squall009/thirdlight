@@ -1,19 +1,24 @@
 /**
- * The project's sprite sheets against its textures, in Problems
- * (project-model `spriteSheetProblems`): one line a cause; a line whose cause
- * is gone is withdrawn.
+ * The project's sprite sheets against its textures, and what its objects show
+ * against their sheets, in Problems (project-model `spriteSheetProblems`,
+ * `spriteUseProblems`): one line a cause; a line whose cause is gone is
+ * withdrawn.
  *
- * Checked when the project loads and a moment after a change to a sheet or an
- * asset. The check reads the captured content only, never a file.
+ * Checked when the project loads and a moment after a change to a sheet, an
+ * asset or an object. The check reads the captured content only, never a file.
  */
-import { spriteSheetProblems } from '@thirdlight/project-model/sprite-sheet-check';
+import { spriteSheetProblems, spriteUseProblems } from '@thirdlight/project-model/sprite-sheet-check';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
 /** How long after the last change a check runs: a burst of edits settles first. */
 const SETTLE_MS = 100;
 
 /** The changes that can make or cure a line. */
-const CHANGES = new Set(['setSpriteSheet', 'editSpriteSheet', 'publishAsset', 'removeAsset', 'importAssets', 'importResources', 'setAssetOptions']);
+const CHANGES = new Set([
+  ...['setSpriteSheet', 'editSpriteSheet', 'publishAsset', 'removeAsset', 'importAssets', 'importResources', 'setAssetOptions'],
+  // An object that shows a sheet: placed, changed, gone, or in another scene.
+  ...['setComponent', 'createEntity', 'pasteEntities', 'updateEntity', 'deleteEntity', 'restoreSubtree', 'moveEntitiesScene', 'setSceneIndex', 'createPrefab', 'updatePrefab', 'removePrefab', 'instantiatePrefab'],
+]);
 
 export interface SpriteProblemChecker {
   loaded(projectId: string): void;
@@ -38,7 +43,8 @@ export function createSpriteProblemChecker(deps: {
       const captured = deps.service.readCapturedV3(projectId);
       if (!captured.ok) return;
       const before = last.get(projectId);
-      const now = new Map(spriteSheetProblems(captured.read.content as never).map((p) => [p.line, p.code] as const));
+      const { content, scenes } = captured.read;
+      const now = new Map([...spriteSheetProblems(content as never), ...spriteUseProblems(content as never, scenes ?? [])].map((p) => [p.line, p.code] as const));
       for (const [line, code] of before ?? []) if (now.get(line) !== code) deps.withdrawProblem(projectId, code, line);
       for (const [line, code] of now) if (before?.get(line) !== code) deps.recordProblem(projectId, code, line);
       last.set(projectId, now);

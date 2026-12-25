@@ -46,11 +46,12 @@ const IN_USE_LISTED = 16;
  * first few.
  */
 /** What a delete removes, and the argument naming it. */
-export type DeletedKind = 'asset' | 'prefab' | 'behavior' | 'trusted source';
-const ID_KEY: Readonly<Record<DeletedKind, 'assetId' | 'prefabId' | 'behaviorId' | 'sourceDigest'>> = {
+export type DeletedKind = 'asset' | 'prefab' | 'behavior' | 'sprite sheet' | 'trusted source';
+const ID_KEY: Readonly<Record<DeletedKind, 'assetId' | 'prefabId' | 'behaviorId' | 'sheetId' | 'sourceDigest'>> = {
   asset: 'assetId',
   prefab: 'prefabId',
   behavior: 'behaviorId',
+  'sprite sheet': 'sheetId',
   'trusted source': 'sourceDigest',
 };
 
@@ -75,7 +76,8 @@ export function contentInUse(kind: DeletedKind, id: string, errors: readonly { p
   };
 }
 
-function refusedByGate(kind: DeletedKind, id: string, error: CommandError): CommandError {
+/** The refusal of a delete whose result does not hold: what no longer resolves names the record. */
+export function refusedByGate(kind: DeletedKind, id: string, error: CommandError): CommandError {
   const details = (error.details ?? []) as unknown as { path?: string; document?: string; sceneId?: string }[];
   return contentInUse(kind, id, details.length > 0 ? details : [{ path: error.path ?? '' }]);
 }

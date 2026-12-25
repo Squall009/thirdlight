@@ -8,7 +8,7 @@
  *   command. The change records what differs before and after as a patch, and
  *   its undo is the patch back; a large sheet is not written into the history
  *   for one step's time.
- * - `deleteSpriteSheet {sheetId}` removes one. Its textures stay.
+ * - `deleteSpriteSheet {sheetId}` removes one no object shows. Its textures stay.
  *
  * A page given without its `size` gets its image's. Whether the images fit
  * the sheet is not checked here: Problems says so, and a sheet may be made
@@ -20,6 +20,7 @@ import {
 } from '@thirdlight/project-model';
 
 import { contentOf, type OpInput } from './content-ops';
+import { refusedByGate } from './delete-content-ops';
 import { fieldMissing, fieldType, fieldUnexpected, fieldValue, isPlainObjectStrict, type CommandError } from './errors';
 import { deepClone, gateResultState, type OpOutcome } from './ops';
 import { withListRecord } from './record-lists';
@@ -116,12 +117,13 @@ export function replaySpriteSheetPatch(content: ContentDocument, sheetId: string
   return sheet === undefined ? null : withSpriteSheet(content, sheetId, applySpriteSheetPatch(sheet, patch));
 }
 
-/** `deleteSpriteSheet`: remove one sheet. */
+/** `deleteSpriteSheet`: remove one sheet no object shows. */
 export function applyDeleteSpriteSheet(input: OpInput, args: { sheetId: string }): OpOutcome {
   const { sheetId } = args;
   const previous = spriteSheetsOf(contentOf(input.content)).find((s) => s.sheetId === sheetId);
   if (previous === undefined) return missingSheet(sheetId);
-  return commit(input, sheetId, null, { type: 'setSpriteSheet', sheetId, previous: deepClone(previous), next: null }, { kind: 'setSpriteSheet', sheetId, restore: deepClone(previous) });
+  const out = commit(input, sheetId, null, { type: 'setSpriteSheet', sheetId, previous: deepClone(previous), next: null }, { kind: 'setSpriteSheet', sheetId, restore: deepClone(previous) });
+  return out.ok ? out : { ok: false, error: refusedByGate('sprite sheet', sheetId, out.error) };
 }
 
 const EDIT_FIELDS: readonly string[] = ['sheetId', ...SPRITE_PATCH_FIELDS, 'grid'];

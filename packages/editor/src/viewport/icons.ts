@@ -41,6 +41,7 @@ export const ICON_FILES: Readonly<Record<IconKind, string>> = {
   hitbox: './icons/objects/hitbox.webp',
   health: './icons/objects/health.webp',
   prefab: './icons/prefab.png',
+  sprite: './icons/kinds/spritesheet.webp',
   model: './icons/model.png',
   box: './icons/box.png',
   empty: './icons/empty.png',

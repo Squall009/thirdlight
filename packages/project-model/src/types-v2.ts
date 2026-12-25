@@ -550,6 +550,7 @@ export interface PrefabComponentsV4Extra {
   interactor?: EntityComponentsV3['interactor'];
   socketAttach?: EntityComponentsV3['socketAttach'];
   parts?: EntityComponentsV3['parts'];
+  sprite?: EntityComponentsV3['sprite'];
   spline?: EntityComponentsV3['spline'];
   architecture?: EntityComponentsV3['architecture'];
 }

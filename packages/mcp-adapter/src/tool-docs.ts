@@ -82,9 +82,15 @@ import {
   DRESSING_FORMAT,
   DRESSING_LIMITS,
   VOXEL_KIT_LIMITS,
+  SPRITE_COMPONENT_LIMITS,
+  SPRITE_DEFAULTS,
   SPRITE_DIRECTION_SETS,
+  SPRITE_DIRECTIONS,
+  SPRITE_FACINGS,
   SPRITE_LIMITS,
+  SPRITE_LOOK_FIELDS,
   SPRITE_SHEET_FORMAT,
+  SPRITE_TURNS,
   GRAPH_LIMITS,
   MATERIAL_DATA_MAX,
   LIGHT_LAYER_COUNT,
@@ -422,6 +428,8 @@ export const TOOL_DETAILS = {
     'editSpriteSheet {sheetId, name?, pixelsPerMetre?, pivot? (null: none), palette? (null: none), pages? (the whole list), removeFrames? [id], frames? [row] (added, or in place of the one with its id), removeAnimations? [name], animations? [animation], grid? {page? (0), cell [w, h], margin? [left, top], spacing? [across, down], count? [columns, rows] (absent: as many as fit), name?} (cuts a page into even frames <name>-<row>-<column>, name absent p<page>)} ' +
     'changes parts of one: removals first, then the whole sheet is checked (a direction naming a frame it lacks is refused); the history keeps what changed. A sheet larger than one request is made in steps this way, or its file is put into the game folder. deleteSpriteSheet {sheetId} (its textures stay). ' +
     'What its textures are is a line in Problems, never a refusal: sprite_texture_missing, sprite_page_changed (another shape than the frames were cut from), sprite_map_size, sprite_frames_close (a compressed page whose frames share a block: import sprite pages without compression). tl_content_query target="index" kind="spritesheet" lists them; with id and records: true it answers the whole sheet. ' +
+    'An object shows one through its sprite component (instead of a model, box or instances): {sheet (sheetId), animation? (absent: the sheet\'s first by name) or frame? (one frame, held), speed? (' + String(SPRITE_COMPONENT_LIMITS.speed.min) + '-' + String(SPRITE_COMPONENT_LIMITS.speed.max) + ', ' + String(SPRITE_DEFAULTS.speed) + '), randomStart? (true), direction? (where the figure faces: ' + SPRITE_TURNS.join(', ') + ' (the way it last moved) or one side every view sees: ' + SPRITE_DIRECTIONS.join(', ') + '; ' + SPRITE_DEFAULTS.direction + '), facing? (how the picture stands: ' + SPRITE_FACINGS.join(', ') + '; ' + SPRITE_DEFAULTS.facing + '), ' +
+    'tint?, flash? ("#rrggbb"), flashAmount?, cutoff?, lightWrap? (0-1), paletteRow? (a sheet with a palette), castShadow?, receiveShadow?, lightLayers?}. The object stands at the figure\'s pivot; its scale makes the picture larger. An animation or frame the sheet lacks is a line in Problems (sprite_picture_missing) and shows the sheet\'s first picture; a side it lacks shows the nearest. Scripts play it with ctx.sprite(id) (play, queue, stop, show, setSpeed, setDirection, face, setSheet), hear its events in ctx.events, and write ' + SPRITE_LOOK_FIELDS.join(', ') + ' with ctx.entity(id).set("sprite", …). ' +
     'Project UI (drawn by the game host over the view, in Play and exports): setUiDocument {document: {uiDocumentId, name, layer? (-100..100), modal?, focus? (takes keyboard/gamepad focus; default modal), ' +
     'actionMap? (gameplay|ui: the only input map active while it has focus), theme? (uiThemeId), scale? {reference: [w, h], mode: fit|width|height|cover (fills the view, the box larger than it)|expand (fits, the box grown to the view\'s shape)}, styles? {name: style}, icons? {name: {asset: texture, rect?: [x, y, w, h]}}, ' +
     'tweens? {name: {kind: fade|slide|scale|stamp, duration 0.01-10 s, delay?, easing?: linear|easeIn|easeOut|easeInOut|back, from?, to?, direction?: left|right|up|down, distance?}}, showTween?, hideTween?, initialFocus? (widget id), onCancel? (action), root: widget}} ' +
@@ -821,7 +829,7 @@ const COMMAND_AREAS: readonly { id: string; title: string; from: string }[] = [
   { id: 'effects', title: 'Visual effects', from: 'Visual effects (visual only' },
   { id: 'script-libraries', title: 'Script libraries and staged library edits', from: 'Script libraries (shared TypeScript' },
   { id: 'voxel-kits', title: 'Voxel kits and scatters', from: 'Voxel kits (a material' },
-  { id: 'sprites', title: 'Sprite sheets', from: 'Sprite sheets (flat figures' },
+  { id: 'sprites', title: 'Sprites and sprite sheets', from: 'Sprite sheets (flat figures' },
   { id: 'ui', title: 'Project UI: documents, widgets, styles, actions', from: 'Project UI (drawn by the game host' },
   { id: 'shell', title: 'The game shell', from: 'The game shell: setShell' },
   { id: 'dialogue', title: 'Dialogue', from: 'Text widgets may also take content' },

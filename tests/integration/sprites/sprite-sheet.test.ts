@@ -9,6 +9,8 @@
  * - a sheet file put into the game folder comes in whole, as one undo step;
  * - Problems names an image the project lacks and one drawn in another
  *   shape, and lets go of both once they are mended;
+ * - an object shows it by its `sprite` component; a sheet an object shows or
+ *   a script names is not deleted;
  * - a build holds the sheet a script may load, with its image as it was
  *   imported, and leaves one nothing uses at home.
  */
@@ -19,7 +21,7 @@ import { dirname, join } from 'node:path';
 import { testTempBase } from '@thirdlight/backend/testing';
 import { createBehaviorCompiler } from '@thirdlight/behavior-build';
 import { buildContentClosureM3 } from '@thirdlight/exporter';
-import { canonicalSpriteSheet, readRuntimeContentSync, type SpriteSheet } from '@thirdlight/project-model';
+import { canonicalSpriteSheet, readRuntimeContentSync, shippedSpriteSheets, type SpriteSheet } from '@thirdlight/project-model';
 import { openWorkspaceService } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -31,7 +33,7 @@ const PID = 'demo-0001';
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
 
 /** What the sheet check reports (a refused command has its own rows in the same log). */
-const SHEET_CODES = ['sprite_texture_missing', 'sprite_page_changed', 'sprite_map_size', 'sprite_frames_close'];
+const SHEET_CODES = ['sprite_texture_missing', 'sprite_page_changed', 'sprite_map_size', 'sprite_frames_close', 'sprite_picture_missing'];
 
 /** Four figures of 16 × 16 pixels in a row, each another colour. */
 const HERO = makePng(64, 16, (x, y) => [40 * (x >> 4), 200, 90, y > 1 && (x & 15) > 2 && (x & 15) < 13 ? 255 : 0]);
@@ -69,11 +71,11 @@ describe('sprite sheets over HTTP', () => {
     utimesSync(file, then, then);
   };
   /** The sheet check's rows, once `settled` holds of them (it runs a moment after a change). */
-  const problems = async (settled: (rows: string[]) => boolean): Promise<string[]> => {
+  const problems = async (settled: (rows: string[]) => boolean, codes: readonly string[] = SHEET_CODES): Promise<string[]> => {
     let rows: string[] = [];
     for (let i = 0; i < 200; i++) {
       const r = await api(`${tb.authUrl}/api/v1/projects/${PID}/problems`, { method: 'GET', token: tb.adminToken, origin: null });
-      rows = (r.json as { problems: { code: string; message: string }[] }).problems.filter((p) => SHEET_CODES.includes(p.code)).map((p) => `${p.code}: ${p.message}`);
+      rows = (r.json as { problems: { code: string; message: string }[] }).problems.filter((p) => codes.includes(p.code)).map((p) => `${p.code}: ${p.message}`);
       if (settled(rows)) return rows;
       await new Promise((res) => setTimeout(res, 25));
     }
@@ -162,6 +164,53 @@ describe('sprite sheets over HTTP', () => {
     await ok('undo', {});
     await ok('undo', {});
     expect(await problems((r) => r.length === 0)).toEqual([]);
+  });
+
+  it('is shown by an object: its sprite is refused by what is wrong, a picture the sheet lacks is a line in Problems, and a sheet in use stays', async () => {
+    const place = (sprite: Record<string, unknown>, more: Record<string, unknown> = {}) => send('createEntity', { kind: 'group', name: 'Guard', sceneId: captured().scene.sceneId, components: { sprite, ...more } });
+    const refused = async (sprite: Record<string, unknown>, more?: Record<string, unknown>) => ((await place(sprite, more)).json['error'] as { code: string; path?: string; message: string }) ?? {};
+    expect(await refused({ sheet: 'nobody' })).toMatchObject({ message: expect.stringContaining('sprite sheet') });
+    expect(await refused({ sheet: 'hero', animation: 'walk', frame: 'f-0-0' })).toMatchObject({ message: expect.stringContaining('plays an animation or shows one frame') });
+    expect(await refused({ sheet: 'hero', speed: 11 })).toMatchObject({ message: 'speed is from 0 to 10' });
+    expect(await refused({ sheet: 'hero' }, { box: { size: [1, 1, 1], material: { color: '#ffffff' } } })).toHaveProperty('code');
+
+    const made = await place({ sheet: 'hero', animation: 'walk', direction: 'movement', tint: '#FF8800' });
+    expect(made.status, JSON.stringify(made.json).slice(0, 600)).toBe(200);
+    const guard = () => captured().scene.entities.find((e) => e.name === 'Guard')!;
+    const sprite = () => (guard().components as { sprite?: unknown }).sprite;
+    expect(sprite()).toEqual({ sheet: 'hero', animation: 'walk', direction: 'movement', tint: '#ff8800' });
+
+    // A picture the sheet does not have opens and saves: it is said once, however many objects ask for it.
+    await ok('setComponent', { entityId: guard().id, component: 'sprite', value: { sheet: 'hero', animation: 'dance' } });
+    expect((await place({ sheet: 'hero', animation: 'dance' })).status).toBe(200);
+    const lacks = await problems((r) => r.some((m) => m.includes('1 more object')));
+    expect(lacks).toEqual([expect.stringMatching(/^sprite_picture_missing: .*The hero.*no animation "dance".*"Guard".*1 more object/)]);
+    await ok('undo', {});
+    await ok('undo', {});
+    expect(await problems((r) => r.length === 0)).toEqual([]);
+    expect(sprite()).toEqual({ sheet: 'hero', animation: 'walk', direction: 'movement', tint: '#ff8800' });
+
+    const kept = await send('deleteSpriteSheet', { sheetId: 'hero' });
+    expect(kept.json).toMatchObject({ ok: false, error: { code: 'reference_in_use', sheetId: 'hero', message: expect.stringContaining('sprite sheet "hero" is still used (1 reference') } });
+    await ok('deleteEntity', { entityId: guard().id });
+    await ok('deleteSpriteSheet', { sheetId: 'hero' });
+    await ok('undo', {});
+    await ok('undo', {});
+    expect(sprite()).toMatchObject({ sheet: 'hero' });
+    expect(Object.keys(await sheets())).toEqual(['hero', 'villain']);
+    // The object is what ships it (below, an address does).
+    expect(shippedSpriteSheets(captured().content, captured().scene.entities).map((s) => s.sheetId)).toEqual(['hero']);
+    await ok('deleteEntity', { entityId: guard().id });
+  });
+
+  it('is not deleted while a script names it, and a script naming one that would not ship is a line in Problems', async () => {
+    await ok('setScriptLibrary', { libraryId: 'costumes', name: 'Costumes', files: [{ path: 'src/index.ts', text: 'export const RED = "villain";\n' }] });
+    const named = await problems((r) => r.length > 0, ['script_names_unloadable_asset']);
+    expect(named).toEqual([expect.stringMatching(/A script names a sprite sheet that isn't loadable: "villain" \(library costumes/)]);
+    expect((await send('deleteSpriteSheet', { sheetId: 'villain' })).json).toMatchObject({ ok: false, error: { code: 'reference_in_use', message: expect.stringContaining('library costumes') } });
+    await ok('undo', {});
+    await ok('deleteSpriteSheet', { sheetId: 'villain' });
+    await ok('undo', {});
   });
 
   it('ships the sheet a script may load, its image untouched, and leaves out one nothing uses', async () => {

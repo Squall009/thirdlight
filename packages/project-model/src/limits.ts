@@ -55,7 +55,8 @@ export { AREA_LIGHT_DEFAULTS, AREA_LIGHT_SHAPES, AREA_LIGHT_SIZE_MAX } from './a
 export { KIT_LIMITS, VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS } from './voxel-kit';
 export { DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS } from './dressing';
 export { BIOME_FORMAT, BIOME_LIMITS, BIOME_REFUSED_CONDITIONS } from './biome';
-export { SPRITE_DIRECTION_SETS, SPRITE_LIMITS, SPRITE_SHEET_FORMAT } from './sprite-sheet';
+export { SPRITE_COMPONENT_LIMITS, SPRITE_DEFAULTS, SPRITE_FACINGS, SPRITE_LOOK_FIELDS, SPRITE_TURNS } from './sprite';
+export { SPRITE_DIRECTION_SETS, SPRITE_DIRECTIONS, SPRITE_LIMITS, SPRITE_SHEET_FORMAT } from './sprite-sheet';
 // The material model's ranges and the engine's physical profiles.
 export { ENGINE_MATERIAL_PROFILES, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS } from './material-profiles';
 export { VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES } from './voxel-materials';

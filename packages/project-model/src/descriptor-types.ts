@@ -81,10 +81,10 @@ export function importKindOf(name: string): DescriptorAssetKind | null {
 }
 
 /** What an `ref` field names (besides assets, entities and scenes). */
-export type DescriptorRefTarget = 'material' | 'animator' | 'behavior' | 'prefab' | 'animatorParameter' | 'animatorState' | 'clip' | 'effect' | 'uiDocument' | 'uiTheme' | 'uiTween' | 'uiWidget' | 'behaviorGroup' | 'inputMap' | 'mode' | 'kit';
+export type DescriptorRefTarget = 'material' | 'animator' | 'behavior' | 'prefab' | 'animatorParameter' | 'animatorState' | 'clip' | 'effect' | 'uiDocument' | 'uiTheme' | 'uiTween' | 'uiWidget' | 'behaviorGroup' | 'inputMap' | 'mode' | 'kit' | 'spritesheet';
 
 /** String formats (validation hints and widget choices). */
-export type DescriptorStringFormat = 'id' | 'name' | 'identifier' | 'keyCode' | 'counter' | 'multiline' | 'sha256' | 'materialSlot' | 'boneName' | 'socketNode' | 'ownBone';
+export type DescriptorStringFormat = 'id' | 'name' | 'identifier' | 'keyCode' | 'counter' | 'multiline' | 'sha256' | 'materialSlot' | 'boneName' | 'socketNode' | 'ownBone' | 'spriteAnimation' | 'spriteFrame';
 
 /** A condition on a sibling field (`key`) or, with `../key`, on a field of the enclosing object. */
 export interface FieldCondition {
@@ -383,9 +383,10 @@ export const COMPONENT_ICONS = [
   'sensor',
   'hitbox',
   'health',
-  // What it is made from: a prefab copy, a model, a box (the most general last).
+  // What it is made from: a prefab copy, a model, a sprite, a box (the most general last).
   'prefab',
   'model',
+  'sprite',
   'box',
 ] as const;
 export type ComponentIcon = (typeof COMPONENT_ICONS)[number];

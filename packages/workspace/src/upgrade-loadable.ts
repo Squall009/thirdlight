@@ -16,7 +16,7 @@ import { join } from 'node:path';
 
 import { canonicalLabels, isLoadable, type ContentCatalogV4 } from '@thirdlight/project-model';
 
-import { scriptNamedAssets } from './script-names';
+import { scriptNamedItems } from './script-names';
 import { writeAtomic, type WriteOps } from './write';
 
 /** The report of an open's upgrade, written next to `project.json`. */
@@ -30,7 +30,7 @@ type AssetLike = { assetId: string; address?: string; labels?: string[] };
 export interface LoadabilityUpgrade {
   content: ContentCatalogV4;
   /** Assets that got the label, with the scripts that name them. */
-  labeled: { assetId: string; scripts: string[] }[];
+  labeled: { assetId: string; scripts: readonly string[] }[];
   /** Assets whose address moved from beside the record into it. */
   addressed: string[];
   /** Whether any record changed (a rewrite of old sidecars alone changes none). */
@@ -46,8 +46,8 @@ export function upgradeLoadability(content: ContentCatalogV4, legacy: ReadonlySe
   const assets = content.assets as unknown as AssetLike[];
   const applies = (id: string): boolean => legacy === 'all' || legacy.has(id);
   if (!assets.some((a) => applies(a.assetId))) return null;
-  const named = new Map(scriptNamedAssets(read, content).filter((n) => applies(n.assetId)).map((n) => [n.assetId, n.scripts]));
-  const labeled: { assetId: string; scripts: string[] }[] = [];
+  const named = new Map(scriptNamedItems(read, content).filter((n) => n.kind === 'asset' && applies(n.id)).map((n) => [n.id, n.scripts]));
+  const labeled: { assetId: string; scripts: readonly string[] }[] = [];
   const addressed: string[] = [];
   const next = assets.map((a) => {
     if (!applies(a.assetId)) return a;

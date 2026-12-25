@@ -237,6 +237,8 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   fogBody?: import('./fog-body').FogBodyComponent;
   /** v4 only: the parts the object's model wears, by slot (`parts.ts`). */
   parts?: import('./parts').PartsComponent;
+  /** v4 only: a flat figure from a sprite sheet, standing on the object's place. */
+  sprite?: import('./sprite').SpriteComponent;
   /** v4 only: vertex paint on the object's model meshes or its generated mesh's paths. */
   vertexPaint?: import('./vertex-paint').VertexPaintComponent;
   /** v4 only: a heightfield terrain (retired: kept as stored, read by nothing; retired-formats.ts). */

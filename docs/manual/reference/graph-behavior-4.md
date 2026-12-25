@@ -1,8 +1,387 @@
-# Graph: Visual script (part 4, from Set visible (`api.game.setVisible`))
+# Graph: Visual script (part 4, from Set sprite sheet (`api.sprite.setSheet`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-sprite-set-sheet"></a>
+### Set sprite sheet (`api.sprite.setSheet`)
+
+Show another sprite sheet (another costume): it goes on in the animation of the same name, else at the start of that sheet's first. False when the game has no such sheet. An empty entity means this object.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `sheetId` "sheet" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `sheetId` | sheet | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-sprite-sheet"></a>
+### Sprite sheet (`api.sprite.sheet`)
+
+The id of the sprite sheet it shows. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `value` (string)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-sprite-animation"></a>
+### Sprite animation (`api.sprite.animation`)
+
+The name of its animation ("" while it shows one frame). An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `value` (string)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-sprite-step"></a>
+### Sprite step (`api.sprite.step`)
+
+Which step of its animation shows, from 0. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-sprite-time"></a>
+### Sprite time (`api.sprite.time`)
+
+Seconds into its animation, as at speed 1. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-sprite-playing"></a>
+### Sprite playing (`api.sprite.playing`)
+
+Whether its animation plays: false once one that does not loop has reached its end, while it is held, and while one frame shows. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "entity" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+
+<a id="graph-behavior--timers"></a>
+## Timers
+
+- Start timer (`api.timers.after`): Fire once, `seconds` from this step. Returns `false` (and changes nothing) when a one-shot timer of that name and length is already running — a script may call it every step; a different length restarts it.
+- Start repeating timer (`api.timers.every`): Fire every `seconds`, the first time `seconds` from this step. Returns `false` (and changes nothing) when a repeating timer of that name and period is already running.
+- Timer fired (`api.timers.fired`): True in the step the timer fires (in every phase of that step).
+- Cancel timer (`api.timers.cancel`): Stop a timer; `false` when none of that name was running.
+
+<a id="node-behavior--api-timers-after"></a>
+### Start timer (`api.timers.after`)
+
+Fire once, `seconds` from this step. Returns `false` (and changes nothing) when a one-shot timer of that name and length is already running — a script may call it every step; a different length restarts it.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `name` "timer" (string)
+- `seconds` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | timer | string | `""` | ≤ 256 chars |
+| `seconds` | seconds | number | `1` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-timers-every"></a>
+### Start repeating timer (`api.timers.every`)
+
+Fire every `seconds`, the first time `seconds` from this step. Returns `false` (and changes nothing) when a repeating timer of that name and period is already running.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `name` "timer" (string)
+- `seconds` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | timer | string | `""` | ≤ 256 chars |
+| `seconds` | seconds | number | `1` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-timers-fired"></a>
+### Timer fired (`api.timers.fired`)
+
+True in the step the timer fires (in every phase of that step).
+
+Inputs:
+
+- `name` "timer" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | timer | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-timers-cancel"></a>
+### Cancel timer (`api.timers.cancel`)
+
+Stop a timer; `false` when none of that name was running.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `name` "timer" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | timer | string | `""` | ≤ 256 chars |
+
+<a id="graph-behavior--signals"></a>
+## Signals
+
+- Emit signal (`api.signals.emit`): Send a named signal; switches, doors and scripts see it in the next step.
+- Signal received (`api.signals.on`): Emitted in the previous step (by a switch, a trigger or a script).
+
+<a id="node-behavior--api-signals-emit"></a>
+### Emit signal (`api.signals.emit`)
+
+Send a named signal; switches, doors and scripts see it in the next step.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `name` "signal" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | signal | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-signals-on"></a>
+### Signal received (`api.signals.on`)
+
+Emitted in the previous step (by a switch, a trigger or a script).
+
+Inputs:
+
+- `name` "signal" (string)
+
+Outputs:
+
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | signal | string | `""` | ≤ 256 chars |
+
+<a id="graph-behavior--messages"></a>
+## Messages
+
+- Send message (`api.messages.send`): Send a message (name: 1–64 letters, digits or _ . : -) with an optional value (a number, text of at most 256 characters or true/false) to every script, or only to the scripts on entity `target`. `false` when it is refused (a bad name or value, or the step's limit).
+- Messages received (`api.messages.received`): The messages of that name sent in the previous step to every script or to this entity, in send order.
+
+<a id="node-behavior--api-messages-send"></a>
+### Send message (`api.messages.send`)
+
+Send a message (name: 1–64 letters, digits or _ . : -) with an optional value (a number, text of at most 256 characters or true/false) to every script, or only to the scripts on entity `target`. `false` when it is refused (a bad name or value, or the step's limit).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `name` "message" (string)
+- `value` (number): type from field `value_type`
+- `target` "to entity (empty: every script)" (string)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | message | string | `""` | ≤ 256 chars |
+| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
+| `value` | value | string | `""` | ≤ 256 chars |
+| `target` | to entity (empty: every script) | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-messages-received"></a>
+### Messages received (`api.messages.received`)
+
+The messages of that name sent in the previous step to every script or to this entity, in send order.
+
+Inputs:
+
+- `name` "message" (string)
+
+Outputs:
+
+- `value` (list)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | message | string | `""` | ≤ 256 chars |
+
+<a id="graph-behavior--game"></a>
+## Game
+
+- Counter value (`api.game.counter`): The current value of one of the run's counters (0 when it was never added to).
+- Add to counter (`api.game.add`): Add to one of the run's named counters; HUD documents read them (`$flow.counters.<name>`). A name is a letter or _, then up to 31 letters, digits or _ (what a save keeps): any other name is refused (false, one Problems line) and no counter changes.
+- Player health (`api.game.health`): A player character's health (a controller's object: `entityId`, absent: the first player controller), or null when it has none. An empty entity means this object.
+- Set visible (`api.game.setVisible`): Show or hide an entity (and its children) until the next run; it still collides and triggers. An empty entity means this object.
+
+<a id="node-behavior--api-game-counter"></a>
+### Counter value (`api.game.counter`)
+
+The current value of one of the run's counters (0 when it was never added to).
+
+Inputs:
+
+- `name` "counter" (string)
+
+Outputs:
+
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | counter | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-game-add"></a>
+### Add to counter (`api.game.add`)
+
+Add to one of the run's named counters; HUD documents read them (`$flow.counters.<name>`). A name is a letter or _, then up to 31 letters, digits or _ (what a save keeps): any other name is refused (false, one Problems line) and no counter changes.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `name` "counter" (string)
+- `amount` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | counter | string | `""` | ≤ 256 chars |
+| `amount` | amount | number | `1` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-game-health"></a>
+### Player health (`api.game.health`)
+
+A player character's health (a controller's object: `entityId`, absent: the first player controller), or null when it has none. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "player" (string)
+
+Outputs:
+
+- `current` (number)
+- `max` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | player | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-game-set-visible"></a>
 ### Set visible (`api.game.setVisible`)
@@ -1069,312 +1448,3 @@ Fields:
 |---|---|---|---|---|
 | `target_type` | target type | enum | `"number"` | `number`, `string` |
 | `target` | target | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--save"></a>
-## Save
-
-- Saved value (`api.save.get`): The value kept under `key` (undefined when there is none).
-- Save value (`api.save.set`): Keep a value under `key`; `false` when it does not fit (a bad key, 64 keys, 4 KB).
-- Remove saved value (`api.save.remove`): Forget the value under `key`.
-- Saved keys (`api.save.keys`): The keys of the kept values.
-
-<a id="node-behavior--api-save-get"></a>
-### Saved value (`api.save.get`)
-
-The value kept under `key` (undefined when there is none).
-
-Inputs:
-
-- `key` (string)
-
-Outputs:
-
-- `value` (number): type from field `value_type`
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `key` | key | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
-
-<a id="node-behavior--api-save-set"></a>
-### Save value (`api.save.set`)
-
-Keep a value under `key`; `false` when it does not fit (a bad key, 64 keys, 4 KB).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `key` (string)
-- `value` (number): type from field `value_type`
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `key` | key | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string`, `vector`, `list`, `map` |
-| `value` | value | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-save-remove"></a>
-### Remove saved value (`api.save.remove`)
-
-Forget the value under `key`.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `key` (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `key` | key | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-save-keys"></a>
-### Saved keys (`api.save.keys`)
-
-The keys of the kept values.
-
-Outputs:
-
-- `value` (list)
-
-<a id="graph-behavior--splines"></a>
-## Splines
-
-- Spline length (`api.splines.length`): Metres along an object's spline (null when the object carries none or is not loaded). An empty entity means this object.
-- Spline point at (`api.splines.at`): The place and cross-section `distance` metres along an object's spline (clamped to its ends; a closed one wraps), or null without one. An empty entity means this object.
-- Nearest on spline (`api.splines.nearest`): The nearest place on an object's spline to a world position (`level`: measured across the ground, x and z only), or null without one. An empty entity means this object.
-
-<a id="node-behavior--api-splines-length"></a>
-### Spline length (`api.splines.length`)
-
-Metres along an object's spline (null when the object carries none or is not loaded). An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-
-Outputs:
-
-- `value` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-splines-at"></a>
-### Spline point at (`api.splines.at`)
-
-The place and cross-section `distance` metres along an object's spline (clamped to its ends; a closed one wraps), or null without one. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-- `distance` (number)
-
-Outputs:
-
-- `distance` (number)
-- `position` (vector)
-- `tangent` (vector)
-- `right` (vector)
-- `up` (vector)
-- `width` (number)
-- `roll` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `distance` | distance | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-splines-nearest"></a>
-### Nearest on spline (`api.splines.nearest`)
-
-The nearest place on an object's spline to a world position (`level`: measured across the ground, x and z only), or null without one. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "entity" (string)
-- `position` (vector)
-- `level` (boolean)
-
-Outputs:
-
-- `distance` (number)
-- `position` (vector)
-- `offset` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | entity | string | `""` | ≤ 256 chars |
-| `position` | position | vector | `[0,0,0]` | -1000000000 – 1000000000; 3 components |
-| `level` | level | boolean | `false` |  |
-
-<a id="graph-behavior--voxels"></a>
-## Voxels
-
-- Worlds (`api.voxels.worlds`): The loaded worlds' names, in load order.
-- Voxels changes (`api.voxels.changes`): The changes swapped in since the previous step, every world's, in swap order.
-- Voxels waits (`api.voxels.waits`): The `whenResident` waits answered at this step's start.
-- Voxels saves (`api.voxels.saves`): The saves (`save()`) answered at this step's start.
-- Voxels paths (`api.voxels.paths`): The paths (`findPath`) answered at this step's start, in the order asked.
-- Voxels reaches (`api.voxels.reaches`): The reaches (`reach`) answered at this step's start, in the order asked.
-- Voxels mismatches (`api.voxels.mismatches`): The restored chunks found made on other world files than now, since the previous step, and whether the save was kept there.
-- Voxel at (`api.voxels.get`): The voxel at a world position, or null where the world is not loaded there (never air for that). Inside a structure: its voxel where its cell is not air, else the world's own.
-- Light coverage at (`api.voxels.coverageAt`): How much of the light a cell at a world position blocks, 0 (open) to 1 (solid): the world's own voxels joined with the props marked `affectsLighting` standing in it (never part of the voxels, never saved). In a structure's cell that is not air, the structure's own coverage. Null where the world is not loaded there, or the cell's piece is not built yet.
-- Save voxel changes (`api.voxels.save`): Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document).
-
-<a id="node-behavior--api-voxels-worlds"></a>
-### Worlds (`api.voxels.worlds`)
-
-The loaded worlds' names, in load order.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (list)
-
-<a id="node-behavior--api-voxels-changes"></a>
-### Voxels changes (`api.voxels.changes`)
-
-The changes swapped in since the previous step, every world's, in swap order.
-
-Outputs:
-
-- `value` (list)
-
-<a id="node-behavior--api-voxels-waits"></a>
-### Voxels waits (`api.voxels.waits`)
-
-The `whenResident` waits answered at this step's start.
-
-Outputs:
-
-- `value` (list)
-
-<a id="node-behavior--api-voxels-saves"></a>
-### Voxels saves (`api.voxels.saves`)
-
-The saves (`save()`) answered at this step's start.
-
-Outputs:
-
-- `value` (list)
-
-<a id="node-behavior--api-voxels-paths"></a>
-### Voxels paths (`api.voxels.paths`)
-
-The paths (`findPath`) answered at this step's start, in the order asked.
-
-Outputs:
-
-- `value` (list)
-
-<a id="node-behavior--api-voxels-reaches"></a>
-### Voxels reaches (`api.voxels.reaches`)
-
-The reaches (`reach`) answered at this step's start, in the order asked.
-
-Outputs:
-
-- `value` (list)
-
-<a id="node-behavior--api-voxels-mismatches"></a>
-### Voxels mismatches (`api.voxels.mismatches`)
-
-The restored chunks found made on other world files than now, since the previous step, and whether the save was kept there.
-
-Outputs:
-
-- `value` (list)
-
-<a id="node-behavior--api-voxels-get"></a>
-### Voxel at (`api.voxels.get`)
-
-The voxel at a world position, or null where the world is not loaded there (never air for that). Inside a structure: its voxel where its cell is not air, else the world's own.
-
-Inputs:
-
-- `x` (number)
-- `y` (number)
-- `z` (number)
-
-Outputs:
-
-- `material` (number)
-- `role` (number)
-- `shape` (number)
-- `wetness` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-voxels-coverage-at"></a>
-### Light coverage at (`api.voxels.coverageAt`)
-
-How much of the light a cell at a world position blocks, 0 (open) to 1 (solid): the world's own voxels joined with the props marked `affectsLighting` standing in it (never part of the voxels, never saved). In a structure's cell that is not air, the structure's own coverage. Null where the world is not loaded there, or the cell's piece is not built yet.
-
-Inputs:
-
-- `x` (number)
-- `y` (number)
-- `z` (number)
-
-Outputs:
-
-- `value` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `x` | x | number | `0` | -1000000000 – 1000000000 |
-| `y` | y | number | `0` | -1000000000 – 1000000000 |
-| `z` | z | number | `0` | -1000000000 – 1000000000 |
-
-<a id="node-behavior--api-voxels-save"></a>
-### Save voxel changes (`api.voxels.save`)
-
-Make a save of the game's changes to the world (its structures' too): returns the save's id, answered in `ctx.voxels.saves` at a later step with the save's bytes (and the same as text for a save document).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (number)

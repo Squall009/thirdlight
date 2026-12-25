@@ -1259,24 +1259,35 @@ Fields:
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 | `name` | morph target | string | `""` | ≤ 256 chars |
 
-<a id="graph-behavior--timers"></a>
-## Timers
+<a id="graph-behavior--sprite"></a>
+## Sprite
 
-- Start timer (`api.timers.after`): Fire once, `seconds` from this step. Returns `false` (and changes nothing) when a one-shot timer of that name and length is already running — a script may call it every step; a different length restarts it.
-- Start repeating timer (`api.timers.every`): Fire every `seconds`, the first time `seconds` from this step. Returns `false` (and changes nothing) when a repeating timer of that name and period is already running.
-- Timer fired (`api.timers.fired`): True in the step the timer fires (in every phase of that step).
-- Cancel timer (`api.timers.cancel`): Stop a timer; `false` when none of that name was running.
+- Play sprite animation (`api.sprite.play`): Play an animation of its sheet from the start. The one that plays already goes on, unless `restart` starts it again. Without a name it goes on where it was held, or starts again when it had ended. What waited in the queue goes. False when the sheet has no such animation: the picture stays. An empty entity means this object.
+- Queue sprite animation (`api.sprite.queue`): Play an animation when the one that plays now reaches its end (a looping one: the end of this round), after those that wait already; at once while nothing plays. False when the sheet has no such animation. An empty entity means this object.
+- Hold sprite picture (`api.sprite.stop`): Hold the picture it shows. `play()` goes on from there. An empty entity means this object.
+- Show sprite frame (`api.sprite.show`): Show one frame of its sheet instead of an animation, until one is played (an item's picture, a lever's other side). An empty entity means this object.
+- Set sprite speed (`api.sprite.setSpeed`): Set the playback speed: 1 as the sheet has it, 0 holds the picture. False for a value outside 0–10. An empty entity means this object.
+- Sprite speed (`api.sprite.speed`): The playback speed. An empty entity means this object.
+- Set sprite direction (`api.sprite.setDirection`): Where the figure faces: `object` (as its object is turned), `movement` (the way it last moved), or one side every view sees: `front`, `front-right`, `right`, `back-right`, `back`, `back-left`, `left`, `front-left`. False for another word. An empty entity means this object.
+- Turn sprite to (`api.sprite.face`): Turn the figure to a direction on the ground (world x and z, any length), until `setDirection` says otherwise. Every view shows the side it then sees. False for 0, 0. An empty entity means this object.
+- Set sprite sheet (`api.sprite.setSheet`): Show another sprite sheet (another costume): it goes on in the animation of the same name, else at the start of that sheet's first. False when the game has no such sheet. An empty entity means this object.
+- Sprite sheet (`api.sprite.sheet`): The id of the sprite sheet it shows. An empty entity means this object.
+- Sprite animation (`api.sprite.animation`): The name of its animation ("" while it shows one frame). An empty entity means this object.
+- Sprite step (`api.sprite.step`): Which step of its animation shows, from 0. An empty entity means this object.
+- Sprite time (`api.sprite.time`): Seconds into its animation, as at speed 1. An empty entity means this object.
+- Sprite playing (`api.sprite.playing`): Whether its animation plays: false once one that does not loop has reached its end, while it is held, and while one frame shows. An empty entity means this object.
 
-<a id="node-behavior--api-timers-after"></a>
-### Start timer (`api.timers.after`)
+<a id="node-behavior--api-sprite-play"></a>
+### Play sprite animation (`api.sprite.play`)
 
-Fire once, `seconds` from this step. Returns `false` (and changes nothing) when a one-shot timer of that name and length is already running — a script may call it every step; a different length restarts it.
+Play an animation of its sheet from the start. The one that plays already goes on, unless `restart` starts it again. Without a name it goes on where it was held, or starts again when it had ended. What waited in the queue goes. False when the sheet has no such animation: the picture stays. An empty entity means this object.
 
 Inputs:
 
 - `in` "" (exec): takes several wires
-- `name` "timer" (string)
-- `seconds` (number)
+- `entityId` "entity" (string)
+- `name` "animation" (string)
+- `restart` (boolean)
 
 Outputs:
 
@@ -1287,19 +1298,20 @@ Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `name` | timer | string | `""` | ≤ 256 chars |
-| `seconds` | seconds | number | `1` | -1000000000 – 1000000000 |
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `name` | animation | string | `""` | ≤ 256 chars |
+| `restart` | restart | boolean | `false` |  |
 
-<a id="node-behavior--api-timers-every"></a>
-### Start repeating timer (`api.timers.every`)
+<a id="node-behavior--api-sprite-queue"></a>
+### Queue sprite animation (`api.sprite.queue`)
 
-Fire every `seconds`, the first time `seconds` from this step. Returns `false` (and changes nothing) when a repeating timer of that name and period is already running.
+Play an animation when the one that plays now reaches its end (a looping one: the end of this round), after those that wait already; at once while nothing plays. False when the sheet has no such animation. An empty entity means this object.
 
 Inputs:
 
 - `in` "" (exec): takes several wires
-- `name` "timer" (string)
-- `seconds` (number)
+- `entityId` "entity" (string)
+- `name` "animation" (string)
 
 Outputs:
 
@@ -1310,37 +1322,39 @@ Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `name` | timer | string | `""` | ≤ 256 chars |
-| `seconds` | seconds | number | `1` | -1000000000 – 1000000000 |
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `name` | animation | string | `""` | ≤ 256 chars |
 
-<a id="node-behavior--api-timers-fired"></a>
-### Timer fired (`api.timers.fired`)
+<a id="node-behavior--api-sprite-stop"></a>
+### Hold sprite picture (`api.sprite.stop`)
 
-True in the step the timer fires (in every phase of that step).
+Hold the picture it shows. `play()` goes on from there. An empty entity means this object.
 
 Inputs:
 
-- `name` "timer" (string)
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
 
 Outputs:
 
-- `value` (boolean)
+- `then` "" (exec): one wire
 
 Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `name` | timer | string | `""` | ≤ 256 chars |
+| `entityId` | entity | string | `""` | ≤ 256 chars |
 
-<a id="node-behavior--api-timers-cancel"></a>
-### Cancel timer (`api.timers.cancel`)
+<a id="node-behavior--api-sprite-show"></a>
+### Show sprite frame (`api.sprite.show`)
 
-Stop a timer; `false` when none of that name was running.
+Show one frame of its sheet instead of an animation, until one is played (an item's picture, a lever's other side). An empty entity means this object.
 
 Inputs:
 
 - `in` "" (exec): takes several wires
-- `name` "timer" (string)
+- `entityId` "entity" (string)
+- `frame` (string)
 
 Outputs:
 
@@ -1351,70 +1365,19 @@ Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `name` | timer | string | `""` | ≤ 256 chars |
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `frame` | frame | string | `""` | ≤ 256 chars |
 
-<a id="graph-behavior--signals"></a>
-## Signals
+<a id="node-behavior--api-sprite-set-speed"></a>
+### Set sprite speed (`api.sprite.setSpeed`)
 
-- Emit signal (`api.signals.emit`): Send a named signal; switches, doors and scripts see it in the next step.
-- Signal received (`api.signals.on`): Emitted in the previous step (by a switch, a trigger or a script).
-
-<a id="node-behavior--api-signals-emit"></a>
-### Emit signal (`api.signals.emit`)
-
-Send a named signal; switches, doors and scripts see it in the next step.
+Set the playback speed: 1 as the sheet has it, 0 holds the picture. False for a value outside 0–10. An empty entity means this object.
 
 Inputs:
 
 - `in` "" (exec): takes several wires
-- `name` "signal" (string)
-
-Outputs:
-
-- `then` "" (exec): one wire
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `name` | signal | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-signals-on"></a>
-### Signal received (`api.signals.on`)
-
-Emitted in the previous step (by a switch, a trigger or a script).
-
-Inputs:
-
-- `name` "signal" (string)
-
-Outputs:
-
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `name` | signal | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--messages"></a>
-## Messages
-
-- Send message (`api.messages.send`): Send a message (name: 1–64 letters, digits or _ . : -) with an optional value (a number, text of at most 256 characters or true/false) to every script, or only to the scripts on entity `target`. `false` when it is refused (a bad name or value, or the step's limit).
-- Messages received (`api.messages.received`): The messages of that name sent in the previous step to every script or to this entity, in send order.
-
-<a id="node-behavior--api-messages-send"></a>
-### Send message (`api.messages.send`)
-
-Send a message (name: 1–64 letters, digits or _ . : -) with an optional value (a number, text of at most 256 characters or true/false) to every script, or only to the scripts on entity `target`. `false` when it is refused (a bad name or value, or the step's limit).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `name` "message" (string)
-- `value` (number): type from field `value_type`
-- `target` "to entity (empty: every script)" (string)
+- `entityId` "entity" (string)
+- `speed` (number)
 
 Outputs:
 
@@ -1425,46 +1388,17 @@ Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `name` | message | string | `""` | ≤ 256 chars |
-| `value_type` | value type | enum | `"number"` | `number`, `boolean`, `string` |
-| `value` | value | string | `""` | ≤ 256 chars |
-| `target` | to entity (empty: every script) | string | `""` | ≤ 256 chars |
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `speed` | speed | number | `1` | -1000000000 – 1000000000 |
 
-<a id="node-behavior--api-messages-received"></a>
-### Messages received (`api.messages.received`)
+<a id="node-behavior--api-sprite-speed"></a>
+### Sprite speed (`api.sprite.speed`)
 
-The messages of that name sent in the previous step to every script or to this entity, in send order.
+The playback speed. An empty entity means this object.
 
 Inputs:
 
-- `name` "message" (string)
-
-Outputs:
-
-- `value` (list)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `name` | message | string | `""` | ≤ 256 chars |
-
-<a id="graph-behavior--game"></a>
-## Game
-
-- Counter value (`api.game.counter`): The current value of one of the run's counters (0 when it was never added to).
-- Add to counter (`api.game.add`): Add to one of the run's named counters; HUD documents read them (`$flow.counters.<name>`). A name is a letter or _, then up to 31 letters, digits or _ (what a save keeps): any other name is refused (false, one Problems line) and no counter changes.
-- Player health (`api.game.health`): A player character's health (a controller's object: `entityId`, absent: the first player controller), or null when it has none. An empty entity means this object.
-- Set visible (`api.game.setVisible`): Show or hide an entity (and its children) until the next run; it still collides and triggers. An empty entity means this object.
-
-<a id="node-behavior--api-game-counter"></a>
-### Counter value (`api.game.counter`)
-
-The current value of one of the run's counters (0 when it was never added to).
-
-Inputs:
-
-- `name` "counter" (string)
+- `entityId` "entity" (string)
 
 Outputs:
 
@@ -1474,18 +1408,18 @@ Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `name` | counter | string | `""` | ≤ 256 chars |
+| `entityId` | entity | string | `""` | ≤ 256 chars |
 
-<a id="node-behavior--api-game-add"></a>
-### Add to counter (`api.game.add`)
+<a id="node-behavior--api-sprite-set-direction"></a>
+### Set sprite direction (`api.sprite.setDirection`)
 
-Add to one of the run's named counters; HUD documents read them (`$flow.counters.<name>`). A name is a letter or _, then up to 31 letters, digits or _ (what a save keeps): any other name is refused (false, one Problems line) and no counter changes.
+Where the figure faces: `object` (as its object is turned), `movement` (the way it last moved), or one side every view sees: `front`, `front-right`, `right`, `back-right`, `back`, `back-left`, `left`, `front-left`. False for another word. An empty entity means this object.
 
 Inputs:
 
 - `in` "" (exec): takes several wires
-- `name` "counter" (string)
-- `amount` (number)
+- `entityId` "entity" (string)
+- `direction` (string)
 
 Outputs:
 
@@ -1496,26 +1430,30 @@ Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `name` | counter | string | `""` | ≤ 256 chars |
-| `amount` | amount | number | `1` | -1000000000 – 1000000000 |
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `direction` | direction | string | `""` | ≤ 256 chars |
 
-<a id="node-behavior--api-game-health"></a>
-### Player health (`api.game.health`)
+<a id="node-behavior--api-sprite-face"></a>
+### Turn sprite to (`api.sprite.face`)
 
-A player character's health (a controller's object: `entityId`, absent: the first player controller), or null when it has none. An empty entity means this object.
+Turn the figure to a direction on the ground (world x and z, any length), until `setDirection` says otherwise. Every view shows the side it then sees. False for 0, 0. An empty entity means this object.
 
 Inputs:
 
-- `entityId` "player" (string)
+- `in` "" (exec): takes several wires
+- `entityId` "entity" (string)
+- `x` (number)
+- `z` (number)
 
 Outputs:
 
-- `current` (number)
-- `max` (number)
-- `found` (boolean)
+- `then` "" (exec): one wire
+- `value` (boolean)
 
 Fields:
 
 | Field | Label | Type | Default | Range |
 |---|---|---|---|---|
-| `entityId` | player | string | `""` | ≤ 256 chars |
+| `entityId` | entity | string | `""` | ≤ 256 chars |
+| `x` | x | number | `0` | -1000000000 – 1000000000 |
+| `z` | z | number | `0` | -1000000000 – 1000000000 |

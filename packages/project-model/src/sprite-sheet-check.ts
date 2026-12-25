@@ -13,21 +13,26 @@
  * - a compressed image holds frames too close together. The engine reads no
  *   pixel outside a frame, so an uncompressed sheet needs no room between
  *   its frames; compression works on blocks of 4 × 4 pixels, and a block on a
- *   frame's edge mixes the two frames it covers.
+ *   frame's edge mixes the two frames it covers;
+ * - an object shows an animation or a frame its sheet does not have
+ *   (`spriteUseProblems`): one line a name, however many objects ask for it.
  */
 import type { AssetRecordV3 } from './types-v3';
+import { sceneObjectsAssembled } from './prefab-assembly';
+import type { SpriteComponent } from './sprite';
 import { SPRITE_PAGE_MAPS, spriteFrame, type SpriteFrameRow, type SpriteSheet } from './sprite-sheet';
 
 export const SPRITE_TEXTURE_MISSING = 'sprite_texture_missing';
 export const SPRITE_PAGE_CHANGED = 'sprite_page_changed';
 export const SPRITE_MAP_SIZE = 'sprite_map_size';
 export const SPRITE_FRAMES_CLOSE = 'sprite_frames_close';
+export const SPRITE_PICTURE_MISSING = 'sprite_picture_missing';
 
 /** The edge of a compressed texture's block, pixels: what two frames on one need between them. */
 export const COMPRESSED_BLOCK_PX = 4;
 
 export interface SpriteSheetProblem {
-  readonly code: typeof SPRITE_TEXTURE_MISSING | typeof SPRITE_PAGE_CHANGED | typeof SPRITE_MAP_SIZE | typeof SPRITE_FRAMES_CLOSE;
+  readonly code: typeof SPRITE_TEXTURE_MISSING | typeof SPRITE_PAGE_CHANGED | typeof SPRITE_MAP_SIZE | typeof SPRITE_FRAMES_CLOSE | typeof SPRITE_PICTURE_MISSING;
   readonly sheetId: string;
   readonly line: string;
 }
@@ -69,6 +74,45 @@ export function closeSpriteFrames(frames: readonly SpriteFrameRow[], page: numbe
   return { pairs, first };
 }
 
+const nameOf = (s: SpriteSheet): string => `Sprite sheet "${s.name}" (${s.sheetId})`;
+
+/** An object as a scene or a prefab keeps it. */
+interface SpriteHolder {
+  readonly id?: string;
+  readonly localId?: string;
+  readonly name?: string;
+  readonly components: { readonly sprite?: SpriteComponent };
+}
+
+/** What the objects of a project's scenes and prefabs show that their sheets do not have. */
+export function spriteUseProblems(content: { readonly spriteSheets?: readonly SpriteSheet[]; readonly prefabs?: readonly unknown[] } | null | undefined, scenes: readonly unknown[]): SpriteSheetProblem[] {
+  const sheets = new Map((content?.spriteSheets ?? []).map((s) => [s.sheetId, { sheet: s, animations: new Set(s.animations.map((a) => a.name)), frames: new Set(s.frames.map((f) => f[0])) }]));
+  if (sheets.size === 0) return [];
+  /** Per line: its sheet and what it lacks, the first object that asks for it, and how many do. */
+  const lacks = new Map<string, { readonly sheet: SpriteSheet; readonly what: string; readonly first: string; count: number }>();
+  const note = (e: SpriteHolder, where: string): void => {
+    const c = e.components.sprite;
+    const known = c === undefined ? undefined : sheets.get(c.sheet);
+    if (c === undefined || known === undefined) return;
+    const what = c.frame !== undefined ? (known.frames.has(c.frame) ? null : `frame "${c.frame}"`) : c.animation === undefined || known.animations.has(c.animation) ? null : `animation "${c.animation}"`;
+    if (what === null) return;
+    const key = JSON.stringify([c.sheet, what]);
+    const line = lacks.get(key);
+    if (line !== undefined) line.count += 1;
+    else lacks.set(key, { sheet: known.sheet, what, first: `"${e.name ?? e.id ?? e.localId ?? ''}" in ${where}`, count: 1 });
+  };
+  const prefabs = (content?.prefabs ?? []) as readonly { readonly prefabId: string; readonly displayName?: string; readonly entities: readonly SpriteHolder[] }[];
+  for (const sc of scenes as readonly { readonly sceneId: string; readonly entities: readonly SpriteHolder[] }[]) {
+    for (const e of sceneObjectsAssembled(sc.entities as never, prefabs as never) as readonly SpriteHolder[]) note(e, `the scene "${sc.sceneId}"`);
+  }
+  for (const d of prefabs) for (const e of d.entities) note(e, `the prefab "${d.displayName ?? d.prefabId}"`);
+  return [...lacks.values()].map(({ sheet, what, first, count }) => ({
+    code: SPRITE_PICTURE_MISSING,
+    sheetId: sheet.sheetId,
+    line: `${nameOf(sheet)}: it has no ${what}, which ${first} shows${count > 1 ? ` (and ${count - 1} more object${count > 2 ? 's' : ''})` : ''}: name one the sheet has`,
+  }));
+}
+
 /** The lines of every sheet, in the sheets' order. */
 export function spriteSheetProblems(content: { readonly spriteSheets?: readonly SpriteSheet[]; readonly assets?: readonly AssetRecordV3[] } | null | undefined): SpriteSheetProblem[] {
   const sheets = content?.spriteSheets ?? [];
@@ -76,7 +120,7 @@ export function spriteSheetProblems(content: { readonly spriteSheets?: readonly 
   const records = new Map((content?.assets ?? []).map((a) => [a.assetId, a]));
   const out: SpriteSheetProblem[] = [];
   for (const s of sheets) {
-    const named = `Sprite sheet "${s.name}" (${s.sheetId})`;
+    const named = nameOf(s);
     const add = (code: SpriteSheetProblem['code'], text: string): void => void out.push({ code, sheetId: s.sheetId, line: `${named}: ${text}` });
     const facts = (id: string, what: string): TextureFacts | null => {
       const f = textureFacts(records.get(id));

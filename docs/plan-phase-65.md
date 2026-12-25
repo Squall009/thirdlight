@@ -72,8 +72,9 @@ A **content record in a file of its own** that names texture assets, like a dres
 
 ### R2. Sprite component (object)
 
-- Fields: sheet, animation, direction (fixed, from movement, or from script), speed, tint, flash colour and amount,
-  opacity cut-off, light wrap, casts and receives shadows, light layers, facing mode, focus exemption (R6).
+- Fields: sheet, animation or one frame held, direction (as the object is turned, from movement, or one side to every
+  view), speed, a random start, tint, flash colour and amount, opacity cut-off, light wrap, palette row, casts and
+  receives shadows, light layers, facing mode; the focus exemption (R6) comes with 65.14.
 - **Facing modes**: upright and turned to the camera about Y (default), fully to the camera, fixed in the world.
 - The simulation keeps the figure's heading in world terms; which direction's frames that shows is worked out per view
   from the camera's heading, with hysteresis at the borders.
@@ -85,13 +86,15 @@ A **content record in a file of its own** that names texture assets, like a dres
 
 - Runs on the fixed step, in the worker and the page alike, in whole numbers (milliseconds times steps a second), so a
   frame of 100 ms lasts exactly the same steps every time; in the digest, replays and saves.
-- Scripts: play, queue, stop, set direction and speed, read animation, frame and time. Frame events arrive in
-  `ctx.events` like clip events. Matching visual-script nodes and a timeline track.
+- Scripts (`ctx.sprite(id)`): play, queue, stop, show one frame, set direction, heading, speed and sheet, read
+  animation, step and time; the look with `ctx.entity(id).set('sprite', …)`. Events arrive in `ctx.events` like clip
+  events. Matching visual-script nodes (made from the same declarations) and a timeline track (65.7).
 - State machines (65.7): one animator controller kind with a new kind of state that names a sprite animation; a
   controller is all model clips or all sprite animations. Changes of state are cuts. Frame and time stay in the sprite's
   own playback; the animator sets the animation and its speed and is its owner where an object has both.
-- An animation or direction the sheet lacks is a Problems row and one warning; the last picture stays.
-- The page gets only the sprites whose picture changed in a step.
+- An animation or frame the sheet lacks is a Problems row and one warning, and the sheet's first picture stays. A side
+  it lacks shows the nearest it has.
+- The page gets only the sprites whose picture changed in a frame.
 
 ### R4. Drawing
 
@@ -328,7 +331,8 @@ Two fresh agents that had not seen the plan's preferences read the code; questio
 |---|---|
 | 65.0 | done 2026-12-25: §6's pictures, §10's answers, R1–R6 rewritten to them; the picture tool is `sprite-room` |
 | 65.1 | done 2026-12-25: sheets as files, `setSpriteSheet`, `editSpriteSheet` (patches both ways, grid), `deleteSpriteSheet`; Problems; shipped when an object, a prefab or a script's address uses them; read through the project index |
-| 65a: 65.2–65.5, 65.15 | in work: 65.2 next |
+| 65.2 | done 2026-12-25: `sprite` component; playback in the steps, page and worker alike; `ctx.sprite`; looks scripts write; events; saves in mid-animation; Problems for a missing animation or frame; a sheet an object shows or a script names isn't deleted. Drawn from 65.3 on |
+| 65a: 65.3–65.5, 65.15 | in work: 65.3 next |
 | 65b: 65.6, 65.7, 65.14, 65.13 | not started |
 
 **three.js (checked 2026-12-25).** 0.188.0 came out on 2026-12-21; the engine pins 0.187.0. Assessed against
@@ -353,3 +357,8 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
 - **2026-12-25, the independent reviewer**: §10. It changed the plan in four places: sheets have pages; frames and steps
   are rows and edits are ops; sprites are batch members and not rows of the stored copies' table; all directions of an
   animation share their timing.
+- **2026-12-25, building 65.2**: a side the sheet lacks is no warning: a sheet with two sides is normal, and the page
+  shows the nearest. A name the sheet lacks shows a held picture, not the first animation playing, so it is seen. A save
+  keeps a sprite only when something else than its component brought it where it is. A heading taken from movement needs
+  a centimetre of it, and more than 2 m in one step is a change of place, not a walk. A script that names a sheet by id
+  needs it loadable, like an asset: the same Problems line.

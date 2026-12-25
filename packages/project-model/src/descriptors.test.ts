@@ -611,6 +611,10 @@ const COMPONENT_BASES: Record<string, J[]> = {
   audioSource: [{ assetId: 'cue-a', volume: 0.8, range: 12 }, { assetId: 'cue-a', volume: 0.8, range: 12, distanceModel: 'inverse', refDistance: 2, rolloff: 1.5 }],
   animator: [{ controller: 'ctl-a', parameters: { speed: 1, grounded: true }, startTime: 0.25 }, { controller: 'ctl-a', randomStart: true, lookAt: { head: { bone: 'Head', yaw: 60, pitch: 30 }, neck: { bone: 'Neck', yaw: 30, pitch: 20 }, chest: { bone: 'Spine', yaw: 15, pitch: 10 }, target: 'spawn-0001', weight: 0.5, weightParameter: 'speed', turnSpeed: 180 } }, { controller: 'ctl-a', lookAt: { head: { bone: 'Head', yaw: 60, pitch: 30 }, point: [1, 2, 3] } }],
   parts: [{ slots: { chest: { asset: 'part-a', castShadow: false }, boots: { asset: null } } }, { slots: {} }],
+  sprite: [
+    { sheet: 'hero', animation: 'Walk', speed: 1.5, randomStart: true, direction: 'movement', facing: 'camera', tint: '#ff8800', flash: '#ff0000', flashAmount: 0.25, cutoff: 0.4, lightWrap: 0.75, paletteRow: 2, castShadow: false, receiveShadow: false, lightLayers: 3 },
+    { sheet: 'hero', frame: 'hero-0' },
+  ],
   faceMovement: [{ yawRight: 90, yawLeft: -90, turnSeconds: 0.12 }, { mode: 'velocity', yawOffset: -90, turnSeconds: 0.2 }],
   modelAnimation: [{ assetId: 'model-a', version: 1, roles: { idle: { clipIndex: 0 }, run: { clipIndex: 1 }, airborne: { clipIndex: 2 } } }],
   behavior: [{ behaviorId: 'beh-a', values: { speed: 3 } }],

@@ -31,7 +31,7 @@
  * Browser-only (DOM, WebGL/WebGPU, Web Audio, Web Crypto).
  */
 import { pageFlagOn, sha256HexAsync, type SystemFamilies } from '@thirdlight/shared';
-import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PadStyle, type ModelColliderTable, type SaveSchema, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
+import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, spriteTimings, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type PadStyle, type ModelColliderTable, type SaveSchema, type SpriteSheet, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, voxelCoverTable, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
 import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
 import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, createModelFileReader, type ModelFileReader, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
@@ -172,6 +172,8 @@ export interface GamePageManifest {
   lighting?: Record<string, LightingBakeLike>;
   /** The animator controllers. */
   animators?: unknown[];
+  /** The sprite sheets the game's sprites show. */
+  spriteSheets?: SpriteSheet[];
   /** Model rigs (sockets are resolved on them). */
   rigs?: Record<string, unknown>;
   /** The models' `_COL` parts (colliders `{type: 'model'}` are made of them). */
@@ -465,6 +467,7 @@ function pageAssetLoader(o: {
   for (const x of m.materialFunctions ?? []) resourcesById.set((x as { graphId: string }).graphId, x);
   for (const x of m.effects ?? []) resourcesById.set((x as { effectId: string }).effectId, x);
   for (const x of m.animators ?? []) resourcesById.set(x.controllerId, x);
+  for (const x of m.spriteSheets ?? []) resourcesById.set(x.sheetId, x);
   const loadable = async (): Promise<readonly LoadableEntryLike[]> => (o.catalog.version === 4 ? (m.loadable ?? []) : o.catalog.loadable());
   /** The ids a key names (sorted): its address, else an asset or a resource with that id, else every entry with that label. */
   const resolve = async (key: string): Promise<string[]> => {
@@ -480,7 +483,7 @@ function pageAssetLoader(o: {
     // Every asset the named assets and resources need: the rows read so far know every asset a
     // project-wide resource names (the build's shared dependency list); a named asset is looked up.
     const named = await Promise.all(ids.map((id) => o.catalog.lookup(id)));
-    const tables = dependencyTables({ assets: o.catalog.known(), ...(m.materials !== undefined ? { materials: m.materials as { materialId: string }[] } : {}), ...(m.materialFunctions !== undefined ? { functions: m.materialFunctions as { graphId: string }[] } : {}), ...(m.effects !== undefined ? { effects: m.effects as { effectId: string }[] } : {}), ...(m.animators !== undefined ? { animators: m.animators } : {}), ...(m.prefabs !== undefined ? { prefabs: m.prefabs } : {}) });
+    const tables = dependencyTables({ assets: o.catalog.known(), ...(m.spriteSheets !== undefined ? { spriteSheets: m.spriteSheets } : {}), ...(m.materials !== undefined ? { materials: m.materials as { materialId: string }[] } : {}), ...(m.materialFunctions !== undefined ? { functions: m.materialFunctions as { graphId: string }[] } : {}), ...(m.effects !== undefined ? { effects: m.effects as { effectId: string }[] } : {}), ...(m.animators !== undefined ? { animators: m.animators } : {}), ...(m.prefabs !== undefined ? { prefabs: m.prefabs } : {}) });
     const roots = ids.map((id, i) => (named[i] !== undefined ? id : resourcesById.get(id)));
     const needed = scanDependencies(tables, roots);
     const rows = (await Promise.all(needed.map((id) => o.catalog.lookup(id)))).filter((r): r is NonNullable<typeof r> => r !== undefined);
@@ -742,6 +745,8 @@ function runtimeSnapshotOf(authored: RuntimeSnapshot, content: RuntimeContent<Ga
   const snapshot = resolveSnapshotHierarchy({
     ...authored,
     ...(manifest.animators !== undefined ? { animators: manifest.animators } : {}),
+    // How long each picture of the sprite sheets shows (where a picture is cut from its image is the renderer's).
+    ...(manifest.spriteSheets !== undefined ? { sprites: spriteTimings(manifest.spriteSheets) } : {}),
     // The prefabs scripts spawn.
     ...(manifest.prefabs !== undefined ? { prefabs: manifest.prefabs } : {}),
     ...(manifest.blockTypes !== undefined ? { blockTypes: manifest.blockTypes } : {}),

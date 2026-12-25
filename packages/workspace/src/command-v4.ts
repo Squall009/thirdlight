@@ -87,7 +87,10 @@ const DELETES: Readonly<Record<string, { kind: DeletedKind; key: string }>> = {
   deleteAsset: { kind: 'asset', key: 'assetId' },
   deletePrefab: { kind: 'prefab', key: 'prefabId' },
   deleteBehavior: { kind: 'behavior', key: 'behaviorId' },
+  deleteSpriteSheet: { kind: 'sprite sheet', key: 'sheetId' },
 };
+/** Of those, the ones scripts name by id in a string literal (`ctx.spawn("crate")`, `ctx.sprite(id).setSheet("cape")`): such a name is a use too. */
+const NAMED_BY_SCRIPTS: ReadonlySet<string> = new Set(['deleteAsset', 'deletePrefab', 'deleteSpriteSheet']);
 
 export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: string): MutationResult {
   const state = s.v4 as V4State;
@@ -126,14 +129,14 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
       return failRequest(request, sceneNotEmpty(args['sceneId'], doomed.entities.length));
     }
   }
-  // An asset or prefab a script names as a string literal (`ctx.spawn("crate")`) is in use too.
-  if ((op === 'deleteAsset' || op === 'deletePrefab') && typeof args[op === 'deleteAsset' ? 'assetId' : 'prefabId'] === 'string') {
-    const id = args[op === 'deleteAsset' ? 'assetId' : 'prefabId'] as string;
+  const deleted = DELETES[op];
+  if (deleted !== undefined && NAMED_BY_SCRIPTS.has(op) && typeof args[deleted.key] === 'string') {
+    const id = args[deleted.key] as string;
     const named = scriptsNaming((digest) => {
       const r = readSourceBlob(core, contentCtx(s), { digest });
       return r.ok ? r.bytes : null;
     }, commandContentOf(state.content), id);
-    if (named.length > 0) return failRequest(request, contentInUse(op === 'deleteAsset' ? 'asset' : 'prefab', id, named));
+    if (named.length > 0) return failRequest(request, contentInUse(deleted.kind, id, named));
   }
   const reserved = new Set<string>();
   for (const [id, sc] of state.scenes) {
@@ -362,7 +365,6 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
   }
   const errors: ModelErrorV3[] = [];
   composeV4([...nextScenes.values()], nextContent, errors, newRevision);
-  const deleted = DELETES[op];
   if (errors.length > 0 && deleted !== undefined) {
     // What no longer resolves in the other scenes names it.
     return refuse(contentInUse(deleted.kind, String(args[deleted.key]), errors));

@@ -95,8 +95,8 @@ no count limit on either.
   address | null}` (one command and one undo however many items). An asset or
   resource with an address or a label is **loadable**: Play and the export
   ship it even when no scene uses it, and scripts load it by name (see
-  [Loading assets by name](scripting.md#loading-assets-by-name-from-scripts)). A script that names an asset by id
-  in a string literal while the asset is not loadable is a Problems row.
+  [Loading assets by name](scripting.md#loading-assets-by-name-from-scripts)). A script that names an asset or a
+  sprite sheet by id in a string literal while it is not loadable is a Problems row.
 
 ## The project window
 

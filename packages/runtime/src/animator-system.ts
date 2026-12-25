@@ -20,11 +20,17 @@
  * turn speed (`look-at.ts`). Its turn is part of the pose, so the renderer
  * and the sockets apply it after the clips.
  *
+ * The objects' sprites (`sprite-system.ts`) live and step with the animators:
+ * they load, leave and start over with the same objects, and what their
+ * animations send reaches scripts and sounds as the clips' events do.
+ *
  * Pure and deterministic (no clock, no `Math.random`).
  */
 import type { EntityV3 } from '@thirdlight/project-model';
 
+import type { SpriteTiming } from '@thirdlight/project-model';
 import { AnimatorMachine, type AnimatorControllerLike, type AnimatorPose } from './animator';
+import { SpriteSystem } from './sprite-system';
 import { LookAtState, anglesToward, transformPoint, type LookAtLike } from './look-at';
 import { seededUnit } from './random';
 import { invertMat4, mat4, type Mat4 } from '@thirdlight/shared';
@@ -97,13 +103,17 @@ export class AnimatorSystem {
   private readonly motion = new Map<string, { wasGrounded: boolean; lastPos: [number, number, number] | null }>();
   /** `ctx.animators`. */
   readonly control: BehaviorAnimatorControl;
+  readonly sprites: SpriteSystem;
 
   constructor(
     controllers: readonly AnimatorControllerLike[],
     private readonly host: AnimatorSystemHost,
+    sheets: readonly SpriteTiming[] = [],
   ) {
     for (const c of controllers) this.controllers.set(c.controllerId, c);
+    this.sprites = new SpriteSystem(sheets, host);
     this.control = Object.freeze({
+      sprite: (entityId: string) => this.sprites.handle(String(entityId)),
       of: (entityId: string): BehaviorAnimatorHandle | null => {
         const rec = this.machines.get(String(entityId));
         if (rec === undefined) return null;
@@ -141,7 +151,7 @@ export class AnimatorSystem {
     });
   }
 
-  /** The clip events of the last step (scripts see them this step). */
+  /** The events of the last step, the clips' and the sprites' (scripts see them this step). */
   get events(): readonly AnimatorEventRecord[] {
     return this.fired;
   }
@@ -174,8 +184,13 @@ export class AnimatorSystem {
     return look === null ? pose : { ...pose, look };
   }
 
-  /** Start an animator for every entity of these that has one (and whose controller exists). */
+  /** Start an animator for every entity of these that has one (and whose controller exists), and the sprites. */
   add(entities: readonly EntityV3[]): void {
+    this.addMachines(entities);
+    this.sprites.add(entities);
+  }
+
+  private addMachines(entities: readonly EntityV3[]): void {
     for (const e of entities) {
       if (e.parentId !== undefined) this.parentOf.set(e.id, e.parentId);
       const a = (e.components as { animator?: AnimatorComponentLike }).animator;
@@ -189,6 +204,7 @@ export class AnimatorSystem {
   }
 
   remove(ids: ReadonlySet<string>): void {
+    this.sprites.remove(ids);
     for (const id of ids) {
       this.machines.delete(id);
       this.parentOf.delete(id);
@@ -199,7 +215,8 @@ export class AnimatorSystem {
   reset(): void {
     const entities = [...this.machines.values()].map((r) => r.entity);
     this.machines.clear();
-    this.add(entities);
+    this.addMachines(entities);
+    this.sprites.reset();
     this.fired = Object.freeze([]);
     this.motion.clear();
   }
@@ -238,15 +255,20 @@ export class AnimatorSystem {
     return { speed: Math.hypot(p[0] - last[0], p[2] - last[2]) * hz, vy: (p[1] - last[1]) * hz, grounded, landed };
   }
 
-  /** Advance every animator by one fixed step. */
+  /** Advance every animator and every sprite by one fixed step. */
   step(): void {
-    if (this.machines.size === 0) return;
+    const fired: AnimatorEventRecord[] = [];
+    if (this.machines.size > 0) this.stepMachines(fired);
+    if (this.sprites.size > 0) this.sprites.step(fired);
+    if (fired.length > 0 || this.fired.length > 0) this.fired = Object.freeze(fired);
+  }
+
+  private stepMachines(fired: AnimatorEventRecord[]): void {
     // Every player character's motion once a step (whether or not one of its animators steps).
     const ids = this.host.characterIds();
     const motions = new Map(ids.map((id) => [id, this.characterMotion(id)]));
     const characters = new Set(ids);
     const feeds = this.host.netFeeds?.() ?? NO_FEEDS;
-    const fired: AnimatorEventRecord[] = [];
     const dt = 1 / this.host.hz;
     const off = this.host.inactive();
     const stepIndex = this.host.stepIndex();
@@ -271,7 +293,6 @@ export class AnimatorSystem {
       for (const e of machine.step(dt)) fired.push(Object.freeze({ entityId: id, name: e.name, clip: e.clip, stepIndex }));
       if (rec.look !== null) this.stepLook(id, rec.machine, rec.look, dt);
     }
-    this.fired = Object.freeze(fired);
   }
 
   private readonly mWorld = mat4();
