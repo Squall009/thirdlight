@@ -26,7 +26,7 @@
 
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -37,6 +37,15 @@ const CHECK = process.argv.includes('--check');
 const written = new Map(); // relative path -> Buffer
 const put = (rel, buf) => written.set(rel, Buffer.isBuffer(buf) ? buf : Buffer.from(buf));
 const putJson = (rel, value) => put(rel, Buffer.from(`${JSON.stringify(value, null, 2)}\n`, 'utf8'));
+/** `data` gzipped: the file on disk while it unpacks to `data` (the packed bytes are the zlib's, which changes with Node's version). */
+const putGzip = (rel, data) => {
+  const full = join(ROOT, rel);
+  try {
+    const kept = readFileSync(full);
+    if (gunzipSync(kept).equals(data)) return put(rel, kept);
+  } catch { /* none yet, or not a gzip file: written */ }
+  return put(rel, gzipSync(data));
+};
 
 // ---------------------------------------------------------------------------
 // binary helpers
@@ -337,7 +346,7 @@ const png = Buffer.concat([
 put(`${rej}/non-wav.bin`, png);
 put(`${rej}/data-url.txt`, Buffer.from(`data:audio/wav;base64,${buildWav({ frames: 96 }).toString('base64')}\n`, 'utf8'));
 put(`${rej}/remote-url.txt`, Buffer.from(`https://example.invalid/media/cue-start.wav?token=${'0'.repeat(32)}\n`, 'utf8'));
-put(`${rej}/compressed.bin`, gzipSync(buildWav({ frames: 2400 })));
+putGzip(`${rej}/compressed.bin`, buildWav({ frames: 2400 }));
 
 // ---------------------------------------------------------------------------
 // the committed audio record anchor (contracts §18.5/§18.6, presentation §41.4.3)

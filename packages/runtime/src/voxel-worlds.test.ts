@@ -173,3 +173,24 @@ describe('pieces arriving and leaving, as scripts hear them', () => {
     expect(out).toHaveLength(4);
   });
 });
+
+describe('a change of the game, as scripts hear it', () => {
+  it('leaves the shapes standing only where every swap it waited for did, in each grid it reached', () => {
+    const out: VoxelChange[] = [];
+    const c = new VoxelChanges('w', (x) => out.push(x));
+    const made = (edit: number, groups: readonly (readonly [number, number])[]): void => {
+      const p = c.begin(edit, true);
+      for (const [grid, group] of groups) c.joined(p, grid, group);
+      c.end(p);
+    };
+    const swap = (grid: number, group: number, shaderOnly: boolean): void =>
+      c.swap(grid, { groups: [group], sections: 1, jobs: 1, workerUs: { sum: 0, max: 0 }, mainMs: 0, meshUs: [], deriveUs: [], ms: 0, nodes: [], chunks: [[0, 0, 0]], shaderOnly }, () => ({ min: [0, 0, 0], max: [16, 16, 16] }));
+    made(1, [[0, 5]]);
+    swap(0, 5, true);
+    made(2, [[0, 6], [3, 1]]);
+    swap(0, 6, true);
+    expect(out.map((x) => x.edit)).toEqual([1]);
+    swap(3, 1, false);
+    expect(out.map((x) => [x.edit, x.shaderOnly, x.chunks.length])).toEqual([[1, true, 1], [2, false, 2]]);
+  });
+});

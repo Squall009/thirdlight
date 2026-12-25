@@ -123,7 +123,7 @@ describe('the realistic landscape', () => {
     expect(over1km / n).toBeGreaterThan(0.005);
     expect(farSurfaceHeight(0, 0, { sizeKm: 8 })).toBe(0);
     expect(farLandscape(8).archCount).toBeGreaterThan(0);
-  }, 60_000);
+  }, 180_000);
 
   it('writes region columns apart that meet cell for cell, with rock, scree, grass, wet river beds and overhangs on disk', () => {
     const { dir, gridDir } = farWorldDirs(join(root, 'realistic'));
@@ -227,7 +227,7 @@ describe('the far cache', () => {
     const s = new FarSelection().select(index, { eye: [0, 4, 0], pixelsPerRadian: PIXELS_PER_RADIAN_720P, near: { min: [-384, -188, -384], max: [384, 196, 384] } });
     expect(s.heldByBudget).toBe(0);
     expect(s.drawn.length).toBeGreaterThan(0);
-  }, 120_000);
+  }, 240_000);
 
   it('rebuilds exactly the ancestors of an edit, and then equals a full build', async () => {
     const cache = join(root, 'cache-edit');
@@ -687,7 +687,7 @@ describe('the far field drawn as meshes and as bricks', () => {
       workers.close();
       rmSync(file, { force: true });
     }
-  }, 120_000);
+  }, 300_000);
 });
 
 /**

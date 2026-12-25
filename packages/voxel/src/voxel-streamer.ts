@@ -1144,7 +1144,7 @@ export class VoxelStreamer {
    */
   async settle(maxUpdates = 100_000): Promise<void> {
     for (let i = 0; i < maxUpdates; i++) {
-      if (this.opts.pool.ended) return;
+      if (!this.opts.pool.open) return;
       this.update();
       if (this.idle()) return;
       await new Promise<void>((resolve) => {

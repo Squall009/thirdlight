@@ -188,8 +188,11 @@ async function main() {
   process.exit(failed ? 1 : 0);
 }
 
-/** How many tsc processes run at once: each takes up to ~1 GB, and the gate runs under a memory cap. */
+/** How many tsc processes run at once: the largest takes about 2.5 GB, and the gate runs under a memory cap. */
 const TSC_PARALLEL = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
+
+/** The heap a tsc process may use (MB). Node's own limit is 2 GB on a machine with less than 16, too little for the largest project. */
+const TSC_HEAP_MB = 4096;
 
 /** Typechecked like a package, though not one (each has a tsconfig that extends the base). */
 const EXTRA_PROJECTS = ['tools/perf', 'tools/voxel-bench'];
@@ -201,7 +204,7 @@ function tscRun(tscScript, root, project) {
     // build already checked, so it took a minute to repeat a clean result; an unchanged package now
     // costs seconds and its earlier errors are still reported. Kept under dist/ (build output, ignored).
     const info = join(root, 'dist', '.typecheck', `${project.replace(/^packages\//, '').replaceAll('/', '-')}.tsbuildinfo`);
-    const child = spawn(process.execPath, [tscScript, '--noEmit', '--incremental', '--tsBuildInfoFile', info, '-p', project], { cwd: root });
+    const child = spawn(process.execPath, [`--max-old-space-size=${TSC_HEAP_MB}`, tscScript, '--noEmit', '--incremental', '--tsBuildInfoFile', info, '-p', project], { cwd: root });
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8').on('data', (d) => { stdout += d; });

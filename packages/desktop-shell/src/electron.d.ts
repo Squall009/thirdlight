@@ -1,8 +1,8 @@
 /**
  * The Electron calls the desktop shell makes, and only those.
  *
- * Copied by hand from Electron 45.7.0's `electron.d.ts` (the release asset, SHA-256
- * f7116da685b696493dbb24cc00d9dc62fcd36c388b7ce04740f37a05bdf29e6f, listed in the release's SHASUMS256.txt), because
+ * Copied by hand from Electron 45.8.2's `electron.d.ts` (the release asset, SHA-256
+ * a5d2e8ee8538632f00bfccca67c7d2454f2da9804352f6ac690e22c9f1db8151, listed in the release's SHASUMS256.txt), because
  * the `electron` npm package downloads binaries when installed and is not used here. The pinned release is
  * `packages/backend/src/desktop/electron-pin.json`; tools/check-deps.mjs fails when the version above is not the pin's.
  * Each member keeps the release's signature, narrowed to the overloads the shell calls.

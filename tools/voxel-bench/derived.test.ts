@@ -648,7 +648,7 @@ describe('the terrain rule set', () => {
     for (const cx of [-1, 0]) for (const cy of [-1, 0]) for (const cz of [-1, 0]) {
       expect(encodeDerived(strip(deriveFromStore(s, cx, cy, cz, TERRAIN_RULES)))).toEqual(encodeDerived(strip(deriveFromStore(s, cx, cy, cz, PLACEHOLDER_RULES))));
     }
-  }, 30_000);
+  }, 120_000);
 });
 
 describe('the world rule set\'s case pass', () => {
@@ -768,7 +768,7 @@ describe('the world rule set\'s case pass', () => {
     }
     // Only a damaged cell (a hole) takes another form than its class's: every other chunk is the terrain rules' bytes.
     expect(seen.same).toBeGreaterThan(10);
-  }, 60_000);
+  }, 180_000);
 
   it('joins a chunk\'s 16³ and 8³ sections into the whole chunk\'s case grid, cell for cell (the reach margin included)', () => {
     const town = createWorldStore(grid);

@@ -360,11 +360,6 @@ export class WorkerPool {
     while (this.slots.length > this.active && this.slots[this.slots.length - 1]!.sent.size === 0) this.slots.pop()!.worker.terminate();
   }
 
-  /** Whether the pool is closed: every job it had is answered, and it runs none any more. */
-  get ended(): boolean {
-    return this.closed;
-  }
-
   /** Calls `listener` once the pool is closed (by its owner, or as it stops because its workers never start). */
   onClose(listener: () => void): void {
     if (this.closed) listener();
@@ -411,6 +406,11 @@ export class WorkerPool {
     this.failure = `its ${this.slots.length} worker(s) never started (${this.failedStarts} failed before answering anything): ${this.opts.script} did not load or failed as it started (is it served, as JavaScript, to the thread that starts it?)`;
     this.close();
     for (const l of this.failureListeners.splice(0)) l(this.failure);
+  }
+
+  /** Whether the pool runs jobs (its owner has not closed it). */
+  get open(): boolean {
+    return !this.closed;
   }
 
   /** Workers jobs are sent to (a resize down leaves the busy ones past it to finish their jobs). */

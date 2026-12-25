@@ -197,6 +197,23 @@ describe('the liquid surface drawn as a slope', () => {
     expect(seam).toBeGreaterThanOrEqual(5);
   });
 
+  it('draws the corners of a surface that runs down past a unit\'s floor alike from the unit over it and the one under it', () => {
+    for (const fall of [0.25, 0.8]) {
+      const s = river(falling(fall));
+      // The surface falls from row 6 to row 2: the floor between the two units lies at row 4.
+      const over = topCorners(liquidOfNeighbourhood(unit(s, [-8, 4, -8], 16))!, [-8, 4, -8]);
+      const under = topCorners(liquidOfNeighbourhood(unit(s, [-8, -12, -8], 16))!, [-8, -12, -8]);
+      let shared = 0;
+      for (const [key, ha] of over) {
+        const hb = under.get(key);
+        if (hb === undefined || Math.abs(Number(key.split(',')[1])) > 2) continue;
+        expect(new Set([...ha, ...hb]).size, `${fall} m a metre, corner ${key}: ${ha.join(' ')} from over, ${hb.join(' ')} from under`).toBe(1);
+        shared++;
+      }
+      expect(shared, `${fall} m a metre`).toBeGreaterThanOrEqual(5);
+    }
+  });
+
   it('draws a pool flat at its level over an uneven bed, with no rise', () => {
     const E = 16;
     const s = createWorldStore(chunkGrid(32));

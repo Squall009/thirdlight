@@ -29,7 +29,7 @@ import { bufferResolver as bufferResolverOf, memoryReport, presentVoxelWorlds, s
 import { bytesToHex, crc32, residentBytes, sha256Hex, threadProfiler } from '@thirdlight/shared';
 import { chunkDrawBatchTransfer, chunkGrid, nearFieldDraws, DEFAULT_SECTION_EDGE, RELIEF_RING_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type StreamEvent, parseRegionFileName, shippedChunkSource, shippedVoxelWorldsProblem, type ShippedVoxelWorld, createWorldStore, dependentChunks, jobRadius, lightCoverageAt, WORLD_RULES, PROP_COVERAGE_PART, propBounds, propCoverageChunk, readSave, shaderGridSide, VOXEL_SIZE_M, VoxelStreamer, WorkerPool, livePoolQueues, writeSave, type ChunkDrawBatch, type ChunkDrawWire, type PaletteStore, type PropShape, type VoxelRecord } from '@thirdlight/voxel';
 import { resolveMaterialInstances, withResolvedPhysics, type MaterialDef, type QualityLevelConfig } from '@thirdlight/project-model';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO, TEST_WORLD_ID, writeWorldRegions } from './stream-node';
 import { hillyWorld } from './worlds';
 
@@ -59,6 +59,12 @@ beforeAll(async () => {
   const v: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
   for (groundY = 200; groundY > -200 && oracle.voxelAt(0, groundY, 0, v).material === 0; groundY--);
 }, 120_000);
+
+/** The games the running test started: one that failed half way leaves its world and pool open, which the tests after it would count. */
+const started: Runtime[] = [];
+afterEach(() => {
+  for (const rt of started.splice(0)) rt.dispose();
+});
 
 afterAll(async () => {
   for (const d of disks) await d.close();
@@ -244,6 +250,7 @@ async function harness(wrap: (ports: VoxelWorldPorts) => VoxelWorldPorts = (p) =
     return out!.r;
   };
   const inStep = <R>(fn: (v: BehaviorVoxels) => R): Promise<R> => stepUntil(fn, 'the script step');
+  started.push(rt);
   const h: Harness = { rt, port, inStep, stepUntil, until, opened, closed, poolsClosed, changeLog, move: (id, p) => void moves.set(id, p) };
   return h;
 }
@@ -262,7 +269,10 @@ function groundBelow(port: RapierPhysicsPort3D, x: number, z: number): { y: numb
 
 describe('voxel worlds in the runtime (ctx.voxels)', () => {
   it('reads and edits through the overlay in one step, swaps meshes, colliders and shader data together, keeps worlds apart and disposes with the scene', async () => {
-    const h = await harness();
+    let streamer: VoxelStreamer | undefined;
+    const h = await harness(undefined, (world, s) => {
+      if (world === 'a') streamer = s;
+    });
     const cx = 0.25;
     const cz = 0.25;
     const surfaceM = (groundY + 1) * VOXEL_SIZE_M;
@@ -334,9 +344,16 @@ describe('voxel worlds in the runtime (ctx.voxels)', () => {
     const afterDig = groundBelow(h.port, cx, cz)!;
     expect(afterDig.y).toBeLessThan(before.y - 2.5);
 
-    // Paint: material and wetness read at once; only shader data changes (bodies stand).
+    // Paint: material and wetness read at once; only shader data changes (bodies stand). The ring's last bodies come first.
     const rim = { center: [cx + 4, surfaceM - 1, cz] as [number, number, number], radius: 1 };
-    const colliders = h.port.diagnostics().worldColliderCount;
+    let colliders = -1;
+    let steps = 0;
+    await h.until(() => {
+      const now = h.port.diagnostics().worldColliderCount;
+      steps = streamer!.idle() && now === colliders ? steps + 1 : 0;
+      colliders = now;
+      return steps >= 10;
+    }, 'every body of the ring to stand');
     const painted = await h.inStep((v) => ({ r: v.paint(rim, { wetness: 5 }), at: v.get(cx + 4, surfaceM - 1.25, cz) }));
     expect(painted.r.ok).toBe(true);
     expect(painted.at?.wetness).toBe(5);

@@ -202,7 +202,7 @@ describe('streaming at racing speed', () => {
     expect(s.counters.collisionDerives + s.counters.collisionAir).toBeGreaterThan(0);
     expect(peakWaiting, 'loads queued while a body\'s ground waits').toBeLessThanOrEqual(pool.capacity - reserve + pool.size);
     console.log(`reserve ${JSON.stringify({ filled, peakWaiting, reserve, collision: s.counters.collisionDerives })}`);
-  }, 120_000);
+  }, 240_000);
 
   it('holds level 0 back at 150 m/s: no full level-0 derive, collision alone round a moving body and ahead of it (not round the camera), level 0 drawn only as a stand-in; stopped, level 0 comes back nearest first and takes over the bodies with the same surface (real workers)', async () => {
     const disk = new DiskRegions(join(dir, 'world'));

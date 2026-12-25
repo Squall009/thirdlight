@@ -10,6 +10,7 @@
 import { glbBytes } from '@thirdlight/shared';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
@@ -59,7 +60,7 @@ function command(service: WorkspaceService, op: string, args: Record<string, unk
 
 describe('the old modelAnimation profile moves to an animator on open', () => {
   it('writes a controller with the clips and their lengths, swaps the component, and plays the same clips', () => {
-    const base = join('/home/dadmin', `.tl-anim-migrate-${process.pid}-${Date.now().toString(36)}`);
+    const base = join(tmpdir() === '/tmp' ? '/home/dadmin' : tmpdir(), `.tl-anim-migrate-${process.pid}-${Date.now().toString(36)}`);
     roots.push(base);
     const root = join(base, 'data');
     const game = join(base, 'game');

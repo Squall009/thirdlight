@@ -298,3 +298,14 @@ on SwiftShader with its WebGPU adapter. WebGL 2 is not checked (owner,
 The boot check needs Playwright's Chromium (`npx playwright install
 chromium`); on this LXC they use the library tree described in
 `tests/e2e/browser-env.mjs`.
+
+GitHub runs the checks too, on its own machines: on every pull request and on
+every push to main (`.github/workflows/checks.yml`: the build with the source
+checks, lint, every unit test with the slow list, the boot check). They have
+no graphics card, so pictures and frame rates stay with this host's
+`tools/gate.sh phase`. `.github/workflows/security.yml` asks once a week, and
+on a pull request that changes the lockfile, whether a package has a known
+security problem (`npm audit`). A red run stands on the repository's Actions
+page; GitHub mails it to the person the schedule belongs to where their
+notification settings ask for it. Both files name the Node version they run
+on (`node-version`).

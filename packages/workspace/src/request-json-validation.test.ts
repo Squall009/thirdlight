@@ -37,6 +37,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -48,7 +49,7 @@ const roots: string[] = [];
 
 function makeRoot(tag: string): string {
   const root = join(
-    '/home/dadmin',
+    tmpdir() === '/tmp' ? '/home/dadmin' : tmpdir(),
     `.tl07-tmp-a2-${tag}-${process.pid}-${Date.now().toString(36)}-${roots.length}`,
   );
   mkdirSync(root, { recursive: true });
