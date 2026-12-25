@@ -491,6 +491,8 @@ export interface AssetRecordV3 {
   streaming?: boolean;
   /** Model only: its LOD group settings — switch points and cull size (absent: the defaults; `model-lod.ts`). */
   lod?: import('./model-lod').ModelLodSettings;
+  /** Model only: the collision capsule a player made from it starts with (`model-capsule.ts`). */
+  capsule?: import('./model-capsule').ModelCapsule;
   /** Model only: what of it counts as an occluder — only its `_OCC` nodes, or nothing (absent: auto; `model-occluders.ts`). */
   occluder?: import('./model-occluders').ModelOccluderMode;
   /** Model only: the voxel materials its stamped cells carry (absent: made by its first stamp; `model-stamp.ts`). */

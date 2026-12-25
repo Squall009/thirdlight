@@ -703,18 +703,22 @@ export class SessionClient extends SessionClientCore {
    * is written there. Another file already at the path is never replaced.
    */
   async uploadFileTo(path: string, bytes: Uint8Array): Promise<{ ok: true; path: string } | { ok: false; error: { code: string; message: string } }> {
+    const stages = `/projects/${this.cfg.projectId}/content/stages`;
+    let stageId: string | null = null;
     try {
-      const stage = await this.request<{ ok: true; stageId: string }>(`/projects/${this.cfg.projectId}/content/stages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}) });
+      stageId = (await this.request<{ ok: true; stageId: string }>(stages, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}) })).stageId;
       for (const frame of planUploadFrames(bytes.length)) {
-        await this.request(`/projects/${this.cfg.projectId}/content/stages/${stage.stageId}/bytes`, {
+        await this.request(`${stages}/${stageId}/bytes`, {
           method: 'PUT',
           headers: { 'content-type': 'application/octet-stream', 'x-thirdlight-offset': String(frame.offset), 'x-thirdlight-total': String(bytes.length) },
           body: bytes.slice(frame.offset, frame.offset + frame.length),
         });
       }
-      const filed = await this.request<{ ok: true; path: string }>(`/projects/${this.cfg.projectId}/content/stages/${stage.stageId}/file`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) });
+      const filed = await this.request<{ ok: true; path: string }>(`${stages}/${stageId}/file`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) });
       return { ok: true, path: filed.path };
     } catch (e) {
+      // A refused file's upload is given up: a few left open would refuse the next files.
+      if (stageId !== null) void this.request(`${stages}/${stageId}`, { method: 'DELETE' }).catch(() => undefined);
       return { ok: false, error: this.describeError(e) };
     }
   }

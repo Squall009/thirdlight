@@ -723,8 +723,8 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
   ships it flattened**: each region of a lattice the overlay holds cells in is written again composed (in the
   project's `cache/voxel-flat/`), shipped under the region's own name by digest, and no `props/` file ships.
 - **The prop stamp, an import product (P2, approved by the owner 2026-11-29 with plan 47p §4; built 47p.3;
-  `PROP_STAMP_VERSION` 1).** What an overlay's cells are made from: made once per model file after its import (the
-  backend's import queue, beside its distance bricks), kept in the project's import cache keyed by the file's digest,
+  `PROP_STAMP_VERSION` 1).** What an overlay's cells are made from: made once per model file after its import (on the
+  backend's import threads, beside its distance bricks), kept in the project's import cache keyed by the file's digest,
   importer `prop-stamp` and the version (workspace `prop-stamps.ts`: `propStampKey`, `ensurePropStamp`: made again
   where the cache lacks it), **never in the project's files and never shipped** (an export carries the overlay's
   cells, flattened). Bytes (`encodePropStamp`, `@thirdlight/voxel` `prop-stamp.ts`): magic `TLPS`, u16 version, u16 0,

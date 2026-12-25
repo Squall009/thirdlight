@@ -251,3 +251,30 @@ export function materialDeclaration(material: MaterialDef, context: MaterialRead
 export function materialReads(material: MaterialDef, input: MaterialDeclarationKey, context: MaterialReadsContext = {}): boolean {
   return materialDeclaration(material, context)[input];
 }
+
+interface ParameterizedMaterial {
+  readonly materialId: string;
+  readonly instanceOf?: string;
+  readonly parameters?: unknown;
+  readonly values?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * A graph material's parameters as its problems are checked: a texture
+ * parameter left empty for the material's instances to fill (each has its own
+ * picture, the material none) reads the first instance's texture, so it is
+ * not reported as a missing one. Empty in the material and in every instance
+ * stays empty.
+ */
+export function parametersFilledByInstances<P>(m: ParameterizedMaterial & { readonly parameters?: P }, materials: readonly ParameterizedMaterial[]): P | undefined {
+  if (!Array.isArray(m.parameters)) return m.parameters;
+  const list = m.parameters as readonly { key: string; type: string; default: unknown }[];
+  if (!list.some((p) => p.type === 'texture' && p.default === '')) return m.parameters;
+  const instances = materials.filter((x) => x.instanceOf === m.materialId);
+  if (instances.length === 0) return m.parameters;
+  return list.map((p) => {
+    if (p.type !== 'texture' || p.default !== '') return p;
+    const filled = instances.map((x) => x.values?.[p.key]).find((v) => typeof v === 'string' && v !== '');
+    return filled === undefined ? p : { ...p, default: filled };
+  }) as P;
+}

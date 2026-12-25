@@ -169,6 +169,45 @@ function completeForward<S extends SceneDocument>(
 }
 
 /**
+ * What refuses a request before its op is looked at: a malformed envelope, a
+ * stale revision, no revision left, more bytes than its op takes, bad
+ * arguments. A host that works for a request before it runs it (thousands of
+ * files read for a folder import) asks this first.
+ */
+export function admitRequest(scene: Pick<SceneDocument, 'revision'>, request: unknown) {
+  // Envelope pass: op/projectId/expectedRevision/
+  // requestId/origin and `args`-is-an-object → `invalid_request`. Runs
+  // FIRST — a malformed envelope is `invalid_request` even when stale, and
+  // the revision check needs a parseable `expectedRevision`.
+  const env = validateRequestEnvelope(request);
+  if (!env.ok) return { ok: false as const, result: failure(request, env.error) };
+  const envelope = env.envelope;
+
+  // Step 4: revision check — precedes argument validation (a stale
+  // request is reported as stale, not validated).
+  if (envelope.expectedRevision !== scene.revision) {
+    return { ok: false as const, result: failure(request, revisionConflict(envelope.expectedRevision, scene.revision)) };
+  }
+  // Revision exhaustion: the matching revision is the
+  // maximum — +1 would overflow the safe-integer bound. A state-level
+  // condition, so it precedes argument validation as well.
+  if (scene.revision >= MAX_REVISION) {
+    return { ok: false as const, result: failure(request, revisionExhausted(scene.revision)) };
+  }
+
+  // The op's request-byte bound, checked before argument validation
+  // (pipeline step 5's first clause).
+  const tooBig = checkRequestBytes(envelope.op, request);
+  if (tooBig !== null) return { ok: false as const, result: failure(request, tooBig) };
+
+  // Step 5, args schema: per-op `field_*` validation —
+  // AFTER the revision check, before op application.
+  const va = validateOpArgs(envelope.op, env.args);
+  if (!va.ok) return { ok: false as const, result: failure(request, va.error) };
+  return { ok: true as const, envelope, args: env.args, validated: va.validated };
+}
+
+/**
  * Execute one mutation request against the current per-project state.
  *
  * Pipeline (the pure steps):
@@ -179,7 +218,7 @@ function completeForward<S extends SceneDocument>(
  *   reported as stale, not validated) ⇒ `revision_conflict`;
  * - `revision_exhausted` when the current revision is 2^53−1 (state-level,
  *   so it also precedes argument validation);
- * - the canonical request byte bound (`limits_exceeded` `request_bytes`,
+ * - the op's canonical request byte bound (`limits_exceeded` `request_bytes`,
  *   before argument validation);
  * - per-op `args` schema validation (`field_*`);
  * - per-op preconditions and pure application on an in-memory copy, with
@@ -194,42 +233,10 @@ export function applyMutation<S extends SceneDocument>(
   state: CommandState<S>,
   request: unknown,
 ): ApplyOutcome<S> {
-  // Envelope pass: op/projectId/expectedRevision/
-  // requestId/origin and `args`-is-an-object → `invalid_request`. Runs
-  // FIRST — a malformed envelope is `invalid_request` even when stale, and
-  // the revision check needs a parseable `expectedRevision`.
-  const env = validateRequestEnvelope(request);
-  if (!env.ok) return { ok: false, result: failure(request, env.error) };
-  const envelope = env.envelope;
   const { scene } = state;
-
-  // Step 4: revision check — precedes argument validation (a stale
-  // request is reported as stale, not validated).
-  if (envelope.expectedRevision !== scene.revision) {
-    return {
-      ok: false,
-      result: failure(request, revisionConflict(envelope.expectedRevision, scene.revision)),
-    };
-  }
-  // Revision exhaustion: the matching revision is the
-  // maximum — +1 would overflow the safe-integer bound. A state-level
-  // condition, so it precedes argument validation as well.
-  if (scene.revision >= MAX_REVISION) {
-    return {
-      ok: false,
-      result: failure(request, revisionExhausted(scene.revision)),
-    };
-  }
-
-  // Request-byte bound: canonical request bytes ≤ 65 536, checked
-  // before argument validation (pipeline step 5's first clause).
-  const tooBig = checkRequestBytes(request);
-  if (tooBig !== null) return { ok: false, result: failure(request, tooBig) };
-
-  // Step 5, args schema: per-op `field_*` validation —
-  // AFTER the revision check, before op application.
-  const va = validateOpArgs(envelope.op, env.args);
-  if (!va.ok) return { ok: false, result: failure(request, va.error) };
+  const admitted = admitRequest(scene, request);
+  if (!admitted.ok) return admitted;
+  const { envelope, args, validated: v } = admitted;
 
   const revision = envelope.expectedRevision + 1;
   const input: OpInput = {
@@ -252,14 +259,13 @@ export function applyMutation<S extends SceneDocument>(
   if (state.modelPieces !== undefined) input.modelPieces = state.modelPieces;
 
   // Naming a linked copy's part: stored as overrides (assembled first); naming a prefab stage's objects: the prefab changes.
-  const routed = routeLinkedEdit(state, request, va.validated.op, env.args, (s, r) => applyMutation(s, r));
+  const routed = routeLinkedEdit(state, request, v.op, args, (s, r) => applyMutation(s, r));
   if (routed !== null) {
     if (!routed.ok) return { ok: false, result: failure(request, routed.error) };
-    return completeForward(state, va.validated.op as ForwardOp, envelope.projectId, envelope.requestId, revision, envelope.origin, routed.op);
+    return completeForward(state, v.op as ForwardOp, envelope.projectId, envelope.requestId, revision, envelope.origin, routed.op);
   }
 
   // Every forward op's step comes from the op table, beside the undo and redo of what it records.
-  const v = va.validated;
   if (v.op !== 'undo' && v.op !== 'redo') {
     const entry = OP_ENTRIES[v.op] as OpEntry<ForwardOp> | undefined;
     if (entry !== undefined) {
@@ -273,7 +279,7 @@ export function applyMutation<S extends SceneDocument>(
     case 'undo':
     case 'redo': {
       const r =
-        va.validated.op === 'undo' ? executeUndo(state) : executeRedo(state);
+        v.op === 'undo' ? executeUndo(state) : executeRedo(state);
       if (!r.ok) return { ok: false, result: failure(request, r.error) };
       const { outcome } = r;
       const nextState = { ...state, scene: outcome.scene, history: outcome.history } as CommandState<S>;
@@ -283,7 +289,7 @@ export function applyMutation<S extends SceneDocument>(
         ok: true,
         state: nextState,
         result: success(
-          va.validated.op,
+          v.op,
           envelope.projectId,
           envelope.requestId,
           revision,

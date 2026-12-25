@@ -10,7 +10,7 @@
  *
  * Results never carry bytes, blobs or staging handles.
  */
-import { ASSET_QUERY_PAGE_DEFAULT, ASSET_QUERY_PAGE_MAX, audioSummaryOf, textureHasStreamableChain, textureStreamingOf } from '@thirdlight/project-model';
+import { ASSET_QUERY_PAGE_DEFAULT, ASSET_QUERY_PAGE_MAX, audioSummaryOf, canonicalModelCapsule, textureHasStreamableChain, textureStreamingOf, type ModelCapsule } from '@thirdlight/project-model';
 
 import { ID_RE, fieldType, fieldUnexpected, fieldValue, invalidRequest, isPlainObjectStrict } from './errors';
 import { assetKindOf } from './v3';
@@ -277,6 +277,8 @@ export function queryAssets(
     if (clipsFor !== undefined) summary.clipsFor = clipsFor;
     const partFor = (a as { partFor?: string }).partFor;
     if (partFor !== undefined) summary.partFor = partFor;
+    const capsule = (a as { capsule?: ModelCapsule }).capsule;
+    if (capsule !== undefined) summary.capsule = canonicalModelCapsule(capsule);
     const lod = (a as { lod?: { screenSizes?: number[]; cullSize?: number } }).lod;
     if (lod !== undefined) summary.lod = { ...(lod.screenSizes !== undefined ? { screenSizes: [...lod.screenSizes] } : {}), ...(lod.cullSize !== undefined ? { cullSize: lod.cullSize } : {}) };
     const occluder = (a as { occluder?: 'occ' | 'none' }).occluder;

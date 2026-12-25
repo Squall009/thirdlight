@@ -20,6 +20,7 @@
  */
 
 import type {
+  ModelLodSettings,
   AssetMetrics,
   AssetKind,
   ConvertedFrom,
@@ -54,6 +55,10 @@ export type { ImportAssetsArgs, ImportAssetsChange, ImportAssetsInverse, Prepare
 import type { ImportResourcesArgs, PreparedResourceImport } from './import-resources';
 import type { SetAddressArgs, SetLabelsArgs } from './loadable-ops';
 import type { PreparedMoves } from './move-ops';
+import type { PreparedDelete } from './delete-resources';
+import type { PreparedAssetUpdate, UpdateAssetsArgs } from './update-assets';
+export type { PreparedAssetUpdate, PreparedAssetUpdateItem, UpdateAssetsArgs, UpdateAssetsChange, UpdateAssetsInverse } from './update-assets';
+export type { DeleteResourcesArgs, DeleteResourcesChange, DeleteResourcesInverse, KeptItem, KindIds, PreparedDelete } from './delete-resources';
 export type { CreateFolderArgs, FileMove, FolderMove, MoveItemRef, MoveResourcesArgs, MoveResourcesChange, MoveResourcesInverse, PreparedMoves, RenameFolderArgs } from './move-ops';
 export type { LoadableItemRef, LoadingItemChange, LoadingValue, SetAddressArgs, SetLabelsArgs, SetLoadingChange, SetLoadingInverse } from './loadable-ops';
 export type { SetCollisionLayersChange, SetCollisionLayersInverse, SetLightLayersChange, SetLightLayersInverse } from './layer-types';
@@ -315,10 +320,16 @@ export interface CommandState<S extends SceneDocument = SceneDocument> {
   scriptLibraryStages?: ReadonlyMap<string, ScriptLibraryStageFact>;
   /** The host's prepared facts of a folder's files (`importAssets` reads only these). */
   preparedAssetImport?: PreparedAssetImport;
+  /** The host's prepared facts of assets' changed and moved files (`updateAssets` reads only these). */
+  preparedAssetUpdate?: PreparedAssetUpdate;
+  /** The rules across the project's scenes a content block would break (the host has the other scenes; `updateAssets` asks before it takes an asset in). */
+  projectErrors?: (content: ContentDocument) => readonly ModelErrorV3[];
   /** The host's prepared facts of resource and scene files (`importResources` reads only these). */
   preparedResourceImport?: PreparedResourceImport;
   /** The host's prepared file and folder moves (`moveResources`, `renameFolder`, `createFolder` read only these). */
   preparedMoves?: PreparedMoves;
+  /** The host's prepared delete: what goes, what stays and why (`deleteResources` reads only this). */
+  preparedDelete?: PreparedDelete;
   /** The host's planned and published stroke (`paintInstances` reads only this). */
   preparedInstanceStroke?: import('./instance-stroke-ops').PreparedInstanceStroke;
   /** The host's planned and published vertex paint (`paintVertices` reads only this). */
@@ -403,6 +414,8 @@ export interface SetAssetOptionsArgs {
   streaming?: boolean | null;
   /** Model only: its LOD group settings — switch points and cull size (null = the defaults). */
   lod?: import('@thirdlight/project-model').ModelLodSettings | null;
+  /** The collision capsule a player made from the model starts with (null: none). */
+  capsule?: import('@thirdlight/project-model').ModelCapsule | null;
   /** Model only: what of it counts as an occluder — auto (its `_OCC` nodes, else its opaque surfaces; stored as absence), occ or none. */
   occluder?: import('@thirdlight/project-model').ModelOccluderMode;
   /** Model only: the voxel materials its stamped cells carry, its solid and its cover cells' (null = none chosen: its next stamp makes them). */
@@ -505,6 +518,12 @@ export interface PublishAssetArgs {
   importedAt: string;
   /** Model only: the joint names of each skin of the file (absent: not skinned, or not read). */
   skin?: ModelSkinJoints[];
+  /** Model create only: the new record's LOD group settings (`setAssetOptions` `lod`), as the backend reads them from the file. */
+  lod?: ModelLodSettings;
+  /** Model create only: the new record's capsule (`setAssetOptions` `capsule`), likewise. */
+  capsule?: import('@thirdlight/project-model').ModelCapsule;
+  /** Model create only: the new record's material mapping (`setAssetOptions` `materials`), as the backend reads it from the file. */
+  materials?: Record<string, string>;
   /** Atomic version-local role mapping. */
   animation?: PublishAssetAnimation;
   /**
@@ -827,6 +846,7 @@ export type MutationArgs =
   | DeleteAssetArgs
   | DeletePrefabArgs
   | ImportAssetsArgs
+  | UpdateAssetsArgs
   | SetLabelsArgs
   | SetAddressArgs
   | ImportResourcesArgs

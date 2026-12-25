@@ -287,7 +287,7 @@ const referenceRules = new WeakMap<SceneV4, { key: readonly unknown[]; byRule: r
  * controller, a material mapping, material parameter overrides, an effect.
  * Kept with the scene and the asset, animator, material and effect lists.
  */
-function sceneReferenceRules(s: SceneV4, content: ContentCatalogV4): readonly ModelErrorV3[][] {
+export function sceneReferenceRules(s: SceneV4, content: ContentCatalogV4): readonly ModelErrorV3[][] {
   // A material mapping reads the material ids; only an override reads a material's parameters, only an effect component the effects.
   const uses = sceneUses(s);
   const key = [content.assets, animatorIds(content), materialIdsOf(content), uses.params ? content.materials : null, uses.effects ? content.effects : null];

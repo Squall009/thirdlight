@@ -10,7 +10,7 @@
  * workspace: `publishAsset` takes digest-addressed facts only, and behavior
  * **source** publication is refused before any stage/digest work.
  */
-import { ID_RE, sceneObjectsAssembled } from '@thirdlight/project-model';
+import { ID_RE, canonicalModelCapsule, canonicalModelLod, sceneObjectsAssembled } from '@thirdlight/project-model';
 import type { ComponentFollow } from './follow-ops';
 
 import {
@@ -100,6 +100,7 @@ import type {
   SetSettingsChange,
   V3OwnedComponent,
 } from './types';
+import { startCapsule } from './start-capsule';
 
 /** The per-op input: current state blocks + the resulting revision. */
 export interface OpInput {
@@ -147,7 +148,7 @@ function byId<T extends { assetId?: string; behaviorId?: string }>(a: T, b: T): 
 // ---- publishAsset ---------------------------------------------------------
 
 /** One version record from publish facts, published at `revision`. */
-function assetVersionRecord(args: PublishAssetArgs, version: number, revision: number): CommandAssetRecord['versions'][number] {
+function assetVersionRecord(args: Omit<PublishAssetArgs, 'mode'>, version: number, revision: number): CommandAssetRecord['versions'][number] {
   return {
     version,
     sourceDigest: args.sourceDigest,
@@ -172,7 +173,10 @@ export function createdAssetRecord(args: PublishAssetArgs, revision: number): Co
     currentVersion: 1,
     versions: [assetVersionRecord(args, 1, revision)],
     ...extractedFieldsOf(args, null),
-  };
+    ...(canonicalModelLod(args.lod) !== undefined ? { lod: canonicalModelLod(args.lod) } : {}),
+    ...(args.capsule !== undefined ? { capsule: canonicalModelCapsule(args.capsule) } : {}),
+    ...(args.materials !== undefined && Object.keys(args.materials).length > 0 ? { materials: { ...args.materials } } : {}),
+  } as CommandAssetRecord;
 }
 
 /**
@@ -186,6 +190,19 @@ function extractedFieldsOf(args: PublishAssetArgs, existing: CommandAssetRecord 
   return {
     ...(on ? { extractTextures: true as const } : {}),
     ...(args.textures !== undefined && Object.keys(args.textures).length > 0 ? { textures: { ...args.textures } } : {}),
+  };
+}
+
+/** The record after a re-import: the file's new version in place of the last (`keptVersions`: older ones a binding still names). */
+export function reimportedAssetRecord(existing: CommandAssetRecord, args: Omit<PublishAssetArgs, 'mode'>, revision: number, keptVersions: CommandAssetRecord['versions']): CommandAssetRecord {
+  const version = existing.currentVersion + 1;
+  const { extractTextures: _setting, textures: _images, ...rest } = deepClone(existing);
+  return {
+    ...rest,
+    displayName: args.displayName ?? existing.displayName,
+    currentVersion: version,
+    versions: [...deepClone(keptVersions), assetVersionRecord(args, version, revision)],
+    ...extractedFieldsOf({ ...args, mode: 'reimport' }, existing),
   };
 }
 
@@ -273,20 +290,7 @@ export function applyPublishAsset(input: OpInput, args: PublishAssetArgs): OpOut
   if (bake !== null && !bake.ok) return bake;
 
   const version = existing !== null ? existing.currentVersion + 1 : 1;
-  const versionRecord = assetVersionRecord(args, version, input.revision);
-  const published: CommandAssetRecord =
-    existing !== null
-      ? (() => {
-          const { extractTextures: _setting, textures: _images, ...rest } = deepClone(existing) as CommandAssetRecord;
-          return {
-            ...rest,
-            displayName: args.displayName ?? existing.displayName,
-            currentVersion: version,
-            versions: [...deepClone(keptVersions), versionRecord],
-            ...extractedFieldsOf(args, existing as CommandAssetRecord),
-          };
-        })()
-      : createdAssetRecord(args, input.revision);
+  const published = existing !== null ? reimportedAssetRecord(existing as CommandAssetRecord, args, input.revision, keptVersions as CommandAssetRecord['versions']) : createdAssetRecord(args, input.revision);
   const record: CommandAssetRecord = bake === null ? published : ({ ...published, materials: bake.plan.materials } as CommandAssetRecord);
   const assets = [
     ...catalog.assets.filter((a) => a.assetId !== args.assetId),
@@ -811,6 +815,14 @@ function planComponentWrite(input: OpInput, catalog: ContentDocument, entityId: 
       if (value[f] === null && (isV3Component(component) || (component === 'collider' && (f === 'oneWay' || f === 'layers' || f === 'plane' || f === 'depth')) || component === 'controller' || (component === 'model' && (f === 'piece' || f === 'affectsLighting' || f === 'stamp' || f === 'stampNoCollide')) || ((component === 'box' || component === 'model') && (f === 'castShadow' || f === 'receiveShadow' || f === 'lightLayers' || f === 'localLights' || f === 'decalLayers' || f === 'occluder' || f === 'seeThrough')))) delete candidate[f];
       else candidate[f] = deepClone(value[f]);
       changedFields.push(f);
+    }
+  }
+  // A new player starts with the capsule its model brings (`capsule: null` asks for the default one).
+  if (component === 'controller' && currentComponent === undefined && value['capsule'] === undefined) {
+    const capsule = startCapsule(catalog.assets, entity, input.scene.entities.filter((e) => e.parentId === entityId));
+    if (capsule !== undefined) {
+      candidate['capsule'] = capsule;
+      changedFields.push('capsule');
     }
   }
   // The six v3 components are validated before application —

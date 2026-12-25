@@ -88,11 +88,24 @@ export class ContentProjection {
       // `deleteAsset` (and its redo) removes the record.
       case 'removeAsset':
         return this.assets.delete(change.assetId);
+      // A batch delete names its assets by id (the client reads the project again after its undo).
+      case 'deleteResources': {
+        let changed = false;
+        for (const { kind, ids } of change.removed) if (kind === 'asset') for (const id of ids) changed = this.assets.delete(id) || changed;
+        return changed;
+      }
       // A folder import adds its records; its undo names the ones it forgets.
       case 'importAssets': {
         let changed = false;
         for (const r of change.removed) changed = this.assets.delete(r.assetId) || changed;
         for (const r of change.added) changed = this.applyPublishAsset({ type: 'publishAsset', mode: 'create', assetId: r.assetId, previous: null, next: r } as PublishAssetChange) || changed;
+        return changed;
+      }
+      // Files imported again or found somewhere else: the assets' whole next records, and the textures that came with a model (an undo names the ones it forgets).
+      case 'updateAssets': {
+        let changed = false;
+        for (const id of change.removed) changed = this.assets.delete(id) || changed;
+        for (const r of [...change.added, ...change.updated]) changed = this.applyPublishAsset({ type: 'publishAsset', mode: 'reimport', assetId: r.assetId, previous: null, next: r } as unknown as PublishAssetChange) || changed;
         return changed;
       }
       // Assets' labels and addresses (a resource's are the client's content).

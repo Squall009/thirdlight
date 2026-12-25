@@ -5,14 +5,15 @@
  * (the on-demand open) and runs one content-store / asset-files operation on
  * its session; none of them changes authoritative state (only commands do).
  */
-import { existsSync, mkdirSync, realpathSync } from 'node:fs';
-import { basename, join, sep } from 'node:path';
+import { mkdirSync, realpathSync } from 'node:fs';
+import { basename, join } from 'node:path';
 
 import type { CommandError, SceneDocument } from '@thirdlight/commands';
 import type { ContentCatalogV4, MissingAssetFile } from '@thirdlight/project-model';
 
 import { assetUsers, isDigest } from '@thirdlight/project-model';
 
+import { assetFilesWalk, type AssetFilesResult } from './asset-walk';
 import {
   assetRoot,
   checkAssetFolder,
@@ -25,11 +26,9 @@ import {
   readGameFile,
   readHeld,
   removeGameFile,
-  importedArtifactFile,
   importKeyOfConverted,
   locateImportedByKey,
   readHeader,
-  sidecarPath,
   writeHeader,
   writeImported,
   headerKey,
@@ -53,7 +52,7 @@ import {
   resolveProjectFile,
   resolveStage,
   stageContent,
-  fileDigest,
+  committedDigest,
   type BlobPublishRequest,
   type BlobPublishResult,
   type BlobReadRequest,
@@ -75,16 +74,15 @@ import {
 } from './content-store';
 import { contentPublishFailed, pathRejected, projectNotFound, projectUnavailable } from './errors';
 import { locateMipParts, type MipPartFile } from './mip-parts';
-import { scanAssetFolder, writeImportFolder, writeUploadedFile, type FolderImportScan, type PreparedImportFile } from './folder-import';
+import { scanAssetFolder, writeImportFolder, writeUploadedFile, type FolderImportScan, type PreparedImportFile, type PreparedUpdateFiles } from './folder-import';
 import { deepFreezeExceptViews } from '@thirdlight/shared';
 import { sha256HexNative } from './digest';
 import { rememberPublishedStage } from './behavior';
 import { ensureSession, type Core, type ProjectSession } from './session';
-import { restoreSidecars } from './session-v4';
 import { checkResourceFiles } from './resource-check';
 import { locateBlob, locateSourceBlob, openBlobFile, type BlobFile, type LocateBlobResult, type OpenBlobResult } from './blob-files';
-import { FileStamps, FILE_STAMPS_NAME } from './file-stamps';
-import { assetRecordOf } from './catalog-lookup';
+import { FileStamps, FILE_STAMPS_NAME, type HashedFile } from './file-stamps';
+import type { ImportPlace } from './import-files';
 import { isWithin } from './registry';
 import { WatchedAssets, type WatchedAssetsStats } from './watched-assets';
 import { prefabViewOf } from './prefab-view';
@@ -127,7 +125,7 @@ function readAssembled(s: ProjectSession): CapturedV3ReadResult {
   return { ok: true, read: { ...read.read, prefabProblems: view.problems } };
 }
 
-function realDir(dir: string): string {
+export function realDir(dir: string): string {
   try {
     return realpathSync(dir);
   } catch {
@@ -195,42 +193,6 @@ export function closeWatches(core: Core, projectId?: string): void {
   }
 }
 
-/** One asset's file as the check of the game folder sees it (the current version). */
-export interface AssetFileEntry {
-  assetId: string;
-  kind: string;
-  displayName: string;
-  version: number;
-  /** The file in the game folder (a converted asset's original); null: bytes stored before files (an upgrade that could not write them). */
-  file: string | null;
-  /** The file's state against the recorded bytes. */
-  status: 'ok' | 'missing' | 'changed' | 'unreadable' | 'stored';
-  /** The recorded digest of the file. */
-  digest: string;
-  /** The digest of the bytes on disk, when they changed. */
-  foundDigest?: string;
-  /** A converted asset: its conversion and whether the import cache holds the result. */
-  converted?: { format: string; encoding?: string; lods?: number[]; converter: { name: string; version: string }; imported: 'ok' | 'missing' };
-  /** A packed texture (its file is the packed KTX2; its sources are other assets). */
-  packed?: true;
-  /** A model a legacy `modelAnimation` binding names (a re-import needs its role mapping). */
-  animated?: true;
-  /** A swappable part of a rig (`partFor`): its generated levels keep its skin. */
-  part?: true;
-  /** A model whose "extract textures" setting is on, with the texture each extracted image became. */
-  extract?: { textures: Record<string, string> };
-}
-
-export type AssetFilesResult =
-  | {
-      ok: true;
-      entries: AssetFileEntry[];
-      sidecarProblems: string[];
-      /** What was looked at: every asset's file, or only the ones the folder watch saw change (and why not, when all). */
-      checked: { scope: 'all' | 'changed'; visited: number; reason?: string };
-    }
-  | { ok: false; error: CommandError };
-
 /**
  * For a missing asset, another asset (not missing) whose current version
  * recorded the same file bytes (digest and size): the asset its id was
@@ -272,108 +234,6 @@ export function contentOps(core: Core) {
     deepFreezeExceptViews(withOpenSession<T | { ok: false; error: CommandError }>(projectId, fn, (error) => ({ ok: false, error })));
 
   /**
-   * The walk behind `assetFiles`: every asset's file against the catalog, one
-   * record at a time, then the sidecars written where they are missing or no
-   * longer say what the catalog does. A moved file shows as `missing`
-   * (`findMovedAssets` finds it by its sidecar), a changed one as `changed`
-   * (the backend imports it again). `only`: just these assets (what the
-   * folder watch saw change); a walk over all of them makes the watch's index
-   * again.
-   */
-  function assetFilesWalk(s: ProjectSession, only?: ReadonlySet<string>): { records: readonly RecordLike[]; visit: (r: RecordLike) => void; finish: (reason?: string) => AssetFilesResult } {
-    const ctx = contentCtx(s);
-    const content = s.content as ContentCatalogV4 | null;
-    const all = (content?.assets ?? []) as unknown as RecordLike[];
-    const records = only === undefined ? all : [...only].map((id) => assetRecordOf(all, id)).filter((r): r is RecordLike => r !== undefined);
-    let animatedIds: Set<string> | null = null;
-    const animated = (assetId: string): boolean => {
-      if (animatedIds === null) {
-        animatedIds = new Set<string>();
-        for (const sc of s.v4?.scenes.values() ?? []) {
-          for (const e of sc.entities) {
-            const anim = (e.components as { modelAnimation?: { assetId?: unknown } }).modelAnimation;
-            if (anim !== undefined && typeof anim.assetId === 'string') animatedIds.add(anim.assetId);
-          }
-        }
-      }
-      return animatedIds.has(assetId);
-    };
-    const entries: AssetFileEntry[] = [];
-    const sidecarProblems: string[] = [];
-    const lost: RecordLike[] = [];
-    const root = assetRoot(ctx);
-    const stamps = stampsOfSession(s);
-    const watched = s.watchedAssets ?? null;
-    const realRoot = watched !== null ? realDir(root) : root;
-    const realProject = watched !== null ? realDir(s.dir) : s.dir;
-    if (only === undefined) watched?.beginFull();
-    const seen = new Set<string>();
-    const visit = (r: RecordLike): void => {
-      const v = currentVersionOf(r);
-      if (v === undefined) return;
-      const file = fileOfRecord(r);
-      const facts = fileFactsOfVersion(v);
-      let status: AssetFileEntry['status'] = 'stored';
-      let found: string | null = null;
-      let real: string | null = null;
-      let size = 0;
-      if (file !== null) {
-        const res = resolveProjectFile(ctx, file);
-        if (!res.ok) status = res.missing === true ? 'missing' : 'unreadable';
-        else {
-          real = res.real;
-          size = res.size;
-          seen.add(res.real);
-          found = fileDigest(ctx, res.real);
-          status = found === null ? 'unreadable' : found === facts.digest && res.size === facts.byteLength ? 'ok' : 'changed';
-        }
-      }
-      const entry: AssetFileEntry = { assetId: r.assetId, kind: r.kind ?? 'model', displayName: r.displayName ?? r.assetId, version: v.version, file, status, digest: facts.digest, ...((r as { partFor?: string }).partFor !== undefined ? { part: true as const } : {}) };
-      if (status === 'changed' && found !== null) entry.foundDigest = found;
-      if (v.convertedFrom !== undefined) {
-        const c = v.convertedFrom;
-        entry.converted = {
-          format: c.format,
-          ...(c.encoding !== undefined ? { encoding: c.encoding } : {}),
-          ...(c.lods !== undefined ? { lods: [...c.lods] } : {}),
-          converter: { name: c.converter.name, version: c.converter.version },
-          imported: hasImported(ctx, importKeyOfConverted(c), v.sourceDigest, v.sourceByteLength) ? 'ok' : 'missing',
-        };
-      }
-      if (v.packedFrom !== undefined) entry.packed = true;
-      const extracted = r as { extractTextures?: true; textures?: Record<string, string> };
-      if (extracted.extractTextures === true) entry.extract = { textures: { ...(extracted.textures ?? {}) } };
-      if (animated(r.assetId)) entry.animated = true;
-      entries.push(entry);
-      watched?.noteVisit(
-        r.assetId,
-        file,
-        found !== null ? { digest: found, size } : null,
-        {
-          logical: file === null ? null : join(realRoot, ...file.split('/')),
-          real,
-          imported: v.convertedFrom !== undefined ? importedArtifactFile(realProject, importKeyOfConverted(v.convertedFrom), v.sourceDigest) : null,
-        },
-      );
-      // The file is there but its sidecar (the record's file) is not: it is written again.
-      if (file !== null && status !== 'missing' && status !== 'unreadable' && !existsSync(join(root, ...sidecarPath(file).split('/')))) lost.push(r);
-    };
-    const finish = (reason?: string): AssetFilesResult => {
-      sidecarProblems.push(...restoreSidecars(core, s, lost));
-      if (only === undefined) {
-        // Game-folder files no asset uses any more drop out of the stamps; the project's own stores (blobs, import cache) stay.
-        const dirReal = realDir(s.dir);
-        const own = [join(dirReal, 'cache') + sep, join(dirReal, 'sources') + sep];
-        stamps.retainOnly(seen, (p) => !own.some((o) => p.startsWith(o)));
-        watched?.endFull(all);
-      }
-      stamps.save();
-      return { ok: true, entries, sidecarProblems, checked: { scope: only === undefined ? 'all' : 'changed', visited: entries.length, ...(reason !== undefined ? { reason } : {}) } };
-    };
-    return { records, visit, finish };
-  }
-
-  /**
    * The assets whose file is not in the game folder (the current version's
    * file, a converted asset's original), with what uses each. One stat per
    * file, nothing hashed: the problems list asks after every file check.
@@ -406,7 +266,7 @@ export function contentOps(core: Core) {
   /** Every asset's file against the catalog, in one go (see `assetFilesWalk`). */
   function assetFiles(projectId: string): AssetFilesResult {
     return run(projectId, (s): AssetFilesResult => {
-      const walk = assetFilesWalk(s);
+      const walk = assetFilesWalk(core, s);
       for (const r of walk.records) walk.visit(r);
       return walk.finish();
     }) as AssetFilesResult;
@@ -423,9 +283,11 @@ export function contentOps(core: Core) {
    * the folder watch saw change since the last full walk, when it can be
    * relied on; otherwise every asset (that walk makes the watch reliable
    * again). `assetIds`: only these assets, each file hashed against its
-   * version (a folder import's files already imported).
+   * version (a folder import's files already imported). `read`: the files
+   * whose bytes are not known by their stamps are handed to it together, to be
+   * read and hashed on threads (`rememberHashedFiles`), instead of here.
    */
-  async function assetFilesYielding(projectId: string, options: { changedOnly?: boolean; assetIds?: readonly string[] } = {}): Promise<AssetFilesResult> {
+  async function assetFilesYielding(projectId: string, options: { changedOnly?: boolean; assetIds?: readonly string[]; read?: (reals: readonly string[]) => Promise<void> } = {}): Promise<AssetFilesResult> {
     const session = (): ProjectSession | { ok: false; error: CommandError } => withOpenSession<ProjectSession | { ok: false; error: CommandError }>(projectId, (s) => s, (error) => ({ ok: false, error }));
     const s = session();
     if ('ok' in s) return s as AssetFilesResult;
@@ -449,18 +311,27 @@ export function contentOps(core: Core) {
       if (pending.all) reason = pending.reason;
       else only = pending.assetIds;
     }
-    const walk = assetFilesWalk(s, only);
+    const walk = assetFilesWalk(core, s, only);
     let sliceStart = performance.now();
-    for (const r of walk.records) {
-      if (performance.now() - sliceStart >= FILE_CHECK_SLICE_MS) {
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        const now = session();
-        if (now !== s) return ('ok' in now ? now : { ok: false, error: projectUnavailable('workspace_closed', null, []) }) as AssetFilesResult;
-        sliceStart = performance.now();
+    /** Null while the project is still the one the walk started on (waits for a turn of the event loop, or `until`). */
+    const interrupted = async (until?: Promise<void>): Promise<AssetFilesResult | null> => {
+      await (until ?? new Promise<void>((resolve) => setImmediate(resolve)));
+      const now = session();
+      sliceStart = performance.now();
+      return now === s ? null : (('ok' in now ? now : { ok: false, error: projectUnavailable('workspace_closed', null, []) }) as AssetFilesResult);
+    };
+    const visitAll = async (records: readonly RecordLike[], how: Parameters<typeof walk.visit>[1]): Promise<AssetFilesResult | null> => {
+      for (const r of records) {
+        const ended = performance.now() - sliceStart >= FILE_CHECK_SLICE_MS ? await interrupted() : null;
+        if (ended !== null) return ended;
+        walk.visit(r, how);
       }
-      walk.visit(r);
-    }
-    return deepFreezeExceptViews(walk.finish(reason));
+      return null;
+    };
+    const later: { r: RecordLike; real: string }[] = [];
+    let ended = await visitAll(walk.records, options.read === undefined ? {} : { unread: (r, real) => void later.push({ r, real }) });
+    if (ended === null && later.length > 0) ended = (await interrupted(options.read!(later.map((x) => x.real)))) ?? (await visitAll(later.map((x) => x.r), { held: true }));
+    return ended ?? deepFreezeExceptViews(walk.finish(reason));
   }
 
   /** The game-folder file of each asset id found by its sidecar (only files that are there). */
@@ -474,6 +345,27 @@ export function contentOps(core: Core) {
       const r = holdBytes(core, contentCtx(s), bytes);
       return r.ok ? { ok: true as const, digest: r.digest, byteLength: bytes.length } : r;
     });
+  }
+
+  /** Where the project's files are, for the import work a thread does without the session (null: it cannot be opened). */
+  function importPlace(projectId: string): ImportPlace | null {
+    return withOpenSession<ImportPlace | null>(projectId, (s) => ({ projectId, dir: s.dir, thirdlightDir: s.thirdlightDir, gameFolder: s.gameFolder ?? null, spaceReserveBytes: core.content.deviceSpaceReserveBytes }), () => null);
+  }
+
+  /** Keep what threads read or wrote: the command that follows, and the file checks after it, do not read these files again. */
+  function rememberHashedFiles(projectId: string, files: readonly HashedFile[]): void {
+    withOpenSession(projectId, (s) => {
+      const stamps = stampsOfSession(s);
+      for (const f of files) stamps.rememberHashed(f);
+    }, () => undefined);
+  }
+
+  /** What a game-folder file holds now (null: no file there, or one that cannot be read); one an import has just read is not read again. */
+  function gameFileDigest(projectId: string, path: string): string | null {
+    return withOpenSession<string | null>(projectId, (s) => {
+      const r = resolveProjectFile(contentCtx(s), path);
+      return r.ok ? committedDigest(contentCtx(s), r.real) : null;
+    }, () => null);
   }
 
   /** Put what an importer made from a file into the import cache. */
@@ -507,6 +399,18 @@ export function contentOps(core: Core) {
       (s) => {
         s.preparedImports ??= new Map();
         s.preparedImports.set(folder, [...files]);
+        return { ok: true };
+      },
+      (error) => ({ ok: false, error }),
+    );
+  }
+
+  /** Keep assets' prepared files for the `updateAssets` run next (the latest preparation wins). */
+  function prepareAssetUpdate(projectId: string, files: PreparedUpdateFiles): { ok: true } | { ok: false; error: CommandError } {
+    return withOpenSession<{ ok: true } | { ok: false; error: CommandError }>(
+      projectId,
+      (s) => {
+        s.preparedUpdate = files;
         return { ok: true };
       },
       (error) => ({ ok: false, error }),
@@ -613,6 +517,9 @@ export function contentOps(core: Core) {
     assetFilesYielding,
     missingAssetFiles,
     findMovedAssets,
+    importPlace,
+    rememberHashedFiles,
+    gameFileDigest,
     holdAssetBytes,
     writeImportedArtifact,
     locateImportedArtifact: (projectId: string, key: ImportKey): BlobFile | null => withOpenSession(projectId, (s) => locateImportedByKey(contentCtx(s), key), () => null),
@@ -624,6 +531,7 @@ export function contentOps(core: Core) {
     writeAssetFolder,
     scanAssetFolder: scanFolder,
     prepareAssetImport,
+    prepareAssetUpdate,
     takeUpgradeNotes,
     takeOpenProblems,
     writeUploadedFile: (projectId: string, path: string, bytes: Uint8Array) => run(projectId, (s) => writeUploadedFile(core, contentCtx(s), path, bytes)),

@@ -1,8 +1,17 @@
-# Types (FogConfig to PrefabPartRemoval)
+# Types (FluidGroup to PrefabOverrideTargetArgs)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-fluid-group"></a>
+### FluidGroup
+
+Declared in `packages/project-model/src/voxel-fluid.ts`.
+
+```ts
+type FluidGroup = keyof typeof FLUID_FIELDS;
+```
 
 <a id="type-fog-config"></a>
 ### FogConfig
@@ -1052,6 +1061,20 @@ interface ModelArgs {
 }
 ```
 
+<a id="type-model-capsule"></a>
+### ModelCapsule
+
+Declared in `packages/project-model/src/model-capsule.ts`.
+
+```ts
+interface ModelCapsule {
+  radius: number;
+  height: number;
+  /** The capsule's centre from the model's origin (absent: at the origin). */
+  offset?: [number, number, number];
+}
+```
+
 <a id="type-model-collider-kind"></a>
 ### ModelColliderKind
 
@@ -1604,18 +1627,5 @@ interface PrefabOverrideTargetArgs {
   part?: string;
   path?: string;
   all?: boolean;
-}
-```
-
-<a id="type-prefab-part-removal"></a>
-### PrefabPartRemoval
-
-Declared in `packages/project-model/src/prefab-links.ts`.
-
-```ts
-/** A removed part, with every part under it. Never the root. */
-interface PrefabPartRemoval {
-  part: string;
-  remove: true;
 }
 ```

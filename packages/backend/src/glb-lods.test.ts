@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadMeshSimplifier } from '@thirdlight/asset-pipeline';
 import { MESH_LOD_RATIOS_DEFAULT } from '@thirdlight/project-model/limits';
 
-import { createAssetInspector } from './content';
+import { createAssetInspector } from './asset-inspector';
 import { glbBytes, readGlb } from '@thirdlight/shared';
 import { generateGlbLods, type GlbLodReport } from './glb-lods';
 import { api, mkRequestId, startBackend, type TestBackend } from './test-helpers';

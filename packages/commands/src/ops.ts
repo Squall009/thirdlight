@@ -87,6 +87,7 @@ import {
 } from './v3';
 import { worldKeepingLocal, type HierarchyNode } from './world-transform';
 import { withoutLayersOf } from './retired-block-ops';
+import { startCapsule } from './start-capsule';
 
 /** A scene entity: an object entity or a v3/v4 folder. */
 export type AnyEntity = EntityV3 | FolderEntityV3;
@@ -265,6 +266,13 @@ function contentBytes(content: ContentDocument | undefined): Uint8Array | null {
   return s.ok ? s.bytes : null;
 }
 
+/** A refused result; `errors`: every rule of a v4 project it breaks (the command's error lists the first of them). */
+export interface GateRefusal {
+  ok: false;
+  error: CommandError;
+  errors?: readonly ModelErrorV3[];
+}
+
 /**
  * Pipeline steps 5–6 for the v3 branch: the resulting
  * scene and content are validated together (composition included) by the
@@ -321,18 +329,19 @@ function gateResultV4(
   current: { scene: SceneDocument; content?: ContentDocument },
   resultScene: unknown,
   resultContent: ContentDocument | undefined,
-): { ok: true; scene: SceneV4; content: ContentDocument } | { ok: false; error: CommandError } {
+): { ok: true; scene: SceneV4; content: ContentDocument } | GateRefusal {
+  const refused = (errors: readonly ModelErrorV3[]): GateRefusal => ({ ok: false, error: resultSceneError(errors), errors });
   const sv = validateSceneV4(resultScene);
-  if (!sv.ok) return { ok: false, error: resultSceneError(sv.errors) };
+  if (!sv.ok) return refused(sv.errors);
   // The current block is valid and canonical: what the command left as it was is trusted.
   const previous = current.content;
   const cv = validateContentV4(resultContent ?? current.content, previous);
-  if (!cv.ok) return { ok: false, error: resultSceneError(cv.errors) };
+  if (!cv.ok) return refused(cv.errors);
   const errors: ModelErrorV3[] = [];
   composeSceneV4(sv.normalized, cv.normalized, errors, sv.normalized.revision);
   // The block's own cross-block rules, when the command changed it.
   if (cv.normalized !== (previous as unknown)) composeContentChecks({ ...cv.normalized, game: null }, errors, sv.normalized.revision);
-  if (errors.length > 0) return { ok: false, error: resultSceneError(errors) };
+  if (errors.length > 0) return refused(errors);
   const nextContent = cv.normalized as unknown as ContentDocument;
   if (stateIsNoChange(current, sv.normalized, nextContent)) return { ok: false, error: noChangeContent() };
   const over = sceneBudgetError(current.scene, sv.normalized);
@@ -382,7 +391,7 @@ export function gateResultState(
   resultContent?: ContentDocument,
 ):
   | { ok: true; scene: SceneDocument; content?: ContentDocument }
-  | { ok: false; error: CommandError } {
+  | GateRefusal {
   const schema =
     typeof resultScene === 'object' && resultScene !== null
       ? (resultScene as { schemaVersion?: unknown }).schemaVersion
@@ -695,6 +704,12 @@ function stageCreate(
   };
   for (const [component, value] of Object.entries(provided)) {
     candidateComponents[component] = deepClone(value);
+  }
+  // A player made from a model starts with the capsule the model brings.
+  const controller = candidateComponents['controller'] as { capsule?: unknown } | undefined;
+  if (controller !== undefined && controller.capsule === undefined) {
+    const capsule = startCapsule(content?.assets, { components: candidateComponents }, []);
+    if (capsule !== undefined) controller.capsule = capsule;
   }
   // `surfacePreset` copies the frozen row; `components.surface` is
   // mutually excluded (args validation), so this is the only writer.

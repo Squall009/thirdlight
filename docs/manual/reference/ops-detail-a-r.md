@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to setAnimator)
+# Command op arguments (acknowledgeBehaviorTrust to revokeBehaviorTrust)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -391,6 +391,21 @@ Arguments (`args`):
 
 ```ts
 { prefabId: string }
+```
+
+<a id="op-deleteResources"></a>
+## deleteResources
+
+Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
+
+Arguments (`args`):
+
+```ts
+/** `deleteResources` args: the items, and the folders with everything the project holds in them. */
+interface DeleteResourcesArgs {
+  items?: MoveItemRef[];
+  folders?: string[];
+}
 ```
 
 <a id="op-deleteScene"></a>
@@ -809,6 +824,12 @@ interface PublishAssetArgs {
   importedAt: string;
   /** Model only: the joint names of each skin of the file (absent: not skinned, or not read). */
   skin?: ModelSkinJoints[];
+  /** Model create only: the new record's LOD group settings (`setAssetOptions` `lod`), as the backend reads them from the file. */
+  lod?: ModelLodSettings;
+  /** Model create only: the new record's capsule (`setAssetOptions` `capsule`), likewise. */
+  capsule?: ModelCapsule;
+  /** Model create only: the new record's material mapping (`setAssetOptions` `materials`), as the backend reads it from the file. */
+  materials?: Record<string, string>;
   /** Atomic version-local role mapping. */
   animation?: PublishAssetAnimation;
   /**
@@ -959,43 +980,3 @@ Arguments (`args`):
 ```ts
 { sourceDigest: string }
 ```
-
-<a id="op-rewriteSplines"></a>
-## rewriteSplines
-
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. Every spline of the scenes that writes into the world written again by today's spline writer, as a changed spline is (one stroke, one undo step on the project's line; hand edits kept by the fit rule). Refused with `no_change` when every spline already holds what the writer writes, or none writes into the world. The project's Problems name the splines it would change when the project opens (`splines_need_rewriting`).
-
-Arguments (`args`):
-
-```ts
-{ world: string }
-```
-
-<a id="op-setAddress"></a>
-## setAddress
-
-Writes: [`content.loadable`](content-blocks-dialogue-settings.md#content-loadable), [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
-
-Arguments (`args`):
-
-```ts
-/** `setAddress` args: one item's address (null: none). */
-interface SetAddressArgs {
-  kind: string;
-  id: string;
-  address: string | null;
-}
-```
-
-<a id="op-setAnimator"></a>
-## setAnimator
-
-Writes: [`content.animators`](content-blocks-animators.md#content-animators).
-
-Arguments (`args`):
-
-```ts
-{ controller: AnimatorController }
-```
-
-Types: [`AnimatorController`](types-a-f.md#type-animator-controller).

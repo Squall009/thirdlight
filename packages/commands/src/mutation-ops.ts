@@ -121,6 +121,7 @@ export const V3_MUTATION_OPS = [
   'updatePrefab',
   // A folder's files as assets
   'importAssets',
+  'updateAssets',
   // Resource and scene files the file check found
   'importResources',
   // Bulk creation
@@ -134,6 +135,8 @@ export const V3_MUTATION_OPS = [
   'moveResources',
   'renameFolder',
   'createFolder',
+  // Many assets, resources and folders deleted at once
+  'deleteResources',
   // The instance brush (one stroke)
   'paintInstances',
   // The vertex paint brush (one stroke)
@@ -152,6 +155,18 @@ export type MutationOp = M1MutationOp | ContentMutationOp | PrefabMutationOp | V
 
 /** Every mutation op a request may name (the one list: records, the host, the wire and MCP check against it). */
 export const MUTATION_OPS: readonly MutationOp[] = [...M1_MUTATION_OPS, ...CONTENT_MUTATION_OPS, ...PREFAB_MUTATION_OPS, ...V3_MUTATION_OPS];
+
+/**
+ * The commands that take files in (a folder's, or assets' files imported
+ * again): the backend reads, converts and encodes the files first, minutes
+ * for thousands of pictures, and runs the command once that is done. The
+ * same request sent again meanwhile waits for the same work.
+ */
+export const FILE_WORK_OPS = ['importAssets', 'updateAssets'] as const satisfies readonly MutationOp[];
+
+export function isFileWorkOp(op: unknown): op is (typeof FILE_WORK_OPS)[number] {
+  return typeof op === 'string' && (FILE_WORK_OPS as readonly string[]).includes(op);
+}
 
 /**
  * The voxel world ops: a new world made, one stroke edit, the engine's kit test scene

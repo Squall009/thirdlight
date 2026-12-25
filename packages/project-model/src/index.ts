@@ -94,6 +94,7 @@ export type {
 } from './types-v2';
 
 // The character capsule (default, limits, resolved form).
+export { canonicalModelCapsule, capsuleOfModels, modelCapsuleProblems, type ModelCapsule } from './model-capsule';
 export { CAPSULE_LIMITS, COLLIDER_3D_LIMITS, COLLIDER_3D_SHAPES, CONTROLLER_FIELDS, CONTROLLER_TUNING_FIELDS, CONTROLLER_TUNING_LIMITS, DEFAULT_CONTROLLER_CAPSULE, DEFAULT_CONTROLLER_TUNING, controllerCapsuleOf, controllerCapsuleOffsetZ, controllerTuningOf, CHARACTER_3D_LIMITS, CONTROLLER_3D_FIELDS, DEFAULT_CHARACTER_3D, character3DSettingsOf, CHARACTER_MOVE_FRAMES, type CharacterMoveFrame, CONTROLLER_PROFILES, type ControllerProfile, CONTROLLER_ACTION_FIELDS, CONTROLLER_ACTION_DEFAULTS, controllerActionsOf, type Character3DSettings, CONTROLLER_MOVEMENT_FIELDS, CONTROLLER_MOVEMENT_LIMITS, DEFAULT_CONTROLLER_MOVEMENT, controllerMovementOf, type ControllerMovementSettings, CONTROLLER_SWIM_FIELDS, CONTROLLER_SWIM_LIMITS, DEFAULT_CONTROLLER_SWIM, controllerSwimOf, type ControllerSwimSettings } from './components';
 // Collision layers.
 export { DEFAULT_COLLISION_LAYER, GROUND_NORMAL_TOLERANCE, MAX_COLLISION_LAYERS, PLANE_ROTATION_TOLERANCE, validateCollisionLayers } from './components';
@@ -398,6 +399,8 @@ export {
   type ProjectManifestV2,
   type ProjectV4,
 } from './project-v4';
+// What objects name that no rule checks (a prefab's objects, what copies change): a delete asks it.
+export { uncheckedReferenceErrors } from './unchecked-references';
 // The project.json schemaVersion this build writes, upgrades (6, 7) and refuses (older).
 export {
   PROJECT_SCHEMA_VERSION,
@@ -779,6 +782,7 @@ export {
   type PartSlot,
   type PartsComponent,
 } from './parts';
+export { SPRING_WIND_MAX, validateModelSprings, type ModelSprings } from './springs';
 export { PART_BIND_TOLERANCE, bindError, partBindMismatchMessage, partBindPaletteOf, partBindProblem, partBonesMissingMessage, solvePartBind, type PartBindFit, type PartBindPalette, type PartBindProblem, type PartSkinBinds } from './part-binds';
 export {
   MODEL_RIG_LIMITS,
@@ -1393,7 +1397,7 @@ export { BLOCK_3D_CHANGE_KINDS, blocks2DTo3D, type Block3DChange, type Block3DCh
 export { PLANE_AXES, canonicalPlaneField, effectivePlaneOf, isPlaneLock, planeCoords, planeLockOf, planePoint, planeTwist, planeVector, validatePlaneLock, withScenePlane, type PlaneAxis, type PlaneLock, type PlaneQuat } from './plane-lock';
 export { DEFAULT_COLLIDER_DEPTH, MAX_COLLIDER_DEPTH, colliderDepthOf, convexPieces, hasTwoDShape, shape2DTo3D, type ColliderCircleShape2D, type Shape3DChange, type Shape3DOptions } from './shape-2d-3d';
 export { DISTANCE_BRICK_BAND_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_INSIDE, DISTANCE_BRICK_OUTSIDE, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, DISTANCE_BRICKS_VERSION, decodeDistanceBricks, distanceBrickVoxel, distanceOfSample, encodeDistanceBricks, isDistanceBricksBlob, type DistanceBrickSet, type DistanceBricks } from './distance-bricks';
-export { buildDistanceBrickSet, buildDistanceBricks } from './distance-bricks-build';
+export { buildDistanceBrickSet, buildDistanceBricks, modelBricksBlob, modelBricksKey } from './distance-bricks-build';
 export { buildPropStamp, materialMeanAlbedo, materialMeanAlpha, modelAlphaSources, modelColourSources, modelStampAlbedo, pngAlphaTexels, stampColourPicks, type ModelAlphaSource, type ModelColourSource, type PropStampBuild, type StampColourPick, type StampMaterialLike, type TexelAlpha } from './prop-stamp-build';
 export * from './model-stamp';
 export { buildSurfelSet, surfelCellKey, surfelCoverage, surfelFacing, type SurfelSet, type SurfelSource } from './surfels';

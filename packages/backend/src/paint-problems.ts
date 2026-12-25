@@ -8,8 +8,10 @@
  */
 import { paintMismatches, type PaintMeshCache, type WorkspaceService } from '@thirdlight/workspace';
 
+import { IMPORT_CHANGES } from './asset-changes';
+
 /** The change types that can make paint fit or stop fitting its model. */
-const RELEVANT = new Set(['setComponent', 'removeComponent', 'createEntity', 'createEntities', 'pasteEntities', 'instantiatePrefab', 'updateEntity', 'publishAsset', 'importAssets', 'deleteAsset', 'createScene', 'deleteScene']);
+const RELEVANT = new Set(['setComponent', 'removeComponent', 'createEntity', 'createEntities', 'pasteEntities', 'instantiatePrefab', 'updateEntity', ...IMPORT_CHANGES, 'removeAsset', 'deleteResources', 'createScene', 'deleteScene']);
 /** How long after the last relevant change a check runs: a brush's strokes settle first. */
 const SETTLE_MS = 250;
 

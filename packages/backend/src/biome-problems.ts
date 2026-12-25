@@ -26,7 +26,7 @@ export interface BiomeProblemChecker {
 }
 
 /** Changes that can change what a biome names or what the project's ground materials are. */
-const CHANGES = new Set(['setBiome', 'setMaterial', 'setMaterials', 'deleteMaterial']);
+const CHANGES = new Set(['setBiome', 'setMaterial', 'setMaterials', 'deleteMaterial', 'deleteResources']);
 
 /** The lines of a content block: one a biome and missing id. */
 export function biomeProblemLines(content: { readonly biomes?: readonly BiomeDef[]; readonly materials?: readonly BindableMaterial[] } | null): string[] {

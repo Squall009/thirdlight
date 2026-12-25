@@ -323,6 +323,36 @@ simulation state (a replay turns the head the same way; sockets on the head
 follow it); a project using it ships its models' rigs in the build, as one
 with sockets does.
 
+**Swinging parts.** A model file can carry spring joints: hair, cloaks,
+skirts and, a little, soft tissue that move by themselves after the clips
+pose the character (the spring bones of VRM and Unity's Dynamic Bone).
+They lag behind its steps, turns and stops, blow with the scene's wind and
+its wind zones (the wind that moves the plants around it), and stay outside
+capsules on its body. Thirdlight Studio writes them into its characters. An
+object needs an `animator`; nothing else has to be set.
+
+- The `model` component's **Swinging parts** turns each kind down or off for
+  one object: `springs: {hair, cloth, body}` from 0 (off: as the clips say) to
+  1 (as the file says), and `wind` from 0 to 3 (1: as it blows).
+- It is presentation only: scripts, sockets in the simulation and replays do
+  not see it. A paused game holds it still; a character that jumps more
+  than 2 m or was not drawn for a while starts from its pose.
+- It runs for characters that are drawn and fill at least about 7 % of the
+  view's height, and fades out below that. `?springs=off` on the game page
+  (`--tl-page=springs=off` on a desktop build) turns it off, to compare its
+  cost; the renderer's diagnostics count `springs` (characters) and
+  `springJoints`.
+- The file's part is `extras.thirdlight.springs` on the skeleton's root node:
+  `version: 1`, `colliders` (capsules: `bone`, `a`, `b`, `ra`, `rb`),
+  `chains` (`kind` hair, cloth or body; `joints` from the top down; `end`;
+  `from` rest or clip; `upright`; `stiffness` in swings a second; `damping`;
+  `gravity`; `air`; `radius`; `limit` in degrees; `colliders`; `out`, a skirt's ways outwards in
+  its parent's frame, at most four: the strip then goes round its colliders,
+  so a striding leg ends up under the cloth, and stays above the ground the
+  model stands on) and `rings` (chains side by side that keep
+  their distance, `closed` for a skirt). A part that does not hold is left
+  out and the model still loads.
+
 **Observing.** `tl_game_observe` (and `window.__thirdlightObserve()` in an
 export) reports `sockets: [{ entityId, target, node, position }]` (the
 drawn world position) while something rides on a socket.

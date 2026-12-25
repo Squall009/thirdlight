@@ -20,7 +20,14 @@ export interface MissingFilesDeps {
   readonly recordProblem: (projectId: string, code: string, message: string) => void;
   readonly logStartup: (message: string) => void;
   readonly closed: () => boolean;
+  /** A clock in milliseconds (tests set it; absent: the process's). */
+  readonly nowMs?: () => number;
 }
+
+/** How long after a change the list is read again, at least. */
+const READ_AFTER_MS = 25;
+/** The reads take at most one part in this many of the time while changes keep coming: a read looks at every asset. */
+const READ_SHARE = 10;
 
 export interface MissingFilesPage {
   readonly total: number;
@@ -52,6 +59,9 @@ export function createMissingFiles(deps: MissingFilesDeps) {
   const lists = new Map<string, readonly MissingAssetFile[]>();
   const keys = new Map<string, string>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** How long a project's last read took. */
+  const took = new Map<string, number>();
+  const nowMs = deps.nowMs ?? (() => performance.now());
 
   /** Read the list again; a changed list goes to the Problems log. Null: the project cannot be read. */
   const refresh = (projectId: string): readonly MissingAssetFile[] | null => {
@@ -61,7 +71,9 @@ export function createMissingFiles(deps: MissingFilesDeps) {
       clearTimeout(t);
       timers.delete(projectId);
     }
+    const start = nowMs();
     const r = deps.service.missingAssetFiles(projectId);
+    took.set(projectId, nowMs() - start);
     if (!r.ok) return null;
     const key = r.files.map((f) => `${f.assetId}\u0000${f.path}\u0000${f.sameBytesAs?.assetId ?? ''}`).join('\n');
     const before = keys.get(projectId);
@@ -76,7 +88,7 @@ export function createMissingFiles(deps: MissingFilesDeps) {
     return r.files;
   };
 
-  /** Read again soon, coalesced (only a project whose list was read once). */
+  /** Read again soon, once for the changes until then (only a project whose list was read once). */
   const schedule = (projectId: string): void => {
     if (deps.closed() || timers.has(projectId) || !lists.has(projectId)) return;
     const t = setTimeout(() => {
@@ -86,7 +98,7 @@ export function createMissingFiles(deps: MissingFilesDeps) {
       } catch (e) {
         deps.logStartup(`missing-file check of ${projectId} failed: ${e instanceof Error ? e.message : String(e)}`);
       }
-    }, 25);
+    }, Math.max(READ_AFTER_MS, READ_SHARE * (took.get(projectId) ?? 0)));
     (t as { unref?: () => void }).unref?.();
     timers.set(projectId, t);
   };

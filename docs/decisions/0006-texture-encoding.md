@@ -37,8 +37,10 @@ review pending.** Binding for the backend's KTX2 encoding.
 mipmaps; `"normal"` → UASTC LDR 4×4 with Zstandard supercompression, linear,
 the encoder's normal-map preset (renormalized mips). The KTX2 is the asset
 version's bytes; `convertedFrom` records the original, the encoder and its
-version (the output depends on them), and the encoding. One encode at a time
-in a worker thread of the backend (`dist/backend/ktx2-worker.mjs`).
+version (the output depends on them), and the encoding. The encoder is
+single-threaded: one encode a worker thread of the backend
+(`dist/backend/ktx2-worker.mjs`), as many threads as memory and the spare
+cores allow.
 
 ## 3. Limits
 

@@ -1,8 +1,17 @@
-# Types (UiEngineAction to WindOctave)
+# Types (UiEasing to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-ui-easing"></a>
+### UiEasing
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+type UiEasing = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'back';
+```
 
 <a id="type-ui-engine-action"></a>
 ### UiEngineAction
@@ -357,6 +366,27 @@ Declared in `packages/commands/src/prefab-link-types.ts`.
 /** `unpackPrefab`: the copy becomes plain objects (ids kept). */
 interface UnpackPrefabArgs {
   entityId: string;
+}
+```
+
+<a id="type-update-assets-args"></a>
+### UpdateAssetsArgs
+
+Declared in `packages/commands/src/update-assets.ts`.
+
+```ts
+/** `updateAssets` args. */
+interface UpdateAssetsArgs {
+  /** The assets to look at (absent, and no folders either: every asset whose file changed). */
+  assetIds?: string[];
+  /** Folders of the game folder: the assets whose files are in them, at any depth. */
+  folders?: string[];
+  /** How the named PNG, JPEG and WebP textures are imported from now on: encoded to KTX2 with this encoding, or `none` (as they are). */
+  ktx2?: 'none' | 'color' | 'normal' | 'data';
+  /** Whether the named models' images are texture assets from now on. */
+  extractTextures?: boolean;
+  /** Whether the named GLB models get generated levels of detail from now on. */
+  generateLods?: boolean;
 }
 ```
 

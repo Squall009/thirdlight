@@ -9,21 +9,18 @@
  */
 
 import type { CommandError } from '@thirdlight/commands';
-import { RESOURCE_CREATING_OPS } from '@thirdlight/protocol';
-import { makeEnvelope, makeRequestId, refusalResponse, type CommandOutcome, type MutationResponse, type Origin } from './envelope';
-import type { FolderImportView } from './folder-upload';
+import { isFileWorkOp, RESOURCE_CREATING_OPS } from '@thirdlight/protocol';
+import { fileReportsOf, makeEnvelope, makeRequestId, refusalResponse, type CommandOutcome, type FileReports, type MutationResponse, type Origin } from './envelope';
 import type { BiomeMapView } from './heightmap-import';
 import { CHANGE_FEED_CATCH_UP_MS, CHANGE_FEED_POLL_MS, OwnCommands, WHOLE_DOCUMENT_OPS, WORLD_REVISION_OPS } from './own-commands';
 import type { Projection } from './projection';
 
-/** A command's answer (a staged library commit also says which scripts it recompiled). */
-export interface CommandResultOk {
+/** A command's answer (a staged library commit also says which scripts it recompiled, a command that takes files in what became of them). */
+export interface CommandResultOk extends FileReports {
   ok: true;
   revision: number;
   createdId?: string;
   libraryStage?: { dependents: { behaviorId: string; outputDigest: string }[]; compiled: number };
-  /** A folder import's report (skipped, unsupported and refused files). */
-  folderImport?: FolderImportView;
   /** The applied change (a folder import lists the assets it added). */
   change?: unknown;
   /** A terrain edit's report: the tiles it changed and added ([x, z]), the samples changed. */
@@ -69,6 +66,12 @@ export interface CommandSenderHost {
   disposed(): boolean;
 }
 
+/**
+ * An answer given up on after this long was given up on by something between
+ * the editor and the backend (a proxy's bound), not lost with the connection.
+ */
+const GIVEN_UP_AFTER_MS = 5_000;
+
 export class CommandSender {
   private readonly ownCommands = new OwnCommands();
 
@@ -88,7 +91,7 @@ export class CommandSender {
     const rebases = lazy || !WHOLE_DOCUMENT_OPS.has(op);
     const resends = rebases && afterFeed;
     const projection = this.host.projection;
-    return this.ownCommands.enqueue(async () => {
+    const run = async (): Promise<CommandResult> => {
       const expected = rebases ? this.ownCommands.rebase(expectedRevision, projection.revision) : expectedRevision;
       const first = await this.send(op, lazy ? (args as () => unknown)() : args, expected, requestId, origin, !resends);
       if (first.ok || first.response.ok || first.response.code !== 'revision_conflict' || !resends) return first;
@@ -97,7 +100,10 @@ export class CommandSender {
         return this.finish({ status: 'response', response: first.response }, expected, op);
       }
       return this.send(op, lazy ? (args as () => unknown)() : args, projection.revision, requestId, origin, true);
-    });
+    };
+    // The backend works on the files of an import for as long as it takes and takes them in at the revision of that
+    // time: it goes after the earlier commands, and the later ones do not wait for it.
+    return isFileWorkOp(op) ? this.ownCommands.enqueue(() => Promise.resolve()).then(run) : this.ownCommands.enqueue(run);
   }
 
   /**
@@ -135,12 +141,16 @@ export class CommandSender {
     const made = makeEnvelope(op, this.host.projectId, rid, expectedRevision ?? 0, args, origin);
     const env = expectedRevision === null ? (({ expectedRevision: _e, ...rest }) => rest)(made) : made;
     this.host.report({ save: 'pending' });
+    let sentAt = Date.now();
     let outcome = await this.post(env);
     // A lost ack retries ONCE with the same requestId (idempotent; the backend
     // either replays `duplicated:true` or executes fresh — the revision
-    // advances exactly once).
-    if (outcome.status === 'lost') {
+    // advances exactly once). An import that takes longer than something on the
+    // way waits is asked for again until it is done: the backend goes on with
+    // the same work.
+    for (let again = 0; outcome.status === 'lost' && !this.host.disposed() && (again === 0 || (isFileWorkOp(op) && Date.now() - sentAt >= GIVEN_UP_AFTER_MS)); again++) {
       this.host.report({ save: 'pending' });
+      sentAt = Date.now();
       outcome = await this.post(env);
     }
     // A world's answer carries the world's revision, never the project's: nothing of it is the projection's.
@@ -187,7 +197,7 @@ export class CommandSender {
         const terrain = (r as { terrain?: CommandResultOk['terrain'] }).terrain;
         const layers = (r as { layers?: CommandResultOk['layers'] }).layers;
         const biomeMap = (r as { biomeMap?: BiomeMapView }).biomeMap;
-        return { ok: true, revision: r.revision, change: r.change, ...(layers !== undefined ? { layers } : {}), ...(biomeMap !== undefined ? { biomeMap } : {}), ...(typeof createdId === 'string' ? { createdId } : {}), ...(libraryStage !== undefined ? { libraryStage } : {}), ...(r.folderImport !== undefined ? { folderImport: r.folderImport } : {}), ...(terrain !== undefined ? { terrain } : {}) };
+        return { ok: true, revision: r.revision, change: r.change, ...(layers !== undefined ? { layers } : {}), ...(biomeMap !== undefined ? { biomeMap } : {}), ...(typeof createdId === 'string' ? { createdId } : {}), ...(libraryStage !== undefined ? { libraryStage } : {}), ...fileReportsOf(r), ...(terrain !== undefined ? { terrain } : {}) };
       }
       if (r.code === 'revision_conflict') {
         const current = r.currentRevision ?? -1;
@@ -208,8 +218,8 @@ export class CommandSender {
         return { ok: false, response: r };
       }
       // A refusal is an answer: nothing was lost and the project is as saved as before
-      // (the error badge says why the edit was refused).
-      this.host.report({ save: 'saved', error: { code: r.code, message: r.message ?? r.code } });
+      // (the error badge says why the edit was refused; files that needed nothing are no error).
+      this.host.report({ save: 'saved', error: isFileWorkOp(op) && r.code === 'no_change' ? null : { code: r.code, message: r.message ?? r.code } });
       return { ok: false, response: r };
     }
     const message = 'the command response was lost after the single retry';
@@ -232,7 +242,7 @@ export class CommandSender {
             response: { ok: false, code: 'revision_conflict', currentRevision: (body.error as { currentRevision?: number }).currentRevision ?? 0 },
           };
         }
-        return { status: 'response', response: refusalResponse(body.error, (err.body as { folderImport?: FolderImportView }).folderImport) };
+        return { status: 'response', response: refusalResponse(body.error, err.body as FileReports) };
       }
       // A network-level failure (no response) = a lost ack.
       return { status: 'lost' };

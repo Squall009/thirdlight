@@ -90,6 +90,29 @@ function exactKeys(args: Record<string, unknown>, allowed: readonly string[]): C
   return null;
 }
 
+/** The `items` of a command on many items: `{ kind, id }` each (`kinds`: the kinds it takes, in words). */
+export function validateItemList(list: unknown, kinds: string): { ok: true; items: MoveItemRef[] } | { ok: false; error: CommandError } {
+  if (!Array.isArray(list)) return { ok: false, error: fieldType('/args/items', list, 'array of { kind, id }') };
+  const items: MoveItemRef[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const v: unknown = list[i];
+    if (!isPlainObjectStrict(v)) return { ok: false, error: fieldType(`/args/items/${i}`, v, 'object { kind, id }') };
+    for (const k of Object.keys(v)) if (k !== 'kind' && k !== 'id') return { ok: false, error: fieldUnexpected(`/args/items/${i}/${k}`, k, 'kind, id') };
+    if (typeof v['kind'] !== 'string' || v['kind'] === '') return { ok: false, error: fieldType(`/args/items/${i}/kind`, v['kind'], `string (${kinds})`) };
+    if (typeof v['id'] !== 'string' || v['id'] === '') return { ok: false, error: fieldType(`/args/items/${i}/id`, v['id'], 'string (an id)') };
+    items.push({ kind: v['kind'], id: v['id'] });
+  }
+  return { ok: true, items };
+}
+
+/** The `folders` of a command on many files (`hint`: what it does with them). */
+export function validateFolderList(list: unknown, hint: string): { ok: true; folders: string[] } | { ok: false; error: CommandError } {
+  if (!Array.isArray(list)) return { ok: false, error: fieldType('/args/folders', list, 'array of folder paths') };
+  const bad = list.findIndex((f) => !isFolderPath(f));
+  if (bad >= 0) return { ok: false, error: fieldValue(`/args/folders/${bad}`, list[bad], FOLDER_HINT, hint) };
+  return { ok: true, folders: [...(list as string[])] };
+}
+
 export function validateMoveResourcesArgs(args: Record<string, unknown>): { ok: true; args: MoveResourcesArgs } | { ok: false; error: CommandError } {
   const extra = exactKeys(args, ['items', 'folders', 'to']);
   if (extra !== null) return { ok: false, error: extra };
@@ -97,22 +120,14 @@ export function validateMoveResourcesArgs(args: Record<string, unknown>): { ok: 
   if (args['to'] !== '' && !isFolderPath(args['to'])) return { ok: false, error: fieldValue('/args/to', args['to'], `"" (the top of the game folder) or ${FOLDER_HINT}`, 'to names the folder the items move into') };
   const out: MoveResourcesArgs = { to: args['to'] as string };
   if (args['items'] !== undefined) {
-    if (!Array.isArray(args['items'])) return { ok: false, error: fieldType('/args/items', args['items'], 'array of { kind, id }') };
-    const items: MoveItemRef[] = [];
-    for (let i = 0; i < args['items'].length; i++) {
-      const v: unknown = args['items'][i];
-      if (!isPlainObjectStrict(v)) return { ok: false, error: fieldType(`/args/items/${i}`, v, 'object { kind, id }') };
-      for (const k of Object.keys(v)) if (k !== 'kind' && k !== 'id') return { ok: false, error: fieldUnexpected(`/args/items/${i}/${k}`, k, 'kind, id') };
-      if (typeof v['kind'] !== 'string' || v['kind'] === '') return { ok: false, error: fieldType(`/args/items/${i}/kind`, v['kind'], 'string (asset, an asset kind, a resource kind or scene)') };
-      if (typeof v['id'] !== 'string' || v['id'] === '') return { ok: false, error: fieldType(`/args/items/${i}/id`, v['id'], 'string (an id)') };
-      items.push({ kind: v['kind'], id: v['id'] });
-    }
-    out.items = items;
+    const items = validateItemList(args['items'], 'asset, an asset kind, a resource kind or scene');
+    if (!items.ok) return items;
+    out.items = items.items;
   }
   if (args['folders'] !== undefined) {
-    if (!Array.isArray(args['folders'])) return { ok: false, error: fieldType('/args/folders', args['folders'], 'array of folder paths') };
-    for (let i = 0; i < args['folders'].length; i++) if (!isFolderPath(args['folders'][i])) return { ok: false, error: fieldValue(`/args/folders/${i}`, args['folders'][i], FOLDER_HINT, 'folders names folders moved with everything in them') };
-    out.folders = [...(args['folders'] as string[])];
+    const folders = validateFolderList(args['folders'], 'folders names folders moved with everything in them');
+    if (!folders.ok) return folders;
+    out.folders = folders.folders;
   }
   if ((out.items ?? []).length === 0 && (out.folders ?? []).length === 0) return { ok: false, error: fieldValue('/args', args, 'items or folders with at least one entry', 'moveResources moves items or folders') };
   return { ok: true, args: out };

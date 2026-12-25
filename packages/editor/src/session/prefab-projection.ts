@@ -179,6 +179,14 @@ export class PrefabProjection {
         // and their `components.prefab` provenance are untouched.
         return this.definitions.delete(change.prefabId);
       }
+      case 'deleteResources': {
+        let changed = false;
+        for (const { kind, ids } of change.removed) {
+          const held = kind === 'prefab' ? this.definitions : kind === 'behavior' ? this.behaviors : null;
+          if (held !== null) for (const id of ids) changed = held.delete(id) || changed;
+        }
+        return changed;
+      }
       case 'publishBehavior': {
         const next = change.next;
         if (next === null) return this.behaviors.delete(change.behaviorId);

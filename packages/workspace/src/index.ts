@@ -9,7 +9,7 @@
 
 export * from './types';
 export { openWorkspaceService } from './service';
-export { ensurePropStamp, propStampBlob, type StampImageDecode } from './prop-stamps';
+export { propStampBlob, type StampImageDecode } from './prop-stamps';
 // One way a Problems line names its objects ("a, b and 3 more"), shared with the upgrade's lines.
 export { MIGRATED_2D_PROBLEM, migrated2DProblemLines, namedList } from '@thirdlight/project-model';
 export { RETIRED_FORMAT_CODE, RETIRED_SYSTEMS_PROBLEM, retiredSystemsProblemLines } from '@thirdlight/project-model';
@@ -19,9 +19,11 @@ export { ERROR_CODES } from './errors';
 // commands' MutationResult/CommandError and the model's document types.
 // (commands' own `QueryResult` is intentionally NOT re-exported — the
 // workspace's own `QueryResult` owns that name on this surface.)
-export type { CommandError, MutationResult, MutationSuccess } from '@thirdlight/commands';
+export type { CommandError, MutationResult, MutationSuccess, UpdateAssetsChange } from '@thirdlight/commands';
 // The bone check of a part against its rig, for the backend's folder import (it imports no command code itself).
 export { partBonesRefusal } from '@thirdlight/commands';
+// The args of an `updateAssets`: the backend imports the files they name before the command runs.
+export { validateUpdateAssetsArgs } from '@thirdlight/commands';
 export type { WriteOps } from './write';
 export { defaultOps as defaultWriteOps, writeAtomic, type WriteAtomicOptions, type WriteOutcome } from './write';
 export type { EntityV3, SceneV4, Manifest, ModelError } from '@thirdlight/project-model';
@@ -81,11 +83,15 @@ export { MARKER_FILE, DEFAULT_PROJECT_SUBDIR, REGISTRY_FILE, readMarker, type En
 export { DEFAULT_ASSET_FOLDER, SIDECAR_FORMAT, SIDECAR_SUFFIX, fileStem, importKeyOfConverted, parseSidecar, type ImportHeader, type ImportKey, type SidecarDoc } from './asset-files';
 /** The voxel undo's scratch folder under a project (emptied when a world opens). */
 export { traceVoxelQueues, UNDO_SPILL_SEGMENTS, type VoxelQueueTrace } from './voxel-world-open';
-export type { AssetFileEntry, AssetFilesResult } from './service-content';
+export type { AssetFileEntry, AssetFilesResult } from './asset-walk';
+// Files a worker thread read or wrote, and where a project's files are for it (the functions: `@thirdlight/workspace/import-files`).
+export type { HashedFile } from './file-stamps';
+export type { ImportPlace } from './import-files';
 export type { WatchedAssetsStats } from './watched-assets';
 export { BlobChangedError, type BlobFile, type LocateBlobResult, type OpenBlobResult, type OpenedBlob } from './blob-files';
 export { MIP_PARTS_IMPORTER, MIP_PARTS_VERSION, type MipPartFile } from './mip-parts';
-export { assetNameOfFile, importKindOf, type FolderImportFile, type FolderImportScan, type ImportKind, type PreparedImportFile } from './folder-import';
+export { assetNameOfFile, importKindOf, type FolderImportFile, type FolderImportScan, type ImportKind, type PreparedImportFile, type PreparedUpdateFile, type PreparedUpdateFiles } from './folder-import';
+export { foliageMaterialOf, recordFieldsOf, type FoliageMaterial, type GlbImportSettings, type GraphMaterialAsk } from './glb-import-settings';
 // Project resources as files (prefabs, materials, … one file each in the game folder) and the content file's format.
 export { RESOURCE_FORMAT, RESOURCE_KINDS, defaultResourcePath, resourceFileBytes, resourceKindOfName, SCENE_SUFFIX, type ResourceKind } from './resource-files';
 export { CONTENT_STORAGE_VERSION } from './store-v4';

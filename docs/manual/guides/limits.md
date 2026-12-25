@@ -34,7 +34,10 @@ holds this build's value.
 - **Per request or per step.** One command is at most 64 KiB
   ([`MAX_REQUEST_BYTES`](../reference/limits-project-model-1.md#limit-max-request-bytes)):
   a larger edit is staged (an upload) or split (a long brush drag is
-  several strokes). A script may spawn 64 objects a step
+  several strokes). One that names project items (delete, move or label a
+  selection) may be 16 MiB
+  ([`MAX_SELECTION_REQUEST_BYTES`](../reference/limits-project-model-1.md#limit-max-selection-request-bytes)):
+  every file of a large project. A script may spawn 64 objects a step
   ([`MAX_SPAWNS_PER_STEP`](../reference/limits-runtime.md#limit-max-spawns-per-step));
   point, spot and area lights have no count: every loaded scene's lights
   shine, and shadowed ones share the shadow atlas, a memory budget.
@@ -77,7 +80,7 @@ The editor shows the same message under **Problems**.
 **Editor:** **File → Project Settings…**: **Quality → Rendering → Texture
 budget**.
 
-**API:** [`setSettings`](../reference/ops-detail-s-w.md#op-setSettings)
+**API:** [`setSettings`](../reference/ops-detail-r-w.md#op-setSettings)
 `{"settings": {"texture_budget_mb": 768}}`
 (see
 [the settings](../reference/content-blocks-dialogue-settings.md#content-settings)).

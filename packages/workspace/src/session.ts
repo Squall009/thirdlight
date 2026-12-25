@@ -14,7 +14,7 @@
  * external change (when writes are paused).
  */
 
-import type { PreparedImportFile } from './folder-import';
+import type { PreparedImportFile, PreparedUpdateFiles } from './folder-import';
 import { resolveEntry, type RegisteredProject } from './registry';
 import { mkdirSync, chmodSync, realpathSync } from 'node:fs';
 import { join, sep } from 'node:path';
@@ -148,6 +148,8 @@ export interface ProjectSession {
   openProblems?: import('./asset-recovery').RecoveryProblem[];
   /** A folder's files the backend inspected for the next `importAssets` of that folder (read once by the command). */
   preparedImports?: Map<string, PreparedImportFile[]>;
+  /** The changed and moved files the next `updateAssets` takes in (used once). */
+  preparedUpdate?: PreparedUpdateFiles;
   /**
    * A `publishAsset` the host prepared (by request id): the args it runs with
    * and the revision it runs at (a model's extracted textures came in just

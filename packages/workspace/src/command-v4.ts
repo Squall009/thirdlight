@@ -7,15 +7,16 @@
  */
 
 import { applyFollows, applyMutation, contentInUse, FILE_MOVE_OPS } from '@thirdlight/commands';
-import type { AdoptedScene, CommandError, DeletedKind, CommandState, ContentDocument, HistoryEntry, HistoryState, MoveResourcesChange, MutationResult, MutationSuccess, SceneDocument, VertexPaintBlob } from '@thirdlight/commands';
+import type { AdoptedScene, CommandError, DeletedKind, DeleteResourcesChange, CommandState, ContentDocument, HistoryEntry, HistoryState, MoveResourcesChange, MutationResult, MutationSuccess, SceneDocument, VertexPaintBlob } from '@thirdlight/commands';
 import type { InstancePaint, ModelErrorV3, SceneEnvironment, SceneV4 } from '@thirdlight/project-model';
 import { composeV4, INSTANCE_FLOATS, keptPartIds, prefabStageRootOf, RESOURCE_CREATING_OPS } from '@thirdlight/project-model';
 
 import type { RetryRecord } from './envelope';
 import { readBlob, readSourceBlob, verifyConvertedOriginal, verifyImported, verifyReferencedBlob } from './content-store';
 import { checkAssetFolder, planPlacement, syncAssetFiles, type ConvertedLike } from './asset-files';
-import { mintImportItems } from './folder-import';
+import { mintImportItems, mintUpdateItems } from './folder-import';
 import { applyFileMoves, checkReplayedMoves, movedFileKeys, prepareFileMoves } from './file-moves';
+import { applyFolderDeletes, prepareFileDeletes, usesUnchecked } from './file-deletes';
 import { contentCtx } from './service-content';
 import { libraryStageFacts, preparedFactsOf } from './behavior';
 import { externalChangeUnreadable, externalChangeUnresolved, pathRejected, writeFailed } from './errors';
@@ -58,7 +59,9 @@ function publishedBlobRefs(
     return [{ digest: src.sourceDigest, byteLength: src.sourceByteLength }];
   }
   if (result.op === 'undo' || result.op === 'redo') return [];
-  const records = ch.type === 'publishAsset' ? (ch.next === null ? [] : [ch.next]) : ch.type === 'importAssets' ? ch.added : [];
+  // Of an update's records the ones published by it: a record that only names its moved file has the version it had.
+  const updated = ch.type === 'updateAssets' ? ch.updated.filter((r) => r.versions.at(-1)?.publishedRevision === result.revision) : [];
+  const records = ch.type === 'publishAsset' ? (ch.next === null ? [] : [ch.next]) : ch.type === 'importAssets' ? ch.added : ch.type === 'updateAssets' ? [...updated, ...ch.added] : [];
   const out: { digest: string; byteLength: number; sourcePath?: string; convertedFrom?: ConvertedLike }[] = [];
   for (const record of records) {
     const last = record.versions[record.versions.length - 1];
@@ -88,13 +91,20 @@ const DELETES: Readonly<Record<string, { kind: DeletedKind; key: string }>> = {
   deletePrefab: { kind: 'prefab', key: 'prefabId' },
   deleteBehavior: { kind: 'behavior', key: 'behaviorId' },
 };
+/** The deletes of a record an object can name: a prefab's objects count too, which no rule of the project reads. */
+const OBJECT_DELETES: Readonly<Record<string, { kind: string; key: string }>> = {
+  ...DELETES,
+  deleteMaterial: { kind: 'material', key: 'materialId' },
+  deleteAnimator: { kind: 'animator', key: 'controllerId' },
+  deleteEffect: { kind: 'effect', key: 'effectId' },
+};
 
 export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: string): MutationResult {
   const state = s.v4 as V4State;
-  // A publish the host prepared runs with its prepared args and revision (`D` stays the sent request's).
+  // A publish (or a folder import) the host prepared runs with its prepared args and revision (`D` stays the sent request's).
   let request = sent;
   const rid = (sent as { requestId?: unknown }).requestId;
-  const prepared = (sent as { op?: unknown }).op === 'publishAsset' && typeof rid === 'string' ? s.preparedPublishes?.get(rid) : undefined;
+  const prepared = ['publishAsset', 'importAssets'].includes((sent as { op?: string }).op ?? '') && typeof rid === 'string' ? s.preparedPublishes?.get(rid) : undefined;
   if (prepared !== undefined) {
     s.preparedPublishes!.delete(rid as string);
     request = { ...(sent as object), expectedRevision: prepared.expectedRevision, args: prepared.args };
@@ -127,12 +137,13 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
     }
   }
   // An asset or prefab a script names as a string literal (`ctx.spawn("crate")`) is in use too.
+  const readSource = (digest: string): Uint8Array | null => {
+    const r = readSourceBlob(core, contentCtx(s), { digest });
+    return r.ok ? r.bytes : null;
+  };
   if ((op === 'deleteAsset' || op === 'deletePrefab') && typeof args[op === 'deleteAsset' ? 'assetId' : 'prefabId'] === 'string') {
     const id = args[op === 'deleteAsset' ? 'assetId' : 'prefabId'] as string;
-    const named = scriptsNaming((digest) => {
-      const r = readSourceBlob(core, contentCtx(s), { digest });
-      return r.ok ? r.bytes : null;
-    }, commandContentOf(state.content), id);
+    const named = scriptsNaming(readSource, commandContentOf(state.content), id);
     if (named.length > 0) return failRequest(request, contentInUse(op === 'deleteAsset' ? 'asset' : 'prefab', id, named));
   }
   const reserved = new Set<string>();
@@ -185,10 +196,7 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
     folder = f;
     pureRequest = { ...(pureRequest as object), args: rest };
   }
-  const placement = op === 'publishAsset' ? planPlacement(core, contentCtx(s), (pureRequest as { args: Record<string, unknown> }).args, state.content, (digest) => {
-    const r = readSourceBlob(core, contentCtx(s), { digest });
-    return r.ok ? r.bytes : null;
-  }, folder) : null;
+  const placement = op === 'publishAsset' ? planPlacement(core, contentCtx(s), (pureRequest as { args: Record<string, unknown> }).args, state.content, readSource, folder) : null;
   if (folder !== undefined && placement === null) return failRequest(request, pathRejected(folder, 'folder places uploaded bytes; this asset names its file already'));
   if (placement !== null) pureRequest = { ...(pureRequest as object), args: placement.args };
   // A create names the folder of the game folder its resource or scene goes into (the pure layer never sees it).
@@ -216,11 +224,28 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
     s.preparedImports?.delete(args['folder']);
     if (files !== undefined) commandState.preparedAssetImport = { folder: args['folder'], items: mintImportItems(state.content, files) };
   }
+  // An update reads the changed and moved files the backend prepared for it (once).
+  if (op === 'updateAssets') {
+    const files = s.preparedUpdate;
+    s.preparedUpdate = undefined;
+    if (files !== undefined) commandState.preparedAssetUpdate = mintUpdateItems(state.content, files);
+    commandState.projectErrors = (content) => {
+      const errors: ModelErrorV3[] = [];
+      composeV4([...state.scenes.values()], catalogV4Of(content), errors, state.revision + 1);
+      return errors;
+    };
+  }
   // A move names items and folders; the files they are and where they go are found here.
   if (FILE_MOVE_OPS.includes(op)) {
     const prepared = prepareFileMoves(contentCtx(s), state, s.index, op, args);
     if (prepared !== null && !prepared.ok) return failRequest(request, prepared.error);
     if (prepared !== null) commandState.preparedMoves = prepared.prepared;
+  }
+  // A batch delete names items and folders; what the project holds in them and what is still used is found here.
+  if (op === 'deleteResources') {
+    const prepared = prepareFileDeletes(contentCtx(s), state, s.index, args, readSource);
+    if (prepared !== null && !prepared.ok) return failRequest(request, prepared.error);
+    if (prepared !== null) commandState.preparedDelete = prepared.prepared;
   }
   // Instance sets' bounds are the backend's: a client's own never count (instance-bounds-follows.ts).
   {
@@ -362,6 +387,8 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
   }
   const errors: ModelErrorV3[] = [];
   composeV4([...nextScenes.values()], nextContent, errors, newRevision);
+  const objects = OBJECT_DELETES[op];
+  if (errors.length === 0 && objects !== undefined) errors.push(...usesUnchecked(objects.kind, String(args[objects.key]), [...nextScenes.values()], nextContent, state.content.prefabs));
   const deleted = DELETES[op];
   if (errors.length > 0 && deleted !== undefined) {
     // What no longer resolves in the other scenes names it.
@@ -427,7 +454,8 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
   // A committed stage is done (committing it again is refused).
   if (op === 'commitScriptLibraryStage' && typeof args['stageId'] === 'string') s.libraryStages?.delete(args['stageId']);
   // The game folder follows what the command did to an asset: its sidecar, a delete, a move, an undone replace.
-  const fileProblems = moveChange !== null ? applyFileMoves(contentCtx(s), moveChange) : syncAssetFiles(core, contentCtx(s), outcome.result.change, nextContent);
+  const fileProblems = moveChange !== null ? applyFileMoves(contentCtx(s), moveChange) : syncAssetFiles(core, contentCtx(s), outcome.result.change, state.content, nextContent);
+  if (outcome.result.change.type === 'deleteResources') fileProblems.push(...applyFolderDeletes(contentCtx(s), (outcome.result.change as DeleteResourcesChange).folders));
   if (fileProblems.length > 0) s.fileProblems = [...(s.fileProblems ?? []), ...fileProblems].slice(-32);
   return ack;
 }
