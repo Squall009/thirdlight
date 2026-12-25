@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { COVER_POINT_FLOATS, COVER_POINT_STEPS, DEFAULT_QUALITY_LEVELS, dressingSpeciesRule, INTERACTOR_DEFAULTS, memoryBudgetBytes, MEMORY_BUDGET_BY_TIER, resolveVoxelWorld, SCATTER_COVER_DISTANCE_DEFAULT, type VoxelWorldComponent, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_COVER_POINT_BYTES, type CoverPointSet, type DressingSpecies, type ScatterRule } from '@thirdlight/project-model';
 import { FRAME_SLICE_DEFAULTS, frameArbiter, residentBytes } from '@thirdlight/shared';
 import { chunkGrid, type ChunkCoverWire, type ChunkDrawBatch } from '@thirdlight/voxel';
@@ -19,7 +19,7 @@ import type { CopyRowsSource } from './copy-rows';
 import { COPY_ROW_KEY, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
 import { COPY_ROW_FLOATS, selectCopy, type CopySelection } from './copy-rows-rule';
 import { COVER_DRAW_KEY } from './cover-gpu';
-import { referenceRow } from './cover-row-fixture';
+import { referenceRow, unhurriedCover } from './cover-row-fixture';
 import { CoverView } from './cover-view';
 import { CullView } from './view-cull';
 import type { ModelInstance } from './visual';
@@ -96,6 +96,7 @@ function liveRows(src: CopyRowsSource): Float32Array[] {
   return out;
 }
 
+beforeEach(unhurriedCover);
 afterEach(() => frameArbiter.install(FRAME_SLICE_DEFAULTS));
 
 describe('voxel ground cover through the point-set cover path', () => {
@@ -259,7 +260,7 @@ describe('voxel ground cover through the point-set cover path', () => {
     expect([got.length, cover.stats().pending]).toEqual([1, 4]);
     cover.frame();
     expect([got.length, cover.stats().pending]).toEqual([2, 3]);
-    frameArbiter.install({ ...FRAME_SLICE_DEFAULTS, voxelCover: { ...FRAME_SLICE_DEFAULTS.voxelCover, ms: 1000 } });
+    unhurriedCover();
     cover.frame();
     expect([got.length, cover.stats().pending]).toEqual([5, 0]);
     // A set asked of a column that holds none answers none.
