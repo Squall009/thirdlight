@@ -352,6 +352,15 @@ describe('the far view', () => {
     const inFrame = v.root.children as THREE.Mesh[];
     expect(inFrame.map((m) => m.name)).toEqual(['voxel-far shade']);
     expect(inFrame[0]!.visible).toBe(true);
+    // It is a picture at the camera: a ray through the view (a drop, a pick) goes on to what the scene draws.
+    const eye = new THREE.PerspectiveCamera();
+    eye.position.set(0, 0, 5);
+    eye.updateMatrixWorld(true);
+    inFrame[0]!.matrixWorld.copy(eye.matrixWorld);
+    const ground = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+    const caster = new THREE.Raycaster();
+    caster.setFromCamera(new THREE.Vector2(), eye);
+    expect(caster.intersectObjects([v.root, ground], true)[0]?.object).toBe(ground);
     // The march: its depth, no lights read, no normals' reads nor the colour's (the shade reads those).
     const pass = new THREE.Scene();
     pass.add(v.visibilityScene!);

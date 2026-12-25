@@ -2,7 +2,7 @@
  * The Scene view follows the editor: the project's render settings (instance
  * chunk size, LOD tuning, ambient occlusion, occlusion culling, see-through,
  * the renderer backend), the projection (only what changed since the last
- * sync; the first non-empty scene is framed), the selection and its gizmo,
+ * sync; the first non-empty scene is looked at), the selection and its gizmo,
  * the instance brush, the descriptors' handles and icons, the project's
  * lens and the game view's aspect.
  */
@@ -87,7 +87,8 @@ export function useSceneViewFollow(deps: SceneViewFollowDeps) {
 
   // Push the projection into the viewport (placements must be
   // visible; the viewport renders the projection, never the reverse). The
-  // first non-empty scene is framed so a large level is in view on open.
+  // first non-empty scene is where the view opens: where it last stood in the
+  // project, or framing the whole level.
   // Animated materials (wind, water) need frames while they are in view:
   // the Scene view ticks them with its own frames and keeps drawing only while one is animated
   // (render on demand: no animation-frame loop while nothing changes).
@@ -100,7 +101,7 @@ export function useSceneViewFollow(deps: SceneViewFollowDeps) {
     if (lit !== undefined) setLightingMode(lit);
     if (!framedRef.current && entities.length > 0) {
       framedRef.current = true;
-      viewportRef.current?.frameAll(entities);
+      viewportRef.current?.framing.openLevel(entities);
     }
   }, [clientRef, viewportRef, setLightingMode, entities]);
 

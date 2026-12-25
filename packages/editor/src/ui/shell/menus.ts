@@ -312,6 +312,17 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
   return menus;
 }
 
+/** The Scene view's right-click menu: playing from that place, going to things, and what the chosen objects' rows offer (null: none is chosen). */
+export function sceneContextMenu(p: { playHere: () => void; goToChosen: () => void; goToLevel: () => void; chosen: MenuEntry[] | null }): MenuEntry[] {
+  return [
+    { label: 'Play from here', shortcut: 'Ctrl+Shift+Enter', onSelect: p.playHere },
+    'separator',
+    { label: 'Go to the selection', shortcut: 'F', disabled: p.chosen === null, reason: 'nothing is chosen', onSelect: p.goToChosen },
+    { label: 'Go to the whole level', shortcut: 'Home', onSelect: p.goToLevel },
+    ...(p.chosen === null ? [] : (['separator', ...p.chosen] as MenuEntry[])),
+  ];
+}
+
 /** The Hierarchy's context menu (right-click a row): what the menu bar does to the selection. */
 export function hierarchyContextMenu(scene: Pick<SceneEditing, 'duplicate' | 'copySelection' | 'del'>, createPrefabFromSelection: () => void): MenuEntry[] {
   return [

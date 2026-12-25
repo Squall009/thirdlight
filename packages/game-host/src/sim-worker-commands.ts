@@ -18,7 +18,7 @@ export function applySimCommand(rt: Runtime, c: SimCommand): CommandResult {
       r = rt.requestScene?.(c.sceneOp, c.sceneId) ?? { ok: false, error: { code: 'scene_invalid', message: 'this runtime has no scene set' } };
       break;
     case 'requestArrival':
-      r = rt.requestArrival?.(c.sceneId, c.spawnId) ?? { ok: false, error: { code: 'scene_invalid', message: 'this runtime has no scene set' } };
+      r = rt.requestArrival?.(c.sceneId, c.to) ?? { ok: false, error: { code: 'scene_invalid', message: 'this runtime has no scene set' } };
       break;
     case 'setCameraViewport':
       rt.setCameraViewport?.(c.width, c.height);

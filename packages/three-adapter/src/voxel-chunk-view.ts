@@ -212,6 +212,27 @@ export const VOXEL_CASTER_KEY = '__tlVoxelCaster';
 export const VOXEL_CHUNK_KEY = 'voxelChunk';
 
 /**
+ * The box (metres, the page's) round the land a view's near draws ({@link VoxelChunkView.nearObjects}) show, by its
+ * tops: of the chunks (or nodes) over one another only the highest with a surface counts, so how deep the ground goes,
+ * which a world's sides show, does not; empty: no surface is drawn.
+ */
+export function landTopsBox(near: readonly THREE.Object3D[]): THREE.Box3 {
+  const tops = new Map<string, THREE.Box3>();
+  for (const o of near)
+    for (const c of o.children) {
+      if (!(c instanceof THREE.Mesh) || c.userData[VOXEL_CHUNK_KEY] === undefined) continue;
+      const g = c.geometry as THREE.BufferGeometry;
+      if (g.boundingBox === null) g.computeBoundingBox();
+      const box = g.boundingBox!.clone().applyMatrix4(c.matrixWorld);
+      const column = `${o.position.x} ${o.position.z} ${c.userData['voxelLevel']}`;
+      if (box.max.y > (tops.get(column)?.max.y ?? -Infinity)) tops.set(column, box);
+    }
+  const out = new THREE.Box3();
+  for (const b of tops.values()) out.union(b);
+  return out;
+}
+
+/**
  * The plain casters' material: nothing but depth is read from it (three's
  * shadow pass draws its back faces, as for every front-sided surface), so no
  * colour, grid or texture is shaded for a caster's shadow pixels.

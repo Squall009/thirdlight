@@ -787,7 +787,7 @@ export const TOOL_SUMMARIES: Readonly<Record<ToolName, string>> = {
     'resources and more; entityId adds that object\'s script properties and animator pose; sections picks parts (["player", "mode", "scenes"]); uiValues returns UI view model keys by name (["battle"]) whatever the model\'s size. Over the bound it is trimmed (copies folded, oldest rows, then whole parts), with a trimmed note. waitFor/timeoutMs wait for a step.',
   tl_sessions: TOOL_DETAILS.tl_sessions,
   tl_play_start:
-    'Start a play session from the current revision (in the connected editor, else a headless one). Optional start: sceneId, mode, variables, a save or ' +
+    'Start a play session from the current revision (in the connected editor, else a headless one). Optional start: sceneId, place, mode, variables, a save or ' +
     'saveSlot, threads. Returns playSessionId and the frozen snapshot.',
   tl_play_stop: TOOL_DETAILS.tl_play_stop,
   tl_diagnostics:

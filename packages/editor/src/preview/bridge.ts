@@ -363,6 +363,12 @@ export class Bridge {
     this.postLocal({ v: 2, type: 'tl.input.result', playSessionId, requestId, ...result });
   }
 
+  /** Play's key was pressed inside the game: ask the editor to stop the play (preview side). */
+  sendStopRequest(playSessionId: string): void {
+    if (this.direction !== 'preview') throw new Error('sendStopRequest is preview-side only');
+    this.postLocal({ v: 2, type: 'tl.stop.request', playSessionId });
+  }
+
   /** Report the preview stopped (preview side). */
   sendStopped(playSessionId: string): void {
     if (this.direction !== 'preview') throw new Error('sendStopped is preview-side only');

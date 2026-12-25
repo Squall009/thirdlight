@@ -384,22 +384,59 @@ inactive entities are removed, and each entity gets its effective `static`.
 
 ## Moving around the Scene view
 
-The Scene view's camera turns around a point in front of it:
-
-- **Left drag** on empty space turns the view around that point; **right
-  drag** pans; the **wheel** and the **middle drag** move closer or further.
-  Shift with a left drag pans too; Ctrl with a left drag draws a box
+- **Turn around something.** A **left drag** on empty space turns the view
+  around the point in front of it; the **wheel** goes closer or further; a
+  **middle drag** slides the view, and so does Shift with a left drag. Ctrl
+  with a left drag draws a box
   ([Several objects at once](#several-objects-at-once)).
-- **F** moves the point to the selected object's origin and keeps the
-  distance; when that would put the camera inside the object (a building's
-  walls), it frames the object from outside instead.
+- **Look around and fly.** Hold the **right button** and move the mouse to
+  look around from where you are. With it held, **W A S D** fly the way you
+  look, **E** goes up, **Q** down, **Shift** is faster, and the **wheel**
+  sets the speed (0.25 to 500 metres a second; it is remembered). The
+  letters are the keys at those places of a US keyboard, whatever is printed
+  on yours. A **side view** (the toolbar's button in a scene with a default
+  plane) stays one: there the right button slides it along the plane.
+- **Go somewhere.** **F** goes to what is chosen, near enough that all of it
+  fills the view, however small or large, and keeps the view's heading.
+  **Home** goes back far enough to see the whole level. Of a landscape both
+  take the part drawn near the point the view looks at, which is all of a
+  small one.
+- **A right click** opens a menu for that place: *Play from here*
+  ([Playing](#playing)), going to the selection or to the whole level, and
+  what the Hierarchy offers for the object there, which it chooses first
+  unless it is chosen already.
+- **Coming back.** The editor opens a project at the view it last had there,
+  in this browser. An edit mode on a stage of its own does not change it.
 - In a level editor ([Level editors](../guides/level-editors.md)) with no
   tool (**Navigate**) a left drag turns the view and a click selects; with
   a tool armed the left button is the tool's and **Alt + left drag** turns
-  the view; a right drag pans either way. **Home** frames the selection
-  beside the open panels.
+  the view. The right and middle buttons do the same as elsewhere, without
+  the menu. **Home** frames the selection beside the open panels.
 - A larger browser window gives the Scene view more room; the Project /
   Console / Problems dock and the side panels take the rest.
+
+## Playing
+
+- **▶ play** or **Ctrl+Enter** (Cmd on a Mac) starts the game in the Game
+  tab, where the game starts for a player. The same key stops it, also while
+  the game has the keyboard. An edit you were still typing in a field is
+  stored first, so the game has it. In a text of several lines and in an open
+  dialog the key does nothing.
+- **Play from here** starts it with the player standing where you are
+  working, facing the way the Scene view looks:
+  - **Ctrl+Shift+Enter**: at the place under the pointer or, with the
+    pointer elsewhere, in the middle of the view;
+  - a right click in the Scene view → *Play from here*: at that place;
+  - **play here** in the toolbar: in the middle of the view.
+
+  The player stands on the ground there: the first surface in the way that is
+  not too steep, or the floor in front of the wall you point at. It is what
+  you see that counts, so on an object without a collider the player falls
+  through to what is solid under it. In a scene with a default plane (a side
+  view) it starts at the place itself and drops. The scene of that place is
+  loaded with the start scenes. A later respawn uses the game's own spawns.
+- **play from…** starts it from a scene's spawn, a save or a game mode, with
+  variables you set: see [Testing and debugging](debugging.md#test-and-debug-entry-points).
 
 ## The world map, cut-aways and voxel views
 

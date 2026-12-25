@@ -66,7 +66,7 @@ Publish an instance-set buffer: the placements of many copies of one model, draw
 <a id="tool-tl_play_start"></a>
 ## `tl_play_start`
 
-Start a play session from the current revision (in the connected editor, else a headless one). Optional start: sceneId, mode, variables, a save or saveSlot, threads. Returns playSessionId and the frozen snapshot.
+Start a play session from the current revision (in the connected editor, else a headless one). Optional start: sceneId, place, mode, variables, a save or saveSlot, threads. Returns playSessionId and the frozen snapshot.
 
 In full:
 

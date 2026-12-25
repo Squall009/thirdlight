@@ -1,9 +1,10 @@
 /**
- * The editor's keyboard shortcuts (tools, frame, the world map, delete,
- * undo/redo, duplicate/copy/paste, the block tools' and the instance brush's keys) and Shift held to turn
- * snapping off for one gesture. Never while typing into a field; with
- * the editor window or an edit mode showing only undo/redo stay on (an edit
- * mode has its own key map, `edit-keys.ts`).
+ * The editor's keyboard shortcuts (tools, going to what is chosen or to the
+ * whole level, the world map, delete, undo/redo, duplicate/copy/paste, the
+ * instance brush's keys) and Shift held to turn snapping off for one gesture.
+ * Never while typing into a field; with the editor window or an edit mode
+ * showing only undo/redo stay on (an edit mode has its own key map,
+ * `edit-keys.ts`). Play's keys are `usePlayHere`'s.
  */
 import { useEffect, type MutableRefObject } from 'react';
 import { Gesture } from '../../session/gesture';
@@ -21,7 +22,8 @@ export interface EditorShortcutsDeps {
   workspaceRef: MutableRefObject<WorkspaceState>;
   /** An edit mode shows over the default view. */
   editModeShownRef: MutableRefObject<boolean>;
-  selectedIdRef: MutableRefObject<string | null>;
+  /** The chosen objects' ids. */
+  selectionRef: MutableRefObject<readonly string[]>;
   setSelectedId: (id: string | null) => void;
   setGizmoMode: (mode: GizmoMode) => void;
   scene: Pick<SceneEditing, 'undo' | 'redo' | 'del' | 'editRef'>;
@@ -30,7 +32,7 @@ export interface EditorShortcutsDeps {
 }
 
 export function useEditorShortcuts(deps: EditorShortcutsDeps): void {
-  const { viewportRef, gestureRef, shiftRef, workspaceRef, editModeShownRef, selectedIdRef, setSelectedId, setGizmoMode } = deps;
+  const { viewportRef, gestureRef, shiftRef, workspaceRef, editModeShownRef, selectionRef, setSelectedId, setGizmoMode } = deps;
   const { undo, redo, del, editRef } = deps.scene;
   // Local snapping is a gesture option: default on, Shift disables it for the
   // gesture in flight (never persisted). Esc cancels the
@@ -101,11 +103,17 @@ export function useEditorShortcuts(deps: EditorShortcutsDeps): void {
             void togglePreviewPin(viewportRef.current, deps.notice);
             return;
           }
-          if (key === 'f' && selectedIdRef.current !== null) {
-            viewportRef.current?.focus(selectedIdRef.current);
+          // To the chosen objects, or to the whole level (the world map closes for it).
+          const chosen = selectionRef.current;
+          if ((key === 'home' && !e.defaultPrevented) || (key === 'f' && chosen.length > 0)) {
+            e.preventDefault();
+            const view = viewportRef.current;
+            view?.views.map.set(false);
+            if (key === 'home') view?.framing.goToLevel();
+            else view?.framing.goTo(chosen);
             return;
           }
-          if (e.key === 'Escape' && !e.defaultPrevented && selectedIdRef.current !== null) {
+          if (e.key === 'Escape' && !e.defaultPrevented && chosen.length > 0) {
             setSelectedId(null);
             return;
           }

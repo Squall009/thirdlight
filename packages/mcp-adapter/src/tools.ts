@@ -433,6 +433,16 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         demo: { type: 'boolean' },
         sessionId: { type: 'string', pattern: '^sess-[0-9a-f]{32}$' },
         sceneId: { type: 'string', description: 'start Play at this scene' },
+        place: {
+          type: 'object',
+          description: 'start the player character standing at this place instead of at a spawn (with sceneId: in that scene)',
+          properties: {
+            position: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' }, description: 'the point under its feet (world metres)' },
+            yaw: { type: 'number', minimum: -360, maximum: 360, description: 'the way it faces (degrees about +Y; 0: +Z)' },
+          },
+          required: ['position'],
+          additionalProperties: false,
+        },
         mode: { type: 'string', description: 'a game mode id (applies once the project has game modes)' },
         variables: { type: 'object', description: 'script variables: what ctx.save holds from step 0' },
         save: { type: 'object', description: 'a project save document (format "thirdlight.save") to continue from' },
@@ -830,7 +840,7 @@ async function playStart(ctx: McpContext, a: Record<string, unknown>): Promise<C
     options.demo = a.demo;
   }
   // The start options and the threading mode go in `options` too (the backend validates and resolves them).
-  for (const k of ['sceneId', 'mode', 'variables', 'save', 'saveSlot', 'threads', 'link', 'net'] as const) if (a[k] !== undefined) options[k] = a[k];
+  for (const k of ['sceneId', 'place', 'mode', 'variables', 'save', 'saveSlot', 'threads', 'link', 'net'] as const) if (a[k] !== undefined) options[k] = a[k];
   if (Object.keys(options).length > 0) body.options = options;
   if (a.sessionId !== undefined) {
     if (typeof a.sessionId !== 'string') return toolError('sessionId must be a string');

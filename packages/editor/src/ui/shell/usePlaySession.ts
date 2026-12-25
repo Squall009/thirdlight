@@ -277,6 +277,11 @@ export function usePlaySession(
     });
     // Load progress keeps the backend's present timeout from firing while the preview still moves.
     bridge.on('tl.load.progress', progress);
+    // Play's key, pressed while the game had the keyboard.
+    bridge.on('tl.stop.request', () => {
+      bridge.requestStop(playInfo.playSessionId);
+      void clientRef.current?.playStop(playInfo.playSessionId);
+    });
     bridge.on('tl.stopped', (m) => {
       // Only the play still running ends here. When the backend stops a play and starts the next at once (a play-test's
       // runs), the session already holds the next play while this page has not re-rendered, and the stopped page's

@@ -25,7 +25,7 @@
  */
 import { sha256HexAsync, SYSTEM_UNKNOWN } from '@thirdlight/shared';
 import { PREVIEW_MODULE_SPECS } from './module-specs';
-import { recordingText, type NetLinkConditions, type NetLinkStats, type NetObjectsSummary, type RuntimeSnapshot } from '@thirdlight/runtime';
+import { recordingText, type NetLinkConditions, type NetLinkStats, type NetObjectsSummary, type RuntimeSnapshot, type StandingPlace } from '@thirdlight/runtime';
 import {
   openRuntimeContent,
   type GameHost,
@@ -43,6 +43,7 @@ import { GamePageError, startGamePage, type GamePageHandle, type GamePageManifes
 import { gpuMeasureDigest, profileDigest, rendererOf } from '@thirdlight/game-host/profile-view';
 import type { SceneAdapter } from '@thirdlight/three-adapter';
 import type { InputConfigLike } from '@thirdlight/input';
+import { playKeyOf } from '../session/play-keys';
 import { Bridge } from './bridge';
 import { PlayVoxelFeed, playVoxelPlantTiles, playVoxelPorts } from './voxel-ports';
 import { answerScreenshotRequest } from './screenshot-answer';
@@ -318,6 +319,17 @@ function playSurface(): { canvas: HTMLCanvasElement; container: HTMLDivElement }
   container.style.cssText = 'position:fixed;top:8px;left:8px;font:12px/1.4 system-ui,sans-serif;color:#9aa4b2;';
   document.body.appendChild(container);
   return { canvas, container };
+}
+
+/** The game has the keyboard while it plays, so the editor's Play key is listened for here too, before the game's own keys. */
+function onPlayKey(pressed: () => void): void {
+  const listen = (e: KeyboardEvent): void => {
+    if (playKeyOf(e) !== 'play') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    pressed();
+  };
+  window.addEventListener('keydown', listen, { capture: true });
 }
 
 export function bootstrapPreviewM3(): void {
@@ -708,6 +720,7 @@ export function bootstrapPreviewM3(): void {
     generation += 1; // fence any in-flight composition
     stopping ??= disposePlay().then(() => bridge.sendStopped(playId), () => bridge.sendStopped(playId));
   });
+  onPlayKey(() => bridge.sendStopRequest(playId));
   bridge.on('tl.ping', () => bridge.sendPong());
   bridge.on('tl.voxels.changed', (m) => voxelFeed.changed((m as { change: PlayVoxelChange }).change));
 
@@ -749,6 +762,7 @@ interface PlayStartBlock {
   sceneId?: string;
   scenes?: string[];
   spawnId?: string;
+  place?: StandingPlace;
   variables?: Record<string, unknown>;
   projectSave?: Record<string, unknown>;
   projectSaveSlot?: number;
@@ -764,6 +778,7 @@ function hostStartOf(b: PlayStartBlock): GameStartOptions | undefined {
   const o: { -readonly [K in keyof GameStartOptions]: GameStartOptions[K] } = {};
   if (b.scenes !== undefined) o.scenes = b.scenes;
   if (b.spawnId !== undefined) o.spawnId = b.spawnId;
+  if (b.place !== undefined) o.place = b.place;
   if (b.mode !== undefined) o.mode = b.mode;
   // A project save document or slot.
   if (b.projectSave !== undefined) o.projectSave = b.projectSave as unknown as NonNullable<GameStartOptions['projectSave']>;

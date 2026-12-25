@@ -74,7 +74,7 @@ import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, reliefFa
 import { farGlowPalette } from './voxel-far-glow';
 import type { WarmDraw } from './program-warmer';
 import type { FarLooks } from './voxel-far-palette';
-import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
+import { landTopsBox, VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import type { VoxelGroundPool } from './voxel-ground-pool';
 import type { FluidEyeAnswer } from './fluid-underwater';
 import { VoxelFluidLooks } from './voxel-liquid-draw';
@@ -591,6 +591,15 @@ export class VoxelWorldDraws {
   /** Every world's far view: its near cover and its far field. */
   fars(): VoxelFarView[] {
     return [...this.worlds.values()].map((w) => w.view.far);
+  }
+
+  /**
+   * The box (metres, the page's) round the land `world`'s near field draws now, by its tops (null: it draws none): all
+   * of a small world, and what lies round the focus of one that reaches past its near field.
+   */
+  landBox(world: string): THREE.Box3 | null {
+    const box = landTopsBox(this.worlds.get(world)?.view.nearObjects() ?? []);
+    return box.isEmpty() ? null : box;
   }
 
   /** Every world's near field and far field draws now (a measuring run draws them again, gpu-headroom.ts). */

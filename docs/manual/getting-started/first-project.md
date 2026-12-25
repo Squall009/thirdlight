@@ -38,7 +38,7 @@ is the first step, before any sculpting.
 - The **toolbar**: **◂ my-first-game** (back to the Projects page), the
   move, rotate and scale tools (W, E, R), **snap**, **light** (the scene's
   own lights or a fixed editor light), **wind** (foliage sways in the Scene
-  view; off by default), **▶ play** and **play from…**.
+  view; off by default), **▶ play**, **play here** and **play from…**.
 - The **Hierarchy** on the left. The scene **Main** is a header marked
   ACTIVE (new objects go there) and START (the game starts with it). Below
   it are the starter's objects: Main camera, Ground, Step, Platform, Crate,
@@ -46,8 +46,9 @@ is the first step, before any sculpting.
   object means *Keep loaded*: the camera and the player survive scene
   changes (see [Game flow](../concepts/game-flow.md)).
 - The **Scene** view in the centre, with a **Game** tab beside it. Drag
-  to turn it, right-drag to pan, wheel to zoom; **F** frames the selected
-  object ([Moving around the Scene view](../features/editor.md#moving-around-the-scene-view)).
+  to turn it, wheel to zoom, right button held to look around and fly with
+  W A S D; **F** goes to the selected object
+  ([Moving around the Scene view](../features/editor.md#moving-around-the-scene-view)).
 - The **Inspector** on the right. It shows the selected object.
 - The bottom dock with three tabs: **Project** (the project's files: the
   Character and Pillar models), **Console** (logs of a running game) and
