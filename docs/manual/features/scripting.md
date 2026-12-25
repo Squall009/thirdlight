@@ -80,8 +80,11 @@ running game over the game-observe relay; the editor runs no game code).
   undo step) and recompiles every published script that imports the
   library in the same step; the first save that changes a library such
   scripts use asks for the trust acknowledgment of the new version (like
-  publishing a script). If a script no longer compiles against the change,
-  the save is refused and the message names the script. A library a
+  publishing a script). **Save and play** (**Ctrl+Enter**) saves and starts
+  the game with it. If a script no longer compiles against the change,
+  the save is refused and the message names the script. Unsaved edits are
+  kept in this browser, as a script's [unpublished
+  ones](editor.md#script-editor) are. A library a
   published script imports cannot be deleted.
 - A library may import other libraries (`@lib/<id>`); a cycle between
   libraries or an import of a library that does not exist is a compile

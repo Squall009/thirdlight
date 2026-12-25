@@ -26,6 +26,8 @@
  */
 import { BRUSH_FALLOFFS, BRUSH_HARDNESS_DEFAULT, BRUSH_MASK_LIMITS, type BrushFalloff, type BrushMask } from '@thirdlight/runtime';
 
+import { browserStorage } from './browser-storage';
+
 /** The settings a tool can use (the panel's rows, in its order). */
 export type BrushUse = 'heightStep' | 'size' | 'strength' | 'opacity' | 'falloff' | 'spacing' | 'invert' | 'mask';
 
@@ -185,15 +187,6 @@ export function brushStorageKey(editor: string, tool: string): string {
 }
 
 const stores = new Map<string, BrushStore>();
-
-function browserStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    // Storage refused (a private window's policy): settings last for the page.
-    return null;
-  }
-}
 
 /**
  * The settings store of `editor`'s `tool` (one per tool for the page's life):

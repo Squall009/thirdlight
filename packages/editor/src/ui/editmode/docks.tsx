@@ -30,6 +30,7 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
+import { browserStorage } from '../../session/browser-storage';
 import { DOCK_NAMES, DOCKS, dockAt, EMPTY_DOCKS, isDock, loadDocks, movePanel, PANEL_DRAG_THRESHOLD, panelInsets, panelKeepHeight, placeFor, saveDocks, stacks, togglePanel, type DockId, type PanelDefault, type PanelPlace, type StoredDocks } from '../../session/dock-layout';
 import { Glyph } from './glyphs';
 
@@ -74,15 +75,6 @@ interface DockRegistry {
 }
 
 const DockContext = createContext<DockRegistry | null>(null);
-
-function browserStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    // Storage refused (a private window's policy): the layout lasts for the page.
-    return null;
-  }
-}
 
 /** What the shell holds for its panels. */
 export interface DockHost {

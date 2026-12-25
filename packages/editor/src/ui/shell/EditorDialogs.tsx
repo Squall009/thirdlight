@@ -127,6 +127,7 @@ export function EditorDialogs(props: EditorDialogsProps): JSX.Element {
           <tbody>
             {[
               ['Ctrl+Enter', 'Start the game; stop it again (from inside it too)'],
+              ['Ctrl+Enter in a script', 'Publish the edits (a library: save them) and start the game with them'],
               ['Ctrl+Shift+Enter', 'Play from here: under the pointer, else where the Scene view looks'],
               ['Right button (held)', 'Scene view: look around; fly with W A S D, E up, Q down, Shift faster, the wheel sets the speed'],
               ['Right-click', 'Scene view: the menu for that place and what is there'],

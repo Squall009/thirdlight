@@ -34,7 +34,7 @@ import { GraphEditor } from '../../graph/GraphEditor';
 import type { GraphKindDef, GraphOp, GraphPoint } from '../../graph/model';
 import type { GraphData, GraphDocument, GraphValue } from '@thirdlight/project-model';
 import type { DebugRequest, DebugResult } from '../../preview/play-debug';
-import { BEHAVIOR_TRUST_ACKNOWLEDGE_LABEL, BEHAVIOR_TRUST_NOTICE, type CompileDiagnosticView } from '../../session/behavior-publication';
+import type { CompileDiagnosticView } from '../../session/behavior-publication';
 import { behaviorPortContext } from '../../session/behavior-graph';
 import type { BehaviorDeclarationView } from '../../session/prefab-projection';
 import {
@@ -51,8 +51,10 @@ import {
   visibilitiesOf,
   VARIABLE_KINDS,
 } from '../../session/visual-debug';
-import type { ScriptPublishOutcome } from './ScriptDocument';
+import type { ScriptPublishOutcome } from '../../session/script-publish';
 import { EditorToolbar, ToolButton } from '../chrome/EditorChrome';
+import { TrustQuestion } from './code-parts';
+import { thenText, usePublishing, type PlayFromItem } from './publishing';
 
 export type VisualScriptCheckResult =
   | { ok: true; compiled: true; sourceDigest: string; warnings: { message: string; nodeId?: string }[] }
@@ -85,6 +87,7 @@ export interface VisualScriptDocumentProps {
   onFocus: (nodeId: string) => void;
   check: (behaviorId: string) => Promise<VisualScriptCheckResult>;
   publish: (behaviorId: string, acknowledge: boolean) => Promise<ScriptPublishOutcome>;
+  play: PlayFromItem;
   /** The graph in front per script ("" = the event graph, else a function id) and its setter. */
   targets: Readonly<Record<string, string>>;
   onTarget: (behaviorId: string, target: string) => void;
@@ -116,7 +119,6 @@ const NO_BREAKPOINTS: readonly string[] = [];
 export function VisualScriptDocument(p: VisualScriptDocumentProps): JSX.Element {
   const { behaviorId, behavior, check } = p;
   const [state, setState] = useState<CheckState>({ status: 'idle' });
-  const [publishing, setPublishing] = useState<ScriptPublishOutcome | { kind: 'working' } | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [newFunction, setNewFunction] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ functionId: string; text: string } | null>(null);
@@ -238,10 +240,12 @@ export function VisualScriptDocument(p: VisualScriptDocumentProps): JSX.Element 
   }, [inst, target]);
   const bpsHere = useMemo(() => idsInTab(breakpoints, target), [breakpoints, target]);
 
-  const doPublish = async (acknowledge: boolean): Promise<void> => {
-    setPublishing({ kind: 'working' });
-    setPublishing(await p.publish(behaviorId, acknowledge));
-  };
+  const digest = result !== null && result.ok && result.compiled ? result.sourceDigest : null;
+  const published = behavior?.source?.kind === 'graph' ? behavior.source.sourceDigest : null;
+  // The graph itself is stored with every edit; what Play runs is the source last published from it.
+  const publishing = usePublishing<ScriptPublishOutcome>(graphKey, p.play, () => digest === null || digest !== published, (acknowledge) => p.publish(behaviorId, acknowledge));
+  const outcome = publishing.state?.outcome;
+  const then = publishing.state?.then ?? null;
 
   const edit = async (ops: GraphOp[], owner = ownerId): Promise<boolean> => {
     const err = await p.onEdit(owner, ops);
@@ -253,8 +257,6 @@ export function VisualScriptDocument(p: VisualScriptDocumentProps): JSX.Element 
   if (behavior.graph === undefined) return <p className="tl-hint">"{behavior.displayName}" is not a visual script (open it as a script).</p>;
   if (p.kind === undefined) return <p className="tl-hint">This editor does not know the visual-script graph kind yet (it is still loading).</p>;
 
-  const digest = result !== null && result.ok && result.compiled ? result.sourceDigest : null;
-  const published = behavior.source?.kind === 'graph' ? behavior.source.sourceDigest : null;
   const compileStatus =
     state.status === 'checking' || state.status === 'idle'
       ? 'checking'
@@ -575,7 +577,8 @@ export function VisualScriptDocument(p: VisualScriptDocumentProps): JSX.Element 
           </div>
           <EditorToolbar label="visual script toolbar" className="tl-script__row">
             <ToolButton action="compile" label="Check" title="Compile the graph now (nothing is written)" onClick={() => void runCheck()} />
-            <ToolButton action="publish" label="Publish" primary disabled={compileStatus !== 'ok' || publishing?.kind === 'working'} title="Compile and publish the graph (Play and exports run the published script)" onClick={() => void doPublish(false)} />
+            <ToolButton action="publish" label="Publish" disabled={compileStatus !== 'ok' || outcome?.kind === 'working'} title="Compile and publish the graph (Play and exports run the published script)" onClick={() => publishing.run(false, null)} />
+            <ToolButton action="play" label={digest !== null && digest === published ? 'Play' : 'Publish and play'} primary disabled={compileStatus !== 'ok' || outcome?.kind === 'working'} title="Publish the graph's edits, then play (Ctrl+Enter); Ctrl+Shift+Enter plays from where the Scene view looks" onClick={() => p.play.front.current?.('play')} />
           </EditorToolbar>
           <div className="tl-script__problems" aria-label="script problems">
             {problems.length === 0 ? (
@@ -593,29 +596,15 @@ export function VisualScriptDocument(p: VisualScriptDocumentProps): JSX.Element 
               </ul>
             )}
           </div>
-          {publishing?.kind === 'needs-ack' && (
-            <div className="tl-script__trust" role="group" aria-label="trust acknowledgment">
-              {BEHAVIOR_TRUST_NOTICE.map((line) => (
-                <p key={line.slice(0, 24)} className="tl-behaviors__notice-line">
-                  {line}
-                </p>
-              ))}
-              <div className="tl-prop__caption" title={publishing.digest}>
-                source digest {publishing.digest.slice(0, 16)}…
-              </div>
-              <button className="tl-btn tl-btn--small" onClick={() => void doPublish(true)}>
-                {BEHAVIOR_TRUST_ACKNOWLEDGE_LABEL} and publish
-              </button>
-            </div>
-          )}
-          {publishing?.kind === 'published' && (
+          {outcome?.kind === 'needs-ack' && <TrustQuestion label="trust acknowledgment" what="source" digest={outcome.digest} then={thenText('publish', then)} onConfirm={() => publishing.run(true, then)} onCancel={publishing.clear} />}
+          {outcome?.kind === 'published' && (
             <div className="tl-script__published" aria-label="publish result">
-              Published (r{publishing.revision}). {p.activePlay !== null ? 'Restart Play to run it.' : 'Play runs it.'}
+              Published (r{outcome.revision}). {p.activePlay !== null ? 'Ctrl+Enter restarts Play with it.' : 'Ctrl+Enter plays it.'}
             </div>
           )}
-          {publishing?.kind === 'failed' && (
+          {outcome?.kind === 'failed' && (
             <div className="tl-prop__error" aria-label="publish result">
-              {publishing.message}
+              {outcome.message}
             </div>
           )}
 

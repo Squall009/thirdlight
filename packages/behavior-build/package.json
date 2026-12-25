@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./api-typings": "./src/behavior-api-typings.generated.ts",
-    "./type-check": "./src/type-check.ts"
+    "./type-check": "./src/type-check.ts",
+    "./type-error": "./src/type-error.ts"
   },
   "dependencies": {
     "@thirdlight/project-model": "0.1.0",

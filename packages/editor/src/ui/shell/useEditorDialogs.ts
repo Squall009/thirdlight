@@ -5,6 +5,7 @@
  */
 import { useCallback, useState } from 'react';
 import { INSTANCE_DENSITY_MIN_NEW } from '@thirdlight/project-model/limits';
+import { browserStorage } from '../../session/browser-storage';
 import { SessionClient } from '../../session/client';
 import { scatterProblem, scatterTransforms } from '../../session/instances';
 import { editorWorkers } from '../../workers/editor-workers';
@@ -28,15 +29,6 @@ export interface ExportDialogState {
   choice: DesktopPlatform[];
   /** null until the listing has been read. */
   listing: ListedDesktopBuild[] | null;
-}
-
-/** This browser's storage, or none (a page without it keeps the choice in memory only). */
-function browserStorage(): Storage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
 }
 
 export interface EditorDialogsDeps {

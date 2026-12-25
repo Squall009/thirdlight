@@ -20,6 +20,7 @@ import type { GraphContext, GraphKindDef, GraphOp } from '../../graph/model';
 import { MaterialDocument, type MaterialDocumentProps } from '../material/MaterialDocument';
 import { EffectDocument, type EffectDocumentProps } from '../effect/EffectDocument';
 import type { DocRef } from '../../session/editor-window';
+import type { UnpublishedItem } from '../shell/useUnpublished';
 import type { ItemActions } from '../project/useItemActions';
 import { kindIcon } from '../../session/item-icons';
 import { iconKindOfDocument } from '../../session/project-items';
@@ -84,6 +85,8 @@ export interface WorkspaceHost {
   };
   /** What the editor window's preview pane builds its subjects from. */
   preview: PreviewDeps;
+  /** The items with edits Play does not run yet (their tabs are marked). */
+  unpublished: readonly UnpublishedItem[];
   /** Close a document's tab (e.g. after the document was deleted from its tab). */
   close: (doc: DocRef) => void;
   /** Renaming the open item from its header (the project window's rename: one command). */

@@ -295,9 +295,7 @@ export class SessionClient extends SessionClientCore {
   /**
    * Stage one source container through the EXISTING non-authoritative content
    * stage route (`POST /content/stages` + the bounded frame PUTs).
-   * Staging writes no authoritative state and advances no revision. The digest
-   * is computed client-side over the exact container bytes (the same SHA-256
-   * the preparer binds), because no accepted query returns a behavior digest.
+   * Staging writes no authoritative state and advances no revision.
    */
   async stageBehaviorSource(
     bytes: Uint8Array,
@@ -315,7 +313,7 @@ export class SessionClient extends SessionClientCore {
         { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}) },
       );
       // The backend digests the staged bytes; the final frame's response
-      // carries the digest (the editor never hashes locally).
+      // carries the digest.
       let digest: string | null = null;
       for (const frame of planUploadFrames(bytes.length)) {
         const put = await this.request<{ complete?: boolean; digest?: string }>(`/projects/${this.cfg.projectId}/content/stages/${stage.stageId}/bytes`, {

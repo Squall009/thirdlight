@@ -9,6 +9,7 @@ import type * as THREE from 'three';
 import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { pageSearch, resolveRendererPreference, type MaterialLibrary, type RendererInfo } from '@thirdlight/three-adapter';
 import type { readEditorConfig } from '../../config';
+import { browserStorage } from '../../session/browser-storage';
 import { SessionClient, type ClientUiState, type PlayStartResult } from '../../session/client';
 import { storeDrag } from '../../session/drag-store';
 import { Gesture } from '../../session/gesture';
@@ -57,7 +58,7 @@ export interface EditorMountDeps {
   refreshEntities: () => void;
   setLiveTransform: Dispatch<SetStateAction<{ id: string; position: number[]; rotation: number[]; scale: number[] } | null>>;
   setUi: Dispatch<SetStateAction<ClientUiState>>;
-  setCenterTab: (key: 'scene' | 'game') => void;
+  closeSettings: () => void;
   workspaceDispatch: Dispatch<WorkspaceAction>;
   setSessionClient: Dispatch<SetStateAction<SessionClient | null>>;
   setSceneRenderer: Dispatch<SetStateAction<RendererInfo | null>>;
@@ -77,7 +78,7 @@ export interface EditorMountDeps {
 export function useEditorMount(deps: EditorMountDeps): void {
   // The viewport and session client are made once per mount: the effect reads the first render's deps.
   useEffect(() => {
-    const { cfg, clientRef, viewportRef, viewportHostRef, gestureRef, modelFilesRef, materialLibraryRef, loadTextureRef, previewTextureRef, workspaceRef, snappingRef, shiftRef, enterEditModeRef, play, content, editCopies, forgetAssetPreview, refreshEntities, setLiveTransform, setUi, setCenterTab, workspaceDispatch, setSessionClient, setSceneRenderer, setViewFailures, setInstanceChunks, setSelection, setSelectedCopy, setSceneMenuAt, setSnapSettingsState, setTileThumbnails, setCatalogTick, reportFailure, setNotice } = deps;
+    const { cfg, clientRef, viewportRef, viewportHostRef, gestureRef, modelFilesRef, materialLibraryRef, loadTextureRef, previewTextureRef, workspaceRef, snappingRef, shiftRef, enterEditModeRef, play, content, editCopies, forgetAssetPreview, refreshEntities, setLiveTransform, setUi, closeSettings, workspaceDispatch, setSessionClient, setSceneRenderer, setViewFailures, setInstanceChunks, setSelection, setSelectedCopy, setSceneMenuAt, setSnapSettingsState, setTileThumbnails, setCatalogTick, reportFailure, setNotice } = deps;
     const { setPlaying, setPlayInfo, bridgeRef, forwardRelayRef } = play;
     if (!cfg.current.ok) return;
     const config = cfg.current.config;
@@ -86,7 +87,8 @@ export function useEditorMount(deps: EditorMountDeps): void {
       onSceneChanged: () => refreshEntities(),
       onPlayStarted: (r: PlayStartResult & { snapshot: unknown }) => {
         setPlaying(true);
-        setCenterTab('game');
+        workspaceDispatch({ type: 'play' });
+        closeSettings();
         setPlayInfo((p) => ({
           playSessionId: r.playSessionId,
           playBase: r.playBase,
@@ -101,8 +103,7 @@ export function useEditorMount(deps: EditorMountDeps): void {
       onPlayStopRequested: (playSessionId) => bridgeRef.current?.stop(playSessionId),
       onPlayStopped: () => {
         setPlaying(false);
-        // Back to the Scene from the (now empty) Game view; an editor window stays in front.
-        if (workspaceRef.current.view === 'game') workspaceDispatch({ type: 'view', view: 'scene' });
+        workspaceDispatch({ type: 'played' });
         setPlayInfo(null);
         bridgeRef.current = null;
       },
@@ -142,7 +143,7 @@ export function useEditorMount(deps: EditorMountDeps): void {
         showFailures();
       },
     });
-    const viewMemory = new ViewMemory(window.localStorage, config.projectId, FLY_SPEED);
+    const viewMemory = new ViewMemory(browserStorage(), config.projectId, FLY_SPEED);
     const viewport = new Viewport(canvas, {
       onPick: (id, how) => setSelection((now) => pickedSelection(now, id, how)),
       onBox: (objects, box, add) => {
@@ -211,7 +212,7 @@ export function useEditorMount(deps: EditorMountDeps): void {
     setSceneRenderer(viewport.rendererInfo());
     viewportRef.current = viewport;
     viewport.setHidden(workspaceRef.current.view === 'game');
-    setSnapSettingsState(loadSnapSettings(typeof window !== 'undefined' ? window.localStorage : null, config.projectId));
+    setSnapSettingsState(loadSnapSettings(browserStorage(), config.projectId));
     const { loadTexture: loadTextureAsset, materialLibrary, files } = sceneAssets;
     loadTextureRef.current = loadTextureAsset;
     previewTextureRef.current = sceneAssets.previewTexture;

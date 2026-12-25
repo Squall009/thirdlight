@@ -9,7 +9,7 @@
  */
 import type { JSX } from 'react';
 
-import { BEHAVIOR_TRUST_ACKNOWLEDGE_LABEL, BEHAVIOR_TRUST_NOTICE } from '../../session/behavior-publication';
+import { TrustQuestion } from './code-parts';
 import type { LibrarySaveOutcome } from './LibraryDocument';
 
 export interface LibrariesSaveAllProps {
@@ -18,9 +18,11 @@ export interface LibrariesSaveAllProps {
   /** The last "Save all" outcome. */
   outcome: LibrarySaveOutcome | { kind: 'working' } | null;
   onSaveAll: (acknowledge: boolean) => void;
+  /** Forget what it said or asked. */
+  onClear: () => void;
 }
 
-export function LibrariesSaveAll({ dirty, outcome, onSaveAll }: LibrariesSaveAllProps): JSX.Element {
+export function LibrariesSaveAll({ dirty, outcome, onSaveAll, onClear }: LibrariesSaveAllProps): JSX.Element {
   return (
     <div className="tl-libraries-save-all">
       <div className="tl-script__row" aria-label="unsaved libraries">
@@ -29,21 +31,7 @@ export function LibrariesSaveAll({ dirty, outcome, onSaveAll }: LibrariesSaveAll
           Save all
         </button>
       </div>
-      {outcome?.kind === 'needs-ack' && (
-        <div className="tl-script__trust" role="group" aria-label="save all trust acknowledgment">
-          {BEHAVIOR_TRUST_NOTICE.map((line) => (
-            <p key={line.slice(0, 24)} className="tl-behaviors__notice-line">
-              {line}
-            </p>
-          ))}
-          <div className="tl-prop__caption" title={outcome.digest}>
-            library digest {outcome.digest.slice(0, 16)}…
-          </div>
-          <button className="tl-btn tl-btn--small" onClick={() => onSaveAll(true)}>
-            {BEHAVIOR_TRUST_ACKNOWLEDGE_LABEL} and save all
-          </button>
-        </div>
-      )}
+      {outcome?.kind === 'needs-ack' && <TrustQuestion label="save all trust acknowledgment" what="library" digest={outcome.digest} then="save all" onConfirm={() => onSaveAll(true)} onCancel={onClear} />}
       {outcome?.kind === 'saved' && (
         <p className="tl-hint" aria-label="save all result">
           Saved (r{outcome.revision}) in {outcome.patches ?? 1} patch{outcome.patches === 1 ? '' : 'es'}, one commit.{outcome.recompiled.length > 0 ? ` Recompiled ${outcome.recompiled.join(', ')} (each once).` : ''}

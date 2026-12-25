@@ -1,13 +1,16 @@
 /**
- * "Play from here" (the toolbar, the Scene view's menu, its key) and Play's
- * keys, which work wherever the focus is in the editor: Ctrl/Cmd+Enter starts
- * the game and stops it, with Shift it starts from here. A text of several
- * lines and an open dialog keep them.
+ * Play as the editor starts it: the toolbar's buttons, "Play from here" (the
+ * Scene view's menu too), and Play's keys, which work wherever the focus is
+ * in the editor: Ctrl/Cmd+Enter starts the game and stops it, with Shift it
+ * starts from here. An item in front that publishes takes them first, so its
+ * edits are in the game. A text of several lines and an open dialog keep the
+ * keys.
  */
 import { useCallback, useEffect, useRef } from 'react';
 import type { PlaneLock } from '@thirdlight/project-model';
-import { playKeyOf } from '../../session/play-keys';
+import { playKeyOf, type PlayKey } from '../../session/play-keys';
 import { sceneOfPlace } from '../../session/play-scene';
+import type { PlayFromItem } from '../script/publishing';
 import type { ClientRef, SetNotice, ViewportRef } from './commands';
 import type { PlaySession } from './usePlaySession';
 
@@ -19,16 +22,23 @@ export interface PlayHereDeps {
   activeSceneId: string | undefined;
   /** The scenes' default planes. */
   scenePlanes: ReadonlyMap<string, PlaneLock>;
+  /** The Project Settings window covers the item in front. */
+  covered: boolean;
   setNotice: SetNotice;
 }
 
-/** Starts Play at a point of the page (none: under the pointer, else where the Scene view looks). */
-export type PlayHereAt = (at?: { x: number; y: number }) => Promise<void>;
+export interface PlayControls extends PlayFromItem {
+  /** Starts Play at a point of the page (none: under the pointer, else where the Scene view looks). */
+  readonly here: (at?: { x: number; y: number }) => Promise<void>;
+  /** A Play button or key: the item in front has it first. */
+  readonly press: (key: PlayKey) => void;
+}
 
-export function usePlayHere(deps: PlayHereDeps): PlayHereAt {
+export function usePlayHere(deps: PlayHereDeps): PlayControls {
   const latest = useRef(deps);
   latest.current = deps;
-  const playHere = useCallback<PlayHereAt>(async (at) => {
+  const front = useRef<((key: PlayKey) => void) | null>(null);
+  const here = useCallback<PlayControls['here']>(async (at) => {
     const { clientRef, viewportRef, session, activeSceneId, scenePlanes, setNotice } = latest.current;
     const c = clientRef.current;
     const found = await viewportRef.current?.playHere.find(at ?? null, activeSceneId === undefined ? undefined : scenePlanes.get(activeSceneId));
@@ -39,23 +49,39 @@ export function usePlayHere(deps: PlayHereDeps): PlayHereAt {
     if (session.playing) await session.stop();
     await session.play({ ...(sceneId !== undefined ? { sceneId } : {}), place });
   }, []);
+  const start = useCallback(
+    (key: PlayKey): void => {
+      const { session } = latest.current;
+      if (key === 'playHere') void here();
+      else void (session.playing ? session.stop() : Promise.resolve()).then(() => session.play());
+    },
+    [here],
+  );
+  const press = useCallback(
+    (key: PlayKey): void => {
+      const { session, covered } = latest.current;
+      if (front.current !== null && !covered) front.current(key);
+      else if (key === 'play' && session.playing) void session.stop();
+      else start(key);
+    },
+    [start],
+  );
   useEffect(() => {
     // Before the focused field's own keys: Enter alone is the field's.
     const onKeyDown = (e: KeyboardEvent): void => {
       const key = playKeyOf(e);
+      if (key === null || document.querySelector('[aria-modal="true"]') !== null) return;
       const at = e.target as HTMLElement | null;
-      if (key === null || at?.tagName === 'TEXTAREA' || at?.isContentEditable === true || document.querySelector('[aria-modal="true"]') !== null) return;
+      const publishes = front.current !== null && !latest.current.covered;
+      if (!publishes && (at?.tagName === 'TEXTAREA' || at?.isContentEditable === true)) return;
       e.preventDefault();
       e.stopPropagation();
-      // A field stores its edit when it loses the keyboard; the start waits for what is being stored.
-      (document.activeElement as HTMLElement | null)?.blur();
-      const { session } = latest.current;
-      if (key === 'playHere') void playHere();
-      else if (session.playing) void session.stop();
-      else void session.play();
+      // A field stores its edit when it loses the keyboard; the start waits for what is being stored. Code has it as it is typed.
+      if (at?.isContentEditable !== true) (document.activeElement as HTMLElement | null)?.blur();
+      press(key);
     };
     window.addEventListener('keydown', onKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
-  }, [playHere]);
-  return playHere;
+  }, [press]);
+  return { here, press, front, start };
 }

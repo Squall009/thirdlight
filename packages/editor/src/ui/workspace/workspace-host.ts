@@ -19,6 +19,7 @@ import type { ProjectSettings } from '../shell/useProjectSettings';
 import type { DocumentState } from './useDocumentState';
 import type { DocumentCommands } from './useDocumentCommands';
 import type { Scripting } from '../shell/useScripting';
+import type { PlayFromItem } from '../script/publishing';
 import type { AnimatorTools } from '../shell/useAnimatorTools';
 
 export interface WorkspaceHostInput {
@@ -33,6 +34,7 @@ export interface WorkspaceHostInput {
   docState: DocumentState;
   docCmds: DocumentCommands;
   scripting: Scripting;
+  play: PlayFromItem;
   animator: AnimatorTools;
   debugPlay: (req: DebugRequest) => Promise<DebugResult | null>;
   entities: ProjectedEntity[];
@@ -55,7 +57,7 @@ export function workspaceHostOf(input: WorkspaceHostInput): WorkspaceHost {
   const { setAnimatorFocus, setAnimatorSelection, setAnimatorTargets, setDialogueSelection, setEffectSelection, setEffectSystems, setGraphSelection, setMaterialSelection } = input.docState;
   const { setVisualBreakpoints, setVisualFocus, setVisualSelectionOf, setVisualWatches, visualBreakpoints, visualFocus, visualTargets, visualWatches } = input.docState;
   const { dialogueCommand, dialogueError, effectCommand, effectError, graphDocCommand, materialError, onTimelinePreview, saveMaterial, sendGraphEdit, setUiError, showGraph, timelineCommand, timelineError, uiCommand, uiError } = input.docCmds;
-  const { activePlay, behaviorError, behaviorProps, checkScript, checkVisualScript, libraryDrafts, libraryDraftsVersion, onLibraryDraftChange, publishScript, publishVisualScript, saveDeclaration, saveLibrary, scriptDrafts, sourceFocus } = input.scripting;
+  const { activePlay, behaviorError, behaviorProps, checkScript, checkVisualScript, draftsVersion, libraryDrafts, memoryOf, publishScript, publishVisualScript, saveDeclaration, saveLibrary, scriptDrafts, sourceFocus } = input.scripting;
   const { animatorError, animatorGraphEdit, animatorProps, deleteAnimator, previewAnimator, saveAnimator } = input.animator;
   const { animatorSheet, clipsOf, pickAnimatorSheet, skeletonOf } = input.animator;
   const workspaceHost: WorkspaceHost = {
@@ -84,6 +86,8 @@ export function workspaceHostOf(input: WorkspaceHostInput): WorkspaceHost {
     behavior: behaviorProps,
     script: {
       drafts: scriptDrafts,
+      memoryOf,
+      play: input.play,
       declarationError: behaviorError,
       activePlay,
       onSaveDeclaration: saveDeclaration,
@@ -95,13 +99,14 @@ export function workspaceHostOf(input: WorkspaceHostInput): WorkspaceHost {
     library: {
       libraries: scriptLibraries,
       drafts: libraryDrafts,
+      memoryOf,
+      play: input.play,
       activePlay,
       check: async (libraryId, files) => clientRef.current?.checkScriptLibrary(libraryId, files) ?? { ok: false, error: { code: 'disconnected', message: 'not connected' } },
       save: saveLibrary,
-      onDraftChange: onLibraryDraftChange,
-      draftsVersion: libraryDraftsVersion,
+      draftsVersion,
       focus: sourceFocus,
-      saveAll: { dirty: input.scripting.dirtyLibraries, outcome: input.scripting.saveAllOutcome, onSaveAll: (acknowledge) => void input.scripting.saveAllLibraries(acknowledge) },
+      saveAll: { dirty: input.scripting.unpublished.filter((u) => u.kind === 'script-library').map((u) => u.id), outcome: input.scripting.saveAllOutcome, onSaveAll: (acknowledge) => void input.scripting.saveAllLibraries(acknowledge), onClear: input.scripting.clearSaveAll },
     },
     graph: {
       graphs,
@@ -195,6 +200,7 @@ export function workspaceHostOf(input: WorkspaceHostInput): WorkspaceHost {
       onFocus: (id) => setVisualFocus({ ...(activeVisualId !== null ? { behaviorId: activeVisualId } : {}), id, nonce: Date.now() }),
       check: checkVisualScript,
       publish: publishVisualScript,
+      play: input.play,
       targets: visualTargets,
       onTarget: onVisualTarget,
       onProblems: onVisualProblems,
@@ -266,6 +272,7 @@ export function workspaceHostOf(input: WorkspaceHostInput): WorkspaceHost {
         onError: setUiError,
       }),
     },
+    unpublished: input.scripting.unpublished,
     close: (doc) => workspaceDispatch({ type: 'close', key: docKey(doc) }),
     items: input.items,
   };
