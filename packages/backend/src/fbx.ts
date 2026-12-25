@@ -4,13 +4,17 @@
  * converted GLB is the asset version's stored bytes and the FBX is recorded as
  * its original (`convertedFrom`), so a changed FBX can be re-imported.
  *
- * One conversion runs at a time, in a scratch folder under the data root that
- * is removed afterwards; a conversion is killed after `timeoutMs`. The Blender
- * version is recorded with every conversion (it decides the output bytes).
+ * A few conversions run at once (Blender works on one core), each in a
+ * scratch folder of its own under the data root that is removed afterwards;
+ * a conversion is killed after `timeoutMs`. The Blender version is recorded
+ * with every conversion (it decides the output bytes).
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
+
+import { taskLimiter } from '@thirdlight/shared';
 
 /** Runs inside Blender: import the FBX, export one GLB (+Y up, animations kept). */
 const CONVERT_SCRIPT = `import sys
@@ -96,10 +100,14 @@ function reason(output: string, workDir: string): string {
   return last.split(workDir).join('<work>').slice(0, 200);
 }
 
-export function createFbxConverter(opts: { blender: string; workRoot: string; timeoutMs?: number }): FbxConverter {
+/** Blenders running at once at most: each is a process of a few hundred megabytes. */
+const FBX_PARALLEL_MAX = 4;
+
+export function createFbxConverter(opts: { blender: string; workRoot: string; timeoutMs?: number; parallel?: number }): FbxConverter {
   const timeoutMs = opts.timeoutMs ?? 180_000;
   let version: Promise<{ ok: true; version: string } | { ok: false; message: string }> | null = null;
-  let queue: Promise<unknown> = Promise.resolve();
+  // Blender imports on one core: several files are converted by several of it.
+  const slot = taskLimiter(opts.parallel ?? Math.max(1, Math.min(FBX_PARALLEL_MAX, Math.floor(availableParallelism() / 2))));
 
   const blenderVersion = (): Promise<{ ok: true; version: string } | { ok: false; message: string }> => {
     version ??= run(opts.blender, ['--version'], 30_000).then((r) => {
@@ -136,10 +144,6 @@ export function createFbxConverter(opts: { blender: string; workRoot: string; ti
   };
 
   return {
-    convert(input) {
-      const next = queue.then(() => convertNow(input));
-      queue = next.catch(() => undefined);
-      return next;
-    },
+    convert: (input) => slot(() => convertNow(input)),
   };
 }

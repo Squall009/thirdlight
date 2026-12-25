@@ -30,6 +30,7 @@ import {
   RESOURCE_CREATING_OPS,
 } from '@thirdlight/protocol';
 import { CONTENT_CONVERT_WAIT_MS } from './backend-client';
+import { LISTED_MAX } from './short-lists';
 import {
   ENGINE_MATERIAL_PROFILES,
   PHYSICAL_LIMITS,
@@ -233,7 +234,10 @@ export const TOOL_DETAILS = {
     'deletePrefab {prefabId} remove a record; refused (reference_in_use, the uses in details) while any object, prefab, asset, material, document ' +
     'or a script\'s string literal still names it; deleteAsset also deletes the asset\'s file and its .tlasset sidecar from the game folder ' +
     '(one undo restores all of it). deleteBehavior {behaviorId} removes a script (and its file) the same way, refused while an object or prefab ' +
-    'carries it. revokeBehaviorTrust {sourceDigest} withdraws an acknowledgment (refused while a published script was built from that source or ' +
+    'carries it. For more than one item: deleteResources {items?: [{kind, id}] (kind asset or its kind, or a resource kind), folders?: ["assets/old"] (with everything the project holds in them)} ' +
+    'deletes any number in one command and one undo, their files with them. What something outside the selection still uses stays (what only others of the selection use goes with them), and so does a file the project does not track, with its folder; ' +
+    'the change lists removed [{kind, ids}] and kept [{kind, id, why}] (the first 256 of keptCount); reference_in_use when nothing of it can go. ' +
+    'revokeBehaviorTrust {sourceDigest} withdraws an acknowledgment (refused while a published script was built from that source or ' +
     'against that library version; the next publish of it asks again). setAssetOptions {assetId, vertexColors: ' +
     '"data"|"tint"|"trim"}: COLOR_0 is shader data by default, "tint" multiplies it into the base colour, "trim" reads it as trim data ' +
     'authored for a trim sheet (R occlusion, B wetness: moved off COLOR_0 as the model loads; an older project\'s first open sets it once on models mapped to a trim material); setAssetOptions {assetId, sourcePath} ' +
@@ -256,8 +260,15 @@ export const TOOL_DETAILS = {
     'digit, then letters, digits, _ - . /). A new GLB brings its own settings when its document extras hold thirdlight.import {version: 1, lod?: {screenSizes?, cullSize?}, capsule?: {radius, height, offset?} (a player made from the model starts with it: a controller added without a capsule; setAssetOptions capsule changes it), ' +
     'materials?: {<material name in the file>: {shader: "foliage", windDistance: m} | {shader: "graph", name, graph, parameters, textures: {<texture parameter>: <slot of the file\'s material>}}}}: they become the asset\'s lod and materials ' +
     '(one shared project material foliage-wind-<m> per distance; one graph-<digest> per graph and an instance of it per model, bound by commands after the import, so read the revision again), so do not set them again; ' +
-    'folderImport.settingsIgnored says what of them was not valid. Files already imported are skipped, and the result\'s ' +
-    'folderImport lists them (skipped), files no importer takes (unsupported) and files an importer refused (rejected); undo forgets the assets, the files stay. ' +
+    'folderImport.settingsIgnored says what of them was not valid. ' +
+    'Files already imported are skipped, or imported again when they changed (all in one more command and undo), and the result\'s ' +
+    'folderImport lists them (skipped, reimported), files no importer takes (unsupported) and files an importer refused (rejected); undo forgets the assets, the files stay. ' +
+    'updateAssets {assetIds?: [id], folders?: ["assets/walls"], ktx2?: "none"|"color"|"normal"|"data", extractTextures?: bool, generateLods?: bool} imports files again, any number in one command and one undo: ' +
+    'the named assets\' and the folders\', or without either every file that changed or moved on disk (what the file check does by itself when an editor opens or gets focus); with a setting (assetIds or folders then required) the PNG, JPEG and WebP textures ' +
+    'among them are imported that way from now on (ktx2 "none": as they are), the GLB models get their images taken out or their levels generated, whether their files changed or not. An asset that cannot be taken in stays as it was; ' +
+    'the result\'s assetUpdate lists reimported, moved, rebuilt, failed [{assetId, code, message}] and the number unchanged (no_change: nothing was to do). ' +
+    'Both work on their files first (many at once, on every core; thousands of pictures to encode take minutes): edits sent meanwhile are applied and do not refuse the import, and a call that stops waiting answers still_working with the requestId to send the same command again with, which waits for the same work. ' +
+    `An answer about many files lists the first ${LISTED_MAX} of each list, with the count beside it (addedCount, idsCount …); tl_content_query target="index" pages through the assets. ` +
     'With partFor (a model asset, the rig) every new model is a part of that rig from its first version (with generateLods its skinned meshes get their levels at this import); a model whose bones the rig lacks is rejected alone (part_bones_missing) and not imported; a file already imported keeps its record\'s partFor, and one whose record names another rig is rejected unchanged (part_for_differs; change it with setAssetOptions partFor). ' +
     'Asset records and tl_content_query assets carry their labels. Addresses and labels are the names scripts load by: ' +
     'setLabels {items: [{kind, id}], add?: [label], remove?: [label]} labels any number of assets (kind "asset" or the asset kind) and resources ' +
@@ -641,7 +652,7 @@ export const TOOL_DETAILS = {
     'net - where each named endpoint connects for this play: {endpointId: {source: "live"} (its Play address) | {source: "recording", file (a recorded run, JSON, in the game folder: each connection receives what that run\'s connection received, at the same times after it opened), connection? (the run\'s connection number; absent: the first)} | {source: "mock", script (a Node module in the game folder: export default {open?(link), message?(link, bytes), close?(link, code, reason)}, link {id, send(bytes), close(code?, reason?)}; it runs on a thread of its own while the play lasts)}}; the backend serves a recording or a mock on 127.0.0.1 for the play, so no game server is needed. ' +
     'The result echoes the resolved start; tl_game_observe reports start {ok, applied | reason}. ' +
     'Before building, the file check imports again every asset file changed on disk (as Unity refreshes before Play, without asking); the result\'s check is that check\'s report ' +
-    '(as the file check\'s check): check.reimported [{assetId, file, version, reason file_changed|converted_again, oldDigest, newDigest}], check.failed, check.rebuilt; ' +
+    '(as the file check\'s check): check.reimported [{assetId, file, version, reason file_changed|converted_again|settings_changed, oldDigest, newDigest}], check.failed, check.rebuilt; ' +
     'each re-import is also a Problems line (code asset_reimported, tl_diagnostics). ' +
     'A missing asset file a start scene draws refuses the start, naming every missing file at once in error.missingFiles [{assetId, kind, path, inStart, code}]; ' +
     'missing files no start scene draws are stood in for (magenta box, checker texture, silence) and listed in the result\'s placeholders. ' +

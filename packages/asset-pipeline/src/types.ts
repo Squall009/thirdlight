@@ -199,6 +199,8 @@ export interface ImportJobPort {
   timeoutMs?: number;
   /** Caller display name to sanitize for `suggestedDisplayName`. */
   suggestedDisplayName?: string;
+  /** SHA-256 (lowercase hex) by the host's own native hash (absent: computed here, about ten times slower). */
+  digest?(bytes: Uint8Array): string;
 }
 
 /** One requested role binding (the input shape). */

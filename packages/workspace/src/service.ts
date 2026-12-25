@@ -35,7 +35,7 @@ import {
 import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
 
-import type { CommandError, MutationResult } from '@thirdlight/commands';
+import type { CommandError } from '@thirdlight/commands';
 import type { Manifest } from '@thirdlight/project-model';
 import {
   parseDocumentBytes,
@@ -52,21 +52,16 @@ import { closeWatches, contentOps } from './service-content';
 import { historyOps } from './service-history';
 import { checkScriptLibraryDraft, discardScriptLibraryStage, prepareBehaviorSource, prepareScriptLibraryDependents, prepareScriptLibraryStage, projectScriptLibraryInputs, stageScriptLibraryPatch, type PrepareBehaviorSourceRequest } from './behavior';
 import {
-  externalChangeUnreadable,
-  externalChangeUnresolved,
   fieldValueType,
   envelopeInvalidRequest,
   projectNotFound,
   projectUnavailable,
-  requestIdReused,
-  workspaceClosed as workspaceClosedError,
   writeFailed,
 } from './errors';
-import { requestDigest } from './digest';
-import { runCommandV4 } from './command-v4';
+import { createCommandRunner } from './run-command';
 import { dropFlushes, whenFlushed } from './journal-flush';
 import { completeInterruptedCreation, createProjectFrom, createProjectImpl } from './project-create';
-import { canonicalIssue, echoOp, echoProjectId, envelopeProjectId, envelopeRequestId, failRequest, invalidRequestFor, validateQueryRequest } from './request-envelope';
+import { echoOp, echoProjectId, validateQueryRequest } from './request-envelope';
 import { defaultOps, listLeftoverTemps } from './write';
 // Results are deep-frozen at the public boundary rather than copied: a copy would re-allocate the
 // scene on every query, while a freeze touches each shared object once and later exports skip it.
@@ -86,7 +81,6 @@ import {
   acceptExternal,
   discardExternal,
   ensureSession,
-  pendingInfo,
   releaseProject,
   releaseOnShutdown,
   loadManifest,
@@ -174,111 +168,9 @@ function buildService(core: Core): WorkspaceService {
   // with its deterministic completion; its report is `lastScan`.
   const lastScanRef: [ScanReport] = [runScan(core)];
 
-  // ---- mutation pipeline ------------------------------
+  // ---- mutation pipeline (run-command.ts) ----------------
 
-  /**
-   * Public `runCommand`: the result may alias
-   * authoritative state — the fresh ack shares its `change`/`history`
-   * containers with the durable record and the history entries, and a
-   * replayed ack shares the persisted record's nested objects — so the
-   * returned value is deep-frozen at the boundary. The single mutation
-   * path stays `runCommand` itself; the freeze only removes every OTHER
-   * path a caller could take through a returned reference.
-   */
-  function runCommand(request: unknown): MutationResult {
-    return deepFreezeExceptViews(runCommandImpl(request));
-  }
-
-  function runCommandImpl(request: unknown): MutationResult {
-    // Step 0 — canonicalizability gate: the request
-    // must be a JSON value under the digest's canonical rules (the same
-    // canonical-bytes semantics the model's serialization
-    // relies on: plain objects/arrays, finite numbers, strings, booleans,
-    // null; no undefined/BigInt/Symbol/function, no exotic objects such as
-    // Date, no cycles). Non-canonicalizable requests fail here with a
-    // structured validation error BEFORE project resolution, deduplication
-    // and any record construction or write: a `null` digest in a record
-    // would poison the envelope (its own loader rejects it with
-    // `retry_records_invalid` at reopen).
-    const issue = canonicalIssue(request);
-    if (issue !== null) {
-      return failRequest(
-        request,
-        envelopeInvalidRequest(
-          issue.path,
-          issue.value,
-          issue.expected,
-          issue.message,
-          'request values must be JSON values: the digest\'s canonical bytes must exist (drop the offending field or replace it with a JSON value)',
-        ),
-      );
-    }
-    // Step 1 — resolve the project. The request envelope's projectId is the
-    // only addressing; a syntactically invalid ID cannot exist
-    // inside the root, so it is an envelope-level schema failure.
-    const pid = envelopeProjectId(request);
-    if (pid === null) return failRequest(request, invalidRequestFor(request));
-    const o = ensureSession(core, pid);
-    if (o.kind === 'not-found') return failRequest(request, projectNotFound(pid));
-    if (o.kind === 'unavailable') {
-      return failRequest(request, projectUnavailable(o.reason, o.holder, o.errors ?? []));
-    }
-    if (o.kind === 'released') return failRequest(request, workspaceClosedError());
-    const s = o.session;
-
-    // Step 2 — deduplication BEFORE any revision check (a retried request carries its ORIGINAL expectedRevision, which is
-    // stale by definition after the original application).
-    const rid = envelopeRequestId(request);
-    const D = requestDigest(request);
-    // Step 0's gate guarantees the canonical bytes exist, so the
-    // digest is non-null. A null here would mean the gate was bypassed:
-    // fail closed — a null digest must never reach a record.
-    if (D === null) {
-      return failRequest(
-        request,
-        envelopeInvalidRequest(
-          '',
-          undefined,
-          'SHA-256 hex digest of the canonical request bytes',
-          'the request digest must be computable: the request must be a JSON value (the canonicalizability gate)',
-        ),
-      );
-    }
-    if (rid !== null && s.recordMap.has(rid)) {
-      const rec = s.recordMap.get(rid)!;
-      if (rec.digest === D) {
-        // Identical retry: replay the recorded result (a pure read of the
-        // record map — served even while writes are paused).
-        // No revision is consumed, no state changes, no write.
-        return { ...(rec.result as object), duplicated: true } as MutationResult;
-      }
-      // Same requestId, different content (or a non-canonicalizable value).
-      return failRequest(request, requestIdReused(s.revision));
-    }
-
-    // Step 3 — pause check.
-    if (s.pendingChange !== null) {
-      if (s.pendingChange.snapshotState === 'unreadable') {
-        // The on-disk bytes are unknown (a non-ENOENT read failure
-        // paused the project): the same error stands for every
-        // mutation while the state is unreadable.
-        return failRequest(request, externalChangeUnreadable(pid));
-      }
-      // A readable pending state (a durable or failed snapshot): the
-      // payload carries the real `snapshotState` (the snapshot failure is
-      // reported, not swallowed).
-      return failRequest(request, externalChangeUnresolved({
-        ...pendingInfo(s.pendingChange),
-        snapshotState: s.pendingChange.snapshotState,
-      }));
-    }
-
-    // Steps 4–9 — a v4 project (one file per scene).
-    if (s.v4 === null || s.v4 === undefined) {
-      return failRequest(request, projectUnavailable(s.blocked?.reason ?? 'envelope_invalid', null, s.blocked?.errors ?? []));
-    }
-    return runCommandV4(core, s, request, D);
-  }
+  const { runCommand, runPreparedCommand, answerNow } = createCommandRunner(core);
 
   // ---- queries --------------------------------------------------------------
 
@@ -621,6 +513,8 @@ function buildService(core: Core): WorkspaceService {
   return {
     backendId: self.backendId,
     runCommand,
+    runPreparedCommand,
+    answerNow,
     query,
     createProject,
     releaseWorkspace,

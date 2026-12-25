@@ -4,9 +4,9 @@
  * format so a game, which only reads bricks, never ships the model reader.
  */
 import type { ModelGeometry } from './model-collision';
-import { modelRenderPrimitives } from './model-collision';
+import { modelRenderPrimitives, readModelGeometry } from './model-collision';
 import { buildSurfelSet } from './surfels';
-import { DISTANCE_BRICK_BAND_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_INSIDE, DISTANCE_BRICK_OUTSIDE, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, distanceBrickVoxel, type DistanceBrickSet, type DistanceBricks } from './distance-bricks';
+import { DISTANCE_BRICK_BAND_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_INSIDE, DISTANCE_BRICK_OUTSIDE, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, DISTANCE_BRICKS_VERSION, distanceBrickVoxel, encodeDistanceBricks, type DistanceBrickSet, type DistanceBricks } from './distance-bricks';
 
 type V3 = [number, number, number];
 
@@ -240,3 +240,15 @@ export function buildDistanceBricks(g: ModelGeometry): DistanceBricks {
   return { sets };
 }
 
+/** The import cache key of the bricks of the model file `sourceDigest`: the import keeps them by it, a build and the Scene view ask by it. */
+export function modelBricksKey(sourceDigest: string): { readonly sourceDigest: string; readonly importer: string; readonly importerVersion: string; readonly settings: Readonly<Record<string, unknown>> } {
+  return { sourceDigest, importer: 'distance-bricks', importerVersion: String(DISTANCE_BRICKS_VERSION), settings: {} };
+}
+
+/** The bricks blob of a model file (null: it has no render triangles to make a field of). */
+export function modelBricksBlob(glb: Uint8Array): { ok: true; bytes: Uint8Array | null } | { ok: false; message: string } {
+  const g = readModelGeometry(glb, { uv1: true });
+  if (!g.ok) return { ok: false, message: g.message };
+  const b = buildDistanceBricks(g.geometry);
+  return { ok: true, bytes: b.sets.length > 0 ? encodeDistanceBricks(b) : null };
+}

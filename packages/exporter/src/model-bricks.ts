@@ -6,31 +6,15 @@
  * static (the lighting tracer's shape of them). A build whose cache lacks
  * them (an import before bricks existed, a cleared cache) makes them then.
  */
-import { buildDistanceBricks, encodeDistanceBricks, readModelGeometry, DISTANCE_BRICKS_VERSION, type PrefabDefinition } from '@thirdlight/project-model';
-import type { BlobFile, ImportKey, WorkspaceService } from '@thirdlight/workspace';
-
-/** The import cache's importer name of a model's bricks. */
-export const MODEL_BRICKS_IMPORTER = 'distance-bricks';
-
-/** The import cache key of the bricks of the model file `sourceDigest`. */
-export function modelBricksKey(sourceDigest: string): ImportKey {
-  return { sourceDigest, importer: MODEL_BRICKS_IMPORTER, importerVersion: String(DISTANCE_BRICKS_VERSION), settings: {} };
-}
-
-/** The bricks blob of a model file (null: it has no render triangles to make a field of). */
-export function modelBricksBlob(glb: Uint8Array): { ok: true; bytes: Uint8Array | null } | { ok: false; message: string } {
-  const g = readModelGeometry(glb, { uv1: true });
-  if (!g.ok) return { ok: false, message: g.message };
-  const b = buildDistanceBricks(g.geometry);
-  return { ok: true, bytes: b.sets.length > 0 ? encodeDistanceBricks(b) : null };
-}
+import { modelBricksBlob, modelBricksKey, type PrefabDefinition } from '@thirdlight/project-model';
+import type { BlobFile, WorkspaceService } from '@thirdlight/workspace';
 
 /**
  * The cached bricks file of model file `sourceDigest`, made and stored first
  * when the cache does not hold it (`read` gives the model's bytes then).
  * Null file: the model has nothing to make a field of.
  */
-export function ensureModelBricks(service: WorkspaceService, projectId: string, sourceDigest: string, read: () => Uint8Array | null): { ok: true; file: BlobFile | null } | { ok: false; message: string } {
+function ensureModelBricks(service: WorkspaceService, projectId: string, sourceDigest: string, read: () => Uint8Array | null): { ok: true; file: BlobFile | null } | { ok: false; message: string } {
   const key = modelBricksKey(sourceDigest);
   const cached = service.locateImportedArtifact(projectId, key);
   if (cached !== null) return { ok: true, file: cached };

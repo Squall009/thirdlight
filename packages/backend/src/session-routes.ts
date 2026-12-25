@@ -1,11 +1,12 @@
 import type { SkillRefresh } from './skill-refresh';
-import type { FolderImport, FolderImportReport } from './folder-import';
-import { bindAfterImport, type GraphBinding } from './glb-graph-materials';
-import { prepareFolderMaterials } from './glb-import-settings';
+import type { FileCommands } from './file-commands';
+import { bindGraphMaterials, type GraphBinding } from './glb-graph-materials';
+import { commandsBeside } from './glb-import-settings';
 import type { ExtractionCommandResult, TextureExtraction, TextureExtractionReport } from './model-textures';
 import type { HeadlessEditors } from './headless';
 import { randomBytes } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse } from 'node:http';
+import { MAX_SELECTION_REQUEST_BYTES } from '@thirdlight/project-model/limits';
 import { parseCommandEnvelope, parseEstablishRequest, parseStrictJsonBytes, sessionError, statusFor, isMutationOp, isStructureOp, isVoxelWorldOp, withBoundedAssembled, type SessionError } from '@thirdlight/protocol';
 import { VOXEL_QUERY_OP, type CommandError, type MutationResult, type QueryResult, type StructureCommandOutcome, type StructureCommands, type UndoTimeline, type VoxelCommandApplied, type WorkspaceService } from '@thirdlight/workspace';
 import { SessionRegistry, type SessionRecord } from './sessions';
@@ -24,7 +25,7 @@ function commandsAhead(service: WorkspaceService, applied: (r: Extract<MutationR
         refused = r.error;
         return { ok: false, code: r.error.code, message: r.error.message ?? r.error.code };
       }
-      if (r.duplicated === false) applied(r);
+      applied(r);
       return { ok: true, revision: r.revision, change: r.change };
     },
     refused: () => refused,
@@ -41,13 +42,13 @@ export interface SessionRoutesContext {
   readonly bearerToken: (req: IncomingMessage) => string | null;
   readonly tokenScope: (token: string | null, req?: IncomingMessage) => string | null;
   readonly requireAuth: (req: IncomingMessage, projectId: string, adminOnly: boolean) => SessionError | null;
-  readonly readBody: (req: IncomingMessage) => Promise<{ ok: true; bytes: Uint8Array; } | { ok: false; error: SessionError; }>;
+  readonly readBody: (req: IncomingMessage, max?: number) => Promise<{ ok: true; bytes: Uint8Array; } | { ok: false; error: SessionError; }>;
   readonly fullState: (projectId: string) => { ok: true; revision: number; manifest: Record<string, unknown>; scene: Record<string, unknown>; history: Record<string, unknown>; workspace: Record<string, unknown>; content?: Record<string, unknown>; } | { ok: false; error: SessionError; status: number; };
   readonly workspaceError: (e: CommandError) => SessionError;
   readonly sessionView: (s: SessionRecord) => SessionView;
   readonly recordProblem: (projectId: string, source: Problem["source"], code: string, message: string) => void;
-  /** Inspects a folder's files before its `importAssets` command (absent: the command refuses an unprepared folder). */
-  readonly folderImport?: FolderImport;
+  /** Runs the commands that take files in, whose files the backend works on first (absent: they refuse unprepared files). */
+  readonly fileCommands?: FileCommands;
   /** Extracts a model's images before its `publishAsset` (absent: models keep their images). */
   readonly textures?: TextureExtraction;
   readonly notifyMutationApplied: (projectId: string, requestId: string, revision: number, origin: OriginDoc | null, change: unknown, sceneId?: string) => void;
@@ -68,7 +69,7 @@ export interface SessionRoutesContext {
 }
 
 export function makeSessionRoutes(ctx: SessionRoutesContext) {
-  const { timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, onOwnerLost, folderImport, textures, voxelCommand, undoTimeline, voxelApplied, structures } = ctx;
+  const { timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, onOwnerLost, fileCommands, textures, voxelCommand, undoTimeline, voxelApplied, structures } = ctx;
   // The undo depths a client starts from are the one line's (project entries and voxel strokes).
   const fullState: SessionRoutesContext['fullState'] = (projectId) => {
     const st = ctx.fullState(projectId);
@@ -186,7 +187,7 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
       sendError(res, authError);
       return;
     }
-    const body = await readBody(req);
+    const body = await readBody(req, MAX_SELECTION_REQUEST_BYTES);
     if (!body.ok) {
       sendError(res, body.error);
       return;
@@ -281,31 +282,16 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
         }
         if (prep.ok) stagePrep = { dependents: prep.dependents, compiled: prep.compiled };
       }
-      // A command an import needs ahead of its own (its textures, its foliage materials).
-      const first = commandsAhead(service, (r) => notifyMutationApplied(projectId, r.requestId, r.revision, envOrigin, r.change, (r as { sceneId?: string }).sceneId));
-      // A folder import: the backend inspects the folder's files first (the command reads only those facts); the graph materials they bring are bound after it.
-      let folderReport: FolderImportReport | null = null;
-      let graphs: { path?: string; bindings: GraphBinding[] }[] = [];
-      if (envelope.op === 'importAssets' && folderImport !== undefined) {
-        const prep = await folderImport.prepare(projectId, env.args);
-        if (!prep.ok) {
-          const error = { code: prep.code, cls: 'validation' as const, message: prep.message, ...(prep.path !== undefined ? { path: prep.path } : {}) };
-          recordProblem(projectId, 'import', prep.code, `importAssets: ${prep.message}`);
-          sendJson(res, 400, { ok: false, error });
-          return;
-        }
-        folderReport = prep.report;
-        graphs = prep.graphs ?? [];
-        // Foliage materials the new models' files ask for come first (their own commands), the import after them.
-        const made = prepareFolderMaterials(service, projectId, env, prep.settings ?? [], first.run);
-        if (!made.ok) {
-          recordProblem(projectId, 'import', made.code, `importAssets: ${made.message}`);
-          sendJson(res, first.refused() !== null ? statusFor(first.refused()!.cls) : 400, { ok: false, error: first.refused() ?? { code: made.code, cls: 'validation', message: made.message } });
-          return;
-        }
+      // A folder's files, or assets' files imported again: read and converted first, then taken in by the command.
+      const files = await fileCommands?.(projectId, env, (r) => applied(projectId, r, envOrigin, session));
+      if (files !== undefined && files !== null) {
+        if (!files.result.ok) return sendRefusal(res, projectId, envelope.op, files.result, files.report);
+        return sendJson(res, 200, { ...files.result, ...files.report });
       }
-      // A model publish with "extract textures" on: its images become texture assets first (their own command).
+      // A model publish: its images become texture assets first, and the foliage materials its file asks for are made (their own commands).
+      const first = commandsAhead(service, (r) => applied(projectId, r, envOrigin, undefined));
       let extraction: TextureExtractionReport | null = null;
+      let graphs: GraphBinding[] = [];
       if (envelope.op === 'publishAsset' && textures !== undefined) {
         const prep = await textures.beforePublish(projectId, env, first.run);
         if (prep !== null && !prep.ok) {
@@ -316,55 +302,32 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
           return;
         }
         if (prep !== null) extraction = prep.report;
-        if (prep?.graphs !== undefined) graphs = [{ bindings: prep.graphs }];
+        if (prep?.graphs !== undefined) graphs = prep.graphs;
       }
       if (envelope.op === 'undo' || envelope.op === 'redo') {
         await stepRoute(res, projectId, envelope.op, env, envOrigin, session);
         return;
       }
       // A command that can change structure objects writes their voxels with it (one step on the project's line).
-      if (structures !== undefined && extraction === null && folderReport === null && stagePrep === null && structures.touches(projectId, env)) {
+      if (structures !== undefined && extraction === null && stagePrep === null && structures.touches(projectId, env)) {
         const out = await structures.command(projectId, env);
         sendStructureOutcome(res, projectId, envelope.op, out, envOrigin, session);
         return;
       }
       const result = service.runCommand(env);
-      // A folder's files already imported that changed come in again after it (also when nothing in it was new).
-      if (folderReport !== null && folderImport !== undefined && (result.ok ? result.duplicated === false : result.error.code === 'no_change')) await folderImport.reimportKnown(projectId, folderReport, env.args);
       // What was prepared for it is used once (a refused or replayed publish leaves nothing behind).
-      if ((envelope.op === 'publishAsset' || envelope.op === 'importAssets') && typeof env['requestId'] === 'string') service.preparePublish(projectId, env['requestId'], null);
-      if (result.ok && extraction !== null && result.duplicated === false) {
-        if (session) sessions.record(session, 'command', result.requestId, result.revision, nowMs());
-        notifyMutationApplied(projectId, result.requestId, result.revision, envOrigin, result.change, (result as { sceneId?: string }).sceneId);
-        bindAfterImport(service, projectId, env, result.revision, graphs, first.run, extraction);
-        sendJson(res, 200, withBoundedAssembled({ ...result, textureExtraction: extraction }));
-        return;
-      }
-      if (!result.ok && folderReport !== null) {
-        // The refusal says what the folder held besides it.
-        sendJson(res, statusFor(result.error.cls), { ...result, folderImport: folderReport });
-        return;
-      }
-      if (result.ok && folderReport !== null && result.duplicated === false) {
-        if (session) sessions.record(session, 'command', result.requestId, result.revision, nowMs());
-        notifyMutationApplied(projectId, result.requestId, result.revision, envOrigin, result.change, (result as { sceneId?: string }).sceneId);
-        bindAfterImport(service, projectId, env, result.revision, graphs, first.run, folderReport);
-        sendJson(res, 200, withBoundedAssembled({ ...result, folderImport: folderReport }));
-        return;
-      }
-      if (result.ok && stagePrep !== null && result.duplicated === false) {
-        if (session) sessions.record(session, 'command', result.requestId, result.revision, nowMs());
-        notifyMutationApplied(projectId, result.requestId, result.revision, envOrigin, result.change, (result as { sceneId?: string }).sceneId);
-        sendJson(res, 200, withBoundedAssembled({ ...result, libraryStage: stagePrep }));
-        return;
-      }
+      if (envelope.op === 'publishAsset' && typeof env['requestId'] === 'string') service.preparePublish(projectId, env['requestId'], null);
       if (result.ok) {
-        if (result.duplicated === false) {
-          notifyMutationApplied(projectId, result.requestId, result.revision, envOrigin, result.change, (result as { sceneId?: string }).sceneId);
-          if (session) sessions.record(session, 'command', result.requestId, result.revision, nowMs());
+        applied(projectId, result, envOrigin, session);
+        // The graph materials the new model's file brings name the textures of its import, so they come after it.
+        if (graphs.length > 0 && extraction !== null && result.duplicated === false) {
+          const failed = bindGraphMaterials(service, projectId, (r) => r.assetId === (env.args as { assetId?: unknown }).assetId, graphs, commandsBeside(service, env, (r) => applied(projectId, r, envOrigin, undefined)));
+          if (failed.length > 0) extraction.settingsIgnored = [...(extraction.settingsIgnored ?? []), ...failed];
         }
+        // What the backend did for the command besides its change (a replayed one is answered from its record).
+        const prepared = result.duplicated === false ? { ...(extraction !== null ? { textureExtraction: extraction } : {}), ...(stagePrep !== null ? { libraryStage: stagePrep } : {}) } : {};
         // The result names the assembled objects a big prefab edit changed only up to a bound; the WS feed carries them all.
-        sendJson(res, 200, withBoundedAssembled(result));
+        sendJson(res, 200, withBoundedAssembled({ ...result, ...prepared }));
         return;
       }
       sendRefusal(res, projectId, envelope.op, result);
@@ -383,6 +346,13 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
     sendJson(res, statusFor(qres.error.cls), { ok: false, error: qres.error });
   };
 
+
+  /** An applied command goes out on the change feed and into the session's log (a replayed one did when it ran). */
+  const applied = (projectId: string, result: Extract<MutationResult, { ok: true }>, origin: OriginDoc | null, session: SessionRecord | undefined): void => {
+    if (result.duplicated !== false) return;
+    notifyMutationApplied(projectId, result.requestId, result.revision, origin, result.change, (result as { sceneId?: string }).sceneId);
+    if (session) sessions.record(session, 'command', result.requestId, result.revision, nowMs());
+  };
 
   const sendStructureOutcome = structureReplies({ sendJson, notifyMutationApplied, voxelApplied, record: (session, requestId, revision) => sessions.record(session, 'command', requestId, revision, nowMs()), refuse: (res, projectId, op, result) => sendRefusal(res, projectId, op, result) });
 

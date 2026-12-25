@@ -1,8 +1,17 @@
-# Types (FogConfig to PrefabOverrideTargetArgs)
+# Types (FluidGroup to PrefabOverrideTargetArgs)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-fluid-group"></a>
+### FluidGroup
+
+Declared in `packages/project-model/src/voxel-fluid.ts`.
+
+```ts
+type FluidGroup = keyof typeof FLUID_FIELDS;
+```
 
 <a id="type-fog-config"></a>
 ### FogConfig

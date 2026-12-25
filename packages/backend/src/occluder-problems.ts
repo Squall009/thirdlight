@@ -14,8 +14,10 @@
 import { modelOccluderProblem, modelOccluderReport } from '@thirdlight/project-model/model-occluders';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
+import { IMPORT_CHANGES } from './asset-changes';
+
 /** The change types that can bring a model with stand-ins in. */
-const RELEVANT = new Set(['publishAsset', 'importAssets', 'importResources']);
+const RELEVANT = new Set([...IMPORT_CHANGES, 'importResources']);
 /** How long after the last relevant change a check runs (an import of many files settles first). */
 const SETTLE_MS = 250;
 /** Files' results kept (one per digest; the oldest go first). */

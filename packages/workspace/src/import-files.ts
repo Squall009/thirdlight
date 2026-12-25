@@ -1,0 +1,152 @@
+/**
+ * The file work of an import, for a worker thread: reading and hashing a file
+ * of the game folder, keeping what an importer made in the import cache,
+ * writing a picture taken out of a model. It has no session and no project
+ * state, only the project's folders (`ImportPlace`), and runs the session's
+ * own path rules: a file is read or written here exactly where the session
+ * would.
+ *
+ * What a thread read or wrote comes back as `HashedFile`s; the session keeps
+ * them (`rememberHashedFiles`), so the command that follows checks the files'
+ * stamps instead of reading them again.
+ */
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
+
+import type { CommandError } from '@thirdlight/commands';
+
+import { headerKey, importCacheSegments, importedArtifactFile, locateImportedByKey, readHeader, writeHeader, writeImported, type ImportHeader, type ImportKey } from './asset-files';
+import { defaultFreeSpace, resolveProjectFile, type ContentConfig, type ContentContext } from './content-store';
+import { sha256HexNative } from './digest';
+import { stageLimitError } from './content-stage';
+import { pathRejected } from './errors';
+import { FileStamps, sameStamp, stampOf, STAMP_RACY_MS, type HashedFile } from './file-stamps';
+import { writeUploadedFile } from './folder-import';
+import { defaultOps, type WriteOps } from './write';
+
+export { importKeyOfConverted, type ImportKey } from './asset-files';
+export { sha256HexNative } from './digest';
+export type { HashedFile } from './file-stamps';
+export { readGlbImportSettings } from './glb-import-settings';
+export { propStampBlob, type StampImageDecode } from './prop-stamps';
+export { modelBricksBlob, modelBricksKey, propStampKey } from '@thirdlight/project-model';
+
+/** Where a project's files are (absolute folders; `gameFolder` null: the project folder is its own). */
+export interface ImportPlace {
+  readonly projectId: string;
+  readonly dir: string;
+  readonly thirdlightDir: string;
+  readonly gameFolder: string | null;
+  /** The bytes left free on the disk (a write that would go below is refused). */
+  readonly spaceReserveBytes: number;
+}
+
+const contextOf = (place: ImportPlace): ContentContext => ({
+  projectId: place.projectId,
+  dir: place.dir,
+  thirdlightDir: place.thirdlightDir,
+  storageVersion: 4,
+  revision: 0,
+  scene: null,
+  content: null,
+  gameFolder: place.gameFolder,
+});
+const coreOf = (place: ImportPlace): { ops: WriteOps; content: ContentConfig } => ({
+  ops: defaultOps,
+  content: { deviceSpaceReserveBytes: place.spaceReserveBytes, freeSpaceBytes: (p) => defaultFreeSpace(p ?? place.dir), now: () => Date.now() },
+});
+
+/** A file read whole; `hashed` null: it changed while it was read. */
+export interface ReadFile {
+  readonly bytes: Uint8Array;
+  readonly digest: string;
+  readonly hashed: HashedFile | null;
+}
+
+/** Read and hash one file (the final component never followed); null: it cannot be read. */
+export function readWholeFile(real: string): ReadFile | null {
+  let fd: number;
+  try {
+    fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch {
+    return null;
+  }
+  try {
+    const before = stampOf(fstatSync(fd));
+    const buf = new Uint8Array(before.size);
+    let off = 0;
+    while (off < buf.length) {
+      const n = readSync(fd, buf, off, buf.length - off, off);
+      if (n <= 0) break;
+      off += n;
+    }
+    const bytes = off === buf.length ? buf : buf.subarray(0, off);
+    const digest = sha256HexNative(bytes);
+    const after = stampOf(fstatSync(fd));
+    return { bytes, digest, hashed: off === before.size && sameStamp(before, after) ? { real, digest, stamp: before, atMs: Date.now() } : null };
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * A file this process just wrote, its bytes known without reading them back.
+ * Its stamp is trusted at once (as if it had been hashed long after the
+ * write), or every fresh picture of an import would be read again.
+ */
+function writtenFile(real: string | null, digest: string): HashedFile | null {
+  const stamp = real === null ? null : FileStamps.stat(real);
+  return real === null || stamp === null ? null : { real, digest, stamp, atMs: Date.now() + STAMP_RACY_MS };
+}
+
+/** Read a file of the game folder (at most `maxBytes`), under the project's path rules. */
+export function readGameFolderFile(place: ImportPlace, path: string, maxBytes: number): ({ ok: true } & ReadFile) | { ok: false; error: CommandError; missing?: true } {
+  const r = resolveProjectFile(contextOf(place), path);
+  if (!r.ok) return r;
+  if (r.size > maxBytes) return { ok: false, error: stageLimitError('stage_bytes', r.size, maxBytes) };
+  const read = readWholeFile(r.real);
+  return read === null ? { ok: false, error: pathRejected(path, `${path} could not be read`) } : { ok: true, ...read };
+}
+
+/** The inspection kept for a file's bytes (null: none). */
+export function keptHeader(place: ImportPlace, sourceDigest: string, kind: string, toolchain: string): ImportHeader | null {
+  return readHeader(contextOf(place), headerKey(sourceDigest, kind, toolchain));
+}
+
+export function keepHeader(place: ImportPlace, header: ImportHeader, toolchain: string): void {
+  writeHeader(coreOf(place), contextOf(place), headerKey(header.sourceDigest, header.kind, toolchain), header);
+}
+
+/** Put what an importer made into the import cache; `file`: the cache's file as written (null: a stat of it failed). */
+export function keepImported(place: ImportPlace, key: ImportKey, bytes: Uint8Array): { ok: true; digest: string; file: HashedFile | null } | { ok: false; error: CommandError } {
+  const w = writeImported(coreOf(place), contextOf(place), key, bytes);
+  if (!w.ok) return w;
+  return { ok: true, digest: w.digest, file: writtenFile(importedArtifactFile(place.dir, key, w.digest), w.digest) };
+}
+
+/** Whether the import cache holds something under a key (by name; a read checks its bytes). */
+export function holdsImported(place: ImportPlace, key: ImportKey): boolean {
+  return locateImportedByKey(contextOf(place), key) !== null;
+}
+
+/** What the import cache already holds under a key, its bytes checked against its name (null: nothing, or damaged). */
+export function keptImported(place: ImportPlace, key: ImportKey): ReadFile | null {
+  if (importCacheSegments(key) === null) return null;
+  const found = locateImportedByKey(contextOf(place), key);
+  if (found === null) return null;
+  const read = readWholeFile(found.real);
+  return read !== null && read.digest === found.digest ? read : null;
+}
+
+/**
+ * Write a new file into the game folder, its folders made (`writeUploadedFile`'s
+ * rules: never over another file; the same bytes already there are that file).
+ */
+export function writeNewGameFile(place: ImportPlace, path: string, bytes: Uint8Array): { ok: true; written: boolean; file: HashedFile | null } | { ok: false; error: CommandError } {
+  const ctx = contextOf(place);
+  const w = writeUploadedFile(coreOf(place), ctx, path, bytes);
+  if (!w.ok) return w;
+  const r = resolveProjectFile(ctx, path);
+  return { ok: true, written: w.written, file: w.written && r.ok ? writtenFile(r.real, sha256HexNative(bytes)) : null };
+}

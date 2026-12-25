@@ -177,6 +177,13 @@ describe('import settings a model file brings', () => {
     expect(now.textures!['0']).not.toBe(was.textures!['0']);
     expect(material(now.materials!['leaves'])?.values).toEqual({ colour: now.textures!['0'] });
 
+    // The same when an editor or an agent asks for the files to be imported again.
+    put('assets/people/anna.glb', pictured([40, 200, 200]));
+    const asked = await command('updateAssets', { folders: ['assets/people'] });
+    expect(asked.status, JSON.stringify(asked.json)).toBe(200);
+    expect(row('anna')!.textures!['0']).not.toBe(now.textures!['0']);
+    expect(material(now.materials!['leaves'])?.values).toEqual({ colour: row('anna')!.textures!['0'] });
+
     const own = material(now.materials!['leaves'])!;
     const other = row('bert')!.textures!['0'];
     expect((await command('setMaterial', { material: { ...own, values: { colour: other } } })).status).toBe(200);

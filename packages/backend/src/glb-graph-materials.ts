@@ -12,13 +12,11 @@ import { createHash } from 'node:crypto';
 
 import { readGlb } from '@thirdlight/shared';
 import type { GlbImportSettings, GraphMaterialAsk, WorkspaceService } from '@thirdlight/workspace';
+import { readGlbImportSettings } from '@thirdlight/workspace/import-files';
 
-import type { FolderImportReport } from './folder-import';
 import { materialImages } from './glb-images';
-import type { TextureExtractionReport } from './model-textures';
-
-type Result = { ok: true; revision: number } | { ok: false; code: string; message: string };
-type RunOp = (op: string, args: Record<string, unknown>) => Result;
+import type { RecordWithFile } from './asset-update';
+import type { RunOp } from './glb-import-settings';
 
 /** A model's material drawn by a graph, with the images its texture parameters take. */
 export interface GraphBinding {
@@ -28,13 +26,16 @@ export interface GraphBinding {
   images: Record<string, number>;
 }
 
-interface ModelRecord {
-  assetId: string;
+/** What a model file asks for at its import (plain data: it is read on an import thread). */
+export interface ModelAsks {
+  settings: GlbImportSettings;
+  graphs: GraphBinding[];
+}
+
+interface ModelRecord extends RecordWithFile {
   kind?: string;
-  currentVersion: number;
   materials?: Record<string, string>;
   textures?: Record<string, string>;
-  versions: { version: number; sourcePath?: string; convertedFrom?: { sourcePath?: string } }[];
 }
 interface MaterialRecord {
   materialId: string;
@@ -64,6 +65,12 @@ export function graphBindings(glb: Uint8Array, settings: GlbImportSettings): Gra
     else out.push({ slot, ask, images: Object.fromEntries(Object.entries(ask.textures).map(([key, t]) => [key, has[t]!])) });
   }
   return out;
+}
+
+/** The import settings a model file brings (null: none, or no readable GLB). */
+export function modelAsksOf(glb: Uint8Array): ModelAsks | null {
+  const settings = readGlbImportSettings(glb);
+  return settings === null ? null : { graphs: graphBindings(glb, settings), settings };
 }
 
 function content(service: WorkspaceService, projectId: string): { assets: ModelRecord[]; materials: MaterialRecord[] } {
@@ -127,56 +134,20 @@ export function bindGraphMaterials(service: WorkspaceService, projectId: string,
 }
 
 /**
- * Before a changed model file is imported again with `next` as its image textures: its instances that show the images of
- * the version before take the new ones. An instance whose textures were changed by hand stays.
+ * A changed model file imported again with `next` as its image textures: the instances it is drawn with that show the
+ * images it had (`before`: its record before) take the new ones. An instance whose textures were changed by hand stays.
+ * Answers the refusal of one that could not.
  */
-export function followImages(service: WorkspaceService, projectId: string, assetId: string, bindings: readonly GraphBinding[], next: Record<string, string>, run: RunOp): Result | null {
-  const { assets, materials } = content(service, projectId);
-  const model = assets.find((a) => a.assetId === assetId);
-  const before = new Set(Object.values(model?.textures ?? {}));
-  let last: Result | null = null;
+export function followImages(service: WorkspaceService, projectId: string, before: Pick<ModelRecord, 'materials' | 'textures'>, bindings: readonly GraphBinding[], next: Record<string, string>, run: RunOp): { ok: false; code: string; message: string } | null {
+  const { materials } = content(service, projectId);
+  const had = new Set(Object.values(before.textures ?? {}));
   for (const b of bindings) {
-    const instance = materials.find((m) => m.materialId === model?.materials?.[b.slot]);
+    const instance = materials.find((m) => m.materialId === before.materials?.[b.slot]);
     const values = valuesOf(b, next);
     if (instance?.instanceOf === undefined || values === null || same(instance.values, { ...instance.values, ...values })) continue;
-    if (!Object.keys(values).every((key) => before.has(String(instance.values?.[key])))) continue;
-    last = run('setMaterial', { material: { ...instance, values: { ...instance.values, ...values } } });
-    if (!last.ok) return last;
+    if (!Object.keys(values).every((key) => had.has(String(instance.values?.[key])))) continue;
+    const r = run('setMaterial', { material: { ...instance, values: { ...instance.values, ...values } } });
+    if (!r.ok) return r;
   }
-  return last;
-}
-
-/**
- * After an import command the route ran: the graph materials of its new models, each command at the revision after the
- * one before it. What could not be done joins the import's `settingsIgnored`.
- */
-export function bindAfterImport(
-  service: WorkspaceService,
-  projectId: string,
-  envelope: Record<string, unknown>,
-  revision: number,
-  models: readonly { path?: string; bindings: GraphBinding[] }[],
-  run: (request: Record<string, unknown>) => Result,
-  report: FolderImportReport | TextureExtractionReport,
-): void {
-  let expectedRevision = revision;
-  const args = envelope['args'] as Record<string, unknown>;
-  const step: RunOp = (op, a) => {
-    const id = createHash('sha256').update(`${String(envelope['requestId'])}:${op}:${JSON.stringify(a)}`).digest('hex').slice(0, 32);
-    const r = run({ ...envelope, op, args: a, requestId: `req-${id}`, expectedRevision });
-    if (r.ok) expectedRevision = r.revision;
-    return r;
-  };
-  for (const { path, bindings } of models) {
-    const failed = bindGraphMaterials(service, projectId, (r) => (path === undefined ? r.assetId === args['assetId'] : fileOf(r) === path), bindings, step);
-    if (failed.length === 0) continue;
-    if ('folder' in report) (report.settingsIgnored ??= []).push({ path: path!, settings: failed });
-    else (report.settingsIgnored ??= []).push(...failed);
-  }
-}
-
-/** The game folder file of a record's current version. */
-function fileOf(r: ModelRecord): string | undefined {
-  const v = r.versions.find((x) => x.version === r.currentVersion);
-  return v?.convertedFrom?.sourcePath ?? v?.sourcePath;
+  return null;
 }

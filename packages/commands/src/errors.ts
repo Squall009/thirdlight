@@ -12,7 +12,7 @@
  */
 import { ID_RE, REQUEST_ID_RE } from '@thirdlight/project-model';
 
-import { MAX_REQUEST_BYTES, MAX_REVISION, boundedFound, withFound, type LimitName, type ModelError, type ModelErrorV2, type ModelErrorV3 } from '@thirdlight/project-model';
+import { MAX_REQUEST_BYTES, MAX_REVISION, MAX_SELECTION_REQUEST_BYTES, boundedFound, withFound, type LimitName, type ModelError, type ModelErrorV2, type ModelErrorV3 } from '@thirdlight/project-model';
 
 import type { CommandError, ErrorClass } from './types';
 export { isPlainObjectStrict } from '@thirdlight/shared';
@@ -102,7 +102,7 @@ export type CommandErrorCode = (typeof ERROR_CODES)[number];
 export { MAX_REVISION };
 
 // The canonical request byte cap: the model's limit, so the editor's batching reads the same value.
-export { MAX_REQUEST_BYTES };
+export { MAX_REQUEST_BYTES, MAX_SELECTION_REQUEST_BYTES };
 
 // The model's id syntax (reused for `projectId`) and request id format.
 export { ID_RE, REQUEST_ID_RE };

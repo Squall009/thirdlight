@@ -22,7 +22,8 @@ import { dirname, join } from 'node:path';
 import { parseStrictJsonBytes, sessionError, statusFor, type SessionError } from '@thirdlight/protocol';
 import { openWorkspaceService, plantWorldDir, readMarker, StructureCommands, UndoTimeline, VoxelQueries, VoxelWorlds, type CommandError, type PlantFollowState, type WorkspaceService } from '@thirdlight/workspace';
 import { mergeTimeouts, parseBackendConfig, type BackendConfig } from './config';
-import { createAssetInspector, createBehaviorCompilerPort, type ContentRoutes } from './content';
+import { createAssetInspector } from './asset-inspector';
+import { createBehaviorCompilerPort, type ContentRoutes } from './content';
 import type { TextureSlotAssembler } from './texture-slots';
 import { createContentServices } from './content-services';
 import { makeFullState } from './full-state';
@@ -96,7 +97,8 @@ import { makeHeightAlphaRoute } from './height-alpha';
 
 import { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING, utf8Len, type OriginDoc } from './util';
 export { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING };
-import { createModelBrickImports, stampImageDecode, type ModelBrickImports } from './model-bricks';
+import { stampImageDecode } from './asset-jobs';
+import type { ModelBrickImports } from './model-bricks';
 import { followVoxelContent } from './voxel-content-follow';
 import { openHeightmap } from './heightmap-readers';
 import { LAYER_BASE_MISFITS_PROBLEM, layerBaseMisfitsLine } from './spline-problems';
@@ -269,13 +271,10 @@ export function createBackend(
   const { tokenScope, requireAuth, originRejected, trustedRequest } = auth;
 
   // The content side: imports, the game folder's file check, texture slots and decal pages, packs, the content transport.
-  const { textureEncoder, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, folderImport, contentRoutes } = createContentServices({
-    config,
-    service,
-    assetInspector,
-    nowMs,
-    logStartup,
+  const { textureEncoder, assetWorkers, modelBricks, decalPages, heightChecks, textureSlots, textures, assetFiles, packs, fileCommands, contentRoutes } = createContentServices({
+    config, service, nowMs, logStartup,
     recordProblem: (projectId, source, code, message) => recordProblem(projectId, source, code, message),
+    sendToProject: (projectId, frame) => channel.sendToProject(projectId, frame),
     requireAuth,
     onApplied: (...args) => notifyMutationApplied(...args),
     // A full check is when a Play build is made ahead (the Play routes are made below).
@@ -335,9 +334,6 @@ export function createBackend(
   // The manual of the build this process runs: read once now (dist/docs/ the build copied; else the checkout's docs/).
   const manual = loadManual([join(dirname(config.editorStaticDir), 'docs'), ...(config.engineRoot !== undefined ? [join(config.engineRoot, 'docs')] : [])]);
   const docsRoute = makeDocsRoute({ manual, authorized: (req) => tokenScope(bearerToken(req), req) !== null, sendJson });
-
-  // Imported models get their distance-field bricks made right after the import (the lighting tracer's shape of them).
-  const modelBricks = createModelBrickImports({ service, log: logStartup });
 
   const notifyMutationApplied = (
     projectId: string,
@@ -439,7 +435,7 @@ export function createBackend(
     } });
   const { serveEditorPage, dispatchPreview } = makePreviewRoutes({ config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile: (projectId, file) => service.openBlobFile(projectId, file), onFileChanged, voxels: voxels.reads });
   const refreshSkill = makeSkillRefresh({ engineRoot: config.engineRoot, service, log: logStartup });
-  const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, folderImport, textures, voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, refreshSkill: refreshSkill.project, onOwnerLost: (sessionId: string, detail?: string) => plays.onOwnerDisconnected(sessionId, detail) });
+  const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, fileCommands, textures, voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, refreshSkill: refreshSkill.project, onOwnerLost: (sessionId: string, detail?: string) => plays.onOwnerDisconnected(sessionId, detail) });
   const library = makeLibraryRoutes({ service, requireAuth });
   const project = makeProjectRoutes({ config, service, sessions, problems: problemLog, checks, packs, requireAuth, authorized: auth.authorized, refreshSkill: refreshSkill.folder, engine: async () => ({ ...engineInfo(), manual: await manualSummary(manual) }) });
 
@@ -528,6 +524,7 @@ export function createBackend(
         netSources.dispose();
         lightingBake.dispose();
         contentRoutes.dispose();
+        assetWorkers.dispose();
         playContent.dispose();
         voxelWorlds.close();
         farJobs.close();

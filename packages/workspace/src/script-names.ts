@@ -20,6 +20,8 @@ interface ScriptText {
   readonly document: string;
   /** Names the script for a person: `script door` or `library ui (hud.ts)`. */
   readonly label: string;
+  /** The resource it belongs to (`behavior:<id>` or `library:<id>`). */
+  readonly owner: string;
   readonly digest: string | null;
   readonly text: () => string | null;
 }
@@ -37,6 +39,7 @@ function scriptTexts(read: Read, content: ContentLike): ScriptText[] {
       path: `/behaviors/${i} (script ${b.behaviorId})`,
       document: 'content',
       label: `script ${b.behaviorId}`,
+      owner: `behavior:${b.behaviorId}`,
       digest,
       text: () => {
         const bytes = read(digest);
@@ -47,7 +50,7 @@ function scriptTexts(read: Read, content: ContentLike): ScriptText[] {
   const libraries = (content as { scriptLibraries?: { libraryId: string; files: { path: string; text: string }[] }[] }).scriptLibraries ?? [];
   libraries.forEach((lib, i) => {
     lib.files.forEach((f, j) => {
-      out.push({ path: `/scriptLibraries/${i}/files/${j} (library ${lib.libraryId}, ${f.path})`, document: 'content', label: `library ${lib.libraryId} (${f.path})`, digest: null, text: () => f.text });
+      out.push({ path: `/scriptLibraries/${i}/files/${j} (library ${lib.libraryId}, ${f.path})`, document: 'content', label: `library ${lib.libraryId} (${f.path})`, owner: `library:${lib.libraryId}`, digest: null, text: () => f.text });
     });
   });
   return out;
@@ -64,6 +67,21 @@ export function literalsIn(text: string): Set<string> {
   const out = new Set<string>();
   for (const m of text.matchAll(LITERAL_RE)) out.add(m[1]!);
   return out;
+}
+
+/** One script's quoted strings, read once when they are first asked for (an unreadable source has none). */
+export interface ScriptLiterals {
+  readonly owner: string;
+  readonly label: string;
+  readonly literals: () => ReadonlySet<string>;
+}
+
+/** Every script of a project with its literals: for a rule that asks about many ids at once. */
+export function scriptLiterals(read: Read, content: ContentLike): ScriptLiterals[] {
+  return scriptTexts(read, content).map((s) => {
+    let known: Set<string> | null = null;
+    return { owner: s.owner, label: s.label, literals: () => (known ??= literalsIn(s.text() ?? '')) };
+  });
 }
 
 /** The scripts whose source names `id` as a string literal (an unreadable source is skipped). */

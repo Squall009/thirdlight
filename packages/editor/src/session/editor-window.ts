@@ -44,6 +44,8 @@ export type WorkspaceAction =
   /** Bring a tab to the front (the window shows). */
   | { type: 'activate'; key: string }
   | { type: 'close'; key: string }
+  /** Close every open tab of these keys (their items were deleted). */
+  | { type: 'closeAll'; keys: readonly string[] }
   /** Move tab `from` to the place of tab `to` (both document keys). */
   | { type: 'move'; from: string; to: string }
   /** Ctrl+Tab: the window's tabs while it shows, else the Scene and Game views. */
@@ -96,6 +98,10 @@ export function reduceWorkspace(s: WorkspaceState, a: WorkspaceAction): Workspac
       // The closed tab was in front: its right neighbour takes over, else its left one.
       const rest = keys.filter((k) => k !== a.key);
       return { ...s, docs, active: rest[Math.min(at, rest.length - 1)]! };
+    }
+    case 'closeAll': {
+      const gone = new Set(a.keys);
+      return tabKeys(s).filter((k) => gone.has(k)).reduce((st, key) => reduceWorkspace(st, { type: 'close', key }), s);
     }
     case 'move': {
       if (a.from === a.to) return s;

@@ -138,6 +138,7 @@ export const CHANGE_TYPES = [
   'removePrefab',
   // A folder's files imported as assets (or, undone, forgotten).
   'importAssets',
+  'updateAssets',
   // Resource and scene files the file check found (or, undone, taken out again).
   'importResources',
   // A staged commit of several script libraries.
@@ -147,6 +148,8 @@ export const CHANGE_TYPES = [
   'setAddress',
   // Files and folders moved (also a folder renamed or made).
   'moveResources',
+  // Many items and folders deleted at once (or, undone, put back).
+  'deleteResources',
 ] as const;
 
 // ---- structural helpers -------------------------------------------------------

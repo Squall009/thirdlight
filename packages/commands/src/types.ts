@@ -55,6 +55,10 @@ export type { ImportAssetsArgs, ImportAssetsChange, ImportAssetsInverse, Prepare
 import type { ImportResourcesArgs, PreparedResourceImport } from './import-resources';
 import type { SetAddressArgs, SetLabelsArgs } from './loadable-ops';
 import type { PreparedMoves } from './move-ops';
+import type { PreparedDelete } from './delete-resources';
+import type { PreparedAssetUpdate, UpdateAssetsArgs } from './update-assets';
+export type { PreparedAssetUpdate, PreparedAssetUpdateItem, UpdateAssetsArgs, UpdateAssetsChange, UpdateAssetsInverse } from './update-assets';
+export type { DeleteResourcesArgs, DeleteResourcesChange, DeleteResourcesInverse, KeptItem, KindIds, PreparedDelete } from './delete-resources';
 export type { CreateFolderArgs, FileMove, FolderMove, MoveItemRef, MoveResourcesArgs, MoveResourcesChange, MoveResourcesInverse, PreparedMoves, RenameFolderArgs } from './move-ops';
 export type { LoadableItemRef, LoadingItemChange, LoadingValue, SetAddressArgs, SetLabelsArgs, SetLoadingChange, SetLoadingInverse } from './loadable-ops';
 export type { SetCollisionLayersChange, SetCollisionLayersInverse, SetLightLayersChange, SetLightLayersInverse } from './layer-types';
@@ -316,10 +320,16 @@ export interface CommandState<S extends SceneDocument = SceneDocument> {
   scriptLibraryStages?: ReadonlyMap<string, ScriptLibraryStageFact>;
   /** The host's prepared facts of a folder's files (`importAssets` reads only these). */
   preparedAssetImport?: PreparedAssetImport;
+  /** The host's prepared facts of assets' changed and moved files (`updateAssets` reads only these). */
+  preparedAssetUpdate?: PreparedAssetUpdate;
+  /** The rules across the project's scenes a content block would break (the host has the other scenes; `updateAssets` asks before it takes an asset in). */
+  projectErrors?: (content: ContentDocument) => readonly ModelErrorV3[];
   /** The host's prepared facts of resource and scene files (`importResources` reads only these). */
   preparedResourceImport?: PreparedResourceImport;
   /** The host's prepared file and folder moves (`moveResources`, `renameFolder`, `createFolder` read only these). */
   preparedMoves?: PreparedMoves;
+  /** The host's prepared delete: what goes, what stays and why (`deleteResources` reads only this). */
+  preparedDelete?: PreparedDelete;
   /** The host's planned and published stroke (`paintInstances` reads only this). */
   preparedInstanceStroke?: import('./instance-stroke-ops').PreparedInstanceStroke;
   /** The host's planned and published vertex paint (`paintVertices` reads only this). */
@@ -836,6 +846,7 @@ export type MutationArgs =
   | DeleteAssetArgs
   | DeletePrefabArgs
   | ImportAssetsArgs
+  | UpdateAssetsArgs
   | SetLabelsArgs
   | SetAddressArgs
   | ImportResourcesArgs

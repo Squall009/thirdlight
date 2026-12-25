@@ -25,7 +25,7 @@ import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ID_RE, isAssetLabel, isValidSourcePath, MAX_FOLDER_DEPTH, type ContentCatalogV4 } from '@thirdlight/project-model';
-import type { CommandError, PreparedAssetImportItem } from '@thirdlight/commands';
+import type { CommandError, PreparedAssetImportItem, PreparedAssetUpdate, PreparedAssetUpdateItem } from '@thirdlight/commands';
 
 import { DEFAULT_ASSET_FOLDER, PROJECT_OWN_ENTRIES, SIDECAR_SUFFIX, assetRoot, checkAssetFolder, fileOfRecord, fileStem, gameFileExists, parseSidecar, readGameFile, sidecarPath, takenPaths, writeGameFile, type RecordLike } from './asset-files';
 import { resolveProjectFile, type ContentConfig, type ContentContext } from './content-store';
@@ -193,46 +193,65 @@ export function freeAssetId(stem: string, taken: ReadonlySet<string>): string {
 
 /** Choose each file's id against the catalog as it is now (the command's state). */
 export function mintImportItems(content: ContentCatalogV4 | null, files: readonly PreparedImportFile[]): PreparedAssetImportItem[] {
+  return mint(content, files).items;
+}
+
+/** One asset's file imported again, as the host prepared it (`texturePaths`: as a `PreparedImportFile`'s). */
+export interface PreparedUpdateFile {
+  assetId: string;
+  item: Omit<PreparedAssetUpdateItem, 'assetId'>;
+  texturePaths?: Record<string, string>;
+}
+
+/** What the host prepared of assets' changed and moved files; `added`: the new textures of changed models. */
+export interface PreparedUpdateFiles {
+  added: readonly PreparedImportFile[];
+  changed: readonly PreparedUpdateFile[];
+  moved: readonly { assetId: string; sourcePath: string }[];
+}
+
+/** An update's prepared facts with the ids chosen now, as `mintImportItems` chooses a folder's. */
+export function mintUpdateItems(content: ContentCatalogV4 | null, files: PreparedUpdateFiles): PreparedAssetUpdate {
+  const { items: added, texturesOf } = mint(content, files.added);
+  return { added, moved: [...files.moved], items: files.changed.map((f) => ({ ...f.item, assetId: f.assetId, ...texturesOf(f.texturePaths) })) };
+}
+
+function mint(content: ContentCatalogV4 | null, all: readonly PreparedImportFile[]): { items: PreparedAssetImportItem[]; texturesOf: (paths: Record<string, string> | undefined) => { textures?: Record<string, string> } } {
   const taken = new Set((content?.assets ?? []).map((a) => a.assetId));
   const known = takenPaths(content);
-  const out: PreparedAssetImportItem[] = [];
-  for (const f of files) {
-    // Imported meanwhile (another client, a second request): not again.
-    if (known.has(f.path.toLowerCase())) continue;
+  // Imported meanwhile (another client, a second request): not again.
+  const files = all.filter((f) => !known.has(f.path.toLowerCase()));
+  const ids = files.map((f) => {
     const hint = f.idHint !== null && ID_RE.test(f.idHint) && !taken.has(f.idHint) ? f.idHint : null;
     const assetId = hint ?? freeAssetId(idStemOf(f.item.displayName ?? assetNameOfFile(f.path)), taken);
     taken.add(assetId);
+    return assetId;
+  });
+  // A model's extracted images name their textures by file: the ids chosen above, or the assets those files already are.
+  let idOfPath: Map<string, string> | null = null;
+  const texturesOf = (paths: Record<string, string> | undefined): { textures?: Record<string, string> } => {
+    if (paths === undefined) return {};
+    if (idOfPath === null) {
+      idOfPath = new Map();
+      for (const r of (content?.assets ?? []) as unknown as RecordLike[]) {
+        const file = fileOfRecord(r);
+        if (file !== null) idOfPath.set(file.toLowerCase(), r.assetId);
+      }
+      for (const [i, f] of files.entries()) idOfPath.set(f.path.toLowerCase(), ids[i]!);
+    }
+    const textures: Record<string, string> = {};
+    for (const [image, path] of Object.entries(paths)) {
+      const id = idOfPath.get(path.toLowerCase());
+      if (id !== undefined) textures[image] = id;
+    }
+    return Object.keys(textures).length > 0 ? { textures } : {};
+  };
+  const items = files.map((f, i) => {
     // A sidecar's label that is not one (edited by hand) is left out rather than refusing the import.
     const labels = f.labels.filter(isAssetLabel);
-    out.push({ ...f.item, assetId, ...(labels.length > 0 ? { labels } : {}) });
-  }
-  // A model's extracted images name their textures by file: the ids chosen above, or the assets those files already are.
-  if (files.some((f) => f.texturePaths !== undefined)) {
-    const idOfPath = new Map<string, string>();
-    for (const r of (content?.assets ?? []) as unknown as RecordLike[]) {
-      const file = fileOfRecord(r);
-      if (file !== null) idOfPath.set(file.toLowerCase(), r.assetId);
-    }
-    let i = 0;
-    for (const f of files) {
-      if (known.has(f.path.toLowerCase())) continue;
-      idOfPath.set(f.path.toLowerCase(), out[i]!.assetId);
-      i += 1;
-    }
-    i = 0;
-    for (const f of files) {
-      if (known.has(f.path.toLowerCase())) continue;
-      const item = out[i++]!;
-      if (f.texturePaths === undefined) continue;
-      const textures: Record<string, string> = {};
-      for (const [image, path] of Object.entries(f.texturePaths)) {
-        const id = idOfPath.get(path.toLowerCase());
-        if (id !== undefined) textures[image] = id;
-      }
-      if (Object.keys(textures).length > 0) item.textures = textures;
-    }
-  }
-  return out;
+    return { ...f.item, assetId: ids[i]!, ...(labels.length > 0 ? { labels } : {}), ...texturesOf(f.texturePaths) };
+  });
+  return { items, texturesOf };
 }
 
 /**

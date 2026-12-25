@@ -14,7 +14,7 @@
  *   `acceptExternalState`, `discardExternalState`).
  */
 
-import type { FolderImportScan, PreparedImportFile } from './folder-import';
+import type { FolderImportScan, PreparedImportFile, PreparedUpdateFiles } from './folder-import';
 import type {
   CommandError,
   HistoryDepths,
@@ -46,9 +46,11 @@ import type {
   StageRequest,
   StageResult,
 } from './content-store';
-import type { AssetFilesResult } from './service-content';
+import type { AssetFilesResult } from './asset-walk';
 import type { BlobFile, LocateBlobResult, OpenBlobResult } from './blob-files';
 import type { ImportHeader, ImportKey } from './asset-files';
+import type { ImportPlace } from './import-files';
+import type { HashedFile } from './file-stamps';
 import type {
   PrepareBehaviorSourceRequest,
   PrepareBehaviorSourceResult,
@@ -341,6 +343,18 @@ export interface WorkspaceService {
    * mutation at a time, FIFO arrival order).
    */
   runCommand(request: unknown): MutationResult;
+  /**
+   * The answer a request has without running it (a retry's recorded result, a
+   * paused project, a stale revision, bad arguments), or null: it is to be
+   * run. Asked before the host starts minutes of work for a request.
+   */
+  answerNow(request: unknown): MutationResult | null;
+  /**
+   * `runCommand` for a request `answerNow` let through before the host worked
+   * for it: it runs at the revision the project has now, so an edit made
+   * meanwhile does not refuse it. The request is recorded as sent.
+   */
+  runPreparedCommand(request: unknown): MutationResult;
 
   /** Make the last `count` history entries one undo/redo step (see service.ts). */
   groupHistory(projectId: string, count: number): boolean;
@@ -459,7 +473,7 @@ export interface WorkspaceService {
    */
   assetFiles(projectId: string): AssetFilesResult;
   /** `assetFiles`, giving the event loop back between slices of the walk (the file check's). */
-  assetFilesYielding(projectId: string, options?: { changedOnly?: boolean; assetIds?: readonly string[] }): Promise<AssetFilesResult>;
+  assetFilesYielding(projectId: string, options?: { changedOnly?: boolean; assetIds?: readonly string[]; read?: (reals: readonly string[]) => Promise<void> }): Promise<AssetFilesResult>;
   /** The assets whose file is not in the game folder, with what uses each (sorted by path; one stat per file). */
   missingAssetFiles(projectId: string): { ok: true; files: import('@thirdlight/project-model').MissingAssetFile[] } | { ok: false; error: CommandError };
   /** Where these assets' files are now, found by their sidecars (a move made outside the editor). */
@@ -476,6 +490,12 @@ export interface WorkspaceService {
   /** The cached inspection of a file's bytes, or null. */
   readImportHeader(projectId: string, sourceDigest: string, kind: string, toolchain: string): ImportHeader | null;
   writeImportHeader(projectId: string, header: ImportHeader, toolchain: string): void;
+  /** Where the project's files are, for the import work a thread does without the session (null: it cannot be opened). */
+  importPlace(projectId: string): ImportPlace | null;
+  /** Keep what threads read or wrote: the command that follows, and the file checks after it, do not read these files again. */
+  rememberHashedFiles(projectId: string, files: readonly HashedFile[]): void;
+  /** What a game-folder file holds now (null: no file there, or one that cannot be read). */
+  gameFileDigest(projectId: string, path: string): string | null;
   /** The project's import cache folder (null when the project cannot be opened). */
   importCacheDir(projectId: string): string | null;
   /** The project's folder (its voxel worlds' region files live there; null when the project cannot be opened). */
@@ -486,6 +506,8 @@ export interface WorkspaceService {
   scanAssetFolder(projectId: string, folder: string): { ok: true; scan: FolderImportScan } | { ok: false; error: CommandError };
   /** Keep a folder's inspected files for the next `importAssets` of that folder (the command reads only these). */
   prepareAssetImport(projectId: string, folder: string, files: readonly PreparedImportFile[]): { ok: true } | { ok: false; error: CommandError };
+  /** Keep assets' prepared changed and moved files for the next `updateAssets` (the command reads only these). */
+  prepareAssetUpdate(projectId: string, files: PreparedUpdateFiles): { ok: true } | { ok: false; error: CommandError };
   /** Write one uploaded file into a folder of the game folder (never over another file). */
   writeUploadedFile(projectId: string, path: string, bytes: Uint8Array): { ok: true; written: boolean } | { ok: false; error: CommandError };
   /**

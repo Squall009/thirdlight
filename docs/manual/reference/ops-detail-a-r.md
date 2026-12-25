@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to rewriteSplines)
+# Command op arguments (acknowledgeBehaviorTrust to revokeBehaviorTrust)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -391,6 +391,21 @@ Arguments (`args`):
 
 ```ts
 { prefabId: string }
+```
+
+<a id="op-deleteResources"></a>
+## deleteResources
+
+Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
+
+Arguments (`args`):
+
+```ts
+/** `deleteResources` args: the items, and the folders with everything the project holds in them. */
+interface DeleteResourcesArgs {
+  items?: MoveItemRef[];
+  folders?: string[];
+}
 ```
 
 <a id="op-deleteScene"></a>
@@ -964,15 +979,4 @@ Arguments (`args`):
 
 ```ts
 { sourceDigest: string }
-```
-
-<a id="op-rewriteSplines"></a>
-## rewriteSplines
-
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. Every spline of the scenes that writes into the world written again by today's spline writer, as a changed spline is (one stroke, one undo step on the project's line; hand edits kept by the fit rule). Refused with `no_change` when every spline already holds what the writer writes, or none writes into the world. The project's Problems name the splines it would change when the project opens (`splines_need_rewriting`).
-
-Arguments (`args`):
-
-```ts
-{ world: string }
 ```

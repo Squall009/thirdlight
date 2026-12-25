@@ -7,9 +7,11 @@
 import type { AssetKind, AssetRecord, AssetVersion, BehaviorComponent, BehaviorRecord, ContentCatalog, EntityV3, TagDefinition, SceneIndexEntry, ImportRecipe, ImportRecipeV3, PrefabDefinition, SettingsMap, TransformComponent, TrustEntry, EnvironmentConfig, SceneEnvironment, PlaneLock, LightingBake, AnimatorController, InputConfig, MaterialDef, EffectDef, GraphDocument, GraphOp, UiDocument, UiTheme, GameMode, TimelineAsset, StoredVertexColors } from '@thirdlight/project-model';
 import type { EntityHeader, EntityHeaderField } from './entity-types';
 import type { ImportAssetsChange, ImportAssetsInverse } from './import-assets';
+import type { UpdateAssetsChange, UpdateAssetsInverse } from './update-assets';
 import type { ImportResourcesChange, ImportResourcesInverse } from './import-resources';
 import type { SetLoadingChange, SetLoadingInverse } from './loadable-ops';
 import type { MoveResourcesChange, MoveResourcesInverse } from './move-ops';
+import type { DeleteResourcesChange, DeleteResourcesInverse } from './delete-resources';
 import type { SetCollisionLayersChange, SetCollisionLayersInverse, SetLightLayersChange, SetLightLayersInverse } from './layer-types';
 import type { SetNetEndpointsChange, SetNetEndpointsInverse } from './net-endpoint-ops';
 import type { ModelAnimationComponentValue } from './types';
@@ -847,9 +849,11 @@ export type ChangeData =
   | SetUiChange
   | SetTimelineChange
   | ImportAssetsChange
+  | UpdateAssetsChange
   | SetLoadingChange
   | ImportResourcesChange
-  | MoveResourcesChange;
+  | MoveResourcesChange
+  | DeleteResourcesChange;
 
 /** The change types a forward (non-undo/redo) command can produce. */
 export type ForwardChange =
@@ -908,9 +912,11 @@ export type ForwardChange =
   | SetUiChange
   | SetTimelineChange
   | ImportAssetsChange
+  | UpdateAssetsChange
   | SetLoadingChange
   | ImportResourcesChange
-  | MoveResourcesChange;
+  | MoveResourcesChange
+  | DeleteResourcesChange;
 
 // ---- inverse specs --------------------------------------------------------
 
@@ -1157,7 +1163,9 @@ export type InverseSpec =
   | RestorePrefabInverse
   | UpdatePrefabInverse
   | ImportAssetsInverse
+  | UpdateAssetsInverse
   | SetLoadingInverse
   | ImportResourcesInverse
   | MoveResourcesInverse
+  | DeleteResourcesInverse
 ;

@@ -21,7 +21,7 @@ import { SeamOverlapIndex, seamPairsOf, type SeamOverlapPlace, type WorkspaceSer
 export const VOXEL_SEAM_OVERLAP_CODE = 'voxel_seam_overlap';
 
 /** The change types that can change which kits fill a seam slot. */
-const RELEVANT = new Set(['setVoxelKit', 'deleteVoxelKit', 'setMaterial', 'setMaterials', 'deleteMaterial']);
+const RELEVANT = new Set(['setVoxelKit', 'deleteVoxelKit', 'setMaterial', 'setMaterials', 'deleteMaterial', 'deleteResources']);
 
 /** How long after a change the check runs (one check for a burst of strokes). */
 const SETTLE_MS = 250;

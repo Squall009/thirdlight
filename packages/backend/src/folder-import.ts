@@ -3,15 +3,16 @@
  * new supported file of its folder is inspected where it is (converted first
  * when it is an FBX, or a PNG/JPEG the request encodes to KTX2), and the
  * facts are handed to the workspace, which gives each file its id at the
- * command. The command itself is the only write of project state; the files
- * stay where the user put them.
+ * command. The files are worked on side by side (`asset-import.ts`,
+ * `model-extraction.ts`); the outcome does not depend on which is done first.
+ * The command itself is the only write of project state; the files stay where
+ * the user put them.
  *
- * After the command, a file already imported is imported again when it
- * changed (its digest against its version's, as the file check does) and
- * skipped when not.
- * What the import skipped, what no importer takes
- * and what an importer refused is reported next to the command's result,
- * never a reason to refuse the rest.
+ * After the command, the files already imported that changed (their digests
+ * against their versions', as the file check does) are imported again, all in
+ * a command of their own, and the others are skipped. What the import skipped,
+ * what no importer takes and what an importer refused is reported next to the
+ * command's result, never a reason to refuse the rest.
  *
  * With `partFor` (a rig), every new model is a part of that rig from its
  * first version, so its skinned meshes get their generated levels at this
@@ -20,14 +21,15 @@
  * file already imported keeps its record's `partFor`; one whose record names
  * another rig is rejected and left as it is.
  */
-import { readFileSync } from 'node:fs';
-
 import { MESH_LOD_RATIOS_DEFAULT } from '@thirdlight/project-model/limits';
-import { assetNameOfFile, partBonesRefusal, readGlbImportSettings, recordFieldsOf, type GlbImportSettings, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
+import { assetNameOfFile, partBonesRefusal, recordFieldsOf, type FolderImportFile, type PreparedImportFile, type WorkspaceService } from '@thirdlight/workspace';
 
 import type { AssetFileCheck } from './asset-files';
-import { graphBindings, type GraphBinding } from './glb-graph-materials';
-import { EXTRACT_TEXTURES_ON_NEW_IMPORT, type TextureExtraction, type TextureExtractionReport } from './model-textures';
+import { factsArgs, type AssetImport } from './asset-import';
+import type { FileProgress } from './file-progress';
+import type { ModelAsks } from './glb-graph-materials';
+import type { ModelExtraction, TextureExtractionReport } from './model-extraction';
+import { EXTRACT_TEXTURES_ON_NEW_IMPORT } from './model-textures';
 import type { Ktx2Mode } from './texture-encode';
 
 /** What a folder import did besides the assets it added. */
@@ -37,7 +39,7 @@ export interface FolderImportReport {
   prepared: number;
   /** Files the catalog already imports, unchanged (not imported again). */
   skipped: { path: string; assetId: string }[];
-  /** Files the catalog already imports that changed: imported again (their assets' new versions), each its own undo step. */
+  /** Files the catalog already imports that changed: imported again (their assets' new versions), all in one undo step of their own. */
   reimported?: { path: string; assetId: string; version: number }[];
   /** Files no importer takes. */
   unsupported: { path: string; reason: string }[];
@@ -51,9 +53,13 @@ export interface FolderImportReport {
 
 export interface FolderImportDeps {
   service: WorkspaceService;
-  assetFiles: AssetFileCheck;
+  imports: AssetImport;
+  /** Files already imported that changed are imported again by the file check. */
+  assetFiles: Pick<AssetFileCheck, 'reimportChanged'>;
   /** New models' images become texture assets ("extract textures": the request's `extractTextures`, else the default for new imports). */
-  textures?: TextureExtraction;
+  extraction?: ModelExtraction;
+  /** Told how far the import is. */
+  progress?: FileProgress;
   now: () => number;
 }
 
@@ -63,23 +69,45 @@ type KnownRecord = { assetId: string; partFor?: string; currentVersion: number; 
 /** Why a known file is left alone: the command names another rig than its record's. */
 const PART_FOR_DIFFERS = 'part_for_differs';
 
-function utcSecond(ms: number): string {
-  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+/** What every file of a folder import is imported with. */
+interface ImportSettings {
+  readonly ktx2: Ktx2Mode | undefined;
+  readonly extract: boolean;
+  readonly lods: readonly number[] | null;
+}
+
+/** What a new model's file asks for. */
+export type FileAsks = ModelAsks & { path: string };
+
+type Imported = Awaited<ReturnType<AssetImport['importFile']>>;
+
+/** How many files are checked against the disk before the backend answers others. */
+const CHECKED_PER_SLICE = 256;
+
+/** A part file's import, refused when the rig cannot wear it. */
+function wearable(f: FolderImportFile, r: Imported, rig: KnownRecord): Imported {
+  if (!r.ok) return r;
+  const skin = r.args['skin'] as unknown[] | undefined;
+  type Bones = Parameters<typeof partBonesRefusal>[0];
+  const refused = partBonesRefusal({ assetId: f.path, currentVersion: 1, versions: [{ version: 1, ...(skin !== undefined ? { skin } : {}) }] } as unknown as Bones, rig as unknown as Bones);
+  return refused === null ? r : { ok: false, code: refused.code, message: refused.message ?? refused.code };
 }
 
 export function createFolderImport(deps: FolderImportDeps) {
   const { service } = deps;
 
-  /** Inspect a folder's new files and hand them to the workspace for the coming `importAssets`. */
-  async function prepare(projectId: string, args: unknown): Promise<{ ok: true; report: FolderImportReport; settings?: GlbImportSettings[]; graphs?: { path: string; bindings: GraphBinding[] }[] } | { ok: false; code: string; message: string; path?: string }> {
+  /** Inspect a folder's new files and hand them to the workspace for the coming `importAssets`; `asks`: what the new models' files ask for besides their record's fields. */
+  async function prepare(projectId: string, args: unknown): Promise<{ ok: true; report: FolderImportReport; asks?: FileAsks[] } | { ok: false; code: string; message: string; path?: string }> {
     const a = typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     const folder = a['folder'];
     // Malformed args are the command's to refuse (field errors with their paths).
     if (typeof folder !== 'string') return { ok: true, report: { folder: '', prepared: 0, skipped: [], unsupported: [], rejected: [] } };
-    const ktx2 = a['ktx2'] === 'color' || a['ktx2'] === 'normal' || a['ktx2'] === 'data' ? (a['ktx2'] as Ktx2Mode) : undefined;
-    const extract = typeof a['extractTextures'] === 'boolean' ? a['extractTextures'] : EXTRACT_TEXTURES_ON_NEW_IMPORT;
-    // Generated levels only when asked: a new model is drawn as authored by default.
-    const lods = a['generateLods'] === true ? MESH_LOD_RATIOS_DEFAULT : null;
+    const settings: ImportSettings = {
+      ktx2: a['ktx2'] === 'color' || a['ktx2'] === 'normal' || a['ktx2'] === 'data' ? a['ktx2'] : undefined,
+      extract: typeof a['extractTextures'] === 'boolean' ? a['extractTextures'] : EXTRACT_TEXTURES_ON_NEW_IMPORT,
+      // Generated levels only when asked: a new model is drawn as authored by default.
+      lods: a['generateLods'] === true ? MESH_LOD_RATIOS_DEFAULT : null,
+    };
     const partFor = typeof a['partFor'] === 'string' ? a['partFor'] : undefined;
     const rig = partFor !== undefined ? catalogRecords(projectId).find((r) => r.assetId === partFor) : undefined;
     // A rig the catalog lacks is the command's refusal; nothing is inspected or converted for it.
@@ -88,63 +116,109 @@ export function createFolderImport(deps: FolderImportDeps) {
     if (!scanned.ok) return { ok: false, code: scanned.error.code, message: scanned.error.message ?? scanned.error.code, path: '/args/folder' };
     const scan = scanned.scan;
     const report: FolderImportReport = { folder, prepared: 0, skipped: scan.known, unsupported: scan.unsupported, rejected: [] };
-    const files: PreparedImportFile[] = [];
-    const importedAt = utcSecond(deps.now());
-    // Texture files a model's extraction already prepared are not prepared again as the folder's own.
-    const preparedPaths = new Set<string>();
-    for (const f of scan.files) {
-      if (preparedPaths.has(f.path.toLowerCase())) continue;
-      let inspected: Awaited<ReturnType<typeof deps.assetFiles.importFile>> | null = null;
-      if (rig !== undefined && f.kind === 'model') {
-        inspected = await deps.assetFiles.importFile(projectId, f.path, f.kind, {});
-        if ('code' in inspected) {
-          report.rejected.push({ path: f.path, code: inspected.code, message: inspected.message });
-          continue;
-        }
-        const skin = inspected.args['skin'] as unknown[] | undefined;
-        const refused = partBonesRefusal({ assetId: f.path, currentVersion: 1, versions: [{ version: 1, ...(skin !== undefined ? { skin } : {}) }] } as unknown as Parameters<typeof partBonesRefusal>[0], rig as unknown as Parameters<typeof partBonesRefusal>[1]);
-        if (refused !== null) {
-          report.rejected.push({ path: f.path, code: refused.code, message: refused.message ?? refused.code });
-          continue;
-        }
-      }
-      if ((extract || lods !== null) && f.kind === 'model' && /\.glb$/i.test(f.path) && deps.textures !== undefined) {
-        const done = await extractModel(projectId, f, deps.textures, { extract, lods, skinned: rig !== undefined }, importedAt, files, preparedPaths, report);
-        if (done) continue;
-      }
-      const r = inspected ?? await deps.assetFiles.importFile(projectId, f.path, f.kind, ktx2 !== undefined ? { ktx2 } : {});
-      if ('code' in r) {
-        report.rejected.push({ path: f.path, code: r.code, message: r.message });
-        continue;
-      }
-      files.push({
-        path: f.path,
-        idHint: f.sidecar?.id ?? null,
-        labels: f.sidecar?.labels ?? [],
-        item: { kind: r.kind, displayName: assetNameOfFile(f.path), importedAt, ...(r.args as Omit<PreparedImportFile['item'], 'kind' | 'displayName' | 'importedAt'>) },
-      });
-    }
-    const settings: GlbImportSettings[] = [];
-    const graphs: { path: string; bindings: GraphBinding[] }[] = [];
-    for (const f of files) {
-      const glb = f.item.kind === 'model' ? fileBytes(projectId, f.path) : null;
-      const own = glb === null ? null : readGlbImportSettings(glb);
-      if (own === null) continue;
-      const bindings = graphBindings(glb!, own);
-      if (bindings.length > 0) graphs.push({ path: f.path, bindings });
-      settings.push(own);
-      f.item = { ...f.item, ...recordFieldsOf(own) };
-      if (own.ignored.length > 0) (report.settingsIgnored ??= []).push({ path: f.path, settings: own.ignored });
-    }
+    const job = deps.progress?.(projectId, scan.files.length);
+    const imported = await importFiles(projectId, scan.files, settings, rig, report, () => job?.done()).finally(() => job?.end());
+    const files = await unchanged(projectId, imported, report);
+    const asks = await takeSettings(projectId, files, report);
     const kept = service.prepareAssetImport(projectId, folder, files);
     if (!kept.ok) return { ok: false, code: kept.error.code, message: kept.error.message ?? kept.error.code };
     report.prepared = files.length;
-    return { ok: true, report, settings, graphs };
+    return { ok: true, report, asks };
   }
 
   /**
-   * After the `importAssets` command (its own revision, as sent): the folder's files already imported, each changed
-   * one imported again by the file check's re-import (its own command and undo step), the rest left in `skipped`.
+   * Every file of a scan imported where it is, side by side; what comes back
+   * is in the scan's order, each model's new textures just before it. What an
+   * importer refuses goes into the report. `onDone` is called for each file.
+   */
+  async function importFiles(projectId: string, scan: readonly FolderImportFile[], settings: ImportSettings, rig: KnownRecord | undefined, report: FolderImportReport, onDone: () => void): Promise<PreparedImportFile[]> {
+    const { imports } = deps;
+    const importedAt = new Date(deps.now()).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const prepared = (f: FolderImportFile, item: Record<string, unknown>, texturePaths?: Record<string, string>): PreparedImportFile => ({
+      path: f.path,
+      idHint: f.sidecar?.id ?? null,
+      labels: f.sidecar?.labels ?? [],
+      item: { kind: f.kind, displayName: assetNameOfFile(f.path), importedAt, ...item } as PreparedImportFile['item'],
+      ...(texturePaths !== undefined ? { texturePaths } : {}),
+    });
+    // A part's bones are checked before anything is converted for it.
+    const inspected = new Map<string, Imported>();
+    if (rig !== undefined) {
+      const parts = scan.filter((f) => f.kind === 'model');
+      const checked = await Promise.all(parts.map(async (f) => wearable(f, await imports.importFile(projectId, f.path, f.kind, { byteLength: f.byteLength }), rig)));
+      parts.forEach((f, i) => inspected.set(f.path, checked[i]!));
+    }
+    const converts = deps.extraction !== undefined && (settings.extract || settings.lods !== null);
+    const models = converts ? scan.filter((f) => f.kind === 'model' && /\.glb$/i.test(f.path) && inspected.get(f.path)?.ok !== false) : [];
+    const batch = await deps.extraction?.begin(
+      projectId,
+      models.map((f) => ({ source: { path: f.path }, byteLength: f.byteLength, folder: f.path.slice(0, Math.max(0, f.path.lastIndexOf('/'))), stem: f.path.slice(f.path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, ''), extract: settings.extract, lods: settings.lods, skinned: rig !== undefined })),
+    );
+    const importOne = (f: FolderImportFile): Promise<Imported> => {
+      const had = inspected.get(f.path);
+      return (had !== undefined ? Promise.resolve(had) : imports.importFile(projectId, f.path, f.kind, { byteLength: f.byteLength, ...(settings.ktx2 !== undefined ? { ktx2: settings.ktx2 } : {}) })).finally(onDone);
+    };
+    // A texture file a model's extraction makes a texture of is that one, not the folder's own again.
+    const own = new Map<string, Promise<Imported>>();
+    const asked = new Set(models.map((f) => f.path));
+    for (const f of scan) if (!asked.has(f.path) && batch?.claimed.has(f.path.toLowerCase()) !== true) own.set(f.path, importOne(f));
+    const plans = new Map((await batch?.finish(onDone) ?? []).map((r, i) => [models[i]!.path, r] as const));
+    const listed = new Set([...plans.values()].flatMap((r) => (r.ok ? r.plan.files.map((t) => t.path.toLowerCase()) : [])));
+    // What no conversion took after all is imported as it is.
+    for (const f of scan) {
+      const plan = plans.get(f.path);
+      if (!own.has(f.path) && !listed.has(f.path.toLowerCase()) && !(plan?.ok === true && plan.plan.model !== null)) own.set(f.path, importOne(f));
+    }
+
+    const files: PreparedImportFile[] = [];
+    for (const f of scan) {
+      const plan = plans.get(f.path);
+      if (plan?.ok === true && plan.plan.model !== null) {
+        const p = plan.plan;
+        files.push(...p.files, prepared(f, { ...factsArgs(p.model!), convertedFrom: p.model!.convertedFrom, ...(settings.extract ? { extractTextures: true } : {}) }, p.imagePaths));
+        (report.extracted ??= []).push({ path: f.path, images: p.report.images, ...(p.report.lods !== undefined ? { lods: p.report.lods } : {}) });
+        continue;
+      }
+      const r = await own.get(f.path);
+      if (r === undefined) continue;
+      if (r.ok) files.push(prepared(f, r.args));
+      else report.rejected.push({ path: f.path, code: r.code, message: r.message });
+    }
+    return files;
+  }
+
+  /**
+   * The files that still hold what was read of them. One saved during a long
+   * import is reported and left for the next one: the command would refuse
+   * them all for it.
+   */
+  async function unchanged(projectId: string, files: readonly PreparedImportFile[], report: FolderImportReport): Promise<PreparedImportFile[]> {
+    const out: PreparedImportFile[] = [];
+    for (const [i, f] of files.entries()) {
+      if (i % CHECKED_PER_SLICE === CHECKED_PER_SLICE - 1) await new Promise((done) => setImmediate(done));
+      const item = f.item as { sourceDigest: string; convertedFrom?: { sourceDigest: string } };
+      if (service.gameFileDigest(projectId, f.path) === (item.convertedFrom?.sourceDigest ?? item.sourceDigest)) out.push(f);
+      else report.rejected.push({ path: f.path, code: 'asset_source_changed', message: `${f.path} changed while the folder was imported; import the folder again` });
+    }
+    return out;
+  }
+
+  /** Give new models the import settings their own files bring (`GlbImportSettings`). */
+  async function takeSettings(projectId: string, files: readonly PreparedImportFile[], report: FolderImportReport): Promise<FileAsks[]> {
+    const models = files.filter((f) => f.item.kind === 'model' && /\.glb$/i.test(f.path));
+    const read = await Promise.all(models.map((f) => deps.imports.modelAsks(projectId, { path: f.path })));
+    return models.flatMap((f, i): FileAsks[] => {
+      const asks = read[i]!;
+      if (asks === null) return [];
+      f.item = { ...f.item, ...recordFieldsOf(asks.settings) };
+      if (asks.settings.ignored.length > 0) (report.settingsIgnored ??= []).push({ path: f.path, settings: [...asks.settings.ignored] });
+      return [{ path: f.path, ...asks }];
+    });
+  }
+
+  /**
+   * After the `importAssets` command: the folder's files already imported, the changed ones imported again by the
+   * file check's re-import (one command and undo step of their own), the rest left in `skipped`.
    */
   async function reimportKnown(projectId: string, report: FolderImportReport, args: unknown): Promise<void> {
     if (report.skipped.length === 0) return;
@@ -175,56 +249,6 @@ export function createFolderImport(deps: FolderImportDeps) {
       done.add(f.assetId);
     }
     report.skipped = known.filter((k) => !done.has(k.assetId));
-  }
-
-  /**
-   * A new model file converted: its images extracted (its texture files,
-   * written into `<model>_textures/` inside the folder, and the model itself
-   * go into the same `importAssets`; the model names its textures by file,
-   * and the command gives them their ids) and/or its levels generated. False:
-   * nothing was converted (the file is imported as it is).
-   */
-  async function extractModel(
-    projectId: string,
-    f: { path: string; sidecar: { id: string; labels: string[] } | null },
-    textures: TextureExtraction,
-    settings: { extract: boolean; lods: readonly number[] | null; skinned: boolean },
-    importedAt: string,
-    files: PreparedImportFile[],
-    preparedPaths: Set<string>,
-    report: FolderImportReport,
-  ): Promise<boolean> {
-    const src = service.conversionSource(projectId, f.path);
-    if (!src.ok) return false;
-    const glb = textures.readModelFile(projectId, f.path, src.digest);
-    if (glb === null) return false;
-    const slash = f.path.lastIndexOf('/');
-    const planned = await textures.plan(projectId, { glb, original: { sourceDigest: src.digest, sourceByteLength: src.byteLength, sourcePath: f.path }, folder: f.path.slice(0, Math.max(0, slash)), stem: f.path.slice(slash + 1).replace(/\.[^.]+$/, ''), ...settings });
-    if (!planned.ok || planned.plan.model === null) return false;
-    const p = planned.plan;
-    for (const t of p.files) {
-      // A texture file this or another model of the import already prepared is that one.
-      if (preparedPaths.has(t.path.toLowerCase())) continue;
-      preparedPaths.add(t.path.toLowerCase());
-      files.push(t);
-    }
-    const m = p.model!;
-    files.push({
-      path: f.path,
-      idHint: f.sidecar?.id ?? null,
-      labels: f.sidecar?.labels ?? [],
-      item: { kind: 'model', displayName: assetNameOfFile(f.path), importedAt, convertedFrom: m.convertedFrom, sourceDigest: m.sourceDigest, sourceByteLength: m.sourceByteLength, importRecipe: m.importRecipe, metrics: m.metrics, ...(m.skin !== undefined ? { skin: m.skin } : {}), ...(settings.extract ? { extractTextures: true } : {}) } as PreparedImportFile['item'],
-      texturePaths: p.imagePaths,
-    });
-    (report.extracted ??= []).push({ path: f.path, images: p.report.images, ...(p.report.lods !== undefined ? { lods: p.report.lods } : {}) });
-    return true;
-  }
-
-  /** The bytes of a GLB in the game folder (null: another format, or not there). */
-  function fileBytes(projectId: string, path: string): Uint8Array | null {
-    if (!/\.glb$/i.test(path)) return null;
-    const src = service.conversionSource(projectId, path);
-    return src.ok ? new Uint8Array(readFileSync(src.real)) : null;
   }
 
   /** The catalog's asset records as the folder import reads them (none when the project cannot be read). */
