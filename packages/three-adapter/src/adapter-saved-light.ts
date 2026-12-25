@@ -34,6 +34,7 @@ import { PROBES_URL_PARAM } from './probe-lighting';
 import { pageSearch } from './renderer-factory';
 import { SavedBakes, type ReadBake, type SceneBakes } from './saved-bakes';
 import { SavedBricks } from './saved-bricks';
+import { createSavedLightReader, type SavedLightReader } from './saved-light-worker';
 import { SavedPages } from './saved-pages';
 import type { SurfaceCacheHost } from './surface-cache-host';
 import type { SavedSurfaceTile } from './surface-cache';
@@ -47,6 +48,7 @@ import type { SeedPart, SurfaceSeed } from './surface-seed';
 import type { PackedTable } from './block-table';
 import { SurfaceLookup } from './surface-cache-lookup';
 import { SURFACE_READ_LIVE_KEY, SurfaceCacheTextures } from './surface-cache-read';
+import type { MeshWorkerFactory } from './worker-port';
 import type { WornTextures } from './worn-textures';
 
 /** Shortest time (ms) between two packings of the materials' lookup while residency keeps changing (saved and live light alike). */
@@ -94,17 +96,23 @@ function partOf(saved: SavedSurfaceLight): SeedPart {
   return part;
 }
 
-/** The followed scenes' saved light as what the live light starts from. */
+/** Each bake's probe tiles by key: likewise. */
+const grids = new WeakMap<SavedSurfaceLight, ReadonlyMap<string, SavedProbeTile>>();
+
+function gridsOf(saved: SavedSurfaceLight): ReadonlyMap<string, SavedProbeTile> {
+  let by = grids.get(saved);
+  if (by === undefined) grids.set(saved, (by = new Map(saved.probes.map((p) => [p.key, p]))));
+  return by;
+}
+
+/** The followed scenes' saved light as what the live light starts from (of two probe tiles of one key the later scene's). */
 function seedOf(ready: readonly ReadBake[]): SurfaceSeed {
-  const grids = new Map<string, SavedProbeTile>();
   let lights: CacheLight[] | null = [];
-  for (const [, s] of ready) {
-    for (const p of s.probes) grids.set(p.key, p);
-    lights = lights === null || s.lights === undefined ? null : [...lights, ...s.lights];
-  }
+  for (const [, s] of ready) lights = lights === null || s.lights === undefined ? null : [...lights, ...s.lights];
+  const later = ready.map(([, s]) => gridsOf(s)).reverse();
   const decoded = new Map<string, SavedProbeGrid>();
   const probes = (key: string): SavedProbeGrid | null => {
-    const t = grids.get(key);
+    const t = later.find((by) => by.has(key))?.get(key);
     if (t === undefined) return null;
     let g = decoded.get(key);
     if (g === undefined) decoded.set(key, (g = savedProbeGrid(t)));
@@ -169,8 +177,17 @@ class SavedReading {
   }
 }
 
+/** How the bakes' files are read. */
+export interface SavedLightFiles {
+  /** A file's bytes by its asset id (absent: this page reads none). */
+  readonly loadBytes?: ((assetId: string) => Promise<Uint8Array>) | undefined;
+  /** Starts the worker that reads them (absent, or null from it: the page does). */
+  readonly worker?: MeshWorkerFactory | undefined;
+}
+
 export class AdapterSavedLight {
   private readonly bakes: SavedBakes;
+  private readonly reader: SavedLightReader;
   /** The followed scenes' bakes that are read, in the scenes' order, and what they are as one text. */
   private ready: readonly ReadBake[] = [];
   private readyKey = '';
@@ -196,10 +213,12 @@ export class AdapterSavedLight {
     private readonly probes: ProbeLightingHost | null,
     /** Takes what materials read of the bakes once the live light took over. */
     private readonly worn: WornTextures,
-    loadBytes: ((assetId: string) => Promise<Uint8Array>) | undefined,
+    { loadBytes, worker }: SavedLightFiles,
     changed: () => void,
   ) {
-    this.bakes = new SavedBakes(loadBytes, changed);
+    const reader = createSavedLightReader(worker);
+    this.reader = reader;
+    this.bakes = new SavedBakes(loadBytes === undefined ? undefined : async (files) => reader.read(await Promise.all(files.map((f) => loadBytes(f)))), changed);
   }
 
   /** The project's bakes (sceneId → bake; an editing host replaces them). */
@@ -210,6 +229,11 @@ export class AdapterSavedLight {
   /** The realized scenes (their bakes are drawn). */
   follow(sceneIds: Iterable<string>): void {
     this.bakes.follow(sceneIds);
+  }
+
+  /** Read the bake of a scene that is being prepared. */
+  expect(sceneId: string): { readonly ready: Promise<void>; release(): void } {
+    return this.bakes.prepare(sceneId);
   }
 
   /** Whether a followed scene has saved light to draw. */
@@ -398,6 +422,7 @@ export class AdapterSavedLight {
   }
 
   dispose(): void {
+    this.reader.dispose();
     this.drop();
   }
 

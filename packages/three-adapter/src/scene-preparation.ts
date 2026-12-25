@@ -1,10 +1,10 @@
 /**
  * Scenes prepared ahead of their load (a scene read ahead, a transition's
  * target): their models parsed and instance buffers decoded, their textures
- * decoded, so the frame the scene arrives in draws it whole. Each scene's
- * preparation is held until the scene is realized (its objects then hold
- * what it held) or let go; assets a game page holds by name (its loading
- * screen's) are held the same way.
+ * decoded and their saved lighting read, so the frame the scene arrives in
+ * draws it whole. Each scene's preparation is held until the scene is
+ * realized (its objects then hold what it held) or let go; assets a game page
+ * holds by name (its loading screen's) are held the same way.
  */
 import { modelRefsOf, tiledSetsOf } from './entity-refs';
 import type { MaterialLibrary } from './material-library';
@@ -17,6 +17,8 @@ export interface ScenePreparationDeps {
   disposed(): boolean;
   realization(): ModelsRealization | null;
   materialLibrary: MaterialLibrary | null;
+  /** Read a scene's saved lighting and keep it (null: none is drawn here). */
+  light(sceneId: string): Handle | null;
 }
 
 export interface ScenePreparations {
@@ -57,14 +59,18 @@ export function createScenePreparations(d: ScenePreparationDeps): ScenePreparati
       // Instance buffers and vertex paint blobs: read before the scene arrives, so it is drawn painted from its first frame.
       const buffers = [...[...refs.instances.values()].flatMap((r) => [r.buffer, ...instancePaintDigests(r.paint)]), ...[...refs.paints.values()].flatMap((p) => modelPaintDigests(p))];
       const assets = hold(new Set([...refs.models.values(), ...[...refs.instances.values()].map((r) => r.assetId)]), buffers, textures);
+      const light = d.light(sceneId);
       const handle = {
         release: (): void => {
           assets.release();
-          if (holds.get(sceneId) === handle) holds.delete(sceneId);
+          if (holds.get(sceneId) !== handle) return;
+          // A later preparation of the scene has the same light.
+          light?.release();
+          holds.delete(sceneId);
         },
       };
       holds.set(sceneId, handle);
-      return { ready: assets.ready, release: handle.release };
+      return { ready: Promise.all([assets.ready, light?.ready]).then(() => undefined), release: handle.release };
     },
     hold(models, textures) {
       if (d.disposed()) return none;

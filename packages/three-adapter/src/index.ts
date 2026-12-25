@@ -356,7 +356,8 @@ export {
 // Decoded textures held in a resource manager by who draws with them (the editor's Scene view holds its cookies, sky and lightmaps so).
 export { textureHolds, type TextureHolds } from './texture-holds';
 // Probe grids: the tile files of the earlier bakes and their loaded tiles (Play, export, the Scene view); the saved lighting's files.
-export { atlasFromSamples, decodeProbeArtifact, encodePng16, packProbeTexels } from './probe-artifact';
+export { atlasFromSamples, decodeProbeArtifact, packProbeTexels } from './probe-artifact';
+export { encodePng16 } from './png16';
 export { decodeSavedSurface, encodeSavedSurface, savedSurfaceFiles, savedSurfaceFromFiles, SURFACE_BAKE_VERSION, type SavedProbeTile, type SavedSurfaceLight, type SavedTileRecord } from './surface-bake-file';
 export { SURFACE_TEXEL_METRES } from './surface-cache-atlas';
 export { BAKE_TIMEOUT_MS, type SurfaceBakeOptions, type SurfaceBakeOutcome } from './adapter-surface-bake';

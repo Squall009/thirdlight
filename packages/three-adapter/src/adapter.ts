@@ -89,6 +89,7 @@ import { markStatic, staticScopeOf } from './static-merge';
 import { textureHolds } from './texture-holds';
 import { ViewCuller } from './view-cull';
 import { drawEndBand } from './voxel-plants-draw';
+import { createBrowserMeshWorker } from './worker-port';
 import { isGpuCopySetGroup, type CopyBandEnd } from './copies-gpu';
 import type { SceneAdapter, SceneAdapterOptions } from './adapter-types';
 
@@ -317,7 +318,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   // Occlusion culling (occlusion.ts): the project's or quality level's setting, the renderer's path, the page's pin.
   const occlusion = new OcclusionCuller({ scene, setting: () => renderControl.occlusionCulling(), renderer: () => renderer.backend, pinned: opts.occlusion ?? null, showPyramid: opts.occlusionPyramid ?? null, lateCopies: opts.lateCopies ?? 'next', rowMerge: opts.rowMerge ?? true, view: viewCull.view, gpu: () => (renderer.backend === 'webgpu' ? renderer.current() : null), computeMs: () => gpuTiming.computeMs(), canvas: renderer.canvas, changed: () => opts.onChange?.(), keep: { scene, entityOf: (o) => surface.entityOf?.(o) ?? null, node: (id) => graph.node(id), drawOf: (m) => batcher?.drawOf(m) ?? null }, fades: (o, c) => level.seeThrough.bitsFor(o, c) !== 0, ...(opts.occlusionProblem !== undefined ? { onProblem: opts.occlusionProblem } : {}) });
   /** Scenes prepared ahead of their load (released once realized). */
-  const preparations = createScenePreparations({ disposed: () => state.disposed, realization: () => models.realization, materialLibrary });
+  const preparations = createScenePreparations({ disposed: () => state.disposed, realization: () => models.realization, materialLibrary, light: (sceneId) => surfaceLightNow?.expectScene(sceneId) ?? null });
   /** The realized scenes as last followed, and the live light that draws their saved lighting (made after the scenes). */
   let followed: string[] = [];
   let surfaceLightNow: AdapterSurfaceLight | null = null;
@@ -349,7 +350,16 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   selectLights();
   /** The static surfaces' light resident round the view, within the quality level's budget. */
   const surfaceCache = createAdapterSurfaceCache({ opts, scene, level, entities, docs: entityDocs, graph, matrix: new THREE.Matrix4() });
-  const surfaceLight = surfaceCache !== null ? new AdapterSurfaceLight(surfaceCache, scene, entityDocs, graph, probes, { bakes: opts.lighting?.bakes ?? null, loadBytes: opts.lighting?.loadBytes, changed: () => opts.onChange?.() }) : null;
+  const { meshWorkerUrl } = opts;
+  const surfaceLight =
+    surfaceCache !== null
+      ? new AdapterSurfaceLight(surfaceCache, scene, entityDocs, graph, probes, {
+          bakes: opts.lighting?.bakes ?? null,
+          loadBytes: opts.lighting?.loadBytes,
+          ...(meshWorkerUrl !== undefined ? { worker: () => createBrowserMeshWorker(meshWorkerUrl, 'thirdlight-light') } : {}),
+          changed: () => opts.onChange?.(),
+        })
+      : null;
   surfaceLightNow = surfaceLight;
   surfaceLight?.followScenes(followed);
   if (surfaceLight !== null) Object.assign(scene.userData[SURFACE_CACHE_KEY] as object, { setView: (on: boolean) => surfaceLight.setView(on), light: () => surfaceLight.diagnostics() });

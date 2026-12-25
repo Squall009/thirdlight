@@ -74,8 +74,12 @@ const OFF_LATTICE = 1e-3;
 export function onBrickLattice(min: readonly number[], max: readonly number[], spacing: number): boolean {
   for (let level = 0; level < PROBE_BRICK_LEVELS; level += 1) {
     const side = brickSide(spacing, level);
-    const near = (v: number): boolean => Math.abs(v - Math.round(v)) <= OFF_LATTICE;
-    if ([0, 1, 2].every((a) => Math.abs((max[a]! - min[a]!) / side - 1) <= OFF_LATTICE && near(min[a]! / side))) return true;
+    let on = true;
+    for (let a = 0; a < 3 && on; a += 1) {
+      const at = min[a]! / side;
+      on = Math.abs((max[a]! - min[a]!) / side - 1) <= OFF_LATTICE && Math.abs(at - Math.round(at)) <= OFF_LATTICE;
+    }
+    if (on) return true;
   }
   return false;
 }

@@ -969,8 +969,10 @@ page in the same commit.
   stays (`probeLitShare`). Scenes' saved light stays where it is while others come and go: where no light is made, each
   bake's pages have layers of their own in one texture (`SavedPages`), sent in the same slice, and materials read the
   same textures from the first bake on; where light is made, a bake that comes gives its light to its own tiles only
-  (`SurfaceSeeding.set`). What materials read before others took its place goes once nothing is drawn with it
-  (`WornTextures`), as a draw keeps its program until the next one is there. **Low draws no volume** (owner 2026-12-04): direct light and shadows only, and in its place
+  (`SurfaceSeeding.set`). The view's worker reads a bake's files (`saved-light-worker.ts`), with the rest of its scene
+  where that is prepared (`SavedBakes.prepare`), and what it hands over reaches the page a little at a time. What
+  materials read before others took its place goes once nothing is drawn with it (`WornTextures`), as a draw keeps its
+  program until the next one is there. **Low draws no volume** (owner 2026-12-04): direct light and shadows only, and in its place
   the volume read's stand-in with no cells, the flat ambient, sky and environment term at the tier's `indoorShare`
   (0.2) where the sun field covers a point (the same cover and share as the read's, below; `voxel-indoor-light.ts`,
   a light of the scene built where the volume's read is, present only while a voxel world is drawn and the volume is
