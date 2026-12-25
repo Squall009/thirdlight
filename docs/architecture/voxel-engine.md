@@ -1280,8 +1280,10 @@ not when the camera first reaches it (a world's surfaces in the view, the shadow
 pieces one held draw a program key, its far draws as made, each model an entity shows with every LOD level, ground
 cover and stored copies), and the gate compiles them alone, in groups of at most `WARM_GROUP_DRAWS`, one
 `compileAsync` a group and a frame between, the present held until the last or the one wait (`PRECOMPILE_WAIT_MS`)
-passes. A scene that joins or leaves the loaded ones while frames present is realized and let go a few objects a frame
-(`adapter-scenes.ts`, the arbiter's `sceneRealize` slice; its lights at once, the page's `ready` waits for all of it) and
+passes. A group of which nothing came for `PRECOMPILE_STALL_MS` is given up on: the next one begins, its own compile goes
+on, and whoever handed it is told when that ends, or once the one wait has passed since it began. A scene that joins or
+leaves the loaded ones while frames present is realized and let go a few objects a frame (`adapter-scenes.ts`, the
+arbiter's `sceneRealize` slice; its lights at once, the page's `ready` waits for all of it) and
 holds no present; one that takes another's place does. While the start's content still arrives (`startWaits`) no surface light is computed: what came is brought to the
 traced scene (`SurfaceLightRuntime.arrive`), and what comes next would have it lit again. Graph materials that differ only in the textures they read share one set of nodes, so one program
 (`three-adapter` `graph-share.ts`: each draw's texture put in at its bind group); so do kit looks and their cell tints, and

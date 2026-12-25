@@ -9,7 +9,10 @@
  *
  * A compile that runs too long (PRECOMPILE_WAIT_MS) or stops moving
  * (PRECOMPILE_STALL_MS: a device that never answers, a pipeline that failed)
- * is given up on: the frame draws and builds what is left itself.
+ * is given up on: the frame draws and builds what is left itself. What a
+ * compile given up on was asked for goes on being made: whoever waits for a
+ * group of it still hears when it is there, at the latest one wait after it
+ * was begun.
  *
  * Draws held for their programs (program-warmer.ts) come as groups of
  * objects: each group is its own compile of those objects alone, one a
@@ -55,6 +58,20 @@ const BACKGROUND_RUN_DRAWS = 6;
  */
 export type PrecompileReason = 'start' | 'scene' | 'group' | 'quality' | 'background' | 'shadows';
 
+/** A group whose programs are on their way, since when, and who is told once they are there. */
+interface OnItsWay {
+  readonly since: number;
+  readonly told: ((ok: boolean) => void) | undefined;
+}
+
+/** A precompile that runs, and the group it is of (undefined: the whole scene). */
+interface Run {
+  readonly startedAt: number;
+  readonly reason: PrecompileReason;
+  readonly job: Precompile;
+  readonly group: readonly THREE.Object3D[] | undefined;
+}
+
 export interface PrecompileStats {
   runs: number;
   failed: number;
@@ -82,7 +99,7 @@ export class PrecompileGate {
   /** Wanted before the next present: the first one, and after a scene attached (or a new renderer). */
   private wanted: PrecompileReason | null = 'start';
   /** The precompile running (frames are skipped until it settles, stops moving, or the wait passed). */
-  private run: { readonly startedAt: number; readonly reason: PrecompileReason; readonly job: Precompile } | null = null;
+  private run: Run | null = null;
   /** The last precompile that settled, reported with the next drawn frame. */
   private settled: { readonly startedAt: number; readonly ms: number } | null = null;
   /** Since when the first present waits for the start scenes' content. */
@@ -107,7 +124,9 @@ export class PrecompileGate {
   /** Background groups built alone: asked to be, or a run of several they were in failed. */
   private readonly alone = new WeakSet<readonly THREE.Object3D[]>();
   /** Groups built but for the pipelines the device still makes, and since when. */
-  private readonly making = new Set<{ readonly since: number; readonly told: ((ok: boolean) => void) | undefined }>();
+  private readonly making = new Set<OnItsWay>();
+  /** Groups given up on that somebody was to be told of: nothing here waits for them. */
+  private readonly late = new Set<OnItsWay>();
   /** Shadow groups still to build, one a held frame. */
   private shadows: { readonly group: readonly THREE.Object3D[]; readonly presents: boolean }[] = [];
   /** Queued next held group run before the first present without sleeping for a frame-rate cap tick. */
@@ -269,6 +288,7 @@ export class PrecompileGate {
     this.background = [];
     this.shadows = [];
     this.making.clear();
+    this.late.clear();
   }
 
   /** Monotonic generation counter bumped whenever precompile state resets or gives up. */
@@ -303,6 +323,7 @@ export class PrecompileGate {
    */
   running(now: number): boolean {
     for (const m of this.making) if (now - m.since >= PRECOMPILE_WAIT_MS) this.made(m);
+    for (const m of this.late) if (now - m.since >= PRECOMPILE_WAIT_MS) this.came(m, false);
     const r = this.run;
     if (r === null) return false;
     const deadline = r.reason === 'quality' ? this.qualitySince! + PRECOMPILE_STALL_MS : r.startedAt + PRECOMPILE_WAIT_MS;
@@ -312,21 +333,41 @@ export class PrecompileGate {
     this.epoch += 1;
     this.counts.gaveUp += 1;
     if (r.reason === 'quality') this.endHold(now, true);
+    this.letGo(r);
     return false;
+  }
+
+  /** `run` is given up on. Its compile goes on by itself: a driver may need longer for one program than the frames and the groups after it wait. */
+  private letGo(run: Run): void {
+    const told = run.group === undefined ? undefined : this.doneOf.get(run.group);
+    if (told === undefined) return;
+    const m: OnItsWay = { since: run.startedAt, told };
+    this.late.add(m);
+    run.job.done.then(
+      () => this.came(m, true),
+      () => this.came(m, false),
+    );
+  }
+
+  /** A group given up on is there after all (`ok`), or is not and is waited for no longer. */
+  private came(m: OnItsWay, ok: boolean): void {
+    if (!this.late.delete(m)) return;
+    m.told?.(ok);
+    if (!this.disposed()) this.drawAgain();
   }
 
   /** A group's own work is over: it is reported built, or once the pipelines it left to the device are there. */
   private report(group: readonly THREE.Object3D[], ok: boolean, pipelines: Promise<unknown> | undefined): void {
     const told = this.doneOf.get(group);
     if (!ok || pipelines === undefined) return void told?.(ok);
-    const m = { since: performance.now(), told };
+    const m: OnItsWay = { since: performance.now(), told };
     this.making.add(m);
     const made = (): void => this.made(m);
     pipelines.then(made, made);
   }
 
   /** The device made (or refused) what `m` waited for, or is waited for no longer. */
-  private made(m: { readonly told: ((ok: boolean) => void) | undefined } & { readonly since: number }): void {
+  private made(m: OnItsWay): void {
     if (!this.making.delete(m)) return;
     m.told?.(true);
     if (!this.disposed()) this.drawAgain();
@@ -415,7 +456,7 @@ export class PrecompileGate {
       this.drawAgain();
       return false;
     }
-    const run = { startedAt: now, reason, job };
+    const run: Run = { startedAt: now, reason, job, group };
     this.run = run;
     const settle = (failed: boolean): void => {
       if (this.run !== run) return;

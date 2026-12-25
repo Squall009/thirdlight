@@ -5,12 +5,14 @@
  * engine's own.
  */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PRECOMPILE_STALL_MS } from './adapter-types';
 import { SETTLED_PRECOMPILE, type Precompile } from './environment-nodes';
-import { NEXT_PICTURE_LEFT, NEXT_PICTURE_ROUNDS, NEXT_PICTURE_STALL_MS, NextPicture, type NextWay } from './next-picture';
+import { NEXT_PICTURE_LEFT, NEXT_PICTURE_ROUNDS, NEXT_PICTURE_STALL_MS, NextPicture, type NextPictureHost, type NextWay } from './next-picture';
+import { PrecompileGate } from './precompile-gate';
 
-function stage() {
+function stage(builds?: NextPictureHost['build']) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
   camera.updateMatrixWorld();
@@ -20,7 +22,7 @@ function stage() {
   const asked: { group: readonly THREE.Object3D[]; done: () => void }[] = [];
   const besides: THREE.Object3D[] = [];
   let landed = 0;
-  const next = new NextPicture({ turns, build: (groups, done) => void asked.push(...groups.map((group) => ({ group, done }))), besides: () => besides, landed: () => (landed += 1), drawAgain: () => undefined, now: () => clock.ms });
+  const next = new NextPicture({ turns, build: builds ?? ((groups, done) => void asked.push(...groups.map((group) => ({ group, done })))), besides: () => besides, landed: () => (landed += 1), drawAgain: () => undefined, now: () => clock.ms });
   /** Each compile: what of, and whether the screen's lights were the picture's then. */
   const compiled: { names: string[]; lit: boolean }[] = [];
   let lit = false;
@@ -61,6 +63,10 @@ function stage() {
   };
   return { scene, camera, clock, turns, asked, besides, next, way, compiled, add, build, landed: () => landed };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('a picture made ready beside the frames', () => {
   it('has a draw of each program there is made for it, wherever it is, and every draw in view', () => {
@@ -148,6 +154,44 @@ describe('a picture made ready beside the frames', () => {
     expect(s.next.ready()).toBe(false);
     s.clock.ms += 1;
     expect(s.next.ready()).toBe(true);
+  });
+
+  it('comes as soon as its programs are there where the driver takes longer for some than the gate waits for them', async () => {
+    vi.useFakeTimers({ toFake: ['performance'], now: 0 });
+    const gate = new PrecompileGate(() => false);
+    const s = stage((groups, done) => gate.wantBackground(groups, done, false, true));
+    for (let i = 0; i < 20; i += 1) s.add(`draw ${i}`, `kind ${i}`);
+    const made: (() => void)[] = [];
+    const frame = async (ms: number): Promise<boolean> => {
+      vi.advanceTimersByTime(ms);
+      s.clock.ms += ms;
+      const ready = s.next.ready();
+      gate.holds(
+        () => false,
+        (objects) => {
+          if (objects === undefined) return SETTLED_PRECOMPILE;
+          s.next.take(objects);
+          const startedAt = performance.now();
+          return { ...SETTLED_PRECOMPILE, lastProgressAt: () => startedAt, done: new Promise((there) => void made.push(there)) };
+        },
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      return ready;
+    };
+    await frame(16);
+    gate.presented();
+    s.next.begin(s.way);
+    await frame(16);
+    await frame(PRECOMPILE_STALL_MS);
+    await frame(PRECOMPILE_STALL_MS);
+    expect(s.compiled.map((c) => c.names.length)).toEqual([16, 4]);
+    expect(gate.diagnostics()?.gaveUp).toBe(2);
+    made[1]!();
+    expect(await frame(16)).toBe(false);
+    made[0]!();
+    await Promise.resolve();
+    expect(await frame(16)).toBe(true);
   });
 
   it('given up on, or in another\'s place, leaves nothing more to compile', () => {
