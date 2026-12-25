@@ -1,5 +1,5 @@
 /**
- * The sprite starter template: pixel-art figures in a lit 3D world. A square at the end of an afternoon, made of blocks
+ * The sprite starter template: pixel-art figures in a lit 3D world. A square in the evening, made of blocks
  * with pixel-art textures: a wall with a gateway, a terrace with a tree, a house, a lamp; a walker with the character
  * controller, whose sprite plays by an animator; two people who stand about; a camera that follows at a steady angle, a
  * depth of field that follows the walker, and sharp pixels at every quality level. No game rules.

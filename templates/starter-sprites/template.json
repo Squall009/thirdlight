@@ -1,6 +1,6 @@
 {
   "name": "Sprite starter",
-  "description": "Pixel-art figures in a lit 3D world: a walker you steer and two people on a small square of blocks at the end of an afternoon, with a house, a lamp and trees, a camera that follows at a steady angle, and a focus that stays on the walker. No game rules.",
+  "description": "Pixel-art figures in a lit 3D world: a walker you steer and two people on a small square of blocks in the evening, with a house, a lamp and trees, a camera that follows at a steady angle, and a focus that stays on the walker. No game rules.",
   "picture": "picture.webp",
   "requiredModules": []
 }
