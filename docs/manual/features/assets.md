@@ -339,6 +339,52 @@ holding images and why (`models_hold_images`: no file in the game folder,
 converted from FBX, the extraction's own reason). With 0 a model may keep
 its images on purpose (`extractTextures: false`).
 
+## Settings a model file brings itself
+
+A GLB can carry its own import settings, so nothing has to be set by hand
+after its import (Thirdlight Studio writes them). They are in the glTF
+document's top-level `extras`:
+
+```json
+{"extras": {"thirdlight": {"import": {
+  "version": 1,
+  "lod": {"screenSizes": [0.5, 0.25, 0.12], "cullSize": 0.01},
+  "capsule": {"radius": 0.3, "height": 1.8, "offset": [0, 0.9, 0]},
+  "materials": {"leaves": {"shader": "foliage", "windDistance": 40}}
+}}}}
+```
+
+- `capsule: {radius, height, offset?}` (metres, from the model's origin) is the
+  collision size a player made from the model starts with: a `controller` added
+  without a capsule to an object that draws the model, itself or by a direct
+  child, takes a copy (at the child's place and scale). `setAssetOptions
+  {assetId, capsule | null}` changes it; players that have one keep theirs.
+- `lod` becomes the asset's levels-of-detail settings (below).
+- `materials` names materials of the file that move in the wind, out to
+  `windDistance` metres. Each is bound to the project material
+  `foliage-wind-<metres>`, made when the first model asks for it and shared by
+  every later one; the file's own textures stay. Change that material and all
+  of those plants follow.
+- A material of the file may be drawn by a **material graph** the file brings
+  (`{"shader": "graph", "name": "Hair", "graph": {nodes, edges}, "parameters":
+  [{"key": "colour", "type": "texture", "default": ""}], "textures": {"colour":
+  "baseColorTexture"}}`). The graph becomes one project material
+  (`graph-<digest>`), shared by every file that brings the same graph, and the
+  model gets an [instance](material-graphs.md) of it whose texture parameters
+  are the file's own images: `textures` names, for each, the texture slot of the
+  file's material. The model must be imported with **extract textures** on (the
+  default). When a changed file comes in again, the instance takes its new
+  images, unless its textures were changed by hand.
+
+Only a **new** asset takes them (an upload, a file in the game folder, a folder
+import). From then on they are the asset's settings like any other, and a
+re-import of a changed file leaves them as they are. A setting that is not
+valid is left out and reported (`folderImport.settingsIgnored`,
+`textureExtraction.settingsIgnored`); the file still comes in. The foliage
+material is its own undo step, before the import's; a graph material, its
+instance and their binding are steps after it, so the project's revision then
+is past the one the import answers.
+
 ## Packed textures and texture arrays
 
 The project window's **pack texture…** makes one KTX2 from texture assets

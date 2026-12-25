@@ -1,8 +1,38 @@
-# Types (TrimRow to WindOctave)
+# Types (TrimRegion to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-trim-region"></a>
+### TrimRegion
+
+Declared in `packages/project-model/src/voxel-trim-layout.ts`.
+
+```ts
+/**
+ * The trim layouts for voxel kit detail pieces, as the kit check reads
+ * them (docs/architecture/voxel-trim-layout.md, v1): a kit's layout is
+ * its own choice, a recommendation, never a standard. The one named
+ * layout, `detail-trim`, is the engine's example, so its rows stay
+ * labelled draft; a kit declaring its own sheet layout is checked against
+ * that, labelled as the kit's.
+ *
+ * Pixels are on the authored sheet (glTF convention: v from the top). A
+ * field or strip tiles in u (any u is inside it); a cap is one square
+ * cell. A UV must stay half a texel inside its region.
+ */
+interface TrimRegion {
+  readonly id: string;
+  readonly kind: 'field' | 'strip' | 'profiled' | 'cap';
+  /** The region's real height (field, strips) or side (caps), metres. */
+  readonly metres: number;
+  /** Usable pixel rows, top to bottom (exclusive end). */
+  readonly y: readonly [number, number];
+  /** Usable pixel columns of a cap cell (absent: tiles in u). */
+  readonly x?: readonly [number, number];
+}
+```
 
 <a id="type-trim-row"></a>
 ### TrimRow

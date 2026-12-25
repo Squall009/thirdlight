@@ -239,6 +239,8 @@ export const rowsPlacement = {
     // Velocity passes: the copies stand still (their previous place is this one).
     if (b.needsPreviousData?.() === true) TSL.positionPrevious.assign(rotate(quat, c.local.mul(TSL.vec4(TSL.positionPrevious, 1)).xyz.mul(scale)).add(pos));
     if (b.hasGeometryAttribute?.('normal') !== false) TSL.normalLocal.assign(TSL.normalize(rotate(quat, TSL.normalize(c.local.mul(TSL.vec4(TSL.normalLocal, 0)).xyz).div(safeScale(scale)))));
+    // A normal map's own frame turns with the copy (its scale without the shrink: a copy shrunk to nothing draws nothing).
+    if (b.hasGeometryAttribute?.('tangent') === true) TSL.tangentLocal.assign(rotate(quat, c.local.mul(TSL.vec4(TSL.tangentLocal, 0)).xyz.mul(c.v[2]!.xyz)));
   }, 'void') as unknown as () => void,
 };
 

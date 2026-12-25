@@ -8,6 +8,7 @@
  * Kept apart from the adapter so the frame's order is written in one place.
  */
 import { frameTimeMs } from './frame-time';
+import type { SpringView } from './spring-bones';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import * as THREE from 'three';
 import type { CameraViewInfo } from '@thirdlight/runtime';
@@ -138,6 +139,7 @@ export class AdapterFrame {
   private readonly cameraSteps = new CameraSteps();
   /** The frame's view as the pose test reads it, and the shadowed local lights' reach (scratch). */
   private readonly poseFrustum = new THREE.Frustum();
+  private readonly springs: SpringView = { seconds: 0, at: 0, held: 0, eye: new THREE.Vector3(), tanHalf: 1, windAt: null };
   private readonly poseMatrix = new THREE.Matrix4();
   private readonly poseLights: number[] = [];
   private readonly cutDraws = new Map<string, ResolvedVoxelDraw | null>();
@@ -515,9 +517,23 @@ export class AdapterFrame {
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     this.poseFrustum.setFromProjectionMatrix(this.poseMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, (camera as { reversedDepth?: boolean }).reversedDepth === true);
     const occlusion = p.occlusion;
-    p.models.animate(p.graph, { frustum: this.poseFrustum, keyCover: p.lights.keyShadowCover(), lights: p.clusters.shadowCasterReach(this.poseLights), hiddenWhole: (m) => occlusion.answeredHidden(m) });
+    p.models.animate(p.graph, { frustum: this.poseFrustum, keyCover: p.lights.keyShadowCover(), lights: p.clusters.shadowCasterReach(this.poseLights), hiddenWhole: (m) => occlusion.answeredHidden(m) }, this.springView(camera));
     p.graph.poseAnimated(p.models.skipped);
     P.end(FS.animation);
+  }
+
+  /** What the characters' spring joints read of this frame: the clock (still while the game is paused), the view, the wind. */
+  private springView(camera: THREE.PerspectiveCamera): SpringView {
+    const p = this.p;
+    const v = this.springs;
+    const seconds = (frameTimeMs() - p.clockStart) / 1000;
+    if (this.rt.isPaused === true) v.held += seconds - v.at;
+    v.at = seconds;
+    v.seconds = seconds - v.held;
+    v.eye.setFromMatrixPosition(camera.matrixWorld);
+    v.tanHalf = Math.tan((camera.fov * Math.PI) / 360) / (camera.zoom || 1);
+    v.windAt = p.materials.library === null ? null : (x, z, out) => p.materials.library!.windAtPoint(x, z, seconds, out);
+    return v;
   }
 
   /** The canvas size, then everything each view draws for this camera, culled. */

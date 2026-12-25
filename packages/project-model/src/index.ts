@@ -94,6 +94,7 @@ export type {
 } from './types-v2';
 
 // The character capsule (default, limits, resolved form).
+export { canonicalModelCapsule, capsuleOfModels, modelCapsuleProblems, type ModelCapsule } from './model-capsule';
 export { CAPSULE_LIMITS, COLLIDER_3D_LIMITS, COLLIDER_3D_SHAPES, CONTROLLER_FIELDS, CONTROLLER_TUNING_FIELDS, CONTROLLER_TUNING_LIMITS, DEFAULT_CONTROLLER_CAPSULE, DEFAULT_CONTROLLER_TUNING, controllerCapsuleOf, controllerCapsuleOffsetZ, controllerTuningOf, CHARACTER_3D_LIMITS, CONTROLLER_3D_FIELDS, DEFAULT_CHARACTER_3D, character3DSettingsOf, CHARACTER_MOVE_FRAMES, type CharacterMoveFrame, CONTROLLER_PROFILES, type ControllerProfile, CONTROLLER_ACTION_FIELDS, CONTROLLER_ACTION_DEFAULTS, controllerActionsOf, type Character3DSettings, CONTROLLER_MOVEMENT_FIELDS, CONTROLLER_MOVEMENT_LIMITS, DEFAULT_CONTROLLER_MOVEMENT, controllerMovementOf, type ControllerMovementSettings, CONTROLLER_SWIM_FIELDS, CONTROLLER_SWIM_LIMITS, DEFAULT_CONTROLLER_SWIM, controllerSwimOf, type ControllerSwimSettings } from './components';
 // Collision layers.
 export { DEFAULT_COLLISION_LAYER, GROUND_NORMAL_TOLERANCE, MAX_COLLISION_LAYERS, PLANE_ROTATION_TOLERANCE, validateCollisionLayers } from './components';
@@ -804,6 +805,7 @@ export {
   type PartSlot,
   type PartsComponent,
 } from './parts';
+export { SPRING_WIND_MAX, validateModelSprings, type ModelSprings } from './springs';
 export { PART_BIND_TOLERANCE, bindError, partBindMismatchMessage, partBindPaletteOf, partBindProblem, partBonesMissingMessage, solvePartBind, type PartBindFit, type PartBindPalette, type PartBindProblem, type PartSkinBinds } from './part-binds';
 export {
   MODEL_RIG_LIMITS,

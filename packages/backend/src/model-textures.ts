@@ -31,12 +31,12 @@
  * counted with the model, as before); the report says why. Nothing here
  * writes project state except through those commands.
  */
-import { createHash } from 'node:crypto';
-
-import { DEFAULT_ASSET_FOLDER, fileStem, type WorkspaceService } from '@thirdlight/workspace';
+import { DEFAULT_ASSET_FOLDER, fileStem, recordFieldsOf, type WorkspaceService } from '@thirdlight/workspace';
 import { MESH_LOD_RATIOS_DEFAULT, extractTexturesEverywhere } from '@thirdlight/project-model/limits';
 
-import { factsArgs } from './asset-import';
+import { factsArgs, type AssetImport } from './asset-import';
+import { followImages, type GraphBinding, type ModelAsks } from './glb-graph-materials';
+import { besideRequestId, makeFoliageMaterials } from './glb-import-settings';
 import type { ExtractionInput, ExtractionPlan, ModelExtraction, TextureExtractionReport, TextureRecordLike } from './model-extraction';
 
 export type { ExtractedImage, TextureExtractionReport } from './model-extraction';
@@ -49,6 +49,7 @@ export const EXTRACT_TEXTURES_ON_NEW_IMPORT = true;
 
 export interface TextureExtractionDeps {
   service: WorkspaceService;
+  imports: Pick<AssetImport, 'modelAsks'>;
   extraction: ModelExtraction;
 }
 
@@ -79,7 +80,7 @@ export function modelConversion(asked: { extractTextures?: unknown; generateLods
 
 /** The project content a model's publish is planned by. */
 interface PublishContent {
-  assets?: (TextureRecordLike & { displayName?: string; extractTextures?: true; partFor?: string })[];
+  assets?: (TextureRecordLike & { displayName?: string; extractTextures?: true; partFor?: string; materials?: Record<string, string>; textures?: Record<string, string> })[];
   settings?: unknown;
 }
 
@@ -137,7 +138,7 @@ function convertedArgs(args: Record<string, unknown>, plan: ExtractionPlan): Rec
 }
 
 export function createTextureExtraction(deps: TextureExtractionDeps) {
-  const { service, extraction } = deps;
+  const { service, imports, extraction } = deps;
 
   const contentOf = (projectId: string): { ok: true; content: PublishContent | null } | Refusal => {
     const captured = service.readCapturedV3(projectId);
@@ -205,14 +206,31 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
     if (p.model === null) return { ok: true, args: publish.args, report: p.report };
     const committed = commit(projectId, p, run);
     if (!committed.ok) return committed;
+    // A model imported again: its graph materials take the new file's images.
+    const record = now.content?.assets?.find((a) => a.assetId === args['assetId']);
+    if (record?.materials !== undefined && Object.keys(committed.textures).length > 0) {
+      const asks = await imports.modelAsks(projectId, publish.input.source, publish.input.digest);
+      const followed = asks === null ? null : followImages(service, projectId, record, asks.graphs, committed.textures, run);
+      if (followed?.ok === false) return followed;
+    }
     return { ok: true, args: { ...convertedArgs(publish.args, p), ...(Object.keys(committed.textures).length > 0 ? { textures: committed.textures } : {}) }, report: p.report };
+  }
+
+  /** What the file of a model published for the first time asks for (null: nothing, or not such a publish). */
+  async function newModelAsks(projectId: string, args: Record<string, unknown>): Promise<ModelAsks | null> {
+    const digest = args['sourceDigest'];
+    if (args['mode'] !== 'create' || (args['kind'] ?? 'model') !== 'model' || args['convertedFrom'] !== undefined || typeof digest !== 'string') return null;
+    if (typeof args['sourcePath'] === 'string') return imports.modelAsks(projectId, { path: args['sourcePath'] }, digest);
+    const bytes = service.readHeldBytes(projectId, digest);
+    return bytes === null ? null : imports.modelAsks(projectId, { bytes }, digest);
   }
 
   /**
    * The command route's step before a `publishAsset`: the shared step, its
    * textures brought in at the revision the publish was sent for (their own
    * request id derived from the publish's), and the publish prepared to run
-   * with the model's facts and `textures` at the following revision. The
+   * with the model's facts and `textures` at the following revision, a new
+   * model with the import settings its own file brings (`GlbImportSettings`). The
    * publish request itself runs as sent, so a retry of it is the same request
    * (the workspace answers it from its record). Null: nothing to prepare.
    */
@@ -220,20 +238,32 @@ export function createTextureExtraction(deps: TextureExtractionDeps) {
     projectId: string,
     envelope: Record<string, unknown>,
     run: (request: Record<string, unknown>) => ExtractionCommandResult,
-  ): Promise<{ ok: true; report: TextureExtractionReport | null } | Refusal | null> {
+  ): Promise<{ ok: true; report: TextureExtractionReport | null; graphs?: GraphBinding[] } | Refusal | null> {
     const args = envelope['args'];
     const requestId = envelope['requestId'];
     const expectedRevision = envelope['expectedRevision'];
     if (typeof args !== 'object' || args === null || Array.isArray(args) || typeof requestId !== 'string' || typeof expectedRevision !== 'number') return null;
+    const sent = args as Record<string, unknown>;
     let expected = expectedRevision;
-    const prepared = await extractForPublish(projectId, args as Record<string, unknown>, (op, a) => {
-      const r = run({ ...envelope, op, args: a, requestId: `req-${createHash('sha256').update(`${requestId}:textures`).digest('hex').slice(0, 32)}` });
+    const ahead = (op: string, a: Record<string, unknown>): ExtractionCommandResult => {
+      const r = run({ ...envelope, op, args: a, requestId: besideRequestId(requestId, op, a), expectedRevision: expected });
       if (r.ok) expected = r.revision;
       return r;
-    });
-    if (prepared === null || !prepared.ok) return prepared;
-    service.preparePublish(projectId, requestId, { args: prepared.args, expectedRevision: expected });
-    return { ok: true, report: prepared.report };
+    };
+    const prepared = await extractForPublish(projectId, sent, ahead);
+    if (prepared !== null && !prepared.ok) return prepared;
+    const own = await newModelAsks(projectId, sent);
+    if (prepared === null && own === null) return null;
+    if (own !== null) {
+      const made = makeFoliageMaterials(service, projectId, [own.settings], ahead);
+      if (made !== null) return made;
+    }
+    // What the request itself says goes before what the file asks for.
+    service.preparePublish(projectId, requestId, { args: { ...(own !== null ? recordFieldsOf(own.settings) : {}), ...(prepared?.args ?? sent) }, expectedRevision: expected });
+    const report = prepared?.report ?? null;
+    if (own === null || (own.settings.ignored.length === 0 && own.graphs.length === 0)) return { ok: true, report };
+    // Its graph materials are bound after the publish (`bindGraphMaterials`), which adds what it could not do.
+    return { ok: true, report: { ...(report ?? { images: [], created: [] }), ...(own.settings.ignored.length > 0 ? { settingsIgnored: [...own.settings.ignored] } : {}) }, graphs: own.graphs };
   }
 
   return { extractForPublish, beforePublish };

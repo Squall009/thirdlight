@@ -19,7 +19,7 @@
  *   project-model `windGust` is these reads as plain arithmetic (the
  *   simulation's waves read it); a change here is made there too.
  */
-import { fillWindMap, makeWindNoise, orderWindZones, placeWindZone, WIND_DEFAULTS, WIND_FLOW_PERIOD_S, WIND_FLOW_RESTART, WIND_LAYER_SHARE, WIND_MAP_CHANNELS, WIND_NOISE_TEXELS, WIND_SECOND_LAYER_SHIFT, WindScroll, windValues, type PlacedWindZone, type WindValues, type WindZoneComponent } from '@thirdlight/project-model';
+import { fillWindMap, makeWindNoise, windAt, windGust, orderWindZones, placeWindZone, WIND_DEFAULTS, WIND_FLOW_PERIOD_S, WIND_FLOW_RESTART, WIND_LAYER_SHARE, WIND_MAP_CHANNELS, WIND_NOISE_TEXELS, WIND_SECOND_LAYER_SHIFT, WindScroll, windValues, type PlacedWindZone, type WindValues, type WindZoneComponent } from '@thirdlight/project-model';
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 
@@ -68,8 +68,8 @@ function halfTexture(n: number): THREE.DataTexture {
   return t;
 }
 
-function noiseTexture(): THREE.DataTexture {
-  const t = new THREE.DataTexture(makeWindNoise(), WIND_NOISE_TEXELS, WIND_NOISE_TEXELS, THREE.RedFormat, THREE.UnsignedByteType);
+function noiseTexture(bytes: Uint8Array): THREE.DataTexture {
+  const t = new THREE.DataTexture(bytes as Uint8Array<ArrayBuffer>, WIND_NOISE_TEXELS, WIND_NOISE_TEXELS, THREE.RedFormat, THREE.UnsignedByteType);
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter;
@@ -99,7 +99,8 @@ export class WindField {
   private readonly window = new CameraWindow({ texels: WIND_MAP_TEXELS, cellM: WIND_MAP_TEXEL_M, stepCells: WIND_MAP_STEP_TEXELS });
   private readonly mapA = halfTexture(WIND_MAP_TEXELS);
   private readonly mapB = halfTexture(WIND_MAP_TEXELS);
-  private readonly ownNoise = noiseTexture();
+  private readonly noiseBytes = makeWindNoise();
+  private readonly ownNoise = noiseTexture(this.noiseBytes);
   // Read at explicit places only: no texture transform per read and draw.
   private readonly noiseNode = untransformedTexture(this.ownNoise);
   // The engine's pattern alone, whatever the scene's: what the fluids' waves read, as the simulation does.
@@ -199,6 +200,20 @@ export class WindField {
   /** The global wind now (unit direction, speed in metres per second): what the sky's clouds drift with. */
   global(): Readonly<WindValues> {
     return this.values;
+  }
+
+  /**
+   * The wind at a world ground point for what moves on the page (spring joints), at clock `seconds`: the direction, the
+   * strength with gusts and the turbulence the shaders read there, but for a scene's own noise texture (the page has
+   * only the engine's pattern, as the simulation).
+   */
+  at(x: number, z: number, seconds: number, out: { x: number; z: number; amount: number; turbulence: number }): void {
+    const p = windAt(this.values, this.placed, x, z);
+    const scroll = this.scrolled.tick(this.values, this.octaveShares, seconds);
+    out.x = p.dirX;
+    out.z = p.dirZ;
+    out.amount = p.strength + p.gust * windGust(this.noiseBytes, WIND_NOISE_TEXELS, this.values, this.octaveShares, scroll, p, x, z, seconds);
+    out.turbulence = p.turbulence;
   }
 
   /** The largest wind a vertex may read now (strength and full gusts, any zone's): what bounds a draw's sway. */

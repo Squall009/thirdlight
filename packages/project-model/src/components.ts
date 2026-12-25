@@ -35,6 +35,7 @@ import { validateLocalLightMode } from './local-lights';
 import { validateMeshCoverRules } from './mesh-scatter';
 import { modelLodProblems } from './model-lod';
 import { validateModelSkeleton } from './parts';
+import { validateModelSprings } from './springs';
 
 export const ID_RE_V2 = ID_RE;
 export const PROPERTY_KEY_RE = /^[a-z][a-z0-9_]{0,63}$/;
@@ -42,7 +43,7 @@ export const PROPERTY_KEY_RE = /^[a-z][a-z0-9_]{0,63}$/;
 /** How far a quaternion's x and y may stray from 0 and still turn about Z only (a turn within the XY plane). */
 export const PLANE_ROTATION_TOLERANCE = 1e-6;
 
-const KNOWN_MODEL_FIELDS = new Set(['asset', 'piece', 'castShadow', 'receiveShadow', 'lightLayers', 'localLights', 'decalLayers', 'occluder', 'seeThrough', 'scatter', 'affectsLighting', 'stamp', 'stampNoCollide', 'lod', 'skeleton']);
+const KNOWN_MODEL_FIELDS = new Set(['asset', 'piece', 'castShadow', 'receiveShadow', 'lightLayers', 'localLights', 'decalLayers', 'occluder', 'seeThrough', 'scatter', 'affectsLighting', 'stamp', 'stampNoCollide', 'lod', 'skeleton', 'springs']);
 const KNOWN_MODEL_ASSET_FIELDS = new Set(['assetId']);
 const KNOWN_BEHAVIOR_FIELDS = new Set(['behaviorId', 'values']);
 const KNOWN_PREFAB_FIELDS = new Set(['prefabId', 'localId']);
@@ -107,8 +108,10 @@ export function validateModelComponent(c: unknown, path: string, errors: ModelEr
   if (c['scatter'] !== undefined) validateMeshCoverRules(c['scatter'], `${path}/scatter`, errors);
   // One bone palette for its skinned meshes (absent: a skeleton copy each).
   validateModelSkeleton(c['skeleton'], `${path}/skeleton`, errors);
+  // How much its hair, cloth and soft tissue swing (absent: as its file says).
+  validateModelSprings(c['springs'], `${path}/springs`, errors);
   for (const k of Object.keys(c)) {
-    if (!KNOWN_MODEL_FIELDS.has(k)) errors.push(unexpectedField(`${path}/${pointerSegment(k)}`, k, 'asset, piece, castShadow, receiveShadow, lightLayers, localLights, decalLayers, occluder, seeThrough, scatter, affectsLighting, stamp, stampNoCollide, lod, skeleton'));
+    if (!KNOWN_MODEL_FIELDS.has(k)) errors.push(unexpectedField(`${path}/${pointerSegment(k)}`, k, 'asset, piece, castShadow, receiveShadow, lightLayers, localLights, decalLayers, occluder, seeThrough, scatter, affectsLighting, stamp, stampNoCollide, lod, skeleton, springs'));
   }
 }
 
@@ -788,9 +791,11 @@ export function validateControllerComponent(c: unknown, path: string, errors: Mo
     const v = c[key];
     if (v !== undefined && (typeof v !== 'string' || !CONTROLLER_ACTION_RE.test(v))) errors.push(fieldValue(`${path}/${key}`, v, 'an input action name (a letter or _, then up to 31 letters, digits or _)', `controller ${key} names an input action`));
   }
-  const capsule = c['capsule'];
-  if (capsule === undefined) return;
-  const cp = `${path}/capsule`;
+  if (c['capsule'] !== undefined) validateCapsule(c['capsule'], `${path}/capsule`, errors);
+}
+
+/** A character's capsule {radius, height, offset?} (a controller's own, or what a model asset brings for one). */
+export function validateCapsule(capsule: unknown, cp: string, errors: ModelErrorV2[]): void {
   if (!isPlainObject(capsule)) {
     errors.push(fieldType(cp, capsule, 'object { radius, height, offset? }'));
     return;

@@ -90,8 +90,9 @@ describe('script access marks', () => {
 // re-pinned for the network object and network transform components, read-only additions;
 // re-pinned for the model's optional `lod` (read-only) and an interactor's strength becoming writable;
 // re-pinned when a character's part slots became writable (`parts.slots`, as ctx.parts writes them);
-// re-pinned for the sprite component, its look values writable).
-const PINNED_V8 = 'bc3924eec44e05d0';
+// re-pinned for the sprite component, its look values writable;
+// re-pinned for the model's optional `springs`, a read-only addition).
+const PINNED_V8 = 'd720eb6457b9ad58';
 
 /** 64-bit FNV-1a (two 32-bit lanes) of a text (project-model tests use no Node builtins). */
 function fnv(text: string): string {

@@ -26,7 +26,8 @@
  */
 import * as THREE from 'three';
 
-import { CHARACTER_SPHERE_MARGIN, relativeTo } from './character-parts';
+import { relativeTo } from './character-parts';
+import { CHARACTER_SPHERE_MARGIN } from './skinned-spheres';
 import { acrossLight, maxScaleOf, type ShadowCover } from './view-cull';
 
 /** The page flag that turns pose skipping off (`?poseSkip=off`: every character posed every frame, a diagnostic comparison). */

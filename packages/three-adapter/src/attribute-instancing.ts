@@ -345,6 +345,8 @@ const applyColumns = Fn((builder: NodeBuilder) => {
   // Velocity passes: the columns are the current matrices (no previous copy; batches are redrawn every frame).
   if (b.needsPreviousData?.() === true) (positionPrevious as unknown as { assign(v: unknown): void }).assign(m.mul(positionPrevious).xyz);
   if (b.hasGeometryAttribute?.('normal') === true) (normalLocal as unknown as { assign(v: unknown): void }).assign(transformNormal(normalLocal, m as never));
+  // A normal map's own frame turns with the copy (three's `instance()` leaves it, its `batch()` turns it).
+  if (b.hasGeometryAttribute?.('tangent') === true) (tangentLocal as unknown as { assign(v: unknown): void }).assign((mat3(m as never) as unknown as { mul(v: unknown): unknown }).mul(tangentLocal));
 }, 'void');
 
 /** What a culled draw's vertex stage last read, per render object (each camera's draw has its own). */

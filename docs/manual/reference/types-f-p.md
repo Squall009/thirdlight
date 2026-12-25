@@ -1,4 +1,4 @@
-# Types (FluidField to PrefabOverride)
+# Types (FluidField to PrefabFieldRemoval)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1095,6 +1095,20 @@ interface ModelArgs {
 }
 ```
 
+<a id="type-model-capsule"></a>
+### ModelCapsule
+
+Declared in `packages/project-model/src/model-capsule.ts`.
+
+```ts
+interface ModelCapsule {
+  radius: number;
+  height: number;
+  /** The capsule's centre from the model's origin (absent: at the origin). */
+  offset?: [number, number, number];
+}
+```
+
 <a id="type-model-collider-kind"></a>
 ### ModelColliderKind
 
@@ -1616,14 +1630,4 @@ interface PrefabFieldRemoval {
   path: string;
   remove: true;
 }
-```
-
-<a id="type-prefab-override"></a>
-### PrefabOverride
-
-Declared in `packages/project-model/src/prefab-links.ts`.
-
-```ts
-/** One difference a copy keeps from its prefab, on the part `part` names. */
-type PrefabOverride = PrefabFieldOverride | PrefabFieldRemoval | PrefabPartRemoval;
 ```

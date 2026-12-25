@@ -74,6 +74,8 @@ export interface ModelComponent {
    * a copy each). A model that wears parts draws from one palette whatever this says (`parts.ts`).
    */
   skeleton?: import('./parts').ModelSkeletonMode;
+  /** How much its hair, cloth and soft tissue swing here, where its file has spring joints (absent: as the file says). */
+  springs?: import('./springs').ModelSprings;
 }
 
 /** Seven-type property value vocabulary. */

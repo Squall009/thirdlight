@@ -63,6 +63,18 @@ function textureSlots(value: unknown, out: [string, number][], depth = 0): void 
   }
 }
 
+/** The image each texture slot of the file's material `name` draws (slot name → image index). */
+export function materialImages(json: Record<string, unknown>, name: string): Record<string, number> {
+  const slots: [string, number][] = [];
+  textureSlots(listOf(json['materials']).find((m) => isPlainObject(m) && m['name'] === name), slots);
+  const out: Record<string, number> = {};
+  for (const [slot, t] of slots) {
+    const image = textureSource(listOf(json['textures'])[t]);
+    if (image !== null) out[slot] ??= image;
+  }
+  return out;
+}
+
 function imageMime(bytes: Uint8Array): GlbImageMime | null {
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';

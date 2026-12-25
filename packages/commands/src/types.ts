@@ -20,6 +20,7 @@
  */
 
 import type {
+  ModelLodSettings,
   AssetMetrics,
   AssetKind,
   ConvertedFrom,
@@ -413,6 +414,8 @@ export interface SetAssetOptionsArgs {
   streaming?: boolean | null;
   /** Model only: its LOD group settings — switch points and cull size (null = the defaults). */
   lod?: import('@thirdlight/project-model').ModelLodSettings | null;
+  /** The collision capsule a player made from the model starts with (null: none). */
+  capsule?: import('@thirdlight/project-model').ModelCapsule | null;
   /** Model only: what of it counts as an occluder — auto (its `_OCC` nodes, else its opaque surfaces; stored as absence), occ or none. */
   occluder?: import('@thirdlight/project-model').ModelOccluderMode;
   /** Model only: the voxel materials its stamped cells carry, its solid and its cover cells' (null = none chosen: its next stamp makes them). */
@@ -515,6 +518,12 @@ export interface PublishAssetArgs {
   importedAt: string;
   /** Model only: the joint names of each skin of the file (absent: not skinned, or not read). */
   skin?: ModelSkinJoints[];
+  /** Model create only: the new record's LOD group settings (`setAssetOptions` `lod`), as the backend reads them from the file. */
+  lod?: ModelLodSettings;
+  /** Model create only: the new record's capsule (`setAssetOptions` `capsule`), likewise. */
+  capsule?: import('@thirdlight/project-model').ModelCapsule;
+  /** Model create only: the new record's material mapping (`setAssetOptions` `materials`), as the backend reads it from the file. */
+  materials?: Record<string, string>;
   /** Atomic version-local role mapping. */
   animation?: PublishAssetAnimation;
   /**

@@ -19,6 +19,7 @@ import { MAX_CONVERTED_SOURCE_BYTES, MAX_IMPORT_BYTES } from '@thirdlight/projec
 import { holdsImported, importKeyOfConverted, keepHeader, keepImported, keptHeader, keptImported, modelBricksBlob, modelBricksKey, propStampBlob, propStampKey, readGameFolderFile, readWholeFile, sha256HexNative, writeNewGameFile, type HashedFile, type ImportKey, type ImportPlace, type ReadFile, type StampImageDecode } from '@thirdlight/workspace/import-files';
 
 import { createAssetInspector } from './asset-inspector';
+import { modelAsksOf, type ModelAsks } from './glb-graph-materials';
 import { readGlbImages, stripGlbImages, type GlbImage } from './glb-images';
 import { generateGlbLods, type GlbLodReport } from './glb-lods';
 import { decodeTextureRgba, KTX2_IMAGE_PIXELS_MAX, type Ktx2Mode } from './texture-encode';
@@ -202,6 +203,12 @@ export function readModel(job: { place: ImportPlace; source: ModelSource; folder
   return { ok: true, digest: r.digest, byteLength: r.bytes.length, pictures, files: kept(files) };
 }
 
+/** The import settings a model's file brings (`asks` null: none), with the pictures its graph materials draw. */
+export function readAsks(job: { place: ImportPlace; source: ModelSource }): { ok: true; digest: string; asks: ModelAsks | null; files: HashedFile[] } | Refused {
+  const r = readModelSource(job.place, job.source);
+  return r.ok ? { ok: true, digest: r.digest, asks: modelAsksOf(r.bytes), files: kept([r.hashed]) } : r;
+}
+
 /** Why a job stops when the model is no longer the file that was read. */
 const changedMeanwhile = (source: ModelSource): Refused => refused('asset_source_changed', `${'path' in source ? source.path : 'the model'} changed while it was imported; import it again`);
 
@@ -338,7 +345,7 @@ export const modelBricks = (job: LocatedModel) => productOf(job, modelBricksKey(
 export const modelStamp = (job: LocatedModel) => productOf(job, propStampKey(job.digest), (glb) => propStampBlob(glb, stampImageDecode));
 
 /** Every job a thread runs, by name. */
-export const ASSET_JOBS = { inspectFile, readSource, hashFiles, readModel, writePictures, convertModel, keepMade, keptMade, modelBricks, modelStamp } as const;
+export const ASSET_JOBS = { inspectFile, readSource, hashFiles, readModel, readAsks, writePictures, convertModel, keepMade, keptMade, modelBricks, modelStamp } as const;
 export type AssetJobs = typeof ASSET_JOBS;
 export type AssetJobName = keyof AssetJobs;
 export type AssetJobInput<K extends AssetJobName> = Parameters<AssetJobs[K]>[0];

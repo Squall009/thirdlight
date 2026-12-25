@@ -41,6 +41,7 @@ export interface AssetSummary {
   materials?: Record<string, string>;
   /** Model only: its LOD group settings (absent: the defaults). */
   lod?: import('@thirdlight/project-model').ModelLodSettings;
+  capsule?: import('@thirdlight/project-model').ModelCapsule;
   /** Model only: what of it counts as an occluder (absent: auto). */
   occluder?: 'occ' | 'none';
   /** Model only: the voxel materials its stamped cells carry (absent: none chosen; its objects are not stamped yet). */

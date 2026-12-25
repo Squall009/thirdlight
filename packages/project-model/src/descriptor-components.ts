@@ -37,6 +37,7 @@ import { CAMERA_BLENDS, CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, CAMERA
 import { MAX_LEN } from './validate';
 import { LOCAL_LIGHT_MODES } from './local-lights';
 import { SCATTER_LIMITS } from './scatter';
+import { SPRING_WIND_MAX } from './springs';
 
 /** How the local-light modes read in the Inspector. */
 const LOCAL_LIGHT_LABELS = { pixel: 'Per pixel', none: 'None' } as const;
@@ -96,6 +97,12 @@ export const model: ComponentDescriptor = {
       num('cullSize', 'Cull size', 'Below this screen size the object is not drawn (absent: always drawn; less than 1).', { min: 0, minExclusive: true, max: 1, maxExclusive: true, step: 0.001 }),
     ]),
     enm('skeleton', 'Skeleton', 'Shared: its skinned meshes draw from one bone palette (one skeleton for the whole model) instead of a copy each. A model wearing parts always shares one.', MODEL_SKELETON_MODES, { labels: { shared: 'Shared' } }),
+    obj('springs', 'Swinging parts', "How much the model's spring joints swing here, when its file has any (a character's hair, cloak, skirt): 0 is off, 1 is as the file says. They need an animator on the object.", [
+      num('hair', 'Hair', 'How much hair swings (0: only as the clips move it).', { min: 0, max: 1, step: 0.05, default: 1 }),
+      num('cloth', 'Cloth', 'How much cloaks and skirts swing (0: only as the clips move them).', { min: 0, max: 1, step: 0.05, default: 1 }),
+      num('body', 'Body', 'How much soft tissue moves, where the file has it (0: not at all).', { min: 0, max: 1, step: 0.05, default: 1 }),
+      num('wind', 'Wind', "How much of the scene's wind and wind zones reaches them (1: as it blows; 0: only their own movement).", { min: 0, max: SPRING_WIND_MAX, step: 0.1, default: 1 }),
+    ]),
   ]),
   add: { kind: 'pick', value: { asset: {} }, pick: ['asset/assetId'] },
   handles: [],
