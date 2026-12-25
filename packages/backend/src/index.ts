@@ -18,6 +18,8 @@
  *                                 the admin routes — this is a personal,
  *                                 single-owner deployment
  *   THIRDLIGHT_EXPORT_ROOT        optional; the export root
+ *   THIRDLIGHT_BACKUP_ROOT        optional; the folder the server backs its projects up into (without it, it makes no backups)
+ *   THIRDLIGHT_BACKUP_EVERY_MINUTES optional; the time between two rounds of backups (default 60)
  *   THIRDLIGHT_ENGINE_ROOT        optional; the engine installation root (required for the export route)
  *   THIRDLIGHT_BLENDER            optional; the Blender executable for FBX imports (default: blender on PATH)
  *   THIRDLIGHT_TRUSTED_NETWORKS   optional; IPv4 ranges (a,b,…) whose requests need no token
@@ -68,6 +70,7 @@ const config = parseBackendConfig({
   editorStaticDir: required('THIRDLIGHT_EDITOR_DIR'),
   previewStaticDir: required('THIRDLIGHT_PREVIEW_DIR'),
   exportRoot: env.THIRDLIGHT_EXPORT_ROOT,
+  ...(env.THIRDLIGHT_BACKUP_ROOT !== undefined && env.THIRDLIGHT_BACKUP_ROOT !== '' ? { backups: { dir: env.THIRDLIGHT_BACKUP_ROOT, everyMinutes: Number(env.THIRDLIGHT_BACKUP_EVERY_MINUTES ?? 60) } } : {}),
   engineRoot: env.THIRDLIGHT_ENGINE_ROOT,
   desktopCacheRoot: env.THIRDLIGHT_DESKTOP_CACHE,
   blenderPath: env.THIRDLIGHT_BLENDER,

@@ -390,6 +390,18 @@ if (existsSync(join(root, BACKEND_ENTRY))) {
     },
   });
   console.log('build: backend (voxel far cache worker): packages/backend/src/far-cache-worker.ts -> dist/backend/far-cache-worker.mjs');
+  // The thread a backup is made on, beside the bundle too.
+  await esbuild.build({
+    entryPoints: [join(root, 'packages/backend/src/backup-worker.ts')],
+    outfile: join(root, 'dist/backend/backup-worker.mjs'),
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    treeShaking: true,
+    sourcemap: false,
+    minify: false,
+  });
+  console.log('build: backend (backup worker): packages/backend/src/backup-worker.ts -> dist/backend/backup-worker.mjs');
   // The script type check's worker thread, beside the bundle.
   await esbuild.build({
     entryPoints: [join(root, 'packages/backend/src/type-check-worker.ts')],

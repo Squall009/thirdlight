@@ -9,6 +9,9 @@ import { useCallback, useEffect, useState, type FormEvent, type JSX } from 'reac
 
 import { forgetToken, rememberToken } from '../config';
 import { Logo } from './Logo';
+import { api } from './picker-api';
+import { when } from './project-backups';
+import { ProjectBackups } from './ProjectBackups';
 
 export interface ProjectRow {
   projectId: string;
@@ -25,6 +28,15 @@ export interface ProjectRow {
   problem?: string;
   /** Set when the project's pinned engine differs from this one. */
   enginePin?: { matches: boolean; differences: string[] };
+  /** Its last backup, and why the last try made none (absent: this server makes no backups). */
+  backups?: { last: string | null; problem?: string };
+}
+
+/** A project that is not in the data folder any more, but in its backups. */
+interface GoneRow {
+  projectId: string;
+  name: string;
+  last: string;
 }
 
 /** The codes of a project with a file that does not read: its problem names the file. */
@@ -34,7 +46,7 @@ const DAMAGED_CODES: ReadonlySet<string> = new Set(['envelope_invalid', 'manifes
 function whyNot(p: ProjectRow): string | null {
   if (p.loadable) return null;
   if (p.problem === undefined || !DAMAGED_CODES.has(p.code ?? '')) return p.note ?? null;
-  return `${p.problem.replace(/\.$/, '')}. Nothing in the project was changed. Put back a good copy of this file, or correct it, then reload this page.`;
+  return `${p.problem.replace(/\.$/, '')}. Nothing in the project was changed. Put back a good copy of this file, or correct it, then reload this page${p.backups?.last != null ? '; or go on with a copy of the project from its backups' : ''}.`;
 }
 
 interface TemplateRow {
@@ -46,15 +58,6 @@ interface TemplateRow {
 }
 
 const PROJECT_ID_RE = ID_RE;
-
-async function api<T>(path: string, token: string, init?: { method?: string; body?: unknown }): Promise<{ status: number; body: T }> {
-  const res = await fetch(`/api/v1${path}`, {
-    method: init?.method ?? 'GET',
-    headers: { authorization: `Bearer ${token}`, ...(init?.body !== undefined ? { 'content-type': 'application/json' } : {}) },
-    ...(init?.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-  });
-  return { status: res.status, body: (await res.json()) as T };
-}
 
 /** Asks for the owner token (kept in this browser only). */
 export function TokenForm(props: { message?: string }): JSX.Element {
@@ -84,6 +87,13 @@ function openProject(projectId: string): void {
   window.location.search = `?project=${encodeURIComponent(projectId)}`;
 }
 
+/** The line of a project's row that says when it was backed up last. */
+function LastBackup(props: { of: { last: string | null; problem?: string } }): JSX.Element {
+  const { last, problem } = props.of;
+  if (problem !== undefined) return <span className="tl-projects__backup is-failed" title={problem}>the last backup failed</span>;
+  return <span className="tl-projects__backup">{last === null ? 'no backup yet' : `backed up ${when(last, Date.now())}`}</span>;
+}
+
 /** Lists the backend's projects and creates new ones from a template. */
 export function ProjectsScreen(props: { token: string; message?: string }): JSX.Element {
   const [projects, setProjects] = useState<ProjectRow[] | null>(null);
@@ -97,10 +107,13 @@ export function ProjectsScreen(props: { token: string; message?: string }): JSX.
   const [newFolder, setNewFolder] = useState('');
   const [openFolder, setOpenFolder] = useState('');
   const [openError, setOpenError] = useState<string | null>(null);
+  const [gone, setGone] = useState<GoneRow[]>([]);
+  /** The project whose backups are shown. */
+  const [backupsOf, setBackupsOf] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const list = await api<{ ok: boolean; projects?: ProjectRow[]; error?: { code: string; message?: string } }>('/projects', props.token);
+      const list = await api<{ ok: boolean; projects?: ProjectRow[]; gone?: GoneRow[]; error?: { code: string; message?: string } }>('/projects', props.token);
       if (list.status === 401) {
         forgetToken();
         setRejected(true);
@@ -111,6 +124,7 @@ export function ProjectsScreen(props: { token: string; message?: string }): JSX.
         return;
       }
       setProjects(list.body.projects);
+      setGone(list.body.gone ?? []);
       const t = await api<{ ok: boolean; templates?: TemplateRow[] }>('/templates', props.token);
       setTemplates(t.body.ok && t.body.templates ? t.body.templates : []);
     } catch (e) {
@@ -178,6 +192,14 @@ export function ProjectsScreen(props: { token: string; message?: string }): JSX.
 
   if (rejected) return <TokenForm message="The backend rejected the access token." />;
 
+  const backupsButton = (projectId: string): JSX.Element => (
+    <button className="tl-btn tl-btn--small" type="button" aria-expanded={backupsOf === projectId} onClick={() => setBackupsOf(backupsOf === projectId ? null : projectId)}>
+      backups
+    </button>
+  );
+  const backupsPanel = (p: { projectId: string; name: string }, isGone: boolean): JSX.Element | null =>
+    backupsOf === p.projectId ? <ProjectBackups token={props.token} projectId={p.projectId} name={p.name} gone={isGone} onChanged={() => void load()} onOpen={openProject} /> : null;
+
   return (
     <div className="tl-projects">
       <h1><Logo size={28} /></h1>
@@ -211,18 +233,42 @@ export function ProjectsScreen(props: { token: string; message?: string }): JSX.
                           ? `created ${p.createdAt.slice(0, 10)}`
                           : ''}
                   {p.folder !== undefined ? <span className="tl-projects__folder">{p.folder}</span> : null}
+                  {p.backups !== undefined ? <LastBackup of={p.backups} /> : null}
                 </span>
+                {p.backups !== undefined ? backupsButton(p.projectId) : null}
                 {p.folder !== undefined ? (
                   <button className="tl-btn tl-btn--small" type="button" onClick={() => void unregister(p)} title="Remove from this list (files are kept)">
                     remove
                   </button>
                 ) : null}
                 {whyNot(p) !== null ? <p className="tl-projects__why">{whyNot(p)}</p> : null}
+                {backupsPanel(p, false)}
               </li>
             ))}
           </ul>
         )}
       </section>
+      {gone.length > 0 ? (
+        <section className="tl-projects__list">
+          <h2>Only in backups</h2>
+          <p className="tl-projects__muted">Not in the data folder any more. A backup brings the project back.</p>
+          <ul>
+            {gone.map((g) => (
+              <li key={g.projectId} className="tl-projects__row">
+                <span className="tl-projects__open is-gone">
+                  <span className="tl-projects__name">{g.name}</span>
+                  <span className="tl-projects__id">{g.projectId}</span>
+                </span>
+                <span className="tl-projects__meta">
+                  <LastBackup of={g} />
+                </span>
+                {backupsButton(g.projectId)}
+                {backupsPanel(g, true)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <form className="tl-projects__new" onSubmit={(e) => void create(e)}>
         <h2>New project</h2>
         <label>

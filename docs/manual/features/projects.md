@@ -180,6 +180,30 @@ engine: open it once with the last engine that upgrades it (see [Migration
 notes](migration.md#opening-a-project-with-this-engine-schemaversion-8)),
 which writes it back as 7, then open it here.
 
+### Backups
+
+The server backs every project up once an hour while it changes, without
+stopping anything. The project list shows when that was last, and **backups**
+beside a project opens the list of them:
+
+- **Make a copy** puts the project as it was at that time beside the project,
+  under its own name ("My game (backup of Dec 25, 2026, 2:00 PM)") and id. The
+  project itself is not touched. This is also the way on from a project with a
+  damaged file. A copy starts without the server's caches: its first opening
+  takes a little longer.
+- **Back up now** makes one that stays until you delete it.
+- A project that is not in the data folder any more stands under **Only in
+  backups**, and **Bring back** puts it where it was.
+
+When a backup could not be made (the disk is nearly full), the project list
+and the project's Problems say why. Where the backups are, how long each one
+stays and how to keep them on another disk:
+[Deployment](../../deployment.md#backup-and-restore). An agent uses the same
+calls with the owner's token: `GET` and `POST
+/api/v1/admin/projects/<id>/backups`, and `POST
+/api/v1/admin/projects/<id>/backups/restore` with `{"backup": "<id>",
+"name": "<name>"}`.
+
 ### What a project can hold
 
 A project holds as many assets and resources as a full game needs (the

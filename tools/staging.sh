@@ -80,7 +80,7 @@ case "${1:-}" in
       -p TimeoutStopSec=20 -p StandardOutput=append:"$ROOT/staging.log" -p StandardError=append:"$ROOT/staging.log" \
       --working-directory="$ENGINE" -- sudo -n -u "$(id -un)" -- env HOME="$HOME" PATH="$PATH" TMPDIR="$tmp" \
       NODE_ENV=production ${THIRDLIGHT_BROWSER_LIBS:+THIRDLIGHT_BROWSER_LIBS="$THIRDLIGHT_BROWSER_LIBS"} \
-      node tools/start.mjs --data-root "$ROOT" --host "$HOST" --port "$PORT" --preview-port "$PREVIEW_PORT" \
+      node tools/start.mjs --data-root "$ROOT" --host "$HOST" --port "$PORT" --preview-port "$PREVIEW_PORT" --backups off \
       || die "systemd-run failed"
     for _ in $(seq 1 60); do
       [ "$(curl -s -o /dev/null -w '%{http_code}' "$(origin)/")" = 200 ] && break

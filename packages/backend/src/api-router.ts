@@ -89,6 +89,9 @@ export interface ApiRoutes {
     readonly unregisterProject: Route<[projectId: string]>;
     readonly projectOp: Route<[op: 'release' | 'takeover' | 'accept-external' | 'discard-external', projectId: string]>;
     readonly exportProject: Route<[projectId: string]>;
+    readonly backups: Route<[projectId: string]>;
+    readonly makeBackup: Route<[projectId: string]>;
+    readonly restoreBackup: Route<[projectId: string]>;
   };
   /** Everything outside the API: the editor's static bundle. */
   readonly staticBundle: (req: IncomingMessage, res: ServerResponse, path: string) => void;
@@ -314,6 +317,13 @@ export function makeApiRouter(r: ApiRoutes) {
     // POST /api/v1/admin/projects
     if (parts.length === 4 && parts[2] === 'admin' && parts[3] === 'projects') {
       return only('POST', () => admin.createProject(req, res));
+    }
+    // GET /api/v1/admin/projects/:projectId/backups — a project's backups; POST — one now; POST …/restore {backup, name?} — a copy of the project as it was then
+    if ((parts.length === 6 || (parts.length === 7 && parts[6] === 'restore')) && parts[2] === 'admin' && parts[3] === 'projects' && parts[5] === 'backups') {
+      if (parts.length === 7) return only('POST', () => admin.restoreBackup(req, res, parts[4]!));
+      if (method === 'GET') await admin.backups(req, res, parts[4]!);
+      else await only('POST', () => admin.makeBackup(req, res, parts[4]!));
+      return true;
     }
     // POST /api/v1/admin/projects/:projectId/<op>
     if (parts.length === 6 && parts[2] === 'admin' && parts[3] === 'projects') {

@@ -55,6 +55,8 @@ export interface BackendTestOptions {
   /** Desktop builds: the Electron cache folder and the pin its zips are checked against. */
   desktopCacheRoot?: string;
   desktopElectronPin?: { version: string; files: Record<string, string> };
+  /** The server's own backups: their folder and the time between two rounds. */
+  backups?: { dir: string; everyMinutes: number };
   /** The folder watch (false: off; `maxEventsPerTurn`: the count taken as an overflow). */
   fileWatch?: false | { maxEventsPerTurn?: number };
   /** An existing data root (a backend started again over the last one's folder) and the token that opened it. */
@@ -83,6 +85,7 @@ export async function startBackend(opts: BackendTestOptions = {}): Promise<TestB
     ...(opts.desktopCacheRoot !== undefined ? { desktopCacheRoot: opts.desktopCacheRoot } : {}),
     ...(opts.desktopElectronPin !== undefined ? { desktopElectronPin: opts.desktopElectronPin } : {}),
     ...(opts.fileWatch !== undefined ? { fileWatch: opts.fileWatch } : {}),
+    ...(opts.backups !== undefined ? { backups: opts.backups } : {}),
   });
   t.backend._test.service.createProject(projectId, 'Demo');
   const tb: TestBackend = {

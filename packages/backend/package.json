@@ -6,6 +6,7 @@
   "description": "Thirdlight backend: the authoring HTTP API and WebSocket transport, play sessions, screenshot and diagnostics relay, the separate-origin preview server, asset import and texture encoding, and export. Every project change goes through the workspace service; the transport never writes project files itself.",
   "exports": {
     ".": "./src/index.ts",
+    "./backup": "./src/project-backup.mjs",
     "./services": "./src/services/index.ts",
     "./skill": "./src/skill-install.mjs",
     "./testing": "./src/testing.ts"

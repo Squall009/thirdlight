@@ -93,23 +93,29 @@ describe('tools/start.mjs', () => {
     const made = await fetch(`http://127.0.0.1:${port}/api/v1/admin/projects`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ projectId: 'first-game', name: 'First game', template: templates[0].id }) });
     expect([200, 201]).toContain(made.status);
     expect(existsSync(join(root, 'projects', 'first-game', 'project.json'))).toBe(true);
+    // The server keeps backups of its own, in the data folder when no other place is named.
+    const listed = async () => (await (await fetch(`http://127.0.0.1:${port}/api/v1/projects`, { headers: auth })).json()).projects;
+    expect(await listed()).toMatchObject([{ projectId: 'first-game', backups: { last: null } }]);
     const opened = await fetch(`http://127.0.0.1:${port}/api/v1/projects/first-game/commands`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ op: 'queryProject', projectId: 'first-game', args: {} }) });
     expect(opened.status).toBe(200);
     // SIGTERM (as systemd stops it; Ctrl+C is SIGINT through the same handler): exit 0, ports free, the project released.
     first.proc.kill('SIGTERM');
     expect(await first.exited, first.output()).toBe(0);
+    expect(first.output()).toContain(`backups:  ${join(root, 'backups')}\n`);
     await until(() => portFree(port), 'the editor port is free');
     await until(() => portFree(previewPort), 'the preview port is free');
     expect(JSON.parse(readFileSync(join(root, 'projects', 'first-game', '.thirdlight', 'ownership.json'), 'utf8')).state).toBe('released');
-    // A second start reuses the token.
-    const second = await start(root, port, previewPort);
+    // A second start reuses the token (and makes no backups when told so).
+    const second = await start(root, port, previewPort, ['--backups', 'off']);
     expect(second.output()).not.toContain('created the owner token');
     expect(second.editorUrl).toBe(first.editorUrl);
     expect(readFileSync(tokenFile, 'utf8').trim()).toBe(token);
-    const list = await (await fetch(`http://127.0.0.1:${port}/api/v1/projects`, { headers: auth })).json();
-    expect(list.projects.map((p) => p.projectId)).toEqual(['first-game']);
+    const again = await listed();
+    expect(again.map((p) => p.projectId)).toEqual(['first-game']);
+    expect(again[0]).not.toHaveProperty('backups');
     second.proc.kill('SIGTERM');
     expect(await second.exited, second.output()).toBe(0);
+    expect(second.output()).toContain('backups:  off\n');
   }, 60_000);
 
   it('behind a reverse proxy: --origin/--preview-origin are printed, accepted, and handed to the editor page', async () => {
