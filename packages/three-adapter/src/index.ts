@@ -330,7 +330,7 @@ export {
   type RenderOptions,
   type SkyLike,
 } from './environment';
-export { alignedSkyRotation, applySkyRotation, azimuthDeg, cubePixelDirection, equirectPixelDirection, findSkySun, skyRotationRadians, skyTurnDegrees, wrapDegrees, type SkyPixels, type SkySun } from './sky-rotation';
+export { alignedSkyRotation, azimuthDeg, cubePixelDirection, equirectPixelDirection, findSkySun, skyRotationRadians, skyTurnDegrees, wrapDegrees, type SkyPixels, type SkySun } from './sky-rotation';
 // Ambient occlusion on the indirect light, render scale with FSR 1 upscaling, dynamic resolution.
 export { AO_RESOLUTION_SCALE } from './post-ao';
 export { FSR_SHARPNESS, UPSCALE_URL_PARAM, upscaleFilterFromUrl, type UpscaleFilter } from './post-upscale';
@@ -428,7 +428,8 @@ export { applyModelOccluders, isOccluderStandin, OCCLUDER_EARLY_RENDER_ORDER, OC
 export { markHostDrawing, markOccludee, OCCLUDEE_KIND_KEY, occludeeFactsOf, occludeeKindOf, OccludeeRegistry, occludeeWorldBounds, type Occludee } from './occludees';
 // Voxel surfaces: the shader that blends materials from the shader data, and the grids' GPU home.
 export { CRACK_TEXELS, crackTexelsFromPixels, engineCrackTexels, browserCrackDecoder, type CrackImageDecoder } from './voxel-crack-texture';
-export { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_GRID_MAX_EDGE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, VoxelShaderGrids, type VoxelGridRenderer, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceLayout, type VoxelReliefSettings, type VoxelSurfaceObject, type VoxelSurfaceOptions, type VoxelSurfaceTextureArrays } from './voxel-surface';
+export { STORE_COPY_BYTES, VOXEL_GRID_MAX_EDGE, VoxelShaderGrids, type VoxelGridRenderer } from './voxel-grid-store';
+export { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceLayout, type VoxelReliefSettings, type VoxelSurfaceObject, type VoxelSurfaceOptions, type VoxelSurfaceTextureArrays } from './voxel-surface';
 export { SURFACE_READ_URL_PARAM } from './adapter-surface-light';
 export { VOLUME_SETTINGS_URL_PARAM } from './voxel-light-volume-settings';
 export { FLUID_LOOK_URL_PARAM } from './fluid-shader';

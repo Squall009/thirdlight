@@ -35,6 +35,7 @@
  *   diagnostics.
  */
 import { CLUSTER_RECT, CLUSTER_UNBOUNDED, CLUSTER_UNCACHED, type ClusterLights } from './cluster-build';
+import { PipelineBuild, reportWgslErrors } from './compute-pipelines';
 import { GPU_BUFFER_USAGE, GPU_MAP_READ, grownGpuBuffer, type GpuBuffer } from './tracer-gpu';
 import { VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS } from './voxel-light-volume-layout';
 import { VOLUME_LAMP_LIST_PARAM_WORDS, VOLUME_LAMP_LIST_STAT_WORDS, VOLUME_LAMP_LIST_WORKGROUP, volumeLampListWgsl } from './voxel-light-volume-wgsl';
@@ -161,8 +162,8 @@ export class VolumeLampLists {
   private jobs: GpuBuffer | null = null;
   private readonly params: GpuBuffer;
   private readonly counts: GpuBuffer;
-  private readonly buildPipeline: { getBindGroupLayout(i: number): unknown };
-  private readonly countPipeline: { getBindGroupLayout(i: number): unknown };
+  private readonly buildPass: PipelineBuild;
+  private readonly countPass: PipelineBuild;
   private buildBind: { group: unknown; key: readonly unknown[] } | null = null;
   private countBind: unknown = null;
   private readonly query: unknown;
@@ -194,15 +195,19 @@ export class VolumeLampLists {
     this.slots = d.createBuffer({ size: VOLUME_INDEX_WIDTH * VOLUME_INDEX_ROWS * 4, usage: STORAGE, label: 'voxel light volume lamp list index' });
     this.params = d.createBuffer({ size: VOLUME_LAMP_LIST_PARAM_WORDS * 4, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST, label: 'voxel light volume lamp list params' });
     this.counts = d.createBuffer({ size: VOLUME_LAMP_LIST_STAT_WORDS * 4, usage: STORAGE | GPU_BUFFER_USAGE.COPY_SRC, label: 'voxel light volume lamp list counts' });
-    const module = d.createShaderModule({ code: volumeLampListWgsl(entries), label: 'voxel light volume lamp lists' }) as { getCompilationInfo?(): Promise<{ messages: ReadonlyArray<{ type: string; lineNum: number; message: string }> }> };
-    void module.getCompilationInfo?.().then((info) => {
-      for (const m of info.messages) if (m.type === 'error') console.error(`voxel light volume lamp lists WGSL, line ${m.lineNum}: ${m.message}`);
-    });
-    this.buildPipeline = d.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'build' }, label: 'voxel light volume lamp lists' });
-    this.countPipeline = d.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'count' }, label: 'voxel light volume lamp list counts' });
+    const label = 'voxel light volume lamp lists';
+    const module = d.createShaderModule({ code: volumeLampListWgsl(entries), label });
+    reportWgslErrors(module, label);
+    this.buildPass = new PipelineBuild(d, { layout: 'auto', compute: { module, entryPoint: 'build' }, label });
+    this.countPass = new PipelineBuild(d, { layout: 'auto', compute: { module, entryPoint: 'count' }, label: 'voxel light volume lamp list counts' });
     const timed = d.features?.has('timestamp-query') === true && d.createQuerySet !== undefined;
     this.query = timed ? d.createQuerySet!({ type: 'timestamp', count: 2 }) : null;
     this.stamps = timed ? d.createBuffer({ size: 16, usage: GPU_BUFFER_USAGE.QUERY_RESOLVE | GPU_BUFFER_USAGE.COPY_SRC, label: 'voxel light volume lamp list timestamps' }) : null;
+  }
+
+  /** Whether lists can be built (their pipeline is there): until then the jobs wait with whoever asks. */
+  get ready(): boolean {
+    return this.buildPass.ready !== null;
   }
 
   /** GPU bytes: the lists, their window index, the lamp table and the build's buffers. */
@@ -227,7 +232,8 @@ export class VolumeLampLists {
 
   /** The lists of `jobs` built (`full`: every brick's, the table changed), before the update that reads them. */
   build(jobs: readonly VolumeLampListJob[], full: boolean): void {
-    if (jobs.length === 0) return;
+    const pipeline = this.buildPass.ready;
+    if (jobs.length === 0 || pipeline === null) return;
     const d = this.device;
     const words = new Int32Array(jobs.length * 4);
     jobs.forEach((j, k) => {
@@ -245,7 +251,7 @@ export class VolumeLampLists {
       this.buildBind = {
         key,
         group: d.createBindGroup({
-          layout: this.buildPipeline.getBindGroupLayout(0),
+          layout: pipeline.getBindGroupLayout(0),
           entries: [
             { binding: 0, resource: { buffer: this.params } },
             { binding: 1, resource: { buffer: this.jobs } },
@@ -258,7 +264,7 @@ export class VolumeLampLists {
     const enc = d.createCommandEncoder();
     const time = this.query !== null && this.stamps !== null && !this.timing;
     const pass = enc.beginComputePass(time ? { label: 'voxel light volume lamp lists', timestampWrites: { querySet: this.query, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } } : { label: 'voxel light volume lamp lists' });
-    pass.setPipeline(this.buildPipeline);
+    pass.setPipeline(pipeline);
     pass.setBindGroup(0, this.buildBind.group);
     pass.dispatchWorkgroups(Math.ceil(jobs.length / VOLUME_LAMP_LIST_WORKGROUP));
     pass.end();
@@ -303,14 +309,15 @@ export class VolumeLampLists {
 
   /** After a build, every slot's list summed in compute and read back (one reading at a time; the next frame's otherwise). */
   count(): void {
-    if (!this.countsWanted || this.counting) return;
+    const pipeline = this.countPass.ready;
+    if (!this.countsWanted || this.counting || pipeline === null) return;
     this.countsWanted = false;
     this.counting = true;
     const d = this.device;
     d.queue.writeBuffer(this.counts, 0, new Uint32Array(VOLUME_LAMP_LIST_STAT_WORDS));
     d.queue.writeBuffer(this.params, 0, new Uint32Array([0, this.lampCount, this.capacity, 0]));
     this.countBind ??= d.createBindGroup({
-      layout: this.countPipeline.getBindGroupLayout(0),
+      layout: pipeline.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: this.params } },
         { binding: 3, resource: { buffer: this.lists } },
@@ -319,7 +326,7 @@ export class VolumeLampLists {
     });
     const enc = d.createCommandEncoder();
     const pass = enc.beginComputePass({ label: 'voxel light volume lamp list counts' });
-    pass.setPipeline(this.countPipeline);
+    pass.setPipeline(pipeline);
     pass.setBindGroup(0, this.countBind);
     pass.dispatchWorkgroups(Math.ceil(this.capacity / VOLUME_LAMP_LIST_WORKGROUP));
     pass.end();

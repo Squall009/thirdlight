@@ -1,13 +1,15 @@
 /**
  * The realized scenes' lights and shadows, for whatever draws them (a game
  * page, the editor's Scene view): one three.js light per light entity, which
- * of them are on, the key light's shadow and its square following the camera,
- * spot cookies, and the light values environment presets and scripts set.
+ * of them are on, spot cookies, and the light values environment presets and
+ * scripts set.
  *
- * - Directional and ambient lights ignore their entity's transform: they
- *   hang off the scene. A hemisphere light's sky is up (+Y) whatever its
- *   entity's turn, so it hangs off the scene too. Point and spot lights ride
- *   on their entity (the host places them, `place`).
+ * - Directional, ambient and hemisphere lights ignore their entity's
+ *   transform (a hemisphere light's sky is up, +Y, whatever its entity's
+ *   turn), and theirs are never drawn themselves: they are the values the
+ *   scene's one sun, one ambient light and one sky light take from the lights
+ *   that are on (shown-lights.ts). Point and spot lights ride on their entity
+ *   (the host places them, `place`).
  * - The lights that are on follow the loaded scenes (`select`,
  *   scene-lights.ts): the most recently loaded scene's directional, ambient
  *   and hemisphere light, and every point and spot light (within a quality
@@ -25,23 +27,19 @@
  *   (`shadow_unsupported`, soft degradation).
  * - A light a bake holds is not realtime (ambient and hemisphere lights
  *   always stay, for the dynamic objects).
- * - A light whose layer masks leave some objects out is a layered light
- *   (light-layers.ts); a script's mask change applies in place, or realizes
- *   the light again when it turns plain or layered.
+ * - A point or spot light whose layer masks leave some objects out is a
+ *   layered light (light-layers.ts); a script's mask change applies in place,
+ *   or realizes the light again when it turns plain or layered.
  */
 import * as THREE from 'three';
-import { shadow } from 'three/tsl';
-import { DEFAULT_STATIC_SHADOW_TURN_DEG } from '@thirdlight/project-model';
 import { blendLight, type EnvironmentBlendView, type EnvironmentLightValues, type ResourceManager } from '@thirdlight/runtime';
 
-import { CachedShadowNode, snapToLightGrid, staticReachFromUrl, staticShiftFromUrl, type CachedShadowCounts, type StaticShiftMode } from './cached-shadow';
-import { pageSearch } from './renderer-factory';
-import { withContactShadows } from './post-contact-shadows';
-import { shadowSeesCutaways } from './cutaway-layer';
-import { decideShadows, deriveShadowCamera, directionalShadowSettings, planSceneLights, SHADOW_PROFILE, type AuthoredLight, type ShadowOutcome, type ShadowPlan, type ShadowReason, type ShadowRegion } from './lighting';
+import type { CachedShadowCounts, ShadowMaps, StaticShiftMode } from './cached-shadow';
+import type { TurnsLike } from './light-abilities';
+import { decideShadows, deriveShadowCamera, directionalShadowSettings, SHADOW_PROFILE, type AuthoredLight, type ShadowOutcome, type ShadowReason, type ShadowRegion } from './lighting';
 import { selectSceneLights, type SceneLightEntry, type SceneLightKind, type SceneLightSelection } from './scene-lights';
-import { sceneShadowsOf, type StaticShadowRevision } from './shadow-casters';
-import { sunShadowed, type SunShadowed } from './voxel-sun-field';
+import type { StaticShadowRevision } from './shadow-casters';
+import { shownLightNeeds, ShownLights, type SunValues } from './shown-lights';
 import { textureHolds } from './texture-holds';
 import type { ShadowCover } from './view-cull';
 import { markProbeHeld } from './probe-lighting';
@@ -87,8 +85,8 @@ export interface LightEntityLike {
 
 export interface SceneLightsOptions {
   readonly scene: THREE.Scene;
-  /** Where the view starts (the key light's shadow square is planned around it). */
-  readonly startView: readonly [number, number, number];
+  /** How the scene's draws come to other lights while frames go on (absent: at once, their programs built where they are first drawn). */
+  readonly turns?: TurnsLike;
   /** Where cookies are decoded and held, and the decoder (null: cookies are not drawn). */
   readonly resources: ResourceManager;
   readonly loadCookie: ((assetId: string) => Promise<THREE.Texture | null>) | null;
@@ -109,22 +107,37 @@ export interface SceneLightsOptions {
   readonly staticShift?: StaticShiftMode;
 }
 
-type KeyRec = {
-  readonly id: string;
-  readonly light: THREE.DirectionalLight;
+/** A loaded scene's sun: what the scene's one sun takes from it while it is on. */
+interface SunRec extends SunValues {
   readonly authored: AuthoredLight;
-  readonly settings: { mapSize: number; bias: number; normalBias: number; extent: number };
-  readonly plan: ShadowPlan;
   readonly outcome: ShadowOutcome;
-  /** The direction an environment preset gives (null: the authored one). */
-  directionNow: [number, number, number] | null;
-  /** Its shadow as a cached static map and a dynamic one (null: three's single map, or no shadow). */
-  readonly cached: CachedShadowNode | null;
-  /** Its shadow node's march past the map over a voxel world's sun heights (null: no shadow). */
-  readonly sun: SunShadowed | null;
-  /** Where its maps took casters from at the last follow (null: not followed yet, or no shadow). */
-  cover: ShadowCover | null;
-};
+  /** The authored direction, or the one an environment preset gives. */
+  direction: readonly [number, number, number];
+  maps: ShadowMaps;
+}
+
+/** Whether a light stands at a place of its own: it hangs on its entity and is drawn by the light clusters. */
+const isLocal = (kind: SceneLightKind): boolean => kind === 'point' || kind === 'spot';
+
+/** The way a light shines whose data says none. */
+const DOWN: readonly [number, number, number] = [0, -1, 0];
+
+/** A directional light's record: its shadow decided, and planned for the square it asks for. */
+function sunOf(l: AuthoredLight, masks: LightMasks, mapCap: number): SunRec {
+  const { mapSize, bias, normalBias, extent } = directionalShadowSettings(l);
+  const direction = l.direction ?? DOWN;
+  // Its size alone is read of the plan: where the square lies follows the camera.
+  const region: ShadowRegion = { minX: -extent, maxX: extent, minY: -extent, maxY: extent };
+  const outcome = decideShadows({ webgl2: true, castShadow: l.castShadow === true, probeOk: true, region, direction });
+  // `outcome` always resolves `ok: true` here (webgl2: true).
+  const { halfExtent, camera } = outcome.ok ? outcome.plan : deriveShadowCamera(region, direction);
+  const light = new LayeredDirectionalLight(new THREE.Color(l.color), l.intensity);
+  setLightMasks(light, masks);
+  return {
+    light, authored: l, outcome, direction, casts: outcome.ok && outcome.shadows === 'on',
+    maps: { mapSize: Math.min(mapSize, mapCap), halfExtent, near: camera.near, far: camera.far, distance: SHADOW_PROFILE.distance, bias, normalBias, casters: masks.shadowCasterMask },
+  };
+}
 
 /** A light's authored masks under the ones a script wrote (`w`; absent: none). */
 function masksUnder(w: { lightMask?: number; shadowCasterMask?: number } | undefined, l: LightLike): LightMasks {
@@ -185,7 +198,7 @@ export interface SceneLights {
    * held ({@link CachedShadowNode.warmCasters}). Returns the passes drawn (0: no key light shadow, or its maps are not
    * made yet).
    */
-  warmShadowCasters(renderer: unknown, scene: THREE.Scene, objects: readonly THREE.Object3D[]): number;
+  warmShadowCasters(renderer: unknown, scene: THREE.Scene, objects: readonly THREE.Object3D[], pipelines?: Promise<void>[] | null): number;
   /** The probe frame failed: no light casts a shadow from now on. */
   disableShadows(renderer: { shadowMap: { enabled: boolean } }): void;
   /** The probe frame was not drawn (a precompile held it): it is the next one. */
@@ -206,10 +219,9 @@ export interface SceneLights {
   applyOverrides(overrides: ReadonlyMap<string, LightValueOverride>, blending: boolean, rangeOf: (entityId: string) => number): boolean;
   /**
    * A quality level's limits: the key light's largest shadow map (null: the light's own size), and the sun's turn
-   * (degrees, its tier's `staticShadowTurnDeg`; absent: as it is) past which its cached static map is drawn again,
-   * applied to the lights as they stand: a sun's map is resized in place, the light kept (three keys every lit program
-   * by its lights' ids, so a light made again would build them all again). Point, spot and area lights have no count:
-   * their shadows are shadow atlas tiles, a memory budget.
+   * (degrees, its tier's `staticShadowTurnDeg`; absent: as it is) past which its cached static map is drawn again.
+   * Maps of another size are drawn beside the shown ones, as another sun's are, and no program changes. Point, spot and
+   * area lights have no count: their shadows are shadow atlas tiles, a memory budget.
    */
   setLimits(limits: { readonly shadowMapSize: number | null; readonly staticShadowTurnDeg?: number }): void;
   /**
@@ -223,76 +235,26 @@ export interface SceneLights {
   dispose(): void;
 }
 
-const followDir = new THREE.Vector3();
-const followPoint = new THREE.Vector3();
-const followCentre = new THREE.Vector3();
-
-/**
- * The key light's square onto the ground under the camera, snapped to its shadow texels (its maps and the sun
- * march's hand-over follow it), and the scene's sun heights onto the camera.
- */
-function followKeyLight(r: KeyRec, scene: THREE.Scene, camera: THREE.Camera, d: readonly [number, number, number]): void {
-  const texel = (2 * r.plan.halfExtent) / r.settings.mapSize;
-  followDir.set(d[0], d[1], d[2]);
-  if (followDir.lengthSq() < 1e-12) followDir.set(0, -1, 0);
-  followDir.normalize();
-  groundUnder(scene, camera, followPoint);
-  snapToLightGrid(followPoint, followDir, texel, followCentre);
-  const light = r.light;
-  light.target.position.copy(followCentre);
-  light.position.copy(followCentre).addScaledVector(followDir, -SHADOW_PROFILE.distance);
-  light.target.updateMatrixWorld();
-  r.cached?.follow(followPoint, followCentre, followDir);
-  // Square maps: their farthest texel across the light lies a half side times √2 from the followed point.
-  r.cover = r.light.castShadow ? { point: [followPoint.x, followPoint.y, followPoint.z], direction: [followDir.x, followDir.y, followDir.z], across: Math.SQRT2 * (r.cached?.coverHalf() ?? r.plan.halfExtent), moving: Math.SQRT2 * r.plan.halfExtent } : null;
-  r.sun?.follow(followCentre, followDir, r.plan.halfExtent, SHADOW_PROFILE.distance);
-  // The map holds casters as far toward the sun as its near plane, which lies this far across from its centre.
-  const across = Math.hypot(followDir.x, followDir.z);
-  sceneShadowsOf(scene)?.sunField?.follow(camera.position.x, camera.position.z, followDir, (SHADOW_PROFILE.distance - r.plan.camera.near) * across);
-}
-
-/**
- * The ground under the camera, into `out`: walking moves the key light's square, the camera's height does not. A
- * world whose ground lies far from y = 0 (a voxel world's hills, a cave under them) tells it through the scene's
- * shadow link, else its casters fall outside the shadow camera's depth range there; its top solid cell (not the
- * camera's height) keeps what stands over a cave or a room in range. Without it, the plane y = 0.
- */
-function groundUnder(scene: THREE.Scene, camera: THREE.Camera, out: THREE.Vector3): THREE.Vector3 {
-  const ground = sceneShadowsOf(scene)?.ground?.(camera.position.x, camera.position.z) ?? null;
-  return out.set(camera.position.x, ground ?? 0, camera.position.z);
-}
-
 /** A baked or mixed ambient/hemisphere light is in the probe bake (it is the sky the probes see): inside a tile the probes replace it. */
 const probeHeldMode = (mode: string | undefined): boolean => mode === 'baked' || mode === 'mixed';
 
-/**
- * The ids of the shadow-casting directional lights, listed first: realizing a light again takes it out of `switchable`
- * and puts it back. A point or spot light's shadow is atlas tiles: the key light's map alone has a size.
- */
-/**
- * Each sun's map at its size under the cap (`capped`), in place, the light kept: three's shadow pass sets its target's
- * size from `mapSize` at the next draw (the old texture let go) and the receivers read the size as a uniform, so no
- * lit program changes.
- */
-function resizeSunMaps(suns: Iterable<KeyRec>, capped: (size: number) => number): void {
-  for (const r of suns) {
-    const size = capped(directionalShadowSettings(r.authored).mapSize);
-    if (size === r.settings.mapSize) continue;
-    r.settings.mapSize = size;
-    r.light.shadow.mapSize.set(size, size);
-    r.cached?.resize(size);
-  }
+/** The values presets blend a light from: its data's. */
+function authoredValues(l: LightLike): EnvironmentLightValues {
+  const { type, color, intensity } = l;
+  const d = l.direction ?? (type === 'spot' || type === 'directional' ? DOWN : undefined);
+  return {
+    color, intensity,
+    ...(d !== undefined && type !== 'ambient' ? { direction: [d[0] ?? 0, d[1] ?? -1, d[2] ?? 0] as [number, number, number] } : {}),
+    ...(type === 'hemisphere' ? { groundColor: l.groundColor ?? '#444444' } : {}),
+  };
 }
 
 export function createSceneLights(o: SceneLightsOptions): SceneLights {
-  const { scene } = o;
   let disposed = false;
   /** A light that stays out of realtime rendering: held by a bake (ambient/hemisphere always stay). */
   const bakedAway = (id: string, l: { type: string; mode?: string }): boolean => l.mode === 'baked' && l.type !== 'ambient' && l.type !== 'hemisphere' && o.bakedLight(id);
-  /** The quality level's largest shadow map (null: each light's own size). */
-  let shadowMapCap: number | null = null;
-  let staticTurnDeg = DEFAULT_STATIC_SHADOW_TURN_DEG; // the tier's sun turn (degrees) past which the key light's cached static map is drawn again
-  const capped = (size: number): number => (shadowMapCap === null ? size : Math.min(size, shadowMapCap));
+  /** The quality level's largest shadow map (endless: each light's own size). */
+  let shadowMapCap = Number.POSITIVE_INFINITY;
   /** Every realized light by entity, switched on and off by `select`. */
   const switchable = new Map<string, { kind: SceneLightKind; light: THREE.Light }>();
   /** The lights presets and scripts may change. */
@@ -326,19 +288,25 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
   let roomLights = false;
   /** The last selection's inputs (lights realized again are switched as it said). */
   let lastSelect: { rankOf: (entityId: string) => number; hidden: ReadonlySet<string> } | null = null;
-  /** Whether a light is realized as a layered light: its masks narrow it, or it is a point or spot light on a page with rooms. */
-  const wantsLayered = (l: { type: string }, masks: LightMasks): boolean => needsLayeredLight(masks) || (roomLights && (l.type === 'point' || l.type === 'spot'));
-  /** A point, spot or hemisphere light for an entity (null otherwise, or when a bake holds it). */
-  const localLightOf = (id: string, l: LightLike, masks: LightMasks): THREE.Light | null => {
+  /** Whether a point or spot light is realized as a layered light: its masks narrow it, or the page has rooms. */
+  const wantsLayered = (masks: LightMasks): boolean => needsLayeredLight(masks) || roomLights;
+  /** An entity's light (null: a kind that has none, or a bake holds it); a directional light has its record too. */
+  const lightOf = (id: string, l: LightLike, masks: LightMasks): THREE.Light | null => {
     if (bakedAway(id, l)) return null;
     const colour = new THREE.Color(l.color);
-    const layered = wantsLayered(l, masks);
-    if (l.type === 'hemisphere') {
-      const h = new (layered ? LayeredHemisphereLight : THREE.HemisphereLight)(colour, new THREE.Color(l.groundColor ?? '#444444'), l.intensity);
-      setLightMasks(h, masks);
-      markProbeHeld(h, probeHeldMode(l.mode));
-      return h;
+    if (l.type === 'directional') {
+      const sun = sunOf(l as AuthoredLight, masks, shadowMapCap);
+      suns.set(id, sun);
+      return sun.light;
     }
+    if (l.type === 'ambient' || l.type === 'hemisphere') {
+      // No shadow, no position dependence; the intensity is used exactly as authored.
+      const flat = l.type === 'ambient' ? new LayeredAmbientLight(colour, l.intensity) : new LayeredHemisphereLight(colour, new THREE.Color(l.groundColor ?? '#444444'), l.intensity);
+      setLightMasks(flat, masks);
+      markProbeHeld(flat, probeHeldMode(l.mode));
+      return flat;
+    }
+    const layered = wantsLayered(masks);
     if (l.type === 'point') {
       const p = new (layered ? LayeredPointLight : THREE.PointLight)(colour, l.intensity, l.range ?? 0, l.decay ?? 2);
       setLightMasks(p, masks);
@@ -351,8 +319,10 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
       setLightMasks(s, masks);
       // Three puts a new SpotLight at (0, 1, 0) (Object3D.DEFAULT_UP); at its entity's origin it shines along `direction`.
       s.position.set(0, 0, 0);
-      const d = l.direction ?? [0, -1, 0];
+      const d = l.direction ?? DOWN;
       s.target.position.set(d[0] ?? 0, d[1] ?? -1, d[2] ?? 0);
+      // The cone's target rides on the light (both at the entity's origin and turn), so it is placed with it.
+      s.add(s.target);
       // Its shadow is drawn into the shadow atlas by the light clusters (no map of its own).
       s.castShadow = l.castShadow === true;
       if (typeof l.cookie === 'string') attachCookie(s, l.cookie);
@@ -361,65 +331,23 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
     return null;
   };
 
-  // --- The key light and its shadow --------------------------------------------
-  const directionals = new Map<string, KeyRec>();
-  let keyRec: KeyRec | null = null;
+  // --- The sun, the ambient and the sky light -----------------------------------
+  const suns = new Map<string, SunRec>();
+  /** The scene's own lights of these kinds, which shine as those that are on (`on`) say. */
+  const shown = new ShownLights(o);
+  const on = { sun: null as SunRec | null, ambient: null as LayeredAmbientLight | null, hemisphere: null as LayeredHemisphereLight | null, needs: shownLightNeeds([], false), castMaps: null as ShadowMaps | null };
+  /** The realized lights changed since `on.needs` was read from them. */
+  let needsStale = false;
   /** The first frame with shadows failed (soft degradation): no light casts a shadow from then on. */
   let shadowsUnsupported = false;
   /** The shadow state (the key light's), recorded when the key light changes (never per frame). */
   let shadowState: { shadows: 'on' | 'off'; reason?: ShadowReason } = { shadows: 'off', reason: 'cast_shadow_false' };
   let shadowProbeDone = false;
-  const keyDirectionOf = (r: KeyRec | null): readonly [number, number, number] | undefined => r?.directionNow ?? r?.authored.direction;
-  /** A directional light at the derived position round the view's start square. */
-  const directionalLightOf = (id: string, l: AuthoredLight, masks: LightMasks): KeyRec => {
-    const own = directionalShadowSettings(l);
-    const settings = { ...own, mapSize: capped(own.mapSize) };
-    const start = o.startView;
-    const region: ShadowRegion = { minX: start[0] - settings.extent, maxX: start[0] + settings.extent, minY: start[1] - settings.extent, maxY: start[1] + settings.extent };
-    const direction = l.direction ?? [0, -1, 0];
-    const outcome = decideShadows({ webgl2: true, castShadow: l.castShadow === true, probeOk: true, region, direction });
-    // `outcome` always resolves `ok: true` here (webgl2: true).
-    const plan: ShadowPlan = outcome.ok ? outcome.plan : deriveShadowCamera(region, direction);
-    const [planned] = planSceneLights([l], region, outcome);
-    const light = new (needsLayeredLight(masks) ? LayeredDirectionalLight : THREE.DirectionalLight)(new THREE.Color(l.color), l.intensity);
-    setLightMasks(light, masks);
-    if (planned !== undefined && planned.kind === 'directional') {
-      light.position.set(planned.position[0], planned.position[1], planned.position[2]);
-      light.target.position.set(planned.target[0], planned.target[1], planned.target[2]);
-    }
-    // The target is not in the scene (it draws nothing): its world matrix is kept here and by the shadow follow.
-    light.target.updateMatrixWorld();
-    let cached: CachedShadowNode | null = null;
-    let sun: SunShadowed | null = null;
-    if (outcome.ok && outcome.shadows === 'on' && !shadowsUnsupported) {
-      // The shadow-camera parameters are set now; the shadow map is allocated only by the first-frame probe.
-      light.castShadow = true;
-      light.shadow.mapSize.set(settings.mapSize, settings.mapSize);
-      light.shadow.bias = settings.bias;
-      light.shadow.normalBias = settings.normalBias;
-      light.shadow.camera.left = plan.camera.left;
-      light.shadow.camera.right = plan.camera.right;
-      light.shadow.camera.top = plan.camera.top;
-      light.shadow.camera.bottom = plan.camera.bottom;
-      light.shadow.camera.near = plan.camera.near;
-      light.shadow.camera.far = plan.camera.far;
-      light.shadow.camera.updateProjectionMatrix();
-      // What a block layer cuts away from the view still casts.
-      shadowSeesCutaways(light.shadow.camera);
-      if (o.staticShadows !== null) {
-        cached = new CachedShadowNode(light, o.staticShadows, { mapSize: settings.mapSize, halfExtent: plan.halfExtent, near: plan.camera.near, far: plan.camera.far, distance: SHADOW_PROFILE.distance, bias: settings.bias, normalBias: settings.normalBias, turnDegrees: staticTurnDeg }, { reach: staticReachFromUrl(pageSearch()), shift: o.staticShift ?? staticShiftFromUrl(pageSearch()) });
-      }
-      // Past the map (and toward the sun past its casters) a voxel world's sun heights shade it, where a build has them.
-      sun = sunShadowed(withContactShadows(cached ?? shadow(light, light.shadow)));
-      (light.shadow as { shadowNode?: unknown }).shadowNode = sun.node;
-    }
-    return { id, light, authored: l, settings, plan, outcome, directionNow: null, cached, sun, cover: null };
-  };
   /** The shadow state follows the key light (a scene with a shadow-casting sun turns shadows on; the probe runs for it). */
   const applyKeyShadow = (): void => {
-    const out = keyRec?.outcome;
-    if (keyRec === null || out === undefined || !out.ok) shadowState = { shadows: 'off', reason: 'cast_shadow_false' };
-    else if (shadowsUnsupported && keyRec.authored.castShadow === true) shadowState = { shadows: 'off', reason: 'shadow_unsupported' };
+    const out = on.sun?.outcome;
+    if (out === undefined || !out.ok) shadowState = { shadows: 'off', reason: 'cast_shadow_false' };
+    else if (shadowsUnsupported && on.sun?.authored.castShadow === true) shadowState = { shadows: 'off', reason: 'shadow_unsupported' };
     else shadowState = out.shadows === 'on' ? { shadows: 'on' } : { shadows: 'off', reason: out.shadowReason ?? 'cast_shadow_false' };
   };
 
@@ -431,11 +359,9 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
     if (v.groundColor !== undefined && (rec.light as THREE.HemisphereLight).isHemisphereLight === true) (rec.light as THREE.HemisphereLight).groundColor.set(v.groundColor);
     const d = v.direction;
     if (d === undefined) return;
-    if (rec.type === 'directional') {
-      // The shadow square follows the camera: the direction is applied there each frame.
-      const key = directionals.get(rec.id);
-      if (key !== undefined) key.directionNow = [d[0], d[1], d[2]];
-    } else if ((rec.light as THREE.SpotLight).isSpotLight === true) (rec.light as THREE.SpotLight).target.position.set(d[0], d[1], d[2]);
+    const sun = suns.get(rec.id);
+    if (sun !== undefined) sun.direction = [d[0], d[1], d[2]];
+    else if ((rec.light as THREE.SpotLight).isSpotLight === true) (rec.light as THREE.SpotLight).target.position.set(d[0], d[1], d[2]);
   }
   const lightOriginals = new WeakMap<object, EnvironmentLightValues>();
   const disableShadows = (renderer: { shadowMap: { enabled: boolean } }): void => {
@@ -444,8 +370,8 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
     } catch {
       /* best effort */
     }
-    for (const r of directionals.values()) r.light.castShadow = false;
-    shadowsUnsupported = true;
+    shown.withoutShadows();
+    shadowsUnsupported = needsStale = true;
     shadowState = { shadows: 'off', reason: 'shadow_unsupported' };
   };
 
@@ -455,73 +381,39 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
   const maskOverrides = new Map<string, { lightMask?: number; shadowCasterMask?: number }>();
   /** A light's masks now: the authored ones under what a script wrote. */
   const masksOf = (id: string, l: LightLike): LightMasks => masksUnder(maskOverrides.get(id), l);
-  /** Realize a light again from its entity (a light on its entity leaves the node first: release leaves it there). */
+  /** Realize a point or spot light again from its entity (it leaves the entity's node first: release leaves it there). */
   function replaceLight(id: string): void {
     const e = realizedFrom.get(id);
     const lit = switchable.get(id);
     if (e === undefined) return;
     releaseLight(id);
-    if (lit !== undefined && (lit.kind === 'point' || lit.kind === 'spot')) {
-      lit.light.removeFromParent();
-      lit.light.dispose();
-    }
+    lit?.light.removeFromParent();
+    lit?.light.dispose();
     realizeLight(e);
   }
 
-function realizeLight(e: LightEntityLike): void {
+  function realizeLight(e: LightEntityLike): void {
     const l = (e.components as { light?: LightLike }).light;
     if (l === undefined) return;
     realizedFrom.set(e.id, e);
-    const tags = e.tags ?? 0;
-    const masks = masksOf(e.id, l);
-    const local = localLightOf(e.id, l, masks);
-    if (local !== null) {
-      // Environment presets may set its colour, intensity, direction and ground colour.
-      const d = l.direction ?? (l.type === 'spot' ? [0, -1, 0] : undefined);
-      envLights.set(e.id, {
-        light: local,
-        id: e.id,
-        tags,
-        type: l.type,
-        authored: { color: l.color, intensity: l.intensity, ...(d !== undefined ? { direction: [d[0] ?? 0, d[1] ?? -1, d[2] ?? 0] as [number, number, number] } : {}), ...(l.type === 'hemisphere' ? { groundColor: l.groundColor ?? '#444444' } : {}) },
-      });
-      revision += 1;
-      if (l.type === 'hemisphere') scene.add(local);
-      else {
-        // The cone's target rides on the light (both at the entity's origin and turn), so it is placed with it.
-        if (local instanceof THREE.SpotLight) local.add(local.target);
-        o.place(e.id, local);
-      }
-      switchable.set(e.id, { kind: l.type as SceneLightKind, light: local });
-      return;
-    }
-    // A directional or ambient light of any loaded scene: its entity's transform is irrelevant.
-    if ((l.type !== 'directional' && l.type !== 'ambient') || bakedAway(e.id, l)) return;
-    if (l.type === 'ambient') {
-      // No shadow, no position dependence; the intensity is used exactly as authored.
-      const ambient = new (needsLayeredLight(masks) ? LayeredAmbientLight : THREE.AmbientLight)(new THREE.Color(l.color), l.intensity);
-      setLightMasks(ambient, masks);
-      markProbeHeld(ambient, probeHeldMode(l.mode));
-      scene.add(ambient);
-      switchable.set(e.id, { kind: 'ambient', light: ambient });
-      envLights.set(e.id, { light: ambient, id: e.id, tags, type: 'ambient', authored: { color: l.color, intensity: l.intensity } });
-    } else {
-      const rec = directionalLightOf(e.id, l as AuthoredLight, masks);
-      scene.add(rec.light);
-      directionals.set(e.id, rec);
-      switchable.set(e.id, { kind: 'directional', light: rec.light });
-      const kd = l.direction ?? [0, -1, 0];
-      envLights.set(e.id, { light: rec.light, id: e.id, tags, type: 'directional', authored: { color: l.color, intensity: l.intensity, direction: [kd[0] ?? 0, kd[1] ?? -1, kd[2] ?? 0] } });
-    }
+    const light = lightOf(e.id, l, masksOf(e.id, l));
+    if (light === null) return;
+    const kind = l.type as SceneLightKind;
+    switchable.set(e.id, { kind, light });
+    needsStale = true;
+    // Environment presets may set its colour, intensity, direction and ground colour.
+    envLights.set(e.id, { light, id: e.id, tags: e.tags ?? 0, type: l.type, authored: authoredValues(l) });
     revision += 1;
+    if (isLocal(kind)) o.place(e.id, light);
   }
 
-function releaseLight(entityId: string): void {
+  function releaseLight(entityId: string): void {
     realizedFrom.delete(entityId);
-  if (envLights.delete(entityId)) revision += 1;
+    if (envLights.delete(entityId)) revision += 1;
     const lit = switchable.get(entityId);
     if (lit === undefined) return;
     switchable.delete(entityId);
+    needsStale = true;
     const cookie = cookies.get(lit.light);
     if (cookie !== undefined) {
       cookies.delete(lit.light);
@@ -529,15 +421,11 @@ function releaseLight(entityId: string): void {
       cookie.dispose();
     }
     cookieHolds?.releaseHolder(lit.light.uuid);
-    // A light on its entity goes with the entity's node; the scene-level ones leave the scene here.
-    if (lit.kind === 'directional' || lit.kind === 'ambient' || lit.kind === 'hemisphere') {
-      lit.light.removeFromParent();
-      if (lit.kind === 'directional') (lit.light as THREE.DirectionalLight).target.removeFromParent();
-      lit.light.dispose();
-      directionals.get(entityId)?.cached?.dispose();
-      directionals.delete(entityId);
-      if (keyRec?.id === entityId) keyRec = null;
-    }
+    // A light on its entity goes with the entity's node; one that is on gives nothing from here to the next `select`.
+    suns.delete(entityId);
+    if (on.sun?.light === lit.light) on.sun = null;
+    if (on.ambient === lit.light) on.ambient = null;
+    if (on.hemisphere === lit.light) on.hemisphere = null;
   }
 
   return {
@@ -565,32 +453,37 @@ function releaseLight(entityId: string): void {
       }
       selection = selectSceneLights(entries);
       for (const [id, r] of switchable) r.light.visible = selection.active.has(id);
-      const next = selection.directional !== null ? (directionals.get(selection.directional) ?? null) : null;
-      if (next !== keyRec || keyRec === null) {
-        keyRec = next;
-        // A sun that was key before saw none of the changes made while another was (only the key light's
-        // map drains them): its cached map is drawn again.
-        keyRec?.cached?.invalidate();
-        applyKeyShadow();
-      }
+      const lightNow = <L extends THREE.Light>(id: string | null): L | null => (id === null ? null : ((switchable.get(id)?.light as L | undefined) ?? null));
+      on.sun = (selection.directional !== null ? suns.get(selection.directional) : undefined) ?? null;
+      on.ambient = lightNow<LayeredAmbientLight>(selection.ambient);
+      on.hemisphere = lightNow<LayeredHemisphereLight>(selection.hemisphere);
+      needsStale = true;
+      applyKeyShadow();
     },
 
-    keyDirection: () => keyDirectionOf(keyRec),
+    keyDirection: () => on.sun?.direction,
     forEachLight(cb) {
-      for (const [id, r] of switchable) cb(id, r.kind, r.light, r.kind === 'directional' ? (keyDirectionOf(directionals.get(id) ?? null) ?? null) : null);
+      for (const [id, r] of switchable) cb(id, r.kind, r.light, suns.get(id)?.direction ?? null);
     },
 
-    followCamera: (camera: THREE.Camera): void => void (keyRec !== null && followKeyLight(keyRec, o.scene, camera, keyDirectionOf(keyRec) ?? [0, -1, 0])),
-    keyShadowCover: () => (keyRec !== null && !shadowsUnsupported && keyRec.light.castShadow ? keyRec.cover : null),
+    followCamera(camera): void {
+      if (needsStale) {
+        needsStale = false;
+        // On or not: a light that comes on finds its programs there.
+        const caster = shadowsUnsupported ? undefined : [on.sun, ...suns.values()].find((r) => r?.casts === true);
+        on.castMaps = caster?.maps ?? null;
+        on.needs = shownLightNeeds(switchable.values(), on.castMaps !== null);
+      }
+      if (shown.follow(camera, on, performance.now())) o.shadingChanged();
+    },
+    keyShadowCover: () => shown.cover,
 
     beforeFrame(renderer): boolean {
-      // The static casters' changes this frame go to the key light's cached map (none: they are forgotten).
-      if (keyRec?.cached != null) keyRec.cached.roll();
-      else o.staticShadows?.drain(null);
+      shown.roll();
       // The first frame of a scene with shadows is the probe: shadows go on before it (and before a
       // precompile, so the programs are built with them). A scene with no shadow-casting light never
       // enables `shadowMap`.
-      if (shadowState.shadows !== 'on' || shadowProbeDone) return false;
+      if (!shown.casts || shadowProbeDone) return false;
       shadowProbeDone = true;
       try {
         renderer.shadowMap.enabled = true;
@@ -604,15 +497,15 @@ function releaseLight(entityId: string): void {
     },
 
     disableShadows,
-    warmShadowCasters: (renderer, scene, objects) => (shadowState.shadows === 'on' && keyRec?.cached != null && keyRec.light.castShadow ? keyRec.cached.warmCasters(renderer, scene, objects) : 0),
+    warmShadowCasters: (renderer, scene, objects, pipelines = null) => shown.warmCasters(renderer, scene, objects, pipelines),
 
     probeAgain(): void {
       shadowProbeDone = false;
     },
 
     rendererReplaced(): void {
-      if (shadowState.shadows === 'on') shadowProbeDone = false;
-      keyRec?.cached?.invalidate();
+      if (shown.casts) shadowProbeDone = false;
+      shown.invalidate();
     },
 
     get revision(): number {
@@ -628,7 +521,6 @@ function releaseLight(entityId: string): void {
       if (!envLightsTouched) return;
       envLightsTouched = false;
       for (const rec of envLights.values()) setLightValues(rec, rec.authored);
-      for (const key of directionals.values()) key.directionNow = null;
     },
 
     applyOverrides(ov, blending, rangeOf): boolean {
@@ -645,15 +537,16 @@ function releaseLight(entityId: string): void {
         const l = (realizedFrom.get(id)!.components as { light?: LightLike }).light;
         if (lit === undefined || l === undefined) continue;
         const masks = masksOf(id, l);
-        if (wantsLayered(l, masks) !== isLayeredLight(lit.light)) {
+        if (isLocal(lit.kind) && wantsLayered(masks) !== isLayeredLight(lit.light)) {
           replaceLight(id);
           replaced = true;
           continue;
         }
-        const casters = isLayeredLight(lit.light) ? lit.light.shadowCasterMask : masks.shadowCasterMask;
         setLightMasks(lit.light, masks);
-        // Other casters in the key light's cached static map.
-        if (casters !== masks.shadowCasterMask) directionals.get(id)?.cached?.invalidate();
+        needsStale = true;
+        // Other casters in the sun's shadow maps.
+        const sun = suns.get(id);
+        if (sun !== undefined) sun.maps = { ...sun.maps, casters: masks.shadowCasterMask };
       }
       for (const rec of envLights.values()) {
         let original = lightOriginals.get(rec);
@@ -676,10 +569,10 @@ function releaseLight(entityId: string): void {
       // coming back find the lights as they left them.
       if (!on || roomLights) return;
       roomLights = true;
-      const ids = [...switchable].filter(([, r]) => r.kind === 'point' || r.kind === 'spot').map(([id]) => id);
+      const ids = [...switchable].filter(([, r]) => isLocal(r.kind)).map(([id]) => id);
       for (const id of ids) {
         const l = (realizedFrom.get(id)?.components as { light?: LightLike } | undefined)?.light;
-        if (l !== undefined && wantsLayered(l, masksOf(id, l)) !== isLayeredLight(switchable.get(id)!.light)) replaceLight(id);
+        if (l !== undefined && wantsLayered(masksOf(id, l)) !== isLayeredLight(switchable.get(id)!.light)) replaceLight(id);
       }
       // Before the first selection the scene is still being realized: its programs are built after it anyway.
       if (lastSelect === null) return;
@@ -688,20 +581,22 @@ function releaseLight(entityId: string): void {
     },
 
     setLimits(limits): void {
-      staticTurnDeg = limits.staticShadowTurnDeg ?? staticTurnDeg; // kept with no sun yet: a sun realized later takes it
-      for (const r of directionals.values()) r.cached?.setTurnDegrees(staticTurnDeg);
-      const cap = limits.shadowMapSize;
-      if (cap === shadowMapCap) return;
-      shadowMapCap = cap;
-      resizeSunMaps(directionals.values(), capped);
+      if (limits.staticShadowTurnDeg !== undefined) shown.setTurnDegrees(limits.staticShadowTurnDeg);
+      shadowMapCap = limits.shadowMapSize ?? Number.POSITIVE_INFINITY;
+      for (const r of suns.values()) {
+        const mapSize = Math.min(directionalShadowSettings(r.authored).mapSize, shadowMapCap);
+        if (mapSize !== r.maps.mapSize) r.maps = { ...r.maps, mapSize };
+      }
+      needsStale = true;
     },
 
     diagnostics(): LightsDiagnostics {
       const d: LightsDiagnostics = { shadows: shadowState.shadows };
-      if (shadowState.shadows === 'on' && keyRec !== null && keyRec.light.castShadow) d.shadowMapSize = keyRec.settings.mapSize;
+      if (shadowState.shadows === 'on' && on.sun !== null) d.shadowMapSize = on.sun.maps.mapSize;
       // `shadowReason` is present iff `shadows === 'off'`.
       if (shadowState.shadows === 'off' && shadowState.reason !== undefined) d.shadowReason = shadowState.reason;
-      if (shadowState.shadows === 'on' && keyRec?.cached != null && keyRec.light.castShadow) d.shadowMaps = keyRec.cached.diagnostics();
+      const maps = shadowState.shadows === 'on' ? shown.mapCounts : null;
+      if (maps !== null) d.shadowMaps = maps;
       if (selection !== null && !disposed) d.lights = { directional: selection.directional, ambient: selection.ambient, hemisphere: selection.hemisphere, local: selection.localTotal, cookies: cookies.size };
       return d;
     },
@@ -709,6 +604,7 @@ function releaseLight(entityId: string): void {
     dispose(): void {
       disposed = true;
       for (const light of cookies.keys()) cookieHolds?.releaseHolder(light.uuid);
+      shown.dispose();
     },
   };
 }

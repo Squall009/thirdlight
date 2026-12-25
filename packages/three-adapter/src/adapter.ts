@@ -31,7 +31,7 @@
 import { buildPacerOf, type BuildPacer } from './build-pacer';
 import * as THREE from 'three';
 import { resolveVoxelWorld, type QualityLevelConfig, type VoxelWorldComponent } from '@thirdlight/project-model';
-import { pageFlagOn } from '@thirdlight/shared';
+import { frameArbiter, pageFlagOn } from '@thirdlight/shared';
 import { createResourceManager, type ResourceManager } from '@thirdlight/runtime';
 
 import { AdapterEffects } from './adapter-effects';
@@ -58,6 +58,7 @@ import { createGpuTiming } from './gpu-timing';
 import { GpuLoad } from './gpu-headroom';
 import { drawOwner, IsolationView } from './isolation-view';
 import { addBoxLightmapUv, createLightmapSet, type LightingBakeLike, type LightmapSet } from './lightmaps';
+import { sceneTurns } from './lighting-turns';
 import { createSceneLights } from './lights-shadows';
 import { LOD_TUNING_KEY } from './lod-switch';
 import { OcclusionCuller } from './occlusion';
@@ -66,6 +67,7 @@ import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
 import { rebuildPrograms } from './quality-programs';
 import { skinnedBatchWarm, warmSetShadowsFromUrl, warmShownModels } from './program-warmer';
+import { NextPicture } from './next-picture';
 import { listenBuildReleased, pinBuilds } from './node-builds';
 import { INSTANCE_SET_KEY } from './instancing';
 import { ProgramsAfterReady } from './programs-after-ready';
@@ -180,15 +182,24 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   graph.onStaticChange(staticChanged);
   // Draws under the scene outside the graph (voxel worlds) report their static casters' changes and the ground here.
   attachSceneShadows(scene, { revision: staticShadows, ground: null });
-  /** The loaded scenes' lights and the key light's shadow (lights-shadows.ts): a point or spot light hangs on its entity's node; the others off the scene. */
+  // What is on the screen when the scene's lights change keeps the programs it has until the new ones are there.
+  const turns = sceneTurns({ scene, gate: () => precompile, warmer: () => level.warmer, camera: () => state.camera, drawAgain: () => opts.onChange?.() });
+  const nextPicture = new NextPicture({
+    turns,
+    build: (groups, done) => precompile.wantBackground(groups, done, false, true),
+    besides: () => level.warmer.representatives(),
+    landed: () => precompile.turned(),
+    drawAgain: () => opts.onChange?.(),
+  });
+  /** The loaded scenes' lights and the key light's shadow (lights-shadows.ts): a point or spot light hangs on its entity's node; the scene has one of each other kind. */
   const lights = createSceneLights({
-    scene, staticShadows, startView, resources,
+    scene, staticShadows, turns, resources,
     ...(opts.staticShift !== undefined ? { staticShift: opts.staticShift } : {}),
     loadCookie: opts.lights?.loadTexture ?? opts.materials?.loadTexture ?? opts.environment?.loadTexture ?? null,
     bakedLight: (id) => state.lightmaps?.isBakedLight(id) === true,
     place: (id, light) => graph.nodeFor(id)?.add(light),
     shadingChanged: () => {
-      precompile.want();
+      precompile.turned();
       opts.onChange?.();
     },
     tagBits: environment.look.tagBits,
@@ -233,8 +244,8 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     opts.onChange?.();
   };
   attachDecalPrograms(scene, new DecalPrograms(buildAwaited('decals')));
-  // And what is drawn for the first time waits for its program, out of the picture (or its members drawn for it).
-  attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw')));
+  // What is drawn for the first time waits for its program, out of the picture (or its members drawn for it).
+  attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw'), undefined, turns));
   effects.registerGpuHide(level.interactors);
   const entities = new AdapterEntities(entityDocs, {
     graph, lights, splines: level.splines, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, materials,
@@ -304,7 +315,12 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   let clustersNow: AdapterClusters | null = null;
   const scenes: AdapterScenes = new AdapterScenes({
     runtime: opts.runtime, entities, realization: () => models.realization, lightmaps: () => state.lightmaps, forgetLook: (id) => frame.forgetLook(id), preparations,
-    requestPrecompile: () => precompile.want(), selectLights, followProbes: (ids) => {
+    requestPrecompile: () => precompile.want(), arrived: () => precompile.arrived(),
+    realizeMs: () => (opts.slicedScenes === true && precompile.goesOn() ? frameArbiter.grant('sceneRealize', frameArbiter.intervalMs ?? 1000 / 60) : Infinity),
+    releaseLights: (ids) => {
+      for (const id of ids) lights.release(id);
+    },
+    selectLights, followProbes: (ids) => {
       // The realized scenes: their probe tiles and their saved lighting.
       followed = [...ids];
       probes.follow(followed);
@@ -348,10 +364,11 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     sceneNames: () => (followed.length > 0 ? followed : [(opts.snapshot.scene as { sceneId?: string }).sceneId ?? '']),
     canvas: renderer.canvas as { setAttribute?(name: string, value: string): void } | null,
     shadingChanged: () => {
-      precompile.want();
+      precompile.turned();
       opts.onChange?.();
     },
-    movers: () => level.movers.movers(),
+    turns,
+    movers: (lamps) => level.movers.movers(lamps),
     staticRevision: () => staticShadows?.value ?? 0,
     staticChanges: () => staticShadows?.takeLocal() ?? null,
     drawAgain: () => opts.onChange?.(),
@@ -422,9 +439,9 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       if (scope !== undefined) {
         markStatic(root, scope);
         markStaticModelRead(surfaceCache, opts, entityDocs, entityId, root);
-        // Marked after its meshes came into the scene: the static shadow map takes them now (a set reports where it arrives).
-        if (!staticSets || !isGpuCopySetGroup(root)) staticShadows?.bump();
-      }
+        // Marked after its meshes came into the scene: the static shadows take them now (a set reports where it arrives).
+        if (!staticSets || !isGpuCopySetGroup(root)) staticShadows?.arrivedUnder(root);
+      } else level.movers.castsNow(root);
       state.lightmaps?.apply(entityId, root);
       opts.onChange?.();
     },
@@ -440,12 +457,12 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   tiledSet.of = (id) => models.realization?.isTiledSet?.(id) === true;
   scenes.followProbes();
   // Pipelines precompiled ahead of a present (precompile-gate.ts).
-  const precompile = new PrecompileGate(() => state.disposed);
+  const precompile = new PrecompileGate(() => state.disposed, () => renderer.backend === 'webgpu');
   // The clustered lights' object for the lights realized so far (its shading change asks for the precompile).
   clustersNow = clusters;
   clusters.syncLight();
   const parts: AdapterParts = {
-    opts, scene, state, graph, materials, effects, entities, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, occlusion, precompile, qualityControl, renderControl, gpuTiming, gpuLoad,
+    opts, scene, state, graph, materials, effects, entities, scenes, models, renderer, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, occlusion, precompile, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
     afterReady: new ProgramsAfterReady(),
     clockStart, selectLights, regroupEntity,
     environmentFrame: {
@@ -458,6 +475,10 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
       fogVolumes: () => entities.fogVolumesNow(),
       underwater: (expected) => stageOf(materialLibrary?.fluid.underwater, expected),
       fogMarch: (expected) => stageOf(materialLibrary?.fluid.fogMarch, expected),
+      turns,
+      // Only there do frames go on with the programs they have.
+      next: () => (renderer.backend === 'webgpu' ? nextPicture : undefined),
+      scenes: () => scenes.ids,
     },
     // The scene as the frame would draw it, compiled: the environment renderer's scene pass, or the canvas.
     compileFrame: (r: AnyRenderer, objects?: readonly THREE.Object3D[]): Precompile => (environment.renderer !== null ? environment.renderer.compileAsync(state.camera!, objects) : compileIntoTarget(r, scene, state.camera!, r.getRenderTarget(), r.getMRT(), objects)),

@@ -28,16 +28,19 @@
  * names none asks for the whole scene's precompile.
  *
  * Shadow programs: a precompile draws no shadow pass, so the shadow programs
- * of what is held are built by a real pass of the key light's shadow maps over
- * those draws alone, one group a frame (`wantShadows`): a voxel world's shadow
- * stand-ins (`voxel-shadow`, `voxel-depth`; shown while held, so their frames
- * are held), and the casting draws of an arriving instance set or shared
- * model draw (`copies-shadow`, one a shadow key not built yet: `shadowKeyOf`;
- * hidden while held, so their frames present, one draw a group). Such a draw is
- * shown once its colour and its shadow programs are built: each held draw
- * shows once the groups it waits for are built (its own, and another draw's
- * that builds a key it skipped), whatever the draws handed before it wait for,
- * without waiting for the gate to be idle.
+ * of what is held are built by a real pass of the key light's shadow maps and
+ * of the lamps' atlas over those draws alone, one group a frame
+ * (`wantShadows`; the driver makes their pipelines on its own threads once a
+ * picture was drawn, and a group is built when they are there): a voxel
+ * world's shadow stand-ins (`voxel-shadow`, `voxel-depth`), and the casting
+ * draws of an arriving instance set or shared model draw (`copies-shadow`,
+ * one a shadow key not built yet: `shadowKeyOf`). Both stay hidden while
+ * held, so their frames present, one draw a group; a world's before the first
+ * picture hold it, several a group: the picture waits for its shadows.
+ * A set's draw is shown once its colour and its shadow programs are
+ * built: each held draw shows once the groups it waits for are built (its own,
+ * and another draw's that builds a key it skipped), whatever the draws handed
+ * before it wait for, without waiting for the gate to be idle.
  *
  * After a quality change that changed programs, the scene's other draws
  * (props, cover, effects: the voxel worlds' are compiled first, holding the
@@ -280,16 +283,16 @@ export function warmSetShadowsFromUrl(search: string): boolean {
 const SHADOW_KINDS: ReadonlySet<WarmKind> = new Set<WarmKind>(['voxel-shadow', 'voxel-depth']);
 
 /**
- * The most draws one shadow group of shown stand-ins builds (a voxel world's): their frame is held, never presented,
+ * The most draws one shadow group of a voxel world's stand-ins builds before the first picture: no frame presents then,
  * so a group may take longer than an interval; four (about 4 ms a draw) clear a world's stand-ins four times as fast
  * as one a frame.
  */
 export const WARM_SHADOW_GROUP_DRAWS = 4;
 
 /**
- * The draws one shadow group of a hidden instance set builds: its frame presents while the group builds on the main
- * thread (about 4 ms a draw measured), so one draw keeps that frame within its interval at 30 Hz; four made a 12-17 ms
- * frame. Few groups are wanted: sets of one look share a key (`shadowKeyOf`).
+ * The draws one shadow group builds in a frame that presents (an instance set's, a voxel world's later on): the group
+ * builds on the main thread (about 4 ms a draw measured), so one draw keeps that frame within its interval at 30 Hz;
+ * four made a 12-17 ms frame. Few groups are wanted: sets of one look share a key (`shadowKeyOf`).
  */
 export const WARM_SET_SHADOW_GROUP_DRAWS = 1;
 
@@ -332,10 +335,9 @@ export interface WarmDraw {
 
 /**
  * A held draw of `meshes` made for their programs, one a program key not in `built` (a key is added once its
- * precompile has run). `inScene`: shown in the scene while held (a shadow pass inside the precompile draws the
- * scene's casters), hidden again after; otherwise compiled alone, never shown.
+ * precompile, or its shadow pass, has run). They are built alone, never shown.
  */
-export function meshWarmDraw(kind: WarmKind, meshes: () => Iterable<THREE.Mesh>, built: Set<string>, o: { readonly inScene?: boolean; alive?(): boolean } = {}): WarmDraw {
+export function meshWarmDraw(kind: WarmKind, meshes: () => Iterable<THREE.Mesh>, built: Set<string>, o: { alive?(): boolean } = {}): WarmDraw {
   let held: THREE.Mesh[] = [];
   return {
     kind,
@@ -344,14 +346,9 @@ export function meshWarmDraw(kind: WarmKind, meshes: () => Iterable<THREE.Mesh>,
       return held.length > 0;
     },
     objects: () => held,
-    hold: () => {
-      if (o.inScene === true) for (const m of held) m.visible = true;
-    },
+    hold: () => undefined,
     release: () => {
-      for (const m of held) {
-        built.add(programKeyOf(m));
-        if (o.inScene === true) m.visible = false;
-      }
+      for (const m of held) built.add(programKeyOf(m));
       held = [];
     },
     alive: () => o.alive?.() ?? true,
@@ -447,9 +444,11 @@ export interface ProgramWarmerDeps {
   wantGroups?(groups: readonly (readonly THREE.Object3D[])[]): void;
   /** Ask for precompiles of these objects alone, one a group, while frames present, `first` ahead of those that wait (absent: as `wantGroups`). */
   wantBackground?(groups: readonly (readonly THREE.Object3D[])[], done?: (ok?: boolean) => void, first?: boolean): void;
+  /** Whether frames present and go on without what is being built (absent: the picture may wait for it). */
+  goesOn?(): boolean;
   /**
-   * Ask for these objects' shadow programs, one group a frame; `presents`: the objects stay hidden while held, so
-   * those frames present (absent: shadow programs are built at their first draw).
+   * Ask for these objects' shadow programs, one group a frame; `presents`: those frames present
+   * (absent: shadow programs are built at their first draw).
    */
   wantShadows?(groups: readonly (readonly THREE.Object3D[])[], presents: boolean, done?: (ok?: boolean) => void): void;
 }
@@ -656,7 +655,7 @@ export class ProgramWarmer {
     // What is missing from the picture until it is built: ahead of what is only on its way into it.
     const awaited: Owned[] = [];
     const bgByKey = new Map<string, Owned>();
-    // Shown while held (voxel stand-ins: their frames are held), and the hidden sets' casting draws (frames present).
+    // The voxel stand-ins' (the first picture waits for them, a later one does not), and the arriving sets' casting draws.
     const shadows: Owned[] = [];
     const setShadows = new Map<string, Owned>();
     const drawn: WarmDraw[] = [];
@@ -814,7 +813,8 @@ export class ProgramWarmer {
         },
       );
     };
-    hand(shadows, WARM_SHADOW_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantShadows!([x], false, (ok) => done(i, ok))));
+    const live = this.deps.goesOn?.() === true;
+    hand(shadows, live ? WARM_SET_SHADOW_GROUP_DRAWS : WARM_SHADOW_GROUP_DRAWS, (g, done) => g.forEach((x, i) => this.deps.wantShadows!([x], live, (ok) => done(i, ok))));
     // A precompile holds the present while it runs: asked for only when something needs it.
     if (whole) this.deps.want();
     if (objects.length > 0) {
@@ -873,6 +873,11 @@ export class ProgramWarmer {
     if (fresh > 0) this.handed['copies-shadow'] = (this.handed['copies-shadow'] ?? 0) + fresh;
   }
 
+  /** A draw in the scene for each program built ahead for models that came: drawn now or not (a level of detail out of use). */
+  representatives(): THREE.Object3D[] {
+    return [...this.fgColourReps.values()].filter(isAttachedToScene);
+  }
+
   stats(): ProgramWarmerStats {
     let far = 0;
     for (const d of this.held) if (d.kind === 'far') far += 1;
@@ -888,37 +893,30 @@ function isAttachedToScene(o: THREE.Object3D): boolean {
 }
 
 /**
- * Collect visible drawables below `scene` (excluding draws rendered elsewhere or
- * after the pyramid whose `onBeforeRender` performs a nested render),
- * deduplicating single-material meshes by colour program key.
+ * The visible drawables below `scene` that a frame of `camera` may draw (none rendered elsewhere, nor after the pyramid,
+ * whose `onBeforeRender` performs a nested render), in or out of its view. `first`: none before it has its colour
+ * program (always so where the program cannot be told by a key).
  */
-export function dedupedSceneDrawables(scene: THREE.Object3D, camera?: THREE.Camera): THREE.Object3D[] {
+export function eachSceneDrawable(scene: THREE.Object3D, camera: THREE.Camera | undefined, visit: (o: THREE.Object3D, first: boolean) => void): void {
   const seen = new Set<string>();
-  const out: THREE.Object3D[] = [];
   const walk = (o: THREE.Object3D): void => {
     if (!o.visible) return;
     const d = o as THREE.Object3D & { isMesh?: boolean; isLine?: boolean; isPoints?: boolean; isSprite?: boolean };
     const isDrawable = d.isMesh === true || d.isLine === true || d.isPoints === true || d.isSprite === true;
-    if (
-      isDrawable &&
-      o.userData[DRAWN_ELSEWHERE_KEY] !== true &&
-      o.userData[AFTER_PYRAMID_KEY] !== true &&
-      (camera === undefined || o.layers.test(camera.layers))
-    ) {
-      const m = o as THREE.Mesh;
-      if (m.isMesh === true && !Array.isArray(m.material) && m.material !== undefined && m.geometry !== undefined) {
-        const key = colourKeyOf(m, 'model');
-        if (key === null || !seen.has(key)) {
-          if (key !== null) seen.add(key);
-          out.push(m);
-        }
-      } else {
-        out.push(o);
-      }
+    if (isDrawable && o.userData[DRAWN_ELSEWHERE_KEY] !== true && o.userData[AFTER_PYRAMID_KEY] !== true && (camera === undefined || o.layers.test(camera.layers))) {
+      const key = colourKeyOf(o, 'model');
+      visit(o, key === null || !seen.has(key));
+      if (key !== null) seen.add(key);
     }
     for (const c of o.children) walk(c);
   };
   walk(scene);
+}
+
+/** One drawable of `scene` for each colour program ({@link eachSceneDrawable}). */
+export function dedupedSceneDrawables(scene: THREE.Object3D, camera?: THREE.Camera): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  eachSceneDrawable(scene, camera, (o, first) => void (first && out.push(o)));
   return out;
 }
 
@@ -945,5 +943,25 @@ export function sceneLightingWarmDraw(scene: THREE.Object3D, alive: () => boolea
       held = [];
     },
     alive,
+  };
+}
+
+/**
+ * The programs of what `objects` answers (asked as it is handed over), built in the background as the scene is lit
+ * from now on: nothing is hidden for them, `done` once they are there or given up on.
+ */
+export function relitWarmDraw(objects: () => readonly THREE.Object3D[], done: () => void): WarmDraw {
+  let held: readonly THREE.Object3D[] = [];
+  return {
+    kind: 'rebuild',
+    background: true,
+    wanted: () => {
+      held = objects();
+      return true;
+    },
+    objects: () => held,
+    hold: () => undefined,
+    release: done,
+    alive: () => true,
   };
 }

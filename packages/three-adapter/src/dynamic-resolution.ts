@@ -9,10 +9,14 @@
  * plus what passes in encoders of their own cost by their own timestamps
  * (`gpu-pass-times.ts`): they take from the same frame, so the scale has to
  * leave them room though it cannot make them cheaper.
+ * Timestamps do not hold everything a frame costs the GPU (what no pass is
+ * timed for, the browser's own drawing). Frames that keep coming late though
+ * the page was ready for them say what is missing: the GPU then needs the
+ * whole budget, and the difference is counted on top from there on.
  * Without GPU timing (WebGL 2 without the disjoint timer extension) it reads
  * the time between frames, and only counts a slow frame as the GPU's when
  * the page's own work was well inside the budget (a frame slow on the CPU
- * gets nothing from fewer pixels).
+ * gets nothing from fewer pixels), or when such late frames keep coming.
  *
  * Never thrash (Unity's and Unreal's dynamic resolution have the same three
  * guards): decisions are made on windows of frames, not single frames; a
@@ -24,7 +28,7 @@
 
 /** The decision window: long enough to average a resolve's frames, short enough to react within half a second. */
 export const DRS_WINDOW_MS = 250;
-/** Scales are multiples of this (a target resize per step, never per frame). */
+/** Scales are multiples of this, and the ends of the range (a step per decision, never per frame). */
 export const DRS_STEP = 0.05;
 /** A window is over budget past this share of it (the rest is headroom for spikes). */
 export const DRS_OVER = 0.9;
@@ -64,6 +68,15 @@ export const DRS_FRAME_SLOW = 1.2;
 export const DRS_CPU_SHARE = 0.6;
 /** Without GPU timing: the fixed step (there is no load to aim at). */
 export const DRS_FRAME_STEP = 0.1;
+/** Late frames the page was ready for are looked for over this many windows (four seconds; at most 32, a bit each) ... */
+const WAIT_WINDOWS = 16;
+/** ... and are the GPU's when this many of them had one: a hitch or two is not a GPU over its budget. */
+const WAIT_LEAST = 4;
+/** What they said is missing from the timestamps is forgotten after this long without one, twice as long each time it had to be learned again. */
+const UNSEEN_HOLD_MS = 30_000;
+const UNSEEN_HOLD_MAX_MS = 480_000;
+/** The share of a frame's GPU time that does not follow the pixels (shadow maps, the light's update, the upscale), for what the lowest scale would need. */
+const FIXED_SHARE = 0.3;
 
 export interface DynamicResolutionFrame {
   /** performance.now() of the frame. */
@@ -80,13 +93,17 @@ export interface DynamicResolutionFrame {
   readonly cpuMs: number;
   /** The frame's budget (ms): the frame-rate cap's, else 60 fps. */
   readonly budgetMs: number;
+  /** Frames since the last call that came late though the page was ready for them (`FramePacingStats.waitedFrames`; absent: not known). */
+  readonly waited?: number;
 }
 
 export interface DynamicResolutionState {
   readonly scale: number;
   readonly source: 'gpu' | 'frame' | null;
-  /** The last window's load (GPU ms, or frame ms without GPU timing). */
+  /** The last window's load (GPU ms with what its timestamps miss, or frame ms without GPU timing). */
   readonly loadMs: number | null;
+  /** Of it, what late frames said the timestamps miss (ms). */
+  readonly unseenMs: number;
   readonly stepsDown: number;
   readonly stepsUp: number;
   /** Windows of fast frames the next up step waits for. */
@@ -124,6 +141,14 @@ export class DynamicResolution {
   private stressFrom = Infinity;
   private stressPending = 0;
   private lastNow = 0;
+  private budget = 0;
+  /** Whether each of the last windows had a frame the page waited for (a bit each, the newest lowest), and this window's. */
+  private waits = 0;
+  private waited = false;
+  private unseen = 0;
+  private unseenHold = UNSEEN_HOLD_MS;
+  private waitedAt = -Infinity;
+  private forgotAt = -Infinity;
 
   constructor(min: number, max: number) {
     this.min = min;
@@ -145,7 +170,21 @@ export class DynamicResolution {
     this.slow = 0;
     this.fast = 0;
     this.upWait = DRS_UP_WINDOWS;
+    this.waits = 0;
+    this.unseen = 0;
+    this.unseenHold = UNSEEN_HOLD_MS;
     this.clearWindow();
+  }
+
+  /** What the GPU needs for a frame at the scale drawn now (ms; null: not measured). */
+  gpuMs(): number | null {
+    return this.source === 'gpu' ? this.loadMs : null;
+  }
+
+  /** What it would need at the lowest scale of the range (ms; null: not measured). */
+  leastGpuMs(): number | null {
+    const now = this.gpuMs();
+    return now === null ? null : now * (FIXED_SHARE + (1 - FIXED_SHARE) * (this.min / this.scale) ** 2);
   }
 
   /**
@@ -162,7 +201,7 @@ export class DynamicResolution {
   }
 
   state(): DynamicResolutionState {
-    return { scale: this.scale, source: this.source, loadMs: this.loadMs, stepsDown: this.stepsDown, stepsUp: this.stepsUp, upWait: this.upWait, stressed: this.lastNow >= this.stressFrom && this.lastNow < this.stressUntil };
+    return { scale: this.scale, source: this.source, loadMs: this.loadMs, stepsDown: this.stepsDown, stepsUp: this.stepsUp, upWait: this.upWait, unseenMs: this.unseen, stressed: this.lastNow >= this.stressFrom && this.lastNow < this.stressUntil };
   }
 
   /** One drawn frame; the scale to draw the next one at. */
@@ -174,6 +213,14 @@ export class DynamicResolution {
       this.stressPending = 0;
     }
     if (this.windowStart === null) this.windowStart = f.now;
+    // Frames are to come faster than before: the scale they fit at is taken now, not after two windows of late ones.
+    if (f.budgetMs < this.budget * DRS_OVER && this.source === 'gpu' && this.loadMs !== null && this.loadMs > f.budgetMs * DRS_OVER) {
+      this.down(f.now, this.aim(f.budgetMs, this.loadMs));
+      this.windowStart = f.now;
+      this.clearWindow();
+    }
+    this.budget = f.budgetMs;
+    if ((f.waited ?? 0) > 0) this.waited = true;
     const stress = f.now >= this.stressFrom && f.now < this.stressUntil ? f.budgetMs * 2 : 0;
     this.measuresGpu = f.measuresGpu;
     if (f.gpuMs !== null) {
@@ -206,23 +253,26 @@ export class DynamicResolution {
 
   private decide(now: number, budget: number): void {
     if (now - this.lastDownAt > DRS_SETTLE_MS) this.upWait = DRS_UP_WINDOWS;
+    const waiting = this.keepsWaiting(now);
     if (this.measuresGpu) {
       // A window without a resolved GPU time (resolves lag a few frames) decides nothing.
       if (this.gpuN === 0) return;
-      const load = this.gpuSum / this.gpuN + this.besideSum / this.cpuN;
+      const timed = this.gpuSum / this.gpuN + this.besideSum / this.cpuN;
+      if (waiting) this.unseen = Math.max(this.unseen, budget - timed);
+      const load = timed + this.unseen;
       this.source = 'gpu';
       this.loadMs = load;
       if (load > budget * DRS_OVER) {
         this.fast = 0;
-        if (++this.slow < DRS_DOWN_WINDOWS) return;
-        // GPU time follows the pixels: the scale that brings the load to the target, at least one step down.
-        const aim = floorStep(this.scale * Math.sqrt((budget * DRS_DOWN_TARGET) / load));
-        this.down(now, Math.min(aim, this.scale - DRS_STEP));
+        // Two slow windows, or late frames over several.
+        if (++this.slow < DRS_DOWN_WINDOWS && !waiting) return;
+        this.down(now, this.aim(budget, load));
         return;
       }
       this.slow = 0;
       if (this.scale >= this.max) return;
-      const up = Math.min(this.max, this.scale + DRS_MAX_UP, floorStep(this.scale * Math.sqrt((budget * upTarget(budget)) / load)));
+      const fits = this.scale * Math.sqrt((budget * upTarget(budget)) / load);
+      const up = Math.min(this.scale + DRS_MAX_UP, fits >= this.max ? this.max : floorStep(fits));
       if (up <= this.scale + 1e-6) {
         this.fast = 0;
         return;
@@ -236,9 +286,9 @@ export class DynamicResolution {
     const cpu = this.cpuSum / Math.max(1, this.cpuN);
     this.source = 'frame';
     this.loadMs = interval;
-    if (interval > budget * DRS_FRAME_SLOW && cpu < budget * DRS_CPU_SHARE) {
+    if (waiting || (interval > budget * DRS_FRAME_SLOW && cpu < budget * DRS_CPU_SHARE)) {
       this.fast = 0;
-      if (++this.slow < DRS_DOWN_WINDOWS) return;
+      if (++this.slow < DRS_DOWN_WINDOWS && !waiting) return;
       this.down(now, this.scale - DRS_FRAME_STEP);
       return;
     }
@@ -250,6 +300,34 @@ export class DynamicResolution {
     // No load to aim at: a fixed step, after twice the wait (a step that does not hold costs a visible change).
     if (++this.fast < this.upWait * 2) return;
     this.up(now, this.scale + DRS_FRAME_STEP);
+  }
+
+  /** GPU time follows the pixels: the scale that brings `load` to the target share of `budget`, at least one step down. */
+  private aim(budget: number, load: number): number {
+    return Math.min(floorStep(this.scale * Math.sqrt((budget * DRS_DOWN_TARGET) / load)), this.scale - DRS_STEP);
+  }
+
+  /**
+   * Whether frames the page was ready for came late in enough of the last windows, asked once a window. The windows are
+   * then looked at anew: what the next ones hold is the next scale's. Long without one, what they said is forgotten
+   * (the scene that needed it may be gone).
+   */
+  private keepsWaiting(now: number): boolean {
+    this.waits = ((this.waits << 1) | (this.waited ? 1 : 0)) & ((1 << WAIT_WINDOWS) - 1);
+    if (this.waited) this.waitedAt = now;
+    this.waited = false;
+    let n = 0;
+    for (let bits = this.waits; bits !== 0; bits &= bits - 1) n += 1;
+    if (n >= WAIT_LEAST) {
+      this.waits = 0;
+      if (this.unseen === 0) this.unseenHold = now - this.forgotAt < this.unseenHold ? Math.min(UNSEEN_HOLD_MAX_MS, this.unseenHold * 2) : UNSEEN_HOLD_MS;
+      return true;
+    }
+    if (this.unseen > 0 && now - this.waitedAt > this.unseenHold) {
+      this.unseen = 0;
+      this.forgotAt = now;
+    }
+    return false;
   }
 
   private down(now: number, to: number): void {
@@ -264,7 +342,8 @@ export class DynamicResolution {
   }
 
   private up(now: number, to: number): void {
-    const next = Math.min(this.max, quantize(to));
+    // The most need not be a multiple of the step (two thirds of the screen is not): it is reached all the same.
+    const next = to >= this.max ? this.max : quantize(to);
     this.fast = 0;
     if (next <= this.scale) return;
     this.scale = next;

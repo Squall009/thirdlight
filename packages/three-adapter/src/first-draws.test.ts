@@ -143,6 +143,23 @@ describe('what a live frame draws for the first time', () => {
     expect(s.draw(background)).toEqual({ drawn: [background], builds: 1 });
   });
 
+  it('of the background waits as well where the scene names what is drawn in its place', () => {
+    const dome = s.mesh();
+    s.draw(dome, false);
+    dome.removeFromParent();
+    const background = s.mesh(new THREE.MeshNormalMaterial());
+    background.removeFromParent();
+    s.scene.userData[STAND_INS_KEY] = () => [dome];
+    expect(s.draw(background)).toEqual({ drawn: [dome], builds: 0 });
+    // A draw in the scene has nothing to do with it.
+    const other = s.mesh(new THREE.MeshLambertMaterial());
+    expect(s.draw(other)).toEqual({ drawn: [], builds: 0 });
+    expect(asked.map((x) => x.object)).toEqual([background, other]);
+    s.draw(background, false);
+    asked[0]!.done(true);
+    expect(s.draw(background)).toEqual({ drawn: [background], builds: 0 });
+  });
+
   it('never leaves out what was on the screen: given another material it keeps the one it had until that has a program', () => {
     const m = s.mesh();
     s.draw(m, false);

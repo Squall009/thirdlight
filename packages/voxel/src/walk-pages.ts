@@ -1,7 +1,9 @@
 /**
  * The occupancy walk's blocks as flat words: what the GPU walk reads
  * (three-adapter voxel-walk-gpu.ts uploads them as they are) and what the
- * page's CPU walk reads beside it, so the two walk the same blocks.
+ * page's CPU walk reads beside it, so the two walk the same blocks. The
+ * page's copy keeps its pages in segments ({@link WALK_SEGMENT_PAGES}): one
+ * more as they fill, none of them copied.
  *
  * - **A block** is 32³ cells of one level ({@link WALK_BLOCK_SHIFT}): a
  *   storage chunk at level 0 (its derive sections together), a mip node at
@@ -49,6 +51,9 @@ export const WALK_COVER_WORDS = WALK_BRICK_WORDS + (E * E * E) / 8;
 
 /** Page slots a cover takes, side by side. */
 export const WALK_COVER_PAGES = Math.ceil(WALK_COVER_WORDS / WALK_PAGE_WORDS);
+
+/** Pages a segment of the page's copy holds (2.1 MB). In one array that doubles, the 77 MB a town reaches take 14 ms to copy. */
+export const WALK_SEGMENT_PAGES = 256;
 
 /** u32 words of a table entry. */
 export const WALK_ENTRY_WORDS = 4;
@@ -192,27 +197,34 @@ export function pageWalkView(page: Uint32Array, base: number, flag: number, stop
 const EMPTY: WalkBlockView = Object.freeze({ flag: OCCUPANCY.empty, brick: () => OCCUPANCY.empty, cell: () => false });
 const SOLID: WalkBlockView = Object.freeze({ flag: OCCUPANCY.solid, brick: () => OCCUPANCY.solid, cell: () => true });
 
+/** Words in one of the table's arrays: a page's or a cover's first is `words[base]`. */
+export interface WalkWords {
+  readonly words: Uint32Array;
+  readonly base: number;
+}
+
 /**
  * The walk's blocks by key, with their pages, in flat arrays a GPU buffer takes as they are; the entries and pages
  * written since the last {@link takeDirty} are listed for upload.
  */
 export class WalkTable {
   entries: Uint32Array;
-  pages: Uint32Array;
+  /** The pages, {@link WALK_SEGMENT_PAGES} a segment. */
+  private readonly segments: Uint32Array[] = [];
   private count = 0;
-  private pageCount = 0;
+  /** Page slots handed out so far, in use or free again. */
+  private slots = 0;
   private readonly freePages: number[] = [];
   private readonly freeCovers: number[] = [];
-  /** Entries and pages written since taken; `grown`: the arrays were replaced (upload them whole). */
+  /** Entries and pages written since taken; `rehashed`: the entries are another array (upload it whole). */
   private dirtyEntries = new Set<number>();
   private dirtyPages = new Set<number>();
-  private grown = true;
+  private rehashed = true;
   /** The coarsest level written. */
   maxLevel = 0;
 
-  constructor(capacity = 1024, pages = 16) {
+  constructor(capacity = 1024) {
     this.entries = WalkTable.emptyEntries(capacity);
-    this.pages = new Uint32Array(pages * WALK_PAGE_WORDS);
   }
 
   private static emptyEntries(capacity: number): Uint32Array {
@@ -233,12 +245,22 @@ export class WalkTable {
 
   /** Pages in use. */
   get pagesUsed(): number {
-    return this.pageCount - this.freePages.length - this.freeCovers.length * WALK_COVER_PAGES;
+    return this.slots - this.freePages.length - this.freeCovers.length * WALK_COVER_PAGES;
   }
 
-  /** Bytes held (the entries and every page slot). */
+  /** Page slots from the first to the last one ever used: what a copy of the pages holds. */
+  get pageSlots(): number {
+    return this.slots;
+  }
+
+  /** Bytes held (the entries and every segment of pages). */
   get bytes(): number {
-    return this.entries.byteLength + this.pages.byteLength;
+    return this.entries.byteLength + this.segments.length * WALK_SEGMENT_PAGES * WALK_PAGE_WORDS * 4;
+  }
+
+  /** Where a page slot's words are (those of the slots after it in its segment follow them). */
+  page(slot: number): WalkWords {
+    return { words: this.segments[Math.floor(slot / WALK_SEGMENT_PAGES)]!, base: (slot % WALK_SEGMENT_PAGES) * WALK_PAGE_WORDS };
   }
 
   private find(k0: number, k1: number): number {
@@ -277,13 +299,14 @@ export class WalkTable {
     if (at < 0) return null;
     const v = this.entries[at * WALK_ENTRY_WORDS + 2]!;
     const cv = stop === 'light' ? this.entries[at * WALK_ENTRY_WORDS + 3]! : 0;
-    const coverAt = (cv - 1) * WALK_PAGE_WORDS;
-    const partial = cv === 0 ? undefined : copy ? coverPartial(this.pages.slice(coverAt, coverAt + WALK_COVER_WORDS), 0) : coverPartial(this.pages, coverAt);
+    const kept = ({ words, base }: WalkWords, n: number): WalkWords => (copy ? { words: words.slice(base, base + n), base: 0 } : { words, base });
+    const cover = cv === 0 ? null : kept(this.page(cv - 1), WALK_COVER_WORDS);
+    const partial = cover === null ? undefined : coverPartial(cover.words, cover.base);
     const flag = stop === 'solid' ? v & 3 : (v >>> 2) & 3;
     if (flag === OCCUPANCY.empty) return partial === undefined ? EMPTY : { ...EMPTY, partial };
     if (flag === OCCUPANCY.solid) return SOLID;
-    const base = (v >>> 4) * WALK_PAGE_WORDS;
-    return copy ? pageWalkView(this.pages.slice(base, base + WALK_PAGE_WORDS), 0, flag, stop, partial) : pageWalkView(this.pages, base, flag, stop, partial);
+    const page = kept(this.page(v >>> 4), WALK_PAGE_WORDS);
+    return pageWalkView(page.words, page.base, flag, stop, partial);
   }
 
   /** Puts a block in (replacing what it held). */
@@ -296,18 +319,16 @@ export class WalkTable {
       if (this.hasPage(old)) page = old >>> 4;
     }
     if (b.page !== null) {
-      if (page < 0) page = this.takePage();
-      this.pages.set(b.page, page * WALK_PAGE_WORDS);
-      this.dirtyPages.add(page);
+      if (page < 0) page = this.freePages.pop() ?? this.newSlots(1);
+      this.write(page, b.page);
     } else if (page >= 0) {
       this.freePages.push(page);
       page = -1;
     }
     let cover = i >= 0 ? this.entries[i * WALK_ENTRY_WORDS + 3]! - 1 : -1;
     if (b.cover != null) {
-      if (cover < 0) cover = this.takeCover();
-      this.pages.set(b.cover, cover * WALK_PAGE_WORDS);
-      for (let k = 0; k < WALK_COVER_PAGES; k++) this.dirtyPages.add(cover + k);
+      if (cover < 0) cover = this.freeCovers.pop() ?? this.newSlots(WALK_COVER_PAGES);
+      this.write(cover, b.cover);
     } else if (cover >= 0) {
       this.freeCovers.push(cover);
       cover = -1;
@@ -369,51 +390,43 @@ export class WalkTable {
     this.dirtyEntries.add(i);
   }
 
-  private takePage(): number {
-    const free = this.freePages.pop();
-    if (free !== undefined) return free;
-    const p = this.pageCount++;
-    if ((p + 1) * WALK_PAGE_WORDS > this.pages.length) {
-      const next = new Uint32Array(Math.max(16, this.pageCount * 2) * WALK_PAGE_WORDS);
-      next.set(this.pages);
-      this.pages = next;
-      this.grown = true;
-    }
-    return p;
+  /** The first of `n` page slots never used before, side by side in one segment. */
+  private newSlots(n: number): number {
+    // What would lie across two segments starts the next one; the slots it leaves are single pages'.
+    while ((this.slots % WALK_SEGMENT_PAGES) + n > WALK_SEGMENT_PAGES) this.freePages.push(this.slots++);
+    const first = this.slots;
+    this.slots += n;
+    if (this.slots > this.segments.length * WALK_SEGMENT_PAGES) this.segments.push(new Uint32Array(WALK_SEGMENT_PAGES * WALK_PAGE_WORDS));
+    return first;
   }
 
-  /** The first of {@link WALK_COVER_PAGES} page slots side by side for a cover (freed covers kept apart from single pages). */
-  private takeCover(): number {
-    const free = this.freeCovers.pop();
-    if (free !== undefined) return free;
-    const p = this.pageCount;
-    this.pageCount += WALK_COVER_PAGES;
-    if (this.pageCount * WALK_PAGE_WORDS > this.pages.length) {
-      const next = new Uint32Array(Math.max(16, this.pageCount * 2) * WALK_PAGE_WORDS);
-      next.set(this.pages);
-      this.pages = next;
-      this.grown = true;
-    }
-    return p;
+  /** A page's or a cover's words into its slots. */
+  private write(slot: number, from: Uint32Array): void {
+    const { words, base } = this.page(slot);
+    words.set(from, base);
+    for (let k = 0; k * WALK_PAGE_WORDS < from.length; k++) this.dirtyPages.add(slot + k);
   }
 
   private rehash(capacity: number): void {
     const old = this.entries;
-    this.entries = WalkTable.emptyEntries(capacity);
+    const next = WalkTable.emptyEntries(capacity);
     const mask = capacity - 1;
     for (let at = 0; at < old.length; at += WALK_ENTRY_WORDS) {
-      if (old[at + 1] === WALK_EMPTY_KEY) continue;
-      let i = walkHash(old[at]!, old[at + 1]!, mask);
-      while (this.entries[i * WALK_ENTRY_WORDS + 1] !== WALK_EMPTY_KEY) i = (i + 1) & mask;
-      this.entries.set(old.subarray(at, at + WALK_ENTRY_WORDS), i * WALK_ENTRY_WORDS);
+      const k1 = old[at + 1]!;
+      if (k1 === WALK_EMPTY_KEY) continue;
+      let i = walkHash(old[at]!, k1, mask);
+      while (next[i * WALK_ENTRY_WORDS + 1] !== WALK_EMPTY_KEY) i = (i + 1) & mask;
+      const to = i * WALK_ENTRY_WORDS;
+      for (let w = 0; w < WALK_ENTRY_WORDS; w++) next[to + w] = old[at + w]!;
     }
-    this.grown = true;
+    this.entries = next;
+    this.rehashed = true;
   }
 
-  /** What changed since the last call: everything (`whole`) when an array was replaced, else the entries and pages written. */
-  takeDirty(): { readonly whole: boolean; readonly entries: number[]; readonly pages: number[] } {
-    const out = { whole: this.grown, entries: [...this.dirtyEntries].sort((a, b) => a - b), pages: [...this.dirtyPages].sort((a, b) => a - b) };
-    this.grown = false;
+  /** What was written since the last call: the entries (every one where `rehashed`: they are another array) and the pages. */
+  takeDirty(): { readonly rehashed: boolean; readonly entries: number[]; readonly pages: number[] } {
+    const out = { rehashed: this.rehashed, entries: [...this.dirtyEntries].sort((a, b) => a - b), pages: [...this.dirtyPages].sort((a, b) => a - b) };
+    this.rehashed = false;
     this.dirtyEntries = new Set();
     this.dirtyPages = new Set();
     return out;

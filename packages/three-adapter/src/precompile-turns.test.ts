@@ -4,7 +4,7 @@ import { MeshBasicNodeMaterial, type MRTNode, WebGPURenderer } from 'three/webgp
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildPacerOf } from './build-pacer';
-import { installBuildMarks, installPrecompileTargets } from './node-builds';
+import { installBuildMarks, installPrecompileTargets, type KeptLights } from './node-builds';
 import { installPrecompileTurns } from './precompile-turns';
 
 interface Inner {
@@ -21,7 +21,7 @@ interface Inner {
 }
 
 /** three's own renderer and compile, only the GPU absent; `made`: whether each pipeline was made with its context's outputs. */
-async function compiler(): Promise<{ r: WebGPURenderer; inner: Inner; made: Record<string, boolean>; failOn: Set<string>; mesh(name: string): THREE.Mesh; compile(mesh: THREE.Object3D, outputs: MRTNode | null): Promise<void> }> {
+async function compiler(): Promise<{ r: WebGPURenderer; inner: Inner; scene: THREE.Scene; made: Record<string, boolean>; failOn: Set<string>; mesh(name: string): THREE.Mesh; compile(mesh: THREE.Object3D, outputs: MRTNode | null): Promise<void> }> {
   (globalThis as { ImageBitmap?: unknown }).ImageBitmap ??= class {};
   const canvas = { width: 1, height: 1, style: {}, getContext: () => null, addEventListener() {}, removeEventListener() {} };
   const r = new WebGPURenderer({ canvas: canvas as unknown as HTMLCanvasElement });
@@ -53,6 +53,7 @@ async function compiler(): Promise<{ r: WebGPURenderer; inner: Inner; made: Reco
   return {
     r,
     inner,
+    scene,
     made,
     failOn,
     mesh: (name) => {
@@ -132,7 +133,7 @@ describe('programs built ahead by two compiles', () => {
 
 describe('a draw that changes while its program is built a step a frame', () => {
   /** Every step waits for a frame, and `change` happens in the one before the `at`-th wait ends. */
-  const paced = async (at: number, change: (mesh: THREE.Mesh) => void): Promise<{ c: Awaited<ReturnType<typeof compiler>>; rest: unknown[]; job: Promise<void>; built: { fragmentShader: string }[]; waits: () => number }> => {
+  const paced = async (at: number, change: (mesh: THREE.Mesh, c: Awaited<ReturnType<typeof compiler>>) => void): Promise<{ c: Awaited<ReturnType<typeof compiler>>; rest: unknown[]; job: Promise<void>; built: { fragmentShader: string }[]; waits: () => number }> => {
     const c = await compiler();
     const rest = atRest(c);
     const pacer = buildPacerOf(c.r);
@@ -141,7 +142,7 @@ describe('a draw that changes while its program is built a step a frame', () => 
     pacer.stepDone = () => true;
     pacer.turn = async () => {
       waits += 1;
-      if (waits === at) change(mesh);
+      if (waits === at) change(mesh, c);
     };
     const nodes = (c.r as unknown as { _nodes: { nodeBuilderCache: Map<unknown, { fragmentShader: string }> } })._nodes;
     const job = c.compile(mesh, null);
@@ -170,6 +171,17 @@ describe('a draw that changes while its program is built a step a frame', () => 
         for (const name of Object.keys(mesh.geometry.attributes)) mesh.geometry.deleteAttribute(name);
       });
       await expect(p.job).rejects.toThrow(/geometry/);
+      expect(p.built).toEqual([]);
+      expect(atRest(p.c)).toEqual(p.rest);
+    }
+  });
+
+  it('nor when the scene is lit by others meanwhile: half of it would be of those, and shared as the first ones\'', async () => {
+    for (const at of [1, 3, 6]) {
+      const p = await paced(at, (_, { r, scene }) => {
+        ((r as unknown as { lighting: { getNode(s: THREE.Scene): KeptLights } }).lighting.getNode(scene)).past = true;
+      });
+      await expect(p.job).rejects.toThrow(/lights/);
       expect(p.built).toEqual([]);
       expect(atRest(p.c)).toEqual(p.rest);
     }

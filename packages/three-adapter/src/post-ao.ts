@@ -23,6 +23,7 @@ import * as TSLTyped from 'three/tsl';
 import { ao as gtao } from 'three/examples/jsm/tsl/display/GTAONode.js';
 import { ssao } from 'three/examples/jsm/tsl/display/SSAONode.js';
 
+import { displayedInPart, type PictureRooms, type ScenePicture } from './picture-part';
 import { buildScreenHistory, scenePassViewZ, ScreenHistoryLight, screenHistoryAt, takesScreenHistory } from './screen-history';
 
 /** TSL nodes are loosely typed here (three's node typings are generic-heavy). */
@@ -78,11 +79,19 @@ export function registerScreenSpaceOcclusion(): void {
   ScreenSpaceOcclusion.registerNode(ScreenSpaceOcclusionNode as never);
 }
 
+/** A look's occlusion: how far (metres) surfaces darken each other, and how much of it is mixed in (1: as computed). */
+export interface OcclusionNumbers {
+  readonly radius: number;
+  readonly intensity: number;
+}
+
 export interface AmbientOcclusionStage {
   /** The node that runs the AO and history passes each frame (built into the pipeline's output). */
   readonly passes: N;
   /** The scene pass's resolution scale (the AO follows it at its own share). */
   setScale(sceneScale: number): void;
+  /** Other numbers (uniforms: nothing is built). */
+  setNumbers(numbers: OcclusionNumbers): void;
   /** Before a frame is drawn with `camera`: the light reads the last frame's history, seen from the last frame's camera. */
   beforeFrame(camera: THREE.Camera): void;
   /** After a frame is drawn with `camera`: its occlusion is the next frame's history. */
@@ -92,28 +101,37 @@ export interface AmbientOcclusionStage {
 
 /**
  * The AO of a scene pass drawn with an MRT holding `normal` (view-space
- * normals), fed to `light`. `intensity` 0–n mixes the occlusion in (1: as computed).
+ * normals), fed to `light`.
  */
-export function buildAmbientOcclusion(renderer: THREE.WebGPURenderer, kind: AoKind, scenePass: N, camera: THREE.Camera, light: ScreenSpaceOcclusion, params: { radius: number; intensity: number }, carried: N | null = null): AmbientOcclusionStage {
+export function buildAmbientOcclusion(renderer: THREE.WebGPURenderer, kind: AoKind, scenePass: ScenePicture, camera: THREE.Camera, light: ScreenSpaceOcclusion, numbers: OcclusionNumbers, carried: N | null = null, rooms: PictureRooms | null = null): AmbientOcclusionStage {
   const depth: N = scenePass.getTextureNode('depth');
   const normal: N = scenePass.getTextureNode('normal');
   const node: N = kind === 'gtao' ? gtao(depth, normal, camera) : ssao(depth, normal, camera);
-  node.radius.value = params.radius;
+  const setNumbers = (n: OcclusionNumbers): void => {
+    numbers = n;
+    node.radius.value = n.radius;
+  };
+  setNumbers(numbers);
   // SSAO's obscurance is much fainter than GTAO's for the same crease: scaled so the two kinds darken alike.
   if (kind === 'ssao') node.intensity.value = SSAO_STRENGTH;
   node.resolutionScale = AO_RESOLUTION_SCALE;
   // The history: this frame's occlusion and view depth (and the contact shadows it carries), kept for the next frame's
   // scene pass (which overwrites the depth).
-  const history = buildScreenHistory(renderer, light, node.getTextureNode().r, scenePassViewZ(scenePass), AO_RESOLUTION_SCALE, carried);
+  const room = rooms?.at(AO_RESOLUTION_SCALE) ?? null;
+  const inPart = room !== null && kind === 'gtao';
+  const occluded: N = inPart ? displayedInPart(node, room) : node.getTextureNode();
+  const history = buildScreenHistory(renderer, light, occluded.r, scenePassViewZ(scenePass), AO_RESOLUTION_SCALE, carried, room);
   return {
     passes: history.passes,
     setScale(sceneScale) {
-      const share = AO_RESOLUTION_SCALE * sceneScale;
-      node.resolutionScale = share;
-      history.setShare(share);
+      // The cheaper kind blurs between two targets of its own, which it reads whole: under a scale that steps they
+      // stay at the largest one's size.
+      node.resolutionScale = AO_RESOLUTION_SCALE * (inPart ? sceneScale : (rooms?.most ?? sceneScale));
+      history.setShare(AO_RESOLUTION_SCALE * sceneScale);
     },
+    setNumbers,
     beforeFrame(cam) {
-      light.intensity.value = params.intensity;
+      light.intensity.value = numbers.intensity;
       history.beforeFrame(cam);
     },
     afterFrame(cam) {

@@ -245,8 +245,8 @@ export interface FogTierSettings {
   /** Whether the interactive ground fog runs. */
   readonly interactive: boolean;
   /**
-   * Which march steps read the local lights: every `lampStride`-th (1: each step; 2 or 4: the read steps' weighed mean
-   * stands for the ray, the per-frame jitter moving which steps are read), 0: none.
+   * How many march steps share one read of the local lights (1: each step has its own; up to 4: read where the pixel's
+   * offset falls in the fog they hold, for all of them), 0: none are read.
    */
   readonly lampStride: number;
   /**
@@ -278,8 +278,9 @@ export interface LightingTierSettings {
   readonly voxelSunSteps: number;
   /**
    * How far the sun turns (degrees) before the key light's cached static shadow map is drawn again: a moving sun
-   * redraws it at every such step, so its far shadows move in steps this large. 0.25° at low (about a texel's shift
-   * of a 10 m caster's edge: a fast day's every third frame at 30 Hz instead of every frame), 0.05° at medium and high.
+   * redraws it at every such step, so its far shadows move in steps this large, and each redraw takes a slice of four
+   * frames: at 60 Hz and a 20-minute day a step of 0.05° had one in 36 % of frames. 0.25° at low and medium (about a
+   * texel's shift of a 10 m caster's edge; a slice in 8 % of frames), 0.1° at high (under half a texel; in 19 %).
    */
   readonly staticShadowTurnDeg: number;
   /** The voxel light volume's update. */
@@ -330,23 +331,24 @@ const FLUID_BY_TIER: Readonly<Record<LightingTier, Readonly<FluidTierSettings>>>
  * The fog by tier. Low (the Iris Xe at 720p, 30 Hz) marches at half the render size a side with 32 steps (a
  * half-resolution march of 64 steps over the whole view read about 0.5 ms there), no sun samples, a 1 m window over
  * 64 × 32 × 64 m, and no interactive fog (its presence field's pass alone read about 0.36 ms there, a cost the
- * 30 Hz frame is not given; `?fogInteractive=on` shows what it would draw); it reads the local lights every fourth
- * step (16 lamps, half shadowed, every one listed at every step: 3.6 ms over the whole view read at every step there,
+ * 30 Hz frame is not given; `?fogInteractive=on` shows what it would draw); it reads the local lights once every four
+ * steps (16 lamps, half shadowed, every one listed at every step: 3.6 ms over the whole view read at every step there,
  * 1.9 at every second, 1.1 at every fourth). Medium and high (unverified on target hardware): 0.5 m cells, more
- * steps, sun samples for shafts, the lamps at every step, high at the full render size over a window twice as wide,
- * and interactive fog.
+ * steps, sun samples for shafts, the lamps once every two steps, high over a window twice as wide, and interactive
+ * fog. High marches at half the render size a side as the others do: at the full size it took 133 million steps a
+ * frame at 1080p, medium 11, for a picture all but the same (the march's near and far texels keep thin things' edges).
  */
 const FOG_BY_TIER: Readonly<Record<LightingTier, Readonly<FogTierSettings>>> = Object.freeze({
   low: Object.freeze({ marchScale: 0.5, marchSteps: 32, sunSamples: 0, windowCellM: 1, windowCells: Object.freeze([64, 32, 64] as const), interactive: false, lampStride: 4, volumeLampPoints: 4 }),
-  medium: Object.freeze({ marchScale: 0.5, marchSteps: 48, sunSamples: 2, windowCellM: 0.5, windowCells: Object.freeze([128, 64, 128] as const), interactive: true, lampStride: 1, volumeLampPoints: 8 }),
-  high: Object.freeze({ marchScale: 1, marchSteps: 64, sunSamples: 4, windowCellM: 0.5, windowCells: Object.freeze([256, 64, 256] as const), interactive: true, lampStride: 1, volumeLampPoints: 8 }),
+  medium: Object.freeze({ marchScale: 0.5, marchSteps: 48, sunSamples: 2, windowCellM: 0.5, windowCells: Object.freeze([128, 64, 128] as const), interactive: true, lampStride: 2, volumeLampPoints: 8 }),
+  high: Object.freeze({ marchScale: 0.5, marchSteps: 64, sunSamples: 4, windowCellM: 0.5, windowCells: Object.freeze([256, 64, 256] as const), interactive: true, lampStride: 2, volumeLampPoints: 8 }),
 });
 
 /** Each tier's settings: the one place they are defined (a level may lay its own surface-cache, live-light, contact-shadow and reflection values over them). */
 export const LIGHTING_TIER_SETTINGS: Readonly<Record<LightingTier, Readonly<LightingTierSettings>>> = Object.freeze({
   low: Object.freeze({ surfaceCacheMiB: 32, surfaceLightMs: 0, contactShadows: false, reflections: 'off' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 2048, voxelSunSteps: 12, staticShadowTurnDeg: 0.25, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.low, fluid: FLUID_BY_TIER.low, fog: FOG_BY_TIER.low }),
-  medium: Object.freeze({ surfaceCacheMiB: 64, surfaceLightMs: 1.5, contactShadows: true, reflections: 'medium' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 4096, voxelSunSteps: 16, staticShadowTurnDeg: 0.05, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.medium, fluid: FLUID_BY_TIER.medium, fog: FOG_BY_TIER.medium }),
-  high: Object.freeze({ surfaceCacheMiB: 128, surfaceLightMs: 3, contactShadows: true, reflections: 'high' as const, surfaceRays: 2, surfaceReach: 2, shadowAtlas: 8192, voxelSunSteps: 24, staticShadowTurnDeg: 0.05, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.high, fluid: FLUID_BY_TIER.high, fog: FOG_BY_TIER.high }),
+  medium: Object.freeze({ surfaceCacheMiB: 64, surfaceLightMs: 1.5, contactShadows: true, reflections: 'medium' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 4096, voxelSunSteps: 16, staticShadowTurnDeg: 0.25, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.medium, fluid: FLUID_BY_TIER.medium, fog: FOG_BY_TIER.medium }),
+  high: Object.freeze({ surfaceCacheMiB: 128, surfaceLightMs: 3, contactShadows: true, reflections: 'high' as const, surfaceRays: 2, surfaceReach: 2, shadowAtlas: 8192, voxelSunSteps: 24, staticShadowTurnDeg: 0.1, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.high, fluid: FLUID_BY_TIER.high, fog: FOG_BY_TIER.high }),
 });
 
 /**
@@ -516,6 +518,19 @@ export const SAVED_SURFACE_CACHE_MIB = LIGHTING_TIER_SETTINGS.low.surfaceCacheMi
 export const UPSCALED_RENDER_SCALE = 0.667;
 
 /**
+ * The least share of its render scale an engine level's dynamic resolution draws at, by lighting tier (low and medium:
+ * down to the least scale there is, `RENDER_SCALE_MIN`). High is chosen for its look and keeps most of it: at 0.8 a
+ * frame has 64 % of the pixels, room enough for a GPU a quarter over its budget. Without it high had no answer to such
+ * a GPU but late frames or half the rate.
+ */
+const LEAST_SCALE_SHARE_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({ low: 0, medium: 0, high: 0.8 });
+
+/** The least share of the render scale the engine's level of this level's tier lowers it to. */
+export function levelLeastScaleShare(level: Pick<QualityLevelConfig, 'lighting'>): number {
+  return LEAST_SCALE_SHARE_BY_TIER[level.lighting ?? DEFAULT_LIGHTING_TIER];
+}
+
+/**
  * The engine's low level's frame-rate cap: the rate low is made to hold on the integrated-GPU target (an Iris Xe at
  * 720p upscaled). A level with a cap keeps to it; it is not halved when frames come late.
  */
@@ -552,14 +567,16 @@ export const LOW_MEMORY_BUDGET_MIB: Readonly<{ readonly total: number; readonly 
  * dynamic resolution (the scale and dynamic resolution are defaults under the
  * project's own `render_scale` and `dynamic_resolution`, where it sets them:
  * the adapter's quality control); high draws the look as authored at the
- * project's render scale. Every level anti-aliases with temporal upscaling
- * where the look anti-aliases (`ANTIALIAS_KINDS`: the look's own FXAA or
- * SMAA in its place on WebGL 2 and in the editor's Scene view).
+ * project's render scale, which dynamic resolution lowers only while the GPU
+ * is over its budget and only so far (`levelLeastScaleShare`). Every level
+ * anti-aliases with temporal upscaling where the look anti-aliases
+ * (`ANTIALIAS_KINDS`: the look's own FXAA or SMAA in its place on WebGL 2 and
+ * in the editor's Scene view).
  */
 export const DEFAULT_QUALITY_LEVELS: readonly Readonly<QualityLevelConfig>[] = Object.freeze([
   Object.freeze({ id: 'low', name: 'Low', lighting: 'low' as const, post: { bloom: { enabled: false }, ssao: { enabled: false }, dof: { enabled: false }, antialias: 'taau' as const }, renderScale: UPSCALED_RENDER_SCALE, dynamicResolution: true, shadowMapSize: 2048, frameRateCap: LOW_FRAME_RATE_CAP }),
   Object.freeze({ id: 'medium', name: 'Medium', lighting: 'medium' as const, post: { ssao: { enabled: false }, dof: { enabled: false }, antialias: 'taau' as const }, renderScale: UPSCALED_RENDER_SCALE, dynamicResolution: true }),
-  Object.freeze({ id: 'high', name: 'High', lighting: 'high' as const, post: { antialias: 'taau' as const } }),
+  Object.freeze({ id: 'high', name: 'High', lighting: 'high' as const, post: { antialias: 'taau' as const }, dynamicResolution: true }),
 ]);
 
 /**
@@ -567,11 +584,14 @@ export const DEFAULT_QUALITY_LEVELS: readonly Readonly<QualityLevelConfig>[] = O
  * level's of the same id. They are then defaults under the project's own
  * `render_scale` and `dynamic_resolution`: a project that copied the engine's
  * levels to change another field (the editor's Lighting window does) keeps
- * its own scale, as with the engine's levels themselves.
+ * its own scale, as with the engine's levels themselves. A copy of a level
+ * the engine draws at the project's scale (high) may say nothing of either: it
+ * was made when the engine's said nothing, and takes the engine's too.
  */
 export function levelScalingIsEngineDefault(level: QualityLevelConfig): boolean {
   const engine = DEFAULT_QUALITY_LEVELS.find((l) => l.id === level.id);
-  return engine !== undefined && engine.renderScale === level.renderScale && engine.dynamicResolution === level.dynamicResolution;
+  if (engine === undefined || engine.renderScale !== level.renderScale) return false;
+  return engine.dynamicResolution === level.dynamicResolution || (engine.renderScale === undefined && level.dynamicResolution === undefined);
 }
 
 /** The project's levels (the engine's when it lists none). */

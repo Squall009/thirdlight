@@ -30,6 +30,7 @@
  * (`setView`) keeps a copy of every texel's point and light on the CPU, read
  * back a frame late, for a debug drawing.
  */
+import { compileCompute, type ComputePipeline } from './compute-pipelines';
 import { SURFACE_PAGE_TEXELS, SURFACE_TEXEL_BYTES, SURFACE_TEXEL_METRES } from './surface-cache-atlas';
 import { markTexturesLost, type SurfaceCacheHost } from './surface-cache-host';
 import type { CacheLight } from './surface-changes';
@@ -92,10 +93,6 @@ export interface SurfaceCacheView {
   forEach(cb: (points: Float32Array, light: Float32Array, texels: number, size: number) => void): void;
 }
 
-interface Pipeline {
-  getBindGroupLayout(i: number): unknown;
-}
-
 /** Which of the cache's light textures. */
 export type SurfaceTextureKind = 'atlas' | 'rings';
 /**
@@ -147,7 +144,7 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
   private zeros: Uint8Array | null = null;
   private noAlbedo: GpuBuffer | null = null;
 
-  private constructor(private readonly device: TracerDevice, private readonly host: SurfaceCacheHost, readonly pass: SurfaceLightPass, private readonly scatter: Pipeline, readonly probePass: SurfaceProbePass, readonly reflectionPass: SurfaceReflectionPass, private readonly source: SurfaceTextureSource | null) {
+  private constructor(private readonly device: TracerDevice, private readonly host: SurfaceCacheHost, readonly pass: SurfaceLightPass, private readonly scatter: ComputePipeline, readonly probePass: SurfaceProbePass, readonly reflectionPass: SurfaceReflectionPass, private readonly source: SurfaceTextureSource | null) {
     this.countBuf = device.createBuffer({ size: 16, usage: USAGE.UNIFORM | USAGE.COPY_DST, label: 'surface scatter count' });
     this.packer = new TraceScenePacker(device.limits?.maxStorageBufferBindingSize ?? DEFAULT_STORAGE_BINDING_BYTES);
   }
@@ -159,12 +156,8 @@ export class SurfaceLightRuntime implements SurfaceCacheView {
 
   static async create(device: TracerDevice, host: SurfaceCacheHost, source: SurfaceTextureSource | null = null): Promise<SurfaceLightRuntime> {
     const pass = await SurfaceLightPass.create(device);
-    const module = device.createShaderModule({ code: SCATTER_WGSL, label: 'surface scatter' });
-    const info = await module.getCompilationInfo?.();
-    const errors = info?.messages.filter((m) => m.type === 'error') ?? [];
-    if (errors.length > 0) throw new Error(`surface scatter WGSL: ${errors.map((m) => `${m.lineNum}: ${m.message}`).join('; ')}`);
-    const scatter = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label: 'surface scatter' });
-    return new SurfaceLightRuntime(device, host, pass, scatter, await SurfaceProbePass.create(device, pass.tracer), await SurfaceReflectionPass.create(device, pass.tracer), source);
+    const [scatter, probes, reflections] = await Promise.all([compileCompute(device, SCATTER_WGSL, 'surface scatter'), SurfaceProbePass.create(device, pass.tracer), SurfaceReflectionPass.create(device, pass.tracer)]);
+    return new SurfaceLightRuntime(device, host, pass, scatter, probes, reflections, source);
   }
 
   /** The atlas and ring textures (null until the first frame made them; they can be copied out: a bake saves them, a check reads them). */

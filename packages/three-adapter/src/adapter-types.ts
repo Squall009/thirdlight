@@ -235,6 +235,14 @@ export interface SceneAdapterOptions {
    */
   merging?: 'load' | 'background' | 'off';
   /**
+   * A scene that joins or leaves the loaded ones while frames present is
+   * realized or let go a few objects a frame (`adapter-scenes.ts`), and all
+   * the page spreads over frames shares what each has left for it (the frame
+   * arbiter's `grant`): a running game. Absent: at once, in the next sync,
+   * for a host that reads what it just loaded (the editor's Scene view).
+   */
+  slicedScenes?: boolean;
+  /**
    * Projected decals (`decal` components in `projected` mode) laid over the
    * lit surfaces under them (`decal-projectors.ts`; default true). False:
    * none drawn (`?decals=off`: their cost, by comparison). With `onProblem`:

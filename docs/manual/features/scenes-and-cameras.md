@@ -123,7 +123,9 @@ unique across the whole project. One command edits one scene.
   scene's directional light is on and the others are off; the same for
   ambient and hemisphere lights, each kind on its own (a scene with only a
   sun keeps the fill light below it). When that scene unloads, the previous
-  one's light comes back. Point, spot and area lights of every loaded
+  one's light comes back. Such a change only sets values: no program is
+  built for it, and the sun changes together with its shadows once those are
+  drawn, a few frames later. Point, spot and area lights of every loaded
   scene are all on (no count; each pixel loops over the lights of its light
   cluster). The Scene view applies the same rule to the open scenes, in
   hierarchy order. Play diagnostics (`renderer.lights`) name the
@@ -246,9 +248,17 @@ unique across the whole project. One command edits one scene.
 ## Preparing a scene, and scene transitions
 
 A scene loaded during play is prepared before it appears:
-its file, models, textures and instance buffers are read and parsed first,
-so the frame that shows it shows all of it (its status stays `loading`
-until then). A voxel world streams the chunks round the camera once the
+its file, models, textures and instance buffers are read and parsed first
+(its status stays `loading` until then). A scene that joins the loaded ones
+then comes into the picture over the next frames, as many objects a frame as
+fit about an eighth of it (two thousand objects take a second or two), and
+the picture never stops for it: an object that needs a new shader appears
+when that is built. A scene that is unloaded goes the same way, its lights
+at once. A scene that takes another's place (`unload`) is shown whole in one
+frame, and the last picture stays until its shaders are built: to walk from
+one part of a world into the next without a stop, load the next scene without
+`unload` and unload the one left behind once the player is past the border.
+A voxel world streams the chunks round the camera once the
 scene is in. The scenes a game is likely to
 load next — the targets of the scene transitions in its loaded scenes and
 the shell's next listed scene — are read ahead in the background (at most

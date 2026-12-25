@@ -22,7 +22,7 @@
  *   its share away from the shore ({@link FLUID_WAVE_SHORE_FADE_M}), so the
  *   waterline never leaves its bank; its normal is the sum's.
  * - **Colour by depth.** The view ray's length through the liquid is the
- *   scene's depth behind the pixel (three's copy of the depth buffer as drawn
+ *   scene's depth behind the pixel (a copy of the depth buffer as drawn
  *   before transparent surfaces) less the surface's, as the gas draw reads
  *   it. Light through it falls as exp(−absorption × length); what is seen
  *   through is tinted toward the shallow colour as it fades, and the deep
@@ -31,7 +31,7 @@
  *   through is the scene as drawn (already lit), added unlit.
  * - **Refraction** (where the tier has it, project-model's `FluidTierSettings`): the
  *   scene behind read from a copy of the scene colour made before the first
- *   liquid draw of a render (three's viewport texture, one copy a render, at
+ *   liquid draw of a render (`frame-copy.ts`, one copy a render, at
  *   the render's size), offset by the surface's normal and `refraction`; an
  *   offset that lands on something in front of the surface reads straight
  *   behind instead. Without it (the low tier) the liquid blends over the
@@ -69,12 +69,13 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
+import { frameColor, frameDepth } from './frame-copy';
 import type { GraphFluid } from './material-graph-types';
 import { pageSearch } from './renderer-factory';
 import type { WindSample } from './wind-field';
 
 const TSL: N = TSLTyped;
-const { abs, attribute, cameraFar, cameraNear, cameraPosition, cameraViewMatrix, clamp, dot, exp, float, fract, length, max, min, mix, modelWorldMatrix, modelWorldMatrixInverse, mx_noise_vec3, normalize, perspectiveDepthToViewZ, positionGeometry, positionView, positionWorld, pow, screenUV, select, sin, smoothstep, texture, uniform, varying, vec2, vec3, vec4, viewportDepthTexture, viewportTexture } = TSL;
+const { abs, attribute, cameraFar, cameraNear, cameraPosition, cameraViewMatrix, clamp, dot, exp, float, fract, length, max, min, mix, modelWorldMatrix, modelWorldMatrixInverse, mx_noise_vec3, normalize, perspectiveDepthToViewZ, positionGeometry, positionView, positionWorld, pow, screenUV, select, sin, smoothstep, texture, uniform, varying, vec2, vec3, vec4 } = TSL;
 
 /**
  * Where a voxel liquid sorts among the transparent draws: before them all (three sorts by render order, then
@@ -288,6 +289,8 @@ interface FluidTermsBuilt {
   readonly fragment: {
     readonly normalWorld: N;
     readonly thickness: N;
+    /** The frame's depth before the liquid draws (`sample` it: one copy for all the draw's reads). */
+    readonly behind: N;
     readonly foam: N;
     readonly below: N;
     readonly detail: N;
@@ -350,7 +353,8 @@ function fluidTerms(p: FluidUniforms, s: FluidSurface, env: FluidEnv, normalMap:
   // Seen from below: the eye under the surface's height here.
   const below = select(cameraPosition.y.lessThan(positionWorld.y), float(1), float(0));
   // The view ray's length through the liquid: from the surface to the scene behind it (none when seen from below).
-  const sceneZ = perspectiveDepthToViewZ(viewportDepthTexture().x, cameraNear, cameraFar);
+  const behind = frameDepth();
+  const sceneZ = perspectiveDepthToViewZ(behind.x, cameraNear, cameraFar);
   const along = length(positionView).div(max(positionView.z.negate(), 1e-3));
   const thickness = min(max(positionView.z.sub(sceneZ), 0).mul(along), FLUID_DEPTH_CAP_M).mul(float(1).sub(below));
   // Metres down to what lies under the pixel: the ray's length times the cosine of its angle from straight down.
@@ -420,7 +424,7 @@ function fluidTerms(p: FluidUniforms, s: FluidSurface, env: FluidEnv, normalMap:
       below: select(cameraPosition.y.lessThan(w.still.y), float(1), float(0)),
     },
   };
-  return { vertexOffset, graph, fragment: { normalWorld, thickness, foam, below, detail } };
+  return { vertexOffset, graph, fragment: { normalWorld, thickness, behind, foam, below, detail } };
 }
 
 /**
@@ -457,9 +461,9 @@ export function applyFluidShader(m: THREE.MeshStandardNodeMaterial, p: FluidUnif
     // The scene behind, read where the normal bends it; straight behind where that read lands in front of the surface.
     const bendUv = f.normalWorld.xz.mul(p.refraction).mul(FLUID_REFRACTION_UV).mul(max(min(f.thickness, 1), f.below));
     const bent = screenUV.add(bendUv);
-    const bentZ = perspectiveDepthToViewZ(viewportDepthTexture(bent).x, cameraNear, cameraFar);
+    const bentZ = perspectiveDepthToViewZ(f.behind.sample(bent).x, cameraNear, cameraFar);
     const uv = select(bentZ.lessThan(positionView.z), bent, screenUV);
-    const behind = viewportTexture(uv).rgb;
+    const behind = frameColor(uv).rgb;
     m.colorNode = vec4(albedo, 1);
     m.emissiveNode = behind.mul(tint).mul(seenThrough).add(glow);
   } else {

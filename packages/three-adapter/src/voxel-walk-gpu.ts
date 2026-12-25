@@ -3,8 +3,10 @@
  * of a world's walk table (`@thirdlight/voxel` walk-pages.ts), fed by the
  * blocks the draw batches carry, kept as two storage buffers the WGSL walk
  * reads (voxel-walk-wgsl.ts). The table's entries and pages are written as
- * they change (`queue.writeBuffer` of the changed entries and pages); a
- * table that grew is written whole into larger buffers.
+ * they change (`queue.writeBuffer` of the changed entries and pages). The
+ * pages' buffer grows beside the frames (growing-gpu-buffer.ts); the table's
+ * is as large as the table (the walk reads its size from it), so a table that
+ * grew, sixteen bytes a slot, is written whole into another.
  *
  * Storage buffers, not a texture: the walk reads exact u32 words (keys,
  * bits), which no filtered texture format needs, and its callers are
@@ -17,10 +19,12 @@
  * walks a fixed batch every frame as a pass of the page's GPU measurement
  * (`lighting`), to give rays a millisecond on this GPU.
  */
-import { applyWalkWires, WALK_ENTRY_WORDS, WALK_PAGE_WORDS, WalkTable, walkVoxels, type WalkBatchRay, type WalkBlockWire } from '@thirdlight/voxel';
+import { applyWalkWires, WALK_ENTRY_WORDS, WALK_PAGE_WORDS, WALK_SEGMENT_PAGES, WalkTable, walkVoxels, type WalkBatchRay, type WalkBlockWire } from '@thirdlight/voxel';
 
+import { reportWgslErrors, type ComputePipeline, type ComputePipelineDevice } from './compute-pipelines';
 import { gpuPassHides } from './gpu-pass-hides';
-import { GPU_BUFFER_USAGE, GPU_MAP_READ, grownGpuBuffer, type GpuBuffer, type GpuEncoder } from './tracer-gpu';
+import { GrowingGpuBuffer, type GrowingBufferDevice } from './growing-gpu-buffer';
+import { GPU_BUFFER_USAGE, GPU_MAP_READ, type GpuBuffer, type GpuEncoder } from './tracer-gpu';
 import { voxelWalkWgsl, WALK_GPU_MAX_STEPS } from './voxel-walk-wgsl';
 
 /** A world's occupancy walk as another pass binds it: its table and pages, and the coarsest level the table holds. */
@@ -31,14 +35,14 @@ export interface VoxelWalkBuffers {
 }
 
 /** The part of a `GPUDevice` the walk calls. */
-interface WalkDevice {
-  createBuffer(desc: { size: number; usage: number; label?: string }): GpuBuffer;
+interface WalkDevice extends ComputePipelineDevice, GrowingBufferDevice {
   createShaderModule(desc: { code: string; label?: string }): unknown;
-  createComputePipeline(desc: Record<string, unknown>): { getBindGroupLayout(i: number): unknown };
   createBindGroup(desc: Record<string, unknown>): unknown;
-  createCommandEncoder(): GpuEncoder;
-  readonly queue: { writeBuffer(b: GpuBuffer, offset: number, data: ArrayBufferView, dataOffset?: number, size?: number): void; submit(list: unknown[]): void; onSubmittedWorkDone(): Promise<void> };
+  readonly queue: GrowingBufferDevice['queue'] & { onSubmittedWorkDone(): Promise<void> };
 }
+
+/** Bytes a page takes in its buffer. */
+const PAGE_BYTES = WALK_PAGE_WORDS * 4;
 
 /** Threads a workgroup of the trace pass. */
 const WALK_WORKGROUP = 64;
@@ -104,6 +108,17 @@ export interface WalkBenchSpec {
   readonly rays: readonly WalkGpuRay[];
 }
 
+/** Runs of neighbours in a sorted list of numbers, none across a multiple of `within`: each by its first and how many. */
+function forRuns(list: readonly number[], within: number, run: (first: number, n: number) => void): void {
+  for (let k = 0; k < list.length; ) {
+    const first = list[k]!;
+    let n = 1;
+    while (k + n < list.length && list[k + n] === first + n && (first + n) % within !== 0) n++;
+    run(first, n);
+    k += n;
+  }
+}
+
 /** Packs rays into the trace pass's input words. */
 function packRays(rays: readonly WalkGpuRay[]): Uint32Array {
   const out = new Uint32Array(Math.max(1, rays.length) * RAY_WORDS);
@@ -134,36 +149,38 @@ function cpuHit(table: WalkTable, r: WalkGpuRay): WalkGpuHit {
 export class VoxelWalkGpu {
   readonly table = new WalkTable();
   private tableBuf: GpuBuffer | null = null;
-  private pagesBuf: GpuBuffer | null = null;
-  private readonly pipeline: { getBindGroupLayout(i: number): unknown };
+  private readonly pages: GrowingGpuBuffer;
+  /** The trace pass's pipeline, made for the first rays walked here (a check's or the bench's: a game's rays are walked by the passes that bind {@link buffers}). */
+  private tracePipeline: ComputePipeline | null = null;
   private readonly params: GpuBuffer;
-  private bench: { readonly rays: GpuBuffer; readonly hits: GpuBuffer; readonly count: number; bind: unknown; bindFor: GpuBuffer | null } | null = null;
+  private bench: { readonly rays: GpuBuffer; readonly hits: GpuBuffer; readonly count: number; bind: unknown; bindFor: readonly [GpuBuffer | null, GpuBuffer | null] } | null = null;
   private benchHidden = false;
   private raf: number | null = null;
   private readonly unregister: () => void;
-  /** Uploads made, their bytes, and bench frames walked. */
-  readonly counters = { uploads: 0, uploadBytes: 0, wholeUploads: 0, benchFrames: 0 };
+  /** Uploads made, their bytes, tables written whole, and bench frames walked. */
+  readonly counters = { uploads: 0, uploadBytes: 0, wholeTables: 0, benchFrames: 0 };
 
   constructor(private readonly device: WalkDevice) {
-    const module = device.createShaderModule({ code: TRACE_WGSL, label: 'occupancy walk' }) as { getCompilationInfo?(): Promise<{ messages: ReadonlyArray<{ type: string; lineNum: number; message: string }> }> };
-    // A program that does not compile only fails its dispatches later (a read back never answers): said at once instead.
-    void module.getCompilationInfo?.().then((info) => {
-      for (const m of info.messages) if (m.type === 'error') console.error(`occupancy walk WGSL, line ${m.lineNum}: ${m.message}`);
-    });
-    this.pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label: 'occupancy walk' });
+    this.pages = new GrowingGpuBuffer(device, PAGE_BYTES, 'occupancy walk pages');
     this.params = device.createBuffer({ size: 16, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST, label: 'occupancy walk params' });
     this.unregister = gpuPassHides.register({ category: 'lighting', name: 'occupancy walk bench', present: () => this.bench !== null, hide: (h) => (this.benchHidden = h) });
   }
 
   /** The table and pages as a pass binds them (null: nothing uploaded yet): another pass walks the same buffers (the light volume's update). */
   buffers(): VoxelWalkBuffers | null {
-    if (this.tableBuf === null || this.pagesBuf === null) return null;
-    return { table: this.tableBuf, pages: this.pagesBuf, maxLevel: this.table.maxLevel };
+    const pages = this.pages.buffer;
+    if (this.tableBuf === null || pages === null) return null;
+    return { table: this.tableBuf, pages, maxLevel: this.table.maxLevel };
   }
 
-  /** Bytes on the GPU (the two buffers). */
+  /** Bytes on the GPU (the table's and the pages' buffers). */
   get gpuBytes(): number {
-    return (this.tableBuf?.size ?? 0) + (this.pagesBuf?.size ?? 0);
+    return (this.tableBuf?.size ?? 0) + this.pages.gpuBytes;
+  }
+
+  /** Once a frame: about `bytes` more copied of a pages' buffer that grows; the bytes copied. */
+  frame(bytes: number): number {
+    return this.pages.frame(bytes);
   }
 
   /** A batch's blocks into the table, written to the GPU at once. */
@@ -175,54 +192,49 @@ export class VoxelWalkGpu {
   private upload(): void {
     const t = this.table;
     const d = t.takeDirty();
-    const STORAGE = GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST;
-    let whole = d.whole;
-    // The walk reads the table's capacity from its buffer's length: the buffer is the table's size exactly.
-    if (this.tableBuf === null || this.tableBuf.size !== t.entries.byteLength) {
-      this.tableBuf?.destroy();
-      this.tableBuf = this.device.createBuffer({ size: t.entries.byteLength, usage: STORAGE, label: 'occupancy walk table' });
-      whole = true;
-    }
-    const pb = grownGpuBuffer(this.device, this.pagesBuf, Math.max(t.pages.byteLength, 256), STORAGE, 'occupancy walk pages');
-    if (pb !== this.pagesBuf) {
-      this.pagesBuf = pb;
-      whole = true;
-    }
     const q = this.device.queue;
-    if (whole) {
+    // The walk reads the table's capacity from its buffer's length: the buffer is the table's size exactly.
+    if (this.tableBuf === null || d.rehashed) {
+      this.tableBuf?.destroy();
+      this.tableBuf = this.device.createBuffer({ size: t.entries.byteLength, usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST, label: 'occupancy walk table' });
       q.writeBuffer(this.tableBuf, 0, t.entries);
-      q.writeBuffer(this.pagesBuf, 0, t.pages);
-      this.counters.wholeUploads++;
-      this.counters.uploadBytes += t.entries.byteLength + t.pages.byteLength;
-      if (this.bench !== null) this.bench.bindFor = null;
-      return;
+      this.counters.wholeTables++;
+      this.counters.uploadBytes += t.entries.byteLength;
+    } else {
+      const E = WALK_ENTRY_WORDS;
+      forRuns(d.entries, Infinity, (first, n) => {
+        q.writeBuffer(this.tableBuf!, first * E * 4, t.entries, first * E, n * E);
+        this.counters.uploadBytes += n * E * 4;
+      });
     }
-    // Runs of neighbouring entries go as one write.
-    const E = WALK_ENTRY_WORDS;
-    for (let k = 0; k < d.entries.length; ) {
-      let j = k;
-      while (j + 1 < d.entries.length && d.entries[j + 1] === d.entries[j]! + 1) j++;
-      q.writeBuffer(this.tableBuf, d.entries[k]! * E * 4, t.entries, d.entries[k]! * E, (j - k + 1) * E);
-      this.counters.uploadBytes += (j - k + 1) * E * 4;
-      k = j + 1;
-    }
-    for (const p of d.pages) {
-      q.writeBuffer(this.pagesBuf, p * WALK_PAGE_WORDS * 4, t.pages, p * WALK_PAGE_WORDS, WALK_PAGE_WORDS);
-      this.counters.uploadBytes += WALK_PAGE_WORDS * 4;
-    }
+    this.pages.reserve(Math.max(1, t.pageSlots) * PAGE_BYTES);
+    forRuns(d.pages, WALK_SEGMENT_PAGES, (first, n) => {
+      const { words, base } = t.page(first);
+      this.pages.write(first * PAGE_BYTES, words, base, n * WALK_PAGE_WORDS);
+      this.counters.uploadBytes += n * PAGE_BYTES;
+    });
     this.counters.uploads++;
+  }
+
+  private pipeline(): ComputePipeline {
+    if (this.tracePipeline !== null) return this.tracePipeline;
+    const label = 'occupancy walk';
+    const module = this.device.createShaderModule({ code: TRACE_WGSL, label });
+    // A program that does not compile would leave the read back unanswered: said at once instead.
+    reportWgslErrors(module, label);
+    return (this.tracePipeline = this.device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label }));
   }
 
   private bindGroup(rays: GpuBuffer, hits: GpuBuffer): unknown {
     if (this.tableBuf === null) this.upload();
     return this.device.createBindGroup({
-      layout: this.pipeline.getBindGroupLayout(0),
+      layout: this.pipeline().getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: this.params } },
         { binding: 1, resource: { buffer: rays } },
         { binding: 2, resource: { buffer: hits } },
         { binding: 3, resource: { buffer: this.tableBuf } },
-        { binding: 4, resource: { buffer: this.pagesBuf } },
+        { binding: 4, resource: { buffer: this.pages.buffer } },
       ],
     });
   }
@@ -230,7 +242,7 @@ export class VoxelWalkGpu {
   private dispatch(enc: GpuEncoder, bind: unknown, count: number): void {
     this.device.queue.writeBuffer(this.params, 0, new Uint32Array([count, this.table.maxLevel, 0, 0]));
     const pass = enc.beginComputePass({ label: 'occupancy walk' });
-    pass.setPipeline(this.pipeline);
+    pass.setPipeline(this.pipeline());
     pass.setBindGroup(0, bind);
     pass.dispatchWorkgroups(Math.ceil(count / WALK_WORKGROUP));
     pass.end();
@@ -302,7 +314,7 @@ export class VoxelWalkGpu {
     const rays = this.device.createBuffer({ size: input.byteLength, usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST, label: 'occupancy walk bench rays' });
     this.device.queue.writeBuffer(rays, 0, input);
     const hits = this.device.createBuffer({ size: Math.max(1, spec.rays.length) * HIT_WORDS * 4, usage: GPU_BUFFER_USAGE.STORAGE, label: 'occupancy walk bench hits' });
-    this.bench = { rays, hits, count: spec.rays.length, bind: null, bindFor: null };
+    this.bench = { rays, hits, count: spec.rays.length, bind: null, bindFor: [null, null] };
     this.loop();
   }
 
@@ -318,9 +330,9 @@ export class VoxelWalkGpu {
   private benchFrame(): void {
     const b = this.bench;
     if (b === null || this.benchHidden || b.count === 0) return;
-    if (b.bindFor !== this.tableBuf || b.bind === null) {
+    if (b.bind === null || b.bindFor[0] !== this.tableBuf || b.bindFor[1] !== this.pages.buffer) {
       b.bind = this.bindGroup(b.rays, b.hits);
-      b.bindFor = this.tableBuf;
+      b.bindFor = [this.tableBuf, this.pages.buffer];
     }
     const enc = this.device.createCommandEncoder();
     this.dispatch(enc, b.bind, b.count);
@@ -333,9 +345,9 @@ export class VoxelWalkGpu {
     if (this.raf !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.raf);
     this.unregister();
     this.tableBuf?.destroy();
-    this.pagesBuf?.destroy();
+    this.tableBuf = null;
+    this.pages.dispose();
     this.params.destroy();
-    this.tableBuf = this.pagesBuf = null;
   }
 }
 

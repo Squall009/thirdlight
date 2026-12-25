@@ -12,7 +12,8 @@ import { FAR_GLOW_TABLE_BYTES, FarGlowTable, farGlowPalette } from './voxel-far-
 import { VoxelFarView } from './voxel-far-mesh';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { voxelRecordLooks, type VoxelLookRecord } from './voxel-material-looks';
-import { createVoxelSurface, type VoxelGridRenderer } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
+import { createVoxelSurface } from './voxel-surface';
 import { fragmentWgslOf, wgslRenderer } from './test-wgsl';
 
 const LAMP = 5;

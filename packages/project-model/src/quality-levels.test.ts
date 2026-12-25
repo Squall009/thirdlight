@@ -5,7 +5,7 @@ import { canonicalEnvironment, validateEnvironment, type PostConfig } from './ma
 import { TEXTURE_BUDGET_DEFAULT_MB, textureBudgetBoundOf, textureBudgetBytesOf } from './texture-streaming';
 import type { DeviceGpuClass } from './quality-device';
 import { VOXEL_POOL_MAX_LAYERS, voxelPoolSetBytes, voxelPoolSlotEdge } from './voxel-pool-size';
-import { DEFAULT_QUALITY_LEVELS, FLUID_RIPPLE_BUDGET_BYTES_BY_TIER, FOG_WINDOW_BUDGET_BYTES_BY_TIER, FOG_WINDOW_TEXEL_BYTES, FOG_PRESENCE_BUDGET_BYTES_BY_TIER, FOG_PRESENCE_BYTES, IMPOSTOR_BUDGET_BYTES_BY_TIER, INSTANCE_SETS_READING_BYTES, SCENE_COLOUR_BUDGET_BYTES_BY_TIER, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLighting, levelPost, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig, DISCRETE_ASSUMED_GIB, gpuTarget, largestTransientBytes, memoryBudgetBytes, memoryBudgetOn, memoryScale, playerMayRaise, MEMORY_SCALE_MAX, MEMORY_SCALED_IDS, VOXEL_TEXEL_DENSITY_BY_TIER, type MachineMemory } from './quality-levels';
+import { DEFAULT_QUALITY_LEVELS, FLUID_RIPPLE_BUDGET_BYTES_BY_TIER, FOG_WINDOW_BUDGET_BYTES_BY_TIER, FOG_WINDOW_TEXEL_BYTES, FOG_PRESENCE_BUDGET_BYTES_BY_TIER, FOG_PRESENCE_BYTES, IMPOSTOR_BUDGET_BYTES_BY_TIER, INSTANCE_SETS_READING_BYTES, SCENE_COLOUR_BUDGET_BYTES_BY_TIER, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLeastScaleShare, levelLighting, levelPost, levelScalingIsEngineDefault, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig, DISCRETE_ASSUMED_GIB, gpuTarget, largestTransientBytes, memoryBudgetBytes, memoryBudgetOn, memoryScale, playerMayRaise, MEMORY_SCALE_MAX, MEMORY_SCALED_IDS, VOXEL_TEXEL_DENSITY_BY_TIER, type MachineMemory } from './quality-levels';
 import { validateQualityBindings } from './save-schema';
 import { bucketSystemMemoryGiB, FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, SPAN_CATEGORIES } from '@thirdlight/shared';
 import { SETTLE_CELLS_PER_TICK, FAR_BUDGET_BYTES, FAR_GPU_BUDGET_BYTES_BY_TIER, UNDO_MEMORY_BUDGET_BYTES, VOXEL_STREAM_BUDGET_BYTES } from '@thirdlight/voxel';
@@ -151,13 +151,28 @@ describe('quality levels', () => {
     expect(levelLighting(low!)).toEqual({ tier: 'low', ...LIGHTING_TIER_SETTINGS.low });
     expect(levelLighting(low!)).toMatchObject({ surfaceLightMs: 0, contactShadows: false, reflections: 'off' });
     expect(levelLighting(high!)).toMatchObject({ surfaceCacheMiB: 128, surfaceLightMs: 3, reflections: 'high', surfaceRays: 2, surfaceReach: 2 });
-    // Low and medium upscale from two thirds of the screen with TAAU and dynamic resolution; high draws at the project's scale.
+    // Low and medium upscale from two thirds of the screen with TAAU and dynamic resolution; high draws at the project's
+    // scale, lowered a little at most.
     expect([medium!.renderScale, medium!.dynamicResolution, medium!.post?.antialias]).toEqual([UPSCALED_RENDER_SCALE, true, 'taau']);
     expect([low!.renderScale, low!.dynamicResolution, low!.post?.antialias]).toEqual([UPSCALED_RENDER_SCALE, true, 'taau']);
-    expect([high!.renderScale, high!.dynamicResolution]).toEqual([undefined, undefined]);
+    expect([high!.renderScale, high!.dynamicResolution]).toEqual([undefined, true]);
+    expect([low!, medium!, high!].map(levelLeastScaleShare)).toEqual([0, 0, 0.8]);
     // A level that names no tier is medium; its own values lay over its tier's.
     expect(levelLighting({})).toEqual({ tier: 'medium', ...LIGHTING_TIER_SETTINGS.medium });
     expect(levelLighting({ lighting: 'high', surfaceLightMs: 1, reflections: 'off' })).toMatchObject({ tier: 'high', surfaceCacheMiB: 128, surfaceLightMs: 1, reflections: 'off', surfaceRays: 2 });
+  });
+
+  it('a project\'s copy of an engine level has the engine\'s scale and dynamic resolution as defaults, a level of its own neither', () => {
+    const [low, , high] = DEFAULT_QUALITY_LEVELS;
+    expect(levelScalingIsEngineDefault({ ...low!, shadowMapSize: 1024 })).toBe(true);
+    expect(levelScalingIsEngineDefault({ ...low!, dynamicResolution: false })).toBe(false);
+    expect(levelScalingIsEngineDefault({ ...low!, renderScale: 0.5 })).toBe(false);
+    // Copied while the engine's high said nothing of dynamic resolution: it still says nothing of its own.
+    const { dynamicResolution: _unsaid, ...copied } = high!;
+    expect(levelScalingIsEngineDefault({ ...copied, lodBias: 2 })).toBe(true);
+    expect(levelScalingIsEngineDefault({ ...copied, dynamicResolution: false })).toBe(false);
+    expect(levelScalingIsEngineDefault({ ...copied, renderScale: 0.9 })).toBe(false);
+    expect(levelScalingIsEngineDefault({ ...copied, id: 'ultra' })).toBe(false);
   });
 
   it('stores a level\'s fields in a fixed order and keeps the levels\' order; a settings field bound to the quality names the project\'s levels', () => {
@@ -352,8 +367,8 @@ describe("the fog's settings per tier", () => {
   it("holds each tier's row, a level reads its tier's, and each row's density window fits its memory entry", () => {
     const f = (t: 'low' | 'medium' | 'high') => LIGHTING_TIER_SETTINGS[t].fog;
     expect(f('low')).toEqual({ marchScale: 0.5, marchSteps: 32, sunSamples: 0, windowCellM: 1, windowCells: [64, 32, 64], interactive: false, lampStride: 4, volumeLampPoints: 4 });
-    expect(f('medium')).toEqual({ marchScale: 0.5, marchSteps: 48, sunSamples: 2, windowCellM: 0.5, windowCells: [128, 64, 128], interactive: true, lampStride: 1, volumeLampPoints: 8 });
-    expect(f('high')).toEqual({ marchScale: 1, marchSteps: 64, sunSamples: 4, windowCellM: 0.5, windowCells: [256, 64, 256], interactive: true, lampStride: 1, volumeLampPoints: 8 });
+    expect(f('medium')).toEqual({ marchScale: 0.5, marchSteps: 48, sunSamples: 2, windowCellM: 0.5, windowCells: [128, 64, 128], interactive: true, lampStride: 2, volumeLampPoints: 8 });
+    expect(f('high')).toEqual({ marchScale: 0.5, marchSteps: 64, sunSamples: 4, windowCellM: 0.5, windowCells: [256, 64, 256], interactive: true, lampStride: 2, volumeLampPoints: 8 });
     for (const t of LIGHTING_TIERS) {
       expect(levelLighting({ lighting: t }).fog).toBe(f(t));
       // A level's own lighting values leave the fog its tier's.

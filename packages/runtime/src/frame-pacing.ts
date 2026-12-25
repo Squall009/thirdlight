@@ -34,7 +34,9 @@
  * runs, and a skipped frame's steps run in the next drawn one.
  *
  * A page that cannot hold its rate draws every second (third) refresh instead of missing some (steady-rate.ts), down
- * to the level's own cap or 30 a second; a pinned cap is a measurement and is left as it is.
+ * to the level's own cap or 30 a second; a pinned cap is a measurement and is left as it is. A late frame the page
+ * was ready for (done with the last one in time, and its callback run at its frame time) was not held up by the page:
+ * those are counted apart, for dynamic resolution to answer.
  *
  * The quality level drawn may cap the frames too (its `frameRateCap`, the
  * host tells it): the lower of the game's cap and the level's paces them, so
@@ -43,7 +45,7 @@
  */
 import { frameRateCapOf, HELD_FRAME_RATE, type FrameRateCap } from '@thirdlight/project-model';
 
-import { SteadyRate } from './steady-rate';
+import { LATE_CALLBACK_MS, SteadyRate, type GpuNeeds } from './steady-rate';
 import type { BehaviorDisplay } from './types-behavior-world';
 
 /** A callback at most this share of the cap's interval early draws (and at most half a refresh early). */
@@ -78,6 +80,8 @@ export interface FramePacingStats {
   /** Animation frames drawn and skipped (early for the cap) since the start. */
   readonly drawnFrames: number;
   readonly skippedFrames: number;
+  /** Of the drawn ones, those that came late though the page was ready for them: the GPU (or the browser) needed the time. */
+  readonly waitedFrames: number;
   /** The display's refresh interval (ms; the estimate pacing uses; 0: not known yet). */
   readonly displayMs: number;
   /** Refreshes a drawn frame is shown for because the page cannot hold more (absent: 1). */
@@ -86,8 +90,6 @@ export interface FramePacingStats {
   readonly callbackMs?: { readonly least: number; readonly median: number; readonly most: number };
 }
 
-/** A callback this long after its frame time (ms) was held up by the draw before it. */
-const LATE_CALLBACK_MS = 2;
 /** A longer hold-up (ms) is a stall or a hidden page, not what drawing costs. */
 const MAX_HELD_MS = 100;
 /** How much of a longer hold-up each shorter one after it forgets. */
@@ -102,6 +104,7 @@ export class FramePacer {
   private level: FrameRateCap | null = null;
   private drawn = 0;
   private skipped = 0;
+  private waited = 0;
   /** The grid time (ms) the next drawn frame is due at (NaN: anchor at the next frame). */
   private next = Number.NaN;
   private last = Number.NaN;
@@ -171,6 +174,11 @@ export class FramePacer {
     this.steady.did(ms);
   }
 
+  /** What the GPU needs for a frame: whether a rate fits it, and whether a lower resolution would do. */
+  gpuNeeds(gpu: GpuNeeds): void {
+    this.steady.gpuNeeds(gpu);
+  }
+
   /** The time between drawn frames (ms) asked for now (0: every refresh). */
   private interval(): number {
     const cap = this.effective();
@@ -179,11 +187,11 @@ export class FramePacer {
     return every > 1 ? Math.max(capped, every * this.displayMs) : capped;
   }
 
-  /** A frame is drawn at `t`. */
-  private draws(t: number): true {
+  /** A frame is drawn at `t`, its callback run at `nowMs`. */
+  private draws(t: number, nowMs: number): true {
     this.drawn += 1;
     const cap = this.effective();
-    if (this.pin === undefined) this.steady.drew(t, this.displayMs, cap === null ? 0 : 1000 / cap);
+    if (this.pin === undefined && this.steady.drew(t, nowMs, this.displayMs, cap === null ? 0 : 1000 / cap)) this.waited += 1;
     return true;
   }
 
@@ -227,8 +235,8 @@ export class FramePacer {
     return s.sort();
   }
 
-  /** The animation frame at `t` (ms): true to draw it, false to skip it (early for the cap). */
-  frame(t: number): boolean {
+  /** The animation frame at `t` (ms), its callback run at `nowMs`: true to draw it, false to skip it (early for the cap). */
+  frame(t: number, nowMs = t): boolean {
     this.sampleDisplay(t);
     const interval = this.interval();
     this.lastSkipped = false;
@@ -236,13 +244,13 @@ export class FramePacer {
       // Uncapped, the display's rate not known yet, or the display no faster than the cap: every frame draws
       // (the grid starts again when that changes).
       this.next = Number.NaN;
-      return this.draws(t);
+      return this.draws(t, nowMs);
     }
     const late = this.displayMs * LATE_SHARE;
     if (!Number.isFinite(this.next) || t >= this.next + late) {
       // The first capped frame, or a refresh late (a slow frame or a hitch): the grid starts here.
       this.next = t + interval;
-      return this.draws(t);
+      return this.draws(t, nowMs);
     }
     if (t < this.next - this.earlyMs(interval)) {
       this.skipped += 1;
@@ -250,7 +258,7 @@ export class FramePacer {
       return false;
     }
     this.next += interval;
-    return this.draws(t);
+    return this.draws(t, nowMs);
   }
 
   /**
@@ -297,6 +305,7 @@ export class FramePacer {
       ...(this.level !== null ? { levelCap: this.level } : {}),
       drawnFrames: this.drawn,
       skippedFrames: this.skipped,
+      waitedFrames: this.waited,
       displayMs: round3(this.displayMs),
       ...(this.pin === undefined && this.steady.every > 1 ? { steadyEvery: this.steady.every } : {}),
       ...(this.deltaCount > 0 ? { callbackMs: this.callbackSpread() } : {}),
@@ -345,19 +354,27 @@ export function pacedIntervalMs(stats: Pick<FramePacingStats, 'frameRateCap' | '
 
 /** The frame rate a frame's time is measured against when nothing caps it (and the display's rate is not known). */
 export const UNCAPPED_TARGET_FPS = 60;
+/** Refreshes this much longer than a 60 Hz one still count as it (displays run at 59.94, and their rate is measured). */
+const REFRESH_SLACK = 1.02;
 
 /**
  * The time a drawn frame has (ms) under the pacing: the interval of the cap
  * the frames are paced by (a pinned one, else the lower of the game's and the
- * level's; none: 60 fps), and
- * never less than the refreshes a frame is shown for (a page held at every second one, a 50 Hz display, or a cap of 120 on
- * a 60 Hz one, draws no faster than the display). Dynamic resolution budgets
- * from it: measured against a shorter one, every frame of a capped or slower
- * display would look slow.
+ * level's), and never less than the refreshes a frame is shown for (a page
+ * held at every second one, a 50 Hz display, or a cap of 120 on a 60 Hz one,
+ * draws no faster than the display). With no cap it is as many whole refreshes
+ * as still make 60 a second: a 144 Hz display's two, 13.9 ms, since a frame
+ * that takes 16.7 is shown there for two and three by turns. Dynamic
+ * resolution budgets from it: measured against a shorter one, every frame of a
+ * capped or slower display would look slow.
  */
 export function frameTargetMs(stats: Pick<FramePacingStats, 'frameRateCap' | 'pinned' | 'levelCap' | 'displayMs' | 'steadyEvery'> | null | undefined): number {
   const cap = stats === null || stats === undefined ? null : pacedFrameRateCap(stats);
-  return Math.max(1000 / (cap ?? UNCAPPED_TARGET_FPS), (stats?.displayMs ?? 0) * (stats?.steadyEvery ?? 1));
+  const refresh = stats?.displayMs ?? 0;
+  const shown = refresh * (stats?.steadyEvery ?? 1);
+  const longest = 1000 / (cap ?? UNCAPPED_TARGET_FPS);
+  if (cap !== null || !(refresh > 0)) return Math.max(longest, shown);
+  return Math.max(refresh * Math.max(1, Math.floor((longest * REFRESH_SLACK) / refresh)), shown);
 }
 
 /**

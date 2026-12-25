@@ -11,6 +11,7 @@
  * Only the few WebGPU calls this uses are typed (`tracer-gpu.ts`'s types).
  */
 import { grownCapacity } from '@thirdlight/shared';
+import { compileCompute, type ComputePipeline } from './compute-pipelines';
 import { EXACT_TRACE } from './tracer-cpu-math';
 import { GPU_BUFFER_USAGE as USAGE, grownGpuBuffer, type GpuBuffer, type GpuTexture, type GpuTracer, type TracerDevice } from './tracer-gpu';
 import { RAY_FLOATS } from './tracer-scene';
@@ -23,8 +24,6 @@ interface QueryDevice extends TracerDevice {
   readonly features?: { has(f: string): boolean };
   createQuerySet?(desc: { type: 'timestamp'; count: number }): unknown;
 }
-
-type Pipeline = { getBindGroupLayout(i: number): unknown };
 
 /** Timestamps an update writes: the start and end of making rays, tracing, resolving, and gathering through the commit. */
 const PROBE_STAMPS = 8;
@@ -130,7 +129,7 @@ export class SurfaceProbePass {
   /** An update is on the GPU or being read back: the next waits (the scheduler hands out what it read). */
   busy = false;
 
-  private constructor(private readonly device: QueryDevice, private readonly tracer: GpuTracer, readonly resolve: GpuResolve, private readonly rays: Pipeline, private readonly gather: Pipeline, private readonly commit: Pipeline) {
+  private constructor(private readonly device: QueryDevice, private readonly tracer: GpuTracer, readonly resolve: GpuResolve, private readonly rays: ComputePipeline, private readonly gather: ComputePipeline, private readonly commit: ComputePipeline) {
     this.params = device.createBuffer({ size: 64, usage: USAGE.UNIFORM | USAGE.COPY_DST, label: 'probe params' });
     this.words = new ProbeWordsBuffer(device, 'probe words');
     const timed = device.features?.has('timestamp-query') === true && device.createQuerySet !== undefined;
@@ -139,14 +138,8 @@ export class SurfaceProbePass {
   }
 
   static async create(device: TracerDevice, tracer: GpuTracer): Promise<SurfaceProbePass> {
-    const compile = async (code: string, label: string): Promise<Pipeline> => {
-      const module = device.createShaderModule({ code, label });
-      const info = await module.getCompilationInfo?.();
-      const errors = info?.messages.filter((m) => m.type === 'error') ?? [];
-      if (errors.length > 0) throw new Error(`${label} WGSL: ${errors.map((m) => `${m.lineNum}: ${m.message}`).join('; ')}`);
-      return device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label });
-    };
-    return new SurfaceProbePass(device as QueryDevice, tracer, await GpuResolve.create(device), await compile(PROBE_RAYS_WGSL, 'probe rays'), await compile(PROBE_GATHER_WGSL, 'probe gather'), await compile(PROBE_COMMIT_WGSL, 'probe commit'));
+    const [resolve, rays, gather, commit] = await Promise.all([GpuResolve.create(device), compileCompute(device, PROBE_RAYS_WGSL, 'probe rays'), compileCompute(device, PROBE_GATHER_WGSL, 'probe gather'), compileCompute(device, PROBE_COMMIT_WGSL, 'probe commit')]);
+    return new SurfaceProbePass(device as QueryDevice, tracer, resolve, rays, gather, commit);
   }
 
   /** The seed the last update turned its rays with (the CPU twin takes it). */

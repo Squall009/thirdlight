@@ -14,6 +14,7 @@
  *
  * Only the few WebGPU calls this uses are typed (`tracer-gpu.ts`'s types).
  */
+import { compileCompute, type ComputePipeline } from './compute-pipelines';
 import type { ScenePack } from './tracer-scene-packer';
 import { RAY_FLOATS, type PackedTraceScene } from './tracer-scene';
 import type { TraceOptions } from './tracer-cpu-math';
@@ -50,7 +51,7 @@ export class SurfaceLightPass {
   private seed = 1;
   private reading = false;
 
-  private constructor(private readonly device: QueryDevice, readonly tracer: GpuTracer, private readonly gen: { getBindGroupLayout(i: number): unknown }, private readonly gather: { getBindGroupLayout(i: number): unknown }) {
+  private constructor(private readonly device: QueryDevice, readonly tracer: GpuTracer, private readonly gen: ComputePipeline, private readonly gather: ComputePipeline) {
     this.params = device.createBuffer({ size: 32, usage: USAGE.UNIFORM | USAGE.COPY_DST, label: 'surface light params' });
     const timed = device.features?.has('timestamp-query') === true && device.createQuerySet !== undefined;
     this.query = timed ? device.createQuerySet!({ type: 'timestamp', count: 6 }) : null;
@@ -58,14 +59,8 @@ export class SurfaceLightPass {
   }
 
   static async create(device: TracerDevice): Promise<SurfaceLightPass> {
-    const compile = async (code: string, label: string): Promise<{ getBindGroupLayout(i: number): unknown }> => {
-      const module = device.createShaderModule({ code, label });
-      const info = await module.getCompilationInfo?.();
-      const errors = info?.messages.filter((m) => m.type === 'error') ?? [];
-      if (errors.length > 0) throw new Error(`${label} WGSL: ${errors.map((m) => `${m.lineNum}: ${m.message}`).join('; ')}`);
-      return device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label });
-    };
-    return new SurfaceLightPass(device as QueryDevice, await GpuTracer.create(device), await compile(LIGHT_RAYS_WGSL, 'surface light rays'), await compile(LIGHT_GATHER_WGSL, 'surface light gather'));
+    const [tracer, gen, gather] = await Promise.all([GpuTracer.create(device), compileCompute(device, LIGHT_RAYS_WGSL, 'surface light rays'), compileCompute(device, LIGHT_GATHER_WGSL, 'surface light gather')]);
+    return new SurfaceLightPass(device as QueryDevice, tracer, gen, gather);
   }
 
   /** The random seed the last run drew its rays with (the CPU twin, `lightFrameCpu`, takes it to give the same light). */

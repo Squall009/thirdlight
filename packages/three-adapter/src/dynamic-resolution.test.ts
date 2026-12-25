@@ -45,6 +45,17 @@ describe('dynamic resolution', () => {
     for (let i = 1; i < light.scales.length; i++) expect(light.scales[i]! - light.scales[i - 1]!).toBeLessThanOrEqual(0.25 + 1e-9);
   });
 
+  it('comes back to a most that is no multiple of the step (two thirds of the screen)', () => {
+    for (const gpu of [pixels(4), null]) {
+      const d = new DynamicResolution(0.5, 0.667);
+      d.stress(2000);
+      const slow = run(d, 0, 2500, gpu);
+      expect(Math.min(...slow.scales)).toBeLessThan(0.65);
+      const light = run(d, slow.now, 20_000, gpu);
+      expect(light.scales.at(-1)).toBe(0.667);
+    }
+  });
+
   it('does not thrash at the edge: an up step that does not hold doubles the wait for the next', () => {
     const d = new DynamicResolution(0.5, 1);
     // A load the pixel model mispredicts: cheap up to 0.8, over budget above (an effect that only fits at lower
@@ -106,6 +117,67 @@ describe('dynamic resolution', () => {
     expect(d.current()).toBe(1);
     expect(DRS_WINDOW_MS).toBeGreaterThan(100);
     expect(DRS_HOLD_MS).toBeGreaterThan(DRS_WINDOW_MS * DRS_UP_WINDOWS);
+  });
+
+  describe('late frames the page was ready for', () => {
+    /** 60 frames a second for `ms`, `gpu(scale)` timed; `late(at)`: the frame at that time (ms from the start) came late. */
+    function waiting(d: DynamicResolution, from: number, ms: number, gpu: (scale: number) => number, late: (at: number, scale: number) => boolean): void {
+      for (let i = 0; (i * 1000) / 60 < ms; i++) {
+        const at = (i * 1000) / 60;
+        d.frame({ now: from + at, gpuMs: gpu(d.current()), measuresGpu: true, intervalMs: BUDGET, cpuMs: 2, budgetMs: BUDGET, waited: late(at, d.current()) ? 1 : 0 });
+      }
+    }
+    const everySecond = (at: number): boolean => at % 1000 < 16;
+
+    it('that keep coming mean GPU time no timestamp holds: it is counted, and the scale goes down', () => {
+      const d = new DynamicResolution(0.5, 1);
+      // 9 ms timed, and a frame a second late: something else takes the rest.
+      waiting(d, 0, 4500, pixels(9), everySecond);
+      expect(d.current()).toBeLessThan(1);
+      expect(d.state().unseenMs).toBeCloseTo(BUDGET - 9, 6);
+      expect(d.gpuMs()!).toBeGreaterThan(9);
+      // Gone at the lower scale: it holds there, though what is timed says there is room.
+      const settled = d.current();
+      waiting(d, 4500, 25_000, pixels(9), () => false);
+      expect(d.current()).toBe(settled);
+    });
+
+    it('two or three hitches are not that', () => {
+      const d = new DynamicResolution(0.5, 1);
+      waiting(d, 0, 30_000, pixels(9), (at) => at % 5000 < 1500 && everySecond(at));
+      expect(d.current()).toBe(1);
+      expect(d.state().unseenMs).toBe(0);
+    });
+
+    it('it is forgotten after a while without one, each time later', () => {
+      const d = new DynamicResolution(0.5, 1);
+      const ups: number[] = [];
+      let was = 1;
+      // Late at any scale above 0.9, for good.
+      for (let s = 0; s < 400; s++) {
+        waiting(d, s * 1000, 1000, pixels(9), (at) => d.current() > 0.9 && everySecond(at));
+        if (d.current() > was && d.current() > 0.9) ups.push(s);
+        was = d.current();
+      }
+      expect(ups.length).toBeGreaterThan(1);
+      expect(ups.length).toBeLessThan(6);
+      for (let i = 2; i < ups.length; i++) expect(ups[i]! - ups[i - 1]!).toBeGreaterThan(1.5 * (ups[i - 1]! - ups[i - 2]!));
+    });
+
+    it('without GPU timing they step it down too', () => {
+      const d = new DynamicResolution(0.5, 1);
+      for (let i = 0; i < 600; i++) d.frame({ now: (i * 1000) / 60, gpuMs: null, measuresGpu: false, intervalMs: BUDGET, cpuMs: 2, budgetMs: BUDGET, waited: i % 30 === 0 ? 1 : 0 });
+      expect(d.current()).toBeLessThan(1);
+    });
+  });
+
+  it('frames asked for faster than before are drawn at the scale that fits at once', () => {
+    const d = new DynamicResolution(0.5, 1);
+    const { now } = run(d, 0, 5000, pixels(20), { interval: 2 * BUDGET, budget: 2 * BUDGET });
+    expect(d.current()).toBe(1);
+    const next = d.frame({ now, gpuMs: 20, measuresGpu: true, intervalMs: 2 * BUDGET, cpuMs: 2, budgetMs: BUDGET });
+    expect(20 * next ** 2).toBeLessThan(BUDGET * 0.9);
+    expect(20 * next ** 2).toBeGreaterThan(BUDGET * 0.6);
   });
 
   describe('a level held at every second refresh', () => {

@@ -78,6 +78,77 @@ describe('the precompile gate', () => {
     expect(gate.idle()).toBe(true);
   });
 
+  it('compiles a group handed alone by itself, as it was handed, among those that share a run', async () => {
+    const gate = new PrecompileGate(() => false);
+    const start = job();
+    gate.holds(() => false, () => start.job);
+    start.settle();
+    await flush();
+    gate.holds(() => false, null);
+    gate.presented();
+    const groups = [[{ n: 1 }], [{ n: 2 }], [{ n: 3 }], [{ n: 4 }], [{ n: 5 }]];
+    const [a, b, alone, c, d] = groups;
+    const ran: unknown[] = [];
+    const compile = (objects: unknown): Precompile => (ran.push(objects), { ...job().job, done: Promise.resolve() });
+    const done: unknown[] = [];
+    gate.wantBackground([a, b] as never, () => void done.push('others'));
+    gate.wantBackground([alone] as never, () => void done.push('alone'), false, true);
+    gate.wantBackground([c, d] as never, () => void done.push('others'));
+    for (let i = 0; i < 12 && !gate.idle(); i += 1) {
+      gate.holds(() => false, compile as never);
+      await flush();
+    }
+    expect(ran).toEqual([[...a!, ...b!], alone, [...c!, ...d!]]);
+    // The very list that was handed: whoever asked for it knows it by that.
+    expect(ran[1]).toBe(alone);
+    expect(done).toEqual(['others', 'others', 'alone', 'others', 'others']);
+  });
+
+  it('reports a shadow group once the pipelines it left to the device are there: meanwhile frames present and the next group is built', async () => {
+    let now = 100;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const gate = new PrecompileGate(() => false);
+    const start = job();
+    gate.holds(() => false, () => start.job);
+    start.settle();
+    await flush();
+    gate.holds(() => false, null);
+    gate.presented();
+    const made: (() => void)[] = [];
+    const ran: unknown[] = [];
+    const told: unknown[] = [];
+    const shadows = (objects: unknown): Precompile => {
+      ran.push(objects);
+      return { ...job().job, done: Promise.resolve(), pipelines: new Promise<void>((r) => void made.push(r)) };
+    };
+    const [one, two, never] = [[{ n: 1 }], [{ n: 2 }], [{ n: 3 }]];
+    for (const g of [one, two, never]) gate.wantShadows([g] as never, true, (ok) => void told.push([g, ok]));
+    for (let i = 0; i < 3; i += 1) {
+      expect(gate.running(now)).toBe(false);
+      expect(gate.holds(() => false, () => job().job, shadows as never)).toBe(false);
+      await flush();
+    }
+    expect(ran).toEqual([one, two, never]);
+    expect(told).toEqual([]);
+    expect(gate.idle()).toBe(false);
+    made[1]!();
+    await flush();
+    expect(told).toEqual([[two, true]]);
+    made[0]!();
+    await flush();
+    expect(told).toEqual([[two, true], [one, true]]);
+    expect(gate.idle()).toBe(false);
+    // One the device never answers for is waited for as long as any precompile, no longer.
+    now += PRECOMPILE_WAIT_MS;
+    expect(gate.running(now)).toBe(false);
+    expect(told.at(-1)).toEqual([never, true]);
+    expect(gate.idle()).toBe(true);
+    made[2]!();
+    await flush();
+    expect(told).toHaveLength(3);
+    vi.restoreAllMocks();
+  });
+
   it('holds the first present for start content that arrives while the start compile runs', async () => {
     const gate = new PrecompileGate(() => false);
     const j = job();

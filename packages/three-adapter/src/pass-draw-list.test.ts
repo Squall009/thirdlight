@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { PassDrawList, passDrawListOf } from './pass-draw-list';
+import { reportsOwnCasts } from './shadow-casters';
 
 const mesh = (name: string, x: number, z: number, o: { transparent?: boolean; casts?: boolean; layer?: number } = {}): THREE.Mesh => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ transparent: o.transparent === true }));
@@ -104,6 +105,40 @@ describe('the frame\'s draw list', () => {
     list.beginCasters();
     expect(scene.children).toBe(handed);
     expect(found(scene, camera)).toEqual(['always@0', 'back in view@0', 'child@0', 'lamp', 'ordered@3', 'parent@0', 'scaled@0']);
+    list.clear();
+    expect(tree(scene)).toEqual(before);
+  });
+
+  it('hands a lamp\'s render the casters that can reach into its region, wherever they hang, and those it cannot place', () => {
+    const { scene } = city();
+    // A copy set reports where its copies are; an instanced geometry's bounds are one copy's, wherever its copies stand.
+    const set = mesh('set', 0, 0, { casts: true });
+    reportsOwnCasts(set, (out) => out.set(new THREE.Vector3(500, 0, 0), 3));
+    const strewn = mesh('strewn', 0, 0, { casts: true });
+    strewn.geometry = new THREE.InstancedBufferGeometry().copy(strewn.geometry as never);
+    scene.add(set, strewn);
+    scene.updateMatrixWorld(true);
+    const before = tree(scene);
+    const names = (): string[] => {
+      const out: string[] = [];
+      scene.traverse((o) => void ((o as THREE.Mesh).isMesh === true && out.push(o.name)));
+      return out.sort();
+    };
+    const list = new PassDrawList();
+    list.collectCasters(scene);
+    const lamp = new THREE.Sphere(new THREE.Vector3(0, 0, -10), 4);
+    list.beginCastersNear(lamp);
+    // A group with an order of its own is handed whole; the others alone, without the children that hang under them.
+    expect(names()).toEqual(['ordered', 'parent', 'shadow only', 'strewn']);
+    list.end();
+    expect(tree(scene)).toEqual(before);
+    list.beginCastersNear(new THREE.Sphere(new THREE.Vector3(500, 0, 0), 4));
+    expect(names()).toEqual(['ordered', 'set', 'strewn']);
+    list.end();
+    // Hidden since the walk: not in the next lamp's list.
+    scene.getObjectByName('parent')!.visible = false;
+    list.beginCastersNear(lamp);
+    expect(names()).toEqual(['ordered', 'shadow only', 'strewn']);
     list.clear();
     expect(tree(scene)).toEqual(before);
   });

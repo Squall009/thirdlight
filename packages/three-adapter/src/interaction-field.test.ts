@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 
+import { computeTestRenderer } from './compute-device-fixture';
 import type { N } from './effects-tsl';
 import { InteractionFieldReference } from './interaction-field-reference';
 import { bendCapacity, InteractionField, INTERACTION_TEXELS, STAMP_FLOATS, type InteractionStamps } from './interaction-field';
@@ -300,6 +301,36 @@ describe('the objects that press', () => {
   });
 });
 
+describe('the field while its program is built between frames', () => {
+  it('keeps what it holds, then presses what stood there meanwhile, however long the build took', async () => {
+    const field = new InteractionField();
+    const r = computeTestRenderer();
+    const standing = stamps([{ x: 1, z: 1, r: 0.6, k: 1, recovery: 0.2 }]);
+    let t = 0;
+    const frames = (n: number, now = standing): boolean => {
+      let changing = false;
+      for (let k = 0; k < n; k++) changing = field.update(r as never, now, EYE, (t += 1 / 60), 1 / 60);
+      return changing;
+    };
+    // Two seconds of frames, far past the recovery: nothing runs, and the field says it is not done.
+    expect(frames(120)).toBe(true);
+    expect([r.ran.length, field.isLive()]).toEqual([0, false]);
+    await r.built();
+    frames(1);
+    expect([r.ran.length, field.isLive()]).toEqual([1, true]);
+    // More than it has room for: the pass it has goes on, and the rest press once the larger one is there.
+    const many = stamps(Array.from({ length: 20 }, (_, k) => ({ x: k, z: 0, r: 0.5, k: 1, recovery: 0.2 })));
+    const count = (): number => (field as unknown as { u: { count: { value: number } } }).u.count.value;
+    expect(frames(120, many)).toBe(true);
+    expect([r.ran.length, count()]).toEqual([121, 16]);
+    await r.built();
+    frames(1, many);
+    expect(count()).toBe(20);
+    expect(new Set(r.ran).size).toBe(2);
+    field.dispose();
+  });
+});
+
 describe('the programs', () => {
   const foliage = (): { lib: ReturnType<typeof createMaterialLibrary>; mesh: THREE.Mesh } => {
     const lib = createMaterialLibrary({ loadTexture: async () => null });
@@ -329,7 +360,7 @@ describe('the programs', () => {
   it('the pass scrolls, decays and stamps every object in one compute program', () => {
     const field = new InteractionField();
     field.update(fakeRenderer(), stamps([{ x: 1, z: 1, r: 0.6, k: 1 }]), EYE, 0, 1 / 60);
-    const wgsl = computeWgsl((field as unknown as { pass: N }).pass);
+    const wgsl = computeWgsl((field as unknown as { work: { pass: N } }).work.pass);
     expect((wgsl.match(/textureStore/g) ?? []).length).toBe(2);
     expect((wgsl.match(/textureLoad/g) ?? []).length).toBe(2);
     expect(wgsl).toMatch(/for \(/);

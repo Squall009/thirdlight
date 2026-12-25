@@ -21,7 +21,7 @@ import * as THREE from 'three';
 
 import type { PageMemory } from './page-memory-machine';
 import type { LevelCopyRenderer } from './region-texture';
-import { pageSliceMs } from './voxel-batch-stage';
+import { pageGrantMs } from './voxel-batch-stage';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { voxelLooksKey, voxelRecordFaces, voxelRecordLooks, type VoxelLookRecord } from './voxel-material-looks';
 import { decodeKtx2Rgba } from './ktx2';
@@ -51,9 +51,9 @@ export const VOXEL_POOL_UPLOAD_BYTES = 4 * 1024 * 1024;
  */
 export const VOXEL_POOL_UPLOAD_BYTES_PER_MS: Readonly<Record<LightingTier, number>> = Object.freeze({ low: VOXEL_POOL_UPLOAD_BYTES / 2, medium: (VOXEL_POOL_UPLOAD_BYTES * 3) / 4, high: VOXEL_POOL_UPLOAD_BYTES });
 
-/** Bytes of levels the pool writes in a frame at a tier and frame interval (at least one band whatever this gives). */
+/** Bytes of levels the pool writes in this frame at a tier and frame interval (at least one band whatever this gives). */
 export function voxelPoolUploadBytes(tier: LightingTier, intervalMs: number | null): number {
-  return Math.floor(pageSliceMs('voxelMaterialUpload', intervalMs) * VOXEL_POOL_UPLOAD_BYTES_PER_MS[tier]);
+  return Math.floor(pageGrantMs('voxelMaterialUpload', intervalMs) * VOXEL_POOL_UPLOAD_BYTES_PER_MS[tier]);
 }
 /** Ms between the light volume's bounce colours given again while means still arrive (each relights every brick). */
 export const VOXEL_MEANS_GIVE_MS = 1000;
@@ -206,7 +206,11 @@ export class WorldLooks {
     this.lastEyeVec[1] = at.eye[1]!;
     this.lastEyeVec[2] = at.eye[2]!;
     this.lastAt = now;
-    if (this.switch.frame(this.host.renderer(), at.eye, velocity, at.uses, now, voxelPoolUploadBytes(this.host.opts.residency?.level()?.lighting ?? DEFAULT_LIGHTING_TIER, frameArbiter.intervalMs))) {
+    const uploadBytes = voxelPoolUploadBytes(this.host.opts.residency?.level()?.lighting ?? DEFAULT_LIGHTING_TIER, frameArbiter.intervalMs);
+    const t0 = performance.now();
+    const filled = this.switch.frame(this.host.renderer(), at.eye, velocity, at.uses, now, uploadBytes);
+    frameArbiter.took('voxelMaterialUpload', performance.now() - t0);
+    if (filled) {
       // The filled pool took over: every surface given its arrays and every value at once (the old arrays are gone).
       this.pool!.takeDirty();
       this.pool!.changed = false;

@@ -14,7 +14,8 @@ import { voxelStandInLook } from './voxel-chunk-view';
 import { FAR_FEEDBACK_EVERY_FRAMES, FAR_FEEDBACK_NO_DEPTH, FAR_FEEDBACK_PIXEL_STEP, farFeedbackFromUrl, farFeedbackIndex, farFeedbackMismatch, FarRegionOwners, reduceFarVisibility } from './voxel-far-feedback';
 import { VoxelFarView } from './voxel-far-mesh';
 import { packFarVisibility } from './voxel-far-visibility';
-import { createVoxelSurface, type VoxelGridRenderer } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
+import { createVoxelSurface } from './voxel-surface';
 
 const grid = chunkGrid(32);
 

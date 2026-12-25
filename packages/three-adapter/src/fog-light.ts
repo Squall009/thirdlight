@@ -21,8 +21,9 @@
  *
  * What a program finds to read ({@link fogLightSources}): the scene's lights as three hands them to a build (the key
  * light, the ambient and hemisphere lights, the sun field's light, the light volume's or its stand-in's, the clustered local lights), so a
- * program is built again when the page's lights change, as a lit draw is. WebGPU only for the field and the volume
- * (WebGL 2 is not kept): elsewhere the sun is unshaded and the ambient flat.
+ * program is built again when the page's lights change, as a lit draw is. A post pass's program is built again only
+ * where it binds something else ({@link fogLightKey}): it looks for the sun, the ambient and the sky light in every
+ * render. WebGPU only for the field and the volume (WebGL 2 is not kept): elsewhere the sun is unshaded and the ambient flat.
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -124,14 +125,20 @@ export function fogLightSources(lights: readonly THREE.Object3D[]): FogLightSour
   return { key, ambient, hemisphere, field, volume, indoor, clusters };
 }
 
+/** The end of a {@link fogLightKey} with local lights. */
+const LAMPS_KEY = '/c';
+
 /**
- * What a fog program built from `s` binds (a program is built again when it changes): the field, the volume, the
- * stand-in, and with local lights the clusters' `shadows` and `areas` flags (the atlas's compares, the area branch):
- * nothing else of theirs shapes a fog program.
+ * What a post pass's fog program built from `s` binds: the field, the volume, the stand-in, and the local lights'
+ * lists where there are any (with all that lamps may be: fog-lamps.ts).
  */
 export function fogLightKey(s: FogLightSources): string {
-  const c = s.clusters;
-  return `${s.field !== null ? 'f' : '-'}${s.volume !== null && s.volume.read ? 'v' : '-'}${s.indoor !== null ? 'i' : '-'}${c === null ? '' : `/c${c.shadows ? 's' : '-'}${c.areas ? 'a' : '-'}`}`;
+  return `${s.field !== null ? 'f' : '-'}${s.volume !== null && s.volume.read ? 'v' : '-'}${s.indoor !== null ? 'i' : '-'}${s.clusters === null ? '' : LAMPS_KEY}`;
+}
+
+/** Whether a program built for the lights `built` draws those of `now` as well (keys: {@link fogLightKey}): the lists of lamps that left are empty. */
+export function fogLightHolds(built: string, now: string): boolean {
+  return built === now || built === now + LAMPS_KEY;
 }
 
 /** The key light's colour × intensity now (black while it is hidden: scene-lights.ts turns a scene's light off so). */
@@ -193,16 +200,26 @@ export interface FogLightTerms {
 
 /**
  * The fog term's parts from `s` with the eye at `eye` (TSL; {@link fogLightOf} is the reference of the whole), in a
- * program `builder` builds (null: none built yet, no local lights read).
+ * program `builder` builds (null: none built yet, no local lights read). `lights`: where the sun, the ambient and the
+ * sky light are looked for in each render, in a post pass's program (null: they are `s`'s for the program's life).
  */
-export function fogLightTerms(s: FogLightSources, eye: N, webgpu: boolean, builder: N | null = null): FogLightTerms {
+export function fogLightTerms(s: FogLightSources, eye: N, webgpu: boolean, builder: N | null = null, lights: (() => readonly THREE.Object3D[]) | null = null): FogLightTerms {
   const o = TSL_SCALAR_OPS;
   const sunC = new THREE.Color();
   const flatC = new THREE.Color();
-  const sun = uniform(sunC).setGroup(renderGroup).onRenderUpdate(() => fogSunColour(s, sunC));
+  let seen = s;
+  let seenIn = -1;
+  const now = (frame: { readonly renderId: number }): FogLightSources => {
+    if (lights !== null && frame.renderId !== seenIn) {
+      seenIn = frame.renderId;
+      seen = fogLightSources(lights());
+    }
+    return seen;
+  };
+  const sun = uniform(sunC).setGroup(renderGroup).onRenderUpdate((frame: { renderId: number }) => fogSunColour(now(frame), sunC));
   const toSunV = new THREE.Vector3(0, 1, 0);
-  const toSun = uniform(toSunV).setGroup(renderGroup).onRenderUpdate(() => fogToSun(s, toSunV));
-  const flat = uniform(flatC).setGroup(renderGroup).onRenderUpdate(() => fogFlatAmbient(s, flatC));
+  const toSun = uniform(toSunV).setGroup(renderGroup).onRenderUpdate((frame: { renderId: number }) => fogToSun(now(frame), toSunV));
+  const flat = uniform(flatC).setGroup(renderGroup).onRenderUpdate((frame: { renderId: number }) => fogFlatAmbient(now(frame), flatC));
   const field = webgpu ? s.field : null;
   const up = vec3(0, 1, 0);
   const clusters = builder !== null ? s.clusters : null;
@@ -236,7 +253,7 @@ export function fogLightTerms(s: FogLightSources, eye: N, webgpu: boolean, build
       // Built where it is read (a call's own stack), as the sun's and the ambient's reads are: its loop's statements
       // would otherwise land wherever the program stood when this node was set up (a post pass's term is set up
       // apart from the code that gathers its point).
-      return Fn(() => fogLampsNode(builder, clusters, t, vec3(p)))();
+      return Fn(() => fogLampsNode(builder, clusters, t, vec3(p), lights !== null))();
     },
   };
 }
@@ -273,7 +290,7 @@ class FogLitNode extends (THREE.Node as unknown as new (type?: string | null) =>
   setup(builder: N): N {
     const lights = this.lights?.() ?? ((builder.lightsNode?.getLights?.() ?? []) as THREE.Light[]);
     const webgpu = onWebGpu(builder);
-    return this.make(fogLightTerms(fogLightSources(lights), this.eye, webgpu, builder), webgpu);
+    return this.make(fogLightTerms(fogLightSources(lights), this.eye, webgpu, builder, this.lights), webgpu);
   }
 }
 

@@ -20,6 +20,7 @@ import type { AutoBatcher } from './batching';
 import type { Precompile } from './environment-nodes';
 import type { GpuTiming } from './gpu-timing';
 import type { IsolationView } from './isolation-view';
+import type { LightingTurns } from './lighting-turns';
 import type { LightmapSet } from './lightmaps';
 import type { SceneLights } from './lights-shadows';
 import type { OcclusionCuller } from './occlusion';
@@ -79,6 +80,8 @@ export interface AdapterParts {
   readonly isolation: IsolationView;
   readonly occlusion: OcclusionCuller;
   readonly precompile: PrecompileGate;
+  /** The scene's lights as they change under the frames: what is on the screen keeps its programs until the others are built. */
+  readonly turns: LightingTurns;
   /** Programs drawn frames built after the host's scenes were ready (counted by material and pass). */
   readonly afterReady: ProgramsAfterReady;
   readonly qualityControl: QualityControl;

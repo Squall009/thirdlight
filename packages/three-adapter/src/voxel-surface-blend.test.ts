@@ -18,7 +18,8 @@ import { buildApron, chunkGrid, createWorldStore, deriveWithApron, jobRadius, jo
 import { fragmentWgslOf, glslRenderer, wgslRenderer } from './test-wgsl';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { seamBlendMetres } from './voxel-surface-blend';
-import { createVoxelSurface, type VoxelGridRenderer } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
+import { createVoxelSurface } from './voxel-surface';
 import type { ProjectionOps } from './voxel-surface-projection';
 import { attachVoxelWorldDecals, VoxelWorldDecals } from './voxel-world-decals';
 import type { VoxelLookRecord } from './voxel-material-looks';

@@ -8,6 +8,7 @@
  * Only the few WebGPU calls this uses are typed here (the TypeScript DOM
  * library has no WebGPU types).
  */
+import { compileCompute, type ComputePipeline, type ComputePipelineDevice } from './compute-pipelines';
 import { EXACT_TRACE, type TraceOptions } from './tracer-cpu-math';
 import { grownCapacity } from '@thirdlight/shared';
 import { HIT_WORDS, RAY_FLOATS, TRACE_RESUMES, type PackedTraceScene } from './tracer-scene';
@@ -65,12 +66,11 @@ export interface GpuTexture {
   destroy(): void;
 }
 /** The part of a `GPUDevice` the tracer calls. */
-export interface TracerDevice {
+export interface TracerDevice extends ComputePipelineDevice {
   createBuffer(desc: { size: number; usage: number; label?: string }): GpuBuffer;
   createTexture(desc: Record<string, unknown>): GpuTexture;
   createSampler(desc: Record<string, unknown>): unknown;
-  createShaderModule(desc: { code: string; label?: string }): { getCompilationInfo?(): Promise<{ messages: readonly { type: string; message: string; lineNum: number }[] }> };
-  createComputePipeline(desc: Record<string, unknown>): { getBindGroupLayout(i: number): unknown };
+  createShaderModule(desc: { code: string; label?: string }): unknown;
   createBindGroup(desc: Record<string, unknown>): unknown;
   createCommandEncoder(): GpuEncoder;
   /** The device's limits (absent: WebGPU's defaults). */
@@ -133,7 +133,7 @@ function paramWords(count: number, opts: TraceOptions, masked: boolean): Uint32A
 
 /** The tracer's pipeline and its scene on one device. */
 export class GpuTracer {
-  private readonly pipeline: { getBindGroupLayout(i: number): unknown };
+  private readonly pipeline: ComputePipeline;
   private readonly params: GpuBuffer;
   private scene: GpuBuffer | null = null;
   private atlas: GpuTexture | null = null;
@@ -149,7 +149,7 @@ export class GpuTracer {
   private outerBind: unknown = null;
   private outerRays: GpuBuffer | null = null;
 
-  private constructor(private readonly device: TracerDevice, pipeline: { getBindGroupLayout(i: number): unknown }) {
+  private constructor(private readonly device: TracerDevice, pipeline: ComputePipeline) {
     this.pipeline = pipeline;
     this.params = device.createBuffer({ size: PARAM_BYTES, usage: USAGE.UNIFORM | USAGE.COPY_DST, label: 'tracer params' });
     this.noMasks = device.createBuffer({ size: 16, usage: USAGE.STORAGE, label: 'tracer no masks' });
@@ -158,11 +158,7 @@ export class GpuTracer {
 
   /** Compile the tracer on `device` (a WGSL error rejects with the compiler's messages). */
   static async create(device: TracerDevice): Promise<GpuTracer> {
-    const module = device.createShaderModule({ code: TRACER_WGSL, label: 'tracer' });
-    const info = await module.getCompilationInfo?.();
-    const errors = info?.messages.filter((m) => m.type === 'error') ?? [];
-    if (errors.length > 0) throw new Error(`tracer WGSL: ${errors.map((m) => `${m.lineNum}: ${m.message}`).join('; ')}`);
-    return new GpuTracer(device, device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label: 'tracer' }));
+    return new GpuTracer(device, await compileCompute(device, TRACER_WGSL, 'tracer'));
   }
 
   /** Upload a packed scene (replacing the last). */

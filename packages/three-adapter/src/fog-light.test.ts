@@ -17,7 +17,7 @@ import { ClusterTextures } from './cluster-pack';
 import { buildPostPipeline, type PostPlan } from './environment-nodes';
 import { stageTexturesOfMesh, wgslOf, wgslRenderer } from './test-wgsl';
 import { fogClusterNodes, fogLampsNode } from './fog-lamps';
-import { FOG_LAMBERT, fogFlatAmbient, fogLightKey, fogLightOf, fogLightSources, fogSunColour, gasLitColourOf, type FogPointLight } from './fog-light';
+import { FOG_LAMBERT, fogFlatAmbient, fogLightKey, fogLightOf, fogLightSources, fogLightTerms, fogSunColour, gasLitColourOf, type FogPointLight } from './fog-light';
 import { VoxelIndoorLight } from './voxel-indoor-light';
 import { volumeReadFlag } from './voxel-light-volume-layout';
 import { VoxelVolumeLight } from './voxel-light-volume-read';
@@ -76,6 +76,27 @@ describe('the fog\'s lit term', () => {
     // A hemisphere light gives the mean of its sky and ground.
     const hemi = new THREE.HemisphereLight('#ffffff', '#000000', 2);
     expect(fogFlatAmbient(fogLightSources([hemi]), new THREE.Color()).toArray()).toEqual([1, 1, 1]);
+  });
+
+  it('a post pass follows the light objects the scene has now, looked for once a render; an in-scene draw keeps its build\'s', () => {
+    const uniforms = (t: ReturnType<typeof fogLightTerms>) => [t.sun, t.toSun] as Array<{ value: { toArray(): number[] }; update(frame: { renderId: number }): void }>;
+    let shining = look(false);
+    let asked = 0;
+    const live = uniforms(fogLightTerms(fogLightSources(shining), TSL.vec3(0), true, null, () => ((asked += 1), shining)));
+    const kept = uniforms(fogLightTerms(fogLightSources(shining), TSL.vec3(0), true));
+    const read = (of: typeof live, renderId: number): number[][] => of.map((u) => (u.update({ renderId }), u.value.toArray()));
+    expect(read(live, 1)).toEqual([[1.2, 1.2, 1.2], [0, 1, 0]]);
+    expect(asked).toBe(1);
+    // Another sun object takes the place of the first (a turn of the lit programs): the pass is not built again for it.
+    const evening = new THREE.DirectionalLight('#ff0000', 2);
+    evening.position.set(3, 4, 0);
+    evening.updateMatrixWorld();
+    shining = [evening];
+    expect(read(live, 1)[0]).toEqual([1.2, 1.2, 1.2]);
+    expect(read(live, 2)[0]).toEqual([2, 0, 0]);
+    read(live, 2)[1]!.forEach((v, i) => expect(v).toBeCloseTo([0.6, 0.8, 0][i]!, 9));
+    expect(asked).toBe(2);
+    expect(read(kept, 2)[0]).toEqual([1.2, 1.2, 1.2]);
   });
 
   it('a point in the sun field\'s shade (east of a tower, the field\'s own march) is darker than one in the open', () => {
@@ -157,7 +178,11 @@ describe('the fog\'s lit term', () => {
       (r.lighting.getNode(scene as never) as unknown as { setLights(l: unknown[]): void }).setLights(lights);
       let quad: THREE.Mesh | null = null;
       (r as unknown as { render(o: THREE.Object3D): void }).render = (o) => void (quad ??= o as THREE.Mesh);
-      const p = buildPostPipeline(r, scene, new THREE.PerspectiveCamera(), plan);
+      const camera = new THREE.PerspectiveCamera();
+      const p = buildPostPipeline(r, scene, camera, plan);
+      // With no volume there it rests.
+      expect(p.passes).not.toContain('fogVolumes');
+      p.update(camera, [{ min: [0, 0, 0], max: [1, 1, 1], color: '#ffffff', density: 1, falloff: 0.5, heightFalloff: 0 }]);
       expect(p.passes).toContain('fogVolumes');
       p.render();
       const c = stageTexturesOfMesh(r, new THREE.Scene(), quad!);
@@ -181,11 +206,12 @@ describe('the fog\'s lit term', () => {
     expect(medium.fragment - low.fragment).toBe(2);
     expect(medium.names.filter((n) => n.includes('DataTexture 2×2'))).toHaveLength(2);
     // With the local lights (fog-lamps.ts, read once a pixel at the same point): their lists a storage buffer, and the
-    // shadow atlas while a listed lamp casts; never the light tables (areas by their centre, no cookies).
+    // shadow atlas whether a listed lamp casts or not (the stack is not built again when one does); never the light
+    // tables (areas by their centre, no cookies).
     const lamps = counts(true, { shadows: false, areas: false });
     const shadowed = counts(true, { shadows: true, areas: true });
     console.log(`fog volumes' post program (fragment textures, storage buffers): low ${low.fragment}, ${low.fragmentBuffers}; medium ${medium.fragment}, ${medium.fragmentBuffers}; + lamps ${lamps.fragment}, ${lamps.fragmentBuffers}; + shadowed and area lamps ${shadowed.fragment}, ${shadowed.fragmentBuffers}`);
-    expect([lamps.fragment - medium.fragment, lamps.fragmentBuffers - medium.fragmentBuffers]).toEqual([0, 1]);
+    expect(shadowed).toEqual(lamps);
     expect([shadowed.fragment - medium.fragment, shadowed.fragmentBuffers - medium.fragmentBuffers]).toEqual([1, 1]);
     expect(shadowed.fragment).toBeLessThanOrEqual(16);
   });

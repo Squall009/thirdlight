@@ -45,7 +45,8 @@ import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import { VoxelFarView } from './voxel-far-mesh';
 import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
 import { voxelTestRelief } from './voxel-relief';
-import { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, type VoxelGridRenderer, type VoxelMaterialLook } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
+import { createVoxelSurface, VOXEL_CREASE_ATTRIBUTE, type VoxelMaterialLook } from './voxel-surface';
 import { kitPieceWarm, pieceProgramKey } from './voxel-warm';
 
 const grid = chunkGrid(32);
@@ -187,6 +188,45 @@ describe('a scene\'s programs warmed at its load', () => {
     graph.nodeFor('again')!.add(again);
     expect(await p.frame()).toBe(false);
     expect(p.groups().length).toBe(3);
+  });
+
+  it('stops no frame for a world opened while frames present: its shadow stand-ins stay hidden, their programs built one draw a frame', async () => {
+    const settled: Precompile = { done: Promise.resolve(), lastProgressAt: () => performance.now(), aside: (draw) => draw(), release: () => undefined };
+    /** A page whose first picture was drawn (`live`) or not when the world is opened. */
+    const open = async (live: boolean) => {
+      const gate = new PrecompileGate(() => false, () => true);
+      const warmer = new ProgramWarmer({ idle: () => gate.idle(), goesOn: () => gate.goesOn(), want: () => gate.want(), wantGroups: (g) => gate.wantGroups(g), wantBackground: (g, done, first) => gate.wantBackground(g, done, first), wantShadows: (g, presents, done) => gate.wantShadows(g, presents, done) });
+      const passes: (readonly THREE.Object3D[])[] = [];
+      let held = 0;
+      const frame = async (): Promise<void> => {
+        warmer.frame();
+        if (gate.holds(() => false, () => settled, (objects) => (passes.push(objects), settled))) held += 1;
+        await Promise.resolve();
+        await Promise.resolve();
+      };
+      await frame();
+      if (live) gate.presented();
+      held = 0;
+      const v = chunkView(null, true);
+      v.warm((d) => warmer.add(d));
+      const seen: boolean[] = [];
+      for (let i = 0; i < 60 && (i < 2 || warmer.stats().waiting > 0 || !gate.idle()); i += 1) {
+        await frame();
+        for (const g of passes) for (const o of g) seen.push(o.visible);
+      }
+      expect(warmer.stats().waiting).toBe(0);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every((x) => !x)).toBe(true);
+      v.dispose();
+      return { held, passes: passes.map((g) => g.length) };
+    };
+    const live = await open(true);
+    expect(live.held).toBe(0);
+    expect(live.passes.every((n) => n === 1)).toBe(true);
+    // Before the first picture everything is built that it needs.
+    const first = await open(false);
+    expect(first.held).toBeGreaterThan(0);
+    expect(first.passes.flat().reduce((a, b) => a + b, 0)).toBe(live.passes.length);
   });
 
   it('hands each kind and pass to the warmer: kit pieces, models, stamped models, voxel surfaces in the view, the shadow maps and as depth-only casters, far draws', async () => {

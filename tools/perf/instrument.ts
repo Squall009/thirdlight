@@ -699,7 +699,7 @@ export function installFrameCallCounts(): void {
   }
 
   if (device !== undefined) {
-    for (const name of ['createRenderPipeline', 'createRenderPipelineAsync', 'createComputePipeline', 'createShaderModule', 'createTexture', 'createBindGroupLayout']) wrap(device, name, () => heavy(name, 0));
+    for (const name of ['createRenderPipeline', 'createRenderPipelineAsync', 'createComputePipeline', 'createComputePipelineAsync', 'createShaderModule', 'createTexture', 'createBindGroupLayout']) wrap(device, name, () => heavy(name, 0));
     wrap(device, 'createBuffer', (_d, a) => heavy('createBuffer', Number((a[0] as { size?: number } | undefined)?.size ?? 0)));
   }
   wrap(g['GPUQueue']?.prototype, 'writeTexture', (_q, a) => heavy('writeTexture', viewBytes(a[1])));

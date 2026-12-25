@@ -33,8 +33,11 @@ export class WorldMatrices {
   /** Rows whose local transform (or parent) changed since the last `update`. */
   private dirty = new Uint8Array(0);
   private anyDirty = false;
-  /** Rows were added, removed or re-parented: the parent rows are resolved again. */
+  /** A parent came after its children or went before them: every row's parent row is looked up again. */
   private structure = false;
+  /** Rows under each row, and rows that wait for a parent that is not in the table, by its id. */
+  private under = new Int32Array(0);
+  private readonly waiting = new Map<string, number>();
   /** Per row in the running `update`: 1 composed this frame, 2 unchanged, `RESOLVING` its parents being resolved. */
   private state = new Uint8Array(0);
   /** The rows the last `update` composed. */
@@ -44,7 +47,7 @@ export class WorldMatrices {
   private composedTotal = 0;
   /** Rows found on a parent cycle (each composed from the cycle's cut; reported once). */
   private cyclesFound = 0;
-  /** The parent's row, resolved per frame (-1: a root, or its parent is not in the table). */
+  /** The parent's row (-1: a root, or its parent is not in the table). */
   private parentRow = new Int32Array(0);
   private local = new Float64Array(0);
   private worldM = new Float64Array(0);
@@ -73,25 +76,44 @@ export class WorldMatrices {
       this.trs[i * TRS + 7] = 1;
       this.trs[i * TRS + 8] = 1;
       this.trs[i * TRS + 9] = 1;
-      this.mark(i);
-      this.structure = true;
-    } else if (this.parents[i] !== parentId) {
-      this.mark(i);
-      this.structure = true;
-    }
-    this.parents[i] = parentId;
+      this.under[i] = 0;
+      if (this.waiting.has(id)) this.structure = true;
+    } else if (this.parents[i] === parentId) return i;
+    else this.unlink(i);
+    this.mark(i);
+    this.link(i, parentId);
     return i;
   }
 
   remove(id: string): void {
     const i = this.rows.get(id);
     if (i === undefined) return;
+    this.unlink(i);
+    if (this.under[i]! > 0) this.structure = true;
     this.rows.delete(id);
     this.ids[i] = null;
     this.parents[i] = null;
+    this.parentRow[i] = -1;
     this.dirty[i] = 0;
     this.free.push(i);
-    this.structure = true;
+  }
+
+  private link(i: number, parentId: string | null): void {
+    this.parents[i] = parentId;
+    const row = parentId === null ? -1 : (this.rows.get(parentId) ?? -1);
+    this.parentRow[i] = row;
+    if (row >= 0) this.under[row]! += 1;
+    else if (parentId !== null) this.waiting.set(parentId, (this.waiting.get(parentId) ?? 0) + 1);
+  }
+
+  private unlink(i: number): void {
+    const [row, parentId] = [this.parentRow[i]!, this.parents[i]!];
+    if (row >= 0) this.under[row]! -= 1;
+    else if (parentId !== null) {
+      const left = (this.waiting.get(parentId) ?? 0) - 1;
+      if (left > 0) this.waiting.set(parentId, left);
+      else this.waiting.delete(parentId);
+    }
   }
 
   has(id: string): boolean {
@@ -146,12 +168,14 @@ export class WorldMatrices {
     const n = this.ids.length;
     if (this.structure) {
       this.structure = false;
+      this.waiting.clear();
+      this.under.fill(0, 0, n);
       for (let i = 0; i < n; i += 1) {
-        const parent = this.parents[i];
-        const row = parent === null || parent === undefined ? -1 : (this.rows.get(parent) ?? -1);
+        if (this.ids[i] === null) continue;
+        const was = this.parentRow[i];
+        this.link(i, this.parents[i]!);
         // A parent that came or went changes the row's world.
-        if (row !== this.parentRow[i] && this.ids[i] !== null) this.dirty[i] = 1;
-        this.parentRow[i] = row;
+        if (this.parentRow[i] !== was) this.dirty[i] = 1;
       }
     }
     this.anyDirty = false;
@@ -234,6 +258,9 @@ export class WorldMatrices {
     pr.set(this.parentRow);
     pr.fill(-1, this.parentRow.length);
     this.parentRow = pr;
+    const un = new Int32Array(cap);
+    un.set(this.under);
+    this.under = un;
     const ch = new Int32Array(cap);
     ch.set(this.changed);
     this.changed = ch;

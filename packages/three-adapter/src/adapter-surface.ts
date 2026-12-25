@@ -85,6 +85,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     p.environment.dispose();
     p.lights.dispose();
     p.clusters.dispose();
+    p.turns.dispose();
     level.seeThrough.dispose();
     // The model realization first of what holds assets: every in-flight prepare cancelled, a late completion released.
     models.dispose();
@@ -141,7 +142,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     lightingState: () => {
       const light = p.surfaceLight;
       const starting = state.disposed || p.renderer.backend === null;
-      return { tier: p.qualityControl.tier(), live: light?.live === true, settled: !starting && (light === null || light.settled), programs: programsStateOf(frame.pipelinesReady && p.precompile.idle(), p.level.warmer.stats()) };
+      return { tier: p.qualityControl.tier(), live: light?.live === true, settled: !starting && (light === null || light.settled), programs: programsStateOf(frame.pipelinesReady && p.precompile.idle() && p.scenes.whole && !p.turns.underway, p.level.warmer.stats()) };
     },
     prepared: () => {
       const w = p.level.warmer.stats();

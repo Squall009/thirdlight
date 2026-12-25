@@ -151,7 +151,7 @@ export {
   type ScatterStroke,
   type ScatterSurface,
 } from './scatter';
-export { COVER_POINT_FLOATS, COVER_POINT_STEPS, bakeCoverPoints, coverPointAt, coverPointCopy, coverPointNormal, coverTurnDeg, HANG_AXIS_ANGLE, HANG_MIN_ACROSS, coverPointsBelow, type CoverPoint, type CoverPointSet } from './cover-points';
+export { COVER_POINT_FLOATS, COVER_POINT_STEPS, bakeCoverPoints, coverPointAt, coverPointCopy, coverPointNormal, coverTurnDeg, HANG_AXIS_ANGLE, HANG_MIN_ACROSS, coverPointsBelow, CoverCopyReader, type CoverPoint, type CoverPointSet } from './cover-points';
 export { MESH_COVER_CHUNK_METRES, meshCoverChunkRect, meshCoverChunks, meshScatterSurface, validateMeshCoverRules } from './mesh-scatter';
 export { blockChunkStorageOf, maxSlopeClimbOf } from './content-settings';
 // Generated architecture: parameters in the scene, geometry made at load (sweeps, repeats and fills on a trim sheet).

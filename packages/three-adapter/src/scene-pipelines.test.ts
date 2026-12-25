@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
 import { expect, it, vi } from 'vitest';
 
-import { drawWithAsyncPipelines, installBuildMarks, installBuildReuse, programRefused } from './node-builds';
+import { LeftOutDraws, notingLeftOut } from './left-out-draws';
+import { buildingAhead, drawWithAsyncPipelines, installBuildMarks, installBuildReuse, programRefused } from './node-builds';
 
 interface Draw {
   camera: THREE.Camera;
@@ -58,7 +59,7 @@ async function setup() {
     material: { name }, scene, camera,
     getNodeBuilderState: () => ({ vertexShader: 'v', fragmentShader: 'f' }),
   });
-  return { frame, pending, mesh, pipelines, asyncBuilds, sync, finish, scene };
+  return { frame, pending, mesh, pipelines, asyncBuilds, sync, finish, scene, camera, renderer };
 }
 
 it('shares a late colour pipeline across frames and keeps already compiled geometry drawable', async () => {
@@ -103,6 +104,46 @@ it('leaves precompile ownership, shadow, probe, override and out-of-frame draws 
   await Promise.all(warm);
 });
 
+it('has a shadow pass of a frame that says so make its pipelines like the colour pass, whatever camera it is drawn through, and keeps what it leaves out noted for a kept picture', async () => {
+  const { mesh, pipelines, asyncBuilds, sync, finish, scene, renderer, camera, pending } = await setup();
+  const shadow = (name: string): Draw => ({ ...mesh(name), camera: new THREE.Camera(), material: { name, isShadowPassMaterial: true } });
+  const kept = new LeftOutDraws();
+  const [cast, own] = [shadow('cast'), mesh('own')];
+  const pass = (): void => {
+    scene.overrideMaterial = new THREE.MeshBasicMaterial();
+    for (const ro of [cast, own]) {
+      pipelines.updateForRender(ro);
+      pipelines.isReady(ro);
+    }
+    scene.overrideMaterial = null;
+  };
+  drawWithAsyncPipelines(renderer, scene, camera, pending, () => notingLeftOut(renderer, kept, pass), { shadows: true });
+  // A draw of the pass that keeps its own material (a tile's wipe, the kept map's copy) is not one it can do without.
+  expect([asyncBuilds, sync]).toEqual([['cast'], ['own']]);
+  expect(kept.ready()).toBe(false);
+  finish();
+  await Promise.all(pending);
+  expect(kept.ready()).toBe(true);
+  kept.clear();
+  expect(kept.ready()).toBe(false);
+});
+
+it('hands the pipelines of a pass drawn to build ahead to the driver when it is given a list for them, and makes them at once without', async () => {
+  const { mesh, pipelines, asyncBuilds, sync, finish } = await setup();
+  const shadow = (name: string): Draw => ({ ...mesh(name), material: { name, isShadowPassMaterial: true } });
+  const made: Promise<void>[] = [];
+  const late = shadow('late');
+  buildingAhead(() => {
+    pipelines.updateForRender(late);
+    buildingAhead(() => pipelines.updateForRender(shadow('first picture')));
+  }, made);
+  expect([asyncBuilds, sync, made.length]).toEqual([['late'], ['first picture'], 1]);
+  expect(pipelines.isReady(late)).toBe(false);
+  finish();
+  await Promise.all(made);
+  expect(pipelines.isReady(late)).toBe(true);
+});
+
 it('logs and reports once when an async live colour pipeline resolves with pipelineData.error', async () => {
   const canvas = { width: 1, height: 1, style: {}, getContext: () => null, addEventListener() {}, removeEventListener() {} };
   const renderer = new WebGPURenderer({ canvas: canvas as unknown as HTMLCanvasElement });
@@ -139,7 +180,7 @@ it('logs and reports once when an async live colour pipeline resolves with pipel
       camera,
       getNodeBuilderState: () => ({ vertexShader: 'v', fragmentShader: 'f' }),
     };
-    drawWithAsyncPipelines(renderer, scene, camera, pending, () => pipelines.updateForRender(ro), (info) => failed.push(info));
+    drawWithAsyncPipelines(renderer, scene, camera, pending, () => pipelines.updateForRender(ro), { onFailed: (info) => failed.push(info) });
     finish();
     await Promise.all(pending);
     await Promise.resolve();
@@ -149,7 +190,7 @@ it('logs and reports once when an async live colour pipeline resolves with pipel
     expect([programRefused(ro.material), programRefused({ name: 'broken-mat' })]).toEqual([true, false]);
 
     // A later draw referencing the same failed pipeline does not spam again.
-    drawWithAsyncPipelines(renderer, scene, camera, pending, () => pipelines.updateForRender(ro), (info) => failed.push(info));
+    drawWithAsyncPipelines(renderer, scene, camera, pending, () => pipelines.updateForRender(ro), { onFailed: (info) => failed.push(info) });
     expect(errSpy).toHaveBeenCalledTimes(1);
     expect(failed).toHaveLength(1);
   } finally {

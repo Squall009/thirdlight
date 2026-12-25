@@ -47,7 +47,7 @@ import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, MATERIAL_BITS, farFineOctants, FAR_POSITION_ORIGIN_CELLS, FAR_SEEN_STRIDE, FAR_VERTEX_BYTES, farBrickCount, farBricksInside, mipNodeKey, POSITION_STEPS_PER_CELL, VOXEL_SIZE_M, type ChunkGrid, type FarDrawKind, type FarDrawWire, type FarBricks, type FarGlowPalette, type FarNodeDraw, type FarSeenWire, type FloatingOrigin, type MipNode, type NearCoverWire } from '@thirdlight/voxel';
-import { frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
+import { frameArbiter, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { cameraRelative } from './camera-relative';
 import { markOwnMatrices } from './scene-matrices';
 import { markStaticDraw } from './static-draws';
@@ -72,7 +72,8 @@ import { viewGrazeCosine } from './voxel-cover-tint';
 import { FarVisibility } from './voxel-far-visibility';
 import { meshWarmDraw, type WarmDraw } from './program-warmer';
 import { FineBrickBuilder, fineDeviceOf, type FineBrickCheck, type FineBrickResult } from './voxel-fine-bricks';
-import type { VoxelGridRenderer, VoxelSurface } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
+import type { VoxelSurface } from './voxel-surface';
 
 const TSL: N = TSLTyped;
 const RECOLOUR_SPAN = threadProfiler.span('far bricks recoloured', 'voxelApply');
@@ -234,7 +235,7 @@ export class VoxelFarView {
   }
   /** Groups rebuilt (draws replaced) since made. */
   rebuilds = 0;
-  /** The brick atlas's trims: its unused end given back after each change, a jump's survivors moved down. */
+  /** The brick atlas's changes of size: its unused end given back once the far field rests, a jump's survivors moved down. */
   readonly trimmer: FarAtlasTrimmer = new FarAtlasTrimmer({
     atlas: () => this.atlas,
     renderer: () => this.uploader(),
@@ -451,7 +452,6 @@ export class VoxelFarView {
     // Regions given from here on belong to the new version: a round reduced before it never speaks for them.
     this.owners.version++;
     if (far.seq !== undefined) this.farSeq = far.seq;
-    this.atlas?.frame();
     this.media.liquid?.apply(far.added, far.removed);
     this.media.gas?.apply(far.added, far.removed);
     for (const n of far.removed) {
@@ -522,7 +522,7 @@ export class VoxelFarView {
       this.nodesChanged(added, far.removed.map((n) => mipNodeKey(n)));
     }
     for (const g of [...this.groups.values()]) if (g.dirty) this.rebuild(g);
-    this.trimmer.run();
+    this.trimmer.changed();
     this.lastBuildMs = performance.now() - t0;
   }
 
@@ -692,9 +692,9 @@ export class VoxelFarView {
       let ms = 0;
       for (;;) {
         const t0 = performance.now();
-        const slice = frameSliceMs('farRecolour');
+        const slice = frameArbiter.grant('farRecolour');
         threadProfiler.begin(RECOLOUR_SPAN);
-        const done = this.recolour.step(() => performance.now() - t0 < slice, (key) => {
+        const done = slice > 0 && this.recolour.step(() => performance.now() - t0 < slice, (key) => {
           // A node gone since the list was taken, or holding no word whose colour changed, is passed over.
           const gk = this.groupOf.get(key);
           const b = gk === undefined ? undefined : this.groups.get(gk)?.nodes.get(key)?.bricks;
@@ -705,7 +705,9 @@ export class VoxelFarView {
           this.recolour.bricks += r.length;
         });
         threadProfiler.end(RECOLOUR_SPAN);
-        ms += performance.now() - t0;
+        const took = performance.now() - t0;
+        if (slice > 0) frameArbiter.took('farRecolour', took);
+        ms += took;
         if (done) break;
         await nextFrame();
         if (p !== this.palette) {
@@ -780,7 +782,6 @@ export class VoxelFarView {
       g.copies = copies;
       mesh.onBeforeRender = (_r, scene, camera) => {
         this.checkPalette(camera);
-        this.trimmer.check();
         copies?.beforeDraw(scene, scene.overrideMaterial === null);
       };
     } else {

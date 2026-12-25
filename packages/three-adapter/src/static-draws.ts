@@ -721,6 +721,9 @@ function lightsStamp(node: StaticDraw['lightsNode'], renderId: number): number {
   return look.stamp;
 }
 
+/** The lights a draw's program reads: none in a shadow pass, whose draws stay as they are when a light comes or goes. */
+const drawLightsStamp = (d: StaticDraw, renderId: number): number => ((d.material as { isShadowPassMaterial?: boolean }).isShadowPassMaterial === true ? 0 : lightsStamp(d.lightsNode, renderId));
+
 /** The scene's environment as three's compare reads it (texture, its version, intensity, rotation). */
 function environmentStamp(scene: THREE.Scene, renderId: number): number {
   if (scene === lastScene.of && lastScene.look.renderId === renderId) return lastScene.look.stamp;
@@ -807,7 +810,7 @@ function changedSince(rec: Drawn, d: StaticDraw, renderer: object, renderId: num
     rec.geometryStamp = g.stamp;
     changed = true;
   }
-  const lights = lightsStamp(d.lightsNode, renderId);
+  const lights = drawLightsStamp(d, renderId);
   const environment = environmentStamp(d.scene, renderId);
   if (rec.lights !== lights || rec.environment !== environment || rec.width !== d.context.width || rec.height !== d.context.height) {
     rec.lights = lights;
@@ -894,7 +897,7 @@ export function refreshStaticDraw(base: NeedsRefresh): NeedsRefresh {
           fixedTracker.changed(d.object, fixedState);
         }
       }
-      rec = { world: Float64Array.from(d.object.matrixWorld.elements), fixedOrigin, material, materialStamp: material.stamp, geometry, geometryStamp: geometry.stamp, lights: lightsStamp(d.lightsNode, f.renderId), environment: environmentStamp(d.scene, f.renderId), width: d.context.width, height: d.context.height, fixedState, again };
+      rec = { world: Float64Array.from(d.object.matrixWorld.elements), fixedOrigin, material, materialStamp: material.stamp, geometry, geometryStamp: geometry.stamp, lights: drawLightsStamp(d, f.renderId), environment: environmentStamp(d.scene, f.renderId), width: d.context.width, height: d.context.height, fixedState, again };
       drawn.set(renderObject, rec);
       return changed || owed ? FULL : refresh;
     }

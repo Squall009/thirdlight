@@ -43,6 +43,7 @@ import type { N } from './effects-tsl';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { OWN_MOTION_KEY, worldMotion } from './motion-vectors';
 import { AFTER_PYRAMID_KEY, wantPyramidPath } from './occlusion-passes';
+import { drawInPart, textureSizeOf, type TargetRoom } from './picture-part';
 import { markOwnMatrices } from './scene-matrices';
 import { texelTexture } from './texel-texture-node';
 import { FAR_PAGE_CELLS, faceOfCode, INSIDE_FACE_CODE, type FarBrickTextures } from './voxel-far-brick-field';
@@ -177,6 +178,8 @@ export class FarVisibility {
   private readonly rootWorld = uniform(new THREE.Matrix4());
   /** A hit's world place this frame to its place on the last (a floating-origin re-base moves the far field's draws). */
   private readonly lastFromNow = uniform(new THREE.Matrix4());
+  /** What the target's texture is made for: the frame's own, which the frame may draw part of (picture-part.ts). */
+  private readonly room: TargetRoom = { width: 1, height: 1 };
   private readonly size = new THREE.Vector2();
   private readonly clear = new THREE.Color();
   private readonly lastRoot = new THREE.Matrix4();
@@ -199,6 +202,7 @@ export class FarVisibility {
     private readonly fine: FarFineShade,
   ) {
     this.target.texture.colorSpace = THREE.NoColorSpace;
+    drawInPart(this.target, this.room);
     this.scene.add(this.root);
     this.scene.matrixWorldAutoUpdate = false;
     this.root.matrixAutoUpdate = false;
@@ -299,7 +303,8 @@ export class FarVisibility {
 
   /** Bytes the target holds (the texel and its depth a pixel). */
   get gpuBytes(): number {
-    return this.target.width * this.target.height * (16 + 4);
+    const { width, height } = textureSizeOf(this.target);
+    return width * height * (16 + 4);
   }
 
   /** The groups' world matrices again (the far view's root moved, or a group was placed). */
@@ -321,7 +326,10 @@ export class FarVisibility {
     else r.getDrawingBufferSize(this.size);
     const w = Math.max(1, this.size.x);
     const h = Math.max(1, this.size.y);
-    if (this.target.width !== w || this.target.height !== h) this.target.setSize(w, h);
+    const made = now !== null ? textureSizeOf(now) : { width: w, height: h };
+    this.room.width = made.width;
+    this.room.height = made.height;
+    this.target.setSize(w, h);
     this.sync();
     this.motion();
     // The culler and the pyramid path are the frame's scene's: the brick draws find them through their own scene.

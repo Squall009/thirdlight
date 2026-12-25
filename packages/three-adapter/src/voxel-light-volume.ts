@@ -76,11 +76,12 @@
  *   windows, not lit yet) it keeps the flat term, faded by the weight found.
  */
 import * as THREE from 'three/webgpu';
-import { frameArbiter, frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
+import { frameArbiter, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { gpuPassBudgetMs, gpuPassIdleBudgetMs, levelFrameBudget, MEMORY_BUDGET_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
 import { VOXEL_SIZE_M, type LiquidPart, type WalkBlockView, type WalkBlockWire, type WalkTable } from '@thirdlight/voxel';
 
 import { CameraWindow } from './camera-window';
+import { PipelineBuild, PipelineVariants, reportWgslErrors, type ComputePipeline, type ComputePipelineDevice } from './compute-pipelines';
 import { gpuPassHides } from './gpu-pass-hides';
 import { gpuPassTimes } from './gpu-pass-times';
 import { gpuTextureOf, uploadTextureRegion, type RegionTextureRenderer } from './region-texture';
@@ -138,10 +139,9 @@ const VOLUME_GRIDS_SPAN = threadProfiler.span('voxel light volume grids', 'light
 const VOLUME_WALK_SPAN = threadProfiler.span('voxel light volume walk changes', 'lighting');
 
 /** The part of a `GPUDevice` the volume calls. */
-export interface VolumeDevice {
+export interface VolumeDevice extends ComputePipelineDevice {
   createBuffer(desc: { size: number; usage: number; label?: string }): GpuBuffer;
   createShaderModule(desc: { code: string; label?: string }): unknown;
-  createComputePipeline(desc: Record<string, unknown>): { getBindGroupLayout(i: number): unknown };
   createBindGroup(desc: Record<string, unknown>): unknown;
   createCommandEncoder(): GpuEncoder & { resolveQuerySet?(q: unknown, first: number, count: number, dst: GpuBuffer, offset: number): void };
   createQuerySet?(desc: { type: string; count: number }): unknown;
@@ -556,22 +556,11 @@ export class VoxelLightVolume {
     const t0 = performance.now();
     this.frames++;
     for (let level = 0; level < VOLUME_LEVELS; level++) this.follow(level, eye);
-    const slice = frameSliceMs('surfacePrepare');
-    const more = (): boolean => performance.now() - t0 < slice;
-    // What batches changed first (it may queue blocks to look at), then the looks.
-    if (this.walkChanges.size > 0) this.walkChanged(walk.table, more);
-    if (this.gridChanges.size > 0) this.gridChanges.drain(more, (key, was) => this.gridChanged(key, was));
-    if (this.looks.waiting > 0) {
-      // The bricks beside a material a record edit changed: written again, and what their light reaches marked.
-      this.looks.drain(more, (lo, hi) => {
-        for (let x = lo[0]!; x <= hi[0]!; x++) for (let y = lo[1]!; y <= hi[1]!; y++) for (let z = lo[2]!; z <= hi[2]!; z++) {
-          const b = this.bricks.get(volumeBrickKey(x, y, z, 0));
-          if (b !== undefined && b.slot >= 0) this.albedoDirty.add(b);
-        }
-        this.markBoxes([[lo, hi]]);
-      });
+    const slice = this.lookWaiting() > 0 ? frameArbiter.grant('surfacePrepare') : 0;
+    if (slice > 0) {
+      this.look(walk.table, () => performance.now() - t0 < slice);
+      frameArbiter.took('surfacePrepare', performance.now() - t0);
     }
-    this.look(more);
     this.seat.hold();
     const reading = this.tuning.at(this.deps.level());
     this.light.indoorShare.value = reading.indoorShare;
@@ -591,8 +580,9 @@ export class VoxelLightVolume {
     }
     this.index.publish();
     this.index.flush((words, rows) => this.gpu.writeIndex(words, rows));
-    if (!this.hidden) this.buildLampLists();
-    if (!this.hidden && (this.stale.size > 0 || !this.refiner.refined || this.lightFollow.following) && this.turns.due(frameArbiter.frames, performance.now())) this.update(walk, eye);
+    const passes = !this.hidden && this.gpu.ready();
+    if (passes) this.buildLampLists();
+    if (passes && (this.stale.size > 0 || !this.refiner.refined || this.lightFollow.following) && this.turns.due(frameArbiter.frames, performance.now())) this.update(walk, eye);
     // Round a moving eye the new rows its windows take in keep it stale: settled once only they are (voxel-light-volume-following.ts).
     if (this.stale.size > 0) {
       const scratch = getVolumeScratch(this);
@@ -711,8 +701,21 @@ export class VoxelLightVolume {
     if (b.published) this.index.set(b, 0);
   }
 
-  /** Blocks and coarse bricks queued are looked at while `more()` says so (one at least): their bricks kept or dropped. */
-  private look(more: () => boolean): void {
+  /** What batches changed, then the blocks and coarse bricks queued (their bricks kept or dropped), while `more()` says so (one of each at least). */
+  private look(table: WalkTable, more: () => boolean): void {
+    // (These may queue blocks to look at.)
+    if (this.walkChanges.size > 0) this.walkChanged(table, more);
+    if (this.gridChanges.size > 0) this.gridChanges.drain(more, (key, was) => this.gridChanged(key, was));
+    if (this.looks.waiting > 0) {
+      // The bricks beside a material a record edit changed: written again, and what their light reaches marked.
+      this.looks.drain(more, (lo, hi) => {
+        for (let x = lo[0]!; x <= hi[0]!; x++) for (let y = lo[1]!; y <= hi[1]!; y++) for (let z = lo[2]!; z <= hi[2]!; z++) {
+          const b = this.bricks.get(volumeBrickKey(x, y, z, 0));
+          if (b !== undefined && b.slot >= 0) this.albedoDirty.add(b);
+        }
+        this.markBoxes([[lo, hi]]);
+      });
+    }
     let first = true;
     for (const [key, [bx, by, bz]] of this.toLook) {
       if (!first && !more()) return;
@@ -1356,6 +1359,8 @@ function keyLight(scene: THREE.Scene): THREE.DirectionalLight | null {
 // ---------------------------------------------------------------------------------------------------------------
 // The GPU side
 
+const SCALE_LABEL = 'voxel light volume scale';
+
 /** The pool, the colours, the index and the update pass on three's device. */
 class VolumeGpu {
   readonly pool: THREE.StorageTexture;
@@ -1379,11 +1384,11 @@ class VolumeGpu {
   readonly lamps: VolumeLampLists;
   /** Each level's window corner brick (the update finds bricks' slots and lamp lists through them). */
   private readonly origins = VOLUME_LEVEL_WINDOWS.map(() => [0, 0, 0]);
-  /** The update's pipelines, without and with the area lights' code, each without and with the emitters' (made when first needed). */
-  private readonly pipelines: Array<{ getBindGroupLayout(i: number): unknown } | null> = [null, null, null, null];
+  /** The update's pipelines, asked for when first needed: with the area lights' code (1), with the glow emitters' (2). */
+  private readonly updates = new PipelineVariants((v) => this.updateBuild((v & 1) !== 0, (v & 2) !== 0));
   private readonly params: GpuBuffer;
-  /** The scale pass's pipeline and parameters (made at the first jump of the sun or the sky). */
-  private scalePipeline: { getBindGroupLayout(i: number): unknown } | null = null;
+  /** The scale pass's pipeline (asked for with the volume, so a jump of the sun or the sky finds it) and its parameters. */
+  private readonly scalePass: PipelineBuild;
   private scaleParams: GpuBuffer | null = null;
   private list: GpuBuffer | null = null;
   private bind: { group: unknown } | null = null;
@@ -1410,7 +1415,8 @@ class VolumeGpu {
     this.albedo = uintTexture(VOLUME_ALBEDO_WIDTH, Math.ceil(this.capacity / VOLUME_BRICKS_PER_ROW), 'voxel light volume colours');
     this.glow = uintTexture(VOLUME_ALBEDO_WIDTH, Math.ceil(this.capacity / VOLUME_BRICKS_PER_ROW), 'voxel light volume glows');
     this.sunRecords = device.createBuffer({ size: this.capacity * VOLUME_SUN_RECORDS * VOLUME_SUN_RECORD_WORDS * 4, usage: GPU_BUFFER_USAGE.STORAGE, label: 'voxel light volume sun records' });
-    this.pipelineFor(false, false);
+    this.updates.get(0);
+    this.scalePass = new PipelineBuild(device, { layout: 'auto', compute: { module: device.createShaderModule({ code: volumeScaleWgsl(), label: SCALE_LABEL }), entryPoint: 'main' }, label: SCALE_LABEL });
     this.params = device.createBuffer({ size: VOLUME_PARAM_FLOATS * 4, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST, label: 'voxel light volume params' });
     const timed = device.features?.has('timestamp-query') === true && device.createQuerySet !== undefined;
     this.query = timed ? device.createQuerySet!({ type: 'timestamp', count: 2 }) : null;
@@ -1421,20 +1427,24 @@ class VolumeGpu {
     gpuTextureOf(renderer, this.indexTex);
   }
 
-  /** The update's pipeline with (`areas`) or without the area lights' code, with (`glow`) or without the emitters'. */
-  private pipelineFor(areas: boolean, glow: boolean): { getBindGroupLayout(i: number): unknown } {
-    const k = (areas ? 1 : 0) + (glow ? 2 : 0);
-    const had = this.pipelines[k];
-    if (had !== null && had !== undefined) return had;
+  private updateBuild(areas: boolean, glow: boolean): PipelineBuild {
     const label = `voxel light volume${areas ? ' (area lights)' : ''}${glow ? ' (glow emitters)' : ''}`;
-    const device = this.device;
-    const module = device.createShaderModule({ code: volumeUpdateWgsl(areas, glow, this.lamps.entries), label }) as { getCompilationInfo?(): Promise<{ messages: ReadonlyArray<{ type: string; lineNum: number; message: string }> }> };
-    void module.getCompilationInfo?.().then((info) => {
-      for (const m of info.messages) if (m.type === 'error') console.error(`${label} WGSL, line ${m.lineNum}: ${m.message}`);
-    });
-    const made = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label });
-    this.pipelines[k] = made;
-    return made;
+    const module = this.device.createShaderModule({ code: volumeUpdateWgsl(areas, glow, this.lamps.entries), label });
+    reportWgslErrors(module, label);
+    return new PipelineBuild(this.device, { layout: 'auto', compute: { module, entryPoint: 'main' }, label });
+  }
+
+  /** The update's pipeline for the lamps in the table (null: none that reads each of them as what it is is there yet). */
+  private updatePipeline(): ComputePipeline | null {
+    return this.updates.get((this.lamps.hasAreas ? 1 : 0) | (this.lamps.hasGlow ? 2 : 0));
+  }
+
+  /**
+   * Whether the lists and the update can run for the lamps as they are. Until then nothing is dispatched: the bricks
+   * stay stale and show the light they have, and no frame waits for a compile.
+   */
+  ready(): boolean {
+    return this.lamps.ready && this.updatePipeline() !== null;
   }
 
   /** GPU bytes: the pool, the colours, the glows, the index, the pass's buffers and the lamps' (the lists counted in the slots). */
@@ -1532,7 +1542,8 @@ class VolumeGpu {
     const glow = gpuTextureOf(this.renderer, this.glow) as { createView(): unknown } | null;
     const index = gpuTextureOf(this.renderer, this.indexTex) as { createView(): unknown } | null;
     if (pool === null || albedo === null || glow === null || index === null) return false;
-    const pipeline = this.pipelineFor(lamps.hasAreas, lamps.hasGlow);
+    const pipeline = this.updatePipeline();
+    if (pipeline === null) return false;
     const bk = this.bindKey;
     const same = this.bind !== null
       && bk[0] === wb.table
@@ -1614,24 +1625,24 @@ class VolumeGpu {
   /**
    * The light of every slot up to `slots` scaled colour by colour, in one pass (a jump of the sun or the sky:
    * voxel-light-volume-start.ts). Slots no kept brick holds are scaled too: a brick that takes one starts from its
-   * coarser levels, never from what the slot held.
+   * coarser levels, never from what the slot held. Without its pipeline yet (the volume's first moments) nothing is
+   * scaled: the bricks' own updates bring the change.
    */
   scale(scale: readonly number[], slots: number): void {
     const rows = Math.ceil(slots / VOLUME_BRICKS_PER_ROW);
     const pool = gpuTextureOf(this.renderer, this.pool) as { createView(): unknown } | null;
-    if (rows === 0 || pool === null) return;
+    const pipeline = this.scalePass.ready;
+    if (rows === 0 || pool === null || pipeline === null) return;
     const d = this.device;
-    const label = 'voxel light volume scale';
-    this.scalePipeline ??= d.createComputePipeline({ layout: 'auto', compute: { module: d.createShaderModule({ code: volumeScaleWgsl(), label }), entryPoint: 'main' }, label });
-    this.scaleParams ??= d.createBuffer({ size: 32, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST, label: `${label} params` });
+    this.scaleParams ??= d.createBuffer({ size: 32, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST, label: `${SCALE_LABEL} params` });
     const p = new Float32Array(8);
     p.set([scale[0]!, scale[1]!, scale[2]!, 0], 0);
     new Uint32Array(p.buffer).set([rows, 0, 0, 0], 4);
     d.queue.writeBuffer(this.scaleParams, 0, p);
-    const group = d.createBindGroup({ layout: this.scalePipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.scaleParams } }, { binding: 1, resource: pool.createView() }] });
+    const group = d.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.scaleParams } }, { binding: 1, resource: pool.createView() }] });
     const enc = d.createCommandEncoder();
-    const pass = enc.beginComputePass({ label });
-    pass.setPipeline(this.scalePipeline);
+    const pass = enc.beginComputePass({ label: SCALE_LABEL });
+    pass.setPipeline(pipeline);
     pass.setBindGroup(0, group);
     (pass as unknown as { dispatchWorkgroups(x: number, y: number): void }).dispatchWorkgroups(Math.ceil(VOLUME_POOL_WIDTH / VOLUME_SCALE_WORKGROUP), rows);
     pass.end();

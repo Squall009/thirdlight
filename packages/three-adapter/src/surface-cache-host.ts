@@ -16,7 +16,7 @@
  *
  * Measurements read it from `scene.userData[SURFACE_CACHE_KEY]`.
  */
-import { frameSliceMs } from '@thirdlight/shared';
+import { frameArbiter } from '@thirdlight/shared';
 import { DEFAULT_PROBE_SPACING, LIGHT_LAYERS_ALL, decodeDistanceBricks, type DistanceBricks } from '@thirdlight/project-model';
 
 import { SurfaceCache, type SurfaceCacheDiagnostics, type SurfaceTile } from './surface-cache';
@@ -551,21 +551,22 @@ export class SurfaceCacheHost {
   private stepProbeJob(now: number): void {
     const job = this.probeJob;
     if (job === null) return;
+    const slice = frameArbiter.grant('probePlace');
+    if (slice <= 0) return;
     const t0 = performance.now();
-    const slice = frameSliceMs('probePlace');
-    for (;;) {
+    let ms = 0;
+    while (ms < slice && this.probeJob === job) {
       const r = job.steps.next();
-      this.placeFrameMs = Math.max(this.placeFrameMs, performance.now() - t0);
-      if (r.done === true) {
-        if (r.value) this.probesPlacedAt = now;
-        this.probesPlacedKey = job.key;
-        this.probeJob = null;
-        // Settled once nothing newer waits (the next listing starts it).
-        this.probesWaiting = null;
-        return;
-      }
-      if (performance.now() - t0 >= slice) return;
+      ms = performance.now() - t0;
+      if (r.done !== true) continue;
+      if (r.value) this.probesPlacedAt = now;
+      this.probesPlacedKey = job.key;
+      this.probeJob = null;
+      // Settled once nothing newer waits (the next listing starts it).
+      this.probesWaiting = null;
     }
+    this.placeFrameMs = Math.max(this.placeFrameMs, ms);
+    frameArbiter.took('probePlace', ms);
   }
 
   /** What the probes are placed from: the ready tiles' surfaces, and what is solid (a tile a step). */
@@ -611,10 +612,10 @@ export class SurfaceCacheHost {
   /** Makes waiting tiles' charts, nearest first, within the frame's share. */
   private prepare(eye: ArrayLike<number>, t0: number): void {
     this.prepareMs = 0;
-    if (this.pending.size === 0) return;
+    const slice = this.pending.size === 0 ? 0 : frameArbiter.grant('surfacePrepare');
+    if (slice <= 0) return;
     const d = (p: Pending): number => Math.hypot(Math.max(p.min[0]! - eye[0]!, 0, eye[0]! - p.max[0]!), Math.max(p.min[2]! - eye[2]!, 0, eye[2]! - p.max[2]!));
     const order = [...this.pending].sort((a, b) => d(a[1]) - d(b[1]));
-    const slice = frameSliceMs('surfacePrepare');
     for (const [key, p] of order) {
       if (performance.now() - t0 >= slice) break;
       this.pending.delete(key);
@@ -626,6 +627,7 @@ export class SurfaceCacheHost {
       if (p.change && [0, 1, 2].some((k) => tile.min[k] !== p.min[k] || tile.max[k] !== p.max[k])) this.geometry(tile.min, tile.max);
     }
     this.prepareMs = performance.now() - t0;
+    frameArbiter.took('surfacePrepare', this.prepareMs);
   }
 
   diagnostics(): SurfaceCacheHostDiagnostics {
