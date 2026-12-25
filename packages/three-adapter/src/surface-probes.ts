@@ -379,13 +379,21 @@ interface CarriedProbes {
   readonly became: Int32Array;
   /** The new records: only whether each was moved, until the placement is put in. */
   readonly state: Float32Array;
+  /** Probes a tile holds as something else than they are now: dropped where they stood free or the other way round, or moved. */
+  readonly other: number[];
   lit: number;
   movedCount: number;
 }
 
 /** The probe lighting's tile key of a live grid (what a bake saves its tile under). */
 export function liveProbeTileKey(g: Pick<LiveProbeGrid, 'key'>): string {
-  return `live:${g.key}`;
+  return `${LIVE_TILE}${g.key}`;
+}
+const LIVE_TILE = 'live:';
+
+/** The grid a tile key is of (`liveProbeTileKey`'s inverse). */
+export function gridKeyOfTile(key: string): string {
+  return key.startsWith(LIVE_TILE) ? key.slice(LIVE_TILE.length) : key;
 }
 
 /**
@@ -416,9 +424,9 @@ export class LiveProbes implements ProbeLookup {
   rooms: Uint32Array = new Uint32Array(0);
   /** Bumped when the probes were placed again (the pass uploads them and the probes start over). */
   layout = 0;
-  /** Per probe, the grids holding it and where (pairs of grid and point index, from `holdersAt[i]` to `holdersAt[i + 1]`). */
-  holdersAt = new Uint32Array(1);
-  holders = new Uint32Array(0);
+  /** Per probe, the grids holding it (from `holdersAt[i]` to `holdersAt[i + 1]`). */
+  private holdersAt = new Uint32Array(1);
+  private holders = new Uint32Array(0);
   /** Which probe stands where (by lattice key): what names a probe's place across placements. */
   private index: LatticeIndex | null = null;
   /** The box round each `CHUNK_PROBES` probes in turn (they were made brick by brick, so they stand together): 6 floats each. */
@@ -450,8 +458,9 @@ export class LiveProbes implements ProbeLookup {
   private queue = { keys: new Float32Array(0), order: new Uint32Array(0), length: 0, plans: 0, eye: [Infinity, Infinity, Infinity] };
   /** Probes that took saved light since `takeSeeded`. */
   private seeded = 0;
-  /** Probes whose records changed since `takeChangedProbes`. */
-  private changed = new Set<number>();
+  /** Probes whose records changed since `takeChangedGrids`, each once (`isChanged`). */
+  private changed: number[] = [];
+  private isChanged: Uint8Array = new Uint8Array(0);
 
   constructor(readonly spacing: number, private budgetMs: number) {}
 
@@ -533,13 +542,11 @@ export class LiveProbes implements ProbeLookup {
       if (i % STEP_POINTS === 0) yield;
       holdersAt[i + 1]! += holdersAt[i]!;
     }
-    const holders = new Uint32Array(lattice.length * 2);
+    const holders = new Uint32Array(lattice.length);
     const fill = holdersAt.slice(0, count);
     for (let k = 0; k < lattice.length; k += 1) {
       if (k % STEP_POINTS === 0) yield;
-      const at = fill[lattice[k]!]!++;
-      holders[at * 2] = Math.floor(k / n3);
-      holders[at * 2 + 1] = k % n3;
+      holders[fill[lattice[k]!]!++] = Math.floor(k / n3);
     }
     const next = yield* this.carriedSteps(placed, count);
     yield;
@@ -592,8 +599,10 @@ export class LiveProbes implements ProbeLookup {
     this.counts = { bricks: levels, lit: next.lit, moved: next.movedCount };
     this.layout += 1;
     // Changes not yet taken go on under the probes' new indices: tiles kept across the placement take them too.
-    this.changed = new Set();
-    for (const o of old.changed) if (became[o]! >= 0) this.changed.add(became[o]!);
+    this.changed = next.other;
+    this.isChanged = new Uint8Array(count);
+    for (const i of next.other) this.isChanged[i] = 1;
+    for (const o of old.changed) if (became[o]! >= 0) this.touch(became[o]!);
     this.queue.plans = PLAN_AHEAD;
   }
 
@@ -609,6 +618,7 @@ export class LiveProbes implements ProbeLookup {
       was: new Int32Array(count).fill(-1),
       became: new Int32Array(this.count).fill(-1),
       state: new Float32Array(count * PROBE_FLOATS),
+      other: [],
       lit: 0,
       movedCount: 0,
     };
@@ -625,17 +635,18 @@ export class LiveProbes implements ProbeLookup {
       }
       out.reach[i] = PROBE_RAY_SPACINGS * levelSpacing(this.spacing, placed.levels[i]!);
       const placedAs = placed.states[i]!;
+      const was = this.index?.get(placed.keys[i]!) ?? -1;
+      const moved = placedAs === PROBE_PLACED_MOVED ? 1 : 0;
+      if (was >= 0 && (this.excluded[was] !== (placedAs === PROBE_PLACED_DROPPED ? 1 : 0) || (this.probeMoved(was) ? 1 : 0) !== moved)) out.other.push(i);
       if (placedAs === PROBE_PLACED_DROPPED) {
         out.excluded[i] = 1;
         continue;
       }
       out.lit += 1;
-      const moved = placedAs === PROBE_PLACED_MOVED ? 1 : 0;
       out.moved[i] = moved;
       out.movedCount += moved;
       // Written now too: the memory of tens of megabytes of records is the page's before they are all copied in at once.
       out.state[i * PROBE_FLOATS + PROBE_MOVED_AT] = moved;
-      const was = this.index?.get(placed.keys[i]!) ?? -1;
       // One that stood inside geometry has no light to keep: it starts as a new one does.
       if (was < 0 || this.excluded[was] === 1) continue;
       out.was[i] = was;
@@ -646,6 +657,13 @@ export class LiveProbes implements ProbeLookup {
 
   get count(): number {
     return this.rooms.length;
+  }
+
+  /** Probe `i`'s record changed: the tiles holding it take it again. */
+  private touch(i: number): void {
+    if (this.isChanged[i] === 1) return;
+    this.isChanged[i] = 1;
+    this.changed.push(i);
   }
 
   private markProbe(i: number): void {
@@ -723,7 +741,7 @@ export class LiveProbes implements ProbeLookup {
             this.stale[i] = 0;
             this.staleCount -= 1;
           }
-          this.changed.add(i);
+          this.touch(i);
           this.seeded += 1;
           any = true;
         }
@@ -757,7 +775,7 @@ export class LiveProbes implements ProbeLookup {
       const at = i * PROBE_FLOATS;
       this.state.fill(0, at, at + PROBE_UPDATES_AT + 1);
       this.markProbe(i);
-      this.changed.add(i);
+      this.touch(i);
     }
     this.queue.plans = PLAN_AHEAD;
     this.owed = 0;
@@ -908,7 +926,7 @@ export class LiveProbes implements ProbeLookup {
       const before = e0[0]! + e0[1]! + e0[2]!;
       const after = e1[0]! + e1[1]! + e1[2]!;
       const share = Math.abs(after - before) / Math.max(after, before, 1e-6);
-      this.changed.add(i);
+      this.touch(i);
       this.marked[i]! += 1;
       const done = (share <= PROBE_SETTLE_SHARE && this.marked[i]! >= PROBE_MIN_UPDATES) || this.marked[i]! >= PROBE_MAX_UPDATES;
       if (had >= 1 && done && settledDirect) {
@@ -939,11 +957,33 @@ export class LiveProbes implements ProbeLookup {
     this.perUpdate = Math.min(PROBE_MAX_COUNT, Math.max(PROBE_MIN_COUNT, Math.floor(this.budgetMs / Math.max(this.msPerProbe, 1e-9) / 64) * 64));
   }
 
-  /** The probes whose records changed since the last call (their tiles take them again). */
-  takeChangedProbes(): number[] {
-    const out = [...this.changed];
-    this.changed.clear();
-    return out;
+  /** A probe's record changed since the last call of `takeChangedGrids`. */
+  get changes(): boolean {
+    return this.changed.length > 0;
+  }
+
+  /**
+   * Tells the grids holding a probe whose record changed since the last call (one again for each such probe). The walls
+   * of the points before it, which its axis rays decide too, are the same grids'.
+   */
+  takeChangedGrids(tell: (grid: number) => void): void {
+    const { changed, isChanged, holdersAt, holders } = this;
+    for (const i of changed) {
+      isChanged[i] = 0;
+      for (let h = holdersAt[i]!; h < holdersAt[i + 1]!; h += 1) tell(holders[h]!);
+    }
+    this.changed = [];
+  }
+
+  /** Whether every probe of grid `gi` has light (those dropped inside geometry never have any). */
+  gridLit(gi: number): boolean {
+    const g = this.grids[gi]!;
+    const points = g.resolution[0] * g.resolution[1] * g.resolution[2];
+    for (let l = 0; l < points; l += 1) {
+      const i = this.lattice[g.at + l]!;
+      if (this.excluded[i] === 0 && this.state[i * PROBE_FLOATS + PROBE_UPDATES_AT]! < 1) return false;
+    }
+    return true;
   }
 
   /** Probe `i`'s weight in the probe lighting (`liveProbeWeight`). */
@@ -959,33 +999,6 @@ export class LiveProbes implements ProbeLookup {
   /** Whether probe `i` was moved out of geometry. */
   probeMoved(i: number): boolean {
     return this.state[i * PROBE_FLOATS + PROBE_MOVED_AT]! > 0;
-  }
-
-  /**
-   * The walls of point `l` of grid `gi` (`out`: per axis the cut flag and
-   * the cut's share of the edge to the next point along it), as `edgeWalls`
-   * gives them from what its and that point's probes' axis rays saw; none in
-   * a room's grid (a room's probes see only their room).
-   */
-  probeWalls(gi: number, l: number, out: number[]): number[] {
-    out.fill(0);
-    const g = this.grids[gi]!;
-    if (g.room !== NO_ROOM) return out;
-    const n = g.resolution;
-    const at = [l % n[0], Math.floor(l / n[0]) % n[1], Math.floor(l / (n[0] * n[1]))];
-    const offset = [1, n[0], n[0] * n[1]];
-    const i = this.lattice[g.at + l]!;
-    for (let a = 0; a < 3; a += 1) {
-      if (at[a]! >= n[a]! - 1) continue;
-      const step = (g.max[a]! - g.min[a]!) / (n[a]! - 1);
-      const next = this.lattice[g.at + l + offset[a]!]!;
-      const fromLo = this.state[i * PROBE_FLOATS + PROBE_AXES_AT + a * 2]!;
-      const fromHi = this.state[next * PROBE_FLOATS + PROBE_AXES_AT + a * 2 + 1]!;
-      if (!(fromLo > 0 && fromLo < step && fromHi > 0 && fromHi < step)) continue;
-      out[a * 2] = 1;
-      out[a * 2 + 1] = (fromLo / step + (1 - fromHi / step)) / 2;
-    }
-    return out;
   }
 
   /** The grids' table, the lattice and the brick map as the passes read them (made with the placement). */

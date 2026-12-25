@@ -22,11 +22,12 @@ Found on the way and fixed: a light that casts shadows, coming into a scene that
 (D1912); lamps lit from another frame's place where nothing lit moved (D1913); coming into a look with ambient
 occlusion from one without it ended the picture (D1916); and, all in the light on static models at medium and high, its
 lists made anew at each change (D1921), light read where it lay before (D1922), a sun that changes at once shown as a
-mix of two (D1923), bounce points left dark (D1924) and every surface's colour written in one frame (D1925). One fault
-came with the fix of cause 1 and is gone: props that had just joined vanished for a frame (D1926). Left open: a sky
-picture's colours step at both ends of a fade in a look without effects (D1917); the bounce points' tiles are made and
-sent in one frame after each placement, in scenes without a block world (D1927); a zone's saved light comes in one frame
-at low (D1928) and is written tile by tile at medium and high (D1929); two smaller single steps (D1930).
+mix of two (D1923), bounce points left dark (D1924) and every surface's colour written in one frame (D1925). So is what
+the shading reads the bounce points from, made and sent in one frame after each placement in scenes without a block
+world (D1927). One fault came with the fix of cause 1 and is gone: props that had just joined vanished for a frame
+(D1926). Left open: a sky picture's colours step at both ends of a fade in a look without effects (D1917); a zone's
+saved light comes in one frame at low (D1928) and is written tile by tile at medium and high (D1929); two smaller single
+steps (D1930).
 
 ## To measure on hardware
 

@@ -338,7 +338,8 @@ only where something changed:
   it, none far up in the sky. A probe that would stand inside geometry is
   left out (one just under the ground is moved up onto it). When the static
   scene changes (a static model moved) the probes are placed again within about a second, a little each
-  frame, and the ones that kept their place keep their light. Each stale probe casts rays that read the
+  frame, and the ones that kept their place keep their light; a new brick lights things once all its
+  probes have light, and the wider brick around it does until then. Each stale probe casts rays that read the
   cache's light where they hit, the probes' own light there and the sky
   where they hit nothing, so bounces build up over a few updates. The
   updates share the level's GPU time: a third of it while the surface light

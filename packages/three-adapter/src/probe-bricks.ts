@@ -29,9 +29,11 @@
  *   through its walls by the probes moved outside them); a terrain has
  *   nothing under its ground. A brick whose probes are all dropped goes.
  *
- * `buildBrickMap` is the sparse lookup the shaders read: a grid of the
+ * `buildBrickMap` is the sparse lookup of a whole placement: a grid of the
  * coarsest bricks' cells, each with a dense table at the finest level
- * present in it, naming the finest brick at each place.
+ * present in it, naming the finest brick at each place. The materials'
+ * shaders read the same map of the bricks they are given a few a frame
+ * (`probe-brick-cells.ts`).
  *
  * Pure (no three.js, no device).
  */
@@ -63,6 +65,19 @@ export function levelSpacing(spacing: number, level: number): number {
 /** A brick's side at a level (m). */
 export function brickSide(spacing: number, level: number): number {
   return levelSpacing(spacing, level) * PROBE_LEVEL_RATIO;
+}
+
+/** How far (a share of a brick's side) numbers read from a file may be off the lattice they were made on. */
+const OFF_LATTICE = 1e-3;
+
+/** Whether the cube from `min` to `max` is where a brick of probes `spacing` apart can be. */
+export function onBrickLattice(min: readonly number[], max: readonly number[], spacing: number): boolean {
+  for (let level = 0; level < PROBE_BRICK_LEVELS; level += 1) {
+    const side = brickSide(spacing, level);
+    const near = (v: number): boolean => Math.abs(v - Math.round(v)) <= OFF_LATTICE;
+    if ([0, 1, 2].every((a) => Math.abs((max[a]! - min[a]!) / side - 1) <= OFF_LATTICE && near(min[a]! / side))) return true;
+  }
+  return false;
 }
 
 const KEY_XZ = 2 ** 20;
