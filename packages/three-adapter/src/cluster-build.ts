@@ -87,6 +87,8 @@ export interface ClusterLightValue {
   decay?: number;
   /** A spot's unit axis (the way it shines); an area light's unit facing. */
   direction?: ArrayLike<number>;
+  /** A point light's turn (world, a unit quaternion xyzw): its cookie turns with it. */
+  turn?: ArrayLike<number>;
   /** A spot's cone: cos of its outer and inner half-angles. */
   cosOuter?: number;
   cosInner?: number;
@@ -127,6 +129,8 @@ export class ClusterLights {
   v = new Float32Array(0);
   /** cos outer, cos inner. */
   cone = new Float32Array(0);
+  /** A point light's turn (world, xyzw; read only where it projects a cookie). */
+  turn = new Float32Array(0);
   mask = new Uint32Array(0);
   /** The room key it lights alone (-1: every room). */
   room = new Int32Array(0);
@@ -152,6 +156,7 @@ export class ClusterLights {
       this.u[i * 3 + a] = l.u?.[a] ?? 0;
       this.v[i * 3 + a] = l.v?.[a] ?? 0;
     }
+    for (let a = 0; a < 4; a += 1) this.turn[i * 4 + a] = l.turn?.[a] ?? (a === 3 ? 1 : 0);
     this.reach[i] = Math.max(0, l.reach);
     this.decay[i] = l.decay ?? 2;
     this.cone[i * 2] = l.cosOuter ?? -1;
@@ -203,6 +208,7 @@ export class ClusterLights {
     this.u = grownArray(this.u, n * 3);
     this.v = grownArray(this.v, n * 3);
     this.cone = grownArray(this.cone, n * 2);
+    this.turn = grownArray(this.turn, n * 4);
     this.mask = grownArray(this.mask, n);
     this.room = grownArray(this.room, n);
     this.shadow = grownArray(this.shadow, n);

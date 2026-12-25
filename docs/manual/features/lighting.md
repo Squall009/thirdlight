@@ -424,7 +424,7 @@ scene has a light; **light: editor** is a fixed rig).
   with a tile, those waiting for one and those out of view whose tiles are
   kept (`unseen`), views and texels drawn the last frame, the share of the
   atlas in tiles, the frames the longest-waiting lamp waited for its turn
-  (`longestWait`) and its memory (MiB); `cookies` the spots
+  (`longestWait`) and its memory (MiB); `cookies` the point and spot lights
   projecting a cookie and `cookiesDropped` those past the cookie atlas.
 - **Lighting pass times** — an overlay in the view's corner: the level and
   tier drawn, live or saved (and why), the cache's re-lighting GPU time a
@@ -642,11 +642,11 @@ The design's limits, and what is not built yet:
   moves in that view or has just left it, 4, 6 or 10 views a frame at most by
   the atlas's side (above 60 Hz as many a second, two a frame at least), a
   lamp kept waiting three frames first; a still lamp's
-  tiles are drawn once. A spot's cookie
+  tiles are drawn once. A light's cookie
   is a 256² tile of the cookie atlas, which is the area lights' tables
-  texture grown to 2,048² half floats (32 MiB) while any spot projects one:
-  63 cookie images at once (spots sharing an image share its tile), the
-  spots largest on screen first; past that a spot draws no cookie. A
+  texture grown to 2,048² half floats (32 MiB) while any light projects one:
+  63 cookie images at once (lights sharing an image share its tile), the
+  lights largest on screen first; past that a light draws no cookie. A
   GPU-compressed (KTX2) cookie is read back on the GPU first and shows a
   frame or two later. No light has a shadow map, cookie texture or program
   of its own: adding, moving or switching a light builds no shader.

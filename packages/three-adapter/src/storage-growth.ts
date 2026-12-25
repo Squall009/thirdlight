@@ -32,12 +32,13 @@ interface GrowingRenderer {
 }
 
 /**
- * Send what was written to `attribute` now. Three sends a storage buffer with the next draw that reads it and is
- * refreshed itself (moved, or its material changed): in a scene that stands still, never. A renderer without three's
- * records of its buffers leaves it to the draws.
+ * Send what was written into a storage buffer now (its ranges, or whole). three sends it only while it refreshes some
+ * draw that reads it, and a view of plain, still objects refreshes none: a buffer written every frame would keep its
+ * first contents there. One the renderer has not made yet is left to its first draw.
  */
 export function sendStorage(renderer: unknown, attribute: THREE.BufferAttribute): void {
-  (renderer as GrowingRenderer | null | undefined)?._attributes?.update(attribute, STORAGE);
+  const attributes = (renderer as GrowingRenderer | null | undefined)?._attributes;
+  if (attributes != null && typeof attributes.update === 'function' && attributes.has(attribute)) attributes.update(attribute, STORAGE);
 }
 
 /**

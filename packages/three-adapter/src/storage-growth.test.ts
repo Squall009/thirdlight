@@ -6,7 +6,7 @@ import { StorageBufferAttribute, WebGPURenderer } from 'three/webgpu';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { releaseStorage } from './dispose';
-import { growStorageByCopy } from './storage-growth';
+import { growStorageByCopy, sendStorage } from './storage-growth';
 
 const STORAGE = 3;
 
@@ -101,6 +101,22 @@ describe('a storage buffer that grows by a copy on the GPU', () => {
     expect(growStorageByCopy(renderer, [[old, larger]])).toBe(true);
     attributes.update(larger, STORAGE);
     expect(words(larger)).toEqual([1, 20, 3, 4, 0, 0]);
+  });
+
+  it('sends what was written without a draw asking, and leaves a buffer never made to its first draw', () => {
+    const lists = pool([1, 2, 3, 4]);
+    sendStorage(renderer, lists);
+    expect(bufferOf(lists)).toBeUndefined();
+    attributes.update(lists, STORAGE);
+    sent = 0;
+    (lists.array as Uint32Array)[0] = 9;
+    lists.addUpdateRange(0, 1);
+    lists.needsUpdate = true;
+    sendStorage(renderer, lists);
+    expect(words(lists)).toEqual([9, 2, 3, 4]);
+    // Once: the draws after it find nothing to send.
+    attributes.update(lists, STORAGE);
+    expect(sent).toBe(4);
   });
 
   it('leaves it to three where there is nothing to copy or all of it waits to be sent', () => {

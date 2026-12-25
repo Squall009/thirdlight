@@ -586,8 +586,8 @@ export const light: ComponentDescriptor = {
     num('decay', 'Decay', 'How fast it fades with distance (2: physically correct).', { when: when('type', 'point', 'spot'), min: 0, max: 4, step: 0.1, default: 2 }),
     num('angle', 'Angle', 'Half-angle of the spot cone.', { when: when('type', 'spot'), min: 1, max: 89, step: 1, unit: 'deg', default: 30, handle: 'cone' }),
     num('penumbra', 'Soft edge', 'How soft the cone edge is (0: hard).', { when: when('type', 'spot'), min: 0, max: 1, step: 0.05, default: 0.2 }),
-    // A spot light's cookie (directional lights get none).
-    asset('cookie', 'Cookie', 'A texture projected through the cone (the light is tinted and masked by it: a window frame, leaves, a logo).', ['texture'], { when: when('type', 'spot') }),
+    // A spot or point light's cookie (directional lights get none).
+    asset('cookie', 'Cookie', 'A texture the light is tinted and masked by. A spot projects it through its cone (a window frame, leaves, a logo). A point light projects it all round itself and turns it with its object: an octahedral picture, straight down in its middle, +X to its right, +Z to its bottom, straight up in its corners (a lantern, a chandelier).', ['texture'], { when: when('type', 'spot', 'point') }),
     color('groundColor', 'Ground colour', 'The colour from below.', { when: when('type', 'hemisphere'), default: '#444444' }),
     // An area light's size; where it faces is the object's rotation (it has no direction field).
     enm('shape', 'Shape', 'A rect (a panel in the object\'s local XZ plane, centred on it) or a line (a strip along its local X).', AREA_LIGHT_SHAPES, { when: when('type', 'area'), default: AREA_LIGHT_DEFAULTS.shape }),

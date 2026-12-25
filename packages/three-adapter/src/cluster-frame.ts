@@ -57,15 +57,15 @@ import { effectLightPoolsIn, type EffectLights } from './effect-lights';
 import { CLUSTER_INDEX_MIB, CLUSTER_INDEX_WORDS, ClusterTextures } from './cluster-pack';
 import { ltcTablesTexture } from './cluster-area';
 import { LightAbilities, NO_TURNS, type TurnsLike } from './light-abilities';
-import { isLayeredLight, roomKeyOf } from './light-layers';
+import { isLayeredLight, lightCookieOf, roomKeyOf } from './light-layers';
 import type { SceneLights } from './lights-shadows';
 import type { FrameMovers } from './scene-movers';
 import { AdapterShadowAtlas, type AtlasLight, type AtlasRenderer } from './shadow-atlas-draw';
 import { shadowRank, type ShadowAtlasDiagnostics } from './shadow-atlas';
-import { sendStorage } from './storage-growth';
 import { lightReachOf } from './surface-changes';
 import { maxScaleOf } from './view-cull';
 import type { LocalShadowChanges } from './shadow-casters';
+import { sendStorage } from './storage-growth';
 
 /** Frames the diagnostics' means are taken over. */
 export const CLUSTER_STATS_FRAMES = 60;
@@ -142,7 +142,7 @@ interface AreaDoc {
 
 /** A light value written in place for each light (nothing allocated per light and frame). */
 function scratchValue(): ClusterLightValue & { position: Float64Array; color: Float64Array; direction: Float64Array; u: Float64Array; v: Float64Array } {
-  return { kind: 'point', position: new Float64Array(3), reach: 0, color: new Float64Array(3), direction: new Float64Array(3), u: new Float64Array(3), v: new Float64Array(3), decay: 2, cosOuter: -1, cosInner: -1, mask: LIGHT_LAYERS_ALL, room: -1, shadow: -1, cookie: -1, visible: true, twoSided: false, unbounded: false, uncached: false };
+  return { kind: 'point', position: new Float64Array(3), reach: 0, color: new Float64Array(3), direction: new Float64Array(3), u: new Float64Array(3), v: new Float64Array(3), turn: new Float64Array([0, 0, 0, 1]), decay: 2, cosOuter: -1, cosInner: -1, mask: LIGHT_LAYERS_ALL, room: -1, shadow: -1, cookie: -1, visible: true, twoSided: false, unbounded: false, uncached: false };
 }
 
 const NONE_LISTED: ReadonlySet<string> = new Set();
@@ -152,6 +152,8 @@ const areaCasts = (a: AreaDoc): boolean => a.light.castShadow !== false;
 
 /** A shadowed light's entry, written in place each frame, with the quaternion an area light's turn is kept in. */
 type ShadowEntry = { -readonly [K in keyof AtlasLight]: AtlasLight[K] } & { readonly rotation: THREE.Quaternion };
+const _at = new THREE.Vector3();
+const _turn = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
 
 export class AdapterClusters {
@@ -270,7 +272,7 @@ export class AdapterClusters {
       n.light = true;
       if (isLayeredLight(light)) n.layered = true;
       if (light.castShadow) n.shadows = true;
-      if (kind === 'spot' && (light as THREE.SpotLight).map !== null) n.cookies = true;
+      if (lightCookieOf(light) !== null) n.cookies = true;
     });
     return n;
   }
@@ -551,12 +553,18 @@ export class AdapterClusters {
         v.cosOuter = -1;
         v.cosInner = -1;
       }
+      if (kind === 'point' && lightCookieOf(light) !== null) {
+        light.matrixWorld.decompose(_at, _turn, _scale);
+        _turn.toArray(v.turn as unknown as number[]);
+      }
       const slot = input.add(v);
       if (v.visible) this.listed.push(id);
-      const cookie = v.visible && can.cookies && kind === 'spot' ? ((light as THREE.SpotLight).map ?? null) : null;
+      const cookie = v.visible && can.cookies ? lightCookieOf(light) : null;
       const casts = light.castShadow && can.shadows;
       if (cookie !== null) this.cookieSpots.push({ slot, texture: cookie });
-      if (casts || cookie !== null) {
+      // A spot's cookie needs its shadow record (its projection); a point light's is found by its turn alone.
+      const projects = cookie !== null && kind === 'spot';
+      if (casts || projects) {
         const a = this.nextShadowed();
         a.slot = slot;
         a.key = light;
@@ -569,7 +577,7 @@ export class AdapterClusters {
         a.seen = v.visible;
         a.casterMask = isLayeredLight(light) ? light.shadowCasterMask : LIGHT_LAYERS_ALL;
         a.shadowed = casts;
-        a.cookie = cookie !== null;
+        a.cookie = projects;
         a.twoSided = false;
       }
     });

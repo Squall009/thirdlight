@@ -52,6 +52,7 @@ import {
   LayeredSpotLight,
   lightMasksOf,
   needsLayeredLight,
+  setLightCookie,
   setLightMasks,
   type LightMasks,
 } from './light-layers';
@@ -260,10 +261,10 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
   const envLights = new Map<string, EnvLight>();
   let revision = 0;
   let envLightsTouched = false;
-  /** The spot cookies drawn (a copy of the decoded texture each, the light's own: disposed with the light, which holds the decoded one). */
-  const cookies = new Map<THREE.SpotLight, THREE.Texture>();
+  /** The cookies drawn (a copy of the decoded texture each, the light's own: disposed with the light, which holds the decoded one). */
+  const cookies = new Map<THREE.Light, THREE.Texture>();
   const cookieHolds = o.loadCookie === null ? null : textureHolds(o.resources, o.loadCookie);
-  const attachCookie = (s: THREE.SpotLight, assetId: string): void => {
+  const attachCookie = (s: THREE.Light, assetId: string): void => {
     if (cookieHolds === null) return;
     void cookieHolds.get(assetId, s.uuid).then(
       (decoded) => {
@@ -276,7 +277,7 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
         const tex = decoded.clone();
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.needsUpdate = true;
-        s.map = tex;
+        setLightCookie(s, tex);
         cookies.set(s, tex);
         o.shadingChanged();
       },
@@ -310,6 +311,7 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
       const p = new (layered ? LayeredPointLight : THREE.PointLight)(colour, l.intensity, l.range ?? 0, l.decay ?? 2);
       setLightMasks(p, masks);
       p.castShadow = l.castShadow === true;
+      if (typeof l.cookie === 'string') attachCookie(p, l.cookie);
       return p;
     }
     if (l.type === 'spot') {
@@ -323,7 +325,6 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
       s.add(s.target);
       // Its shadow is drawn into the shadow atlas by the light clusters (no map of its own).
       s.castShadow = l.castShadow === true;
-      // A cookie (three's SpotLight.map: the cookie atlas draws it, the light loop projects it through the cone).
       if (typeof l.cookie === 'string') attachCookie(s, l.cookie);
       return s;
     }
@@ -413,10 +414,10 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
     if (lit === undefined) return;
     switchable.delete(entityId);
     needsStale = true;
-    const cookie = cookies.get(lit.light as THREE.SpotLight);
+    const cookie = cookies.get(lit.light);
     if (cookie !== undefined) {
-      cookies.delete(lit.light as THREE.SpotLight);
-      (lit.light as THREE.SpotLight).map = null;
+      cookies.delete(lit.light);
+      setLightCookie(lit.light, null);
       cookie.dispose();
     }
     cookieHolds?.releaseHolder(lit.light.uuid);

@@ -156,7 +156,7 @@ export interface LightComponent {
   twoSided?: boolean;
   /** `baked` lights only feed light baking; `mixed` bakes indirect light (absent = realtime). */
   mode?: 'baked' | 'mixed';
-  /** Spot only: a texture asset projected through the cone (three's `SpotLight.map`). */
+  /** Spot: a texture asset projected through the cone (three's `SpotLight.map`). Point: one projected all round it (an octahedral picture, straight down in its middle). */
   cookie?: string;
   /** v4: the light layers it lights, a bit mask (light-layers.ts; absent: every layer). */
   lightMask?: number;

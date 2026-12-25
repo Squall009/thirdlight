@@ -161,7 +161,7 @@ describe('the lists of a frame', () => {
     s.frame();
     // three's record of its buffers: what it was handed, and how new that was.
     const sent: { of: unknown; type: number; version: number }[] = [];
-    Object.assign(s.renderer, { _attributes: { update: (a: { version: number }, type: number) => void sent.push({ of: a, type, version: a.version }) } });
+    Object.assign(s.renderer, { _attributes: { has: () => true, update: (a: { version: number }, type: number) => void sent.push({ of: a, type, version: a.version }) } });
     const lists = (s.object()!.gpu.lists as { attribute: THREE.StorageBufferAttribute }).attribute;
     for (let i = 1; i <= 3; i += 1) {
       s.camera.position.x += 1;
