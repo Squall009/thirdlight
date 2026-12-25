@@ -76,14 +76,15 @@
  * Pure (no three.js, no device).
  */
 
-import { BlockTable, type PackedTable } from './block-table';
-import { FACE_PLANE_AXES, SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels, type AtlasBlock, type SurfaceChart, type TilePacking } from './surface-cache-atlas';
+import { BlockTable, PageWords, RecordBlock, SharedBlocks, type PackedTable } from './block-table';
+import { FACE_PLANE_AXES, SURFACE_CHART_BORDER, SURFACE_CHART_METRES, areaTexels } from './surface-cache-atlas';
 import type { SurfaceCache } from './surface-cache';
 import { surfelLevelFor } from './surface-cache-atlas';
 import type { ModelTile, SurfaceScene } from './surface-cache-scene';
 import type { SurfelSet } from '@thirdlight/project-model';
+import { WorkInHand, type Steps } from './steps';
 import { TRACE_CHUNK } from './tracer-scene';
-import { Words, invertAffine } from './tracer-words';
+import { invertAffine } from './tracer-words';
 import { TERRAIN_RINGS_MAX } from './surface-cache-atlas';
 
 /** Texels a row of the lookup texture. */
@@ -109,19 +110,28 @@ export function surfelKey(x: number, y: number, z: number): number | null {
   return (x | (y << SURFEL_KEY_BITS) | (z << (2 * SURFEL_KEY_BITS))) >>> 0;
 }
 
+/** What both buckets of a cell key and facing come from (u32). */
+function bucketHash(key: number, facing: number): number {
+  let h = (Math.imul(key, 0x9e3779b1) ^ Math.imul(facing + 1, 0x85ebca6b)) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  h = Math.imul(h, 0x7feb352d) >>> 0;
+  return (h ^ (h >>> 15)) >>> 0;
+}
+const firstBucket = (h: number, buckets: number): number => (h & (buckets - 1)) >>> 0;
+/** From the product's high half: its low bits alone follow the first's. */
+function secondBucket(h: number, buckets: number): number {
+  const g = Math.imul(h, 0x85ebca6b) >>> 0;
+  return ((g ^ (g >>> 16)) & (buckets - 1)) >>> 0;
+}
+
 /**
  * The two buckets a cell key and facing may be in, among `buckets` (a power of two; the shaders hash alike, in u32).
  * They are independent of each other, so a full bucket's cells can be moved to their other one: a hash is then no
  * larger than its surfels, where a home bucket and its neighbour needed about eight times the room before none ran over.
  */
 export function surfelBuckets(key: number, facing: number, buckets: number): readonly [number, number] {
-  let h = (Math.imul(key, 0x9e3779b1) ^ Math.imul(facing + 1, 0x85ebca6b)) >>> 0;
-  h = (h ^ (h >>> 16)) >>> 0;
-  h = Math.imul(h, 0x7feb352d) >>> 0;
-  h = (h ^ (h >>> 15)) >>> 0;
-  // The second from the product's high half: its low bits alone follow the first's.
-  const g = Math.imul(h, 0x85ebca6b) >>> 0;
-  return [(h & (buckets - 1)) >>> 0, ((g ^ (g >>> 16)) & (buckets - 1)) >>> 0];
+  const h = bucketHash(key, facing);
+  return [firstBucket(h, buckets), secondBucket(h, buckets)];
 }
 /** A free slot's key. */
 export const EMPTY = 0xffffffff;
@@ -173,39 +183,22 @@ function pow2AtLeast(n: number): number {
   return c;
 }
 
-/** Texel-aligned allocation over `Words` (4 words a texel). */
-class Texels {
-  readonly w = new Words();
-  alloc(n: number): number {
-    return this.w.alloc(n * 4) / 4;
-  }
-  setU(t: number, k: number, v: number): void {
-    this.w.setU(t * 4 + k, v);
-  }
-  setF(t: number, k: number, v: number): void {
-    this.w.setF(t * 4 + k, v);
-  }
-}
+type Resident = NonNullable<ReturnType<SurfaceCache['residentOf']>>;
 
-type Resident = { level: number; blocks: readonly AtlasBlock[]; packing: TilePacking; charts: readonly SurfaceChart[] };
-
-/** A chart's place: page, corner (x | y << 16), texels (w | h << 16): an area chart's interior, or a surfel chart's rectangle. */
-function putChart(t: Texels, at: number, r: Resident, c: number): void {
+/** A chart's place at word `at`: page, corner (x | y << 16), texels (w | h << 16): an area chart's interior, or a surfel chart's rectangle. */
+function putChart(u: Uint32Array, at: number, r: Resident, c: number): void {
   const chart = r.charts[c]!;
   const place = r.packing.places[c]!;
   const b = r.blocks[place.block]!;
-  t.setU(at, 0, b.page);
+  u[at] = b.page;
   if (chart.kind === 'area') {
-    t.setU(at, 1, (b.x + place.x + SURFACE_CHART_BORDER) | ((b.y + place.y + SURFACE_CHART_BORDER) << 16));
-    t.setU(at, 2, areaTexels(chart.w, r.level) | (areaTexels(chart.h, r.level) << 16));
+    u[at + 1] = (b.x + place.x + SURFACE_CHART_BORDER) | ((b.y + place.y + SURFACE_CHART_BORDER) << 16);
+    u[at + 2] = areaTexels(chart.w, r.level) | (areaTexels(chart.h, r.level) << 16);
   } else {
-    t.setU(at, 1, (b.x + place.x) | ((b.y + place.y) << 16));
-    t.setU(at, 2, place.w | (place.h << 16));
+    u[at + 1] = (b.x + place.x) | ((b.y + place.y) << 16);
+    u[at + 2] = place.w | (place.h << 16);
   }
 }
-
-/** A set's surfels of level `k` in buckets by cell and facing, kept with the set: placed copies share it. */
-const surfelHashes = new WeakMap<object, Map<number, SurfelHash>>();
 
 /** A surfel hash: its buckets (four words each) and the cells' origin. */
 interface SurfelHash {
@@ -214,39 +207,83 @@ interface SurfelHash {
   readonly origin: readonly number[];
 }
 
-export function surfelHashOf(tile: { readonly set: { readonly surfels: SurfelSet | null } }, k: number): SurfelHash {
-  const s = tile.set.surfels!;
+/** A set's surfels of one level in buckets by cell and facing (null: not made yet), kept with the set: placed copies share it. */
+interface HashedSurfels {
+  hash: SurfelHash | null;
+}
+
+const surfelHashes = new WeakMap<SurfelSet, Map<number, HashedSurfels>>();
+
+function hashedSurfels(s: SurfelSet, k: number): HashedSurfels {
   let byLevel = surfelHashes.get(s);
   if (byLevel === undefined) surfelHashes.set(s, (byLevel = new Map()));
-  const had = byLevel.get(k);
-  if (had !== undefined) return had;
+  let h = byLevel.get(k);
+  if (h === undefined) byLevel.set(k, (h = { hash: null }));
+  return h;
+}
+
+/** Surfels, and buckets, handled in one step: a model has thousands, a large one tens of thousands. */
+const HASH_STEP = 1024;
+const BUCKET_STEP = 8192;
+
+/** The hash of a set's surfels of level `k`, made in steps. */
+export function* surfelHashSteps(s: SurfelSet, k: number): Steps<SurfelHash> {
   const cell = s.spacing * 2 ** k;
   const n = s.levels[k] ?? 0;
   const { positions, normals } = s;
-  // Each surfel's cell, x y z a surfel in one array: a model has thousands, and a town's models are hashed as it loads.
+  yield;
+  // Each surfel's cell, x y z a surfel in one array.
   const cells = new Int32Array(n * 3);
   const origin = [Infinity, Infinity, Infinity];
-  for (let i = 0; i < n * 3; i += 1) {
-    const c = Math.floor(positions[i]! / cell);
-    cells[i] = c;
-    if (c - 1 < origin[i % 3]!) origin[i % 3] = c - 1;
+  for (let i = 0; i < n; i += HASH_STEP) {
+    putCells(positions, cell, cells, origin, i, Math.min(n, i + HASH_STEP));
+    yield;
   }
   // Twice the buckets until every cell has a slot in one of its two (two slots each).
   for (let buckets = pow2AtLeast(Math.max(1, n)); ; buckets *= 2) {
     const words = new Uint32Array(buckets * 4);
-    for (let i = 0; i < buckets; i += 1) words[i * 4 + 1] = words[i * 4 + 3] = EMPTY;
-    let fits = true;
-    for (let i = 0; i < n && fits; i += 1) {
-      const key = surfelKey(cells[i * 3]! - origin[0]!, cells[i * 3 + 1]! - origin[1]!, cells[i * 3 + 2]! - origin[2]!);
-      if (key === null) continue;
-      const facing = facingOf([normals[i * 3]!, normals[i * 3 + 1]!, normals[i * 3 + 2]!]);
-      fits = putSurfel(words, buckets, key, (facing | (i << 3)) >>> 0);
+    for (let i = 0; i < buckets; i += BUCKET_STEP) {
+      emptyBuckets(words, i, Math.min(buckets, i + BUCKET_STEP));
+      yield;
     }
-    if (!fits) continue;
-    const h = { buckets, words, origin };
-    byLevel.set(k, h);
-    return h;
+    let fits = true;
+    for (let i = 0; i < n && fits; i += HASH_STEP) {
+      fits = putSurfels(words, buckets, cells, normals, origin, i, Math.min(n, i + HASH_STEP));
+      yield;
+    }
+    if (fits) return { buckets, words, origin };
   }
+}
+
+/** The cells of surfels [from, to), and the lowest of each axis so far, less one, into `origin`. */
+function putCells(positions: Float32Array, cell: number, cells: Int32Array, origin: number[], from: number, to: number): void {
+  for (let a = 0; a < 3; a += 1) {
+    let least = origin[a]!;
+    for (let i = from * 3 + a; i < to * 3; i += 3) {
+      const c = Math.floor(positions[i]! / cell);
+      cells[i] = c;
+      if (c - 1 < least) least = c - 1;
+    }
+    origin[a] = least;
+  }
+}
+
+function emptyBuckets(words: Uint32Array, from: number, to: number): void {
+  for (let i = from; i < to; i += 1) words[i * 4 + 1] = words[i * 4 + 3] = EMPTY;
+}
+
+/** Surfels [from, to) into their buckets; false: one has no room. */
+function putSurfels(words: Uint32Array, buckets: number, cells: Int32Array, normals: Float32Array, origin: readonly number[], from: number, to: number): boolean {
+  const ox = origin[0]!;
+  const oy = origin[1]!;
+  const oz = origin[2]!;
+  for (let i = from; i < to; i += 1) {
+    const at = i * 3;
+    const key = surfelKey(cells[at]! - ox, cells[at + 1]! - oy, cells[at + 2]! - oz);
+    if (key === null) continue;
+    if (!putSurfel(words, buckets, key, (facingOfXyz(normals[at]!, normals[at + 1]!, normals[at + 2]!) | (i << 3)) >>> 0)) return false;
+  }
+  return true;
 }
 
 /** Cells moved to their other bucket for one new cell before the hash counts as full. */
@@ -254,27 +291,33 @@ const SURFEL_MOVES = 64;
 
 /** Put a surfel (`value`: facing | surfel << 3) in one of its two buckets, moving others to theirs; false: no room (the words are then spoiled). */
 function putSurfel(words: Uint32Array, buckets: number, key: number, value: number): boolean {
-  const slots = (k: number, v: number): readonly number[] => surfelBuckets(k, v & 7, buckets).flatMap((b) => [b * 4, b * 4 + 2]);
-  let at = slots(key, value);
+  let h = bucketHash(key, value & 7);
+  let a = firstBucket(h, buckets) * 4;
+  let b = secondBucket(h, buckets) * 4;
   // One surfel a cell and facing at each level; a later one of the same takes its slot.
-  const same = at.find((w) => words[w + 1] !== EMPTY && words[w] === key && (words[w + 1]! & 7) === (value & 7));
-  if (same !== undefined) {
-    words[same + 1] = value;
+  for (let s = 0; s < 4; s += 1) {
+    const w = (s < 2 ? a : b) + (s & 1) * 2;
+    if (words[w] !== key || words[w + 1] === EMPTY || ((words[w + 1]! ^ value) & 7) !== 0) continue;
+    words[w + 1] = value;
     return true;
   }
-  let from = 0;
+  // The bucket the next one gives way in: at first the first, then the one it was not in.
+  let give = a;
   for (let move = 0; ; move += 1) {
-    const free = at.find((w) => words[w + 1] === EMPTY);
-    const w = free ?? at[from + (move & 1)]!;
-    const [k, v] = [words[w]!, words[w + 1]!];
+    const free = words[a + 1] === EMPTY ? a : words[a + 3] === EMPTY ? a + 2 : words[b + 1] === EMPTY ? b : words[b + 3] === EMPTY ? b + 2 : -1;
+    const w = free >= 0 ? free : give + (move & 1) * 2;
+    const k = words[w]!;
+    const v = words[w + 1]!;
     words[w] = key;
     words[w + 1] = value;
-    if (free !== undefined) return true;
+    if (free >= 0) return true;
     if (move === SURFEL_MOVES) return false;
-    [key, value] = [k, v];
-    at = slots(key, value);
-    // On to the bucket it was not in.
-    from = at[0] === w || at[1] === w ? 2 : 0;
+    key = k;
+    value = v;
+    h = bucketHash(key, value & 7);
+    a = firstBucket(h, buckets) * 4;
+    b = secondBucket(h, buckets) * 4;
+    give = a === w || a + 2 === w ? b : a;
   }
 }
 
@@ -283,95 +326,136 @@ function surfelLevelOf(tile: ModelTile, r: Resident): number {
   return tile.chart!.kind === 'surfels' ? surfelLevelFor(tile.chart!, r.level) : 0;
 }
 
-/** The static pieces with a slot and light resident, by slot, and the highest slot. */
-function slottedModels(models: readonly ModelTile[], resident: ReadonlyMap<string, Resident>, slotOf: (key: string) => number | undefined): { bySlot: Map<number, ModelTile>; top: number } {
-  const bySlot = new Map<number, ModelTile>();
-  let top = 0;
-  for (const tile of models) {
-    if (tile.chart === null || tile.set.surfels === null || !resident.has(tile.key)) continue;
-    const slot = slotOf(tile.key);
-    if (slot === undefined || slot <= 0) continue;
-    bySlot.set(slot, tile);
-    top = Math.max(top, slot);
-  }
-  return { bySlot, top };
+/** Words of a model slot's record. */
+const SLOT_WORDS = SLOT_TEXELS * 4;
+/** Model slots there is room for at first. */
+const FIRST_SLOTS = 256;
+/** Texels before the blocks: the two of the header, and the empty architecture hash. */
+const FRONT_TEXELS = 2 + ARCH_EMPTY_CELLS;
+
+/** What a slot's record was written for. */
+interface HeldSlot {
+  readonly tile: ModelTile;
+  readonly resident: Resident;
+  readonly hash: SurfelHash;
 }
 
-/** Static models' slots and records: per slot (one placed piece) its placement and surfels or UV1 chart; their hashes are `blocks`. */
-function packModels(t: Texels, blocks: BlockTable, bySlot: ReadonlyMap<number, ModelTile>, top: number, resident: ReadonlyMap<string, Resident>): void {
-  const table = t.alloc((top + 1) * SLOT_TEXELS);
-  t.setU(1, 2, top + 1);
-  t.setU(1, 3, table);
-  for (const [slot, tile] of bySlot) {
-    const rec = table + slot * SLOT_TEXELS;
-    const w = tile.worldToLocal;
-    for (let r = 0; r < 3; r += 1) for (let k = 0; k < 4; k += 1) t.setF(rec + r, k, w[r * 4 + k]!);
-    // A world normal's direction in the root: the root → world map's linear part, transposed (its columns as rows).
-    const m = invertAffine(w);
-    for (let c = 0; c < 3; c += 1) for (let r = 0; r < 3; r += 1) t.setF(rec + 3 + c, r, m[r * 4 + c]!);
-    t.setU(rec + 3, 3, 1);
-    const r = resident.get(tile.key)!;
-    const s = tile.set.surfels!;
-    const uv1 = tile.chart!.kind === 'area';
-    const k = surfelLevelOf(tile, r);
-    const h = surfelHashOf(tile, k);
-    const pa = rec + 6;
-    const at = blocks.block(h, () => h.words);
-    // No room within what the device binds: its pixels keep their own lights, where a larger table would have every draw that reads it refused.
-    if (at < 0) {
-      t.setU(rec + 3, 3, 0);
-      continue;
-    }
-    t.setF(pa, 0, s.spacing * 2 ** k);
-    t.setU(pa, 1, at / 4);
-    t.setU(pa, 2, h.buckets);
-    t.setU(pa, 3, uv1 ? 1 : 0);
-    putChart(t, pa + 1, r, 0);
-    for (let a = 0; a < 3; a += 1) t.setU(pa + 2, a, h.origin[a]! | 0);
-  }
-}
-
-/** The lookup's words kept between packings (`BlockTable`): a surfel hash is written once while a resident piece reads it. */
+/**
+ * The lookup's words kept between packings: a slot's record is written when its piece or its light's place changed, a
+ * surfel hash once while a resident piece reads it.
+ */
 export class SurfaceLookup {
-  private readonly blocks = new BlockTable(LOOKUP_WIDTH * 4);
+  private readonly words = new PageWords(LOOKUP_WIDTH * 4);
+  private readonly table = new BlockTable(this.words, FRONT_TEXELS * 4);
+  private readonly hashes = new SharedBlocks<SurfelHash>(this.table);
+  private readonly records = new RecordBlock(this.table, SLOT_WORDS, FIRST_SLOTS);
+  private readonly front = new Uint32Array(FRONT_TEXELS * 4);
+  private readonly held: (HeldSlot | undefined)[] = [];
+  /** By slot: the last packing that found its piece resident. */
+  private readonly seen: number[] = [];
+  private packing = 0;
+  /** The surfel hash being made. */
+  private readonly making = new WorkInHand<HashedSurfels, SurfelHash>();
+  /** Pieces the last packing had no time for: read once a later one wrote them. */
+  waiting = 0;
 
   /** The most bytes the device binds as one buffer (absent: not known, no bound). */
   bound(bytes: number | undefined): void {
-    this.blocks.limit = bytes === undefined ? Number.POSITIVE_INFINITY : Math.floor(bytes / 16) * 4;
+    this.table.limit = bytes === undefined ? Number.POSITIVE_INFINITY : Math.floor(bytes / 16) * 4;
   }
 
   /**
-   * The lookup's words for `scene` with what `cache` holds resident now
+   * The lookup's words for `models` with what `cache` holds resident now
    * (packed again when residency changes); `slotOf`: the slot a placed
-   * model piece's drawn copies carry, by its tile key (`ModelTile.key`; none: the piece is not read).
+   * model piece's drawn copies carry, by its tile key (`ModelTile.key`; none: the piece is not read);
+   * `more`: whether there is time to go on making surfel hashes (a piece whose hash is not made yet is not read until then).
    */
-  pack(scene: SurfaceScene, cache: SurfaceCache, slotOf: (key: string) => number | undefined = () => undefined): PackedTable {
-    const t = new Texels();
-    t.alloc(2);
-    const view = scene.resolveView();
-    const residentOf = new Map<string, Resident>();
-    cache.forEachResident((key, level, blocks, packing, charts) => residentOf.set(key, { level, blocks, packing, charts }));
-    // Block layers: no scene kind feeds them any more; the record count stays in the header so the format and its readers are unchanged.
-    t.setU(0, 0, 0);
-    t.setU(0, 1, t.alloc(0));
-    // Terrains: no scene kind feeds them any more (heightfield terrain retired); the ring count stays in the header so the
-    // format and its readers are unchanged.
-    t.setU(0, 2, 0);
-    t.setU(0, 3, t.alloc(0));
-    // Architecture: no scene kind feeds it any more (generated architecture retired); its cell table stays, empty, so
-    // the format and its readers are unchanged.
-    t.setU(1, 0, ARCH_EMPTY_CELLS);
-    t.setU(1, 1, t.alloc(ARCH_EMPTY_CELLS));
-    const { bySlot, top } = slottedModels(view.models, residentOf, slotOf);
-    this.blocks.begin(t.w.length + (top + 1) * SLOT_TEXELS * 4);
-    packModels(t, this.blocks, bySlot, top, residentOf);
-    return this.blocks.end(t.w.done());
+  pack(models: readonly ModelTile[], cache: SurfaceCache, slotOf: (key: string) => number | undefined, more: () => boolean = () => true): PackedTable {
+    this.packing += 1;
+    this.waiting = 0;
+    const { held, seen, packing, making } = this;
+    making.goOn(more);
+    for (const tile of models) {
+      if (tile.chart === null || tile.set.surfels === null) continue;
+      const resident = cache.residentOf(tile.key);
+      if (resident === null) continue;
+      const slot = slotOf(tile.key);
+      if (slot === undefined || slot <= 0) continue;
+      seen[slot] = packing;
+      const was = held[slot];
+      if (was !== undefined && was.tile === tile && was.resident === resident) continue;
+      const hash = this.hashOf(tile.set.surfels, surfelLevelOf(tile, resident), more);
+      if (hash === null) {
+        this.waiting += 1;
+        this.clear(slot);
+      } else this.put(slot, tile, resident, hash);
+    }
+    making.dropMade();
+    for (let slot = 1; slot < held.length; slot += 1) if (held[slot] !== undefined && seen[slot] !== packing) this.clear(slot);
+    // One record at least: a draw whose slot is past them reads the first, and drops it.
+    this.records.reserve(1);
+    this.records.flush();
+    this.putFront();
+    return this.words.take();
+  }
+
+  /** The hash of a set's surfels of level `k` (null: not made yet). */
+  private hashOf(s: SurfelSet, k: number, more: () => boolean): SurfelHash | null {
+    const of = hashedSurfels(s, k);
+    return (of.hash ??= this.making.take(of, () => surfelHashSteps(s, k), more));
+  }
+
+  /** A slot's record: its placement and its piece's surfels or UV1 chart. */
+  private put(slot: number, tile: ModelTile, resident: Resident, hash: SurfelHash): void {
+    const was = this.held[slot];
+    this.records.reserve(slot + 1);
+    const block = slot < this.records.capacity ? this.hashes.use(hash, hash.words.length, () => hash.words) : -1;
+    // No room within what the device binds: its pixels keep their own lights, where a larger table would have every draw that reads it refused.
+    if (block < 0) {
+      this.clear(slot);
+      return;
+    }
+    if (was !== undefined) this.hashes.drop(was.hash);
+    this.held[slot] = { tile, resident, hash };
+    const { u, f } = this.records;
+    const at = slot * SLOT_WORDS;
+    const w = tile.worldToLocal;
+    for (let i = 0; i < 12; i += 1) f[at + i] = w[i]!;
+    // A world normal's direction in the root: the root → world map's linear part, transposed (its columns as rows).
+    const m = invertAffine(w);
+    for (let c = 0; c < 3; c += 1) for (let r = 0; r < 3; r += 1) f[at + 12 + c * 4 + r] = m[r * 4 + c]!;
+    u[at + 15] = 1;
+    f[at + 24] = tile.set.surfels!.spacing * 2 ** surfelLevelOf(tile, resident);
+    u[at + 25] = block / 4;
+    u[at + 26] = hash.buckets;
+    u[at + 27] = tile.chart!.kind === 'area' ? 1 : 0;
+    putChart(u, at + 28, resident, 0);
+    for (let a = 0; a < 3; a += 1) u[at + 32 + a] = hash.origin[a]! | 0;
+    this.records.touch(slot);
+  }
+
+  /** A slot holds no piece: what draws with it keeps its own lights. */
+  private clear(slot: number): void {
+    const was = this.held[slot];
+    if (was === undefined) return;
+    this.hashes.drop(was.hash);
+    this.held[slot] = undefined;
+    this.records.u.fill(0, slot * SLOT_WORDS, (slot + 1) * SLOT_WORDS);
+    this.records.touch(slot);
+  }
+
+  /** The header, where it changed. Block layers, terrains and architecture are fed by no scene kind any more: their counts stay in it, so the format and its readers are unchanged. */
+  private putFront(): void {
+    const now = [0, FRONT_TEXELS, 0, FRONT_TEXELS, ARCH_EMPTY_CELLS, 2, this.records.capacity, Math.max(0, this.records.at) / 4];
+    if (now.every((v, i) => v === this.front[i])) return;
+    this.front.set(now);
+    this.table.write(0, this.front);
   }
 }
 
 /** The lookup's words packed once, for who keeps none ({@link SurfaceLookup}). */
-export function packSurfaceLookup(scene: SurfaceScene, cache: SurfaceCache, slotOf?: (key: string) => number | undefined): Uint32Array {
-  return new SurfaceLookup().pack(scene, cache, slotOf).words;
+export function packSurfaceLookup(scene: SurfaceScene, cache: SurfaceCache, slotOf: (key: string) => number | undefined = () => undefined): Uint32Array {
+  return new SurfaceLookup().pack(scene.resolveView().models, cache, slotOf).words;
 }
 
 /** A looked-up place: an atlas page or a ring texture layer, and continuous texel coordinates (the texel is their floor). */
@@ -397,10 +481,12 @@ function chartPlace(u: Uint32Array, at: number, uu: number, vv: number, wm: numb
 }
 
 /** The facing of a normal: its major axis × 2, + 1 when it points along −axis. */
-function facingOf(n: readonly number[]): number {
-  const a = Math.abs(n[0]!) >= Math.abs(n[1]!) && Math.abs(n[0]!) >= Math.abs(n[2]!) ? 0 : Math.abs(n[1]!) >= Math.abs(n[2]!) ? 1 : 2;
-  return a * 2 + (n[a]! < 0 ? 1 : 0);
+function facingOfXyz(x: number, y: number, z: number): number {
+  const [ax, ay, az] = [Math.abs(x), Math.abs(y), Math.abs(z)];
+  if (ax >= ay && ax >= az) return x < 0 ? 1 : 0;
+  return ay >= az ? (y < 0 ? 3 : 2) : z < 0 ? 5 : 4;
 }
+const facingOf = (n: readonly number[]): number => facingOfXyz(n[0]!, n[1]!, n[2]!);
 
 /**
  * Where a pixel of `kind` at world point `p` with normal `n` reads its light

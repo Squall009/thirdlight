@@ -1,0 +1,239 @@
+/**
+ * The live probes through changes of their scene (`surface-probes.ts`): the
+ * light a probe keeps as the probes are placed again, those that stood
+ * inside geometry, the marks of many boxes at once against a test of every
+ * probe, and a bake's saved light given a few bricks a step while the probes
+ * go on updating.
+ */
+import { describe, expect, it } from 'vitest';
+
+import { LatticeIndex, ProbeMarks, brickSide, latticeKey } from './probe-bricks';
+import { packProbeWords } from './surface-probe-pass';
+import { PROBE_SLOT_WORDS, SKY_WORDS } from './surface-probe-wgsl';
+import { LiveProbes, PROBE_FLOATS, PROBE_MIN_UPDATES, PROBE_UPDATES_AT, liveProbeTileKey, type ProbePlacement, type SavedProbeGrid } from './surface-probes';
+
+const SPACING = 1;
+const SIDE = brickSide(SPACING, 0);
+
+function random(seed: number): () => number {
+  let s = seed;
+  return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
+
+/** `nx` × `nz` of the finest bricks side by side, solid where `solid` says so. */
+function floor(key: string, nx: number, nz: number, solid: (p: readonly number[]) => boolean = () => false): ProbePlacement {
+  const marks = new ProbeMarks(SPACING);
+  for (let z = 0; z < nz; z += 1) for (let x = 0; x < nx; x += 1) marks.mark([(x + 0.5) * SIDE, 0.5 * SIDE, (z + 0.5) * SIDE], [(x + 0.5) * SIDE, 0.5 * SIDE, (z + 0.5) * SIDE], 0);
+  return { key, geometry: () => ({ marks: marks.finish(), solid: { solid } }) };
+}
+
+/** Every stale probe lit, all with the light `c`, until none is. */
+function settle(live: LiveProbes, c: number): void {
+  for (let n = 0; !live.isSettled; n += 1) {
+    if (n > 500) throw new Error('the probes never settle');
+    const probes = live.plan([0, 0, 0], n);
+    const values = new Float32Array(probes.length * PROBE_FLOATS);
+    probes.forEach((_, k) => {
+      values.fill(c, k * PROBE_FLOATS, k * PROBE_FLOATS + 12);
+      values[k * PROBE_FLOATS + PROBE_UPDATES_AT] = 1;
+    });
+    live.accept(probes, values, true, n);
+  }
+}
+
+/** The probes marked since they were settled, by a plan of them all. */
+function marked(live: LiveProbes): number[] {
+  const out = new Set<number>();
+  for (let n = 0; !live.isSettled && n < 400; n += 1) {
+    const probes = live.plan([0, 0, 0], n);
+    const values = new Float32Array(probes.length * PROBE_FLOATS);
+    probes.forEach((i, k) => {
+      out.add(i);
+      values.set(live.state.subarray(i * PROBE_FLOATS, (i + 1) * PROBE_FLOATS), k * PROBE_FLOATS);
+    });
+    live.accept(probes, values, true, n);
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+describe('the live probes as their scene changes', () => {
+  it('an index of lattice points says what a map says, near the middle and far out, and nothing of a point never put in', () => {
+    const rnd = random(3);
+    const at = (far: number): number => Math.floor((rnd() * 2 - 1) * far);
+    const key = (i: number): number => (i % 4 === 0 ? latticeKey(at(900_000), at(1000), at(900_000)) : latticeKey(at(24), at(24), at(24)));
+    const keys = [...new Set(Array.from({ length: 30_000 }, (_, i) => key(i)))];
+    // A corner of the lattice has the key 0: a point as any other.
+    keys.push(latticeKey(-(2 ** 20), -(2 ** 10), -(2 ** 20)));
+    const index = new LatticeIndex(keys.length);
+    const map = new Map<number, number>();
+    keys.forEach((k, i) => {
+      index.set(k, i);
+      map.set(k, i);
+    });
+    for (let i = 0; i < 100; i += 1) {
+      index.set(keys[i * 7]!, 5_000_000 + i);
+      map.set(keys[i * 7]!, 5_000_000 + i);
+    }
+    const asked = [...keys, ...Array.from({ length: 30_000 }, (_, i) => key(i))];
+    expect(asked.filter((k) => index.get(k) !== (map.get(k) ?? -1))).toEqual([]);
+    expect(asked.some((k) => !map.has(k))).toBe(true);
+  });
+
+  it('a probe a wall stood round is lit once the wall is gone; those that stood free keep their light', () => {
+    const live = new LiveProbes(SPACING, 1);
+    const wall = (p: readonly number[]): boolean => p[0]! < 1.5;
+    live.place(floor('walled', 4, 4, wall));
+    settle(live, 0.25);
+    const inside = Array.from({ length: live.count }, (_, i) => i).filter((i) => !live.probeLit(i));
+    expect(inside.length).toBeGreaterThan(0);
+
+    live.place(floor('open', 4, 4));
+    expect(live.isSettled).toBe(false);
+    const again = marked(live);
+    // Those in the first two columns of points, and no other.
+    const first = Array.from({ length: live.count }, (_, i) => i).filter((i) => live.positions[i * 3]! < 1.5);
+    expect(again).toEqual(first);
+    expect(first.length).toBe(inside.length);
+    for (let i = 0; i < live.count; i += 1) {
+      expect(live.probeLit(i)).toBe(true);
+      if (!first.includes(i)) expect(live.state[i * PROBE_FLOATS]).toBe(0.25);
+    }
+    // The wall built again: none of what is inside waits for light.
+    live.place(floor('walled again', 4, 4, wall));
+    expect(live.isSettled).toBe(true);
+  });
+
+  it('many boxes mark at once the probes a test of each probe finds in one of them, and none twice', () => {
+    const live = new LiveProbes(SPACING, 1);
+    live.place(floor('wide', 24, 24));
+    const rnd = random(11);
+    const wide = 24 * SIDE;
+    const box = (size: number): { min: number[]; max: number[] } => {
+      const c = [rnd() * wide, rnd() * SIDE, rnd() * wide];
+      const h = [0, 1, 2].map(() => rnd() * size);
+      return { min: c.map((v, k) => v - h[k]!), max: c.map((v, k) => v + h[k]!) };
+    };
+    const rounds = [
+      // A lamp's reach, small things among it and beside it, one round nothing.
+      [box(20), ...Array.from({ length: 30 }, () => box(2)), { min: [0.2, 0.2, 0.2], max: [0.3, 0.3, 0.3] }],
+      [{ min: [-1, -1, -1], max: [wide + 1, SIDE + 1, wide + 1] }],
+      [{ min: [wide + 5, 0, 0], max: [wide + 9, SIDE, wide] }],
+      [],
+    ];
+    for (const boxes of rounds) {
+      settle(live, 0.5);
+      live.markBoxes(boxes);
+      const want: number[] = [];
+      for (let i = 0; i < live.count; i += 1) {
+        const p = live.positions.subarray(i * 3, i * 3 + 3);
+        if (boxes.some(({ min, max }) => [0, 1, 2].every((k) => p[k]! >= min[k]! && p[k]! <= max[k]!))) want.push(i);
+      }
+      expect(live.diagnostics().stale).toBe(want.length);
+      expect(marked(live)).toEqual(want);
+    }
+    settle(live, 0.5);
+    live.markBoxes(null);
+    expect(live.diagnostics().stale).toBe(live.count);
+  });
+});
+
+describe("an update's words", () => {
+  it('name each probe with where it stands, then hold the sky, the suns\' colour that texels hold only a share of, and the rooms', () => {
+    const live = new LiveProbes(SPACING, 1);
+    live.place(floor('two', 2, 1));
+    const sky = Float32Array.from({ length: SKY_WORDS }, (_, i) => i + 0.5);
+    const slots = Uint32Array.of(7, 0, live.count - 1);
+    for (const rooms of [null, Uint32Array.of(11, 12, 13)]) {
+      const p = packProbeWords({ probes: live, slots, sky, sun: [4, 5, 6], rooms });
+      // As the shaders read them: the layout first, the rest after it.
+      const all = new Uint32Array([...p.layout.words, ...p.tail]);
+      const f = new Float32Array(all.buffer);
+      slots.forEach((i, s) => {
+        const at = p.slotsAt + s * PROBE_SLOT_WORDS;
+        expect(all[at]).toBe(i);
+        expect([...f.subarray(at + 2, at + 6)]).toEqual([...live.positions.subarray(i * 3, i * 3 + 3), live.reach[i]!]);
+      });
+      expect([...f.subarray(p.skyAt, p.skyAt + SKY_WORDS)]).toEqual([...sky]);
+      expect([...f.subarray(p.skyAt + SKY_WORDS, p.skyAt + SKY_WORDS + 3)]).toEqual([4, 5, 6]);
+      if (rooms === null) expect(p.roomsAt).toBe(0);
+      else expect([...all.subarray(p.roomsAt)]).toEqual([...rooms]);
+    }
+  });
+});
+
+describe("a bake's saved light on the live probes", () => {
+  /** What a bake saved: every grid's points with the light `c`, none at the points `skip` names. */
+  const saved = (live: LiveProbes, c: number, skip: (key: string, l: number) => boolean = () => false): ((key: string) => SavedProbeGrid | null) => {
+    const by = new Map(live.grids.map((g) => [liveProbeTileKey(g), g]));
+    return (key) => {
+      const g = by.get(key);
+      if (g === undefined) return null;
+      return {
+        min: g.min,
+        max: g.max,
+        resolution: g.resolution,
+        read: (l, light) => {
+          if (skip(key, l)) return null;
+          light.fill(c);
+          return { filled: false };
+        },
+      };
+    };
+  };
+
+  it('is taken by the probes never lit, and settles them; one updated between the steps keeps the light it was given there', () => {
+    const live = new LiveProbes(SPACING, 1);
+    live.place(floor('wide', 24, 24));
+    const layout = live.layout;
+    const own = [live.count - 1, live.count - 40];
+    const steps = live.seedSteps(saved(live, 0.75));
+    let n = 0;
+    for (; steps.next().done !== true; n += 1) {
+      if (n !== 1) continue;
+      const values = new Float32Array(own.length * PROBE_FLOATS).fill(0.1);
+      own.forEach((_, k) => (values[k * PROBE_FLOATS + PROBE_UPDATES_AT] = 1));
+      live.accept(Uint32Array.from(own), values, false, 0);
+    }
+    expect(n).toBeGreaterThan(10);
+    expect(live.takeSeeded()).toBe(live.count - own.length);
+    expect(live.takeSeeded()).toBe(0);
+    // Its records are to go to the graphics card again.
+    expect(live.layout).toBe(layout + 1);
+    for (let i = 0; i < live.count; i += 1) {
+      const mine = own.includes(i);
+      expect(live.state[i * PROBE_FLOATS]).toBeCloseTo(mine ? 0.1 : 0.75, 6);
+      expect(live.state[i * PROBE_FLOATS + PROBE_UPDATES_AT]).toBe(mine ? 1 : PROBE_MIN_UPDATES);
+    }
+    expect(marked(live)).toEqual([...own].sort((a, b) => a - b));
+
+    // Given again: every probe has light of its own now.
+    expect(live.seed(saved(live, 0.9))).toBe(0);
+    expect(live.layout).toBe(layout + 1);
+  });
+
+  it('a probe no saved grid has light for waits for the live light; one a neighbouring grid saved takes it from there', () => {
+    const live = new LiveProbes(SPACING, 1);
+    live.place(floor('two', 2, 1));
+    const without = live.grids.find((g) => g.level === 0)!;
+    const pointsOf = (g: (typeof live.grids)[number]): number[] => [...live.lattice.subarray(g.at, g.at + 4 ** 3)];
+    const elsewhere = new Set(live.grids.filter((g) => g !== without).flatMap(pointsOf));
+    const alone = [...new Set(pointsOf(without))].filter((i) => !elsewhere.has(i)).sort((x, y) => x - y);
+    expect(alone.length).toBeGreaterThan(0);
+    expect(alone.length).toBeLessThan(4 ** 3);
+    expect(live.seed(saved(live, 0.5, (key) => key === liveProbeTileKey(without)))).toBe(live.count - alone.length);
+    expect(marked(live)).toEqual(alone);
+  });
+
+  it('a placement put in meanwhile ends it: nothing is written among the new probes', () => {
+    const live = new LiveProbes(SPACING, 1);
+    live.place(floor('wide', 24, 24));
+    const steps = live.seedSteps(saved(live, 0.75));
+    for (let i = 0; i < 4; i += 1) steps.next();
+    live.place(floor('narrow', 24, 8));
+    const { layout } = live;
+    const before = live.state.slice();
+    expect(steps.next().done).toBe(true);
+    expect(live.state).toEqual(before);
+    expect(live.layout).toBe(layout);
+  });
+});

@@ -8,7 +8,8 @@
  *   was and where it is;
  * - the sun (time of day, a preset): everything, but only once it has moved
  *   `SUN_STEP_RADIANS` or its colour changed `LIGHT_CHANGE_SHARE`, so a
- *   running day steps the sun instead of re-lighting every frame;
+ *   running day steps the sun instead of re-lighting every frame; another
+ *   colour alone changes what is bounced and no texel (`sunHeld`);
  * - static geometry changed (a static object moved, live or scripted): the
  *   box itself and as far round it as bounced light reaches, the reach of every light that touches
  *   it (its shadows there changed), and its shadow's sweep away from the sun;
@@ -20,7 +21,8 @@
  */
 import { DEFAULT_PROBE_SPACING, LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
-import { boxDistance, type SurfaceRelight } from './surface-relight';
+import { latticeKey } from './probe-bricks';
+import { boxDistance, litRegion, type StaleRegion, type SurfaceRelight } from './surface-relight';
 import { bounceRayMetres } from './tracer-scene';
 
 /** How far (radians) the sun turns before its light is computed again. */
@@ -85,6 +87,42 @@ export function savedLights(lights: readonly CacheLight[], part: 'direct' | 'bou
   return lights.filter((l) => l.mode === 'baked' || (part === 'bounce' && l.mode === 'mixed'));
 }
 
+const NO_LIGHT: readonly number[] = [0, 0, 0];
+
+/**
+ * What a texel's own light holds of a sun (its colour, for each ray that
+ * reaches it). Materials draw most suns per pixel, a shadow map being sharper
+ * than a texel: of such a sun a texel holds in its alpha how much of it
+ * reaches it, and nothing in its light. Its colour is then the one of the
+ * moment wherever it counts (`sunLight`): a sun that dims or goes out shows
+ * in the same frame everywhere, not texel by texel as each is lit again. A
+ * sun materials do not draw is held whole, and so is one whose direct light
+ * a bake saves: the saved texels hold it like that.
+ */
+export function sunHeld(l: CacheLight, drawn: ReadonlySet<string> | undefined): readonly number[] {
+  return sunApart(l, drawn) ? NO_LIGHT : l.color;
+}
+
+/** Whether a texel holds only its share of this sun, not its light (`sunHeld`). */
+export function sunApart(l: CacheLight, drawn: ReadonlySet<string> | undefined): boolean {
+  return l.mode !== 'baked' && (drawn === undefined || drawn.has(l.id));
+}
+
+/**
+ * The summed colour of the suns materials draw per pixel, as a texel's alpha
+ * tells its share of it: `held`, what is in the texels' light (materials
+ * take their share of it back out), and `apart`, the rest (whatever gathers
+ * light from the texels adds its share of it).
+ */
+export function sunLight(suns: readonly CacheLight[], drawn?: ReadonlySet<string>): { held: number[]; apart: number[] } {
+  const out = { held: [0, 0, 0], apart: [0, 0, 0] };
+  for (const l of suns) {
+    if (drawn?.has(l.id) === false) continue;
+    const to = sunApart(l, drawn) ? out.apart : out.held;
+    for (let k = 0; k < 3; k += 1) to[k]! += l.color[k] ?? 0;
+  }
+  return out;
+}
 
 /** The sphere (m) a point or spot light's shadow rays aim over: three's lights have no size, a little softness reads as real. */
 export const POINT_LIGHT_RADIUS = 0.05;
@@ -141,56 +179,67 @@ function lightChanged(was: CacheLight, now: CacheLight): boolean {
   return (now.kind === 'spot' || now.kind === 'area') && angle(was.direction, now.direction) >= SUN_STEP_RADIANS;
 }
 
+/** What a point, spot or area light lights. */
+const regionOf = (l: CacheLight): StaleRegion => litRegion(l.position, lightReach(l));
+/** What these lights light (null: everything; one of them is a sun). */
+const regionsOf = (lights: readonly CacheLight[]): readonly StaleRegion[] | null => (lights.some((l) => l.kind === 'directional') ? null : lights.map(regionOf));
+
+/** A light as last lit, and whether texels hold only their share of it (`sunApart`). */
+interface LitLight extends CacheLight {
+  readonly apart: boolean;
+}
+
 export class SurfaceChanges {
   /** The lights as last lit (a directional keeps the state its light was last computed for). */
-  private lit = new Map<string, CacheLight>();
+  private lit = new Map<string, LitLight>();
 
   constructor(private readonly relight: SurfaceRelight, private readonly probeSpacing = DEFAULT_PROBE_SPACING) {}
 
-  /** The lights now (every frame; cheap when nothing changed). */
-  setLights(lights: readonly CacheLight[]): void {
+  /** The lights now, and the ids of the suns materials draw per pixel (absent: every sun). Every frame; cheap when nothing changed. */
+  setLights(lights: readonly CacheLight[], drawnSuns?: ReadonlySet<string>): void {
     const seen = new Set<string>();
-    let all = false;
+    const marks: CacheLight[] = [];
+    let suns = 0;
+    for (const l of lights) if (l.on && l.kind === 'directional') suns += 1;
+    let bounced = false;
     for (const l of lights) {
       seen.add(l.id);
       const was = this.lit.get(l.id);
-      if (was === undefined) {
-        if (!l.on) {
-          this.lit.set(l.id, l);
-          continue;
-        }
-        if (l.kind === 'directional') all = true;
-        else this.markLight(l);
-        this.lit.set(l.id, l);
+      const apart = l.kind === 'directional' && sunApart(l, drawnSuns);
+      if (was !== undefined && was.apart === apart && !lightChanged(was, l)) continue;
+      // The only sun in another colour: its share of every texel is as it was (of several, it goes by their colours), and so is where the texels saw it.
+      if (apart && suns === 1 && was?.apart === true && was.on && l.on && !lightChanged({ ...was, color: l.color }, l)) {
+        this.lit.set(l.id, { ...l, direction: was.direction, apart });
+        bounced = true;
         continue;
       }
-      if (!lightChanged(was, l)) continue;
-      if (l.kind === 'directional' || was.kind === 'directional') all = true;
-      else {
-        if (was.on) this.markLight(was);
-        if (l.on) this.markLight(l);
-      }
-      this.lit.set(l.id, l);
+      this.lit.set(l.id, { ...l, apart });
+      // What it lit before and what it lights now (a sun: everything).
+      if (was?.on === true) marks.push(was);
+      if (l.on) marks.push(l);
     }
     for (const [id, was] of [...this.lit]) {
       if (seen.has(id)) continue;
       this.lit.delete(id);
-      if (!was.on) continue;
-      if (was.kind === 'directional') all = true;
-      else this.markLight(was);
+      if (was.on) marks.push(was);
     }
-    if (all) this.relight.markAll();
+    // Together: lamps flickering in a street are one look at its surfaces.
+    const regions = regionsOf(marks);
+    if (regions === null) this.relight.markAll();
+    else {
+      if (bounced) this.relight.bounceChanged();
+      this.relight.mark(regions);
+    }
   }
 
   /**
-   * Units a bake's saved light was just put in (`only`), stale where their
-   * saved light is not what the lights give now: the lights whose direct
-   * light a bake does not save (`mixed`, `realtime`), and `baked` lights
-   * added, changed or gone since the bake (`bake`: its lights as they were;
-   * null: not known, every baked light counts as changed).
+   * What a bake's saved light lacks on the surfaces holding it: where the
+   * lights reach whose direct light a bake does not save (`mixed`,
+   * `realtime`), and `baked` lights added, changed or gone since the bake
+   * (`bake`: its lights as they were; null: not known, every baked light
+   * counts as changed). Null: everywhere.
    */
-  markSinceBake(bake: readonly CacheLight[] | null, only: ReadonlySet<string>): void {
-    if (only.size === 0) return;
+  sinceBake(bake: readonly CacheLight[] | null): readonly StaleRegion[] | null {
     const was = new Map((bake ?? []).filter((l) => l.mode === 'baked' && l.on).map((l) => [l.id, l]));
     const marks: CacheLight[] = [];
     for (const l of this.lit.values()) {
@@ -202,13 +251,7 @@ export class SurfaceChanges {
     }
     // Saved but no longer lit as baked: where they lit.
     for (const b of was.values()) if (!this.lit.get(b.id)?.on || this.lit.get(b.id)?.mode !== 'baked') marks.push(b);
-    for (const l of marks) {
-      if (l.kind === 'directional') {
-        this.relight.markUnits(only);
-        return;
-      }
-      this.relight.markSphere(l.position, lightReach(l), (u) => only.has(u.key), true);
-    }
+    return regionsOf(marks);
   }
 
   /**
@@ -216,7 +259,7 @@ export class SurfaceChanges {
    * of them): the lights a bake's bounce leaves out (`realtime`), and
    * `baked` or `mixed` lights added, changed or gone since the bake.
    */
-  probeMarksSinceBake(bake: readonly CacheLight[] | null): ({ min: number[]; max: number[] } | null)[] {
+  probesSinceBake(bake: readonly CacheLight[] | null): readonly StaleRegion[] | null {
     const was = new Map((bake ?? []).filter((l) => l.on && (l.mode === 'baked' || l.mode === 'mixed')).map((l) => [l.id, l]));
     const marks: CacheLight[] = [];
     for (const l of this.lit.values()) {
@@ -227,15 +270,7 @@ export class SurfaceChanges {
       if (l.on && (!saved || bake === null || b === undefined || lightChanged(b, l))) marks.push(l);
     }
     marks.push(...was.values());
-    return marks.map((l) => {
-      if (l.kind === 'directional') return null;
-      const r = lightReach(l);
-      return { min: l.position.map((v) => v - r), max: l.position.map((v) => v + r) };
-    });
-  }
-
-  private markLight(l: CacheLight): void {
-    this.relight.markSphere(l.position, lightReach(l), undefined);
+    return regionsOf(marks);
   }
 
   /** Static geometry in this box changed (`geometriesChanged` of one). */
@@ -243,37 +278,48 @@ export class SurfaceChanges {
     this.geometriesChanged([{ min, max }], floorY);
   }
 
-  /**
-   * Static geometry in these boxes changed: each box and bounced light's
-   * reach round it, every light touching one (all it reaches, once), and its
-   * shadow's sweep away from each sun down to `floorY`. Each mark walks every
-   * unit and probe, and a map coming in changes thousands of boxes in one
-   * frame: many boxes are first joined into a few that hold them.
-   */
+  /** Static geometry in these boxes changed: what its light reaches is stale. */
   geometriesChanged(changes: readonly ChangedBox[], floorY?: number): void {
+    this.relight.mark(this.reachedFrom(changes, floorY));
+  }
+
+  /**
+   * What static geometry changed in these boxes changes the light of: each
+   * box and bounced light's reach round it, every light touching one (all it
+   * reaches, once), and its shadow's sweep away from each sun down to
+   * `floorY`. A map coming in changes thousands of boxes in one frame: many
+   * are first joined into a few that hold them.
+   */
+  reachedFrom(changes: readonly ChangedBox[], floorY?: number): StaleRegion[] {
+    if (changes.length === 0) return [];
     const boxes = joinBoxes(changes, MARKED_BOXES);
     const r = bounceRayMetres(this.probeSpacing);
-    for (const { min, max } of boxes) this.relight.markBox(min.map((v) => v - r), max.map((v) => v + r));
+    const out: StaleRegion[] = boxes.map(({ min, max }) => ({ min: min.map((v) => v - r), max: max.map((v) => v + r) }));
+    let floor: number | null = null;
     for (const l of this.lit.values()) {
       if (!l.on) continue;
       if (l.kind === 'directional') {
-        for (const { min, max } of boxes) this.markSweep(l, min, max, floorY);
+        floor ??= floorY ?? this.relight.bounds()?.min[1] ?? Infinity;
+        for (const b of boxes) out.push(sweptFrom(l, b, floor));
         continue;
       }
-      // A light whose reach touches a box: all it reaches (its shadows there changed).
+      // A light whose reach touches a box: all it reaches (its shadows there changed). Most are ruled out by the few boxes.
       const reach = lightReach(l);
-      if (changes.some((c) => boxDistance(c.min, c.max, l.position) <= reach)) this.markLight(l);
+      const touches = (c: ChangedBox): boolean => boxDistance(c.min, c.max, l.position) <= reach;
+      if (boxes.some(touches) && (boxes === changes || changes.some(touches))) out.push(regionOf(l));
     }
+    return out;
   }
+}
 
-  private markSweep(sun: CacheLight, min: readonly number[], max: readonly number[], floorY?: number): void {
-    const floor = Math.min(floorY ?? this.relight.bounds()?.min[1] ?? min[1]!, min[1]!);
-    const sine = Math.max(SWEEP_MIN_SINE, sun.direction[1] ?? 0);
-    const len = (max[1]! - floor) / sine;
-    const lo = [0, 1, 2].map((k) => Math.min(min[k]!, min[k]! - sun.direction[k]! * len));
-    const hi = [0, 1, 2].map((k) => Math.max(max[k]!, max[k]! - sun.direction[k]! * len));
-    this.relight.markBox(lo, hi);
-  }
+/** A box and the shadow it casts away from a sun, down to `floorY`. */
+function sweptFrom(sun: CacheLight, { min, max }: ChangedBox, floorY: number): StaleRegion {
+  const sine = Math.max(SWEEP_MIN_SINE, sun.direction[1] ?? 0);
+  const len = (max[1]! - Math.min(floorY, min[1]!)) / sine;
+  return {
+    min: [0, 1, 2].map((k) => Math.min(min[k]!, min[k]! - sun.direction[k]! * len)),
+    max: [0, 1, 2].map((k) => Math.max(max[k]!, max[k]! - sun.direction[k]! * len)),
+  };
 }
 
 /** A box static geometry changed in. */
@@ -283,7 +329,7 @@ export interface ChangedBox {
 }
 
 /** The most boxes one frame's geometry changes are marked as. */
-const MARKED_BOXES = 32;
+export const MARKED_BOXES = 32;
 /** The side of the first cells boxes are joined in (metres). */
 const JOIN_CELL_M = 16;
 
@@ -291,9 +337,10 @@ const JOIN_CELL_M = 16;
 export function joinBoxes(boxes: readonly ChangedBox[], most: number): readonly ChangedBox[] {
   let joined = boxes;
   for (let cell = JOIN_CELL_M; joined.length > most; cell *= 2) {
-    const cells = new Map<string, { min: number[]; max: number[] }>();
+    const cells = new Map<number, { min: number[]; max: number[] }>();
+    const at = ({ min, max }: ChangedBox, k: number): number => Math.round((min[k]! + max[k]!) / 2 / cell);
     for (const b of joined) {
-      const key = [0, 1, 2].map((k) => Math.round((b.min[k]! + b.max[k]!) / 2 / cell)).join();
+      const key = latticeKey(at(b, 0), at(b, 1), at(b, 2));
       const had = cells.get(key);
       if (had === undefined) cells.set(key, { min: [...b.min], max: [...b.max] });
       else
@@ -308,22 +355,25 @@ export function joinBoxes(boxes: readonly ChangedBox[], most: number): readonly 
 }
 
 /** Where surfaces' colours changed: a box round every change, or anywhere (`true`). */
-export type ColourChanges = { readonly min: readonly number[]; readonly max: readonly number[] } | true;
+type ColourChanges = { readonly min: readonly number[]; readonly max: readonly number[] } | true;
 
 /**
  * Where surfaces' colours changed since the probes last bounced them. The
  * probes there were marked at once (the change's light), but they read the
  * colours the materials wrote, which stay the old ones (a surface made again
- * has new places in the cache, holding what was drawn there before) until a
- * frame writes them again; once one has (`take`, then `mark` the frame
- * after), they are marked again. The scene coming in is such a change: its
- * first probes bounced a stand-in colour.
+ * has new places in the cache, holding what was drawn there before) until
+ * each draw has written them again on its turn: a whole round after, they
+ * are marked again. The scene coming in is such a change: its first probes
+ * bounced a stand-in colour.
  */
 export class SurfaceColourChanges {
   /** One box round every change (`true`: anywhere; null: nowhere). */
   private changes: ColourChanges | null = true;
+  /** The changes the draws are writing the colours of, and for how many frames (null: none). */
+  private writing: ColourChanges | null = null;
+  private frames = 0;
 
-  /** `ready`: every changed surface is made and listed (its place in the cache is where a frame's colours go). */
+  /** `ready`: every changed surface is made and listed (its place in the cache is where a draw's colours go). */
   constructor(private readonly probes: { markBox(min: readonly number[] | null, max: readonly number[] | null): void }, private readonly ready: () => boolean, private readonly probeSpacing = DEFAULT_PROBE_SPACING) {}
 
   /** Static geometry in this box changed: its colours, as far as the probes round it bounce light from it. */
@@ -341,21 +391,32 @@ export class SurfaceColourChanges {
     this.changes = true;
   }
 
-  /** Colours changed and the changed surfaces are made: a frame may write them now. */
-  get waiting(): boolean {
-    return this.changes !== null && this.ready();
+  /** Some probes are yet to bounce the colours as they are now. */
+  get pending(): boolean {
+    return this.changes !== null || this.writing !== null;
   }
 
-  /** The changes so far, taken (the caller has a frame write the colours, then marks them). */
-  take(): ColourChanges | null {
-    const c = this.changes;
+  /**
+   * A frame is about to be drawn, in which one in `round` of the draws write
+   * their colours. Those that changed are marked once every draw had its turn
+   * since; `missed`, asked then, says how many had no program to write with
+   * yet since this last answered true (a round begins): another round.
+   * `lookup`: the draws find the changed surfaces' places.
+   */
+  frame(round: number, missed: number, lookup: boolean): boolean {
+    this.frames += 1;
+    if (this.writing !== null) {
+      if (this.frames < round) return false;
+      this.frames = 0;
+      if (missed > 0) return true;
+      if (this.writing === true) this.probes.markBox(null, null);
+      else this.probes.markBox(this.writing.min, this.writing.max);
+      this.writing = null;
+    }
+    if (this.changes === null || !lookup || !this.ready()) return false;
+    this.writing = this.changes;
     this.changes = null;
-    return c;
-  }
-
-  /** The probes where colours changed bounce them again. */
-  mark(changes: ColourChanges): void {
-    if (changes === true) this.probes.markBox(null, null);
-    else this.probes.markBox(changes.min, changes.max);
+    this.frames = 0;
+    return true;
   }
 }

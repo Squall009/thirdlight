@@ -20,7 +20,7 @@ surface cache, the probes and the lights every scene shares.
 | Light | Where it is computed | Notes |
 |---|---|---|
 | Direct diffuse light of point, spot and area lights and static glowing boxes, with soft traced shadows | Surface cache texels | Every light in the scene counts |
-| The sun's diffuse light on static surfaces | Per pixel, with its shadow map (the cached static map with moving casters on top) | Sharper than a cache texel; the cache keeps the sun's share for the probes and reflections |
+| The sun's diffuse light on static surfaces | Per pixel, with its shadow map (the cached static map with moving casters on top) | Sharper than a cache texel; the cache keeps how much of the sun reaches a texel, for the probes and reflections |
 | Bounced light | Probes, updated by rays that read the cache where they hit | Static surfaces, moving objects, foliage and ground cover all read the probes |
 | Contact shadows | Per pixel, screen space | The sun's fine detail its map misses |
 | Highlights (specular) | Per pixel, through the light clusters | Point and spot lights as three draws them; area lights with three's rectangle-light maths; each scaled by the cache's shadowing |
@@ -68,7 +68,10 @@ one and lights live from there: only what the bake lacks is lit again.
 **Updates follow changes.** A light switched, dimmed, recoloured (2 % or
 more) or moved (1 cm or more), the sun or time of day turning half a degree,
 a static object moved, added or removed: each marks the cache units and probes it touches
-stale. The level's GPU time a frame re-lights stale work nearest the camera
+stale. A sun that only changes its colour or intensity shows on every surface
+in the next frame, and only the probes are lit again (a `baked` sun is held
+in the cache whole, as other lights are). An object that has just joined can
+be drawn up to a second before the light round it counts it. The level's GPU time a frame re-lights stale work nearest the camera
 first (work that waits long moves up). Measured on the Iris Xe at the
 medium tier (before the old level systems were retired): a lamp switched in
 a closed room re-lit the room's texels in about 270 ms and its probes with

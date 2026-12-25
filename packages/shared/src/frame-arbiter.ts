@@ -6,7 +6,7 @@
  * placing probes, preparing a loaded scene, making stored scatter's sets,
  * reading far fine nodes' blocks, putting voxel ground cover's point sets
  * where their rows are drawn from, drawing a model's impostor atlas, filling fog's density window from the gas
- * parts, writing the voxel material pool's levels, making draws again under lights that changed, making a joining scene's objects, making the light of a sky, making the passes of a picture stack) asks the arbiter how many
+ * parts, writing the voxel material pool's levels, making draws again under lights that changed, making a joining scene's objects, making the light of a sky, making the passes of a picture stack, saying where the texels to light are) asks the arbiter how many
  * milliseconds it may spend in this frame or update, instead of keeping a
  * constant of its own; the profiler's budget table shows them beside the
  * categories they are spent in.
@@ -37,7 +37,7 @@
 import type { SpanCategory } from './profiler';
 
 /** The time slices the arbiter hands out. */
-export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow', 'farRecolour', 'netSpawn', 'voxelMaterialUpload', 'instanceAttach', 'drawTurn', 'sceneRealize', 'skyLight', 'postStack'] as const;
+export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow', 'farRecolour', 'netSpawn', 'voxelMaterialUpload', 'instanceAttach', 'drawTurn', 'sceneRealize', 'skyLight', 'postStack', 'surfaceTexels'] as const;
 export type FrameSliceId = (typeof FRAME_SLICE_IDS)[number];
 
 /** Frame headroom (ms) kept for draw and present when slicing incremental page work. */
@@ -114,6 +114,9 @@ export interface FrameSlice {
  * frame has room for a few, and what they cost the GPU bounds them as well). What
  * a picture stack's own passes draw with is made before it draws, 12 % of the
  * interval at a time (twenty programs and more, a few ms of the page each).
+ * Where the texels are whose light the GPU works out in a frame, a tenth of the
+ * interval: some 30,000 a millisecond, where a fast GPU has time for hundreds of
+ * thousands.
  */
 export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = Object.freeze({
   voxelBatch: Object.freeze({ category: 'voxelApply', thread: 'page', share: 0.25 }),
@@ -140,6 +143,7 @@ export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = 
   sceneRealize: Object.freeze({ category: 'props', thread: 'page', share: 0.12 }),
   skyLight: Object.freeze({ category: 'lighting', thread: 'page', ms: 1 }),
   postStack: Object.freeze({ category: 'render', thread: 'page', share: 0.12 }),
+  surfaceTexels: Object.freeze({ category: 'lighting', thread: 'page', share: 0.1 }),
 } satisfies Record<FrameSliceId, FrameSlice>);
 
 /** A slice as a reader of the arbiter gets it: its milliseconds at the interval it was asked at. */
@@ -369,6 +373,50 @@ export class FrameArbiter {
 
 /** This thread's arbiter. */
 export const frameArbiter = new FrameArbiter();
+
+/**
+ * A system's time in a frame where its work has several parts, done one after the other: they spend one grant, asked
+ * for with the first that has something to do, and what they took together is reported once.
+ */
+export class FrameSpending {
+  /** What is left of the frame's grant (null: not asked for yet). */
+  private left: number | null = null;
+  private spent = 0;
+  private unhurried = false;
+
+  constructor(private readonly id: FrameSliceId, private readonly arbiter: FrameArbiter = frameArbiter) {}
+
+  /** A frame begins. `unhurried`: its work is done whole, however long it takes (no frame is shown meanwhile). */
+  open(unhurried = false): void {
+    this.close();
+    this.spent = 0;
+    this.unhurried = unhurried;
+  }
+
+  /** One part of the work: it asks `more` before each step but those it must do whether or not there is time left. */
+  spend<T>(work: (more: () => boolean) => T): T {
+    const from = performance.now();
+    this.left ??= this.unhurried ? Infinity : this.arbiter.grant(this.id, this.arbiter.intervalMs ?? USUAL_INTERVAL_MS);
+    const until = from + this.left;
+    const made = work(() => performance.now() < until);
+    const ms = performance.now() - from;
+    this.left -= ms;
+    this.spent += ms;
+    return made;
+  }
+
+  /** What the frame's parts took so far (ms; once they are done: the last frame's). */
+  get ms(): number {
+    return this.spent;
+  }
+
+  /** The frame's parts are done. */
+  close(): void {
+    if (this.left === null) return;
+    this.left = null;
+    this.arbiter.took(this.id, this.spent);
+  }
+}
 
 /** The milliseconds of slice `id` on this thread, whatever else its frame holds (`intervalMs`: the interval a share slice is taken from). */
 export function frameSliceMs(id: FrameSliceId, intervalMs?: number): number {

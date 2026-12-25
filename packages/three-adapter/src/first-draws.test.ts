@@ -8,8 +8,9 @@ import { WebGPURenderer } from 'three/webgpu';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { awaitedWarmDraw } from './decal-programs';
-import { attachFirstDraws, drawnAnew, FIRST_DRAW_WAIT_MS, FirstDraws, registerFirstDraws, STAND_INS_KEY } from './first-draws';
-import { drawWithAsyncPipelines } from './node-builds';
+import { attachFirstDraws, drawnAnew, drawnBefore, FIRST_DRAW_WAIT_MS, FirstDraws, registerFirstDraws, STAND_INS_KEY } from './first-draws';
+import { localLightVariant } from './local-lights';
+import { collectingDraws, drawWithAsyncPipelines } from './node-builds';
 
 interface Inner {
   _objects: { get(...a: unknown[]): object };
@@ -56,7 +57,9 @@ async function stage() {
     scene.add(m);
     return m;
   };
-  return { scene, draw, drawAs, mesh };
+  /** What a precompile that finds `m` wearing `material` takes, and the programs it builds. */
+  const precompile = (m: THREE.Mesh, material = m.material as THREE.Material): { drawn: THREE.Object3D[]; builds: number } => collectingDraws(r, () => drawAs(m, material, false));
+  return { scene, draw, drawAs, precompile, mesh };
 }
 
 describe('what a live frame draws for the first time', () => {
@@ -225,5 +228,80 @@ describe('what a live frame draws for the first time', () => {
     expect(s.draw(m)).toEqual({ drawn: [m], builds: 1 });
     const captured = s.mesh(new THREE.MeshNormalMaterial());
     expect(s.draw(captured, false).drawn).toEqual([captured]);
+  });
+
+  describe('wearing another variant of its material for a frame (the one that writes its colours for the light)', () => {
+    const lit = (): THREE.Material => new THREE.MeshLambertMaterial();
+    let heard: THREE.Material[];
+    beforeEach(() => {
+      heard = [];
+      attachFirstDraws(s.scene, new FirstDraws((object, done) => void asked.push({ object, done }), () => now, null, (m) => void heard.push(m)));
+    });
+    /** Drawn once in a live frame, its program built before. */
+    const shown = (m: THREE.Mesh, material = m.material as THREE.Material): void => {
+      s.drawAs(m, material, false);
+      expect(s.drawAs(m, material, true).drawn).toEqual([m]);
+    };
+
+    it('keeps the one it had until the other is built, by a precompile that finds it wearing its own again', () => {
+      const m = s.mesh(lit());
+      const own = m.material as THREE.Material;
+      const other = localLightVariant(own, 'none');
+      shown(m);
+      expect(s.drawAs(m, other, true)).toEqual({ drawn: [m], builds: 0 });
+      expect([asked.length, heard]).toEqual([1, [other]]);
+      // It wears the other for one frame only: asked for then, the program is built of it all the same.
+      expect(s.drawAs(m, own, true)).toEqual({ drawn: [m], builds: 0 });
+      expect(s.precompile(m)).toEqual({ drawn: [m, m], builds: 1 });
+      asked[0]!.done(true);
+      expect(s.drawAs(m, other, true)).toEqual({ drawn: [m], builds: 0 });
+      expect([asked.length, heard.length]).toEqual([1, 1]);
+      // Nothing waits any more: a precompile takes it as it is.
+      expect(s.precompile(m)).toEqual({ drawn: [m], builds: 0 });
+    });
+
+    it('of an object with several materials: each group keeps its own, and only its own variants are built with it', () => {
+      const [a, b] = [lit(), new THREE.MeshPhongMaterial()];
+      const m = s.mesh();
+      m.material = [a, b];
+      shown(m, a);
+      const [otherA, otherB] = [localLightVariant(a, 'none'), localLightVariant(b, 'none')];
+      expect(s.drawAs(m, otherA, true)).toEqual({ drawn: [m], builds: 0 });
+      // Its second group was never on the screen: what the first one shows is no picture of it.
+      expect(s.drawAs(m, otherB, true)).toEqual({ drawn: [], builds: 0 });
+      expect(heard).toEqual([otherA]);
+      expect(s.precompile(m, a)).toEqual({ drawn: [m, m], builds: 1 });
+      expect(s.precompile(m, b)).toEqual({ drawn: [m, m], builds: 2 });
+      for (const x of asked) x.done(true);
+      for (const v of [otherA, otherB, b]) expect(s.drawAs(m, v, true)).toEqual({ drawn: [m], builds: 0 });
+    });
+
+    it('stands in for another draw with whichever variant of its material is there, and with no other material', () => {
+      const member = s.mesh(lit());
+      const own = member.material as THREE.Material;
+      const other = localLightVariant(own, 'none');
+      shown(member, other);
+      const batch = s.mesh(new THREE.MeshPhongMaterial());
+      batch.userData[STAND_INS_KEY] = () => [member];
+      // Its own variant of now has no program: the one it was last drawn with has.
+      expect(s.draw(batch)).toEqual({ drawn: [member], builds: 0 });
+      member.material = new THREE.MeshNormalMaterial();
+      expect(s.draw(batch)).toEqual({ drawn: [], builds: 0 });
+    });
+
+    it('is told apart from what no frame drew yet', () => {
+      const m = s.mesh(lit());
+      expect(drawnBefore(s.scene, m)).toBe(false);
+      s.draw(m);
+      s.draw(m, false);
+      expect(drawnBefore(s.scene, m)).toBe(false);
+      asked[0]!.done(true);
+      s.draw(m);
+      expect(drawnBefore(s.scene, m)).toBe(true);
+      drawnAnew(m);
+      expect(drawnBefore(s.scene, m)).toBe(false);
+      // Where nothing waits for its program, nothing is left out either.
+      expect(drawnBefore(new THREE.Scene(), m)).toBe(true);
+    });
   });
 });

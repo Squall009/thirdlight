@@ -214,12 +214,20 @@ function shelves(rects: readonly { w: number; h: number }[], order: readonly num
   return rest;
 }
 
+/** One chart: the smallest block that holds it (a map's thousands of props have one each, and all of them come in one frame). */
+function packOne({ w, h }: { readonly w: number; readonly h: number }, level: number): TilePacking {
+  const side = Math.max(SURFACE_BLOCK_MIN, nextPow2(Math.max(w, h)));
+  if (side > SURFACE_PAGE_TEXELS) throw new Error('surface cache: a chart is larger than a page');
+  return { level, blocks: [side], places: [{ block: 0, x: 0, y: 0, w, h }], bytes: side * side * SURFACE_TEXEL_BYTES };
+}
+
 /**
  * A tile's charts at `level` packed into blocks: the smallest square that
  * holds them all, else whole pages and a last block as small as the rest
  * allows.
  */
 export function packTile(charts: readonly SurfaceChart[], level: number): TilePacking {
+  if (charts.length === 1) return packOne(chartTexels(charts[0]!, level), level);
   const rects = charts.map((c) => chartTexels(c, level));
   // Tallest first, so each shelf wastes little.
   let todo = rects.map((_, i) => i).sort((a, b) => rects[b]!.h - rects[a]!.h || rects[b]!.w - rects[a]!.w || a - b);

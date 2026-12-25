@@ -68,6 +68,7 @@ import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
 import { rebuildPrograms } from './quality-programs';
 import { kindBatchWarm, warmSetShadowsFromUrl, warmShownModels } from './program-warmer';
+import { colourWriteMissed } from './surface-cache-read';
 import { NextPicture } from './next-picture';
 import { listenBuildReleased, pinBuilds } from './node-builds';
 import { INSTANCE_SET_KEY } from './instancing';
@@ -247,7 +248,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   };
   attachDecalPrograms(scene, new DecalPrograms(buildAwaited('decals')));
   // What is drawn for the first time waits for its program, out of the picture (or its members drawn for it).
-  attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw'), undefined, turns));
+  attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw'), undefined, turns, colourWriteMissed));
   effects.registerGpuHide(level.interactors);
   const sprites = opts.sprites === undefined ? null : new AdapterSprites({ option: opts.sprites, resources, nodeFor: (id) => graph.nodeFor(id), regroup: (o) => batcher?.touch(o), whole: (t) => opts.textureStreamer?.pin(t), changed: () => opts.onChange?.(), now: () => performance.now() });
   const entities = new AdapterEntities(entityDocs, {

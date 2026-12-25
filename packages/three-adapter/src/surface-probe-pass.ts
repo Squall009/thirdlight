@@ -17,7 +17,7 @@ import { GPU_BUFFER_USAGE as USAGE, grownGpuBuffer, type GpuBuffer, type GpuText
 import { RAY_FLOATS } from './tracer-scene';
 import { GpuResolve } from './surface-resolve-gpu';
 import { BOUNCE_ALBEDO, PROBE_BLEND_MIN, PROBE_FLOATS, PROBE_HIT_LIFT, PROBE_RAYS, NO_BRICK_WORD, type LiveProbes, type ProbeLayoutWords } from './surface-probes';
-import { PROBE_COMMIT_WGSL, PROBE_GATHER_WGSL, PROBE_RAYS_WGSL, PROBE_SLOT_WORDS, PROBE_VEC4S, PROBE_WORKGROUP } from './surface-probe-wgsl';
+import { PROBE_COMMIT_WGSL, PROBE_GATHER_WGSL, PROBE_RAYS_WGSL, PROBE_SLOT_WORDS, PROBE_VEC4S, PROBE_WORKGROUP, SKY_WORDS, SUN_COLOUR_WORDS } from './surface-probe-wgsl';
 
 
 interface QueryDevice extends TracerDevice {
@@ -34,6 +34,8 @@ export interface ProbePassInput {
   readonly slots: Uint32Array;
   /** The sky's four RGB coefficients. */
   readonly sky: Float32Array;
+  /** The colour of the suns a texel's alpha holds its share of (`sunLight`). */
+  readonly sun: ArrayLike<number>;
   /** Packed rooms (null: none). */
   readonly rooms: Uint32Array | null;
   /** The cache's textures (the light runtime's). */
@@ -46,16 +48,18 @@ export interface ProbePassInput {
 
 /**
  * The words an update's passes read after the probes' layout (which starts
- * them, `LiveProbes.layoutWords`): its probes, the sky and the rooms, with
- * where each starts (counted from the start of the whole, layout included).
+ * them, `LiveProbes.layoutWords`): its probes, the sky, the suns' colour and
+ * the rooms, with where each starts (counted from the start of the whole,
+ * layout included).
  */
-export function packProbeWords(input: Pick<ProbePassInput, 'probes' | 'slots' | 'sky' | 'rooms'>): { layout: ProbeLayoutWords; tail: Uint32Array; slotsAt: number; skyAt: number; roomsAt: number } {
+export function packProbeWords(input: Pick<ProbePassInput, 'probes' | 'slots' | 'sky' | 'sun' | 'rooms'>): { layout: ProbeLayoutWords; tail: Uint32Array; slotsAt: number; skyAt: number; roomsAt: number } {
   const { probes, slots } = input;
   const layout = probes.layoutWords();
   const slotsAt = layout.words.length;
   const skyAt = slotsAt + slots.length * PROBE_SLOT_WORDS;
-  const roomsAt = input.rooms === null ? 0 : skyAt + 12;
-  const tail = new Uint32Array(skyAt + 12 + (input.rooms?.length ?? 0) - slotsAt);
+  const end = skyAt + SKY_WORDS + SUN_COLOUR_WORDS;
+  const roomsAt = input.rooms === null ? 0 : end;
+  const tail = new Uint32Array(end + (input.rooms?.length ?? 0) - slotsAt);
   const f = new Float32Array(tail.buffer);
   slots.forEach((p, s) => {
     const at = s * PROBE_SLOT_WORDS;
@@ -64,7 +68,8 @@ export function packProbeWords(input: Pick<ProbePassInput, 'probes' | 'slots' | 
     f.set(probes.positions.subarray(p * 3, p * 3 + 3), at + 2);
     f[at + 5] = probes.reach[p]!;
   });
-  f.set(input.sky.subarray(0, 12), skyAt - slotsAt);
+  f.set(input.sky.subarray(0, SKY_WORDS), skyAt - slotsAt);
+  f.set(input.sun, skyAt + SKY_WORDS - slotsAt);
   if (input.rooms !== null) tail.set(input.rooms, roomsAt - slotsAt);
   return { layout, tail, slotsAt, skyAt, roomsAt };
 }

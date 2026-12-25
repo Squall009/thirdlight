@@ -1,7 +1,7 @@
 /** The page's systems that spread work over frames share what each frame has for them (frame-arbiter.ts). */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { FRAME_WORK_RESERVE_MS, FrameArbiter, PAGE_WORK_SHARE, type FrameSliceId } from './frame-arbiter';
+import { FRAME_WORK_RESERVE_MS, FrameArbiter, FrameSpending, PAGE_WORK_SHARE, type FrameSliceId } from './frame-arbiter';
 
 const FRAME_MS = 1000 / 60;
 
@@ -224,5 +224,107 @@ describe('the page\'s systems share what a frame has for them', () => {
     a.shown(FRAME_MS + 12);
     at = null;
     expect(all()).toEqual(own);
+  });
+});
+
+describe('a system\'s work of several parts', () => {
+  afterEach(() => void vi.restoreAllMocks());
+
+  /** A clock the work itself moves on; steps of `ms` until the time is out, `least` of them whether it is or not. */
+  function clock(): { work: (ms: number, steps: number, least?: number) => (more: () => boolean) => number } {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    return {
+      work: (ms, steps, least = 0) => (more) => {
+        let n = 0;
+        while (n < steps && (n < least || more())) {
+          now += ms;
+          n += 1;
+        }
+        return n;
+      },
+    };
+  }
+
+  /** An arbiter that writes down what is asked of it and told to it. */
+  function heard(): { arbiter: FrameArbiter; asked: string[] } {
+    const arbiter = new FrameArbiter(() => null);
+    const asked: string[] = [];
+    const { grant, took } = arbiter;
+    arbiter.grant = (id, interval) => {
+      const ms = grant.call(arbiter, id, interval);
+      asked.push(`grant ${ms}`);
+      return ms;
+    };
+    arbiter.took = (id, ms) => {
+      asked.push(`took ${ms}`);
+      took.call(arbiter, id, ms);
+    };
+    return { arbiter, asked };
+  }
+
+  it('spends one grant on all of them, one after the other, and reports it once', () => {
+    const { work } = clock();
+    const { arbiter, asked } = heard();
+    // A millisecond a frame.
+    const time = new FrameSpending('surfacePrepare', arbiter);
+    time.open();
+    expect(time.spend(work(0.25, 2))).toBe(2);
+    // Half of it is left: two steps of four, and no more for the third part but what it must do.
+    expect(time.spend(work(0.25, 4))).toBe(2);
+    expect(time.spend(work(0.25, 4))).toBe(0);
+    expect(time.spend(work(0.25, 4, 3))).toBe(3);
+    expect(time.ms).toBe(1.75);
+    expect(asked).toEqual(['grant 1']);
+    time.close();
+    time.close();
+    expect(asked).toEqual(['grant 1', 'took 1.75']);
+    // The last frame's, until the next one begins.
+    expect(time.ms).toBe(1.75);
+
+    // What the frame before took beyond its grant is the arbiter's to count: the next one asks again.
+    time.open();
+    expect(time.ms).toBe(0);
+    expect(time.spend(work(0.25, 9))).toBe(4);
+    // One that never said it was done is done when the next begins.
+    time.open();
+    expect(asked.slice(2)).toEqual(['grant 1', 'took 1']);
+  });
+
+  it('asks for nothing in a frame that has nothing to do', () => {
+    clock();
+    const { arbiter, asked } = heard();
+    const time = new FrameSpending('surfacePrepare', arbiter);
+    for (let i = 0; i < 3; i += 1) {
+      time.open();
+      time.close();
+    }
+    expect(asked).toEqual([]);
+  });
+
+  it('goes on to the end where no frame waits for it', () => {
+    const { work } = clock();
+    const { arbiter, asked } = heard();
+    const time = new FrameSpending('surfacePrepare', arbiter);
+    time.open(true);
+    expect(time.spend(work(5, 40))).toBe(40);
+    expect(time.spend(work(5, 40))).toBe(40);
+    time.close();
+    expect(asked).toEqual(['took 400']);
+  });
+
+  it('takes a share of the interval the page draws at, and of a usual one before that is known', () => {
+    const { work } = clock();
+    const arbiter = new FrameArbiter(() => null);
+    const time = new FrameSpending('surfaceTexels', arbiter);
+    const steps = (): number => {
+      time.open();
+      return time.spend(work(0.01, 100_000));
+    };
+    const usual = steps();
+    arbiter.setInterval(1000 / 30);
+    const slow = steps();
+    expect(usual).toBeGreaterThan(50);
+    expect(slow / usual).toBeCloseTo(2, 1);
   });
 });

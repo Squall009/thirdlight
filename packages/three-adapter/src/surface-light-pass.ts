@@ -15,8 +15,7 @@
  * Only the few WebGPU calls this uses are typed (`tracer-gpu.ts`'s types).
  */
 import { compileCompute, type ComputePipeline } from './compute-pipelines';
-import type { ScenePack } from './tracer-scene-packer';
-import { RAY_FLOATS, type PackedTraceScene } from './tracer-scene';
+import { RAY_FLOATS } from './tracer-scene';
 import type { TraceOptions } from './tracer-cpu-math';
 import { GPU_BUFFER_USAGE as USAGE, grownGpuBuffer, GpuTracer, type GpuBuffer, type GpuEncoder, type TracerDevice } from './tracer-gpu';
 import { SUN_DISC_RADIANS, packLightFrame, type LightPassFrame } from './surface-light-frame';
@@ -71,15 +70,6 @@ export class SurfaceLightPass {
   /** Whether the GPU times its work (timestamp queries); without, the scheduler keeps its starting count. */
   get timed(): boolean {
     return this.query !== null;
-  }
-
-  setScene(scene: PackedTraceScene): void {
-    this.tracer.setScene(scene);
-  }
-
-  /** Upload what changed of a page's packed scene (`TraceScenePacker`). */
-  updateScene(scene: ScenePack): void {
-    this.tracer.updateScene(scene);
   }
 
   /** The irradiance of the last frame's texels (a vec4f each, in order), on the GPU. */

@@ -161,8 +161,8 @@ describe('the frame arbiter', () => {
     // voxelBatch: VOXEL_BATCH_FRAME_SHARE (0.25) of the interval; the rest were fixed constants.
     const old = { farSelect: 2, voxelDerive: 2, voxelEditDerive: 8, voxelCollisionAdd: 4, staticMerge: 4, decalClip: 4, surfacePrepare: 1, probePlace: 1, scenePrep: 4, scatterBuild: 4, farFinePack: 4, voxelCover: 1, fluidSettle: 2, impostorBake: 2, fogWindow: 1, farRecolour: 4, netSpawn: 2, instanceAttach: 2.5, skyLight: 1 };
     // voxelMaterialUpload: 6 % of the interval (2 ms at 30 Hz: the material pool's 4 MiB a frame at the low tier).
-    expect(at(30)).toEqual({ voxelBatch: 0.25 * (1000 / 30), voxelMaterialUpload: 0.06 * (1000 / 30), drawTurn: 0.08 * (1000 / 30), sceneRealize: 0.12 * (1000 / 30), postStack: 0.12 * (1000 / 30), ...old });
-    expect(at(60)).toEqual({ voxelBatch: 0.25 * (1000 / 60), voxelMaterialUpload: 0.06 * (1000 / 60), drawTurn: 0.08 * (1000 / 60), sceneRealize: 0.12 * (1000 / 60), postStack: 0.12 * (1000 / 60), ...old });
+    expect(at(30)).toEqual({ voxelBatch: 0.25 * (1000 / 30), voxelMaterialUpload: 0.06 * (1000 / 30), drawTurn: 0.08 * (1000 / 30), sceneRealize: 0.12 * (1000 / 30), postStack: 0.12 * (1000 / 30), surfaceTexels: 0.1 * (1000 / 30), ...old });
+    expect(at(60)).toEqual({ voxelBatch: 0.25 * (1000 / 60), voxelMaterialUpload: 0.06 * (1000 / 60), drawTurn: 0.08 * (1000 / 60), sceneRealize: 0.12 * (1000 / 60), postStack: 0.12 * (1000 / 60), surfaceTexels: 0.1 * (1000 / 60), ...old });
     expect(a.sliceMs('voxelBatch', 1000 / 30)).toBeCloseTo(8.333, 3);
   });
 

@@ -50,15 +50,26 @@ export interface TileTexels {
  */
 export function tileTexelAddresses(src: TileTexels, from: number, to: number, out: Uint32Array, at: number): void {
   const { packing, blocks } = src;
-  const put = (place: number, x: number, y: number, o: number): void => {
-    const pl = packing.places[place]!;
-    const b = blocks[pl.block]!;
-    out[o] = ((RESOLVE_PAGE << 30) | b.page) >>> 0;
-    out[o + 1] = (b.x + pl.x + x) | ((b.y + pl.y + y) << 16);
+  /** Texels [a, b) of a rectangle `w` wide whose corner is texel (x0, y0) of chart `c`'s place, row by row. */
+  const put = (c: number, x0: number, y0: number, w: number, a: number, b: number, o: number): void => {
+    const pl = packing.places[c]!;
+    const block = blocks[pl.block]!;
+    const page = ((RESOLVE_PAGE << 30) | block.page) >>> 0;
+    const left = block.x + pl.x + x0;
+    let x = a % w;
+    let y = block.y + pl.y + y0 + Math.floor(a / w);
+    for (let i = a; i < b; i += 1, o += 2) {
+      out[o] = page;
+      out[o + 1] = (left + x) | (y << 16);
+      x += 1;
+      if (x < w) continue;
+      x = 0;
+      y += 1;
+    }
   };
   const rect = src.rect;
   if (rect !== undefined) {
-    for (let i = from, o = at; i < to; i += 1, o += 2) put(rect.chart, rect.x + (i % rect.w), rect.y + Math.floor(i / rect.w), o);
+    put(rect.chart, rect.x, rect.y, rect.w, from, to, at);
     return;
   }
   let first = 0;
@@ -68,53 +79,84 @@ export function tileTexelAddresses(src: TileTexels, from: number, to: number, ou
     const n = place.w * place.h;
     const a = Math.max(from, first) - first;
     const b = Math.min(to, first + n) - first;
-    for (let i = a; i < b; i += 1, o += 2) put(c, i % place.w, Math.floor(i / place.w), o);
+    if (b > a) {
+      put(c, 0, 0, place.w, a, b, o);
+      o += (b - a) * 2;
+    }
     first += n;
   }
 }
 
-/** A point of chart `c` of a tile at (u, v) metres: position and normal. */
-type ChartPoint = (c: number, u: number, v: number, out: Float32Array, at: number) => void;
+/** A set's surfels on a grid over UV1: cell `c`'s are `surfels` from `starts[c]` to `starts[c + 1]`, in their order. */
+interface UvGrid {
+  readonly side: number;
+  readonly starts: Int32Array;
+  readonly surfels: Int32Array;
+}
 
-/** A set's surfels on a grid over UV1 (each cell's surfels), kept with the set. */
-const uvGrids = new WeakMap<object, { side: number; cells: number[][] }>();
+/** Kept with the set. */
+const uvGrids = new WeakMap<object, UvGrid>();
 
-function uvGridOf(s: NonNullable<ModelTile['set']['surfels']>): { side: number; cells: number[][] } {
-  let g = uvGrids.get(s);
-  if (g !== undefined) return g;
+function uvGridOf(s: NonNullable<ModelTile['set']['surfels']>): UvGrid {
+  const had = uvGrids.get(s);
+  if (had !== undefined) return had;
   const n = s.levels[0] ?? 0;
+  const uv = s.uv1!;
   const side = Math.max(1, Math.ceil(Math.sqrt(n)));
-  const cells: number[][] = Array.from({ length: side * side }, () => []);
-  const at = (v: number): number => Math.min(side - 1, Math.max(0, Math.floor(v * side)));
-  for (let i = 0; i < n; i += 1) cells[at(s.uv1![i * 2 + 1]!) * side + at(s.uv1![i * 2]!)]!.push(i);
-  g = { side, cells };
+  const along = (v: number): number => Math.min(side - 1, Math.max(0, Math.floor(v * side)));
+  const cellOf = (i: number): number => along(uv[i * 2 + 1]!) * side + along(uv[i * 2]!);
+  // Counted, then put in place: a large model has tens of thousands of cells, and a list for each took many times as long.
+  const starts = new Int32Array(side * side + 1);
+  for (let i = 0; i < n; i += 1) starts[cellOf(i) + 1]! += 1;
+  for (let c = 0; c < side * side; c += 1) starts[c + 1]! += starts[c]!;
+  const next = starts.slice();
+  const surfels = new Int32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const c = cellOf(i);
+    surfels[next[c]!] = i;
+    next[c]! += 1;
+  }
+  const g = { side, starts, surfels };
   uvGrids.set(s, g);
   return g;
 }
+
+/** Not looked for yet, and none near, in a UV1 square's table of surfels. */
+const UNKNOWN = -2;
+const NONE = -1;
+
+/** Per set, the surfel nearest each texel of its UV1 square at a size (texels a side): every copy of the model at that size, each time it is lit, asks the same. */
+const uvSurfels = new WeakMap<object, Map<number, Int32Array>>();
 
 /**
  * A UV1 model's square: a texel's point is the surfel nearest its UV1 (the
  * model's surface as its surfels sample it); a texel farther than a couple
  * of texels or surfel spacings from every surfel's UV1 lies off the unwrap
- * and gets none.
+ * and gets none. The surfels of texels (tx, ty) of a square `side` texels wide
+ * are looked for once.
  */
-function modelUv1Point(t: ModelTile, iw: number): ChartPoint {
-  const s = t.set.surfels!;
+function uvSurfelsOf(set: ModelTile['set'], side: number): (tx: number, ty: number) => number {
+  const s = set.surfels!;
+  let bySide = uvSurfels.get(s);
+  if (bySide === undefined) uvSurfels.set(s, (bySide = new Map()));
+  let table = bySide.get(side);
+  if (table === undefined) bySide.set(side, (table = new Int32Array(side * side).fill(UNKNOWN)));
+  const known = table;
   const grid = uvGridOf(s);
-  const reach = Math.max(2 / iw, (3 * s.spacing) / Math.sqrt(Math.max(s.area, 1e-9)));
-  const chart = t.chart as { w: number; h: number };
-  return (_c, u, v, out, at) => {
-    const uu = u / chart.w;
-    const vv = v / chart.h;
-    const r = Math.ceil(reach * grid.side);
-    const cx = Math.floor(uu * grid.side);
-    const cy = Math.floor(vv * grid.side);
-    let best = -1;
+  const uv = s.uv1!;
+  const reach = Math.max(2 / side, (3 * s.spacing) / Math.sqrt(Math.max(s.area, 1e-9)));
+  const r = Math.ceil(reach * grid.side);
+  const nearest = (u: number, v: number): number => {
+    const cx = Math.floor(u * grid.side);
+    const cy = Math.floor(v * grid.side);
+    let best = NONE;
     let bestD = reach * reach;
     for (let y = Math.max(0, cy - r); y <= Math.min(grid.side - 1, cy + r); y += 1) {
       for (let x = Math.max(0, cx - r); x <= Math.min(grid.side - 1, cx + r); x += 1) {
-        for (const i of grid.cells[y * grid.side + x]!) {
-          const d = (s.uv1![i * 2]! - uu) ** 2 + (s.uv1![i * 2 + 1]! - vv) ** 2;
+        const c = y * grid.side + x;
+        for (let k = grid.starts[c]!; k < grid.starts[c + 1]!; k += 1) {
+          const i = grid.surfels[k]!;
+          const d = (uv[i * 2]! - u) ** 2 + (uv[i * 2 + 1]! - v) ** 2;
           if (d < bestD) {
             bestD = d;
             best = i;
@@ -122,29 +164,42 @@ function modelUv1Point(t: ModelTile, iw: number): ChartPoint {
         }
       }
     }
-    if (best < 0) out.fill(0, at, at + TEXEL_POINT_FLOATS);
-    else modelPoint(t, best, out, at);
+    return best;
+  };
+  return (tx, ty) => {
+    const at = ty * side + tx;
+    const had = known[at]!;
+    return had !== UNKNOWN ? had : (known[at] = nearest((tx + 0.5) / side, (ty + 0.5) / side));
   };
 }
+
+/** The surfels of a stretch of a UV1 square's texels (used at once by `tileTexelPoints`). */
+let stretch = new Int32Array(1024);
 
 /** Points of texels [from, to) of a resident tile into `out` from float `at`. */
 export function tileTexelPoints(src: TileTexels, from: number, to: number, out: Float32Array, at: number): void {
   const { tile, level, packing, charts } = src;
-  const area = tile.chart?.kind === 'area' && tile.set.surfels?.uv1 != null ? modelUv1Point(tile, areaTexels(tile.chart.w, level)) : null;
-  const rect = src.rect;
-  if (rect !== undefined) {
-    const chart = charts[rect.chart]!;
-    if (area === null || chart.kind !== 'area') {
-      out.fill(0, at, at + (to - from) * TEXEL_POINT_FLOATS);
+  const uv = tile.chart?.kind === 'area' && tile.set.surfels?.uv1 != null;
+  /** Texels [a, b) of a rectangle `w` wide whose corner is texel (x0, y0) of an area chart's place, its border included. */
+  const areaPoints = (chart: SurfaceChart, x0: number, y0: number, w: number, a: number, b: number, o: number): void => {
+    if (!uv || chart.kind !== 'area') {
+      out.fill(0, o, o + (b - a) * TEXEL_POINT_FLOATS);
       return;
     }
-    const iw = areaTexels(chart.w, level);
-    const ih = areaTexels(chart.h, level);
-    for (let i = from, o = at; i < to; i += 1, o += TEXEL_POINT_FLOATS) {
-      const tx = Math.min(iw - 1, Math.max(0, rect.x + (i % rect.w) - SURFACE_CHART_BORDER));
-      const ty = Math.min(ih - 1, Math.max(0, rect.y + Math.floor(i / rect.w) - SURFACE_CHART_BORDER));
-      area(rect.chart, ((tx + 0.5) / iw) * chart.w, ((ty + 0.5) / ih) * chart.h, out, o);
+    // A model's UV1 chart is a square (`modelChart`).
+    const side = areaTexels(chart.w, level);
+    const surfelAt = uvSurfelsOf(tile.set, side);
+    if (stretch.length < b - a) stretch = new Int32Array((b - a) * 2);
+    for (let i = a; i < b; i += 1) {
+      const tx = Math.min(side - 1, Math.max(0, x0 + (i % w) - SURFACE_CHART_BORDER));
+      const ty = Math.min(side - 1, Math.max(0, y0 + Math.floor(i / w) - SURFACE_CHART_BORDER));
+      stretch[i - a] = surfelAt(tx, ty);
     }
+    surfelPoints(tile, stretch, 0, b - a, out, o);
+  };
+  const rect = src.rect;
+  if (rect !== undefined) {
+    areaPoints(charts[rect.chart]!, rect.x, rect.y, rect.w, from, to, at);
     return;
   }
   let first = 0;
@@ -152,32 +207,19 @@ export function tileTexelPoints(src: TileTexels, from: number, to: number, out: 
   for (let c = 0; c < charts.length && first < to; c += 1) {
     const place = packing.places[c]!;
     const n = place.w * place.h;
-    if (first + n <= from) {
-      first += n;
-      continue;
-    }
-    const chart = charts[c]!;
     const a = Math.max(from, first) - first;
     const b = Math.min(to, first + n) - first;
-    for (let i = a; i < b; i += 1, o += TEXEL_POINT_FLOATS) {
-      const x = i % place.w;
-      const y = Math.floor(i / place.w);
-      out.fill(0, o, o + TEXEL_POINT_FLOATS);
-      if (chart.kind === 'area') {
-        if (area === null) continue;
-        const iw = areaTexels(chart.w, level);
-        const ih = areaTexels(chart.h, level);
-        const tx = Math.min(iw - 1, Math.max(0, x - SURFACE_CHART_BORDER));
-        const ty = Math.min(ih - 1, Math.max(0, y - SURFACE_CHART_BORDER));
-        area(c, ((tx + 0.5) / iw) * chart.w, ((ty + 0.5) / ih) * chart.h, out, o);
-      } else if (tile.kind === 'model') {
-        const s = tile.set.surfels;
-        const index = y * place.w + x;
-        if (s === null || index >= (chart.levels[surfelLevelFor(chart, level)] ?? 0)) continue;
-        modelPoint(tile, index, out, o);
-      }
-    }
     first += n;
+    if (b <= a) continue;
+    const chart = charts[c]!;
+    if (chart.kind === 'area') areaPoints(chart, 0, 0, place.w, a, b, o);
+    else {
+      // A texel a surfel, in their order; the rectangle's last texels hold none.
+      const some = Math.max(a, Math.min(b, chart.levels[surfelLevelFor(chart, level)] ?? 0));
+      surfelPoints(tile, null, a, some - a, out, o);
+      out.fill(0, o + (some - a) * TEXEL_POINT_FLOATS, o + (b - a) * TEXEL_POINT_FLOATS);
+    }
+    o += (b - a) * TEXEL_POINT_FLOATS;
   }
 }
 
@@ -200,23 +242,46 @@ export const SURFEL_LIFT_VOXELS = 1;
 
 const toWorlds = new WeakMap<object, number[]>();
 
-function modelPoint(tile: ModelTile, i: number, out: Float32Array, o: number): void {
-  let m = toWorlds.get(tile);
-  if (m === undefined) toWorlds.set(tile, (m = invertAffine(tile.worldToLocal)));
-  const s = tile.set.surfels!;
-  const n = [s.normals[i * 3]!, s.normals[i * 3 + 1]!, s.normals[i * 3 + 2]!];
+/**
+ * The points of `n` of a placed model's surfels: `which` names them (`NONE`:
+ * a texel without one), else they are those from `from` on. A frame writes
+ * tens of thousands, so nothing is made for each.
+ */
+function surfelPoints(tile: ModelTile, which: Int32Array | null, from: number, n: number, out: Float32Array, o: number): void {
+  const s = tile.set.surfels;
+  if (s === null) {
+    out.fill(0, o, o + n * TEXEL_POINT_FLOATS);
+    return;
+  }
+  let toWorld = toWorlds.get(tile);
+  if (toWorld === undefined) toWorlds.set(tile, (toWorld = invertAffine(tile.worldToLocal)));
+  const m = toWorld;
+  // Normals go through the inverse transpose: the world → local map's columns.
+  const w = tile.worldToLocal;
+  const { positions, normals } = s;
   // Off the mesh to where the model's distance field reads outside: its zero level is only as exact as its voxels.
   const lift = SURFEL_LIFT_VOXELS * tile.set.voxel;
-  const p = [s.positions[i * 3]! + n[0]! * lift, s.positions[i * 3 + 1]! + n[1]! * lift, s.positions[i * 3 + 2]! + n[2]! * lift];
-  // Normals through the inverse transpose: the world → local map's columns.
-  const w = tile.worldToLocal;
-  let len = 0;
-  for (let r = 0; r < 3; r += 1) {
-    out[o + r] = m[r * 4]! * p[0]! + m[r * 4 + 1]! * p[1]! + m[r * 4 + 2]! * p[2]! + m[r * 4 + 3]!;
-    const v = w[r]! * n[0]! + w[4 + r]! * n[1]! + w[8 + r]! * n[2]!;
-    out[o + 3 + r] = v;
-    len += v * v;
+  for (let k = 0; k < n; k += 1, o += TEXEL_POINT_FLOATS) {
+    const i = which === null ? from + k : which[k]!;
+    if (i < 0) {
+      for (let r = 0; r < TEXEL_POINT_FLOATS; r += 1) out[o + r] = 0;
+      continue;
+    }
+    const nx = normals[i * 3]!;
+    const ny = normals[i * 3 + 1]!;
+    const nz = normals[i * 3 + 2]!;
+    const px = positions[i * 3]! + nx * lift;
+    const py = positions[i * 3 + 1]! + ny * lift;
+    const pz = positions[i * 3 + 2]! + nz * lift;
+    out[o] = m[0]! * px + m[1]! * py + m[2]! * pz + m[3]!;
+    out[o + 1] = m[4]! * px + m[5]! * py + m[6]! * pz + m[7]!;
+    out[o + 2] = m[8]! * px + m[9]! * py + m[10]! * pz + m[11]!;
+    const x = w[0]! * nx + w[4]! * ny + w[8]! * nz;
+    const y = w[1]! * nx + w[5]! * ny + w[9]! * nz;
+    const z = w[2]! * nx + w[6]! * ny + w[10]! * nz;
+    const len = Math.sqrt(x * x + y * y + z * z) || 1;
+    out[o + 3] = x / len;
+    out[o + 4] = y / len;
+    out[o + 5] = z / len;
   }
-  len = Math.sqrt(len) || 1;
-  for (let r = 0; r < 3; r += 1) out[o + 3 + r] = out[o + 3 + r]! / len;
 }

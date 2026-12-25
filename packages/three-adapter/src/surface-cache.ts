@@ -41,6 +41,8 @@ export const SURFACE_LEVEL_METRES = 12;
 export const SURFACE_LEVEL_HYSTERESIS = 0.1;
 /** How far (m) the eye moves before residency is decided again (sooner when the tiles changed). */
 export const SURFACE_RECHECK_METRES = 1;
+/** Tiles that came given a place in one update whether or not there is time for them. */
+const PLACED_LEAST = 8;
 
 /** One streaming unit of the cache: a block chunk column, an architecture object, a placed model piece. */
 export interface SurfaceTile {
@@ -89,6 +91,21 @@ interface Resident {
   blocks: AtlasBlock[];
 }
 
+/** A tile and what is kept of it. */
+interface Row {
+  tile: SurfaceTile;
+  /** Its charts as it is now, what they pack to at each level, and their digest (null: not asked for yet). */
+  charts: readonly SurfaceChart[] | null;
+  byLevel: (TilePacking | undefined)[];
+  digest: string | null;
+  /** Where it is held (null: it is not). */
+  held: Resident | null;
+  /** Of the last decision: how far it is (m), the level it is to be held at (-1: none), and whether it was held at another. */
+  d: number;
+  want: number;
+  moves: boolean;
+}
+
 function boxDistance(t: SurfaceTile, p: readonly number[]): number {
   let s = 0;
   for (let a = 0; a < 3; a += 1) {
@@ -106,8 +123,16 @@ export function surfaceLevelFor(d: number, metres = SURFACE_LEVEL_METRES): numbe
 
 export class SurfaceCache {
   private atlas: PageAtlas;
-  private readonly resident = new Map<string, Resident>();
-  private readonly packs = new Map<string, { version: number; charts: readonly SurfaceChart[]; byLevel: (TilePacking | undefined)[] }>();
+  private readonly rows = new Map<string, Row>();
+  /** The rows of the tiles offered, in their order; nearest first (sorted only where the pages do not hold them all). */
+  private listed: readonly SurfaceTile[] = [];
+  private offered: Row[] = [];
+  private nearest: Row[] = [];
+  private residents = 0;
+  /** Tiles to be placed as the last decision has them, nearest first. */
+  private due: Row[] = [];
+  /** Tiles were offered that no decision was made on yet. */
+  private undecided = false;
   private at: number[] | null = null;
   private allocated: string[] = [];
   private freed: string[] = [];
@@ -129,7 +154,7 @@ export class SurfaceCache {
   setBudget(bytes: number): void {
     if (bytes === this.budget) return;
     this.budget = bytes;
-    for (const key of [...this.resident.keys()]) this.evict(key);
+    this.evictAll();
     this.atlas = new PageAtlas(0);
     this.at = null;
   }
@@ -163,7 +188,7 @@ export class SurfaceCache {
   setBakeLevel(level: number | null): void {
     if (level === this.bakeLevel) return;
     this.bakeLevel = level;
-    for (const key of [...this.resident.keys()]) this.evict(key);
+    this.evictAll();
     this.at = null;
   }
 
@@ -173,7 +198,7 @@ export class SurfaceCache {
    * charts are the ones it was lit with.
    */
   setSaved(tiles: ReadonlyMap<string, SavedSurfaceTile> | null, pages = 0): void {
-    for (const key of [...this.resident.keys()]) this.evict(key);
+    this.evictAll();
     this.saved = tiles;
     this.savedPages = pages;
     this.atlas = new PageAtlas(0);
@@ -199,152 +224,246 @@ export class SurfaceCache {
   /** The bytes of pages `tiles` take at `level`. */
   bytesAt(tiles: readonly SurfaceTile[], level: number): number {
     let sum = 0;
-    for (const t of tiles) sum += this.packingOf(t, level).packing.bytes;
+    for (const t of tiles) sum += this.packed(this.rowOf(t), level).bytes;
     return sum;
   }
 
   /** A tile's charts and box as one digest: a saved tile is drawn only on the charts it was lit with. */
   digestOf(t: SurfaceTile): string {
-    const { charts } = this.packingOf(t, 0);
-    return textDigest(JSON.stringify([charts, t.min.map((v) => Math.round(v * 1000)), t.max.map((v) => Math.round(v * 1000))]));
+    return this.digest(this.rowOf(t));
   }
 
-  private packingOf(t: SurfaceTile, level: number): { packing: TilePacking; charts: readonly SurfaceChart[] } {
-    let p = this.packs.get(t.key);
-    if (p === undefined || p.version !== t.version) this.packs.set(t.key, (p = { version: t.version, charts: t.charts(), byLevel: [] }));
-    return { packing: (p.byLevel[level] ??= packTile(p.charts, level)), charts: p.charts };
+  private digest(r: Row): string {
+    return (r.digest ??= textDigest(JSON.stringify([this.chartsOf(r), r.tile.min.map((v) => Math.round(v * 1000)), r.tile.max.map((v) => Math.round(v * 1000))])));
   }
 
-  private evict(key: string): void {
-    const r = this.resident.get(key);
-    if (r === undefined) return;
-    if (this.saved === null) for (const b of r.blocks) this.atlas.release(b);
-    this.resident.delete(key);
-    this.freed.push(key);
+  /** A tile's row, as the tile is now. */
+  private rowOf(tile: SurfaceTile): Row {
+    let r = this.rows.get(tile.key);
+    if (r === undefined) this.rows.set(tile.key, (r = { tile, charts: null, byLevel: [], digest: null, held: null, d: 0, want: -1, moves: false }));
+    else if (r.tile !== tile) {
+      if (r.tile.version !== tile.version) {
+        r.charts = null;
+        r.byLevel = [];
+      }
+      r.digest = null;
+      r.tile = tile;
+    }
+    return r;
+  }
+
+  private chartsOf(r: Row): readonly SurfaceChart[] {
+    return (r.charts ??= r.tile.charts());
+  }
+
+  private packed(r: Row, level: number): TilePacking {
+    return (r.byLevel[level] ??= packTile(this.chartsOf(r), level));
+  }
+
+  private evict(r: Row): void {
+    if (r.held === null) return;
+    if (this.saved === null) for (const b of r.held.blocks) this.atlas.release(b);
+    r.held = null;
+    this.residents -= 1;
+    this.freed.push(r.tile.key);
+  }
+
+  private evictAll(): void {
+    for (const r of this.rows.values()) this.evict(r);
+    this.due = [];
+  }
+
+  /** Whether any tile is resident. */
+  get holdsAny(): boolean {
+    return this.residents > 0;
+  }
+
+  /** Tiles that have no place yet, as far as is decided (at least one until it is): the next updates give them one. */
+  get waiting(): number {
+    return this.due.length + (this.undecided ? 1 : 0);
+  }
+
+  /** Whether {@link update} has something to do. */
+  isDue(eye: readonly number[], changed: boolean): boolean {
+    return changed || this.waiting > 0 || this.moved(eye);
+  }
+
+  /** The eye is far enough from where residency was decided last. */
+  private moved(eye: readonly number[]): boolean {
+    return this.at === null || Math.hypot(eye[0]! - this.at[0]!, eye[1]! - this.at[1]!, eye[2]! - this.at[2]!) >= SURFACE_RECHECK_METRES;
   }
 
   /**
    * Decides what is resident around `eye`: the offered tiles (the loaded
    * ones). Runs when the eye moved `SURFACE_RECHECK_METRES` or
-   * `changed` says the offered tiles changed.
+   * `changed` says the offered tiles changed. Tiles that came are placed
+   * while there is time (`more`); the rest wait for the next updates. An
+   * update with no time left once the tiles are taken leaves deciding on
+   * them to the next, which does: they may change in every one.
    */
-  update(eye: readonly number[], tiles: readonly SurfaceTile[], changed: boolean): void {
-    const moved = this.at === null || Math.hypot(eye[0]! - this.at[0]!, eye[1]! - this.at[1]!, eye[2]! - this.at[2]!) >= SURFACE_RECHECK_METRES;
-    if (!moved && !changed) return;
+  update(eye: readonly number[], tiles: readonly SurfaceTile[], changed: boolean, more: () => boolean = () => true): void {
+    if (!this.isDue(eye, changed)) return;
     const t0 = performance.now();
-    this.at = [eye[0]!, eye[1]!, eye[2]!];
-    if (this.saved !== null) {
-      this.placeSaved(tiles);
-      this.stats.ms = performance.now() - t0;
-      return;
+    if (changed || tiles !== this.listed) {
+      const putOff = this.undecided;
+      this.offer(tiles);
+      this.undecided = true;
+      if (!putOff && !more()) return;
     }
-    const pages = Math.max(0, Math.floor(this.budget / SURFACE_PAGE_BYTES));
-    if (pages !== this.atlas.pages) {
-      // The page count only changes with the budget; pack everything again.
-      for (const key of [...this.resident.keys()]) this.evict(key);
-      this.atlas = new PageAtlas(pages);
-    }
-    const order = tiles.map((t, i) => ({ t, i, d: boxDistance(t, eye) }));
-    order.sort((a, b) => a.d - b.d || a.i - b.i);
-    const offered = new Set(tiles.map((t) => t.key));
-    for (const key of [...this.resident.keys()]) if (!offered.has(key)) {
-      this.evict(key);
-      this.stats.evicted += 1;
-    }
-    for (const key of [...this.packs.keys()]) if (!offered.has(key)) this.packs.delete(key);
-    // Nearest first at the level its distance asks, else coarser, while the pages last.
-    const capacity = pages * SURFACE_PAGE_BYTES;
-    let used = 0;
-    const want = new Map<string, number>();
-    let beyond = 0;
-    for (let n = 0; n < order.length; n += 1) {
-      const { t, d } = order[n]!;
-      const r = this.resident.get(t.key);
-      let level = this.bakeLevel ?? surfaceLevelFor(d, this.levelMetres);
-      if (r !== undefined && r.version === t.version && this.bakeLevel === null) {
-        const near = surfaceLevelFor(d * (1 - SURFACE_LEVEL_HYSTERESIS), this.levelMetres);
-        const far = surfaceLevelFor(d * (1 + SURFACE_LEVEL_HYSTERESIS), this.levelMetres);
-        if (r.level >= near && r.level <= far) level = r.level;
-      }
-      let got = -1;
-      for (let l = level; l < SURFACE_LEVELS; l += 1) {
-        const bytes = this.packingOf(t, l).packing.bytes;
-        if (used + bytes <= capacity) {
-          used += bytes;
-          got = l;
-          break;
-        }
-      }
-      if (got < 0) {
-        beyond = order.length - n;
-        break;
-      }
-      want.set(t.key, got);
-    }
-    // Let go of what is not wanted, or wanted at another level or version, before taking new blocks.
-    const byKey = new Map(tiles.map((t) => [t.key, t]));
-    for (const [key, r] of [...this.resident]) {
-      const l = want.get(key);
-      if (l === undefined) {
-        this.evict(key);
-        this.stats.evicted += 1;
-      } else if (l !== r.level || r.version !== byKey.get(key)!.version) {
-        this.evict(key);
-        this.stats.relevelled += 1;
-      }
-    }
-    for (const { t } of order) {
-      const l = want.get(t.key);
-      if (l === undefined || this.resident.has(t.key)) continue;
-      if (!this.take(t, l)) beyond += 1;
-    }
-    this.stats.offered = tiles.length;
-    this.stats.beyond = beyond;
+    if (this.saved !== null) this.decideSaved();
+    else if (this.undecided || this.moved(eye)) this.decide(eye);
+    this.undecided = false;
+    this.at ??= [eye[0]!, eye[1]!, eye[2]!];
+    this.place(more);
     this.stats.ms = performance.now() - t0;
     this.stats.peak = Math.max(this.stats.peak, this.usedBytes());
   }
 
-  /** The offered tiles a saved bake holds, on its blocks (a tile whose charts changed since is not drawn from it). */
-  private placeSaved(tiles: readonly SurfaceTile[]): void {
-    const saved = this.saved!;
-    const offered = new Set<string>();
-    for (const t of tiles) {
-      const s = saved.get(t.key);
-      const r = this.resident.get(t.key);
-      if (s === undefined) continue;
-      if (r !== undefined && r.version === t.version) {
-        offered.add(t.key);
-        continue;
-      }
-      if (r !== undefined) this.evict(t.key);
-      const { packing, charts } = this.packingOf(t, s.level);
-      if (packing.blocks.length !== s.blocks.length || packing.blocks.some((side, i) => side !== s.blocks[i]!.side || s.blocks[i]!.page >= this.savedPages) || this.digestOf(t) !== s.digest) continue;
-      this.resident.set(t.key, { min: t.min, max: t.max, version: t.version, level: s.level, packing, charts, blocks: [...s.blocks] });
-      this.allocated.push(t.key);
-      offered.add(t.key);
-    }
-    for (const key of [...this.resident.keys()]) if (!offered.has(key)) this.evict(key);
+  /** The tiles there are now; one no longer among them is let go, and so is the light of one with other charts. */
+  private offer(tiles: readonly SurfaceTile[]): void {
+    this.listed = tiles;
+    this.offered = tiles.map((t) => this.rowOf(t));
+    this.nearest = [];
+    // Those to be placed are decided on again.
+    this.due = [];
     this.stats.offered = tiles.length;
-    this.stats.beyond = 0;
+    for (const r of this.offered) {
+      if (r.held === null || r.held.version === r.tile.version) continue;
+      this.evict(r);
+      this.stats.relevelled += 1;
+    }
+    if (this.rows.size === tiles.length) return;
+    const kept = new Set(this.offered);
+    for (const [key, r] of this.rows) {
+      if (kept.has(r)) continue;
+      if (r.held !== null) this.stats.evicted += 1;
+      this.evict(r);
+      this.rows.delete(key);
+    }
   }
 
-  /** Blocks for `t` at `level`, else at a coarser one (false: none fit, the pages are too cut up). */
-  private take(t: SurfaceTile, level: number): boolean {
-    for (let l = level; l < SURFACE_LEVELS; l += 1) {
-      const { packing, charts } = this.packingOf(t, l);
+  /** Each tile's level from here, and which are to be placed. */
+  private decide(eye: readonly number[]): void {
+    this.at = [eye[0]!, eye[1]!, eye[2]!];
+    const pages = Math.max(0, Math.floor(this.budget / SURFACE_PAGE_BYTES));
+    if (pages !== this.atlas.pages) {
+      // The page count only changes with the budget; pack everything again.
+      this.evictAll();
+      this.atlas = new PageAtlas(pages);
+    }
+    const capacity = pages * SURFACE_PAGE_BYTES;
+    let bytes = 0;
+    for (const r of this.offered) {
+      r.d = boxDistance(r.tile, eye);
+      r.want = this.levelFrom(r);
+      bytes += this.packed(r, r.want).bytes;
+    }
+    this.stats.beyond = 0;
+    if (bytes > capacity) this.fit(capacity);
+    this.due = [];
+    for (const r of this.offered) {
+      r.moves = r.held !== null && r.want >= 0 && r.held.level !== r.want;
+      if (r.held !== null && r.want < 0) this.stats.evicted += 1;
+      if (r.moves) this.stats.relevelled += 1;
+      // What is not wanted, or wanted at another level, is let go before anything takes new blocks.
+      if (r.moves || r.want < 0) this.evict(r);
+      if (r.held === null && r.want >= 0) this.due.push(r);
+    }
+    this.due.sort((a, b) => a.d - b.d);
+  }
+
+  /** The level a tile's distance asks; the one it is held at while that is near enough. */
+  private levelFrom(r: Row): number {
+    if (this.bakeLevel !== null) return this.bakeLevel;
+    const { held, d } = r;
+    if (held !== null) {
+      const near = surfaceLevelFor(d * (1 - SURFACE_LEVEL_HYSTERESIS), this.levelMetres);
+      const far = surfaceLevelFor(d * (1 + SURFACE_LEVEL_HYSTERESIS), this.levelMetres);
+      if (held.level >= near && held.level <= far) return held.level;
+    }
+    return surfaceLevelFor(d, this.levelMetres);
+  }
+
+  /** More than the pages hold: nearest first at the level its distance asks, else coarser, while they last. */
+  private fit(capacity: number): void {
+    // Kept from the last time: nearly in order still, which a sort is quick with.
+    if (this.nearest.length !== this.offered.length) this.nearest = [...this.offered];
+    this.nearest.sort((a, b) => a.d - b.d);
+    let used = 0;
+    let full = false;
+    for (const r of this.nearest) {
+      let got = -1;
+      for (let l = r.want; !full && l < SURFACE_LEVELS; l += 1) {
+        const { bytes } = this.packed(r, l);
+        if (used + bytes > capacity) continue;
+        used += bytes;
+        got = l;
+        break;
+      }
+      r.want = got;
+      if (got >= 0) continue;
+      full = true;
+      this.stats.beyond += 1;
+    }
+  }
+
+  /** The offered tiles a saved bake holds, on its blocks (a tile whose charts changed since is not drawn from it). */
+  private decideSaved(): void {
+    const saved = this.saved!;
+    if (!this.undecided && this.at !== null) return;
+    this.stats.beyond = 0;
+    this.due = [];
+    for (const r of this.offered) {
+      r.want = saved.has(r.tile.key) ? 0 : -1;
+      if (r.held === null && r.want >= 0) this.due.push(r);
+    }
+  }
+
+  /** Those waiting for a place get it, nearest first: a few that came whatever the time, and every one held at another level before (its light would go out). */
+  private place(more: () => boolean): void {
+    const later: Row[] = [];
+    let came = 0;
+    for (const r of this.due) {
+      if (!r.moves) {
+        if (later.length > 0 || (came >= PLACED_LEAST && !more())) {
+          later.push(r);
+          continue;
+        }
+        came += 1;
+      }
+      r.moves = false;
+      if (this.saved !== null) this.takeSaved(r, this.saved.get(r.tile.key)!);
+      else if (!this.take(r)) this.stats.beyond += 1;
+    }
+    this.due = later;
+  }
+
+  /** A saved tile's blocks, where its charts are those it was lit with. */
+  private takeSaved(r: Row, s: SavedSurfaceTile): void {
+    const packing = this.packed(r, s.level);
+    if (packing.blocks.length !== s.blocks.length || packing.blocks.some((side, i) => side !== s.blocks[i]!.side || s.blocks[i]!.page >= this.savedPages) || this.digest(r) !== s.digest) return;
+    this.hold(r, s.level, packing, [...s.blocks]);
+  }
+
+  private hold(r: Row, level: number, packing: TilePacking, blocks: AtlasBlock[]): void {
+    const { min, max, version, key } = r.tile;
+    r.held = { min, max, version, level, packing, charts: this.chartsOf(r), blocks };
+    this.residents += 1;
+    this.allocated.push(key);
+  }
+
+  /** Blocks for a tile at the level it is wanted at, else at a coarser one (false: none fit, the pages are too cut up). */
+  private take(r: Row): boolean {
+    for (let l = r.want; l < SURFACE_LEVELS; l += 1) {
+      const packing = this.packed(r, l);
       const blocks: AtlasBlock[] = [];
-      let ok = true;
       for (const side of packing.blocks) {
         const b = this.atlas.alloc(side);
-        if (b === null) {
-          ok = false;
-          break;
-        }
+        if (b === null) break;
         blocks.push(b);
       }
-      if (ok) {
-        this.resident.set(t.key, { min: t.min, max: t.max, version: t.version, level: l, packing, charts, blocks });
-        this.allocated.push(t.key);
+      if (blocks.length === packing.blocks.length) {
+        this.hold(r, l, packing, blocks);
         this.stats.allocated += 1;
         return true;
       }
@@ -356,7 +475,7 @@ export class SurfaceCache {
   usedBytes(): number {
     if (this.saved !== null) {
       let texels = 0;
-      for (const r of this.resident.values()) for (const b of r.blocks) texels += b.side * b.side;
+      for (const r of this.rows.values()) for (const b of r.held?.blocks ?? []) texels += b.side * b.side;
       return texels * SURFACE_TEXEL_BYTES;
     }
     return this.atlas.usedTexels * SURFACE_TEXEL_BYTES;
@@ -364,27 +483,27 @@ export class SurfaceCache {
 
   /** A resident tile's level (null: not resident). */
   levelOf(key: string): number | null {
-    return this.resident.get(key)?.level ?? null;
+    return this.rows.get(key)?.held?.level ?? null;
   }
 
   /** A resident tile's world box and the texels its charts hold (null: not resident). */
   residentUnit(key: string): { min: readonly number[]; max: readonly number[]; texels: number } | null {
-    const r = this.resident.get(key);
-    if (r === undefined) return null;
+    const r = this.residentOf(key);
+    if (r === null) return null;
     let texels = 0;
     for (const p of r.packing.places) texels += p.w * p.h;
     return { min: r.min, max: r.max, texels };
   }
 
   /** A resident tile's level, blocks, packing and charts (null: not resident). */
-  residentOf(key: string): { level: number; blocks: readonly AtlasBlock[]; packing: TilePacking; charts: readonly SurfaceChart[] } | null {
-    return this.resident.get(key) ?? null;
+  residentOf(key: string): Readonly<Resident> | null {
+    return this.rows.get(key)?.held ?? null;
   }
 
   /** The texel of a point in chart `chart` of tile `key` (null: the tile is not resident). */
   texelOf(key: string, chart: number, point: ChartPoint): SurfaceTexel | null {
-    const r = this.resident.get(key);
-    if (r === undefined) return null;
+    const r = this.residentOf(key);
+    if (r === null) return null;
     const place = r.packing.places[chart];
     const c = r.charts[chart];
     if (place === undefined || c === undefined) return null;
@@ -403,7 +522,7 @@ export class SurfaceCache {
 
   /** Each resident tile's blocks (for the passes that write light, and the checks). */
   forEachResident(cb: (key: string, level: number, blocks: readonly AtlasBlock[], packing: TilePacking, charts: readonly SurfaceChart[]) => void): void {
-    for (const [key, r] of this.resident) cb(key, r.level, r.blocks, r.packing, r.charts);
+    for (const [key, { held }] of this.rows) if (held !== null) cb(key, held.level, held.blocks, held.packing, held.charts);
   }
 
   /** What became resident (or was packed again) and what was let go since the last call. */
@@ -417,17 +536,17 @@ export class SurfaceCache {
   diagnostics(): SurfaceCacheDiagnostics {
     const levels = new Array<number>(SURFACE_LEVELS).fill(0);
     let charts = 0;
-    for (const r of this.resident.values()) {
-      levels[r.level]! += 1;
-      charts += r.charts.length;
-    }
+    this.forEachResident((_key, level, _blocks, _packing, of) => {
+      levels[level]! += 1;
+      charts += of.length;
+    });
     return {
       budgetBytes: this.budget,
       usedBytes: this.usedBytes(),
       peakUsedBytes: this.stats.peak,
       pageBytes: this.pageCount * SURFACE_PAGE_BYTES,
       pages: this.pageCount,
-      tiles: { offered: this.stats.offered, resident: this.resident.size, beyond: this.stats.beyond },
+      tiles: { offered: this.stats.offered, resident: this.residents, beyond: this.stats.beyond },
       levels,
       charts,
       evicted: this.stats.evicted,

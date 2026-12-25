@@ -443,6 +443,63 @@ describe('surface cache: residency within the budget', () => {
     expect(cache.takeChanges().freed.length).toBeGreaterThan(0);
   });
 
+  /** No time beyond what an update does whatever there is. */
+  const NEVER = (): boolean => false;
+
+  it('tiles that come get their places a few an update, nearest first, and stand in the end as if placed at once', () => {
+    const tiles = row(300, 3, 4);
+    const eye = [400, 1, 0];
+    const whole = new SurfaceCache(64 * 1024 * 1024);
+    whole.update(eye, tiles, true);
+    const cache = new SurfaceCache(64 * 1024 * 1024);
+    // Taken in one update, decided on in the next.
+    cache.update(eye, tiles, true, NEVER);
+    expect([cache.diagnostics().tiles.resident, cache.waiting]).toEqual([0, 1]);
+    const order: number[] = [];
+    let held = new Set<string>();
+    let updates = 0;
+    while (cache.waiting > 0 && updates < 100) {
+      cache.update(eye, tiles, false, NEVER);
+      updates += 1;
+      const now = tiles.filter((t) => cache.levelOf(t.key) !== null);
+      const came = now.filter((t) => !held.has(t.key)).map((t) => Math.max(t.min[0]! - eye[0]!, 0, eye[0]! - t.max[0]!));
+      expect(came).toHaveLength(Math.min(8, tiles.length - held.size));
+      order.push(...came.sort((a, b) => a - b));
+      held = new Set(now.map((t) => t.key));
+    }
+    expect(updates).toBe(Math.ceil(300 / 8));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    for (const t of tiles) expect(cache.levelOf(t.key)).toBe(whole.levelOf(t.key));
+    expect(cache.diagnostics().usedBytes).toBe(whole.diagnostics().usedBytes);
+    expect(expectAtlasDisjoint(cache)).toBe(300);
+    // Other tiles in every update, and never time for them: they are decided on in every second one all the same.
+    const again = new SurfaceCache(64 * 1024 * 1024);
+    for (let i = 0; i < 8; i += 1) again.update(eye, tiles.slice(0, 20 + (i % 3)), true, NEVER);
+    expect(again.diagnostics().tiles).toEqual({ offered: 21, resident: 21, beyond: 0 });
+  });
+
+  it('a tile that takes another level as the eye comes nearer has it in the same update, however many others wait for a place', () => {
+    const tiles = row(120, 3, 4);
+    const cache = new SurfaceCache(64 * 1024 * 1024);
+    cache.update([0, 1, 0], tiles, true);
+    const before = new Map(tiles.map((t) => [t.key, cache.levelOf(t.key)]));
+    const came = row(200, 3, 4).map((t) => ({ ...t, key: `new ${t.key}` }));
+    const all = [...tiles, ...came];
+    cache.update([0, 1, 0], all, true, NEVER);
+    // It walks on before they are decided on.
+    cache.update([25, 1, 0], all, false, NEVER);
+    expect(cache.waiting).toBeGreaterThan(150);
+    const moved = tiles.filter((t) => cache.levelOf(t.key) !== before.get(t.key));
+    expect(moved.length).toBeGreaterThan(5);
+    // Held in every update: its light would go out.
+    for (const t of tiles) {
+      const d = Math.max(t.min[0]! - 25, 0, 25 - t.max[0]!);
+      // A tenth past a level's edge it keeps the one it had.
+      expect([surfaceLevelFor(d), surfaceLevelFor(d * 0.9), surfaceLevelFor(d * 1.1)], t.key).toContain(cache.levelOf(t.key));
+    }
+    expectAtlasDisjoint(cache);
+  });
+
   it('the atlas hands out blocks from 8 texels to a page and joins them again', () => {
     const atlas = new PageAtlas(3);
     const r = mulberry32(9);
@@ -548,11 +605,24 @@ describe('surface cache on the page', () => {
     };
     for (let i = 0; i < 20; i += 1) await step();
     let marks = 0;
-    host.relight.onStale(() => (marks += 1));
+    let regions = 0;
+    host.relight.onStale((of) => {
+      marks += 1;
+      regions += of?.length ?? 0;
+    });
     models = Array.from({ length: 1000 }, (_, i) => at(i));
-    for (let i = 0; i < 5; i += 1) await step();
-    expect(marks).toBeGreaterThan(0);
-    expect(marks).toBeLessThanOrEqual(5 * 32);
+    // Looked for over frames; the scene gets all of them in one, and the light hears of that once.
+    let frames = 0;
+    for (; host.tiles.length < 1000 && frames < 1000; frames += 1) {
+      expect(marks).toBe(0);
+      await step();
+    }
+    expect(host.tiles.length).toBe(1000);
+    expect(marks).toBe(1);
+    expect(regions).toBeLessThanOrEqual(32);
+    for (let i = 0; host.diagnostics().preparing > 0 && i < 1000; i += 1) await step();
+    expect(host.diagnostics()).toMatchObject({ preparing: 0, tiles: { offered: 1000, resident: 1000 } });
+    expect(marks).toBe(1);
   });
 
   it('plans no surface light while told not to, and goes on once it may', async () => {
