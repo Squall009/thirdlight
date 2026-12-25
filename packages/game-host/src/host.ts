@@ -198,11 +198,15 @@ function pacingSources(pacing: () => FramePacingStats | null): { frameRateCap: (
   return { frameRateCap: of(pacedFrameRateCap), pacedMs: of(pacedIntervalMs) };
 }
 
-/** The frame's picture (a hidden page's frames draw nothing); one that could not be drawn is told to the page. */
+/**
+ * The frame's picture (a hidden page's frames draw nothing); one that could not be drawn is told to the page. That
+ * there is no renderer to draw it with is not: the renderer's own state says so.
+ */
 function drawPicture(adapter: HostRenderAdapter | null, failed: GameHostConfig['onPictureFailed']): void {
   if (adapter === null || globalThis.document?.hidden === true) return;
   const drawn = adapter.renderFrame();
-  if (!drawn.ok) failed?.((drawn.error as { message?: string } | null)?.message ?? String(drawn.error));
+  const e = drawn.ok ? null : (drawn.error as { code?: string; message?: string } | null);
+  if (e?.code === 'render_failed') failed?.(e.message ?? '');
 }
 
 /**

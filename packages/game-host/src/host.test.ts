@@ -410,12 +410,13 @@ describe('a frame whose picture cannot be drawn', () => {
     error = { code: 'render_failed', message: 'render failed: no colour' };
     host.runtime.tick(1 / 60);
     host.runtime.tick(2 / 60);
-    error = 'odd';
+    expect(failed).toEqual(['render failed: no colour', 'render failed: no colour']);
+    // The renderer is gone: its state says so, and what comes of it.
+    error = { code: 'render_context_lost', message: 'the frame was not rendered: device lost' };
     host.runtime.tick(3 / 60);
-    expect(failed).toEqual(['render failed: no colour', 'render failed: no colour', 'odd']);
     error = null;
     host.runtime.tick(4 / 60);
-    expect(failed).toHaveLength(3);
+    expect(failed).toHaveLength(2);
     expect(observed(host).state).toBe('running');
     host.dispose();
   });
