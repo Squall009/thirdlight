@@ -418,12 +418,14 @@ export interface VoxelHostEvents {
   nextQuery(): number;
   /** Why a world could not load or a step's work failed. */
   warn(message: string): void;
-  /** A Problems line for the author (once per code): the world draws nothing, and why. */
+  /** A Problems line for the author (once per code): what the world does not do, and why. */
   problem?(code: string, message: string): void;
 }
 
 /** The Problems code of a voxel world whose workers never started: it draws no ground. */
 export const VOXEL_WORKERS_FAILED = 'voxel_workers_failed';
+/** The Problems code of a path or reach question the engine could not work out: its script was answered `unknown`. */
+export const VOXEL_PATH_FAILED = 'voxel_path_failed';
 
 /** What a world's host holds and does (diagnostics): its stream, its pool and its far field. */
 export interface VoxelHostStats {
@@ -1194,7 +1196,14 @@ export class VoxelWorldHost {
   servePaths(ms: number): boolean {
     const p = this.paths;
     if (p === null || p.queued === 0 || this.disposed) return false;
-    p.serve(ms);
+    try {
+      p.serve(ms);
+    } catch (e) {
+      // The question is answered (`unknown`) and out of the queue: the game's step goes on.
+      const message = `voxel world "${this.name}" could not work out a path: ${e instanceof Error ? e.message : String(e)}`;
+      this.events.warn(message);
+      this.events.problem?.(VOXEL_PATH_FAILED, message);
+    }
     return true;
   }
 

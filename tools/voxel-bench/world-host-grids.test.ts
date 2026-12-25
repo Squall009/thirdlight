@@ -37,6 +37,7 @@ import { createPhysicsPort3D } from '@thirdlight/physics-rapier';
 import { createBehaviorModuleSpec, createSimulationRegistry, instantiateRuntime, neutralFrame, registerSimulationModule, VoxelWorldHost, type BehaviorArtifact, type BehaviorVoxels, type VoxelWorldConnection, type VoxelWorldObservation, type VoxelWorldPorts } from '@thirdlight/runtime';
 import { presentVoxelWorlds } from '@thirdlight/game-host';
 import { coverPointAt, voxelCoverTable, type VoxelCoverSet } from '@thirdlight/project-model';
+import { PathSearch } from '@thirdlight/shared';
 import {
   anchoredDefinition,
   ChunkDrawBatcher,
@@ -72,7 +73,7 @@ import {
   type PaletteStore,
   type StructureDefinition,
 } from '@thirdlight/voxel';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { resolveVoxelWorld } from '@thirdlight/project-model/voxel-world';
 import { RegionSet } from './regions';
 import { SceneOverlays } from '../../packages/editor/src/voxel-world/scene-voxels-overlays';
@@ -211,7 +212,7 @@ const TABLE_MATERIAL = 21;
 type Ctx = { voxels: BehaviorVoxels; entity(id: string): { set(component: string, patch: Record<string, unknown>): { ok: boolean; message: string } } | null };
 
 /** A running game over the test world with the houses `grids` names (each grid's folder, by its id): `inStep` runs a function in the script's next step. */
-async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder: string }>, extra: readonly Record<string, unknown>[] = [], play: { wrap?(ports: VoxelWorldPorts): VoxelWorldPorts; modelBounds?: Record<string, { min: number[]; max: number[] }>; world?: string; ring?: { loadRadius: number; loadHeight: number }; } = {}): Promise<{ inStep<R>(fn: (v: BehaviorVoxels, ctx: Ctx) => R | undefined, what: string): Promise<R>; changes: BehaviorVoxels['changes'][number][]; mismatches: BehaviorVoxels['mismatches'][number][]; walk(): { pending: boolean; grids?: { pending: number; links: number } } | undefined; stats(): { propChannelBytes?: number } | undefined; observe(): readonly VoxelWorldObservation[] }> {
+async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder: string }>, extra: readonly Record<string, unknown>[] = [], play: { wrap?(ports: VoxelWorldPorts): VoxelWorldPorts; modelBounds?: Record<string, { min: number[]; max: number[] }>; world?: string; ring?: { loadRadius: number; loadHeight: number }; } = {}): Promise<{ inStep<R>(fn: (v: BehaviorVoxels, ctx: Ctx) => R | undefined, what: string): Promise<R>; changes: BehaviorVoxels['changes'][number][]; mismatches: BehaviorVoxels['mismatches'][number][]; walk(): { pending: boolean; grids?: { pending: number; links: number } } | undefined; stats(): { propChannelBytes?: number } | undefined; problems(): { code: string; message: string }[]; observe(): readonly VoxelWorldObservation[] }> {
   const r = await createPhysicsPort3D({ character: { position: { x: 0, y: 0, z: 0 }, radius: 0.3, halfHeight: 0.5, offset: { x: 0, y: 0.8, z: 0 } }, noCharacter: true, statics: [], solver: { hz: 60, gravityY: -9.81 }, controller: { offsetSkin: 0.01, groundSnap: 0.1, maxSlopeClimbRad: 0.8, minSlopeSlideRad: 0.9, autostep: false } });
   if (!r.ok) throw new Error(r.error.message);
   const ports = {
@@ -312,7 +313,7 @@ async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder:
     const d = rt.getDiagnostics();
     return d.ok ? (d.diagnostics as { voxelWorlds?: Array<{ propChannelBytes?: number }> }).voxelWorlds?.[0] : undefined;
   };
-  return { inStep, changes, mismatches, walk, stats, observe: () => rt.voxelObservation?.() ?? [] };
+  return { inStep, changes, mismatches, walk, stats, problems: () => rt.takeProblems?.() ?? [], observe: () => rt.voxelObservation?.() ?? [] };
 }
 
 const ALL = HOUSES.map((h) => ({ id: h.id, folder: `grid-${h.id}` }));
@@ -565,6 +566,29 @@ describe('ctx.voxels in a world with structure grids', () => {
     expect(order.indexOf('dig swapped')).toBeLessThanOrEqual(order.indexOf('path answered'));
     // It waited for the dig's chunks and the house's links (the queries across graphs count it).
     expect((g.walk() as { grids?: { waits: number } } | undefined)?.grids?.waits ?? 0).toBeGreaterThan(0);
+  }, 180_000);
+
+  it('a path question the engine cannot work out is answered unknown and said once in Problems; the game steps on and the next one is found', async () => {
+    const g = await game(ALL);
+    await g.inStep(ready, 'the houses loaded and derived');
+    await walkMade(g);
+    const broken = vi.spyOn(PathSearch.prototype, 'start').mockImplementationOnce(() => {
+      throw new RangeError('no memory left');
+    });
+    const ask = async (what: string): Promise<PathAnswer> => {
+      let id = -1;
+      return g.inStep((v) => {
+        if (id < 0) id = v.findPath(street(2), [street(2)[0] + 1, street(2)[1], street(2)[2]]);
+        return v.paths.find((p) => p.path === id);
+      }, what);
+    };
+    try {
+      expect((await ask('the question that fails')).status).toBe('unknown');
+    } finally {
+      broken.mockRestore();
+    }
+    expect((await ask('the question after it')).status).toBe('found');
+    expect(g.problems()).toEqual([{ code: 'voxel_path_failed', message: 'voxel world "a" could not work out a path: no memory left' }]);
   }, 180_000);
 
   it('a change spanning a house and the ground changes both, each in its own cells, as one change; a set replaces the wall and fills the air before it in the world grid', async () => {

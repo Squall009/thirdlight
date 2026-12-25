@@ -307,7 +307,8 @@ export interface FrameState {
   readonly rb?: { readonly requests: readonly import('@thirdlight/runtime').InputBindingRequest[]; readonly dropped: number };
   readonly diag?: RuntimeDiagnostics;
   readonly digests?: readonly string[];
-  readonly tickError?: { readonly code: string; readonly message: string };
+  /** Why the tick was refused; `ended`: the simulation stopped with it, and no step runs any more. */
+  readonly tickError?: { readonly code: string; readonly message: string; readonly ended?: true };
   readonly memoryBytes?: number;
   /** The debug commands (registered, applied) when they changed. */
   readonly debugCommands?: DebugCommandState;
@@ -329,6 +330,7 @@ export interface FrameState {
 
 export type WorkerToMain =
   | { readonly t: 'ready'; readonly state: FrameState; readonly camera: { id: string; fovY: number; near: number; far: number } | null; readonly hasScenes: boolean }
+  /** The simulation did not start, or it ended on its own: no step runs any more, and why. */
   | { readonly t: 'failed'; readonly error: { readonly code: string; readonly message: string } }
   /**
    * A tick's frame, with the profiler's frames the worker closed since the last (the tick's own, its steps' and the
