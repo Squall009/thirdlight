@@ -490,3 +490,9 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
   defect numbers; pull request 6's four rows are D1958–D1961.
   `tools/gate.sh check` on the result (1,140 s): build, lint and the boot tests green, of 1,426 files of tests the nine
   known ones red.
+- **2026-12-25, joined with the rest**: pull request 7's last fixes, and pull request 9 (the studio's import settings,
+  capsules and swinging parts). Lamps that never heard of a batch shown late were mended in both branches. Pull request
+  7's way holds for all that waits and stays (D1939); the sprites' own is gone, and people round a lamp were looked at
+  again: their shadows are whole. `tools/gate.sh check` on the result: build, lint and the boot tests green; of 1,432
+  files of tests ten red, the nine known ones and `three-hooks`, red on `main` since pull request 9 for want of a row in
+  the upgrade checklist, which its own follow-up adds.
