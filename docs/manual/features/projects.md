@@ -70,8 +70,8 @@ A project directory holds:
 In the game folder (a project in the data root is its own), each asset is a
 file with its `.tlasset` sidecar, which holds the asset's record (id, kind,
 import settings, labels); each prefab, script (behavior), material, animator,
-graph, effect, script library, UI document and theme, dialogue, timeline and
-environment preset is its own `<name>.<kind>.json` file, in `assets/<kind>/`
+graph, effect, script library, UI document and theme, dialogue, timeline,
+environment preset and [sprite sheet](sprites.md) is its own `<name>.<kind>.json` file, in `assets/<kind>/`
 unless moved (the open finds them anywhere in the game folder by their name
 and id). A scene may live in the game folder too, as `<name>.scene.json`
 (the same format as `scenes/<id>.json`), found by the scene id it holds.

@@ -110,7 +110,7 @@ export function validateSpriteComponent(value: unknown, path: string, errors: Mo
   const animation = value['animation'];
   if (animation !== undefined && (typeof animation !== 'string' || !isValidName(animation))) err(errors, 'field_value', `${path}/animation`, "animation is the name of one of the sheet's animations", animation);
   const frame = value['frame'];
-  if (frame !== undefined && (typeof frame !== 'string' || !ID_RE.test(frame))) err(errors, 'field_value', `${path}/frame`, "frame is the id of one of the sheet's frames", frame);
+  if (frame !== undefined && (typeof frame !== 'string' || !isValidName(frame))) err(errors, 'field_value', `${path}/frame`, "frame is the id of one of the sheet's frames", frame);
   if (animation !== undefined && frame !== undefined) err(errors, 'field_value', `${path}/frame`, 'a sprite plays an animation or shows one frame', frame);
   if (value['randomStart'] !== undefined && value['randomStart'] !== true) err(errors, 'field_value', `${path}/randomStart`, 'randomStart is true or absent', value['randomStart']);
   const direction = value['direction'];

@@ -26,6 +26,9 @@ describe('the sprite component', () => {
   it('needs a sheet, and shows an animation or one frame', () => {
     expect(problems({ sheet: 'hero' })).toEqual([]);
     expect(problems({ sheet: 'hero', frame: 'hero-0', direction: 'back-left', facing: 'fixed' })).toEqual([]);
+    // A frame has the name its sheet gives it: a drawing program's, say.
+    expect(problems({ sheet: 'hero', frame: 'Walk 01.png' })).toEqual([]);
+    expect(problems({ sheet: 'hero', frame: '' })).toEqual(['/sprite/frame']);
     expect(problems({})).toEqual(['/sprite/sheet']);
     expect(problems({ sheet: 'Not an id' })).toEqual(['/sprite/sheet']);
     expect(problems({ sheet: 'hero', animation: 'Idle', frame: 'hero-0' })).toEqual(['/sprite/frame']);

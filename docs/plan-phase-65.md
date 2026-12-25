@@ -365,7 +365,7 @@ Two fresh agents that had not seen the plan's preferences read the code; questio
 | 65.3 | done 2026-12-25: sprites drawn in Play, exports and the Scene view, together through the automatic batches from the first one on; whole texels and no old frame under the temporal upscale; sharper texel edges at low and medium; picking, outline and see-through. Built on the late-frames branch (pull request 7) |
 | 65.4 | done 2026-12-25: whole shadows from the sun and from lamps, thrown and received on a card turned to each light; no bands; light wrap; kept maps drawn again only for another outline; block worlds and WebGL 2 as well. Pictures `shadows` and `lamp` of `sprite-room` |
 | 65.5 | done 2026-12-25: `sharp_pixels` in Project Settings, a level's settings and the player's; every level at full scale with nothing smoothed over time, whole display pixels, SMAA that leaves sprites alone; the Scene view too. Pictures `sharp-*` of `sprite-room`. Its frame rate stays unverified on target hardware |
-| 65a: 65.15 | in work |
+| 65.15 | done 2026-12-25: the manual's page on sprites; the boot check's scene has a walking sprite, so the editor, Play, the headless play and an export with the backend stopped all start with one |
 | 65b: 65.6, 65.14, 65.13 | not started |
 
 **three.js (checked 2026-12-25).** 0.188.0 came out on 2026-12-21; the engine pins 0.187.0. Assessed against
@@ -421,3 +421,9 @@ the first of two and wraps `setViewOffset`. Nothing in this phase needs 0.188.0.
   pixel it has: at most twice the level's pixels, else the next whole number, so that a 4K display costs no more than a
   full HD one at 100 %. Sprites write 2 in the scene colour's alpha, as §10's fifth answer has it: SMAA reads it now, focus
   later. SMAA whatever anti-aliasing the look names: FXAA also softens the detail inside a surface.
+- **2026-12-25, building 65.15**: an export of a scene with everything sprites do was run with the backend stopped: figures
+  walking, one played by a script, one by an animator, one by a timeline, a save made and loaded in between. All of it
+  happened, no file was asked for outside the export, and nothing was logged. Found while writing the page: an object
+  and a timeline could name only a frame whose id is written like a project id, though a sheet's frames may have any
+  name (a drawing program's `Walk 01.png`). They can now. How to make a sheet is written for commands and files; the
+  sheet editor's part comes with 65.6.

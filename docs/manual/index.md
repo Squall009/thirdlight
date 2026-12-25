@@ -65,6 +65,7 @@ use and why.
   - [Vertex paint](guides/vertex-paint.md)
   - [Effects](guides/effects.md)
   - [The animator](guides/animator.md)
+  - [Sprites: flat, frame-animated figures in the 3D world](features/sprites.md)
   - [Cameras](guides/cameras.md)
 - Game logic
   - [Write a script and a shared library](guides/scripts.md)
@@ -92,7 +93,7 @@ use and why.
 
 [Features](features/index.md) holds the full description of each feature
 area, one page per area: everything a feature does, its settings and its
-edge cases. New: [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Decals](features/decals.md) and
+edge cases. New: [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Sprites](features/sprites.md), [Decals](features/decals.md) and
 [Vertex paint](features/vertex-paint.md) (painted in the Scene view or over
 MCP and drawn; the phase's acceptance follows).
 

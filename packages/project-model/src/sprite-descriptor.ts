@@ -21,7 +21,7 @@ export const sprite: ComponentDescriptor = {
   value: obj('sprite', 'Sprite', 'The sheet, what it shows and how it stands.', [
     ref('sheet', 'Sprite sheet', 'The sheet its pictures come from.', 'spritesheet', { required: true }),
     str('animation', 'Animation', "The animation that plays from the start (empty: the sheet's first by name). With an animator on the object, its states say what plays.", { minLength: 1, maxLength: 128, format: 'spriteAnimation' }),
-    str('frame', 'Frame', 'One frame of the sheet, shown instead of an animation: a prop cut out of the sheet.', { minLength: 1, maxLength: 64, format: 'spriteFrame' }),
+    str('frame', 'Frame', 'One frame of the sheet, shown instead of an animation: a prop cut out of the sheet.', { minLength: 1, maxLength: 128, format: 'spriteFrame' }),
     num('speed', 'Speed', 'How fast the animation plays: 1 as the sheet has it, 0 holds the picture. An animator\'s speeds are multiplied by it.', { min: L.speed.min, max: L.speed.max, step: 0.1, unit: '×', default: D.speed }),
     bool('randomStart', 'Random start', "Start anywhere in the animation, by the project's random seed and this object's id: a crowd does not move in step, and a replay starts it alike.", { default: false, omitDefault: true }),
     enm('direction', 'Direction', 'Where the figure faces: as the object is turned, the way it last moved, or one side every view sees. The sheet\'s direction nearest to it is shown.', [...SPRITE_TURNS, ...SPRITE_DIRECTIONS], {

@@ -354,7 +354,7 @@ function validateKey(type: TimelineTrackType, k: unknown, path: string, duration
     case 'sprite': {
       const { animation, frame } = k;
       if (animation !== undefined && !(typeof animation === 'string' && isValidName(animation))) err(errors, 'field_value', `${path}/animation`, "animation is the name of one of the sheet's animations", animation, 'a name');
-      re(errors, frame, `${path}/frame`, ID_RE, 'frame');
+      if (frame !== undefined && !(typeof frame === 'string' && isValidName(frame))) err(errors, 'field_value', `${path}/frame`, "frame is the id of one of the sheet's frames", frame, 'a frame id');
       if (animation !== undefined && frame !== undefined) err(errors, 'field_unexpected', `${path}/frame`, 'a sprite key plays an animation or holds one frame', frame, 'animation | frame');
       num(errors, k['speed'], `${path}/speed`, SPRITE_COMPONENT_LIMITS.speed.min, SPRITE_COMPONENT_LIMITS.speed.max, 'speed');
       oneOf(errors, k['direction'], `${path}/direction`, [...SPRITE_TURNS, ...SPRITE_DIRECTIONS], 'direction');

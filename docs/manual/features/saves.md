@@ -49,7 +49,7 @@ Project Settings → **Saves** (MCP: `setSaveSchema {schema | null}`):
   `ctx.environment`), *dialogue* (its variables and the lines seen),
   *objects' state* (`components`: health, collectibles, patrols and
   hitboxes as the game changed them, the states and parameters of the
-  animators and what the sprites show; a save made before animators were kept
+  animators and what the [sprites](sprites.md) show; a save made before animators were kept
   leaves them as they are), *where the play stands* (`world`,
   above).
   A section the schema includes but a save lacks is reset to the run's start

@@ -18,6 +18,7 @@ The pages, and the Deployment sections each took:
 | [environment.md](environment.md) | Grading and fog volumes, Height fog, Sky rotation, Clouds, Environment presets, Wind, Foliage gives way to subjects | done |
 | [rendering.md](rendering.md) | Renderer backends | done |
 | [animation.md](animation.md) | Animation (Animator), Sockets | done |
+| [sprites.md](sprites.md) | — (new: sprite sheets, the sprite component, its sides, playback, light and shadow, even pixels, costs) | growing |
 | [material-graphs.md](material-graphs.md) | Material graphs, Trim sheets | done |
 | [visual-scripts.md](visual-scripts.md) | Visual scripts, Debugging visual scripts in Play | done |
 | [effects.md](effects.md) | Visual effects (particle graphs) | done |

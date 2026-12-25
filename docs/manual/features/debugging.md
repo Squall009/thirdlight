@@ -250,7 +250,7 @@ player may change:
   a smaller picture uses a part of them (so GPU memory does not shrink with the
   scale); SMAA, FXAA and FSR 1 still make theirs again.
 - **Sharp pixels** (`sharp_pixels`, 0 off — the default — or 1) draws every
-  pixel at every quality level, for a game whose sprites or
+  pixel at every quality level, for a game whose [sprites](sprites.md) or
   pixel art should keep their edges: the render scale stays 1, dynamic
   resolution off and nothing is smoothed over time, whatever the project, the
   level and the player set for those. A level then trades shadows, light and

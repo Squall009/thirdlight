@@ -46,7 +46,7 @@ nothing), so one timeline serves any actors.
   with [`ctx.character`](gameplay.md#scene-transitions-impulses-facing-camera-tracking-looks-and-event-sounds).
 - **Animator** — set a parameter, fire a trigger, or go to a state (with a
   crossfade) on the target's animator.
-- **Sprite** — the target's sprite plays an animation of its sheet from its
+- **Sprite** — the target's [sprite](sprites.md) plays an animation of its sheet from its
   start, or holds one frame; **speed** sets how fast its animations play from
   the key on, **direction** where the figure faces. What it plays stays when
   the timeline ends. On an object with an animator only the direction works:

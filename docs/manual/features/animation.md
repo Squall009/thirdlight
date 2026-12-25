@@ -102,7 +102,7 @@ for that model (as `clip · file`) and play on it, matched by bone names (the
 field reports animated bones the rig does not have; those stay still). MCP:
 `setAssetOptions {assetId, clipsFor: rigAssetId | null}`.
 
-**A sprite's animations.** An object that shows a sprite takes an animator
+**A sprite's animations.** An object that shows a [sprite](sprites.md) takes an animator
 too, whose states play animations of its sprite sheet by their names. Make
 one with Create → **Animator controller of a sprite**, or **Animator
 controller of a sprite: character locomotion** (from the sheet's idle and run

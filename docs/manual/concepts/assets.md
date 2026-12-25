@@ -26,7 +26,8 @@ it.
 
 Things you make inside Thirdlight are **resources**: materials, prefabs,
 scripts, animator controllers, graphs, effects, script libraries, UI
-documents and themes, dialogues, timelines and environment presets. Each is
+documents and themes, dialogues, timelines, environment presets and [sprite
+sheets](../features/sprites.md). Each is
 one `<name>.<kind>.json` file in the game folder. Resources and assets are
 listed, searched and moved in the same Project window.
 
