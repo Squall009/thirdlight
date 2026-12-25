@@ -181,6 +181,44 @@ describe('SessionClient.grouped', () => {
   });
 });
 
+describe('SessionClient full state', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows the assets, prefabs, conversations and sprite sheets it read by id as they were until they are read again', async () => {
+    let name = 'Before';
+    const answers: Record<string, () => object> = {
+      queryProject: () => ({ scenes: [], startScenes: [] }),
+      queryEntities: () => ({ revision: 1, entities: [], total: 0 }),
+      queryBehaviors: () => ({ behaviors: [], total: 0, trust: [] }),
+      queryGameConfig: () => ({}),
+      queryAssets: () => ({ assets: [{ assetId: 'tree', kind: 'model', displayName: name, currentVersion: 1, versionCount: 1 }] }),
+      queryPrefabs: () => ({ prefabs: [{ prefabId: 'camp', displayName: name, createdRevision: 1, entityCount: 0, depth: 0, entities: [] }] }),
+    };
+    const records: Record<string, () => object> = {
+      dialogue: () => ({ dialogueId: 'hello', name, graph: { nodes: [], edges: [] } }),
+      spritesheet: () => ({ sheetId: 'walker', name, frames: [], animations: [] }),
+    };
+    vi.stubGlobal('fetch', async (_url: string, init?: { body?: string }) => {
+      const { op, args } = JSON.parse(init?.body ?? '{}') as { op?: string; args?: { kind?: string; ids?: string[] } };
+      const body = op === 'queryIndex' ? { entries: [{ id: args!.ids![0], record: records[args!.kind!]!() }] } : answers[op ?? '']?.();
+      return new Response(JSON.stringify({ ok: body !== undefined, ...body }), { status: 200 });
+    });
+    const c = makeClient();
+    await c.fullResync();
+    await Promise.all([c.catalog.ensureAssets(['tree']), c.catalog.ensurePrefabs(['camp']), c.catalog.ensureResources('dialogue', ['hello']), c.catalog.ensureResources('spritesheet', ['walker'])]);
+    const shown = (): (string | undefined)[] => [c.content.getAsset('tree')?.displayName, c.prefabs.getDefinition('camp')?.displayName, c.getDialogues()[0]?.name, c.catalog.spriteSheet('walker')?.name];
+    expect(shown()).toEqual(['Before', 'Before', 'Before', 'Before']);
+    name = 'After';
+    const seen = new Set<string | undefined>();
+    const watching = setInterval(() => shown().forEach((n) => seen.add(n)), 0);
+    c.catalog.subscribe(() => shown().forEach((n) => seen.add(n)));
+    await c.fullResync();
+    await vi.waitFor(() => expect(shown()).toEqual(['After', 'After', 'After', 'After']));
+    clearInterval(watching);
+    expect([...seen]).toEqual(['Before', 'After']);
+  });
+});
+
 describe('SessionClient problems', () => {
   afterEach(() => vi.unstubAllGlobals());
 

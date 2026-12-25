@@ -69,14 +69,14 @@ export function usePrefabAuthoring(deps: PrefabAuthoringDeps) {
     const sourceEntityId = selectedIdRef.current;
     const sel = sourceEntityId !== null ? c?.projection.getEntity(sourceEntityId) : undefined;
     if (!c || sourceEntityId === null || sel === undefined) return setNotice('Create prefab: select an object first.');
-    const draft = newPrefabDraft({ id: sel.id, name: sel.name }, c.prefabs.prefabIds);
+    const draft = newPrefabDraft({ id: sel.id, name: sel.name }, c.prefabs.ids());
     const scene = c.projection.listEntities();
     const plan = planCreatePrefab({
       prefabId: draft.prefabId,
       displayName: draft.displayName,
       sourceEntityId,
       scene: scene.map(toCaptureView),
-      existingPrefabIds: c.prefabs.prefabIds,
+      existingPrefabIds: c.prefabs.ids(),
       declarations: c.prefabs.declarationMap(),
     });
     if (!plan.ok) return setNotice(`Create prefab: ${plan.error.message}`);

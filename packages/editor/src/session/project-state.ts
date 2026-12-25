@@ -13,6 +13,7 @@
 import { applySpriteSheetPatch, canonicalSpriteSheet } from '@thirdlight/project-model/sprite-sheet-edit';
 
 import { applyGraphOpsLocal } from '../graph/model';
+import { deepEqual } from './descriptor-fields';
 import type { BiomeDef, DressingDef, NetEndpoint, PlaneLock, SaveSchema } from '@thirdlight/project-model';
 import type { DialogueDocument, DialogueSettings, DialogueSpeaker, SpriteSheet } from '@thirdlight/project-model';
 import type { AnimatorController, DescriptorRegistry, GraphDocument, GraphKindDef, EnvironmentConfig, SceneEnvironment, InputConfig, LightingBake, MaterialDef, EffectDef, ScriptLibrary, UiDocument, UiTheme, TimelineAsset, GameMode, EventCue, GameShell, LoadableEntry } from '@thirdlight/project-model';
@@ -103,8 +104,8 @@ export class SessionProjectState {
 
   /**
    * Take the content a full state's `queryGameConfig` carried. The
-   * conversations are dropped (they are read by id when they are opened or
-   * played); the caller reads the open ones again.
+   * conversations and sprite sheets it does not carry stay as they are: the
+   * catalog reads the ones held again.
    */
   protected hydrateContent(g: Record<string, unknown>): void {
     const descriptors = (g as { descriptors?: DescriptorRegistry }).descriptors;
@@ -159,8 +160,6 @@ export class SessionProjectState {
     this.uiDocuments = Array.isArray(uiDocs) ? structuredClone(uiDocs) : [];
     const uiThemes = (g as { uiThemes?: UiTheme[] }).uiThemes;
     this.uiThemes = Array.isArray(uiThemes) ? structuredClone(uiThemes) : [];
-    this.dialogues = [];
-    this.spriteSheets = new Map();
     const speakers = (g as { speakers?: DialogueSpeaker[] }).speakers;
     this.speakers = Array.isArray(speakers) ? structuredClone(speakers) : [];
     const ds = (g as { dialogueSettings?: DialogueSettings | null }).dialogueSettings;
@@ -284,8 +283,8 @@ export class SessionProjectState {
     return true;
   }
 
-  /** Drop the records of one kind a batch delete took out (assets, prefabs and scripts are other projections'). */
-  private forget({ kind, ids }: KindIds): void {
+  /** Drop records of one kind the project no longer has (assets, prefabs and scripts are other projections'). */
+  protected forget({ kind, ids }: Readonly<KindIds>): void {
     const gone = new Set(ids);
     const left = <T>(list: readonly T[], idOf: (x: T) => string): T[] => list.filter((x) => !gone.has(idOf(x)));
     if (kind === 'material') this.materials = left(this.materials, (m) => m.materialId);
@@ -481,15 +480,23 @@ export class SessionProjectState {
     return this.dialogues;
   }
 
+  /** The ids of one kind's records this copy holds of the ones read by id from the index. */
+  protected heldRecordIds(kind: string): string[] {
+    if (kind === 'dialogue') return this.dialogues.map((d) => d.dialogueId);
+    return kind === 'spritesheet' ? [...this.spriteSheets.keys()] : [];
+  }
+
   /** A record this copy holds of the ones read by id from the index: a conversation or a sprite sheet (undefined: not read yet, or none). */
   protected heldRecord(kind: string, id: string): DialogueDocument | SpriteSheet | undefined {
     if (kind === 'dialogue') return this.dialogues.find((d) => d.dialogueId === id);
     return kind === 'spritesheet' ? this.spriteSheets.get(id) : undefined;
   }
 
-  /** Take in records read by id. */
+  /** Take in records read by id (one read again and unchanged stays the same object). */
   protected holdRecords(kind: string, records: readonly Record<string, unknown>[]): void {
-    const copies = structuredClone(records);
+    const idKey = kind === 'dialogue' ? 'dialogueId' : 'sheetId';
+    const copies = structuredClone(records.filter((r) => !deepEqual(this.heldRecord(kind, String(r[idKey])), r)));
+    if (copies.length === 0) return;
     if (kind === 'spritesheet') {
       for (const s of copies as unknown as SpriteSheet[]) this.spriteSheets.set(s.sheetId, s);
     } else if (kind === 'dialogue') {

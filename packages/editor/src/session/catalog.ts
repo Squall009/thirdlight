@@ -81,32 +81,58 @@ const ENTITY_CHANGES: ReadonlySet<string> = new Set([
   'editBlocks',
 ]);
 
+/** The kinds of resource whose records are read by id (a game holds many, or long ones); the others come whole with a full state. */
+const RECORD_KINDS = ['dialogue', 'spritesheet'] as const;
+type RecordKind = (typeof RECORD_KINDS)[number];
+
 export type QueryFn = (op: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
+
+/** Where the records of one kind that were read by id are kept. */
+interface RecordStore<T> {
+  /** The ids held. */
+  ids(): readonly string[];
+  has(id: string): boolean;
+  /** Take in records read. */
+  put(records: readonly T[]): void;
+  /** Let go of the ones the project no longer has. */
+  drop(ids: readonly string[]): void;
+}
+
+/** What the backend answered for some ids: each record under its id, and the ids that name nothing. */
+interface ReadRecords<T> {
+  records: readonly (readonly [id: string, record: T])[];
+  missing: readonly string[];
+}
 
 /**
  * One kind of record read by id: ids asked for in the same task go out
  * together, a page at a time; an id being read is not asked for twice; an id
- * the backend does not know is remembered until the index changes.
+ * the backend does not know is remembered until the index changes. After a
+ * full state all of them are read again, and what is held stays until its
+ * new record is here.
  */
 class ByIdReader<T> {
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly absent = new Set<string>();
+  /** Held from before the last full state and not read again yet. */
+  private outdated = new Set<string>();
+  /** Goes up with every full state: tells an answer asked for before it from one asked for since. */
+  private era = 0;
   private queued = new Set<string>();
   private flush: Promise<void> | null = null;
 
   constructor(
-    private readonly has: (id: string) => boolean,
-    private readonly read: (ids: string[]) => Promise<{ records: T[]; missing: string[] }>,
-    private readonly store: (records: T[]) => void,
+    private readonly store: RecordStore<T>,
+    private readonly read: (ids: string[]) => Promise<ReadRecords<T>>,
     private readonly arrived: () => void,
     private readonly pageSize: number,
   ) {}
 
-  /** Read the ids not held yet; resolves when every one arrived or is known not to exist. */
+  /** Read the ids not held as they are now; resolves when every one arrived or is known not to exist. */
   ensure(ids: Iterable<string>): Promise<void> {
     const waits: Promise<void>[] = [];
     for (const id of ids) {
-      if (id === '' || this.has(id) || this.absent.has(id)) continue;
+      if (id === '' || this.current(id) || this.absent.has(id)) continue;
       const running = this.inFlight.get(id);
       if (running !== undefined) {
         waits.push(running);
@@ -131,10 +157,26 @@ class ByIdReader<T> {
     this.absent.clear();
   }
 
+  /** Read again everything held or being read: a full state may follow changes none of it has. */
+  again(): void {
+    const asked = [...this.inFlight.keys()];
+    this.era += 1;
+    this.inFlight.clear();
+    this.absent.clear();
+    this.outdated = new Set(this.store.ids());
+    void this.ensure([...this.outdated, ...asked]);
+  }
+
+  /** Held, and read since the last full state. */
+  private current(id: string): boolean {
+    return this.store.has(id) && !this.outdated.has(id);
+  }
+
   private async send(): Promise<void> {
     const ids = [...this.queued];
     this.queued = new Set();
     this.flush = null;
+    const { era } = this;
     const pages: string[][] = [];
     for (let i = 0; i < ids.length; i += this.pageSize) pages.push(ids.slice(i, i + this.pageSize));
     let any = false;
@@ -142,12 +184,7 @@ class ByIdReader<T> {
       pages.map((page) => {
         const p = this.read(page).then(
           (r) => {
-            if (r.records.length > 0) {
-              this.store(r.records);
-              any = true;
-            }
-            for (const id of r.missing) this.absent.add(id);
-            if (r.missing.length > 0) any = true;
+            any = this.take(r, era) || any;
           },
           () => undefined,
         );
@@ -161,13 +198,29 @@ class ByIdReader<T> {
     // Records arrived, or ids turned out to name none: views waiting on them draw again.
     if (any) this.arrived();
   }
+
+  /** Take in an answer; false: it brought nothing. */
+  private take(r: ReadRecords<T>, era: number): boolean {
+    if (era !== this.era) {
+      // Asked for before the last full state: shown until the ids' new records are here, never in place of one.
+      const wanted = r.records.filter(([id]) => !this.current(id));
+      this.store.put(wanted.map(([, record]) => record));
+      for (const [id] of wanted) this.outdated.add(id);
+      return wanted.length > 0;
+    }
+    this.store.put(r.records.map(([, record]) => record));
+    for (const [id] of r.records) this.outdated.delete(id);
+    for (const id of r.missing) this.absent.add(id);
+    this.store.drop(r.missing.filter((id) => this.outdated.delete(id)));
+    return r.records.length > 0 || r.missing.length > 0;
+  }
 }
 
 export interface CatalogStores {
-  readonly assets: { has(id: string): boolean; put(summaries: readonly AssetSummary[]): void };
-  readonly prefabs: { hasDefinition(id: string): boolean; getDefinition(id: string): PrefabDefinition | undefined; putDefinitions(defs: readonly PrefabDefinition[]): void };
-  /** Resource records read by id (conversations, sprite sheets): the one held, and where they go. */
-  readonly resources: { get(kind: string, id: string): object | undefined; put(kind: string, records: readonly Record<string, unknown>[]): void };
+  readonly assets: RecordStore<AssetSummary>;
+  readonly prefabs: RecordStore<PrefabDefinition> & { getDefinition(id: string): PrefabDefinition | undefined };
+  /** Resource records read by id (conversations, sprite sheets), each kind's on their own. */
+  readonly resources: { ids(kind: string): readonly string[]; get(kind: string, id: string): object | undefined; put(kind: string, records: readonly Record<string, unknown>[]): void; drop(kind: string, ids: readonly string[]): void };
 }
 
 export class Catalog {
@@ -187,24 +240,22 @@ export class Catalog {
       this.emit();
     };
     this.assetReader = new ByIdReader(
-      (id) => stores.assets.has(id),
+      stores.assets,
       async (ids) => {
         const r = await query('queryAssets', { ids, includeVersions: true, limit: ASSET_QUERY_PAGE_MAX });
         if (r['ok'] !== true) return { records: [], missing: [] };
-        return { records: (r['assets'] as AssetSummary[] | undefined) ?? [], missing: (r['missing'] as string[] | undefined) ?? [] };
+        return { records: ((r['assets'] as AssetSummary[] | undefined) ?? []).map((a) => [a.assetId, a] as const), missing: (r['missing'] as string[] | undefined) ?? [] };
       },
-      (records) => stores.assets.put(records),
       notify,
       ASSET_QUERY_PAGE_MAX,
     );
     this.prefabReader = new ByIdReader(
-      (id) => stores.prefabs.hasDefinition(id),
+      stores.prefabs,
       async (ids) => {
         const r = await query('queryPrefabs', { ids, includeEntities: true, limit: ASSET_QUERY_PAGE_MAX });
         if (r['ok'] !== true) return { records: [], missing: [] };
-        return { records: (r['prefabs'] as PrefabDefinition[] | undefined) ?? [], missing: (r['missing'] as string[] | undefined) ?? [] };
+        return { records: ((r['prefabs'] as PrefabDefinition[] | undefined) ?? []).map((d) => [d.prefabId, d] as const), missing: (r['missing'] as string[] | undefined) ?? [] };
       },
-      (records) => stores.prefabs.putDefinitions(records),
       notify,
       ASSET_QUERY_PAGE_MAX,
     );
@@ -243,13 +294,25 @@ export class Catalog {
     this.invalidate();
   }
 
-  /** Everything may have changed (a full state). */
+  /** The index may list other things now: lists read their pages again. */
   invalidate(): void {
     this.versionValue += 1;
     this.assetReader.reset();
     this.prefabReader.reset();
     for (const r of this.resourceReaders.values()) r.reset();
     this.emit();
+  }
+
+  /**
+   * Everything may have changed (a full state): lists read their pages again,
+   * and every record read by id is read again. What is held stays until its
+   * new record is here, so a view that shows one never goes blank meanwhile.
+   */
+  readAgain(): void {
+    this.assetReader.again();
+    this.prefabReader.again();
+    for (const kind of RECORD_KINDS) this.resourceReader(kind).again();
+    this.invalidate();
   }
 
   /** One page of the index (entries without their reference lists). */
@@ -383,24 +446,28 @@ export class Catalog {
   }
 
   /** Resource records of one kind by id (`queryIndex {kind, ids, records: true}`). */
-  ensureResources(kind: string, ids: Iterable<string>): Promise<void> {
+  ensureResources(kind: RecordKind, ids: Iterable<string>): Promise<void> {
+    return this.resourceReader(kind).ensure(ids);
+  }
+
+  private resourceReader(kind: RecordKind): ByIdReader<Record<string, unknown>> {
     let reader = this.resourceReaders.get(kind);
     if (reader === undefined) {
+      const { resources } = this.stores;
       reader = new ByIdReader<Record<string, unknown>>(
-        (id) => this.stores.resources.get(kind, id) !== undefined,
+        { ids: () => resources.ids(kind), has: (id) => resources.get(kind, id) !== undefined, put: (records) => resources.put(kind, records), drop: (ids) => resources.drop(kind, ids) },
         async (page) => {
           const r = await this.query('queryIndex', { kind, ids: page, records: true, refs: false, limit: INDEX_PAGE_MAX });
           if (r['ok'] !== true) return { records: [], missing: [] };
           const entries = (r['entries'] as { id: string; record?: Record<string, unknown> }[] | undefined) ?? [];
           const found = new Set(entries.map((e) => e.id));
-          return { records: entries.flatMap((e) => (e.record !== undefined ? [e.record] : [])), missing: page.filter((id) => !found.has(id)) };
+          return { records: entries.flatMap((e) => (e.record !== undefined ? [[e.id, e.record] as const] : [])), missing: page.filter((id) => !found.has(id)) };
         },
-        (records) => this.stores.resources.put(kind, records),
         this.notify,
         INDEX_PAGE_MAX,
       );
       this.resourceReaders.set(kind, reader);
     }
-    return reader.ensure(ids);
+    return reader;
   }
 }

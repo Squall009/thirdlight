@@ -2,9 +2,10 @@
  * Prefab-definition and published-declaration projection.
  *
  * The editor's projection of `content.prefabs` and `content.behaviors`
- * (definitions and declarations only — never bytes, never source). It is
- * hydrated from a full state (`queryPrefabs` with `includeEntities: true` and
- * `queryBehaviors` with `includeDeclaration: true`, both bounded) and advanced
+ * (definitions and declarations only — never bytes, never source). The
+ * declarations come with a full state (`queryBehaviors` with
+ * `includeDeclaration: true`), a definition when something shows it
+ * (`queryPrefabs` with `includeEntities: true`), both bounded; both advance
  * from the **same applied `mutation.applied` change records** the scene
  * projection uses. `change.next` carries the full record, so no partial merge
  * is ever needed; a gap is resolved by a fresh full state.
@@ -29,6 +30,7 @@ import type { BehaviorRecord, BehaviorSourceRecord, GraphData, PrefabDefinition,
 
 import { applyGraphOpsLocal } from '../graph/model';
 import { parseBehaviorOwnerId } from './behavior-graph';
+import { deepEqual } from './descriptor-fields';
 
 /** The published declaration part of a behavior record (never its source bytes). */
 export interface BehaviorDeclarationView {
@@ -63,20 +65,38 @@ export class PrefabProjection {
   private definitions = new Map<string, PrefabDefinition>();
   private behaviors = new Map<string, BehaviorDeclarationView>();
 
-  /** Rebuild from authoritative full state (establish / re-attach / resync). */
+  /** Start again from these definitions and scripts. */
   hydrate(definitions: readonly PrefabDefinition[], behaviors: readonly BehaviorRecord[]): void {
     this.definitions.clear();
+    this.put(definitions);
+    this.hydrateBehaviors(behaviors);
+  }
+
+  /** The project's scripts, all of them (every full state carries them; the definitions are read by id). */
+  hydrateBehaviors(behaviors: readonly BehaviorRecord[]): void {
     this.behaviors.clear();
-    for (const d of definitions) this.definitions.set(d.prefabId, cloneDefinition(d));
     for (const b of behaviors) this.behaviors.set(b.behaviorId, toDeclarationView(b));
   }
 
-  /** Add or replace definitions read by id (a list shows the index; a definition is read when it is used). */
-  putDefinitions(definitions: readonly PrefabDefinition[]): void {
-    for (const d of definitions) this.definitions.set(d.prefabId, cloneDefinition(d));
+  /**
+   * Add or replace definitions read by id (a list shows the index; a
+   * definition is read when it is used). One read again and unchanged stays
+   * the same object, so nothing made from it is made again.
+   */
+  put(definitions: readonly PrefabDefinition[]): void {
+    for (const d of definitions) {
+      const next = cloneDefinition(d);
+      if (!deepEqual(this.definitions.get(d.prefabId), next)) this.definitions.set(d.prefabId, next);
+    }
   }
 
-  hasDefinition(prefabId: string): boolean {
+  /** Let go of prefabs the project no longer has. */
+  drop(prefabIds: readonly string[]): void {
+    for (const id of prefabIds) this.definitions.delete(id);
+  }
+
+  /** Whether a prefab's definition is read. */
+  has(prefabId: string): boolean {
     return this.definitions.has(prefabId);
   }
 
@@ -104,7 +124,7 @@ export class PrefabProjection {
   }
 
   /** The ids of the definitions read so far (a new id is checked against the index, not this). */
-  get prefabIds(): string[] {
+  ids(): string[] {
     return this.listDefinitions().map((d) => d.prefabId);
   }
 

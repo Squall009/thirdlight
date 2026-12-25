@@ -25,11 +25,23 @@ export interface IndexList {
   readonly error: string | null;
 }
 
-interface Cache {
+/** The pages read of one query at one version of the index. */
+export interface IndexPages {
+  /** The query's key, then `|` and the version. */
   readonly key: string;
   readonly pages: Map<number, readonly IndexEntryView[]>;
   readonly loading: Set<number>;
   total: number | null;
+}
+
+/**
+ * The pages to show until those of a new version of the index arrive: the
+ * same query's from the last version that has any (changes that follow each
+ * other faster than a page is read must not blank the list).
+ */
+export function pagesMeanwhile(last: IndexPages | null, meanwhile: IndexPages | null, query: string): IndexPages | null {
+  if (last === null || last.key.slice(0, last.key.lastIndexOf('|')) !== query) return null;
+  return last.pages.size > 0 ? last : meanwhile;
 }
 
 export function queryKey(q: IndexQuery): string {
@@ -42,12 +54,11 @@ export function useIndexList(query: IndexQuery, enabled = true): IndexList {
   const cacheKey = `${key}|${version}`;
   const [, redraw] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const cacheRef = useRef<Cache | null>(null);
+  const cacheRef = useRef<IndexPages | null>(null);
   /** The pages of this query from before the index changed, shown until they are read again. */
-  const staleRef = useRef<Cache | null>(null);
+  const staleRef = useRef<IndexPages | null>(null);
   if (cacheRef.current === null || cacheRef.current.key !== cacheKey) {
-    const old = cacheRef.current;
-    staleRef.current = old !== null && old.key.slice(0, old.key.lastIndexOf('|')) === key ? old : null;
+    staleRef.current = pagesMeanwhile(cacheRef.current, staleRef.current, key);
     cacheRef.current = { key: cacheKey, pages: new Map(), loading: new Set(), total: null };
   }
   const queryRef = useRef(query);

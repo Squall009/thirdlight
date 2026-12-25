@@ -8,8 +8,8 @@
  *
  * Normative rules implemented here:
  *
- *  - the summaries are read again after every full state (establish/re-attach/resync)
- *    and updated from the same `mutation.applied` `change` records the scene
+ *  - the summaries are read again after every full state (establish/re-attach/resync),
+ *    each shown as it was until then, and updated from the same `mutation.applied` `change` records the scene
  *    projection uses; `mutation.applied` never carries bytes;
  *  - a **reimport** appends a version and moves `currentVersion`; it never
  *    touches an entity — referencing placements keep their entity IDs,
@@ -24,6 +24,7 @@
 
 import type { AssetSummary, ChangeData, CommandAssetRecord, PublishAssetChange } from '@thirdlight/commands';
 import { audioSummaryOf, textureHasStreamableChain, textureStreamingOf } from '@thirdlight/project-model/limits';
+import { deepEqual } from './descriptor-fields';
 import type { ProjectedEntity } from './projection';
 
 /** One catalog asset summary exactly as `queryAssets`/full state returns it. */
@@ -49,15 +50,32 @@ export interface FullContentState {
 export class ContentProjection {
   private assets = new Map<string, AssetView>();
 
-  /** Start again from these summaries (a full state: the ones read so far may be stale). */
+  /** Start again from these summaries. */
   hydrate(content: FullContentState | null | undefined): void {
     this.assets.clear();
     this.put(content?.assets ?? []);
   }
 
-  /** Add or replace summaries read by id (what a list, picker or the Scene view needs now). */
+  /**
+   * Add or replace summaries read by id (what a list, picker or the Scene view
+   * needs now). One read again and unchanged stays the same object, so
+   * nothing made from it is made again.
+   */
   put(summaries: readonly AssetSummary[]): void {
-    for (const a of summaries) this.assets.set(a.assetId, cloneSummary(a));
+    for (const a of summaries) {
+      const next = cloneSummary(a);
+      if (!deepEqual(this.assets.get(a.assetId), next)) this.assets.set(a.assetId, next);
+    }
+  }
+
+  /** Let go of assets the project no longer has. */
+  drop(assetIds: readonly string[]): void {
+    for (const id of assetIds) this.assets.delete(id);
+  }
+
+  /** The ids of the summaries read so far. */
+  ids(): string[] {
+    return [...this.assets.keys()];
   }
 
   has(assetId: string): boolean {
