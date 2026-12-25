@@ -1,0 +1,27 @@
+# Once a week, and on a pull request that changes the packages: red when one of them has a known security problem.
+# Problems are found in packages that nobody touched, so a check of the changes alone would never see them.
+name: Package security
+
+on:
+  schedule:
+    - cron: '23 13 * * 1'
+  pull_request:
+    paths: [package-lock.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Known security problems
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.24.0
+      - run: npm audit --package-lock-only --audit-level=moderate
