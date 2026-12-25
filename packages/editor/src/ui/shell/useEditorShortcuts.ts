@@ -129,3 +129,17 @@ export function useEditorShortcuts(deps: EditorShortcutsDeps): void {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- the key listeners are installed once; undo, redo, del and setSelectedId are stable callbacks declared further down
 
 }
+
+/** Shift+F11 toggles full screen, wherever the focus is (plain F11 belongs to the browser). */
+export function useFullScreenKey(): void {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'F11' || !e.shiftKey) return;
+      e.preventDefault();
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+      else void document.documentElement.requestFullscreen().catch(() => undefined);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+}

@@ -6,7 +6,7 @@
  * "after" side alone, so on the socket:
  *
  * - every `previous` (top level, per moved entity, the entity order, the
- *   header transform) is left out — about half of every set-style change,
+ *   header transform, an edit's further objects) is left out — about half of every set-style change,
  *   and the whole entity-id order a reorder repeats;
  * - a change that carries a whole keyed list (`setMaterials`, `setAnimators`)
  *   sends a delta instead: the ids in order plus only the items that differ
@@ -56,6 +56,7 @@ export function toWireChange(change: ChangeData): Record<string, unknown> {
   if (out['order'] !== null && typeof out['order'] === 'object') out['order'] = withoutPrevious(out['order']);
   if (out['transform'] !== null && typeof out['transform'] === 'object' && type === 'updateEntity') out['transform'] = withoutPrevious(out['transform']);
   if (type === 'moveEntities' && Array.isArray(out['entities'])) out['entities'] = (out['entities'] as unknown[]).map(withoutPrevious);
+  if (type === 'updateEntity' && Array.isArray(out['others'])) out['others'] = (out['others'] as unknown[]).map(withoutPrevious);
   // An undone folder import names the records it forgets; their ids are enough.
   if (type === 'importAssets' && Array.isArray(out['removed'])) out['removed'] = (out['removed'] as { assetId: string }[]).map((r) => ({ assetId: r.assetId }));
   return out;

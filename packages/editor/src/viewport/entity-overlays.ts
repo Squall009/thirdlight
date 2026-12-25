@@ -135,7 +135,7 @@ export class EntityOverlays {
   private editing: ReadonlySet<string> = new Set();
   /** A scene's edit mode is open: no icon is drawn. */
   private allEditing = false;
-  private selectedId: string | null = null;
+  private selected: ReadonlySet<string> = new Set();
   private iconTable: IconTable = [];
 
   constructor(host: EntityOverlayHost) {
@@ -224,14 +224,23 @@ export class EntityOverlays {
     return this.gizmos.icons && !this.allEditing && !this.editing.has(id);
   }
 
-  /** The selected entity's icon wears its selected artwork. */
-  setSelected(id: string | null): void {
-    if (this.selectedId === id) return;
-    const before = this.selectedId === null ? undefined : this.built.get(this.selectedId);
-    if (before?.icon) setSpriteSelected(before.icon, false, () => this.host.requestRender());
-    this.selectedId = id;
-    const now = id === null ? undefined : this.built.get(id);
-    if (now?.icon) setSpriteSelected(now.icon, true, () => this.host.requestRender());
+  /** The chosen entities' icons wear their selected artwork. */
+  setSelected(ids: ReadonlySet<string>): void {
+    const before = this.selected;
+    this.selected = ids;
+    const wear = (of: ReadonlySet<string>, but: ReadonlySet<string>, on: boolean): void => {
+      for (const id of of) {
+        const icon = but.has(id) ? null : this.built.get(id)?.icon;
+        if (icon) setSpriteSelected(icon, on, () => this.host.requestRender());
+      }
+    };
+    wear(before, ids, false);
+    wear(ids, before, true);
+  }
+
+  /** The entities whose icon is drawn (it stands where the entity does). */
+  shownIcons(): string[] {
+    return [...this.built].flatMap(([id, b]) => (b.icon?.visible === true ? [id] : []));
   }
 
   /** A new adapter (another renderer backend): every group is attached to it. */
@@ -326,7 +335,7 @@ export class EntityOverlays {
     sprite.userData['iconKind'] = kind;
     sprite.visible = this.iconShown(e.id);
     fitSprite(sprite);
-    if (this.selectedId === e.id) setSpriteSelected(sprite, true, () => this.host.requestRender());
+    if (this.selected.has(e.id)) setSpriteSelected(sprite, true, () => this.host.requestRender());
     group.add(sprite);
     return sprite;
   }

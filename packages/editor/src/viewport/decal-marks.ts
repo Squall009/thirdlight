@@ -1,9 +1,8 @@
 /**
  * What the decal editor draws over the Scene view: each selected decal's
  * outline (the selection colour) with a square at each corner, a dashed
- * outline round the decal under the pointer, the primary selection's turn
- * ring with its knob and its size corner, and the rectangle a box selection
- * drags out (a page element over the canvas, so it is crisp at any zoom).
+ * outline round the decal under the pointer, and the primary selection's
+ * turn ring with its knob and its size corner.
  *
  * Outlines lie in the decal's image plane (its XY), at its width and height;
  * the grips keep a constant size on screen (`frame`).
@@ -52,7 +51,6 @@ export class DecalMarks {
   private readonly ringMat: THREE.LineBasicMaterial;
   /** Where the knob and the corner are in the world (what a press is tested against). */
   readonly gripWorld = { turn: new THREE.Vector3(), size: new THREE.Vector3() };
-  private box: HTMLDivElement | null = null;
 
   constructor(private readonly overlay: THREE.Object3D) {
     this.square.setAttribute('position', new THREE.BufferAttribute(UNIT_OUTLINE, 3));
@@ -162,29 +160,7 @@ export class DecalMarks {
     }
   }
 
-  /** The box selection's rectangle over `canvas` between two client points (null: none). */
-  setBox(canvas: HTMLCanvasElement, from: { x: number; y: number } | null, to?: { x: number; y: number }): void {
-    if (from === null || to === undefined) {
-      this.box?.remove();
-      this.box = null;
-      return;
-    }
-    const host = canvas.parentElement;
-    if (host === null) return;
-    if (this.box === null) {
-      this.box = document.createElement('div');
-      this.box.className = 'tl-decal-box';
-      this.box.setAttribute('aria-hidden', 'true');
-      host.appendChild(this.box);
-    }
-    const r = host.getBoundingClientRect();
-    const x = Math.min(from.x, to.x) - r.left;
-    const y = Math.min(from.y, to.y) - r.top;
-    Object.assign(this.box.style, { left: `${x}px`, top: `${y}px`, width: `${Math.abs(to.x - from.x)}px`, height: `${Math.abs(to.y - from.y)}px` });
-  }
-
   dispose(): void {
-    this.setBox(document.createElement('canvas'), null);
     this.setSelection([]);
     this.group.removeFromParent();
     this.square.dispose();

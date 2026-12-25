@@ -468,6 +468,7 @@ export const NODE_SIDE_ALLOWED = {
         'effects', // a new effect is built from the defaults the backend accepts
         'effect-graph-kinds', // effect graph ports resolve as the backend resolves them
         'plane-lock', // the gizmo holds a body to the plane the game locks it to
+        'transform-freedom', // a group's turn or scale leaves out the objects the model would refuse it on
         'shape-2d-3d', // a flat collider is drawn as the solid the game makes of it
         'voxel-world', // the Scene view streams a world with the settings the game resolves for it
         'voxel-structure', // the Scene view gives a structure's grid the box the backend's props rule and route give it

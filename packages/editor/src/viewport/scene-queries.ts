@@ -47,6 +47,14 @@ export function aimAtPointer(raycaster: THREE.Raycaster, camera: THREE.Camera, c
   raycaster.setFromCamera(new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1), camera);
 }
 
+/** The meshes at and under a drawn object, added to `out`; an entity's overlays are left out. */
+function meshesUnder(o: THREE.Object3D, out: THREE.Mesh[]): THREE.Mesh[] {
+  if (o.userData[OVERLAY_KEY] === true) return out;
+  if ((o as THREE.Mesh).isMesh === true) out.push(o as THREE.Mesh);
+  for (const c of o.children) meshesUnder(c, out);
+  return out;
+}
+
 export interface SceneQueriesHost {
   readonly adapter: () => SceneAdapter;
   readonly root: () => HTMLElement;
@@ -106,37 +114,51 @@ export class SceneQueries {
     return out;
   }
 
+  /** Every mesh an entity's node draws (not its overlays, not its children's), with current world matrices. */
+  drawnMeshes(id: string): THREE.Mesh[] {
+    const node = this.host.adapter().entityObject?.(id) ?? null;
+    return node === null ? [] : meshesUnder(node, []);
+  }
+
   /**
-   * Every mesh an entity draws itself (not its overlays, not its children's), with current world matrices. `paths`:
-   * with what it generates outside its node too (a building's or a spline's chunks carry its id, not its node).
+   * Every mesh each of these entities draws itself, in one pass over the view: `drawnMeshes`, with what it generates
+   * outside its node too (a building's or a spline's chunks carry its id, not its node). An entity that draws none
+   * is left out.
    */
-  drawnMeshes(id: string, paths = false): THREE.Mesh[] {
+  drawnBy(ids: Iterable<string>): Map<string, THREE.Mesh[]> {
     const adapter = this.host.adapter();
-    const node = adapter.entityObject?.(id) ?? null;
-    const out: THREE.Mesh[] = [];
-    const visit = (o: THREE.Object3D): void => {
-      if (o.userData[OVERLAY_KEY] === true) return;
-      if ((o as THREE.Mesh).isMesh === true) out.push(o as THREE.Mesh);
-      for (const c of o.children) visit(c);
-    };
-    if (node !== null) visit(node);
-    if (paths) for (const o of adapter.pickables?.() ?? []) if (o !== node && o !== this.host.overlay && adapter.paintOwnerOf?.(o) === id) visit(o);
+    const by = new Map<string, THREE.Mesh[]>();
+    for (const id of ids) by.set(id, this.drawnMeshes(id));
+    for (const o of adapter.pickables?.() ?? []) {
+      if (o === this.host.overlay || (adapter.entityOf?.(o) ?? null) !== null) continue;
+      const own = by.get(adapter.paintOwnerOf?.(o) ?? '');
+      if (own !== undefined) meshesUnder(o, own);
+    }
+    for (const [id, meshes] of by) if (meshes.every((m) => m.userData['tlBatch'] === true)) by.delete(id);
+    return by;
+  }
+
+  /** The world box round what each of these entities draws itself (the ones that draw something). */
+  boxesOf(ids: Iterable<string>): Map<string, THREE.Box3> {
+    const out = new Map<string, THREE.Box3>();
+    const one = new THREE.Box3();
+    for (const [id, meshes] of this.drawnBy(ids)) {
+      const box = new THREE.Box3();
+      for (const mesh of meshes) {
+        if (mesh.userData['tlBatch'] === true) continue;
+        mesh.updateWorldMatrix(true, false);
+        box.union(one.makeEmpty().expandByObject(mesh, false));
+      }
+      if (!box.isEmpty()) out.set(id, box);
+    }
     return out;
   }
 
+  /** The world box round what these entities draw together (empty: they draw nothing). */
   boundsOf(ids: readonly string[], include: (e: ProjectedEntity | undefined) => boolean): THREE.Box3 {
-    const box = new THREE.Box3();
-    const one = new THREE.Box3();
-    for (const id of ids) {
-      if (!include(this.host.synced.get(id))) continue;
-      for (const mesh of this.drawnMeshes(id, true)) {
-        if (mesh.userData['tlBatch'] === true) continue;
-        mesh.updateWorldMatrix(true, false);
-        one.makeEmpty().expandByObject(mesh, false);
-        box.union(one);
-      }
-    }
-    return box;
+    const all = new THREE.Box3();
+    for (const box of this.boxesOf(ids.filter((id) => include(this.host.synced.get(id)))).values()) all.union(box);
+    return all;
   }
 
   /**

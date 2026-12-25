@@ -1,4 +1,4 @@
-# Types (PrefabOverride to TrimCell)
+# Types (PrefabOverride to TimelineValue)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -717,8 +717,14 @@ interface SetBehaviorPropertiesArgs {
   entityId: string;
   /** `null` removes the component. */
   behaviorId: string | null;
-  /** Partial map of declared keys; omitted keys take their declaration default. */
+  /** Partial map of declared keys; an omitted key keeps the object's own value, or takes its declaration default when it has none. */
   values?: Record<string, PropertyValue>;
+  /**
+   * More objects that take the same script and `values` (each keeps its other
+   * values), in the same transaction: one revision, one undo — an edit of a
+   * multi-selection. Distinct, without `entityId`.
+   */
+  entityIds?: string[];
 }
 ```
 
@@ -746,8 +752,9 @@ interface SetComponentArgs {
    * With `entityIds`: each further object's own partial value, in the same
    * order (absent: `value` for each) — a field edited on a multi-selection
    * whose other parts differ per object (one decal's width among sizes).
+   * `null` removes the component from that object.
    */
-  values?: Record<string, unknown>[];
+  values?: (Record<string, unknown> | null)[];
 }
 ```
 
@@ -891,6 +898,14 @@ Declared in `packages/commands/src/types.ts`.
 interface SetTransformArgs {
   entityId: string;
   transform: PartialTransformArgs;
+  /**
+   * More objects placed with `entityId` in the same transaction: one
+   * revision, one undo — a multi-selection moved together. Distinct, without
+   * `entityId`.
+   */
+  entityIds?: string[];
+  /** With `entityIds`: each further object's own partial transform, in the same order (absent: `transform` for each). */
+  transforms?: PartialTransformArgs[];
 }
 ```
 
@@ -1534,19 +1549,4 @@ Declared in `packages/project-model/src/timelines.ts`.
 
 ```ts
 type TimelineValue = number | number[] | string;
-```
-
-<a id="type-trim-cell"></a>
-### TrimCell
-
-Declared in `packages/project-model/src/trim-sheet.ts`.
-
-```ts
-/** A decal cell's place on the sheet: a named rectangle in pixels, [x, y] its top-left corner counted from the image's top-left. */
-interface TrimCell {
-  /** The cell's name (an id), unique among the sheet's cells; decal materials name it. */
-  name: string;
-  /** [x, y, width, height] in pixels, inside the sheet. */
-  rect: [number, number, number, number];
-}
 ```

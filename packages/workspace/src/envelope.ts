@@ -847,11 +847,12 @@ const V2_CHANGE_KEYS: Record<string, readonly string[]> = {
   deleteResources: ['type', 'removed', 'restored', 'folders', 'kept', 'keptCount'],
 };
 
-/** Optional field names per change type (a world-keeping reparent's transform). */
+/** Optional field names per change type. */
 const V2_CHANGE_OPTIONAL_KEYS: Record<string, readonly string[]> = {
   // The prefabs an apply changed.
   prefabLinkEdit: ['prefabs', 'placed'],
-  updateEntity: ['transform'],
+  // A world-keeping reparent's transform; the further objects of an edit of several.
+  updateEntity: ['transform', 'others'],
   // A folder created with its children in one transaction (a multi-piece model drop).
   createEntity: ['children'],
   // A scene's look (with sceneId), and the looks of the scenes a scene-index change adds or removes.

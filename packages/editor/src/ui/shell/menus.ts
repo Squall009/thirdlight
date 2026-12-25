@@ -7,7 +7,8 @@ import { resetLayout } from '../layout';
 import type { Menu, MenuEntry, MenuItem } from '../MenuBar';
 import type { ClientUiState } from '../../session/client';
 import type { ProjectedEntity } from '../../session/projection';
-import { addEntries, createEntries, withOtherScene } from '../../session/descriptor-fields';
+import { createEntries, withOtherScene } from '../../session/descriptor-fields';
+import { carriers, selectionAddEntries, type SelectionAddEntry } from '../../session/selection-fields';
 import type { DescriptorRegistry } from '@thirdlight/project-model';
 import type { SceneHeaderView } from '../Hierarchy';
 import { resetWorkspaces } from '../workspace/EditorWindow';
@@ -32,8 +33,8 @@ export interface EditorMenuInput {
   entities: ProjectedEntity[];
   selected: ProjectedEntity | null;
   selectedId: string | null;
-  /** The components the selection carries (the Component menu's add/remove state). */
-  selectedComponents: Set<string>;
+  /** Every chosen object, the selected one first (the Component menu adds to and removes from all of them). */
+  chosen: readonly ProjectedEntity[];
   ui: ClientUiState;
   snapping: boolean;
   setSnapping: Dispatch<SetStateAction<boolean>>;
@@ -78,13 +79,12 @@ export interface EditorMenuInput {
 }
 
 export function editorMenus(input: EditorMenuInput): Menu[] {
-  const { registry, sceneHeaders, closedScenes, entities, selected, selectedId, selectedComponents, ui, snapping, setSnapping, snapSettings } = input;
+  const { registry, sceneHeaders, closedScenes, entities, selected, selectedId, chosen, ui, snapping, setSnapping, snapSettings } = input;
   const { gizmos, setGizmos, effectPreview, setEffectPreview, spritesPlay, setSpritesPlay, occlusionView, setOcclusionView, sceneLighting, setSceneLighting, workspace, workspaceDispatch, setCenterTab, setBottomTab, showProject, openProjectSettings, showToolWindow, openDecals, createPrefabFromSelection, createStructure, resync } = input;
   const { clipboardRef, copySelection, createEmpty, createEntityAt, createFolder, createLight, del, duplicate, newBox, paste, redo, undo } = input.scene;
   const { addComponentTo, colliderFromModel3D, editComponent } = input.entity;
   const { setDialog, openExport, setSnapDraft } = input.dialogs;
   const noSelection = selectedId === null;
-  const selComponents = selectedComponents;
   const v4Reason = 'gameplay components need a v4 project (scenes)';
   // The scene allows one directional and one ambient light.
   const hasDirectional = entities.some((e) => e.light?.type === 'directional');
@@ -191,7 +191,7 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
       // one item per component, presets as a submenu, and why an item cannot be added.
       items: (() => {
         if (registry === null) return [{ label: 'Loading components…', disabled: true, reason: 'the component descriptions are not loaded yet', onSelect: () => undefined }];
-        const entries = addEntries(registry, selComponents, { folder: selected?.kind === 'folder' });
+        const entries = selectionAddEntries(registry, chosen);
         const out: MenuEntry[] = [];
         let category: string | null = null;
         for (const c of registry.components) {
@@ -202,24 +202,24 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
           const first = mine[0]!;
           const blocked = noComponentTarget ? needObject : first.reason;
           const pickReason = first.pick.length > 0 ? `choose its ${first.pick.map((p) => p.split('/').pop()).join(', ')} in the Inspector (+ Add component)` : null;
-          const add = (value: unknown): void => {
-            if (selectedId !== null) void addComponentTo(selectedId, c.name, value as Record<string, unknown>);
+          const add = (e: SelectionAddEntry): void => {
+            if (e.takers.length > 0) void addComponentTo(e.takers, c.name, e.value as Record<string, unknown>);
           };
           if (mine.length > 1) {
-            const items: MenuEntry[] = mine.map((e) => ({ label: e.label.slice(c.label.length + 2), onSelect: () => add(e.value) }));
+            const items: MenuEntry[] = mine.map((e) => ({ label: e.label.slice(c.label.length + 2), onSelect: () => add(e) }));
             // A collider from the model's outline.
-            if (c.name === 'collider' && selectedId !== null) {
-              const id = selectedId;
-              items.push({ label: 'Box from model', onSelect: () => void colliderFromModel3D(id, 'box') }, { label: 'Convex hull from model', onSelect: () => void colliderFromModel3D(id, 'convex') }, { label: 'Mesh from model', onSelect: () => void colliderFromModel3D(id, 'mesh') });
+            if (c.name === 'collider' && first.takers.length > 0) {
+              const ids = first.takers;
+              items.push({ label: 'Box from model', onSelect: () => void colliderFromModel3D(ids, 'box') }, { label: 'Convex hull from model', onSelect: () => void colliderFromModel3D(ids, 'convex') }, { label: 'Mesh from model', onSelect: () => void colliderFromModel3D(ids, 'mesh') });
             }
             out.push({ label: c.label, disabled: blocked !== null, reason: blocked ?? '', items });
           } else {
-            out.push({ label: c.label, disabled: blocked !== null || pickReason !== null, reason: blocked ?? pickReason ?? '', onSelect: () => add(first.value) });
+            out.push({ label: c.label, disabled: blocked !== null || pickReason !== null, reason: blocked ?? pickReason ?? '', onSelect: () => add(first) });
           }
         }
-        const removable = registry.components.filter((c) => selComponents.has(c.name) && c.name !== 'transform' && c.name !== 'prefab' && c.name !== 'folder');
+        const removable = registry.components.filter((c) => selected?.components[c.name] !== undefined && c.name !== 'transform' && c.name !== 'prefab' && c.name !== 'folder');
         out.push('separator');
-        out.push({ label: 'Remove', disabled: noSelection || removable.length === 0, reason: noSelection ? need : 'no removable components', items: removable.map((c) => ({ label: c.label, onSelect: () => selectedId !== null && void editComponent(selectedId, c.name, null) })) });
+        out.push({ label: 'Remove', disabled: noSelection || removable.length === 0, reason: noSelection ? need : 'no removable components', items: removable.map((c) => ({ label: c.label, onSelect: () => void editComponent(carriers(chosen, c.name).map((e) => e.id), c.name, null) })) });
         return out;
       })(),
     },

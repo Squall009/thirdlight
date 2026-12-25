@@ -9,10 +9,9 @@
  * or discovers a schema by running anything — a declaration is data and is
  * consumed as data (no schema discovery by evaluating code).
  *
- * The module also builds the exact
- * `setBehaviorProperties` args: the whole values map is
- * sent, because omitted keys take their declaration default — editing one
- * property must not reset the others.
+ * The module also checks a property edit and gives the values its
+ * `setBehaviorProperties` sends (the edited key alone: the command keeps the
+ * object's other values).
  *
  * Pure: no DOM, no I/O, no Node builtins, no code evaluation.
  */
@@ -304,32 +303,14 @@ function parseText(
 
 // ---- the one typed command path for a property edit ---------------------------
 
-export interface SetBehaviorPropertiesArgsView {
-  entityId: string;
-  /** `null` removes the behavior component. */
-  behaviorId: string | null;
-  /** Present for an attach/update; absent when removing. */
-  values?: Record<string, PropertyValue>;
-}
-
-export type PlanEditResult =
-  | { ok: true; args: SetBehaviorPropertiesArgsView }
-  | { ok: false; error: ControlError };
+export type PlanEditResult = { ok: true; values: Record<string, PropertyValue> } | { ok: false; error: ControlError };
 
 /**
- * Build the exact `setBehaviorProperties` args for one property edit.
- * The **whole** declared values map is sent: omitted keys
- * take their declaration default, so a partial map would reset the other
- * properties. The changed key is the only value that differs.
+ * The `setBehaviorProperties` values of one property edit: the edited key
+ * alone, since the command keeps an object's values of the keys left out. So
+ * the same values serve every chosen object that carries the script.
  */
-export function planSetBehaviorProperties(
-  entityId: string,
-  behaviorId: string,
-  declaration: PropertyDeclaration,
-  current: StoredValues | null | undefined,
-  key: string,
-  value: unknown,
-): PlanEditResult {
+export function planPropertyEdit(behaviorId: string, declaration: PropertyDeclaration, key: string, value: unknown): PlanEditResult {
   const prop = declaration.properties.find((p) => p.key === key);
   if (prop === undefined) {
     return {
@@ -351,15 +332,17 @@ export function planSetBehaviorProperties(
   }
   const invalid = validatePropertyValue(prop, value);
   if (invalid) return { ok: false, error: { path: `/args/values/${key}`, ...invalid } };
-  const values: Record<string, PropertyValue> = {};
-  for (const p of declaration.properties) {
-    // Private properties are never sent (the backend refuses them).
-    if (isPrivateProperty(p)) continue;
-    const stored = own(current, p.key);
-    const kept = stored.present && stored.value !== undefined ? (stored.value as PropertyValue) : p.default;
-    values[p.key] = p.key === key ? (value as PropertyValue) : kept;
-  }
-  return { ok: true, args: { entityId, behaviorId, values } };
+  return { ok: true, values: { [key]: value as PropertyValue } };
+}
+
+/** The properties whose values differ between objects of one script (`recorded`: the values each stores). */
+export function differingProperties(controls: readonly PropertyControl[], recorded: readonly StoredValues[]): ReadonlySet<string> {
+  const differs = (c: PropertyControl): boolean =>
+    recorded.some((values) => {
+      const stored = own(values, c.key);
+      return formatPropertyValue(stored.present && stored.value !== undefined ? stored.value : c.default) !== formatPropertyValue(c.current);
+    });
+  return new Set(controls.filter(differs).map((c) => c.key));
 }
 
 // ---- definition/entity → control derivation ----------------------------------

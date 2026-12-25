@@ -17,6 +17,8 @@
 export { createSceneAdapter, type SceneAdapter, type SceneAdapterDiagnostics, type SceneAdapterOptions, type ScreenshotResult, type FrameDrawnInfo } from './adapter';
 // A sprite drawn on its own (the editor's previews), and what a view draws sprites from.
 export { SpriteStand, spriteSheetBox } from './sprite-stand';
+// On a sprite's mesh: its row puts its corners in place, so where it is drawn is its box, not its points.
+export { SPRITE_ROW_KEY } from './sprite-rows';
 export type { SpritesOption } from './sprite-sheets';
 export type { SceneRuntime } from './adapter-types';
 export { ERROR_CODES, RENDER_NOT_READY, type AdapterError, type AdapterErrorCode } from './errors';

@@ -10,9 +10,12 @@ import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } 
 import { pageSearch, resolveRendererPreference, type MaterialLibrary, type RendererInfo } from '@thirdlight/three-adapter';
 import type { readEditorConfig } from '../../config';
 import { SessionClient, type ClientUiState, type PlayStartResult } from '../../session/client';
+import { storeDrag } from '../../session/drag-store';
 import { Gesture } from '../../session/gesture';
+import { startsCopy } from '../../session/prefab-copy';
+import { boxedObjects, boxedSelection, pickedSelection, type Selection } from '../../session/scene-pick';
 import { loadSnapSettings, type SnapSettings } from '../../session/snapping';
-import { Viewport, type GizmoMode } from '../../viewport/viewport';
+import { Viewport } from '../../viewport/viewport';
 import type { ModelFiles } from '../../viewport/model-files';
 import { createSceneViewAssets } from '../../viewport/scene-assets';
 import { extractedImagePictures, TileThumbnails } from '../../viewport/thumbnails';
@@ -41,8 +44,6 @@ export interface EditorMountDeps {
   snappingRef: MutableRefObject<boolean>;
   shiftRef: MutableRefObject<boolean>;
   enterEditModeRef: MutableRefObject<(entityId: string, kind?: string, activated?: boolean) => boolean>;
-  /** The gizmo mode the Scene view's first picks select with. */
-  gizmoMode: GizmoMode;
   play: Pick<PlaySession, 'setPlaying' | 'setPlayInfo' | 'bridgeRef' | 'forwardRelayRef'>;
   /** Answers the backend's "Bake lighting" requests (the Lighting window's run, made after the mount). */
   lightingBakeRef: MutableRefObject<(relayId: string, sceneId: string) => void>;
@@ -60,7 +61,7 @@ export interface EditorMountDeps {
   setSceneRenderer: Dispatch<SetStateAction<RendererInfo | null>>;
   setViewFailures: Dispatch<SetStateAction<{ id: string; name: string; code: string; message: string }[]>>;
   setInstanceChunks: Dispatch<SetStateAction<Record<string, number>>>;
-  setSelectedId: (id: string | null) => void;
+  setSelection: Dispatch<SetStateAction<Selection>>;
   setSelectedCopy: Dispatch<SetStateAction<number | null>>;
   setSnapSettingsState: Dispatch<SetStateAction<SnapSettings>>;
   setTileThumbnails: Dispatch<SetStateAction<TileThumbnails | null>>;
@@ -72,7 +73,7 @@ export interface EditorMountDeps {
 export function useEditorMount(deps: EditorMountDeps): void {
   // The viewport and session client are made once per mount: the effect reads the first render's deps.
   useEffect(() => {
-    const { cfg, clientRef, viewportRef, viewportHostRef, gestureRef, modelFilesRef, materialLibraryRef, loadTextureRef, previewTextureRef, workspaceRef, snappingRef, shiftRef, enterEditModeRef, gizmoMode, play, content, editCopies, forgetAssetPreview, refreshEntities, setLiveTransform, setUi, setCenterTab, workspaceDispatch, setSessionClient, setSceneRenderer, setViewFailures, setInstanceChunks, setSelectedId, setSelectedCopy, setSnapSettingsState, setTileThumbnails, setCatalogTick, reportFailure, setNotice } = deps;
+    const { cfg, clientRef, viewportRef, viewportHostRef, gestureRef, modelFilesRef, materialLibraryRef, loadTextureRef, previewTextureRef, workspaceRef, snappingRef, shiftRef, enterEditModeRef, play, content, editCopies, forgetAssetPreview, refreshEntities, setLiveTransform, setUi, setCenterTab, workspaceDispatch, setSessionClient, setSceneRenderer, setViewFailures, setInstanceChunks, setSelection, setSelectedCopy, setSnapSettingsState, setTileThumbnails, setCatalogTick, reportFailure, setNotice } = deps;
     const { setPlaying, setPlayInfo, bridgeRef, forwardRelayRef } = play;
     if (!cfg.current.ok) return;
     const config = cfg.current.config;
@@ -138,9 +139,10 @@ export function useEditorMount(deps: EditorMountDeps): void {
       },
     });
     const viewport = new Viewport(canvas, {
-      onPick: (id) => {
-        setSelectedId(id);
-        viewport.setSelected(id, gizmoMode);
+      onPick: (id, how) => setSelection((now) => pickedSelection(now, id, how)),
+      onBox: (objects, box, add) => {
+        const ids = boxedObjects(objects, box, (e) => startsCopy(e.prefab, (id) => client.prefabs.getDefinition(id)));
+        setSelection((now) => boxedSelection(now, ids, add));
       },
       onGestureBegin: (id) => {
         const base = client.entityTransform(id);
@@ -152,37 +154,16 @@ export function useEditorMount(deps: EditorMountDeps): void {
         // Only the readout changes (the entity list keeps its identity, so nothing else redraws).
         setLiveTransform({ id, position: t.position, rotation: t.rotation, scale: t.scale });
       },
-      onGestureEnd: async (id, transform) => {
+      onGestureEnd: async (_id, transform, others) => {
         const g = gestureRef.current;
         gestureRef.current = null;
+        const outcome = g === null ? null : await storeDrag(client, g, transform, others);
+        if (outcome?.stored === true) return;
+        if (outcome !== null && outcome.refused !== null) reportFailure('Move', outcome.refused);
         // Any outcome other than an accepted commit restores the projection
         // (an accepted commit arrives as mutation.applied and refreshes it).
-        const restore = (): void => {
-          refreshEntities();
-          viewport.syncEntities(sceneViewEntities(client));
-        };
-        if (!g) return restore();
-        g.setLocal(transform);
-        const outcome = g.decideCommit();
-        if (outcome.kind !== 'commit') return restore();
-        // A prop's block footprint follows it in the same command (the backend writes it).
-        const res = await client.command('setTransform', { entityId: id, transform: outcome.command.args.transform }, outcome.command.expectedRevision);
-        if (res.ok) return;
-        if (res.response.ok === false && res.response.code === 'revision_conflict') {
-          // Bounded auto-rebase (≤ 1) via the gesture; if it still conflicts,
-          // the conflict is surfaced in the status bar (explained, not lost).
-          const retried = g.handleResult(
-            { ok: false, code: 'revision_conflict', currentRevision: res.response.currentRevision ?? 0 },
-            () => client.entityTransform(id) ?? transform,
-          );
-          if (retried.kind === 'commit') {
-            const r2 = await client.command('setTransform', { entityId: id, transform: retried.command.args.transform }, retried.command.expectedRevision);
-            if (r2.ok) {
-              return;
-            }
-          }
-        }
-        restore();
+        refreshEntities();
+        viewport.syncEntities(sceneViewEntities(client));
       },
       // A dragged handle (any descriptor handle: sizes, radii, capsules, ranges, cones,
       // directions, paths, polygon corners) — one setComponent on release, one undo step.

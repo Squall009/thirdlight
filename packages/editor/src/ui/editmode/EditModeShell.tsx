@@ -201,7 +201,7 @@ export function EditModeShell(p: EditModeShellProps): JSX.Element | null {
       if (e.defaultPrevented || isTyping(e.target)) return;
       const action = editKeyAction(e, k.rail.length);
       if (action === null) {
-        if (viewportRef.current?.toolKey(e, k.tools) === true) e.preventDefault();
+        if (viewportRef.current?.toolKey(e, k.tools) === true || k.key?.(e, q.host) === true) e.preventDefault();
         return;
       }
       // A scene's mode has no object to frame or show alone: C is not its key, and Home frames only its selection.

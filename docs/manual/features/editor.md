@@ -249,6 +249,44 @@ sets none). An audio asset chosen in
 the project window shows in the Inspector: its load type, preload and a play
 button (after "enable preview sound").
 
+## Several objects at once
+
+Choose several objects and edit them together. Each edit is one undo step,
+also when the objects are in different scenes.
+
+- **Choosing.** In the Hierarchy Ctrl/Cmd+click takes an object in or out
+  and Shift+click chooses a range; the list of an open prefab's objects
+  works the same way. In the Scene view:
+  - Ctrl/Cmd+click takes an object in or out, also through a gizmo handle;
+    Shift+click takes it in.
+  - **Ctrl/Cmd + left drag** draws a box and chooses what lies wholly inside
+    it, by what the object draws or, when it draws nothing, by its icon.
+    What stands behind something else counts too. With Shift held the box
+    adds to what is chosen; Esc drops it.
+  - A prefab copy that is wholly inside counts as the one copy; otherwise
+    each of its objects counts by itself.
+  - A box leaves out locked and inactive objects and voxel worlds.
+- **Moving, turning and scaling.** The gizmo stands on the object chosen
+  last and takes the others along: they move the same way, turn with it as
+  one piece about its place, and scale by the same factor, each where it
+  stands. An object under another chosen one goes with it. Some objects
+  only go along: a spawn point and the player keep their facing and size, a
+  building stays level and keeps its size, and an object with a round
+  collider takes only an even scale.
+- **The Inspector** shows the object chosen last and how many are chosen. An
+  edit goes to every chosen object it fits, and changes only that field:
+  each keeps its other values. A section that not all of them have says so
+  ("on 4 of 9"). A value that differs between them shows as **—** (a switch
+  as a dash in its box) until you set it for all. **+ Add component** adds to
+  each object that can take the component, **remove** takes it off each that
+  has it. The name, and the sections with tools of their own (a building,
+  water, fog, a voxel world, ground cover rules), are those of the object
+  shown alone.
+- **MCP**: `setTransform`, `setComponent`, `setBehaviorProperties` and
+  `updateEntity` (flags, `addTags`, `removeTags`) take `entityIds`, further
+  objects of the same scene. `transforms` (`setTransform`) and `values`
+  (`setComponent`) give each of those its own.
+
 ## Hierarchy: folders and flags
 
 - **Folders** (GameObject → Folder, or `createEntity {kind: "folder"}`)
@@ -350,7 +388,8 @@ The Scene view's camera turns around a point in front of it:
 
 - **Left drag** on empty space turns the view around that point; **right
   drag** pans; the **wheel** and the **middle drag** move closer or further.
-  Shift or Ctrl with a left drag pans too.
+  Shift with a left drag pans too; Ctrl with a left drag draws a box
+  ([Several objects at once](#several-objects-at-once)).
 - **F** moves the point to the selected object's origin and keeps the
   distance; when that would put the camera inside the object (a building's
   walls), it frames the object from outside instead.
