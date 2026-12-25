@@ -191,6 +191,7 @@ interface UsedLike {
 }
 
 interface PipelinesLike {
+  getForRender?(ro: RenderObjectLike, promises?: Promise<void>[] | null): unknown;
   _getRenderPipeline(ro: RenderObjectLike, ...rest: unknown[]): unknown;
   /** Asked of each draw: one whose pipeline is not there is left out of the pass. */
   isReady?(ro: RenderObjectLike): boolean;
@@ -523,6 +524,20 @@ export function installBuildMarks(renderer: unknown): boolean {
         throw e;
       }
     };
+  /** The pipelines the driver still makes, each with what settles once it is there. */
+  const onTheWay = new WeakMap<object, Promise<void>>();
+  // One precompile's pipeline can be another's too (materials of one text), and three hands it on as it is: the second
+  // was through at once, and what it was for turned to a pipeline that was not there, which leaves it out of the picture.
+  const pipelineFor = pipelines.getForRender?.bind(pipelines);
+  if (pipelineFor !== undefined)
+    pipelines.getForRender = (ro, promises = null) => {
+      const waited = promises?.length;
+      const out = pipelineFor(ro, promises);
+      if (promises === null || promises.length !== waited || typeof out !== 'object' || out === null) return out;
+      const there = onTheWay.get(out);
+      if (there !== undefined) promises.push(there);
+      return out;
+    };
   const getRenderPipeline = pipelines._getRenderPipeline.bind(pipelines);
   pipelines._getRenderPipeline = (ro: RenderObjectLike, ...rest: unknown[]): unknown => {
     const before = pipelines.caches!.size;
@@ -543,7 +558,12 @@ export function installBuildMarks(renderer: unknown): boolean {
         if (material !== null && material !== undefined && backend?.get?.(out)?.error === true) markRefused(material);
       };
       heed();
-      for (const p of list.slice(beforePending)) void p.then(heed, heed);
+      const making = list.slice(beforePending);
+      for (const p of making) void p.then(heed, heed);
+      if (making.length > 0) {
+        const there = (): void => void onTheWay.delete(out);
+        onTheWay.set(out, Promise.all(making).then(there, there));
+      }
     }
     if (pipelines.caches!.size > before) perfMark(PIPELINE_MARK, detailOf(ro, perf.now() - t0, ahead));
     if (injectedAsync && out !== null && out !== undefined && typeof out === 'object' && frame!.pending.length > beforePending) {

@@ -83,6 +83,29 @@ it('shares a late colour pipeline across frames and keeps already compiled geome
   expect(sync).toEqual(['visible']);
 });
 
+it('has a precompile wait for a pipeline another one or a frame asked for before it', async () => {
+  const { frame, mesh, pipelines, asyncBuilds, finish } = await setup();
+  const [first, second, third]: Promise<void>[][] = [[], [], []];
+  const [a, b, c] = [mesh('one text'), mesh('one text'), mesh('drawn')];
+  pipelines.getForRender(a!, first!);
+  pipelines.getForRender(b!, second!);
+  frame(() => pipelines.updateForRender(c!));
+  pipelines.getForRender(mesh('drawn'), third!);
+  expect(asyncBuilds).toEqual(['one text', 'drawn']);
+  const through: string[] = [];
+  void Promise.all(second!).then(() => through.push('second'));
+  void Promise.all(third!).then(() => through.push('third'));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect([pipelines.isReady(b!), through]).toEqual([false, []]);
+  finish();
+  await Promise.all([...second!, ...third!]);
+  expect([pipelines.isReady(b!), pipelines.isReady(c!)]).toEqual([true, true]);
+  // There: whoever asks now has nothing to wait for.
+  const after: Promise<void>[] = [];
+  pipelines.getForRender(mesh('one text'), after);
+  expect(after).toEqual([]);
+});
+
 it('leaves precompile ownership, shadow, probe, override and out-of-frame draws intact even after an exception', async () => {
   const { frame, pending, mesh, pipelines, sync, finish, scene } = await setup();
   const warm: Promise<void>[] = [];
