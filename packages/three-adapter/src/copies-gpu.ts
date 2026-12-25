@@ -1749,6 +1749,8 @@ export class GpuCopySet {
       setCasterBoundsTest(d.mesh, null);
       delete d.mesh.userData[VIEW_CULL_KEY];
       d.mesh.removeFromParent();
+      // The render objects go with the draw: its material may outlive it, and would keep them.
+      d.mesh.dispose();
       // The geometry shares the model's attributes and index, which a plain dispose would free on the GPU.
       disposeSharingGeometry(d.geometry, []);
     }

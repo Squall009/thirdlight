@@ -636,9 +636,12 @@ describe('instance sets of one model drawn through its shared rows', () => {
     frame();
     frame();
     expect(sets[2]!.meshes.some((m) => m.visible)).toBe(true);
-    // The share let go (its last sets leave): every own mesh comes back.
+    // The share let go (its last sets leave): every own mesh comes back, and the renderer is told that its draws are gone.
+    let gone = 0;
+    for (const m of view) m.addEventListener('dispose', () => void (gone += 1));
     shares.dispose();
     expect(sets.every(own)).toBe(true);
+    expect(gone).toBe(view.length);
     occ.dispose();
   });
 });

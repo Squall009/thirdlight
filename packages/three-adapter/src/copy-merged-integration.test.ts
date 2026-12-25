@@ -32,7 +32,7 @@ import { InstanceOcclusion } from './occlusion-instances';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { hiddenWarmDraw, oneByProgramKey, programKeyOf, ProgramWarmer, shadowKeyOf } from './program-warmer';
 import { STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
-import { wgslRenderer } from './test-wgsl';
+import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { CullView, ViewCuller } from './view-cull';
 import type { ModelInstance } from './visual';
 import { syncWindStill, WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
@@ -468,6 +468,34 @@ describe('copy merged draws integration', () => {
     otherPathMesh.userData = { ...groupMeshes[0]!.userData, [COPY_ROW_KEY]: { ...(groupMeshes[0]!.userData[COPY_ROW_KEY] as CopyRowDraw), mergedPath: 'per-row' } };
     expect(programKeyOf(otherPathMesh)).not.toBe(programKeyOf(groupMeshes[0]!));
 
+    occ.dispose();
+  });
+
+  it('a group let go while its program waits to be built still builds the one its kind draws with', () => {
+    installGpuCopies();
+    const renderer = rendererWithFeature(true);
+    const occ = new InstanceOcclusion(renderer, { drawing: 1, firstPass: () => true }, undefined, undefined, undefined, true);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new MeshStandardNodeMaterial());
+    const world = new THREE.Matrix4();
+    const meshes = [{ mesh, group: 0, level: 0, near: false, staticAll: true }];
+    const src = makeSource({ count: 4, meshes, share: { groups: [{ distances: [0], culls: false }], meshes, world }, world });
+    occ.adoptCopies(src);
+    const camera = new THREE.PerspectiveCamera();
+    occ.update([], camera, undefined, makeCullView(camera));
+    const merged = [...occ.mergedDraws.groups()][0]!.mesh;
+    const scene = litScene();
+    const drawn = wgslOf(renderer, scene, merged);
+    expect(drawn.includes('instanceIndex')).toBe(true);
+
+    let told = 0;
+    merged.addEventListener('dispose', () => void (told += 1));
+
+    // Three keeps a program by its material and layout: the next group of this kind draws with what is built now.
+    occ.forgetCopies(src);
+    expect(occ.mergedDraws.size).toBe(0);
+    expect(wgslOf(renderer, scene, merged) === drawn).toBe(true);
+    // The renderer lets go of what it made for the draw.
+    expect(told).toBe(1);
     occ.dispose();
   });
 

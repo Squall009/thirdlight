@@ -434,6 +434,8 @@ export class CoverRows {
     this.undress?.();
     for (const d of this.draws) {
       d.mesh.removeFromParent();
+      // The render objects go with the draw: its material may outlive it, and would keep them.
+      d.mesh.dispose();
       disposeSharingGeometry(d.geometry, []);
     }
     this.draws.length = 0;

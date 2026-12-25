@@ -806,7 +806,9 @@ export class ProgramWarmer {
         groups.map((g) => g.map((x) => x.o)),
         (i, ok = true) => {
           marks[i]!.built = true;
-          for (const { key } of groups[i]!) {
+          for (const { o, d, also, key } of groups[i]!) {
+            // Let go while its program waited or was built: what the build made for the draw itself goes as it did.
+            if (!d.alive() && also?.some((w) => w.alive()) !== true) o.dispose();
             if (pending === undefined || key === undefined) continue;
             if (pending.map.get(key) === marks[i]) pending.map.delete(key);
             if (ok) pending.built?.add(key);
