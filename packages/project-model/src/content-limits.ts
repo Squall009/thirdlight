@@ -42,6 +42,13 @@ export const MAX_PREFAB_BYTES = MAX_CONTENT_FILE_BYTES;
  * limits but not commands.
  */
 export const MAX_REQUEST_BYTES = 65_536;
+/**
+ * The largest request of a command that names project items (delete, move or
+ * label a selection of the project window). An item takes at most about a
+ * hundred bytes and a selection may be every file of a project, so this
+ * leaves room for more than a hundred thousand.
+ */
+export const MAX_SELECTION_REQUEST_BYTES = 16_777_216;
 /** The most overrides one prefab instantiation request carries (commands and the editor's planner check it). */
 export const MAX_PREFAB_OVERRIDES = 64;
 export const MAX_ENUM_VALUES = 32;

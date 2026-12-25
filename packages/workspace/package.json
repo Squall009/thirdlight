@@ -6,7 +6,8 @@
   "description": "Thirdlight workspace service: the sole command executor (dedup, apply, durable atomic write, publish), the project storage layout, ownership and external-change handling, project creation, and the startup scan. Node only.",
   "exports": {
     ".": "./src/index.ts",
-    "./scene-routing": "./src/scene-routing.ts"
+    "./scene-routing": "./src/scene-routing.ts",
+    "./import-files": "./src/import-files.ts"
   },
   "dependencies": {
     "@thirdlight/asset-pipeline": "0.1.0",

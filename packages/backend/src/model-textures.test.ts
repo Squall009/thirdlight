@@ -301,6 +301,24 @@ describe('extract textures over HTTP (a project in the data root)', () => {
     expect(added.length).toBe(2);
   });
 
+  it('makes one texture of an image several models of one folder carry, and of a loose file a model is encoded from', async () => {
+    const pixels = checkerRgba(64, [77, 11, 99], [11, 99, 77]);
+    const lossy = await webp(pixels, 64, 64, { quality: 60 });
+    // The lossless original sorts before the models, so the folder's own import meets it first.
+    put('assets/fleet/a-hull.png', encodeRgbaPng(pixels, 64, 64));
+    const names = ['boat', 'ship', 'yacht'];
+    for (const name of names) put(`assets/fleet/${name}.glb`, quadGlb({ base: checker(64, [12, 34, 56], [65, 43, 21]), normal: lossy }, name, { base: 'paint', normal: 'a-hull' }));
+    const r = await command('importAssets', { folder: 'assets/fleet', extractTextures: true });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    const { change, folderImport } = r.json as { change: { added: AssetRow[] }; folderImport: { extracted: { path: string; images: { file?: string; reused?: boolean }[] }[] } };
+    expect(change.added.map((a) => `${a.kind} ${a.assetId}`).sort()).toEqual(['model boat', 'model ship', 'model yacht', 'texture a-hull', 'texture paint']);
+    expect(names.map((n) => asset(n)!.textures)).toEqual(names.map(() => ({ '0': 'paint', '1': 'a-hull' })));
+    expect(asset('a-hull')!.versions[0]!.convertedFrom).toMatchObject({ sourcePath: 'assets/fleet/a-hull.png', encoding: 'normal' });
+    // The first model wrote the picture; the others use its texture.
+    expect(folderImport.extracted.map((e) => e.images.map((i) => [i.file, i.reused ?? false]))).toEqual([false, true, true].map((reused) => [['assets/fleet/boat_textures/paint.png', reused], ['assets/fleet/a-hull.png', reused]]));
+    expect(existsSync(join(dir(), 'assets', 'fleet', 'ship_textures'))).toBe(false);
+  });
+
   it('encodes a WebP image to KTX2 by its use, as a PNG', async () => {
     const lossy = await webp(checkerRgba(64, [30, 140, 60], [220, 200, 40]), 64, 64, { quality: 70 });
     const r = await publish('leaf', quadGlb({ base: lossy, orm: ORM }, 'leaf', { base: 'leaf_albedo' }));

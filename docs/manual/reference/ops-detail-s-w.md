@@ -1,8 +1,21 @@
-# Command op arguments (setAssetOptions to writeKitTestScene)
+# Command op arguments (setAnimator to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-setAnimator"></a>
+## setAnimator
+
+Writes: [`content.animators`](content-blocks-animators.md#content-animators).
+
+Arguments (`args`):
+
+```ts
+{ controller: AnimatorController }
+```
+
+Types: [`AnimatorController`](types-a-f.md#type-animator-controller).
 
 <a id="op-setAssetOptions"></a>
 ## setAssetOptions
@@ -575,6 +588,29 @@ Arguments (`args`):
 /** `unpackPrefab`: the copy becomes plain objects (ids kept). */
 interface UnpackPrefabArgs {
   entityId: string;
+}
+```
+
+<a id="op-updateAssets"></a>
+## updateAssets
+
+Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
+
+Arguments (`args`):
+
+```ts
+/** `updateAssets` args. */
+interface UpdateAssetsArgs {
+  /** The assets to look at (absent, and no folders either: every asset whose file changed). */
+  assetIds?: string[];
+  /** Folders of the game folder: the assets whose files are in them, at any depth. */
+  folders?: string[];
+  /** How the named PNG, JPEG and WebP textures are imported from now on: encoded to KTX2 with this encoding, or `none` (as they are). */
+  ktx2?: 'none' | 'color' | 'normal' | 'data';
+  /** Whether the named models' images are texture assets from now on. */
+  extractTextures?: boolean;
+  /** Whether the named GLB models get generated levels of detail from now on. */
+  generateLods?: boolean;
 }
 ```
 

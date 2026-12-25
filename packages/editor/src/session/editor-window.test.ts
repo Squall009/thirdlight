@@ -62,6 +62,14 @@ describe('editor window', () => {
     expect(v).toEqual({ ...INITIAL_WORKSPACE });
   });
 
+  it('deleted items close their tabs together; keys with no tab open change nothing', () => {
+    const s = run({ type: 'open', doc: a }, { type: 'open', doc: b }, { type: 'open', doc: c }, { type: 'activate', key: 'script:door' });
+    const t = reduceWorkspace(s, { type: 'closeAll', keys: ['script:door', 'script:gone', 'script:mover'] });
+    expect(t.docs).toEqual([a]);
+    expect(t.active).toBe('animator:animator-01');
+    expect(reduceWorkspace(t, { type: 'closeAll', keys: ['script:door'] })).toBe(t);
+  });
+
   it('closing a tab behind keeps the one in front', () => {
     const s = run({ type: 'open', doc: a }, { type: 'open', doc: b }, { type: 'close', key: 'animator:animator-01' });
     expect(s.active).toBe('script:mover');

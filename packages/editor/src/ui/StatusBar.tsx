@@ -32,6 +32,11 @@ export function StatusBar({ state, onResync, renderer }: Props): JSX.Element {
           scene view: {renderer.backend ?? 'choosing'}{renderer.state !== 'ready' ? ` (${renderer.state})` : ''}
         </span>
       )}
+      {state.filesProgress !== null && (
+        <span className="tl-statusbar__files" role="status" data-testid="files-progress" title="Files the backend is reading, converting and encoding; you can keep working meanwhile">
+          importing files: {state.filesProgress.done.toLocaleString('en')} of {state.filesProgress.total.toLocaleString('en')}
+        </span>
+      )}
       {state.error && (
         <span className="tl-statusbar__error" title={state.error.message}>
           error {state.error.code}

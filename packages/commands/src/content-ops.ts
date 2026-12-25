@@ -147,7 +147,7 @@ function byId<T extends { assetId?: string; behaviorId?: string }>(a: T, b: T): 
 // ---- publishAsset ---------------------------------------------------------
 
 /** One version record from publish facts, published at `revision`. */
-function assetVersionRecord(args: PublishAssetArgs, version: number, revision: number): CommandAssetRecord['versions'][number] {
+function assetVersionRecord(args: Omit<PublishAssetArgs, 'mode'>, version: number, revision: number): CommandAssetRecord['versions'][number] {
   return {
     version,
     sourceDigest: args.sourceDigest,
@@ -186,6 +186,19 @@ function extractedFieldsOf(args: PublishAssetArgs, existing: CommandAssetRecord 
   return {
     ...(on ? { extractTextures: true as const } : {}),
     ...(args.textures !== undefined && Object.keys(args.textures).length > 0 ? { textures: { ...args.textures } } : {}),
+  };
+}
+
+/** The record after a re-import: the file's new version in place of the last (`keptVersions`: older ones a binding still names). */
+export function reimportedAssetRecord(existing: CommandAssetRecord, args: Omit<PublishAssetArgs, 'mode'>, revision: number, keptVersions: CommandAssetRecord['versions']): CommandAssetRecord {
+  const version = existing.currentVersion + 1;
+  const { extractTextures: _setting, textures: _images, ...rest } = deepClone(existing);
+  return {
+    ...rest,
+    displayName: args.displayName ?? existing.displayName,
+    currentVersion: version,
+    versions: [...deepClone(keptVersions), assetVersionRecord(args, version, revision)],
+    ...extractedFieldsOf({ ...args, mode: 'reimport' }, existing),
   };
 }
 
@@ -273,20 +286,7 @@ export function applyPublishAsset(input: OpInput, args: PublishAssetArgs): OpOut
   if (bake !== null && !bake.ok) return bake;
 
   const version = existing !== null ? existing.currentVersion + 1 : 1;
-  const versionRecord = assetVersionRecord(args, version, input.revision);
-  const published: CommandAssetRecord =
-    existing !== null
-      ? (() => {
-          const { extractTextures: _setting, textures: _images, ...rest } = deepClone(existing) as CommandAssetRecord;
-          return {
-            ...rest,
-            displayName: args.displayName ?? existing.displayName,
-            currentVersion: version,
-            versions: [...deepClone(keptVersions), versionRecord],
-            ...extractedFieldsOf(args, existing as CommandAssetRecord),
-          };
-        })()
-      : createdAssetRecord(args, input.revision);
+  const published = existing !== null ? reimportedAssetRecord(existing as CommandAssetRecord, args, input.revision, keptVersions as CommandAssetRecord['versions']) : createdAssetRecord(args, input.revision);
   const record: CommandAssetRecord = bake === null ? published : ({ ...published, materials: bake.plan.materials } as CommandAssetRecord);
   const assets = [
     ...catalog.assets.filter((a) => a.assetId !== args.assetId),

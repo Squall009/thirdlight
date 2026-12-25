@@ -33,7 +33,7 @@ under it) whenever the controller defines them.
 
 ## Through the API
 
-1. The controller ([`setAnimator`](../reference/ops-detail-a-s.md#op-setAnimator),
+1. The controller ([`setAnimator`](../reference/ops-detail-s-w.md#op-setAnimator),
    [`AnimatorController`](../reference/types-a-f.md#type-animator-controller)):
    ```json
    {"controller": {"controllerId": "hero", "name": "Hero",

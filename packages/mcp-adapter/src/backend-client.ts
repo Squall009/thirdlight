@@ -13,6 +13,8 @@
  * fields (revision, currentRevision, session IDs).
  */
 
+import { isFileWorkOp } from '@thirdlight/protocol';
+
 export interface BackendClientOptions {
   /** The backend authoring origin, e.g. `http://127.0.0.1:8501` (no trailing slash). */
   readonly authoringOrigin: string;
@@ -130,7 +132,9 @@ export class BackendClient {
    *  the body, not the URL), so it is set here for every command. */
   command(projectId: string, envelope: Record<string, unknown>): Promise<BackendResponse> {
     const body: Record<string, unknown> = { ...envelope, projectId };
-    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/commands`, body, true);
+    // The files of an import are read, converted and encoded before its command runs.
+    const bound = isFileWorkOp(envelope['op']) ? this.convertMs : this.timeoutMs;
+    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/commands`, body, true, bound);
   }
 
   /** The same client with another per-request timeout (a long input exercise waits for its span). */

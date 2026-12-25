@@ -348,6 +348,23 @@ if (existsSync(join(root, BACKEND_ENTRY))) {
     external: ['ktx2-encoder', 'jpeg-js', '@jsquash/webp'],
   });
   console.log('build: backend (KTX2 encoder worker): packages/backend/src/ktx2-worker.ts -> dist/backend/ktx2-worker.mjs');
+  // The import threads' script (files read, hashed and inspected side by side), beside the bundle.
+  await esbuild.build({
+    entryPoints: [join(root, 'packages/backend/src/asset-worker.ts')],
+    outfile: join(root, 'dist/backend/asset-worker.mjs'),
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    packages: 'bundle',
+    treeShaking: true,
+    sourcemap: false,
+    minify: false,
+    external: ['ktx2-encoder', 'jpeg-js', '@jsquash/webp'],
+    banner: {
+      js: 'import { createRequire as __tl_createRequire } from "node:module"; const require = __tl_createRequire(import.meta.url);',
+    },
+  });
+  console.log('build: backend (import worker): packages/backend/src/asset-worker.ts -> dist/backend/asset-worker.mjs');
   // The voxel far cache worker thread, beside the bundle too.
   await esbuild.build({
     entryPoints: [join(root, 'packages/backend/src/far-cache-worker.ts')],

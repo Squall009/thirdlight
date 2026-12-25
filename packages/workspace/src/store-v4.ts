@@ -301,6 +301,27 @@ function fileJsonBytes(doc: unknown): Uint8Array {
   return new TextEncoder().encode(`${layoutProjectJson(doc)}\n`);
 }
 
+/**
+ * The largest command result a file's retry block holds. A file is written
+ * whole with every edit to it, and a batch command's result names every item
+ * it touched (megabytes for thousands of files): one that large answers its
+ * retry from memory while the project is open. After a restart that retry is
+ * refused as made on an older revision; it never runs a second time.
+ */
+export const RETRY_RESULT_FILE_BYTES_MAX = 64 * 1024;
+
+const recordBytes = new WeakMap<RetryRecord, number>();
+
+/** The retry block of a file, without the results too large for it. */
+function retryBlockOf(records: readonly RetryRecord[]): { recordVersion: number; retention: number; records: readonly RetryRecord[] } {
+  const small = (r: RetryRecord): boolean => {
+    const bytes = recordBytes.get(r) ?? JSON.stringify(r).length;
+    recordBytes.set(r, bytes);
+    return bytes <= RETRY_RESULT_FILE_BYTES_MAX;
+  };
+  return { recordVersion: RETRY_RECORD_VERSION, retention: RETRY_RETENTION, records: records.filter(small) };
+}
+
 export function contentFileBytes(projectId: string, revision: number, content: ContentCatalogV4, records: readonly RetryRecord[]): Uint8Array {
   return fileJsonBytes({
     storageVersion: CONTENT_STORAGE_VERSION,
@@ -308,7 +329,7 @@ export function contentFileBytes(projectId: string, revision: number, content: C
     projectId,
     revision,
     content: projectWidePart(content),
-    retry: { recordVersion: RETRY_RECORD_VERSION, retention: RETRY_RETENTION, records },
+    retry: retryBlockOf(records),
   });
 }
 
@@ -321,7 +342,7 @@ export function sceneFileBytes(projectId: string, scene: SceneV4, records: reado
     projectId,
     scene: split.scene,
     ...(split.index.length > 0 ? { blockChunks: split.index, ...(chunkFormat === 'binary' ? { [SCENE_CHUNK_FORMAT_KEY]: 'binary' } : {}) } : {}),
-    retry: { recordVersion: RETRY_RECORD_VERSION, retention: RETRY_RETENTION, records },
+    retry: retryBlockOf(records),
   });
 }
 
@@ -1230,15 +1251,17 @@ export function recordCachePath(dir: string, assetId: string): string | null {
 /**
  * Keep the record cache in step with the sidecars a transaction wrote (best
  * effort, not flushed: it is a cache). A sidecar the editor removed (an asset
- * deleted or forgotten) leaves the cache first, so the open does not put it
- * back; a move removes and writes one id, so removals go first.
+ * deleted or forgotten) leaves the cache too, so the open does not put it
+ * back; one it moved stays in it, written over.
  */
 function mirrorSidecarRecords(ops: WriteOps, dir: string, writes: readonly FileWrite[], known: Pick<ReadonlyMap<string, KnownFile>, 'get'>): void {
-  for (const w of writes) {
-    if (w.bytes !== null || !isSidecarRel(w.rel)) continue;
+  const sidecars = writes.filter((w) => isSidecarRel(w.rel));
+  const kept = mirrorSidecars(ops, dir, sidecars.flatMap((w) => (w.bytes === null ? [] : [w.bytes])));
+  for (const w of sidecars) {
+    if (w.bytes !== null) continue;
     const before = known.get(w.rel);
     const doc = before === undefined ? null : parseSidecar(before.bytes);
-    const cached = doc === null ? null : recordCachePath(dir, doc.id);
+    const cached = doc === null || kept.has(doc.id) ? null : recordCachePath(dir, doc.id);
     if (cached === null) continue;
     try {
       ops.removeFile(cached);
@@ -1246,21 +1269,28 @@ function mirrorSidecarRecords(ops: WriteOps, dir: string, writes: readonly FileW
       // not cached
     }
   }
-  for (const w of writes) if (w.bytes !== null && isSidecarRel(w.rel)) mirrorSidecar(ops, dir, w.bytes);
 }
 
-/** One sidecar's bytes into the record cache (skipped when it holds no record). */
-export function mirrorSidecar(ops: WriteOps, dir: string, bytes: Uint8Array): void {
-  const doc = parseSidecar(bytes);
-  if (doc === null || doc.record === undefined) return;
-  const target = recordCachePath(dir, doc.id);
-  if (target === null) return;
-  try {
-    mkdirSync(dirname(target), { recursive: true, mode: 0o755 });
-    writeAtomic({ dir: dirname(target), target, bytes, allowedPreHashes: [], previousHash: null, ops: { ...ops, fsyncFile: () => undefined, fsyncDir: () => undefined } });
-  } catch {
-    // a cache: the next write or open fills it
+/** Sidecars' bytes into the record cache (one that holds no record is skipped); the ids it holds now. */
+export function mirrorSidecars(ops: WriteOps, dir: string, sidecars: readonly Uint8Array[]): Set<string> {
+  const kept = new Set<string>();
+  const folder = join(dir, ...RECORD_CACHE_SEGMENTS);
+  const unflushed: WriteOps = { ...ops, fsyncFile: () => undefined, fsyncDir: () => undefined };
+  let folderMade = false;
+  for (const bytes of sidecars) {
+    const doc = parseSidecar(bytes);
+    const target = doc === null || doc.record === undefined ? null : recordCachePath(dir, doc.id);
+    if (target === null) continue;
+    try {
+      if (!folderMade) mkdirSync(folder, { recursive: true, mode: 0o755 });
+      folderMade = true;
+      writeAtomic({ dir: folder, target, bytes, allowedPreHashes: [], previousHash: null, ops: unflushed });
+      kept.add(doc!.id);
+    } catch {
+      // a cache: the next write or open fills it
+    }
   }
+  return kept;
 }
 
 /** A cached sidecar of an asset (null: none, or not one this build reads). */

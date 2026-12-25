@@ -14,6 +14,7 @@
  *   --compare FILE                 compare the run against a baseline; exit 1 on a regression
  *
  *   scale [options]                the scale bench instead (tools/perf/scale-run.ts lists its options)
+ *   batch [options]                import, delete, update and move many files at once in a 10,000-file project, on the backend alone (tools/perf/batch-run.ts lists its options)
  *   ports [options]                parallel backend starts (tools/perf/port-stress.ts lists its options)
  *   village [options]              the village class's export against plain three.js (tools/perf/village-run.ts lists its options)
  *   level [options]                the level-building classes, block area and landscape (tools/perf/level-run.ts lists its options)
@@ -41,6 +42,11 @@ const argv = process.argv.slice(2);
 if (argv[0] === 'scale') {
   const { runScaleCli } = await import('./scale-run');
   await runScaleCli(argv.slice(1));
+  process.exit(0);
+}
+if (argv[0] === 'batch') {
+  const { runBatchCli } = await import('./batch-run');
+  await runBatchCli(argv.slice(1));
   process.exit(0);
 }
 if (argv[0] === 'village') {

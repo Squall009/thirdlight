@@ -97,6 +97,7 @@ interface MutationFailure {
 | [`deleteMaterial`](ops-detail-a-s.md#op-deleteMaterial) | { materialId: string } | `materials` |
 | [`deleteMaterialProfile`](ops-detail-a-s.md#op-deleteMaterialProfile) | { profileId: string } | `materialProfiles` |
 | [`deletePrefab`](ops-detail-a-s.md#op-deletePrefab) | { prefabId: string } | `prefabs` |
+| [`deleteResources`](ops-detail-a-s.md#op-deleteResources) | DeleteResourcesArgs | `assets` |
 | [`deleteScene`](ops-detail-a-s.md#op-deleteScene) | SceneIndexArgs | `scenes` |
 | [`deleteScriptLibrary`](ops-detail-a-s.md#op-deleteScriptLibrary) | { libraryId: string } | `scriptLibraries` |
 | [`deleteSpeaker`](ops-detail-a-s.md#op-deleteSpeaker) | { speakerId: string } | `speakers` |
@@ -138,7 +139,7 @@ interface MutationFailure {
 | [`revokeBehaviorTrust`](ops-detail-a-s.md#op-revokeBehaviorTrust) | { sourceDigest: string } | `behaviorTrust` |
 | [`rewriteSplines`](ops-detail-a-s.md#op-rewriteSplines) | { world: string } |  |
 | [`setAddress`](ops-detail-a-s.md#op-setAddress) | SetAddressArgs | `loadable`, `assets` |
-| [`setAnimator`](ops-detail-a-s.md#op-setAnimator) | { controller: AnimatorController } | `animators` |
+| [`setAnimator`](ops-detail-s-w.md#op-setAnimator) | { controller: AnimatorController } | `animators` |
 | [`setAssetOptions`](ops-detail-s-w.md#op-setAssetOptions) | SetAssetOptionsArgs | `assets` |
 | [`setBehaviorGroups`](ops-detail-s-w.md#op-setBehaviorGroups) | { groups: string[] } | `behaviorGroups` |
 | [`setBehaviorProperties`](ops-detail-s-w.md#op-setBehaviorProperties) | SetBehaviorPropertiesArgs |  |
@@ -180,6 +181,7 @@ interface MutationFailure {
 | [`setVoxelLayer`](ops-detail-s-w.md#op-setVoxelLayer) | { world: string; layer: number; on?: boolean; name?: string; biomes?: string[] } |  |
 | [`undo`](ops-detail-s-w.md#op-undo) | EmptyArgs |  |
 | [`unpackPrefab`](ops-detail-s-w.md#op-unpackPrefab) | UnpackPrefabArgs |  |
+| [`updateAssets`](ops-detail-s-w.md#op-updateAssets) | UpdateAssetsArgs | `assets` |
 | [`updateEntity`](ops-detail-s-w.md#op-updateEntity) | UpdateEntityArgs |  |
 | [`updatePrefab`](ops-detail-s-w.md#op-updatePrefab) | UpdatePrefabArgs | `prefabs` |
 | [`writeKitTestScene`](ops-detail-s-w.md#op-writeKitTestScene) | { world: string; origin: [number, number, number]; material: number } |  |

@@ -37,9 +37,10 @@ import { join } from 'node:path';
 
 import { ID_RE } from '@thirdlight/project-model/limits';
 import { isVoxelWorldOp } from '@thirdlight/protocol';
-import { RETIRED_FORMAT_CODE, type MutationSuccess, type StageInspector, type VoxelCommandResult, type WorkspaceService } from '@thirdlight/workspace';
+import { RETIRED_FORMAT_CODE, type MutationSuccess, type VoxelCommandResult, type WorkspaceService } from '@thirdlight/workspace';
 
-import { importJobPort, inspectAssetBytes, runCommandNow } from './asset-files';
+import { runCommandNow } from './asset-files';
+import { factsOfBytes, type Facts } from './asset-jobs';
 import type { TextureExtraction } from './model-textures';
 
 export interface PackAsset {
@@ -186,7 +187,6 @@ export type PackVoxelRunner = (projectId: string, envelope: Record<string, unkno
 
 export interface PackInstallerDeps {
   service: WorkspaceService;
-  inspector: StageInspector;
   engineRoot: string | undefined;
   now: () => number;
   /** A command the add ran was applied (the change feed). */
@@ -266,14 +266,14 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     const voxelOp = pack.commands.find((c) => isVoxelWorldOp(c.op));
     if (voxelOp !== undefined && voxels === undefined) return { ok: false, status: 400, code: 'pack_invalid', message: `pack "${packId}": ${voxelOp.op} is a voxel world op, which only a new project's template setup runs` };
     // Every file held and inspected before the first command: a file the importer refuses stops the add with nothing run.
-    const inspected: { asset: PackAsset; sourceDigest: string; sourceByteLength: number; importRecipe?: unknown; metrics?: unknown; skin?: unknown[] }[] = [];
+    const inspected: ({ asset: PackAsset } & Facts)[] = [];
     for (const a of pack.assets) {
       const bytes = files.get(a.file)!;
       const held = service.holdAssetBytes(projectId, bytes);
       if (!held.ok) return { ok: false, status: 500, code: held.error.code, message: `${a.file}: ${held.error.message ?? held.error.code}` };
-      const p = inspectAssetBytes(deps.inspector, importJobPort(deps.now, 'pack', a.displayName), bytes, a.kind);
+      const p = factsOfBytes(bytes, a.kind);
       if ('code' in p) return { ok: false, status: 400, code: p.code, message: `${a.file}: ${p.message}` };
-      inspected.push({ asset: a, sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, ...(p.skin !== undefined ? { skin: p.skin } : {}) });
+      inspected.push({ asset: a, ...p });
     }
     const added: { op: string; id: string }[] = [];
     let revision = captured.read.revision;
@@ -292,7 +292,7 @@ export function createPackInstaller(deps: PackInstallerDeps) {
     };
     for (const { asset: a, ...p } of inspected) {
       const importedAt = new Date(deps.now()).toISOString().replace(/\.\d{3}Z$/, 'Z');
-      const args = { mode: 'create', assetId: a.assetId, kind: a.kind, displayName: a.displayName, sourceDigest: p.sourceDigest, sourceByteLength: p.sourceByteLength, importRecipe: p.importRecipe, metrics: p.metrics, ...(p.skin !== undefined ? { skin: p.skin } : {}), importedAt, folder: pack.folder };
+      const args = { mode: 'create', assetId: a.assetId, kind: a.kind, displayName: a.displayName, ...p, importedAt, folder: pack.folder };
       // The publish step every asset goes through: a model's images become texture assets, as an upload's do.
       let failed: PackAddResult | null = null;
       const prepared = deps.textures === undefined ? null : await deps.textures.extractForPublish(projectId, args, (op, a2) => {

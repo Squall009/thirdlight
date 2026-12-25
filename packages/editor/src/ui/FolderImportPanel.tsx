@@ -10,7 +10,7 @@
 import { useRef, useState, type JSX } from 'react';
 
 import type { ProjectFileListing } from '../session/client-core';
-import { describeFolderImport, parseLabels, planFolderUpload, type FolderImportView, type PickedFile } from '../session/folder-upload';
+import { describeFolderImport, describeUploadFailures, parseLabels, planFolderUpload, uploadFiles, type FolderImportView, type PickedFile, type UploadFailure } from '../session/folder-upload';
 
 type ImportResult = { ok: true; added: number; report?: FolderImportView } | { ok: false; error: { code: string; message: string }; report?: FolderImportView };
 
@@ -26,6 +26,8 @@ interface Props {
   /** After an import that added assets (the tab refreshes). */
   onImported: () => void;
 }
+
+const importingText = (folder: string): string => `importing ${folder}… You can keep working; the status bar counts the files.`;
 
 export function FolderImportPanel(p: Props): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -43,17 +45,18 @@ export function FolderImportPanel(p: Props): JSX.Element {
     setSubfolders(r.ok ? r.listing.entries.filter((e) => e.kind === 'dir').map((e) => e.path) : []);
   };
 
-  const finish = (r: ImportResult): void => {
+  const finish = (r: ImportResult, notUploaded: readonly UploadFailure[] = []): void => {
+    const also = notUploaded.length > 0 ? ` · ${describeUploadFailures(notUploaded)}` : '';
     if (r.ok) {
-      setResult({ ok: true, text: describeFolderImport(r.added, r.report) });
+      setResult({ ok: notUploaded.length === 0, text: `${describeFolderImport(r.added, r.report)}${also}` });
       p.onImported();
     } else {
-      setResult({ ok: false, text: r.error.code === 'no_change' && r.report !== undefined ? describeFolderImport(0, r.report) : `${r.error.code}: ${r.error.message}` });
+      setResult({ ok: false, text: `${r.error.code === 'no_change' && r.report !== undefined ? describeFolderImport(0, r.report) : `${r.error.code}: ${r.error.message}`}${also}` });
     }
   };
 
   const importNow = async (target: string): Promise<void> => {
-    setBusy(`importing ${target}…`);
+    setBusy(importingText(target));
     setResult(null);
     try {
       finish(await p.importFolder(target, labels.labels));
@@ -74,18 +77,16 @@ export function FolderImportPanel(p: Props): JSX.Element {
     }
     setResult(null);
     try {
-      for (let i = 0; i < plan.files.length; i++) {
-        const f = plan.files[i]!;
-        setBusy(`uploading ${i + 1}/${plan.files.length} into ${plan.folder}…`);
-        const r = await p.upload(f.path, new Uint8Array(await f.file.arrayBuffer()));
-        if (!r.ok) {
-          setResult({ ok: false, text: `${f.path}: ${r.error.message}` });
-          return;
-        }
+      const progress = (sent: number): void => setBusy(`uploading ${sent}/${plan.files.length} into ${plan.folder}…`);
+      progress(0);
+      const failed = await uploadFiles(plan.files, p.upload, progress);
+      if (failed.length === plan.files.length) {
+        setResult({ ok: false, text: describeUploadFailures(failed) });
+        return;
       }
       setFolder(plan.folder);
-      setBusy(`importing ${plan.folder}…`);
-      finish(await p.importFolder(plan.folder, labels.labels));
+      setBusy(importingText(plan.folder));
+      finish(await p.importFolder(plan.folder, labels.labels), failed);
     } finally {
       setBusy(null);
     }

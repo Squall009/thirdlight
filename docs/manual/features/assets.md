@@ -35,13 +35,14 @@ no count limit on either.
   the upload folder): every supported file in it and its subfolders becomes
   an asset named after its file (`assets/audio/voice/line-001.ogg` → an asset
   `line-001`; the id is the name made id-safe, `-2`, … when taken), with the
-  labels you type put on every one, in one command and one undo. Importing
-  a folder again brings its new files; a file already imported whose bytes
-  changed (its digest against its asset's version) is imported again as the
-  file check does it (a new version, its own undo step; `folderImport.reimported`),
-  even when nothing in the folder is new, and only unchanged files are
-  skipped; files no importer takes or that an importer refuses are listed,
-  never fatal. MCP: `tl_command importAssets {folder, labels?, ktx2?}`; a
+  labels you type put on every one, in one command and one undo
+  ([many files at once](#many-files-at-once)). Importing
+  a folder again brings its new files; the files already imported whose bytes
+  changed (their digest against their asset's version) are imported again as the
+  file check does it (new versions, together one undo step of their own;
+  `folderImport.reimported`), even when nothing in the folder is new, and only
+  unchanged files are skipped; files no importer takes or that an importer
+  refuses are listed, never fatal. MCP: `tl_command importAssets {folder, labels?, ktx2?}`; a
   folder from another machine is sent file by file with
   `tl_content_upload {dataBase64, writeTo}` first.
 - **What the folder scan reads.** Every file named `<id>.<kind>.json`
@@ -64,8 +65,8 @@ no count limit on either.
   "check files" in Problems (MCP `tl_content_query {target: "integrity",
   check: true}`): a file moved with its sidecar is followed, a changed file
   is imported again with its settings, a missing one is looked for by its
-  sidecar; each change is an ordinary undoable command and shows in the
-  change feed. A file whose size and times did not change is not read again
+  sidecar; what a check takes in is one ordinary undoable command, however
+  many files it is, and shows in the change feed. A file whose size and times did not change is not read again
   (the digests are kept in the import cache, so a restart hashes nothing
   unchanged). Play and the export run the same check first. Checks look only
   at the files that changed: the backend watches the open project's folders
@@ -126,6 +127,16 @@ pieces load when it is chosen, not to draw its tile).
   command and one undo (`moveResources`, `renameFolder`, `createFolder`,
   also over MCP): an asset moves with its sidecar, and ids never change, so
   no reference and no built file changes. A taken target is refused.
+- **Importing again**: a right-click on a selection or a folder → **Import
+  again…** takes in the files that changed, or gives every chosen texture or
+  model another import setting ([many files at once](#many-files-at-once)).
+- **Deleting**: **Delete** (or **delete** in the bar, or a right-click)
+  deletes everything chosen, folders with everything in them, in one command
+  and one undo however many files go. To clean up thousands of files: search
+  for them (`t:texture old_`) or open their folder, Ctrl/Cmd-A, Delete. More
+  than one item, or a folder, is asked about first. What something else still
+  uses stays and is listed with what uses it
+  ([deleting](#deleting-assets-prefabs-and-scripts)).
 - **Opening**: a double-click opens a folder, or the item's editor (a
   material, animator, graph, effect, script or visual script, library, UI
   document or theme, dialogue, timeline) in the editor window; a scene opens
@@ -137,6 +148,45 @@ pieces load when it is chosen, not to draw its tile).
   and opens in its editor (or the Inspector).
 - The folder chosen is where uploads land and new scenes and resources are
   created ([Where new things go](projects.md#projects)).
+
+## Many files at once
+
+Importing, importing again, moving and deleting take any number of files in
+one command: one step on the change feed, one undo.
+
+- **Import again…** (a right-click on a selection or a folder in the project
+  window) imports what is chosen again: the files that changed, or with a
+  setting every file it fits, changed or not. Textures get an encoding
+  ([KTX2](#ktx2-textures), or none), models get their images taken out
+  ([extraction](#textures-inside-models-extraction-and-sharing)) or
+  [levels of detail](#generated-levels-of-detail). MCP: `updateAssets
+  {assetIds?, folders?, ktx2?: "none" | "color" | "normal" | "data",
+  extractTextures?, generateLods?}`; naming no assets and no folders takes in
+  every file that changed or moved on disk, as the file check does.
+- **On every core.** Files are read, checked and converted side by side, on a
+  thread for every core but one (eight at most); images are encoded on as many
+  threads as the spare cores and a quarter of the memory allow (sixteen at
+  most). An image many models carry is encoded once. **upload a folder…**
+  sends four files at a time.
+- **Editing goes on meanwhile.** The files are worked on first, and edits made
+  in that time are applied as usual; the import then goes in after them. The
+  status bar of every editor with the project open counts the files
+  ("importing files: 38 of 160").
+- **One bad file stops nothing.** A file no importer takes, or one saved again
+  while it was read, stays as it was and is listed with the reason. The same
+  goes for a delete: what something still uses stays, with what uses it.
+- **Long work over MCP.** A call that stops waiting answers `still_working`
+  with the command's `requestId`: sending the same command with that id again
+  waits for the same work and never does it twice. An answer about many files
+  lists the first of each kind and says how many there are.
+
+A project of 10,000 files on a machine with four cores: 5,000 files (textures,
+models, sounds) import in about 6 s, 5,000 changed ones are taken in in about
+4 s, as many moved ones in 3 to 4 s, and 5,000 deleted in half a second
+(their undo 1.5 s). Images encoded to KTX2 take far longer: 60 of 512² about
+20 s there, on the two threads it has for that. The change itself is written
+in one piece, so that a crash leaves the project as it was before or after,
+never between: with 5,000 files the backend answers nobody for 1 to 2 s then.
 
 ## Supported glTF extensions
 
@@ -215,9 +265,10 @@ normal map about 40 s on the engine's host) in a worker thread; one encode takes
 Mpix, and a larger image (up to 32 Mpix, e.g. an authored 4096² tile) is
 encoded in UASTC in stripes and put together, whatever its encoding, without
 changing a texel the encoder made. The stripes are separate jobs, so the
-encoder's workers share them: a 4096² normal map took about 2.5 min on one
-worker and about 50 s on four (the backend runs as many as the host's memory
-allows, at most four; a service capped at 8 GB runs one); WebP sources
+encoder's threads share them: a 4096² normal map took about 2.5 min on one
+thread and about 50 s on four. The backend leaves two cores free and runs as
+many encodes at once as fit a quarter of the memory it may use, sixteen at
+most (a service capped at 8 GB: seven of 1024², four of 2048²); WebP sources
 and data maps (ORM, masks) stay images (a WebP is decoded with libwebp,
 `@jsquash/webp`, pinned, and encoded like a PNG). The selected asset shows
 `KTX2 · ETC1S · n mip levels` and, for an image in the game folder, the original it was encoded from. UI
@@ -562,11 +613,28 @@ document, dialogue, a timeline, the shell, or a script whose source names
 the id as a string literal (`ctx.spawn("crate")`). The refusal is
 `reference_in_use` and lists the uses (scene, path); the editor shows it under
 the button. Remove those first (a placed copy is deleted like any object).
-A deleted record's stored bytes stay in the project's content store, so one
-undo brings it back as it was; a file referenced in a game folder is never
-touched.
+An asset's file and its `.tlasset` leave the game folder with it. Their bytes
+are kept aside while the project stays open, so one undo brings it back as it
+was.
 
-A script is deleted the same way: project window → choose the script →
+**Many at once.** `deleteResources {items?: [{kind, id}], folders?:
+["assets/old"]}` deletes any number of assets and resources, and folders with
+everything the project holds in them: one command, one revision, one undo.
+In the project window it is Delete with several items or a folder chosen.
+
+- What something outside the selection still uses stays, and the answer says
+  what uses it (`kept`: kind, id and why). Items used only by others of the
+  selection go with them, so a level's prefab, its materials and their
+  textures go together.
+- A scene is not deleted this way (delete it on its own, once it is empty).
+- A folder goes when nothing is left in it. A file the project does not track
+  (notes, a `.blend`) is never deleted, so its folder stays with it.
+- The command is refused (`reference_in_use`) only when nothing of the
+  selection can go.
+- One undo brings every record, file and folder back as it was, while the
+  project stays open.
+
+A script is deleted the same way as an asset: project window → choose the script →
 **delete** in its Inspector (or Delete in its context menu; MCP:
 `deleteBehavior {behaviorId}`). It is refused while an object in any scene
 or a prefab carries it; the script's resource

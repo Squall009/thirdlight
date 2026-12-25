@@ -103,7 +103,7 @@ export function inspectImage(bytes: Uint8Array, options: ImageImportOptions): Im
   if (!(bytes instanceof Uint8Array)) throw new TypeError('inspectImage: bytes must be a Uint8Array');
   if (options.profile !== 'image' || options.recipeVersion !== 1) throw new TypeError("inspectImage: expected profile 'image', recipeVersion 1");
   const recipe: ImageRecipe = { profile: 'image', recipeVersion: 1, toolchain: { ...IMAGE_TOOLCHAIN } };
-  const sourceDigest = sha256Hex(bytes);
+  const sourceDigest = options.job?.digest?.(bytes) ?? sha256Hex(bytes);
   const job = resolveImportJob(options.job, options, sourceDigest);
   const result = inspectStages(bytes);
   const base = {

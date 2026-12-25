@@ -769,7 +769,7 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
       list('labels', 'Labels', 'Names a script may load the asset by, with every other asset carrying them (ascending; set with setLabels).', str('*', 'Label', 'A letter or digit, then letters, digits, _ - . /.', { minLength: 1, maxLength: ASSET_LABEL_MAX_LENGTH }), { minItems: 1, unique: true, readOnly: true }),
       str('address', 'Address', 'The one name a script may load the asset by (unique in the project; set with setAddress).', { minLength: 1, maxLength: ADDRESS_MAX_LENGTH, readOnly: true }),
     ]), { required: true }),
-    ops: ['publishAsset', 'setAssetOptions', 'deleteAsset', 'importAssets', 'setLabels', 'setAddress'],
+    ops: ['publishAsset', 'setAssetOptions', 'deleteAsset', 'deleteResources', 'importAssets', 'updateAssets', 'setLabels', 'setAddress'],
   },
   {
     key: 'prefabs',

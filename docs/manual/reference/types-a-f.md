@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to FluidGroup)
+# Types (AcknowledgeBehaviorTrustArgs to FluidField)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -879,6 +879,19 @@ interface DeleteEntityArgs {
 }
 ```
 
+<a id="type-delete-resources-args"></a>
+### DeleteResourcesArgs
+
+Declared in `packages/commands/src/delete-resources.ts`.
+
+```ts
+/** `deleteResources` args: the items, and the folders with everything the project holds in them. */
+interface DeleteResourcesArgs {
+  items?: MoveItemRef[];
+  folders?: string[];
+}
+```
+
 <a id="type-dialogue-document"></a>
 ### DialogueDocument
 
@@ -1570,13 +1583,4 @@ type FluidField =
   | { readonly kind: 'vec2'; readonly min: number; readonly max: number }
   | { readonly kind: 'texture' }
   | { readonly kind: 'audio' };
-```
-
-<a id="type-fluid-group"></a>
-### FluidGroup
-
-Declared in `packages/project-model/src/voxel-fluid.ts`.
-
-```ts
-type FluidGroup = keyof typeof FLUID_FIELDS;
 ```

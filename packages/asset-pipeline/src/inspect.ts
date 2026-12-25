@@ -465,7 +465,7 @@ function prepare(bytes: Uint8Array, options: ImportOptions): ImportProposal {
   }
   const toolchain = resolveToolchain(options);
   const animation = resolveAnimation(options);
-  const sourceDigest = sha256Hex(bytes);
+  const sourceDigest = options.job?.digest?.(bytes) ?? sha256Hex(bytes);
   const job = resolveImportJob(options.job, options, sourceDigest);
   const recipe: ImportRecipe = {
     profile: 'gltf-glb',

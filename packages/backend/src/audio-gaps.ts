@@ -6,20 +6,13 @@
 import type { AudioMetrics } from '@thirdlight/project-model';
 import { audioPlaybackGaps } from '@thirdlight/project-model/limits';
 
-type RecordLike = { assetId?: unknown; kind?: unknown; currentVersion?: unknown; versions?: readonly { version?: unknown; metrics?: unknown }[] };
-
-/** The audio records a change added or re-imported. */
-function importedAudio(change: unknown): RecordLike[] {
-  if (typeof change !== 'object' || change === null) return [];
-  const c = change as { type?: unknown; next?: unknown; added?: unknown };
-  const records = c.type === 'publishAsset' ? [c.next] : c.type === 'importAssets' && Array.isArray(c.added) ? c.added : [];
-  return (records as RecordLike[]).filter((r) => typeof r === 'object' && r !== null && r.kind === 'audio');
-}
+import { importedRecords } from './asset-changes';
 
 /** One Problem line per kind of gap a change's audio files have (none: every browser plays them). */
 export function audioPlaybackProblems(change: unknown): string[] {
   const byGap = new Map<string, string[]>();
-  for (const r of importedAudio(change)) {
+  for (const r of importedRecords(change)) {
+    if (r.kind !== 'audio') continue;
     const m = r.versions?.find((v) => v.version === r.currentVersion)?.metrics as AudioMetrics | undefined;
     if (m === undefined) continue;
     for (const gap of audioPlaybackGaps(m)) {

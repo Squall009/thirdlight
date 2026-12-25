@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decodePropStamp, PROP_STAMP_SOLID } from '@thirdlight/voxel';
 import { isStampedModelRow, propStampKey, readRuntimeContentSync } from '@thirdlight/project-model';
 import { propStampBlob } from '@thirdlight/workspace';
-import { stampImageDecode } from '../../../packages/backend/src/model-bricks';
+import { stampImageDecode } from '../../../packages/backend/src/asset-jobs';
 import { api, startBackend, type TestBackend } from '../../../packages/backend/src/test-helpers';
 import { mustCommand, type CommandRoute } from '../../support/commands';
 import { testTempBase } from '../../../packages/backend/src/testing';

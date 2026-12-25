@@ -24,7 +24,7 @@ import type { ClearedTexture } from './dangling-textures';
 import { inspectProjectFile, type ContentContext } from './content-store';
 import type { LoadDetail } from './errors';
 import { assetNameOfFile, idStemOf, walkAssetFiles } from './folder-import';
-import { cachedSidecar, mirrorSidecar, RECORD_CACHE_SEGMENTS } from './store-v4';
+import { cachedSidecar, mirrorSidecars, RECORD_CACHE_SEGMENTS } from './store-v4';
 import { SIDECAR_SUFFIX } from './resource-files';
 import type { Core } from './session';
 
@@ -77,7 +77,7 @@ export function restoreFromRecordCache(core: Core, ctx: ContentContext, loaded: 
     if (bytes !== undefined) fill.push(bytes);
   }
   const step = (from: number): void => {
-    for (const bytes of fill.slice(from, from + FILL_BATCH)) mirrorSidecar(core.ops, ctx.dir, bytes);
+    mirrorSidecars(core.ops, ctx.dir, fill.slice(from, from + FILL_BATCH));
     if (from + FILL_BATCH < fill.length) setTimeout(() => step(from + FILL_BATCH), 0).unref();
   };
   if (fill.length > 0) setTimeout(() => step(0), 0).unref();

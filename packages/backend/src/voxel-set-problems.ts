@@ -15,6 +15,7 @@
 import { voxelSetFileProblemLine, voxelSetFileProblems, voxelSetShapeProblemLine, voxelSetShapeProblems, voxelSetTextures } from '@thirdlight/project-model/voxel-set-files';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
+import { IMPORT_CHANGES } from './asset-changes';
 import { VOXEL_MAP_NOT_KTX2 as VOXEL_SET_NOT_KTX2, VOXEL_MAP_SHAPE } from './voxel-map-files';
 
 export interface VoxelSetProblemChecker {
@@ -28,8 +29,8 @@ export interface VoxelSetProblemChecker {
 }
 
 /** Changes that can bind or unbind a voxel set (a material's), and those that can change a bound texture (an asset's). */
-const MATERIAL_CHANGES = new Set(['setMaterial', 'setMaterials', 'deleteMaterial']);
-const ASSET_CHANGES = new Set(['publishAsset', 'removeAsset', 'importAssets', 'importResources', 'setAssetOptions']);
+const MATERIAL_CHANGES = new Set(['setMaterial', 'setMaterials', 'deleteMaterial', 'deleteResources']);
+const ASSET_CHANGES = new Set([...IMPORT_CHANGES, 'removeAsset', 'importResources', 'setAssetOptions']);
 
 export function createVoxelSetProblemChecker(deps: {
   service: Pick<WorkspaceService, 'readCapturedV3'>;
