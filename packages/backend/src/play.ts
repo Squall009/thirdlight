@@ -757,7 +757,7 @@ export class PlayManager {
 
   /**
    * The page's connection broke: its game runs on there, so the play and its files wait for the page to come back, as
-   * long as an unused play lives.
+   * long as an unused play lasts.
    */
   onOwnerAway(ownerSessionId: string): void {
     for (const rec of this.liveOf(ownerSessionId)) {

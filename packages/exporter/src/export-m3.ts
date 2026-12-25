@@ -89,7 +89,8 @@ interface ExportScript {
  * The minimal export page: `<canvas id="game">` + the HUD root + the relative
  * module script. The HUD is the host-owned DOM. The script itself says why a
  * game does not start; one that never came (the network) cannot, so the page
- * says that.
+ * offers another try after a while. It does so without a script of its own:
+ * the desktop shell and hosts with a policy run none that stands in a page.
  */
 const indexHtml = (title: string): string => `<!doctype html>
 <html>
@@ -102,23 +103,17 @@ const indexHtml = (title: string): string => `<!doctype html>
       #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
       #hud, #hud-root { position: fixed; top: 8px; left: 8px; font: 12px/1.4 system-ui, sans-serif; color: #9aa4b2; }
       #hud.error { color: #f87171; }
-      #hud.unread { inset: 0; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; font-size: 16px; color: #f4f1e8; }
-      #hud.unread button { font: inherit; padding: 8px 14px; border-radius: 8px; cursor: pointer; color: inherit; background: #ffffff26; border: 2px solid #f4f1e8; }
+      #late { position: fixed; inset: 0; margin: auto; padding: 0 16px; height: fit-content; text-align: center; font: 16px/1.6 system-ui, sans-serif; color: #f4f1e8; visibility: hidden; animation: late 0s 15s forwards; }
+      #late a { color: inherit; }
+      @keyframes late { to { visibility: visible; } }
     </style>
   </head>
   <body>
     <canvas id="game"></canvas>
     <div id="hud">loading</div>
     <div id="hud-root"></div>
-    <script>
-      function gameUnread() {
-        var hud = document.getElementById('hud');
-        hud.className = 'unread';
-        hud.innerHTML = 'The game could not be loaded.<button type="button" onclick="location.reload()">Try again</button>';
-        hud.lastChild.focus();
-      }
-    </script>
-    <script src="./js/main.js" type="module" onerror="gameUnread()"></script>
+    <p id="late">The game takes longer than usual to load. If nothing happens, <a href="">try again</a>.</p>
+    <script src="./js/main.js" type="module"></script>
   </body>
 </html>
 `;

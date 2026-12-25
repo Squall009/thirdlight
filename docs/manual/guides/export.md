@@ -85,7 +85,9 @@ players get.
   a voxel world's files for as long as the world is loaded: a line that drops
   for a few seconds costs nothing. A game that cannot start even so (or one of
   whose files is damaged) says "The game could not start" and the reason, with
-  a **Try again** button that loads the page anew.
+  a **Try again** button that loads the page anew. When the page's own script
+  is what got lost, the page offers another try after 15 seconds. It holds no
+  inline script, so a host may serve it with a strict `script-src`.
 - **The export is one revision.** Edit, then export again; each export is
   a new folder named after its revision.
 - **Start checks refuse some projects**: an object kept loaded in two

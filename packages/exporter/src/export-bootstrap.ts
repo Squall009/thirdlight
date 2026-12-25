@@ -84,6 +84,8 @@ async function deployedNet(): Promise<{ addresses: Record<string, string>; playe
 }
 
 async function main(): Promise<void> {
+  // The page's word for a script that never came: this one did.
+  document.getElementById('late')?.remove();
   const canvas = document.getElementById('game');
   if (canvas === null || !(canvas instanceof HTMLCanvasElement)) {
     hud('export error: the page has no canvas#game', true);
