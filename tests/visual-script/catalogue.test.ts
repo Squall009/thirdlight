@@ -102,6 +102,10 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
       // Per-instance speed and morph weights.
       return id === '' ? null : { set: rec('animator.set', true), trigger: rec('animator.trigger', true), get: rec('animator.get', 1), state: rec('animator.state', 'idle'), play: rec('animator.play', true), setLookTarget: rec('animator.setLookTarget', true), setLookPoint: rec('animator.setLookPoint', true), setLookWeight: rec('animator.setLookWeight', true), setSpeed: rec('animator.setSpeed', true), speed: rec('animator.speed', 1), setMorph: rec('animator.setMorph', true), morph: rec('animator.morph', 0.5) };
     },
+    sprite: (id: string) => {
+      calls.push('sprite');
+      return id === '' ? null : { play: rec('sprite.play', true), queue: rec('sprite.queue', true), stop: rec('sprite.stop'), show: rec('sprite.show', true), setSpeed: rec('sprite.setSpeed', true), speed: rec('sprite.speed', 1), setDirection: rec('sprite.setDirection', true), face: rec('sprite.face', true), setSheet: rec('sprite.setSheet', true), sheet: rec('sprite.sheet', 'hero'), animation: rec('sprite.animation', 'walk'), step: rec('sprite.step', 2), time: rec('sprite.time', 0.25), playing: rec('sprite.playing', true) };
+    },
     events: [
       { type: 'enter', trigger: 'trigger-1', stepIndex: stepIndex - 1 },
       { type: 'exit', trigger: 'trigger-1', stepIndex: stepIndex - 1 },
