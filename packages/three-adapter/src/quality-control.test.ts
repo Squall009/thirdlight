@@ -168,6 +168,25 @@ describe('quality control', () => {
     expect(h.renderControl.diagnostics()).toMatchObject({ renderScale: 1, dynamicResolution: false });
   });
 
+  it('says the level stays once somebody named it or the device is known, not while it is only the highest for now', () => {
+    const intel = { api: 'webgpu' as const, vendor: 'intel', architecture: 'gen-12lp' };
+    const h = harness(null);
+    expect(h.q.settled()).toBe(false);
+    h.q.setDevice(intel);
+    expect(h.q.settled()).toBe(true);
+    // Named by the page, the project or the player, it is the same whatever the device turns out to be.
+    const named = [harness(null, { pinned: 'low' }), harness(LEVELS), harness(null)];
+    named[2]!.q.choose('medium');
+    for (const { q } of named) {
+      expect(q.settled()).toBe(true);
+      const level = q.level().id;
+      q.setDevice(intel);
+      expect(q.level().id).toBe(level);
+    }
+    // A name the levels do not have picks nothing.
+    expect(harness(null, { pinned: 'ultra' }).q.settled()).toBe(false);
+  });
+
   it('the device picks the level when nobody chose one: its tier\'s lighting reaches the surface cache, the level\'s scale the render control', () => {
     const apple = { api: 'webgpu' as const, vendor: 'apple', architecture: 'metal-3' };
     const h = harness(null);

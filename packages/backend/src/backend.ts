@@ -85,6 +85,7 @@ import { createHeadlessEditors } from './headless';
 import { makePreviewRoutes } from './preview-routes';
 import { createPlayBuildCache } from './play-build';
 import { makeStaticRoutes } from './static-routes';
+import { createStaticFolder, parseEditorBuildPath } from './static-folder';
 import { makeAdminRoutes } from './admin-routes';
 import { makeBehaviorSourceRoutes } from './behavior-source-routes';
 import { loadManual, makeDocsRoute, manualSummary } from './docs';
@@ -403,6 +404,7 @@ export function createBackend(
   const { adminCreateProject, adminRegisterProject, adminUnregisterProject, adminProjectOp, adminExportRoute } = makeAdminRoutes({ config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported: assetFiles.ensureImported, textureSlots, packs, setupVoxels: { run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), withProject: (projectId, envelope) => (structureCommands!.touches(projectId, envelope) ? structureCommands!.command(projectId, envelope) : null), forget: async (projectId) => { await structureCommands!.plantsIdle(projectId); undoTimeline.forget(projectId); } }, resolveExternal: external.resolve, onProjectClosed: (projectId) => voxelWorlds.close(projectId), voxelWorlds: { files: (projectId, world) => voxelWorlds.shippedFiles(projectId, world) } });
 
   const { serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders } = makeStaticRoutes({ config, sendJson });
+  const editorFiles = createStaticFolder(config.editorStaticDir);
 
   // A Play file that no longer has its digest has the project's files checked again (one check waiting at a time).
   const recheckQueued = new Set<string>();
@@ -434,7 +436,7 @@ export function createBackend(
   }, query: (projectId, args) => voxelQueries.query(projectId, args), onScenes: (projectId, results, origin) => {
       for (const m of results) if (m.ok && !m.duplicated) notifyMutationApplied(projectId, m.requestId, m.revision, (typeof origin === 'object' && origin !== null && !Array.isArray(origin) ? origin : null) as OriginDoc | null, m.change, (m as { sceneId?: string }).sceneId);
     } });
-  const { serveEditorPage, dispatchPreview } = makePreviewRoutes({ config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile: (projectId, file) => service.openBlobFile(projectId, file), onFileChanged, voxels: voxels.reads });
+  const { serveEditorPage, dispatchPreview } = makePreviewRoutes({ config, logStartup, playContent, sendJson, parseQuery, serveStatic, editorFiles, previewFiles: createStaticFolder(config.previewStaticDir), previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile: (projectId, file) => service.openBlobFile(projectId, file), onFileChanged, voxels: voxels.reads });
   const refreshSkill = makeSkillRefresh({ engineRoot: config.engineRoot, service, log: logStartup });
   const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, fileCommands, textures, voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, refreshSkill: refreshSkill.project, plays });
   const library = makeLibraryRoutes({ service, requireAuth });
@@ -473,8 +475,9 @@ export function createBackend(
     // share memory with its worker).
     staticBundle: (req, res, path) => {
       isolationHeaders(res);
-      if (path === '/' || path === '/index.html') serveEditorPage(res, trustedRequest(req));
-      else serveStatic(res, config.editorStaticDir, path);
+      if (path === '/' || path === '/index.html') return serveEditorPage(res, trustedRequest(req));
+      const at = parseEditorBuildPath(path);
+      serveStatic(res, editorFiles, at?.path ?? path, at?.build);
     },
   });
   authoringServer.on('request', (req, res) => {

@@ -126,13 +126,3 @@ export function parsePlayBuildPath(path: string): { digest: string; name: string
   if (!DIGEST_RE.test(digest) || !FILES.some((f) => f.name === name)) return null;
   return { digest, name };
 }
-
-/** Whether a request's `If-None-Match` names this entity tag (a weak or strong match, or `*`). */
-export function etagMatches(header: string | string[] | undefined, etag: string): boolean {
-  if (header === undefined) return false;
-  const value = Array.isArray(header) ? header.join(',') : header;
-  return value.split(',').some((t) => {
-    const tag = t.trim();
-    return tag === '*' || tag === etag || tag === `W/${etag}`;
-  });
-}

@@ -101,3 +101,20 @@ describe('the game\'s canvas', () => {
     expect(s.canvas.style.imageRendering).toBe('auto');
   });
 });
+
+describe('a renderer that never comes up', () => {
+  const host = { pixelRatioCap: () => 1, sharpPixels: () => false, dropRendererState: () => undefined, adopted: () => undefined };
+
+  it('is awaited until making it was tried, and then given up on', () => {
+    // A browser that gives this canvas no context at all.
+    const r = new AdapterRenderer({ getContext: () => null } as CanvasLike, { renderer: { preference: 'webgl2', source: 'default' } }, host);
+    expect([r.starting(), r.failed()]).toEqual([true, false]);
+    r.ensure(false);
+    expect([r.starting(), r.failed()]).toEqual([false, true]);
+  });
+
+  it('is not awaited on something that is no canvas', () => {
+    const r = new AdapterRenderer(null, {}, host);
+    expect([r.starting(), r.failed()]).toEqual([false, true]);
+  });
+});
