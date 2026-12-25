@@ -18,7 +18,8 @@ graphics. **No frame time on real hardware is claimed here.**
 | 9 | A step of dynamic resolution is itself a hitch (D1911) | fixed |
 | 10 | High's fog does twelve times medium's work | open |
 
-Found on the way: a light that casts shadows, coming into a scene that draws shadows, ended the picture (D1912, fixed).
+Found on the way, both fixed: a light that casts shadows, coming into a scene that draws shadows, ended the picture
+(D1912), and lamps lit from another frame's place where nothing lit moved (D1913).
 
 ## To measure on hardware
 

@@ -62,6 +62,7 @@ import type { SceneLights } from './lights-shadows';
 import type { FrameMovers } from './scene-movers';
 import { AdapterShadowAtlas, type AtlasLight, type AtlasRenderer } from './shadow-atlas-draw';
 import { shadowRank, type ShadowAtlasDiagnostics } from './shadow-atlas';
+import { sendStorage } from './storage-growth';
 import { lightReachOf } from './surface-changes';
 import { maxScaleOf } from './view-cull';
 import type { LocalShadowChanges } from './shadow-casters';
@@ -364,6 +365,8 @@ export class AdapterClusters {
       view.packed = build.packed;
       t1 = performance.now();
       bytes = gpu.upload(build.grid, view.textures, packed, camera.projectionMatrix.elements, this.viewInverse.elements);
+      // The lights are in the camera's space: with nothing drawn that moved, a draw would read those of another frame.
+      sendStorage(renderer, gpu.lists.attribute);
       const l = this.last;
       l.lights = build.lights;
       l.packed = build.packed;

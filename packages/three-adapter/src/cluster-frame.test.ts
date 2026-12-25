@@ -68,7 +68,7 @@ function stage() {
     frame();
   };
   const object = (): ClusteredLights | undefined => scene.children.find(isClusteredLights) as ClusteredLights | undefined;
-  return { scene, lights, clusters, docs, hidden, told, turns, add, frame, turned, object, listed: () => clusters.lights };
+  return { scene, camera, renderer, lights, clusters, docs, hidden, told, turns, add, frame, turned, object, listed: () => clusters.lights };
 }
 
 const LAMP = { type: 'point' };
@@ -151,6 +151,26 @@ describe('a lamp of a new kind while frames are drawn', () => {
     s.frame();
     expect(s.object()?.shadows).toBe(true);
     expect(s.listed().count).toBe(2);
+  });
+});
+
+describe('the lists of a frame', () => {
+  it('are sent in that frame, whether or not anything that is drawn moved', () => {
+    const s = stage();
+    s.add('lamp', LAMP);
+    s.frame();
+    // three's record of its buffers: what it was handed, and how new that was.
+    const sent: { of: unknown; type: number; version: number }[] = [];
+    Object.assign(s.renderer, { _attributes: { update: (a: { version: number }, type: number) => void sent.push({ of: a, type, version: a.version }) } });
+    const lists = (s.object()!.gpu.lists as { attribute: THREE.StorageBufferAttribute }).attribute;
+    for (let i = 1; i <= 3; i += 1) {
+      s.camera.position.x += 1;
+      s.camera.updateMatrixWorld(true);
+      s.frame();
+      expect(sent.length).toBe(i);
+      expect(sent.at(-1)).toEqual({ of: lists, type: 3, version: lists.version });
+    }
+    expect(new Set(sent.map((x) => x.version)).size, 'each frame new ones').toBe(3);
   });
 });
 

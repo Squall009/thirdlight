@@ -1,5 +1,6 @@
 /**
- * Growing a storage buffer the renderer owns without sending it again.
+ * Growing a storage buffer the renderer owns without sending it again, and sending what was written to one in the
+ * frame it was written in.
  *
  * three makes the GPU buffer of a new attribute by copying the attribute's whole array into it, so a pool that grows
  * by a larger attribute uploads everything it held: tens of megabytes in the frame a world's copies outgrow it. Here
@@ -28,6 +29,15 @@ interface GrowingRenderer {
     has(a: object): boolean;
     get(a: object): { buffer?: GpuBufferLike };
   } | null;
+}
+
+/**
+ * Send what was written to `attribute` now. Three sends a storage buffer with the next draw that reads it and is
+ * refreshed itself (moved, or its material changed): in a scene that stands still, never. A renderer without three's
+ * records of its buffers leaves it to the draws.
+ */
+export function sendStorage(renderer: unknown, attribute: THREE.BufferAttribute): void {
+  (renderer as GrowingRenderer | null | undefined)?._attributes?.update(attribute, STORAGE);
 }
 
 /**
