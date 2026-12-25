@@ -134,7 +134,8 @@ import { WORLD_MAPPED_TEXTURES_KEY, type WorldMappedTextures } from './texture-s
 import type { N } from './effects-tsl';
 import { texelTexture3D } from './texel-texture-node';
 import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
-import { copyTextureCubes, copyTextureInto, freshTexture as fresh, uploadTextureRegion, type RegionMove, type RegionTextureRenderer } from './region-texture';
+import { freshTexture as fresh } from './region-texture';
+import { StoresInStep, VoxelShaderGrids } from './voxel-grid-store';
 import { BAND_TEXELS, bandTexels, gridUv, PHASE_CELLS, tileUv } from './voxel-surface-projection';
 import { declareVertexReach } from './vertex-reach';
 import { VoxelPieceTint } from './voxel-piece-tint';
@@ -155,9 +156,6 @@ const { Fn, attribute, clamp, faceDirection, float, floor, int, ivec2, ivec3, lo
 
 /** The object `userData` key holding a voxel surface's per-object values ({@link VoxelSurfaceObject}). */
 export const VOXEL_SURFACE_KEY = 'tlVoxelSurface';
-
-/** Largest edge of the grid texture (texels): WebGPU's default 3D texture limit, which WebGL 2 desktop GPUs meet too. */
-export const VOXEL_GRID_MAX_EDGE = 2048;
 
 /** Entries the material table holds (material ids 0 … 4,095), 64 a row. */
 const TABLE_WIDTH = 64;
@@ -201,281 +199,6 @@ export interface VoxelSurfaceObject {
   readonly slope5Phase: THREE.Vector3;
   /** Metres a cell of the object's grid (its level's cells; the layout's for level 0). */
   cellMetres: number;
-}
-
-/** What the grid store uploads and copies with (three's WebGPU renderer, either backend). */
-export type VoxelGridRenderer = RegionTextureRenderer;
-
-/** What a region store's texels are: their format, bytes a texel, and how they are filtered when sampled. */
-export interface RegionTexels {
-  readonly format: typeof THREE.RedFormat | typeof THREE.RGFormat | typeof THREE.RGBAFormat;
-  readonly bytes: 1 | 2 | 4;
-  readonly filter: typeof THREE.NearestFilter | typeof THREE.LinearFilter;
-}
-
-/** The shader grids' texels: an entry's two bytes, read texel by texel. */
-const GRID_TEXELS: RegionTexels = { format: THREE.RGFormat, bytes: 2, filter: THREE.NearestFilter };
-
-/** The share of a region store's smaller size that must stay free for {@link VoxelShaderGrids.trim} to shrink to it. */
-export const GRID_TRIM_SLACK = 1 / 8;
-
-/**
- * A trim moves regions still held past a smaller size only when that size is at most this share of the texture: a
- * jump's drop, not a flight's turnover (which gives its end back as it empties, with nothing copied).
- */
-export const GRID_MOVE_SHARE = 1 / 2;
-
-function gridTexture(width: number, height: number, depth: number, data: Uint8Array | null, texels: RegionTexels = GRID_TEXELS): THREE.Data3DTexture {
-  const tex = new THREE.Data3DTexture(data, width, height, depth);
-  tex.format = texels.format;
-  tex.type = THREE.UnsignedByteType;
-  tex.minFilter = texels.filter;
-  tex.magFilter = texels.filter;
-  tex.wrapS = tex.wrapT = tex.wrapR = THREE.ClampToEdgeWrapping;
-  tex.generateMipmaps = false;
-  tex.unpackAlignment = 1;
-  // Allocated on the GPU without data: the grids are copied in.
-  if (data === null) tex.source.dataReady = false;
-  return fresh(tex);
-}
-
-/**
- * The resident chunks' shader grids on the GPU: one region of `side`³
- * texels a chunk, regions handed out and given back as chunks come and go.
- * Texel (x, y, z) of a region is grid cell (y, z, x)'s entry: the grid's
- * order (x, z, y with y fastest) is the texture's memory order, so a grid
- * uploads as it is. The same store with other texels (`texels`) keeps the
- * far field's distance bricks, a brick a region.
- *
- * Regions are handed out from the oldest part of the texture first (the
- * size it had before each growth), so what a later growth added empties as
- * its holders go; {@link trim} then gives that part back.
- */
-export class VoxelShaderGrids {
-  texture: THREE.Data3DTexture;
-  /** Regions along each axis of the texture. */
-  private dims: [number, number, number] = [0, 0, 0];
-  /** The regions along each axis after each growth (the last is {@link dims}). */
-  private steps: Array<[number, number, number]> = [];
-  /** Free regions by the growth that added them, each handed out lowest first. */
-  private free: Array<Array<[number, number, number]>> = [];
-  /** Regions in use by the growth that added them. */
-  private usedIn: number[] = [];
-  private used = 0;
-  private retired: { texture: THREE.Texture; frames: number }[] = [];
-  /** Uploads since made, and their bytes. */
-  uploads = 0;
-  uploadedBytes = 0;
-  /** Times the texture grew, and shrank. */
-  grown = 0;
-  shrunk = 0;
-  private readonly uploadBox = { x: 0, y: 0, z: 0, width: 0, height: 0, depth: 0 };
-
-  constructor(
-    readonly layout: Pick<VoxelSurfaceLayout, 'side'>,
-    private readonly texels: RegionTexels = GRID_TEXELS,
-  ) {
-    // A one-texel stand-in until the first grid: a program binds a texture of the right kind from the start.
-    this.texture = gridTexture(1, 1, 1, new Uint8Array(texels.bytes), texels);
-  }
-
-  /** Regions in use. */
-  get count(): number {
-    return this.used;
-  }
-
-  /** Regions along each axis of the texture now (a region's origin ÷ the side is its place along them). */
-  get regionDims(): readonly [number, number, number] {
-    return this.dims;
-  }
-
-  /** Regions the texture holds. */
-  get capacity(): number {
-    return this.dims[0] * this.dims[1] * this.dims[2];
-  }
-
-  /** Bytes the texture holds on the GPU. */
-  get gpuBytes(): number {
-    return this.capacity * this.regionBytes;
-  }
-
-  /** Bytes one region holds. */
-  get regionBytes(): number {
-    return this.layout.side ** 3 * this.texels.bytes;
-  }
-
-  /** A free region's origin (texels), the texture grown when none is left. */
-  allocate(renderer: VoxelGridRenderer): THREE.Vector3 {
-    let g = this.free.findIndex((f) => f.length > 0);
-    if (g < 0) {
-      this.grow(renderer);
-      g = this.free.length - 1;
-    }
-    const [x, y, z] = this.free[g]!.pop()!;
-    this.usedIn[g]!++;
-    this.used++;
-    const s = this.layout.side;
-    return new THREE.Vector3(x * s, y * s, z * s);
-  }
-
-  /** Gives a region back. */
-  release(origin: THREE.Vector3): void {
-    const s = this.layout.side;
-    const r: [number, number, number] = [origin.x / s, origin.y / s, origin.z / s];
-    const g = this.stepOf(r);
-    this.free[g]!.push(r);
-    this.usedIn[g]!--;
-    this.used--;
-  }
-
-  /** The growth that added a region: the first size that holds it. */
-  private stepOf(r: readonly [number, number, number]): number {
-    const g = this.steps.findIndex((d) => r[0] < d[0] && r[1] < d[1] && r[2] < d[2]);
-    if (g < 0) throw new Error(`voxel grid texture: region ${r.join(', ')} is not one of its regions`);
-    return g;
-  }
-
-  /**
-   * Gives back the part of the texture later growths added once none of its regions is in use (a copy on the GPU
-   * into a texture of the earlier size; the regions in use keep their origins), as long as a share
-   * ({@link GRID_TRIM_SLACK}) of the smaller texture stays free, so a store at its size does not shrink and grow
-   * again by turns. True when it shrank.
-   *
-   * With `moves`, the smallest size that holds the regions in use with that share free is taken even where later
-   * growths still hold some, when it is at most {@link GRID_MOVE_SHARE} of the texture: those are copied into free
-   * regions of the kept part and listed in `moves` (their holders must take the new origins), so a store a jump left
-   * spread over its end comes back to what it holds.
-   */
-  trim(renderer: VoxelGridRenderer, moves?: RegionMove[]): boolean {
-    const last = this.steps.length - 1;
-    const fits = (g: number): boolean => {
-      const d = this.steps[g]!;
-      return this.used <= d[0] * d[1] * d[2] * (1 - GRID_TRIM_SLACK);
-    };
-    const size = (g: number): number => this.steps[g]!.reduce((a, b) => a * b, 1);
-    let k = last;
-    while (k > 0 && this.usedIn[k] === 0 && fits(k - 1)) k--;
-    // Regions still held past a smaller size need not keep the texture large: they move into its free regions.
-    let m = 0;
-    while (m < last && !fits(m)) m++;
-    const move = moves !== undefined && m < k && size(m) <= size(last) * GRID_MOVE_SHARE;
-    if (move) k = m;
-    if (k === last) return false;
-    const s = this.layout.side;
-    const next = this.steps[k]!;
-    const tex = gridTexture(next[0] * s, next[1] * s, next[2] * s, null, this.texels);
-    copyTextureInto(renderer, this.texture, tex, { width: next[0] * s, height: next[1] * s, depth: next[2] * s });
-    if (move) {
-      const moved = this.moveDown(k);
-      copyTextureCubes(renderer, this.texture, tex, s, moved);
-      moves!.push(...moved);
-    }
-    this.steps.length = this.free.length = this.usedIn.length = k + 1;
-    this.retired.push({ texture: this.texture, frames: 2 });
-    this.texture = tex;
-    this.dims = [next[0], next[1], next[2]];
-    this.shrunk++;
-    this.onTexture?.(tex);
-    return true;
-  }
-
-  /**
-   * The regions in use past growth `k` handed new places among the free regions of growths up to `k` (oldest first),
-   * in a fixed order: stores that hand out and give back alike move alike.
-   */
-  private moveDown(k: number): RegionMove[] {
-    const [D0, D1] = this.dims;
-    const packed = (x: number, y: number, z: number): number => (z * D1 + y) * D0 + x;
-    const free = new Set<number>();
-    for (let g = k + 1; g < this.free.length; g++) for (const [x, y, z] of this.free[g]!) free.add(packed(x, y, z));
-    const keep = this.steps[k]!;
-    const s = this.layout.side;
-    const out: RegionMove[] = [];
-    let g = 0;
-    for (let z = 0; z < this.dims[2]; z++) for (let y = 0; y < this.dims[1]; y++) for (let x = 0; x < this.dims[0]; x++) {
-      if ((x < keep[0] && y < keep[1] && z < keep[2]) || free.has(packed(x, y, z))) continue;
-      while (this.free[g]!.length === 0) g++;
-      const [tx, ty, tz] = this.free[g]!.pop()!;
-      this.usedIn[g]!++;
-      out.push({ from: new THREE.Vector3(x * s, y * s, z * s), to: new THREE.Vector3(tx * s, ty * s, tz * s) });
-    }
-    return out;
-  }
-
-  /** Uploads a grid (side³ entries, grid order; or side³ texels of the store's own) into its region. */
-  upload(renderer: VoxelGridRenderer, origin: THREE.Vector3, entries: Uint16Array | Uint8Array): void {
-    const s = this.layout.side;
-    const t = this.texels.bytes;
-    const len = s * s * s * t;
-    const bytes = entries instanceof Uint8Array && entries.byteLength === len ? entries : new Uint8Array(entries.buffer, entries.byteOffset, len);
-    const box = this.uploadBox;
-    box.x = origin.x;
-    box.y = origin.y;
-    box.z = origin.z;
-    box.width = s;
-    box.height = s;
-    box.depth = s;
-    this.uploadedBytes += uploadTextureRegion(renderer, this.texture, bytes, box, t);
-    this.uploads++;
-  }
-
-  /** Call once a frame: textures replaced two frames ago are disposed (no frame binds them any more). */
-  frame(): void {
-    if (this.retired.length === 0) return;
-    this.retired = this.retired.filter((r) => {
-      if (--r.frames > 0) return true;
-      r.texture.dispose();
-      return false;
-    });
-  }
-
-  dispose(): void {
-    for (const r of this.retired) r.texture.dispose();
-    this.retired = [];
-    this.texture.dispose();
-  }
-
-  /**
-   * Grows the regions along the shortest axis by a quarter (at least one;
-   * the first grid makes 4³), copying the old texture in on the GPU: a
-   * small step, so little of the texture stands empty.
-   */
-  /**
-   * The texture replaced by a larger one, its texels copied (when no region is free; a check calls it at will: draws
-   * made before the replacement must read the new texture once the old one is disposed).
-   */
-  grow(renderer: VoxelGridRenderer): void {
-    const s = this.layout.side;
-    const per = Math.floor(VOXEL_GRID_MAX_EDGE / s);
-    const old = this.dims;
-    let next: [number, number, number];
-    if (old[0] === 0) next = [4, 4, 4];
-    else {
-      const axis = [2, 1, 0].reduce((best, a) => (old[a]! < old[best]! ? a : best), 2);
-      next = [old[0], old[1], old[2]];
-      next[axis] = Math.min(per, old[axis]! + Math.max(1, Math.floor(old[axis]! / 4)));
-      if (next[axis] === old[axis]) throw new Error(`voxel grid texture: no room past ${old.join(' × ')} regions`);
-    }
-    const tex = gridTexture(next[0] * s, next[1] * s, next[2] * s, null, this.texels);
-    copyTextureInto(renderer, this.texture, tex, { width: old[0] * s, height: old[1] * s, depth: old[2] * s });
-    // The new regions, handed out lowest first.
-    const added: Array<[number, number, number]> = [];
-    for (let z = next[2] - 1; z >= 0; z--) for (let y = next[1] - 1; y >= 0; y--) for (let x = next[0] - 1; x >= 0; x--) {
-      if (x < old[0] && y < old[1] && z < old[2]) continue;
-      added.push([x, y, z]);
-    }
-    this.free.push(added);
-    this.usedIn.push(0);
-    this.steps.push([next[0], next[1], next[2]]);
-    this.retired.push({ texture: this.texture, frames: 2 });
-    this.texture = tex;
-    this.dims = next;
-    this.grown++;
-    this.onTexture?.(tex);
-  }
-
-  /** Told when the texture is replaced (the material binds the new one). */
-  onTexture: ((tex: THREE.Data3DTexture) => void) | null = null;
 }
 
 /**
@@ -750,6 +473,8 @@ export interface VoxelSurface {
   /** Programs made so far (diagnostics). */
   readonly variants: number;
   readonly grids: VoxelShaderGrids;
+  /** The grids' room: grown beside the frames ({@link StoresInStep.frame} once a frame). */
+  readonly gridRoom: StoresInStep;
   /**
    * Metres the blend runs over where no material of a seam sets its own (a uniform: changing it needs no new
    * program, mesh or table upload). Where materials meet, the smallest of theirs wins.
@@ -1230,6 +955,7 @@ function applySurfaceTextures(
 /** The surface material over a set of shader grids. */
 export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfaceOptions): VoxelSurface {
   const grids = new VoxelShaderGrids(layout);
+  const gridRoom = new StoresInStep([grids]);
   const table = materialTable();
   const tdata = table.data;
   const gasLight = new Float32Array(TABLE_BLOCK_ENTRIES * 4);
@@ -1548,6 +1274,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       return variants.size;
     },
     grids,
+    gridRoom,
     setCoverTints: (tints) => void ((r) => r !== null && table.upload([r]))(coverTint.write(table.data, tints)),
     setCoverReach(m) {
       if (coverTint.worldReach.value === m) return;

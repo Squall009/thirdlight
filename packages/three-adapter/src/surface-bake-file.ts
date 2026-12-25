@@ -26,14 +26,16 @@
  * `SURFACE_BAKE_FILE_WIDTH` texels a row (8 bytes a texel, two bytes a
  * sample), at most `MAX_TEXTURE_EDGE` rows a file; the files' samples,
  * concatenated, are the saved file (its own length says where it ends).
+ *
+ * This module imports no three.js: the view's worker reads these files too
+ * (`saved-light-worker.ts`).
  */
 import { MAX_TEXTURE_EDGE } from '@thirdlight/project-model';
 
-import { SURFACE_PAGE_TEXELS, type AtlasBlock } from './surface-cache-atlas';
-import { decodePng16, encodePng16 } from './probe-artifact';
-import { emptyPackedProbeTile } from './probe-pack';
+import { decodePng16, encodePng16 } from './png16';
+import { packedProbeHalves } from './probe-pack-size';
+import { SURFACE_PAGE_TEXELS, TERRAIN_RING_TEXELS, type AtlasBlock } from './surface-cache-atlas';
 import type { CacheLight } from './surface-changes';
-import { TERRAIN_RING_TEXELS } from './surface-cache-atlas';
 
 export const SURFACE_BAKE_VERSION = 1;
 /** Texels a row of a saved lighting PNG. */
@@ -150,10 +152,32 @@ export function encodeSavedSurface(s: SavedSurfaceLight): Uint8Array {
   return out;
 }
 
-const fail = (message: string): { ok: false; message: string } => ({ ok: false, message: `the saved lighting file ${message} (bake the scene again)` });
+/** A probe tile as the file has it: where its arrays start in place of their numbers. */
+export interface PlacedProbeTile extends Omit<SavedProbeTile, 'validity' | 'data'> {
+  readonly validityAt: number;
+  readonly dataAt: number;
+}
 
-/** A saved file read back (the arrays are views into `bytes`, which must start 8-aligned). */
-export function decodeSavedSurface(bytes: Uint8Array): { ok: true; saved: SavedSurfaceLight } | { ok: false; message: string } {
+/** A terrain's rings as the file has them: where their texels start. */
+export interface PlacedRings extends Omit<SavedRingsRecord, 'texels'> {
+  readonly texelsAt: number;
+}
+
+/** What the header says, and where in the file each array starts (bytes from its beginning). */
+export interface SavedSurfaceLayout extends Omit<SavedSurfaceLight, 'texels' | 'probes' | 'rings'> {
+  readonly texelsAt: number;
+  readonly probes: readonly PlacedProbeTile[];
+  readonly rings: readonly PlacedRings[];
+}
+
+type Refused = { readonly ok: false; readonly message: string };
+/** A bake's files read, or why they cannot be. */
+export type SavedSurfaceRead = { readonly ok: true; readonly saved: SavedSurfaceLight } | Refused;
+
+const fail = (message: string): Refused => ({ ok: false, message: `the saved lighting file ${message} (bake the scene again)` });
+
+/** A saved file's header read and checked against the file's length. */
+export function savedSurfaceLayout(bytes: Uint8Array): { ok: true; layout: SavedSurfaceLayout } | Refused {
   if (bytes.length < 16 || MAGIC.some((m, i) => bytes[i] !== m)) return fail('is not one');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getUint32(4, true) !== SURFACE_BAKE_VERSION) return fail('is of another version');
@@ -167,39 +191,56 @@ export function decodeSavedSurface(bytes: Uint8Array): { ok: true; saved: SavedS
     return fail('has no readable header');
   }
   if (!Number.isInteger(header.pages) || header.pages < 0 || !Array.isArray(header.tiles) || !Array.isArray(header.probes)) return fail('has a malformed header');
-  let at = pad8(16 + jsonLength);
-  const halves = (n: number): Uint16Array | null => {
-    if (at + n * 2 > size || (bytes.byteOffset + at) % 2 !== 0) return null;
-    const a = new Uint16Array(bytes.buffer, bytes.byteOffset + at, n);
-    at = pad8(at + n * 2);
-    return a;
+  let end = pad8(16 + jsonLength);
+  /** Where the next array starts, of so many bytes (past the file's end: nowhere, and so all after it). */
+  const place = (length: number): number => {
+    const at = end;
+    end = at + length <= size ? pad8(at + length) : Infinity;
+    return at;
   };
-  const texels = halves(header.pages * PAGE_HALVES);
-  if (texels === null) return fail('is cut short');
-  const probes: SavedProbeTile[] = [];
-  for (const [key, min, max, resolution, brick] of header.probes) {
-    const n = resolution[0]! * resolution[1]! * resolution[2]!;
-    if (at + n * 4 > size) return fail('is cut short');
-    const validity = new Float32Array(bytes.slice(at, at + n * 4).buffer);
-    at = pad8(at + n * 4);
-    const data = halves(emptyPackedProbeTile(resolution).data.length);
-    if (data === null) return fail('is cut short');
-    probes.push({ key, min: min as [number, number, number], max: max as [number, number, number], resolution: resolution as [number, number, number], brick: brick === 1, validity, data });
-  }
-  const rings: SavedRingsRecord[] = [];
-  for (const [terrain, first, c] of Array.isArray(header.rings) ? header.rings : []) {
+  const texelsAt = place(header.pages * PAGE_HALVES * 2);
+  const probes = header.probes.map(([key, min, max, resolution, brick]): PlacedProbeTile => {
+    const validityAt = place(resolution[0]! * resolution[1]! * resolution[2]! * 4);
+    const dataAt = place(packedProbeHalves(resolution) * 2);
+    return { key, min: min as [number, number, number], max: max as [number, number, number], resolution: resolution as [number, number, number], brick: brick === 1, validityAt, dataAt };
+  });
+  const rings = (Array.isArray(header.rings) ? header.rings : []).map(([terrain, first, c]): PlacedRings => {
     const centres: [number, number][] = [];
     for (let i = 0; i + 1 < c.length; i += 2) centres.push([c[i]!, c[i + 1]!]);
-    const ringTexels = halves(centres.length * RING_HALVES);
-    if (ringTexels === null) return fail('is cut short');
-    rings.push({ terrain, first, centres, texels: ringTexels });
-  }
+    return { terrain, first, centres, texelsAt: place(centres.length * RING_HALVES * 2) };
+  });
+  if (end === Infinity) return fail('is cut short');
   const tiles = header.tiles.map(([key, digest, level, b, box]): SavedTileRecord => {
     const blocks: AtlasBlock[] = [];
     for (let i = 0; i + 3 < b.length; i += 4) blocks.push({ page: b[i]!, x: b[i + 1]!, y: b[i + 2]!, side: b[i + 3]! });
     return { key, digest, level, blocks, ...(Array.isArray(box) && box.length === 6 ? { min: box.slice(0, 3), max: box.slice(3) } : {}) };
   });
-  return { ok: true, saved: { level: header.level, pages: header.pages, texels, tiles, probes, ...(Array.isArray(header.lights) ? { lights: header.lights } : {}), ...(rings.length > 0 ? { rings } : {}) } };
+  return { ok: true, layout: { level: header.level, pages: header.pages, texelsAt, tiles, probes, rings, ...(Array.isArray(header.lights) ? { lights: header.lights } : {}) } };
+}
+
+/** A probe tile with its numbers, as they lie in the file (`file`: its bytes alone, from the first on). */
+export function probeTileIn(file: ArrayBuffer, p: PlacedProbeTile): SavedProbeTile {
+  const { key, min, max, resolution, brick } = p;
+  return { key, min, max, resolution, brick, validity: new Float32Array(file, p.validityAt, resolution[0] * resolution[1] * resolution[2]), data: new Uint16Array(file, p.dataAt, packedProbeHalves(resolution)) };
+}
+
+/** The saved light in a file: its arrays are views of the file's bytes, `probes` its probe tiles with theirs. */
+export function savedSurfaceIn(file: ArrayBuffer, { level, pages, texelsAt, tiles, rings, lights }: Omit<SavedSurfaceLayout, 'probes'>, probes: readonly SavedProbeTile[]): SavedSurfaceLight {
+  return {
+    level,
+    pages,
+    texels: new Uint16Array(file, texelsAt, pages * PAGE_HALVES),
+    tiles,
+    probes,
+    ...(lights !== undefined ? { lights } : {}),
+    ...(rings.length > 0 ? { rings: rings.map(({ terrain, first, centres, texelsAt: at }) => ({ terrain, first, centres, texels: new Uint16Array(file, at, centres.length * RING_HALVES) })) } : {}),
+  };
+}
+
+/** A saved file read back (`file`: its bytes alone). */
+export function decodeSavedSurface(file: ArrayBuffer): SavedSurfaceRead {
+  const r = savedSurfaceLayout(new Uint8Array(file));
+  return r.ok ? { ok: true, saved: savedSurfaceIn(file, r.layout, r.layout.probes.map((p) => probeTileIn(file, p))) } : r;
 }
 
 /** The saved file as 16-bit RGBA PNGs (each at most `MAX_TEXTURE_EDGE` rows). */
@@ -217,24 +258,27 @@ export async function savedSurfaceFiles(bytes: Uint8Array): Promise<Uint8Array[]
   return out;
 }
 
-/** The saved file from its PNGs, in order. */
-export async function savedSurfaceFromFiles(files: readonly Uint8Array[]): Promise<{ ok: true; saved: SavedSurfaceLight; bytes: number } | { ok: false; message: string }> {
-  const parts: Uint16Array[] = [];
+/** The saved file's bytes from its PNGs, in order. */
+export async function savedSurfaceBytes(files: readonly Uint8Array[]): Promise<{ ok: true; file: ArrayBuffer } | Refused> {
+  const parts: Uint16Array<ArrayBuffer>[] = [];
   for (const f of files) {
     const d = await decodePng16(f);
     if (!d.ok) return fail(`could not be read: ${d.message}`);
     if (d.width !== SURFACE_BAKE_FILE_WIDTH) return fail('has rows of another width');
     parts.push(d.samples);
   }
-  const all = new Uint8Array(parts.reduce((n, p) => n + p.length * 2, 0));
-  let o = 0;
+  if (parts.length === 1) return { ok: true, file: parts[0]!.buffer };
+  const all = new Uint16Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
   for (const p of parts) {
-    for (let i = 0; i < p.length; i += 1) {
-      all[o + i * 2] = p[i]! & 0xff;
-      all[o + i * 2 + 1] = p[i]! >>> 8;
-    }
-    o += p.length * 2;
+    all.set(p, at);
+    at += p.length;
   }
-  const r = decodeSavedSurface(all);
-  return r.ok ? { ...r, bytes: files.reduce((n, f) => n + f.length, 0) } : r;
+  return { ok: true, file: all.buffer };
+}
+
+/** The saved light from its PNGs, in order. */
+export async function savedSurfaceFromFiles(files: readonly Uint8Array[]): Promise<SavedSurfaceRead> {
+  const r = await savedSurfaceBytes(files);
+  return r.ok ? decodeSavedSurface(r.file) : r;
 }

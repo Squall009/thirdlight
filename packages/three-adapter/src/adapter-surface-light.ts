@@ -29,16 +29,19 @@ import type { SurfaceCacheHost } from './surface-cache-host';
 import { SurfaceLightRuntime, type SurfaceTextureSource } from './surface-light-runtime';
 import { TEXEL_POINT_FLOATS } from './surface-texels';
 import { cacheSuns } from './surface-light-frame';
+import { SURFACE_TEXEL_LIT } from './surface-light-wgsl';
 import { AdapterLiveProbes } from './adapter-live-probes';
 import type { ProbeLightingHost } from './probe-grids';
 import { PROBE_HIT_LIFT, probesIrradianceAt } from './surface-probes';
 import type { GpuBuffer, GpuTexture, TracerDevice } from './tracer-gpu';
 import { SURFACE_PAGE_BYTES } from './surface-cache-atlas';
 import { SurfaceLookup, SURFACE_READ } from './surface-cache-lookup';
-import { SURFACE_READ_ALL, SURFACE_READ_LIVE_KEY, SurfaceCacheTextures } from './surface-cache-read';
-import { savedLights, type CacheLight, type ColourChanges } from './surface-changes';
+import { COLOUR_TURNS, SURFACE_READ_ALL, SURFACE_READ_LIVE_KEY, SurfaceCacheTextures } from './surface-cache-read';
+import { savedLights, sunLight, type CacheLight } from './surface-changes';
 import { runSurfaceBake, type BakePart, type SurfaceBakeOptions, type SurfaceBakeOutcome } from './adapter-surface-bake';
-import { AdapterSavedLight, LOOKUP_MS, type SavedLightDiagnostics, type SurfaceBakeLike } from './adapter-saved-light';
+import { AdapterSavedLight, LOOKUP_MS, lookupKey, packLookup, type SavedLightDiagnostics, type SavedLightFiles } from './adapter-saved-light';
+import type { SceneBakes } from './saved-bakes';
+import { WornTextures } from './worn-textures';
 import { REFLECTION_TRACER_KEY, type ReflectionTracer } from './post-reflections';
 import { AdapterLightingViews, type LightingViewCounts, type LightingViewState } from './adapter-lighting-views';
 import { gpuPassHides } from './gpu-pass-hides';
@@ -63,8 +66,6 @@ export function surfaceReadKinds(flag: string | null): number {
   }
   return bits === 0 ? SURFACE_READ_ALL : bits;
 }
-/** Every how many frames the reading draws write their surfaces' colours (a draw that writes loses early depth culling). */
-const ALBEDO_CAPTURE_FRAMES = 30;
 /** Shortest time (ms) between two read-backs of the surfaces' colours for the diagnostics. */
 const ALBEDO_READ_MS = 2000;
 
@@ -92,7 +93,7 @@ export interface SurfaceLightDiagnostics {
    * back, too dear to repeat while a diagnostics panel or harness polls).
    */
   readonly albedoDrawn: number | null;
-  /** Frames that wrote the surfaces' colours so far. */
+  /** How often the reading draws have each written their surface's colours so far (once in `COLOUR_TURNS` frames). */
   readonly captures: number;
   /** The saved lighting drawn while the light is not live (WebGL 2, the low tier, a live light still starting). */
   readonly saved: SavedLightDiagnostics;
@@ -110,8 +111,9 @@ export class AdapterSurfaceLight {
   private off: SurfaceLightDiagnostics['off'] = 'starting';
   readonly lights: SurfaceLights;
   private readonly liveProbes: AdapterLiveProbes | null;
-  /** What materials read (made with the first live runtime). */
+  /** What materials read (made with the first live runtime), and what they read before. */
   private textures: SurfaceCacheTextures | null = null;
+  private readonly worn = new WornTextures();
   /** The lookup's words, kept between packings. */
   private readonly lookup = new SurfaceLookup();
   private lookupFor = '';
@@ -130,9 +132,6 @@ export class AdapterSurfaceLight {
   private albedoFor = '';
   private frames = 0;
   private captures = 0;
-  /** Where colours changed, written on frame `colourFrame`: marked on the probes the frame after (null: none waits). */
-  private colourMarks: ColourChanges | null = null;
-  private colourFrame = -1;
   /** Every light as the cache last saw them (a bake saves the ones it keeps). */
   private allLights: readonly CacheLight[] = [];
   /** A bake's part: the lights whose light it saves light the cache (null: every light, live). */
@@ -152,12 +151,12 @@ export class AdapterSurfaceLight {
   private gpuHidden = false;
   private readonly unregister: () => void;
 
-  constructor(private readonly host: SurfaceCacheHost, private readonly scene: THREE.Scene, docs: ReadonlyMap<string, EntityDoc>, graph: RenderGraph, probes: ProbeLightingHost | null = null, lighting: { bakes: Readonly<Record<string, { surface?: SurfaceBakeLike } | undefined>> | null; loadBytes?: ((assetId: string) => Promise<Uint8Array>) | undefined; changed?: () => void } = { bakes: null }) {
+  constructor(private readonly host: SurfaceCacheHost, private readonly scene: THREE.Scene, docs: ReadonlyMap<string, EntityDoc>, graph: RenderGraph, probes: ProbeLightingHost | null = null, lighting: SavedLightFiles & { readonly bakes: SceneBakes | null; readonly changed?: () => void } = { bakes: null }) {
     this.lights = new SurfaceLights(docs, graph);
     host.probesReplaced = () => scene.children.some((o) => readVolumeLight(o));
     this.liveProbes = probes === null ? null : new AdapterLiveProbes(host, probes, scene);
     this.changed = lighting.changed ?? (() => undefined);
-    this.saved = new AdapterSavedLight(host, scene, probes, lighting.loadBytes, this.changed);
+    this.saved = new AdapterSavedLight(host, scene, probes, this.worn, lighting, this.changed);
     this.saved.setBakes(lighting.bakes);
     const q = new URLSearchParams(pageSearch());
     this.viewOn = q.get('surfaceCacheView') === '1';
@@ -176,7 +175,7 @@ export class AdapterSurfaceLight {
   }
 
   /** The project's bakes (their saved lighting is drawn where the light is not live). */
-  setBakes(bakes: Readonly<Record<string, { surface?: SurfaceBakeLike } | undefined>> | null): void {
+  setBakes(bakes: SceneBakes | null): void {
     this.saved.setBakes(bakes);
   }
 
@@ -185,34 +184,46 @@ export class AdapterSurfaceLight {
     this.saved.follow(sceneIds);
   }
 
+  /** A scene is being prepared: its saved lighting is read, and kept until `release`. */
+  expectScene(sceneId: string): { readonly ready: Promise<void>; release(): void } {
+    return this.saved.expect(sceneId);
+  }
+
   /**
    * Before a frame's draw: the cache's lights, its residency and stale work, then this frame's light on the GPU.
    * `arriving`: nothing was drawn yet and the start's content is still coming in: surfaces are made resident, none is
-   * lit (each arrival has the traced scene packed again, and the lighting would take the time the arrivals need).
+   * lit (what comes next changes it again, and the lighting would take the time the arrivals need).
    */
   beforeFrame(renderer: AnyRenderer, sceneLights: SceneLights, eye: ArrayLike<number>, arriving = false): void {
+    this.worn.frame();
     const all = this.lights.now(sceneLights);
     this.allLights = all;
     const lights = this.part === null ? all : savedLights(all, this.part);
     if (this.read()) {
-      this.host.setLights(lights);
+      this.host.setLights(lights, this.lights.drawnSuns);
       this.host.update(eye, performance.now(), !arriving);
     } else this.host.rest();
     const gpu = deviceOf(renderer);
     const device = this.failed || this.host.relightBudgetMs <= 0 ? null : gpu;
     if (device !== this.device || (device !== null && this.host.cache.budgetBytes !== this.budgetFor)) this.drop(device, renderer);
     this.off = this.runtime !== null ? null : this.failed ? 'failed' : this.host.relightBudgetMs <= 0 ? 'no-budget' : gpu === null ? 'no-webgpu' : 'starting';
-    if (arriving && this.runtime !== null) return;
+    if (arriving && this.runtime !== null) {
+      this.runtime.arrive();
+      this.host.time.close();
+      return;
+    }
     if (this.runtime !== null) this.runtime.drawnSuns = this.lights.drawnSuns;
     if (!this.gpuHidden) this.runtime?.frame(lights);
     this.syncRead(lights, renderer);
     // Until the light is live (WebGL 2, a level without a live budget, a live light still starting) the saved light is drawn.
-    if (this.runtime === null && this.readOn) this.saved.frame();
+    if (this.runtime === null && this.readOn) this.saved.frame(renderer);
     else {
       this.saved.drop();
       // Live: the saved light is where it starts.
       this.saved.seed();
     }
+    // All that keeps up with the scene's surfaces has had its time in this frame.
+    this.host.time.close();
     if (!this.gpuHidden) this.liveProbes?.frame(renderer, this.runtime);
     this.drawView();
     this.views.frame();
@@ -254,39 +265,30 @@ export class AdapterSurfaceLight {
       delete this.scene.userData[SURFACE_READ_LIVE_KEY];
       return;
     }
-    // The suns' share is taken out of a texel where they are drawn per pixel (a light held by a bake is not): their summed colour.
-    const sun = [0, 0, 0];
-    for (const l of cacheSuns(lit)) if (this.lights.drawnSuns.has(l.id)) for (let i = 0; i < 3; i += 1) sun[i]! += l.color[i] ?? 0;
-    tex.sun.value.setRGB(sun[0]!, sun[1]!, sun[2]!);
-    const key = `${this.host.traceVersion}/${this.host.residencyVersion}/${this.host.modelSlots.version}`;
+    const [r, g, b] = sunLight(cacheSuns(lit), this.lights.drawnSuns).held;
+    tex.sun.value.setRGB(r!, g!, b!);
     const now = performance.now();
-    if (key !== this.lookupFor && now - this.lookupAt >= LOOKUP_MS) {
-      tex.setTable(this.lookup.pack(this.host.resolveScene().scene, this.host.cache, (tileKey) => this.host.modelSlots.peek(tileKey)));
-      this.lookupFor = key;
+    if (this.lookupBehind && (this.lookup.waiting > 0 || now - this.lookupAt >= LOOKUP_MS)) {
+      tex.setTable(packLookup(this.lookup, this.host), renderer);
+      this.lookupFor = lookupKey(this.host);
       this.lookupAt = now;
     }
     tex.readKinds = this.readKinds;
     if (this.lookupFor !== '') this.scene.userData[SURFACE_READ_LIVE_KEY] = tex;
-    // The surfaces' colours are written one frame now and then, only where probes bounce them.
-    this.frames += 1;
-    // Written last frame where colours had changed: the probes there bounce the new ones now.
-    if (this.colourMarks !== null && this.frames > this.colourFrame) {
-      this.host.colours.mark(this.colourMarks);
-      this.colourMarks = null;
-    }
-    // Colours changed (a surface made again, a material edited) and the lookup holds them: written this frame.
-    const recolour = this.colourMarks === null && key === this.lookupFor && this.host.colours.waiting;
-    if (recolour) {
-      this.colourMarks = this.host.colours.take();
-      this.colourFrame = this.frames;
-    }
-    tex.capture = this.host.probes.count > 0 && (recolour || this.frames % ALBEDO_CAPTURE_FRAMES === 0);
-    if (tex.capture) this.captures += 1;
+    this.syncColours(tex);
     const albedoSeen = (this.albedoDrawn ?? 0) > 0 && this.albedoFor === this.lookupFor;
     if (this.albedoAsked && !albedoSeen && !this.albedoReading && now - this.albedoAt >= ALBEDO_READ_MS) {
       this.albedoAt = now;
       this.readAlbedo(renderer);
     }
+  }
+
+  /** The surfaces' colours are written each draw on its turn, only where probes bounce them. */
+  private syncColours(tex: SurfaceCacheTextures): void {
+    if (this.host.colours.frame(COLOUR_TURNS, tex.missed, !this.lookupBehind)) tex.missed = 0;
+    this.frames += 1;
+    tex.turn = this.host.probes.count > 0 ? this.frames % COLOUR_TURNS : -1;
+    if (tex.turn === 0) this.captures += 1;
   }
 
   /** Counts the surfaces' colours the materials drew (a diagnostics read: asked by `diagnostics`, done a frame or two later). */
@@ -322,7 +324,7 @@ export class AdapterSurfaceLight {
     delete this.scene.userData[REFLECTION_TRACER_KEY];
     this.lookupFor = '';
     this.lookup.bound(device?.limits?.maxStorageBufferBindingSize);
-    this.textures?.dispose();
+    if (this.textures !== null) this.worn.keep(this.textures);
     this.textures = null;
     this.device = device;
     if (device === null) return;
@@ -368,6 +370,7 @@ export class AdapterSurfaceLight {
       (e: unknown) => {
         // A device that cannot make the pass draws the saved light, as WebGL 2 does.
         console.warn(`surface cache: no live light (${e instanceof Error ? e.message : String(e)})`);
+        tex.dispose();
         this.failed = true;
       },
     );
@@ -384,6 +387,7 @@ export class AdapterSurfaceLight {
         runtime: () => this.runtime,
         device: () => this.device,
         off: () => this.off,
+        coloursBehind: () => this.coloursBehind,
         probeTiles: () => this.liveProbes?.savedTiles() ?? [],
         lights: () => savedLights(this.allLights, 'bounce'),
       },
@@ -402,10 +406,23 @@ export class AdapterSurfaceLight {
     return this.runtime !== null;
   }
 
-  /** Whether the light drawn has caught up: live, nothing stale in the cache or the probes; else the followed scenes' saved light read (never while the live light is still starting). */
+  /** What materials read lacks some of what is resident. */
+  private get lookupBehind(): boolean {
+    return this.textures !== null && this.readOn && (this.lookup.waiting > 0 || lookupKey(this.host) !== this.lookupFor);
+  }
+
+  /** Whether the light drawn has caught up: live, nothing stale in the cache or the probes; else the followed scenes' saved light read and in its place (never while the live light is still starting). */
   get settled(): boolean {
-    if (this.runtime !== null) return this.host.relight.isSettled && this.host.probesSettled && !(this.liveProbes?.behind ?? false);
-    return this.off !== 'starting' && !this.saved.loading();
+    const { host } = this;
+    if (this.runtime !== null) return host.relight.isSettled && host.probesSettled && !this.lookupBehind && !this.probesBehind && !this.coloursBehind;
+    return this.off !== 'starting' && !this.saved.loading && !(this.read() && (host.arriving || this.saved.behind));
+  }
+
+  /** Whether the next frames bring more of the light: a view drawn on demand draws on until they do not. */
+  get settling(): boolean {
+    if (!this.read()) return false;
+    if (this.host.looking || this.host.arriving) return true;
+    return this.runtime === null ? this.saved.behind : !this.settled || this.viewBehind;
   }
 
   setView(on: boolean): void {
@@ -419,7 +436,7 @@ export class AdapterSurfaceLight {
   }
 
   private markAllForView(): void {
-    this.host.relight.markUnits(this.host.relight.unitsIn([-Infinity, -Infinity, -Infinity], [Infinity, Infinity, Infinity]));
+    this.host.relight.markAmong(this.host.relight.unitsIn([-Infinity, -Infinity, -Infinity], [Infinity, Infinity, Infinity]), null);
   }
 
   private clearView(): void {
@@ -431,14 +448,19 @@ export class AdapterSurfaceLight {
     this.viewVersion = -1;
   }
 
-  /** The cache view has texels read back, or on their way, that it has not drawn yet (a view drawn on demand asks for frames until it has). */
-  get viewBehind(): boolean {
+  /** The cache view has texels read back, or on their way, that it has not drawn yet. */
+  private get viewBehind(): boolean {
     const rt = this.runtime;
     return this.viewOn && rt !== null && (rt.viewReading > 0 || this.viewVersionOf(rt) !== this.viewVersion);
   }
 
-  /** The live probes hold light the picture does not show yet (a view drawn on demand asks for frames until it does). */
-  get probesBehind(): boolean {
+  /** Surfaces' colours changed that the probes are yet to bounce: the next frames' draws write them. */
+  private get coloursBehind(): boolean {
+    return this.textures !== null && this.readOn && this.host.probes.count > 0 && this.host.colours.pending;
+  }
+
+  /** The live probes hold light the picture does not show yet. */
+  private get probesBehind(): boolean {
     return this.liveProbes?.behind === true;
   }
 
@@ -458,7 +480,7 @@ export class AdapterSurfaceLight {
     this.viewVersion = version;
     let n = 0;
     rt.forEach((_, light, texels) => {
-      for (let i = 0; i < texels; i += 1) if (light[i * 3]! >= 0) n += 1;
+      for (let i = 0; i < texels; i += 1) if (light[i * 4]! >= 0) n += 1;
     });
     if (this.view === null || this.view.instanceMatrix.count < n) {
       this.clearView();
@@ -477,7 +499,7 @@ export class AdapterSurfaceLight {
     let k = 0;
     rt.forEach((pts, light, texels, size) => {
       for (let i = 0; i < texels; i += 1) {
-        if (light[i * 3]! < 0) continue;
+        if (light[i * 4]! < 0) continue;
         const o = i * TEXEL_POINT_FLOATS;
         const nx = pts[o + 3]!, ny = pts[o + 4]!, nz = pts[o + 5]!;
         // A square on the surface: its plane's two axes, the normal out of it.
@@ -489,7 +511,8 @@ export class AdapterSurfaceLight {
         m.set([tx * size, ty * size, tz * size, 0, bx * size, by * size, bz * size, 0, nx, ny, nz, 0, pts[o]! + nx * VIEW_LIFT, pts[o + 1]! + ny * VIEW_LIFT, pts[o + 2]! + nz * VIEW_LIFT, 1], k * 16);
         // Diffuse light off a mid-grey surface: albedo × (direct + its room's probes' bounce) / π.
         probesIrradianceAt(probes, [pts[o]! + nx * PROBE_HIT_LIFT, pts[o + 1]! + ny * PROBE_HIT_LIFT, pts[o + 2]! + nz * PROBE_HIT_LIFT], [nx, ny, nz], bounce, null);
-        for (let q = 0; q < 3; q += 1) c[k * 3 + q] = (VIEW_ALBEDO * (light[i * 3 + q]! + bounce[q]!)) / Math.PI;
+        const share = Math.max(0, light[i * 4 + 3]! - SURFACE_TEXEL_LIT);
+        for (let q = 0; q < 3; q += 1) c[k * 3 + q] = (VIEW_ALBEDO * (light[i * 4 + q]! + share * rt.sun[q]! + bounce[q]!)) / Math.PI;
         k += 1;
       }
     });
@@ -503,7 +526,7 @@ export class AdapterSurfaceLight {
     this.unregister();
     this.clearView();
     this.views.dispose();
-    this.saved.drop();
+    this.saved.dispose();
     this.liveProbes?.dispose();
     this.runtime?.dispose();
     this.runtime = null;
@@ -511,6 +534,7 @@ export class AdapterSurfaceLight {
     delete this.scene.userData[REFLECTION_TRACER_KEY];
     this.textures?.dispose();
     this.textures = null;
+    this.worn.dispose();
     this.device = null;
   }
 }

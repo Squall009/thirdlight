@@ -12,12 +12,14 @@
  *   (visible ones), into the texel's irradiance; a light held to rooms
  *   (`surface-rooms.ts`) adds nothing to a texel outside them.
  *
- * A texel's alpha says it was lit and how much of its light is the drawn
- * suns': 1 + their share (per sun max(n·l, 0) × the share of its rays that
- * reached it, weighted by its part of their summed luminance), 0 for a
+ * A texel's alpha says it was lit and how much of the drawn suns' light
+ * reaches it: 1 + their share (per sun max(n·l, 0) × the share of its rays
+ * that reached it, weighted by its part of their summed luminance), 0 for a
  * texel with no surface. Materials draw directional lights per pixel (a
- * shadow map is sharper than a texel), so they take the drawn suns' summed
- * colour × that share back out of the texel's light (`SURFACE_TEXEL_LIT`).
+ * shadow map is sharper than a texel), so most suns are in the alpha alone
+ * (`sunHeld`): what gathers light from texels adds the suns' summed colour
+ * of the moment × that share, and of a sun the texel's light holds whole,
+ * materials take it back out (`SURFACE_TEXEL_LIT`).
  */
 import { AREA_CONE, AREA_LINE, LIGHT_SHADOWS, LIGHT_WORDS, POINT_LIGHT_RADIUS, RAY_BIAS, SLICE_WORDS, SUN_DISC_RADIANS, SUN_WORDS } from './surface-light-frame';
 import { NO_ROOM, roomsWgsl } from './surface-room-words';
@@ -183,8 +185,8 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
       for (var i = 0u; i < sunRays; i++) { v += visible(r0 + k + i); }
       k += sunRays;
       let lit = max(0.0, dot(n, fv(at))) * v / f32(sunRays);
+      // What the texel's light holds of it (nothing of most suns materials draw), and its part of their share (word 8: its weight).
       e += fv(at + 4u) * lit;
-      // The drawn suns' luminance share (word 8: this sun's weight), taken back out where materials draw them.
       sun += ff(at + 8u) * lit;
     }
     // The texel's room, found once the first light held to rooms asks.

@@ -1,10 +1,10 @@
 /**
  * Fog's presence field on the GPU side (its step against the CPU reference:
- * tests/fog-presence.test.ts): when it is made and when its pass runs (never
- * without an interactive gas in the drawn window and a press, never at a
- * tier that runs no interactive fog, never on WebGL 2), what it holds, its
- * one compute program, and the march's key that builds the march reading it
- * only once it is made. The programs' texture counts are
+ * tests/fog-presence.test.ts): when its pass runs (never without an
+ * interactive gas in the drawn window and a press, never at a tier that runs
+ * no interactive fog, never on WebGL 2), what it holds, its one compute
+ * program, and the march's key, which reads it wherever a world has such a
+ * gas, from before anything pressed. The programs' texture counts are
  * voxel-texture-units.test.ts's.
  */
 import { FOG_PRESENCE_BYTES, LIGHTING_TIER_SETTINGS } from '@thirdlight/project-model';
@@ -27,36 +27,38 @@ const MEDIUM = LIGHTING_TIER_SETTINGS.medium.fog;
 const KEY = `${MEDIUM.marchSteps}/${MEDIUM.marchScale}/${MEDIUM.sunSamples}/${MEDIUM.lampStride}`;
 
 describe("fog's presence field", () => {
-  it('is made and run only once a drawn window holds an interactive gas and something presses; then a pass a frame until the regrow is over', () => {
-    // A gas that is not interactive, a walker through it: nothing made, nothing run, the march reads no field.
+  it('runs only once a drawn window holds an interactive gas and something presses; then a pass a frame until the regrow is over', () => {
+    // A gas that is not interactive, a walker through it: nothing run or held, the march reads no field.
     const plain = marchWith(MEDIUM, gasSource(new Map([[MIST, PLAIN]])));
     const r = countingRenderer();
     walkThrough(plain.march, plain.interaction, r, 10);
-    expect([plain.march.presence!.made, plain.march.presence!.passes, plain.march.presence!.bytes()]).toEqual([false, 0, 0]);
+    expect([plain.march.presence!.passes, plain.march.presence!.bytes()]).toEqual([0, 0]);
     expect(plain.march.stage().key).toBe(KEY);
     plain.march.dispose();
 
-    // An interactive gas, nothing pressing: nothing.
+    // An interactive gas, nothing pressing: nothing run, and the march's program reads the field already.
     const still = marchWith(MEDIUM, gasSource(new Map([[MIST, INTERACTIVE]])));
     for (let k = 1; k <= 10; k++) still.march.presenceFrame(r as never, [0, 1.7, 0], k / 30, [0, 0]);
-    expect([still.march.presence!.made, still.march.presence!.passes]).toEqual([false, 0]);
-    expect(still.march.stage().key).toBe(KEY);
+    expect(still.march.presence!.passes).toBe(0);
+    expect(still.march.stage().key).toBe(`${KEY}/presence`);
     still.march.dispose();
 
     // A tier that runs no interactive fog: nothing, however interactive the gas.
     const off = marchWith({ ...MEDIUM, interactive: false }, gasSource(new Map([[MIST, INTERACTIVE]])));
     walkThrough(off.march, off.interaction, r, 10);
-    expect([off.march.presence!.made, off.march.presence!.passes]).toEqual([false, 0]);
+    expect(off.march.presence!.passes).toBe(0);
+    expect(off.march.stage().key).toBe(KEY);
     off.march.dispose();
 
-    // Both: made at the first press, a pass a frame, 1 MiB held (its budget entry) and counted, the march's key reads it.
+    // Both: a pass a frame from the first press, 1 MiB held (its budget entry) and counted; the march's program is the one it had.
     const { march, interaction } = marchWith(MEDIUM, gasSource(new Map([[MIST, PLAIN], [MIST + 1, INTERACTIVE]])));
     const p = march.presence!;
+    const { key } = march.stage();
     let t = walkThrough(march, interaction, r, 10);
-    expect([p.made, p.passes, p.isLive()]).toEqual([true, 10, true]);
+    expect([p.passes, p.isLive()]).toEqual([10, true]);
     expect(p.bytes()).toBe(FOG_PRESENCE_BYTES);
     expect(residentBytes.read().fogPresence).toBeGreaterThanOrEqual(FOG_PRESENCE_BYTES);
-    expect(march.stage().key).toBe(`${KEY}/presence`);
+    expect(march.stage().key).toBe(key);
     expect(march.longestRegrow()).toBe(3);
     // The walker gone: it runs on through the longest regrow (3 s) and a margin, then rests.
     t += 1;
@@ -76,7 +78,7 @@ describe("fog's presence field", () => {
     const gl = marchWith(MEDIUM, gasSource(new Map([[MIST, INTERACTIVE]])));
     const glr = { ...countingRenderer(), backend: { isWebGLBackend: true } };
     walkThrough(gl.march, gl.interaction, glr, 10);
-    expect([gl.march.presence!.made, gl.march.presence!.passes]).toEqual([false, 0]);
+    expect(gl.march.presence!.passes).toBe(0);
     gl.march.dispose();
   });
 

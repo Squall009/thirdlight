@@ -37,7 +37,8 @@ import { applyChunkDrawBatch } from './voxel-batch-stage';
 import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
 import { PIECE_ANCHOR_REACH_CELLS, PIECE_SOURCE_KEY } from './voxel-piece-batches';
 import { pieceCellOfRider } from './voxel-trim-u';
-import { createVoxelSurface, type VoxelGridRenderer, type VoxelSurface as VoxelChunkViewSurface } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
+import { createVoxelSurface, type VoxelSurface as VoxelChunkViewSurface } from './voxel-surface';
 
 const grid = chunkGrid(32);
 const R = jobRadius(WORLD_RULES);

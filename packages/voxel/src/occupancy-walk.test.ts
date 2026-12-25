@@ -246,7 +246,7 @@ describe('occupancy walk', () => {
   it('walks the packed table (the GPU blocks) exactly as the views it was packed from', () => {
     const solid = blobWorld(5);
     const src = predicateSource(solid);
-    const table = new WalkTable(64, 2);
+    const table = new WalkTable(64);
     for (let bx = -4; bx < 4; bx++) for (let by = -2; by < 3; by++) for (let bz = -4; bz < 4; bz++) {
       const p = packWalkBlock(src, 0, bx, by, bz);
       if (p !== null) table.set(0, bx, by, bz, p);
@@ -264,7 +264,7 @@ describe('occupancy walk', () => {
   });
 
   it('keeps the table findable through growth and deletions', () => {
-    const t = new WalkTable(8, 1);
+    const t = new WalkTable(8);
     const packed = { solid: OCCUPANCY.solid, light: OCCUPANCY.empty, page: null };
     const keys: Array<[number, number, number, number]> = [];
     const r = rng(9);

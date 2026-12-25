@@ -29,6 +29,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
+import type { PictureRooms, ScenePicture } from './picture-part';
 import { buildScreenHistory, scenePassViewZ, ScreenHistoryLight, screenHistoryAt, takesScreenHistory, type ScreenHistoryStage } from './screen-history';
 
 const TSL: N = TSLTyped;
@@ -144,17 +145,17 @@ export interface ContactShadowsStage {
   dispose(): void;
 }
 
-/** The scene's key light: its first shadow-casting directional light that shows (null: none). */
+/** The scene's key light: its first shadow-casting directional light that shines (null: none). */
 function keyLightOf(scene: THREE.Object3D): THREE.DirectionalLight | null {
   for (const o of scene.children) {
     const l = o as THREE.DirectionalLight;
-    if (l.isDirectionalLight === true && l.castShadow && l.visible) return l;
+    if (l.isDirectionalLight === true && l.castShadow && l.visible && l.intensity > 0) return l;
   }
   return null;
 }
 
 /** The contact shadows of a scene pass toward `scene`'s key light, fed to `light` (or handed to its carrier's history as `carried`). */
-export function buildContactShadows(renderer: THREE.WebGPURenderer, scenePass: N, scene: THREE.Object3D, light: ContactShadowsLight): ContactShadowsStage {
+export function buildContactShadows(renderer: THREE.WebGPURenderer, scenePass: ScenePicture, scene: THREE.Object3D, light: ContactShadowsLight, rooms: PictureRooms | null = null): ContactShadowsStage {
   const depth: N = scenePass.getTextureNode('depth');
   const projection = uniform(new THREE.Matrix4());
   const inverse = uniform(new THREE.Matrix4());
@@ -191,7 +192,7 @@ export function buildContactShadows(renderer: THREE.WebGPURenderer, scenePass: N
     return float(1).sub(hit.mul(fade));
   })();
   // The carrier's history is drawn at the same share as this one's would be (both a half of the scene pass).
-  const history: ScreenHistoryStage | null = light.carrier === null ? buildScreenHistory(renderer, light, visible, scenePassViewZ(scenePass), CONTACT_SHADOW_RESOLUTION_SCALE) : null;
+  const history: ScreenHistoryStage | null = light.carrier === null ? buildScreenHistory(renderer, light, visible, scenePassViewZ(scenePass), CONTACT_SHADOW_RESOLUTION_SCALE, null, rooms?.at(CONTACT_SHADOW_RESOLUTION_SCALE)) : null;
   const dir = new THREE.Vector3();
   const target = new THREE.Vector3();
   return {

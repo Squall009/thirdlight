@@ -103,7 +103,8 @@ import { followOccludees, markOccludee, markOccludeeGroup } from './occludees';
 import { markOwnMatrices } from './scene-matrices';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
 import { markStaticDraw } from './static-draws';
-import { FULL_PATH, VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelGridRenderer, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
+import { FULL_PATH, VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
 import type { FarLooks } from './voxel-far-palette';
 import { heldDraw } from './quality-programs';
 

@@ -6,7 +6,9 @@
  * yellow for one moved out of geometry, red for one filled from its
  * neighbours. Those sit inside geometry, so they are drawn over it (a second
  * instanced draw without the depth test). Rebuilt when the resident tiles
- * change (only the tiles near the camera are resident in a large world).
+ * change (only the tiles near the camera are resident in a large world) or
+ * a probe's validity does, at most once a second: live probes' bricks come a
+ * few a frame.
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -21,7 +23,7 @@ const { Fn, abs, attribute, float, int, mix, normalView, normalWorld, select, ve
 
 /** A probe sphere's radius as a share of its tile's smallest spacing. */
 const SPHERE_SHARE = 0.15;
-/** The shortest time (ms) between two builds of the view for a change of validity. */
+/** The shortest time (ms) between two builds of the view. */
 const REBUILD_MS = 1000;
 /** Where the validity rim starts (1 − |n·view|). */
 const RIM_FROM = 0.45;
@@ -37,12 +39,7 @@ export interface ProbeDebugView {
   dispose(): void;
 }
 
-/**
- * `validityVersion`: for live probes, a number that changes whenever a probe's
- * validity did (its tiles stay while their probes are lit): the view is
- * built again then, at most every `REBUILD_MS`.
- */
-export function createProbeDebugView(light: ProbeLighting, validityVersion?: () => number): ProbeDebugView {
+export function createProbeDebugView(light: ProbeLighting): ProbeDebugView {
   const group = new THREE.Group();
   group.name = 'probe debug';
   const sphere = new THREE.IcosahedronGeometry(1, 1);
@@ -130,14 +127,14 @@ export function createProbeDebugView(light: ProbeLighting, validityVersion?: () 
     object: group,
     update() {
       t.sync(light);
+      const v = light.store.validityVersion;
+      if (light.tiles === shown && v === shownValidity) return;
       const now = performance.now();
-      const v = validityVersion?.() ?? 0;
-      if (light.tiles !== shown || (v !== shownValidity && now - builtAt >= REBUILD_MS)) {
-        shown = light.tiles;
-        shownValidity = v;
-        builtAt = now;
-        rebuild();
-      }
+      if (total > 0 && now - builtAt < REBUILD_MS) return;
+      shown = light.tiles;
+      shownValidity = v;
+      builtAt = now;
+      rebuild();
     },
     count: () => total,
     invalid: () => invalid,

@@ -47,7 +47,7 @@
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { frameSliceMs, residentBytes } from '@thirdlight/shared';
+import { frameArbiter, residentBytes } from '@thirdlight/shared';
 import { fillGasWindowBox, GAS_WINDOW_SLOTS, GAS_WINDOW_TEXEL_BYTES, gasBoxMeet, gasChunkBox, gasRun, gasWindowBoxTexels, GasWindowScratch, gridGasCells, gridWindowBox, overlayGridGas, VOXEL_SIZE_M, type CellBox, type GasPart, type GasWindowBox, type GasWindowChunk, type GasWindowGrid, type GridFrame, type GridGasCells } from '@thirdlight/voxel';
 
 import { CameraWindow } from './camera-window';
@@ -243,13 +243,14 @@ export class FogDensityWindow {
     }
     if (this.clearDue) this.clear(renderer);
     const t0 = now?.() ?? 0;
-    const budget = now === undefined ? Infinity : frameSliceMs('fogWindow');
-    let read = 0;
-    for (const [key, c] of this.dirty) {
-      if (read > 0 && now !== undefined && now() - t0 >= budget) break;
-      this.dirty.delete(key);
-      this.readChunk(renderer, box, c);
-      read++;
+    const slice = now === undefined ? Infinity : this.dirty.size === 0 ? 0 : frameArbiter.grant('fogWindow');
+    if (slice > 0) {
+      for (const [key, c] of this.dirty) {
+        this.dirty.delete(key);
+        this.readChunk(renderer, box, c);
+        if (now !== undefined && now() - t0 >= slice) break;
+      }
+      if (now !== undefined) frameArbiter.took('fogWindow', now() - t0);
     }
     this.readGrids(renderer, box);
     this.bounds = this.gasMeet(box, origin);

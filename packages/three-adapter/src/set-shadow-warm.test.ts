@@ -262,7 +262,7 @@ describe("an instance set's shadow programs, built when it arrives", () => {
     expect(warmer.stats().setsShown.count).toBe(3);
   });
 
-  it('holds the present for a group of draws shown while held (voxel stand-ins), not for a hidden set\'s', async () => {
+  it('holds the present for a group the picture waits for (voxel stand-ins at the start), not for a set\'s', async () => {
     const gate = new PrecompileGate(() => false);
     const settled: Precompile = { done: Promise.resolve(), lastProgressAt: () => performance.now(), aside: (d) => d(), release: () => undefined };
     const warmed: THREE.Object3D[] = [];

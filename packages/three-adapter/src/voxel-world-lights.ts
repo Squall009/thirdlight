@@ -7,7 +7,7 @@
  * first chunks come seconds later, when the props around them are drawn already), and stay from one world to the next.
  */
 import type * as THREE from 'three';
-import { frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
+import { frameArbiter, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { levelLighting } from '@thirdlight/project-model';
 import { SUN_TILE_TEXELS, VOXEL_SIZE_M, type SkyColumns } from '@thirdlight/voxel';
 import { SURFACE_READ_URL_PARAM } from './adapter-surface-light';
@@ -71,9 +71,11 @@ export class VoxelWorldLights {
     const level = residency?.level() ?? null;
     sun.setTier(level === null ? 0 : levelLighting(level).voxelSunSteps);
     threadProfiler.begin(VOXEL_SUN_SPAN);
+    const due = sun.field.due;
+    const slice = due ? frameArbiter.grant('surfacePrepare') : 0;
     const t0 = performance.now();
-    const budget = frameSliceMs('surfacePrepare');
-    sun.field.frame(() => performance.now() - t0 < budget, renderer() as unknown as SunFieldRenderer | null);
+    sun.field.frame(() => performance.now() - t0 < slice, renderer() as unknown as SunFieldRenderer | null);
+    if (due) frameArbiter.took('surfacePrepare', performance.now() - t0);
     threadProfiler.end(VOXEL_SUN_SPAN);
   }
 

@@ -31,9 +31,10 @@
  *
  * Pure (no three.js, no device).
  */
+import { grownArray, grownCapacity } from '@thirdlight/shared';
 import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
-import { lightReach, type CacheLight } from './surface-changes';
+import { lightReach, sunHeld, type CacheLight } from './surface-changes';
 import type { SurfaceCacheHost } from './surface-cache-host';
 import { TEXEL_POINT_FLOATS, tileTexelPoints } from './surface-texels';
 import { SURFACE_TEXEL_METRES } from './surface-cache-atlas';
@@ -90,7 +91,7 @@ export function sunCount(bits: number): number {
 }
 
 /** Rays each texel of a frame's slice casts. */
-export function sliceRays(frame: LightPassFrame, sl: LightPassFrame['slices'][number]): number {
+export function sliceRays(frame: Pick<LightPassFrame, 'lights' | 'rayScale'>, sl: LightPassFrame['slices'][number]): number {
   const scale = frame.rayScale ?? 1;
   const sunRays = raysAtLevel(SUN_RAYS * scale, sl.level) * sunCount(sl.suns);
   return Math.max(1, sunRays + sl.lights.reduce((r, j) => r + raysAtLevel(lightRaysOf(frame.lights[j]!, scale), sl.level), 0));
@@ -140,7 +141,7 @@ export function splitLightFrame(frame: LightPassFrame, maxRays: number): { frame
 /** One frame's work as the pass takes it: the planned slices' texel points and the lights reaching each. */
 export interface LightPassFrame {
   /** Texel points (`TEXEL_POINT_FLOATS` each), slices in order. */
-  readonly points: Float32Array;
+  readonly points: Float32Array<ArrayBuffer>;
   /** Per slice: its texels, the lights reaching its unit, the suns lighting it (bit i: `suns[i]`), and its cache level (ray counts fall with it). */
   readonly slices: readonly { readonly texels: number; readonly lights: readonly number[]; readonly suns: number; readonly level: number; /** The rooms its texels may be in (absent: none). */ readonly rooms?: readonly number[] }[];
   /** The point, spot and area lights. */
@@ -150,7 +151,7 @@ export interface LightPassFrame {
   readonly rooms?: Uint32Array;
   /** The directional lights on (at most `MAX_CACHE_SUNS`). */
   readonly suns: readonly CacheLight[];
-  /** Ids of the suns materials draw per pixel, whose share a texel's alpha holds (absent: every sun). */
+  /** Ids of the suns materials draw per pixel, whose share a texel's alpha holds (absent: every sun; see `sunHeld`). */
   readonly drawnSuns?: ReadonlySet<string>;
   /** The lighting tier's multiple of every light's rays (absent: 1). */
   readonly rayScale?: number;
@@ -180,15 +181,16 @@ export function packLightFrame(frame: LightPassFrame): { words: Uint32Array; tex
     ray += sl.texels * rpt;
   });
   const drawn = (l: CacheLight): boolean => frame.drawnSuns === undefined || frame.drawnSuns.has(l.id);
-  const lum = luminance;
-  const drawnLum = frame.suns.reduce((t, l) => t + (drawn(l) ? lum(l.color) : 0), 0);
+  const drawnLum = frame.suns.reduce((t, l) => t + (drawn(l) ? luminance(l.color) : 0), 0);
+  const drawnCount = frame.suns.filter(drawn).length;
   frame.suns.forEach((l, i) => {
     const at = sunAt + i * SUN_WORDS;
     f.set(l.direction, at);
-    f.set(l.color, at + 4);
+    f.set(sunHeld(l, frame.drawnSuns), at + 4);
     words[at + 7] = l.shadows === false ? 0 : 1;
     words[at + 3] = l.casterMask ?? LIGHT_LAYERS_ALL;
-    f[at + 8] = drawn(l) && drawnLum > 0 ? lum(l.color) / drawnLum : 0;
+    // Its part of the drawn suns' light (black ones: as if all were alike, so the share is there when they brighten).
+    f[at + 8] = !drawn(l) ? 0 : drawnLum > 0 ? luminance(l.color) / drawnLum : 1 / drawnCount;
   });
   const lightsAt = sunAt + frame.suns.length * SUN_WORDS;
   frame.lights.forEach((l, j) => {
@@ -224,27 +226,36 @@ function lights(l: CacheLight, layers: number): boolean {
   return ((l.lightMask ?? LIGHT_LAYERS_ALL) & layers) !== 0;
 }
 
+/** What a frame has for its texels: the rays they may cast (absent: any), and the page's time to make their points (absent: all it takes). */
+export interface LightFrameRoom {
+  readonly rays?: number;
+  readonly more?: () => boolean;
+}
+
+/** Texels whose points are made between two looks at the time. */
+const POINTS_A_STEP = 1024;
+
 /**
  * This frame's planned work from the host (`SurfaceCacheHost.slicesThisFrame`):
  * each slice's texel points, the lights whose reach touches its unit and
  * whose mask shares a layer with it, and the suns on whose mask does. No
  * light is held to rooms (the frame carries none: `surface-room-words.ts`).
+ * It ends where the frame's `room` does: the texels planned after its last
+ * are not lit now.
  */
-export function lightFrameOf(host: SurfaceCacheHost, all: readonly CacheLight[], points: Float32Array | null = null, rayScale = 1, drawnSuns?: ReadonlySet<string>): LightPassFrame {
-  const slices = host.slicesThisFrame();
-  const texels = slices.reduce((n, s) => n + (s.to - s.from), 0);
-  const out = points !== null && points.length >= texels * TEXEL_POINT_FLOATS ? points : new Float32Array(texels * TEXEL_POINT_FLOATS);
+export function lightFrameOf(host: SurfaceCacheHost, all: readonly CacheLight[], points: Float32Array<ArrayBuffer> | null = null, rayScale = 1, drawnSuns?: ReadonlySet<string>, room: LightFrameRoom = {}): LightPassFrame {
+  const { rays: most = Infinity, more = () => true } = room;
   const local = all.filter((l) => l.on && l.kind !== 'directional');
   const suns = cacheSuns(all);
   const reach = local.map((l) => lightReach(l));
   const list: LightPassFrame['slices'][number][] = [];
-  let at = 0;
-  for (const s of slices) {
+  let out = points ?? new Float32Array(0);
+  let texels = 0;
+  let rays = 0;
+  let full = false;
+  for (const s of host.slicesThisFrame()) {
+    if (full) break;
     const src = host.texelsOf(s.unit.key);
-    const n = s.to - s.from;
-    if (src === null) out.fill(0, at, at + n * TEXEL_POINT_FLOATS);
-    else tileTexelPoints(src, s.from, s.to, out, at);
-    at += n * TEXEL_POINT_FLOATS;
     const layers = s.unit.layers ?? LIGHT_LAYERS_ALL;
     const touching: number[] = [];
     local.forEach((l, j) => {
@@ -257,7 +268,25 @@ export function lightFrameOf(host: SurfaceCacheHost, all: readonly CacheLight[],
     suns.forEach((l, i) => {
       if (lights(l, layers)) sunBits |= 1 << i;
     });
-    list.push({ texels: n, lights: touching, suns: sunBits >>> 0, level: src === null ? 0 : src.level});
+    const slice = { texels: 0, lights: touching, suns: sunBits >>> 0, level: src === null ? 0 : src.level };
+    const each = sliceRays({ lights: local, rayScale }, slice);
+    for (let from = s.from; from < s.to; ) {
+      // A frame lights something, if only a texel that casts more rays than it has.
+      const fits = Math.max(texels === 0 ? 1 : 0, Math.floor((most - rays) / each));
+      const n = Math.min(POINTS_A_STEP, s.to - from, fits);
+      full = n < 1 || (texels > 0 && !more());
+      if (full) break;
+      const at = texels * TEXEL_POINT_FLOATS;
+      const end = at + n * TEXEL_POINT_FLOATS;
+      out = grownArray(out, grownCapacity(out.length, end));
+      if (src === null) out.fill(0, at, end);
+      else tileTexelPoints(src, from, from + n, out, at);
+      from += n;
+      texels += n;
+      rays += n * each;
+      slice.texels += n;
+    }
+    if (slice.texels > 0) list.push(slice);
   }
   return { points: out, slices: list, lights: local, suns, ...(drawnSuns !== undefined ? { drawnSuns } : {}), ...(rayScale !== 1 ? { rayScale } : {}) };
 }

@@ -9,9 +9,10 @@
  * - the cache: the direct light of every light it holds (point, spot, area,
  *   glowing surfaces; their soft traced shadows), into the direct diffuse
  *   light, never darkened by ambient occlusion;
- * - per pixel: the sun (its shadow map is sharper than a texel), so the
- *   sun's share of the texel (its alpha, `SURFACE_TEXEL_LIT`) is taken back
- *   out; and the local lights' highlights;
+ * - per pixel: the sun (its shadow map is sharper than a texel): the
+ *   texel's alpha says how much of it gets there (`SURFACE_TEXEL_LIT`), and
+ *   what the texel's light holds of it (`sunHeld`: nothing, but for a baked
+ *   sun) is taken back out; and the local lights' highlights;
  * - the probes: bounced light, as every other surface (the cache holds
  *   direct light only, its bounce is read where it is read).
  *
@@ -42,10 +43,11 @@ import { UNCACHED_LIGHT_CONTEXT, type LightSums } from './cluster-lights';
 import { SURFACE_TEXEL_LIT } from './surface-light-wgsl';
 import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from './surface-cache-atlas';
 import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
+import { growStorageByCopy, sendStorage } from './storage-growth';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
-const { Break, Fn, If, Loop, abs, attribute, bool, clamp, cross, dot, float, floor, int, max, mix, normalWorldGeometry, positionWorld, property, select, texture, uint, uintBitsToFloat, uniform, uniformArray, uv: uvOf, varying, vec2, vec3 } = TSL;
+const { Break, Fn, If, Loop, abs, attribute, bool, clamp, cross, dot, float, floor, int, max, mix, normalWorldGeometry, positionWorld, property, renderGroup, select, texture, uint, uintBitsToFloat, uniform, uniformArray, uv: uvOf, varying, vec2, vec3 } = TSL;
 
 
 /** Every kind's bit (`SurfaceCacheTextures.readKinds`). */
@@ -64,11 +66,24 @@ export function surfaceReadOf(object: THREE.Object3D, scene: THREE.Object3D): { 
   const textures = scene.userData[SURFACE_READ_LIVE_KEY] as SurfaceCacheTextures | undefined;
   if (textures === undefined) return null;
   const kind = (object.userData[SURFACE_READ_KEY] as number | undefined) ?? 0;
-  return kind === 0 || (textures.readKinds & (1 << kind)) === 0 ? null : { kind, textures, capture: textures.capture };
+  return kind === 0 || (textures.readKinds & (1 << kind)) === 0 ? null : { kind, textures, capture: textures.writes(object) };
 }
 
-/** Whether a reading build writes its surface's colour (a capture frame's program: a draw that writes cannot skip hidden pixels early). */
+/** Whether a reading build writes its surface's colour (the program of a draw whose turn it is, `COLOUR_TURNS`). */
 export const SURFACE_READ_CAPTURE = 'tlSurfaceReadCapture';
+
+/**
+ * Every how many frames a reading draw writes its surface's colours. Each has a frame of its own: a draw that writes
+ * has another program, is refreshed in full and cannot skip hidden pixels early, so a frame with all of them in it
+ * was the longest one twice a second.
+ */
+export const COLOUR_TURNS = 30;
+
+/** `material` was not drawn with yet, its object as before: where it writes its surface's colours, they are not written this time. */
+export function colourWriteMissed(material: THREE.Material): void {
+  const m = material as unknown as Record<string, unknown>;
+  if (m[SURFACE_READ_CAPTURE] === true) (m[SURFACE_READ_TEXTURES] as SurfaceCacheTextures).missed += 1;
+}
 
 /** `mesh.userData[SURFACE_SLOT_KEY]`: a static model piece's slot (`SurfaceModelSlots`), whose record its pixels read. */
 export const SURFACE_SLOT_KEY = '__tlSurfaceSlot';
@@ -98,49 +113,55 @@ export function buildSurfaceRead(builder: { material?: unknown }): number {
   return ((builder.material as Record<string, unknown> | undefined)?.[SURFACE_READ_VARIANT] as number | undefined) ?? 0;
 }
 
-/** Per reading draw: the lookup buffer its bindings were last refreshed with. */
-const tableSeen = new WeakMap<object, THREE.StorageBufferAttribute>();
+/** Per reading draw: which buffers and textures its bindings were last refreshed with (`SurfaceCacheTextures.revision`). */
+const revisionSeen = new WeakMap<object, number>();
 let tableRefreshInstalled = false;
 
 /**
- * A reading draw's refresh: three rebinds a storage node whose `value` was swapped only on a full refresh, which an
- * unchanged Static draw does not get, so a draw that last bound a lookup buffer the table has since outgrown is
- * refreshed fully once (else it reads the old, smaller buffer and misses every row added after it).
+ * A reading draw's refresh: three rebinds a storage or texture node whose `value` was swapped only on a full refresh,
+ * which an unchanged Static draw does not get, so a draw that last bound a lookup buffer or saved pages outgrown since
+ * is refreshed fully once (else it reads the old, smaller ones and misses all that was added after it).
  */
-export function refreshOnTableGrowth(needs: NeedsRefresh, tex: SurfaceCacheTextures): NeedsRefresh {
+function refreshOnGrowth(needs: NeedsRefresh, tex: SurfaceCacheTextures): NeedsRefresh {
   return (renderObject, frame) => {
+    tex.drawn = true;
     const refresh = needs(renderObject, frame);
-    const was = tableSeen.get(renderObject);
-    if (was === tex.table) return refresh;
-    tableSeen.set(renderObject, tex.table);
+    if (revisionSeen.get(renderObject) === tex.revision) return refresh;
+    revisionSeen.set(renderObject, tex.revision);
     return THREE.RenderObjectRefreshType.FULL;
   };
 }
 
-/** Teach the node materials to refresh a reading draw when the lookup buffer it binds was replaced (idempotent). */
+/** Teach the node materials to refresh a reading draw when the lookup buffer or the saved pages it binds were replaced (idempotent). */
 function installTableRefresh(): void {
   if (tableRefreshInstalled) return;
   tableRefreshInstalled = true;
   addRefreshRule('surface-table', (needs, _builder, material) => {
     const tex = (material as unknown as Record<string, unknown>)[SURFACE_READ_TEXTURES] as SurfaceCacheTextures | null | undefined;
-    return tex instanceof SurfaceCacheTextures ? refreshOnTableGrowth(needs, tex) : null;
+    return tex instanceof SurfaceCacheTextures ? refreshOnGrowth(needs, tex) : null;
   });
 }
 
 /**
  * The textures materials read: the atlas and rings the light pass writes
  * (three's storage array textures, so a material samples what the pass's
- * own device writes), the lookup's words, and the sun's colour the cache's
- * texels were lit with.
+ * own device writes), the lookup's words, and what the texels' light holds
+ * of the suns drawn per pixel.
  */
 let texturesMade = 0;
 
 export class SurfaceCacheTextures {
   /** Tells textures apart in programs' keys (two pages' scenes never share a reading program's bindings). */
   readonly id = ++texturesMade;
-  /** Storage array textures the light pass writes (live), or array textures of a bake's saved pages. */
-  readonly atlas: THREE.Texture;
+  /** Storage array textures the light pass writes (live), or the array texture of the saved pages ({@link setSavedPages}). */
+  atlas: THREE.Texture;
   readonly rings: THREE.Texture;
+  /** The atlas as every reading program samples it. */
+  readonly atlasNode: N;
+  /** Counts the lookup buffers and saved pages that took another's place, or went: each reading draw is to bind what there is then. */
+  revision = 0;
+  /** Something was drawn with these since {@link takeDrawn}. */
+  drawn = false;
   /**
    * A bake's saved light (WebGL 2, the low tier): its texels hold only the
    * lights a bake keeps the direct light of, so a reading pixel adds them to
@@ -155,8 +176,10 @@ export class SurfaceCacheTextures {
   readonly albedoRingsAt: number;
   /** The kinds of surface that read (a bit per `SURFACE_READ` kind; the page flag can name fewer). */
   readKinds = SURFACE_READ_ALL;
-  /** This frame the reading draws write their surfaces' colours (one frame now and then: the writes cost their draws early depth culling). */
-  capture = false;
+  /** Whose turn it is this frame to write its surface's colours (of `COLOUR_TURNS`; -1: nobody's, no probe bounces them). */
+  turn = -1;
+  /** Draws that should have written their surface's colours and could not yet (counted up; `AdapterSurfaceLight` starts it over). */
+  missed = 0;
   /**
    * The lookup's words, four to an entry, as a read-only storage buffer: its
    * entries are read by index only, never filtered, so it takes no texture
@@ -171,16 +194,16 @@ export class SurfaceCacheTextures {
    * draw binds the new one.
    */
   private readonly retired: THREE.StorageBufferAttribute[] = [];
-  /** The sun's colour × intensity, as the light pass counts it. */
-  readonly sun = uniform(new THREE.Color(0, 0, 0));
+  /** What the texels hold of the suns drawn per pixel (`sunLight`), taken back out here. Of every reading draw at once: a still object's own uniforms are not sent again while nothing of its own changes. */
+  readonly sun = uniform(new THREE.Color(0, 0, 0)).setGroup(renderGroup);
   /** The lookup's storage node (an entry a `uvec4`). */
   readonly tableNode: N;
   /**
    * Its header as uniforms (`packSurfaceLookup`'s texels 0 and 1): layers and their records, terrains and theirs; the architecture hash's
-   * slots and first slot, model slots and their records.
+   * slots and first slot, model slots and their records. Of every reading draw at once, as the sun's colour is.
    */
-  readonly head = uniform(new THREE.Vector4());
-  readonly arch = uniform(new THREE.Vector4());
+  readonly head = uniform(new THREE.Vector4()).setGroup(renderGroup);
+  readonly arch = uniform(new THREE.Vector4()).setGroup(renderGroup);
   /** The first terrain's rings (centre x, z, half side, texel), how many and their first layer: read from uniforms, not the table (most scenes have one terrain). */
   readonly rings0 = uniformArray(Array.from({ length: TERRAIN_RINGS_MAX }, () => new THREE.Vector4()), 'vec4');
   readonly rings0Count = uniform(0, 'int');
@@ -190,17 +213,16 @@ export class SurfaceCacheTextures {
 
   /**
    * `pages` and `ringLayers`: the most the cache's budget can hold (the
-   * colours' buffer is made once for them); `savedTexels`: a bake's pages
-   * (saved light), and `savedRings` its terrains' ring layers
-   * (`ringLayers` of them).
+   * colours' buffer is made once for them); `savedPages`: the texture the
+   * bakes' pages are in (saved light; whoever made it lets it go).
    */
-  constructor(readonly pages: number, readonly ringLayers: number, savedTexels?: Uint16Array, savedRings?: Uint16Array) {
+  constructor(readonly pages: number, readonly ringLayers: number, savedPages?: THREE.DataArrayTexture) {
     installTableRefresh();
-    this.saved = savedTexels !== undefined;
-    if (savedTexels !== undefined) {
-      this.atlas = arrayTexture(SURFACE_PAGE_TEXELS, THREE.ClampToEdgeWrapping, 'surface cache saved atlas', savedTexels, pages);
-      // A bake without terrain: one empty layer to bind.
-      this.rings = savedRings !== undefined && ringLayers > 0 ? arrayTexture(TERRAIN_RING_TEXELS, THREE.RepeatWrapping, 'surface cache saved rings', savedRings, ringLayers) : arrayTexture(1, THREE.RepeatWrapping, 'surface cache saved rings', new Uint16Array(4), 1);
+    this.saved = savedPages !== undefined;
+    if (savedPages !== undefined) {
+      this.atlas = savedPages;
+      // No terrain is drawn from a bake: one empty layer to bind.
+      this.rings = arrayTexture(1, THREE.RepeatWrapping, 'surface cache saved rings', new Uint16Array(4));
       this.albedo = null;
       this.albedoNode = null;
     } else {
@@ -210,32 +232,56 @@ export class SurfaceCacheTextures {
       this.albedo = new THREE.StorageBufferAttribute(new Uint32Array(words), 1);
       this.albedoNode = TSL.storage(this.albedo, 'uint', words).toAtomic();
     }
+    this.atlasNode = texture(this.atlas);
     this.albedoRingsAt = pages * ALBEDO_CELLS;
     // A stand-in until the first packing (a binding is never empty).
     this.table = new THREE.StorageBufferAttribute(new Uint32Array(4), 4);
     this.tableNode = TSL.storage(this.table, 'uvec4', this.table.count).toReadOnly();
   }
 
-  /** Textures of a bake's saved pages (`pages` × `SURFACE_PAGE_TEXELS`² RGBA half floats) and ring layers (`ringLayers` × `TERRAIN_RING_TEXELS`²), read as saved light. */
-  static saved(texels: Uint16Array, pages: number, rings: Uint16Array = new Uint16Array(0), ringLayers = 0): SurfaceCacheTextures {
-    return new SurfaceCacheTextures(pages, ringLayers, texels, ringLayers > 0 ? rings : undefined);
+  /** The saved pages are in `atlas` now, a larger texture than before that holds what the last one did where it was. */
+  setSavedPages(atlas: THREE.DataArrayTexture): void {
+    if (atlas === this.atlas) return;
+    this.atlas = atlas;
+    (this.atlasNode as unknown as { value: THREE.Texture }).value = atlas;
+    this.revision += 1;
+  }
+
+  /** Whether anything was drawn with these since this was asked last: a draw keeps what it reads until its next program is there. */
+  takeDrawn(): boolean {
+    const { drawn } = this;
+    this.drawn = false;
+    return drawn;
+  }
+
+  /**
+   * Whether `object`'s draws write its surface's colours this frame: one in `COLOUR_TURNS`. Things made one after the
+   * other have ids that go up in even steps: steps of the golden ratio round the circle of turns spread them evenly.
+   */
+  writes(object: THREE.Object3D): boolean {
+    return this.turn >= 0 && Math.floor((Math.imul(object.id, 0x9e3779b1) >>> 0) * (COLOUR_TURNS / 2 ** 32)) === this.turn;
   }
 
   /**
    * The lookup packed again (`SurfaceLookup`, or `packSurfaceLookup`'s words
-   * whole). Words in the array bound before are uploaded where they
-   * changed; a new array (the first, or one grown) takes its place in the
-   * lookup's node, and each reading draw is refreshed fully once (the
-   * `surface-table` refresh rule) so three binds it.
+   * whole). Words that changed are sent to `renderer`'s buffer now: where a
+   * tile's light lies is read by every draw of the frame, and three sends
+   * them only with a draw it refreshes, which a still object is not. A new
+   * array (the first, or one grown) takes its place in the lookup's node,
+   * what the last one held copied there on the GPU, and each reading draw is
+   * refreshed fully once (the `surface-table` refresh rule) so three binds
+   * it.
    */
-  setTable({ words, changed }: PackedTable): void {
-    if (words !== this.table.array) {
-      this.retired.push(this.table);
+  setTable({ words, changed, grownFrom }: PackedTable, renderer: unknown = null): void {
+    const was = this.table;
+    if (words !== was.array) {
       this.table = new THREE.StorageBufferAttribute(words, 4);
+      this.retired.push(was);
       (this.tableNode as unknown as { value: THREE.StorageBufferAttribute }).value = this.table;
-    } else if (changed !== null) {
-      for (const r of changed) this.table.addUpdateRange(r.start, r.count);
+      this.revision += 1;
     }
+    const held = words === was.array || (grownFrom === was.array && growStorageByCopy(renderer, [[was, this.table]]));
+    if (held) for (const r of changed ?? []) this.table.addUpdateRange(r.start, r.count);
     (this.head.value as THREE.Vector4).set(words[0]!, words[1]!, words[2]!, words[3]!);
     (this.arch.value as THREE.Vector4).set(words[4]!, words[5]!, words[6]!, words[7]!);
     const f = new Float32Array(words.buffer, words.byteOffset, words.length);
@@ -256,7 +302,9 @@ export class SurfaceCacheTextures {
       layers[l + 2]!.set(i32[w + 8]!, i32[w + 9]!, words[w + 10]!, words[w + 11]!);
       layers[l + 3]!.set(i32[w + 12]!, words[w + 13]!, words[w + 14]!, 0);
     }
-    if (changed === null || changed.length > 0) this.table.needsUpdate = true;
+    if (changed?.length === 0) return;
+    this.table.needsUpdate = true;
+    sendStorage(renderer, this.table);
   }
 
   /**
@@ -279,15 +327,18 @@ export class SurfaceCacheTextures {
     return r.backend.get(this.albedo).buffer ?? null;
   }
 
+  /** Something still drawn with these after all binds them anew (three keeps an unchanged draw's bind groups, and a frame with a buffer that is gone is refused whole). */
   dispose(): void {
-    for (const t of [this.atlas, this.rings]) t.dispose();
+    this.revision += 1;
+    if (!this.saved) this.atlas.dispose();
+    this.rings.dispose();
     for (const b of [this.table, ...this.retired]) b.dispose();
   }
 }
 
-/** A cache texture: a storage array texture the passes write, or (`data`) an array texture of saved texels. */
-function arrayTexture(side: number, wrap: THREE.Wrapping, name: string, data?: Uint16Array, layers = 1): THREE.Texture {
-  const t = data !== undefined ? new THREE.DataArrayTexture(data, side, side, layers) : new THREE.StorageArrayTexture(side, side, 1);
+/** A cache texture: a storage array texture the passes write, or (`data`) an array texture of one layer nothing writes. */
+function arrayTexture(side: number, wrap: THREE.Wrapping, name: string, data?: Uint16Array): THREE.Texture {
+  const t = data !== undefined ? new THREE.DataArrayTexture(data, side, side, 1) : new THREE.StorageArrayTexture(side, side, 1);
   t.type = THREE.HalfFloatType;
   t.format = THREE.RGBAFormat;
   t.magFilter = THREE.LinearFilter;
@@ -677,8 +728,8 @@ const asI = (v: N): N => TSL.int(v);
 
 /**
  * The cache's light at this pixel (built before the local lights, in a
- * reading build's lights node): its direct diffuse light, the sun's share
- * taken out, and `SURFACE_READ_FOUND` set.
+ * reading build's lights node): its direct diffuse light without the suns
+ * drawn per pixel, and `SURFACE_READ_FOUND` set.
  */
 export class SurfaceReadLightNode extends (THREE.LightingNode as unknown as new () => { [k: string]: unknown }) {
   static get type(): string {
@@ -690,7 +741,7 @@ export class SurfaceReadLightNode extends (THREE.LightingNode as unknown as new 
   }
   setup(builder: N): null {
     const { layer, uv, found, rings } = lookupNodes(builder, this.tex, this.kind);
-    const map = texture(rings ? this.tex.rings : this.tex.atlas, uv).depth(layer).level(float(0));
+    const map = (rings ? texture(this.tex.rings, uv) : this.tex.atlasNode.sample(uv)).depth(layer).level(float(0));
     const t = select(found, map, TSL.vec4(0));
     // Alpha: 0 where nothing is lit, 1 + the sun's share where it is (a filtered lookup blends the two).
     const lit = clamp(t.w, float(0), float(SURFACE_TEXEL_LIT));
@@ -698,7 +749,7 @@ export class SurfaceReadLightNode extends (THREE.LightingNode as unknown as new 
     const irr = max(t.xyz.sub(vec3(this.tex.sun).mul(sunShare)), vec3(0));
     SURFACE_READ_FOUND.assign(lit);
     SURFACE_READ_IRRADIANCE.assign(irr.mul(1 / Math.PI));
-    // The surface's own colour where it read (what its light bounces as), written as it draws on a capture frame.
+    // The surface's own colour where it read (what its light bounces as), written as it draws in the frame that is its turn.
     const albedoNode = this.tex.albedoNode;
     if (builder.material?.[SURFACE_READ_CAPTURE] === true && albedoNode !== null) If(found, () => {
       const c = clamp(TSL.diffuseColor.rgb, vec3(0), vec3(1)).mul(255).round();

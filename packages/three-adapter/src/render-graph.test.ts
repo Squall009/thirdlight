@@ -72,6 +72,33 @@ describe('RenderGraph', () => {
     expect(box.matrixWorldAutoUpdate).toBe(true);
   });
 
+  it('hides what is any depth below a hidden entity, also what comes to it later, and shows it with it again', () => {
+    const scene = new THREE.Scene();
+    const graph = new RenderGraph(scene, () => false);
+    const box = (id: string): THREE.Mesh => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+      graph.nodeFor(id)!.add(m);
+      return m;
+    };
+    graph.addEntity('house', null);
+    graph.addEntity('floor', 'house');
+    graph.addEntity('chair', 'floor');
+    const own = new Set(['house']);
+    expect([...graph.setHidden(own)].sort()).toEqual(['chair', 'floor', 'house']);
+    const chair = box('chair');
+    expect(scene.children).toEqual([]);
+    // One that comes under it is hidden by the next look, made again or new.
+    graph.removeEntity('chair');
+    graph.addEntity('chair', 'floor');
+    graph.addEntity('table', 'floor');
+    const [again, table] = [box('chair'), box('table')];
+    graph.setHidden(own);
+    expect(scene.children).toEqual([]);
+    graph.setHidden(new Set());
+    expect(new Set(scene.children)).toEqual(new Set([again, table]));
+    expect(scene.children).not.toContain(chair);
+  });
+
   it('keeps an animated hierarchy outside the scene and poses it after the animation step', () => {
     const scene = new THREE.Scene();
     const graph = new RenderGraph(scene, (id) => id === 'walker');

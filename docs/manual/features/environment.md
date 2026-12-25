@@ -43,6 +43,11 @@ like the rest of the look (a look without one thins it). Absent: no height fog.
   falloff 0–10, start 0–10,000 m.
 - Set the camera's far plane (`camera_far_m`) to where the level should end:
   the sky takes the fog's colour at that distance.
+- Fog is part of every shader that takes it. The kinds of fog the project's
+  presets and the loaded scenes' looks have are built in from the first
+  picture. One that comes while the game runs (with a scene loaded then, or a
+  script's override) is built beside the frames, and rises over half a second
+  once it is there; from then on it comes and goes with the look.
 - Cost (this host's Iris Xe, 1080p, the landscape class with a valley haze
   and sun glow over its exp2 fog, WebGPU): the scene pass +0.3–0.45 ms GPU,
   +1 draw; the uncapped frame +0.4–0.6 ms on both renderers (about the added GPU
@@ -158,18 +163,32 @@ document includes it when the save schema lists the `environment` section.
 **How it draws.** Numbers blend linearly, colours in linear light, light
 directions are normalized, the sun's azimuth goes the short way round. The
 renderer changes them in place every frame — sky colours and parameters,
-fog colour and distances, exposure, grading, vignette and bloom are
-uniforms, so a blend compiles no new shaders (a change of tone-mapping mode
-or fog kind does). Two presets with **different skies** (another mode, or
-another sky image) **cross-fade**: each sky is drawn as a dome over the
-background with its share as opacity; the image-based lighting is the
-heavier sky's. A sky that only changes its numbers re-bakes its image-based
-lighting at most every 30th frame, and only once it has moved past a
-threshold from the last bake (a colour channel by more than
-0.01, a procedural sky number by more than 1 %, the sun by more than 0.5°);
-the bake reuses its target, so the scene's environment texture never
-changes during a blend. A blend that only changes fog, exposure, grading or
-lights never re-bakes. A script may give `blend(a, b, t)` a new t every step:
+fog colour and distances, exposure, grading, vignette, bloom, depth of field
+and ambient occlusion are uniforms, so a blend compiles no new shaders.
+Switching bloom, grading (with the vignette and the LUT) or depth of field on
+and off compiles none either once a look had them, and none at all for what
+the project's look, its presets and the loaded scenes' looks have: that is
+built with the first picture and draws nothing until a look asks for it. A
+fog volume stays built in the same way once a scene had one. Another
+tone-mapping mode or anti-aliasing, ambient occlusion switched on or off and the
+first fog volume are another set of passes: it is made ready beside the frames,
+with the programs of everything in view where they differ, and takes over in one
+frame. The first time that can be a few seconds after the look was asked for, and
+the look before it is drawn until then; let the looks of one game share them.
+Two presets with **different skies** (another mode, or
+another sky image) **cross-fade**: one of them stays below, the others are drawn
+over it as domes, each with its share as opacity; the image-based lighting is the
+heavier sky's. A sky that is not ready yet (its image is loading, its program is
+being built) leaves the one before it on the screen until it is. The light of a
+sky is made a few draws a frame, over a quarter of a second to a second or two (a
+large image's), and the scene is lit as it was meanwhile; the sky that gains in a fade
+has its light made ahead. A sky that only changes its numbers has it made again
+at most every 30th frame, and only once it has moved past a
+threshold from the last one (a colour channel by more than
+0.01, a procedural sky number by more than 1 %, the sun by more than 0.5°). All
+of them go into one map, so the scene's environment texture stays the same
+(but between images of different sizes). A blend that only changes fog, exposure, grading or
+lights makes no light again. A script may give `blend(a, b, t)` a new t every step:
 measured on the GPU host (Iris Xe), no step is dropped once loaded
 (a measurement, not a check). Fog of different kinds converts (linear
 ↔ exp2 by density = 2 / far); a look without fog thins it. Tone mapping,

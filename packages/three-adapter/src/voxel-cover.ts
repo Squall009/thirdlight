@@ -30,7 +30,7 @@
  *
  * Nothing here is stored; a world's cover goes when its draws close.
  */
-import { frameSliceMs, residentBytes } from '@thirdlight/shared';
+import { frameArbiter, residentBytes } from '@thirdlight/shared';
 import { COVER_POINT_FLOATS, VOXEL_COVER_POINT_BYTES, type CoverPointSet, type ScatterRule, type VoxelCoverSet } from '@thirdlight/project-model';
 import { VOXEL_SIZE_M, type ChunkCoverWire } from '@thirdlight/voxel';
 import { sourceChunkBox } from './cover-gpu';
@@ -222,11 +222,11 @@ export class VoxelCover {
     this.asks.push({ id, cx, cz, reply });
   }
 
-  /** Once a frame: the sets asked for are handed to the path while the frame arbiter's slice lasts (at least one). */
+  /** Once a frame: the sets asked for are handed to the path while the frame arbiter's slice lasts (at least one, where there is one). */
   frame(): void {
-    if (this.asks.length === 0) return;
+    const ms = this.asks.length === 0 ? 0 : frameArbiter.grant('voxelCover');
+    if (ms <= 0) return;
     const t0 = performance.now();
-    const ms = frameSliceMs('voxelCover');
     let n = 0;
     while (n < this.asks.length && (n === 0 || performance.now() - t0 < ms)) {
       const a = this.asks[n++]!;
@@ -234,6 +234,7 @@ export class VoxelCover {
       a.reply(set === null ? null : prefixOf(set, Math.ceil(set.count * this.share)));
     }
     this.asks.splice(0, n);
+    frameArbiter.took('voxelCover', performance.now() - t0);
   }
 
   /** A world's draws closed: every species of it goes. */

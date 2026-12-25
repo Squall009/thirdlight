@@ -1,10 +1,11 @@
 /**
  * The resolve pass on one device (`surface-resolve-wgsl.ts`): after a
  * tracer pass, each hit's texel, in a buffer the next pass reads (probes
- * and reflections gather the cache's light from it). The table is
- * packed again whenever residency changed (`SurfaceResolveTable`).
+ * and reflections gather the cache's light from it). Its table is kept in
+ * `table` by whoever writes it (`SurfaceResolveTable`).
  */
-import type { PackedTable } from './block-table';
+import { compileCompute, type ComputePipeline } from './compute-pipelines';
+import { GrowingGpuBuffer } from './growing-gpu-buffer';
 import { RESOLVE_WGSL, RESOLVE_WORKGROUP } from './surface-resolve-wgsl';
 import { TEXEL_WORDS } from './surface-resolve';
 import { GPU_BUFFER_USAGE as USAGE, type GpuBuffer, type GpuEncoder, type TracerDevice } from './tracer-gpu';
@@ -12,30 +13,16 @@ import { GPU_BUFFER_USAGE as USAGE, type GpuBuffer, type GpuEncoder, type Tracer
 
 export class GpuResolve {
   private readonly params: GpuBuffer;
-  private table: GpuBuffer | null = null;
+  readonly table: GrowingGpuBuffer;
   private out: GpuBuffer | null = null;
 
-  private constructor(private readonly device: TracerDevice, private readonly pipeline: { getBindGroupLayout(i: number): unknown }) {
+  private constructor(private readonly device: TracerDevice, private readonly pipeline: ComputePipeline) {
     this.params = device.createBuffer({ size: 16, usage: USAGE.UNIFORM | USAGE.COPY_DST, label: 'resolve params' });
+    this.table = new GrowingGpuBuffer(device, 16, 'resolve table');
   }
 
   static async create(device: TracerDevice): Promise<GpuResolve> {
-    const module = device.createShaderModule({ code: RESOLVE_WGSL, label: 'surface resolve' });
-    const info = await module.getCompilationInfo?.();
-    const errors = info?.messages.filter((m) => m.type === 'error') ?? [];
-    if (errors.length > 0) throw new Error(`surface resolve WGSL: ${errors.map((m) => `${m.lineNum}: ${m.message}`).join('; ')}`);
-    return new GpuResolve(device, device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label: 'surface resolve' }));
-  }
-
-  /** Upload a packed table: where it changed, or whole into a buffer of its own when its words are a new array. */
-  setTable({ words, changed }: PackedTable): void {
-    if (changed !== null && this.table !== null && this.table.size === words.byteLength) {
-      for (const r of changed) this.device.queue.writeBuffer(this.table, r.start * 4, words.subarray(r.start, r.start + r.count));
-      return;
-    }
-    this.table?.destroy();
-    this.table = this.device.createBuffer({ size: Math.max(16, words.byteLength), usage: USAGE.STORAGE | USAGE.COPY_DST, label: 'resolve table' });
-    this.device.queue.writeBuffer(this.table, 0, words);
+    return new GpuResolve(device, await compileCompute(device, RESOLVE_WGSL, 'surface resolve'));
   }
 
   /** The texels of the last pass (`TEXEL_WORDS` per hit). */
@@ -45,7 +32,8 @@ export class GpuResolve {
 
   /** Encode the pass over `count` hits (the tracer's hits buffer). */
   encode(encoder: GpuEncoder, hits: GpuBuffer, count: number, pass: Record<string, unknown> = {}): void {
-    if (this.table === null) throw new Error('surface resolve: no table');
+    const table = this.table.buffer;
+    if (table === null) throw new Error('surface resolve: no table');
     const bytes = Math.max(1, count) * TEXEL_WORDS * 4;
     if (this.out === null || this.out.size < bytes) {
       this.out?.destroy();
@@ -56,7 +44,7 @@ export class GpuResolve {
       layout: this.pipeline.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: this.params } },
-        { binding: 1, resource: { buffer: this.table } },
+        { binding: 1, resource: { buffer: table } },
         { binding: 2, resource: { buffer: hits } },
         { binding: 3, resource: { buffer: this.out } },
       ],
@@ -84,7 +72,9 @@ export class GpuResolve {
   }
 
   dispose(): void {
-    for (const b of [this.params, this.table, this.out]) b?.destroy();
-    this.table = this.out = null;
+    this.params.destroy();
+    this.table.dispose();
+    this.out?.destroy();
+    this.out = null;
   }
 }

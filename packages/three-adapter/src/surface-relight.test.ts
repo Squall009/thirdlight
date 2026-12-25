@@ -9,11 +9,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROBE_SPACING, buildDistanceBrickSet, encodeDistanceBricks } from '@thirdlight/project-model';
+import { mulberry32 } from '@thirdlight/shared';
 
 import { SurfaceCacheHost, markTexturesLost } from './surface-cache-host';
 import { PROBE_FLOATS, PROBE_MAX_UPDATES, PROBE_UPDATES_AT } from './surface-probes';
 import { SurfaceChanges, SUN_STEP_RADIANS, joinBoxes, type CacheLight } from './surface-changes';
-import { RELIGHT_MIN_TEXELS, RELIGHT_START_TEXELS, SurfaceRelight, type RelightUnit } from './surface-relight';
+import { RELIGHT_AGING_FRAMES, RELIGHT_MIN_TEXELS, RELIGHT_START_TEXELS, SurfaceRelight, cutSlices, litRegion, type RelightUnit } from './surface-relight';
 import { LIGHT_RAYS, SUN_RAYS, lightFrameOf, packLightFrame, raysAtLevel } from './surface-light-pass';
 import { bounceRayMetres } from './tracer-scene';
 
@@ -125,6 +126,104 @@ describe('surface relight: the scheduler', () => {
   });
 });
 
+describe('surface relight: many units', () => {
+  /** Units strewn over 120 m, some of them flat. */
+  function strewn(n: number, seed: number): RelightUnit[] {
+    const r = mulberry32(seed);
+    return Array.from({ length: n }, (_, i) => {
+      const min = [r() * 120 - 60, r() * 8, r() * 120 - 60];
+      const max = min.map((v) => v + 0.2 + r() * 6);
+      if (i % 5 !== 0) return { key: `u${i}`, min, max, texels: 1 + Math.floor(r() * 900) };
+      max[0] = min[0]!;
+      return { key: `u${i}`, min, max, texels: 64, plane: i % 2 === 0 ? [1, 0, 0, min[0]!] : [-1, 0, 0, -min[0]!] };
+    });
+  }
+  const between = (u: RelightUnit, p: readonly number[]): number => Math.hypot(...[0, 1, 2].map((k) => Math.max(u.min[k]! - p[k]!, 0, p[k]! - u.max[k]!)));
+
+  it('are lit in the order of their distance, halved for every while they waited, however many wait', () => {
+    const r = mulberry32(17);
+    const relight = new SurfaceRelight(1.5);
+    const units = strewn(600, 5);
+    const since = new Map<string, number>();
+    let frame = 0;
+    // Marked over a hundred frames in which nothing was lit.
+    relight.setBudget(0);
+    for (const u of units) {
+      relight.add(u);
+      since.set(u.key, frame);
+      if (r() < 0.2) {
+        relight.plan([0, 0, 0], frame);
+        frame += 1;
+      }
+    }
+    const eye = [4, 2, -7];
+    const at = new Map(units.map((u) => [u.key, between(u, eye) / 2 ** ((frame - since.get(u.key)!) / RELIGHT_AGING_FRAMES)]));
+    const order = relight.order(eye);
+    expect(order).toHaveLength(units.length);
+    for (let i = 1; i < order.length; i += 1) expect(at.get(order[i - 1]!)!).toBeLessThanOrEqual(at.get(order[i]!)! + 1e-9);
+    // A frame's work is the first of them.
+    relight.setBudget(1.5);
+    const next = relight.order(eye);
+    const planned = relight.plan(eye, 0).map((s) => s.unit.key);
+    expect(planned.length).toBeGreaterThan(20);
+    // A frame later all waited one frame longer: the same order.
+    expect(planned).toEqual(next.slice(0, planned.length));
+  });
+
+  it('changed together: marked as each change alone would mark them, and told of once', () => {
+    const r = mulberry32(23);
+    const units = strewn(400, 9);
+    const regions = Array.from({ length: 24 }, (_, i) => {
+      const c = [r() * 120 - 60, r() * 6, r() * 120 - 60];
+      return i % 2 === 0 ? litRegion(c, 1 + r() * 9) : { min: c, max: c.map((v) => v + r() * 12) };
+    });
+    const lit = (): SurfaceRelight => {
+      const relight = new SurfaceRelight(1.5);
+      for (const u of units) relight.add(u);
+      for (const u of units) relight.settle(u.key);
+      return relight;
+    };
+    const stale = (relight: SurfaceRelight): string[] => units.filter((u) => relight.isStale(u.key)).map((u) => u.key);
+    const alone = lit();
+    for (const region of regions) alone.mark([region]);
+    const together = lit();
+    const heard: unknown[] = [];
+    together.onStale((what) => heard.push(what));
+    expect(together.mark(regions)).toBe(stale(together).length);
+    expect(stale(together)).toEqual(stale(alone));
+    expect(heard).toEqual([regions]);
+    // What a light lights: within its reach, and no flat unit it is behind.
+    const want = units.filter((u) =>
+      regions.some((g) => {
+        if (g.centre === undefined) return [0, 1, 2].every((k) => u.min[k]! <= g.max[k]! && u.max[k]! >= g.min[k]!);
+        const p = u.plane;
+        return between(u, g.centre) <= g.reach! && !(p !== undefined && p[0]! * g.centre[0]! - p[3]! < -1e-3);
+      }),
+    );
+    expect(want.length).toBeGreaterThan(20);
+    expect(stale(together)).toEqual(want.map((u) => u.key));
+    // Of some units alone, and nobody told.
+    const some = units.filter((_, i) => i % 3 === 0).map((u) => u.key);
+    const among = lit();
+    among.onStale(() => heard.push('told'));
+    among.markAmong(some, regions);
+    expect(stale(among)).toEqual(stale(together).filter((k) => some.includes(k)));
+    among.markAmong(['u1', 'gone', 'u2'], null);
+    expect([among.isStale('u1'), among.isStale('u2')]).toEqual([true, true]);
+    expect(together.mark([])).toBe(0);
+    expect(heard).toHaveLength(1);
+  });
+
+  it('a plan cut after some of its texels: the rest from where it was cut, nothing twice', () => {
+    const [a, b, c] = strewn(3, 1) as [RelightUnit, RelightUnit, RelightUnit];
+    const plan = [{ unit: a, from: 10, to: 40 }, { unit: b, from: 0, to: 50 }, { unit: c, from: 0, to: 5 }];
+    expect(cutSlices(plan, 45)).toEqual({ slices: [{ unit: a, from: 10, to: 40 }, { unit: b, from: 0, to: 15 }], left: [{ unit: b, from: 15, to: 50 }, { unit: c, from: 0, to: 5 }] });
+    expect(cutSlices(plan, 30)).toEqual({ slices: [plan[0]], left: [plan[1], plan[2]] });
+    expect(cutSlices(plan, 0)).toEqual({ slices: [], left: plan });
+    expect(cutSlices(plan, 1e9)).toEqual({ slices: plan, left: [] });
+  });
+});
+
 const lamp = (over: Partial<CacheLight> = {}): CacheLight => ({ id: 'lamp', kind: 'point', on: true, position: [8, 2, 8], direction: [0, -1, 0], color: [10, 9, 8], range: 6, cone: 0, penumbra: 0, ...over });
 const sun = (dir: readonly number[], over: Partial<CacheLight> = {}): CacheLight => ({ id: 'sun', kind: 'directional', on: true, position: [0, 0, 0], direction: dir, color: [3, 3, 3], range: 0, cone: 0, penumbra: 0, ...over });
 
@@ -195,7 +294,52 @@ describe('surface relight: changes as marks', () => {
     // The turn adds up from the light last computed.
     c.setLights([sun(turned(SUN_STEP_RADIANS * 1.1))]);
     expect(stale()).toHaveLength(20);
-    c.setLights([sun(turned(SUN_STEP_RADIANS * 1.1), { color: [2, 2, 2] })]);
+  });
+
+  it('a sun drawn per pixel that only takes another colour marks what is bounced and no texel: a texel holds how much of it gets there', () => {
+    const { r, c, stale } = settledRow();
+    const heard: unknown[] = [];
+    r.onStale((regions) => heard.push(regions));
+    const turned = (a: number): number[] => [Math.sin(a), Math.cos(a), 0];
+    c.setLights([sun(turned(0))]);
+    expect(stale()).toHaveLength(20);
+    heard.length = 0;
+    for (let i = 1; i <= 8; i += 1) {
+      c.setLights([sun(turned(SUN_STEP_RADIANS * 0.12 * i), { color: [3, 3 - i * 0.2, 3 - i * 0.3] })]);
+      expect(stale()).toEqual([]);
+      // Everything: the light bounces from everywhere the sun reaches.
+      expect(heard).toEqual(Array.from({ length: i }, () => null));
+    }
+    // It turned meanwhile, too: that adds up over its colours.
+    c.setLights([sun(turned(SUN_STEP_RADIANS * 1.05), { color: [3, 1.4, 0.6] })]);
+    expect(stale()).toHaveLength(20);
+    // Gone out and back on: a texel holds nothing of a sun that is off.
+    c.setLights([sun(turned(SUN_STEP_RADIANS * 1.05), { color: [3, 1.4, 0.6], on: false })]);
+    expect(stale()).toHaveLength(20);
+    c.setLights([sun(turned(SUN_STEP_RADIANS * 1.05), { color: [3, 1.4, 0.6] })]);
+    expect(stale()).toHaveLength(20);
+  });
+
+  it('a sun whose light the texels hold marks everything in another colour: a baked one, one no material draws, one of two', () => {
+    const up = [0, 1, 0];
+    const drawn = new Set(['sun', 'moon']);
+    const cases: { lights: (color: number[]) => CacheLight[]; drawn: ReadonlySet<string> }[] = [
+      { lights: (color) => [sun(up, { mode: 'baked', color })], drawn },
+      { lights: (color) => [sun(up, { color })], drawn: new Set(['moon']) },
+      { lights: (color) => [sun(up, { color }), sun([1, 0, 0], { id: 'moon' })], drawn },
+    ];
+    for (const { lights, drawn: by } of cases) {
+      const { c, stale } = settledRow();
+      c.setLights(lights([3, 3, 3]), by);
+      expect(stale()).toHaveLength(20);
+      c.setLights(lights([3, 2, 1]), by);
+      expect(stale()).toHaveLength(20);
+    }
+    // Drawn from now on: what the texels hold of it is another thing.
+    const { c, stale } = settledRow();
+    c.setLights([sun(up)], new Set());
+    stale();
+    c.setLights([sun(up)], drawn);
     expect(stale()).toHaveLength(20);
   });
 

@@ -238,6 +238,9 @@ export function BudgetTable({ report }: { report: ProfileReport }): JSX.Element 
           ))}
         </tbody>
       </table>
+      {typeof report.slicesSharedMs === 'number' && (
+        <div className="tl-prof__caption">Together the page&apos;s slices may take {ms(report.slicesSharedMs)} ms of a frame now: what drawing leaves of it.</div>
+      )}
     </div>
   );
 }

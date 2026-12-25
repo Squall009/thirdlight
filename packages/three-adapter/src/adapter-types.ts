@@ -47,9 +47,9 @@ export type SceneRuntime = Pick<Runtime, 'getInterpolatedState'> & Partial<Pick<
 export interface SceneAdapterOptions {
   runtime: SceneRuntime;
   /**
-   * The block mesh worker's script (`block-mesh-worker.ts` bundled): block
-   * chunks are meshed off the frame. Absent (or it fails to load): they mesh
-   * on the page.
+   * The view's worker script (`mesh-worker-script.ts` bundled): ground cover,
+   * scatter sets and clipped decals are made and saved lighting is read off
+   * the frame. Absent (or it fails to load): on the page.
    */
   meshWorkerUrl?: string;
   /**
@@ -236,6 +236,14 @@ export interface SceneAdapterOptions {
    * drawn alone until it is ready; `off` merges nothing (tests compare).
    */
   merging?: 'load' | 'background' | 'off';
+  /**
+   * A scene that joins or leaves the loaded ones while frames present is
+   * realized or let go a few objects a frame (`adapter-scenes.ts`), and all
+   * the page spreads over frames shares what each has left for it (the frame
+   * arbiter's `grant`): a running game. Absent: at once, in the next sync,
+   * for a host that reads what it just loaded (the editor's Scene view).
+   */
+  slicedScenes?: boolean;
   /**
    * Projected decals (`decal` components in `projected` mode) laid over the
    * lit surfaces under them (`decal-projectors.ts`; default true). False:
@@ -610,9 +618,10 @@ export interface SceneAdapter {
   cameraEye?(): readonly number[] | null;
   /**
    * Prepare a scene before it loads — its model files read
-   * and parsed, instance buffers decoded and the textures `textures` names
-   * decoded — and keep them until the scene is realized (or `release`), so
-   * the frame that attaches it draws it whole. `ready` never rejects.
+   * and parsed, instance buffers decoded, the textures `textures` names
+   * decoded and its saved lighting read — and keep them until the scene is
+   * realized (or `release`), so the frame that attaches it draws it whole.
+   * `ready` never rejects.
    */
   prepareScene?(sceneId: string, entities: readonly { readonly id: string; readonly components: unknown }[], textures?: readonly string[]): { readonly ready: Promise<void>; release(): void };
   /**
@@ -704,7 +713,7 @@ export interface SceneAdapter {
   probeLighting?(): ProbeLighting | null;
   /** The last frame was not drawn (the renderer starting, a precompile running): a host drawing on demand asks again. */
   frameSkipped?(): boolean;
-  /** Whether the live light still has work (stale texels or probes, a sky change or probe tiles not drawn yet, or texels its cache view has not drawn yet): a view drawn on demand draws again until it settles. */
+  /** Whether the next frames bring more of the static surfaces' light (models not looked at or placed yet, stale texels or probes, a sky change or probe tiles not drawn yet, or texels its cache view has not drawn yet): a view drawn on demand draws again until they do not. */
   lightSettling?(): boolean;
   /** The last drawn frame's draw calls, triangles, MSAA samples and batches, without the whole diagnostics walk. */
   lastFrame?(): { drawCalls: number; triangles: number; samples: number; batching: AutoBatcherDiagnostics | null };

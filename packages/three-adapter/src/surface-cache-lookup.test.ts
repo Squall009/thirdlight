@@ -2,7 +2,8 @@ import type { SurfelSet } from '@thirdlight/project-model';
 import { mulberry32 } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 
-import { surfelAt, surfelHashOf } from './surface-cache-lookup';
+import { surfelAt, surfelHashSteps } from './surface-cache-lookup';
+import { runSteps } from './steps';
 
 const FACINGS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
 
@@ -28,7 +29,7 @@ describe('a model\'s surfel hash', () => {
   it('finds every surfel in one of its cell\'s two buckets, in no more room than a bucket a surfel', () => {
     for (const [i, n] of [1, 2, 3, 7, 100, 1000, 4096, 20_000].entries()) {
       const { set, at } = surfels(n, 11 + i);
-      const h = surfelHashOf({ set: { surfels: set } }, 0);
+      const h = runSteps(surfelHashSteps(set, 0));
       expect(h.buckets, `${n} surfels`).toBeLessThan(n * 2 + 1);
       at.forEach((s, j) => expect(surfelAt(h.words, 0, h.buckets, s.cell.map((c, a) => c - h.origin[a]!), s.facing)).toBe(j));
       // A cell with none finds none.
@@ -39,7 +40,7 @@ describe('a model\'s surfel hash', () => {
   it('keeps one surfel a cell and facing: a later one takes the slot', () => {
     const { set, at } = surfels(50, 3);
     const twice = { ...set, levels: [100], positions: new Float32Array([...set.positions, ...set.positions]), normals: new Float32Array([...set.normals, ...set.normals]) } as unknown as SurfelSet;
-    const h = surfelHashOf({ set: { surfels: twice } }, 0);
+    const h = runSteps(surfelHashSteps(twice, 0));
     at.forEach((s, j) => expect(surfelAt(h.words, 0, h.buckets, s.cell.map((c, a) => c - h.origin[a]!), s.facing)).toBe(j + 50));
   });
 });

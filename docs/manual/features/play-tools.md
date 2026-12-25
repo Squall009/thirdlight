@@ -260,16 +260,24 @@ chunk and far node drawn, stage by stage).
 ## How a Play loads
 
 A Play (and an exported game) builds its shaders before it shows the first
-picture and before it shows a scene loaded later: the
+picture and before it shows a scene that takes another's place: the
 `precompile` stage above, and `renderer.precompile` in the diagnostics
 (runs, failed, gave up, the last one's ms). Meanwhile the previous picture
-stays. A scene's load hands everything it will draw to that build (the
+stays. A scene that joins the loaded ones stops nothing: its objects come a
+few a frame, each when its shaders are there. A scene's load hands everything it will draw to that build (the
 world's surfaces in every pass, its kit pieces, far draws, models, ground
 cover), and `ctx.scenes.ready` waits until none is still building, so a
 loading screen held on ready covers the builds and the first frames after it
 do not stall on a new shader (the first entry in a browser session pays the
 most; the diagnostics' `programsAfterReady` names any shader still built
-after ready, by material and pass: the aim is none). A quality change while
+after ready, by material and pass: the aim is none). A shader the load did not
+foresee is compiled beside the frames, by the graphics driver's own threads:
+what needs it appears a few frames later, and a shadow map drawn without it is
+drawn again; no frame waits. A lamp of a kind the scene did not have (its first
+area light, its first lamp with a shadow, a cookie or its own light layers)
+makes every lit shader another one: the game goes on with the ones it has while
+the others are built, then the objects change over a few a frame, and the new
+lamp, or its shadow, appears when all of them have. A quality change while
 playing builds only what it changes: a
 larger or smaller shadow map is resized without new shaders; a level that
 changes shaders (another lighting tier, post effects, ambient occlusion)

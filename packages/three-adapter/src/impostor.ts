@@ -20,7 +20,7 @@
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { frameSliceMs, residentBytes } from '@thirdlight/shared';
+import { frameArbiter, residentBytes } from '@thirdlight/shared';
 
 import { instanceColumn } from './attribute-instancing';
 import { releaseMrtContexts } from './dispose';
@@ -396,8 +396,6 @@ export interface ImpostorStoreDeps {
   arriving?(root: THREE.Object3D): boolean;
   /** The bytes the page's atlases may take (the tier's `impostors` memory budget). */
   budgetBytes(): number;
-  /** Milliseconds a frame's bake step may take (the frame arbiter's `impostorBake` slice; absent: the arbiter's). */
-  sliceMs?(): number;
   /** The clock a step is timed by (absent: `performance.now`). */
   now?(): number;
   /** A problem for the game's author (a model whose atlas does not fit the budget), once a model. */
@@ -536,8 +534,12 @@ export class ImpostorStore {
     }
     const bake = e.bake!;
     try {
-      const sliceMs = this.deps.sliceMs?.() ?? frameSliceMs('impostorBake');
-      const done = bake.step(renderer, sliceMs, this.deps.now ?? (() => performance.now()));
+      const slice = frameArbiter.grant('impostorBake');
+      if (slice <= 0) return true;
+      const now = this.deps.now ?? (() => performance.now());
+      const t0 = now();
+      const done = bake.step(renderer, slice, now);
+      frameArbiter.took('impostorBake', now() - t0);
       this.stepMsMax = Math.max(this.stepMsMax, bake.stepMsMax);
       if (!done) return true;
       e.atlas = bake.atlas();

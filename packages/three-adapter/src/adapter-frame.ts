@@ -12,14 +12,16 @@ import type { SpringView } from './spring-bones';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import * as THREE from 'three';
 import type { ExposureLook } from '@thirdlight/runtime';
-import { FRAME_WORK_RESERVE_MS, frameArbiter, threadProfiler as P } from '@thirdlight/shared';
+import { frameArbiter, threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
 import { putBackOnThrow, type OwnTargetRenderer } from './own-target-draw';
 import { buildPacerOf } from './build-pacer';
 import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
 import { dedupedSceneDrawables } from './program-warmer';
+import type { AdapterEffects } from './adapter-effects';
 import type { AdapterParts } from './adapter-parts';
+import { WaitingRequests } from './adapter-scenes';
 import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
 import { ViewFarPlane } from './far-depth';
@@ -99,8 +101,11 @@ type FrameRuntime = {
 export class AdapterFrame {
   /** The hidden set last derived from (the runtime hands out the same set while nothing changes). */
   private hiddenSeen: { set: ReadonlySet<string> | null; size: number; revision: number } = { set: null, size: 0, revision: -1 };
-  /** The graph's revision at the last transform sync (a change: every transform is read again). */
-  private syncedRevision = -1;
+  /** The scene set's `placed` at the last transform sync (a change: every transform is read again). */
+  private syncedPlaces = -1;
+  /** What scripts asked of objects that are still on their way. */
+  private readonly waitingEffects = new WaitingRequests<Parameters<AdapterEffects['frame']>[0][number]>((id) => this.p.scenes.comes(id));
+  private readonly waitingDecals = new WaitingRequests<DecalRequestLike>((id) => this.p.scenes.comes(id));
   /** The last frame was skipped (WebGPURenderer still initialising, or a precompile holds the present). */
   skipped = false;
   /** A frame was drawn (the renderer info holds its counts). */
@@ -174,11 +179,12 @@ export class AdapterFrame {
     // A runtime that hands out its interpolated transforms in reused arrays is read without a per-frame copy.
     if (opts.runtime.forEachInterpolated !== undefined) {
       scenes.sync();
-      // Only the entities that moved (a runtime that tracks them); every one when entities came or went,
-      // as a newly realized entity starts from its authored transform. Unchanged values change nothing.
+      // Only the entities that moved (a runtime that tracks them); every one when entities came, as a newly
+      // realized entity starts from its authored transform (a scene that comes a few objects a frame: once all of
+      // it is there). Unchanged values change nothing.
       const moved = opts.runtime.forEachMoved?.(this.applyInterpolated);
-      const all = moved === undefined || graph.revision !== this.syncedRevision;
-      this.syncedRevision = graph.revision;
+      const all = moved === undefined || scenes.placed !== this.syncedPlaces;
+      this.syncedPlaces = scenes.placed;
       if (moved === false || (all && !opts.runtime.forEachInterpolated(this.applyInterpolated))) {
         return adapterError('render_failed', 'runtime state unavailable: runtime is disposed');
       }
@@ -209,10 +215,7 @@ export class AdapterFrame {
     for (const id of before) if (!hidden.has(id) && lights.has(id)) lightsTouched = true;
     for (const id of hidden) if (!before.has(id) && lights.has(id)) lightsTouched = true;
     // A light object hidden or switched off (or back) changes which lights are on.
-    if (lightsTouched) {
-      this.p.selectLights();
-      this.p.precompile.want();
-    }
+    if (lightsTouched) this.p.selectLights();
   }
 
   /** The view as the runtime's camera brain resolved it (the engine owns the view), interpolated like every transform. */
@@ -337,10 +340,12 @@ export class AdapterFrame {
     const pacer = buildPacerOf(renderer as unknown as object);
     if (!force && p.precompile.running(performance.now())) {
       this.skipped = true;
+      frameArbiter.held();
       pacer.quiet();
       return { ok: true };
     }
     frameArbiter.beginFrame(frameStart);
+    const webgpu = p.renderer.backend === 'webgpu';
     const pending: Promise<void>[] = [];
     try {
       staticDrawsFrame(renderer);
@@ -371,12 +376,15 @@ export class AdapterFrame {
         P.end(FS.lights);
       }
       // No present that would build programs in the frame — they are built ahead
-      // (renderer.compileAsync) before the first present and after a scene attached; frames are
-      // skipped meanwhile (the last picture stays). A capture draws regardless.
-      // Held draws' shadow programs are built by the key light's shadow passes over them alone, in a held frame.
+      // (renderer.compileAsync) before the first present and after a scene took another's place; frames
+      // are skipped meanwhile (the last picture stays). A capture draws regardless.
+      // Held draws' shadow programs are built by the key light's and the lamps' shadow passes over them alone. Before
+      // the first picture their pipelines are made at once: nothing is seen to stand still, and it has its shadows.
       const shadows = (objects: readonly THREE.Object3D[]): Precompile => {
-        p.lights.warmShadowCasters(renderer, p.scene, objects);
-        return SETTLED_PRECOMPILE;
+        const pipelines: Promise<void>[] | null = this.drawn && webgpu ? [] : null;
+        p.lights.warmShadowCasters(renderer, p.scene, objects, pipelines);
+        p.clusters.warmShadowCasters(renderer, objects, pipelines);
+        return pipelines === null || pipelines.length === 0 ? SETTLED_PRECOMPILE : { ...SETTLED_PRECOMPILE, pipelines: Promise.allSettled(pipelines) };
       };
       const chainPrecompile = this.drawn ? null : () => !this.drawn && !p.state.disposed && !p.renderer.contextLost && p.renderer.handle?.ready() === true;
       // The lights a named voxel world brings join before this frame's programs are built.
@@ -388,6 +396,12 @@ export class AdapterFrame {
           p.state.camera === null
             ? null
             : (objects, reason) => {
+                // The next picture has all its programs: nothing goes on under lights gone, or with what no lamp needs now.
+                if (reason === 'start' || reason === 'scene' || reason === 'quality') {
+                  p.turns.cut();
+                  p.lights.followCamera(camera);
+                  p.clusters.syncLight(true);
+                }
                 const targetObjects =
                   objects === undefined && (reason === 'start' || reason === 'scene')
                     ? (() => {
@@ -430,18 +444,26 @@ export class AdapterFrame {
       if (heldByPrecompile) {
         if (probing) p.lights.probeAgain();
         this.skipped = true;
+        frameArbiter.held();
         pacer.quiet();
         return { ok: true };
       }
       P.begin(FS.draw);
       if (!force) p.precompile.presented();
+      // A capture shows the look as it is now, not the one the frames go on with until the next is ready.
+      else p.environment.renderer?.atOnce();
       const present = () => this.present(renderer, camera, probing, frameStart, renderStart);
       try {
-        return force || p.renderer.backend !== 'webgpu' ? present() : drawWithAsyncPipelines(renderer, p.scene, camera, pending, present);
+        return force || !webgpu ? present() : drawWithAsyncPipelines(renderer, p.scene, camera, pending, present, { shadows: this.drawn });
       } finally {
         P.end(FS.draw);
-        // Programs being built ahead go on in what this frame leaves.
-        if (!force) pacer.frameDrawn(frameStart, frameArbiter.intervalMs ?? 1000 / 60);
+        if (!force) {
+          p.turns.frameDrawn();
+          // A running game: what works beside the drawing shares what the next frames have left.
+          if (p.opts.slicedScenes === true) frameArbiter.shown(performance.now());
+          // Programs being built ahead go on in what this frame leaves.
+          pacer.frameDrawn(frameStart, frameArbiter.intervalMs ?? 1000 / 60);
+        }
       }
     } finally {
       frameArbiter.endFrame();
@@ -463,7 +485,7 @@ export class AdapterFrame {
     if (p.effects.player !== null) {
       const rt = this.rt as FrameRuntime & { takeEffectRequests?: () => Parameters<typeof p.effects.frame>[0] };
       P.begin(FS.effects);
-      const requests = rt.takeEffectRequests?.() ?? [];
+      const requests = this.waitingEffects.ready(rt.takeEffectRequests?.() ?? []);
       // A fluid's splash rings the ripple field too (whether or not the project has the splash's effect).
       for (const r of requests) if (r.op === 'play' && r.fluid?.kind === 'splash') p.materials.library?.ripples.splash(r.position[0] ?? 0, r.position[2] ?? 0, r.fluid.strength);
       p.effects.frame(requests, (id) => p.graph.nodeFor(id), p.state.hiddenIds, rt.isPaused === true, p.state.camera, (now) => (now - p.clockStart) / 1000, p.renderer.canvas);
@@ -486,9 +508,7 @@ export class AdapterFrame {
     const p = this.p;
     P.begin(FS.animation);
     p.models.focusSets(camera.position);
-    const attachNow = typeof performance !== 'undefined' ? performance.now() : 0;
-    const attachBudget = this.drawn ? frameArbiter.availableSliceMs('instanceAttach', attachNow, FRAME_WORK_RESERVE_MS) : Number.POSITIVE_INFINITY;
-    p.models.drainPendingSets(attachBudget, () => (typeof performance !== 'undefined' ? performance.now() : 0));
+    p.models.attachSets(this.drawn);
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     this.poseFrustum.setFromProjectionMatrix(this.poseMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, (camera as { reversedDepth?: boolean }).reversedDepth === true);
     const occlusion = p.occlusion;
@@ -599,7 +619,7 @@ export class AdapterFrame {
       p.renderer.canvas.setAttribute('data-tl-decal-pages', `${o.pages}|${o.layers}|${o.bytes}|${o.onGpu}`);
     }
     // Moved, added, spawned by scripts, their images arrived.
-    p.materials.projectors?.beforeFrame(renderer as never, this.rt.takeDecalRequests?.() ?? [], (id) => p.graph.node(id) ?? null, this.rt.isPaused === true);
+    p.materials.projectors?.beforeFrame(renderer as never, this.waitingDecals.ready(this.rt.takeDecalRequests?.() ?? []), (id) => p.graph.node(id) ?? null, this.rt.isPaused === true);
   }
 
   /** Material swaps whose materials have loaded, then the parameters scripts changed (before regrouping). */
@@ -724,7 +744,7 @@ export class AdapterFrame {
         if (e !== null) e.render(camera, p.gpuLoad.bypassesPost);
         else renderer.render(p.scene, camera);
       };
-      const whole = (): void => putBackOnThrow(renderer as unknown as OwnTargetRenderer, render);
+      const whole = (): void => putBackOnThrow(renderer as unknown as OwnTargetRenderer, p.scene, render);
       if (job !== null) job.aside(whole);
       else whole();
     };
@@ -760,7 +780,9 @@ export class AdapterFrame {
     p.gpuLoad.presented(drawnAt, renderer);
     p.renderControl.frameDrawn(env(), drawnAt, drawnAt - frameStart, p.gpuTiming);
     const scenes = p.scenes;
-    scenes.presentedRevision = scenes.realizedRevision;
+    scenes.presented();
+    // The rest of a scene on its way comes with the frames after this one.
+    if (scenes.underway) p.opts.onChange?.();
     if (p.opts.onFrameDrawn !== undefined) {
       const realized = scenes.frameRealized.splice(0);
       try {

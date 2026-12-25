@@ -171,6 +171,9 @@ describe('frame pacing', () => {
     expect(frameTargetMs({ frameRateCap: 120, displayMs: 1000 / 60 })).toBeCloseTo(1000 / 60);
     expect(frameTargetMs({ frameRateCap: null, displayMs: 20 })).toBe(20);
     expect(frameTargetMs({ frameRateCap: 120, displayMs: 1000 / 144 })).toBeCloseTo(1000 / 120);
+    // Uncapped: the most whole refreshes that still make 60 a second.
+    for (const [hz, refreshes] of [[59.94, 1], [75, 1], [120, 2], [144, 2], [165, 2], [240, 4]] as const) expect(frameTargetMs({ frameRateCap: null, displayMs: 1000 / hz })).toBeCloseTo((1000 * refreshes) / hz);
+    expect(frameTargetMs({ frameRateCap: null, displayMs: 1000 / 144, steadyEvery: 3 })).toBeCloseTo(3000 / 144);
   });
 
   it('a quality level\'s cap paces with the game\'s: the lower one holds, a pin wins over both, and the frame budget follows', () => {

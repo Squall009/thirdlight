@@ -5,9 +5,11 @@
  * {@link COVER_POINT_BLOCK}, and the blocks each ring lists per frame.
  *
  * The texture holds what the sets need, not a fixed start: it starts at one
- * block, doubles when a set does not fit, and is packed down to the power of
- * two its sets need once they fill a quarter of it or less (so a species of
- * few plants holds few places, here and in the pools its places size).
+ * block, doubles when a set does not fit (as often as the sets on their way
+ * will want too, by what the arrived ones took: a zone's sets are all asked
+ * for in one frame), and is packed down to the power of two its sets need once
+ * they fill a quarter of it or less (so a species of few plants holds few
+ * places, here and in the pools its places size).
  *
  * A chunk's set is asked for when the view's reach first meets the chunk,
  * baked off the main thread, and asked again when its ground changes (the
@@ -47,8 +49,8 @@ export interface PointEntry {
 
 /**
  * A rule's point sets: the texture its draws read and the chunks it holds. Each block remembers the chunk set it
- * holds and the first of that set's points in it, and the version it last changed at (point-set rows write only the
- * blocks changed since they last wrote: `cover-rows.ts`).
+ * holds and the first of that set's points in it (point-set rows write out only the blocks that hold others than
+ * they last wrote: `cover-row-writer.ts`).
  */
 export class CoverPointAtlas {
   texture: THREE.DataTexture;
@@ -58,8 +60,7 @@ export class CoverPointAtlas {
   /** Per block: the entry whose points it holds (null: free) and the first of them. */
   owners: (PointEntry | null)[] = [];
   firsts = new Int32Array(0);
-  /** Per block: the version it last changed at; the atlas's version (bumped by every change). */
-  versions = new Uint32Array(0);
+  /** Bumped by every change. */
   version = 0;
 
   constructor() {
@@ -71,7 +72,6 @@ export class CoverPointAtlas {
 
   private sizeOwners(blocks: number): void {
     this.firsts = grownArray(this.firsts, blocks);
-    this.versions = grownArray(this.versions, blocks);
     while (this.owners.length < blocks) this.owners.push(null);
   }
 
@@ -79,7 +79,6 @@ export class CoverPointAtlas {
   private own(slot: number, e: PointEntry | null, first: number): void {
     this.owners[slot] = e;
     this.firsts[slot] = first;
-    this.versions[slot] = this.version;
   }
 
   private freeSlot(slot: number): void {
@@ -97,21 +96,39 @@ export class CoverPointAtlas {
     return this.blocks - this.free.length;
   }
 
+  /** The first block no point is in or past. */
+  get usedEnd(): number {
+    let end = this.blocks;
+    while (end > 0 && this.owners[end - 1] === null) end--;
+    return end;
+  }
+
+  /** The blocks the sets that have not come yet will want, `used` by those that have: as many each. */
+  private awaited(used: number): number {
+    let come = 0;
+    let waiting = 0;
+    for (const e of this.entries.values()) {
+      if (e.stale && e.slots.length === 0) waiting++;
+      else come++;
+    }
+    return come === 0 ? 0 : Math.ceil((used / come) * waiting);
+  }
+
   /**
-   * Sets went and the rest fill a quarter of the texture or less: the sets packed into the smallest power of two
-   * of blocks that holds them (every block's version bumped: rows write them again). True: a new texture.
+   * Sets went and the rest, with those on their way, fill a quarter of the texture or less: the sets packed into the
+   * smallest power of two of blocks that holds them. True: a new texture.
    */
   private pack(): boolean {
-    const used = this.used;
-    if (this.blocks <= 1 || used > this.blocks * BLOCKS_PACK_SHARE) return false;
-    const blocks = grownCapacity(1, used);
+    if (this.blocks <= 1 || this.used > this.blocks * BLOCKS_PACK_SHARE) return false;
+    const wanted = this.used + this.awaited(this.used);
+    if (wanted > this.blocks * BLOCKS_PACK_SHARE) return false;
+    const blocks = grownCapacity(1, wanted);
     const per = COVER_POINT_BLOCK * COVER_POINT_FLOATS;
     const from = this.texture.image.data as Float32Array;
     const data = new Float32Array(blocks * per);
     this.version += 1;
     this.owners = [];
     this.firsts = new Int32Array(0);
-    this.versions = new Uint32Array(0);
     this.sizeOwners(blocks);
     let next = 0;
     for (const e of this.entries.values()) {
@@ -142,7 +159,8 @@ export class CoverPointAtlas {
   /** A set arrived: its points put in blocks (the old ones freed). True: the texture grew (draws read the new one). */
   store(e: PointEntry, set: CoverPointSet | null): boolean {
     this.version += 1;
-    for (const s of e.slots) this.freeSlot(s);
+    // Last first: a set made again takes the blocks it had, each the same part of it.
+    for (let k = e.slots.length - 1; k >= 0; k--) this.freeSlot(e.slots[k]!);
     e.slots = [];
     e.set = set;
     e.stale = false;
@@ -151,7 +169,8 @@ export class CoverPointAtlas {
     const need = Math.ceil(set.count / COVER_POINT_BLOCK);
     let grew = false;
     if (this.free.length < need) {
-      const blocks = grownCapacity(this.blocks, this.blocks - this.free.length + need);
+      const used = this.used + need;
+      const blocks = grownCapacity(this.blocks, used + this.awaited(used));
       const data = grownArray(this.texture.image.data as Float32Array<ArrayBuffer>, blocks * COVER_POINT_BLOCK * COVER_POINT_FLOATS);
       this.texture.dispose();
       this.texture = pointTexture(data);

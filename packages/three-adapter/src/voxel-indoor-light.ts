@@ -11,7 +11,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
-import { isProbeHeld, KEPT_IRRADIANCE, markProbeHeld } from './probe-lighting';
+import { KEPT_IRRADIANCE, markProbeHeld } from './probe-lighting';
 import { VOLUME_READ_KEY, VOLUME_READ_KIND_KEY, VOLUME_STAND_IN_REACH_M, volumeStandInShare } from './voxel-light-volume-layout';
 import { sunFieldCover } from './voxel-sun-field';
 
@@ -25,27 +25,30 @@ const { normalWorldGeometry, positionWorld, renderGroup, uniform } = TSL;
  */
 export class AmbientHold {
   private readonly held = new Set<THREE.Light>();
-  private scanned = -1;
+  /** The scene's top level as last looked at: how many it holds, and the last of them (what joins is put last). */
+  private scanned = { count: -1, last: undefined as THREE.Object3D | undefined };
 
   constructor(private readonly scene: THREE.Scene) {}
 
-  /** Mark the scene's unheld ambient and hemisphere lights (`now`: whatever the scene's children count). */
+  /** Mark the scene's ambient and hemisphere lights (`now`: also when nothing joined since). */
   hold(now = false): void {
-    if (!now && this.scene.children.length === this.scanned) return;
-    this.scanned = this.scene.children.length;
-    for (const o of this.scene.children) {
+    const { children } = this.scene;
+    const last = children[children.length - 1];
+    if (!now && children.length === this.scanned.count && last === this.scanned.last) return;
+    this.scanned = { count: children.length, last };
+    for (const o of children) {
       const l = o as THREE.Light & { isAmbientLight?: boolean; isHemisphereLight?: boolean };
-      if ((l.isAmbientLight !== true && l.isHemisphereLight !== true) || this.held.has(l) || isProbeHeld(l)) continue;
-      markProbeHeld(l, true);
+      if ((l.isAmbientLight !== true && l.isHemisphereLight !== true) || this.held.has(l)) continue;
+      markProbeHeld(l, true, 'store');
       this.held.add(l);
     }
   }
 
   /** Every light this hold marked, unmarked. */
   release(): void {
-    for (const l of this.held) markProbeHeld(l, false);
+    for (const l of this.held) markProbeHeld(l, false, 'store');
     this.held.clear();
-    this.scanned = -1;
+    this.scanned = { count: -1, last: undefined };
   }
 
   get size(): number {

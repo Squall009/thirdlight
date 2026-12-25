@@ -422,6 +422,7 @@ export { MATERIAL_WRITES_PER_STEP, RuntimeMaterials, materialCatalogOf, material
 // The project UI — ctx.ui, the UI events of an input frame, the view-model diff the host draws from.
 export type { BehaviorUi, BehaviorUiEvent, BehaviorUiView, BehaviorStats, BehaviorStatsAudio, BehaviorStatsOcclusion, BehaviorStatsPrepared, BehaviorStatsTime, BehaviorStatsLighting, BehaviorLighting, BehaviorDisplay, AppQuitResult, BehaviorApp } from './types';
 export { FRAME_RATE_CAP_URL_PARAM, FramePacer, frameRateCapFromUrl, frameTargetMs, pacedFrameRateCap, pacedIntervalMs, UNCAPPED_TARGET_FPS, SIM_DELAY_URL_PARAM, simDelayFromUrl, type FramePacingStats } from './frame-pacing';
+export type { GpuNeeds } from './steady-rate';
 // The frame-rate cap's values (project-model owns them), for the page's pacing and the shell.
 export { FRAME_RATE_CAPS, frameRateCapOf, projectFrameRateCap } from '@thirdlight/project-model';
 // The render settings (ambient occlusion, render scale, dynamic resolution, occlusion culling) the renderer and the game page read.

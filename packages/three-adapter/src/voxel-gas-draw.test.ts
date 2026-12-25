@@ -42,7 +42,8 @@ import { FogMarch } from './fog-march';
 import { applyChunkDrawBatch } from './voxel-batch-stage';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import { voxelRecordLooks, type VoxelLookRecord } from './voxel-material-looks';
-import { createVoxelSurface, type VoxelGridRenderer, type VoxelSurface } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
+import { createVoxelSurface, type VoxelSurface } from './voxel-surface';
 import { VoxelWorldDraws } from './voxel-world-draws';
 import { voxelGasFromUrl } from './voxel-surface-path';
 

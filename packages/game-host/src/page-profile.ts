@@ -229,6 +229,8 @@ export interface ProfileReport {
     readonly gpu: Readonly<Partial<Record<SpanCategory, number>>>;
   };
   readonly slices: readonly FrameSliceReading[];
+  /** What the page's slices may take of a frame together now (ms; null or absent: each its own, whatever the others take). */
+  readonly slicesSharedMs?: number | null;
   readonly spikes: readonly ProfileSpike[];
   /** The profiler's own cost: spans the page records a frame, and a span's measured cost on this page (ns). */
   readonly cost: { readonly pageSpansPerFrame: number; readonly nsPerSpan: number };
@@ -591,6 +593,7 @@ export class PageProfile {
       },
       budget: { tier: this.budget.tier, hz: this.budget.hz, intervalMs: this.budget.intervalMs, rows: this.budgetRows(all), gpu: this.budget.gpu },
       slices: frameArbiter.read(),
+      slicesSharedMs: frameArbiter.sharedMs,
       spikes: this.spikes.slice(this.spikes.length - newSpikes),
       cost: { pageSpansPerFrame: all.page.length > 0 ? spans / all.page.length : 0, nsPerSpan: this.spanCost() },
       seq: { page: this.page.frameCount, sim: this.sim.frameCount, spikes: this.spikesKept },

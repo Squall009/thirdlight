@@ -15,18 +15,21 @@ page's thread (the host's and the renderer's stages), the simulation worker's (i
 streaming, animation, sent with each tick) and the voxel job workers' (each job's time on its worker), each
 frame's draw calls, triangles and heap, the quality tier's frame budget per thread and category with each
 category's use against it (`FRAME_BUDGET_BY_TIER` in project-model's `quality-levels.ts`), the time slices the
-frame arbiter hands out (`frameSliceMs` in `@thirdlight/shared`: one table every system that spreads work over
-frames reads its milliseconds from; it does not add the slices up against the frame, pass unused time on or react
-to load, so on a busy frame they can still add to more than the frame), the tier's memory budgets with the bytes each system holds now (`MEMORY_BUDGET_BY_TIER` beside the frame
-budget: one entry per budget a system keeps, each the constant that system reads, summed against the tier's page
-and GPU target; `counters.memory`, the Profiler tab's Memory table), and the last long frames with what every
-thread did over them. A page's tools read all of it as plain data
-through `window.__tlProfiler.read()`; the perf harness and `tools/voxel-bench` headroom print each thread's CPU a
-frame from it. The GPU appears as pass shares only: at a frame-rate cap its timestamps are not milliseconds, and
-the headroom meter (`run.mjs headroom`) measures its room on demand. Recording costs about a microsecond a span
-(about 25 spans a page frame), and nothing is built until something reads it. The editor's **Profiler** tab, the
-overlay's profiler view (Shift+F3), capture files and the `tl_diagnostics` profile digest show it:
-[The frame profiler](profiler.md).
+frame arbiter hands out (`frameArbiter` in `@thirdlight/shared`: one table every system that spreads work over
+frames reads its milliseconds from; on a game's page, while its frames are shown, those with work to do share what
+drawing leaves of the frame less 4 ms, at least 15 % of it: each in proportion to its slice, what one leaves passed
+on, one that ran over waiting until its next parts made up for it; a player's voxel edit alone does not wait,
+and where the frames last more than two and a half intervals without these systems, as with software graphics,
+each has its slice whatever the others take), the tier's memory budgets with the bytes each system holds now
+(`MEMORY_BUDGET_BY_TIER` beside the frame budget: one entry per budget a system keeps, each the constant that
+system reads, summed against the tier's page and GPU target; `counters.memory`, the Profiler tab's Memory
+table), and the last long frames with what every thread did over them. A page's tools read all of it as plain
+data through `window.__tlProfiler.read()`; the perf harness and `tools/voxel-bench` headroom print each thread's
+CPU a frame from it. The GPU appears as pass shares only: at a frame-rate cap its timestamps are not
+milliseconds, and the headroom meter (`run.mjs headroom`) measures its room on demand. Recording costs about a
+microsecond a span (about 25 spans a page frame), and nothing is built until something reads it. The editor's
+**Profiler** tab, the overlay's profiler view (Shift+F3), capture files and the `tl_diagnostics` profile digest
+show it: [The frame profiler](profiler.md).
 
 **Benchmark projects.** Five classes — small (100 entities), medium (2000
 entities, 50 materials, 20 effects), large (16 000 entities over 10 scenes,
@@ -179,10 +182,10 @@ defined once, in the package named, and imported wherever else it is used:
 | Instancing and merge cell (`createAutoBatcher` options) | 64 m cells; an instanced group needs 4 members; geometry from 256 triangles is split per cell | `three-adapter/src/batching.ts` (static merging gets the cell size from the batcher) | Off-screen cells are culled while a cell still holds many objects |
 | Culling inside a draw (`ViewCuller`, `VIEW_SAME_TOLERANCE`) | The members of a batch, the copies of an instance-set chunk and the objects of a merged cell are tested against the view one by one; those in view lead the draw nearest first and the view draws only them, shadow maps draw all; a draw is put in order again only when what is in view changes (camera matrices equal within 1e-9 count as still) | `three-adapter/src/view-cull.ts` | three culls a whole draw: a batch spread over the scene drew its members out of view too (the village class: 204k → 107k triangles a frame). The cell size then barely matters: 16, 32, 64 and 128 m measured within noise on the class and on a game's copy, so 64 m stays |
 | Merged cells (`MIN_MERGE`, `MERGE_QUIET_MS`, the frame arbiter's `staticMerge` slice, `MERGED_RENDER_ORDER`) | At least 2 members; a moved static member rejoins after 500 ms still; the editor builds 4 ms of cells a frame (Play and the export at load); cells draw first (render order −1); block-layer chunks merge per layer, material and 64 m square (the landscape class: 106 chunk draws → 14) | `three-adapter/src/static-merge.ts` | Cells are the level's occluders; a cell's centre would otherwise sort it behind what stands in front of it |
-| Cached sun shadow (`STATIC_SHADOW_STEP`, the lighting tier's `staticShadowTurnDeg`) | The static map follows the camera in steps of half the shadow square's half side (1,288² texels at the default 1,024² map); drawn again at a step, a turn of the sun past the tier's step (0.25° at low, 0.05° at medium and high), or a change within its reach | `three-adapter/src/cached-shadow.ts` | Static casters are drawn once, not every frame; texels line up with the dynamic map |
+| Cached sun shadow (`STATIC_SHADOW_STEP`, the lighting tier's `staticShadowTurnDeg`) | The static map follows the camera in steps of half the shadow square's half side (1,288² texels at the default 1,024² map); drawn again at a step, a turn of the sun past the tier's step (0.25° at low and medium, 0.1° at high), or a change within its reach | `three-adapter/src/cached-shadow.ts` | Static casters are drawn once, not every frame; texels line up with the dynamic map |
 | Effect lights | No count: listed by the light clusters like any local light | `three-adapter/src/effect-lights.ts` | A new effect light never recompiles; each costs the pixels its cells reach |
 | Light clusters (`CLUSTER_TILES_X`, `CLUSTER_SLICES`, `CLUSTER_INDEX_MIB`) | 16 tiles across × rows by the aspect × 24 depth slices per drawing camera, built on the CPU each frame; the index lists within 16 MiB (past it the lowest-ranked lights leave the cells that did not fit; `renderer.clusters.overflow`) | `three-adapter/src/cluster-build.ts`, `cluster-pack.ts` | A fixed cell count, so render scale and TAAU change nothing; a memory budget, not a count of lights. The many-lights class (`node tools/perf/run.mjs lights`, 64/256/1,000 lights) measures it ([Lighting](lighting.md#what-the-lighting-does-not-cover)) |
-| Shadow atlas (`shadowAtlas`, `SPOT_TILE_MIN`/`MAX`, `FACE_TILE_MIN`/`MAX`, `ATLAS_HOLD_FRAMES`, `ATLAS_REDRAW_SHARE`) | One 16-bit depth texture per renderer, side by quality level (2,048 / 4,096 / 8,192); spot tiles 128–1,024, point and area faces 64–512; a size held 30 frames; at most a quarter of the atlas drawn a frame | `three-adapter/src/shadow-atlas.ts` | A quality budget: lights largest on screen get the larger tiles, one without room lights unshadowed |
+| Shadow atlas (`shadowAtlas`, `SPOT_TILE_MIN`/`MAX`, `FACE_TILE_MIN`/`MAX`, `ATLAS_HOLD_FRAMES`, `atlasViewsAFrame`, `ATLAS_REDRAW_SHARE`) | One 16-bit depth texture per renderer, side by quality level (2,048 / 4,096 / 8,192); spot tiles 128–1,024, point and area faces 64–512; a size held 30 frames; 4 / 6 / 10 views (tiles) drawn a frame at most (as many a second above 60 Hz, two a frame at least), and half the atlas's texels | `three-adapter/src/shadow-atlas.ts` | A quality budget: lights largest on screen get the larger tiles, one without room lights unshadowed. Each view is a pass of its own on the page's thread, however small its tile, so a frame's work is bounded by their number |
 | See-through subjects (`SEE_THROUGH_SUBJECTS`) | 4 per view, the nearest to the camera kept | `project-model/src/see-through.ts` | One fixed uniform array in every shader that carries the mask: more subjects never recompile; what it costs is in [Rendering → See-through](rendering.md#see-through) |
 | Perf check (`CAP_MISSED_SHARE`, `CAP_MAIN_REGRESSION`) | At the 60 Hz cap: at most 10 % of the frames miss a refresh, main-thread CPU per frame at most +60 % over `tests/perf/village-baseline.json`, either renderer | `tools/perf/village-run.ts` | See [the frame-time gate](#performance) above; re-record with the command there |
 

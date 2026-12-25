@@ -231,6 +231,26 @@ describe('static batching', () => {
     expect(b.pending()).toBe(false);
   });
 
+  it('in the background copies a cell whose members keep coming ever more rarely, and is whole soon after the last', () => {
+    const mat = new THREE.MeshLambertMaterial();
+    const ms = [0, 2].map((x) => prop(mat, x));
+    const { scene, b } = setup(ms, { merging: 'background' });
+    const built = (): number => b.diagnostics().merging!.buildsTotal;
+    // One more every third frame: each time the cell would have had its frame of rest.
+    for (let i = 0; i < 300; i += 1) {
+      if (i % 3 === 0 && i > 0) {
+        ms.push(prop(mat, 3 + (i % 20)));
+        scene.add(ms.at(-1)!);
+        b.listed(ms.at(-1)!);
+      }
+      b.update(camera());
+    }
+    expect(built()).toBeLessThanOrEqual(3);
+    for (let i = 0; i < 40; i += 1) b.update(camera());
+    expect(ms.some(alone)).toBe(false);
+    expect(built()).toBeLessThanOrEqual(4);
+  });
+
   it('builds in the background a frame after its members arrive, drawing them alone meanwhile; off draws everything alone', () => {
     const mat = new THREE.MeshLambertMaterial();
     const ms = [0, 2].map((x) => prop(mat, x));

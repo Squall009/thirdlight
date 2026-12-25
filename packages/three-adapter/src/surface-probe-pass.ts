@@ -11,20 +11,19 @@
  * Only the few WebGPU calls this uses are typed (`tracer-gpu.ts`'s types).
  */
 import { grownCapacity } from '@thirdlight/shared';
+import { compileCompute, type ComputePipeline } from './compute-pipelines';
 import { EXACT_TRACE } from './tracer-cpu-math';
 import { GPU_BUFFER_USAGE as USAGE, grownGpuBuffer, type GpuBuffer, type GpuTexture, type GpuTracer, type TracerDevice } from './tracer-gpu';
 import { RAY_FLOATS } from './tracer-scene';
 import { GpuResolve } from './surface-resolve-gpu';
 import { BOUNCE_ALBEDO, PROBE_BLEND_MIN, PROBE_FLOATS, PROBE_HIT_LIFT, PROBE_RAYS, NO_BRICK_WORD, type LiveProbes, type ProbeLayoutWords } from './surface-probes';
-import { PROBE_COMMIT_WGSL, PROBE_GATHER_WGSL, PROBE_RAYS_WGSL, PROBE_SLOT_WORDS, PROBE_VEC4S, PROBE_WORKGROUP } from './surface-probe-wgsl';
+import { PROBE_COMMIT_WGSL, PROBE_GATHER_WGSL, PROBE_RAYS_WGSL, PROBE_SLOT_WORDS, PROBE_VEC4S, PROBE_WORKGROUP, SKY_WORDS, SUN_COLOUR_WORDS } from './surface-probe-wgsl';
 
 
 interface QueryDevice extends TracerDevice {
   readonly features?: { has(f: string): boolean };
   createQuerySet?(desc: { type: 'timestamp'; count: number }): unknown;
 }
-
-type Pipeline = { getBindGroupLayout(i: number): unknown };
 
 /** Timestamps an update writes: the start and end of making rays, tracing, resolving, and gathering through the commit. */
 const PROBE_STAMPS = 8;
@@ -35,6 +34,8 @@ export interface ProbePassInput {
   readonly slots: Uint32Array;
   /** The sky's four RGB coefficients. */
   readonly sky: Float32Array;
+  /** The colour of the suns a texel's alpha holds its share of (`sunLight`). */
+  readonly sun: ArrayLike<number>;
   /** Packed rooms (null: none). */
   readonly rooms: Uint32Array | null;
   /** The cache's textures (the light runtime's). */
@@ -47,16 +48,18 @@ export interface ProbePassInput {
 
 /**
  * The words an update's passes read after the probes' layout (which starts
- * them, `LiveProbes.layoutWords`): its probes, the sky and the rooms, with
- * where each starts (counted from the start of the whole, layout included).
+ * them, `LiveProbes.layoutWords`): its probes, the sky, the suns' colour and
+ * the rooms, with where each starts (counted from the start of the whole,
+ * layout included).
  */
-export function packProbeWords(input: Pick<ProbePassInput, 'probes' | 'slots' | 'sky' | 'rooms'>): { layout: ProbeLayoutWords; tail: Uint32Array; slotsAt: number; skyAt: number; roomsAt: number } {
+export function packProbeWords(input: Pick<ProbePassInput, 'probes' | 'slots' | 'sky' | 'sun' | 'rooms'>): { layout: ProbeLayoutWords; tail: Uint32Array; slotsAt: number; skyAt: number; roomsAt: number } {
   const { probes, slots } = input;
   const layout = probes.layoutWords();
   const slotsAt = layout.words.length;
   const skyAt = slotsAt + slots.length * PROBE_SLOT_WORDS;
-  const roomsAt = input.rooms === null ? 0 : skyAt + 12;
-  const tail = new Uint32Array(skyAt + 12 + (input.rooms?.length ?? 0) - slotsAt);
+  const end = skyAt + SKY_WORDS + SUN_COLOUR_WORDS;
+  const roomsAt = input.rooms === null ? 0 : end;
+  const tail = new Uint32Array(end + (input.rooms?.length ?? 0) - slotsAt);
   const f = new Float32Array(tail.buffer);
   slots.forEach((p, s) => {
     const at = s * PROBE_SLOT_WORDS;
@@ -65,7 +68,8 @@ export function packProbeWords(input: Pick<ProbePassInput, 'probes' | 'slots' | 
     f.set(probes.positions.subarray(p * 3, p * 3 + 3), at + 2);
     f[at + 5] = probes.reach[p]!;
   });
-  f.set(input.sky.subarray(0, 12), skyAt - slotsAt);
+  f.set(input.sky.subarray(0, SKY_WORDS), skyAt - slotsAt);
+  f.set(input.sun, skyAt + SKY_WORDS - slotsAt);
   if (input.rooms !== null) tail.set(input.rooms, roomsAt - slotsAt);
   return { layout, tail, slotsAt, skyAt, roomsAt };
 }
@@ -130,7 +134,7 @@ export class SurfaceProbePass {
   /** An update is on the GPU or being read back: the next waits (the scheduler hands out what it read). */
   busy = false;
 
-  private constructor(private readonly device: QueryDevice, private readonly tracer: GpuTracer, readonly resolve: GpuResolve, private readonly rays: Pipeline, private readonly gather: Pipeline, private readonly commit: Pipeline) {
+  private constructor(private readonly device: QueryDevice, private readonly tracer: GpuTracer, readonly resolve: GpuResolve, private readonly rays: ComputePipeline, private readonly gather: ComputePipeline, private readonly commit: ComputePipeline) {
     this.params = device.createBuffer({ size: 64, usage: USAGE.UNIFORM | USAGE.COPY_DST, label: 'probe params' });
     this.words = new ProbeWordsBuffer(device, 'probe words');
     const timed = device.features?.has('timestamp-query') === true && device.createQuerySet !== undefined;
@@ -139,14 +143,8 @@ export class SurfaceProbePass {
   }
 
   static async create(device: TracerDevice, tracer: GpuTracer): Promise<SurfaceProbePass> {
-    const compile = async (code: string, label: string): Promise<Pipeline> => {
-      const module = device.createShaderModule({ code, label });
-      const info = await module.getCompilationInfo?.();
-      const errors = info?.messages.filter((m) => m.type === 'error') ?? [];
-      if (errors.length > 0) throw new Error(`${label} WGSL: ${errors.map((m) => `${m.lineNum}: ${m.message}`).join('; ')}`);
-      return device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label });
-    };
-    return new SurfaceProbePass(device as QueryDevice, tracer, await GpuResolve.create(device), await compile(PROBE_RAYS_WGSL, 'probe rays'), await compile(PROBE_GATHER_WGSL, 'probe gather'), await compile(PROBE_COMMIT_WGSL, 'probe commit'));
+    const [resolve, rays, gather, commit] = await Promise.all([GpuResolve.create(device), compileCompute(device, PROBE_RAYS_WGSL, 'probe rays'), compileCompute(device, PROBE_GATHER_WGSL, 'probe gather'), compileCompute(device, PROBE_COMMIT_WGSL, 'probe commit')]);
+    return new SurfaceProbePass(device as QueryDevice, tracer, resolve, rays, gather, commit);
   }
 
   /** The seed the last update turned its rays with (the CPU twin takes it). */

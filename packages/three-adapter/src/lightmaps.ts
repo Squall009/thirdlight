@@ -24,7 +24,7 @@ import { copyMaterialKeepingHooks, isNodeMaterial, toNodeMaterial, withoutAmbien
 import { isOccluderStandin } from './occluders';
 import { textureHolds, type TextureHolds } from './texture-holds';
 import type { ProbeBakeLike } from './probe-grids';
-import type { SurfaceBakeLike } from './adapter-saved-light';
+import type { SurfaceBakeLike } from './saved-bakes';
 
 /** A bake as the manifest carries it (project-model `LightingBake`, structurally). */
 export interface LightingBakeLike {

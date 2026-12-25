@@ -26,7 +26,7 @@ import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
 import { decalDrawOf } from './mesh-decals';
-import { untransformedTexture } from './texel-texture-node';
+import { drawInPart, partTexture, PicturePart, type ScenePicture, type TargetRoom } from './picture-part';
 
 const TSL: N = TSLTyped;
 const { abs, float, Fn, int, logarithmicDepthToViewZ, positionView, renderGroup, rtt, select, uniform, vec2, vec4 } = TSL;
@@ -40,21 +40,6 @@ const { abs, float, Fn, int, logarithmicDepthToViewZ, positionView, renderGroup,
 export const HISTORY_DEPTH_TOLERANCE = 0.06;
 /** Metres of depth difference always taken (near the camera the tolerance's share is too thin to hold a still sample). */
 export const HISTORY_DEPTH_SLACK_M = 0.05;
-
-/**
- * A history target that keeps its layers through a resize: three's
- * render-to-texture node sizes its target without naming layers, which
- * would make a layered history one layer.
- */
-class HistoryTarget extends THREE.RenderTarget {
-  constructor(readonly layers: number) {
-    super(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, depth: layers });
-  }
-
-  override setSize(width: number, height: number, depth?: number): void {
-    super.setSize(width, height, depth ?? this.layers);
-  }
-}
 
 /**
  * The history's light. Its uniforms are per render: the stack drawing the
@@ -78,15 +63,23 @@ export class ScreenHistoryLight extends THREE.Light {
    * whose texture is swapped for another after the lit programs bound it kept
    * reading the first one's destroyed GPU texture on WebGPU; a target's
    * resize is followed by three.
+   *
+   * Its texture is made at the size the stack's largest scale needs and each
+   * frame's picture drawn into part of it (`picture-part.ts`): a step of
+   * dynamic resolution binds nothing again in the lit draws, and the frame
+   * after it still finds the last one's picture, whatever size that had.
    */
   readonly historyTarget: THREE.RenderTarget;
   /** Read without three's texture transform (it would cost every lit draw a uniform and a matrix update). */
   readonly history: N;
-  /** The target was made on the GPU as a render target (`buildScreenHistory`), and how many times. */
-  initialized = false;
+  /** Where in the history's texture the last frame's picture is (`ready`). */
+  readonly part = new PicturePart(true);
+  /** How many times the texture was made: a new one holds no frame. */
   made = 0;
+  private readonly room: TargetRoom = { width: 0, height: 0 };
+  private readonly drawn: TargetRoom = { width: 1, height: 1 };
   /**
-   * The history's size, as a shadow map's: resizing the target recreates its
+   * The texture's size, as a shadow map's: a new size is a new
    * GPU texture, and three refreshes the bindings of objects whose materials
    * hold no nodes only when a light's shadow map size changes (lit programs
    * would keep the destroyed texture). No shadow is drawn: the light's node
@@ -110,8 +103,34 @@ export class ScreenHistoryLight extends THREE.Light {
     this.name = name;
     this.matrixAutoUpdate = false;
     this.matrixWorldAutoUpdate = false;
-    this.historyTarget = new HistoryTarget(historyLayers);
-    this.history = untransformedTexture(this.historyTarget.texture);
+    this.historyTarget = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, depth: historyLayers });
+    drawInPart(this.historyTarget, this.room);
+    this.history = partTexture(this.historyTarget.texture, this.part);
+  }
+
+  /**
+   * Before a frame: the history's texture at `room`'s size, made again when that changed, and read where the last frame
+   * drew its picture.
+   */
+  ready(renderer: THREE.WebGPURenderer, room: Readonly<TargetRoom>): void {
+    const { width, height } = room;
+    if (this.room.width !== width || this.room.height !== height) {
+      this.room.width = width;
+      this.room.height = height;
+      this.historyTarget.setSize(width, height);
+      this.shadow.mapSize.set(width, height);
+      // Made as a render target now: a texture first made for sampling (the lit programs bind it before the
+      // history pass first draws) is made again as an attachment, and the programs keep the destroyed one.
+      renderer.initRenderTarget(this.historyTarget);
+      this.made += 1;
+    }
+    this.part.set(this.drawn.width, this.drawn.height, this.room);
+  }
+
+  /** After a frame: the picture it drew is the one the next reads. */
+  keep(): void {
+    this.drawn.width = this.historyTarget.width;
+    this.drawn.height = this.historyTarget.height;
   }
 
   override dispose(): void {
@@ -151,7 +170,7 @@ export function screenHistoryAt(l: ScreenHistoryLight, channel: 'x' | 'z' = 'x')
 }
 
 /** The scene pass's view depth at each of its pixels (a logarithmic depth buffer's turned back). */
-export function scenePassViewZ(scenePass: N): N {
+export function scenePassViewZ(scenePass: ScenePicture): N {
   const depth: N = scenePass.getTextureNode('depth');
   return Fn((_: unknown, builder: N) => (builder.renderer.logarithmicDepthBuffer === true ? logarithmicDepthToViewZ(depth, scenePass._cameraNear, scenePass._cameraFar) : scenePass.getViewZNode()))();
 }
@@ -171,9 +190,11 @@ export interface ScreenHistoryStage {
 /**
  * `value` (and the pixel's `viewZ`, and `carried`: another result at the
  * same share, read as channel z), each frame after the scene pass, at
- * `share` of the screen's resolution, into `light`'s history.
+ * `share` of the screen's resolution, into `light`'s history. `room`: the
+ * size its texture is made at (null: the picture's own, made again when it
+ * changes).
  */
-export function buildScreenHistory(renderer: THREE.WebGPURenderer, light: ScreenHistoryLight, value: N, viewZ: N, share: number, carried: N | null = null): ScreenHistoryStage {
+export function buildScreenHistory(renderer: THREE.WebGPURenderer, light: ScreenHistoryLight, value: N, viewZ: N, share: number, carried: N | null = null, room: Readonly<TargetRoom> | null = null): ScreenHistoryStage {
   const history: N = rtt(vec4(value, viewZ, carried ?? float(0), 1), null, null, { type: THREE.HalfFloatType, resolutionScale: share });
   // It draws into the light's target (see `ScreenHistoryLight.historyTarget`), its host's when it has one (layer 0:
   // three draws a layered target's first layer when none is named).
@@ -186,6 +207,7 @@ export function buildScreenHistory(renderer: THREE.WebGPURenderer, light: Screen
   const lastView = new THREE.Matrix4();
   const lastViewProjection = new THREE.Matrix4();
   const size = new THREE.Vector2();
+  const picture: TargetRoom = { width: 1, height: 1 };
   let drawn = false;
   let made = -1;
   return {
@@ -195,23 +217,16 @@ export function buildScreenHistory(renderer: THREE.WebGPURenderer, light: Screen
       history.setResolutionScale(share);
     },
     beforeFrame(cam) {
-      // The history at this frame's size before the scene pass binds it (the history pass would resize it after).
-      renderer.getDrawingBufferSize(size);
-      const w = Math.max(1, Math.floor(size.x * share));
-      const h = Math.max(1, Math.floor(size.y * share));
-      if (target.width !== w || target.height !== h || !owner.initialized) {
-        target.setSize(w, h);
-        owner.shadow.mapSize.set(w, h);
-        // Made as a render target now: a texture first made for sampling (the lit programs bind it before the
-        // history pass first draws) is made again as an attachment, and the programs keep the destroyed one.
-        renderer.initRenderTarget(target);
-        owner.initialized = true;
-        owner.made += 1;
+      if (room === null) {
+        renderer.getDrawingBufferSize(size);
+        picture.width = Math.max(1, Math.floor(size.x * share));
+        picture.height = Math.max(1, Math.floor(size.y * share));
       }
+      owner.ready(renderer, room ?? picture);
       // Made again (here or by its host's stage): nothing of it is a frame of this result yet.
       if (made !== owner.made) {
         made = owner.made;
-        light.shadow.mapSize.set(w, h);
+        light.shadow.mapSize.copy(owner.shadow.mapSize);
         drawn = false;
       }
       light.toLastView.value.multiplyMatrices(lastView, cam.matrixWorld);
@@ -220,6 +235,7 @@ export function buildScreenHistory(renderer: THREE.WebGPURenderer, light: Screen
     },
     afterFrame(cam) {
       light.active.value = 0;
+      owner.keep();
       lastView.copy(cam.matrixWorldInverse);
       lastViewProjection.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
       drawn = true;

@@ -32,6 +32,7 @@ import { COVER_POINT_STEPS, coverReachOf, HANG_AXIS_ANGLE, HANG_MIN_ACROSS, INTE
 
 import { COVER_FADE_START, COVER_LANES, COVER_MIN_NORMAL_Y, coverMaskSide, listCoverPatches, planCover, type CoverPatch, type CoverPlan, type CoverRing, type CoverTileRef } from './cover-placement';
 import { COVER_POINT_BLOCK, COVER_POINT_ROW, CoverPointAtlas, listCoverPointBlocks } from './cover-points-gpu';
+import { CoverFrameSlice } from './cover-row-writer';
 import { CoverRows } from './cover-rows';
 import type { N } from './effects-tsl';
 import { instanceSetPlan, type InstanceSetPlan } from './instancing';
@@ -286,6 +287,8 @@ export interface CoverGpuDiagnostics {
   rowPlaces: number;
   /** Times the table took a rule's rows (each rule's first set, then each growth of its atlas). */
   rowTakes: number;
+  /** Blocks of points that wait for a frame with time to write them out as rows. */
+  rowsWaiting: number;
 }
 
 /** A source's draws' root placed where the source stands: at `origin`, turned by `yaw` about up (radians). */
@@ -327,6 +330,8 @@ export class CoverGpu {
   private readonly tuning: LodTuning;
   /** The row draws' programs built so far, by what three keys them by (rules of one material and layout share one). */
   private readonly rowPrograms = new Set<string>();
+  /** What a frame gives to writing the rules' points out as rows. */
+  private readonly rowSlice = new CoverFrameSlice();
   /** The farthest a source's cover may reach (its world's cover reach; null: its rules' own distance). */
   private reachOf: (id: string) => number | null = () => null;
 
@@ -450,6 +455,7 @@ export class CoverGpu {
     if (this.disposed || this.sources.size === 0) return;
     const t0 = performance.now();
     this.frame += 1;
+    this.rowSlice.frame();
     for (const src of this.sources.values()) this.updatePoints(src, view);
     this.listMs = performance.now() - t0;
   }
@@ -547,6 +553,8 @@ export class CoverGpu {
       ...(this.deps.dress !== undefined ? { dress: this.deps.dress } : {}),
       place: this.deps.place,
       released: () => this.deps.changed?.(),
+      changed: () => this.deps.changed?.(),
+      slice: this.rowSlice,
       ...(this.deps.warm !== undefined ? { warm: this.deps.warm } : {}),
       built: this.rowPrograms,
     });
@@ -581,11 +589,13 @@ export class CoverGpu {
     let rowRules = 0;
     let rowPlaces = 0;
     let rowTakes = 0;
+    let rowsWaiting = 0;
     for (const src of this.sources.values()) {
       rules += src.rules.length;
       for (const rd of src.draws ?? []) {
         const r = rd.rows?.diagnostics();
         rowTakes += r?.takes ?? 0;
+        rowsWaiting += r?.waiting ?? 0;
         if (r?.active === true && !this.off(src)) {
           rowRules += 1;
           rowPlaces += r.places;
@@ -610,7 +620,7 @@ export class CoverGpu {
         }
       }
     }
-    return { sources: this.sources.size, rules, draws, patches, candidates, listMs: Math.round(this.listMs * 100) / 100, pointSets, points, pointsPending, rowRules, rowPlaces, rowTakes };
+    return { sources: this.sources.size, rules, draws, patches, candidates, listMs: Math.round(this.listMs * 100) / 100, pointSets, points, pointsPending, rowRules, rowPlaces, rowTakes, rowsWaiting };
   }
 
   meshes(): THREE.Mesh[] {

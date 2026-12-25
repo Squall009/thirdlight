@@ -1,21 +1,24 @@
 /**
  * The far brick atlas given back to what the far view holds (voxel-far-mesh.ts owns the view; this module its
- * atlas's trims). After each change the atlas's unused end is given back. A jump (a map, a teleport) is the case
+ * atlas's change of size). Once the far field has rested a moment, the atlas's unused end is given back: a flight
+ * hands regions out and back every second, and a smaller atlas is a copy of it. A jump (a map, a teleport) is the case
  * that needs more: the new view's nodes arrive while the old ones are still drawn, so they are handed regions at
  * the atlas's grown end, and when the old ones go those few keep the whole atlas at the old view's size. The trim
- * then moves them (and their brick tables) into the free regions of the size that holds them, copied on the GPU,
- * and the view takes their new origins: its regions and pages by node, the feedback's owners, each moved node's
- * brick table written again, its group's draw rebuilt (a draw carries its nodes' pages).
+ * then moves them (and their brick tables) into the free regions of the size that holds them, copied on the GPU a few
+ * megabytes a frame, and once the smaller atlas is whole the view takes their new origins: its regions and pages by
+ * node, the feedback's owners, each moved node's brick table written again, its group's draw rebuilt (a draw carries
+ * its nodes' pages).
  *
  * A move needs every region's holder known: with an upload staged ahead of its change, a fine build or a held
- * change in flight, the plain trim runs and the move is tried again between frames.
+ * change in flight, it waits; one that comes before the smaller atlas is whole ends the trim, tried again at the next
+ * rest.
  */
 import type * as THREE from 'three';
 import type { FarBricks, MipNode } from '@thirdlight/voxel';
 
 import { regionKey, type FarAtlasMoves, type FarBrickAtlas } from './voxel-far-bricks';
 import type { FarRegionOwners } from './voxel-far-feedback';
-import type { VoxelGridRenderer } from './voxel-surface';
+import type { VoxelGridRenderer } from './voxel-grid-store';
 
 /** What the trims read and change of the far view. */
 export interface FarTrimHost {
@@ -34,30 +37,43 @@ export interface FarTrimHost {
   rebuild(): void;
 }
 
+/** Frames the far field rests before its unused space is given back (a second at 60 Hz). */
+export const FAR_TRIM_REST_FRAMES = 60;
+
 export class FarAtlasTrimmer {
   /** Times the atlas gave space back. */
   trims = 0;
   /** Bricks and pages a trim moved into the atlas's kept part since made. */
   readonly moved = { bricks: 0, pages: 0 };
-  /** A trim that could not move yet: tried again between frames. */
-  private due = false;
-  private set = false;
+  /** Frames since the last change (null: what it left has been given back). */
+  private rested: number | null = null;
 
   constructor(private readonly host: FarTrimHost) {}
 
-  /** After a change is applied: the atlas's unused end given back, held bricks past a smaller size moved down. */
-  run(): void {
+  /** A change is applied: what it left unused is given back once the far field rests. */
+  changed(): void {
+    this.rested = 0;
+  }
+
+  /** Once a frame: about `bytes` more copied of an atlas that grows or shrinks, a trim begun once the far field rests; the bytes copied. */
+  frame(bytes: number): number {
     const h = this.host;
     const atlas = h.atlas();
-    if (atlas === null) return;
-    const settled = h.settled();
-    this.due = !settled;
-    if (!settled) {
-      if (atlas.trim(h.renderer())) this.trims++;
-      return;
+    if (atlas === null) return 0;
+    const step = atlas.frame(h.renderer(), bytes);
+    // Out of any frame's stack: a throw here would end the world's frames, so it is reported and the trim let go.
+    try {
+      if (step.trimmed !== null) this.take(atlas, step.trimmed);
+    } catch (e) {
+      console.warn(`far atlas trim: ${e instanceof Error ? e.message : String(e)}`);
     }
-    const moved: FarAtlasMoves = { bricks: new Map(), pages: new Map() };
-    if (!atlas.trim(h.renderer(), moved)) return;
+    if (this.rested !== null && !atlas.changing && ++this.rested > FAR_TRIM_REST_FRAMES && h.settled() && !atlas.beginTrim(true)) this.rested = null;
+    return step.bytes;
+  }
+
+  /** The smaller atlas is drawn from now: what it moved is where `moved` says. */
+  private take(atlas: FarBrickAtlas, moved: FarAtlasMoves): void {
+    const h = this.host;
     this.trims++;
     if (moved.bricks.size === 0 && moved.pages.size === 0) return;
     // Rounds of the feedback read before the move speak for the old origins: they are left out as stale.
@@ -88,25 +104,8 @@ export class FarAtlasTrimmer {
     h.rebuild();
   }
 
-  /** Before a brick draw: a trim left for later runs once the frame is drawn. */
-  check(): void {
-    if (!this.due || this.set) return;
-    this.set = true;
-    setTimeout(() => {
-      this.set = false;
-      if (!this.due) return;
-      // Out of any frame's stack: a throw here would be an uncaught page error, so it is reported and the trim let go.
-      try {
-        this.run();
-      } catch (e) {
-        this.due = false;
-        console.warn(`far atlas trim: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    }, 0);
-  }
-
-  /** The view let go of its atlas: nothing left to try. */
+  /** The view let go of its atlas: nothing left to give back. */
   stop(): void {
-    this.due = false;
+    this.rested = null;
   }
 }

@@ -24,7 +24,7 @@
  */
 import * as THREE from 'three';
 
-import { frameSliceMs, threadProfiler } from '@thirdlight/shared';
+import { frameArbiter, threadProfiler } from '@thirdlight/shared';
 import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, instanceDensityOf, scatterCellBytes, type ScatterCell, type ScatterCopies, type ScatterRule, type ModelLodSettings } from '@thirdlight/project-model';
 
 import type { MeshWorkerPort } from './worker-port';
@@ -384,16 +384,20 @@ export class StoredScatter {
         }
       }
     }
-    // Make what is prepared, oldest first, within the frame's time (at least one set a frame).
-    // Main-thread time a frame may spend making sets (at least one set a frame): the arbiter's slice.
-    const until = start + frameSliceMs('scatterBuild');
-    while (this.ready.length > 0) {
-      if (built && performance.now() > until) break;
-      const r = this.ready.shift()!;
-      const done = this.make(r.src, r.g, r.rule, r.gen);
-      if (done === null) continue;
-      casts ||= done;
-      built = true;
+    // Make what is prepared, oldest first, within the frame's time for it (at least one set, where it has any).
+    const slice = this.ready.length > 0 ? frameArbiter.grant('scatterBuild') : 0;
+    if (slice > 0) {
+      const from = performance.now();
+      let made = false;
+      while (this.ready.length > 0 && !(made && performance.now() - from >= slice)) {
+        const r = this.ready.shift()!;
+        const done = this.make(r.src, r.g, r.rule, r.gen);
+        if (done === null) continue;
+        casts ||= done;
+        made = true;
+      }
+      built ||= made;
+      frameArbiter.took('scatterBuild', performance.now() - from);
     }
     this.buildMs = performance.now() - start;
     if (built) {

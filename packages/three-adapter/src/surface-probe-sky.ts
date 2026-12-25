@@ -45,6 +45,15 @@ export function countEnvironmentBake(t: THREE.Texture): THREE.Texture {
   t.userData[ENVIRONMENT_BAKES_KEY] = ((t.userData[ENVIRONMENT_BAKES_KEY] as number | undefined) ?? 0) + 1;
   return t;
 }
+
+/** How much the scene's colour sky lights the probes, where the lit programs keep the map of another sky turned down (`sky-light.ts`). */
+const COLOUR_LIGHT = new WeakMap<THREE.Scene, number>();
+
+/** The scene's sky is a colour (or none), `strength` of it light (null: its environment map says what the sky gives). */
+export function lightByColour(scene: THREE.Scene, strength: number | null): void {
+  if (strength === null) COLOUR_LIGHT.delete(scene);
+  else COLOUR_LIGHT.set(scene, strength);
+}
 /** How far above the map's typical irradiance (the mean of its darker nine tenths) a direction's is held. */
 const SKY_SPIKE = 3;
 
@@ -118,9 +127,11 @@ export class SkyProbe {
   /** Look at the scene's sky (cheap unless it changed), at most every `SKY_CHECK_MS`. */
   update(renderer: unknown, scene: THREE.Scene, now = performance.now()): void {
     if (this.busy) return;
-    const env = scene.environment;
+    const colour = COLOUR_LIGHT.get(scene);
+    const env = colour === undefined ? scene.environment : null;
+    const strength = colour ?? scene.environmentIntensity;
     const bg = (scene.background as THREE.Color | null)?.isColor === true ? (scene.background as THREE.Color) : null;
-    const sky = `${env?.uuid ?? ''}|${env?.version ?? 0}|${String(env?.userData?.[ENVIRONMENT_BAKES_KEY] ?? 0)}|${scene.environmentIntensity}|${scene.environmentRotation.y}|${bg?.getHex() ?? ''}`;
+    const sky = `${env?.uuid ?? ''}|${env?.version ?? 0}|${String(env?.userData?.[ENVIRONMENT_BAKES_KEY] ?? 0)}|${strength}|${scene.environmentRotation.y}|${bg?.getHex() ?? ''}`;
     if (now - this.checkedAt < SKY_CHECK_MS) {
       this.waiting = sky !== this.seen;
       return;
@@ -148,12 +159,12 @@ export class SkyProbe {
     }
     if (env === null) {
       // A colour sky lights as much as the scene's sky lighting says (0: not at all), as an environment map does.
-      if (bg !== null) [bg.r, bg.g, bg.b].forEach((v, k) => (c[k]! += v * scene.environmentIntensity * SH_Y0 * 4 * Math.PI));
+      if (bg !== null) [bg.r, bg.g, bg.b].forEach((v, k) => (c[k]! += v * strength * SH_Y0 * 4 * Math.PI));
       this.publish(c);
       return;
     }
     this.busy = true;
-    this.project(renderer as SkyRenderer, env, scene.environmentIntensity, scene.environmentRotation.y).then(
+    this.project(renderer as SkyRenderer, env, strength, scene.environmentRotation.y).then(
       (e) => {
         this.busy = false;
         for (let k = 0; k < 12; k += 1) c[k]! += e[k]!;

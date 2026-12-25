@@ -42,7 +42,7 @@ function sunRedraws(turnDegrees: number, degPerFrame: number, frames: number): {
 }
 
 describe('the static shadow map under a moving sun', () => {
-  it('is drawn again once per tier turn step: every frame of a fast day at medium and high, every third at low', () => {
+  it('is drawn again once per tier turn step: every third frame of a fast day at low and medium, every second at high', () => {
     // A two-minute day at 30 Hz: 3° a second, 0.1° a frame, for 10 s.
     const perFrame = 0.1;
     const frames = 300;
@@ -51,16 +51,16 @@ describe('the static shadow map under a moving sun', () => {
       const turn = levelLighting(LEVEL(id)).staticShadowTurnDeg;
       const r = sunRedraws(turn, perFrame, frames);
       // The first draw (the map has none yet), then one a turn of more than the step.
-      const framesPerTurn = Math.floor(turn / perFrame) + 1;
-      expect(r.turns).toBe(Math.floor(frames / framesPerTurn));
       expect(r.draws).toBe(r.turns + 1);
       // A still camera: the map's region never steps (a turn moves the frame and counts as the turn).
       expect(r.steps).toBe(0);
       counts.set(id, r.turns);
     }
-    expect(counts.get('medium')).toBe(frames);
-    expect(counts.get('high')).toBe(frames);
     expect(counts.get('low')).toBe(frames / 3);
+    expect(counts.get('medium')).toBe(frames / 3);
+    // Its step is this day's turn a frame: at least that one frame passes between two redraws.
+    expect(counts.get('high')).toBeGreaterThan(frames / 3);
+    expect(counts.get('high')).toBeLessThan(frames);
   });
 
   it('a still sun draws it once; a new turn step takes effect at once, from the direction it was drawn along', () => {

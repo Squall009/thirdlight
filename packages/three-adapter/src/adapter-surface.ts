@@ -85,6 +85,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     p.environment.dispose();
     p.lights.dispose();
     p.clusters.dispose();
+    p.turns.dispose();
     level.seeThrough.dispose();
     // The model realization first of what holds assets: every in-flight prepare cancelled, a late completion released.
     models.dispose();
@@ -141,7 +142,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     lightingState: () => {
       const light = p.surfaceLight;
       const starting = state.disposed || p.renderer.backend === null;
-      return { tier: p.qualityControl.tier(), live: light?.live === true, settled: !starting && (light === null || light.settled), programs: programsStateOf(frame.pipelinesReady && p.precompile.idle(), p.level.warmer.stats()) };
+      return { tier: p.qualityControl.tier(), live: light?.live === true, settled: !starting && (light === null || light.settled), programs: programsStateOf(frame.pipelinesReady && p.precompile.idle() && p.scenes.whole && !p.turns.underway, p.level.warmer.stats()) };
     },
     prepared: () => {
       const w = p.level.warmer.stats();
@@ -265,7 +266,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     plants: () => level.scatter.plants,
     currentRenderer: () => (state.disposed ? null : p.renderer.current()),
     frameSkipped: () => frame.skipped || p.precompile.active(),
-    lightSettling: () => p.surfaceLight !== null && p.surfaceLight.live && (!(p.surfaceCache!.relight.isSettled && p.surfaceCache!.probesSettled) || p.surfaceLight.viewBehind || p.surfaceLight.probesBehind),
+    lightSettling: () => p.surfaceLight?.settling === true,
     lastFrame: () => ({ drawCalls: frame.counts.drawCalls, triangles: frame.counts.triangles, samples: frame.msaaMark, batching: p.batcher !== null && frame.drawn ? p.batcher.diagnostics() : null }),
   };
   // The settle surface — present iff the `models` option was given; never rejects.

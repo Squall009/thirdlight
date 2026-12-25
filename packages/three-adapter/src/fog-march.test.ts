@@ -4,7 +4,8 @@
  * soft rim thin with no step between neighbouring rays; from inside a small blob the far scene is clear; a patchy
  * fog body's densities show through; the detail noise breaks a slab up around its mean; the sun's reads through
  * the gas darken the fog under thicker fog; a ray's colour is fog-light.ts's term exactly; the window's outer texel
- * fades to none. Then the stage as the post stack takes it: not in the stack without gas, in it with. The programs'
+ * fades to none. Below full size, the composite over what the texels marched to keeps a post one pixel wide in front of
+ * fog. Then the stage as the post stack takes it: not in the stack without gas, in it with. The programs'
  * texture counts are voxel-texture-units.test.ts's.
  */
 import * as THREE from 'three/webgpu';
@@ -16,7 +17,7 @@ import { fogBodySpec, fogDensityAt } from '@thirdlight/voxel';
 
 import { buildPostPipeline, type PostPlan } from './environment-nodes';
 import { FOG_LAMBERT, fogLight, gasLitColour } from './fog-light';
-import { CPU_FOG_OPS, FogMarch, fogMarchReference, fogNoiseFactor, fogWindowDensity, type FogMarchCase, type FogSlotLook, type FogWindowBytes } from './fog-march';
+import { CPU_FOG_OPS, FogMarch, fogMarchReference, fogNoiseFactor, fogTexelDepth, fogTexelWeight, fogWindowDensity, type FogMarchCase, type FogSlotLook, type FogWindowBytes } from './fog-march';
 import { wgslRenderer } from './test-wgsl';
 import type { FogDensityWindow } from './fog-density-window';
 
@@ -189,6 +190,59 @@ describe('fog\'s march (CPU reference)', () => {
   });
 });
 
+describe('a march at half size laid over the picture', () => {
+  const PIXELS = 24;
+  /** Fog that thickens with the way through it, as a pixel sees it before a thing `z` metres off. */
+  const fogTo = (z: number): number => 1 - Math.exp(-z / 20);
+  /** The most a pixel's fog, from the four half-size texels round it, is off what a march of its own would give. */
+  const worst = (depth: (x: number, y: number) => number): number => {
+    const half = PIXELS / 2;
+    const texels = Array.from({ length: half * half }, (_, t) => {
+      const [x, y] = [t % half, Math.floor(t / half)];
+      const four = [depth(2 * x, 2 * y), depth(2 * x + 1, 2 * y), depth(2 * x, 2 * y + 1), depth(2 * x + 1, 2 * y + 1)] as const;
+      return fogTexelDepth(o, [...four], (x + y) % 2 === 1);
+    });
+    let most = 0;
+    for (let y = 1; y < PIXELS - 1; y++)
+      for (let x = 1; x < PIXELS - 1; x++) {
+        const [px, py] = [(x + 0.5) / 2 - 0.5, (y + 0.5) / 2 - 0.5];
+        const [ix, iy] = [Math.floor(px), Math.floor(py)];
+        let [sum, weight] = [0, 0];
+        for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+          const end = texels[ix + cx + half * (iy + cy)]!;
+          const near = (cx === 1 ? px - ix : 1 - px + ix) * (cy === 1 ? py - iy : 1 - py + iy);
+          const w = fogTexelWeight(o, near, end, depth(x, y));
+          sum += w * fogTo(end);
+          weight += w;
+        }
+        most = Math.max(most, Math.abs(sum / weight - fogTo(depth(x, y))));
+      }
+    return most;
+  };
+
+  it('keeps the fog of a thing one pixel wide and of what is beside it: a post, a rail, a gap, railings, leaves', () => {
+    const shapes: Record<string, (x: number, y: number, at: number) => boolean> = {
+      post: (x, _, at) => x === at,
+      rail: (_, y, at) => y === at,
+      "wall's edge": (x, _, at) => x > at,
+      railings: (x, _, at) => x % 2 === at % 2,
+      leaves: (x, y, at) => (x * 7919 + y * 104729 + at * 31) % 97 < 20,
+    };
+    // To the thing and past it: 0.22 and 0.86 of the fog. With the texels' own middles alone a post on an even column was
+    // 0.64 off, and half of the pixels between railings.
+    for (const [name, on] of Object.entries(shapes))
+      for (const at of [8, 9, 10, 11]) {
+        expect(worst((x, y) => (on(x, y, at) ? 5 : 40)), `${name} at ${at}`).toBeLessThan(0.02);
+        expect(worst((x, y) => (on(x, y, at) ? 40 : 5)), `${name} at ${at}, a gap`).toBeLessThan(0.02);
+      }
+    // A branch along the squares' diagonal is found where it crosses both colours: at one of two places next to each other.
+    const branch = (at: number): number => worst((x, y) => (x - y === at ? 5 : 40));
+    for (const at of [-1, 1, 3]) expect(Math.min(branch(at), branch(at + 1))).toBeLessThan(0.02);
+    // A floor running away from the eye.
+    expect(worst((_, y) => 5 + y / 4)).toBeLessThan(0.01);
+  });
+});
+
 describe('the march in the post stack', () => {
   it('is in the stack only while a view\'s window holds gas: no stage, no program; its key is the tier\'s row', () => {
     const march = new FogMarch(() => LIGHTING_TIER_SETTINGS.medium.fog);
@@ -210,11 +264,14 @@ describe('the march in the post stack', () => {
   it('is held at rest where gas may come: its pass is drawn a few times for its programs, then not until gas is near', () => {
     const march = new FogMarch(() => LIGHTING_TIER_SETTINGS.medium.fog);
     let gas = false;
-    march.watch(() => [], () => gas);
+    march.watch(() => [], { gas: () => gas, interactive: () => false });
     expect([march.included, march.expected]).toEqual([false, false]);
     gas = true;
     expect([march.included, march.expected]).toEqual([false, true]);
     const built = march.stage().build({ color: vec4(0), depth: texture(new THREE.Texture()), invProjection: uniform(new THREE.Matrix4()), cameraWorld: uniform(new THREE.Matrix4()), lights: () => [], scale: 1, temporal: false });
+    // Its target holds the fog and, beside it, how far each texel marched.
+    const { textures } = built.target.renderTarget as THREE.RenderTarget;
+    expect(textures.map((t) => [t.format, t.type])).toEqual([[THREE.RGBAFormat, THREE.HalfFloatType], [THREE.RedFormat, THREE.HalfFloatType]]);
     const drawn = Array.from({ length: 8 }, () => (march.update(new THREE.PerspectiveCamera(), null), built.target.autoUpdate as boolean));
     expect(drawn[0]).toBe(true);
     expect(drawn.at(-1)).toBe(false);

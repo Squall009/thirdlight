@@ -14,6 +14,8 @@ import { SurfaceCache, surfaceLevelFor, type SurfaceTexel, type SurfaceTile } fr
 import { surfelLevelFor } from './surface-cache-atlas';
 import { invertAffine } from './tracer-words';
 import { SurfaceCacheHost, SurfaceModelSlots } from './surface-cache-host';
+import type { CacheLight } from './surface-changes';
+import { PROBE_FLOATS, PROBE_UPDATES_AT } from './surface-probes';
 import { markStaticModelRead } from './adapter-surface-cache';
 import type { EntityDoc } from './adapter-entities';
 import type { SceneAdapterOptions } from './adapter-types';
@@ -443,6 +445,63 @@ describe('surface cache: residency within the budget', () => {
     expect(cache.takeChanges().freed.length).toBeGreaterThan(0);
   });
 
+  /** No time beyond what an update does whatever there is. */
+  const NEVER = (): boolean => false;
+
+  it('tiles that come get their places a few an update, nearest first, and stand in the end as if placed at once', () => {
+    const tiles = row(300, 3, 4);
+    const eye = [400, 1, 0];
+    const whole = new SurfaceCache(64 * 1024 * 1024);
+    whole.update(eye, tiles, true);
+    const cache = new SurfaceCache(64 * 1024 * 1024);
+    // Taken in one update, decided on in the next.
+    cache.update(eye, tiles, true, NEVER);
+    expect([cache.diagnostics().tiles.resident, cache.waiting]).toEqual([0, 1]);
+    const order: number[] = [];
+    let held = new Set<string>();
+    let updates = 0;
+    while (cache.waiting > 0 && updates < 100) {
+      cache.update(eye, tiles, false, NEVER);
+      updates += 1;
+      const now = tiles.filter((t) => cache.levelOf(t.key) !== null);
+      const came = now.filter((t) => !held.has(t.key)).map((t) => Math.max(t.min[0]! - eye[0]!, 0, eye[0]! - t.max[0]!));
+      expect(came).toHaveLength(Math.min(8, tiles.length - held.size));
+      order.push(...came.sort((a, b) => a - b));
+      held = new Set(now.map((t) => t.key));
+    }
+    expect(updates).toBe(Math.ceil(300 / 8));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    for (const t of tiles) expect(cache.levelOf(t.key)).toBe(whole.levelOf(t.key));
+    expect(cache.diagnostics().usedBytes).toBe(whole.diagnostics().usedBytes);
+    expect(expectAtlasDisjoint(cache)).toBe(300);
+    // Other tiles in every update, and never time for them: they are decided on in every second one all the same.
+    const again = new SurfaceCache(64 * 1024 * 1024);
+    for (let i = 0; i < 8; i += 1) again.update(eye, tiles.slice(0, 20 + (i % 3)), true, NEVER);
+    expect(again.diagnostics().tiles).toEqual({ offered: 21, resident: 21, beyond: 0 });
+  });
+
+  it('a tile that takes another level as the eye comes nearer has it in the same update, however many others wait for a place', () => {
+    const tiles = row(120, 3, 4);
+    const cache = new SurfaceCache(64 * 1024 * 1024);
+    cache.update([0, 1, 0], tiles, true);
+    const before = new Map(tiles.map((t) => [t.key, cache.levelOf(t.key)]));
+    const came = row(200, 3, 4).map((t) => ({ ...t, key: `new ${t.key}` }));
+    const all = [...tiles, ...came];
+    cache.update([0, 1, 0], all, true, NEVER);
+    // It walks on before they are decided on.
+    cache.update([25, 1, 0], all, false, NEVER);
+    expect(cache.waiting).toBeGreaterThan(150);
+    const moved = tiles.filter((t) => cache.levelOf(t.key) !== before.get(t.key));
+    expect(moved.length).toBeGreaterThan(5);
+    // Held in every update: its light would go out.
+    for (const t of tiles) {
+      const d = Math.max(t.min[0]! - 25, 0, 25 - t.max[0]!);
+      // A tenth past a level's edge it keeps the one it had.
+      expect([surfaceLevelFor(d), surfaceLevelFor(d * 0.9), surfaceLevelFor(d * 1.1)], t.key).toContain(cache.levelOf(t.key));
+    }
+    expectAtlasDisjoint(cache);
+  });
+
   it('the atlas hands out blocks from 8 texels to a page and joins them again', () => {
     const atlas = new PageAtlas(3);
     const r = mulberry32(9);
@@ -548,11 +607,68 @@ describe('surface cache on the page', () => {
     };
     for (let i = 0; i < 20; i += 1) await step();
     let marks = 0;
-    host.relight.onStale(() => (marks += 1));
+    let regions = 0;
+    host.relight.onStale((of) => {
+      marks += 1;
+      regions += of?.length ?? 0;
+    });
     models = Array.from({ length: 1000 }, (_, i) => at(i));
-    for (let i = 0; i < 5; i += 1) await step();
-    expect(marks).toBeGreaterThan(0);
-    expect(marks).toBeLessThanOrEqual(5 * 32);
+    // Looked for over frames; the scene gets all of them in one, and the light hears of that once.
+    let frames = 0;
+    for (; host.tiles.length < 1000 && frames < 1000; frames += 1) {
+      expect(marks).toBe(0);
+      await step();
+    }
+    expect(host.tiles.length).toBe(1000);
+    expect(marks).toBe(1);
+    expect(regions).toBeLessThanOrEqual(32);
+    for (let i = 0; host.diagnostics().preparing > 0 && i < 1000; i += 1) await step();
+    expect(host.diagnostics()).toMatchObject({ preparing: 0, tiles: { offered: 1000, resident: 1000 } });
+    expect(marks).toBe(1);
+  });
+
+  it('a lamp that joins marks the probes round it in the frames after, whether or not they are being placed again', async () => {
+    const file = encodeDistanceBricks({ sets: [buildDistanceBrickSet('', [crate(false)])!] });
+    const at = (x: number): { id: string; assetId: string; version: number; piece: null; world: number[] } => ({ id: `c${x}`, assetId: 'crate', version: 3, piece: null, world: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 1, 5, 1] });
+    const models = [0, 40, 80].map(at);
+    const host = new SurfaceCacheHost({ models: () => models, bricks: () => Promise.resolve(file) }, 64 * 1024 * 1024, 1.5);
+    let now = 0;
+    const lamp = (x: number): CacheLight => ({ id: 'lamp', kind: 'point', on: true, position: [x, 3, 5], direction: [0, -1, 0], color: [40, 40, 40], range: 4, cone: 0, penumbra: 0 });
+    /** Frames until the probes are placed and nothing marked waits for them. */
+    const run = async (): Promise<void> => {
+      for (let n = 0; n < 20 || host.probes.marking || host.diagnostics().probes.probes === 0; n += 1) {
+        if (n > 500) throw new Error('never done');
+        now += 500;
+        host.update([4, 2, 4], now);
+        await Promise.resolve();
+      }
+    };
+    const light = (): void => {
+      for (let n = 0; !host.probes.isSettled; n += 1) {
+        if (n > 500) throw new Error('the probes never settle');
+        const probes = host.probes.plan([4, 2, 4], n);
+        const values = new Float32Array(probes.length * PROBE_FLOATS);
+        for (let k = 0; k < probes.length; k += 1) values[k * PROBE_FLOATS + PROBE_UPDATES_AT] = 1;
+        host.probes.accept(probes, values, true, n);
+      }
+    };
+    await run();
+    light();
+    host.setLights([lamp(0)]);
+    await run();
+    const near = host.diagnostics().probes.stale;
+    expect(near).toBeGreaterThan(0);
+    expect(near).toBeLessThan(host.probes.count / 2);
+    // Another crate comes in the same frames as the lamp goes where it is: its probes are new, and those of the crate beside it marked.
+    light();
+    models.push(at(120));
+    host.touch();
+    host.setLights([lamp(80)]);
+    await run();
+    expect(host.probesSettled).toBe(false);
+    expect(host.diagnostics().probes.stale).toBeGreaterThan(near);
+    light();
+    expect(host.probesSettled).toBe(true);
   });
 
   it('plans no surface light while told not to, and goes on once it may', async () => {
@@ -570,6 +686,46 @@ describe('surface cache on the page', () => {
     expect(host.diagnostics().tiles.resident).toBe(1);
     host.update([4, 2, 4], now + 16);
     expect(host.slicesThisFrame().length).toBeGreaterThan(0);
+  });
+
+  it("a bake's light comes a page a frame while frames are shown, all of it before; what came since the bake is a change for it", async () => {
+    const file = encodeDistanceBricks({ sets: [buildDistanceBrickSet('', [crate(false)])!] });
+    const at = (x: number, z: number): { id: string; assetId: string; version: number; piece: null; world: number[] } => ({ id: `c${x},${z}`, assetId: 'crate', version: 3, piece: null, world: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, z, 1] });
+    // Round the eye, all near enough for the finest level.
+    const places = [-9, -6, -3, 0, 3, 6, 9];
+    const models = places.flatMap((x) => places.map((z) => at(x, z)));
+    const host = new SurfaceCacheHost({ models: () => models, bricks: () => Promise.resolve(file) }, 64 * 1024 * 1024, 1.5);
+    host.setLive(true);
+    let now = 0;
+    /** One frame: the bytes of saved light it hands on. */
+    const frame = async (light = true): Promise<number> => {
+      now += 500;
+      host.update([0, 2, 0], now, light);
+      await Promise.resolve();
+      return host.seeding.take().copies.reduce((n, { to }) => n + to.side * to.side * 8, 0);
+    };
+    for (let i = 0; i < 20; i += 1) await frame();
+    const tiles = host.savedTiles();
+    const all = tiles.reduce((n, t) => n + t.blocks.reduce((k, b) => k + b.side * b.side * 8, 0), 0);
+    expect([tiles.length, all > 2 * SURFACE_PAGE_BYTES]).toEqual([49, true]);
+    host.seeding.set({ parts: [{ tiles: new Map(tiles.map((t) => [t.key, t])), texels: new Uint16Array(4) }], probes: () => null, lights: null });
+    const given: number[] = [];
+    while (given.length === 0 || host.seeding.waiting) given.push(await frame());
+    expect(Math.max(...given)).toBeLessThanOrEqual(SURFACE_PAGE_BYTES);
+    expect(given.reduce((n, b) => n + b, 0)).toBe(all);
+    host.seeding.hold(true);
+    host.seeding.hold(false);
+    expect(await frame(false)).toBe(all);
+    // Another comes, and all of them take new blocks: those beside it are lit again over what the bake saved.
+    models.push(at(9, 12));
+    host.touch();
+    for (let i = 0; i < 5; i += 1) await frame();
+    for (const { key } of tiles) host.relight.settle(key);
+    host.setBudget(48 * 1024 * 1024);
+    expect(await frame(false)).toBe(all);
+    const again = tiles.filter(({ key }) => host.relight.isStale(key)).map((t) => t.key);
+    expect(again).toEqual(expect.arrayContaining(['c9,9/', 'c6,9/']));
+    expect(again).not.toContain('c-9,-9/');
   });
 
   it('static models\' slots are kept per piece of an object and used again once it leaves', () => {

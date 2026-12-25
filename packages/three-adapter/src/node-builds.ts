@@ -30,6 +30,7 @@
 import type * as THREE from 'three';
 
 import { buildPacerOf } from './build-pacer';
+import { noteLeftOut, type PipelineRecord } from './left-out-draws';
 import { perfMark } from './perf-marks';
 import { resumePreCompile } from './precompile-turns';
 
@@ -62,6 +63,8 @@ export function buildKeepFromUrl(search: string): number {
 interface RenderObjectLike {
   dispose?(): void;
   readonly isRenderObject?: boolean;
+  /** Its pipeline, once one was asked for. */
+  readonly pipeline?: object | null;
   readonly object?: { readonly name?: string; readonly material?: unknown } | null;
   readonly material?: { readonly name?: string; readonly type?: string; readonly isShadowPassMaterial?: boolean; readonly version?: number } | null;
   /** The material's version when it was last looked at. */
@@ -89,19 +92,26 @@ export interface FrameBuild {
   readonly pass: string;
 }
 
-/** Warm passes running now ({@link buildingAhead}): what they build is built ahead, in a frame that presents nothing. */
+/** Warm passes running now ({@link buildingAhead}): what they build is built ahead, not by a frame that draws it. */
 let aheadDepth = 0;
+/** Where the warm pass running now hands the pipelines it asks for (null: each is made before the pass goes on). */
+let aheadPipelines: Promise<void>[] | null = null;
 
 /**
- * Run `pass`, a real pass drawn only to build its draws' programs in a frame whose present is held (a shadow pass over
- * held draws alone): what it builds is marked ahead, not as a drawn frame's build.
+ * Run `pass`, a real pass drawn only to build its draws' programs (a shadow pass over held draws alone): what it builds
+ * is marked ahead, not as a drawn frame's build. With `pipelines` the driver makes the render pipelines on its own
+ * threads, each there once its promise in the list settles; without, the GPU process makes them where the pass asks,
+ * and every frame waits for it meanwhile.
  */
-export function buildingAhead<T>(pass: () => T): T {
+export function buildingAhead<T>(pass: () => T, pipelines: Promise<void>[] | null = null): T {
+  const outer = aheadPipelines;
   aheadDepth += 1;
+  aheadPipelines = pipelines;
   try {
     return pass();
   } finally {
     aheadDepth -= 1;
+    aheadPipelines = outer;
   }
 }
 
@@ -181,7 +191,10 @@ interface UsedLike {
 }
 
 interface PipelinesLike {
+  getForRender?(ro: RenderObjectLike, promises?: Promise<void>[] | null): unknown;
   _getRenderPipeline(ro: RenderObjectLike, ...rest: unknown[]): unknown;
+  /** Asked of each draw: one whose pipeline is not there is left out of the pass. */
+  isReady?(ro: RenderObjectLike): boolean;
   _releasePipeline(pipeline: UsedLike): unknown;
   _releaseProgram(program: UsedLike): unknown;
   caches?: Map<unknown, unknown>;
@@ -211,16 +224,27 @@ const internalsOf = (renderer: unknown): { nodes: NodeManagerLike; pipelines: Pi
 /** What `ro`'s program is shared by ({@link installProgramKeys}). */
 const programKey = (nodes: NodeManagerLike, ro: RenderObjectLike): unknown => nodes.getForRenderCacheKey?.(ro) ?? ro.initialCacheKey;
 
+/** A lights node whose programs' share of the key is kept as it was when they were built (`lighting-turns.ts`). */
+export interface KeptLights {
+  /** three's key of the scene's lights, sky and fog then (absent: as they are now). */
+  keptKey?: unknown;
+  /** The scene is lit by others now: a program still being built for these is nobody's. */
+  past?: boolean;
+}
+
 /**
  * Tell a program by the outputs of the pass it is built for as well (once per renderer). Three keys it by the object,
  * its material and the scene's lights alone, though a build writes the pass's outputs: what a capture without a
  * velocity output (the reflections' baked cube) built first was then shared with the colour pass, whose pipeline
- * fails for want of its second output, and the object never drew. Returns whether it was installed.
+ * fails for want of its second output, and the object never drew. And a draw under lights that are kept
+ * ({@link KeptLights}) keeps their key, whatever the scene's are now. Returns whether it was installed.
  */
 export function installProgramKeys(renderer: unknown): boolean {
   const nodes = internalsOf(renderer)?.nodes;
   if (nodes === undefined || keyed.has(nodes)) return false;
   keyed.add(nodes);
+  const sceneKey = nodes.getCacheKey?.bind(nodes);
+  if (sceneKey !== undefined) nodes.getCacheKey = (scene, lightsNode) => (lightsNode as KeptLights | null)?.keptKey ?? sceneKey(scene, lightsNode);
   const own = nodes.getForRenderCacheKey!.bind(nodes);
   const outputs = new WeakMap<object, string>();
   nodes.getForRenderCacheKey = (ro) => {
@@ -234,11 +258,18 @@ export function installProgramKeys(renderer: unknown): boolean {
 }
 const keyed = new WeakSet<object>();
 
-interface SceneDraw {
-  scene: object;
-  camera: object;
-  pending: Promise<void>[];
-  onFailed?: (info: { readonly object: string; readonly material: string }) => void;
+/** How a live frame's draws get the pipelines they lack ({@link drawWithAsyncPipelines}). */
+export interface AsyncPipelineOptions {
+  /** The frame's shadow passes too: what one leaves out of a picture that is kept is noted (left-out-draws.ts). */
+  readonly shadows?: boolean;
+  /** Told of each pipeline the device refused. */
+  readonly onFailed?: (info: { readonly object: string; readonly material: string }) => void;
+}
+
+interface SceneDraw extends AsyncPipelineOptions {
+  readonly scene: object;
+  readonly camera: object;
+  readonly pending: Promise<void>[];
 }
 
 const sceneDraws = new WeakMap<object, SceneDraw>();
@@ -258,8 +289,9 @@ export function setPrecompileSyncBuild(renderer: object, on: boolean): void {
  * A variant missed by the warmer can otherwise stop the GPU process while the
  * driver compiles it. Use the same promise list as compileAsync on cache misses.
  * Three owns the pipeline and skips just its users until Pipelines.isReady.
- * Only the live colour pass can retry next frame. A cached shadow, a probe
- * or a one-shot capture could otherwise keep an incomplete picture.
+ * The live colour pass draws them the next frame, and so does a shadow map drawn
+ * every frame; a cached one is told what it lacks and drawn again. A probe or a
+ * one-shot capture could otherwise keep an incomplete picture: made at once.
  */
 export function drawWithAsyncPipelines<T>(
   renderer: object,
@@ -267,16 +299,35 @@ export function drawWithAsyncPipelines<T>(
   camera: object,
   pending: Promise<void>[],
   draw: () => T,
-  onFailed?: (info: { readonly object: string; readonly material: string }) => void,
+  options: AsyncPipelineOptions = {},
 ): T {
   const previous = sceneDraws.get(renderer);
-  sceneDraws.set(renderer, { scene, camera, pending, ...(onFailed !== undefined ? { onFailed } : {}) });
+  sceneDraws.set(renderer, { ...options, scene, camera, pending });
   try {
     return draw();
   } finally {
     if (previous === undefined) sceneDraws.delete(renderer);
     else sceneDraws.set(renderer, previous);
   }
+}
+
+/** Renderers taking a scene's draws to build their programs now ({@link collectingDraws}). */
+const collecting = new WeakSet<object>();
+
+/** Run `collect`, a precompile's walk of the scene (`compileAsync` up to its first wait): its draws are taken as the next frames will draw them. */
+export function collectingDraws<T>(renderer: object, collect: () => T): T {
+  if (collecting.has(renderer)) return collect();
+  collecting.add(renderer);
+  try {
+    return collect();
+  } finally {
+    collecting.delete(renderer);
+  }
+}
+
+/** Whether a precompile is taking the scene's draws from `renderer` now. */
+export function collectsDraws(renderer: object): boolean {
+  return collecting.has(renderer);
 }
 
 /** Whether `renderer` is drawing the live colour pass of `scene` through `camera` now ({@link drawWithAsyncPipelines}). */
@@ -296,7 +347,11 @@ export interface DrawArgs {
 }
 
 interface DrawingLike {
-  _objects?: { get(object: unknown, material: unknown, scene: unknown, camera: unknown, lightsNode: unknown, context: unknown, clipping: unknown, passId: unknown): RenderObjectLike & object } | null;
+  _objects?: {
+    get(object: unknown, material: unknown, scene: unknown, camera: unknown, lightsNode: unknown, context: unknown, clipping: unknown, passId: unknown): RenderObjectLike & object;
+    /** Every render object made and not disposed. */
+    readonly _renderObjects?: Iterable<RenderObjectLike>;
+  } | null;
   _currentRenderContext?: unknown;
   _nodes?: NodeManagerLike | null;
 }
@@ -312,6 +367,13 @@ export function drawProgram(renderer: object, draw: DrawArgs, material: THREE.Ma
   const ro = r._objects.get(draw.object, material, draw.scene, draw.camera, draw.lightsNode, r._currentRenderContext, draw.clippingContext ?? null, draw.passId ?? null);
   const key = programKey(r._nodes!, ro);
   return { key, built: r._nodes!.get(ro).nodeBuilderState !== undefined || cache.has(key) };
+}
+
+/** What `renderer` made to draw under lights `gone` says are gone (each to be disposed; none where the internals are not there). */
+export function drawsUnder(renderer: object, gone: (lightsNode: unknown) => boolean): { dispose(): void }[] {
+  const out: { dispose(): void }[] = [];
+  for (const ro of (renderer as DrawingLike)._objects?._renderObjects ?? []) if (typeof ro.dispose === 'function' && gone(ro.lightsNode)) out.push(ro as { dispose(): void });
+  return out;
 }
 
 /**
@@ -360,14 +422,16 @@ function keyAsNow(ro: RenderObjectLike): void {
  *
  * Frames change things meanwhile. A program begun on one look of its material and ended on another is neither's (the
  * pipeline is refused, or draws what nobody made): it is begun again from the look there is now. A draw let go has
- * no program at all. Three takes a build that throws for a material at fault and builds a plain one in its place, one
- * step at a time as well: so every step from then on throws, and it gives up at its first.
+ * no program at all, and neither has one under lights that are gone (its other half would be of the ones there are
+ * now, and shared under the key of the first). Three takes a build that throws for a material at fault and builds a
+ * plain one in its place, one step at a time as well: so every step from then on throws, and it gives up at its first.
  */
 async function buildPaced(r: object, ro: RenderObjectLike, build: NodeManagerLike['getForRender'], nodes: NodeManagerLike): Promise<unknown> {
   const pacer = buildPacerOf(r);
   const p = r as Required<PausableLike>;
   /** Why this build is of no use any more. */
   let stale: Error | null = null;
+  const past = (): boolean => (ro.lightsNode as KeptLights | null | undefined)?.past === true;
   // Its own steps' time: what the frames between them take is not the build's.
   let ms = 0;
   let from = performance.now();
@@ -379,6 +443,7 @@ async function buildPaced(r: object, ro: RenderObjectLike, build: NodeManagerLik
     await resumePreCompile(r, state);
     from = performance.now();
     if (ro.getGeometryCacheKey !== undefined && ro.getGeometryCacheKey() !== ro.initialGeometryCacheKey) stale = new Error('the geometry a program is built ahead for is another now');
+    else if (past()) stale = new Error('the lights a program is built ahead for are others now');
     else if (ro.getCacheKey !== undefined && ro.getCacheKey() !== ro.initialCacheKey) stale = new Error('the material a program is built ahead for is another now');
   };
   const step = async (): Promise<void> => {
@@ -388,7 +453,7 @@ async function buildPaced(r: object, ro: RenderObjectLike, build: NodeManagerLik
   await wait();
   for (let begun = 1; ; begun += 1) {
     if (stale !== null) {
-      if (begun > BUILDS_BEGUN || ro.getGeometryCacheKey?.() !== ro.initialGeometryCacheKey) throw stale;
+      if (begun > BUILDS_BEGUN || past() || ro.getGeometryCacheKey?.() !== ro.initialGeometryCacheKey) throw stale;
       keyAsNow(ro);
       stale = null;
     }
@@ -408,6 +473,12 @@ async function buildPaced(r: object, ro: RenderObjectLike, build: NodeManagerLik
     dropBuild(nodes, programKey(nodes, ro), state as BuildStateLike);
     delete nodes.get(ro as object).nodeBuilderState;
   }
+}
+
+/** Whether what `ro` leaves out of `frame` for now is drawn by a later frame: the colour pass's draws, and a shadow pass's where the frame says so. */
+function drawnAgain(ro: RenderObjectLike, frame: SceneDraw): boolean {
+  if (ro.material?.isShadowPassMaterial === true) return frame.shadows === true;
+  return ro.scene === frame.scene && ro.camera === frame.camera && ro.scene?.overrideMaterial == null;
 }
 
 /** Mark the node builds and pipelines a renderer makes from now on (once per renderer). Returns whether it was installed. */
@@ -453,6 +524,20 @@ export function installBuildMarks(renderer: unknown): boolean {
         throw e;
       }
     };
+  /** The pipelines the driver still makes, each with what settles once it is there. */
+  const onTheWay = new WeakMap<object, Promise<void>>();
+  // One precompile's pipeline can be another's too (materials of one text), and three hands it on as it is: the second
+  // was through at once, and what it was for turned to a pipeline that was not there, which leaves it out of the picture.
+  const pipelineFor = pipelines.getForRender?.bind(pipelines);
+  if (pipelineFor !== undefined)
+    pipelines.getForRender = (ro, promises = null) => {
+      const waited = promises?.length;
+      const out = pipelineFor(ro, promises);
+      if (promises === null || promises.length !== waited || typeof out !== 'object' || out === null) return out;
+      const there = onTheWay.get(out);
+      if (there !== undefined) promises.push(there);
+      return out;
+    };
   const getRenderPipeline = pipelines._getRenderPipeline.bind(pipelines);
   pipelines._getRenderPipeline = (ro: RenderObjectLike, ...rest: unknown[]): unknown => {
     const before = pipelines.caches!.size;
@@ -460,9 +545,9 @@ export function installBuildMarks(renderer: unknown): boolean {
     // After the render object, three passes vertex, fragment, cache key and the compile promise list.
     const ahead = Array.isArray(rest[3]) || aheadDepth > 0;
     const frame = sceneDraws.get(r);
-    const injectedAsync = !ahead && rest[3] === null && frame !== undefined && ro.scene === frame.scene && ro.camera === frame.camera &&
-        ro.scene.overrideMaterial == null && ro.material?.isShadowPassMaterial !== true;
+    const injectedAsync = !ahead && rest[3] === null && frame !== undefined && drawnAgain(ro, frame);
     if (injectedAsync) rest[3] = frame!.pending;
+    else if (rest[3] === null && aheadDepth > 0 && aheadPipelines !== null) rest[3] = aheadPipelines;
     const list = Array.isArray(rest[3]) ? (rest[3] as Promise<void>[]) : null;
     const beforePending = list?.length ?? 0;
     const out = getRenderPipeline(ro, ...rest);
@@ -473,7 +558,12 @@ export function installBuildMarks(renderer: unknown): boolean {
         if (material !== null && material !== undefined && backend?.get?.(out)?.error === true) markRefused(material);
       };
       heed();
-      for (const p of list.slice(beforePending)) void p.then(heed, heed);
+      const making = list.slice(beforePending);
+      for (const p of making) void p.then(heed, heed);
+      if (making.length > 0) {
+        const there = (): void => void onTheWay.delete(out);
+        onTheWay.set(out, Promise.all(making).then(there, there));
+      }
     }
     if (pipelines.caches!.size > before) perfMark(PIPELINE_MARK, detailOf(ro, perf.now() - t0, ahead));
     if (injectedAsync && out !== null && out !== undefined && typeof out === 'object' && frame!.pending.length > beforePending) {
@@ -495,6 +585,15 @@ export function installBuildMarks(renderer: unknown): boolean {
     }
     return out;
   };
+  const isReady = pipelines.isReady?.bind(pipelines);
+  if (isReady !== undefined)
+    pipelines.isReady = (ro: RenderObjectLike): boolean => {
+      if (isReady(ro)) return true;
+      const { backend } = r as { backend?: { get?(p: object): PipelineRecord | undefined } };
+      const made = ro.pipeline === undefined || ro.pipeline === null ? undefined : backend?.get?.(ro.pipeline);
+      if (made !== undefined) noteLeftOut(r, made);
+      return false;
+    };
   return true;
 }
 

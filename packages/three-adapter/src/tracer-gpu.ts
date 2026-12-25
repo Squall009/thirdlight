@@ -8,10 +8,10 @@
  * Only the few WebGPU calls this uses are typed here (the TypeScript DOM
  * library has no WebGPU types).
  */
+import { compileCompute, type ComputePipeline, type ComputePipelineDevice } from './compute-pipelines';
 import { EXACT_TRACE, type TraceOptions } from './tracer-cpu-math';
 import { grownCapacity } from '@thirdlight/shared';
 import { HIT_WORDS, RAY_FLOATS, TRACE_RESUMES, type PackedTraceScene } from './tracer-scene';
-import type { ScenePack } from './tracer-scene-packer';
 import { TRACER_WGSL, TRACER_WORKGROUP } from './tracer-wgsl';
 
 /**
@@ -20,7 +20,7 @@ import { TRACER_WGSL, TRACER_WORKGROUP } from './tracer-wgsl';
  * tests build descriptors without them). Every GPU pass takes them from here.
  */
 export const GPU_BUFFER_USAGE = { MAP_READ: 0x1, COPY_SRC: 0x4, COPY_DST: 0x8, UNIFORM: 0x40, STORAGE: 0x80, QUERY_RESOLVE: 0x200 } as const;
-export const GPU_TEXTURE_USAGE = { COPY_SRC: 0x1, COPY_DST: 0x2, TEXTURE_BINDING: 0x4, STORAGE_BINDING: 0x8 } as const;
+export const GPU_TEXTURE_USAGE = { COPY_SRC: 0x1, COPY_DST: 0x2, TEXTURE_BINDING: 0x4, STORAGE_BINDING: 0x8, RENDER_ATTACHMENT: 0x10 } as const;
 export const GPU_MAP_READ = 0x1;
 /** The weight a new run's cost per ray gets in a pass's running average (the light and reflection passes' budgets). */
 export const RAY_COST_WEIGHT = 0.25;
@@ -49,7 +49,7 @@ export function grownGpuBuffer(device: Pick<TracerDevice, 'createBuffer'>, buf: 
 interface GpuPass {
   setPipeline(p: unknown): void;
   setBindGroup(i: number, g: unknown): void;
-  dispatchWorkgroups(x: number): void;
+  dispatchWorkgroups(x: number, y?: number): void;
   end(): void;
   [k: string]: unknown;
 }
@@ -58,6 +58,7 @@ export interface GpuEncoder {
   copyBufferToBuffer(src: GpuBuffer, srcOffset: number, dst: GpuBuffer, dstOffset: number, size: number): void;
   /** A texture region into a buffer (a bake reads the cache's pages back). */
   copyTextureToBuffer?(src: { texture: GpuTexture; origin?: Record<string, number> }, dst: { buffer: GpuBuffer; bytesPerRow: number; rowsPerImage: number }, size: Record<string, number>): void;
+  copyTextureToTexture?(src: { texture: GpuTexture; origin: readonly number[] }, dst: { texture: GpuTexture; origin: readonly number[] }, size: readonly number[]): void;
   finish(): unknown;
 }
 export interface GpuTexture {
@@ -65,23 +66,25 @@ export interface GpuTexture {
   destroy(): void;
 }
 /** The part of a `GPUDevice` the tracer calls. */
-export interface TracerDevice {
+export interface TracerDevice extends ComputePipelineDevice {
   createBuffer(desc: { size: number; usage: number; label?: string }): GpuBuffer;
   createTexture(desc: Record<string, unknown>): GpuTexture;
   createSampler(desc: Record<string, unknown>): unknown;
-  createShaderModule(desc: { code: string; label?: string }): { getCompilationInfo?(): Promise<{ messages: readonly { type: string; message: string; lineNum: number }[] }> };
-  createComputePipeline(desc: Record<string, unknown>): { getBindGroupLayout(i: number): unknown };
+  createShaderModule(desc: { code: string; label?: string }): unknown;
   createBindGroup(desc: Record<string, unknown>): unknown;
   createCommandEncoder(): GpuEncoder;
   /** The device's limits (absent: WebGPU's defaults). */
-  readonly limits?: { readonly maxStorageBufferBindingSize?: number };
+  readonly limits?: { readonly maxStorageBufferBindingSize?: number; readonly maxBufferSize?: number };
   readonly queue: {
-    writeBuffer(b: GpuBuffer, offset: number, data: ArrayBufferView): void;
+    writeBuffer(b: GpuBuffer, offset: number, data: ArrayBufferView, dataOffset?: number, size?: number): void;
     writeTexture(dst: { texture: GpuTexture; origin?: readonly number[] }, data: ArrayBufferView, layout: { bytesPerRow: number; rowsPerImage: number }, size: readonly number[]): void;
     submit(list: unknown[]): void;
     onSubmittedWorkDone(): Promise<void>;
   };
 }
+
+/** A storage binding's size when the device was asked for no more (WebGPU's default limit). */
+export const DEFAULT_STORAGE_BINDING_BYTES = 128 * 1024 * 1024;
 
 /** Bytes of a dispatch's parameter block (`paramWords`). */
 const PARAM_BYTES = 16;
@@ -133,11 +136,14 @@ function paramWords(count: number, opts: TraceOptions, masked: boolean): Uint32A
 
 /** The tracer's pipeline and its scene on one device. */
 export class GpuTracer {
-  private readonly pipeline: { getBindGroupLayout(i: number): unknown };
+  private readonly pipeline: ComputePipeline;
   private readonly params: GpuBuffer;
   private scene: GpuBuffer | null = null;
-  private atlas: GpuTexture | null = null;
   private atlasView: unknown = null;
+  /** Stands in for the samples of a scene without models. */
+  private noSamples: unknown = null;
+  /** What was made here for the scene bound ({@link setScene}). */
+  private own: { destroy(): void }[] = [];
   private readonly sampler: unknown;
   /** Stands in for the mask buffer when rays carry none. */
   private readonly noMasks: GpuBuffer;
@@ -149,7 +155,7 @@ export class GpuTracer {
   private outerBind: unknown = null;
   private outerRays: GpuBuffer | null = null;
 
-  private constructor(private readonly device: TracerDevice, pipeline: { getBindGroupLayout(i: number): unknown }) {
+  private constructor(private readonly device: TracerDevice, pipeline: ComputePipeline) {
     this.pipeline = pipeline;
     this.params = device.createBuffer({ size: PARAM_BYTES, usage: USAGE.UNIFORM | USAGE.COPY_DST, label: 'tracer params' });
     this.noMasks = device.createBuffer({ size: 16, usage: USAGE.STORAGE, label: 'tracer no masks' });
@@ -158,43 +164,35 @@ export class GpuTracer {
 
   /** Compile the tracer on `device` (a WGSL error rejects with the compiler's messages). */
   static async create(device: TracerDevice): Promise<GpuTracer> {
-    const module = device.createShaderModule({ code: TRACER_WGSL, label: 'tracer' });
-    const info = await module.getCompilationInfo?.();
-    const errors = info?.messages.filter((m) => m.type === 'error') ?? [];
-    if (errors.length > 0) throw new Error(`tracer WGSL: ${errors.map((m) => `${m.lineNum}: ${m.message}`).join('; ')}`);
-    return new GpuTracer(device, device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' }, label: 'tracer' }));
+    return new GpuTracer(device, await compileCompute(device, TRACER_WGSL, 'tracer'));
   }
 
-  /** Upload a packed scene (replacing the last). */
+  /** Trace a packed scene, uploaded here (replacing the last). */
   setScene(scene: PackedTraceScene): void {
-    this.updateScene({ ...scene, dirty: [[0, scene.words.length]], resized: true, atlasChanged: true });
+    this.dropOwn();
+    const q = this.device.queue;
+    const buffer = this.device.createBuffer({ size: Math.max(16, scene.words.byteLength), usage: USAGE.STORAGE | USAGE.COPY_DST, label: 'tracer scene' });
+    q.writeBuffer(buffer, 0, scene.words);
+    const a = scene.brickAtlas;
+    const atlas = this.device.createTexture({ size: a.size, dimension: '3d', format: 'r8unorm', usage: TEXTURE.TEXTURE_BINDING | TEXTURE.COPY_DST, label: 'tracer brick atlas' });
+    q.writeTexture({ texture: atlas }, a.data, { bytesPerRow: a.size[0], rowsPerImage: a.size[1] }, a.size);
+    this.bindScene(buffer, atlas.createView());
+    this.own = [buffer, atlas];
   }
 
-  /**
-   * Upload what changed of a packed scene: the whole buffer when its size
-   * changed, else only the `dirty` word ranges; the models' atlas only when
-   * it changed (bind groups are made again only for a new buffer or atlas).
-   */
-  updateScene(scene: Pick<ScenePack, 'words' | 'brickAtlas' | 'dirty' | 'resized' | 'atlasChanged'>): void {
-    const q = this.device.queue;
-    if (this.scene === null || scene.resized || this.scene.size !== Math.max(16, scene.words.byteLength)) {
-      this.scene?.destroy();
-      this.scene = this.device.createBuffer({ size: Math.max(16, scene.words.byteLength), usage: USAGE.STORAGE | USAGE.COPY_DST, label: 'tracer scene' });
-      q.writeBuffer(this.scene, 0, scene.words);
-      this.bind = null;
-      this.outerBind = null;
-    } else {
-      for (const [from, to] of scene.dirty) if (to > from) q.writeBuffer(this.scene, from * 4, scene.words.subarray(from, to));
-    }
-    if (this.atlas === null || scene.atlasChanged) {
-      this.atlas?.destroy();
-      const a = scene.brickAtlas;
-      this.atlas = this.device.createTexture({ size: a.size, dimension: '3d', format: 'r8unorm', usage: TEXTURE.TEXTURE_BINDING | TEXTURE.COPY_DST, label: 'tracer brick atlas' });
-      q.writeTexture({ texture: this.atlas }, a.data, { bytesPerRow: a.size[0], rowsPerImage: a.size[1] }, a.size);
-      this.atlasView = this.atlas.createView();
-      this.bind = null;
-      this.outerBind = null;
-    }
+  /** Trace a scene kept by someone else (`tracer-scene-store.ts`): its words, and its models' samples (null: none has any). */
+  bindScene(words: GpuBuffer, samples: unknown): void {
+    const view = samples ?? (this.noSamples ??= this.device.createTexture({ size: [1, 1, 1], dimension: '3d', format: 'r8unorm', usage: TEXTURE.TEXTURE_BINDING, label: 'tracer no bricks' }).createView());
+    if (words === this.scene && view === this.atlasView) return;
+    this.scene = words;
+    this.atlasView = view;
+    this.bind = null;
+    this.outerBind = null;
+  }
+
+  private dropOwn(): void {
+    for (const r of this.own) r.destroy();
+    this.own = [];
   }
 
   /** Room for `count` rays and hits (grown, never shrunk). */
@@ -302,9 +300,8 @@ export class GpuTracer {
   }
 
   dispose(): void {
-    for (const b of [this.params, this.scene, this.rays, this.hits, this.noMasks]) b?.destroy();
-    this.atlas?.destroy();
-    this.atlas = null;
+    for (const b of [this.params, this.rays, this.hits, this.noMasks]) b?.destroy();
+    this.dropOwn();
     this.atlasView = null;
     this.scene = this.rays = this.hits = null;
     this.bind = this.outerBind = null;

@@ -16,12 +16,15 @@ import { CULLED_COPIES_ATTRIBUTE, CULLED_COPIES_KEY, type CulledCopies } from '.
 import { OccludeeRegistry } from './occludees';
 import { COPY_BOX_FLOAT } from './occlusion-instances-rule';
 import { TwoPassFrame } from './occlusion-passes';
+import { drawInPart } from './picture-part';
 import { fragmentWgslOf, glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { FAR_NODE_ATTRIBUTE } from './voxel-far-bricks';
 import { FAR_NODE_FLOATS, FAR_NODE_HI_FLOAT, FAR_NODE_LO_FLOAT, FAR_NODE_PAGE_FLOAT, unpackFarBoxCorner } from './voxel-far-cull';
 import { VoxelFarView } from './voxel-far-mesh';
-import { createVoxelSurface, GRID_TRIM_SLACK, VoxelShaderGrids, type VoxelGridRenderer } from './voxel-surface';
+import { FAR_TRIM_REST_FRAMES } from './voxel-far-trim';
+import type { VoxelGridRenderer, VoxelShaderGrids } from './voxel-grid-store';
+import { createVoxelSurface } from './voxel-surface';
 import { FarBrickAtlas } from './voxel-far-bricks';
 import { BEHIND_NEAR_NAME } from './voxel-far-common';
 import { FAR_PAGES_MAX } from './voxel-far-brick-field';
@@ -56,6 +59,11 @@ function gpuRecorder(): ReturnType<typeof recorder> {
 function view(renderer: VoxelGridRenderer, looks?: FarLooks): VoxelFarView {
   const surface = createVoxelSurface({ cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS }, { look: voxelStandInLook, blendMetres: 0.25 });
   return new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer, ...(looks !== undefined ? { looks } : {}) });
+}
+
+/** Frames of a far field nothing changes in, until its atlas has given back what it does not need. */
+function atRest(v: VoxelFarView): void {
+  for (let i = 0; i < 2 * FAR_TRIM_REST_FRAMES; i++) v.trimmer.frame(1024 * 1024);
 }
 
 /** The far view's palette and its redraw, reached as the GPU read-back would (the read-back itself needs a device). */
@@ -465,6 +473,38 @@ describe('the far view', () => {
     v.dispose();
   });
 
+  it('a frame drawn into part of its textures (a lower render scale) keeps the visibility target\'s texture: only the picture in it is smaller', () => {
+    const v = view(gpuRecorder());
+    v.apply({ added: [brickNode(0)], removed: [] }, undefined);
+    const shade = v.root.children[0] as THREE.Mesh;
+    const scene = new THREE.Scene();
+    scene.add(v.root);
+    const frameTarget = new THREE.RenderTarget(1, 1);
+    drawInPart(frameTarget, { width: 1280, height: 720 });
+    let target: THREE.RenderTarget | null = frameTarget;
+    const into: THREE.RenderTarget[] = [];
+    const fake = {
+      autoClear: false, autoClearColor: true, autoClearDepth: true, autoClearStencil: true,
+      getRenderTarget: () => target, setRenderTarget: (t: THREE.RenderTarget | null) => void (target = t),
+      getMRT: () => null, setMRT: () => undefined, getDrawingBufferSize: (s: THREE.Vector2) => s.set(1280, 720),
+      getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor: () => undefined,
+      render: () => void into.push(target!),
+    };
+    const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 400);
+    let made = 0;
+    for (const [w, h] of [[1280, 720], [853, 480], [640, 360], [1280, 720]] as const) {
+      frameTarget.setSize(w, h);
+      shade.onBeforeRender(fake as never, scene, cam, shade.geometry, shade.material as THREE.Material, null as never);
+      const own = into.at(-1)!;
+      if (into.length === 1) own.addEventListener('dispose', () => (made += 1));
+      expect([own.width, own.height]).toEqual([w, h]);
+      expect(own.texture.image).toMatchObject({ width: 1280, height: 720 });
+      expect(v.visibilityBytes).toBe(1280 * 720 * 20);
+    }
+    expect(made).toBe(0);
+    v.dispose();
+  });
+
   it('reuses released bricks\' regions and gives the atlas\'s emptied end back after many moves; a brick\'s GPU bytes are the far field\'s count', () => {
     // The far field budgets by these bytes: they must be what the atlas keeps a brick and a brick table in.
     const atlas = new FarBrickAtlas(4);
@@ -493,6 +533,10 @@ describe('the far view', () => {
     expect(grown).toBeGreaterThan(2 * held);
     v.apply({ added: [], removed: [...Array.from({ length: 8 }, (_, i) => ({ level: 2, nx: 60 + i, ny: 1, nz: 0 })), ...Array.from({ length: 28 }, (_, i) => ({ level: 2, nx: 104 + i, ny: 1, nz: 0 }))] }, undefined);
     expect(v.bricks).toBe(4 * 16);
+    // Nothing is given back while the field may still change; once it has rested, a little a frame.
+    for (let i = 0; i < FAR_TRIM_REST_FRAMES; i++) expect(v.trimmer.frame(4096)).toBe(0);
+    expect([v.trimmer.trims, v.atlasBytes]).toEqual([0, grown]);
+    atRest(v);
     expect(v.trimmer.trims).toBeGreaterThan(0);
     expect(v.atlasBytes).toBeLessThan(grown / 2);
     // Nodes added since come into the space kept (the store grows a step at most, not back to its old size).
@@ -501,37 +545,6 @@ describe('the far view', () => {
     expect(v.atlasBytes).toBeLessThan(grown / 2);
     expect(farBricksGpuBytes(nodes.get(0)!.bricks!)).toBe(16 * FAR_BRICK_GPU_BYTES + 64 * FAR_BRICK_TABLE_GPU_BYTES);
     v.dispose();
-  });
-
-  it('region stores hand out their oldest part first and shrink only past regions in use, keeping each one where it was', () => {
-    const copies: THREE.Box3[] = [];
-    const r: VoxelGridRenderer = { ...recorder(), copyTextureToTexture: (_s, _d, box) => void copies.push(box!.clone()) };
-    const g = new VoxelShaderGrids({ side: 2 }, { format: THREE.RedFormat, bytes: 1, filter: THREE.NearestFilter });
-    const at = Array.from({ length: 200 }, () => g.allocate(r));
-    const cap = g.capacity;
-    expect(g.grown).toBeGreaterThan(3);
-    // Every region but the first 10 and the last one handed out given back: the last keeps the grown end in use.
-    for (const o of at.slice(10, 199)) g.release(o);
-    expect(g.trim(r)).toBe(false);
-    expect(g.capacity).toBe(cap);
-    // Freed regions go out again from the first size on, not from the end.
-    const again = g.allocate(r);
-    expect(Math.max(again.x, again.y, again.z)).toBeLessThan(4 * 2);
-    g.release(again);
-    g.release(at[199]!);
-    expect(g.trim(r)).toBe(true);
-    expect(g.count).toBe(10);
-    expect(g.capacity).toBeLessThan(cap);
-    expect(g.count).toBeLessThanOrEqual(g.capacity * (1 - GRID_TRIM_SLACK));
-    // The copy kept the smaller size's box from the corner, and the regions left lie in it.
-    const box = copies[copies.length - 1]!;
-    expect(box.min.toArray()).toEqual([0, 0, 0]);
-    for (const o of at.slice(0, 10)) expect(o.x < box.max.x && o.y < box.max.y && o.z < box.max.z).toBe(true);
-    expect([box.max.x, box.max.y, box.max.z]).toEqual([g.texture.image.width, g.texture.image.height, g.texture.image.depth]);
-    // And it grows again from there.
-    for (let i = 0; i < 300; i++) g.allocate(r);
-    expect(g.count).toBe(310);
-    g.dispose();
   });
 
   it('uploads a far change\'s brick nodes ahead of its batch, a node a step past the slice, hidden until the change is applied; a dropped change gives them back', () => {
@@ -584,10 +597,13 @@ describe('the far view', () => {
     const v = view(r);
     const old = Array.from({ length: 40 }, (_, i) => ({ ...brickNode(i % 12), nx: i }));
     v.apply({ added: old, removed: [] }, undefined);
+    // Nearly full, it has made itself room ahead of what may come.
+    atRest(v);
     const before = v.atlasBytes;
     expect(before).toBeGreaterThan(6 * need);
     // A release (a flight's turnover): the regions are used again in place and nothing moves.
     v.apply({ added: [{ ...brickNode(0), nx: 40 }], removed: [{ level: 2, nx: 0, ny: 1, nz: 0 }] }, undefined);
+    atRest(v);
     expect([v.atlasBytes, v.trimmer.moved.bricks, v.trimmer.moved.pages]).toEqual([before, 0, 0]);
     // The jump: the new view's 4 nodes arrive while the old are held (they land at the grown end), then the old go.
     const jump = Array.from({ length: 4 }, (_, i) => ({ ...brickNode(i), nx: 200 + i }));
@@ -599,11 +615,14 @@ describe('the far view', () => {
     v.staged.prepare(ahead, () => true);
     const gone = [...old.slice(1), { ...brickNode(0), nx: 40 }].map((n) => ({ level: 2, nx: n.nx, ny: 1, nz: 0 }));
     v.apply({ added: [], removed: gone }, undefined);
+    atRest(v);
     expect(v.bricks).toBe(4 * 16);
     expect(v.trimmer.moved.bricks).toBe(0);
     expect(v.atlasBytes).toBe(grown);
     v.apply(ahead, undefined);
     v.apply({ added: [], removed: [{ level: 2, nx: 300, ny: 1, nz: 0 }] }, undefined);
+    copies.length = 0;
+    atRest(v);
     // Landed and settled: the survivors moved, and the atlas holds what the 4 nodes need: a fresh view's atlas, but
     // for the share a trim keeps free (one growth step here).
     expect(v.bricks).toBe(4 * 16);

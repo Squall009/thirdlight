@@ -17,9 +17,11 @@
 import type * as THREE from 'three';
 import { type ResourceManager } from '@thirdlight/runtime';
 import { probeCount, probeGridGpuBytes, type ProbeGridRecord } from '@thirdlight/project-model';
+import { FrameSpending } from '@thirdlight/shared';
 
 import { decodeProbeSamples } from './probe-artifact';
 import { PROBE_PACK_MAX_EDGE, type ProbeTileForGpu, type ProbeUploadRenderer } from './probe-atlas';
+import { ProbeBrickKeeper, type BrickSource } from './probe-brick-keeper';
 import { ProbeLighting } from './probe-lighting';
 import { packedProbeDepth, packProbeTile, PROBE_TEXEL_BYTES, type PackedProbeTile } from './probe-pack';
 import { PROBE_ATLAS_SLACK, PROBE_RESIDENT_BYTES, pickResidentProbeTiles } from './probe-residency';
@@ -222,12 +224,13 @@ export interface ProbeLightingHost {
   /** Before a frame: pick the resident tiles around the camera and put what arrived on the GPU. */
   beforeFrame(renderer: ProbeUploadRenderer, camera: THREE.Object3D): void;
   /**
-   * Live probes (the surface cache's, on a page that lights live) stand in
-   * for the bakes' tiles while set: `tiles` in table order, `changed` the
-   * keys whose probes changed since the last call (uploaded again in
-   * place). Null: back to the bakes.
+   * Bricks (the surface cache's live probes, on a page that lights live, or
+   * its saved light's) stand in for the bakes' tiles while set, put on the
+   * GPU a part a frame. Null: back to the bakes.
    */
-  setLive(tiles: readonly ProbeTileForGpu[] | null, changed: ReadonlySet<string>): void;
+  setLive(source: BrickSource | null): void;
+  /** Such bricks have light that is not on the GPU yet. */
+  readonly behind: boolean;
   /** The probe light (null while no bake has probes). */
   light(): ProbeLighting | null;
   observe(): ProbeGridsObservation | null;
@@ -284,45 +287,46 @@ export function createProbeLightingHost(scene: THREE.Scene, resources: ResourceM
     const tile = Number.isFinite(smallest) ? smallest : 1;
     return { columnWidth, depth, step: Math.max(0.5, tile / 8), hysteresis: tile / 2 };
   };
-  let live: readonly ProbeTileForGpu[] | null = null;
-  let liveChanged = new Set<string>();
-  const syncLive = (renderer: ProbeUploadRenderer): void => {
-    if (live === null) return;
-    if (light === null) {
-      light = new ProbeLighting();
-      scene.add(light);
-    }
-    const keys = new Set(live.map((t) => t.key));
-    let columnWidth = 1;
-    let depth = 1;
-    for (const t of live) {
-      columnWidth = Math.max(columnWidth, t.packed.nx);
-      depth = Math.max(depth, t.packed.depth);
-    }
-    const before = light.store.revision;
-    // Placed tiles take their new probes in place; new ones (the first, or a layout change) are placed, and the bakes' let go.
-    for (const t of live) if (liveChanged.has(t.key)) light.store.refresh(t.key, t.packed, renderer);
-    light.store.sync(live, keys, renderer, budget * PROBE_ATLAS_SLACK, { columnWidth, depth });
-    liveChanged = new Set();
-    if (light.store.revision !== before) light.rebind();
+  let live: BrickSource | null = null;
+  let bricks: ProbeBrickKeeper | null = null;
+  const bricksTime = new FrameSpending('probeTiles');
+  const lightNow = (): ProbeLighting => {
+    if (light !== null) return light;
+    light = new ProbeLighting();
+    scene.add(light);
+    return light;
+  };
+  const sendBricks = (source: BrickSource, renderer: ProbeUploadRenderer): void => {
+    const { store } = lightNow();
+    bricks ??= new ProbeBrickKeeper(store, budget * PROBE_ATLAS_SLACK);
+    const kept = bricks;
+    kept.follow(source);
+    if (!kept.behind) return;
+    bricksTime.open();
+    bricksTime.spend((more) => kept.send(renderer, more));
+    bricksTime.close();
+    light!.rebind();
   };
   const host: ProbeLightingHost = {
-    setLive(tiles, changed) {
-      if (tiles === null) {
+    setLive(source) {
+      if (source === null) {
         if (live !== null) {
           live = null;
+          bricks = null;
           host.setBakes(bakesNow);
         }
         return;
       }
       if (live === null) {
-        // The bakes' tiles give way to the live ones (the next sync lets their places go).
+        // The bakes' tiles give way to them (the next frame lets their places go).
         set?.dispose();
         set = null;
         entriesSeen = null;
       }
-      live = tiles;
-      for (const k of changed) liveChanged.add(k);
+      live = source;
+    },
+    get behind() {
+      return live !== null && (bricks?.behind ?? true);
     },
     setBakes(bakes) {
       bakesNow = bakes;
@@ -339,10 +343,7 @@ export function createProbeLightingHost(scene: THREE.Scene, resources: ResourceM
         }
         return;
       }
-      if (light === null) {
-        light = new ProbeLighting();
-        scene.add(light);
-      }
+      lightNow();
       set = createProbeGridSet(Object.fromEntries(withProbes.map(([id, b]) => [id, b!.probes])), loadBytes!, resources, changed, failed);
       // Nothing loads before the first frame picks the tiles around the camera.
       set.want(new Set());
@@ -355,7 +356,7 @@ export function createProbeLightingHost(scene: THREE.Scene, resources: ResourceM
     },
     beforeFrame(renderer, camera) {
       if (live !== null) {
-        syncLive(renderer);
+        sendBricks(live, renderer);
         return;
       }
       if (set === null || light === null) return;
