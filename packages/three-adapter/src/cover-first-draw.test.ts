@@ -8,13 +8,15 @@
  */
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { COVER_POINT_FLOATS, COVER_POINT_STEPS, type CoverPointSet, type ScatterRule } from '@thirdlight/project-model';
+import { FRAME_SLICE_DEFAULTS, frameArbiter } from '@thirdlight/shared';
 import type { ChunkCoverWire } from '@thirdlight/voxel';
 
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import type { CopyRowsSource } from './copy-rows';
 import { COPY_ROW_KEY } from './copy-rows-draw';
+import { unhurriedCover } from './cover-row-fixture';
 import { CoverView } from './cover-view';
 import { programKeyOf, ProgramWarmer } from './program-warmer';
 import { CullView } from './view-cull';
@@ -118,6 +120,9 @@ function arrive(p: ReturnType<typeof page>): void {
   for (let i = 0; i < 6; i++) p.step(-6, 8);
 }
 
+beforeEach(unhurriedCover);
+afterEach(() => frameArbiter.install(FRAME_SLICE_DEFAULTS));
+
 describe('ground cover\'s first draw', () => {
   it('builds its programs in a precompile before the first frame that draws cover, and none on or after it', () => {
     const p = page({ warmed: true, scene: true });
@@ -143,7 +148,7 @@ describe('ground cover\'s first draw', () => {
     const p = page({ warmed: true, scene: true });
     p.cover.voxels.receive('town', EDGE, [wire(0, 0, GRASS, 0, 300), wire(1, 0, GRASS, 0, 700), wire(0, 1, GRASS, 0, 900)]);
     for (let i = 0; i < 4; i++) p.step(-6, 8);
-    // The three sets answered in one frame (within the slice): taken once, at the size they need.
+    // The three sets answered in one frame: taken once, at the size they need.
     expect(p.cover.diagnostics().gpu!.rowTakes).toBe(1);
     expect(p.taken[0]!.count).toBeGreaterThanOrEqual((2 + 3 + 4) * 256);
     p.cover.dispose();

@@ -3,6 +3,7 @@
  * NOT part of the public surface — imported only by .test.ts files.
  */
 import { coverPointAt, coverPointCopy, type CoverPointSet, type ScatterRule } from '@thirdlight/project-model';
+import { FRAME_SLICE_DEFAULTS, frameArbiter } from '@thirdlight/shared';
 
 import type { CoverRowSlice } from './cover-row-writer';
 
@@ -11,6 +12,11 @@ export function referenceRow(set: CoverPointSet, i: number, rule: Pick<ScatterRu
   const p = coverPointAt(set, i);
   const { rotation, scale } = coverPointCopy(p, rule);
   return Float32Array.of(p.x, p.y - (rule.sink ?? 0), p.z, p.threshold, ...rotation, scale, scale, scale, 0, scale, 0, 0, 1);
+}
+
+/** Every frame has time for all the cover there is: what a few of them draw does not hang on how fast the machine is. */
+export function unhurriedCover(): void {
+  frameArbiter.install({ ...FRAME_SLICE_DEFAULTS, voxelCover: { ...FRAME_SLICE_DEFAULTS.voxelCover, ms: 60_000 } });
 }
 
 /** A slice of so many blocks a frame (Infinity: all there are), and how many were written in all. */
