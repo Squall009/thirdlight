@@ -390,8 +390,10 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
       return;
     }
     await ensureImported?.(projectId);
+    const name = service.scan().entries.find((e) => e.kind === 'project' && e.projectId === projectId)?.name ?? projectId;
     const result = await exportProject({
       projectId,
+      title: name,
       service,
       fs: exportFs,
       exportRoot: config.exportRoot,
@@ -420,7 +422,6 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
         return;
       }
       // Desktop builds are made from the folder just published, after the export, in the same request.
-      const name = service.scan().entries.find((e) => e.kind === 'project' && e.projectId === projectId)?.name ?? projectId;
       const answer = await desktopExportAnswer(config, engineRoot, result, name, platforms);
       if (answer.problem !== undefined) recordProblem(projectId, 'export', 'desktop_package_failed', answer.problem);
       sendJson(res, answer.status, answer.body);

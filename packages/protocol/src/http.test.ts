@@ -27,6 +27,14 @@ describe('parseEstablishRequest', () => {
     if (r.ok) expect(r.request.clientInfo).toEqual({ kind: 'browser', label: 'desktop-chrome' });
   });
 
+  it('takes the play the page runs already; anything but a play id ⇒ field_value', () => {
+    const r = parseEstablishRequest({ ...est, playSessionId: `play-${hex32}` });
+    expect(r.ok && r.request.playSessionId).toBe(`play-${hex32}`);
+    const bad = parseEstablishRequest({ ...est, playSessionId: `sess-${hex32}` });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error).toMatchObject({ code: 'field_value', path: '/playSessionId' });
+  });
+
   it('unknown top-level field ⇒ field_unexpected', () => {
     const r = parseEstablishRequest({ ...est, extra: 1 });
     expect(r.ok).toBe(false);

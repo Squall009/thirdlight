@@ -32,6 +32,8 @@ let root = '';
 const asked: string[] = [];
 const held = new Map<string, () => void>();
 let hold: (path: string) => boolean = () => false;
+/** The next requests a proxy answers without its server (503). */
+let away = 0;
 const open: { files: ModelFileReader; worker: Worker }[] = [];
 
 beforeAll(async () => {
@@ -43,6 +45,11 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     const path = (req.url ?? '').slice(1);
     asked.push(path);
+    if (away > 0) {
+      away--;
+      res.writeHead(503, { 'content-type': 'text/html' }).end('<h1>Service Unavailable</h1>');
+      return;
+    }
     const send = (): void => void createReadStream(join(dir, path)).on('error', () => res.writeHead(404).end()).pipe(res);
     if (hold(path)) held.set(path, send);
     else send();
@@ -121,12 +128,21 @@ describe('an export reads its files in the view worker', () => {
     rmSync(join(dir, gone.row.path));
     const p = page([changed.row, gone.row]);
     await expect(p.reader.bytes('changed', 1)).rejects.toThrow(/changed: digest/);
-    await expect(p.reader.bytes('gone', 1)).rejects.toThrow(/gone: artifact read failed .*HTTP 404/);
+    await expect(p.reader.bytes('gone', 1)).rejects.toThrow(/gone: read failed .*HTTP 404/);
     writeFileSync(join(dir, gone.row.path), gone.bytes);
     expect(new Uint8Array(await p.reader.bytes('gone', 1))).toEqual(gone.bytes);
     expect(p.onPage).toEqual([]);
     // The worker keeps the export's own rule: nothing outside its folder.
     await expect(p.files.file('../secret')).rejects.toThrow(/not a relative artifact path/);
+  });
+
+  it('comes through a server that is not there for a moment', async () => {
+    const f = file('late', 40_000);
+    const p = page([f.row]);
+    away = 2;
+    expect(new Uint8Array(await p.reader.bytes('late', 1))).toEqual(f.bytes);
+    expect(asked.filter((a) => a === f.row.path)).toHaveLength(3);
+    expect(p.onPage).toEqual([]);
   });
 
   it('a worker that ends leaves its files to the page', async () => {

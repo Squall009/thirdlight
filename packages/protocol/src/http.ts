@@ -16,6 +16,7 @@ import type { NetLinkConditions } from '@thirdlight/project-model';
 export { PROJECT_SAVE_FORMAT };
 import { MUTATION_OPS, QUERY_OPS, STRUCTURE_OPS, VOXEL_WORLD_OPS } from '@thirdlight/commands/mutation-ops';
 import {
+  isPlaySessionId,
   isProjectId,
   isSessionId,
   REQUEST_ID_RE,
@@ -37,12 +38,15 @@ export interface EstablishRequest {
   projectId: string;
   sessionId: string;
   clientInfo?: { kind: 'browser'; label?: string };
+  /** The play this page runs already: it lost its connection and comes back (absent: it runs none). */
+  playSessionId?: string;
 }
 
 const ESTABLISH_FIELDS = new Map([
   ['projectId', 'string (the project id syntax)'],
   ['sessionId', 'string (sess- + 32 hex)'],
   ['clientInfo', '{ kind: "browser", label?: string ≤ 128 }'],
+  ['playSessionId', 'string (play- + 32 hex), the play this page runs already'],
 ]);
 const CLIENT_INFO_FIELDS = new Map([
   ['kind', '"browser"'],
@@ -81,7 +85,16 @@ export function parseEstablishRequest(value: unknown):
     }
     clientInfo = label === undefined ? { kind: 'browser' } : { kind: 'browser', label };
   }
-  return { ok: true, request: { projectId: obj.projectId as string, sessionId: obj.sessionId as string, clientInfo } };
+  if (obj.playSessionId !== undefined) {
+    const play = checkField(obj, 'playSessionId', '', 'play- + 32 lowercase hex', (v) =>
+      isPlaySessionId(v) ? null : { problem: 'playSessionId must be play- + 32 lowercase hex', kind: 'value' },
+    );
+    if (!play.ok) return { ok: false, error: play.error };
+  }
+  return {
+    ok: true,
+    request: { projectId: obj.projectId as string, sessionId: obj.sessionId as string, clientInfo, ...(obj.playSessionId !== undefined ? { playSessionId: obj.playSessionId as string } : {}) },
+  };
 }
 
 // ---- POST /api/v1/projects/:projectId/play ---------------

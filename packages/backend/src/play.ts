@@ -6,7 +6,12 @@
  *   active → (play.preview.failed) → stopping (reason "preview_failed")
  *   active → (present timeout 15 s) → stopping (reason "preview_timeout")
  *   active/presented → (inactivity TTL 30 min) → stop path (reason "expired")
- *   any → (owner session lost) → stop path (reason "session_lost")
+ *   any → (the page that runs it went) → stop path (reason "session_lost")
+ *
+ * A page whose connection only broke (a line that dropped, a machine that
+ * slept) still runs its game: the play waits for it (`away`), stopped by the
+ * inactivity TTL when it does not come back. A play a person's own editor
+ * shows does not run into that TTL ({@link PlayManager.keepFor}).
  *
  * Play revisions are frozen: the record's `revision`/`snapshotId` never
  * change after start. The stop path is how `preview_failed`,
@@ -173,6 +178,8 @@ export interface PlayRecord {
   lastActivityAt: number;
   /** ms. */
   expiresAt: number;
+  /** The connection of the page that runs it broke; the page may come back with the game still running. */
+  away: boolean;
   presentTimer?: ReturnType<typeof setTimeout>;
   /** Load progress the preview reported before it presented (a timeout says where the start stood). */
   progress?: { count: number; lastAt: number };
@@ -258,7 +265,7 @@ export function playEndMessage(end: PlayEnd, timeouts: { presentSeconds: number;
         : end.reason === 'preview_timeout'
           ? `the preview did not present it within ${timeouts.presentSeconds} s of its last progress${end.detail !== undefined ? ` (${end.detail})` : ''}`
           : end.reason === 'expired'
-            ? `it had no activity for ${Math.round(timeouts.ttlSeconds / 60)} min`
+            ? (end.detail ?? `it had no activity for ${Math.round(timeouts.ttlSeconds / 60)} min`)
             : (end.detail ?? 'the editor page that ran it closed, reloaded or lost its connection');
   return `the play ended ${end.presented ? '' : 'before it was presented '}at ${end.at}: ${why}`.slice(0, 256);
 }
@@ -329,14 +336,21 @@ export class PlayManager {
       createdAt: nowMs,
       lastActivityAt: nowMs,
       expiresAt: nowMs + this.hooks.ttlMs(),
+      away: false,
       relays: new Map(),
     };
     this.pruneEnded();
     this.plays.set(playSessionId, rec);
     this.byProject.set(projectId, playSessionId);
-    rec.presentTimer = setTimeout(() => this.presentTimeoutFired(rec), this.hooks.presentTimeoutMs());
+    this.timePresent(rec);
     this.liveChanged();
     return rec;
+  }
+
+  /** The preview has the present timeout from now to show the play. */
+  private timePresent(rec: PlayRecord): void {
+    clearTimeout(rec.presentTimer);
+    rec.presentTimer = setTimeout(() => this.presentTimeoutFired(rec), this.hooks.presentTimeoutMs());
   }
 
   private liveChanged(): void {
@@ -400,8 +414,7 @@ export class PlayManager {
   progressed(playSessionId: string): void {
     const rec = this.plays.get(playSessionId);
     if (rec === undefined || rec.state !== 'active' || rec.presentTimer === undefined) return;
-    clearTimeout(rec.presentTimer);
-    rec.presentTimer = setTimeout(() => this.presentTimeoutFired(rec), this.hooks.presentTimeoutMs());
+    this.timePresent(rec);
     rec.progress = { count: (rec.progress?.count ?? 0) + 1, lastAt: this.hooks.nowMs() };
   }
 
@@ -727,18 +740,60 @@ export class PlayManager {
     return true;
   }
 
+  private liveOf(ownerSessionId: string): PlayRecord[] {
+    return [...this.plays.values()].filter((r) => r.ownerSessionId === ownerSessionId && (r.state === 'active' || r.state === 'presented'));
+  }
+
   /**
-   * The owner's WS dropped: terminate its live play via `session_lost`
-   * (the termination is direct and unconfirmed — no relay path).
+   * The page that ran the session's play is gone: terminate it via
+   * `session_lost` (direct and unconfirmed — no relay path).
    */
   onOwnerDisconnected(ownerSessionId: string, detail?: string): void {
-    for (const rec of this.plays.values()) {
-      if (rec.ownerSessionId !== ownerSessionId) continue;
-      if (rec.state === 'active' || rec.state === 'presented') {
-        this.hooks.logPlay(rec.ownerSessionId, rec.playSessionId, 'session_lost');
-        this.stop(rec, 'session_lost', detail);
-      }
+    for (const rec of this.liveOf(ownerSessionId)) {
+      this.hooks.logPlay(rec.ownerSessionId, rec.playSessionId, 'session_lost');
+      this.stop(rec, 'session_lost', detail);
     }
+  }
+
+  /**
+   * The page's connection broke: its game runs on there, so the play and its files wait for the page to come back, as
+   * long as an unused play lasts.
+   */
+  onOwnerAway(ownerSessionId: string): void {
+    for (const rec of this.liveOf(ownerSessionId)) {
+      rec.away = true;
+      this.touch(rec);
+      // Whether the preview is late cannot be heard before the page is back.
+      clearTimeout(rec.presentTimer);
+      this.hooks.logPlay(rec.ownerSessionId, rec.playSessionId, 'owner_away');
+    }
+  }
+
+  /** The page is connected (again): a play that waited for it goes on. */
+  onOwnerConnected(ownerSessionId: string): void {
+    for (const rec of this.liveOf(ownerSessionId)) {
+      if (!rec.away) continue;
+      rec.away = false;
+      if (rec.state === 'active') this.timePresent(rec);
+      this.touch(rec);
+      this.hooks.logPlay(rec.ownerSessionId, rec.playSessionId, 'owner_back');
+    }
+  }
+
+  /**
+   * A page signs in for the project and runs `playSessionId` (undefined: no play). A live play that is not that one
+   * has lost its page (loaded anew, or another browser's), unless its `play.started` still waits to be delivered
+   * (`held`).
+   */
+  onOwnerRuns(projectId: string, ownerSessionId: string, playSessionId: string | undefined, held: string | undefined): void {
+    const rec = this.activeFor(projectId);
+    if (rec === undefined || (rec.ownerSessionId === ownerSessionId && (rec.playSessionId === playSessionId || rec.playSessionId === held))) return;
+    this.onOwnerDisconnected(rec.ownerSessionId);
+  }
+
+  /** The person's editor is there and shows the session's play: its TTL is pushed on well before it ends (and its files' with it). */
+  keepFor(ownerSessionId: string): void {
+    for (const rec of this.liveOf(ownerSessionId)) if (rec.expiresAt - this.hooks.nowMs() < this.hooks.ttlMs() / 2) this.touch(rec);
   }
 
   /** The project no longer has this play as its active/presented one. */
@@ -776,7 +831,7 @@ export class PlayManager {
     rec.ttlTimer = undefined;
     if (rec.state === 'stopping' || rec.state === 'stopped') return;
     this.hooks.logPlay(rec.ownerSessionId, rec.playSessionId, 'expired');
-    this.stop(rec, 'expired');
+    this.stop(rec, 'expired', rec.away ? `the editor page that ran it lost its connection and was not back within ${Math.round(this.hooks.ttlMs() / 60_000)} min` : undefined);
   }
 
   private finishStop(rec: PlayRecord, unconfirmed: boolean): void {

@@ -152,10 +152,12 @@ export interface EstablishBody {
   projectId: string;
   sessionId: string;
   clientInfo: { kind: 'browser'; label?: string };
+  /** The play this page runs, when it connects again. */
+  playSessionId?: string;
 }
 
-export function makeEstablishBody(projectId: string, sessionId: string, label = 'editor'): EstablishBody {
-  return { projectId, sessionId, clientInfo: { kind: 'browser', label } };
+export function makeEstablishBody(projectId: string, sessionId: string, label = 'editor', playSessionId?: string): EstablishBody {
+  return { projectId, sessionId, clientInfo: { kind: 'browser', label }, ...(playSessionId !== undefined ? { playSessionId } : {}) };
 }
 
 /** The browser adopts the authoritative backend revision (never self-advances). */

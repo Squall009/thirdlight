@@ -44,6 +44,7 @@
  * a floor), and each grid's floors grow their own cover in the grid's frame
  * (scene-voxels-grids.ts).
  */
+import { readAgain, UNREACHABLE_WAIT_MS, UnreachableError } from '@thirdlight/shared';
 import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, STAMP_CLASS, type CoverClearBoxes, type FlowField, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, flowArrowsIn, residentFlowCells, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type PlacedGrid, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
 import { RangeWorld, type WorldChange } from './range-world';
 import { SceneOverlays, type OverlayWorld } from './scene-voxels-overlays';
@@ -181,7 +182,10 @@ function syncGrids(w: Streamed, again: ReadonlySet<number> = new Set()): void {
       continue;
     }
     if (had !== undefined) continue;
-    const p = openGrid(w, place);
+    const p = readAgain(() => openGrid(w, place), () => (w.closed ? null : UNREACHABLE_WAIT_MS)).catch((e: unknown) => {
+      post({ t: 'problem', world: w.name, message: `its structure grid ${id} could not be opened: ${e instanceof Error ? e.message : String(e)}` });
+      return null;
+    });
     w.grids.set(id, p);
     void p.then((g) => {
       if (w.grids.get(id) !== p) return void g?.close();
@@ -219,8 +223,13 @@ async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
   const w: Streamed = { name: m.world, world: null, streamer: null, batcher: null, cover: null, resident: new Map(), early: [], relief: null, kits: null, closed: false, kick: null, open: m, pieces: { kits: m.kits, seed: m.pieceSeed }, places: new Map(), grids: new Map(), walk: null, far: null, rooms: null, settled: false };
   worlds.set(m.world, w);
   let world: RangeWorld;
+  const read = (): Promise<RangeWorld> =>
+    RangeWorld.open({ url: m.url, headers: m.headers, workerUrl: m.workerUrl, workerName: `thirdlight-voxels ${m.world}` }).catch((e: unknown) => {
+      if (e instanceof UnreachableError) post({ t: 'problem', world: m.world, message: `cannot be read just now (${e.message}); it is asked for again until it comes` });
+      throw e;
+    });
   try {
-    world = await RangeWorld.open({ url: m.url, headers: m.headers, workerUrl: m.workerUrl, workerName: `thirdlight-voxels ${m.world}` });
+    world = await readAgain(read, () => (w.closed ? null : UNREACHABLE_WAIT_MS));
   } catch (e) {
     post({ t: 'problem', world: m.world, message: `could not be opened: ${e instanceof Error ? e.message : String(e)}` });
     return;

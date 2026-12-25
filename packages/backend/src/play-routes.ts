@@ -565,11 +565,9 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
     const rec = livePlay(res, projectId, playSessionId);
     if (rec === null) return;
     const owner = connectedOwner(rec);
-    if (owner === undefined) {
-      sendError(res, unavailableError(rec.playSessionId, 'the editor browser must be connected to stop this play'), 503);
-      return;
-    }
-    sessions.record(owner, 'play', rec.playSessionId, rec.revision, nowMs(), 'stop_requested');
+    // A play that waits for its page ends here at once; the page hears of it when it connects again.
+    if (owner === undefined && !rec.away) return sendError(res, unavailableError(rec.playSessionId, 'the editor browser must be connected to stop this play'), 503);
+    if (owner !== undefined) sessions.record(owner, 'play', rec.playSessionId, rec.revision, nowMs(), 'stop_requested');
     plays.stop(rec, 'request');
     sendJson(res, 200, { ok: true, playSessionId });
   };

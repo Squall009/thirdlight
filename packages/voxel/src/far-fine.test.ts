@@ -8,7 +8,8 @@
  * draw them whole, and the far field sends fine nodes' blocks from the
  * streamer's chunks and sends them again after an edit.
  */
-import { describe, expect, it } from 'vitest';
+import { UNREACHABLE_WAIT_MS, UnreachableError } from '@thirdlight/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chunkGrid, VOXEL_SIZE_M, type ChunkCoord } from './coords';
 import { DISTANCE_BRICK_BAND_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_OUTSIDE, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, sampleOfDistance } from './distance-brick-format';
 import { farBricksFromBlock, farBricksFromFaces, gatherFarCells, type ChunkCells, type FarCellBlock } from './far-bricks-faces';
@@ -485,6 +486,64 @@ describe('fine far bricks: the far field', () => {
     // The world's uniform value is what a block reads as solid.
     expect(recordValue(ROCK, VOXEL_ROLE.terrain, SHAPE_FULL, 0)).toBeGreaterThan(0);
     far.close();
+  });
+});
+
+describe('a far cache behind a line that drops', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('is asked for again until it comes: a lost request does not end the far view, a damaged file does', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const kept = keptIndex();
+    /** What the next requests come to (then all are answered). */
+    const line: Array<Error | null> = [];
+    const asked = { index: 0, read: 0 };
+    const answer = <T>(value: T): Promise<T> => {
+      const e = line.shift() ?? null;
+      return e === null ? Promise.resolve(value) : Promise.reject(e);
+    };
+    const source: FarNodeSource = {
+      grid,
+      minLevel: 2,
+      maxLevel: 3,
+      index: () => (asked.index++, answer(kept)),
+      read: (_level, nodes) => (asked.read++, answer(nodes.map((c) => ({ ...c, kind: 'air' as const })))),
+      invalidate: () => undefined,
+      memoryBytes: () => 0,
+    };
+    const pool = {
+      submit: () => Promise.resolve({ status: 'done', output: { side: 4, bricks: new Int32Array(64).fill(DISTANCE_BRICK_OUTSIDE), samples: new Uint8Array(0), looks: new Uint16Array(0), blocks: new Uint8Array(0), bounds: new Uint8Array(0) }, workerUs: 0, queueMs: 0, runMs: 0 }),
+      cancel: () => true,
+      backgroundRoom: () => 8,
+    } as unknown as WorkerPool;
+    const open = (): FarField => {
+      const far = new FarField({ source, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool, jobId: farJobId, rules: WORLD_RULES });
+      far.setEye(128, 76, 128);
+      far.update();
+      return far;
+    };
+    const drop = new UnreachableError('no line');
+
+    line.push(drop, drop, null, drop);
+    const far = open();
+    let settled = false;
+    void far.settle().then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(UNREACHABLE_WAIT_MS / 2);
+    expect(asked).toEqual({ index: 1, read: 0 });
+    expect(far.metrics().problem).toBeNull();
+    await vi.advanceTimersByTimeAsync(UNREACHABLE_WAIT_MS * 6);
+    expect(settled).toBe(true);
+    expect(asked.index).toBe(3);
+    expect(asked.read).toBeGreaterThan(1);
+    expect(far.metrics().problem).toBeNull();
+    expect(far.metrics().drawn).toBeGreaterThan(0);
+    far.close();
+
+    line.push(new Error('checksum mismatch'));
+    const bad = open();
+    await vi.advanceTimersByTimeAsync(UNREACHABLE_WAIT_MS * 2);
+    expect(bad.metrics().problem).toBe('checksum mismatch');
+    bad.close();
   });
 });
 

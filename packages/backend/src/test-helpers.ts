@@ -108,9 +108,10 @@ export interface TestWs {
   closed: Promise<{ code: number; reason: string }>;
 }
 
-export function connectWs(url: string, headers: Record<string, string> = {}): Promise<TestWs> {
+/** `autoPong` false: a client that answers nothing, not even the backend's own WebSocket pings (a line gone dead, a machine asleep). */
+export function connectWs(url: string, headers: Record<string, string> = {}, autoPong = true): Promise<TestWs> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url, { headers });
+    const ws = new WebSocket(url, { headers, autoPong });
     const queue: unknown[] = [];
     const waiters: Array<{ pred: (m: unknown) => boolean; resolve: (m: unknown) => void; timer: ReturnType<typeof setTimeout>; reject: (e: Error) => void }> = [];
     let closeResolve: ((v: { code: number; reason: string }) => void) | undefined;
@@ -235,12 +236,12 @@ export async function establish(
   };
 }
 
-/** Upgrade the WS channel for an established session. */
-export function upgrade(tb: TestBackend, sessionId: string, wsToken: string, origin?: string | null): Promise<TestWs> {
+/** Upgrade the WS channel for an established session (`autoPong`: {@link connectWs}). */
+export function upgrade(tb: TestBackend, sessionId: string, wsToken: string, origin?: string | null, autoPong = true): Promise<TestWs> {
   const q = new URLSearchParams({ sessionId, wsToken }).toString();
   const headers: Record<string, string> = {};
   if (origin !== null) headers.Origin = origin ?? AUTHORING_ORIGIN;
-  return connectWs(`${tb.authUrl.replace(/^http/, 'ws')}/api/v1/ws?${q}`, headers);
+  return connectWs(`${tb.authUrl.replace(/^http/, 'ws')}/api/v1/ws?${q}`, headers, autoPong);
 }
 
 /** A small sleep (tests run on the real clock with shortened timeouts). */

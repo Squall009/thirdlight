@@ -23,4 +23,25 @@ describe('the editor\'s play link', () => {
     expect(link.receiveStopped('', 'request')).toBe(true);
     expect(stops).toEqual(['preview_timeout', 'request']);
   });
+
+  it('says that the play is ready once it can: a line that was down then hears it when it is back, never for a play that ended', () => {
+    let open = false;
+    const sent: unknown[] = [];
+    const link = new PlayLink({ projectId: 'p', previewOrigin: '', get: async () => ({}) as never, send: (frame) => (open ? (sent.push(frame), true) : false), started: () => undefined, stopped: () => undefined, snapshotFailed: () => undefined });
+    link.begin(start('play-a'));
+    expect(link.ready('play-a')).toBe(false);
+    link.connected();
+    expect(sent).toEqual([]);
+    open = true;
+    link.connected();
+    link.connected();
+    expect(sent).toEqual([{ type: 'play.preview.ready', playSessionId: 'play-a' }]);
+    open = false;
+    link.begin(start('play-b'));
+    link.ready('play-b');
+    link.end('play-b');
+    open = true;
+    link.connected();
+    expect(sent).toHaveLength(1);
+  });
 });

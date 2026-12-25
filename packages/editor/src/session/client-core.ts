@@ -120,6 +120,8 @@ export interface ClientCallbacks {
   onSceneChanged: () => void;
   onPlayStarted: (r: PlayStartResult & { snapshot: unknown }) => void;
   onPlayStopped: (reason: string) => void;
+  /** Connected again, the backend no longer has the play this page still runs (`why`): what the game has not loaded yet stays missing. */
+  onPlayLost?: (playSessionId: string, why: string) => void;
   /**
    * The backend asks the editor to stop the play (a tool, the Stop button or the TTL); the editor acks once the
    * preview's teardown is done (a returned promise settled; the backend's stop wait bounds it).
@@ -253,6 +255,8 @@ export class SessionClientCore extends SessionProjectState {
   private selection: string[] = [];
   private historyRefreshQueued = false;
   private reconnectTimer: number | null = null;
+  /** The play this page stopped without an answer from the backend (the request was lost). */
+  private stopOwed: string | null = null;
   private readonly scenes: OpenScenes;
   private readonly play: PlayLink;
   private readonly commands: CommandSender;
@@ -384,9 +388,10 @@ export class SessionClientCore extends SessionProjectState {
     this.connection = this.connection === 'reconnecting' ? 'reconnecting' : 'connecting';
     this.emit();
     try {
-      const est = await this.api<{ ok: true; sessionId: string; connId: string; wsToken: string; revision: number; entities?: unknown[] }>(
+      const running = this.play.current?.playSessionId;
+      const est = await this.api<{ ok: true; sessionId: string; connId: string; wsToken: string; revision: number; entities?: unknown[]; playEnded?: string }>(
         '/sessions',
-        makeEstablishBody(this.cfg.projectId, this.sessionId, headlessEditor() ? 'headless' : 'editor'),
+        makeEstablishBody(this.cfg.projectId, this.sessionId, headlessEditor() ? 'headless' : 'editor', running),
       );
       this.connId = est.connId;
       await this.fullResync();
@@ -395,6 +400,8 @@ export class SessionClientCore extends SessionProjectState {
       this.connection = 'connected';
       this.error = null;
       this.emit();
+      this.play.connected();
+      if (running !== undefined && est.playEnded !== undefined) this.cb.onPlayLost?.(running, est.playEnded);
       // What the project's checks found while the full state was read had no socket to arrive over.
       void this.readProblems();
     } catch (e) {
@@ -409,9 +416,10 @@ export class SessionClientCore extends SessionProjectState {
   /** Reconnect after a lost socket: re-establish (re-attach) + resync + re-upgrade. */
   private socketClosed(ev: CloseEvent): void {
     if (this.disposed) return;
-    if (ev.code === 1000 || ev.reason === 'detached') {
+    if ((ev.code === 1000 && ev.reason !== 'heartbeat_timeout') || ev.reason === 'detached') {
       // a deliberate detach (re-attach elsewhere) — don't auto-reconnect a
-      // stale socket over a live one.
+      // stale socket over a live one. A socket the backend closed because it
+      // heard nothing (the machine slept) is a lost one.
       this.connection = 'disconnected';
       this.emit();
       return;
@@ -805,9 +813,11 @@ export class SessionClientCore extends SessionProjectState {
    * `tl_play_start` sends; the backend resolves it).
    */
   async playStart(demo = false, start?: PlayStartOptions): Promise<PlayStartResult> {
+    if (this.stopOwed !== null) await this.playStop(this.stopOwed).catch(() => undefined);
     // An edit made just before is in the play.
     await this.settled();
-    const r = await this.api<PlayStartResult>('/projects/' + this.cfg.projectId + '/play', { options: { demo, ...(start ?? {}) } });
+    // In this page by name: with none, a backend this editor is just connecting to again would open its own.
+    const r = await this.api<PlayStartResult>('/projects/' + this.cfg.projectId + '/play', { sessionId: this.sessionId, options: { demo, ...(start ?? {}) } });
     this.play.begin(r);
     return r;
   }
@@ -828,10 +838,21 @@ export class SessionClientCore extends SessionProjectState {
     }
   }
 
-  /** Stop the active play. */
+  /**
+   * Stop the active play. This page no longer runs it from here on, so a stop whose request the network loses still
+   * ends it at the backend: when the editor connects again and names no play, or before the next Play starts.
+   */
   async playStop(playSessionId: string): Promise<void> {
-    await this.api(`/projects/${this.cfg.projectId}/play/${playSessionId}/stop`, {});
     this.play.end(playSessionId);
+    this.stopOwed = playSessionId;
+    try {
+      await this.api(`/projects/${this.cfg.projectId}/play/${playSessionId}/stop`, {});
+    } catch (e) {
+      if ((e as { status?: number }).status === undefined) return;
+      this.stopOwed = null;
+      throw e;
+    }
+    this.stopOwed = null;
   }
 
   /**
@@ -839,8 +860,7 @@ export class SessionClientCore extends SessionProjectState {
    * ONCE per play session (the editor presented the
    * preview and received the preview's `tl.ready`; the backend marks the play
    * `presented`, lifting the 15 s present-timeout). Idempotent per
-   * playSessionId; a closed socket drops the frame (the play is then bounded
-   * by the accepted present-timeout — no retry, no fabrication).
+   * playSessionId; with the socket closed it is sent once it is open again.
    */
   sendPlayPreviewReady(playSessionId: string): boolean {
     return this.play.ready(playSessionId);

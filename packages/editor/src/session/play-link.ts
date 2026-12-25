@@ -51,6 +51,8 @@ export class PlayLink {
   private active: ActivePlay | null = null;
   /** The playSessionId the WS `play.preview.ready` was already sent for (sent exactly once per play session). */
   private readySentFor: string | null = null;
+  /** The play whose `ready` found the socket closed: sent once it is open again. */
+  private readyOwed: string | null = null;
   private progressSent: { id: string; at: number } | null = null;
 
   constructor(private readonly host: PlayLinkHost) {}
@@ -114,7 +116,13 @@ export class PlayLink {
     if (this.readySentFor === playSessionId) return true;
     const ok = this.host.send({ type: 'play.preview.ready', playSessionId });
     if (ok) this.readySentFor = playSessionId;
+    this.readyOwed = ok ? null : playSessionId;
     return ok;
+  }
+
+  /** The socket is open (again): the backend hears what it missed of the play that runs. */
+  connected(): void {
+    if (this.readyOwed !== null && this.readyOwed === this.active?.playSessionId) this.ready(this.readyOwed);
   }
 
   /** Tell the backend about load progress at most once a second; nothing after `ready`. */

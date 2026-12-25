@@ -25,19 +25,19 @@
  *   live job runs on.
  * - **Cancellation.** A queued job is dropped unsent; a sent one is answered
  *   `cancelled` at once and its reply ignored.
- * - **Workers that never start.** A worker that fails before it has answered
- *   anything (its script did not load, or threw as it started) is replaced
- *   like a crashed one, but only {@link WORKER_START_TRIES} times a worker in
- *   a row: then the pool stops (as if closed: its jobs answered `cancelled`,
- *   new ones `worker_lost`), names why in `failure` and tells its `onFailure`
- *   listeners, instead of starting the same script again without end (a page
- *   that could not fetch the worker's file asked for it thousands of times a
- *   second and drew nothing, silently).
+ * - **Workers that do not start.** A worker that fails before it has answered
+ *   anything (its script did not load, or threw as it started) is started
+ *   again after a wait, longer each time in a row (`againInMs`): a line that
+ *   dropped comes back, and a script that is not there is not asked for
+ *   without end. Its place takes no job meanwhile: they wait in the queue.
+ *   After {@link WORKER_START_TRIES} failures a worker in a row the pool names
+ *   why in `failure` and tells its `onFailure` listeners (once, until a worker
+ *   has answered); it goes on trying.
  *
  * Buffers in a job's transfer list move to the worker when it is sent (not
  * when it is queued), and the reply's buffers move back.
  */
-import { threadProfiler, wallClock, type SpanId } from '@thirdlight/shared';
+import { againInMs, threadProfiler, wallClock, type SpanId } from '@thirdlight/shared';
 
 import { JobQueue } from './job-queue';
 import { STREAM_JOB_VERSION, type JobErrorCode, type JobLane, type JobReply, type JobRequest } from './stream-job';
@@ -95,11 +95,11 @@ export interface WorkerPoolOptions {
   readonly perWorker?: number;
   /** Workers background jobs may hold while other jobs wait (default {@link BACKGROUND_WORKER_SHARE} of the size, at least 1, following a resize). */
   readonly backgroundWorkers?: number;
-  /** What the workers run (a script's address), named when they never start. */
+  /** What the workers run (a script's address), named when they do not start. */
   readonly script?: string;
 }
 
-/** Failed starts in a row, per worker of the pool, after which the pool stops (see the module's comment). */
+/** Failed starts in a row, per worker of the pool, after which the pool says so (see the module's comment). */
 export const WORKER_START_TRIES = 3;
 
 export interface PoolJob {
@@ -290,8 +290,12 @@ interface Slot {
   /** Jobs sent and not yet replied to (including settled ones still running). */
   readonly sent: Set<number>;
   generation: number;
-  /** It has answered something (a worker that fails before is one that never started). */
+  /** It has answered something (a worker that fails before is one that did not start). */
   answered: boolean;
+  /** How many before it, in a row, did not start. */
+  readonly failed: number;
+  /** Its worker did not start: the wait until the next one is (it takes no job meanwhile). */
+  again: ReturnType<typeof setTimeout> | null;
 }
 
 export class WorkerPool {
@@ -313,7 +317,7 @@ export class WorkerPool {
   private lastJobId = 0;
   /** Workers that failed before answering anything since a worker last answered. */
   private failedStarts = 0;
-  /** Why the pool stopped: its workers never started (null: running). */
+  /** Why nothing is answered: its workers did not start, time after time (null: they run, or were not tried often enough to say). */
   failure: string | null = null;
   private readonly failureListeners: ((reason: string) => void)[] = [];
   readonly stats: PoolStats = {
@@ -357,10 +361,21 @@ export class WorkerPool {
 
   /** Ends the slots past the size from the last while they run nothing (a busy one ends when it answers). */
   private endRetired(): void {
-    while (this.slots.length > this.active && this.slots[this.slots.length - 1]!.sent.size === 0) this.slots.pop()!.worker.terminate();
+    while (this.slots.length > this.active && this.slots[this.slots.length - 1]!.sent.size === 0) this.end(this.slots.pop()!);
   }
 
-  /** Calls `listener` once the pool is closed (by its owner, or as it stops because its workers never start). */
+  /** Ends a slot's worker, and the wait for its next. */
+  private end(slot: Slot): void {
+    if (slot.again !== null) clearTimeout(slot.again);
+    slot.again = null;
+    try {
+      slot.worker.terminate();
+    } catch {
+      // A worker that is already gone cannot be terminated again.
+    }
+  }
+
+  /** Calls `listener` once the pool is closed. */
   onClose(listener: () => void): void {
     if (this.closed) listener();
     else this.closeListeners.push(listener);
@@ -376,36 +391,48 @@ export class WorkerPool {
     return this.opts.backgroundWorkers ?? Math.max(1, Math.round(this.active * BACKGROUND_WORKER_SHARE));
   }
 
-  private start(index: number, generation: number): Slot {
+  private start(index: number, generation: number, failed = 0): Slot {
     const worker = this.opts.create(index);
-    const slot: Slot = { worker, sent: new Set(), generation, answered: false };
+    const slot: Slot = { worker, sent: new Set(), generation, answered: false, failed, again: null };
     worker.listen(
       (data) => {
         if (this.slots[index] !== slot) return;
         slot.answered = true;
         this.failedStarts = 0;
+        this.failure = null;
         this.reply(index, data);
       },
       () => {
-        if (this.slots[index] !== slot) return;
-        if (!slot.answered && ++this.failedStarts >= WORKER_START_TRIES * this.slots.length) this.fail();
-        else this.replace(index);
+        if (this.closed || this.slots[index] !== slot || slot.again !== null) return;
+        if (slot.answered || index >= this.active) this.replace(index);
+        else this.startAgainLater(index);
       },
     );
     return slot;
   }
 
-  /** Calls `listener` with the reason once the pool stops because its workers never start (at once if it has). */
-  onFailure(listener: (reason: string) => void): void {
-    if (this.failure !== null) listener(this.failure);
-    else this.failureListeners.push(listener);
+  /** Slot `index`'s worker failed before it answered anything: another is started after a wait. */
+  private startAgainLater(index: number): void {
+    const slot = this.slots[index]!;
+    this.end(slot);
+    slot.again = setTimeout(() => {
+      this.slots[index] = this.start(index, slot.generation + 1, slot.failed + 1);
+      this.pump();
+    }, againInMs(slot.failed + 1));
+    if (++this.failedStarts >= WORKER_START_TRIES * this.slots.length && this.failure === null) this.tellFailure();
+    this.lose(slot);
+    this.pump();
   }
 
-  /** Its workers never start: stop, answer every job `worker_lost`, say why. */
-  private fail(): void {
-    this.failure = `its ${this.slots.length} worker(s) never started (${this.failedStarts} failed before answering anything): ${this.opts.script} did not load or failed as it started (is it served, as JavaScript, to the thread that starts it?)`;
-    this.close();
-    for (const l of this.failureListeners.splice(0)) l(this.failure);
+  /** Calls `listener` with the reason each time the pool's workers turn out not to start (at once if they do not now). */
+  onFailure(listener: (reason: string) => void): void {
+    this.failureListeners.push(listener);
+    if (this.failure !== null) listener(this.failure);
+  }
+
+  private tellFailure(): void {
+    this.failure = `its ${this.slots.length} worker(s) never started (${this.failedStarts} failed before answering anything): ${this.opts.script} did not load or failed as it started (is it served, as JavaScript, to the thread that starts it?); it is tried again until it starts`;
+    for (const l of [...this.failureListeners]) l(this.failure);
   }
 
   /** Whether the pool runs jobs (its owner has not closed it). */
@@ -528,6 +555,7 @@ export class WorkerPool {
     while (this.queue.size > 0 || this.back.size > 0) {
       let best = -1;
       for (let i = 0; i < Math.min(this.active, this.slots.length); i++) {
+        if (this.slots[i]!.again !== null) continue;
         const n = this.slots[i]!.sent.size;
         if (n < this.opts.perWorker && (best < 0 || n < this.slots[best]!.sent.size)) best = i;
       }
@@ -612,21 +640,22 @@ export class WorkerPool {
     this.stats.longest.set(key, { kind: job.kind, lane: job.lane, level, workerUs: Math.max(was?.workerUs ?? 0, workerUs), jobs: (was?.jobs ?? 0) + 1 });
   }
 
-  /** Replaces a worker that crashed or hung; its unanswered jobs are answered `worker_lost`. */
-  private replace(index: number): void {
-    const slot = this.slots[index]!;
+  /** Answers a lost worker's unanswered jobs `worker_lost`. */
+  private lose(slot: Slot): void {
     this.stats.replaced++;
-    try {
-      slot.worker.terminate();
-    } catch {
-      // A worker that is already gone cannot be terminated again; it is replaced either way.
-    }
     for (const id of [...slot.sent]) {
       const p = this.live.get(id);
       if (p === undefined) continue;
       this.finish(slot, p);
       this.settle(p, { status: 'worker_lost' });
     }
+  }
+
+  /** Replaces a worker that crashed or hung; its unanswered jobs are answered `worker_lost`. */
+  private replace(index: number): void {
+    const slot = this.slots[index]!;
+    this.end(slot);
+    this.lose(slot);
     if (this.closed) return;
     if (index >= this.active) {
       // Past the size: not started again; it ends with the others past it.
@@ -638,7 +667,7 @@ export class WorkerPool {
     this.pump();
   }
 
-  /** Answers every job `cancelled` and ends the workers (once: a pool that stopped by itself is closed again by its owner). */
+  /** Answers every job `cancelled` and ends the workers. */
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -650,7 +679,7 @@ export class WorkerPool {
       this.settle(p, { status: 'cancelled' });
     }
     this.live.clear();
-    for (const s of this.slots) s.worker.terminate();
+    for (const s of this.slots) this.end(s);
     lastPoolClose = performance.now();
     for (const l of this.closeListeners.splice(0)) l();
   }

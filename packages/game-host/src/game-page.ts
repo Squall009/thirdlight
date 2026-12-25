@@ -141,6 +141,7 @@ import { socketTransport } from './net-socket';
 /** The runtime-content manifest as a game page reads it (the catalog's blocks already folded in by `openRuntimeContent`). */
 // An exported game's start checks WebGPU before it loads anything (the bundle reaches three-adapter only through here).
 export { exportWebGpuCheck } from '@thirdlight/three-adapter';
+export { showStartFailed } from './run-notice';
 
 export interface GamePageManifest {
   manifestVersion: number;
@@ -232,6 +233,11 @@ export interface GamePageOptions {
   /** The simulation worker's script and the 3D physics backend's script. */
   readonly workerUrl: string;
   readonly physics3dUrl: string;
+  /**
+   * Reads the simulation worker's script, asked again while the network gives no answer. A worker that does not start
+   * does not say why: it is started once more when its script could be read.
+   */
+  readonly readWorker: () => Promise<unknown>;
   /** The block mesh worker's script (absent: block chunks mesh on the page). */
   readonly meshWorkerUrl?: string;
   /** The absolute address of the folder the build's content files are in: that worker reads them from it (absent: the page reads them). */
@@ -1160,6 +1166,19 @@ export function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, 
 }
 
 
+/**
+ * The simulation's worker once it runs (null: the browser starts none). One that did not start does not say why, and a
+ * file of its start may have been lost to the network: it is started once more when its script could be read.
+ */
+function startedWorker(start: () => Promise<RemoteSimulation> | null, read: () => Promise<unknown>, timings: StartTimings | undefined, ready: () => void): Promise<RemoteSimulation> | null {
+  const first = start();
+  if (first === null) return null;
+  timings?.begin('worker');
+  const started = first.catch(async (e: unknown) => (await read(), start() ?? Promise.reject(e)));
+  started.then(() => (timings?.end('worker'), ready()), () => timings?.end('worker', 'failed'));
+  return started;
+}
+
 /** The page's pacing flag: `?frameRateCap=` pins the pacing whatever the game sets (measurements run uncapped). */
 function pacePageFlags(runtime: { pinFrameRateCap?(fps: unknown): boolean } | null | undefined, search: string): void {
   const pinnedCap = frameRateCapFromUrl(search);
@@ -1289,43 +1308,37 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     // The voxel worlds run with the simulation; the page draws the chunks each swap sends.
     const voxels = o.voxels !== undefined ? pageVoxelWorlds(o.voxels, () => adapterRef.current, pageVoxelKitsOf(manifest, assetReader, content.catalog, loader, pageTextureLoader(assetReader, content.catalog, textureStreamer)), qualityLevels, voxelMaterialsOf(manifest), voxelCoverOf(manifest, content.facts), voxelStampedModelsOf(content.facts), voxelTexturesOf(manifest, assetReader, content.catalog), textureStreamer, pinnedQuality ?? manifest.environment?.quality, o.onProblem) : null;
     if (voxels !== null) releases.push(() => (voxels.presented(), voxels.draws.dispose(), voxels.kitMeshes.dispose()));
-    if (threadMode === 'worker') {
+    const startWorker = (): Promise<RemoteSimulation> | null => {
       const worker = voxels === null ? createBrowserSimWorker(o.workerUrl) : voxels.worker(createBrowserSimWorker(o.workerUrl));
-      if (worker === null) {
+      return worker === null ? null : startRemoteSimulation({
+        worker,
+        init: {
+          snapshot,
+          settings,
+          physics: physicsConfig,
+          modules: moduleIds,
+          behaviors: { rows: behaviorRows, enginePins, urls: Object.fromEntries(behaviorRows.map((r) => [r.path, o.scriptUrl(r.path)])) },
+          shared: resolveTransport(globalThis as never) === 'shared',
+          // Injected script variables (ctx.save from step 0), the game mode the run starts in, the player's browser and system families (an export's own; Play passes none: `other`).
+          ...(startVariables !== undefined ? { variables: startVariables } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}),
+          ...(o.start?.options?.mode !== undefined && modeRows !== undefined ? { startMode: o.start.options.mode } : {}),
+          // The stored project settings document (the runtime starts with it).
+          ...(snapshot.saveSchema !== undefined ? { projectSettings: readProjectSettings(snapshot.saveSchema, browserSaveStorage() ?? undefined, o.saveNamespace) } : {}), ...(o.net !== undefined ? { net: o.net } : {}),
+          ...(o.voxels !== undefined ? { voxels: { root: o.voxels.root, ...(o.voxels.worlds !== undefined ? { worlds: o.voxels.worlds } : {}), kits: voxelKitsOf(manifest), pieceSeed: voxelPieceSeedOf(manifest.settings), qualityLevels, materials: voxelMaterialsOf(manifest), cover: voxelCoverOf(manifest, content.facts), stampedModels: voxelStampedModelsOf(content.facts), winds: { project: manifest.environment?.wind ?? null, scenes: Object.fromEntries([...sceneLooks.keys()].map((id) => [id, sceneWindOf(sceneLooks, manifest, id)])) }, ...(fineBricksFromUrl(pageSearch()) ? { fineBricks: true } : {}), ...(voxelDetailHeldFromUrl(pageSearch()) ? { detailHeld: true } : {}), ...((c) => (c !== null ? { propCellsLevel: c } : {}))(propCellsFromUrl(pageSearch())), ...(voxels !== null && voxels.draws.walkFeed > 0 ? { walkFeed: voxels.draws.walkFeed } : {}), ...((g) => (g.size > 0 ? { grids: [...g].map(([world, places]) => ({ world, places })) } : {}))(gridPlacementsFromUrl(pageSearch())), ...((r) => (r !== undefined ? { gridStamp: r } : {}))(gridStampFromUrl(pageSearch())) } } : {}),
+        },
+        input: { sample: (stepIndex) => browserInput.sample(stepIndex), reset: (reason) => browserInput.reset?.(reason) },
+        ...(catalog !== null ? { loadScene: catalog.loadScene, sceneWind: (id: string) => sceneWindOf(sceneLooks, manifest, id) } : {}),
+        driver: 'raf',
+        // A slowed simulation for debugging and tests (editor Play only).
+        ...(o.simDelayMs !== undefined && o.simDelayMs > 0 ? { workerDelayMs: o.simDelayMs } : {}),
+      });
+    };
+    if (threadMode === 'worker') {
+      // The worker composes the simulation while the page reads the assets (below).
+      remoteStart = startedWorker(startWorker, o.readWorker, timings, () => onProgress('behaviors', 0, 0));
+      if (remoteStart === null) {
         threadMode = 'single';
         threadReason = 'the browser refused to start the worker: single thread';
-      } else {
-        // The worker composes the simulation while the page reads the assets (below).
-        timings?.begin('worker');
-        remoteStart = startRemoteSimulation({
-          worker,
-          init: {
-            snapshot,
-            settings,
-            physics: physicsConfig,
-            modules: moduleIds,
-            behaviors: { rows: behaviorRows, enginePins, urls: Object.fromEntries(behaviorRows.map((r) => [r.path, o.scriptUrl(r.path)])) },
-            shared: resolveTransport(globalThis as never) === 'shared',
-            // Injected script variables (ctx.save from step 0), the game mode the run starts in, the player's browser and system families (an export's own; Play passes none: `other`).
-            ...(startVariables !== undefined ? { variables: startVariables } : {}), ...(o.system !== undefined ? { system: o.system } : {}), ...(o.canQuit === true ? { canQuit: true } : {}),
-            ...(o.start?.options?.mode !== undefined && modeRows !== undefined ? { startMode: o.start.options.mode } : {}),
-            // The stored project settings document (the runtime starts with it).
-            ...(snapshot.saveSchema !== undefined ? { projectSettings: readProjectSettings(snapshot.saveSchema, browserSaveStorage() ?? undefined, o.saveNamespace) } : {}), ...(o.net !== undefined ? { net: o.net } : {}),
-            ...(o.voxels !== undefined ? { voxels: { root: o.voxels.root, ...(o.voxels.worlds !== undefined ? { worlds: o.voxels.worlds } : {}), kits: voxelKitsOf(manifest), pieceSeed: voxelPieceSeedOf(manifest.settings), qualityLevels, materials: voxelMaterialsOf(manifest), cover: voxelCoverOf(manifest, content.facts), stampedModels: voxelStampedModelsOf(content.facts), winds: { project: manifest.environment?.wind ?? null, scenes: Object.fromEntries([...sceneLooks.keys()].map((id) => [id, sceneWindOf(sceneLooks, manifest, id)])) }, ...(fineBricksFromUrl(pageSearch()) ? { fineBricks: true } : {}), ...(voxelDetailHeldFromUrl(pageSearch()) ? { detailHeld: true } : {}), ...((c) => (c !== null ? { propCellsLevel: c } : {}))(propCellsFromUrl(pageSearch())), ...(voxels !== null && voxels.draws.walkFeed > 0 ? { walkFeed: voxels.draws.walkFeed } : {}), ...((g) => (g.size > 0 ? { grids: [...g].map(([world, places]) => ({ world, places })) } : {}))(gridPlacementsFromUrl(pageSearch())), ...((r) => (r !== undefined ? { gridStamp: r } : {}))(gridStampFromUrl(pageSearch())) } } : {}),
-          },
-          input: { sample: (stepIndex) => browserInput.sample(stepIndex), reset: (reason) => browserInput.reset?.(reason) },
-          ...(catalog !== null ? { loadScene: catalog.loadScene, sceneWind: (id: string) => sceneWindOf(sceneLooks, manifest, id) } : {}),
-          driver: 'raf',
-          // A slowed simulation for debugging and tests (editor Play only).
-          ...(o.simDelayMs !== undefined && o.simDelayMs > 0 ? { workerDelayMs: o.simDelayMs } : {}),
-        });
-        remoteStart.then(
-          () => {
-            timings?.end('worker');
-            onProgress('behaviors', 0, 0);
-          },
-          () => timings?.end('worker', 'failed'),
-        );
       }
     }
 

@@ -182,15 +182,16 @@ describe('streaming at racing speed', () => {
     const yAt = (x: number) => (surfaceY(oracle, Math.round(x), 0, 600, -200) ?? 0) + 4;
     // Opened with no body: nothing waits on the collision path. The loads queue until the pool is full.
     s.setFocus(-HALF + 96, yAt(-HALF + 96), 0);
-    for (let i = 0, still = 0, was = -1; i < 2000 && still < 50; i++) {
+    // The region files are read on the way: a pause is not yet a full queue. Then some updates more: it takes none past that.
+    const full = pool.capacity + pool.size;
+    for (let i = 0, after = 0; i < 5000 && after < 50; i++) {
       s.update();
-      still = loads === was ? still + 1 : 0;
-      was = loads;
+      if (loads >= full) after++;
       await sleep(4);
     }
     const reserve = Math.floor(pool.capacity * STREAM_DERIVE_RESERVE_SHARE);
     const filled = peakFree;
-    expect(filled, 'loads queued with no ground waiting').toBe(pool.capacity + pool.size);
+    expect(filled, 'loads queued with no ground waiting').toBe(full);
     holdLoads = false;
     for (const go of heldReplies.splice(0)) go();
     await s.settle();

@@ -23,7 +23,7 @@
  *
  * Browser-only (WebGL/WebGPU, DOM, Web Audio, Web Crypto).
  */
-import { sha256HexAsync, SYSTEM_UNKNOWN } from '@thirdlight/shared';
+import { reach, readAgain, sha256HexAsync, SYSTEM_UNKNOWN } from '@thirdlight/shared';
 import { PREVIEW_MODULE_SPECS } from './module-specs';
 import { recordingText, type NetLinkConditions, type NetLinkStats, type NetObjectsSummary, type RuntimeSnapshot, type StandingPlace } from '@thirdlight/runtime';
 import {
@@ -136,10 +136,7 @@ export interface M3PreviewHandle extends GamePageHandle {
 const sha256Hex = sha256HexAsync;
 
 function readArtifactUrl(url: string, path: string): Promise<ArrayBuffer> {
-  return fetch(url, { credentials: 'omit' }).then((res) => {
-    if (!res.ok) return Promise.reject(new Error(`artifact read failed for ${path} (HTTP ${String(res.status)})`));
-    return res.arrayBuffer();
-  });
+  return readAgain(async () => (await reach(path, () => fetch(url, { credentials: 'omit' }))).bytes);
 }
 
 /**
@@ -222,6 +219,7 @@ export async function startM3Preview(cfg: M3PreviewConfig): Promise<M3PreviewHan
     throw new PreviewM3Error('play_content_not_ready', 'manifest', 'the snapshot tags do not match the manifest tags');
   }
   const startOptions = startBlock !== undefined ? hostStartOf(startBlock) : undefined;
+  const workerUrl = new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_SIM_WORKER_FILE}${cfg.net != null ? `?content=${encodeURIComponent(cfg.net.contentId)}` : ''}`, location.href).href;
   const handle = await startGamePage({
     content,
     snapshot: authored,
@@ -230,7 +228,8 @@ export async function startM3Preview(cfg: M3PreviewConfig): Promise<M3PreviewHan
     scriptUrl: (path) => new URL(urlOf(path), location.href).href,
     // A streamed audio file plays from its locator URL (same origin: Web Audio hears it).
     assetUrl: (path) => new URL(urlOf(path), location.href).href,
-    workerUrl: new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_SIM_WORKER_FILE}${cfg.net != null ? `?content=${encodeURIComponent(cfg.net.contentId)}` : ''}`, location.href).href,
+    workerUrl,
+    readWorker: () => readArtifactUrl(workerUrl, PREVIEW_SIM_WORKER_FILE),
     // Play's rules for a typed address (ws:// to this machine too, as its policy allows).
     ...(cfg.net != null ? { net: { addresses: cfg.net.addresses, player: cfg.net.player, inPlay: true, ...(startBlock?.link !== undefined ? { link: startBlock.link } : {}) } } : {}),
     meshWorkerUrl: new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_MESH_WORKER_FILE}`, location.href).href,

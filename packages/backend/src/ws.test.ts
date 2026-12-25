@@ -129,7 +129,7 @@ describe('WS upgrade + session channel', () => {
 
   it('a connection silent for the silent-drop window is closed (1000 `heartbeat_timeout`)', async () => {
     const e = await establish(tb, sid);
-    const ws = await upgrade(tb, sid, e.wsToken);
+    const ws = await upgrade(tb, sid, e.wsToken, undefined, false);
     await ws.waitFor((m) => (m as { type?: string }).type === 'attached');
     const close = await ws.closed;
     expect(close.code).toBe(1000);

@@ -50,6 +50,7 @@ export { PathSearch, type SearchGraph, type SearchRequest, type SearchStatus } f
 export { hashText64, textDigest } from './text-hash';
 export { compareNames, hasEveryWord, NAME_RANKS, nameRank, searchText, type SearchText } from './text-match';
 export { FocusQueue } from './focus-queue';
+export { againInMs, noAnswer, reach, READ_AGAIN_WAITS_MS, readAgain, UNREACHABLE_WAIT_MS, UnreachableError } from './read-again';
 export { bucketMemoryGiB, bucketSystemMemoryGiB, MACHINE_MEMORY_MAX_GIB, MACHINE_MEMORY_URL_PARAMS, machineMemoryFromQuery, machineMemoryQuery, SYSTEM_MEMORY_MARGIN, type MachineMemoryFigures } from './machine-memory';
 export { CPU_PROFILE_FILE_PATTERN, PROFILE_CAPTURE_FILE_PATTERN, PROFILE_CAPTURE_MIN_SECONDS, PROFILE_CAPTURE_QUERY, profileCaptureFileNameAt, profileCaptureSeconds, SHELL_PAGE_FLAGS, shellPageFlag, TRACE_FILE_PATTERN } from './profile-capture-file';
 export { classifySystem, isSystemFamilies, SYSTEM_BROWSERS, SYSTEM_OSES, SYSTEM_UNKNOWN, type SystemBrowser, type SystemFamilies, type SystemOs } from './system-families';

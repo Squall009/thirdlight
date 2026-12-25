@@ -107,6 +107,7 @@ export function useEditorMount(deps: EditorMountDeps): void {
         setPlayInfo(null);
         bridgeRef.current = null;
       },
+      onPlayLost: (_id, why) => setNotice(`The backend no longer has this Play (${why}). It runs on here, but what the game has not loaded yet will be missing: stop it and press Play again.`),
       onRelayRequest: (req) => forwardRelayRef.current(req),
       onLightingBakeRequest: (relayId, sceneId) => deps.lightingBakeRef.current(relayId, sceneId),
       onVoxelsChanged: (change) => {

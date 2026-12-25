@@ -74,9 +74,10 @@ export function shippedVoxelPorts(o: ShippedVoxelPortsOptions): VoxelWorldPorts 
   };
 }
 
-/** How often, and how far apart (ms), a sea job finding the world's pool full is sent again (about 10 s in all). */
+/** How often, and how far apart (ms), a sea job finding the world's pool full, or losing its worker, is sent again (about 10 s in all). */
 const SEA_JOB_TRIES = 200;
 const SEA_JOB_RETRY_MS = 50;
+const SEA_JOB_AGAIN: ReadonlySet<string> = new Set(['queue_full', 'duplicate_id', 'worker_lost', 'timeout']);
 
 /** The world's sea as its scene sets it and its shipped mask (null: no sea, or no mask shipped). */
 async function shippedSea(w: ShippedVoxelWorld, options: VoxelWorldOpenOptions | undefined, read: (digest: string) => Promise<ArrayBuffer>): Promise<{ readonly spec: SeaSpec; readonly mask: SeaMask } | null> {
@@ -97,9 +98,9 @@ function seaComposed(w: ShippedVoxelWorld, regions: ChunkSource, pool: WorkerPoo
     floor: regionFilesColumns(grid, w.layout, w.footprint, w.files.map((f) => f.name))?.minY ?? null,
     compose: async (input: SeaColumnInput): Promise<RegionChunkRead[]> => {
       let o = await pool.submit<{ reads: RegionChunkRead[] }>({ id: pool.nextJobId(), kind: SEA_COMPOSE_JOB, lane: 'near', distance: 0, input, transfer: [] });
-      // A full queue is the streamer's own back-pressure (and a refused id a slip): the column waits its turn, with a
-      // fresh id, rather than reading damaged.
-      for (let tries = 0; (o.status === 'queue_full' || o.status === 'duplicate_id') && tries < SEA_JOB_TRIES; tries++) {
+      // A full queue is the streamer's own back-pressure, a lost worker (or an answer that never came) says nothing of
+      // the column, a refused id is a slip: it waits its turn, with a fresh id, rather than reading damaged.
+      for (let tries = 0; SEA_JOB_AGAIN.has(o.status) && pool.open && tries < SEA_JOB_TRIES; tries++) {
         await new Promise((ok) => setTimeout(ok, SEA_JOB_RETRY_MS));
         o = await pool.submit<{ reads: RegionChunkRead[] }>({ id: pool.nextJobId(), kind: SEA_COMPOSE_JOB, lane: 'near', distance: 0, input, transfer: [] });
       }
