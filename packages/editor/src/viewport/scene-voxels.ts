@@ -129,6 +129,9 @@ function structureCells(c: Record<string, unknown>): { min: number[]; max: numbe
   }
 }
 
+/** Whether the level the view draws at stays (false: the renderer is still coming up, and its graphics card picks one). */
+const levelSettled = (adapter: SceneAdapter): boolean => adapter.qualityLevelSettled?.() !== false;
+
 /** What of a kit read the pieces depend on (the material records read with it reach the draws through `setMaterials`). */
 const kitsKeyOf = (k: ProjectVoxelKits): string => JSON.stringify([k.kits, k.seed]);
 
@@ -192,9 +195,10 @@ export class SceneVoxels {
    * the swap group, −1 until the worker names it); drawn once none waits.
    */
   private pending: { set: VoxelKitSet | null; groups: Map<string, number> } | null = null;
-  /** Each open world's object (its relief follows the view's quality level), and the level its relief was planned at. */
+  /** Each open world's object (its relief follows the view's quality level). */
   private readonly components = new Map<string, VoxelWorldComponent>();
-  private reliefLevel: string | null = null;
+  /** The quality level the open worlds' relief was planned at (null: none yet), and whether worlds wait to be opened until the level is settled. */
+  private readonly level: { relief: string | null; awaited: boolean } = { relief: null, awaited: false };
   /** The open scenes' objects as last synced (null: none yet): a level change syncs them again. */
   private synced: readonly ProjectedEntity[] | null = null;
   /** The material records the tables are built from (kept for draws made again with a new renderer). */
@@ -555,6 +559,13 @@ export class SceneVoxels {
       this.components.delete(name);
       this.drawPending(name);
     }
+    // A world opened while the level can still change would be closed and streamed from the start again a moment
+    // later: the first frame that finds the level settled opens it (`focus`).
+    this.level.awaited = !levelSettled(this.host.adapter()) && [...wanted.keys()].some((name) => !this.open.has(name));
+    if (this.level.awaited) {
+      this.host.requestRender();
+      return;
+    }
     for (const [name, key] of wanted) {
       if (this.open.has(name)) continue;
       const s = settings.get(name)!;
@@ -567,7 +578,7 @@ export class SceneVoxels {
         if (this.open.get(name) !== key) return;
         this.posted.add(name);
         const relief = this.reliefOf(c);
-        this.reliefLevel = this.host.adapter().qualityLevelSettings?.()?.id ?? null;
+        this.level.relief = this.host.adapter().qualityLevelSettings?.()?.id ?? null;
         this.post({ t: 'open', world: name, url: source.url(name), headers: source.headers, workerUrl: new URL(DERIVE_SCRIPT, document.baseURI).href, ring: s.ring, levels: { ...s.levels, relief: relief.radius * VOXEL_SIZE_M }, collision: s.collision, sectionEdge: s.sectionEdge, reliefSteps: relief.n, kits: kits.kits, pieceSeed: kits.seed });
         if (this.sent.focus !== null) this.post({ t: 'focus', x: this.sent.focus[0], y: this.sent.focus[1], z: this.sent.focus[2] });
         this.plants?.opened(name);
@@ -741,6 +752,10 @@ export class SceneVoxels {
 
   /** Where the view looks (the orbit's target, metres): the worlds stream around it. */
   focus(at: THREE.Vector3): void {
+    if (this.level.awaited) {
+      if (!levelSettled(this.host.adapter())) this.host.requestRender();
+      else if (this.synced !== null) this.sync(this.synced);
+    }
     if (this.open.size === 0) return;
     this.followStructures();
     // A prop whose model was still loading has no box yet: read again now and then until it has.
@@ -750,8 +765,8 @@ export class SceneVoxels {
     }
     // The view's quality level changed: a world whose rings the level changes opens again with them; every other's relief ring follows it.
     const level = this.host.adapter().qualityLevelSettings?.()?.id ?? null;
-    if (level !== this.reliefLevel) {
-      this.reliefLevel = level;
+    if (level !== this.level.relief) {
+      this.level.relief = level;
       if (this.synced !== null) this.sync(this.synced);
       for (const name of this.posted) {
         const c = this.components.get(name);

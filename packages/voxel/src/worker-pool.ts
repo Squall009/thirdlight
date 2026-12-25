@@ -360,6 +360,11 @@ export class WorkerPool {
     while (this.slots.length > this.active && this.slots[this.slots.length - 1]!.sent.size === 0) this.slots.pop()!.worker.terminate();
   }
 
+  /** Whether the pool is closed: every job it had is answered, and it runs none any more. */
+  get ended(): boolean {
+    return this.closed;
+  }
+
   /** Calls `listener` once the pool is closed (by its owner, or as it stops because its workers never start). */
   onClose(listener: () => void): void {
     if (this.closed) listener();

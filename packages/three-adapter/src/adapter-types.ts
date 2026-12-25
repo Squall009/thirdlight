@@ -570,6 +570,8 @@ export interface SceneAdapter {
   qualityLevel?(): QualityLevel;
   /** The settings of the quality level drawn (what {@link qualityLevel} names, as the project or the engine lists it). */
   qualityLevelSettings?(): QualityLevelConfig;
+  /** Whether that level stays as it is once the renderer is up: false while nobody named one and the device that picks it is not known yet. */
+  qualityLevelSettled?(): boolean;
   /** The page's machine figure the cache-like GPU budgets scale by, and its stop (page-memory-machine.ts). */
   pageMemory?(): import('./page-memory-machine').PageMemory;
   /** The far field's GPU bytes at the level drawn on the page's machine (its `farGpu` memory row): what the simulation's far field is told. */

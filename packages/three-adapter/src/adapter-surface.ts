@@ -135,6 +135,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     setQuality: (level: QualityLevel | null): boolean => p.qualityControl.choose(level),
     qualityLevel: (): QualityLevel => p.qualityControl.level().id,
     qualityLevelSettings: () => p.qualityControl.level(),
+    qualityLevelSettled: () => p.qualityControl.settled() || p.renderer.failed(),
     pageMemory: () => p.qualityControl.memory,
     farGpuBudgetBytes: () => memoryBudgetBytes(p.qualityControl.level(), 'farGpu', p.qualityControl.memory.machine()),
     materialLibrary: () => p.materials.library,
