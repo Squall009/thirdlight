@@ -180,7 +180,8 @@ test('5. the export runs on its own, served statically with the backend stopped'
   const gameRoot = join(be.exportRoot, String(res.json.outputDir));
   const fs = nodeServeFs();
   const allowEval = existsSync(join(gameRoot, BASIS_TRANSCODER_PATH));
-  const site = await serveDir(gameRoot, { handler: (req) => serveRequest(req, { root: gameRoot, fs, allowEval }) });
+  // The page is still open when it is closed: a connection Chromium opened ahead and never used would hold it a minute.
+  const site = await serveDir(gameRoot, { handler: (req) => serveRequest(req, { root: gameRoot, fs, allowEval }), dropConnections: true });
   const errors = watch(page);
   const outside: string[] = [];
   const read: string[] = [];

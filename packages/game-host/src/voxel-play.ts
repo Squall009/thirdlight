@@ -95,6 +95,8 @@ export interface VoxelPresentation {
   setWalkFeed(feed: number): void;
   /** Where the page's see-through subjects stand (world cells; `n` its number for them): every world answers their rooms (ChunkDrawBatcher.setFocus). */
   setFocus(n: number, cells: readonly number[]): void;
+  /** The page lost its graphics device and every draw with it: every open world's draws are sent again (ChunkDrawBatcher.again). */
+  again(): void;
 }
 
 /**
@@ -268,6 +270,9 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
     setFocus: (n, cells) => {
       focus = { n, cells: [...cells] };
       for (const b of batchers.values()) b.setFocus(n, cells);
+    },
+    again: () => {
+      for (const b of batchers.values()) b.again();
     },
   };
 }

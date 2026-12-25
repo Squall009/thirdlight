@@ -1135,6 +1135,14 @@ export class OpenRegionStitch {
     return out;
   }
 
+  /** Every chunk column's sky heights are due again, taken before or not: their reader let go of all it had. */
+  skyAgain(): void {
+    for (const [ck, col] of this.columns) {
+      const any = col.pieces.values().next().value;
+      if (any !== undefined) this.skyChanged.set(ck, [any.cx, any.cz]);
+    }
+  }
+
   /** Every region and portal (summaries), for reports and overlays. */
   *all(): IterableIterator<OpenRegionInfo> {
     for (const g of this.groups.values()) yield this.summary(g);

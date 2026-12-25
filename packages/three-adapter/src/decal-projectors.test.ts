@@ -110,6 +110,23 @@ describe('the decal host changing in place', () => {
     h.dispose();
   });
 
+  it('another renderer (the graphics device was lost) draws the view\'s pages again, once', async () => {
+    const { h } = await host();
+    const drawnOn = (): { r: typeof renderer; draws: () => number } => {
+      let draws = 0;
+      return { r: { ...renderer, render: () => void (draws += 1) } as unknown as typeof renderer, draws: () => draws };
+    };
+    const [first, second] = [drawnOn(), drawnOn()];
+    h.beforeFrame(first.r, [spawnAt(1, 0)]);
+    h.beforeFrame(first.r);
+    expect(first.draws()).toBe(1);
+    h.beforeFrame(second.r);
+    h.beforeFrame(second.r);
+    expect(second.draws()).toBe(1);
+    expect(h.observe()).toMatchObject({ drawn: 1, unplaced: 0 });
+    h.dispose();
+  });
+
   it('spawns go in without a build; past the transient budget the oldest fade out first; a clear takes the rest', async () => {
     const { h, scene, held, tick } = await host();
     h.beforeFrame(renderer, [spawnAt(1, 0)]);

@@ -164,6 +164,7 @@ export {
   type VoxelWorldInfo,
   type VoxelWorldManifest,
   type VoxelWorldOpArgs,
+  type UnreadableVoxelFile,
   type VoxelWorldsOptions,
   type VoxelStepDirection,
   STRUCTURE_WRITE_OP,

@@ -519,6 +519,8 @@ export class ModelShare {
       setCasterBoundsTest(d.mesh, null);
       delete d.mesh.userData[VIEW_CULL_KEY];
       d.mesh.removeFromParent();
+      // The render objects go with the draw: its material may outlive it, and would keep them.
+      d.mesh.dispose();
       disposeSharingGeometry(d.geometry, []);
     }
   }

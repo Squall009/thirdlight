@@ -199,6 +199,15 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
   let onFrame: (() => void) | null = null;
   let disposed = false;
   let failure: { code: string; message: string } | null = null;
+  /** The simulation ended on its own (`failure` says why): the run is failed, whatever the last frame said of it. */
+  let ended = false;
+  const endedBy = (error: { code: string; message: string }): void => {
+    failure ??= error;
+    ended = true;
+    log('error', `[thirdlight] simulation worker failed: ${error.code}: ${error.message}`);
+    // The tick a manual driver waits for has no answer to come.
+    inFlight?.reject(new Error(`${error.code}: ${error.message}`));
+  };
   let seq = 0;
   let inFlight: { seq: number; /** Performance clock; `tickAt` is the frame time asked for (seconds). */ sentAt: number; tickAt: number; resolve: (s: FrameState) => void; reject: (e: Error) => void } | null = null;
   /** Frames of the worker that arrived since the last animation frame (applied, in order, at the next one). */
@@ -345,6 +354,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       failure = state.tickError;
       log('error', `[thirdlight] simulation worker: ${state.tickError.code}: ${state.tickError.message}`);
     }
+    ended ||= state.tickError?.ended === true;
   };
 
   const onMessage = (raw: unknown): void => {
@@ -427,8 +437,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
         log(m.level, m.message);
         return;
       case 'failed':
-        failure = m.error;
-        log('error', `[thirdlight] simulation worker failed: ${m.error.code}: ${m.error.message}`);
+        endedBy(m.error);
         return;
       case 'disposed':
         disposedAck?.();
@@ -489,7 +498,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
 
   const diagnostics = (): RuntimeDiagnostics => {
     const base = mirror.diag;
-    const fields = { state: disposed ? ('disposed' as const) : mirror.state, stepIndex: mirror.stepIndex, simTime: mirror.simTime, frameCount: mirror.frameCount };
+    const fields = { state: disposed ? ('disposed' as const) : ended ? ('failed' as const) : mirror.state, stepIndex: mirror.stepIndex, simTime: mirror.simTime, frameCount: mirror.frameCount };
     if (base !== null) return { ...base, ...fields, errors: [...base.errors, ...(failure !== null && !base.errors.some((e) => e.code === failure!.code) ? [{ code: failure.code as never, message: failure.message }] : [])] };
     return { ...fields, snapshotId: '', revision: 0, fixedStepHz: fixedStepHzOf(opts.init.settings), droppedSteps: 0, entityCount: mirror.ids.length, modules: [], clock: 'injected', clockWarningCount: 0, errors: [], errorCount: 0 };
   };
@@ -838,23 +847,16 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
   };
 
   return new Promise<RemoteSimulation>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      failure = { code: 'sim_worker_timeout', message: 'the simulation worker did not start in time' };
-      worker.terminate();
-      reject(new Error(`${failure.code}: ${failure.message}`));
-    }, opts.readyTimeoutMs ?? 60_000);
     let settled = false;
-    worker.onError?.((message) => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        worker.terminate();
-        reject(Object.assign(new Error(`sim_worker_failed: ${message}`), { code: 'sim_worker_failed' }));
-        return;
-      }
-      if (failure === null) failure = { code: 'sim_worker_failed', message };
-      log('error', `[thirdlight] simulation worker error: ${message}`);
-    });
+    /** It did not start. */
+    const refuse = (error: { code: string; message: string }): void => {
+      settled = true;
+      clearTimeout(timer);
+      worker.terminate();
+      reject(Object.assign(new Error(`${error.code}: ${error.message}`), { code: error.code }));
+    };
+    const timer = setTimeout(() => refuse({ code: 'sim_worker_timeout', message: 'the simulation worker did not start in time' }), opts.readyTimeoutMs ?? 60_000);
+    worker.onError?.((message) => (settled ? endedBy : refuse)({ code: 'sim_worker_failed', message }));
     worker.listen((raw) => {
       const m = raw as WorkerToMain;
       if (!settled && typeof m === 'object' && m !== null) {
@@ -889,10 +891,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
           return;
         }
         if (m.t === 'failed') {
-          settled = true;
-          clearTimeout(timer);
-          worker.terminate();
-          reject(Object.assign(new Error(`${m.error.code}: ${m.error.message}`), { code: m.error.code }));
+          refuse(m.error);
           return;
         }
       }

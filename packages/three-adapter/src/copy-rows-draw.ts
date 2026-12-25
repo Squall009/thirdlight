@@ -23,7 +23,7 @@
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { RenderObjectRefreshType } from 'three';
-import { StorageBufferAttribute, type NodeBuilder } from 'three/webgpu';
+import { NodeMaterial, StorageBufferAttribute, type NodeBuilder } from 'three/webgpu';
 
 import {
   COPY_DRAW_STRIDE,
@@ -46,7 +46,7 @@ import { coverFadeSteps } from './cover-placement';
 import { ditherThreshold } from './dither-fade';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
-import { setCopyBend, setCopyKeep, setCopyRoot } from './node-materials';
+import { setCopyBend, setCopyRoot } from './node-materials';
 import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
 import type { CopyRowBinding } from './occlusion-instances';
 import type { CopyMergedPath } from './occlusion-instances-rule';
@@ -221,6 +221,12 @@ const rotate = (q: N, v: N): N => {
 /** A scale safe to divide by (a copy shrunk to nothing draws nothing anyway). */
 const safeScale = (s: N): N => TSL.select(TSL.abs(s).lessThan(1e-6), TSL.vec3(1), s);
 
+/** How far a copy's fade has come and how much of it is gone (`rowNodes`), handed from its placement to its pixels. */
+const rowFade: N = TSL.varyingProperty('vec3', 'tlCopyFade');
+
+/** Whether a material's draws leave out the pixels a fading copy does not keep: the view's, never a shadow pass's (a shadow stays whole). */
+const dropsFaded = (m: THREE.Material): boolean => (m as { isShadowPassMaterial?: boolean }).isShadowPassMaterial !== true && m.colorWrite !== false;
+
 /** The placement every row draw shares (cover-gpu.ts's placement hook applies it). */
 export const rowsPlacement = {
   place: TSL.Fn((builder: NodeBuilder) => {
@@ -230,9 +236,7 @@ export const rowsPlacement = {
     const scale = c.v[2]!.xyz.mul(shrinkOf(pos, c.shrinkReach)).toVar();
     setCopyRoot(builder, pos);
     setCopyBend(builder, c.bend);
-    const fade = TSL.varying(c.fade, 'tlCopyFade');
-    // The level's cross-fade and the share gone on one dither: a pixel the copy keeps keeps both.
-    setCopyKeep(builder, TSL.select(fade.y.greaterThan(0), ditherThreshold.greaterThanEqual(fade.x), ditherThreshold.lessThan(fade.x)).and(ditherThreshold.greaterThanEqual(fade.z)));
+    if (dropsFaded(builder.material!)) rowFade.assign(c.fade);
     const p = c.local.mul(TSL.vec4(TSL.positionLocal, 1)).xyz;
     TSL.positionLocal.assign(rotate(quat, p.mul(scale)).add(pos));
     const b = builder as unknown as { needsPreviousData?: () => boolean; hasGeometryAttribute?: (name: string) => boolean };
@@ -324,11 +328,21 @@ function refreshOnRowChange(base: NeedsRefresh): NeedsRefresh {
 
 let installed = false;
 
-/** Teach the node materials to refresh row draws (idempotent; the placement hook is cover-gpu.ts's). */
+/** Teach the node materials to fade and refresh row draws (idempotent; the placement hook is cover-gpu.ts's). */
 export function installCopyRows(): void {
   if (installed) return;
   installed = true;
   installProjectedDecalSteps();
   setCopyTintProvider(copyRowTintNode);
+  const proto = NodeMaterial.prototype as unknown as { setupDiffuseColor(builder: NodeBuilder): unknown };
+  const diffuse = proto.setupDiffuseColor;
+  proto.setupDiffuseColor = function setupDiffuseColorWithCopyFade(this: THREE.Material, builder): unknown {
+    if (buildDrawsCopyRows(builder) && dropsFaded(this)) {
+      // The level's cross-fade and the share gone on one dither: a pixel the copy keeps keeps both.
+      const level = TSL.select(rowFade.y.greaterThan(0), ditherThreshold.greaterThanEqual(rowFade.x), ditherThreshold.lessThan(rowFade.x));
+      level.and(ditherThreshold.greaterThanEqual(rowFade.z)).not().discard();
+    }
+    return diffuse.call(this, builder);
+  };
   addRefreshRule('copy-rows', (needs, builder) => (buildDrawsCopyRows(builder as unknown as NodeBuilder) ? refreshOnRowChange(needs) : null));
 }

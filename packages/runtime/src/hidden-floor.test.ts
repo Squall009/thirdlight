@@ -74,6 +74,39 @@ describe('FrameLoop with a hidden page', () => {
     expect(listeners).toHaveLength(0);
     expect(rafs.size).toBe(0);
   });
+
+  it('goes on after a frame whose presentation throws, and ends with a cancel in such a frame', () => {
+    const rafs = new Map<number, (ts?: number) => void>();
+    let nextRaf = 0;
+    g.requestAnimationFrame = (fn: (ts?: number) => void) => (rafs.set(++nextRaf, fn), nextRaf);
+    g.cancelAnimationFrame = (id: number) => void rafs.delete(id);
+    let clock = 0;
+    let running = true;
+    let frame = (): void => undefined;
+    const loop = new FrameLoop(null, { running: () => running, clock: () => clock, runFrame: () => frame(), visibility: () => undefined }, 2, { every: () => () => undefined });
+    const animationFrame = (): void => {
+      const [id, fn] = [...rafs][0]!;
+      rafs.delete(id);
+      fn((clock += 1 / 60) * 1000);
+    };
+    loop.start(null);
+    frame = () => {
+      throw new Error('the overlay has no node');
+    };
+    expect(animationFrame).toThrow('the overlay has no node');
+    expect(rafs.size).toBe(1);
+    let ran = 0;
+    frame = () => void ran++;
+    animationFrame();
+    expect(ran).toBe(1);
+    frame = () => {
+      running = false;
+      loop.cancel();
+      throw new Error('stopped');
+    };
+    expect(animationFrame).toThrow('stopped');
+    expect(rafs.size).toBe(0);
+  });
 });
 
 describe('hiddenCatchUpSeconds', () => {

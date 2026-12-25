@@ -173,8 +173,12 @@ describe('a cover rule\'s point sets as one set of the table', () => {
     // The set let go: nothing held, not shown (no rows listed).
     atlas.forget(10_000);
     expect(src.shown()).toBe(false);
+    let gone = 0;
+    for (const m of src.meshes) m.mesh.addEventListener('dispose', () => void (gone += 1));
     rows.dispose();
     expect(t.forgotten.includes(src)).toBe(true);
+    // The renderer lets go of what it made for its draws.
+    expect(gone).toBe(src.meshes.length);
   });
 
   it('is taken again at the new size when the atlas grows, in the place of its last size: the copies there go along', () => {

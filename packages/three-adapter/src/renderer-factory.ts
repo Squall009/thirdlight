@@ -25,8 +25,13 @@
  *
  * Loss: `WebGPURenderer` reports loss through `onDeviceLost`: on WebGL 2
  * the renderer is rebuilt once the browser restores the context; on WebGPU
- * it is rebuilt on a new device, at most `MAX_RENDERER_RECOVERIES` times,
- * then the handle reports `failed` (reload the page).
+ * (where a device destroyed under it counts too, which three passes over)
+ * it is rebuilt on a new device, asked for again for `DEVICE_RETRY_FOR_MS`
+ * while the browser has none (a canvas that drew with WebGPU never gives a
+ * WebGL 2 context). A device that keeps being lost
+ * (`MAX_RENDERER_RECOVERIES` rebuilds, none of which held for
+ * `DEVICE_HELD_MS`), or none in that time, and the handle reports `failed`
+ * (reload the page).
  */
 import { WebGPURenderer } from 'three/webgpu';
 
@@ -44,10 +49,11 @@ import { registerFirstDraws } from './first-draws';
 import { registerProjectedDecals } from './projected-decals';
 import { installLocalLightModes } from './local-lights';
 import { installTextureUnitGuard } from './texture-unit-guard';
-import { installBindingRelease, installUnbuiltRelease, trackRenderer } from './dispose';
+import { installAttributeRelease, installBindingRelease, installUnbuiltRelease, trackRenderer } from './dispose';
 import { listenGpuErrors, type GpuErrorSource } from './gpu-errors';
 import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, installProgramKeys, type BuildReuse } from './node-builds';
 import { installPrecompileTurns } from './precompile-turns';
+import { installLightsCompare } from './observer-refresh';
 import { installInputRefresh } from './static-draws';
 import { installTexelReads } from './texel-reads';
 import { setPaintStreamDevice } from './vertex-paint-draw';
@@ -77,6 +83,16 @@ const LEGACY_URL_VALUE = 'legacy';
 export const RENDERER_URL_PARAM = 'renderer';
 /** Engine limit: rebuilds after a lost WebGPU device before the handle gives up (a device that keeps dying is a driver/GPU fault). */
 export const MAX_RENDERER_RECOVERIES = 3;
+/** A device that drew for this long held: a loss after it is counted from one again (a long play may lose its device now and then). */
+export const DEVICE_HELD_MS = 5 * 60_000;
+/**
+ * How long a lost device is asked for again while the browser has none (ms): past the two minutes in which Chromium
+ * gives a page no adapter after its GPU process ended twice.
+ */
+export const DEVICE_RETRY_FOR_MS = 160_000;
+/** The wait before the first of those tries (ms); it doubles up to the longest. */
+export const DEVICE_RETRY_FIRST_MS = 1000;
+export const DEVICE_RETRY_LONGEST_MS = 10_000;
 /** Engine limit: how long the WebGPU probe may take before `auto` takes WebGL 2 (a hung adapter request must not stall the page). */
 export const WEBGPU_PROBE_TIMEOUT_MS = 5000;
 /** Engine limit: the probe's patience when WebGPU was asked for explicitly (`webgpu`): a slow adapter (a busy or software GPU) should not silently turn an explicit choice into WebGL 2. */
@@ -246,7 +262,7 @@ export interface RendererInfo {
   state: RendererState;
   /** Why this backend (and any loss/recovery), ≤ 200 characters plus the source. */
   reason: string;
-  /** Rebuilds after a loss so far. */
+  /** Rebuilds after a loss so far, counted from one again once a device held. */
   recoveries: number;
 }
 
@@ -315,6 +331,8 @@ export interface RendererFactoryDeps {
   secureContext(): boolean;
   createNode(params: NodeRendererParams): NodeRendererLike;
   probe(gpu: GpuLike | undefined, secureContext: boolean, timeoutMs?: number): Promise<WebGpuProbe>;
+  /** The page's clock (ms). */
+  now(): number;
 }
 
 export interface CreateRendererOptions {
@@ -372,6 +390,7 @@ const BROWSER_DEPS: RendererFactoryDeps = {
     // Data textures read as given on WebGL 2 too (no flip uniform to set for every draw).
     installTexelReads();
     installInputRefresh();
+    installLightsCompare();
     // Every renderer can draw lights whose layer masks leave some objects unlit or unshadowed.
     registerLayeredLights();
     // And the probe lighting (its light, and the lights node that lets it replace the ambient light).
@@ -400,6 +419,7 @@ const BROWSER_DEPS: RendererFactoryDeps = {
     return r as unknown as NodeRendererLike;
   },
   probe: (gpu, secure, timeoutMs) => probeWebGpu(gpu, secure, timeoutMs),
+  now: () => performance.now(),
 };
 
 /**
@@ -447,6 +467,12 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
   // ---- WebGPURenderer: probe (auto/webgpu), build, init; rebuild after a loss ----------
   let initialised = false;
   let lost = false;
+  /** When the device drawing now was ready (null: none drew yet). From then on the canvas takes no other API than WebGPU. */
+  let drewAt: number | null = null;
+  /** When the device was lost that is asked for again, the next wait, and the one under way. */
+  let lostAt = 0;
+  let nextWait = DEVICE_RETRY_FIRST_MS;
+  let waiting: ReturnType<typeof setTimeout> | undefined;
   let node: NodeRendererLike | null = null;
   /**
    * The device the factory probed for `node`. three's WebGPUBackend
@@ -468,17 +494,15 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
   /** The WebGL 2 context's lose extension (taken while the context exists; the handle decides when to use it). */
   let loseExt: LoseContextLike | null = null;
 
-  const destroyDevice = (device: GpuDeviceLike | null, after: unknown): void => {
+  const destroyDevice = (device: GpuDeviceLike | null, after?: Promise<unknown>): void => {
     if (device === null || typeof device.destroy !== 'function') return;
-    void Promise.resolve(after)
-      .catch(() => undefined)
-      .then(() => {
-        try {
-          device.destroy!();
-        } catch {
-          /* best effort: a lost device is gone already */
-        }
-      });
+    void Promise.resolve(after).then(() => {
+      try {
+        device.destroy!();
+      } catch {
+        /* best effort: a lost device is gone already */
+      }
+    });
   };
 
   const dropRenderer = (final = false): void => {
@@ -497,23 +521,17 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
     if (old === null) return;
     // three's WebGLBackend.dispose() keeps the context of a canvas it was given: the handle decides.
     const lose = final && loseOnDispose ? loseExt : null;
-    let done: unknown;
-    try {
-      done = old.dispose();
-    } catch {
-      /* best effort: the old renderer may sit on a lost device */
-    }
+    // What it could not free goes on listening to what the next renderer draws, and nothing else would show it.
+    const done = (async () => old.dispose())().catch((e: unknown) => console.warn(`[thirdlight] a renderer let go of was not freed to its end: ${messageOf(e)}`));
     destroyDevice(oldDevice, done);
     if (lose !== null) {
-      void Promise.resolve(done)
-        .catch(() => undefined)
-        .then(() => {
-          try {
-            lose.loseContext();
-          } catch {
-            /* best effort */
-          }
-        });
+      void done.then(() => {
+        try {
+          lose.loseContext();
+        } catch {
+          /* best effort */
+        }
+      });
     }
   };
 
@@ -545,7 +563,7 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
       r = deps.createNode({ canvas: o.canvas, antialias, alpha, powerPreference, forceWebGL: device === null, ...(device !== null ? { device } : {}), ...(context !== undefined ? { context } : {}), ...(o.trackTimestamp === true ? { trackTimestamp: true } : {}), ...(o.depthBuffer === 'logarithmic' || o.depthBuffer === 'reversed' ? { depthBuffer: o.depthBuffer } : {}) });
       r.setClearColor(o.clearColor, o.clearAlpha);
     } catch (e) {
-      destroyDevice(device, undefined);
+      destroyDevice(device);
       publish({ backend: null, api: null, state: 'failed', reason: `the renderer could not be created: ${messageOf(e)}` });
       return;
     }
@@ -557,6 +575,9 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
     generation += 1;
     lost = false;
     r.onDeviceLost = (lossInfo) => onLost(r, lossInfo);
+    // three passes over a device that was destroyed. Chromium destroys one too, when its canvas can show nothing drawn
+    // with it any more; this handle destroys one only once its renderer is let go of.
+    if (device !== null) void device.lost.then((l) => onLost(r, { api: 'WebGPU', message: l.message ?? '', reason: l.reason ?? null }));
     publish({ backend: device !== null ? 'webgpu' : 'webgl2', api: null, state: 'initialising', reason: `${reason} (initialising)` });
     r.init().then(
       () => {
@@ -568,9 +589,10 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
         // A precompile's draws are built for their target as it is when they are built (see node-builds.ts).
         installPrecompileTargets(r);
         installPrecompileTurns(r);
-        // Bindings a render object never made are not released (see dispose.ts).
+        // What a render object or an attribute never had made is not released (see dispose.ts).
         installBindingRelease(r);
         installUnbuiltRelease(r);
+        installAttributeRelease(r);
         // A re-bake's new objects reuse the builds of the ones they replace.
         buildReuse = installBuildReuse(r, buildKeepFromUrl(pageSearch()));
         // Vertex paint streams are as tall as this device's textures can be (see vertex-paint-draw.ts).
@@ -578,6 +600,7 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
         // A page that writes captures measures the frame's parts (submit, the canvas acquire, readbacks).
         if (new URLSearchParams(pageSearch()).has(PROFILE_CAPTURE_QUERY)) installFrameParts(r as never);
         const onGpu = r.backend.isWebGPUBackend === true;
+        if (onGpu) drewAt = deps.now();
         publish({
           backend: onGpu ? 'webgpu' : 'webgl2',
           api: onGpu ? 'webgpu' : 'webgl2',
@@ -588,8 +611,10 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
       (e: unknown) => {
         if (disposed || node !== r) return;
         if (device !== null) {
-          // WebGPU would not start after all: the WebGL 2 backend.
-          build(null, `WebGPU init failed (${messageOf(e)}): WebGL 2 backend`);
+          // WebGPU would not start after all: the WebGL 2 backend, on a canvas that can still give its context.
+          const why = `WebGPU init failed (${messageOf(e)})`;
+          if (drewAt === null) build(null, `${why}: WebGL 2 backend`);
+          else askAgain(why);
           return;
         }
         dropRenderer();
@@ -616,8 +641,24 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
         return;
       }
       const d = decideBackend(o.preference, probe);
-      build(d.backend === 'webgpu' && probe.ok ? probe.device : null, `${d.reason}${reasonSuffix}`);
+      if (!probe.ok && drewAt !== null) askAgain(probe.reason);
+      else build(d.backend === 'webgpu' && probe.ok ? probe.device : null, `${d.reason}${reasonSuffix}`);
     });
+  };
+
+  /** A new device for the one lost, and which rebuild in a row it is. */
+  const restart = (): void => start(`; rebuilt after a lost device (${info.recoveries}/${MAX_RENDERER_RECOVERIES})`);
+
+  /** The browser has no device to give in place of the lost one: it is asked again after a wait. */
+  const askAgain = (why: string): void => {
+    dropRenderer();
+    if (deps.now() - lostAt >= DEVICE_RETRY_FOR_MS) {
+      publish({ backend: null, api: null, state: 'failed', reason: `no WebGPU device came back after one was lost (${why}): reload the page` });
+      return;
+    }
+    publish({ state: 'lost', reason: `${why}: asking for a new device in ${nextWait / 1000} s` });
+    waiting = setTimeout(restart, nextWait);
+    nextWait = Math.min(2 * nextWait, DEVICE_RETRY_LONGEST_MS);
   };
 
   const onLost = (r: NodeRendererLike, lossInfo: { api: string; message: string; reason: string | null }): void => {
@@ -631,15 +672,15 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
       publish({ state: 'lost', reason: `${what}: waiting for the browser to restore it` });
       return;
     }
-    if (info.recoveries >= MAX_RENDERER_RECOVERIES) {
-      dropRenderer();
-      publish({ backend: null, api: null, state: 'failed', reason: `${what}: gave up after ${MAX_RENDERER_RECOVERIES} rebuilds (reload the page)` });
-      return;
-    }
-    const n = info.recoveries + 1;
+    lostAt = deps.now();
+    nextWait = DEVICE_RETRY_FIRST_MS;
+    const n = (drewAt !== null && lostAt - drewAt >= DEVICE_HELD_MS ? 0 : info.recoveries) + 1;
+    const again = n <= MAX_RENDERER_RECOVERIES;
+    // Told before the renderer goes: who kept something on its device alone lets go of it while the renderer still knows it.
+    if (again) publish({ state: 'lost', recoveries: n, reason: `${what}: rebuilding (${n}/${MAX_RENDERER_RECOVERIES})` });
+    else publish({ backend: null, api: null, state: 'failed', reason: `${what}: gave up after ${MAX_RENDERER_RECOVERIES} rebuilds (reload the page)` });
     dropRenderer();
-    publish({ state: 'lost', recoveries: n, reason: `${what}: rebuilding (${n}/${MAX_RENDERER_RECOVERIES})` });
-    start(`; rebuilt after a lost device (${n}/${MAX_RENDERER_RECOVERIES})`);
+    if (again) restart();
   };
 
   if (typeof canvas?.addEventListener === 'function') {
@@ -673,6 +714,7 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
     dispose: (options) => {
       if (disposed) return;
       disposed = true;
+      clearTimeout(waiting);
       if (options?.loseContext !== undefined) loseOnDispose = options.loseContext;
       listeners.clear();
       for (const release of releases) release();

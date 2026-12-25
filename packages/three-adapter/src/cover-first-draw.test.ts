@@ -80,6 +80,8 @@ function page(opts: { warmed: boolean; scene: boolean }) {
   const keyOf = (m: THREE.Mesh): string => (m.userData[COPY_ROW_KEY] !== undefined ? programKeyOf(m) : m.uuid);
   const built = new Set<string>();
   const count = { ahead: 0, drawn: 0, precompiles: 0, presents: 0, firstCover: -1, rings: 0 };
+  /** The rings' draws the scene held at some frame, and those of them let go. */
+  const rings = { drawn: new Set<THREE.Object3D>(), gone: new Set<THREE.Object3D>() };
   let frame = 0;
   const coverDraws = (): THREE.Mesh[] => {
     const out: THREE.Mesh[] = [];
@@ -92,7 +94,13 @@ function page(opts: { warmed: boolean; scene: boolean }) {
     frame += 1;
     cover.update(view(x, z));
     warmer.frame();
-    scene.traverse((o) => void (o.name.startsWith('cover-gpu:') && (count.rings += 1)));
+    scene.traverse((o) => {
+      if (!o.name.startsWith('cover-gpu:')) return;
+      count.rings += 1;
+      if ((o as THREE.Mesh).isMesh !== true || rings.drawn.has(o)) return;
+      rings.drawn.add(o);
+      o.addEventListener('dispose', () => void rings.gone.add(o));
+    });
     const shown = coverDraws();
     if (wanted) {
       // The precompile: every shown draw's program built, the present held.
@@ -107,7 +115,7 @@ function page(opts: { warmed: boolean; scene: boolean }) {
     if (shown.length > 0 && count.firstCover < 0) count.firstCover = frame;
     for (const m of shown) if (!built.has(keyOf(m))) (built.add(keyOf(m)), (count.drawn += 1));
   };
-  return { cover, count, step, taken, warmer };
+  return { cover, count, rings, step, taken, warmer };
 }
 
 /** Cover arriving the way a stop brings it: columns over several frames, a second species later, the atlas growing. */
@@ -160,5 +168,8 @@ describe('ground cover\'s first draw', () => {
     expect(p.count.rings).toBeGreaterThan(0);
     expect(p.count.drawn).toBeGreaterThan(0);
     p.cover.dispose();
+    // The renderer was told of every ring's draw that is gone (it keeps what it made for a draw until then).
+    expect(p.rings.drawn.size).toBeGreaterThan(0);
+    expect(p.rings.gone).toEqual(p.rings.drawn);
   });
 });

@@ -646,6 +646,12 @@ export type FarRebuilt = { readonly nodes: number; readonly ms: number; readonly
 
 export const refuse = (code: string, cls: VoxelWorldError['cls'], message: string, path?: string): { ok: false; error: VoxelWorldError } => ({ ok: false, error: { code, cls, message, ...(path !== undefined ? { path } : {}) } });
 
+/** A file of a voxel world that cannot be read: its path in the project's folder, and why. */
+export interface UnreadableVoxelFile {
+  readonly file: string;
+  readonly why: string;
+}
+
 export interface VoxelWorldsOptions {
   /** The project's folder (null: the project cannot be opened). */
   projectDir(projectId: string): string | null;
@@ -666,6 +672,11 @@ export interface VoxelWorldsOptions {
    * sets; absent: the default, 2 m, no fine level baked).
    */
   scenes?(projectId: string): readonly unknown[];
+  /**
+   * A world's files were looked at for a page opening it: those that cannot be read, named from the project's folder,
+   * and why (none: every listed file reads). The world stays open round them, and nothing writes them.
+   */
+  onFilesRead?(projectId: string, world: string, unreadable: readonly UnreadableVoxelFile[]): void;
   /** The project's content as stored: the materials and dressings a large-plant brush add grows from (absent: none, so it is refused). */
   content?(projectId: string): unknown;
   /** A layered world's compile wrote a batch after its command answered: the change the editor's feed names (the chunks to read again). */

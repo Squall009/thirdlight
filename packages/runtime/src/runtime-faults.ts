@@ -141,7 +141,8 @@ export class RuntimeFaults {
       this.failStop(e.code, e.reason, messageOf(e), stepIndex, moduleId, phase, e.detail);
       return;
     }
-    this.failStop('module_error', 'module_threw', `module step threw: ${messageOf(e)}`, stepIndex, moduleId, phase);
+    // No module was running: the engine's own part of the step threw.
+    this.failStop('module_error', 'module_threw', `${moduleId === undefined ? 'the engine\'s step' : 'module step'} threw: ${messageOf(e)}`, stepIndex, moduleId, phase);
   }
 
   /** Cumulative behavior log totals the host instances report (kept: they stay readable after dispose). */

@@ -162,7 +162,7 @@ export class FrameEncoder {
     return true;
   }
 
-  encode(rt: Runtime, seq: number, extra: { digests?: string[]; tickError?: { code: string; message: string }; memoryBytes?: number | null }): { state: FrameState; transfer: ArrayBuffer[] } {
+  encode(rt: Runtime, seq: number, extra: { digests?: string[]; tickError?: FrameState['tickError']; memoryBytes?: number | null }): { state: FrameState; transfer: ArrayBuffer[] } {
     const transfer: ArrayBuffer[] = [];
     // Every frame reads only the head; the full diagnostics (every voxel world's stats among them) are built on
     // the frames that send them.

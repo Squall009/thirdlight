@@ -200,6 +200,17 @@ function pacingSources(pacing: () => FramePacingStats | null): { frameRateCap: (
 }
 
 /**
+ * The frame's picture (a hidden page's frames draw nothing); one that could not be drawn is told to the page. That
+ * there is no renderer to draw it with is not: the renderer's own state says so.
+ */
+function drawPicture(adapter: HostRenderAdapter | null, failed: GameHostConfig['onPictureFailed']): void {
+  if (adapter === null || globalThis.document?.hidden === true) return;
+  const drawn = adapter.renderFrame();
+  const e = drawn.ok ? null : (drawn.error as { code?: string; message?: string } | null);
+  if (e?.code === 'render_failed') failed?.(e.message ?? '');
+}
+
+/**
  * The scene loading view, the adapter told whether the scenes are ready from it (no transition waiting, none
  * loading): it counts the programs frames build from then on (`programsAfterReady`).
  */
@@ -952,7 +963,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     P.lap(HS.audio);
     hostAudio.frame(runtime);
     P.lap(HS.render);
-    if (globalThis.document?.hidden !== true) adapter?.renderFrame(); // a hidden page's frames draw nothing
+    drawPicture(adapter, config.onPictureFailed);
     P.lapEnd();
     hostStats.end();
     P.lap(HS.anchors);

@@ -97,6 +97,26 @@ describe('the lights a voxel world brings to its scene', () => {
     p.lights.dispose();
   });
 
+  it('are made again when the graphics device they were kept on is lost, in the same light, for the world still named', () => {
+    const p = page('medium');
+    p.link.set('ground', { voxelWorld: { world: 'a' } });
+    p.link.beforePrograms!();
+    const light = p.volumes()[0]!;
+    const volume = p.lights.volume;
+    p.lights.lost();
+    expect(p.lights.volume).toBeNull();
+    p.uploads.length = 0;
+    // The first frame on the next device, before its programs are built.
+    p.link.beforePrograms!();
+    expect(p.lights.volume).not.toBeNull();
+    expect(p.lights.volume).not.toBe(volume);
+    expect(p.lights.volumeWorld).toBe('a');
+    expect(p.volumes()).toEqual([light]);
+    const index = (light as unknown as { index: { value: unknown } }).index.value;
+    expect(new Set(p.uploads.filter((u) => u.texture === index).map((u) => u.y)).size).toBe(VOLUME_INDEX_ROWS);
+    p.lights.dispose();
+  });
+
   it('light the world that opens when another was named first', () => {
     const p = page('medium');
     p.link.set('ground', { voxelWorld: { world: 'a' } });

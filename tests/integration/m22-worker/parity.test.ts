@@ -16,20 +16,23 @@
  *
  * - replay: a recorded input (per step) with frames of 0–3 steps each;
  * - live input: a per-step input function, one step per frame (the bot path);
- * - the worker frees the simulation on dispose (acknowledged), and a
- *   physics memory past the limit stops the simulation instead of growing;
+ * - the worker frees the simulation on dispose (acknowledged), a physics
+ *   memory past the limit stops the simulation instead of growing, and a
+ *   tick that throws ends it with the page told;
  * - the page's frame driver one frame behind (animation frames driven by
  *   hand): a pause set on the page holds while frames computed before it
  *   land, the frame of the last tick before a stop is applied (its steps and
  *   digests are not lost), and the drawn alpha stays below 1 while the
  *   worker is late.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { startRemoteSimulation } from '@thirdlight/game-host';
+import { createPhysicsPort3D, physicsMemoryBytes3D } from '@thirdlight/physics-rapier';
 import { physics3DConfigOf } from '@thirdlight/runtime';
 
-import { behaviorModule, startHarness, startNodeSimWorker, type Harness, type Mode } from './harness';
+import { FrameEncoder } from '../../../packages/game-host/src/sim-state';
+import { behaviorModule, startHarness, startHereSimWorker, startNodeSimWorker, type Harness, type Mode } from './harness';
 
 type Any = any;
 const HZ = 120;
@@ -220,6 +223,36 @@ describe('physics in the worker', () => {
     const d2 = remote.runtime.getDiagnostics();
     expect(d1.ok && d2.ok && d2.diagnostics.stepIndex).toBe(d1.ok ? d1.diagnostics.stepIndex : -1);
     expect(logs.some((l) => l.includes('physics_memory_limit') || l.includes('past the'))).toBe(true);
+    // The page reads a run that ended, not one that goes on.
+    expect(d2.ok && d2.diagnostics.state).toBe('failed');
+    await remote.dispose();
+  }, 60_000);
+
+  it('a tick that throws in the worker is answered as the run\'s end: the page never waits for a frame that will not come', async () => {
+    const { snapshot, physics } = level();
+    const logs: string[] = [];
+    const worker = startHereSimWorker({ loadPhysics3D: () => Promise.resolve({ createPhysicsPort3D, physicsMemoryBytes3D } as Any) });
+    const remote = await startRemoteSimulation({ worker, init: { snapshot, settings: SETTINGS, physics, behaviors: { rows: [], urls: {}, enginePins: [] } }, input: null, driver: 'manual', log: (_l, m) => logs.push(m) });
+    remote.runtimeFactory(() => undefined);
+    await remote.tick(1);
+    const state = (): string => {
+      const d = remote.runtime.getDiagnostics();
+      return d.ok ? d.diagnostics.state : '';
+    };
+    expect(state()).toBe('running');
+    const broken = vi.spyOn(FrameEncoder.prototype, 'encode').mockImplementationOnce(() => {
+      throw new RangeError('no memory left');
+    });
+    try {
+      await expect(remote.tick(1.1)).rejects.toThrow('no memory left');
+    } finally {
+      broken.mockRestore();
+    }
+    expect(state()).toBe('failed');
+    expect(remote.failure).toEqual({ code: 'sim_tick_failed', message: 'no memory left' });
+    const d = remote.runtime.getDiagnostics();
+    expect(d.ok && d.diagnostics.errors.at(-1)).toMatchObject({ code: 'sim_tick_failed', message: 'no memory left' });
+    expect(logs.filter((l) => l.includes('no memory left'))).toHaveLength(1);
     await remote.dispose();
   }, 60_000);
 });

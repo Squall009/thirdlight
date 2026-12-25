@@ -102,7 +102,8 @@ export interface SurfaceLightDiagnostics {
 export class AdapterSurfaceLight {
   private runtime: SurfaceLightRuntime | null = null;
   private device: TracerDevice | null = null;
-  private failed = false;
+  /** The device it could not start on (another one, the graphics device lost, is tried anew). */
+  private refusedBy: TracerDevice | null = null;
   private viewOn: boolean;
   private view: THREE.InstancedMesh | null = null;
   private viewVersion = -1;
@@ -168,9 +169,13 @@ export class AdapterSurfaceLight {
     this.unregister = gpuPassHides.register({ category: 'lighting', name: 'surface light, probes and reflection tracer', present: () => this.runtime !== null, hide: (h) => void (this.gpuHidden = h) });
   }
 
+  private startsOn(gpu: TracerDevice | null): boolean {
+    return gpu !== null && gpu !== this.refusedBy;
+  }
+
   /** Before the frame's programs are built (ahead of the probes' frame): whether the light is live with probes, so the probe light joins before the programs are built. */
   prepare(renderer: AnyRenderer): void {
-    this.liveProbes?.hold(!this.failed && this.host.relightBudgetMs > 0 && deviceOf(renderer) !== null);
+    this.liveProbes?.hold(this.host.relightBudgetMs > 0 && this.startsOn(deviceOf(renderer)));
     if (this.runtime === null) this.saved.prepare();
   }
 
@@ -204,9 +209,9 @@ export class AdapterSurfaceLight {
       this.host.update(eye, performance.now(), !arriving);
     } else this.host.rest();
     const gpu = deviceOf(renderer);
-    const device = this.failed || this.host.relightBudgetMs <= 0 ? null : gpu;
+    const device = this.host.relightBudgetMs > 0 && this.startsOn(gpu) ? gpu : null;
     if (device !== this.device || (device !== null && this.host.cache.budgetBytes !== this.budgetFor)) this.drop(device, renderer);
-    this.off = this.runtime !== null ? null : this.failed ? 'failed' : this.host.relightBudgetMs <= 0 ? 'no-budget' : gpu === null ? 'no-webgpu' : 'starting';
+    this.off = this.runtime !== null ? null : gpu !== null && !this.startsOn(gpu) ? 'failed' : this.host.relightBudgetMs <= 0 ? 'no-budget' : gpu === null ? 'no-webgpu' : 'starting';
     if (arriving && this.runtime !== null) {
       this.runtime.arrive();
       this.host.time.close();
@@ -371,7 +376,7 @@ export class AdapterSurfaceLight {
         // A device that cannot make the pass draws the saved light, as WebGL 2 does.
         console.warn(`surface cache: no live light (${e instanceof Error ? e.message : String(e)})`);
         tex.dispose();
-        this.failed = true;
+        this.refusedBy = device;
       },
     );
   }

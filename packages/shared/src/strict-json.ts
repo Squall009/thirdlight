@@ -10,6 +10,15 @@
  * so every caller keeps exactly what it accepted before.
  */
 
+/**
+ * How deep a text's objects and arrays may nest. The parser, and what walks
+ * the value after it (validation, upgrades, writing it back), call
+ * themselves once a level, so without a bound one file nested by the ten
+ * thousand would end the process that reads it. Nothing the engine writes
+ * comes near this, and it leaves every thread's stack plenty.
+ */
+export const JSON_DEPTH_LIMIT = 512;
+
 /** Where the parsers differ. Every option defaults to the document readers' rule. */
 export interface StrictJsonOptions {
   /**
@@ -77,8 +86,8 @@ const ESCAPES: Readonly<Record<number, string>> = { 0x22: '"', 0x5c: '\\', 0x2f:
 
 /**
  * Parses one JSON text strictly. Never throws for bad input: a syntax error
- * or a repeated name comes back as a failure (anything else, such as a stack
- * overflow on absurd nesting, is left to the caller).
+ * (nesting past {@link JSON_DEPTH_LIMIT} is one) or a repeated name comes
+ * back as a failure.
  */
 export function parseStrictJsonText(text: string, options: StrictJsonOptions = {}): StrictJsonResult {
   if (options.duplicates === 'after-syntax') {
@@ -92,6 +101,7 @@ export function parseStrictJsonText(text: string, options: StrictJsonOptions = {
   const rejectLoneSurrogates = options.rejectLoneSurrogates ?? false;
   const n = text.length;
   let i = 0;
+  let depth = 0;
   const fail = (message: string, pos: number = i): never => {
     throw new SyntaxFail(pos, message);
   };
@@ -242,11 +252,20 @@ export function parseStrictJsonText(text: string, options: StrictJsonOptions = {
     }
   };
 
+  /** An object or array a level deeper. */
+  const nested = <T>(parse: (pointer: string) => T, pointer: string): T => {
+    depth += 1;
+    if (depth > JSON_DEPTH_LIMIT) fail(`nested more than ${JSON_DEPTH_LIMIT} levels deep`);
+    const value = parse(pointer);
+    depth -= 1;
+    return value;
+  };
+
   const parseValue = (pointer: string): unknown => {
     if (!skipWs()) fail('unexpected end of input');
     const c = text.charCodeAt(i);
-    if (c === 0x7b) return parseObject(pointer);
-    if (c === 0x5b) return parseArray(pointer);
+    if (c === 0x7b) return nested(parseObject, pointer);
+    if (c === 0x5b) return nested(parseArray, pointer);
     if (c === 0x22) return parseString();
     if (c === 0x74) return literal('true', true);
     if (c === 0x66) return literal('false', false);

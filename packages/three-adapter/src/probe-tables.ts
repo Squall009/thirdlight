@@ -121,6 +121,11 @@ export class ProbeTables {
     this.rows.reserve(count);
   }
 
+  /** The GPU has none of them (another renderer): all of them go there with the next {@link flush}. */
+  anew(): void {
+    this.sheet.anew();
+  }
+
   /** What changed goes to the GPU; the texture it was in, where it is another one now. */
   flush(renderer: RegionTextureRenderer): THREE.DataTexture | null {
     this.rows.flush();
