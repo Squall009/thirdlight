@@ -547,9 +547,9 @@ export const TOOL_DETAILS = {
     '(materialId: one; withProblems: only broken ones; total, withProblems counts). target="voxelKits" pages each voxel kit\'s whole check (voxelKitId: one): {voxelKitId, name, state, rows [{id (T1…T10 as trim:T<n>), state ok|info|warn|err, title, detail}], pieces [{caseId, mesh, triangles, textures {count, bytes, sizes}}], totals} - the same check whose warnings and errors reach Problems. target="index" pages the project index: every asset, ' +
     'resource (prefab, material, behavior, library, graph, ui, uitheme, dialogue, timeline, effect, animator, envpreset, kit, voxelkit, spritesheet — each its own file in the game folder) and scene ' +
     'as {kind, id, path, name, labels, address?, refs} (kind, id, label, address filter; loadable: true = only those with an address or a label; ' +
-    'referencing: what names that id; text: a part of the name, id or file, any case; labels: [every one]; badges: [every one] the materials with those badges ' +
+    'referencing: what names that id; text: every word of it in the name, id or file, any case and order; labels: [every one]; badges: [every one] the materials with those badges ' +
     '(mesh, voxel, kit, liquid, decal, graph: derived from the records); partFor: a rig model id, only the parts made for it; folder: "assets/props" the entries whose file is in that ' +
-    'folder of the game folder ("" its top), recursive: true also in its subfolders; sort: name|kind|path, descending; folders: true adds folders: [{path, name, hasFolders}] ' +
+    'folder of the game folder ("" its top), recursive: true also in its subfolders; sort: name|kind|path|match (the names closest to text first), descending; folders: true adds folders: [{path, name, hasFolders}] ' +
     'the subfolders of folder; records: true with kind and id: that resource\'s whole record). Never returns bytes.',
   tl_content_upload:
     'Stage and inspect a source file over the real backend content routes (no filesystem bypass): creates a ' +

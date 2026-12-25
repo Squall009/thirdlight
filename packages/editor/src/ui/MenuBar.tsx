@@ -40,7 +40,7 @@ function useFullscreen(): { full: boolean; supported: boolean; toggle: () => voi
   return { full, supported, toggle };
 }
 
-export function MenuBar(p: { menus: Menu[] }): JSX.Element {
+export function MenuBar(p: { menus: Menu[]; onFind: () => void }): JSX.Element {
   const fs = useFullscreen();
   const [open, setOpen] = useState<number | null>(null);
   const [sub, setSub] = useState<string | null>(null);
@@ -136,6 +136,13 @@ export function MenuBar(p: { menus: Menu[] }): JSX.Element {
         </div>
       ))}
       <span className="tl-menubar__spacer" />
+      <button className="tl-menubar__find" onClick={p.onFind} title="Find an object or anything in the project (Ctrl+K)">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.5" />
+          <path d="M10.5 10.5 14 14" />
+        </svg>
+        Find <kbd>Ctrl+K</kbd>
+      </button>
       {fs.supported && (
         <button
           className="tl-menubar__icon"

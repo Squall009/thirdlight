@@ -197,7 +197,7 @@ function SearchPicker(p: RefPickerProps & { labelOf: (e: IndexEntryView) => stri
   const [text, setText] = useState('');
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLSpanElement | null>(null);
-  const list = useIndexList({ kinds: p.kinds, text, ...(p.partFor !== undefined ? { partFor: p.partFor } : {}) }, open);
+  const list = useIndexList({ kinds: p.kinds, text, ...(text.trim() !== '' ? { sort: 'match' } : {}), ...(p.partFor !== undefined ? { partFor: p.partFor } : {}) }, open);
   const value = p.value ?? '';
   const extra = p.extra ?? [];
   const noneRow = p.none !== null && p.none !== undefined ? 1 : 0;

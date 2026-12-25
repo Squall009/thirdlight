@@ -6,18 +6,19 @@
  * Filters: `kind` or `kinds`, `id` or `ids` (a page of ids: a caller fetching
  * what it needs by id), `label`, `address`, `loadable` (an address or a
  * label, or neither), `referencing` (the entries that name an id) and `text`
- * (a case-insensitive part of the name, id or file), `labels` (every one of
- * them), `folder` (the entries whose file is in that folder of the game
- * folder, `""` its top; `recursive: true` also in its subfolders). `refs:
- * false` leaves the reference lists out (a list or picker needs none),
- * `records: true` adds a resource's record (`record`; assets and scenes have
- * their own queries). `badges` (every one of them) keeps the materials that
- * have those badges (`materialBadges`: mesh, voxel, kit, liquid, decal,
- * graph; derived from the records, instances resolved), and nothing else.
- * `partFor` keeps the model assets whose record names that rig as theirs
- * (the parts a character with that model may wear).
- * Entries come in `kind:id` order, or by `sort` (`name`,
- * `kind` then name, `path`; `descending: true` the other way), paged.
+ * (every word of it is in the name, the id or the file, in any case and
+ * order), `labels` (every one of them), `folder` (the entries whose file is in
+ * that folder of the game folder, `""` its top; `recursive: true` also in its
+ * subfolders). `refs: false` leaves the reference lists out (a list or picker
+ * needs none), `records: true` adds a resource's record (`record`; assets and
+ * scenes have their own queries). `badges` (every one of them) keeps the
+ * materials that have those badges (`materialBadges`: mesh, voxel, kit,
+ * liquid, decal, graph; derived from the records, instances resolved), and
+ * nothing else. `partFor` keeps the model assets whose record names that rig
+ * as theirs (the parts a character with that model may wear).
+ * Entries come in `kind:id` order, or by `sort` (`name`, `kind` then name,
+ * `path`, or `match`: the names closest to `text` first, then by name;
+ * `descending: true` the other way), paged.
  *
  * `folders: true` adds the subfolders of `folder` (the project window's
  * folder tree): the game folder's real folders, and a folder the project's
@@ -28,6 +29,7 @@ import { readdirSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 
 import { INDEX_PAGE_DEFAULT, INDEX_PAGE_MAX, isValidSourcePath, MATERIAL_BADGES, materialBadges, resolveMaterialInstances, type MaterialDef } from '@thirdlight/project-model';
+import { compareNames, hasEveryWord, NAME_RANKS, nameRank, searchText } from '@thirdlight/shared';
 
 import type { QueryResult } from './types';
 import { assetRoot, PROJECT_OWN_ENTRIES } from './asset-files';
@@ -41,7 +43,7 @@ import type { V4State } from './store-v4';
 
 
 const ARGS = ['kind', 'kinds', 'id', 'ids', 'label', 'labels', 'badges', 'partFor', 'address', 'loadable', 'referencing', 'text', 'folder', 'recursive', 'folders', 'sort', 'descending', 'refs', 'records', 'limit', 'offset'];
-const ORDERS: readonly IndexOrder[] = ['name', 'kind', 'path'];
+const ORDERS: readonly (IndexOrder | 'match')[] = ['name', 'kind', 'path', 'match'];
 
 /** One subfolder in a `folders: true` reply. */
 interface FolderRow {
@@ -76,7 +78,7 @@ function subfolders(s: ProjectSession, index: ProjectIndex, folder: string): Fol
     if (row === undefined) out.set(f.path, f);
     else if (f.hasFolders && !row.hasFolders) out.set(f.path, { ...row, hasFolders: true });
   }
-  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true, sensitivity: 'base' }));
+  return [...out.values()].sort((a, b) => compareNames(a.name, b.name));
 }
 
 /** The subfolders the index's files are in, per folder, made once per change of the index (the disk's are read each time). */
@@ -170,7 +172,7 @@ export function serveQueryIndex(s: ProjectSession, state: V4State, projectId: st
   for (const k of Object.keys(a)) if (!ARGS.includes(k)) return failure(projectId, queryFieldUnexpected(`/args/${pointerSegment(k)}`, k, ARGS.join(', ')));
   for (const k of ['kind', 'id', 'label', 'address', 'referencing', 'partFor', 'text', 'folder'] as const) if (a[k] !== undefined && typeof a[k] !== 'string') return failure(projectId, fieldTypeError(`/args/${k}`, a[k], 'string'));
   for (const k of ['loadable', 'refs', 'records', 'recursive', 'folders', 'descending'] as const) if (a[k] !== undefined && typeof a[k] !== 'boolean') return failure(projectId, fieldTypeError(`/args/${k}`, a[k], 'boolean'));
-  if (a['sort'] !== undefined && !ORDERS.includes(a['sort'] as IndexOrder)) return failure(projectId, fieldValueType('/args/sort', a['sort'], ORDERS.join(' | '), 'sort orders the entries'));
+  if (a['sort'] !== undefined && !ORDERS.includes(a['sort'] as IndexOrder | 'match')) return failure(projectId, fieldValueType('/args/sort', a['sort'], ORDERS.join(' | '), 'sort orders the entries'));
   if (typeof a['folder'] === 'string' && a['folder'] !== '' && !isValidSourcePath(a['folder'])) return failure(projectId, fieldValueType('/args/folder', a['folder'], 'a folder of the game folder ("" its top)', 'folder is relative, with forward slashes'));
   if (a['badges'] !== undefined && (!isStringList(a['badges'], MATERIAL_BADGES.length) || !(a['badges'] as string[]).every((b) => (MATERIAL_BADGES as readonly string[]).includes(b)))) return failure(projectId, fieldValueType('/args/badges', a['badges'], MATERIAL_BADGES.join(' | '), 'badges lists material badges'));
   for (const k of ['kinds', 'ids', 'labels'] as const) {
@@ -202,19 +204,34 @@ export function serveQueryIndex(s: ProjectSession, state: V4State, projectId: st
   if (typeof a['referencing'] === 'string') keys = [...(index.referrers.get(a['referencing']) ?? [])].sort();
   else if (partsOf !== null) keys = [...(index.referrers.get(a['partFor'] as string) ?? [])].sort();
   else if (ids !== null && kinds !== null) keys = [...kinds].flatMap((k) => [...ids].map((id) => `${k}:${id}`)).filter((key) => index.entries.has(key)).sort();
-  else keys = a['sort'] !== undefined ? orderedBy(index, a['sort'] as IndexOrder) : sortedKeys(index);
+  else keys = a['sort'] !== undefined ? orderedBy(index, a['sort'] === 'match' ? 'name' : (a['sort'] as IndexOrder)) : sortedKeys(index);
   const folder = typeof a['folder'] === 'string' ? a['folder'] : null;
   const recursive = a['recursive'] === true;
   const labels = (a['labels'] as string[] | undefined) ?? null;
   const badged = a['badges'] !== undefined ? materialsWithBadges(state, a['badges'] as string[]) : null;
   const descending = a['descending'] === true;
-  const text = typeof a['text'] === 'string' && a['text'].trim() !== '' ? a['text'].trim().toLowerCase() : null;
+  const text = typeof a['text'] === 'string' ? searchText(a['text']) : null;
   const withRefs = a['refs'] !== false;
   const withRecords = a['records'] === true;
   const from = offset as number;
   const to = from + (limit as number);
   let total = 0;
   const page: Record<string, unknown>[] = [];
+  const show = (e: IndexEntry): void => {
+    const record = withRecords ? resourceRecord(state, e.kind, e.id) : undefined;
+    page.push({
+      kind: e.kind,
+      id: e.id,
+      path: e.path,
+      name: e.name,
+      labels: [...e.labels],
+      ...(e.address !== null ? { address: e.address } : {}),
+      ...(withRefs ? { refs: [...e.refs] } : {}),
+      ...(record !== undefined ? { record: JSON.parse(JSON.stringify(record)) as unknown } : {}),
+    });
+  };
+  // By match: what is found is put in order before a page is cut from it, each rank by name.
+  const ranked: IndexEntry[][] | null = a['sort'] === 'match' && text !== null ? Object.values(NAME_RANKS).map(() => []) : null;
   for (let n = 0; n < keys.length; n++) {
     const key = keys[descending ? keys.length - 1 - n : n]!;
     const e = index.entries.get(key);
@@ -229,22 +246,12 @@ export function serveQueryIndex(s: ProjectSession, state: V4State, projectId: st
     if (a['address'] !== undefined && e.address !== a['address']) continue;
     // Loadable: an address or a label (what a script may load by name).
     if (a['loadable'] !== undefined && (e.address !== null || e.labels.length > 0) !== a['loadable']) continue;
-    if (text !== null && !haystackOf(e).includes(text)) continue;
-    if (total >= from && total < to) {
-      const record = withRecords ? resourceRecord(state, e.kind, e.id) : undefined;
-      page.push({
-        kind: e.kind,
-        id: e.id,
-        path: e.path,
-        name: e.name,
-        labels: [...e.labels],
-        ...(e.address !== null ? { address: e.address } : {}),
-        ...(withRefs ? { refs: [...e.refs] } : {}),
-        ...(record !== undefined ? { record: JSON.parse(JSON.stringify(record)) as unknown } : {}),
-      });
-    }
+    if (text !== null && !hasEveryWord(text, haystackOf(e))) continue;
+    if (ranked !== null) ranked[nameRank(text!, e.name)]!.push(e);
+    else if (total >= from && total < to) show(e);
     total += 1;
   }
+  if (ranked !== null) for (const e of (descending ? ranked.reverse() : ranked).flat().slice(from, to)) show(e);
   const folderRows = a['folders'] === true ? { folders: subfolders(s, index, folder ?? '') } : {};
   if (memoKey !== null) {
     if (memo.pages.size >= ANSWERED_PAGES) memo.pages.delete(memo.pages.keys().next().value!);

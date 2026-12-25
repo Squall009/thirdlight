@@ -62,6 +62,8 @@ export interface EditorMenuInput {
   setBottomTab: (tab: BottomTab) => void;
   /** Show the project window searching for something (`t:prefab`: every prefab). */
   showProject: (search: string) => void;
+  /** Open the find box. */
+  openFind: () => void;
   /** Open the Project Settings window (at the sub-tab last shown). */
   openProjectSettings: () => void;
   /** Open a floating tool window over the Scene view (or bring it to the front). */
@@ -152,6 +154,8 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
         { label: 'Copy', shortcut: 'Ctrl+C', disabled: noSelection, reason: need, onSelect: () => void copySelection() },
         { label: 'Paste', shortcut: 'Ctrl+V', disabled: clipboardRef.current === null, reason: 'copy something first', onSelect: () => void paste() },
         { label: 'Delete', shortcut: 'Del', disabled: noSelection, reason: need, onSelect: () => void del() },
+        'separator',
+        { label: 'Find…', shortcut: 'Ctrl+K', onSelect: input.openFind },
         'separator',
         { label: `Snapping: ${snapping ? 'on' : 'off'}`, onSelect: () => setSnapping((v) => !v) },
         { label: 'Snapping settings…', onSelect: () => { setSnapDraft({ translateM: String(snapSettings.translateM), rotateDeg: String(snapSettings.rotateDeg), scale: String(snapSettings.scale) }); setDialog('snapping'); } },

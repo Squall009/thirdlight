@@ -1,11 +1,12 @@
 /**
- * The project window's search box, Unity's syntax: `t:<type>` filters by
- * kind (several `t:` widen it), `l:<label>` by label (several narrow it: an
- * item has every one), `f:<badge>` keeps the materials with that badge (what
- * a material can be used for: `f:voxel`, `f:kit`, `f:graph`, …; several
- * narrow it), and the other words are a part of the name, id or file. `t:` takes a kind (`audio`, `material`, `scene`, …), one of Unity's
- * type names for it (`AudioClip`, `Texture2D`, `Prefab`, …) or the start of a
- * kind (`t:mat`); a type that names no kind finds nothing.
+ * The search words of the project window and the find box, Unity's syntax:
+ * `t:<type>` filters by kind (several `t:` widen it), `l:<label>` by label
+ * (several narrow it: an item has every one), `f:<badge>` keeps the materials
+ * with that badge (what a material can be used for: `f:voxel`, `f:kit`,
+ * `f:graph`, …; several narrow it), and every other word is a part of the
+ * name, id or file. `t:` takes a kind (`audio`, `material`, `scene`, …), one
+ * of Unity's type names for it (`AudioClip`, `Texture2D`, `Prefab`, …) or the
+ * start of a kind (`t:mat`); a type that names no kind finds nothing.
  *
  * Pure: no DOM.
  */
@@ -15,8 +16,12 @@ import type { IndexQuery } from './catalog';
 /** Every kind the index lists: the asset kinds, the resource kinds and scenes. */
 export const PROJECT_KINDS: readonly string[] = [...ASSET_KINDS, ...RESOURCE_KIND_TABLE.map((k) => k.kind), 'scene'];
 
+/** What `t:object` names: the objects of the scenes, which the find box looks for too (no item of the project has this kind). */
+export const OBJECT_TYPE = 'object';
+
 /** Unity's (and a few common) type names for the kinds here. */
 const TYPE_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  object: [OBJECT_TYPE],
   asset: ASSET_KINDS,
   audioclip: ['audio'],
   sound: ['audio'],
@@ -52,7 +57,7 @@ export interface ProjectSearch {
   readonly labels: readonly string[];
   /** The material badges `f:` names (empty: none). */
   readonly badges: readonly string[];
-  /** The words that are not a filter (a part of the name, id or file). */
+  /** The words that are not a filter (each a part of the name, id or file). */
   readonly text: string;
 }
 
@@ -116,16 +121,21 @@ export function isSearching(s: ProjectSearch): boolean {
   return s.text !== '' || s.kinds !== null || s.labels.length > 0 || s.badges.length > 0;
 }
 
+/** How the project window orders what it lists ('' : by kind and id, and the closest names first while words are searched for). */
+export type ProjectSort = '' | 'name' | 'kind' | 'path';
+
 /**
- * What a search in `folder` (null: All assets) asks the index for: All assets lists the asset kinds unless `t:`
- * names others, and a badge is a material's, so `f:` alone lists materials.
+ * What a search in `folder` (null: the whole project) asks the index for. With nothing searched for the whole project
+ * lists the asset files; a badge is a material's, so `f:` alone lists materials.
  */
-export function searchQuery(s: ProjectSearch, folder: string | null): IndexQuery {
+export function searchQuery(s: ProjectSearch, folder: string | null, sort: ProjectSort = ''): IndexQuery {
+  const order = sort !== '' ? sort : s.text !== '' ? 'match' : null;
   return {
-    ...(s.kinds !== null ? { kinds: s.kinds } : s.badges.length > 0 ? { kinds: ['material'] } : folder === null ? { kinds: ASSET_KINDS } : {}),
+    ...(s.kinds !== null ? { kinds: s.kinds } : s.badges.length > 0 ? { kinds: ['material'] } : folder === null && !isSearching(s) ? { kinds: ASSET_KINDS } : {}),
     ...(s.badges.length > 0 ? { badges: s.badges } : {}),
     ...(s.text !== '' ? { text: s.text } : {}),
     ...(s.labels.length > 0 ? { labels: s.labels } : {}),
     ...(folder !== null ? { folder, recursive: isSearching(s) } : {}),
+    ...(order !== null ? { sort: order } : {}),
   };
 }

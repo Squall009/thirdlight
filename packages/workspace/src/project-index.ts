@@ -16,6 +16,7 @@
  * this", the model's rules decide what must resolve.
  */
 import type { ContentCatalogV4, SceneV4 } from '@thirdlight/project-model';
+import { compareNames } from '@thirdlight/shared';
 
 import { recordsOfKind, RESOURCE_KINDS, type ResourceKind, type ResourceLoading } from './resource-files';
 import { displayPathOf, loadingByKey, sceneRel, type ResourcePaths } from './store-v4';
@@ -300,7 +301,6 @@ const generations = new WeakMap<ProjectIndex, number>();
 /** How the index can be ordered besides `kind:id`. */
 export type IndexOrder = 'name' | 'kind' | 'path';
 
-const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 const orders = new WeakMap<ProjectIndex, Map<IndexOrder, { generation: number; keys: readonly string[] }>>();
 
 /**
@@ -324,7 +324,7 @@ export function orderedBy(index: ProjectIndex, order: IndexOrder): readonly stri
   };
   const kindOf = (k: string): string => index.entries.get(k)!.kind;
   // By kind: then by name within a kind.
-  const keys = [...base].sort((a, b) => (order === 'kind' ? collator.compare(kindOf(a), kindOf(b)) : 0) || collator.compare(field(a), field(b)) || rank.get(a)! - rank.get(b)!);
+  const keys = [...base].sort((a, b) => (order === 'kind' ? compareNames(kindOf(a), kindOf(b)) : 0) || compareNames(field(a), field(b)) || rank.get(a)! - rank.get(b)!);
   byOrder.set(order, { generation, keys });
   return keys;
 }

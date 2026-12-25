@@ -1,8 +1,8 @@
 /**
  * Hierarchy panel (React) — the entity tree.
  *
- * - Rows collapse and expand (the arrow); which rows are collapsed is kept in
- *   this browser per project (localStorage), never in the project.
+ * - Rows collapse and expand (the arrow); the object chosen last is shown,
+ *   whatever it is closed under and wherever it was chosen (useHierarchyList).
  * - Click selects, Ctrl/Cmd+click toggles, Shift+click selects a range.
  * - Dragging a row (or the selection it belongs to) drops it before a row
  *   (top edge), after it (bottom edge) or into it (middle): into a folder
@@ -25,7 +25,7 @@
  * the scene-index ops).
  *
  * Rows are memoised, rebuilt only when the tree's shape changes,
- * and a long list is windowed (see HIERARCHY_WINDOW_MIN_ROWS).
+ * and a long list is windowed (useHierarchyList).
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX, type MouseEvent } from 'react';
 
@@ -35,6 +35,7 @@ import {
   dropZoneAt,
   nextSelection,
   sceneDrop,
+  sceneKey,
   visibleRows,
   type DropTarget,
   type TreeRow,
@@ -45,6 +46,7 @@ import { ContextMenu } from './ContextMenu';
 import type { MenuEntry } from './MenuBar';
 import { iconSrc, iconTitle, objectIconFor, type IconTable } from '../viewport/icons';
 import { ASSET_DRAG_TYPE, parseAssetDrag, type AssetDragPayload } from '../session/placement';
+import { useClosedRows, useHierarchyList, type HierarchyAsk, type HierarchyItem } from './useHierarchyList';
 
 interface Props {
   entities: ProjectedEntity[];
@@ -60,6 +62,8 @@ interface Props {
   projectId: string;
   selectedIds: readonly string[];
   primaryId: string | null;
+  /** What the find box asks for: to show an object's row, or to filter. */
+  ask?: HierarchyAsk | null;
   onSelect: (ids: string[], primary: string | null) => void;
   /** A double-click on a row opens the object's edit mode (true: it has one); else the row is renamed. */
   onActivate?: (id: string) => boolean;
@@ -108,46 +112,7 @@ export type SceneAction =
 
 const DRAG_TYPE = 'application/x-thirdlight-entity';
 
-function collapseKey(projectId: string): string {
-  return `thirdlight.hierarchy.collapsed.${projectId}`;
-}
-
-function loadCollapsed(projectId: string): Set<string> {
-  try {
-    const raw = localStorage.getItem(collapseKey(projectId));
-    const list = raw === null ? [] : (JSON.parse(raw) as unknown);
-    return new Set(Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : []);
-  } catch {
-    return new Set();
-  }
-}
-
-/**
- * A long list is windowed — only the rows in view (plus an
- * overscan) are in the DOM, between two spacers, so a project with thousands
- * of objects scrolls, selects and renames as fast as a small one. Rows have a
- * fixed height in that mode. Short lists (the common case) render every row.
- */
-export const HIERARCHY_WINDOW_MIN_ROWS = 400;
-/** Row and scene-header heights in the windowed list (px; the CSS of `.is-windowed` matches). */
-export const HIERARCHY_ROW_PX = 24;
-export const HIERARCHY_SCENE_PX = 28;
-/** Rows rendered beyond each edge of the view. */
-const OVERSCAN_ROWS = 24;
-
-type ListItem = { type: 'scene'; scene: SceneHeaderView } | { type: 'row'; row: TreeRow };
-
-/** The item at height `y` (tops ascending, one extra entry = the total height). */
-function itemAt(tops: Float64Array, y: number): number {
-  let lo = 0;
-  let hi = tops.length - 2;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (tops[mid]! <= y) lo = mid;
-    else hi = mid - 1;
-  }
-  return Math.max(0, lo);
-}
+type ListItem = HierarchyItem<SceneHeaderView>;
 
 /** What a row needs from the panel at event time (a stable ref, so rows can be memoised). */
 interface RowHandlers {
@@ -264,7 +229,7 @@ const HierarchyRow = memo(function HierarchyRow({ entity: e, row: r, flags: f, s
   );
 });
 
-export function Hierarchy({ entities, structureKey, flags, projectId, selectedIds, primaryId, onSelect, onActivate, onRename, onMove, scenes, closedScenes, onSceneAction, onAssetDrop, icons = NO_ICONS, contextMenu, copyOf }: Props): JSX.Element {
+export function Hierarchy({ entities, structureKey, flags, projectId, selectedIds, primaryId, ask = null, onSelect, onActivate, onRename, onMove, scenes, closedScenes, onSceneAction, onAssetDrop, icons = NO_ICONS, contextMenu, copyOf }: Props): JSX.Element {
   const [filter, setFilter] = useState('');
   /** Where the context menu shows (null: closed). */
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
@@ -274,27 +239,14 @@ export function Hierarchy({ entities, structureKey, flags, projectId, selectedId
   const [hint, setHint] = useState<string | null>(null);
   /** The scene whose look "+ Scene" copies ('' : the engine defaults). */
   const [newLook, setNewLook] = useState('');
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => loadCollapsed(projectId));
   const [drop, setDrop] = useState<{ targetId: string | null; target: DropTarget } | null>(null);
   const dragging = useRef<string[] | null>(null);
   const anchor = useRef<string | null>(null);
-  const listRef = useRef<HTMLUListElement | null>(null);
-  const [view, setView] = useState({ top: 0, height: 600 });
-
-  useEffect(() => setCollapsed(loadCollapsed(projectId)), [projectId]);
-  const toggleCollapsed = (id: string): void => {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      try {
-        localStorage.setItem(collapseKey(projectId), JSON.stringify([...next]));
-      } catch {
-        // storage full or blocked: the tree still works for this page
-      }
-      return next;
-    });
-  };
+  const closedRows = useClosedRows(projectId);
+  const { closed: collapsed, toggle: toggleCollapsed } = closedRows;
+  useEffect(() => {
+    if (ask !== null) setFilter('filter' in ask ? ask.filter : '');
+  }, [ask]);
 
   // One tree per open scene (a collapsed scene hides its tree).
   // Rebuilt only when the tree's shape changes (`structureKey`),
@@ -306,7 +258,7 @@ export function Hierarchy({ entities, structureKey, flags, projectId, selectedId
         ? null
         : scenes.map((sc) => ({
             scene: sc,
-            rows: collapsed.has(`scene:${sc.sceneId}`) ? [] : visibleRows(entities.filter((e) => e.sceneId === sc.sceneId), collapsed, filter),
+            rows: collapsed.has(sceneKey(sc.sceneId)) ? [] : visibleRows(entities.filter((e) => e.sceneId === sc.sceneId), collapsed, filter),
           })),
     // `entities` is read through `shapeKey`.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- entities are read through shapeKey so transform-only edits don't rebuild the tree
@@ -325,52 +277,8 @@ export function Hierarchy({ entities, structureKey, flags, projectId, selectedId
     () => (sceneTrees === null ? rows.map((row) => ({ type: 'row' as const, row })) : sceneTrees.flatMap((t) => [{ type: 'scene' as const, scene: t.scene }, ...t.rows.map((row) => ({ type: 'row' as const, row }))])),
     [sceneTrees, rows],
   );
-  const windowed = items.length > HIERARCHY_WINDOW_MIN_ROWS;
-  const tops = useMemo(() => {
-    if (!windowed) return null;
-    const t = new Float64Array(items.length + 1);
-    for (let i = 0; i < items.length; i++) t[i + 1] = t[i]! + (items[i]!.type === 'scene' ? HIERARCHY_SCENE_PX : HIERARCHY_ROW_PX);
-    return t;
-  }, [items, windowed]);
-  const indexOf = useMemo(() => {
-    if (!windowed) return null;
-    const m = new Map<string, number>();
-    items.forEach((it, i) => m.set(it.type === 'row' ? it.row.id : `scene:${it.scene.sceneId}`, i));
-    return m;
-  }, [items, windowed]);
-
-  // The list's scroll position and height (windowed mode reads them).
-  useEffect(() => {
-    const el = listRef.current;
-    if (el === null) return;
-    const measure = (): void => setView((v) => (v.top === el.scrollTop && v.height === el.clientHeight ? v : { top: el.scrollTop, height: el.clientHeight }));
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [windowed]);
-
-  // Windowed: a new selection made elsewhere (the Scene view) scrolls its row
-  // into view — once per selection change (a later edit never yanks the list
-  // back); a row that is not listed yet (just created) is scrolled to when it appears.
-  const scrollTarget = useRef<string | null>(null);
-  useEffect(() => {
-    scrollTarget.current = primaryId;
-  }, [primaryId]);
-  useEffect(() => {
-    const el = listRef.current;
-    const target = scrollTarget.current;
-    if (!windowed || el === null || tops === null || indexOf === null || target === null) return;
-    const i = indexOf.get(target);
-    if (i === undefined) return;
-    scrollTarget.current = null;
-    const top = tops[i]!;
-    const bottom = tops[i + 1]!;
-    if (top >= el.scrollTop && bottom <= el.scrollTop + el.clientHeight) return;
-    el.scrollTop = Math.max(0, top - el.clientHeight / 2);
-    setView({ top: el.scrollTop, height: el.clientHeight });
-  }, [primaryId, windowed, tops, indexOf]);
+  const get = useCallback((id: string) => byId.get(id), [byId]);
+  const list = useHierarchyList({ items, rows: closedRows, primaryId, ask, get, filtered: filter.trim() !== '', keep: renaming?.id ?? null });
 
   const commitRename = (): void => {
     if (renaming !== null) {
@@ -393,7 +301,7 @@ export function Hierarchy({ entities, structureKey, flags, projectId, selectedId
       ev.preventDefault();
       ev.stopPropagation();
       ev.dataTransfer.dropEffect = 'copy';
-      setDrop({ targetId: `scene:${sceneId}`, target: { parentId: null, beforeId: null, zone: 'into' } });
+      setDrop({ targetId: sceneKey(sceneId), target: { parentId: null, beforeId: null, zone: 'into' } });
       return;
     }
     if (!ev.dataTransfer.types.includes(DRAG_TYPE) || dragging.current === null) return;
@@ -408,7 +316,7 @@ export function Hierarchy({ entities, structureKey, flags, projectId, selectedId
     ev.preventDefault();
     ev.dataTransfer.dropEffect = 'move';
     setHint(null);
-    setDrop({ targetId: `scene:${sceneId}`, target: { ...target, zone: 'after' } });
+    setDrop({ targetId: sceneKey(sceneId), target: { ...target, zone: 'after' } });
   };
   const overRow = (ev: DragEvent<HTMLLIElement>, id: string): void => {
     if (isAssetDrag(ev)) {
@@ -447,8 +355,8 @@ export function Hierarchy({ entities, structureKey, flags, projectId, selectedId
       endDrag();
       if (asset === null) return;
       const sceneId =
-        targetId !== null && targetId.startsWith('scene:')
-          ? targetId.slice('scene:'.length)
+        targetId !== null && targetId.startsWith(sceneKey(''))
+          ? targetId.slice(sceneKey('').length)
           : targetId !== null
             ? (byId.get(targetId)?.sceneId ?? null)
             : null;
@@ -528,14 +436,14 @@ export function Hierarchy({ entities, structureKey, flags, projectId, selectedId
   };
 
   const renderSceneHeader = (sc: SceneHeaderView): JSX.Element => {
-    const sceneCollapsed = collapsed.has(`scene:${sc.sceneId}`);
+    const sceneCollapsed = collapsed.has(sceneKey(sc.sceneId));
     return (
       <li
-        key={`scene:${sc.sceneId}`}
+        key={sceneKey(sc.sceneId)}
         data-scene-id={sc.sceneId}
         aria-label={`scene ${sc.name}`}
         aria-current={sc.active ? 'true' : undefined}
-        className={['tl-scene-header', sc.active ? 'is-active' : '', dropClass(`scene:${sc.sceneId}`)].join(' ').trim()}
+        className={['tl-scene-header', sc.active ? 'is-active' : '', dropClass(sceneKey(sc.sceneId))].join(' ').trim()}
         onClick={() => onSceneAction?.({ kind: 'activate', sceneId: sc.sceneId })}
         onDragOver={(ev) => overScene(ev, sc.sceneId)}
         onDrop={dropOn}
@@ -546,7 +454,7 @@ export function Hierarchy({ entities, structureKey, flags, projectId, selectedId
           aria-expanded={!sceneCollapsed}
           onClick={(ev) => {
             ev.stopPropagation();
-            toggleCollapsed(`scene:${sc.sceneId}`);
+            toggleCollapsed(sceneKey(sc.sceneId));
           }}
         >
           {sceneCollapsed ? '▸' : '▾'}
@@ -626,22 +534,8 @@ export function Hierarchy({ entities, structureKey, flags, projectId, selectedId
 
   const renderItem = (it: ListItem): JSX.Element | null => (it.type === 'scene' ? renderSceneHeader(it.scene) : renderRow(it.row));
 
-  // Windowed: the items in view (plus the overscan) between two spacers.
-  let body: (JSX.Element | null)[];
-  if (windowed && tops !== null) {
-    const total = tops[items.length]!;
-    const from = itemAt(tops, Math.max(0, view.top - OVERSCAN_ROWS * HIERARCHY_ROW_PX));
-    const to = Math.min(items.length - 1, itemAt(tops, view.top + view.height + OVERSCAN_ROWS * HIERARCHY_ROW_PX));
-    // A row being renamed stays mounted (its field keeps focus) even when scrolled away.
-    const renamingIndex = renaming !== null ? indexOf?.get(renaming.id) : undefined;
-    body = [<li key="tl-spacer-top" className="tl-hierarchy__spacer" role="presentation" aria-hidden="true" style={{ height: `${tops[from]}px` }} />];
-    if (renamingIndex !== undefined && renamingIndex < from) body.push(renderItem(items[renamingIndex]!));
-    for (let i = from; i <= to; i++) body.push(renderItem(items[i]!));
-    if (renamingIndex !== undefined && renamingIndex > to) body.push(renderItem(items[renamingIndex]!));
-    body.push(<li key="tl-spacer-bottom" className="tl-hierarchy__spacer" role="presentation" aria-hidden="true" style={{ height: `${Math.max(0, total - tops[to + 1]!)}px` }} />);
-  } else {
-    body = items.map(renderItem);
-  }
+  /** What the rows that are not drawn take above and below the drawn ones (a windowed list). */
+  const spacer = (px: number): JSX.Element | false => list.windowed && <li className="tl-hierarchy__spacer" role="presentation" aria-hidden="true" style={{ height: `${px}px` }} />;
 
   return (
     <div className="tl-panel tl-hierarchy">
@@ -685,18 +579,11 @@ export function Hierarchy({ entities, structureKey, flags, projectId, selectedId
       )}
       {hint !== null && <div className="tl-hierarchy__hint" role="status">{hint}</div>}
       <ul
-        ref={listRef}
-        className={['tl-hierarchy__list', drop !== null && drop.targetId === null ? 'is-drop-root' : '', windowed ? 'is-windowed' : ''].join(' ').replace(/\s+/g, ' ').trim()}
+        ref={list.listRef}
+        className={['tl-hierarchy__list', drop !== null && drop.targetId === null ? 'is-drop-root' : '', list.windowed ? 'is-windowed' : ''].join(' ').replace(/\s+/g, ' ').trim()}
         aria-label="Hierarchy"
         data-rows={rows.length}
-        onScroll={
-          windowed
-            ? (ev) => {
-                const el = ev.currentTarget;
-                setView((v) => (v.top === el.scrollTop && v.height === el.clientHeight ? v : { top: el.scrollTop, height: el.clientHeight }));
-              }
-            : undefined
-        }
+        onScroll={list.onScroll}
         onDragOver={(ev) => {
           if (isAssetDrag(ev)) {
             ev.preventDefault();
@@ -719,7 +606,9 @@ export function Hierarchy({ entities, structureKey, flags, projectId, selectedId
         }}
         onDrop={dropOn}
       >
-        {body}
+        {spacer(list.above)}
+        {list.drawn.map((i) => renderItem(items[i]!))}
+        {spacer(list.below)}
         {rows.length === 0 && <li className="tl-row tl-row--empty">no entities</li>}
       </ul>
       {menuAt !== null && contextMenu !== undefined && <ContextMenu at={menuAt} items={contextMenu()} label="Hierarchy context menu" onClose={closeMenu} />}

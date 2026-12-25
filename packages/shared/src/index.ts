@@ -47,6 +47,7 @@ export { grownArray, grownCapacity, type GrowableArray } from './grow';
 export { MEMORY_BUDGET_IDS, ResidentBytes, residentBytes, type MemoryBudgetId, type ResidentReader, type ResidentReading } from './resident-bytes';
 export { PathSearch, type SearchGraph, type SearchRequest, type SearchStatus } from './path-search';
 export { hashText64, textDigest } from './text-hash';
+export { compareNames, hasEveryWord, NAME_RANKS, nameRank, searchText, type SearchText } from './text-match';
 export { FocusQueue } from './focus-queue';
 export { bucketMemoryGiB, bucketSystemMemoryGiB, MACHINE_MEMORY_MAX_GIB, MACHINE_MEMORY_URL_PARAMS, machineMemoryFromQuery, machineMemoryQuery, SYSTEM_MEMORY_MARGIN, type MachineMemoryFigures } from './machine-memory';
 export { CPU_PROFILE_FILE_PATTERN, PROFILE_CAPTURE_FILE_PATTERN, PROFILE_CAPTURE_MIN_SECONDS, PROFILE_CAPTURE_QUERY, profileCaptureFileNameAt, profileCaptureSeconds, SHELL_PAGE_FLAGS, shellPageFlag, TRACE_FILE_PATTERN } from './profile-capture-file';
