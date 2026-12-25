@@ -87,7 +87,7 @@ export const GRAPHICS_START_MS = 60_000;
 export const GRAPHICS_STARTS_MAX = 3;
 
 /**
- * What the shell does when the graphics process is gone (`gone`: the how manieth, `sinceStart` ms after the start).
+ * What the shell does when the graphics process is gone (`gone`: how many are by now; `sinceStart`: ms since the start).
  * Chromium starts another and the game draws again on it, in the same graphics mode (switches.ts). A mode that never
  * came up would go on dying behind a black window: there the program starts again and leaves Chromium its lesser modes
  * (`fallback`: it was started so).
