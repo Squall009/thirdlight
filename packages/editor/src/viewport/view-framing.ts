@@ -10,6 +10,7 @@ import type { SceneAdapter } from '@thirdlight/three-adapter';
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ProjectedEntity } from '../session/projection';
+import { showsSprite } from './entity-overlays';
 import { ENTRY_LEVEL_DEG, framePose, insideBox, NO_INSETS, viewPitchDeg, viewShowsBox, type FrameInsets } from './frame-view';
 import type { SceneQueries } from './scene-queries';
 
@@ -170,7 +171,7 @@ export class ViewFraming {
     const box = new THREE.Box3();
     const at = new THREE.Vector3();
     for (const e of entities) {
-      if (e.kind !== 'box' && e.kind !== 'model') continue; // lights/cameras are markers, not content
+      if (e.kind !== 'box' && e.kind !== 'model' && !showsSprite(e)) continue; // lights/cameras are markers, not content
       const m = queries.worldOf(e.id);
       if (m !== null) box.expandByPoint(at.setFromMatrixPosition(m));
       if (e.kind === 'box') box.union(queries.boundsOf([e.id], () => true));

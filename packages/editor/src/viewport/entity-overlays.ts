@@ -113,7 +113,7 @@ function buildKeyOf(e: ProjectedEntity): string {
 }
 
 /** Whether the object is seen by itself, as a sprite of a sheet. */
-const showsSprite = (e: ProjectedEntity): boolean => ((e.components['sprite'] as { sheet?: string } | undefined)?.sheet ?? '') !== '';
+export const showsSprite = (e: Pick<ProjectedEntity, 'components'>): boolean => ((e.components['sprite'] as { sheet?: string } | undefined)?.sheet ?? '') !== '';
 
 interface Built {
   readonly group: THREE.Group;
