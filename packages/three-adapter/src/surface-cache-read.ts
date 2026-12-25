@@ -113,32 +113,32 @@ export function buildSurfaceRead(builder: { material?: unknown }): number {
   return ((builder.material as Record<string, unknown> | undefined)?.[SURFACE_READ_VARIANT] as number | undefined) ?? 0;
 }
 
-/** Per reading draw: the lookup buffer its bindings were last refreshed with. */
-const tableSeen = new WeakMap<object, THREE.StorageBufferAttribute>();
+/** Per reading draw: which buffers and textures its bindings were last refreshed with (`SurfaceCacheTextures.revision`). */
+const revisionSeen = new WeakMap<object, number>();
 let tableRefreshInstalled = false;
 
 /**
- * A reading draw's refresh: three rebinds a storage node whose `value` was swapped only on a full refresh, which an
- * unchanged Static draw does not get, so a draw that last bound a lookup buffer the table has since outgrown is
- * refreshed fully once (else it reads the old, smaller buffer and misses every row added after it).
+ * A reading draw's refresh: three rebinds a storage or texture node whose `value` was swapped only on a full refresh,
+ * which an unchanged Static draw does not get, so a draw that last bound a lookup buffer or saved pages outgrown since
+ * is refreshed fully once (else it reads the old, smaller ones and misses all that was added after it).
  */
-export function refreshOnTableGrowth(needs: NeedsRefresh, tex: SurfaceCacheTextures): NeedsRefresh {
+function refreshOnGrowth(needs: NeedsRefresh, tex: SurfaceCacheTextures): NeedsRefresh {
   return (renderObject, frame) => {
+    tex.drawn = true;
     const refresh = needs(renderObject, frame);
-    const was = tableSeen.get(renderObject);
-    if (was === tex.table) return refresh;
-    tableSeen.set(renderObject, tex.table);
+    if (revisionSeen.get(renderObject) === tex.revision) return refresh;
+    revisionSeen.set(renderObject, tex.revision);
     return THREE.RenderObjectRefreshType.FULL;
   };
 }
 
-/** Teach the node materials to refresh a reading draw when the lookup buffer it binds was replaced (idempotent). */
+/** Teach the node materials to refresh a reading draw when the lookup buffer or the saved pages it binds were replaced (idempotent). */
 function installTableRefresh(): void {
   if (tableRefreshInstalled) return;
   tableRefreshInstalled = true;
   addRefreshRule('surface-table', (needs, _builder, material) => {
     const tex = (material as unknown as Record<string, unknown>)[SURFACE_READ_TEXTURES] as SurfaceCacheTextures | null | undefined;
-    return tex instanceof SurfaceCacheTextures ? refreshOnTableGrowth(needs, tex) : null;
+    return tex instanceof SurfaceCacheTextures ? refreshOnGrowth(needs, tex) : null;
   });
 }
 
@@ -153,9 +153,15 @@ let texturesMade = 0;
 export class SurfaceCacheTextures {
   /** Tells textures apart in programs' keys (two pages' scenes never share a reading program's bindings). */
   readonly id = ++texturesMade;
-  /** Storage array textures the light pass writes (live), or array textures of a bake's saved pages. */
-  readonly atlas: THREE.Texture;
+  /** Storage array textures the light pass writes (live), or the array texture of the saved pages ({@link setSavedPages}). */
+  atlas: THREE.Texture;
   readonly rings: THREE.Texture;
+  /** The atlas as every reading program samples it. */
+  readonly atlasNode: N;
+  /** Counts the lookup buffers and saved pages that took another's place, or went: each reading draw is to bind what there is then. */
+  revision = 0;
+  /** Something was drawn with these since {@link takeDrawn}. */
+  drawn = false;
   /**
    * A bake's saved light (WebGL 2, the low tier): its texels hold only the
    * lights a bake keeps the direct light of, so a reading pixel adds them to
@@ -207,17 +213,16 @@ export class SurfaceCacheTextures {
 
   /**
    * `pages` and `ringLayers`: the most the cache's budget can hold (the
-   * colours' buffer is made once for them); `savedTexels`: a bake's pages
-   * (saved light), and `savedRings` its terrains' ring layers
-   * (`ringLayers` of them).
+   * colours' buffer is made once for them); `savedPages`: the texture the
+   * bakes' pages are in (saved light; whoever made it lets it go).
    */
-  constructor(readonly pages: number, readonly ringLayers: number, savedTexels?: Uint16Array, savedRings?: Uint16Array) {
+  constructor(readonly pages: number, readonly ringLayers: number, savedPages?: THREE.DataArrayTexture) {
     installTableRefresh();
-    this.saved = savedTexels !== undefined;
-    if (savedTexels !== undefined) {
-      this.atlas = arrayTexture(SURFACE_PAGE_TEXELS, THREE.ClampToEdgeWrapping, 'surface cache saved atlas', savedTexels, pages);
-      // A bake without terrain: one empty layer to bind.
-      this.rings = savedRings !== undefined && ringLayers > 0 ? arrayTexture(TERRAIN_RING_TEXELS, THREE.RepeatWrapping, 'surface cache saved rings', savedRings, ringLayers) : arrayTexture(1, THREE.RepeatWrapping, 'surface cache saved rings', new Uint16Array(4), 1);
+    this.saved = savedPages !== undefined;
+    if (savedPages !== undefined) {
+      this.atlas = savedPages;
+      // No terrain is drawn from a bake: one empty layer to bind.
+      this.rings = arrayTexture(1, THREE.RepeatWrapping, 'surface cache saved rings', new Uint16Array(4));
       this.albedo = null;
       this.albedoNode = null;
     } else {
@@ -227,15 +232,26 @@ export class SurfaceCacheTextures {
       this.albedo = new THREE.StorageBufferAttribute(new Uint32Array(words), 1);
       this.albedoNode = TSL.storage(this.albedo, 'uint', words).toAtomic();
     }
+    this.atlasNode = texture(this.atlas);
     this.albedoRingsAt = pages * ALBEDO_CELLS;
     // A stand-in until the first packing (a binding is never empty).
     this.table = new THREE.StorageBufferAttribute(new Uint32Array(4), 4);
     this.tableNode = TSL.storage(this.table, 'uvec4', this.table.count).toReadOnly();
   }
 
-  /** Textures of a bake's saved pages (`pages` × `SURFACE_PAGE_TEXELS`² RGBA half floats) and ring layers (`ringLayers` × `TERRAIN_RING_TEXELS`²), read as saved light. */
-  static saved(texels: Uint16Array, pages: number, rings: Uint16Array = new Uint16Array(0), ringLayers = 0): SurfaceCacheTextures {
-    return new SurfaceCacheTextures(pages, ringLayers, texels, ringLayers > 0 ? rings : undefined);
+  /** The saved pages are in `atlas` now, a larger texture than before that holds what the last one did where it was. */
+  setSavedPages(atlas: THREE.DataArrayTexture): void {
+    if (atlas === this.atlas) return;
+    this.atlas = atlas;
+    (this.atlasNode as unknown as { value: THREE.Texture }).value = atlas;
+    this.revision += 1;
+  }
+
+  /** Whether anything was drawn with these since this was asked last: a draw keeps what it reads until its next program is there. */
+  takeDrawn(): boolean {
+    const { drawn } = this;
+    this.drawn = false;
+    return drawn;
   }
 
   /**
@@ -262,6 +278,7 @@ export class SurfaceCacheTextures {
       this.table = new THREE.StorageBufferAttribute(words, 4);
       this.retired.push(was);
       (this.tableNode as unknown as { value: THREE.StorageBufferAttribute }).value = this.table;
+      this.revision += 1;
     }
     const held = words === was.array || (grownFrom === was.array && growStorageByCopy(renderer, [[was, this.table]]));
     if (held) for (const r of changed ?? []) this.table.addUpdateRange(r.start, r.count);
@@ -310,15 +327,18 @@ export class SurfaceCacheTextures {
     return r.backend.get(this.albedo).buffer ?? null;
   }
 
+  /** Something still drawn with these after all binds them anew (three keeps an unchanged draw's bind groups, and a frame with a buffer that is gone is refused whole). */
   dispose(): void {
-    for (const t of [this.atlas, this.rings]) t.dispose();
+    this.revision += 1;
+    if (!this.saved) this.atlas.dispose();
+    this.rings.dispose();
     for (const b of [this.table, ...this.retired]) b.dispose();
   }
 }
 
-/** A cache texture: a storage array texture the passes write, or (`data`) an array texture of saved texels. */
-function arrayTexture(side: number, wrap: THREE.Wrapping, name: string, data?: Uint16Array, layers = 1): THREE.Texture {
-  const t = data !== undefined ? new THREE.DataArrayTexture(data, side, side, layers) : new THREE.StorageArrayTexture(side, side, 1);
+/** A cache texture: a storage array texture the passes write, or (`data`) an array texture of one layer nothing writes. */
+function arrayTexture(side: number, wrap: THREE.Wrapping, name: string, data?: Uint16Array): THREE.Texture {
+  const t = data !== undefined ? new THREE.DataArrayTexture(data, side, side, 1) : new THREE.StorageArrayTexture(side, side, 1);
   t.type = THREE.HalfFloatType;
   t.format = THREE.RGBAFormat;
   t.magFilter = THREE.LinearFilter;
@@ -721,7 +741,7 @@ export class SurfaceReadLightNode extends (THREE.LightingNode as unknown as new 
   }
   setup(builder: N): null {
     const { layer, uv, found, rings } = lookupNodes(builder, this.tex, this.kind);
-    const map = texture(rings ? this.tex.rings : this.tex.atlas, uv).depth(layer).level(float(0));
+    const map = (rings ? texture(this.tex.rings, uv) : this.tex.atlasNode.sample(uv)).depth(layer).level(float(0));
     const t = select(found, map, TSL.vec4(0));
     // Alpha: 0 where nothing is lit, 1 + the sun's share where it is (a filtered lookup blends the two).
     const lit = clamp(t.w, float(0), float(SURFACE_TEXEL_LIT));

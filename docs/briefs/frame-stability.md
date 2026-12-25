@@ -24,10 +24,13 @@ occlusion from one without it ended the picture (D1916); and, all in the light o
 lists made anew at each change (D1921), light read where it lay before (D1922), a sun that changes at once shown as a
 mix of two (D1923), bounce points left dark (D1924) and every surface's colour written in one frame (D1925). So is what
 the shading reads the bounce points from, made and sent in one frame after each placement in scenes without a block
-world (D1927), and a wall a bake saved between two bounce points, at times not sent (D1931). One fault came with the
-fix of cause 1 and is gone: props that had just joined vanished for a frame (D1926). Left open: a sky picture's
-colours step at both ends of a fade in a look without effects (D1917); a zone's saved light comes in one frame at low
-(D1928) and is written tile by tile at medium and high (D1929); three smaller single steps (D1930).
+world (D1927), and a wall a bake saved between two bounce points, at times not sent (D1931). In zones with baked light:
+all of it copied and sent again at low whenever a zone came or went (D1928), and lamps lit live going out for some
+frames at medium and high (D1934). Faults that came with the fix of cause 1 and are gone: props that had just joined
+vanished for a frame (D1926), or for some where two waited for one program (D1932); at low the first zone's props lost
+their baked light when another zone came or went (D1933); frames refused where the live light's textures are made anew
+(D1935). Left open: a sky picture's colours step at both ends of a fade in a look without effects (D1917); a zone's
+saved light is written tile by tile at medium and high (D1929); three smaller single steps (D1930).
 
 ## To measure on hardware
 

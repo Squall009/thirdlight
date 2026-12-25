@@ -39,7 +39,9 @@ import { SurfaceLookup, SURFACE_READ } from './surface-cache-lookup';
 import { COLOUR_TURNS, SURFACE_READ_ALL, SURFACE_READ_LIVE_KEY, SurfaceCacheTextures } from './surface-cache-read';
 import { savedLights, sunLight, type CacheLight } from './surface-changes';
 import { runSurfaceBake, type BakePart, type SurfaceBakeOptions, type SurfaceBakeOutcome } from './adapter-surface-bake';
-import { AdapterSavedLight, LOOKUP_MS, lookupKey, packLookup, type SavedLightDiagnostics, type SurfaceBakeLike } from './adapter-saved-light';
+import { AdapterSavedLight, LOOKUP_MS, lookupKey, packLookup, type SavedLightDiagnostics } from './adapter-saved-light';
+import type { SceneBakes } from './saved-bakes';
+import { WornTextures } from './worn-textures';
 import { REFLECTION_TRACER_KEY, type ReflectionTracer } from './post-reflections';
 import { AdapterLightingViews, type LightingViewCounts, type LightingViewState } from './adapter-lighting-views';
 import { gpuPassHides } from './gpu-pass-hides';
@@ -109,8 +111,9 @@ export class AdapterSurfaceLight {
   private off: SurfaceLightDiagnostics['off'] = 'starting';
   readonly lights: SurfaceLights;
   private readonly liveProbes: AdapterLiveProbes | null;
-  /** What materials read (made with the first live runtime). */
+  /** What materials read (made with the first live runtime), and what they read before. */
   private textures: SurfaceCacheTextures | null = null;
+  private readonly worn = new WornTextures();
   /** The lookup's words, kept between packings. */
   private readonly lookup = new SurfaceLookup();
   private lookupFor = '';
@@ -148,12 +151,12 @@ export class AdapterSurfaceLight {
   private gpuHidden = false;
   private readonly unregister: () => void;
 
-  constructor(private readonly host: SurfaceCacheHost, private readonly scene: THREE.Scene, docs: ReadonlyMap<string, EntityDoc>, graph: RenderGraph, probes: ProbeLightingHost | null = null, lighting: { bakes: Readonly<Record<string, { surface?: SurfaceBakeLike } | undefined>> | null; loadBytes?: ((assetId: string) => Promise<Uint8Array>) | undefined; changed?: () => void } = { bakes: null }) {
+  constructor(private readonly host: SurfaceCacheHost, private readonly scene: THREE.Scene, docs: ReadonlyMap<string, EntityDoc>, graph: RenderGraph, probes: ProbeLightingHost | null = null, lighting: { bakes: SceneBakes | null; loadBytes?: ((assetId: string) => Promise<Uint8Array>) | undefined; changed?: () => void } = { bakes: null }) {
     this.lights = new SurfaceLights(docs, graph);
     host.probesReplaced = () => scene.children.some((o) => readVolumeLight(o));
     this.liveProbes = probes === null ? null : new AdapterLiveProbes(host, probes, scene);
     this.changed = lighting.changed ?? (() => undefined);
-    this.saved = new AdapterSavedLight(host, scene, probes, lighting.loadBytes, this.changed);
+    this.saved = new AdapterSavedLight(host, scene, probes, this.worn, lighting.loadBytes, this.changed);
     this.saved.setBakes(lighting.bakes);
     const q = new URLSearchParams(pageSearch());
     this.viewOn = q.get('surfaceCacheView') === '1';
@@ -172,7 +175,7 @@ export class AdapterSurfaceLight {
   }
 
   /** The project's bakes (their saved lighting is drawn where the light is not live). */
-  setBakes(bakes: Readonly<Record<string, { surface?: SurfaceBakeLike } | undefined>> | null): void {
+  setBakes(bakes: SceneBakes | null): void {
     this.saved.setBakes(bakes);
   }
 
@@ -187,6 +190,7 @@ export class AdapterSurfaceLight {
    * lit (what comes next changes it again, and the lighting would take the time the arrivals need).
    */
   beforeFrame(renderer: AnyRenderer, sceneLights: SceneLights, eye: ArrayLike<number>, arriving = false): void {
+    this.worn.frame();
     const all = this.lights.now(sceneLights);
     this.allLights = all;
     const lights = this.part === null ? all : savedLights(all, this.part);
@@ -315,7 +319,7 @@ export class AdapterSurfaceLight {
     delete this.scene.userData[REFLECTION_TRACER_KEY];
     this.lookupFor = '';
     this.lookup.bound(device?.limits?.maxStorageBufferBindingSize);
-    this.textures?.dispose();
+    if (this.textures !== null) this.worn.keep(this.textures);
     this.textures = null;
     this.device = device;
     if (device === null) return;
@@ -361,6 +365,7 @@ export class AdapterSurfaceLight {
       (e: unknown) => {
         // A device that cannot make the pass draws the saved light, as WebGL 2 does.
         console.warn(`surface cache: no live light (${e instanceof Error ? e.message : String(e)})`);
+        tex.dispose();
         this.failed = true;
       },
     );
@@ -405,7 +410,7 @@ export class AdapterSurfaceLight {
   get settled(): boolean {
     const { host } = this;
     if (this.runtime !== null) return host.relight.isSettled && host.probesSettled && !this.lookupBehind && !this.probesBehind && !this.coloursBehind;
-    return this.off !== 'starting' && !this.saved.loading() && !(this.read() && (host.arriving || this.saved.behind));
+    return this.off !== 'starting' && !this.saved.loading && !(this.read() && (host.arriving || this.saved.behind));
   }
 
   /** Whether the next frames bring more of the light: a view drawn on demand draws on until they do not. */
@@ -516,7 +521,7 @@ export class AdapterSurfaceLight {
     this.unregister();
     this.clearView();
     this.views.dispose();
-    this.saved.drop();
+    this.saved.dispose();
     this.liveProbes?.dispose();
     this.runtime?.dispose();
     this.runtime = null;
@@ -524,6 +529,7 @@ export class AdapterSurfaceLight {
     delete this.scene.userData[REFLECTION_TRACER_KEY];
     this.textures?.dispose();
     this.textures = null;
+    this.worn.dispose();
     this.device = null;
   }
 }

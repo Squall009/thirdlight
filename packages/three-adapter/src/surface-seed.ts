@@ -36,12 +36,18 @@ import { MARKED_BOXES, joinBoxes, type CacheLight, type ChangedBox, type Surface
 import type { LiveProbes, SavedProbeGrid } from './surface-probes';
 import type { SurfaceRelight } from './surface-relight';
 
-/** The saved light the live light starts from (the loaded scenes' bakes together). */
-export interface SurfaceSeed {
+/** A bake's surfaces, as the live light starts from them (one object for as long as the bake is loaded: it tells it from others). */
+export interface SeedPart {
   /** The saved tiles by key, their blocks on `texels`' pages. */
   readonly tiles: ReadonlyMap<string, SavedSurfaceTile>;
   /** The saved pages (`SURFACE_PAGE_TEXELS`² RGBA half floats each). */
   readonly texels: Uint16Array;
+}
+
+/** The saved light the live light starts from (the loaded scenes' bakes together). */
+export interface SurfaceSeed {
+  /** Each bake's surfaces: of two tiles of one key the later one's is taken. */
+  readonly parts: readonly SeedPart[];
   /** The saved probe grids by tile key (null: none saved under it). */
   probes(key: string): SavedProbeGrid | null;
   /** The bakes' lights as they were (baked and mixed; null: not known). */
@@ -53,6 +59,16 @@ export interface SeedCopy {
   readonly to: AtlasBlock;
   readonly from: AtlasBlock;
   readonly texels: Uint16Array;
+}
+
+/** The bake that `seed` has tile `key` from, and the tile as it saved it (null: none did). */
+function savedIn(seed: SurfaceSeed | null, key: string): { readonly part: SeedPart; readonly tile: SavedSurfaceTile } | null {
+  const parts = seed?.parts ?? [];
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const tile = parts[i]!.tiles.get(key);
+    if (tile !== undefined) return { part: parts[i]!, tile };
+  }
+  return null;
 }
 
 export interface SurfaceSeedingDeps {
@@ -76,14 +92,16 @@ export class SurfaceSeeding {
   private held = false;
   private copies: SeedCopy[] = [];
   private cleared: AtlasBlock[] = [];
-  /** The resident tiles wait for the seed (it came, or the light went live), and those of them yet to be looked up in it. */
+  /** The resident tiles wait for the seed (the light went live), or those of bakes that came do, and those of them yet to be looked up in it. */
   private residentDue = false;
+  private came: SeedPart[] = [];
   private due: string[] = [];
   /** The probes' layout the seed was given to, and the giving under way. */
   private probeLayout = -1;
   private probeJob: { readonly layout: number; readonly steps: Steps<void> } | null = null;
-  /** Where the scenes differ from the seed (geometry changes since the bake; null: not compared yet). */
-  private changedBoxes: ChangedBox[] | null = null;
+  /** Where the scenes differ from the seed, by the tile that does (geometry changes since the bake); not compared yet with the seed as it is now. */
+  private differs: ReadonlyMap<string, ChangedBox> = new Map();
+  private uncompared = true;
   /** Tiles changed since the bake, found as they are looked up, with where they are and were. */
   private readonly redrawn = new Map<string, readonly ChangedBox[]>();
   /** Of all those, the ones not marked yet; and all of them as few boxes that hold them (null: to be made). */
@@ -98,14 +116,27 @@ export class SurfaceSeeding {
 
   constructor(private readonly d: SurfaceSeedingDeps) {}
 
-  /** The saved light to start from (null: none). */
+  /**
+   * The saved light to start from (null: none). A bake that was in the last
+   * one too has given its tiles their light, or is about to: only those of
+   * bakes that came are given theirs, else what was lit since (a realtime
+   * lamp's light, which no bake saves) would go out where nothing changed.
+   */
   set(seed: SurfaceSeed | null): void {
     if (seed === this.seed) return;
+    const was = this.seed;
     this.seed = seed;
-    this.startOver();
-    this.changedBoxes = null;
-    this.redrawn.clear();
-    this.unmarked = [];
+    const had = new Set(was?.parts);
+    this.came = (seed?.parts ?? []).filter((p) => !had.has(p) || this.came.includes(p));
+    this.probeLayout = -1;
+    this.probeJob = null;
+    this.uncompared = true;
+    for (const key of this.redrawn.keys()) if (savedIn(seed, key)?.tile !== savedIn(was, key)?.tile) this.redrawn.delete(key);
+    if (seed === null) {
+      this.due = [];
+      this.differs = new Map();
+      this.unmarked = [];
+    }
     this.joined = null;
   }
 
@@ -147,9 +178,9 @@ export class SurfaceSeeding {
 
   /** A resident tile takes the saved light: true when it did. */
   private tile(key: string): boolean {
-    const seed = this.seed;
-    const s = seed?.tiles.get(key);
-    if (seed === null || s === undefined || this.held) return false;
+    const saved = this.held ? null : savedIn(this.seed, key);
+    if (saved === null) return false;
+    const { tile: s, part } = saved;
     const t = this.d.tile(key);
     const r = this.d.cache.residentOf(key);
     if (t === undefined || r === null) return false;
@@ -163,7 +194,7 @@ export class SurfaceSeeding {
       return false;
     }
     if (s.level !== r.level || s.blocks.length !== r.blocks.length || s.blocks.some((b, i) => b.side !== r.blocks[i]!.side)) return false;
-    r.blocks.forEach((to, i) => this.copies.push({ to, from: s.blocks[i]!, texels: seed.texels }));
+    r.blocks.forEach((to, i) => this.copies.push({ to, from: s.blocks[i]!, texels: part.texels }));
     for (const u of this.d.unitsOf(key)) {
       this.d.relight.settle(u);
       this.lit.push(u);
@@ -185,18 +216,23 @@ export class SurfaceSeeding {
   frame(live: boolean, more: () => boolean = () => true): void {
     const { seed } = this;
     if (seed === null || this.held) return;
-    if (this.changedBoxes === null) {
-      this.changedBoxes = this.compare(seed);
-      if (this.changedBoxes !== null) this.found(this.changedBoxes);
-    }
-    if (live && this.residentDue) {
-      this.residentDue = false;
-      this.due = [];
-      this.d.cache.forEachResident((key) => this.due.push(key));
-    }
+    if (this.uncompared) this.compare(seed);
+    if (live) this.residentsDue();
     for (let n = 0; this.due.length > 0 && (n < LOOKED_UP_LEAST || more()); n += 1) this.tile(this.due.pop()!);
     this.stepProbes(seed, more);
     this.mark(seed);
+  }
+
+  /** The resident tiles that are to be looked up in the seed: all of them, or those that a bake that came has the light of. */
+  private residentsDue(): void {
+    if (!this.residentDue && this.came.length === 0) return;
+    const { cache } = this.d;
+    if (this.residentDue) {
+      this.due = [];
+      cache.forEachResident((key) => this.due.push(key));
+    } else for (const part of this.came) for (const key of part.tiles.keys()) if (savedIn(this.seed, key)?.part === part && cache.residentOf(key) !== null) this.due.push(key);
+    this.residentDue = false;
+    this.came = [];
   }
 
   /** Tiles or probes that do not have the seed's light yet. */
@@ -226,7 +262,7 @@ export class SurfaceSeeding {
     const took = probes.takeSeeded();
     this.seededProbes += took;
     if (this.lit.length === 0 && took === 0 && this.unmarked.length === 0) return;
-    this.joined ??= joinBoxes([...(this.changedBoxes ?? []), ...[...this.redrawn.values()].flat()], MARKED_BOXES);
+    this.joined ??= joinBoxes([...this.differs.values(), ...[...this.redrawn.values()].flat()], MARKED_BOXES);
     const changed = changes.reachedFrom(this.joined);
     if (this.lit.length > 0) {
       relight.markAmong(this.lit, changes.sinceBake(seed.lights));
@@ -243,28 +279,30 @@ export class SurfaceSeeding {
   }
 
   /**
-   * The bake's tiles against those listed now: a box round each tile listed
-   * that the bake did not save, and round each saved tile no longer listed
-   * (a file saved without boxes: everywhere). Null until every surface is made.
+   * The bakes' tiles against those listed now: a box round each tile listed
+   * that no bake saved, and round each saved tile no longer listed (a file
+   * saved without boxes: everywhere). Those that differed before are marked
+   * already. Nothing until every surface is made.
    */
-  private compare(seed: SurfaceSeed): ChangedBox[] | null {
+  private compare(seed: SurfaceSeed): void {
     const listed = this.d.listed();
-    if (listed === null) return null;
-    const out: ChangedBox[] = [];
+    if (listed === null) return;
+    const out = new Map<string, ChangedBox>();
     const keys = new Set<string>();
     for (const t of listed) {
       keys.add(t.key);
-      if (!seed.tiles.has(t.key)) out.push({ min: t.min, max: t.max });
+      if (!seed.parts.some(({ tiles }) => tiles.has(t.key))) out.set(t.key, { min: t.min, max: t.max });
     }
-    for (const [key, t] of seed.tiles) {
-      if (keys.has(key)) continue;
-      if (t.min !== undefined && t.max !== undefined) out.push({ min: t.min, max: t.max });
-      else {
+    for (const { tiles } of seed.parts) {
+      for (const [key, t] of tiles) {
+        if (keys.has(key)) continue;
         // Where it stood is not known: every surface lit so far.
-        const b = this.d.relight.bounds();
-        if (b !== null) out.push(b);
+        const box = t.min !== undefined && t.max !== undefined ? { min: t.min, max: t.max } : this.d.relight.bounds();
+        if (box !== null) out.set(key, box);
       }
     }
-    return out;
+    this.found([...out].filter(([key]) => !this.differs.has(key)).map(([, box]) => box));
+    this.differs = out;
+    this.uncompared = false;
   }
 }
