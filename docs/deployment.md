@@ -58,6 +58,7 @@ backups under `backups/`), writes the owner token to
 Thirdlight is running.
   editor:   http://127.0.0.1:8501/#token=<token>
   projects: /home/dadmin/thirdlight/projects
+  backups:  /home/dadmin/thirdlight/backups
   token:    /home/dadmin/thirdlight/owner-token
   MCP:      THIRDLIGHT_AUTHORING_ORIGIN=... THIRDLIGHT_MCP_TOKEN=<the token> node .../mcp.mjs ...
 ```
@@ -69,7 +70,8 @@ that `http://127.0.0.1:8501/` is enough. Ctrl+C stops the backend cleanly
 (projects are released for the next start).
 
 Options: `--data-root DIR`, `--port N`, `--preview-port N`, `--build`
-(rebuild `dist/` first), `--host HOST`.
+(rebuild `dist/` first), `--host HOST`, `--backups DIR` or `off`
+([Backup and restore](#backup-and-restore)).
 
 **Reaching it from another machine.** The backend allows only exact
 origins and the play preview embeds the editor origin, so the browser must
@@ -222,31 +224,50 @@ desktop GPU.
 
 ## Backup and restore
 
-Stop the backend (or release the project through
-`POST /api/v1/admin/projects/<id>/release`) first; a project a running
-backend owns is refused.
+The server backs its projects up by itself: from two minutes after its start on, once an hour, every project that
+changed since its last backup, while it is in use. A backup is the project as it was at one moment, never half of a
+change. The project list says when each project was backed up last, and its **backups** button makes a copy of the
+project from any of them ([Projects](manual/features/projects.md#backups)).
+
+- **Where**: `<data root>/backups/auto/<project id>/<UTC time>/`, one folder a backup, with the project's files as
+  they are in the project and `backup-manifest.json` (each file's SHA-256, written last). That is the data root's own
+  disk: it helps against a damaged or deleted project, not against a broken disk. `--backups DIR` (of
+  `tools/start.mjs`) puts them on another disk or a mounted share; `--backups off` makes none.
+- **What stays**: all of the last day, then the last of each day for two weeks, then the last of each week for eight
+  weeks. The older ones go as new ones are made, so a project nobody works on keeps what it has.
+- **The room they take**: a file that did not change since the backup before is the same file on the disk (a hard
+  link), so a backup takes the room of what changed. The first one of a project is a whole copy, and on a disk that
+  makes no hard links (exFAT, some network shares) every one is.
+- **A full disk**: 5 GB, or a tenth of a small disk, stay free. A backup that needs more is not made, and the project
+  list and the project's Problems say so until one is made again.
+- **Left out**: `cache/`, which the server makes again when a copy is opened, and `node_modules`; and the process
+  state in `.thirdlight/`.
+- **How often**: `THIRDLIGHT_BACKUP_EVERY_MINUTES` in the server's environment (60).
+
+Each folder is a whole backup by itself, also where it shares files with others: delete any of them, or all of a
+project's under `auto/`, and the rest stay whole. To copy the backups elsewhere, `rsync -aH` keeps the shared files
+shared.
+
+**By hand**, also while the server runs:
 
 ```sh
 node tools/backup.mjs create my-game            # -> ~/thirdlight/backups/my-game-<UTC stamp>/
-node tools/backup.mjs verify ~/thirdlight/backups/my-game-20260922T120000Z
 node tools/backup.mjs list
+node tools/backup.mjs verify ~/thirdlight/backups/my-game-20260922T120000Z
 node tools/backup.mjs restore ~/thirdlight/backups/my-game-20260922T120000Z            # same id; refuses if it exists
-node tools/backup.mjs restore ~/thirdlight/backups/my-game-20260922T120000Z --as my-game-2
+node tools/backup.mjs restore ~/thirdlight/backups/auto/my-game/20260922T120000Z --as my-game-2 --name "My game, 22 September"
 ```
 
-A backup is a directory: the project's files plus `backup-manifest.json`
-(SHA-256 inventory, written last). Both layouts are handled: a v4 project
-(`content.json` + `scenes/*.json`) and an older one (`scenes/main.json`). Copy the directory anywhere; `tar czf`
-it if you want one file. Nothing is pruned automatically. `--data-root` and
-`--out` override the locations.
+`create` copies the project whole, its cache too, and such a backup is never removed by itself. `verify` reads every
+file again. `restore` verifies first and never writes over anything. `--data-root` and `--out` name other places. Both
+layouts are handled: a project of several files (`content.json` + `scenes/*.json`) and an older one
+(`scenes/main.json`).
 
 **Projects in a game's own folder** ([Projects](manual/features/projects.md#projects-in-a-games-own-folder)).
-Backups find folder projects through the registry and copy the **whole game
-folder**: the marker, `thirdlight/`, the assets, art sources and `.git` —
-everything except Thirdlight's process state (`thirdlight/.thirdlight/`).
-The game folder is the bound; nothing outside it belongs to the project.
-`--out` may not point inside the game folder. Such a backup restores only
-into a new or empty folder, then you register it:
+A backup of one is the **whole game folder**: the marker, `thirdlight/`, the assets, art sources and `.git` —
+everything except Thirdlight's process state (`thirdlight/.thirdlight/`). Nothing outside the game folder belongs to
+the project (a symbolic link in it is kept as a link), and the backups may not lie inside it. The project list puts a
+copy beside the game folder and lists it. By hand it goes back into a new or empty folder, which you then register:
 
 ```sh
 node tools/backup.mjs restore ~/thirdlight/backups/my-game-20260922T120000Z --folder ~/projects/my-game-restored [--as my-game-2]
@@ -256,7 +277,7 @@ node tools/project.mjs register ~/projects/my-game-restored
 ## Upgrade
 
 ```sh
-node tools/backup.mjs create <each project>       # with the backend stopped
+node tools/backup.mjs create <each project>       # one that stays, from before the upgrade
 git pull
 NODE_ENV=development npm ci --include=dev
 npm start -- --build

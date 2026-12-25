@@ -529,7 +529,23 @@ input.tl-inspector__name:hover, input.tl-inspector__name:focus { border-color: v
 .tl-projects__name { font-weight: 600; }
 .tl-projects__id { color: var(--muted); font-size: 12px; }
 .tl-projects__meta { color: var(--muted); font-size: 12px; min-width: 120px; }
+.tl-projects__open.is-gone { cursor: default; border-style: dashed; }
+.tl-projects__open.is-gone:hover { border-color: var(--border); background: var(--panel-2); }
+.tl-projects__backup { display: block; font-size: 10.5px; color: var(--text-faint); }
+.tl-projects__backup.is-failed { color: var(--warn); }
 .tl-projects__muted { color: var(--muted); font-size: 12px; margin: 0; }
+.tl-projects__list > p + ul { margin-top: 8px; }
+/* A project's backups, below its row. */
+.tl-backups { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; margin: 2px 0 8px; padding: 10px 12px;
+  background: var(--surface-0); border: 1px solid var(--line); border-radius: 4px; }
+.tl-backups__head { display: flex; align-items: flex-start; gap: 12px; }
+.tl-backups__head p { flex: 1; line-height: 1.4; }
+.tl-backups__head .tl-btn { flex: none; }
+.tl-backups code { font-family: var(--tl-font-mono); font-size: 11px; overflow-wrap: anywhere; }
+.tl-backups__done { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.tl-projects .tl-backups__list { max-height: 240px; overflow-y: auto; gap: 2px; }
+.tl-backups__list li { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+.tl-backups__list li > :nth-child(2) { flex: 1; }
 .tl-projects__new { display: flex; flex-direction: column; gap: 8px; }
 .tl-projects__new label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
 .tl-projects__new input, .tl-projects__new select { background: var(--panel-2); color: var(--text); border: 1px solid var(--border);

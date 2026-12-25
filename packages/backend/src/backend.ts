@@ -39,17 +39,17 @@ import { makeProjectRoutes } from './project-routes';
 import { createExternalEdits } from './external-edits';
 import { makeDecalAtlasRoutes } from './decal-atlas';
 import { createFarCacheJobs } from './far-cache-runner';
+import { backupThread } from './backup-jobs';
+import { createBackups } from './backups';
 
-/** The script type check's worker beside the bundle (null from source: checks run in process). */
-const TYPE_CHECK_WORKER: URL | null = (() => {
-  const url = new URL('./type-check-worker.mjs', import.meta.url);
+/** A thread's script beside the bundle (null from source: its work is done in process). */
+const besideBundle = (file: string): URL | null => {
+  const url = new URL(file, import.meta.url);
   return url.protocol === 'file:' && existsSync(decodeURIComponent(url.pathname)) ? url : null;
-})();
-/** The voxel far cache worker beside the bundle (null from source: far caches build in process). */
-const FAR_CACHE_WORKER: URL | null = (() => {
-  const url = new URL('./far-cache-worker.mjs', import.meta.url);
-  return url.protocol === 'file:' && existsSync(decodeURIComponent(url.pathname)) ? url : null;
-})();
+};
+const TYPE_CHECK_WORKER = besideBundle('./type-check-worker.mjs');
+const FAR_CACHE_WORKER = besideBundle('./far-cache-worker.mjs');
+const BACKUP_WORKER = besideBundle('./backup-worker.mjs');
 /**
  * How long the backend keeps an idle keep-alive connection open (ms). At Node's default (5 s), against a fetch client
  * that keeps an idle socket 4 s, a request sent as the backend's event loop came back from a busy stretch (a long
@@ -439,8 +439,9 @@ export function createBackend(
   const { serveEditorPage, dispatchPreview } = makePreviewRoutes({ config, logStartup, playContent, sendJson, parseQuery, serveStatic, editorFiles, previewFiles: createStaticFolder(config.previewStaticDir), previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile: (projectId, file) => service.openBlobFile(projectId, file), onFileChanged, voxels: voxels.reads });
   const refreshSkill = makeSkillRefresh({ engineRoot: config.engineRoot, service, log: logStartup });
   const { establishSession, listSessions, sessionLog, commandRoute } = makeSessionRoutes({ timeouts, nowMs, service, sessions, sendJson, sendError, bearerToken, tokenScope, requireAuth, readBody, fullState, workspaceError, sessionView, recordProblem, notifyMutationApplied, headless, fileCommands, textures, voxelCommand: voxels.command, undoTimeline, structures: structureCommands, voxelApplied: voxels.applied, refreshSkill: refreshSkill.project, plays });
+  const backups = createBackups({ config, service, thread: backupThread(BACKUP_WORKER), recordProblem, withdrawProblem: problemLog.withdraw, requireAuth, nowMs });
   const library = makeLibraryRoutes({ service, requireAuth });
-  const project = makeProjectRoutes({ config, service, sessions, problems: problemLog, checks, packs, requireAuth, authorized: auth.authorized, refreshSkill: refreshSkill.folder, engine: async () => ({ ...engineInfo(), manual: await manualSummary(manual) }) });
+  const project = makeProjectRoutes({ config, service, sessions, problems: problemLog, checks, backups, packs, requireAuth, authorized: auth.authorized, refreshSkill: refreshSkill.folder, engine: async () => ({ ...engineInfo(), manual: await manualSummary(manual) }) });
 
   const dispatch = makeApiRouter({
     originRejected,
@@ -469,7 +470,7 @@ export function createBackend(
     voxels: { info: voxels.info, region: voxels.region, plants: voxels.plants, heldIds: voxels.heldIds, farInfo: voxels.farInfo, farRegion: voxels.farRegion, farBake: voxels.farBake, layerFocus: voxels.layerFocus, layerStack: voxels.layerStack, layerSelect: voxels.layerSelect, layerBiome: voxels.layerBiome },
     lighting: { bake: lightingBake.start, bakeJob: async (req, res, projectId, jobId) => lightingBake.read(req, res, projectId, jobId) },
     play: { start: playStartRoute, progress: playProgressRoute, stop: playStopRoute, snapshot: playSnapshotRoute, relay: relayRoute, input: inputRelayRoute, control: gameControlRoute, observe: gameObserveRoute, recording: playRecordings.fileRoute, recordingScript: playRecordings.scriptRoute },
-    admin: { createProject: adminCreateProject, registerProject: adminRegisterProject, unregisterProject: adminUnregisterProject, projectOp: adminProjectOp, exportProject: adminExportRoute },
+    admin: { createProject: adminCreateProject, registerProject: adminRegisterProject, unregisterProject: adminUnregisterProject, projectOp: adminProjectOp, exportProject: adminExportRoute, backups: backups.listRoute, makeBackup: backups.makeRoute, restoreBackup: backups.restoreRoute },
     // Everything else is the editor's static bundle. The page gets its (non-secret) config injected here;
     // access tokens are never part of any served page. Cross-origin isolated when configured (Play may then
     // share memory with its worker).
@@ -519,6 +520,7 @@ export function createBackend(
           return;
         }
         closed = true;
+        backups.dispose();
         checks.dispose();
         modelBricks.dispose();
         void headless.dispose();

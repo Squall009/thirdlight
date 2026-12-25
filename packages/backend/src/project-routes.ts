@@ -11,6 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { parseStrictJsonBytes, sessionError, type SessionError } from '@thirdlight/protocol';
 import { readMarker, type WorkspaceService } from '@thirdlight/workspace';
 
+import type { Backups } from './backups';
 import type { BackendConfig } from './config';
 import { comparePin, engineIdentity } from './engine';
 import type { SkillRefresh } from './skill-refresh';
@@ -31,6 +32,7 @@ export interface ProjectRoutesDeps {
   readonly sessions: SessionRegistry;
   readonly problems: ProblemLog;
   readonly checks: ProjectChecks;
+  readonly backups: Pick<Backups, 'summary' | 'gone'>;
   readonly packs: ReturnType<typeof createPackInstaller>;
   readonly requireAuth: (req: IncomingMessage, projectId: string, adminOnly: boolean) => SessionError | null;
   /** Whether the request carries any valid credential. */
@@ -108,6 +110,7 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
             }
           }
         }
+        const backups = deps.backups.summary(e.projectId);
         return {
           projectId: e.projectId,
           name: e.name ?? e.projectId,
@@ -119,9 +122,12 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
           ...(e.problem !== undefined ? { problem: e.problem } : {}),
           ...(pin !== undefined && !pin.matches ? { enginePin: pin } : {}),
           connected: session !== undefined && session.connected,
+          ...(backups !== undefined ? { backups } : {}),
         };
       });
-    sendJson(res, 200, { ok: true, projects, total: owner ? scan.total : projects.length, truncated: owner && scan.truncated });
+    // Not in the data root any more, but in its backups.
+    const gone = owner && !scan.truncated ? deps.backups.gone(new Set(projects.map((p) => p.projectId))) : [];
+    sendJson(res, 200, { ok: true, projects, total: owner ? scan.total : projects.length, truncated: owner && scan.truncated, ...(gone.length > 0 ? { gone } : {}) });
   };
 
   /**

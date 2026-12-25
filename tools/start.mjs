@@ -6,11 +6,13 @@
  *
  *   node tools/start.mjs [--data-root DIR] [--host HOST] [--port N]
  *                        [--preview-port N] [--origin URL] [--preview-origin URL]
- *                        [--trusted-networks CIDRS] [--trusted-proxies IPS] [--build]
+ *                        [--trusted-networks CIDRS] [--trusted-proxies IPS]
+ *                        [--backups DIR|off] [--build]
  *
  * Defaults: data root `~/thirdlight` (projects under `projects/`, exports
- * under `exports/`, the token in `owner-token`), host 127.0.0.1, ports
- * 8501/8502. Open the editor at the printed URL: the browser must use
+ * under `exports/`, the token in `owner-token`, the server's own backups
+ * under `backups/`: a folder on another disk is better, `--backups DIR`), host
+ * 127.0.0.1, ports 8501/8502. Open the editor at the printed URL: the browser must use
  * exactly that origin (the backend allows only exact origins, and the play
  * preview embeds it). `--trusted-networks 10.0.0.0/16,…` lets browsers on those
  * networks in without the token (single-user installs on a private network
@@ -37,12 +39,12 @@ export const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'
 
 function usage(message) {
   if (message) process.stderr.write(`start: ${message}\n`);
-  process.stderr.write('usage: node tools/start.mjs [--data-root DIR] [--host HOST] [--port N] [--preview-port N] [--origin URL] [--preview-origin URL] [--trusted-networks CIDRS] [--trusted-proxies IPS] [--build]\n');
+  process.stderr.write('usage: node tools/start.mjs [--data-root DIR] [--host HOST] [--port N] [--preview-port N] [--origin URL] [--preview-origin URL] [--trusted-networks CIDRS] [--trusted-proxies IPS] [--backups DIR|off] [--build]\n');
   process.exit(2);
 }
 
 export function parseArgs(argv) {
-  const opts = { dataRoot: join(homedir(), 'thirdlight'), host: '127.0.0.1', port: 8501, previewPort: 8502, origin: null, previewOrigin: null, trustedNetworks: null, trustedProxies: null, build: false };
+  const opts = { dataRoot: join(homedir(), 'thirdlight'), host: '127.0.0.1', port: 8501, previewPort: 8502, origin: null, previewOrigin: null, trustedNetworks: null, trustedProxies: null, backups: null, build: false };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     const next = () => {
@@ -59,6 +61,7 @@ export function parseArgs(argv) {
     else if (a === '--preview-origin') opts.previewOrigin = next().replace(/\/$/, '');
     else if (a === '--trusted-networks') opts.trustedNetworks = next();
     else if (a === '--trusted-proxies') opts.trustedProxies = next();
+    else if (a === '--backups') opts.backups = ((v) => (v === 'off' ? 'off' : resolve(v)))(next());
     else if (a === '--build') opts.build = true;
     else if (a === '--help' || a === '-h') usage();
     else usage(`unknown argument ${a}`);
@@ -74,6 +77,7 @@ export function parseArgs(argv) {
   }
   if ((opts.origin === null) !== (opts.previewOrigin === null)) usage('--origin and --preview-origin go together (the preview must be reachable on its own origin)');
   if (opts.origin !== null && opts.origin.toLowerCase() === opts.previewOrigin.toLowerCase()) usage('--origin and --preview-origin must differ: the play preview is isolated from the editor by origin');
+  opts.backups ??= join(opts.dataRoot, 'backups');
   return opts;
 }
 
@@ -131,6 +135,7 @@ function main() {
     THIRDLIGHT_PREVIEW_DIR: join(ENGINE_ROOT, 'dist', 'preview'),
     THIRDLIGHT_OWNER_TOKEN: tok.token,
     THIRDLIGHT_EXPORT_ROOT: join(opts.dataRoot, 'exports'),
+    THIRDLIGHT_BACKUP_ROOT: opts.backups === 'off' ? '' : opts.backups,
     THIRDLIGHT_ENGINE_ROOT: ENGINE_ROOT,
     ...(opts.trustedNetworks !== null ? { THIRDLIGHT_TRUSTED_NETWORKS: opts.trustedNetworks } : {}),
     ...(opts.trustedProxies !== null ? { THIRDLIGHT_TRUSTED_PROXIES: opts.trustedProxies } : {}),
@@ -155,6 +160,7 @@ function main() {
         `\nThirdlight is running.\n` +
         `  editor:   ${editor}\n` +
         `  projects: ${join(opts.dataRoot, 'projects')}\n` +
+        `  backups:  ${opts.backups}\n` +
         `  token:    ${tok.file}\n` +
         `  MCP:      THIRDLIGHT_AUTHORING_ORIGIN=${authoringOrigin} THIRDLIGHT_MCP_TOKEN=<the token> node ${join(ENGINE_ROOT, 'dist', 'mcp-adapter', 'mcp.mjs')}   (run in a project folder, or set THIRDLIGHT_PROJECT_ID)\n` +
         `Press Ctrl+C to stop.\n`,

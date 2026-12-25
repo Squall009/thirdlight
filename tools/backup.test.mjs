@@ -1,6 +1,7 @@
 /**
- * tools/backup.mjs: create / verify / restore over real directories, the
- * live-project refusal, tamper detection, and the never-overwrite rule.
+ * tools/backup.mjs and what it runs: create / verify / restore over real
+ * directories, a project a server has open, tamper detection, and the
+ * never-overwrite rule.
  */
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
@@ -8,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createBackup, listBackups, ownershipState, restoreBackup, verifyBackup } from './backup.mjs';
+import { createBackup, listBackups, restoreBackup, verifyBackup } from '../packages/backend/src/project-backup.mjs';
 
 const TOOL = new URL('./backup.mjs', import.meta.url).pathname;
 
@@ -116,16 +117,11 @@ describe('backup create / verify / restore', () => {
     expect(listBackups(out)).toMatchObject([{ complete: false }]);
   });
 
-  it('refuses a project a running backend owns; a released or dead-owner project is fine', () => {
+  it('a project a running server has open is backed up too, without the record of who has it open', () => {
     fakeProject(root, 'live', { owned: { state: 'owned', pid: process.pid } });
-    fakeProject(root, 'released', { owned: { state: 'released', pid: process.pid } });
-    fakeProject(root, 'dead', { owned: { state: 'owned', pid: 2147483000 } });
-    const out = join(root, 'backups');
-    mkdirSync(out);
-    expect(ownershipState(join(root, 'projects', 'live')).live).toBe(true);
-    expect(() => createBackup({ dataRoot: root, projectId: 'live', outRoot: out })).toThrow(/in use/);
-    expect(createBackup({ dataRoot: root, projectId: 'released', outRoot: out }).manifest.projectId).toBe('released');
-    expect(createBackup({ dataRoot: root, projectId: 'dead', outRoot: out }).manifest.projectId).toBe('dead');
+    const r = createBackup({ dataRoot: root, projectId: 'live', outRoot: join(root, 'backups') });
+    expect(r.manifest.files.map((f) => f.path)).toEqual(['project.json', 'scenes/main.json', 'sources/sha256/abc']);
+    expect(verifyBackup(r.dir)).toMatchObject({ ok: true, problems: [] });
   });
 
   it('a folder project backs up the whole game folder (assets, art, .git) except process state, and restores into a new folder', () => {

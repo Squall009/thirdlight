@@ -42,6 +42,8 @@ export interface BackendConfig {
   editorStaticDir: string;
   previewStaticDir: string;
   exportRoot?: string;
+  /** Optional. The server backs its projects up into `dir` every so many minutes (absent: it makes no backups). */
+  backups?: { dir: string; everyMinutes: number };
   /**
    * Optional. The engine installation root (the repository/install tree that
    * holds `packages/` + `node_modules/`). Used ONLY by the export route
@@ -109,7 +111,7 @@ export function parseBackendConfig(value: unknown):
   const allowed = new Set([
     'dataRoot', 'backendId', 'processMarker',
     'authoringOrigin', 'previewOrigin', 'authoringBind', 'previewBind',
-    'authoringOrigins', 'editorStaticDir', 'previewStaticDir', 'exportRoot',
+    'authoringOrigins', 'editorStaticDir', 'previewStaticDir', 'exportRoot', 'backups',
     'engineRoot', 'desktopCacheRoot', 'desktopElectronPin', 'blenderPath', 'trustedNetworks', 'trustedProxies',
     'tokens', 'timeouts', 'headless', 'crossOriginIsolation', 'fileWatch',
   ]);
@@ -246,6 +248,13 @@ export function parseBackendConfig(value: unknown):
   if (processMarker.v !== undefined) config.processMarker = processMarker.v;
   if (exportRoot.v !== undefined) config.exportRoot = exportRoot.v;
   if (engineRoot.v !== undefined) config.engineRoot = engineRoot.v;
+  if (obj.backups !== undefined) {
+    const b = obj.backups as { dir?: unknown; everyMinutes?: unknown } | null;
+    if (typeof b !== 'object' || b === null || typeof b.dir !== 'string' || b.dir === '' || typeof b.everyMinutes !== 'number' || !(b.everyMinutes >= 1)) {
+      return { ok: false, error: sessionError('field_value', 'validation', 'backups must be { dir: string, everyMinutes: number of at least 1 }', { path: '/backups' }) };
+    }
+    config.backups = { dir: b.dir, everyMinutes: b.everyMinutes };
+  }
   if (blenderPath.v !== undefined) config.blenderPath = blenderPath.v;
   if (desktopCacheRoot.v !== undefined) config.desktopCacheRoot = desktopCacheRoot.v;
   if (pin !== undefined) config.desktopElectronPin = { version: pin.version as string, files: { ...(pin.files as Record<string, string>) } };
