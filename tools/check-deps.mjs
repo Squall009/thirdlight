@@ -36,11 +36,11 @@ import process from 'node:process';
 export const PINS = {
   typescript: '5.9.3',
   esbuild: '0.28.2',
-  vitest: '5.0.1',
-  ws: '8.21.3',
+  vitest: '5.0.5',
+  ws: '8.23.4',
   three: '0.187.0',
   '@types/three': '0.187.0',
-  '@modelcontextprotocol/sdk': '1.30.0',
+  '@modelcontextprotocol/sdk': '1.32.3',
   react: '19.3.0',
   'react-dom': '19.3.0',
   '@types/react': '19.3.0',
@@ -79,8 +79,8 @@ export const PINS = {
   meshoptimizer: '1.1.1',
   // `npm run lint` (root dev only): ESLint's flat config, typescript-eslint for
   // the typed rules, and the React hooks rules for the editor.
-  eslint: '10.11.0',
-  'typescript-eslint': '8.71.0',
+  eslint: '10.17.0',
+  'typescript-eslint': '8.76.0',
   'eslint-plugin-react-hooks': '7.1.1',
   // The voxel chunk codec's zstd frames in the browser (no native zstd there):
   // a pure-JS decoder, in the editor bundle (the voxel workers), in an

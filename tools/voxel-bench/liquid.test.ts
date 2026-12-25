@@ -244,7 +244,7 @@ describe('the liquid part: surfaces, the sides that show and the runs', () => {
     expect(heights(f, LIQUID_FACE.py)).toEqual([3 * S + 7]);
   });
 
-  it('draws the step between two fills as a side a cell, each fill as its own top', () => {
+  it('draws two fills of one pool as their own tops meeting in a ramp, with no side between them', () => {
     const s = createWorldStore(grid);
     groundBox(s, 0, 9, 0, 3, 0, 9);
     for (let x = 2; x <= 7; x++) for (let y = 1; y <= 3; y++) for (let z = 2; z <= 7; z++) s.setVoxel(x, y, z, AIR);
@@ -253,9 +253,11 @@ describe('the liquid part: surfaces, the sides that show and the runs', () => {
     const f = facesOf(liquidAt(s));
     expect(f.byFace[LIQUID_FACE.py]!.area).toBe(36);
     expect(heights(f, LIQUID_FACE.py)).toEqual([3 * S + 7, 4 * S]);
-    const steps = f.quads.filter((q) => q.face === LIQUID_FACE.px);
-    expect(steps.length).toBe(6);
-    for (const q of steps) expect([q.min[0], q.min[1], q.max[1]]).toEqual([5 * S, 3 * S + 7, 4 * S]);
+    expect(f.byFace[LIQUID_FACE.px]).toBeUndefined();
+    // Both tops' corners on the line where they meet (x 5) are drawn halfway between the two levels.
+    const meeting = f.quads.filter((q) => q.face === LIQUID_FACE.py).flatMap((q) => q.vertices.flatMap((v, i) => (q[i === 1 || i === 2 ? 'max' : 'min'][0] === 5 * S ? [q.min[1] + v.rise] : [])));
+    expect(meeting.length).toBe(24);
+    expect(new Set(meeting)).toEqual(new Set([Math.round((3 * S + 7 + 4 * S) / 2)]));
   });
 
   it('shows no wall of water standing on the ground in the air: only its top (water never stands as a wall at its own level)', () => {

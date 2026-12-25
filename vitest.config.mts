@@ -129,9 +129,11 @@ const ofKind = new Set(allFiles.filter((f) => !ISOLATED_DIRS.some((d) => f.start
 const isolated = (f: string): boolean => ISOLATED_DIRS.some((d) => f.startsWith(d)) || ISOLATED_FILES.includes(f) || ofKind.has(f);
 const inSet = (f: string): boolean => (UNIT_SET === 'slow' ? slow.includes(f) : UNIT_SET === 'fast' ? !slow.includes(f) : true);
 
+// A limit is there to end a test that hangs, not to time one. GitHub's machines take two to three times as long as a
+// desktop: a test that needs more than about 30 s there gives its own.
 const common = {
-  testTimeout: 30_000,
-  hookTimeout: 30_000,
+  testTimeout: 90_000,
+  hookTimeout: 90_000,
   globalSetup: './tests/test-hygiene.ts',
   globalTeardown: './tests/test-hygiene.ts',
   env: { THIRDLIGHT_CHECK_OP_RECORDS: '1' },

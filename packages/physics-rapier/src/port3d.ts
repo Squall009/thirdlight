@@ -383,7 +383,11 @@ const CANCELLED = Symbol('physics3d-init-cancelled');
 let wasmMemory: { buffer: ArrayBuffer } | null = null;
 let memoryWatched = false;
 
-/** Note the 3D module's WebAssembly memory when the library instantiates it (it does not expose it). */
+/**
+ * Note the 3D module's WebAssembly memory when the library instantiates it (it does not expose it). Another module may
+ * be instantiated meanwhile (Node brings in its HTTP parser's when the library first asks for `Response`): the physics
+ * engine's is the one with its pipeline.
+ */
 function watchInstantiate(): () => void {
   const wasm = (globalThis as { WebAssembly?: { instantiate: (...a: unknown[]) => Promise<unknown> } }).WebAssembly;
   if (memoryWatched || wasm === undefined || typeof wasm.instantiate !== 'function') return () => undefined;
@@ -393,7 +397,7 @@ function watchInstantiate(): () => void {
     return original.apply(this, a).then((r) => {
       const inst = (r as { instance?: { exports?: Record<string, unknown> } }).instance ?? (r as { exports?: Record<string, unknown> });
       const mem = inst?.exports?.['memory'] as { buffer?: unknown } | undefined;
-      if (mem !== undefined && wasmMemory === null && mem.buffer instanceof ArrayBuffer) wasmMemory = mem as { buffer: ArrayBuffer };
+      if (mem?.buffer instanceof ArrayBuffer && inst.exports!['rawphysicspipeline_new'] !== undefined) wasmMemory ??= mem as { buffer: ArrayBuffer };
       return r;
     });
   };

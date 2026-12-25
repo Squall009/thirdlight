@@ -4,7 +4,7 @@
  * matches its record, and the same seed writes the same bytes.
  */
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,6 +14,7 @@ import { openWorkspaceService } from '@thirdlight/workspace';
 
 import { generateScaleProject, SCALE_SMALL, scaledSpec } from '../../tools/perf/scale-generate';
 
+mkdirSync(join(homedir(), '.cache'), { recursive: true });
 const root = mkdtempSync(join(homedir(), '.cache', 'tl-scale-gen-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 

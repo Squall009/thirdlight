@@ -197,12 +197,12 @@ build() {
   say "build: done ($(secs "$t"))"
 }
 
-# The check lints from a cache (node_modules/.cache/eslint, keyed by each file's content and the config): a changed
+# The check lints from caches (node_modules/.cache/eslint/, keyed by each file's content and the config): a changed
 # file is always linted again. What a cache cannot see: a type-aware rule's answer in an unchanged file whose import
 # changed (a function that became async); the phase run lints everything without it.
 lint() {
   local t=$(date +%s) args=()
-  [ "$mode" = check ] && args=(-- --cache --cache-strategy content --cache-location node_modules/.cache/eslint/)
+  [ "$mode" = check ] && args=(-- --cache)
   if npm run lint "${args[@]}" > "$L/lint.log" 2>&1; then say "lint: clean${args[*]:+ (cached)} ($(secs "$t"))"
   else grep -E 'error|✖' "$L/lint.log" | head -20; fail lint "lint errors (lint.log; $(secs "$t"))"; fi
 }

@@ -24,7 +24,7 @@ describe('check 6 — dependency pinning', () => {
     const installed = [
       { name: 'typescript', version: '5.9.3', where: 'dependencies.typescript' },
       { name: 'esbuild', version: '0.28.2', where: 'dependencies.esbuild' },
-      { name: 'vitest', version: '5.0.1', where: 'dependencies.vitest' },
+      { name: 'vitest', version: '5.0.5', where: 'dependencies.vitest' },
     ];
     const r = compareInstalled(installed);
     expect(r.violations).toEqual([]);
@@ -76,7 +76,7 @@ describe('check 6 — dependency pinning', () => {
   it('declared deps: exact versions pass', () => {
     const vs = checkDeclaredDeps([
       { name: 'thirdlight', file: 'package.json', version: '0.0.0', pkgJson: { devDependencies: { typescript: '5.9.3' } } },
-      { name: '@thirdlight/backend', file: 'packages/backend/package.json', version: '0.0.0', pkgJson: { dependencies: { ws: '8.21.3' } } },
+      { name: '@thirdlight/backend', file: 'packages/backend/package.json', version: '0.0.0', pkgJson: { dependencies: { ws: '8.23.4' } } },
     ]);
     expect(vs).toEqual([]);
   });
@@ -131,11 +131,11 @@ describe('check 6 — dependency pinning', () => {
     expect(PINS).toEqual({
       typescript: '5.9.3',
       esbuild: '0.28.2',
-      vitest: '5.0.1',
-      ws: '8.21.3',
+      vitest: '5.0.5',
+      ws: '8.23.4',
       three: '0.187.0',
       '@types/three': '0.187.0',
-      '@modelcontextprotocol/sdk': '1.30.0',
+      '@modelcontextprotocol/sdk': '1.32.3',
       react: '19.3.0',
       'react-dom': '19.3.0',
       '@types/react': '19.3.0',
@@ -167,8 +167,8 @@ describe('check 6 — dependency pinning', () => {
       // Generated levels of detail on import (the mesh simplifier).
       meshoptimizer: '1.1.1',
       // The lint toolchain (root dev only).
-      eslint: '10.11.0',
-      'typescript-eslint': '8.71.0',
+      eslint: '10.17.0',
+      'typescript-eslint': '8.76.0',
       'eslint-plugin-react-hooks': '7.1.1',
       fzstd: '0.1.1',
     });
@@ -194,7 +194,7 @@ describe('R6 — npm execution/tree errors fail before pin comparison (04-review
       },
       esbuild: { version: '0.28.2', resolved: 'https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz', overridden: false },
       typescript: { version: '5.9.3', resolved: 'https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz', overridden: false },
-      vitest: { version: '5.0.1', resolved: 'https://registry.npmjs.org/vitest/-/vitest-5.0.1.tgz', overridden: false },
+      vitest: { version: '5.0.5', resolved: 'https://registry.npmjs.org/vitest/-/vitest-5.0.5.tgz', overridden: false },
     },
     error: {
       code: 'ELSPROBLEMS',

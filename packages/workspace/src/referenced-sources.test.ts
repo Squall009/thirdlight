@@ -10,6 +10,7 @@
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
@@ -23,7 +24,7 @@ afterAll(() => {
 });
 
 function makeTemp(tag: string): string {
-  const dir = join('/home/dadmin', `.tl-refsrc-${tag}-${process.pid}-${Date.now().toString(36)}-${roots.length}`);
+  const dir = join(tmpdir() === '/tmp' ? '/home/dadmin' : tmpdir(), `.tl-refsrc-${tag}-${process.pid}-${Date.now().toString(36)}-${roots.length}`);
   mkdirSync(dir, { recursive: true });
   roots.push(dir);
   return dir;

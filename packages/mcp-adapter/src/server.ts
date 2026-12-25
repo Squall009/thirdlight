@@ -1,6 +1,6 @@
 /**
  * The MCP server (decision 0001: "the backend exposes an MCP server"). Built on the supported
- * `@modelcontextprotocol/sdk` (pinned 1.30.0) low-level `Server`, using the
+ * `@modelcontextprotocol/sdk` (pinned in tools/check-deps.mjs) low-level `Server`, using the
  * protocol's `tools/list` + `tools/call` primitives.
  *
  * `createMcpServer(ctx)` returns an UNCONNECTED `Server`. The caller wires a

@@ -320,5 +320,5 @@ describe('the fluid formats through the commands', () => {
     const sea = shippedSeaMask(row)!;
     expect(decodeSeaMask(readFileSync(join(out, 'content', 'sha256', sea.digest))).bits[0]).toBe(0x0f);
     rmSync(out, { recursive: true, force: true });
-  }, 180_000);
+  }, 360_000);
 });

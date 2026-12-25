@@ -33,15 +33,15 @@
  * file. Never run against repo/user paths — always disposable mkdtemp
  * roots on ext4 (/home/dadmin), cleaned in finally (afterAll backstop).
  *
- * Loser-code nuance: for the absent/released
- * scenarios the loser's open may surface `claim_inconsistent` when the
- * winner's record W has not yet landed at the loser's EEXIST re-read
- * (record still absent/released + the winner's claim file is held by a
- * LIVE pid ⇒ the orphan-recovery rule refuses); once the winner's record
- * is stable the loser's open surfaces `ownership_conflict` (the winner's
- * live record). Both are the contract's exactly-one-writer outcomes; the
- * tests accept both for the loser's open AND for the loser's re-issued
- * mutation (which can still race the winner's record W). The binding
+ * Loser-code nuance: the loser's open or takeover may surface
+ * `claim_inconsistent` when the winner's record W has not yet landed at the
+ * loser's EEXIST re-read (record still absent, released or the dead owner's
+ * + the winner's claim file is held by a LIVE pid, or not stamped yet ⇒ the
+ * orphan-recovery rule refuses); once the winner's record is stable it
+ * surfaces `ownership_conflict` (the winner's live record). Both are the
+ * contract's exactly-one-writer outcomes; the tests accept both for the
+ * loser's open AND for the loser's re-issued mutation (which can still race
+ * the winner's record W). The binding
  * invariants are: exactly one ok open; the loser never serves (its
  * mutation is always refused); the on-disk record + claim files are the
  * winner's.
@@ -427,17 +427,19 @@ describe('T2: two real processes race the claim-file gate', () => {
     expect(w.m2.revision).toBe(7);
     // The loser's takeover failed. The takeover failure is a TOP-LEVEL
     // error code (ownership_conflict — the winner's live record or a held
-    // claim file — or stale_ownership — the stale record re-evaluated),
-    // not a project_unavailable reason.
+    // claim file —, stale_ownership — the stale record re-evaluated — or
+    // claim_inconsistent — the winner holds claim-1 and its record W has not
+    // landed yet), not a project_unavailable reason.
     expect(l.openOk).toBe(false);
-    expect(['ownership_conflict', 'stale_ownership']).toContain(l.openResult.error?.code);
+    expect(['ownership_conflict', 'stale_ownership', 'claim_inconsistent']).toContain(l.openResult.error?.code);
     // …and a mutation issued from the loser is refused end-to-end (the
     // loser's re-open is a fresh open: the winner's live record ⇒
     // conflict; if the winner's record W has not yet landed, the stale
-    // record re-evaluates ⇒ stale_ownership — both refuse).
+    // record re-evaluates ⇒ stale_ownership, or claim_inconsistent once the
+    // winner holds claim-1 — all refuse).
     expect(l.m1.ok).toBe(false);
     expect(l.m1.error?.code).toBe('project_unavailable');
-    expect(['ownership_conflict', 'stale_ownership']).toContain(l.m1.error?.reason);
+    expect(['ownership_conflict', 'stale_ownership', 'claim_inconsistent']).toContain(l.m1.error?.reason);
 
     // On-disk: the winner's record at epoch 1, the winner's claim-1, and
     // the stale owner's claim-0 is unlinked by the winner's

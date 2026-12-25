@@ -679,8 +679,7 @@ export class VoxelWorldHost {
       const id = g.place.gridId;
       host.streamer.on((e) => {
         if (this.disposed) return;
-        if (e.type === 'chunk') this.changes.chunk(id, e.cx, e.cy, e.cz, e.shaderOnly);
-        else if (e.type === 'loaded' || e.type === 'unloaded') this.changes.residency(id, e.type === 'loaded', e.cx, e.cy, e.cz, (cx, cy, cz) => gridChunkBox(host, cx, cy, cz));
+        if (e.type === 'loaded' || e.type === 'unloaded') this.changes.residency(id, e.type === 'loaded', e.cx, e.cy, e.cz, (cx, cy, cz) => gridChunkBox(host, cx, cy, cz));
         else if (e.type === 'swap') {
           host.walk.editSwapped(e.report.groups);
           this.changes.swap(id, e.report, (cx, cy, cz) => gridChunkBox(host, cx, cy, cz));
@@ -782,7 +781,6 @@ export class VoxelWorldHost {
       // The body follows the chunk's new join in this task, so it swaps with the draw and the shader data; a change of
       // the relief meshes alone (the relief ring moved) leaves what collides as it was.
       if (touched) this.ring?.changed(e.cx, e.cy, e.cz);
-      this.changes.chunk(0, e.cx, e.cy, e.cz, e.shaderOnly);
     } else if (e.type === 'collision') {
       // A collision-only result: the body stands for the chunk's ground until its full result replaces it (the same surface).
       this.ring?.changed(e.cx, e.cy, e.cz);

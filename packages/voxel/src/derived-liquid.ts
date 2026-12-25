@@ -101,7 +101,7 @@
 import type { Neighbourhood } from './assembly';
 import { joinMediumQuads, joinMediumRuns, MEDIUM_FACE, MEDIUM_FACE_NORMALS, MEDIUM_QUAD_BYTES, mediumQuad, MediumQuadWriter, mediumRunAt, MediumRunWriter, mergeLayerRects, type MediumQuads } from './derived-medium';
 import { bankTops, LIQUID_BANK } from './derived-liquid-bank';
-import { LIQUID_JOIN, LiquidSurface } from './derived-liquid-smooth';
+import { LIQUID_JOIN, LiquidSurface, NO_TOP } from './derived-liquid-smooth';
 import { LIQUID_CLOSED, LIQUID_GROUND, LIQUID_OPEN, liquidCellKind } from './liquid-kind';
 import { DENSITY_FULL, MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT, SHAPE_FULL, SHAPE_SHIFT } from './record';
 import { isFillRole, isLiquidRole, roleBitmask } from './role-traits';
@@ -307,13 +307,13 @@ export class LiquidCells {
     return Math.min(LIQUID_DEPTH_CAP, height - (bed + 1) * LIQUID_STEPS_PER_CELL);
   }
 
-  /** The top's height (steps from the unit's floor) of liquid cell (x, y, z), or −1: no top. */
+  /** The top's height (steps from the unit's floor, below 0 in the rows under it) of liquid cell (x, y, z), or {@link NO_TOP}. */
   top(x: number, y: number, z: number): number {
     const h = this.kind(x, y, z);
-    if (h <= 0) return -1;
+    if (h <= 0) return NO_TOP;
     if (h < LIQUID_STEPS_PER_CELL) return y * LIQUID_STEPS_PER_CELL + h;
     const over = this.kind(x, y + 1, z);
-    return over === OPEN || over === GROUND ? (y + 1) * LIQUID_STEPS_PER_CELL : -1;
+    return over === OPEN || over === GROUND ? (y + 1) * LIQUID_STEPS_PER_CELL : NO_TOP;
   }
 
   /** Whether liquid cell (x, y, z) shows its bottom. */
@@ -374,7 +374,7 @@ function flats(c: LiquidCells, e: number, surface: LiquidSurface | null, out: Me
   const face = up ? LIQUID_FACE.py : LIQUID_FACE.ny;
   const key = new Int32Array(e * e);
   const used = new Uint8Array(e * e);
-  // Heights of the face in a layer and one cell round it (−1: none), for the corners' means.
+  // Heights of the face in a layer and one cell round it (below 0: none), for the corners' means.
   const hs = new Int32Array((e + 2) * (e + 2));
   const hAt = (x: number, z: number): number => hs[(x + 1) * (e + 2) + z + 1]!;
   for (let y = 0; y < e; y++) {
@@ -466,22 +466,24 @@ function sides(c: LiquidCells, e: number, surface: LiquidSurface, out: MediumQua
       const material = c.mats[c.at(x, y, z)]!;
       const own = c.top(x, y, z);
       // The column's surface here: this cell's top, or the top of the cell over it when this one is full.
-      const surf = own >= 0 ? own : c.kind(x, y + 1, z) > 0 ? c.top(x, y + 1, z) : -1;
-      const joined = surf >= 0 ? surface.near(nx, nz, surf, x, z) : -1;
-      if (joined >= 0) {
+      const surf = own >= 0 ? own : c.kind(x, y + 1, z) > 0 ? c.top(x, y + 1, z) : NO_TOP;
+      const joined = surf >= 0 ? surface.near(nx, nz, surf, x, z) : NO_TOP;
+      if (joined !== NO_TOP) {
         if (own < 0) continue;
         const oa = surface.corner(a[0], a[1], own, x, z);
         const ob = surface.corner(b[0], b[1], own, x, z);
         const la = Math.min(oa, surface.corner(a[0], a[1], joined, nx, nz));
         const lb = Math.min(ob, surface.corner(b[0], b[1], joined, nx, nz));
         if (la === oa && lb === ob) continue;
-        const y0 = Math.min(la, lb);
-        const y1 = Math.max(oa, ob);
+        const drop = Math.max(oa, ob) - Math.min(la, lb);
+        // A quad's own heights start at the unit's floor: what of the strip lies under it is in its vertices' rise.
+        const y0 = Math.max(0, Math.min(la, lb));
+        const y1 = Math.max(0, oa, ob);
         if (dx !== 0) out.add(face, material, px * S, y0, z * S, px * S, y1, (z + 1) * S, LIQUID_JOIN);
         else out.add(face, material, x * S, y0, pz * S, (x + 1) * S, y1, pz * S, LIQUID_JOIN);
         const sa = c.shore(a[0], y, a[1]);
         const sb = c.shore(b[0], y, b[1]);
-        fallFlow(fl.field, dx, dz, y1 - y0, material, low);
+        fallFlow(fl.field, dx, dz, drop, material, low);
         fallFlow(fl.field, dx, dz, 0, material, high);
         verts.add(c.depth(x, y, z, la), sa, low, la - y0);
         verts.add(c.depth(x, y, z, lb), sb, low, lb - y0);
