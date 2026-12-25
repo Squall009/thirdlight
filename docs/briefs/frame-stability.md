@@ -28,13 +28,14 @@ world (D1927), and a wall a bake saved between two bounce points, at times not s
 all of it copied and sent again at low whenever a zone came or went (D1928), lamps lit live going out for some frames
 at medium and high (D1934), a zone's bake read on the page (D1936), and its light given to all static models in one
 or two frames at medium and high (D1929). In the lamps' shadows: boxes, copies and figures shown a moment late had none
-(D1939), and an object set down elsewhere at once left its own behind (D1940). A sun or sky that changed before a still
-camera left stepped edges (D1941). Faults that came with the fix of cause 1 and are gone: props that had just joined vanished for a frame (D1926), or for some where two waited for one program
-(D1932); at low the first zone's props lost their baked light when another zone came or went (D1933); frames refused
-where the live light's textures are made anew (D1935). One that came with the fix of cause 2 and is gone: a look with
-other picture effects coming in up to half a minute late where the driver needs over three seconds for a program
-(D1938); one with the fix of cause 7: changes of the world piling up on pages far below 12 frames a second, as in
-software graphics (D1937). Left open: a sky picture's colours step at both ends of a fade in a look without effects
+(D1939), and an object set down elsewhere at once left its own behind (D1940). A sun, sky or window size that changed
+before a still camera left stepped edges (D1941). Faults that came with the fix of cause 1 and are gone: props that
+had just joined vanished for a frame (D1926), or for some where two waited for one program (D1932); at low the first
+zone's props lost their baked light when another zone came or went (D1933); frames refused where the live light's
+textures are made anew (D1935). One that came with the fix of cause 2 and is gone: a look with other picture effects
+coming in up to half a minute late where the driver needs over three seconds for a program (D1938); one with the fix
+of cause 7: changes of the world piling up on pages far below 12 frames a second, as in software graphics (D1937).
+Left open: a sky picture's colours step at both ends of a fade in a look without effects
 (D1917); three smaller single steps (D1930).
 
 ## To measure on hardware

@@ -32,10 +32,11 @@
  * as before; a moving camera starts the jitter again. A view where
  * something moves by itself (wind, water, an animated material) never holds:
  * its moving pixels would lose the jitter's anti-aliasing. Nor does one whose
- * sky, sun or look changes, and the wait starts over once that has ended: its
- * edges would step, and keep some of the light before for as long as the
- * camera stands. Without the hold the jitter would keep a still frame
- * changing in its last bit for ever.
+ * sky, sun or look changes, and the wait starts over once that has ended, as
+ * it does when the picture's size changes (three then fills the history with
+ * one frame): its edges would step, and keep some of the light before for as
+ * long as the camera stands. Without the hold the jitter would keep a still
+ * frame changing in its last bit for ever.
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -189,6 +190,8 @@ class TemporalUpscaleNode extends Base {
   private readonly sceneDepth: N;
   private readonly copied = new THREE.Box2(new THREE.Vector2(0, 0), new THREE.Vector2());
   private still = 0;
+  /** The input's size in the last frame. */
+  private readonly lastSize = new THREE.Vector2();
   private readonly lastWorld = new THREE.Matrix4();
   private readonly lastProjection = new THREE.Matrix4();
   private lastTime = -1;
@@ -224,8 +227,10 @@ class TemporalUpscaleNode extends Base {
       this.lastProjection.copy(cam.projectionMatrix);
     }
     setMotionCamera(cam.projectionMatrix, cam.matrixWorldInverse);
-    // What forbids the hold has the picture drawn anew: the history fills with that first, as after a move.
-    this.still = moved || !this.holdAllowed ? 0 : this.still + 1;
+    // Another size or what forbids the hold has the picture drawn anew: the history fills with that first, as after a move.
+    const anew = moved || !this.holdAllowed || w !== this.lastSize.x || h !== this.lastSize.y;
+    this.lastSize.set(w, h);
+    this.still = anew ? 0 : this.still + 1;
     this.holding = this.still >= TAAU_HOLD_FRAMES;
     jitterKeepingAspect(cam, () => super.setViewOffset(w, h));
   }
