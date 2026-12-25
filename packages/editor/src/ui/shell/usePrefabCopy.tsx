@@ -48,11 +48,11 @@ export function usePrefabCopy(d: PrefabCopyDeps): { header: ReactNode; marks: Fi
       let chain: string[] = [];
       for (let n = 0; n < 64; n++) {
         chain = variantChain(r.prefabCopy.prefabId, (p) => c.prefabs.getDefinition(p));
-        const missing = chain.filter((p) => !c.prefabs.hasDefinition(p));
+        const missing = chain.filter((p) => !c.prefabs.has(p));
         if (missing.length === 0) break;
         await c.catalog.ensurePrefabs(missing);
         if (!live) return;
-        if (missing.every((p) => !c.prefabs.hasDefinition(p))) break;
+        if (missing.every((p) => !c.prefabs.has(p))) break;
       }
       setRead({ id, copy: r.prefabCopy, chain });
     })();

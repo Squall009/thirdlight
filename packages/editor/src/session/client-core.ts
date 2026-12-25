@@ -230,7 +230,7 @@ export class SessionClientCore extends SessionProjectState {
   readonly catalog: Catalog = new Catalog((op, args) => this.api<Record<string, unknown>>(`/projects/${this.cfg.projectId}/commands`, { op, projectId: this.cfg.projectId, args }), {
     assets: this.content,
     prefabs: this.prefabs,
-    resources: { get: (kind, id) => this.heldRecord(kind, id), put: (kind, records) => this.holdRecords(kind, records) },
+    resources: { ids: (kind) => this.heldRecordIds(kind), get: (kind, id) => this.heldRecord(kind, id), put: (kind, records) => this.holdRecords(kind, records), drop: (kind, ids) => this.forget({ kind, ids: [...ids] }) },
   });
   protected readonly cfg: ClientConfig;
   private readonly cb: ClientCallbacks;
@@ -498,27 +498,15 @@ export class SessionClientCore extends SessionProjectState {
     // (reopening the editor retains what was authored).
     try {
       const g = await this.queryGameConfig({ descriptors: this.descriptors === null, omit: ['dialogues'] });
-      if (g.ok) {
-        // The conversations and sprite sheets are read by id when something shows them: the ones held are read again.
-        const openDialogues = this.dialogues.map((d) => d.dialogueId);
-        const heldSheets = [...this.spriteSheets.keys()];
-        this.hydrateContent(g);
-        void this.catalog.ensureResources('dialogue', openDialogues);
-        void this.catalog.ensureResources('spritesheet', heldSheets);
-      }
+      if (g.ok) this.hydrateContent(g);
     } catch {
       // A missing game page is resolved by the next full state; it never
       // corrupts the scene projection.
     }
-    // The records read by id are read again (a full state may follow changes this editor missed),
-    // with what the open scenes use; lists read their index pages again.
-    const heldAssets = this.content.cachedAssets().map((a) => a.assetId);
-    const heldPrefabs = this.prefabs.prefabIds;
-    this.content.hydrate(null);
     try {
       // The scripts' declarations are the schema of every behavior component: all of them, page by page.
       const { behaviors, trust } = await this.allBehaviors();
-      this.prefabs.hydrate([], behaviors);
+      this.prefabs.hydrateBehaviors(behaviors);
       this.prefabs.hydrateTrust(trust);
     } catch (e) {
       // Never a partial list (a script missing from it would read as having no properties): said, and
@@ -526,9 +514,9 @@ export class SessionClientCore extends SessionProjectState {
       this.error = { code: 'behaviors_unavailable', message: `the scripts' declarations could not be read: ${e instanceof Error ? e.message : String(e)}` };
       this.emit();
     }
-    this.catalog.invalidate();
-    void this.catalog.ensureAssets(heldAssets);
-    void this.catalog.ensurePrefabs(heldPrefabs);
+    // What was read by id before is read again (a full state may follow changes this editor missed), with
+    // what the open scenes use and was not read yet.
+    this.catalog.readAgain();
     this.ensureSceneRecords();
   }
 
@@ -560,7 +548,7 @@ export class SessionClientCore extends SessionProjectState {
       const instanced = e.instances?.assetId;
       if (instanced !== undefined && !this.content.has(instanced)) assets.add(instanced);
       const prefabId = e.prefab?.prefabId;
-      if (prefabId !== undefined && !this.prefabs.hasDefinition(prefabId)) prefabs.add(prefabId);
+      if (prefabId !== undefined && !this.prefabs.has(prefabId)) prefabs.add(prefabId);
     }
     if (assets.size > 0) void this.catalog.ensureAssets(assets);
     if (prefabs.size > 0) void this.catalog.ensurePrefabs(prefabs);

@@ -45,7 +45,7 @@ describe('prefab/declaration projection hydration', () => {
     const p = new PrefabProjection();
     p.hydrate([definition('prefab-0002'), definition('prefab-0001')], [behavior(DECLARATION)]);
     expect(p.listDefinitions().map((d) => d.prefabId)).toEqual(['prefab-0001', 'prefab-0002']);
-    expect(p.prefabIds).toEqual(['prefab-0001', 'prefab-0002']);
+    expect(p.ids()).toEqual(['prefab-0001', 'prefab-0002']);
     expect(p.getDeclaration('behavior-0001')).toEqual(DECLARATION);
     expect(p.getBehavior('behavior-0001')?.displayName).toBe('Lantern Glow');
     expect(p.listSummaries()[0]).toEqual({ prefabId: 'prefab-0001', displayName: 'Kit', createdRevision: 5, entityCount: 1, depth: 1 });

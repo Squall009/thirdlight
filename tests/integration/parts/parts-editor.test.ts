@@ -75,7 +75,7 @@ describe('parts in the editor', () => {
   });
 
   it("the slot picker lists only the parts of the object's model", async () => {
-    const catalog = new Catalog(async (op, args) => route.command({ op, projectId: PID, args }), { assets: new ContentProjection(), prefabs: new PrefabProjection(), resources: { has: () => false, put: () => undefined } });
+    const catalog = new Catalog(async (op, args) => route.command({ op, projectId: PID, args }), { assets: new ContentProjection(), prefabs: new PrefabProjection(), resources: { ids: () => [], get: () => undefined, put: () => undefined, drop: () => undefined } });
     const q = assetPickerQuery(SLOT_ASSET, 'body');
     expect(q).toEqual({ kinds: ['model'], partFor: 'body' });
     const page = await catalog.page(q!, 0, 50);
